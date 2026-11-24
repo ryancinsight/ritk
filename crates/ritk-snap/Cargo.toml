@@ -25,6 +25,14 @@ path = "src/main.rs"
 name = "dicom_workflow"
 required-features = ["eframe-shell"]
 
+[[example]]
+name = "atlas_overlay"
+required-features = ["eframe-shell"]
+
+[[bench]]
+name = "atlas_resample"
+harness = false
+
 [dependencies]
 aequitas.workspace = true
 iris = { workspace = true, features = ["serde"] }
@@ -36,7 +44,9 @@ ritk-core = { workspace = true }
 ritk-annotation = { workspace = true }
 ritk-image = { path = "../ritk-image", version = "0.6.0" }
 ritk-spatial = { workspace = true }
+leto = { workspace = true }
 ritk-filter = { workspace = true }
+ritk-registration = { workspace = true }
 ritk-segmentation = { workspace = true }
 ritk-io = { workspace = true }
 ritk-vtk = { workspace = true }
@@ -81,6 +91,7 @@ moirai-pal = { workspace = true }
 ritk-registration.workspace = true
 
 [dev-dependencies]
+criterion = { workspace = true }
 ritk-dicom.workspace = true
 ritk-registration.workspace = true
 tempfile = { workspace = true }
