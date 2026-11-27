@@ -2,8 +2,8 @@
 //!
 //! Registers the compare (secondary) volume onto the primary grid with the
 //! classical affine MI engine and returns a fused-ready volume that shares
-//! the primary grid exactly, so [`crate::render::fusion::render_fused_slice`]
-//!//! accepts the pair.
+//! the primary grid exactly, so the `eframe-shell`-gated `render_fused_slice`
+//! accepts the pair.
 //!
 //! The pipeline mirrors `examples/atlas_overlay.rs` (which calls this
 //! function): identity resample of the moving volume onto the fixed grid,
@@ -129,7 +129,7 @@ pub fn register_secondary_to_primary(
     metadata.frame_of_reference_uid = primary
         .metadata
         .as_deref()
-        .and_then(|meta| meta.frame_of_reference_uid.clone());
+        .and_then(|meta| meta.frame_of_reference_uid);
 
     Ok(AtlasOverlayOutcome {
         transform: full_t,

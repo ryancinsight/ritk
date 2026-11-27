@@ -185,7 +185,7 @@ fn declared_repertoires_round_trip_through_deflate_and_its_size_limit() {
 fn jpeg(sample: u8) -> Vec<u8> {
     let mut bytes = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 100)
-        .encode(&[sample; 64], 8, 8, image::ColorType::L8)
+        .encode(&[sample; 64], 8, 8, image::ColorType::L8.into())
         .expect("valid test dataset");
     bytes
 }

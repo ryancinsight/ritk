@@ -30,6 +30,7 @@ pub(crate) enum PointerBindingError {
 /// The assignments serialize to the host settings store so a reader's layout
 /// survives a restart. [`ToolKind`] already carries the serde representation;
 /// the struct order is the stored order.
+#[cfg(any(windows, target_arch = "wasm32", test, feature = "eframe-shell"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct PointerBindings {
     middle: ToolKind,
@@ -51,6 +52,7 @@ impl Default for PointerBindings {
 
 impl PointerBindings {
     /// Resolve the tool a press of `button` starts.
+    #[cfg(any(windows, target_arch = "wasm32", test, feature = "eframe-shell"))]
     pub(crate) const fn tool_for(self, button: PointerButton, selected: ToolKind) -> ToolKind {
         match button {
             PointerButton::Left => selected,
@@ -95,6 +97,7 @@ impl PointerBindings {
 }
 
 /// The button and tool that own a gesture from press to release.
+#[cfg(any(windows, target_arch = "wasm32", test, feature = "eframe-shell"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PointerGestureOwner {
     pub(crate) button: PointerButton,
@@ -108,6 +111,7 @@ pub(crate) struct PointerGestureOwner {
     pub(crate) polygon_click: PolygonClick,
 }
 
+#[cfg(any(windows, target_arch = "wasm32", test, feature = "eframe-shell"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PolygonClick {
     None,
@@ -115,12 +119,14 @@ pub(crate) enum PolygonClick {
     Finish,
 }
 
+#[cfg(any(windows, target_arch = "wasm32", test, feature = "eframe-shell"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AnnotationMoveKind {
     Polygon { node_index: usize, inserted: bool },
     Length(LengthMove),
 }
 
+#[cfg(any(windows, target_arch = "wasm32", test, feature = "eframe-shell"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LengthMove {
     FirstEndpoint,
@@ -128,6 +134,7 @@ pub(crate) enum LengthMove {
     WholeLine,
 }
 
+#[cfg(any(windows, target_arch = "wasm32", test, feature = "eframe-shell"))]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PendingAnnotationMove {
     pub(crate) annotation_index: usize,
@@ -140,6 +147,7 @@ pub(crate) struct PendingAnnotationMove {
 }
 
 /// Pointer state of one viewer panel.
+#[cfg(any(windows, target_arch = "wasm32", test, feature = "eframe-shell"))]
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PointerGestures {
     /// Tools assigned to the non-primary buttons.

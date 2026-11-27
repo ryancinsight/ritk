@@ -22,6 +22,7 @@ use ritk_snap::render::{
 };
 use ritk_snap::tools::atlas_overlay::register_secondary_to_primary;
 use ritk_snap::LoadedVolume;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -104,15 +105,18 @@ fn main() -> Result<()> {
         fixed_shape.iter().all(|extent| *extent > 0),
         "fixed shape is non-degenerate"
     );
-    println!(
+    let mut console = std::io::stdout();
+    writeln!(
+        console,
         "fixed shape {fixed_shape:?} spacing {:?}",
         fixed_native.spacing().to_array()
-    );
-    println!(
+    )?;
+    writeln!(
+        console,
         "moving shape {:?} spacing {:?}",
         moving_native.shape(),
         moving_native.spacing().to_array()
-    );
+    )?;
     let fixed_f32: Vec<f32> = fixed_native
         .data_slice()
         .map_err(|error| anyhow::anyhow!("fixed voxel access: {error}"))?
@@ -127,12 +131,13 @@ fn main() -> Result<()> {
     let moving_volume = to_loaded_volume(moving_f32, &moving_native, frame_uid)?;
     let outcome = register_secondary_to_primary(&fixed_volume, &moving_volume, 20)
         .map_err(|error| anyhow::anyhow!("atlas overlay: {error}"))?;
-    println!(
+    writeln!(
+        console,
         "MI {:.4} -> {:.4} in {} iterations",
         outcome.mi_before, outcome.mi_after, outcome.iterations
-    );
+    )?;
     let wl = window_from_percentiles(&fixed_f32);
-    println!("window center {:.1} width {:.1}", wl.center, wl.width);
+    writeln!(console, "window center {:.1} width {:.1}", wl.center, wl.width)?;
 
     // 3. Fused compare slice through the snap fusion path.
     let axis = 0_usize;
@@ -189,6 +194,6 @@ fn main() -> Result<()> {
         out_dir.join("report.json"),
         serde_json::to_vec_pretty(&report)?,
     )?;
-    println!("wrote {}", out_dir.display());
+    writeln!(console, "wrote {}", out_dir.display())?;
     Ok(())
 }
