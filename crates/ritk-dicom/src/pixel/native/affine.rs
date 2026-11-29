@@ -1,23 +1,28 @@
 //! Exact centering of integer samples under a binary64 modality rescale.
+use eunomia::FloatElement;
 use num_bigint::{BigInt, Sign};
 
 /// Finite IEEE value as an integer significand times a power of two.
 pub(super) fn parts(n: f64) -> (i64, i32) {
     let bits = n.to_bits();
-    let biased = ((bits >> 52) & 0x7ff) as i32;
+    let biased = i32::try_from((bits >> 52) & 0x7ff)
+        .expect("invariant: a binary64 biased exponent occupies eleven bits");
     let fraction = bits & ((1u64 << 52) - 1);
     let significand = fraction | if biased == 0 { 0 } else { 1u64 << 52 };
     if significand == 0 {
         return (0, 0);
     }
     let zeros = significand.trailing_zeros();
-    let mantissa = (significand >> zeros) as i64;
+    let mantissa = i64::try_from(significand >> zeros)
+        .expect("invariant: a binary64 significand occupies at most 53 bits");
     let signed = if n.is_sign_negative() {
         -mantissa
     } else {
         mantissa
     };
-    (signed, biased.max(1) - 1023 - 52 + zeros as i32)
+    let removed_zeros =
+        i32::try_from(zeros).expect("invariant: a u64 trailing-zero count fits in i32");
+    (signed, biased.max(1) - 1023 - 52 + removed_zeros)
 }
 
 /// Round an integer times a power of two once, including at the subnormal boundary.
@@ -37,7 +42,8 @@ pub(super) fn scaled(n: &BigInt, exponent: i32) -> f64 {
         let quantum = (leading - 52).max(-1074);
         let shift = quantum - exponent;
         let significand = if shift > 0 {
-            let shift = shift as u32;
+            let shift = u32::try_from(shift)
+                .expect("invariant: a positive binary64 significand shift fits in u32");
             let half = u64::from(shift - 1);
             let mut high = u64::try_from(magnitude >> shift).expect("53-bit significand");
             if magnitude.bit(half)
@@ -52,9 +58,13 @@ pub(super) fn scaled(n: &BigInt, exponent: i32) -> f64 {
         let unit = if quantum < -1022 {
             1u64 << (quantum + 1074)
         } else {
-            ((quantum + 1023) as u64) << 52
+            u64::try_from(quantum + 1023)
+                .expect("invariant: a normal binary64 exponent field is non-negative")
+                << 52
         };
-        significand as f64 * f64::from_bits(unit)
+        let significand = i64::try_from(significand)
+            .expect("invariant: the rounded binary64 significand fits in i64");
+        f64::from_integer(significand) * f64::from_bits(unit)
     };
     if n.sign() == Sign::Minus {
         -value
@@ -97,5 +107,23 @@ mod tests {
             scaled(&BigInt::from(-1), -1075).to_bits(),
             (-0.0f64).to_bits()
         );
+    }
+
+    #[test]
+    fn finite_binary64_parts_round_trip_at_exponent_boundaries() {
+        for value in [
+            f64::from_bits(1),
+            f64::MIN_POSITIVE,
+            1.0,
+            f64::MAX,
+            -f64::MIN_POSITIVE,
+            -f64::MAX,
+        ] {
+            let (significand, exponent) = parts(value);
+            assert_eq!(
+                scaled(&BigInt::from(significand), exponent).to_bits(),
+                value.to_bits()
+            );
+        }
     }
 }
