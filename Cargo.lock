@@ -6437,6 +6437,7 @@ dependencies = [
  "bytes",
  "consus-core",
  "encoding_rs",
+ "eunomia",
  "flate2",
  "image 0.24.9",
  "jxl-oxide",

@@ -1,7 +1,11 @@
 //! Stored integer and IEEE floating-point values at their encoded precision.
 use crate::PixelLayout;
+use eunomia::{FloatElement, NumericElement};
 use num_bigint::{BigInt, Sign};
 use std::fmt::{self, Display};
+
+// At 2^52, binary64 spacing reaches one; integer exactness extends through 2^53.
+const ADJACENT_INTEGER_LIMIT: f64 = 4_503_599_627_370_496.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum StoredScalar {
@@ -37,8 +41,8 @@ impl StoredScalar {
 
     fn to_f64(&self) -> f64 {
         match self {
-            Self::Unsigned(n) => *n as f64,
-            Self::Signed(n) => *n as f64,
+            Self::Unsigned(n) => <u64 as NumericElement>::to_f64(*n),
+            Self::Signed(n) => <i64 as NumericElement>::to_f64(*n),
             Self::Wide(n) => super::affine::scaled(n, 0),
             Self::Float(n) => f64::from(*n),
             Self::Double(n) => *n,
@@ -51,7 +55,7 @@ impl StoredScalar {
         if slope.is_finite()
             && intercept.is_finite()
             && center.is_finite()
-            && approximate.abs().max(center.abs()).max(intercept.abs()) >= (1u64 << 52) as f64
+            && approximate.abs().max(center.abs()).max(intercept.abs()) >= ADJACENT_INTEGER_LIMIT
         {
             let (n, exponent) = match self {
                 Self::Unsigned(n) => (BigInt::from(*n), 0),
@@ -71,7 +75,7 @@ impl StoredScalar {
     pub(super) fn display_value(&self, layout: PixelLayout) -> f32 {
         if layout.rescale_slope == 1. && layout.rescale_intercept == 0. {
             return match self {
-                Self::Signed(n) => *n as f32,
+                Self::Signed(n) => f32::from_integer(*n),
                 Self::Unsigned(n) => *n as f32,
                 Self::Wide(n) => {
                     let value =
@@ -83,14 +87,14 @@ impl StoredScalar {
                     }
                 }
                 Self::Float(n) => *n,
-                Self::Double(n) => *n as f32,
+                Self::Double(n) => f32::from_f64(*n),
             };
         }
-        self.window_offset(
+        f32::from_f64(self.window_offset(
             f64::from(layout.rescale_slope),
             f64::from(layout.rescale_intercept),
             0.,
-        ) as f32
+        ))
     }
 }
 
@@ -110,6 +114,19 @@ impl Display for StoredScalar {
 mod tests {
     use super::*;
 
+    fn layout(slope: f32, intercept: f32) -> PixelLayout {
+        PixelLayout {
+            rows: 1,
+            cols: 1,
+            samples_per_pixel: 1,
+            bits_allocated: 64,
+            bits_stored: 64,
+            pixel_representation: crate::PixelSignedness::Unsigned,
+            rescale_slope: slope,
+            rescale_intercept: intercept,
+        }
+    }
+
     #[test]
     fn all_byte_aligned_us_widths_admit_the_full_stored_sign_bit() {
         for bytes in 1u16..=u16::MAX / 8 {
@@ -125,5 +142,76 @@ mod tests {
                 StoredScalar::Unsigned(1)
             );
         }
+    }
+
+    #[test]
+    fn primitive_extremes_keep_native_ieee_rounding() {
+        let identity = layout(1.0, 0.0);
+        let signed = StoredScalar::Signed(i64::MIN);
+        let unsigned = StoredScalar::Unsigned(u64::MAX);
+        let midpoint = StoredScalar::Double(f64::from_bits(0x3ff0_0000_1000_0000));
+        let negative_zero = StoredScalar::Double(-0.0);
+
+        assert_eq!(signed.to_f64().to_bits(), (-2.0_f64.powi(63)).to_bits());
+        assert_eq!(unsigned.to_f64().to_bits(), 2.0_f64.powi(64).to_bits());
+        assert_eq!(
+            signed.display_value(identity).to_bits(),
+            (-2.0_f32.powi(63)).to_bits()
+        );
+        assert_eq!(
+            midpoint.display_value(identity).to_bits(),
+            1.0_f32.to_bits()
+        );
+        assert_eq!(
+            negative_zero.display_value(identity).to_bits(),
+            (-0.0_f32).to_bits()
+        );
+    }
+
+    #[test]
+    fn rescaling_retains_adjacent_wide_values_and_narrows_once() {
+        let adjacent = StoredScalar::Unsigned((1u64 << 52) + 1);
+        assert_eq!(
+            adjacent.window_offset(1.0, 0.0, ADJACENT_INTEGER_LIMIT),
+            1.0
+        );
+
+        let midpoint = StoredScalar::Double(f64::from_bits(0x3ff0_0000_1000_0000));
+        assert_eq!(
+            midpoint.display_value(layout(2.0, -1.0)).to_bits(),
+            1.0_f32.next_up().to_bits()
+        );
+    }
+
+    #[test]
+    fn wide_display_keeps_sticky_bits_and_overflow_boundary() {
+        let identity = layout(1.0, 0.0);
+        let sticky: BigInt = (BigInt::from(1u8) << 99) + (BigInt::from(1u8) << 75) + 16u8;
+        let rounded = 2.0_f32.powi(99).next_up();
+
+        assert_eq!(
+            StoredScalar::Wide(sticky.clone())
+                .display_value(identity)
+                .to_bits(),
+            rounded.to_bits()
+        );
+        assert_eq!(
+            StoredScalar::Wide(-sticky)
+                .display_value(identity)
+                .to_bits(),
+            (-rounded).to_bits()
+        );
+        assert_eq!(
+            StoredScalar::Wide(BigInt::from(u128::MAX))
+                .display_value(identity)
+                .to_bits(),
+            f32::INFINITY.to_bits()
+        );
+        assert_eq!(
+            StoredScalar::Wide(BigInt::from(1u8) << 128)
+                .display_value(identity)
+                .to_bits(),
+            f32::INFINITY.to_bits()
+        );
     }
 }

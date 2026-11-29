@@ -76,7 +76,7 @@ impl MqEncoder {
     /// takes.
     #[inline]
     fn mps_encode(&mut self, ctx: &mut CtxState) {
-        let entry = QE_TABLE[ctx.state as usize];
+        let entry = QE_TABLE[usize::from(ctx.state)];
         let qe = u32::from(entry.qe);
         self.a -= qe;
         if self.a & 0x8000 != 0 {
@@ -107,7 +107,7 @@ impl MqEncoder {
     /// flip MPS when SWITCH is set.
     #[inline]
     fn lps_encode(&mut self, ctx: &mut CtxState) {
-        let entry = QE_TABLE[ctx.state as usize];
+        let entry = QE_TABLE[usize::from(ctx.state)];
         let qe = u32::from(entry.qe);
         self.a -= qe;
         if self.a < qe {
