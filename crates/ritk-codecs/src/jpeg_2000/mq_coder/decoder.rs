@@ -1,4 +1,4 @@
-use super::{CtxState, QE_TABLE};
+use super::{CtxState, QeEntry, QE_TABLE};
 
 /// MQ arithmetic decoder (ISO 15444-1 §C.3).
 ///
@@ -48,11 +48,12 @@ impl<'a> MqDecoder<'a> {
     /// Returns 0 or 1.
     #[inline]
     pub fn decode(&mut self, ctx: &mut CtxState) -> u32 {
-        let qe = u32::from(QE_TABLE[ctx.state as usize].qe);
+        let entry = QE_TABLE[usize::from(ctx.state)];
+        let qe = u32::from(entry.qe);
         self.a -= qe;
         if (self.c >> 16) < qe {
             // Code fell in the LPS interval.
-            let d = self.lps_exchange(ctx, qe);
+            let d = self.lps_exchange(ctx, entry);
             self.renormd();
             d
         } else {
@@ -64,7 +65,7 @@ impl<'a> MqDecoder<'a> {
                 u32::from(ctx.mps)
             } else {
                 // MPS but renorm needed (possible exchange).
-                let d = self.mps_exchange(ctx, qe);
+                let d = self.mps_exchange(ctx, entry);
                 self.renormd();
                 d
             }
@@ -90,8 +91,8 @@ impl<'a> MqDecoder<'a> {
     // ── private helpers ──────────────────────────────────────────────────────
 
     #[inline]
-    fn lps_exchange(&mut self, ctx: &mut CtxState, qe: u32) -> u32 {
-        let entry = QE_TABLE[ctx.state as usize];
+    fn lps_exchange(&mut self, ctx: &mut CtxState, entry: QeEntry) -> u32 {
+        let qe = u32::from(entry.qe);
         let d;
         if self.a < qe {
             // Exchange: MPS interval < Qe → MPS takes the smaller interval.
@@ -113,8 +114,8 @@ impl<'a> MqDecoder<'a> {
     }
 
     #[inline]
-    fn mps_exchange(&mut self, ctx: &mut CtxState, qe: u32) -> u32 {
-        let entry = QE_TABLE[ctx.state as usize];
+    fn mps_exchange(&mut self, ctx: &mut CtxState, entry: QeEntry) -> u32 {
+        let qe = u32::from(entry.qe);
         let d;
         if self.a < qe {
             // Exchange: MPS interval < Qe.
