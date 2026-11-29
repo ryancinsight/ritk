@@ -1,3 +1,4 @@
+use eunomia::{FloatElement, NumericElement};
 use std::str::FromStr;
 
 /// A Rust primitive numeric target for converting a DICOM attribute.
@@ -94,10 +95,10 @@ impl FromBinary for f32 {
     #[inline]
     fn from_binary(value: BinaryNumber) -> Option<Self> {
         Some(match value {
-            BinaryNumber::Signed(value) => value as Self,
+            BinaryNumber::Signed(value) => Self::from_integer(value),
             BinaryNumber::Unsigned(value) => value as Self,
             BinaryNumber::Single(value) => value,
-            BinaryNumber::Double(value) => value as Self,
+            BinaryNumber::Double(value) => Self::from_f64(value),
         })
     }
 }
@@ -106,8 +107,8 @@ impl FromBinary for f64 {
     #[inline]
     fn from_binary(value: BinaryNumber) -> Option<Self> {
         Some(match value {
-            BinaryNumber::Signed(value) => value as Self,
-            BinaryNumber::Unsigned(value) => value as Self,
+            BinaryNumber::Signed(value) => <i64 as NumericElement>::to_f64(value),
+            BinaryNumber::Unsigned(value) => <u64 as NumericElement>::to_f64(value),
             BinaryNumber::Single(value) => Self::from(value),
             BinaryNumber::Double(value) => value,
         })

@@ -2,7 +2,6 @@
 use crate::PixelLayout;
 use eunomia::{FloatElement, NumericElement};
 use num_bigint::{BigInt, Sign};
-use num_traits::ToPrimitive;
 use std::fmt::{self, Display};
 
 // At 2^52, binary64 spacing reaches one; integer exactness extends through 2^53.
@@ -77,14 +76,10 @@ impl StoredScalar {
         if layout.rescale_slope == 1. && layout.rescale_intercept == 0. {
             return match self {
                 Self::Signed(n) => f32::from_integer(*n),
-                Self::Unsigned(n) => n
-                    .to_f32()
-                    .expect("invariant: every u64 has a finite binary32 representation"),
+                Self::Unsigned(n) => *n as f32,
                 Self::Wide(n) => {
-                    let value = u128::try_from(n.magnitude()).map_or(f32::INFINITY, |word| {
-                        word.to_f32()
-                            .expect("invariant: every u128 has a binary32 representation")
-                    });
+                    let value =
+                        u128::try_from(n.magnitude()).map_or(f32::INFINITY, |word| word as f32);
                     if n.sign() == Sign::Minus {
                         -value
                     } else {
