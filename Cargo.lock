@@ -326,15 +326,6 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 [[package]]
 name = "apollo-dctdst-core"
 version = "0.17.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e8c2a63a955d3a195eab547c637101a616e77004393f472e18734b2b1ca6a81"
-dependencies = [
- "eunomia",
-]
-
-[[package]]
-name = "apollo-dctdst-core"
-version = "0.17.2"
 source = "git+https://github.com/ryancinsight/apollo.git#5cc028dd3d27077c09e0efe92dc49f8f6a73a26f"
 dependencies = [
  "eunomia",
@@ -1530,19 +1521,9 @@ checksum = "94ac888e55722d7a59f398c88d3ff627a4db9b74247ec6204f7126810fc7ae6f"
 [[package]]
 name = "consus-raster"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d1b074bb5b59c4bb4d22a74c67d5c17addbaf555ab7653e8034ee4c5df800916"
-dependencies = [
- "apollo-dctdst-core 0.17.2 (registry+https://github.com/rust-lang/crates.io-index)",
- "jpeg-encoder",
-]
-
-[[package]]
-name = "consus-raster"
-version = "0.5.1"
 source = "git+https://github.com/ryancinsight/consus.git#a54a772e3e8b08af2584959a3273ec462f89d2b1"
 dependencies = [
- "apollo-dctdst-core 0.17.2 (git+https://github.com/ryancinsight/apollo.git)",
+ "apollo-dctdst-core",
  "jpeg-encoder",
 ]
 
@@ -2696,7 +2677,7 @@ dependencies = [
  "geometry-predicates",
  "hashbrown 0.17.1",
  "leto",
- "melinoe 0.10.0",
+ "melinoe 0.10.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "mnemosyne-memory 0.10.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "moirai-runtime",
  "num-bigint",
@@ -4137,14 +4118,14 @@ dependencies = [
 
 [[package]]
 name = "melinoe"
-version = "0.10.0"
+version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aea7e15b946fc4131a113942783184c9a645f7a26e4418b118fc9bb39af33ae4"
+checksum = "a822d2dbfdeb5ccfeee9e7ee96eee706d9228721804355557c4b7f8e0b29a788"
 
 [[package]]
 name = "melinoe"
-version = "0.10.1"
-source = "git+https://github.com/ryancinsight/melinoe.git#3d0311446b7bcfb6cde5076448e368e28a8181c7"
+version = "0.10.2"
+source = "git+https://github.com/ryancinsight/melinoe.git#002c7b841440120e21c447cc3435b200aa21a0ac"
 
 [[package]]
 name = "memchr"
@@ -4246,7 +4227,7 @@ name = "metis-ui-lang"
 version = "0.5.0"
 source = "git+https://github.com/ryancinsight/metis.git#b7e899ad07a470ad0e06f14b1c0e0caf7ff9798e"
 dependencies = [
- "consus-raster 0.5.1 (git+https://github.com/ryancinsight/consus.git)",
+ "consus-raster",
  "eunomia",
  "flate2",
  "iris-viz 0.1.4 (git+https://github.com/ryancinsight/iris)",
@@ -4380,7 +4361,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "baaf13fcadc5d699ee71d5bc157e45c739cf2ed7c713a120667dc803ab1e31dc"
 dependencies = [
  "libc",
- "melinoe 0.10.0",
+ "melinoe 0.10.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "mnemosyne-arena 0.7.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "mnemosyne-backend 0.6.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "mnemosyne-local 0.7.0 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -4395,7 +4376,7 @@ version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9e2e5729346946d80bf14523d707e3dc3f7e347b09895d6cfb98ba0174702406"
 dependencies = [
- "melinoe 0.10.0",
+ "melinoe 0.10.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "mnemosyne-arena 0.7.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "mnemosyne-backend 0.6.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "mnemosyne-build-util 0.2.1 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -4410,7 +4391,7 @@ name = "mnemosyne-local"
 version = "0.7.0"
 source = "git+https://github.com/ryancinsight/Mnemosyne.git#e14d388d5b71a12048cf458b8148092c511a5753"
 dependencies = [
- "melinoe 0.10.1",
+ "melinoe 0.10.2 (git+https://github.com/ryancinsight/melinoe.git)",
  "mnemosyne-arena 0.7.2 (git+https://github.com/ryancinsight/Mnemosyne.git)",
  "mnemosyne-backend 0.6.0 (git+https://github.com/ryancinsight/Mnemosyne.git)",
  "mnemosyne-build-util 0.2.1 (git+https://github.com/ryancinsight/Mnemosyne.git)",
@@ -4620,7 +4601,7 @@ version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf9fb6d6ef9fc6d497a5e414e8b02a12c37c18579f1b8bbe57233a8d4d7506c0"
 dependencies = [
- "melinoe 0.10.0",
+ "melinoe 0.10.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "mnemosyne-memory 0.10.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "moirai-core 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "moirai-pal 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -4634,7 +4615,7 @@ name = "moirai-executor"
 version = "0.12.0"
 source = "git+https://github.com/ryancinsight/Moirai.git#e384031983a39beb0996e4e286225df7f0a324de"
 dependencies = [
- "melinoe 0.10.1",
+ "melinoe 0.10.2 (git+https://github.com/ryancinsight/melinoe.git)",
  "mnemosyne-memory 0.10.2 (git+https://github.com/ryancinsight/Mnemosyne.git)",
  "moirai-core 0.12.0 (git+https://github.com/ryancinsight/Moirai.git)",
  "moirai-pal 0.12.0 (git+https://github.com/ryancinsight/Moirai.git)",
@@ -4683,7 +4664,7 @@ dependencies = [
  "js-sys",
  "libc",
  "loom",
- "melinoe 0.10.0",
+ "melinoe 0.10.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "moirai-core 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "socket2 0.6.5",
  "tracing",
@@ -4703,7 +4684,7 @@ dependencies = [
  "js-sys",
  "libc",
  "loom",
- "melinoe 0.10.1",
+ "melinoe 0.10.2 (git+https://github.com/ryancinsight/melinoe.git)",
  "moirai-core 0.12.0 (git+https://github.com/ryancinsight/Moirai.git)",
  "png 0.18.1",
  "serde",
@@ -4724,7 +4705,7 @@ version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "aeca2e366ce19012893114385ca26f4868e22c07d1f5b5143938c4d83ba37d38"
 dependencies = [
- "melinoe 0.10.0",
+ "melinoe 0.10.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "moirai-core 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "moirai-executor 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "themis-topology 0.11.5 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -4763,7 +4744,7 @@ version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "11422482b4f815c310c20807bd9b95a9c2f7bf18b9007a2ff510092baa2fc58e"
 dependencies = [
- "melinoe 0.10.0",
+ "melinoe 0.10.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "mnemosyne-memory 0.10.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "moirai-async 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "moirai-core 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -6387,7 +6368,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "consus-core",
- "consus-raster 0.5.1 (registry+https://github.com/rust-lang/crates.io-index)",
+ "consus-raster",
  "criterion",
  "eunomia",
  "htj2k",
@@ -6638,7 +6619,7 @@ version = "0.5.0"
 dependencies = [
  "anyhow",
  "coeus-core",
- "consus-raster 0.5.1 (registry+https://github.com/rust-lang/crates.io-index)",
+ "consus-raster",
  "image 0.24.9",
  "ritk-core",
  "ritk-image",
@@ -7879,7 +7860,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "53a355bea9ffa5f1f59a3a2306617833395b7a5a830a015b1722697c0c0451de"
 dependencies = [
  "libc",
- "melinoe 0.10.0",
+ "melinoe 0.10.2 (registry+https://github.com/rust-lang/crates.io-index)",
 ]
 
 [[package]]
@@ -7888,7 +7869,7 @@ version = "0.11.5"
 source = "git+https://github.com/ryancinsight/themis#ec424230050b25ae8150de200c169c28f14363d2"
 dependencies = [
  "libc",
- "melinoe 0.10.1",
+ "melinoe 0.10.2 (git+https://github.com/ryancinsight/melinoe.git)",
 ]
 
 [[package]]

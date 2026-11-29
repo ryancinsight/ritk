@@ -191,7 +191,7 @@ consus-hdf5 = { version = "0.5.0", features = ["std"] }
 consus-core = { version = "0.5.0", features = ["std"] }
 consus-io = { version = "0.5.0", features = ["std", "alloc"] }
 consus-onnx = { version = "0.5.0", features = ["std", "alloc"] }
-consus-raster = { version = "0.5.1" }
+consus-raster = { version = "0.5.1", git = "https://github.com/ryancinsight/consus.git" }
 
 arrayvec = "0.7"
 
