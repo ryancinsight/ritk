@@ -295,7 +295,7 @@ pub fn scan_dicom_part10_bytes_with_budget(
 ) -> Result<DicomSeriesInfo> {
     let mut accumulator = SeriesScan::default();
     let parser_budget = budget.parser();
-    for (name, bytes) in files {
+    for &(name, bytes) in files {
         if is_dicomdir(Path::new(name)) {
             bail!("pathless DICOMDIR references cannot be resolved");
         }
@@ -304,7 +304,7 @@ pub fn scan_dicom_part10_bytes_with_budget(
         accumulator.push(
             &object,
             PathBuf::from(format!("dropped://{name}")),
-            bytes.to_vec(),
+            bytes,
             None,
             budget,
         )?;
@@ -327,7 +327,7 @@ impl SeriesScan {
         &mut self,
         object: &DicomFile,
         path: PathBuf,
-        bytes: Vec<u8>,
+        bytes: impl AsRef<[u8]> + Into<Vec<u8>>,
         selected_uid: Option<&str>,
         budget: &DicomReadBudget,
     ) -> Result<()> {
@@ -342,6 +342,17 @@ impl SeriesScan {
         if selected_uid.is_some_and(|selected| selected != uid.as_str()) {
             return Ok(());
         }
+        self.push_image(uid, object, path, bytes, budget)
+    }
+
+    fn push_image(
+        &mut self,
+        uid: ArrayString<64>,
+        object: &DicomFile,
+        path: PathBuf,
+        bytes: impl AsRef<[u8]> + Into<Vec<u8>>,
+        budget: &DicomReadBudget,
+    ) -> Result<()> {
         if self.uid.as_ref().is_some_and(|previous| previous != &uid) {
             bail!("ambiguous DICOM input: multiple SeriesInstanceUID values require explicit selection");
         }
@@ -356,11 +367,11 @@ impl SeriesScan {
         self.dimensions = Some(dimensions);
         let retained_bytes = self
             .retained_bytes
-            .checked_add(bytes.len())
+            .checked_add(bytes.as_ref().len())
             .context("DICOM retained study byte total overflow")?;
         budget.checked_retained_bytes(retained_bytes)?;
         self.retained_bytes = retained_bytes;
-        slice.part10_bytes = Some(bytes);
+        slice.part10_bytes = Some(bytes.into());
         self.slices.push(slice);
         Ok(())
     }

@@ -8,9 +8,15 @@ impl SeriesBrowser {
     pub(in crate::presentation::native_session) fn from_bytes(
         files: &[(&str, &[u8])],
     ) -> Result<Self> {
+        Self::from_scanned_series(ritk_io::scan_dicom_part10_catalog(files)?)
+    }
+
+    pub(in crate::presentation::native_session) fn from_scanned_series(
+        scans: Vec<ritk_io::ScannedDicomSeries>,
+    ) -> Result<Self> {
         let mut entries = Vec::new();
         let mut sources = BTreeMap::new();
-        for scan in ritk_io::scan_dicom_part10_catalog(files)? {
+        for scan in scans {
             let meta = &scan.metadata;
             let uid = meta
                 .series_instance_uid

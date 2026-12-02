@@ -93,6 +93,14 @@ Loading the same 94-slice, 512 × 512 MRI four times on Chromium increased WebAs
 
 On the changed decoder, Chromium completed all four loads with 401,604,608 bytes after the first transfer. All three canvases passed native trace validation for each load. A separate attempt stopped when the coronal canvas reported an unexpected input type. Windows and hosted browser results remain qualification gates.
 
+## Browser DICOM catalog ownership
+
+The 0.4.1 browser admission change moves the buffers provided by Métis into the catalog. The existing borrowed API and the owned path share UID grouping, validation, budgets and slice ordering. The [catalog regression](crates/ritk-io/src/format/dicom/reader/tests/selection/file_sets.rs) checks original allocation addresses, series and SOP identity, DICOMDIR handling and identical decoded voxels across both input paths.
+
+The 94 tracked MRI-DIR instances contain 49,807,236 encoded bytes (47.50 MiB). Admission avoids copying that amount once. A native Apple-silicon Rust 1.97 microbenchmark timed only the buffer retention step over 21 repetitions on those files. Median times were 808.25 µs for copying borrowed inputs and 458 ns for moving owned inputs. Parsing, decoding and browser overhead are outside that measurement.
+
+The 0.4.1 viewer exit requires an installed browser replay with the selected series and three displayed planes. Record browser memory separately during first open and reopen. Loading from a catalog still clones the selected series into the decoder, which belongs to the later ownership and allocation work.
+
 ## Python denoising parity
 
 Six failures in the macOS ARM64 optimized wheel traced to three numeric differences from SimpleITK 2.5.8. ITK converts floored Gaussian draws to unsigned coordinates before testing the boundary. Apple ARM64 saturates negative draws to zero. Apple libc++ selects float powers for spline weights, and Clang contracts two multiply-adds in the squared norm. Correcting these operations preserves the existing bounds. All 1,301 Python tests that ran as ordinary passing cases now pass, with eight skips and one unexpected pass. The eight affected Rust packages pass 2,851 tests. All 223 applicable patch compatibility checks pass against published RITK Filter 0.6.0.

@@ -29,7 +29,7 @@ pub use format::dicom::{
     scan_dicom_files, scan_dicom_files_with_budget, scan_dicom_instances,
     scan_dicom_instances_with_budget, scan_dicom_part10_bytes, scan_dicom_part10_bytes_with_budget,
     scan_dicom_part10_catalog, scan_dicom_path, scan_dicom_path_with_budget,
-    write_dicom_multiframe, write_dicom_multiframe_native,
+    scan_owned_dicom_part10_catalog, write_dicom_multiframe, write_dicom_multiframe_native,
     write_dicom_multiframe_native_with_config, write_dicom_multiframe_native_with_options,
     write_dicom_multiframe_with_config, write_dicom_multiframe_with_options, write_dicom_object,
     write_dicom_seg, write_dicom_series, write_dicom_series_native,
