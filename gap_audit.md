@@ -95,11 +95,13 @@ On the changed decoder, Chromium completed all four loads with 401,604,608 bytes
 
 ## Browser DICOM catalog ownership
 
-The 0.4.1 browser admission change moves the buffers provided by Métis into the catalog. The existing borrowed API and the owned path share UID grouping, validation, budgets and slice ordering. The [catalog regression](crates/ritk-io/src/format/dicom/reader/tests/selection/file_sets.rs) checks original allocation addresses, series and SOP identity, DICOMDIR handling and identical decoded voxels across both input paths.
+The 0.4.1 browser admission change moves the buffers provided by Métis into the catalog. The existing borrowed API and the owned path share UID grouping, validation, budgets and slice ordering. The [catalog regression](crates/ritk-io/src/format/dicom/reader/tests/selection/byte_catalog.rs) checks original allocation addresses, series and SOP identity, DICOMDIR handling and identical decoded voxels across both input paths.
 
 The 94 tracked MRI-DIR instances contain 49,807,236 encoded bytes (47.50 MiB). Admission avoids copying that amount once. A native Apple-silicon Rust 1.97 microbenchmark timed only the buffer retention step over 21 repetitions on those files. Median times were 808.25 µs for copying borrowed inputs and 458 ns for moving owned inputs. Parsing, decoding and browser overhead are outside that measurement.
 
-The 0.4.1 viewer exit requires an installed browser replay with the selected series and three displayed planes. Record browser memory separately during first open and reopen. Loading from a catalog still clones the selected series into the decoder, which belongs to the later ownership and allocation work.
+Ordinary scalar series now decode directly from the catalog's retained payloads. The same reconstruction core produces pixels and resolved geometry for owned and retained descriptors. The retained path copies output metadata without duplicating encoded buffers, preserving the catalog's input for export and subsequent loads. Selecting all 94 MRI-DIR instances avoids another 49,807,236 encoded bytes of copying. [Owned and retained volume parity](crates/ritk-snap/src/dicom/loader/tests/volumes.rs)
+
+The 0.4.1 viewer exit requires an installed browser replay with the selected series and three displayed planes. Record browser memory during first open and reopen. The RGB, multiframe and Enhanced PET paths still use owned decode and need separate ownership work.
 
 ## Python denoising parity
 

@@ -49,15 +49,68 @@ pub fn decode_dicom_series(
     series: DicomSeriesInfo,
     budget: &DicomReadBudget,
 ) -> Result<DecodedDicomSeries> {
-    let mut metadata = series.metadata;
-    let mut slices = std::mem::take(&mut metadata.slices);
+    let reconstructed = reconstruct_series(&series.metadata, budget)?;
+    Ok(reconstructed.with_metadata(series.metadata))
+}
+
+/// Decode a retained scalar series without copying its encoded input buffers.
+///
+/// The input can be decoded repeatedly, or used for export after decoding.
+/// The returned metadata has the same resolved grid as [`decode_dicom_series`]
+/// and owns only the metadata needed by the decoded volume.
+///
+/// # Errors
+///
+/// Returns the same input, budget, or pixel decode errors as [`decode_dicom_series`].
+pub fn decode_retained_dicom_series(
+    series: &DicomSeriesInfo,
+    budget: &DicomReadBudget,
+) -> Result<DecodedDicomSeries> {
+    let reconstructed = reconstruct_series(&series.metadata, budget)?;
+    Ok(reconstructed.with_metadata(series.metadata.clone_with_encoded::<false>()))
+}
+
+struct ReconstructedVolume {
+    volume: Vec<f32>,
+    depth: usize,
+    spacing_z: f64,
+    resampled: bool,
+}
+
+impl ReconstructedVolume {
+    fn with_metadata(self, mut metadata: DicomReadMetadata) -> DecodedDicomSeries {
+        metadata.dimensions[2] = self.depth;
+        metadata.spacing[0] = Length::from_unit::<Millimeter>(self.spacing_z.abs().max(1e-6));
+        for slice in &mut metadata.slices {
+            slice.part10_bytes = None;
+            if self.resampled {
+                slice.exact_pixels = None;
+            }
+        }
+        let [rows, cols, depth] = metadata.dimensions;
+        DecodedDicomSeries {
+            volume: self.volume,
+            shape: [depth, rows, cols],
+            origin: Point::new(metadata.origin_mm()),
+            spacing: Spacing::new(metadata.spacing_mm()),
+            direction: Direction::from_column_major(metadata.direction),
+            metadata,
+        }
+    }
+}
+
+fn reconstruct_series(
+    metadata: &DicomReadMetadata,
+    budget: &DicomReadBudget,
+) -> Result<ReconstructedVolume> {
+    let slices = &metadata.slices;
     let parser_budget = budget.parser();
 
     slices
         .first()
         .ok_or_else(|| anyhow!("DICOM series is empty"))?;
 
-    if let Some((index, _)) = first_orientation_mismatch(&slices) {
+    if let Some((index, _)) = first_orientation_mismatch(slices) {
         bail!(
             "DICOM series cannot form one volume: inconsistent ImageOrientationPatient \
              at slice index {index}. Select a single orientation stack"
@@ -191,7 +244,7 @@ pub fn decode_dicom_series(
             .context("DICOM decoded source frame count overflow")?;
         let mut decoded =
             allocate_decoded_buffer(decoded_len, budget, "DICOM decoded source frames")?;
-        decode_slices_into(&mut decoded, &slices, &parser_budget, frame_len)?;
+        decode_slices_into(&mut decoded, slices, &parser_budget, frame_len)?;
 
         let positions = resample_positions.as_ref().ok_or_else(|| {
             anyhow!("resample positions missing despite resample-required series")
@@ -209,32 +262,15 @@ pub fn decode_dicom_series(
             );
         }
         let mut volume = allocate_decoded_buffer(volume_len, budget, "DICOM decoded volume")?;
-        decode_slices_into(&mut volume, &slices, &parser_budget, frame_len)?;
+        decode_slices_into(&mut volume, slices, &parser_budget, frame_len)?;
         (volume, depth)
     };
 
-    metadata.dimensions[2] = final_depth;
-    metadata.spacing[0] = Length::from_unit::<Millimeter>(final_spacing_z.abs().max(1e-6));
-
-    let shape = [final_depth, rows, cols];
-    let origin = Point::new(metadata.origin_mm());
-    let spacing = Spacing::new(metadata.spacing_mm());
-    let direction = Direction::from_column_major(metadata.direction);
-    // Retained Part-10 bytes are needed only until all slices have decoded.
-    for slice in &mut slices {
-        slice.part10_bytes = None;
-        if needs_resample {
-            slice.exact_pixels = None;
-        }
-    }
-    metadata.slices = slices;
-    Ok(DecodedDicomSeries {
+    Ok(ReconstructedVolume {
         volume,
-        shape,
-        origin,
-        spacing,
-        direction,
-        metadata,
+        depth: final_depth,
+        spacing_z: final_spacing_z,
+        resampled: needs_resample,
     })
 }
 

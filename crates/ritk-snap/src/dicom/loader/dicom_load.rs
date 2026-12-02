@@ -1,5 +1,6 @@
 //! DICOM series loading into LoadedVolume.
 
+use std::borrow::Cow;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -7,10 +8,10 @@ use anyhow::{Context, Result};
 #[cfg(windows)]
 use ritk_io::scan_dicom_files_with_budget;
 use ritk_io::{
-    decode_dicom_series, load_color_multiframe_flat, load_color_multiframe_flat_from_bytes,
-    load_color_volume_flat, load_dicom_multiframe_flat, load_dicom_multiframe_flat_from_bytes,
-    load_enhanced_pet_volumes_from_instances, read_multiframe_info,
-    read_multiframe_info_from_bytes, EnhancedPetSelection,
+    decode_dicom_series, decode_retained_dicom_series, load_color_multiframe_flat,
+    load_color_multiframe_flat_from_bytes, load_color_volume_flat, load_dicom_multiframe_flat,
+    load_dicom_multiframe_flat_from_bytes, load_enhanced_pet_volumes_from_instances,
+    read_multiframe_info, read_multiframe_info_from_bytes, EnhancedPetSelection,
 };
 use tracing::info;
 
@@ -32,11 +33,22 @@ const SERIES_PREVIEW_DECODED_BYTE_BUDGET: usize = 64 * 1024 * 1024;
 pub fn load_volume_from_scanned_series(
     series: ritk_io::ScannedDicomSeries,
 ) -> Result<LoadedVolume> {
+    load_scanned_volume(Cow::Owned(series))
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn load_volume_from_retained_series(
+    series: &ritk_io::ScannedDicomSeries,
+) -> Result<LoadedVolume> {
+    load_scanned_volume(Cow::Borrowed(series))
+}
+
+fn load_scanned_volume(series: Cow<'_, ritk_io::ScannedDicomSeries>) -> Result<LoadedVolume> {
     if is_enhanced_pet(&series) {
-        return load_enhanced_pet_from_scanned_series(series);
+        return load_enhanced_pet_from_scanned_series(series.into_owned());
     }
     if multiframe_count_for_series(&series)?.is_some() {
-        return load_dicom_multiframe_volume_from_scanned_series(series);
+        return load_dicom_multiframe_volume_from_scanned_series(series.into_owned());
     }
 
     let is_rgb = series
@@ -55,7 +67,7 @@ pub fn load_volume_from_scanned_series(
             .decodes_to_rgb(pi)
         });
     if is_rgb {
-        load_dicom_color_volume_from_scanned_series(series)
+        load_dicom_color_volume_from_scanned_series(series.into_owned())
     } else {
         load_dicom_scalar_volume_from_scanned_series(series)
     }
@@ -344,10 +356,14 @@ fn load_dicom_multiframe_volume_from_scanned_series(
 
 /// Load a scalar DICOM series from a pre-scanned series descriptor.
 fn load_dicom_scalar_volume_from_scanned_series(
-    series: ritk_io::ScannedDicomSeries,
+    series: Cow<'_, ritk_io::ScannedDicomSeries>,
 ) -> Result<LoadedVolume> {
-    let decoded = decode_dicom_series(series, &ritk_io::DicomReadBudget::DEFAULT)
-        .with_context(|| "failed to load DICOM series from scanned instances")?;
+    let budget = &ritk_io::DicomReadBudget::DEFAULT;
+    let decoded = match series {
+        Cow::Owned(series) => decode_dicom_series(series, budget),
+        Cow::Borrowed(series) => decode_retained_dicom_series(series, budget),
+    }
+    .context("failed to load DICOM series from scanned instances")?;
     loaded_volume_from_decoded_series(decoded)
 }
 

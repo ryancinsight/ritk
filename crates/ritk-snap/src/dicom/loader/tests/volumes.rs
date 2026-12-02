@@ -71,11 +71,19 @@ fn dicom_file_bytes_and_scanned_studies_preserve_values_and_geometry() {
             .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
             .collect();
         let scanned = ritk_io::scan_dicom_part10_bytes(&scan_input).expect("scan DICOM byte batch");
+        let from_retained = dicom_load::load_volume_from_retained_series(&scanned)
+            .expect("load retained DICOM study");
+        assert!(scanned
+            .metadata
+            .slices
+            .iter()
+            .all(|slice| slice.part10_bytes.is_some()));
         let from_scanned =
             dicom_load::load_volume_from_scanned_series(scanned).expect("load scanned DICOM study");
-        for volume in [&from_file, &from_bytes, &from_scanned] {
+        for volume in [&from_file, &from_bytes, &from_scanned, &from_retained] {
             assert_study(volume, modality);
         }
+        assert_eq!(from_retained.metadata, from_scanned.metadata);
         assert_eq!(from_file.source.as_deref(), Some(dir.path()));
         assert_eq!(from_bytes.source, None);
         assert_eq!(from_scanned.source, None);

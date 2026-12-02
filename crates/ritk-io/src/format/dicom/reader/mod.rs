@@ -21,6 +21,7 @@ pub(super) mod dicomdir;
 mod dicomdir_bytes;
 pub(super) mod geometry;
 pub(super) mod loader;
+mod metadata_clone;
 mod parse;
 mod pet_calibration;
 pub(super) mod pixel;
@@ -40,7 +41,7 @@ pub use loader::{
     load_dicom_series_with_metadata_with_budget, read_dicom_series_with_metadata,
     read_dicom_series_with_metadata_with_budget,
 };
-pub use reconstruction::{decode_dicom_series, DecodedDicomSeries};
+pub use reconstruction::{decode_dicom_series, decode_retained_dicom_series, DecodedDicomSeries};
 pub use scan::catalog::{scan_dicom_part10_catalog, scan_owned_dicom_part10_catalog};
 pub use scan::{
     scan_dicom_directory_with_budget, scan_dicom_files, scan_dicom_files_with_budget,

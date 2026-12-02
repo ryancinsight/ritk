@@ -20,7 +20,7 @@ use ritk_dicom::PixelSignedness;
 use super::pet_calibration::{ClassicPetCalibration, SeriesPetCalibration};
 
 /// Per-slice DICOM metadata extracted during series loading.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub struct DicomSliceMetadata {
     pub path: PathBuf,
     pub preservation: DicomPreservationSet,
@@ -236,7 +236,7 @@ impl Radioactivity {
 }
 
 /// Series-level DICOM metadata.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, PartialEq, Default)]
 pub struct DicomReadMetadata {
     pub series_instance_uid: Option<ArrayString<64>>,
     pub study_instance_uid: Option<ArrayString<64>>,

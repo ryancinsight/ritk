@@ -1,6 +1,6 @@
 //! Browser series retain their selected Part 10 payloads for later panel assignments.
 use super::*;
-use crate::dicom::loader::{load_volume_from_preview_bytes, load_volume_from_scanned_series};
+use crate::dicom::loader::{load_volume_from_preview_bytes, load_volume_from_retained_series};
 use crate::dicom::series_tree::DiscoveredSeries;
 use std::collections::BTreeMap;
 
@@ -48,7 +48,7 @@ impl SeriesBrowser {
             .sources
             .get(choice.acquisition.series_instance_uid())
             .ok_or_else(|| anyhow!("missing selected series bytes"))?;
-        load_volume_from_scanned_series(scan.clone())
+        load_volume_from_retained_series(scan)
     }
 
     pub(in crate::presentation::native_session) fn export_files(
