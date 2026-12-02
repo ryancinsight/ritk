@@ -1,6 +1,31 @@
 # RITK execution backlog
 
-Target: AsterSlice and RITK 1.0.0. The milestone and item blocks below carry the acceptance checklist. [Executed verification](gap_audit.md#10-candidate-verification) records completed checks.
+Target: AsterSlice and RITK 1.0.0. The [sprint plan](backlog/ritk-v1-sprint-plan.md) assigns repository and crate versions, dependencies and acceptance criteria. The [stable qualification checklist](backlog/ritk-stable-qualification.md) tracks the release gates. [Executed verification](gap_audit.md#10-candidate-verification) records completed checks.
+
+## Active release sequence
+
+Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately checked sprint exits, from its .0 opening gate through its .9 acceptance gate. Use .10+ for remaining required work before opening the next minor. [Patch-by-patch checklist](backlog/ritk-stable-qualification.md#patch-sprint-checklist)
+
+| Sprint range | Milestone |
+| --- | --- |
+| 0.4.0–0.4.9+ | Establish installed baseline, independent codec readback, real-study admission and Windows launch. |
+| 0.5.0–0.5.9+ | Stabilize geometry, calibration, conversion fidelity and resource bounds. |
+| 0.6.0–0.6.9+ | Qualify conversion, study access, DICOM header de-identification, repair and independent reopen. |
+| 0.7.0–0.7.9+ | Finish comparison and measurements, CT/MR registration and resource qualification. |
+| 0.8.0–0.8.9+ | Qualify advanced tools and complete the Métis-only transition. |
+| 0.9.0–0.9.9+ | Prepare the four compatibility contracts and verify every distribution channel. |
+| 1.0.0-beta.1 → 1.0.0-rc.1 → 1.0.0 | Freeze the approved contracts, verify each candidate and release in dependency order under ADR 0059. |
+
+### Priority work
+
+| Target | Backlog work and disposition |
+| --- | --- |
+| 0.4.x | [Encoded study qualification](backlog/RITK-SNAP-FORMAT-VIEWER-001.md), [JPEG Lossless CT verification](gap_audit.md#ritk-dicom-ljif-001) and [Windows launch #1157](https://github.com/ryancinsight/ritk/pull/1157). |
+| 0.5.x | [Calibration and units](backlog/RITK-DICOM-CALIBRATION-UNITS-001.md), [pixel aspect](backlog/RITK-DICOM-PIXEL-ASPECT-RESOLUTION-001.md), [JPEG 2000 working memory](gap_audit.md#RITK-J2K-TILE-ALLOCATION-001), [format read budgets](backlog/SEC-446-05.md), [parser coverage](backlog/RITK-GAP-2026-08-20-02.md), [fixture retention](backlog/RITK-FIXTURE-RETENTION-001.md) and [raster provider work #1147](https://github.com/ryancinsight/ritk/pull/1147). |
+| 0.6.x | [Format conversion and participating adapters](backlog/RITK-FORMAT-CONVERSION-001.md), [open/launch](backlog/RITK-SNAP-NATIVE-OPEN-001.md), [export verification](backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md), [numbered export follow-ups](gap_audit.md#RITK-DICOM-ANONYMIZE-EXPORT-003) and [repair follow-ups](gap_audit.md#RITK-DICOM-REPAIR-STUDY-002). |
+| 0.7.x | [Oblique MPR and its prerequisites](backlog/RITK-SNAP-OBLIQUE-NATIVE-001.md), [measurement convention](backlog/RITK-SNAP-MEASUREMENT-UNITS-001.md), [ROI behavior](backlog/RITK-SNAP-ROI-NATIVE-001.md), [CT/MR registration](.github/workflows/asterslice-registration.yml) and [large-study resource bounds](backlog/RITK-SNAP-LARGE-STUDY-001.md). |
+| 0.8.x | [Advanced tools](#M-viewer-advanced), [mesh](backlog/RITK-MESH-CONVERSION-001.md) and [tractogram](backlog/RITK-TRACTOGRAM-CONVERSION-001.md) conversion, [native input](backlog/RITK-SNAP-NATIVE-INPUT-PARITY-001.md) and [eframe removal](backlog/RITK-SNAP-EFRAME-REMOVAL-001.md). |
+| 0.9.x | [Stable qualification](backlog/ritk-stable-qualification.md), [release version history](backlog/RITK-GAP-2026-08-20-07.md), [lint/rustdoc floors](backlog/RITK-GAP-2026-08-20-06.md) and [CI gate](backlog/RITK-CI-MERGE-GATE-001.md). |
 
 # Milestones
 <a id="M-viewer-reading"></a>
@@ -29,7 +54,7 @@ Target: AsterSlice and RITK 1.0.0. The milestone and item blocks below carry the
 <a id="M-viewer-advanced"></a>
 ## M-viewer-advanced — 1.0.0 — advanced reading tools
 - exit: `cargo nextest run -p ritk-snap -E 'test(native_filter) or test(native_vr) or test(native_fusion) or test(native_dynamic) or test(native_documents) or test(native_movie) or test(native_shell)'`
-- exit: `cargo semver-checks` for `ritk-snap`; `cargo publish --dry-run` for the viewer's closure
+- exit: `cargo semver-checks` for `ritk-snap` against a source baseline and for the published Rust surface against registry baselines. Run `cargo publish --dry-run` for the publishable dependency closure. Verify the installed viewer through its application distribution.
 - exit: `cargo doc` with no new warnings; zero open correctness items and verified compatibility for AsterSlice controls, the CLI, Python and published Rust crate APIs ([ADR 0059](docs/adr/0059-release-scope-1-0.md))
 - [patch] The macOS ARM64 Python wheel passes the SimpleITK denoising and squared-magnitude comparisons. Cross-platform Python qualification remains open.
 - needs: M-viewer-access
@@ -66,7 +91,7 @@ Target: AsterSlice and RITK 1.0.0. The milestone and item blocks below carry the
 
 <a id="RITK-DICOM-LJIF-001"></a>- [RITK-DICOM-LJIF-001](gap_audit.md#ritk-dicom-ljif-001) — Verify skull CT JPEG Lossless import [patch] — release qualification
 
-<a id="ritk-stable-qualification"></a>- [RITK-STABLE-QUALIFICATION](backlog/ritk-stable-qualification.md) — ritk stable-release qualification [patch] — todo
+<a id="ritk-stable-qualification"></a>- [RITK-STABLE-QUALIFICATION](backlog/ritk-stable-qualification.md) — qualify the 0.4.0 candidate and track release gates through 1.0.0 — todo
 <a id="RITK-FORMAT-RESCUE-RECONCILE-001"></a>- [RITK-FORMAT-RESCUE-RECONCILE-001](backlog/RITK-FORMAT-RESCUE-RECONCILE-001.md) — Rehome format work from stale rescue branches — blocked
 <a id="RITK-GAP-2026-08-20-02"></a>- [RITK-GAP-2026-08-20-02](backlog/RITK-GAP-2026-08-20-02.md) — Fuzz supported format parsers — todo
 <a id="RITK-VTK-IMAGE-CONTRACT-001"></a>- [RITK-VTK-IMAGE-CONTRACT-001](backlog/RITK-VTK-IMAGE-CONTRACT-001.md) — Separate VTK image semantics — todo

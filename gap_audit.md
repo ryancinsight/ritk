@@ -4,7 +4,9 @@
 
 Reviewed [ritk-snap 0.3.1](crates/ritk-snap/Cargo.toml) at [85280aa0b7ff](https://github.com/ryancinsight/ritk/tree/85280aa0b7ffb3b5376780ebf1cb2bae296fe83b). The viewer manifest disables Cargo publication. Verify the installed application separately from the format libraries.
 
-The next [patch] checkpoint uses [comparison startup](crates/ritk-snap/src/presentation/native_session/tests/series_browser/comparison_startup.rs). [Target version and acceptance criteria](backlog/ritk-stable-qualification.md#ritk-stable-qualification).
+The December 2 planning review used [main `fa8bd2e7`](https://github.com/ryancinsight/ritk/commit/fa8bd2e7dc0af31161e5042c83ea55902585f71c) with AsterSlice 0.4.0 in the manifest. The workspace I/O candidate was 0.10.0 and the local registry cache evidenced 0.9.1. The review confirms the source and inventory only. Candidate acceptance requires the execution receipts specified in the [sprint plan](backlog/ritk-v1-sprint-plan.md) and [stable checklist](backlog/ritk-stable-qualification.md#patch-sprint-checklist).
+
+The expanded review mapped code and existing tests to individual sprint exits. Key gaps are temporary JPEG 2000 working allocations (0.5.5), independent real-data and installed Windows registration evidence (0.7.6–0.7.7), and release workflow membership (0.9.1). These are pending qualification. [Code and evidence review](backlog/ritk-v1-sprint-plan.md#source-findings-and-qualification-gaps)
 
 ## 1.0 candidate verification
 
