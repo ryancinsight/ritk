@@ -15,22 +15,104 @@
 - [x] [patch] Native [Apple-silicon](https://github.com/ryancinsight/ritk/actions/runs/45125986365/job/137531685370) and [Intel Safari](https://github.com/ryancinsight/ritk/actions/runs/45125986365/job/137531685361) each verified all three raw and displayed MRI planes on main `407de02a7`. [Nine browser scenarios](https://github.com/ryancinsight/ritk/actions/runs/45125986365), [Rust CI](https://github.com/ryancinsight/ritk/actions/runs/45125985185) and [Python CI](https://github.com/ryancinsight/ritk/actions/runs/45125984845) passed.
 - [ ] [patch] Attach exact-revision evidence for the local exits and this member’s [Atlas qualification criteria](https://github.com/ryancinsight/atlas/blob/17b0124a7548ad81e817284afc5cb115c1d1bc78/docs/parity/repositories.json).
 
-### Sprint exits
+## Patch sprint checklist
 
-- [ ] **0.4.0** — Reconcile the live release records and current manifests. Verify fresh installs of the 0.4.0 candidate, installed CLI and wheel baselines. Open the retained real CT and redistributable MRI study by file, folder, and DICOMDIR where supported, including extensionless instances. Record study counts, initial series, decoded planes, and native Basic/Strict and repair-copy reopen results.
-- [ ] **0.4.1** — Record a DICOM PS3.5/PS3.10 matrix by transfer syntax, SOP class, supported sample representation and platform. Check Bits Allocated/Stored, High Bit and Pixel Representation, including 1-bit, signed and unsigned 16-bit containers, higher-depth documented paths, color, multi-frame, classic JPEG lossless, JPEG-LS, JPEG 2000/HTJ2K and RLE where claimed. Compare lossless stored samples exactly with an independent decoder, record tolerances for lossy paths, and assert typed results for unsupported representations. Verify the actual Windows process starts without a console and that explicit diagnostic console/redirected CLI behavior works. [DICOM PS3.5](https://dicom.nema.org/medical/dicom/current/output/html/part05.html) · [DICOM PS3.10](https://dicom.nema.org/medical/dicom/current/output/html/part10.html) · [Windows change #1157](https://github.com/ryancinsight/ritk/pull/1157)
-- [ ] **0.5.0** — Compare patient geometry and calibrated values against an independent image reader. Cover anisotropic, oblique, reflected, nonzero-origin and mixed-orientation cases, including stored-to-physical calibration applied once.
-- [ ] **0.5.1** — Verify format read limits and temporary decode allocation, typed parser failures and no partial file replacement. Record fixture provenance/license, checksums, reproducible retrieval, and baseline versus candidate peak allocation on the named workloads.
-- [ ] **0.6.0** — Verify per-format read/write/repack capabilities, sample/affine/metadata fidelity and explicit unsupported paths from SDK, CLI, Python or viewer as applicable. Exercise native searchable/editable tag workflow with required attributes preserved, folder/ZIP, archive and local PACS interoperability as scoped in the backlog.
-- [ ] **0.6.1** — Build a versioned DICOM conformance matrix for Basic/Strict against PS3.15 Annex E, PS3.3 IOD attributes, PS3.5 encoding and PS3.10 media. Verify nested header identifiers and UID relationships, Type 1/2 and conditional requirements, source hashes, readable outputs, safe tag edits and re-import. Report pixel/overlay/recognizable-content handling according to the declared options. Exercise both export profiles through Safari download/extracted-folder reopen. Capture source and export screenshots using redistributable data. [DICOM PS3.3](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/chapter_A.html) · [DICOM PS3.15 Annex E](https://dicom.nema.org/medical/dicom/current/output/chtml/part15/chapter_E.html)
-- [ ] **0.7.0** — Run M-viewer-reading and M-viewer-compare exits on the real studies. Verify all displayed orientation markers and pixel readback, physical linking and oblique MPR, completed angle/length/ROI results, and CT/MR registration from the installed Windows Tools menu. Measure landmark/transform errors against fixture-specific tolerances declared before execution.
-- [ ] **0.7.1** — Verify performance and numerical bounds, including release-mode registration and browsing measurements and native cancel/reopen. Replay four Chromium loads and nine browser scenarios on one candidate revision, including three-plane readback in supported Apple-silicon and Intel Safari configurations.
-- [ ] **0.8.0** — Verify native filter, segmentation, RT, projection, 3D, fusion/PET, dynamic/DSA, document and movie entry points. Run diffusion, tractogram and connectome fixtures through their packaged CLI/Python entry points where exposed.
-- [ ] **0.8.1** — Verify the native controls and saved sessions on supported hosts, retire the eframe production path, and refresh the manual with host screenshots and reproducible workflows.
-- [ ] **0.9.0** — Review the proposed freeze and migration notes for AsterSlice controls/session formats, CLI contract, Python signatures/stubs, and each published Rust crate/API feature set. Check CLI distribution and every Rust crate against the registry/workflow membership inventory.
-- [ ] **0.9.1** — Complete correctness triage, main/lockfile and dependency checks, rustdoc without new warnings, SemVer for every release library and the viewer source API, and dry-runs for the publishable closure. Run clean consumer installs for the CLI and PyPI wheels/sdist on supported hosts/CPython and NumPy combinations. Verify Windows publisher enrollment and the signed EXE/MSI installation path, and test installed native packages on the supported macOS/Linux targets. Record source, dependency lock, workflow jobs, artifact digests, and pass/fail by host.
-- [ ] **1.0.0-beta.1** — Record release-owner approval for the four frozen surfaces, candidate package graph, supported feature/platform matrix and distribution channels.
-- [ ] **1.0.0-rc.1** — Run every milestone exit and installed-package check from the exact RC, including independent DICOM acceptance and dependency-order packaging. Any change to the RC produces a new numbered candidate and associated evidence.
-- [ ] **1.0.0** — Obtain release authority and verify the exact stable revision. Record the delivery versions, tags, artifact/registry digests, clean installs/reopen from public artifacts, and any retained post-release items. Record fallback installation paths and published-crate remediation instructions.
+The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-checkpoints) identify the crates supplying these AsterSlice-numbered checkpoints. Close .0 through .9 in order and finish required .10+ work before advancing the minor. Keep added patches in the same subsection with their own exit and evidence. Prefix version numbers with the member name when recording off-cycle crate work. For every exit, record the exact revision, affected package versions, commands, fixture digest, executed tests and skips, host/build profile, results and artifact IDs in the [gap audit](../gap_audit.md).
 
-Historical check marks describe the cited revision. Close a sprint by attaching its exact-revision evidence to the [gap audit](../gap_audit.md). A qualification-only replay can close against the current version.
+<a id="sprint-0-4"></a>
+
+### 0.4 · Establish the installed candidate baseline
+
+- [ ] **0.4.0 — Baseline the release graph.** Reconcile viewer 0.4.0, I/O 0.10.0, the crates.io inventory and installed PyPI wheel. Record a first-open trace on retained CT and redistributable MRI.
+- [ ] **0.4.1 — Verify study admission.** Open a single file, nested extensionless folder and DICOMDIR file set. Compare SOP/series inventory and the expected 34-slice selection on the retained five-series CT when applicable. [Series check](../scripts/verify_ct_series_selection.py)
+- [ ] **0.4.2 — Verify stored scalar values.** Check packed 1-bit, signed/unsigned 16-bit words, high-bit alignment and supported integer/IEEE paths against independent stored samples. Verify cursor and window readback. [Scalar tests](../crates/ritk-snap/src/dicom/loader/tests/scalar_precision.rs)
+- [ ] **0.4.3 — Verify lossless encodings.** Compare reference samples for native/DEFLATE, RLE, classic lossless JPEG and JPEG-LS across file and byte imports, the installed Python wheel and the native viewer. [Syntax coverage](RITK-SNAP-FORMAT-VIEWER-001.md)
+- [ ] **0.4.4 — Verify JPEG 2000 and HTJ2K.** Cover supported packet orders, multipart tiles and every declared HT syntax. Pin signed and 38-bit grayscale outcomes and measure error for supported lossy profiles. [Interop tests](../crates/ritk-codecs/tests/jpeg2000_interop.rs)
+- [ ] **0.4.5 — Verify color and unsupported inputs.** Check RGB multiframe layout and derive the syntax/SOP/layout matrix from source. Exercise explicit unsupported outcomes, including interleaved RGB JPEG-LS if still excluded.
+- [ ] **0.4.6 — Exercise the installed Windows process.** Verify empty launch without a console, explicit diagnostic console, redirected output and startup errors. Record the unsigned preview and separately track publisher readiness. [#1157](https://github.com/ryancinsight/ritk/pull/1157)
+- [ ] **0.4.7 — Replay native Tools actions.** Reopen Basic, Strict and repaired copies. Verify the CT/MR menu action generates a separate preview and discards a fit after input closure. [Windows registration workflow](../.github/workflows/asterslice-registration.yml)
+- [ ] **0.4.8 — Verify browser planes and reopen.** Capture axial, coronal and sagittal pixels against reference planes for a rotated rectangular input and a real study. Record engine and revision. [Plane verifier](../scripts/verify_web_ct_planes.py)
+- [ ] **0.4.9 — Accept the baseline.** Publish the syntax/host matrix, confirm the wheel and I/O candidate identities and close the candidate regressions before 0.5.0.
+
+<a id="sprint-0-5"></a>
+
+### 0.5 · Stabilize geometry, calibration and resource contracts
+
+- [ ] **0.5.0 — Assign contract ownership.** Trace stored/physical values, grid/space, affine, feature and re-export rules from the format owners through the viewer, CLI and Python. Identify public compatibility effects.
+- [ ] **0.5.1 — Verify index/world geometry.** Round-trip landmarks with nonzero origin, anisotropy, obliquity and reflection. Pin ZYX order and the LPS/RAS boundary. [Coordinate mapping tests](../crates/ritk-core/tests/coordinate_mapping.rs)
+- [ ] **0.5.2 — Verify series and frame geometry.** Assert mixed-orientation rejection, gantry/irregular spacing behavior, pixel aspect, and acquired versus interpolated frame positions. [Series geometry](../crates/ritk-io/src/format/dicom/reader/tests/geometry.rs)
+- [ ] **0.5.3 — Verify intensity calibration.** Preserve raw samples and declared units through per-frame rescale and real-world mappings. Compare calibrated output once before narrowing. [Calibration ticket](RITK-DICOM-CALIBRATION-UNITS-001.md)
+- [ ] **0.5.4 — Verify precision and ownership.** Pin sign, rounding, finite/NaN policy, NumPy shape/stride/lifetime and measured copy/allocation behavior for owned and borrowed buffers.
+- [ ] **0.5.5 — Bound JPEG 2000 working memory.** Measure output plus coefficient, band and scratch allocations. Verify fallible reservation and documented budget errors across owned and external decoder paths. [JPEG 2000 budget finding](../gap_audit.md#RITK-J2K-TILE-ALLOCATION-001)
+- [ ] **0.5.6 — Bound format reads.** Verify header, detached payload and decompression budgets with the qualified corpus, and establish per-input and aggregate limits. [Parser coverage](RITK-GAP-2026-08-20-02.md) · [Read budget](SEC-446-05.md)
+- [ ] **0.5.7 — Verify loss-aware and atomic outputs.** Assert incompatible metadata fails before replacement, temporary output is cleaned up, and in-place repacks preserve documented bytes and metadata.
+- [ ] **0.5.8 — Reconcile fixtures and provider work.** Pin public fixture source/license/checksum, keep private CT evidence by digest, and reconcile unmatched raster and rescue work with crate owners. [Fixture retention](RITK-FIXTURE-RETENTION-001.md) · [#1147](https://github.com/ryancinsight/ritk/pull/1147)
+- [ ] **0.5.9 — Accept the image contract.** Replay sample and affine round trips across front doors, supported default/optional features and measured read budgets. Close regressions before 0.6.0.
+
+<a id="sprint-0-6"></a>
+
+### 0.6 · Qualify conversion, study access and exports
+
+- [ ] **0.6.0 — Set the conversion contract.** Inventory supported read, write and repack operations per format and entry point. Record exact, scoped-loss and reject behavior for sample, affine and metadata cases.
+- [ ] **0.6.1 — Qualify NIfTI and NRRD.** Compare qform/sform, NIfTI-2 and 4D/gzip framing, NRRD detached data and measurement frames against NiBabel/SimpleITK where applicable. [Conversion ticket](RITK-NRRD-NIFTI-001.md)
+- [ ] **0.6.2 — Qualify scientific-volume adapters.** Verify MetaImage endian/detached data, MGH/MGZ voxel centers, Analyze header/data, MINC scaling and MRtrix MIF offsets/gradients with independent readers. [Format owners](RITK-FORMAT-CONVERSION-001.md)
+- [ ] **0.6.3 — Qualify raster, VTK and mesh conversion.** Pin bit depth, layout, direction, topology and explicit metadata loss or unsupported geometry through the exposed entry points. [Raster](RITK-RASTER-CONVERSION-001.md) · [VTK images](RITK-VTK-IMAGE-CONTRACT-001.md)
+- [ ] **0.6.4 — Qualify DICOM conversion and editing.** Verify DICOMDIR, SOP/series identity, required attributes, allowed tag edits, source hashes and independent decoded samples. [DICOM conversion](RITK-DICOM-CONVERSION-001.md) · [Tag tools](RITK-SNAP-NATIVE-TAGS-001.md)
+- [ ] **0.6.5 — Verify Basic and Strict header rules.** Pin claimed PS3.15 options and PS3.3 attribute requirements. Check nested remapped UID references, private attributes, neutral filenames and reported pixel/overlay treatment. [Export qualification](RITK-SNAP-ANONYMIZATION-QUALIFICATION.md)
+- [ ] **0.6.6 — Qualify export verification and repair.** Prove failed/incomplete copies are rejected, sources are unchanged, reports omit identifiers and repaired output independently reopens. [Verifier findings](../gap_audit.md#RITK-DICOM-VERIFY-GATE-005) · [Repair findings](../gap_audit.md#RITK-DICOM-REPAIR-STUDY-002)
+- [ ] **0.6.7 — Qualify actual download and reopen.** Compare native and Chromium exports plus Safari download and extracted-folder reopen on redistributable data. Record series, three displayed planes, header checks and screenshots. [Web export verifier](../scripts/verify_web_ct_export.py)
+- [ ] **0.6.8 — Qualify archive and PACS scope.** Exercise claimed ZIP, local archive and query/retrieve routes against a scoped fixture or peer. Verify series identity, deduplication and explicit cancel/failure state. [PACS](RITK-SNAP-NATIVE-PACS-001.md)
+- [ ] **0.6.9 — Accept access and data exchange.** Run M-viewer-access, installed CLI and wheel format checks, and independent study export reopen on the candidate. Close applicable blockers before 0.7.0.
+
+<a id="sprint-0-7"></a>
+
+### 0.7 · Verify comparison, measurement and registration
+
+- [ ] **0.7.0 — Set the patient-space contract.** Define plane orientation, correspondence, transform direction and fixture-specific coordinate/landmark tolerances before execution.
+- [ ] **0.7.1 — Verify native orientation.** Assert anterior-up axial, superior-up coronal, sagittal labels and matching pixels during wheel navigation in non-square and oblique inputs. [Comparison checklist](../docs/manual/comparison-checklist.md)
+- [ ] **0.7.2 — Verify linking and alignment.** Cover rotated receiving panes, 1:1 zoom limits, reversible sync, manual anchors, cross-reference intersections and patient-space cursor correspondence in both directions.
+- [ ] **0.7.3 — Finish oblique MPR.** Close adapter/session prerequisites, then verify axes, gestures, out-of-volume behavior and restored session state. [Oblique chain](RITK-SNAP-OBLIQUE-NATIVE-001.md)
+- [ ] **0.7.4 — Verify measurement tools.** Create, edit, cancel and replay length, angle, Cobb and ROI annotations. Check calibrated and pixel units, contributing samples and statistics, with rendered native and browser evidence. [Measurement units](RITK-SNAP-MEASUREMENT-UNITS-001.md)
+- [ ] **0.7.5 — Verify resampler semantics.** Compare known fixed-to-moving transforms, inverses, composition, anisotropic sampling, outside fill and image/label interpolation across viewer and canonical Rust resampling. [Viewer resampler](../crates/ritk-snap/src/registration/resample.rs)
+- [ ] **0.7.6 — Verify numerical registration.** Execute known motion and data-dependent RIRE/MRI-DIR and SimpleITK cases in scope. Record landmark TRE in mm, recovery and failure/capture bounds. Account for skips. [RIRE checks](../crates/ritk-registration/tests/rire_ct_mr_rigid_test.rs) · [Python parity](../crates/ritk-python/tests/test_ct_mri_registration_parity.py)
+- [ ] **0.7.7 — Prove installed Windows CT/MR comparison.** Run Tools on the paired phantom, inspect registered overlay, assert preview grid and measured landmarks, and check that source and cancellation behavior hold. [Native menu tests](../crates/ritk-snap/src/presentation/native_session/tests/registration.rs)
+- [ ] **0.7.8 — Qualify latency and memory.** Measure fit, resample, render, load/cancel/reopen and peak RSS with predeclared host budgets. Replay all browser scenarios on one revision, including repeated Chromium loads and Apple-silicon/Intel Safari. [Browser CI](../.github/workflows/metis-browser-dicom.yml)
+- [ ] **0.7.9 — Accept comparison.** Run M-viewer-reading and M-viewer-compare with installed artifacts. Attach landmark results and three-plane readback and close patient-space and measurement regressions before 0.8.0.
+
+<a id="sprint-0-8"></a>
+
+### 0.8 · Qualify advanced native workflows
+
+- [ ] **0.8.0 — Confirm advanced scope.** Map accepted tools to native, CLI, Python or Rust entry points, dependencies, fixture IDs, reference outputs and explicit exclusions.
+- [ ] **0.8.1 — Qualify filtering and morphology.** Check spacing, boundaries and dtype against analytic/SimpleITK references, then verify native preview/reset and saved settings. [Filter work](RITK-SNAP-NATIVE-FILTERS-001.md)
+- [ ] **0.8.2 — Qualify segmentation and RT.** Check label identity/geometry, supported SEG and RT structures, and RT Dose scaling, units and frame offsets. Document unsupported paths. [Segmentation](RITK-SNAP-NATIVE-SEGMENTATION-001.md) · [RT](RITK-SNAP-NATIVE-RT-001.md)
+- [ ] **0.8.3 — Qualify projections and 3D.** Compare supported MIP/minIP/mean/volume rendering against named phantom readback and replay cancel and navigation. [Projection](RITK-SNAP-NATIVE-PROJECTION-001.md) · [Volume rendering](RITK-SNAP-NATIVE-VR-001.md)
+- [ ] **0.8.4 — Qualify PET and fusion.** Verify classic timing, Enhanced PET per-frame and concatenation calibration, SUV and gate/time selection. Record fused readback and measured/interpolated provenance. [Fusion](RITK-SNAP-NATIVE-FUSION-001.md)
+- [ ] **0.8.5 — Qualify dynamic and document workflows.** Verify time-intensity curves, DSA/frame order, report/PDF/video opening and explicit unsupported-object handling. [Dynamic](RITK-SNAP-NATIVE-DYNAMIC-001.md) · [Documents](RITK-SNAP-NATIVE-DOCUMENTS-001.md)
+- [ ] **0.8.6 — Qualify diffusion and tractography.** Check gradient and tractogram frames, reference tracks and connectome identities through owning Rust libraries and installed CLI/Python operations. [Tractogram work](RITK-TRACTOGRAM-CONVERSION-001.md)
+- [ ] **0.8.7 — Complete the Métis cutover.** Verify controls, physical inputs and session reopen. Remove eframe feature, examples and production dependencies after the ports pass. [eframe work](RITK-SNAP-EFRAME-REMOVAL-001.md)
+- [ ] **0.8.8 — Qualify manual and examples.** Capture redistributable advanced-workflow screenshots, verify limits and run examples using installed package interfaces on supported targets.
+- [ ] **0.8.9 — Accept advanced workflows.** Run M-viewer-advanced capability checks and mixed installed-workflow smoke. Close runtime blockers before 0.9.0.
+
+<a id="sprint-0-9"></a>
+
+### 0.9 · Freeze and qualify the release channels
+
+- [ ] **0.9.0 — Review the freeze inventory.** Record Rust APIs/features, CLI output and exit codes, Python API/stubs and ABI targets, AsterSlice controls and session formats, and migration notes under ADR 0059.
+- [ ] **0.9.1 — Align release membership.** Check all 32 registry libraries across SemVer gates, pending/manual publishing and tags, including block matching, image I/O, parcellation and the held I/O path.
+- [ ] **0.9.2 — Validate dependency waves.** Resolve normalized archives using isolated consumers and intended registry sources. Dry-run package order, optional/target/build edges and auto-publication triggers.
+- [ ] **0.9.3 — Verify Rust and viewer source API.** Compare each registry crate against its published baseline and the viewer against its source baseline. Check public types, traits, features and migration examples.
+- [ ] **0.9.4 — Qualify installed CLI.** Verify help, version, errors, exit codes, machine-readable output and conversion, registration, repack and tract command results on supported hosts.
+- [ ] **0.9.5 — Qualify installed Python.** Exercise wheels and sdist across the supported Python/NumPy/host matrix, both declared abi3 and abi3t channels, and independently provisioned parity data. [Python CI](../.github/workflows/python_ci.yml) · [Release workflow](../.github/workflows/release.yml)
+- [ ] **0.9.6 — Qualify installed AsterSlice.** Verify macOS and Linux packages, exact publisher subject, Authenticode timestamp, Windows EXE/MSI and clean installation. Replay Windows startup and console behavior.
+- [ ] **0.9.7 — Close docs and provider gates.** Run rustdoc without new warnings, dependency and license checks, manual provenance and staged publication workflow checks. Record source and artifact hashes.
+- [ ] **0.9.8 — Close correctness and replay acceptance.** Run all milestones against the same candidate. Account for each skip and use independent covered lanes for mandatory data-dependent cases.
+- [ ] **0.9.9 — Accept the preview line.** Obtain release authority on the supported graph, four compatibility surfaces and rollout order. Resolve blocking 0.9.10+ iterations before beta.
+
+<a id="sprint-1-0"></a>
+
+### 1.0 · Cut the release
+
+- [ ] **1.0.0-beta.1 — Approve the freeze.** Record owner approval, migration/support matrix and candidate dependency graph. Verify staged consumer installs and all package channels.
+- [ ] **1.0.0-rc.1 — Replay the exact candidate.** Execute every mandatory exit on the same source, including independent DICOM validation, registry consumers and signed Windows packages. Use a fresh RC number when the candidate changes.
+- [ ] **1.0.0 — Verify and release.** Record the authority decision, exact stable/tag metadata, qualified dependency-order publication, clean public installs and reopen, artifact digests and remediation paths.

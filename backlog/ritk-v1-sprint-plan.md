@@ -12,84 +12,100 @@ Baseline reviewed December 2, 2026 at [RITK main `fa8bd2e7`](https://github.com/
 | The workspace still carries the optional eframe stack. The raster/Atlas overlay work in [#1147](https://github.com/ryancinsight/ritk/pull/1147) was open, with a reported local gate timeout. | Retain the owned native migration items. Reconcile the PR against the reviewed main revision and rerun affected gates on the integration revision. Restage unique work under existing owners when necessary. |
 | The DICOM export checks demonstrate repeatable reopen and reference preservation for selected data. The audit still lists header, verifier, numbered export and repair findings. | Triage those findings against current main, close reproducible correctness defects and qualify actual header de-identification, source immutability and independent reopen. Record DICOM profile options and any excluded objects explicitly. |
 
-## Version rules
+## Source findings and qualification gaps
 
-- **x** changes the supported compatibility contract. This plan graduates the viewer, CLI, Python distribution and supported Rust libraries to **1.0.0**. Schedule the dependency waves below before the signed repository release under ADR 0059. Each member has its own changelog, source revision and release receipt.
-- **y** introduces a usable capability or a documented pre-1.0 breaking change. Stage it behind the relevant dependency and acceptance gates. The sprint numbers below follow AsterSlice, while all other packages retain their own version lines.
-- **z** covers compatible corrections, hardening and qualification of the same minor contract. Evidence-only work can close against the current artifact. Use the next unused patch when a shipped artifact changes, and the next minor if SemVer or compatibility review finds a break on a 0.y line.
-- Start each sprint by reconciling main, manifests, lock, prior receipts and registry/distribution state. End it by recording the delivered package versions, exact source revision, platform/feature scope, results and remaining blockers. Use the planned patch checkpoints as targets. Advance them only as required by version occupancy and the actual diff. Keep unfinished work and blocking dependencies on the board.
+| Source finding at the review revision | Scheduled response |
+| --- | --- |
+| Main already has independent scalar and JPEG 2000/HTJ2K fixtures. The viewer's format item still identifies gaps in color/video, RT Dose and SOP-specific presentation. Existing format tests cover different boundaries, from codec samples to installed-app readback. | At 0.4.2–0.4.5, derive supported cases from codec/adapter code and record exact evidence at every claimed boundary. Recheck RT Dose scaling and offsets at 0.8.2. [Format viewer item](RITK-SNAP-FORMAT-VIEWER-001.md) · [Codec interop](../crates/ritk-codecs/tests/jpeg2000_interop.rs) |
+| The JPEG 2000 decoder reserves output fallibly. The packet reader still allocates transform and coefficient buffers separately. The current audit finding concerns total working-set memory. | Measure both persistent and transient allocations at 0.5.5 on a valid corpus. Gate compatible corrections on typed errors, peak memory and unchanged decode values. [Output check](../crates/ritk-codecs/src/jpeg_2000/decode.rs) · [Packet reader](../crates/ritk-codecs/src/jpeg_2000/packet/reader.rs) |
+| The native registration menu test builds an 8×8×8 synthetic pair, drives UI events, checks a separate preview and checks cancellation. The resampler independently maps fixed-grid voxels into the moving image. The MRI-DIR Rust cases include ignored tests and the SimpleITK cases skip when their dependencies or data are absent. | Keep menu reachability (0.4.7), grid/direction (0.7.5), numerical recovery (0.7.6) and installed real-pair Windows evidence (0.7.7) as separate exits. Provision redistributable data and record skipped cases explicitly. [Menu tests](../crates/ritk-snap/src/presentation/native_session/tests/registration.rs) · [Rust MRI-DIR](../crates/ritk-registration/tests/ct_mri_dicom_registration_test.rs) · [Python parity](../crates/ritk-python/tests/test_ct_mri_registration_parity.py) · [Fixture inventory](../test_data/README.md) |
+| The existing export checklist proves reopen for named CT and MRI revisions and lists Safari delivery as open. The verifier and repair audit still contain open findings. | Assign header rules, failure/repair verification and actual host delivery separate 0.6.5–0.6.7 sprints. Keep the local skull CT out of redistributable receipts. [Export checks](RITK-SNAP-ANONYMIZATION-QUALIFICATION.md) · [Verifier findings](../gap_audit.md#RITK-DICOM-VERIFY-GATE-005) |
+| Ordinary PR Rust CI uses affected-path selection. Several browser, Windows and Python-ABI checks use distinct workflows, triggers and fixture prerequisites. The unsigned Windows packaging path and the signing change in #1157 require different evidence. | Collect same-revision host receipts at 0.7.8 and 0.9.4–0.9.8. Include the installed Python ABI and signed Windows paths in beta/RC acceptance. [Rust CI](../.github/workflows/ci.yml) · [Browser CI](../.github/workflows/metis-browser-dicom.yml) · [Python CI](../.github/workflows/python_ci.yml) · [Signing change](https://github.com/ryancinsight/ritk/pull/1157) |
 
-## Repository sprint backlog
+## Version and sprint rules
 
-Each row is a sprint target with an observable exit. Earlier 0.2.x–0.3.x work remains in the [historical milestone ladder](../backlog.md#milestones).
+- Use the full patch sequence within each active minor: **0.y.0 → 0.y.1 → 0.y.2 → 0.y.3 → 0.y.4 → 0.y.5 → 0.y.6 → 0.y.7 → 0.y.8 → 0.y.9**. If an acceptance item is still open, assign the next patch number (.10, .11 and onward) and keep the minor open until the required work closes. Advance to 0.(y+1).0 after the prior minor exits.
+- **x** changes the supported public contract. **y** enters a new capability or documented pre-1.0 breaking change. **z** numbers the work inside the minor. A shipped patch preserves its minor contract. If a sprint requires a public break, stage the incompatible change for the next minor or 1.0, preserve compatibility on the current line, and record the dependency in the sprint.
+- Check off each patch sprint separately. Record both its plan number and actual package/artifact version. A test or qualification-only sprint can close against the existing exact artifact. Bump a package for a released correction, using the next unoccupied compatible version. Do not manufacture empty releases to fill historical numbering.
+- Earlier 0.1.x–0.3.x are prior viewer lines. The source history records the [0.1.0 manifest](https://github.com/ryancinsight/ritk/blob/74804ed18/crates/ritk-snap/Cargo.toml) and [0.2.0 manifest](https://github.com/ryancinsight/ritk/blob/2fd2bee85/crates/ritk-snap/Cargo.toml). The [changelog](../CHANGELOG.md) records 0.2.1 and 0.3.0/0.3.1 viewer entries. Unobserved prior patch slots carry no release or qualification claim. Begin forward execution at the verified 0.4.0 manifest baseline.
+- Graduate AsterSlice, CLI, Python and runtime libraries to 1.0.0 through the dependency waves below. Apply ADR 0059 to the public freeze. Keep the repository-tooling version independent.
 
-| Sprint | Entry dependency | Deliverable and acceptance |
-| --- | --- | --- |
-| **0.4.0** | Reviewed main and recorded access evidence | Qualify the existing access candidate. Open an empty installed viewer, then the retained CT and a redistributable MRI, through file, folder and DICOMDIR paths. Cover nested extensionless files, stable multi-series selection, Basic/Strict export and repair-copy reopen, and Tools-menu registration reachability on Windows. Reconcile the I/O 0.10.0 and Python wheel baselines. [Access evidence](RITK-SNAP-ANONYMIZATION-QUALIFICATION.md) |
-| **0.4.1** | 0.4.0 candidate behavior recorded | Resolve scalar precision and frame/layout regressions on all affected entry points. Compare independently decoded valid native and compressed fixtures before calibration, and verify the displayed result. Replay native and browser readback. Track #1157 console behavior and its signing prerequisite. [Encoded study matrix](RITK-SNAP-FORMAT-VIEWER-001.md) · [JPEG 2000 allocation finding](../gap_audit.md#RITK-J2K-TILE-ALLOCATION-001) |
-| **0.5.0** | 0.4.x decoding baseline | Stabilize typed image/grid/space/calibration contracts. Prove patient-coordinate round trips, nonzero origin, axis order, oblique/anisotropic and reflected geometry, and units applied once. Route format conversion through a single stored/physical-value contract with explicit loss or rejection. [Calibration](RITK-DICOM-CALIBRATION-UNITS-001.md) · [Conversion](RITK-FORMAT-CONVERSION-001.md) |
-| **0.5.1** | 0.5.0 contract | Bound format reads and temporary decode memory against the advertised budgets. Confirm format/geometry regression coverage, measured allocation and clean failure. Pin fixture provenance and reconcile stale rescue work with current owners. [Parser coverage](RITK-GAP-2026-08-20-02.md) · [Read budget](SEC-446-05.md) · [Rescue reconciliation](RITK-FORMAT-RESCUE-RECONCILE-001.md) |
-| **0.6.0** | 0.5.x contracts and bounded readers | Qualify published format adapters and end-to-end opening, tags, export, programmatic conversion, archive and PACS access in their supported scopes. Compare native folders with and without DICOMDIR, and browser, CLI and Python results for the operations each exposes. Retain SOP/series grouping and produce deterministic or explicitly lossy conversion output. [Open](RITK-SNAP-NATIVE-OPEN-001.md) · [Tags](RITK-SNAP-NATIVE-TAGS-001.md) · [PACS](RITK-SNAP-NATIVE-PACS-001.md) |
-| **0.6.1** | 0.6.0 access paths routed | Finish DICOM header de-identification and repair qualification. Verify declared confidentiality options, Type 1/2 and applicable conditional attributes, nested reference consistency, independent parse/decode, unchanged input, neutral export names and non-identifying reports. Verify Safari download and extracted-folder reopen on redistributable data. [Export qualification](RITK-SNAP-ANONYMIZATION-QUALIFICATION.md) · [Verifier findings](../gap_audit.md#RITK-DICOM-VERIFY-GATE-005) |
-| **0.7.0** | 0.5.x geometry and 0.6.x valid input | Finish linked comparison, orthogonal and oblique MPR, measurements and rigid CT/MR comparison. Assert anterior-up axial and superior-up coronal in the documented convention, patient-space correspondence across reformat panes, length/angle/ROI completion, and registration transform direction plus landmarks on known-motion and real pairs. [Comparison checklist](../docs/manual/comparison-checklist.md) · [Oblique MPR](RITK-SNAP-OBLIQUE-NATIVE-001.md) · [Windows registration workflow](../.github/workflows/asterslice-registration.yml) |
-| **0.7.1** | 0.7.0 comparison behavior | Qualify registration, resampling and browsing latency and peak memory on fixed representative inputs. Approve named host/workload budgets before measurement. Verify scalar and supported accelerated paths against the same tolerances, plus four repeated browser loads and native load/cancel/reopen. [Large studies](RITK-SNAP-LARGE-STUDY-001.md) · [MSE profiling finding](../gap_audit.md#PERF-432-01) |
-| **0.8.0** | 0.7.x comparison and processing contracts | Complete native filters, segmentation/RT, projection/volume rendering, co-registered fusion and quantitative PET/SUV, dynamic/DSA, documents and movie, and supported diffusion/tractogram operations. Exercise each through its public entry point with provenance, representative data and reference outputs. [Advanced work](../backlog.md#M-viewer-advanced) · [Tractogram conversion](RITK-TRACTOGRAM-CONVERSION-001.md) |
-| **0.8.1** | 0.8.0 native feature and test inventory | Finish Métis interaction parity and remove the eframe feature, entry points, examples and dependency path once supported controls pass the native comparison. Refresh the manual screenshots and prove keyboard/mouse and persisted-session compatibility. [eframe migration](RITK-SNAP-EFRAME-REMOVAL-001.md) · [Native input](RITK-SNAP-NATIVE-INPUT-PARITY-001.md) · [Browser ROI trace](RITK-BROWSER-TOOL-TRACE-001.md) |
-| **0.9.0** | 0.8.x and all in-scope capabilities reachable | Publish the proposed compatibility inventory for owner review. Include Rust public APIs and feature sets, CLI behavior, Python API and wheel/ABI targets, AsterSlice controls and session formats. Resolve versioned dependency closure, workspace-to-registry drift and migration examples. [ADR 0059](../docs/adr/0059-release-scope-1-0.md) |
-| **0.9.1** | 0.9.0 compatibility inventory | Burn down open correctness and dependency findings. Qualify the same candidate across the release matrix with isolated Cargo consumers, installed CLI, Python wheels/sdist and signed AsterSlice installers. Record numerical/reference and performance results, rustdoc and package checks. Fix late compatible regressions as 0.9.z. [CI merge gate](RITK-CI-MERGE-GATE-001.md) · [Qualification checklist](ritk-stable-qualification.md) |
-| **1.0.0-beta.1** | 0.9.z gates and owner acceptance | Freeze the four supported contracts. Publish the migration and support matrices. Exercise each registry wave using staged packages and each product candidate from its intended distribution. Route any frozen-surface change through owner review. |
-| **1.0.0-rc.1** | Accepted beta, no untriaged findings | Replay every release gate on the exact RC source. Archive receipts and digests. Advance to `rc.2` or higher when a candidate changes. Keep signed Windows EXE/MSI and installed outputs tied to that revision. |
-| **1.0.0** | Exact RC verification and release authority | Revalidate the exact stable revision, including the final version/tag metadata and release workflows. Execute dependency-first publication, verify clean downstream installs and record the final audit evidence. Keep rollback instructions for products and forward-fix/yank decisions for published libraries. |
+## Repository release sequence
+
+| AsterSlice sprint range | Dependency and milestone exit |
+| --- | --- |
+| [0.4.0–0.4.9+](ritk-stable-qualification.md#sprint-0-4) | Qualify the existing candidate by front door, sample encoding, host and selected-series/rendered output. Gate on reconciled I/O and wheel candidates. |
+| [0.5.0–0.5.9+](ritk-stable-qualification.md#sprint-0-5) | After 0.4 acceptance, qualify typed image/coordinate/calibration, round-trip fidelity, bounded decode and fixture provenance. |
+| [0.6.0–0.6.9+](ritk-stable-qualification.md#sprint-0-6) | After the image contract, qualify format conversion, DICOM header de-identification and repair, and independent access/reopen. |
+| [0.7.0–0.7.9+](ritk-stable-qualification.md#sprint-0-7) | After 0.5 geometry and 0.6 data acceptance, qualify linked/oblique comparison, measurement, CT/MR registration and resource bounds. |
+| [0.8.0–0.8.9+](ritk-stable-qualification.md#sprint-0-8) | After comparison gates, qualify advanced algorithms, native tools and the Métis cutover. |
+| [0.9.0–0.9.9+](ritk-stable-qualification.md#sprint-0-9) | After runtime gates, qualify the four compatibility surfaces and every distribution channel on the same candidate. |
+| [1.0.0-beta.1 → 1.0.0-rc.1 → 1.0.0](ritk-stable-qualification.md#sprint-1-0) | Freeze under ADR 0059, replay the exact RC and verify the stable delivery revision in publication order. |
 
 ## Member backlogs and version checkpoints
 
-The first column records Cargo manifests on the baseline. The next column proposes the first compatible correction and following capability checkpoint where the member has work in distinct phases. A patch requires a shipped change. Rebase every target on the live registry/tag before implementation. For `ritk-io`, finish the existing 0.10.0 candidate first. **R** means crates.io Rust surface, **P** a product distributed through its own channel, **I** a workspace-internal runtime library, and **T** repository tooling. All runtime members are targeted at 1.0.0, including private libraries built into the products. The tooling version remains independent.
+The crate manifests establish independent version lines. Apply the ten checkpoint roles to each listed minor and tailor the evidence using the member's acceptance cell. A member starts at its manifest version and proceeds through its remaining patch roles. If the next proposed minor is needed, start its .0 role after closing the current minor and repeat .1–.9 plus any needed extensions. For example, registration works through 0.57.1–0.57.9+ before opening 0.58.0–0.58.9+ if its next contract requires a minor.
 
-| Member at review | Planned member versions and sprint | Release | Member acceptance |
-| --- | --- | --- | --- |
-| `ritk-spatial` 0.6.0 | 0.6.1 at 0.5.0, 0.7.0 at 0.7.0 | R · 1.0.0 | Typed index/world transforms, handedness, orientation and round-trip tolerance. |
-| `ritk-wgpu-compat` 0.2.1 | 0.2.2 at 0.5.1, 0.3.0 at 0.7.1 | R · 1.0.0 | Supported adapters/features, deterministic fallback and CPU/GPU numeric comparisons. |
-| `ritk-image` 0.6.0 | 0.6.1 at 0.5.0, 0.7.0 at 0.5.0 | R · 1.0.0 | Grid and storage/value invariants, zero-copy view lifetime, owned conversion and loss accounting. Reconcile #1147. |
-| `ritk-codecs` 0.8.0 | 0.8.1 at 0.4.1, 0.9.0 at 0.5.1 | R · 1.0.0 | Bit-plane, sign, layout and precision against independent decoders, with bounded working memory. |
-| `ritk-diffusion-scheme` 0.5.0 | 0.5.1 at 0.5.0, 0.6.0 at 0.8.0 | R · 1.0.0 | b-values/gradient frames survive format exchange and reorientation. |
-| `ritk-image-io` 0.2.0 | 0.2.1 at 0.5.0, 0.3.0 at 0.6.0 | R · 1.0.0 | Shared capability, calibration, conversion-loss and read-budget contract. |
-| `ritk-annotation` 0.5.0 | 0.5.1 at 0.5.0, 0.6.0 at 0.7.0 | R · 1.0.0 | Patient-space units and editable/persisted length, angle and ROI provenance. |
-| `ritk-tensor-ops` 0.4.0 | 0.4.1 at 0.5.0, 0.5.0 at 0.7.1 | R · 1.0.0 | Shape/stride checks and scalar/accelerated equality within declared bounds. |
-| `ritk-statistics` 0.7.0 | 0.7.1 at 0.5.0, 0.8.0 at 0.7.0 | R · 1.0.0 | ROI/mask reductions, NaN/empty policy and units. |
-| `ritk-morphology` 0.2.1 | 0.2.2 at 0.5.1, 0.3.0 at 0.8.0 | R · 1.0.0 | Connectivity, boundary and anisotropic-radius reference tests. |
-| `ritk-core` 0.12.0 | 0.12.1 at 0.5.0, 0.13.0 at 0.9.0 | R · 1.0.0 | Public re-exports and errors agree with owner crates, with standalone consumer checks. |
-| `ritk-dicom` 0.6.0 | 0.6.1 at 0.4.1, 0.7.0 at 0.6.0 | R · 1.0.0 | Supported syntax/SOP matrix, native and encapsulated samples, multi-frame order, geometry and quantitative metadata. |
-| `ritk-nifti` 0.5.1 | 0.5.2 at 0.5.1, 0.6.0 at 0.6.0 | R · 1.0.0 | NIfTI-1/2, qform/sform, calibration before narrowing, gzip framing and 4D document round-trip. |
-| `ritk-nrrd` 0.4.0 | 0.4.1 at 0.5.1, 0.5.0 at 0.6.0 | R · 1.0.0 | Attached/detached payload, space directions, measurement frame and loss reporting. |
-| `ritk-metaimage` 0.4.1 | 0.4.2 at 0.5.1, 0.5.0 at 0.6.0 | R · 1.0.0 | Endian keys, MHA/MHD payload, transform, and typed conversion. |
-| `ritk-mgh` 0.7.0 | 0.7.1 at 0.5.1, 0.8.0 at 0.6.0 | R · 1.0.0 | MGH/MGZ voxel-center affine, exact document/framing preservation and typed errors. |
-| `ritk-analyze` 0.5.1 | 0.5.2 at 0.5.1, 0.6.0 at 0.6.0 | R · 1.0.0 | Paired header/payload, sample order, endianness and explicit affine-loss behavior. |
-| `ritk-minc` 0.5.0 | 0.5.1 at 0.5.1, 0.6.0 at 0.6.0 | R · 1.0.0 | Supported storage, dimension order, scaling and spatial reference parity. |
-| `ritk-mif` 0.4.0 | 0.4.1 at 0.5.1, 0.5.0 at 0.6.0 | R · 1.0.0 | Pinned MRtrix3 offset/layout parity, gradients and bounded detached reads. |
-| `ritk-vtk` 0.5.0 | 0.5.1 at 0.5.1, 0.6.0 at 0.6.0 | R · 1.0.0 | Image-versus-mesh boundary, physical grid/direction, topology and unsupported-geometry errors. |
-| `ritk-png` 0.4.0 | 0.4.1 at 0.5.1, 0.5.0 at 0.6.0 | R · 1.0.0 | Supported bit depth, channels, alpha and explicit metadata-loss rules. |
-| `ritk-jpeg` 0.5.0 | 0.5.1 at 0.5.1, 0.6.0 at 0.6.0 | R · 1.0.0 | Raster provider consistency, color/layout and documented lossy bounds. |
-| `ritk-tiff` 0.4.0 | 0.4.1 at 0.5.1, 0.5.0 at 0.6.0 | R · 1.0.0 | Supported page/layout/depth coverage and explicit orientation/spacing semantics. |
-| `ritk-io` 0.10.0 | 0.10.0 at 0.4.0, 0.10.1 at 0.4.1, 0.11.0 at 0.6.0 | R · 1.0.0 | One study/format dispatch contract covering real DICOM decode, conversion, verified export and clean registry resolution. |
-| `ritk-interpolation` 0.7.0 | 0.7.1 at 0.5.0, 0.8.0 at 0.7.0 | R · 1.0.0 | Interpolation/boundary policies, invariants and reference samples on anisotropic and oblique grids. |
-| `ritk-transform` 0.4.0 | 0.4.1 at 0.5.0, 0.5.0 at 0.7.0 | R · 1.0.0 | Fixed/moving convention, composition/inversion, displacement and image-versus-label interpolation. |
-| `ritk-filter` 0.6.1 | 0.6.2 at 0.5.1, 0.7.0 at 0.8.0 | R · 1.0.0 | Canonical resampler, SimpleITK/reference tolerance, units and memory budget. |
-| `ritk-block-matching` 0.2.0 | 0.2.1 at 0.7.1, 0.3.0 at 0.8.0 | R · 1.0.0 | Known displacement, boundary behavior and standalone SemVer release coverage. |
-| `ritk-registration` 0.57.0 | 0.57.1 at 0.7.1, 0.58.0 at 0.8.0 | R · 1.0.0 | Known-motion and real-pair landmarks, deterministic failure handling, transform provenance and CLI/Python parity. |
-| `ritk-segmentation` 0.6.0 | 0.6.1 at 0.7.1, 0.7.0 at 0.8.0 | R · 1.0.0 | Label IDs and image geometry survive edits, resampling, reference tests and SEG/RT interchange where supported. |
-| `ritk-model` 0.5.0 | 0.5.1 at 0.7.1, 0.6.0 at 0.8.0 | R · 1.0.0 | Model input/output shape, preprocessing, backend feature tests and repeatable reference inference. |
-| `ritk-parcellation` 0.3.0 | 0.3.1 at 0.7.1, 0.4.0 at 0.8.0 | R · 1.0.0 | Label fusion, geometry and deterministic agreement, plus explicit release SemVer coverage. |
-| `ritk-diffusion` 0.1.0 | 0.1.1 and 0.2.0 at 0.8.0 | I · 1.0.0 | Tensor-fit and scalar-map reference checks with declared gradient frame and finite-output behavior. |
-| `ritk-tractography` 0.2.0 | 0.2.1 and 0.3.0 at 0.8.0 | I · 1.0.0 | Deterministic reference tracks, coordinate frame, termination and bounds. |
-| `ritk-connectome` 0.2.0 | 0.2.1 and 0.3.0 at 0.8.0 | I · 1.0.0 | Label/edge identity, weighting, symmetry and downstream parity. |
-| `ritk-trk` 0.2.0 | 0.2.1 and 0.3.0 at 0.8.0 | I · 1.0.0 | TrackVis transform/origin, per-point scalars and per-track properties round-trip. |
-| `ritk-tck` 0.2.0 | 0.2.1 and 0.3.0 at 0.8.0 | I · 1.0.0 | MRtrix points, counts, data type, stream terminators and provenance. |
-| `ritk-trx` 0.2.0 | 0.2.1 and 0.3.0 at 0.8.0 | I · 1.0.0 | Archive bounds, coordinate convention, offsets and groups round-trip. |
-| `ritk-gifti` 0.1.0 | 0.1.1 at 0.5.1, 0.2.0 at 0.8.0 | I · 1.0.0 | Complete supported surface documents, intents, coordinate systems and topology. |
-| `ritk-cli` 0.3.0 | 0.3.1 at 0.4.1, 0.4.0 at 0.6.0, 0.5.0 at 0.8.0 | P · 1.0.0 | Installed `ritk` on supported hosts, with stable commands, flags, exit codes, machine-readable output and conversion semantics. |
-| `ritk-python` 0.13.1 | 0.13.2 at 0.4.1, 0.14.0 at 0.6.0, 0.15.0 at 0.8.0 | P · 1.0.0 | Installed PyPI `ritk`, signatures/stubs/types, array ownership and NumPy/ABI wheels, with public workload/reference tests. |
-| `ritk-snap` 0.4.0 | 0.4.1 through 0.9.1 as above | P · 1.0.0 | Installed AsterSlice, public controls, persistence, real DICOM workflows, signed Windows package and supported native/browser hosts. |
-| `xtask` 0.1.0 | 0.1.1 at 0.9.1 if the tool changes | T · independent | Validate release tooling against the 1.0 matrix. Keep its tooling lifecycle independent. |
+The product-sprint column gives integration targets for each owner. A product can consume qualified compatible work from another member's active patch line. The product gate requires the exact dependency evidence it consumes. Source and registry revisions can differ, so reconcile occupancy and package receipts before changing any version. **R** designates a registry crate, **P** an independently distributed product, **I** an internal runtime library, and **T** repository tooling.
+
+| Member patch role | Evidence required on the member's version line |
+| --- | --- |
+| .0 | Capture public surface, exact source/registry baseline, direct dependency/feature edges, supported inputs and positive/negative reference cases. For a new minor identify what changes. |
+| .1 | Reproduce the highest-priority correctness or packaging gap in the owning crate and its immediate consumer. Check documented formats, modes or dispatch. |
+| .2 | Pin scalar/shape/coordinate/numeric output or product behavior on deterministic fixtures, including applicable boundary values. |
+| .3 | Exercise errors, out-of-scope inputs, cancellation or unsupported features, including documented diagnostics and unchanged inputs where applicable. |
+| .4 | Validate independent interoperability or reference comparison at the member's real interface. Compare samples, coordinates, numerical tolerance, host behavior or package resolution as applicable. |
+| .5 | Measure a representative workload and record resource/latency, copy/ownership and error bounds where meaningful. Pin a threshold before evaluating changes. |
+| .6 | Verify the relevant default/optional/target flags, shipped operating systems and release-like build profile for the member and dependency closure. |
+| .7 | Run the downstream boundary targeted by the product sprint. Cover actual installed CLI/Python/viewer or pure registry consumers as applicable. |
+| .8 | Check SemVer, documented feature/support scope, examples and normalized package/artifact contents. Attach current source plus lock identity. |
+| .9 | Replay all affected member exits on the candidate, resolve required findings or enter .10+, then approve the next minor under the same rules. |
+
+| Member at review | Active remaining patch sprints | Proposed following line, if needed | Product integration minor | Release | Member acceptance |
+| --- | --- | --- | --- | --- | --- |
+| `ritk-spatial` 0.6.0 | 0.6.1–0.6.9 | 0.7.0–0.7.9 | 0.5, 0.7 | R · 1.0.0 | Typed index/world transforms, handedness, orientation and round-trip tolerance. |
+| `ritk-wgpu-compat` 0.2.1 | 0.2.2–0.2.9 | 0.3.0–0.3.9 | 0.5, 0.7 | R · 1.0.0 | Supported adapters/features, deterministic fallback and CPU/GPU numeric comparisons. |
+| `ritk-image` 0.6.0 | 0.6.1–0.6.9 | 0.7.0–0.7.9 | 0.5 | R · 1.0.0 | Grid and storage/value invariants, zero-copy view lifetime, owned conversion and loss accounting. Reconcile #1147. |
+| `ritk-codecs` 0.8.0 | 0.8.1–0.8.9 | 0.9.0–0.9.9 | 0.4, 0.5 | R · 1.0.0 | Bit-plane, sign, layout and precision against independent decoders, with bounded working memory. |
+| `ritk-diffusion-scheme` 0.5.0 | 0.5.1–0.5.9 | 0.6.0–0.6.9 | 0.5, 0.8 | R · 1.0.0 | b-values/gradient frames survive format exchange and reorientation. |
+| `ritk-image-io` 0.2.0 | 0.2.1–0.2.9 | 0.3.0–0.3.9 | 0.5, 0.6 | R · 1.0.0 | Shared capability, calibration, conversion-loss and read-budget contract. |
+| `ritk-annotation` 0.5.0 | 0.5.1–0.5.9 | 0.6.0–0.6.9 | 0.5, 0.7 | R · 1.0.0 | Patient-space units and editable/persisted length, angle and ROI provenance. |
+| `ritk-tensor-ops` 0.4.0 | 0.4.1–0.4.9 | 0.5.0–0.5.9 | 0.5, 0.7 | R · 1.0.0 | Shape/stride checks and scalar/accelerated equality within declared bounds. |
+| `ritk-statistics` 0.7.0 | 0.7.1–0.7.9 | 0.8.0–0.8.9 | 0.5, 0.7 | R · 1.0.0 | ROI/mask reductions, NaN/empty policy and units. |
+| `ritk-morphology` 0.2.1 | 0.2.2–0.2.9 | 0.3.0–0.3.9 | 0.5, 0.8 | R · 1.0.0 | Connectivity, boundary and anisotropic-radius reference tests. |
+| `ritk-core` 0.12.0 | 0.12.1–0.12.9 | 0.13.0–0.13.9 | 0.5, 0.9 | R · 1.0.0 | Public re-exports and errors agree with owner crates, with standalone consumer checks. |
+| `ritk-dicom` 0.6.0 | 0.6.1–0.6.9 | 0.7.0–0.7.9 | 0.4, 0.6 | R · 1.0.0 | Supported syntax/SOP matrix, native and encapsulated samples, multi-frame order, geometry and quantitative metadata. |
+| `ritk-nifti` 0.5.1 | 0.5.2–0.5.9 | 0.6.0–0.6.9 | 0.5, 0.6 | R · 1.0.0 | NIfTI-1/2, qform/sform, calibration before narrowing, gzip framing and 4D document round-trip. |
+| `ritk-nrrd` 0.4.0 | 0.4.1–0.4.9 | 0.5.0–0.5.9 | 0.5, 0.6 | R · 1.0.0 | Attached/detached payload, space directions, measurement frame and loss reporting. |
+| `ritk-metaimage` 0.4.1 | 0.4.2–0.4.9 | 0.5.0–0.5.9 | 0.5, 0.6 | R · 1.0.0 | Endian keys, MHA/MHD payload, transform, and typed conversion. |
+| `ritk-mgh` 0.7.0 | 0.7.1–0.7.9 | 0.8.0–0.8.9 | 0.5, 0.6 | R · 1.0.0 | MGH/MGZ voxel-center affine, exact document/framing preservation and typed errors. |
+| `ritk-analyze` 0.5.1 | 0.5.2–0.5.9 | 0.6.0–0.6.9 | 0.5, 0.6 | R · 1.0.0 | Paired header/payload, sample order, endianness and explicit affine-loss behavior. |
+| `ritk-minc` 0.5.0 | 0.5.1–0.5.9 | 0.6.0–0.6.9 | 0.5, 0.6 | R · 1.0.0 | Supported storage, dimension order, scaling and spatial reference parity. |
+| `ritk-mif` 0.4.0 | 0.4.1–0.4.9 | 0.5.0–0.5.9 | 0.5, 0.6 | R · 1.0.0 | Pinned MRtrix3 offset/layout parity, gradients and bounded detached reads. |
+| `ritk-vtk` 0.5.0 | 0.5.1–0.5.9 | 0.6.0–0.6.9 | 0.5, 0.6 | R · 1.0.0 | Image-versus-mesh boundary, physical grid/direction, topology and unsupported-geometry errors. |
+| `ritk-png` 0.4.0 | 0.4.1–0.4.9 | 0.5.0–0.5.9 | 0.5, 0.6 | R · 1.0.0 | Supported bit depth, channels, alpha and explicit metadata-loss rules. |
+| `ritk-jpeg` 0.5.0 | 0.5.1–0.5.9 | 0.6.0–0.6.9 | 0.5, 0.6 | R · 1.0.0 | Raster provider consistency, color/layout and documented lossy bounds. |
+| `ritk-tiff` 0.4.0 | 0.4.1–0.4.9 | 0.5.0–0.5.9 | 0.5, 0.6 | R · 1.0.0 | Supported page/layout/depth coverage and explicit orientation/spacing semantics. |
+| `ritk-io` 0.10.0 | 0.10.1–0.10.9 | 0.11.0–0.11.9 | 0.4, 0.6 | R · 1.0.0 | Qualify 0.10.0 first. One study/format dispatch contract covering real DICOM decode, conversion, verified export and clean registry resolution. |
+| `ritk-interpolation` 0.7.0 | 0.7.1–0.7.9 | 0.8.0–0.8.9 | 0.5, 0.7 | R · 1.0.0 | Interpolation/boundary policies, invariants and reference samples on anisotropic and oblique grids. |
+| `ritk-transform` 0.4.0 | 0.4.1–0.4.9 | 0.5.0–0.5.9 | 0.5, 0.7 | R · 1.0.0 | Fixed/moving convention, composition/inversion, displacement and image-versus-label interpolation. |
+| `ritk-filter` 0.6.1 | 0.6.2–0.6.9 | 0.7.0–0.7.9 | 0.5, 0.8 | R · 1.0.0 | Canonical resampler, SimpleITK/reference tolerance, units and memory budget. |
+| `ritk-block-matching` 0.2.0 | 0.2.1–0.2.9 | 0.3.0–0.3.9 | 0.7, 0.8 | R · 1.0.0 | Known displacement, boundary behavior and standalone SemVer release coverage. |
+| `ritk-registration` 0.57.0 | 0.57.1–0.57.9 | 0.58.0–0.58.9 | 0.7, 0.8 | R · 1.0.0 | Known-motion and real-pair landmarks, deterministic failure handling, transform provenance and CLI/Python parity. |
+| `ritk-segmentation` 0.6.0 | 0.6.1–0.6.9 | 0.7.0–0.7.9 | 0.7, 0.8 | R · 1.0.0 | Label IDs and image geometry survive edits, resampling, reference tests and SEG/RT interchange where supported. |
+| `ritk-model` 0.5.0 | 0.5.1–0.5.9 | 0.6.0–0.6.9 | 0.7, 0.8 | R · 1.0.0 | Model input/output shape, preprocessing, backend feature tests and repeatable reference inference. |
+| `ritk-parcellation` 0.3.0 | 0.3.1–0.3.9 | 0.4.0–0.4.9 | 0.7, 0.8 | R · 1.0.0 | Label fusion, geometry and deterministic agreement, plus explicit release SemVer coverage. |
+| `ritk-diffusion` 0.1.0 | 0.1.1–0.1.9 | 0.2.0–0.2.9 | 0.8 | I · 1.0.0 | Tensor-fit and scalar-map reference checks with declared gradient frame and finite-output behavior. |
+| `ritk-tractography` 0.2.0 | 0.2.1–0.2.9 | 0.3.0–0.3.9 | 0.8 | I · 1.0.0 | Deterministic reference tracks, coordinate frame, termination and bounds. |
+| `ritk-connectome` 0.2.0 | 0.2.1–0.2.9 | 0.3.0–0.3.9 | 0.8 | I · 1.0.0 | Label/edge identity, weighting, symmetry and downstream parity. |
+| `ritk-trk` 0.2.0 | 0.2.1–0.2.9 | 0.3.0–0.3.9 | 0.8 | I · 1.0.0 | TrackVis transform/origin, per-point scalars and per-track properties round-trip. |
+| `ritk-tck` 0.2.0 | 0.2.1–0.2.9 | 0.3.0–0.3.9 | 0.8 | I · 1.0.0 | MRtrix points, counts, data type, stream terminators and provenance. |
+| `ritk-trx` 0.2.0 | 0.2.1–0.2.9 | 0.3.0–0.3.9 | 0.8 | I · 1.0.0 | Archive bounds, coordinate convention, offsets and groups round-trip. |
+| `ritk-gifti` 0.1.0 | 0.1.1–0.1.9 | 0.2.0–0.2.9 | 0.5, 0.8 | I · 1.0.0 | Complete supported surface documents, intents, coordinate systems and topology. |
+| `ritk-cli` 0.3.0 | 0.3.1–0.3.9 | 0.4.0–0.4.9, then 0.5.0–0.5.9 | 0.4, 0.6, 0.8 | P · 1.0.0 | Installed `ritk` on supported hosts, with stable commands, flags, exit codes, machine-readable output and conversion semantics. |
+| `ritk-python` 0.13.1 | 0.13.2–0.13.9 | 0.14.0–0.14.9, then 0.15.0–0.15.9 | 0.4, 0.6, 0.8 | P · 1.0.0 | Installed PyPI `ritk`, signatures/stubs/types, array ownership and NumPy/ABI wheels, with public workload/reference tests. |
+| `ritk-snap` 0.4.0 | 0.4.1–0.4.9 | 0.5.0–0.5.9 through 0.9.0–0.9.9 | 0.4–0.9 | P · 1.0.0 | Installed AsterSlice, public controls, persistence, real DICOM workflows, signed Windows package and supported native/browser hosts. |
+| `xtask` 0.1.0 | 0.1.1–0.1.9 | Independent | 0.9 | T · independent | Validate release tooling against the 1.0 matrix. Keep its tooling lifecycle independent. |
 
 ## Publication order
 

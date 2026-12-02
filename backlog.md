@@ -4,20 +4,24 @@ Target: AsterSlice and RITK 1.0.0. The [sprint plan](backlog/ritk-v1-sprint-plan
 
 ## Active release sequence
 
-- **0.4.0 → 0.4.1:** qualify access, independent codec readback, actual Windows launch and publisher readiness. The current viewer is a 0.4.0 candidate.
-- **0.5.0 → 0.5.1:** stabilize typed geometry and calibration, then prove bounded reads and format fidelity.
-- **0.6.0 → 0.6.1:** finish data access and conversion, then verify DICOM de-identification, repair and reopen.
-- **0.7.0 → 0.7.1:** complete linked/oblique comparison, measurements and CT/MR registration, then qualify numerical results and resource use.
-- **0.8.0 → 0.8.1:** finish advanced native workflows and the Métis-only transition.
-- **0.9.0 → 0.9.1:** review API contracts for the freeze and qualify all release channels.
-- **1.0.0-beta.1 → 1.0.0-rc.1 → 1.0.0:** freeze the four approved surfaces, verify the candidate and release in dependency order under ADR 0059.
+Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately checked sprint exits, from its .0 opening gate through its .9 acceptance gate. Use .10+ for remaining required work before opening the next minor. [Patch-by-patch checklist](backlog/ritk-stable-qualification.md#patch-sprint-checklist)
+
+| Sprint range | Milestone |
+| --- | --- |
+| 0.4.0–0.4.9+ | Establish installed baseline, independent codec readback, real-study admission and Windows launch. |
+| 0.5.0–0.5.9+ | Stabilize geometry, calibration, conversion fidelity and resource bounds. |
+| 0.6.0–0.6.9+ | Qualify conversion, study access, DICOM header de-identification, repair and independent reopen. |
+| 0.7.0–0.7.9+ | Finish comparison and measurements, CT/MR registration and resource qualification. |
+| 0.8.0–0.8.9+ | Qualify advanced tools and complete the Métis-only transition. |
+| 0.9.0–0.9.9+ | Prepare the four compatibility contracts and verify every distribution channel. |
+| 1.0.0-beta.1 → 1.0.0-rc.1 → 1.0.0 | Freeze the approved contracts, verify each candidate and release in dependency order under ADR 0059. |
 
 ### Priority work
 
 | Target | Backlog work and disposition |
 | --- | --- |
-| 0.4.x | [Encoded study qualification](backlog/RITK-SNAP-FORMAT-VIEWER-001.md), [JPEG Lossless CT verification](gap_audit.md#ritk-dicom-ljif-001), [JPEG 2000 working memory](gap_audit.md#RITK-J2K-TILE-ALLOCATION-001), and [Windows launch and signing #1157](https://github.com/ryancinsight/ritk/pull/1157). |
-| 0.5.x | [Calibration and units](backlog/RITK-DICOM-CALIBRATION-UNITS-001.md), [pixel aspect](backlog/RITK-DICOM-PIXEL-ASPECT-RESOLUTION-001.md), [format read budgets](backlog/SEC-446-05.md), [parser coverage](backlog/RITK-GAP-2026-08-20-02.md), [fixture retention](backlog/RITK-FIXTURE-RETENTION-001.md) and [raster provider work #1147](https://github.com/ryancinsight/ritk/pull/1147). |
+| 0.4.x | [Encoded study qualification](backlog/RITK-SNAP-FORMAT-VIEWER-001.md), [JPEG Lossless CT verification](gap_audit.md#ritk-dicom-ljif-001) and [Windows launch #1157](https://github.com/ryancinsight/ritk/pull/1157). |
+| 0.5.x | [Calibration and units](backlog/RITK-DICOM-CALIBRATION-UNITS-001.md), [pixel aspect](backlog/RITK-DICOM-PIXEL-ASPECT-RESOLUTION-001.md), [JPEG 2000 working memory](gap_audit.md#RITK-J2K-TILE-ALLOCATION-001), [format read budgets](backlog/SEC-446-05.md), [parser coverage](backlog/RITK-GAP-2026-08-20-02.md), [fixture retention](backlog/RITK-FIXTURE-RETENTION-001.md) and [raster provider work #1147](https://github.com/ryancinsight/ritk/pull/1147). |
 | 0.6.x | [Format conversion and participating adapters](backlog/RITK-FORMAT-CONVERSION-001.md), [open/launch](backlog/RITK-SNAP-NATIVE-OPEN-001.md), [export verification](backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md), [numbered export follow-ups](gap_audit.md#RITK-DICOM-ANONYMIZE-EXPORT-003) and [repair follow-ups](gap_audit.md#RITK-DICOM-REPAIR-STUDY-002). |
 | 0.7.x | [Oblique MPR and its prerequisites](backlog/RITK-SNAP-OBLIQUE-NATIVE-001.md), [measurement convention](backlog/RITK-SNAP-MEASUREMENT-UNITS-001.md), [ROI behavior](backlog/RITK-SNAP-ROI-NATIVE-001.md), [CT/MR registration](.github/workflows/asterslice-registration.yml) and [large-study resource bounds](backlog/RITK-SNAP-LARGE-STUDY-001.md). |
 | 0.8.x | [Advanced tools](#M-viewer-advanced), [mesh](backlog/RITK-MESH-CONVERSION-001.md) and [tractogram](backlog/RITK-TRACTOGRAM-CONVERSION-001.md) conversion, [native input](backlog/RITK-SNAP-NATIVE-INPUT-PARITY-001.md) and [eframe removal](backlog/RITK-SNAP-EFRAME-REMOVAL-001.md). |
