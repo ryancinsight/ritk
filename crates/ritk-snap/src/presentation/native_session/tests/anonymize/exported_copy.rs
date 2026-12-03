@@ -210,3 +210,72 @@ fn retained_ct_windows_reopens_both_profiles_from_anonymize_menu() {
     let (mut viewer, _prior) = session();
     check_study_copy_selection(&mut viewer, &source, 5, [34, 512, 512]);
 }
+
+#[test]
+fn native_strict_export_removes_previous_attribute_records() {
+    use ritk_dicom::dataset::{
+        DataElement, Dataset, DicomFile, DicomTag, PrimitiveValue, Sequence, Value, VR,
+    };
+
+    let (mut viewer, root) = session();
+    let source = instances(root.path()).swap_remove(0);
+    let original = DicomTag::new(0x0400, 0x0561);
+    let encrypted = DicomTag::new(0x0400, 0x0500);
+    let source_marker = "FICTIONAL-AUDIT-SOURCE";
+    let audit = Dataset::from_elements([DataElement::new(
+        DicomTag::new(0x0400, 0x0564),
+        VR::LO,
+        PrimitiveValue::from(source_marker),
+    )]);
+    let encrypted_item = Dataset::from_elements([DataElement::new(
+        DicomTag::new(0x0400, 0x0520),
+        VR::OB,
+        PrimitiveValue::from(vec![0xAA_u8, 0x55]),
+    )]);
+    let mut object = DicomFile::open(&source).expect("parse the source fixture");
+    for (tag, item) in [(original, audit), (encrypted, encrypted_item)] {
+        object.put(DataElement::new(
+            tag,
+            VR::SQ,
+            Value::Sequence(Sequence::from(vec![item])),
+        ));
+    }
+    object
+        .write_to_file(&source)
+        .expect("write the fictional audit fixture");
+    assert_eq!(leaks(&[source.clone()], &[source_marker]), [source_marker]);
+    let source_bytes = std::fs::read(&source).expect("read source bytes");
+    viewer
+        .open_study_path(root.path())
+        .expect("open source study");
+    let before = viewer.app.loaded.as_ref().expect("source image");
+    let shape = before.shape;
+    let pixels = std::sync::Arc::clone(&before.data);
+    let parent = tempfile::tempdir().expect("export parent");
+    let output = parent.path().join("strict");
+    viewer
+        .anonymize_to(
+            &output,
+            AnonymizationScope::Series,
+            Deidentification::Strict,
+        )
+        .expect("write the Strict export");
+    for path in exported(&output) {
+        let output_object = DicomFile::open(&path).expect("parse written Part 10 file");
+        assert!(
+            output_object.element(original).is_err(),
+            "removed audit record"
+        );
+        assert!(
+            output_object.element(encrypted).is_err(),
+            "removed recovery data"
+        );
+    }
+    assert_eq!(std::fs::read(source).unwrap(), source_bytes);
+    viewer
+        .open_study_path(&output)
+        .expect("reopen exported series");
+    let after = viewer.app.loaded.as_ref().expect("exported image");
+    assert_eq!(after.shape, shape);
+    assert_eq!(after.data.as_slice(), pixels.as_slice());
+}

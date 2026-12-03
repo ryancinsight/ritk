@@ -180,9 +180,15 @@ fn basic_actions() -> Vec<(DicomTag, TagAction)> {
         (DicomTag::new(0x0400, 0x0100), TagAction::Remove), // DigitalSignatureUID
         (DicomTag::new(0x0400, 0x0402), TagAction::Remove), // ReferencedDigitalSignatureSequence
         (DicomTag::new(0x0400, 0x0403), TagAction::Remove), // ReferencedSOPInstanceMACSequence
-        (DicomTag::new(0x0400, 0x0550), TagAction::Remove), // OriginalAttributesSequence
+        // Drop any pre-existing recovery envelope; this export does not
+        // offer re-identification or generate an encrypted recovery record.
+        (DicomTag::new(0x0400, 0x0500), TagAction::Remove), // EncryptedAttributesSequence
+        (DicomTag::new(0x0400, 0x0550), TagAction::Remove), // ModifiedAttributesSequence
+        (DicomTag::new(0x0400, 0x0551), TagAction::Remove), // NonconformingModifiedAttributesSequence
+        (DicomTag::new(0x0400, 0x0552), TagAction::Remove), // NonconformingDataElementValue
+        (DicomTag::new(0x0400, 0x0561), TagAction::Remove), // OriginalAttributesSequence
         (DicomTag::new(0xFFFA, 0xFFFA), TagAction::Remove), // DigitalSignaturesSequence
-        (DicomTag::new(0xFFFC, 0xFFFC), TagAction::Remove), // EncryptedAttributesSequence
+        (DicomTag::new(0xFFFC, 0xFFFC), TagAction::Remove), // DataSetTrailingPadding
         // ── Z/D (Empty) — study/series ID ───────────────────────────────
         (DicomTag::new(0x0020, 0x0010), TagAction::Empty), // StudyID
         (DicomTag::new(0x0010, 0x0040), TagAction::Empty), // PatientSex
