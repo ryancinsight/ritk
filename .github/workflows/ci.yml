@@ -177,7 +177,7 @@ jobs:
     if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && needs.changes.outputs.rust == 'true')
     runs-on: ubuntu-latest
     env:
-      ATLAS_DOCUMENTATION_SOURCE: 152264a7df2f6d76feb74cf57155c217dd64a6c7
+      ATLAS_DOCUMENTATION_SOURCE: e3057c43f610f2bbb5dfda31f953dbe72a8984ae
     outputs:
       documented_candidate: ${{ steps.documentation.outputs.candidate }}
     defaults:

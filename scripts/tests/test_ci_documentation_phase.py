@@ -15,7 +15,7 @@ import unittest
 ROOT = pathlib.Path(
     os.environ.get("RITK_CI_CONTRACT_ROOT", pathlib.Path(__file__).resolve().parents[2])
 )
-ATLAS_SOURCE = "152264a7df2f6d76feb74cf57155c217dd64a6c7"
+ATLAS_SOURCE = "e3057c43f610f2bbb5dfda31f953dbe72a8984ae"
 
 
 class DocumentationPhaseWorkflowTests(unittest.TestCase):

@@ -99,13 +99,16 @@ fn basic_actions() -> Vec<(DicomTag, TagAction)> {
         (DicomTag::new(0x0010, 0x0101), TagAction::Remove), // PatientInsurancePlanSequence
         (DicomTag::new(0x0010, 0x1000), TagAction::Remove), // OtherPatientIDs
         (DicomTag::new(0x0010, 0x1001), TagAction::Remove), // OtherPatientNames
+        (DicomTag::new(0x0010, 0x1005), TagAction::Remove), // PatientBirthName
         (DicomTag::new(0x0010, 0x1010), TagAction::Remove), // PatientAge
         (DicomTag::new(0x0010, 0x1030), TagAction::Remove), // PatientWeight
         (DicomTag::new(0x0010, 0x1040), TagAction::Remove), // PatientAddress
+        (DicomTag::new(0x0010, 0x1090), TagAction::Remove), // MedicalRecordLocator
         (DicomTag::new(0x0010, 0x1100), TagAction::Remove), // PatientEthnicGroup
         (DicomTag::new(0x0010, 0x2150), TagAction::Remove), // CountryOfResidence
         (DicomTag::new(0x0010, 0x2152), TagAction::Remove), // RegionOfResidence
         (DicomTag::new(0x0010, 0x2154), TagAction::Remove), // PatientTelephoneNumbers
+        (DicomTag::new(0x0010, 0x2155), TagAction::Remove), // PatientTelecomInformation
         // ── D (Delete / Remove) — institution & personnel ───────────────
         (DicomTag::new(0x0008, 0x0050), TagAction::Empty), // AccessionNumber (Z/D per Annex E)
         (DicomTag::new(0x0008, 0x0080), TagAction::Remove), // InstitutionName
@@ -180,9 +183,15 @@ fn basic_actions() -> Vec<(DicomTag, TagAction)> {
         (DicomTag::new(0x0400, 0x0100), TagAction::Remove), // DigitalSignatureUID
         (DicomTag::new(0x0400, 0x0402), TagAction::Remove), // ReferencedDigitalSignatureSequence
         (DicomTag::new(0x0400, 0x0403), TagAction::Remove), // ReferencedSOPInstanceMACSequence
-        (DicomTag::new(0x0400, 0x0550), TagAction::Remove), // OriginalAttributesSequence
+        // Drop any pre-existing recovery envelope; this export does not
+        // offer re-identification or generate an encrypted recovery record.
+        (DicomTag::new(0x0400, 0x0500), TagAction::Remove), // EncryptedAttributesSequence
+        (DicomTag::new(0x0400, 0x0550), TagAction::Remove), // ModifiedAttributesSequence
+        (DicomTag::new(0x0400, 0x0551), TagAction::Remove), // NonconformingModifiedAttributesSequence
+        (DicomTag::new(0x0400, 0x0552), TagAction::Remove), // NonconformingDataElementValue
+        (DicomTag::new(0x0400, 0x0561), TagAction::Remove), // OriginalAttributesSequence
         (DicomTag::new(0xFFFA, 0xFFFA), TagAction::Remove), // DigitalSignaturesSequence
-        (DicomTag::new(0xFFFC, 0xFFFC), TagAction::Remove), // EncryptedAttributesSequence
+        (DicomTag::new(0xFFFC, 0xFFFC), TagAction::Remove), // DataSetTrailingPadding
         // ── Z/D (Empty) — study/series ID ───────────────────────────────
         (DicomTag::new(0x0020, 0x0010), TagAction::Empty), // StudyID
         (DicomTag::new(0x0010, 0x0040), TagAction::Empty), // PatientSex

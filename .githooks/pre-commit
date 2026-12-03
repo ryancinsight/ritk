@@ -192,6 +192,7 @@ locate_stack() {
           return 2
         fi
         stack_member="${path##*/}"
+        stack_member_path="$path"
         return 0
       fi
     done
