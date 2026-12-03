@@ -286,7 +286,10 @@ fn native_strict_export_removes_previous_records_and_direct_identifiers() {
             "removed recovery data"
         );
     }
-    assert_eq!(std::fs::read(source).unwrap(), source_bytes);
+    assert_eq!(
+        std::fs::read(source).expect("read original DICOM after export"),
+        source_bytes
+    );
     viewer
         .open_study_path(&output)
         .expect("reopen exported series");
