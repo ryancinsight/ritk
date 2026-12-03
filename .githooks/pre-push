@@ -925,6 +925,47 @@ if [ "$gate_phase" = "push" ] && [ "${#content_lines[@]}" -eq 1 ]; then
   mkdir -p "$push_lock_root"
   push_lock_guard="$push_lock.reclaim"
   push_lock_owned=0
+  # Git Bash pids live in an MSYS namespace that native Windows Python cannot
+  # probe, and they are reused: there a lock also records its owner's identity
+  # and is judged by the shell's own `kill -0` and `/proc`.
+  push_lock_msys=0
+  case "$OSTYPE" in msys* | cygwin*) push_lock_msys=1 ;; esac
+  process_identity() {
+    # "<MSYS root>|<creation time>": the root names the pid namespace, and
+    # `stat %W` is set once at pid creation. Field 22 of /proc/<pid>/stat is
+    # no identity: each read recomputes it from a boot time that every system
+    # clock step shifts.
+    local born="" root=""
+    born="$(stat -c %W "/proc/$1" 2>/dev/null)" || return 1
+    [[ "$born" =~ ^[1-9][0-9]*$ ]] || return 1
+    root="$(cygpath -m /)" || return 1
+    printf '%s|%s\n' "$root" "$born"
+  }
+  msys_owner_abandoned() {
+    # Succeeds only when the owner provably is not running; every ambiguity
+    # retains the lock, and age alone proves nothing. Nine digits bound the
+    # pid well inside the MSYS range, so an overflowing number is ambiguous.
+    local pid="$1" recorded="$2" current=""
+    [[ "$pid" =~ ^[1-9][0-9]{0,8}$ ]] || return 1
+    # Another MSYS installation numbers its processes separately.
+    [ -z "$recorded" ] || [ "${recorded%%|*}" = "$(cygpath -m /)" ] || return 1
+    if ! kill -0 "$pid" 2>/dev/null && [ ! -e "/proc/$pid" ]; then
+      return 0
+    fi
+    # Alive, or `kill -0` and `/proc` disagree: not the owner only if its
+    # creation time provably differs from the recorded one.
+    [[ "$recorded" =~ ^[^|]+\|[1-9][0-9]*$ ]] || return 1
+    current="$(process_identity "$pid")" || return 1
+    [ "$current" != "$recorded" ]
+  }
+  register_push_lock() {
+    # The bounded runner hard-kills this shell at its deadline, so no trap
+    # runs. It reads this record to release the lock for the owner it retired.
+    [ -n "${ATLAS_GATE_PROGRESS_DIR:-}" ] || return 0
+    printf '%s\n%s\n%s\n' "$push_lock" "$$" "${push_lock_start:-}" \
+      > "$ATLAS_GATE_PROGRESS_DIR/push-lock" 2>/dev/null ||
+      echo "pre-push: warning -- the push lock is not registered with the runner" >&2
+  }
   release_push_lock() {
     # Never reap this guard: a killed guard owner makes recovery unavailable
     # until the owner investigates it, rather than recreating the same race.
@@ -942,7 +983,12 @@ if [ "$gate_phase" = "push" ] && [ "${#content_lines[@]}" -eq 1 ]; then
     [ ! -e "$push_lock" ] && [ ! -L "$push_lock" ] || return 1
     local staged="$push_lock.$$"
     mkdir "$staged" 2>/dev/null || return 1
-    if ! printf '%s\n' "$$" > "$staged/pid"; then
+    push_lock_start=""
+    if [ "$push_lock_msys" -eq 1 ]; then
+      push_lock_start="$(process_identity "$$")" || push_lock_start=""
+    fi
+    if ! printf '%s\n' "$$" > "$staged/pid" ||
+       { [ -n "$push_lock_start" ] && ! printf '%s\n' "$push_lock_start" > "$staged/start"; }; then
       rm -rf "$staged" 2>/dev/null || true
       return 1
     fi
@@ -952,6 +998,7 @@ if [ "$gate_phase" = "push" ] && [ "${#content_lines[@]}" -eq 1 ]; then
     if "$python_bin" -c 'import os, sys; os.rename(sys.argv[1], sys.argv[2])' \
       "$staged" "$push_lock" 2>/dev/null; then
       push_lock_owned=1
+      register_push_lock
       return 0
     fi
     rm -rf "$staged" 2>/dev/null || true
@@ -964,11 +1011,15 @@ if [ "$gate_phase" = "push" ] && [ "${#content_lines[@]}" -eq 1 ]; then
   fi
   if ! claim_push_lock; then
     push_holder="$(cat "$push_lock/pid" 2>/dev/null || true)"
+    push_holder_start="$(cat "$push_lock/start" 2>/dev/null || true)"
     # Only ESRCH proves the observed owner is dead. Malformed PIDs, EPERM,
-    # missing interpreters and other errors retain the incumbent. Native
-    # Windows Python cannot probe Git Bash/MSYS $$ in its PID namespace;
-    # retain every Windows incumbent rather than misclassify a live shell.
-    if "$python_bin" -c 'import os, sys
+    # missing interpreters and other errors retain the incumbent. Git Bash
+    # takes its own branch; native Windows Python cannot probe its PIDs.
+    if [ "$push_lock_msys" -eq 1 ]; then
+      if msys_owner_abandoned "$push_holder" "$push_holder_start"; then
+        rm -rf "$push_lock" 2>/dev/null || true
+      fi
+    elif "$python_bin" -c 'import os, sys
 if os.name == "nt":
     sys.exit(1)
 try:
@@ -1515,6 +1566,20 @@ if ! export_revision "$gate_sha" "$gate_export"; then
   fi
 fi
 
+export_base_revision() {
+  [ -z "$base_export" ] || return 0
+  base_export="$gate_parent/base-${repo_root##*/}"
+  mkdir -p "$base_export"
+  base_export="$(cd "$base_export" && { pwd -W 2>/dev/null || pwd; })"
+  if ! export_revision "$gate_base" "$base_export"; then
+    rm -rf "$base_export" && mkdir -p "$base_export"
+    if ! export_revision "$gate_base" "$base_export"; then
+      echo "pre-push: BLOCKED -- could not export the pushed base $gate_base" >&2
+      exit 1
+    fi
+  fi
+}
+
 run_cargo_workspace_gate() {
   local workspace_manifest="$1"
   local gate_changed="$2"
@@ -1579,161 +1644,120 @@ if ! workspace_metadata="$(
   exit 1
 fi
 
-# Packages with no target nextest can run (a `test = false` cdylib such as a
-# PyO3 extension) produce no test artifact, so the source-identity checker would
-# report "no artifact found" for a package the tests stage has nothing to build.
-# Cargo metadata marks each target with `test`; a package none of whose targets
-# has it is skipped by the tests stage only. Its clippy and rustdoc stages stay.
-if ! untestable_packages="$(
-  printf '%s\n' "$workspace_metadata" | "$python_bin" -c 'import json, sys
-sys.stdout.reconfigure(newline="\n")
-metadata = json.load(sys.stdin)
-members = set(metadata["workspace_members"])
-for package in metadata["packages"]:
-    targets = package.get("targets")
-    if package["id"] in members and targets and not any(t.get("test", True) for t in targets):
-        print(package["name"])'
+# The shared owner consumes the one cached metadata document and emits the
+# same package, testability, excluded-workspace and standalone-manifest sets
+# for the hook and later CI callers. Paths remain revision-relative and line
+# based, matching Git's existing gate input contract.
+cargo_input_owner="${stack_scripts:+$stack_scripts/atlas_cargo_inputs.py}"
+if [ ! -f "$cargo_input_owner" ]; then
+  echo "pre-push: BLOCKED -- the stack's Cargo input owner is missing at ${stack_baseline:0:12}." >&2
+  exit 1
+fi
+input_paths="$(mktemp "$tmp_base/pg-cargo-inputs.XXXXXX")"
+run_temps+=("$input_paths")
+printf '%s\n' "$gate_changed" > "$input_paths"
+if ! input_owners="$(
+  printf '%s\n' "$workspace_metadata" | "$python_bin" "$cargo_input_owner" \
+    --root "$gate_command_cwd" --workspace-manifest "$workspace_manifest" \
+    --changed-paths "$input_paths"
 )"; then
-  echo "pre-push: cargo metadata could not establish testable packages" >&2
+  echo "pre-push: cargo metadata could not establish changed input ownership" >&2
   echo "pre-push: push anyway with SKIP_LOCAL_GATE=1 git push" >&2
   exit 1
 fi
+gate_packages="$(printf '%s\n' "$input_owners" | awk -F '\t' '$1 == "package" { printf " %s", $2 }')"
+untestable_packages="$(printf '%s\n' "$input_owners" | awk -F '\t' '$1 == "untestable" { print $2 }')"
+excluded_manifests="$(printf '%s\n' "$input_owners" | awk -F '\t' '$1 == "excluded" { printf " %s", $2 }')"
+standalone_manifests="$(printf '%s\n' "$input_owners" | awk -F '\t' '$1 == "standalone" { printf " %s", $2 }')"
 
-# Cargo is the authority on which package manifests belong to this workspace.
-# A nested standalone manifest (cargo-fuzz is the common case) can legally use
-# the same package name as a member, so names alone cannot establish ownership.
-# `--no-deps` reads membership without resolving dependencies or changing the
-# lockfile. Each output record is `<repo-relative manifest><tab><package name>`.
-if ! workspace_members="$(
-  printf '%s\n' "$workspace_metadata" | "$python_bin" -c 'import json, os, sys
-# LF records: text-mode stdout on Windows writes CRLF, and bash keeps the CR
-# in the package name, so a new-member push gated `helios-core<CR>` beside
-# `helios-core` and the identity checker found no such package.
-sys.stdout.reconfigure(newline="\n")
-metadata = json.load(sys.stdin)
-members = set(metadata["workspace_members"])
-root = os.path.realpath(sys.argv[1])
-for package in metadata["packages"]:
-    if package["id"] not in members:
-        continue
-    manifest = os.path.realpath(package["manifest_path"])
-    relative = os.path.relpath(manifest, root).replace(os.sep, "/")
-    print(f"{relative}\t{package['"'"'name'"'"']}")' "$gate_command_cwd"
-)"; then
-  echo "pre-push: cargo metadata could not establish workspace membership" >&2
-  echo "pre-push: push anyway with SKIP_LOCAL_GATE=1 git push" >&2
-  exit 1
-fi
-
-# Changed paths -> the packages that own them. Ownership uses the nearest
-# ancestor `[package]` manifest, then membership is checked against Cargo's
-# workspace graph above. This includes committed fixtures: they are behavioral
-# inputs to the owning package's tests even when no Rust source changed.
-gate_packages=""
-excluded_manifests=""
-standalone_manifests=""
+# A root dependency-table edit needs only the packages whose locked
+# resolutions change. Preserve packages independently selected by other
+# changed paths, and retain the conservative complete-workspace fallback
+# when the selector cannot prove a narrower closure.
+workspace_lockfile="$(dirname "$workspace_manifest")/Cargo.lock"
+[ "$workspace_lockfile" = "./Cargo.lock" ] && workspace_lockfile="Cargo.lock"
+root_resolution_changed=0
+root_lock_changed=0
 while IFS= read -r changed_path; do
-  [ -n "$changed_path" ] || continue
-  # Git hooks, CI definitions and the repository-root board files are input to
-  # no cargo invocation. Without this, a single-package repository mapped them
-  # to its root package and a hook-only or board-only push ran clippy, tests
-  # and rustdoc for the whole package, queued behind every peer's build lease
-  # until the push deadline. A 2026-11-13 `git grep` for board path literals
-  # in `*.rs` and `*.toml` on every registered member's default branch found
-  # no include, embed or read of a root board file; nothing re-checks it.
-  # The match is on the repository-relative path (the meta root passes paths
-  # relative to `tools/<ws>/`), so a nested file of the same name, such as
-  # `docs/checklist.md` or `tools/<ws>/backlog.md`, takes the ownership walk.
-  # Under `backlog/` only a top-level markdown file skips: `backlog/x.rs` or
-  # `backlog/sub/Cargo.toml` can be compiled code, so `backlog/*/*` is
-  # matched first (a case `*` also spans `/`) and falls to the ownership walk.
-  repository_path="$changed_path"
-  if [ "$workspace_manifest" != "Cargo.toml" ]; then
-    repository_path="$(dirname "$workspace_manifest")/$changed_path"
-  fi
-  case "$repository_path" in
-    .githooks/* | .github/*) continue ;;
-    backlog/*/*) ;;
-    backlog.md | backlog/*.md | gap_audit.md | checklist.md) continue ;;
-  esac
-  # A nextest profile, toolchain pin, or cargo configuration schedules the
-  # packages it names -- every workspace package for a profile-level key -- so
-  # it is a package-independent input, not an unowned file. Walking up for a
-  # `Cargo.toml` from `.config/` finds none, and a virtual workspace root has
-  # no `[package]`, so such a push would end at "no package owns the changed
-  # files". The meta mapping (`select_meta_cargo_owners`) already treats these
-  # as global inputs; this is the same list for a member.
   case "$changed_path" in
-    .config/nextest.toml | rust-toolchain | rust-toolchain.toml | .cargo/*)
-      while IFS=$'\t' read -r _workspace_manifest workspace_package; do
-        [ -n "$workspace_package" ] || continue
-        case " $gate_packages " in
-          *" $workspace_package "*) ;;
-          *) gate_packages="$gate_packages $workspace_package" ;;
+    "$workspace_manifest") root_resolution_changed=1 ;;
+    "$workspace_lockfile") root_resolution_changed=1; root_lock_changed=1 ;;
+  esac
+done <<< "$gate_changed"
+if [ "$root_resolution_changed" -eq 1 ]; then
+  local root_selected_packages="$gate_packages"
+  local non_root_paths non_root_owners dependency_status dependency_packages
+  if [ "$root_lock_changed" -eq 1 ]; then
+    local all_member_paths all_member_owners
+    all_member_paths="$(mktemp "$tmp_base/pg-cargo-inputs-all-members.XXXXXX")"
+    run_temps+=("$all_member_paths")
+    printf '%s\n' "$workspace_manifest" > "$all_member_paths"
+    if ! all_member_owners="$(
+      printf '%s\n' "$workspace_metadata" | "$python_bin" "$cargo_input_owner" \
+        --root "$gate_command_cwd" --workspace-manifest "$workspace_manifest" \
+        --changed-paths "$all_member_paths"
+    )"; then
+      echo "pre-push: cargo metadata could not establish lockfile fallback ownership" >&2
+      exit 1
+    fi
+    root_selected_packages="$(printf '%s\n' "$all_member_owners" | awk -F '\t' '$1 == "package" { printf " %s", $2 }')"
+  fi
+  non_root_paths="$(mktemp "$tmp_base/pg-cargo-inputs-without-root.XXXXXX")"
+  run_temps+=("$non_root_paths")
+  printf '%s\n' "$gate_changed" | awk -v root="$workspace_manifest" -v lock="$workspace_lockfile" '$0 != root && $0 != lock' > "$non_root_paths"
+  if ! non_root_owners="$(
+    printf '%s\n' "$workspace_metadata" | "$python_bin" "$cargo_input_owner" \
+      --root "$gate_command_cwd" --workspace-manifest "$workspace_manifest" \
+      --changed-paths "$non_root_paths"
+  )"; then
+    echo "pre-push: cargo metadata could not establish non-root input ownership" >&2
+    exit 1
+  fi
+  gate_packages="$(printf '%s\n' "$non_root_owners" | awk -F '\t' '$1 == "package" { printf " %s", $2 }')"
+  dependency_status=3
+  dependency_packages=""
+  local dependency_gate="${stack_scripts:+$stack_scripts/atlas_cast_gate.py}"
+  if [ -n "$gate_base" ] && [ -f "$dependency_gate" ]; then
+    export_base_revision
+    dependency_status=0
+    dependency_packages="$(outside_checkout "$python_bin" "$dependency_gate" resolved-changes \
+      --repo "$repo_root" --base "$gate_base" --tip "$gate_sha" \
+      --base-export "$base_export" --tip-export "$gate_export" \
+      --manifest "$workspace_manifest")" || dependency_status=$?
+  fi
+  case "$dependency_status" in
+    0)
+      local selected_packages="${gate_packages} $(printf '%s' "$dependency_packages" | tr '\r\n' ' ')"
+      local ordered_dependency_packages=""
+      for workspace_package in $root_selected_packages; do
+        case " $selected_packages " in
+          *" $workspace_package "*)
+            ordered_dependency_packages="$ordered_dependency_packages $workspace_package"
+            ;;
         esac
-      done <<< "$workspace_members"
-      continue
+      done
+      for workspace_package in $selected_packages; do
+        case " $ordered_dependency_packages " in
+          *" $workspace_package "*) ;;
+          *) ordered_dependency_packages="$ordered_dependency_packages $workspace_package" ;;
+        esac
+      done
+      gate_packages="$ordered_dependency_packages"
+      if [ "$root_lock_changed" -eq 1 ] && [ -z "${gate_packages// /}" ]; then
+        echo "pre-push: lockfile resolution changed without a member closure; gating every workspace member" >&2
+        gate_packages="$root_selected_packages"
+      fi
+      ;;
+    3)
+      echo "pre-push: root manifest or lock selection requires every workspace member" >&2
+      gate_packages="$root_selected_packages"
+      ;;
+    *)
+      echo "pre-push: BLOCKED -- workspace dependency selection failed (exit $dependency_status)" >&2
+      exit 1
       ;;
   esac
-  owner_dir="$(dirname "$changed_path")"
-  package_dir=""
-  excluded_manifest=""
-  while [ "$owner_dir" != "." ] && [ "$owner_dir" != "/" ]; do
-    manifest="$gate_command_cwd/$owner_dir/Cargo.toml"
-    if [ -f "$manifest" ]; then
-      if grep -qE '^\[package\]' "$manifest" 2>/dev/null; then
-        package_dir="$owner_dir"
-      elif grep -qE '^\[workspace\]' "$manifest" 2>/dev/null; then
-        excluded_manifest="$owner_dir/Cargo.toml"
-      fi
-      break
-    fi
-    owner_dir="$(dirname "$owner_dir")"
-  done
-  if [ -n "$excluded_manifest" ]; then
-    case " $excluded_manifests " in
-      *" $excluded_manifest "*) ;;
-      *) excluded_manifests="$excluded_manifests $excluded_manifest" ;;
-    esac
-    continue
-  fi
-  if [ -z "$package_dir" ] && [ "$changed_path" = "Cargo.toml" ] \
-    && [ -f "$gate_manifest_path" ] \
-    && grep -qE '^\[workspace\]' "$gate_manifest_path" 2>/dev/null; then
-    while IFS=$'\t' read -r _workspace_manifest workspace_package; do
-      [ -n "$workspace_package" ] || continue
-      case " $gate_packages " in
-        *" $workspace_package "*) ;;
-        *) gate_packages="$gate_packages $workspace_package" ;;
-      esac
-    done <<< "$workspace_members"
-    continue
-  fi
-  if [ -z "$package_dir" ]; then
-    if [ -f "$gate_manifest_path" ] && grep -qE '^\[package\]' "$gate_manifest_path" 2>/dev/null; then
-      package_dir="."
-    else
-      continue
-    fi
-  fi
-  manifest="$gate_command_cwd/$package_dir/Cargo.toml"
-  relative_manifest="${manifest#"$gate_command_cwd"/}"
-  relative_manifest="${relative_manifest#./}"
-  package_name="$(printf '%s\n' "$workspace_members" | awk -F '\t' -v manifest="$relative_manifest" '$1 == manifest { print $2; exit }')"
-  if [ -z "$package_name" ]; then
-    case " $standalone_manifests " in
-      *" $relative_manifest "*) ;;
-      *) standalone_manifests="$standalone_manifests $relative_manifest" ;;
-    esac
-    continue
-  fi
-  case " $gate_packages " in
-    *" $package_name "*) ;;
-    *) gate_packages="$gate_packages $package_name" ;;
-  esac
-done <<GATE_PATHS
-$gate_changed
-GATE_PATHS
+fi
 
 if [ -n "${excluded_manifests// /}" ]; then
   cat >&2 <<MESSAGE
@@ -2244,7 +2268,7 @@ MESSAGE
 # packages, which then join the base comparison.
 cast_base_step() {
   local relative="$1" wanted="$2" present="" package_name names sites
-  [ -n "$base_export" ] || return 0
+  [ -n "$base_reasons" ] && [ -n "$base_export" ] || return 0
   sites="$(mktemp "$tmp_base/pg-casts.XXXXXX")"
   run_temps+=("$sites")
   printf '[]' > "$sites"
@@ -2303,16 +2327,7 @@ if [ -n "$cast_gate" ]; then
   # One base export serves every workspace of this push.
   if [ -n "$base_reasons" ] && [ -z "$base_export" ]; then
     echo "pre-push: cast counts are compared with the pushed base (${base_reasons%%$'\n'*})" >&2
-    base_export="$gate_parent/base-${repo_root##*/}"
-    mkdir -p "$base_export"
-    base_export="$(cd "$base_export" && { pwd -W 2>/dev/null || pwd; })"
-    if ! export_revision "$gate_base" "$base_export"; then
-      rm -rf "$base_export" && mkdir -p "$base_export"
-      if ! export_revision "$gate_base" "$base_export"; then
-        echo "pre-push: BLOCKED -- could not export the pushed base $gate_base for the cast gate" >&2
-        exit 1
-      fi
-    fi
+    export_base_revision
   fi
   if [ -n "${gate_packages// /}" ]; then
     cast_base_step Cargo.toml "$gate_packages"
