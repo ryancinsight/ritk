@@ -99,13 +99,16 @@ fn basic_actions() -> Vec<(DicomTag, TagAction)> {
         (DicomTag::new(0x0010, 0x0101), TagAction::Remove), // PatientInsurancePlanSequence
         (DicomTag::new(0x0010, 0x1000), TagAction::Remove), // OtherPatientIDs
         (DicomTag::new(0x0010, 0x1001), TagAction::Remove), // OtherPatientNames
+        (DicomTag::new(0x0010, 0x1005), TagAction::Remove), // PatientBirthName
         (DicomTag::new(0x0010, 0x1010), TagAction::Remove), // PatientAge
         (DicomTag::new(0x0010, 0x1030), TagAction::Remove), // PatientWeight
         (DicomTag::new(0x0010, 0x1040), TagAction::Remove), // PatientAddress
+        (DicomTag::new(0x0010, 0x1090), TagAction::Remove), // MedicalRecordLocator
         (DicomTag::new(0x0010, 0x1100), TagAction::Remove), // PatientEthnicGroup
         (DicomTag::new(0x0010, 0x2150), TagAction::Remove), // CountryOfResidence
         (DicomTag::new(0x0010, 0x2152), TagAction::Remove), // RegionOfResidence
         (DicomTag::new(0x0010, 0x2154), TagAction::Remove), // PatientTelephoneNumbers
+        (DicomTag::new(0x0010, 0x2155), TagAction::Remove), // PatientTelecomInformation
         // ── D (Delete / Remove) — institution & personnel ───────────────
         (DicomTag::new(0x0008, 0x0050), TagAction::Empty), // AccessionNumber (Z/D per Annex E)
         (DicomTag::new(0x0008, 0x0080), TagAction::Remove), // InstitutionName

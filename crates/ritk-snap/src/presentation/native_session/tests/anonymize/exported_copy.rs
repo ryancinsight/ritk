@@ -212,7 +212,7 @@ fn retained_ct_windows_reopens_both_profiles_from_anonymize_menu() {
 }
 
 #[test]
-fn native_strict_export_removes_previous_attribute_records() {
+fn native_strict_export_removes_previous_records_and_direct_identifiers() {
     use ritk_dicom::dataset::{
         DataElement, Dataset, DicomFile, DicomTag, PrimitiveValue, Sequence, Value, VR,
     };
@@ -240,10 +240,22 @@ fn native_strict_export_removes_previous_attribute_records() {
             Value::Sequence(Sequence::from(vec![item])),
         ));
     }
+    let direct_identifiers = [
+        (DicomTag::new(0x0010, 0x1005), VR::PN, "FICTIONAL^BIRTHNAME"),
+        (DicomTag::new(0x0010, 0x1090), VR::LO, "FICTIONAL-LOCATOR"),
+        (DicomTag::new(0x0010, 0x2155), VR::LT, "FICTIONAL-TELECOM"),
+    ];
+    for (tag, vr, value) in direct_identifiers {
+        object.put(DataElement::new(tag, vr, PrimitiveValue::from(value)));
+    }
     object
         .write_to_file(&source)
         .expect("write the fictional audit fixture");
     assert_eq!(leaks(&[source.clone()], &[source_marker]), [source_marker]);
+    let reread = DicomFile::open(&source).expect("reparse source fixture");
+    for (tag, _, _) in direct_identifiers {
+        assert!(reread.element(tag).is_ok(), "fixture must include {tag:?}");
+    }
     let source_bytes = std::fs::read(&source).expect("read source bytes");
     viewer
         .open_study_path(root.path())
@@ -262,6 +274,9 @@ fn native_strict_export_removes_previous_attribute_records() {
         .expect("write the Strict export");
     for path in exported(&output) {
         let output_object = DicomFile::open(&path).expect("parse written Part 10 file");
+        for (tag, _, _) in direct_identifiers {
+            assert!(output_object.element(tag).is_err(), "retained {tag:?}");
+        }
         assert!(
             output_object.element(original).is_err(),
             "removed audit record"
