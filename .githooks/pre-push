@@ -323,6 +323,7 @@ locate_stack() {
           return 2
         fi
         stack_member="${path##*/}"
+        stack_member_path="$path"
         return 0
       fi
     done
@@ -505,10 +506,11 @@ unmatched_stack=""
 stack_root=""
 stack_store=""
 stack_member=""
+stack_member_path=""
 locate_stack "$repo_root" "$repo_store" || located=$?
 case "$located" in
   0) ;;
-  3) unmatched_stack="$stack_root"; stack_root=""; stack_store=""; stack_member="" ;;
+  3) unmatched_stack="$stack_root"; stack_root=""; stack_store=""; stack_member=""; stack_member_path="" ;;
   *) exit 1 ;;
 esac
 
@@ -565,6 +567,7 @@ pushed_tip=""
 gate_tip=""
 gate_range_base=""
 gate_budget_base=""
+gate_remote_sha=""
 if [ "${#content_lines[@]}" -eq 1 ]; then
   touches_dependency_state=no
   while read -r _local_ref local_sha _remote_ref remote_sha; do
@@ -633,6 +636,7 @@ if [ "${#content_lines[@]}" -eq 1 ]; then
     if [ -z "$gate_tip" ]; then
       gate_tip="$local_sha"
       gate_range_base="$base"
+      [ "$remote_sha" = "$zero" ] || gate_remote_sha="$remote_sha"
       # The budget ratchet compares against the branch's default-branch base,
       # not a previous tip that may already sit behind mainline: a board that
       # shrank against main must not be refused for growing against the last
@@ -693,14 +697,15 @@ if [ -z "$python_bin" ]; then
   done
 fi
 
-# export_revision <sha> <dir>: <dir> becomes a checkout of <sha> in a
-# repository of its own that borrows this member's object store, so the
-# identity checker reads the pushed commit as its `HEAD`.
+# export_repository_revision <repository> <sha> <dir>: <dir> becomes a
+# checkout of <sha> in a repository of its own that borrows the source
+# repository's object store, so identity checks read that commit as `HEAD`.
+# export_revision retains the current member shorthand used by the main gate.
 #
-# The files are written by `read-tree -u` run in the member itself, against
-# the export's index and work tree: the member is where a partial clone's
-# promisor remote lives, so blobs it never fetched are fetched on demand (the
-# export repository alone refused every tree with such a blob: 13 of 28
+# The files are written by `read-tree -u` run in the source repository,
+# against the export's index and work tree: that repository is where a
+# partial clone's promisor remote lives, so blobs it never fetched are fetched
+# on demand (the export repository alone refused every tree with such a blob: 13 of 28
 # members are `blob:none`). `core.longpaths` lets a deep path exceed 260
 # characters on Windows (kwavers carries 159-character paths), and sparse
 # checkout is off so the whole tree is written. A checkout, not `git archive
@@ -710,27 +715,36 @@ fi
 # and cargo's fingerprints stay fresh; files the tree does not track are
 # removed. The index carries stat data, so the identity checker's
 # `git diff HEAD` compares stats instead of re-hashing the tree. Automatic
-# gc and maintenance are off for the member-side read and the fetches it
-# starts: a push must not repack the member it reads (moirai's auto-gc
-# fails on a foreign ref), and the export reads the member's objects.
-export_revision() (
-  local sha="$1" directory="$2"
+# gc and maintenance are off for the source-side read and the fetches it
+# starts: a push must not repack a repository it reads (moirai's auto-gc
+# fails on a foreign ref), and the export reads that repository's objects.
+export_repository_revision() (
+  local repository="$1" sha="$2" directory="$3"
+  local repository_git_dir repository_store
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
+  repository_git_dir="$(outside_checkout git -C "$repository" rev-parse --absolute-git-dir)" \
+    || return 1
+  repository_store="$(outside_checkout git -C "$repository" rev-parse --path-format=absolute --git-common-dir)" \
+    || return 1
   # `git init` creates the directory: the lock export runs before a PATH
   # without an interpreter is refused, and such a PATH need not carry mkdir.
   if [ ! -d "$directory/.git" ]; then
     git init -q "$directory" || return 1
   fi
-  printf '%s\n' "$repo_store/objects" > "$directory/.git/objects/info/alternates" \
+  printf '%s\n' "$repository_store/objects" > "$directory/.git/objects/info/alternates" \
     && git -C "$directory" config core.longpaths true \
     && git -C "$directory" config gc.auto 0 \
     && git -C "$directory" config maintenance.auto false \
-    && GIT_DIR="$repo_git_dir" GIT_WORK_TREE="$directory" GIT_INDEX_FILE="$directory/.git/index" GIT_NO_REPLACE_OBJECTS=1 \
+    && GIT_DIR="$repository_git_dir" GIT_WORK_TREE="$directory" GIT_INDEX_FILE="$directory/.git/index" GIT_NO_REPLACE_OBJECTS=1 \
       git -c core.longpaths=true -c core.sparseCheckout=false -c gc.auto=0 -c maintenance.auto=false \
         read-tree -u --reset "$sha" \
     && git -C "$directory" update-ref HEAD "$sha" \
     && git -C "$directory" clean -ffdxq
 )
+
+export_revision() {
+  export_repository_revision "$repo_root" "$1" "$2"
+}
 
 # Exports a killed push left behind (ritk's reached 1.5 GB each). A directory
 # naming its owner (`.pre-push-owner`) goes only once that pid is gone. One
@@ -1218,6 +1232,29 @@ else
   echo "pre-push: artifact-budget checker not reachable from this clone; CI enforces it" >&2
 fi
 mark_step budget
+
+# Review budget (git_discipline: Cadence): each commit this push adds that the
+# fetched default branch does not reach stays inside the changed-line budget.
+# The remote tip the push extends, not `range_base` (which becomes the default
+# tip when the push merges it), bounds what the push adds, so a merge of the
+# default does not recheck commits an earlier push already carried.
+review_checker="${stack_scripts:+$stack_scripts/atlas-review-budget.py}"
+if [ -f "$review_checker" ] && [ -n "$python_bin" ]; then
+  review_args=(--rev "$range_rev")
+  [ -n "$gate_remote_sha" ] && review_args+=(--base "$gate_remote_sha")
+  review_default="$(default_branch_tip || true)"
+  [ -n "$review_default" ] && review_args+=(--default "$review_default")
+  if [ -z "$gate_remote_sha" ] && [ -z "$review_default" ]; then
+    # With neither bound the counter would walk the whole history of a new branch.
+    echo "pre-push: review budget not counted: no remote tip to extend and no origin/HEAD or origin/main; CI enforces it" >&2
+  elif ! "$python_bin" "$review_checker" --root "$repo_root" "${review_args[@]}"; then
+    echo "pre-push: BLOCKED -- a pushed commit exceeds the review budget; split it, or give a mechanical transform its Transform: trailer." >&2
+    exit 1
+  fi
+else
+  echo "pre-push: review-budget checker not reachable from this clone; CI enforces it" >&2
+fi
+mark_step review-budget
 
 # Credentials: every commit the pushed range introduces, scanned before it
 # leaves the machine (scripts/atlas-secret-scan.py). A secret that reaches a
@@ -1821,49 +1858,6 @@ MESSAGE
   fi
 }
 
-# A standalone crate outside the parent workspace (cargo-fuzz is the common
-# case) cannot be named by a parent-workspace `-p`, and its targets need a
-# toolchain this host may lack (nightly, sanitizers), so its compile and run
-# verification stays with CI. What every host can establish is checked here:
-# its own lockfile resolves under `--locked` and its sources are
-# rustfmt-clean. Refusing the push instead left no way to change a fuzz
-# target at all. A nested virtual workspace, whose members deserve a real
-# gate, is still refused above.
-for standalone_manifest in $standalone_manifests; do
-  if ! (cd "$gate_command_cwd" && cargo metadata --locked --no-deps --format-version 1 \
-    --manifest-path "$gate_command_cwd/$standalone_manifest" >/dev/null 2>&1); then
-    cat >&2 <<MESSAGE
-
-pre-push: the lockfile of the standalone crate $standalone_manifest does not
-resolve under --locked on $gate_sha.
-
-From a checkout of $gate_sha outside the stack overlay:
-
-    cargo metadata --locked --no-deps --manifest-path $standalone_manifest
-
-To push anyway: SKIP_LOCAL_GATE=1 git push
-MESSAGE
-    exit 1
-  fi
-  if ! (cd "$gate_command_cwd" && cargo fmt --manifest-path "$gate_command_cwd/$standalone_manifest" -- --check >/dev/null); then
-    cat >&2 <<MESSAGE
-
-pre-push: \`cargo fmt --check\` fails for the standalone crate $standalone_manifest on $gate_sha.
-
-Run \`cargo fmt --manifest-path $standalone_manifest\` and commit the result. To push anyway: SKIP_LOCAL_GATE=1 git push
-MESSAGE
-    exit 1
-  fi
-  echo "pre-push: standalone crate $standalone_manifest: lockfile and formatting checked; CI builds it" >&2
-done
-
-# A push changing only standalone crates still has their casts to judge,
-# below, under the identity leases; one changing nothing cargo builds ends here.
-if [ -z "${gate_packages// /}" ] && { [ -z "$cast_gate" ] || [ -z "${standalone_manifests// /}" ]; }; then
-  echo "pre-push: no package owns the changed files in $workspace_manifest; local gate not needed" >&2
-  return 0
-fi
-
 # Run one gate step and say whose failure it was.
 #
 # The step resolves the committed lock outside the overlay. When that graph is
@@ -2169,6 +2163,215 @@ MESSAGE
 # package the base lacks counts zero; new history has no base and is held to
 # the rows.
 
+# Print a registered path's exact gitlink commit from one immutable Atlas tree.
+stack_gitlink_revision() {
+  local snapshot="$1" relative="$2" key registered=0 line mode kind revision path extra
+  while read -r key path extra; do
+    [ -z "${extra:-}" ] || return 1
+    [ "$path" = "$relative" ] && registered=$((registered + 1))
+  done < <(outside_checkout git -C "$stack_root" config --blob \
+    "$snapshot:.gitmodules" --get-regexp '^submodule\..*\.path$' 2>/dev/null || true)
+  [ "$registered" -eq 1 ] || return 1
+  line="$(outside_checkout git -C "$stack_root" ls-tree "$snapshot" -- "$relative")" \
+    || return 1
+  read -r mode kind revision path extra <<<"$line"
+  [ "$mode" = 160000 ] && [ "$kind" = commit ] && [ "$path" = "$relative" ] \
+    && [ -z "${extra:-}" ] && [[ "$revision" =~ ^[0-9a-f]{40}$ ]] \
+    || return 1
+  printf '%s' "$revision"
+}
+
+# Find the first registered Atlas snapshot whose member pin carries the exact
+# manifest and lock inputs used by the selected revision. A one-lock repair
+# may use its parent's registered graph; Cargo must then resolve the repaired
+# lock against those exact siblings. Later sibling-only advances are not
+# evidence for the environment that produced the external path references.
+stack_snapshot_for_revision() {
+  local revision="$1" manifest_relative="$2" lock_relative parent extra changed
+  local snapshot member_revision source_blob source_lock fallback_lock desired_lock
+  local historical_blob historical_lock
+  lock_relative="${manifest_relative%Cargo.toml}Cargo.lock"
+  source_blob="$(outside_checkout git -C "$repo_root" rev-parse \
+    "$revision:$manifest_relative" 2>/dev/null)" || return 1
+  source_lock="$(outside_checkout git -C "$repo_root" rev-parse \
+    "$revision:$lock_relative" 2>/dev/null)" || return 1
+  read -r _ parent extra <<<"$(outside_checkout git -C "$repo_root" \
+    rev-list --parents -n 1 "$revision" 2>/dev/null || true)"
+  if [ -n "${parent:-}" ] && [ -z "${extra:-}" ]; then
+    changed="$(outside_checkout git -C "$repo_root" diff-tree --no-commit-id \
+      --name-only -r "$parent" "$revision" 2>/dev/null || true)"
+    if [ "$changed" = "$lock_relative" ]; then
+      fallback_lock="$(outside_checkout git -C "$repo_root" rev-parse \
+        "$parent:$lock_relative" 2>/dev/null || true)"
+    fi
+  fi
+  for desired_lock in "$source_lock" ${fallback_lock:+"$fallback_lock"}; do
+    while read -r snapshot; do
+      [ -n "$snapshot" ] || continue
+      member_revision="$(stack_gitlink_revision "$snapshot" "$stack_member_path" 2>/dev/null || true)"
+      [ -n "$member_revision" ] || continue
+      historical_blob="$(outside_checkout git -C "$repo_root" rev-parse \
+        "$member_revision:$manifest_relative" 2>/dev/null || true)"
+      historical_lock="$(outside_checkout git -C "$repo_root" rev-parse \
+        "$member_revision:$lock_relative" 2>/dev/null || true)"
+      if [ "$historical_blob" = "$source_blob" ] \
+        && [ "$historical_lock" = "$desired_lock" ] \
+        && outside_checkout git -C "$repo_root" merge-base --is-ancestor \
+          "$member_revision" "$revision" 2>/dev/null; then
+        printf '%s' "$snapshot"
+        return 0
+      fi
+    done < <(outside_checkout git -C "$stack_root" rev-list --reverse \
+      "$hook_source_commit" -- "$stack_member_path" 2>/dev/null || true)
+  done
+  return 1
+}
+
+# Export registered sibling path dependencies beside the member export. Cargo
+# then evaluates the real metadata and clippy graph without reading live
+# sibling content or inventing a source identity.
+materialize_path_dependencies() {
+  local manifest="$1" member_export="$2" stack_parent="$3" source_revision="$4"
+  local manifest_relative siblings snapshot sibling registered_path revision source destination
+  if ! siblings="$($python_bin - "$manifest" "$member_export" "$stack_parent" <<'PY'
+import pathlib
+import re
+import sys
+import tomllib
+sys.stdout.reconfigure(newline="\n")
+manifest = pathlib.Path(sys.argv[1]).resolve()
+member = pathlib.Path(sys.argv[2]).resolve()
+parent = pathlib.Path(sys.argv[3]).resolve()
+with manifest.open("rb") as stream:
+    document = tomllib.load(stream)
+
+def table_paths(table):
+    if not isinstance(table, dict):
+        return
+    for specification in table.values():
+        if (
+            isinstance(specification, dict)
+            and isinstance(specification.get("path"), str)
+        ):
+            yield specification["path"]
+
+path_values = []
+for name in ("dependencies", "dev-dependencies", "build-dependencies", "replace"):
+    path_values.extend(table_paths(document.get(name)))
+workspace = document.get("workspace")
+if isinstance(workspace, dict):
+    path_values.extend(table_paths(workspace.get("dependencies")))
+targets = document.get("target")
+if isinstance(targets, dict):
+    for target in targets.values():
+        if isinstance(target, dict):
+            for name in ("dependencies", "dev-dependencies", "build-dependencies"):
+                path_values.extend(table_paths(target.get(name)))
+patches = document.get("patch")
+if isinstance(patches, dict):
+    for registry in patches.values():
+        path_values.extend(table_paths(registry))
+
+
+siblings = set()
+for value in path_values:
+    target = (manifest.parent / value).resolve()
+    try:
+        target.relative_to(member)
+        continue
+    except ValueError:
+        pass
+    try:
+        relative = target.relative_to(parent)
+    except ValueError as error:
+        raise SystemExit(f"path dependency escapes the isolated stack: {value}") from error
+    if not relative.parts:
+        raise SystemExit(f"path dependency names the isolated stack root: {value}")
+    sibling = relative.parts[0]
+    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", sibling) is None:
+        raise SystemExit(f"path dependency has an invalid sibling name: {value}")
+    siblings.add(sibling)
+
+print("\n".join(sorted(siblings)))
+PY
+  )"; then
+    echo "pre-push: BLOCKED -- could not resolve registered path dependencies for ${manifest#$member_export/}." >&2
+    exit 1
+  fi
+  [ -n "$siblings" ] || return 0
+  if [ -z "$stack_root" ] || [ "$stack_member" = "<meta>" ] \
+    || [ -z "$stack_member_path" ] || [ -z "$hook_source_commit" ]; then
+    echo "pre-push: BLOCKED -- ${source_revision:0:12} uses external path dependencies but no registered Atlas member snapshot can provide them." >&2
+    exit 1
+  fi
+  manifest_relative="${manifest#$member_export/}"
+  snapshot="$(stack_snapshot_for_revision "$source_revision" "$manifest_relative" || true)"
+  if [ -z "$snapshot" ]; then
+    echo "pre-push: BLOCKED -- no Atlas snapshot pins $stack_member with the registered $manifest_relative and lock inputs for ${source_revision:0:12}." >&2
+    exit 1
+  fi
+  while IFS= read -r sibling; do
+    [ -n "$sibling" ] || continue
+    registered_path="repos/$sibling"
+    revision="$(stack_gitlink_revision "$snapshot" "$registered_path" 2>/dev/null || true)"
+    source="$stack_root/$registered_path"
+    destination="$stack_parent/$sibling"
+    if [ -z "$revision" ] || [ ! -e "$source/.git" ]; then
+      echo "pre-push: BLOCKED -- Atlas snapshot ${snapshot:0:12} does not provide registered sibling $registered_path for ${source_revision:0:12}." >&2
+      exit 1
+    fi
+    if ! export_repository_revision "$source" "$revision" "$destination"; then
+      echo "pre-push: BLOCKED -- could not export sibling $registered_path at ${revision:0:12} for ${source_revision:0:12}." >&2
+      exit 1
+    fi
+  done <<<"$siblings"
+}
+
+# A standalone crate outside the parent workspace (cargo-fuzz is the common
+# case) cannot be named by a parent-workspace `-p`, and its targets need a
+# toolchain this host may lack (nightly, sanitizers), so its compile and run
+# verification stays with CI. What every host can establish is checked here:
+# its own lockfile resolves under `--locked` and its sources are
+# rustfmt-clean. Refusing the push instead left no way to change a fuzz
+# target at all. A nested virtual workspace, whose members deserve a real
+# gate, is still refused above.
+for standalone_manifest in $standalone_manifests; do
+  materialize_path_dependencies \
+    "$gate_export/$standalone_manifest" "$gate_export" "$gate_parent" "$gate_sha"
+  if ! (cd "$gate_command_cwd" && cargo metadata --locked --no-deps --format-version 1 \
+    --manifest-path "$gate_command_cwd/$standalone_manifest" >/dev/null 2>&1); then
+    cat >&2 <<MESSAGE
+
+pre-push: the lockfile of the standalone crate $standalone_manifest does not
+resolve under --locked on $gate_sha.
+
+From a checkout of $gate_sha outside the stack overlay:
+
+    cargo metadata --locked --no-deps --manifest-path $standalone_manifest
+
+To push anyway: SKIP_LOCAL_GATE=1 git push
+MESSAGE
+    exit 1
+  fi
+  if ! (cd "$gate_command_cwd" && cargo fmt --manifest-path "$gate_command_cwd/$standalone_manifest" -- --check >/dev/null); then
+    cat >&2 <<MESSAGE
+
+pre-push: \`cargo fmt --check\` fails for the standalone crate $standalone_manifest on $gate_sha.
+
+Run \`cargo fmt --manifest-path $standalone_manifest\` and commit the result. To push anyway: SKIP_LOCAL_GATE=1 git push
+MESSAGE
+    exit 1
+  fi
+  echo "pre-push: standalone crate $standalone_manifest: lockfile and formatting checked; CI builds it" >&2
+done
+
+# A push changing only standalone crates still has their casts to judge,
+# below, under the identity leases; one changing nothing cargo builds ends here.
+if [ -z "${gate_packages// /}" ] && { [ -z "$cast_gate" ] || [ -z "${standalone_manifests// /}" ]; }; then
+  echo "pre-push: no package owns the changed files in $workspace_manifest; local gate not needed" >&2
+  return 0
+fi
+
 # package_names <manifest>: the workspace package names of <manifest>.
 package_names() {
   (cd "$(dirname "$1")" && cargo metadata --no-deps --format-version 1 --manifest-path "$1") |
@@ -2273,6 +2476,8 @@ cast_base_step() {
   run_temps+=("$sites")
   printf '[]' > "$sites"
   if [ -f "$base_export/$relative" ]; then
+    materialize_path_dependencies \
+      "$base_export/$relative" "$base_export" "$gate_parent" "$gate_base"
     names="$(package_names "$base_export/$relative" | tr -d '\r')" || {
       echo "pre-push: BLOCKED -- cargo metadata fails for $relative at the pushed base ${gate_base:0:12}, so the cast gate cannot judge it." >&2
       exit 1

@@ -515,7 +515,7 @@ Hosted workflows normally check out RITK at `ritk/` and resolve providers from
 their `git + version` sources. Required Rustdoc instead uses a pinned Atlas
 parent with RITK at `atlas/repos/ritk`, so the bounded documentation phase and
 push gate share the exported candidate and package selection under
-[Atlas ADR 0064](https://github.com/ryancinsight/atlas/blob/152264a7df2f6d76feb74cf57155c217dd64a6c7/docs/adr/0064-shared-build-source-identity.md#build-entry-points-and-cargo-applicability).
+[Atlas ADR 0064](https://github.com/ryancinsight/atlas/blob/e3057c43f610f2bbb5dfda31f953dbe72a8984ae/docs/adr/0064-shared-build-source-identity.md#build-entry-points-and-cargo-applicability).
 RITK declares no sibling path dependencies or `[patch]` sections; provider URLs
 and revisions have one home in `Cargo.toml` and `Cargo.lock`.
 
