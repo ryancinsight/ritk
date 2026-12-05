@@ -96,19 +96,23 @@ fn basic_actions() -> Vec<(DicomTag, TagAction)> {
         (DicomTag::new(0x0010, 0x0030), TagAction::Empty), // PatientBirthDate
         (DicomTag::new(0x0010, 0x0032), TagAction::Remove), // PatientBirthTime
         (DicomTag::new(0x0010, 0x0050), TagAction::Remove), // PatientInsurancePlanCodeSequence
-        (DicomTag::new(0x0010, 0x0101), TagAction::Remove), // PatientInsurancePlanSequence
+        (DicomTag::new(0x0010, 0x0101), TagAction::Remove), // PatientPrimaryLanguageCodeSequence
         (DicomTag::new(0x0010, 0x1000), TagAction::Remove), // OtherPatientIDs
         (DicomTag::new(0x0010, 0x1001), TagAction::Remove), // OtherPatientNames
+        (DicomTag::new(0x0010, 0x1002), TagAction::Remove), // OtherPatientIDsSequence
         (DicomTag::new(0x0010, 0x1005), TagAction::Remove), // PatientBirthName
         (DicomTag::new(0x0010, 0x1010), TagAction::Remove), // PatientAge
         (DicomTag::new(0x0010, 0x1030), TagAction::Remove), // PatientWeight
         (DicomTag::new(0x0010, 0x1040), TagAction::Remove), // PatientAddress
+        (DicomTag::new(0x0010, 0x1060), TagAction::Remove), // PatientMotherBirthName
         (DicomTag::new(0x0010, 0x1090), TagAction::Remove), // MedicalRecordLocator
-        (DicomTag::new(0x0010, 0x1100), TagAction::Remove), // PatientEthnicGroup
+        (DicomTag::new(0x0010, 0x1100), TagAction::Remove), // ReferencedPatientPhotoSequence
         (DicomTag::new(0x0010, 0x2150), TagAction::Remove), // CountryOfResidence
         (DicomTag::new(0x0010, 0x2152), TagAction::Remove), // RegionOfResidence
         (DicomTag::new(0x0010, 0x2154), TagAction::Remove), // PatientTelephoneNumbers
         (DicomTag::new(0x0010, 0x2155), TagAction::Remove), // PatientTelecomInformation
+        (DicomTag::new(0x0010, 0x21B0), TagAction::Remove), // AdditionalPatientHistory
+        (DicomTag::new(0x0010, 0x4000), TagAction::Remove), // PatientComments
         // ── D (Delete / Remove) — institution & personnel ───────────────
         (DicomTag::new(0x0008, 0x0050), TagAction::Empty), // AccessionNumber (Z/D per Annex E)
         (DicomTag::new(0x0008, 0x0080), TagAction::Remove), // InstitutionName
@@ -158,15 +162,19 @@ fn basic_actions() -> Vec<(DicomTag, TagAction)> {
         (DicomTag::new(0x0040, 0x0004), TagAction::Remove), // ScheduledProcedureStepEndDate
         (DicomTag::new(0x0040, 0x0005), TagAction::Remove), // ScheduledProcedureStepEndTime
         (DicomTag::new(0x0040, 0x0006), TagAction::Remove), // ScheduledPerformingPhysicianName
+        (DicomTag::new(0x0040, 0x000B), TagAction::Remove), // ScheduledPerformingPhysicianIdentificationSequence
         (DicomTag::new(0x0040, 0x0010), TagAction::Remove), // ScheduledStationName
+        (DicomTag::new(0x0040, 0x0011), TagAction::Remove), // ScheduledProcedureStepLocation
         // ── D (Delete / Remove) — performed procedure steps ─────────────
         (DicomTag::new(0x0040, 0x0241), TagAction::Remove), // PerformedStationAETitle
         (DicomTag::new(0x0040, 0x0242), TagAction::Remove), // PerformedStationName
         (DicomTag::new(0x0040, 0x0243), TagAction::Remove), // PerformedLocation
         (DicomTag::new(0x0040, 0x0244), TagAction::Remove), // PerformedProcedureStepStartDate
         (DicomTag::new(0x0040, 0x0245), TagAction::Remove), // PerformedProcedureStepStartTime
-        (DicomTag::new(0x0040, 0x0253), TagAction::Remove), // PerformedProcedureStepEndDate
-        (DicomTag::new(0x0040, 0x0254), TagAction::Remove), // PerformedProcedureStepEndTime
+        (DicomTag::new(0x0040, 0x0250), TagAction::Remove), // PerformedProcedureStepEndDate
+        (DicomTag::new(0x0040, 0x0251), TagAction::Remove), // PerformedProcedureStepEndTime
+        (DicomTag::new(0x0040, 0x0253), TagAction::Remove), // PerformedProcedureStepID
+        (DicomTag::new(0x0040, 0x0254), TagAction::Remove), // PerformedProcedureStepDescription
         (DicomTag::new(0x0040, 0x0275), TagAction::Remove), // RequestAttributeSequence
         (DicomTag::new(0x0040, 0x0280), TagAction::Remove), // CommentsOnThePerformedProcedureStep
         // ── D (Delete / Remove) — verification & content ────────────────
@@ -248,7 +256,6 @@ fn enhanced_actions() -> Vec<(DicomTag, TagAction)> {
     vec![
         // ── Additional procedure-step removal ────────────────────────────
         (DicomTag::new(0x0040, 0x0007), TagAction::Remove), // ScheduledProcedureStepDescription
-        (DicomTag::new(0x0040, 0x000B), TagAction::Remove), // ScheduledProcedureStepLocation
         (DicomTag::new(0x0040, 0x000E), TagAction::Remove), // ScheduledProcedureStepReason
         // ── Content annotations ──────────────────────────────────────────
         (DicomTag::new(0x0040, 0xA027), TagAction::Remove), // VerifyingObserverName
@@ -275,6 +282,30 @@ mod tests {
             "Basic profile must cover at least 60 tags (PS 3.15 Annex E), got {}",
             actions.len()
         );
+    }
+
+    #[test]
+    fn basic_removes_annex_e_patient_history_identifiers_and_procedure_details() {
+        let actions = AnonymizationProfile::Basic.tag_actions();
+        for (group, element) in [
+            (0x0010, 0x1002),
+            (0x0010, 0x1060),
+            (0x0010, 0x21B0),
+            (0x0010, 0x4000),
+            (0x0040, 0x000B),
+            (0x0040, 0x0011),
+            (0x0040, 0x0250),
+            (0x0040, 0x0251),
+            (0x0040, 0x0253),
+            (0x0040, 0x0254),
+        ] {
+            let tag = DicomTag::new(group, element);
+            assert_eq!(
+                find_action(&actions, tag),
+                Some(TagAction::Remove),
+                "{tag:?}"
+            );
+        }
     }
 
     #[test]
