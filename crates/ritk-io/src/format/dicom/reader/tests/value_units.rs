@@ -116,11 +116,12 @@ fn hounsfield_window_is_an_interval_not_a_coordinate() {
     );
     assert_eq!(
         unit.interval(400.0),
-        DicomModalityValue::HounsfieldDifference(
-            HuDifference::try_from_hu(400.0).expect("finite")
-        )
+        DicomModalityValue::HounsfieldDifference(HuDifference::try_from_hu(400.0).expect("finite"))
     );
-    assert_eq!(unit.interval(400.0).dicom_value().to_bits(), 400.0_f64.to_bits());
+    assert_eq!(
+        unit.interval(400.0).dicom_value().to_bits(),
+        400.0_f64.to_bits()
+    );
     assert!(matches!(
         unit.sample(f64::NAN),
         DicomModalityValue::Unmapped { .. }
