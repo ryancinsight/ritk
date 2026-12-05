@@ -1,8 +1,9 @@
 //! Units of DICOM scalar values after the modality transform.
 
 use super::sop_class::{classify_sop_class, SopClassKind};
+use aequitas::systems::ct::{HuDifference, StandardHu};
 use aequitas::systems::si::{
-    quantities::{ActivityConcentration, Dimensionless, MassDensity},
+    quantities::{ActivityConcentration, MassDensity},
     units::{BecquerelPerMilliliter, GramPerCubicCentimeter},
 };
 use anyhow::{bail, Result};
@@ -16,7 +17,7 @@ pub enum DicomValueUnit {
     /// No quantitative unit is declared or established by the storage class.
     #[default]
     Unspecified,
-    /// Hounsfield units, a dimensionless CT attenuation scale with water at 0.
+    /// Hounsfield units, a calibrated CT attenuation coordinate with water at 0.
     Hounsfield,
     /// Radionuclide activity concentration in Bq/mL at the DICOM boundary.
     ActivityConcentration,
@@ -42,7 +43,13 @@ impl DicomValueUnit {
     #[must_use]
     pub fn sample(&self, value: f64) -> DicomModalityValue {
         match self {
-            Self::Hounsfield => DicomModalityValue::Hounsfield(Dimensionless::from_base(value)),
+            Self::Hounsfield => StandardHu::try_from_hu(value).map_or_else(
+                || DicomModalityValue::Unmapped {
+                    unit: self.clone(),
+                    value,
+                },
+                DicomModalityValue::Hounsfield,
+            ),
             Self::ActivityConcentration => {
                 DicomModalityValue::ActivityConcentration(ActivityConcentration::from_unit::<
                     BecquerelPerMilliliter,
@@ -61,13 +68,30 @@ impl DicomValueUnit {
             },
         }
     }
+
+    /// Interpret a width or difference in decoded modality units.
+    #[must_use]
+    pub fn interval(&self, value: f64) -> DicomModalityValue {
+        if *self == Self::Hounsfield {
+            return HuDifference::try_from_hu(value).map_or_else(
+                || DicomModalityValue::Unmapped {
+                    unit: self.clone(),
+                    value,
+                },
+                DicomModalityValue::HounsfieldDifference,
+            );
+        }
+        self.sample(value)
+    }
 }
 
 /// A decoded scalar, rescale offset, or window value in its modality units.
 #[derive(Debug, Clone, PartialEq)]
 pub enum DicomModalityValue {
-    /// The Hounsfield scale is dimensionless and has a CT-specific meaning.
-    Hounsfield(Dimensionless),
+    /// An absolute coordinate on the standard CT attenuation scale.
+    Hounsfield(StandardHu),
+    /// A difference or window width on the standard CT attenuation scale.
+    HounsfieldDifference(HuDifference),
     /// Radionuclide concentration.
     ActivityConcentration(ActivityConcentration),
     /// Mass per unit volume.
@@ -93,7 +117,8 @@ impl DicomModalityValue {
     #[must_use]
     pub fn dicom_value(&self) -> f64 {
         match self {
-            Self::Hounsfield(value) => value.into_base(),
+            Self::Hounsfield(value) => value.into_hu(),
+            Self::HounsfieldDifference(value) => value.into_hu(),
             Self::ActivityConcentration(value) => value.in_unit::<BecquerelPerMilliliter>(),
             Self::MassConcentration(value) => value.into_base(),
             Self::StandardizedUptake { value, .. } => value.in_unit::<GramPerCubicCentimeter>(),
