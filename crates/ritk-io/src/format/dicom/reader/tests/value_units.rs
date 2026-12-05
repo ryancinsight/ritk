@@ -5,7 +5,8 @@ use ritk_dicom::dataset::{DicomTag, VR};
 #[test]
 fn dicom_voi_and_rescale_values_keep_declared_modality_units() {
     use crate::format::dicom::{DicomModalityValue, DicomValueUnit, SuvNormalization};
-    use aequitas::systems::si::quantities::{ActivityConcentration, Dimensionless, MassDensity};
+    use aequitas::systems::ct::StandardHu;
+    use aequitas::systems::si::quantities::{ActivityConcentration, MassDensity};
 
     let _trace = tracing::subscriber::set_default(
         tracing_subscriber::fmt()
@@ -23,7 +24,7 @@ fn dicom_voi_and_rescale_values_keep_declared_modality_units() {
             None,
             None,
             "-400",
-            DicomModalityValue::Hounsfield(Dimensionless::from_base(-400.0)),
+            DicomModalityValue::Hounsfield(StandardHu::try_from_hu(-400.0).expect("finite HU")),
         ),
         (
             CT,
@@ -101,4 +102,27 @@ fn dicom_voi_and_rescale_values_keep_declared_modality_units() {
             );
         });
     }
+}
+
+#[test]
+fn hounsfield_window_is_an_interval_not_a_coordinate() {
+    use crate::format::dicom::{DicomModalityValue, DicomValueUnit};
+    use aequitas::systems::ct::{HuDifference, StandardHu};
+
+    let unit = DicomValueUnit::Hounsfield;
+    assert_eq!(
+        unit.sample(400.0),
+        DicomModalityValue::Hounsfield(StandardHu::try_from_hu(400.0).expect("finite"))
+    );
+    assert_eq!(
+        unit.interval(400.0),
+        DicomModalityValue::HounsfieldDifference(
+            HuDifference::try_from_hu(400.0).expect("finite")
+        )
+    );
+    assert_eq!(unit.interval(400.0).dicom_value().to_bits(), 400.0_f64.to_bits());
+    assert!(matches!(
+        unit.sample(f64::NAN),
+        DicomModalityValue::Unmapped { .. }
+    ));
 }
