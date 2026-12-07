@@ -210,3 +210,127 @@ fn retained_ct_windows_reopens_both_profiles_from_anonymize_menu() {
     let (mut viewer, _prior) = session();
     check_study_copy_selection(&mut viewer, &source, 5, [34, 512, 512]);
 }
+
+#[test]
+fn native_strict_export_removes_previous_records_and_direct_identifiers() {
+    use ritk_dicom::dataset::{
+        DataElement, Dataset, DicomFile, DicomTag, PrimitiveValue, Sequence, Value, VR,
+    };
+
+    let (mut viewer, root) = session();
+    let source = instances(root.path()).swap_remove(0);
+    let original = DicomTag::new(0x0400, 0x0561);
+    let encrypted = DicomTag::new(0x0400, 0x0500);
+    let alternate_ids = DicomTag::new(0x0010, 0x1002);
+    let source_marker = "FICTIONAL-AUDIT-SOURCE";
+    let audit = Dataset::from_elements([DataElement::new(
+        DicomTag::new(0x0400, 0x0564),
+        VR::LO,
+        PrimitiveValue::from(source_marker),
+    )]);
+    let encrypted_item = Dataset::from_elements([DataElement::new(
+        DicomTag::new(0x0400, 0x0520),
+        VR::OB,
+        PrimitiveValue::from(vec![0xAA_u8, 0x55]),
+    )]);
+    let alternate_id = Dataset::from_elements([
+        DataElement::new(
+            DicomTag::new(0x0010, 0x0020),
+            VR::LO,
+            PrimitiveValue::from("FICTIONAL-ALTERNATE-ID"),
+        ),
+        DataElement::new(
+            DicomTag::new(0x0010, 0x0024),
+            VR::SQ,
+            Value::Sequence(Sequence::from(vec![Dataset::from_elements([
+                DataElement::new(
+                    DicomTag::new(0x0040, 0x0032),
+                    VR::UT,
+                    PrimitiveValue::from("FICTIONAL-ISSUING-AUTHORITY"),
+                ),
+            ])])),
+        ),
+    ]);
+    let mut object = DicomFile::open(&source).expect("parse the source fixture");
+    for (tag, item) in [
+        (original, audit),
+        (encrypted, encrypted_item),
+        (alternate_ids, alternate_id),
+    ] {
+        object.put(DataElement::new(
+            tag,
+            VR::SQ,
+            Value::Sequence(Sequence::from(vec![item])),
+        ));
+    }
+    let direct_identifiers = [
+        (DicomTag::new(0x0010, 0x1005), VR::PN, "FICTIONAL^BIRTHNAME"),
+        (DicomTag::new(0x0010, 0x1090), VR::LO, "FICTIONAL-LOCATOR"),
+        (DicomTag::new(0x0010, 0x2155), VR::LT, "FICTIONAL-TELECOM"),
+        (DicomTag::new(0x0010, 0x1060), VR::PN, "FICTIONAL^MOTHER"),
+        (DicomTag::new(0x0010, 0x21B0), VR::LT, "FICTIONAL-HISTORY"),
+        (DicomTag::new(0x0010, 0x4000), VR::LT, "FICTIONAL-COMMENT"),
+        (DicomTag::new(0x0040, 0x0011), VR::SH, "FICTIONAL-WARD"),
+        (DicomTag::new(0x0040, 0x0250), VR::DA, "20170419"),
+        (DicomTag::new(0x0040, 0x0251), VR::TM, "173256"),
+        (DicomTag::new(0x0040, 0x0253), VR::SH, "FICTIONAL-ID"),
+        (
+            DicomTag::new(0x0040, 0x0254),
+            VR::LO,
+            "FICTIONAL-DESCRIPTION",
+        ),
+    ];
+    for (tag, vr, value) in direct_identifiers {
+        object.put(DataElement::new(tag, vr, PrimitiveValue::from(value)));
+    }
+    object
+        .write_to_file(&source)
+        .expect("write the fictional audit fixture");
+    assert_eq!(leaks(&[source.clone()], &[source_marker]), [source_marker]);
+    let reread = DicomFile::open(&source).expect("reparse source fixture");
+    let forbidden = direct_identifiers
+        .map(|(tag, _, _)| tag)
+        .into_iter()
+        .chain([alternate_ids, original, encrypted])
+        .collect::<Vec<_>>();
+    for tag in &forbidden {
+        reread
+            .element(*tag)
+            .unwrap_or_else(|error| panic!("fixture must include {tag:?}: {error}"));
+    }
+    let source_bytes = std::fs::read(&source).expect("read source bytes");
+    viewer
+        .open_study_path(root.path())
+        .expect("open source study");
+    let before = viewer.app.loaded.as_ref().expect("source image");
+    let shape = before.shape;
+    let pixels = std::sync::Arc::clone(&before.data);
+    let parent = tempfile::tempdir().expect("export parent");
+    let output = parent.path().join("strict");
+    viewer
+        .anonymize_to(
+            &output,
+            AnonymizationScope::Series,
+            Deidentification::Strict,
+        )
+        .expect("write the Strict export");
+    for path in exported(&output) {
+        let output_object = DicomFile::open(&path).expect("parse written Part 10 file");
+        let retained = forbidden
+            .iter()
+            .copied()
+            .filter(|tag| output_object.element(*tag).is_ok())
+            .collect::<Vec<_>>();
+        assert!(retained.is_empty(), "Strict retained {retained:?}");
+    }
+    assert_eq!(
+        std::fs::read(source).expect("read original DICOM after export"),
+        source_bytes
+    );
+    viewer
+        .open_study_path(&output)
+        .expect("reopen exported series");
+    let after = viewer.app.loaded.as_ref().expect("exported image");
+    assert_eq!(after.shape, shape);
+    assert_eq!(after.data.as_slice(), pixels.as_slice());
+}

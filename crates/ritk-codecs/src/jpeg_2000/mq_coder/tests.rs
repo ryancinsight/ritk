@@ -175,7 +175,7 @@ impl RefMq {
         }
     }
     fn encode(&mut self, d: u32, ctx: &mut CtxState) {
-        let entry = QE_TABLE[ctx.state as usize];
+        let entry = QE_TABLE[usize::from(ctx.state)];
         let qe = u32::from(entry.qe);
         if u32::from(ctx.mps) == d {
             // codemps

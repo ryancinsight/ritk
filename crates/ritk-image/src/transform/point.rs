@@ -44,10 +44,19 @@ where
                         point[D - 2]
                     )
                 })?;
-            let mut index = Point::origin();
+            let mut index = [0.0; D];
             index[D - 1] = sample;
             index[D - 2] = beam;
-            return Ok(index);
+            if D > 2 {
+                let world = std::array::from_fn(|a| point[a]);
+                self.curvilinear_outer_recover(
+                    &self.curvilinear_outer_weights(),
+                    &self.curvilinear_outer_inverse()?,
+                    &world,
+                    &mut index,
+                );
+            }
+            return Ok(Point::new(index));
         }
         if let CoordinateMap::PhasedArray3D(geometry) = &self.map {
             // World → probe frame: Direction^-1 · (world - origin).
@@ -111,10 +120,15 @@ where
     pub fn continuous_index_to_physical_point(&self, index: &Point<D>) -> Point<D> {
         if let CoordinateMap::CurvilinearArray(geometry) = &self.map {
             let (radius, angle) = geometry.polar_from_index(index[D - 1], index[D - 2]);
-            let mut point = Point::origin();
-            point[D - 1] = radius * angle.sin();
-            point[D - 2] = radius * angle.cos();
-            return point;
+            let mut world = [0.0; D];
+            world[D - 1] = radius * angle.sin();
+            world[D - 2] = radius * angle.cos();
+            self.curvilinear_outer_forward(
+                &self.curvilinear_outer_weights(),
+                &std::array::from_fn(|a| index[a]),
+                &mut world,
+            );
+            return Point::new(world);
         }
         if let CoordinateMap::PhasedArray3D(geometry) = &self.map {
             // Probe frame → world: origin + Direction · probe_point.
