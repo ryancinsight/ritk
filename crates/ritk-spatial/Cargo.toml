@@ -13,6 +13,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+gaia-cartesian = { workspace = true }
 leto = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }

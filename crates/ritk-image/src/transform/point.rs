@@ -102,12 +102,12 @@ where
             .direction
             .try_inverse()
             .ok_or_else(|| anyhow!("image direction matrix is singular"))?;
-        let rotated = inverse * (*point - self.origin);
-        let mut index = Point::origin();
-        for axis in 0..D {
-            index[axis] = rotated[axis] / self.spacing[axis];
-        }
-        Ok(index)
+        Ok(Point::new(gaia_cartesian::world_to_index(
+            point.to_array(),
+            self.origin.to_array(),
+            self.spacing.to_array(),
+            inverse.inner().rows(),
+        )))
     }
 
     /// Convert a continuous image index to a physical-space point.
@@ -161,10 +161,11 @@ where
             point[D - 3] = world[2];
             return point;
         }
-        let mut scaled = ritk_spatial::Vector::zeros();
-        for axis in 0..D {
-            scaled[axis] = index[axis] * self.spacing[axis];
-        }
-        self.origin + self.direction * scaled
+        Point::new(gaia_cartesian::index_to_world(
+            index.to_array(),
+            self.origin.to_array(),
+            self.spacing.to_array(),
+            self.direction.inner().rows(),
+        ))
     }
 }
