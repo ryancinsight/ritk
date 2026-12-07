@@ -20,6 +20,7 @@
 //! identical-geometry arm.
 
 use anyhow::{ensure, Context, Result};
+use eunomia::{convert::IntegerTarget, FloatElement};
 use leto::Array3;
 use ritk_registration::classical::engine::config::ClassicalConfig;
 use ritk_registration::classical::ImageRegistration;
@@ -119,7 +120,7 @@ pub fn register_secondary_to_primary(
     let moved_f32: Vec<f32> = moved_full
         .iter()
         .copied()
-        .map(|value| value as f32)
+        .map(|value| value.to_f32())
         .collect();
 
     // Frame-of-reference rule: inherit the primary UID when present so the
@@ -129,7 +130,7 @@ pub fn register_secondary_to_primary(
     metadata.frame_of_reference_uid = primary
         .metadata
         .as_deref()
-        .and_then(|meta| meta.frame_of_reference_uid.clone());
+        .and_then(|meta| meta.frame_of_reference_uid);
 
     Ok(AtlasOverlayOutcome {
         transform: full_t,
@@ -226,32 +227,40 @@ fn resample_flat(
         |oz, out_s| {
             for oy in 0..oh {
                 for ox in 0..ow {
-                    let wx = ox as f64;
-                    let wy = oy as f64;
-                    let wz = oz as f64;
-                    let sx = (fixed_to_moving[0] * wx
-                        + fixed_to_moving[1] * wy
-                        + fixed_to_moving[2] * wz
-                        + fixed_to_moving[3])
-                        .round() as isize;
-                    let sy = (fixed_to_moving[4] * wx
-                        + fixed_to_moving[5] * wy
-                        + fixed_to_moving[6] * wz
-                        + fixed_to_moving[7])
-                        .round() as isize;
-                    let sz = (fixed_to_moving[8] * wx
-                        + fixed_to_moving[9] * wy
-                        + fixed_to_moving[10] * wz
-                        + fixed_to_moving[11])
-                        .round() as isize;
-                    out_s[oy * ow + ox] = if sx >= 0
-                        && sy >= 0
-                        && sz >= 0
-                        && (sx as usize) < mw
-                        && (sy as usize) < mh
-                        && (sz as usize) < md
-                    {
-                        moving[(sz as usize * mh + sy as usize) * mw + sx as usize]
+                    let wx = f64::from_count(ox);
+                    let wy = f64::from_count(oy);
+                    let wz = f64::from_count(oz);
+                    let sx = isize::from_truncated(
+                        (fixed_to_moving[0] * wx
+                            + fixed_to_moving[1] * wy
+                            + fixed_to_moving[2] * wz
+                            + fixed_to_moving[3])
+                            .round(),
+                    );
+                    let sy = isize::from_truncated(
+                        (fixed_to_moving[4] * wx
+                            + fixed_to_moving[5] * wy
+                            + fixed_to_moving[6] * wz
+                            + fixed_to_moving[7])
+                            .round(),
+                    );
+                    let sz = isize::from_truncated(
+                        (fixed_to_moving[8] * wx
+                            + fixed_to_moving[9] * wy
+                            + fixed_to_moving[10] * wz
+                            + fixed_to_moving[11])
+                            .round(),
+                    );
+                    let (Ok(sx), Ok(sy), Ok(sz)) = (
+                        usize::try_from(sx),
+                        usize::try_from(sy),
+                        usize::try_from(sz),
+                    ) else {
+                        out_s[oy * ow + ox] = 0.0;
+                        continue;
+                    };
+                    out_s[oy * ow + ox] = if sx < mw && sy < mh && sz < md {
+                        moving[(sz * mh + sy) * mw + sx]
                     } else {
                         0.0
                     };
@@ -306,7 +315,11 @@ fn downsample_flat(volume: &[f64], shape: [usize; 3], out: &mut [f64], out_shape
                             }
                         }
                     }
-                    out_s[oy * ow + ox] = if count > 0 { sum / count as f64 } else { 0.0 };
+                    out_s[oy * ow + ox] = if count > 0 {
+                        sum / f64::from_count(count)
+                    } else {
+                        0.0
+                    };
                 }
             }
         },
