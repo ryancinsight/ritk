@@ -178,3 +178,16 @@ fn a_singular_direction_is_reported_rather_than_panicking() {
         "error should name the singular direction, got {error}"
     );
 }
+
+#[test]
+fn unequal_tensor_spacing_maps_reflected_axes_to_lps() {
+    let geometry = CartesianGridGeometry::new(
+        &Point::new([11.0, -7.0, 3.0]),
+        &Spacing::try_new([4.0, 2.0, 8.0]).expect("positive tensor spacing"),
+        &Direction::from_rows([[0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]]),
+        &CoordinateMap::Cartesian,
+    )
+    .expect("reflected axes are invertible");
+    assert_eq!(geometry.point([1.5, -2.0, 0.25]), [9.0, -11.0, -3.0]);
+    assert_eq!(geometry.index([9.0, -11.0, -3.0]), [1.5, -2.0, 0.25]);
+}

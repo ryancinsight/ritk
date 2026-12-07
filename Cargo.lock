@@ -2714,6 +2714,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gaia-cartesian"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7aa628aa6537d65b9161ce064d5f1e12cf127b90f0a1f3fa7c60753ba856f1b7"
+dependencies = [
+ "eunomia",
+]
+
+[[package]]
 name = "gaia-mesh"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6717,6 +6726,7 @@ dependencies = [
  "coeus-optim",
  "coeus-tensor",
  "eunomia",
+ "gaia-cartesian",
  "rand 0.9.5",
  "ritk-spatial",
  "ritk-wgpu-compat",
@@ -7122,6 +7132,7 @@ dependencies = [
 name = "ritk-spatial"
 version = "0.6.0"
 dependencies = [
+ "gaia-cartesian",
  "leto",
  "serde",
  "thiserror 2.0.21",
