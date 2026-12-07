@@ -75,8 +75,8 @@ pub fn register_secondary_to_primary(
     );
     ensure!(max_iterations > 0, "iteration budget must be positive");
 
-    let fixed_full = to_f64_array(&primary.data, primary.shape).context("primary array")?;
-    let moving_full = to_f64_array(&secondary.data, secondary.shape).context("secondary array")?;
+    let fixed_full = widened_array(&primary.data, primary.shape).context("primary array")?;
+    let moving_full = widened_array(&secondary.data, secondary.shape).context("secondary array")?;
     let moving_on_fixed =
         resample_nearest(&moving_full, primary.shape, &AffineTransform::IDENTITY.0)
             .context("identity resample")?;
@@ -160,7 +160,7 @@ pub fn register_secondary_to_primary(
     })
 }
 
-fn to_f64_array(values: &[f32], shape: [usize; 3]) -> Result<Array3<f64>> {
+fn widened_array(values: &[f32], shape: [usize; 3]) -> Result<Array3<f64>> {
     let wide: Vec<f64> = values.iter().copied().map(f64::from).collect();
     Array3::from_shape_vec(shape, wide).map_err(|error| anyhow::anyhow!("Leto shape: {error}"))
 }
