@@ -8,16 +8,18 @@ fn blob_volume(shape: [usize; 3], center: [f64; 3], radius: f64) -> LoadedVolume
     for z in 0..shape[0] {
         for y in 0..shape[1] {
             for x in 0..shape[2] {
-                let dx = x as f64 - center[0];
-                let dy = y as f64 - center[1];
-                let dz = z as f64 - center[2];
+                let dx = f64::from_count(x) - center[0];
+                let dy = f64::from_count(y) - center[1];
+                let dz = f64::from_count(z) - center[2];
                 let r2 = dx * dx + dy * dy + dz * dz;
                 let blob = (-r2 / (radius * radius)).exp();
-                let ripple =
-                    0.05 * (x as f64 * 0.7).sin() * (y as f64 * 1.1).sin() * (z as f64 * 0.9).sin();
+                let ripple = 0.05
+                    * (f64::from_count(x) * 0.7).sin()
+                    * (f64::from_count(y) * 1.1).sin()
+                    * (f64::from_count(z) * 0.9).sin();
                 // Scale to [0, 255]: the default MI metric bins that range,
                 // and [0, 1] data would collapse into a single bin.
-                data.push(((blob + ripple) * 255.0) as f32);
+                data.push(((blob + ripple) * 255.0).to_f32());
             }
         }
     }
@@ -50,9 +52,10 @@ fn shift_x(volume: &LoadedVolume, shift: isize) -> LoadedVolume {
     for z in 0..d {
         for y in 0..r {
             for x in 0..c {
-                let sx = x as isize - shift;
-                if sx >= 0 && sx < c as isize {
-                    data[(z * r + y) * c + x] = volume.data[(z * r + y) * c + sx as usize];
+                let sx = isize::try_from(x).expect("invariant: axis index fits isize") - shift;
+                if sx >= 0 && sx < isize::try_from(c).expect("invariant: axis extent fits isize") {
+                    let sx = usize::try_from(sx).expect("invariant: sx is nonnegative");
+                    data[(z * r + y) * c + x] = volume.data[(z * r + y) * c + sx];
                 }
             }
         }

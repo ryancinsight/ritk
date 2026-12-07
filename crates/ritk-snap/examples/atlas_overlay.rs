@@ -15,6 +15,7 @@
 //! <test_data dir> <output dir>`.
 
 use anyhow::{ensure, Context, Result};
+use eunomia::{convert::IntegerTarget, FloatElement};
 use ritk_io::{literal_arraystring, read_image_native, DicomReadMetadata, NativeImage};
 use ritk_snap::render::{
     render_fused_slice, secondary_slice_for_primary, FusedSliceParams, NamedColorMap,
@@ -33,7 +34,9 @@ fn window_from_percentiles(values: &[f32]) -> WindowLevel {
         if sorted.is_empty() {
             0.0
         } else {
-            sorted[((q * (sorted.len() - 1) as f64).round() as usize).min(sorted.len() - 1)] as f64
+            let index = usize::from_truncated((q * f64::from_count(sorted.len() - 1)).round())
+                .min(sorted.len() - 1);
+            f64::from_f32(sorted[index])
         }
     };
     let (lo, hi) = (at(0.02), at(0.98));

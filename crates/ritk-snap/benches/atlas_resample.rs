@@ -10,6 +10,7 @@
 //! ```
 
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use eunomia::FloatElement;
 use leto::Array3;
 use ritk_registration::AffineTransform;
 use ritk_snap::tools::atlas_overlay::{downsample_half, resample_nearest};
@@ -24,11 +25,12 @@ fn synthetic_volume() -> Array3<f64> {
     for z in 0..SHAPE[0] {
         for y in 0..SHAPE[1] {
             for x in 0..SHAPE[2] {
-                let dx = x as f64 - 128.0;
-                let dy = y as f64 - 107.0;
-                let dz = z as f64 - 103.0;
+                let dx = f64::from_count(x) - 128.0;
+                let dy = f64::from_count(y) - 107.0;
+                let dz = f64::from_count(z) - 103.0;
                 let blob = (-(dx * dx + dy * dy + dz * dz) / 3600.0).exp();
-                let ripple = 0.02 * (x as f64 * 1.3).sin() * (y as f64 * 0.7).sin();
+                let ripple =
+                    0.02 * (f64::from_count(x) * 1.3).sin() * (f64::from_count(y) * 0.7).sin();
                 values.push((blob + ripple) * 255.0);
             }
         }
