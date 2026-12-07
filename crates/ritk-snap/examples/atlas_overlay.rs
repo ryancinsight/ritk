@@ -13,6 +13,10 @@
 //! output directory. Run from the workspace root, e.g.
 //! `cargo run -p ritk-snap --example atlas_overlay --features eframe-shell --
 //! <test_data dir> <output dir>`.
+#![expect(
+    clippy::print_stdout,
+    reason = "the example reports its progress and rendered artifacts to the operator"
+)]
 
 use anyhow::{ensure, Context, Result};
 use eunomia::{convert::IntegerTarget, FloatElement};
