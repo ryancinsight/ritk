@@ -22,8 +22,11 @@ fn public_curvilinear_paths() -> anyhow::Result<()> {
     let index = Tensor::<f32, B>::from_slice_on([1, 3], &[2., 0., 3.], &dev)?;
     let identity = TranslationTransform::<B, 3>::new(Tensor::from_slice_on([3], &[0.; 3], &dev)?);
     let mut v = vec![0.; 24 * 2 * 3];
+    v[0] = 13.;
     v[3 * 6 + 2] = 7.;
     v[17 * 6 + 2] = 9.;
+    let behind_fan =
+        TranslationTransform::<B, 3>::new(Tensor::from_slice_on([3], &[0., -100., 0.], &dev)?);
     for (name, direction, expected) in [
         ("identity", Direction::identity(), [16., 41., 0.]),
         (
@@ -69,6 +72,15 @@ fn public_curvilinear_paths() -> anyhow::Result<()> {
             &[2., 1., 3.],
         );
         assert_eq!(output.data_slice()?, v, "{name}: identity warp");
+        let outside = warp_label_map(&image, &behind_fan, &image)?;
+        let outside = outside.data_slice()?;
+        assert_eq!(outside.len(), 144);
+        let foreground = outside.iter().filter(|&&label| label != 0.).count();
+        assert_eq!(
+            foreground, 0,
+            "{name}: outside fan; first voxel {}",
+            outside[0]
+        );
         let invalid = Tensor::<f32, B>::from_slice_on([1, 3], &[10., -1., 0.], &dev)?;
         assert!(image
             .world_to_index_native(&invalid)?
