@@ -1,3 +1,5 @@
+[Atlas v1 dependency backlog and release checklist](../docs/atlas-v1-handoffs.md)
+
 <a id="ritk-stable-qualification"></a>
 ## RITK-STABLE-QUALIFICATION — qualify the 0.4.0 candidate and track release gates through 1.0.0 — todo
 - priority: verification; milestone: M-viewer-access; basis: `fa8bd2e7dc0a` for the plan; evidence rows cite their own revisions in the [qualification record](../docs/ritk-stable-qualification.md).

@@ -8,6 +8,7 @@ use super::BoundsPolicy;
 use crate::interpolation::shared::OutOfBoundsMode;
 use coeus_core::{Backend, CpuAddressableStorage};
 use coeus_tensor::Tensor;
+use eunomia::FloatElement;
 use ritk_core::interpolation::Interpolator;
 use serde::{Deserialize, Serialize};
 
@@ -131,7 +132,8 @@ fn interpolate_point(
         let coord = coords[rank - 1 - d];
         let rounded = (coord + 0.5).floor();
         let idx = if zero_pad {
-            if rounded < 0.0 || rounded >= size as f32 {
+            // Positive membership also rejects a NaN coordinate before casting.
+            if !(0.0..f32::from_count(size)).contains(&rounded) {
                 return 0.0;
             }
             rounded as usize
@@ -142,4 +144,32 @@ fn interpolate_point(
     }
 
     data[offset]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zero_pad_uses_background_for_any_non_finite_axis() {
+        let data = [13.0, 17.0, 19.0, 23.0];
+        let shape = [2, 2];
+        let strides = [2, 1];
+        let sample = |coords: &[f32]| {
+            interpolate_point(&data, &shape, &strides, coords, OutOfBoundsMode::ZeroPad)
+        };
+
+        for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(sample(&[invalid, 1.0]), 0.0);
+            assert_eq!(sample(&[1.0, invalid]), 0.0);
+        }
+        assert_eq!(sample(&[-0.5, 1.0]), 19.0);
+        assert_eq!(sample(&[-0.51, 1.0]), 0.0);
+        assert_eq!(sample(&[1.49, 1.0]), 23.0);
+        assert_eq!(sample(&[1.5, 1.0]), 0.0);
+        assert_eq!(
+            interpolate_point(&data, &shape, &strides, &[1.5, 1.0], OutOfBoundsMode::Clamp),
+            23.0
+        );
+    }
 }

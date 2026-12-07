@@ -489,3 +489,6 @@ fn objects_without_sequences_are_unaffected() {
     );
     assert!(stats.tags_zeroed >= 1);
 }
+
+#[path = "tests_recursion/tests_previous_attributes.rs"]
+mod previous_attributes;
