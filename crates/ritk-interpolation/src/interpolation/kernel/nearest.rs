@@ -8,6 +8,7 @@ use super::BoundsPolicy;
 use crate::interpolation::shared::OutOfBoundsMode;
 use coeus_core::{Backend, CpuAddressableStorage};
 use coeus_tensor::Tensor;
+use eunomia::FloatElement;
 use ritk_core::interpolation::Interpolator;
 use serde::{Deserialize, Serialize};
 
@@ -132,7 +133,7 @@ fn interpolate_point(
         let rounded = (coord + 0.5).floor();
         let idx = if zero_pad {
             // Positive membership also rejects a NaN coordinate before casting.
-            if !(0.0..size as f32).contains(&rounded) {
+            if !(0.0..f32::from_count(size)).contains(&rounded) {
                 return 0.0;
             }
             rounded as usize
