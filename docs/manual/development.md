@@ -2568,7 +2568,7 @@ Métis path remains the default Windows shell. The saved-study browser workflow
 opens the public 94-file MRI, compares the three displayed anatomical planes
 with an independent rendering, and checks listener cleanup. Hosted Chromium
 also exercises WebGPU, and native Safari opens the study through the macOS
-file chooser. The [qualification checklist](../../backlog/ritk-stable-qualification.md)
+file chooser. The [qualification checklist](../../docs/ritk-stable-qualification.md)
 links the eight scenarios and their results. The browser ROI trace remains
 tracked in [RITK-BROWSER-TOOL-TRACE-001](../../backlog.md#RITK-BROWSER-TOOL-TRACE-001).
 
