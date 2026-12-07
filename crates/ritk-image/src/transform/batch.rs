@@ -249,33 +249,19 @@ where
         n: usize,
         backend: &B,
     ) -> anyhow::Result<Tensor<T, B>> {
-        // Affine rows for the outer axes, hoisted exactly as the Cartesian arm.
-        let mut m = [[<T as eunomia::NumericElement>::ZERO; D]; D];
-        for (r, row) in m.iter_mut().enumerate() {
-            let axis = D - 1 - r;
-            for (c, cell) in row.iter_mut().enumerate() {
-                *cell = <T as eunomia::FloatElement>::from_f64(
-                    self.spacing()[axis] * self.direction()[(c, axis)],
-                );
-            }
-        }
-        let origin_t = self.origin_narrowed();
-
+        let weights = self.curvilinear_outer_weights();
         let src = indices.as_slice();
         let mut out = vec![<T as eunomia::NumericElement>::ZERO; n * D];
         for (idx, o) in src.chunks_exact(D).zip(out.chunks_exact_mut(D)) {
-            let (radius, angle) = geometry.polar_from_index(
-                <T as eunomia::NumericElement>::to_f64(idx[0]),
-                <T as eunomia::NumericElement>::to_f64(idx[1]),
-            );
-            o[D - 1] = <T as eunomia::FloatElement>::from_f64(radius * angle.sin());
-            o[D - 2] = <T as eunomia::FloatElement>::from_f64(radius * angle.cos());
-            for c in 0..D - 2 {
-                let mut acc = <T as eunomia::NumericElement>::ZERO;
-                for r in 0..D {
-                    acc += idx[r] * m[r][c];
-                }
-                o[c] = acc + origin_t[c];
+            let index =
+                std::array::from_fn(|a| <T as eunomia::NumericElement>::to_f64(idx[D - 1 - a]));
+            let (radius, angle) = geometry.polar_from_index(index[D - 1], index[D - 2]);
+            let mut world = [0.0; D];
+            world[D - 1] = radius * angle.sin();
+            world[D - 2] = radius * angle.cos();
+            self.curvilinear_outer_forward(&weights, &index, &mut world);
+            for (dst, value) in o.iter_mut().zip(world) {
+                *dst = <T as eunomia::FloatElement>::from_f64(value);
             }
         }
 
@@ -285,8 +271,8 @@ where
     /// Curvilinear arm of [`Self::world_to_index_native_on`].
     ///
     /// Inverse of [`Self::index_to_world_curvilinear`]. Points outside the
-    /// acquisition half-plane have no beam and are emitted as NaN in the two
-    /// polar columns, so an out-of-fan sample is unmistakable at the caller
+    /// acquisition half-plane have no beam and are emitted as NaN in every
+    /// column, so an out-of-fan sample is unmistakable at the caller
     /// rather than silently aliasing onto a real beam. Callers that resample
     /// treat a non-finite index as background, exactly as they already do for
     /// an index outside the image bounds.
@@ -297,42 +283,27 @@ where
         n: usize,
         backend: &B,
     ) -> anyhow::Result<Tensor<T, B>> {
-        let inv_dir = self
-            .direction()
-            .try_inverse()
-            .expect("invariant: direction matrix must be invertible");
-        let mut t = [[<T as eunomia::NumericElement>::ZERO; D]; D];
-        for (r, row) in t.iter_mut().enumerate() {
-            for (c, cell) in row.iter_mut().enumerate() {
-                let axis = D - 1 - c;
-                *cell = <T as eunomia::FloatElement>::from_f64(
-                    inv_dir[(axis, r)] / self.spacing()[axis],
-                );
-            }
-        }
-        let origin_t = self.origin_narrowed();
-
+        let inverse = if D > 2 {
+            Some(self.curvilinear_outer_inverse()?)
+        } else {
+            None
+        };
+        let weights = self.curvilinear_outer_weights();
         let src = points.as_slice();
         let mut out = vec![<T as eunomia::NumericElement>::ZERO; n * D];
         for (p, o) in src.chunks_exact(D).zip(out.chunks_exact_mut(D)) {
-            let lateral = <T as eunomia::NumericElement>::to_f64(p[D - 1]);
-            let axial = <T as eunomia::NumericElement>::to_f64(p[D - 2]);
-            match geometry.index_from_cartesian(lateral, axial) {
-                Some((sample, beam)) => {
-                    o[0] = <T as eunomia::FloatElement>::from_f64(sample);
-                    o[1] = <T as eunomia::FloatElement>::from_f64(beam);
-                }
-                None => {
-                    o[0] = <T as eunomia::FloatElement>::from_f64(f64::NAN);
-                    o[1] = <T as eunomia::FloatElement>::from_f64(f64::NAN);
+            let world = std::array::from_fn(|a| <T as eunomia::NumericElement>::to_f64(p[a]));
+            let mut index = [f64::NAN; D];
+            if let Some((sample, beam)) = geometry.index_from_cartesian(world[D - 1], world[D - 2])
+            {
+                index[D - 1] = sample;
+                index[D - 2] = beam;
+                if let Some(inverse) = &inverse {
+                    self.curvilinear_outer_recover(&weights, inverse, &world, &mut index);
                 }
             }
-            for c in 2..D {
-                let mut acc = <T as eunomia::NumericElement>::ZERO;
-                for r in 0..D {
-                    acc += (p[r] - origin_t[r]) * t[r][c];
-                }
-                o[c] = acc;
+            for (dst, value) in o.iter_mut().zip(index.into_iter().rev()) {
+                *dst = <T as eunomia::FloatElement>::from_f64(value);
             }
         }
 

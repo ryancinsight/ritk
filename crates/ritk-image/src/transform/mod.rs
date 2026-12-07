@@ -11,6 +11,7 @@
 //! [`Image`]: crate::Image
 
 pub mod batch;
+mod curvilinear;
 pub mod grid;
 pub mod point;
 
