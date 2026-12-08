@@ -1,5 +1,6 @@
 //! Temporal-dimension validation for DICOM multi-frame objects.
 
+use super::super::sop_class::{classify_sop_class, SopClassKind};
 use anyhow::{bail, Context, Result};
 use ritk_dicom::dataset::{Dataset, DicomTag, PrimitiveValue, Value};
 use std::path::Path;
@@ -16,15 +17,28 @@ pub(in crate::format::dicom) fn reject_cine_frame_axis(
     if frames <= 1 {
         return Ok(());
     }
-    let Some(pointer) = obj.get(FRAME_INCREMENT_POINTER) else {
-        return Ok(());
-    };
-    let Value::Primitive(PrimitiveValue::Tags(tags)) = pointer.value() else {
-        bail!("DICOM multiframe: invalid Frame Increment Pointer in {path:?}");
-    };
-    if tags.contains(&FRAME_TIME) || tags.contains(&FRAME_TIME_VECTOR) {
+    if let Some(pointer) = obj.get(FRAME_INCREMENT_POINTER) {
+        let Value::Primitive(PrimitiveValue::Tags(tags)) = pointer.value() else {
+            bail!("DICOM multiframe: invalid Frame Increment Pointer in {path:?}");
+        };
+        if tags.contains(&FRAME_TIME) || tags.contains(&FRAME_TIME_VECTOR) {
+            bail!(
+                "DICOM multiframe: Frame Increment Pointer declares temporal cine in {path:?}; this spatial volume reader cannot interpret time as depth"
+            );
+        }
+    }
+    // PS3.3 C.8.5.6.1.4 defines temporal sequencing for this legacy SOP.
+    // A missing or nonstandard pointer cannot establish a spatial frame axis.
+    if obj
+        .get(ritk_dicom::tags::SOP_CLASS_UID)
+        .and_then(|element| element.to_str().ok())
+        .is_some_and(|uid| {
+            classify_sop_class(uid.trim_end_matches('\0'))
+                == SopClassKind::UltrasoundMultiFrameImageStorage
+        })
+    {
         bail!(
-            "DICOM multiframe: Frame Increment Pointer declares temporal cine in {path:?}; this spatial volume reader cannot interpret time as depth"
+            "DICOM multiframe: legacy ultrasound in {path:?} has no supported spatial frame axis; Frame Increment Pointer must declare cine timing"
         );
     }
     Ok(())
@@ -177,5 +191,16 @@ mod tests {
         dataset.put_value(frame_time, VR::DS, "0");
         assert!(reject_cine_frame_axis(path, &dataset, 1).is_ok());
         assert!(reject_cine_frame_axis(path, &dataset, 2).is_err());
+    }
+    #[test]
+    fn legacy_guard_does_not_claim_enhanced_ultrasound_axis() {
+        let path = Path::new("enhanced-ultrasound-volume.dcm");
+        let mut dataset = Dataset::new();
+        dataset.put_value(
+            ritk_dicom::tags::SOP_CLASS_UID,
+            VR::UI,
+            "1.2.840.10008.5.1.4.1.1.6.2",
+        );
+        assert!(reject_cine_frame_axis(path, &dataset, 2).is_ok());
     }
 }

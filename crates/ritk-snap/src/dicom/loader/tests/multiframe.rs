@@ -267,3 +267,45 @@ fn spatial_ingress_does_not_treat_a_cine_frame_axis_as_depth() {
         }
     }
 }
+
+#[test]
+fn legacy_ultrasound_without_a_timing_pointer_does_not_fabricate_depth() {
+    const COLOR_SC: &[u8] = b"1.2.840.10008.5.1.4.1.1.7.4";
+    const SCALAR_SC: &[u8] = b"1.2.840.10008.5.1.4.1.1.7.3";
+    const LEGACY_US: &[u8] = b"1.2.840.10008.5.1.4.1.1.3.1";
+
+    for color in [false, true] {
+        let dir = tempdir().expect("create legacy ultrasound fixture directory");
+        let (filename, mut bytes) = if color {
+            fixtures::write_color_multiframe(dir.path())
+        } else {
+            fixtures::write_multiframe(dir.path(), 2, None)
+        }
+        .expect("write native multiframe payload");
+        // Replace both SOP UIDs without changing encoded lengths. No Frame
+        // Increment Pointer is present, even though this legacy IOD requires it.
+        let original = if color { COLOR_SC } else { SCALAR_SC };
+        let offsets: Vec<_> = bytes
+            .windows(original.len())
+            .enumerate()
+            .filter_map(|(index, value)| (value == original).then_some(index))
+            .collect();
+        assert_eq!(offsets.len(), 2, "dataset and file meta must agree");
+        for index in offsets {
+            bytes[index..index + LEGACY_US.len()].copy_from_slice(LEGACY_US);
+        }
+        let path = dir.path().join(&filename);
+        std::fs::write(&path, &bytes).expect("write legacy ultrasound object");
+        for result in [
+            load_dicom_volume(&path),
+            load_volume_from_bytes(&filename, &bytes),
+        ] {
+            let diagnostic = format!("{:#}", result.expect_err("legacy cine is not a volume"));
+            assert!(
+                diagnostic.contains("legacy ultrasound")
+                    && diagnostic.contains("no supported spatial frame axis"),
+                "{diagnostic}"
+            );
+        }
+    }
+}
