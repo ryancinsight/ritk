@@ -5,11 +5,12 @@ import json
 import os
 import pathlib
 import re
-import shutil
 import sys
 import tempfile
 import textwrap
 import unittest
+
+from _workflow_bash import workflow_bash
 
 _root = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_root.parent / "metis" / "scripts"))
@@ -39,7 +40,7 @@ class BrowserWorkflowRevisionTests(unittest.TestCase):
         cls.confirmation = textwrap.dedent(
             confirmation.group("step").split("        run: |\n", 1)[1]
         )
-        cls.bash = shutil.which("bash")
+        cls.bash = workflow_bash()
         if cls.bash is None:
             raise AssertionError("the workflow shell is required")
         cls.environment = dict(os.environ)

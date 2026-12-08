@@ -3,6 +3,8 @@ from pathlib import Path
 import subprocess
 import unittest
 
+from _workflow_bash import workflow_bash
+
 
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 
@@ -23,6 +25,10 @@ class ChangedPathsTests(unittest.TestCase):
                                                        for i in range(16000))])
                         command = ('set -euo pipefail\nchanged="$(cat)"\n' + line +
                                    '\n echo no\nelse\n echo yes\nfi')
-                        result = subprocess.run(["bash", "-c", command], input=paths,
-                                                capture_output=True, text=True, check=True)
-                        self.assertEqual(result.stdout.strip(), expected)
+                        # Match Git's LF-delimited output even on Windows.
+                        result = subprocess.run(
+                            [workflow_bash() or "bash", "-c", command],
+                            input=paths.encode("utf-8"), capture_output=True,
+                        )
+                        self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+                        self.assertEqual(result.stdout.strip(), expected.encode("ascii"))
