@@ -1,23 +1,9 @@
 //! Atlas-overlay registration tool.
 //!
-//! Registers the compare (secondary) volume onto the primary grid with the
-//! classical affine MI engine and returns a fused-ready volume that shares
-//! the primary grid exactly, so `crate::render::fusion::render_fused_slice`
-//! accepts the pair.
-//!
-//! The pipeline mirrors `examples/atlas_overlay.rs` (which calls this
-//! function): identity resample of the moving volume onto the fixed grid,
-//! block-mean downsample of both to a coarse grid, affine MI registration on
-//! the coarse pair, exact scaling of the voxel-space transform back to full
-//! resolution, and a final nearest-neighbour resample. Affine (9 DOF with
-//! anisotropic scales) is required because clinical pairs routinely differ
-//! in voxel spacing; a rigid model cannot absorb that scale gap in voxel
-//! space.
-//!
-//! The output carries the primary frame of reference: when the primary has a
-//! frame-of-reference UID it is stamped onto the output, otherwise the output
-//! is left without one so the fusion validator accepts the pair through its
-//! identical-geometry arm.
+//! Builds the fixed-to-moving index map from both volumes' physical geometry.
+//! The existing 9-DOF affine MI optimizer refines this map on a shared,
+//! block-averaged primary grid. The final pull resample applies the composed
+//! transform directly to the original secondary samples.
 
 use anyhow::{ensure, Context, Result};
 use eunomia::FloatElement;
@@ -25,14 +11,20 @@ use gaia_cartesian::nearest_sample_index;
 use leto::Array3;
 use ritk_registration::classical::engine::config::ClassicalConfig;
 use ritk_registration::classical::spatial::transform_point;
-use ritk_registration::classical::ImageRegistration;
-use ritk_registration::classical::MutualInformationMetric;
+use ritk_registration::classical::{
+    HistogramEstimator, ImageRegistration, IntensityRange, MutualInformationMetric,
+    NmiNormalization,
+};
 use ritk_registration::AffineTransform;
 use std::sync::Arc;
 
 use super::super::LoadedVolume;
 
-const SHRINK: usize = 2;
+#[path = "atlas_overlay_geometry.rs"]
+mod geometry;
+use geometry::{compose_refinement, physical_initialization, SHRINK};
+
+const MI_TOLERANCE: f64 = 1e-9;
 
 /// Outcome of registering the compare volume onto the primary grid.
 #[derive(Debug)]
@@ -40,9 +32,10 @@ pub struct AtlasOverlayOutcome {
     /// Full-resolution voxel-space transform mapping fixed voxels to moving
     /// voxels (`out[x] = moving[T(x)]`, the registration engine convention).
     pub transform: [f64; 16],
-    /// Coarse-grid mutual information before registration (identity).
+    /// Coarse-grid normalized mutual information for physical initialization.
     pub mi_before: f64,
-    /// Coarse-grid mutual information after registration.
+    /// Coarse-grid normalized mutual information for the accepted transform.
+    /// Both scores use the same fully sampled blocks.
     pub mi_after: f64,
     /// Hill-climbing iterations executed.
     pub iterations: usize,
@@ -52,84 +45,108 @@ pub struct AtlasOverlayOutcome {
 
 /// Register `secondary` onto the `primary` grid.
 ///
-/// Both volumes must be single-channel with non-degenerate shapes and
-/// `max_iterations` must be positive. The returned volume shares the primary
-/// shape, spacing, origin, and direction exactly, and carries the primary
-/// frame of reference.
+/// Only coarse blocks with eight in-field samples count toward acceptance.
+/// The initial and accepted maps must share at least eight blocks and one
+/// quarter of the primary coarse grid, rounded up, with positive normalized
+/// mutual information for the accepted map. A refinement must improve the
+/// score on this common support. An informative physical initialization can
+/// itself be accepted. The result adopts the primary grid and its optional
+/// frame-of-reference UID and still requires visual alignment review.
 ///
 /// # Errors
-///
-/// Returns an error for multi-channel input, degenerate shapes, a non-positive
-/// iteration budget, or a registration failure from the classical engine. A
-/// converged-but-worse MI (the engine only accepts improvements, so this
-/// indicates a numerical fault) is also rejected.
+/// Returns an error for an invalid input volume, a zero iteration budget,
+/// insufficient overlap or image information, or a registration engine error.
 pub fn register_secondary_to_primary(
     primary: &LoadedVolume,
     secondary: &LoadedVolume,
     max_iterations: usize,
 ) -> Result<AtlasOverlayOutcome> {
+    ensure!(max_iterations > 0, "iteration budget must be positive");
     ensure!(primary.channels == 1, "primary must be single-channel");
     ensure!(secondary.channels == 1, "secondary must be single-channel");
-    ensure!(
-        primary.shape.iter().all(|extent| *extent > 0),
-        "primary shape is degenerate"
-    );
-    ensure!(
-        secondary.shape.iter().all(|extent| *extent > 0),
-        "secondary shape is degenerate"
-    );
-    ensure!(max_iterations > 0, "iteration budget must be positive");
+    let fixed_count = validate_volume(primary).context("invalid primary volume")?;
+    validate_volume(secondary).context("invalid secondary volume")?;
 
-    let fixed_full = widened_array(&primary.data, primary.shape).context("primary array")?;
-    let moving_full = widened_array(&secondary.data, secondary.shape).context("secondary array")?;
-    let moving_on_fixed =
-        resample_nearest(&moving_full, primary.shape, &AffineTransform::IDENTITY.0)
-            .context("identity resample")?;
-    let fixed_coarse = downsample_half(&fixed_full).context("fixed coarse grid")?;
-    let moving_coarse = downsample_half(&moving_on_fixed).context("moving coarse grid")?;
+    let initial = physical_initialization(primary, secondary).context("image geometry")?;
+    let coarse_shape = primary.shape.map(|extent| extent / SHRINK);
+    let fixed_coarse = Array3::from_shape_vec(
+        coarse_shape,
+        block_means(coarse_shape, |index| {
+            Some(f64::from(primary.data[flat_offset(index, primary.shape)]))
+        }),
+    )
+    .map_err(|error| anyhow::anyhow!("fixed coarse grid: {error}"))?;
+    let fixed = fixed_coarse
+        .as_slice()
+        .context("fixed coarse grid storage")?;
+    let baseline = projected_block_means(secondary, coarse_shape, &initial);
+    let mut common: Vec<_> = baseline.iter().map(|value| value.is_finite()).collect();
+    let minimum_support = fixed.len().div_ceil(4).max(8);
     ensure!(
-        fixed_coarse.shape() == moving_coarse.shape(),
-        "coarse pair shares one grid"
+        has_support(&common, minimum_support),
+        "insufficient physical overlap for atlas registration"
     );
 
-    let metric = MutualInformationMetric::default();
-    let mi_before = metric
-        .compute(&fixed_coarse, &moving_coarse)
-        .map_err(|error| anyhow::anyhow!("baseline MI: {error}"))?;
+    let fixed_range = intensity_range(fixed, &common).context("primary overlap intensity")?;
+    let moving_range =
+        intensity_range(&baseline, &common).context("secondary overlap intensity")?;
+    let metric = mi_metric(fixed_range, moving_range)?;
+    let baseline_mi = normalized_mi(&metric, fixed, &baseline, &common)?;
+
+    let moving_coarse = Array3::from_shape_vec(
+        coarse_shape,
+        baseline
+            .iter()
+            .map(|&value| if value.is_finite() { value } else { 0.0 })
+            .collect(),
+    )
+    .map_err(|error| anyhow::anyhow!("moving coarse grid: {error}"))?;
     let engine = ImageRegistration::with_config(
         ClassicalConfig {
             max_iterations,
             tolerance: 1e-6,
             step_multiplier: 1.0,
         },
-        MutualInformationMetric::default(),
+        // The classical engine passes the warped moving image first.
+        mi_metric(moving_range, fixed_range)?,
     );
     let result = engine
         .affine_registration_mutual_info(&moving_coarse, &fixed_coarse, &AffineTransform::IDENTITY)
         .map_err(|error| anyhow::anyhow!("affine MI registration: {error}"))?;
-    let coarse_t = result.transform.0;
-    let moved_coarse = resample_nearest(&moving_coarse, fixed_coarse.shape(), &coarse_t)
-        .context("registered coarse resample")?;
-    let mi_after = metric
-        .compute(&fixed_coarse, &moved_coarse)
-        .map_err(|error| anyhow::anyhow!("registered MI: {error}"))?;
+    drop(moving_coarse);
+
+    let mut accepted = (initial, baseline_mi, baseline_mi);
+    if result.transform != AffineTransform::IDENTITY {
+        let refined = compose_refinement(&initial, &result.transform);
+        // Score the exact production map against the original moving image.
+        // Sampling the already-warped coarse image can give a different score.
+        let projected = projected_block_means(secondary, coarse_shape, &refined);
+        for (selected, value) in common.iter_mut().zip(&projected) {
+            *selected &= value.is_finite();
+        }
+        if has_support(&common, minimum_support) {
+            let before = normalized_mi(&metric, fixed, &baseline, &common)?;
+            let after = normalized_mi(&metric, fixed, &projected, &common)?;
+            if after > before + MI_TOLERANCE {
+                accepted = (refined, before, after);
+            }
+        }
+    }
+    let (transform, mi_before, mi_after) = accepted;
     ensure!(
-        mi_after + 1e-9 >= mi_before,
-        "registration must not reduce coarse-grid MI ({mi_before:.4} -> {mi_after:.4})"
+        mi_after > MI_TOLERANCE,
+        "atlas registration found no informative alignment"
     );
 
-    let full_t = scale_voxel_transform(&coarse_t, 2.0);
-    let moved_full = resample_nearest(&moving_full, primary.shape, &full_t)
-        .context("full-resolution resample")?;
-    let moved_f32: Vec<f32> = moved_full
-        .iter()
-        .copied()
-        .map(|value| value.to_f32())
-        .collect();
+    let mut moved = vec![0.0_f32; fixed_count];
+    resample_flat(
+        &secondary.data,
+        secondary.shape,
+        &mut moved,
+        primary.shape,
+        &transform,
+    );
 
-    // Frame-of-reference rule: inherit the primary UID when present so the
-    // fusion validator sees one shared frame; leave it absent otherwise so
-    // the identical-geometry arm applies.
     let mut metadata = Box::<ritk_io::DicomReadMetadata>::default();
     metadata.frame_of_reference_uid = primary
         .metadata
@@ -137,12 +154,12 @@ pub fn register_secondary_to_primary(
         .and_then(|meta| meta.frame_of_reference_uid);
 
     Ok(AtlasOverlayOutcome {
-        transform: full_t,
+        transform: transform.0,
         mi_before,
         mi_after,
         iterations: result.quality.iterations,
         resampled: LoadedVolume {
-            data: Arc::new(moved_f32),
+            data: Arc::new(moved),
             shape: primary.shape,
             channels: 1,
             spacing: primary.spacing,
@@ -165,9 +182,21 @@ pub fn register_secondary_to_primary(
     })
 }
 
-fn widened_array(values: &[f32], shape: [usize; 3]) -> Result<Array3<f64>> {
-    let wide: Vec<f64> = values.iter().copied().map(f64::from).collect();
-    Array3::from_shape_vec(shape, wide).map_err(|error| anyhow::anyhow!("Leto shape: {error}"))
+fn validate_volume(volume: &LoadedVolume) -> Result<usize> {
+    ensure!(
+        volume.shape.iter().all(|&extent| extent > 0),
+        "image shape is degenerate"
+    );
+    let count = voxel_count(volume.shape)?;
+    ensure!(
+        count == volume.data.len(),
+        "image shape does not match its voxel count"
+    );
+    ensure!(
+        volume.data.iter().all(|value| value.is_finite()),
+        "image contains non-finite samples"
+    );
+    Ok(count)
 }
 
 fn voxel_count(shape: [usize; 3]) -> Result<usize> {
@@ -175,6 +204,50 @@ fn voxel_count(shape: [usize; 3]) -> Result<usize> {
         .into_iter()
         .try_fold(1, usize::checked_mul)
         .context("voxel count overflow")
+}
+
+fn has_support(mask: &[bool], minimum: usize) -> bool {
+    mask.iter()
+        .filter(|&&selected| selected)
+        .take(minimum)
+        .count()
+        == minimum
+}
+
+fn intensity_range(values: &[f64], mask: &[bool]) -> Result<IntensityRange> {
+    let (min, max) = values
+        .iter()
+        .zip(mask)
+        .filter_map(|(&value, &selected)| selected.then_some(value))
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(min, max), value| {
+            (min.min(value), max.max(value))
+        });
+    IntensityRange::try_new(min, max).map_err(|error| anyhow::anyhow!("{error}"))
+}
+
+fn mi_metric(fixed: IntensityRange, moving: IntensityRange) -> Result<MutualInformationMetric> {
+    MutualInformationMetric::with_ranges(
+        MutualInformationMetric::default().bins(),
+        fixed,
+        moving,
+        NmiNormalization::JointEntropy,
+        HistogramEstimator::Discrete,
+    )
+    .map_err(|error| anyhow::anyhow!("{error}"))
+}
+
+fn normalized_mi(
+    metric: &MutualInformationMetric,
+    fixed: &[f64],
+    moving: &[f64],
+    mask: &[bool],
+) -> Result<f64> {
+    let score = metric
+        .compute_masked_samples(fixed, moving, Some(mask))
+        .map_err(|error| anyhow::anyhow!("registration MI: {error}"))?;
+    // Convert (Hf + Hm) / Hjoint to 2 MI / (Hf + Hm). A degenerate joint
+    // histogram reports zero with this estimator and supplies no evidence.
+    Ok(if score > 1.0 { 2.0 - 2.0 / score } else { 0.0 })
 }
 
 /// Nearest-neighbour resample of `moving` onto `out_shape`.
@@ -268,7 +341,18 @@ pub fn downsample_half(volume: &Array3<f64>) -> Result<Array3<f64>> {
         .map_err(|error| anyhow::anyhow!("downsample output: {error}"))
 }
 
-/// Average complete blocks from a caller-supplied sample lookup.
+fn projected_block_means(
+    moving: &LoadedVolume,
+    coarse_shape: [usize; 3],
+    transform: &AffineTransform,
+) -> Vec<f64> {
+    block_means(coarse_shape, |index| {
+        nearest_offset(index, moving.shape, transform).map(|offset| f64::from(moving.data[offset]))
+    })
+}
+
+/// Fuse projection and averaging to avoid allocating a full-resolution
+/// intermediate. Only complete blocks participate in the acceptance metric.
 fn block_means(
     coarse_shape: [usize; 3],
     sample: impl Fn([usize; 3]) -> Option<f64> + Sync,
@@ -312,21 +396,6 @@ fn visit_grid<T: Send>(
             }
         },
     );
-}
-
-/// Lift a coarse-grid affine through the centres of the averaging blocks.
-///
-/// For block width `s`, a coarse index `c` represents full index
-/// `A(c) = s*c + (s - 1)/2` along each axis. The fixed-to-moving pull map
-/// in full indices is `A * T * A^-1`.
-fn scale_voxel_transform(transform: &[f64; 16], s: f64) -> [f64; 16] {
-    let center = (s - 1.0) / 2.0;
-    let mut out = *transform;
-    for row in out[..12].chunks_exact_mut(4) {
-        let row_sum = row[..3].iter().sum::<f64>();
-        row[3] = s * row[3] + center * (1.0 - row_sum);
-    }
-    out
 }
 
 #[cfg(test)]
