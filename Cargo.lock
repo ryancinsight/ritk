@@ -2715,10 +2715,11 @@ dependencies = [
 
 [[package]]
 name = "gaia-cartesian"
-version = "0.1.2"
+version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7aa628aa6537d65b9161ce064d5f1e12cf127b90f0a1f3fa7c60753ba856f1b7"
+checksum = "d42d4efd4dc3f322247d9e04767fb4ef5cbb9ba8949ea092d98feeb97bd37b31"
 dependencies = [
+ "aequitas",
  "eunomia",
 ]
 
@@ -6965,7 +6966,9 @@ dependencies = [
 name = "ritk-parcellation"
 version = "0.3.0"
 dependencies = [
+ "aequitas",
  "consus-core",
+ "gaia-cartesian",
  "proptest",
  "ritk-annotation",
  "ritk-spatial",
