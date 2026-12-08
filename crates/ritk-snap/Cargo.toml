@@ -61,6 +61,7 @@ egui = { workspace = true, optional = true }
 rfd = { workspace = true, optional = true }
 image = { workspace = true }
 gaia = { workspace = true }
+gaia-cartesian.workspace = true
 walkdir = { workspace = true }
 eunomia = { workspace = true }
 moirai = { workspace = true }
