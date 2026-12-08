@@ -29,7 +29,7 @@
 //! special case where `R` is the identity rather than the only case supported.
 
 use aequitas::systems::si::{quantities::Length, units::Millimeter};
-use gaia_cartesian::{index_to_world, invert_direction, world_to_index};
+use gaia_cartesian::{index_to_world, invert_direction, nearest_sample_index, world_to_index};
 use ritk_spatial::{Direction, Point};
 use serde::{Deserialize, Serialize};
 
@@ -319,30 +319,13 @@ impl ParcellationGrid {
     /// a hole out of every surface.
     #[must_use]
     pub fn voxel_of(&self, point: &Point<3>) -> Option<[usize; 3]> {
-        let continuous = self.continuous_index_of(point)?;
-        self.clamp_to_grid(continuous)
-    }
-
-    /// Bounds-test a rounded continuous index.
-    fn clamp_to_grid(&self, continuous: [f64; 3]) -> Option<[usize; 3]> {
-        let mut index = [0_usize; 3];
-        for axis in 0..3 {
-            let rounded = continuous[axis].round();
-            if !rounded.is_finite() || rounded < 0.0 {
-                return None;
-            }
-            #[expect(
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss,
-                reason = "the value is finite, nonnegative, and bounds-checked against the extent below"
-            )]
-            let candidate = rounded as usize;
-            if candidate >= self.shape[axis] {
-                return None;
-            }
-            index[axis] = candidate;
-        }
-        Some(index)
+        let [x, y, z] = self.continuous_index_of(point)?;
+        let [nx, ny, nz] = self.shape;
+        Some([
+            nearest_sample_index(nx, x)?,
+            nearest_sample_index(ny, y)?,
+            nearest_sample_index(nz, z)?,
+        ])
     }
 
     /// Flat offset of a voxel index in the crate's z-major storage order.
