@@ -21,6 +21,10 @@
 - [minor] Open the most recent verified DICOM export directly from the Windows Anonymize menu.
 - [minor] Use the same Series Number ordering and first readable acquisition for study opening on Windows and the web, including Basic and Strict exports.
 
+### Changed
+
+- [patch] Use Métis as the sole AsterSlice host. The Windows Tools menu opens atlas registration in a separate fused preview, preserving both input panes.
+
 ### Fixed
 
 - [patch] Register atlas overlays using both images’ physical geometry and preserve block centres when transferring the coarse transform. Require overlapping, informative samples before accepting an overlay.

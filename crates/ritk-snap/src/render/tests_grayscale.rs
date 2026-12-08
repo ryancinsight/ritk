@@ -108,23 +108,3 @@ fn unsupported_voi_lut_sequence_fails_before_rendering() {
         Err(GrayscalePresentationError::UnsupportedVoiLutSequence)
     );
 }
-
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-#[test]
-fn gpu_presentation_bitfield_matches_cpu_selection() {
-    let linear = GrayscalePresentation {
-        voi_function: VoiLutFunction::Linear,
-        invert: false,
-    };
-    let exact_inverted = GrayscalePresentation {
-        voi_function: VoiLutFunction::LinearExact,
-        invert: true,
-    };
-    let sigmoid = GrayscalePresentation {
-        voi_function: VoiLutFunction::Sigmoid,
-        invert: false,
-    };
-    assert_eq!(linear.gpu_code(), 0);
-    assert_eq!(exact_inverted.gpu_code(), 5);
-    assert_eq!(sigmoid.gpu_code(), 2);
-}

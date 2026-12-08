@@ -48,7 +48,7 @@ pub(super) fn render_orthogonal_views_into(
         .into_iter()
         .zip(views.iter_mut().zip(scratch.iter_mut()))
     {
-        render_view_into(app, axis, view, scratch)?;
+        render_view_into(app, axis, view, scratch, None)?;
     }
     Ok(())
 }
@@ -93,6 +93,7 @@ pub(super) fn render_view_into(
     axis: usize,
     view: &mut RenderedView,
     scratch: &mut FrameRenderScratch,
+    reference: Option<&SnapApp>,
 ) -> Result<()> {
     let volume = app
         .loaded
@@ -100,18 +101,54 @@ pub(super) fn render_view_into(
         .ok_or_else(|| anyhow!("native viewer has no loaded RITK volume"))?;
     let (index, _) = app.axis_slice_info(axis);
     let window_level = window_level_for_app(app);
-    view.frame
-        .render_slice_into(
-            volume,
-            axis,
-            index,
-            window_level,
-            app.colormap,
-            app.invert_display,
-            scratch,
+    let orientation_volume = if let Some(reference) = reference {
+        let fixed = reference
+            .loaded
+            .as_ref()
+            .context("atlas reference volume closed")?;
+        let image = crate::render::render_fused_slice(
+            crate::render::FusedSliceParams {
+                volume: fixed,
+                axis,
+                slice: index,
+                wl: window_level_for_app(reference),
+                colormap: reference.colormap,
+            },
+            crate::render::FusedSliceParams {
+                volume,
+                axis,
+                slice: index,
+                wl: window_level,
+                colormap: app.colormap,
+            },
+            0.5,
         )
-        .context("render RITK slice into a bounded presentation frame")?;
-    let transform = if volume
+        .context("render atlas overlay")?;
+        let [width, height] = image.size;
+        let spacing = super::super::frame::slice_display_spacing(fixed.spacing, axis)?;
+        scratch.rgba = image.pixels.into_vec();
+        view.frame.replace_rgba_storage(
+            width.try_into()?,
+            height.try_into()?,
+            spacing,
+            &mut scratch.rgba,
+        )?;
+        fixed
+    } else {
+        view.frame
+            .render_slice_into(
+                volume,
+                axis,
+                index,
+                window_level,
+                app.colormap,
+                app.invert_display,
+                scratch,
+            )
+            .context("render RITK slice into a bounded presentation frame")?;
+        volume
+    };
+    let transform = if orientation_volume
         .metadata
         .as_ref()
         .and_then(|m| m.slices.first())
@@ -120,7 +157,7 @@ pub(super) fn render_view_into(
     {
         crate::ui::coordinate_system::reading_orientation(
             axis,
-            &volume.direction,
+            &orientation_volume.direction,
             app.view_transform,
         )
     } else {

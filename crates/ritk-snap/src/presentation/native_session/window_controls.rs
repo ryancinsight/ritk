@@ -46,6 +46,8 @@ pub(super) enum WindowAction {
     RepairStudy,
     #[cfg(windows)]
     RigidRegistration,
+    #[cfg(windows)]
+    AtlasRegistration,
     OpenSeriesPicker,
     LoadSelectedSeries,
     Exit,

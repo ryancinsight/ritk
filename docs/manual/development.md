@@ -3,11 +3,6 @@
 Use the [AsterSlice user guide](dicom-workflow.md) for the current Windows
 controls. This page retains the reproduction commands and capture records.
 
-The optional eframe shell does not currently paint pan offsets and loses
-movement before its drag threshold. Its [navigation work](../../backlog/RITK-SNAP-EFRAME-NAVIGATION-001.md)
-requires rendered-shape tests; session-state assertions alone do not establish
-visible movement.
-
 ## Run the reference checks
 
 The Windows regression fixtures exercise native-session rendering and the
@@ -111,8 +106,8 @@ revisions used for the current build. Historical captures retain the
 provider revisions in their own provenance files. RITK owns DICOM
 scanning, decoding, geometry and clinical presentation.
 
-The technical workflow includes the DICOM opening demonstration for the default Windows Métis
-shell and the explicit eframe compatibility shell. The code, fixtures, visual
+The technical workflow includes the DICOM opening demonstration for the Windows
+Métis shell. The code, fixtures, visual
 goldens, and rejection tests remain in RITK so a framework migration cannot
 fork medical-data semantics.
 
@@ -153,7 +148,7 @@ The same saved CT study also survives a live native resize. The initial
 three decoded planes, and the exact dimensions, digests, source revisions and
 orderly close are recorded in the [resize provenance record](images/dicom-metis-real-ct-resize.json).
 
-The detailed synthetic, native, eframe, browser, and saved-study workflows
+The detailed synthetic, native, browser, and saved-study workflows
 below explain how to reproduce and inspect each component boundary. RITK owns
 scanning, decoding, geometry, and clinical presentation; Métis owns the bounded
 host, canvas, and window lifecycle.
@@ -247,7 +242,7 @@ are in the [native MRI projection resource provenance record](images/dicom-metis
 Build from a standalone RITK checkout, then run the bounded demonstration:
 
 ```console
-cargo build --locked -p ritk-snap --features eframe-shell --example dicom_workflow
+cargo build --locked -p ritk-snap --example dicom_workflow
 python scripts/viewer.py target/debug/examples/dicom_workflow
 ```
 
@@ -427,8 +422,6 @@ In the default standalone Métis viewer on Windows, use **File → Open Study…
 and select the file-set root containing `DICOMDIR`, or select the study folder
 if it has no index. To pass an index file directly, supply its path when
 launching, for example `asterslice.exe "C:\studies\example\DICOMDIR"`.
-The separate **File → Open DICOMDIR…** command is available only in the
-optional eframe compatibility shell.
 
 An index limits discovery to its referenced image set. Missing references or
 an invalid index report an error; unreferenced subdirectories do not supply a
@@ -446,9 +439,8 @@ Older path-based sessions remain readable, but an ambiguous folder requires
 selection. See the [public API migration guide](../migration_selected_dicom.md).
 This session format does not persist the secondary comparison acquisition.
 
-Native tests exercise the RITK series selector and exact UID load path alongside
-the existing egui series-row pointer events, primary/secondary loads, failed
-replacement, and session restore with deterministic Part 10 files.
+Native tests exercise the RITK series selector, exact UID load, comparison panes,
+and failed replacement with deterministic Part 10 files.
 `ritk_io::DicomStudyCatalog` is the shared discovery boundary: each row exposes
 the series UID, instance count, description, modality, patient identifier, and
 member paths. CLI inspection accepts `--series-instance-uid <UID>` and rejects
@@ -659,36 +651,7 @@ byte-identical (`4fac3ea73e58325755c780de51c1b1504c0fc391da5c48ed2f578810ff46ddc
 The repeat count, executable digest, sample summaries and dataset identity are
 recorded in [the resource provenance record](images/dicom-metis-real-ct-resource.json).
 
-## Capture the eframe application
-
-Build the synthetic workflow example with the compatibility feature and run:
-
-```console
-cargo build --locked -p ritk-snap --features eframe-shell --bin asterslice --example dicom_workflow
-python scripts/viewer.py target/debug/examples/dicom_workflow --native-binary target/debug/asterslice
-```
-
-Use `.exe` suffixes on Windows and the shared Atlas target paths when applicable.
-The optional eframe workflow launches the real viewer with the generated study,
-saves its rendered root viewport to `scratch/viewer/window.png`, and exits. It
-then launches with a missing study and requires an explicit failure without a
-screenshot. Each of the three processes has a 60-second limit; the complete
-native workflow therefore has a maximum 180-second subprocess budget.
-
-Capture uses the normal viewer update and egui/eframe screenshot response. The
-capture wrapper keeps requesting bounded repaints while RITK's background load
-publishes, then takes the screenshot; a failed or over-deadline load returns an
-error instead of saving an empty frame. For your own local study, run the
-source-level compatibility shell:
-
-```console
-cargo run --locked -p ritk-snap --features eframe-shell -- \
-  path/to/study --eframe --capture window.png
-```
-
-The supplied study must load and the PNG must save before success is reported.
-Native window images depend on the host renderer and fonts; the exact pixel
-goldens above remain the deterministic software-rendering check.
+## Capture the Métis application
 
 ### Capture native study content
 
@@ -1141,7 +1104,7 @@ This command proves the native Métis frame path. It does not claim a browser
 WebDriver, WebGPU, or cross-engine run; those require configured browser
 drivers and remain separate RITK integration gates.
 
-The eframe viewer uses the same RITK loader and display state. Before uploading
+The historical compatibility viewer used the same RITK loader and display state. Before uploading
 the scalar volume, its GPU renderer checks both the device buffer and storage
 binding limits. A volume that cannot fit, including this 409-slice public
 series on the reference Windows adapter, is rendered by the existing CPU MIP or
@@ -2004,9 +1967,7 @@ active gesture. Physical browser-driver input and Safari's file-backed
 WebDriver read remain separate acceptance work. Browser WebGPU is selected
 through the explicit asynchronous `*_gpu` entrypoints or the workstation's
 `?renderer=webgpu` query. The recorded capability evidence
-does not imply a device is present. The native eframe volume
-upload now preflights device limits, reports pending GPU readback, and uses the
-CPU projection path when the GPU path is unsupported or fails.
+does not imply a device is present.
 When browser GPU setup rejects, the RITK gallery preserves the underlying WASM
 error text in `gallery-status`; a missing adapter or device is reported as a
 setup failure rather than an `undefined` message.
@@ -2050,8 +2011,7 @@ acceptance work. Browser WebGPU is available through the explicit asynchronous
 GPU visual or equivalence claim is made for the recorded hosted run because its
 browser reported no adapter. The generic Métis runner's `--canvas-capture screenshot
 --canvas-context webgpu` mode captures those non-2D canvases as real element
-PNGs and verifies the context without substituting a 2D readback. Native eframe GPU uploads are guarded by the same RITK device limit
-check and have a fitting-volume visual capture in the eframe workflow above.
+PNGs and verifies the context without substituting a 2D readback.
 
 ### Add a display-only scalar projection canvas
 
@@ -2163,9 +2123,7 @@ The generic Métis runner may read them as consumer assertions, but it does
 not assign them meaning.
 
 The shared RITK viewport mapper accepts finite display geometry independently
-of egui. Native eframe placement converts its coordinates at the host boundary;
-the browser canvas and viewer action path use the same RITK-owned mapping
-without importing GUI carrier types.
+of the UI host. Métis desktop and browser viewers use the same RITK-owned mapping.
 
 The browser task schedules each presentation tick with Moirai's owned
 `requestAnimationFrame` future and passes its monotonic millisecond timestamp
@@ -2176,9 +2134,8 @@ an explicit `stop_web_canvas` call: it releases provider listeners before the
 task exits so the next route generation cannot retain callbacks or stale
 pointer capture.
 
-The drop reducer consumes RITK's `DroppedInput` value rather than an eframe
-carrier. Native eframe input is converted at the host edge; browser payloads
-from Métis enter the same RITK value directly. This keeps DICOM filename, MIME,
+The drop reducer consumes RITK's `DroppedInput` value. Browser payloads from
+Métis enter through that same carrier. This keeps DICOM filename, MIME,
 Part 10 detection, byte-series assembly, and loader decisions in RITK while
 leaving Métis responsible only for bounded browser file transfer.
 
@@ -2399,9 +2356,7 @@ RGBA slices. The native session composes three such frames using the same
 window/level, colormap, orientation, and physical-spacing rules as the RITK
 viewer. The host receives one bounded framebuffer; DICOM identifiers, paths,
 codec state, geometry, and volume storage stay in RITK.
-The canonical handoff uses RITK's neutral `render_rgba` and RGBA orientation
-path; the legacy eframe slice adapter is the only path in this handoff that
-converts those pixels to `egui::ColorImage`.
+The handoff uses RITK's RGBA slice renderer and orientation path.
 
 On Windows, `run_native_viewer` loads the selected study in RITK, presents the
 three orthogonal views through Métis's native surface, routes pointer events to
@@ -2438,8 +2393,7 @@ supersession, and close cancellation.
 
 Wheel input is now reduced and applied by RITK for every host. The native
 Moirai `ModifierState` is translated into the format-neutral
-`PresentationModifiers`; the current egui producer emits the same
-`PresentationEvent::PointerWheel` shape. Ctrl/Command plus a vertical delta
+`PresentationModifiers` for `PresentationEvent::PointerWheel`. Ctrl/Command plus a vertical delta
 uses the existing zoom policy, while an unmodified vertical delta steps the
 active slice. Non-finite deltas and events outside a viewport are rejected or
 ignored before viewer state changes. Métis carries the event snapshot only; it
@@ -2464,7 +2418,7 @@ golden.
 
 ![Running native viewer with the synthetic DICOM study](images/dicom-window.png)
 
-This egui/eframe capture runs on Windows at 125% display scale, producing a
+This archived egui/eframe capture ran on Windows at 125% display scale and produced a
 1600 × 1000 root viewport. The viewer's current hanging protocol selects width
 400 and center 60, unlike the software-grid oracle's width 510 and center 235.
 Image placement preserves physical proportions in every layout. For this
@@ -2563,8 +2517,7 @@ with the reviewed manual image.
 
 See [Open a multi-frame object](#open-a-multi-frame-object) for the frame
 ordering and [Present signed grayscale data](#present-signed-grayscale-data)
-for the DICOM LINEAR/VOI checks. These workflows retain the eframe compatibility baseline while the native
-Métis path remains the default Windows shell. The saved-study browser workflow
+for the DICOM LINEAR/VOI checks. The saved-study browser workflow
 opens the public 94-file MRI, compares the three displayed anatomical planes
 with an independent rendering, and checks listener cleanup. Hosted Chromium
 also exercises WebGPU, and native Safari opens the study through the macOS

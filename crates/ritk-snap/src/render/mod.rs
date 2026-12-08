@@ -4,20 +4,13 @@
 //! pixels ready for GPU upload:
 //!
 //! - [`NamedColorMap`] — Iris-owned normalized intensity-to-RGBA mappings.
-//! - `fusion` — primary/secondary fused compare rendering (compatibility shell).
+//! - `fusion` — primary/secondary fused compare rendering.
 //! - [`grayscale`] — DICOM scalar presentation semantics.
 //! - [`slice_render`] — 2-D slice extraction and pixel-buffer assembly.
 //! - [`histogram`] — voxel intensity histogram computation SSOT.
 //! - `mip_vr` — multi-resolution image rendering.
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-pub mod buffer_pool;
-#[cfg(feature = "eframe-shell")]
 pub mod fusion;
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-pub mod gpu_mesh;
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-pub mod gpu_volume;
 pub mod grayscale;
 pub mod histogram;
 pub mod mesh_render;
@@ -27,14 +20,9 @@ pub mod reslice;
 pub mod slab;
 pub mod slice_render;
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-pub(crate) use buffer_pool::RenderBufferPool;
 /// Maximum value of a u8 pixel component as f32, used for normalizing to [0, 1].
 pub(crate) const U8_MAX_F32: f32 = 255.0;
-#[cfg(feature = "eframe-shell")]
 pub use fusion::{render_fused_slice, secondary_slice_for_primary, FusedSliceParams, FusionError};
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-pub use gpu_mesh::{GpuMeshRenderer, MeshRenderConfig, SsaoConfig};
 pub(crate) use grayscale::map_scalar_value;
 pub use grayscale::{
     GrayscalePresentation, GrayscalePresentationError, VoiLutFunction, WindowLevel,
@@ -50,8 +38,6 @@ pub(crate) use mip_vr::render_mip_axial_rgba_into;
 pub(crate) use mip_vr::render_vr_axial_rgba;
 #[cfg(any(windows, target_arch = "wasm32"))]
 pub(crate) use mip_vr::render_vr_axial_rgba_into;
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-pub use mip_vr::{render_mip_axial, render_vr_axial};
 pub use projection_kind::ProjectionKind;
 pub use reslice::{
     PatientPlaneProjection, PixelMappingError, ResliceError, ResliceInterpolation,
@@ -59,8 +45,7 @@ pub use reslice::{
 };
 pub use slab::{ProjectionPlane, ProjectionStatistic, SlabProjection, SlabProjectionError};
 pub(crate) use slice_render::FrameRenderScratch;
-#[cfg(all(not(target_arch = "wasm32"), any(feature = "eframe-shell", test)))]
-pub(crate) use slice_render::RgbaImage;
+pub use slice_render::RgbaImage;
 pub use slice_render::SliceRenderer;
 
 #[cfg(test)]

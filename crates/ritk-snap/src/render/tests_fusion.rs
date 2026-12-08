@@ -1,7 +1,6 @@
 use super::*;
 use crate::render::SliceRenderer;
 use aequitas::systems::si::quantities::{Mass, Time};
-use egui::Color32;
 use iris::color::{ColorMap, Normalized};
 use ritk_io::{literal_arraystring, DicomReadMetadata, Radioactivity};
 
@@ -151,8 +150,8 @@ fn pet_secondary_is_windowed_in_suv_units() {
     let [r, g, b] = rgb8(NamedColorMap::Hot, f32::from(expected_wl) / 255.0);
     assert_eq!(fused.size, [1, 1]);
     assert_eq!(
-        fused.pixels[0],
-        Color32::from_rgb(r, g, b),
+        fused.pixels[..4],
+        [r, g, b, 255],
         "PET fusion must preserve declared body-weight SUV"
     );
 }
@@ -193,8 +192,8 @@ fn non_pet_secondary_with_pet_fields_uses_raw_window_units() {
     let expected_wl = WindowLevel::new(3.0, 6.0).apply(f64::from(raw_bqml));
     let [r, g, b] = rgb8(NamedColorMap::Hot, f32::from(expected_wl) / 255.0);
     assert_eq!(
-        fused.pixels[0],
-        Color32::from_rgb(r, g, b),
+        fused.pixels[..4],
+        [r, g, b, 255],
         "non-PT fusion inputs must not apply SUV conversion"
     );
 }
@@ -235,9 +234,9 @@ fn rotated_anisotropic_grids_sample_by_patient_landmarks() {
     .expect("parallel grids with one frame should fuse");
 
     let expected_values = [4.0, 24.0, 2.0, 22.0, 0.0, 20.0];
-    for (pixel, value) in image.pixels.iter().zip(expected_values) {
+    for (pixel, value) in image.pixels.chunks_exact(4).zip(expected_values) {
         let [red, green, blue] = rgb8(NamedColorMap::Grayscale, f32::from(wl.apply(value)) / 255.0);
-        assert_eq!(*pixel, Color32::from_rgb(red, green, blue));
+        assert_eq!(pixel, [red, green, blue, 255]);
     }
 }
 

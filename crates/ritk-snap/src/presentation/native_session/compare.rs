@@ -15,6 +15,8 @@ pub(super) struct ComparePanel {
     pub(super) view: RenderedView,
     scratch: FrameRenderScratch,
     pub(super) series_index: Option<usize>,
+    #[cfg(windows)]
+    pub(super) atlas_fixed: Option<std::sync::Weak<Vec<f32>>>,
 }
 
 impl ComparePanel {
@@ -24,6 +26,8 @@ impl ComparePanel {
             view: empty_axial_view()?,
             scratch: FrameRenderScratch::default(),
             series_index: None,
+            #[cfg(windows)]
+            atlas_fixed: None,
         })
     }
 
@@ -46,17 +50,39 @@ impl ComparePanel {
         app.load_volume(volume, status);
         let mut view = empty_axial_view()?;
         let mut scratch = FrameRenderScratch::default();
-        render_view_into(&app, app.axis, &mut view, &mut scratch)?;
+        render_view_into(&app, app.axis, &mut view, &mut scratch, None)?;
         self.app = app;
         self.view = view;
         self.scratch = scratch;
         self.series_index = series_index;
+        #[cfg(windows)]
+        {
+            self.atlas_fixed = None;
+        }
         Ok(())
     }
 
-    pub(super) fn refresh(&mut self) -> Result<()> {
+    pub(super) fn refresh(&mut self, primary: &SnapApp) -> Result<()> {
         if self.app.loaded.is_some() {
-            render_view_into(&self.app, self.app.axis, &mut self.view, &mut self.scratch)?;
+            #[cfg(windows)]
+            let reference = primary
+                .loaded
+                .as_ref()
+                .zip(self.atlas_fixed.as_ref())
+                .filter(|(fixed, key)| key.as_ptr() == std::sync::Arc::as_ptr(&fixed.data))
+                .map(|_| primary);
+            #[cfg(not(windows))]
+            let reference = {
+                let _ = primary;
+                None
+            };
+            render_view_into(
+                &self.app,
+                self.app.axis,
+                &mut self.view,
+                &mut self.scratch,
+                reference,
+            )?;
         }
         Ok(())
     }
@@ -66,6 +92,10 @@ impl ComparePanel {
         self.view = empty_axial_view()?;
         self.scratch = FrameRenderScratch::default();
         self.series_index = None;
+        #[cfg(windows)]
+        {
+            self.atlas_fixed = None;
+        }
         Ok(())
     }
 
@@ -76,6 +106,10 @@ impl ComparePanel {
         scratch: &mut FrameRenderScratch,
         series_index: &mut Option<usize>,
     ) {
+        #[cfg(windows)]
+        {
+            self.atlas_fixed = None;
+        }
         std::mem::swap(&mut self.app, app);
         std::mem::swap(&mut self.view, view);
         std::mem::swap(&mut self.scratch, scratch);
@@ -147,20 +181,23 @@ impl NativeViewerSession {
                 &choice.modality,
                 &choice.description,
             )?;
-        } else if let Some(volume) = (if panel == 0 {
+        } else if let Some((volume, preview_label)) = (if panel == 0 {
             self.app.loaded.as_ref()
         } else {
             self.compare_panels
                 .get(panel - 1)
                 .and_then(|p| p.app.loaded.as_ref())
         })
-        .filter(|v| v.is_registration_preview())
-        {
+        .and_then(|volume| {
+            volume
+                .registration_preview_label()
+                .map(|label| (volume, label))
+        }) {
             append_series_panel_label(
                 &mut label,
                 panel + 1,
                 volume.modality.as_deref().unwrap_or("Volume"),
-                LoadedVolume::REGISTRATION_PREVIEW,
+                preview_label,
             )?;
         } else if panel == 0 && self.app.loaded.is_some() {
             write!(&mut label, "P1  |  RITK volume")

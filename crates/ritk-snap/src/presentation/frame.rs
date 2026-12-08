@@ -345,7 +345,7 @@ impl PresentationFrame {
     }
 }
 
-fn slice_display_spacing(spacing: [f64; 3], axis: usize) -> Result<PresentationSpacing> {
+pub(super) fn slice_display_spacing(spacing: [f64; 3], axis: usize) -> Result<PresentationSpacing> {
     let [dz, dy, dx] = spacing;
     let [row, column] = match axis {
         0 => [dy, dx],

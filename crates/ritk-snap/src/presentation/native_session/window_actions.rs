@@ -117,8 +117,14 @@ impl NativeViewerSession {
                 }
             },
             #[cfg(windows)]
-            WindowAction::RigidRegistration => {
-                if let Err(error) = self.start_registration() {
+            WindowAction::RigidRegistration | WindowAction::AtlasRegistration => {
+                use super::registration::RegistrationKind;
+                let kind = if action == WindowAction::RigidRegistration {
+                    RegistrationKind::Rigid
+                } else {
+                    RegistrationKind::Atlas
+                };
+                if let Err(error) = self.start_registration(kind) {
                     self.active_app_mut().status_message = format!("Registration: {error:#}");
                 }
                 Ok(true)

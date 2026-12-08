@@ -367,7 +367,7 @@ impl NativeViewerSession {
             .iter_mut()
             .take(visible_comparison_panels)
         {
-            panel.refresh()?;
+            panel.refresh(&self.app)?;
         }
         let viewport_area = self
             .window_chrome

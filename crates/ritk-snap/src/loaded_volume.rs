@@ -99,10 +99,25 @@ impl LoadedVolume {
     pub(crate) const REGISTRATION_PREVIEW: &'static str = "Rigid registration preview";
 
     #[cfg(any(windows, target_arch = "wasm32"))]
+    pub(crate) const ATLAS_PREVIEW: &'static str = "Atlas overlay preview";
+
+    #[cfg(windows)]
     pub(crate) fn is_registration_preview(&self) -> bool {
-        self.source.is_none()
-            && self.metadata.is_none()
-            && self.series_description.as_deref() == Some(Self::REGISTRATION_PREVIEW)
+        self.registration_preview_label().is_some()
+    }
+
+    #[cfg(any(windows, target_arch = "wasm32"))]
+    pub(crate) fn registration_preview_label(&self) -> Option<&'static str> {
+        if self.source.is_some() {
+            return None;
+        }
+        match self.series_description.as_deref() {
+            Some(Self::REGISTRATION_PREVIEW) if self.metadata.is_none() => {
+                Some(Self::REGISTRATION_PREVIEW)
+            }
+            Some(Self::ATLAS_PREVIEW) => Some(Self::ATLAS_PREVIEW),
+            _ => None,
+        }
     }
 
     /// Replace the active PET reconstruction and its SUV and geometry together.

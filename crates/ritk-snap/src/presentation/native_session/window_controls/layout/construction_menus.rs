@@ -104,7 +104,7 @@ pub(super) fn menu_item_count(
         }
         Menu::Tools => {
             ToolKind::all().len()
-                + usize::from(cfg!(windows))
+                + 2 * usize::from(cfg!(windows))
                 + POINTER_BUTTON_ROWS.len()
                 + usize::from(app.has_length_calibration() || app.can_calibrate_length())
         }
@@ -272,12 +272,22 @@ pub(super) fn menu_item(
                 return Ok((label, WindowAction::LengthCalibration, false));
             }
             #[cfg(windows)]
-            if index == tool_rows + usize::from(calibration_row) + POINTER_BUTTON_ROWS.len() {
-                return Ok((
-                    "Rigid registration (P2 to P1)",
-                    WindowAction::RigidRegistration,
-                    false,
-                ));
+            {
+                let offset = tool_rows + usize::from(calibration_row) + POINTER_BUTTON_ROWS.len();
+                if index == offset {
+                    return Ok((
+                        "Rigid registration (P2 to P1)",
+                        WindowAction::RigidRegistration,
+                        false,
+                    ));
+                }
+                if index == offset + 1 {
+                    return Ok((
+                        "Atlas overlay (P2 to P1)",
+                        WindowAction::AtlasRegistration,
+                        false,
+                    ));
+                }
             }
             let (label, button) = POINTER_BUTTON_ROWS
                 .get(index - tool_rows - usize::from(calibration_row))

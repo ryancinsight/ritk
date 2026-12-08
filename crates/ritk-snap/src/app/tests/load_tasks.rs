@@ -81,25 +81,6 @@ fn superseded_task_cannot_replace_newer_primary_study() {
 }
 
 #[test]
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-fn closing_study_cancels_pending_tasks_and_clears_requests() {
-    let root = tempfile::tempdir().expect("study root");
-    let files = fixtures::write_study(root.path(), "CT", fixtures::SERIES_UID, &fixtures::SAMPLES)
-        .expect("write fixture study");
-    let path = root.path().join(&files[0].0);
-    let mut app = SnapApp::default();
-    app.pending_load = Some(VolumeInput::Path(path));
-    app.process_pending_loads();
-    app.close_study();
-    app.wait_for_load_tasks();
-
-    assert!(app.loaded.is_none());
-    assert!(app.pending_load.is_none());
-    assert!(app.pending_secondary_load.is_none());
-    assert_eq!(app.status_message, "Study closed.");
-}
-
-#[test]
 fn current_task_failure_preserves_the_previous_study() {
     let root = tempfile::tempdir().expect("study root");
     let files = fixtures::write_study(root.path(), "CT", fixtures::SERIES_UID, &fixtures::SAMPLES)

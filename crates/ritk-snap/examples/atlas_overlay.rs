@@ -11,7 +11,7 @@
 //!
 //! Writes `fixed.png`, `moving.png`, `fusion.png`, and `report.json` into the
 //! output directory. Run from the workspace root, e.g.
-//! `cargo run -p ritk-snap --example atlas_overlay --features eframe-shell --
+//! `cargo run -p ritk-snap --example atlas_overlay --
 //! <test_data dir> <output dir>`.
 #![expect(
     clippy::print_stdout,
@@ -76,12 +76,8 @@ fn to_loaded_volume(data: Vec<f32>, reference: &NativeImage) -> Result<LoadedVol
     })
 }
 
-fn save_rgba(path: &Path, pixels: &egui::ColorImage) -> Result<()> {
-    let rgba: Vec<_> = pixels
-        .pixels
-        .iter()
-        .flat_map(|pixel| pixel.to_array())
-        .collect();
+fn save_rgba(path: &Path, pixels: ritk_snap::render::RgbaImage) -> Result<()> {
+    let rgba: Vec<_> = pixels.pixels.into_vec();
     let width = u32::try_from(pixels.size[0]).context("render width fits u32")?;
     let height = u32::try_from(pixels.size[1]).context("render height fits u32")?;
     image::RgbaImage::from_raw(width, height, rgba)
@@ -143,7 +139,7 @@ fn main() -> Result<()> {
         !fixed_render.pixels.is_empty(),
         "fixed slice renders pixels"
     );
-    save_rgba(&out_dir.join("fixed.png"), &fixed_render)?;
+    save_rgba(&out_dir.join("fixed.png"), fixed_render)?;
     let moving_render = SliceRenderer::render(
         &outcome.resampled,
         axis,
@@ -151,7 +147,7 @@ fn main() -> Result<()> {
         wl,
         NamedColorMap::Grayscale,
     );
-    save_rgba(&out_dir.join("moving.png"), &moving_render)?;
+    save_rgba(&out_dir.join("moving.png"), moving_render)?;
     let secondary_slice =
         secondary_slice_for_primary(&fixed_volume, axis, slice, &outcome.resampled, axis)
             .map_err(|error| anyhow::anyhow!("fused slice index: {error}"))?;
@@ -173,7 +169,7 @@ fn main() -> Result<()> {
         0.5,
     )
     .map_err(|error| anyhow::anyhow!("fused render: {error}"))?;
-    save_rgba(&out_dir.join("fusion.png"), &fused)?;
+    save_rgba(&out_dir.join("fusion.png"), fused)?;
 
     let report = serde_json::json!({
         "fixed": {"path": "ants_example/mni152.nii.gz", "shape": fixed_shape},

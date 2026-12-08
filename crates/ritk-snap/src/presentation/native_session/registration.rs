@@ -1,15 +1,23 @@
-//! Windows Tools action for rigid registration of the first two displayed series.
+//! Windows Métis registration actions for the first two displayed series.
 use super::compare::ComparePanel;
 use super::layout::{PanelGrid, WorkspaceLayout, MAX_GRID_PANELS};
 use super::NativeViewerSession;
 use crate::geometry::patient_stack::PatientStack;
 use crate::registration::{run, scalar_input};
+use crate::tools::atlas_overlay::register_secondary_to_primary;
 use crate::LoadedVolume;
 use anyhow::{ensure, Context, Result};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
+#[derive(Clone, Copy)]
+pub(super) enum RegistrationKind {
+    Rigid,
+    Atlas,
+}
+
 pub(super) struct RegistrationJob {
+    kind: RegistrationKind,
     inputs: [Weak<Vec<f32>>; 2],
     _cancel_on_drop: CancelOnDrop,
     handle: moirai::TaskHandle<Result<LoadedVolume>>,
@@ -36,7 +44,7 @@ impl NativeViewerSession {
         Some([self.app.loaded.as_ref()?, second.app.loaded.as_ref()?])
     }
 
-    pub(super) fn start_registration(&mut self) -> Result<()> {
+    pub(super) fn start_registration(&mut self, kind: RegistrationKind) -> Result<()> {
         ensure!(
             self.registration.is_none(),
             "Registration is running. Press Esc to cancel."
@@ -63,13 +71,35 @@ impl NativeViewerSession {
             })
             .is_some_and(|(a, b)| a.1 == b.1);
         let inputs = [Arc::downgrade(&fixed.data), Arc::downgrade(&moving.data)];
-        let fixed = scalar_input(fixed)?;
-        let moving = scalar_input(moving)?;
         let cancelled = Arc::new(AtomicBool::new(false));
+        let fixed_uid = fixed
+            .metadata
+            .as_ref()
+            .and_then(|meta| meta.frame_of_reference_uid);
+        let mut fixed = scalar_input(fixed)?;
+        let mut moving_input = scalar_input(moving)?;
+        // Only the original fixed frame UID is needed by the atlas fitter.
+        // Keep the worker input free of retained source slices and headers.
+        if matches!(kind, RegistrationKind::Atlas) {
+            let mut metadata = Box::<ritk_io::DicomReadMetadata>::default();
+            metadata.frame_of_reference_uid = fixed_uid;
+            fixed.metadata = Some(metadata);
+            moving_input.series_description = Some(LoadedVolume::ATLAS_PREVIEW.into());
+        }
         let worker_cancelled = Arc::clone(&cancelled);
-        let handle = moirai::global()
-            .spawn_blocking(move || run(&fixed, &moving, shared_frame, &worker_cancelled));
+        let handle = moirai::global().spawn_blocking(move || match kind {
+            RegistrationKind::Rigid => run(&fixed, &moving_input, shared_frame, &worker_cancelled),
+            RegistrationKind::Atlas => {
+                ensure!(
+                    !worker_cancelled.load(Ordering::Relaxed),
+                    "Registration cancelled."
+                );
+                let outcome = register_secondary_to_primary(&fixed, &moving_input, 8)?;
+                Ok(outcome.resampled)
+            }
+        });
         self.registration = Some(RegistrationJob {
+            kind,
             inputs,
             handle,
             _cancel_on_drop: CancelOnDrop(cancelled),
@@ -105,24 +135,38 @@ impl NativeViewerSession {
             .join()
             .context("registration worker returned no result")
             .and_then(|result| Ok(result??))
-            .and_then(|output| self.show_registration(output));
+            .and_then(|output| self.show_registration(output, job.kind, &job.inputs[0]));
         if let Err(error) = result {
             self.active_app_mut().status_message = format!("Registration failed: {error:#}");
         }
         true
     }
 
-    fn show_registration(&mut self, volume: LoadedVolume) -> Result<()> {
+    fn show_registration(
+        &mut self,
+        volume: LoadedVolume,
+        kind: RegistrationKind,
+        fixed_key: &Weak<Vec<f32>>,
+    ) -> Result<()> {
         let fixed = self.app.loaded.as_ref().context("fixed volume closed")?;
         let mut preview = ComparePanel::empty()?;
         preview.replace_volume(
             volume,
             None,
-            "Rigid registration preview. Check corresponding landmarks in all three planes.".into(),
+            match kind {
+                RegistrationKind::Rigid => "Rigid registration preview.",
+                RegistrationKind::Atlas => "Atlas overlay preview.",
+            }
+            .to_owned()
+                + " Check corresponding landmarks in all three planes.",
         )?;
         // Geometry for slice linking comes from the grid onto which the moving
         // image was resampled. The preview has no source DICOM catalog entry.
         preview.app.patient_stacks = PatientStack::displayed_planes(fixed);
+        if matches!(kind, RegistrationKind::Atlas) {
+            preview.atlas_fixed = Some(fixed_key.clone());
+            preview.app.colormap = crate::render::NamedColorMap::Hot;
+        }
         preview.app.axis = self.app.axis;
         preview
             .app
