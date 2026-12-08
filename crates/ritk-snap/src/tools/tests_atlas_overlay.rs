@@ -180,3 +180,134 @@ fn frame_of_reference_uid_is_inherited() {
         .expect("output carries a UID");
     assert_eq!(uid.as_str(), "2.25.99");
 }
+
+#[test]
+fn physical_geometry_places_landmarks_on_the_primary_grid() {
+    for (spacing, origin, direction, moving_index) in [
+        (
+            [2.0, 2.0, 2.0],
+            [0.0; 3],
+            [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+            (|z, y, x| [2 * z, 2 * y, 2 * x]) as fn(usize, usize, usize) -> [usize; 3],
+        ),
+        (
+            [1.0; 3],
+            [2.0, 3.0, 4.0],
+            [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+            |z, y, x| [z + 2, y + 3, x + 4],
+        ),
+        (
+            [1.0; 3],
+            [0.0, 0.0, 20.0],
+            [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0],
+            |z, y, x| [z, x, 20 - y],
+        ),
+        (
+            [2.0, 1.0, 1.5],
+            [3.0, 5.0, 23.0],
+            [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0],
+            |z, y, x| [2 * z + 3, (3 * x).div_ceil(2) + 5, 23 - y],
+        ),
+    ] {
+        let moving = blob_volume([36, 36, 36], [13.0, 10.0, 15.0], 6.0);
+        let mut primary = blob_volume([14, 12, 16], [0.0; 3], 1.0);
+        primary.spacing = spacing;
+        primary.origin = origin;
+        primary.direction = direction;
+        let [depth, rows, cols] = primary.shape;
+        let mut fixed_data = Vec::with_capacity(depth * rows * cols);
+        for z in 0..depth {
+            for y in 0..rows {
+                for x in 0..cols {
+                    let [mz, my, mx] = moving_index(z, y, x);
+                    fixed_data.push(moving.pixel_at(mz, my, mx));
+                }
+            }
+        }
+        primary.data = Arc::new(fixed_data);
+
+        let outcome = register_secondary_to_primary(&primary, &moving, 4)
+            .expect("known physical alignment succeeds");
+        assert!(
+            outcome.resampled.data == primary.data,
+            "geometry {spacing:?}, {origin:?}, {direction:?} did not align the sampled volume"
+        );
+        assert_eq!(outcome.resampled.spacing, spacing);
+        assert_eq!(outcome.resampled.origin, origin);
+        assert_eq!(outcome.resampled.direction, direction);
+
+        // Even x avoids ties in the anisotropic fixture. The moving grid has
+        // unit spacing and identity direction in [z, y, x] tensor order.
+        let [mz, my, mx] = moving_index(5, 7, 8);
+        let mapped = ritk_registration::classical::spatial::transform_point(
+            &[8.0, 7.0, 5.0],
+            &AffineTransform(outcome.transform),
+        );
+        for (actual, expected) in mapped.into_iter().zip([mx, my, mz]) {
+            assert!((actual - f64::from_count(expected)).abs() <= 0.5);
+        }
+    }
+}
+
+#[test]
+fn disjoint_physical_fields_cannot_produce_a_fused_overlay() {
+    let mut primary = blob_volume([16, 16, 16], [8.0; 3], 3.0);
+    let mut metadata = Box::<DicomReadMetadata>::default();
+    metadata.frame_of_reference_uid = Some(literal_arraystring::<64>("2.25.99"));
+    primary.metadata = Some(metadata);
+    let mut secondary = primary.clone();
+    secondary.origin[1] += 1000.0;
+    let error = register_secondary_to_primary(&primary, &secondary, 4)
+        .expect_err("disjoint physical fields must be rejected");
+    assert!(format!("{error:#}").contains("overlap"));
+}
+
+#[test]
+fn constant_images_cannot_produce_a_fused_overlay() {
+    let mut volume = blob_volume([16, 16, 16], [8.0; 3], 3.0);
+    volume.data = Arc::new(vec![42.0; 16 * 16 * 16]);
+    let error = register_secondary_to_primary(&volume, &volume, 4)
+        .expect_err("a constant image has no registration information");
+    assert!(format!("{error:#}").contains("intensity"));
+}
+
+#[test]
+fn coarse_affine_keeps_block_centres_when_composed_with_physical_geometry() {
+    // Rotate the coarse plane by 90 degrees, scale the slice coordinate by
+    // one half, and translate. Then apply a noncommuting physical map.
+    let coarse = AffineTransform([
+        0.0, -1.0, 0.0, 5.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.5, 2.0, 0.0, 0.0, 0.0, 1.0,
+    ]);
+    let physical = AffineTransform([
+        0.0, 2.0, 0.0, 5.0, 1.0, 0.0, 0.0, 4.0, 0.0, 0.0, 3.0, 1.0, 0.0, 0.0, 0.0, 1.0,
+    ]);
+    // Coarse [3, 2, 4] -> [3, 2, 4]. The block centre has full indices
+    // [6.5, 4.5, 8.5], and the physical map sends it to [14, 10.5, 26.5].
+    let composed = compose_refinement(&physical, &coarse);
+    let mapped =
+        ritk_registration::classical::spatial::transform_point(&[6.5, 4.5, 8.5], &composed);
+    assert_eq!(mapped, [14.0, 10.5, 26.5]);
+}
+
+#[test]
+fn invalid_volume_geometry_is_rejected() {
+    let primary = blob_volume([16, 16, 16], [8.0; 3], 3.0);
+    let mut invalid = primary.clone();
+    invalid.spacing[0] = f64::INFINITY;
+    assert!(register_secondary_to_primary(&primary, &invalid, 4).is_err());
+    invalid.spacing = primary.spacing;
+    invalid.direction.fill(0.0);
+    assert!(register_secondary_to_primary(&primary, &invalid, 4).is_err());
+    invalid.direction = primary.direction;
+    invalid.origin[1] = f64::NAN;
+    assert!(register_secondary_to_primary(&invalid, &primary, 4).is_err());
+}
+
+#[test]
+fn nearest_resample_zero_pads_nonfinite_coordinates() {
+    let image = Array3::from_shape_vec([2, 2, 2], vec![1.0; 8]).expect("valid image");
+    let mut map = AffineTransform::IDENTITY;
+    map.0[3] = f64::NAN;
+    let result = resample_nearest(&image, [2, 2, 2], &map.0).expect("valid result shape");
+    assert!(result.iter().all(|&value| value == 0.0));
+}

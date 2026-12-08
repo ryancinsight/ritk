@@ -20,7 +20,7 @@
 
 use anyhow::{ensure, Context, Result};
 use eunomia::{convert::IntegerTarget, FloatElement};
-use ritk_io::{literal_arraystring, read_image_native, DicomReadMetadata, NativeImage};
+use ritk_io::{read_image_native, NativeImage};
 use ritk_snap::render::{
     render_fused_slice, secondary_slice_for_primary, FusedSliceParams, NamedColorMap,
     SliceRenderer, WindowLevel,
@@ -48,17 +48,11 @@ fn window_from_percentiles(values: &[f32]) -> WindowLevel {
 }
 
 /// Wrap f32 voxels in `reference` geometry as a snap volume.
-fn to_loaded_volume(
-    data: Vec<f32>,
-    reference: &NativeImage,
-    frame_uid: &'static str,
-) -> Result<LoadedVolume> {
+fn to_loaded_volume(data: Vec<f32>, reference: &NativeImage) -> Result<LoadedVolume> {
     ensure!(
         data.len() == reference.shape()[0] * reference.shape()[1] * reference.shape()[2],
         "overlay voxel count matches its grid"
     );
-    let mut metadata = Box::<DicomReadMetadata>::default();
-    metadata.frame_of_reference_uid = Some(literal_arraystring::<64>(frame_uid));
     Ok(LoadedVolume {
         data: Arc::new(data),
         shape: reference.shape(),
@@ -66,7 +60,7 @@ fn to_loaded_volume(
         spacing: reference.spacing().to_array(),
         origin: reference.origin().to_array(),
         direction: reference.direction().to_row_major(),
-        metadata: Some(metadata),
+        metadata: None,
         source: None,
         modality: None,
         patient_name: None,
@@ -101,7 +95,6 @@ fn main() -> Result<()> {
     let data_dir = PathBuf::from(args.next().context("expected test_data directory")?);
     let out_dir = PathBuf::from(args.next().context("expected output directory")?);
     std::fs::create_dir_all(&out_dir)?;
-    let frame_uid = "2.25.2026112401";
 
     // 1. Unified import: the same entry point loads both NIfTI volumes.
     let fixed_native = read_image_native(data_dir.join("ants_example/mni152.nii.gz"))?;
@@ -130,8 +123,8 @@ fn main() -> Result<()> {
         .to_vec();
 
     // 2. Register the T1 onto the atlas grid (the viewer tool routine).
-    let fixed_volume = to_loaded_volume(fixed_f32.clone(), &fixed_native, frame_uid)?;
-    let moving_volume = to_loaded_volume(moving_f32, &moving_native, frame_uid)?;
+    let fixed_volume = to_loaded_volume(fixed_f32.clone(), &fixed_native)?;
+    let moving_volume = to_loaded_volume(moving_f32, &moving_native)?;
     let outcome = register_secondary_to_primary(&fixed_volume, &moving_volume, 20)
         .map_err(|error| anyhow::anyhow!("atlas overlay: {error}"))?;
     println!(

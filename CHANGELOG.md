@@ -23,6 +23,8 @@
 
 ### Fixed
 
+- [patch] Register atlas overlays using both images’ physical geometry and preserve block centres when transferring the coarse transform. Require overlapping, informative samples before accepting an overlay.
+
 - [patch] Keep all four anatomical edge labels on rotated single-row or single-column views.
 
 - [patch] Orient positioned DICOM reading panes consistently and apply manual rotation and flips to that display. The comparison cursor follows the selected patient plane in both panes.

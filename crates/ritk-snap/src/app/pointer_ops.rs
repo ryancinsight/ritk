@@ -322,7 +322,7 @@ impl SnapApp {
                                 self.loaded_secondary = Some(outcome.resampled);
                                 self.compare_fused_overlay = true;
                                 self.status_message = format!(
-                                    "Atlas overlay registered: MI {:.4} -> {:.4} ({} iterations). Compare slot replaced; reload the file to restore it.",
+                                    "Atlas overlay ready for visual alignment review. MI {:.4} -> {:.4} ({} iterations). Reload the compare file to restore it.",
                                     outcome.mi_before,
                                     outcome.mi_after,
                                     outcome.iterations
