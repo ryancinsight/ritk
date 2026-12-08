@@ -4,6 +4,32 @@ use anyhow::{bail, Context, Result};
 use ritk_dicom::dataset::{Dataset, DicomTag, PrimitiveValue, Value};
 use std::path::Path;
 
+/// A scalar or vector Frame Increment Pointer identifies time, not depth.
+pub(in crate::format::dicom) fn reject_cine_frame_axis(
+    path: &Path,
+    obj: &Dataset,
+    frames: usize,
+) -> Result<()> {
+    const FRAME_INCREMENT_POINTER: DicomTag = DicomTag::new(0x0028, 0x0009);
+    const FRAME_TIME: DicomTag = DicomTag::new(0x0018, 0x1063);
+    const FRAME_TIME_VECTOR: DicomTag = DicomTag::new(0x0018, 0x1065);
+    if frames <= 1 {
+        return Ok(());
+    }
+    let Some(pointer) = obj.get(FRAME_INCREMENT_POINTER) else {
+        return Ok(());
+    };
+    let Value::Primitive(PrimitiveValue::Tags(tags)) = pointer.value() else {
+        bail!("DICOM multiframe: invalid Frame Increment Pointer in {path:?}");
+    };
+    if tags.contains(&FRAME_TIME) || tags.contains(&FRAME_TIME_VECTOR) {
+        bail!(
+            "DICOM multiframe: Frame Increment Pointer declares temporal cine in {path:?}; this spatial volume reader cannot interpret time as depth"
+        );
+    }
+    Ok(())
+}
+
 /// Reject a multi-frame object whose frame dimension is temporal rather than
 /// spatial. The viewer's volume carrier has one spatial frame axis; accepting a
 /// temporal organization here would present time points as anatomy slices.
@@ -129,4 +155,27 @@ fn temporal_position_indices(obj: &Dataset, path: &Path) -> Result<Vec<u32>> {
         }
     }
     Ok(indices)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ritk_dicom::dataset::{DataElement, VR};
+
+    #[test]
+    fn single_frame_can_reference_frame_time_and_mixed_multi_frame_pointer_cannot() {
+        let path = Path::new("synthetic-cine.dcm");
+        let mut dataset = Dataset::new();
+        let pointer = DicomTag::new(0x0028, 0x0009);
+        let frame_time = DicomTag::new(0x0018, 0x1063);
+        let other = DicomTag::new(0x0020, 0x0032);
+        dataset.put(DataElement::new(
+            pointer,
+            VR::AT,
+            PrimitiveValue::Tags([other, frame_time].into_iter().collect()),
+        ));
+        dataset.put_value(frame_time, VR::DS, "0");
+        assert!(reject_cine_frame_axis(path, &dataset, 1).is_ok());
+        assert!(reject_cine_frame_axis(path, &dataset, 2).is_err());
+    }
 }

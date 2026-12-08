@@ -64,7 +64,7 @@ mod per_frame;
 mod pet_dimensions;
 pub use pet_dimensions::{EnhancedPetCoordinate, EnhancedPetDimension};
 mod reader;
-mod temporal;
+pub(super) mod temporal;
 mod types;
 mod writer;
 

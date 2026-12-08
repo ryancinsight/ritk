@@ -214,3 +214,56 @@ fn dicom_multiframe_rejects_declared_frame_count_mismatch() {
         "frame count mismatch must identify the decode failure: {diagnostic}"
     );
 }
+
+#[test]
+fn spatial_ingress_does_not_treat_a_cine_frame_axis_as_depth() {
+    use ritk_dicom::dataset::{DataElement, DicomFile, DicomTag, PrimitiveValue, VR};
+
+    let vector = DicomTag::new(0x0018, 0x1065);
+    let scalar = DicomTag::new(0x0018, 0x1063);
+    let slice_position = DicomTag::new(0x0020, 0x0032);
+    for color in [false, true] {
+        for (pointer, timing, refuse) in [
+            (vector, Some("0\\17"), true),
+            (vector, Some("0"), true),
+            (scalar, Some("33.333"), true),
+            (scalar, None, true),
+            (slice_position, Some("33.333"), false),
+        ] {
+            let dir = tempdir().expect("create isolated temporal fixture");
+            let (filename, _) = if color {
+                fixtures::write_color_multiframe(dir.path())
+            } else {
+                fixtures::write_multiframe(dir.path(), 2, None)
+            }
+            .expect("write a valid spatial control");
+            let path = dir.path().join(&filename);
+            let mut object = DicomFile::open(&path).expect("open spatial control");
+            object.put(DataElement::new(
+                DicomTag::new(0x0028, 0x0009),
+                VR::AT,
+                PrimitiveValue::from(pointer),
+            ));
+            if let Some(value) = timing {
+                let timing_tag = if pointer == vector { vector } else { scalar };
+                object.put_value(timing_tag, VR::DS, value);
+            }
+            object.write_to_file(&path).expect("encode frame pointer");
+            let bytes = std::fs::read(&path).expect("read modified DICOM");
+            for result in [
+                load_dicom_volume(&path),
+                load_volume_from_bytes(&filename, &bytes),
+            ] {
+                if refuse {
+                    let diagnostic = format!("{:#}", result.expect_err("not a spatial volume"));
+                    assert!(
+                        diagnostic.contains("declares temporal cine"),
+                        "{diagnostic}"
+                    );
+                } else {
+                    assert_eq!(result.expect("spatial control must load").shape[0], 2);
+                }
+            }
+        }
+    }
+}

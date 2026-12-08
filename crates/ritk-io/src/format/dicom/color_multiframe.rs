@@ -39,6 +39,7 @@ pub struct ColorMultiFrameVolume {
 }
 
 use super::color_common::{read_optional, required_string, RGB_CHANNELS};
+use super::multiframe::temporal::reject_cine_frame_axis;
 use super::multiframe::{read_multiframe_info, MultiFrameInfo};
 use super::reader::geometry::{SliceCoverage, SpacingUniformity};
 use super::reader::DicomReadBudget;
@@ -122,6 +123,7 @@ fn load_color_multiframe_flat_from_object(
     let ts_uid = obj.meta().transfer_syntax();
     let transfer_syntax = TransferSyntaxKind::from_uid(ts_uid);
     validate_rgb_multiframe(path, obj, info, ts_uid, &transfer_syntax)?;
+    reject_cine_frame_axis(path, obj, info.n_frames)?;
 
     let frame_samples = info
         .rows

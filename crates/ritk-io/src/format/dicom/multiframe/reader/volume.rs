@@ -18,7 +18,7 @@ use ritk_spatial::{Direction, Point, Spacing};
 use std::path::Path;
 
 use super::super::enhanced_pet::BodyWeightSuvVolume;
-use super::super::temporal::reject_temporal_organization;
+use super::super::temporal::{reject_cine_frame_axis, reject_temporal_organization};
 use super::frame_source::{FrameAddress, FrameSource};
 use crate::format::dicom::reader::geometry::{
     resample_frames_with_provenance, SliceCoverage, SliceProvenance, SpacingUniformity,
@@ -122,6 +122,7 @@ pub(crate) fn load_multiframe_flat_from_object(
     }
     reject_temporal_organization(path, obj)?;
     let instance = FrameSource::read(path, obj, budget)?;
+    reject_cine_frame_axis(path, obj, instance.info.n_frames)?;
     decode_spatial_frames(&[instance], budget, None)
 }
 
