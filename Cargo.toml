@@ -112,7 +112,7 @@ ritk-trx = { path = "crates/ritk-trx", version = "0.2.0" }
 # crate is published as `gaia-mesh`; the import path stays `gaia` via its
 # `[lib] name`, so no source changes.
 gaia = { package = "gaia-mesh", version = "0.8.0", default-features = false }
-gaia-cartesian = "0.1.5"
+gaia-cartesian = "0.1.6"
 criterion = { version = "0.5", features = ["html_reports"] }
 coeus-nn = { version = "0.14.0" }
 coeus-optim = { version = "0.14.0" }
