@@ -276,36 +276,62 @@ fn legacy_ultrasound_without_a_timing_pointer_does_not_fabricate_depth() {
 
     for color in [false, true] {
         let dir = tempdir().expect("create legacy ultrasound fixture directory");
-        let (filename, mut bytes) = if color {
+        let (filename, bytes) = if color {
             fixtures::write_color_multiframe(dir.path())
         } else {
             fixtures::write_multiframe(dir.path(), 2, None)
         }
         .expect("write native multiframe payload");
-        // Replace both SOP UIDs without changing encoded lengths. No Frame
-        // Increment Pointer is present, even though this legacy IOD requires it.
         let original = if color { COLOR_SC } else { SCALAR_SC };
         let offsets: Vec<_> = bytes
             .windows(original.len())
             .enumerate()
             .filter_map(|(index, value)| (value == original).then_some(index))
             .collect();
-        assert_eq!(offsets.len(), 2, "dataset and file meta must agree");
-        for index in offsets {
-            bytes[index..index + LEGACY_US.len()].copy_from_slice(LEGACY_US);
-        }
+        assert_eq!(
+            offsets.len(),
+            2,
+            "expected dataset and file-meta SOP elements"
+        );
+        let [meta_uid, dataset_uid] = [offsets[0], offsets[1]];
         let path = dir.path().join(&filename);
-        std::fs::write(&path, &bytes).expect("write legacy ultrasound object");
-        for result in [
-            load_dicom_volume(&path),
-            load_volume_from_bytes(&filename, &bytes),
+
+        for (legacy_meta, dataset_identity, expected) in [
+            (true, Some(LEGACY_US), "no supported spatial frame axis"),
+            (true, Some(original), "inconsistent Legacy US SOP Class UID"),
+            (
+                false,
+                Some(LEGACY_US),
+                "inconsistent Legacy US SOP Class UID",
+            ),
+            (true, None, "inconsistent Legacy US SOP Class UID"),
         ] {
-            let diagnostic = format!("{:#}", result.expect_err("legacy cine is not a volume"));
-            assert!(
-                diagnostic.contains("legacy ultrasound")
-                    && diagnostic.contains("no supported spatial frame axis"),
-                "{diagnostic}"
-            );
+            let mut fixture = bytes.clone();
+            if legacy_meta {
+                fixture[meta_uid..meta_uid + LEGACY_US.len()].copy_from_slice(LEGACY_US);
+            }
+            if let Some(dataset_identity) = dataset_identity {
+                fixture[dataset_uid..dataset_uid + dataset_identity.len()]
+                    .copy_from_slice(dataset_identity);
+            } else {
+                // Explicit VR UI carries an 8-byte header; this dataset
+                // element lies outside the length-counted file metadata.
+                let start = dataset_uid - 8;
+                assert_eq!(&fixture[start..start + 6], &[8, 0, 22, 0, b'U', b'I']);
+                let len = usize::from(u16::from_le_bytes([fixture[start + 6], fixture[start + 7]]));
+                fixture.drain(start..dataset_uid + len);
+            }
+            std::fs::write(&path, &fixture).expect("write legacy ultrasound object");
+            for result in [
+                load_dicom_volume(&path),
+                load_volume_from_bytes(&filename, &fixture),
+            ] {
+                let Err(error) = result else {
+                    panic!("legacy cine unexpectedly opened as a volume");
+                };
+                let diagnostic = format!("{error:#}");
+                assert!(diagnostic.contains(expected), "{diagnostic}");
+            }
         }
     }
 }
