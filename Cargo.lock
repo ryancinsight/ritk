@@ -2715,9 +2715,8 @@ dependencies = [
 
 [[package]]
 name = "gaia-cartesian"
-version = "0.1.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "23e476123e4f0dde7212b1e6e7722e4ce4776e0f51fd72324d67feed1ef4f31b"
+version = "0.1.7"
+source = "git+https://github.com/ryancinsight/gaia?rev=afba5474bb0fa4dfc6ec1971863a32508e26de49#afba5474bb0fa4dfc6ec1971863a32508e26de49"
 dependencies = [
  "aequitas",
  "eunomia",

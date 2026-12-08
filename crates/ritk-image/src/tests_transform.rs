@@ -196,6 +196,28 @@ fn physical_point_tensor_rejects_wrong_coordinate_width() {
     );
 }
 
+#[test]
+fn cartesian_batch_paths_preserve_axis_order_with_rotated_anisotropic_spacing() {
+    let image = TensorImage::<3>::from_flat(
+        vec![0.0; 8],
+        [2, 2, 2],
+        Point::new([11.0, -13.0, 17.0]),
+        Spacing::new([2.0, 4.0, 8.0]),
+        Direction::from_rows([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]]),
+    )
+    .unwrap();
+    let backend = SequentialBackend;
+    let points = Tensor::from_slice_on([1, 3], &[5.0_f32, -8.0, 21.0], &backend).unwrap();
+    let axis_ordered = image
+        .physical_points_to_continuous_indices(&points, &backend)
+        .unwrap();
+    assert_eq!(axis_ordered.as_slice(), &[2.5, 1.5, -0.5]);
+    let innermost_first = image.world_to_index_native(&points).unwrap();
+    assert_eq!(innermost_first.as_slice(), &[-0.5, 1.5, 2.5]);
+    let world = image.index_to_world_native(&innermost_first).unwrap();
+    assert_eq!(world.as_slice(), points.as_slice());
+}
+
 /// Attaching a Cartesian map must not perturb a single bit of either batch
 /// transform: `CoordinateMap::Cartesian` is the default, so this pins that
 /// the dispatch introduced no arithmetic change on the existing path.
