@@ -24,7 +24,7 @@ The page references below retain the [2021.2 manual](https://www.radiantviewer.c
 
 The [source geometry tests](../../crates/ritk-io/src/format/dicom/reader/parse/geometry_tests.rs)
 check parsed spacing through metadata extraction and Part-10 scanning. The
-[measurement admission tests](../../crates/ritk-snap/src/app/tests/measurement.rs)
+[viewer measurement admission rules](../../crates/ritk-snap/src/loaded_volume.rs)
 require complete, consistent `PixelSpacing` and qualified reconstructed geometry;
 affected planes reject missing positions, inconsistent orientation, and lateral
 shear. For images without spacing, pixel-unit measurement and manual calibration
