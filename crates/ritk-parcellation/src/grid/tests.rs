@@ -349,3 +349,25 @@ fn image_order_survives_an_oblique_direction() {
         );
     }
 }
+
+#[test]
+fn typed_sheared_grid_maps_metres_and_millimetres_to_the_same_raster() {
+    use aequitas::systems::si::{
+        quantities::Length,
+        units::{Meter, Millimeter},
+    };
+
+    let m = Length::from_unit::<Meter>;
+    let mm = Length::from_unit::<Millimeter>;
+    let grid = ParcellationGrid::try_new_typed(
+        [7, 5, 3],
+        [m(0.002), mm(3.0), mm(4.0)],
+        [mm(-2.0), m(0.005), mm(6.0)],
+        [1.0, 0.5, 0.0, 0.0, 1.0, 0.0, 0.0, 0.25, -1.0],
+    )
+    .expect("invertible reflected shear");
+    let point = grid.physical_point_of([3, 2, 1]);
+    assert_close(point.to_array(), [7.0, 11.0, 3.5], "typed voxel center");
+    assert_eq!(grid.voxel_of(&point), Some([3, 2, 1]));
+    assert!((grid.voxel_volume() - 24.0).abs() < 1e-12);
+}

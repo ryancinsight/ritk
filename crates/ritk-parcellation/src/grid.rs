@@ -28,6 +28,8 @@
 //! So the grid carries the full affine, and an axis-aligned volume is the
 //! special case where `R` is the identity rather than the only case supported.
 
+use aequitas::systems::si::{quantities::Length, units::Millimeter};
+use gaia_cartesian::{index_to_world, invert_direction, world_to_index};
 use ritk_spatial::{Direction, Point};
 use serde::{Deserialize, Serialize};
 
@@ -55,7 +57,7 @@ pub struct ParcellationGrid {
     ///
     /// Never read from a decoded document — see [`GridRepr`].
     #[serde(skip_serializing)]
-    inverse: [f64; 9],
+    inverse: [[f64; 3]; 3],
 }
 
 /// The grid as it crosses a serialisation boundary.
@@ -126,15 +128,23 @@ impl ParcellationGrid {
 
         // The full index-to-physical linear part folds spacing into the
         // direction cosines, so one inversion serves both.
-        let mut linear = [0.0_f64; 9];
-        for row in 0..3 {
-            for column in 0..3 {
-                linear[row * 3 + column] = direction[row * 3 + column] * spacing[column];
-            }
-        }
-        let inverse = invert_3x3(linear).ok_or(ParcellationError::DegenerateGrid {
+        let matrix = Direction::from_row_major(direction);
+        let linear = matrix
+            .inner()
+            .into_rows()
+            .map(|row| std::array::from_fn(|axis| row[axis] * spacing[axis]));
+        let determinant = Direction::from_rows(linear).determinant();
+        let magnitude = linear
+            .iter()
+            .flatten()
+            .fold(0.0_f64, |peak, value| peak.max(value.abs()));
+        let singular = ParcellationError::DegenerateGrid {
             reason: "the direction matrix is singular, so no physical point maps to an index",
-        })?;
+        };
+        if !determinant.is_finite() || determinant.abs() <= magnitude.powi(3) * f64::EPSILON {
+            return Err(singular);
+        }
+        let inverse = invert_direction(linear, 0.0).ok_or(singular)?;
 
         Ok(Self {
             shape,
@@ -143,6 +153,25 @@ impl ParcellationGrid {
             direction,
             inverse,
         })
+    }
+
+    /// Build a grid from typed origin and spacing in the grid's axis order.
+    ///
+    /// # Errors
+    ///
+    /// Rejects the same degenerate geometry as the raw constructor.
+    pub fn try_new_typed(
+        shape: [usize; 3],
+        spacing: [Length<f64>; 3],
+        origin: [Length<f64>; 3],
+        direction: [f64; 9],
+    ) -> Result<Self, ParcellationError> {
+        Self::new(
+            shape,
+            spacing.map(|value| value.in_unit::<Millimeter>()),
+            origin.map(|value| value.in_unit::<Millimeter>()),
+            direction,
+        )
     }
 
     /// Build a grid from geometry given in *image* axis order.
@@ -240,7 +269,7 @@ impl ParcellationGrid {
     #[must_use]
     pub fn voxel_volume(&self) -> f64 {
         let scale = self.spacing[0] * self.spacing[1] * self.spacing[2];
-        scale * determinant_3x3(self.direction).abs()
+        scale * self.direction_matrix().determinant().abs()
     }
 
     /// Continuous voxel index of a physical point.
@@ -250,16 +279,11 @@ impl ParcellationGrid {
     /// it, which is the information the caller needs to decide what to do.
     #[must_use]
     pub fn continuous_index_of(&self, point: &Point<3>) -> Option<[f64; 3]> {
-        let [px, py, pz] = point.to_array();
-        if !px.is_finite() || !py.is_finite() || !pz.is_finite() {
+        let point = point.to_array();
+        if point.iter().any(|value| !value.is_finite()) {
             return None;
         }
-        let offset = [
-            px - self.origin[0],
-            py - self.origin[1],
-            pz - self.origin[2],
-        ];
-        Some(apply_3x3(self.inverse, offset))
+        Some(world_to_index(point, self.origin, [1.0; 3], &self.inverse))
     }
 
     /// Physical position of a voxel centre.
@@ -278,17 +302,12 @@ impl ParcellationGrid {
     /// Physical position of a continuous voxel index.
     #[must_use]
     pub fn physical_point_of_continuous(&self, index: [f64; 3]) -> Point<3> {
-        let scaled = [
-            index[0] * self.spacing[0],
-            index[1] * self.spacing[1],
-            index[2] * self.spacing[2],
-        ];
-        let rotated = apply_3x3(self.direction, scaled);
-        Point::new([
-            self.origin[0] + rotated[0],
-            self.origin[1] + rotated[1],
-            self.origin[2] + rotated[2],
-        ])
+        Point::new(index_to_world(
+            index,
+            self.origin,
+            self.spacing,
+            self.direction_matrix().inner().rows(),
+        ))
     }
 
     /// Nearest in-bounds voxel index for a physical point.
@@ -370,12 +389,12 @@ impl ParcellationGrid {
             reason = "offsets are bounded by the grid extent, far below f64's exact-integer range"
         )]
         let steps = offset.map(|value| value as f64);
-        let scaled = [
-            steps[0] * self.spacing[0],
-            steps[1] * self.spacing[1],
-            steps[2] * self.spacing[2],
-        ];
-        let displacement = apply_3x3(self.direction, scaled);
+        let displacement = index_to_world(
+            steps,
+            [0.0; 3],
+            self.spacing,
+            self.direction_matrix().inner().rows(),
+        );
         displacement.iter().map(|value| value * value).sum()
     }
 
@@ -404,7 +423,7 @@ impl ParcellationGrid {
         }
         let mut bounds = [0_usize; 3];
         for (axis, bound) in bounds.iter_mut().enumerate() {
-            let row = &self.inverse[axis * 3..axis * 3 + 3];
+            let row = &self.inverse[axis];
             let row_norm = row.iter().map(|value| value * value).sum::<f64>().sqrt();
             let extent = (radius * row_norm).ceil();
             #[expect(
@@ -421,44 +440,6 @@ impl ParcellationGrid {
 
 /// Row-major 3×3 identity.
 const IDENTITY: [f64; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
-
-fn apply_3x3(matrix: [f64; 9], vector: [f64; 3]) -> [f64; 3] {
-    [
-        matrix[0] * vector[0] + matrix[1] * vector[1] + matrix[2] * vector[2],
-        matrix[3] * vector[0] + matrix[4] * vector[1] + matrix[5] * vector[2],
-        matrix[6] * vector[0] + matrix[7] * vector[1] + matrix[8] * vector[2],
-    ]
-}
-
-fn determinant_3x3(m: [f64; 9]) -> f64 {
-    m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6])
-        + m[2] * (m[3] * m[7] - m[4] * m[6])
-}
-
-/// Invert a row-major 3×3 matrix by its adjugate, or `None` when singular.
-///
-/// Singularity is judged relative to the matrix's own magnitude rather than
-/// against a fixed epsilon, so a grid expressed in metres classifies the same as
-/// the identical grid expressed in millimetres.
-fn invert_3x3(m: [f64; 9]) -> Option<[f64; 9]> {
-    let determinant = determinant_3x3(m);
-    let magnitude = m.iter().fold(0.0_f64, |peak, value| peak.max(value.abs()));
-    if !determinant.is_finite() || determinant.abs() <= magnitude.powi(3) * f64::EPSILON {
-        return None;
-    }
-    let inverse_determinant = 1.0 / determinant;
-    Some([
-        (m[4] * m[8] - m[5] * m[7]) * inverse_determinant,
-        (m[2] * m[7] - m[1] * m[8]) * inverse_determinant,
-        (m[1] * m[5] - m[2] * m[4]) * inverse_determinant,
-        (m[5] * m[6] - m[3] * m[8]) * inverse_determinant,
-        (m[0] * m[8] - m[2] * m[6]) * inverse_determinant,
-        (m[2] * m[3] - m[0] * m[5]) * inverse_determinant,
-        (m[3] * m[7] - m[4] * m[6]) * inverse_determinant,
-        (m[1] * m[6] - m[0] * m[7]) * inverse_determinant,
-        (m[0] * m[4] - m[1] * m[3]) * inverse_determinant,
-    ])
-}
 
 #[cfg(test)]
 mod tests;
