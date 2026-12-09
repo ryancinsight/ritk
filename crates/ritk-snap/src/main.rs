@@ -80,15 +80,9 @@ struct Args {
     /// Include the bounded RITK application overlay in a Métis capture.
     #[arg(long, requires = "capture")]
     capture_application: bool,
-    /// Use the Métis native host (default on Windows). Without PATH, open an
-    /// empty viewer. Choose File > Open Study or press Ctrl+O to add images.
-    #[arg(long)]
+    /// Select the Métis desktop host explicitly.
+    #[arg(long, hide = true)]
     metis_native: bool,
-    /// Use the legacy eframe compatibility shell instead of the default Métis
-    /// host on Windows.
-    #[cfg(feature = "eframe-shell")]
-    #[arg(long, conflicts_with = "metis_native")]
-    eframe: bool,
     /// Select the native Métis framebuffer layout.
     #[arg(long = "metis-native-layout", value_enum, default_value = "orthogonal")]
     native_presentation_mode: CliNativeLayout,
@@ -149,21 +143,7 @@ fn main() -> anyhow::Result<()> {
         writeln!(stdout, "{report}")?;
         return Ok(());
     }
-    #[cfg(feature = "eframe-shell")]
-    let eframe_requested = args.eframe;
-    #[cfg(not(feature = "eframe-shell"))]
-    let eframe_requested = false;
-    let metis_native = !eframe_requested && (args.metis_native || cfg!(windows));
-    if args.capture_application && !metis_native {
-        anyhow::bail!("--capture-application requires the Métis native shell");
-    }
-    if !matches!(args.native_presentation_mode, CliNativeLayout::Orthogonal) && !metis_native {
-        anyhow::bail!("native presentation layout requires the Métis native shell");
-    }
     if let Some(comparison_series_uid) = args.comparison_series_uid {
-        if !metis_native {
-            anyhow::bail!("series comparison requires the Métis native shell");
-        }
         if matches!(args.native_presentation_mode, CliNativeLayout::Responsive) {
             anyhow::bail!("series comparison currently requires a fixed native layout");
         }
@@ -173,7 +153,6 @@ fn main() -> anyhow::Result<()> {
                 initial_series_uid: args.initial_series_uid,
                 capture: args.capture,
                 capture_application: args.capture_application,
-                metis_native,
                 native_presentation_mode: args
                     .native_presentation_mode
                     .fixed_mode()
@@ -188,7 +167,6 @@ fn main() -> anyhow::Result<()> {
             initial_series_uid: args.initial_series_uid,
             capture: args.capture,
             capture_application: args.capture_application,
-            metis_native,
             native_presentation_mode: ritk_snap::NativePresentationMode::Orthogonal,
         });
     }
@@ -200,7 +178,6 @@ fn main() -> anyhow::Result<()> {
         initial_series_uid: args.initial_series_uid,
         capture: args.capture,
         capture_application: args.capture_application,
-        metis_native,
         native_presentation_mode,
     })
 }

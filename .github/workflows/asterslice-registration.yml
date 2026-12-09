@@ -9,6 +9,8 @@ on:
       - 'crates/ritk-snap/src/render/slice_render.rs'
       - 'crates/ritk-snap/src/loaded_volume.rs'
       - 'crates/ritk-snap/src/registration/**'
+      - 'crates/ritk-snap/src/tools/atlas_overlay*.rs'
+      - 'crates/ritk-snap/src/tools/tests_atlas_overlay.rs'
       - 'crates/ritk-snap/src/presentation/native_session/registration.rs'
       - 'crates/ritk-snap/src/presentation/native_session/tests/registration.rs'
       - '.github/workflows/asterslice-registration.yml'
@@ -35,7 +37,7 @@ jobs:
         run: cargo test --locked --release -p ritk-codecs --lib
       - name: Test scalar pixel import and windowing
         run: cargo test --locked --release -p ritk-snap --lib scalar_precision
-      - name: Test the Tools menu and CT/MR registration
+      - name: Test Metis Tools menu, rigid registration, and atlas overlays
         run: cargo test --locked --release -p ritk-snap --lib registration
       - name: Build AsterSlice
         run: cargo build --locked --release -p ritk-snap --bin asterslice

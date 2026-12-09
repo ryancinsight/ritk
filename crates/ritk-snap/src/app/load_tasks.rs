@@ -24,8 +24,6 @@ use anyhow::{anyhow, Result};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LoadTarget {
     Primary,
-    #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-    Secondary,
 }
 
 /// Cooperative cancellation shared with one decoding task.

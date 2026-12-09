@@ -94,7 +94,9 @@ fn closing_an_input_discards_the_pending_fit() {
     session.compare_panels[0]
         .replace(moving, 1, "moving".into())
         .expect("second series");
-    session.start_registration().expect("start fit");
+    session
+        .start_registration(super::super::registration::RegistrationKind::Rigid)
+        .expect("start fit");
     session.compare_panels[0]
         .clear()
         .expect("close moving input");
@@ -102,4 +104,67 @@ fn closing_an_input_discards_the_pending_fit() {
     assert!(session.registration.is_none());
     assert!(session.compare_panels[0].app.loaded.is_none());
     assert_eq!(session.compare_panels.len(), 1);
+}
+
+#[test]
+fn atlas_registration_from_tools_displays_fusion_without_replacing_inputs() {
+    let mut fixed = test_volume([8; 3]);
+    fixed.spacing = [2.0; 3];
+    fixed.data = Arc::new((0..512).map(|n| ((n * n + n / 7) % 31) as f32).collect());
+    let mut moving = fixed.clone();
+    moving.shape = [16; 3];
+    moving.spacing = [1.0; 3];
+    moving.data = Arc::new(
+        (0..4096)
+            .map(|i| fixed.pixel_at(i / 512, (i / 16 % 16) / 2, (i % 16) / 2))
+            .collect(),
+    );
+    let expected = fixed.data.clone();
+    let original_moving = moving.data.clone();
+    let (mut session, _dir) = session_with_volume(fixed);
+    session
+        .set_workspace_layout(WorkspaceLayout::Panels(
+            PanelGrid::new(2, 1).expect("two panels"),
+        ))
+        .expect("layout");
+    session.compare_panels[0]
+        .replace_volume(moving, None, "moving".into())
+        .expect("second volume");
+    click_control(&mut session, None, WindowAction::OpenMenu(Menu::Tools));
+    click_control(
+        &mut session,
+        Some(Menu::Tools),
+        WindowAction::AtlasRegistration,
+    );
+    let until = Instant::now() + Duration::from_secs(30);
+    while session.registration.is_some() {
+        assert!(Instant::now() < until, "atlas worker did not finish");
+        session.handle_events(&[]).expect("idle update");
+        std::thread::yield_now();
+    }
+    assert_eq!(
+        session.active_panel,
+        2,
+        "{}",
+        session.active_app().status_message
+    );
+    let preview = &session.compare_panels[1];
+    assert_eq!(
+        preview.app.loaded.as_ref().expect("atlas output").data,
+        expected
+    );
+    assert!(preview.atlas_fixed.is_some());
+    assert!(session
+        .series_panel_label(2)
+        .expect("panel label")
+        .contains("Atlas overlay"));
+    assert!(Arc::ptr_eq(
+        &session.compare_panels[0]
+            .app
+            .loaded
+            .as_ref()
+            .expect("original moving")
+            .data,
+        &original_moving,
+    ));
 }

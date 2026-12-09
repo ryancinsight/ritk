@@ -26,17 +26,6 @@ pub enum VoiLutFunction {
 }
 
 impl VoiLutFunction {
-    /// Return the compact discriminant used by the GPU presentation uniform.
-    #[cfg(not(target_arch = "wasm32"))]
-    #[cfg(feature = "eframe-shell")]
-    pub(crate) const fn gpu_code(self) -> u32 {
-        match self {
-            Self::Linear => 0,
-            Self::LinearExact => 1,
-            Self::Sigmoid => 2,
-        }
-    }
-
     fn parse(value: &str) -> Result<Self, GrayscalePresentationError> {
         let normalized = value.trim().to_ascii_uppercase();
         match normalized.as_str() {
@@ -252,13 +241,6 @@ impl GrayscalePresentation {
         } else {
             mapped
         }
-    }
-
-    /// Return the compact presentation bitfield used by the GPU uniform.
-    #[cfg(not(target_arch = "wasm32"))]
-    #[cfg(feature = "eframe-shell")]
-    pub(crate) const fn gpu_code(self) -> u32 {
-        self.voi_function.gpu_code() | if self.invert { 4 } else { 0 }
     }
 }
 

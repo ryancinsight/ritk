@@ -22,7 +22,3 @@ pub use worker::PacsWorkerHandle;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
-#[cfg(test)]
-#[path = "tests_query.rs"]
-#[cfg(feature = "eframe-shell")]
-mod tests_query;

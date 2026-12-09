@@ -10,7 +10,7 @@ use ritk_snap::render::{
     render_fused_slice, FusedSliceParams, GrayscalePresentation, NamedColorMap, SliceRenderer,
     VoiLutFunction, WindowLevel,
 };
-use ritk_snap::ui::{apply_to_image, voxel_to_lps, RotationSteps, ViewTransform};
+use ritk_snap::ui::{apply_to_rgba, voxel_to_lps, RotationSteps, ViewTransform};
 use std::path::PathBuf;
 
 #[path = "../src/dicom/loader/tests/fixtures.rs"]
@@ -83,11 +83,7 @@ fn main() -> Result<()> {
             WindowLevel::new(235.0, 510.0),
             NamedColorMap::Grayscale,
         );
-        let rgba: Vec<_> = rendered
-            .pixels
-            .iter()
-            .flat_map(|pixel| pixel.to_array())
-            .collect();
+        let rgba: Vec<_> = rendered.pixels.into_vec();
         let width = u32::try_from(rendered.size[0])?;
         let height = u32::try_from(rendered.size[1])?;
         let pixels =
@@ -129,11 +125,7 @@ fn main() -> Result<()> {
             WindowLevel::new(-10_000.0, 1.0),
             NamedColorMap::Hot,
         );
-        let rgba: Vec<_> = rendered
-            .pixels
-            .iter()
-            .flat_map(|pixel| pixel.to_array())
-            .collect();
+        let rgba: Vec<_> = rendered.pixels.into_vec();
         let width = u32::try_from(rendered.size[0])?;
         let height = u32::try_from(rendered.size[1])?;
         let pixels = image::RgbaImage::from_raw(width, height, rgba)
@@ -182,11 +174,7 @@ fn main() -> Result<()> {
         WindowLevel::new(0.0, 40.0),
         NamedColorMap::Grayscale,
     );
-    let grayscale_rgba: Vec<_> = grayscale_rendered
-        .pixels
-        .iter()
-        .flat_map(|pixel| pixel.to_array())
-        .collect();
+    let grayscale_rgba: Vec<_> = grayscale_rendered.pixels.into_vec();
     let grayscale_width = u32::try_from(grayscale_rendered.size[0])?;
     let grayscale_height = u32::try_from(grayscale_rendered.size[1])?;
     let grayscale_pixels =
@@ -218,19 +206,17 @@ fn main() -> Result<()> {
         WindowLevel::new(235.0, 510.0),
         NamedColorMap::Grayscale,
     );
-    let transformed = apply_to_image(
-        &transformed,
+    let (size, pixels) = apply_to_rgba(
+        transformed.size,
+        transformed.pixels,
         ViewTransform {
             flip_h: true,
             flip_v: false,
             rotation: RotationSteps::Ninety,
         },
-    );
-    let transformed_rgba: Vec<_> = transformed
-        .pixels
-        .iter()
-        .flat_map(|pixel| pixel.to_array())
-        .collect();
+    )?;
+    let transformed = ritk_snap::render::RgbaImage { size, pixels };
+    let transformed_rgba: Vec<_> = transformed.pixels.into_vec();
     let transformed_width = u32::try_from(transformed.size[0])?;
     let transformed_height = u32::try_from(transformed.size[1])?;
     let transformed_pixels =
@@ -294,11 +280,7 @@ fn main() -> Result<()> {
         0.5,
     )
     .map_err(|error| anyhow::anyhow!("render fused slice: {error}"))?;
-    let fused_rgba: Vec<_> = fused
-        .pixels
-        .iter()
-        .flat_map(|pixel| pixel.to_array())
-        .collect();
+    let fused_rgba: Vec<_> = fused.pixels.into_vec();
     let fused_width = u32::try_from(fused.size[0])?;
     let fused_height = u32::try_from(fused.size[1])?;
     let fused_pixels = image::RgbaImage::from_raw(fused_width, fused_height, fused_rgba)

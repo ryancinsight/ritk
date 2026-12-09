@@ -15,7 +15,6 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 default = []
-eframe-shell = ["dep:eframe", "dep:egui", "dep:rfd"]
 
 [[bin]]
 name = "asterslice"
@@ -23,11 +22,9 @@ path = "src/main.rs"
 
 [[example]]
 name = "dicom_workflow"
-required-features = ["eframe-shell"]
 
 [[example]]
 name = "atlas_overlay"
-required-features = ["eframe-shell"]
 
 [[bench]]
 name = "atlas_resample"
@@ -56,11 +53,9 @@ tracing = { workspace = true }
 thiserror = { workspace = true }
 mnemosyne = { workspace = true }
 tracing-subscriber = { workspace = true }
-eframe = { workspace = true, optional = true }
-egui = { workspace = true, optional = true }
-rfd = { workspace = true, optional = true }
 image = { workspace = true }
 gaia = { workspace = true }
+gaia-cartesian.workspace = true
 walkdir = { workspace = true }
 eunomia = { workspace = true }
 moirai = { workspace = true }
@@ -68,14 +63,6 @@ metis-core.workspace = true
 metis-platform = { workspace = true }
 metis-ui-lang = { workspace = true }
 metis-web = { workspace = true }
-
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-wgpu = { workspace = true }
-pollster = { workspace = true }
-
-# Select the native Metal backend for Apple viewer builds.
-[target.'cfg(target_vendor = "apple")'.dependencies]
-wgpu = { workspace = true, features = ["metal"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = { workspace = true }

@@ -12,10 +12,5 @@ pub enum SidebarTab {
     PetSuv,
 }
 
-#[cfg(feature = "eframe-shell")]
-mod panel;
 #[cfg(test)]
 mod tests;
-
-#[cfg(feature = "eframe-shell")]
-pub use panel::SidebarPanel;

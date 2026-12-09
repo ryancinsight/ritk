@@ -1,20 +1,15 @@
 # AsterSlice
 
 AsterSlice is the RITK medical-image viewer. The `ritk-snap` package provides
-the `asterslice` executable. On Windows the Métis host is the default desktop shell. The default
-dependency graph has no eframe, egui, or rfd dependency. Enable the optional
-`eframe-shell` feature to build the compatibility shell from the same package.
-The shell migration is described in
-[ADR 0026](../../docs/adr/0026-viewer-presentation-migration.md);
-[ADR 0061](../../docs/adr/0061-asterslice-executable.md) records the executable name.
+the `asterslice` executable. AsterSlice uses the Métis desktop host on Windows
+and the Métis browser viewer on other platforms.
 
 RITK owns DICOM opening, decoding, geometry, and medical display semantics.
 The `presentation` module exposes a validated format-neutral RGBA frame for a
 Métis host and translates native input into format-neutral events; the host
 does not parse DICOM or retain viewer state.
 The Métis-facing path renders through RITK's neutral RGBA carrier and applies
-orientation before the host boundary; `egui::ColorImage` remains only the
-legacy eframe slice adapter.
+orientation before passing RGBA pixels to the host.
 Each `PresentationFrame` also carries a validated `PresentationSpacing` value,
 so native placement and browser aspect semantics consume one axis-ordered
 geometry value while Metis remains format-neutral.
@@ -62,18 +57,6 @@ fallback:
 cargo run --locked -p ritk-snap -- path/to/study \
   --series-instance-uid 2.25.20260905001 --metis-native
 ```
-
-To capture the rendered eframe compatibility window and exit, enable the
-optional shell and select it explicitly:
-
-```console
-cargo run --locked -p ritk-snap --features eframe-shell -- \
-  path/to/study --eframe --capture window.png
-```
-
-The eframe shell uses a `1280x800` logical-point viewport. Physical PNG
-dimensions remain display-scale dependent and belong in the capture
-provenance.
 
 For a mixed folder, keep `--series-instance-uid` on the same command so the
 capture waits for that selected RITK acquisition to load. A supplied study must
@@ -129,10 +112,10 @@ node and drag it immediately.
 The [Windows shortcuts](../../docs/manual/dicom-workflow.md#windows-tool-shortcuts)
 list the current measurement and drawing keys.
 
-On Windows the same command works without `--metis-native`; the flag remains an
-explicit spelling for scripts and existing workflows. The `asterslice` binary
-selects the compatibility shell with `--eframe` when built with the
-`eframe-shell` feature.
+On Windows the Métis desktop host is the default. With distinct fixed and
+moving volumes in P1 and P2, choose **Tools → Atlas overlay (P2 to P1)** to
+open a fused registration preview in a separate pane. Compare corresponding
+landmarks in all three anatomical planes.
 
 The Métis session owns the HWND, bounded event wait, framebuffer presentation,
 resize/minimize and terminal cleanup. RITK owns DICOM opening, decoded volume
@@ -301,7 +284,7 @@ load/frame state, axis, slice bounds and pixel dimensions without patient
 identifiers, DICOM metadata or pixels.
 
 The direct canvas migration slice uses the same host and byte handoff without
-starting eframe. It renders one selected RITK slice through the borrowed Métis
+starting a desktop window. It renders one selected RITK slice through the borrowed Métis
 canvas seam:
 
 ```javascript

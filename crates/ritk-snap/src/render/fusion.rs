@@ -12,11 +12,10 @@
 //! The renderer uses this convex combination after each source has been
 //! windowed and colour-mapped.
 
-use egui::ColorImage;
 use iris::color::{ColorMap, Normalized};
 
 use crate::dicom::pet::ClassicPetDisplay;
-use crate::render::{GrayscalePresentation, NamedColorMap, WindowLevel};
+use crate::render::{GrayscalePresentation, NamedColorMap, RgbaImage, WindowLevel};
 use crate::LoadedVolume;
 
 mod errors;
@@ -61,7 +60,7 @@ pub fn render_fused_slice(
     primary: FusedSliceParams<'_>,
     secondary: FusedSliceParams<'_>,
     secondary_alpha: f32,
-) -> Result<ColorImage, FusionError> {
+) -> Result<RgbaImage, FusionError> {
     if !secondary_alpha.is_finite() {
         return Err(FusionError::InvalidBlendWeight);
     }
@@ -113,7 +112,7 @@ pub fn render_fused_slice(
 
     let alpha = secondary_alpha.clamp(0.0, 1.0);
     let inverse_alpha = 1.0 - alpha;
-    let mut rgb = vec![0_u8; width * height * 3];
+    let mut rgba = vec![255_u8; width * height * 4];
 
     let primary_values = DisplayValueTransform::for_volume(primary.volume);
     let secondary_values = DisplayValueTransform::for_volume(secondary.volume);
@@ -156,9 +155,9 @@ pub fn render_fused_slice(
                     ))
                     .to_rgba8()
             });
-            let out_idx = (row * width + col) * 3;
+            let out_idx = (row * width + col) * 4;
             for channel in 0..3 {
-                rgb[out_idx + channel] = if s.is_some() {
+                rgba[out_idx + channel] = if s.is_some() {
                     (inverse_alpha * f32::from(p_rgb[channel]) + alpha * f32::from(s_rgb[channel]))
                         .round() as u8
                 } else {
@@ -168,7 +167,7 @@ pub fn render_fused_slice(
         }
     }
 
-    Ok(ColorImage::from_rgb([width, height], &rgb))
+    Ok(RgbaImage::new([width, height], rgba))
 }
 
 /// Map the centre of a primary slice into the secondary slice index.
