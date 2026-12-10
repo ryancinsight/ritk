@@ -32,9 +32,12 @@
 //! θ = arccos(clamp(cos θ, −1, 1))  [degrees]
 //! ```
 //!
-//! Physical spacing is not required: the angle between pixel-space
-//! direction vectors is invariant under uniform scaling. Returns 0.0
-//! when either ray has zero length (degenerate input).
+//! The angle is invariant only under *uniform* scaling, so rays are scaled
+//! by the `[row_mm, col_mm]` pixel spacing first
+//! ([`live_angle_deg_with_spacing`]); coronal/sagittal slices and
+//! non-square pixels are anisotropic. This matches the committed angle
+//! (`Annotation::compute_angle_with_spacing`). Returns 0.0 when either ray
+//! has zero length (degenerate input).
 
 /// Compute the live Euclidean distance in mm between two image-space points.
 ///
@@ -55,7 +58,10 @@ pub fn live_length_mm(p1: [f32; 2], p2: [f32; 2], spacing: [f32; 2]) -> f32 {
 }
 
 /// Compute the live angle in degrees at `vertex` between rays `vertex→p1`
-/// and `vertex→p3`.
+/// and `vertex→p3`, in pixel space (isotropic spacing).
+///
+/// Equivalent to [`live_angle_deg_with_spacing`] with spacing `[1, 1]`; use
+/// that function whenever the row and column spacing may differ.
 ///
 /// # Arguments
 /// - `p1`:     `[row, col]` of the first endpoint (start of first ray).
@@ -67,8 +73,27 @@ pub fn live_length_mm(p1: [f32; 2], p2: [f32; 2], spacing: [f32; 2]) -> f32 {
 /// Returns 0.0 when either `p1 == vertex` or `p3 == vertex` (degenerate ray).
 #[inline]
 pub fn live_angle_deg(p1: [f32; 2], vertex: [f32; 2], p3: [f32; 2]) -> f32 {
-    let v1 = [p1[0] - vertex[0], p1[1] - vertex[1]];
-    let v3 = [p3[0] - vertex[0], p3[1] - vertex[1]];
+    live_angle_deg_with_spacing(p1, vertex, p3, [1.0, 1.0])
+}
+
+/// Compute the live physical angle in degrees at `vertex` between rays
+/// `vertex→p1` and `vertex→p3`, with rays scaled by `spacing =
+/// [row_mm_per_px, col_mm_per_px]` before the dot product (#1254).
+#[inline]
+pub fn live_angle_deg_with_spacing(
+    p1: [f32; 2],
+    vertex: [f32; 2],
+    p3: [f32; 2],
+    spacing: [f32; 2],
+) -> f32 {
+    let v1 = [
+        (p1[0] - vertex[0]) * spacing[0],
+        (p1[1] - vertex[1]) * spacing[1],
+    ];
+    let v3 = [
+        (p3[0] - vertex[0]) * spacing[0],
+        (p3[1] - vertex[1]) * spacing[1],
+    ];
     let len1 = (v1[0] * v1[0] + v1[1] * v1[1]).sqrt();
     let len3 = (v3[0] * v3[0] + v3[1] * v3[1]).sqrt();
     if len1 < f32::EPSILON || len3 < f32::EPSILON {
