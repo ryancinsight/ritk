@@ -92,8 +92,8 @@ pub enum DerivativeOrder {
 
 // ── Filter struct ─────────────────────────────────────────────────────────────
 
-/// Recursive Gaussian filter using a 3rd-order Young–van Vliet IIR
-/// approximation.
+/// Recursive Gaussian filter using the Deriche 4th-order IIR
+/// approximation (ITK `RecursiveGaussianImageFilter`).
 ///
 /// Applies a separable recursive Gaussian (or its first/second derivative)
 /// along each spatial dimension of a 3-D image, respecting physical spacing.

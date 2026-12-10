@@ -101,15 +101,32 @@ impl PercentileFilter {
             return Ok(Cow::Borrowed(image));
         }
 
-        // Map continuous percentile p ∈ [0, 100] to a discrete rank index
-        // k ∈ [0, |B|). Standard floor((p/100) · (|B| - 1)) matches
-        // scipy.ndimage.percentile_filter and ITK's percentile terminology.
-        let n = self.se.len();
-        let raw = ((self.percentile / 100.0) * ((n - 1) as f32)).floor() as usize;
-        let rank_idx = raw.min(n - 1);
+        let rank_idx = percentile_rank(self.percentile, self.se.len());
 
         let (vals, shape) = extract_vec(image)?;
         let result = neighborhood_rank_3d(&vals, shape, rank_idx, self.se.offsets());
         Ok(Cow::Owned(rebuild(result, shape, image)))
     }
+}
+
+/// Map a percentile `p ∈ [0, 100]` to a rank index `k ∈ [0, n)` over a
+/// neighbourhood of `n ≥ 1` samples.
+///
+/// Uses the `scipy.ndimage.percentile_filter` rule
+/// (`scipy/ndimage/_filters.py`, `_rank_filter`):
+/// `k = int(n · p / 100)` evaluated in `f64`, with `p = 100` mapped to
+/// `n − 1`. The result is additionally clamped to `n − 1`. For `p = 50` this
+/// is index `n / 2`, the same element [`crate::MedianFilter`] selects (the
+/// upper median when `n` is even).
+#[inline]
+pub(crate) fn percentile_rank(percentile: f32, n: usize) -> usize {
+    debug_assert!(n > 0, "percentile_rank: empty neighbourhood");
+    let last = n.saturating_sub(1);
+    let p = f64::from(percentile);
+    if p >= 100.0 {
+        return last;
+    }
+    // p ∈ [0, 100) is validated by the caller, so n·p/100 ∈ [0, n).
+    let k = (n as f64 * p / 100.0) as usize;
+    k.min(last)
 }

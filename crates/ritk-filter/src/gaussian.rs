@@ -240,6 +240,43 @@ pub(crate) fn gaussian_smooth_native_flat(
     data
 }
 
+/// Separable sampled-Gaussian smoothing of a flat z-major volume with
+/// **replicate** (ZeroFluxNeumann) boundaries.
+///
+/// Same per-axis kernels as [`gaussian_smooth_native_flat`] (so interior voxels
+/// are identical), but out-of-range taps read the nearest edge voxel instead
+/// of `0`, so a constant field is preserved exactly up to the border. Used by
+/// [`CannyEdgeDetector`](crate::edge::CannyEdgeDetector), whose ITK
+/// counterpart smooths with a ZeroFluxNeumann boundary; zero padding would
+/// create an artificial intensity ramp (and hence spurious edges) on every
+/// face of a bright volume.
+pub(crate) fn gaussian_smooth_replicate_flat(
+    vals: &[f32],
+    dims: [usize; 3],
+    sigmas: [f64; 3],
+    spacing: [f64; 3],
+    max_kernel_width: usize,
+) -> Vec<f32> {
+    let mut data = vals.to_vec();
+    for d in 0..3 {
+        if sigmas[d] <= 1e-6 || dims[d] <= 1 {
+            continue;
+        }
+        let kernel = axis_kernel(sigmas[d], spacing[d], max_kernel_width);
+        data = convolve_axis_3d(&data, dims, d, &kernel, AxisBoundary::Replicate);
+    }
+    data
+}
+
+/// Out-of-range tap handling for [`convolve_axis_3d`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AxisBoundary {
+    /// Out-of-range taps contribute `0` (Coeus `conv1d` zero padding).
+    Zero,
+    /// Out-of-range taps read the nearest in-range voxel (ZeroFluxNeumann).
+    Replicate,
+}
+
 /// Convolve a flat C-order `[nz, ny, nx]` volume along `dim` with `kernel`,
 /// using zero (constant-0) boundary padding.
 ///
@@ -254,6 +291,18 @@ pub(crate) fn convolve_zero_pad_3d(
     dims: [usize; 3],
     dim: usize,
     kernel: &[f32],
+) -> Vec<f32> {
+    convolve_axis_3d(data, dims, dim, kernel, AxisBoundary::Zero)
+}
+
+/// Correlate a flat C-order `[nz, ny, nx]` volume along `dim` with `kernel`
+/// (`out[p] = Σ_k in[p − r + k] · kernel[k]`, `r = len/2`) under `boundary`.
+fn convolve_axis_3d(
+    data: &[f32],
+    dims: [usize; 3],
+    dim: usize,
+    kernel: &[f32],
+    boundary: AxisBoundary,
 ) -> Vec<f32> {
     let [nz, ny, nx] = dims;
     let n = nz * ny * nx;
@@ -278,6 +327,9 @@ pub(crate) fn convolve_zero_pad_3d(
         for (k, &w) in kernel.iter().enumerate() {
             let sp = p + k as isize - r;
             if sp >= 0 && sp < len_i {
+                acc += data[(base + sp * stride_i) as usize] * w;
+            } else if boundary == AxisBoundary::Replicate {
+                let sp = sp.clamp(0, len_i - 1);
                 acc += data[(base + sp * stride_i) as usize] * w;
             }
         }

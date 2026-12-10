@@ -226,3 +226,37 @@ fn native_uniform_input_is_exact_identity() {
     assert_eq!(output.spacing(), input.spacing());
     assert_eq!(output.direction(), input.direction());
 }
+
+/// Regression (#1239): the default must match ITK/SimpleITK `UnsharpMask`,
+/// whose `Clamp = on` clamps to the `f32` output-type range (±FLT_MAX), so the
+/// edge overshoot/undershoot survives. On a 0/100 step with σ = 1, amount 0.5
+/// the ITK result peaks near 115 and dips near −15.
+#[test]
+fn default_keeps_edge_overshoot_like_itk() {
+    assert_eq!(UnsharpMaskFilter::default().clamp, ClampPolicy::default());
+    assert_eq!(UnsharpMaskFilter::default().clamp, ClampPolicy::NoClamp);
+
+    let mut vals = vec![0.0_f32; 64];
+    for v in &mut vals[32..] {
+        *v = 100.0;
+    }
+    let img = make_image(vals, 1, 1, 64);
+    let out = image_vals(
+        &UnsharpMaskFilter::default()
+            .apply::<B>(&img)
+            .expect("apply"),
+    );
+    let max = out.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let min = out.iter().copied().fold(f32::INFINITY, f32::min);
+    assert!(max > 110.0, "default must keep overshoot, max = {max}");
+    assert!(min < -10.0, "default must keep undershoot, min = {min}");
+
+    // The input-range clamp stays available as an explicit opt-in.
+    let clamped = image_vals(
+        &UnsharpMaskFilter::default()
+            .with_clamp(ClampPolicy::ClampToInputRange)
+            .apply::<B>(&img)
+            .expect("apply"),
+    );
+    assert!(clamped.iter().all(|&v| (0.0..=100.0).contains(&v)));
+}
