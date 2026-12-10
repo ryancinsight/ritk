@@ -43,8 +43,10 @@
 //! grid
 //! (`pixdim[1]=sx=spacing[2]`, `pixdim[2]=sy=spacing[1]`, `pixdim[3]=sz=spacing[0]`).
 //! The core `origin` is already a world-space `[x, y, z]` point and is written
-//! to the `originator` field as five little-endian `i16` values encoding voxel
-//! coordinates `(round(ox/sx), round(oy/sy), round(oz/sz), 0, 0)`.
+//! to the `originator` field as five little-endian `i16` values holding the
+//! SPM 1-based voxel coordinate of world zero,
+//! `(round(-ox/sx) + 1, round(-oy/sy) + 1, round(-oz/sz) + 1, 0, 0)`. An origin
+//! that would encode as all zeros (unset) is refused.
 
 use anyhow::{Context, Result};
 use coeus_core::{ComputeBackend, CpuAddressableStorage};
@@ -292,7 +294,8 @@ mod tests {
             &path,
             [1, 1, 1],
             &Spacing::new([1.0; 3]),
-            &Point::new([0.0, f64::from(i16::MAX) + 1.0, 0.0]),
+            // originator = round(-y / 1) + 1 = i16::MAX + 1.
+            &Point::new([0.0, -f64::from(i16::MAX), 0.0]),
             &[1.0],
         )
         .expect_err("origin outside the header voxel range must be rejected");
