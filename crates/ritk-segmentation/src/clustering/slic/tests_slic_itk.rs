@@ -192,42 +192,96 @@ fn f(a: &[i32]) -> Vec<f32> {
 #[test]
 fn core_2d_matches_sitk() {
     assert_eq!(
-        slic_itk_impl(&f(&IMG2D), &[12, 12], &[4, 4], 10.0, 10, false, false),
+        slic_itk_impl(
+            &f(&IMG2D),
+            &[12, 12],
+            &[4, 4],
+            &[1.0; 2],
+            10.0,
+            10,
+            false,
+            false
+        ),
         f(&CORE2D)
     );
 }
 #[test]
 fn full_2d_matches_sitk() {
     assert_eq!(
-        slic_itk_impl(&f(&IMG2D), &[12, 12], &[4, 4], 10.0, 10, true, true),
+        slic_itk_impl(
+            &f(&IMG2D),
+            &[12, 12],
+            &[4, 4],
+            &[1.0; 2],
+            10.0,
+            10,
+            true,
+            true
+        ),
         f(&FULL2D)
     );
 }
 #[test]
 fn core_3d_matches_sitk() {
     assert_eq!(
-        slic_itk_impl(&f(&IMG3D), &[6, 9, 9], &[3, 3, 3], 10.0, 5, false, false),
+        slic_itk_impl(
+            &f(&IMG3D),
+            &[6, 9, 9],
+            &[3, 3, 3],
+            &[1.0; 3],
+            10.0,
+            5,
+            false,
+            false
+        ),
         f(&CORE3D)
     );
 }
 #[test]
 fn full_3d_matches_sitk() {
     assert_eq!(
-        slic_itk_impl(&f(&IMG3D), &[6, 9, 9], &[3, 3, 3], 10.0, 5, true, true),
+        slic_itk_impl(
+            &f(&IMG3D),
+            &[6, 9, 9],
+            &[3, 3, 3],
+            &[1.0; 3],
+            10.0,
+            5,
+            true,
+            true
+        ),
         f(&FULL3D)
     );
 }
 #[test]
 fn core_3d_non_even_matches_sitk() {
     assert_eq!(
-        slic_itk_impl(&f(&IMGNE), &[6, 8, 8], &[3, 3, 3], 10.0, 5, false, false),
+        slic_itk_impl(
+            &f(&IMGNE),
+            &[6, 8, 8],
+            &[3, 3, 3],
+            &[1.0; 3],
+            10.0,
+            5,
+            false,
+            false
+        ),
         f(&CORENE)
     );
 }
 #[test]
 fn full_3d_non_even_matches_sitk() {
     assert_eq!(
-        slic_itk_impl(&f(&IMGNE), &[6, 8, 8], &[3, 3, 3], 10.0, 5, true, true),
+        slic_itk_impl(
+            &f(&IMGNE),
+            &[6, 8, 8],
+            &[3, 3, 3],
+            &[1.0; 3],
+            10.0,
+            5,
+            true,
+            true
+        ),
         f(&FULLNE)
     );
 }
@@ -240,7 +294,9 @@ fn filter_native_legacy_and_sitk_outputs_are_exact() {
         values,
         [1, 12, 12],
         Point::new([2.0, 3.0, 5.0]),
-        Spacing::new([0.5, 1.0, 2.0]),
+        // Isotropic in-plane spacing: the perturbation gradient is rescaled
+        // uniformly, so labels match the unit-spacing sitk fixture.
+        Spacing::new([0.5, 2.0, 2.0]),
         Direction::identity(),
         &SequentialBackend,
     )
@@ -273,7 +329,7 @@ fn filter_native_legacy_and_sitk_outputs_are_exact() {
             .expect("invariant: contiguous host storage")
     );
     assert_eq!(*native_output.origin(), Point::new([2.0, 3.0, 5.0]));
-    assert_eq!(*native_output.spacing(), Spacing::new([0.5, 1.0, 2.0]));
+    assert_eq!(*native_output.spacing(), Spacing::new([0.5, 2.0, 2.0]));
     assert_eq!(*native_output.direction(), Direction::identity());
 }
 
@@ -385,6 +441,7 @@ fn itk_slic_policies_and_accessors_route_exactly() {
             &values,
             &[12, 12],
             &[4, 4],
+            &[1.0; 2],
             10.0,
             10,
             perturbation == InitializationPerturbation::Enabled,
@@ -416,5 +473,81 @@ fn itk_slic_extreme_representable_weight_keeps_exact_labels() {
             .data_slice()
             .expect("invariant: contiguous host storage"),
         &[0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 3.0, 3.0, 2.0, 2.0, 3.0, 3.0]
+    );
+}
+
+/// Regression for #1214: the centre-perturbation gradient divides each
+/// central difference by `2·spacing_d`, as ITK's `ThreadedPerturbClusters`
+/// does. Expected indices come from an independent NumPy port of that rule.
+#[test]
+fn perturbation_gradient_uses_voxel_spacing() {
+    #[rustfmt::skip]
+    let image: [f32; 25] = [
+        7.0, 2.0, 7.0, 6.0, 2.0,
+        3.0, 8.0, 8.0, 6.0, 0.0,
+        6.0, 2.0, 8.0, 9.0, 4.0,
+        9.0, 7.0, 3.0, 8.0, 3.0,
+        1.0, 5.0, 8.0, 6.0, 3.0,
+    ];
+    let shape = [5usize, 5];
+    let center = [2i64, 2];
+    assert_eq!(
+        super::lowest_gradient_index(&image, &shape, &[1.0, 1.0], &center),
+        vec![3, 2]
+    );
+    // Isotropic spacing only rescales the norm: same argmin.
+    assert_eq!(
+        super::lowest_gradient_index(&image, &shape, &[2.0, 2.0], &center),
+        vec![3, 2]
+    );
+    // Anisotropic spacing reweights the axes and moves the argmin.
+    assert_eq!(
+        super::lowest_gradient_index(&image, &shape, &[4.0, 1.0], &center),
+        vec![3, 3]
+    );
+}
+
+/// Regression for #1214: `ItkSlicFilter` forwards the image spacing to the
+/// perturbation step.
+#[test]
+fn itk_slic_filter_forwards_image_spacing() {
+    let (nz, ny, nx) = (6usize, 9usize, 9usize);
+    let values: Vec<f32> = (0..nz * ny * nx)
+        .map(|i| ((i * 7919) % 97) as f32)
+        .collect();
+    let tensor = ritk_image::tensor::Tensor::<f32, B>::from_slice([nz, ny, nx], &values)
+        .expect("test tensor is valid");
+    let spacing = [3.0, 1.0, 1.0];
+    let image = NativeImage::new(
+        tensor,
+        Point::new([0.0; 3]),
+        Spacing::new(spacing),
+        Direction::identity(),
+    )
+    .expect("fixture tensor has the declared rank");
+    let config = ItkSlicConfig::new(3)
+        .expect("infallible: validated precondition")
+        .with_maximum_iterations(5)
+        .expect("infallible: validated precondition")
+        .with_initialization_perturbation(InitializationPerturbation::Enabled)
+        .with_connectivity(ConnectivityEnforcement::Disabled);
+    let actual = ItkSlicFilter::new(config)
+        .apply(&image)
+        .expect("infallible: validated precondition");
+    let expected = slic_itk_impl(
+        &values,
+        &[nz, ny, nx],
+        &[3, 3, 3],
+        &spacing,
+        10.0,
+        5,
+        true,
+        false,
+    );
+    assert_eq!(
+        actual
+            .data_slice()
+            .expect("invariant: contiguous host storage"),
+        expected
     );
 }

@@ -58,6 +58,9 @@ struct Center {
 /// ITK-convention SLIC core over a flat row-major `f32` buffer.
 ///
 /// `super_grid` holds the per-axis grid step `g_d` (length `shape.len()`);
+/// `spacing` holds the per-axis voxel spacing `s_d` (same axis order as
+/// `shape`), used only by the perturbation gradient
+/// `J_d = (I[p+e_d] − I[p−e_d]) / (2·s_d)` as in ITK `ThreadedPerturbClusters`;
 /// `proximity_weight` is ITK's `m_SpatialProximityWeight`. `perturbation` moves
 /// each initial centre to the lowest-gradient voxel in its 3^D neighbourhood
 /// (ITK `initializationPerturbation`, applied only when every `g_d ≥ 3`);
@@ -69,11 +72,13 @@ pub(crate) fn slic_itk_impl(
     data: &[f32],
     shape: &[usize],
     super_grid: &[usize],
+    spacing: &[f64],
     proximity_weight: f64,
     max_iterations: usize,
     perturbation: bool,
     enforce_connectivity: bool,
 ) -> Vec<f32> {
+    debug_assert_eq!(spacing.len(), shape.len(), "one spacing per axis");
     let ndim = shape.len();
     let n: usize = shape.iter().product();
     if n == 0 || ndim == 0 {
@@ -134,61 +139,9 @@ pub(crate) fn slic_itk_impl(
     // in its 3^D neighbourhood (central differences, ZeroFluxNeumann edge clamp).
     // ITK gates this on every super-grid factor being ≥ 3.
     if perturbation && g.iter().all(|&gd| gd >= 3) {
-        let clamp_get = |p: &[i64]| -> f64 {
-            let mut q = vec![0usize; ndim];
-            for d in 0..ndim {
-                q[d] = p[d].clamp(0, shape[d] as i64 - 1) as usize;
-            }
-            data[flat(&q)] as f64
-        };
-        let mut nb = vec![0i64; ndim];
-        let mut p = vec![0i64; ndim];
         for c in centers.iter_mut() {
             let center: Vec<i64> = (0..ndim).map(|d| round_half_up(c.pos[d])).collect();
-            let mut min_g = f64::MAX;
-            let mut min_idx: Vec<i64> = center.clone();
-            // Odometer over the 3^D offset cube {-1,0,1}^D.
-            let mut off = vec![-1i64; ndim];
-            loop {
-                let mut in_bounds = true;
-                for d in 0..ndim {
-                    nb[d] = center[d] + off[d];
-                    if nb[d] < 0 || nb[d] >= shape[d] as i64 {
-                        in_bounds = false;
-                    }
-                }
-                if in_bounds {
-                    let mut gnorm = 0.0;
-                    for d in 0..ndim {
-                        p.copy_from_slice(&nb);
-                        p[d] = nb[d] + 1;
-                        let fwd = clamp_get(&p);
-                        p[d] = nb[d] - 1;
-                        let bwd = clamp_get(&p);
-                        let gr = (fwd - bwd) / 2.0;
-                        gnorm += gr * gr;
-                    }
-                    if gnorm < min_g {
-                        min_g = gnorm;
-                        min_idx.copy_from_slice(&nb);
-                    }
-                }
-                let mut d = ndim;
-                let carry = loop {
-                    if d == 0 {
-                        break true;
-                    }
-                    d -= 1;
-                    off[d] += 1;
-                    if off[d] <= 1 {
-                        break false;
-                    }
-                    off[d] = -1;
-                };
-                if carry {
-                    break;
-                }
-            }
+            let min_idx = lowest_gradient_index(data, shape, spacing, &center);
             let mi: Vec<usize> = min_idx.iter().map(|&v| v as usize).collect();
             c.intensity = data[flat(&mi)] as f64;
             c.pos
@@ -443,6 +396,81 @@ fn enforce_slic_connectivity(
             prev_label = labels[fi];
         }
     }
+}
+
+/// ITK `ThreadedPerturbClusters`: the voxel of the 3^D cube around `center`
+/// (clipped to the image) with the smallest squared gradient magnitude
+/// `Σ_d ((I[p+e_d] − I[p−e_d]) / (2·s_d))²`, using a ZeroFluxNeumann edge clamp
+/// and strict `<` in raster order (the first minimum wins).
+pub(crate) fn lowest_gradient_index(
+    data: &[f32],
+    shape: &[usize],
+    spacing: &[f64],
+    center: &[i64],
+) -> Vec<i64> {
+    let ndim = shape.len();
+    let flat = |idx: &[usize]| -> usize {
+        let mut f = 0usize;
+        for d in 0..ndim {
+            f = f * shape[d] + idx[d];
+        }
+        f
+    };
+    let clamp_get = |p: &[i64]| -> f64 {
+        let mut q = vec![0usize; ndim];
+        for d in 0..ndim {
+            q[d] = p[d].clamp(0, shape[d] as i64 - 1) as usize;
+        }
+        data[flat(&q)] as f64
+    };
+    let mut nb = vec![0i64; ndim];
+    let mut p = vec![0i64; ndim];
+    let mut min_g = f64::MAX;
+    let mut min_idx: Vec<i64> = center.to_vec();
+    // Odometer over the 3^D offset cube {-1,0,1}^D.
+    let mut off = vec![-1i64; ndim];
+    loop {
+        let mut in_bounds = true;
+        for d in 0..ndim {
+            nb[d] = center[d] + off[d];
+            if nb[d] < 0 || nb[d] >= shape[d] as i64 {
+                in_bounds = false;
+            }
+        }
+        if in_bounds {
+            let mut gnorm = 0.0;
+            for d in 0..ndim {
+                p.copy_from_slice(&nb);
+                p[d] = nb[d] + 1;
+                let fwd = clamp_get(&p);
+                p[d] = nb[d] - 1;
+                let bwd = clamp_get(&p);
+                // ITK: `J[i] /= 2.0 * spacing[i]` (#1214).
+                let gr = (fwd - bwd) / (2.0 * spacing[d]);
+                gnorm += gr * gr;
+            }
+            if gnorm < min_g {
+                min_g = gnorm;
+                min_idx.copy_from_slice(&nb);
+            }
+        }
+        let mut d = ndim;
+        let carry = loop {
+            if d == 0 {
+                break true;
+            }
+            d -= 1;
+            off[d] += 1;
+            if off[d] <= 1 {
+                break false;
+            }
+            off[d] = -1;
+        };
+        if carry {
+            break;
+        }
+    }
+    min_idx
 }
 
 #[cfg(test)]
