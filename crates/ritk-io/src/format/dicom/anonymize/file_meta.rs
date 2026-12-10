@@ -16,7 +16,7 @@
 
 use super::verify::VerifyIssue;
 use crate::format::dicom::identity::uid_is_valid;
-use ritk_dicom::dataset::{Dataset, DicomFile, DicomTag};
+use ritk_dicom::dataset::{Dataset, DicomFile, DicomTag, IMPLEMENTATION_CLASS_UID};
 
 const SOP_INSTANCE_UID: DicomTag = DicomTag::new(0x0008, 0x0018);
 
@@ -61,6 +61,20 @@ pub(super) fn remove_origin(object: &mut DicomFile) {
         meta.receiving_application_entity_title = None;
         meta.private_information_creator_uid = None;
         meta.private_information = None;
+    });
+}
+
+/// Replace the source's Implementation Class UID (0002,0012) and
+/// Implementation Version Name (0002,0013) with ritk's own.
+///
+/// Those elements name the application that wrote the source file — source
+/// provenance of exactly the kind the rest of this group is stripped of —
+/// so a de-identified object does not carry them. ritk's own identifiers
+/// are its file-meta defaults: the class UID constant and no version name.
+pub(super) fn replace_implementation_identifiers(object: &mut DicomFile) {
+    object.update_meta(|meta| {
+        meta.implementation_class_uid = IMPLEMENTATION_CLASS_UID.to_owned();
+        meta.implementation_version_name = None;
     });
 }
 
