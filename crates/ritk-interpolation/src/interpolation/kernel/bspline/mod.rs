@@ -56,10 +56,12 @@ pub(crate) fn cubic_bspline(x: f32) -> f32 {
 /// When [`BoundsPolicy::Extend`] (the default), support taps outside the volume
 /// use whole-sample **mirror** boundary conditions — matching ITK's B-spline
 /// interpolator and the mirror boundary used by the coefficient prefilter.
-/// When [`BoundsPolicy::ZeroPad`], query coordinates outside the valid voxel
-/// range `[0, dim-1]` return `0.0` immediately and out-of-bounds support taps
-/// contribute zero, matching [`crate::LinearInterpolator`] and
-/// [`crate::NearestNeighborInterpolator`] in zero-pad mode.
+/// When [`BoundsPolicy::ZeroPad`], query coordinates outside the voxel
+/// footprint `[-0.5, dim - 0.5)` on any axis return `0.0` immediately — the
+/// same window as [`crate::LinearInterpolator`],
+/// [`crate::NearestNeighborInterpolator`] and the fused out-of-bounds mask, and
+/// ITK's `IsInsideBuffer`. In-bounds queries still mirror their support taps,
+/// so they match `Extend` mode exactly.
 #[derive(Debug, Clone, Copy)]
 pub struct BSplineInterpolator {
     /// Boundary handling policy. Default: `Extend`.
