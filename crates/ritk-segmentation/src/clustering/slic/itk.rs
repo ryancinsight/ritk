@@ -476,3 +476,7 @@ pub(crate) fn lowest_gradient_index(
 #[cfg(test)]
 #[path = "tests_slic_itk.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tests_slic_itk_spacing.rs"]
+mod tests_spacing;
