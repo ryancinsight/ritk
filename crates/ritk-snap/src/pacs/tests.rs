@@ -299,6 +299,10 @@ fn test_build_series_query_includes_all_return_keys() {
     assert!(has_key(0x0008, 0x0021), "SeriesDate (0008,0021) return key");
     assert!(has_key(0x0008, 0x0031), "SeriesTime (0008,0031) return key");
     assert!(
+        !has_key(0x0008, 0x0050),
+        "study-level AccessionNumber (0008,0050) must not be a SERIES-level key (#1251)"
+    );
+    assert!(
         has_key(0x0008, 0x0050),
         "AccessionNumber (0008,0050) return key"
     );
@@ -358,37 +362,58 @@ fn test_build_study_query_contains_patient_name_wildcard() {
     );
 }
 
-/// When modality is empty, the query must include a Modality key (0008,0060)
-/// with value `""` (request all modalities — DICOM matching semantics).
+/// When modality is empty, the query must include a ModalitiesInStudy key
+/// (0008,0061) with value `""` (request all modalities — DICOM matching
+/// semantics), and no series-level Modality (0008,0060) key (#1251).
 #[test]
 fn test_build_study_query_empty_modality_uses_empty_key() {
     let q = FindResultRow::build_study_query("*", "", "", "");
     let modality_key = q
         .keys
         .iter()
-        .find(|(group, element, _)| *group == 0x0008 && *element == 0x0060)
+        .find(|(group, element, _)| *group == 0x0008 && *element == 0x0061)
         .map(|(_, _, v)| v.as_str());
     assert_eq!(
         modality_key,
         Some(""),
-        "empty modality must produce Modality key (0008,0060) with empty value"
+        "empty modality must produce ModalitiesInStudy key (0008,0061) with empty value"
+    );
+    assert!(
+        !q.keys.iter().any(|(g, e, _)| *g == 0x0008 && *e == 0x0060),
+        "series-level Modality (0008,0060) is not a STUDY-level key"
     );
 }
 
-/// When modality is "CT", the Modality key (0008,0060) must carry "CT".
+/// When modality is "CT", the ModalitiesInStudy key (0008,0061) must carry "CT".
 #[test]
 fn test_build_study_query_ct_modality_uses_ct_filter() {
     let q = FindResultRow::build_study_query("*", "CT", "", "");
     let modality_key = q
         .keys
         .iter()
-        .find(|(group, element, _)| *group == 0x0008 && *element == 0x0060)
+        .find(|(group, element, _)| *group == 0x0008 && *element == 0x0061)
         .map(|(_, _, v)| v.as_str());
     assert_eq!(
         modality_key,
         Some("CT"),
-        "Modality key (0008,0060) must equal 'CT' when filtering by CT"
+        "ModalitiesInStudy key (0008,0061) must equal 'CT' when filtering by CT"
     );
+}
+
+/// Study rows decode ModalitiesInStudy (0008,0061), multi-valued, and fall
+/// back to (0008,0060) only when an SCP answers with the series-level tag.
+#[test]
+fn test_find_result_row_reads_modalities_in_study() {
+    let bytes = encode_ivr_le_tag(0x0008, 0x0061, b"CT\\PT");
+    let row = FindResultRow::from_raw_bytes(&bytes);
+    assert_eq!(row.modality, "CT\\PT");
+
+    let mut both = encode_ivr_le_tag(0x0008, 0x0061, b"MR");
+    both.extend_from_slice(&encode_ivr_le_tag(0x0008, 0x0060, b"SR"));
+    assert_eq!(FindResultRow::from_raw_bytes(&both).modality, "MR");
+
+    let legacy = encode_ivr_le_tag(0x0008, 0x0060, b"US");
+    assert_eq!(FindResultRow::from_raw_bytes(&legacy).modality, "US");
 }
 
 // ── QueryState transitions ────────────────────────────────────────────────────
