@@ -230,10 +230,19 @@ pub(crate) fn write_multiframe(
 
 /// Write a two-frame, interleaved unsigned RGB Part 10 object.
 pub(crate) fn write_color_multiframe(root: &Path) -> Result<(String, Vec<u8>)> {
+    write_color_frames(root, 2)
+}
+
+pub(crate) fn write_color_frames(root: &Path, frames: usize) -> Result<(String, Vec<u8>)> {
+    let sop = if frames == 1 {
+        "1.2.840.10008.5.1.4.1.1.7"
+    } else {
+        "1.2.840.10008.5.1.4.1.1.7.4"
+    };
     std::fs::create_dir_all(root).context("create synthetic RGB multiframe directory")?;
     let mut model = DicomObjectModel::new();
     for (group, element, vr, value) in [
-        (0x0008, 0x0016, "UI", "1.2.840.10008.5.1.4.1.1.7.4"),
+        (0x0008, 0x0016, "UI", sop),
         (0x0008, 0x0018, "UI", "2.25.20260905003.1"),
         (0x0008, 0x0060, "CS", "OT"),
         (0x0008, 0x0064, "CS", "WSD"),
@@ -251,11 +260,13 @@ pub(crate) fn write_color_multiframe(root: &Path) -> Result<(String, Vec<u8>)> {
             value,
         ));
     }
-    model.insert(DicomObjectNode::text(
-        DicomTag::new(0x0028, 0x0008),
-        "IS",
-        COLOR_MULTIFRAME_SHAPE[0].to_string(),
-    ));
+    if frames > 1 {
+        model.insert(DicomObjectNode::text(
+            DicomTag::new(0x0028, 0x0008),
+            "IS",
+            frames.to_string(),
+        ));
+    }
     for (element, value) in [
         (0x0002, 3_u16),
         (0x0006, 0_u16),
@@ -275,7 +286,7 @@ pub(crate) fn write_color_multiframe(root: &Path) -> Result<(String, Vec<u8>)> {
     model.insert(DicomObjectNode::bytes(
         DicomTag::new(0x7FE0, 0x0010),
         "OB",
-        COLOR_MULTIFRAME_RAW.to_vec(),
+        COLOR_MULTIFRAME_RAW[..frames * 12].to_vec(),
     ));
 
     let filename = "rgb-multiframe.dcm".to_owned();
