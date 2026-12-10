@@ -6,13 +6,16 @@
 //! # Supported header subset
 //! - `format ascii 1.0` and `format binary_little_endian 1.0`
 //!   (big-endian returns `Err`)
-//! - `element vertex N` with scalar properties (not list)
-//! - `element face M` with `property list <count_type> <index_type> vertex_indices`
+//! - Any elements and properties (scalar or list) in any order. The body is
+//!   walked element by element in header order; vertex `x y z` (and optional
+//!   `nx ny nz`) and the face `vertex_indices`/`vertex_index` list are kept,
+//!   and every other property or element (colours, texture coordinates,
+//!   `edge`, `material`, …) is consumed by its declared size and skipped.
 //! - Property types: `char` `uchar` `short` `ushort` `int` `uint` `float` `double`
 //!   and their sized aliases (`int8` … `float64`).
 //! - `comment` and `obj_info` lines: skipped.
 
-use super::types::{PlyFormat, PlyHeader, PlyType};
+use super::types::{PlyElement, PlyFormat, PlyHeader, PlyPropKind, PlyProperty, PlyType};
 use crate::domain::vtk_data_object::{AttributeArray, VtkPolyData};
 use anyhow::{bail, Context, Result};
 use consus_io::bounded_capacity;
@@ -76,20 +79,7 @@ fn parse_header(text: &str) -> Result<PlyHeader> {
     }
 
     let mut format = PlyFormat::Ascii;
-    let mut vertex_count = 0usize;
-    let mut face_count = 0usize;
-    let mut vertex_props: Vec<(String, PlyType)> = Vec::new();
-    let mut face_count_type = PlyType::Uchar;
-    let mut face_index_type = PlyType::Int;
-
-    #[derive(PartialEq)]
-    enum Cur {
-        None,
-        Vertex,
-        Face,
-        Other,
-    }
-    let mut cur = Cur::None;
+    let mut elements: Vec<PlyElement> = Vec::new();
 
     for line in lines {
         let line = line.trim();
@@ -97,10 +87,6 @@ fn parse_header(text: &str) -> Result<PlyHeader> {
             continue;
         }
         let toks: Vec<&str> = line.split_whitespace().collect();
-        if toks.is_empty() {
-            continue;
-        }
-
         match toks[0] {
             "format" if toks.len() >= 2 => {
                 format = match toks[1] {
@@ -114,49 +100,69 @@ fn parse_header(text: &str) -> Result<PlyHeader> {
                 let count: usize = toks[2]
                     .parse()
                     .with_context(|| format!("bad element count '{}'", toks[2]))?;
-                cur = match toks[1] {
-                    "vertex" => {
-                        vertex_count = count;
-                        Cur::Vertex
-                    }
-                    "face" => {
-                        face_count = count;
-                        Cur::Face
-                    }
-                    _ => Cur::Other,
-                };
+                elements.push(PlyElement {
+                    name: toks[1].to_string(),
+                    count,
+                    props: Vec::new(),
+                });
             }
-            "property" => match cur {
-                Cur::Vertex if toks.len() >= 3 && toks[1] != "list" => {
-                    vertex_props.push((toks[2].to_string(), PlyType::from_str(toks[1])?));
-                }
-                Cur::Face if toks.len() >= 5 && toks[1] == "list" => {
-                    face_count_type = PlyType::from_str(toks[2])?;
-                    face_index_type = PlyType::from_str(toks[3])?;
-                }
-                _ => {} // skip list-on-vertex and other unknowns
-            },
+            "property" => {
+                let element = elements
+                    .last_mut()
+                    .with_context(|| format!("PLY property before any element: '{line}'"))?;
+                let prop = if toks.get(1) == Some(&"list") {
+                    if toks.len() < 5 {
+                        bail!("malformed PLY list property: '{line}'");
+                    }
+                    let count = PlyType::from_str(toks[2])?;
+                    if !count.is_integer() {
+                        bail!("PLY list count type must be an integer: '{line}'");
+                    }
+                    PlyProperty {
+                        name: toks[4].to_string(),
+                        kind: PlyPropKind::List {
+                            count,
+                            item: PlyType::from_str(toks[3])?,
+                        },
+                    }
+                } else {
+                    if toks.len() < 3 {
+                        bail!("malformed PLY property: '{line}'");
+                    }
+                    PlyProperty {
+                        name: toks[2].to_string(),
+                        kind: PlyPropKind::Scalar(PlyType::from_str(toks[1])?),
+                    }
+                };
+                element.props.push(prop);
+            }
             "end_header" => break,
             _ => {}
         }
     }
 
-    if vertex_count > 0 {
-        let has_xyz = ["x", "y", "z"]
-            .iter()
-            .all(|n| vertex_props.iter().any(|(p, _)| p == n));
-        if !has_xyz {
-            bail!("PLY vertex element is missing x, y, or z property");
-        }
+    let missing_xyz = |e: &&PlyElement| {
+        e.name == "vertex" && e.count > 0 && ["x", "y", "z"].iter().any(|n| e.scalar(n).is_none())
+    };
+    if elements.iter().any(|e| missing_xyz(&e)) {
+        bail!("PLY vertex element is missing x, y, or z property");
+    }
+    if elements
+        .iter()
+        .any(|e| e.name == "face" && e.count > 0 && face_index_prop(e).is_none())
+    {
+        bail!("PLY face element has no 'vertex_indices' (or 'vertex_index') list property");
     }
 
-    Ok(PlyHeader {
-        format,
-        vertex_count,
-        face_count,
-        vertex_props,
-        face_count_type,
-        face_index_type,
+    Ok(PlyHeader { format, elements })
+}
+
+/// Index of the face connectivity list (`vertex_indices`, or `vertex_index`
+/// as written by some exporters).
+fn face_index_prop(face: &PlyElement) -> Option<usize> {
+    face.props.iter().position(|p| {
+        matches!(p.kind, PlyPropKind::List { .. })
+            && (p.name == "vertex_indices" || p.name == "vertex_index")
     })
 }
 
