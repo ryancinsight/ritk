@@ -372,3 +372,50 @@ fn invalid_volume_geometry_is_rejected() {
     invalid.origin[1] = f64::NAN;
     assert!(register_secondary_to_primary(&invalid, &primary, 4).is_err());
 }
+
+#[test]
+fn registered_landmark_reaches_the_metis_presentation_pixels() -> Result<()> {
+    use crate::presentation::PresentationFrame;
+    use crate::render::{NamedColorMap, WindowLevel};
+
+    let [depth, rows, cols] = [14, 12, 16];
+    let mut moving = blob_volume([36, 36, 36], [13.0, 10.0, 15.0], 6.0);
+    // Every other sample is below the display threshold. The non-symmetric
+    // landmark is at moving [13, 17, 16], not where voxel identity puts it.
+    let mut samples: Vec<_> = moving.data.iter().map(|&value| value.min(100.0)).collect();
+    samples[(13 * 36 + 17) * 36 + 16] = 255.0;
+    moving.data = Arc::new(samples);
+    let mut fixed = blob_volume([depth, rows, cols], [0.0; 3], 1.0);
+    fixed.spacing = [2.0, 1.0, 1.5];
+    fixed.origin = [3.0, 5.0, 23.0];
+    fixed.direction = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0];
+    fixed.data = Arc::new(
+        (0..depth)
+            .flat_map(|z| (0..rows).flat_map(move |y| (0..cols).map(move |x| [z, y, x])))
+            .map(|[z, y, x]| moving.pixel_at(2 * z + 3, (3 * x).div_ceil(2) + 5, 23 - y))
+            .collect(),
+    );
+
+    let window = WindowLevel::new(180.0, 1.0);
+    let unregistered =
+        PresentationFrame::from_slice(&moving, 0, 5, window, NamedColorMap::Grayscale)?;
+    assert!(unregistered
+        .rgba()
+        .chunks_exact(4)
+        .all(|pixel| pixel == [0, 0, 0, 255]));
+
+    let registered = register_secondary_to_primary(&fixed, &moving, 4)?;
+    let frame = PresentationFrame::from_slice(
+        &registered.resampled,
+        0,
+        5,
+        window,
+        NamedColorMap::Grayscale,
+    )?;
+    let mut expected = [0, 0, 0, 255].repeat(rows * cols);
+    let landmark = 4 * (7 * cols + 8);
+    expected[landmark..landmark + 4].fill(255);
+    assert_eq!([frame.width(), frame.height()], [16, 12]);
+    assert_eq!(frame.rgba(), expected);
+    Ok(())
+}
