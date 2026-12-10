@@ -116,6 +116,11 @@ pub fn build_atlas(
                 i, shape, first_shape
             )));
         }
+        super::ensure_same_grid(
+            &format!("subject[{i}]"),
+            &subjects[0].borrow(py).inner,
+            &subj.borrow(py).inner,
+        )?;
         subject_vecs.push(vals);
     }
 
