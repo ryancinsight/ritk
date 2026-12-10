@@ -313,3 +313,24 @@ def test_the_submodule_is_importable_and_exported():
 
     assert imported is connectome
     assert "connectome" in ritk.__all__
+
+
+def test_from_image_shares_the_image_geometry():
+    """An axis-aligned Image runs its first array axis along physical z."""
+    labels = np.zeros((4, 1, 2), dtype=np.uint32)
+    labels[3, 0, 0] = 7
+    image = ritk.Image(
+        labels.astype(np.float32), spacing=(2.0, 1.0, 1.0), origin=(10.0, 20.0, 30.0)
+    )
+
+    parcellation = connectome.Parcellation.from_image(labels, image)
+
+    # Image origin is reported as (oz, oy, ox); voxel z=3 sits at z = 10 + 3 * 2.
+    assert parcellation.label_at((30.0, 20.0, 16.0)) == 7
+    assert parcellation.shape == [4, 1, 2]
+
+
+def test_from_image_rejects_a_label_array_of_another_shape():
+    image = ritk.Image(np.zeros((4, 1, 2), dtype=np.float32))
+    with pytest.raises(ValueError):
+        connectome.Parcellation.from_image(np.ones((2, 1, 4), dtype=np.uint32), image)
