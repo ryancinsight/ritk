@@ -32,7 +32,8 @@ use tracing::info;
 /// Build a region connectome from streamlines and a parcellation.
 #[derive(clap::Args, Debug)]
 pub struct ConnectomeArgs {
-    /// Streamlines in the parcellation's physical frame (`.tck` or `.trk`).
+    /// Streamlines at the parcellation's physical position, stored in the
+    /// world RAS millimetres `.tck` and `.trk` define (`.tck` or `.trk`).
     #[arg(long)]
     pub tractogram: PathBuf,
 
@@ -250,7 +251,7 @@ fn read_parcellation(path: &Path) -> Result<Parcellation> {
         .with_context(|| format!("interpreting {} as a parcellation", path.display()))
 }
 
-/// Read streamlines from a `.tck` or `.trk` file.
+/// Read streamlines from a `.tck` or `.trk` file into RITK's LPS frame.
 fn read_streamlines(path: &Path) -> Result<Vec<Polyline<f64>>> {
     let extension = path
         .extension()
@@ -266,17 +267,36 @@ fn read_streamlines(path: &Path) -> Result<Vec<Polyline<f64>>> {
     let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
     let mut reader = BufReader::new(file);
 
-    match extension.as_str() {
-        "tck" => Ok(ritk_tck::TckTractogram::read(&mut reader)
-            .with_context(|| format!("reading {}", path.display()))?
-            .streamlines),
-        "trk" => Ok(ritk_trk::TrkTractogram::read(&mut reader)
-            .with_context(|| format!("reading {}", path.display()))?
-            .streamlines),
+    let world = match extension.as_str() {
+        "tck" => {
+            ritk_tck::TckTractogram::read(&mut reader)
+                .with_context(|| format!("reading {}", path.display()))?
+                .streamlines
+        }
+        "trk" => {
+            ritk_trk::TrkTractogram::read(&mut reader)
+                .with_context(|| format!("reading {}", path.display()))?
+                .streamlines
+        }
         other => anyhow::bail!(
             "cannot read a connectome from a .{other} tractogram: expected .tck or .trk"
         ),
-    }
+    };
+
+    // Both formats hold world RAS millimetres; the parcellation is looked up
+    // in RITK's LPS physical frame.
+    world
+        .into_iter()
+        .map(|streamline| {
+            let points = streamline
+                .points()
+                .iter()
+                // RAS -> LPS negates x and y, the inverse of `super::lps_to_ras`.
+                .map(|p| leto::geometry::Point3::new(-p.x, -p.y, p.z))
+                .collect();
+            Polyline::new(points).context("mapping a streamline from RAS to LPS")
+        })
+        .collect()
 }
 
 fn write_json(path: &Path, contents: &str) -> Result<()> {

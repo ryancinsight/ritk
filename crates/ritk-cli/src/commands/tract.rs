@@ -84,7 +84,8 @@ pub struct DtiArgs {
     ///
     /// The format follows the extension: `.tck` (MRtrix), `.trk` (TrackVis /
     /// DSI Studio) or `.trx`, which is a directory rather than a file. All
-    /// three carry the streamlines in the reference image's physical frame.
+    /// three carry the streamlines at the reference image's physical position,
+    /// in the world RAS millimetres those formats define.
     #[arg(long)]
     pub output: PathBuf,
 
@@ -313,21 +314,35 @@ fn write_tracks(
         .map_points(|index| reference.continuous_index_to_physical_point(index))
         .context("mapping streamlines into the image's physical frame")?;
 
+    // All three formats store world RAS millimetres; RITK geometry is LPS.
+    let world = physical
+        .map_points(lps_to_ras)
+        .context("mapping streamlines into world RAS")?;
+
     match format {
         TrackFormat::Tck => write_to_file(path, |writer| {
-            physical.to_tck().write(writer).map_err(anyhow::Error::from)
+            world.to_tck().write(writer).map_err(anyhow::Error::from)
         }),
         TrackFormat::Trk => write_to_file(path, |writer| {
-            trk(&physical, reference)
+            trk(&world, reference)
                 .write(writer)
                 .map_err(anyhow::Error::from)
         }),
         // .trx is a directory of arrays, not a single stream.
-        TrackFormat::Trx => physical
-            .to_trx()
-            .write_dir(path)
-            .map_err(anyhow::Error::from),
+        TrackFormat::Trx => world.to_trx().write_dir(path).map_err(anyhow::Error::from),
     }
+}
+
+/// Map a RITK physical (LPS) point to world RAS millimetres.
+///
+/// `.tck` stores scanner RAS and TRX stores RASMM "like TCK", while RITK
+/// geometry is LPS; the two frames differ by the sign of x and y. The map is
+/// its own inverse, so it also takes a point read from either format back to
+/// RITK's frame. `.trk` takes RAS points too; its header affine is the
+/// voxel-to-RAS map of the reference, built by [`trk`].
+fn lps_to_ras(point: &ritk_spatial::Point<3>) -> ritk_spatial::Point<3> {
+    let [x, y, z] = point.to_array();
+    ritk_spatial::Point::new([-x, -y, z])
 }
 
 /// Create `path` and hand a buffered writer to `emit`.
@@ -357,7 +372,8 @@ fn write_to_file(path: &Path, emit: impl FnOnce(&mut BufWriter<File>) -> Result<
 /// negated. Leaving the identity affine that `to_trk` alone would write yields
 /// a file that loads and displays in the wrong place.
 ///
-/// `ritk_trk` applies the inverse of this affine to every point on write and
+/// `tracks` must already be in world RAS. `ritk_trk` applies the inverse of
+/// this affine to every point on write and
 /// stores the result as TrackVis voxmm, `(index + 0.5) * voxel_size`, so a
 /// reader (ritk, nibabel, DIPY, TrackVis) recovers the physical coordinates by
 /// undoing both.
