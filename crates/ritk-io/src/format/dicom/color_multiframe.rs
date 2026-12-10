@@ -38,7 +38,9 @@ pub struct ColorMultiFrameVolume {
     pub direction: Direction<3>,
 }
 
-use super::color_common::{read_optional, required_string, RGB_CHANNELS};
+use super::color_common::{
+    planar_configuration_describes_layout, read_optional, required_string, RGB_CHANNELS,
+};
 use super::multiframe::temporal::{legacy_us_spatial_identity, reject_cine_frame_axis};
 use super::multiframe::{read_multiframe_info, MultiFrameInfo};
 use super::reader::geometry::{SliceCoverage, SpacingUniformity};
@@ -249,7 +251,9 @@ fn validate_rgb_multiframe(
     }
     let planar_configuration =
         read_optional::<u16>(obj, DicomTag::new(0x0028, 0x0006)).unwrap_or(0);
-    if planar_configuration != 0 {
+    // Codec streams decode to interleaved samples whatever the header says
+    // (#1310); only native layouts need PlanarConfiguration=0 here.
+    if planar_configuration != 0 && planar_configuration_describes_layout(transfer_syntax) {
         bail!(
             "DICOM RGB color multiframe loader supports only interleaved PlanarConfiguration=0; {:?} declares {}",
             path,

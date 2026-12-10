@@ -14,6 +14,20 @@ pub(super) fn sample_precision(obj: &Dataset) -> Result<u16> {
 
 pub(super) const RGB_CHANNELS: usize = 3;
 
+/// Whether PlanarConfiguration (0028,0006) describes the decoded sample
+/// layout for `transfer_syntax`.
+///
+/// It does for native (non-encapsulated) pixel data and for encapsulated
+/// native frames. It does not for codecs that reorganise sample components in
+/// the bit stream (RLE, JPEG, JPEG-LS, JPEG 2000, JPEG XL): their decoders
+/// always return interleaved samples, and PS3.3 C.7.6.3.1.3 says the value
+/// is not meaningful there (RLE explicitly permits 1, PS3.5 Table 8.2.2-1).
+pub(super) fn planar_configuration_describes_layout(
+    transfer_syntax: &ritk_dicom::TransferSyntaxKind,
+) -> bool {
+    !transfer_syntax.is_encapsulated() || transfer_syntax.has_native_frame_layout()
+}
+
 pub(super) fn read_required_unsigned(obj: &Dataset, tag: DicomTag, name: &str) -> Result<u16> {
     let attribute = obj.element(tag).with_context(|| {
         format!(
@@ -130,5 +144,30 @@ mod tests {
                 .expect("valid BitsStored must decode"),
             12
         );
+    }
+
+    /// #1310: PlanarConfiguration constrains only native layouts; codec
+    /// streams (RLE, JPEG, JPEG-LS, J2K) decode to interleaved samples.
+    #[test]
+    fn planar_configuration_is_meaningful_only_for_native_layouts() {
+        use ritk_dicom::TransferSyntaxKind as Ts;
+        for native in [
+            Ts::ExplicitVrLittleEndian,
+            Ts::ImplicitVrLittleEndian,
+            Ts::DeflatedExplicitVrLittleEndian,
+            Ts::EncapsulatedUncompressed,
+            Ts::DeflatedImageFrame,
+        ] {
+            assert!(planar_configuration_describes_layout(&native), "{native:?}");
+        }
+        for codec in [
+            Ts::RleLossless,
+            Ts::JpegBaseline,
+            Ts::JpegLosslessFirstOrderPrediction,
+            Ts::JpegLsLossless,
+            Ts::Jpeg2000Lossless,
+        ] {
+            assert!(!planar_configuration_describes_layout(&codec), "{codec:?}");
+        }
     }
 }

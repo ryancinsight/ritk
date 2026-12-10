@@ -14,7 +14,10 @@ use ritk_dicom::{
     PixelLayout, PixelSignedness, TransferSyntaxKind,
 };
 
-use super::color_common::{read_optional, read_required, required_string, RGB_CHANNELS};
+use super::color_common::{
+    planar_configuration_describes_layout, read_optional, read_required, required_string,
+    RGB_CHANNELS,
+};
 use super::reader::{self, DicomReadMetadata, DicomSliceMetadata};
 
 /// Check whether a directory contains a DICOM RGB colour series.
@@ -277,7 +280,9 @@ fn validate_and_decode_rgb_slice(
 
     let planar_configuration =
         read_optional::<u16>(obj, DicomTag::new(0x0028, 0x0006)).unwrap_or(0);
-    if planar_configuration != 0 {
+    // Codec streams decode to interleaved samples whatever the header says
+    // (#1310); only native layouts need PlanarConfiguration=0 here.
+    if planar_configuration != 0 && planar_configuration_describes_layout(&ts) {
         bail!(
             "DICOM RGB color volume loader supports only interleaved PlanarConfiguration=0; {:?} declares {}",
             slice.path,
