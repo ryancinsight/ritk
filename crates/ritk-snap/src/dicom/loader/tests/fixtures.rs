@@ -230,7 +230,7 @@ pub(crate) fn write_multiframe(
 
 /// Write a two-frame, interleaved unsigned RGB Part 10 object.
 pub(crate) fn write_color_multiframe(root: &Path) -> Result<(String, Vec<u8>)> {
-    write_color_frames(root, 2)
+    write_color_frames(root, COLOR_MULTIFRAME_SHAPE[0])
 }
 
 pub(crate) fn write_color_frames(root: &Path, frames: usize) -> Result<(String, Vec<u8>)> {
