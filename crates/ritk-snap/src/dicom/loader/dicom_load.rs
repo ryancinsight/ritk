@@ -68,10 +68,22 @@ fn load_scanned_series(series: Cow<'_, ritk_io::ScannedDicomSeries>) -> Result<L
             .decodes_to_rgb(pi)
         });
     if is_rgb {
-        load_dicom_color_volume_from_scanned_series(series)
-    } else {
-        load_dicom_scalar_volume_from_scanned_series(series)
+        let (flat, dims) = ritk_io::decode_color_series(&series.metadata)
+            .with_context(|| "failed to load DICOM RGB series from scanned instances")?;
+        return Ok(loaded_volume_from_color_flat(
+            flat,
+            dims,
+            volume_metadata(series),
+            None,
+        ));
     }
+    let budget = &ritk_io::DicomReadBudget::DEFAULT;
+    let decoded = match series {
+        Cow::Owned(series) => decode_dicom_series(series, budget),
+        Cow::Borrowed(series) => ritk_io::decode_dicom_series_borrowed(series, budget),
+    }
+    .with_context(|| "failed to load DICOM series from scanned instances")?;
+    loaded_volume_from_decoded_series(decoded)
 }
 
 #[cfg(windows)]
@@ -365,19 +377,6 @@ fn load_dicom_multiframe_volume_from_scanned_series(
     )
 }
 
-/// Load a scalar DICOM series from a pre-scanned series descriptor.
-fn load_dicom_scalar_volume_from_scanned_series(
-    series: Cow<'_, ritk_io::ScannedDicomSeries>,
-) -> Result<LoadedVolume> {
-    let budget = &ritk_io::DicomReadBudget::DEFAULT;
-    let decoded = match series {
-        Cow::Owned(series) => decode_dicom_series(series, budget),
-        Cow::Borrowed(series) => ritk_io::decode_dicom_series_borrowed(series, budget),
-    }
-    .with_context(|| "failed to load DICOM series from scanned instances")?;
-    loaded_volume_from_decoded_series(decoded)
-}
-
 /// Build a colour [`LoadedVolume`] from the substrate-free flat RGB core.
 ///
 /// `flat` is the interleaved-RGB `f32` buffer produced by
@@ -433,20 +432,6 @@ fn loaded_volume_from_color_flat(
         radiopharmaceutical_start_time,
         decay_correction,
     }
-}
-
-/// Load an RGB DICOM colour series from a pre-scanned series descriptor.
-fn load_dicom_color_volume_from_scanned_series(
-    series: Cow<'_, ritk_io::ScannedDicomSeries>,
-) -> Result<LoadedVolume> {
-    let (flat, dims) = ritk_io::decode_color_series(&series.metadata)
-        .with_context(|| "failed to load DICOM RGB series from scanned instances")?;
-    Ok(loaded_volume_from_color_flat(
-        flat,
-        dims,
-        volume_metadata(series),
-        None,
-    ))
 }
 
 /// Load an unambiguous DICOM directory, indexed DICOMDIR, or explicitly selected file.
