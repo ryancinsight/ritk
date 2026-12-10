@@ -16,7 +16,7 @@ use std::path::Path;
 
 use anyhow::Context;
 use ritk_codecs::{decode_stored_pixel_frame, ByteOrder, Sample, SampleBuffer, SampleType};
-use ritk_dicom::dataset::DicomTag;
+use ritk_dicom::dataset::{DicomFile, DicomTag};
 use ritk_dicom::{
     parse_bytes_with_budget, parse_file_with_budget, NativeBackend, ParseBudget, PixelLayout,
     PixelSignedness, TransferSyntaxKind,
@@ -147,7 +147,6 @@ pub fn load_dicom_series_stored(
     }
     validate_uniform_geometry(&metadata)?;
     let sample_type = series_sample_type(&metadata)?;
-    validate_high_bit(&metadata)?;
     let parser_budget = budget.parser();
 
     let mut frames = Vec::with_capacity(depth);
@@ -266,18 +265,17 @@ const fn stored_sample_type(
     }
 }
 
-/// Rejects a series whose stored bits do not occupy the low-order arrangement.
-///
-/// The codec's stored decoder masks the low `BitsStored` bits, which is exactly
-/// the DICOM arrangement `HighBit = BitsStored - 1`. Any other HighBit would
-/// shift the meaningful bits, so the value would not be the stored one.
-fn validate_high_bit(metadata: &DicomReadMetadata) -> Result<(), DicomStoredImportError> {
-    let Some(high_bit) = metadata.high_bit else {
+/// Validate the declared alignment before masking this instance's low bits.
+/// Series-level metadata retains only a first-seen value and cannot validate
+/// later instances.
+fn validate_high_bit(object: &DicomFile, bits_stored: u16) -> Result<(), DicomStoredImportError> {
+    let Some(element) = object.get(DicomTag::new(0x0028, 0x0102)) else {
         return Ok(());
     };
-    let Some(bits_stored) = metadata.bits_stored else {
-        return Ok(());
-    };
+    let high_bit = element
+        .to_num::<u16>()
+        .context("invalid DICOM HighBit (0028,0102)")
+        .map_err(DicomStoredImportError::Reader)?;
     if high_bit == bits_stored.saturating_sub(1) {
         Ok(())
     } else {
@@ -325,6 +323,7 @@ fn decode_slice_stored(
     }
     .with_context(|| format!("failed to open DICOM slice {:?}", slice.path))
     .map_err(DicomStoredImportError::Reader)?;
+    validate_high_bit(&object, slice.bits_stored)?;
 
     let samples_per_pixel = object
         .element(DicomTag::new(0x0028, 0x0002))
