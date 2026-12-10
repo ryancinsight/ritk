@@ -3,6 +3,7 @@
 use aequitas::systems::si::quantities::Length;
 use aequitas::systems::si::units::Millimeter;
 use anyhow::{anyhow, bail, Context, Result};
+use std::borrow::Cow;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::Mutex;
 
@@ -52,15 +53,38 @@ pub fn decode_dicom_series(
     series: DicomSeriesInfo,
     budget: &DicomReadBudget,
 ) -> Result<DecodedDicomSeries> {
-    let mut metadata = series.metadata;
-    let mut slices = std::mem::take(&mut metadata.slices);
+    reconstruct(Cow::Owned(series.metadata), budget)
+}
+
+/// Reconstruct from the exact Part-10 bytes retained by a reusable scan.
+///
+/// Reconstruction shares the owned decoder and does not copy or modify the
+/// scan's encoded buffers. The returned metadata omits the encoded payloads,
+/// just as it does in the owned decoder.
+///
+/// # Errors
+///
+/// Returns the same decode, budget and geometry errors as the owned decoder.
+pub fn decode_dicom_series_borrowed(
+    series: &DicomSeriesInfo,
+    budget: &DicomReadBudget,
+) -> Result<DecodedDicomSeries> {
+    reconstruct(Cow::Borrowed(&series.metadata), budget)
+}
+
+fn reconstruct(
+    source: Cow<'_, DicomReadMetadata>,
+    budget: &DicomReadBudget,
+) -> Result<DecodedDicomSeries> {
+    let metadata = source.as_ref();
+    let slices = &metadata.slices[..];
     let parser_budget = budget.parser();
 
     slices
         .first()
         .ok_or_else(|| anyhow!("DICOM series is empty"))?;
 
-    if let Some((index, _)) = first_orientation_mismatch(&slices) {
+    if let Some((index, _)) = first_orientation_mismatch(slices) {
         bail!(
             "DICOM series cannot form one volume: inconsistent ImageOrientationPatient \
              at slice index {index}. Select a single orientation stack"
@@ -194,7 +218,7 @@ pub fn decode_dicom_series(
             .context("DICOM decoded source frame count overflow")?;
         let mut decoded =
             allocate_decoded_buffer(decoded_len, budget, "DICOM decoded source frames")?;
-        decode_slices_into(&mut decoded, &slices, &parser_budget, frame_len)?;
+        decode_slices_into(&mut decoded, slices, &parser_budget, frame_len)?;
 
         let positions = resample_positions.as_ref().ok_or_else(|| {
             anyhow!("resample positions missing despite resample-required series")
@@ -212,10 +236,22 @@ pub fn decode_dicom_series(
             );
         }
         let mut volume = allocate_decoded_buffer(volume_len, budget, "DICOM decoded volume")?;
-        decode_slices_into(&mut volume, &slices, &parser_budget, frame_len)?;
+        decode_slices_into(&mut volume, slices, &parser_budget, frame_len)?;
         (volume, depth)
     };
 
+    let mut metadata = match source {
+        Cow::Borrowed(metadata) => metadata.clone_for_reconstruction(!needs_resample),
+        Cow::Owned(mut metadata) => {
+            for slice in &mut metadata.slices {
+                slice.part10_bytes = None;
+                if needs_resample {
+                    slice.exact_pixels = None;
+                }
+            }
+            metadata
+        }
+    };
     metadata.dimensions[2] = final_depth;
     metadata.spacing[0] = Length::from_unit::<Millimeter>(final_spacing_z.abs().max(1e-6));
 
@@ -223,14 +259,6 @@ pub fn decode_dicom_series(
     let origin = Point::new(metadata.origin_mm());
     let spacing = Spacing::new(metadata.spacing_mm());
     let direction = Direction::from_column_major(metadata.direction);
-    // Retained Part-10 bytes are needed only until all slices have decoded.
-    for slice in &mut slices {
-        slice.part10_bytes = None;
-        if needs_resample {
-            slice.exact_pixels = None;
-        }
-    }
-    metadata.slices = slices;
     Ok(DecodedDicomSeries {
         volume,
         shape,

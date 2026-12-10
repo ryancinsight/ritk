@@ -27,6 +27,7 @@ pub(super) mod pixel;
 mod pixel_aspect;
 mod preservation;
 mod reconstruction;
+mod retained;
 pub(super) mod scan;
 mod spatial_reference;
 pub(super) mod stored;
@@ -40,7 +41,7 @@ pub use loader::{
     load_dicom_series_with_metadata_with_budget, read_dicom_series_with_metadata,
     read_dicom_series_with_metadata_with_budget,
 };
-pub use reconstruction::{decode_dicom_series, DecodedDicomSeries};
+pub use reconstruction::{decode_dicom_series, decode_dicom_series_borrowed, DecodedDicomSeries};
 pub use scan::catalog::scan_dicom_part10_catalog;
 pub use scan::{
     scan_dicom_directory_with_budget, scan_dicom_files, scan_dicom_files_with_budget,
