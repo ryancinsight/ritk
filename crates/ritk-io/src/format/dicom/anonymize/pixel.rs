@@ -30,9 +30,7 @@ pub enum PixelCleaningError {
     },
 }
 
-pub(super) fn clear_top_level_pixel_data(
-    dataset: &mut Dataset,
-) -> Result<bool, PixelCleaningError> {
+pub(super) fn clear_top_level_pixel_data(dataset: &mut Dataset) -> Result<(), PixelCleaningError> {
     // Alternate image payloads are not a pixel-free data set. Check before
     // clearing ordinary Pixel Data in case malformed input contains both.
     for tag in [FLOAT_PIXEL_DATA, DOUBLE_FLOAT_PIXEL_DATA] {
@@ -41,7 +39,7 @@ pub(super) fn clear_top_level_pixel_data(
         }
     }
     let Some(pixel) = dataset.get(PIXEL_DATA) else {
-        return Ok(false);
+        return Ok(());
     };
     let len = match pixel.value() {
         Value::PixelSequence(_) => return Err(PixelCleaningError::Encapsulated),
@@ -54,7 +52,7 @@ pub(super) fn clear_top_level_pixel_data(
 
     let vr = pixel.vr();
     dataset.put_value(PIXEL_DATA, vr, vec![0_u8; len]);
-    Ok(true)
+    Ok(())
 }
 
 #[cfg(test)]

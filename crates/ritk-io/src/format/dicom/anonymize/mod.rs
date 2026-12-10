@@ -14,9 +14,8 @@
 //! - A new Part 10 envelope keeps only transfer syntax, storage class and
 //!   storage instance UID, aligned to a valid data-set UID when present.
 //!   The output uses RITK implementation identifiers and a neutral preamble.
-//! - Method text describes this export's selected metadata actions and whether
-//!   pixels were zeroed. Inherited method assertions are removed; a scoped
-//!   export does not assert total identity removal or Annex E conformance.
+//! - Remove inherited de-identification assertions without adding new ones.
+//!   Scoped exports do not attest to identity removal or Annex E conformance.
 //! - Group 0002 elements are removed from data sets at every sequence depth.
 //! - `clean_pixel_data = CleaningPolicy::Skip` (default) never touches pixel data.
 //! - Same `(original_uid, salt)` always produces the same replacement UID.
@@ -31,7 +30,6 @@ mod buffers;
 pub use buffers::anonymize_dicom_buffers;
 mod directory;
 pub(in crate::format::dicom) mod file_meta;
-mod method;
 mod pixel;
 mod profile;
 mod salt;
@@ -194,6 +192,14 @@ pub enum AnonymizeError {
     },
 }
 
+// A scoped export cannot carry forward someone else's assertions. Do not
+// generate method prose that can also match input identifiers in verification.
+const REMOVE_DEIDENTIFICATION_ASSERTIONS: [(DicomTag, TagAction); 3] = [
+    (DicomTag::new(0x0012, 0x0062), TagAction::Remove),
+    (DicomTag::new(0x0012, 0x0063), TagAction::Remove),
+    (DicomTag::new(0x0012, 0x0064), TagAction::Remove),
+];
+
 /// Maximum sequence nesting depth traversed by [`anonymize_dataset`].
 ///
 /// A DICOM data set is a tree, so traversal terminates without a depth limit;
@@ -321,8 +327,8 @@ fn anonymize_dataset(
 /// SOPInstanceUID when that is a single conformant UID. A fresh Part 10
 /// envelope identifies the RITK writer and omits source meta information
 /// other than the storage SOP identifiers and the transfer syntax.
-/// Group 0002 elements are removed at every nesting level. The method text
-/// describes selected changes without asserting complete identity removal.
+/// Group 0002 elements and inherited de-identification assertions are
+/// removed at every nesting level.
 /// Returns
 /// `AnonymizeResult` with per-operation statistics and the UID
 /// cross-reference map.
@@ -348,7 +354,7 @@ pub fn anonymize_object(
 ) -> Result<(DicomFile, AnonymizeResult)> {
     let mut result = AnonymizeResult::default();
     let mut tag_actions = options.profile.tag_actions();
-    tag_actions.extend(method::REMOVE_INHERITED);
+    tag_actions.extend(REMOVE_DEIDENTIFICATION_ASSERTIONS);
     let mut uid_map: HashMap<String, String> = HashMap::with_capacity(tag_actions.len());
 
     // DicomTag actions and private-tag removal are applied to the top-level data set
@@ -364,15 +370,10 @@ pub fn anonymize_object(
         0,
     )?;
 
-    let pixels = match options.clean_pixel_data {
-        CleaningPolicy::Skip => method::PixelOutcome::Unchanged,
-        CleaningPolicy::Clean if pixel::clear_top_level_pixel_data(&mut obj)? => {
-            method::PixelOutcome::Zeroed
-        }
-        CleaningPolicy::Clean => method::PixelOutcome::Absent,
-    };
+    if options.clean_pixel_data == CleaningPolicy::Clean {
+        pixel::clear_top_level_pixel_data(&mut obj)?;
+    }
 
-    method::record(&mut obj, &options.profile, pixels);
     file_meta::align_media_storage_uid(&mut obj);
     result.uid_map = uid_map;
     Ok((file_meta::rewrap(obj), result))

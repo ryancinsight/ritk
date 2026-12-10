@@ -11,12 +11,15 @@ const CODES: DicomTag = DicomTag::new(0x0012, 0x0064);
 const SOP: DicomTag = DicomTag::new(0x0008, 0x0018);
 const PIXELS: DicomTag = DicomTag::new(0x7fe0, 0x0010);
 const REF_IMAGE: DicomTag = DicomTag::new(0x0008, 0x1140);
+const PATIENT_ID: DicomTag = DicomTag::new(0x0010, 0x0020);
 const INSTANCE: &str = "2.25.7890123";
 const OLD_METHOD: &str = "SYNTHETIC_SOURCE_METHOD";
 const ADDRESS: &[u8] = b"dicom:fixture-site.test:104 ";
 
 fn input(syntax: &str) -> Result<Vec<u8>> {
     let mut object = build_object("2.25.7890121", "2.25.7890122", INSTANCE);
+    // A valid source ID can equal an ordinary word in generated method prose.
+    object.put_value(PATIENT_ID, VR::LO, "metadata");
     object.put_value(IDENTITY, VR::CS, "YES");
     object.put_value(METHOD, VR::LO, OLD_METHOD);
     let mut nested = Dataset::new();
@@ -65,9 +68,15 @@ fn default_basic_exports_do_not_claim_dicom_conformance() -> Result<()> {
         drop(_arrange);
 
         let _act = tracing::info_span!("act").entered();
-        anonymize_dicom_selection(&root, &[path.as_path()], &target, &opts)?;
+        let selected = anonymize_dicom_selection(&root, &[path.as_path()], &target, &opts);
+        let buffered = anonymize_dicom_buffers(vec![(&path, &source)], &opts);
+        assert!(
+            selected.is_ok() && buffered.is_ok(),
+            "selected: {selected:?}; buffered verified: {}",
+            buffered.is_ok()
+        );
         let disk = fs::read(target.join("000001.dcm"))?;
-        let browser = anonymize_dicom_buffers(vec![(&path, &source)], &opts)?;
+        let browser = buffered?;
         drop(_act);
 
         let _assert = tracing::info_span!("assert").entered();
@@ -80,9 +89,10 @@ fn default_basic_exports_do_not_claim_dicom_conformance() -> Result<()> {
             let object = DicomFile::parse(bytes.into(), &ParseBudget::DEFAULT)?;
             assert_eq!(object.get(IDENTITY), None);
             assert_eq!(object.get(CODES), None);
+            assert_eq!(object.get(METHOD), None);
             assert_eq!(
-                object.element(METHOD)?.to_str()?.as_ref(),
-                "RITK Basic: selected metadata; source UIDs kept\\Pixel data not cleaned"
+                object.element(PATIENT_ID)?.to_str()?.trim(),
+                opts.patient_id
             );
             assert_eq!(object.element(SOP)?.to_str()?.as_ref(), INSTANCE);
             assert_eq!(object.meta().media_storage_sop_instance_uid(), INSTANCE);
