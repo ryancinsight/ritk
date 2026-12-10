@@ -289,10 +289,13 @@ fn a_patient_name_surviving_in_an_unlisted_element_removes_the_whole_export() ->
         issues[0].0,
         source.path().canonicalize()?.join("s1").join("z.dcm")
     );
+    // The scan reports the first prohibited value found in the element;
+    // the prohibited set now includes the name's components (#1315), and
+    // "Doe" precedes the full "Doe^John" in the set's order.
     assert_eq!(
         issues[0].1,
         VerifyIssue::PatientLeak {
-            value: String::from("Doe^John")
+            value: String::from("Doe")
         }
     );
     assert_eq!(listing(output.path())?, [""; 0]);
