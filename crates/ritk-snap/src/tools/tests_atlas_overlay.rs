@@ -180,3 +180,34 @@ fn frame_of_reference_uid_is_inherited() {
         .expect("output carries a UID");
     assert_eq!(uid.as_str(), "2.25.99");
 }
+
+#[test]
+fn coarse_affine_lift_preserves_block_centres_and_resampled_landmarks() {
+    let coarse = [
+        0.5, 0.25, 0.0, 0.125, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ];
+    let lifted = scale_voxel_transform(&coarse, 2.0);
+    // At coarse [1, 2, 3], the coarse map is [1.125, 2, 3].
+    // Independent block centres at that input and output are
+    // [2.5, 4.5, 6.5] and [2.75, 4.5, 6.5].
+    let x = lifted[0] * 2.5 + lifted[1] * 4.5 + lifted[2] * 6.5 + lifted[3];
+    assert_eq!(x, 2.75);
+
+    // A 4:1 contraction plus coarse translation 1/8 takes full x=0
+    // to x=5/8, not x=1/4. This must change the nearest sampled voxel.
+    let mut contraction = AffineTransform::IDENTITY.0;
+    contraction[0] = 0.25;
+    contraction[3] = 0.125;
+    let moving = Array3::from_shape_vec([1, 1, 2], vec![0.0, 9.0])
+        .expect("fixture has two voxels for shape 1×1×2");
+    let out = resample_nearest(
+        &moving,
+        [1, 1, 1],
+        &scale_voxel_transform(&contraction, 2.0),
+    )
+    .expect("one output voxel fits the valid affine fixture");
+    assert_eq!(
+        out.as_slice().expect("resample output is contiguous"),
+        &[9.0]
+    );
+}

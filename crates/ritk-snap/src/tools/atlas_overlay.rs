@@ -326,18 +326,17 @@ fn downsample_flat(volume: &[f64], shape: [usize; 3], out: &mut [f64], out_shape
     );
 }
 
-/// Scale a voxel-space affine by an isotropic voxel-size ratio `s`.
+/// Lift a coarse-grid affine through the centres of the averaging blocks.
 ///
-/// Full-resolution voxels relate to coarse voxels by `x_full = s * x_coarse`,
-/// so `T_full = S * T_coarse * S^-1` with `S = diag(s, s, s, 1)`.
+/// For block width `s`, a coarse index `c` represents full index
+/// `A(c) = s*c + (s - 1)/2` along each axis. The fixed-to-moving pull map
+/// in full indices is `A * T * A^-1`.
 fn scale_voxel_transform(transform: &[f64; 16], s: f64) -> [f64; 16] {
-    let mut out = [0.0; 16];
-    for row in 0..4 {
-        let row_scale = if row < 3 { s } else { 1.0 };
-        for col in 0..4 {
-            let col_scale = if col < 3 { s } else { 1.0 };
-            out[row * 4 + col] = transform[row * 4 + col] * row_scale / col_scale;
-        }
+    let center = (s - 1.0) / 2.0;
+    let mut out = *transform;
+    for row in out[..12].chunks_exact_mut(4) {
+        let row_sum = row[..3].iter().sum::<f64>();
+        row[3] = s * row[3] + center * (1.0 - row_sum);
     }
     out
 }
