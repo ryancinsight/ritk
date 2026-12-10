@@ -10,8 +10,10 @@
 //! - No source folder or file name is copied: exported instances are named
 //!   `000001.dcm`, `000002.dcm`, ... in the order their sources sort by path,
 //!   directly in the output folder.
-//! - Each patient name and patient ID read from the source is a prohibited
-//!   value for the verification of every exported instance.
+//! - Each patient name and patient ID read from the source — together with
+//!   the names' components, the other patient IDs and names, and the
+//!   accession number — is a prohibited value for the verification of
+//!   every exported instance.
 //! - A DICOMDIR is not exported: its records name the source files and repeat
 //!   patient attributes, so the copy would describe another file set.
 //! - A source file that cannot be read at all, or that carries the `DICM`
@@ -110,21 +112,69 @@ fn identifier(object: &DicomFile, tag: DicomTag) -> Option<String> {
     (!value.is_empty()).then(|| value.to_owned())
 }
 
+const OTHER_PATIENT_IDS: DicomTag = DicomTag::new(0x0010, 0x1000);
+const OTHER_PATIENT_NAMES: DicomTag = DicomTag::new(0x0010, 0x1001);
+const ACCESSION_NUMBER: DicomTag = DicomTag::new(0x0008, 0x0050);
+
+/// Add one identifying value to the prohibited set, together with its
+/// components where the value is structured.
+///
+/// A value equal to either replacement is never added: the anonymized
+/// output legitimately carries the replacements, so prohibiting one would
+/// report every export as a leak. Person names are also added component
+/// by component — split on the PN group delimiters `^` and `=` — because
+/// free text quotes a name part ("John follow-up") far more often than
+/// the full PN string; components shorter than three characters are too
+/// common to scan for. Multi-valued entries are split on `\`.
+fn add_identifier(
+    prohibited: &mut BTreeSet<String>,
+    value: &str,
+    options: &AnonymizeOptions,
+    name_components: bool,
+) {
+    let is_replacement =
+        |candidate: &str| candidate == options.patient_name || candidate == options.patient_id;
+    for part in value.split('\\') {
+        let part = part.trim();
+        if !part.is_empty() && !is_replacement(part) {
+            prohibited.insert(part.to_owned());
+        }
+        if name_components {
+            for component in part.split(['^', '=']) {
+                let component = component.trim();
+                if component.chars().count() >= 3 && !is_replacement(component) {
+                    prohibited.insert(component.to_owned());
+                }
+            }
+        }
+    }
+}
+
+/// Identifiers read from a source object for the verification gate: the
+/// patient name and ID, the components of both names, the other patient
+/// IDs and names, and the accession number. Every one of these values is
+/// identifying in a kept free-text field even when the element that
+/// carried it was itself emptied or replaced.
 pub(super) fn source_identifiers(
     object: &DicomFile,
     options: &AnonymizeOptions,
     prohibited: &mut BTreeSet<String>,
 ) {
-    prohibited.extend(
-        [
-            (PATIENT_NAME, options.patient_name.as_str()),
-            (PATIENT_ID, options.patient_id.as_str()),
-        ]
-        .into_iter()
-        .filter_map(|(tag, replacement)| {
-            identifier(object, tag).filter(|value| value != replacement)
-        }),
-    );
+    if let Some(name) = identifier(object, PATIENT_NAME) {
+        add_identifier(prohibited, &name, options, true);
+    }
+    if let Some(id) = identifier(object, PATIENT_ID) {
+        add_identifier(prohibited, &id, options, false);
+    }
+    if let Some(other_ids) = identifier(object, OTHER_PATIENT_IDS) {
+        add_identifier(prohibited, &other_ids, options, false);
+    }
+    if let Some(other_names) = identifier(object, OTHER_PATIENT_NAMES) {
+        add_identifier(prohibited, &other_names, options, true);
+    }
+    if let Some(accession) = identifier(object, ACCESSION_NUMBER) {
+        add_identifier(prohibited, &accession, options, false);
+    }
 }
 
 fn failed(cause: StudyAnonymizeError, written: &[PathBuf]) -> StudyAnonymizeError {
