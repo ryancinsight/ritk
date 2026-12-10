@@ -188,7 +188,7 @@ fn coarse_affine_lift_preserves_block_centres_and_resampled_landmarks() {
     let coarse = [
         0.5, 0.25, 0.0, 0.125, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
     ];
-    let lifted = scale_voxel_transform(&coarse, 2.0);
+    let lifted = compose_refinement(&AffineTransform::IDENTITY, &AffineTransform(coarse)).0;
     // At coarse [1, 2, 3], the coarse map is [1.125, 2, 3].
     // Independent block centres at that input and output are
     // [2.5, 4.5, 6.5] and [2.75, 4.5, 6.5].
@@ -205,7 +205,7 @@ fn coarse_affine_lift_preserves_block_centres_and_resampled_landmarks() {
     let out = resample_nearest(
         &moving,
         [1, 1, 1],
-        &scale_voxel_transform(&contraction, 2.0),
+        &compose_refinement(&AffineTransform::IDENTITY, &AffineTransform(contraction)).0,
     )
     .expect("one output voxel fits the valid affine fixture");
     assert_eq!(
@@ -250,4 +250,174 @@ fn atlas_block_averaging_drops_odd_edges() {
         coarse.as_slice().expect("coarse storage is contiguous"),
         &[6.5]
     );
+}
+
+#[test]
+fn physical_geometry_places_landmarks_on_the_primary_grid() {
+    let doubled_indices: fn(usize, usize, usize) -> [usize; 3] = |z, y, x| [2 * z, 2 * y, 2 * x];
+    for (spacing, origin, direction, moving_index) in [
+        (
+            [2.0, 2.0, 2.0],
+            [0.0; 3],
+            [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+            doubled_indices,
+        ),
+        (
+            [1.0; 3],
+            [2.0, 3.0, 4.0],
+            [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+            |z, y, x| [z + 2, y + 3, x + 4],
+        ),
+        (
+            [1.0; 3],
+            [0.0, 0.0, 20.0],
+            [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0],
+            |z, y, x| [z, x, 20 - y],
+        ),
+        (
+            [2.0, 1.0, 1.5],
+            [3.0, 5.0, 23.0],
+            [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0],
+            |z, y, x| [2 * z + 3, (3 * x).div_ceil(2) + 5, 23 - y],
+        ),
+    ] {
+        let moving = blob_volume([36, 36, 36], [13.0, 10.0, 15.0], 6.0);
+        let mut primary = blob_volume([14, 12, 16], [0.0; 3], 1.0);
+        primary.spacing = spacing;
+        primary.origin = origin;
+        primary.direction = direction;
+        let [depth, rows, cols] = primary.shape;
+        let mut fixed_data = Vec::with_capacity(depth * rows * cols);
+        for z in 0..depth {
+            for y in 0..rows {
+                for x in 0..cols {
+                    let [mz, my, mx] = moving_index(z, y, x);
+                    fixed_data.push(moving.pixel_at(mz, my, mx));
+                }
+            }
+        }
+        primary.data = Arc::new(fixed_data);
+
+        let outcome = register_secondary_to_primary(&primary, &moving, 4)
+            .expect("known physical alignment succeeds");
+        assert!(
+            outcome.resampled.data == primary.data,
+            "geometry {spacing:?}, {origin:?}, {direction:?} did not align the sampled volume"
+        );
+        assert_eq!(outcome.resampled.spacing, spacing);
+        assert_eq!(outcome.resampled.origin, origin);
+        assert_eq!(outcome.resampled.direction, direction);
+
+        // Even x avoids ties in the anisotropic fixture. The moving grid has
+        // unit spacing and identity direction in [z, y, x] tensor order.
+        let [mz, my, mx] = moving_index(5, 7, 8);
+        let mapped = ritk_registration::classical::spatial::transform_point(
+            &[8.0, 7.0, 5.0],
+            &AffineTransform(outcome.transform),
+        );
+        for (actual, expected) in mapped.into_iter().zip([mx, my, mz]) {
+            assert!((actual - f64::from_count(expected)).abs() <= 0.5);
+        }
+    }
+}
+
+#[test]
+fn disjoint_physical_fields_cannot_produce_a_fused_overlay() {
+    let mut primary = blob_volume([16, 16, 16], [8.0; 3], 3.0);
+    let mut metadata = Box::<DicomReadMetadata>::default();
+    metadata.frame_of_reference_uid = Some(literal_arraystring::<64>("2.25.99"));
+    primary.metadata = Some(metadata);
+    let mut secondary = primary.clone();
+    secondary.origin[1] += 1000.0;
+    let error = register_secondary_to_primary(&primary, &secondary, 4)
+        .expect_err("disjoint physical fields must be rejected");
+    assert!(format!("{error:#}").contains("overlap"));
+}
+
+#[test]
+fn constant_images_cannot_produce_a_fused_overlay() {
+    let mut volume = blob_volume([16, 16, 16], [8.0; 3], 3.0);
+    volume.data = Arc::new(vec![42.0; 16 * 16 * 16]);
+    let error = register_secondary_to_primary(&volume, &volume, 4)
+        .expect_err("a constant image has no registration information");
+    assert!(format!("{error:#}").contains("intensity"));
+}
+
+#[test]
+fn coarse_affine_keeps_block_centres_when_composed_with_physical_geometry() {
+    // Rotate the coarse plane by 90 degrees, scale the slice coordinate by
+    // one half, and translate. Then apply a noncommuting physical map.
+    let coarse = AffineTransform([
+        0.0, -1.0, 0.0, 5.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.5, 2.0, 0.0, 0.0, 0.0, 1.0,
+    ]);
+    let physical = AffineTransform([
+        0.0, 2.0, 0.0, 5.0, 1.0, 0.0, 0.0, 4.0, 0.0, 0.0, 3.0, 1.0, 0.0, 0.0, 0.0, 1.0,
+    ]);
+    // Coarse [2, 2, 2] -> [3, 1, 3], so full [4.5, 4.5, 4.5] moves to
+    // [6.5, 2.5, 6.5]. Physical alone would return [14, 8.5, 14.5].
+    let composed = compose_refinement(&physical, &coarse);
+    let mapped =
+        ritk_registration::classical::spatial::transform_point(&[4.5, 4.5, 4.5], &composed);
+    assert_eq!(mapped, [10.0, 10.5, 20.5]);
+}
+
+#[test]
+fn invalid_volume_geometry_is_rejected() {
+    let primary = blob_volume([16, 16, 16], [8.0; 3], 3.0);
+    let mut invalid = primary.clone();
+    invalid.spacing[0] = f64::INFINITY;
+    assert!(register_secondary_to_primary(&primary, &invalid, 4).is_err());
+    invalid.spacing = primary.spacing;
+    invalid.direction.fill(0.0);
+    assert!(register_secondary_to_primary(&primary, &invalid, 4).is_err());
+    invalid.direction = primary.direction;
+    invalid.origin[1] = f64::NAN;
+    assert!(register_secondary_to_primary(&invalid, &primary, 4).is_err());
+}
+
+#[test]
+fn registered_landmark_reaches_the_metis_presentation_pixels() -> Result<()> {
+    use crate::presentation::PresentationFrame;
+    use crate::render::{NamedColorMap, WindowLevel};
+
+    let [depth, rows, cols] = [14, 12, 16];
+    let mut moving = blob_volume([36, 36, 36], [13.0, 10.0, 15.0], 6.0);
+    // Every other sample is below the display threshold. The non-symmetric
+    // landmark is at moving [13, 17, 16], not where voxel identity puts it.
+    let mut samples: Vec<_> = moving.data.iter().map(|&value| value.min(100.0)).collect();
+    samples[(13 * 36 + 17) * 36 + 16] = 255.0;
+    moving.data = Arc::new(samples);
+    let mut fixed = blob_volume([depth, rows, cols], [0.0; 3], 1.0);
+    fixed.spacing = [2.0, 1.0, 1.5];
+    fixed.origin = [3.0, 5.0, 23.0];
+    fixed.direction = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0];
+    fixed.data = Arc::new(
+        (0..depth)
+            .flat_map(|z| (0..rows).flat_map(move |y| (0..cols).map(move |x| [z, y, x])))
+            .map(|[z, y, x]| moving.pixel_at(2 * z + 3, (3 * x).div_ceil(2) + 5, 23 - y))
+            .collect(),
+    );
+
+    let window = WindowLevel::new(180.0, 1.0);
+    let unregistered =
+        PresentationFrame::from_slice(&moving, 0, 5, window, NamedColorMap::Grayscale)?;
+    assert!(unregistered
+        .rgba()
+        .chunks_exact(4)
+        .all(|pixel| pixel == [0, 0, 0, 255]));
+
+    let registered = register_secondary_to_primary(&fixed, &moving, 4)?;
+    let frame = PresentationFrame::from_slice(
+        &registered.resampled,
+        0,
+        5,
+        window,
+        NamedColorMap::Grayscale,
+    )?;
+    let mut expected = [0, 0, 0, 255].repeat(rows * cols);
+    let landmark = 4 * (7 * cols + 8);
+    expected[landmark..landmark + 4].fill(255);
+    assert_eq!([frame.width(), frame.height()], [16, 12]);
+    assert_eq!(frame.rgba(), expected);
+    Ok(())
 }
