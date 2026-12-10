@@ -121,7 +121,9 @@ where
     Ok(Tensor::from_slice_on(dims, &vals, backend)?)
 }
 
-/// Construct a Coeus image from a flat buffer, preserving source metadata.
+/// Construct a Coeus image from a flat buffer, preserving source metadata,
+/// including a non-Cartesian coordinate map when the shape is unchanged
+/// (see [`crate::carry_coordinate_map`]).
 ///
 /// # Errors
 /// Returns an error when the checked product of `dims` overflows, does not
@@ -137,7 +139,8 @@ where
     B: ComputeBackend,
 {
     let tensor = rebuild(vals, dims, backend)?;
-    Image::new(tensor, *src.origin(), *src.spacing(), *src.direction())
+    let out = Image::new(tensor, *src.origin(), *src.spacing(), *src.direction())?;
+    Ok(crate::carry_coordinate_map(out, src))
 }
 
 fn checked_dims<const D: usize>(shape: &[usize]) -> anyhow::Result<[usize; D]> {
