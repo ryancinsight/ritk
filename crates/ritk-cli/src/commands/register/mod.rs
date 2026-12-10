@@ -20,7 +20,9 @@
 //! # Pipeline
 //!
 //! 1. Read fixed and moving images (format inferred from extension).
-//! 2. Optionally apply isotropic Gaussian smoothing (`--sigma-fixed`).
+//! 2. MI methods: apply isotropic Gaussian smoothing (`--sigma-fixed`).
+//!    Deformable methods: require the moving image to share the fixed grid
+//!    (shape, origin, spacing, direction), since they pair voxels by index.
 //! 3. Convert both images to `leto::Array3<f64>` (for MI methods) or
 //!    flat `Vec<f32>` (for deformable methods).
 //! 4. Run the selected registration method; initial transform is identity.
@@ -156,7 +158,9 @@ pub struct RegisterArgs {
     pub iterations: usize,
 
     /// Standard deviation (mm) of the isotropic Gaussian filter applied to
-    /// both images before registration. Must be > 0.
+    /// both images before `rigid-mi`/`affine-mi` registration. `multires-syn`
+    /// and `bspline-syn` use it as their velocity-field smoothing sigma; the
+    /// Demons methods, `syn`, `bspline-ffd` and `lddmm` ignore it. Must be > 0.
     #[arg(long, default_value = "1.5", value_name = "FLOAT", value_parser = parse_gaussian_sigma)]
     pub sigma_fixed: GaussianSigma,
 
@@ -292,6 +296,78 @@ pub(super) fn flat_vec_to_image(
     .expect("image reconstruction from flat data must succeed")
 }
 
+// ── Fixed/moving grid check (deformable methods) ─────────────────────────────
+
+/// ITK's default coordinate tolerance, as a fraction of the fixed spacing
+/// (`itk::ImageToImageFilter` global default).
+const GRID_COORDINATE_TOLERANCE: f64 = 1e-6;
+/// ITK's default direction-cosine tolerance.
+const GRID_DIRECTION_TOLERANCE: f64 = 1e-6;
+
+/// Read the fixed and moving images for a voxel-space deformable method and
+/// require that both occupy the same grid.
+///
+/// The deformable engines compare voxel `i` of the moving image with voxel
+/// `i` of the fixed image, so a moving image with a different shape, origin,
+/// spacing or direction would start from a wrong correspondence. Resample the
+/// moving image onto the fixed grid first.
+///
+/// # Errors
+/// Returns an error when either image cannot be read or the grids differ.
+pub(super) fn read_same_grid_pair(
+    args: &RegisterArgs,
+) -> Result<(Image<f32, Backend, 3>, Image<f32, Backend, 3>)> {
+    let fixed = super::read_image(&args.fixed)?;
+    let moving = super::read_image(&args.moving)?;
+    ensure_same_grid(&fixed, &moving)?;
+    Ok((fixed, moving))
+}
+
+pub(super) fn ensure_same_grid(
+    fixed: &Image<f32, Backend, 3>,
+    moving: &Image<f32, Backend, 3>,
+) -> Result<()> {
+    if fixed.shape() != moving.shape() {
+        anyhow::bail!(
+            "moving image shape {:?} differs from fixed image shape {:?}; \
+             resample the moving image onto the fixed grid first",
+            moving.shape(),
+            fixed.shape()
+        );
+    }
+    let fixed_spacing = fixed.spacing().to_array();
+    let moving_spacing = moving.spacing().to_array();
+    let min_spacing = fixed_spacing.iter().copied().fold(f64::INFINITY, f64::min);
+    let coordinate_tolerance = GRID_COORDINATE_TOLERANCE * min_spacing;
+    let spacing_matches = fixed_spacing
+        .iter()
+        .zip(&moving_spacing)
+        .all(|(f, m)| (f - m).abs() <= coordinate_tolerance);
+    let origin_matches = fixed
+        .origin()
+        .as_slice()
+        .iter()
+        .zip(moving.origin().as_slice())
+        .all(|(f, m)| (f - m).abs() <= coordinate_tolerance);
+    let direction_matches = fixed
+        .direction()
+        .iter()
+        .zip(moving.direction().iter())
+        .all(|(f, m)| (f - m).abs() <= GRID_DIRECTION_TOLERANCE);
+    if !(spacing_matches && origin_matches && direction_matches) {
+        anyhow::bail!(
+            "moving image grid (origin {:?}, spacing {:?}) differs from the fixed image grid \
+             (origin {:?}, spacing {:?}) or its direction; deformable methods compare voxels \
+             index by index, so resample the moving image onto the fixed grid first",
+            moving.origin().as_slice(),
+            moving_spacing,
+            fixed.origin().as_slice(),
+            fixed_spacing
+        );
+    }
+    Ok(())
+}
+
 // ── Command handler ───────────────────────────────────────────────────────────
 
 /// Execute the `register` subcommand.
@@ -401,5 +477,72 @@ mod tests {
         });
 
         assert_rejects(result, "Failed to read NIfTI file");
+    }
+
+    fn ramp_with_origin(origin: [f64; 3]) -> Image<f32, Backend, 3> {
+        let image = make_ramp_image();
+        Image::new(
+            image.data().clone(),
+            Point::new(origin),
+            *image.spacing(),
+            *image.direction(),
+        )
+        .unwrap()
+    }
+
+    /// Deformable engines pair voxels by index, so a moving image on a
+    /// different physical grid must be refused, not silently registered (#1224).
+    #[test]
+    fn deformable_methods_refuse_a_moving_image_on_a_different_grid() {
+        let dir = tempdir().unwrap();
+        let fixed_path = dir.path().join("fixed.nii");
+        let moving_path = dir.path().join("moving.nii");
+        ritk_io::write_nifti(&fixed_path, &make_ramp_image()).unwrap();
+        ritk_io::write_nifti(&moving_path, &ramp_with_origin([10.0, 0.0, 0.0])).unwrap();
+
+        for method in [
+            RegistrationMethod::Demons,
+            RegistrationMethod::Syn,
+            RegistrationMethod::Lddmm,
+        ] {
+            let output = dir.path().join(format!("{method}.nii"));
+            let result = run(RegisterArgs {
+                fixed: fixed_path.clone(),
+                moving: moving_path.clone(),
+                output: output.clone(),
+                method,
+                output_transform: None,
+                iterations: 1,
+                sigma_fixed: GaussianSigma::default(),
+                levels: 1,
+                variant: DemonsVariant::Classic,
+                regularization_weight: 0.001,
+                control_spacing: 4,
+                cc_radius: 2,
+                inverse_consistency: CliInverseConsistency::Relaxed,
+                num_time_steps: 2,
+                kernel_sigma: GaussianSigma::new_unchecked(3.0),
+                learning_rate: 0.01,
+                inverse_consistency_weight: 0.5,
+                n_squarings: 6,
+                convergence_threshold: 1e-5,
+            });
+            assert_rejects(result, "resample the moving image onto the fixed grid");
+            assert!(!output.exists());
+        }
+    }
+
+    #[test]
+    fn same_grid_check_accepts_identical_and_refuses_shifted_spacing() {
+        let fixed = make_ramp_image();
+        assert!(ensure_same_grid(&fixed, &make_ramp_image()).is_ok());
+        let wider = Image::new(
+            fixed.data().clone(),
+            *fixed.origin(),
+            Spacing::new([1.0, 1.0, 2.0]),
+            Direction::identity(),
+        )
+        .unwrap();
+        assert!(ensure_same_grid(&fixed, &wider).is_err());
     }
 }

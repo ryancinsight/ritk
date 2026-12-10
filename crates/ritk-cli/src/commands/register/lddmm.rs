@@ -14,8 +14,7 @@ use super::*;
 pub(super) fn run_lddmm(args: &RegisterArgs) -> Result<()> {
     use ritk_registration::lddmm::{LddmmConfig, LddmmRegistration};
 
-    let fixed_img = super::super::read_image(&args.fixed)?;
-    let moving_img = super::super::read_image(&args.moving)?;
+    let (fixed_img, moving_img) = read_same_grid_pair(args)?;
 
     let (fixed_vals, fixed_shape) = image_to_flat_vec(&fixed_img);
     let (moving_vals, _) = image_to_flat_vec(&moving_img);
