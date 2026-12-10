@@ -35,6 +35,7 @@
 
 mod demons;
 mod diffeomorphic;
+mod geometry_guard;
 mod lddmm;
 mod mi;
 
@@ -47,6 +48,7 @@ use std::path::PathBuf;
 use tracing::info;
 
 use super::Backend;
+use geometry_guard::read_same_grid_pair;
 use ritk_core::image::Image;
 use ritk_filter::{GaussianFilter, GaussianSigma};
 use ritk_registration::classical::engine::{ClassicalConfig, MutualInformationMetric};
@@ -296,78 +298,6 @@ pub(super) fn flat_vec_to_image(
     .expect("image reconstruction from flat data must succeed")
 }
 
-// ── Fixed/moving grid check (deformable methods) ─────────────────────────────
-
-/// ITK's default coordinate tolerance, as a fraction of the fixed spacing
-/// (`itk::ImageToImageFilter` global default).
-const GRID_COORDINATE_TOLERANCE: f64 = 1e-6;
-/// ITK's default direction-cosine tolerance.
-const GRID_DIRECTION_TOLERANCE: f64 = 1e-6;
-
-/// Read the fixed and moving images for a voxel-space deformable method and
-/// require that both occupy the same grid.
-///
-/// The deformable engines compare voxel `i` of the moving image with voxel
-/// `i` of the fixed image, so a moving image with a different shape, origin,
-/// spacing or direction would start from a wrong correspondence. Resample the
-/// moving image onto the fixed grid first.
-///
-/// # Errors
-/// Returns an error when either image cannot be read or the grids differ.
-pub(super) fn read_same_grid_pair(
-    args: &RegisterArgs,
-) -> Result<(Image<f32, Backend, 3>, Image<f32, Backend, 3>)> {
-    let fixed = super::read_image(&args.fixed)?;
-    let moving = super::read_image(&args.moving)?;
-    ensure_same_grid(&fixed, &moving)?;
-    Ok((fixed, moving))
-}
-
-pub(super) fn ensure_same_grid(
-    fixed: &Image<f32, Backend, 3>,
-    moving: &Image<f32, Backend, 3>,
-) -> Result<()> {
-    if fixed.shape() != moving.shape() {
-        anyhow::bail!(
-            "moving image shape {:?} differs from fixed image shape {:?}; \
-             resample the moving image onto the fixed grid first",
-            moving.shape(),
-            fixed.shape()
-        );
-    }
-    let fixed_spacing = fixed.spacing().to_array();
-    let moving_spacing = moving.spacing().to_array();
-    let min_spacing = fixed_spacing.iter().copied().fold(f64::INFINITY, f64::min);
-    let coordinate_tolerance = GRID_COORDINATE_TOLERANCE * min_spacing;
-    let spacing_matches = fixed_spacing
-        .iter()
-        .zip(&moving_spacing)
-        .all(|(f, m)| (f - m).abs() <= coordinate_tolerance);
-    let origin_matches = fixed
-        .origin()
-        .as_slice()
-        .iter()
-        .zip(moving.origin().as_slice())
-        .all(|(f, m)| (f - m).abs() <= coordinate_tolerance);
-    let direction_matches = fixed
-        .direction()
-        .iter()
-        .zip(moving.direction().iter())
-        .all(|(f, m)| (f - m).abs() <= GRID_DIRECTION_TOLERANCE);
-    if !(spacing_matches && origin_matches && direction_matches) {
-        anyhow::bail!(
-            "moving image grid (origin {:?}, spacing {:?}) differs from the fixed image grid \
-             (origin {:?}, spacing {:?}) or its direction; deformable methods compare voxels \
-             index by index, so resample the moving image onto the fixed grid first",
-            moving.origin().as_slice(),
-            moving_spacing,
-            fixed.origin().as_slice(),
-            fixed_spacing
-        );
-    }
-    Ok(())
-}
-
 // ── Command handler ───────────────────────────────────────────────────────────
 
 /// Execute the `register` subcommand.
@@ -535,7 +465,7 @@ mod tests {
     #[test]
     fn same_grid_check_accepts_identical_and_refuses_shifted_spacing() {
         let fixed = make_ramp_image();
-        assert!(ensure_same_grid(&fixed, &make_ramp_image()).is_ok());
+        assert!(geometry_guard::ensure_same_grid(&fixed, &make_ramp_image()).is_ok());
         let wider = Image::new(
             fixed.data().clone(),
             *fixed.origin(),
@@ -543,6 +473,6 @@ mod tests {
             Direction::identity(),
         )
         .unwrap();
-        assert!(ensure_same_grid(&fixed, &wider).is_err());
+        assert!(geometry_guard::ensure_same_grid(&fixed, &wider).is_err());
     }
 }
