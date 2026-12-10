@@ -35,6 +35,16 @@ jobs:
         run: cargo test --locked --release -p ritk-codecs --lib
       - name: Test scalar pixel import and windowing
         run: cargo test --locked --release -p ritk-snap --lib scalar_precision
+      - name: Test the native file-window shortcut
+        shell: pwsh
+        run: |
+          $result = & cargo test --locked --release -p ritk-snap --lib native_file_window_key_uses_only_the_active_comparison_image
+          $status = $LASTEXITCODE
+          $result | Write-Output
+          if ($status -ne 0) { exit $status }
+          if (-not ($result -match 'native_file_window_key_uses_only_the_active_comparison_image \.\.\. ok$')) {
+            throw 'The native file-window shortcut regression did not execute and pass.'
+          }
       - name: Test the Tools menu and CT/MR registration
         run: cargo test --locked --release -p ritk-snap --lib registration
       - name: Build AsterSlice
