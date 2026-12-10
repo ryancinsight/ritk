@@ -144,8 +144,9 @@ fn basic_actions() -> Vec<(DicomTag, TagAction)> {
         (DicomTag::new(0x0018, 0x1000), TagAction::Remove), // DeviceSerialNumber
         (DicomTag::new(0x0018, 0x1002), TagAction::Remove), // DeviceUID
         (DicomTag::new(0x0018, 0x1030), TagAction::Remove), // ProtocolName
-        // ── D (Delete / Remove) — image comments & descriptions ─────────
-        (DicomTag::new(0x0028, 0x4000), TagAction::Remove), // ImageComments
+        // ── X (Remove) — image comments ─────────────────────────────────
+        (DicomTag::new(0x0020, 0x4000), TagAction::Remove), // ImageComments
+        (DicomTag::new(0x0028, 0x4000), TagAction::Remove), // ImagePresentationComments (retired)
         // ── D (Delete / Remove) — study-level references ────────────────
         (DicomTag::new(0x0020, 0x0200), TagAction::Remove), // SynchronizationFrameOfReferenceUID
         (DicomTag::new(0x0020, 0x3404), TagAction::Remove), // FrameOfReferenceTransformDescription
@@ -264,7 +265,6 @@ fn enhanced_actions() -> Vec<(DicomTag, TagAction)> {
         (DicomTag::new(0x0040, 0xA075), TagAction::Remove), // VerifyingObserverIdentificationCodeSequence
         // ── Additional content ───────────────────────────────────────────
         (DicomTag::new(0x0008, 0x2111), TagAction::Remove), // DerivationDescription
-        (DicomTag::new(0x0020, 0x4000), TagAction::Remove), // ImageComments (already in Basic, repeated for safety)
         (DicomTag::new(0x3006, 0x0024), TagAction::Remove), // ReferencedFrameOfReferenceUID
         (DicomTag::new(0x3006, 0x00C2), TagAction::Remove), // RelatedFrameOfReferenceUID
     ]
