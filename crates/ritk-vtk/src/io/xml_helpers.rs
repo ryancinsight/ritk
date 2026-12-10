@@ -28,14 +28,29 @@ pub(crate) fn find_section(s: &str, tag: &str) -> Option<String> {
 }
 
 /// Parse the `name="value"` attribute from an XML tag string.
+///
+/// The name must start an attribute (be preceded by whitespace), so `type`
+/// does not match inside `header_type` and `Name` not inside `ComponentName`.
 pub(crate) fn attr_val(tag: &str, name: &str) -> Option<String> {
     let mut pat = name.to_string();
     pat.push('=');
     pat.push('"');
-    let start = tag.find(&pat)? + pat.len();
-    let rest = &tag[start..];
-    let end = rest.find('"')?;
-    Some(rest[..end].to_string())
+    let mut from = 0;
+    while let Some(rel) = tag[from..].find(&pat) {
+        let at = from + rel;
+        let boundary = tag[..at]
+            .chars()
+            .next_back()
+            .is_none_or(char::is_whitespace);
+        if boundary {
+            let start = at + pat.len();
+            let rest = &tag[start..];
+            let end = rest.find('"')?;
+            return Some(rest[..end].to_string());
+        }
+        from = at + pat.len();
+    }
+    None
 }
 
 /// Parse a `usize` attribute from an XML tag string.

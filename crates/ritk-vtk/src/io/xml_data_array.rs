@@ -31,6 +31,9 @@
 use super::xml_helpers::attr_val;
 use anyhow::{anyhow, bail, Context, Result};
 
+mod binary_block;
+mod sections;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ByteOrder {
     Little,
@@ -364,15 +367,6 @@ impl<'a> XmlDocument<'a> {
             );
         }
         Ok(ty.decode(&bytes, self.byte_order))
-    }
-    /// Header-prefixed raw blocks are decoded by the block reader added next.
-    fn read_raw_block(&self, _tail: &[u8]) -> Result<Vec<u8>> {
-        bail!("raw DataArray blocks are not decoded yet")
-    }
-
-    /// Header-prefixed base64 blocks are decoded by the block reader added next.
-    fn read_base64_block(&self, _text: &[u8]) -> Result<Vec<u8>> {
-        bail!("base64 DataArray blocks are not decoded yet")
     }
 }
 
