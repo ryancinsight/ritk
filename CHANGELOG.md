@@ -38,6 +38,7 @@
 ### Fixed
 
 - [patch] Reconstruct signed JPEG-LS context bias at reset and JPEG 2000 coefficients in partially refined code-blocks. Lossless MR fixtures now match every stored reference sample.
+- [patch] Decode JPEG 2000 packets in which an included code-block contributes zero bytes to a quality layer, as T.800 §B.10.7 allows.
 
 ## RITK I/O 0.10.0 (unreleased)
 
