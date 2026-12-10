@@ -15,6 +15,20 @@ const FLOAT: DicomTag = DicomTag::new(0x7fe0, 0x0008);
 const DOUBLE: DicomTag = DicomTag::new(0x7fe0, 0x0009);
 const URL: DicomTag = DicomTag::new(0x0028, 0x7fe0);
 
+/// Read HighBit from this instance, including the missing-tag compatibility case.
+pub fn declared_high_bit(dataset: &Dataset) -> Result<Option<u16>> {
+    dataset
+        .get(DicomTag::new(0x0028, 0x0102))
+        .map(|field| {
+            ensure!(
+                field.vr() == VR::US && field.value().cardinality() == 1,
+                "DICOM HighBit requires a single US value"
+            );
+            field.to_num::<u16>().context("invalid DICOM HighBit")
+        })
+        .transpose()
+}
+
 /// Pixel representation chosen from the payload tag, independently of its container width.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ScalarEncoding {
@@ -96,7 +110,7 @@ pub struct NativeScalarPixels {
     data: Bytes,
     encoding: ScalarEncoding,
     allocated: u16,
-    stored: u16,
+    field: ritk_codecs::pixel_layout::StoredBitField,
     signed: bool,
     rescale: [f64; 2],
     frame_rescale: Vec<[f64; 2]>,
@@ -122,6 +136,11 @@ impl NativeScalarPixels {
             (allocated == 1 || allocated.is_multiple_of(8)) && stored > 0 && stored <= allocated,
             "invalid native DICOM sample width"
         );
+        let field_bits = ritk_codecs::pixel_layout::StoredBitField::new(
+            allocated,
+            stored,
+            declared_high_bit(obj)?,
+        )?;
         let field = obj.element(encoding.tag())?;
         let data = if ts.has_native_frame_layout() {
             fragment::collect_byte_aligned(obj, &ts, allocated)?
@@ -135,7 +154,7 @@ impl NativeScalarPixels {
             data,
             encoding,
             allocated,
-            stored,
+            field: field_bits,
             signed: representation.is_signed(),
             rescale: Self::modality_rescale(obj),
             frame_rescale: Vec::new(),
@@ -189,7 +208,9 @@ impl NativeScalarPixels {
             ScalarEncoding::Float64 => {
                 StoredScalar::Double(f64::from_le_bytes(word.try_into().ok()?))
             }
-            ScalarEncoding::Integer => StoredScalar::integer(word, self.stored, self.signed),
+            ScalarEncoding::Integer => {
+                StoredScalar::integer(word, self.field.width(), self.field.low(), self.signed)
+            }
         })
     }
 

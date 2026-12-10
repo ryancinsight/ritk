@@ -41,6 +41,7 @@ impl NativeScalarPixels {
         fragment: &[u8],
         syntax: &TransferSyntaxKind,
         layout: PixelLayout,
+        high_bit: Option<u16>,
     ) -> Result<Vec<f32>> {
         ensure!(
             layout.bits_stored > 0 && layout.bits_stored <= layout.bits_allocated,
@@ -49,13 +50,17 @@ impl NativeScalarPixels {
         let count = layout.samples_per_frame()?;
         let raw = plain(fragment, syntax, frame_bytes(count, layout.bits_allocated)?)?;
         if matches!(layout.bits_allocated, 8 | 16 | 24 | 32) {
-            return crate::decode_native_pixel_bytes_checked(&raw, layout);
+            return ritk_codecs::pixel_layout::decode_native_pixel_bytes_at(&raw, layout, high_bit);
         }
         let values = Self {
             data: Bytes::from(raw.into_owned()),
             encoding: ScalarEncoding::Integer,
             allocated: layout.bits_allocated,
-            stored: layout.bits_stored,
+            field: ritk_codecs::pixel_layout::StoredBitField::new(
+                layout.bits_allocated,
+                layout.bits_stored,
+                high_bit,
+            )?,
             signed: layout.pixel_representation.is_signed(),
             rescale: [1., 0.],
             frame_rescale: Vec::new(),
