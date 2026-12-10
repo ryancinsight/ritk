@@ -12,16 +12,21 @@
 //!
 //! Each sample is predicted from one of two reconstructed neighbours the standard
 //! calls `Ra` (the sample to the left, same row) and `Rb` (the sample directly
-//! above). The scan header's `Ss` field selects:
+//! above). The scan header's `Ss` field is a static selector from T.81 Table H.1:
 //!
-//! - `Ss = 1` -- start with `Ra`, switch to `Rb` as soon as the first
-//!   difference has a nonzero category. *First-order prediction*, the
-//!   `JpegLosslessFirstOrderPrediction` transfer syntax.
-//! - `Ss = 0` -- use `Rb` for the whole scan. *Non-hierarchical prediction*,
-//!   the `JpegLosslessNonHierarchical` transfer syntax.
+//! - `Ss = 1` -- predict from `Ra`. DICOM's
+//!   `JpegLosslessFirstOrderPrediction` (Process 14, selection value 1)
+//!   requires exactly this value.
+//! - `Ss = 2` -- predict from `Rb`.
 //!
-//! Neither neighbour exists for the first sample of the first row, so both
-//! predictors are the standard's `1 << (precision - 1)` seed there.
+//! DICOM's `JpegLosslessNonHierarchical` (Process 14) accepts any selection
+//! value in `1..=7`. `Ss = 0` ("no prediction") is legal only for differential
+//! frames of the hierarchical mode (T.81 H.1.2.1), so this non-hierarchical
+//! encoder never writes it.
+//!
+//! On the first row every predictor uses `Ra`, on the first column `Rb`, and
+//! the first sample of the scan is predicted from the `1 << (precision - 1)`
+//! seed (T.81 H.1.2.1).
 //!
 //! # Why the Huffman table is built from the image
 //!
@@ -61,28 +66,31 @@ const SHORT_CODE_SLOTS: usize = 9;
 /// |---|---|---|
 /// | [`Left`](Self::Left) | 1 | `JpegLosslessFirstOrderPrediction` |
 /// | [`Above`](Self::Above) | 2 | -- |
-/// | [`AboveOnly`](Self::AboveOnly) | 0 | `JpegLosslessNonHierarchical` |
+/// | [`AboveOnly`](Self::AboveOnly) | 2 | `JpegLosslessNonHierarchical` |
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JpegLosslessPrediction {
     /// `Ss = 1`: predict from `Ra`, the reconstructed sample to the left.
     Left,
     /// `Ss = 2`: predict from `Rb`, the reconstructed sample above.
     Above,
-    /// `Ss = 0`: no predictor selector; predict from `Rb`.
+    /// Predict from `Rb`, written as `Ss = 2`; kept for API compatibility.
     ///
-    /// Outside T.81's 1..=7 table and defined by DICOM for
-    /// `JpegLosslessNonHierarchical`. It reconstructs identically to
-    /// [`Above`](Self::Above): the provider's `lossless_predictor` maps
-    /// `0 | 2 => above`.
+    /// Earlier releases wrote `Ss = 0` here, but T.81 Table H.1 reserves
+    /// selection value 0 for differential frames of the hierarchical mode and
+    /// conformant decoders (libjpeg-turbo, GDCM, DCMTK) reject it in a
+    /// non-hierarchical SOF3 stream. DICOM's `JpegLosslessNonHierarchical`
+    /// accepts any selection value in `1..=7`, so this variant now emits the
+    /// same stream as [`Above`](Self::Above).
     AboveOnly,
 }
 
 impl JpegLosslessPrediction {
     const fn marker_class(self) -> u8 {
         match self {
-            Self::Above => 2,
+            // T.81 Table H.1: selection value 0 is hierarchical-only, so the
+            // `Rb` predictor is always written as 2 (#1213).
+            Self::Above | Self::AboveOnly => 2,
             Self::Left => 1,
-            Self::AboveOnly => 0,
         }
     }
 }
