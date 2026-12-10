@@ -211,3 +211,41 @@ fn coarse_affine_lift_preserves_block_centres_and_resampled_landmarks() {
         &[9.0]
     );
 }
+
+#[test]
+fn atlas_sampler_rejects_outer_half_ties_and_nonfinite_coordinates() {
+    let moving = Array3::from_shape_vec([1, 1, 2], vec![7.0, 9.0])
+        .expect("fixture has two voxels for shape 1×1×2");
+    for (x, expected) in [
+        (-0.5, 0.0),
+        (-0.49, 7.0),
+        (0.5, 9.0),
+        (1.49, 9.0),
+        (1.5, 0.0),
+        (f64::NAN, 0.0),
+    ] {
+        let mut map = AffineTransform::IDENTITY.0;
+        map[3] = x;
+        let out = resample_nearest(&moving, [1, 1, 1], &map)
+            .expect("the output shape is valid and out-of-field samples are zero");
+        assert_eq!(
+            out.as_slice().expect("resample output is contiguous"),
+            &[expected],
+            "sampling at x={x}"
+        );
+    }
+    assert!(resample_nearest(&moving, [usize::MAX, 2, 1], &AffineTransform::IDENTITY.0).is_err());
+}
+
+#[test]
+fn atlas_block_averaging_drops_odd_edges() {
+    let volume = Array3::from_shape_vec([3, 3, 3], (0..27).map(f64::from).collect())
+        .expect("fixture has 27 voxels for shape 3×3×3");
+    let coarse = downsample_half(&volume).expect("a complete block exists");
+    assert_eq!(coarse.shape(), [1, 1, 1]);
+    // Source offsets 0 + 1 + 3 + 4 + 9 + 10 + 12 + 13 give a sum of 52.
+    assert_eq!(
+        coarse.as_slice().expect("coarse storage is contiguous"),
+        &[6.5]
+    );
+}
