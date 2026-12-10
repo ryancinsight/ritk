@@ -40,6 +40,8 @@
 //! area = (max_r − min_r + 1) · s_r × (max_c − min_c + 1) · s_c [mm²]
 //! ```
 
+use eunomia::FloatElement;
+
 #[cfg(any(target_arch = "wasm32", windows, test))]
 mod calibration;
 mod ellipse;
@@ -323,27 +325,23 @@ impl Annotation {
         let c_max = (c_max_f.max(0.0) as usize).min(width.saturating_sub(1));
 
         // Collect valid sample values.
-        let mut vals: Vec<f32> = Vec::with_capacity((r_max - r_min + 1) * (c_max - c_min + 1));
+        let mut population = ritk_statistics::population::IntensityPopulation::default();
         for r in r_min..=r_max {
             for c in c_min..=c_max {
                 let idx = r * width + c;
                 if idx < pixels.len() {
-                    vals.push(pixels[idx]);
+                    population.push(pixels[idx]);
                 }
             }
         }
 
-        if vals.is_empty() {
+        let Some(summary) = population.summary() else {
             return (0.0, 0.0, 0.0, 0.0, 0.0);
-        }
-
-        let n = vals.len() as f32;
-        let mean = vals.iter().copied().sum::<f32>() / n;
-        // Population standard deviation.
-        let variance = vals.iter().map(|&v| (v - mean) * (v - mean)).sum::<f32>() / n;
-        let std_dev = variance.sqrt();
-        let min = vals.iter().copied().fold(f32::INFINITY, f32::min);
-        let max = vals.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        };
+        let mean = f32::from_f64(summary.mean);
+        let std_dev = f32::from_f64(summary.standard_deviation);
+        let min = summary.min;
+        let max = summary.max;
 
         // Physical area: integer pixel counts multiplied by per-axis spacing.
         let h_px = (r_max - r_min + 1) as f32;
@@ -431,7 +429,7 @@ impl Annotation {
         let c_min = ((cx - b).floor().max(0.0) as usize).min(width.saturating_sub(1));
         let c_max = ((cx + b).ceil().max(0.0) as usize).min(width.saturating_sub(1));
 
-        let mut vals: Vec<f32> = Vec::with_capacity((r_max - r_min + 1) * (c_max - c_min + 1));
+        let mut population = ritk_statistics::population::IntensityPopulation::default();
         for r in r_min..=r_max {
             let dr = (r as f32 - cy) / a;
             for c in c_min..=c_max {
@@ -440,22 +438,19 @@ impl Annotation {
                 if dr * dr + dc * dc <= 1.0 {
                     let idx = r * width + c;
                     if idx < pixels.len() {
-                        vals.push(pixels[idx]);
+                        population.push(pixels[idx]);
                     }
                 }
             }
         }
 
-        if vals.is_empty() {
+        let Some(summary) = population.summary() else {
             return (center, radii, 0.0, 0.0, 0.0, 0.0, 0.0);
-        }
-
-        let n = vals.len() as f32;
-        let mean = vals.iter().copied().sum::<f32>() / n;
-        let variance = vals.iter().map(|&v| (v - mean) * (v - mean)).sum::<f32>() / n;
-        let std_dev = variance.sqrt();
-        let min = vals.iter().copied().fold(f32::INFINITY, f32::min);
-        let max = vals.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        };
+        let mean = f32::from_f64(summary.mean);
+        let std_dev = f32::from_f64(summary.standard_deviation);
+        let min = summary.min;
+        let max = summary.max;
 
         // Physical area of the ellipse: π × a × dr × b × dc
         let area_mm2 = std::f32::consts::PI * a * spacing[0] * b * spacing[1];
