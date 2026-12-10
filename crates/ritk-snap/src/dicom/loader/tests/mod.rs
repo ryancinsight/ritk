@@ -5,6 +5,7 @@ mod initial_ct;
 mod lossless_transfer;
 
 mod multiframe;
+mod owned_admission;
 #[cfg(feature = "eframe-shell")]
 mod presentation;
 mod scalar_precision;

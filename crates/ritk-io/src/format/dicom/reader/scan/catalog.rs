@@ -20,13 +20,19 @@ pub fn scan_dicom_part10_catalog(files: &[(&str, &[u8])]) -> Result<Vec<DicomSer
 
 /// Discover a catalog by moving each admitted file's validated Part 10 allocation
 /// into its series. Uses the same admission rules and budgets as the borrowed scanner.
+/// Boxed inputs prevent retained storage from exceeding the checked payload lengths
+/// through spare vector capacity.
+///
+/// # Errors
+///
+/// Rejects invalid instances, oversized selections, and selections without images.
 pub fn scan_dicom_part10_catalog_owned(
-    files: Vec<(String, Vec<u8>)>,
+    files: impl IntoIterator<Item = (String, Box<[u8]>), IntoIter: ExactSizeIterator>,
 ) -> Result<Vec<DicomSeriesInfo>> {
     scan_catalog(
         files
             .into_iter()
-            .map(|(name, bytes)| (name, Cow::Owned(bytes))),
+            .map(|(name, bytes)| (name, Cow::Owned(bytes.into_vec()))),
     )
 }
 
