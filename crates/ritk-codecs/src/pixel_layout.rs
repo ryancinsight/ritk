@@ -7,13 +7,16 @@
 
 use anyhow::{bail, Result};
 
+mod bits;
+pub use bits::{InvalidHighBit, StoredBitField};
+
 mod padding;
 pub use padding::{PaddingMarkError, StoredPaddingMask};
 
 mod compressed;
 mod stored;
 pub(crate) use compressed::{decode_compressed_samples, encode_grayscale_stored_bytes};
-pub use stored::{decode_stored_pixel_frame, StoredPixelError};
+pub use stored::{decode_stored_pixel_frame, decode_stored_pixel_frame_at, StoredPixelError};
 
 /// Pixel signedness, replacing ad-hoc `u16` / `bool` representations.
 ///
@@ -73,7 +76,7 @@ pub struct PixelLayout {
     pub samples_per_pixel: usize,
     /// Container width for each sample.
     pub bits_allocated: u16,
-    /// Meaningful low-order bits in each sample, including the sign bit.
+    /// Number of meaningful bits in each sample, including the sign bit.
     pub bits_stored: u16,
     /// Whether meaningful samples use unsigned or two's-complement representation.
     pub pixel_representation: PixelSignedness,
@@ -156,42 +159,36 @@ fn apply_rescale(sample: f32, layout: &PixelLayout) -> f32 {
     sample * layout.rescale_slope + layout.rescale_intercept
 }
 
-fn stored_sample(raw: u32, layout: PixelLayout) -> f32 {
-    let shift = 32 - u32::from(layout.bits_stored);
-    let meaningful = raw.wrapping_shl(shift).wrapping_shr(shift);
-    match layout.pixel_representation {
-        PixelSignedness::Signed => ((meaningful.wrapping_shl(shift) as i32) >> shift) as f32,
-        PixelSignedness::Unsigned => meaningful as f32,
-    }
-}
-
-fn decode_native_pixel_bytes_unchecked(bytes: &[u8], layout: PixelLayout) -> Vec<f32> {
+fn decode_native_pixel_bytes_unchecked(
+    bytes: &[u8],
+    layout: PixelLayout,
+    bits: StoredBitField,
+) -> Vec<f32> {
+    let sample = |raw| {
+        use eunomia::FloatElement;
+        apply_rescale(
+            f32::from_integer(bits.extract(i64::from(raw), layout.pixel_representation)),
+            &layout,
+        )
+    };
     match layout.bits_allocated {
-        8 => bytes
-            .iter()
-            .map(|&b| apply_rescale(stored_sample(u32::from(b), layout), &layout))
-            .collect(),
+        8 => bytes.iter().map(|&b| sample(u32::from(b))).collect(),
         16 => bytes
             .chunks_exact(2)
             .map(|c| {
                 let raw = u32::from(u16::from_le_bytes([c[0], c[1]]));
-                apply_rescale(stored_sample(raw, layout), &layout)
+                sample(raw)
             })
             .collect(),
         24 => bytes
             .chunks_exact(3)
-            .map(|c| {
-                apply_rescale(
-                    stored_sample(u24(c, crate::ByteOrder::LeastSignificantByteFirst), layout),
-                    &layout,
-                )
-            })
+            .map(|c| sample(u24(c, crate::ByteOrder::LeastSignificantByteFirst)))
             .collect(),
         32 => bytes
             .chunks_exact(4)
             .map(|c| {
                 let raw = u32::from_le_bytes([c[0], c[1], c[2], c[3]]);
-                apply_rescale(stored_sample(raw, layout), &layout)
+                sample(raw)
             })
             .collect(),
         _ => Vec::new(),
@@ -212,6 +209,15 @@ pub(super) fn u24(bytes: &[u8], byte_order: crate::ByteOrder) -> u32 {
 }
 
 pub fn decode_native_pixel_bytes_checked(bytes: &[u8], layout: PixelLayout) -> Result<Vec<f32>> {
+    decode_native_pixel_bytes_at(bytes, layout, None)
+}
+
+/// Decode native words using the HighBit declared for this frame.
+pub fn decode_native_pixel_bytes_at(
+    bytes: &[u8],
+    layout: PixelLayout,
+    high_bit: Option<u16>,
+) -> Result<Vec<f32>> {
     layout.validate_rescale_parameters()?;
     let expected = layout.bytes_per_frame()?;
     if bytes.len() != expected {
@@ -221,7 +227,8 @@ pub fn decode_native_pixel_bytes_checked(bytes: &[u8], layout: PixelLayout) -> R
             expected
         );
     }
-    Ok(decode_native_pixel_bytes_unchecked(bytes, layout))
+    let bits = StoredBitField::new(layout.bits_allocated, layout.bits_stored, high_bit)?;
+    Ok(decode_native_pixel_bytes_unchecked(bytes, layout, bits))
 }
 
 #[cfg(test)]
