@@ -351,12 +351,12 @@ fn coarse_affine_keeps_block_centres_when_composed_with_physical_geometry() {
     let physical = AffineTransform([
         0.0, 2.0, 0.0, 5.0, 1.0, 0.0, 0.0, 4.0, 0.0, 0.0, 3.0, 1.0, 0.0, 0.0, 0.0, 1.0,
     ]);
-    // Coarse [3, 2, 4] -> [3, 2, 4]. The block centre has full indices
-    // [6.5, 4.5, 8.5], and the physical map sends it to [14, 10.5, 26.5].
+    // Coarse [2, 2, 2] -> [3, 1, 3], so full [4.5, 4.5, 4.5] moves to
+    // [6.5, 2.5, 6.5]. Physical alone would return [14, 8.5, 14.5].
     let composed = compose_refinement(&physical, &coarse);
     let mapped =
-        ritk_registration::classical::spatial::transform_point(&[6.5, 4.5, 8.5], &composed);
-    assert_eq!(mapped, [14.0, 10.5, 26.5]);
+        ritk_registration::classical::spatial::transform_point(&[4.5, 4.5, 4.5], &composed);
+    assert_eq!(mapped, [10.0, 10.5, 20.5]);
 }
 
 #[test]
