@@ -19,6 +19,9 @@ pub use color::{
 pub use write::{encode_png_slice, window_bounds, write_png, write_png_volume};
 
 /// Reads a grayscale PNG into a native image shaped `[1, height, width]`.
+///
+/// Samples keep their stored values: 0..=255 for 8-bit PNGs and 0..=65535
+/// for 16-bit ones. A colour PNG is converted to luminance at its own depth.
 pub fn read_png_to_image<B, P>(path: P, backend: &B) -> Result<Image<f32, B, 3>>
 where
     B: ComputeBackend,
@@ -29,6 +32,8 @@ where
 }
 
 /// Reads a naturally sorted directory of grayscale PNGs into `[depth, height, width]`.
+///
+/// Samples keep their stored 8- or 16-bit values, as [`read_png_to_image`].
 pub fn read_png_series<B, P>(path: P, backend: &B) -> Result<Image<f32, B, 3>>
 where
     B: ComputeBackend,
@@ -39,25 +44,24 @@ where
 }
 
 fn decode_png_single(path: &Path) -> Result<(Vec<f32>, [usize; 3])> {
-    let image = open_png(path)?.to_luma8();
-    let (width, height) = image.dimensions();
+    let image = open_png(path)?;
+    let (width, height) = (image.width(), image.height());
+    let mut pixels = Vec::new();
+    append_gray_pixels(&mut pixels, &image)?;
     let width_usize = usize::try_from(width).context("PNG width fits usize")?;
     let height_usize = usize::try_from(height).context("PNG height fits usize")?;
-    Ok((
-        image.into_raw().into_iter().map(f32::from).collect(),
-        [1, height_usize, width_usize],
-    ))
+    Ok((pixels, [1, height_usize, width_usize]))
 }
 
 fn decode_png_series(directory: &Path) -> Result<(Vec<f32>, [usize; 3])> {
     let files = sorted_png_files(directory)?;
-    let first = open_png(&files[0])?.to_luma8();
-    let (width, height) = first.dimensions();
+    let first = open_png(&files[0])?;
+    let (width, height) = (first.width(), first.height());
     let mut pixels = Vec::new();
     append_gray_pixels(&mut pixels, &first)?;
     for file in &files[1..] {
-        let image = open_png(file)?.to_luma8();
-        let (actual_width, actual_height) = image.dimensions();
+        let image = open_png(file)?;
+        let (actual_width, actual_height) = (image.width(), image.height());
         if (actual_width, actual_height) != (width, height) {
             anyhow::bail!(
                 "PNG size mismatch: {} is {actual_width}x{actual_height} but expected {width}x{height}",
@@ -78,11 +82,28 @@ pub(crate) fn open_png(path: &Path) -> Result<DynamicImage> {
         .with_context(|| format!("failed to decode PNG: {}", path.display()))
 }
 
-fn append_gray_pixels(output: &mut Vec<f32>, image: &image::GrayImage) -> Result<()> {
-    output
-        .try_reserve(image.as_raw().len())
-        .context("PNG series pixel allocation failed")?;
-    output.extend(image.as_raw().iter().copied().map(f32::from));
+/// Append the grayscale samples of `image` at their stored bit depth.
+///
+/// A 16-bit PNG (`Luma16`, `LumaA16`, and 16-bit colour) keeps its `u16`
+/// sample values; narrowing it through `to_luma8` would map each sample to
+/// `round(v * 255 / 65535)`. 8-bit images keep their `u8` values. Colour images
+/// are converted to luminance at their own depth (`image`'s Rec. 709 weights)
+/// and alpha is dropped.
+fn append_gray_pixels(output: &mut Vec<f32>, image: &DynamicImage) -> Result<()> {
+    let sixteen_bit = image.color().bytes_per_pixel() / image.color().channel_count() == 2;
+    if sixteen_bit {
+        let gray = image.to_luma16();
+        output
+            .try_reserve(gray.as_raw().len())
+            .context("PNG series pixel allocation failed")?;
+        output.extend(gray.as_raw().iter().copied().map(f32::from));
+    } else {
+        let gray = image.to_luma8();
+        output
+            .try_reserve(gray.as_raw().len())
+            .context("PNG series pixel allocation failed")?;
+        output.extend(gray.as_raw().iter().copied().map(f32::from));
+    }
     Ok(())
 }
 
@@ -291,6 +312,28 @@ mod tests {
         assert_eq!(image.data_slice()?, &[10.0, 20.0, 30.0, 40.0, 50.0, 60.0]);
         assert_eq!(image.origin().to_array(), [0.0; 3]);
         assert_eq!(image.spacing().to_array(), [1.0; 3]);
+        Ok(())
+    }
+
+    /// A 16-bit grayscale PNG keeps its stored samples (issue #1219), as
+    /// Pillow's `I;16` mode returns them, instead of the `v * 255 / 65535`
+    /// codes `to_luma8` produced.
+    #[test]
+    fn sixteen_bit_grayscale_keeps_stored_samples() -> Result<()> {
+        let directory = tempdir()?;
+        let values: Vec<u16> = vec![0, 1, 255, 256, 1000, 1023, 1024, 40000];
+        let image = image::ImageBuffer::<image::Luma<u16>, _>::from_raw(4, 2, values.clone())
+            .expect("dimensions match");
+        let path = directory.path().join("ct16.png");
+        image.save_with_format(&path, image::ImageFormat::Png)?;
+        let expected: Vec<f32> = values.iter().copied().map(f32::from).collect();
+
+        let single = crate::read_png_to_image(&path, &SequentialBackend)?;
+        assert_eq!(single.shape(), [1, 2, 4]);
+        assert_eq!(single.data_slice()?, expected.as_slice());
+
+        let series = crate::read_png_series(directory.path(), &SequentialBackend)?;
+        assert_eq!(series.data_slice()?, expected.as_slice());
         Ok(())
     }
 
