@@ -223,11 +223,12 @@ fn decode_mif(path: &Path) -> Result<DecodedMif, MifError> {
     // ── Spatial metadata (transform) ─────────────────────────────────────
     let (origin, spacing, direction) = if let Some(transform_val) = header.entries.get("transform")
     {
-        let matrix =
-            parse_transform(transform_val.as_block()).map_err(|source| MifError::InvalidField {
+        let matrix = parse_transform(&transform_val.as_block()).map_err(|source| {
+            MifError::InvalidField {
                 field: "transform",
                 source,
-            })?;
+            }
+        })?;
         decompose_transform_affine(&matrix, &vox_sizes)
     } else {
         // No transform: axis-aligned identity direction, zero origin.

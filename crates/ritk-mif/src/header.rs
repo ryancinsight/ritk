@@ -1,125 +1,98 @@
 //! MRtrix `.mif` text header parser.
 //!
-//! The `.mif` header is a sequence of `key: value` lines terminated by a
-//! bare `END` line.  Line continuation uses a trailing backslash `\`:
-//! the next line's content is appended after stripping leading whitespace.
-//! Comment lines start with `#` and are ignored.
+//! The header follows the MRtrix3 format ("MRtrix image formats" in the
+//! MRtrix3 documentation): a first line `mrtrix image`, then `key: value`
+//! lines terminated by a bare `END` line. List values (`dim`, `vox`,
+//! `layout`, `transform`, `scaling`) are comma-separated, and a key may be
+//! repeated: MRtrix writes one `transform:` line per affine row and one
+//! `dw_scheme:` line per gradient. Repeated values are kept in order.
 //!
 //! ```text
-//! mrtrix image: version 3.0
-//! dim: 128 128 60 33
-//! vox: 1.7 1.7 2.2 1.0
-//! layout: +0,+1,+2,+3
-//! datatype: Float32LE
-//! transform:
-//! 0.999 0.017 -0.005 -12.3
-//! -0.017 0.998 -0.020 45.1
-//! 0.006 0.020 0.999 -7.8
-//! 0.0 0.0 0.0 1.0
-//! DW_scheme: 2,4
-//! 0,0,0,0
-//! 1,0,0,1000
-//! file: . 2
+//! mrtrix image
+//! dim: 96,96,60
+//! vox: 2.5,2.5,2.5
+//! layout: -0,-1,+2
+//! datatype: Int16LE
+//! transform: 0.994,0.0,0.105,-125.8
+//! transform: 0.0,1.0,0.0,-120.3
+//! transform: -0.105,0.0,0.994,-31.7
+//! scaling: 0,1.5
+//! file: . 512
 //! END
 //! ```
 //!
-//! After `END`, raw binary voxel data follows directly in the stream.
+//! For compatibility with files written by earlier ritk-mif releases,
+//! whitespace also separates list values, and a bare `transform:` (or
+//! `DW_scheme:`) line may be followed by colon-free continuation rows.
+//! Line continuation with a trailing backslash `\` is also accepted.
+//! Comment lines start with `#` and are ignored.
 
 use std::collections::HashMap;
 use std::io::BufRead;
 
 use anyhow::{anyhow, Context, Result};
 
-/// Parsed `.mif` header key-value map plus the multi-file offset hint.
+/// Parsed `.mif` header key-value map.
 #[derive(Debug)]
 pub(crate) struct MifHeader {
     pub entries: HashMap<String, HeaderValue>,
 }
 
-/// A `.mif` header value, which may be a single string or a multi-line block.
-#[derive(Debug, Clone)]
-pub(crate) enum HeaderValue {
-    /// A single-line value (e.g. `dim: 128 128 60`).
-    Line(String),
-    /// A multi-line block where each line after the key is one row
-    /// (e.g. `transform:` followed by four matrix rows).
-    Block(Vec<String>),
+/// Every value given for one `.mif` header key, in file order.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct HeaderValue {
+    values: Vec<String>,
 }
 
 impl HeaderValue {
-    /// Single-line value string, panics on Block.
+    /// The first value of the key (the whole value for a single-line key).
     pub fn as_line(&self) -> &str {
-        match self {
-            Self::Line(s) => s.as_str(),
-            Self::Block(_) => panic!("expected single-line header value, got block"),
-        }
+        self.values.first().map_or("", String::as_str)
     }
 
-    /// Multi-line block rows, panics on Line.
-    pub fn as_block(&self) -> &[String] {
-        match self {
-            Self::Line(_) => panic!("expected block header value, got line"),
-            Self::Block(rows) => rows.as_slice(),
-        }
+    /// Every non-empty value of the key, one per repeated line or
+    /// continuation row.
+    pub fn as_block(&self) -> Vec<String> {
+        self.values
+            .iter()
+            .filter(|v| !v.trim().is_empty())
+            .cloned()
+            .collect()
     }
 
-    /// True when this is a multi-line block.
+    /// True when the key carries more than one value.
     #[cfg(test)]
     pub fn is_block(&self) -> bool {
-        matches!(self, Self::Block(_))
+        self.as_block().len() > 1
     }
 }
 
+/// Keys whose legacy ritk-mif form puts rows on colon-free continuation lines.
+const BLOCK_KEYS: [&str; 2] = ["transform", "dw_scheme"];
+
 /// Parse the `.mif` header from a reader, consuming up through the `END` line.
 ///
-/// Returns a map keyed by lowercased key names.  Multi-line values (keys
-/// whose first line is empty or whose value is continued across lines via
-/// trailing `\`) are collected into `HeaderValue::Block`.
-///
-/// The reader is left positioned immediately after the `END\n` line so
-/// the caller can read the binary payload directly.
+/// Returns a map keyed by lowercased key names. A repeated key accumulates
+/// its values in order. The reader is left positioned immediately after the
+/// `END\n` line.
 pub(crate) fn parse_mif_header<R: BufRead>(reader: &mut R) -> Result<MifHeader> {
     let mut entries: HashMap<String, HeaderValue> = HashMap::new();
-
-    // Collect all physical lines first, handling backslash continuation.
     let logical_lines = collect_logical_lines(reader)?;
-
-    // Track multi-line blocks: when a key's value is empty (e.g.
-    // `transform:` followed by data rows with no colons), subsequent
-    // non-key lines accumulate as block rows.
     let mut current_block_key: Option<String> = None;
 
     for line in &logical_lines {
         if let Some((key, rest)) = line.split_once(':') {
             let key = key.trim().to_lowercase();
             let rest = rest.trim().to_string();
-
-            if key == "transform" {
-                let mut block_rows = Vec::new();
-                if !rest.is_empty() {
-                    block_rows.push(rest);
-                }
-                entries.insert(key.clone(), HeaderValue::Block(block_rows));
-                current_block_key = Some(key);
-            } else if key == "dw_scheme" {
-                // DW_scheme is a single-line key followed by N data rows
-                // that also lack colons.  Store the key line and let
-                // subsequent rows accumulate.
-                let block_rows = vec![rest];
-                entries.insert(key.clone(), HeaderValue::Block(block_rows));
-                current_block_key = Some(key);
-            } else {
-                entries.insert(key, HeaderValue::Line(rest));
-                current_block_key = None;
-            }
+            entries.entry(key.clone()).or_default().values.push(rest);
+            current_block_key = BLOCK_KEYS.contains(&key.as_str()).then_some(key);
         } else if let Some(ref key) = current_block_key {
-            // Line without a colon — continuation of the current block.
-            if let Some(HeaderValue::Block(rows)) = entries.get_mut(key) {
-                rows.push(line.trim().to_string());
+            // Legacy continuation row of a `transform` / `DW_scheme` block.
+            if let Some(value) = entries.get_mut(key) {
+                value.values.push(line.trim().to_string());
             }
         }
-        // Lines without colons and with no current block are silently
-        // skipped (e.g. blank lines between blocks).
+        // Other colon-free lines (e.g. blank lines) are skipped.
     }
 
     Ok(MifHeader { entries })
@@ -174,10 +147,16 @@ fn collect_logical_lines<R: BufRead>(reader: &mut R) -> Result<Vec<String>> {
 
 // ── Key extractors used by the reader ────────────────────────────────────
 
-/// Parse a space-separated list of `usize` from a header value.
+/// Split a list value on commas and/or whitespace.
+fn list_items(value: &str) -> impl Iterator<Item = &str> {
+    value
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|s| !s.is_empty())
+}
+
+/// Parse a comma- (or whitespace-) separated list of `usize`.
 pub(crate) fn parse_dim(value: &str, expected_count: usize) -> Result<Vec<usize>> {
-    let parts: Vec<usize> = value
-        .split_whitespace()
+    let parts: Vec<usize> = list_items(value)
         .map(|s| {
             s.parse::<usize>()
                 .with_context(|| format!("Invalid dimension component '{}'", s))
@@ -194,10 +173,9 @@ pub(crate) fn parse_dim(value: &str, expected_count: usize) -> Result<Vec<usize>
     Ok(parts)
 }
 
-/// Parse a space-separated list of `f64` from a header value.
+/// Parse a comma- (or whitespace-) separated list of `f64`.
 pub(crate) fn parse_f64_vec(value: &str) -> Result<Vec<f64>> {
-    value
-        .split_whitespace()
+    list_items(value)
         .map(|s| {
             s.parse::<f64>()
                 .with_context(|| format!("Invalid float component '{}'", s))
@@ -255,17 +233,21 @@ pub(crate) fn parse_datatype(value: &str) -> Result<(usize, bool, bool)> {
     }
 }
 
-/// Parse a 4×4 affine matrix from a `transform` block.
+/// Parse a 4×4 affine matrix from the `transform` rows.
 ///
-/// Returns `[[f64; 4]; 4]` in row-major order (row 0 through row 3).
+/// MRtrix writes three rows (one `transform:` line each); a fourth row must
+/// be `0,0,0,1`. Returns `[[f64; 4]; 4]` in row-major order.
 pub(crate) fn parse_transform(block: &[String]) -> Result<[[f64; 4]; 4]> {
-    if block.len() != 4 {
-        return Err(anyhow!("transform: expected 4 rows, got {}", block.len()));
+    if block.len() != 3 && block.len() != 4 {
+        return Err(anyhow!(
+            "transform: expected 3 or 4 rows, got {}",
+            block.len()
+        ));
     }
     let mut matrix = [[0.0f64; 4]; 4];
+    matrix[3] = [0.0, 0.0, 0.0, 1.0];
     for (i, row_str) in block.iter().enumerate() {
-        let values: Vec<f64> = row_str
-            .split_whitespace()
+        let values: Vec<f64> = list_items(row_str)
             .map(|s| {
                 s.parse::<f64>()
                     .with_context(|| format!("transform row {}: invalid float '{}'", i, s))
@@ -279,6 +261,12 @@ pub(crate) fn parse_transform(block: &[String]) -> Result<[[f64; 4]; 4]> {
             ));
         }
         matrix[i] = [values[0], values[1], values[2], values[3]];
+    }
+    if matrix[3] != [0.0, 0.0, 0.0, 1.0] {
+        return Err(anyhow!(
+            "transform row 3 must be 0,0,0,1, got {:?}",
+            matrix[3]
+        ));
     }
     Ok(matrix)
 }
