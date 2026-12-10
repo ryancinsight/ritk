@@ -11,6 +11,17 @@ fn sequence(dataset: &mut Dataset, tag: DicomTag, items: Vec<Dataset>) {
 }
 
 fn write_oblique_multiframe(path: &std::path::Path, units: Option<[&str; 4]>) {
+    write_x_stacked_multiframe(path, units, [17, 21, 29, 33], [100, 200, 400, 500]);
+}
+
+/// Four 1×1 frames on planes x = `positions[k]` (IOP 0\1\0\0\0\1, so the
+/// slice normal is +X) with stored samples `samples[k]`, in file order.
+fn write_x_stacked_multiframe(
+    path: &std::path::Path,
+    units: Option<[&str; 4]>,
+    positions: [i32; 4],
+    samples: [u16; 4],
+) {
     let mut dataset = Dataset::new();
     dataset.put_value(
         DicomTag::new(0x0008, 0x0016),
@@ -45,7 +56,7 @@ fn write_oblique_multiframe(path: &std::path::Path, units: Option<[&str; 4]>) {
     );
     sequence(&mut dataset, DicomTag::new(0x5200, 0x9229), vec![shared]);
 
-    let per_frame = [17, 21, 29, 33]
+    let per_frame = positions
         .into_iter()
         .enumerate()
         .map(|(index, position)| {
@@ -72,7 +83,7 @@ fn write_oblique_multiframe(path: &std::path::Path, units: Option<[&str; 4]>) {
         })
         .collect();
     sequence(&mut dataset, DicomTag::new(0x5200, 0x9230), per_frame);
-    let samples = [100_u16, 200, 400, 500]
+    let samples = samples
         .into_iter()
         .flat_map(u16::to_le_bytes)
         .collect::<Vec<_>>();
@@ -91,6 +102,22 @@ fn write_oblique_multiframe(path: &std::path::Path, units: Option<[&str; 4]>) {
         .expect("build multiframe Part 10")
         .write_to_file(path)
         .expect("write multiframe Part 10");
+}
+
+/// #1200: frames stored head→feet (descending along the slice normal) are
+/// ordered by their projected position, so voxel k sits at the k-th plane
+/// along +n with the true 4 mm spacing instead of the silent 1 mm fallback
+/// and a mirrored stack.
+#[test]
+fn descending_multiframe_is_ordered_along_the_slice_normal() {
+    let fixture = tempfile::tempdir().expect("temporary fixture directory");
+    let path = fixture.path().join("descending-multiframe.dcm");
+    write_x_stacked_multiframe(&path, None, [33, 29, 25, 21], [500, 400, 300, 200]);
+    let volume = load_dicom_multiframe_flat(&path).expect("decode descending stack");
+    assert_eq!(volume.shape, [4, 1, 1]);
+    assert_eq!(volume.origin.to_array(), [21.0, -23.0, 41.0]);
+    assert_eq!(volume.spacing.to_array(), [4.0, 3.0, 5.0]);
+    assert_eq!(volume.data, [200.0, 300.0, 400.0, 500.0]);
 }
 
 #[test]

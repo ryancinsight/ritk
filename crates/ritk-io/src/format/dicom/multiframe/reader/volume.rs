@@ -126,7 +126,48 @@ pub(crate) fn load_multiframe_flat_from_object(
     reject_temporal_organization(path, obj)?;
     let instance = FrameSource::read(path, obj, budget)?;
     reject_cine_frame_axis(path, obj, instance.info.n_frames, legacy_us)?;
-    decode_spatial_frames(&[instance], budget, None)
+    let order = ascending_frame_order(&instance);
+    decode_spatial_frames(&[instance], budget, order.as_deref())
+}
+
+/// Frame addresses sorted by position along the slice normal, or `None` when
+/// the frames are already in non-decreasing order or lack the geometry to
+/// order them.
+///
+/// The spacing analysis requires ascending positions (as the classic series
+/// reader guarantees by sorting); Enhanced objects are often stored
+/// head→feet, which otherwise produced a silent 1 mm spacing and a mirrored
+/// stack (#1200). The sort is stable, so equal positions keep file order.
+fn ascending_frame_order(instance: &FrameSource<'_>) -> Option<Vec<FrameAddress>> {
+    use super::super::geometry::project_position;
+
+    let frames = instance.info.n_frames;
+    if frames < 2 || instance.geometry.len() < frames {
+        return None;
+    }
+    let normal = instance.geometry[..frames]
+        .iter()
+        .find_map(|frame| frame.image_orientation)
+        .or(instance.info.image_orientation)
+        .and_then(crate::format::dicom::reader::slice_normal_from_iop)?;
+    let positions = instance.geometry[..frames]
+        .iter()
+        .map(|frame| {
+            let position = project_position(frame.image_position?, normal).in_unit::<Millimeter>();
+            position.is_finite().then_some(position)
+        })
+        .collect::<Option<Vec<f64>>>()?;
+    if positions.windows(2).all(|pair| pair[0] <= pair[1]) {
+        return None;
+    }
+    let mut order: Vec<usize> = (0..frames).collect();
+    order.sort_by(|&a, &b| positions[a].total_cmp(&positions[b]));
+    Some(
+        order
+            .into_iter()
+            .map(|local| FrameAddress { source: 0, local })
+            .collect(),
+    )
 }
 
 pub(super) fn decode_spatial_frames(
