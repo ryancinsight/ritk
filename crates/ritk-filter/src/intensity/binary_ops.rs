@@ -10,7 +10,9 @@
 //! - `AddImageFilter`: `out(x) = A(x) + B(x)`
 //! - `SubtractImageFilter`: `out(x) = A(x) − B(x)`
 //! - `MultiplyImageFilter`: `out(x) = A(x) × B(x)`
-//! - `DivideImageFilter`: `out(x) = A(x) / B(x)` (division by zero yields 0)
+//! - `DivideImageFilter`: `out(x) = A(x) / B(x)` (division by zero yields 0;
+//!   see the note under the parity table)
+//! - `DivideRealImageFilter`: `out(x) = A(x) / B(x)` (`f32::MAX` where `B(x) = 0`)
 //! - `ImageMinFilter`: `out(x) = min(A(x), B(x))`
 //! - `ImageMaxFilter`: `out(x) = max(A(x), B(x))`
 //! - `SquaredDifferenceImageFilter`: `out(x) = (A(x) − B(x))²`
@@ -35,13 +37,25 @@
 //! | `AddImageFilter` | `AddImageFilter` | Add |
 //! | `SubtractImageFilter` | `SubtractImageFilter` | Subtract |
 //! | `MultiplyImageFilter` | `MultiplyImageFilter` | Multiply |
-//! | `DivideImageFilter` | `DivideImageFilter` | Divide |
+//! | `DivideImageFilter` | `DivideOrZeroOutImageFilter` (`Constant = 0`), see note | Divide |
+//! | `DivideRealImageFilter` | `DivideImageFilter` (`Functor::Div`) zero-divisor result | — |
 //! | `ImageMinFilter` | `MinimumImageFilter` | Min |
 //! | `ImageMaxFilter` | `MaximumImageFilter` | Max |
 //! | `SquaredDifferenceImageFilter` | `SquaredDifferenceImageFilter` | — |
 //! | `AbsoluteValueDifferenceImageFilter` | `AbsoluteValueDifferenceImageFilter` | Difference |
 //! | `Atan2ImageFilter` | `Atan2ImageFilter` | — |
 //! | `PowImageFilter` | `PowImageFilter` | — |
+//!
+//! **Division by zero.** ITK `DivideImageFilter` uses `Functor::Div`, which
+//! returns `NumericTraits<TOutput>::max()` (`FLT_MAX` for `f32`) where the
+//! divisor is zero. ritk's `DivideImageFilter` instead returns `0`, like ITK
+//! `DivideOrZeroOutImageFilter` with its default `Constant = 0` (ritk tests
+//! for an exact zero rather than ITK's small threshold). The `0` guard keeps a
+//! zero-divisor voxel from injecting `FLT_MAX`/`∞` into downstream statistics,
+//! windowing and resampling, and costs the same single branch-free select per
+//! voxel as the `FLT_MAX` guard. Code ported from ITK that relies on the
+//! `FLT_MAX` result should use `DivideRealImageFilter` ([`DivideRealOp`]),
+//! which applies the `Functor::Div` zero-divisor rule.
 
 use coeus_core::ComputeBackend;
 use ritk_image::tensor::Backend;
@@ -75,7 +89,8 @@ pub struct SubtractOp;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct MultiplyOp;
 
-/// Division: `a / b` (returns 0 where `b = 0`).
+/// Division: `a / b` (returns 0 where `b = 0`; ITK `DivideOrZeroOut`-style,
+/// not ITK `Functor::Div`, which returns `FLT_MAX` — see [`DivideRealOp`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DivideOp;
 
@@ -430,7 +445,11 @@ pub type MultiplyImageFilter = BinaryOpFilter<MultiplyOp>;
 ///
 /// `out(x) = a(x) / b(x)` (returns 0 where `b(x) = 0`)
 ///
-/// # ITK Parity: `DivideImageFilter`
+/// # ITK Parity
+/// Matches ITK `DivideImageFilter` wherever `b(x) ≠ 0`. Where `b(x) = 0` ITK
+/// returns `FLT_MAX` (`Functor::Div`); this filter returns `0`, like ITK
+/// `DivideOrZeroOutImageFilter`. Use [`DivideRealImageFilter`] for the ITK
+/// `FLT_MAX` zero-divisor result.
 pub type DivideImageFilter = BinaryOpFilter<DivideOp>;
 
 /// Pixelwise real division `a/b`, `f32::MAX` where `b = 0`.
