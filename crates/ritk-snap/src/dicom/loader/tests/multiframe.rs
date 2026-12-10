@@ -214,3 +214,124 @@ fn dicom_multiframe_rejects_declared_frame_count_mismatch() {
         "frame count mismatch must identify the decode failure: {diagnostic}"
     );
 }
+
+#[test]
+fn spatial_ingress_does_not_treat_a_cine_frame_axis_as_depth() {
+    use ritk_dicom::dataset::{DataElement, DicomFile, DicomTag, PrimitiveValue, VR};
+
+    let vector = DicomTag::new(0x0018, 0x1065);
+    let scalar = DicomTag::new(0x0018, 0x1063);
+    let slice_position = DicomTag::new(0x0020, 0x0032);
+    for color in [false, true] {
+        for (pointer, timing, refuse) in [
+            (vector, Some("0\\17"), true),
+            (vector, Some("0"), true),
+            (scalar, Some("33.333"), true),
+            (scalar, None, true),
+            (slice_position, Some("33.333"), false),
+        ] {
+            let dir = tempdir().expect("create isolated temporal fixture");
+            let (filename, _) = if color {
+                fixtures::write_color_multiframe(dir.path())
+            } else {
+                fixtures::write_multiframe(dir.path(), 2, None)
+            }
+            .expect("write a valid spatial control");
+            let path = dir.path().join(&filename);
+            let mut object = DicomFile::open(&path).expect("open spatial control");
+            object.put(DataElement::new(
+                DicomTag::new(0x0028, 0x0009),
+                VR::AT,
+                PrimitiveValue::from(pointer),
+            ));
+            if let Some(value) = timing {
+                let timing_tag = if pointer == vector { vector } else { scalar };
+                object.put_value(timing_tag, VR::DS, value);
+            }
+            object.write_to_file(&path).expect("encode frame pointer");
+            let bytes = std::fs::read(&path).expect("read modified DICOM");
+            for result in [
+                load_dicom_volume(&path),
+                load_volume_from_bytes(&filename, &bytes),
+            ] {
+                if refuse {
+                    let diagnostic = format!("{:#}", result.expect_err("not a spatial volume"));
+                    assert!(
+                        diagnostic.contains("declares temporal cine"),
+                        "{diagnostic}"
+                    );
+                } else {
+                    assert_eq!(result.expect("spatial control must load").shape[0], 2);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn legacy_ultrasound_without_a_timing_pointer_does_not_fabricate_depth() {
+    const COLOR_SC: &[u8] = b"1.2.840.10008.5.1.4.1.1.7.4";
+    const SCALAR_SC: &[u8] = b"1.2.840.10008.5.1.4.1.1.7.3";
+    const LEGACY_US: &[u8] = b"1.2.840.10008.5.1.4.1.1.3.1";
+
+    for color in [false, true] {
+        let dir = tempdir().expect("create legacy ultrasound fixture directory");
+        let (filename, bytes) = if color {
+            fixtures::write_color_multiframe(dir.path())
+        } else {
+            fixtures::write_multiframe(dir.path(), 2, None)
+        }
+        .expect("write native multiframe payload");
+        let original = if color { COLOR_SC } else { SCALAR_SC };
+        let offsets: Vec<_> = bytes
+            .windows(original.len())
+            .enumerate()
+            .filter_map(|(index, value)| (value == original).then_some(index))
+            .collect();
+        assert_eq!(
+            offsets.len(),
+            2,
+            "expected dataset and file-meta SOP elements"
+        );
+        let [meta_uid, dataset_uid] = [offsets[0], offsets[1]];
+        let path = dir.path().join(&filename);
+
+        for (legacy_meta, dataset_identity, expected) in [
+            (true, Some(LEGACY_US), "no supported spatial frame axis"),
+            (true, Some(original), "inconsistent Legacy US SOP Class UID"),
+            (
+                false,
+                Some(LEGACY_US),
+                "inconsistent Legacy US SOP Class UID",
+            ),
+            (true, None, "inconsistent Legacy US SOP Class UID"),
+        ] {
+            let mut fixture = bytes.clone();
+            if legacy_meta {
+                fixture[meta_uid..meta_uid + LEGACY_US.len()].copy_from_slice(LEGACY_US);
+            }
+            if let Some(dataset_identity) = dataset_identity {
+                fixture[dataset_uid..dataset_uid + dataset_identity.len()]
+                    .copy_from_slice(dataset_identity);
+            } else {
+                // Explicit VR UI carries an 8-byte header; this dataset
+                // element lies outside the length-counted file metadata.
+                let start = dataset_uid - 8;
+                assert_eq!(&fixture[start..start + 6], &[8, 0, 22, 0, b'U', b'I']);
+                let len = usize::from(u16::from_le_bytes([fixture[start + 6], fixture[start + 7]]));
+                fixture.drain(start..dataset_uid + len);
+            }
+            std::fs::write(&path, &fixture).expect("write legacy ultrasound object");
+            for result in [
+                load_dicom_volume(&path),
+                load_volume_from_bytes(&filename, &fixture),
+            ] {
+                let Err(error) = result else {
+                    panic!("legacy cine unexpectedly opened as a volume");
+                };
+                let diagnostic = format!("{error:#}");
+                assert!(diagnostic.contains(expected), "{diagnostic}");
+            }
+        }
+    }
+}

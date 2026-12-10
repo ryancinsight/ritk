@@ -9,6 +9,9 @@ mod cobb;
 #[path = "tests/patient_length.rs"]
 mod patient_length;
 
+#[path = "tests/roi_population.rs"]
+mod roi_population;
+
 #[test]
 fn closed_polygon_area_and_perimeter_scale_with_spacing() {
     let square = [[0.0, 0.0], [0.0, 2.0], [2.0, 2.0], [2.0, 0.0]];

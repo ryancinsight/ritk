@@ -15,7 +15,7 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 default = []
-eframe-shell = ["dep:eframe", "dep:egui", "dep:rfd"]
+eframe-shell = ["dep:eframe", "dep:egui", "dep:egui-winit", "dep:rfd", "dep:wgpu", "dep:pollster"]
 
 [[bin]]
 name = "asterslice"
@@ -34,6 +34,7 @@ name = "atlas_resample"
 harness = false
 
 [dependencies]
+ritk-statistics = { workspace = true }
 aequitas.workspace = true
 iris = { workspace = true, features = ["serde"] }
 coeus-core = { workspace = true }
@@ -71,12 +72,13 @@ metis-ui-lang = { workspace = true }
 metis-web = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-wgpu = { workspace = true }
-pollster = { workspace = true }
+wgpu = { workspace = true, optional = true }
+pollster = { workspace = true, optional = true }
+egui-winit = { workspace = true, optional = true }
 
 # Select the native Metal backend for Apple viewer builds.
 [target.'cfg(target_vendor = "apple")'.dependencies]
-wgpu = { workspace = true, features = ["metal"] }
+wgpu = { workspace = true, optional = true, features = ["metal"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = { workspace = true }
@@ -89,6 +91,7 @@ getrandom_02 = { workspace = true, features = ["js"] }
 moirai-pal = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
+wgpu = { workspace = true, optional = true, features = ["dx12"] }
 ritk-registration.workspace = true
 
 [dev-dependencies]

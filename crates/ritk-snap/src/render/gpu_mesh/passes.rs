@@ -8,10 +8,9 @@
 //!  5. Copy: output_buf → staging_buf (COPY_SRC → COPY_DST)
 //!
 //! `submit_mesh_async` submits this command buffer and registers `map_async` on
-//! the staging buffer.  `collect_mesh_result` reads the mapped data and returns
+//! the staging buffer.  `read_mapped_rgba` reads the mapped data and returns
 //! a `ColorImage`.  Both functions mirror the protocol from `mip_pass.rs`.
 
-use egui::ColorImage;
 use eunomia::layout::cast_slice;
 use std::sync::mpsc;
 
@@ -27,7 +26,7 @@ use super::{
 /// Submit all GPU passes for one mesh frame and register non-blocking readback.
 ///
 /// Returns an `mpsc::Receiver` that fires `Ok(Ok(()))` when the staging buffer
-/// is mapped and ready to read via `collect_mesh_result`.
+/// is mapped and ready to read via `read_mapped_rgba`.
 ///
 /// # Precondition
 ///
@@ -88,25 +87,6 @@ pub(super) fn submit_mesh_async(
     rx
 }
 
-/// Read the mapped staging buffer and return a `ColorImage`.
-///
-/// # Precondition
-///
-/// The receiver returned by `submit_mesh_async` must have fired `Ok(Ok(()))`.
-pub(super) fn collect_mesh_result(cache: &GpuMeshFrameCache) -> ColorImage {
-    let data = cache.staging_buf.slice(..).get_mapped_range();
-    let pixels: Vec<egui::Color32> = data
-        .chunks_exact(4)
-        .map(|px| egui::Color32::from_rgba_unmultiplied(px[0], px[1], px[2], px[3]))
-        .collect();
-    drop(data);
-    cache.staging_buf.unmap();
-    ColorImage {
-        size: [cache.cols, cache.rows],
-        pixels,
-    }
-}
-
 // ── Geometry passes ───────────────────────────────────────────────────────────
 
 fn encode_geometry_passes(
@@ -159,6 +139,7 @@ fn encode_geometry_passes(
             color_attachments: &[
                 Some(wgpu::RenderPassColorAttachment {
                     view: &color0_view,
+                    depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
@@ -167,6 +148,7 @@ fn encode_geometry_passes(
                 }),
                 Some(wgpu::RenderPassColorAttachment {
                     view: &nd_view,
+                    depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
@@ -236,6 +218,7 @@ fn encode_geometry_passes(
             label: Some(&format!("geom_peel_pass_{i}")),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &color_view,
+                depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),

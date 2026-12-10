@@ -9,16 +9,16 @@
 //!    an `mpsc::Receiver` that fires when the GPU has finished and the staged
 //!    bytes are ready to read.
 //!
-//! 2. [`collect_mip_result`] — reads the already-mapped `staging_buf` and
-//!    returns a [`ColorImage`].  Must only be called after the receiver from
+//! 2. [`crate::render::read_mapped_rgba`] — reads the already-mapped `staging_buf` and
+//!    returns a [`egui::ColorImage`].  Must only be called after the receiver from
 //!    `submit_mip_async` fires `Ok(Ok(()))`.
 //!
 //! # Non-blocking contract
 //!
 //! `submit_mip_async` does NOT call `device.poll` or block the calling thread.
-//! The caller drives completion by calling `device.poll(wgpu::Maintain::Poll)`
+//! The caller drives completion by calling `device.poll(wgpu::PollType::Poll)`
 //! and checking the receiver with `try_recv()`.  Blocking is only acceptable
-//! in tests via `device.poll(wgpu::Maintain::Wait)`.
+//! in tests via `device.poll(wgpu::PollType::wait_indefinitely())`.
 //!
 //! # Per-frame zero-allocation
 //!
@@ -28,8 +28,6 @@
 //! only per-frame GPU object created.
 
 use std::sync::mpsc;
-
-use egui::ColorImage;
 
 use crate::render::{GrayscalePresentation, NamedColorMap, WindowLevel};
 
@@ -48,7 +46,7 @@ use super::params::RenderParams;
 ///
 /// An `mpsc::Receiver` that fires:
 /// - `Ok(Ok(()))` — GPU finished; `cache.staging_buf` is mapped and readable
-///   via [`collect_mip_result`].
+///   via [`crate::render::read_mapped_rgba`].
 /// - `Ok(Err(_))` — `map_async` failed (device loss, OOM); the caller should
 ///   select its CPU projection path and surface the failure.
 /// - `Err(Disconnected)` — internal error; treat as `map_async` failure.
@@ -56,7 +54,7 @@ use super::params::RenderParams;
 /// # Non-blocking guarantee
 ///
 /// This function does not call `device.poll`.  The caller must drive GPU
-/// completion externally via `device.poll(wgpu::Maintain::Poll)`.
+/// completion externally via `device.poll(wgpu::PollType::Poll)`.
 pub(super) fn submit_mip_async(
     ctx: &GpuContext,
     pipeline: &wgpu::ComputePipeline,
@@ -143,34 +141,4 @@ pub(super) fn submit_mip_async(
         let _ = tx.send(r);
     });
     rx
-}
-
-/// Read a completed MIP readback from the already-mapped staging buffer.
-///
-/// Creates a new `BufferSlice` from `staging_buf` (the buffer holds mapping
-/// state, not the slice), reads packed u32 RGBA bytes written by the shader,
-/// and returns a [`ColorImage`].
-///
-/// # Precondition
-///
-/// The receiver returned by [`submit_mip_async`] must have fired `Ok(Ok(()))`:
-/// the GPU has completed and `staging_buf` is mapped.  Calling this before the
-/// receiver fires causes `get_mapped_range` to panic.
-///
-/// # Output
-///
-/// `pack4x8unorm` writes `[R, G, B, A]` bytes on little-endian; the byte
-/// layout is forwarded directly to `from_rgba_unmultiplied` — no CPU
-/// conversion required.
-pub(super) fn collect_mip_result(
-    staging_buf: &wgpu::Buffer,
-    rows: usize,
-    cols: usize,
-) -> ColorImage {
-    let buffer_slice = staging_buf.slice(..);
-    let mapped = buffer_slice.get_mapped_range();
-    let rgba: Vec<u8> = mapped.to_vec();
-    drop(mapped);
-    staging_buf.unmap();
-    ColorImage::from_rgba_unmultiplied([cols, rows], &rgba)
 }

@@ -389,6 +389,15 @@ jobs:
         # A manually requested platform matrix should report every failing test.
         run: cargo nextest run --workspace --lib --tests ${{ github.event_name == 'workflow_dispatch' && '--no-fail-fast' || '' }}
 
+      - name: Verify GPU volume and mesh rendering on Vulkan
+        if: matrix.run && runner.os == 'Linux'
+        env:
+          WGPU_BACKEND: vulkan
+          XDG_RUNTIME_DIR: /tmp
+        run: |
+          sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers
+          cargo nextest run --locked -p ritk-snap --features eframe-shell --lib -E 'test(gpu_mip_matches_cpu_mip_grayscale) | test(gpu_mesh_front_facing_triangle_produces_lit_pixels)'
+
       - name: Set up Python for viewer captures
         if: matrix.run
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
