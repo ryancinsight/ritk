@@ -34,6 +34,7 @@ name = "atlas_resample"
 harness = false
 
 [dependencies]
+ritk-statistics = { workspace = true }
 aequitas.workspace = true
 iris = { workspace = true, features = ["serde"] }
 coeus-core = { workspace = true }
