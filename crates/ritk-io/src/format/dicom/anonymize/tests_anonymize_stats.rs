@@ -9,11 +9,11 @@
 //! 2. anonymize_object_statistics_match_operations
 //! 3. anonymize_object_uid_statistics
 //! 4. anonymize_object_uid_cross_reference_consistency
-//! 5. clean_private_tags_false_preserves_private_elements
+//! 5. profile_mandated_removal_applies_when_clean_private_tags_is_skip
 //! 6. clean_private_tags_true_removes_private_elements
 //! 7. clean_private_tags_true_preserves_standard_elements
 //! 8. private_tags_removed_equals_the_private_elements_the_output_lost
-//! 9. private_tags_removed_credits_nothing_when_the_output_keeps_them
+//! 9. private_tags_removed_credits_nothing_when_there_is_nothing_to_remove
 
 use super::{generate_uid_from_hash, AnonymizationProfile, AnonymizeOptions, CleaningPolicy};
 use ritk_dicom::dataset::{DataElement, DicomTag, PrimitiveValue, VR};
@@ -282,9 +282,11 @@ fn anonymize_object_uid_cross_reference_consistency() {
 
 // ─── clean_private_tags ──────────────────────────────────────────────────────
 
-/// `clean_private_tags = false` preserves private elements in the output.
+/// Private elements are removed by the profile itself (#1314): the Basic
+/// profile mandates removal, so `clean_private_tags = Skip` no longer keeps
+/// them. Table E.1-1 gives private attributes action X at the Basic level.
 #[test]
-fn clean_private_tags_false_preserves_private_elements() {
+fn profile_mandated_removal_applies_when_clean_private_tags_is_skip() {
     let mut obj = make_test_object();
     // Insert a synthetic private element: group 0x0009 (odd) is private.
     obj.put(DataElement::new(
@@ -297,11 +299,15 @@ fn clean_private_tags_false_preserves_private_elements() {
         clean_private_tags: CleaningPolicy::Skip,
         ..AnonymizeOptions::default()
     };
-    let (anon, _result) =
+    let (anon, result) =
         super::anonymize_object(obj, &opts).expect("anonymize_object must succeed");
     assert!(
-        anon.element(DicomTag::new(0x0009, 0x0010)).is_ok(),
-        "private tag (0009,0010) must be preserved when clean_private_tags=false"
+        anon.element(DicomTag::new(0x0009, 0x0010)).is_err(),
+        "private tag (0009,0010) must be removed by the Basic profile itself"
+    );
+    assert_eq!(
+        result.private_tags_removed, 1,
+        "the removal must be credited to the run"
     );
 }
 
@@ -382,17 +388,17 @@ fn private_tags_removed_equals_the_private_elements_the_output_lost() {
     );
 }
 
-/// With removal disabled the report must credit no removals, matching an output
-/// that still holds every private element.
+/// An object holding no private elements must credit no removals: the
+/// count is taken from the removals performed, never from a survey, so a
+/// run over an already-clean object reports zero.
 #[test]
-fn private_tags_removed_credits_nothing_when_the_output_keeps_them() {
-    let mut obj = make_test_object();
-    with_private_elements(
-        &mut obj,
-        [DicomTag::new(0x0009, 0x0010), DicomTag::new(0x0019, 0x0010)],
+fn private_tags_removed_credits_nothing_when_there_is_nothing_to_remove() {
+    let obj = make_test_object();
+    assert_eq!(
+        private_element_count(&obj),
+        0,
+        "the fixture must carry no private elements"
     );
-    let before = private_element_count(&obj);
-    assert_eq!(before, 2, "the fixture must carry two private elements");
 
     let opts = AnonymizeOptions {
         profile: AnonymizationProfile::Basic,
@@ -402,11 +408,10 @@ fn private_tags_removed_credits_nothing_when_the_output_keeps_them() {
     let (anon, result) =
         super::anonymize_object(obj, &opts).expect("anonymize_object must succeed");
 
-    let after = private_element_count(&anon);
-    assert_eq!(after, before, "no private element may be removed");
+    assert_eq!(private_element_count(&anon), 0);
     assert_eq!(
         result.private_tags_removed, 0,
-        "the report must credit no removal when the output lost nothing"
+        "the report must credit no removal when nothing was removed"
     );
 }
 

@@ -11,7 +11,8 @@
 //! and time fields and removing descriptive text attributes.
 //!
 //! Enhanced extends Aggressive with additional removal of procedure-step
-//! attributes, content annotations, and all private tags.
+//! attributes and content annotations. Private attributes are removed by
+//! every profile, Basic included (Table E.1-1 action X).
 
 use ritk_dicom::dataset::DicomTag;
 
@@ -46,8 +47,8 @@ pub enum AnonymizationProfile {
     /// and removing descriptive text attributes.
     Aggressive,
     /// Extends `Aggressive` with additional removal of procedure-step
-    /// attributes, content annotations, digital signatures, encrypted
-    /// attributes, and all private tags.
+    /// attributes, content annotations, digital signatures, and encrypted
+    /// attributes.
     Enhanced,
 }
 
@@ -55,8 +56,9 @@ impl AnonymizationProfile {
     /// Return the ordered list of `(DicomTag, TagAction)` pairs for this profile.
     ///
     /// Tags not present in the list are left unchanged. Later entries for the
-    /// same tag supersede earlier ones (no duplicates are emitted here, but the
-    /// caller must be aware when combining profiles externally).
+    /// same tag supersede earlier ones: the lists are combined in profile
+    /// order and collapsed here, last entry wins, so each tag is emitted
+    /// exactly once with its effective action.
     pub fn tag_actions(&self) -> Vec<(DicomTag, TagAction)> {
         let mut actions = basic_actions();
         match self {
@@ -74,12 +76,23 @@ impl AnonymizationProfile {
                 actions.extend(enhanced_actions());
             }
         }
-        actions
+        let mut collapsed: Vec<(DicomTag, TagAction)> = Vec::with_capacity(actions.len());
+        for (tag, action) in actions {
+            if let Some(entry) = collapsed.iter_mut().find(|(t, _)| *t == tag) {
+                entry.1 = action;
+            } else {
+                collapsed.push((tag, action));
+            }
+        }
+        collapsed
     }
 
     /// Whether this profile mandates private tag removal by default.
+    ///
+    /// Every profile does: Table E.1-1 gives private attributes action X
+    /// (remove) at the Basic level already, so no profile ships them.
     pub fn removes_private_tags(&self) -> bool {
-        matches!(self, AnonymizationProfile::Enhanced)
+        true
     }
 }
 
@@ -89,7 +102,7 @@ impl AnonymizationProfile {
 // (remove), Z (empty or replace) and D (replace with a non-empty value).
 
 fn basic_actions() -> Vec<(DicomTag, TagAction)> {
-    vec![
+    let mut actions = vec![
         // ── D (Delete / Remove) — patient demographics ──────────────────
         (DicomTag::new(0x0010, 0x0010), TagAction::Dummy), // PatientName → configurable dummy
         (DicomTag::new(0x0010, 0x0020), TagAction::Dummy), // PatientID → configurable dummy
@@ -204,7 +217,30 @@ fn basic_actions() -> Vec<(DicomTag, TagAction)> {
         // ── Z/D (Empty) — study/series ID ───────────────────────────────
         (DicomTag::new(0x0020, 0x0010), TagAction::Empty), // StudyID
         (DicomTag::new(0x0010, 0x0040), TagAction::Empty), // PatientSex
-    ]
+        // ── X (Remove) — clinical and trial attributes ──────────────────
+        (DicomTag::new(0x0010, 0x2000), TagAction::Remove), // MedicalAlerts
+        (DicomTag::new(0x0010, 0x2110), TagAction::Remove), // Allergies
+        (DicomTag::new(0x0010, 0x2180), TagAction::Remove), // Occupation
+        (DicomTag::new(0x0010, 0x21C0), TagAction::Remove), // PregnancyStatus
+        (DicomTag::new(0x0010, 0x1020), TagAction::Remove), // PatientSize
+        (DicomTag::new(0x0032, 0x1030), TagAction::Remove), // ReasonForStudy
+        (DicomTag::new(0x0032, 0x1060), TagAction::Remove), // RequestedProcedureDescription
+        (DicomTag::new(0x0040, 0x1001), TagAction::Remove), // RequestedProcedureID
+        (DicomTag::new(0x0018, 0x1008), TagAction::Remove), // GantryID
+        (DicomTag::new(0x0018, 0x700A), TagAction::Remove), // DetectorID
+        // ── Z/D — clinical trial identification ─────────────────────────
+        (DicomTag::new(0x0012, 0x0031), TagAction::Empty), // ClinicalTrialSiteName (Z)
+        (DicomTag::new(0x0012, 0x0040), TagAction::Dummy), // ClinicalTrialSubjectID (D)
+    ];
+    // ── X (Remove) — stored overlays, every group 6000–601E (even) ──────
+    // Overlay planes can carry burned-in-style annotations and free text;
+    // Table E.1-1 gives the overlay attributes action X.
+    for group in (0x6000..=0x601E).step_by(2) {
+        for element in [0x3000, 0x4000, 0x0022, 0x1500] {
+            actions.push((DicomTag::new(group, element), TagAction::Remove));
+        }
+    }
+    actions
 }
 
 /// UID replacement actions added by `BasicReplaceUids`.
@@ -219,6 +255,19 @@ fn uid_actions() -> Vec<(DicomTag, TagAction)> {
         (DicomTag::new(0x0008, 0x1155), TagAction::ReplaceUid), // ReferencedSOPInstanceUID
         (DicomTag::new(0x0008, 0x3010), TagAction::ReplaceUid), // IrradiationEventUID
         (DicomTag::new(0x0008, 0x0019), TagAction::ReplaceUid), // PyramidUID
+        // References and identity-bearing UIDs the Basic list removes: under
+        // a UID-replacing profile they must remap instead, or the references
+        // they carry dangle (RT frame-of-reference references, SR UIDREFs).
+        // These entries supersede the Basic Remove entries for the same tags.
+        (DicomTag::new(0x0040, 0xA124), TagAction::ReplaceUid), // UID (UIDREF)
+        (DicomTag::new(0x0008, 0x0014), TagAction::ReplaceUid), // InstanceCreatorUID
+        (DicomTag::new(0x0020, 0x9164), TagAction::ReplaceUid), // DimensionOrganizationUID
+        (DicomTag::new(0x3006, 0x0024), TagAction::ReplaceUid), // ReferencedFrameOfReferenceUID
+        (DicomTag::new(0x3006, 0x00C2), TagAction::ReplaceUid), // RelatedFrameOfReferenceUID
+        (DicomTag::new(0x0020, 0x0200), TagAction::ReplaceUid), // SynchronizationFrameOfReferenceUID
+        (DicomTag::new(0x0018, 0x1002), TagAction::ReplaceUid), // DeviceUID
+        (DicomTag::new(0x0400, 0x0100), TagAction::ReplaceUid), // DigitalSignatureUID
+        (DicomTag::new(0x0088, 0x0140), TagAction::ReplaceUid), // StorageMediaFileSetUID
     ]
 }
 
@@ -253,6 +302,11 @@ fn aggressive_actions() -> Vec<(DicomTag, TagAction)> {
 
 /// Additional `Enhanced` actions: procedure-step details, content annotations,
 /// and digital signature cleanup beyond the Aggressive profile.
+///
+/// ReferencedFrameOfReferenceUID (3006,0024) and RelatedFrameOfReferenceUID
+/// (3006,00C2) are deliberately absent: the UID actions remap them, and a
+/// removal entry here would supersede the remap and break the references
+/// they carry.
 fn enhanced_actions() -> Vec<(DicomTag, TagAction)> {
     vec![
         // ── Additional procedure-step removal ────────────────────────────
@@ -265,8 +319,6 @@ fn enhanced_actions() -> Vec<(DicomTag, TagAction)> {
         (DicomTag::new(0x0040, 0xA075), TagAction::Remove), // VerifyingObserverIdentificationCodeSequence
         // ── Additional content ───────────────────────────────────────────
         (DicomTag::new(0x0008, 0x2111), TagAction::Remove), // DerivationDescription
-        (DicomTag::new(0x3006, 0x0024), TagAction::Remove), // ReferencedFrameOfReferenceUID
-        (DicomTag::new(0x3006, 0x00C2), TagAction::Remove), // RelatedFrameOfReferenceUID
     ]
 }
 
@@ -310,12 +362,25 @@ mod tests {
 
     #[test]
     fn enhanced_includes_basic_actions() {
+        // Supersession-aware: the four UID attributes Basic removes are
+        // remapped, not removed, once the UID actions join the profile.
+        const SUPERSEDED_BY_UID_REMAP: [DicomTag; 4] = [
+            DicomTag::new(0x0018, 0x1002),
+            DicomTag::new(0x0020, 0x0200),
+            DicomTag::new(0x0088, 0x0140),
+            DicomTag::new(0x0400, 0x0100),
+        ];
         let basic = AnonymizationProfile::Basic.tag_actions();
         let enhanced = AnonymizationProfile::Enhanced.tag_actions();
         for (tag, expected_action) in &basic {
+            let expected = if SUPERSEDED_BY_UID_REMAP.contains(tag) {
+                TagAction::ReplaceUid
+            } else {
+                *expected_action
+            };
             assert_eq!(
                 find_action(&enhanced, *tag),
-                Some(*expected_action),
+                Some(expected),
                 "Enhanced must contain all Basic actions; missing {tag:?}"
             );
         }
@@ -327,5 +392,142 @@ mod tests {
             .find(|(t, _)| *t == tag)
             .copied()
             .map(|(_, a)| a)
+    }
+
+    /// The action the walk ends up applying: the last entry for the tag.
+    fn effective_action(actions: &[(DicomTag, TagAction)], tag: DicomTag) -> Option<TagAction> {
+        actions
+            .iter()
+            .rev()
+            .find(|(t, _)| *t == tag)
+            .copied()
+            .map(|(_, a)| a)
+    }
+
+    // ─── #1314: private-tag removal is not an Enhanced-only behaviour ────
+
+    #[test]
+    fn every_profile_removes_private_tags() {
+        for profile in [
+            AnonymizationProfile::Basic,
+            AnonymizationProfile::BasicReplaceUids,
+            AnonymizationProfile::Aggressive,
+            AnonymizationProfile::Enhanced,
+        ] {
+            assert!(
+                profile.removes_private_tags(),
+                "{profile:?} must mandate private tag removal (PS 3.15 Table E.1-1 action X)"
+            );
+        }
+    }
+
+    // ─── #1317: Table E.1-1 X-coded clinical attributes and overlays ─────
+
+    #[test]
+    fn basic_covers_annex_e_x_coded_clinical_attributes() {
+        let actions = AnonymizationProfile::Basic.tag_actions();
+        for (group, element, expected) in [
+            (0x0010, 0x2000, TagAction::Remove), // MedicalAlerts
+            (0x0010, 0x2110, TagAction::Remove), // Allergies
+            (0x0010, 0x2180, TagAction::Remove), // Occupation
+            (0x0010, 0x21C0, TagAction::Remove), // PregnancyStatus
+            (0x0010, 0x1020, TagAction::Remove), // PatientSize
+            (0x0032, 0x1030, TagAction::Remove), // ReasonForStudy
+            (0x0032, 0x1060, TagAction::Remove), // RequestedProcedureDescription
+            (0x0040, 0x1001, TagAction::Remove), // RequestedProcedureID
+            (0x0018, 0x1008, TagAction::Remove), // GantryID
+            (0x0018, 0x700A, TagAction::Remove), // DetectorID
+            (0x0012, 0x0031, TagAction::Empty),  // ClinicalTrialSiteName (Z)
+            (0x0012, 0x0040, TagAction::Dummy),  // ClinicalTrialSubjectID (D)
+        ] {
+            let tag = DicomTag::new(group, element);
+            assert_eq!(effective_action(&actions, tag), Some(expected), "{tag:?}");
+        }
+    }
+
+    #[test]
+    fn basic_removes_every_overlay_group() {
+        let actions = AnonymizationProfile::Basic.tag_actions();
+        for group in (0x6000..=0x601E).step_by(2) {
+            for element in [0x3000, 0x4000, 0x0022, 0x1500] {
+                let tag = DicomTag::new(group, element);
+                assert_eq!(
+                    effective_action(&actions, tag),
+                    Some(TagAction::Remove),
+                    "{tag:?}"
+                );
+            }
+        }
+    }
+
+    // ─── #1318: UID remap coverage and supersession ──────────────────────
+
+    #[test]
+    fn tag_actions_emit_each_tag_once() {
+        for profile in [
+            AnonymizationProfile::Basic,
+            AnonymizationProfile::BasicReplaceUids,
+            AnonymizationProfile::Aggressive,
+            AnonymizationProfile::Enhanced,
+        ] {
+            let actions = profile.tag_actions();
+            let mut seen = std::collections::HashSet::new();
+            for (tag, _) in &actions {
+                assert!(seen.insert(*tag), "{profile:?} emits {tag:?} twice");
+            }
+        }
+    }
+
+    #[test]
+    fn uid_profiles_remap_reference_and_device_uids() {
+        for profile in [
+            AnonymizationProfile::BasicReplaceUids,
+            AnonymizationProfile::Aggressive,
+            AnonymizationProfile::Enhanced,
+        ] {
+            let actions = profile.tag_actions();
+            for (group, element) in [
+                (0x0040, 0xA124), // UID (UIDREF)
+                (0x0008, 0x0014), // InstanceCreatorUID
+                (0x0020, 0x9164), // DimensionOrganizationUID
+                (0x3006, 0x0024), // ReferencedFrameOfReferenceUID
+                (0x3006, 0x00C2), // RelatedFrameOfReferenceUID
+                (0x0020, 0x0200), // SynchronizationFrameOfReferenceUID
+                (0x0018, 0x1002), // DeviceUID
+                (0x0400, 0x0100), // DigitalSignatureUID
+                (0x0088, 0x0140), // StorageMediaFileSetUID
+            ] {
+                let tag = DicomTag::new(group, element);
+                assert_eq!(
+                    effective_action(&actions, tag),
+                    Some(TagAction::ReplaceUid),
+                    "{profile:?} {tag:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn uid_replacement_supersedes_the_basic_removal_of_uid_attributes() {
+        let basic = AnonymizationProfile::Basic.tag_actions();
+        let remapped = AnonymizationProfile::BasicReplaceUids.tag_actions();
+        for (group, element) in [
+            (0x0018, 0x1002),
+            (0x0020, 0x0200),
+            (0x0088, 0x0140),
+            (0x0400, 0x0100),
+        ] {
+            let tag = DicomTag::new(group, element);
+            assert_eq!(
+                effective_action(&basic, tag),
+                Some(TagAction::Remove),
+                "Basic {tag:?}"
+            );
+            assert_eq!(
+                effective_action(&remapped, tag),
+                Some(TagAction::ReplaceUid),
+                "BasicReplaceUids {tag:?}"
+            );
+        }
     }
 }
