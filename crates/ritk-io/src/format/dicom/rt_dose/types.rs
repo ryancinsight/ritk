@@ -5,7 +5,7 @@ use arrayvec::ArrayString;
 /// SOP Class UID for RT Dose Storage.
 pub const RT_DOSE_SOP_CLASS_UID: &str = "1.2.840.10008.5.1.4.1.1.481.2";
 
-/// DoseType (3004,0004) — DICOM PS3.3 C.7.6.8 Enumerated Values.
+/// DoseType (3004,0004) — DICOM PS3.3 C.8.8.3 Enumerated Values.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RtDoseType {
     /// Physical dose.
@@ -40,7 +40,7 @@ impl RtDoseType {
     }
 }
 
-/// DoseSummationType (3004,0002) — DICOM PS3.3 C.7.6.8 Enumerated Values.
+/// DoseSummationType (3004,000A) — DICOM PS3.3 C.8.8.3 Enumerated Values.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RtDoseSummationType {
     /// Dose summed over entire planned treatment.
@@ -109,7 +109,10 @@ impl RtDoseSummationType {
 /// - `dose_gy.len() == n_frames * rows * cols`
 /// - `frame_offsets.len() == n_frames`
 /// - `dose_gy[frame * rows * cols + row * cols + col]`
-///   = `raw_pixel_u32 * dose_grid_scaling`
+///   = `raw_pixel * dose_grid_scaling`, where `raw_pixel` is the stored 16- or
+///   32-bit sample (signed only for ERROR dose).
+/// - Values are absolute dose in Gy: the reader refuses any Dose Units
+///   (3004,0002) other than `GY`.
 #[derive(Debug, Clone)]
 pub struct RtDoseGrid {
     /// Grid rows (0028,0010).
@@ -120,7 +123,7 @@ pub struct RtDoseGrid {
     pub n_frames: usize,
     /// DoseType (3004,0004): PHYSICAL, EFFECTIVE, or ERROR.
     pub dose_type: RtDoseType,
-    /// DoseSummationType (3004,0002): PLAN, BEAM, FRACTION, CONTROL_POINT, etc.
+    /// DoseSummationType (3004,000A): PLAN, BEAM, FRACTION, CONTROL_POINT, etc.
     pub dose_summation_type: RtDoseSummationType,
     /// DoseGridScaling (3004,000E): factor converting raw pixel values to Gy.
     pub dose_grid_scaling: f64,

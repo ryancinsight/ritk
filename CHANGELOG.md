@@ -51,6 +51,8 @@
 
 - [patch] Clear application-specific Part 10 preambles during anonymization on both hosts.
 
+- [patch] RT Dose reads Dose Summation Type from (3004,000A) and requires Dose Units (3004,0002) to be `GY`; relative, missing and legacy summation-in-units files are refused. 16-bit samples and signed ERROR dose decode correctly, and the writer emits `GY`, the summation type in its own tag, and signed samples for ERROR dose (#1248).
+
 ## RITK I/O 0.9.1 and RITK Python 0.13.1
 
 ### Fixed
