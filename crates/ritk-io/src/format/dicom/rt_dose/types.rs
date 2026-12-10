@@ -127,8 +127,11 @@ pub struct RtDoseGrid {
     pub dose_summation_type: RtDoseSummationType,
     /// DoseGridScaling (3004,000E): factor converting raw pixel values to Gy.
     pub dose_grid_scaling: f64,
-    /// Z-offset per frame (mm) from GridFrameOffsetVector (3004,000C).
-    /// Length == n_frames. When the tag is absent, offsets are 0.0, 1.0, 2.0, …
+    /// Offset per frame (mm) along the row × column normal, relative to
+    /// `image_position` (GridFrameOffsetVector (3004,000C), option a).
+    /// Length == n_frames. The reader converts absolute option (b) vectors to
+    /// this convention, refuses a multi-frame dose without the vector, and
+    /// uses `[0.0]` for a single-frame dose without it.
     pub frame_offsets: Vec<f64>,
     /// Dose values in Gy per voxel. Length = n_frames * rows * cols.
     /// Flat index: frame * rows * cols + row * cols + col.

@@ -1,6 +1,7 @@
 #![expect(clippy::unwrap_used, reason = "ratchet RITK-UNWRAP-1")]
 
 use super::*;
+mod frame_offsets;
 mod pixel_encoding;
 mod units_and_encoding;
 use arrayvec::ArrayString;

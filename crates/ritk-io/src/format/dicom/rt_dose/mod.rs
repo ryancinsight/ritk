@@ -7,7 +7,8 @@
 //! - (3004,0002) DoseUnits: must be GY (RELATIVE and missing units are refused).
 //! - (3004,000A) DoseSummationType: PLAN, BEAM, FRACTION, CONTROL_POINT, etc.
 //! - (3004,0004) DoseType: PHYSICAL, EFFECTIVE, or ERROR.
-//! - (3004,000C) GridFrameOffsetVector: z-positions of each dose plane (DS, multi-value).
+//! - (3004,000C) GridFrameOffsetVector: plane offsets (DS, multi-value), normalized
+//!   on read to option (a), relative to ImagePositionPatient (PS3.3 C.8.8.3.2).
 //! - (0028,0010) Rows, (0028,0011) Columns, (0028,0008) NumberOfFrames.
 //! - (7FE0,0010) PixelData: 16- or 32-bit LE samples, unsigned except for
 //!   ERROR dose, which is two's complement (PS3.3 C.8.8.3.4).
