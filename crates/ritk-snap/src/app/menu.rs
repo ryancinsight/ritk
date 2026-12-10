@@ -398,8 +398,10 @@ impl EguiApp {
                     if ui.button("Reset W/L").clicked() {
                         ui.close_menu();
                         let (wc, ww) = if let Some(vol) = &self.loaded {
-                            if let Some((wc, ww)) = super::volume_state::metadata_window_level(vol)
-                            {
+                            let (index, _) = self.axis_slice_info(self.axis);
+                            if let Some((wc, ww)) = crate::render::grayscale::file_window_for_plane(
+                                vol, self.axis, index,
+                            ) {
                                 (wc, ww)
                             } else {
                                 let d = ModalityDisplay::for_modality(vol.modality.as_deref());

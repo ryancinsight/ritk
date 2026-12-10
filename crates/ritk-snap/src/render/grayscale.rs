@@ -11,6 +11,34 @@ use crate::LoadedVolume;
 use iris::color::{ColorMap, NamedColorMap, Normalized};
 use ritk_io::{DicomObjectModel, DicomReadMetadata, DicomSliceMetadata, DicomTag};
 
+/// Read the source instance's W/L on an acquired depth plane. A reformat,
+/// interpolation or unknown association has no qualified file preset.
+pub(crate) fn file_window_for_plane(
+    volume: &LoadedVolume,
+    axis: usize,
+    index: usize,
+) -> Option<(f32, f32)> {
+    if axis != 0 || !volume.has_acquired_slice_index || index >= volume.shape[0] {
+        return None;
+    }
+    let metadata = volume.metadata.as_deref()?;
+    if metadata.slices.len() != volume.shape[0] {
+        return None;
+    }
+    let slice = metadata.slices.get(index)?;
+    let center = slice.window_center.as_ref()?.dicom_value();
+    let width = slice.window_width.as_ref()?.dicom_value();
+    if !center.is_finite() || !width.is_finite() || width < 1.0 {
+        return None;
+    }
+    let center = <f32 as eunomia::FloatElement>::from_f64(center);
+    let width = <f32 as eunomia::FloatElement>::from_f64(width);
+    if !center.is_finite() || !width.is_finite() || width < 1.0 {
+        return None;
+    }
+    Some((center, width))
+}
+
 const VOI_LUT_FUNCTION_TAG: DicomTag = DicomTag::new(0x0028, 0x1056);
 const VOI_LUT_SEQUENCE_TAG: DicomTag = DicomTag::new(0x0028, 0x3010);
 

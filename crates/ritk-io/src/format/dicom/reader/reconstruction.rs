@@ -34,6 +34,9 @@ pub struct DecodedDicomSeries {
     pub direction: Direction<3>,
     /// Validated descriptive metadata after releasing encoded slice bytes.
     pub metadata: DicomReadMetadata,
+    /// Whether voxel planes were mapped onto a new uniform grid rather than
+    /// retaining a direct one-to-one index into the source instances.
+    pub resampled_slice_grid: bool,
 }
 
 /// Reconstruct a scanned scalar series directly into an owned CPU buffer.
@@ -235,6 +238,7 @@ pub fn decode_dicom_series(
         spacing,
         direction,
         metadata,
+        resampled_slice_grid: needs_resample,
     })
 }
 

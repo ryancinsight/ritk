@@ -365,6 +365,21 @@ pub(crate) fn write_oriented_study(
     geometry: (Option<[f64; 2]>, bool),
     planes: PositionedSlices<'_>,
 ) -> Result<Vec<(String, Vec<u8>)>> {
+    write_oriented_study_with_windows(
+        root, modality, series_uid, samples, geometry, planes, [None; 3],
+    )
+}
+
+/// Encode optional per-instance VOI pairs in the depth order of the fixture.
+pub(crate) fn write_oriented_study_with_windows(
+    root: &Path,
+    modality: &str,
+    series_uid: &str,
+    samples: &[u8],
+    geometry: (Option<[f64; 2]>, bool),
+    planes: PositionedSlices<'_>,
+    windows: [Option<(f64, f64)>; 3],
+) -> Result<Vec<(String, Vec<u8>)>> {
     let (pixel_spacing, include_positions) = geometry;
     std::fs::create_dir_all(root).context("create synthetic study directory")?;
     assert!(
@@ -400,6 +415,15 @@ pub(crate) fn write_oriented_study(
                 vr,
                 value,
             ));
+        }
+        if let Some((center, width)) = windows[usize::from(depth)] {
+            for (element, value) in [(0x1050, center), (0x1051, width)] {
+                model.insert(DicomObjectNode::text(
+                    DicomTag::new(0x0028, element),
+                    "DS",
+                    value.to_string(),
+                ));
+            }
         }
         if let Some(frame) = planes.frame {
             model.insert(DicomObjectNode::text(

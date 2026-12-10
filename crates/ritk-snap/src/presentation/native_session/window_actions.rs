@@ -450,6 +450,10 @@ impl NativeViewerSession {
                     Ok(true)
                 }
             },
+            WindowAction::RestoreFileWindow => {
+                self.active_app_mut().reset_file_window();
+                Ok(true)
+            }
             WindowAction::ApplyWindowPreset { index } => {
                 match self.active_app_mut().apply_browser_window_preset(index) {
                     Ok(changed) => Ok(changed),

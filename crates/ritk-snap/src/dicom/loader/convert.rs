@@ -55,6 +55,7 @@ pub(super) fn volume_from_image_no_meta(
         origin,
         direction,
         metadata: None,
+        has_acquired_slice_index: false,
         source: Some(source_path),
         modality: None,
         patient_name: None,

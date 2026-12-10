@@ -135,7 +135,7 @@ fn multiframe_count_for_series(series: &ritk_io::ScannedDicomSeries) -> Result<O
 /// Transfer the reconstructed CPU pixels into the viewer without duplicating
 /// the volume. The shape and physical coordinates come from the same decode.
 fn loaded_volume_from_decoded_series(decoded: ritk_io::DecodedDicomSeries) -> Result<LoadedVolume> {
-    loaded_volume_from_scalar_data(
+    let mut volume = loaded_volume_from_scalar_data(
         Arc::new(decoded.volume),
         decoded.shape,
         decoded.spacing.to_array(),
@@ -143,7 +143,9 @@ fn loaded_volume_from_decoded_series(decoded: ritk_io::DecodedDicomSeries) -> Re
         decoded.direction.to_row_major(),
         decoded.metadata,
         None,
-    )
+    )?;
+    volume.has_acquired_slice_index = !decoded.resampled_slice_grid;
+    Ok(volume)
 }
 
 /// Convert a substrate-free scalar buffer and resolved DICOM metadata into a
@@ -177,6 +179,7 @@ fn loaded_volume_from_scalar_data(
         origin,
         direction,
         metadata: Some(Box::new(meta)),
+        has_acquired_slice_index: false,
         source,
         modality,
         patient_name,
@@ -392,6 +395,7 @@ fn loaded_volume_from_color_flat(
         origin,
         direction,
         metadata: Some(Box::new(meta)),
+        has_acquired_slice_index: false,
         source,
         modality,
         patient_name,

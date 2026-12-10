@@ -28,6 +28,27 @@ pub(crate) enum CustomPresetError {
 }
 
 impl SnapApp {
+    /// Restore the active acquired image's file window; leave the window
+    /// alone when no source instance owns the currently displayed plane.
+    #[cfg(any(windows, target_arch = "wasm32", feature = "eframe-shell", test))]
+    pub(crate) fn reset_file_window(&mut self) -> bool {
+        let (index, _) = self.axis_slice_info(self.axis);
+        let requested = self.loaded.as_ref().and_then(|volume| {
+            crate::render::grayscale::file_window_for_plane(volume, self.axis, index)
+        });
+        let Some((center, width)) = requested else {
+            self.status_message = "No supported file window for the current image.".to_owned();
+            return false;
+        };
+        self.status_message = "Restored the window from the current image.".to_owned();
+        if self.browser_window_level_values() != (center, width) {
+            self.viewer_state.window_center = Some(center);
+            self.viewer_state.window_width = Some(width);
+            self.bump_visual_revision();
+        }
+        true
+    }
+
     /// Applies a validated clinical window preset and advances the pixel revision.
     pub(crate) fn apply_preset(&mut self, preset: WindowPreset) {
         self.viewer_state.window_center = Some(preset.center as f32);

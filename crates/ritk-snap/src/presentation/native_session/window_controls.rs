@@ -100,6 +100,7 @@ pub(super) enum WindowAction {
     ToggleCine,
     StepEnhancedPetVolume(isize),
     ResetView,
+    RestoreFileWindow,
     ApplyWindowPreset {
         index: usize,
     },
