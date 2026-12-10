@@ -423,3 +423,6 @@ fn decode_bytes_rejects_a_byte_count_beyond_usize() {
 
 #[path = "reader_tests/detached_path.rs"]
 mod detached_path;
+
+#[path = "reader_tests/mrtrix3_format.rs"]
+mod mrtrix3_format;
