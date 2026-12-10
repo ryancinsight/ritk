@@ -52,7 +52,10 @@ fn make_rgb_volume() -> LoadedVolume {
         spacing: [1.0, 1.0, 1.0],
         origin: [0.0, 0.0, 0.0],
         direction: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
-        metadata: None,
+        metadata: Some(Box::new(ritk_io::DicomReadMetadata {
+            bits_stored: Some(8),
+            ..ritk_io::DicomReadMetadata::default()
+        })),
         has_acquired_slice_index: false,
         source: None,
         modality: None,
@@ -318,4 +321,51 @@ fn test_slice_render_rgb_scratch_matches_allocating_path() {
             "RGB scratch output for axis {axis}"
         );
     }
+}
+
+/// #1311: BitsStored is Type 1, so an RGB volume that declares none (or no
+/// DICOM metadata at all) is rejected with the magenta placeholder on every
+/// render path instead of having its range guessed from the samples.
+#[test]
+fn test_slice_render_rgb_without_bits_stored_is_rejected() {
+    let declared = make_rgb_volume();
+    let mut undeclared = make_rgb_volume();
+    undeclared.metadata = Some(Box::new(ritk_io::DicomReadMetadata::default()));
+    let mut bare = make_rgb_volume();
+    bare.metadata = None;
+    let wl = WindowLevel::new(0.0, 1.0);
+    let magenta = [255, 0, 255, 255];
+    let mut pool = RenderBufferPool::default();
+    let mut scratch = FrameRenderScratch::default();
+
+    for volume in [&undeclared, &bare] {
+        let image = SliceRenderer::render(volume, 0, 0, wl, NamedColorMap::Grayscale);
+        assert_eq!(image.size, [1, 1]);
+        assert_eq!(image.pixels[0].to_array(), magenta);
+        let pooled = SliceRenderer::render_with_scratch(
+            &mut pool,
+            volume,
+            0,
+            0,
+            wl,
+            NamedColorMap::Grayscale,
+        );
+        assert_eq!(pooled.size, [1, 1]);
+        assert_eq!(pooled.pixels[0].to_array(), magenta);
+        let size = SliceRenderer::render_rgba_into(
+            &mut scratch,
+            volume,
+            0,
+            0,
+            wl,
+            NamedColorMap::Grayscale,
+            false,
+        );
+        assert_eq!(size, [1, 1]);
+        assert_eq!(scratch.rgba, magenta);
+    }
+
+    let image = SliceRenderer::render(&declared, 0, 0, wl, NamedColorMap::Grayscale);
+    assert_eq!(image.size, [2, 2]);
+    assert_eq!(image.pixels[0].to_array(), [255, 0, 0, 255]);
 }

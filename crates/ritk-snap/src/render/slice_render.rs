@@ -170,6 +170,10 @@ impl SliceRenderer {
         invert: bool,
     ) -> [usize; 2] {
         if volume.channels == 3 {
+            let Some(sample_max) = rgb_sample_max(volume) else {
+                write_invalid_image(&mut scratch.rgba);
+                return [1, 1];
+            };
             let (width, height) =
                 volume.extract_slice_channels_into(&mut scratch.pixel_f32, axis, index);
             if width == 0 || height == 0 {
@@ -184,11 +188,7 @@ impl SliceRenderer {
                 return [1, 1];
             };
             scratch.rgba.resize(byte_count, 0);
-            if !write_rgb_rgba(
-                &scratch.pixel_f32,
-                &mut scratch.rgba,
-                rgb_sample_max(volume),
-            ) {
+            if !write_rgb_rgba(&scratch.pixel_f32, &mut scratch.rgba, sample_max) {
                 write_invalid_image(&mut scratch.rgba);
                 return [1, 1];
             }
@@ -275,13 +275,16 @@ impl SliceRenderer {
         colormap: NamedColorMap,
     ) -> egui::ColorImage {
         if volume.channels == 3 {
+            let Some(sample_max) = rgb_sample_max(volume) else {
+                return rejected_color_image();
+            };
             let (width, height) =
                 volume.extract_slice_channels_into(&mut pool.pixel_f32, axis, index);
             if width == 0 || height == 0 {
                 return egui::ColorImage::from_rgb([1, 1], &[0_u8, 0, 0]);
             }
             pool.resize_pixel_bytes(width * height * 4);
-            let valid = write_rgb_rgba(&pool.pixel_f32, &mut pool.rgba_u8, rgb_sample_max(volume));
+            let valid = write_rgb_rgba(&pool.pixel_f32, &mut pool.rgba_u8, sample_max);
             if !valid {
                 return invalid_color_image(volume.channels);
             }
@@ -363,29 +366,31 @@ fn apply_display_invert(rgba: &mut [u8]) {
     }
 }
 
-/// Largest stored RGB sample value declared by the series' BitsStored, or
-/// `None` when the volume carries no DICOM precision (#1311).
+/// Largest stored RGB sample value, `2^BitsStored - 1` (#1311).
+///
+/// BitsStored is Type 1 (PS3.3 C.7.6.3), so it is never guessed from the
+/// samples: a volume that declares none, or one outside `1..=16`, is
+/// reported and yields `None`, and the caller shows the rejection image.
 fn rgb_sample_max(volume: &LoadedVolume) -> Option<f32> {
-    let bits = volume.metadata.as_deref()?.bits_stored?;
-    (1..=16)
-        .contains(&bits)
-        .then(|| f32::from(u16::MAX >> (16 - bits)))
+    let bits = volume.metadata.as_deref().and_then(|m| m.bits_stored);
+    let max = bits
+        .filter(|bits| (1..=16).contains(bits))
+        .map(|bits| f32::from(u16::MAX >> (16 - bits)));
+    if max.is_none() {
+        tracing::error!(
+            ?bits,
+            "RGB slice rendering requires a declared BitsStored in 1..=16"
+        );
+    }
+    max
 }
 
 /// Map decoded RGB samples to display bytes.
 ///
 /// Samples are unsigned integers in `0..=max`, where `max = 2^BitsStored − 1`
 /// (8-bit RGB passes through unchanged; 16-bit RGB, PS3.3 C.7.6.3.1.2, is
-/// scaled by `255 / max`). Without a declared precision the range is 8-bit
-/// unless a sample exceeds 255, in which case the 16-bit range is used.
-fn write_rgb_rgba(samples: &[f32], rgba: &mut [u8], declared_max: Option<f32>) -> bool {
-    let max = declared_max.unwrap_or_else(|| {
-        if samples.iter().any(|&value| value > 255.0) {
-            f32::from(u16::MAX)
-        } else {
-            255.0
-        }
-    });
+/// scaled by `255 / max`).
+fn write_rgb_rgba(samples: &[f32], rgba: &mut [u8], max: f32) -> bool {
     let mut valid = samples.len() == rgba.len() / 4 * 3;
     for (channels, pixel) in samples.chunks_exact(3).zip(rgba.chunks_exact_mut(4)) {
         let Some(red) = rgb_component(channels[0], max) else {
@@ -412,10 +417,10 @@ fn rgb_component(value: f32, max: f32) -> Option<u8> {
     // DICOM RGB decoding admits unsigned integer samples, represented exactly
     // as f32 by the IO boundary; 8-bit samples narrow unchanged and wider
     // samples are rescaled onto the display byte range.
-    let byte = if max == 255.0 {
+    let byte = if max == super::U8_MAX_F32 {
         value
     } else {
-        (value * 255.0 / max).round()
+        (value * super::U8_MAX_F32 / max).round()
     };
     #[expect(clippy::cast_possible_truncation, reason = "validated DICOM RGB byte")]
     Some(byte as u8)
@@ -430,6 +435,14 @@ fn invalid_channel_image(channels: u8) -> RgbaImage {
 #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
 fn invalid_color_image(channels: u8) -> egui::ColorImage {
     invalid_channel_image(channels).to_color_image()
+}
+
+/// The rejection image for an RGB volume that was already reported.
+#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
+fn rejected_color_image() -> egui::ColorImage {
+    let mut rgba = Vec::new();
+    write_invalid_image(&mut rgba);
+    RgbaImage::new([1, 1], rgba).to_color_image()
 }
 
 fn write_invalid_image(rgba: &mut Vec<u8>) {
@@ -451,11 +464,11 @@ mod rgb_precision_tests {
     fn sixteen_bit_rgb_samples_scale_to_display_bytes() {
         let samples = [4095.0, 0.0, 2048.0];
         let mut rgba = [0_u8; 4];
-        assert!(write_rgb_rgba(&samples, &mut rgba, Some(4095.0)));
+        assert!(write_rgb_rgba(&samples, &mut rgba, 4095.0));
         assert_eq!(rgba, [255, 0, 128, 255]);
 
-        let undeclared = [65535.0, 257.0, 0.0];
-        assert!(write_rgb_rgba(&undeclared, &mut rgba, None));
+        let sixteen_bit = [65535.0, 257.0, 0.0];
+        assert!(write_rgb_rgba(&sixteen_bit, &mut rgba, 65535.0));
         assert_eq!(rgba, [255, 1, 0, 255]);
     }
 
@@ -463,8 +476,8 @@ mod rgb_precision_tests {
     #[test]
     fn eight_bit_rgb_samples_pass_through() {
         let mut rgba = [0_u8; 4];
-        assert!(write_rgb_rgba(&[12.0, 34.0, 255.0], &mut rgba, Some(255.0)));
+        assert!(write_rgb_rgba(&[12.0, 34.0, 255.0], &mut rgba, 255.0));
         assert_eq!(rgba, [12, 34, 255, 255]);
-        assert!(!write_rgb_rgba(&[256.0, 0.0, 0.0], &mut rgba, Some(255.0)));
+        assert!(!write_rgb_rgba(&[256.0, 0.0, 0.0], &mut rgba, 255.0));
     }
 }
