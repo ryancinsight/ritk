@@ -7203,10 +7203,12 @@ name = "ritk-vtk"
 version = "0.5.0"
 dependencies = [
  "anyhow",
+ "base64",
  "coeus-core",
  "consus-core",
  "consus-io",
  "criterion",
+ "flate2",
  "gaia-mesh",
  "iris-viz 0.1.4 (registry+https://github.com/rust-lang/crates.io-index)",
  "ritk-core",

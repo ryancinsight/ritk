@@ -36,6 +36,7 @@ pub use mesh_indexed::{
 
 pub(crate) mod legacy_write_attribute;
 pub(crate) mod read_helpers;
+pub(crate) mod xml_data_array;
 pub(crate) mod xml_helpers;
 pub mod xml_write_attr;
 
