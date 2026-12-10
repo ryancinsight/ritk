@@ -171,6 +171,13 @@ fn gpu_mesh_async_yields_image_after_poll() {
 #[test]
 fn gpu_mesh_front_facing_triangle_produces_lit_pixels() {
     let Some(mut r) = GpuMeshRenderer::try_create() else {
+        assert!(
+            !matches!(
+                std::env::var("WGPU_BACKEND").as_deref(),
+                Ok("metal" | "vulkan")
+            ),
+            "the explicitly requested GPU test adapter must be available"
+        );
         return;
     };
 

@@ -66,3 +66,13 @@ pub use slice_render::SliceRenderer;
 #[cfg(test)]
 #[path = "tests_colormap.rs"]
 mod tests_colormap;
+
+/// Copy a completed packed RGBA readback directly into the viewer image.
+#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
+fn read_mapped_rgba(buffer: &wgpu::Buffer, size: [usize; 2]) -> Option<egui::ColorImage> {
+    let bytes = buffer.slice(..).get_mapped_range().ok()?;
+    let image = egui::ColorImage::from_rgba_unmultiplied(size, &bytes);
+    drop(bytes);
+    buffer.unmap();
+    Some(image)
+}

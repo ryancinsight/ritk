@@ -34,7 +34,10 @@ use super::{GpuRenderResult, GpuVolumeRenderer};
 impl GpuVolumeRenderer {
     /// Block the calling thread until in-flight GPU work completes for tests.
     pub(super) fn poll_blocking(&mut self) {
-        self.ctx.device.poll(wgpu::Maintain::Wait);
+        self.ctx
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("GPU test submission must complete");
     }
 }
 
@@ -146,10 +149,12 @@ fn make_test_volume(depth: usize, rows: usize, cols: usize) -> LoadedVolume {
 fn gpu_mip_matches_cpu_mip_grayscale() {
     let renderer = GpuVolumeRenderer::try_create();
     let Some(mut renderer) = renderer else {
-        assert_ne!(
-            std::env::var("WGPU_BACKEND").as_deref(),
-            Ok("metal"),
-            "Metal was explicitly selected for the GPU gate"
+        assert!(
+            !matches!(
+                std::env::var("WGPU_BACKEND").as_deref(),
+                Ok("metal" | "vulkan")
+            ),
+            "the explicitly requested GPU test adapter must be available"
         );
         tracing::info!("No GPU available — skipping GPU MIP differential test");
         return;

@@ -16,8 +16,7 @@ pub(super) fn volume_fits_device(shape: [usize; 3], limits: &wgpu::Limits) -> bo
     let Some((_, byte_count)) = volume_storage_size(shape) else {
         return false;
     };
-    byte_count <= limits.max_buffer_size
-        && byte_count <= u64::from(limits.max_storage_buffer_binding_size)
+    byte_count <= limits.max_buffer_size && byte_count <= limits.max_storage_buffer_binding_size
 }
 
 #[cfg(test)]
