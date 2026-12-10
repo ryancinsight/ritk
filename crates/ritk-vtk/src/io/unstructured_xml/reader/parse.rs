@@ -1,22 +1,31 @@
 //! VTU reader: `read_vtu_unstructured_grid`, `parse_vtu`.
 
-use super::xml_helpers::{
-    attr_usize, extract_da_content, find_section, find_tag, named_da, parse_attrs, parse_floats,
-    parse_ints,
-};
+use super::xml_helpers::{attr_usize, find_section, find_tag};
 use crate::domain::vtk_data_object::{VtkCellType, VtkUnstructuredGrid};
+use crate::io::xml_data_array::{named_data_array, XmlDocument};
 use anyhow::{bail, Context, Result};
 use std::path::Path;
 
-/// Read a VTU XML (ASCII inline) file from disk into a [`VtkUnstructuredGrid`].
+/// Read a VTU XML file from disk into a [`VtkUnstructuredGrid`].
+///
+/// Accepts inline ASCII, inline base64 and appended (raw or base64,
+/// optionally zlib-compressed) DataArrays of any VTK element type.
 pub fn read_vtu_unstructured_grid<P: AsRef<Path>>(path: P) -> Result<VtkUnstructuredGrid> {
-    let s = std::fs::read_to_string(path.as_ref())
+    let bytes = std::fs::read(path.as_ref())
         .with_context(|| format!("cannot open VTU: {}", path.as_ref().display()))?;
-    parse_vtu(&s)
+    parse_vtu_bytes(&bytes)
 }
 
-/// Parse an ASCII-inline VTU XML string into a [`VtkUnstructuredGrid`].
+/// Parse a VTU XML string into a [`VtkUnstructuredGrid`].
+#[cfg(test)]
 pub(crate) fn parse_vtu(input: &str) -> Result<VtkUnstructuredGrid> {
+    parse_vtu_bytes(input.as_bytes())
+}
+
+/// Parse a VTU document of any payload layout into a [`VtkUnstructuredGrid`].
+pub(crate) fn parse_vtu_bytes(data: &[u8]) -> Result<VtkUnstructuredGrid> {
+    let doc = XmlDocument::parse(data)?;
+    let input = doc.xml;
     // ── Piece header ─────────────────────────────────────────────────────────
     let piece = find_tag(input, "Piece")
         .ok_or_else(|| anyhow::anyhow!("missing <Piece> tag in VTU document"))?;
@@ -26,39 +35,18 @@ pub(crate) fn parse_vtu(input: &str) -> Result<VtkUnstructuredGrid> {
     // ── Points ────────────────────────────────────────────────────────────────
     let points_sec =
         find_section(input, "Points").ok_or_else(|| anyhow::anyhow!("missing <Points> section"))?;
-    let coords = parse_floats(&extract_da_content(&points_sec));
-    if coords.len() != n_points * 3 {
-        bail!(
-            "expected {} coord values for {} points, got {}",
-            n_points * 3,
-            n_points,
-            coords.len()
-        );
-    }
-    let points: Vec<[f32; 3]> = coords.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+    let points = doc.decode_points(&points_sec, n_points)?;
 
     // ── Cells ─────────────────────────────────────────────────────────────────
     let cells_sec =
         find_section(input, "Cells").ok_or_else(|| anyhow::anyhow!("missing <Cells> section"))?;
-
-    let conn_da = named_da(&cells_sec, "connectivity")
-        .ok_or_else(|| anyhow::anyhow!("missing connectivity DataArray in <Cells>"))?;
-    let offs_da = named_da(&cells_sec, "offsets")
-        .ok_or_else(|| anyhow::anyhow!("missing offsets DataArray in <Cells>"))?;
-    let types_da = named_da(&cells_sec, "types")
+    let cells = doc.decode_cells(&cells_sec, "Cells", Some(n_cells))?;
+    let types_da = named_data_array(&cells_sec, "types")?
         .ok_or_else(|| anyhow::anyhow!("missing types DataArray in <Cells>"))?;
+    let type_codes = doc.decode(&types_da)?;
 
-    let connectivity =
-        parse_non_negative_u32_values(&extract_da_content(&conn_da), "connectivity")?;
-    let offsets = parse_non_negative_usize_values(&extract_da_content(&offs_da), "offsets")?;
-    let type_codes: Vec<i32> = parse_ints(&extract_da_content(&types_da));
-
-    if offsets.len() != n_cells {
-        bail!(
-            "offsets count {} != NumberOfCells {}",
-            offsets.len(),
-            n_cells
-        );
+    if cells.len() != n_cells {
+        bail!("offsets count {} != NumberOfCells {}", cells.len(), n_cells);
     }
     if type_codes.len() != n_cells {
         bail!(
@@ -68,42 +56,13 @@ pub(crate) fn parse_vtu(input: &str) -> Result<VtkUnstructuredGrid> {
         );
     }
 
-    // Reconstruct cells: cell i = connectivity[offsets[i-1]..offsets[i]].
-    let mut cells: Vec<Vec<u32>> = Vec::with_capacity(n_cells);
-    let mut prev: usize = 0;
-    for (cell_index, &off) in offsets.iter().enumerate() {
-        if off < prev {
-            bail!(
-                "offset {} at cell {} is less than previous offset {}",
-                off,
-                cell_index,
-                prev
-            );
-        }
-        if off > connectivity.len() {
-            bail!(
-                "offset {} exceeds connectivity length {}",
-                off,
-                connectivity.len()
-            );
-        }
-        cells.push(connectivity[prev..off].to_vec());
-        prev = off;
-    }
-    if prev != connectivity.len() {
-        bail!(
-            "final offset {} does not consume connectivity length {}",
-            prev,
-            connectivity.len()
-        );
-    }
-
     let cell_types: Vec<VtkCellType> = type_codes
         .iter()
         .map(|&v| {
-            let code = u8::try_from(v).with_context(|| {
-                format!("types value {v} must be a non-negative UInt8 cell type code")
-            })?;
+            if v.fract() != 0.0 || !(0.0..=255.0).contains(&v) {
+                bail!("types value {v} must be a non-negative UInt8 cell type code");
+            }
+            let code = v as u8;
             Ok(VtkCellType::try_from(code).unwrap_or_else(|_| {
                 tracing::warn!(
                     code = v,
@@ -116,10 +75,14 @@ pub(crate) fn parse_vtu(input: &str) -> Result<VtkUnstructuredGrid> {
 
     // ── Attribute sections ───────────────────────────────────────────────────
     let point_data = find_section(input, "PointData")
-        .map(|sec| parse_attrs(&sec))
+        .map(|sec| doc.decode_attrs(&sec, Some(n_points)))
+        .transpose()
+        .context("VTU PointData")?
         .unwrap_or_default();
     let cell_data = find_section(input, "CellData")
-        .map(|sec| parse_attrs(&sec))
+        .map(|sec| doc.decode_attrs(&sec, Some(n_cells)))
+        .transpose()
+        .context("VTU CellData")?
         .unwrap_or_default();
 
     let grid = VtkUnstructuredGrid {
@@ -131,24 +94,4 @@ pub(crate) fn parse_vtu(input: &str) -> Result<VtkUnstructuredGrid> {
     };
     grid.validate().map_err(|e| anyhow::anyhow!("{}", e))?;
     Ok(grid)
-}
-
-fn parse_non_negative_u32_values(content: &str, field: &str) -> Result<Vec<u32>> {
-    parse_ints(content)
-        .into_iter()
-        .map(|value| {
-            u32::try_from(value)
-                .with_context(|| format!("{field} value {value} must be non-negative"))
-        })
-        .collect()
-}
-
-fn parse_non_negative_usize_values(content: &str, field: &str) -> Result<Vec<usize>> {
-    parse_ints(content)
-        .into_iter()
-        .map(|value| {
-            usize::try_from(value)
-                .with_context(|| format!("{field} value {value} must be non-negative"))
-        })
-        .collect()
 }
