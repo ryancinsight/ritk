@@ -108,7 +108,7 @@ fn grid_source_wide_lines_stay_in_range() {
             buf.iter().all(|&v| (0.0..=100.0).contains(&v)),
             "{which:?}: values out of [0, scale]"
         );
-        assert!(buf.iter().any(|&v| v == 0.0), "{which:?}: no dark line");
+        assert!(buf.contains(&0.0), "{which:?}: no dark line");
     }
 }
 
