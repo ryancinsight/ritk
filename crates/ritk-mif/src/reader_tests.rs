@@ -410,7 +410,7 @@ fn a_dim_whose_counts_exceed_usize_is_rejected_at_the_overflowing_product() {
 /// rather than comparing the payload against a wrapped length.
 #[test]
 fn decode_bytes_rejects_a_byte_count_beyond_usize() {
-    let err = crate::decode::decode_bytes(&[], 4, usize::MAX / 2, false)
+    let err = crate::decode::decode_bytes(&[], 4, true, true, usize::MAX / 2, false)
         .expect_err("usize::MAX / 2 four-byte elements exceed usize bytes");
     let message = format!("{err:#}");
     assert!(

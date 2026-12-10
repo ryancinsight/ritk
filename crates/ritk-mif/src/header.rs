@@ -247,6 +247,8 @@ pub(crate) fn parse_datatype(value: &str) -> Result<(usize, bool, bool)> {
         "uint32" => Ok((4, false, false)),
         "int16" => Ok((2, true, false)),
         "uint16" => Ok((2, false, false)),
+        "int64" => Ok((8, true, false)),
+        "uint64" => Ok((8, false, false)),
         "int8" => Ok((1, true, false)),
         "uint8" => Ok((1, false, false)),
         _ => Err(anyhow!("Unsupported .mif datatype '{}'", value.trim())),

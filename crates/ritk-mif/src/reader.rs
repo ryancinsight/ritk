@@ -10,6 +10,7 @@ use crate::header::{
     HeaderValue, MifHeader,
 };
 use crate::MifError;
+use anyhow::anyhow;
 use coeus_core::ComputeBackend;
 use ritk_image::Image;
 use ritk_spatial::{Direction, Point, Spacing};
@@ -184,7 +185,7 @@ fn decode_mif(path: &Path) -> Result<DecodedMif, MifError> {
 
     // ── Datatype ──────────────────────────────────────────────────────────
     let dt_str = require_entry(&header, "datatype")?.as_line();
-    let (elem_size, _signed, _float) =
+    let (elem_size, signed, float) =
         parse_datatype(dt_str).map_err(|source| MifError::InvalidField {
             field: "datatype",
             source,
@@ -296,8 +297,32 @@ fn decode_mif(path: &Path) -> Result<DecodedMif, MifError> {
         }
     };
 
-    // ── Decode to f32 ────────────────────────────────────────────────────
-    let f32_data = decode::decode_bytes(&raw_bytes, elem_size, total_voxels, is_big_endian)?;
+    // ── Decode to f32 and apply `scaling: offset,scale` ──────────────────
+    let mut values = decode::decode_bytes(
+        &raw_bytes,
+        elem_size,
+        signed,
+        float,
+        total_voxels,
+        is_big_endian,
+    )?;
+    if let Some(scaling) = header.entries.get("scaling") {
+        let s = parse_f64_vec(scaling.as_line()).map_err(|source| MifError::InvalidField {
+            field: "scaling",
+            source,
+        })?;
+        let &[intercept, slope] = s.as_slice() else {
+            return Err(MifError::InvalidField {
+                field: "scaling",
+                source: anyhow!("expected 'offset,scale', got {} values", s.len()),
+            });
+        };
+        if intercept != 0.0 || slope != 1.0 {
+            for v in &mut values {
+                *v = (intercept + slope * f64::from(*v)) as f32;
+            }
+        }
+    }
 
     // ── De-interleave frames ─────────────────────────────────────────────
     // MRtrix data is stored with the fastest-varying axis determined by
@@ -315,14 +340,14 @@ fn decode_mif(path: &Path) -> Result<DecodedMif, MifError> {
     // (frames are interleaved per-voxel).
     if nframes > 1 && layout.len() >= 4 {
         // axis-3 (frame) varies fastest: for each voxel, iterate frames.
-        for chunk in f32_data.chunks(nframes) {
+        for chunk in values.chunks(nframes) {
             for (fi, &val) in chunk.iter().enumerate() {
                 volume_data[fi].push(val);
             }
         }
     } else {
         // Single frame or frames-outermost: contiguous volumes.
-        for (fi, chunk) in f32_data.chunks(voxels_per_volume).enumerate() {
+        for (fi, chunk) in values.chunks(voxels_per_volume).enumerate() {
             volume_data[fi].extend_from_slice(chunk);
         }
     }
