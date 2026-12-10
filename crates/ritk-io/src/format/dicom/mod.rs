@@ -36,7 +36,8 @@ mod value_units;
 pub use value_units::{DicomModalityValue, DicomValueUnit, SuvNormalization};
 
 pub use anonymize::{
-    anonymize_dicom_directory, anonymize_dicom_directory_verified, anonymize_dicom_file,
+    anonymize_dicom_directory, anonymize_dicom_directory_verified,
+    anonymize_dicom_directory_with_source_paths, anonymize_dicom_file,
     anonymize_dicom_file_verified, anonymize_dicom_study, anonymize_object, verify,
     AnonymizationProfile, AnonymizeError, AnonymizeOptions, AnonymizeResult, AnonymizeStats,
     CleaningPolicy, StudyAnonymizeError, StudyAnonymizeReport, TagAction,

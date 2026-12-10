@@ -84,13 +84,13 @@ pub(super) fn scan_prohibited_values(
             let Some(scanned) = scanned_text(element) else {
                 continue;
             };
-            if let Some(hit) = prohibited
+            if prohibited
                 .iter()
-                .find(|value| !value.is_empty() && holds(&scanned, value))
+                .any(|value| !value.is_empty() && holds(&scanned, value))
             {
                 report
                     .issues
-                    .push(VerifyIssue::PatientLeak { value: hit.clone() });
+                    .push(VerifyIssue::PatientLeak { tag: element.tag() });
             }
         }
     }

@@ -58,7 +58,8 @@ mod uid;
 pub mod verify;
 
 pub use directory::{
-    anonymize_dicom_directory, anonymize_dicom_directory_verified, AnonymizeStats,
+    anonymize_dicom_directory, anonymize_dicom_directory_verified,
+    anonymize_dicom_directory_with_source_paths, AnonymizeStats,
 };
 pub use pixel::PixelCleaningError;
 pub use profile::{AnonymizationProfile, TagAction};
@@ -153,7 +154,7 @@ pub struct AnonymizeResult {
 /// from being returned as a successful result.
 ///
 /// The variants are surfaced through the `anyhow::Error` returned by
-/// [`anonymize_object`] and its file/directory wrappers; recover the structured
+/// [`anonymize_object`] and its single-file wrappers; recover the structured
 /// form with `anyhow::Error::downcast_ref::<AnonymizeError>`.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AnonymizeError {

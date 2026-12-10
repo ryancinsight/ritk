@@ -52,16 +52,15 @@
 //! # Usage
 //!
 //! ```no_run
-//! use ritk_io::format::dicom::anonymize::verify::{verify_dicom_file, VerifyOptions};
+//! use ritk_io::format::dicom::anonymize::verify::{ensure_dicom_file_clean, VerifyOptions};
 //!
 //! # fn main() -> anyhow::Result<()> {
-//! let report = verify_dicom_file("anonymized/slice_0001.dcm", &VerifyOptions::default())?;
-//! assert!(report.issues.is_empty(), "export must be clean: {report:#?}");
+//! ensure_dicom_file_clean("anonymized/slice_0001.dcm", &VerifyOptions::default())?;
 //! # Ok(())
 //! # }
 //! ```
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Result};
 use ritk_dicom::dataset::DicomFile;
 use ritk_dicom::dataset::DicomTag;
 use std::collections::HashSet;
@@ -99,35 +98,22 @@ pub enum VerifyIssue {
     /// profile.
     ResidualIdentifier { tag: String, value: String },
     /// A patient-identifying raw value survived anonymization.
-    PatientLeak { value: String },
+    PatientLeak { tag: DicomTag },
     /// Rows/Columns/BitsAllocated missing or inconsistent with pixel data length.
-    GeometryMismatch { detail: String },
+    GeometryMismatch { tag: DicomTag, detail: String },
 }
 
 impl std::fmt::Display for VerifyIssue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::ParseFailure(e) => write!(f, "parse failure: {e}"),
+            Self::ParseFailure(_) => f.write_str("DICOM parse failure"),
             Self::MissingUid { tag } => write!(f, "missing required UID tag {tag}"),
-            Self::InvalidUid { tag, value } => write!(f, "invalid UID {value:?} at {tag}"),
-            Self::UidMismatch {
-                tag,
-                expected,
-                found,
-            } => {
-                write!(
-                    f,
-                    "UID mismatch at {tag}: expected {expected}, found {found}"
-                )
-            }
-            Self::DuplicateSopInstanceUid { value } => {
-                write!(f, "duplicate SOPInstanceUID {value} in export set")
-            }
-            Self::ResidualIdentifier { tag, value } => {
-                write!(f, "profile-targeted tag {tag} still holds {value:?}")
-            }
-            Self::PatientLeak { value } => write!(f, "patient-identifying value {value:?} leaked"),
-            Self::GeometryMismatch { detail } => write!(f, "geometry mismatch: {detail}"),
+            Self::InvalidUid { tag, .. } => write!(f, "invalid UID at {tag}"),
+            Self::UidMismatch { tag, .. } => write!(f, "UID mismatch at {tag}"),
+            Self::DuplicateSopInstanceUid { .. } => f.write_str("duplicate SOPInstanceUID"),
+            Self::ResidualIdentifier { tag, .. } => write!(f, "residual identifier at {tag}"),
+            Self::PatientLeak { tag } => write!(f, "PatientLeak at {tag}"),
+            Self::GeometryMismatch { tag, .. } => write!(f, "pixel geometry mismatch at {tag}"),
         }
     }
 }
@@ -168,7 +154,8 @@ impl Default for VerifyOptions {
     }
 }
 
-/// Verification report for a single file.
+/// Detailed verification report for a single file. Paths, UIDs and parse details
+/// may identify a patient. Use the ensure functions for loggable diagnostics.
 #[derive(Debug, Clone, Default)]
 pub struct FileVerifyReport {
     /// Absolute or as-given path of the verified file.
@@ -187,7 +174,7 @@ impl FileVerifyReport {
     }
 }
 
-/// Aggregated report for a directory export.
+/// Detailed directory report containing identifier-bearing file reports and UIDs.
 #[derive(Debug, Clone, Default)]
 pub struct DirectoryVerifyReport {
     /// Number of files verified.
@@ -380,33 +367,9 @@ pub fn verify_dicom_directory(
     dir: impl AsRef<Path>,
     options: &VerifyOptions,
 ) -> Result<DirectoryVerifyReport> {
-    let dir = dir.as_ref();
     let mut report = DirectoryVerifyReport::default();
-
-    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
-        .with_context(|| format!("Failed to read directory {dir:?}"))?
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| p.is_file())
-        .collect();
-    entries.sort();
-
-    let mut series_uid: Option<String> = None;
-    let mut study_uid: Option<String> = None;
-    let mut sop_seen: HashSet<String> = HashSet::new();
-
-    for entry in entries {
-        let mut file_report = verify_dicom_file(&entry, options)?;
+    visit_verified_files(dir.as_ref(), options, |_, file_report| {
         report.file_count += 1;
-
-        // Cross-file UID consistency. A diverged Study/Series UID or a
-        // duplicated SOPInstanceUID joins the file's own issues, so the file
-        // counts as failing. The search stops at the file's first defect: one
-        // file reports one cross-file issue.
-        let defect = file_report.uids.iter().find_map(|(name, value)| {
-            check_cross_file_uid(name, value, &mut series_uid, &mut study_uid, &mut sop_seen)
-        });
-        file_report.issues.extend(defect);
 
         report.series_uids.extend(
             file_report
@@ -422,9 +385,43 @@ pub fn verify_dicom_directory(
         } else {
             report.clean_count += 1;
         }
-    }
-
+        Ok(())
+    })?;
     Ok(report)
+}
+
+fn visit_verified_files(
+    dir: &Path,
+    options: &VerifyOptions,
+    mut visit: impl FnMut(usize, FileVerifyReport) -> Result<()>,
+) -> Result<()> {
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map_err(|_| anyhow!("Failed to read verification directory"))?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.is_file())
+        .collect();
+    entries.sort();
+
+    let mut series_uid: Option<String> = None;
+    let mut study_uid: Option<String> = None;
+    let mut sop_seen: HashSet<String> = HashSet::new();
+
+    for (index, entry) in entries.into_iter().enumerate() {
+        let mut file_report = verify_dicom_file(&entry, options)?;
+
+        // Cross-file UID consistency. A diverged Study/Series UID or a
+        // duplicated SOPInstanceUID joins the file's own issues, so the file
+        // counts as failing. The search stops at the file's first defect: one
+        // file reports one cross-file issue.
+        let defect = file_report.uids.iter().find_map(|(name, value)| {
+            check_cross_file_uid(name, value, &mut series_uid, &mut study_uid, &mut sop_seen)
+        });
+        file_report.issues.extend(defect);
+
+        visit(index + 1, file_report)?;
+    }
+    Ok(())
 }
 
 /// Verify a file, failing hard when any issue is found.
@@ -437,7 +434,7 @@ pub fn verify_dicom_directory(
 pub fn ensure_dicom_file_clean(path: impl AsRef<Path>, options: &VerifyOptions) -> Result<()> {
     let report = verify_dicom_file(path, options)?;
     if let Some(issue) = report.issues.first() {
-        bail!("export verification failed for {:?}: {issue}", report.path);
+        bail!("export verification failed: {issue}");
     }
     Ok(())
 }
@@ -447,14 +444,10 @@ pub fn ensure_dicom_file_clean(path: impl AsRef<Path>, options: &VerifyOptions) 
 /// # Errors
 /// Returns an error when any verified file has an issue.
 pub fn ensure_dicom_directory_clean(dir: impl AsRef<Path>, options: &VerifyOptions) -> Result<()> {
-    let report = verify_dicom_directory(dir, options)?;
-    if let Some(file) = report.files.first()
-        && let Some(issue) = file.issues.first()
-    {
-        bail!(
-            "directory export verification failed for {:?}: {issue}",
-            file.path
-        );
-    }
-    Ok(())
+    visit_verified_files(dir.as_ref(), options, |ordinal, file| {
+        if let Some(issue) = file.issues.first() {
+            bail!("directory export verification failed for output file {ordinal}: {issue}");
+        }
+        Ok(())
+    })
 }

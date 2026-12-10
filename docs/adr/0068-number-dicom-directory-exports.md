@@ -25,7 +25,7 @@ The filename function is injective over one-based ordinals, and exclusive
 publication prevents two successful files from claiming the same path. The
 final name is visible only after the DICOM writer completes. Anonymization
 uses the same profile, options and UID transformation as before. Per-file
-failures contribute to `error_count` and retain their source paths in `errors`.
+failures contribute to `error_count` and report the one-based counted input ordinal and a sanitized reason in `errors`.
 
 ## Alternatives
 
@@ -40,7 +40,7 @@ replacement with an exclusive open, but readers could see unfinished files.
 Callers use a separate output directory and discover generated filenames there.
 Anonymized metadata provides instance identity. Destination files written by
 previous calls can include duplicate DICOM UIDs even though each path is unique.
-Diagnostic paths may contain identifying information. The filename rule applies
+Rust callers can opt into a callback to associate failed input ordinals with identifying paths. The filename rule applies
 to files written by the current call. Optional pixel zero-fill and verification
 of Annex E profile conformance have their own requirements.
 
