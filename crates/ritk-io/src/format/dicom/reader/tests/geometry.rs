@@ -397,3 +397,42 @@ fn resampling_distinguishes_interpolated_planes_from_copied_edges() {
     assert_eq!(data, [2.0, 6.0, 9.0]);
     assert_eq!(provenance, [Acquired, Interpolated, Copied]);
 }
+
+#[test]
+fn classic_repeated_acquisition_planes_are_rejected_before_decode() {
+    use aequitas::systems::si::{quantities::Length, units::Millimeter};
+    use super::super::geometry::validate_distinct_slice_positions;
+    for (positions, repeats, spacing) in [(20, 2, 5.0), (40, 5, 3.0)] {
+        let slices: Vec<_> = (0..positions)
+            .flat_map(|z| {
+                (0..repeats).map(move |_| DicomSliceMetadata {
+                    image_position_patient: Some([0.0, 0.0, f64::from(z) * spacing]
+                        .map(Length::from_unit::<Millimeter>)),
+                    image_orientation_patient: Some([1.0, 0.0, 0.0, 0.0, 1.0, 0.0]),
+                    ..Default::default()
+                })
+            })
+            .collect();
+        assert!(validate_distinct_slice_positions(&slices).is_err());
+        let single_stack: Vec<_> = slices.into_iter().step_by(repeats as usize).collect();
+        assert!(validate_distinct_slice_positions(&single_stack).is_ok());
+    }
+}
+
+#[test]
+fn missing_classic_planes_have_independent_linear_values_and_provenance() {
+    use super::super::geometry::{resample_frames_with_provenance, SliceProvenance};
+    let mut provenance = Vec::new();
+    let values = resample_frames_with_provenance(
+        &[0.0, 10.0, 40.0, 50.0, 60.0],
+        1,
+        &[0.0, 5.0, 20.0, 25.0, 30.0],
+        5.0,
+        |source| provenance.push(source),
+    );
+    use SliceProvenance::{Acquired, Interpolated};
+    assert_eq!(provenance, [Acquired, Acquired, Interpolated, Interpolated, Acquired, Acquired, Acquired]);
+    for (actual, expected) in values.iter().zip([0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0]) {
+        assert!((actual - expected).abs() < 1e-5);
+    }
+}

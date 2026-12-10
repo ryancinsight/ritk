@@ -1,6 +1,44 @@
 //! Geometric utility functions for DICOM slice orientation and spacing analysis.
 
 use super::types::DicomSliceMetadata;
+use aequitas::systems::si::{quantities::Length, units::Millimeter};
+
+/// Coincident projected acquisition planes cannot form one spatial stack.
+#[derive(Debug, thiserror::Error)]
+#[error("DICOM series contains coincident slice positions; select a single acquisition stack")]
+pub struct CoincidentSlicePositions;
+
+/// Reject repeated positions independently of file ordering. The absolute
+/// tolerance is 0.1 micrometre, expressed in the acquisition coordinate unit.
+/// Mixed orientations are handled by the existing orientation admission gate.
+pub(super) fn validate_distinct_slice_positions(
+    slices: &[DicomSliceMetadata],
+) -> Result<(), CoincidentSlicePositions> {
+    if first_orientation_mismatch(slices).is_some() {
+        return Ok(());
+    }
+    let Some(normal) = slices
+        .iter()
+        .find_map(|slice| slice.image_orientation_patient)
+        .and_then(slice_normal_from_iop)
+    else {
+        return Ok(());
+    };
+    let mut positions: Vec<_> = slices
+        .iter()
+        .filter_map(|slice| slice.image_position_mm())
+        .map(|position| dot(position, normal))
+        .filter(|position| position.is_finite())
+        .collect();
+    positions.sort_by(f64::total_cmp);
+    let tolerance = Length::from_unit::<Millimeter>(1e-4);
+    if positions.windows(2).any(|pair| {
+        Length::from_unit::<Millimeter>(pair[1] - pair[0]) <= tolerance
+    }) {
+        return Err(CoincidentSlicePositions);
+    }
+    Ok(())
+}
 
 /// Maximum component-wise deviation from a common in-plane basis.
 const IOP_CONSISTENCY_THRESHOLD: f64 = 1e-4;

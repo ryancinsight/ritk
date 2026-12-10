@@ -369,6 +369,7 @@ impl SeriesScan {
         if self.slices.is_empty() {
             bail!("no DICOM image instances: none are image-bearing SOP classes; rejected SOP class UIDs: [{}]", self.rejected_sop_classes.join(", "));
         }
+        super::geometry::validate_distinct_slice_positions(&self.slices)?;
         Ok(finalize_scanned_series(
             self.slices,
             self.first,

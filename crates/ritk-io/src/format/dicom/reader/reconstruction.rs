@@ -10,8 +10,9 @@ use ritk_dicom::{ParseBudget, TransferSyntaxKind};
 use ritk_spatial::{Direction, Point, Spacing};
 
 use super::geometry::{
-    analyze_slice_spacing, dot, first_orientation_mismatch, resample_frames_linear,
-    resampled_frame_count, slice_normal_from_iop, SliceCoverage, SpacingUniformity,
+    analyze_slice_spacing, dot, first_orientation_mismatch, resample_frames_with_provenance,
+    resampled_frame_count, slice_normal_from_iop, validate_distinct_slice_positions, SliceCoverage,
+    SliceProvenance, SpacingUniformity,
 };
 use super::pixel::{read_slice_pixels, read_slice_pixels_from_bytes};
 use super::types::{DicomReadMetadata, DicomSeriesInfo, DicomSliceMetadata};
@@ -37,6 +38,9 @@ pub struct DecodedDicomSeries {
     /// Whether voxel planes were mapped onto a new uniform grid rather than
     /// retaining a direct one-to-one index into the source instances.
     pub resampled_slice_grid: bool,
+    /// Per-output-plane provenance for a resampled classic stack. `None`
+    /// means the original acquired planes were retained in source order.
+    pub slice_provenance: Option<Vec<SliceProvenance>>,
 }
 
 /// Reconstruct a scanned scalar series directly into an owned CPU buffer.
@@ -66,6 +70,8 @@ pub fn decode_dicom_series(
              at slice index {index}. Select a single orientation stack"
         );
     }
+
+    validate_distinct_slice_positions(&slices)?;
 
     // Guard against unsupported compressed transfer syntaxes before pixel decode.
     for slice in slices.iter() {
@@ -177,14 +183,23 @@ pub fn decode_dicom_series(
     } else {
         0
     };
+    let provenance_bytes = if needs_resample {
+        target_depth
+            .checked_mul(std::mem::size_of::<SliceProvenance>())
+            .context("DICOM slice provenance byte count overflow")?
+    } else {
+        0
+    };
     let volume_bytes = decoded_buffer_bytes(volume_len)?;
     let peak_workspace = source_workspace
         .checked_add(resampled_workspace)
         .and_then(|bytes| bytes.checked_add(volume_bytes))
+        .and_then(|bytes| bytes.checked_add(provenance_bytes))
         .context("DICOM decoded workspace byte count overflow")?;
     budget
         .checked_decoded_bytes(peak_workspace)
         .context("DICOM peak decoded workspace exceeds budget")?;
+    let mut slice_provenance = None;
     let (volume, final_depth) = if needs_resample {
         // Irregular z-spacing: decode every slice into one contiguous,
         // fixed-stride buffer (never a per-slice `Vec<f32>`) and resample
@@ -199,7 +214,16 @@ pub fn decode_dicom_series(
         let positions = resample_positions.as_ref().ok_or_else(|| {
             anyhow!("resample positions missing despite resample-required series")
         })?;
-        let volume = resample_frames_linear(&decoded, frame_len, positions, final_spacing_z);
+        let mut provenance = Vec::with_capacity(target_depth);
+        let volume = resample_frames_with_provenance(
+            &decoded,
+            frame_len,
+            positions,
+            final_spacing_z,
+            |source| provenance.push(source),
+        );
+        debug_assert_eq!(provenance.len(), target_depth);
+        slice_provenance = Some(provenance);
         debug_assert_eq!(volume.len(), volume_len);
         (volume, target_depth)
     } else {
@@ -239,6 +263,7 @@ pub fn decode_dicom_series(
         direction,
         metadata,
         resampled_slice_grid: needs_resample,
+        slice_provenance,
     })
 }
 
