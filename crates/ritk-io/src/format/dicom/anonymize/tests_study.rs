@@ -502,6 +502,31 @@ fn flat_export_reports_an_ordinal_and_safe_reason_in_stats_and_warn_events() -> 
 }
 
 #[test]
+fn verified_directory_reports_output_ordinal_and_leaking_tag() -> TestResult {
+    let source = tempfile::tempdir()?;
+    let destination = tempfile::tempdir()?;
+    let output = destination.path().join("Smith_John_MRN12345");
+    write(
+        &instance("1.2.3.10", "1.2.3.10.1", CT_IMAGE_STORAGE)?,
+        &source.path().join("a.dcm"),
+    )?;
+    let mut leaking = instance("1.2.3.10", "1.2.3.10.2", CT_IMAGE_STORAGE)?;
+    leaking.put(text(CONTRAST_AGENT, VR::LO, "given to MRN12345"));
+    write(&leaking, &source.path().join("z_Smith_John_MRN12345.dcm"))?;
+    let verify = VerifyOptions {
+        prohibited_values: vec!["MRN12345".to_owned()],
+        ..VerifyOptions::default()
+    };
+    let error = anonymize_dicom_directory_verified(source.path(), output, &options(), &verify)
+        .expect_err("a prohibited value survived in ContrastBolusAgent");
+    assert_eq!(
+        format!("{error:#}"),
+        "directory export verification failed for output file 2: PatientLeak at (0018,0010)"
+    );
+    Ok(())
+}
+
+#[test]
 fn buffer_export_matches_disk_bytes_and_rejects_duplicate_or_unreadable_instances() -> TestResult {
     let tmp = tempfile::tempdir()?;
     let source = tmp.path().join("source");

@@ -292,6 +292,55 @@ fn ensure_clean_errors_on_first_issue() {
     assert!(err.to_string().contains("verification failed"));
 }
 
+#[test]
+fn verification_diagnostics_omit_uid_values_and_free_form_error_details() {
+    let sensitive = "Smith_John_MRN12345";
+    let geometry_tag = DicomTag::new(0x7FE0, 0x0010);
+    for (issue, expected) in [
+        (
+            VerifyIssue::ParseFailure(sensitive.into()),
+            "DICOM parse failure",
+        ),
+        (
+            VerifyIssue::InvalidUid {
+                tag: "StudyInstanceUID".into(),
+                value: sensitive.into(),
+            },
+            "invalid UID at StudyInstanceUID",
+        ),
+        (
+            VerifyIssue::UidMismatch {
+                tag: "SeriesInstanceUID".into(),
+                expected: sensitive.into(),
+                found: sensitive.into(),
+            },
+            "UID mismatch at SeriesInstanceUID",
+        ),
+        (
+            VerifyIssue::DuplicateSopInstanceUid {
+                value: sensitive.into(),
+            },
+            "duplicate SOPInstanceUID",
+        ),
+        (
+            VerifyIssue::ResidualIdentifier {
+                tag: "PatientID".into(),
+                value: sensitive.into(),
+            },
+            "residual identifier at PatientID",
+        ),
+        (
+            VerifyIssue::GeometryMismatch {
+                tag: geometry_tag,
+                detail: sensitive.into(),
+            },
+            "pixel geometry mismatch at (7FE0,0010)",
+        ),
+    ] {
+        assert_eq!(issue.to_string(), expected);
+    }
+}
+
 fn leak_options(values: &[&str]) -> VerifyOptions {
     VerifyOptions {
         prohibited_values: values.iter().map(|value| (*value).to_owned()).collect(),
