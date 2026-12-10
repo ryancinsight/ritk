@@ -50,7 +50,7 @@ use context::GpuMeshContext;
 use frame_cache::{GpuMeshFrameCache, N_PEEL_LAYERS};
 use mesh_buf::GpuMeshBufs;
 use params::{LightBlock, LightUniform, MaterialUniforms, SceneUniforms, SsaoUniforms};
-use passes::{collect_mesh_result, submit_mesh_async};
+use passes::submit_mesh_async;
 
 #[cfg(test)]
 #[path = "tests_gpu_mesh.rs"]
@@ -121,14 +121,19 @@ impl GpuMeshRenderer {
     ///
     /// Returns `None` when no GPU is available.
     pub fn try_create() -> Option<Self> {
-        let ctx = GpuMeshContext::try_new()?;
-        Some(Self {
-            ctx,
+        let (device, queue) = crate::render::gpu_volume::context::get_shared_device_queue()?;
+        Some(Self::with_device(device, queue))
+    }
+
+    /// Build mesh pipelines on an existing graphics device and its queue.
+    pub fn with_device(device: wgpu::Device, queue: wgpu::Queue) -> Self {
+        Self {
+            ctx: GpuMeshContext::new(device, queue),
             cache: None,
             mesh: None,
             pending: None,
             last: None,
-        })
+        }
     }
 
     /// Render `mesh` with the given camera, material, lights, and config.
@@ -149,7 +154,7 @@ impl GpuMeshRenderer {
         config: &MeshRenderConfig,
     ) -> Option<ColorImage> {
         // Non-blocking poll: drive any completed map_async callbacks.
-        let _ = self.ctx.device.poll(wgpu::Maintain::Poll);
+        self.ctx.device.poll(wgpu::PollType::Poll).ok()?;
 
         // Collect completed readback if available.
         if let Some(ref pending) = self.pending
@@ -161,11 +166,14 @@ impl GpuMeshRenderer {
                 .cache
                 .as_ref()
                 .filter(|c| c.rows == rows && c.cols == cols)
-                .map(collect_mesh_result);
+                .and_then(|cache| {
+                    crate::render::read_mapped_rgba(&cache.staging_buf, [cols, rows])
+                });
             self.pending = None;
-            if let Some(img) = image {
-                self.last = Some(img);
+            if image.is_none() {
+                self.cache = None;
             }
+            self.last = image;
         }
 
         // Rebuild frame cache if viewport dimensions changed.
@@ -236,7 +244,10 @@ impl GpuMeshRenderer {
         // Submit frame.
         let _ = self.render(mesh, camera, mat, lights, width, height, config);
         // Block until GPU completes.
-        self.ctx.device.poll(wgpu::Maintain::Wait);
+        self.ctx
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("GPU test submission must complete");
         // Collect result.
         self.render(mesh, camera, mat, lights, width, height, config)
     }
@@ -244,7 +255,10 @@ impl GpuMeshRenderer {
     /// Non-blocking GPU poll helper for tests.
     #[cfg(test)]
     pub(super) fn poll_blocking(&self) {
-        self.ctx.device.poll(wgpu::Maintain::Wait);
+        self.ctx
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("GPU test submission must complete");
     }
 }
 
