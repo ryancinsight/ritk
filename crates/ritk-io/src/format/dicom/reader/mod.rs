@@ -27,6 +27,7 @@ pub(super) mod pixel;
 mod pixel_aspect;
 mod preservation;
 mod reconstruction;
+mod resampling;
 mod retained;
 pub(super) mod scan;
 mod spatial_reference;
