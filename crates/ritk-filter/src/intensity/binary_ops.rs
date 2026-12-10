@@ -542,3 +542,5 @@ pub type LessEqualImageFilter = BinaryOpFilter<LessEqualOp>;
 
 #[cfg(test)]
 mod tests_binary_ops;
+#[cfg(test)]
+mod tests_divide_zero_divisor;
