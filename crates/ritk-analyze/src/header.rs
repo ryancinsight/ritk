@@ -22,17 +22,17 @@
 //! |    108 | f32   | `vox_offset`    | Byte offset to data in `.img`           |
 //! |    112 | f32   | `funused1`      | Intensity scale factor (0 or 1 = no-op) |
 //! |    148 | u8×80 | `descrip`       | Provenance string                       |
-//! |    253 | i16×5 | `originator`    | Voxel-space origin (x, y, z, 0, 0)      |
+//! |    253 | i16×5 | `originator`    | 1-based voxel of world 0 (x, y, z, 0, 0)|
 //!
 //! # Axis convention
 //!
 //! `pixdim[1..=3]` is file-axis `[sx, sy, sz]`, while RITK's `Spacing<3>` is
 //! tensor-axis `[sz, sy, sx]`; the components are reversed in both directions.
-//! `originator` holds voxel coordinates and is scaled into a world-space
-//! `Point<3>` `[ox, oy, oz]` without reversal.
+//! `originator` holds the SPM 1-based voxel coordinate of world zero and is
+//! turned into the world-space `Point<3>` `[ox, oy, oz]` of voxel 0 as
+//! `-(originator - 1) * spacing`, without reversal; all zeros means unset.
 
 use anyhow::{anyhow, Context, Result};
-use coeus_core::FloatElement;
 use consus_core::{read_integer, ByteOrder};
 use ritk_codecs::SampleType;
 use ritk_spatial::{Point, Spacing};
@@ -260,15 +260,14 @@ pub(crate) fn decode(hdr: &[u8; HDR_SIZE]) -> Result<AnalyzeHeader> {
     }
     let vox_offset = vox_offset_raw as u64;
 
-    let ox_vox = f64::from_integer(i64::from(read_le::<i16>(hdr, 253)));
-    let oy_vox = f64::from_integer(i64::from(read_le::<i16>(hdr, 255)));
-    let oz_vox = f64::from_integer(i64::from(read_le::<i16>(hdr, 257)));
+    let originator = [253, 255, 257].map(|offset| read_le::<i16>(hdr, offset));
+    let origin = origin_from_originator(originator, [sx, sy, sz]);
 
     Ok(AnalyzeHeader {
         shape: [nz, ny, nx],
         datatype,
         spacing: Spacing::new([sz, sy, sx]),
-        origin: Point::new([ox_vox * sx, oy_vox * sy, oz_vox * sz]),
+        origin,
         scale,
         vox_offset,
         description: descrip_bytes(hdr),
@@ -370,6 +369,12 @@ pub(crate) fn encode(fields: &AnalyzeHeaderFields<'_>) -> Result<[u8; HDR_SIZE]>
     let ox_vox = vox_coord("x", fields.origin[0], f64::from(sx_header))?;
     let oy_vox = vox_coord("y", fields.origin[1], f64::from(sy_header))?;
     let oz_vox = vox_coord("z", fields.origin[2], f64::from(sz_header))?;
+    if [ox_vox, oy_vox, oz_vox] == [0; 3] {
+        anyhow::bail!(
+            "Analyze: origin {:?} encodes as originator (0, 0, 0), which readers take to mean an unset origin",
+            [fields.origin[0], fields.origin[1], fields.origin[2]]
+        );
+    }
     write_le::<i16>(&mut hdr, 253, ox_vox); // originator[0] = x voxel
     write_le::<i16>(&mut hdr, 255, oy_vox); // originator[1] = y voxel
     write_le::<i16>(&mut hdr, 257, oz_vox); // originator[2] = z voxel
@@ -440,10 +445,26 @@ fn header_scale(scale: f32) -> Result<f32> {
     Ok(scale)
 }
 
-/// Converts a physical origin coordinate to the format's rounded voxel index.
+/// World origin of voxel 0 from the SPM `originator` field.
+///
+/// SPM, FSL/MRIcron and nibabel's `Spm99AnalyzeHeader` store `originator` as
+/// the **1-based** voxel coordinate of world `(0, 0, 0)`, so voxel 0 sits at
+/// `-(originator - 1) * spacing` (nibabel `get_origin_affine`). An all-zero
+/// field means "unset" and yields a zero origin.
+fn origin_from_originator(originator: [i16; 3], spacing: [f64; 3]) -> Point<3> {
+    if originator == [0; 3] {
+        return Point::new([0.0; 3]);
+    }
+    Point::new(std::array::from_fn(|axis| {
+        -(f64::from(originator[axis]) - 1.0) * spacing[axis]
+    }))
+}
+
+/// Converts a physical origin coordinate to the SPM `originator` value: the
+/// 1-based voxel coordinate of world zero, `round(-origin / spacing) + 1`.
 #[inline]
 fn vox_coord(axis: &str, origin_mm: f64, spacing_mm: f64) -> Result<i16> {
-    let voxel = (origin_mm / spacing_mm).round();
+    let voxel = (-origin_mm / spacing_mm).round() + 1.0;
     if !voxel.is_finite() || voxel < f64::from(i16::MIN) || voxel > f64::from(i16::MAX) {
         anyhow::bail!(
             "Analyze: origin[{axis}]={origin_mm} maps to voxel coordinate {voxel}, outside the i16 header range"

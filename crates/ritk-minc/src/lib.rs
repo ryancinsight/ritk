@@ -45,10 +45,16 @@
 //! Given dimension metadata for axes ordered by `dimorder`:
 //!
 //! ```text
-//! spacing = [step_dim0, step_dim1, step_dim2]
-//! origin  = [start_dim0, start_dim1, start_dim2]
-//! direction = [dir_cosines_dim0 | dir_cosines_dim1 | dir_cosines_dim2]
+//! flip      = diag(-1, -1, 1)                       (MINC world RAS -> RITK LPS)
+//! spacing   = [|step_dim0|, |step_dim1|, |step_dim2|]
+//! origin    = flip * sum_a(start_a * dir_cosines_a)
+//! direction = flip * [sign(step_dim0)*dir_cosines_dim0 | ... | sign(step_dim2)*dir_cosines_dim2]
 //! ```
+//!
+//! MINC's `start` is a coordinate along its axis's own direction cosine, so the
+//! world origin is the cosine-weighted sum. The writer stores the inverse,
+//! `start_a = dir_cosines_a . (flip * origin)` and `dir_cosines_a = flip *
+//! direction[:, a]`, so the files agree with `mincinfo`, nibabel and ITK.
 //!
 //! The RITK tensor shape `[nz, ny, nx]` is derived from the dimorder
 //! mapping: the first dimorder entry maps to tensor axis 0, etc.

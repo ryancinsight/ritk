@@ -1,11 +1,14 @@
 use consus_core::{read_integer, write_to};
-use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 
 use gaia::Polyline;
 use leto::geometry::Point3;
 
-use crate::types::{TckDatatype, TckHeader, TckTractogram};
+use crate::types::{TckDatatype, TckTractogram};
+
+mod header;
+
+use header::{build_header, read_header_fields, skip_to_data, write_data_location};
 
 /// Error returned when reading or writing a `.tck` file.
 #[derive(Debug, thiserror::Error)]
@@ -61,6 +64,24 @@ pub enum TckError {
         source: gaia::PolylineError,
     },
 
+    /// The `file` header value does not name inline data at a usable offset:
+    /// it names an external file, its offset is not an integer, or the offset
+    /// points inside the header.
+    #[error("invalid .tck data location `file: {value}` (header ends at byte {header_end})")]
+    InvalidDataOffset {
+        /// The `file` header value.
+        value: String,
+        /// Byte offset of the first byte after the `END` line.
+        header_end: usize,
+    },
+
+    /// The input ended before the `END` line closed the header.
+    #[error("unterminated .tck header: no END line before byte offset {offset}")]
+    UnterminatedHeader {
+        /// Byte offset where the input ended.
+        offset: usize,
+    },
+
     /// An I/O error occurred.
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
@@ -68,6 +89,9 @@ pub enum TckError {
 
 /// First line of every `.tck` file.
 const TCK_MAGIC_LINE: &str = "mrtrix tracks";
+
+/// First line of an MRtrix track-scalar (`.tsf`) file.
+const TSF_MAGIC_LINE: &str = "mrtrix track scalars";
 
 /// The `END` sentinel that terminates the header section.
 const TCK_END_LINE: &str = "END";
@@ -92,27 +116,9 @@ impl TckTractogram {
             return Err(TckError::InvalidMagic(first_line));
         }
 
-        let mut fields: Vec<(String, String)> = Vec::new();
-        loop {
-            let mut line = String::new();
-            let n = buf_reader.read_line(&mut line)?;
-            offset += n;
-            let trimmed = line.trim().to_string();
-            if trimmed == TCK_END_LINE {
-                break;
-            }
-            if trimmed.is_empty() {
-                continue;
-            }
-            let (key, value) =
-                parse_header_line(&trimmed).ok_or_else(|| TckError::MalformedHeaderLine {
-                    offset,
-                    line: trimmed.clone(),
-                })?;
-            fields.push((key.to_string(), value.to_string()));
-        }
-
+        let fields = read_header_fields(&mut buf_reader, &mut offset)?;
         let header = build_header(&fields)?;
+        skip_to_data(&mut buf_reader, header.file_path.as_deref(), offset)?;
 
         // ── Streamlines ─────────────────────────────────────────────────
         let mut streamlines: Vec<Polyline<f64>> = Vec::new();
@@ -176,14 +182,31 @@ impl TckTractogram {
     ///
     /// Returns [`TckError`] on write failure.
     pub fn write(&self, writer: &mut impl Write) -> Result<(), TckError> {
+        // The header is assembled in memory so the `file: . <offset>` line can
+        // carry the real byte offset of the data that follows it.
+        let mut head: Vec<u8> = Vec::new();
+        self.write_header_fields(&mut head)?;
+        write_data_location(writer, &head)?;
+
+        let dt = self.header.datatype;
+        for polyline in &self.streamlines {
+            for point in polyline.points() {
+                encode_and_write(point.x, point.y, point.z, dt, writer)?;
+            }
+            encode_and_write(f64::NAN, f64::NAN, f64::NAN, dt, writer)?;
+        }
+        encode_and_write(f64::INFINITY, f64::INFINITY, f64::INFINITY, dt, writer)?;
+
+        Ok(())
+    }
+
+    /// Write every header line except `file` and `END`.
+    fn write_header_fields(&self, writer: &mut impl Write) -> Result<(), TckError> {
         writeln!(writer, "{}", TCK_MAGIC_LINE)?;
         writeln!(writer, "datatype: {}", self.header.datatype.as_str())?;
 
         if let Some(ref version) = self.header.mrtrix_version {
             writeln!(writer, "mrtrix_version: {version}")?;
-        }
-        if let Some(ref file_path) = self.header.file_path {
-            writeln!(writer, "file: {file_path}")?;
         }
         if let Some(ref comments) = self.header.comments {
             for line in comments.lines() {
@@ -233,105 +256,8 @@ impl TckTractogram {
             }
             writeln!(writer, "{key}: {value}")?;
         }
-
-        writeln!(writer, "END")?;
-
-        let dt = self.header.datatype;
-        for polyline in &self.streamlines {
-            for point in polyline.points() {
-                encode_and_write(point.x, point.y, point.z, dt, writer)?;
-            }
-            encode_and_write(f64::NAN, f64::NAN, f64::NAN, dt, writer)?;
-        }
-        encode_and_write(f64::INFINITY, f64::INFINITY, f64::INFINITY, dt, writer)?;
-
         Ok(())
     }
-}
-
-/// Parse a header line into `(key, value)`, splitting on the first colon.
-fn parse_header_line(line: &str) -> Option<(&str, &str)> {
-    let pos = line.find(':')?;
-    let key = line[..pos].trim();
-    let value = line[pos + 1..].trim();
-    if key.is_empty() {
-        return None;
-    }
-    Some((key, value))
-}
-
-/// Build a [`TckHeader`] from parsed key-value pairs.
-fn build_header(fields: &[(String, String)]) -> Result<TckHeader, TckError> {
-    let mut header = TckHeader::default();
-    let mut map = HashMap::with_capacity(fields.len());
-
-    for (key, value) in fields {
-        map.insert(key.clone(), value.clone());
-        match key.as_str() {
-            "count" => {
-                header.count =
-                    Some(
-                        value
-                            .parse::<i64>()
-                            .map_err(|_| TckError::MalformedHeaderLine {
-                                offset: 0,
-                                line: format!("{key}: {value}"),
-                            })?,
-                    );
-            }
-            "total_count" => {
-                header.total_count =
-                    Some(
-                        value
-                            .parse::<i64>()
-                            .map_err(|_| TckError::MalformedHeaderLine {
-                                offset: 0,
-                                line: format!("{key}: {value}"),
-                            })?,
-                    );
-            }
-            "datatype" => {
-                header.datatype = TckDatatype::parse(value)
-                    .ok_or_else(|| TckError::UnknownDatatype(value.clone()))?;
-            }
-            "transform" => {
-                header.transform = Some(parse_transform(value)?);
-            }
-            "mrtrix_version" => {
-                header.mrtrix_version = Some(value.clone());
-            }
-            "file" => {
-                header.file_path = Some(value.clone());
-            }
-            "comments" => {
-                header.comments = Some(value.clone());
-            }
-            _ => {}
-        }
-    }
-
-    header.fields = map;
-    Ok(header)
-}
-
-/// Parse a 16-float `4×4` row-major transform matrix.
-fn parse_transform(value: &str) -> Result<[[f64; 4]; 4], TckError> {
-    let floats: Vec<f64> = value
-        .split_whitespace()
-        .filter_map(|s| s.parse::<f64>().ok())
-        .collect();
-    if floats.len() != 16 {
-        return Err(TckError::InvalidTransform {
-            count: floats.len(),
-        });
-    }
-    let mut mat = [[0.0; 4]; 4];
-    for row in 0..4 {
-        for col in 0..4 {
-            mat[row][col] = floats[row * 4 + col];
-        }
-    }
-    Ok(mat)
 }
 
 /// Decode three scalars from a byte buffer according to `datatype`.
@@ -366,8 +292,10 @@ fn encode_and_write(
 /// streamlines delimited by NaN, and end‑of‑file signalled by Inf.
 ///
 /// `scalars` must have one entry per streamline; each inner `Box<[f32]>`
-/// must contain one scalar per streamline point.  The output file can be
-/// read by `tckmap` or `mrview` with `-tck_weights_in`.
+/// must contain one scalar per streamline point.  The output is an MRtrix3
+/// track-scalar file (`.tsf`, first line `mrtrix track scalars`), the format
+/// read by the `tsf*` commands and `tckmap -scalar_map`. It is not the
+/// plain-text per-streamline weights file that `-tck_weights_in` takes.
 ///
 /// # Errors
 ///
@@ -377,11 +305,11 @@ pub fn write_tck_weights(
     datatype: TckDatatype,
     writer: &mut impl Write,
 ) -> Result<(), TckError> {
-    writeln!(writer, "{}", TCK_MAGIC_LINE)?;
-    writeln!(writer, "datatype: {}", datatype.as_str())?;
-    writeln!(writer, "count: {}", scalars.len())?;
-    writeln!(writer, "file: .")?;
-    writeln!(writer, "END")?;
+    let mut head: Vec<u8> = Vec::new();
+    writeln!(head, "{TSF_MAGIC_LINE}")?;
+    writeln!(head, "datatype: {}", datatype.as_str())?;
+    writeln!(head, "count: {}", scalars.len())?;
+    write_data_location(writer, &head)?;
 
     for values in scalars {
         for &v in values.iter() {
@@ -409,29 +337,27 @@ pub fn read_tck_weights(reader: impl Read) -> Result<Vec<Box<[f32]>>, TckError> 
     let mut buf_reader = BufReader::new(reader);
 
     let mut first_line = String::new();
-    buf_reader.read_line(&mut first_line)?;
-    if first_line.trim() != TCK_MAGIC_LINE {
+    let mut offset = buf_reader.read_line(&mut first_line)?;
+    // `mrtrix track scalars` is the MRtrix3 magic; `mrtrix tracks` is what
+    // earlier ritk versions wrote, still accepted so those files reload.
+    if !matches!(first_line.trim(), TSF_MAGIC_LINE | TCK_MAGIC_LINE) {
         return Err(TckError::InvalidMagic(first_line.trim().to_string()));
     }
 
+    let fields = read_header_fields(&mut buf_reader, &mut offset)?;
     let mut datatype = TckDatatype::Float32LE;
-    loop {
-        let mut line = String::new();
-        buf_reader.read_line(&mut line)?;
-        let trimmed = line.trim();
-        if trimmed == TCK_END_LINE {
-            break;
-        }
-        if trimmed.is_empty() {
-            continue;
-        }
-        if let Some((key, value)) = parse_header_line(trimmed)
-            && key == "datatype"
-        {
-            datatype = TckDatatype::parse(value)
-                .ok_or_else(|| TckError::UnknownDatatype(value.to_string()))?;
+    let mut file = None;
+    for (key, value) in &fields {
+        match key.as_str() {
+            "datatype" => {
+                datatype = TckDatatype::parse(value)
+                    .ok_or_else(|| TckError::UnknownDatatype(value.clone()))?;
+            }
+            "file" => file = Some(value.as_str()),
+            _ => {}
         }
     }
+    skip_to_data(&mut buf_reader, file, offset)?;
 
     let mut result: Vec<Box<[f32]>> = Vec::new();
     let mut current: Vec<f32> = Vec::new();

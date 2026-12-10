@@ -19,7 +19,10 @@
 //! Matches `itk::BinaryMorphologicalOpeningImageFilter` with:
 //! - `SetForegroundValue(foreground_value)` (default 1.0)
 //! - `SetBackgroundValue(0.0)`
-//! - Flat ball structuring element of radius r.
+//! - Erosion with out-of-image neighbours treated as foreground
+//!   (`BinaryErodeImageFilter`'s default `BoundaryToForeground = true`), so
+//!   objects touching the image border are not opened away from it
+//! - Flat cubic (box) structuring element of half-width r.
 //!
 //! # Complexity
 //!

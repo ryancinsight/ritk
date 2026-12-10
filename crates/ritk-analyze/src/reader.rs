@@ -33,17 +33,21 @@
 //! read — the same column reorder the MetaImage/NRRD readers apply. The core
 //! `origin` is a world-space point `[x, y, z]` and is **not** reversed.
 //!
-//! The physical origin is reconstructed from `originator` voxel coordinates:
+//! The physical origin is reconstructed from `originator`, which SPM, FSL and
+//! nibabel (`Spm99AnalyzeHeader`) store as the **1-based** voxel coordinate of
+//! world `(0, 0, 0)`:
 //!
 //! ```text
-//!   origin_x = originator[0] × sx
-//!   origin_y = originator[1] × sy
-//!   origin_z = originator[2] × sz
+//!   origin_x = -(originator[0] - 1) × sx
+//!   origin_y = -(originator[1] - 1) × sy
+//!   origin_z = -(originator[2] - 1) × sz
 //! ```
 //!
-//! Note: the `originator` field is unreliable across writers (Analyze 7.5 is a
-//! deprecated format; SimpleITK does not round-trip a physical origin through
-//! it), so origin parity with foreign Analyze files is not guaranteed.
+//! An all-zero `originator` means the writer left it unset; the origin is then
+//! zero (not nibabel's centre-of-volume fallback).
+//!
+//! Note: the file axes are read as RITK's [`file_axes_direction`]; Analyze's
+//! `orient` field is not interpreted.
 
 use anyhow::{anyhow, Context, Result};
 use coeus_core::ComputeBackend;

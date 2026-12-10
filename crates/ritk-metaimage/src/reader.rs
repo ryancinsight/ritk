@@ -24,6 +24,14 @@ use std::path::Path;
 /// `MET_UCHAR`, `MET_SHORT`, `MET_USHORT`, `MET_INT`, `MET_UINT`,
 /// `MET_FLOAT`, `MET_DOUBLE`.  All are converted to `f32` in the tensor.
 ///
+/// # Header grammar
+/// Keys end at `=` or `:` with optional whitespace, as in MetaIO `MET_Read`.
+/// `Origin` / `Position` are read as `Offset` and `Rotation` / `Orientation`
+/// as `TransformMatrix` (MetaIO `M_Read`). `Offset` defaults to zero,
+/// `ElementSpacing` to `ElementSize` and then to one, and `TransformMatrix`
+/// to the identity. `HeaderSize = N` skips N bytes at the start of a detached
+/// data file; `HeaderSize = -1` takes the data from the end of the file.
+///
 /// # File formats
 /// * `.mha` — single file; header followed immediately by binary data
 ///   (`ElementDataFile = LOCAL`).
@@ -88,10 +96,11 @@ fn decode_metaimage<P: AsRef<Path>>(path: P) -> Result<DecodedMetaImage, MetaIma
             continue;
         }
 
-        // MetaImage uses " = " as the key-value separator.
-        if let Some(eq_pos) = trimmed.find(" = ") {
-            let key = trimmed[..eq_pos].trim().to_string();
-            let value = trimmed[eq_pos + 3..].trim().to_string();
+        // MetaIO (`metaUtils.cxx` `MET_Read`) ends a key at the first `=` or
+        // `:`, with optional whitespace on either side.
+        if let Some(sep_pos) = trimmed.find(['=', ':']) {
+            let key = trimmed[..sep_pos].trim().to_string();
+            let value = trimmed[sep_pos + 1..].trim().to_string();
             let is_edf = key == "ElementDataFile";
             headers.insert(key, value);
             if is_edf {
@@ -123,7 +132,12 @@ fn decode_metaimage<P: AsRef<Path>>(path: P) -> Result<DecodedMetaImage, MetaIma
     let ny = dim_sizes[1];
     let nz = if ndims == 3 { dim_sizes[2] } else { 1 };
 
-    let spacing_raw = parse_field(parse_f64_vec, &headers, "ElementSpacing", ndims)?;
+    // MetaIO defaults `ElementSpacing` to `ElementSize`, then to 1.
+    let spacing_raw = match synonym(&headers, &["ElementSpacing", "ElementSize"]) {
+        Some((field, value)) => parse_f64_vec(value, field, ndims)
+            .map_err(|source| MetaImageError::InvalidField { field, source })?,
+        None => vec![1.0; ndims],
+    };
     // Promote spacing with unit z when 2-D.
     let spacing_vals = if ndims == 3 {
         spacing_raw
@@ -131,16 +145,14 @@ fn decode_metaimage<P: AsRef<Path>>(path: P) -> Result<DecodedMetaImage, MetaIma
         vec![spacing_raw[0], spacing_raw[1], 1.0]
     };
 
-    let offset_str = headers
-        .get("Offset")
-        .or_else(|| headers.get("Position"))
-        .ok_or(MetaImageError::MissingField { field: "Offset" })?;
-    let offset_raw = parse_f64_vec(offset_str, "Offset", ndims).map_err(|source| {
-        MetaImageError::InvalidField {
-            field: "Offset",
-            source,
-        }
-    })?;
+    // MetaIO (`metaObject.cxx` `M_Read`) reads `Offset`, then `Position`, then
+    // `Origin` into the same field, so the last one present wins; absent, the
+    // origin is zero.
+    let offset_raw = match synonym(&headers, &["Origin", "Position", "Offset"]) {
+        Some((field, value)) => parse_f64_vec(value, field, ndims)
+            .map_err(|source| MetaImageError::InvalidField { field, source })?,
+        None => vec![0.0; ndims],
+    };
     let offset_vals = if ndims == 3 {
         offset_raw
     } else {
@@ -155,13 +167,13 @@ fn decode_metaimage<P: AsRef<Path>>(path: P) -> Result<DecodedMetaImage, MetaIma
     } else {
         "1 0 0 1"
     };
-    let tm_src = headers
-        .get("TransformMatrix")
-        .map(|s| s.as_str())
-        .unwrap_or(tm_default);
-    let tm_raw = parse_f64_vec(tm_src, "TransformMatrix", ndims * ndims).map_err(|source| {
+    // `Orientation`, `Rotation` and `TransformMatrix` are read in that order
+    // into the same matrix (`M_Read`), so the last one present wins.
+    let (tm_field, tm_src) = synonym(&headers, &["TransformMatrix", "Rotation", "Orientation"])
+        .unwrap_or(("TransformMatrix", tm_default));
+    let tm_raw = parse_f64_vec(tm_src, tm_field, ndims * ndims).map_err(|source| {
         MetaImageError::InvalidField {
-            field: "TransformMatrix",
+            field: tm_field,
             source,
         }
     })?;
@@ -193,6 +205,29 @@ fn decode_metaimage<P: AsRef<Path>>(path: P) -> Result<DecodedMetaImage, MetaIma
 
     let element_data_file = require_field(&headers, "ElementDataFile")?.clone();
 
+    // `HeaderSize` (`metaImage.cxx`): N > 0 skips N bytes at the start of a
+    // detached data file; -1 means the data is the last bytes of the file.
+    let header_size: i64 =
+        match headers.get("HeaderSize") {
+            Some(value) => value.parse().ok().filter(|n| *n >= -1).ok_or_else(|| {
+                MetaImageError::InvalidField {
+                    field: "HeaderSize",
+                    source: anyhow::anyhow!(
+                        "expected -1 or a non-negative byte count, got {value:?}"
+                    ),
+                }
+            })?,
+            None => 0,
+        };
+    if header_size == -1 && compressed {
+        return Err(MetaImageError::InvalidField {
+            field: "HeaderSize",
+            source: anyhow::anyhow!(
+                "HeaderSize = -1 locates raw data from the end of the file; it cannot locate compressed data"
+            ),
+        });
+    }
+
     // ── Binary data ───────────────────────────────────────────────────────
     let total_voxels = checked_voxel_count(nx, ny, nz)?;
     let expected_payload_bytes =
@@ -218,7 +253,7 @@ fn decode_metaimage<P: AsRef<Path>>(path: P) -> Result<DecodedMetaImage, MetaIma
             .map_err(payload_error)?;
         let mut bytes = Vec::new();
         reader.read_to_end(&mut bytes).map_err(payload_error)?;
-        bytes
+        trailing_payload(bytes, header_size, expected_payload_bytes)
     } else {
         // External .raw file: resolve relative to the header file's directory.
         let raw_path = path
@@ -229,7 +264,22 @@ fn decode_metaimage<P: AsRef<Path>>(path: P) -> Result<DecodedMetaImage, MetaIma
             path: raw_path.clone(),
             source,
         };
-        std::fs::read(&raw_path).map_err(payload_error)?
+        let bytes = std::fs::read(&raw_path).map_err(payload_error)?;
+        if header_size > 0 {
+            let skip = usize::try_from(header_size).unwrap_or(usize::MAX);
+            bytes
+                .get(skip..)
+                .map(<[u8]>::to_vec)
+                .ok_or_else(|| MetaImageError::InvalidField {
+                    field: "HeaderSize",
+                    source: anyhow::anyhow!(
+                        "HeaderSize = {header_size} exceeds the {}-byte data file",
+                        bytes.len()
+                    ),
+                })?
+        } else {
+            trailing_payload(bytes, header_size, expected_payload_bytes)
+        }
     };
 
     let raw_bytes: Vec<u8> = if compressed {
@@ -295,6 +345,28 @@ fn checked_voxel_count(nx: usize, ny: usize, nz: usize) -> Result<usize, MetaIma
     nx.checked_mul(ny)
         .and_then(|xy| xy.checked_mul(nz))
         .ok_or(MetaImageError::VoxelCountOverflow { nx, ny, nz })
+}
+
+/// The value of the first of `keys` present in `headers`, with its key.
+///
+/// List the keys in descending precedence: for MetaIO synonyms read in turn
+/// into one field, that is the reverse of MetaIO's read order (last wins).
+fn synonym<'h>(
+    headers: &'h HashMap<String, String>,
+    keys: &[&'static str],
+) -> Option<(&'static str, &'h str)> {
+    keys.iter()
+        .find_map(|&key| headers.get(key).map(|value| (key, value.as_str())))
+}
+
+/// For `HeaderSize = -1` keep only the last `expected` bytes, where MetaIO
+/// seeks to `end - data size`; otherwise return `bytes` unchanged, leaving a
+/// too-short payload for the length check to report.
+fn trailing_payload(mut bytes: Vec<u8>, header_size: i64, expected: usize) -> Vec<u8> {
+    if header_size == -1 && bytes.len() > expected {
+        bytes.drain(..bytes.len() - expected);
+    }
+    bytes
 }
 
 fn require_field<'h>(
