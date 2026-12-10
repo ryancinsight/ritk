@@ -5,10 +5,9 @@
 //! performs the interpolation in CPU loops, and returns a Coeus tensor.
 
 use super::BoundsPolicy;
-use crate::interpolation::shared::OutOfBoundsMode;
+use crate::interpolation::shared::{in_zero_pad_window, OutOfBoundsMode};
 use coeus_core::{Backend, CpuAddressableStorage};
 use coeus_tensor::Tensor;
-use eunomia::FloatElement;
 use ritk_core::interpolation::Interpolator;
 use serde::{Deserialize, Serialize};
 
@@ -132,11 +131,11 @@ fn interpolate_point(
         let coord = coords[rank - 1 - d];
         let rounded = (coord + 0.5).floor();
         let idx = if zero_pad {
-            // Positive membership also rejects a NaN coordinate before casting.
-            if !(0.0..f32::from_count(size)).contains(&rounded) {
+            // Shared voxel-footprint window (#1169); it also rejects NaN.
+            if !in_zero_pad_window(coord, size) {
                 return 0.0;
             }
-            rounded as usize
+            (rounded as usize).min(size - 1)
         } else {
             clamp_index(rounded, size)
         };

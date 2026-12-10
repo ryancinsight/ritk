@@ -86,13 +86,50 @@ where
     let fm: Vec<f32> = f.iter().zip(m.iter()).map(|(&a, &b)| a * b).collect();
     let mean_fm = gaussian_smooth_flat_3d(&fm, dims, sigmas, spacing);
 
-    let n = f.len();
-    let mut acc = 0.0f32;
+    -mean_local_cc(&mean_fm, &mean_f, &mean_m, &var_f, &var_m, epsilon)
+}
+
+/// Mean of the per-voxel local correlation `cov / (√(v_F·v_M) + ε)`.
+///
+/// Accumulated in `f64` and narrowed once (#1176): a sequential `f32` sum of
+/// ~2²⁴ terms biases the mean low by an amount that depends on N, so it also
+/// skewed comparisons across pyramid levels.
+fn mean_local_cc(
+    mean_fm: &[f32],
+    mean_f: &[f32],
+    mean_m: &[f32],
+    var_f: &[f32],
+    var_m: &[f32],
+    epsilon: f32,
+) -> f32 {
+    let n = mean_fm.len();
+    let mut acc = 0.0f64;
     for i in 0..n {
         let cov = mean_fm[i] - mean_f[i] * mean_m[i];
         let denom = (var_f[i] * var_m[i]).sqrt() + epsilon;
-        acc += cov / denom;
+        acc += f64::from(cov / denom);
     }
+    (acc / n as f64) as f32
+}
 
-    -(acc / n as f32)
+#[cfg(test)]
+mod tests {
+    use super::mean_local_cc;
+
+    /// Regression for #1176: a local-CC term of 2²⁴ followed by 1000 terms of
+    /// 1.0 (variances 0, ε = 1, so each term is its covariance). A sequential
+    /// f32 sum rounds every `2²⁴ + 1` back to 2²⁴.
+    #[test]
+    fn local_cc_mean_keeps_small_terms_after_a_large_one() {
+        let n = 1001usize;
+        let mut mean_fm = vec![1.0f32; n];
+        mean_fm[0] = 16_777_216.0;
+        let zeros = vec![0.0f32; n];
+        let mean = f64::from(mean_local_cc(&mean_fm, &zeros, &zeros, &zeros, &zeros, 1.0));
+        let expected = (16_777_216.0 + 1000.0) / 1001.0;
+        assert!(
+            (mean - expected).abs() <= 1e-6 * expected,
+            "mean {mean} vs {expected}"
+        );
+    }
 }

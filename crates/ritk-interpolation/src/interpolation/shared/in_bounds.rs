@@ -5,10 +5,23 @@
 use coeus_core::CpuAddressableStorage;
 use ritk_image::tensor::{Backend, Tensor};
 
+/// Whether a continuous index `c` along an axis of `n` samples lies inside the
+/// image for [`OutOfBoundsMode::ZeroPad`].
+///
+/// The window is the voxel footprint `[-0.5, n - 0.5)`, matching ITK's
+/// `ImageFunction::IsInsideBuffer(ContinuousIndex)` (`[start - 0.5,
+/// end + 0.5)`). Every zero-pad kernel and [`compute_oob_mask`] use this one
+/// predicate so their masks agree. A NaN coordinate is outside.
+#[inline]
+#[must_use]
+pub fn in_zero_pad_window(c: f32, n: usize) -> bool {
+    c >= -0.5 && c < n as f32 - 0.5
+}
+
 /// Compute a `{0.0, 1.0}` in-bounds mask for voxel indices.
 ///
 /// Returns an `[N]` float tensor: `1.0` for in-bounds coordinates and `0.0`
-/// otherwise. Index columns are innermost-first (`[x, y, z]`) while `shape`
+/// otherwise, using the [`in_zero_pad_window`] footprint on every axis. Index columns are innermost-first (`[x, y, z]`) while `shape`
 /// remains row-major (`[z, y, x]`).
 #[must_use]
 pub fn compute_oob_mask<B: Backend>(indices: &Tensor<f32, B>, shape: &[usize]) -> Tensor<f32, B>
@@ -29,8 +42,7 @@ where
     for sample in 0..n {
         for axis in 0..rank {
             let coordinate = values[sample * rank + (rank - 1 - axis)];
-            let floor = coordinate.floor() as isize;
-            if floor < 0 || floor >= shape[axis] as isize {
+            if !in_zero_pad_window(coordinate, shape[axis]) {
                 mask[sample] = 0.0;
                 break;
             }
