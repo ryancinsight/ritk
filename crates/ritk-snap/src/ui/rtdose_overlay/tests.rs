@@ -154,6 +154,41 @@ fn extract_dose_axial_identity_grid() {
     }
 }
 
+/// Regression for #1235: an axial CT read by RITK has the anti-diagonal
+/// tensor-order direction (depth→z, row→y, col→x). With anisotropic spacing
+/// and a dose that equals patient x in mm, dose-map column c must read
+/// x = origin_x + c·dx, and row/slice must not leak into x.
+#[test]
+fn extract_dose_axial_ct_direction_maps_columns_to_patient_x() {
+    let (rows, cols, frames) = (8, 8, 3);
+    // Dose grid at origin (0, 0, 0), 1 mm pixels, axial IOP; dose = x mm.
+    let dose_values: Vec<f64> = (0..frames * rows * cols)
+        .map(|i| (i % cols) as f64)
+        .collect();
+    let dose = make_dose_grid(
+        rows,
+        cols,
+        frames,
+        dose_values,
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+        [1.0, 1.0],
+        vec![0.0, 5.0, 10.0],
+    );
+    let vol_dir = [0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0];
+    let spacing = [5.0, 1.0, 2.0]; // [dz, dy, dx]
+    let map =
+        extract_dose_slice_for_volume(&dose, 0, 1, [3, 6, 4], [0.0, 0.0, 0.0], vol_dir, spacing)
+            .expect("dose map");
+    assert_eq!(map.len(), 6 * 4);
+    for r in 0..6 {
+        for c in 0..4 {
+            let expected = 2.0 * c as f32;
+            assert_eq!(map[r * 4 + c], expected, "pixel ({r}, {c})");
+        }
+    }
+}
+
 #[test]
 fn extract_dose_no_spatial_metadata_returns_none() {
     let dose = RtDoseGrid {
