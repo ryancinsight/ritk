@@ -56,6 +56,17 @@ pub struct LoadedVolume {
 }
 
 impl LoadedVolume {
+    pub(crate) fn load_status(&self, mut message: String) -> String {
+        if self
+            .metadata
+            .as_ref()
+            .is_some_and(|m| m.slice_sources.is_some())
+        {
+            message.push_str(" — Resampled DICOM stack. Reconstructed planes are labelled.");
+        }
+        message
+    }
+
     /// Exact native stored sample at an acquired voxel, before modality calibration.
     /// Reconstructed images without a one-to-one source mapping have no stored sample.
     pub fn exact_stored_value(&self, [z, y, x]: [usize; 3]) -> Option<ritk_io::StoredScalar> {
@@ -83,7 +94,12 @@ impl LoadedVolume {
         if metadata.enhanced_pet_selection.is_some() {
             return None;
         }
-        let (slice, frame) = if metadata.slices.len() == 1 {
+        let (slice, frame) = if let Some(sources) = &metadata.slice_sources {
+            let ritk_io::SliceSource::Acquired(index) = *sources.get(z)? else {
+                return None;
+            };
+            (metadata.slices.get(index)?, 0)
+        } else if metadata.slices.len() == 1 {
             (metadata.slices.first()?, z)
         } else if metadata.slices.len() == depth {
             (metadata.slices.get(z)?, 0)
@@ -126,6 +142,20 @@ impl LoadedVolume {
     }
 
     /// Label a reconstructed plane on the original DICOM stack axis.
+    pub fn reconstructed_slice_label(&self, axis: usize, slice: usize) -> Option<&'static str> {
+        if axis == 0
+            && let Some(sources) = self.metadata.as_ref()?.slice_sources.as_ref()
+        {
+            return match sources.get(slice)? {
+                ritk_io::SliceSource::Acquired(_) => None,
+                ritk_io::SliceSource::Interpolated { .. } => Some("Interpolated slice"),
+                ritk_io::SliceSource::Copied(_) => Some("Copied slice"),
+            };
+        }
+        self.enhanced_pet_slice_label(axis, slice)
+    }
+
+    /// Label a reconstructed plane of the selected Enhanced PET volume.
     #[must_use]
     pub fn enhanced_pet_slice_label(&self, axis: usize, slice: usize) -> Option<&'static str> {
         use ritk_io::SliceProvenance;

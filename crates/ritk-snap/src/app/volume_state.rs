@@ -62,6 +62,7 @@ impl SnapApp {
             self.patient_stacks =
                 crate::geometry::patient_stack::PatientStack::displayed_planes(&vol);
         }
+        let status_msg = vol.load_status(status_msg);
         self.loaded = Some(vol);
         self.viewer_state = state;
         self.axis = protocol.preferred_axis.min(2);

@@ -27,6 +27,12 @@ If the browser asks to upload the folder, confirm the selection. AsterSlice
 reads the files locally in the browser. To choose individual files instead,
 hold **Shift** while clicking **Open Study**.
 
+### MR stacks and reconstructed slices
+
+When several classic MR images share a slice position, open a DICOM instance from the desired echo or temporal position using a startup path. The reader uses its echo numbers and temporal identifier to select matching files. In the browser, use **Shift + Open Study** to choose the files for one stack. A mixed selection with coincident planes produces a stack-selection error.
+
+For a classic series with missing or unevenly spaced slices, the viewer reports resampling at load. On the original stack axis, **Interpolated slice** marks a blend between two acquired planes. **Copied slice** marks an output plane filled from a source at another position. The **Stored** readout remains available on acquired planes when the source provides exact samples.
+
 ### Scalar pixel formats
 
 For native DICOM, AsterSlice reads packed 1-bit pixels and byte-aligned integer containers with signed or unsigned stored values. This includes 12-bit CT in 16-bit words and full signed or unsigned 16-bit MR. Native multi-frame bits run continuously across frame boundaries. Encapsulated Uncompressed and Deflated Image Frame Compression start each frame in a separate fragment. The separate native Float Pixel Data and Double Float Pixel Data elements carry IEEE binary32 and binary64 samples.

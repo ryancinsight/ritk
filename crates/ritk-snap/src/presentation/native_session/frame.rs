@@ -152,7 +152,7 @@ pub(super) fn render_view_into(
     }
     view.axis = axis;
     view.plane_name = crate::ui::anatomical_label_for_axis(Some(volume), axis);
-    view.slice_label = volume.enhanced_pet_slice_label(axis, index);
+    view.slice_label = volume.reconstructed_slice_label(axis, index);
     view.slice_index = index;
     view.slice_count = app.axis_slice_info(axis).1;
     view.window_level = window_level;
