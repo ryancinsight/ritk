@@ -1,6 +1,6 @@
 //! Geometric utility functions for DICOM slice orientation and spacing analysis.
 
-use super::types::DicomSliceMetadata;
+use super::types::{ClassicPlaneSource, DicomSliceMetadata};
 use aequitas::systems::si::{quantities::Length, units::Millimeter};
 
 /// Coincident projected acquisition planes cannot form one spatial stack.
@@ -273,6 +273,22 @@ pub(in crate::format::dicom) fn resample_frames_with_provenance(
     target_spacing: f64,
     mut record: impl FnMut(SliceProvenance),
 ) -> Vec<f32> {
+    resample_frames_with_sources(decoded_frames, frame_len, src_positions, target_spacing, |source| {
+        record(match source {
+            ClassicPlaneSource::Acquired(_) => SliceProvenance::Acquired,
+            ClassicPlaneSource::Interpolated { .. } => SliceProvenance::Interpolated,
+            ClassicPlaneSource::Copied(_) => SliceProvenance::Copied,
+        });
+    })
+}
+
+pub(super) fn resample_frames_with_sources(
+    decoded_frames: &[f32],
+    frame_len: usize,
+    src_positions: &[f64],
+    target_spacing: f64,
+    mut record: impl FnMut(ClassicPlaneSource),
+) -> Vec<f32> {
     debug_assert_eq!(
         decoded_frames.len(),
         frame_len.saturating_mul(src_positions.len())
@@ -282,8 +298,8 @@ pub(in crate::format::dicom) fn resample_frames_with_provenance(
     };
     let span = last - first;
     if target_spacing <= 0.0 || !target_spacing.is_finite() || span <= 0.0 || !span.is_finite() {
-        for _ in src_positions {
-            record(SliceProvenance::Acquired);
+        for index in 0..src_positions.len() {
+            record(ClassicPlaneSource::Acquired(index));
         }
         return decoded_frames.to_vec();
     }
@@ -300,13 +316,13 @@ pub(in crate::format::dicom) fn resample_frames_with_provenance(
         let idx = src_positions.partition_point(|&p| p <= target_pos);
         if idx == 0 {
             dest.copy_from_slice(frame_at(0));
-            record(SliceProvenance::Copied);
+            record(ClassicPlaneSource::Copied(0));
         } else if idx == src_positions.len() {
             dest.copy_from_slice(frame_at(idx - 1));
             record(if target_pos == last {
-                SliceProvenance::Acquired
+                ClassicPlaneSource::Acquired(idx - 1)
             } else {
-                SliceProvenance::Copied
+                ClassicPlaneSource::Copied(idx - 1)
             });
         } else {
             let lo = idx - 1;
@@ -314,13 +330,13 @@ pub(in crate::format::dicom) fn resample_frames_with_provenance(
             let gap = src_positions[hi] - src_positions[lo];
             if target_pos == src_positions[lo] {
                 dest.copy_from_slice(frame_at(lo));
-                record(SliceProvenance::Acquired);
+                record(ClassicPlaneSource::Acquired(lo));
             } else if gap < 1e-10 {
                 dest.copy_from_slice(frame_at(lo));
-                record(SliceProvenance::Copied);
+                record(ClassicPlaneSource::Copied(lo));
             } else {
-                record(SliceProvenance::Interpolated);
                 let t = ((target_pos - src_positions[lo]) / gap) as f32;
+                record(ClassicPlaneSource::Interpolated { lower: lo, upper: hi, fraction: t });
                 let one_minus_t = 1.0_f32 - t;
                 for ((d, &a), &b) in dest.iter_mut().zip(frame_at(lo)).zip(frame_at(hi)) {
                     *d = one_minus_t * a + t * b;

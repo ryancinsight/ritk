@@ -83,7 +83,15 @@ impl LoadedVolume {
         if metadata.enhanced_pet_selection.is_some() {
             return None;
         }
-        let (slice, frame) = if metadata.slices.len() == 1 {
+        let (slice, frame) = if let Some(sources) = metadata.classic_plane_sources.as_ref() {
+            if sources.len() != depth {
+                return None;
+            }
+            match sources.get(z)? {
+                ritk_io::ClassicPlaneSource::Acquired(index) => (metadata.slices.get(*index)?, 0),
+                _ => return None,
+            }
+        } else if metadata.slices.len() == 1 {
             (metadata.slices.first()?, z)
         } else if metadata.slices.len() == depth {
             (metadata.slices.get(z)?, 0)
@@ -123,6 +131,26 @@ impl LoadedVolume {
         metadata.direction = volume.direction.to_column_major();
         metadata.enhanced_pet_suv = volume.suv_bw.clone();
         Some(())
+    }
+
+    /// Label reconstructed classic and enhanced PET planes without inferring
+    /// acquisition identity from the display index.
+    pub fn slice_provenance_label(&self, axis: usize, slice: usize) -> Option<&'static str> {
+        if let Some(sources) = self.metadata.as_ref()?.classic_plane_sources.as_ref() {
+            if sources.len() != self.shape[0] {
+                return Some("Acquisition provenance unavailable");
+            }
+            if axis != 0 {
+                return sources.iter().any(|source| !matches!(source, ritk_io::ClassicPlaneSource::Acquired(_)))
+                    .then_some("Reformatted view: synthesized planes");
+            }
+            return match sources.get(slice)? {
+                ritk_io::ClassicPlaneSource::Acquired(_) => None,
+                ritk_io::ClassicPlaneSource::Interpolated { .. } => Some("Interpolated slice"),
+                ritk_io::ClassicPlaneSource::Copied(_) => Some("Copied slice"),
+            };
+        }
+        self.enhanced_pet_slice_label(axis, slice)
     }
 
     /// Label a reconstructed plane on the original DICOM stack axis.

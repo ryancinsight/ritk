@@ -10,12 +10,12 @@ use ritk_dicom::{ParseBudget, TransferSyntaxKind};
 use ritk_spatial::{Direction, Point, Spacing};
 
 use super::geometry::{
-    analyze_slice_spacing, dot, first_orientation_mismatch, resample_frames_with_provenance,
+    analyze_slice_spacing, dot, first_orientation_mismatch, resample_frames_with_sources,
     resampled_frame_count, slice_normal_from_iop, validate_distinct_slice_positions, SliceCoverage,
-    SliceProvenance, SpacingUniformity,
+    SpacingUniformity,
 };
 use super::pixel::{read_slice_pixels, read_slice_pixels_from_bytes};
-use super::types::{DicomReadMetadata, DicomSeriesInfo, DicomSliceMetadata};
+use super::types::{ClassicPlaneSource, DicomReadMetadata, DicomSeriesInfo, DicomSliceMetadata};
 use super::DicomReadBudget;
 use crate::format::dicom::value_units::reconcile_interpolation_units;
 
@@ -38,9 +38,6 @@ pub struct DecodedDicomSeries {
     /// Whether voxel planes were mapped onto a new uniform grid rather than
     /// retaining a direct one-to-one index into the source instances.
     pub resampled_slice_grid: bool,
-    /// Per-output-plane provenance for a resampled classic stack. `None`
-    /// means the original acquired planes were retained in source order.
-    pub slice_provenance: Option<Vec<SliceProvenance>>,
 }
 
 /// Reconstruct a scanned scalar series directly into an owned CPU buffer.
@@ -185,7 +182,7 @@ pub fn decode_dicom_series(
     };
     let provenance_bytes = if needs_resample {
         target_depth
-            .checked_mul(std::mem::size_of::<SliceProvenance>())
+            .checked_mul(std::mem::size_of::<ClassicPlaneSource>())
             .context("DICOM slice provenance byte count overflow")?
     } else {
         0
@@ -199,7 +196,7 @@ pub fn decode_dicom_series(
     budget
         .checked_decoded_bytes(peak_workspace)
         .context("DICOM peak decoded workspace exceeds budget")?;
-    let mut slice_provenance = None;
+    metadata.classic_plane_sources = None;
     let (volume, final_depth) = if needs_resample {
         // Irregular z-spacing: decode every slice into one contiguous,
         // fixed-stride buffer (never a per-slice `Vec<f32>`) and resample
@@ -215,7 +212,7 @@ pub fn decode_dicom_series(
             anyhow!("resample positions missing despite resample-required series")
         })?;
         let mut provenance = Vec::with_capacity(target_depth);
-        let volume = resample_frames_with_provenance(
+        let volume = resample_frames_with_sources(
             &decoded,
             frame_len,
             positions,
@@ -223,7 +220,7 @@ pub fn decode_dicom_series(
             |source| provenance.push(source),
         );
         debug_assert_eq!(provenance.len(), target_depth);
-        slice_provenance = Some(provenance);
+        metadata.classic_plane_sources = Some(provenance);
         debug_assert_eq!(volume.len(), volume_len);
         (volume, target_depth)
     } else {
@@ -250,9 +247,6 @@ pub fn decode_dicom_series(
     // Retained Part-10 bytes are needed only until all slices have decoded.
     for slice in &mut slices {
         slice.part10_bytes = None;
-        if needs_resample {
-            slice.exact_pixels = None;
-        }
     }
     metadata.slices = slices;
     Ok(DecodedDicomSeries {
@@ -263,7 +257,6 @@ pub fn decode_dicom_series(
         direction,
         metadata,
         resampled_slice_grid: needs_resample,
-        slice_provenance,
     })
 }
 

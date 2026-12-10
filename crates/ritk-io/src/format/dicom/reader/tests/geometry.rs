@@ -437,3 +437,13 @@ fn missing_classic_planes_have_independent_linear_values_and_provenance() {
         assert!((actual - expected).abs() < 1e-5);
     }
 }
+
+#[test]
+fn classic_plane_source_indices_track_the_actual_interpolation() {
+    use super::super::geometry::resample_frames_with_sources;
+    use super::super::types::ClassicPlaneSource::{Acquired, Copied, Interpolated};
+    let mut sources = Vec::new();
+    let values = resample_frames_with_sources(&[2.0, 8.0], 1, &[0.0, 1.5], 1.0, |source| sources.push(source));
+    assert_eq!(sources, [Acquired(0), Interpolated { lower: 0, upper: 1, fraction: 2.0 / 3.0 }, Copied(1)]);
+    assert!((values[1] - 6.0).abs() < 1e-5);
+}

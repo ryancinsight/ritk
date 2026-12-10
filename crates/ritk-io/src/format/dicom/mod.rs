@@ -73,6 +73,7 @@ pub use object_model::{
     DicomRetentionLoss, DicomRetentionReason, DicomSequenceItem, DicomTag, DicomValue,
 };
 pub use reader::geometry::{CoincidentSlicePositions, SliceProvenance};
+pub use reader::types::ClassicPlaneSource;
 pub use reader::ClassicPetCalibration;
 pub use reader::{
     decode_dicom_series, literal_arraystring, load_dicom_from_series,
