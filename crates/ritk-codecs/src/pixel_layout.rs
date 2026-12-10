@@ -7,6 +7,9 @@
 
 use anyhow::{bail, Result};
 
+mod padding;
+pub use padding::{PaddingMarkError, StoredPaddingMask};
+
 mod compressed;
 mod stored;
 pub(crate) use compressed::{decode_compressed_samples, encode_grayscale_stored_bytes};
