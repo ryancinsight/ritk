@@ -9,6 +9,9 @@ on:
       - 'crates/ritk-snap/src/render/slice_render.rs'
       - 'crates/ritk-snap/src/loaded_volume.rs'
       - 'crates/ritk-snap/src/registration/**'
+      - 'crates/ritk-snap/src/presentation/native_session/series_browser.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/startup.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/tests/series_browser/catalog.rs'
       - 'crates/ritk-snap/src/presentation/native_session/registration.rs'
       - 'crates/ritk-snap/src/presentation/native_session/tests/registration.rs'
       - '.github/workflows/asterslice-registration.yml'
@@ -35,6 +38,8 @@ jobs:
         run: cargo test --locked --release -p ritk-codecs --lib
       - name: Test scalar pixel import and windowing
         run: cargo test --locked --release -p ritk-snap --lib scalar_precision
+      - name: Test native MR stack selection and reload
+        run: cargo test --locked --release -p ritk-snap --lib selected_mr_instance_reloads_only_its_echo_from_the_native_catalog
       - name: Test the native file-window shortcut
         shell: pwsh
         run: |

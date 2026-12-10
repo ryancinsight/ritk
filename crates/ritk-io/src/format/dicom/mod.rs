@@ -86,9 +86,9 @@ pub use reader::{
     scan_dicom_instances, scan_dicom_instances_with_budget, scan_dicom_part10_bytes,
     scan_dicom_part10_bytes_with_budget, scan_dicom_part10_catalog,
     scan_dicom_part10_catalog_owned, scan_dicom_path, scan_dicom_path_with_budget,
-    DecodedDicomSeries, DicomReadBudget, DicomReadMetadata, DicomSliceMetadata,
-    DicomStoredImportError, DicomStoredSeries, PatientPosition, Radioactivity, ScannedDicomSeries,
-    DICOM_STORED_SOURCE,
+    scan_dicom_stack_from_files, DecodedDicomSeries, DicomReadBudget, DicomReadMetadata,
+    DicomSliceMetadata, DicomStoredImportError, DicomStoredSeries, PatientPosition, Radioactivity,
+    ScannedDicomSeries, DICOM_STORED_SOURCE,
 };
 pub use reader::{DicomPixelAspect, DicomPixelAspectError, DicomPixelAspectSource};
 pub use rt_dose::{

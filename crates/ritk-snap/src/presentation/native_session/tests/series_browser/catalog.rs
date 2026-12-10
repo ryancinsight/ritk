@@ -305,3 +305,61 @@ fn native_startup_uses_first_readable_but_explicit_selection_still_fails() {
     .is_err());
     assert_eq!(loaded_series_uid(&viewer.app), Some(fixtures::SERIES_UID));
 }
+
+#[test]
+fn selected_mr_instance_reloads_only_its_echo_from_the_native_catalog() -> anyhow::Result<()> {
+    use anyhow::Context;
+    use ritk_dicom::{
+        dataset::{DicomFile, VR},
+        DicomTag,
+    };
+    let _trace = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_test_writer()
+            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
+            .finish(),
+    );
+    let root = tempfile::tempdir()?;
+    let files = fixtures::write_study(root.path(), "MR", fixtures::SERIES_UID, &fixtures::SAMPLES)?;
+    let selected = tracing::info_span!("arrange").in_scope(|| -> anyhow::Result<_> {
+        let mut selected = None;
+        for (index, (name, _)) in files.iter().enumerate() {
+            let path = root.path().join(name);
+            let mut file = DicomFile::open(&path)?;
+            let mr = "1.2.840.10008.5.1.4.1.1.4";
+            file.update_meta(|m| m.media_storage_sop_class_uid = mr.into());
+            file.put_value(DicomTag::new(8, 0x16), VR::UI, mr);
+            file.put_value(DicomTag::new(0x18, 0x86), VR::IS, "1");
+            file.write_to_file(path)?;
+            let uid = format!("2.25.66002.{index}");
+            file.update_meta(|m| m.media_storage_sop_instance_uid = uid.clone());
+            file.put_value(DicomTag::new(8, 0x18), VR::UI, uid);
+            file.put_value(DicomTag::new(0x18, 0x86), VR::IS, "2");
+            let path = root.path().join(format!("echo2-{index}.dcm"));
+            file.write_to_file(&path)?;
+            selected = Some(path);
+        }
+        selected.context("fixture must contain at least one image")
+    })?;
+    let mut app = crate::app::SnapApp::default();
+    let browser = tracing::info_span!("act")
+        .in_scope(|| {
+            super::super::super::startup::prepare_initial_study(&mut app, &selected, None, false)
+        })?
+        .context("study catalog")?;
+    let _assert = tracing::info_span!("assert").entered();
+    let choice = browser
+        .choice(browser.active_index())
+        .context("selected stack")?;
+    assert_eq!(choice.image_count, files.len());
+    assert!(choice.acquisition.file_paths.iter().all(|p| p
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().starts_with("echo2-"))));
+    let reloaded = browser.load(browser.active_index())?;
+    let original = app.loaded.as_ref().context("loaded stack")?;
+    assert_eq!(reloaded.shape, original.shape);
+    assert_eq!(reloaded.data.as_slice(), original.data.as_slice());
+    assert_eq!(original.shape[0], 3);
+    assert_eq!(original.spacing[0], 2.0);
+    Ok(())
+}

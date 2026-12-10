@@ -82,18 +82,17 @@ pub(super) fn prepare_initial_study(
             ));
         }
         let mut browser = SeriesBrowser::from_tree(&tree, selected_uid)?;
-        if single_instance {
+        let (volume, status) = if single_instance {
             let instance = path
                 .canonicalize()
                 .context("resolve selected DICOM instance")?;
             let index = browser
                 .index_for_instance(&instance)
                 .context("selected DICOM instance is not in the study catalog")?;
-            browser.set_active(index);
-        }
-        let explicit =
-            (selected_uid.is_some() || single_instance).then_some(browser.active_index());
-        let (volume, status) = browser.load_initial(explicit)?;
+            browser.load_instance(index, &instance)?
+        } else {
+            browser.load_initial(selected_uid.map(|_| browser.active_index()))?
+        };
         app.load_volume(volume, status);
         Ok(Some(browser))
     } else {
