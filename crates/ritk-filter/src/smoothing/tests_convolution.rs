@@ -69,3 +69,45 @@ fn box_blur_correct() {
         assert!((val - 27.0).abs() < 1e-4);
     }
 }
+
+/// Regression (#1252): ITK `ConvolutionImageFilter` flips the kernel, so the
+/// impulse response of an asymmetric kernel is the kernel itself.
+/// scipy `convolve(impulse, [1,2,3])` → `[.., 1, 2, 3, ..]`.
+#[test]
+fn asymmetric_kernel_impulse_response_is_not_mirrored() {
+    let mut vals = vec![0.0_f32; 9];
+    vals[4] = 1.0;
+    let img = make_image(&vals, [1, 1, 9]);
+    let filter = SpatialConvolutionFilter::new(vec![1.0, 2.0, 3.0], [1, 1, 3]).expect("valid");
+    let (res, _) = ritk_tensor_ops::extract_vec(&filter.apply(&img).expect("apply")).expect("vec");
+    assert_eq!(&res[2..7], &[0.0, 1.0, 2.0, 3.0, 0.0]);
+    let native = filter
+        .apply_native(&img, &B::default())
+        .expect("apply_native");
+    let (res_native, _) = ritk_tensor_ops::extract_vec(&native).expect("vec");
+    assert_eq!(res, res_native);
+}
+
+/// Regression (#1252): a central-difference kernel `[-0.5, 0, 0.5]` convolved
+/// with an increasing ramp gives `-1` (convolution), not `+1` (correlation).
+#[test]
+fn derivative_kernel_sign_matches_convolution() {
+    let vals: Vec<f32> = (0..9).map(|i| i as f32).collect();
+    let img = make_image(&vals, [1, 1, 9]);
+    let filter = SpatialConvolutionFilter::new(vec![-0.5, 0.0, 0.5], [1, 1, 3]).expect("valid");
+    let (res, _) = ritk_tensor_ops::extract_vec(&filter.apply(&img).expect("apply")).expect("vec");
+    assert_eq!(res[4], -1.0);
+}
+
+/// Even extent (ITK pads the flipped kernel by one zero at the lower bound):
+/// `out[x] = Σ_j K[j]·I[x + K/2 − j]`; for K = [1, 2] that is
+/// `I[x+1] + 2·I[x]`, the same "same"-window centring as the FFT convolution.
+#[test]
+fn even_kernel_uses_itk_centring() {
+    let mut vals = vec![0.0_f32; 7];
+    vals[3] = 1.0;
+    let img = make_image(&vals, [1, 1, 7]);
+    let filter = SpatialConvolutionFilter::new(vec![1.0, 2.0], [1, 1, 2]).expect("valid");
+    let (res, _) = ritk_tensor_ops::extract_vec(&filter.apply(&img).expect("apply")).expect("vec");
+    assert_eq!(res, vec![0.0, 0.0, 1.0, 2.0, 0.0, 0.0, 0.0]);
+}
