@@ -37,10 +37,8 @@ impl SnapApp {
             crate::render::grayscale::file_window_for_plane(volume, self.axis, index)
         });
         let Some((center, width)) = requested else {
-            self.status_message = "No supported file window for the current image.".to_owned();
             return false;
         };
-        self.status_message = "Restored the window from the current image.".to_owned();
         if self.browser_window_level_values() != (center, width) {
             self.viewer_state.window_center = Some(center);
             self.viewer_state.window_width = Some(width);

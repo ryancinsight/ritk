@@ -1,4 +1,7 @@
 use super::{test_volume, SnapApp};
+use crate::dicom::loader::{load_volume_from_path, tests::fixtures};
+use crate::presentation::PresentationFrame;
+use crate::render::{NamedColorMap, WindowLevel};
 use anyhow::{Context, Result};
 use ritk_io::{DicomReadMetadata, DicomSliceMetadata};
 
@@ -25,8 +28,6 @@ fn volume_with_windows(windows: [Option<(f64, f64)>; 3]) -> crate::LoadedVolume 
 
 #[test]
 fn file_window_opens_on_displayed_slice() -> Result<()> {
-    use crate::dicom::loader::{load_volume_from_path, tests::fixtures};
-
     let root = tempfile::tempdir()?;
     fixtures::write_oriented_study_with_windows(
         root.path(),
@@ -50,9 +51,6 @@ fn file_window_opens_on_displayed_slice() -> Result<()> {
 
 #[test]
 fn file_window_restores_active_slice_and_preserves_manual_navigation() -> Result<()> {
-    use crate::presentation::PresentationFrame;
-    use crate::render::{NamedColorMap, WindowLevel};
-
     let mut primary = SnapApp::default();
     let mut comparison = SnapApp::default();
     let mut volume = volume_with_windows([Some((300.0, 600.0)), Some((1200.0, 2400.0)), None]);
@@ -93,8 +91,6 @@ fn file_window_restores_active_slice_and_preserves_manual_navigation() -> Result
 
 #[test]
 fn file_window_does_not_assume_same_depth_means_acquired() -> Result<()> {
-    use crate::dicom::loader::{load_volume_from_path, tests::fixtures};
-
     let root = tempfile::tempdir()?;
     // Gap sizes 2 and 3 produce a target pitch of 2.5, so the synthesized
     // middle plane is not the original at x=12 although depth stays three.
@@ -109,17 +105,10 @@ fn file_window_does_not_assume_same_depth_means_acquired() -> Result<()> {
     )?;
     let mut volume = load_volume_from_path(root.path())?;
     assert_eq!(volume.shape[0], 3);
-    assert_eq!(
-        volume
-            .metadata
-            .as_ref()
-            .context("DICOM metadata")?
-            .slices
-            .len(),
-        3
-    );
     assert!(!volume.has_acquired_slice_index);
-    let slice = &mut volume.metadata.as_mut().context("DICOM metadata")?.slices[1];
+    let metadata = volume.metadata.as_mut().context("DICOM metadata")?;
+    assert_eq!(metadata.slices.len(), 3);
+    let slice = &mut metadata.slices[1];
     slice.window_center = Some(slice.value_unit.sample(42.0));
     slice.window_width = Some(slice.value_unit.sample(84.0));
 
