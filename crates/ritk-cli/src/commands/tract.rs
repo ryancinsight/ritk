@@ -357,9 +357,10 @@ fn write_to_file(path: &Path, emit: impl FnOnce(&mut BufWriter<File>) -> Result<
 /// negated. Leaving the identity affine that `to_trk` alone would write yields
 /// a file that loads and displays in the wrong place.
 ///
-/// `ritk_trk` applies the inverse of this affine to every point on write, so the
-/// streamlines are stored in the voxel space it describes and a reader
-/// recovers the physical coordinates by applying it back.
+/// `ritk_trk` applies the inverse of this affine to every point on write and
+/// stores the result as TrackVis voxmm, `(index + 0.5) * voxel_size`, so a
+/// reader (ritk, nibabel, DIPY, TrackVis) recovers the physical coordinates by
+/// undoing both.
 fn trk(
     tracks: &ritk_tractography::TractographyResult,
     reference: &Image<f32, Backend, 3>,

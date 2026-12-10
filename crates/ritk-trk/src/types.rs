@@ -31,7 +31,11 @@ pub struct TrkHeader {
     pub property_name: [u8; 200],
 
     /// Row-major `4×4` affine that transforms voxel indices `[i, j, k, 1]`
-    /// to physical RAS+mm coordinates.
+    /// (voxel centres) to physical RAS+mm coordinates.
+    ///
+    /// Stored points are not voxel indices but TrackVis *voxmm* coordinates,
+    /// `(index + 0.5) * voxel_size`; the reader and writer convert between
+    /// the two, so this affine is applied to `voxmm / voxel_size - 0.5`.
     pub vox_to_ras: [[f32; 4]; 4],
 
     /// Voxel ordering convention, e.g. `b"LPS\0"`.
