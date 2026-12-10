@@ -5,12 +5,12 @@ use crate::dicom::series_tree::DiscoveredSeries;
 use std::collections::BTreeMap;
 
 impl SeriesBrowser {
-    pub(in crate::presentation::native_session) fn from_bytes(
-        files: &[(&str, &[u8])],
+    pub(in crate::presentation::native_session) fn from_scans(
+        scans: Vec<ritk_io::ScannedDicomSeries>,
     ) -> Result<Self> {
         let mut entries = Vec::new();
         let mut sources = BTreeMap::new();
-        for scan in ritk_io::scan_dicom_part10_catalog(files)? {
+        for scan in scans {
             let meta = &scan.metadata;
             let uid = meta
                 .series_instance_uid
