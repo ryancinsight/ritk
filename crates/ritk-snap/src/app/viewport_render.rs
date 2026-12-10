@@ -192,7 +192,7 @@ impl EguiApp {
             if let Some(label) = self
                 .loaded
                 .as_ref()
-                .and_then(|volume| volume.enhanced_pet_slice_label(axis, slice_idx))
+                .and_then(|volume| volume.slice_provenance_label(axis, slice_idx))
             {
                 slice_label.push('\n');
                 slice_label.push_str(label);

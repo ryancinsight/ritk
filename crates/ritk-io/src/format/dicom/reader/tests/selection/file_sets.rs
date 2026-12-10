@@ -481,3 +481,67 @@ fn regenerated_geometry_wins_over_preserved_source_values() {
         );
     }
 }
+
+#[test]
+fn classic_echo_and_phase_dicom_bytes_cannot_interleave_as_depth() {
+    use super::fixtures::instance_at;
+    use crate::{decode_dicom_series, CoincidentSlicePositions, DicomReadBudget};
+    for (planes, repeats, step, echo) in [(20_u16, 2_u16, 5_u16, true), (40, 5, 3, false)] {
+        let mut frames = Vec::new();
+        for z in 0..planes {
+            for repeat in 0..repeats {
+                let number = z * repeats + repeat + 1;
+                frames.push((format!("frame-{number}"), instance_at(
+                    Some(SERIES),
+                    number,
+                    (repeat + 1) * 100 + z,
+                    step * z,
+                    echo.then_some(repeat + 1),
+                    (!echo).then_some(repeat + 1),
+                )));
+            }
+        }
+        let mixed: Vec<_> = frames.iter().rev().map(|(name, bytes)| (name.as_str(), bytes.as_slice())).collect();
+        let error = scan_dicom_part10_bytes(&mixed).expect_err("ambiguous repeated planes");
+        assert!(error.downcast_ref::<CoincidentSlicePositions>().is_some());
+        for repeat in 0..repeats {
+            let members: Vec<_> = frames.iter().skip(usize::from(repeat)).step_by(usize::from(repeats))
+                .map(|(name, bytes)| (name.as_str(), bytes.as_slice())).collect();
+            let scan = scan_dicom_part10_bytes(&members).expect("one explicit stack");
+            let decoded = decode_dicom_series(scan, &DicomReadBudget::DEFAULT).expect("decode stack");
+            assert_eq!(decoded.shape, [usize::from(planes), 2, 2]);
+            assert!((decoded.spacing.to_array()[0] - f64::from(step)).abs() < 1e-9);
+            for (z, plane) in decoded.volume.chunks_exact(4).enumerate() {
+                assert!(plane.iter().all(|&value| value == f32::from((repeat + 1) * 100) + z as f32));
+            }
+            assert!(decoded.metadata.classic_plane_sources.is_none());
+        }
+    }
+}
+
+#[test]
+fn classic_missing_dicom_planes_preserve_source_indices_and_reconstructed_values() {
+    use crate::{decode_dicom_series, ClassicPlaneSource, DicomReadBudget};
+    let frames: Vec<_> = [1_u16, 2, 5, 6, 7].into_iter().map(|number| {
+        (format!("frame-{number}"), instance(Some(SERIES), number, number * 10))
+    }).collect();
+    let files: Vec<_> = frames.iter().rev().map(|(name, bytes)| (name.as_str(), bytes.as_slice())).collect();
+    let scan = scan_dicom_part10_bytes(&files).expect("scan acquired planes");
+    let decoded = decode_dicom_series(scan, &DicomReadBudget::DEFAULT).expect("reconstruct gap");
+    assert_eq!(decoded.shape, [7, 2, 2]);
+    assert_eq!(decoded.metadata.slices.len(), 5);
+    assert!((decoded.spacing.to_array()[0] - 2.0).abs() < 1e-9);
+    use ClassicPlaneSource::{Acquired, Interpolated};
+    assert_eq!(decoded.metadata.classic_plane_sources.as_deref(), Some([
+        Acquired(0),
+        Acquired(1),
+        Interpolated { lower: 1, upper: 2, fraction: 1.0 / 3.0 },
+        Interpolated { lower: 1, upper: 2, fraction: 2.0 / 3.0 },
+        Acquired(2),
+        Acquired(3),
+        Acquired(4),
+    ].as_slice()));
+    for (plane, expected) in decoded.volume.chunks_exact(4).zip([10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0]) {
+        assert!(plane.iter().all(|&value| (value - expected).abs() < 1e-4));
+    }
+}

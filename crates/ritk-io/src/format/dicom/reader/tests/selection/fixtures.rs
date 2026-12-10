@@ -6,6 +6,18 @@ pub(super) const OTHER: &str = "2.25.73002";
 const CT: &str = "1.2.840.10008.5.1.4.1.1.2";
 
 pub(super) fn instance(uid: Option<&str>, number: u16, value: u16) -> Vec<u8> {
+    instance_at(uid, number, value, 2 * number, None, None)
+}
+
+/// Independently specify instance identity, position, contrast and phase.
+pub(super) fn instance_at(
+    uid: Option<&str>,
+    number: u16,
+    value: u16,
+    z_mm: u16,
+    echo: Option<u16>,
+    phase: Option<u16>,
+) -> Vec<u8> {
     let mut object = Dataset::new();
     for (tag, vr, text) in [
         (DicomTag::new(0x0008, 0x0016), VR::UI, CT.to_owned()),
@@ -29,7 +41,7 @@ pub(super) fn instance(uid: Option<&str>, number: u16, value: u16) -> Vec<u8> {
         (
             DicomTag::new(0x0020, 0x0032),
             VR::DS,
-            format!("10\\20\\{}", 2 * number),
+            format!("10\\20\\{z_mm}"),
         ),
         (
             DicomTag::new(0x0020, 0x0037),
@@ -45,6 +57,14 @@ pub(super) fn instance(uid: Option<&str>, number: u16, value: u16) -> Vec<u8> {
         ),
     ] {
         object.put(DataElement::new(tag, vr, PrimitiveValue::from(text)));
+    }
+    for (tag, key) in [
+        (DicomTag::new(0x0018, 0x0086), echo),
+        (DicomTag::new(0x0020, 0x0100), phase),
+    ] {
+        if let Some(key) = key {
+            object.put(DataElement::new(tag, VR::IS, PrimitiveValue::from(key.to_string())));
+        }
     }
     if let Some(uid) = uid {
         object.put(DataElement::new(

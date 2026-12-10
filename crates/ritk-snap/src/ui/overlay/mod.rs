@@ -174,7 +174,7 @@ impl OverlayRenderer {
             "{}\nSpacing: {}\nDims: {}",
             slice_str, spacing_str, dims_str
         );
-        if let Some(label) = volume.enhanced_pet_slice_label(axis, slice_index) {
+        if let Some(label) = volume.slice_provenance_label(axis, slice_index) {
             bl_text.push('\n');
             bl_text.push_str(label);
         }
