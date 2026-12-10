@@ -75,7 +75,7 @@ pub use object_model::{
     is_private_tag, DicomObjectModel, DicomObjectNode, DicomPreservationSet, DicomPreservedElement,
     DicomRetentionLoss, DicomRetentionReason, DicomSequenceItem, DicomTag, DicomValue,
 };
-pub use reader::geometry::SliceProvenance;
+pub use reader::geometry::{SliceProvenance, SliceSpacingError};
 pub use reader::ClassicPetCalibration;
 pub use reader::{
     decode_dicom_series, decode_dicom_series_borrowed, literal_arraystring, load_dicom_from_series,

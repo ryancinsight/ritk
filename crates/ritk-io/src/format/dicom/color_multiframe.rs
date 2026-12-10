@@ -324,7 +324,7 @@ fn spacing_z_from_info(info: &MultiFrameInfo) -> Result<Length> {
                     })
                     .collect::<Option<Vec<f64>>>();
                 if let Some(positions) = positions {
-                    let report = super::reader::analyze_slice_spacing(&positions);
+                    let report = super::reader::analyze_slice_spacing(&positions)?;
                     if report.spacing_uniformity == SpacingUniformity::Nonuniform
                         || report.slice_coverage == SliceCoverage::HasMissingSlices
                     {

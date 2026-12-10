@@ -369,16 +369,11 @@ impl SeriesScan {
         if self.slices.is_empty() {
             bail!("no DICOM image instances: none are image-bearing SOP classes; rejected SOP class UIDs: [{}]", self.rejected_sop_classes.join(", "));
         }
-        Ok(finalize_scanned_series(
-            self.slices,
-            self.first,
-            path,
-            |a, b| {
-                a.sop_instance_uid
-                    .cmp(&b.sop_instance_uid)
-                    .then_with(|| a.path.cmp(&b.path))
-            },
-        ))
+        finalize_scanned_series(self.slices, self.first, path, |a, b| {
+            a.sop_instance_uid
+                .cmp(&b.sop_instance_uid)
+                .then_with(|| a.path.cmp(&b.path))
+        })
     }
 }
 /// Build a `DicomObjectModel` from the slice metadata for a series.

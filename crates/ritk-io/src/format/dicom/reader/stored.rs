@@ -220,7 +220,8 @@ fn validate_uniform_geometry(metadata: &DicomReadMetadata) -> Result<(), DicomSt
         };
         positions.push(dot(intercept, normal));
     }
-    let report = analyze_slice_spacing(&positions);
+    let report = analyze_slice_spacing(&positions)
+        .map_err(|_| DicomStoredImportError::NonUniformGeometry)?;
     if report.spacing_uniformity == SpacingUniformity::Nonuniform
         || report.slice_coverage == SliceCoverage::HasMissingSlices
     {

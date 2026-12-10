@@ -105,39 +105,64 @@ pub(in crate::format::dicom) struct SliceGeometryReport {
     pub slice_coverage: SliceCoverage,
 }
 
+/// Geometry that cannot describe consecutive planes on a single spatial axis.
+#[derive(Debug, thiserror::Error, PartialEq)]
+pub enum SliceSpacingError {
+    /// Two successive plane centres coincide to within 0.0001 mm along the normal.
+    #[error("DICOM slices {first} and {second} share a slice position; select one acquisition, echo or temporal stack")]
+    Coincident {
+        /// Index of the first plane in spatial order.
+        first: usize,
+        /// Index of the second plane in spatial order.
+        second: usize,
+    },
+    /// Projected positions must be finite and in increasing order.
+    #[error("invalid or unordered DICOM slice position at index {index}")]
+    InvalidPosition {
+        /// Index of the offending plane.
+        index: usize,
+    },
+}
+
+pub(in crate::format::dicom) fn validate_plane_gap(
+    gap_mm: f64,
+    first: usize,
+) -> Result<(), SliceSpacingError> {
+    let second = first + 1;
+    if gap_mm.abs() <= 1e-4 {
+        return Err(SliceSpacingError::Coincident { first, second });
+    }
+    if !gap_mm.is_finite() || gap_mm < 0.0 {
+        return Err(SliceSpacingError::InvalidPosition { index: second });
+    }
+    Ok(())
+}
+
 /// Analyze per-slice projected positions for spacing uniformity.
 ///
 /// # Precondition
 /// `positions` is sorted ascending; `positions.len() >= 2`.
-pub(in crate::format::dicom) fn analyze_slice_spacing(positions: &[f64]) -> SliceGeometryReport {
+pub(in crate::format::dicom) fn analyze_slice_spacing(
+    positions: &[f64],
+) -> Result<SliceGeometryReport, SliceSpacingError> {
     debug_assert!(positions.len() >= 2, "need >= 2 positions");
-    let n = positions.len();
-    let gaps: Vec<f64> = (0..n - 1)
-        .map(|i| positions[i + 1] - positions[i])
-        .collect();
-
-    let mut sorted_gaps = gaps.clone();
-    sorted_gaps.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let gaps = || positions.windows(2).map(|pair| pair[1] - pair[0]);
+    let mut sorted_gaps = Vec::with_capacity(positions.len() - 1);
+    for (index, gap) in gaps().enumerate() {
+        validate_plane_gap(gap, index)?;
+        sorted_gaps.push(gap);
+    }
+    sorted_gaps.sort_unstable_by(f64::total_cmp);
     let nominal = if sorted_gaps.len().is_multiple_of(2) {
         let mid = sorted_gaps.len() / 2;
-        (sorted_gaps[mid - 1] + sorted_gaps[mid]) / 2.0
+        sorted_gaps[mid - 1].midpoint(sorted_gaps[mid])
     } else {
         sorted_gaps[sorted_gaps.len() / 2]
     };
 
-    if nominal <= 0.0 || !nominal.is_finite() {
-        return SliceGeometryReport {
-            nominal_spacing: 1.0,
-            max_relative_deviation: 0.0,
-            missing_between: Vec::new(),
-            spacing_uniformity: SpacingUniformity::Uniform,
-            slice_coverage: SliceCoverage::Complete,
-        };
-    }
-
     let mut max_rel_dev = 0.0_f64;
     let mut missing_between = Vec::new();
-    for (i, &g) in gaps.iter().enumerate() {
+    for (i, g) in gaps().enumerate() {
         let rel_dev = (g - nominal).abs() / nominal;
         if rel_dev > max_rel_dev {
             max_rel_dev = rel_dev;
@@ -149,7 +174,7 @@ pub(in crate::format::dicom) fn analyze_slice_spacing(positions: &[f64]) -> Slic
 
     let has_missing_slices = !missing_between.is_empty();
     let is_nonuniform = max_rel_dev > NONUNIFORM_SPACING_THRESHOLD;
-    SliceGeometryReport {
+    Ok(SliceGeometryReport {
         nominal_spacing: nominal,
         max_relative_deviation: max_rel_dev,
         missing_between,
@@ -163,7 +188,7 @@ pub(in crate::format::dicom) fn analyze_slice_spacing(positions: &[f64]) -> Slic
         } else {
             SliceCoverage::Complete
         },
-    }
+    })
 }
 
 pub(in crate::format::dicom) use super::resampling::{

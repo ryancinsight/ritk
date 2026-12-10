@@ -142,7 +142,7 @@ fn reconstruct(
                 .into_iter()
                 .map(|p| p.expect("all slice positions verified non-None above"))
                 .collect();
-            let report = analyze_slice_spacing(&positions);
+            let report = analyze_slice_spacing(&positions)?;
             if report.spacing_uniformity == SpacingUniformity::Nonuniform {
                 tracing::warn!(
                     max_relative_deviation = report.max_relative_deviation,

@@ -93,14 +93,16 @@ pub(super) fn synthesize_gantry_tilt(slices: &mut [DicomSliceMetadata]) {
 }
 
 /// Report mixed orientation during discovery. Volume loaders reject it.
-pub(super) fn check_iop_consistency(slices: &[DicomSliceMetadata]) {
+pub(super) fn has_common_orientation(slices: &[DicomSliceMetadata]) -> bool {
     if let Some((slice_index, max_iop_deviation)) = first_orientation_mismatch(slices) {
         tracing::warn!(
             slice_index,
             max_iop_deviation,
             "DICOM series has inconsistent ImageOrientationPatient across slices"
         );
+        return false;
     }
+    true
 }
 
 /// Cross-slice PixelSpacing consistency guard.
@@ -135,7 +137,7 @@ pub(super) fn compute_spacing_z(
     slices: &[DicomSliceMetadata],
     maybe_normal: Option<[f64; 3]>,
     fallback_thickness: Option<Length>,
-) -> Length {
+) -> Result<Length, crate::SliceSpacingError> {
     let positions: Vec<f64> = if let Some(n) = maybe_normal {
         slices
             .iter()
@@ -149,17 +151,13 @@ pub(super) fn compute_spacing_z(
     };
     let minimum = Length::from_unit::<Millimeter>(1e-6);
     let spacing = if positions.len() >= 2 {
-        Length::from_unit::<Millimeter>(analyze_slice_spacing(&positions).nominal_spacing.abs())
+        Length::from_unit::<Millimeter>(analyze_slice_spacing(&positions)?.nominal_spacing)
     } else {
         fallback_thickness.unwrap_or_else(|| Length::from_unit::<Millimeter>(1.0))
     };
     // The comparison also maps an indeterminate projection to the same
     // minimum used by the scalar spacing clamp.
-    if spacing > minimum {
-        spacing
-    } else {
-        minimum
-    }
+    Ok(if spacing > minimum { spacing } else { minimum })
 }
 
 /// Assemble the 3×3 direction cosine matrix as column-major `[f64; 9]`.
