@@ -170,21 +170,6 @@ pub(crate) fn f32_from_le(buf: &[u8], pos: usize) -> f32 {
     )
 }
 
-/// Apply a row-major `4×4` affine to a point `(x, y, z, 1)`.
-pub(crate) fn apply_affine(affine: &[[f32; 4]; 4], x: f32, y: f32, z: f32) -> (f64, f64, f64) {
-    let (x, y, z) = (f64::from(x), f64::from(y), f64::from(z));
-    let row = |r: usize| {
-        f64::from(affine[r][0]) * x
-            + f64::from(affine[r][1]) * y
-            + f64::from(affine[r][2]) * z
-            + f64::from(affine[r][3])
-    };
-    let rx = row(0);
-    let ry = row(1);
-    let rz = row(2);
-    (rx, ry, rz)
-}
-
 /// Compute the inverse of a `4×4` affine stored in row-major order.
 ///
 /// Only the upper-left `3×3` and the translation column `3` are inverted;
