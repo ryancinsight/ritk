@@ -327,6 +327,24 @@ fn parse_header(reader: &mut BufReader<std::fs::File>) -> Result<VtkHeader> {
             }
             let stype = VtkScalarType::from_str(tokens[2])
                 .with_context(|| format!("bad SCALARS type in line: '{}'", line))?;
+            // `numComp` is optional and defaults to 1 (VTK file-format spec).
+            // A multi-component array stores `numComp·N` values interleaved
+            // per voxel; this reader yields one scalar per voxel, so reading
+            // only `N` values would scatter components across the spatial grid.
+            let num_comp: usize = match tokens.get(3) {
+                Some(t) => t
+                    .parse()
+                    .with_context(|| format!("bad SCALARS numComp in line: '{}'", line))?,
+                None => 1,
+            };
+            if num_comp != 1 {
+                bail!(
+                    "SCALARS '{}' declares {} components; only single-component \
+                     structured-points scalars are supported",
+                    tokens[1],
+                    num_comp
+                );
+            }
             scalar_type = Some(stype);
             tracing::debug!(?stype, name = tokens[1], "VTK SCALARS parsed");
         } else if upper.starts_with("LOOKUP_TABLE") {
