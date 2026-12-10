@@ -50,7 +50,9 @@ impl LabelMap {
         let n = shape.total_voxels();
         Self {
             shape,
-            data: Arc::from(vec![0u32; n]),
+            // The exact-length iterator constructs the shared slice directly,
+            // avoiding a second volume-sized buffer while opening a study.
+            data: std::iter::repeat_n(0_u32, n).collect(),
             table,
         }
     }
