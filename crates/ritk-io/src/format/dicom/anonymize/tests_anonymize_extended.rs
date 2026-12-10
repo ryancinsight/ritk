@@ -446,19 +446,20 @@ fn anonymize_object_removes_the_file_meta_origin_and_keeps_the_rest() {
         meta.media_storage_sop_class_uid,
         stored.media_storage_sop_class_uid
     );
+    // The implementation identifiers name the source application, so they
+    // are replaced with ritk's own rather than kept (#1313).
     assert_eq!(
         meta.implementation_class_uid,
-        stored.implementation_class_uid
+        ritk_dicom::dataset::IMPLEMENTATION_CLASS_UID
     );
-    assert_eq!(
-        meta.implementation_version_name,
-        stored.implementation_version_name
-    );
+    assert_eq!(meta.implementation_version_name, None);
     let bytes = std::fs::read(&path).expect("read the written bytes");
     for needle in [
         b"SITE_".as_slice(),
         b"1.2.3.777",
         b"1.2.3.999",
+        b"1.2.3.888",
+        b"FIXTURE_WRITER",
         b"MRN PAT001",
     ] {
         assert!(
@@ -467,6 +468,114 @@ fn anonymize_object_removes_the_file_meta_origin_and_keeps_the_rest() {
             String::from_utf8_lossy(needle)
         );
     }
+}
+
+// ─── #1313: de-identification method recorded; source meta replaced ────
+
+#[test]
+fn anonymize_object_records_deidentification_method_and_replaces_meta_identifiers() {
+    let mut source = make_test_object();
+    source.update_meta(|meta| {
+        meta.implementation_class_uid = "1.2.3.888".to_owned();
+        meta.implementation_version_name = Some("FIXTURE_WRITER".to_owned());
+    });
+
+    let (anon, _result) = super::anonymize_object(source, &AnonymizeOptions::default())
+        .expect("anonymize_object must succeed");
+
+    let removed = anon
+        .element(DicomTag::new(0x0012, 0x0062))
+        .expect("PatientIdentityRemoved must be written")
+        .to_str()
+        .expect("must be string")
+        .trim()
+        .to_owned();
+    assert_eq!(removed, "YES");
+    let method = anon
+        .element(DicomTag::new(0x0012, 0x0063))
+        .expect("DeidentificationMethod must be written")
+        .to_str()
+        .expect("must be string")
+        .into_owned();
+    assert!(
+        method.contains("Basic"),
+        "the method text must name the profile, got {method:?}"
+    );
+    let codes = deidentification_codes(&anon);
+    assert_eq!(
+        codes,
+        ["113100", "113106"],
+        "Basic retains full dates: profile code plus the full-dates option code"
+    );
+
+    assert_eq!(
+        anon.meta().implementation_class_uid,
+        ritk_dicom::dataset::IMPLEMENTATION_CLASS_UID,
+        "the source Implementation Class UID must be replaced with ritk's own"
+    );
+    assert_eq!(
+        anon.meta().implementation_version_name,
+        None,
+        "the source Implementation Version Name must not persist"
+    );
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("anon.dcm");
+    anon.write_to_file(&path).expect("write the object");
+    let bytes = std::fs::read(&path).expect("read the written bytes");
+    for needle in [b"FIXTURE_WRITER".as_slice(), b"1.2.3.888"] {
+        assert!(
+            !bytes.windows(needle.len()).any(|w| w == needle),
+            "{} must not appear in the export",
+            String::from_utf8_lossy(needle)
+        );
+    }
+}
+
+#[test]
+fn anonymize_object_omits_the_full_dates_code_when_dates_are_emptied() {
+    let opts = AnonymizeOptions {
+        profile: AnonymizationProfile::Aggressive,
+        ..AnonymizeOptions::default()
+    };
+    let (anon, _result) =
+        super::anonymize_object(make_test_object(), &opts).expect("anonymize_object must succeed");
+    assert_eq!(
+        deidentification_codes(&anon),
+        ["113100"],
+        "Aggressive empties dates, so the full-dates retention code must not be claimed"
+    );
+}
+
+/// Code values of the DeidentificationMethodCodeSequence (0012,0064) items.
+fn deidentification_codes(object: &DicomFile) -> Vec<String> {
+    let element = object
+        .element(DicomTag::new(0x0012, 0x0064))
+        .expect("DeidentificationMethodCodeSequence must be written");
+    let ritk_dicom::dataset::Value::Sequence(sequence) = element.value() else {
+        panic!("(0012,0064) must be a sequence");
+    };
+    sequence
+        .items()
+        .iter()
+        .map(|item| {
+            let code = item
+                .element(DicomTag::new(0x0008, 0x0100))
+                .expect("each item carries a CodeValue")
+                .to_str()
+                .expect("must be string")
+                .trim()
+                .to_owned();
+            let scheme = item
+                .element(DicomTag::new(0x0008, 0x0102))
+                .expect("each item carries a CodingSchemeDesignator")
+                .to_str()
+                .expect("must be string")
+                .trim()
+                .to_owned();
+            assert_eq!(scheme, "DCM");
+            code
+        })
+        .collect()
 }
 
 // ─── #1314: private tags are removed under every profile ────────────────
