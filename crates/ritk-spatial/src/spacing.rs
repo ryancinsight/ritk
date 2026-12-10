@@ -11,9 +11,10 @@
 //! All components must be strictly positive (> 0). Spacing of zero is
 //! physically meaningless (zero distance between adjacent voxels). This
 //! invariant is enforced at construction time via `assert!` in `Spacing::new()`
-//! and `Spacing::uniform()`; mutation through `DerefMut` is available for
-//! compatibility with existing `spacing[i] = v` patterns, but callers must
-//! not set non-positive values. Use `Spacing::new_unchecked()` only when the
+//! and `Spacing::uniform()`, and on deserialization; mutation through
+//! `DerefMut` is available for compatibility with existing `spacing[i] = v`
+//! patterns, but callers must not set non-positive values — prefer the checked
+//! [`Spacing::try_set`]. Use `Spacing::new_unchecked()` only when the
 //! caller can guarantee validity and the validation cost is unacceptable.
 
 use super::Vector;
@@ -62,9 +63,22 @@ impl std::error::Error for InvalidSpacing {}
 /// `Result<Spacing<D>, InvalidSpacing>` for recoverable error handling.
 /// `Spacing::new_unchecked()` skips validation for performance-critical paths
 /// where the caller guarantees validity.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+///
+/// Deserialization validates: a serialized spacing with a zero, negative or
+/// non-finite component is rejected with an error, exactly as
+/// [`Spacing::try_new`] would reject it.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 #[repr(transparent)]
 pub struct Spacing<const D: usize>(Vector<D>);
+
+impl<'de, const D: usize> serde::Deserialize<'de> for Spacing<D> {
+    fn deserialize<De: serde::Deserializer<'de>>(deserializer: De) -> Result<Self, De::Error> {
+        // The derived newtype impl only checked the component count, so
+        // `[0, -2, NaN]` produced a `Spacing` that violates its invariant.
+        let vector = Vector::<D>::deserialize(deserializer)?;
+        Self::try_new(vector.to_array()).map_err(serde::de::Error::custom)
+    }
+}
 
 impl<const D: usize> Spacing<D> {
     /// Create spacing from an array of component values.
@@ -137,6 +151,27 @@ impl<const D: usize> Spacing<D> {
             );
         }
         Self(v)
+    }
+
+    /// Set one component, rejecting a zero, negative or non-finite value.
+    ///
+    /// The checked alternative to `spacing[axis] = value` (which goes through
+    /// `DerefMut` and cannot validate). On error `self` is unchanged.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `axis >= D`.
+    #[inline]
+    pub fn try_set(&mut self, axis: usize, value: f64) -> Result<(), InvalidSpacing> {
+        assert!(
+            axis < D,
+            "Spacing::try_set: axis {axis} out of range for D = {D}"
+        );
+        if !value.is_finite() || value <= 0.0 {
+            return Err(InvalidSpacing { index: axis, value });
+        }
+        self.0[axis] = value;
+        Ok(())
     }
 
     /// Consume self and return the underlying `Vector<D>`.
