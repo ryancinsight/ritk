@@ -266,25 +266,6 @@ fn native_color_series_rejects_scalar_samples() {
 }
 
 #[test]
-fn native_color_series_rejects_planar_rgb_samples() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    write_rgb_slice(
-        &dir.path().join("planar.dcm"),
-        "2.25.3151",
-        1,
-        0.0,
-        &[255, 0, 0, 0, 255, 0],
-        Some(1),
-    );
-    let err = load_color_volume_flat_from_path(dir.path()).unwrap_err();
-    let msg = format!("{err:#}");
-    assert!(
-        msg.contains("PlanarConfiguration=0") && msg.contains("declares 1"),
-        "expected planar RGB rejection, got {msg}"
-    );
-}
-
-#[test]
 fn native_color_series_rejects_hostile_dimensions_before_volume_allocation() {
     let declared_side = u16::MAX;
     let declared_frame_bytes = usize::from(declared_side)

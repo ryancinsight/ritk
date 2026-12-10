@@ -39,7 +39,8 @@ pub struct ColorMultiFrameVolume {
 }
 
 use super::color_common::{
-    planar_configuration_describes_layout, read_optional, required_string, RGB_CHANNELS,
+    interleave_rgb_frame, read_optional, required_string, rgb_sample_order, RgbSampleOrder,
+    RGB_CHANNELS,
 };
 use super::multiframe::temporal::{legacy_us_spatial_identity, reject_cine_frame_axis};
 use super::multiframe::{read_multiframe_info, MultiFrameInfo};
@@ -81,7 +82,8 @@ pub fn load_atlas_color_multiframe<P: AsRef<Path>>(
 ///
 /// Shared, tensor-free core: RGB validation, per-frame pixel decode, and
 /// spatial-metadata resolution, without constructing any image carrier. Accepts
-/// only unsigned 8-bit RGB with `PlanarConfiguration=0` (interleaved channels).
+/// unsigned 8- or 16-bit RGB; native color-by-plane frames
+/// (`PlanarConfiguration=1`) are interleaved on decode.
 pub fn load_color_multiframe_flat<P: AsRef<Path>>(path: P) -> Result<ColorMultiFrameVolume> {
     let path = path.as_ref();
     let info = read_multiframe_info(path)?;
@@ -124,14 +126,16 @@ fn load_color_multiframe_flat_from_object(
 ) -> Result<ColorMultiFrameVolume> {
     let ts_uid = obj.meta().transfer_syntax();
     let transfer_syntax = TransferSyntaxKind::from_uid(ts_uid);
-    validate_rgb_multiframe(path, obj, info, ts_uid, &transfer_syntax)?;
+    let sample_order = validate_rgb_multiframe(path, obj, info, ts_uid, &transfer_syntax)?;
     let legacy_us = legacy_us_spatial_identity(path, obj)?;
     reject_cine_frame_axis(path, obj, info.n_frames, legacy_us)?;
 
-    let frame_samples = info
+    let frame_pixels = info
         .rows
         .checked_mul(info.cols)
-        .and_then(|n| n.checked_mul(RGB_CHANNELS))
+        .context("DICOM RGB multiframe frame pixel count overflow")?;
+    let frame_samples = frame_pixels
+        .checked_mul(RGB_CHANNELS)
         .context("DICOM RGB multiframe frame sample count overflow")?;
     let total_samples = frame_samples
         .checked_mul(info.n_frames)
@@ -151,9 +155,10 @@ fn load_color_multiframe_flat_from_object(
         total_samples,
         std::mem::size_of::<f32>(),
     ));
+    let mut scratch = Vec::new();
 
     for frame_index in 0..info.n_frames {
-        let frame = decode_frame_with::<NativeBackend>(
+        let mut frame = decode_frame_with::<NativeBackend>(
             obj,
             DecodeFrameRequest {
                 frame_index: u32::try_from(frame_index)
@@ -178,6 +183,8 @@ fn load_color_multiframe_flat_from_object(
             )
         })?
         .pixels;
+        interleave_rgb_frame(sample_order, &mut frame, frame_pixels, &mut scratch)
+            .with_context(|| format!("DICOM RGB multiframe {:?} frame {frame_index}", path))?;
         if frame.len() != frame_samples {
             bail!(
                 "DICOM RGB multiframe {:?} frame {} decoded {} samples; expected {}",
@@ -205,7 +212,7 @@ fn validate_rgb_multiframe(
     info: &MultiFrameInfo,
     transfer_syntax_uid: &str,
     transfer_syntax: &TransferSyntaxKind,
-) -> Result<()> {
+) -> Result<RgbSampleOrder> {
     if transfer_syntax.is_compressed() && !transfer_syntax.is_codec_supported() {
         bail!(
             "DICOM RGB multiframe: compressed transfer syntax '{}' in {:?} is not supported",
@@ -249,17 +256,11 @@ fn validate_rgb_multiframe(
             photometric.trim()
         );
     }
-    let planar_configuration =
-        read_optional::<u16>(obj, DicomTag::new(0x0028, 0x0006)).unwrap_or(0);
-    // Codec streams decode to interleaved samples whatever the header says
-    // (#1310); only native layouts need PlanarConfiguration=0 here.
-    if planar_configuration != 0 && planar_configuration_describes_layout(transfer_syntax) {
-        bail!(
-            "DICOM RGB color multiframe loader supports only interleaved PlanarConfiguration=0; {:?} declares {}",
-            path,
-            planar_configuration
-        );
-    }
+    let sample_order = rgb_sample_order(
+        read_optional::<u16>(obj, DicomTag::new(0x0028, 0x0006)),
+        transfer_syntax,
+    )
+    .with_context(|| format!("DICOM RGB multiframe {:?}", path))?;
     if !matches!(info.bits_allocated, 8 | 16) {
         bail!(
             "DICOM RGB color multiframe loader supports BitsAllocated=8 or 16; {:?} declares {}",
@@ -274,7 +275,7 @@ fn validate_rgb_multiframe(
             u16::from(info.pixel_representation)
         );
     }
-    Ok(())
+    Ok(sample_order)
 }
 
 fn origin_from_info(info: &MultiFrameInfo) -> [f64; 3] {

@@ -15,7 +15,7 @@ use ritk_dicom::{
 };
 
 use super::color_common::{
-    planar_configuration_describes_layout, read_optional, read_required, required_string,
+    interleave_rgb_frame, read_optional, read_required, required_string, rgb_sample_order,
     RGB_CHANNELS,
 };
 use super::reader::{self, DicomReadMetadata, DicomSliceMetadata};
@@ -75,8 +75,9 @@ pub fn is_rgb_dicom_series<P: AsRef<Path>>(path: P) -> Result<bool> {
 /// directory first. The returned buffer holds `depth·rows·cols·3` `f32`
 /// samples in `[depth, rows, cols, 3]` row-major order (channel fastest),
 /// paired with that shape and the resolved series metadata. Only
-/// byte-addressable unsigned interleaved RGB data is accepted; scalar,
-/// palette, YBR, CMYK, planar, and signed color data are rejected.
+/// byte-addressable unsigned RGB data is accepted; native color-by-plane
+/// slices (PlanarConfiguration=1) are interleaved on decode. Scalar, palette,
+/// YBR, CMYK, and signed color data are rejected.
 pub fn load_color_volume_flat_from_path<P: AsRef<Path>>(
     path: P,
 ) -> Result<(Vec<f32>, [usize; 4], DicomReadMetadata)> {
@@ -148,12 +149,13 @@ pub fn decode_color_series(metadata: &DicomReadMetadata) -> Result<(Vec<f32>, [u
     let bounded_volume_capacity =
         consus_io::bounded_capacity(total_samples, std::mem::size_of::<f32>());
     let mut volume = Vec::new();
+    let mut scratch = Vec::new();
 
     for slice in &metadata.slices {
         let frame = if let Some(ref bytes) = slice.part10_bytes {
-            read_rgb_slice_samples_from_bytes(bytes, slice, rows, cols)
+            read_rgb_slice_samples_from_bytes(bytes, slice, rows, cols, &mut scratch)
         } else {
-            read_rgb_slice_samples(slice, rows, cols)
+            read_rgb_slice_samples(slice, rows, cols, &mut scratch)
         }
         .with_context(|| format!("failed to decode DICOM RGB slice {:?}", slice.path))?;
 
@@ -189,6 +191,7 @@ fn read_rgb_slice_samples(
     slice: &DicomSliceMetadata,
     expected_rows: usize,
     expected_cols: usize,
+    scratch: &mut Vec<f32>,
 ) -> Result<Vec<f32>> {
     let obj = parse_file_with::<NativeBackend, _>(&slice.path)
         .with_context(|| format!("failed to open DICOM slice {:?}", slice.path))?;
@@ -196,7 +199,7 @@ fn read_rgb_slice_samples(
     let transfer_syntax = obj.meta().transfer_syntax();
     let ts = TransferSyntaxKind::from_uid(transfer_syntax);
 
-    validate_and_decode_rgb_slice(&obj, slice, ts, expected_rows, expected_cols)
+    validate_and_decode_rgb_slice(&obj, slice, ts, [expected_rows, expected_cols], scratch)
 }
 
 /// Decode RGB pixel samples from in-memory Part-10 bytes (zero-disk path
@@ -206,6 +209,7 @@ fn read_rgb_slice_samples_from_bytes(
     slice: &DicomSliceMetadata,
     expected_rows: usize,
     expected_cols: usize,
+    scratch: &mut Vec<f32>,
 ) -> Result<Vec<f32>> {
     let obj = parse_bytes_with::<NativeBackend>(part10_bytes)
         .with_context(|| format!("failed to parse DICOM bytes for {:?}", slice.path))?;
@@ -213,7 +217,7 @@ fn read_rgb_slice_samples_from_bytes(
     let transfer_syntax = obj.meta().transfer_syntax();
     let ts = TransferSyntaxKind::from_uid(transfer_syntax);
 
-    validate_and_decode_rgb_slice(&obj, slice, ts, expected_rows, expected_cols)
+    validate_and_decode_rgb_slice(&obj, slice, ts, [expected_rows, expected_cols], scratch)
 }
 
 /// Shared RGB validation and pixel-decode logic operating on an already-parsed
@@ -221,13 +225,14 @@ fn read_rgb_slice_samples_from_bytes(
 ///
 /// Both [`read_rgb_slice_samples`] and [`read_rgb_slice_samples_from_bytes`]
 /// delegate to this function after obtaining a `DicomFile` from
-/// their respective parse paths.
+/// their respective parse paths. Native color-by-plane frames are
+/// interleaved through `scratch`.
 fn validate_and_decode_rgb_slice(
     obj: &DicomFile,
     slice: &DicomSliceMetadata,
     ts: TransferSyntaxKind,
-    expected_rows: usize,
-    expected_cols: usize,
+    [expected_rows, expected_cols]: [usize; 2],
+    scratch: &mut Vec<f32>,
 ) -> Result<Vec<f32>> {
     if ts.is_compressed() && !ts.is_codec_supported() {
         bail!(
@@ -278,17 +283,11 @@ fn validate_and_decode_rgb_slice(
         );
     }
 
-    let planar_configuration =
-        read_optional::<u16>(obj, DicomTag::new(0x0028, 0x0006)).unwrap_or(0);
-    // Codec streams decode to interleaved samples whatever the header says
-    // (#1310); only native layouts need PlanarConfiguration=0 here.
-    if planar_configuration != 0 && planar_configuration_describes_layout(&ts) {
-        bail!(
-            "DICOM RGB color volume loader supports only interleaved PlanarConfiguration=0; {:?} declares {}",
-            slice.path,
-            planar_configuration
-        );
-    }
+    let sample_order = rgb_sample_order(
+        read_optional::<u16>(obj, DicomTag::new(0x0028, 0x0006)),
+        &ts,
+    )
+    .with_context(|| format!("DICOM RGB slice {:?}", slice.path))?;
 
     let bits_allocated =
         read_optional::<u16>(obj, DicomTag::new(0x0028, 0x0100)).unwrap_or(slice.bits_allocated);
@@ -333,7 +332,13 @@ fn validate_and_decode_rgb_slice(
     )
     .with_context(|| format!("DICOM backend decode failed for RGB slice {:?}", slice.path))?;
 
-    Ok(decoded.pixels)
+    let pixel_count = rows
+        .checked_mul(cols)
+        .context("DICOM RGB slice pixel count overflow")?;
+    let mut pixels = decoded.pixels;
+    interleave_rgb_frame(sample_order, &mut pixels, pixel_count, scratch)
+        .with_context(|| format!("DICOM RGB slice {:?}", slice.path))?;
+    Ok(pixels)
 }
 
 #[cfg(test)]
