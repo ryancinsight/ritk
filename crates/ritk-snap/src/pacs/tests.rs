@@ -302,10 +302,6 @@ fn test_build_series_query_includes_all_return_keys() {
         !has_key(0x0008, 0x0050),
         "study-level AccessionNumber (0008,0050) must not be a SERIES-level key (#1251)"
     );
-    assert!(
-        has_key(0x0008, 0x0050),
-        "AccessionNumber (0008,0050) return key"
-    );
 }
 
 // ── PacsResponse ────────────────────────────────────────────────────────────

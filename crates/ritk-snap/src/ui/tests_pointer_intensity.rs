@@ -89,7 +89,12 @@ fn test_intensity_at_voxel_boundary_corners() {
 fn test_intensity_at_voxel_rgb_reads_first_channel_of_addressed_voxel() {
     let mut vol = test_volume([1, 2, 2], (0..12).map(|v| v as f32).collect());
     vol.channels = 3;
-    for (voxel, expected) in [([0, 0, 0], 0.0), ([0, 0, 1], 3.0), ([0, 1, 0], 6.0), ([0, 1, 1], 9.0)] {
+    for (voxel, expected) in [
+        ([0, 0, 0], 0.0),
+        ([0, 0, 1], 3.0),
+        ([0, 1, 0], 6.0),
+        ([0, 1, 1], 9.0),
+    ] {
         assert_eq!(intensity_at_voxel(&vol, voxel), expected, "voxel {voxel:?}");
         assert_eq!(
             intensity_at_voxel(&vol, voxel),
