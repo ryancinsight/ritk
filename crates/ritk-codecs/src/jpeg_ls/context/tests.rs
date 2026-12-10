@@ -193,16 +193,16 @@ fn reset_halves_negative_odd_bias_toward_negative_infinity() {
         a: 128,
         b: -5,
         c: 0,
-        n: RESET,
+        n: DEFAULT_RESET,
     };
-    update_context(&mut ctx, 0, 0);
+    update_context(&mut ctx, 0, 0, DEFAULT_RESET);
     assert_eq!((ctx.a, ctx.b, ctx.c, ctx.n), (64, -3, 0, 33));
 }
 
 #[test]
 fn update_context_accumulates_errval() {
     let mut ctx = ContextState::default();
-    update_context(&mut ctx, 3, 0); // NEAR=0
+    update_context(&mut ctx, 3, 0, DEFAULT_RESET); // NEAR=0
     assert_eq!(ctx.a, 3); // |errval| = 3
     assert_eq!(ctx.n, 2); // n increments to 2
 }
@@ -220,7 +220,7 @@ fn update_context_bias_positive_decrements_b() {
     // After errval=0: ctx.b += 0*(2*0+1) = 0, so b stays 5.
     // Then: b > 0 → b -= n (=4) → b = 1 → b.min(0) = 0? No: `b -= n` then `b = b.min(0)`.
     // Hmm, actually: b = b - n = 5 - 5 (n=5 after += 1) → b = 0.
-    update_context(&mut ctx, 0, 0);
+    update_context(&mut ctx, 0, 0, DEFAULT_RESET);
     assert_eq!(ctx.n, 5);
     // b=5, n becomes 5: b -= n → b = 0 → min(0,0) = 0
     assert_eq!(ctx.b, 0);
