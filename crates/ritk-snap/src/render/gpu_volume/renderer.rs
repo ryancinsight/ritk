@@ -303,17 +303,8 @@ impl GpuVolumeRenderer {
             match pending.rx.try_recv() {
                 Ok(Ok(())) => {
                     // GPU finished — read the mapped staging buffer.
-                    let img = {
-                        let cache = self
-                            .mip_cache
-                            .as_ref()
-                            .expect("infallible: validated precondition");
-                        crate::render::read_mapped_rgba(
-                            &cache.staging_buf,
-                            [pending.cols, pending.rows],
-                        )
-                    };
-                    let Some(img) = img else {
+                    let Some(img) = self.mip_cache.as_ref().and_then(GpuFrameCache::read_image)
+                    else {
                         self.mip_cache = None;
                         return GpuRenderResult::Failed;
                     };
@@ -359,12 +350,7 @@ impl GpuVolumeRenderer {
                 colormap,
             )
         };
-        self.mip_pending = Some(PendingReadback {
-            rx,
-            rows,
-            cols,
-            request,
-        });
+        self.mip_pending = Some(PendingReadback { rx, request });
 
         ready_or_pending(self.mip_last.as_ref())
     }
@@ -449,17 +435,8 @@ impl GpuVolumeRenderer {
         if let Some(pending) = self.vr_pending.take() {
             match pending.rx.try_recv() {
                 Ok(Ok(())) => {
-                    let img = {
-                        let cache = self
-                            .vr_cache
-                            .as_ref()
-                            .expect("infallible: validated precondition");
-                        crate::render::read_mapped_rgba(
-                            &cache.staging_buf,
-                            [pending.cols, pending.rows],
-                        )
-                    };
-                    let Some(img) = img else {
+                    let Some(img) = self.vr_cache.as_ref().and_then(GpuFrameCache::read_image)
+                    else {
                         self.vr_cache = None;
                         return GpuRenderResult::Failed;
                     };
@@ -503,12 +480,7 @@ impl GpuVolumeRenderer {
                 alpha_scale,
             )
         };
-        self.vr_pending = Some(PendingReadback {
-            rx,
-            rows,
-            cols,
-            request,
-        });
+        self.vr_pending = Some(PendingReadback { rx, request });
 
         ready_or_pending(self.vr_last.as_ref())
     }

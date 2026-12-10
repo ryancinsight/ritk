@@ -46,6 +46,11 @@ pub(super) struct GpuFrameCache {
 }
 
 impl GpuFrameCache {
+    /// Read the completed staging buffer at the resolution it was allocated for.
+    pub fn read_image(&self) -> Option<egui::ColorImage> {
+        crate::render::read_mapped_rgba(&self.staging_buf, [self.cols, self.rows])
+    }
+
     /// Allocate all four GPU buffers for a `rows × cols` output viewport.
     ///
     /// `bytes_per_pixel` must be 4 (packed u32 RGBA for both MIP and VR passes).
