@@ -186,12 +186,25 @@ fn a_vertex_outside_the_surface_is_rejected() {
     ));
 }
 
+/// A stray value no entry has leaves that vertex unlabelled and keeps the
+/// rest of the annotation, as FreeSurfer and nibabel load it (issue #1217).
 #[test]
-fn a_value_no_entry_has_is_rejected() {
+fn a_value_no_entry_has_reads_as_unlabelled() {
     let mut bytes = version_2_bytes();
     bytes[8..12].copy_from_slice(&0x0012_3456_i32.to_be_bytes()); // first record's value
+    let annotation = SurfaceAnnotation::read(bytes.as_slice()).expect("readable");
+    // Record 0 is vertex 2 (bankssts); the others keep their structures.
+    assert_eq!(annotation.vertex_labels(), &[1, BACKGROUND, BACKGROUND, 0]);
+    assert_eq!(annotation.color_table().entries().len(), 3);
+}
+
+#[test]
+fn strict_reading_rejects_a_value_no_entry_has() {
+    let mut bytes = version_2_bytes();
+    bytes[8..12].copy_from_slice(&0x0012_3456_i32.to_be_bytes()); // first record's value
+    let error = SurfaceAnnotation::read_strict(bytes.as_slice()).unwrap_err();
     assert!(matches!(
-        error_of(&bytes),
+        error,
         FreeSurferError::Malformed {
             field: "vertex record",
             index: 0,
