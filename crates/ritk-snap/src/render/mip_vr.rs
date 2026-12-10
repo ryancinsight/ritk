@@ -265,7 +265,7 @@ pub fn render_vr_axial(
     colormap: NamedColorMap,
     alpha: f32,
 ) -> egui::ColorImage {
-    render_vr_axial_rgba(volume, wl, colormap, alpha).to_color_image()
+    render_vr_axial_rgba(volume, wl, colormap, alpha).to_premultiplied_color_image()
 }
 
 #[cfg(feature = "eframe-shell")]
@@ -277,5 +277,6 @@ pub(crate) fn render_vr_axial_with_scratch(
     colormap: NamedColorMap,
     alpha: f32,
 ) -> egui::ColorImage {
-    render_vr_axial_rgba_with_scratch(scratch, volume, wl, colormap, alpha).to_color_image()
+    render_vr_axial_rgba_with_scratch(scratch, volume, wl, colormap, alpha)
+        .to_premultiplied_color_image()
 }

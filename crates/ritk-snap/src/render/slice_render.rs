@@ -81,6 +81,14 @@ impl RgbaImage {
     pub(crate) fn to_color_image(&self) -> egui::ColorImage {
         egui::ColorImage::from_rgba_unmultiplied(self.size, &self.pixels)
     }
+
+    /// Converts a premultiplied-alpha image (front-to-back volume render
+    /// output) for the legacy eframe host without multiplying colour by
+    /// alpha a second time (#1247).
+    #[cfg(feature = "eframe-shell")]
+    pub(crate) fn to_premultiplied_color_image(&self) -> egui::ColorImage {
+        egui::ColorImage::from_rgba_premultiplied(self.size, &self.pixels)
+    }
 }
 
 /// Renders a single 2-D slice from a [`LoadedVolume`].
