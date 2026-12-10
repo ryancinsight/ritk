@@ -24,6 +24,7 @@ pub(super) mod catalog;
 mod finalize;
 mod geometry;
 mod metadata;
+mod mr;
 mod thresholds;
 
 use finalize::finalize_scanned_series;
@@ -86,7 +87,8 @@ pub fn scan_dicom_files_with_budget(
 /// Scan a directory, a selected DICOM instance, or an explicit DICOMDIR.
 ///
 /// A selected instance determines the SeriesInstanceUID before collecting
-/// matching members from its containing file set. A directory or DICOMDIR
+/// matching members from its containing file set. For classic MR the selected
+/// echo numbers and temporal position also determine membership. A directory or DICOMDIR
 /// containing multiple image series requires explicit member selection.
 ///
 /// # Examples
@@ -175,6 +177,11 @@ fn scan_files(
     let mut accumulator = SeriesScan::default();
     let mut seen = std::collections::HashSet::with_capacity(paths.len());
     let selected_uid = selected.as_ref().map(|instance| instance.uid);
+    let selected_mr = selected
+        .as_ref()
+        .map(|s| mr::MrStack::from_instance(&s.object))
+        .transpose()?
+        .flatten();
     let selected_pet = selected
         .as_ref()
         .filter(|instance| {
@@ -216,6 +223,12 @@ fn scan_files(
             (object, bytes)
         };
         if !is_selected {
+            if let Some(stack) = &selected_mr
+                && (image_series_uid(&object)? != selected_uid
+                    || mr::MrStack::from_instance(&object)?.as_ref() != Some(stack))
+            {
+                continue;
+            }
             match &selected_pet {
                 Some(None) => continue,
                 Some(Some(uid))
