@@ -20,7 +20,7 @@
 //!
 //! ```text
 //! Δcenter = (dx / canvas_width)  × (hist_max − hist_min)   [horizontal shift]
-//! scale   = 1 − dy / canvas_height                          [up = narrow, down = widen]
+//! scale   = exp(dy / canvas_height)                         [up = narrow, down = widen]
 //! new_width = max(1, current_width × scale)
 //! ```
 //!
@@ -89,8 +89,10 @@ pub struct HistogramCanvasGeometry {
 /// # Contract
 ///
 /// - `dx > 0` shifts center toward higher intensity: `Δcenter = (dx/canvas_width) × span`.
-/// - `dy < 0` (upward drag) narrows the window: `scale = 1 − dy/canvas_height > 1`.
-/// - `dy > 0` (downward drag) widens the window: `scale = 1 − dy/canvas_height < 1`.
+/// - `dy < 0` (upward drag) narrows the window: `scale = exp(dy/canvas_height) < 1`.
+/// - `dy > 0` (downward drag) widens the window: `scale = exp(dy/canvas_height) > 1`.
+/// - The scale is multiplicative-symmetric: dragging `+d` then `−d` restores
+///   the original width, and no finite drag drives the scale to zero.
 /// - `new_width ≥ 1.0` always, regardless of how extreme the drag is.
 ///
 /// Returns `(current_center, current_width)` unchanged when `canvas_width ≤ 0`
@@ -116,9 +118,9 @@ pub fn wl_from_histogram_drag(
     let center_delta = (dx / canvas_width) * intensity_span;
     let new_center = current_center + center_delta;
 
-    // Vertical drag: multiplicative width scale
+    // Vertical drag: exponential (reversible) width scale; up narrows.
     let scale = if canvas_height > 0.0 {
-        1.0 - dy / canvas_height
+        (dy / canvas_height).exp()
     } else {
         1.0
     };
