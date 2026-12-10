@@ -277,3 +277,14 @@ fn test_stl_in_memory_ascii_writer() {
     let facet_count = text.matches("endfacet").count();
     assert_eq!(facet_count, 4, "expected 4 facets");
 }
+
+/// Binary STLs with trailing padding are still binary (noted in #1227).
+#[test]
+fn test_stl_binary_with_trailing_padding_is_read_as_binary() {
+    let mesh = tet_stl();
+    let mut buf = Vec::new();
+    write_stl_binary_to_writer(&mut buf, &mesh).expect("binary STL");
+    buf.extend_from_slice(&[0u8; 16]);
+    let loaded = parse_stl(&buf).expect("padded binary STL must decode");
+    assert_eq!(loaded.polygons.len(), 4);
+}
