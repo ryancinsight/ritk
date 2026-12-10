@@ -115,3 +115,28 @@ fn build_dvh_curve_histogram_monotonic_volume_fraction() {
     }
     assert_eq!(curve[0].volume_fraction_ge, 1.0);
 }
+
+/// Regression for #1324: the ROI mean dose must not drift once the running
+/// sum exceeds 2^24. 3M samples alternating 70.0 / 70.5 Gy sum to ~2.1e8,
+/// where a sequential f32 fold rounds each add to a 16 Gy ulp; the exact
+/// mean is 70.25 Gy.
+#[test]
+fn summarize_dose_samples_mean_is_exact_for_large_roi() {
+    let mut samples: Vec<f32> = (0..3_000_000)
+        .map(|i| if i % 2 == 0 { 70.0 } else { 70.5 })
+        .collect();
+    let summary = summarize_dose_samples(&mut samples).expect("non-empty ROI");
+    assert_eq!(summary.mean_dose, 70.25);
+    assert_eq!(summary.min_dose, 70.0);
+    assert_eq!(summary.max_dose, 70.5);
+    assert_eq!(summary.d95, 70.0);
+}
+
+/// D95 rank uses integer arithmetic: floor((n - 1) / 20).
+#[test]
+fn summarize_dose_samples_d95_rank() {
+    let mut samples: Vec<f32> = (0..41).rev().map(|v| v as f32).collect();
+    let summary = summarize_dose_samples(&mut samples).expect("non-empty ROI");
+    assert_eq!(summary.d95, 2.0);
+    assert_eq!(summary.mean_dose, 20.0);
+}
