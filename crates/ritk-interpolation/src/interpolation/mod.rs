@@ -23,6 +23,7 @@ pub use kernel::linear::LinearInterpolator;
 pub use kernel::nearest::NearestNeighborInterpolator;
 pub use kernel::sinc::{
     Lanczos4Interpolator, Lanczos5Interpolator, LanczosInterpolator, SincInterpolator,
+    MAX_LANCZOS_WINDOW,
 };
 pub use kernel::BoundsPolicy;
 pub use shared::OutOfBoundsMode;

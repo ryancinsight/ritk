@@ -102,11 +102,69 @@ pub fn fg_components_26(local: &[bool; 27]) -> usize {
     count
 }
 
+/// Number of 6-connected background components in N₁₈(p) \ {p} that are
+/// 6-adjacent to p (Bertrand & Malandain's T̄₆).
+///
+/// `local` is the 3×3×3 neighbourhood (index `z·9 + y·3 + x`, centre 13),
+/// `true` = foreground. Voxels outside N₁₈ (the 8 corners) and the centre are
+/// ignored. A component counts only if it contains one of the six face
+/// neighbours of p.
+pub(crate) fn bg_components_6_adjacent(local: &[bool; 27]) -> usize {
+    const FACES: [usize; 6] = [4, 10, 12, 14, 16, 22];
+    let in_n18 = |i: usize| -> bool {
+        let (z, y, x) = (i / 9, (i % 9) / 3, i % 3);
+        let manhattan = z.abs_diff(1) + y.abs_diff(1) + x.abs_diff(1);
+        (1..=2).contains(&manhattan)
+    };
+    let mut visited = [false; 27];
+    let mut count = 0usize;
+    for &start in &FACES {
+        if local[start] || visited[start] {
+            continue;
+        }
+        count += 1;
+        let mut stack = [0usize; 27];
+        let mut top = 0usize;
+        stack[top] = start;
+        top += 1;
+        visited[start] = true;
+        while top > 0 {
+            top -= 1;
+            let curr = stack[top];
+            let (cz, cy, cx) = (curr / 9, (curr % 9) / 3, curr % 3);
+            let steps: [(isize, isize, isize); 6] = [
+                (-1, 0, 0),
+                (1, 0, 0),
+                (0, -1, 0),
+                (0, 1, 0),
+                (0, 0, -1),
+                (0, 0, 1),
+            ];
+            for (dz, dy, dx) in steps {
+                let (nz_l, ny_l, nx_l) = (cz as isize + dz, cy as isize + dy, cx as isize + dx);
+                if !(0..3).contains(&nz_l) || !(0..3).contains(&ny_l) || !(0..3).contains(&nx_l) {
+                    continue;
+                }
+                let ni = nz_l as usize * 9 + ny_l as usize * 3 + nx_l as usize;
+                if !in_n18(ni) || local[ni] || visited[ni] {
+                    continue;
+                }
+                visited[ni] = true;
+                stack[top] = ni;
+                top += 1;
+            }
+        }
+    }
+    count
+}
+
 /// Test whether the foreground voxel at (z, y, x) is a simple point
 /// under (26, 6) adjacency.
 ///
-/// Returns `true` iff T₂₆(p) = 1: exactly one 26-connected foreground
-/// component exists in N₂₆(p) \ {p}.
+/// Returns `true` iff T₂₆(p) = 1 **and** T̄₆(p) = 1 (Bertrand & Malandain
+/// 1994): exactly one 26-connected foreground component in N₂₆(p) \ {p}, and
+/// exactly one 6-connected background component of N₁₈(p) \ {p} 6-adjacent
+/// to p. Voxels outside the image are background.
 #[inline]
 fn is_simple_point(
     mask: &[bool],
@@ -140,7 +198,7 @@ fn is_simple_point(
     }
     // Exclude center.
     local[13] = false;
-    fg_components_26(&local) == 1
+    fg_components_26(&local) == 1 && bg_components_6_adjacent(&local) == 1
 }
 
 /// 6-directional sequential thinning for 3-D binary images.
@@ -206,7 +264,7 @@ pub(super) fn sequential_thin(flat: &[f32], nz: usize, ny: usize, nx: usize) -> 
                 if count_26_neighbors(&mask, nz, ny, nx, iz, iy, ix) <= 1 {
                     continue;
                 }
-                // Simple point test: T₂₆ = 1.
+                // Simple point test: T₂₆ = 1 and T̄₆ = 1.
                 if is_simple_point(&mask, nz, ny, nx, iz, iy, ix) {
                     mask[idx] = false;
                     any_removed = true;

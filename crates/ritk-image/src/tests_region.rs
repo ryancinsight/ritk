@@ -9,6 +9,7 @@
 )]
 
 use coeus_core::SequentialBackend;
+use coeus_tensor::Tensor;
 use ritk_spatial::{Direction, Point, Spacing};
 
 use crate::region::RowWalker;
@@ -118,7 +119,7 @@ fn subregion_rejects_out_of_range_bounds() {
 fn subregion_shifts_origin_by_direction_times_spacing() {
     // Non-identity direction and anisotropic spacing, so a forgotten direction
     // term or a swapped axis order changes the expected numbers.
-    // Row-major shape axis d maps to spatial axis D-1-d.
+    // Shape axis d is spatial axis d (spacing and direction are axis-major).
     let direction = Direction::from_rows([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]);
     let image: Image<f32, B, 3> = make_image_with(
         (0..24).map(|v| v as f32).collect(),
@@ -129,19 +130,19 @@ fn subregion_shifts_origin_by_direction_times_spacing() {
     );
 
     let region = image.region().unwrap();
-    // Start at row-major [1, 2, 3] => spatial start (innermost-first) [3, 2, 1].
+    // Start at row-major [1, 2, 3]; spatial start is the same axis-major [1, 2, 3].
     let sub = region.subregion([(1, 2), (2, 3), (3, 4)]).unwrap();
 
     // origin'[row] = origin[row] + Σ_axis direction[(row,axis)] * spacing[axis] * start[axis]
-    // start = [3, 2, 1], spacing = [0.5, 1.25, 2.0]
-    //   scaled = [1.5, 2.5, 2.0]
-    //   row 0: 10 + (0*1.5 + -1*2.5 + 0*2.0) =  7.5
-    //   row 1: 20 + (1*1.5 +  0*2.5 + 0*2.0) = 21.5
-    //   row 2: 30 + (0*1.5 +  0*2.5 + 1*2.0) = 32.0
+    // start = [1, 2, 3], spacing = [0.5, 1.25, 2.0]
+    //   scaled = [0.5, 2.5, 6.0]
+    //   row 0: 10 + (0*0.5 + -1*2.5 + 0*6.0) =  7.5
+    //   row 1: 20 + (1*0.5 +  0*2.5 + 0*6.0) = 20.5
+    //   row 2: 30 + (0*0.5 +  0*2.5 + 1*6.0) = 36.0
     let origin = sub.origin();
     assert!((origin[0] - 7.5).abs() < 1e-12, "got {}", origin[0]);
-    assert!((origin[1] - 21.5).abs() < 1e-12, "got {}", origin[1]);
-    assert!((origin[2] - 32.0).abs() < 1e-12, "got {}", origin[2]);
+    assert!((origin[1] - 20.5).abs() < 1e-12, "got {}", origin[1]);
+    assert!((origin[2] - 36.0).abs() < 1e-12, "got {}", origin[2]);
 
     // Spacing and direction are inherited unchanged.
     assert_eq!(sub.spacing().to_array(), [0.5, 1.25, 2.0]);
@@ -165,14 +166,29 @@ fn subregion_origin_agrees_with_the_canonical_forward_transform() {
     let region = image.region().unwrap();
     let sub = region.subregion([(1, 2), (2, 3), (3, 4)]).unwrap();
 
-    // The canonical transform takes an innermost-first continuous index.
-    let expected = image.continuous_index_to_physical_point(&Point::new([3.0, 2.0, 1.0]));
+    // The single-point transform takes an axis-major continuous index (the
+    // same order as `shape`), so the first voxel is tensor index [1, 2, 3].
+    let expected = image.continuous_index_to_physical_point(&Point::new([1.0, 2.0, 3.0]));
     for row in 0..3 {
         assert!(
             (sub.origin()[row] - expected[row]).abs() < 1e-12,
             "axis {row}: region origin {} vs transform {}",
             sub.origin()[row],
             expected[row]
+        );
+    }
+
+    // Third route (#1175): the batch map takes innermost-first index columns,
+    // so tensor voxel [1, 2, 3] is the batch row [3, 2, 1].
+    let batch = Tensor::<f32, B>::from_slice([1, 3], &[3.0, 2.0, 1.0]).unwrap();
+    let world = image.index_to_world_native(&batch).unwrap();
+    let world = world.as_slice();
+    for row in 0..3 {
+        assert!(
+            (sub.origin()[row] - f64::from(world[row])).abs() < 1e-5,
+            "axis {row}: region origin {} vs batch transform {}",
+            sub.origin()[row],
+            world[row]
         );
     }
 }

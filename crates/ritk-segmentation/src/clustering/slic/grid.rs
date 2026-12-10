@@ -8,12 +8,79 @@ pub struct Center {
     pub pos: Vec<f32>,
 }
 
-/// Initialize K cluster centers on a regular grid, perturbed to the
-/// lowest-gradient voxel in a 3^ndim neighbourhood.
+/// Number of grid positions `step/2 + n·step < extent` on one axis (at least
+/// one: [`generate_grid_points`] falls back to the midpoint).
+fn axis_count(extent: usize, step: usize) -> usize {
+    let step = step.max(1);
+    let half = step / 2;
+    if half < extent {
+        (extent - 1 - half) / step + 1
+    } else {
+        1
+    }
+}
+
+/// Total number of grid points produced by `steps`.
+fn grid_count(shape: &[usize], steps: &[usize]) -> usize {
+    shape
+        .iter()
+        .zip(steps)
+        .map(|(&extent, &step)| axis_count(extent, step))
+        .product()
+}
+
+/// Adjust the per-axis grid steps so the seed grid has at most `k` points
+/// while staying as close to `k` as the axes allow (#1194).
 ///
-/// If the initial grid produces fewer than k points, step sizes are
-/// adaptively reduced along the most compressible axis until at least
-/// k centers are generated (or no further reduction is possible).
+/// A floor-rounded step usually yields more than `k` points; truncating that
+/// list in raster order would drop whole trailing planes of seeds. Instead the
+/// step of the axis with the most points is enlarged until the grid fits, so
+/// the seeds still span the whole image. If the grid then has fewer than `k`
+/// points, the largest step is reduced while the count stays `≤ k`.
+pub fn fit_steps(shape: &[usize], steps: &[usize], k: usize) -> Vec<usize> {
+    let mut steps: Vec<usize> = steps.iter().map(|&s| s.max(1)).collect();
+    let k = k.max(1);
+    // Grow: coarsen the most-populated axis until the grid fits in k.
+    while grid_count(shape, &steps) > k {
+        let Some(axis) = (0..shape.len())
+            .filter(|&d| axis_count(shape[d], steps[d]) > 1)
+            .max_by_key(|&d| (axis_count(shape[d], steps[d]), std::cmp::Reverse(d)))
+        else {
+            break;
+        };
+        let before = axis_count(shape[axis], steps[axis]);
+        while axis_count(shape[axis], steps[axis]) == before {
+            steps[axis] += 1;
+        }
+    }
+    // Shrink: refine the coarsest axis while the grid still fits in k.
+    while grid_count(shape, &steps) < k {
+        let mut candidates: Vec<usize> = (0..shape.len())
+            .filter(|&d| steps[d] > 1 && shape[d] > steps[d])
+            .collect();
+        candidates.sort_by_key(|&d| (std::cmp::Reverse(steps[d]), d));
+        let mut refined = false;
+        for d in candidates {
+            let mut trial = steps.clone();
+            trial[d] -= 1;
+            if grid_count(shape, &trial) <= k {
+                steps = trial;
+                refined = true;
+                break;
+            }
+        }
+        if !refined {
+            break;
+        }
+    }
+    steps
+}
+
+/// Initialize cluster centers on the regular grid given by `steps`, each
+/// perturbed to the lowest-gradient voxel in a 3^ndim neighbourhood.
+///
+/// `steps` should come from [`fit_steps`], so the grid has at most `k`
+/// points and covers the whole image.
 ///
 /// # Panics
 /// Panics if `ndim` is not in {2, 3}.
@@ -54,24 +121,10 @@ fn init_centers_impl<const D: usize>(
     let mut grid_points: Vec<[usize; D]> = Vec::with_capacity(k);
     let mut current = [0usize; D];
     generate_grid_points(shape_arr, steps_arr, &mut grid_points, &mut current, 0);
-
-    // If the grid produced fewer than k points, try reducing step sizes
-    // to generate more positions.
-    let mut adjusted_steps = steps_arr;
-    while grid_points.len() < k {
-        // Find the axis with the largest step that still has room for more points.
-        let best_axis = (0..D)
-            .filter(|&d| adjusted_steps[d] > 1 && shape_arr[d] > adjusted_steps[d])
-            .max_by_key(|&d| adjusted_steps[d]);
-        match best_axis {
-            Some(d) => {
-                adjusted_steps[d] = (adjusted_steps[d] - 1).max(1);
-                grid_points.clear();
-                generate_grid_points(shape_arr, adjusted_steps, &mut grid_points, &mut current, 0);
-            }
-            None => break,
-        }
-    }
+    debug_assert!(
+        grid_points.len() <= k.max(1),
+        "fit_steps keeps the seed grid within k points"
+    );
 
     let mut centers = Vec::with_capacity(k.min(grid_points.len()));
     for coords in grid_points.iter().take(k) {

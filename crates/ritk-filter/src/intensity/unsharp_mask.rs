@@ -1,54 +1,63 @@
-//! Unsharp mask filter (ITK `UnsharpMaskingImageFilter` / ImageJ "Unsharp Mask" parity).
+//! Unsharp mask filter (ITK `UnsharpMaskImageFilter` / ImageJ "Unsharp Mask" parity).
 //!
 //! # Mathematical Specification
 //!
 //! Given input I and blurred image B = G_σ ∗ I (Gaussian convolution):
 //!
 //! ```text
-//! mask(p)  = I(p) ∗™ B(p)
-//! output(p) = I(p)                                          if |mask(p)| < Ï—ž
-//! output(p) = I(p) + a · (|mask(p)| ∗™ Ï—ž) · sign(mask(p))  if |mask(p)| â—°¥ Ï—ž
+//! mask(p)   = I(p) − B(p)
+//! output(p) = I(p)                                          if |mask(p)| < τ
+//! output(p) = I(p) + a · (|mask(p)| − τ) · sign(mask(p))    if |mask(p)| ≥ τ
 //! ```
 //!
 //! where:
 //! - σ is the spatial Gaussian standard deviation (per dimension, physical units)
 //! - a (`amount`) is the sharpening strength in [0, ∞)
-//! - Ï—ž (`threshold`) is the minimum absolute mask value required to trigger sharpening
-//! - Output is optionally clamped to `[min(I), max(I)]`
+//! - τ (`threshold`) is the minimum absolute mask value required to trigger sharpening
+//! - Output is optionally clamped to `[min(I), max(I)]` ([`ClampPolicy::ClampToInputRange`])
 //!
 //! # Equivalence to ITK
 //!
-//! ITK `UnsharpMaskingImageFilter` uses the same formula with identical parameter
+//! ITK `UnsharpMaskImageFilter` uses the same formula with identical parameter
 //! semantics:
-//! - `Sigmas` â— —™ `sigmas` (per-dimension σ; single value is broadcast)
-//! - `Amount` â— —™ `amount` (default 0.5)
-//! - `Threshold` â— —™ `threshold` (default 0.0)
-//! - `Clamp` â— —™ `clamp` (default true)
+//! - `Sigmas` ↔ `sigmas` (per-dimension σ; single value is broadcast)
+//! - `Amount` ↔ `amount` (default 0.5)
+//! - `Threshold` ↔ `threshold` (default 0.0)
+//! - `Clamp` (default on) ↔ `clamp` (default [`ClampPolicy::NoClamp`])
+//!
+//! ITK's `Clamp` restricts the output to the range of the **output pixel
+//! type** (`NumericTraits<OutputPixel>::NonpositiveMin()` … `max()` in
+//! `UnsharpMaskingFunctor`), not to the input intensity range. For the `f32`
+//! output used here that range is `±FLT_MAX`, so ITK's default clamp keeps the
+//! edge overshoot and undershoot; [`ClampPolicy::NoClamp`] reproduces it (the
+//! two differ only if `I + a·mask` overflows to `±∞`).
+//! [`ClampPolicy::ClampToInputRange`] is an opt-in that removes the overshoot.
 //!
 //! # ImageJ "Unsharp Mask"
 //!
-//! ImageJ uses the special case Ï—ž = 0, a ∈ (0, 1], with Gaussian radius in pixels.
+//! ImageJ uses the special case τ = 0, a ∈ (0, 1], with Gaussian radius in pixels.
 //! Equivalent: set `threshold = 0.0`, `sigmas` to the ImageJ radius (1 pixel = 1mm if
 //! `use_image_spacing = false`), and `amount` to the ImageJ mask weight p where
-//! `amount = p / (1 ∗™ p)` (ImageJ sharpens as `I + p·mask / (1∗™p)` but the conventions
-//! differ; for direct equivalence set `amount = p` and disable clamping).
+//! `amount = p / (1 − p)` (ImageJ sharpens as `(I − p·B) / (1 − p)`), and use
+//! [`ClampPolicy::ClampToInputRange`] to mimic its clipping.
 //!
 //! # Precision
 //!
 //! All arithmetic is performed in `f32` matching the `Image<f32, B,3>` storage type.
 //! The intermediate Gaussian blur uses the recursive (Deriche) Gaussian
-//! (`smoothing_recursive_gaussian`) ‗ the smoother ITK/SimpleITK `UnsharpMask`
+//! (`smoothing_recursive_gaussian`) — the smoother ITK/SimpleITK `UnsharpMask`
 //! uses (`SmoothingRecursiveGaussian`), float-exact to it.
 //!
 //! # Complexity
 //!
-//! O(N · r) per dimension where r = âŒË†3σ/h⌗° (kernel radius in pixels, h = voxel size).
+//! O(N) per dimension: the recursive Gaussian costs a constant number of
+//! operations per voxel, independent of σ.
 //!
 //! # References
 //!
 //! - Crane, R. (1997). A simplified approach to image processing. Ch. 6: Unsharp Masking.
 //! - Maini, R., & Aggarwal, H. (2010). A comprehensive review of image enhancement techniques.
-//!   *Journal of Computing, 2*(3), 8‗œ13.
+//!   *Journal of Computing, 2*(3), 8–13.
 //! - ITK Software Guide 4th Ed., §6.5.2 UnsharpMaskingImageFilter.
 
 use crate::edge::GaussianSigma;
@@ -61,8 +70,11 @@ use serde::{Deserialize, Serialize};
 
 /// Whether to clamp the unsharp mask output to the input intensity range.
 ///
-/// - `NoClamp`: output may exceed `[min(I), max(I)]`.
-/// - `ClampToInputRange`: output is restricted to `[min(I), max(I)]` (ITK default).
+/// - `NoClamp` (default): output may exceed `[min(I), max(I)]`. This matches
+///   ITK/SimpleITK `UnsharpMask` with its default `Clamp = on`, which for an
+///   `f32` output only clamps to `±FLT_MAX`.
+/// - `ClampToInputRange`: output is restricted to `[min(I), max(I)]`
+///   (ImageJ-style opt-in; not an ITK mode).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum ClampPolicy {
     /// Do not clamp; sharpening can produce values outside the input range.
@@ -75,19 +87,20 @@ pub enum ClampPolicy {
 /// Unsharp mask sharpening filter for 3-D volumes.
 ///
 /// Sharpens edges and fine detail by adding back a scaled, thresholded version
-/// of the high-frequency component `I ∗™ G_σ∗I` to the original image.
+/// of the high-frequency component `I − G_σ∗I` to the original image.
 ///
 /// # Default parameters
-/// - `sigmas = [1.0]` ‗ isotropic σ = 1.0 physical unit (mm)
-/// - `amount = 0.5` ‗ ITK default sharpening strength
-/// - `threshold = 0.0` ‗ no minimum edge contrast requirement
-/// - `clamp = true` ‗ ITK default: clamp output to input intensity range
+/// - `sigmas = [1.0]` — isotropic σ = 1.0 physical unit (mm)
+/// - `amount = 0.5` — ITK default sharpening strength
+/// - `threshold = 0.0` — no minimum edge contrast requirement
+/// - `clamp = NoClamp` — ITK/SimpleITK default result for `f32` output
+///   (ITK's `Clamp = on` clamps to the output-type range `±FLT_MAX`)
 ///
 /// # Invariants
-/// - `amount = 0` â— —™ output identical to input (no sharpening applied)
-/// - uniform input â— —™ output identical to input (mask = 0 everywhere)
-/// - `threshold > max(|mask|)` â— —™ output identical to input
-/// - `clamp = true` â— —™ `output(p) ∈ [min(I), max(I)]` for all p
+/// - `amount = 0` ⟹ output identical to input (no sharpening applied)
+/// - uniform input ⟹ output identical to input (mask = 0 everywhere)
+/// - `threshold > max(|mask|)` ⟹ output identical to input
+/// - `clamp = ClampToInputRange` ⟹ `output(p) ∈ [min(I), max(I)]` for all p
 pub struct UnsharpMaskFilter {
     /// Per-dimension Gaussian sigma in physical units (mm).
     /// A single-element `Vec` is broadcast to all dimensions.
@@ -96,7 +109,8 @@ pub struct UnsharpMaskFilter {
     pub amount: f64,
     /// Minimum absolute mask value to trigger sharpening. ITK default: 0.0.
     pub threshold: f64,
-    /// Clamp policy for the output. ITK default: `ClampToInputRange`.
+    /// Clamp policy for the output. Default: `NoClamp` (ITK-equivalent for
+    /// `f32` output; see [`ClampPolicy`]).
     pub clamp: ClampPolicy,
 }
 
@@ -106,7 +120,7 @@ impl Default for UnsharpMaskFilter {
             sigmas: vec![GaussianSigma::new_unchecked(1.0)],
             amount: 0.5,
             threshold: 0.0,
-            clamp: ClampPolicy::ClampToInputRange,
+            clamp: ClampPolicy::NoClamp,
         }
     }
 }
@@ -115,10 +129,11 @@ impl UnsharpMaskFilter {
     /// Construct an unsharp mask filter.
     ///
     /// # Arguments
-    /// * `sigmas`    ‗ per-dimension Gaussian sigma in physical units; broadcast if length 1.
-    /// * `amount`    ‗ sharpening strength (ITK default 0.5).
-    /// * `threshold` ‗ minimum |mask| to trigger sharpening (ITK default 0.0).
-    /// * `clamp` ‗ clamp output to input range (ITK default `ClampToInputRange`).
+    /// * `sigmas`    — per-dimension Gaussian sigma in physical units; broadcast if length 1.
+    /// * `amount`    — sharpening strength (ITK default 0.5).
+    /// * `threshold` — minimum |mask| to trigger sharpening (ITK default 0.0).
+    /// * `clamp`     — output clamp policy; `NoClamp` reproduces ITK's default,
+    ///   `ClampToInputRange` clips to `[min(I), max(I)]`.
     pub fn new(
         sigmas: Vec<GaussianSigma>,
         amount: f64,
@@ -142,10 +157,10 @@ impl UnsharpMaskFilter {
     /// Apply the unsharp mask filter to a 3-D image.
     ///
     /// # Algorithm
-    /// 1. Compute `B = DiscreteGaussianFilter(variance = σ²) · I`.
-    /// 2. Compute per-voxel mask `m = I ∗™ B`.
-    /// 3. Apply `output(p) = I(p) + amount · max(0, |m(p)| ∗™ threshold) · sign(m(p))`.
-    /// 4. If `clamp`, restrict each output voxel to `[min(I), max(I)]`.
+    /// 1. Compute `B = SmoothingRecursiveGaussian(σ) · I`.
+    /// 2. Compute per-voxel mask `m = I − B`.
+    /// 3. Apply `output(p) = I(p) + amount · max(0, |m(p)| − threshold) · sign(m(p))`.
+    /// 4. If `clamp = ClampToInputRange`, restrict each output voxel to `[min(I), max(I)]`.
     ///
     /// # Errors
     /// Returns `Err` if tensor data cannot be extracted as `f32`.

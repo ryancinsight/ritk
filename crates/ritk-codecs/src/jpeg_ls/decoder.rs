@@ -47,10 +47,14 @@ pub(crate) struct JpegLsDecoder {
     pub(crate) interleave_mode: InterleaveMode,
     /// Point transform byte from the SOS header. DICOM lossless frames require zero.
     pub(crate) point_transform: u8,
-    /// LSE-specified thresholds; zero values mean ISO defaults.
+    /// LSE-specified thresholds; each zero value means its ISO default.
     pub(crate) t1: i32,
     pub(crate) t2: i32,
     pub(crate) t3: i32,
+    /// LSE-specified MAXVAL; zero means the default `2^P − 1`.
+    pub(crate) maxval: i32,
+    /// LSE-specified RESET; zero means the default 64.
+    pub(crate) reset: u32,
 }
 
 impl JpegLsDecoder {
@@ -67,6 +71,8 @@ impl JpegLsDecoder {
             t1: 0,
             t2: 0,
             t3: 0,
+            maxval: 0,
+            reset: 0,
         }
     }
 
@@ -127,6 +133,8 @@ impl JpegLsDecoder {
             t1: self.t1,
             t2: self.t2,
             t3: self.t3,
+            maxval: self.maxval,
+            reset: self.reset,
         };
 
         let mut reader = BitReader::new(data);

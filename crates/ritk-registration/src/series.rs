@@ -110,12 +110,18 @@ impl Default for SeriesRegistrationConfig {
 pub struct VolumeAlignment {
     /// Acquisition index of this volume.
     pub index: usize,
-    /// Fitted transform mapping this volume onto the reference.
+    /// Fitted transform, a **reference → volume pull** map in voxel-index
+    /// `[x, y, z]` coordinates: resampling this volume at `transform · x`
+    /// reproduces the reference at `x`.
     pub transform: AffineTransform,
-    /// Proper rotation carried by [`Self::transform`], scale and shear removed.
+    /// Proper rotation that carries direction-valued data of this volume into
+    /// the reference frame (scale and shear removed).
     ///
-    /// Row-major. Apply this to any direction-valued data attached to the
-    /// volume; do not use the transform's linear part directly.
+    /// Row-major. This is the transpose of [`rotation_of`]`(transform)`,
+    /// because `transform` maps reference points into this volume; see
+    /// [`reorientation_rotation`]. Apply it as `g' = R·g`, for example via a
+    /// per-volume gradient reorientation; do not use the transform's linear
+    /// part directly.
     pub rotation: [[f64; 3]; 3],
     /// Similarity metrics for this volume's fit.
     ///
@@ -209,7 +215,10 @@ pub fn register_series(
                 )?,
             };
 
-            let rotation = rotation_of(&result.transform).map_err(|error| {
+            // The engine fits a reference -> volume pull map, so directions seen
+            // in this volume reach the reference through its inverse rotation
+            // (#1208).
+            let rotation = reorientation_rotation(&result.transform).map_err(|error| {
                 RegistrationError::InvalidInput(format!(
                     "volume {index} produced a transform with no extractable rotation: {error}"
                 ))
@@ -253,6 +262,28 @@ pub fn rotation_of(
         [matrix[8], matrix[9], matrix[10]],
     ];
     rotation_from_linear(linear)
+}
+
+/// The rotation that reorients direction data of a volume into the reference
+/// frame, given the volume's fitted **reference → volume pull** transform.
+///
+/// The registration engine fits `T` so that `volume[T·x] ≈ reference[x]`; for
+/// subject motion `I_vol(y) = I_ref(L⁻¹y)` its optimum has rotation `L`. A
+/// gradient `g` applied during the volume therefore probes the reference
+/// direction `L⁻¹g = Lᵀg`, so this returns `rotation_of(T)ᵀ`. Applying
+/// `rotation_of(T)` itself rotated gradients the wrong way, `2θ` from the truth
+/// for a θ-degree motion (#1208).
+///
+/// # Errors
+///
+/// Propagates [`RotationExtractionError`] like [`rotation_of`].
+pub fn reorientation_rotation(
+    transform: &AffineTransform,
+) -> std::result::Result<[[f64; 3]; 3], RotationExtractionError> {
+    let rotation = rotation_of(transform)?;
+    Ok(std::array::from_fn(|row| {
+        std::array::from_fn(|column| rotation[column][row])
+    }))
 }
 
 #[cfg(test)]

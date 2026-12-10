@@ -118,3 +118,36 @@ fn test_element_type_properties() {
     assert_eq!(OnnxElementType::Int64.element_size(), 8);
     assert_eq!(OnnxElementType::Float16.element_size(), 2);
 }
+
+/// Regression for #1243: an empty output name is an omitted optional output
+/// (ONNX IR) and must not be counted as a duplicate when several nodes omit one.
+#[test]
+fn test_graph_validation_allows_omitted_optional_outputs() {
+    let mut graph = OnnxGraph::new("dropouts".to_string());
+    graph.inputs.push(OnnxValue::new(
+        "x".to_string(),
+        OnnxElementType::Float,
+        vec![1, 4],
+    ));
+    let mut d1 = OnnxNode::new("d1".to_string(), "Dropout".to_string());
+    d1.inputs = vec!["x".to_string()];
+    d1.outputs = vec!["a".to_string(), String::new()];
+    let mut d2 = OnnxNode::new("d2".to_string(), "Dropout".to_string());
+    d2.inputs = vec!["a".to_string()];
+    d2.outputs = vec!["y".to_string(), String::new()];
+    graph.nodes.push(d1);
+    graph.nodes.push(d2);
+    graph.outputs.push(OnnxValue::new(
+        "y".to_string(),
+        OnnxElementType::Float,
+        vec![1, 4],
+    ));
+    assert_eq!(graph.validate(), Ok(()));
+
+    // A genuine duplicate is still rejected.
+    let mut d3 = OnnxNode::new("d3".to_string(), "Dropout".to_string());
+    d3.inputs = vec!["x".to_string()];
+    d3.outputs = vec!["y".to_string()];
+    graph.nodes.push(d3);
+    assert!(graph.validate().is_err());
+}

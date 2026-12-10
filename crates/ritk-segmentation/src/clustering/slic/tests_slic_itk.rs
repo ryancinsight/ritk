@@ -192,42 +192,96 @@ fn f(a: &[i32]) -> Vec<f32> {
 #[test]
 fn core_2d_matches_sitk() {
     assert_eq!(
-        slic_itk_impl(&f(&IMG2D), &[12, 12], &[4, 4], 10.0, 10, false, false),
+        slic_itk_impl(
+            &f(&IMG2D),
+            &[12, 12],
+            &[4, 4],
+            &[1.0; 2],
+            10.0,
+            10,
+            false,
+            false
+        ),
         f(&CORE2D)
     );
 }
 #[test]
 fn full_2d_matches_sitk() {
     assert_eq!(
-        slic_itk_impl(&f(&IMG2D), &[12, 12], &[4, 4], 10.0, 10, true, true),
+        slic_itk_impl(
+            &f(&IMG2D),
+            &[12, 12],
+            &[4, 4],
+            &[1.0; 2],
+            10.0,
+            10,
+            true,
+            true
+        ),
         f(&FULL2D)
     );
 }
 #[test]
 fn core_3d_matches_sitk() {
     assert_eq!(
-        slic_itk_impl(&f(&IMG3D), &[6, 9, 9], &[3, 3, 3], 10.0, 5, false, false),
+        slic_itk_impl(
+            &f(&IMG3D),
+            &[6, 9, 9],
+            &[3, 3, 3],
+            &[1.0; 3],
+            10.0,
+            5,
+            false,
+            false
+        ),
         f(&CORE3D)
     );
 }
 #[test]
 fn full_3d_matches_sitk() {
     assert_eq!(
-        slic_itk_impl(&f(&IMG3D), &[6, 9, 9], &[3, 3, 3], 10.0, 5, true, true),
+        slic_itk_impl(
+            &f(&IMG3D),
+            &[6, 9, 9],
+            &[3, 3, 3],
+            &[1.0; 3],
+            10.0,
+            5,
+            true,
+            true
+        ),
         f(&FULL3D)
     );
 }
 #[test]
 fn core_3d_non_even_matches_sitk() {
     assert_eq!(
-        slic_itk_impl(&f(&IMGNE), &[6, 8, 8], &[3, 3, 3], 10.0, 5, false, false),
+        slic_itk_impl(
+            &f(&IMGNE),
+            &[6, 8, 8],
+            &[3, 3, 3],
+            &[1.0; 3],
+            10.0,
+            5,
+            false,
+            false
+        ),
         f(&CORENE)
     );
 }
 #[test]
 fn full_3d_non_even_matches_sitk() {
     assert_eq!(
-        slic_itk_impl(&f(&IMGNE), &[6, 8, 8], &[3, 3, 3], 10.0, 5, true, true),
+        slic_itk_impl(
+            &f(&IMGNE),
+            &[6, 8, 8],
+            &[3, 3, 3],
+            &[1.0; 3],
+            10.0,
+            5,
+            true,
+            true
+        ),
         f(&FULLNE)
     );
 }
@@ -240,7 +294,9 @@ fn filter_native_legacy_and_sitk_outputs_are_exact() {
         values,
         [1, 12, 12],
         Point::new([2.0, 3.0, 5.0]),
-        Spacing::new([0.5, 1.0, 2.0]),
+        // Isotropic in-plane spacing: the perturbation gradient is rescaled
+        // uniformly, so labels match the unit-spacing sitk fixture.
+        Spacing::new([0.5, 2.0, 2.0]),
         Direction::identity(),
         &SequentialBackend,
     )
@@ -273,7 +329,7 @@ fn filter_native_legacy_and_sitk_outputs_are_exact() {
             .expect("invariant: contiguous host storage")
     );
     assert_eq!(*native_output.origin(), Point::new([2.0, 3.0, 5.0]));
-    assert_eq!(*native_output.spacing(), Spacing::new([0.5, 1.0, 2.0]));
+    assert_eq!(*native_output.spacing(), Spacing::new([0.5, 2.0, 2.0]));
     assert_eq!(*native_output.direction(), Direction::identity());
 }
 
@@ -385,6 +441,7 @@ fn itk_slic_policies_and_accessors_route_exactly() {
             &values,
             &[12, 12],
             &[4, 4],
+            &[1.0; 2],
             10.0,
             10,
             perturbation == InitializationPerturbation::Enabled,
