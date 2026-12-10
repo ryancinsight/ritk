@@ -857,3 +857,5 @@ fn perp_basis(e: [f64; 3]) -> ([f64; 3], [f64; 3]) {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_mean_kurtosis;
