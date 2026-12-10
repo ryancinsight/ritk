@@ -391,7 +391,7 @@ fn resampling_distinguishes_interpolated_planes_from_copied_edges() {
         .in_scope(|| ([2.0, 5.0, 9.0], [0.0, 0.75, 1.75], Vec::new()));
     let data = tracing::info_span!("act").in_scope(|| {
         resample_frames_with_provenance(&frames, 1, &positions, 1.0, |source| {
-            provenance.push(source);
+            provenance.push(source.provenance());
         })
     });
     let _assert = tracing::info_span!("assert").entered();

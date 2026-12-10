@@ -92,7 +92,7 @@ pub use dispatch::{
 pub use format::dicom::{
     load_enhanced_pet_volumes, load_enhanced_pet_volumes_from_bytes,
     load_enhanced_pet_volumes_from_instances, EnhancedPetCoordinate, EnhancedPetDimension,
-    EnhancedPetSelection, EnhancedPetVolume, SliceProvenance, SliceSpacingError,
+    EnhancedPetSelection, EnhancedPetVolume, SliceProvenance, SliceSource, SliceSpacingError,
 };
 
 /// Exact source value for a native DICOM scalar pixel.

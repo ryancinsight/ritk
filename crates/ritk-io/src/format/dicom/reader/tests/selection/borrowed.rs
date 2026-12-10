@@ -41,6 +41,13 @@ fn borrowed_reconstruction_matches_owned_uniform_and_interpolated_samples() -> R
             assert_eq!(borrowing.spacing.to_array(), [spacing, 0.5, 0.5]);
             assert_eq!(borrowing.origin.to_array(), [10.0, 20.0, 2.0]);
             assert_eq!(borrowing.resampled_slice_grid, resampled);
+            use crate::SliceSource::{Acquired, Interpolated};
+            let expected = resampled.then_some(vec![
+                Acquired(0),
+                Interpolated { lower: 1, upper: 2 },
+                Acquired(2),
+            ]);
+            assert_eq!(borrowing.metadata.slice_sources, expected);
             assert_eq!(borrowing.direction, owning.direction);
             assert_eq!(borrowing.metadata, owning.metadata);
             assert!(borrowing

@@ -194,4 +194,4 @@ pub(in crate::format::dicom) fn analyze_slice_spacing(
 pub(in crate::format::dicom) use super::resampling::{
     resample_frames_linear, resample_frames_with_provenance, resampled_frame_count,
 };
-pub use super::resampling::SliceProvenance;
+pub use super::resampling::{SliceProvenance, SliceSource};

@@ -63,6 +63,7 @@ fn test_scan_metadata_round_trip_transfer_syntax() {
         preservation: crate::format::dicom::DicomPreservationSet::new(),
         patient_weight_kg: None,
         enhanced_pet_suv: None,
+        slice_sources: None,
         enhanced_pet_selection: None,
         classic_pet_calibration: None,
         pet_pixels_in_bq_per_ml: false,

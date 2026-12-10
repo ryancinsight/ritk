@@ -11,7 +11,7 @@ use ritk_dicom::{ParseBudget, TransferSyntaxKind};
 use ritk_spatial::{Direction, Point, Spacing};
 
 use super::geometry::{
-    analyze_slice_spacing, dot, first_orientation_mismatch, resample_frames_linear,
+    analyze_slice_spacing, dot, first_orientation_mismatch, resample_frames_with_provenance,
     resampled_frame_count, slice_normal_from_iop, SliceCoverage, SpacingUniformity,
 };
 use super::pixel::{read_slice_pixels, read_slice_pixels_from_bytes};
@@ -209,6 +209,7 @@ fn reconstruct(
     budget
         .checked_decoded_bytes(peak_workspace)
         .context("DICOM peak decoded workspace exceeds budget")?;
+    let mut slice_sources = None;
     let (volume, final_depth) = if needs_resample {
         // Irregular z-spacing: decode every slice into one contiguous,
         // fixed-stride buffer (never a per-slice `Vec<f32>`) and resample
@@ -223,7 +224,15 @@ fn reconstruct(
         let positions = resample_positions.as_ref().ok_or_else(|| {
             anyhow!("resample positions missing despite resample-required series")
         })?;
-        let volume = resample_frames_linear(&decoded, frame_len, positions, final_spacing_z);
+        let mut sources = Vec::with_capacity(target_depth);
+        let volume = resample_frames_with_provenance(
+            &decoded,
+            frame_len,
+            positions,
+            final_spacing_z,
+            |source| sources.push(source),
+        );
+        slice_sources = Some(sources);
         debug_assert_eq!(volume.len(), volume_len);
         (volume, target_depth)
     } else {
@@ -241,17 +250,15 @@ fn reconstruct(
     };
 
     let mut metadata = match source {
-        Cow::Borrowed(metadata) => metadata.clone_for_reconstruction(!needs_resample),
+        Cow::Borrowed(metadata) => metadata.clone_without_part10_bytes(),
         Cow::Owned(mut metadata) => {
             for slice in &mut metadata.slices {
                 slice.part10_bytes = None;
-                if needs_resample {
-                    slice.exact_pixels = None;
-                }
             }
             metadata
         }
     };
+    metadata.slice_sources = slice_sources;
     metadata.dimensions[2] = final_depth;
     metadata.spacing[0] = Length::from_unit::<Millimeter>(final_spacing_z.abs().max(1e-6));
 
@@ -380,11 +387,11 @@ fn decoded_frame_set_workspace_bytes(frame_len: usize, frame_count: usize) -> Re
             .checked_mul(frame_count)
             .context("DICOM resampled frame count overflow")?,
     )?;
-    let frame_handles = frame_count
-        .checked_mul(std::mem::size_of::<Vec<f32>>())
-        .context("DICOM resampled frame handle count overflow")?;
+    let provenance_bytes = frame_count
+        .checked_mul(std::mem::size_of::<crate::SliceSource>())
+        .context("DICOM resampled provenance size overflow")?;
     pixel_bytes
-        .checked_add(frame_handles)
+        .checked_add(provenance_bytes)
         .context("DICOM resampled workspace byte count overflow")
 }
 

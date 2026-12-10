@@ -311,7 +311,7 @@ pub(super) fn decode_spatial_frames(
                 frame_pixels,
                 &src_positions,
                 report.nominal_spacing,
-                |source| provenance.push(source),
+                |source| provenance.push(source.provenance()),
             );
             slice_provenance = Some(provenance);
             if let Some(samples) = suv.take() {

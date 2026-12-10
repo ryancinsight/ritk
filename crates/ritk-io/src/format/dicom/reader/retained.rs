@@ -8,10 +8,6 @@ impl DicomReadMetadata {
     /// The original scan still owns its encoded data for operations such as reloading or export.
     #[must_use]
     pub fn clone_without_part10_bytes(&self) -> Self {
-        self.clone_for_reconstruction(true)
-    }
-
-    pub(super) fn clone_for_reconstruction(&self, keep_exact_pixels: bool) -> Self {
         Self {
             series_instance_uid: self.series_instance_uid,
             study_instance_uid: self.study_instance_uid,
@@ -31,10 +27,11 @@ impl DicomReadMetadata {
             bits_stored: self.bits_stored,
             high_bit: self.high_bit,
             photometric_interpretation: self.photometric_interpretation,
+            slice_sources: self.slice_sources.clone(),
             slices: self
                 .slices
                 .iter()
-                .map(|slice| slice.clone_for_reconstruction(keep_exact_pixels))
+                .map(DicomSliceMetadata::clone_without_part10_bytes)
                 .collect(),
             private_tags: self.private_tags.clone(),
             enhanced_pet_suv: self.enhanced_pet_suv.clone(),
@@ -52,7 +49,7 @@ impl DicomReadMetadata {
 }
 
 impl DicomSliceMetadata {
-    fn clone_for_reconstruction(&self, keep_exact_pixels: bool) -> Self {
+    fn clone_without_part10_bytes(&self) -> Self {
         Self {
             path: self.path.clone(),
             preservation: self.preservation.clone(),
@@ -77,11 +74,7 @@ impl DicomSliceMetadata {
             gantry_tilt: self.gantry_tilt,
             patient_position: self.patient_position.clone(),
             part10_bytes: None,
-            exact_pixels: if keep_exact_pixels {
-                self.exact_pixels.clone()
-            } else {
-                None
-            },
+            exact_pixels: self.exact_pixels.clone(),
         }
     }
 }

@@ -266,6 +266,9 @@ pub struct DicomReadMetadata {
     pub bits_stored: Option<u16>,
     pub high_bit: Option<u16>,
     pub photometric_interpretation: Option<ArrayString<16>>,
+    /// Output-plane mapping into `slices` when classic instances were resampled.
+    /// In an unresampled classic series the output order is the acquired order.
+    pub slice_sources: Option<Vec<crate::SliceSource>>,
     pub slices: Vec<DicomSliceMetadata>,
     pub private_tags: HashMap<String, String>,
     /// Quantity-mapped Enhanced PET samples aligned with the decoded viewer volume.

@@ -47,6 +47,28 @@ pub enum SliceProvenance {
     Copied,
 }
 
+/// Source indices into the ordered acquired planes for one reconstructed plane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SliceSource {
+    /// The plane is at the position of this acquired source.
+    Acquired(usize),
+    /// Samples were blended from these two neighbouring source planes.
+    Interpolated { lower: usize, upper: usize },
+    /// Samples were copied from this source at another position.
+    Copied(usize),
+}
+
+impl SliceSource {
+    /// Classify the reconstruction independently of source numbering.
+    pub const fn provenance(self) -> SliceProvenance {
+        match self {
+            Self::Acquired(_) => SliceProvenance::Acquired,
+            Self::Interpolated { .. } => SliceProvenance::Interpolated,
+            Self::Copied(_) => SliceProvenance::Copied,
+        }
+    }
+}
+
 pub(in crate::format::dicom) fn resample_frames_linear(
     decoded_frames: &[f32],
     frame_len: usize,
@@ -67,7 +89,7 @@ pub(in crate::format::dicom) fn resample_frames_with_provenance(
     frame_len: usize,
     src_positions: &[f64],
     target_spacing: f64,
-    mut record: impl FnMut(SliceProvenance),
+    mut record: impl FnMut(SliceSource),
 ) -> Vec<f32> {
     debug_assert_eq!(
         decoded_frames.len(),
@@ -78,8 +100,8 @@ pub(in crate::format::dicom) fn resample_frames_with_provenance(
     };
     let span = last - first;
     if target_spacing <= 0.0 || !target_spacing.is_finite() || span <= 0.0 || !span.is_finite() {
-        for _ in src_positions {
-            record(SliceProvenance::Acquired);
+        for index in 0..src_positions.len() {
+            record(SliceSource::Acquired(index));
         }
         return decoded_frames.to_vec();
     }
@@ -94,33 +116,39 @@ pub(in crate::format::dicom) fn resample_frames_with_provenance(
         let dest = &mut output[k * frame_len..(k + 1) * frame_len];
         let target_pos = first + k as f64 * target_spacing;
         let idx = src_positions.partition_point(|&p| p <= target_pos);
-        if idx == 0 {
-            dest.copy_from_slice(frame_at(0));
-            record(SliceProvenance::Copied);
-        } else if idx == src_positions.len() {
-            dest.copy_from_slice(frame_at(idx - 1));
-            record(if target_pos == last {
-                SliceProvenance::Acquired
-            } else {
-                SliceProvenance::Copied
+        // Allow only roundoff in constructing the uniform target coordinate.
+        // Cap the tolerance well below the minimum admitted plane separation.
+        let roundoff = (4.0
+            * f64::EPSILON
+            * first
+                .abs()
+                .max((target_pos - first).abs())
+                .max(target_pos.abs()))
+        .min(1e-8);
+        let acquired = [idx.checked_sub(1), Some(idx)]
+            .into_iter()
+            .flatten()
+            .find(|&i| {
+                src_positions
+                    .get(i)
+                    .is_some_and(|&p| (target_pos - p).abs() <= roundoff)
             });
+        if let Some(i) = acquired {
+            dest.copy_from_slice(frame_at(i));
+            record(SliceSource::Acquired(i));
+        } else if idx == 0 || idx == src_positions.len() {
+            let nearest = idx.saturating_sub(1);
+            dest.copy_from_slice(frame_at(nearest));
+            record(SliceSource::Copied(nearest));
         } else {
-            let lo = idx - 1;
-            let hi = idx;
-            let gap = src_positions[hi] - src_positions[lo];
-            if target_pos == src_positions[lo] {
-                dest.copy_from_slice(frame_at(lo));
-                record(SliceProvenance::Acquired);
-            } else if gap < 1e-10 {
-                dest.copy_from_slice(frame_at(lo));
-                record(SliceProvenance::Copied);
-            } else {
-                record(SliceProvenance::Interpolated);
-                let t = ((target_pos - src_positions[lo]) / gap) as f32;
-                let one_minus_t = 1.0_f32 - t;
-                for ((d, &a), &b) in dest.iter_mut().zip(frame_at(lo)).zip(frame_at(hi)) {
-                    *d = one_minus_t * a + t * b;
-                }
+            let lower = idx - 1;
+            let upper = idx;
+            let gap = src_positions[upper] - src_positions[lower];
+            record(SliceSource::Interpolated { lower, upper });
+            let t = ((target_pos - src_positions[lower]) / gap) as f32;
+            let one_minus_t = 1.0_f32 - t;
+            for ((d, &a), &b) in dest.iter_mut().zip(frame_at(lower)).zip(frame_at(upper)) {
+                *d = one_minus_t * a + t * b;
             }
         }
     }
