@@ -77,6 +77,8 @@ impl NativeViewerSession {
             .iter()
             .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
             .collect();
-        self.open_catalog(SeriesBrowser::from_bytes(&files)?)
+        self.open_catalog(SeriesBrowser::from_scans(
+            ritk_io::scan_dicom_part10_catalog(&files)?,
+        )?)
     }
 }

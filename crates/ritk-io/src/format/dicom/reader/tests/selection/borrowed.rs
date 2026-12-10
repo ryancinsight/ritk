@@ -1,6 +1,6 @@
 //! Owned and reusable scans share the same scalar reconstruction and geometry.
 
-use super::fixtures::{instance, SERIES};
+use super::fixtures::{instance, OTHER, SERIES};
 use crate::{
     decode_dicom_series, decode_dicom_series_borrowed, scan_dicom_part10_bytes, DicomReadBudget,
 };
@@ -55,4 +55,34 @@ fn borrowed_reconstruction_matches_owned_uniform_and_interpolated_samples() -> R
         });
     }
     Ok(())
+}
+
+#[test]
+fn owned_catalog_moves_validated_buffers_to_their_series() {
+    let first = instance(Some(SERIES), 1, 11);
+    let other = instance(Some(OTHER), 2, 17);
+    let original = [(SERIES, first.as_ptr()), (OTHER, other.as_ptr())];
+    let catalog = crate::scan_dicom_part10_catalog_owned(vec![
+        ("other".into(), other),
+        ("first".into(), first),
+    ])
+    .expect("discover both series");
+    assert_eq!(catalog.len(), original.len());
+    for (uid, ptr) in original {
+        let scan = catalog
+            .iter()
+            .find(|s| s.metadata.series_instance_uid.as_deref() == Some(uid))
+            .expect("series");
+        let [slice] = scan.metadata.slices.as_slice() else {
+            panic!("one instance per series")
+        };
+        assert_eq!(
+            slice
+                .part10_bytes
+                .as_ref()
+                .expect("retained bytes")
+                .as_ptr(),
+            ptr
+        );
+    }
 }
