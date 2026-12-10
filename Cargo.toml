@@ -127,6 +127,7 @@ metis-ui-lang = { package = "metis-ui-lang", version = "0.5.0", git = "https://g
 # Apollo FFT scratch caches use Eunomia complex values through Mnemosyne.
 mnemosyne = { package = "mnemosyne-memory", version = "0.10.2", default-features = false, features = ["std_tls", "eunomia"] }
 eunomia = { version = "0.12.1", default-features = false }
+tyche-core = { version = "0.6.0", default-features = false }
 coeus-core = { version = "0.14.0" }
 coeus-tensor = { version = "0.14.0" }
 coeus-ops = { version = "0.14.0" }

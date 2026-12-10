@@ -20,15 +20,19 @@
 //! identical-geometry arm.
 
 use anyhow::{ensure, Context, Result};
-use eunomia::{convert::IntegerTarget, FloatElement};
+use eunomia::FloatElement;
+use gaia_cartesian::nearest_sample_index;
 use leto::Array3;
 use ritk_registration::classical::engine::config::ClassicalConfig;
+use ritk_registration::classical::spatial::transform_point;
 use ritk_registration::classical::ImageRegistration;
 use ritk_registration::classical::MutualInformationMetric;
 use ritk_registration::AffineTransform;
 use std::sync::Arc;
 
 use super::super::LoadedVolume;
+
+const SHRINK: usize = 2;
 
 /// Outcome of registering the compare volume onto the primary grid.
 #[derive(Debug)]
@@ -167,6 +171,13 @@ fn widened_array(values: &[f32], shape: [usize; 3]) -> Result<Array3<f64>> {
     Array3::from_shape_vec(shape, wide).map_err(|error| anyhow::anyhow!("Leto shape: {error}"))
 }
 
+fn voxel_count(shape: [usize; 3]) -> Result<usize> {
+    shape
+        .into_iter()
+        .try_fold(1, usize::checked_mul)
+        .context("voxel count overflow")
+}
+
 /// Nearest-neighbour resample of `moving` onto `out_shape`.
 ///
 /// `fixed_to_moving` maps fixed-grid voxels to moving voxels (the engine
@@ -193,14 +204,13 @@ pub fn resample_nearest(
         .as_slice()
         .context("resample input must be contiguous")?;
     let moving_shape = moving.shape();
-    let n = out_shape[0] * out_shape[1] * out_shape[2];
-    let mut out = vec![0.0_f64; n];
+    let mut out = vec![0.0_f64; voxel_count(out_shape)?];
     resample_flat(
         moving_flat,
         moving_shape,
         &mut out,
         out_shape,
-        fixed_to_moving,
+        &AffineTransform(*fixed_to_moving),
     );
     Array3::from_shape_vec(out_shape, out)
         .map_err(|error| anyhow::anyhow!("resample output: {error}"))
@@ -212,63 +222,36 @@ pub fn resample_nearest(
 /// Parallelized over output z-slices: every output voxel is a pure function
 /// of the immutable input, so slices write to disjoint ranges with no
 /// synchronization.
-fn resample_flat(
-    moving: &[f64],
+fn resample_flat<T: Copy + Default + Send + Sync>(
+    moving: &[T],
     moving_shape: [usize; 3],
-    out: &mut [f64],
+    out: &mut [T],
     out_shape: [usize; 3],
-    fixed_to_moving: &[f64; 16],
+    fixed_to_moving: &AffineTransform,
 ) {
-    let [md, mh, mw] = moving_shape;
-    let [_od, oh, ow] = out_shape;
-    let slice_len = oh * ow;
-    moirai::for_each_chunk_mut_enumerated_with::<moirai::Adaptive, _, _>(
-        out,
-        slice_len,
-        |oz, out_s| {
-            for oy in 0..oh {
-                for ox in 0..ow {
-                    let wx = f64::from_count(ox);
-                    let wy = f64::from_count(oy);
-                    let wz = f64::from_count(oz);
-                    let sx = isize::from_truncated(
-                        (fixed_to_moving[0] * wx
-                            + fixed_to_moving[1] * wy
-                            + fixed_to_moving[2] * wz
-                            + fixed_to_moving[3])
-                            .round(),
-                    );
-                    let sy = isize::from_truncated(
-                        (fixed_to_moving[4] * wx
-                            + fixed_to_moving[5] * wy
-                            + fixed_to_moving[6] * wz
-                            + fixed_to_moving[7])
-                            .round(),
-                    );
-                    let sz = isize::from_truncated(
-                        (fixed_to_moving[8] * wx
-                            + fixed_to_moving[9] * wy
-                            + fixed_to_moving[10] * wz
-                            + fixed_to_moving[11])
-                            .round(),
-                    );
-                    let (Ok(sx), Ok(sy), Ok(sz)) = (
-                        usize::try_from(sx),
-                        usize::try_from(sy),
-                        usize::try_from(sz),
-                    ) else {
-                        out_s[oy * ow + ox] = 0.0;
-                        continue;
-                    };
-                    out_s[oy * ow + ox] = if sx < mw && sy < mh && sz < md {
-                        moving[(sz * mh + sy) * mw + sx]
-                    } else {
-                        0.0
-                    };
-                }
-            }
-        },
-    );
+    visit_grid(out, out_shape, |index| {
+        nearest_offset(index, moving_shape, fixed_to_moving)
+            .map_or_else(T::default, |offset| moving[offset])
+    });
+}
+
+fn nearest_offset(
+    [z, y, x]: [usize; 3],
+    [depth, rows, cols]: [usize; 3],
+    map: &AffineTransform,
+) -> Option<usize> {
+    let input = [x, y, z].map(f64::from_count);
+    let [x, y, z] = transform_point(&input, map);
+    let index = [
+        nearest_sample_index(depth, z)?,
+        nearest_sample_index(rows, y)?,
+        nearest_sample_index(cols, x)?,
+    ];
+    Some(flat_offset(index, [depth, rows, cols]))
+}
+
+fn flat_offset([z, y, x]: [usize; 3], [_, rows, cols]: [usize; 3]) -> usize {
+    (z * rows + y) * cols + x
 }
 
 /// Block-mean downsample by a factor of two in every axis (remainders dropped).
@@ -280,65 +263,69 @@ pub fn downsample_half(volume: &Array3<f64>) -> Result<Array3<f64>> {
         .as_slice()
         .context("downsample input must be contiguous")?;
     let shape = volume.shape();
-    let out_shape = [shape[0] / 2, shape[1] / 2, shape[2] / 2];
-    let n = out_shape[0] * out_shape[1] * out_shape[2];
-    let mut out = vec![0.0_f64; n];
-    downsample_flat(flat, shape, &mut out, out_shape);
-    Array3::from_shape_vec(out_shape, out)
+    let coarse_shape = shape.map(|extent| extent / SHRINK);
+    let coarse = block_means(coarse_shape, |index| Some(flat[flat_offset(index, shape)]));
+    Array3::from_shape_vec(coarse_shape, coarse)
         .map_err(|error| anyhow::anyhow!("downsample output: {error}"))
 }
 
-/// Flat-slice block-mean downsample; the parallel kernel behind
-/// [`downsample_half`].
-///
-/// Parallelized over output z-slices: each output voxel reads at most eight
-/// input voxels and writes to a disjoint range.
-fn downsample_flat(volume: &[f64], shape: [usize; 3], out: &mut [f64], out_shape: [usize; 3]) {
-    let [nz, ny, nx] = shape;
-    let [_oz, oh, ow] = out_shape;
-    let slice_len = oh * ow;
+/// Average complete blocks from a caller-supplied sample lookup.
+fn block_means(
+    coarse_shape: [usize; 3],
+    sample: impl Fn([usize; 3]) -> Option<f64> + Sync,
+) -> Vec<f64> {
+    let mut coarse = vec![0.0; coarse_shape.into_iter().product()];
+    visit_grid(&mut coarse, coarse_shape, |index| {
+        block_mean(index, &sample).unwrap_or(f64::NAN)
+    });
+    coarse
+}
+
+fn block_mean(index: [usize; 3], sample: impl Fn([usize; 3]) -> Option<f64>) -> Option<f64> {
+    let [z, y, x] = index.map(|coordinate| coordinate * SHRINK);
+    let mut sum = 0.0;
+    for dz in 0..SHRINK {
+        for dy in 0..SHRINK {
+            for dx in 0..SHRINK {
+                sum += sample([z + dz, y + dy, x + dx])?;
+            }
+        }
+    }
+    Some(sum / f64::from_count(SHRINK.pow(3)))
+}
+
+fn visit_grid<T: Send>(
+    out: &mut [T],
+    [_, rows, cols]: [usize; 3],
+    value: impl Fn([usize; 3]) -> T + Sync,
+) {
+    if out.is_empty() {
+        return;
+    }
     moirai::for_each_chunk_mut_enumerated_with::<moirai::Adaptive, _, _>(
         out,
-        slice_len,
-        |oz, out_s| {
-            for oy in 0..oh {
-                for ox in 0..ow {
-                    let mut sum = 0.0;
-                    let mut count = 0_usize;
-                    for dz in 0..2 {
-                        for dy in 0..2 {
-                            for dx in 0..2 {
-                                let (sz, sy, sx) = (2 * oz + dz, 2 * oy + dy, 2 * ox + dx);
-                                if sz < nz && sy < ny && sx < nx {
-                                    sum += volume[(sz * ny + sy) * nx + sx];
-                                    count += 1;
-                                }
-                            }
-                        }
-                    }
-                    out_s[oy * ow + ox] = if count > 0 {
-                        sum / f64::from_count(count)
-                    } else {
-                        0.0
-                    };
+        rows * cols,
+        |z, slice| {
+            for (y, row) in slice.chunks_exact_mut(cols).enumerate() {
+                for (x, sample) in row.iter_mut().enumerate() {
+                    *sample = value([z, y, x]);
                 }
             }
         },
     );
 }
 
-/// Scale a voxel-space affine by an isotropic voxel-size ratio `s`.
+/// Lift a coarse-grid affine through the centres of the averaging blocks.
 ///
-/// Full-resolution voxels relate to coarse voxels by `x_full = s * x_coarse`,
-/// so `T_full = S * T_coarse * S^-1` with `S = diag(s, s, s, 1)`.
+/// For block width `s`, a coarse index `c` represents full index
+/// `A(c) = s*c + (s - 1)/2` along each axis. The fixed-to-moving pull map
+/// in full indices is `A * T * A^-1`.
 fn scale_voxel_transform(transform: &[f64; 16], s: f64) -> [f64; 16] {
-    let mut out = [0.0; 16];
-    for row in 0..4 {
-        let row_scale = if row < 3 { s } else { 1.0 };
-        for col in 0..4 {
-            let col_scale = if col < 3 { s } else { 1.0 };
-            out[row * 4 + col] = transform[row * 4 + col] * row_scale / col_scale;
-        }
+    let center = (s - 1.0) / 2.0;
+    let mut out = *transform;
+    for row in out[..12].chunks_exact_mut(4) {
+        let row_sum = row[..3].iter().sum::<f64>();
+        row[3] = s * row[3] + center * (1.0 - row_sum);
     }
     out
 }

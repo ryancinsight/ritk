@@ -182,3 +182,72 @@ fn frame_of_reference_uid_is_inherited() {
         .expect("output carries a UID");
     assert_eq!(uid.as_str(), "2.25.99");
 }
+
+#[test]
+fn coarse_affine_lift_preserves_block_centres_and_resampled_landmarks() {
+    let coarse = [
+        0.5, 0.25, 0.0, 0.125, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ];
+    let lifted = scale_voxel_transform(&coarse, 2.0);
+    // At coarse [1, 2, 3], the coarse map is [1.125, 2, 3].
+    // Independent block centres at that input and output are
+    // [2.5, 4.5, 6.5] and [2.75, 4.5, 6.5].
+    let x = lifted[0] * 2.5 + lifted[1] * 4.5 + lifted[2] * 6.5 + lifted[3];
+    assert_eq!(x, 2.75);
+
+    // A 4:1 contraction plus coarse translation 1/8 takes full x=0
+    // to x=5/8, not x=1/4. This must change the nearest sampled voxel.
+    let mut contraction = AffineTransform::IDENTITY.0;
+    contraction[0] = 0.25;
+    contraction[3] = 0.125;
+    let moving = Array3::from_shape_vec([1, 1, 2], vec![0.0, 9.0])
+        .expect("fixture has two voxels for shape 1×1×2");
+    let out = resample_nearest(
+        &moving,
+        [1, 1, 1],
+        &scale_voxel_transform(&contraction, 2.0),
+    )
+    .expect("one output voxel fits the valid affine fixture");
+    assert_eq!(
+        out.as_slice().expect("resample output is contiguous"),
+        &[9.0]
+    );
+}
+
+#[test]
+fn atlas_sampler_rejects_outer_half_ties_and_nonfinite_coordinates() {
+    let moving = Array3::from_shape_vec([1, 1, 2], vec![7.0, 9.0])
+        .expect("fixture has two voxels for shape 1×1×2");
+    for (x, expected) in [
+        (-0.5, 0.0),
+        (-0.49, 7.0),
+        (0.5, 9.0),
+        (1.49, 9.0),
+        (1.5, 0.0),
+        (f64::NAN, 0.0),
+    ] {
+        let mut map = AffineTransform::IDENTITY.0;
+        map[3] = x;
+        let out = resample_nearest(&moving, [1, 1, 1], &map)
+            .expect("the output shape is valid and out-of-field samples are zero");
+        assert_eq!(
+            out.as_slice().expect("resample output is contiguous"),
+            &[expected],
+            "sampling at x={x}"
+        );
+    }
+    assert!(resample_nearest(&moving, [usize::MAX, 2, 1], &AffineTransform::IDENTITY.0).is_err());
+}
+
+#[test]
+fn atlas_block_averaging_drops_odd_edges() {
+    let volume = Array3::from_shape_vec([3, 3, 3], (0..27).map(f64::from).collect())
+        .expect("fixture has 27 voxels for shape 3×3×3");
+    let coarse = downsample_half(&volume).expect("a complete block exists");
+    assert_eq!(coarse.shape(), [1, 1, 1]);
+    // Source offsets 0 + 1 + 3 + 4 + 9 + 10 + 12 + 13 give a sum of 52.
+    assert_eq!(
+        coarse.as_slice().expect("coarse storage is contiguous"),
+        &[6.5]
+    );
+}
