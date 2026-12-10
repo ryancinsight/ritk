@@ -1,4 +1,4 @@
-//! High-bit declaration parity across display and stored-reader ingress.
+//! File and retained-byte ingress must both honor each instance's pixel alignment.
 
 use super::{write_ct_slice, DicomReadBudget, DicomStoredImportError, DicomTag, VR};
 use crate::format::dicom::reader::{
@@ -7,41 +7,56 @@ use crate::format::dicom::reader::{
 use ritk_dicom::dataset::DicomFile;
 
 #[test]
-fn readers_require_low_aligned_high_bit_on_every_slice() -> anyhow::Result<()> {
+fn readers_extract_each_slices_stored_field_before_classifying_padding() -> anyhow::Result<()> {
     let _trace = tracing::subscriber::set_default(
         tracing_subscriber::fmt()
             .with_test_writer()
             .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
             .finish(),
     );
-    let budget = DicomReadBudget::DEFAULT;
-    let dir = tracing::info_span!("arrange", fixture = "temporary directory")
-        .in_scope(tempfile::tempdir)?;
-    let paths = [dir.path().join("s0.dcm"), dir.path().join("s1.dcm")];
+    let directory = tracing::info_span!("arrange").in_scope(tempfile::tempdir)?;
+    let paths = [
+        directory.path().join("s0.dcm"),
+        directory.path().join("s1.dcm"),
+    ];
     let high_bit = DicomTag::new(0x0028, 0x0102);
-    for (signedness, expected) in [(0_u16, 2748.0), (1, -1348.0)] {
-        let _case = tracing::info_span!("pixel_representation", signedness).entered();
-        tracing::info_span!("arrange", high_bit = 11).in_scope(|| -> anyhow::Result<()> {
-            for (index, path) in paths.iter().enumerate() {
-                write_ct_slice(
-                    path,
-                    "2.25.73010",
-                    u32::try_from(index)? + 1,
-                    if index == 0 { 0.0 } else { 1.0 },
-                    "1.2.840.10008.1.2.1",
-                    "MONOCHROME2",
-                    1.0,
-                    0.0,
-                    &[0x0abc; 4],
-                );
-                let mut file = DicomFile::open(path)?;
-                file.put_value(DicomTag::new(0x0028, 0x0101), VR::US, 12_u16);
-                file.put_value(high_bit, VR::US, 11_u16);
-                file.put_value(DicomTag::new(0x0028, 0x0103), VR::US, signedness);
-                file.write_to_file(path)?;
+    let padding = DicomTag::new(0x0028, 0x0120);
+    let limit = DicomTag::new(0x0028, 0x0121);
+    let budget = DicomReadBudget::DEFAULT;
+    for signed in [false, true] {
+        for (i, path) in paths.iter().enumerate() {
+            // Two encodings of [0xabc, 0x800, 0x7ff, 0xfff]. All unused bits are one.
+            let words = if i == 0 {
+                [0xfabc, 0xf800, 0xf7ff, 0xffff]
+            } else {
+                [0xabcf, 0x800f, 0x7fff, 0xffff]
+            };
+            write_ct_slice(
+                path,
+                "2.25.73010",
+                u32::try_from(i)? + 1,
+                f64::from(u32::try_from(i)?),
+                "1.2.840.10008.1.2.1",
+                "MONOCHROME2",
+                1.0,
+                0.0,
+                &words,
+            );
+            let mut file = DicomFile::open(path)?;
+            file.put_value(DicomTag::new(0x28, 0x0101), VR::US, 12_u16);
+            file.put_value(high_bit, VR::US, if i == 0 { 11_u16 } else { 15 });
+            file.put_value(DicomTag::new(0x28, 0x0103), VR::US, u16::from(signed));
+            if i == 1 {
+                if signed {
+                    file.put_value(padding, VR::SS, -2048_i16);
+                    file.put_value(limit, VR::SS, -1348_i16);
+                } else {
+                    file.put_value(padding, VR::US, 2048_u16);
+                    file.put_value(limit, VR::US, 2748_u16);
+                }
             }
-            Ok(())
-        })?;
+            file.write_to_file(path)?;
+        }
         let scan = || -> anyhow::Result<_> {
             let first = std::fs::read(&paths[0])?;
             let second = std::fs::read(&paths[1])?;
@@ -50,63 +65,39 @@ fn readers_require_low_aligned_high_bit_on_every_slice() -> anyhow::Result<()> {
                 scan_dicom_part10_bytes(&[("first", &first), ("second", &second)])?,
             ])
         };
-        for series in tracing::info_span!("act", operation = "scan low aligned").in_scope(scan)? {
-            let (volume, bytes) = tracing::info_span!("act", operation = "decode low aligned")
-                .in_scope(|| -> anyhow::Result<_> {
-                    let volume = decode_dicom_series(series.clone(), &budget)?.volume;
-                    let stored = load_dicom_series_stored(series, &budget)?;
-                    let bytes = stored.series().volumes()[0]
-                        .samples()
-                        .encode(ritk_codecs::ByteOrder::LeastSignificantByteFirst)?;
-                    Ok((volume, bytes))
-                })?;
-            tracing::info_span!("assert", high_bit = 11).in_scope(|| {
-                assert_eq!(volume, [expected; 8]);
-                let word = if signedness == 0 {
-                    [0xbc, 0x0a]
-                } else {
-                    [0xbc, 0xfa]
-                };
-                assert_eq!(bytes, word.repeat(8));
-            });
+        let expected: [i16; 4] = if signed {
+            [-1348, -2048, 2047, -1]
+        } else {
+            [2748, 2048, 2047, 4095]
+        };
+        for series in scan()? {
+            let volume = tracing::info_span!("act", signed)
+                .in_scope(|| decode_dicom_series(series.clone(), &budget))?
+                .volume;
+            let stored = load_dicom_series_stored(series, &budget)?;
+            let _assert = tracing::info_span!("assert", signed).entered();
+            for (i, &sample) in volume.iter().enumerate() {
+                assert_eq!(sample, f32::from(expected[i % 4]));
+                assert_eq!(
+                    stored.series().volumes()[0].samples().integer_at(i),
+                    Some(i128::from(expected[i % 4]))
+                );
+                assert_eq!(stored.is_padding(i), Some(matches!(i, 4 | 5)));
+            }
+            assert_eq!(volume.len(), 8);
+            assert_eq!(stored.is_padding(8), None);
         }
-
-        tracing::info_span!("arrange", high_bit = 15).in_scope(|| -> anyhow::Result<()> {
-            let mut second = DicomFile::open(&paths[1])?;
-            second.put_value(high_bit, VR::US, 15_u16);
-            second.put_value(
-                DicomTag::new(0x7fe0, 0x0010),
-                VR::OW,
-                [0xc0, 0xab].repeat(4),
-            );
-            second.write_to_file(&paths[1])?;
-            Ok(())
-        })?;
-        for series in tracing::info_span!("act", operation = "scan shifted").in_scope(scan)? {
-            let first_high_bit = series.metadata.high_bit;
-            let (display, stored) = tracing::info_span!("act", operation = "decode shifted")
-                .in_scope(|| {
-                    (
-                        decode_dicom_series(series.clone(), &budget),
-                        load_dicom_series_stored(series, &budget),
-                    )
-                });
-            tracing::info_span!("assert", high_bit = 15).in_scope(|| {
-                assert_eq!(first_high_bit, Some(11), "the first slice is valid");
-                let error = display.expect_err("display reader must reject shifted placement");
-                assert!(format!("{error:#}").contains("HighBit=15"));
-                match stored {
-                    Err(DicomStoredImportError::UnexpectedHighBit {
-                        bits_stored: 12,
-                        high_bit: 15,
-                    }) => {}
-                    Err(error) => panic!("expected HighBit rejection, got {error:#}"),
-                    Ok(imported) => panic!(
-                        "stored reader emitted shifted words: {:?}",
-                        imported.series().volumes()[0].samples()
-                    ),
-                }
-            });
+        for invalid in [10_u16, 16, u16::MAX] {
+            let mut file = DicomFile::open(&paths[1])?;
+            file.put_value(high_bit, VR::US, invalid);
+            file.write_to_file(&paths[1])?;
+            for series in scan()? {
+                let display =
+                    decode_dicom_series(series.clone(), &budget).expect_err("invalid field");
+                assert!(format!("{display:#}").contains(&format!("HighBit={invalid}")));
+                assert!(matches!(load_dicom_series_stored(series, &budget),
+                    Err(DicomStoredImportError::UnexpectedHighBit {bits_stored: 12, high_bit}) if high_bit == invalid));
+            }
         }
     }
     Ok(())

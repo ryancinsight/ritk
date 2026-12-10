@@ -15,8 +15,9 @@
 use std::path::Path;
 
 use anyhow::Context;
-use ritk_codecs::{decode_stored_pixel_frame, ByteOrder, Sample, SampleBuffer, SampleType};
-use ritk_dicom::dataset::{DicomFile, DicomTag};
+use ritk_codecs::pixel_layout::{decode_stored_pixel_frame_at, StoredPixelError};
+use ritk_codecs::{ByteOrder, Sample, SampleBuffer, SampleType};
+use ritk_dicom::dataset::DicomTag;
 use ritk_dicom::{
     parse_bytes_with_budget, parse_file_with_budget, NativeBackend, ParseBudget, PixelLayout,
     PixelSignedness, TransferSyntaxKind,
@@ -67,6 +68,23 @@ impl DicomStoredSeries {
     #[must_use]
     pub fn metadata(&self) -> &DicomReadMetadata {
         &self.metadata
+    }
+
+    /// Classify one flat row-major sample using the padding range of its source slice.
+    /// Returns None outside the imported volume.
+    #[must_use]
+    pub fn is_padding(&self, index: usize) -> Option<bool> {
+        let [rows, cols, _] = self.metadata.dimensions;
+        let slice = self
+            .metadata
+            .slices
+            .get(index.checked_div(rows.checked_mul(cols)?)?)?;
+        let stored = self.series.volumes()[0].samples().integer_at(index)?;
+        Some(
+            slice
+                .stored_padding
+                .is_some_and(|range| range.contains(stored)),
+        )
     }
 
     /// Projects the source inventory into the shared conversion-loss vocabulary.
@@ -133,7 +151,7 @@ pub fn load_dicom_series_stored(
     series: DicomSeriesInfo,
     budget: &DicomReadBudget,
 ) -> Result<DicomStoredSeries, DicomStoredImportError> {
-    let DicomSeriesInfo { metadata, .. } = series;
+    let DicomSeriesInfo { mut metadata, .. } = series;
     validate_photometry(&metadata)?;
     let [rows, cols, depth] = metadata.dimensions;
     if rows == 0 || cols == 0 || depth == 0 {
@@ -150,7 +168,7 @@ pub fn load_dicom_series_stored(
     let parser_budget = budget.parser();
 
     let mut frames = Vec::with_capacity(depth);
-    for slice in &metadata.slices {
+    for slice in &mut metadata.slices {
         frames.push(decode_slice_stored(
             slice,
             &parser_budget,
@@ -265,30 +283,9 @@ const fn stored_sample_type(
     }
 }
 
-/// Validate the declared alignment before masking this instance's low bits.
-/// Series-level metadata retains only a first-seen value and cannot validate
-/// later instances.
-fn validate_high_bit(object: &DicomFile, bits_stored: u16) -> Result<(), DicomStoredImportError> {
-    let Some(element) = object.get(DicomTag::new(0x0028, 0x0102)) else {
-        return Ok(());
-    };
-    let high_bit = element
-        .to_num::<u16>()
-        .context("invalid DICOM HighBit (0028,0102)")
-        .map_err(DicomStoredImportError::Reader)?;
-    if high_bit == bits_stored.saturating_sub(1) {
-        Ok(())
-    } else {
-        Err(DicomStoredImportError::UnexpectedHighBit {
-            bits_stored,
-            high_bit,
-        })
-    }
-}
-
 /// Decodes one slice's pixels into its exact stored samples.
 fn decode_slice_stored(
-    slice: &DicomSliceMetadata,
+    slice: &mut DicomSliceMetadata,
     parser_budget: &ParseBudget,
     sample_type: SampleType,
     rows: usize,
@@ -323,7 +320,14 @@ fn decode_slice_stored(
     }
     .with_context(|| format!("failed to open DICOM slice {:?}", slice.path))
     .map_err(DicomStoredImportError::Reader)?;
-    validate_high_bit(&object, slice.bits_stored)?;
+    slice.stored_padding = ritk_dicom::pixel::StoredPaddingRange::from_dataset(
+        &object,
+        slice.pixel_representation,
+        slice.bits_stored,
+    )
+    .map_err(DicomStoredImportError::Reader)?;
+    let high_bit =
+        ritk_dicom::pixel::declared_high_bit(&object).map_err(DicomStoredImportError::Reader)?;
 
     let samples_per_pixel = object
         .element(DicomTag::new(0x0028, 0x0002))
@@ -344,6 +348,9 @@ fn decode_slice_stored(
         rescale_slope: 1.0,
         rescale_intercept: 0.0,
     };
+    object
+        .validate_pixel_description(layout)
+        .map_err(DicomStoredImportError::Reader)?;
     let frame_bytes =
         layout
             .bytes_per_frame()
@@ -369,11 +376,22 @@ fn decode_slice_stored(
             actual: payload.len(),
         })?;
 
-    let decoded = decode_stored_pixel_frame(frame, layout, ByteOrder::LeastSignificantByteFirst)
-        .map_err(|source| DicomStoredImportError::Pixel {
+    let decoded = decode_stored_pixel_frame_at(
+        frame,
+        layout,
+        ByteOrder::LeastSignificantByteFirst,
+        high_bit,
+    )
+    .map_err(|source| match source {
+        StoredPixelError::InvalidHighBit(error) => DicomStoredImportError::UnexpectedHighBit {
+            high_bit: error.high_bit,
+            bits_stored: error.stored,
+        },
+        source => DicomStoredImportError::Pixel {
             path: slice.path.clone(),
             source,
-        })?;
+        },
+    })?;
     if decoded.sample_type() != sample_type {
         return Err(DicomStoredImportError::MixedSampleTypes {
             path: slice.path.clone(),
