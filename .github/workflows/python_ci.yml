@@ -88,7 +88,7 @@ jobs:
             fi
           fi
           if [[ "$event" == "schedule" || "$event" == "workflow_dispatch" ]]; then
-            matrix='{"python-version":["3.9","3.10","3.11","3.12"],"os":["ubuntu-latest","windows-latest","macos-latest"],"include":[{"os":"ubuntu-latest","python-version":"3.13"}]}'
+            matrix='{"python-version":["3.9","3.10","3.11","3.12"],"os":["ubuntu-latest","windows-latest","macos-latest"],"include":[{"os":"ubuntu-latest","python-version":"3.9","runner":"ubuntu-24.04"},{"os":"ubuntu-latest","python-version":"3.13"}]}'
           else
             matrix='{"python-version":["3.12"],"os":["ubuntu-latest"]}'
           fi
@@ -98,7 +98,8 @@ jobs:
 
   build-and-smoke-test:
     name: Python ${{ matrix.python-version }} / ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    # The Python 3.9 toolcache has Noble builds, but not Ubuntu 26.04 builds.
+    runs-on: ${{ matrix.runner || matrix.os }}
     needs: changes
     if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && (needs.changes.outputs.python == 'true' || needs.changes.outputs.scripts_tests == 'true'))
     # Windows is the binding matrix path at about 15 minutes; retain one full
@@ -187,11 +188,12 @@ jobs:
           key: python-${{ matrix.python-version }}-abi3
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Set up Python ${{ matrix.python-version }}
-        if: github.event_name != 'pull_request' || needs.changes.outputs.python == 'true' || needs.changes.outputs.scripts_tests == 'true'
+      # Repository tooling has its own interpreter; wheel tests keep the matrix interpreter.
+      - name: Set up repository tooling Python
+        if: (github.event_name != 'pull_request' || needs.changes.outputs.scripts_tests == 'true') && steps.metis-revision.outputs.present != 'false'
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.12"
 
       - name: Prepare Métis script output root
         if: (github.event_name != 'pull_request' || needs.changes.outputs.scripts_tests == 'true') && steps.metis-revision.outputs.present != 'false'
@@ -206,7 +208,23 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}/metis/scripts
           RITK_MANUAL_ATLAS_ROOT: ${{ github.workspace }}/atlas
-        run: python -m unittest discover -s scripts/tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Don't let Windows subprocess search pick a different Bash (e.g. WSL).
+          export RITK_TEST_BASH="$BASH"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            export RITK_TEST_BASH="$(cygpath -w "$BASH")"
+          fi
+          printf 'Subprocess Bash: %s\n' "$RITK_TEST_BASH"
+          "$BASH" --version
+          python -m unittest discover -s scripts/tests
+
+      - name: Set up wheel-test Python ${{ matrix.python-version }}
+        if: github.event_name != 'pull_request' || needs.changes.outputs.python == 'true'
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: ${{ matrix.python-version }}
 
       - name: Add MSYS2 ucrt64 to PATH (Windows — clang-cl C++ runtime DLLs)
         if: (github.event_name != 'pull_request' || needs.changes.outputs.python == 'true') && runner.os == 'Windows'

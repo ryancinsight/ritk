@@ -13,6 +13,7 @@ homepage.workspace = true
 readme.workspace = true
 
 [dependencies]
+tyche-core = { workspace = true }
 ritk-image = { path = "../ritk-image", features = ["test-helpers"], version = "0.6.0" }
 ritk-tensor-ops = { path = "../ritk-tensor-ops", version = "0.4.0" }
 ritk-spatial = { workspace = true }

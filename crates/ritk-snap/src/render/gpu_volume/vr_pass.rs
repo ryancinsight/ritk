@@ -6,8 +6,8 @@
 //!    alpha compositing), copies output → staging, submits, and registers
 //!    a non-blocking `map_async`.
 //!
-//! 2. [`collect_vr_result`] — reads the mapped staging buffer and returns a
-//!    [`ColorImage`].  Must only be called after the receiver fires `Ok(Ok(()))`.
+//! 2. [`crate::render::read_mapped_rgba`] — reads the mapped staging buffer and returns a
+//!    [`egui::ColorImage`].  Must only be called after the receiver fires `Ok(Ok(()))`.
 //!
 //! # Memory efficiency
 //!
@@ -21,8 +21,6 @@
 //! the bind group is allocated per render call.
 
 use std::sync::mpsc;
-
-use egui::ColorImage;
 
 use crate::render::{GrayscalePresentation, NamedColorMap, WindowLevel};
 
@@ -42,7 +40,7 @@ use super::params::VrParams;
 ///
 /// An `mpsc::Receiver` that fires:
 /// - `Ok(Ok(()))` — GPU finished; `cache.staging_buf` is mapped and readable
-///   via [`collect_vr_result`].
+///   via [`crate::render::read_mapped_rgba`].
 /// - `Ok(Err(_))` — `map_async` failed; the caller should select its CPU
 ///   projection path and surface the failure.
 /// - `Err(Disconnected)` — internal error; treat as failure.
@@ -135,28 +133,4 @@ pub(super) fn submit_vr_async(
         let _ = tx.send(r);
     });
     rx
-}
-
-/// Read a completed VR readback from the already-mapped staging buffer.
-///
-/// # Precondition
-///
-/// The receiver returned by [`submit_vr_async`] must have fired `Ok(Ok(()))`.
-/// Calling before the receiver fires causes `get_mapped_range` to panic.
-///
-/// # Output
-///
-/// `pack4x8unorm` writes `[R, G, B, A]` bytes on little-endian; forwarded
-/// directly to `from_rgba_unmultiplied` without CPU conversion.
-pub(super) fn collect_vr_result(
-    staging_buf: &wgpu::Buffer,
-    rows: usize,
-    cols: usize,
-) -> ColorImage {
-    let buffer_slice = staging_buf.slice(..);
-    let mapped = buffer_slice.get_mapped_range();
-    let rgba: Vec<u8> = mapped.to_vec();
-    drop(mapped);
-    staging_buf.unmap();
-    ColorImage::from_rgba_unmultiplied([cols, rows], &rgba)
 }

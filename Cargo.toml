@@ -127,6 +127,7 @@ metis-ui-lang = { package = "metis-ui-lang", version = "0.5.0", git = "https://g
 # Apollo FFT scratch caches use Eunomia complex values through Mnemosyne.
 mnemosyne = { package = "mnemosyne-memory", version = "0.10.2", default-features = false, features = ["std_tls", "eunomia"] }
 eunomia = { version = "0.12.1", default-features = false }
+tyche-core = { version = "0.6.0", default-features = false }
 coeus-core = { version = "0.14.0" }
 coeus-tensor = { version = "0.14.0" }
 coeus-ops = { version = "0.14.0" }
@@ -160,7 +161,7 @@ walkdir = "2.4"
 rand = "0.9"
 clap = { version = "4", features = ["derive"] }
 reqwest = { version = "0.13.4", default-features = false, features = ["blocking", "stream", "json", "rustls"] }
-wgpu = { version = "0.20", default-features = false, features = ["wgsl"] }
+wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "vulkan", "gles"] }
 windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 pollster = "0.3"
 flate2 = "1.0"
@@ -174,7 +175,10 @@ half = "2"
 zune-core = { version = "0.4", default-features = false }
 zune-jpegxl = { version = "0.4", default-features = false }
 mockito = "1"
-eframe = "0.28"
+# The compatibility shell presents through Glow. Select window-system
+# features on egui-winit directly to avoid locking the unused egui-wgpu backend.
+eframe = { version = "0.28", default-features = false, features = ["accesskit", "default_fonts", "glow", "web_screen_reader"] }
+egui-winit = "0.28"
 egui = "0.28"
 rfd = "0.18.0"
 wasm-bindgen = "0.2"
