@@ -8,7 +8,7 @@ pub(super) fn decode<T: Copy + Default>(
     data: &[u8],
     layout: PixelLayout,
     siz: &SizMarker,
-    convert: impl Fn(i64) -> T,
+    mut convert: impl FnMut(usize, i64) -> Result<T>,
 ) -> Result<Vec<T>> {
     let image = Image::new(data, &DecodeSettings::default()).context("JPEG 2000 packet headers")?;
     let decoded = image
@@ -46,7 +46,8 @@ pub(super) fn decode<T: Copy + Default>(
             } else {
                 i64::try_from(value >> shift)?
             };
-            out[i * planes.len() + channel] = convert(raw);
+            let index = i * planes.len() + channel;
+            out[index] = convert(index, raw)?;
         }
     }
     Ok(out)

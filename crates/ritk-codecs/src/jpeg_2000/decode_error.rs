@@ -38,7 +38,7 @@ pub enum Jpeg2000DecodeError {
         #[from]
         source: ImageReadBudgetError,
     },
-    /// The allocator cannot reserve the `f32` output frame the budget admitted.
+    /// The allocator cannot reserve the admitted frame values or padding bits.
     #[error("JPEG 2000 output of {samples} samples cannot be allocated")]
     OutputAllocation {
         /// Samples in the output frame.
