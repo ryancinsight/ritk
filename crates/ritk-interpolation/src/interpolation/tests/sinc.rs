@@ -274,3 +274,24 @@ fn test_lanczos_interpolator_various_window_sizes() {
 fn test_lanczos_interpolator_invalid_window_size() {
     let _ = LanczosInterpolator::<1>::new();
 }
+
+/// Regression for #1172: the tap buffer holds 16 taps (A <= 8), so a wider
+/// window must be rejected at construction instead of panicking with an
+/// index-out-of-bounds on the first `interpolate` call.
+#[test]
+#[should_panic(expected = "Lanczos window size must be <= 8")]
+fn test_lanczos_interpolator_rejects_window_wider_than_tap_buffer() {
+    let _ = LanczosInterpolator::<9>::new();
+}
+
+#[test]
+fn test_lanczos_interpolator_accepts_widest_supported_window() {
+    let interp = LanczosInterpolator::<8>::new();
+    let data = Tensor::<f32, TestBackend>::from_slice([20, 20], &vec![2.0f32; 400])
+        .expect("test tensor is valid");
+    let idx =
+        Tensor::<f32, TestBackend>::from_slice([1, 2], &[9.5, 9.5]).expect("test tensor is valid");
+    let out = interp.interpolate(&data, idx);
+    let v = out.to_contiguous().expect("host").as_slice()[0];
+    assert!(v.is_finite(), "A = 8 must interpolate, got {v}");
+}
