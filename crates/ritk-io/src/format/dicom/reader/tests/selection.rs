@@ -1,5 +1,6 @@
 //! Synthetic acquisition identity and authoritative file-set regressions.
 
+mod borrowed;
 mod file_sets;
 mod fixtures;
 mod index;

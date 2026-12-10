@@ -98,8 +98,21 @@ pub fn load_color_volume_flat_from_path<P: AsRef<Path>>(
 /// frames do not trigger a speculative volume allocation and valid series do
 /// not copy that frame into a second allocation.
 pub fn load_color_volume_flat(
-    mut metadata: DicomReadMetadata,
+    metadata: DicomReadMetadata,
 ) -> Result<(Vec<f32>, [usize; 4], DicomReadMetadata)> {
+    let (pixels, shape) = decode_color_series(&metadata)?;
+    Ok((pixels, shape, metadata))
+}
+
+/// Decode a pre-scanned RGB series without taking or copying its metadata.
+///
+/// Returns flat interleaved samples and their depth, row, column, channel shape.
+/// Cached Part-10 payloads are borrowed, falling back to slice paths if absent.
+///
+/// # Errors
+///
+/// Returns the same validation and decode errors as the owned RGB loader.
+pub fn decode_color_series(metadata: &DicomReadMetadata) -> Result<(Vec<f32>, [usize; 4])> {
     if metadata.slices.is_empty() {
         bail!("DICOM color series is empty");
     }
@@ -165,9 +178,7 @@ pub fn load_color_volume_flat(
         }
     }
 
-    metadata.dimensions = [rows, cols, depth];
-
-    Ok((volume, [depth, rows, cols, RGB_CHANNELS], metadata))
+    Ok((volume, [depth, rows, cols, RGB_CHANNELS]))
 }
 
 /// Decode RGB pixel samples from a file-based DICOM slice.

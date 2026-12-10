@@ -41,7 +41,10 @@ pub use anonymize::{
     AnonymizationProfile, AnonymizeError, AnonymizeOptions, AnonymizeResult, AnonymizeStats,
     CleaningPolicy, StudyAnonymizeError, StudyAnonymizeReport, TagAction,
 };
-pub use color::{is_rgb_dicom_series, load_color_volume_flat, load_color_volume_flat_from_path};
+pub use color::{
+    decode_color_series, is_rgb_dicom_series, load_color_volume_flat,
+    load_color_volume_flat_from_path,
+};
 pub use color_multiframe::{
     load_atlas_color_multiframe, load_color_multiframe_flat, load_color_multiframe_flat_from_bytes,
     load_color_multiframe_flat_from_bytes_with_budget, ColorMultiFrameVolume,
@@ -75,7 +78,7 @@ pub use object_model::{
 pub use reader::geometry::SliceProvenance;
 pub use reader::ClassicPetCalibration;
 pub use reader::{
-    decode_dicom_series, literal_arraystring, load_dicom_from_series,
+    decode_dicom_series, decode_dicom_series_borrowed, literal_arraystring, load_dicom_from_series,
     load_dicom_from_series_with_budget, load_dicom_series_stored, load_dicom_series_with_metadata,
     load_dicom_series_with_metadata_with_budget, read_dicom_series_stored,
     read_dicom_series_with_metadata, read_dicom_series_with_metadata_with_budget,
