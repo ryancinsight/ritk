@@ -17,12 +17,14 @@ fn trace_scope() -> tracing::subscriber::DefaultGuard {
 #[test]
 fn owned_admission_dispatches_direct_rgb_without_consuming_catalog_bytes() -> Result<()> {
     let _trace = trace_scope();
-    let scan = tracing::info_span!("arrange").in_scope(|| -> Result<_> {
+    let (scan, original) = tracing::info_span!("arrange").in_scope(|| -> Result<_> {
         let directory = tempfile::tempdir()?;
         let (name, bytes) = fixtures::write_color_frames(directory.path(), 1)?;
-        ritk_io::scan_dicom_part10_catalog_owned([(name, bytes.into_boxed_slice())])?
-            .pop()
-            .context("RGB catalog entry")
+        let scan =
+            ritk_io::scan_dicom_part10_catalog_owned([(name, bytes.clone().into_boxed_slice())])?
+                .pop()
+                .context("RGB catalog entry")?;
+        Ok((scan, bytes))
     })?;
     let loaded = tracing::info_span!("act").in_scope(|| load_volume_from_borrowed_series(&scan))?;
     tracing::info_span!("assert").in_scope(|| {
@@ -36,7 +38,10 @@ fn owned_admission_dispatches_direct_rgb_without_consuming_catalog_bytes() -> Re
         assert!(loaded.metadata.as_ref().expect("metadata").slices[0]
             .part10_bytes
             .is_none());
-        assert!(scan.metadata.slices[0].part10_bytes.is_some());
+        assert_eq!(
+            scan.metadata.slices[0].part10_bytes.as_deref(),
+            Some(original.as_slice())
+        );
     });
     Ok(())
 }
