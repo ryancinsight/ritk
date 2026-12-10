@@ -57,11 +57,12 @@ const CSA_SV10_MAGIC: &[u8; 4] = b"SV10";
 /// A single key-value pair parsed from a CSA element table.
 ///
 /// `items` holds the first `vm` item payloads (the remaining items of a CSA2
-/// tag are zero-length placeholders), each one ASCII string.
+/// tag are zero-length placeholders), each one ASCII string borrowed from
+/// the blob.
 #[derive(Debug)]
-struct CsaEntry {
+struct CsaEntry<'a> {
     name: String,
-    items: Vec<Vec<u8>>,
+    items: Vec<&'a [u8]>,
 }
 
 /// Read diffusion metadata from a Siemens CSA binary header.
@@ -125,7 +126,7 @@ fn parse_csa_blob(blob: &[u8]) -> Result<Option<(f64, Vector<3>)>> {
 // ── CSA binary parser ────────────────────────────────────────────────────
 
 /// Read a little-endian `i32` field at `offset`.
-fn csa_i32(blob: &[u8], offset: usize) -> i32 {
+fn csa_signed_field(blob: &[u8], offset: usize) -> i32 {
     i32::from_le_bytes(
         blob[offset..offset + 4]
             .try_into()
@@ -140,7 +141,7 @@ fn csa_i32(blob: &[u8], offset: usize) -> i32 {
 /// header (`name[64]`, `vm`, `vr[4]`, `syngodt`, `n_items`, `xx`); per item a
 /// 16-byte header of four `i32` with the payload length in the second, then
 /// the payload padded to a multiple of 4 bytes.
-fn parse_csa_entries(blob: &[u8]) -> Result<Vec<CsaEntry>> {
+fn parse_csa_entries(blob: &[u8]) -> Result<Vec<CsaEntry<'_>>> {
     if blob.len() < 16 || &blob[..4] != CSA_SV10_MAGIC {
         bail!("CSA header does not start with SV10 magic");
     }
@@ -174,7 +175,7 @@ fn parse_csa_entries(blob: &[u8]) -> Result<Vec<CsaEntry>> {
         let name_len = name_bytes.iter().position(|&b| b == 0).unwrap_or(64);
         let name = String::from_utf8_lossy(&name_bytes[..name_len]).into_owned();
 
-        let vm = usize::try_from(csa_i32(blob, offset + 64)).unwrap_or(0);
+        let vm = usize::try_from(csa_signed_field(blob, offset + 64)).unwrap_or(0);
         let n_items = usize::try_from(u32::from_le_bytes(
             blob[offset + 76..offset + 80]
                 .try_into()
@@ -192,7 +193,7 @@ fn parse_csa_entries(blob: &[u8]) -> Result<Vec<CsaEntry>> {
                 bail!("CSA item header at offset {offset} extends past blob end");
             }
             // CSA2 item header: x0, x1, x2, x3; the payload length is x1.
-            let item_len = usize::try_from(csa_i32(blob, offset + 4))
+            let item_len = usize::try_from(csa_signed_field(blob, offset + 4))
                 .context("CSA item length is negative")?;
             offset += 16;
 
@@ -200,7 +201,7 @@ fn parse_csa_entries(blob: &[u8]) -> Result<Vec<CsaEntry>> {
                 bail!("CSA item data of {item_len} bytes at offset {offset} extends past blob end");
             }
             if item_index < vm {
-                items.push(blob[offset..offset + item_len].to_vec());
+                items.push(&blob[offset..offset + item_len]);
             }
             offset += item_len;
 
@@ -224,7 +225,7 @@ fn parse_csa_entries(blob: &[u8]) -> Result<Vec<CsaEntry>> {
 
 /// Decode CSA items as ASCII decimals (NUL- and space-trimmed). Empty items
 /// are skipped; a non-numeric item is an error.
-fn decode_csa_numbers(items: &[Vec<u8>]) -> Result<Vec<f64>> {
+fn decode_csa_numbers(items: &[&[u8]]) -> Result<Vec<f64>> {
     let mut values = Vec::with_capacity(items.len());
     for item in items {
         let text = std::str::from_utf8(item).context("CSA item is not ASCII")?;
