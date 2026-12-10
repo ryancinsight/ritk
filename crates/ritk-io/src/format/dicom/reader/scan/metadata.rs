@@ -49,6 +49,7 @@ pub(super) fn assemble_metadata(
             losses: Vec::new(),
         },
         enhanced_pet_suv: None,
+        classic_plane_sources: None,
         enhanced_pet_selection: None,
         classic_pet_calibration: first.classic_pet_calibration.common(),
         patient_weight_kg: first.patient_weight_kg,

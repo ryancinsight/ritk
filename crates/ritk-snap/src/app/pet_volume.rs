@@ -132,6 +132,7 @@ mod tests {
                 direction: Direction::identity(),
             };
             loaded.metadata = Some(Box::new(DicomReadMetadata {
+                classic_plane_sources: None,
                 enhanced_pet_selection: EnhancedPetSelection::new(vec![
                     phase(Arc::clone(&loaded.data), None),
                     phase(

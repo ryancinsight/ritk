@@ -19,6 +19,18 @@ use ritk_dicom::PixelSignedness;
 
 use super::pet_calibration::{ClassicPetCalibration, SeriesPetCalibration};
 
+/// Source frame identity for one plane of a reconstructed classic DICOM stack.
+/// Indices address the unchanged acquired-slice metadata array.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ClassicPlaneSource {
+    /// Exact samples from the indexed acquired plane.
+    Acquired(usize),
+    /// Linear blend of two acquired planes, with the upper-plane weight.
+    Interpolated { lower: usize, upper: usize, fraction: f32 },
+    /// Samples copied from the indexed source at a different location.
+    Copied(usize),
+}
+
 /// Per-slice DICOM metadata extracted during series loading.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DicomSliceMetadata {
@@ -272,6 +284,9 @@ pub struct DicomReadMetadata {
     pub enhanced_pet_suv: Option<crate::BodyWeightSuvVolume>,
     /// Shared temporal and gated volume selection, when loaded as a volume set.
     pub enhanced_pet_selection: Option<crate::EnhancedPetSelection>,
+    /// Output-plane mapping for a resampled classic scalar stack; absent for
+    /// unreconstructed or non-classic data. Source slice metadata is retained.
+    pub classic_plane_sources: Option<Vec<ClassicPlaneSource>>,
     /// Uniform, source-qualified normalization for classic PET activity data.
     pub classic_pet_calibration: Option<ClassicPetCalibration>,
     pub preservation: DicomPreservationSet,
