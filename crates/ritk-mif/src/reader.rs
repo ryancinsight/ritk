@@ -7,7 +7,7 @@
 use crate::decode;
 use crate::header::{
     parse_datatype, parse_dim, parse_f64_vec, parse_layout, parse_mif_header, parse_transform,
-    HeaderValue, MifHeader,
+    HeaderValue, LayoutAxis, MifHeader,
 };
 use crate::MifError;
 use anyhow::anyhow;
@@ -167,21 +167,39 @@ fn decode_mif(path: &Path) -> Result<DecodedMif, MifError> {
         field: "dim",
         source,
     })?;
+    if dim.len() > 4 {
+        return Err(MifError::InvalidField {
+            field: "dim",
+            source: anyhow!(
+                "{} axes declared; only 3-D volumes and 4-D series are supported",
+                dim.len()
+            ),
+        });
+    }
 
     let nx = dim[0];
-    let ny = if dim.len() > 1 { dim[1] } else { 1 };
-    let nz = if dim.len() > 2 { dim[2] } else { 1 };
-    let nframes = if dim.len() > 3 { dim[3] } else { 1 };
+    let ny = dim[1];
+    let nz = dim[2];
+    let nframes = dim.get(3).copied().unwrap_or(1);
 
     // Every axis, not just the frame count: a zero spatial extent makes
-    // `voxels_per_volume` zero, and `Vec::chunks(0)` panics. The payload check
-    // downstream cannot catch it either, since zero voxels expects zero bytes
-    // and a truncated file satisfies that.
+    // `voxels_per_volume` zero. The payload check downstream cannot catch it
+    // either, since zero voxels expects zero bytes and a truncated file
+    // satisfies that.
     for (axis, extent) in [("x", nx), ("y", ny), ("z", nz), ("frame", nframes)] {
         if extent == 0 {
             return Err(MifError::ZeroExtent { axis });
         }
     }
+
+    // ── Element counts (checked before any other field is trusted) ──────
+    let voxels_per_volume = nx
+        .checked_mul(ny)
+        .and_then(|plane| plane.checked_mul(nz))
+        .ok_or(MifError::VoxelCountOverflow { nx, ny, nz })?;
+    let total_voxels = voxels_per_volume
+        .checked_mul(nframes)
+        .ok_or(MifError::SeriesCountOverflow)?;
 
     // ── Datatype ──────────────────────────────────────────────────────────
     let dt_str = require_entry(&header, "datatype")?.as_line();
@@ -190,21 +208,36 @@ fn decode_mif(path: &Path) -> Result<DecodedMif, MifError> {
             field: "datatype",
             source,
         })?;
-
-    // Determine endianness from the datatype string suffix.
     let is_big_endian = dt_str.trim().to_lowercase().ends_with("be");
+    let expected_bytes =
+        total_voxels
+            .checked_mul(elem_size)
+            .ok_or(MifError::ByteCountOverflow {
+                count: total_voxels,
+                elem_size,
+            })?;
 
-    // ── Layout ────────────────────────────────────────────────────────────
-    let layout = if let Some(layout_val) = header.entries.get("layout") {
-        parse_layout(layout_val.as_line()).map_err(|source| MifError::InvalidField {
-            field: "layout",
-            source,
-        })?
-    } else {
-        // Default contiguous layout: [+0,+1,+2,+3] for 4-D, etc.
-        let ndim = if nframes > 1 { 4 } else { 3 };
-        (0..ndim).map(|i| i as isize).collect()
+    // ── Layout: per-axis stride rank and sign ────────────────────────────
+    let layout = match header.entries.get("layout") {
+        Some(layout_val) => {
+            parse_layout(layout_val.as_line()).map_err(|source| MifError::InvalidField {
+                field: "layout",
+                source,
+            })?
+        }
+        None => (0..dim.len())
+            .map(|rank| LayoutAxis {
+                rank,
+                reversed: false,
+            })
+            .collect(),
     };
+    if layout.len() != dim.len() {
+        return Err(MifError::InvalidField {
+            field: "layout",
+            source: anyhow!("{} entries for {} image axes", layout.len(), dim.len()),
+        });
+    }
 
     // ── Voxel sizes ──────────────────────────────────────────────────────
     let vox_sizes: Vec<f64> = if let Some(vox_val) = header.entries.get("vox") {
@@ -246,22 +279,6 @@ fn decode_mif(path: &Path) -> Result<DecodedMif, MifError> {
             Direction::identity(),
         )
     };
-
-    // ── Binary data ──────────────────────────────────────────────────────
-    let voxels_per_volume = nx
-        .checked_mul(ny)
-        .and_then(|plane| plane.checked_mul(nz))
-        .ok_or(MifError::VoxelCountOverflow { nx, ny, nz })?;
-    let total_voxels = voxels_per_volume
-        .checked_mul(nframes)
-        .ok_or(MifError::SeriesCountOverflow)?;
-    let expected_bytes =
-        total_voxels
-            .checked_mul(elem_size)
-            .ok_or(MifError::ByteCountOverflow {
-                count: total_voxels,
-                elem_size,
-            })?;
 
     let raw_bytes: Vec<u8> = match header.entries.get("file") {
         // Inline data right after END, read from the current reader position.
@@ -325,32 +342,32 @@ fn decode_mif(path: &Path) -> Result<DecodedMif, MifError> {
         }
     }
 
-    // ── De-interleave frames ─────────────────────────────────────────────
-    // MRtrix data is stored with the fastest-varying axis determined by
-    // the layout.  For a contiguous 4-D file with layout +0,+1,+2,+3
-    // this means axis 3 varies fastest (interleaved by frame).
+    // ── Gather each frame through the layout's strides ───────────────────
+    let extents: Vec<usize> = dim.clone();
+    let strides = layout_strides(&layout, &extents);
+    let start: isize = layout
+        .iter()
+        .zip(&extents)
+        .zip(&strides)
+        .filter(|((axis, _), _)| axis.reversed)
+        .map(|((_, &n), &stride)| (n as isize - 1) * -stride)
+        .sum();
+    let step = |axis: usize| strides.get(axis).copied().unwrap_or(0);
+    let (sx, sy, sz, sf) = (step(0), step(1), step(2), step(3));
     let mut volume_data: Vec<Vec<f32>> = Vec::with_capacity(nframes);
-    for _ in 0..nframes {
-        volume_data.push(Vec::with_capacity(voxels_per_volume));
-    }
-
-    // Determine the frame stride from the layout.
-    // By convention, the non-spatial axis (index 3) has the slowest or
-    // fastest stride.  For contiguous data, layout +0,+1,+2,+3 means
-    // axes 0,1,2,3 in order, so frame index is the innermost loop
-    // (frames are interleaved per-voxel).
-    if nframes > 1 && layout.len() >= 4 {
-        // axis-3 (frame) varies fastest: for each voxel, iterate frames.
-        for chunk in values.chunks(nframes) {
-            for (fi, &val) in chunk.iter().enumerate() {
-                volume_data[fi].push(val);
+    for f in 0..nframes {
+        let mut volume = Vec::with_capacity(voxels_per_volume);
+        for z in 0..nz {
+            for y in 0..ny {
+                let row = start + f as isize * sf + z as isize * sz + y as isize * sy;
+                for x in 0..nx {
+                    // In range by construction: the strides permute a dense
+                    // block of exactly `total_voxels` elements.
+                    volume.push(values[(row + x as isize * sx) as usize]);
+                }
             }
         }
-    } else {
-        // Single frame or frames-outermost: contiguous volumes.
-        for (fi, chunk) in values.chunks(voxels_per_volume).enumerate() {
-            volume_data[fi].extend_from_slice(chunk);
-        }
+        volume_data.push(volume);
     }
 
     Ok(DecodedMif {
@@ -360,6 +377,26 @@ fn decode_mif(path: &Path) -> Result<DecodedMif, MifError> {
         spacing,
         direction,
     })
+}
+
+/// Signed element strides of each image axis, from the layout ranks.
+///
+/// The axis ranked 0 has stride ±1; each next rank's stride is the product of
+/// the extents of all faster axes. A reversed axis has a negative stride.
+fn layout_strides(layout: &[LayoutAxis], extents: &[usize]) -> Vec<isize> {
+    let mut by_rank: Vec<usize> = (0..layout.len()).collect();
+    by_rank.sort_by_key(|&axis| layout[axis].rank);
+    let mut strides = vec![0isize; layout.len()];
+    let mut running = 1isize;
+    for axis in by_rank {
+        strides[axis] = if layout[axis].reversed {
+            -running
+        } else {
+            running
+        };
+        running *= extents[axis] as isize;
+    }
+    strides
 }
 
 fn require_entry<'h>(

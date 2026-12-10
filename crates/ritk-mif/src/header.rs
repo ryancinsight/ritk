@@ -183,31 +183,45 @@ pub(crate) fn parse_f64_vec(value: &str) -> Result<Vec<f64>> {
         .collect()
 }
 
-/// Parse the `layout` value into axis strides.
+/// One `layout` entry: the axis's stride rank (0 = fastest) and whether the
+/// axis is stored in reverse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LayoutAxis {
+    pub rank: usize,
+    pub reversed: bool,
+}
+
+/// Parse the `layout` value into per-axis stride ranks and signs.
 ///
-/// MRtrix layout encodes data strides.  The common contiguous layout is
-/// `+0,+1,+2,+3`.  The format also supports explicit strides like
-/// `+0:128,+1:1,+2:128,+3:16384`.  This parser extracts the integer strides.
-pub(crate) fn parse_layout(value: &str) -> Result<Vec<isize>> {
-    value
-        .split(',')
+/// Per the MRtrix3 format, entry `i` belongs to image axis `i`; its number
+/// is the axis's rank in stride order (`+0` varies fastest) and a `-` sign
+/// means the axis runs backwards in memory. `+0,+1,+2,+3` is x fastest with
+/// volumes outermost; `+1,+2,+3,+0` is volume-interleaved. A `:stride`
+/// suffix is tolerated and ignored.
+pub(crate) fn parse_layout(value: &str) -> Result<Vec<LayoutAxis>> {
+    let axes = list_items(value)
         .map(|s| {
-            let s = s.trim();
-            // Strip leading sign for parsing, then restore.
-            if let Some(rest) = s.strip_prefix('+') {
-                rest.parse::<isize>()
-                    .with_context(|| format!("Invalid layout stride '{}'", s))
-            } else if let Some(rest) = s.strip_prefix('-') {
-                let val: isize = rest
-                    .parse()
-                    .with_context(|| format!("Invalid layout stride '{}'", s))?;
-                Ok(-val)
+            let (reversed, digits) = if let Some(rest) = s.strip_prefix('-') {
+                (true, rest)
             } else {
-                s.parse::<isize>()
-                    .with_context(|| format!("Invalid layout stride '{}'", s))
-            }
+                (false, s.strip_prefix('+').unwrap_or(s))
+            };
+            let digits = digits.split(':').next().unwrap_or(digits);
+            let rank = digits
+                .parse::<usize>()
+                .with_context(|| format!("Invalid layout entry '{}'", s))?;
+            Ok(LayoutAxis { rank, reversed })
         })
-        .collect()
+        .collect::<Result<Vec<_>>>()?;
+    let mut ranks: Vec<usize> = axes.iter().map(|a| a.rank).collect();
+    ranks.sort_unstable();
+    if ranks.iter().enumerate().any(|(i, &r)| i != r) {
+        return Err(anyhow!(
+            "layout '{}' does not rank each axis exactly once",
+            value.trim()
+        ));
+    }
+    Ok(axes)
 }
 
 /// Parse the `datatype` header value into (byte_size, is_signed, is_float).

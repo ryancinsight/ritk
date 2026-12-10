@@ -48,8 +48,8 @@ where
 /// Write an acquisition series to a `.mif` file.
 ///
 /// Multi‑frame `.mif` files carry a fourth axis (`dim` axis 3) with one
-/// frame per volume.  Frames are interleaved (fastest-varying axis 3 for
-/// contiguous layout), which matches MRtrix3's default output.
+/// frame per volume. Volumes are stored one after another, which is the
+/// MRtrix3 layout `+0,+1,+2,+3` (x fastest, volumes outermost).
 ///
 /// A single‑volume series writes as a rank‑3 file identical to
 /// [`write_mif`].
@@ -174,19 +174,9 @@ fn write_mif_flat(
     // END marker.
     writeln!(writer, "END")?;
 
-    // ── Binary data ──────────────────────────────────────────────────────
-    // Interleave frames: axis 3 varies fastest (per MRtrix convention).
-    if nframes > 1 {
-        let total = nframes * voxels_per_volume;
-        let mut interleaved = Vec::with_capacity(total);
-        for voxel in 0..voxels_per_volume {
-            for payload in payloads {
-                interleaved.push(payload[voxel]);
-            }
-        }
-        write_le_f32(&mut writer, &interleaved)?;
-    } else {
-        write_le_f32(&mut writer, &payloads[0])?;
+    // ── Binary data: volumes one after another, x fastest ────────────────
+    for payload in payloads {
+        write_le_f32(&mut writer, payload)?;
     }
 
     writer.flush().context("Failed to flush .mif output file")?;
