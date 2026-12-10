@@ -13,6 +13,8 @@ mod prefilter;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_zero_pad;
 
 /// Recover the separable **cubic** B-spline interpolation coefficients of a flat
 /// row-major volume of shape `dims`, with whole-sample mirror boundary
