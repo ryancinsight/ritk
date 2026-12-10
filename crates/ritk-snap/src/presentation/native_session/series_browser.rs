@@ -155,6 +155,43 @@ impl SeriesBrowser {
         Ok((volume, status))
     }
 
+    /// Load the selected instance's stack within the discovered file set. Keep
+    /// the same exact members for subsequent panel assignment and export.
+    #[cfg(windows)]
+    pub(super) fn load_instance(
+        &mut self,
+        index: usize,
+        instance: &Path,
+    ) -> Result<(crate::LoadedVolume, String)> {
+        let choice = self
+            .choices
+            .get_mut(index)
+            .ok_or_else(|| anyhow!("selected series is outside the study catalog"))?;
+        let scan = ritk_io::scan_dicom_stack_from_files(&choice.acquisition.file_paths, instance)?;
+        anyhow::ensure!(
+            scan.metadata.series_instance_uid.as_deref()
+                == Some(choice.acquisition.series_instance_uid()),
+            "selected DICOM SeriesInstanceUID changed since discovery"
+        );
+        let mut members: Vec<_> = scan
+            .metadata
+            .slices
+            .iter()
+            .map(|slice| slice.path.clone())
+            .collect();
+        members.sort();
+        let mut volume = crate::dicom::loader::load_volume_from_scanned_series(scan)?;
+        volume.source = Some(instance.to_owned());
+        Arc::make_mut(&mut choice.acquisition).file_paths = members;
+        choice.image_count = choice.acquisition.file_paths.len();
+        let status = format!(
+            "Loaded {} series ({} images).",
+            choice.modality, choice.image_count
+        );
+        self.set_active(index);
+        Ok((volume, status))
+    }
+
     #[cfg(windows)]
     pub(super) fn load(&self, index: usize) -> Result<crate::LoadedVolume> {
         let choice = self

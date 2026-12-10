@@ -106,6 +106,12 @@ fn file_window_does_not_assume_same_depth_means_acquired() -> Result<()> {
     let mut volume = load_volume_from_path(root.path())?;
     assert_eq!(volume.shape[0], 3);
     assert!(!volume.has_acquired_slice_index);
+    assert_eq!(
+        volume.reconstructed_slice_label(0, 1),
+        Some("Interpolated slice")
+    );
+    assert_eq!(volume.reconstructed_slice_label(0, 2), None);
+    assert_eq!(volume.reconstructed_slice_label(1, 1), None);
     let metadata = volume.metadata.as_mut().context("DICOM metadata")?;
     assert_eq!(metadata.slices.len(), 3);
     let slice = &mut metadata.slices[1];
@@ -114,6 +120,7 @@ fn file_window_does_not_assume_same_depth_means_acquired() -> Result<()> {
 
     let mut app = SnapApp::default();
     app.load_volume(volume, String::new());
+    assert!(app.status_message.contains("Resampled DICOM stack"));
     assert_eq!(app.viewer_state.slice_index, 1);
     assert_eq!(app.browser_window_level_values(), (60.0, 400.0));
     assert!(!app.reset_file_window());

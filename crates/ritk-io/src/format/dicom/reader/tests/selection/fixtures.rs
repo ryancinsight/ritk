@@ -6,15 +6,34 @@ pub(super) const OTHER: &str = "2.25.73002";
 const CT: &str = "1.2.840.10008.5.1.4.1.1.2";
 
 pub(super) fn instance(uid: Option<&str>, number: u16, value: u16) -> Vec<u8> {
+    image_instance(uid, number, value, CT, "CT", [10, 20, 2 * number], None)
+}
+
+pub(super) fn image_instance(
+    uid: Option<&str>,
+    number: u16,
+    value: u16,
+    sop: &str,
+    modality: &str,
+    position: [u16; 3],
+    stack: Option<(DicomTag, u16)>,
+) -> Vec<u8> {
     let mut object = Dataset::new();
+    if let Some((tag, index)) = stack {
+        object.put(DataElement::new(
+            tag,
+            VR::IS,
+            PrimitiveValue::from(index.to_string()),
+        ));
+    }
     for (tag, vr, text) in [
-        (DicomTag::new(0x0008, 0x0016), VR::UI, CT.to_owned()),
+        (DicomTag::new(0x0008, 0x0016), VR::UI, sop.to_owned()),
         (
             DicomTag::new(0x0008, 0x0018),
             VR::UI,
             format!("2.25.74001.{number}"),
         ),
-        (DicomTag::new(0x0008, 0x0060), VR::CS, "CT".to_owned()),
+        (DicomTag::new(0x0008, 0x0060), VR::CS, modality.to_owned()),
         (
             DicomTag::new(0x0020, 0x000D),
             VR::UI,
@@ -29,7 +48,7 @@ pub(super) fn instance(uid: Option<&str>, number: u16, value: u16) -> Vec<u8> {
         (
             DicomTag::new(0x0020, 0x0032),
             VR::DS,
-            format!("10\\20\\{}", 2 * number),
+            format!("{}\\{}\\{}", position[0], position[1], position[2]),
         ),
         (
             DicomTag::new(0x0020, 0x0037),
@@ -72,7 +91,7 @@ pub(super) fn instance(uid: Option<&str>, number: u16, value: u16) -> Vec<u8> {
     let file = object
         .with_meta(
             FileMetaBuilder::new()
-                .media_storage_sop_class_uid(CT)
+                .media_storage_sop_class_uid(sop)
                 .media_storage_sop_instance_uid(format!("2.25.74001.{number}"))
                 .transfer_syntax("1.2.840.10008.1.2.1"),
         )

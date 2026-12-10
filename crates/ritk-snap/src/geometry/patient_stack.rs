@@ -29,7 +29,11 @@ impl PatientStack {
         let (study, frame) = meta.common_spatial_reference()?;
         let [depth, rows, cols] = volume.shape;
         if depth == 0
-            || depth != meta.slices.len()
+            || depth
+                != meta
+                    .slice_sources
+                    .as_ref()
+                    .map_or(meta.slices.len(), Vec::len)
             || rows == 0
             || cols == 0
             || meta.enhanced_pet_selection.is_some()
@@ -87,7 +91,7 @@ impl PatientStack {
         {
             return None;
         }
-        Some(Self {
+        let mut stack = Self {
             study: study.into(),
             frame: frame.into(),
             normal,
@@ -107,7 +111,11 @@ impl PatientStack {
             anchor: None,
             centers,
             distances,
-        })
+        };
+        if let Some(sources) = &meta.slice_sources {
+            stack.apply_reconstruction(sources, volume.spacing[0])?;
+        }
+        Some(stack)
     }
 
     pub(crate) fn corresponding_slice(&self, index: usize, target: &Self) -> Option<usize> {

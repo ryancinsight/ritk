@@ -27,7 +27,7 @@ use ritk_spatial::{Direction, Point, Spacing};
 fn test_analyze_slice_spacing_uniform() {
     // 5 slices at 0, 1, 2, 3, 4 mm
     let positions = vec![0.0_f64, 1.0, 2.0, 3.0, 4.0];
-    let report = analyze_slice_spacing(&positions);
+    let report = analyze_slice_spacing(&positions).expect("valid spatial positions");
     assert!(
         (report.nominal_spacing - 1.0).abs() < 1e-10,
         "nominal_spacing={}",
@@ -47,7 +47,7 @@ fn test_analyze_slice_spacing_uniform() {
 fn test_analyze_slice_spacing_nonuniform() {
     // Positions: 0, 1, 2.2, 3.2, 4.2 — gap[1] = 1.2, others = 1.0, median = 1.0
     let positions = vec![0.0_f64, 1.0, 2.2, 3.2, 4.2];
-    let report = analyze_slice_spacing(&positions);
+    let report = analyze_slice_spacing(&positions).expect("valid spatial positions");
     // nominal = median([1.0, 1.2, 1.0, 1.0]) = 1.0
     assert!(
         (report.nominal_spacing - 1.0).abs() < 1e-10,
@@ -69,7 +69,7 @@ fn test_analyze_slice_spacing_nonuniform() {
 fn test_analyze_slice_spacing_missing_slice() {
     // 4 slices at 0, 1, 3, 4 mm — gap[1] = 2.0, nominal = 1.0
     let positions = vec![0.0_f64, 1.0, 3.0, 4.0];
-    let report = analyze_slice_spacing(&positions);
+    let report = analyze_slice_spacing(&positions).expect("valid spatial positions");
     // gaps: [1.0, 2.0, 1.0]; median = 1.0
     assert!(
         (report.nominal_spacing - 1.0).abs() < 1e-10,
@@ -294,6 +294,7 @@ fn test_load_from_series_oblique_direction_uses_column_slice_convention() {
         preservation: crate::format::dicom::DicomPreservationSet::new(),
         patient_weight_kg: None,
         enhanced_pet_suv: None,
+        slice_sources: None,
         enhanced_pet_selection: None,
         classic_pet_calibration: None,
         pet_pixels_in_bq_per_ml: false,
@@ -390,7 +391,7 @@ fn resampling_distinguishes_interpolated_planes_from_copied_edges() {
         .in_scope(|| ([2.0, 5.0, 9.0], [0.0, 0.75, 1.75], Vec::new()));
     let data = tracing::info_span!("act").in_scope(|| {
         resample_frames_with_provenance(&frames, 1, &positions, 1.0, |source| {
-            provenance.push(source);
+            provenance.push(source.provenance());
         })
     });
     let _assert = tracing::info_span!("assert").entered();

@@ -246,7 +246,7 @@ pub(super) fn decode_spatial_frames(
             .into_iter()
             .map(|p| p.expect("all frame positions verified non-None above"))
             .collect();
-        let report = crate::format::dicom::reader::analyze_slice_spacing(&src_positions);
+        let report = crate::format::dicom::reader::analyze_slice_spacing(&src_positions)?;
 
         if report.spacing_uniformity == SpacingUniformity::Nonuniform {
             tracing::warn!(
@@ -311,7 +311,7 @@ pub(super) fn decode_spatial_frames(
                 frame_pixels,
                 &src_positions,
                 report.nominal_spacing,
-                |source| provenance.push(source),
+                |source| provenance.push(source.provenance()),
             );
             slice_provenance = Some(provenance);
             if let Some(samples) = suv.take() {

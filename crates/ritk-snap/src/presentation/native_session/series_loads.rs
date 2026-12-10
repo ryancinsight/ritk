@@ -219,20 +219,21 @@ impl NativeViewerSession {
         let browser = self.series_browser.as_ref()?;
         let index = self.primary_series_index?;
         let choice = browser.choice(index)?;
-        Some(format!(
+        Some(self.app.loaded.as_ref()?.load_status(format!(
             "Loaded {} series ({} images).",
             choice.modality, choice.image_count
-        ))
+        )))
     }
 
     /// Series message for one comparison panel, if it shows catalog content.
     fn compare_series_message(&self, panel: usize) -> Option<String> {
         let browser = self.series_browser.as_ref()?;
-        let index = self.compare_panels.get(panel)?.series_index?;
+        let panel = self.compare_panels.get(panel)?;
+        let index = panel.series_index?;
         let choice = browser.choice(index)?;
-        Some(format!(
+        Some(panel.app.loaded.as_ref()?.load_status(format!(
             "Loaded {} series ({} images).",
             choice.modality, choice.image_count
-        ))
+        )))
     }
 }

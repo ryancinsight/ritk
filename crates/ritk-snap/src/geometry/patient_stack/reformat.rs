@@ -3,6 +3,46 @@ use super::{PatientStack, Vector3};
 use crate::loaded_volume::LoadedVolume;
 
 impl PatientStack {
+    /// Map the validated source geometry to the uniform grid used for pixel reconstruction.
+    pub(super) fn apply_reconstruction(
+        &mut self,
+        sources: &[ritk_io::SliceSource],
+        pitch: f64,
+    ) -> Option<()> {
+        let first = *self.centers.first()?;
+        let spacing = self.pixel_spacing[0];
+        // One-dimensional interpolation cannot account for in-plane shifts or a changing FOV.
+        if !(pitch > 0.0 && pitch.is_finite())
+            || self.pixel_spacing.iter().any(|&s| s != spacing)
+            || self
+                .centers
+                .iter()
+                .zip(&self.distances)
+                .any(|(center, distance)| {
+                    (*center - (first + self.normal * *distance)).norm() > 1e-4
+                })
+        {
+            return None;
+        }
+        self.half_thickness = sources
+            .iter()
+            .map(|source| match *source {
+                ritk_io::SliceSource::Acquired(i) => self.half_thickness.get(i).copied().flatten(),
+                _ => None,
+            })
+            .collect();
+        self.distances = (0..u32::try_from(sources.len()).ok()?)
+            .map(|i| f64::from(i) * pitch)
+            .collect();
+        self.centers = self
+            .distances
+            .iter()
+            .map(|d| first + self.normal * *d)
+            .collect();
+        self.pixel_spacing.resize(sources.len(), spacing);
+        Some(())
+    }
+
     pub(crate) fn displayed_planes(volume: &LoadedVolume) -> [Option<Self>; 3] {
         let acquisition = Self::from_volume(volume);
         let reformats = acquisition

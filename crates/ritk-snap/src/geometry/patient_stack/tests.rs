@@ -27,20 +27,20 @@ fn read(positions: [i32; 3], frame: Option<&str>) -> LoadedVolume {
 }
 
 #[test]
-fn decoded_planes_use_patient_centers_and_measured_irregular_intervals() {
+fn decoded_planes_use_reconstructed_patient_centers_and_intervals() {
     let _trace = traced();
     let v = tracing::info_span!("arrange").in_scope(|| read([10, 12, 16], Some("2.25.259")));
     let stack = tracing::info_span!("act")
         .in_scope(|| PatientStack::from_volume(&v).expect("qualify the irregular stack"));
     let _check = tracing::info_span!("assert").entered();
-    assert_eq!(stack.centers[1].as_slice(), &[12.0, 20.75, 30.75]);
-    assert_eq!(stack.distances, [0., 2., 6.]);
+    assert_eq!(stack.centers[1].as_slice(), &[13.0, 20.75, 30.75]);
+    assert_eq!(stack.distances, [0., 3., 6.]);
     // At each bisector, and one representable coordinate to either side.
     for (boundary, left, equal, right) in [
-        (-1.0_f64, None, Some(0), Some(0)),
-        (1.0, Some(0), Some(0), Some(1)),
-        (4.0, Some(1), Some(1), Some(2)),
-        (8.0, Some(2), Some(2), None),
+        (-1.5_f64, None, Some(0), Some(0)),
+        (1.5, Some(0), Some(0), Some(1)),
+        (4.5, Some(1), Some(1), Some(2)),
+        (7.5, Some(2), Some(2), None),
     ] {
         assert_eq!(
             [boundary.next_down(), boundary, boundary.next_up()].map(|x| stack.nearest(x)),
@@ -99,7 +99,7 @@ fn anchored_travel_crosses_frames_and_respects_angle_and_extent() {
     for (degrees, index, expected) in [
         (30.0_f64, 2, Some(2)),
         (30.001, 2, None),
-        (0.0, 0, None),
+        (0.0, 0, Some(0)),
         (180., 0, Some(2)),
     ] {
         let next = tracing::info_span!("act", degrees).in_scope(|| {
@@ -178,7 +178,7 @@ fn cursor_uses_pixel_centers_measured_slabs_and_shared_frames() {
     let point = tracing::info_span!("act")
         .in_scope(|| source.patient_point(1, [0.5, 1.5]).expect("selected texel"));
     let _check = tracing::info_span!("assert").entered();
-    assert_eq!(point.as_slice(), &[12., 20., 31.5]);
+    assert_eq!(point.as_slice(), &[13., 20., 31.5]);
     let continuous = source
         .patient_point(1, [1.25, 0.75])
         .expect("fractional point");
@@ -194,9 +194,9 @@ fn cursor_uses_pixel_centers_measured_slabs_and_shared_frames() {
         (9.0, 0, true),
         (10.5, 0, false),
         (10.5_f64.next_up(), 0, true),
-        (11.0, 0, true),
-        (11.0_f64.next_up(), 1, true),
-        (12.0, 1, false),
+        (11.5, 0, true),
+        (11.5_f64.next_up(), 1, true),
+        (13.0, 1, false),
         (19.0, 2, true),
     ] {
         let projected = source

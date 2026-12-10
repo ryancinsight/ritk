@@ -143,11 +143,12 @@ fn decode_series(series: &DicomSeriesInfo) -> Result<DecodedDicomSeries> {
 
         for i in 0..slices.len() - 1 {
             let p1 = get_position(&slices[i].1)
-                .expect("slice ImagePositionPatient must be present after spatial sort validation");
+                .context("Missing ImagePositionPatient in DICOM series")?;
             let p2 = get_position(&slices[i + 1].1)
-                .expect("slice ImagePositionPatient must be present after spatial sort validation");
+                .context("Missing ImagePositionPatient in DICOM series")?;
             let diff = p2 - p1;
-            let spacing = diff.dot(&slice_dir).abs(); // Projected distance
+            let spacing = diff.dot(&slice_dir);
+            crate::format::dicom::reader::geometry::validate_plane_gap(spacing, i)?; // Projected distance
 
             sum_spacing += spacing;
             if spacing < min_spacing {
