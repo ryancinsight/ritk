@@ -2,7 +2,7 @@
 //!
 //! One parser serves every VTI payload layout (inline ASCII, inline base64,
 //! appended raw or base64, optionally zlib-compressed, any element type and
-//! byte order) through the shared [`XmlDocument`] DataArray decoder.
+//! byte order) through the shared `XmlDocument` DataArray decoder.
 
 use super::xml_helpers::{
     attr_val, find_section, find_tag, parse_floats, parse_i64s, DEFAULT_ORIGIN_STR,
@@ -18,7 +18,7 @@ const DIRECTION_IDENTITY_TOLERANCE: f64 = 1e-6;
 
 /// Read a VTI XML file from disk into a [`VtkImageData`].
 ///
-/// Accepts every VTK XML ImageData payload layout (see [`parse_vti_bytes`]).
+/// Accepts every VTK XML ImageData payload layout (see `parse_vti_bytes`).
 pub fn read_vti_image_data<P: AsRef<Path>>(path: P) -> Result<VtkImageData> {
     let bytes = std::fs::read(path.as_ref())
         .with_context(|| format!("cannot open VTI: {}", path.as_ref().display()))?;

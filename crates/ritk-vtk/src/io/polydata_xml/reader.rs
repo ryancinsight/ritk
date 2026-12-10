@@ -1,6 +1,6 @@
 //! VTK XML PolyData (.vtp) reader.
 //!
-//! Every DataArray goes through the shared [`XmlDocument`] decoder, so inline
+//! Every DataArray goes through the shared `XmlDocument` decoder, so inline
 //! ASCII, inline base64 and appended (raw or base64, optionally zlib) payloads
 //! of any element type decode, and a malformed array is an error.
 
