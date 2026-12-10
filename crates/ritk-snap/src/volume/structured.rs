@@ -54,6 +54,7 @@ mod tests {
                 0.0, 0.0, 1.0, // column axis in physical rows
             ],
             metadata: None,
+            has_acquired_slice_index: false,
             source: None,
             modality: None,
             patient_name: None,

@@ -238,3 +238,40 @@ fn native_grid_cursor_tool_survives_a_grid_resize() {
     tracing::info_span!("assert")
         .in_scope(|| assert_eq!(viewer.app.active_tool, ToolKind::Crosshair));
 }
+
+#[test]
+fn native_file_window_key_uses_only_the_active_comparison_image() -> anyhow::Result<()> {
+    let (mut viewer, _initial) = session();
+    let root = tempfile::tempdir()?;
+    for (uid, center) in [(fixtures::SERIES_UID, 100.0), (SECOND_SERIES_UID, 500.0)] {
+        fixtures::write_oriented_study_with_windows(
+            root.path(),
+            "CT",
+            uid,
+            &fixtures::SAMPLES,
+            (Some([1.5, 0.5]), true),
+            fixtures::PositionedSlices {
+                origins: [[10, 20, 30], [12, 20, 30], [14, 20, 30]],
+                orientation: "0\\1\\0\\0\\0\\1",
+                frame: Some("2.25.259"),
+            },
+            [
+                Some((center, 50.0)),
+                Some((center + 30.0, 100.0)),
+                Some((center + 60.0, 200.0)),
+            ],
+        )?;
+    }
+    show_two_panels(&mut viewer, root.path());
+    viewer.window_chrome.link_window = true;
+    viewer.active_panel = 1;
+    viewer.compare_panels[0].app.set_slice_for_axis(0, 2);
+    viewer.refresh_frame()?;
+    viewer.handle_events(&[key(0x30)])?;
+    assert_eq!(viewer.app.browser_window_level_values(), (130.0, 100.0));
+    assert_eq!(
+        viewer.compare_panels[0].app.browser_window_level_values(),
+        (560.0, 200.0)
+    );
+    Ok(())
+}

@@ -112,7 +112,7 @@ pub(super) fn menu_item_count(
         Menu::Display => app
             .browser_window_presets()
             .len()
-            .saturating_add(1)
+            .saturating_add(2)
             .saturating_add(crate::render::NamedColorMap::ALL.len())
             .saturating_add(DISPLAY_CONTROLS.len())
             .saturating_add(crate::app::state::MAX_CUSTOM_PRESETS),
@@ -325,6 +325,14 @@ pub(super) fn menu_item(
             _ => Err(anyhow!("native Window menu row is outside its items")),
         },
         Menu::Display => {
+            if index == 0 {
+                return Ok((
+                    "Default file window  0",
+                    WindowAction::RestoreFileWindow,
+                    false,
+                ));
+            }
+            let index = index - 1;
             let presets = app.browser_window_presets();
             if let Some(preset) = presets.get(index) {
                 return Ok((

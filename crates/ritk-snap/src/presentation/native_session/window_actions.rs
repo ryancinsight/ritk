@@ -450,6 +450,15 @@ impl NativeViewerSession {
                     Ok(true)
                 }
             },
+            WindowAction::RestoreFileWindow => {
+                let app = self.active_app_mut();
+                app.status_message = if app.reset_file_window() {
+                    "Restored the window from the current image.".to_owned()
+                } else {
+                    "No supported file window for the current image.".to_owned()
+                };
+                Ok(true)
+            }
             WindowAction::ApplyWindowPreset { index } => {
                 match self.active_app_mut().apply_browser_window_preset(index) {
                     Ok(changed) => Ok(changed),

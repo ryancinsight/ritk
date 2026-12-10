@@ -76,9 +76,14 @@ Use **W/L**, **Pan**, or **Zoom** on the toolbar to choose the left-button
 gesture. Drag within the image to apply it. On Windows, the active drag stays
 captured until release, including when the pointer leaves the viewer. The
 **Display** menu offers the loaded modality's window presets, inversion, and
-color maps. Number keys apply available presets; **I** inverts and **Shift+C**
-cycles the color map. Custom presets currently last for the running
-application.
+color maps. Keys **1–9** apply available modality presets. Choose
+**Display → Default file window** or press **0** to restore the active
+acquired image's own DICOM window. This affects only the active pane, even
+when window settings are linked. Scrolling preserves your current
+adjustments. If that image has no supported file window or the pane shows a
+reformat, the viewer keeps the current window and reports why. **I** inverts
+and **Shift+C** cycles the color map. Custom presets currently last for the
+running application.
 
 Pan follows the pointer in display pixels at any fit or rotation. Dragging zoom
 down by 24 pixels multiplies the initial zoom by 0.76 within the zoom limits.

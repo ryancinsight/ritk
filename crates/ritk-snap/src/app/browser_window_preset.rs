@@ -3,7 +3,7 @@
 use super::SnapApp;
 #[cfg(any(windows, target_arch = "wasm32", test))]
 use crate::ui::window_presets::WindowPreset;
-#[cfg(any(windows, target_arch = "wasm32", test))]
+#[cfg(any(windows, target_arch = "wasm32", feature = "eframe-shell", test))]
 use crate::viewer::{DEFAULT_WINDOW_CENTER, DEFAULT_WINDOW_WIDTH};
 
 /// Failure to apply a browser window/level preset without changing state.
@@ -87,8 +87,8 @@ pub(crate) fn parse_browser_window_preset_request(
 }
 
 impl SnapApp {
-    /// Returns the effective window centre and width used by browser frames.
-    #[cfg(any(windows, target_arch = "wasm32", test))]
+    /// Returns the effective window centre and width for viewer controls.
+    #[cfg(any(windows, target_arch = "wasm32", feature = "eframe-shell", test))]
     pub(crate) fn browser_window_level_values(&self) -> (f32, f32) {
         (
             self.viewer_state

@@ -15,6 +15,7 @@ fn volume_with_segmentation() -> SnapApp {
         origin: [0.0, 0.0, 0.0],
         direction: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
         metadata: None,
+        has_acquired_slice_index: false,
         source: None,
         modality: None,
         patient_name: None,

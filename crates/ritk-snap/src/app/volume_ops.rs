@@ -6,9 +6,6 @@ use tracing::error;
 use tracing::info;
 
 use super::state::SnapApp;
-#[cfg(not(target_arch = "wasm32"))]
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-use super::volume_state::metadata_window_level;
 #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
 use crate::dicom::select_hanging_protocol;
 
@@ -149,8 +146,12 @@ impl SnapApp {
             volume.series_description.as_deref(),
             shape,
         );
-        let (window_center, window_width) = metadata_window_level(&volume)
-            .unwrap_or((protocol.window_center, protocol.window_width));
+        let (primary_index, primary_depth) = self.axis_slice_info(0);
+        let secondary_index =
+            Self::map_slice_index_between_volumes(primary_index, primary_depth, shape[0]);
+        let (window_center, window_width) =
+            crate::render::grayscale::file_window_for_plane(&volume, self.axis, secondary_index)
+                .unwrap_or((protocol.window_center, protocol.window_width));
         let modality = volume.modality;
         self.selected_series = super::volume_input::VolumeInput::acquisition(&volume);
         self.loaded_secondary = Some(volume);

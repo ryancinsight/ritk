@@ -166,6 +166,7 @@ pub fn register_secondary_to_primary(
             origin: primary.origin,
             direction: primary.direction,
             metadata: Some(metadata),
+            has_acquired_slice_index: false,
             source: secondary.source.clone(),
             modality: secondary.modality,
             patient_name: secondary.patient_name.clone(),

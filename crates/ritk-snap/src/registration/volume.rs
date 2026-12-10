@@ -34,6 +34,7 @@ pub(crate) fn scalar_input(source: &LoadedVolume) -> Result<LoadedVolume> {
         direction: source.direction,
         modality: source.modality,
         metadata: None,
+        has_acquired_slice_index: false,
         source: None,
         patient_name: None,
         patient_id: None,

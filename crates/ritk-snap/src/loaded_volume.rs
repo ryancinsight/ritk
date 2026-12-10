@@ -26,6 +26,9 @@ pub struct LoadedVolume {
     pub direction: [f64; 9],
     /// Optional DICOM metadata.
     pub metadata: Option<Box<ritk_io::DicomReadMetadata>>,
+    /// Scalar acquisition planes retain one-to-one source-instance order.
+    /// False for reformats, resampled grids, and unsupported multiframe VOI.
+    pub has_acquired_slice_index: bool,
     /// Source path.
     pub source: Option<std::path::PathBuf>,
     /// DICOM modality string (CS VR, max 16 chars).
