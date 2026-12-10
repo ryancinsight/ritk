@@ -216,3 +216,68 @@ fn rank_ball_se_succeeds() {
         );
     }
 }
+
+// ── percentile → rank mapping (scipy parity, #1238) ───────────────────
+
+/// Reference values from `scipy.ndimage._filters._rank_filter`:
+/// `rank = int(float(n) * p / 100.0)`, `n - 1` for `p = 100`.
+#[test]
+fn percentile_rank_matches_scipy_rule() {
+    use super::percentile_filter::percentile_rank;
+    // (n, p, scipy rank)
+    let cases: &[(usize, f32, usize)] = &[
+        (27, 0.0, 0),
+        (27, 10.0, 2),
+        (27, 25.0, 6),
+        (27, 50.0, 13),
+        (27, 75.0, 20),
+        (27, 90.0, 24),
+        (27, 100.0, 26),
+        (125, 90.0, 112),
+        (7, 75.0, 5),
+        (7, 90.0, 6),
+        (4, 25.0, 1),
+        (4, 50.0, 2),
+        (4, 75.0, 3),
+        (4, 90.0, 3),
+        (4, 100.0, 3),
+    ];
+    for &(n, p, want) in cases {
+        assert_eq!(percentile_rank(p, n), want, "n={n} p={p}");
+    }
+}
+
+#[test]
+fn percentile_75_cube1_center_matches_scipy() {
+    // Centre voxel of a 3×3×3 volume sees all 27 values 0..=26.
+    // scipy: rank int(27·0.75) = 20 → value 20 (old rule gave 19).
+    let data: Vec<f32> = (0..27).map(|i| i as f32).collect();
+    let img = make_image(data, [3, 3, 3]);
+    let out = to_vec(PercentileFilter::new(75.0, 1).apply(&img).unwrap().as_ref());
+    assert_eq!(out[13], 20.0);
+}
+
+#[test]
+fn percentile_50_even_se_is_upper_median() {
+    use ritk_morphology::Offset3D;
+    // 4-element SE {origin, +x, +y, +x+y}; on a 2×2 slab the (0,0,0) voxel
+    // sees values {1,2,3,4}. Upper median (index 2) = 3, as scipy and
+    // MedianFilter's len/2 rule.
+    let se = StructuringElement::from_offsets(
+        vec![
+            Offset3D::new(0, 0, 0),
+            Offset3D::new(0, 0, 1),
+            Offset3D::new(0, 1, 0),
+            Offset3D::new(0, 1, 1),
+        ],
+        1,
+    );
+    let img = make_image(vec![1.0, 2.0, 3.0, 4.0], [1, 2, 2]);
+    let out = to_vec(
+        PercentileFilter::with_structuring_element(50.0, se)
+            .apply(&img)
+            .unwrap()
+            .as_ref(),
+    );
+    assert_eq!(out[0], 3.0);
+}
