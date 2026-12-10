@@ -373,3 +373,7 @@ impl<'a> XmlDocument<'a> {
 fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
 }
+
+#[cfg(test)]
+#[path = "tests_xml_data_array.rs"]
+mod tests;
