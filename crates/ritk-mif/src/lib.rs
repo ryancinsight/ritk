@@ -15,10 +15,12 @@
 //! # Acquisition axis
 //!
 //! Multi‑frame `.mif` files carry a fourth dimension in the `dim` key whose
-//! extent is the frame count (e.g., `dim: 128 128 60 33`).  In the
-//! contiguous `layout: +0,+1,+2,+3`, axis 3 varies fastest — frames are
-//! interleaved voxel‑by‑voxel.  A single‑frame file is an ordinary rank‑3
-//! volume.
+//! extent is the frame count (e.g., `dim: 128,128,60,33`).  The payload order
+//! is given by `layout`, whose entry for each axis is its stride rank (`+0`
+//! fastest) and sign: `+0,+1,+2,+3` stores volumes one after another and
+//! `+1,+2,+3,+0` interleaves them voxel by voxel. The reader honours any
+//! layout; the writer emits `+0,+1,+2,+3`.  A single‑frame file is an
+//! ordinary rank‑3 volume.
 //!
 //! The single‑volume and series entry points are asymmetric on purpose.  The
 //! series reader accepts a rank‑3 file as a one‑volume series, because that
@@ -32,7 +34,10 @@
 //! - RITK tensors: `[Z, Y, X]` (depth, row, column)
 //! - `.mif` storage: `[X, Y, Z]` with X as fastest‑varying raw axis
 //! - The raw payload is already in RITK's flat order, so no permutation is needed
-//! - The `transform` 4×4 affine maps voxel `[x,y,z]` to scanner coords in mm
+//! - The MRtrix3 `transform` maps image coordinates in mm to scanner RAS
+//!   with unit-norm columns; spacing lives in `vox`. RITK converts RAS to its
+//!   LPS world frame by negating the first two rows.
+//! - `file: . N` measures the inline payload offset from byte 0 of the file.
 //!
 //! # Gradient scheme
 //!
