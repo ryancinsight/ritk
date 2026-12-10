@@ -63,7 +63,7 @@ fn dki_signals(scheme: &GradientScheme, s0: f64, d: &[f64; 6], w: &[f64; 15]) ->
 }
 
 /// Ground-truth: single fibre along z, AD=1.7e-3, RD=0.3e-3 mm²/s.
-fn single_fibre_truth() -> ([f64; 6], [f64; 15]) {
+pub(super) fn single_fibre_truth() -> ([f64; 6], [f64; 15]) {
     let d: [f64; 6] = [0.0003, 0.0003, 0.0017, 0.0, 0.0, 0.0];
     let mut w = [0.0; 15];
     w[2] = 0.7; // W_zzzz

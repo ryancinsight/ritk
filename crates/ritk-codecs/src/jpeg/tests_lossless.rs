@@ -106,10 +106,8 @@ fn both_prediction_modes_agree_on_a_mixed_image() {
 
 #[test]
 fn non_hierarchical_round_trips_exactly() {
-    // DICOM's `JpegLosslessNonHierarchical` writes `Ss = 0`, which T.81's table
-    // does not define. The provider now accepts it and maps it to the same `Rb`
-    // prediction selector 2 asks for, so this is a real round-trip rather than
-    // a recorded limitation.
+    // `AboveOnly` (used for DICOM's `JpegLosslessNonHierarchical`) predicts
+    // from `Rb` and is written with the T.81 selection value 2.
     let rows = 5usize;
     let cols = 7usize;
     let samples: Vec<u16> = (0..rows * cols)
@@ -127,9 +125,8 @@ fn non_hierarchical_round_trips_exactly() {
 
 #[test]
 fn non_hierarchical_and_selector_two_reconstruct_identically() {
-    // The provider maps `Ss = 0` and `Ss = 2` to the same predictor, so the two
-    // streams must decode to the same samples. That equivalence is the contract
-    // the `AboveOnly` variant rests on.
+    // `AboveOnly` and `Above` both select `Rb`, so the two streams must
+    // decode to the same samples.
     let rows = 4usize;
     let cols = 5usize;
     let samples: Vec<u16> = (0..rows * cols)
@@ -139,7 +136,7 @@ fn non_hierarchical_and_selector_two_reconstruct_identically() {
     let two = round_trip(&samples, rows, cols, 16, JpegLosslessPrediction::Above);
     assert_eq!(
         zero, two,
-        "Ss = 0 and Ss = 2 are the same predictor and must agree"
+        "AboveOnly and Above are the same predictor and must agree"
     );
     for (index, expected) in samples.iter().enumerate() {
         assert_eq!(zero[index], f32::from(*expected), "sample {index}");
@@ -305,4 +302,35 @@ fn magnitude_category_matches_its_definition() {
             "category of {difference}"
         );
     }
+}
+
+/// Returns the `Ss` byte of the first SOS segment in a JPEG stream.
+fn sos_selection_value(stream: &[u8]) -> u8 {
+    let sos = stream
+        .windows(2)
+        .position(|w| w == [0xFF, 0xDA])
+        .expect("stream has an SOS marker");
+    // FF DA, Ls(2), Ns(1), Cs(1), Td/Ta(1), then Ss.
+    stream[sos + 2 + 2 + 1 + 2]
+}
+
+#[test]
+fn non_hierarchical_stream_writes_a_t81_selection_value() {
+    // Regression for #1213: T.81 Table H.1 reserves Ss = 0 for hierarchical
+    // differential frames; a non-hierarchical SOF3 scan must use 1..=7.
+    let samples: Vec<u16> = (0..12u16).map(|i| i * 37 + 1000).collect();
+    for prediction in [
+        JpegLosslessPrediction::Left,
+        JpegLosslessPrediction::Above,
+        JpegLosslessPrediction::AboveOnly,
+    ] {
+        let stream = encode_grayscale_jpeg_lossless(&samples, 3, 4, 16, prediction)
+            .expect("encode lossless");
+        let ss = sos_selection_value(&stream);
+        assert!((1..=7).contains(&ss), "{prediction:?} wrote Ss = {ss}");
+    }
+    let above_only =
+        encode_grayscale_jpeg_lossless(&samples, 3, 4, 16, JpegLosslessPrediction::AboveOnly)
+            .expect("encode lossless");
+    assert_eq!(sos_selection_value(&above_only), 2);
 }

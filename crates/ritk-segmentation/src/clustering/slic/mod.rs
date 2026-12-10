@@ -15,7 +15,8 @@
 //!
 //! where:
 //! - m_c = max intensity range (normalizes intensity to ~\[0,1\])
-//! - m_s = √(N / K), N = total voxels, K = desired superpixels
+//! - m_s = (N / K)^(1/D), the grid interval (√(N/K) in 2-D), N = total voxels,
+//!   K = desired superpixels
 //! - m (compactness, default 10.0) weights spatial vs. intensity proximity
 //!
 //! ## Distance metric
@@ -27,9 +28,11 @@
 //!
 //! ## Algorithm
 //!
-//! 1. **Initialize**: Place K cluster centers on a regular grid with step
-//!    S_d = ⌊shape_d / K^(1/D)⌋ per axis. Perturb each center to the
-//!    lowest-gradient voxel in a 3^D neighbourhood.
+//! 1. **Initialize**: Place at most K cluster centers on a regular grid with
+//!    step S_d = ⌊shape_d / K^(1/D)⌋ per axis, enlarging the step of the most
+//!    populated axis while the grid exceeds K points (so seeds span the whole
+//!    image). Perturb each center to the lowest-gradient voxel in a 3^D
+//!    neighbourhood.
 //! 2. **Assign**: For each voxel, find the nearest cluster center within a
 //!    2S neighbourhood per axis using a grid-based search-window index.
 //!    Amortized complexity: O(N · 2^D) per iteration (not O(N·K)).
@@ -280,15 +283,25 @@ fn slic_impl(data: &[f32], shape: &[usize], ndim: usize, config: &SlicConfig) ->
 
     let m_c = intensity_range.max(1e-10);
 
-    // Spatial normalization factor.
-    let m_s = (n as f32 / k as f32).sqrt().max(1.0);
+    // Spatial normalization factor: the grid interval S = (N/K)^(1/D)
+    // (Achanta et al.; in 2-D this is √(N/K)). Using √(N/K) in 3-D shrank the
+    // spatial term by (N/K)^(1/6) (#1194).
+    let per_seed = n as f32 / k as f32;
+    let m_s = match ndim {
+        2 => per_seed.sqrt(),
+        3 => per_seed.cbrt(),
+        _ => per_seed.powf(1.0 / ndim as f32),
+    }
+    .max(1.0);
 
-    // Grid step per axis.
+    // Grid step per axis, adjusted so the seed grid has at most K points and
+    // spans the whole image (no raster-order truncation, #1194).
     let k_root = (k as f32).powf(1.0 / ndim as f32);
-    let steps: Vec<usize> = shape
+    let initial_steps: Vec<usize> = shape
         .iter()
         .map(|&s| ((s as f32) / k_root).floor().max(1.0) as usize)
         .collect();
+    let steps = grid::fit_steps(shape, &initial_steps, k);
 
     // ── Gradient computation ─────────────────────────────────────────────────
     let gradient = gradient::compute_gradient(data, shape, ndim, m_c);

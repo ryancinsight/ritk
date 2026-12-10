@@ -1,6 +1,6 @@
 //! Selective state-space layer.
 
-use coeus_autograd::{mul, permute, reshape, sigmoid, slice, softplus, Var};
+use coeus_autograd::{add, mul, permute, reshape, silu, slice, softplus, Var};
 use coeus_core::{Backend, CpuAddressableStorage, CpuAddressableStorageMut};
 use coeus_nn::{Dropout, Linear, Module};
 use coeus_ops::{BackendOps, CpuBackend};
@@ -11,6 +11,9 @@ use super::scan::selective_scan;
 use crate::ModelError;
 
 /// Input-dependent S6 state-space transformation.
+///
+/// Follows Mamba's `selective_scan_ref`: `out = out_proj((C·h + D ⊙ x) ⊙ SiLU(z))`
+/// (without Mamba's causal depthwise conv1d on `x`).
 #[derive(Clone)]
 pub struct SelectiveStateSpace<B>
 where
@@ -157,9 +160,12 @@ where
             &input_matrix,
             &output_matrix,
         )?;
-        let gate_sig = sigmoid(&gate).map_err(ModelError::backend)?;
-        let gated_state = mul(&state, &gate_sig).map_err(ModelError::backend)?;
-        let gated = mul(&gated_state, &self.skip_scale).map_err(ModelError::backend)?;
+        // Mamba `selective_scan_ref`: the skip parameter `D` adds a direct
+        // feed-through `y + D ⊙ x`, then `SiLU(z)` gates the result (#1241).
+        let skip = mul(&signal, &self.skip_scale).map_err(ModelError::backend)?;
+        let with_skip = add(&state, &skip).map_err(ModelError::backend)?;
+        let gate_act = silu(&gate).map_err(ModelError::backend)?;
+        let gated = mul(&with_skip, &gate_act).map_err(ModelError::backend)?;
         let output = self
             .dropout
             .forward(&self.output_projection.forward(&gated)?)?;

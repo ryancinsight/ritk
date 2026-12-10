@@ -42,8 +42,11 @@ impl Default for ContextState {
 /// ISO 14495-1 regular context count: 5×9×9 / 2 + 1 = 365 (sign-normalized triplets).
 pub(crate) const CONTEXTS: usize = 365;
 
-/// Context model reset threshold (ISO 14495-1 §A.5: RESET = 64).
-const RESET: u32 = 64;
+/// Default context model reset threshold (ISO 14495-1 §C.2.4.1.1: RESET = 64).
+///
+/// An LSE preset-parameters segment may override it; the effective value is
+/// passed to [`update_context`] and [`RunInterruptionContext::update`].
+pub(crate) const DEFAULT_RESET: u32 = 64;
 
 /// Minimum bias correction value (ISO 14495-1 §A.6: MIN_C = −128).
 pub(super) const MIN_C: i32 = -128;
@@ -140,12 +143,12 @@ impl RunInterruptionContext {
     }
 
     #[inline(always)]
-    pub(crate) fn update(&mut self, error_value: i32, mapped_error_value: u32) {
+    pub(crate) fn update(&mut self, error_value: i32, mapped_error_value: u32, reset: u32) {
         if error_value < 0 {
             self.nn += 1;
         }
         self.a += (mapped_error_value + 1 - self.run_interruption_type) >> 1;
-        if self.n == RESET {
+        if self.n == reset {
             self.a >>= 1;
             self.n >>= 1;
             self.nn >>= 1;
@@ -156,13 +159,13 @@ impl RunInterruptionContext {
 
 /// Update a regular-mode context state after decoding one sample.
 ///
-/// Updates A, B, N with optional renormalization (RESET), and adjusts C.
-/// ISO 14495-1 §A.5.
+/// Updates A, B, N with optional renormalization (when `N == reset`, the
+/// stream's RESET preset parameter), and adjusts C. ISO 14495-1 §A.6.
 #[inline(always)]
-pub(crate) fn update_context(ctx: &mut ContextState, errval: i32, near: u32) {
+pub(crate) fn update_context(ctx: &mut ContextState, errval: i32, near: u32, reset: u32) {
     ctx.a += errval.unsigned_abs();
     ctx.b += errval * (2 * near as i32 + 1);
-    if ctx.n == RESET {
+    if ctx.n == reset {
         ctx.a >>= 1;
         // JPEG-LS halves a signed bias toward negative infinity at RESET.
         ctx.b >>= 1;
@@ -306,17 +309,18 @@ pub(crate) fn default_thresholds(maxval: i32, near: i32) -> (i32, i32, i32) {
     }
 }
 
-/// Coding parameters derived from the sample precision and the NEAR bound
+/// Coding parameters derived from MAXVAL and the NEAR bound
 /// (ISO 14495-1 §A.2.1) — shared by the encoder and the scan decoder.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct CodingParams {
-    /// Maximum sample value `2^bpp − 1`.
+    /// Maximum sample value: `2^P − 1` by default, or the LSE preset MAXVAL.
     pub(crate) maxval: i32,
     /// Range of quantized prediction errors; `2^bpp` for lossless.
     pub(crate) range: i32,
     /// `⌈log₂ RANGE⌉`; equals `bpp` for lossless.
     pub(crate) qbpp: u32,
-    /// Golomb code length limit `2·(bpp + max(8, bpp))`.
+    /// Golomb code length limit `2·(bpp + max(8, bpp))` with
+    /// `bpp = max(2, ⌈log₂(MAXVAL + 1)⌉)`.
     pub(crate) limit: u32,
     /// Context initialisation value `max(2, (RANGE + 32)/64)`.
     pub(crate) a_init: u32,
@@ -325,8 +329,15 @@ pub(crate) struct CodingParams {
 }
 
 impl CodingParams {
+    /// Parameters for the default MAXVAL `2^bpp − 1`.
     pub(crate) fn new(bpp: u32, near: i32) -> Self {
-        let maxval = (1i32 << bpp) - 1;
+        Self::with_maxval((1i32 << bpp) - 1, near)
+    }
+
+    /// Parameters for an explicit MAXVAL (ISO 14495-1 §A.2.1, §C.2.4.1.1):
+    /// RANGE, qbpp, bpp, LIMIT and the A initialiser all follow MAXVAL, not P.
+    pub(crate) fn with_maxval(maxval: i32, near: i32) -> Self {
+        let bpp = (u32::BITS - (maxval as u32).leading_zeros()).max(2);
         let range = (maxval + 2 * near) / (2 * near + 1) + 1;
         let qbpp = u32::BITS - ((range - 1) as u32).leading_zeros();
         let limit = 2 * (bpp + bpp.max(8));

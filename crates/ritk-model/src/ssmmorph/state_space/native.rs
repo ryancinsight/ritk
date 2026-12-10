@@ -8,7 +8,10 @@
 //! [`coeus_autograd::selective_scan`] primitive, with the discretization
 //! `Ä€ = exp(Δ·A)`, `BÌ„ = Δ·B` and the output projection `y_t = (C_t ⊙ h_t)`
 //! summed over the state axis composing around it from element-wise autograd
-//! ops. Gradients flow to every projection weight, to `A` (via `a_log`), and to
+//! ops. As in Mamba's `selective_scan_ref`, the skip parameter `D` adds a direct
+//! feed-through `y_t + D ⊙ x_t`, which is then gated by `SiLU(z_t)` before the
+//! output projection. Mamba's causal depthwise conv1d on `x` is not included.
+//! Gradients flow to every projection weight, to `A` (via `a_log`), and to
 //! the skip parameter `D`.
 //!
 //! Built on [`coeus_nn`]/[`coeus_autograd`] over [`coeus_autograd::Var`]; no
@@ -17,8 +20,8 @@
 
 use crate::error::ModelError;
 use coeus_autograd::{
-    exp, mul, neg, permute, reshape, selective_scan, sigmoid, slice, softplus, sum_axis, unsqueeze,
-    Parameter, Var,
+    add, exp, mul, neg, permute, reshape, selective_scan, silu, slice, softplus, sum_axis,
+    unsqueeze, Parameter, Var,
 };
 use coeus_core::{Backend, CpuAddressableStorage, CpuAddressableStorageMut};
 use coeus_nn::module::Module;
@@ -225,12 +228,14 @@ where
         let summed = sum_axis(&hc, 3).map_err(ModelError::backend)?;
         let y = reshape(&summed, [batch, seq, inner]).map_err(ModelError::backend)?;
 
-        // Gated skip connection: y ⊙ σ(residual) ⊙ D.
+        // Mamba `selective_scan_ref`: skip feed-through `y + D ⊙ x`, then the
+        // `SiLU(z)` gate (#1241).
         let d_2d = unsqueeze(&self.d, 0).map_err(ModelError::backend)?;
         let d_exp = unsqueeze(&d_2d, 0).map_err(ModelError::backend)?; // [1, 1, inner]
-        let sig = sigmoid(&residual).map_err(ModelError::backend)?;
-        let gated_y = mul(&y, &sig).map_err(ModelError::backend)?;
-        let gated = mul(&gated_y, &d_exp).map_err(ModelError::backend)?;
+        let skip = mul(&x, &d_exp).map_err(ModelError::backend)?;
+        let y_skip = add(&y, &skip).map_err(ModelError::backend)?;
+        let gate = silu(&residual).map_err(ModelError::backend)?;
+        let gated = mul(&y_skip, &gate).map_err(ModelError::backend)?;
 
         Ok(self.out_proj.forward(&gated)?)
     }
@@ -459,7 +464,7 @@ mod tests {
         // Exercises the full native forward/backward: input projection,
         // input-dependent Δ/B/C projections, discretization, the differentiable
         // selective scan along the length axis, C-projection reduction, the
-        // sigmoid-gated skip connection, and the output projection.
+        // SiLU-gated `D` skip connection, and the output projection.
         let ssm = small_ssm();
         let shape = [1usize, 5, 4];
         let base = ramp(&shape);

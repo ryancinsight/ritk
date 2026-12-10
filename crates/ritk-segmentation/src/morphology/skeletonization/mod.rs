@@ -12,16 +12,17 @@
 //! A foreground point p is **simple** if its removal does not change the
 //! topology of the image. For the (FG=26, BG=6) adjacency pair in 3-D:
 //!
-//! p is simple ⟺ T₂₆(p) = 1
+//! p is simple ⟺ T₂₆(p) = 1 ∧ T̄₆(p) = 1
 //!
 //! where T₂₆(p) is the number of 26-connected foreground components in
-//! N₂₆(p) \ {p} (the 26-neighborhood excluding the center).
+//! N₂₆(p) \ {p} (the 26-neighborhood excluding the center), and T̄₆(p) is
+//! the number of 6-connected background components of N₁₈(p) \ {p} that are
+//! 6-adjacent to p (Bertrand & Malandain, 1994).
 //!
-//! **Proof sketch (Bertrand & Malandain, 1994):** For (26, 6) adjacency,
-//! T₂₆(p) = 1 implies TÌ„₆(p) = 1 (exactly one 6-connected background
-//! component 6-adjacent to p in N₁₈(p) \ {p}). Both conditions together
-//! are necessary and sufficient for simplicity. Since the first implies the
-//! second under (26, 6) adjacency, T₂₆(p) = 1 alone suffices.
+//! Neither condition implies the other: a voxel whose 26 neighbours are all
+//! foreground has T₂₆ = 1 but T̄₆ = 0 (removal creates a cavity), and a voxel
+//! of a one-voxel-thick wall has T₂₆ = 1 but T̄₆ = 2 (removal punches a hole
+//! that merges the two background sides). Both are required.
 //!
 //! ## Definition (Endpoint)
 //!
@@ -189,7 +190,7 @@ fn skeleton_nd(flat: &[f32], shape: &[usize]) -> Vec<f32> {
 
 // Re-export for test access.
 #[cfg(test)]
-pub(crate) use thin_3d::fg_components_26;
+pub(crate) use thin_3d::{bg_components_6_adjacent, fg_components_26};
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 #[cfg(test)]

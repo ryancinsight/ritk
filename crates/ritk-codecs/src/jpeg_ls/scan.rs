@@ -4,12 +4,12 @@
 //! Processes one single-component scan; multi-component support is not
 //! implemented by RITK's grayscale DICOM codec boundary.
 
-use anyhow::Result;
+use anyhow::{bail, Result};
 
 use super::bitstream::BitReader;
 use super::context::{
     compute_k, context_index, error_correction, inverse_map, quant, reconstruct, sign_normalize,
-    update_context, CodingParams, ContextModel,
+    update_context, CodingParams, ContextModel, DEFAULT_RESET,
 };
 use super::reconstruction::ReconstructionRows;
 
@@ -109,10 +109,15 @@ pub(super) struct ScanParams {
     pub(super) bpp: u32,
     pub(super) near: u32,
     pub(super) predictor: Predictor,
-    /// Override thresholds from LSE marker; (0, 0, 0) means use defaults.
+    /// Override thresholds from the LSE marker; each zero field takes its
+    /// default individually (ISO 14495-1 §C.2.4.1.1).
     pub(super) t1: i32,
     pub(super) t2: i32,
     pub(super) t3: i32,
+    /// LSE preset MAXVAL; 0 means the default `2^P − 1`.
+    pub(super) maxval: i32,
+    /// LSE preset RESET; 0 means the default 64.
+    pub(super) reset: u32,
 }
 
 /// Decode a single-component JPEG-LS scan into sample values.
@@ -132,16 +137,35 @@ pub(super) fn decode_scan(
     let cols = params.cols;
     let near = i32::try_from(params.near)
         .expect("invariant: the fragment boundary validates JPEG-LS NEAR");
-    let cp = CodingParams::new(params.bpp, near);
+    let default_maxval = (1i32 << params.bpp) - 1;
+    let cp = if params.maxval == 0 {
+        CodingParams::new(params.bpp, near)
+    } else if params.maxval <= default_maxval {
+        CodingParams::with_maxval(params.maxval, near)
+    } else {
+        bail!(
+            "JPEG-LS preset MAXVAL {} exceeds 2^P - 1 = {default_maxval}",
+            params.maxval
+        );
+    };
     let maxval = cp.maxval;
     let qbpp = cp.qbpp;
     let limit = cp.limit;
-
-    let (t1, t2, t3) = if params.t1 > 0 {
-        (params.t1, params.t2, params.t3)
+    let reset = if params.reset == 0 {
+        DEFAULT_RESET
     } else {
-        super::context::default_thresholds(maxval, near)
+        params.reset
     };
+
+    // ISO 14495-1 §C.2.4.1.1: each zero threshold takes its default
+    // individually, computed from the effective MAXVAL.
+    let (d1, d2, d3) = super::context::default_thresholds(maxval, near);
+    let pick = |value: i32, default: i32| if value == 0 { default } else { value };
+    let (t1, t2, t3) = (
+        pick(params.t1, d1),
+        pick(params.t2, d2),
+        pick(params.t3, d3),
+    );
 
     let mut ctx = ContextModel::new(cp.a_init);
     // Prediction is causal: each sample reads only the row above and samples
@@ -219,7 +243,7 @@ pub(super) fn decode_scan(
                     let k = ri_ctx.compute_k(qbpp);
                     let me = reader.read_golomb(k, limit - J[run_index] - 1, qbpp);
                     let errval = ri_ctx.compute_error_value(me + ri_ctx.run_interruption_type(), k);
-                    ri_ctx.update(errval, me);
+                    ri_ctx.update(errval, me, reset);
 
                     let rx = if ri_ctx.run_interruption_type() == 1 {
                         reconstruct(ra, errval, &cp)
@@ -265,7 +289,7 @@ pub(super) fn decode_scan(
             reconstructed.set_current(c, rx);
 
             // Update context (errval relative to context sign)
-            update_context(ctx_reg, errval_canon, params.near);
+            update_context(ctx_reg, errval_canon, params.near, reset);
             c += 1;
         }
         samples.extend_from_slice(reconstructed.current());
@@ -336,6 +360,8 @@ mod tests {
             t1: 0,
             t2: 0,
             t3: 0, // use defaults
+            maxval: 0,
+            reset: 0,
         };
         let mut samples = Vec::new();
         decode_scan(&mut reader, &params, &mut samples).expect("decode_scan should succeed");
