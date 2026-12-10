@@ -59,6 +59,10 @@ impl DicomWriteBackend for NativeBackend {
 }
 
 impl EncapsulatedFrameSource for DicomFile {
+    fn high_bit(&self) -> Result<Option<u16>> {
+        crate::pixel::declared_high_bit(self)
+    }
+
     fn encapsulated_frame(&self, frame_index: u32) -> Result<Cow<'_, [u8]>> {
         let Value::PixelSequence(pixel) = self.element(PIXELS)?.value() else {
             bail!("DICOM Pixel Data is not encapsulated");
@@ -115,7 +119,7 @@ impl PixelDecodeBackend<DicomFile> for NativeBackend {
         }
         let layout = request.layout;
         let encoding = crate::ScalarEncoding::from_dataset(object)?;
-        validate_pixel_description(object, layout)?;
+        object.validate_pixel_description(layout)?;
         let frame_count = object
             .get(FRAMES)
             .map_or(Ok(1), |field| field.to_num::<usize>())?;
@@ -161,47 +165,45 @@ impl PixelDecodeBackend<DicomFile> for NativeBackend {
             "frame {index} out of range for native Pixel Data byte length {} and frame byte length {frame_bytes}",
             bytes.len()
         ))?;
-        let pixels = crate::decode_native_pixel_bytes_checked(frame, request.layout)?;
+        let pixels = ritk_codecs::pixel_layout::decode_native_pixel_bytes_at(
+            frame,
+            layout,
+            object.high_bit()?,
+        )?;
         Ok(DecodedFrame { pixels })
     }
 }
 
-fn validate_pixel_description(object: &DicomFile, layout: PixelLayout) -> Result<()> {
-    anyhow::ensure!(
-        layout.bits_stored > 0
-            && layout.bits_stored <= layout.bits_allocated
-            && (layout.bits_allocated == 1 || layout.bits_allocated.is_multiple_of(8)),
-        "invalid native DICOM bit allocation"
-    );
-    for (tag, name, declared) in [
-        (tags::BITS_ALLOCATED, "BitsAllocated", layout.bits_allocated),
-        (tags::BITS_STORED, "BitsStored", layout.bits_stored),
-    ] {
-        if let Some(element) = object.get(tag) {
-            let stored = element.to_num::<u16>()?;
-            if stored != declared {
-                bail!("DICOM {name}={stored} does not match frame layout {name}={declared}");
+impl DicomFile {
+    /// Check the requested cell width, stored precision and signedness against this instance.
+    /// Each decoder resolves HighBit when it interprets the payload.
+    pub fn validate_pixel_description(&self, layout: PixelLayout) -> Result<()> {
+        anyhow::ensure!(
+            layout.bits_stored > 0
+                && layout.bits_stored <= layout.bits_allocated
+                && (layout.bits_allocated == 1 || layout.bits_allocated.is_multiple_of(8)),
+            "invalid native DICOM bit allocation"
+        );
+        for (tag, name, declared) in [
+            (tags::BITS_ALLOCATED, "BitsAllocated", layout.bits_allocated),
+            (tags::BITS_STORED, "BitsStored", layout.bits_stored),
+        ] {
+            if let Some(element) = self.get(tag) {
+                let stored = element.to_num::<u16>()?;
+                if stored != declared {
+                    bail!("DICOM {name}={stored} does not match frame layout {name}={declared}");
+                }
             }
         }
-    }
-    if let Some(element) = object.get(tags::PIXEL_REPRESENTATION) {
-        let declared = crate::PixelSignedness::try_from(element.to_num::<u16>()?)?;
-        anyhow::ensure!(
-            declared == layout.pixel_representation,
-            "DICOM PixelRepresentation disagrees with frame layout"
-        );
-    }
-    if let Some(element) = object.get(DicomTag::new(0x0028, 0x0102)) {
-        let high_bit = element.to_num::<u16>()?;
-        let expected = layout.bits_stored - 1;
-        if high_bit != expected {
-            bail!(
-                "DICOM HighBit={high_bit} does not equal BitsStored-1={expected} for BitsStored={}",
-                layout.bits_stored
+        if let Some(element) = self.get(tags::PIXEL_REPRESENTATION) {
+            let declared = crate::PixelSignedness::try_from(element.to_num::<u16>()?)?;
+            anyhow::ensure!(
+                declared == layout.pixel_representation,
+                "DICOM PixelRepresentation disagrees with frame layout"
             );
         }
+        Ok(())
     }
-    Ok(())
 }
 
 #[cfg(test)]

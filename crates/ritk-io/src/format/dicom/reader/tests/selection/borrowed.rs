@@ -65,31 +65,45 @@ fn borrowed_reconstruction_matches_owned_uniform_and_interpolated_samples() -> R
 }
 
 #[test]
-fn owned_catalog_moves_validated_buffers_to_their_series() {
-    let first = instance(Some(SERIES), 1, 11);
-    let other = instance(Some(OTHER), 2, 17);
-    let original = [(SERIES, first.as_ptr()), (OTHER, other.as_ptr())];
-    let catalog = crate::scan_dicom_part10_catalog_owned(vec![
-        ("other".into(), other),
-        ("first".into(), first),
-    ])
-    .expect("discover both series");
-    assert_eq!(catalog.len(), original.len());
-    for (uid, ptr) in original {
-        let scan = catalog
-            .iter()
-            .find(|s| s.metadata.series_instance_uid.as_deref() == Some(uid))
-            .expect("series");
-        let [slice] = scan.metadata.slices.as_slice() else {
-            panic!("one instance per series")
-        };
-        assert_eq!(
-            slice
-                .part10_bytes
-                .as_ref()
-                .expect("retained bytes")
-                .as_ptr(),
-            ptr
-        );
-    }
+fn owned_catalog_moves_exact_size_buffers_without_retaining_spare_capacity() -> Result<()> {
+    let _trace = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_test_writer()
+            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
+            .finish(),
+    );
+    let (offered, pointers) = tracing::info_span!("arrange").in_scope(|| {
+        let first = instance(Some(SERIES), 1, 11);
+        let mut workspace = Vec::with_capacity(first.len() + 4096);
+        workspace.extend_from_slice(&first);
+        assert!(workspace.capacity() > workspace.len());
+        let first = workspace.into_boxed_slice();
+        let other = instance(Some(OTHER), 2, 17).into_boxed_slice();
+        let pointers = [(SERIES, first.as_ptr()), (OTHER, other.as_ptr())];
+        (
+            [
+                (String::from("other"), other),
+                (String::from("first"), first),
+            ],
+            pointers,
+        )
+    });
+    let catalog =
+        tracing::info_span!("act").in_scope(|| crate::scan_dicom_part10_catalog_owned(offered))?;
+    tracing::info_span!("assert").in_scope(|| {
+        assert_eq!(catalog.len(), pointers.len());
+        for (uid, pointer) in pointers {
+            let scan = catalog
+                .iter()
+                .find(|s| s.metadata.series_instance_uid.as_deref() == Some(uid))
+                .expect("series");
+            let [slice] = scan.metadata.slices.as_slice() else {
+                panic!("one instance per series")
+            };
+            let retained = slice.part10_bytes.as_ref().expect("retained bytes");
+            assert_eq!(retained.as_ptr(), pointer);
+            assert_eq!(retained.capacity(), retained.len());
+        }
+    });
+    Ok(())
 }

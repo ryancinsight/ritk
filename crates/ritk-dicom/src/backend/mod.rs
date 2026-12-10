@@ -94,6 +94,11 @@ where
 }
 
 pub trait EncapsulatedFrameSource {
+    /// HighBit from the enclosing dataset, when the source has a DICOM header.
+    fn high_bit(&self) -> Result<Option<u16>> {
+        Ok(None)
+    }
+
     fn encapsulated_frame(&self, frame_index: u32) -> Result<std::borrow::Cow<'_, [u8]>>;
 }
 

@@ -83,15 +83,10 @@ impl NativeViewerSession {
             self.primary_series_index = None;
             return Ok(());
         }
-        let files = batch
-            .into_files()
-            .into_vec()
-            .into_iter()
-            .map(|file| {
-                let (name, _, bytes) = file.into_parts();
-                (name, bytes.into_vec())
-            })
-            .collect();
+        let files = batch.into_files().into_iter().map(|file| {
+            let (name, _, bytes) = file.into_parts();
+            (name, bytes)
+        });
         self.open_catalog(SeriesBrowser::from_scans(
             ritk_io::scan_dicom_part10_catalog_owned(files)?,
         )?)
