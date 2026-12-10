@@ -48,10 +48,28 @@ impl SnapApp {
     }
 
     /// Applies a validated clinical window preset and advances the pixel revision.
+    ///
+    /// PET presets are SUVbw windows. The renderer windows stored values, so
+    /// for a classic PET whose pixels are activity concentration (Units BQML)
+    /// the preset is converted into stored units through the series' SUV
+    /// calibration first (#1255).
     pub(crate) fn apply_preset(&mut self, preset: WindowPreset) {
+        let preset = self.preset_in_stored_units(preset);
         self.viewer_state.window_center = Some(preset.center as f32);
         self.viewer_state.window_width = Some(preset.width as f32);
         self.bump_visual_revision();
+    }
+
+    /// Map a modality preset into the stored units of the loaded volume.
+    fn preset_in_stored_units(&self, preset: WindowPreset) -> WindowPreset {
+        if !WindowPreset::pt_presets().contains(&preset) {
+            return preset;
+        }
+        self.loaded
+            .as_ref()
+            .and_then(crate::dicom::pet::ClassicPetDisplay::for_volume)
+            .and_then(crate::dicom::pet::ClassicPetDisplay::stored_per_suv)
+            .map_or(preset, |factor| preset.scaled_to_stored_units(factor))
     }
 
     /// Applies one saved custom window preset and reports whether pixels changed.

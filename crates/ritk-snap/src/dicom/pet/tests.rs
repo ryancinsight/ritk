@@ -299,3 +299,18 @@ fn pixel_to_suvbw_none_correction_exceeds_admin_correction() {
          start = {suv_start:.4}, none = {suv_none:.4}"
     );
 }
+
+/// #1255: SUVbw presets map onto stored units by `stored_per_suv`. For a
+/// GML (body-weight SUV) series the factor is 1; for BQML with D/W =
+/// 370 MBq / 75 kg = 4933.3 Bq/mL per SUV the whole-body 3/6 window becomes
+/// 14 800 / 29 600 Bq/mL.
+#[test]
+fn suv_presets_scale_into_stored_units() {
+    assert_eq!(ClassicPetDisplay::BodyWeight.stored_per_suv(), Some(1.0));
+    let whole_body = crate::ui::window_presets::WindowPreset::pt_presets()[0];
+    let factor = 370e6 / 75e3;
+    let scaled = whole_body.scaled_to_stored_units(factor);
+    assert_eq!(scaled.name, whole_body.name);
+    assert!((scaled.center - 3.0 * factor).abs() < 1e-9);
+    assert!((scaled.width - 6.0 * factor).abs() < 1e-9);
+}
