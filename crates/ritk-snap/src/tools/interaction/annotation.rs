@@ -295,14 +295,22 @@ impl Annotation {
     /// Returns `(0.0, 0.0, 0.0, 0.0, 0.0)` when the ROI contains no pixels
     /// (e.g., the rectangle lies fully outside the image bounds).
     ///
+    /// # Coordinate convention
+    ///
+    /// Corners are **edge** coordinates, as produced by the viewport pointer
+    /// mapping: pixel `i` spans `[i, i + 1)` and its centre is `i + 0.5`.
+    ///
     /// # Formula
     /// ```text
-    /// S = { pixels[r × width + c] | r ∈ [min_r, max_r], c ∈ [min_c, max_c] }
+    /// [r0, r1] = [min(p1,p2)_row, max(p1,p2)_row] ∩ [0, height]   (same for cols)
+    /// S = { pixels[r × width + c] | r ∈ [⌊r0⌋, ⌈r1⌉ − 1], c ∈ [⌊c0⌋, ⌈c1⌉ − 1] }
     /// mean = Σ S / |S|
     /// std_dev = √( Σ (v − mean)² / |S| )
-    /// area = (max_r − min_r + 1) · spacing[0]
-    ///       × (max_c − min_c + 1) · spacing[1]
+    /// area = (r1 − r0) · spacing[0] × (c1 − c0) · spacing[1]   (drawn box)
     /// ```
+    ///
+    /// `S` is every pixel the drawn box overlaps; a box drawn exactly on the
+    /// outer edges of an `n × m` block selects those `n × m` pixels (#1225).
     pub fn compute_roi_rect_stats(
         p1: [f32; 2],
         p2: [f32; 2],
@@ -311,23 +319,25 @@ impl Annotation {
         height: usize,
         spacing: [f32; 2],
     ) -> (f32, f32, f32, f32, f32) {
-        // Derive integer row/col bounds from the two corner points, clamped to
-        // the valid image extent.
-        let r_min_f = p1[0].min(p2[0]).floor();
-        let r_max_f = p1[0].max(p2[0]).ceil();
-        let c_min_f = p1[1].min(p2[1]).floor();
-        let c_max_f = p1[1].max(p2[1]).ceil();
+        // Clip the drawn edge-coordinate box to the image extent.
+        let clip = |a: f32, b: f32, extent: usize| {
+            let extent = extent as f32;
+            (a.min(b).clamp(0.0, extent), a.max(b).clamp(0.0, extent))
+        };
+        let (r0, r1) = clip(p1[0], p2[0], height);
+        let (c0, c1) = clip(p1[1], p2[1], width);
+        if !(r0.is_finite() && r1.is_finite() && c0.is_finite() && c1.is_finite()) {
+            return (0.0, 0.0, 0.0, 0.0, 0.0);
+        }
 
-        // Guard against negative coordinates before casting to usize.
-        let r_min = (r_min_f.max(0.0) as usize).min(height.saturating_sub(1));
-        let r_max = (r_max_f.max(0.0) as usize).min(height.saturating_sub(1));
-        let c_min = (c_min_f.max(0.0) as usize).min(width.saturating_sub(1));
-        let c_max = (c_max_f.max(0.0) as usize).min(width.saturating_sub(1));
+        // Pixels whose span [i, i + 1) overlaps the drawn box: ⌊lo⌋..⌈hi⌉.
+        let r_range = (r0.floor() as usize)..(r1.ceil() as usize);
+        let c_range = (c0.floor() as usize)..(c1.ceil() as usize);
 
         // Collect valid sample values.
         let mut population = ritk_statistics::population::IntensityPopulation::default();
-        for r in r_min..=r_max {
-            for c in c_min..=c_max {
+        for r in r_range {
+            for c in c_range.clone() {
                 let idx = r * width + c;
                 if idx < pixels.len() {
                     population.push(pixels[idx]);
@@ -343,10 +353,8 @@ impl Annotation {
         let min = summary.min;
         let max = summary.max;
 
-        // Physical area: integer pixel counts multiplied by per-axis spacing.
-        let h_px = (r_max - r_min + 1) as f32;
-        let w_px = (c_max - c_min + 1) as f32;
-        let area_mm2 = h_px * spacing[0] * w_px * spacing[1];
+        // Physical area of the drawn (clipped) box.
+        let area_mm2 = (r1 - r0) * spacing[0] * (c1 - c0) * spacing[1];
 
         (mean, std_dev, min, max, area_mm2)
     }
@@ -399,7 +407,10 @@ impl Annotation {
     /// a = |p2[0] − p1[0]| / 2   (row semi-axis)
     /// b = |p2[1] − p1[1]| / 2   (col semi-axis)
     ///
-    /// pixel (r,c) is inside ⟺ ((r−cy)/a)² + ((c−cx)/b)² ≤ 1
+    /// pixel (r,c) is inside ⟺ ((r+½−cy)/a)² + ((c+½−cx)/b)² ≤ 1
+    ///
+    /// Corners are edge coordinates (pixel i spans [i, i+1)), so membership
+    /// is tested at the pixel centre (r + ½, c + ½) (#1225).
     ///
     /// area_mm² = π × a × spacing[0] × b × spacing[1]
     /// ```
@@ -431,9 +442,9 @@ impl Annotation {
 
         let mut population = ritk_statistics::population::IntensityPopulation::default();
         for r in r_min..=r_max {
-            let dr = (r as f32 - cy) / a;
+            let dr = (r as f32 + 0.5 - cy) / a;
             for c in c_min..=c_max {
-                let dc = (c as f32 - cx) / b;
+                let dc = (c as f32 + 0.5 - cx) / b;
                 // Membership: (dr)² + (dc)² ≤ 1
                 if dr * dr + dc * dc <= 1.0 {
                     let idx = r * width + c;

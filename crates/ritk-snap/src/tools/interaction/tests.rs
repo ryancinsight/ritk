@@ -94,7 +94,7 @@ fn checked_measurements_reject_nonfinite_derived_values() {
     assert!(matches!(
         Annotation::compute_roi_rect_stats_checked(
             [0.0, 0.0],
-            [0.0, 0.0],
+            [1.0, 1.0],
             &[f32::NAN],
             1,
             1,
@@ -310,7 +310,8 @@ fn test_colormap_grayscale_monotone() {
 
 // ── compute_roi_rect_stats ────────────────────────────────────────────────
 
-/// A 1×3 ROI over pixels [10, 20, 30] (row-major, width=3, height=1).
+/// A 1×3 ROI over pixels [10, 20, 30] (row-major, width=3, height=1),
+/// drawn on the outer pixel edges [0,0]..[1,3].
 ///
 /// Analytical:
 /// mean = (10 + 20 + 30) / 3 = 20.0
@@ -323,7 +324,7 @@ fn test_colormap_grayscale_monotone() {
 fn test_compute_roi_rect_stats_analytic() {
     let pixels = vec![10.0_f32, 20.0, 30.0];
     let (mean, std_dev, min, max, area) =
-        Annotation::compute_roi_rect_stats([0.0, 0.0], [0.0, 2.0], &pixels, 3, 1, [1.0, 1.0]);
+        Annotation::compute_roi_rect_stats([0.0, 0.0], [1.0, 3.0], &pixels, 3, 1, [1.0, 1.0]);
     assert!((mean - 20.0).abs() < 1e-5, "mean must be 20.0, got {mean}");
     let expected_std = (200.0_f32 / 3.0).sqrt();
     assert!(
@@ -343,27 +344,50 @@ fn test_compute_roi_rect_stats_analytic() {
 #[test]
 fn test_compute_roi_rect_stats_out_of_bounds() {
     let pixels = vec![1.0_f32; 4]; // 2×2 image
-    let (mean, std_dev, min, max, area) =
+    let stats =
         Annotation::compute_roi_rect_stats([10.0, 10.0], [20.0, 20.0], &pixels, 2, 2, [1.0, 1.0]);
-    // Clamped to last valid pixel — still produces a valid (non-NaN) result.
-    assert!(
-        mean.is_finite(),
-        "out-of-bounds ROI must return finite mean, got {mean}"
-    );
-    assert!(
-        std_dev.is_finite(),
-        "out-of-bounds ROI must return finite std_dev, got {std_dev}"
-    );
-    assert!(
-        area >= 0.0,
-        "out-of-bounds ROI must return non-negative area, got {area}"
-    );
-    // The entire image is 1.0, so mean and std_dev are deterministic.
-    assert!(
-        (mean - 1.0).abs() < 1e-5,
-        "clamped out-of-bounds ROI over constant field must have mean=1.0, got {mean}"
-    );
-    let _ = (min, max); // min/max are valid but their exact values depend on clamping
+    assert_eq!(stats, (0.0, 0.0, 0.0, 0.0, 0.0));
+}
+
+/// Edge-coordinate gestures (#1225): a box drawn on the outer edges of a
+/// 3×3 lesion selects exactly those 9 pixels, and a box inside one pixel
+/// selects that pixel with its drawn area.
+///
+/// Analytical: 10×10 image, lesion rows/cols 2..=4 at 100, spacing 0.5 mm:
+/// n = 9, mean = 100, area = (3·0.5)² = 2.25 mm². Pre-fix: 16 px, mean
+/// 56.25, 4.0 mm².
+#[test]
+fn test_compute_roi_rect_stats_edge_coordinates() {
+    let mut pixels = vec![0.0_f32; 100];
+    for r in 2..5 {
+        for c in 2..5 {
+            pixels[r * 10 + c] = 100.0;
+        }
+    }
+    let (mean, std_dev, min, _max, area) =
+        Annotation::compute_roi_rect_stats([2.0, 2.0], [5.0, 5.0], &pixels, 10, 10, [0.5, 0.5]);
+    assert_eq!((mean, std_dev, min), (100.0, 0.0, 100.0));
+    assert!((area - 2.25).abs() < 1e-6, "area {area}");
+
+    let (mean, _, _, _, area) =
+        Annotation::compute_roi_rect_stats([2.2, 2.2], [2.8, 2.8], &pixels, 10, 10, [0.5, 0.5]);
+    assert_eq!(mean, 100.0);
+    assert!((area - 0.09).abs() < 1e-6, "area {area}");
+}
+
+/// Ellipse membership is tested at pixel centres (r + ½, c + ½) (#1225):
+/// an ellipse drawn over edges [2,8]×[2,8] excludes row 8 and column 8,
+/// which lie wholly outside the outline.
+#[test]
+fn test_compute_roi_ellipse_stats_pixel_centre_membership() {
+    let mut pixels = vec![0.0_f32; 100];
+    for i in 0..10 {
+        pixels[8 * 10 + i] = 1000.0;
+        pixels[i * 10 + 8] = 1000.0;
+    }
+    let (_, _, mean, _, _, max, _) =
+        Annotation::compute_roi_ellipse_stats([2.0, 2.0], [8.0, 8.0], &pixels, 10, 10, [1.0, 1.0]);
+    assert_eq!((mean, max), (0.0, 0.0));
 }
 
 // ── compute_roi_ellipse_stats ─────────────────────────────────────────────
@@ -373,18 +397,21 @@ fn test_compute_roi_rect_stats_out_of_bounds() {
 /// inscribed ellipse.
 ///
 /// Analytical:
-/// p1=[0,0], p2=[4,4] → center=[2,2], a=2, b=2 (circle radius 2)
-/// Pixel (r,c) inside when ((r−2)/2)²+((c−2)/2)²≤1, i.e., (r−2)²+(c−2)²≤4
-/// Inside pixels: center ring pattern (13 pixels in a 5×5 grid for r=2 circle)
+/// p1=[0,0], p2=[5,5] (edge coordinates) → center=[2.5,2.5], a=b=2.5
+/// Pixel (r,c) inside when (r+½−2.5)²+(c+½−2.5)² ≤ 6.25 (21 pixels)
 /// All values = 2.0 → mean = 2.0, std_dev = 0.0
 #[test]
 fn test_compute_roi_ellipse_constant_field_mean_and_stddev() {
     let pixels: Vec<f32> = vec![2.0; 25]; // 5×5 grid
     let (center, radii, mean, std_dev, min, max, area_mm2) =
-        Annotation::compute_roi_ellipse_stats([0.0, 0.0], [4.0, 4.0], &pixels, 5, 5, [1.0, 1.0]);
+        Annotation::compute_roi_ellipse_stats([0.0, 0.0], [5.0, 5.0], &pixels, 5, 5, [1.0, 1.0]);
 
-    assert_eq!(center, [2.0, 2.0], "center must be midpoint [2,2]");
-    assert_eq!(radii, [2.0, 2.0], "radii must be half bounding box [2,2]");
+    assert_eq!(center, [2.5, 2.5], "center must be midpoint [2.5,2.5]");
+    assert_eq!(
+        radii,
+        [2.5, 2.5],
+        "radii must be half bounding box [2.5,2.5]"
+    );
     assert!(
         (mean - 2.0).abs() < 1e-5,
         "constant field mean must be 2.0, got {mean}"
@@ -396,11 +423,11 @@ fn test_compute_roi_ellipse_constant_field_mean_and_stddev() {
     assert_eq!(min, 2.0, "constant field min must be 2.0");
     assert_eq!(max, 2.0, "constant field max must be 2.0");
 
-    // area = π × 2 × 1.0 × 2 × 1.0 = 4π ≈ 12.566
-    let expected_area = std::f32::consts::PI * 2.0 * 2.0;
+    // area = π × 2.5 × 1.0 × 2.5 × 1.0 = 6.25π ≈ 19.635
+    let expected_area = std::f32::consts::PI * 2.5 * 2.5;
     assert!(
         (area_mm2 - expected_area).abs() < 1e-4,
-        "area must be π×2×2 = {expected_area:.4}, got {area_mm2:.4}"
+        "area must be π×2.5×2.5 = {expected_area:.4}, got {area_mm2:.4}"
     );
 }
 
@@ -425,45 +452,19 @@ fn test_compute_roi_ellipse_degenerate_zero_row_radius() {
 
 /// Pixels strictly outside the ellipse boundary must be excluded.
 ///
-/// 3×3 pixel grid with corner pixels set to 100 and centre set to 1.0.
-/// Ellipse p1=[0,0], p2=[2,2] → center=[1,1], a=1, b=1 (unit circle).
-///
-/// Membership: ((r−1)/1)²+((c−1)/1)²≤1
-/// (0,0): (−1)²+(−1)²=2 > 1 → outside
-/// (0,1): (−1)²+(0)²=1 ≤ 1 → inside
-/// (0,2): (−1)²+(1)²=2 > 1 → outside
-/// (1,0): (0)²+(−1)²=1 ≤ 1 → inside
-/// (1,1): (0)²+(0)²=0 ≤ 1 → inside
-/// (1,2): (0)²+(1)²=1 ≤ 1 → inside
-/// (2,0): (1)²+(−1)²=2 > 1 → outside
-/// (2,1): (1)²+(0)²=1 ≤ 1 → inside
-/// (2,2): (1)²+(1)²=2 > 1 → outside
-///
-/// Corner pixels (value 100) at (0,0),(0,2),(2,0),(2,2) are excluded.
-/// Inside pixels: (0,1),(1,0),(1,1),(1,2),(2,1) with values [0,1,2,3,4]
+/// 5×5 grid drawn on its outer edges [0,0]..[5,5]: center (2.5, 2.5),
+/// radius 2.5. Corner pixel (0,0) has centre (0.5, 0.5) at distance
+/// √8 ≈ 2.83 > 2.5 → outside; (0,1) has centre distance √5 ≈ 2.24 → inside.
+/// Corners are 100, every other pixel 1 → mean = max = 1.
 #[test]
 fn test_compute_roi_ellipse_excludes_corners() {
-    // 3×3 grid, values 0..9 row-major
-    // (0,0)=0, (0,1)=1, (0,2)=2, (1,0)=3, (1,1)=4, (1,2)=5, (2,0)=6, (2,1)=7, (2,2)=8
-    let pixels: Vec<f32> = (0..9).map(|v| v as f32).collect();
+    let mut pixels: Vec<f32> = vec![1.0; 25];
+    for idx in [0, 4, 20, 24] {
+        pixels[idx] = 100.0;
+    }
     let (_center, _radii, mean, std_dev, min, max, _area_mm2) =
-        Annotation::compute_roi_ellipse_stats([0.0, 0.0], [2.0, 2.0], &pixels, 3, 3, [1.0, 1.0]);
-
-    // Inside pixels: (0,1)=1, (1,0)=3, (1,1)=4, (1,2)=5, (2,1)=7
-    // Analytical: mean = (1+3+4+5+7)/5 = 20/5 = 4.0
-    // variance = ((1−4)²+(3−4)²+(4−4)²+(5−4)²+(7−4)²)/5
-    //          = (9+1+0+1+9)/5 = 20/5 = 4.0
-    // std_dev = √4.0 = 2.0
-    assert!(
-        (mean - 4.0).abs() < 1e-5,
-        "mean of inside pixels must be 4.0, got {mean}"
-    );
-    assert!(
-        (std_dev - 2.0).abs() < 1e-4,
-        "std_dev of inside pixels must be 2.0, got {std_dev}"
-    );
-    assert_eq!(min, 1.0, "min inside must be 1 (pixel (0,1))");
-    assert_eq!(max, 7.0, "max inside must be 7 (pixel (2,1))");
+        Annotation::compute_roi_ellipse_stats([0.0, 0.0], [5.0, 5.0], &pixels, 5, 5, [1.0, 1.0]);
+    assert_eq!((mean, std_dev, min, max), (1.0, 0.0, 1.0, 1.0));
 }
 
 /// Physical area uses π × a × spacing[0] × b × spacing[1].

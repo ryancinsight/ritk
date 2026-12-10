@@ -126,10 +126,13 @@ pub fn compute_roi_dose_analytics(
         let mut mask = vec![0u8; rows * cols];
         let mut selected_indices: Vec<usize> = Vec::new();
         for polygon in &polygons {
+            // Contour vertices come from `patient_to_voxel`, i.e. continuous
+            // voxel indices whose voxel centres are the integers, so
+            // membership is tested at (r, c) (#1225).
             for r in polygon.row_min..=polygon.row_max {
-                let row = r as f32 + 0.5;
+                let row = r as f32;
                 for c in polygon.col_min..=polygon.col_max {
-                    let col = c as f32 + 0.5;
+                    let col = c as f32;
                     if !point_in_polygon(row, col, &polygon.vertices_rc) {
                         continue;
                     }

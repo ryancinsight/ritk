@@ -5,7 +5,7 @@ fn roi_population_statistics_are_exact_on_large_uniform_phantom() -> Result<(), 
     let pixels = vec![3000.0_f32; 512 * 512];
     let rect = Annotation::compute_roi_rect_stats_checked(
         [0.0, 0.0],
-        [511.0, 511.0],
+        [512.0, 512.0],
         &pixels,
         512,
         512,
@@ -18,7 +18,7 @@ fn roi_population_statistics_are_exact_on_large_uniform_phantom() -> Result<(), 
 
     let ellipse = Annotation::compute_roi_ellipse_stats_checked(
         [0.0, 0.0],
-        [511.0, 511.0],
+        [512.0, 512.0],
         &pixels,
         512,
         512,
@@ -40,7 +40,7 @@ fn roi_population_statistics_match_a_balanced_two_level_phantom() -> Result<(), 
         .collect();
     let rect = Annotation::compute_roi_rect_stats_checked(
         [0.0, 0.0],
-        [511.0, 511.0],
+        [512.0, 512.0],
         &pixels,
         512,
         512,
@@ -48,7 +48,7 @@ fn roi_population_statistics_match_a_balanced_two_level_phantom() -> Result<(), 
     )?;
     let ellipse = Annotation::compute_roi_ellipse_stats_checked(
         [0.0, 0.0],
-        [511.0, 511.0],
+        [512.0, 512.0],
         &pixels,
         512,
         512,
@@ -68,12 +68,13 @@ fn roi_population_statistics_match_a_balanced_two_level_phantom() -> Result<(), 
 #[test]
 fn roi_population_statistics_reject_a_late_nonfinite_sample() {
     let mut pixels = [3000.0; 25];
-    // Last included pixel of the ellipse is (4, 2), with finite pixels before it.
+    // Pixel (4, 2) lies in the last ellipse row scanned, with finite pixels
+    // before it.
     pixels[22] = f32::INFINITY;
     assert!(matches!(
         Annotation::compute_roi_ellipse_stats_checked(
             [0.0, 0.0],
-            [4.0, 4.0],
+            [5.0, 5.0],
             &pixels,
             5,
             5,

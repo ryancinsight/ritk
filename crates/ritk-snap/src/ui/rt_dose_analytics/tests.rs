@@ -140,3 +140,43 @@ fn summarize_dose_samples_d95_rank() {
     assert_eq!(summary.d95, 2.0);
     assert_eq!(summary.mean_dose, 20.0);
 }
+
+/// The DVH rasteriser tests voxel centres in the continuous-index frame of
+/// `patient_to_voxel` (#1225): a contour on the voxel edges around centres
+/// 2..=4 selects exactly those 3×3 voxels, not a mask shifted by one voxel.
+///
+/// Analytical: dose(r, c) = r + c on a 6×6 grid; the 3×3 block centred on
+/// (3, 3) has mean 6 Gy, min 4, max 8. The pre-fix (r + ½) test selected
+/// rows/cols 1..=3: mean 4 Gy. Axial CT tensor-order direction (depth→z,
+/// row→y, col→x).
+#[test]
+fn compute_roi_dvh_mask_follows_contour_voxel_centres() {
+    let mut rt_struct = square_roi();
+    rt_struct.rois[0].contours[0].points = vec![
+        [1.5, 1.5, 0.0],
+        [4.5, 1.5, 0.0],
+        [4.5, 4.5, 0.0],
+        [1.5, 4.5, 0.0],
+    ];
+    let mut dose = uniform_dose_3x3();
+    dose.rows = 6;
+    dose.cols = 6;
+    dose.dose_gy = (0..36).map(|i| f64::from(i / 6 + i % 6)).collect();
+    let analytics = compute_roi_dose_analytics(
+        &rt_struct,
+        &dose,
+        1,
+        VolumeGeometry {
+            shape: [1, 6, 6],
+            origin: [0.0, 0.0, 0.0],
+            direction: [0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0],
+            spacing: [1.0, 1.0, 1.0],
+        },
+        10,
+    )
+    .expect("analytics");
+    assert_eq!(analytics.voxel_count, 9);
+    assert_eq!(analytics.mean_dose_gy, 6.0);
+    assert_eq!(analytics.min_dose_gy, 4.0);
+    assert_eq!(analytics.max_dose_gy, 8.0);
+}
