@@ -7,10 +7,18 @@
 //! - Invariants: |C|==|T|, all indices in [0, n_points).
 //!
 //! Reference: VTK File Formats (legacy) section 4.5, Kitware Inc.
+//!
+//! Version 5.x files (the `vtkDataWriter` default since VTK 9.1) store
+//! `CELLS nOffsets nConn` as typed `OFFSETS`/`CONNECTIVITY` arrays; older
+//! files use `[count, ids…]` records. BINARY attribute and point arrays are
+//! decoded by their declared type and widened to `f32`.
 
 use crate::domain::vtk_data_object::{AttributeArray, VtkCellType, VtkUnstructuredGrid};
 use crate::io::legacy_write_attribute::write_attribute_legacy;
-use crate::io::read_helpers::{parse_cells_from_ints, read_ascii, read_binary_be, read_line};
+use crate::io::read_helpers::{
+    legacy_major_version, parse_cells_from_ints, read_binary_be, read_cells_v51, read_line,
+    read_typed_f32, LegacyType,
+};
 use anyhow::{anyhow, bail, Context, Result};
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::Path;
@@ -55,6 +63,7 @@ fn parse_unstructured_grid(reader: &mut dyn BufRead) -> Result<VtkUnstructuredGr
         bail!("not a VTK legacy file: {}", line1);
     }
 
+    let v51 = legacy_major_version(&line1) >= 5;
     let _desc = read_line(reader)?.with_context(|| "EOF before description")?;
 
     let enc_line = read_line(reader)?.with_context(|| "EOF before encoding")?;
@@ -73,22 +82,18 @@ fn parse_unstructured_grid(reader: &mut dyn BufRead) -> Result<VtkUnstructuredGr
     let mut in_point_data = false;
     let mut pd_n: usize = 0;
     let mut cd_n: usize = 0;
-    let mut psc: Option<(String, usize, bool)> = None;
-    let mut pvc: Option<(String, bool)> = None;
-    let mut pnc: Option<(String, bool)> = None;
+    let mut psc: Option<(String, LegacyType, usize, bool)> = None;
+    let mut pvc: Option<(String, LegacyType, bool)> = None;
+    let mut pnc: Option<(String, LegacyType, bool)> = None;
 
     loop {
-        if let Some((nm, nc, ip)) = psc.take() {
+        if let Some((nm, ty, nc, ip)) = psc.take() {
             let lt = read_line(reader)?.with_context(|| "EOF for LOOKUP_TABLE")?;
             if !lt.to_ascii_uppercase().starts_with("LOOKUP_TABLE") {
                 bail!("expected LOOKUP_TABLE, got: {}", lt);
             }
             let n = checked_scaled(if ip { pd_n } else { cd_n }, nc, "SCALARS")?;
-            let vals = if binary {
-                read_binary_be::<f32>(reader, n, "f32")?
-            } else {
-                read_ascii::<f32>(reader, n, "f32")?
-            };
+            let vals = read_typed_f32(reader, binary, ty, n, "SCALARS")?;
             let arr = AttributeArray::Scalars {
                 values: vals,
                 num_components: nc,
@@ -101,13 +106,9 @@ fn parse_unstructured_grid(reader: &mut dyn BufRead) -> Result<VtkUnstructuredGr
             continue;
         }
 
-        if let Some((nm, ip)) = pvc.take() {
+        if let Some((nm, ty, ip)) = pvc.take() {
             let n = checked_scaled(if ip { pd_n } else { cd_n }, 3, "VECTORS")?;
-            let flat = if binary {
-                read_binary_be::<f32>(reader, n, "f32")?
-            } else {
-                read_ascii::<f32>(reader, n, "f32")?
-            };
+            let flat = read_typed_f32(reader, binary, ty, n, "VECTORS/NORMALS")?;
             let v: Vec<[f32; 3]> = flat.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
             if ip {
                 grid.point_data
@@ -119,13 +120,9 @@ fn parse_unstructured_grid(reader: &mut dyn BufRead) -> Result<VtkUnstructuredGr
             continue;
         }
 
-        if let Some((nm, ip)) = pnc.take() {
+        if let Some((nm, ty, ip)) = pnc.take() {
             let n = checked_scaled(if ip { pd_n } else { cd_n }, 3, "NORMALS")?;
-            let flat = if binary {
-                read_binary_be::<f32>(reader, n, "f32")?
-            } else {
-                read_ascii::<f32>(reader, n, "f32")?
-            };
+            let flat = read_typed_f32(reader, binary, ty, n, "VECTORS/NORMALS")?;
             let v: Vec<[f32; 3]> = flat.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
             if ip {
                 grid.point_data
@@ -153,28 +150,19 @@ fn parse_unstructured_grid(reader: &mut dyn BufRead) -> Result<VtkUnstructuredGr
                 3,
                 "POINTS",
             )?;
-            let dbl = toks
-                .get(2)
-                .map(|s| s.eq_ignore_ascii_case("double"))
-                .unwrap_or(false);
-            grid.points = if binary {
-                if dbl {
-                    let r = read_binary_be::<f64>(reader, n, "f64")?;
-                    r.chunks_exact(3)
-                        .map(|c| [c[0] as f32, c[1] as f32, c[2] as f32])
-                        .collect()
-                } else {
-                    let r = read_binary_be::<f32>(reader, n, "f32")?;
-                    r.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect()
-                }
-            } else {
-                let r = read_ascii::<f32>(reader, n, "f32")?;
-                r.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect()
-            };
+            let ty = LegacyType::parse_or_float(toks.get(2))?;
+            let r = read_typed_f32(reader, binary, ty, n, "POINTS")?;
+            grid.points = r.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
         } else if upper.starts_with("CELLS") {
+            if toks.len() < 3 {
+                bail!("CELLS line malformed: {}", line);
+            }
             let nc: usize = toks[1].parse().with_context(|| "bad CELLS count")?;
             let sz: usize = toks[2].parse().with_context(|| "bad CELLS size")?;
-            grid.cells = if binary {
+            grid.cells = if v51 {
+                // VTK 5.1: `CELLS nOffsets nConn` + OFFSETS/CONNECTIVITY.
+                read_cells_v51(reader, binary, nc, sz)?
+            } else if binary {
                 parse_cells_from_ints(&read_binary_be::<i32>(reader, sz, "i32")?, nc)?
             } else {
                 // `nc` is a claim from the header line, not a fact about the
@@ -247,12 +235,27 @@ fn parse_unstructured_grid(reader: &mut dyn BufRead) -> Result<VtkUnstructuredGr
             if toks.len() < 3 {
                 bail!("SCALARS malformed: {}", line);
             }
-            let ncomp = toks.get(3).and_then(|s| s.parse().ok()).unwrap_or(1usize);
-            psc = Some((toks[1].to_string(), ncomp, in_point_data));
+            let ty = LegacyType::parse(toks[2])
+                .with_context(|| format!("bad SCALARS type in '{line}'"))?;
+            let ncomp: usize = match toks.get(3) {
+                Some(t) => t
+                    .parse()
+                    .with_context(|| format!("bad SCALARS numComp in '{line}'"))?,
+                None => 1,
+            };
+            psc = Some((toks[1].to_string(), ty, ncomp, in_point_data));
         } else if upper.starts_with("VECTORS") {
-            pvc = Some((toks[1].to_string(), in_point_data));
+            if toks.len() < 2 {
+                bail!("VECTORS malformed: {}", line);
+            }
+            let ty = LegacyType::parse_or_float(toks.get(2))?;
+            pvc = Some((toks[1].to_string(), ty, in_point_data));
         } else if upper.starts_with("NORMALS") {
-            pnc = Some((toks[1].to_string(), in_point_data));
+            if toks.len() < 2 {
+                bail!("NORMALS malformed: {}", line);
+            }
+            let ty = LegacyType::parse_or_float(toks.get(2))?;
+            pnc = Some((toks[1].to_string(), ty, in_point_data));
         }
         // Unknown keywords silently skipped for forward compatibility.
     }
