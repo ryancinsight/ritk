@@ -5,6 +5,17 @@ use crate::MifError;
 use std::io::Read;
 use std::path::Path;
 
+/// Report an inline offset overrun in absolute file bytes.
+pub(super) fn absolute_overrun(error: MifError, header_end: u64) -> MifError {
+    match error {
+        MifError::OffsetOverrun { offset, available } => MifError::OffsetOverrun {
+            offset: offset + header_end,
+            available,
+        },
+        other => other,
+    }
+}
+
 /// Skips `offset` bytes of `source`, then reads exactly `expected_bytes`.
 ///
 /// The offset is a number on a header line, not a fact about the file, so it

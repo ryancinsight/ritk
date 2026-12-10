@@ -145,7 +145,7 @@ fn a_transform_less_header_reverses_vox_sizes_into_ritk_axis_order() {
     // File X = 0.5, Y = 0.75, Z = 1.25: non-isotropic and not palindromic, so
     // a transposition cannot cancel itself out.
     let body = "mrtrix image\ndim: 4 3 2\nvox: 0.5 0.75 1.25\nlayout: +0,+1,+2\n\
-                datatype: Float32LE\nfile: . 0\nEND\n";
+                datatype: Float32LE\nEND\n";
     let payload = vec![0u8; 4 * 3 * 2 * 4];
     let path = write_raw_mif(body, &payload);
 
