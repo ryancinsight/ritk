@@ -19,8 +19,9 @@
 //! (column `a` of the core direction matrix) is most parallel to `±v_j` is chosen,
 //! with sign `σ = sign(D_in.col(a) · v_j)`; that axis becomes output axis `j`,
 //! reversed when `σ < 0`. Spacing follows the permutation, the output direction
-//! column is set to `v_j`, and the origin is recomputed as the world position of
-//! the output corner voxel:
+//! column is the permuted, sign-flipped input column `σ · D_in.col(a)` (ITK
+//! `PermuteAxesImageFilter` + `FlipImageFilter`, `D_out = D_in · P · F`), and the
+//! origin is recomputed as the world position of the output corner voxel:
 //!
 //! ```text
 //! origin_out = origin_in + Σ_a D_in.col(a) · spacing_in[a] · c_a
@@ -28,7 +29,10 @@
 //!
 //! where `c_a` is the input index of the output `(0,0,0)` voxel along tensor axis
 //! `a` (`dim_a − 1` if that axis is reversed, else `0`). Float-exact to
-//! `sitk.DICOMOrient` (axis-aligned input directions).
+//! `sitk.DICOMOrient`. For an axis-aligned input `σ · D_in.col(a) = v_j`
+//! exactly; an oblique input keeps its obliquity (the output direction is only
+//! the closest relabeling to the code, not an axis-aligned resample), so the
+//! physical position of every voxel is unchanged.
 //!
 //! The snapping is this filter's own; the relabeling of voxels, spacing and
 //! origin is [`SignedAxisPermutation::reexpress`], shared with the legacy VTK
@@ -108,9 +112,13 @@ impl OrientImageFilter {
             }
             axis[o] = best_a;
             reversed[o] = best_sigma < 0.0;
-            // Output tensor-axis o points toward the target world vector v.
-            for (c, &vc) in v.iter().enumerate() {
-                out_dir[(c, o)] = vc;
+            // Output tensor-axis o is input axis `best_a`, walked backwards when
+            // reversed: its column is `σ · D_in.col(best_a)` (ITK
+            // PermuteAxes + Flip, `D_out = D_in · P · F`). For an axis-aligned
+            // input this is exactly `v`; for an oblique input it keeps the
+            // obliquity, so every voxel keeps its world position (#1201).
+            for c in 0..3 {
+                out_dir[(c, o)] = best_sigma * direction[(c, best_a)];
             }
         }
         // Two output axes snapping to one input axis leave no bijection.

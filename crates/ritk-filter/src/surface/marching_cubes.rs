@@ -28,8 +28,10 @@
 //! conversion a caller holding an `Image` must apply.
 //!
 //! # Mesh orientation
-//! Triangle winding follows the Lorensen convention: outward normals face away from
-//! the interior (above-isovalue) region.
+//! Triangle winding follows the Lorensen convention: the right-hand normal of every
+//! triangle, in physical space, faces away from the interior (above-isovalue)
+//! region, so a closed surface around a bright object has positive signed volume.
+//! This holds for mirrored direction matrices (`det < 0`) too.
 //!
 //! # Output
 //! Triangle vertices are fed into [`gaia::MeshBuilder`] which performs spatial-hash
@@ -218,6 +220,15 @@ impl MarchingCubesFilter {
             ]
         };
 
+        // The Bourke tables are built for `bit i = corner i < iso`; this
+        // extractor sets the bit for `corner i > iso` (the complement case), which
+        // keeps EDGE_TABLE but reverses every table triangle. Each triangle is
+        // therefore emitted as (t0, t2, t1) in index space. A mirrored
+        // index → physical map (`det(direction) < 0`, e.g. after an LPS/RAS
+        // flip or the tensor-to-(ix, iy, iz) column reversal) reverses the
+        // handedness once more, so the table order is kept there (#1228).
+        let keep_table_winding = self.direction.determinant() < 0.0;
+
         for iz in 0..nz - 1 {
             for iy in 0..ny - 1 {
                 for ix in 0..nx - 1 {
@@ -256,13 +267,17 @@ impl MarchingCubesFilter {
                         }
                     }
 
-                    // Emit triangles from the triangle table.
+                    // Emit triangles from the triangle table, wound so the
+                    // right-hand normal points out of the above-iso region.
                     let tris = &TRI_TABLE[cube_idx];
                     let mut ti = 0;
                     while ti < 15 && tris[ti] >= 0 {
                         let i0 = tris[ti] as usize;
-                        let i1 = tris[ti + 1] as usize;
-                        let i2 = tris[ti + 2] as usize;
+                        let (i1, i2) = if keep_table_winding {
+                            (tris[ti + 1] as usize, tris[ti + 2] as usize)
+                        } else {
+                            (tris[ti + 2] as usize, tris[ti + 1] as usize)
+                        };
                         let v0 = builder.vertex_array(edge_verts[i0]);
                         let v1 = builder.vertex_array(edge_verts[i1]);
                         let v2 = builder.vertex_array(edge_verts[i2]);

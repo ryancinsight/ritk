@@ -76,7 +76,7 @@ fn tile_mean_odd_size_ceil_division() {
 }
 
 #[test]
-fn native_tile_mean_preserves_origin_and_scales_spacing() {
+fn native_tile_mean_moves_origin_to_tile_centroid_and_scales_spacing() {
     use coeus_core::SequentialBackend;
     use ritk_image::Image as NativeImage;
     use ritk_spatial::{Direction, Point};
@@ -96,9 +96,11 @@ fn native_tile_mean_preserves_origin_and_scales_spacing() {
 
     assert_eq!(output.shape(), [1, 1, 2]);
     assert_eq!(output.data_slice().expect("contiguous output"), &[1.0, 5.0]);
+    // Input x positions 11, 14, 17, 20: the tile means 1 and 5 sit at the
+    // centroids 12.5 and 18.5, so the origin moves by 3 · (2 − 1)/2 (#1195).
     assert_eq!(
         [output.origin()[0], output.origin()[1], output.origin()[2]],
-        [5.0, 7.0, 11.0]
+        [5.0, 7.0, 12.5]
     );
     assert_eq!(
         [

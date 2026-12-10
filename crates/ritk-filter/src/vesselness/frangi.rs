@@ -5,8 +5,12 @@
 //! Given a 3-D image `I`, for each scale σ:
 //! 1. Smooth `I` with a Gaussian of standard deviation σ (physical units).
 //! 2. Compute the Hessian `H` at every voxel via the second-order Deriche IIR
-//!    recursion (matching ITK HessianRecursiveGaussianImageFilter).
-//! 3. Compute eigenvalues `|λ₁| ≤ |λ₂| ≤ |λ₃|` of `H`.
+//!    recursion (matching ITK HessianRecursiveGaussianImageFilter), then
+//!    scale-normalise it to `σ²·H` (Lindeberg γ = 1, as in Frangi 1998 and
+//!    ITK `MultiScaleHessianBasedMeasureImageFilter`), so that a tube of
+//!    radius `r` responds most strongly at `σ ≈ r` and tubes of equal contrast
+//!    score equally regardless of radius.
+//! 3. Compute eigenvalues `|λ₁| ≤ |λ₂| ≤ |λ₃|` of `σ²·H`.
 //! 4. Apply the Frangi vesselness measure:
 //!
 //! ```text
@@ -148,7 +152,19 @@ impl FrangiVesselnessFilter {
         for &sigma in &self.config.scales {
             // Compute Hessian via second-order Deriche IIR recursion —
             // matching ITK HessianRecursiveGaussianImageFilter.
-            let hessians = compute_hessian_iir(vals, dims, spacing, sigma);
+            let mut hessians = compute_hessian_iir(vals, dims, spacing, sigma);
+
+            // Lindeberg γ=1 scale normalisation (Frangi 1998 §2; ITK
+            // `MultiScaleHessianBasedMeasureImageFilter` sets
+            // `NormalizeAcrossScale(true)`): raw Gaussian second derivatives
+            // decay like 1/σ², so without σ²·H the smallest scale always wins
+            // the max and γ is not comparable across scales.
+            let sigma2 = (sigma * sigma) as f32;
+            for h in hessians.iter_mut() {
+                for component in h.iter_mut() {
+                    *component *= sigma2;
+                }
+            }
 
             let hessians_ref = &hessians;
             moirai::for_each_chunk_mut_enumerated_with::<moirai::Adaptive, _, _>(
@@ -374,6 +390,59 @@ mod tests {
             blurred_energy <= source_energy * 1.01,
             "blur must not create energy: source={source_energy}, blurred={blurred_energy}"
         );
+    }
+
+    /// Bright Gaussian-profile tube of radius `r` and contrast `amplitude`
+    /// running along z through the centre of an `n³` grid.
+    fn tube(n: usize, r: f64, amplitude: f64) -> Vec<f32> {
+        let c = (n / 2) as f64;
+        let mut values = Vec::with_capacity(n * n * n);
+        for _z in 0..n {
+            for y in 0..n {
+                for x in 0..n {
+                    let dy = y as f64 - c;
+                    let dx = x as f64 - c;
+                    values.push((amplitude * (-(dy * dy + dx * dx) / (2.0 * r * r)).exp()) as f32);
+                }
+            }
+        }
+        values
+    }
+
+    /// Regression for #1181: without σ² Hessian normalisation the smallest
+    /// scale always wins and a thick tube scores far below a thin tube of the
+    /// same contrast. With normalisation (Frangi 1998, ITK
+    /// `NormalizeAcrossScale(true)`) both tubes score alike and the thick
+    /// tube's response is selected at its own scale.
+    #[test]
+    fn scale_normalisation_makes_tube_response_radius_independent() {
+        let n = 40usize;
+        let dims = [n, n, n];
+        let centre = (n / 2) * n * n + (n / 2) * n + n / 2;
+        let filter = |scales: Vec<f64>| FrangiVesselnessFilter {
+            config: FrangiConfig {
+                scales,
+                ..FrangiConfig::default()
+            },
+        };
+        let scales = vec![1.0, 2.0, 4.0];
+        let thin = filter(scales.clone()).compute(&tube(n, 1.0, 100.0), dims, [1.0; 3]);
+        let thick_values = tube(n, 4.0, 100.0);
+        let thick = filter(scales).compute(&thick_values, dims, [1.0; 3]);
+        let (v_thin, v_thick) = (thin[centre], thick[centre]);
+        assert!(v_thin > 0.5, "thin tube vesselness too low: {v_thin}");
+        assert!(
+            (v_thin - v_thick).abs() < 0.1,
+            "equal-contrast tubes must score alike: r=1 -> {v_thin}, r=4 -> {v_thick}"
+        );
+        // The thick tube's maximum must come from σ = 4, not σ = 1.
+        let at_small = filter(vec![1.0]).compute(&thick_values, dims, [1.0; 3])[centre];
+        let at_matched = filter(vec![4.0]).compute(&thick_values, dims, [1.0; 3])[centre];
+        assert!(
+            at_matched > at_small + 0.3,
+            "r=4 tube must peak at σ=4: σ=1 -> {at_small}, σ=4 -> {at_matched}"
+        );
+        assert!((v_thick - at_matched).abs() < 1e-6);
     }
 
     #[test]

@@ -11,6 +11,7 @@ use ritk_image::Image;
 
 use crate::native_support::map_flat_image;
 
+use super::binary_closing::closing_safe_border;
 use super::binary_dilate::dilate_binary_3d;
 use super::binary_erode::erode_binary_3d;
 use super::binary_fillhole::fill_holes_3d;
@@ -72,8 +73,7 @@ where
     B: ComputeBackend,
 {
     map_flat_image(image, backend, |vals, dims| {
-        let dilated = dilate_binary_3d(vals, dims, radius, foreground_value);
-        erode_binary_3d(&dilated, dims, radius, foreground_value)
+        closing_safe_border(vals, dims, radius, foreground_value)
     })
 }
 
