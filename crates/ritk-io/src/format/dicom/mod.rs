@@ -3,6 +3,8 @@ pub mod anonymize;
 pub mod classic_pet_fixture;
 mod codec;
 mod color;
+#[cfg(test)]
+mod color_codec_fixture;
 mod color_common;
 mod color_multiframe;
 mod export_source;

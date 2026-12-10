@@ -344,6 +344,8 @@ fn validate_and_decode_rgb_slice(
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_codec_planar;
+#[cfg(test)]
 mod tests_planar;
 #[cfg(test)]
 mod tests_planar_wide;

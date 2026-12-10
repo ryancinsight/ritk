@@ -379,3 +379,7 @@ mod tests;
 #[cfg(test)]
 #[path = "tests_color_multiframe_planar.rs"]
 mod tests_planar;
+
+#[cfg(test)]
+#[path = "tests_color_multiframe_codec.rs"]
+mod tests_codec;
