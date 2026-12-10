@@ -202,7 +202,8 @@ fn a_value_no_entry_has_reads_as_unlabelled() {
 fn strict_reading_rejects_a_value_no_entry_has() {
     let mut bytes = version_2_bytes();
     bytes[8..12].copy_from_slice(&0x0012_3456_i32.to_be_bytes()); // first record's value
-    let error = SurfaceAnnotation::read_strict(bytes.as_slice()).unwrap_err();
+    let error =
+        SurfaceAnnotation::read_strict(bytes.as_slice()).expect_err("strict read rejects it");
     assert!(matches!(
         error,
         FreeSurferError::Malformed {
