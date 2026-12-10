@@ -136,3 +136,32 @@ fn rejects_non_scalar_malformed_and_unsupported_frames() {
         rejects_layout(layout);
     }
 }
+
+#[test]
+fn shifted_fields_discard_dirty_bits_on_both_sides_in_either_byte_order() {
+    use super::{decode_native_pixel_bytes_at, decode_stored_pixel_frame_at};
+    for allocated in [8, 16, 24, 32] {
+        let layout = layout(allocated, 4, PixelSignedness::Signed);
+        for low in 0..=allocated - 4 {
+            let words = [7_u32, 8, 15].map(|code| !(15 << low) | (code << low));
+            for order in [
+                ByteOrder::LeastSignificantByteFirst,
+                ByteOrder::MostSignificantByteFirst,
+            ] {
+                let frame = encode(&words, allocated, order);
+                let high = Some(low + 3);
+                let exact =
+                    decode_stored_pixel_frame_at(&frame, layout, order, high).expect("valid field");
+                assert_eq!(
+                    [0, 1, 2].map(|i| exact.integer_at(i)),
+                    [Some(7), Some(-8), Some(-1)]
+                );
+                if order == ByteOrder::LeastSignificantByteFirst {
+                    let scaled =
+                        decode_native_pixel_bytes_at(&frame, layout, high).expect("valid field");
+                    assert_eq!(scaled, [19., -11., 3.]);
+                }
+            }
+        }
+    }
+}

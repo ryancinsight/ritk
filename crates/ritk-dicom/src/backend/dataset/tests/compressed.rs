@@ -287,3 +287,59 @@ fn native_backend_round_trips_rle_pixeldata_via_write_bytes() {
     assert_eq!(decoded_before, expected);
     assert_eq!(decoded_after, expected);
 }
+
+#[test]
+fn encapsulated_native_uses_cell_alignment_and_compressed_codes_reject_it() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("shifted.dcm");
+    use TransferSyntaxKind::{DeflatedImageFrame, EncapsulatedUncompressed, JpegLsLossless};
+    for (syntax, fragment) in [
+        (EncapsulatedUncompressed, vec![0xcf, 0xab]),
+        (DeflatedImageFrame, vec![0x3b, 0xbf, 0x1a, 0]), // RFC 1951 for cf ab
+        (
+            JpegLsLossless,
+            encode_grayscale_jpeg_ls(&[2748], 1, 1, 12, 0)?,
+        ),
+    ] {
+        write_single_frame_compressed_fixture(
+            &path,
+            1,
+            1,
+            16,
+            12,
+            syntax.uid(),
+            "2.25.73011",
+            fragment,
+        );
+        let mut object = DicomFile::open(&path)?;
+        object.put_value(DicomTag::new(0x28, 0x0102), VR::US, 15_u16);
+        let request = DecodeFrameRequest {
+            frame_index: 0,
+            transfer_syntax: syntax.clone(),
+            layout: PixelLayout {
+                rows: 1,
+                cols: 1,
+                samples_per_pixel: 1,
+                bits_allocated: 16,
+                bits_stored: 12,
+                pixel_representation: PixelSignedness::Unsigned,
+                rescale_slope: 1.,
+                rescale_intercept: 0.,
+            },
+        };
+        for decoded in [
+            NativeBackend::decode_frame(&object, request.clone()),
+            NativeCodecBackend::decode_frame(&object, request),
+        ] {
+            if syntax == JpegLsLossless {
+                assert!(decoded
+                    .expect_err("ambiguous shifted compressed code")
+                    .to_string()
+                    .contains("HighBit=15"));
+            } else {
+                assert_eq!(decoded?.pixels, [2748.]);
+            }
+        }
+    }
+    Ok(())
+}

@@ -11,6 +11,7 @@ impl NativeScalarPixels {
     /// Retain exact source samples if any frame's codestream can exceed f32 precision.
     /// DICOM PS3.5 §8.2.4 gives the codestream precedence over the enclosing dataset.
     pub fn from_wide_jpeg2000(obj: &DicomFile, layout: PixelLayout) -> Result<Option<Self>> {
+        crate::backend::native::reject_shifted_codestream(layout, obj.high_bit()?)?;
         let frames = obj
             .get(DicomTag::new(0x0028, 0x0008))
             .map_or(Ok(1), |e| e.to_num::<u32>())?;
@@ -51,7 +52,7 @@ impl NativeScalarPixels {
             data: data.into(),
             encoding: ScalarEncoding::Integer,
             allocated: 64,
-            stored: 64,
+            field: ritk_codecs::pixel_layout::StoredBitField::new(64, 64, None)?,
             signed: true,
             rescale: Self::modality_rescale(obj),
             frame_rescale: Vec::new(),

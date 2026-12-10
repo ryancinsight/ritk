@@ -1,9 +1,9 @@
 //! Instance-local geometry and pixel decoding.
 
-use std::{ops::RangeInclusive, path::Path};
+use std::path::Path;
 
 use anyhow::{bail, Context, Result};
-use ritk_dicom::{dataset::DicomFile, DicomTag as Tag};
+use ritk_dicom::{dataset::DicomFile, pixel::StoredPaddingRange};
 use ritk_dicom::{
     decode_frame_with, DecodeFrameRequest, NativeBackend, PixelLayout, TransferSyntaxKind,
 };
@@ -28,7 +28,7 @@ pub(in super::super) struct FrameSource<'a> {
     pub info: MultiFrameInfo,
     pub geometry: Vec<PerFrameInfo>,
     syntax: TransferSyntaxKind,
-    padding: Option<RangeInclusive<i32>>,
+    padding: Option<StoredPaddingRange>,
 }
 
 impl<'a> FrameSource<'a> {
@@ -85,18 +85,8 @@ impl<'a> FrameSource<'a> {
             .context("DICOM multiframe decoded byte count overflows usize")?;
         budget.checked_decoded_bytes(source_bytes)?;
         let geometry = extract_functional_groups(obj, info.n_frames);
-        let padding = obj
-            .element(Tag::new(0x0028, 0x0120))
-            .ok()
-            .and_then(|element| element.to_num::<i32>().ok())
-            .map(|first| {
-                let last = obj
-                    .element(Tag::new(0x0028, 0x0121))
-                    .ok()
-                    .and_then(|element| element.to_num::<i32>().ok())
-                    .unwrap_or(first);
-                first.min(last)..=first.max(last)
-            });
+        let padding =
+            StoredPaddingRange::from_dataset(obj, info.pixel_representation, info.bits_stored)?;
 
         Ok(Self {
             obj,
@@ -166,10 +156,7 @@ impl<'a> FrameSource<'a> {
         if let Some(suv) = suv {
             let mapping = FrameMapping::read(obj, frame_idx);
             suv.extend(frame.iter().map(|&stored| {
-                if padding
-                    .as_ref()
-                    .is_some_and(|range| range.contains(&(stored as i32)))
-                {
+                if padding.is_some_and(|range| range.contains_decoded(stored)) {
                     return f32::NAN;
                 }
                 mapping

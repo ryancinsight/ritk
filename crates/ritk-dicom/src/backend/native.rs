@@ -26,6 +26,10 @@ where
                 syntax.uid()
             );
         };
+        let high_bit = object.high_bit()?;
+        if !syntax.has_native_frame_layout() {
+            reject_shifted_codestream(request.layout, high_bit)?;
+        }
         let fragment = object.encapsulated_frame(request.frame_index)?;
         let pixels = match codec {
             Codec::Jpeg => decode_jpeg_fragment(&fragment, request.layout)?,
@@ -36,14 +40,35 @@ where
                 ImageReadBudget::DEFAULT,
                 profile,
             )?,
-            Codec::NativeFrame => {
-                crate::NativeScalarPixels::decode_encapsulated(&fragment, syntax, request.layout)?
-            }
+            Codec::NativeFrame => crate::NativeScalarPixels::decode_encapsulated(
+                &fragment,
+                syntax,
+                request.layout,
+                high_bit,
+            )?,
             Codec::Rle => decode_rle_lossless_fragment(&fragment, request.layout)?,
             Codec::JpegXl => crate::codec::jpeg_xl::decode(&fragment, request.layout)?,
         };
         Ok(DecodedFrame { pixels })
     }
+}
+
+pub(crate) fn reject_shifted_codestream(
+    layout: crate::PixelLayout,
+    high_bit: Option<u16>,
+) -> Result<()> {
+    if let Some(high_bit) = high_bit {
+        let field = ritk_codecs::pixel_layout::StoredBitField::new(
+            layout.bits_allocated,
+            layout.bits_stored,
+            Some(high_bit),
+        )?;
+        anyhow::ensure!(
+            field.low() == 0,
+            "shifted HighBit={high_bit} is unsupported for compressed pixel codes"
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]
