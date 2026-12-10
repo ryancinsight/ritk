@@ -184,7 +184,11 @@ impl SliceRenderer {
                 return [1, 1];
             };
             scratch.rgba.resize(byte_count, 0);
-            if !write_rgb_rgba(&scratch.pixel_f32, &mut scratch.rgba) {
+            if !write_rgb_rgba(
+                &scratch.pixel_f32,
+                &mut scratch.rgba,
+                rgb_sample_max(volume),
+            ) {
                 write_invalid_image(&mut scratch.rgba);
                 return [1, 1];
             }
@@ -277,7 +281,7 @@ impl SliceRenderer {
                 return egui::ColorImage::from_rgb([1, 1], &[0_u8, 0, 0]);
             }
             pool.resize_pixel_bytes(width * height * 4);
-            let valid = write_rgb_rgba(&pool.pixel_f32, &mut pool.rgba_u8);
+            let valid = write_rgb_rgba(&pool.pixel_f32, &mut pool.rgba_u8, rgb_sample_max(volume));
             if !valid {
                 return invalid_color_image(volume.channels);
             }
@@ -359,18 +363,40 @@ fn apply_display_invert(rgba: &mut [u8]) {
     }
 }
 
-fn write_rgb_rgba(samples: &[f32], rgba: &mut [u8]) -> bool {
+/// Largest stored RGB sample value declared by the series' BitsStored, or
+/// `None` when the volume carries no DICOM precision (#1311).
+fn rgb_sample_max(volume: &LoadedVolume) -> Option<f32> {
+    let bits = volume.metadata.as_deref()?.bits_stored?;
+    (1..=16)
+        .contains(&bits)
+        .then(|| f32::from(u16::MAX >> (16 - bits)))
+}
+
+/// Map decoded RGB samples to display bytes.
+///
+/// Samples are unsigned integers in `0..=max`, where `max = 2^BitsStored − 1`
+/// (8-bit RGB passes through unchanged; 16-bit RGB, PS3.3 C.7.6.3.1.2, is
+/// scaled by `255 / max`). Without a declared precision the range is 8-bit
+/// unless a sample exceeds 255, in which case the 16-bit range is used.
+fn write_rgb_rgba(samples: &[f32], rgba: &mut [u8], declared_max: Option<f32>) -> bool {
+    let max = declared_max.unwrap_or_else(|| {
+        if samples.iter().any(|&value| value > 255.0) {
+            f32::from(u16::MAX)
+        } else {
+            255.0
+        }
+    });
     let mut valid = samples.len() == rgba.len() / 4 * 3;
     for (channels, pixel) in samples.chunks_exact(3).zip(rgba.chunks_exact_mut(4)) {
-        let Some(red) = rgb_component(channels[0]) else {
+        let Some(red) = rgb_component(channels[0], max) else {
             valid = false;
             break;
         };
-        let Some(green) = rgb_component(channels[1]) else {
+        let Some(green) = rgb_component(channels[1], max) else {
             valid = false;
             break;
         };
-        let Some(blue) = rgb_component(channels[2]) else {
+        let Some(blue) = rgb_component(channels[2], max) else {
             valid = false;
             break;
         };
@@ -379,14 +405,20 @@ fn write_rgb_rgba(samples: &[f32], rgba: &mut [u8]) -> bool {
     valid && samples.chunks_exact(3).remainder().is_empty()
 }
 
-fn rgb_component(value: f32) -> Option<u8> {
-    if !value.is_finite() || !(0.0..=255.0).contains(&value) || value.fract() != 0.0 {
+fn rgb_component(value: f32, max: f32) -> Option<u8> {
+    if !value.is_finite() || !(0.0..=max).contains(&value) || value.fract() != 0.0 {
         return None;
     }
-    // DICOM RGB decoding admits unsigned 8-bit integer samples, represented
-    // exactly as f32 by the IO boundary; this narrowing preserves that value.
+    // DICOM RGB decoding admits unsigned integer samples, represented exactly
+    // as f32 by the IO boundary; 8-bit samples narrow unchanged and wider
+    // samples are rescaled onto the display byte range.
+    let byte = if max == 255.0 {
+        value
+    } else {
+        (value * 255.0 / max).round()
+    };
     #[expect(clippy::cast_possible_truncation, reason = "validated DICOM RGB byte")]
-    Some(value as u8)
+    Some(byte as u8)
 }
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
@@ -408,3 +440,31 @@ fn write_invalid_image(rgba: &mut Vec<u8>) {
 #[cfg(all(test, feature = "eframe-shell"))]
 #[path = "tests_slice_render.rs"]
 mod tests;
+
+#[cfg(test)]
+mod rgb_precision_tests {
+    use super::write_rgb_rgba;
+
+    /// #1311: 12-bit RGB (BitsStored 12, max 4095) maps onto display bytes
+    /// instead of failing the 0..=255 check and showing the magenta sentinel.
+    #[test]
+    fn sixteen_bit_rgb_samples_scale_to_display_bytes() {
+        let samples = [4095.0, 0.0, 2048.0];
+        let mut rgba = [0_u8; 4];
+        assert!(write_rgb_rgba(&samples, &mut rgba, Some(4095.0)));
+        assert_eq!(rgba, [255, 0, 128, 255]);
+
+        let undeclared = [65535.0, 257.0, 0.0];
+        assert!(write_rgb_rgba(&undeclared, &mut rgba, None));
+        assert_eq!(rgba, [255, 1, 0, 255]);
+    }
+
+    /// 8-bit RGB passes through unchanged; out-of-range samples still fail.
+    #[test]
+    fn eight_bit_rgb_samples_pass_through() {
+        let mut rgba = [0_u8; 4];
+        assert!(write_rgb_rgba(&[12.0, 34.0, 255.0], &mut rgba, Some(255.0)));
+        assert_eq!(rgba, [12, 34, 255, 255]);
+        assert!(!write_rgb_rgba(&[256.0, 0.0, 0.0], &mut rgba, Some(255.0)));
+    }
+}
