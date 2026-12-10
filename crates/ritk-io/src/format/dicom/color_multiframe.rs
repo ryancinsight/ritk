@@ -375,3 +375,7 @@ fn direction_from_info(info: &MultiFrameInfo) -> Direction<3> {
 #[cfg(test)]
 #[path = "tests_color_multiframe.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tests_color_multiframe_planar.rs"]
+mod tests_planar;

@@ -48,7 +48,7 @@ fn write_multiframe_with_dims(
 }
 
 /// A two-frame 8-bit multi-frame object without Pixel Data or file meta.
-fn multiframe_dataset(
+pub(super) fn multiframe_dataset(
     samples_per_pixel: u16,
     photometric: &str,
     planar_configuration: Option<u16>,
@@ -145,7 +145,7 @@ fn multiframe_dataset(
     obj
 }
 
-fn write_multiframe_object(obj: Dataset, path: &Path, transfer_syntax: &str) {
+pub(super) fn write_multiframe_object(obj: Dataset, path: &Path, transfer_syntax: &str) {
     obj.with_meta(
         FileMetaBuilder::new()
             .media_storage_sop_class_uid("1.2.840.10008.5.1.4.1.1.7.4")
