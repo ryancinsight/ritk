@@ -65,7 +65,7 @@ fn main() -> anyhow::Result<()> {
         clean_private_tags: CleaningPolicy::Clean,
     };
 
-    println!("Anonymizing {input_dir} -> {output_dir} (Enhanced profile)");
+    println!("Anonymizing with the Enhanced profile");
     let AnonymizeStats {
         file_count,
         success_count,
@@ -73,8 +73,8 @@ fn main() -> anyhow::Result<()> {
         errors,
     } = anonymize_dicom_directory(input_dir, output_dir, &options)?;
     println!("  files={file_count} ok={success_count} errors={error_count}");
-    for (path, message) in &errors {
-        eprintln!("  error {path:?}: {message}");
+    for (ordinal, message) in &errors {
+        eprintln!("  input file {ordinal}: {message}");
     }
     if error_count > 0 {
         anyhow::bail!(
@@ -94,7 +94,7 @@ fn main() -> anyhow::Result<()> {
         prohibited_values: vec!["Doe^John".to_owned(), "PAT001".to_owned()],
     };
 
-    println!("Verifying export metadata integrity in {output_dir}");
+    println!("Verifying export metadata integrity");
     let report = verify_dicom_directory(output_dir, &verify_options)?;
     println!(
         "  verified={} clean={} failing={}",
@@ -103,7 +103,6 @@ fn main() -> anyhow::Result<()> {
 
     if !report.is_clean() {
         for file in &report.files {
-            eprintln!("  FAIL {}", file.path.display());
             for issue in &file.issues {
                 eprintln!("    - {issue}");
             }

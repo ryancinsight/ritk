@@ -269,8 +269,9 @@ metadata from silently shipping to a destination PACS:
   `ritk.io.anonymize_dicom_dir`, scans immediate files and exports copies as
   `000001.dcm`, `000002.dcm`, and so on. It skips occupied names and rejects
   the input directory as a destination. A DICOMDIR counts as a per-file
-  error. Pass the folder containing the actual instances. Source paths in
-  error reports can contain patient identifiers.
+  error. Pass the folder containing the actual instances. Batch errors carry the one-based input
+  ordinal and a sanitized reason. Rust callers that need identifying paths can
+  opt into `anonymize_dicom_directory_with_source_paths`.
 - `anonymize::verify` — the export gate:
   - re-parse check (the exported file must open as a conformant Part 10 object),
   - Study/Series/SOP Instance UID presence, DICOM-conformant format (Frame

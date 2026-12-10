@@ -9,7 +9,8 @@ pub use domain::{
 };
 pub use format::analyze::{read_analyze, write_analyze, AnalyzeReader, AnalyzeWriter};
 pub use format::dicom::{
-    anonymize_dicom_directory, anonymize_dicom_directory_verified, anonymize_dicom_file,
+    anonymize_dicom_directory, anonymize_dicom_directory_verified,
+    anonymize_dicom_directory_with_source_paths, anonymize_dicom_file,
     anonymize_dicom_file_verified, anonymize_object, decode_color_series, decode_dicom_series,
     decode_dicom_series_borrowed, dicom_echo, dicom_find, dicom_retrieve, dicom_retrieve_series,
     dicom_seg_to_label_map, dicom_store, is_private_tag, is_rgb_dicom_series,
