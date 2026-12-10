@@ -206,7 +206,7 @@ impl FindResultRow {
         study_date: &str,
         accession_number: &str,
     ) -> FindQuery {
-        let mut q = FindQuery::new(FindLevel::Study)
+        FindQuery::new(FindLevel::Study)
             .with_key(0x0010, 0x0010, patient_name) // PatientName (filter / return)
             .with_key(0x0010, 0x0020, "") // PatientID (return)
             .with_key(0x0008, 0x0020, study_date) // StudyDate (range filter if non-empty; return key)
@@ -214,10 +214,8 @@ impl FindResultRow {
             .with_key(0x0008, 0x1030, "") // StudyDescription (return)
             .with_key(0x0020, 0x000D, "") // StudyInstanceUID (return)
             .with_key(0x0020, 0x1206, "") // NumberOfStudyRelatedSeries (return)
-            .with_key(0x0020, 0x1208, ""); // NumberOfStudyRelatedInstances (return)
-        // ModalitiesInStudy (filter / return); empty value = universal match.
-        q = q.with_key(0x0008, 0x0061, modality);
-        q
+            .with_key(0x0020, 0x1208, "") // NumberOfStudyRelatedInstances (return)
+            .with_key(0x0008, 0x0061, modality) // ModalitiesInStudy (filter / return; "" = all)
     }
 }
 
