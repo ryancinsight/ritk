@@ -17,7 +17,7 @@ from _workflow_bash import workflow_bash
 ROOT = pathlib.Path(
     os.environ.get("RITK_CI_CONTRACT_ROOT", pathlib.Path(__file__).resolve().parents[2])
 )
-ATLAS_SOURCE = "e3057c43f610f2bbb5dfda31f953dbe72a8984ae"
+ATLAS_SOURCE = "8ab8759ee948c72ad889b61e62a1c157724cc882"
 
 
 class DocumentationPhaseWorkflowTests(unittest.TestCase):
