@@ -59,7 +59,11 @@ fn bench(c: &mut Criterion) {
         assert_eq!(mesh.num_cells(), N);
         assert_eq!(mesh.points.len(), 4);
         for (i, row) in mesh.polygons.iter().enumerate() {
-            let expected: &[u32] = if i % 2 == 0 { &[0, 1, 2] } else { &[0, 1, 2, 3] };
+            let expected: &[u32] = if i % 2 == 0 {
+                &[0, 1, 2]
+            } else {
+                &[0, 1, 2, 3]
+            };
             assert_eq!(row, expected);
         }
         group.bench_function(name, |b| {
