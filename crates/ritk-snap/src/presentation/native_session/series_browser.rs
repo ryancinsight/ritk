@@ -5,6 +5,7 @@ use arrayvec::ArrayVec;
 use ritk_io::DicomSeriesInfo;
 #[cfg(windows)]
 use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::app::SnapApp;
@@ -55,6 +56,32 @@ pub(crate) struct SeriesBrowser {
 impl SeriesBrowser {
     /// Build the browser from RITK's validated study tree.
     pub(crate) fn from_tree(tree: &SeriesTree<'_>, active_uid: Option<&str>) -> Result<Self> {
+        Self::from_acquired_tree(tree, active_uid, None)
+    }
+
+    /// Rebuild the browser and keep the same acquisition, not merely its UID.
+    ///
+    /// Split echoes share a Series Instance UID. The file set is what distinguishes
+    /// the row whose pixels are already on screen.
+    pub(crate) fn from_tree_keeping(
+        tree: &SeriesTree<'_>,
+        active: Option<&DicomSeriesInfo>,
+    ) -> Result<Self> {
+        match active {
+            Some(info) => Self::from_acquired_tree(
+                tree,
+                Some(info.series_instance_uid()),
+                Some(info.file_paths.as_slice()),
+            ),
+            None => Self::from_acquired_tree(tree, None, None),
+        }
+    }
+
+    fn from_acquired_tree(
+        tree: &SeriesTree<'_>,
+        active_uid: Option<&str>,
+        active_files: Option<&[PathBuf]>,
+    ) -> Result<Self> {
         let total = tree.total_series();
         if total == 0 {
             return Err(anyhow!("series browser requires a non-empty study tree"));
@@ -99,13 +126,7 @@ impl SeriesBrowser {
                 choices.len()
             ));
         }
-        let active_index = match active_uid {
-            Some(uid) => choices
-                .iter()
-                .position(|choice| choice.acquisition.series_instance_uid() == uid)
-                .ok_or_else(|| anyhow!("selected SeriesInstanceUID is absent from study"))?,
-            None => 0,
-        };
+        let active_index = selected_acquisition(&choices, active_uid, active_files)?;
         let first_visible = active_index;
         Ok(Self {
             #[cfg(target_arch = "wasm32")]
@@ -410,6 +431,41 @@ fn render_thumbnail(volume: crate::LoadedVolume) -> Result<PresentationFrame> {
     Ok(frame)
 }
 
+fn selected_acquisition(
+    choices: &[SeriesChoice],
+    uid: Option<&str>,
+    files: Option<&[PathBuf]>,
+) -> Result<usize> {
+    if let (Some(uid), Some(files)) = (uid, files) {
+        let mut wanted: Vec<&std::ffi::OsStr> = files.iter().map(PathBuf::as_os_str).collect();
+        wanted.sort_unstable();
+        return choices
+            .iter()
+            .position(|choice| {
+                choice.acquisition.series_instance_uid() == uid
+                    && same_file_set(&choice.acquisition.file_paths, &wanted)
+            })
+            .ok_or_else(|| anyhow!("selected acquisition is absent from study"));
+    }
+    match uid {
+        Some(uid) => choices
+            .iter()
+            .position(|choice| choice.acquisition.series_instance_uid() == uid)
+            .ok_or_else(|| anyhow!("selected SeriesInstanceUID is absent from study")),
+        None => Ok(0),
+    }
+}
+
+fn same_file_set(paths: &[PathBuf], wanted: &[&std::ffi::OsStr]) -> bool {
+    let mut actual: Vec<&std::ffi::OsStr> = paths.iter().map(PathBuf::as_os_str).collect();
+    actual.sort_unstable();
+    actual == *wanted
+}
+
 #[cfg(test)]
 #[path = "series_browser/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "series_browser/echo_identity.rs"]
+mod echo_identity;

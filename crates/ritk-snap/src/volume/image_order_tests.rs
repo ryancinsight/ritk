@@ -1,4 +1,3 @@
-
 use super::{image_browse_order, plan_image_browse, visit_browse_plane};
 use crate::presentation::PresentationFrame;
 use crate::render::{NamedColorMap, WindowLevel};

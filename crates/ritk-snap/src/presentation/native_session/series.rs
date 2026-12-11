@@ -320,13 +320,13 @@ impl NativeViewerSession {
             .ok_or_else(|| anyhow!("the open catalog disappeared while adding a study"))?;
         let mut current =
             crate::dicom::series_tree::SeriesTree::from_entries(entries_from_browser(browser)?);
-        let active_uid = self.primary_series_index.and_then(|index| {
+        let active = self.primary_series_index.and_then(|index| {
             browser
                 .choice(index)
-                .map(|choice| choice.acquisition.series_instance_uid().to_owned())
+                .map(|choice| std::sync::Arc::clone(&choice.acquisition))
         });
         current.append_study(added);
-        let browser = SeriesBrowser::from_tree(&current, active_uid.as_deref())?;
+        let browser = SeriesBrowser::from_tree_keeping(&current, active.as_deref())?;
         let added_count = browser.len().saturating_sub(
             self.series_browser
                 .as_ref()
