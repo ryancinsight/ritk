@@ -283,3 +283,40 @@ fn test_resize_color32_new_elements_black() {
         "all newly allocated Color32 elements must be BLACK"
     );
 }
+
+/// The CPU volume render composites premultiplied colour, so the eframe
+/// image must keep the composited RGB instead of multiplying by alpha again
+/// (#1247).
+///
+/// Analytical: 10 samples at display byte 128 (n = 128/255), alpha 0.06,
+/// front-to-back: C = Σ (1 − A) n·(0.06 n), A = Σ (1 − A)·0.06 n, giving
+/// C ≈ 0.130 → 33 and A ≈ 0.260 → 66. The pre-fix upload displayed
+/// 33·66/255 ≈ 9.
+#[test]
+fn vr_eframe_image_keeps_premultiplied_colour() {
+    let mut volume = make_volume(10, 1, 1);
+    volume.data = Arc::new(vec![127.5; 10]);
+    let wl = WindowLevel::new(127.5, 256.0);
+    let vr = render_vr_axial(&volume, wl, NamedColorMap::Grayscale, 0.06);
+
+    let n = 128.0_f32 / 255.0;
+    let (mut c, mut a) = (0.0_f32, 0.0_f32);
+    for _ in 0..10 {
+        let sample_alpha = 0.06 * n;
+        c += (1.0 - a) * n * sample_alpha;
+        a += (1.0 - a) * sample_alpha;
+    }
+    let expected_c = (c * 255.0).round();
+    let expected_a = (a * 255.0).round();
+    let [r, g, b, alpha] = vr.pixels[0].to_array();
+    assert!(
+        (f32::from(alpha) - expected_a).abs() <= 1.0,
+        "alpha {alpha}"
+    );
+    for channel in [r, g, b] {
+        assert!(
+            (f32::from(channel) - expected_c).abs() <= 1.0,
+            "displayed {channel}, composited {expected_c}"
+        );
+    }
+}

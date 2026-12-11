@@ -116,46 +116,44 @@ fn wl_from_drag_leftward_shifts_center_negative() {
     assert!((c - expected).abs() < 1e-3, "got {c}, expected {expected}");
 }
 
-/// Upward drag (dy < 0) narrows the window width.
+/// Upward drag (dy < 0) narrows the window width (#1256).
 ///
-/// Analytical: scale = 1 - (-40/80) = 1.5; new_width = 400 × 1.5 = 600.
+/// Analytical: scale = exp(-40/80) = e^-0.5 ≈ 0.6065; new_width ≈ 242.6.
 #[test]
 fn wl_from_drag_upward_narrows_width() {
-    let (_, w) = wl_from_histogram_drag(
-        0.0,
-        -40.0,
-        HistogramCanvasGeometry {
-            canvas_width: 200.0,
-            canvas_height: 80.0,
-            hist_min: -1000.0,
-            hist_max: 3000.0,
-        },
-        40.0,
-        400.0,
-    );
-    let expected = 400.0_f32 * 1.5_f32;
+    let (_, w) = wl_from_histogram_drag(0.0, -40.0, geometry(), 40.0, 400.0);
+    let expected = 400.0_f32 * (-0.5_f32).exp();
+    assert!(w < 400.0, "upward drag must narrow, got {w}");
     assert!((w - expected).abs() < 1e-3, "got {w}, expected {expected}");
 }
 
-/// Downward drag (dy > 0) widens the window width.
+/// Downward drag (dy > 0) widens the window width (#1256).
 ///
-/// Analytical: scale = 1 - (80/80) = 0.0; new_width = max(1, 400 × 0.0) = 1.
+/// Analytical: scale = exp(80/80) = e; new_width = 400 e ≈ 1087.3. A full
+/// canvas-height drag no longer collapses the width to the floor.
 #[test]
-fn wl_from_drag_extreme_downward_clamps_to_min_width() {
-    let (_, w) = wl_from_histogram_drag(
-        0.0,
-        80.0,
-        HistogramCanvasGeometry {
-            canvas_width: 200.0,
-            canvas_height: 80.0,
-            hist_min: -1000.0,
-            hist_max: 3000.0,
-        },
-        40.0,
-        400.0,
-    );
-    assert!(w >= 1.0, "width {w} below minimum");
-    assert!((w - 1.0).abs() < 1e-3, "got {w}, expected 1.0");
+fn wl_from_drag_downward_widens_width() {
+    let (_, w) = wl_from_histogram_drag(0.0, 80.0, geometry(), 40.0, 400.0);
+    let expected = 400.0_f32 * 1.0_f32.exp();
+    assert!(w > 400.0, "downward drag must widen, got {w}");
+    assert!((w - expected).abs() < 1e-2, "got {w}, expected {expected}");
+}
+
+/// Dragging down then back up by the same distance restores the width.
+#[test]
+fn wl_from_drag_vertical_round_trip_is_reversible() {
+    let (_, down) = wl_from_histogram_drag(0.0, 40.0, geometry(), 40.0, 400.0);
+    let (_, back) = wl_from_histogram_drag(0.0, -40.0, geometry(), 40.0, down);
+    assert!((back - 400.0).abs() < 1e-3, "round trip gave {back}");
+}
+
+fn geometry() -> HistogramCanvasGeometry {
+    HistogramCanvasGeometry {
+        canvas_width: 200.0,
+        canvas_height: 80.0,
+        hist_min: -1000.0,
+        hist_max: 3000.0,
+    }
 }
 
 /// Degenerate canvas_width returns input unchanged.

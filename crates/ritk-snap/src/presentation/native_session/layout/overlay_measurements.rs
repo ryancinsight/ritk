@@ -418,10 +418,14 @@ fn plane_point(axis: usize, affine: AffineTransform, point: PatientPointMm) -> O
     if voxel.iter().any(|value| !value.is_finite()) {
         return None;
     }
+    // `patient_to_voxel` yields continuous voxel indices (voxel i's centre
+    // is i) while `Pane::point` takes edge coordinates (pixel i spans
+    // [i, i + 1)), so shift by half a pixel onto the voxel centre (#1225).
+    let edge = |index: f64| index + 0.5;
     match axis {
-        0 => Some([voxel[2], voxel[1]]),
-        1 => Some([voxel[2], voxel[0]]),
-        2 => Some([voxel[1], voxel[0]]),
+        0 => Some([edge(voxel[2]), edge(voxel[1])]),
+        1 => Some([edge(voxel[2]), edge(voxel[0])]),
+        2 => Some([edge(voxel[1]), edge(voxel[0])]),
         _ => None,
     }
 }

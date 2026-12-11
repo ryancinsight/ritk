@@ -78,3 +78,27 @@ fn test_intensity_at_voxel_boundary_corners() {
     assert_eq!(intensity_origin, 0.0, "origin corner must be 0.0");
     assert_eq!(intensity_far, 7.0, "far corner must be 7.0");
 }
+
+/// Interleaved multi-channel volumes must read the first channel of the
+/// addressed voxel, matching `LoadedVolume::pixel_at` (#1226).
+///
+/// Analytical: 1×2×2 RGB volume with data = 0..12, so the R sample of voxel
+/// k (row-major) is 3k. Voxel (0,1,1) is k = 3 → 9.0; the pre-fix indexing
+/// returned data[3] = 3.0 (R of voxel 1).
+#[test]
+fn test_intensity_at_voxel_rgb_reads_first_channel_of_addressed_voxel() {
+    let mut vol = test_volume([1, 2, 2], (0..12).map(|v| v as f32).collect());
+    vol.channels = 3;
+    for (voxel, expected) in [
+        ([0, 0, 0], 0.0),
+        ([0, 0, 1], 3.0),
+        ([0, 1, 0], 6.0),
+        ([0, 1, 1], 9.0),
+    ] {
+        assert_eq!(intensity_at_voxel(&vol, voxel), expected, "voxel {voxel:?}");
+        assert_eq!(
+            intensity_at_voxel(&vol, voxel),
+            vol.pixel_at(voxel[0], voxel[1], voxel[2])
+        );
+    }
+}

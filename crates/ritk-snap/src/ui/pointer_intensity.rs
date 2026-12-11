@@ -35,9 +35,13 @@ use crate::LoadedVolume;
 /// d_clamped = clamp(d, 0, shape[0] − 1)
 /// r_clamped = clamp(r, 0, shape[1] − 1)
 /// c_clamped = clamp(c, 0, shape[2] − 1)
-/// idx = d_clamped × (shape[1] × shape[2]) + r_clamped × shape[2] + c_clamped
+/// idx = ((d × shape[1] + r) × shape[2] + c) × channels
 /// intensity = pixels[idx]  if idx < pixels.len(), else 0.0
 /// ```
+///
+/// The buffer is interleaved `[depth, rows, cols, channels]`, so for a
+/// multi-channel (e.g. RGB) volume the first-channel sample is returned, the
+/// same value as [`LoadedVolume::pixel_at`].
 pub fn intensity_at_voxel(vol: &LoadedVolume, voxel: [usize; 3]) -> f32 {
     let [d, r, c] = voxel;
     let [depth, height, width] = vol.shape;
@@ -47,15 +51,13 @@ pub fn intensity_at_voxel(vol: &LoadedVolume, voxel: [usize; 3]) -> f32 {
         return 0.0;
     }
 
-    // Linear index into row-major pixel buffer: idx = d × (h × w) + r × w + c
-    let idx = d * (height * width) + r * width + c;
+    // Linear index into the interleaved row-major buffer
+    // [depth, rows, cols, channels]: first channel of voxel (d, r, c).
+    let channels = usize::from(vol.channels.max(1));
+    let idx = ((d * height + r) * width + c) * channels;
 
     // Safe access with bounds check
-    if idx < vol.data.len() {
-        vol.data[idx]
-    } else {
-        0.0
-    }
+    vol.data.get(idx).copied().unwrap_or(0.0)
 }
 
 #[cfg(test)]

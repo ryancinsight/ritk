@@ -22,7 +22,8 @@
 //!
 //! For each pixel `(row, col)` of the volume slice at `axis/slice_index`:
 //! 1. Compute the patient-space position using the volume's `origin`, `direction`,
-//!    and `spacing`.
+//!    and `spacing`: `P = origin + D · (spacing ⊙ [d, r, c])`, where `D` is the
+//!    row-major direction matrix with tensor-order columns.
 //! 2. Map the patient-space position into dose grid voxel coordinates using the
 //!    inverse of the dose affine (nearest-neighbor lookup).
 //! 3. If the voxel falls within the dose grid extents, read the dose in Gy.
@@ -46,7 +47,9 @@ use ritk_io::RtDoseGrid;
 /// - `slice_index` — slice index along `axis`.
 /// - `vol_shape` — volume shape `[depth, rows, cols]`.
 /// - `vol_origin` — volume image origin `[x, y, z]` in mm (LPS patient space).
-/// - `vol_direction` — volume direction cosine matrix, row-major 3×3.
+/// - `vol_direction` — volume direction cosine matrix, row-major 3×3 whose
+///   columns are the patient-space directions of the tensor axes
+///   `[depth, row, col]` (the `LoadedVolume::direction` contract).
 /// - `vol_spacing` — volume voxel spacing `[dz, dy, dx]` in mm.
 ///
 /// Returns `None` when the RT dose grid lacks spatial metadata (origin,
@@ -139,26 +142,24 @@ pub fn extract_dose_slice_for_volume(
                 _ => (sr, sc, fixed_idx),
             };
 
-            // Volume voxel → patient space.
-            // P = vol_origin + vc*vol_direction[0..3]*dx + vr*vol_direction[3..6]*dy + vd*vol_direction[6..9]*dz
-            let dx = vol_spacing[2];
-            let dy = vol_spacing[1];
-            let dz = vol_spacing[0];
-            let vd_f = vd as f64;
-            let vr_f = vr as f64;
-            let vc_f = vc as f64;
-            let px = vol_origin[0]
-                + vc_f * vol_direction[0] * dx
-                + vr_f * vol_direction[3] * dy
-                + vd_f * vol_direction[6] * dz;
-            let py = vol_origin[1]
-                + vc_f * vol_direction[1] * dx
-                + vr_f * vol_direction[4] * dy
-                + vd_f * vol_direction[7] * dz;
-            let pz = vol_origin[2]
-                + vc_f * vol_direction[2] * dx
-                + vr_f * vol_direction[5] * dy
-                + vd_f * vol_direction[8] * dz;
+            // Volume voxel → patient space. `vol_direction` is the row-major
+            // readout of the RITK direction matrix whose columns are in
+            // tensor order [depth, row, col], so
+            //   P_i = origin_i + Σ_j direction[3i + j] · spacing_j · v_j
+            // with v = [vd, vr, vc] (the same contract as
+            // `geometry::affine::AffineTransform::from_parts`, #1235).
+            let voxel = [
+                vd as f64 * vol_spacing[0],
+                vr as f64 * vol_spacing[1],
+                vc as f64 * vol_spacing[2],
+            ];
+            let patient = |i: usize| {
+                vol_origin[i]
+                    + vol_direction[3 * i] * voxel[0]
+                    + vol_direction[3 * i + 1] * voxel[1]
+                    + vol_direction[3 * i + 2] * voxel[2]
+            };
+            let (px, py, pz) = (patient(0), patient(1), patient(2));
 
             // Patient space → dose grid coordinates.
             let dp = [

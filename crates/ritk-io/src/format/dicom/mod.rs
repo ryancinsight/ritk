@@ -3,6 +3,8 @@ pub mod anonymize;
 pub mod classic_pet_fixture;
 mod codec;
 mod color;
+#[cfg(test)]
+mod color_codec_fixture;
 mod color_common;
 mod color_multiframe;
 mod export_source;
@@ -21,6 +23,8 @@ mod object_model;
 mod pet_datetime;
 mod reader;
 pub mod repair;
+#[cfg(test)]
+mod rle_fixture;
 mod rt_dose;
 mod rt_plan;
 mod rt_struct;

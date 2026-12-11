@@ -131,8 +131,8 @@ fn assert_summary(app: &SnapApp, kind: AnnotationKind, area_mm2: f32) {
 #[test]
 fn rectangle_pointer_roi_values_are_invariant_at_equal_image_points() {
     with_trace("rectangle area under translated hosts", || {
-        // Equal fractional image coordinates under two fractional host origins;
-        // the inclusive sample bounds are rows 1..=3 and columns 1..=4.
+        // Equal fractional edge coordinates under two fractional host origins;
+        // the box overlaps pixels rows 1..=2 and columns 1..=3 (#1225).
         for origin in [[16.0, 496.453_125], [16.0, 302.953_125]] {
             let _case =
                 tracing::info_span!("viewport_origin", x = origin[0], y = origin[1]).entered();
@@ -168,10 +168,11 @@ fn rectangle_pointer_roi_values_are_invariant_at_equal_image_points() {
             assert_eq!(*location, LOCATION);
             assert_eq!(*top_left, [1.25, 1.25]);
             assert_eq!(*bottom_right, [2.75, 3.75]);
-            assert_eq!((*mean, *min, *max), (1022.5, 1011.0, 1034.0));
-            // Independent variance = 10² * var(1,2,3) + var(1,2,3,4).
-            assert_rounding(*std_dev, (815.0_f64 / 12.0).sqrt());
-            assert_eq!(*area_mm2, 18.0); // 3*2.0 mm × 4*0.75 mm.
+            assert_eq!((*mean, *min, *max), (1017.0, 1011.0, 1023.0));
+            // Independent variance = 10² * var(1,2) + var(1,2,3) = 77/3.
+            assert_rounding(*std_dev, (77.0_f64 / 3.0).sqrt());
+            // Drawn box: 1.5 rows × 2.0 mm by 2.5 cols × 0.75 mm.
+            assert_rounding(*area_mm2, 5.625);
             assert_summary(&app, AnnotationKind::RoiRect, *area_mm2);
         }
     });
@@ -217,10 +218,10 @@ fn ellipse_pointer_roi_values_follow_anisotropic_physical_semiaxes() {
         assert_eq!(*location, LOCATION);
         assert_eq!(*center, [3.0, 3.0]);
         assert_eq!(*radii, [2.0, 2.0]);
-        // 13 samples with rows: {3}, {2,3,4}, {1,2,3,4,5}, {2,3,4}, {3}.
-        // Squared row/column offsets each sum to 14; the cross term cancels.
-        assert_eq!((*mean, *min, *max), (1033.0, 1013.0, 1053.0));
-        assert_rounding(*std_dev, (1414.0_f64 / 13.0).sqrt());
+        // Pixel-centre membership (r + ½, c + ½) on edge coordinates (#1225):
+        // 12 samples, rows 1..=4 with columns {2,3}, {1..=4}, {1..=4}, {2,3}.
+        assert_eq!((*mean, *min, *max), (1027.5, 1012.0, 1043.0));
+        assert_rounding(*std_dev, (1111.0_f64 / 12.0).sqrt());
         assert_rounding(*area_mm2, 6.0 * std::f64::consts::PI); // π*4 mm*1.5 mm.
         assert_summary(&app, AnnotationKind::RoiEllipse, *area_mm2);
     });

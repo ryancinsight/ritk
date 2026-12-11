@@ -68,7 +68,9 @@ impl SnapApp {
         let map = editor.current_map();
         let origin = vol.origin;
         let spacing = vol.spacing;
-        let direction = vol.direction;
+        // ritk-io converters take [x, y, z] direction columns; the loaded
+        // volume stores tensor-order [depth, row, col] columns (#1240).
+        let direction = crate::geometry::affine::direction_xyz_columns(vol.direction);
 
         let Some(path) = FileDialog::new()
             .set_file_name("segmentation.dcm")

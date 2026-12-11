@@ -34,6 +34,9 @@
 - [patch] Omit the matched identifier and filename from the Windows status message when export verification detects residual identifying metadata.
 - [patch] Keep keyboard focus in the web viewer when F6 toggles linked navigation.
 - [patch] Respect the receiving comparison pane’s 1:1 scale during linked zoom, including rotated images with unequal row and column spacing.
+- [patch] Read RGB pointer intensity, ROI rectangle and ellipse statistics, and DVH contour masks at the addressed voxel centres. Report exact ROI dose means for large regions.
+- [patch] Place RT Dose overlays, DICOM RT Structure Set exports and SEG exports in patient space for axial volumes. Query PACS studies by Modalities in Study.
+- [patch] Keep premultiplied volume-rendering colours, scale 16-bit RGB to 8-bit display, apply SUV window presets in stored units, use pixel spacing for live angle previews, and make vertical histogram drags reversible.
 
 ## RITK Codecs (unreleased)
 
@@ -55,6 +58,7 @@
 ### Fixed
 
 - [patch] Clear application-specific Part 10 preambles during anonymization on both hosts.
+- [patch] Ignore Planar Configuration for encapsulated colour transfer syntaxes. Order Enhanced multi-frame frames along the slice normal before spacing analysis.
 
 - [patch] RT Dose reads Dose Summation Type from (3004,000A) and requires Dose Units (3004,0002) to be `GY`; relative, missing and legacy summation-in-units files are refused. 16-bit samples and signed ERROR dose decode correctly, and the writer emits `GY`, the summation type in its own tag, and signed samples for ERROR dose (#1248).
 

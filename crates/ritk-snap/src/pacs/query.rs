@@ -25,8 +25,11 @@ use ritk_io::{FindLevel, FindQuery, MoveResponse};
 /// | (0020,1209) | NumberOfSeriesRelatedInstances |
 /// | (0008,0021) | SeriesDate |
 /// | (0008,0031) | SeriesTime |
-/// | (0008,0050) | AccessionNumber |
+/// | (0008,0050) | AccessionNumber (decoded only if the SCP volunteers it) |
 /// | (0020,000D) | StudyInstanceUID (required query key) |
+///
+/// AccessionNumber is a STUDY-level attribute (PS3.4 Table C.6-5), so the
+/// series query does not request it; take it from the parent study row.
 #[derive(Debug, Clone, Default)]
 pub struct FindResultRowSeries {
     pub study_instance_uid: String,
@@ -83,8 +86,10 @@ impl FindResultRowSeries {
     /// `study_instance_uid` is the required filter key — only series belonging
     /// to this study will be returned by the SCP.
     ///
-    /// Return keys cover all nine attributes decoded by
-    /// [`FindResultRowSeries::from_raw_bytes`].
+    /// Return keys cover the eight series-level attributes decoded by
+    /// [`FindResultRowSeries::from_raw_bytes`]. Per PS3.4 §C.6.2.1 a SERIES
+    /// level identifier carries only series-level keys plus the parent unique
+    /// key (StudyInstanceUID), so study-level AccessionNumber is not sent.
     pub fn build_series_query(study_instance_uid: &str) -> FindQuery {
         FindQuery::new(FindLevel::Series)
             .with_key(0x0020, 0x000D, study_instance_uid) // StudyInstanceUID (required filter)
@@ -95,7 +100,6 @@ impl FindResultRowSeries {
             .with_key(0x0020, 0x1209, "") // NumberOfSeriesRelatedInstances (return)
             .with_key(0x0008, 0x0021, "") // SeriesDate (return)
             .with_key(0x0008, 0x0031, "") // SeriesTime (return)
-            .with_key(0x0008, 0x0050, "") // AccessionNumber (return)
     }
 }
 
@@ -109,7 +113,7 @@ impl FindResultRowSeries {
 /// |--------------|-------------------------------------|
 /// | (0008,0020)  | StudyDate                           |
 /// | (0008,0050)  | AccessionNumber                     |
-/// | (0008,0060)  | Modality                            |
+/// | (0008,0061)  | ModalitiesInStudy (multi-valued)    |
 /// | (0008,1030)  | StudyDescription                    |
 /// | (0010,0010)  | PatientName                         |
 /// | (0010,0020)  | PatientID                           |
@@ -122,6 +126,10 @@ impl FindResultRowSeries {
 /// `SeriesDescription` (0008,103E) and `SeriesInstanceUID` (0020,000E) are
 /// SERIES-level attributes and are never returned by a Study Root STUDY-level
 /// C-FIND query.  They are not decoded by this struct.
+/// `modality` holds ModalitiesInStudy (0008,0061), the study-level
+/// attribute (PS3.4 Table C.6-5), backslash-separated when multi-valued.
+/// Series-level Modality (0008,0060) is used only as a fallback for
+/// non-conformant SCPs that answer with it instead.
 /// `num_instances` uses tag (0020,1208) — `NumberOfStudyRelatedInstances`
 /// (study scope) — not (0020,1209) which is series-scoped.
 #[derive(Debug, Clone, Default)]
@@ -166,7 +174,14 @@ impl FindResultRow {
             patient_id: get(0x0010, 0x0020),
             study_date: get(0x0008, 0x0020),
             study_description: get(0x0008, 0x1030),
-            modality: get(0x0008, 0x0060),
+            modality: {
+                let in_study = get(0x0008, 0x0061);
+                if in_study.is_empty() {
+                    get(0x0008, 0x0060)
+                } else {
+                    in_study
+                }
+            },
             accession_number: get(0x0008, 0x0050),
             study_instance_uid: get(0x0020, 0x000D),
             num_series: get(0x0020, 0x1206),
@@ -177,7 +192,9 @@ impl FindResultRow {
     /// Build a study-level C-FIND query dataset.
     ///
     /// `patient_name` accepts DICOM wildcard characters (`*`, `?`).
-    /// An empty `modality` string requests all modalities (key set to `""`).
+    /// `modality` matches ModalitiesInStudy (0008,0061), the study-level key
+    /// (PS3.4 §C.6.2.1); an empty string requests all modalities (key set to
+    /// `""`, universal matching).
     /// `study_date` accepts DICOM date range format (`YYYYMMDD-YYYYMMDD`,
     /// `YYYYMMDD-`, `-YYYYMMDD`); empty string = return all dates.
     /// `accession_number` is an exact-match filter; empty string = all.
@@ -189,7 +206,7 @@ impl FindResultRow {
         study_date: &str,
         accession_number: &str,
     ) -> FindQuery {
-        let mut q = FindQuery::new(FindLevel::Study)
+        FindQuery::new(FindLevel::Study)
             .with_key(0x0010, 0x0010, patient_name) // PatientName (filter / return)
             .with_key(0x0010, 0x0020, "") // PatientID (return)
             .with_key(0x0008, 0x0020, study_date) // StudyDate (range filter if non-empty; return key)
@@ -197,13 +214,8 @@ impl FindResultRow {
             .with_key(0x0008, 0x1030, "") // StudyDescription (return)
             .with_key(0x0020, 0x000D, "") // StudyInstanceUID (return)
             .with_key(0x0020, 0x1206, "") // NumberOfStudyRelatedSeries (return)
-            .with_key(0x0020, 0x1208, ""); // NumberOfStudyRelatedInstances (return)
-        if modality.is_empty() {
-            q = q.with_key(0x0008, 0x0060, ""); // return all modalities
-        } else {
-            q = q.with_key(0x0008, 0x0060, modality); // filter by modality
-        }
-        q
+            .with_key(0x0020, 0x1208, "") // NumberOfStudyRelatedInstances (return)
+            .with_key(0x0008, 0x0061, modality) // ModalitiesInStudy (filter / return; "" = all)
     }
 }
 

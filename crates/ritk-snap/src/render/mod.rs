@@ -76,3 +76,17 @@ fn read_mapped_rgba(buffer: &wgpu::Buffer, size: [usize; 2]) -> Option<egui::Col
     buffer.unmap();
     Some(image)
 }
+
+/// Copy a completed packed premultiplied-RGBA readback (front-to-back volume
+/// compositing output) into the viewer image without re-applying alpha.
+#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
+fn read_mapped_premultiplied_rgba(
+    buffer: &wgpu::Buffer,
+    size: [usize; 2],
+) -> Option<egui::ColorImage> {
+    let bytes = buffer.slice(..).get_mapped_range().ok()?;
+    let image = egui::ColorImage::from_rgba_premultiplied(size, &bytes);
+    drop(bytes);
+    buffer.unmap();
+    Some(image)
+}

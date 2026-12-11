@@ -126,10 +126,13 @@ pub fn compute_roi_dose_analytics(
         let mut mask = vec![0u8; rows * cols];
         let mut selected_indices: Vec<usize> = Vec::new();
         for polygon in &polygons {
+            // Contour vertices come from `patient_to_voxel`, i.e. continuous
+            // voxel indices whose voxel centres are the integers, so
+            // membership is tested at (r, c) (#1225).
             for r in polygon.row_min..=polygon.row_max {
-                let row = r as f32 + 0.5;
+                let row = r as f32;
                 for c in polygon.col_min..=polygon.col_max {
-                    let col = c as f32 + 0.5;
+                    let col = c as f32;
                     if !point_in_polygon(row, col, &polygon.vertices_rc) {
                         continue;
                     }
@@ -155,21 +158,12 @@ pub fn compute_roi_dose_analytics(
     }
 
     let n = dose_samples.len();
-    let mut min_dose = f32::INFINITY;
-    let mut max_dose = f32::NEG_INFINITY;
-    let mut sum_dose = 0.0_f32;
-    for &dose in &dose_samples {
-        min_dose = min_dose.min(dose);
-        max_dose = max_dose.max(dose);
-        sum_dose += dose;
-    }
-    if !min_dose.is_finite() || !max_dose.is_finite() {
-        return None;
-    }
-    let mean_dose = sum_dose / n as f32;
-
-    let d95_rank = (((n - 1) as f32) * 0.05).floor() as usize;
-    let d95 = select_nth_smallest(&mut dose_samples, d95_rank)?;
+    let DoseSummary {
+        min_dose,
+        mean_dose,
+        max_dose,
+        d95,
+    } = summarize_dose_samples(&mut dose_samples)?;
 
     let curve = build_dvh_curve_histogram(&dose_samples, max_dose, bins);
 
@@ -182,6 +176,40 @@ pub fn compute_roi_dose_analytics(
         max_dose_gy: max_dose,
         d95_gy: d95,
         curve,
+    })
+}
+
+/// Extrema, mean and D95 of the admitted ROI dose samples.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct DoseSummary {
+    min_dose: f32,
+    mean_dose: f32,
+    max_dose: f32,
+    d95: f32,
+}
+
+/// Summarise ROI dose samples through the shared f64 population moments
+/// (`ritk_statistics::population::IntensityPopulation`, the same SSOT as the
+/// ROI intensity statistics, #1304), so the mean is independent of ROI size.
+/// D95 is the sample at rank `floor((n - 1) / 20)` in ascending order,
+/// computed in integer arithmetic. Reorders `samples` in place.
+fn summarize_dose_samples(samples: &mut [f32]) -> Option<DoseSummary> {
+    let mut population = ritk_statistics::population::IntensityPopulation::default();
+    for &dose in samples.iter() {
+        population.push(dose);
+    }
+    let summary = population.summary()?;
+    let mean_dose = <f32 as eunomia::FloatElement>::from_f64(summary.mean);
+    if !summary.min.is_finite() || !summary.max.is_finite() || !mean_dose.is_finite() {
+        return None;
+    }
+    let d95_rank = (samples.len() - 1) / 20;
+    let d95 = select_nth_smallest(samples, d95_rank)?;
+    Some(DoseSummary {
+        min_dose: summary.min,
+        mean_dose,
+        max_dose: summary.max,
+        d95,
     })
 }
 

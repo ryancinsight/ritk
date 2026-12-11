@@ -195,13 +195,15 @@ impl MeasurementLayer {
                         img_to_screen(egui::pos2((*center)[1], (*center)[0] + (*radii)[0]));
                     let screen_c_pt =
                         img_to_screen(egui::pos2((*center)[1] + (*radii)[1], (*center)[0]));
-                    let screen_radius_row = (screen_r_pt - screen_center).length();
-                    let screen_radius_col = (screen_c_pt - screen_center).length();
+                    let radius = screen_ellipse_radii(
+                        screen_r_pt - screen_center,
+                        screen_c_pt - screen_center,
+                    );
                     draw_roi_ellipse_annotation(
                         painter,
                         screen_center,
-                        screen_radius_row,
-                        screen_radius_col,
+                        radius.x,
+                        radius.y,
                         *mean,
                         *std_dev,
                     );
@@ -339,6 +341,20 @@ fn draw_roi_ellipse_annotation(
 }
 
 // ── helpers ───────────────────────────────────────────────────────────────────
+
+/// Axis-aligned screen radii `(x, y)` of an ellipse whose image row and
+/// column semi-axes map to the screen vectors `row_axis` and `col_axis`.
+///
+/// Under the viewer's axis-aligned transforms (flips and 90° rotations) each
+/// image axis maps to exactly one screen axis, so the horizontal radius is
+/// the horizontal extent of both axis vectors and likewise vertically. With
+/// no rotation the column radius is horizontal (#1254).
+fn screen_ellipse_radii(row_axis: Vec2, col_axis: Vec2) -> Vec2 {
+    Vec2::new(
+        row_axis.x.abs() + col_axis.x.abs(),
+        row_axis.y.abs() + col_axis.y.abs(),
+    )
+}
 
 /// Compute a perpendicular offset vector of length `distance` from the line
 /// `p1 → p2`.
