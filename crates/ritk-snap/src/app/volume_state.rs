@@ -38,14 +38,17 @@ impl SnapApp {
 
         let mut state = ViewerState::new();
         state.slice_index = shape[0] / 2;
-        let file_window = crate::render::grayscale::file_window_for_plane(
-            &vol,
-            protocol.preferred_axis,
-            state.slice_index,
+        state.window = Some(
+            crate::render::grayscale::file_window_for_plane(
+                &vol,
+                protocol.preferred_axis,
+                state.slice_index,
+            )
+            .unwrap_or_else(|| {
+                crate::render::FileWindow::try_new(protocol.window_center, protocol.window_width)
+                    .expect("hanging-protocol window width is at least 1")
+            }),
         );
-        state.window_center =
-            Some(file_window.map_or(protocol.window_center, |window| window.center));
-        state.window_width = Some(file_window.map_or(protocol.window_width, |window| window.width));
 
         self.cine.stop();
         #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
@@ -252,8 +255,7 @@ impl SnapApp {
         }
         self.loaded_secondary = None;
         self.series_load_target = SeriesLoadTarget::Primary;
-        self.secondary_window_center = None;
-        self.secondary_window_width = None;
+        self.secondary_window = None;
         self.secondary_colormap = NamedColorMap::Grayscale;
         self.multi_planar = false;
         self.dual_plane = false;

@@ -3,8 +3,6 @@
 use super::SnapApp;
 #[cfg(any(windows, target_arch = "wasm32", test))]
 use crate::ui::window_presets::WindowPreset;
-#[cfg(any(windows, target_arch = "wasm32", feature = "eframe-shell", test))]
-use crate::viewer::{DEFAULT_WINDOW_CENTER, DEFAULT_WINDOW_WIDTH};
 
 /// Failure to apply a browser window/level preset without changing state.
 ///
@@ -88,17 +86,9 @@ pub(crate) fn parse_browser_window_preset_request(
 
 impl SnapApp {
     /// Returns the effective window centre and width for viewer controls.
-    #[cfg(any(windows, target_arch = "wasm32", feature = "eframe-shell", test))]
+    #[cfg(any(windows, target_arch = "wasm32", test))]
     pub(crate) fn browser_window_level_values(&self) -> (f32, f32) {
-        (
-            self.viewer_state
-                .window_center
-                .unwrap_or(DEFAULT_WINDOW_CENTER),
-            self.viewer_state
-                .window_width
-                .unwrap_or(DEFAULT_WINDOW_WIDTH)
-                .max(1.0),
-        )
+        self.viewer_state.display_components()
     }
 
     /// Returns the preset table selected by the loaded DICOM modality.
@@ -137,14 +127,7 @@ impl SnapApp {
                 index,
                 preset_count: presets.len(),
             })?;
-        let current = self.browser_window_level_values();
-        let next = (preset.center as f32, preset.width as f32);
-        if current == next {
-            self.window_source = super::window_level::WindowSource::User;
-            return Ok(false);
-        }
-        self.apply_preset(preset);
-        Ok(true)
+        Ok(self.apply_preset(preset))
     }
 
     /// Returns the number of presets available for the loaded modality.
@@ -179,7 +162,7 @@ impl SnapApp {
 mod tests {
     use super::*;
     use crate::app::tests::test_volume;
-    use crate::viewer::DEFAULT_WINDOW_CENTER;
+    use crate::viewer::{DEFAULT_WINDOW_CENTER, DEFAULT_WINDOW_WIDTH};
 
     #[test]
     fn parser_rejects_non_integral_and_unrepresentable_indices() {
@@ -220,8 +203,12 @@ mod tests {
         app.loaded = Some(test_volume([4, 3, 2]));
         let revision = app.visual_revision;
         assert_eq!(app.apply_browser_window_preset(4), Ok(true));
-        assert_eq!(app.viewer_state.window_center, Some(-400.0));
-        assert_eq!(app.viewer_state.window_width, Some(1500.0));
+        assert_eq!(
+            app.viewer_state
+                .window
+                .map(|window| (window.center, window.width.get())),
+            Some((-400.0, 1500.0))
+        );
         assert!(app.visual_revision > revision);
         assert_eq!(app.browser_window_preset_index(), Some(4));
         assert_eq!(app.browser_window_preset_count(), Ok(14));
@@ -232,8 +219,7 @@ mod tests {
     fn invalid_preset_leaves_state_and_revision_unchanged() {
         let mut app = SnapApp::default();
         app.loaded = Some(test_volume([4, 3, 2]));
-        app.viewer_state.window_center = Some(77.0);
-        app.viewer_state.window_width = Some(88.0);
+        app.viewer_state.window = crate::render::FileWindow::try_new(77.0, 88.0);
         let state = app.viewer_state;
         let revision = app.visual_revision;
         assert_eq!(

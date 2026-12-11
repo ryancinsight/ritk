@@ -5,7 +5,6 @@ use crate::app::clinical_distribution::{
     mpr_root, report_path, summary_from_loaded_volume, ClinicalDistributionExportSummary,
 };
 use crate::app::state::SnapApp;
-use crate::viewer::{DEFAULT_WINDOW_CENTER, DEFAULT_WINDOW_WIDTH};
 
 use crate::render::{SliceRenderer, WindowLevel};
 use crate::ui::{apply_to_image, plan_all_mpr_exports};
@@ -22,16 +21,7 @@ impl SnapApp {
             return;
         };
 
-        let wc = self
-            .viewer_state
-            .window_center
-            .unwrap_or(DEFAULT_WINDOW_CENTER) as f64;
-        let ww = self
-            .viewer_state
-            .window_width
-            .unwrap_or(DEFAULT_WINDOW_WIDTH)
-            .max(1.0) as f64;
-        let wl = WindowLevel::new(wc, ww);
+        let wl = self.viewer_state.window_level();
 
         if let Some(path) = FileDialog::new()
             .set_file_name("slice.png")
@@ -68,16 +58,7 @@ impl SnapApp {
             return;
         };
 
-        let wc = self
-            .viewer_state
-            .window_center
-            .unwrap_or(DEFAULT_WINDOW_CENTER) as f64;
-        let ww = self
-            .viewer_state
-            .window_width
-            .unwrap_or(DEFAULT_WINDOW_WIDTH)
-            .max(1.0) as f64;
-        let wl = WindowLevel::new(wc, ww);
+        let wl = self.viewer_state.window_level();
 
         match self.export_all_mpr_slices_to(vol, wl, &root) {
             Ok((success, failed)) => {
@@ -172,16 +153,7 @@ impl SnapApp {
         std::fs::write(&report_path_buf, report)?;
 
         let current_slice_path_buf = current_slice_path(&root);
-        let wc = self
-            .viewer_state
-            .window_center
-            .unwrap_or(DEFAULT_WINDOW_CENTER) as f64;
-        let ww = self
-            .viewer_state
-            .window_width
-            .unwrap_or(DEFAULT_WINDOW_WIDTH)
-            .max(1.0) as f64;
-        let wl = WindowLevel::new(wc, ww);
+        let wl = self.viewer_state.window_level();
         self.save_rendered_slice_png(
             vol,
             self.axis,

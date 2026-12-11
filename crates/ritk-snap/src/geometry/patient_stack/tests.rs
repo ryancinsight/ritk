@@ -1,6 +1,17 @@
 //! Independently calculated DICOM patient coordinates and nearest-plane boundaries.
+use aequitas::systems::si::{quantities::Length, units::Millimeter};
+
 use super::*;
 use crate::dicom::loader::{load_volume_from_path, tests::fixtures};
+use crate::geometry::length_mm;
+
+fn millimetres(distances: &[Length]) -> Vec<f64> {
+    distances.iter().copied().map(length_mm).collect()
+}
+
+fn at(millimetres: f64) -> Length {
+    Length::from_unit::<Millimeter>(millimetres)
+}
 
 fn traced() -> tracing::subscriber::DefaultGuard {
     tracing::subscriber::set_default(
@@ -34,7 +45,7 @@ fn decoded_planes_use_reconstructed_patient_centers_and_intervals() {
         .in_scope(|| PatientStack::from_volume(&v).expect("qualify the irregular stack"));
     let _check = tracing::info_span!("assert").entered();
     assert_eq!(stack.centers[1].as_slice(), &[13.0, 20.75, 30.75]);
-    assert_eq!(stack.distances, [0., 3., 6.]);
+    assert_eq!(millimetres(&stack.distances), [0., 3., 6.]);
     // At each bisector, and one representable coordinate to either side.
     for (boundary, left, equal, right) in [
         (-1.5_f64, None, Some(0), Some(0)),
@@ -43,11 +54,11 @@ fn decoded_planes_use_reconstructed_patient_centers_and_intervals() {
         (7.5, Some(2), Some(2), None),
     ] {
         assert_eq!(
-            [boundary.next_down(), boundary, boundary.next_up()].map(|x| stack.nearest(x)),
+            [boundary.next_down(), boundary, boundary.next_up()].map(|x| stack.nearest(at(x))),
             [left, equal, right]
         );
     }
-    assert_eq!(stack.nearest(f64::NAN), None);
+    assert_eq!(stack.nearest(Length::from_base(f64::NAN)), None);
     assert!(PatientStack::from_volume(&read([10, 12, 14], None)).is_none());
 }
 
@@ -189,7 +200,7 @@ fn cursor_uses_pixel_centers_measured_slabs_and_shared_frames() {
             .pixel,
         [1.25, 0.75]
     );
-    target.half_thickness.fill(Some(0.5));
+    target.half_thickness.fill(Some(at(0.5)));
     for (x, index, distant) in [
         (9.0, 0, true),
         (10.5, 0, false),
@@ -225,6 +236,7 @@ fn cursor_projects_rounded_directions_and_a_single_plane() {
     stack.centers.truncate(1);
     stack.distances.truncate(1);
     stack.half_thickness = vec![None];
+    stack.pixel_spacing.truncate(1);
     let point = tracing::info_span!("act").in_scope(|| {
         stack
             .patient_point(0, [1.5, 1.5])
@@ -263,8 +275,8 @@ fn reformat_geometry_rejects_irregular_depth_and_uses_displayed_pixel_order() {
     );
     assert_eq!(row.centers[1].as_slice(), &[12., 20.75, 31.5]);
     assert_eq!(col.centers[3].as_slice(), &[12., 21.5, 30.75]);
-    assert_eq!(row.distances, [0., 1.5]);
-    assert_eq!(col.distances, [0., 0.5, 1., 1.5]);
+    assert_eq!(millimetres(&row.distances), [0., 1.5]);
+    assert_eq!(millimetres(&col.distances), [0., 0.5, 1., 1.5]);
     assert_eq!(
         acquired
             .trace_on(2, &row, 1)

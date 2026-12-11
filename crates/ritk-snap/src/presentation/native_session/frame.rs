@@ -162,15 +162,7 @@ pub(super) fn render_view_into(
 }
 
 pub(super) fn window_level_for_app(app: &SnapApp) -> WindowLevel {
-    WindowLevel::new(
-        app.viewer_state
-            .window_center
-            .map_or(f64::from(DEFAULT_WINDOW_CENTER), f64::from),
-        app.viewer_state
-            .window_width
-            .map_or(f64::from(DEFAULT_WINDOW_WIDTH), f64::from)
-            .max(1.0),
-    )
+    app.viewer_state.window_level()
 }
 
 fn transformed_display_spacing(

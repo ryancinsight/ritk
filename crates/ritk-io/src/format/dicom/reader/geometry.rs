@@ -1,6 +1,18 @@
 //! Geometric utility functions for DICOM slice orientation and spacing analysis.
 
+use aequitas::systems::si::{
+    dimensions::Length as LengthDimension, quantities::Length, units::Millimeter,
+};
+use aequitas::unit::LinearUnit;
+
 use super::types::DicomSliceMetadata;
+
+/// Separation at or below which two successive plane centres are the same plane.
+///
+/// The value is `1e-4` mm, the reader's slice-gap tolerance. Patient-stack
+/// collinearity uses this same length rather than a second literal.
+pub const COLLINEAR_TOLERANCE: Length =
+    Length::from_base(1.0e-4 * <Millimeter as LinearUnit<LengthDimension>>::SCALE);
 
 /// Maximum component-wise deviation from a common in-plane basis.
 const IOP_CONSISTENCY_THRESHOLD: f64 = 1e-4;
@@ -129,7 +141,7 @@ pub(in crate::format::dicom) fn validate_plane_gap(
     first: usize,
 ) -> Result<(), SliceSpacingError> {
     let second = first + 1;
-    if gap_mm.abs() <= 1e-4 {
+    if Length::from_unit::<Millimeter>(gap_mm.abs()) <= COLLINEAR_TOLERANCE {
         return Err(SliceSpacingError::Coincident { first, second });
     }
     if !gap_mm.is_finite() || gap_mm < 0.0 {

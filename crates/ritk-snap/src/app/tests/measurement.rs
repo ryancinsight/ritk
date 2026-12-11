@@ -12,9 +12,17 @@
 
 use super::*;
 use crate::dicom::loader::tests::fixtures;
+use crate::geometry::PixelSpacing;
 use crate::tools::interaction::{Annotation, ImagePoint};
 use crate::tools::kind::ToolKind;
 use aequitas::systems::si::{quantities::Length, units::Millimeter};
+
+fn admitted_spacing(row_mm: f64, column_mm: f64) -> PixelSpacing {
+    PixelSpacing {
+        row: Length::from_unit::<Millimeter>(row_mm),
+        column: Length::from_unit::<Millimeter>(column_mm),
+    }
+}
 use arrayvec::ArrayString;
 use ritk_io::{DicomReadMetadata, DicomSliceMetadata};
 
@@ -288,7 +296,10 @@ fn dicom_pixel_spacing_is_admitted_without_unit_fallback() {
     let mut volume = dicom_volume(&[Some([7.0, 11.0])]);
     volume.metadata.as_mut().unwrap().spacing =
         [1.0, 1.0, 1.0].map(Length::from_unit::<Millimeter>);
-    assert_eq!(volume.measurement_pixel_spacing(), Some([7.0, 11.0]));
+    assert_eq!(
+        volume.measurement_pixel_spacing(),
+        Some(admitted_spacing(7.0, 11.0))
+    );
 
     let app = complete_length(volume, 0, ImagePoint::new(1.0, 0.0));
     assert!(matches!(
@@ -328,15 +339,19 @@ fn native_dicom_geometry_controls_measurement_admission() {
         (NativeGeometry::ShearedSourcePositions, 1, None),
     ] {
         let volume = native_dicom_volume(geometry);
-        let in_plane =
-            (!matches!(geometry, NativeGeometry::MissingPixelSpacing)).then_some([1.5, 0.5]);
+        let in_plane = (!matches!(geometry, NativeGeometry::MissingPixelSpacing))
+            .then_some(admitted_spacing(1.5, 0.5));
         assert_eq!(volume.measurement_pixel_spacing(), in_plane, "{geometry:?}");
         let slice = match geometry {
             NativeGeometry::Complete | NativeGeometry::MissingPixelSpacing => Some(2.0),
             NativeGeometry::RoundedSourcePositions => Some((0.2_f64 - 0.1).midpoint(0.3 - 0.2)),
             _ => None,
         };
-        assert_eq!(volume.measurement_slice_spacing(), slice, "{geometry:?}");
+        assert_eq!(
+            volume.measurement_slice_spacing(),
+            slice.map(Length::from_unit::<Millimeter>),
+            "{geometry:?}"
+        );
         if in_plane.is_none() {
             let sources = &volume.metadata.as_ref().unwrap().slices;
             assert!(sources.iter().all(|source| source.pixel_spacing.is_none()));
@@ -383,10 +398,13 @@ fn filters_update_measurement_admission_by_geometry_effect() {
         app.active_filter = filter;
         app.apply_filter_to_loaded_volume();
         let volume = app.loaded.as_ref().unwrap();
-        assert_eq!(volume.measurement_pixel_spacing(), Some([7.0, 11.0]));
+        assert_eq!(
+            volume.measurement_pixel_spacing(),
+            Some(admitted_spacing(7.0, 11.0))
+        );
         let spacing = length.map_or(MeasurementSpacingState::Unavailable, |_| {
             MeasurementSpacingState::Qualified {
-                in_plane: [7.0, 11.0],
+                in_plane: admitted_spacing(7.0, 11.0),
                 slice: None,
             }
         });

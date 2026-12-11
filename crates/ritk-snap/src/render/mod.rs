@@ -37,7 +37,8 @@ pub use fusion::{render_fused_slice, secondary_slice_for_primary, FusedSlicePara
 pub use gpu_mesh::{GpuMeshRenderer, MeshRenderConfig, SsaoConfig};
 pub(crate) use grayscale::map_scalar_value;
 pub use grayscale::{
-    GrayscalePresentation, GrayscalePresentationError, VoiLutFunction, WindowLevel,
+    FileWindow, GrayscalePresentation, GrayscalePresentationError, PositiveF32, VoiLutFunction,
+    WindowLevel,
 };
 pub use histogram::{compute_histogram, histogram_bin_center, histogram_peak_count, Histogram};
 pub use iris::color::NamedColorMap;

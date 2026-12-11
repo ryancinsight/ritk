@@ -29,8 +29,12 @@ fn dicom_window_metadata_drives_initial_viewer_state() {
         .expect("decode window metadata fixture");
     let mut app = SnapApp::default();
     app.load_volume(volume, "Loaded".to_owned());
-    assert_eq!(app.viewer_state.window_center, Some(0.0));
-    assert_eq!(app.viewer_state.window_width, Some(40.0));
+    assert_eq!(
+        app.viewer_state
+            .window
+            .map(|window| (window.center, window.width.get())),
+        Some((0.0, 40.0))
+    );
 }
 
 fn image_bounds(output: &egui::FullOutput, id: egui::TextureId) -> egui::Rect {
