@@ -54,3 +54,83 @@ fn iris_rejects_invalid_normalized_input_before_rendering() {
     assert!(Normalized::new(1.01).is_err());
     assert!(Normalized::new(f32::NAN).is_err());
 }
+
+// Oracle: Matplotlib 3.11.2 binary64 reference LUT, rounded to f32 at j/32,
+// interpolated independently on the Iris 0.2 continuous grid. AsterSlice
+// first quantizes the DICOM window to u8, then samples at byte / 255.
+#[test]
+fn scientific_palette_windowed_pixels_match_independent_reference() {
+    let cases = [
+        (
+            NamedColorMap::Plasma,
+            [
+                [13, 8, 135],
+                [127, 3, 168],
+                [204, 72, 119],
+                [248, 150, 63],
+                [240, 249, 33],
+            ],
+        ),
+        (
+            NamedColorMap::Viridis,
+            [
+                [68, 1, 84],
+                [58, 82, 139],
+                [32, 145, 140],
+                [96, 202, 97],
+                [253, 231, 37],
+            ],
+        ),
+        (
+            NamedColorMap::Inferno,
+            [
+                [0, 0, 4],
+                [87, 16, 110],
+                [188, 55, 84],
+                [250, 144, 9],
+                [252, 255, 164],
+            ],
+        ),
+        (
+            NamedColorMap::Magma,
+            [
+                [0, 0, 4],
+                [81, 18, 124],
+                [183, 55, 121],
+                [252, 138, 98],
+                [252, 253, 191],
+            ],
+        ),
+        (
+            NamedColorMap::Turbo,
+            [
+                [48, 18, 59],
+                [40, 188, 235],
+                [165, 252, 59],
+                [250, 123, 32],
+                [122, 4, 3],
+            ],
+        ),
+    ];
+    let window = WindowLevel::new(127.5, 255.0);
+    for (map, colors) in cases {
+        for (value, [red, green, blue]) in [0.0_f32, 64.0, 128.0, 192.0, 255.0]
+            .into_iter()
+            .zip(colors)
+        {
+            let expected = [red, green, blue, 255];
+            for invert in [false, true] {
+                let presentation = GrayscalePresentation {
+                    voi_function: VoiLutFunction::LinearExact,
+                    invert,
+                };
+                let input = if invert { 255.0 - value } else { value };
+                assert_eq!(
+                    map_scalar_value(input, presentation, window, map),
+                    expected,
+                    "{map:?}, byte {value}, invert {invert}"
+                );
+            }
+        }
+    }
+}
