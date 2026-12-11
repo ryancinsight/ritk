@@ -16,8 +16,8 @@
 use crate::domain::vtk_data_object::{AttributeArray, VtkCellType, VtkUnstructuredGrid};
 use crate::io::legacy_write_attribute::write_attribute_legacy;
 use crate::io::read_helpers::{
-    legacy_major_version, parse_cells_from_ints, read_binary_be, read_cells_v51, read_line,
-    read_typed_f32, LegacyType,
+    legacy_major_version, parse_cells_from_ints, read_ascii_cells, read_binary_be, read_cells_v51,
+    read_line, read_typed_f32, LegacyType,
 };
 use anyhow::{anyhow, bail, Context, Result};
 use std::io::{BufRead, BufReader, BufWriter, Write};
@@ -165,33 +165,7 @@ fn parse_unstructured_grid(reader: &mut dyn BufRead) -> Result<VtkUnstructuredGr
             } else if binary {
                 parse_cells_from_ints(&read_binary_be::<i32>(reader, sz, "i32")?, nc)?
             } else {
-                // `nc` is a claim from the header line, not a fact about the
-                // file, so nothing is reserved from it: `with_capacity(nc)` let
-                // a short file demand tens of gigabytes before a single cell was
-                // read. The vector grows as lines genuinely arrive, which bounds
-                // it by the input — each iteration consumes a line, so EOF ends
-                // the loop.
-                let mut cells = Vec::new();
-                for cell_idx in 0..nc {
-                    let cl = read_line(reader)?.with_context(|| "EOF CELLS")?;
-                    let p: Vec<&str> = cl.split_whitespace().collect();
-                    let cnt: usize = p[0].parse().with_context(|| format!("bad count: {}", cl))?;
-                    if p.len() < 1 + cnt {
-                        bail!("short cell: {}", cl);
-                    }
-                    let mut cell = Vec::with_capacity(cnt);
-                    for index_pos in 0..cnt {
-                        let value = p[1 + index_pos].parse::<u32>().with_context(|| {
-                            format!(
-                                "bad CELLS point index at cell {cell_idx}, position {index_pos}: {}",
-                                p[1 + index_pos]
-                            )
-                        })?;
-                        cell.push(value);
-                    }
-                    cells.push(cell);
-                }
-                cells
+                read_ascii_cells(reader, nc, sz)?
             };
         } else if upper.starts_with("CELL_TYPES") {
             let n: usize = toks[1].parse().with_context(|| "bad CELL_TYPES count")?;

@@ -250,3 +250,24 @@ fn vtk51_ascii_unstructured_cells_decode() {
         vec![VtkCellType::Tetra, VtkCellType::Triangle]
     );
 }
+
+#[test]
+fn legacy_ascii_cells_accept_wrapped_rows_and_empty_rows() {
+    let input = b"3 0\n1 2 0 4 3\n2 1 0\nCELL_TYPES 3\n";
+    let mut reader = std::io::Cursor::new(input.as_slice());
+    let rows = read_ascii_cells(&mut reader, 3, 10).expect("streaming ASCII cells");
+    assert_eq!(rows.offsets(), &[0, 3, 3, 7]);
+    assert_eq!(rows.values(), &[0, 1, 2, 3, 2, 1, 0]);
+    assert_eq!(
+        read_line(&mut reader).expect("next line").as_deref(),
+        Some("CELL_TYPES 3")
+    );
+}
+
+#[test]
+fn legacy_ascii_cells_reject_negative_indices_and_trailing_values() {
+    for bytes in [b"1 -1\n".as_slice(), b"1 0 9\n".as_slice()] {
+        let mut reader = std::io::Cursor::new(bytes);
+        assert!(read_ascii_cells(&mut reader, 1, 2).is_err());
+    }
+}

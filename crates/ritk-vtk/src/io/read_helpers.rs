@@ -63,6 +63,71 @@ pub(crate) fn read_line(reader: &mut dyn BufRead) -> Result<Option<String>> {
     }
 }
 
+/// Stream count-prefixed ASCII cells directly into contiguous buffers.
+///
+/// Whitespace, not line breaks, delimits values. The header does not drive
+/// speculative allocation; only actual successfully parsed indices do.
+pub(crate) fn read_ascii_cells(
+    reader: &mut dyn BufRead,
+    n_cells: usize,
+    declared_size: usize,
+) -> Result<gaia::domain::topology::PackedRows<u32>> {
+    let mut cells = gaia::domain::topology::PackedRowsBuilder::try_with_capacity(0, 0)?;
+    let mut tokens = CellTokens {
+        reader,
+        line: String::new(),
+        cursor: 0,
+    };
+    let mut consumed = 0usize;
+    for cell_idx in 0..n_cells {
+        let count = tokens
+            .next()?
+            .parse::<usize>()
+            .with_context(|| format!("bad CELLS count at cell {cell_idx}"))?;
+        consumed = consumed
+            .checked_add(1)
+            .and_then(|n| n.checked_add(count))
+            .context("CELLS size overflow")?;
+        cells.try_push_results((0..count).map(|index_pos| {
+            let token = tokens.next()?;
+            token.parse::<u32>().with_context(|| {
+                format!("bad CELLS point index at cell {cell_idx}, position {index_pos}: {token}")
+            })
+        }))?;
+    }
+    if consumed != declared_size || !tokens.line[tokens.cursor..].trim().is_empty() {
+        bail!("CELLS size mismatch: declared {declared_size}, consumed {consumed}");
+    }
+    Ok(cells.finish())
+}
+
+struct CellTokens<'a> {
+    reader: &'a mut dyn BufRead,
+    line: String,
+    cursor: usize,
+}
+
+impl CellTokens<'_> {
+    fn next(&mut self) -> Result<&str> {
+        loop {
+            let tail = &self.line[self.cursor..];
+            let trimmed = tail.trim_start();
+            self.cursor += tail.len() - trimmed.len();
+            if !trimmed.is_empty() {
+                let end = trimmed.find(char::is_whitespace).unwrap_or(trimmed.len());
+                let start = self.cursor;
+                self.cursor += end;
+                return Ok(&self.line[start..self.cursor]);
+            }
+            self.line.clear();
+            self.cursor = 0;
+            if self.reader.read_line(&mut self.line)? == 0 {
+                bail!("EOF CELLS");
+            }
+        }
+    }
+}
+
 /// Decode the count-prefixed legacy cell layout into packed rows.
 pub(crate) fn parse_cells_from_ints(
     raw: &[i32],

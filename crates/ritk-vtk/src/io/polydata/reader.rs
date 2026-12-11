@@ -22,8 +22,8 @@
 
 use crate::domain::vtk_data_object::{AttributeArray, VtkPolyData};
 use crate::io::read_helpers::{
-    legacy_major_version, parse_cells_from_ints, read_ascii, read_binary_be, read_cells_v51,
-    read_line, read_typed_f32, LegacyType,
+    legacy_major_version, parse_cells_from_ints, read_ascii_cells, read_binary_be,
+    read_cells_v51, read_line, read_typed_f32, LegacyType,
 };
 use anyhow::{bail, Context, Result};
 use std::io::{BufRead, BufReader};
@@ -231,7 +231,7 @@ fn read_cell_section(
     if binary {
         parse_cells_from_ints(&read_binary_be::<i32>(reader, total_size, "i32")?, n_cells)
     } else {
-        parse_cells_from_ints(&read_ascii::<i32>(reader, total_size, "i32")?, n_cells)
+        read_ascii_cells(reader, n_cells, total_size)
     }
 }
 
