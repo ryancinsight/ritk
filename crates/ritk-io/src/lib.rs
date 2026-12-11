@@ -26,7 +26,7 @@ pub use format::dicom::{
     read_dicom_series_with_metadata_with_budget, read_multiframe_info,
     read_multiframe_info_from_bytes, read_multiframe_info_from_bytes_with_budget,
     read_native_dicom_series, read_native_dicom_series_with_uid, read_rt_dose, read_rt_plan,
-    read_rt_struct, rt_roi_to_polydata, scan_dicom_directory, scan_dicom_directory_with_budget,
+    read_rt_struct, rt_roi_to_polydata, try_rt_roi_to_polydata, scan_dicom_directory, scan_dicom_directory_with_budget,
     scan_dicom_files, scan_dicom_files_with_budget, scan_dicom_instances,
     scan_dicom_instances_with_budget, scan_dicom_part10_bytes, scan_dicom_part10_bytes_with_budget,
     scan_dicom_part10_catalog, scan_dicom_part10_catalog_owned, scan_dicom_path,
