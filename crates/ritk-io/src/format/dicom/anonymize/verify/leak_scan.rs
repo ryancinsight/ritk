@@ -4,7 +4,17 @@ use super::{FileVerifyReport, VerifyIssue};
 use ritk_dicom::dataset::DataElement;
 use ritk_dicom::dataset::Value;
 use ritk_dicom::dataset::VR;
-use ritk_dicom::dataset::{Dataset, DicomFile};
+use ritk_dicom::dataset::{Dataset, DicomFile, DicomTag};
+
+/// The pixel-data elements: Float Pixel Data (7FE0,0008), Double Float
+/// Pixel Data (7FE0,0009) and Pixel Data (7FE0,0010). Their bytes are the
+/// image itself and are never read for identifiers — arbitrary byte
+/// patterns occur in image data by chance.
+const PIXEL_DATA_TAGS: [DicomTag; 3] = [
+    DicomTag::new(0x7FE0, 0x0008),
+    DicomTag::new(0x7FE0, 0x0009),
+    DicomTag::new(0x7FE0, 0x0010),
+];
 
 /// How an element's text is compared with a prohibited value.
 enum Scanned {
@@ -38,17 +48,20 @@ fn occurs_as_word(text: &str, needle: &str) -> bool {
 
 /// Text of an element that can carry a name, an identifier, a date or a UID.
 ///
-/// Free-text representations and UN bytes are searched for whole words. UIDs,
-/// dates, date-times and URIs are compared value by value, because a short
-/// identifier is a component of almost every UID. Numeric and binary
-/// representations are not read: a patient ID of `7` equals many row counts.
+/// Free-text representations and byte payloads (OB, OW, OF, UN) are
+/// searched for whole words: an identifier hidden in a private binary
+/// element is as much a leak as one in a text element, and a lossy UTF-8
+/// reading finds its ASCII form. UIDs, dates, date-times and URIs are
+/// compared value by value, because a short identifier is a component of
+/// almost every UID. Numeric representations are not read: a patient ID
+/// of `7` equals many row counts.
 fn scanned_text(element: &DataElement) -> Option<Scanned> {
     match element.vr() {
         VR::AE | VR::CS | VR::LO | VR::LT | VR::PN | VR::SH | VR::ST | VR::UC | VR::UT => {
             let text = element.to_str().ok()?;
             Some(Scanned::Words(text.into_owned()))
         }
-        VR::UN => {
+        VR::OB | VR::OW | VR::OF | VR::UN => {
             let bytes = element.to_bytes().ok()?;
             Some(Scanned::Words(String::from_utf8_lossy(&bytes).into_owned()))
         }
@@ -79,6 +92,9 @@ pub(super) fn scan_prohibited_values(
         for element in dataset {
             if let Value::Sequence(sequence) = element.value() {
                 pending.extend(sequence.items());
+                continue;
+            }
+            if PIXEL_DATA_TAGS.contains(&element.tag()) {
                 continue;
             }
             let Some(scanned) = scanned_text(element) else {

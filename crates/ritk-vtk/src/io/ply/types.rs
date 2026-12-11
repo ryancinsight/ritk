@@ -41,61 +41,37 @@ impl PlyType {
         }
     }
 
-    pub(super) fn parse_float_ascii(self, s: &str) -> Result<f32> {
+    /// Parse one ASCII token of this type, widened to `f64`.
+    pub(super) fn parse_ascii(self, s: &str) -> Result<f64> {
         Ok(match self {
             Self::Float | Self::Double => s
-                .parse::<f32>()
+                .parse::<f64>()
                 .with_context(|| format!("bad float '{}'", s))?,
             _ => {
                 let v: i64 = s.parse().with_context(|| format!("bad integer '{}'", s))?;
-                v as f32
+                v as f64
             }
         })
     }
 
-    pub(super) fn parse_as_u32(self, s: &str) -> Result<u32> {
+    /// Decode the little-endian value at `b[off..]`, widened to `f64`.
+    /// The caller guarantees `off + byte_size() <= b.len()`.
+    pub(super) fn read_le(self, b: &[u8], off: usize) -> f64 {
+        let field = &b[off..];
         match self {
-            Self::Uchar => {
-                Ok(s.parse::<u8>()
-                    .with_context(|| format!("bad uchar '{}'", s))? as u32)
-            }
-            Self::Ushort => {
-                Ok(s.parse::<u16>()
-                    .with_context(|| format!("bad ushort '{}'", s))? as u32)
-            }
-            Self::Int => Ok(s
-                .parse::<i32>()
-                .with_context(|| format!("bad int '{}'", s))? as u32),
-            Self::Uint => s
-                .parse::<u32>()
-                .with_context(|| format!("bad uint '{}'", s)),
-            _ => bail!("unsupported list count/index type {:?}", self),
+            Self::Float => f64::from(le_field::<f32>(field)),
+            Self::Double => le_field::<f64>(field),
+            Self::Int => f64::from(le_field::<i32>(field)),
+            Self::Uint => f64::from(le_field::<u32>(field)),
+            Self::Short => f64::from(le_field::<i16>(field)),
+            Self::Ushort => f64::from(le_field::<u16>(field)),
+            Self::Char => f64::from(le_field::<i8>(field)),
+            Self::Uchar => f64::from(le_field::<u8>(field)),
         }
     }
 
-    pub(super) fn read_le_float(self, b: &[u8], off: usize) -> f32 {
-        let field = &b[off..];
-        match self {
-            Self::Float => le_field::<f32>(field),
-            Self::Double => le_field::<f64>(field) as f32,
-            Self::Int => le_field::<i32>(field) as f32,
-            Self::Uint => le_field::<u32>(field) as f32,
-            Self::Short => f32::from(le_field::<i16>(field)),
-            Self::Ushort => f32::from(le_field::<u16>(field)),
-            Self::Char => f32::from(le_field::<i8>(field)),
-            Self::Uchar => f32::from(le_field::<u8>(field)),
-        }
-    }
-
-    pub(super) fn read_le_u32(self, b: &[u8], off: usize) -> u32 {
-        let field = &b[off..];
-        match self {
-            Self::Uchar => u32::from(le_field::<u8>(field)),
-            Self::Ushort => u32::from(le_field::<u16>(field)),
-            Self::Int => le_field::<i32>(field) as u32,
-            Self::Uint => le_field::<u32>(field),
-            _ => 0,
-        }
+    pub(super) const fn is_integer(self) -> bool {
+        !matches!(self, Self::Float | Self::Double)
     }
 }
 
@@ -114,38 +90,38 @@ pub(super) enum PlyFormat {
     BinaryBe,
 }
 
-pub(super) struct PlyHeader {
-    pub(super) format: PlyFormat,
-    pub(super) vertex_count: usize,
-    pub(super) face_count: usize,
-    pub(super) vertex_props: Vec<(String, PlyType)>,
-    pub(super) face_count_type: PlyType,
-    pub(super) face_index_type: PlyType,
+/// One `property` line of a PLY element.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum PlyPropKind {
+    Scalar(PlyType),
+    List { count: PlyType, item: PlyType },
 }
 
-impl PlyHeader {
-    pub(super) fn find_prop(&self, name: &str) -> Option<usize> {
-        self.vertex_props.iter().position(|(n, _)| n == name)
-    }
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct PlyProperty {
+    pub(super) name: String,
+    pub(super) kind: PlyPropKind,
+}
 
-    pub(super) fn prop_type(&self, idx: usize) -> PlyType {
-        self.vertex_props[idx].1
-    }
+/// One `element` block of the header, with its properties in order.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct PlyElement {
+    pub(super) name: String,
+    pub(super) count: usize,
+    pub(super) props: Vec<PlyProperty>,
+}
 
-    pub(super) fn has_normals(&self) -> bool {
-        self.find_prop("nx").is_some()
-            && self.find_prop("ny").is_some()
-            && self.find_prop("nz").is_some()
-    }
-
-    pub(super) fn vertex_byte_size(&self) -> usize {
-        self.vertex_props.iter().map(|(_, t)| t.byte_size()).sum()
-    }
-
-    pub(super) fn prop_byte_offset(&self, idx: usize) -> usize {
-        self.vertex_props[..idx]
+impl PlyElement {
+    /// Index of the scalar property `name`, if present.
+    pub(super) fn scalar(&self, name: &str) -> Option<usize> {
+        self.props
             .iter()
-            .map(|(_, t)| t.byte_size())
-            .sum()
+            .position(|p| p.name == name && matches!(p.kind, PlyPropKind::Scalar(_)))
     }
+}
+
+/// Every element of the header in declaration (= body) order.
+pub(super) struct PlyHeader {
+    pub(super) format: PlyFormat,
+    pub(super) elements: Vec<PlyElement>,
 }

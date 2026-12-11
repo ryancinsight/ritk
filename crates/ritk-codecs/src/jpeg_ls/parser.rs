@@ -95,9 +95,12 @@ fn parse_lse(decoder: &mut JpegLsDecoder, data: &[u8], pos: usize) -> Result<usi
     if length != 13 {
         bail!("JPEG-LS preset LSE length {length} is not 13 at offset {pos}");
     }
+    // ISO 14495-1 §C.2.4.1.1: Id, MAXVAL, T1, T2, T3, RESET (16 bits each).
+    decoder.maxval = i32::from(u16::from_be_bytes([data[pos + 5], data[pos + 6]]));
     decoder.t1 = i32::from(u16::from_be_bytes([data[pos + 7], data[pos + 8]]));
     decoder.t2 = i32::from(u16::from_be_bytes([data[pos + 9], data[pos + 10]]));
     decoder.t3 = i32::from(u16::from_be_bytes([data[pos + 11], data[pos + 12]]));
+    decoder.reset = u32::from(u16::from_be_bytes([data[pos + 13], data[pos + 14]]));
     Ok(end)
 }
 

@@ -15,7 +15,7 @@ fn make_volume(depth: usize, rows: usize, cols: usize) -> LoadedVolume {
         origin: [0.0, 0.0, 0.0],
         direction: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
         metadata: None,
-        has_acquired_slice_index: false,
+        acquired_planes: crate::AcquiredPlanes::Unqualified,
         source: None,
         modality: None,
         patient_name: None,
@@ -56,7 +56,7 @@ fn make_rgb_volume() -> LoadedVolume {
             bits_stored: Some(8),
             ..ritk_io::DicomReadMetadata::default()
         })),
-        has_acquired_slice_index: false,
+        acquired_planes: crate::AcquiredPlanes::Unqualified,
         source: None,
         modality: None,
         patient_name: None,

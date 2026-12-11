@@ -98,3 +98,18 @@ fn native_invert_matches_fixed_maximum_contract() {
         &[9.0, 6.0, 3.0]
     );
 }
+
+/// Documented default contract (#1257): `new()` uses `max(in)` (ritk choice);
+/// `with_maximum(255.0)` reproduces SimpleITK's `InvertIntensity` default.
+#[test]
+fn invert_default_is_image_max_and_sitk_needs_explicit_255() {
+    let img = make_image(vec![10.0, 50.0, 100.0], [1, 1, 3]);
+    assert_eq!(
+        vals(&InvertIntensityFilter::new().apply(&img)),
+        vec![90.0_f32, 50.0, 0.0]
+    );
+    assert_eq!(
+        vals(&InvertIntensityFilter::with_maximum(255.0).apply(&img)),
+        vec![245.0_f32, 205.0, 155.0]
+    );
+}

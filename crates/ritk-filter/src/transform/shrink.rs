@@ -9,7 +9,8 @@
 //!   shifted to that tile's centroid.
 //! - [`TileMeanShrinkFilter`] — **tile averaging** (anti-aliased display
 //!   downsample): the arithmetic mean of every voxel in each tile, `ceil(N/f)`
-//!   output size (trailing partial tiles averaged). This is NOT ITK `Shrink`
+//!   output size (trailing partial tiles averaged), origin at the first tile
+//!   centroid. This is NOT ITK `Shrink`
 //!   (which subsamples); for full-bin averaging with `floor(N/f)` size use
 //!   `BinShrinkImageFilter` (ITK `BinShrink`).
 
@@ -126,7 +127,13 @@ impl ShrinkImageFilter {
 /// voxels that exist). This is NOT ITK `Shrink` (which subsamples — see
 /// [`ShrinkImageFilter`]) nor ITK `BinShrink` (which uses `floor(N/f)` full
 /// bins — see `BinShrinkImageFilter`); it is a display-oriented anti-alias
-/// downsample. Output spacing is `in_spacing[d] · f[d]`; origin is unchanged.
+/// downsample. Output spacing is `in_spacing[d] · f[d]`. Every full tile's
+/// mean sits at the tile centroid, so the origin moves to continuous input
+/// index `(f − 1)/2`: `out_origin = in_origin + Direction · (in_spacing ⊙ (f − 1)/2)`,
+/// as for ITK `BinShrink`. A trailing partial tile of `r < f` voxels is
+/// centred at `(r − 1)/2` within its tile, which no single affine origin can
+/// represent; its sample position is therefore off by `(f − r)/2` input
+/// voxels.
 #[derive(Debug, Clone)]
 pub struct TileMeanShrinkFilter {
     /// Downsampling factors per axis `\[fz, fy, fx\]`. All must be ≥ 1. Default \[1,1,1\].
@@ -155,7 +162,7 @@ impl TileMeanShrinkFilter {
         Ok(rebuild_with_metadata(
             out,
             out_shape,
-            *image.origin(),
+            self.tile_centre_origin(image),
             self.scaled_spacing(image.spacing()),
             *image.direction(),
             image,
@@ -176,7 +183,7 @@ impl TileMeanShrinkFilter {
         ritk_image::Image::from_flat_on(
             values,
             shape,
-            *image.origin(),
+            self.tile_centre_origin(image),
             self.scaled_spacing(image.spacing()),
             *image.direction(),
             backend,
@@ -210,6 +217,20 @@ impl TileMeanShrinkFilter {
 
     fn factors(&self) -> [usize; 3] {
         self.shrink_factors.map(|factor| factor.max(1))
+    }
+
+    /// Physical centroid of the first tile, continuous index `(f − 1)/2`.
+    fn tile_centre_origin<B: coeus_core::ComputeBackend>(
+        &self,
+        image: &Image<f32, B, 3>,
+    ) -> ritk_spatial::Point<3> {
+        let factors = self.factors();
+        crate::native_support::origin_at_continuous_index(
+            image.origin(),
+            image.spacing(),
+            image.direction(),
+            factors.map(|f| (f as f64 - 1.0) / 2.0),
+        )
     }
 
     fn scaled_spacing(&self, spacing: &Spacing<3>) -> Spacing<3> {

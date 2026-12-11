@@ -150,10 +150,7 @@ fn test_obj_malformed_face_zero_index() {
     // OBJ indices start at 1; index 0 is invalid.
     let src = b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 0 1 2\n" as &[u8];
     let result = parse_obj(src);
-    assert_rejects(
-        result,
-        "line 4: vertex index 0 must be >= 1 (OBJ is 1-based)",
-    );
+    assert_rejects(result, "line 4: vertex index 0 is invalid");
 }
 
 #[test]
@@ -201,4 +198,46 @@ fn test_obj_writer_in_memory() {
     // Must contain 4 face lines.
     let f_count = text.lines().filter(|l| l.starts_with("f ")).count();
     assert_eq!(f_count, 4, "expected 4 'f' lines, got {f_count}");
+}
+
+// ── #1230: relative indices, range checks, polylines ────────────────────────
+
+#[test]
+fn test_obj_negative_indices_are_relative() {
+    let src = b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf -3 -2 -1\nv 1 1 0\nf -3 -1 -2\n" as &[u8];
+    let poly = parse_obj(src).expect("relative indices are valid OBJ");
+    assert_eq!(poly.polygons, vec![vec![0u32, 1, 2], vec![1, 3, 2]]);
+}
+
+#[test]
+fn test_obj_out_of_range_vertex_index_is_rejected() {
+    let src = b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 7\n" as &[u8];
+    assert_rejects(parse_obj(src), "line 4: vertex index 7 is out of range");
+    let src = b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf -4 1 2\n" as &[u8];
+    assert_rejects(parse_obj(src), "line 4: vertex index -4 is out of range");
+}
+
+#[test]
+fn test_obj_out_of_range_normal_index_is_rejected() {
+    let src = b"v 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0 0 1\nf 1//1 2//2 3//1\n" as &[u8];
+    assert_rejects(parse_obj(src), "line 5: normal index 2 is out of range");
+}
+
+#[test]
+fn test_obj_polylines_are_read_into_lines() {
+    let src = b"v 0 0 0\nv 1 0 0\nv 0 1 0\nl 1 2 3\nl -1/1 -3\n" as &[u8];
+    let poly = parse_obj(src).expect("polylines are valid OBJ");
+    assert!(poly.polygons.is_empty());
+    assert_eq!(poly.lines, vec![vec![0u32, 1, 2], vec![2, 0]]);
+}
+
+#[test]
+fn test_obj_polylines_roundtrip_through_writer() {
+    let mut poly = VtkPolyData::default();
+    poly.points = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]];
+    poly.lines = vec![vec![0, 1, 2]];
+    let mut buf = Vec::new();
+    write_obj_to_writer(&mut buf, &poly).expect("write OBJ");
+    let back = parse_obj(buf.as_slice()).expect("read OBJ");
+    assert_eq!(back.lines, poly.lines);
 }

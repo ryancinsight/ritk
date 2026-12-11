@@ -102,8 +102,12 @@ fn manufactured_translation_is_recovered() -> Result<()> {
             }
         }
     }
-    let fixed = identity_image(fixed_values, shape)?;
-    let moving = identity_image(moving_values, shape)?;
+    // Use the file-axes direction (tensor axis 0 advances world Z), the
+    // convention under which the classical [z, y, x] pose's z slot is tensor
+    // axis 0. With the canonical tensor-order index map (#1192) an identity
+    // direction would put tensor axis 0 on world X instead.
+    let fixed = file_axes_image(fixed_values, shape)?;
+    let moving = file_axes_image(moving_values, shape)?;
     let centers = (4..=10)
         .flat_map(|z| (4..=10).flat_map(move |y| (4..=10).map(move |x| [z, y, x])))
         .map(|index| linear_index(index, shape))
@@ -152,4 +156,14 @@ fn weighted_scores_respect_the_similarity_range() -> Result<()> {
         assert!((0.0..=1.0).contains(&score), "score={score}");
     }
     Ok(())
+}
+
+fn file_axes_image(values: Vec<f32>, shape: [usize; 3]) -> Result<super::TestImage> {
+    super::image(
+        values,
+        shape,
+        ritk_spatial::Point::origin(),
+        ritk_spatial::Spacing::uniform(1.0),
+        ritk_image::file_axes_direction(),
+    )
 }

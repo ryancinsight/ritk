@@ -5,4 +5,4 @@
 
 pub mod in_bounds;
 
-pub use in_bounds::{compute_oob_mask, OutOfBoundsMode};
+pub use in_bounds::{compute_oob_mask, in_zero_pad_window, OutOfBoundsMode};

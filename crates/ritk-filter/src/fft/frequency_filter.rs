@@ -1,13 +1,19 @@
 //! Frequency-domain filters (ideal low-pass/high-pass, Butterworth).
 //!
-//! These filters operate by applying a real-valued mask in the frequency domain
-//! after a forward FFT + shift, then transforming back via inverse shift + IFFT.
+//! These filters operate by applying a real-valued mask to the forward FFT and
+//! transforming back with the inverse FFT.
 //!
 //! # Pipeline
 //!
 //! ```text
-//! input → ForwardFFT → FFTShift → mask → FFTShift⁻¹ → InverseFFT → output
+//! input → ForwardFFT → mask H(fftfreq radius) → InverseFFT → output
 //! ```
+//!
+//! The mask is evaluated directly in the unshifted FFT layout, on the
+//! `numpy.fft.fftfreq` frequency of each bin, so no shift / un-shift pair is
+//! needed. (A `floor(n/2)` roll is not its own inverse for odd `n`; reusing it
+//! as the un-shift moved the spectrum by one bin and destroyed the DC term of
+//! every odd-sized image, #1205.)
 //!
 //! # Filter transfer functions
 //!
@@ -23,16 +29,18 @@
 //!
 //! # Normalised frequency convention
 //!
-//! After FFT shift, the DC component is at the centre of the array.
-//! Frequencies are mapped to the range [−0.5, +0.5] in each axis,
-//! where ±0.5 corresponds to the Nyquist frequency.
+//! Bin `k` of an axis of length `n` has normalised frequency
+//! `fftfreq(k) = k/n` for `k ≤ (n−1)/2` and `(k−n)/n` otherwise, in
+//! `[−0.5, +0.5)`, where ±0.5 is the Nyquist frequency. In the centred layout
+//! of [`FrequencyResponse::compute_mask`] (numpy `fftshift`, as
+//! [`crate::fft::RealFftShiftFilter`]) the DC bin is at index `floor(n/2)`.
 //!
 //! # References
 //!
 //! - ITK \[`itk::FFTImageFilter`\] implementations for ideal / Butterworth
 //! - Gonzalez & Woods, *Digital Image Processing*, 4th ed., ch. 4
 
-use crate::fft::{FftShiftFilter, ForwardFftFilter, InverseFftFilter};
+use crate::fft::{ForwardFftFilter, InverseFftFilter};
 use anyhow::{bail, Result};
 use ritk_image::tensor::Backend;
 use ritk_image::Image;
@@ -64,11 +72,13 @@ pub trait FrequencyResponse: Default {
     /// Evaluate the transfer function `H(r)` at a given normalised radius.
     fn evaluate(radius: f64, cutoff: f64, order: usize) -> f32;
 
-    /// Generate a D-dimensional real-valued frequency mask.
+    /// Generate a D-dimensional real-valued frequency mask in the centred
+    /// (numpy `fftshift`) layout.
     ///
-    /// The mask has shape matching `spatial_dims`. After FFT shift, the DC
-    /// component is at the centre of the array; frequencies are mapped to
-    /// `[−0.5, +0.5]` per axis.
+    /// The mask has shape matching `spatial_dims`. The DC component is at
+    /// index `floor(n/2)` of every axis (the bin that holds DC after a numpy
+    /// `fftshift`, for odd as well as even `n`); index `k` has normalised
+    /// frequency `(k − floor(n/2))/n`.
     fn compute_mask<const D: usize>(
         spatial_dims: &[usize; D],
         cutoff: f64,
@@ -77,8 +87,8 @@ pub trait FrequencyResponse: Default {
         let n: usize = spatial_dims.iter().product();
         let mut mask = vec![0.0_f32; n];
 
-        // Centre coordinates in normalised frequency space.
-        let centers: [f64; D] = core::array::from_fn(|a| spatial_dims[a] as f64 / 2.0);
+        // DC index of the numpy-fftshift layout: floor(n/2).
+        let centers: [f64; D] = core::array::from_fn(|a| (spatial_dims[a] / 2) as f64);
 
         // Strides for row-major indexing into the mask buffer.
         let mut strides = [0usize; D];
@@ -101,6 +111,46 @@ pub trait FrequencyResponse: Default {
 
         mask
     }
+
+    /// Generate a D-dimensional real-valued frequency mask in the natural
+    /// (unshifted) FFT layout, with each bin evaluated at its
+    /// `numpy.fft.fftfreq` radius. Multiply this directly with an unshifted
+    /// spectrum.
+    fn compute_unshifted_mask<const D: usize>(
+        spatial_dims: &[usize; D],
+        cutoff: f64,
+        order: usize,
+    ) -> Vec<f32> {
+        let n: usize = spatial_dims.iter().product();
+        let mut mask = vec![0.0_f32; n];
+        let mut strides = [0usize; D];
+        strides[D - 1] = 1;
+        for i in (0..D - 1).rev() {
+            strides[i] = strides[i + 1] * spatial_dims[i + 1];
+        }
+        for (flat, mask_val) in mask.iter_mut().enumerate() {
+            let mut remaining = flat;
+            let mut radius_sq = 0.0_f64;
+            for a in 0..D {
+                let coord = remaining / strides[a];
+                remaining %= strides[a];
+                let f = fftfreq(coord, spatial_dims[a]);
+                radius_sq += f * f;
+            }
+            *mask_val = Self::evaluate(radius_sq.sqrt(), cutoff, order);
+        }
+        mask
+    }
+}
+
+/// `numpy.fft.fftfreq` for bin `k` of an axis of length `n` (unit sample spacing).
+fn fftfreq(k: usize, n: usize) -> f64 {
+    let signed = if k <= (n - 1) / 2 {
+        k as f64
+    } else {
+        k as f64 - n as f64
+    };
+    signed / n as f64
 }
 
 /// Ideal low-pass transfer function: H(r) = 1 if r ≤ c, else 0.
@@ -159,9 +209,9 @@ impl FrequencyResponse for ButterworthHighPass {
 
 /// Frequency-domain image filter.
 ///
-/// Applies a real-valued mask in the shifted frequency domain to a **real**
-/// input image. The full FFT round-trip (forward → shift → mask → unshift →
-/// inverse) is handled internally.
+/// Applies a real-valued mask in the frequency domain to a **real** input
+/// image. The full FFT round-trip (forward → mask → inverse) is handled
+/// internally, for odd and even image sizes alike.
 ///
 /// # Example
 ///
@@ -201,13 +251,12 @@ impl FrequencyDomainFilter {
         Self::validate_cutoff(cutoff)?;
         let spatial_dims = image.shape();
 
-        // Forward FFT → shift.
+        // Forward FFT (unshifted layout).
         let freq = ForwardFftFilter::new().apply(image)?;
-        let shifted = FftShiftFilter::new().apply(&freq)?;
-        let cw = shifted.shape()[D - 1];
+        let cw = freq.shape()[D - 1];
 
-        // Generate and apply mask.
-        let (vals, dims) = extract_vec(&shifted)?;
+        // Generate and apply the fftfreq-layout mask.
+        let (vals, dims) = extract_vec(&freq)?;
         let mask = Self::generate_mask_generic::<D>(&spatial_dims, kind, cutoff, order);
 
         // The mask is row-major over all D spatial dimensions.
@@ -231,11 +280,9 @@ impl FrequencyDomainFilter {
                 out.push(vals[idx + 1] * m); // Im
             }
         }
-        let masked = rebuild(out, dims, &shifted);
+        let masked = rebuild(out, dims, &freq);
 
-        // Unshift → inverse FFT.
-        let unshifted = FftShiftFilter::new().apply(&masked)?;
-        InverseFftFilter::new().apply(&unshifted)
+        InverseFftFilter::new().apply(&masked)
     }
 
     /// Coeus-native counterpart to the legacy application method.
@@ -254,9 +301,8 @@ impl FrequencyDomainFilter {
         Self::validate_cutoff(cutoff)?;
         let spatial_dims = image.shape();
         let freq = ForwardFftFilter::new().apply_native(image, backend)?;
-        let shifted = FftShiftFilter::new().apply_native(&freq, backend)?;
-        let cw = shifted.shape()[D - 1];
-        let (vals, dims) = ritk_tensor_ops::native::extract_image_vec(&shifted)?;
+        let cw = freq.shape()[D - 1];
+        let (vals, dims) = ritk_tensor_ops::native::extract_image_vec(&freq)?;
         let mask = Self::generate_mask_generic::<D>(&spatial_dims, kind, cutoff, order);
         let w = spatial_dims[D - 1];
         let outer_count: usize = spatial_dims[..D - 1].iter().product();
@@ -271,9 +317,8 @@ impl FrequencyDomainFilter {
                 out.push(vals[idx + 1] * m);
             }
         }
-        let masked = crate::native_support::rebuild_image(out, dims, &shifted, backend)?;
-        let unshifted = FftShiftFilter::new().apply_native(&masked, backend)?;
-        InverseFftFilter::new().apply_native(&unshifted, backend)
+        let masked = crate::native_support::rebuild_image(out, dims, &freq, backend)?;
+        InverseFftFilter::new().apply_native(&masked, backend)
     }
 
     // ── Private helpers ────────────────────────────────────────────────
@@ -297,16 +342,16 @@ impl FrequencyDomainFilter {
     ) -> Vec<f32> {
         match kind {
             FftFilterKind::IdealLowPass => {
-                IdealLowPass::compute_mask::<D>(spatial_dims, cutoff, order)
+                IdealLowPass::compute_unshifted_mask::<D>(spatial_dims, cutoff, order)
             }
             FftFilterKind::IdealHighPass => {
-                IdealHighPass::compute_mask::<D>(spatial_dims, cutoff, order)
+                IdealHighPass::compute_unshifted_mask::<D>(spatial_dims, cutoff, order)
             }
             FftFilterKind::ButterworthLowPass => {
-                ButterworthLowPass::compute_mask::<D>(spatial_dims, cutoff, order)
+                ButterworthLowPass::compute_unshifted_mask::<D>(spatial_dims, cutoff, order)
             }
             FftFilterKind::ButterworthHighPass => {
-                ButterworthHighPass::compute_mask::<D>(spatial_dims, cutoff, order)
+                ButterworthHighPass::compute_unshifted_mask::<D>(spatial_dims, cutoff, order)
             }
         }
     }

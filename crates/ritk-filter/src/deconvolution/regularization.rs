@@ -359,6 +359,20 @@ impl<const D: usize> DeconvolutionScratch<D> {
         }
     }
 
+    /// Crop offset of the back-projection along every axis.
+    ///
+    /// The forward operator is `y[x] = Σ_j f[x + ⌊K/2⌋ − j]·h[j]`. Convolving
+    /// with the reversed kernel `h[K−1−j]` and cropping at `c` gives
+    /// `Σ_m r[x + c − (K−1) + m]·h[m]`, while the exact adjoint is
+    /// `Σ_m r[x − ⌊K/2⌋ + m]·h[m]`, so `c = K − 1 − ⌊K/2⌋`. That equals the
+    /// forward offset `⌊K/2⌋` only for odd `K`; reusing it for an even kernel
+    /// extent shifts the back-projection by one voxel and breaks the
+    /// Richardson-Lucy / Landweber iterations (#1210).
+    #[inline]
+    fn backward_crop_offset(&self) -> [usize; D] {
+        std::array::from_fn(|d| self.ker_dims[d] - 1 - self.ker_dims[d] / 2)
+    }
+
     /// Perform FFT-based convolution of `self.residual` with the reversed kernel.
     ///
     /// Writes the result directly into `self.correction` with zero allocations.
@@ -380,9 +394,10 @@ impl<const D: usize> DeconvolutionScratch<D> {
         run_fft::<D, InverseFft>(&mut self.img_pad, &self.pad_dims);
 
         let scale = 1.0_f32 / self.pad_n as f32;
+        let crop = self.backward_crop_offset();
         for (flat, r) in self.correction.iter_mut().enumerate() {
             let coords = decode_coords::<D>(flat, &self.img_dims);
-            let pcoords: [usize; D] = std::array::from_fn(|d| coords[d] + self.ker_dims[d] / 2);
+            let pcoords: [usize; D] = std::array::from_fn(|d| coords[d] + crop[d]);
             let pflat = encode_flat::<D>(&pcoords, &self.pad_dims);
             *r = self.img_pad[pflat].re * scale;
         }
@@ -409,9 +424,10 @@ impl<const D: usize> DeconvolutionScratch<D> {
         run_fft::<D, InverseFft>(&mut self.img_pad, &self.pad_dims);
 
         let scale = 1.0_f32 / self.pad_n as f32;
+        let crop = self.backward_crop_offset();
         for (flat, r) in self.correction.iter_mut().enumerate() {
             let coords = decode_coords::<D>(flat, &self.img_dims);
-            let pcoords: [usize; D] = std::array::from_fn(|d| coords[d] + self.ker_dims[d] / 2);
+            let pcoords: [usize; D] = std::array::from_fn(|d| coords[d] + crop[d]);
             let pflat = encode_flat::<D>(&pcoords, &self.pad_dims);
             *r = self.img_pad[pflat].re * scale;
         }

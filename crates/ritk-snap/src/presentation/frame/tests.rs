@@ -13,7 +13,7 @@ fn test_volume() -> LoadedVolume {
         origin: [0.0, 0.0, 0.0],
         direction: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
         metadata: None,
-        has_acquired_slice_index: false,
+        acquired_planes: crate::AcquiredPlanes::Unqualified,
         source: None,
         modality: Some(ArrayString::from("CT").expect("bounded modality")),
         patient_name: None,
@@ -72,6 +72,45 @@ fn frame_uses_ritk_slice_display_semantics() {
     assert_eq!(frame.height(), 1);
     assert_eq!(frame.rgba(), &[0, 0, 0, 255, 255, 255, 255, 255]);
     assert_eq!(frame.display_spacing().values(), [1.0, 1.0]);
+}
+
+#[test]
+fn slice_frame_uses_corrected_scientific_palettes() {
+    let volume = LoadedVolume {
+        data: Arc::new(vec![0.0, 128.0, 255.0]),
+        shape: [1, 1, 3],
+        ..test_volume()
+    };
+    // This DICOM window maps each input to the matching byte. At 128/255,
+    // the reference knots are Matplotlib rows 128 and 136 with weight 16/255.
+    let window = WindowLevel::new(128.0, 256.0);
+    for (map, expected) in [
+        (
+            NamedColorMap::Plasma,
+            [[13, 8, 135, 255], [204, 72, 119, 255], [240, 249, 33, 255]],
+        ),
+        (
+            NamedColorMap::Viridis,
+            [[68, 1, 84, 255], [32, 145, 140, 255], [253, 231, 37, 255]],
+        ),
+        (
+            NamedColorMap::Inferno,
+            [[0, 0, 4, 255], [188, 55, 84, 255], [252, 255, 164, 255]],
+        ),
+        (
+            NamedColorMap::Magma,
+            [[0, 0, 4, 255], [183, 55, 121, 255], [252, 253, 191, 255]],
+        ),
+        (
+            NamedColorMap::Turbo,
+            [[48, 18, 59, 255], [165, 252, 59, 255], [122, 4, 3, 255]],
+        ),
+    ] {
+        let frame = PresentationFrame::from_slice(&volume, 0, 0, window, map)
+            .expect("rendered palette frame");
+        assert_eq!([frame.width(), frame.height()], [3, 1]);
+        assert_eq!(frame.rgba(), expected.as_flattened(), "{}", map.label());
+    }
 }
 
 #[test]

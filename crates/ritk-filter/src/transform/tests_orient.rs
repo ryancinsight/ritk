@@ -247,3 +247,55 @@ fn a_direction_whose_axes_collide_is_refused() {
         "input direction is not axis-aligned; cannot DICOM-orient"
     );
 }
+
+/// World point of every voxel, keyed by its (distinct) value.
+fn points_by_value(image: &Image<f32, B, 3>) -> Vec<[f64; 3]> {
+    let [nz, ny, nx] = image.shape();
+    let (values, _) = extract_vec_infallible(image);
+    let mut points = vec![[f64::NAN; 3]; values.len()];
+    let mut flat = 0;
+    for z in 0..nz {
+        for y in 0..ny {
+            for x in 0..nx {
+                let index = [z, y, x].map(|i| i as f64);
+                let point = image.continuous_index_to_physical_point(&Point::new(index));
+                points[values[flat] as usize] = point.to_array();
+                flat += 1;
+            }
+        }
+    }
+    points
+}
+
+/// Regression for #1201: an oblique input (10° in-plane tilt) is relabeled,
+/// not rotated. ITK builds the output from PermuteAxes + Flip, so the output
+/// direction is `D_in · P · F` and every voxel keeps its world point; the
+/// code only chooses the permutation and flips.
+#[test]
+fn oblique_inputs_keep_world_points_and_obliquity() {
+    let (s, c) = 10f64.to_radians().sin_cos();
+    let direction = Direction::from_rows([[0.0, -s, c], [0.0, c, s], [1.0, 0.0, 0.0]]);
+    let image = with_direction(direction);
+    let expected = points_by_value(&image);
+    for code in ["LPS", "RAI", "SPL", "PIR", "RPI"] {
+        let out = orient(code, &image).expect("a 10-degree oblique input orients");
+        for (value, (got, want)) in points_by_value(&out).iter().zip(&expected).enumerate() {
+            for axis in 0..3 {
+                assert!(
+                    (got[axis] - want[axis]).abs() < 1e-9,
+                    "{code}: voxel {value} moved from {want:?} to {got:?}"
+                );
+            }
+        }
+        // Each output column is a signed input column, so the obliquity is kept.
+        for o in 0..3 {
+            let column = [0, 1, 2].map(|row| out.direction()[(row, o)]);
+            let matches_input = (0..3).any(|a| {
+                [1.0, -1.0].iter().any(|sign| {
+                    (0..3).all(|row| (column[row] - sign * direction[(row, a)]).abs() < 1e-15)
+                })
+            });
+            assert!(matches_input, "{code}: output column {o} = {column:?}");
+        }
+    }
+}

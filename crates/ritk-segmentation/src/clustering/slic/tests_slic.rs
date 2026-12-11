@@ -530,3 +530,35 @@ fn standard_slic_extreme_compactness_produces_finite_exact_labels() {
         &[0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 3.0, 3.0, 2.0, 2.0, 3.0, 3.0]
     );
 }
+
+/// Regression for #1194: the seed grid never exceeds K points and still
+/// spans every axis (no raster-order truncation of trailing planes).
+#[test]
+fn fit_steps_keeps_seeds_within_k_and_covering_the_volume() {
+    let shape = [64usize, 64, 64];
+    let k = 100usize;
+    // Floor steps give a 5×5×5 = 125-point grid for 64³ and K = 100.
+    let steps = grid::fit_steps(&shape, &[13, 13, 13], k);
+    let counts: Vec<usize> = shape
+        .iter()
+        .zip(&steps)
+        .map(|(&extent, &step)| (step / 2..extent).step_by(step).count())
+        .collect();
+    let total: usize = counts.iter().product();
+    assert!(total <= k, "grid {counts:?} has {total} > {k} points");
+    for (axis, (&extent, &step)) in shape.iter().zip(&steps).enumerate() {
+        let last = step / 2 + (counts[axis] - 1) * step;
+        assert!(
+            extent - 1 - last < step,
+            "axis {axis}: last seed at {last} leaves a gap ≥ one step ({step}) to the edge {extent}"
+        );
+    }
+    // 2-D: 110×100 with K = 100 gives 11×10 floor-step points.
+    let steps_2d = grid::fit_steps(&[110, 100], &[11, 10], 100);
+    let total_2d: usize = [110usize, 100]
+        .iter()
+        .zip(&steps_2d)
+        .map(|(&extent, &step)| (step / 2..extent).step_by(step).count())
+        .product();
+    assert!(total_2d <= 100);
+}

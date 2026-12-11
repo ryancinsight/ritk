@@ -3512,16 +3512,16 @@ checksum = "791930b43c0d5973160d90a8f3894509f2b273430f5c5c73b668636d0287c5c0"
 [[package]]
 name = "iris-viz"
 version = "0.1.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da27a501d3867d51bd062c239002d39f5fdb5f43b6840b1dae88cebfdfecebe1"
-dependencies = [
- "serde",
-]
+source = "git+https://github.com/ryancinsight/iris#6ac18225deb0af1631fa1a5f76cc360b5a6c6b6b"
 
 [[package]]
 name = "iris-viz"
-version = "0.1.4"
-source = "git+https://github.com/ryancinsight/iris#6ac18225deb0af1631fa1a5f76cc360b5a6c6b6b"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "713e7e9d962e176560c82bc28c3f9f4f705ffeb4bac3c0817693ab1af80a1db6"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "is-terminal"
@@ -4143,7 +4143,7 @@ name = "metis-frontend"
 version = "0.5.0"
 source = "git+https://github.com/ryancinsight/metis.git#b7e899ad07a470ad0e06f14b1c0e0caf7ff9798e"
 dependencies = [
- "iris-viz 0.1.4 (git+https://github.com/ryancinsight/iris)",
+ "iris-viz 0.1.4",
  "metis-core",
  "metis-ipc",
  "metis-platform",
@@ -4185,7 +4185,7 @@ dependencies = [
  "consus-raster",
  "eunomia",
  "flate2",
- "iris-viz 0.1.4 (git+https://github.com/ryancinsight/iris)",
+ "iris-viz 0.1.4",
  "metis-core",
  "metis-platform",
  "png",
@@ -7035,7 +7035,7 @@ dependencies = [
  "getrandom 0.2.17",
  "getrandom 0.3.4",
  "image",
- "iris-viz 0.1.4 (registry+https://github.com/rust-lang/crates.io-index)",
+ "iris-viz 0.2.0",
  "js-sys",
  "leto",
  "metis-core",
@@ -7203,12 +7203,14 @@ name = "ritk-vtk"
 version = "0.5.0"
 dependencies = [
  "anyhow",
+ "base64",
  "coeus-core",
  "consus-core",
  "consus-io",
  "criterion",
+ "flate2",
  "gaia-mesh",
- "iris-viz 0.1.4 (registry+https://github.com/rust-lang/crates.io-index)",
+ "iris-viz 0.2.0",
  "ritk-core",
  "ritk-image",
  "ritk-spatial",

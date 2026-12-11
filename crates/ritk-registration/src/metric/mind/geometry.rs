@@ -50,7 +50,10 @@ impl CartesianGeometry {
             origin[metadata_axis] = f32::from_f64(origin_value);
             let spacing = image.spacing()[metadata_axis];
             validate_geometry_value(role, "spacing", metadata_axis, spacing, true)?;
-            let data_axis = 2 - metadata_axis;
+            // ritk-image keeps spacing and direction columns in tensor-axis
+            // order (`point = origin + D·(index ⊙ spacing)` with an axis-major
+            // index), so metadata axis `m` is data axis `m` (#1192).
+            let data_axis = metadata_axis;
             for world_axis in 0..3 {
                 let direction = image.direction()[(world_axis, metadata_axis)];
                 validate_geometry_value(

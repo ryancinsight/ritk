@@ -115,3 +115,47 @@ fn test_invalid_spacing_display() {
         "spacing component [2] must be positive, got -1.5"
     );
 }
+
+fn deserialize_spacing(components: Vec<f64>) -> Result<Spacing3, serde::de::value::Error> {
+    use serde::de::value::SeqDeserializer;
+    use serde::Deserialize;
+    Spacing3::deserialize(SeqDeserializer::<_, serde::de::value::Error>::new(
+        components.into_iter(),
+    ))
+}
+
+/// Regression for #1170: the derived newtype `Deserialize` only checked the
+/// component count, so a zero, negative or NaN spacing deserialized fine.
+#[test]
+fn test_spacing_deserialize_rejects_invalid_components() {
+    for bad in [
+        vec![0.0, 1.0, 1.0],
+        vec![1.0, -2.0, 1.0],
+        vec![1.0, 1.0, f64::NAN],
+        vec![f64::INFINITY, 1.0, 1.0],
+    ] {
+        let err = deserialize_spacing(bad.clone()).expect_err("invalid spacing must be rejected");
+        assert!(
+            err.to_string().contains("must be positive"),
+            "{bad:?}: unexpected error {err}"
+        );
+    }
+    assert!(
+        deserialize_spacing(vec![1.0, 2.0]).is_err(),
+        "length is still checked"
+    );
+    let ok = deserialize_spacing(vec![0.5, 1.25, 2.0]).unwrap();
+    assert_eq!(ok.to_array(), [0.5, 1.25, 2.0]);
+}
+
+#[test]
+fn test_spacing_try_set_validates_and_leaves_value_on_error() {
+    let mut s = Spacing3::uniform(1.0);
+    s.try_set(1, 2.5).unwrap();
+    assert_eq!(s.to_array(), [1.0, 2.5, 1.0]);
+    for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        let err = s.try_set(2, bad).unwrap_err();
+        assert_eq!(err.index, 2);
+    }
+    assert_eq!(s.to_array(), [1.0, 2.5, 1.0]);
+}

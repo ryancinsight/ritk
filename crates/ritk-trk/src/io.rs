@@ -7,8 +7,8 @@ use gaia::Polyline;
 use leto::geometry::Point3;
 
 use crate::parse::{
-    apply_affine, encode_header, invert_affine, parse_header, read_exact, MAX_TRK_FIELD_COUNT,
-    TRK_HEADER_SIZE, TRK_MAGIC,
+    encode_header, invert_affine, parse_header, read_exact, MAX_TRK_FIELD_COUNT, TRK_HEADER_SIZE,
+    TRK_MAGIC,
 };
 use crate::{TrkError, TrkTractogram};
 
@@ -39,6 +39,8 @@ impl TrkTractogram {
                 value: header.hdr_size,
             });
         }
+
+        let voxel_size = checked_voxel_size(&header)?;
 
         let n_count = header.n_count;
         if n_count < 0 {
@@ -122,7 +124,7 @@ impl TrkTractogram {
                         point_index: p,
                     });
                 }
-                let (px, py, pz) = apply_affine(&header.vox_to_ras, x, y, z);
+                let (px, py, pz) = voxmm_to_ras(&header.vox_to_ras, voxel_size, [x, y, z]);
                 points.push(Point3::new(px, py, pz));
             }
 
@@ -147,9 +149,10 @@ impl TrkTractogram {
 
     /// Write a tractogram to a `.trk` file.
     ///
-    /// Streamlines are expected in physical RAS+mm coordinates. The inverse
-    /// of the header affine is applied so that the on-disk representation
-    /// uses voxel-index coordinates.
+    /// Streamlines are expected in physical RAS+mm coordinates. Each point is
+    /// stored in TrackVis *voxmm* coordinates, `(index + 0.5) * voxel_size`,
+    /// where `index = inverse(vox_to_ras) * ras` is the continuous voxel index
+    /// — the convention TrackVis, nibabel, DIPY and MRtrix read.
     ///
     /// # Errors
     ///
@@ -169,6 +172,8 @@ impl TrkTractogram {
                 count: self.header.n_properties,
             });
         }
+
+        let voxel_size = checked_voxel_size(&self.header)?;
 
         let header_buf = encode_header(&self.header);
         writer
@@ -190,11 +195,10 @@ impl TrkTractogram {
 
             let mut buf: Vec<f32> = Vec::with_capacity(pts.len() * stride);
             for (point_index, point) in pts.iter().enumerate() {
-                let (vx, vy, vz) =
-                    apply_affine(&inv, point.x as f32, point.y as f32, point.z as f32);
-                buf.push(vx as f32);
-                buf.push(vy as f32);
-                buf.push(vz as f32);
+                let [vx, vy, vz] = ras_to_voxmm(&inv, voxel_size, [point.x, point.y, point.z]);
+                buf.push(vx);
+                buf.push(vy);
+                buf.push(vz);
 
                 if n_scalars > 0 {
                     let base = point_index * n_scalars;
@@ -211,6 +215,49 @@ impl TrkTractogram {
 
         Ok(())
     }
+}
+
+/// The header voxel size as `f64`, rejecting a component that cannot scale
+/// voxmm coordinates (zero or non-finite).
+fn checked_voxel_size(header: &crate::TrkHeader) -> Result<[f64; 3], TrkError> {
+    let size = header.voxel_size.map(f64::from);
+    if size.iter().any(|v| !v.is_finite() || *v == 0.0) {
+        return Err(TrkError::InvalidVoxelSize {
+            voxel_size: header.voxel_size,
+        });
+    }
+    Ok(size)
+}
+
+/// Map a stored TrackVis voxmm point to RAS+mm.
+///
+/// TrackVis measures points in millimetres from the corner of the voxel grid,
+/// so the centre of voxel `i` sits at `(i + 0.5) * voxel_size`. The header
+/// affine maps voxel *indices* (centres) to RAS, so the point is converted to
+/// an index first: `ras = vox_to_ras * (voxmm / voxel_size - 0.5)`, the
+/// composition nibabel's `get_affine_trackvis_to_rasmm` builds.
+fn voxmm_to_ras(affine: &[[f32; 4]; 4], voxel_size: [f64; 3], voxmm: [f32; 3]) -> (f64, f64, f64) {
+    let index: [f64; 3] = std::array::from_fn(|a| f64::from(voxmm[a]) / voxel_size[a] - 0.5);
+    let row = |r: usize| {
+        f64::from(affine[r][0]) * index[0]
+            + f64::from(affine[r][1]) * index[1]
+            + f64::from(affine[r][2]) * index[2]
+            + f64::from(affine[r][3])
+    };
+    (row(0), row(1), row(2))
+}
+
+/// Map a RAS+mm point to stored TrackVis voxmm, the inverse of
+/// [`voxmm_to_ras`]: `voxmm = (inverse(vox_to_ras) * ras + 0.5) * voxel_size`.
+fn ras_to_voxmm(inverse: &[[f32; 4]; 4], voxel_size: [f64; 3], ras: [f64; 3]) -> [f32; 3] {
+    std::array::from_fn(|r| {
+        let index = f64::from(inverse[r][0]) * ras[0]
+            + f64::from(inverse[r][1]) * ras[1]
+            + f64::from(inverse[r][2]) * ras[2]
+            + f64::from(inverse[r][3]);
+        // The on-disk format stores f32 coordinates.
+        ((index + 0.5) * voxel_size[r]) as f32
+    })
 }
 
 /// Read `count` little-endian `f32` values from `reader` into `out`.

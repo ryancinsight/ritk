@@ -55,7 +55,7 @@ pub(super) fn volume_from_image_no_meta(
         origin,
         direction,
         metadata: None,
-        has_acquired_slice_index: false,
+        acquired_planes: crate::AcquiredPlanes::Unqualified,
         source: Some(source_path),
         modality: None,
         patient_name: None,

@@ -5,6 +5,14 @@
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum TrkError {
+    /// A header voxel size is zero or non-finite, so stored voxmm
+    /// coordinates cannot be converted to voxel indices.
+    #[error("invalid .trk voxel size {voxel_size:?}; every component must be finite and non-zero")]
+    InvalidVoxelSize {
+        /// The header voxel size.
+        voxel_size: [f32; 3],
+    },
+
     /// Input exhausted before the expected number of bytes was read.
     #[error("unexpected end of file at byte offset {offset}")]
     UnexpectedEof {

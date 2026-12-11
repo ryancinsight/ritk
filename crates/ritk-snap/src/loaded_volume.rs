@@ -5,6 +5,21 @@ use ritk_spatial::Vector;
 pub(crate) const READER_ORIENTATION_DIRECTION_TOLERANCE: f64 = 1e-3;
 pub(crate) const READER_NONUNIFORM_SPACING_THRESHOLD: f64 = 0.01;
 
+/// How the depth (axis-0) planes of a [`LoadedVolume`] relate to the retained
+/// DICOM source metadata. Reformatted planes on axes 1 and 2 never qualify.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AcquiredPlanes {
+    /// No qualified source association: reformats, resampled or interpolated
+    /// grids, and images without DICOM source instances.
+    #[default]
+    Unqualified,
+    /// Plane `k` is retained source instance `k`, one instance per plane.
+    SourceInstances,
+    /// Every plane is an acquired frame of the single retained object, whose
+    /// object-level attributes apply to each frame.
+    ObjectFrames,
+}
+
 /// Type-erased loaded volume for viewer use (avoids propagating `<B: Backend>` through UI).
 ///
 /// Data is stored in row-major `[depth, rows, cols, channels]` order with
@@ -26,9 +41,8 @@ pub struct LoadedVolume {
     pub direction: [f64; 9],
     /// Optional DICOM metadata.
     pub metadata: Option<Box<ritk_io::DicomReadMetadata>>,
-    /// Scalar acquisition planes retain one-to-one source-instance order.
-    /// False for reformats, resampled grids, and unsupported multiframe VOI.
-    pub has_acquired_slice_index: bool,
+    /// How axis-0 planes map to the retained source metadata.
+    pub acquired_planes: AcquiredPlanes,
     /// Source path.
     pub source: Option<std::path::PathBuf>,
     /// DICOM modality string (CS VR, max 16 chars).

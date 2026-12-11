@@ -22,7 +22,10 @@
 /// # RFC 2046 semantics
 ///
 /// Each part's body is the bytes between the double-CRLF header separator and the
-/// start of the next `--<boundary>` delimiter, with trailing CRLF stripped.
+/// start of the next `--<boundary>` delimiter. Per RFC 2046 §5.1.1 exactly one
+/// line break (`\r\n`, or a lone `\n` for lenient servers) immediately preceding
+/// the delimiter belongs to the delimiter and is removed; any other trailing
+/// `\r`/`\n` bytes are part of the (possibly binary) body and are preserved.
 pub(crate) fn split_multipart<'a>(body: &'a [u8], boundary: &[u8]) -> Vec<(&'a [u8], &'a [u8])> {
     // Build the `--<boundary>` delimiter.
     let mut delim: Vec<u8> = Vec::with_capacity(2 + boundary.len());
@@ -46,8 +49,8 @@ pub(crate) fn split_multipart<'a>(body: &'a [u8], boundary: &[u8]) -> Vec<(&'a [
         }
         // Split headers and body at the first blank line (\r\n\r\n or \n\n).
         let (hdr, body_raw) = split_at_double_crlf(seg);
-        // Strip trailing CRLF from the part body (it belongs to the next delimiter line).
-        let body_trimmed = trim_trailing_crlf(body_raw);
+        // Strip the single line break that belongs to the next delimiter line.
+        let body_trimmed = strip_delimiter_line_break(body_raw);
         parts.push((hdr, body_trimmed));
     }
     parts
@@ -69,11 +72,28 @@ pub(crate) fn split_at_double_crlf(data: &[u8]) -> (&[u8], &[u8]) {
 
 /// Extract the `name` attribute value from a Content-Disposition header byte slice.
 ///
-/// Matches `name="<value>"` (quoted) and `name=<value>` (unquoted), case-insensitive.
-/// Returns `None` if the attribute is absent or the bytes are not valid UTF-8.
+/// Matches `name="<value>"` (quoted) and `name=<value>` (unquoted). The parameter
+/// name is matched case-insensitively and must be a whole parameter (preceded by
+/// `;`, `:` or whitespace), so `filename=` is never mistaken for `name=`. The
+/// value's case is preserved. Returns `None` if the attribute is absent or the
+/// bytes are not valid UTF-8.
 pub(crate) fn extract_part_name(headers: &[u8]) -> Option<String> {
-    let h = std::str::from_utf8(headers).ok()?.to_ascii_lowercase();
-    let name_pos = h.find("name=")?;
+    let h = std::str::from_utf8(headers).ok()?;
+    let lower = h.to_ascii_lowercase();
+    let mut search_from = 0usize;
+    let name_pos = loop {
+        let rel = lower[search_from..].find("name=")?;
+        let pos = search_from + rel;
+        let preceded_ok = pos == 0
+            || matches!(
+                lower.as_bytes()[pos - 1],
+                b';' | b':' | b' ' | b'\t' | b'\r' | b'\n'
+            );
+        if preceded_ok {
+            break pos;
+        }
+        search_from = pos + 5;
+    };
     let rest = &h[name_pos + 5..];
     if let Some(stripped) = rest.strip_prefix('"') {
         let end = stripped.find('"')?;
@@ -130,13 +150,16 @@ fn strip_leading_crlf(data: &[u8]) -> &[u8] {
     }
 }
 
-/// Remove all trailing `\r` and `\n` bytes from `data`.
-fn trim_trailing_crlf(data: &[u8]) -> &[u8] {
-    let mut end = data.len();
-    while end > 0 && matches!(data[end - 1], b'\r' | b'\n') {
-        end -= 1;
+/// Remove the single trailing `\r\n` (or lone `\n`) that precedes the next
+/// delimiter (RFC 2046 §5.1.1). Only one line break is removed.
+fn strip_delimiter_line_break(data: &[u8]) -> &[u8] {
+    if data.ends_with(b"\r\n") {
+        &data[..data.len() - 2]
+    } else if data.ends_with(b"\n") {
+        &data[..data.len() - 1]
+    } else {
+        data
     }
-    &data[..end]
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -217,6 +240,36 @@ mod tests {
         let (h1, b1) = parts[1];
         assert_eq!(extract_part_name(h1).as_deref(), Some("params"));
         assert_eq!(b1, params_data);
+    }
+
+    /// Regression for #1244: a binary body whose last bytes are CR/LF (e.g. a
+    /// gzip ISIZE high byte of 0x0A) must not be truncated.
+    #[test]
+    fn split_multipart_preserves_trailing_crlf_bytes_in_body() {
+        let label_data: &[u8] = b"\x1f\x8b\x08payload\x60\x01\x00\x0a";
+        let raw_data: &[u8] = b"voxels\r\n\r";
+        let boundary = "XyZb0und";
+        let body = build_multipart(
+            boundary,
+            &[
+                ("label", "application/octet-stream", label_data),
+                ("raw", "application/octet-stream", raw_data),
+            ],
+        );
+        let parts = split_multipart(&body, boundary.as_bytes());
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[0].1, label_data);
+        assert_eq!(parts[1].1, raw_data);
+    }
+
+    /// Regression for #1244: `name=` must not match inside `filename=`, and the
+    /// value's case is preserved.
+    #[test]
+    fn extract_part_name_ignores_filename_and_keeps_case() {
+        let hdr = b"Content-Disposition: form-data; filename=\"label.nii.gz\"; name=\"Label\"";
+        assert_eq!(extract_part_name(hdr).as_deref(), Some("Label"));
+        let only_filename = b"Content-Disposition: form-data; filename=\"x.nii\"";
+        assert_eq!(extract_part_name(only_filename), None);
     }
 
     #[test]

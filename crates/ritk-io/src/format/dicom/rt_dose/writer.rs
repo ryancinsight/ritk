@@ -9,7 +9,7 @@ use ritk_dicom::dataset::Value;
 use ritk_dicom::dataset::{DataElement, PrimitiveValue, VR};
 use std::path::Path;
 
-use super::types::{RtDoseGrid, RT_DOSE_SOP_CLASS_UID};
+use super::types::{RtDoseGrid, RtDoseType, RT_DOSE_SOP_CLASS_UID};
 use crate::format::dicom::rt_plan::RT_PLAN_SOP_CLASS_UID;
 use crate::format::dicom::transfer_syntax::EXPLICIT_VR_LE;
 use crate::format::dicom::writer::decimal_string::{
@@ -29,11 +29,15 @@ use eunomia::convert::IntegerTarget;
 /// For every voxel index `k`:
 ///   `dose_gy[k] = f64::from(raw[k]) * dose_grid_scaling`
 ///
-/// Encoding rounds `dose_gy[k] / dose_grid_scaling` to an unsigned 32-bit sample.
-/// Negative, non-finite, and out-of-range values are rejected. The half-step
-/// quantization bound applies in exact arithmetic; floating-point division and
-/// decimal-string scaling serialization add their respective rounding errors.
-/// BitsAllocated/BitsStored/HighBit/PixelRepresentation are 32/32/31/0.
+/// Encoding rounds `dose_gy[k] / dose_grid_scaling` to a 32-bit sample:
+/// unsigned for PHYSICAL/EFFECTIVE dose and two's complement for ERROR dose
+/// (PS3.3 C.8.8.3.4). Non-finite and out-of-range values, and negative values
+/// of an unsigned type, are rejected. The half-step quantization bound applies
+/// in exact arithmetic; floating-point division and decimal-string scaling
+/// serialization add their respective rounding errors.
+/// BitsAllocated/BitsStored/HighBit are 32/32/31; PixelRepresentation is 1 for
+/// ERROR and 0 otherwise. Dose Units (3004,0002) is `GY` and the summation
+/// type is written to Dose Summation Type (3004,000A).
 ///
 /// # Errors
 /// - `grid.dose_gy.len() != grid.n_frames * grid.rows * grid.cols`
@@ -79,16 +83,26 @@ pub fn write_rt_dose<P: AsRef<Path>>(path: P, grid: &RtDoseGrid) -> Result<()> {
                 .ok_or(DicomWriteError::PixelCountOverflow)?,
         )
         .map_err(|_| DicomWriteError::PixelAllocationFailed)?;
+    // PS3.3 C.8.8.3.4: ERROR dose is two's complement, every other type unsigned.
+    let signed = grid.dose_type == RtDoseType::Error;
+    let (min, max) = if signed {
+        (f64::from(i32::MIN), f64::from(i32::MAX))
+    } else {
+        (0.0, f64::from(u32::MAX))
+    };
     for (index, &v) in grid.dose_gy.iter().enumerate() {
         if !v.is_finite() {
             return Err(DicomWriteError::NonFinitePixel { index }.into());
         }
         let encoded = (v / grid.dose_grid_scaling).round();
-        if v < 0.0 || !encoded.is_finite() || !(0.0..=f64::from(u32::MAX)).contains(&encoded) {
+        if (!signed && v < 0.0) || !encoded.is_finite() || !(min..=max).contains(&encoded) {
             return Err(DicomWriteError::EncodedPixelOutOfRange { index }.into());
         }
-        let raw = u32::from_truncated(encoded);
-        pixel_bytes.extend_from_slice(&raw.to_le_bytes());
+        if signed {
+            pixel_bytes.extend_from_slice(&i32::from_truncated(encoded).to_le_bytes());
+        } else {
+            pixel_bytes.extend_from_slice(&u32::from_truncated(encoded).to_le_bytes());
+        }
     }
 
     let mut obj = Dataset::new();
@@ -118,8 +132,13 @@ pub fn write_rt_dose<P: AsRef<Path>>(path: P, grid: &RtDoseGrid) -> Result<()> {
         dimensions.columns_attribute,
     );
     emit_pixel_format_tags::<u32>(&mut obj);
+    if signed {
+        obj.put_value(DicomTag::new(0x0028, 0x0103), VR::US, 1u16);
+    }
+    // Dose Units (3004,0002); `dose_gy` is absolute dose in Gy.
+    obj.put_value(DicomTag::new(0x3004, 0x0002), VR::CS, "GY");
     obj.put_value(
-        DicomTag::new(0x3004, 0x0002),
+        DicomTag::new(0x3004, 0x000A),
         VR::CS,
         grid.dose_summation_type.as_dicom_str(),
     );

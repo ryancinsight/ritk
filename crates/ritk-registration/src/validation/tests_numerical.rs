@@ -40,6 +40,51 @@ fn validate_tensor_skipped_when_checks_disabled() {
     );
 }
 
+/// Regression for #1209: a NaN must fail the default (enabled) check even
+/// though `f32::min`/`f32::max` drop it from the bounds fold.
+#[test]
+fn validate_tensor_rejects_nan_with_default_config() {
+    let config = ValidationConfig::default();
+    for vals in [vec![0.5, f32::NAN, 2.0], vec![f32::NAN; 4]] {
+        assert!(
+            validate_tensor(&make_tensor_1d(vals.clone()), &config).is_err(),
+            "{vals:?} must fail the NaN/Inf check"
+        );
+    }
+}
+
+/// Regression for #1209: the NaN/Inf check must not depend on the value bounds.
+#[test]
+fn validate_tensor_rejects_non_finite_without_value_bounds() {
+    let config = ValidationConfig {
+        min_value: None,
+        max_value: None,
+        ..ValidationConfig::default()
+    };
+    for bad in [f32::INFINITY, f32::NEG_INFINITY, f32::NAN] {
+        assert!(validate_tensor(&make_tensor_1d(vec![1.0, bad]), &config).is_err());
+    }
+    assert!(validate_tensor(&make_tensor_1d(vec![1.0, 3e9]), &config).is_ok());
+}
+
+#[test]
+fn validate_tensor_applies_each_bound_independently() {
+    let upper_only = ValidationConfig {
+        min_value: None,
+        max_value: Some(10.0),
+        ..ValidationConfig::default()
+    };
+    assert!(validate_tensor(&make_tensor_1d(vec![-1e9, 5.0]), &upper_only).is_ok());
+    assert!(validate_tensor(&make_tensor_1d(vec![11.0]), &upper_only).is_err());
+    let config = ValidationConfig {
+        min_value: Some(0.0),
+        max_value: None,
+        ..ValidationConfig::default()
+    };
+    assert!(validate_tensor(&make_tensor_1d(vec![-0.5]), &config).is_err());
+    assert!(validate_tensor(&make_tensor_1d(vec![1e9]), &config).is_ok());
+}
+
 // ── validate_learning_rate ─────────────────────────────────────────────
 
 #[test]

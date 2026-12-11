@@ -96,10 +96,11 @@ fn a_path_without_an_extension_is_rejected() {
     );
 }
 
-/// Streamlines written as `.tck` must come back as the same polylines, since
-/// every endpoint lookup depends on their coordinates surviving the round trip.
+/// Streamlines written as `.tck` must come back as the same polylines, moved
+/// from the file's world RAS into RITK's LPS frame (x and y negated), since
+/// every endpoint lookup is made against an LPS parcellation.
 #[test]
-fn tck_streamlines_round_trip_through_the_reader() {
+fn tck_streamlines_come_back_in_the_lps_frame() {
     let directory = tempfile::tempdir().expect("temp dir");
     let path = directory.path().join("tracks.tck");
 
@@ -122,8 +123,8 @@ fn tck_streamlines_round_trip_through_the_reader() {
         assert_eq!(left.len(), right.len(), "streamline {index}");
         for (point, expected) in left.points().iter().zip(right.points()) {
             assert!(
-                (point.x - expected.x).abs() < 1.0e-4
-                    && (point.y - expected.y).abs() < 1.0e-4
+                (point.x + expected.x).abs() < 1.0e-4
+                    && (point.y + expected.y).abs() < 1.0e-4
                     && (point.z - expected.z).abs() < 1.0e-4,
                 "streamline {index}: {point:?} vs {expected:?}"
             );

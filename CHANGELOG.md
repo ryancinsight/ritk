@@ -23,6 +23,8 @@
 
 ### Fixed
 
+- [patch] Open single-object multi-frame images (US and XA cine, multi-frame Secondary Capture, NM) at the Window Center/Width the object declares, and restore it on any acquired frame with Default file window (key 0) (#1361).
+
 - [patch] Keep all four anatomical edge labels on rotated single-row or single-column views.
 
 - [patch] Orient positioned DICOM reading panes consistently and apply manual rotation and flips to that display. The comparison cursor follows the selected patient plane in both panes.
@@ -41,6 +43,9 @@
 ### Fixed
 
 - [patch] Reconstruct signed JPEG-LS context bias at reset and JPEG 2000 coefficients in partially refined code-blocks. Lossless MR fixtures now match every stored reference sample.
+- [patch] Decode JPEG 2000 packets in which an included code-block contributes zero bytes to a quality layer, as T.800 §B.10.7 allows.
+- [patch] Write a T.81-valid selection value (Ss = 2) for non-hierarchical lossless JPEG; Ss = 0 is reserved for hierarchical frames.
+- [patch] Honour JPEG-LS LSE preset MAXVAL and RESET, and default each zero threshold individually (ISO 14495-1 C.2.4.1.1).
 
 ## RITK I/O 0.10.0 (unreleased)
 
@@ -54,6 +59,10 @@
 
 - [patch] Clear application-specific Part 10 preambles during anonymization on both hosts.
 - [patch] Ignore Planar Configuration for encapsulated colour transfer syntaxes. Order Enhanced multi-frame frames along the slice normal before spacing analysis.
+
+- [patch] RT Dose reads Dose Summation Type from (3004,000A) and requires Dose Units (3004,0002) to be `GY`; relative, missing and legacy summation-in-units files are refused. 16-bit samples and signed ERROR dose decode correctly, and the writer emits `GY`, the summation type in its own tag, and signed samples for ERROR dose (#1248).
+
+- [patch] RT Dose normalizes an absolute (option b) Grid Frame Offset Vector to offsets relative to Image Position (Patient), refuses any other non-zero first offset, and refuses a multi-frame dose without the vector instead of inventing 1 mm planes (#1278).
 
 ## RITK I/O 0.9.1 and RITK Python 0.13.1
 

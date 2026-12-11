@@ -4,7 +4,7 @@ use eunomia::FloatElement;
 use ritk_spatial::{Direction, Point, Spacing};
 
 use super::{identity_image, image, synthetic_values};
-use crate::metric::mind::geometry::{sample_for_test, trilinear_background};
+use crate::metric::mind::geometry::{sample_for_test, trilinear_background, CartesianGeometry};
 use crate::types::AffineTransform;
 
 #[test]
@@ -56,6 +56,72 @@ fn native_sampling_matches_independent_classical_physical_oracle() -> Result<()>
     Ok(())
 }
 
+/// Regression for #1192: MIND's fixed index -> world -> moving index map must
+/// be the canonical ritk-image map, checked against `Image`'s own transforms
+/// (independent of MIND's matrices) with anisotropic spacing and a
+/// non-identity direction, so any axis reversal changes the numbers.
+#[test]
+fn cartesian_geometry_matches_canonical_image_transforms() -> Result<()> {
+    let shape = [5, 6, 7];
+    let image = image(
+        vec![0.0; shape.into_iter().product()],
+        shape,
+        Point::new([3.0, -1.5, 8.0]),
+        Spacing::new([4.0, 1.0, 0.5]),
+        Direction::from_rows([[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]),
+    )?;
+    let geometry = CartesianGeometry::try_from_image(&image, "fixed")?;
+    let index = [2_usize, 3, 4];
+    let world = geometry.index_to_world(index)?;
+    let expected = image.continuous_index_to_physical_point(&Point::new([2.0, 3.0, 4.0]));
+    for axis in 0..3 {
+        assert!(
+            (f64::from(world[axis]) - expected[axis]).abs() < 1e-5,
+            "index_to_world axis {axis}: {} vs canonical {}",
+            world[axis],
+            expected[axis]
+        );
+    }
+
+    // World -> index: the batch map returns innermost-first columns.
+    let probe = [world[0] + 0.75, world[1] - 0.5, world[2] + 2.0];
+    let recovered = geometry.world_to_index(probe)?;
+    let batch =
+        coeus_tensor::Tensor::<f32, coeus_core::SequentialBackend>::from_slice([1, 3], &probe)?;
+    let canonical = image.world_to_index_native(&batch)?;
+    let canonical = canonical.as_slice();
+    for axis in 0..3 {
+        assert!(
+            (recovered[axis] - canonical[2 - axis]).abs() < 1e-4,
+            "world_to_index axis {axis}: {} vs canonical {}",
+            recovered[axis],
+            canonical[2 - axis]
+        );
+    }
+
+    // The issue's scenario: 4 mm vs 2 mm slices, identity transform. Fixed
+    // slice 10 must land on moving slice 20 with x and y unchanged.
+    let direction = Direction::from_rows([[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]);
+    let fixed = image_with_spacing([4.0, 1.0, 1.0], direction)?;
+    let moving = image_with_spacing([2.0, 1.0, 1.0], direction)?;
+    let fixed = CartesianGeometry::try_from_image(&fixed, "fixed")?;
+    let moving = CartesianGeometry::try_from_image(&moving, "moving")?;
+    let moved = moving.world_to_index(fixed.index_to_world([10, 32, 32])?)?;
+    assert_eq!(moved, [20.0, 32.0, 32.0]);
+    Ok(())
+}
+
+fn image_with_spacing(spacing: [f64; 3], direction: Direction<3>) -> Result<super::TestImage> {
+    let shape = [40, 64, 64];
+    image(
+        vec![0.0; shape.into_iter().product()],
+        shape,
+        Point::origin(),
+        Spacing::new(spacing),
+        direction,
+    )
+}
+
 #[test]
 fn scalar_sampler_matches_native_half_voxel_boundaries() -> Result<()> {
     let shape = [2; 3];
@@ -94,8 +160,10 @@ fn classical_sample_oracle(
     moving_direction: [[f64; 3]; 3],
     transform: &[f64; 16],
 ) -> f32 {
-    let fixed_metadata_index = [fixed_index[2], fixed_index[1], fixed_index[0]]
-        .map(|v| f64::from(u32::try_from(v).expect("test index fits u32")));
+    // ritk-image metadata is in tensor-axis order: spacing[a] and direction
+    // column a belong to data index axis a (#1192).
+    let fixed_metadata_index =
+        fixed_index.map(|v| f64::from(u32::try_from(v).expect("test index fits u32")));
     let fixed_world = mat_vec_add(
         fixed_direction,
         std::array::from_fn(|axis| fixed_metadata_index[axis] * fixed_spacing[axis]),
@@ -112,11 +180,8 @@ fn classical_sample_oracle(
     let relative = std::array::from_fn(|axis| moved_world[axis] - moving_origin[axis]);
     let inverse = transpose(moving_direction);
     let metadata_index = mat_vec(inverse, relative);
-    let data_index = [
-        metadata_index[2] / moving_spacing[2],
-        metadata_index[1] / moving_spacing[1],
-        metadata_index[0] / moving_spacing[0],
-    ];
+    let data_index: [f64; 3] =
+        std::array::from_fn(|axis| metadata_index[axis] / moving_spacing[axis]);
     trilinear_oracle(values, shape, data_index)
 }
 

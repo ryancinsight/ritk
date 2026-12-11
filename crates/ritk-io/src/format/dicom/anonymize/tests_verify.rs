@@ -172,6 +172,62 @@ fn prohibited_value_leak_reported() {
     );
 }
 
+/// A prohibited value hidden in a binary (OB) element must be reported
+/// (#1315): binary payloads were never read by the scan, so an identifier
+/// in a private OB element passed verification untouched.
+#[test]
+fn a_prohibited_value_in_a_binary_element_is_reported() {
+    let mut obj = build_object("1.2.3.4.5.6", "1.2.3.4.5.7", "1.2.3.4.5.8");
+    obj.put(DataElement::new(
+        DicomTag::new(0x0029, 0x1010),
+        VR::OB,
+        PrimitiveValue::Bytes(vec![0x00, b'P', b'A', b'T', b'0', b'0', b'1', 0x00].into()),
+    ));
+    let path = write_to_temp(&obj, "binary-leak.dcm");
+
+    let opts = VerifyOptions {
+        prohibited_values: vec!["PAT001".to_owned()],
+        ..Default::default()
+    };
+    let report = verify_dicom_file(&path, &opts).unwrap();
+    assert!(
+        report
+            .issues
+            .iter()
+            .any(|i| matches!(i, VerifyIssue::PatientLeak { value } if value == "PAT001")),
+        "an identifier in an OB element must be reported, got {:?}",
+        report.issues
+    );
+}
+
+/// Pixel data is the one binary payload not read for identifiers: image
+/// bytes legitimately contain arbitrary byte patterns, and scanning them
+/// would report the image itself as a leak.
+#[test]
+fn a_prohibited_byte_pattern_in_pixel_data_is_not_reported() {
+    let mut obj = build_object("1.2.3.4.5.6", "1.2.3.4.5.7", "1.2.3.4.5.8");
+    obj.put(DataElement::new(
+        DicomTag::new(0x7FE0, 0x0010),
+        VR::OW,
+        PrimitiveValue::Bytes(b"xxPAT001xx".to_vec().into()),
+    ));
+    let path = write_to_temp(&obj, "pixel-pattern.dcm");
+
+    let opts = VerifyOptions {
+        prohibited_values: vec!["PAT001".to_owned()],
+        ..Default::default()
+    };
+    let report = verify_dicom_file(&path, &opts).unwrap();
+    assert!(
+        !report
+            .issues
+            .iter()
+            .any(|i| matches!(i, VerifyIssue::PatientLeak { .. })),
+        "pixel data bytes must not be scanned, got {:?}",
+        report.issues
+    );
+}
+
 #[test]
 fn directory_cross_file_uid_divergence_reported() {
     let dir = tempfile::tempdir().expect("tempdir");
