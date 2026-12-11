@@ -72,4 +72,50 @@ impl StoredPaddingMask {
         self.words[index / WORD_BITS] |= 1 << (index % WORD_BITS);
         Ok(())
     }
+
+    /// OR every marked sample of `source` into this mask at `offset`.
+    ///
+    /// # Errors
+    /// Returns an error when the shifted source extends past this mask or the
+    /// destination word array cannot be allocated.
+    pub fn or_from(&mut self, source: &Self, offset: usize) -> Result<(), PaddingMarkError> {
+        if source.words.is_empty() {
+            return Ok(());
+        }
+        let end = offset
+            .checked_add(source.samples)
+            .ok_or(PaddingMarkError::Index {
+                index: usize::MAX,
+                samples: self.samples,
+            })?;
+        if end > self.samples {
+            return Err(PaddingMarkError::Index {
+                index: end.saturating_sub(1),
+                samples: self.samples,
+            });
+        }
+        if offset.is_multiple_of(WORD_BITS) {
+            self.ensure_words()?;
+            let word = offset / WORD_BITS;
+            for (index, bits) in source.words.iter().copied().enumerate() {
+                self.words[word + index] |= bits;
+            }
+            return Ok(());
+        }
+        for index in 0..source.samples {
+            if source.is_padding(index) == Some(true) {
+                self.try_mark(offset + index)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn ensure_words(&mut self) -> Result<(), PaddingMarkError> {
+        if self.words.is_empty() && self.samples > 0 {
+            let words = self.samples.div_ceil(WORD_BITS);
+            self.words.try_reserve_exact(words)?;
+            self.words.resize(words, 0);
+        }
+        Ok(())
+    }
 }
