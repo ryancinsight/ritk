@@ -46,6 +46,8 @@ mod series_loads;
 mod slice_scrollbar;
 #[cfg(windows)]
 mod startup;
+#[cfg(windows)]
+mod study_open;
 #[cfg(target_arch = "wasm32")]
 mod web_export;
 mod window_actions;
