@@ -200,7 +200,7 @@ pub fn mean_length_path_measures(
             }
         }
     }
-    let pair_count = pair_count_as_f64(pairs);
+    let pair_count = count_value(pairs);
     let metres_per_scaled_unit = Millimeter::SCALE / scale;
     let mean_metres = stats.mean * metres_per_scaled_unit;
     let efficiency_per_metre = stats.inverse.value(pairs, metres_per_scaled_unit.recip());
@@ -213,7 +213,7 @@ pub fn mean_length_path_measures(
     }
     Ok(MeanLengthPathMeasures {
         characteristic_path_length: Some(Length::from_unit::<Meter>(mean_metres)),
-        reachable_pair_fraction: pair_count_as_f64(stats.count) / pair_count,
+        reachable_pair_fraction: count_value(stats.count) / pair_count,
         global_efficiency: ReciprocalLength::from_unit::<PerMeter>(efficiency_per_metre),
     })
 }
@@ -240,7 +240,7 @@ fn physical_cost_scale(matrix: &ConnectivityMatrix) -> Result<(f64, f64), Connec
     }
     // Keep a spare exponent so the last relaxation also fits: a path with
     // n-1 edges may be extended with one more edge before being discarded.
-    let span = pair_count_as_f64(n.next_power_of_two()) * 2.0;
+    let span = count_value(n.next_power_of_two()) * 2.0;
     let scale = if maximum > f64::MAX / span {
         span.recip()
     } else {
@@ -257,7 +257,7 @@ fn physical_cost_scale(matrix: &ConnectivityMatrix) -> Result<(f64, f64), Connec
     clippy::cast_precision_loss,
     reason = "an allocatable dense matrix has fewer than 2^53 pairs in practice"
 )]
-fn pair_count_as_f64(count: usize) -> f64 {
+fn count_value(count: usize) -> f64 {
     count as f64
 }
 
@@ -293,7 +293,7 @@ pub fn summarise(distances: &[f64]) -> PathSummary {
     }
     PathSummary {
         characteristic_path_length: (stats.count > 0).then_some(stats.mean),
-        reachable_pair_fraction: pair_count_as_f64(stats.count) / pair_count_as_f64(pairs),
+        reachable_pair_fraction: count_value(stats.count) / count_value(pairs),
         global_efficiency: stats.inverse.value(pairs, 1.0),
     }
 }
@@ -310,7 +310,7 @@ impl DistanceStatistics {
         self.count += 1;
         // A difference of nonnegative distances cannot overflow even when
         // their sum would exceed the largest finite f64.
-        self.mean += (distance - self.mean) / pair_count_as_f64(self.count);
+        self.mean += (distance - self.mean) / count_value(self.count);
         self.inverse.record(distance);
     }
 }
@@ -342,7 +342,7 @@ impl ReciprocalAverage {
     }
 
     fn value(&self, pairs: usize, inverse_unit_scale: f64) -> f64 {
-        ((self.sum / pair_count_as_f64(pairs)) * inverse_unit_scale) / self.shortest
+        ((self.sum / count_value(pairs)) * inverse_unit_scale) / self.shortest
     }
 }
 
