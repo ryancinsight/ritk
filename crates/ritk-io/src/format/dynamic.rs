@@ -1,18 +1,19 @@
 //! Time-intensity curve and integer-shift mask subtraction for one dynamic series.
 //!
-//! A frame's time is an [`aequitas`] time. Zero is a real instant, and two
-//! frames that share an instant are rejected. Intensity stays in the caller's
-//! sample units. A pixel shift names its row and column separately.
+//! A frame's time is a [`horae::time::Instant`]: a finite point on the aequitas
+//! time axis. Zero is a real instant, and two frames that share an instant are
+//! rejected. Intensity stays in the caller's sample units. A pixel shift names
+//! its row and column separately.
 
 use std::cmp::Ordering;
 
-use aequitas::systems::si::quantities::Time;
+use horae::time::Instant;
 
 /// One frame of a dynamic series and the samples inside the chosen region.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TimedFrame<'a> {
     /// Acquisition instant. A missing clock value is not represented by zero.
-    pub time: Time,
+    pub time: Instant,
     /// Intensities inside the region, in the frame's stored sample units.
     pub samples: &'a [f64],
 }
@@ -21,7 +22,7 @@ pub struct TimedFrame<'a> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TimeIntensityPoint {
     /// Acquisition instant of the frame.
-    pub time: Time,
+    pub time: Instant,
     /// Arithmetic mean of that frame's region samples.
     pub mean: f64,
 }
@@ -61,7 +62,7 @@ pub enum DynamicSeriesError {
     /// A region contained no samples.
     #[error("region of interest has no samples")]
     EmptyRegion,
-    /// A time or intensity was NaN or infinite.
+    /// An intensity was NaN or infinite. A non-finite instant cannot be built.
     #[error("dynamic series sample is not finite")]
     NonFiniteSample,
     /// Two frames resolved to the same instant.
@@ -81,8 +82,8 @@ pub enum DynamicSeriesError {
 ///
 /// Returns [`DynamicSeriesError::EmptySeries`] when `frames` is empty,
 /// [`DynamicSeriesError::EmptyRegion`] when a frame has no samples,
-/// [`DynamicSeriesError::NonFiniteSample`] for a non-finite time or sample,
-/// and [`DynamicSeriesError::DuplicateTime`] when two frames share an instant.
+/// [`DynamicSeriesError::NonFiniteSample`] for a non-finite sample, and
+/// [`DynamicSeriesError::DuplicateTime`] when two frames share an instant.
 pub fn time_intensity_curve(
     frames: &[TimedFrame<'_>],
 ) -> Result<Vec<TimeIntensityPoint>, DynamicSeriesError> {
@@ -91,19 +92,17 @@ pub fn time_intensity_curve(
     }
     let mut points = Vec::with_capacity(frames.len());
     for frame in frames {
-        if !frame.time.as_base().is_finite() {
-            return Err(DynamicSeriesError::NonFiniteSample);
-        }
         points.push(TimeIntensityPoint {
             time: frame.time,
             mean: region_mean(frame.samples)?,
         });
     }
-    points.sort_by(|left, right| left.time.as_base().total_cmp(right.time.as_base()));
-    if points
-        .windows(2)
-        .any(|pair| pair[0].time.as_base().total_cmp(pair[1].time.as_base()) == Ordering::Equal)
-    {
+    points.sort_by(|left, right| {
+        left.time
+            .partial_cmp(&right.time)
+            .unwrap_or(Ordering::Equal)
+    });
+    if points.windows(2).any(|pair| pair[0].time == pair[1].time) {
         return Err(DynamicSeriesError::DuplicateTime);
     }
     Ok(points)

@@ -3,10 +3,11 @@ use super::{
     PixelShift, TimedFrame,
 };
 use aequitas::systems::si::quantities::Time;
+use horae::time::{Instant, TimeError};
 
 fn at(seconds: f64, samples: &[f64]) -> TimedFrame<'_> {
     TimedFrame {
-        time: Time::from_base(seconds),
+        time: Instant::new(Time::from_base(seconds)).expect("finite instant"),
         samples,
     }
 }
@@ -19,7 +20,10 @@ fn curve_orders_frames_by_time_and_averages_the_region() {
         at(1.0, &[7.0]),
     ];
     let curve = time_intensity_curve(&frames).expect("curve");
-    let seconds: Vec<f64> = curve.iter().map(|point| *point.time.as_base()).collect();
+    let seconds: Vec<f64> = curve
+        .iter()
+        .map(|point| *point.time.as_time().as_base())
+        .collect();
     let means: Vec<f64> = curve.iter().map(|point| point.mean).collect();
     assert_eq!(seconds, [0.0, 1.0, 2.0]);
     assert_eq!(means, [20.0, 7.0, 5.0]);
@@ -28,7 +32,7 @@ fn curve_orders_frames_by_time_and_averages_the_region() {
 #[test]
 fn a_zero_time_stays_distinct_from_a_later_frame() {
     let curve = time_intensity_curve(&[at(0.0, &[3.0]), at(5.0, &[9.0])]).expect("curve");
-    assert_eq!(*curve[0].time.as_base(), 0.0);
+    assert_eq!(*curve[0].time.as_time().as_base(), 0.0);
     assert_eq!(curve[0].mean, 3.0);
     assert_eq!(curve[1].mean, 9.0);
 }
@@ -52,8 +56,8 @@ fn duplicate_empty_and_non_finite_frames_are_rejected() {
         DynamicSeriesError::NonFiniteSample
     );
     assert_eq!(
-        time_intensity_curve(&[at(f64::INFINITY, &[1.0])]).expect_err("infinite time"),
-        DynamicSeriesError::NonFiniteSample
+        Instant::new(Time::from_base(f64::INFINITY)).expect_err("infinite time"),
+        TimeError::NonFinite
     );
 }
 
