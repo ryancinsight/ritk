@@ -474,44 +474,80 @@ fn bare_native_datasets_share_the_scanner_and_preserve_geometry_and_pixels() {
             selected.primitive(tags::SOP_CLASS_UID).expect("identity"),
             Some(SOP_CLASS)
         );
-        let raw_words = selected.primitive(PIXEL_DATA).expect("pixel span").expect("pixels");
+        let raw_words = selected
+            .primitive(PIXEL_DATA)
+            .expect("pixel span")
+            .expect("pixels");
         assert_eq!(raw_words, &stored);
         assert!(std::ptr::eq(raw_words, &input[input.len() - 4..]));
-        let dataset =
-            Dataset::parse_native(input.clone(), &syntax, &budget).expect("bare dataset");
+        let dataset = Dataset::parse_native(input.clone(), &syntax, &budget).expect("bare dataset");
         assert_eq!(
-            dataset.element(position).expect("position").to_numbers::<f64>().expect("coordinates"),
+            dataset
+                .element(position)
+                .expect("position")
+                .to_numbers::<f64>()
+                .expect("coordinates"),
             [1.0, 2.0, 3.5]
         );
         assert_eq!(
-            dataset.element(padding).expect("signed padding").to_num::<i16>().expect("value"),
+            dataset
+                .element(padding)
+                .expect("signed padding")
+                .to_num::<i16>()
+                .expect("value"),
             -7
         );
         assert_eq!(dataset.element(padding).expect("padding").vr(), VR::SS);
-        let nested = dataset.element(sequence_tag).expect("sequence").items().expect("items");
+        let nested = dataset
+            .element(sequence_tag)
+            .expect("sequence")
+            .items()
+            .expect("items");
         assert_eq!(
-            nested[0].element(nested_tag).expect("nested UID").to_str().expect("UID"),
+            nested[0]
+                .element(nested_tag)
+                .expect("nested UID")
+                .to_str()
+                .expect("UID"),
             "2.25.42"
         );
-        let words = dataset.element(PIXEL_DATA).expect("pixels").to_bytes().expect("words");
+        let words = dataset
+            .element(PIXEL_DATA)
+            .expect("pixels")
+            .to_bytes()
+            .expect("words");
         assert_eq!(words.as_ref(), &expected_words);
         if little {
             assert!(std::ptr::eq(words.as_ref(), &input[input.len() - 4..]));
         }
         drop(words);
 
-        let file = dataset.with_meta(FileMetaBuilder::new().transfer_syntax(syntax.uid())).expect("known SOP identities");
+        let file = dataset
+            .with_meta(FileMetaBuilder::new().transfer_syntax(syntax.uid()))
+            .expect("known SOP identities");
         let mut encoded = Vec::new();
         file.write_all(&mut encoded).expect("write Part 10 copy");
         let reopened = DicomFile::parse(encoded.into(), &budget).expect("reopen copy");
         assert_eq!(reopened.meta().transfer_syntax(), syntax.uid());
-        assert_eq!(reopened.meta().media_storage_sop_instance_uid(), "2.25.1234600");
         assert_eq!(
-            reopened.element(PIXEL_DATA).expect("pixels").to_bytes().expect("words").as_ref(),
+            reopened.meta().media_storage_sop_instance_uid(),
+            "2.25.1234600"
+        );
+        assert_eq!(
+            reopened
+                .element(PIXEL_DATA)
+                .expect("pixels")
+                .to_bytes()
+                .expect("words")
+                .as_ref(),
             &expected_words
         );
         assert_eq!(
-            reopened.element(position).expect("position").to_numbers::<f64>().expect("coordinates"),
+            reopened
+                .element(position)
+                .expect("position")
+                .to_numbers::<f64>()
+                .expect("coordinates"),
             [1.0, 2.0, 3.5]
         );
         assert!(Dataset::parse_native(input.slice(..input.len() - 1), &syntax, &budget).is_err());

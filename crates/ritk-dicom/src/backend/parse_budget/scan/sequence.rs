@@ -1,8 +1,8 @@
 use anyhow::{bail, Context, Result};
 
 use super::{
-    DicomTag, ElementHeader, Encoding, Event, Length, Scanner, ITEM_DELIMITER_ELEMENT,
-    ITEM_ELEMENT, ITEM_GROUP, NativeDatasetError, PIXEL_DATA, SEQUENCE_DELIMITER_ELEMENT,
+    DicomTag, ElementHeader, Encoding, Event, Length, NativeDatasetError, Scanner,
+    ITEM_DELIMITER_ELEMENT, ITEM_ELEMENT, ITEM_GROUP, PIXEL_DATA, SEQUENCE_DELIMITER_ELEMENT,
     UNDEFINED_LENGTH, VR,
 };
 

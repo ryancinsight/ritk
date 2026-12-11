@@ -127,7 +127,9 @@ impl std::fmt::Display for NativeDatasetError {
             Self::NonDatasetGroup(tag) => {
                 write!(f, "command or file meta element {tag} in bare dataset")
             }
-            Self::DuplicateElement(tag) => write!(f, "duplicate DICOM element {tag} in bare dataset"),
+            Self::DuplicateElement(tag) => {
+                write!(f, "duplicate DICOM element {tag} in bare dataset")
+            }
         }
     }
 }
