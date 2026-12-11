@@ -26,7 +26,7 @@ use std::f32::consts::PI;
 fn front_facing_triangle() -> VtkPolyData {
     let mut mesh = VtkPolyData::default();
     mesh.points = vec![[-0.5, -0.5, 0.0], [0.5, -0.5, 0.0], [0.0, 0.5, 0.0]];
-    mesh.polygons = vec![vec![0, 1, 2]];
+    mesh.polygons = gaia::domain::topology::PackedRows::from_rows(vec![vec![0, 1, 2]]);
     mesh
 }
 

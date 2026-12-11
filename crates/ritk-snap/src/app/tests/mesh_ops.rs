@@ -4,7 +4,7 @@ use ritk_io::VtkPolyData;
 fn unit_triangle_poly() -> VtkPolyData {
     VtkPolyData {
         points: vec![[0.0_f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
-        polygons: vec![vec![0, 1, 2]],
+        polygons: gaia::domain::topology::PackedRows::from_rows(vec![vec![0, 1, 2]]),
         ..Default::default()
     }
 }

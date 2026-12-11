@@ -286,7 +286,8 @@ pub(crate) fn read_cells_v51(
 ) -> Result<gaia::domain::topology::PackedRows<u32>> {
     let offsets = read_cell_indices::<usize>(reader, binary, "OFFSETS", n_offsets)?;
     let conn = read_cell_indices::<u32>(reader, binary, "CONNECTIVITY", n_conn)?;
-    gaia::domain::topology::PackedRows::try_from_parts(offsets, conn).context("VTK 5.1 cell layout")
+    gaia::domain::topology::PackedRows::try_from_parts(offsets, conn)
+        .map_err(|err| anyhow::anyhow!("VTK 5.1 OFFSETS/CONNECTIVITY: {err}"))
 }
 
 #[cfg(test)]
