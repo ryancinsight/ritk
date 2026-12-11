@@ -17,8 +17,9 @@ sys.path.insert(0, str(ROOT))
 from scripts import capture_source  # noqa: E402
 
 
-CAPTURE_TIMEOUT_SECONDS = 600
-OUTPUT_BYTE_LIMIT = 16 * 1024 * 1024
+CAPTURE_TIMEOUT_SECONDS = capture_source.CAPTURE_TIMEOUT_SECONDS
+OUTPUT_BYTE_LIMIT = capture_source.OUTPUT_BYTE_LIMIT
+checked_version = capture_source.checked_version
 
 
 class CaptureCommandError(RuntimeError):
@@ -49,17 +50,6 @@ def capture_command(config: Path, source_root: Path) -> list[str]:
         "-p", "ritk-snap", "--features", "eframe-shell",
         "-E", "test(native_manual_annotation_frames)", "--profile", "default",
     ]
-
-
-def checked_version(runner, command: list[str], cwd: Path, environment: dict[str, str]) -> str:
-    result = runner.run(
-        command, cwd=cwd, env=environment, timeout=30,
-        stdout_limit=64 * 1024, stderr_limit=64 * 1024,
-    )
-    if result.returncode != 0:
-        detail = (result.stderr or result.stdout or b"").decode("utf-8", errors="replace").strip()
-        raise CaptureCommandError(f"{' '.join(command)} failed: {detail}")
-    return (result.stdout or b"").decode("utf-8", errors="strict").strip()
 
 
 def resolved_paths(args) -> tuple[Path, Path, Path, Path, Path]:

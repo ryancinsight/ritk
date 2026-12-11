@@ -16,6 +16,8 @@ from PIL import Image
 FIXTURE_PATH = PurePosixPath("test_data/2_head_mri_t2/DICOM")
 FIXTURE_IMAGES = 94
 GIT_TIMEOUT_SECONDS = 30
+CAPTURE_TIMEOUT_SECONDS = 600
+OUTPUT_BYTE_LIMIT = 16 * 1024 * 1024
 FRAME_SIZE = (1280, 800)
 CAPTURE_RECORD_VERSION = 1
 EXECUTION_IDENTITY_KEYS = frozenset({
@@ -34,6 +36,17 @@ CAPTURE_FRAME_STEMS = (
 
 class CaptureSourceError(RuntimeError):
     """Report capture provenance that cannot be established."""
+
+
+def checked_version(runner, command: list[str], cwd: Path, environment: dict[str, str]) -> str:
+    result = runner.run(
+        command, cwd=cwd, env=environment, timeout=30,
+        stdout_limit=64 * 1024, stderr_limit=64 * 1024,
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or b"").decode("utf-8", errors="replace").strip()
+        raise CaptureSourceError(f"{' '.join(command)} failed: {detail}")
+    return (result.stdout or b"").decode("utf-8", errors="strict").strip()
 
 
 def sha256(data: bytes) -> str:

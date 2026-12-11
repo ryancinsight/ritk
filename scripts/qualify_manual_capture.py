@@ -13,7 +13,7 @@ import time
 import tomllib
 
 from scripts import capture_source, standalone_capture_runtime
-from scripts.capture_manual_images import (
+from scripts.capture_source import (
     CAPTURE_TIMEOUT_SECONDS, OUTPUT_BYTE_LIMIT, checked_version,
 )
 
@@ -131,7 +131,8 @@ def run_capture(args) -> None:
     ):
         raise capture_source.CaptureSourceError("study must be separate from capture outputs")
     offline_root = args.runtime_root.resolve(strict=True) if args.runtime_root else None
-    toolchain = tomllib.loads((root / "rust-toolchain.toml").read_text("utf-8"))["toolchain"]["channel"]
+    toolchain_config = tomllib.loads((root / "rust-toolchain.toml").read_text("utf-8"))
+    toolchain = toolchain_config.get("toolchain", {}).get("channel")
     if not isinstance(toolchain, str) or not toolchain:
         raise capture_source.CaptureSourceError("missing Rust toolchain")
     environment = os.environ.copy()

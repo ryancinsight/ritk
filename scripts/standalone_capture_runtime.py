@@ -10,6 +10,7 @@ import hashlib
 from contextlib import contextmanager
 from pathlib import Path
 import tempfile
+import sys
 from urllib.request import urlopen
 
 from scripts import capture_source
@@ -60,4 +61,13 @@ def process_runner(offline_root: Path | None):
         scripts = Path(directory)
         for name in SHA256:
             (scripts / name).write_bytes(read_module(name, offline_root))
-        yield capture_source.load_process_tree(scripts)
+        names = tuple(Path(name).stem for name in SHA256)
+        previous = {name: sys.modules.get(name) for name in names}
+        try:
+            yield capture_source.load_process_tree(scripts)
+        finally:
+            for name, module in previous.items():
+                if module is None:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = module
