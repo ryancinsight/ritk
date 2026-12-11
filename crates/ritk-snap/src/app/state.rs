@@ -79,6 +79,8 @@ pub(crate) struct SnapApp {
     pub(crate) loaded_secondary: Option<LoadedVolume>,
     /// Viewer navigation state (slice index, W/L).
     pub(crate) viewer_state: ViewerState,
+    /// Browse index to physical axis-0 plane. Empty means the stored order.
+    pub(crate) image_browse: Vec<usize>,
     /// Whether axis-0 slice changes keep reading the displayed file window.
     pub(crate) window_source: super::window_level::WindowSource,
     /// Monotonic revision for transitions that invalidate retained render resources.

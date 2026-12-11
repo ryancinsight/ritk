@@ -377,7 +377,8 @@ impl SnapApp {
         pos: Option<ImagePoint>,
     ) {
         let Some(point) = pos else { return };
-        let slice_index = self.axis_slice_info(axis).0;
+        let slice_index =
+            crate::volume::physical_plane(&self.image_browse, axis, self.axis_slice_info(axis).0);
         let Some(volume) = &self.loaded else { return };
         let Some(cursor) = self.linked_cursor.as_mut() else {
             return;
@@ -386,8 +387,9 @@ impl SnapApp {
         else {
             return;
         };
-        let depth_changed = voxel[0] != self.viewer_state.slice_index;
-        self.viewer_state.slice_index = voxel[0];
+        let browse_depth = crate::volume::browse_index(&self.image_browse, voxel[0]);
+        let depth_changed = browse_depth != self.viewer_state.slice_index;
+        self.viewer_state.slice_index = browse_depth;
         self.coronal_slice = voxel[1];
         self.sagittal_slice = voxel[2];
         if depth_changed {
@@ -412,7 +414,8 @@ impl SnapApp {
             self.pointer_suv = None;
             return;
         };
-        let slice_index = self.axis_slice_info(axis).0;
+        let slice_index =
+            crate::volume::physical_plane(&self.image_browse, axis, self.axis_slice_info(axis).0);
         let Some(voxel) = image_point_to_voxel(volume.shape, axis, slice_index, point) else {
             self.pointer_intensity = 0.0;
             self.pointer_suv = None;

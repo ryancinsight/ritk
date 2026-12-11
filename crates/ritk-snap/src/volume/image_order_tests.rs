@@ -1,0 +1,166 @@
+
+use super::{image_browse_order, plan_image_browse, visit_browse_plane};
+use crate::presentation::PresentationFrame;
+use crate::render::{NamedColorMap, WindowLevel};
+use crate::{AcquiredPlanes, LoadedVolume};
+use aequitas::systems::si::{quantities::Length, units::Millimeter};
+use ritk_io::format::dicom::{DicomReadMetadata, DicomSliceMetadata, ImageSortMode};
+use std::sync::Arc;
+
+/// Depth runs along patient +z. Row and column fill x and y.
+const DEPTH_ALONG_Z: [f64; 9] = [0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0];
+
+fn positioned_slice(instance: i32, z_mm: f64, window_center: f64) -> DicomSliceMetadata {
+    let mut slice = DicomSliceMetadata::default();
+    slice.instance_number = Some(instance);
+    slice.image_position_patient = Some([
+        Length::from_unit::<Millimeter>(0.0),
+        Length::from_unit::<Millimeter>(0.0),
+        Length::from_unit::<Millimeter>(z_mm),
+    ]);
+    slice.image_orientation_patient = Some([1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+    slice.window_center = Some(slice.value_unit.sample(window_center));
+    slice.window_width = Some(slice.value_unit.sample(400.0));
+    slice
+}
+
+fn canonical_stack() -> LoadedVolume {
+    LoadedVolume {
+        data: Arc::new(vec![10.0, 20.0, 30.0]),
+        shape: [3, 1, 1],
+        channels: 1,
+        spacing: [1.0, 1.0, 1.0],
+        origin: [0.0, 0.0, 0.0],
+        direction: DEPTH_ALONG_Z,
+        metadata: Some(Box::new(DicomReadMetadata {
+            slices: vec![
+                positioned_slice(2, 0.0, 100.0),
+                positioned_slice(3, 1.0, 200.0),
+                positioned_slice(1, 2.0, 300.0),
+            ],
+            ..DicomReadMetadata::default()
+        })),
+        acquired_planes: AcquiredPlanes::SourceInstances,
+        source: None,
+        modality: None,
+        patient_name: None,
+        patient_id: None,
+        study_date: None,
+        series_description: None,
+        series_time: None,
+        patient_weight_kg: None,
+        injected_dose_bq: None,
+        radionuclide_half_life_s: None,
+        radiopharmaceutical_start_time: None,
+        decay_correction: None,
+        padding: ritk_io::StoredPaddingMask::new(3),
+    }
+}
+
+fn axial_frame(volume: &LoadedVolume, map: &[usize]) -> Vec<u8> {
+    let plane = super::physical_plane(map, 0, 0);
+    PresentationFrame::from_slice(
+        volume,
+        0,
+        plane,
+        WindowLevel::new(0.0, 1.0),
+        NamedColorMap::Grayscale,
+    )
+    .expect("axial frame")
+    .rgba()
+    .to_vec()
+}
+
+fn coronal_frame(volume: &LoadedVolume) -> Vec<u8> {
+    PresentationFrame::from_slice(
+        volume,
+        1,
+        0,
+        WindowLevel::new(0.0, 1.0),
+        NamedColorMap::Grayscale,
+    )
+    .expect("coronal frame")
+    .rgba()
+    .to_vec()
+}
+
+#[test]
+fn instance_order_maps_browse_indices_and_leaves_geometry() {
+    let volume = canonical_stack();
+    let coronal = coronal_frame(&volume);
+    let geometry = (
+        volume.data.clone(),
+        volume.origin,
+        volume.spacing,
+        volume.direction,
+        volume.padding.clone(),
+    );
+    let map = image_browse_order(&volume, ImageSortMode::InstanceNumber).expect("source stack");
+    assert_eq!(map, vec![2, 0, 1]);
+    let visits = (0..3)
+        .map(|browse| visit_browse_plane(&volume, &map, browse).expect("visit"))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        visits
+            .iter()
+            .map(|visit| visit.intensity)
+            .collect::<Vec<_>>(),
+        vec![30.0, 10.0, 20.0]
+    );
+    assert_eq!(
+        visits
+            .iter()
+            .map(|visit| visit.patient_mm[2])
+            .collect::<Vec<_>>(),
+        vec![2.0, 0.0, 1.0]
+    );
+    assert_eq!(
+        visits
+            .iter()
+            .map(|visit| visit.window_center)
+            .collect::<Vec<_>>(),
+        vec![Some(300.0), Some(100.0), Some(200.0)]
+    );
+    assert_eq!(volume.data.as_slice(), geometry.0.as_slice());
+    assert_eq!(volume.origin, geometry.1);
+    assert_eq!(volume.spacing, geometry.2);
+    assert_eq!(volume.direction, geometry.3);
+    assert_eq!(volume.padding, geometry.4);
+    let instances = volume
+        .metadata
+        .as_ref()
+        .expect("metadata")
+        .slices
+        .iter()
+        .map(|slice| slice.instance_number)
+        .collect::<Vec<_>>();
+    assert_eq!(instances, vec![Some(2), Some(3), Some(1)]);
+    assert_eq!(coronal_frame(&volume), coronal);
+}
+
+#[test]
+fn a_rejected_panel_does_not_sort_earlier_panels() {
+    let primary = canonical_stack();
+    let first = canonical_stack();
+    let mut rejected = canonical_stack();
+    rejected.acquired_planes = AcquiredPlanes::Unqualified;
+    let maps = [Vec::new(), Vec::new(), Vec::new()];
+    let frames = [
+        axial_frame(&primary, &maps[0]),
+        axial_frame(&first, &maps[1]),
+        axial_frame(&rejected, &maps[2]),
+    ];
+    let mode = ImageSortMode::Position;
+    let planned = plan_image_browse(
+        &[Some(&primary), Some(&first), Some(&rejected)],
+        ImageSortMode::InstanceNumber,
+    );
+    assert!(planned.is_err());
+    assert!(maps.iter().all(Vec::is_empty));
+    assert_eq!(mode, ImageSortMode::Position);
+    assert_eq!(axial_frame(&primary, &maps[0]), frames[0]);
+    assert_eq!(axial_frame(&first, &maps[1]), frames[1]);
+    assert_eq!(axial_frame(&rejected, &maps[2]), frames[2]);
+    assert_eq!(primary.data.as_slice(), &[10.0, 20.0, 30.0]);
+    assert_eq!(first.data.as_slice(), &[10.0, 20.0, 30.0]);
+}
