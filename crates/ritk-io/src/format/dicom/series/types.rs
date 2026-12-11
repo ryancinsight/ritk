@@ -3,6 +3,16 @@
 use arrayvec::ArrayString;
 use std::path::PathBuf;
 
+/// Echo, phase, and acquisition identity of one classic stack.
+///
+/// A missing component stays empty. It is not the same value as a declared zero.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) struct AcquisitionStackKey {
+    pub(crate) echoes: Vec<i32>,
+    pub(crate) temporal_position: Option<i32>,
+    pub(crate) acquisition_number: Option<i32>,
+}
+
 /// Metadata for a discovered DICOM series.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DicomSeriesInfo {
@@ -11,6 +21,9 @@ pub struct DicomSeriesInfo {
     pub(crate) modality: ArrayString<16>,
     pub patient_id: String,
     pub file_paths: Vec<PathBuf>,
+    pub(crate) series_number: Option<i32>,
+    pub(crate) stack_key: AcquisitionStackKey,
+    pub(crate) stack_qualifier: Option<String>,
 }
 
 impl DicomSeriesInfo {
@@ -33,7 +46,24 @@ impl DicomSeriesInfo {
                 .expect("invariant: modality must not exceed 16 characters"),
             patient_id,
             file_paths,
+            series_number: None,
+            stack_key: AcquisitionStackKey::default(),
+            stack_qualifier: None,
         }
+    }
+
+    /// Series Number (0020,0011) from the first catalogued instance.
+    #[must_use]
+    pub const fn series_number(&self) -> Option<i32> {
+        self.series_number
+    }
+
+    /// Suffix that distinguishes this echo, phase, or acquisition stack.
+    ///
+    /// `None` when the Series Instance UID was not split.
+    #[must_use]
+    pub fn stack_qualifier(&self) -> Option<&str> {
+        self.stack_qualifier.as_deref()
     }
 
     /// Returns the SeriesInstanceUID as a string slice.
