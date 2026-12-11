@@ -176,12 +176,6 @@ half = "2"
 zune-core = { version = "0.4", default-features = false }
 zune-jpegxl = { version = "0.4", default-features = false }
 mockito = "1"
-# The compatibility shell presents through Glow. Select window-system
-# features on egui-winit directly to avoid locking the unused egui-wgpu backend.
-eframe = { version = "0.28", default-features = false, features = ["accesskit", "default_fonts", "glow", "web_screen_reader"] }
-egui-winit = "0.28"
-egui = "0.28"
-rfd = "0.18.0"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
