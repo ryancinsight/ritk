@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -40,7 +41,10 @@ def load_capture(directory: Path) -> tuple[str, dict[str, Image.Image]]:
         or record.get("publication_admission") is not False
         or record.get("qualification") != {"status": "accepted", "errors": []}
         or record.get("fixture") != "synthetic-CT"
+        or not isinstance(record.get("source_before"), dict)
+        or not record["source_before"]
         or record.get("source_before") != record.get("source_after")
+        or type(record.get("exit")) is not int
         or record.get("exit") != 0
     ):
         raise capture_source.CaptureSourceError(f"unqualified capture: {directory.name}")
@@ -49,7 +53,7 @@ def load_capture(directory: Path) -> tuple[str, dict[str, Image.Image]]:
     if hashes != record.get("capture_files"):
         raise capture_source.CaptureSourceError(f"capture hash mismatch: {directory.name}")
     revision = record.get("compiler", {}).get("commit")
-    if not isinstance(revision, str) or len(revision) != 40:
+    if not isinstance(revision, str) or re.fullmatch(r"[0-9a-f]{40}", revision) is None:
         raise capture_source.CaptureSourceError("capture has no exact commit identity")
     return revision, {
         name: Image.frombytes("RGBA", size, rgba) for name, _, size, rgba in frames

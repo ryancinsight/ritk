@@ -16,7 +16,7 @@ class CaptureDifferenceTests(unittest.TestCase):
         self.assertEqual(metrics["different_pixels"], 2)
         self.assertEqual(metrics["max_absolute_rgba"], [3, 0, 3, 5])
         self.assertEqual(metrics["bounds"], [0, 0, 2, 2])
-        self.assertEqual(list(delta.getdata()), [0, 3, 5, 0])
+        self.assertEqual(delta.tobytes(), bytes([0, 3, 5, 0]))
 
     def test_identical_decoded_pixels_are_exact(self):
         image = Image.new("RGBA", (2, 2), (9, 8, 7, 0))

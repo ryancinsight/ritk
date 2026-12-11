@@ -106,8 +106,9 @@ pub struct AppLaunchOptions {
     /// decorations are outside the framebuffer contract.
     #[serde(default)]
     pub capture_application: bool,
-    /// Use the Métis native host instead of the eframe shell. On Windows this
-    /// defaults to `true`; callers can select the eframe compatibility shell
+    /// Use the Métis native session instead of the eframe shell. On Windows this
+    /// defaults to `true`; other native targets require a capture destination.
+    /// Callers can select the eframe compatibility shell
     /// explicitly. An omitted path opens an empty workspace.
     #[serde(default)]
     pub metis_native: bool,
