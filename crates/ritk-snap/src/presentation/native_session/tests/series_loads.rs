@@ -161,3 +161,120 @@ fn cancelling_a_study_load_publishes_nothing() {
         .all(|panel| panel.app.loaded.is_none()));
     assert!(!viewer.cancel_series_loads(), "second cancel is a no-op");
 }
+
+#[test]
+fn async_open_changes_workspace_only_for_the_first_readable_volume() {
+    use crate::dicom::loader::tests::fixtures;
+    use std::sync::Arc;
+
+    let (mut viewer, _initial) = session();
+    let (_old_study, _old_uids) = open_two_series(&mut viewer);
+    viewer.wait_for_series_loads();
+    viewer.refresh_frame().expect("render old workspace");
+    let old_volume = Arc::clone(&viewer.app.loaded.as_ref().expect("primary").data);
+    let old_peer = Arc::clone(
+        &viewer.compare_panels[0]
+            .app
+            .loaded
+            .as_ref()
+            .expect("peer")
+            .data,
+    );
+    let old_frame = viewer.compare_panels[0].view.frame().clone();
+    let old_layout = viewer.workspace_layout;
+    let old_root = viewer.study_root.clone();
+    let old_index = viewer.primary_series_index;
+    let export = tempfile::tempdir().expect("previous export");
+    viewer.exported_copy = Some(export.path().into());
+
+    let next = tempfile::tempdir().expect("replacement study");
+    fixtures::write_grayscale_presentation(next.path(), "MONOCHROME3", None)
+        .expect("first ranked acquisition cannot render");
+    viewer
+        .begin_study_open_path(next.path().into())
+        .expect("queue bad-only study");
+    viewer.wait_for_study_open();
+    assert_eq!(
+        viewer.app.status_message,
+        "Could not open study: no series in the selected study could be opened"
+    );
+    assert!(Arc::ptr_eq(
+        &old_volume,
+        &viewer.app.loaded.as_ref().expect("retained primary").data
+    ));
+    assert!(Arc::ptr_eq(
+        &old_peer,
+        &viewer.compare_panels[0]
+            .app
+            .loaded
+            .as_ref()
+            .expect("retained peer")
+            .data
+    ));
+    assert_eq!(
+        viewer.compare_panels[0].view.frame().rgba(),
+        old_frame.rgba()
+    );
+    assert_eq!(viewer.workspace_layout, old_layout);
+    assert_eq!(viewer.primary_series_index, old_index);
+    assert_eq!(
+        viewer
+            .series_browser
+            .as_ref()
+            .map(|browser| (browser.active_index(), browser.len())),
+        Some((0, 4))
+    );
+    assert_eq!(viewer.study_root, old_root);
+    assert_eq!(viewer.exported_copy.as_deref(), Some(export.path()));
+
+    fixtures::write_study(next.path(), "CT", fixtures::SERIES_UID, &fixtures::SAMPLES)
+        .expect("add later readable acquisition");
+    viewer
+        .begin_study_open_path(next.path().into())
+        .expect("queue mixed study");
+    viewer
+        .handle_events(&[WindowEvent::KeyDown {
+            virtual_key: 0x1b,
+            repeated: false,
+            modifiers: ModifierState::NONE,
+        }])
+        .expect("Escape cancels Open Study");
+    assert_eq!(viewer.app.status_message, "Study opening cancelled.");
+    viewer.wait_for_study_open();
+    assert_eq!(viewer.study_root, old_root);
+    assert_eq!(viewer.exported_copy.as_deref(), Some(export.path()));
+
+    viewer
+        .begin_study_open_path(next.path().into())
+        .expect("reopen mixed study");
+    assert!(Arc::ptr_eq(
+        &old_volume,
+        &viewer
+            .app
+            .loaded
+            .as_ref()
+            .expect("still old while pending")
+            .data
+    ));
+    viewer.wait_for_study_open();
+    let browser = viewer.series_browser.as_ref().expect("new catalog");
+    assert_eq!((browser.active_index(), browser.len()), (1, 2));
+    assert_eq!(viewer.primary_series_index, Some(1));
+    assert_eq!(viewer.study_root.as_deref(), Some(next.path()));
+    assert_eq!(viewer.exported_copy, None);
+    assert!(viewer.compare_panels.is_empty());
+    assert_eq!(
+        viewer
+            .app
+            .loaded
+            .as_ref()
+            .expect("later readable volume")
+            .data
+            .as_slice(),
+        fixtures::displayed_samples(&fixtures::SAMPLES)
+    );
+    assert!(viewer
+        .app
+        .status_message
+        .contains("skipped 1 unreadable series"));
+}
