@@ -5,6 +5,7 @@ These checks qualify scalar-volume interoperability, not an entire IOD or
 the RadiAnt / Slicer application UI.
 """
 
+import os
 import struct
 import subprocess
 from pathlib import Path
@@ -115,15 +116,22 @@ def test_repaired_tm_series_is_readable_without_changing_acquired_planes(tmp_pat
     _read_ritk(source)
     _read_gdcm(source)
 
+    # Compile outside the test's runtime budget. CI builds this executable
+    # once after the wheel; local runs can use the default release target.
+    name = "repair_dicom_study.exe" if os.name == "nt" else "repair_dicom_study"
+    default = ROOT / "target" / "release" / "examples" / name
+    executable = Path(os.environ.get("RITK_REPAIR_STUDY_BIN", default)).resolve()
+    assert executable.is_file(), (
+        "Build the repair fixture executable before pytest: "
+        "cargo build --locked --release -p ritk-io --example repair_dicom_study"
+    )
     result = subprocess.run(
-        [
-            "cargo", "run", "--locked", "--release", "-p", "ritk-io",
-            "--example", "repair_dicom_study", "--", str(source), str(repaired),
-        ],
+        [str(executable), str(source), str(repaired)],
         cwd=ROOT,
         check=True,
         capture_output=True,
         text=True,
+        timeout=20,
     )
     assert "instances=3 repaired=3 rewritten_times=3 unresolved_times=0" in result.stdout
     assert "unresolved_dates=0 unresolved_uids=0 unresolved_nontext=0" in result.stdout
