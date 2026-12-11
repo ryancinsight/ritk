@@ -53,6 +53,7 @@ pub fn compute_roi_dose_analytics(
     roi_number: u32,
     vol: VolumeGeometry,
     bins: usize,
+    padding: &ritk_io::StoredPaddingMask,
 ) -> Option<RoiDoseAnalytics> {
     let vol_shape = vol.shape;
     let vol_origin = vol.origin;
@@ -146,6 +147,13 @@ pub fn compute_roi_dose_analytics(
         }
 
         for idx in selected_indices {
+            let volume_index = z_idx
+                .checked_mul(rows)
+                .and_then(|plane| plane.checked_mul(cols))
+                .and_then(|plane| plane.checked_add(idx));
+            if volume_index.is_some_and(|index| padding.is_padding(index) == Some(true)) {
+                continue;
+            }
             let dose = dose_map[idx];
             if dose.is_finite() && dose >= 0.0 {
                 dose_samples.push(dose);

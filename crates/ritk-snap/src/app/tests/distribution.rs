@@ -36,6 +36,7 @@ fn clinical_distribution_report_redacts_identifiers_and_lists_media_layout() {
         radionuclide_half_life_s: None,
         radiopharmaceutical_start_time: None,
         decay_correction: None,
+        padding: ritk_io::StoredPaddingMask::new(0),
     };
 
     let mut viewer_state = ViewerState::default();
@@ -110,6 +111,7 @@ fn clinical_distribution_export_writes_report_and_media_with_expected_counts() {
         radionuclide_half_life_s: None,
         radiopharmaceutical_start_time: None,
         decay_correction: None,
+        padding: ritk_io::StoredPaddingMask::new(0),
     });
 
     let summary = app

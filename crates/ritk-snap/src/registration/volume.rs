@@ -46,6 +46,7 @@ pub(crate) fn scalar_input(source: &LoadedVolume) -> Result<LoadedVolume> {
         radionuclide_half_life_s: None,
         radiopharmaceutical_start_time: None,
         decay_correction: None,
+        padding: source.padding.clone(),
     })
 }
 

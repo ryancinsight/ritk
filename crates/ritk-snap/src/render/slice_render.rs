@@ -348,6 +348,10 @@ fn write_scalar_rgba(
         } else {
             None
         };
+        if volume.is_slice_sample_padding(axis, slice, width, index) {
+            output.copy_from_slice(&[0, 0, 0, 255]);
+            continue;
+        }
         let byte = match offset {
             Some(delta) => presentation.apply(WindowLevel::new(0., wl.width), delta),
             None => presentation.apply(wl, f64::from(value)),

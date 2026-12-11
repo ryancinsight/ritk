@@ -34,6 +34,7 @@ fn minimal_vol(
         radiopharmaceutical_start_time: None,
         decay_correction: decay_correction
             .map(|s| ArrayString::from(s).expect("infallible: validated precondition")),
+        padding: ritk_io::StoredPaddingMask::new(0),
     }
 }
 

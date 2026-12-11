@@ -42,6 +42,7 @@ fn test_volume(shape: [usize; 3], scale: f32) -> LoadedVolume {
         series_time: None,
         radiopharmaceutical_start_time: None,
         decay_correction: None,
+        padding: ritk_io::StoredPaddingMask::new(0),
     }
 }
 
