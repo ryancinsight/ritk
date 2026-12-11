@@ -473,6 +473,63 @@ fn anonymize_object_removes_the_file_meta_origin_and_keeps_the_rest() {
     }
 }
 
+// ─── #1319/#1320: verified file export cleanup; same-path refusal ──────
+
+#[test]
+fn anonymize_dicom_file_refuses_the_source_as_its_destination() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("same.dcm");
+    make_test_object()
+        .write_to_file(&path)
+        .expect("write the source");
+    let before = std::fs::read(&path).expect("read the source");
+
+    let result = super::anonymize_dicom_file(&path, &path, &AnonymizeOptions::default());
+
+    assert!(
+        result.is_err(),
+        "writing over the source must be refused (#1320)"
+    );
+    assert_eq!(
+        std::fs::read(&path).expect("read the source again"),
+        before,
+        "the source file must be untouched"
+    );
+}
+
+#[test]
+fn anonymize_dicom_file_verified_removes_its_output_when_verification_fails() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let input = dir.path().join("in.dcm");
+    let output = dir.path().join("out.dcm");
+    let mut object = make_test_object();
+    // StudyDescription survives the Basic profile, so the gate finds the
+    // prohibited value in the written file.
+    object.put(DataElement::new(
+        DicomTag::new(0x0008, 0x1030),
+        VR::LO,
+        PrimitiveValue::from("Doe^John case"),
+    ));
+    object.write_to_file(&input).expect("write the source");
+
+    let verify_options = super::verify::VerifyOptions {
+        prohibited_values: vec!["Doe^John".to_owned()],
+        ..Default::default()
+    };
+    let result = super::anonymize_dicom_file_verified(
+        &input,
+        &output,
+        &AnonymizeOptions::default(),
+        &verify_options,
+    );
+
+    assert!(result.is_err(), "the gate must reject the export");
+    assert!(
+        !output.exists(),
+        "a failed verification must not leave the export on disk (#1319)"
+    );
+}
+
 // ─── #1313: de-identification method recorded; source meta replaced ────
 
 #[test]
