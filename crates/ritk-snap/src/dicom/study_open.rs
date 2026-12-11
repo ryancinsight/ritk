@@ -45,6 +45,7 @@ impl<T: Send + 'static> StudyOpen<T> {
         let flag = Arc::clone(&cancel);
         let (sender, receiver) = mpsc::channel();
         thread::spawn(move || {
+            let _reads = ritk_io::format::FileReadCancel::install(Arc::clone(&flag));
             let outcome = if flag.load(Ordering::Acquire) {
                 Err(anyhow::anyhow!("study open cancelled"))
             } else {
