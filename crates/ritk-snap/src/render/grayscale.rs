@@ -11,6 +11,21 @@ use crate::{AcquiredPlanes, LoadedVolume};
 use iris::color::{ColorMap, NamedColorMap, Normalized};
 use ritk_io::{DicomObjectModel, DicomReadMetadata, DicomSliceMetadata, DicomTag};
 
+/// Window centre and width declared by one source image.
+///
+/// Named fields keep centre and width from being transposed. Both values are
+/// the modality samples already stored on [`ritk_io::DicomSliceMetadata`],
+/// narrowed to the display representation after the finite-width check.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct FileWindow {
+    /// Window centre in the modality's stored output units.
+    pub center: f32,
+    /// Window width in the modality's stored output units.
+    ///
+    /// Admitted values are finite and at least 1, matching DICOM PS3.3 C.11.2.
+    pub width: f32,
+}
+
 /// Read the source W/L on an acquired depth plane: the plane's own instance
 /// for a classic series, or the object's top-level window for every frame of
 /// a multi-frame object (PS3.3 C.11.2). A reformat, interpolation or unknown
@@ -19,7 +34,7 @@ pub(crate) fn file_window_for_plane(
     volume: &LoadedVolume,
     axis: usize,
     index: usize,
-) -> Option<(f32, f32)> {
+) -> Option<FileWindow> {
     if axis != 0 || index >= volume.shape[0] {
         return None;
     }
@@ -39,7 +54,7 @@ pub(crate) fn file_window_for_plane(
     if !center.is_finite() || !width.is_finite() || width < 1.0 {
         return None;
     }
-    Some((center, width))
+    Some(FileWindow { center, width })
 }
 
 const VOI_LUT_FUNCTION_TAG: DicomTag = DicomTag::new(0x0028, 0x1056);

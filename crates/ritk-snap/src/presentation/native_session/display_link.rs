@@ -86,9 +86,7 @@ impl NativeViewerSession {
                 && before.window != after.window
                 && target.browser_window_level_values() != after.window
             {
-                target.viewer_state.window_center = Some(after.window.0);
-                target.viewer_state.window_width = Some(after.window.1);
-                target.bump_visual_revision();
+                let _ = target.assign_user_window(after.window.0, after.window.1);
             }
         });
     }

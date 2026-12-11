@@ -392,9 +392,13 @@ impl SnapApp {
         else {
             return;
         };
+        let depth_changed = voxel[0] != self.viewer_state.slice_index;
         self.viewer_state.slice_index = voxel[0];
         self.coronal_slice = voxel[1];
         self.sagittal_slice = voxel[2];
+        if depth_changed {
+            self.apply_followed_file_window();
+        }
         self.axis = axis.min(2);
         self.bump_visual_revision();
         self.status_message = format!(

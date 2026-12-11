@@ -38,14 +38,14 @@ impl SnapApp {
 
         let mut state = ViewerState::new();
         state.slice_index = shape[0] / 2;
-        let (window_center, window_width) = crate::render::grayscale::file_window_for_plane(
+        let file_window = crate::render::grayscale::file_window_for_plane(
             &vol,
             protocol.preferred_axis,
             state.slice_index,
-        )
-        .unwrap_or((protocol.window_center, protocol.window_width));
-        state.window_center = Some(window_center);
-        state.window_width = Some(window_width);
+        );
+        state.window_center =
+            Some(file_window.map_or(protocol.window_center, |window| window.center));
+        state.window_width = Some(file_window.map_or(protocol.window_width, |window| window.width));
 
         self.cine.stop();
         #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
@@ -65,6 +65,7 @@ impl SnapApp {
         let status_msg = vol.load_status(status_msg);
         self.loaded = Some(vol);
         self.viewer_state = state;
+        self.window_source = super::window_level::WindowSource::FileFollow;
         self.axis = protocol.preferred_axis.min(2);
         self.coronal_slice = shape[1] / 2;
         self.sagittal_slice = shape[2] / 2;
@@ -273,6 +274,7 @@ impl SnapApp {
         self.rt_dvh_selected_roi = None;
         self.rt_dvh_cache = None;
         self.viewer_state = ViewerState::new();
+        self.window_source = super::window_level::WindowSource::FileFollow;
         self.linked_cursor = None;
         self.pointer_intensity = 0.0;
         self.pointer_suv = None;

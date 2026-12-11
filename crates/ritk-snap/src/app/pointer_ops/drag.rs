@@ -54,9 +54,10 @@ impl SnapApp {
                     dy,
                     WINDOW_LEVEL_SENSITIVITY,
                 );
-                self.viewer_state.window_center = Some(FloatElement::from_f64(new_center));
-                self.viewer_state.window_width = Some(FloatElement::from_f64(new_width));
-                self.bump_visual_revision();
+                let _ = self.assign_user_window(
+                    FloatElement::from_f64(new_center),
+                    FloatElement::from_f64(new_width),
+                );
             }
             _ => {}
         }
