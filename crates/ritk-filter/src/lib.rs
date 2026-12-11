@@ -145,9 +145,10 @@ pub use cpr::{generate_path, generate_path_batch};
 pub use cpr::{CprConfig, CprImageFilter};
 pub use downsample::DownsampleFilter;
 pub use projection::{
-    BinaryProjectionFilter, BinaryThresholdProjectionFilter, MaxIntensityProjectionFilter,
+    project_inclusive_slab, BinaryProjectionFilter, BinaryThresholdProjectionFilter,
+    InclusiveRange, InclusiveSlabError, MaxIntensityProjectionFilter,
     MeanIntensityProjectionFilter, MedianIntensityProjectionFilter, MinIntensityProjectionFilter,
-    ProjectionAxis, StdDevIntensityProjectionFilter, SumIntensityProjectionFilter,
+    ProjectionAxis, SlabReduction, StdDevIntensityProjectionFilter, SumIntensityProjectionFilter,
 };
 pub use pyramid::{MultiResolutionPyramid, NativeMultiResolutionPyramid};
 pub use resample::ResampleImageFilter;
