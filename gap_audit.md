@@ -1,22 +1,5 @@
 # RITK Gap Audit
 
-## RITK PNG 0.4.1 [patch]
-
-On `1e51baeb3`, [#1219](https://github.com/ryancinsight/ritk/issues/1219)
-was already fixed for gray by `0a58d9a15`. The RGB reader refused Rgb16.
-Both color entry points now read the native channel buffers. The downstream
-test exercises 65,536 values per channel, mixed depths, natural ordering
-and grayscale rejection. All codes fit the 24-bit binary32 significand.
-JPEG has a separate documented eight-bit display contract.
-
-On macOS arm64, `cargo nextest run --locked -p ritk-png -p ritk-io` passed
-738 tests with no skips. Strict no-dependency Clippy passed for PNG and the
-downstream test. `cargo semver-checks check-release -p ritk-png --baseline-version 0.4.0`
-failed before comparison. A fresh registry-only consumer of 0.4.0 also fails
-at `leto-ops 0.52.0` scalar impls line 313 with Eunomia 0.12.2 (E0277,
-missing RealElement bound). The locked workspace resolves Eunomia 0.12.1.
-Keep release on hold until the fresh graph compiles and compatibility passes.
-
 ## Incremental release baseline
 
 Reviewed [ritk-snap 0.3.1](crates/ritk-snap/Cargo.toml) at [85280aa0b7ff](https://github.com/ryancinsight/ritk/tree/85280aa0b7ffb3b5376780ebf1cb2bae296fe83b). The viewer manifest disables Cargo publication. Verify the installed application separately from the format libraries.
@@ -115,6 +98,35 @@ On the changed decoder, Chromium completed all four loads with 401,604,608 bytes
 ## Python denoising parity
 
 Six failures in the macOS ARM64 optimized wheel traced to three numeric differences from SimpleITK 2.5.8. ITK converts floored Gaussian draws to unsigned coordinates before testing the boundary. Apple ARM64 saturates negative draws to zero. Apple libc++ selects float powers for spline weights, and Clang contracts two multiply-adds in the squared norm. Correcting these operations preserves the existing bounds. All 1,301 Python tests that ran as ordinary passing cases now pass, with eight skips and one unexpected pass. The eight affected Rust packages pass 2,851 tests. All 223 applicable patch compatibility checks pass against published RITK Filter 0.6.0.
+
+## RITK PNG 0.4.1 [patch]
+
+On `1e51baeb3`, [#1219](https://github.com/ryancinsight/ritk/issues/1219)
+was already fixed for gray by `0a58d9a15`. The RGB reader refused Rgb16.
+Both color entry points now read the native channel buffers. The downstream
+test exercises 65,536 values per channel, mixed depths, natural ordering
+and grayscale rejection. All codes fit the 24-bit binary32 significand.
+JPEG has a separate documented eight-bit display contract.
+
+On macOS arm64, `cargo nextest run --locked -p ritk-png -p ritk-io` passed
+738 tests with no skips. Strict no-dependency Clippy passed for PNG and the
+downstream test. `cargo semver-checks check-release -p ritk-png --baseline-version 0.4.0`
+failed before comparison. A fresh registry-only consumer of 0.4.0 also fails
+at `leto-ops 0.52.0` scalar impls line 313 with Eunomia 0.12.2 (E0277,
+missing RealElement bound). The locked workspace resolves Eunomia 0.12.1.
+The registry 0.4.0 archive ships a lock with Eunomia 0.12.1. Using the
+original lock of each revision, generate JSON with
+`RUSTC_BOOTSTRAP=ritk_png cargo +1.97.0 rustdoc --locked --lib -- -Z unstable-options --output-format json`
+in each package. Compare with `cargo semver-checks check-release -p ritk-png --current-rustdoc <candidate.json> --baseline-rustdoc <published.json> --release-type patch`.
+Version 0.49.0 passes 223 checks and skips 30. Rustdoc 1.97 produces
+format 57, which this checker supports. No source or lock edits are needed.
+
+`cargo package --locked -p ritk-png` builds the eight-file archive, with
+warnings for yanked serde, serde_core and serde_derive 1.0.229.
+Resolution in an isolated extraction of that 0.4.1 archive without its
+lock or any path overrides reproduces E0277 under `cargo check --lib`.
+Hold release pending an upstream correction, a clean dependency check and
+a repeated registry consumer test.
 
 ## MGZ compute reader
 

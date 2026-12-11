@@ -6,7 +6,7 @@ Target: AsterSlice and RITK 1.0.0. The [sprint plan](docs/ritk-v1-sprint-plan.md
 
 ## RITK PNG 0.4.1 [patch]
 
-- [patch] [#1219](https://github.com/ryancinsight/ritk/issues/1219) covers grayscale and RGB channel precision. Repeat the compatibility gate and registry consumer check after the upstream Leto and Eunomia trait mismatch is resolved. Hold publication.
+- [patch] [#1219](https://github.com/ryancinsight/ritk/issues/1219) covers grayscale and RGB channel precision. Locked package and API checks pass. Hold publication until fresh resolution compiles after the upstream Leto and Eunomia trait mismatch is resolved.
 
 ## Active release sequence
 

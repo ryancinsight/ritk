@@ -17,7 +17,8 @@ The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.
 ## Patch sprint checklist
 
 - [x] [patch] RITK PNG 0.4.1 preserves all unsigned 16-bit codes in gray and RGB on disk and through the I/O readers (#1219).
-- [ ] [patch] RITK PNG 0.4.1 requires a passing SemVer comparison against 0.4.0 and a fresh consumer build. See the dependency failure in the gap audit.
+- [x] [patch] RITK PNG 0.4.1 passes locked packaging and a locked API comparison against the published 0.4.0 archive.
+- [ ] [patch] Repeat fresh dependency resolution on the PNG archive and a registry-only consumer before publication. See the dependency failure in the gap audit.
 
 The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-checkpoints) identify the crates supplying these AsterSlice-numbered checkpoints. Close .0 through .9 in order and finish required .10+ work before advancing the minor. Keep added patches in the same subsection with their own exit and evidence. Prefix version numbers with the member name when recording off-cycle crate work. For every exit, record the exact revision, affected package versions, commands, fixture digest, executed tests and skips, host/build profile, results and artifact IDs in the [gap audit](../gap_audit.md).
 
