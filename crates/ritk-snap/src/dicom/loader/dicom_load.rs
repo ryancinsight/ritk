@@ -115,6 +115,11 @@ fn load_preview(
 }
 
 fn loaded_volume_from_decoded_series(decoded: ritk_io::DecodedDicomSeries) -> Result<LoadedVolume> {
+    let acquired_planes = if decoded.resampled_slice_grid {
+        AcquiredPlanes::Unqualified
+    } else {
+        AcquiredPlanes::SourceInstances
+    };
     let mut volume = loaded_volume_from_scalar_data(
         Arc::new(decoded.volume),
         decoded.shape,
@@ -122,12 +127,9 @@ fn loaded_volume_from_decoded_series(decoded: ritk_io::DecodedDicomSeries) -> Re
         decoded.origin.to_array(),
         decoded.direction.to_row_major(),
         decoded.metadata,
-        None,
+        acquired_planes,
     )?;
     volume.padding = decoded.padding;
-    if !decoded.resampled_slice_grid {
-        volume.acquired_planes = AcquiredPlanes::SourceInstances;
-    }
     Ok(volume)
 }
 
@@ -141,7 +143,7 @@ fn loaded_volume_from_scalar_data(
     origin: [f64; 3],
     direction: [f64; 9],
     meta: ritk_io::DicomReadMetadata,
-    source: Option<std::path::PathBuf>,
+    acquired_planes: AcquiredPlanes,
 ) -> Result<LoadedVolume> {
     let modality = meta.modality;
     let patient_name = meta.patient_name.clone();
@@ -163,8 +165,8 @@ fn loaded_volume_from_scalar_data(
         origin,
         direction,
         metadata: Some(Box::new(meta)),
-        acquired_planes: AcquiredPlanes::Unqualified,
-        source,
+        acquired_planes,
+        source: None,
         modality,
         patient_name,
         patient_id,
@@ -180,6 +182,20 @@ fn loaded_volume_from_scalar_data(
     };
     crate::render::GrayscalePresentation::for_volume(&volume)
         .map_err(|error| anyhow::anyhow!("invalid DICOM grayscale presentation: {error}"))?;
+    if volume
+        .metadata
+        .as_deref()
+        .is_some_and(crate::render::grayscale::has_alternative_voi_lut)
+    {
+        if crate::render::grayscale::qualified_window_source(&volume, 0, 0).is_none() {
+            anyhow::bail!(
+                "DICOM VOI LUT Sequence cannot be applied and authored windows have no qualified acquired-plane mapping"
+            );
+        }
+        tracing::warn!(
+            "DICOM VOI LUT Sequence not applied; authored Window Center and Width are available on source images"
+        );
+    }
     Ok(volume)
 }
 
@@ -207,8 +223,15 @@ fn load_enhanced_pet_from_scanned_series(
     let origin = first.origin.to_array();
     let direction = first.direction.to_row_major();
     meta.enhanced_pet_selection = Some(selection);
-    let mut loaded =
-        loaded_volume_from_scalar_data(data, shape, spacing, origin, direction, meta, None)?;
+    let mut loaded = loaded_volume_from_scalar_data(
+        data,
+        shape,
+        spacing,
+        origin,
+        direction,
+        meta,
+        AcquiredPlanes::Unqualified,
+    )?;
     loaded
         .select_enhanced_pet_volume(0)
         .context("Enhanced PET initial volume is unavailable")?;
@@ -333,17 +356,15 @@ fn load_dicom_multiframe_volume_from_scanned_series(
     );
     let direction = flat.direction.to_row_major();
     metadata.direction = flat.direction.to_column_major();
-    let mut volume = loaded_volume_from_scalar_data(
+    loaded_volume_from_scalar_data(
         Arc::new(flat.data),
         flat.shape,
         metadata.spacing_mm(),
         metadata.origin_mm(),
         direction,
         metadata,
-        None,
-    )?;
-    volume.acquired_planes = acquired_planes;
-    Ok(volume)
+        acquired_planes,
+    )
 }
 
 /// Build a colour [`LoadedVolume`] from the substrate-free flat RGB core.

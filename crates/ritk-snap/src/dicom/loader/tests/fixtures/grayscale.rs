@@ -16,6 +16,15 @@ pub(crate) fn write_grayscale_presentation(
     photometric: &str,
     voi_function: Option<&str>,
 ) -> Result<(String, Vec<u8>)> {
+    write_grayscale_presentation_with_extra(root, photometric, voi_function, [])
+}
+
+pub(crate) fn write_grayscale_presentation_with_extra(
+    root: &Path,
+    photometric: &str,
+    voi_function: Option<&str>,
+    extra: impl IntoIterator<Item = DicomObjectNode>,
+) -> Result<(String, Vec<u8>)> {
     std::fs::create_dir_all(root).context("create grayscale presentation directory")?;
     let mut model = DicomObjectModel::new();
     for (group, element, vr, value) in [
@@ -73,6 +82,9 @@ pub(crate) fn write_grayscale_presentation(
         pixels,
     ));
 
+    for node in extra {
+        model.insert(node);
+    }
     let filename = "grayscale-presentation.dcm".to_owned();
     let path = root.join(&filename);
     ritk_io::write_dicom_object(&model, &path)
