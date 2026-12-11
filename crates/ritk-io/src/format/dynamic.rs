@@ -304,3 +304,7 @@ fn shift_rank(shift: PixelShift) -> (i32, i32, i32) {
         shift.columns,
     )
 }
+
+#[cfg(test)]
+#[path = "dynamic_tests.rs"]
+mod tests;
