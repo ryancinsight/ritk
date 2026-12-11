@@ -1,8 +1,8 @@
 //! Interchange contracts for loaded spatial volumes.
 
-mod padding;
 #[cfg(any(windows, target_arch = "wasm32", test))]
 mod image_order;
+mod padding;
 mod structured;
 
 #[cfg(any(windows, target_arch = "wasm32"))]

@@ -373,6 +373,20 @@ impl NativeViewerSession {
         Ok(())
     }
 
+    pub(super) fn report_catalog_result(
+        &mut self,
+        result: Result<bool>,
+        failure: &str,
+    ) -> std::result::Result<bool, super::NativeViewerError> {
+        match result {
+            Ok(changed) => Ok(changed),
+            Err(error) => {
+                self.active_app_mut().status_message = format!("{failure}: {error:#}");
+                Ok(true)
+            }
+        }
+    }
+
     #[cfg(windows)]
     pub(super) fn open_study_from_dialog(&mut self) -> Result<bool> {
         self.begin_study_open()

@@ -65,7 +65,10 @@ pub(crate) fn reorder_acquired_planes(
             .ok_or_else(|| anyhow!("image plane is outside the volume"))?;
         ordered.extend_from_slice(frame);
     }
+    let ordered_padding =
+        reorder_padding(&volume.padding, volume.data.len(), voxels, &permutation)?;
     *std::sync::Arc::make_mut(&mut volume.data) = ordered;
+    volume.padding = ordered_padding;
     let metadata = volume
         .metadata
         .as_mut()
@@ -87,6 +90,47 @@ pub(crate) fn reorder_acquired_planes(
         volume.origin = position;
     }
     Ok(())
+}
+
+fn padding_covers(mask: &ritk_io::StoredPaddingMask, samples: usize) -> bool {
+    if samples == 0 {
+        return mask.is_padding(0).is_none();
+    }
+    mask.is_padding(samples - 1).is_some() && mask.is_padding(samples).is_none()
+}
+
+fn reorder_padding(
+    mask: &ritk_io::StoredPaddingMask,
+    samples: usize,
+    voxels: usize,
+    permutation: &[usize],
+) -> Result<ritk_io::StoredPaddingMask> {
+    if !padding_covers(mask, samples) {
+        return Err(anyhow!("image sort padding mask does not cover the volume"));
+    }
+    let mut ordered = ritk_io::StoredPaddingMask::new(samples);
+    if mask.is_empty() {
+        return Ok(ordered);
+    }
+    for (destination, source) in permutation.iter().copied().enumerate() {
+        let mut frame = ritk_io::StoredPaddingMask::new(voxels);
+        let start = source
+            .checked_mul(voxels)
+            .ok_or_else(|| anyhow!("image plane offset overflows"))?;
+        for index in 0..voxels {
+            let at = start
+                .checked_add(index)
+                .ok_or_else(|| anyhow!("image plane offset overflows"))?;
+            if mask.is_padding(at) == Some(true) {
+                frame.try_mark(index)?;
+            }
+        }
+        let offset = destination
+            .checked_mul(voxels)
+            .ok_or_else(|| anyhow!("image plane offset overflows"))?;
+        ordered.or_from(&frame, offset)?;
+    }
+    Ok(ordered)
 }
 
 fn sort_record(slice: &DicomSliceMetadata) -> ImageSortRecord {
@@ -156,10 +200,17 @@ mod tests {
             radionuclide_half_life_s: None,
             radiopharmaceutical_start_time: None,
             decay_correction: None,
+            padding: {
+                let mut mask = ritk_io::StoredPaddingMask::new(2);
+                mask.try_mark(0).expect("padding index");
+                mask
+            },
         };
         reorder_acquired_planes(&mut volume, ImageSortMode::InstanceNumber)
             .expect("source instances can be reordered");
         assert_eq!(volume.data.as_slice(), &[20.0, 10.0]);
+        assert_eq!(volume.padding.is_padding(0), Some(false));
+        assert_eq!(volume.padding.is_padding(1), Some(true));
         let slices = &volume.metadata.expect("metadata").slices;
         assert_eq!(slices[0].instance_number, Some(1));
         assert_eq!(slices[1].instance_number, Some(2));
@@ -188,6 +239,7 @@ mod tests {
             radionuclide_half_life_s: None,
             radiopharmaceutical_start_time: None,
             decay_correction: None,
+            padding: ritk_io::StoredPaddingMask::new(1),
         };
         assert!(reorder_acquired_planes(&mut volume, ImageSortMode::FileName).is_err());
         assert_eq!(volume.data.as_slice(), &[1.0]);

@@ -59,30 +59,16 @@ impl NativeViewerSession {
     ) -> std::result::Result<bool, NativeViewerError> {
         match action {
             WindowAction::OpenMenu(_) => Ok(true),
-            WindowAction::OpenStudy => match self.open_study_from_dialog() {
-                Ok(reopened) => Ok(reopened),
-                Err(error) => {
-                    self.active_app_mut().status_message =
-                        format!("Could not open study: {error:#}");
-                    Ok(true)
-                }
-            },
-            WindowAction::AddStudy => match self.add_study_from_dialog() {
-                Ok(added) => Ok(added),
-                Err(error) => {
-                    self.active_app_mut().status_message =
-                        format!("Could not add study: {error:#}");
-                    Ok(true)
-                }
-            },
-            WindowAction::SetImageSort(mode) => match self.apply_image_sort(mode) {
-                Ok(()) => Ok(true),
-                Err(error) => {
-                    self.active_app_mut().status_message =
-                        format!("Could not sort images: {error:#}");
-                    Ok(true)
-                }
-            },
+            WindowAction::OpenStudy => {
+                self.report_catalog_result(self.open_study_from_dialog(), "Could not open study")
+            }
+            WindowAction::AddStudy => {
+                self.report_catalog_result(self.add_study_from_dialog(), "Could not add study")
+            }
+            WindowAction::SetImageSort(mode) => self.report_catalog_result(
+                self.apply_image_sort(mode).map(|()| true),
+                "Could not sort images",
+            ),
             #[cfg(windows)]
             WindowAction::Anonymize(scope, level) => match self.anonymize_from_dialog(scope, level)
             {
