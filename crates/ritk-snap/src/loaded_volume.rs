@@ -1,10 +1,14 @@
 use aequitas::systems::si::{quantities::Length, units::Millimeter};
 use arrayvec::ArrayString;
+#[cfg(any(windows, target_arch = "wasm32", test))]
 use ritk_spatial::Vector;
 
+#[cfg(any(windows, target_arch = "wasm32", test))]
 use crate::geometry::{length_mm, PixelSpacing};
 
+#[cfg(any(windows, target_arch = "wasm32", test))]
 pub(crate) const READER_ORIENTATION_DIRECTION_TOLERANCE: f64 = 1e-3;
+#[cfg(any(windows, target_arch = "wasm32", test))]
 pub(crate) const READER_NONUNIFORM_SPACING_THRESHOLD: f64 = 0.01;
 
 /// How the depth (axis-0) planes of a [`LoadedVolume`] relate to the retained
@@ -75,6 +79,7 @@ pub struct LoadedVolume {
 }
 
 impl LoadedVolume {
+    #[cfg(any(windows, target_arch = "wasm32", test))]
     pub(crate) fn load_status(&self, mut message: String) -> String {
         if self
             .metadata
@@ -217,6 +222,7 @@ impl LoadedVolume {
     /// Every retained DICOM slice must supply the same PixelSpacing; absence or
     /// conflict returns `None` instead of using display fallback geometry.
     /// Non-DICOM volumes use their format geometry.
+    #[cfg(any(windows, target_arch = "wasm32", test))]
     pub(crate) fn measurement_pixel_spacing(&self) -> Option<PixelSpacing> {
         let Some(metadata) = self.metadata.as_deref() else {
             return Some(PixelSpacing {
@@ -231,6 +237,7 @@ impl LoadedVolume {
             .then_some(PixelSpacing { row, column })
     }
 
+    #[cfg(any(windows, target_arch = "wasm32", test))]
     pub(crate) fn measurement_spacing(&self) -> Option<(PixelSpacing, Option<Length>)> {
         let slice = self
             .metadata
@@ -246,6 +253,7 @@ impl LoadedVolume {
     /// direction-admission policy. This inherited approximation limit is not a
     /// floating-point error bound. Projected gaps use the reader's median and 1%
     /// maximum-relative-deviation policy; display spacing is never a fallback.
+    #[cfg(any(windows, target_arch = "wasm32", test))]
     pub(crate) fn measurement_slice_spacing(&self) -> Option<Length> {
         let metadata = self.metadata.as_deref()?;
         let basis = |orientation: [f64; 6]| {

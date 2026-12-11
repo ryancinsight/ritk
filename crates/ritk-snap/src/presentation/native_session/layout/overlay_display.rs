@@ -1,6 +1,6 @@
 //! Native histogram window panel and per-pane colorbar overlays.
 //!
-//! The histogram strip reproduces the egui window panel
+//! The histogram strip reproduces the viewer's window panel
 //! ([`crate::ui::histogram`]) with log-scaled bars, the W/L band and the
 //! centre line; the colorbar reproduces [`crate::ui::colorbar`] as a sampled
 //! ramp with the window range labelled. Both project through the same
@@ -67,7 +67,7 @@ pub(crate) fn histogram_bounds(
 
 /// Format one window intensity for overlay labels.
 ///
-/// Mirrors the egui colorbar: one decimal, integers past ±1000.
+/// Mirrors the viewer colorbar: one decimal, integers past ±1000.
 pub(crate) fn intensity_label(value: f32) -> String {
     if value.abs() >= 1000.0 {
         format!("{value:.0}")
@@ -316,7 +316,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn intensity_label_matches_eframe_colorbar_rule() {
+    fn intensity_label_matches_colorbar_rule() {
         assert_eq!(intensity_label(12.345), "12.3");
         assert_eq!(intensity_label(-0.04), "-0.0");
         assert_eq!(intensity_label(1234.56), "1235");

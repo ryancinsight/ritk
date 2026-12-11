@@ -7,7 +7,10 @@
 
 use thiserror::Error;
 
-use crate::{AcquiredPlanes, LoadedVolume};
+#[cfg(any(windows, target_arch = "wasm32", test))]
+use crate::AcquiredPlanes;
+use crate::LoadedVolume;
+#[cfg(any(windows, target_arch = "wasm32", test))]
 use iris::color::{ColorMap, NamedColorMap, Normalized};
 use ritk_io::{DicomObjectModel, DicomReadMetadata, DicomSliceMetadata, DicomTag};
 
@@ -82,6 +85,7 @@ impl FileWindow {
 /// for a classic series, or the object's top-level window for every frame of
 /// a multi-frame object (PS3.3 C.11.2). A reformat, interpolation or unknown
 /// association has no qualified file preset.
+#[cfg(any(windows, target_arch = "wasm32", test))]
 pub(crate) fn file_window_for_plane(
     volume: &LoadedVolume,
     axis: usize,
@@ -134,8 +138,7 @@ pub enum VoiLutFunction {
 
 impl VoiLutFunction {
     /// Return the compact discriminant used by the GPU presentation uniform.
-    #[cfg(not(target_arch = "wasm32"))]
-    #[cfg(feature = "eframe-shell")]
+    #[cfg(any(windows, test))]
     pub(crate) const fn gpu_code(self) -> u32 {
         match self {
             Self::Linear => 0,
@@ -365,8 +368,7 @@ impl GrayscalePresentation {
     }
 
     /// Return the compact presentation bitfield used by the GPU uniform.
-    #[cfg(not(target_arch = "wasm32"))]
-    #[cfg(feature = "eframe-shell")]
+    #[cfg(any(windows, test))]
     pub(crate) const fn gpu_code(self) -> u32 {
         self.voi_function.gpu_code() | if self.invert { 4 } else { 0 }
     }
@@ -376,6 +378,7 @@ impl GrayscalePresentation {
 ///
 /// This host-neutral operation is shared by native and browser projection
 /// surfaces so scalar slab statistics cannot drift between presentation hosts.
+#[cfg(any(windows, target_arch = "wasm32", test))]
 pub(crate) fn map_scalar_value(
     value: f32,
     presentation: GrayscalePresentation,

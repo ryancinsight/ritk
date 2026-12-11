@@ -21,6 +21,7 @@
 //! Callers track in-flight state via [`super::PendingReadback`] and only
 //! resubmit once the receiver fires `Ok(())`.
 
+use crate::render::RgbaImage;
 use wgpu::BufferUsages;
 
 /// Cached GPU buffers for one render pass at a fixed output resolution.
@@ -51,7 +52,7 @@ impl GpuFrameCache {
     /// Both volume passes write premultiplied RGBA: VR composites
     /// front-to-back with premultiplied colour and MIP is opaque (A = 1), so
     /// the bytes are uploaded as premultiplied (#1247).
-    pub fn read_image(&self) -> Option<egui::ColorImage> {
+    pub fn read_image(&self) -> Option<RgbaImage> {
         crate::render::read_mapped_premultiplied_rgba(&self.staging_buf, [self.cols, self.rows])
     }
 

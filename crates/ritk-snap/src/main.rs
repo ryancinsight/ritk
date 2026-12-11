@@ -84,11 +84,7 @@ struct Args {
     /// empty viewer. Choose File > Open Study or press Ctrl+O to add images.
     #[arg(long)]
     metis_native: bool,
-    /// Use the legacy eframe compatibility shell instead of the default Métis
-    /// host on Windows.
-    #[cfg(feature = "eframe-shell")]
-    #[arg(long, conflicts_with = "metis_native")]
-    eframe: bool,
+
     /// Select the native Métis framebuffer layout.
     #[arg(long = "metis-native-layout", value_enum, default_value = "orthogonal")]
     native_presentation_mode: CliNativeLayout,
@@ -149,11 +145,8 @@ fn main() -> anyhow::Result<()> {
         writeln!(stdout, "{report}")?;
         return Ok(());
     }
-    #[cfg(feature = "eframe-shell")]
-    let eframe_requested = args.eframe;
-    #[cfg(not(feature = "eframe-shell"))]
-    let eframe_requested = false;
-    let metis_native = !eframe_requested && (args.metis_native || cfg!(windows));
+
+    let metis_native = args.metis_native || cfg!(windows);
     if args.capture_application && !metis_native {
         anyhow::bail!("--capture-application requires the Métis native shell");
     }

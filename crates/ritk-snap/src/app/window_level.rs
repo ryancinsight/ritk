@@ -79,7 +79,7 @@ impl SnapApp {
     ///
     /// Leave the window and its source alone when no source instance owns the
     /// currently displayed plane.
-    #[cfg(any(windows, target_arch = "wasm32", feature = "eframe-shell", test))]
+    #[cfg(any(windows, target_arch = "wasm32", test))]
     pub(crate) fn reset_file_window(&mut self) -> bool {
         let (index, _) = self.axis_slice_info(self.axis);
         let index = crate::volume::physical_plane(&self.image_browse, self.axis, index);

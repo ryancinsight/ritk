@@ -1,9 +1,12 @@
 //! Physical deviation measurements for one image-space segment.
 
-use super::{Annotation, MeasurementError};
+use super::Annotation;
+#[cfg(any(windows, target_arch = "wasm32", test))]
+use super::MeasurementError;
 
 impl Annotation {
     /// Return the baseline, physical offset, and acute angle for a segment.
+    #[cfg(any(windows, target_arch = "wasm32", test))]
     pub(crate) fn compute_deviation_with_angle(
         start: [f32; 2],
         end: [f32; 2],

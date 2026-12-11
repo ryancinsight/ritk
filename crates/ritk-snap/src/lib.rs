@@ -17,6 +17,10 @@
 //! - MRI summaries preserve the same affine contract but do not assume CT-specific table/bed semantics.
 //! - Ultrasound summaries must respect acquisition-specific orientation metadata and may not use CT-only display heuristics.
 
+// The application layer's production hosts are the Métis shells — the
+// native session on Windows and the browser session on wasm32. On other
+// targets it is compiled for the test suite only.
+#[cfg(any(windows, target_arch = "wasm32", test))]
 pub mod app;
 pub mod dicom;
 pub mod filter;
@@ -41,16 +45,11 @@ pub use geometry::{GeometrySummary, ModalityDisplay, ViewerResult, ViewerStatus}
 #[cfg(not(target_arch = "wasm32"))]
 pub use launch::{
     run_app, run_app_with_options, run_app_with_series_comparison,
-    run_responsive_native_app_with_options, AppLaunchOptions, CompatibilityPresentation,
-    NativePresentationMode,
+    run_responsive_native_app_with_options, AppLaunchOptions, NativePresentationMode,
 };
 #[cfg(target_arch = "wasm32")]
 pub use launch::{run_app_with_options, AppLaunchOptions, NativePresentationMode};
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-pub use launch::{
-    run_eframe_app, run_eframe_app_with_options, run_eframe_app_with_presentation,
-    run_eframe_app_with_viewport, EframeViewport, EframeViewportError,
-};
+
 #[cfg(target_arch = "wasm32")]
 pub use launch::{
     select_web_slice, select_web_tool, set_web_cine_rate, set_web_window_preset, start_web,

@@ -1,8 +1,11 @@
 //! Placement and spacing of image-space annotations.
 
-use super::{Annotation, AnnotationLocation, MeasurementError};
+#[cfg(any(windows, target_arch = "wasm32", test))]
+use super::AnnotationLocation;
+use super::{Annotation, MeasurementError};
 
 impl Annotation {
+    #[cfg(any(windows, target_arch = "wasm32", test))]
     pub(crate) fn location(&self) -> Option<AnnotationLocation> {
         match self {
             Self::Length { location, .. }
@@ -21,6 +24,7 @@ impl Annotation {
     }
 
     /// Associates a newly created annotation with its source pane location.
+    #[cfg(any(windows, target_arch = "wasm32", test))]
     pub(crate) fn with_location(mut self, location: AnnotationLocation) -> Self {
         match &mut self {
             Self::Length {
@@ -177,6 +181,7 @@ impl Annotation {
     }
 
     /// Return the physical length of all edges, including the closing edge.
+    #[cfg(any(windows, target_arch = "wasm32", test))]
     pub(crate) fn compute_polygon_perimeter(points: &[[f32; 2]], spacing: [f32; 2]) -> f32 {
         let Some((&first, &last)) = points.first().zip(points.last()) else {
             return 0.0;

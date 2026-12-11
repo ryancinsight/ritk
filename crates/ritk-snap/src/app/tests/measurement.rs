@@ -227,12 +227,12 @@ fn measurement_spacing_all_axes_are_distinct() {
 /// y = 20 + 5 × 2 = 30
 #[test]
 fn measurement_img_to_screen_analytical() {
-    let origin = egui::pos2(10.0, 20.0);
+    let origin = (10.0_f32, 20.0_f32);
     let scale = 2.0_f32;
-    let img_to_screen = |p: egui::Pos2| egui::pos2(origin.x + p.x * scale, origin.y + p.y * scale);
-    let screen = img_to_screen(egui::pos2(3.0, 5.0)); // col=3, row=5
+    let img_to_screen = |p: (f32, f32)| (origin.0 + p.0 * scale, origin.1 + p.1 * scale);
+    let screen = img_to_screen((3.0, 5.0)); // col=3, row=5
     assert_eq!(
-        (screen.x, screen.y),
+        screen,
         (16.0, 30.0),
         "img_to_screen must compute origin + img × scale analytically"
     );
@@ -379,55 +379,13 @@ fn native_dicom_geometry_controls_measurement_admission() {
 }
 
 #[test]
-fn filters_update_measurement_admission_by_geometry_effect() {
-    use super::super::state::MeasurementSpacingState;
-
-    for (filter, length) in [
-        (crate::FilterKind::Abs, Some(11.0)),
-        (
-            crate::FilterKind::Shrink {
-                factor_z: 1,
-                factor_y: 1,
-                factor_x: 2,
-            },
-            None,
-        ),
-    ] {
-        let mut app = SnapApp::default();
-        app.load_volume(dicom_volume(&[Some([7.0, 11.0])]), "measurement".to_owned());
-        app.active_filter = filter;
-        app.apply_filter_to_loaded_volume();
-        let volume = app.loaded.as_ref().unwrap();
-        assert_eq!(
-            volume.measurement_pixel_spacing(),
-            Some(admitted_spacing(7.0, 11.0))
-        );
-        let spacing = length.map_or(MeasurementSpacingState::Unavailable, |_| {
-            MeasurementSpacingState::Qualified {
-                in_plane: admitted_spacing(7.0, 11.0),
-                slice: None,
-            }
-        });
-        assert_eq!(app.measurement_pixel_spacing, spacing);
-        complete_length_on(&mut app, ImagePoint::new(1.0, 0.0));
-        match length {
-            Some(expected) => assert!(matches!(
-                app.annotations.as_slice(),
-                [Annotation::Length { length_mm, .. }] if *length_mm == expected
-            )),
-            None => assert!(app.annotations.is_empty()),
-        }
-    }
-}
-
-#[test]
 fn measurement_img_to_screen_origin_maps_to_rect_min() {
-    let origin = egui::pos2(50.0, 75.0);
+    let origin = (50.0_f32, 75.0_f32);
     let scale = 3.0_f32;
-    let img_to_screen = |p: egui::Pos2| egui::pos2(origin.x + p.x * scale, origin.y + p.y * scale);
-    let screen = img_to_screen(egui::pos2(0.0, 0.0));
+    let img_to_screen = |p: (f32, f32)| (origin.0 + p.0 * scale, origin.1 + p.1 * scale);
+    let screen = img_to_screen((0.0, 0.0));
     assert_eq!(
-        (screen.x, screen.y),
+        screen,
         (50.0, 75.0),
         "image origin must map to screen rect.min"
     );

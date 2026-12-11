@@ -27,20 +27,63 @@
 //! Scalar slices are converted through the WL LUT and then through a
 //! [`NamedColorMap`]. RGB slices preserve their three decoded channels and
 //! bypass scalar windowing. The canonical output is a bounded RGBA image;
-//! the eframe host adapts it to `egui::ColorImage` at its own boundary.
+//! each host adapts it at its own boundary.
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-use super::buffer_pool::RenderBufferPool;
 use super::{GrayscalePresentation, NamedColorMap, WindowLevel};
 use crate::LoadedVolume;
 use iris::color::{ColorMap, Normalized};
 
 // ── SliceRenderer ─────────────────────────────────────────────────────────────
 
+/// sRGB gamma byte to linear intensity (the transfer used by the display
+/// pipeline's premultiplication).
+#[cfg(any(windows, test))]
+fn linear_f32_from_gamma_u8(s: u8) -> f32 {
+    if s <= 10 {
+        s as f32 / 3294.6
+    } else {
+        ((s as f32 + 14.025) / 269.025).powf(2.4)
+    }
+}
+
+/// Linear intensity to sRGB gamma byte, clamped to the byte range.
+#[cfg(any(windows, test))]
+fn gamma_u8_from_linear_f32(l: f32) -> u8 {
+    if l <= 0.0 {
+        0
+    } else if l <= 0.0031308 {
+        (3294.6 * l + 0.5) as u8
+    } else if l <= 1.0 {
+        (269.025 * l.powf(1.0 / 2.4) - 14.025 + 0.5) as u8
+    } else {
+        255
+    }
+}
+
+/// Premultiply one unpremultiplied RGBA pixel in linear space.
+#[cfg(any(windows, test))]
+fn premultiply_pixel(r: u8, g: u8, b: u8, a: u8) -> [u8; 4] {
+    if a == 255 {
+        [r, g, b, a]
+    } else if a == 0 {
+        [0, 0, 0, 0]
+    } else {
+        let a_lin = a as f32 / 255.0;
+        [
+            gamma_u8_from_linear_f32(linear_f32_from_gamma_u8(r) * a_lin),
+            gamma_u8_from_linear_f32(linear_f32_from_gamma_u8(g) * a_lin),
+            gamma_u8_from_linear_f32(linear_f32_from_gamma_u8(b) * a_lin),
+            a,
+        ]
+    }
+}
+
 /// A bounded row-major RGBA image produced by the RITK display pipeline.
-#[cfg(all(not(target_arch = "wasm32"), any(feature = "eframe-shell", test)))]
+///
+/// Pixel bytes are premultiplied by alpha, matching the semantics the
+/// format-neutral pipeline has always exposed to its hosts.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct RgbaImage {
+pub struct RgbaImage {
     size: [usize; 2],
     pixels: Box<[u8]>,
 }
@@ -58,7 +101,6 @@ pub(crate) struct FrameRenderScratch {
     pub(crate) rgba: Vec<u8>,
 }
 
-#[cfg(all(not(target_arch = "wasm32"), any(feature = "eframe-shell", test)))]
 impl RgbaImage {
     pub(crate) fn new(size: [usize; 2], pixels: Vec<u8>) -> Self {
         debug_assert_eq!(
@@ -71,23 +113,50 @@ impl RgbaImage {
         }
     }
 
+    pub fn size(&self) -> [usize; 2] {
+        self.size
+    }
+
+    pub fn pixels(&self) -> &[u8] {
+        &self.pixels
+    }
+
+    #[cfg(any(windows, test))]
+    /// Build an image from unpremultiplied RGBA bytes, applying the
+    /// linear-space premultiplication the display pipeline has always used
+    /// (perceptual gamma in, multiply by linear alpha, gamma out), so pixel
+    /// values are identical to the ones hosts consumed before.
+    pub(crate) fn from_rgba_unmultiplied(size: [usize; 2], rgba: &[u8]) -> Self {
+        assert_eq!(
+            size[0].saturating_mul(size[1]).saturating_mul(4),
+            rgba.len()
+        );
+        let pixels = rgba
+            .chunks_exact(4)
+            .flat_map(|p| premultiply_pixel(p[0], p[1], p[2], p[3]))
+            .collect();
+        Self::new(size, pixels)
+    }
+
+    /// Build an image from premultiplied RGBA bytes without conversion.
+    #[cfg(any(windows, test))]
+    pub(crate) fn from_rgba_premultiplied(size: [usize; 2], rgba: &[u8]) -> Self {
+        Self::new(size, rgba.to_vec())
+    }
+
+    /// Build an opaque image from RGB bytes (alpha 255 everywhere).
+    pub(crate) fn from_rgb(size: [usize; 2], rgb: &[u8]) -> Self {
+        assert_eq!(size[0].saturating_mul(size[1]).saturating_mul(3), rgb.len());
+        let pixels = rgb
+            .chunks_exact(3)
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect();
+        Self::new(size, pixels)
+    }
+
     #[cfg(all(windows, test))]
     pub(crate) fn into_parts(self) -> ([usize; 2], Box<[u8]>) {
         (self.size, self.pixels)
-    }
-
-    /// Converts the neutral image for the legacy eframe host.
-    #[cfg(feature = "eframe-shell")]
-    pub(crate) fn to_color_image(&self) -> egui::ColorImage {
-        egui::ColorImage::from_rgba_unmultiplied(self.size, &self.pixels)
-    }
-
-    /// Converts a premultiplied-alpha image (front-to-back volume render
-    /// output) for the legacy eframe host without multiplying colour by
-    /// alpha a second time (#1247).
-    #[cfg(feature = "eframe-shell")]
-    pub(crate) fn to_premultiplied_color_image(&self) -> egui::ColorImage {
-        egui::ColorImage::from_rgba_premultiplied(self.size, &self.pixels)
     }
 }
 
@@ -99,7 +168,7 @@ impl RgbaImage {
 ///
 /// # Coordinate conventions
 ///
-/// | `axis` | Name     | Fixed index | Output: `[width, height]` in egui |
+/// | `axis` | Name     | Fixed index | Output: `[width, height]`        |
 /// |--------|----------|-------------|-----------------------------------|
 /// | 0      | Axial    | depth `d`   | `[cols, rows]`                    |
 /// | 1      | Coronal  | row `r`     | `[cols, depth]`                   |
@@ -110,34 +179,19 @@ impl RgbaImage {
 pub struct SliceRenderer;
 
 impl SliceRenderer {
-    /// Extract and render a single slice from `volume`.
+    /// Extracts and renders one slice into reusable caller-owned storage.
     ///
-    /// # Parameters
-    /// - `volume`   — source volume with row-major `[depth, rows, cols]` layout.
-    /// - `axis`     — 0 = axial (fixed depth), 1 = coronal (fixed row),
-    ///   2 = sagittal (fixed column).
-    /// - `index`    — position along `axis`; clamped to the valid range silently.
-    /// - `wl`       — DICOM window/level parameters for scalar intensity mapping.
-    /// - `colormap` — colormap applied after scalar WL normalisation; ignored for RGB.
+    /// The returned dimensions are `[width, height]`. The RGBA bytes in
+    /// `scratch.rgba` are valid for exactly that extent. The method preserves
+    /// the same invalid-channel and malformed-grayscale sentinel images as
+    /// [`Self::render_rgba`], while reusing both extraction and pixel buffers.
     ///
-    /// # Returns
-    /// An [`egui::ColorImage`] of size `[width, height]` (see table above).
-    /// This adapter is retained for the eframe host; Métis-facing consumers
-    /// use `render_rgba` and receive no egui carrier.
-    #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-    pub fn render(
-        volume: &LoadedVolume,
-        axis: usize,
-        index: usize,
-        wl: WindowLevel,
-        colormap: NamedColorMap,
-    ) -> egui::ColorImage {
-        Self::render_rgba(volume, axis, index, wl, colormap).to_color_image()
-    }
-
+    /// When `invert` is set, the presented RGB channels of successfully
+    /// rendered pixels map `c` to `255 - c` (negative display); alpha and all
+    /// sentinel images are left untouched.
     /// Extracts and renders one slice into the neutral RGBA carrier used by
-    /// Métis and other non-egui hosts.
-    #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
+    /// Métis and other hosts.
+    #[cfg(any(windows, target_arch = "wasm32", test))]
     pub(crate) fn render_rgba(
         volume: &LoadedVolume,
         axis: usize,
@@ -150,16 +204,6 @@ impl SliceRenderer {
         RgbaImage::new(size, scratch.rgba)
     }
 
-    /// Extracts and renders one slice into reusable caller-owned storage.
-    ///
-    /// The returned dimensions are `[width, height]`. The RGBA bytes in
-    /// `scratch.rgba` are valid for exactly that extent. The method preserves
-    /// the same invalid-channel and malformed-grayscale sentinel images as
-    /// [`Self::render_rgba`], while reusing both extraction and pixel buffers.
-    ///
-    /// When `invert` is set, the presented RGB channels of successfully
-    /// rendered pixels map `c` to `255 - c` (negative display); alpha and all
-    /// sentinel images are left untouched.
     pub(crate) fn render_rgba_into(
         scratch: &mut FrameRenderScratch,
         volume: &LoadedVolume,
@@ -247,75 +291,6 @@ impl SliceRenderer {
             apply_display_invert(&mut scratch.rgba);
         }
         [width, height]
-    }
-
-    /// Extract and render a single slice using pre-allocated scratch buffers.
-    ///
-    /// Produces output pixel-identical to [`Self::render`] for the same inputs
-    /// while eliminating two per-call heap allocations:
-    ///
-    /// 1. The `Vec<f32>` created by `extract_slice` (replaced by
-    ///    `pool.pixel_f32` reuse via `extract_slice_into`).
-    /// 2. The `Vec<u8>` RGBA intermediate (replaced by `pool.rgba_u8` reuse).
-    ///
-    /// # Differential equivalence invariant
-    ///
-    /// For all valid (`volume`, `axis`, `index`, `wl`, `colormap`) inputs:
-    /// ```text
-    /// render_with_scratch(pool, volume, axis, index, wl, colormap).pixels
-    ///   == render(volume, axis, index, wl, colormap).pixels
-    /// ```
-    #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-    pub(crate) fn render_with_scratch(
-        pool: &mut RenderBufferPool,
-        volume: &LoadedVolume,
-        axis: usize,
-        index: usize,
-        wl: WindowLevel,
-        colormap: NamedColorMap,
-    ) -> egui::ColorImage {
-        if volume.channels == 3 {
-            let Some(sample_max) = rgb_sample_max(volume) else {
-                return rejected_color_image();
-            };
-            let (width, height) =
-                volume.extract_slice_channels_into(&mut pool.pixel_f32, axis, index);
-            if width == 0 || height == 0 {
-                return egui::ColorImage::from_rgb([1, 1], &[0_u8, 0, 0]);
-            }
-            pool.resize_pixel_bytes(width * height * 4);
-            let valid = write_rgb_rgba(&pool.pixel_f32, &mut pool.rgba_u8, sample_max);
-            if !valid {
-                return invalid_color_image(volume.channels);
-            }
-            return egui::ColorImage::from_rgba_unmultiplied([width, height], &pool.rgba_u8);
-        }
-        if volume.channels != 1 {
-            return invalid_color_image(volume.channels);
-        }
-
-        let presentation = match GrayscalePresentation::for_volume(volume) {
-            Ok(presentation) => presentation,
-            Err(error) => {
-                tracing::error!(%error, "invalid DICOM grayscale presentation metadata");
-                return invalid_color_image(volume.channels);
-            }
-        };
-        let (width, height) = volume.extract_slice_into(&mut pool.pixel_f32, axis, index);
-        if width == 0 || height == 0 {
-            return egui::ColorImage::from_rgb([1, 1], &[0u8, 0, 0]);
-        }
-        pool.resize_pixel_bytes(width * height * 4);
-        write_scalar_rgba(
-            volume,
-            (axis, index, width),
-            presentation,
-            wl,
-            colormap,
-            &pool.pixel_f32,
-            &mut pool.rgba_u8,
-        );
-        egui::ColorImage::from_rgba_unmultiplied([width, height], &pool.rgba_u8)
     }
 }
 
@@ -430,31 +405,12 @@ fn rgb_component(value: f32, max: f32) -> Option<u8> {
     Some(byte as u8)
 }
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-fn invalid_channel_image(channels: u8) -> RgbaImage {
-    tracing::error!(channels, "slice rendering requires scalar or RGB channels");
-    RgbaImage::new([1, 1], vec![255, 0, 255, 255])
-}
-
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-fn invalid_color_image(channels: u8) -> egui::ColorImage {
-    invalid_channel_image(channels).to_color_image()
-}
-
-/// The rejection image for an RGB volume that was already reported.
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-fn rejected_color_image() -> egui::ColorImage {
-    let mut rgba = Vec::new();
-    write_invalid_image(&mut rgba);
-    RgbaImage::new([1, 1], rgba).to_color_image()
-}
-
 fn write_invalid_image(rgba: &mut Vec<u8>) {
     rgba.clear();
     rgba.extend_from_slice(&[255, 0, 255, 255]);
 }
 
-#[cfg(all(test, feature = "eframe-shell"))]
+#[cfg(test)]
 #[path = "tests_slice_render.rs"]
 mod tests;
 

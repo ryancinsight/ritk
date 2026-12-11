@@ -1,20 +1,23 @@
 //! Scalar axial maximum-intensity and volume-rendered projections.
 //!
 //! Projection math is host-neutral: RITK produces bounded RGBA storage and
-//! the optional eframe shell adapts that storage to its image carrier.
+//! each host adapts that storage to its own image carrier.
 
-#[cfg(any(feature = "eframe-shell", test))]
+#[cfg(test)]
 use crate::render::RgbaImage;
+#[cfg(any(windows, target_arch = "wasm32", test))]
 use crate::render::{map_scalar_value, GrayscalePresentation, NamedColorMap, WindowLevel};
+#[cfg(any(windows, target_arch = "wasm32", test))]
 use crate::LoadedVolume;
-#[cfg(any(feature = "eframe-shell", windows, target_arch = "wasm32", test))]
+#[cfg(any(windows, target_arch = "wasm32", test))]
 use iris::color::{ColorMap, Normalized};
 
 /// Per-voxel opacity scale for volume rendering. Canonical value per GPU VR spec.
+#[cfg(any(windows, target_arch = "wasm32"))]
 pub(crate) const DEFAULT_VR_ALPHA: f32 = 0.06;
 
 /// Render a scalar axial maximum-intensity projection into owned RGBA storage.
-#[cfg(any(feature = "eframe-shell", test))]
+#[cfg(test)]
 pub(crate) fn render_mip_axial_rgba(
     volume: &LoadedVolume,
     wl: WindowLevel,
@@ -25,7 +28,7 @@ pub(crate) fn render_mip_axial_rgba(
 }
 
 /// Render an axial maximum-intensity projection using caller-owned scratch.
-#[cfg(any(feature = "eframe-shell", test))]
+#[cfg(test)]
 pub(crate) fn render_mip_axial_rgba_with_scratch(
     scratch: &mut mnemosyne::AlignedVec<u8>,
     volume: &LoadedVolume,
@@ -71,6 +74,7 @@ pub(crate) fn render_mip_axial_rgba_into(
     [cols, rows]
 }
 
+#[cfg(any(windows, target_arch = "wasm32", test))]
 fn render_mip_pixels(
     volume: &LoadedVolume,
     presentation: GrayscalePresentation,
@@ -100,7 +104,7 @@ fn render_mip_pixels(
 }
 
 /// Render a scalar axial front-to-back volume projection into RGBA storage.
-#[cfg(any(feature = "eframe-shell", test))]
+#[cfg(test)]
 pub(crate) fn render_vr_axial_rgba(
     volume: &LoadedVolume,
     wl: WindowLevel,
@@ -112,7 +116,7 @@ pub(crate) fn render_vr_axial_rgba(
 }
 
 /// Render an axial volume projection using caller-owned scratch.
-#[cfg(any(feature = "eframe-shell", test))]
+#[cfg(test)]
 pub(crate) fn render_vr_axial_rgba_with_scratch(
     scratch: &mut mnemosyne::AlignedVec<u8>,
     volume: &LoadedVolume,
@@ -175,7 +179,7 @@ pub(crate) fn render_vr_axial_rgba_into(
 }
 
 /// Composite one front-to-back axial volume projection into caller storage.
-#[cfg(any(feature = "eframe-shell", windows, target_arch = "wasm32", test))]
+#[cfg(any(windows, target_arch = "wasm32", test))]
 fn render_vr_pixels(
     volume: &LoadedVolume,
     presentation: GrayscalePresentation,
@@ -215,6 +219,7 @@ fn render_vr_pixels(
     }
 }
 
+#[cfg(any(windows, target_arch = "wasm32", test))]
 fn valid_presentation(volume: &LoadedVolume) -> Option<GrayscalePresentation> {
     match GrayscalePresentation::for_volume(volume) {
         Ok(presentation) => Some(presentation),
@@ -225,7 +230,7 @@ fn valid_presentation(volume: &LoadedVolume) -> Option<GrayscalePresentation> {
     }
 }
 
-#[cfg(any(feature = "eframe-shell", windows, target_arch = "wasm32", test))]
+#[cfg(any(windows, target_arch = "wasm32", test))]
 fn channel_to_byte(value: f32) -> u8 {
     #[expect(
         clippy::cast_possible_truncation,
@@ -235,58 +240,13 @@ fn channel_to_byte(value: f32) -> u8 {
     byte
 }
 
-#[cfg(any(feature = "eframe-shell", test))]
+#[cfg(test)]
 fn unsupported_projection_image(channels: u8) -> RgbaImage {
     tracing::error!(channels, "3D projection requires a scalar volume");
     invalid_image()
 }
 
-#[cfg(any(feature = "eframe-shell", test))]
+#[cfg(test)]
 fn invalid_image() -> RgbaImage {
     RgbaImage::new([1, 1], vec![255_u8, 0, 255, 255])
-}
-
-#[cfg(feature = "eframe-shell")]
-/// Render a maximum-intensity projection for the eframe shell.
-pub fn render_mip_axial(
-    volume: &LoadedVolume,
-    wl: WindowLevel,
-    colormap: NamedColorMap,
-) -> egui::ColorImage {
-    render_mip_axial_rgba(volume, wl, colormap).to_color_image()
-}
-
-#[cfg(feature = "eframe-shell")]
-/// Render a maximum-intensity projection using eframe-owned scratch.
-pub(crate) fn render_mip_axial_with_scratch(
-    scratch: &mut mnemosyne::AlignedVec<u8>,
-    volume: &LoadedVolume,
-    wl: WindowLevel,
-    colormap: NamedColorMap,
-) -> egui::ColorImage {
-    render_mip_axial_rgba_with_scratch(scratch, volume, wl, colormap).to_color_image()
-}
-
-#[cfg(feature = "eframe-shell")]
-/// Render a volume-rendered projection for the eframe shell.
-pub fn render_vr_axial(
-    volume: &LoadedVolume,
-    wl: WindowLevel,
-    colormap: NamedColorMap,
-    alpha: f32,
-) -> egui::ColorImage {
-    render_vr_axial_rgba(volume, wl, colormap, alpha).to_premultiplied_color_image()
-}
-
-#[cfg(feature = "eframe-shell")]
-/// Render a volume-rendered projection using eframe-owned scratch.
-pub(crate) fn render_vr_axial_with_scratch(
-    scratch: &mut mnemosyne::AlignedVec<u8>,
-    volume: &LoadedVolume,
-    wl: WindowLevel,
-    colormap: NamedColorMap,
-    alpha: f32,
-) -> egui::ColorImage {
-    render_vr_axial_rgba_with_scratch(scratch, volume, wl, colormap, alpha)
-        .to_premultiplied_color_image()
 }
