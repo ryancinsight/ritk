@@ -8,6 +8,7 @@ pub mod dicom;
 /// completed, bounded DICOM bytes through the byte-reader API instead.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod dicomweb;
+pub mod dynamic;
 pub mod jpeg;
 pub mod metaimage;
 pub mod mgh;
