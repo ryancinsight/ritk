@@ -3,14 +3,20 @@
 use arrayvec::ArrayString;
 use std::path::PathBuf;
 
-/// Echo, phase, and acquisition identity of one classic stack.
+/// Echo, phase, acquisition, and diffusion identity of one classic stack.
 ///
 /// A missing component stays empty. It is not the same value as a declared zero.
+/// Diffusion quantities are exact millionths of the DICOM decimal, so a b-value
+/// in s/mm² cannot be confused with a direction cosine.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct AcquisitionStackKey {
     pub(crate) echoes: Vec<i32>,
     pub(crate) temporal_position: Option<i32>,
     pub(crate) acquisition_number: Option<i32>,
+    /// Diffusion b-value (0018,9087), in millionths of s/mm².
+    pub(crate) diffusion_b_value: Option<i64>,
+    /// Diffusion Gradient Orientation (0018,9089), three cosines in millionths.
+    pub(crate) diffusion_direction: Option<[i64; 3]>,
 }
 
 /// Metadata for a discovered DICOM series.

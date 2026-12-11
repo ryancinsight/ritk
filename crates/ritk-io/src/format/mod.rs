@@ -1,3 +1,5 @@
+pub use ritk_dicom::FileReadCancel;
+
 pub mod analyze;
 pub mod dicom;
 /// Native DICOMweb transport backed by the blocking HTTP client.

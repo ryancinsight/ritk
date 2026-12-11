@@ -1,10 +1,9 @@
-//! Split one Series Instance UID into echo, phase, and acquisition stacks.
+//! Split one Series Instance UID into echo, phase, acquisition, and diffusion stacks.
 //!
-//! The key is (EchoNumbers, TemporalPositionIdentifier, AcquisitionNumber).
-//! AcquisitionNumber is the fallback discriminator: its label is emitted only
-//! when echo and phase do not already separate the instances. Instances that
-//! share the whole key stay together, so a duplicated plane still fails the
-//! single-stack spacing check.
+//! The key is (EchoNumbers, TemporalPositionIdentifier, AcquisitionNumber,
+//! Diffusion b-value, Diffusion Gradient Orientation). A label is emitted only
+//! for components that vary. Instances that share the whole key stay together,
+//! so a duplicated plane still fails the single-stack spacing check.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -19,6 +18,9 @@ pub(super) const SERIES_NUMBER: DicomTag = DicomTag::new(0x0020, 0x0011);
 pub(super) const ECHO_NUMBERS: DicomTag = DicomTag::new(0x0018, 0x0086);
 pub(super) const TEMPORAL_POSITION_IDENTIFIER: DicomTag = DicomTag::new(0x0020, 0x0100);
 pub(super) const ACQUISITION_NUMBER: DicomTag = DicomTag::new(0x0020, 0x0012);
+pub(super) const DIFFUSION_B_VALUE: DicomTag = DicomTag::new(0x0018, 0x9087);
+pub(super) const DIFFUSION_GRADIENT_ORIENTATION: DicomTag = DicomTag::new(0x0018, 0x9089);
+const DIFFUSION_MICRO: f64 = 1_000_000.0;
 
 pub(super) struct CatalogInstance {
     pub(super) uid: ArrayString<64>,
@@ -34,11 +36,15 @@ pub(super) fn acquisition_stack_key(
     echo_numbers: Option<&str>,
     temporal_position: Option<&str>,
     acquisition_number: Option<&str>,
+    diffusion_b_value: Option<&[u8]>,
+    diffusion_direction: Option<&[u8]>,
 ) -> Result<AcquisitionStackKey> {
     Ok(AcquisitionStackKey {
         echoes: integer_list(echo_numbers, "EchoNumbers")?,
         temporal_position: single_integer(temporal_position, "TemporalPositionIdentifier")?,
         acquisition_number: single_integer(acquisition_number, "AcquisitionNumber")?,
+        diffusion_b_value: diffusion_scalar(diffusion_b_value, "Diffusion b-value")?,
+        diffusion_direction: parse_diffusion_direction(diffusion_direction)?,
     })
 }
 
@@ -115,6 +121,12 @@ fn stack_qualifiers(keys: &[AcquisitionStackKey]) -> Vec<Option<String>> {
     let acquisition_varies = keys
         .iter()
         .any(|key| key.acquisition_number != first.acquisition_number);
+    let b_value_varies = keys
+        .iter()
+        .any(|key| key.diffusion_b_value != first.diffusion_b_value);
+    let direction_varies = keys
+        .iter()
+        .any(|key| key.diffusion_direction != first.diffusion_direction);
     keys.iter()
         .map(|key| {
             Some(qualifier_text(
@@ -122,6 +134,8 @@ fn stack_qualifiers(keys: &[AcquisitionStackKey]) -> Vec<Option<String>> {
                 echo_varies,
                 temporal_varies,
                 acquisition_varies,
+                b_value_varies,
+                direction_varies,
             ))
         })
         .collect()
@@ -132,6 +146,8 @@ fn qualifier_text(
     echo_varies: bool,
     temporal_varies: bool,
     acquisition_varies: bool,
+    b_value_varies: bool,
+    direction_varies: bool,
 ) -> String {
     let mut parts = Vec::new();
     if echo_varies {
@@ -160,7 +176,122 @@ fn qualifier_text(
             None => "acquisition unspecified".to_owned(),
         });
     }
+    if b_value_varies {
+        parts.push(match key.diffusion_b_value {
+            Some(value) => format!("b {}", format_micro(value)),
+            None => "b unspecified".to_owned(),
+        });
+    }
+    if direction_varies {
+        parts.push(match key.diffusion_direction {
+            Some(direction) => format!(
+                "direction {},{},{}",
+                format_micro(direction[0]),
+                format_micro(direction[1]),
+                format_micro(direction[2])
+            ),
+            None => "direction unspecified".to_owned(),
+        });
+    }
     parts.join(" · ")
+}
+
+fn diffusion_scalar(bytes: Option<&[u8]>, name: &str) -> Result<Option<i64>> {
+    let Some(components) = diffusion_components(bytes, name)? else {
+        return Ok(None);
+    };
+    if components.len() != 1 {
+        bail!("DICOM {name} must contain one number");
+    }
+    Ok(Some(components[0]))
+}
+
+fn parse_diffusion_direction(bytes: Option<&[u8]>) -> Result<Option<[i64; 3]>> {
+    let Some(components) = diffusion_components(bytes, "Diffusion Gradient Orientation")? else {
+        return Ok(None);
+    };
+    let [x, y, z] = components.as_slice() else {
+        bail!("DICOM Diffusion Gradient Orientation must contain three numbers");
+    };
+    Ok(Some([*x, *y, *z]))
+}
+
+fn diffusion_components(bytes: Option<&[u8]>, name: &str) -> Result<Option<Vec<i64>>> {
+    let Some(bytes) = bytes.filter(|bytes| !bytes.is_empty()) else {
+        return Ok(None);
+    };
+    if bytes_are_decimal_text(bytes) {
+        let text = std::str::from_utf8(bytes).context("invalid DICOM decimal")?;
+        let text = text.trim_end_matches([' ', '\0']);
+        if text.is_empty() {
+            return Ok(None);
+        }
+        let mut values = Vec::new();
+        for component in text.split('\\') {
+            let component = component.trim();
+            if !component.is_empty() {
+                values.push(scale_decimal(component, name)?);
+            }
+        }
+        return Ok(Some(values));
+    }
+    if !bytes.len().is_multiple_of(8) {
+        bail!("DICOM {name} is not a decimal or a binary float");
+    }
+    let mut values = Vec::new();
+    for chunk in bytes.chunks_exact(8) {
+        let mut bits = [0_u8; 8];
+        bits.copy_from_slice(chunk);
+        values.push(scale_finite(f64::from_le_bytes(bits), name)?);
+    }
+    Ok(Some(values))
+}
+
+fn bytes_are_decimal_text(bytes: &[u8]) -> bool {
+    let Some(end) = bytes.iter().rposition(|byte| *byte != 0 && *byte != b' ') else {
+        return false;
+    };
+    bytes[..=end]
+        .iter()
+        .all(|byte| matches!(byte, b'0'..=b'9' | b'.' | b'-' | b'+' | b'\\' | b'e' | b'E'))
+}
+
+fn scale_decimal(text: &str, name: &str) -> Result<i64> {
+    let value = text
+        .parse::<f64>()
+        .with_context(|| format!("invalid DICOM {name}"))?;
+    scale_finite(value, name)
+}
+
+fn scale_finite(value: f64, name: &str) -> Result<i64> {
+    if !value.is_finite() {
+        bail!("DICOM {name} is not finite");
+    }
+    let scaled = (value * DIFFUSION_MICRO).round();
+    if !scaled.is_finite() || scaled > i64::MAX as f64 || scaled < i64::MIN as f64 {
+        bail!("DICOM {name} is out of range");
+    }
+    Ok(scaled as i64)
+}
+
+fn format_micro(value: i64) -> String {
+    let negative = value < 0;
+    let magnitude = value.unsigned_abs();
+    let whole = magnitude / 1_000_000;
+    let fraction = magnitude % 1_000_000;
+    let mut text = if fraction == 0 {
+        whole.to_string()
+    } else {
+        let mut digits = format!("{fraction:06}");
+        while digits.ends_with('0') {
+            digits.pop();
+        }
+        format!("{whole}.{digits}")
+    };
+    if negative {
+        text.insert(0, '-');
+    }
+    text
 }
 
 fn integer_list(text: Option<&str>, name: &str) -> Result<Vec<i32>> {
@@ -212,6 +343,7 @@ mod tests {
             echoes: echoes.to_vec(),
             temporal_position: temporal,
             acquisition_number: acquisition,
+            ..AcquisitionStackKey::default()
         }
     }
 
@@ -242,13 +374,18 @@ mod tests {
 
     #[test]
     fn integer_components_reject_malformed_text_and_keep_absence_distinct() {
-        let parsed = acquisition_stack_key(Some("1\\2"), Some(" 3 "), None).expect("stack key");
+        let parsed =
+            acquisition_stack_key(Some("1\\2"), Some(" 3 "), None, None, None).expect("stack key");
         assert_eq!(parsed, key(&[1, 2], Some(3), None));
         assert_eq!(
-            acquisition_stack_key(Some("  "), None, Some("")).expect("absent components"),
+            acquisition_stack_key(Some("  "), None, Some(""), None, None).expect("absent"),
             key(&[], None, None)
         );
-        assert!(acquisition_stack_key(Some("x"), None, None).is_err());
-        assert!(acquisition_stack_key(None, Some("1\\2"), None).is_err());
+        assert!(acquisition_stack_key(Some("x"), None, None, None, None).is_err());
+        assert!(acquisition_stack_key(None, Some("1\\2"), None, None, None).is_err());
+        let b0 = acquisition_stack_key(None, None, None, Some(b"0"), None).expect("b 0");
+        let absent = acquisition_stack_key(None, None, None, None, None).expect("no b");
+        assert_ne!(b0.diffusion_b_value, absent.diffusion_b_value);
+        assert_eq!(b0.diffusion_b_value, Some(0));
     }
 }
