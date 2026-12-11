@@ -60,7 +60,8 @@ fn write_native_series(dir: &Path, planar: u16) {
 fn write_rle_series(dir: &Path, planar: u16) {
     for slice in 0..2_u8 {
         let [red, green, blue] = planes(&interleaved(slice));
-        let fragment = build_rle_fragment_from_planes(&[&red, &green, &blue]);
+        let fragment =
+            build_rle_fragment_from_planes(&[&red, &green, &blue], usize::from(DIMENSIONS[1]));
         let fragments: SmallVec<[Vec<u8>; 2]> = SmallVec::from_vec(vec![fragment]);
         let uid = format!("2.25.9{planar}0{slice}");
         let mut obj = rgb_slice_dataset(
