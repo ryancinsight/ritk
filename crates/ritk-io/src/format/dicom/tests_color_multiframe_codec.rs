@@ -34,6 +34,11 @@ fn load_codec(
     });
     let [rows, cols] = dimensions.map(usize::from);
     assert_eq!(volume.shape, [2, rows, cols, RGB_CHANNELS]);
+    let bytes = std::fs::read(&path).expect("read existing Part 10 fixture");
+    let borrowed = load_color_multiframe_flat_from_bytes("rgb.dcm", &bytes)
+        .expect("borrowed source decodes the same frames");
+    assert_eq!(borrowed.shape, volume.shape);
+    assert_eq!(borrowed.data, volume.data);
     volume.data
 }
 
@@ -72,4 +77,17 @@ fn jpeg_2000_lossless_multiframe_ignores_planar_configuration() {
     assert_eq!(&interleaved[..6], &[0.0, 57.0, 114.0, 12.0, 70.0, 128.0]);
     assert_eq!(interleaved, [frame.as_slice(), frame.as_slice()].concat());
     assert_eq!(planar, interleaved);
+}
+
+#[test]
+fn jpeg_ls_lossless_multiframe_preserves_channels() {
+    use crate::format::dicom::color_codec_fixture::{
+        jls_lossless_rgb_frames, jls_rgb_samples, JLS_DIMENSIONS, JPEG_LS_LOSSLESS,
+    };
+    let expected = [jls_rgb_samples(0), jls_rgb_samples(23)].concat();
+    let fragments = jls_lossless_rgb_frames();
+    assert_eq!(
+        load_codec(JPEG_LS_LOSSLESS, JLS_DIMENSIONS, &fragments, 0),
+        expected
+    );
 }

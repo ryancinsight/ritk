@@ -3,9 +3,7 @@
 //! Codec streams decode to interleaved samples whatever PlanarConfiguration
 //! declares, so each fixture is encoded once and written under both header
 //! values. JPEG baseline comes from the `image` crate's encoder; JPEG 2000
-//! lossless is the OpenJPEG-produced three-component fixture shared with
-//! `ritk-codecs`. No RGB encoder exists for JPEG-LS: RITK's encoder and
-//! decoder are single-component only.
+//! lossless comes from OpenJPEG, and JPEG-LS from CharLS.
 
 /// JPEG Baseline (Process 1) transfer syntax.
 pub(crate) const JPEG_BASELINE: &str = "1.2.840.10008.1.2.4.50";
@@ -79,4 +77,32 @@ fn pad_even(mut fragment: Vec<u8>) -> Vec<u8> {
         fragment.push(0);
     }
     fragment
+}
+
+/// CharLS 2.4.2 fixtures from the JPEG-LS codec generator. Local copies keep
+/// the packaged I/O crate tests independent of sibling checkout paths.
+pub(crate) fn jls_lossless_rgb_frames() -> [Vec<u8>; 2] {
+    [
+        pad_even(include_bytes!("../../../tests/fixtures/jpeg_ls/rgb8-mode0.jls").to_vec()),
+        pad_even(include_bytes!("../../../tests/fixtures/jpeg_ls/rgb8-mode2-second.jls").to_vec()),
+    ]
+}
+
+pub(crate) const JPEG_LS_LOSSLESS: &str = "1.2.840.10008.1.2.4.80";
+pub(crate) const JLS_DIMENSIONS: [u16; 2] = [9, 13];
+
+pub(crate) fn jls_rgb_samples(offset: u16) -> Vec<f32> {
+    let [rows, cols] = JLS_DIMENSIONS;
+    (0..rows)
+        .flat_map(|y| (0..cols).map(move |x| (x, y)))
+        .flat_map(|(x, y)| {
+            (0..3).map(move |c| {
+                if x < 4 && y < 3 {
+                    0.0
+                } else {
+                    f32::from((31 * x + 43 * y + 701 * c + (x ^ y) * (c + 1) * 19 + offset) % 256)
+                }
+            })
+        })
+        .collect()
 }

@@ -80,7 +80,9 @@ native-session test also establishes that the viewer opens the study and
 presents expected pixels. The modality/transfer-syntax inventory on PDF page 9
 still needs a [complete native matrix](../../backlog/RITK-SNAP-FORMAT-VIEWER-001.md) for monochrome, color, multiframe, RLE,
 JPEG lossy/lossless, JPEG 2000, and JPEG-LS. SR, PDF, and MPEG objects are
-tracked separately above.
+tracked separately above. The RGB JPEG-LS reader supports lossless and
+near-lossless DICOM, with separate scans, line interleave, or sample
+interleave. RGB JPEG-LS encoding is not available.
 
 Run the Windows viewer tests from the repository root.
 
