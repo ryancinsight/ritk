@@ -81,4 +81,54 @@ impl DicomSeriesInfo {
     pub fn instance_count(&self) -> usize {
         self.file_paths.len()
     }
+
+    /// Title for one catalog row.
+    ///
+    /// An unsplit series with no description uses its position (`Series 1`).
+    /// A stack that shares its Series Instance UID with another stack uses the
+    /// DICOM Series Number when present, then the stack suffix (`Series 5 · echo 2`).
+    #[must_use]
+    pub fn catalog_title(&self, fallback_index: usize) -> String {
+        let description: String = self
+            .series_description
+            .trim()
+            .chars()
+            .filter(|character| !character.is_control())
+            .collect();
+        let base = if description.is_empty() {
+            let number = self.stack_qualifier.as_ref().and(self.series_number);
+            match number {
+                Some(number) => format!("Series {number}"),
+                None => format!("Series {}", fallback_index.saturating_add(1)),
+            }
+        } else {
+            description
+        };
+        match self.stack_qualifier.as_deref() {
+            Some(qualifier) if !qualifier.is_empty() => format!("{base} · {qualifier}"),
+            _ => base,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DicomSeriesInfo;
+
+    #[test]
+    fn split_stack_title_uses_the_series_number_and_qualifier() {
+        let mut info = DicomSeriesInfo::new("2.25.5", String::new(), "MR", "P".to_owned(), vec![]);
+        info.series_number = Some(5);
+        info.stack_qualifier = Some("echo 2".to_owned());
+        assert_eq!(info.catalog_title(0), "Series 5 · echo 2");
+
+        info.series_description = "T2".to_owned();
+        info.series_number = None;
+        info.stack_qualifier = Some("phase 3".to_owned());
+        assert_eq!(info.catalog_title(4), "T2 · phase 3");
+
+        info.series_description.clear();
+        info.stack_qualifier = None;
+        assert_eq!(info.catalog_title(0), "Series 1");
+    }
 }
