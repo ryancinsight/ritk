@@ -67,6 +67,22 @@ impl NativeViewerSession {
                     Ok(true)
                 }
             },
+            WindowAction::AddStudy => match self.add_study_from_dialog() {
+                Ok(added) => Ok(added),
+                Err(error) => {
+                    self.active_app_mut().status_message =
+                        format!("Could not add study: {error:#}");
+                    Ok(true)
+                }
+            },
+            WindowAction::SetImageSort(mode) => match self.apply_image_sort(mode) {
+                Ok(()) => Ok(true),
+                Err(error) => {
+                    self.active_app_mut().status_message =
+                        format!("Could not sort images: {error:#}");
+                    Ok(true)
+                }
+            },
             #[cfg(windows)]
             WindowAction::Anonymize(scope, level) => match self.anonymize_from_dialog(scope, level)
             {
