@@ -161,15 +161,30 @@ fn profile_basic_replace_uids_includes_all_uids() {
     }
 }
 
+/// UID attributes Basic removes but a UID-replacing profile remaps instead:
+/// the later UID entry supersedes the Basic removal.
+const SUPERSEDED_BY_UID_REMAP: [DicomTag; 4] = [
+    DicomTag::new(0x0018, 0x1002),
+    DicomTag::new(0x0020, 0x0200),
+    DicomTag::new(0x0088, 0x0140),
+    DicomTag::new(0x0400, 0x0100),
+];
+
 #[test]
 fn profile_basic_replace_uids_retains_basic_actions() {
     let basic = AnonymizationProfile::Basic.tag_actions();
     let replace = AnonymizationProfile::BasicReplaceUids.tag_actions();
-    // Every tag from Basic must appear in BasicReplaceUids with the same action.
+    // Every tag from Basic must appear in BasicReplaceUids with the same
+    // action, except the superseded UID attributes, which remap.
     for (tag, expected_action) in basic {
+        let expected = if SUPERSEDED_BY_UID_REMAP.contains(&tag) {
+            TagAction::ReplaceUid
+        } else {
+            expected_action
+        };
         assert_eq!(
             find_action(&replace, tag),
-            Some(expected_action),
+            Some(expected),
             "BasicReplaceUids must contain all Basic actions; missing {tag:?}"
         );
     }
@@ -246,9 +261,14 @@ fn profile_enhanced_includes_basic_actions() {
     let basic = AnonymizationProfile::Basic.tag_actions();
     let enhanced = AnonymizationProfile::Enhanced.tag_actions();
     for (tag, expected_action) in &basic {
+        let expected = if SUPERSEDED_BY_UID_REMAP.contains(tag) {
+            TagAction::ReplaceUid
+        } else {
+            *expected_action
+        };
         assert_eq!(
             find_action(&enhanced, *tag),
-            Some(*expected_action),
+            Some(expected),
             "Enhanced must contain all Basic actions; missing {tag:?}"
         );
     }
@@ -266,14 +286,19 @@ fn profile_enhanced_has_derivation_description_remove() {
 
 #[test]
 fn profile_enhanced_removes_private_tags_by_default() {
-    assert!(
-        AnonymizationProfile::Enhanced.removes_private_tags(),
-        "Enhanced profile must mandate private tag removal"
-    );
-    assert!(
-        !AnonymizationProfile::Basic.removes_private_tags(),
-        "Basic profile must not mandate private tag removal"
-    );
+    // Every profile mandates private tag removal (#1314): Table E.1-1
+    // gives private attributes action X already at the Basic level.
+    for profile in [
+        AnonymizationProfile::Basic,
+        AnonymizationProfile::BasicReplaceUids,
+        AnonymizationProfile::Aggressive,
+        AnonymizationProfile::Enhanced,
+    ] {
+        assert!(
+            profile.removes_private_tags(),
+            "{profile:?} must mandate private tag removal"
+        );
+    }
 }
 
 // ─── UID hash ─────────────────────────────────────────────────────────────────

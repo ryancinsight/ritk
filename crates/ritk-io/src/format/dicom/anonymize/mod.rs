@@ -112,8 +112,9 @@ pub struct AnonymizeOptions {
     /// When `CleaningPolicy::Clean`, remove all private DICOM elements (those
     /// with an odd group number, excluding the file meta-header group 0x0002).
     /// This removes institution-specific private attributes that may carry PHI.
-    /// Defaults to `CleaningPolicy::Skip`. The `Enhanced` profile sets this
-    /// to `CleaningPolicy::Clean` automatically.
+    /// Defaults to `CleaningPolicy::Skip`; every profile also mandates
+    /// private-tag removal on its own (PS 3.15 Table E.1-1 action X), so
+    /// private elements are removed regardless of this setting.
     pub clean_private_tags: CleaningPolicy,
 }
 
