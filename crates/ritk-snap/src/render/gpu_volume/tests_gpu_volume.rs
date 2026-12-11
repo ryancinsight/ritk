@@ -368,3 +368,52 @@ fn gpu_mip_empty_volume_no_panic() {
         "Output size must be [cols, rows] = [4, 4]"
     );
 }
+
+#[test]
+fn gpu_tiny_linear_exact_centres_mip_and_vr_before_saturation() {
+    use ritk_io::{DicomObjectNode, DicomReadMetadata, DicomTag};
+
+    let Some(mut renderer) = GpuVolumeRenderer::try_create() else {
+        assert!(
+            !matches!(
+                std::env::var("WGPU_BACKEND").as_deref(),
+                Ok("metal" | "vulkan")
+            ),
+            "the explicitly requested GPU test adapter must be available"
+        );
+        return;
+    };
+    let mut volume = make_uniform_volume(1, 1, 3, 0.0);
+    let center = 1.0_f32;
+    volume.data = Arc::new(vec![center.next_down(), center, center.next_up()]);
+    let mut metadata = DicomReadMetadata::default();
+    metadata.preservation.object.insert(DicomObjectNode::text(
+        DicomTag::new(0x0028, 0x1056),
+        "CS",
+        "LINEAR_EXACT",
+    ));
+    volume.metadata = Some(Box::new(metadata));
+
+    let window = WindowLevel::new(f64::from(center), 1.0e-10);
+    let colormap = NamedColorMap::Grayscale;
+    let mip = render_mip_sync(&mut renderer, &volume, window, colormap)
+        .expect("GPU returns the exact-width MIP");
+    let channels: Vec<_> = mip.pixels.iter().map(|pixel| pixel.r()).collect();
+    assert_eq!(channels.len(), 3);
+    assert_eq!(channels[0], 0);
+    assert!(channels[1].abs_diff(128) <= 1, "{channels:?}");
+    assert_eq!(channels[2], 255);
+
+    for _ in 0..2 {
+        let _ = renderer.render_vr(&volume, window, colormap, 1.0);
+        renderer.poll_blocking();
+    }
+    let GpuRenderResult::Ready(vr) = renderer.render_vr(&volume, window, colormap, 1.0) else {
+        panic!("GPU must return the exact-width volume rendering");
+    };
+    let alpha: Vec<_> = vr.pixels.iter().map(|pixel| pixel.a()).collect();
+    assert_eq!(alpha.len(), 3);
+    assert_eq!(alpha[0], 0);
+    assert!(alpha[1].abs_diff(128) <= 1, "{alpha:?}");
+    assert_eq!(alpha[2], 255);
+}

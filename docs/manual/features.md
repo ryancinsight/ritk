@@ -51,7 +51,7 @@ These tests do not certify clinical accuracy.
 | Images/original DICOM/movies/clipboard, 110–111 and 144–147 | Developer frame capture; native anonymized/repaired study copies | Reader-facing image/source/movie export, clipboard, and session controls remain [export work](../../backlog/RITK-SNAP-NATIVE-EXPORT-001.md). Artifact tests must decode and compare pixels, rates, or SOP instances. |
 | Multiple series/windows, 148–154 | Series picker and panel grid with maximize/close | [Native series-browser tests](../../crates/ritk-snap/src/presentation/native_session/tests/series_browser) assert identity and panel lifetime. Multiple top-level windows and duplication remain shell work. |
 | Synchronization/cross-reference/3D cursor, 155–160 | Linked cursor in orthogonal MPR | The [native Crosshair test](../../crates/ritk-snap/src/presentation/native_session/tests/crosshair_tool.rs) asserts the exact linked voxel, six projected cursor segments, and Pan visibility preservation. In the grid, Q or Ctrl+Shift+left press tracks a point through compatible patient frames. Release restores reference lines. See the [comparison checklist](comparison-checklist.md). |
-| Add studies/split multi-sequence series, 161–163 | Opening selects a study/series | Retaining multiple studies and splitting dynamic/echo volumes need native catalog and exact-volume tests. |
+| Add studies/split multi-sequence series, 161–163 | Opening selects a study/series. Echo, phase, and acquisition stacks that share a Series Instance UID are separate catalog entries (`Series 5 · echo 2`) and each reconstructs on its own | Retaining multiple studies and image sort modes still need native tests. |
 
 ## Advanced workflows
 

@@ -54,10 +54,12 @@ impl SnapApp {
                     dy,
                     WINDOW_LEVEL_SENSITIVITY,
                 );
-                let _ = self.assign_user_window(
+                if let Some(window) = crate::render::FileWindow::try_display(
                     FloatElement::from_f64(new_center),
                     FloatElement::from_f64(new_width),
-                );
+                ) {
+                    let _ = self.assign_user_window(window);
+                }
             }
             _ => {}
         }

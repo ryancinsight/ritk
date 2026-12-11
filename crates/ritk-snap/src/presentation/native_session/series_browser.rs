@@ -74,16 +74,7 @@ impl SeriesBrowser {
                 let study_uid = study.study_uid.as_deref().map(Arc::from);
                 for (series_index, series) in study.series.iter().enumerate() {
                     let acquisition = Arc::clone(&series.acquisition);
-                    let description = acquisition.series_description.trim();
-                    let description = description
-                        .chars()
-                        .filter(|character| !character.is_control())
-                        .collect::<String>();
-                    let description = if description.is_empty() {
-                        format!("Series {}", choices.len().saturating_add(1))
-                    } else {
-                        description
-                    };
+                    let description = acquisition.catalog_title(choices.len());
                     choices.push(SeriesChoice {
                         image_count: acquisition.file_paths.len(),
                         modality: acquisition.modality().into(),

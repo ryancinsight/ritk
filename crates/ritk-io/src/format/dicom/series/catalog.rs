@@ -55,16 +55,29 @@ impl DicomStudyCatalog {
     ///
     /// # Errors
     ///
-    /// Returns an error when `uid` is empty or absent from the catalog.
+    /// Returns an error when `uid` is empty, absent, or shared by more than one
+    /// echo, phase, or acquisition stack. Open a split series from the catalog
+    /// entry that lists that stack's files.
     pub fn select(&self, uid: &str) -> Result<&DicomSeriesInfo> {
         let uid = uid.trim();
         if uid.is_empty() {
             bail!("SeriesInstanceUID selection must not be empty");
         }
-        self.series
-            .iter()
-            .find(|series| series.series_instance_uid() == uid)
-            .with_context(|| format!("SeriesInstanceUID {uid:?} was not found in DICOM catalog"))
+        let mut found = None;
+        for (index, series) in self.series.iter().enumerate() {
+            if series.series_instance_uid() != uid {
+                continue;
+            }
+            if found.is_some() {
+                bail!(
+                    "SeriesInstanceUID {uid} identifies more than one echo, phase, or acquisition stack; open one catalog entry"
+                );
+            }
+            found = Some(index);
+        }
+        let index = found
+            .with_context(|| format!("SeriesInstanceUID {uid:?} was not found in DICOM catalog"))?;
+        Ok(&self.series[index])
     }
 
     /// Decode one UID-selected series and return its pixels and geometry metadata.

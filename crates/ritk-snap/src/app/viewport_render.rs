@@ -7,10 +7,8 @@
 //! The secondary / fused-compare viewport lives in [`super::viewport_compare`].
 use super::eframe::EguiApp;
 use super::image_placement::ImagePlacement;
-use crate::render::WindowLevel;
 use crate::tools::interaction::{Annotation, ToolState};
 use crate::ui::overlay::{OverlayContext, OverlayRenderer};
-use crate::viewer::{DEFAULT_WINDOW_CENTER, DEFAULT_WINDOW_WIDTH};
 use crate::{
     app::viewer_viewport::ViewerViewport,
     presentation::{PointerButton, PresentationEvent, PresentationModifiers, ViewportPoint},
@@ -217,16 +215,7 @@ impl EguiApp {
         if self.show_overlay
             && let Some(vol) = &self.loaded
         {
-            let wc = self
-                .viewer_state
-                .window_center
-                .unwrap_or(DEFAULT_WINDOW_CENTER) as f64;
-            let ww = self
-                .viewer_state
-                .window_width
-                .unwrap_or(DEFAULT_WINDOW_WIDTH)
-                .max(1.0) as f64;
-            let wl = WindowLevel::new(wc, ww);
+            let wl = self.viewer_state.window_level();
 
             let cursor_value = self.current_cursor_value();
 

@@ -313,10 +313,7 @@ fn multiframe_object_window_applies_to_every_acquired_frame() {
     for index in [0, frames / 2, frames - 1] {
         assert_eq!(
             file_window_for_plane(&volume, 0, index),
-            Some(FileWindow {
-                center: 40.0,
-                width: 80.0,
-            })
+            FileWindow::try_new(40.0, 80.0)
         );
     }
     assert_eq!(file_window_for_plane(&volume, 0, frames), None);
@@ -381,4 +378,26 @@ fn multiframe_file_window_opens_and_restores_on_every_frame() -> Result<()> {
     assert!(!app.reset_file_window());
     assert_eq!(app.browser_window_level_values(), pinned);
     Ok(())
+}
+
+#[test]
+fn subunit_file_width_depends_on_the_preserved_voi_function() {
+    let mut volume = volume_with_windows([Some((0.5, 0.5)); 3]);
+    assert_eq!(file_window_for_plane(&volume, 0, 0), None);
+    for name in ["LINEAR_EXACT", "SIGMOID"] {
+        for slice in &mut volume.metadata.as_mut().expect("fixture metadata").slices {
+            slice
+                .preservation
+                .object
+                .insert(ritk_io::DicomObjectNode::text(
+                    ritk_io::DicomTag::new(0x0028, 0x1056),
+                    "CS",
+                    name,
+                ));
+        }
+        assert_eq!(
+            file_window_for_plane(&volume, 0, 0),
+            FileWindow::try_display(0.5, 0.5)
+        );
+    }
 }

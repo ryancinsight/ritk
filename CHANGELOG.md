@@ -12,6 +12,8 @@
 
 ### Added
 
+- [minor] List each echo, phase, or acquisition stack inside one DICOM series as its own study entry, so a dual-echo or multi-phase series opens as separate volumes (#1299).
+
 - [minor] Keep parallel comparison panes synchronized after switching to sagittal or coronal. Intersecting panes show the selected plane’s cross-reference line on web and Windows.
 
 - [minor] Export a Basic or Strict DICOM study or series from the web viewer as a ZIP and reopen the verified copy. Choose the anatomical plane of a populated pane in the shared View menu.

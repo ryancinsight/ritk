@@ -11,8 +11,6 @@ use crate::tools::interaction::{ToolState, ViewportOffset};
 use crate::ui::{decide_dropped_input_action, DroppedInput};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::ui::{format_lps, show_colorbar, voxel_to_lps, LinkedCursor, MAX_ZOOM, MIN_ZOOM};
-#[cfg(not(target_arch = "wasm32"))]
-use crate::viewer::{DEFAULT_WINDOW_CENTER, DEFAULT_WINDOW_WIDTH};
 
 impl SnapApp {
     #[cfg(not(target_arch = "wasm32"))]
@@ -255,15 +253,7 @@ impl SnapApp {
                 .open(&mut show_cb)
                 .resizable(false)
                 .show(ctx, |ui| {
-                    let wc = self
-                        .viewer_state
-                        .window_center
-                        .unwrap_or(DEFAULT_WINDOW_CENTER);
-                    let ww = self
-                        .viewer_state
-                        .window_width
-                        .unwrap_or(DEFAULT_WINDOW_WIDTH)
-                        .max(1.0);
+                    let (wc, ww) = self.viewer_state.display_components();
                     show_colorbar(ui, self.colormap, wc, ww);
                 });
         }
@@ -323,14 +313,7 @@ impl SnapApp {
             if let Some(vol) = &self.loaded {
                 let [depth, rows, cols] = vol.shape;
                 let [dz, dy, dx] = vol.spacing;
-                let wc = self
-                    .viewer_state
-                    .window_center
-                    .unwrap_or(DEFAULT_WINDOW_CENTER);
-                let ww = self
-                    .viewer_state
-                    .window_width
-                    .unwrap_or(DEFAULT_WINDOW_WIDTH);
+                let (wc, ww) = self.viewer_state.display_components();
 
                 egui::Grid::new("mpr_info_grid")
                     .num_columns(2)

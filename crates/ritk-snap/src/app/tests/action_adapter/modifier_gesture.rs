@@ -19,19 +19,16 @@ fn app_with_window() -> SnapApp {
     let mut app = SnapApp::default();
     app.loaded = Some(test_volume([1, SOURCE[0], SOURCE[1]]));
     app.active_tool = ToolKind::PointHu;
-    app.viewer_state.window_center = Some(40.0);
-    app.viewer_state.window_width = Some(400.0);
+    app.viewer_state.window = crate::render::FileWindow::try_new(40.0, 400.0);
     app
 }
 
 /// The viewer stores window values as `f32`, so a stored value lies within half
 /// a unit in the last place, `EPSILON / 2` relative, of the `f64` it came from.
 fn assert_window(app: &SnapApp, center: f64, width: f64) {
-    for (stored, expected) in [
-        (app.viewer_state.window_center, center),
-        (app.viewer_state.window_width, width),
-    ] {
-        let stored = f64::from(stored.expect("the drag sets the window"));
+    let window = app.viewer_state.window.expect("the drag sets the window");
+    for (stored, expected) in [(window.center, center), (window.width.get(), width)] {
+        let stored = f64::from(stored);
         let bound = f64::from(f32::EPSILON) / 2.0 * expected.abs();
         assert!((stored - expected).abs() <= bound, "{stored} vs {expected}");
     }

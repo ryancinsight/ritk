@@ -401,10 +401,12 @@ impl EguiApp {
                             let modality =
                                 self.loaded.as_ref().and_then(|vol| vol.modality.as_deref());
                             let default = ModalityDisplay::for_modality(modality);
-                            let _ = self.assign_user_window(
+                            if let Some(window) = crate::render::FileWindow::try_display(
                                 <f32 as eunomia::FloatElement>::from_f64(default.window_center),
                                 <f32 as eunomia::FloatElement>::from_f64(default.window_width),
-                            );
+                            ) {
+                                let _ = self.assign_user_window(window);
+                            }
                         }
                     }
                 });

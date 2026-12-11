@@ -5,9 +5,8 @@ use super::viewport_render::{OVERLAY_LABEL_COLOR, OVERLAY_LABEL_FONT_SIZE, OVERL
 use crate::render::mip_vr::{
     render_mip_axial_with_scratch, render_vr_axial_with_scratch, DEFAULT_VR_ALPHA,
 };
-use crate::render::{SliceRenderer, WindowLevel};
+use crate::render::SliceRenderer;
 use crate::ui::apply_to_image_into;
-use crate::viewer::{DEFAULT_WINDOW_CENTER, DEFAULT_WINDOW_WIDTH};
 
 #[cfg(not(target_arch = "wasm32"))]
 const GPU_REPAINT_INTERVAL: std::time::Duration = std::time::Duration::from_millis(8);
@@ -24,16 +23,7 @@ impl EguiRenderState {
             let Some(vol) = app.loaded.as_ref() else {
                 return;
             };
-            let wc = app
-                .viewer_state
-                .window_center
-                .unwrap_or(DEFAULT_WINDOW_CENTER) as f64;
-            let ww = app
-                .viewer_state
-                .window_width
-                .unwrap_or(DEFAULT_WINDOW_WIDTH)
-                .max(1.0) as f64;
-            let wl = WindowLevel::new(wc, ww);
+            let wl = app.viewer_state.window_level();
             let slice_index = match axis {
                 0 => app.viewer_state.slice_index,
                 1 => app.coronal_slice,
@@ -86,16 +76,7 @@ impl EguiRenderState {
             tracing::warn!(channels, "skipping 3D projection for color volume");
             return true;
         }
-        let wc = app
-            .viewer_state
-            .window_center
-            .unwrap_or(DEFAULT_WINDOW_CENTER) as f64;
-        let ww = app
-            .viewer_state
-            .window_width
-            .unwrap_or(DEFAULT_WINDOW_WIDTH)
-            .max(1.0) as f64;
-        let wl = WindowLevel::new(wc, ww);
+        let wl = app.viewer_state.window_level();
 
         // ── GPU-accelerated MIP and VR (native only) ─────────────────────────
         #[cfg(not(target_arch = "wasm32"))]
@@ -174,12 +155,10 @@ impl EguiRenderState {
             let Some(vol) = app.loaded_secondary.as_ref() else {
                 return;
             };
-            let wc = app.secondary_window_center.unwrap_or(DEFAULT_WINDOW_CENTER) as f64;
-            let ww = app
-                .secondary_window_width
-                .unwrap_or(DEFAULT_WINDOW_WIDTH)
-                .max(1.0) as f64;
-            let wl = WindowLevel::new(wc, ww);
+            let wl = app
+                .secondary_window
+                .unwrap_or_else(crate::viewer::default_file_window)
+                .window_level();
             let name = "slice_tex_secondary";
             let colormap = app.secondary_colormap;
             let view_transform = app.view_transform;

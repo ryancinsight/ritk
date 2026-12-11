@@ -1,5 +1,8 @@
 //! Continuous patient cursor coordinates in qualified acquisition and reformatted planes.
+use aequitas::systems::si::{quantities::Length, units::Millimeter};
+
 use super::{PatientStack, Vector3};
+use crate::geometry::length_mm;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct CursorProjection {
@@ -11,14 +14,14 @@ pub(crate) struct CursorProjection {
 impl PatientStack {
     /// DICOM IPP denotes the first pixel center, at edge coordinates (½, ½).
     pub(crate) fn patient_point(&self, index: usize, [x, y]: [f64; 2]) -> Option<Vector3> {
-        let [dy, dx] = *self.pixel_spacing.get(index)?;
+        let spacing = *self.pixel_spacing.get(index)?;
         if !self.contains([x, y]) {
             return None;
         }
         Some(
             self.centers[index]
-                + self.column * ((x - self.half_extent[0]) * dx)
-                + self.row * ((y - self.half_extent[1]) * dy),
+                + self.column * ((x - self.half_extent[0]) * length_mm(spacing.column))
+                + self.row * ((y - self.half_extent[1]) * length_mm(spacing.row)),
         )
     }
 
@@ -41,30 +44,33 @@ impl PatientStack {
         if !distance.is_finite() {
             return None;
         }
-        let index = target.closest(distance);
+        let position = Length::from_unit::<Millimeter>(distance);
+        let index = target.closest(position);
         let delta = point - target.centers[index];
         let (a, b) = (target.column, target.row);
         let (aa, ab, bb) = (a.dot(&a), a.dot(&b), b.dot(&b));
         let (x, y) = (a.dot(&delta), b.dot(&delta));
         let det = aa * bb - ab * ab;
-        let [dy, dx] = target.pixel_spacing[index];
+        let spacing = target.pixel_spacing[index];
+        let column_mm = length_mm(spacing.column);
+        let row_mm = length_mm(spacing.row);
         let pixel = [
-            target.half_extent[0] + (bb * x - ab * y) / (det * dx),
-            target.half_extent[1] + (aa * y - ab * x) / (det * dy),
+            target.half_extent[0] + (bb * x - ab * y) / (det * column_mm),
+            target.half_extent[1] + (aa * y - ab * x) / (det * row_mm),
         ];
         if !target.contains(pixel) {
             return None;
         }
-        let residual = (distance - target.distances[index]).abs();
+        let residual = (distance - length_mm(target.distances[index])).abs();
         let distant = target.half_thickness[index].map_or_else(
             || {
                 if target.distances.len() == 1 {
                     residual > 0.0
                 } else {
-                    target.nearest(distance).is_none()
+                    target.nearest(position).is_none()
                 }
             },
-            |half| residual > half,
+            |half| residual > length_mm(half),
         );
         Some(CursorProjection {
             index,

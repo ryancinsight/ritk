@@ -3,6 +3,16 @@
 use arrayvec::ArrayString;
 use std::path::PathBuf;
 
+/// Echo, phase, and acquisition identity of one classic stack.
+///
+/// A missing component stays empty. It is not the same value as a declared zero.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) struct AcquisitionStackKey {
+    pub(crate) echoes: Vec<i32>,
+    pub(crate) temporal_position: Option<i32>,
+    pub(crate) acquisition_number: Option<i32>,
+}
+
 /// Metadata for a discovered DICOM series.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DicomSeriesInfo {
@@ -11,6 +21,9 @@ pub struct DicomSeriesInfo {
     pub(crate) modality: ArrayString<16>,
     pub patient_id: String,
     pub file_paths: Vec<PathBuf>,
+    pub(crate) series_number: Option<i32>,
+    pub(crate) stack_key: AcquisitionStackKey,
+    pub(crate) stack_qualifier: Option<String>,
 }
 
 impl DicomSeriesInfo {
@@ -33,7 +46,24 @@ impl DicomSeriesInfo {
                 .expect("invariant: modality must not exceed 16 characters"),
             patient_id,
             file_paths,
+            series_number: None,
+            stack_key: AcquisitionStackKey::default(),
+            stack_qualifier: None,
         }
+    }
+
+    /// Series Number (0020,0011) from the first catalogued instance.
+    #[must_use]
+    pub const fn series_number(&self) -> Option<i32> {
+        self.series_number
+    }
+
+    /// Suffix that distinguishes this echo, phase, or acquisition stack.
+    ///
+    /// `None` when the Series Instance UID was not split.
+    #[must_use]
+    pub fn stack_qualifier(&self) -> Option<&str> {
+        self.stack_qualifier.as_deref()
     }
 
     /// Returns the SeriesInstanceUID as a string slice.
@@ -50,5 +80,55 @@ impl DicomSeriesInfo {
     #[must_use]
     pub fn instance_count(&self) -> usize {
         self.file_paths.len()
+    }
+
+    /// Title for one catalog row.
+    ///
+    /// An unsplit series with no description uses its position (`Series 1`).
+    /// A stack that shares its Series Instance UID with another stack uses the
+    /// DICOM Series Number when present, then the stack suffix (`Series 5 · echo 2`).
+    #[must_use]
+    pub fn catalog_title(&self, fallback_index: usize) -> String {
+        let description: String = self
+            .series_description
+            .trim()
+            .chars()
+            .filter(|character| !character.is_control())
+            .collect();
+        let base = if description.is_empty() {
+            let number = self.stack_qualifier.as_ref().and(self.series_number);
+            match number {
+                Some(number) => format!("Series {number}"),
+                None => format!("Series {}", fallback_index.saturating_add(1)),
+            }
+        } else {
+            description
+        };
+        match self.stack_qualifier.as_deref() {
+            Some(qualifier) if !qualifier.is_empty() => format!("{base} · {qualifier}"),
+            _ => base,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DicomSeriesInfo;
+
+    #[test]
+    fn split_stack_title_uses_the_series_number_and_qualifier() {
+        let mut info = DicomSeriesInfo::new("2.25.5", String::new(), "MR", "P".to_owned(), vec![]);
+        info.series_number = Some(5);
+        info.stack_qualifier = Some("echo 2".to_owned());
+        assert_eq!(info.catalog_title(0), "Series 5 · echo 2");
+
+        info.series_description = "T2".to_owned();
+        info.series_number = None;
+        info.stack_qualifier = Some("phase 3".to_owned());
+        assert_eq!(info.catalog_title(4), "T2 · phase 3");
+
+        info.series_description.clear();
+        info.stack_qualifier = None;
+        assert_eq!(info.catalog_title(0), "Series 1");
     }
 }

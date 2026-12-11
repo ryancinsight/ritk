@@ -65,7 +65,8 @@ pub(super) fn submit_vr_async(
     let output_bytes = rows as u64 * cols as u64 * std::mem::size_of::<u32>() as u64;
 
     let center = wl.center as f32;
-    let width = (wl.width as f32).max(1.0);
+    let width =
+        <f32 as eunomia::FloatElement>::from_f64(wl.width_for_function(presentation.voi_function));
 
     let params = VrParams {
         depth: depth as u32,

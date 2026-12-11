@@ -11,19 +11,71 @@ use crate::{AcquiredPlanes, LoadedVolume};
 use iris::color::{ColorMap, NamedColorMap, Normalized};
 use ritk_io::{DicomObjectModel, DicomReadMetadata, DicomSliceMetadata, DicomTag};
 
-/// Window centre and width declared by one source image.
+/// Finite window width. Zero and negative widths make the display mapping undefined.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+pub struct PositiveF32(f32);
+
+impl PositiveF32 {
+    /// Admit a finite value strictly greater than zero.
+    #[must_use]
+    pub const fn try_new(value: f32) -> Option<Self> {
+        if value.is_finite() && value > 0.0 {
+            Some(Self(value))
+        } else {
+            None
+        }
+    }
+
+    /// The stored width.
+    #[must_use]
+    pub const fn get(self) -> f32 {
+        self.0
+    }
+}
+
+/// File or display window. Centre and width are different quantities, so a
+/// positional pair cannot stand in for this struct.
 ///
-/// Named fields keep centre and width from being transposed. Both values are
-/// the modality samples already stored on [`ritk_io::DicomSliceMetadata`],
-/// narrowed to the display representation after the finite-width check.
+/// The state and file-window API use a named pair:
+/// ```compile_fail,E0308
+/// use ritk_snap::render::FileWindow;
+/// let (width, center) = FileWindow::try_new(40.0, 400.0).expect("valid file window");
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct FileWindow {
-    /// Window centre in the modality's stored output units.
+pub struct FileWindow {
+    /// Window centre in the modality's stored display units.
     pub center: f32,
-    /// Window width in the modality's stored output units.
-    ///
-    /// Admitted values are finite and at least 1, matching DICOM PS3.3 C.11.2.
-    pub width: f32,
+    /// Positive window width; the DICOM LINEAR source requires at least one.
+    pub width: PositiveF32,
+}
+
+impl FileWindow {
+    /// Build a window whose width is finite and at least one.
+    #[must_use]
+    pub const fn try_new(center: f32, width: f32) -> Option<Self> {
+        if width < 1.0 {
+            return None;
+        }
+        Self::try_display(center, width)
+    }
+
+    /// Build a display window, including calibrated widths below one.
+    #[must_use]
+    pub const fn try_display(center: f32, width: f32) -> Option<Self> {
+        if !center.is_finite() {
+            return None;
+        }
+        match PositiveF32::try_new(width) {
+            Some(width) => Some(Self { center, width }),
+            None => None,
+        }
+    }
+
+    /// Centre and width at a renderer that takes [`WindowLevel`].
+    #[must_use]
+    pub fn window_level(self) -> WindowLevel {
+        WindowLevel::new(f64::from(self.center), f64::from(self.width.get()))
+    }
 }
 
 /// Read the source W/L on an acquired depth plane: the plane's own instance
@@ -38,7 +90,8 @@ pub(crate) fn file_window_for_plane(
     if axis != 0 || index >= volume.shape[0] {
         return None;
     }
-    let slices = &volume.metadata.as_deref()?.slices;
+    let metadata = volume.metadata.as_deref()?;
+    let slices = &metadata.slices;
     let slice = match volume.acquired_planes {
         AcquiredPlanes::SourceInstances if slices.len() == volume.shape[0] => slices.get(index)?,
         AcquiredPlanes::ObjectFrames if slices.len() == 1 => slices.first()?,
@@ -46,15 +99,23 @@ pub(crate) fn file_window_for_plane(
     };
     let center = slice.window_center.as_ref()?.dicom_value();
     let width = slice.window_width.as_ref()?.dicom_value();
-    if !center.is_finite() || !width.is_finite() || width < 1.0 {
-        return None;
+    // Check LINEAR's minimum before narrowing so a subunit source value
+    // cannot round up to 1. LINEAR_EXACT and SIGMOID permit all positive widths.
+    if width < 1.0 {
+        let function = resolve_slice_function(slice)
+            .ok()?
+            .or(resolve_object_function(&metadata.preservation.object).ok()?);
+        if !matches!(
+            function,
+            Some(VoiLutFunction::LinearExact | VoiLutFunction::Sigmoid)
+        ) {
+            return None;
+        }
     }
-    let center = <f32 as eunomia::FloatElement>::from_f64(center);
-    let width = <f32 as eunomia::FloatElement>::from_f64(width);
-    if !center.is_finite() || !width.is_finite() || width < 1.0 {
-        return None;
-    }
-    Some(FileWindow { center, width })
+    FileWindow::try_display(
+        <f32 as eunomia::FloatElement>::from_f64(center),
+        <f32 as eunomia::FloatElement>::from_f64(width),
+    )
 }
 
 const VOI_LUT_FUNCTION_TAG: DicomTag = DicomTag::new(0x0028, 0x1056);
@@ -163,7 +224,7 @@ impl WindowLevel {
         if value.is_nan() {
             return 0;
         }
-        let width = self.width.max(1.0);
+        let width = self.width_for_function(function);
         let normalized = match function {
             VoiLutFunction::Linear => linear(value, self.center, width),
             VoiLutFunction::LinearExact => linear_exact(value, self.center, width),
@@ -176,6 +237,15 @@ impl WindowLevel {
         #[expect(clippy::cast_possible_truncation, reason = "normalized display byte")]
         let byte = scaled as u8;
         byte
+    }
+
+    /// The width floor belongs to DICOM LINEAR, not the other VOI mappings.
+    pub(crate) fn width_for_function(self, function: VoiLutFunction) -> f64 {
+        if function == VoiLutFunction::Linear || self.width <= 0.0 || !self.width.is_finite() {
+            self.width.max(1.0)
+        } else {
+            self.width
+        }
     }
 
     /// Apply the DICOM default function to every scalar sample.
@@ -200,15 +270,9 @@ fn linear(value: f64, center: f64, width: f64) -> f64 {
 }
 
 fn linear_exact(value: f64, center: f64, width: f64) -> f64 {
-    let lower = center - width * 0.5;
-    let upper = center + width * 0.5;
-    if value <= lower {
-        0.0
-    } else if value > upper {
-        1.0
-    } else {
-        ((value - center) / width + 0.5).clamp(0.0, 1.0)
-    }
+    // Form the delta first: absolute endpoints can round back to the
+    // centre when the width is small relative to its magnitude.
+    ((value - center) / width + 0.5).clamp(0.0, 1.0)
 }
 
 fn sigmoid(value: f64, center: f64, width: f64) -> f64 {
