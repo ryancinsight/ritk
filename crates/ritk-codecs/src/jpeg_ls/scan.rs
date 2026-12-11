@@ -155,17 +155,16 @@ impl<'a> Scan<'a> {
         let near = i32::try_from(params.near)
             .expect("invariant: the fragment boundary validates JPEG-LS NEAR");
         let default_maxval = (1i32 << params.bpp) - 1;
-        let cp = if params.maxval == 0 {
-            CodingParams::new(params.bpp, near)
-        } else if params.maxval <= default_maxval {
-            CodingParams::with_maxval(params.maxval, near)
-        } else {
-            bail!(
-                "JPEG-LS preset MAXVAL {} exceeds 2^P - 1 = {default_maxval}",
-                params.maxval
-            );
+        let maxval = match params.maxval {
+            0 => default_maxval,
+            preset if preset <= default_maxval => preset,
+            preset => bail!("JPEG-LS preset MAXVAL {preset} exceeds 2^P - 1 = {default_maxval}"),
         };
-        let maxval = cp.maxval;
+        anyhow::ensure!(
+            near <= (maxval / 2).min(i32::from(u8::MAX)),
+            "JPEG-LS NEAR={near} exceeds the limit for effective MAXVAL={maxval}"
+        );
+        let cp = CodingParams::with_maxval(maxval, near);
         let reset = if params.reset == 0 {
             DEFAULT_RESET
         } else {

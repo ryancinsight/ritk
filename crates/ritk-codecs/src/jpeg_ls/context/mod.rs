@@ -288,23 +288,30 @@ pub(crate) fn context_index(q1: i32, q2: i32, q3: i32) -> usize {
 /// `T1 = FACTOR·(BASIC_T1 − 2) + 2 + 3·NEAR`,
 /// `T2 = FACTOR·(BASIC_T2 − 3) + 3 + 5·NEAR`,
 /// `T3 = FACTOR·(BASIC_T3 − 4) + 4 + 7·NEAR`,
-/// with `BASIC = (3, 7, 21)`, each clamped to `[NEAR + 1 / T1 / T2, MAXVAL]`.
-/// For `MAXVAL < 128` the FACTOR term scales the basic values down instead;
-/// DICOM data is ≥ 8-bit so the high branch is the production path.
+/// with `BASIC = (3, 7, 21)`. T.87 Figure C.3's CLAMP returns the lower
+/// bound for a candidate outside either end of its interval.
+/// For `MAXVAL < 128` the FACTOR term scales the basic values down instead.
 pub(crate) fn default_thresholds(maxval: i32, near: i32) -> (i32, i32, i32) {
+    let clamp = |candidate, lower| {
+        if candidate < lower || candidate > maxval {
+            lower
+        } else {
+            candidate
+        }
+    };
     if maxval >= 128 {
         let factor = (maxval.min(4095) + 128) / 256;
-        let t1 = (factor + 2 + 3 * near).clamp(near + 1, maxval);
-        let t2 = (4 * factor + 3 + 5 * near).clamp(t1, maxval);
-        let t3 = (17 * factor + 4 + 7 * near).clamp(t2, maxval);
+        let t1 = clamp(factor + 2 + 3 * near, near + 1);
+        let t2 = clamp(4 * factor + 3 + 5 * near, t1);
+        let t3 = clamp(17 * factor + 4 + 7 * near, t2);
         (t1, t2, t3)
     } else {
         // Low-precision branch (ISO 14495-1 §C.2.4.1.1.1, MAXVAL < 128):
         // FACTOR = 256 / (MAXVAL + 1) divides the basic thresholds.
         let factor = 256 / (maxval + 1);
-        let t1 = (3 / factor + 3 * near).max(2).clamp(near + 1, maxval);
-        let t2 = (7 / factor + 5 * near).max(3).clamp(t1, maxval);
-        let t3 = (21 / factor + 7 * near).max(4).clamp(t2, maxval);
+        let t1 = clamp((3 / factor + 3 * near).max(2), near + 1);
+        let t2 = clamp((7 / factor + 5 * near).max(3), t1);
+        let t3 = clamp((21 / factor + 7 * near).max(4), t2);
         (t1, t2, t3)
     }
 }

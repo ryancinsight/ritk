@@ -84,3 +84,24 @@ fn lse_maxval_above_precision_is_rejected() {
     let err = decode_jpeg_ls_fragment(&stream, layout()).expect_err("MAXVAL > 2^P - 1");
     assert!(format!("{err:#}").contains("MAXVAL"), "got: {err:#}");
 }
+
+#[test]
+fn near_is_bounded_by_the_effective_preset_maxval() {
+    let mut stream = hex(LSE_MAXVAL_200);
+    let lse = stream
+        .windows(2)
+        .position(|w| w == [0xff, 0xf8])
+        .expect("fixture has LSE");
+    let sos = stream
+        .windows(2)
+        .position(|w| w == [0xff, 0xda])
+        .expect("fixture has SOS");
+    // NEAR=3 fits nominal 8-bit precision but exceeds half the preset MAXVAL=5.
+    stream[lse + 5..lse + 7].copy_from_slice(&5_u16.to_be_bytes());
+    stream[sos + 7] = 3;
+    let error = decode_jpeg_ls_fragment(&stream, layout()).expect_err("invalid preset NEAR");
+    assert!(
+        format!("{error:#}").contains("effective MAXVAL=5"),
+        "{error:#}"
+    );
+}

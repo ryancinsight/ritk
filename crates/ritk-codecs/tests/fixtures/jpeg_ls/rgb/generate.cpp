@@ -35,4 +35,6 @@ int main(int argc,char** argv){
         generate<uint16_t>(16,0,mode,std::string(argv[1])+"/rgb16-mode"+std::to_string(mode));
     }
     generate<uint8_t>(8,0,2,std::string(argv[1])+"/rgb8-mode2-second",23);
+    generate<uint8_t>(8,100,1,std::string(argv[1])+"/rgb8-near100-mode1");
+
 }

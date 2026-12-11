@@ -45,6 +45,8 @@ fn charls_rgb_oracles_all_interleave_modes() -> anyhow::Result<()> {
     qualify!(8, "rgb8-mode0");
     qualify!(8, "rgb8-mode1");
     qualify!(8, "rgb8-mode2");
+    qualify!(8, "rgb8-near100-mode1");
+
     qualify!(12, "rgb12-near2-mode0");
     qualify!(12, "rgb12-near2-mode1");
     qualify!(12, "rgb12-near2-mode2");
