@@ -31,7 +31,10 @@ fn test_decode_compressed_frame_rle_lossless_round_trip() {
         0, 50, 50, 50, 75, 80, 85, 90, 100, 100, 100, 100, 120, 130, 140, 150,
     ];
 
-    let rle_fragment = build_rle_fragment(&original, width as usize);
+    let rle_fragment = build_rle_fragment(
+        &original,
+        usize::try_from(width).expect("fixture row width fits"),
+    );
     let fragments: SmallVec<[Vec<u8>; 2]> = SmallVec::from_vec(vec![rle_fragment]);
     let pfs: PixelFragments = PixelFragments::from_fragments(fragments);
 
@@ -193,7 +196,10 @@ fn test_decode_compressed_frame_rle_lossless_unrestricted_round_trip() {
         42, 50, 50, 50, 75, 80, 85, 90, 100, 100, 100, 100, 120, 130, 140, 150,
     ];
 
-    let rle_fragment = build_rle_fragment(&original, width as usize);
+    let rle_fragment = build_rle_fragment(
+        &original,
+        usize::try_from(width).expect("fixture row width fits"),
+    );
     let fragments: SmallVec<[Vec<u8>; 2]> = SmallVec::from_vec(vec![rle_fragment]);
     let pfs: PixelFragments = PixelFragments::from_fragments(fragments);
 
