@@ -358,13 +358,23 @@ impl NativeViewerSession {
         &mut self,
         mode: ritk_io::format::dicom::ImageSortMode,
     ) -> Result<()> {
+        let mut maps = {
+            let mut volumes = Vec::with_capacity(self.compare_panels.len().saturating_add(1));
+            volumes.push(self.app.loaded.as_ref());
+            for panel in &self.compare_panels {
+                volumes.push(panel.app.loaded.as_ref());
+            }
+            crate::volume::plan_image_browse(&volumes, mode)?
+        };
         self.image_sort = mode;
-        if let Some(volume) = self.app.loaded.as_mut() {
-            crate::volume::reorder_acquired_planes(volume, mode)?;
+        if let Some(Some(map)) = maps.first_mut() {
+            self.app.image_browse = std::mem::take(map);
+            self.app.apply_followed_file_window();
         }
-        for panel in &mut self.compare_panels {
-            if let Some(volume) = panel.app.loaded.as_mut() {
-                crate::volume::reorder_acquired_planes(volume, mode)?;
+        for (panel, planned) in self.compare_panels.iter_mut().zip(maps.into_iter().skip(1)) {
+            if let Some(map) = planned {
+                panel.app.image_browse = map;
+                panel.app.apply_followed_file_window();
             }
         }
         self.refresh_frame()?;
