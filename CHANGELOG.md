@@ -64,6 +64,7 @@
 
 ### Fixed
 
+- [patch] Reject mixed stored bit depths in classic RGB series rather than displaying slices with the wrong intensity scale.
 - [patch] Clear application-specific Part 10 preambles during anonymization on both hosts.
 - [patch] Ignore Planar Configuration for encapsulated colour transfer syntaxes. Order Enhanced multi-frame frames along the slice normal before spacing analysis.
 

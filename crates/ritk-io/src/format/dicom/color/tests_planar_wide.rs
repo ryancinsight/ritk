@@ -126,3 +126,59 @@ fn native_wide_color_by_plane_series_yields_literal_samples() {
     );
     assert_eq!(&twelve[33..], &[3413.0, 3670.0, 3927.0]);
 }
+
+#[test]
+fn classic_rgb_refuses_mixed_bits_stored_instead_of_darkening_later_slices() {
+    for (first, second) in [(12_u16, 8_u16), (8, 12)] {
+        let dir = tempfile::tempdir().expect("tempdir");
+        for (plane, bits_stored) in [(0_u16, first), (1, second)] {
+            let max = (1_u16 << bits_stored) - 1;
+            let pixel = [max, max.div_ceil(2), 0];
+            let uid = format!("2.25.8610{plane}");
+            let mut obj = rgb_slice_dataset(&uid, plane + 1, f64::from(plane), [1, 2], Some(0));
+            for (element, value) in [
+                (0x0100, 16),
+                (0x0101, bits_stored),
+                (0x0102, bits_stored - 1),
+            ] {
+                obj.put(DataElement::new(
+                    DicomTag::new(0x0028, element),
+                    VR::US,
+                    PrimitiveValue::from(value),
+                ));
+            }
+            let bytes: Vec<u8> = pixel
+                .repeat(2)
+                .into_iter()
+                .flat_map(u16::to_le_bytes)
+                .collect();
+            obj.put(DataElement::new(
+                DicomTag::new(0x7FE0, 0x0010),
+                VR::OW,
+                PrimitiveValue::from(bytes),
+            ));
+            write_part10(
+                obj,
+                &dir.path().join(format!("{plane}.dcm")),
+                &uid,
+                EXPLICIT_LE,
+            );
+        }
+        let path_error = load_color_volume_flat_from_path(dir.path())
+            .expect_err("mixed RGB series must not use one display scale");
+        let mut metadata = reader::scan::scan_dicom_directory(dir.path())
+            .expect("inspect the test series")
+            .metadata;
+        for slice in &mut metadata.slices {
+            slice.part10_bytes = Some(std::fs::read(&slice.path).expect("read Part 10 fixture"));
+            slice.path = dir.path().join("no-disk-fallback.dcm");
+        }
+        let bytes_error = decode_color_series(&metadata)
+            .expect_err("cached Part 10 inputs must refuse the same mixed precision");
+        let expected = format!("BitsStored={second} does not match RGB series BitsStored={first}");
+        for error in [path_error, bytes_error] {
+            let detail = format!("{error:#}");
+            assert!(detail.contains(&expected), "{detail}");
+        }
+    }
+}
