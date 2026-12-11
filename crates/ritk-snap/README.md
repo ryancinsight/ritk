@@ -232,21 +232,32 @@ shows the same Strict MRI copy reopened in the web viewer.
 
 ### Repaired copy
 
-File > Repair Study Copy writes a copy of the open study to a folder you pick,
-with these encoding defects corrected in every instance: ACR-NEMA dates
+On Windows, File > Repair Study Copy writes a copy of the open study to a
+folder you pick. If no study is open, choose the source folder first. It
+corrects these encoding defects in each recognized instance: ACR-NEMA dates
 (`YYYY.MM.DD`) and times (`HH:MM`, `HH:MM:SS`, `HH:MM:SS.frac`) rewritten to the
 DICOM forms, UIDs with
 surrounding spaces or leading zeros in a component rewritten, and the file meta
 Media Storage SOP Class UID and SOP Instance UID set to the data set's SOP Class
 UID and SOP Instance UID where those are conformant UIDs. A value with no known
 rewrite is copied as stored. The folder must be empty and outside
-the study, and the displayed study is not modified. Files read and found
-without the `DICM` prefix (at byte 0 or 128), a data set stored without the
-Part 10 header among them, and a DICOMDIR index are left out. A file that
-carries the prefix and does not open, such as a truncated instance, or that
-cannot be read at all, stops the copy, and the status line names it. The
-status line reports how many instances were written and
-how many values were rewritten.
+the study, and the displayed study is not modified. The repair command also
+recovers bare native datasets without Part 10 file metadata when the encoding
+(Implicit VR Little Endian, Explicit VR Little Endian, or retired Explicit VR
+Big Endian) is uniquely supported and the SOP identities exist or can be
+repaired losslessly. It preserves the original encoding, does not guess a
+compressed codec or missing UID, and constructs Part 10 metadata in the copy.
+Unrecognized sidecars and DICOMDIR indexes are counted and left out; an
+unrecoverable intended instance or malformed framed file stops the export and
+rolls back its written files. The status line reports reconstructed headers,
+rewrites and unresolved values. Open the repaired folder to view its images.
+Ordinary import and anonymization do not automatically invoke recovery.
+
+On any native platform, the same recovery provider is available through
+`cargo run --locked --release -p ritk-io --example repair_dicom_study --
+INPUT OUTPUT --recover-native`. Add `--locations` only when detailed relative
+file and tag locations are needed; filenames may identify patients. The
+default programmatic and headless repair policy remains Part 10 only.
 
 ## Browser host
 
