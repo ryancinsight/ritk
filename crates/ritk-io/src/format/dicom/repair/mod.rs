@@ -21,4 +21,6 @@ pub use data_set::{
     UnresolvedRepairCounts,
 };
 pub use location::{RepairLocation, RepairSequenceItem};
-pub use study::{repair_dicom_study, StudyRepairError, StudyRepairReport};
+pub use study::{
+    repair_dicom_study, repair_dicom_study_with_locations, StudyRepairError, StudyRepairReport,
+};
