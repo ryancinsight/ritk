@@ -73,6 +73,7 @@ pub(super) fn all_annotation_variants() -> Vec<Annotation> {
             min: 40.0,
             max: 45.0,
             area_mm2: 200.0,
+            excluded: 0,
         },
         Annotation::RoiEllipse {
             location: None,
@@ -83,6 +84,7 @@ pub(super) fn all_annotation_variants() -> Vec<Annotation> {
             min: 33.0,
             max: 41.0,
             area_mm2: 314.159_27,
+            excluded: 0,
         },
         Annotation::HuPoint {
             location: None,
