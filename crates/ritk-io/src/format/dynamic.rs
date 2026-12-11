@@ -123,7 +123,14 @@ pub enum DynamicSeriesError {
     /// A pixel-shift component was NaN or infinite.
     #[error("pixel shift is not finite")]
     NonFiniteShift,
+    /// A search step was not a positive finite pixel count.
+    #[error("pixel step must be finite and greater than zero")]
+    InvalidPixelStep,
 }
+
+#[path = "mask_align.rs"]
+mod mask_align;
+pub use mask_align::{align_fractional_mask, PixelStep};
 
 /// Mean region intensity of each frame, ordered by acquisition time.
 ///
