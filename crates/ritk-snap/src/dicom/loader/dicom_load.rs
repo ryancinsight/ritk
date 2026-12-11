@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 use ritk_io::scan_dicom_files_with_budget;
 use ritk_io::{
     decode_dicom_series, load_color_multiframe_flat, load_color_multiframe_flat_from_bytes,
@@ -17,7 +17,6 @@ use tracing::info;
 
 use crate::{AcquiredPlanes, LoadedVolume};
 
-#[cfg(any(windows, target_arch = "wasm32"))]
 const SERIES_PREVIEW_DECODED_BYTE_BUDGET: usize = 64 * 1024 * 1024;
 
 /// Load a DICOM series from a pre-scanned series descriptor into a [`LoadedVolume`].
@@ -86,7 +85,7 @@ fn load_scanned_series(series: Cow<'_, ritk_io::ScannedDicomSeries>) -> Result<L
     loaded_volume_from_decoded_series(decoded)
 }
 
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn load_volume_from_dicom_instance(path: &Path) -> Result<LoadedVolume> {
     let paths = [path.to_path_buf()];
     load_preview(|budget| scan_dicom_files_with_budget(&paths, budget))
@@ -97,7 +96,6 @@ pub(crate) fn load_volume_from_preview_bytes(name: &str, bytes: &[u8]) -> Result
     load_preview(|budget| ritk_io::scan_dicom_part10_bytes_with_budget(&[(name, bytes)], budget))
 }
 
-#[cfg(any(windows, target_arch = "wasm32"))]
 fn load_preview(
     scan: impl FnOnce(&ritk_io::DicomReadBudget) -> Result<ritk_io::ScannedDicomSeries>,
 ) -> Result<LoadedVolume> {

@@ -40,7 +40,6 @@
 //! area = (max_r − min_r + 1) · s_r × (max_c − min_c + 1) · s_c [mm²]
 //! ```
 
-#[cfg(any(target_arch = "wasm32", windows, test))]
 mod calibration;
 mod ellipse;
 mod error;
@@ -50,7 +49,6 @@ mod patient_length;
 mod pixel_length;
 mod roi_intensity;
 
-#[cfg(any(target_arch = "wasm32", windows, test))]
 pub(crate) use calibration::ImageMeasurementScale;
 pub use error::MeasurementError;
 pub use patient_length::PatientLength;
