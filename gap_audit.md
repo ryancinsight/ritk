@@ -1,5 +1,21 @@
 # RITK Gap Audit
 
+## AsterSlice 0.4.0 display windows [patch]
+
+On main `1e51baeb3`, the #1424 PET preset at 0.3/0.6 mapped all four
+test pixels to white. The new assertions also exposed the #1233 drag and
+histogram floors and a Metal MIP mapping error. File admission retains the
+[PS3.3 C.11.2](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.11.2.html)
+width constraints. The same resolved mapping supplies CPU and GPU.
+A subunit default display interval uses the existing exact shader path.
+
+On macOS arm64, `cargo nextest run --locked -p ritk-snap --lib` passed 690
+tests. With `WGPU_BACKEND=metal` and `--features eframe-shell -j 4` it passed
+1,112, including MIP and VR readbacks. Both runs exclude three external-data
+tests. Strict Clippy passed for the feature-enabled library and tests.
+The default build has existing unused-code diagnostics. The wasm32 library
+check passed with an unused helper warning. Installed-host evidence is pending.
+
 ## Incremental release baseline
 
 Reviewed [ritk-snap 0.3.1](crates/ritk-snap/Cargo.toml) at [85280aa0b7ff](https://github.com/ryancinsight/ritk/tree/85280aa0b7ffb3b5376780ebf1cb2bae296fe83b). The viewer manifest disables Cargo publication. Verify the installed application separately from the format libraries.
