@@ -71,7 +71,10 @@ jobs:
           "$RUNNER_TEMP/packed-venv/bin/python" scripts/packed_cell_vtk_reference.py generate "$RITK_PACKED_FIXTURES"
           cargo --config 'patch.crates-io.gaia-mesh.path="../gaia"' test -p ritk-vtk --locked --test packed_cell_interop -- --ignored
           "$RUNNER_TEMP/packed-venv/bin/python" scripts/packed_cell_vtk_reference.py check "$RITK_PACKED_OUTPUT"
-      - name: Native layout benchmark smoke
-        run: cargo --config 'patch.crates-io.gaia-mesh.path="../gaia"' bench -p ritk-vtk --locked --bench packed_cell_comparison -- --test
+      - name: Native layout comparison (Criterion measurement)
+        run: cargo --config 'patch.crates-io.gaia-mesh.path="../gaia"' bench -p ritk-vtk --locked --bench packed_cell_comparison -- --sample-size 10 --warm-up-time 1 --measurement-time 3
+      - name: Native end-to-end legacy reader (Criterion measurement)
+        run: cargo --config 'patch.crates-io.gaia-mesh.path="../gaia"' bench -p ritk-vtk --locked --bench packed_file_read -- --sample-size 10 --warm-up-time 1 --measurement-time 3
       - name: RT structure set regression
+        if: ${{ !cancelled() }}
         run: cargo --config 'patch.crates-io.gaia-mesh.path="../gaia"' test -p ritk-io --locked rt_roi_to_polydata
