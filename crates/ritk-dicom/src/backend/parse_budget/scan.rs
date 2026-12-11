@@ -101,6 +101,39 @@ pub fn validate_part10(data: &[u8], budget: &ParseBudget) -> Result<DicomParseSu
     Scanner::new(data, budget, |_| Ok(()))?.scan()
 }
 
+/// A recovery-specific failure distinct from general structural parse errors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum NativeDatasetError {
+    /// Syntax is not one of the three uncompressed native encodings.
+    UnsupportedTransferSyntax,
+    /// Encapsulated pixels cannot be decoded without their actual codec syntax.
+    EncapsulatedPixelData,
+    /// A command or Part 10 file-meta group occurred in the dataset.
+    NonDatasetGroup(DicomTag),
+    /// A tag occurred more than once at the same dataset level.
+    DuplicateElement(DicomTag),
+}
+
+impl std::fmt::Display for NativeDatasetError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnsupportedTransferSyntax => {
+                f.write_str("bare native dataset requires an uncompressed native transfer syntax")
+            }
+            Self::EncapsulatedPixelData => {
+                f.write_str("bare native dataset contains encapsulated Pixel Data")
+            }
+            Self::NonDatasetGroup(tag) => {
+                write!(f, "command or file meta element {tag} in bare dataset")
+            }
+            Self::DuplicateElement(tag) => write!(f, "duplicate DICOM element {tag} in bare dataset"),
+        }
+    }
+}
+
+impl std::error::Error for NativeDatasetError {}
+
 /// Structurally validate a bare, uncompressed DICOM dataset with known syntax.
 ///
 /// This is not transfer-syntax detection or IOD validation. Only Implicit VR
@@ -167,7 +200,7 @@ impl<'input, Visit: FnMut(Event) -> Result<()>> Scanner<'input, Visit> {
                 | TransferSyntaxKind::ExplicitVrLittleEndian
                 | TransferSyntaxKind::ExplicitVrBigEndian
         ) {
-            bail!("bare native dataset requires an uncompressed native transfer syntax");
+            return Err(NativeDatasetError::UnsupportedTransferSyntax.into());
         }
         self.native_only = true;
         self.finish(0, syntax.clone())

@@ -2,7 +2,7 @@ use anyhow::{bail, Context, Result};
 use bytes::Bytes;
 use consus_core::{ByteOrder, ParseBudget};
 
-use super::super::{ElementHeader, Event, Scanner, UNDEFINED_LENGTH};
+use super::super::{ElementHeader, Event, NativeDatasetError, Scanner, UNDEFINED_LENGTH};
 use crate::dataset::wire::dictionary;
 use crate::dataset::{
     DataElement, Dataset, DicomFile, FileMeta, Length, PixelFragments, Sequence, Value,
@@ -84,7 +84,7 @@ impl Builder {
         let tag = element.tag();
         let previous = dataset.put(element);
         if reject_duplicates && previous.is_some() {
-            bail!("duplicate DICOM element {tag} in bare dataset");
+            return Err(NativeDatasetError::DuplicateElement(tag).into());
         }
         Ok(())
     }

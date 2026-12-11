@@ -39,6 +39,20 @@ impl Dataset {
         crate::backend::parse_budget::materialize_native(input, syntax, budget)
     }
 
+    /// Read a bare dataset with a caller-declared native syntax through the
+    /// same bounded, identity-checked file reader used for Part 10.
+    ///
+    /// # Errors
+    /// Returns file I/O, resource-budget or [Self::parse_native] errors.
+    pub fn open_native_with_budget(
+        path: impl AsRef<std::path::Path>,
+        syntax: &TransferSyntaxKind,
+        budget: &ParseBudget,
+    ) -> Result<Self> {
+        let input = crate::read_file_with_budget(path, budget)?;
+        Self::parse_native(input.into(), syntax, budget)
+    }
+
     pub fn from_elements(elements: impl IntoIterator<Item = DataElement>) -> Self {
         let mut dataset = Self::new();
         for element in elements {
