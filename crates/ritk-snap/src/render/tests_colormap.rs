@@ -114,9 +114,8 @@ fn scientific_palette_windowed_pixels_match_independent_reference() {
     ];
     let window = WindowLevel::new(127.5, 255.0);
     for (map, colors) in cases {
-        for (value, [red, green, blue]) in [0.0_f32, 64.0, 128.0, 192.0, 255.0]
-            .into_iter()
-            .zip(colors)
+        for (value, [red, green, blue]) in
+            [0.0_f32, 64.0, 128.0, 192.0, 255.0].into_iter().zip(colors)
         {
             let expected = [red, green, blue, 255];
             for invert in [false, true] {
