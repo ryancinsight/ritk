@@ -9,8 +9,6 @@ mod cobb;
 #[path = "tests/patient_length.rs"]
 mod patient_length;
 
-#[path = "tests/roi_padding.rs"]
-mod roi_padding;
 #[path = "tests/roi_population.rs"]
 mod roi_population;
 

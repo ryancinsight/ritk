@@ -157,10 +157,7 @@ fn multiframe_count_for_series(series: &ritk_io::ScannedDicomSeries) -> Result<O
     Ok(count)
 }
 
-/// Transfer the reconstructed CPU pixels into the viewer without duplicating
-/// the volume. The shape and physical coordinates come from the same decode.
 fn loaded_volume_from_decoded_series(decoded: ritk_io::DecodedDicomSeries) -> Result<LoadedVolume> {
-    let padding = decoded.padding;
     let mut volume = loaded_volume_from_scalar_data(
         Arc::new(decoded.volume),
         decoded.shape,
@@ -170,7 +167,7 @@ fn loaded_volume_from_decoded_series(decoded: ritk_io::DecodedDicomSeries) -> Re
         decoded.metadata,
         None,
     )?;
-    volume.padding = padding;
+    volume.padding = decoded.padding;
     if !decoded.resampled_slice_grid {
         volume.acquired_planes = AcquiredPlanes::SourceInstances;
     }
