@@ -45,7 +45,7 @@ fn native_study_navigator_retains_and_loads_each_discovered_series() {
 #[test]
 fn opening_a_study_skips_an_undecodable_first_series() {
     let root = tempfile::tempdir().expect("study root");
-    fixtures::write_grayscale_presentation(root.path(), "MONOCHROME3", None)
+    fixtures::grayscale::write_grayscale_presentation(root.path(), "MONOCHROME3", None)
         .expect("write a catalogued series with unsupported pixel presentation");
     fixtures::write_study(root.path(), "CT", fixtures::SERIES_UID, &fixtures::SAMPLES)
         .expect("write a valid later series");
@@ -111,7 +111,7 @@ fn unopenable_replacement_study_preserves_every_populated_panel() {
     let original_layout = viewer.workspace_layout;
 
     let invalid = tempfile::tempdir().expect("invalid replacement study root");
-    fixtures::write_grayscale_presentation(invalid.path(), "MONOCHROME3", None)
+    fixtures::grayscale::write_grayscale_presentation(invalid.path(), "MONOCHROME3", None)
         .expect("write an undecodable DICOM series");
     let error = viewer
         .open_study_path(invalid.path())
@@ -285,7 +285,7 @@ fn horizontal_keys_and_wheel_switch_between_study_series() {
 #[test]
 fn native_startup_uses_first_readable_but_explicit_selection_still_fails() {
     let root = tempfile::tempdir().expect("study directory");
-    fixtures::write_grayscale_presentation(root.path(), "MONOCHROME3", None)
+    fixtures::grayscale::write_grayscale_presentation(root.path(), "MONOCHROME3", None)
         .expect("unreadable series");
     fixtures::write_study(root.path(), "CT", fixtures::SERIES_UID, &fixtures::SAMPLES)
         .expect("second acquisition");

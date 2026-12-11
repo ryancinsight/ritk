@@ -131,7 +131,7 @@ fn native_anonymize_uses_active_pane_series_and_its_study() {
         std::fs::write(path, bytes).expect("write a DICOM instance with a blank PatientID");
     }
     let unrelated = root.path().join("another-study");
-    fixtures::write_grayscale_presentation(&unrelated, "MONOCHROME2", None)
+    fixtures::grayscale::write_grayscale_presentation(&unrelated, "MONOCHROME2", None)
         .expect("write an instance in a different study");
     session
         .open_study_path(root.path())
