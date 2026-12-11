@@ -4,9 +4,9 @@
 //! rewritten, and RITK refuses a folder that overlaps the source or already
 //! holds files.
 
+use super::dialog::pick_folder;
 use super::NativeViewerSession;
 use anyhow::{anyhow, Context, Result};
-use super::dialog::pick_folder;
 use ritk_io::format::dicom::repair::{repair_dicom_study, StudyRepairReport};
 use std::path::Path;
 

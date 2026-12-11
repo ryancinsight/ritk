@@ -104,7 +104,7 @@ impl NativeViewerSession {
             .handle
             .join()
             .context("registration worker returned no result")
-            .and_then(|result| Ok(result??))
+            .and_then(|result| result?)
             .and_then(|output| self.show_registration(output));
         if let Err(error) = result {
             self.active_app_mut().status_message = format!("Registration failed: {error:#}");

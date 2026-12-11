@@ -68,7 +68,9 @@ fn headless_capture_uses_one_retained_frame_and_idle_batch() {
         (outcome.surface_width(), outcome.surface_height()),
         (INITIAL_WIDTH, INITIAL_HEIGHT)
     );
-    let frame = image::open(&output).expect("decode captured PNG").to_rgba8();
+    let frame = image::open(&output)
+        .expect("decode captured PNG")
+        .to_rgba8();
     assert_eq!(frame.dimensions(), (INITIAL_WIDTH, INITIAL_HEIGHT));
     assert!(frame.pixels().any(|pixel| pixel.0[..3] != [0, 0, 0]));
 }

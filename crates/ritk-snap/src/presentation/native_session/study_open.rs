@@ -1,10 +1,10 @@
 //! Open Study publishes the catalog and first readable volume together.
 
+use super::dialog::pick_folder;
 use super::series_browser::SeriesBrowser;
 use super::session::NativeViewerSession;
 use crate::dicom::study_open::{start_prepared_study, PreparedStudy, StudyOpen, StudyOpenStatus};
 use anyhow::{anyhow, Context, Result};
-use super::dialog::pick_folder;
 use std::path::PathBuf;
 
 impl NativeViewerSession {

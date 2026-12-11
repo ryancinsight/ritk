@@ -5,7 +5,7 @@ use std::path::PathBuf;
 pub(super) fn pick_folder() -> anyhow::Result<Option<PathBuf>> {
     #[cfg(windows)]
     {
-        use metis_platform::native::{DialogSelection, pick};
+        use metis_platform::native::{pick, DialogSelection};
         Ok(pick(DialogSelection::Folder)?)
     }
     #[cfg(not(windows))]

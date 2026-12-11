@@ -1,7 +1,7 @@
 //! One idle capture through Métis' retained-frame driver, without an OS window.
 
 use super::NativeViewerSession;
-use metis_platform::native::{NativeSurfaceDriver, WindowEvent, run_application_loop};
+use metis_platform::native::{run_application_loop, NativeSurfaceDriver, WindowEvent};
 use metis_platform::{Framebuffer, Rect};
 use std::{io, time::Duration};
 

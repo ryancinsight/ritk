@@ -25,9 +25,9 @@ mod compare;
 mod composition;
 #[cfg(not(target_arch = "wasm32"))]
 mod deidentify;
-mod display_link;
 #[cfg(not(target_arch = "wasm32"))]
 mod dialog;
+mod display_link;
 mod events;
 mod export_profile;
 mod frame;

@@ -302,14 +302,17 @@ fn measurement_patient_length_projects_through_affine_to_same_segment() {
     let ((x1, y1), (x2, y2)) = lines[0];
     assert_eq!(
         (f64::from(x1), f64::from(y1)),
-        (origin_x.round(), origin_y.round()),
-        "patient segment starts where the voxel origin projects"
+        (
+            (origin_x + 0.5 * texel_x).round(),
+            (origin_y + 0.5 * texel_y).round(),
+        ),
+        "patient segment starts at the center of voxel zero"
     );
     assert_eq!(
         (f64::from(x2), f64::from(y2)),
         (
-            (origin_x + 4.0 * texel_x).round(),
-            (origin_y + 3.0 * texel_y).round()
+            (origin_x + 4.5 * texel_x).round(),
+            (origin_y + 3.5 * texel_y).round()
         ),
         "patient segment ends where the mapped voxel projects"
     );

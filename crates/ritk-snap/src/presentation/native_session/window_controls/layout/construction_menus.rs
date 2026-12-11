@@ -116,7 +116,7 @@ pub(super) fn menu_item_count(
         }
         Menu::Tools => {
             ToolKind::all().len()
-                + usize::from(cfg!(windows))
+                + usize::from(cfg!(not(target_arch = "wasm32")))
                 + POINTER_BUTTON_ROWS.len()
                 + usize::from(app.has_length_calibration() || app.can_calibrate_length())
         }

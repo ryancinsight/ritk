@@ -1,13 +1,13 @@
 //! Study opening and multi-series workspace transitions.
 
+#[cfg(not(target_arch = "wasm32"))]
+use super::dialog::pick_folder;
 use super::layout::{PanelGrid, WorkspaceLayout, MAX_GRID_PANELS};
 use super::series_browser::SeriesBrowser;
 use super::session::NativeViewerSession;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::dicom::loader::{load_volume_from_path, scan_folder_for_series};
 use anyhow::{anyhow, Context, Result};
-#[cfg(not(target_arch = "wasm32"))]
-use super::dialog::pick_folder;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 

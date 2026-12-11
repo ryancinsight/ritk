@@ -236,10 +236,12 @@ impl NativeViewerSession {
                             self.active_app_mut().status_message = "Registration cancelled.".into();
                             return Ok(true);
                         }
-                        return Ok(self.cancel_study_open() || self.cancel_series_loads());
+                        Ok(self.cancel_study_open() || self.cancel_series_loads())
                     }
                     #[cfg(target_arch = "wasm32")]
-                    return Ok(false); // Browser series decode completes in the input turn.
+                    {
+                        Ok(false) // Browser series decode completes in the input turn.
+                    }
                 }
             }
             WindowAction::ActivateNextPanel => {

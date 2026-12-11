@@ -5,11 +5,11 @@
 //! already holds files. Pixel data is copied as stored, so text burned into
 //! the image survives; the status line says so after every completed export.
 
+use super::dialog::pick_folder;
 use super::series_browser::{SeriesBrowser, SeriesChoice};
 use super::NativeViewerSession;
 use crate::dicom::input_path::classify_dicom_input_path;
 use anyhow::{anyhow, Context, Result};
-use super::dialog::pick_folder;
 use ritk_io::format::dicom::anonymize::{
     anonymize_dicom_selection, verify::VerifyIssue, AnonymizeOptions, StudyAnonymizeError,
 };
@@ -74,8 +74,7 @@ impl NativeViewerSession {
                 "Open a DICOM study from disk and select a series or a populated pane.".to_owned();
             return Ok(true);
         }
-        let selected =
-            pick_folder().context("show native de-identified export picker")?;
+        let selected = pick_folder().context("show native de-identified export picker")?;
         let Some(output) = selected else {
             return Ok(false);
         };

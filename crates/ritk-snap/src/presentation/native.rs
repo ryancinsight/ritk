@@ -1,20 +1,20 @@
 //! Portable native event translation and the Windows single-frame host adapter.
 
-use super::{
-    AccessibilityAction, AccessibilityActionRequest, CompositionPhase, PointerButton,
-    PresentationEvent, PresentationModifiers, MAX_ACCESSIBILITY_VALUE_BYTES,
-    MAX_COMPOSITION_UNITS, MAX_PRESENTATION_EVENTS,
-};
-use anyhow::{anyhow, bail, Result};
-use metis_platform::native::{
-    WindowEvent, MAX_COMPOSITION_UNITS as PROVIDER_MAX_COMPOSITION_UNITS,
-    MAX_WINDOW_EVENTS as PROVIDER_MAX_WINDOW_EVENTS,
-};
 #[cfg(any(windows, test))]
 use super::PresentationFrame;
+use super::{
+    AccessibilityAction, AccessibilityActionRequest, CompositionPhase, PointerButton,
+    PresentationEvent, PresentationModifiers, MAX_ACCESSIBILITY_VALUE_BYTES, MAX_COMPOSITION_UNITS,
+    MAX_PRESENTATION_EVENTS,
+};
+use anyhow::{anyhow, bail, Result};
 #[cfg(windows)]
 use metis_platform::native::{
     run_native_application, NativeApplication, NativeFlow, WindowConfig, WindowVisibility,
+};
+use metis_platform::native::{
+    WindowEvent, MAX_COMPOSITION_UNITS as PROVIDER_MAX_COMPOSITION_UNITS,
+    MAX_WINDOW_EVENTS as PROVIDER_MAX_WINDOW_EVENTS,
 };
 #[cfg(any(windows, test))]
 use metis_platform::{Color, Framebuffer};
