@@ -49,11 +49,13 @@ pub(super) struct ParsedTm<'a> {
     pub(super) second: Option<u32>,
     pub(super) fraction: &'a str,
     pub(super) micros: i64,
+    pub(super) submicroseconds: f64,
+    pub(super) lossless: bool,
     pub(super) canonical: bool,
 }
 
-fn clock_pair(text: &str) -> Option<u32> {
-    if text.len() != 2 || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+fn clock_component(text: &str) -> Option<u32> {
+    if !(1..=2).contains(&text.len()) || !text.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
     text.parse().ok()
@@ -68,10 +70,10 @@ pub(super) fn parse_tm(input: &str) -> Option<ParsedTm<'_>> {
     let legacy = clock.contains(':');
     let (hour, minute, second) = if legacy {
         let mut parts = clock.split(':');
-        let hour = clock_pair(parts.next()?)?;
-        let minute = Some(clock_pair(parts.next()?)?);
+        let hour = clock_component(parts.next()?)?;
+        let minute = Some(clock_component(parts.next()?)?);
         let second = match parts.next() {
-            Some(part) => Some(clock_pair(part)?),
+            Some(part) => Some(clock_component(part)?),
             None => None,
         };
         if parts.next().is_some() {
@@ -82,14 +84,14 @@ pub(super) fn parse_tm(input: &str) -> Option<ParsedTm<'_>> {
         if !matches!(clock.len(), 2 | 4 | 6) {
             return None;
         }
-        let hour = clock_pair(clock.get(..2)?)?;
+        let hour = clock_component(clock.get(..2)?)?;
         let minute = match clock.get(2..4) {
-            Some(part) => Some(clock_pair(part)?),
+            Some(part) => Some(clock_component(part)?),
             None if clock.len() == 2 => None,
             None => return None,
         };
         let second = match clock.get(4..6) {
-            Some(part) => Some(clock_pair(part)?),
+            Some(part) => Some(clock_component(part)?),
             None if clock.len() < 6 => None,
             None => return None,
         };
@@ -103,14 +105,17 @@ pub(super) fn parse_tm(input: &str) -> Option<ParsedTm<'_>> {
     if !fraction.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
-    // Extra decimal digits can be removed only when they are all zero.
-    let fraction = if fraction.len() > 6 {
-        if !fraction[6..].bytes().all(|byte| byte == b'0') {
-            return None;
-        }
-        &fraction[..6]
+    // Browsing can use extra precision even when a lossless TM rewrite is
+    // impossible. Bound the numeric work to 15 decimal places, already finer
+    // than binary64 can distinguish across a day. Preserve the source text.
+    let (fraction, extra) = fraction.split_at(fraction.len().min(6));
+    let lossless = extra.bytes().all(|byte| byte == b'0');
+    let extra = &extra[..extra.len().min(9)];
+    let submicroseconds = if extra.is_empty() {
+        0.0
     } else {
-        fraction
+        let digits: u32 = extra.parse().ok()?;
+        f64::from(digits) / (1_000_000.0 * 10_f64.powi(i32::try_from(extra.len()).ok()?))
     };
     let micros = if fraction.is_empty() {
         0
@@ -126,6 +131,8 @@ pub(super) fn parse_tm(input: &str) -> Option<ParsedTm<'_>> {
         second,
         fraction,
         micros,
+        submicroseconds,
+        lossless,
         canonical,
     })
 }

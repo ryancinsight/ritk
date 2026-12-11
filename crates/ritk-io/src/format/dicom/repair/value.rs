@@ -61,7 +61,10 @@ pub(super) fn date(value: &str) -> Option<String> {
 /// is uncertain.
 pub(super) fn time(value: &str) -> Option<String> {
     let clock = parse_tm(value)?;
-    if clock.canonical || (!clock.fraction.is_empty() && clock.second.is_none()) {
+    if clock.canonical
+        || !clock.lossless
+        || (!clock.fraction.is_empty() && clock.second.is_none())
+    {
         return None;
     }
     let mut repaired = String::with_capacity(13);
