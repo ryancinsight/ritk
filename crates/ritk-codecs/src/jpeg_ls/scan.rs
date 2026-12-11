@@ -1,8 +1,7 @@
 //! ISO 14495-1 JPEG-LS scan decoder.
 //!
 //! Implements both regular-mode and run-mode decoding per §A.3–§A.6.
-//! Processes one single-component scan; multi-component support is not
-//! implemented by RITK's grayscale DICOM codec boundary.
+//! Shares the reconstruction core across scalar and RGB scans.
 
 use anyhow::{bail, Result};
 
@@ -133,170 +132,179 @@ pub(super) fn decode_scan(
     params: &ScanParams,
     samples: &mut Vec<i32>,
 ) -> Result<()> {
-    let rows = params.rows;
-    let cols = params.cols;
-    let near = i32::try_from(params.near)
-        .expect("invariant: the fragment boundary validates JPEG-LS NEAR");
-    let default_maxval = (1i32 << params.bpp) - 1;
-    let cp = if params.maxval == 0 {
-        CodingParams::new(params.bpp, near)
-    } else if params.maxval <= default_maxval {
-        CodingParams::with_maxval(params.maxval, near)
-    } else {
-        bail!(
-            "JPEG-LS preset MAXVAL {} exceeds 2^P - 1 = {default_maxval}",
-            params.maxval
+    let mut scan = Scan::new(params)?;
+    let mut rows = [ReconstructionRows::new(params.cols)];
+    for row in 0..params.rows {
+        scan.row(reader, &mut rows, row, |[values]| {
+            samples.extend_from_slice(values)
+        })?;
+    }
+    Ok(())
+}
+
+pub(super) struct Scan<'a> {
+    params: &'a ScanParams,
+    cp: CodingParams,
+    thresholds: [i32; 3],
+    reset: u32,
+    ctx: ContextModel,
+}
+
+impl<'a> Scan<'a> {
+    pub(super) fn new(params: &'a ScanParams) -> Result<Self> {
+        let near = i32::try_from(params.near)
+            .expect("invariant: the fragment boundary validates JPEG-LS NEAR");
+        let default_maxval = (1i32 << params.bpp) - 1;
+        let cp = if params.maxval == 0 {
+            CodingParams::new(params.bpp, near)
+        } else if params.maxval <= default_maxval {
+            CodingParams::with_maxval(params.maxval, near)
+        } else {
+            bail!(
+                "JPEG-LS preset MAXVAL {} exceeds 2^P - 1 = {default_maxval}",
+                params.maxval
+            );
+        };
+        let maxval = cp.maxval;
+        let reset = if params.reset == 0 {
+            DEFAULT_RESET
+        } else {
+            params.reset
+        };
+
+        // ISO 14495-1 §C.2.4.1.1: each zero threshold takes its default
+        // individually, computed from the effective MAXVAL.
+        let (d1, d2, d3) = super::context::default_thresholds(maxval, near);
+        let pick = |value: i32, default: i32| if value == 0 { default } else { value };
+        let (t1, t2, t3) = (
+            pick(params.t1, d1),
+            pick(params.t2, d2),
+            pick(params.t3, d3),
         );
-    };
-    let maxval = cp.maxval;
-    let qbpp = cp.qbpp;
-    let limit = cp.limit;
-    let reset = if params.reset == 0 {
-        DEFAULT_RESET
-    } else {
-        params.reset
-    };
 
-    // ISO 14495-1 §C.2.4.1.1: each zero threshold takes its default
-    // individually, computed from the effective MAXVAL.
-    let (d1, d2, d3) = super::context::default_thresholds(maxval, near);
-    let pick = |value: i32, default: i32| if value == 0 { default } else { value };
-    let (t1, t2, t3) = (
-        pick(params.t1, d1),
-        pick(params.t2, d2),
-        pick(params.t3, d3),
-    );
-
-    let mut ctx = ContextModel::new(cp.a_init);
-    // Prediction is causal: each sample reads only the row above and samples
-    // already reconstructed in the current row. Reuse two rows so scratch is
-    // O(cols), independent of image height.
-    let mut reconstructed = ReconstructionRows::new(cols);
-
-    for r in 0..rows {
-        let current_line_left_guard = reconstructed.current_line_left_guard();
-
-        let mut c = 0usize;
-        while c < cols {
-            // Causal neighborhood
-            let (a, b, cc, d) = reconstructed.neighborhood(c, current_line_left_guard);
-
-            // Local gradients (ISO 14495-1 §A.2)
-            let d1 = d - b; // vertical gradient (above-right − above)
-            let d2 = b - cc; // horizontal gradient (above − above-left)
-            let d3 = cc - a; // diagonal gradient (above-left − left)
-
-            // Quantize gradients
-            let q1 = quant(d1, t1, t2, t3, near);
-            let q2 = quant(d2, t1, t2, t3, near);
-            let q3 = quant(d3, t1, t2, t3, near);
-
-            if q1 == 0 && q2 == 0 && q3 == 0 {
-                // ── Run mode (ISO 14495-1 §A.6) ──────────────────────────────
-                let run_val = a;
-                let remaining = cols - c;
-                let mut run_len = 0usize;
-
-                // Decode run length using J-table Golomb coding
-                loop {
-                    let idx = ctx.run_index.min(31);
-                    if reader.read_bit() == 1 {
-                        // Run hit: extend by 2^J[idx]
-                        run_len += 1usize << J[idx];
-                        if run_len > remaining {
-                            // A short final segment ends the row without advancing RUNindex.
-                            run_len = remaining;
-                            break;
-                        }
-                        if ctx.run_index < 31 {
-                            ctx.run_index += 1;
-                        }
-                        if run_len == remaining {
-                            break;
-                        }
-                    } else {
-                        // Run miss: read J[idx] remainder bits
-                        let rem = if J[idx] > 0 {
-                            reader.read_bits(J[idx]) as usize
-                        } else {
-                            0
-                        };
-                        run_len += rem;
-                        run_len = run_len.min(remaining);
-                        break;
-                    }
-                }
-
-                // Fill run with run_val
-                reconstructed.fill_current(c, run_len, run_val);
-                c += run_len;
-
-                if run_len < remaining {
-                    // Run interrupt: decode interruption sample
-                    let (rb, ra) = reconstructed.interruption_neighbors(c);
-                    let run_index = ctx.run_index.min(31);
-                    let ri_ctx = if (rb - ra).abs() <= params.near as i32 {
-                        &mut ctx.run_int_same
-                    } else {
-                        &mut ctx.run_int_diff
-                    };
-                    let k = ri_ctx.compute_k(qbpp);
-                    let me = reader.read_golomb(k, limit - J[run_index] - 1, qbpp);
-                    let errval = ri_ctx.compute_error_value(me + ri_ctx.run_interruption_type(), k);
-                    ri_ctx.update(errval, me, reset);
-
-                    let rx = if ri_ctx.run_interruption_type() == 1 {
-                        reconstruct(ra, errval, &cp)
-                    } else {
-                        reconstruct(rb, errval * (rb - ra).signum(), &cp)
-                    };
-
-                    // Decrement run index on interrupt
-                    if ctx.run_index > 0 {
-                        ctx.run_index -= 1;
-                    }
-
-                    reconstructed.set_current(c, rx);
-                    c += 1;
-                }
-                continue;
-            }
-
-            // ── Regular mode (ISO 14495-1 §A.3) ──────────────────────────────
-            let (nq1, nq2, nq3, sign) = sign_normalize(q1, q2, q3);
-            let qi = context_index(nq1, nq2, nq3);
-            debug_assert!(qi < 365, "context index out of range: {}", qi);
-            let ctx_reg = &mut ctx.regular[qi];
-
-            // Golomb-Rice parameter k
-            let k = compute_k(ctx_reg.a, ctx_reg.n, qbpp);
-
-            // Edge-detecting predictor with sign-normalized bias correction.
-            let px_raw = predict(a, b, cc, d, params.predictor, r, c);
-            let signed_c = if sign < 0 { -ctx_reg.c } else { ctx_reg.c };
-            let px = (px_raw + signed_c).clamp(0, maxval);
-
-            // Decode MErrval from bitstream
-            let me = reader.read_golomb(k, limit, qbpp);
-            let mut errval_canon = inverse_map(me);
-            if k == 0 {
-                errval_canon ^= error_correction(ctx_reg, params.near);
-            }
-            let errval = sign * errval_canon;
-
-            // Reconstruct sample
-            let rx = reconstruct(px, errval, &cp);
-            reconstructed.set_current(c, rx);
-
-            // Update context (errval relative to context sign)
-            update_context(ctx_reg, errval_canon, params.near, reset);
-            c += 1;
-        }
-        samples.extend_from_slice(reconstructed.current());
-        reconstructed.finish_row(current_line_left_guard);
+        Ok(Self {
+            params,
+            thresholds: [t1, t2, t3],
+            reset,
+            ctx: ContextModel::new(cp.a_init),
+            cp,
+        })
     }
 
-    Ok(())
+    /// Scalar scans and ILV=1 share the scalar path. ILV=2 enters run mode
+    /// only if all three component neighborhoods are flat.
+    pub(super) fn row<const N: usize>(
+        &mut self,
+        reader: &mut BitReader<'_>,
+        rows: &mut [ReconstructionRows; N],
+        row: usize,
+        emit: impl FnOnce([&[i32]; N]),
+    ) -> Result<()> {
+        let guards = rows
+            .each_ref()
+            .map(ReconstructionRows::current_line_left_guard);
+        let mut col = 0;
+        while col < self.params.cols {
+            let neighbors =
+                std::array::from_fn::<_, N, _>(|i| rows[i].neighborhood(col, guards[i]));
+            let [t1, t2, t3] = self.thresholds;
+            let near = self.cp.near;
+            let contexts = neighbors.map(|(a, b, c, d)| {
+                (
+                    quant(d - b, t1, t2, t3, near),
+                    quant(b - c, t1, t2, t3, near),
+                    quant(c - a, t1, t2, t3, near),
+                )
+            });
+            if contexts.iter().all(|&q| q == (0, 0, 0)) {
+                let remaining = self.params.cols - col;
+                let length = self.run_length(reader, remaining)?;
+                for (component, (a, _, _, _)) in rows.iter_mut().zip(neighbors) {
+                    component.fill_current(col, length, a);
+                }
+                col += length;
+                if length == remaining {
+                    break;
+                }
+                for component in &mut *rows {
+                    let (b, a) = component.interruption_neighbors(col);
+                    component.set_current(col, self.interrupt::<N>(reader, a, b));
+                }
+                self.ctx.run_index = self.ctx.run_index.saturating_sub(1);
+            } else {
+                for (i, component) in rows.iter_mut().enumerate() {
+                    let (a, b, c, d) = neighbors[i];
+                    let pred = predict(a, b, c, d, self.params.predictor, row, col);
+                    component.set_current(col, self.regular(reader, contexts[i], pred));
+                }
+            }
+            if N > 1 && !reader.valid() {
+                bail!("invalid or truncated JPEG-LS entropy data");
+            }
+            col += 1;
+        }
+        emit(rows.each_ref().map(ReconstructionRows::current));
+        for (component, guard) in rows.iter_mut().zip(guards) {
+            component.finish_row(guard);
+        }
+        Ok(())
+    }
+
+    fn run_length(&mut self, reader: &mut BitReader<'_>, remaining: usize) -> Result<usize> {
+        let mut length = 0;
+        loop {
+            let j = J[self.ctx.run_index];
+            if reader.read_bit() == 0 {
+                length += usize::try_from(reader.read_bits(j))?;
+                if length >= remaining {
+                    bail!("JPEG-LS interrupted run exceeds the row");
+                }
+                return Ok(length);
+            }
+            length += 1usize << j;
+            if length <= remaining {
+                self.ctx.run_index = (self.ctx.run_index + 1).min(31);
+            }
+            if length >= remaining {
+                return Ok(remaining);
+            }
+        }
+    }
+
+    fn interrupt<const N: usize>(&mut self, reader: &mut BitReader<'_>, a: i32, b: i32) -> i32 {
+        let ri = if N == 1 && (b - a).abs() <= self.cp.near {
+            &mut self.ctx.run_int_same
+        } else {
+            &mut self.ctx.run_int_diff
+        };
+        let k = ri.compute_k(self.cp.qbpp);
+        let me = reader.read_golomb(k, self.cp.limit - J[self.ctx.run_index] - 1, self.cp.qbpp);
+        let err = ri.compute_error_value(me + ri.run_interruption_type(), k);
+        ri.update(err, me, self.reset);
+        if ri.run_interruption_type() == 1 {
+            reconstruct(a, err, &self.cp)
+        } else {
+            reconstruct(b, if b < a { -err } else { err }, &self.cp)
+        }
+    }
+
+    fn regular(
+        &mut self,
+        reader: &mut BitReader<'_>,
+        (q1, q2, q3): (i32, i32, i32),
+        pred: i32,
+    ) -> i32 {
+        let (q1, q2, q3, sign) = sign_normalize(q1, q2, q3);
+        let ctx = &mut self.ctx.regular[context_index(q1, q2, q3)];
+        let k = compute_k(ctx.a, ctx.n, self.cp.qbpp);
+        let px = (pred + sign * ctx.c).clamp(0, self.cp.maxval);
+        let mut err = inverse_map(reader.read_golomb(k, self.cp.limit, self.cp.qbpp));
+        if k == 0 {
+            err ^= error_correction(ctx, self.params.near);
+        }
+        update_context(ctx, err, self.params.near, self.reset);
+        reconstruct(px, sign * err, &self.cp)
+    }
 }
 
 #[cfg(test)]
