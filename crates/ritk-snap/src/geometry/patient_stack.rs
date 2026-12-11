@@ -1,12 +1,32 @@
 //! Physical planes of a classic DICOM acquisition in displayed slice order.
 
-use crate::loaded_volume::{LoadedVolume, READER_ORIENTATION_DIRECTION_TOLERANCE};
+use aequitas::systems::si::{
+    dimensions::Angle as AngleDimension,
+    quantities::{Angle, Length},
+    units::{Degree, Millimeter, Radian},
+};
+use aequitas::unit::LinearUnit;
 use ritk_spatial::Vector3;
+
+use crate::geometry::{length_mm, PixelSpacing};
+use crate::loaded_volume::{LoadedVolume, READER_ORIENTATION_DIRECTION_TOLERANCE};
 
 /// Automatic linking uses the inclusive five-degree limit of RadiAnt's
 /// automatic synchronization mode. Opposite normal directions describe
 /// the same plane orientation.
-const AUTOMATIC_ANGLE: f64 = 5.0_f64.to_radians();
+const AUTOMATIC_ANGLE: Angle = degrees(5.0);
+
+/// Manual anchors admit a wider dihedral than automatic synchronization.
+const ANCHOR_ANGLE: Angle = degrees(30.0);
+
+/// Collinearity budget shared with the reader's coincident-plane separation.
+const COLLINEAR_TOLERANCE: Length = ritk_io::COLLINEAR_TOLERANCE;
+
+/// `Angle::from_unit::<Degree>` is not `const`, so the degree scale is applied
+/// with the unit's own coefficient.
+const fn degrees(value: f64) -> Angle {
+    Angle::from_base(value * <Degree as LinearUnit<AngleDimension>>::SCALE)
+}
 
 #[derive(Debug)]
 pub(crate) struct PatientStack {
@@ -16,11 +36,11 @@ pub(crate) struct PatientStack {
     column: Vector3,
     row: Vector3,
     half_extent: [f64; 2],
-    half_thickness: Vec<Option<f64>>,
-    pixel_spacing: Vec<[f64; 2]>,
+    half_thickness: Vec<Option<Length>>,
+    pixel_spacing: Vec<PixelSpacing>,
     pub(crate) anchor: Option<usize>,
     centers: Vec<Vector3>,
-    distances: Vec<f64>,
+    distances: Vec<Length>,
 }
 
 impl PatientStack {
@@ -57,22 +77,30 @@ impl PatientStack {
         let mut centers = Vec::with_capacity(depth);
         for slice in &meta.slices {
             if slice.image_orientation_patient? != orientation
-                || slice.gantry_tilt_degrees().is_some_and(|v| v != 0.0)
+                || slice
+                    .gantry_tilt
+                    .is_some_and(|tilt| tilt != Angle::from_base(0.0))
             {
                 return None;
             }
-            let [dy, dx] = slice.pixel_spacing_mm()?;
-            if ![dy, dx].iter().all(|v| v.is_finite() && *v > 0.0) {
+            let [row_spacing, column_spacing] = slice.pixel_spacing?;
+            let spacing = PixelSpacing {
+                row: row_spacing,
+                column: column_spacing,
+            };
+            let row_mm = length_mm(spacing.row);
+            let column_mm = length_mm(spacing.column);
+            if !(row_mm.is_finite() && row_mm > 0.0 && column_mm.is_finite() && column_mm > 0.0) {
                 return None;
             }
-            let center = Vector3::new(slice.image_position_mm()?)
-                + col * (dx * half_cols)
-                + row * (dy * half_rows);
+            let center = Vector3::new(slice.image_position_patient?.map(length_mm))
+                + col * (column_mm * half_cols)
+                + row * (row_mm * half_rows);
             if !center.as_slice().iter().all(|v| v.is_finite()) {
                 return None;
             }
             centers.push(center);
-            pixel_spacing.push([dy, dx]);
+            pixel_spacing.push(spacing);
         }
         // Orient the search coordinate along displayed indices, including reversed stacks.
         if centers
@@ -83,11 +111,11 @@ impl PatientStack {
         }
         let distances: Vec<_> = centers
             .iter()
-            .map(|c| (*c - centers[0]).dot(&normal))
+            .map(|c| Length::from_unit::<Millimeter>((*c - centers[0]).dot(&normal)))
             .collect();
         if !distances
             .windows(2)
-            .all(|p| p[1].is_finite() && p[1] > p[0])
+            .all(|pair| pair[1].as_base().is_finite() && pair[1] > pair[0])
         {
             return None;
         }
@@ -102,9 +130,11 @@ impl PatientStack {
                 .slices
                 .iter()
                 .map(|s| {
-                    s.slice_thickness
-                        .map(|v| v.in_unit::<aequitas::systems::si::units::Millimeter>() / 2.0)
-                        .filter(|v| v.is_finite() && *v > 0.0)
+                    s.slice_thickness.and_then(|thickness| {
+                        let half = thickness / 2.0;
+                        let metres = *half.as_base();
+                        (metres.is_finite() && metres > 0.0).then_some(half)
+                    })
                 })
                 .collect(),
             pixel_spacing,
@@ -113,7 +143,7 @@ impl PatientStack {
             distances,
         };
         if let Some(sources) = &meta.slice_sources {
-            stack.apply_reconstruction(sources, volume.spacing[0])?;
+            stack.apply_reconstruction(sources, meta.spacing[0])?;
         }
         Some(stack)
     }
@@ -122,7 +152,9 @@ impl PatientStack {
         if !self.can_link(target) {
             return None;
         }
-        let position = (*self.centers.get(index)? - target.centers[0]).dot(&target.normal);
+        let position = Length::from_unit::<Millimeter>(
+            (*self.centers.get(index)? - target.centers[0]).dot(&target.normal),
+        );
         target.nearest(position)
     }
 
@@ -134,18 +166,19 @@ impl PatientStack {
             && self.within_angle(target, AUTOMATIC_ANGLE)
     }
 
-    fn within_angle(&self, target: &Self, radians: f64) -> bool {
-        self.normal
-            .cross(&target.normal)
-            .norm()
-            .atan2(self.normal.dot(&target.normal).abs())
-            <= radians
+    /// `limit` is the inclusive acute angle between the unit plane normals.
+    ///
+    /// Both normals are unit length, so `cos` of the acute angle is the
+    /// absolute dot product. Cosine is decreasing on `[0, π/2]`.
+    fn within_angle(&self, target: &Self, limit: Angle) -> bool {
+        let cosine = limit.in_unit::<Radian>().cos();
+        self.normal.dot(&target.normal).abs() >= cosine
     }
 
     pub(crate) fn can_anchor(&self, target: &Self) -> bool {
         self.distances.len() > 1
             && target.distances.len() > 1
-            && self.within_angle(target, 30.0_f64.to_radians())
+            && self.within_angle(target, ANCHOR_ANGLE)
     }
 
     /// Reader-chosen slices establish corresponding origins. Transfer signed
@@ -156,34 +189,39 @@ impl PatientStack {
         if !self.can_anchor(target) {
             return None;
         }
-        let travel = self.distances.get(index)? - self.distances.get(self.anchor?)?;
+        let travel = *self.distances.get(index)? - *self.distances.get(self.anchor?)?;
         let direction = self.normal.dot(&target.normal).signum();
-        target.nearest(target.distances.get(target.anchor?)? + direction * travel)
+        target.nearest(*target.distances.get(target.anchor?)? + travel * direction)
     }
 
     /// Each slice owns the interval between adjacent midplanes. At equal
     /// distance the lower displayed index wins. Do not extrapolate beyond
     /// the outer half gap at either end of the acquisition.
-    fn nearest(&self, position: f64) -> Option<usize> {
-        let distances = &self.distances;
-        let last = distances.len() - 1;
-        if !position.is_finite()
-            || position < -distances[1] / 2.0
-            || position - distances[last] > (distances[last] - distances[last - 1]) / 2.0
+    fn nearest(&self, position: Length) -> Option<usize> {
+        let position_mm = length_mm(position);
+        let distances_mm = |index: usize| length_mm(self.distances[index]);
+        let last = self.distances.len() - 1;
+        if !position_mm.is_finite()
+            || position_mm < -distances_mm(1) / 2.0
+            || position_mm - distances_mm(last)
+                > (distances_mm(last) - distances_mm(last - 1)) / 2.0
         {
             return None;
         }
         Some(self.closest(position))
     }
 
-    fn closest(&self, position: f64) -> usize {
-        let distances = &self.distances;
-        let upper = distances.partition_point(|&d| d < position);
+    pub(super) fn closest(&self, position: Length) -> usize {
+        let position_mm = length_mm(position);
+        let upper = self
+            .distances
+            .partition_point(|distance| length_mm(*distance) < position_mm);
         if upper == 0 {
             return 0;
         }
-        if upper == distances.len()
-            || position - distances[upper - 1] <= distances[upper] - position
+        if upper == self.distances.len()
+            || position_mm - length_mm(self.distances[upper - 1])
+                <= length_mm(self.distances[upper]) - position_mm
         {
             upper - 1
         } else {

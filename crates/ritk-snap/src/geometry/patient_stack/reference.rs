@@ -1,5 +1,6 @@
 //! Intersection of a patient plane with another image plane.
 use super::PatientStack;
+use crate::geometry::length_mm;
 
 /// Signed distance to the source plane at the target center, plus its change
 /// per target column and row. Its zero set is the cross-reference line.
@@ -19,13 +20,13 @@ impl PatientStack {
         if self.frame != target.frame || self.normal.cross(&target.normal).norm() == 0.0 {
             return None;
         }
-        let [dy, dx] = *target.pixel_spacing.get(target_index)?;
+        let spacing = *target.pixel_spacing.get(target_index)?;
         Some(PlaneTrace {
             center: (*target.centers.get(target_index)? - *self.centers.get(index)?)
                 .dot(&self.normal),
             gradient: [
-                self.normal.dot(&target.column) * dx,
-                self.normal.dot(&target.row) * dy,
+                self.normal.dot(&target.column) * length_mm(spacing.column),
+                self.normal.dot(&target.row) * length_mm(spacing.row),
             ],
         })
     }

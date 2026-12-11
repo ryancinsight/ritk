@@ -2,6 +2,8 @@ use aequitas::systems::si::{quantities::Length, units::Millimeter};
 use arrayvec::ArrayString;
 use ritk_spatial::Vector;
 
+use crate::geometry::{length_mm, PixelSpacing};
+
 pub(crate) const READER_ORIENTATION_DIRECTION_TOLERANCE: f64 = 1e-3;
 pub(crate) const READER_NONUNIFORM_SPACING_THRESHOLD: f64 = 0.01;
 
@@ -211,22 +213,25 @@ impl LoadedVolume {
     /// Every retained DICOM slice must supply the same PixelSpacing; absence or
     /// conflict returns `None` instead of using display fallback geometry.
     /// Non-DICOM volumes use their format geometry.
-    pub(crate) fn measurement_pixel_spacing(&self) -> Option<[f64; 2]> {
+    pub(crate) fn measurement_pixel_spacing(&self) -> Option<PixelSpacing> {
         let Some(metadata) = self.metadata.as_deref() else {
-            return Some([self.spacing[1], self.spacing[2]]);
+            return Some(PixelSpacing {
+                row: Length::from_unit::<Millimeter>(self.spacing[1]),
+                column: Length::from_unit::<Millimeter>(self.spacing[2]),
+            });
         };
         let mut slices = metadata.slices.iter();
-        let spacing = slices.next()?.pixel_spacing?;
+        let [row, column] = slices.next()?.pixel_spacing?;
         slices
-            .all(|slice| slice.pixel_spacing == Some(spacing))
-            .then(|| spacing.map(|length| length.in_unit::<Millimeter>()))
+            .all(|slice| slice.pixel_spacing == Some([row, column]))
+            .then_some(PixelSpacing { row, column })
     }
 
-    pub(crate) fn measurement_spacing(&self) -> Option<([f64; 2], Option<f64>)> {
+    pub(crate) fn measurement_spacing(&self) -> Option<(PixelSpacing, Option<Length>)> {
         let slice = self
             .metadata
             .is_none()
-            .then_some(self.spacing[0])
+            .then_some(Length::from_unit::<Millimeter>(self.spacing[0]))
             .or_else(|| self.measurement_slice_spacing());
         Some((self.measurement_pixel_spacing()?, slice))
     }
@@ -237,7 +242,7 @@ impl LoadedVolume {
     /// direction-admission policy. This inherited approximation limit is not a
     /// floating-point error bound. Projected gaps use the reader's median and 1%
     /// maximum-relative-deviation policy; display spacing is never a fallback.
-    pub(crate) fn measurement_slice_spacing(&self) -> Option<f64> {
+    pub(crate) fn measurement_slice_spacing(&self) -> Option<Length> {
         let metadata = self.metadata.as_deref()?;
         let basis = |orientation: [f64; 6]| {
             let column =
@@ -251,11 +256,7 @@ impl LoadedVolume {
             .iter()
             .map(|slice| {
                 let (candidate_column, candidate_row, _) = basis(slice.image_orientation_patient?)?;
-                let position = Vector::new(
-                    slice
-                        .image_position_patient?
-                        .map(|length| length.in_unit::<Millimeter>()),
-                );
+                let position = Vector::new(slice.image_position_patient?.map(length_mm));
                 ((candidate_column - column).norm() <= READER_ORIENTATION_DIRECTION_TOLERANCE
                     && (candidate_row - row).norm() <= READER_ORIENTATION_DIRECTION_TOLERANCE)
                     .then_some(position)
@@ -288,7 +289,7 @@ impl LoadedVolume {
             && distances.iter().all(|distance| {
                 ((distance - spacing) / spacing).abs() <= READER_NONUNIFORM_SPACING_THRESHOLD
             }))
-        .then_some(spacing)
+        .then_some(Length::from_unit::<Millimeter>(spacing))
     }
 
     /// Get the first channel value at voxel position (d, r, c).

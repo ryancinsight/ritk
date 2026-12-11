@@ -254,16 +254,20 @@ impl SnapApp {
                 .measurement_spacing()
                 .map_or((None, None), |(in_plane, slice)| (Some(in_plane), slice)),
         };
-        let [dy, dx] = in_plane_spacing.ok_or(MeasurementError::MissingPhysicalSpacing)?;
+        let in_plane = in_plane_spacing.ok_or(MeasurementError::MissingPhysicalSpacing)?;
+        let row = match self.axis {
+            0 => in_plane.row,
+            _ => slice_spacing.ok_or(MeasurementError::MissingPhysicalSpacing)?,
+        };
+        let column = match self.axis {
+            0 | 1 => in_plane.column,
+            _ => in_plane.row,
+        };
+        // Annotation kernels still take millimetres. The row/column choice above
+        // is named, so this pair cannot be assembled by swapping a `[f64; 2]`.
         let spacing = [
-            match self.axis {
-                0 => dy,
-                _ => slice_spacing.ok_or(MeasurementError::MissingPhysicalSpacing)?,
-            },
-            match self.axis {
-                0 | 1 => dx,
-                _ => dy,
-            },
+            crate::geometry::length_mm(row),
+            crate::geometry::length_mm(column),
         ];
         Annotation::validate_spacing(spacing)?;
         Ok(spacing)
