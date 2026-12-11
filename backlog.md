@@ -4,6 +4,10 @@
 
 Target: AsterSlice and RITK 1.0.0. The [sprint plan](docs/ritk-v1-sprint-plan.md) assigns repository and crate versions, dependencies and acceptance criteria. The [stable qualification record](docs/ritk-stable-qualification.md) tracks the release gates. [Executed verification](gap_audit.md#10-candidate-verification) records completed checks.
 
+## RITK PNG 0.4.1 [patch]
+
+- [patch] [#1219](https://github.com/ryancinsight/ritk/issues/1219) covers grayscale and RGB channel precision. Repeat the compatibility gate and registry consumer check after the upstream Leto and Eunomia trait mismatch is resolved. Hold publication.
+
 ## Active release sequence
 
 Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately checked sprint exits, from its .0 opening gate through its .9 acceptance gate. Use .10+ for remaining required work before opening the next minor. [Patch-by-patch checklist](docs/ritk-stable-qualification.md#patch-sprint-checklist)

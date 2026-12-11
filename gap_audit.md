@@ -1,5 +1,22 @@
 # RITK Gap Audit
 
+## RITK PNG 0.4.1 [patch]
+
+On `1e51baeb3`, [#1219](https://github.com/ryancinsight/ritk/issues/1219)
+was already fixed for gray by `0a58d9a15`. The RGB reader refused Rgb16.
+Both color entry points now read the native channel buffers. The downstream
+test exercises 65,536 values per channel, mixed depths, natural ordering
+and grayscale rejection. All codes fit the 24-bit binary32 significand.
+JPEG has a separate documented eight-bit display contract.
+
+On macOS arm64, `cargo nextest run --locked -p ritk-png -p ritk-io` passed
+738 tests with no skips. Strict no-dependency Clippy passed for PNG and the
+downstream test. `cargo semver-checks check-release -p ritk-png --baseline-version 0.4.0`
+failed before comparison. A fresh registry-only consumer of 0.4.0 also fails
+at `leto-ops 0.52.0` scalar impls line 313 with Eunomia 0.12.2 (E0277,
+missing RealElement bound). The locked workspace resolves Eunomia 0.12.1.
+Keep release on hold until the fresh graph compiles and compatibility passes.
+
 ## Incremental release baseline
 
 Reviewed [ritk-snap 0.3.1](crates/ritk-snap/Cargo.toml) at [85280aa0b7ff](https://github.com/ryancinsight/ritk/tree/85280aa0b7ffb3b5376780ebf1cb2bae296fe83b). The viewer manifest disables Cargo publication. Verify the installed application separately from the format libraries.
