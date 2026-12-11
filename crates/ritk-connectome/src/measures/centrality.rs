@@ -47,6 +47,7 @@
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
+use super::paths::compatible_cost_scale;
 use crate::ConnectivityMatrix;
 
 /// A node awaiting expansion, ordered by ascending tentative distance.
@@ -102,8 +103,9 @@ pub fn betweenness(matrix: &ConnectivityMatrix) -> Box<[f64]> {
     // source, and allocating its working arrays inside that loop makes the
     // allocation count quadratic in the node count.
     let mut scratch = Scratch::new(n);
+    let scale = compatible_cost_scale(matrix);
     for source in 0..n {
-        accumulate_from(matrix, source, &mut scratch, &mut centrality);
+        accumulate_from(matrix, source, scale, &mut scratch, &mut centrality);
     }
 
     // Two factors of two cancel. The sweep visits each unordered pair twice,
@@ -174,6 +176,7 @@ impl Scratch {
 fn accumulate_from(
     matrix: &ConnectivityMatrix,
     source: usize,
+    scale: f64,
     scratch: &mut Scratch,
     centrality: &mut [f64],
 ) {
@@ -208,7 +211,7 @@ fn accumulate_from(
             if neighbour == node || *weight <= 0.0 {
                 continue;
             }
-            let candidate = distance[node] + matrix.weighting().path_cost(*weight);
+            let candidate = distance[node] + matrix.weighting().path_cost(*weight) * scale;
             if !candidate.is_finite() {
                 continue;
             }

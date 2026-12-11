@@ -140,3 +140,18 @@ fn betweenness_excludes_an_overflowing_detour() {
     let matrix = extreme("[0,1e308,1.5e308,1e308,0,1e308,1.5e308,1e308,0]");
     assert_eq!(&*betweenness(&matrix), &[0.0; 3]);
 }
+
+#[test]
+fn betweenness_keeps_a_connected_huge_chain() {
+    use ritk_connectome::measures::centrality::betweenness;
+
+    let matrix = extreme("[0,1e308,0,1e308,0,1e308,0,1e308,0]");
+    assert_eq!(&*betweenness(&matrix), &[0.0, 1.0, 0.0]);
+}
+
+#[test]
+fn local_efficiency_averages_large_reciprocals_without_overflow() {
+    let matrix = extreme("[0,1,1,1,0,1e-308,1,1e-308,0]");
+    let value = local_efficiency(&matrix)[0];
+    assert!((value / 1e308 - 1.0).abs() < 3.0 * f64::EPSILON);
+}

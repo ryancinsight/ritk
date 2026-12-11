@@ -71,14 +71,19 @@ impl PartialOrd for Frontier {
 /// Shortest-path distances from every node to every other, row-major `n × n`.
 ///
 /// MeanLength uses millimetres; strength weightings use reciprocal-weight
-/// proxy units. The diagonal is zero and unreachable pairs are infinite.
+/// proxy units. The diagonal is zero. Unreachable paths and lengths that exceed
+/// the range of an `f64` in these raw units are both encoded as infinity.
+/// Use [`mean_length_path_measures`] for physical reachability and SI values.
 #[must_use]
 pub fn all_pairs_shortest_paths(matrix: &ConnectivityMatrix) -> Vec<f64> {
     let n = matrix.region_count();
     let mut distances = vec![f64::INFINITY; n * n];
+    let scale = compatible_cost_scale(matrix);
     for source in 0..n {
-        let row = dijkstra(matrix, source, None, 1.0);
-        distances[source * n..(source + 1) * n].copy_from_slice(&row);
+        let row = dijkstra(matrix, source, None, scale);
+        for (out, distance) in distances[source * n..(source + 1) * n].iter_mut().zip(row) {
+            *out = distance / scale;
+        }
     }
     distances
 }
@@ -173,27 +178,13 @@ pub fn mean_length_path_measures(
     }
     let n = matrix.region_count();
     let pairs = n.saturating_sub(1) * n;
-    let mut minimum = f64::INFINITY;
-    let mut maximum: f64 = 0.0;
-    for i in 0..n {
-        for (j, &weight) in matrix.row(i).iter().enumerate() {
-            if i != j && weight > 0.0 {
-                minimum = minimum.min(weight);
-                maximum = maximum.max(weight);
-            }
-        }
-    }
-    if pairs == 0 || maximum == 0.0 {
+    let (scale, smallest) = physical_cost_scale(matrix)?;
+    if pairs == 0 || smallest.is_infinite() {
         return Ok(MeanLengthPathMeasures {
             characteristic_path_length: None,
             reachable_pair_fraction: 0.0,
             global_efficiency: ReciprocalLength::from_unit::<PerMeter>(0.0),
         });
-    }
-    let scale = physical_path_scale(n, maximum);
-    let smallest = minimum * scale;
-    if scale != 1.0 && !smallest.is_normal() {
-        return Err(ConnectomeError::PhysicalPathRange);
     }
     let mut reachable = 0;
     let mut mean_distance = 0.0;
@@ -230,15 +221,41 @@ pub fn mean_length_path_measures(
     })
 }
 
-/// One spare binary exponent also keeps the last, possibly cyclic relaxation
-/// below the largest finite value, even when the simple path nearly fills it.
-fn physical_path_scale(nodes: usize, max_edge: f64) -> f64 {
-    let span = pair_count_as_f64(nodes.next_power_of_two()) * 2.0;
-    if max_edge > f64::MAX / span {
+// Scale only for physical costs. Legacy raw results keep their f64 units and
+// cannot surface a range error; the typed API never falls back to raw arithmetic.
+pub(super) fn compatible_cost_scale(matrix: &ConnectivityMatrix) -> f64 {
+    if matrix.weighting().is_strength() {
+        1.0
+    } else {
+        physical_cost_scale(matrix).map_or(1.0, |(scale, _)| scale)
+    }
+}
+
+fn physical_cost_scale(matrix: &ConnectivityMatrix) -> Result<(f64, f64), ConnectomeError> {
+    let n = matrix.region_count();
+    let mut minimum = f64::INFINITY;
+    let mut maximum: f64 = 0.0;
+    for i in 0..n {
+        for (j, &weight) in matrix.row(i).iter().enumerate() {
+            if i != j && weight > 0.0 {
+                minimum = minimum.min(weight);
+                maximum = maximum.max(weight);
+            }
+        }
+    }
+    // Keep a spare exponent so the last relaxation also fits: a path with
+    // n-1 edges may be extended with one more edge before being discarded.
+    let span = pair_count_as_f64(n.next_power_of_two()) * 2.0;
+    let scale = if maximum > f64::MAX / span {
         span.recip()
     } else {
         1.0
+    };
+    let smallest = minimum * scale;
+    if scale != 1.0 && !smallest.is_normal() {
+        return Err(ConnectomeError::PhysicalPathRange);
     }
+    Ok((scale, smallest))
 }
 
 #[expect(
@@ -314,6 +331,7 @@ pub fn summarise(distances: &[f64]) -> PathSummary {
 #[must_use]
 pub fn local_efficiency(matrix: &ConnectivityMatrix) -> Box<[f64]> {
     let n = matrix.region_count();
+    let scale = compatible_cost_scale(matrix);
     (0..n)
         .map(|node| {
             let mut mask = vec![false; n];
@@ -331,25 +349,30 @@ pub fn local_efficiency(matrix: &ConnectivityMatrix) -> Box<[f64]> {
             // between its neighbours must route around it. Including it would
             // make every neighbourhood trivially efficient — the node connects
             // to all of them by definition.
-            let mut reciprocal_total = 0.0;
+            let mut shortest = f64::INFINITY;
+            let mut inverse_sum = 0.0;
             for source in &neighbours {
-                let distances = dijkstra(matrix, *source, Some(&mask), 1.0);
+                let distances = dijkstra(matrix, *source, Some(&mask), scale);
                 for target in &neighbours {
                     if source == target {
                         continue;
                     }
                     let distance = distances[*target];
                     if distance.is_finite() {
-                        reciprocal_total += 1.0 / distance;
+                        // Store reciprocal terms relative to the shortest path
+                        // seen so far, so computing their average cannot overflow
+                        // merely because an unnormalised reciprocal sum would.
+                        if distance < shortest {
+                            inverse_sum = inverse_sum * (distance / shortest) + 1.0;
+                            shortest = distance;
+                        } else {
+                            inverse_sum += shortest / distance;
+                        }
                     }
                 }
             }
-            #[expect(
-                clippy::cast_precision_loss,
-                reason = "neighbour counts stay far below f64's exact-integer range"
-            )]
-            let pairs = (neighbours.len() * (neighbours.len() - 1)) as f64;
-            reciprocal_total / pairs
+            let pairs = pair_count_as_f64(neighbours.len() * (neighbours.len() - 1));
+            ((inverse_sum / pairs) * scale) / shortest
         })
         .collect()
 }
