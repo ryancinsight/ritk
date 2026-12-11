@@ -348,12 +348,18 @@ impl SnapApp {
         else {
             return;
         };
-        let Some(editor) = self.label_editor.as_mut() else {
-            return;
-        };
         let result = match self.active_tool {
-            ToolKind::LabelPaint => editor.paint_sphere(voxel, self.label_brush_radius),
-            ToolKind::LabelErase => editor.erase_sphere(voxel, self.label_brush_radius),
+            ToolKind::LabelPaint => self
+                .label_editor
+                .get_or_insert_with(|| crate::label::LabelEditor::new(volume.shape))
+                .paint_sphere(voxel, self.label_brush_radius),
+            ToolKind::LabelErase => {
+                let Some(editor) = self.label_editor.as_mut() else {
+                    // An unmaterialized label map is entirely background.
+                    return;
+                };
+                editor.erase_sphere(voxel, self.label_brush_radius)
+            }
             _ => return,
         };
         match result {
