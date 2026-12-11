@@ -39,7 +39,7 @@ pub struct ColorMultiFrameVolume {
 }
 
 use super::color_common::{
-    interleave_rgb_frame, read_optional, required_string, rgb_sample_order, RgbSampleOrder,
+    interleave_rgb_frame, planar_configuration, required_string, rgb_sample_order, RgbSampleOrder,
     RGB_CHANNELS,
 };
 use super::multiframe::temporal::{legacy_us_spatial_identity, reject_cine_frame_axis};
@@ -257,11 +257,9 @@ fn validate_rgb_multiframe(
             photometric.trim()
         );
     }
-    let sample_order = rgb_sample_order(
-        read_optional::<u16>(obj, DicomTag::new(0x0028, 0x0006)),
-        transfer_syntax,
-    )
-    .with_context(|| format!("DICOM RGB multiframe {:?}", path))?;
+    let sample_order = planar_configuration(obj)
+        .and_then(|planar| rgb_sample_order(planar, transfer_syntax))
+        .with_context(|| format!("DICOM RGB multiframe {:?}", path))?;
     if !matches!(info.bits_allocated, 8 | 16) {
         bail!(
             "DICOM RGB color multiframe loader supports BitsAllocated=8 or 16; {:?} declares {}",
