@@ -7,14 +7,21 @@
 use crate::decode;
 use crate::header::{
     parse_datatype, parse_dim, parse_f64_vec, parse_layout, parse_mif_header, parse_transform,
-    HeaderValue, MifHeader,
+    HeaderValue, LayoutAxis, MifHeader,
 };
 use crate::MifError;
+use anyhow::anyhow;
 use coeus_core::ComputeBackend;
 use ritk_image::Image;
-use ritk_spatial::{Direction, Point, Spacing, Vector};
-use std::io::{BufReader, Read};
+use ritk_spatial::{Direction, Point, Spacing};
+use std::io::{BufReader, Seek};
 use std::path::{Component, Path, PathBuf};
+
+mod payload;
+mod transform;
+
+use payload::{absolute_overrun, read_payload};
+use transform::decompose_transform_affine;
 
 /// Decoded `.mif` voxel data: one flat `[Z, Y, X]` volume per frame,
 /// sharing one spatial grid.
@@ -53,11 +60,13 @@ impl DecodedMif {
 ///
 /// # Spatial convention
 ///
-/// The `.mif` `transform` is a 4×4 voxel→scanner (world) affine.  RITK
-/// stores the equivalent as `origin` + `spacing` + `direction` through the
-/// same decomposition the other format crates use.  When no `transform` key
-/// is present, the `vox` sizes produce axis‑aligned spacing and the origin is
-/// zero.
+/// The `.mif` `transform` is the MRtrix3 image-mm → scanner-RAS affine with
+/// unit direction columns; RITK takes spacing from `vox`, the direction from
+/// the normalised columns and converts RAS to LPS. The payload is gathered
+/// through the `layout` stride ranks and signs, `scaling: offset,scale` is
+/// applied, and the `file: . N` offset is measured from the start of the
+/// file. When no `transform` key is present, the `vox` sizes produce
+/// axis‑aligned spacing and the origin is zero.
 ///
 /// # Errors
 ///
@@ -153,6 +162,12 @@ fn decode_mif(path: &Path) -> Result<DecodedMif, MifError> {
     })?;
     let mut reader = BufReader::new(file);
     let header = parse_mif_header(&mut reader).map_err(|source| MifError::Header { source })?;
+    let header_end = reader
+        .stream_position()
+        .map_err(|source| MifError::PayloadRead {
+            path: path.to_path_buf(),
+            source,
+        })?;
 
     // ── Required fields ──────────────────────────────────────────────────
     let dim_str = require_entry(&header, "dim")?.as_line();
@@ -160,86 +175,32 @@ fn decode_mif(path: &Path) -> Result<DecodedMif, MifError> {
         field: "dim",
         source,
     })?;
+    if dim.len() > 4 {
+        return Err(MifError::InvalidField {
+            field: "dim",
+            source: anyhow!(
+                "{} axes declared; only 3-D volumes and 4-D series are supported",
+                dim.len()
+            ),
+        });
+    }
 
     let nx = dim[0];
-    let ny = if dim.len() > 1 { dim[1] } else { 1 };
-    let nz = if dim.len() > 2 { dim[2] } else { 1 };
-    let nframes = if dim.len() > 3 { dim[3] } else { 1 };
+    let ny = dim[1];
+    let nz = dim[2];
+    let nframes = dim.get(3).copied().unwrap_or(1);
 
     // Every axis, not just the frame count: a zero spatial extent makes
-    // `voxels_per_volume` zero, and `Vec::chunks(0)` panics. The payload check
-    // downstream cannot catch it either, since zero voxels expects zero bytes
-    // and a truncated file satisfies that.
+    // `voxels_per_volume` zero. The payload check downstream cannot catch it
+    // either, since zero voxels expects zero bytes and a truncated file
+    // satisfies that.
     for (axis, extent) in [("x", nx), ("y", ny), ("z", nz), ("frame", nframes)] {
         if extent == 0 {
             return Err(MifError::ZeroExtent { axis });
         }
     }
 
-    // ── Datatype ──────────────────────────────────────────────────────────
-    let dt_str = require_entry(&header, "datatype")?.as_line();
-    let (elem_size, _signed, _float) =
-        parse_datatype(dt_str).map_err(|source| MifError::InvalidField {
-            field: "datatype",
-            source,
-        })?;
-
-    // Determine endianness from the datatype string suffix.
-    let is_big_endian = dt_str.trim().to_lowercase().ends_with("be");
-
-    // ── Layout ────────────────────────────────────────────────────────────
-    let layout = if let Some(layout_val) = header.entries.get("layout") {
-        parse_layout(layout_val.as_line()).map_err(|source| MifError::InvalidField {
-            field: "layout",
-            source,
-        })?
-    } else {
-        // Default contiguous layout: [+0,+1,+2,+3] for 4-D, etc.
-        let ndim = if nframes > 1 { 4 } else { 3 };
-        (0..ndim).map(|i| i as isize).collect()
-    };
-
-    // ── Voxel sizes ──────────────────────────────────────────────────────
-    let vox_sizes: Vec<f64> = if let Some(vox_val) = header.entries.get("vox") {
-        let v = parse_f64_vec(vox_val.as_line()).map_err(|source| MifError::InvalidField {
-            field: "vox",
-            source,
-        })?;
-        if v.len() < 3 {
-            return Err(MifError::TooFewVoxelSizes { found: v.len() });
-        }
-        v
-    } else {
-        vec![1.0, 1.0, 1.0]
-    };
-
-    // ── Spatial metadata (transform) ─────────────────────────────────────
-    let (origin, spacing, direction) = if let Some(transform_val) = header.entries.get("transform")
-    {
-        let matrix =
-            parse_transform(transform_val.as_block()).map_err(|source| MifError::InvalidField {
-                field: "transform",
-                source,
-            })?;
-        decompose_transform_affine(&matrix, &vox_sizes)
-    } else {
-        // No transform: axis-aligned identity direction, zero origin.
-        //
-        // The `vox:` field is X, Y, Z (MRtrix3), so it arrives as
-        // `[Δcol, Δrow, Δdepth]` and must be reversed into RITK
-        // `[Δdepth, Δrow, Δcol]` — the same order `decompose_transform_affine`
-        // derives from a transform block. Reading the three components through
-        // index-for-index transposes the spacing, and the round-trip suite
-        // cannot see it: `write_mif` always emits a `transform:`, so this
-        // branch is reached only by files this crate did not write.
-        (
-            Point::new([0.0, 0.0, 0.0]),
-            Spacing::new([vox_sizes[2], vox_sizes[1], vox_sizes[0]]),
-            Direction::identity(),
-        )
-    };
-
-    // ── Binary data ──────────────────────────────────────────────────────
+    // ── Element counts (checked before any other field is trusted) ──────
     let voxels_per_volume = nx
         .checked_mul(ny)
         .and_then(|plane| plane.checked_mul(nz))
@@ -247,6 +208,15 @@ fn decode_mif(path: &Path) -> Result<DecodedMif, MifError> {
     let total_voxels = voxels_per_volume
         .checked_mul(nframes)
         .ok_or(MifError::SeriesCountOverflow)?;
+
+    // ── Datatype ──────────────────────────────────────────────────────────
+    let dt_str = require_entry(&header, "datatype")?.as_line();
+    let (elem_size, signed, float) =
+        parse_datatype(dt_str).map_err(|source| MifError::InvalidField {
+            field: "datatype",
+            source,
+        })?;
+    let is_big_endian = dt_str.trim().to_lowercase().ends_with("be");
     let expected_bytes =
         total_voxels
             .checked_mul(elem_size)
@@ -255,24 +225,104 @@ fn decode_mif(path: &Path) -> Result<DecodedMif, MifError> {
                 elem_size,
             })?;
 
+    // ── Layout: per-axis stride rank and sign ────────────────────────────
+    let layout = match header.entries.get("layout") {
+        Some(layout_val) => {
+            parse_layout(layout_val.as_line()).map_err(|source| MifError::InvalidField {
+                field: "layout",
+                source,
+            })?
+        }
+        None => (0..dim.len())
+            .map(|rank| LayoutAxis {
+                rank,
+                reversed: false,
+            })
+            .collect(),
+    };
+    if layout.len() != dim.len() {
+        return Err(MifError::InvalidField {
+            field: "layout",
+            source: anyhow!("{} entries for {} image axes", layout.len(), dim.len()),
+        });
+    }
+
+    // ── Voxel sizes ──────────────────────────────────────────────────────
+    let vox_sizes: Option<Vec<f64>> = match header.entries.get("vox") {
+        Some(vox_val) => {
+            let v = parse_f64_vec(vox_val.as_line()).map_err(|source| MifError::InvalidField {
+                field: "vox",
+                source,
+            })?;
+            if v.len() < 3 {
+                return Err(MifError::TooFewVoxelSizes { found: v.len() });
+            }
+            Some(v)
+        }
+        None => None,
+    };
+
+    // ── Spatial metadata (transform) ─────────────────────────────────────
+    let (origin, spacing, direction) = match header.entries.get("transform") {
+        Some(transform_val) => {
+            let matrix = parse_transform(&transform_val.as_block()).map_err(|source| {
+                MifError::InvalidField {
+                    field: "transform",
+                    source,
+                }
+            })?;
+            decompose_transform_affine(&matrix, vox_sizes.as_deref())
+        }
+        None => {
+            // No transform: axis-aligned identity direction, zero origin.
+            //
+            // The `vox:` field is X, Y, Z (MRtrix3), so it arrives as
+            // `[Δcol, Δrow, Δdepth]` and is reversed into RITK
+            // `[Δdepth, Δrow, Δcol]`.
+            let v = vox_sizes.unwrap_or_else(|| vec![1.0, 1.0, 1.0]);
+            (
+                Point::new([0.0, 0.0, 0.0]),
+                Spacing::new([v[2], v[1], v[0]]),
+                Direction::identity(),
+            )
+        }
+    };
+
     let raw_bytes: Vec<u8> = match header.entries.get("file") {
-        // Inline data right after END, read from the current reader position.
+        // No `file:` key: inline data right after END.
         None => read_payload(reader, 0, expected_bytes, path)?,
         Some(file_val) => {
-            // "file: . 2" means data starts at byte offset 2 after the header.
-            // "file: sub-01_dwi.mif.dat 0" means a detached file.
+            // `file: . 512` — inline data at byte 512 *from the start of the
+            // file* (MRtrix3). `file: sub-01_dwi.mif.dat 0` — detached data at
+            // that offset in the named file.
             let file_spec = file_val.as_line();
             let parts: Vec<&str> = file_spec.split_whitespace().collect();
-            let [file_name, offset, ..] = parts.as_slice() else {
-                return Err(MifError::InvalidFileKey {
-                    spec: file_spec.to_owned(),
-                });
+            let (file_name, offset) = match parts.as_slice() {
+                [name] => (*name, 0u64),
+                [name, offset, ..] => (
+                    *name,
+                    offset
+                        .parse()
+                        .map_err(|source| MifError::InvalidFileOffset { source })?,
+                ),
+                [] => {
+                    return Err(MifError::InvalidFileKey {
+                        spec: file_spec.to_owned(),
+                    })
+                }
             };
-            let offset: u64 = offset
-                .parse()
-                .map_err(|source| MifError::InvalidFileOffset { source })?;
-            if *file_name == "." {
-                read_payload(reader, offset, expected_bytes, path)?
+            if file_name == "." {
+                if offset < header_end {
+                    return Err(MifError::InvalidField {
+                        field: "file",
+                        source: anyhow!(
+                            "inline data offset {offset} lies inside the {header_end}-byte \
+                             header; MRtrix3 measures it from the start of the file"
+                        ),
+                    });
+                }
+                read_payload(reader, offset - header_end, expected_bytes, path)
+                    .map_err(|e| absolute_overrun(e, header_end))?
             } else {
                 let data_path = detached_data_path(path, file_name)?;
                 let data_file =
@@ -290,35 +340,59 @@ fn decode_mif(path: &Path) -> Result<DecodedMif, MifError> {
         }
     };
 
-    // ── Decode to f32 ────────────────────────────────────────────────────
-    let f32_data = decode::decode_bytes(&raw_bytes, elem_size, total_voxels, is_big_endian)?;
-
-    // ── De-interleave frames ─────────────────────────────────────────────
-    // MRtrix data is stored with the fastest-varying axis determined by
-    // the layout.  For a contiguous 4-D file with layout +0,+1,+2,+3
-    // this means axis 3 varies fastest (interleaved by frame).
-    let mut volume_data: Vec<Vec<f32>> = Vec::with_capacity(nframes);
-    for _ in 0..nframes {
-        volume_data.push(Vec::with_capacity(voxels_per_volume));
-    }
-
-    // Determine the frame stride from the layout.
-    // By convention, the non-spatial axis (index 3) has the slowest or
-    // fastest stride.  For contiguous data, layout +0,+1,+2,+3 means
-    // axes 0,1,2,3 in order, so frame index is the innermost loop
-    // (frames are interleaved per-voxel).
-    if nframes > 1 && layout.len() >= 4 {
-        // axis-3 (frame) varies fastest: for each voxel, iterate frames.
-        for chunk in f32_data.chunks(nframes) {
-            for (fi, &val) in chunk.iter().enumerate() {
-                volume_data[fi].push(val);
+    // ── Decode to f32 and apply `scaling: offset,scale` ──────────────────
+    let mut values = decode::decode_bytes(
+        &raw_bytes,
+        elem_size,
+        signed,
+        float,
+        total_voxels,
+        is_big_endian,
+    )?;
+    if let Some(scaling) = header.entries.get("scaling") {
+        let s = parse_f64_vec(scaling.as_line()).map_err(|source| MifError::InvalidField {
+            field: "scaling",
+            source,
+        })?;
+        let &[intercept, slope] = s.as_slice() else {
+            return Err(MifError::InvalidField {
+                field: "scaling",
+                source: anyhow!("expected 'offset,scale', got {} values", s.len()),
+            });
+        };
+        if intercept != 0.0 || slope != 1.0 {
+            for v in &mut values {
+                *v = (intercept + slope * f64::from(*v)) as f32;
             }
         }
-    } else {
-        // Single frame or frames-outermost: contiguous volumes.
-        for (fi, chunk) in f32_data.chunks(voxels_per_volume).enumerate() {
-            volume_data[fi].extend_from_slice(chunk);
+    }
+
+    // ── Gather each frame through the layout's strides ───────────────────
+    let extents: Vec<usize> = dim.clone();
+    let strides = layout_strides(&layout, &extents);
+    let start: isize = layout
+        .iter()
+        .zip(&extents)
+        .zip(&strides)
+        .filter(|((axis, _), _)| axis.reversed)
+        .map(|((_, &n), &stride)| (n as isize - 1) * -stride)
+        .sum();
+    let step = |axis: usize| strides.get(axis).copied().unwrap_or(0);
+    let (sx, sy, sz, sf) = (step(0), step(1), step(2), step(3));
+    let mut volume_data: Vec<Vec<f32>> = Vec::with_capacity(nframes);
+    for f in 0..nframes {
+        let mut volume = Vec::with_capacity(voxels_per_volume);
+        for z in 0..nz {
+            for y in 0..ny {
+                let row = start + f as isize * sf + z as isize * sz + y as isize * sy;
+                for x in 0..nx {
+                    // In range by construction: the strides permute a dense
+                    // block of exactly `total_voxels` elements.
+                    volume.push(values[(row + x as isize * sx) as usize]);
+                }
+            }
         }
+        volume_data.push(volume);
     }
 
     Ok(DecodedMif {
@@ -330,6 +404,26 @@ fn decode_mif(path: &Path) -> Result<DecodedMif, MifError> {
     })
 }
 
+/// Signed element strides of each image axis, from the layout ranks.
+///
+/// The axis ranked 0 has stride ±1; each next rank's stride is the product of
+/// the extents of all faster axes. A reversed axis has a negative stride.
+fn layout_strides(layout: &[LayoutAxis], extents: &[usize]) -> Vec<isize> {
+    let mut by_rank: Vec<usize> = (0..layout.len()).collect();
+    by_rank.sort_by_key(|&axis| layout[axis].rank);
+    let mut strides = vec![0isize; layout.len()];
+    let mut running = 1isize;
+    for axis in by_rank {
+        strides[axis] = if layout[axis].reversed {
+            -running
+        } else {
+            running
+        };
+        running *= extents[axis] as isize;
+    }
+    strides
+}
+
 fn require_entry<'h>(
     header: &'h MifHeader,
     field: &'static str,
@@ -338,118 +432,6 @@ fn require_entry<'h>(
         .entries
         .get(field)
         .ok_or(MifError::MissingField { field })
-}
-
-/// Skips `offset` bytes of `source`, then reads exactly `expected_bytes`.
-///
-/// The offset is a number on a header line, not a fact about the file, so it
-/// is discarded through a sink instead of sizing a buffer: `file: . 4000000000`
-/// in a 300-byte file once zero-filled 4 GB and succeeded. Copying is bounded
-/// by the bytes that arrive, so an overstated offset fails as
-/// [`MifError::OffsetOverrun`]. Reading stops at `expected_bytes`.
-fn read_payload(
-    mut source: impl Read,
-    offset: u64,
-    expected_bytes: usize,
-    path: &Path,
-) -> Result<Vec<u8>, MifError> {
-    let read_error = |source| MifError::PayloadRead {
-        path: path.to_path_buf(),
-        source,
-    };
-    let skipped = std::io::copy(&mut source.by_ref().take(offset), &mut std::io::sink())
-        .map_err(read_error)?;
-    if skipped != offset {
-        return Err(MifError::OffsetOverrun {
-            offset,
-            available: skipped,
-        });
-    }
-    let mut bytes = Vec::new();
-    source
-        .take(u64::try_from(expected_bytes).unwrap_or(u64::MAX))
-        .read_to_end(&mut bytes)
-        .map_err(read_error)?;
-    if bytes.len() < expected_bytes {
-        return Err(MifError::PayloadTooShort {
-            actual: bytes.len(),
-            expected: expected_bytes,
-        });
-    }
-    Ok(bytes)
-}
-
-// ── Transform decomposition ──────────────────────────────────────────────
-
-/// Decompose a 4×4 voxel→scanner affine `[row][col]` into RITK
-/// `origin`, `spacing`, and `direction`.
-///
-/// The transform maps homogeneous voxel coords `[x, y, z, 1]` to scanner
-/// coords `[sx, sy, sz, 1]`.  RITK's internal convention is ZYX, so
-/// the first three columns are reordered to `(col_z, col_y, col_x)` before
-/// decomposition.
-fn decompose_transform_affine(
-    matrix: &[[f64; 4]; 4],
-    vox_sizes: &[f64],
-) -> (Point<3>, Spacing<3>, Direction<3>) {
-    // Extract the 3×3 linear part and the translation.
-    // matrix[row][col]: row 0-2 are the scanner axes, col 0-2 are voxel axes.
-    let linear = [
-        [matrix[0][0], matrix[0][1], matrix[0][2]], // scanner-x from [vx, vy, vz]
-        [matrix[1][0], matrix[1][1], matrix[1][2]], // scanner-y
-        [matrix[2][0], matrix[2][1], matrix[2][2]], // scanner-z
-    ];
-
-    // Column norms are the spacings.
-    let sx = (linear[0][0].powi(2) + linear[1][0].powi(2) + linear[2][0].powi(2)).sqrt();
-    let sy = (linear[0][1].powi(2) + linear[1][1].powi(2) + linear[2][1].powi(2)).sqrt();
-    let sz = (linear[0][2].powi(2) + linear[1][2].powi(2) + linear[2][2].powi(2)).sqrt();
-
-    // Direction cosines (unit column vectors), reordered ZYX.
-    let dz = if sz > 0.0 {
-        [linear[0][2] / sz, linear[1][2] / sz, linear[2][2] / sz]
-    } else {
-        [0.0, 0.0, 1.0]
-    };
-    let dy = if sy > 0.0 {
-        [linear[0][1] / sy, linear[1][1] / sy, linear[2][1] / sy]
-    } else {
-        [0.0, 1.0, 0.0]
-    };
-    let dx = if sx > 0.0 {
-        [linear[0][0] / sx, linear[1][0] / sx, linear[2][0] / sx]
-    } else {
-        [1.0, 0.0, 0.0]
-    };
-
-    // RITK direction matrix: columns are (dz, dy, dx) in scanner coords.
-    let direction = Direction::from_columns([Vector::new(dz), Vector::new(dy), Vector::new(dx)]);
-
-    // Origin: the transform maps voxel [0,0,0,1] to the corner, but
-    // RITK origin maps to voxel centre.  The translation column
-    // [matrix[0][3], matrix[1][3], matrix[2][3]] maps voxel (0,0,0)
-    // directly — this is the corner.  RITK centre origin = corner.
-    let origin = Point::new([matrix[0][3], matrix[1][3], matrix[2][3]]);
-
-    let spacing = Spacing::new([
-        if sz > 0.0 {
-            sz
-        } else {
-            vox_sizes.get(2).copied().unwrap_or(1.0)
-        },
-        if sy > 0.0 {
-            sy
-        } else {
-            vox_sizes.get(1).copied().unwrap_or(1.0)
-        },
-        if sx > 0.0 {
-            sx
-        } else {
-            vox_sizes.first().copied().unwrap_or(1.0)
-        },
-    ]);
-
-    (origin, spacing, direction)
 }
 
 // ── Public reader struct ────────────────────────────────────────────────────

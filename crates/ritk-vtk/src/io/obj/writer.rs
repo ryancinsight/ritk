@@ -10,6 +10,7 @@
 //!
 //! f v1[//n1] v2[//n2] v3[//n3] …
 //! …
+//! l v1 v2 …   (one per polyline in `lines`)
 //! ```
 //! Indices are 1-based as required by the OBJ specification.
 
@@ -61,6 +62,14 @@ pub(crate) fn write_obj_to_writer(w: &mut impl Write, poly: &VtkPolyData) -> Res
             } else {
                 write!(w, " {one}")?;
             }
+        }
+        writeln!(w)?;
+    }
+
+    for cell in &poly.lines {
+        write!(w, "l")?;
+        for &idx in cell {
+            write!(w, " {}", idx + 1)?;
         }
         writeln!(w)?;
     }

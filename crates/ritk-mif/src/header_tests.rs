@@ -144,9 +144,63 @@ fn parse_f64_vec_basic() {
 
 #[test]
 fn parse_layout_contiguous() {
+    let ranks: Vec<(usize, bool)> = super::parse_layout("+0,+1,+2,+3")
+        .unwrap()
+        .into_iter()
+        .map(|a| (a.rank, a.reversed))
+        .collect();
+    assert_eq!(ranks, vec![(0, false), (1, false), (2, false), (3, false)]);
+}
+
+/// MRtrix3 docs example: comma lists, repeated `transform:` keys, signed
+/// layout ranks (#1193).
+#[test]
+fn parse_mrtrix3_documentation_header() {
+    let input = "\
+mrtrix image
+dim: 96,96,60
+vox: 2.5,2.5,2.5
+layout: -0,-1,+2
+datatype: Int16LE
+transform: 0.994,2.3e-08,0.105,-125.8
+transform: -0.0,1,0,-120.3
+transform: -0.105,0,0.994,-31.7
+file: . 512
+END
+";
+    let header =
+        parse_mif_header(&mut Cursor::new(input.as_bytes())).expect("the documented header parses");
     assert_eq!(
-        super::parse_layout("+0,+1,+2,+3").unwrap(),
-        vec![0, 1, 2, 3]
+        super::parse_dim(header.entries["dim"].as_line(), 3).expect("comma-separated dim"),
+        vec![96, 96, 60]
+    );
+    assert_eq!(
+        super::parse_f64_vec(header.entries["vox"].as_line()).expect("comma-separated vox"),
+        vec![2.5, 2.5, 2.5]
+    );
+    let rows = header.entries["transform"].as_block();
+    assert_eq!(rows.len(), 3, "each transform: line is one row");
+    let m = super::parse_transform(&rows).expect("three transform rows");
+    assert_eq!(m[0], [0.994, 2.3e-08, 0.105, -125.8]);
+    assert_eq!(m[3], [0.0, 0.0, 0.0, 1.0]);
+    let layout =
+        super::parse_layout(header.entries["layout"].as_line()).expect("signed layout ranks");
+    assert_eq!(
+        layout,
+        vec![
+            LayoutAxis {
+                rank: 0,
+                reversed: true
+            },
+            LayoutAxis {
+                rank: 1,
+                reversed: true
+            },
+            LayoutAxis {
+                rank: 2,
+                reversed: false
+            },
+        ]
     );
 }
 

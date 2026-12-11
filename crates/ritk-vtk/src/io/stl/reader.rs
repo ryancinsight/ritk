@@ -33,17 +33,28 @@ pub(crate) fn parse_stl(bytes: &[u8]) -> Result<VtkPolyData> {
     }
 }
 
-/// Returns `true` when the byte slice satisfies the binary STL size invariant.
+/// Returns `true` when the byte slice is a binary STL.
 ///
-/// Invariant: `bytes.len() == n_tri × 50 + 84` where `n_tri` is the LE `u32`
-/// stored at `bytes[80..84]`.
+/// A file whose length is exactly `n_tri × 50 + 84` (with `n_tri` the LE
+/// `u32` at `bytes[80..84]`) is binary. Some writers pad binary files, so a
+/// longer file is also binary unless it reads as ASCII STL text (UTF-8 that
+/// starts with `solid`).
 fn is_binary_stl(bytes: &[u8]) -> bool {
     if bytes.len() < 84 {
         return false;
     }
     let n = read_integer::<u32>(&bytes[80..], ByteOrder::LittleEndian)
         .expect("invariant: the length check above guarantees 84 bytes") as usize;
-    bytes.len() == n * 50 + 84
+    let Some(expected) = n.checked_mul(50).and_then(|b| b.checked_add(84)) else {
+        return false;
+    };
+    if bytes.len() == expected {
+        return true;
+    }
+    let looks_ascii = std::str::from_utf8(bytes)
+        .map(|t| t.trim_start().starts_with("solid"))
+        .unwrap_or(false);
+    bytes.len() > expected && !looks_ascii
 }
 
 // ── ASCII parser ──────────────────────────────────────────────────────────────

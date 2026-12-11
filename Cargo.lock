@@ -7203,10 +7203,12 @@ name = "ritk-vtk"
 version = "0.5.0"
 dependencies = [
  "anyhow",
+ "base64",
  "coeus-core",
  "consus-core",
  "consus-io",
  "criterion",
+ "flate2",
  "gaia-mesh",
  "iris-viz 0.2.0",
  "ritk-core",

@@ -6,13 +6,16 @@
 //! # Supported header subset
 //! - `format ascii 1.0` and `format binary_little_endian 1.0`
 //!   (big-endian returns `Err`)
-//! - `element vertex N` with scalar properties (not list)
-//! - `element face M` with `property list <count_type> <index_type> vertex_indices`
+//! - Any elements and properties (scalar or list) in any order. The body is
+//!   walked element by element in header order; vertex `x y z` (and optional
+//!   `nx ny nz`) and the face `vertex_indices`/`vertex_index` list are kept,
+//!   and every other property or element (colours, texture coordinates,
+//!   `edge`, `material`, …) is consumed by its declared size and skipped.
 //! - Property types: `char` `uchar` `short` `ushort` `int` `uint` `float` `double`
 //!   and their sized aliases (`int8` … `float64`).
 //! - `comment` and `obj_info` lines: skipped.
 
-use super::types::{PlyFormat, PlyHeader, PlyType};
+use super::types::{PlyElement, PlyFormat, PlyHeader, PlyPropKind, PlyProperty, PlyType};
 use crate::domain::vtk_data_object::{AttributeArray, VtkPolyData};
 use anyhow::{bail, Context, Result};
 use consus_io::bounded_capacity;
@@ -76,20 +79,7 @@ fn parse_header(text: &str) -> Result<PlyHeader> {
     }
 
     let mut format = PlyFormat::Ascii;
-    let mut vertex_count = 0usize;
-    let mut face_count = 0usize;
-    let mut vertex_props: Vec<(String, PlyType)> = Vec::new();
-    let mut face_count_type = PlyType::Uchar;
-    let mut face_index_type = PlyType::Int;
-
-    #[derive(PartialEq)]
-    enum Cur {
-        None,
-        Vertex,
-        Face,
-        Other,
-    }
-    let mut cur = Cur::None;
+    let mut elements: Vec<PlyElement> = Vec::new();
 
     for line in lines {
         let line = line.trim();
@@ -97,10 +87,6 @@ fn parse_header(text: &str) -> Result<PlyHeader> {
             continue;
         }
         let toks: Vec<&str> = line.split_whitespace().collect();
-        if toks.is_empty() {
-            continue;
-        }
-
         match toks[0] {
             "format" if toks.len() >= 2 => {
                 format = match toks[1] {
@@ -114,228 +100,225 @@ fn parse_header(text: &str) -> Result<PlyHeader> {
                 let count: usize = toks[2]
                     .parse()
                     .with_context(|| format!("bad element count '{}'", toks[2]))?;
-                cur = match toks[1] {
-                    "vertex" => {
-                        vertex_count = count;
-                        Cur::Vertex
-                    }
-                    "face" => {
-                        face_count = count;
-                        Cur::Face
-                    }
-                    _ => Cur::Other,
-                };
+                elements.push(PlyElement {
+                    name: toks[1].to_string(),
+                    count,
+                    props: Vec::new(),
+                });
             }
-            "property" => match cur {
-                Cur::Vertex if toks.len() >= 3 && toks[1] != "list" => {
-                    vertex_props.push((toks[2].to_string(), PlyType::from_str(toks[1])?));
-                }
-                Cur::Face if toks.len() >= 5 && toks[1] == "list" => {
-                    face_count_type = PlyType::from_str(toks[2])?;
-                    face_index_type = PlyType::from_str(toks[3])?;
-                }
-                _ => {} // skip list-on-vertex and other unknowns
-            },
+            "property" => {
+                let element = elements
+                    .last_mut()
+                    .with_context(|| format!("PLY property before any element: '{line}'"))?;
+                let prop = if toks.get(1) == Some(&"list") {
+                    if toks.len() < 5 {
+                        bail!("malformed PLY list property: '{line}'");
+                    }
+                    let count = PlyType::from_str(toks[2])?;
+                    if !count.is_integer() {
+                        bail!("PLY list count type must be an integer: '{line}'");
+                    }
+                    PlyProperty {
+                        name: toks[4].to_string(),
+                        kind: PlyPropKind::List {
+                            count,
+                            item: PlyType::from_str(toks[3])?,
+                        },
+                    }
+                } else {
+                    if toks.len() < 3 {
+                        bail!("malformed PLY property: '{line}'");
+                    }
+                    PlyProperty {
+                        name: toks[2].to_string(),
+                        kind: PlyPropKind::Scalar(PlyType::from_str(toks[1])?),
+                    }
+                };
+                element.props.push(prop);
+            }
             "end_header" => break,
             _ => {}
         }
     }
 
-    if vertex_count > 0 {
-        let has_xyz = ["x", "y", "z"]
-            .iter()
-            .all(|n| vertex_props.iter().any(|(p, _)| p == n));
-        if !has_xyz {
-            bail!("PLY vertex element is missing x, y, or z property");
-        }
+    let missing_xyz = |e: &&PlyElement| {
+        e.name == "vertex" && e.count > 0 && ["x", "y", "z"].iter().any(|n| e.scalar(n).is_none())
+    };
+    if elements.iter().any(|e| missing_xyz(&e)) {
+        bail!("PLY vertex element is missing x, y, or z property");
+    }
+    if elements
+        .iter()
+        .any(|e| e.name == "face" && e.count > 0 && face_index_prop(e).is_none())
+    {
+        bail!("PLY face element has no 'vertex_indices' (or 'vertex_index') list property");
     }
 
-    Ok(PlyHeader {
-        format,
-        vertex_count,
-        face_count,
-        vertex_props,
-        face_count_type,
-        face_index_type,
+    Ok(PlyHeader { format, elements })
+}
+
+/// Index of the face connectivity list (`vertex_indices`, or `vertex_index`
+/// as written by some exporters).
+fn face_index_prop(face: &PlyElement) -> Option<usize> {
+    face.props.iter().position(|p| {
+        matches!(p.kind, PlyPropKind::List { .. })
+            && (p.name == "vertex_indices" || p.name == "vertex_index")
     })
 }
 
-// ── ASCII body reader ─────────────────────────────────────────────────────────
+// ── Body walker ───────────────────────────────────────────────────────────────
 
-fn parse_ascii_body(text: &str, hdr: &PlyHeader) -> Result<VtkPolyData> {
-    let mut lines = text.lines();
-    let xi = hdr.find_prop("x").context("no x")?;
-    let yi = hdr.find_prop("y").context("no y")?;
-    let zi = hdr.find_prop("z").context("no z")?;
-    let has_n = hdr.has_normals();
-    let (nxi, nyi, nzi) = if has_n {
-        (
-            hdr.find_prop("nx")
-                .expect("infallible: validated precondition"),
-            hdr.find_prop("ny")
-                .expect("infallible: validated precondition"),
-            hdr.find_prop("nz")
-                .expect("infallible: validated precondition"),
-        )
-    } else {
-        (0, 0, 0)
-    };
+/// A source of property values: ASCII tokens or little-endian bytes.
+trait ValueSource {
+    /// Read one scalar of type `ty`; `None` at end of data.
+    fn next(&mut self, ty: PlyType) -> Result<Option<f64>>;
+}
 
-    let mut points = Vec::with_capacity(bounded_capacity(
-        hdr.vertex_count,
-        std::mem::size_of::<[f32; 3]>(),
-    ));
-    let mut normals: Option<Vec<[f32; 3]>> = if has_n {
-        Some(Vec::with_capacity(bounded_capacity(
-            hdr.vertex_count,
-            std::mem::size_of::<[f32; 3]>(),
-        )))
-    } else {
-        None
-    };
+struct AsciiSource<'a> {
+    tokens: std::str::SplitWhitespace<'a>,
+}
 
-    for v in 0..hdr.vertex_count {
-        let line = lines
-            .next()
-            .with_context(|| format!("truncated vertex data at vertex {v}"))?;
-        let toks: Vec<&str> = line.split_whitespace().collect();
-        let x = hdr
-            .prop_type(xi)
-            .parse_float_ascii(toks.get(xi).context("x tok")?)?;
-        let y = hdr
-            .prop_type(yi)
-            .parse_float_ascii(toks.get(yi).context("y tok")?)?;
-        let z = hdr
-            .prop_type(zi)
-            .parse_float_ascii(toks.get(zi).context("z tok")?)?;
-        points.push([x, y, z]);
-        if let Some(ref mut ns) = normals {
-            let nx = hdr
-                .prop_type(nxi)
-                .parse_float_ascii(toks.get(nxi).context("nx tok")?)?;
-            let ny = hdr
-                .prop_type(nyi)
-                .parse_float_ascii(toks.get(nyi).context("ny tok")?)?;
-            let nz = hdr
-                .prop_type(nzi)
-                .parse_float_ascii(toks.get(nzi).context("nz tok")?)?;
-            ns.push([nx, ny, nz]);
-        }
+impl ValueSource for AsciiSource<'_> {
+    fn next(&mut self, ty: PlyType) -> Result<Option<f64>> {
+        self.tokens.next().map(|t| ty.parse_ascii(t)).transpose()
     }
+}
 
-    let mut polygons = Vec::with_capacity(bounded_capacity(
-        hdr.face_count,
-        std::mem::size_of::<Vec<u32>>(),
-    ));
-    for f in 0..hdr.face_count {
-        let line = lines
-            .next()
-            .with_context(|| format!("truncated face data at face {f}"))?;
-        let toks: Vec<&str> = line.split_whitespace().collect();
-        let cnt = hdr
-            .face_count_type
-            .parse_as_u32(toks.first().context("empty face line")?)? as usize;
-        if toks.len() < cnt + 1 {
-            bail!("face {f}: expected {cnt} indices, got {}", toks.len() - 1);
+struct BinaryLeSource<'a> {
+    body: &'a [u8],
+    off: usize,
+}
+
+impl ValueSource for BinaryLeSource<'_> {
+    fn next(&mut self, ty: PlyType) -> Result<Option<f64>> {
+        let size = ty.byte_size();
+        if self.off + size > self.body.len() {
+            return Ok(None);
         }
-        let indices = (1..=cnt)
-            .map(|i| hdr.face_index_type.parse_as_u32(toks[i]))
-            .collect::<Result<Vec<u32>>>()?;
-        polygons.push(indices);
+        let v = ty.read_le(self.body, self.off);
+        self.off += size;
+        Ok(Some(v))
+    }
+}
+
+fn to_u32_index(v: f64, what: &str) -> Result<u32> {
+    if v < 0.0 || v.fract() != 0.0 || v > f64::from(u32::MAX) {
+        bail!("{what} value {v} is not a valid vertex index");
+    }
+    Ok(v as u32)
+}
+
+/// Walk every element in header order, keeping vertex `x/y/z(/nx/ny/nz)` and
+/// face `vertex_indices`, and consuming every other property by its declared
+/// type so the cursor never desynchronises.
+fn walk_body(src: &mut dyn ValueSource, hdr: &PlyHeader) -> Result<VtkPolyData> {
+    let mut points: Vec<[f32; 3]> = Vec::new();
+    let mut normals: Option<Vec<[f32; 3]>> = None;
+    let mut polygons: Vec<Vec<u32>> = Vec::new();
+
+    for element in &hdr.elements {
+        let is_vertex = element.name == "vertex";
+        let is_face = element.name == "face";
+        let (xyz, nxyz) = if is_vertex {
+            let idx = |n| element.scalar(n);
+            let xyz = [idx("x"), idx("y"), idx("z")];
+            let nxyz = [idx("nx"), idx("ny"), idx("nz")];
+            (
+                xyz.iter().all(Option::is_some).then_some(xyz),
+                nxyz.iter().all(Option::is_some).then_some(nxyz),
+            )
+        } else {
+            (None, None)
+        };
+        let face_list = if is_face {
+            face_index_prop(element)
+        } else {
+            None
+        };
+        if is_vertex {
+            points.reserve(bounded_capacity(
+                element.count,
+                std::mem::size_of::<[f32; 3]>(),
+            ));
+            if nxyz.is_some() {
+                normals = Some(Vec::with_capacity(bounded_capacity(
+                    element.count,
+                    std::mem::size_of::<[f32; 3]>(),
+                )));
+            }
+        } else if is_face {
+            polygons.reserve(bounded_capacity(
+                element.count,
+                std::mem::size_of::<Vec<u32>>(),
+            ));
+        }
+
+        let mut values = vec![0.0f64; element.props.len()];
+        for instance in 0..element.count {
+            let truncated = || {
+                if is_vertex {
+                    format!("truncated vertex data at vertex {instance}")
+                } else if is_face {
+                    format!("truncated face data at face {instance}")
+                } else {
+                    format!(
+                        "truncated '{}' element data at item {instance}",
+                        element.name
+                    )
+                }
+            };
+            for (pi, prop) in element.props.iter().enumerate() {
+                match prop.kind {
+                    PlyPropKind::Scalar(ty) => {
+                        values[pi] = src.next(ty)?.with_context(truncated)?;
+                    }
+                    PlyPropKind::List { count, item } => {
+                        let n = src.next(count)?.with_context(truncated)?;
+                        if n < 0.0 || n.fract() != 0.0 {
+                            bail!("{}: bad list length {n}", truncated());
+                        }
+                        let n = n as usize;
+                        if Some(pi) == face_list {
+                            let mut ids = Vec::with_capacity(n.min(64));
+                            for _ in 0..n {
+                                let v = src.next(item)?.with_context(|| {
+                                    format!("binary PLY face {instance} index data truncated (need {n} indices)")
+                                })?;
+                                ids.push(to_u32_index(v, "vertex_indices")?);
+                            }
+                            polygons.push(ids);
+                        } else {
+                            for _ in 0..n {
+                                src.next(item)?.with_context(truncated)?;
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some([x, y, z]) = xyz {
+                let g = |i: Option<usize>| values[i.expect("checked above")] as f32;
+                points.push([g(x), g(y), g(z)]);
+                if let (Some([nx, ny, nz]), Some(ns)) = (nxyz, normals.as_mut()) {
+                    ns.push([g(nx), g(ny), g(nz)]);
+                }
+            }
+        }
     }
 
     build_ply_poly(points, polygons, normals)
 }
 
-// ── Binary LE body reader ─────────────────────────────────────────────────────
+fn parse_ascii_body(text: &str, hdr: &PlyHeader) -> Result<VtkPolyData> {
+    walk_body(
+        &mut AsciiSource {
+            tokens: text.split_whitespace(),
+        },
+        hdr,
+    )
+}
 
 fn parse_binary_le_body(body: &[u8], hdr: &PlyHeader) -> Result<VtkPolyData> {
-    let xi = hdr.find_prop("x").context("no x")?;
-    let yi = hdr.find_prop("y").context("no y")?;
-    let zi = hdr.find_prop("z").context("no z")?;
-    let has_n = hdr.has_normals();
-    let (nxi, nyi, nzi) = if has_n {
-        (
-            hdr.find_prop("nx")
-                .expect("infallible: validated precondition"),
-            hdr.find_prop("ny")
-                .expect("infallible: validated precondition"),
-            hdr.find_prop("nz")
-                .expect("infallible: validated precondition"),
-        )
-    } else {
-        (0, 0, 0)
-    };
-
-    let vert_sz = hdr.vertex_byte_size();
-    let mut off = 0usize;
-    let mut points = Vec::with_capacity(bounded_capacity(
-        hdr.vertex_count,
-        std::mem::size_of::<[f32; 3]>(),
-    ));
-    let mut normals: Option<Vec<[f32; 3]>> = if has_n {
-        Some(Vec::with_capacity(bounded_capacity(
-            hdr.vertex_count,
-            std::mem::size_of::<[f32; 3]>(),
-        )))
-    } else {
-        None
-    };
-
-    for v in 0..hdr.vertex_count {
-        if off + vert_sz > body.len() {
-            bail!("binary PLY vertex data truncated at vertex {v}");
-        }
-        let x = hdr
-            .prop_type(xi)
-            .read_le_float(body, off + hdr.prop_byte_offset(xi));
-        let y = hdr
-            .prop_type(yi)
-            .read_le_float(body, off + hdr.prop_byte_offset(yi));
-        let z = hdr
-            .prop_type(zi)
-            .read_le_float(body, off + hdr.prop_byte_offset(zi));
-        points.push([x, y, z]);
-        if let Some(ref mut ns) = normals {
-            let nx = hdr
-                .prop_type(nxi)
-                .read_le_float(body, off + hdr.prop_byte_offset(nxi));
-            let ny = hdr
-                .prop_type(nyi)
-                .read_le_float(body, off + hdr.prop_byte_offset(nyi));
-            let nz = hdr
-                .prop_type(nzi)
-                .read_le_float(body, off + hdr.prop_byte_offset(nzi));
-            ns.push([nx, ny, nz]);
-        }
-        off += vert_sz;
-    }
-
-    let cnt_sz = hdr.face_count_type.byte_size();
-    let idx_sz = hdr.face_index_type.byte_size();
-    let mut polygons = Vec::with_capacity(bounded_capacity(
-        hdr.face_count,
-        std::mem::size_of::<Vec<u32>>(),
-    ));
-
-    for f in 0..hdr.face_count {
-        if off + cnt_sz > body.len() {
-            bail!("binary PLY face data truncated at face {f}");
-        }
-        let cnt = hdr.face_count_type.read_le_u32(body, off) as usize;
-        off += cnt_sz;
-        if off + cnt * idx_sz > body.len() {
-            bail!("binary PLY face {f} index data truncated (need {cnt} indices)");
-        }
-        let mut indices = Vec::with_capacity(cnt);
-        for _ in 0..cnt {
-            indices.push(hdr.face_index_type.read_le_u32(body, off));
-            off += idx_sz;
-        }
-        polygons.push(indices);
-    }
-
-    build_ply_poly(points, polygons, normals)
+    walk_body(&mut BinaryLeSource { body, off: 0 }, hdr)
 }
 
 // ── Shared builder ────────────────────────────────────────────────────────────
@@ -354,5 +337,6 @@ fn build_ply_poly(
         poly.point_data
             .insert("Normals".to_string(), AttributeArray::Normals { values });
     }
+    poly.validate().map_err(|e| anyhow::anyhow!("PLY: {e}"))?;
     Ok(poly)
 }

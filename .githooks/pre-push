@@ -1395,6 +1395,8 @@ mark_step debt-ratchet
 # shared artifact -- so each `.cargo/config.toml` above the member is copied,
 # `[patch]` tables removed, to the same nesting above the export, and the
 # stack's target directory is exported: the gate uses the one shared cache.
+# For a registered member, the Atlas root profile comes from the same frozen
+# revision as the hook, not whatever branch the stack checkout is using.
 #
 # The export's repository has the pushed commit as `HEAD`, so the source
 # identity checker records the pushed revision as the build's source --
@@ -1466,9 +1468,34 @@ fi
 # The stack's cargo configuration, outermost first: cargo merges every
 # `.cargo/config.toml` above its working directory, the nearest winning.
 stack_configs=()
+profile_config=""
+profile_snapshot=""
+if [ -n "$stack_root" ] && [ "$stack_member" != "<meta>" ]; then
+  profile_config="$stack_root/.cargo/config.toml"
+  # A historical commit without the file has no Atlas profile. Distinguish
+  # that from failure to read an existing entry instead of using live data.
+  if [ -z "$hook_source_commit" ] \
+    || ! profile_entry="$(outside_checkout git -C "$stack_root" ls-tree \
+      "$hook_source_commit" -- .cargo/config.toml)"; then
+    echo "pre-push: BLOCKED -- could not locate the frozen Atlas Cargo profile at ${hook_source_commit:-<no source revision>}." >&2
+    exit 1
+  fi
+  if [ -n "$profile_entry" ]; then
+    new_run_temp profile_dir pg
+    profile_snapshot="$profile_dir/config.toml"
+    # Require a regular file blob; don't interpret a committed symlink.
+    if [[ ! "$profile_entry" =~ ^100(644|755)[[:space:]]blob[[:space:]] ]] \
+      || ! outside_checkout git -C "$stack_root" show \
+        "$hook_source_commit:.cargo/config.toml" >"$profile_snapshot"; then
+      echo "pre-push: BLOCKED -- could not read .cargo/config.toml as a regular file at $hook_source_commit." >&2
+      exit 1
+    fi
+  fi
+fi
 search_dir="$(dirname "$repo_root")"
 while :; do
-  if [ -f "$search_dir/.cargo/config.toml" ]; then
+  if [ -f "$search_dir/.cargo/config.toml" ] \
+    || [ "$search_dir/.cargo/config.toml" = "$profile_config" ]; then
     stack_configs=("$search_dir/.cargo/config.toml" ${stack_configs[@]+"${stack_configs[@]}"})
   fi
   parent="$(dirname "$search_dir")"
@@ -1520,7 +1547,8 @@ gate_log=""
 # filter: `[patch]` has dotted-key and inline forms, a patch table can hold an
 # array whose lines begin with `[`, and a target dir may be single-quoted.
 # Prints the directory to export into, then the target directory or nothing.
-if ! gate_layout="$("$python_bin" - "$gate_root" ${stack_configs[@]+"${stack_configs[@]}"} <<'PY'
+if ! gate_layout="$("$python_bin" - "$gate_root" "$profile_config" "$profile_snapshot" \
+  "$hook_source_commit" ${stack_configs[@]+"${stack_configs[@]}"} <<'PY'
 import json
 import pathlib
 import sys
@@ -1558,12 +1586,39 @@ def table(path, body, lines):
             table([*path, name], child, lines)
 
 
+def atlas_root_config(source):
+    data = tomllib.loads(source.read_text(encoding='utf-8-sig'))
+    if 'include' in data:
+        raise ValueError('Cargo config includes are not supported in the isolated Atlas root mirror')
+    return data
+
+
 parent = pathlib.Path(sys.argv[1])
+profile_config, profile_snapshot, profile_revision = sys.argv[2:5]
+profile = None
+if profile_snapshot:
+    try:
+        profile = atlas_root_config(pathlib.Path(profile_snapshot)).get('profile')
+        if profile is not None and not isinstance(profile, dict):
+            raise ValueError('profile must be a TOML table')
+    except (OSError, ValueError) as error:
+        raise SystemExit(f'.cargo/config.toml at {profile_revision}: {error}') from error
 target = ''
-for config in sys.argv[2:]:
+for config in sys.argv[5:]:
     source = pathlib.Path(config)
-    with source.open('rb') as stream:
-        data = tomllib.load(stream)
+    if config == profile_config:
+        try:
+            data = atlas_root_config(source)
+        except FileNotFoundError:
+            data = {}
+        except (OSError, ValueError) as error:
+            raise SystemExit(f'{source}: {error}') from error
+        data.pop('profile', None)
+        if profile is not None:
+            data['profile'] = profile
+    else:
+        with source.open('rb') as stream:
+            data = tomllib.load(stream)
     data.pop('patch', None)
     build = data.get('build')
     configured = build.get('target-dir') if isinstance(build, dict) else None
@@ -2801,17 +2856,41 @@ fi
 echo "pre-push: $gate_phase phase passed" >&2
 }
 
+# The meta repository's own `.cargo/config.toml` is exported verbatim, its
+# `[patch]` overlay included: the stack-config mirror strips `[patch]` only
+# from configs above the repository. The identity checker removes just the
+# path-only entries under empty registered gitlinks before each cargo step,
+# and Cargo loads every surviving entry for every workspace, whether or not
+# that workspace uses the patched source. A `.cargo/config.toml` change
+# therefore leaves the four `tools/` workspaces alone only when Cargo reads
+# the same config from the base and the tip export
+# (`atlas_build_source.cargo_config_unchanged`); anything else, an unjudgeable
+# side or a missing base included, selects every workspace.
 select_meta_cargo_owners() {
   local changed_file="$1" base_manifests="$2" candidate_manifests="$3" output="$4"
-  "$python_bin" - "$changed_file" "$base_manifests" "$candidate_manifests" "$output" <<'PY'
+  local scripts="${5:-}" base_tree="${6:-}" tip_tree="${7:-}"
+  "$python_bin" - "$changed_file" "$base_manifests" "$candidate_manifests" "$output" \
+    "$scripts" "$base_tree" "$tip_tree" <<'PY'
 import pathlib
 import sys
 
 changed = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
 base = set(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8").splitlines())
 candidate = set(pathlib.Path(sys.argv[3]).read_text(encoding="utf-8").splitlines())
+scripts, base_tree, tip_tree = sys.argv[5], sys.argv[6], sys.argv[7]
 all_manifests = base | candidate
 selected = {}
+
+def config_change_is_invisible():
+    """Whether Cargo reads the same root config from the base and tip exports."""
+    if not (scripts and base_tree and tip_tree):
+        return False
+    sys.path.insert(0, scripts)
+    try:
+        from atlas_build_source import cargo_config_unchanged
+    except ImportError:
+        return False
+    return cargo_config_unchanged(pathlib.Path(base_tree), pathlib.Path(tip_tree))
 
 def owner(path):
     directory = pathlib.PurePosixPath(path).parent
@@ -2833,6 +2912,8 @@ for path in changed:
     if path in {"Cargo.toml", "Cargo.lock"}:
         raise SystemExit(f"the Atlas meta root cannot own {path}; Cargo workspaces live below tools/")
     if path in global_inputs or path.startswith(".cargo/"):
+        if path == ".cargo/config.toml" and config_change_is_invisible():
+            continue
         for manifest in candidate:
             selected.setdefault(manifest, set()).add("Cargo.toml")
         continue
@@ -2880,8 +2961,14 @@ if [ "$stack_member" = "<meta>" ]; then
     echo "pre-push: BLOCKED -- could not inspect the pushed Cargo workspace owners" >&2
     exit 1
   fi
+  # Only a `.cargo/config.toml` change needs the base tree, to compare what
+  # Cargo reads from each side.
+  if [ -n "$gate_base" ] && grep -qxF '.cargo/config.toml' "$meta_changed"; then
+    export_base_revision
+  fi
   if ! select_meta_cargo_owners \
-    "$meta_changed" "$meta_base_manifests" "$meta_candidate_manifests" "$meta_owners"; then
+    "$meta_changed" "$meta_base_manifests" "$meta_candidate_manifests" "$meta_owners" \
+    "${prepared_stack_scripts:-${stack_scripts:-}}" "${base_export:-}" "$gate_export"; then
     echo "pre-push: BLOCKED -- could not select the Atlas meta root's Cargo workspace owners" >&2
     exit 1
   fi

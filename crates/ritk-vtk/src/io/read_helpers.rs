@@ -112,6 +112,182 @@ pub fn read_binary_be<T: EndianScalar>(
         .collect())
 }
 
+/// Element type named on a legacy VTK data line (`POINTS n <type>`,
+/// `SCALARS name <type>`, `OFFSETS <type>`, …).
+///
+/// Names follow `vtkDataReader`: the classic C names plus the fixed-width
+/// `vtktype*` aliases that VTK ≥ 9 writes for 5.1 cell arrays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LegacyType {
+    Bit,
+    I8,
+    U8,
+    I16,
+    U16,
+    I32,
+    U32,
+    /// `long` / `unsigned_long`: platform-dependent width in VTK.
+    Long {
+        signed: bool,
+    },
+    I64,
+    U64,
+    F32,
+    F64,
+}
+
+impl LegacyType {
+    /// Parse a legacy VTK type name (case-insensitive).
+    pub(crate) fn parse(name: &str) -> Result<Self> {
+        Ok(match name.to_ascii_lowercase().as_str() {
+            "bit" => Self::Bit,
+            "char" | "signed_char" | "vtktypeint8" => Self::I8,
+            "unsigned_char" | "vtktypeuint8" => Self::U8,
+            "short" | "vtktypeint16" => Self::I16,
+            "unsigned_short" | "vtktypeuint16" => Self::U16,
+            "int" | "vtktypeint32" => Self::I32,
+            "unsigned_int" | "vtktypeuint32" => Self::U32,
+            "long" => Self::Long { signed: true },
+            "unsigned_long" => Self::Long { signed: false },
+            "vtkidtype" | "vtktypeint64" | "long_long" | "__int64" => Self::I64,
+            "vtktypeuint64" | "unsigned_long_long" | "unsigned___int64" => Self::U64,
+            "float" | "vtktypefloat32" => Self::F32,
+            "double" | "vtktypefloat64" => Self::F64,
+            other => bail!("unsupported VTK legacy data type '{other}'"),
+        })
+    }
+
+    /// Parse an optional type token, defaulting to `float` when absent.
+    pub(crate) fn parse_or_float(token: Option<&&str>) -> Result<Self> {
+        token.map_or(Ok(Self::F32), |t| Self::parse(t))
+    }
+}
+
+/// Read `count` values of the declared legacy type and widen them to `f64`.
+///
+/// BINARY payloads are big-endian per the legacy specification. `bit` arrays
+/// (packed bits) and `long`/`unsigned_long` (whose width depends on the
+/// writing platform) are only accepted in ASCII.
+pub(crate) fn read_typed(
+    reader: &mut dyn BufRead,
+    binary: bool,
+    ty: LegacyType,
+    count: usize,
+    what: &str,
+) -> Result<Vec<f64>> {
+    if !binary {
+        return read_ascii::<f64>(reader, count, what);
+    }
+    macro_rules! be {
+        ($t:ty) => {
+            read_binary_be::<$t>(reader, count, what)?
+                .into_iter()
+                .map(|v| v as f64)
+                .collect()
+        };
+    }
+    Ok(match ty {
+        LegacyType::I8 => be!(i8),
+        LegacyType::U8 => be!(u8),
+        LegacyType::I16 => be!(i16),
+        LegacyType::U16 => be!(u16),
+        LegacyType::I32 => be!(i32),
+        LegacyType::U32 => be!(u32),
+        LegacyType::I64 => be!(i64),
+        LegacyType::U64 => be!(u64),
+        LegacyType::F32 => be!(f32),
+        LegacyType::F64 => be!(f64),
+        LegacyType::Bit => bail!("{what}: BINARY 'bit' arrays are not supported"),
+        LegacyType::Long { .. } => bail!(
+            "{what}: BINARY 'long' arrays have a platform-dependent width; \
+             rewrite the file with a fixed-width type"
+        ),
+    })
+}
+
+/// Read `count` values of the declared type as `f32`.
+pub(crate) fn read_typed_f32(
+    reader: &mut dyn BufRead,
+    binary: bool,
+    ty: LegacyType,
+    count: usize,
+    what: &str,
+) -> Result<Vec<f32>> {
+    Ok(read_typed(reader, binary, ty, count, what)?
+        .into_iter()
+        .map(|v| v as f32)
+        .collect())
+}
+
+/// Major version from a `# vtk DataFile Version X.Y` line (0 if unreadable).
+pub(crate) fn legacy_major_version(line1: &str) -> u32 {
+    line1
+        .rsplit(' ')
+        .next()
+        .and_then(|v| v.split('.').next())
+        .and_then(|m| m.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+fn to_index(v: f64, what: &str) -> Result<usize> {
+    if v < 0.0 || v.fract() != 0.0 || !v.is_finite() || v > usize::MAX as f64 {
+        bail!("{what} value {v} is not a non-negative integer");
+    }
+    Ok(v as usize)
+}
+
+/// Read a VTK 5.1 cell section body: `OFFSETS <type>` with `n_offsets`
+/// values, then `CONNECTIVITY <type>` with `n_conn` values
+/// (`vtkDataWriter::WriteCells`). Cell `i` is
+/// `connectivity[offsets[i]..offsets[i+1]]`.
+pub(crate) fn read_cells_v51(
+    reader: &mut dyn BufRead,
+    binary: bool,
+    n_offsets: usize,
+    n_conn: usize,
+) -> Result<Vec<Vec<u32>>> {
+    let read_array =
+        |reader: &mut dyn BufRead, keyword: &str, count: usize| -> Result<Vec<usize>> {
+            let line = read_line(reader)?.with_context(|| format!("EOF before {keyword}"))?;
+            let toks: Vec<&str> = line.split_whitespace().collect();
+            if !toks
+                .first()
+                .is_some_and(|k| k.eq_ignore_ascii_case(keyword))
+            {
+                bail!("expected '{keyword} <type>' in VTK 5.1 cell section, got '{line}'");
+            }
+            let ty = LegacyType::parse_or_float(toks.get(1))?;
+            read_typed(reader, binary, ty, count, keyword)?
+                .into_iter()
+                .map(|v| to_index(v, keyword))
+                .collect()
+        };
+    let offsets = read_array(reader, "OFFSETS", n_offsets)?;
+    let conn = read_array(reader, "CONNECTIVITY", n_conn)?;
+    if offsets.first().copied().unwrap_or(0) != 0 {
+        bail!("VTK 5.1 OFFSETS must start at 0");
+    }
+    if offsets.last().copied().unwrap_or(0) != conn.len() {
+        bail!(
+            "VTK 5.1 final offset {:?} does not match CONNECTIVITY length {}",
+            offsets.last(),
+            conn.len()
+        );
+    }
+    offsets
+        .windows(2)
+        .map(|w| {
+            if w[1] < w[0] {
+                bail!("VTK 5.1 OFFSETS decrease ({} then {})", w[0], w[1]);
+            }
+            conn[w[0]..w[1]]
+                .iter()
+                .map(|&id| u32::try_from(id).context("point index exceeds u32"))
+                .collect()
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
