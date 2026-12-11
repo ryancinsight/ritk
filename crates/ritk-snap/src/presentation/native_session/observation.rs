@@ -59,6 +59,13 @@ pub(super) struct NativeViewerObservation {
     pub(super) destroyed: AtomicBool,
     pub(super) final_frame: Mutex<Option<Framebuffer>>,
     pub(super) snapshot: Mutex<Option<PresentationSnapshot>>,
+    /// Folder scan started by Open Study. The session struct itself is being
+    /// edited on another branch, so the in-flight job lives with the shared
+    /// observation the frame pump already holds.
+    #[cfg(windows)]
+    pub(super) study_open: Mutex<
+        Option<crate::dicom::study_open::StudyOpen<crate::dicom::series_tree::SeriesTree<'static>>>,
+    >,
 }
 
 pub(super) fn record_state(

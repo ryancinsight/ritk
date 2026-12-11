@@ -15,6 +15,7 @@ pub mod loader;
 pub mod metadata_table;
 pub mod pet;
 pub mod series_tree;
+pub mod study_open;
 pub mod suv;
 
 pub use hanging_protocol::{select_hanging_protocol, HangingProtocolDecision};
