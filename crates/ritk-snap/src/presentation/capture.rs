@@ -1,6 +1,6 @@
 //! PNG encoding of the actual retained Métis framebuffer, independent of the window host.
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{anyhow, Context, Result};
 use metis_platform::Framebuffer;
 use std::path::Path;
 
@@ -39,12 +39,9 @@ mod tests {
         let mut framebuffer = Framebuffer::new(2, 2).expect("allocate framebuffer");
         // Explicit packed ARGB words, including non-opaque and transparent
         // pixels. The expected decoded RGBA bytes below are independent.
-        framebuffer.pixels_mut().copy_from_slice(&[
-            0xff0b1621,
-            0x802c3742,
-            0x014d5863,
-            0x0065707b,
-        ]);
+        framebuffer
+            .pixels_mut()
+            .copy_from_slice(&[0xff0b1621, 0x802c3742, 0x014d5863, 0x0065707b]);
         let directory = tempfile::tempdir().expect("temporary capture directory");
         let output = directory.path().join("capture.png");
         save_capture(&framebuffer, &output).expect("encode framebuffer");
