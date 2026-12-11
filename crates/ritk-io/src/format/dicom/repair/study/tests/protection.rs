@@ -52,12 +52,10 @@ fn repair_preserves_signed_sources_without_blocking_unsigned_repair() -> TestRes
         ],
     )?;
     let mut emitted = 0;
-    let report = repair_dicom_study_with_input(
-        &input,
-        &output,
-        StudyRepairInput::RecoverNative,
-        |_, _| emitted += 1,
-    )?;
+    let report =
+        repair_dicom_study_with_input(&input, &output, StudyRepairInput::RecoverNative, |_, _| {
+            emitted += 1
+        })?;
     assert_eq!(report.instances_written, 3);
     assert_eq!(report.instances_repaired, 1);
     assert_eq!(report.signed_instances_preserved, 2);
@@ -69,10 +67,7 @@ fn repair_preserves_signed_sources_without_blocking_unsigned_repair() -> TestRes
     assert_eq!(std::fs::read(output.join("b.ima"))?, raw);
     assert_eq!(std::fs::read(signed)?, bytes);
     assert_eq!(std::fs::read(native)?, raw);
-    assert_eq!(
-        stored(&output.join("c.dcm"), &[STUDY_DATE])?[2],
-        "19940721"
-    );
+    assert_eq!(stored(&output.join("c.dcm"), &[STUDY_DATE])?[2], "19940721");
     Ok(())
 }
 
