@@ -97,8 +97,9 @@ impl RandomisationReport {
 
 /// The rich-club curve with a degree-preserving null model.
 ///
-/// Returns one entry per threshold [`rich_club`] reports, alongside how much of
-/// the rewiring the ensemble actually achieved.
+/// Returns one entry per threshold in the raw curve from
+/// [`crate::GraphMeasures::rich_club`], alongside how much of the rewiring the
+/// ensemble actually achieved.
 ///
 /// # Errors
 ///

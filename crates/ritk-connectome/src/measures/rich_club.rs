@@ -17,8 +17,8 @@
 //!
 //! `Φ(k)` rises with `k` in *any* graph, because high-degree nodes have more
 //! edges and so are likelier to be connected to each other by chance alone. So
-//! **a rising `Φ(k)` from [`rich_club`] is not by itself evidence of a rich
-//! club.** The published measure is the ratio
+//! **a rising raw `Φ(k)` curve in [`crate::GraphMeasures::rich_club`] is not by
+//! itself evidence of a rich club.** The published measure is the ratio
 //!
 //! ```text
 //! Φ_norm(k) = Φ(k) / ⟨Φ_random(k)⟩
