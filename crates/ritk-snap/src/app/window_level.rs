@@ -22,7 +22,6 @@ pub(crate) enum WindowSource {
 ///
 /// Windows-only: custom presets live in native Display-menu state, which is
 /// compiled out on other platforms.
-#[cfg(any(windows, target_arch = "wasm32"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum CustomPresetError {
     /// The requested slot is outside the numbered custom table.
@@ -79,7 +78,6 @@ impl SnapApp {
     ///
     /// Leave the window and its source alone when no source instance owns the
     /// currently displayed plane.
-    #[cfg(any(windows, target_arch = "wasm32", feature = "eframe-shell", test))]
     pub(crate) fn reset_file_window(&mut self) -> bool {
         let (index, _) = self.axis_slice_info(self.axis);
         let index = crate::volume::physical_plane(&self.image_browse, self.axis, index);
@@ -122,7 +120,6 @@ impl SnapApp {
     }
 
     /// Applies one saved custom window preset and reports whether pixels changed.
-    #[cfg(any(windows, target_arch = "wasm32"))]
     pub(crate) fn apply_custom_preset(&mut self, index: usize) -> Result<bool, CustomPresetError> {
         let slot = self
             .custom_presets
@@ -136,7 +133,6 @@ impl SnapApp {
     /// Saves the current window into one custom slot and returns that slot.
     ///
     /// `None` fills the first empty slot; `Some(index)` overwrites that slot.
-    #[cfg(any(windows, target_arch = "wasm32"))]
     pub(crate) fn save_custom_preset(
         &mut self,
         index: Option<usize>,
@@ -165,7 +161,6 @@ impl SnapApp {
     }
 
     /// Returns the custom slot matching the current window, if any.
-    #[cfg(any(windows, target_arch = "wasm32"))]
     pub(crate) fn custom_preset_index(&self) -> Option<usize> {
         let current = self.viewer_state.file_window();
         self.custom_presets

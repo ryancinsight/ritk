@@ -9,7 +9,6 @@ use crate::render::NamedColorMap;
 use crate::tools::atlas_overlay::register_secondary_to_primary;
 use crate::tools::interaction::{Annotation, ImagePoint, PolygonKind, RoiKind, ToolState};
 use crate::tools::kind::ToolKind;
-#[cfg(any(windows, target_arch = "wasm32", feature = "eframe-shell"))]
 use crate::ui::{anatomical_label_for_axis, axis_for_plane_in_volume, AnatomicalPlane};
 use crate::ui::{image_point_to_voxel, intensity_at_voxel};
 use metis_ui_lang::{PathCapture, PathPush};
@@ -475,12 +474,10 @@ impl SnapApp {
         Some(volume.pixel_at(z, y, x))
     }
 
-    #[cfg(any(windows, target_arch = "wasm32", feature = "eframe-shell"))]
     pub(crate) fn axis_for_plane(&self, plane: AnatomicalPlane) -> usize {
         axis_for_plane_in_volume(self.loaded.as_ref(), plane)
     }
 
-    #[cfg(any(windows, target_arch = "wasm32", feature = "eframe-shell"))]
     pub(crate) fn axis_label(&self, axis: usize) -> &'static str {
         anatomical_label_for_axis(self.loaded.as_ref(), axis)
     }

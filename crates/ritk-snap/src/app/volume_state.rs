@@ -60,7 +60,6 @@ impl SnapApp {
             .map_or(MeasurementSpacingState::Unavailable, |(in_plane, slice)| {
                 MeasurementSpacingState::Qualified { in_plane, slice }
             });
-        #[cfg(any(windows, target_arch = "wasm32"))]
         {
             self.patient_stacks =
                 crate::geometry::patient_stack::PatientStack::displayed_planes(&vol);
@@ -89,7 +88,6 @@ impl SnapApp {
             self.sagittal_slice,
         ));
         self.annotations.clear();
-        #[cfg(any(windows, target_arch = "wasm32"))]
         self.length_calibrations.clear();
         self.pointer.selected_annotation = None;
         self.label_editor = Some(LabelEditor::new(shape));
@@ -251,7 +249,7 @@ impl SnapApp {
     pub(crate) fn close_study(&mut self) {
         self.cancel_load_tasks();
         self.loaded = None;
-        #[cfg(windows)]
+        #[cfg(not(target_arch = "wasm32"))]
         {
             self.patient_stacks = [None, None, None];
         }
@@ -267,7 +265,6 @@ impl SnapApp {
         self.compare_axes = [0, 0];
         self.dual_axes = [0, 1];
         self.annotations.clear();
-        #[cfg(any(windows, target_arch = "wasm32"))]
         self.length_calibrations.clear();
         self.pointer.selected_annotation = None;
         self.label_editor = None;
