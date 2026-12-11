@@ -91,3 +91,21 @@ fn jpeg_ls_lossless_multiframe_preserves_channels() {
         expected
     );
 }
+
+#[test]
+fn jpeg_ls_near_lossless_multiframe_preserves_reference_and_admits_near_zero() {
+    use crate::format::dicom::color_codec_fixture::{
+        jls_lossless_rgb_frames, jls_near_lossless_rgb, jls_rgb_samples, JLS_DIMENSIONS,
+    };
+    let (near, reference) = jls_near_lossless_rgb();
+    let [lossless, _] = jls_lossless_rgb_frames();
+    assert_eq!(
+        load_codec(
+            "1.2.840.10008.1.2.4.81",
+            JLS_DIMENSIONS,
+            &[near, lossless],
+            0
+        ),
+        [reference, jls_rgb_samples(0)].concat()
+    );
+}

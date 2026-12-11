@@ -195,7 +195,7 @@ impl<'a> Scan<'a> {
     }
 
     /// Scalar scans and ILV=1 share the scalar path. ILV=2 enters run mode
-    /// only if all three component neighborhoods are flat.
+    /// only if all component neighborhoods are flat.
     pub(super) fn row<const N: usize>(
         &mut self,
         reader: &mut BitReader<'_>,

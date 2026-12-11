@@ -131,9 +131,9 @@ DICOM image metadata and the JPEG-LS interchange header must agree on rows,
 columns, sample count, and precision. RITK validates that geometry before scan
 allocation. DICOM's lossless transfer syntax requires `NEAR=0` in every scan.
 
-RGB supports three separate component scans (`ILV=0`), a single
-line-interleaved scan (`ILV=1`), and a single sample-interleaved scan
-(`ILV=2`). Component selectors map to the frame component order, not to scan
+RGB supports separate component scans (`ILV=0`), line interleave
+(`ILV=1`), sample interleave (`ILV=2`), and a mixture of a singleton
+and a paired interleaved scan in either order. Component selectors map to the frame component order, not to scan
 arrival order. Line- and sample-interleaved scans share scan contexts; a
 sample-interleaved run only begins when all component neighborhoods qualify.
 RGB decode writes directly into the result and keeps only two working rows

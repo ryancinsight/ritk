@@ -106,3 +106,16 @@ pub(crate) fn jls_rgb_samples(offset: u16) -> Vec<f32> {
         })
         .collect()
 }
+
+/// Near-lossless production stream and independent CharLS pixel oracle.
+pub(crate) fn jls_near_lossless_rgb() -> (Vec<u8>, Vec<f32>) {
+    let fragment = include_bytes!("../../../tests/fixtures/jpeg_ls/rgb8-near100-mode1.jls");
+    let expected = include_bytes!("../../../tests/fixtures/jpeg_ls/rgb8-near100-mode1.rgb16le");
+    (
+        pad_even(fragment.to_vec()),
+        expected
+            .chunks_exact(2)
+            .map(|sample| f32::from(u16::from_le_bytes([sample[0], sample[1]])))
+            .collect(),
+    )
+}

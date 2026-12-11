@@ -121,3 +121,28 @@ fn jpeg_marker_fill_preserves_rgb_samples() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn mixed_rgb_scan_groups_match_charls() -> anyhow::Result<()> {
+    let expected: Vec<f32> =
+        include_bytes!("../../../tests/fixtures/jpeg_ls/rgb/rgb8-mixed.rgb16le")
+            .chunks_exact(2)
+            .map(|v| f32::from(u16::from_le_bytes([v[0], v[1]])))
+            .collect();
+    let streams = [
+        include_bytes!("../../../tests/fixtures/jpeg_ls/rgb/rgb8-mixed-line-then-single.jls")
+            .as_slice(),
+        include_bytes!("../../../tests/fixtures/jpeg_ls/rgb/rgb8-mixed-single-then-line.jls")
+            .as_slice(),
+        include_bytes!("../../../tests/fixtures/jpeg_ls/rgb/rgb8-mixed-sample-then-single.jls")
+            .as_slice(),
+        include_bytes!("../../../tests/fixtures/jpeg_ls/rgb/rgb8-mixed-single-then-sample.jls")
+            .as_slice(),
+    ];
+    for (case, bytes) in streams.into_iter().enumerate() {
+        let actual = decode_jpeg_ls_fragment(bytes, layout(8))
+            .map_err(|e| anyhow::anyhow!("mixed scan case {case}: {e:#}"))?;
+        assert_eq!(actual, expected, "mixed scan case {case}");
+    }
+    Ok(())
+}

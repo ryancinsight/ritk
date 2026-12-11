@@ -35,13 +35,7 @@ pub(super) fn decode_rgb(
     ensure!(samples != 0, "JPEG-LS RGB dimensions must be nonzero");
     let mut output = vec![0.0; samples];
     let mut seen = [false; 3];
-    let mode = decoder.interleave_mode;
-
     loop {
-        ensure!(
-            decoder.interleave_mode == mode,
-            "JPEG-LS RGB scans disagree on interleave mode"
-        );
         ensure!(
             decoder.point_transform == 0,
             "unsupported JPEG-LS RGB point transform"
@@ -59,9 +53,16 @@ pub(super) fn decode_rgb(
             .position(|bytes| bytes[0] == 0xff && bytes[1] >= 0x80)
             .context("JPEG-LS RGB scan has no terminating marker")?;
         let (entropy, marker) = data.split_at(first_marker);
-        let count = if mode == InterleaveMode::None { 1 } else { 3 };
+        let count = decoder.scan_ids.len();
         ensure!(
-            decoder.scan_ids.len() == count,
+            matches!(
+                (decoder.interleave_mode, count),
+                (InterleaveMode::None, 1)
+                    | (
+                        InterleaveMode::LineInterleaved | InterleaveMode::SampleInterleaved,
+                        2 | 3
+                    )
+            ),
             "incorrect JPEG-LS RGB scan component count"
         );
         let mut channels = [0; 3];
@@ -81,7 +82,7 @@ pub(super) fn decode_rgb(
             *channel = index;
             seen[index] = true;
         }
-        decode_entropy(decoder, entropy, &channels, &mut output, layout)?;
+        decode_entropy(decoder, entropy, &channels[..count], &mut output, layout)?;
         let marker = next_rgb_marker(decoder, marker)?;
         ensure!(
             !decoder.color_transform,
@@ -102,7 +103,7 @@ pub(super) fn decode_rgb(
 fn decode_entropy(
     decoder: &JpegLsDecoder,
     entropy: &[u8],
-    channels: &[usize; 3],
+    channels: &[usize],
     output: &mut [f32],
     layout: PixelLayout,
 ) -> Result<()> {
@@ -116,22 +117,15 @@ fn decode_entropy(
         f32::from(code) * layout.rescale_slope + layout.rescale_intercept
     };
     match decoder.interleave_mode {
-        InterleaveMode::SampleInterleaved => {
-            let mut rows: [ReconstructionRows; 3] =
-                std::array::from_fn(|_| ReconstructionRows::new(cols));
-            for row in output.chunks_exact_mut(cols * 3).enumerate() {
-                let (y, samples) = row;
-                scan.row(&mut reader, &mut rows, y, |rgb| {
-                    for (x, pixel) in samples.chunks_exact_mut(3).enumerate() {
-                        for (&channel, component) in channels.iter().zip(rgb) {
-                            pixel[channel] = rescale(component[x]);
-                        }
-                    }
-                })?;
+        InterleaveMode::SampleInterleaved => match channels {
+            &[a, b] => decode_sample_rows(&mut scan, &mut reader, [a, b], output, cols, rescale)?,
+            &[a, b, c] => {
+                decode_sample_rows(&mut scan, &mut reader, [a, b, c], output, cols, rescale)?
             }
-        }
+            _ => unreachable!("sample-interleaved scan component count was validated"),
+        },
         InterleaveMode::None | InterleaveMode::LineInterleaved => {
-            let count = decoder.scan_ids.len();
+            let count = channels.len();
             let mut rows: [[ReconstructionRows; 1]; 3] =
                 std::array::from_fn(|_| [ReconstructionRows::new(cols)]);
             let mut indices = [0; 3];
@@ -154,6 +148,27 @@ fn decode_entropy(
     }
     if !reader.valid_padding() {
         bail!("invalid JPEG-LS RGB scan termination or padding");
+    }
+    Ok(())
+}
+
+fn decode_sample_rows<const N: usize>(
+    scan: &mut Scan<'_>,
+    reader: &mut BitReader<'_>,
+    channels: [usize; N],
+    output: &mut [f32],
+    cols: usize,
+    rescale: impl Fn(i32) -> f32,
+) -> Result<()> {
+    let mut rows: [_; N] = std::array::from_fn(|_| ReconstructionRows::new(cols));
+    for (y, samples) in output.chunks_exact_mut(cols * 3).enumerate() {
+        scan.row(reader, &mut rows, y, |rgb| {
+            for (x, pixel) in samples.chunks_exact_mut(3).enumerate() {
+                for (channel, component) in channels.into_iter().zip(rgb) {
+                    pixel[channel] = rescale(component[x]);
+                }
+            }
+        })?;
     }
     Ok(())
 }
