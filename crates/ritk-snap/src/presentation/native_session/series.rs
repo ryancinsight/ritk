@@ -7,8 +7,6 @@ use super::session::NativeViewerSession;
 use crate::dicom::loader::{load_volume_from_path, scan_folder_for_series};
 use anyhow::{anyhow, Context, Result};
 #[cfg(windows)]
-use metis_platform::native::{pick, DialogSelection};
-#[cfg(windows)]
 use std::path::Path;
 
 impl NativeViewerSession {
@@ -50,6 +48,7 @@ impl NativeViewerSession {
     /// it came from. A study that cannot be opened leaves both as they were.
     #[cfg(windows)]
     pub(super) fn open_study_path(&mut self, path: &Path) -> Result<()> {
+        self.cancel_study_open();
         self.load_study_path(path)?;
         self.study_root = Some(path.to_path_buf());
         self.exported_copy = None;
@@ -85,6 +84,21 @@ impl NativeViewerSession {
 
     pub(super) fn open_catalog(&mut self, mut browser: SeriesBrowser) -> Result<()> {
         let (volume, status) = browser.load_initial(None)?;
+        self.install_loaded_catalog(browser, volume, status);
+        Ok(())
+    }
+
+    pub(super) fn install_loaded_catalog(
+        &mut self,
+        browser: SeriesBrowser,
+        volume: crate::LoadedVolume,
+        status: String,
+    ) {
+        #[cfg(windows)]
+        {
+            self.cancel_series_loads();
+            self.registration = None;
+        }
         #[cfg(target_arch = "wasm32")]
         {
             self.web_export = None;
@@ -93,7 +107,6 @@ impl NativeViewerSession {
         self.primary_series_index = Some(browser.active_index());
         self.series_browser = Some(browser);
         self.reset_comparison();
-        Ok(())
     }
 
     pub(super) fn select_series(&mut self, index: usize) -> Result<bool> {
@@ -296,12 +309,6 @@ impl NativeViewerSession {
 
     #[cfg(windows)]
     pub(super) fn open_study_from_dialog(&mut self) -> Result<bool> {
-        self.end_held_gestures();
-        let selected = pick(DialogSelection::Folder).context("show native study picker")?;
-        let Some(path) = selected else {
-            return Ok(false);
-        };
-        self.open_study_path(&path)?;
-        Ok(true)
+        self.begin_study_open()
     }
 }

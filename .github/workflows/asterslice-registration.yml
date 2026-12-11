@@ -10,6 +10,8 @@ on:
       - 'crates/ritk-snap/src/loaded_volume.rs'
       - 'crates/ritk-snap/src/registration/**'
       - 'crates/ritk-snap/src/presentation/native_session/series_browser.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/study_open.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/tests/series_loads.rs'
       - 'crates/ritk-snap/src/presentation/native_session/startup.rs'
       - 'crates/ritk-snap/src/presentation/native_session/tests/series_browser/catalog.rs'
       - 'crates/ritk-snap/src/presentation/native_session/registration.rs'
@@ -40,6 +42,16 @@ jobs:
         run: cargo test --locked --release -p ritk-snap --lib scalar_precision
       - name: Test native MR stack selection and reload
         run: cargo test --locked --release -p ritk-snap --lib selected_mr_instance_reloads_only_its_echo_from_the_native_catalog
+      - name: Test transactional native Study Open
+        shell: pwsh
+        run: |
+          $result = & cargo test --locked --release -p ritk-snap --lib async_open_changes_workspace_only_for_the_first_readable_volume
+          $status = $LASTEXITCODE
+          $result | Write-Output
+          if ($status -ne 0) { exit $status }
+          if (-not ($result -match 'async_open_changes_workspace_only_for_the_first_readable_volume \.\.\. ok$')) {
+            throw 'The transactional native Study Open regression did not execute and pass.'
+          }
       - name: Test the native file-window shortcut
         shell: pwsh
         run: |

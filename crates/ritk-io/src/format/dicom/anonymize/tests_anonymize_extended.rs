@@ -538,3 +538,171 @@ fn anonymize_object_keeps_a_readable_file_meta_uid_when_the_data_set_has_none_to
         assert_eq!(reread.meta().media_storage_sop_instance_uid(), "1.2.3.4.5");
     }
 }
+
+// ─── #1314: private tags are removed under every profile ────────────────
+
+#[test]
+fn anonymize_object_basic_replace_uids_removes_private_tags() {
+    let mut obj = make_test_object();
+    obj.put(DataElement::new(
+        DicomTag::new(0x0009, 0x0010),
+        VR::LO,
+        PrimitiveValue::from("Private Creator"),
+    ));
+    obj.put(DataElement::new(
+        DicomTag::new(0x0009, 0x1001),
+        VR::LO,
+        PrimitiveValue::from("MRN PAT001"),
+    ));
+    let opts = AnonymizeOptions {
+        profile: AnonymizationProfile::BasicReplaceUids,
+        ..AnonymizeOptions::default()
+    };
+    let (anon, result) =
+        super::anonymize_object(obj, &opts).expect("anonymize_object must succeed");
+    assert!(
+        result.private_tags_removed > 0,
+        "BasicReplaceUids must report private tags removed, got {}",
+        result.private_tags_removed
+    );
+    for element in anon.iter() {
+        let group = element.tag().group;
+        assert!(
+            group & 1 == 0 || group == 0x0002,
+            "odd-group element {:?} survived BasicReplaceUids",
+            element.tag()
+        );
+    }
+}
+
+// ─── #1317: X-coded clinical attributes and overlay groups ─────────────
+
+#[test]
+fn anonymize_object_basic_removes_clinical_attributes_and_overlays() {
+    let mut obj = make_test_object();
+    let removed = [
+        (0x0010, 0x2000, VR::LO, "penicillin allergy noted"), // MedicalAlerts
+        (0x0010, 0x2110, VR::LO, "contrast dye"),             // Allergies
+        (0x0010, 0x2180, VR::LO, "welder"),                   // Occupation
+        (0x0010, 0x1020, VR::DS, "62"),                       // PatientSize
+        (0x0032, 0x1030, VR::LO, "rule out lesion"),          // ReasonForStudy
+        (0x0032, 0x1060, VR::LO, "CT abdomen for Doe"),       // RequestedProcedureDescription
+        (0x0040, 0x1001, VR::SH, "RPID-778"),                 // RequestedProcedureID
+        (0x0018, 0x1008, VR::LO, "GANTRY-9"),                 // GantryID
+        (0x0018, 0x700A, VR::LO, "DET-441"),                  // DetectorID
+        (0x6000, 0x4000, VR::LT, "Doe^John lesion"),          // OverlayComments
+        (0x6000, 0x0022, VR::LO, "hand-drawn outline"),       // OverlayDescription
+        (0x6000, 0x1500, VR::LO, "lesion"),                   // OverlayLabel
+        (0x6002, 0x4000, VR::LT, "second overlay note"),      // OverlayComments, group 6002
+    ];
+    for (group, element, vr, value) in removed {
+        obj.put(DataElement::new(
+            DicomTag::new(group, element),
+            vr,
+            PrimitiveValue::from(value),
+        ));
+    }
+    obj.put(DataElement::new(
+        DicomTag::new(0x0010, 0x21C0),
+        VR::US,
+        PrimitiveValue::from(2_u16),
+    )); // PregnancyStatus
+    obj.put(DataElement::new(
+        DicomTag::new(0x6000, 0x3000),
+        VR::OB,
+        PrimitiveValue::from(vec![0xFF_u8, 0x01, 0x02]),
+    )); // OverlayData
+    obj.put(DataElement::new(
+        DicomTag::new(0x0012, 0x0031),
+        VR::LO,
+        PrimitiveValue::from("Site 42 - St Mary"),
+    )); // ClinicalTrialSiteName (Z: emptied, kept)
+    obj.put(DataElement::new(
+        DicomTag::new(0x0012, 0x0040),
+        VR::LO,
+        PrimitiveValue::from("SUBJ-PAT001"),
+    )); // ClinicalTrialSubjectID (D: dummy)
+
+    let (anon, _result) = super::anonymize_object(obj, &AnonymizeOptions::default())
+        .expect("anonymize_object must succeed");
+    for (group, element, _, _) in removed {
+        let tag = DicomTag::new(group, element);
+        assert!(anon.element(tag).is_err(), "{tag:?} must be removed");
+    }
+    for tag in [DicomTag::new(0x0010, 0x21C0), DicomTag::new(0x6000, 0x3000)] {
+        assert!(anon.element(tag).is_err(), "{tag:?} must be removed");
+    }
+    let site = anon
+        .element(DicomTag::new(0x0012, 0x0031))
+        .expect("ClinicalTrialSiteName must be kept (Z action)");
+    assert!(
+        site.to_str().expect("must be string").trim().is_empty(),
+        "ClinicalTrialSiteName must be emptied"
+    );
+    let subject = anon
+        .element(DicomTag::new(0x0012, 0x0040))
+        .expect("ClinicalTrialSubjectID must be kept (D action)")
+        .to_str()
+        .expect("must be string")
+        .trim()
+        .to_owned();
+    assert_eq!(
+        subject, "ANON001",
+        "ClinicalTrialSubjectID must carry the patient ID dummy"
+    );
+}
+
+// ─── #1318: referenced UIDs remap consistently, Enhanced included ───────
+
+#[test]
+fn anonymize_object_remaps_frame_of_reference_references() {
+    for profile in [
+        AnonymizationProfile::BasicReplaceUids,
+        AnonymizationProfile::Enhanced,
+    ] {
+        let mut obj = make_test_object();
+        // FrameOfReferenceUID of the fixture study is 1.2.3.4.6's sibling:
+        // give the object a FoR UID and reference it the way RT objects do.
+        obj.put(DataElement::new(
+            DicomTag::new(0x0020, 0x0052),
+            VR::UI,
+            PrimitiveValue::from("1.2.3.4.70"),
+        ));
+        obj.put(DataElement::new(
+            DicomTag::new(0x3006, 0x0024),
+            VR::UI,
+            PrimitiveValue::from("1.2.3.4.70"),
+        ));
+        obj.put(DataElement::new(
+            DicomTag::new(0x0040, 0xA124),
+            VR::UI,
+            PrimitiveValue::from("1.2.3.4.6"),
+        ));
+        let opts = AnonymizeOptions {
+            profile: profile.clone(),
+            ..AnonymizeOptions::default()
+        };
+        let (anon, _result) =
+            super::anonymize_object(obj, &opts).expect("anonymize_object must succeed");
+        let text = |tag: DicomTag| {
+            anon.element(tag)
+                .unwrap_or_else(|_| panic!("{tag:?} must survive {profile:?} as a remapped UID"))
+                .to_str()
+                .expect("must be string")
+                .trim()
+                .to_owned()
+        };
+        let frame = text(DicomTag::new(0x0020, 0x0052));
+        assert_ne!(frame, "1.2.3.4.70", "{profile:?} must remap the FoR UID");
+        assert_eq!(
+            text(DicomTag::new(0x3006, 0x0024)),
+            frame,
+            "{profile:?} must remap ReferencedFrameOfReferenceUID to the new FoR UID"
+        );
+        assert_eq!(
+            text(DicomTag::new(0x0040, 0xA124)),
+            text(DicomTag::new(0x0020, 0x000D)),
+            "{profile:?} must remap a UIDREF to the new StudyInstanceUID it referenced"
+        );
+    }
+}
