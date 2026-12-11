@@ -428,6 +428,44 @@ impl<'a> SeriesTree<'a> {
             .flat_map(|p| p.studies.iter())
             .flat_map(|s| s.series.iter())
     }
+
+    /// Append `added` after the series already in this tree.
+    ///
+    /// An acquisition whose Series Instance UID and file set are already
+    /// present is left out. Existing series keep their positions, so a viewer
+    /// that addresses them by index does not have to renumber open panes.
+    pub fn append_study(&mut self, added: SeriesTree<'a>) {
+        let known = self.file_set_keys();
+        let patients = added
+            .patients
+            .into_iter()
+            .filter_map(|mut patient| {
+                patient.studies.retain_mut(|study| {
+                    study
+                        .series
+                        .retain(|series| !known.contains(&file_set_key(series)));
+                    !study.series.is_empty()
+                });
+                (!patient.studies.is_empty()).then_some(patient)
+            })
+            .collect::<Vec<_>>();
+        self.patients.extend(patients);
+    }
+
+    fn file_set_keys(&self) -> std::collections::HashSet<String> {
+        self.iter_series().map(file_set_key).collect()
+    }
+}
+
+fn file_set_key(series: &SeriesNode) -> String {
+    let mut paths: Vec<_> = series
+        .acquisition
+        .file_paths
+        .iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
+    paths.sort();
+    format!("{}\n{}", series.series_uid(), paths.join("\n"))
 }
 
 #[cfg(test)]

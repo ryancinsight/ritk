@@ -118,8 +118,9 @@ impl SnapApp {
                     self.viewer_state.slice_index = next;
                     self.apply_followed_file_window();
                     self.bump_visual_revision();
+                    let depth = crate::volume::physical_plane(&self.image_browse, 0, next);
                     if let (Some(vol), Some(cursor)) = (&self.loaded, self.linked_cursor.as_mut()) {
-                        cursor.set_axis_slice(vol.shape, 0, next);
+                        cursor.set_axis_slice(vol.shape, 0, depth);
                     }
                 }
             }

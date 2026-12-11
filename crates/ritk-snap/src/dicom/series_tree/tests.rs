@@ -375,3 +375,27 @@ fn test_bench_tree_construction() {
     );
     assert_eq!(tree.total_series(), 5000);
 }
+
+#[test]
+fn append_study_keeps_open_series_and_skips_a_repeated_file_set() {
+    let mut open = SeriesTree::from_entries(vec![make_entry(
+        "P001",
+        "Alice",
+        Some("ST1"),
+        None,
+        "S1",
+        "open",
+        "CT",
+        2,
+    )]);
+    let added = SeriesTree::from_entries(vec![
+        make_entry("P002", "Bob", Some("ST2"), None, "S2", "added", "MR", 1),
+        make_entry("P001", "Alice", Some("ST1"), None, "S1", "open", "CT", 2),
+    ]);
+    open.append_study(added);
+    assert_eq!(open.patients.len(), 2);
+    assert_eq!(open.patients[0].studies[0].series.len(), 1);
+    assert_eq!(open.patients[0].studies[0].series[0].series_uid(), "S1");
+    assert_eq!(open.patients[1].studies[0].series[0].series_uid(), "S2");
+    assert_eq!(open.total_series(), 2);
+}
