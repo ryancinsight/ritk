@@ -251,7 +251,10 @@ Unrecognized sidecars and DICOMDIR indexes are counted and left out; an
 unrecoverable intended instance or malformed framed file stops the export and
 rolls back its written files. The status line reports reconstructed headers,
 rewrites and unresolved values. Open the repaired folder to view its images.
-Ordinary import and anonymization do not automatically invoke recovery.
+Repair keeps existing Original Attributes Sequence history. It copies instances
+with signature or MAC information byte for byte, including any missing framing,
+and counts them separately. It does not validate signatures or IOD conformance.
+Ordinary import and anonymization retain their existing input policies.
 
 On any native platform, the same recovery provider is available through
 `cargo run --locked --release -p ritk-io --example repair_dicom_study --

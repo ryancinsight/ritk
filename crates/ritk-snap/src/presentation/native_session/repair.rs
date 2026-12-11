@@ -35,6 +35,14 @@ pub(super) fn repair_status(report: StudyRepairReport, output: &Path) -> String 
             report.preambles_restored, report.retired_group_lengths_removed
         )
     };
+    let protected = if report.signed_instances_preserved == 0 {
+        String::new()
+    } else {
+        format!(
+            " Preserved {} signature-bearing instance(s) byte-for-byte, including {} without Part 10 framing; signatures not verified.",
+            report.signed_instances_preserved, report.signed_native_instances_preserved
+        )
+    };
     let unresolved = if report.unresolved.has_unresolved() {
         format!(
             " Review {} instance(s): {} date(s), {} time(s), {} UID(s), and {} nontext element(s) retained without repair.",
@@ -49,7 +57,7 @@ pub(super) fn repair_status(report: StudyRepairReport, output: &Path) -> String 
     };
     format!(
         "Wrote {} instance(s) to {}; {} changed: {} date(s), {} time(s) and {} UID(s) rewritten, \
-         file meta UIDs aligned in {} instance(s).{recovered}{framing}{omitted}{unresolved}",
+         file meta UIDs aligned in {} instance(s).{recovered}{framing}{omitted}{protected}{unresolved}",
         report.instances_written,
         output.display(),
         report.instances_repaired,
