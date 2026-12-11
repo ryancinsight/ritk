@@ -315,10 +315,7 @@ fn existing_original_attributes_are_not_repaired_as_live_metadata() -> TestResul
 
 #[test]
 fn nested_signatures_protect_the_entire_dataset_before_mutation() -> TestResult {
-    for tag in [
-        DicomTag::new(0x4ffe, 0x0001),
-        DicomTag::new(0xfffa, 0xfffa),
-    ] {
+    for tag in [DicomTag::new(0x4ffe, 0x0001), DicomTag::new(0xfffa, 0xfffa)] {
         let signed = sequence(tag, vec![Dataset::new()]);
         let mut object = sequence(REFERENCED_SERIES, vec![signed]);
         object.put(text(STUDY_DATE, VR::DA, "1994.07.22"));
