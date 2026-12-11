@@ -9,19 +9,31 @@ use crate::format::dicom::color_codec_fixture::{
     j2k_lossless_rgb, j2k_rgb_samples, jpeg_baseline_rgb, jpeg_rgb_samples, J2K_DIMENSIONS,
     JPEG_2000_LOSSLESS, JPEG_BASELINE, JPEG_DIMENSIONS, JPEG_TOLERANCE,
 };
-use ritk_dicom::dataset::{DataElement, PixelFragments, SmallVec, VR};
+use ritk_dicom::dataset::{DataElement, PixelFragments, PrimitiveValue, SmallVec, VR};
 
-/// Write a two-frame object, one fragment per frame, declaring `planar`,
-/// then load it.
-fn load_codec(
+/// Build one fragment per frame; retain the tempdir during path/byte checks.
+fn write_codec(
     transfer_syntax: &str,
     dimensions: [u16; 2],
     fragments: &[Vec<u8>; 2],
     planar: u16,
-) -> Vec<f32> {
+    bits_stored: u16,
+) -> (tempfile::TempDir, std::path::PathBuf) {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join(format!("codec_planar_{planar}.dcm"));
     let mut obj = multiframe_dataset(3, "RGB", Some(planar), dimensions);
+    let bits_allocated = if bits_stored > 8 { 16 } else { 8 };
+    for (element, value) in [
+        (0x0100, bits_allocated),
+        (0x0101, bits_stored),
+        (0x0102, bits_stored - 1),
+    ] {
+        obj.put(DataElement::new(
+            DicomTag::new(0x0028, element),
+            VR::US,
+            PrimitiveValue::from(value),
+        ));
+    }
     let fragments: SmallVec<[Vec<u8>; 2]> = SmallVec::from_vec(fragments.to_vec());
     obj.put(DataElement::new(
         DicomTag::new(0x7FE0, 0x0010),
@@ -29,6 +41,16 @@ fn load_codec(
         PixelFragments::from_fragments(fragments),
     ));
     write_multiframe_object(obj, &path, transfer_syntax);
+    (dir, path)
+}
+
+fn load_codec(
+    transfer_syntax: &str,
+    dimensions: [u16; 2],
+    fragments: &[Vec<u8>; 2],
+    planar: u16,
+) -> Vec<f32> {
+    let (_dir, path) = write_codec(transfer_syntax, dimensions, fragments, planar, 8);
     let volume = load_color_multiframe_flat(&path).unwrap_or_else(|error| {
         panic!("{transfer_syntax} PlanarConfiguration={planar}: {error:#}")
     });
@@ -108,4 +130,48 @@ fn jpeg_ls_near_lossless_multiframe_preserves_reference_and_admits_near_zero() {
         ),
         [reference, jls_rgb_samples(0)].concat()
     );
+}
+
+#[test]
+fn jpeg_ls_12bit_part10_requires_near_lossless_syntax() {
+    use crate::format::dicom::color_codec_fixture::{JLS_DIMENSIONS, JPEG_LS_LOSSLESS};
+    let mut frame =
+        include_bytes!("../../../tests/fixtures/jpeg_ls/rgb12-near2-mode2.jls").to_vec();
+    if frame.len() % 2 == 1 {
+        frame.push(0);
+    }
+    let expected: Vec<f32> =
+        include_bytes!("../../../tests/fixtures/jpeg_ls/rgb12-near2-mode2.rgb16le")
+            .chunks_exact(2)
+            .map(|p| f32::from(u16::from_le_bytes([p[0], p[1]])))
+            .collect();
+    assert!(expected.iter().any(|&sample| sample > 255.0));
+    let fragments = [frame.clone(), frame];
+    // This fixture isolates the Part 10 transfer-syntax and pixel module boundary;
+    // it is not a conformance test for the enclosing Secondary Capture IOD.
+    let (_valid_dir, valid) =
+        write_codec("1.2.840.10008.1.2.4.81", JLS_DIMENSIONS, &fragments, 0, 12);
+    let expected = [expected.as_slice(), expected.as_slice()].concat();
+    let image = load_color_multiframe_flat(&valid).expect("12-bit RGB .81 accepted");
+    assert_eq!(image.data, expected);
+    let bytes = std::fs::read(&valid).expect("read valid Part 10 file");
+    let borrowed =
+        load_color_multiframe_flat_from_bytes("valid.dcm", &bytes).expect("borrowed .81 accepted");
+    assert_eq!(borrowed.shape, image.shape);
+    assert_eq!(borrowed.data, expected);
+
+    let (_invalid_dir, invalid) = write_codec(JPEG_LS_LOSSLESS, JLS_DIMENSIONS, &fragments, 0, 12);
+    let bytes = std::fs::read(&invalid).expect("read mislabeled Part 10 file");
+    for result in [
+        load_color_multiframe_flat(&invalid),
+        load_color_multiframe_flat_from_bytes("mislabeled.dcm", &bytes),
+    ] {
+        let Err(error) = result else {
+            panic!("12-bit RGB NEAR=2 cannot use .80");
+        };
+        assert!(
+            format!("{error:#}").contains("requires NEAR=0"),
+            "{error:#}"
+        );
+    }
 }

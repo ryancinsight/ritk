@@ -117,9 +117,9 @@ fn decode_entropy(
         f32::from(code) * layout.rescale_slope + layout.rescale_intercept
     };
     match decoder.interleave_mode {
-        InterleaveMode::SampleInterleaved => match channels {
-            &[a, b] => decode_sample_rows(&mut scan, &mut reader, [a, b], output, cols, rescale)?,
-            &[a, b, c] => {
+        InterleaveMode::SampleInterleaved => match *channels {
+            [a, b] => decode_sample_rows(&mut scan, &mut reader, [a, b], output, cols, rescale)?,
+            [a, b, c] => {
                 decode_sample_rows(&mut scan, &mut reader, [a, b, c], output, cols, rescale)?
             }
             _ => unreachable!("sample-interleaved scan component count was validated"),
