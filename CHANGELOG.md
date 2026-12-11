@@ -52,7 +52,11 @@
   length and reciprocal-length efficiency. Standalone weighted-clustering,
   Louvain/modularity, unnormalized rich-club, and matrix-index strength helpers
   are internal; use the checked strength report. The public normalized
-  rich-club API also rejects MeanLength (#1348).
+  rich-club API also rejects MeanLength (#1348). The standalone Rust
+  all-pairs, betweenness and local-efficiency routines also return results:
+  unrepresentable physical costs are reported as an error rather than an
+  unreachable path or a diagnostic infinity. The typed whole-graph report
+  retains SI lengths which can be represented in metres but not millimetres.
 
 ## RITK Codecs (unreleased)
 
