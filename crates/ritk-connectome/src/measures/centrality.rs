@@ -47,8 +47,8 @@
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
-use super::paths::compatible_cost_scale;
-use crate::ConnectivityMatrix;
+use super::paths::checked_cost_scale;
+use crate::{ConnectivityMatrix, ConnectomeError};
 
 /// A node awaiting expansion, ordered by ascending tentative distance.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -91,19 +91,23 @@ const EQUAL_PATH_TOLERANCE: f64 = 256.0 * f64::EPSILON;
 ///
 /// Values lie in `[0, 1]`. A graph with fewer than three nodes has no
 /// intermediary position to occupy, so every value is zero.
-#[must_use]
-pub fn betweenness(matrix: &ConnectivityMatrix) -> Box<[f64]> {
+///
+/// # Errors
+///
+/// Returns [`ConnectomeError::PhysicalPathRange`] if MeanLength costs cannot
+/// share a working scale without losing positive edges.
+pub fn betweenness(matrix: &ConnectivityMatrix) -> Result<Box<[f64]>, ConnectomeError> {
     let n = matrix.region_count();
     let mut centrality = vec![0.0_f64; n];
     if n < 3 {
-        return centrality.into_boxed_slice();
+        return Ok(centrality.into_boxed_slice());
     }
 
     // One set of buffers for the whole sweep. Brandes runs a full Dijkstra per
     // source, and allocating its working arrays inside that loop makes the
     // allocation count quadratic in the node count.
     let mut scratch = Scratch::new(n);
-    let scale = compatible_cost_scale(matrix);
+    let scale = checked_cost_scale(matrix)?;
     for source in 0..n {
         accumulate_from(matrix, source, scale, &mut scratch, &mut centrality);
     }
@@ -121,7 +125,7 @@ pub fn betweenness(matrix: &ConnectivityMatrix) -> Box<[f64]> {
     for value in &mut centrality {
         *value /= normaliser;
     }
-    centrality.into_boxed_slice()
+    Ok(centrality.into_boxed_slice())
 }
 
 /// Per-source working state, reused across every source in one sweep.

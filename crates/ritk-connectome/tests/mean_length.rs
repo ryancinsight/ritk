@@ -18,12 +18,15 @@ fn mean_lengths_are_minimised_in_millimetres() {
     // Three direct routes (100, 100, 20 mm) each beat the other two summed.
     // The former reciprocal algorithm preferred two 100 mm tracts over 20 mm.
     let matrix = triangle("MeanLength");
-    let distances = all_pairs_shortest_paths(&matrix);
+    let distances = all_pairs_shortest_paths(&matrix).expect("representable fixture");
     assert_eq!(distances, [0., 100., 20., 100., 0., 100., 20., 100., 0.]);
     let result = summarise(&distances);
     assert!((result.characteristic_path_length.expect("connected") - 220.0 / 3.0).abs() < 1e-12);
     assert!((result.global_efficiency - 7.0 / 300.0).abs() < 1e-12);
-    assert_eq!(&*local_efficiency(&matrix), &[0.01, 0.05, 0.01]);
+    assert_eq!(
+        &*local_efficiency(&matrix).expect("representable fixture"),
+        &[0.01, 0.05, 0.01]
+    );
 }
 
 #[test]
@@ -46,7 +49,10 @@ fn cost_and_strength_reports_cannot_be_confused() {
     assert!((length - 220.0 / 3.0).abs() < 1e-12);
     assert!((efficiency - 70.0 / 3.0).abs() < 1e-12);
     assert_eq!(path_report.reachable_pair_fraction, 1.0);
-    assert_eq!(&*betweenness(&physical), &[0.0, 0.0, 0.0]);
+    assert_eq!(
+        &*betweenness(&physical).expect("representable fixture"),
+        &[0.0, 0.0, 0.0]
+    );
     assert!(matches!(
         physical.measures(),
         Err(ConnectomeError::MeanLengthIsNotStrength)
@@ -80,7 +86,7 @@ fn disconnected_nodes_do_not_become_zero_cost_edges() {
         "weighting":"MeanLength"
     }"#;
     let physical = ConnectivityMatrix::from_json(serialised).expect("restore disconnected graph");
-    let paths = summarise(&all_pairs_shortest_paths(&physical));
+    let paths = summarise(&all_pairs_shortest_paths(&physical).expect("representable fixture"));
     assert_eq!(paths.characteristic_path_length, Some(2.0));
     assert_eq!(paths.reachable_pair_fraction, 1.0 / 3.0);
     assert_eq!(paths.global_efficiency, 1.0 / 6.0);
@@ -138,7 +144,10 @@ fn betweenness_excludes_an_overflowing_detour() {
     // Every direct edge beats the two-edge alternative. An overflow in the
     // detour must not be counted alongside a finite route as a tied distance.
     let matrix = extreme("[0,1e308,1.5e308,1e308,0,1e308,1.5e308,1e308,0]");
-    assert_eq!(&*betweenness(&matrix), &[0.0; 3]);
+    assert_eq!(
+        &*betweenness(&matrix).expect("representable fixture"),
+        &[0.0; 3]
+    );
 }
 
 #[test]
@@ -146,12 +155,45 @@ fn betweenness_keeps_a_connected_huge_chain() {
     use ritk_connectome::measures::centrality::betweenness;
 
     let matrix = extreme("[0,1e308,0,1e308,0,1e308,0,1e308,0]");
-    assert_eq!(&*betweenness(&matrix), &[0.0, 1.0, 0.0]);
+    assert_eq!(
+        &*betweenness(&matrix).expect("representable fixture"),
+        &[0.0, 1.0, 0.0]
+    );
 }
 
 #[test]
 fn local_efficiency_averages_large_reciprocals_without_overflow() {
     let matrix = extreme("[0,1,1,1,0,1e-308,1,1e-308,0]");
-    let value = local_efficiency(&matrix)[0];
+    let value = local_efficiency(&matrix).expect("representable fixture")[0];
     assert!((value / 1e308 - 1.0).abs() < 3.0 * f64::EPSILON);
+}
+
+#[test]
+fn incompatible_dynamic_ranges_are_explicit_errors() {
+    use ritk_connectome::{measures::centrality::betweenness, ConnectomeError};
+
+    // The small edge is in a separate component. Falling back to 1x would
+    // wrongly give the long chain a middle-node betweenness of zero.
+    let matrix = ConnectivityMatrix::from_json(
+        r#"{
+        "labels":[1,2,3,4,5],
+        "weights":[0,1e308,0,0,0,1e308,0,1e308,0,0,0,1e308,0,0,0,0,0,0,0,5e-324,0,0,0,5e-324,0],
+        "accounting":{"total":3,"assigned":3,"intra_region":0,"unassigned":0},
+        "weighting":"MeanLength"
+    }"#,
+    )
+    .expect("restore mixed-scale graph");
+    assert!(matches!(
+        betweenness(&matrix),
+        Err(ConnectomeError::PhysicalPathRange)
+    ));
+    assert!(matches!(
+        local_efficiency(&matrix),
+        Err(ConnectomeError::PhysicalPathRange)
+    ));
+    let large = extreme("[0,1e308,0,1e308,0,1e308,0,1e308,0]");
+    assert!(matches!(
+        all_pairs_shortest_paths(&large),
+        Err(ConnectomeError::PhysicalPathRange)
+    ));
 }

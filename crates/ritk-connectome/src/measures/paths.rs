@@ -71,21 +71,26 @@ impl PartialOrd for Frontier {
 /// Shortest-path distances from every node to every other, row-major `n × n`.
 ///
 /// MeanLength uses millimetres; strength weightings use reciprocal-weight
-/// proxy units. The diagonal is zero. Unreachable paths and lengths that exceed
-/// the range of an `f64` in these raw units are both encoded as infinity.
-/// Use [`mean_length_path_measures`] for physical reachability and SI values.
-#[must_use]
-pub fn all_pairs_shortest_paths(matrix: &ConnectivityMatrix) -> Vec<f64> {
+/// proxy units. The diagonal is zero and unreachable paths use infinity.
+///
+/// # Errors
+///
+/// Returns [`ConnectomeError::PhysicalPathRange`] if a MeanLength path cannot
+/// be represented in millimetres. Use [`mean_length_path_measures`] for SI values.
+pub fn all_pairs_shortest_paths(matrix: &ConnectivityMatrix) -> Result<Vec<f64>, ConnectomeError> {
     let n = matrix.region_count();
     let mut distances = vec![f64::INFINITY; n * n];
-    let scale = compatible_cost_scale(matrix);
+    let scale = checked_cost_scale(matrix)?;
     for source in 0..n {
         let row = dijkstra(matrix, source, None, scale);
         for (out, distance) in distances[source * n..(source + 1) * n].iter_mut().zip(row) {
             *out = distance / scale;
+            if distance.is_finite() && !out.is_finite() {
+                return Err(ConnectomeError::PhysicalPathRange);
+            }
         }
     }
-    distances
+    Ok(distances)
 }
 
 /// Shortest-path distances from `source`, optionally restricted to `subset`.
@@ -221,13 +226,11 @@ pub fn mean_length_path_measures(
     })
 }
 
-// Scale only for physical costs. Legacy raw results keep their f64 units and
-// cannot surface a range error; the typed API never falls back to raw arithmetic.
-pub(super) fn compatible_cost_scale(matrix: &ConnectivityMatrix) -> f64 {
+pub(super) fn checked_cost_scale(matrix: &ConnectivityMatrix) -> Result<f64, ConnectomeError> {
     if matrix.weighting().is_strength() {
-        1.0
+        Ok(1.0)
     } else {
-        physical_cost_scale(matrix).map_or(1.0, |(scale, _)| scale)
+        physical_cost_scale(matrix).map(|(scale, _)| scale)
     }
 }
 
@@ -328,10 +331,14 @@ pub fn summarise(distances: &[f64]) -> PathSummary {
 /// neighbours with `i` itself removed. A node with fewer than two neighbours has
 /// no pairs in its neighbourhood and therefore an efficiency of zero, which is
 /// the limiting value rather than a missing one.
-#[must_use]
-pub fn local_efficiency(matrix: &ConnectivityMatrix) -> Box<[f64]> {
+///
+/// # Errors
+///
+/// Returns [`ConnectomeError::PhysicalPathRange`] if MeanLength costs or the
+/// nonzero efficiency cannot be represented in the working or output scale.
+pub fn local_efficiency(matrix: &ConnectivityMatrix) -> Result<Box<[f64]>, ConnectomeError> {
     let n = matrix.region_count();
-    let scale = compatible_cost_scale(matrix);
+    let scale = checked_cost_scale(matrix)?;
     (0..n)
         .map(|node| {
             let mut mask = vec![false; n];
@@ -343,7 +350,7 @@ pub fn local_efficiency(matrix: &ConnectivityMatrix) -> Box<[f64]> {
                 }
             }
             if neighbours.len() < 2 {
-                return 0.0;
+                return Ok(0.0);
             }
             // The node itself is excluded from its own neighbourhood, so paths
             // between its neighbours must route around it. Including it would
@@ -372,7 +379,14 @@ pub fn local_efficiency(matrix: &ConnectivityMatrix) -> Box<[f64]> {
                 }
             }
             let pairs = pair_count_as_f64(neighbours.len() * (neighbours.len() - 1));
-            ((inverse_sum / pairs) * scale) / shortest
+            let value = ((inverse_sum / pairs) * scale) / shortest;
+            if matrix.weighting() == EdgeWeighting::MeanLength
+                && inverse_sum > 0.0
+                && (!value.is_finite() || value == 0.0)
+            {
+                return Err(ConnectomeError::PhysicalPathRange);
+            }
+            Ok(value)
         })
         .collect()
 }

@@ -211,12 +211,14 @@ impl GraphMeasures {
 }
 
 /// Compute every measure over `matrix`.
-pub(crate) fn compute(matrix: &ConnectivityMatrix) -> GraphMeasures {
+pub(crate) fn compute(
+    matrix: &ConnectivityMatrix,
+) -> Result<GraphMeasures, crate::ConnectomeError> {
     let n = matrix.region_count();
-    let distances = paths::all_pairs_shortest_paths(matrix);
+    let distances = paths::all_pairs_shortest_paths(matrix)?;
     let summary = paths::summarise(&distances);
 
-    GraphMeasures {
+    Ok(GraphMeasures {
         node_count: n,
         edge_count: matrix.edge_count(),
         density: matrix.density(),
@@ -224,13 +226,13 @@ pub(crate) fn compute(matrix: &ConnectivityMatrix) -> GraphMeasures {
         strength: (0..n).map(|i| matrix.strength_at(i)).collect(),
         clustering: clustering::binary(matrix),
         weighted_clustering: clustering::onnela(matrix),
-        betweenness: centrality::betweenness(matrix),
-        local_efficiency: paths::local_efficiency(matrix),
+        betweenness: centrality::betweenness(matrix)?,
+        local_efficiency: paths::local_efficiency(matrix)?,
         characteristic_path_length: summary.characteristic_path_length,
         reachable_pair_fraction: summary.reachable_pair_fraction,
         global_efficiency: summary.global_efficiency,
         component_sizes: paths::component_sizes(matrix),
         communities: community::louvain(matrix),
         rich_club: rich_club::rich_club(matrix).into_boxed_slice(),
-    }
+    })
 }

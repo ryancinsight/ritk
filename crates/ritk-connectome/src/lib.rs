@@ -417,7 +417,7 @@ impl ConnectivityMatrix {
     /// [`measures::paths::mean_length_path_measures`] on a MeanLength graph.
     pub fn measures(&self) -> Result<GraphMeasures, ConnectomeError> {
         self.require_strength_weighting()?;
-        Ok(measures::compute(self))
+        measures::compute(self)
     }
 
     pub(crate) fn require_strength_weighting(&self) -> Result<(), ConnectomeError> {
