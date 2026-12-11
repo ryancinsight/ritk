@@ -727,7 +727,9 @@ mod tests {
 
         assert_eq!(output.data, vec![1.0, 5.0]);
         assert_eq!(output.shape, [1, 1, 2]);
-        assert_eq!(output.origin, [5.0, 7.0, 11.0]);
+        // Identity direction: origin moves to the first tile centroid,
+        // in_origin + spacing * (factor - 1) / 2 = 11 + 3 * 0.5.
+        assert_eq!(output.origin, [5.0, 7.0, 12.5]);
         assert_eq!(output.spacing, [1.0, 2.0, 6.0]);
     }
 
@@ -1706,7 +1708,7 @@ mod tests {
             .expect("volume remains loaded after tile-mean shrink");
         assert_eq!(volume.data.as_slice(), [1.0, 5.0]);
         assert_eq!(volume.shape, [1, 1, 2]);
-        assert_eq!(volume.origin, [5.0, 7.0, 11.0]);
+        assert_eq!(volume.origin, [5.0, 7.0, 12.5]);
         assert_eq!(volume.spacing, [1.0, 2.0, 6.0]);
         assert_eq!(app.status_message, "Filter applied.");
     }
