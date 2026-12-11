@@ -24,6 +24,7 @@
 ### Fixed
 
 - [patch] Open single-object multi-frame images (US and XA cine, multi-frame Secondary Capture, NM) at the Window Center/Width the object declares, and restore it on any acquired frame with Default file window (key 0) (#1361).
+- [patch] Until the window is adjusted, scrolling acquired slices follows the file window of the slice on screen. A drag or preset holds that window until Default file window (key 0) (#1372).
 
 - [patch] Keep all four anatomical edge labels on rotated single-row or single-column views.
 

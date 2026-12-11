@@ -206,6 +206,14 @@ impl SlabProjection {
         (0..height).flat_map(move |row| (0..width).map(move |column| (row, column)))
     }
 
+    fn source_voxel(self, row: usize, column: usize, source_index: usize) -> [usize; 3] {
+        match self.axis {
+            0 => [source_index, row, column],
+            1 => [row, source_index, column],
+            _ => [row, column, source_index],
+        }
+    }
+
     fn reduce_pixel(
         self,
         volume: &LoadedVolume,
@@ -213,28 +221,30 @@ impl SlabProjection {
         row: usize,
         column: usize,
     ) -> f32 {
-        let mut value = match statistic {
-            ProjectionStatistic::Maximum => f32::NEG_INFINITY,
-            ProjectionStatistic::Minimum => f32::INFINITY,
-            ProjectionStatistic::Average => 0.0,
-        };
+        use eunomia::FloatElement;
+        let mut population = ritk_statistics::population::IntensityPopulation::default();
         for source_index in self.start..=self.end {
-            let sample = match self.axis {
-                0 => volume.pixel_at(source_index, row, column),
-                1 => volume.pixel_at(row, source_index, column),
-                2 => volume.pixel_at(row, column, source_index),
-                _ => unreachable!("validated slab axis"),
-            };
-            value = match statistic {
-                ProjectionStatistic::Maximum => value.max(sample),
-                ProjectionStatistic::Minimum => value.min(sample),
-                ProjectionStatistic::Average => value + sample,
-            };
+            let voxel = self.source_voxel(row, column, source_index);
+            if volume.is_padding_at(voxel) {
+                continue;
+            }
+            let [depth_index, voxel_row, voxel_column] = voxel;
+            population.push(volume.pixel_at(depth_index, voxel_row, voxel_column));
         }
-        if statistic == ProjectionStatistic::Average {
-            value / self.sample_count() as f32
-        } else {
-            value
+        let Some(summary) = population.summary().filter(|summary| summary.count > 0) else {
+            // No measured sample remains. The output is padding, shown as background.
+            return f32::NAN;
+        };
+        match statistic {
+            ProjectionStatistic::Maximum => summary.max,
+            ProjectionStatistic::Minimum => summary.min,
+            ProjectionStatistic::Average => {
+                if summary.mean.is_finite() {
+                    f32::from_f64(summary.mean)
+                } else {
+                    f32::NAN
+                }
+            }
         }
     }
 }

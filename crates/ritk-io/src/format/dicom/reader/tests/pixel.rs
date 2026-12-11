@@ -205,7 +205,8 @@ fn test_read_slice_pixels_signed_short_roundtrip() {
     };
 
     let result = read_slice_pixels(&slice_meta, &ritk_dicom::ParseBudget::DEFAULT)
-        .expect("read_slice_pixels must succeed");
+        .expect("read_slice_pixels must succeed")
+        .pixels;
     assert_eq!(result.len(), 3, "pixel count must be 3");
     assert_eq!(result[0], -1000.0f32, "pixel[0] must be -1000.0");
     assert_eq!(result[1], 0.0f32, "pixel[1] must be 0.0");

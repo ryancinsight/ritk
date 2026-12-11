@@ -44,6 +44,7 @@ fn blob_volume(shape: [usize; 3], center: [f64; 3], radius: f64) -> LoadedVolume
         radionuclide_half_life_s: None,
         radiopharmaceutical_start_time: None,
         decay_correction: None,
+        padding: ritk_io::StoredPaddingMask::new(0),
     }
 }
 
@@ -89,6 +90,7 @@ fn clone_volume(volume: &LoadedVolume) -> LoadedVolume {
         radionuclide_half_life_s: volume.radionuclide_half_life_s,
         radiopharmaceutical_start_time: volume.radiopharmaceutical_start_time,
         decay_correction: volume.decay_correction,
+        padding: volume.padding.clone(),
     }
 }
 

@@ -64,6 +64,7 @@ fn compute_roi_dvh_uniform_dose_is_step_like() {
             spacing: [1.0, 1.0, 1.0],
         },
         10,
+        &ritk_io::StoredPaddingMask::new(0),
     )
     .expect("analytics");
 
@@ -94,6 +95,7 @@ fn compute_roi_dvh_missing_roi_returns_none() {
             spacing: [1.0, 1.0, 1.0],
         },
         10,
+        &ritk_io::StoredPaddingMask::new(0),
     );
     assert!(result.is_none());
 }
@@ -173,6 +175,7 @@ fn compute_roi_dvh_mask_follows_contour_voxel_centres() {
             spacing: [1.0, 1.0, 1.0],
         },
         10,
+        &ritk_io::StoredPaddingMask::new(0),
     )
     .expect("analytics");
     assert_eq!(analytics.voxel_count, 9);

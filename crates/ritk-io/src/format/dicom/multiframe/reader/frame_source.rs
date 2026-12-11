@@ -125,6 +125,7 @@ impl<'a> FrameSource<'a> {
         let frame = decode_frame_with::<NativeBackend>(
             obj,
             DecodeFrameRequest {
+                stored_padding: None,
                 frame_index: u32::try_from(frame_idx)
                     .context("DICOM multiframe frame index exceeds u32")?,
                 transfer_syntax: ts.clone(),

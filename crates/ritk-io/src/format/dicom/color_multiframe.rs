@@ -161,6 +161,7 @@ fn load_color_multiframe_flat_from_object(
         let mut frame = decode_frame_with::<NativeBackend>(
             obj,
             DecodeFrameRequest {
+                stored_padding: None,
                 frame_index: u32::try_from(frame_index)
                     .context("DICOM RGB multiframe frame index exceeds u32")?,
                 transfer_syntax: transfer_syntax.clone(),

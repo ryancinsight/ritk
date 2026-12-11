@@ -113,6 +113,10 @@ fn render_slab_projection_into(
         .ok_or_else(|| anyhow!("native projection byte count overflows usize"))?;
     scratch.rgba.resize(byte_len, 0);
     for (pixel, &value) in scratch.rgba.chunks_exact_mut(4).zip(&scratch.pixels) {
+        if !value.is_finite() {
+            pixel.copy_from_slice(&[0, 0, 0, 255]);
+            continue;
+        }
         pixel.copy_from_slice(&map_scalar_value(
             value,
             presentation,
@@ -151,6 +155,7 @@ mod tests {
             radionuclide_half_life_s: None,
             radiopharmaceutical_start_time: None,
             decay_correction: None,
+            padding: ritk_io::StoredPaddingMask::new(0),
         }
     }
 

@@ -100,6 +100,13 @@ impl SnapApp {
             .ok_or_else(|| anyhow::anyhow!("browser projection byte count overflows usize"))?;
         scratch.rgba.resize(byte_len, 0);
         for (index, &value) in projection_pixels.iter().enumerate() {
+            if !value.is_finite() {
+                let offset = index.checked_mul(4).ok_or_else(|| {
+                    anyhow::anyhow!("browser projection pixel offset overflows usize")
+                })?;
+                scratch.rgba[offset..offset + 4].copy_from_slice(&[0, 0, 0, 255]);
+                continue;
+            }
             let rgba = map_scalar_value(
                 value,
                 presentation,

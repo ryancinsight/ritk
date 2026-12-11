@@ -40,8 +40,6 @@
 //! area = (max_r − min_r + 1) · s_r × (max_c − min_c + 1) · s_c [mm²]
 //! ```
 
-use eunomia::FloatElement;
-
 #[cfg(any(target_arch = "wasm32", windows, test))]
 mod calibration;
 mod ellipse;
@@ -50,12 +48,14 @@ mod image;
 mod paths;
 mod patient_length;
 mod pixel_length;
+mod roi_intensity;
 
 #[cfg(any(target_arch = "wasm32", windows, test))]
 pub(crate) use calibration::ImageMeasurementScale;
 pub use error::MeasurementError;
 pub use patient_length::PatientLength;
 pub use pixel_length::PixelLength;
+pub use roi_intensity::RoiIntensity;
 
 // ── Completed annotations ─────────────────────────────────────────────────────
 
@@ -135,6 +135,8 @@ pub enum Annotation {
         max: f32,
         /// ROI area in mm².
         area_mm2: f32,
+        /// Stored padding samples inside the rectangle that were not measured.
+        excluded: usize,
     },
 
     /// Ellipse ROI with intensity statistics computed over pixels whose centres
@@ -173,6 +175,8 @@ pub enum Annotation {
         max: f32,
         /// Physical area of the ellipse in mm².
         area_mm2: f32,
+        /// Stored padding samples inside the ellipse that were not measured.
+        excluded: usize,
     },
 
     /// Distance and acute angle of a segment from its nearer image axis.
@@ -319,44 +323,31 @@ impl Annotation {
         height: usize,
         spacing: [f32; 2],
     ) -> (f32, f32, f32, f32, f32) {
-        // Clip the drawn edge-coordinate box to the image extent.
-        let clip = |a: f32, b: f32, extent: usize| {
-            let extent = extent as f32;
-            (a.min(b).clamp(0.0, extent), a.max(b).clamp(0.0, extent))
-        };
-        let (r0, r1) = clip(p1[0], p2[0], height);
-        let (c0, c1) = clip(p1[1], p2[1], width);
-        if !(r0.is_finite() && r1.is_finite() && c0.is_finite() && c1.is_finite()) {
-            return (0.0, 0.0, 0.0, 0.0, 0.0);
-        }
+        let stats =
+            roi_intensity::rect_population(p1, p2, pixels, width, height, spacing, |_| false);
+        (
+            stats.mean,
+            stats.standard_deviation,
+            stats.min,
+            stats.max,
+            stats.area_mm2,
+        )
+    }
 
-        // Pixels whose span [i, i + 1) overlaps the drawn box: ⌊lo⌋..⌈hi⌉.
-        let r_range = (r0.floor() as usize)..(r1.ceil() as usize);
-        let c_range = (c0.floor() as usize)..(c1.ceil() as usize);
-
-        // Collect valid sample values.
-        let mut population = ritk_statistics::population::IntensityPopulation::default();
-        for r in r_range {
-            for c in c_range.clone() {
-                let idx = r * width + c;
-                if idx < pixels.len() {
-                    population.push(pixels[idx]);
-                }
-            }
-        }
-
-        let Some(summary) = population.summary() else {
-            return (0.0, 0.0, 0.0, 0.0, 0.0);
-        };
-        let mean = f32::from_f64(summary.mean);
-        let std_dev = f32::from_f64(summary.standard_deviation);
-        let min = summary.min;
-        let max = summary.max;
-
-        // Physical area of the drawn (clipped) box.
-        let area_mm2 = (r1 - r0) * spacing[0] * (c1 - c0) * spacing[1];
-
-        (mean, std_dev, min, max, area_mm2)
+    /// Rectangle statistics that refuse stored padding samples.
+    ///
+    /// `is_padding` is indexed like `pixels`. Refused samples stay out of the
+    /// mean, standard deviation, minimum, and maximum, and increment `excluded`.
+    pub fn compute_roi_rect_population(
+        p1: [f32; 2],
+        p2: [f32; 2],
+        pixels: &[f32],
+        width: usize,
+        height: usize,
+        spacing: [f32; 2],
+        is_padding: impl Fn(usize) -> bool,
+    ) -> RoiIntensity {
+        roi_intensity::rect_population(p1, p2, pixels, width, height, spacing, is_padding)
     }
 
     /// Compute rectangle statistics after validating physical spacing and the
@@ -422,50 +413,29 @@ impl Annotation {
         height: usize,
         spacing: [f32; 2],
     ) -> ([f32; 2], [f32; 2], f32, f32, f32, f32, f32) {
-        let cy = (p1[0] + p2[0]) * 0.5;
-        let cx = (p1[1] + p2[1]) * 0.5;
-        let a = (p2[0] - p1[0]).abs() * 0.5; // row semi-axis
-        let b = (p2[1] - p1[1]).abs() * 0.5; // col semi-axis
-        let center = [cy, cx];
-        let radii = [a, b];
+        let (center, radii, stats) =
+            roi_intensity::ellipse_population(p1, p2, pixels, width, height, spacing, |_| false);
+        (
+            center,
+            radii,
+            stats.mean,
+            stats.standard_deviation,
+            stats.min,
+            stats.max,
+            stats.area_mm2,
+        )
+    }
 
-        // Degenerate ellipse: one or both semi-axes are zero.
-        if a < f32::EPSILON || b < f32::EPSILON {
-            return (center, radii, 0.0, 0.0, 0.0, 0.0, 0.0);
-        }
-
-        // Scan the bounding box and apply the ellipse membership test.
-        let r_min = ((cy - a).floor().max(0.0) as usize).min(height.saturating_sub(1));
-        let r_max = ((cy + a).ceil().max(0.0) as usize).min(height.saturating_sub(1));
-        let c_min = ((cx - b).floor().max(0.0) as usize).min(width.saturating_sub(1));
-        let c_max = ((cx + b).ceil().max(0.0) as usize).min(width.saturating_sub(1));
-
-        let mut population = ritk_statistics::population::IntensityPopulation::default();
-        for r in r_min..=r_max {
-            let dr = (r as f32 + 0.5 - cy) / a;
-            for c in c_min..=c_max {
-                let dc = (c as f32 + 0.5 - cx) / b;
-                // Membership: (dr)² + (dc)² ≤ 1
-                if dr * dr + dc * dc <= 1.0 {
-                    let idx = r * width + c;
-                    if idx < pixels.len() {
-                        population.push(pixels[idx]);
-                    }
-                }
-            }
-        }
-
-        let Some(summary) = population.summary() else {
-            return (center, radii, 0.0, 0.0, 0.0, 0.0, 0.0);
-        };
-        let mean = f32::from_f64(summary.mean);
-        let std_dev = f32::from_f64(summary.standard_deviation);
-        let min = summary.min;
-        let max = summary.max;
-
-        // Physical area of the ellipse: π × a × dr × b × dc
-        let area_mm2 = std::f32::consts::PI * a * spacing[0] * b * spacing[1];
-
-        (center, radii, mean, std_dev, min, max, area_mm2)
+    /// Ellipse statistics that refuse stored padding samples.
+    pub fn compute_roi_ellipse_population(
+        p1: [f32; 2],
+        p2: [f32; 2],
+        pixels: &[f32],
+        width: usize,
+        height: usize,
+        spacing: [f32; 2],
+        is_padding: impl Fn(usize) -> bool,
+    ) -> ([f32; 2], [f32; 2], RoiIntensity) {
+        roi_intensity::ellipse_population(p1, p2, pixels, width, height, spacing, is_padding)
     }
 }

@@ -3,6 +3,20 @@
 use super::SnapApp;
 use crate::ui::window_presets::WindowPreset;
 
+/// Who last chose the active window.
+///
+/// [`WindowSource::FileFollow`] re-reads the displayed acquired plane's file
+/// window on every axis-0 slice change. A manual adjustment switches to
+/// [`WindowSource::User`] and holds that window until the file window is restored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum WindowSource {
+    /// Follow the file window of the acquired plane on screen.
+    #[default]
+    FileFollow,
+    /// Keep the window the user chose.
+    User,
+}
+
 /// Failure to save or apply a numbered custom window/level preset.
 ///
 /// Windows-only: custom presets live in native Display-menu state, which is
@@ -28,21 +42,59 @@ pub(crate) enum CustomPresetError {
 }
 
 impl SnapApp {
-    /// Restore the active acquired image's file window; leave the window
-    /// alone when no source instance owns the currently displayed plane.
+    /// Record a window the user chose. Later slice changes leave it in place.
+    pub(crate) fn assign_user_window(&mut self, center: f32, width: f32) -> bool {
+        self.window_source = WindowSource::User;
+        self.write_window(center, width)
+    }
+
+    /// Apply the current acquired plane's file window while the user has not
+    /// chosen one. A plane with no qualified file window leaves the window as it is.
+    pub(crate) fn apply_followed_file_window(&mut self) {
+        if self.window_source != WindowSource::FileFollow {
+            return;
+        }
+        let Some(volume) = self.loaded.as_ref() else {
+            return;
+        };
+        let Some(window) = crate::render::grayscale::file_window_for_plane(
+            volume,
+            0,
+            self.viewer_state.slice_index,
+        ) else {
+            return;
+        };
+        let _ = self.write_window(window.center, window.width);
+    }
+
+    fn write_window(&mut self, center: f32, width: f32) -> bool {
+        if self.viewer_state.window_center == Some(center)
+            && self.viewer_state.window_width == Some(width)
+        {
+            return false;
+        }
+        self.viewer_state.window_center = Some(center);
+        self.viewer_state.window_width = Some(width);
+        self.bump_visual_revision();
+        true
+    }
+
+    /// Restore the active acquired image's file window and resume following it.
+    ///
+    /// Leave the window and its source alone when no source instance owns the
+    /// currently displayed plane.
     #[cfg(any(windows, target_arch = "wasm32", feature = "eframe-shell", test))]
     pub(crate) fn reset_file_window(&mut self) -> bool {
         let (index, _) = self.axis_slice_info(self.axis);
         let requested = self.loaded.as_ref().and_then(|volume| {
             crate::render::grayscale::file_window_for_plane(volume, self.axis, index)
         });
-        let Some((center, width)) = requested else {
+        let Some(window) = requested else {
             return false;
         };
-        if self.browser_window_level_values() != (center, width) {
-            self.viewer_state.window_center = Some(center);
-            self.viewer_state.window_width = Some(width);
-            self.bump_visual_revision();
+        self.window_source = WindowSource::FileFollow;
+        if self.browser_window_level_values() != (window.center, window.width) {
+            let _ = self.write_window(window.center, window.width);
         }
         true
     }
@@ -55,6 +107,7 @@ impl SnapApp {
     /// calibration first (#1255).
     pub(crate) fn apply_preset(&mut self, preset: WindowPreset) {
         let preset = self.preset_in_stored_units(preset);
+        self.window_source = WindowSource::User;
         self.viewer_state.window_center = Some(preset.center as f32);
         self.viewer_state.window_width = Some(preset.width as f32);
         self.bump_visual_revision();
@@ -81,14 +134,7 @@ impl SnapApp {
             .copied()
             .ok_or(CustomPresetError::IndexOutOfRange { index })?;
         let (center, width) = slot.ok_or(CustomPresetError::SlotEmpty { index })?;
-        let current = self.browser_window_level_values();
-        if current == (center, width) {
-            return Ok(false);
-        }
-        self.viewer_state.window_center = Some(center);
-        self.viewer_state.window_width = Some(width);
-        self.bump_visual_revision();
-        Ok(true)
+        Ok(self.assign_user_window(center, width))
     }
 
     /// Saves the current window into one custom slot and returns that slot.

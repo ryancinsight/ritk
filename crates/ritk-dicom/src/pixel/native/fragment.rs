@@ -42,7 +42,8 @@ impl NativeScalarPixels {
         syntax: &TransferSyntaxKind,
         layout: PixelLayout,
         high_bit: Option<u16>,
-    ) -> Result<Vec<f32>> {
+        padding: Option<std::ops::RangeInclusive<i64>>,
+    ) -> Result<(Vec<f32>, ritk_codecs::pixel_layout::StoredPaddingMask)> {
         ensure!(
             layout.bits_stored > 0 && layout.bits_stored <= layout.bits_allocated,
             "invalid stored pixel precision"
@@ -50,7 +51,9 @@ impl NativeScalarPixels {
         let count = layout.samples_per_frame()?;
         let raw = plain(fragment, syntax, frame_bytes(count, layout.bits_allocated)?)?;
         if matches!(layout.bits_allocated, 8 | 16 | 24 | 32) {
-            return ritk_codecs::pixel_layout::decode_native_pixel_bytes_at(&raw, layout, high_bit);
+            return ritk_codecs::pixel_layout::decode_native_pixel_bytes_with_padding(
+                &raw, layout, high_bit, padding,
+            );
         }
         let values = Self {
             data: Bytes::from(raw.into_owned()),
@@ -65,7 +68,11 @@ impl NativeScalarPixels {
             rescale: [1., 0.],
             frame_rescale: Vec::new(),
         };
-        values.decode(0, 1, layout)
+        let pixels = values.decode(0, 1, layout)?;
+        Ok((
+            pixels,
+            ritk_codecs::pixel_layout::StoredPaddingMask::new(count),
+        ))
     }
 }
 

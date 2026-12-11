@@ -305,6 +305,7 @@ impl Pane<'_> {
                 mean,
                 std_dev,
                 area_mm2,
+                excluded,
                 ..
             } => {
                 let a = image_point(*top_left);
@@ -314,7 +315,11 @@ impl Pane<'_> {
                     self.line(overlay, pair[0], pair[1], ROI_COLOR)?;
                 }
                 self.line(overlay, corners[3], corners[0], ROI_COLOR)?;
-                self.label(labels, b, image_scale.roi_label(*mean, *std_dev, *area_mm2))?;
+                self.label(
+                    labels,
+                    b,
+                    image_scale.roi_label(*mean, *std_dev, *area_mm2, *excluded),
+                )?;
             }
             Annotation::RoiEllipse {
                 center,
@@ -322,6 +327,7 @@ impl Pane<'_> {
                 mean,
                 std_dev,
                 area_mm2,
+                excluded,
                 ..
             } => {
                 let mut previous = None;
@@ -340,7 +346,7 @@ impl Pane<'_> {
                 self.label(
                     labels,
                     image_point(*center),
-                    image_scale.roi_label(*mean, *std_dev, *area_mm2),
+                    image_scale.roi_label(*mean, *std_dev, *area_mm2, *excluded),
                 )?;
             }
             Annotation::HuPoint { pos, value, .. } => {

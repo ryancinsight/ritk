@@ -13,6 +13,7 @@ pub mod mif;
 pub mod minc;
 pub mod nifti;
 pub mod nrrd;
+pub mod overlay;
 pub mod png;
 pub mod tiff;
 pub mod vtk;

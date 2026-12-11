@@ -102,6 +102,7 @@ fn make_uniform_volume(depth: usize, rows: usize, cols: usize, value: f32) -> Lo
         radionuclide_half_life_s: None,
         radiopharmaceutical_start_time: None,
         decay_correction: None,
+        padding: ritk_io::StoredPaddingMask::new(0),
     }
 }
 
@@ -138,6 +139,7 @@ fn make_test_volume(depth: usize, rows: usize, cols: usize) -> LoadedVolume {
         radionuclide_half_life_s: None,
         radiopharmaceutical_start_time: None,
         decay_correction: None,
+        padding: ritk_io::StoredPaddingMask::new(0),
     }
 }
 
@@ -228,6 +230,7 @@ fn gpu_mip_cache_invalidated_on_volume_change() {
             radionuclide_half_life_s: None,
             radiopharmaceutical_start_time: None,
             decay_correction: None,
+            padding: ritk_io::StoredPaddingMask::new(0),
         }
     };
 

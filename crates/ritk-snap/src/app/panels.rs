@@ -82,6 +82,8 @@ impl SnapApp {
             self.load_volume(volume, "Restored session acquisition".to_owned());
         }
         self.viewer_state = snapshot.viewer_state;
+        // A restored presentation is a chosen window. Keep it until key 0.
+        self.window_source = super::window_level::WindowSource::User;
         self.colormap = snapshot.colormap;
         self.axis = snapshot.axis.min(2);
         self.active_tool = snapshot.active_tool;

@@ -32,7 +32,43 @@ fn scalar_volume(shape: [usize; 3]) -> LoadedVolume {
         radionuclide_half_life_s: None,
         radiopharmaceutical_start_time: None,
         decay_correction: None,
+        padding: ritk_io::StoredPaddingMask::new(0),
     }
+}
+
+#[test]
+fn padded_corner_is_left_out_of_minip_mip_and_average() {
+    let mut volume = scalar_volume([3, 1, 2]);
+    let voxels = Arc::make_mut(&mut volume.data);
+    // Column 0: plane 0 is padding, planes 1 and 2 are tissue.
+    voxels[0] = -3024.0;
+    voxels[2] = 10.0;
+    voxels[4] = 30.0;
+    // Column 1 is padding in every plane.
+    voxels[1] = -3024.0;
+    voxels[3] = -3024.0;
+    voxels[5] = -3024.0;
+    let mut mask = ritk_io::StoredPaddingMask::new(6);
+    for index in [0, 1, 3, 5] {
+        mask.try_mark(index).expect("mark padding");
+    }
+    volume.padding = mask;
+    let slab = SlabProjection::try_new(&volume, 0, 1, 1).expect("three-plane slab");
+    let minimum = slab
+        .compute(&volume, ProjectionStatistic::Minimum)
+        .expect("minip");
+    let maximum = slab
+        .compute(&volume, ProjectionStatistic::Maximum)
+        .expect("mip");
+    let average = slab
+        .compute(&volume, ProjectionStatistic::Average)
+        .expect("average");
+    assert_eq!(minimum.pixels()[0], 10.0);
+    assert_eq!(maximum.pixels()[0], 30.0);
+    assert_eq!(average.pixels()[0], 20.0);
+    assert!(minimum.pixels()[1].is_nan());
+    assert!(maximum.pixels()[1].is_nan());
+    assert!(average.pixels()[1].is_nan());
 }
 
 #[test]

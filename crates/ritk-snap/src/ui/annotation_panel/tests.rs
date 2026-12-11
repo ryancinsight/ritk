@@ -118,6 +118,7 @@ fn csv_roi_rect_row_analytical() {
         min: 80.0,
         max: 120.0,
         area_mm2: 50.0,
+        excluded: 0,
     };
     let csv = csv_for(std::slice::from_ref(&ann));
     let data_row = csv.lines().nth(1).expect("data row must exist");
@@ -140,6 +141,7 @@ fn csv_roi_ellipse_row_analytical() {
         min: 60.0,
         max: 100.0,
         area_mm2: 25.0,
+        excluded: 0,
     };
     let csv = csv_for(std::slice::from_ref(&ann));
     let data_row = csv.lines().nth(1).expect("data row must exist");
