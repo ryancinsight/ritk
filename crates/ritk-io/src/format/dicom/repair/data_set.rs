@@ -3,7 +3,7 @@
 #[cfg(test)]
 mod tests;
 
-use super::value;
+use super::{value, RepairLocation, RepairSequenceItem};
 use crate::format::dicom::identity::uid_is_valid;
 use ritk_dicom::dataset::Dataset;
 use ritk_dicom::dataset::Value;
@@ -68,18 +68,19 @@ pub enum RepairError {
 type Repair = fn(&str) -> Option<String>;
 type Validate = fn(&str) -> bool;
 type Count = fn(&mut RepairValueReport) -> (&mut usize, &mut usize);
+type Rule = (char, Repair, Validate, Count);
 
 /// Examine a borrowed value before allocating; keep unknown values intact.
 /// Build a replacement joined string only on the first actual rewrite.
 fn rewrite(
     stored: &mut PrimitiveValue,
-    padding: char,
-    repair: Repair,
-    valid: Validate,
+    rule: Rule,
     report: &mut RepairValueReport,
-    count: Count,
+    location: RepairLocation<'_>,
+    emit: &mut impl FnMut(RepairLocation<'_>),
 ) {
-    let mut spelled = |raw: &str| {
+    let (padding, repair, valid, count) = rule;
+    let mut spelled = |index: usize, raw: &str| {
         let value = raw.trim_end_matches(padding);
         if value.is_empty() || valid(value) {
             return None;
@@ -92,6 +93,10 @@ fn rewrite(
             }
             None => {
                 *unresolved += 1;
+                emit(RepairLocation {
+                    component_index: Some(index),
+                    ..location
+                });
                 None
             }
         }
@@ -100,8 +105,8 @@ fn rewrite(
         PrimitiveValue::Str(text) => {
             let mut output: Option<String> = None;
             let mut offset = 0;
-            for raw in text.split('\\') {
-                if let Some(repaired) = spelled(raw) {
+            for (index, raw) in text.split('\\').enumerate() {
+                if let Some(repaired) = spelled(index, raw) {
                     output
                         .get_or_insert_with(|| text[..offset].to_owned())
                         .push_str(&repaired);
@@ -121,14 +126,17 @@ fn rewrite(
             }
         }
         PrimitiveValue::Strs(values) => {
-            for raw in values.iter_mut() {
-                if let Some(repaired) = spelled(raw) {
+            for (index, raw) in values.iter_mut().enumerate() {
+                if let Some(repaired) = spelled(index, raw) {
                     *raw = repaired;
                 }
             }
         }
         PrimitiveValue::Empty => {}
-        _ => report.unresolved.nontext_elements += 1,
+        _ => {
+            report.unresolved.nontext_elements += 1;
+            emit(location);
+        }
     }
 }
 
@@ -149,9 +157,16 @@ fn check_depth(root: &Dataset) -> Result<(), RepairError> {
     Ok(())
 }
 
-fn apply(dataset: &mut Dataset, report: &mut RepairValueReport) {
+fn apply(
+    dataset: &mut Dataset,
+    report: &mut RepairValueReport,
+    sequence_items: &mut Vec<RepairSequenceItem>,
+    emit: &mut impl FnMut(RepairLocation<'_>),
+) {
     for element in dataset.iter_mut() {
-        let (padding, repair, valid, count): (char, Repair, Validate, Count) = match element.vr() {
+        let tag = element.tag();
+        let vr = element.vr();
+        let rule: Rule = match vr {
             VR::DA => (' ', value::date, value::date_is_valid, |r| {
                 (&mut r.rewritten.dates, &mut r.unresolved.dates)
             }),
@@ -163,17 +178,29 @@ fn apply(dataset: &mut Dataset, report: &mut RepairValueReport) {
             }),
             _ => {
                 if let Value::Sequence(sequence) = element.value_mut() {
-                    for item in sequence.items_mut() {
-                        apply(item, report);
+                    for (item_index, item) in sequence.items_mut().iter_mut().enumerate() {
+                        sequence_items.push(RepairSequenceItem {
+                            sequence_tag: tag,
+                            item_index,
+                        });
+                        apply(item, report, sequence_items, emit);
+                        sequence_items.pop();
                     }
                 }
                 continue;
             }
         };
+        let location = RepairLocation {
+            sequence_items,
+            tag,
+            vr,
+            component_index: None,
+        };
         if let Value::Primitive(stored) = element.value_mut() {
-            rewrite(stored, padding, repair, valid, report, count);
+            rewrite(stored, rule, report, location, emit);
         } else {
             report.unresolved.nontext_elements += 1;
+            emit(location);
         }
     }
 }
@@ -221,8 +248,24 @@ pub fn repair_values(object: &mut Dataset) -> Result<RepairSummary, RepairError>
 /// # Errors
 /// Returns the same transactional nesting error as [`repair_values`].
 pub fn repair_values_with_report(object: &mut Dataset) -> Result<RepairValueReport, RepairError> {
+    repair_values_with_locations(object, |_| {})
+}
+
+/// Repair lossless spellings and visit every retained unresolved value.
+///
+/// The visitor borrows the nested sequence path; only the active path needs
+/// storage. Indices are zero-based, including empty joined components.
+/// No original value text is passed to the visitor. The depth preflight
+/// completes before any mutation or notification.
+///
+/// # Errors
+/// Returns the same transactional nesting error as [`repair_values`].
+pub fn repair_values_with_locations(
+    object: &mut Dataset,
+    mut emit: impl FnMut(RepairLocation<'_>),
+) -> Result<RepairValueReport, RepairError> {
     check_depth(object)?;
     let mut report = RepairValueReport::default();
-    apply(object, &mut report);
+    apply(object, &mut report, &mut Vec::new(), &mut emit);
     Ok(report)
 }

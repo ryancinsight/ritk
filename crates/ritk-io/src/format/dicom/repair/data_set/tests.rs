@@ -222,3 +222,53 @@ fn unresolved_values_are_counted_without_changing_them_or_blank_components() -> 
     assert_eq!(rendered(&object), before);
     Ok(())
 }
+
+#[test]
+fn unresolved_locations_identify_nested_items_and_joined_components() -> TestResult {
+    use super::super::{repair_values_with_locations, RepairSequenceItem};
+
+    let mut object = Dataset::new();
+    object.put(text(STUDY_TIME, VR::TM, "102030\\ \\1020.5\\1:2:3\\246000"));
+    let mut first = Dataset::new();
+    first.put(text(STUDY_TIME, VR::TM, "102030"));
+    let mut second = Dataset::new();
+    second.put(DataElement::new(
+        STUDY_TIME,
+        VR::TM,
+        PrimitiveValue::from(102030_u32),
+    ));
+    second.put(text(STUDY_DATE, VR::DA, "19940230"));
+    object.put(DataElement::new(
+        REFERENCED_SERIES,
+        VR::SQ,
+        Sequence::from(vec![first, second]),
+    ));
+    let mut locations = Vec::new();
+    let report = repair_values_with_locations(&mut object, |location| {
+        locations.push((
+            location.sequence_items.to_vec(),
+            location.tag,
+            location.vr,
+            location.component_index,
+        ));
+    })?;
+
+    assert_eq!(report.rewritten.times, 1);
+    assert_eq!(report.unresolved.times, 2);
+    assert_eq!(report.unresolved.dates, 1);
+    assert_eq!(report.unresolved.nontext_elements, 1);
+    let nested = vec![RepairSequenceItem {
+        sequence_tag: REFERENCED_SERIES,
+        item_index: 1,
+    }];
+    assert_eq!(locations.len(), 4);
+    assert!(locations.contains(&(Vec::new(), STUDY_TIME, VR::TM, Some(2))));
+    assert!(locations.contains(&(Vec::new(), STUDY_TIME, VR::TM, Some(4))));
+    assert!(locations.contains(&(nested.clone(), STUDY_DATE, VR::DA, Some(0))));
+    assert!(locations.contains(&(nested, STUDY_TIME, VR::TM, None)));
+    assert_eq!(
+        stored(&object, STUDY_TIME)?,
+        ["102030\\ \\1020.5\\010203\\246000"]
+    );
+    Ok(())
+}

@@ -11,11 +11,14 @@
 //! and are not read.
 
 mod data_set;
+mod location;
 mod study;
 mod value;
 
 pub use data_set::{
-    repair_values, repair_values_with_report, RepairError, RepairSummary, RepairValueReport,
+    repair_values, repair_values_with_locations, repair_values_with_report, RepairError,
+    RepairSummary, RepairValueReport,
     UnresolvedRepairCounts,
 };
+pub use location::{RepairLocation, RepairSequenceItem};
 pub use study::{repair_dicom_study, StudyRepairError, StudyRepairReport};
