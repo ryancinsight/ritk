@@ -198,6 +198,65 @@ fn catalog_splits_echo_phase_and_acquisition_stacks_before_spacing() -> Result<(
 }
 
 #[test]
+fn catalog_splits_diffusion_b_value_and_direction_before_spacing() -> Result<()> {
+    use super::fixtures::{image_instance_with_diffusion, DiffusionStack};
+    let root = tempfile::tempdir()?;
+    for (index, (b_value, direction)) in [
+        (0.0, [1.0, 0.0, 0.0]),
+        (1000.0, [1.0, 0.0, 0.0]),
+        (1000.0, [0.0, 1.0, 0.0]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for plane in 1..=3_u16 {
+            let id = u16::try_from(index).expect("stack index") * 3 + plane;
+            let bytes = image_instance_with_diffusion(
+                Some(SERIES),
+                id,
+                u16::try_from(index).expect("pixel") + 1,
+                "1.2.840.10008.5.1.4.1.1.4",
+                "MR",
+                [10, 20, plane * 5],
+                None,
+                Some(DiffusionStack { b_value, direction }),
+            );
+            std::fs::write(root.path().join(format!("IM{id}")), bytes)?;
+        }
+    }
+    let catalog = DicomStudyCatalog::scan(root.path())?;
+    assert_eq!(catalog.series().len(), 3);
+    let mut labels = catalog
+        .series()
+        .iter()
+        .map(|series| {
+            series
+                .stack_qualifier()
+                .expect("diffusion stack")
+                .to_owned()
+        })
+        .collect::<Vec<_>>();
+    labels.sort();
+    assert_eq!(
+        labels,
+        [
+            "b 0 · direction 1,0,0".to_owned(),
+            "b 1000 · direction 0,1,0".to_owned(),
+            "b 1000 · direction 1,0,0".to_owned(),
+        ]
+    );
+    for series in catalog.series() {
+        let decoded = decode_dicom_series(
+            scan_dicom_files(&series.file_paths)?,
+            &DicomReadBudget::DEFAULT,
+        )?;
+        assert_eq!(decoded.shape, [3, 2, 2]);
+        assert_eq!(decoded.spacing.to_array()[0], 5.0);
+    }
+    Ok(())
+}
+
+#[test]
 fn identical_stack_keys_still_reject_coincident_planes() -> Result<()> {
     let root = tempfile::tempdir()?;
     let tag = DicomTag::new(0x0018, 0x0086);

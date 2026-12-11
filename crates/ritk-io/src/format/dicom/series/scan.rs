@@ -106,6 +106,8 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
                     stack::ECHO_NUMBERS,
                     stack::TEMPORAL_POSITION_IDENTIFIER,
                     stack::ACQUISITION_NUMBER,
+                    stack::DIFFUSION_B_VALUE,
+                    stack::DIFFUSION_GRADIENT_ORIENTATION,
                 ],
             )
             .context("failed to parse discovered DICOM member")?;
@@ -128,11 +130,16 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
             let temporal = text.default_text(stack::TEMPORAL_POSITION_IDENTIFIER)?;
             let acquisition = text.default_text(stack::ACQUISITION_NUMBER)?;
             let series_number = text.default_text(stack::SERIES_NUMBER)?;
-            let stack_key =
-                acquisition_stack_key(echo.as_deref(), temporal.as_deref(), acquisition.as_deref())
-                    .with_context(|| {
-                        format!("invalid acquisition stack key in {}", file_path.display())
-                    })?;
+            let b_value = attributes.primitive(stack::DIFFUSION_B_VALUE)?;
+            let direction = attributes.primitive(stack::DIFFUSION_GRADIENT_ORIENTATION)?;
+            let stack_key = acquisition_stack_key(
+                echo.as_deref(),
+                temporal.as_deref(),
+                acquisition.as_deref(),
+                b_value,
+                direction,
+            )
+            .with_context(|| format!("invalid acquisition stack key in {}", file_path.display()))?;
             let series_number = parse_series_number(series_number.as_deref())
                 .with_context(|| format!("invalid SeriesNumber in {}", file_path.display()))?;
 
