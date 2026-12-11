@@ -111,11 +111,13 @@ corner text. **View → Toggle anonymized overlay** hides the identity text in
 those corners without changing the DICOM files. To write a separate
 de-identified copy, follow the [Strict export steps](#export-and-verify-a-strict-dicom-copy).
 **File → Repair Study Copy...** is a separate Windows action that corrects
-metadata and can recover bare uncompressed DICOM datasets. If a study cannot
-be opened because its Part 10 header is absent, use this action with no study
-open, select the source folder and an empty output folder, then open the
-repaired copy. Originals remain unchanged; missing identities and ambiguous
-encodings are reported rather than guessed.
+metadata and can recover bare uncompressed DICOM datasets. Normal study import
+can also view such datasets when encoding is unambiguous and SOP identities
+are valid. The viewer identifies reconstructed file metadata and restored
+missing preambles without changing the source. For a separate repaired copy or repairable invalid identities,
+use the repair action with no study open, select the source folder and an empty
+output folder, then open the copy. Missing identities and ambiguous encodings
+are reported rather than guessed.
 
 ## Compare series
 

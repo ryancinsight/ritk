@@ -92,7 +92,7 @@ impl NativeViewerSession {
             (name, bytes)
         });
         self.open_catalog(SeriesBrowser::from_scans(
-            ritk_io::scan_dicom_part10_catalog_owned(files)?,
+            ritk_io::scan_dicom_import_catalog_owned(files)?,
         )?)
     }
 }

@@ -103,6 +103,33 @@ jobs:
               throw "Native repair regression did not execute and pass: $test"
             }
           }
+      - name: Test ordinary DICOM import across native and framed inputs
+        shell: pwsh
+        run: |
+          $result = & cargo test --locked --release -p ritk-snap --lib native_import::
+          $status = $LASTEXITCODE
+          $result | Write-Output
+          if ($status -ne 0) { exit $status }
+          foreach ($test in @(
+            'native_import_preserves_geometry_and_source_framing_in_every_host',
+            'native_import_keeps_all_scalar_and_rgb_multiframe_samples',
+            'native_import_does_not_retry_a_corrupt_part10_or_exceed_the_retained_budget',
+            'native_import_catalog_accepts_mixed_framing_and_ignores_only_sidecars'
+          )) {
+            if (-not ($result -match ($test + ' \.\.\. ok
+        run: cargo test --locked --release -p ritk-snap --lib registration
+      - name: Build AsterSlice
+        run: cargo build --locked --release -p ritk-snap --bin asterslice
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: AsterSlice-Windows-x64
+          path: target/release/asterslice.exe
+          if-no-files-found: error
+          retention-days: 14
+))) {
+              throw "Native import regression did not execute and pass: $test"
+            }
+          }
       - name: Test the Tools menu and CT/MR registration
         run: cargo test --locked --release -p ritk-snap --lib registration
       - name: Build AsterSlice

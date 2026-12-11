@@ -94,7 +94,7 @@ pub(crate) fn load_volume_from_dicom_instance(path: &Path) -> Result<LoadedVolum
 
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn load_volume_from_preview_bytes(name: &str, bytes: &[u8]) -> Result<LoadedVolume> {
-    load_preview(|budget| ritk_io::scan_dicom_part10_bytes_with_budget(&[(name, bytes)], budget))
+    load_preview(|budget| ritk_io::scan_dicom_import_bytes_with_budget(&[(name, bytes)], budget))
 }
 
 #[cfg(any(windows, target_arch = "wasm32"))]

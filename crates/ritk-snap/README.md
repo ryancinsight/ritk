@@ -251,7 +251,12 @@ Unrecognized sidecars and DICOMDIR indexes are counted and left out; an
 unrecoverable intended instance or malformed framed file stops the export and
 rolls back its written files. The status line reports reconstructed headers,
 rewrites and unresolved values. Open the repaired folder to view its images.
-Ordinary import and anonymization do not automatically invoke recovery.
+Ordinary image import also supports recoverable native datasets with existing
+valid SOP identities, without writing a copy. The viewer identifies reconstructed
+file metadata or a restored missing preamble; the encoded dataset remains
+unchanged. Invalid identities still
+require explicit repair. Native-file anonymization retains its strict Part 10
+input policy.
 
 On any native platform, the same recovery provider is available through
 `cargo run --locked --release -p ritk-io --example repair_dicom_study --
