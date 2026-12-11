@@ -23,5 +23,6 @@ pub use data_set::{
 pub use location::{RepairLocation, RepairSequenceItem};
 pub use native::{recover_native_dataset, NativeDatasetRecovery, NativeRecoveryError};
 pub use study::{
-    repair_dicom_study, repair_dicom_study_with_locations, StudyRepairError, StudyRepairReport,
+    repair_dicom_study, repair_dicom_study_with_input, repair_dicom_study_with_locations,
+    StudyRepairError, StudyRepairInput, StudyRepairReport,
 };

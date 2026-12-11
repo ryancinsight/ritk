@@ -48,6 +48,18 @@ impl DicomFile {
         crate::backend::parse_budget::materialize(input, budget)
     }
 
+    /// Restore the mandatory Part 10 preamble when absent.
+    ///
+    /// Preserves an existing preamble, including application-specific content.
+    /// The zero-filled replacement follows PS3.10 Section 7.1.
+    pub fn restore_part10_preamble(&mut self) -> bool {
+        if self.preamble.is_some() {
+            return false;
+        }
+        self.preamble = Some(Box::new([0; 128]));
+        true
+    }
+
     pub const fn meta(&self) -> &FileMeta {
         &self.meta
     }

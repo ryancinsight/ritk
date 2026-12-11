@@ -419,3 +419,59 @@ fn repaired_clock_files_preserve_source_bytes_geometry_and_pixels() -> TestResul
     );
     Ok(())
 }
+
+mod native;
+
+#[test]
+fn repair_restores_missing_preamble_and_discards_retired_group_lengths() -> TestResult {
+    let root = tempfile::tempdir()?;
+    let source = root.path().join("legacy.dcm");
+    let output = root.path().join("copy");
+    let group_length = DicomTag::new(0x0008, 0x0000);
+    let nested_length = DicomTag::new(0x0011, 0x0000);
+    let seq_tag = DicomTag::new(0x0008, 0x1115);
+    let mut object = Dataset::new();
+    object.put_value(SOP_CLASS_UID, VR::UI, CT_IMAGE_STORAGE);
+    object.put_value(SOP_INSTANCE_UID, VR::UI, "2.25.777");
+    object.put_value(STUDY_DATE, VR::DA, "1994.07.21");
+    object.put_value(group_length, VR::UL, 0_u32);
+    let mut nested = Dataset::new();
+    nested.put_value(nested_length, VR::UL, 0_u32);
+    nested.put_value(STUDY_TIME, VR::TM, "102030");
+    object.put(DataElement::new(
+        seq_tag,
+        VR::SQ,
+        ritk_dicom::dataset::Sequence::from(vec![nested]),
+    ));
+    let file = object.with_meta(
+        FileMetaBuilder::new()
+            .media_storage_sop_class_uid(CT_IMAGE_STORAGE)
+            .media_storage_sop_instance_uid("2.25.777")
+            .transfer_syntax("1.2.840.10008.1.2.1"),
+    )?;
+    let mut wire = Vec::new();
+    file.write_all(&mut wire)?;
+    let source_bytes = &wire[128..];
+    std::fs::write(&source, source_bytes)?;
+    assert_eq!(&source_bytes[..4], b"DICM");
+    let report = repair_dicom_study(&source, &output)?;
+    assert_eq!(report.instances_repaired, 1);
+    assert_eq!(report.preambles_restored, 1);
+    assert_eq!(report.retired_group_lengths_removed, 2);
+    assert_eq!(report.values.dates, 1);
+    let target = output.join("legacy.dcm");
+    let encoded = std::fs::read(&target)?;
+    assert_eq!(&encoded[..128], &[0; 128]);
+    assert_eq!(&encoded[128..132], b"DICM");
+    let repaired = ritk_dicom::dataset::DicomFile::open(&target)?;
+    assert!(repaired.get(group_length).is_none());
+    let items = repaired
+        .element(seq_tag)?
+        .items()
+        .ok_or("sequence missing")?;
+    assert!(items[0].get(nested_length).is_none());
+    assert_eq!(items[0].element(STUDY_TIME)?.to_str()?, "102030");
+    assert_eq!(repaired.element(STUDY_DATE)?.to_str()?, "19940721");
+    assert_eq!(std::fs::read(&source)?, source_bytes);
+    Ok(())
+}

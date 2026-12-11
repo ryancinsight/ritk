@@ -16,6 +16,8 @@ on:
       - 'crates/ritk-snap/src/presentation/native_session/tests/series_loads.rs'
       - 'crates/ritk-snap/src/presentation/native_session/startup.rs'
       - 'crates/ritk-snap/src/presentation/native_session/tests/series_browser/catalog.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/repair.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/tests/repair.rs'
       - 'crates/ritk-snap/src/presentation/native_session/registration.rs'
       - 'crates/ritk-snap/src/presentation/native_session/tests/registration.rs'
       - '.github/workflows/asterslice-registration.yml'
@@ -85,6 +87,21 @@ jobs:
           if ($status -ne 0) { exit $status }
           if (-not ($result -match ('^test ' + [regex]::Escape($test) + ' \.\.\. ok$'))) {
             throw 'The compatible clock browse-order regression did not execute and pass.'
+          }
+      - name: Test standalone and cancelled native study repair
+        shell: pwsh
+        run: |
+          $result = & cargo test --locked --release -p ritk-snap --lib native_repair_
+          $status = $LASTEXITCODE
+          $result | Write-Output
+          if ($status -ne 0) { exit $status }
+          foreach ($test in @(
+            'native_repair_can_recover_a_bare_study_before_opening_it',
+            'native_repair_without_open_study_asks_for_source_and_respects_cancellation'
+          )) {
+            if (-not ($result -match ($test + ' \.\.\. ok$'))) {
+              throw "Native repair regression did not execute and pass: $test"
+            }
           }
       - name: Test the Tools menu and CT/MR registration
         run: cargo test --locked --release -p ritk-snap --lib registration
