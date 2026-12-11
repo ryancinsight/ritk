@@ -21,6 +21,7 @@ pub(super) mod dicomdir;
 mod dicomdir_bytes;
 pub(super) mod geometry;
 mod image_sort;
+pub(super) mod import;
 pub(super) mod loader;
 mod parse;
 mod pet_calibration;
@@ -38,18 +39,21 @@ pub(crate) mod types;
 #[cfg(test)]
 mod tests;
 
+pub use detection::{is_likely_dicom_input_bytes, is_likely_dicom_input_file};
 pub use loader::{
     load_dicom_from_series, load_dicom_from_series_with_budget, load_dicom_series_with_metadata,
     load_dicom_series_with_metadata_with_budget, read_dicom_series_with_metadata,
     read_dicom_series_with_metadata_with_budget,
 };
 pub use reconstruction::{decode_dicom_series, decode_dicom_series_borrowed, DecodedDicomSeries};
-pub use scan::catalog::{scan_dicom_part10_catalog, scan_dicom_part10_catalog_owned};
+pub use scan::catalog::{
+    scan_dicom_import_catalog_owned, scan_dicom_part10_catalog, scan_dicom_part10_catalog_owned,
+};
 pub use scan::{
     scan_dicom_directory_with_budget, scan_dicom_files, scan_dicom_files_with_budget,
-    scan_dicom_instances, scan_dicom_instances_with_budget, scan_dicom_part10_bytes,
-    scan_dicom_part10_bytes_with_budget, scan_dicom_path, scan_dicom_path_with_budget,
-    scan_dicom_stack_from_files,
+    scan_dicom_import_bytes, scan_dicom_import_bytes_with_budget, scan_dicom_instances,
+    scan_dicom_instances_with_budget, scan_dicom_part10_bytes, scan_dicom_part10_bytes_with_budget,
+    scan_dicom_path, scan_dicom_path_with_budget, scan_dicom_stack_from_files,
 };
 pub use stored::{
     load_dicom_series_stored, read_dicom_series_stored, DicomStoredImportError, DicomStoredSeries,
