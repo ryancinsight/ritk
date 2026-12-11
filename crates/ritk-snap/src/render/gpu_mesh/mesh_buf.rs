@@ -213,7 +213,7 @@ mod tests {
     fn single_triangle_yields_three_indices() {
         let mut mesh = VtkPolyData::default();
         mesh.points = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
-        mesh.polygons = vec![vec![0, 1, 2]];
+        mesh.polygons = gaia::domain::topology::PackedRows::from_rows(vec![vec![0, 1, 2]]);
         let (verts, idxs) = build_mesh_cpu(&mesh);
         assert_eq!(verts.len(), 3, "vertex count");
         assert_eq!(idxs.len(), 3, "index count");
@@ -247,7 +247,7 @@ mod tests {
             [1.0, 1.0, 0.0],
             [-1.0, 1.0, 0.0],
         ];
-        mesh.polygons = vec![vec![0, 1, 2, 3]];
+        mesh.polygons = gaia::domain::topology::PackedRows::from_rows(vec![vec![0, 1, 2, 3]]);
         let (_verts, idxs) = build_mesh_cpu(&mesh);
         assert_eq!(
             idxs.len(),
@@ -260,6 +260,7 @@ mod tests {
     /// Alternating strip winding must emit both nondegenerate triangles.
     #[test]
     fn mixed_polygon_and_strip_preserve_triangle_indices() {
+        use gaia::domain::topology::PackedRows;
         let mesh = VtkPolyData {
             points: vec![
                 [0.0, 0.0, 0.0],
@@ -267,8 +268,8 @@ mod tests {
                 [0.0, 1.0, 0.0],
                 [1.0, 1.0, 0.0],
             ],
-            polygons: vec![vec![0, 1, 3, 2]],
-            triangle_strips: vec![vec![0, 1, 2, 3]],
+            polygons: PackedRows::from_rows(vec![[0, 1, 3, 2]]),
+            triangle_strips: PackedRows::from_rows(vec![[0, 1, 2, 3]]),
             ..Default::default()
         };
         let (vertices, indices) = build_mesh_cpu(&mesh);

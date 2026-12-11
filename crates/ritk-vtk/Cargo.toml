@@ -38,5 +38,13 @@ criterion = { workspace = true }
 name = "smooth_adjacency_comparison"
 harness = false
 
+[[bench]]
+name = "packed_cell_comparison"
+harness = false
+
+[[bench]]
+name = "packed_file_read"
+harness = false
+
 [lints]
 workspace = true

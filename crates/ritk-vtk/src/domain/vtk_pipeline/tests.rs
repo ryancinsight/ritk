@@ -10,7 +10,7 @@ use std::sync::Arc;
 fn make_triangle() -> VtkPolyData {
     VtkPolyData {
         points: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.5, 1.0, 0.0]],
-        polygons: vec![vec![0, 1, 2]],
+        polygons: gaia::domain::topology::PackedRows::from_rows(vec![vec![0, 1, 2]]),
         ..Default::default()
     }
 }
@@ -110,7 +110,10 @@ fn test_pipeline_source_only() {
         panic!("expected PolyData variant")
     };
     assert_eq!(p.points.len(), 3);
-    assert_eq!(p.polygons, vec![vec![0u32, 1, 2]]);
+    assert_eq!(
+        p.polygons.iter().map(<[u32]>::to_vec).collect::<Vec<_>>(),
+        vec![vec![0u32, 1, 2]]
+    );
 }
 
 #[test]

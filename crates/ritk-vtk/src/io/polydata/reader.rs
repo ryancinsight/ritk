@@ -22,7 +22,7 @@
 
 use crate::domain::vtk_data_object::{AttributeArray, VtkPolyData};
 use crate::io::read_helpers::{
-    legacy_major_version, parse_cells_from_ints, read_ascii, read_binary_be, read_cells_v51,
+    legacy_major_version, parse_cells_from_ints, read_ascii_cells, read_binary_be, read_cells_v51,
     read_line, read_typed_f32, LegacyType,
 };
 use anyhow::{bail, Context, Result};
@@ -214,7 +214,7 @@ fn read_cell_section(
     tokens: &[&str],
     binary: bool,
     v51: bool,
-) -> Result<Vec<Vec<u32>>> {
+) -> Result<gaia::domain::topology::PackedRows<u32>> {
     if tokens.len() < 3 {
         bail!("cell section header malformed: {:?}", tokens);
     }
@@ -231,7 +231,7 @@ fn read_cell_section(
     if binary {
         parse_cells_from_ints(&read_binary_be::<i32>(reader, total_size, "i32")?, n_cells)
     } else {
-        parse_cells_from_ints(&read_ascii::<i32>(reader, total_size, "i32")?, n_cells)
+        read_ascii_cells(reader, n_cells, total_size)
     }
 }
 

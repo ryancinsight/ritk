@@ -20,28 +20,43 @@ use super::types::{ContourGeometricType, RtContour, RtRoiInfo, RtStructureSet};
 /// - Each cell references point indices computed from a running offset.
 /// - Patient coordinates (`f64`, mm) are cast to `f32` for VTK storage.
 pub fn rt_roi_to_polydata(roi: &RtRoiInfo) -> VtkPolyData {
+    try_rt_roi_to_polydata(roi).expect("RT contour indices and allocations fit")
+}
+
+/// Checked conversion preserving patient-space coordinates and bucket order.
+///
+/// Returns an error if point indices cannot be represented or reservation fails.
+pub fn try_rt_roi_to_polydata(roi: &RtRoiInfo) -> Result<VtkPolyData> {
     let mut poly = VtkPolyData::default();
-    let mut offset: u32 = 0;
-
+    let mut polygons = gaia::domain::topology::PackedRowsBuilder::try_with_capacity(0, 0)?;
+    let mut lines = gaia::domain::topology::PackedRowsBuilder::try_with_capacity(0, 0)?;
+    let mut vertices = gaia::domain::topology::PackedRowsBuilder::try_with_capacity(0, 0)?;
     for contour in &roi.contours {
-        let n = contour.points.len() as u32;
-
-        for p in &contour.points {
-            poly.points.push([p[0] as f32, p[1] as f32, p[2] as f32]);
+        let start = poly.points.len();
+        let end = start
+            .checked_add(contour.points.len())
+            .ok_or_else(|| anyhow::anyhow!("RT contour point count overflow"))?;
+        if end > 0 {
+            u32::try_from(end - 1)?;
         }
-
-        let indices: Vec<u32> = (offset..offset + n).collect();
-
+        poly.points.try_reserve(contour.points.len())?;
+        poly.points.extend(
+            contour
+                .points
+                .iter()
+                .map(|p| [p[0] as f32, p[1] as f32, p[2] as f32]),
+        );
+        let indices = (start..end).map(|i| i as u32);
         match contour.geometric_type {
-            ContourGeometricType::ClosedPlanar => poly.polygons.push(indices),
-            ContourGeometricType::OpenPlanar => poly.lines.push(indices),
-            ContourGeometricType::Point => poly.vertices.push(indices),
+            ContourGeometricType::ClosedPlanar => polygons.try_push_row(indices)?,
+            ContourGeometricType::OpenPlanar => lines.try_push_row(indices)?,
+            ContourGeometricType::Point => vertices.try_push_row(indices)?,
         }
-
-        offset += n;
     }
-
-    poly
+    poly.polygons = polygons.finish();
+    poly.lines = lines.finish();
+    poly.vertices = vertices.finish();
+    Ok(poly)
 }
 
 // ── Label map → RT Structure Set ─────────────────────────────────────────────

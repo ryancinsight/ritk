@@ -16,14 +16,21 @@ fn round_trip(poly: &VtkPolyData) -> VtkPolyData {
 fn test_write_ascii_triangle() {
     let poly = VtkPolyData {
         points: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.5, 1.0, 0.0]],
-        polygons: vec![vec![0, 1, 2]],
+        polygons: gaia::domain::topology::PackedRows::from_rows(vec![vec![0, 1, 2]]),
         ..Default::default()
     };
     let result = round_trip(&poly);
     assert_eq!(result.points.len(), 3);
     assert!((result.points[1][0] - 1.0).abs() < 1e-5);
     assert!((result.points[2][1] - 1.0).abs() < 1e-5);
-    assert_eq!(result.polygons, vec![vec![0u32, 1, 2]]);
+    assert_eq!(
+        result
+            .polygons
+            .iter()
+            .map(<[u32]>::to_vec)
+            .collect::<Vec<_>>(),
+        vec![vec![0u32, 1, 2]]
+    );
 }
 
 #[test]
@@ -38,7 +45,7 @@ fn test_write_empty_polydata() {
 fn test_write_with_point_data_scalars() {
     let mut poly = VtkPolyData {
         points: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.5, 1.0, 0.0]],
-        polygons: vec![vec![0, 1, 2]],
+        polygons: gaia::domain::topology::PackedRows::from_rows(vec![vec![0, 1, 2]]),
         ..Default::default()
     };
     poly.point_data.insert(
@@ -63,10 +70,10 @@ fn test_write_with_point_data_scalars() {
 fn test_write_preserves_all_cell_types() {
     let poly = VtkPolyData {
         points: vec![[0.0; 3], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0], [3.0, 0.0, 0.0]],
-        vertices: vec![vec![0]],
-        lines: vec![vec![0, 1]],
-        polygons: vec![vec![0, 1, 2]],
-        triangle_strips: vec![vec![0, 1, 2, 3]],
+        vertices: gaia::domain::topology::PackedRows::from_rows(vec![vec![0]]),
+        lines: gaia::domain::topology::PackedRows::from_rows(vec![vec![0, 1]]),
+        polygons: gaia::domain::topology::PackedRows::from_rows(vec![vec![0, 1, 2]]),
+        triangle_strips: gaia::domain::topology::PackedRows::from_rows(vec![vec![0, 1, 2, 3]]),
         ..Default::default()
     };
     let result = round_trip(&poly);
@@ -91,7 +98,7 @@ fn test_write_error_bad_path() {
 fn test_roundtrip_validate() {
     let poly = VtkPolyData {
         points: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.5, 1.0, 0.0]],
-        polygons: vec![vec![0, 1, 2]],
+        polygons: gaia::domain::topology::PackedRows::from_rows(vec![vec![0, 1, 2]]),
         ..Default::default()
     };
     let tmp = NamedTempFile::new().expect("infallible: validated precondition");
@@ -108,7 +115,7 @@ fn test_roundtrip_validate() {
 fn test_write_vectors_round_trip() {
     let mut poly = VtkPolyData {
         points: vec![[0.0; 3], [1.0, 0.0, 0.0]],
-        lines: vec![vec![0, 1]],
+        lines: gaia::domain::topology::PackedRows::from_rows(vec![vec![0, 1]]),
         ..Default::default()
     };
     poly.point_data.insert(

@@ -128,6 +128,7 @@ impl VtkFilter for ThresholdFilter {
                 let nz = (e[5] - e[4] + 1) as usize;
 
                 let mut out = VtkUnstructuredGrid::new();
+                let mut cells = gaia::domain::topology::PackedRowsBuilder::try_with_capacity(0, 0)?;
                 let mut out_scalars: Vec<f32> = Vec::new();
 
                 // Narrow thresholds to f32 to match the precision of the stored scalars.
@@ -146,9 +147,11 @@ impl VtkFilter for ThresholdFilter {
                                 let x = img.origin[0] + (e[0] as f64 + ix as f64) * img.spacing[0];
                                 let y = img.origin[1] + (e[2] as f64 + iy as f64) * img.spacing[1];
                                 let z = img.origin[2] + (e[4] as f64 + iz as f64) * img.spacing[2];
-                                let pt_idx = out.points.len() as u32;
+                                let pt_idx = u32::try_from(out.points.len()).map_err(|_| {
+                                    anyhow::anyhow!("threshold point index exceeds u32")
+                                })?;
                                 out.points.push([x as f32, y as f32, z as f32]);
-                                out.cells.push(vec![pt_idx]);
+                                cells.try_push_slice(&[pt_idx])?;
                                 out.cell_types.push(VtkCellType::Vertex);
                                 out_scalars.push(values[flat]);
                             }
@@ -156,6 +159,7 @@ impl VtkFilter for ThresholdFilter {
                     }
                 }
 
+                out.cells = cells.finish();
                 out.cell_data.insert(
                     self.scalar_name.clone(),
                     AttributeArray::Scalars {
@@ -185,6 +189,7 @@ impl VtkFilter for ThresholdFilter {
                 };
 
                 let mut out = VtkUnstructuredGrid::new();
+                let mut cells = gaia::domain::topology::PackedRowsBuilder::try_with_capacity(0, 0)?;
                 out.points = ug.points.clone();
                 let mut out_scalars: Vec<f32> = Vec::new();
 
@@ -194,12 +199,13 @@ impl VtkFilter for ThresholdFilter {
                 for (i, (cell, ctype)) in ug.cells.iter().zip(ug.cell_types.iter()).enumerate() {
                     let v = values[i];
                     if v >= lo && v <= hi {
-                        out.cells.push(cell.clone());
+                        cells.try_push_slice(cell)?;
                         out.cell_types.push(*ctype);
                         out_scalars.push(values[i]);
                     }
                 }
 
+                out.cells = cells.finish();
                 out.cell_data.insert(
                     self.scalar_name.clone(),
                     AttributeArray::Scalars {

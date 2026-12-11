@@ -24,7 +24,12 @@ fn tetrahedron() -> VtkPolyData {
             [0.5, 1.0, 0.0],
             [0.5, 0.5, 1.0],
         ],
-        polygons: vec![vec![0, 1, 2], vec![0, 1, 3], vec![0, 2, 3], vec![1, 2, 3]],
+        polygons: gaia::domain::topology::PackedRows::from_rows(vec![
+            vec![0, 1, 2],
+            vec![0, 1, 3],
+            vec![0, 2, 3],
+            vec![1, 2, 3],
+        ]),
         ..Default::default()
     }
 }
@@ -33,7 +38,7 @@ fn tetrahedron() -> VtkPolyData {
 fn triangle_with_normals() -> VtkPolyData {
     let mut mesh = VtkPolyData {
         points: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.5, 1.0, 0.0]],
-        polygons: vec![vec![0, 1, 2]],
+        polygons: gaia::domain::topology::PackedRows::from_rows(vec![vec![0, 1, 2]]),
         ..Default::default()
     };
     // Unit normals pointing in distinct axis directions — analytically exact.
@@ -206,7 +211,13 @@ fn test_obj_writer_in_memory() {
 fn test_obj_negative_indices_are_relative() {
     let src = b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf -3 -2 -1\nv 1 1 0\nf -3 -1 -2\n" as &[u8];
     let poly = parse_obj(src).expect("relative indices are valid OBJ");
-    assert_eq!(poly.polygons, vec![vec![0u32, 1, 2], vec![1, 3, 2]]);
+    assert_eq!(
+        poly.polygons
+            .iter()
+            .map(<[u32]>::to_vec)
+            .collect::<Vec<_>>(),
+        vec![vec![0u32, 1, 2], vec![1, 3, 2]]
+    );
 }
 
 #[test]
@@ -228,14 +239,17 @@ fn test_obj_polylines_are_read_into_lines() {
     let src = b"v 0 0 0\nv 1 0 0\nv 0 1 0\nl 1 2 3\nl -1/1 -3\n" as &[u8];
     let poly = parse_obj(src).expect("polylines are valid OBJ");
     assert!(poly.polygons.is_empty());
-    assert_eq!(poly.lines, vec![vec![0u32, 1, 2], vec![2, 0]]);
+    assert_eq!(
+        poly.lines.iter().map(<[u32]>::to_vec).collect::<Vec<_>>(),
+        vec![vec![0u32, 1, 2], vec![2, 0]]
+    );
 }
 
 #[test]
 fn test_obj_polylines_roundtrip_through_writer() {
     let mut poly = VtkPolyData::default();
     poly.points = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]];
-    poly.lines = vec![vec![0, 1, 2]];
+    poly.lines = gaia::domain::topology::PackedRows::from_rows(vec![vec![0, 1, 2]]);
     let mut buf = Vec::new();
     write_obj_to_writer(&mut buf, &poly).expect("write OBJ");
     let back = parse_obj(buf.as_slice()).expect("read OBJ");
