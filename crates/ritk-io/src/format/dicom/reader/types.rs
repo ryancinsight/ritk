@@ -54,7 +54,9 @@ pub struct DicomSliceMetadata {
     /// GantryDetectorTilt (0018,1120).
     pub gantry_tilt: Option<Angle>,
     pub patient_position: Option<PatientPosition>,
-    /// Exact Part 10 bytes validated by the scanner, retained for pixel decode.
+    /// Validated Part 10 decode bytes, including reconstructed framing around
+    /// unchanged native dataset bytes when recovery was required.
+    /// See `preservation.source_framing` for the original framing provenance.
     /// Filesystem, dropped-byte, and SCP scans populate this field so decoding
     /// never substitutes a file changed after metadata validation. Manually
     /// constructed descriptors may omit it to request path-based decoding.

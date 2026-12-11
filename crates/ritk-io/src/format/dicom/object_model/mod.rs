@@ -28,6 +28,7 @@ mod types;
 pub use model::DicomObjectModel;
 pub use preservation::{
     DicomPreservationSet, DicomPreservedElement, DicomRetentionLoss, DicomRetentionReason,
+    DicomSourceFraming,
 };
 pub use ritk_dicom::{is_private_tag, DicomTag};
 pub use types::{DicomElementClass, DicomObjectNode, DicomSequenceItem, DicomValue};
