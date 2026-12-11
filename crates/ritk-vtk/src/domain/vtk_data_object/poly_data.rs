@@ -36,19 +36,20 @@ impl VtkPolyData {
     pub fn validate(&self) -> Result<(), String> {
         let n = self.points.len();
 
-        let check_cells = |cells: &gaia::domain::topology::PackedRows<u32>, kind: &str| -> Result<(), String> {
-            for (i, cell) in cells.iter().enumerate() {
-                for &idx in cell {
-                    if idx as usize >= n {
-                        return Err(format!(
-                            "{} cell {}: index {} out of range (n_points = {})",
-                            kind, i, idx, n
-                        ));
+        let check_cells =
+            |cells: &gaia::domain::topology::PackedRows<u32>, kind: &str| -> Result<(), String> {
+                for (i, cell) in cells.iter().enumerate() {
+                    for &idx in cell {
+                        if idx as usize >= n {
+                            return Err(format!(
+                                "{} cell {}: index {} out of range (n_points = {})",
+                                kind, i, idx, n
+                            ));
+                        }
                     }
                 }
-            }
-            Ok(())
-        };
+                Ok(())
+            };
         check_cells(&self.vertices, "VERTICES")?;
         check_cells(&self.lines, "LINES")?;
         check_cells(&self.polygons, "POLYGONS")?;

@@ -110,7 +110,10 @@ fn test_pipeline_source_only() {
         panic!("expected PolyData variant")
     };
     assert_eq!(p.points.len(), 3);
-    assert_eq!(p.polygons.iter().map(<[u32]>::to_vec).collect::<Vec<_>>(), vec![vec![0u32, 1, 2]]);
+    assert_eq!(
+        p.polygons.iter().map(<[u32]>::to_vec).collect::<Vec<_>>(),
+        vec![vec![0u32, 1, 2]]
+    );
 }
 
 #[test]

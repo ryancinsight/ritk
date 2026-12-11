@@ -290,7 +290,13 @@ fn binary_ply_with_face_colours_reads_every_face() {
         ply.extend_from_slice(&rgb);
     }
     let poly = parse_ply(&ply).expect("coloured PLY must decode");
-    assert_eq!(poly.polygons.iter().map(<[u32]>::to_vec).collect::<Vec<_>>(), vec![vec![0u32, 1, 2], vec![1, 3, 2]]);
+    assert_eq!(
+        poly.polygons
+            .iter()
+            .map(<[u32]>::to_vec)
+            .collect::<Vec<_>>(),
+        vec![vec![0u32, 1, 2], vec![1, 3, 2]]
+    );
 }
 
 /// A vertex list property, an `edge` element and a face texcoord list.
@@ -318,7 +324,13 @@ fn binary_ply_skips_vertex_lists_other_elements_and_texcoords() {
 
     let poly = parse_ply(&ply).expect("PLY with extra data must decode");
     assert_eq!(poly.points[3], [1.0, 1.0, 0.0]);
-    assert_eq!(poly.polygons.iter().map(<[u32]>::to_vec).collect::<Vec<_>>(), vec![vec![1u32, 3, 2]]);
+    assert_eq!(
+        poly.polygons
+            .iter()
+            .map(<[u32]>::to_vec)
+            .collect::<Vec<_>>(),
+        vec![vec![1u32, 3, 2]]
+    );
 }
 
 /// ASCII: a face element declared before the vertex element.
@@ -329,7 +341,13 @@ property uchar red\nelement vertex 3\nproperty float x\nproperty float y\nproper
 end_header\n3 0 1 2 200\n0 0 0\n1 0 0\n0 1 0\n";
     let poly = parse_ply(ply).expect("face-first PLY must decode");
     assert_eq!(poly.points.len(), 3);
-    assert_eq!(poly.polygons.iter().map(<[u32]>::to_vec).collect::<Vec<_>>(), vec![vec![0u32, 1, 2]]);
+    assert_eq!(
+        poly.polygons
+            .iter()
+            .map(<[u32]>::to_vec)
+            .collect::<Vec<_>>(),
+        vec![vec![0u32, 1, 2]]
+    );
 }
 
 /// A dangling face index is an error instead of a later panic.

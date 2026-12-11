@@ -36,8 +36,11 @@ fn quad_grid(cells: usize) -> VtkPolyData {
             points.push([c as f32, r as f32, 0.0]);
         }
     }
-    let mut polygons = gaia::domain::topology::PackedRowsBuilder::try_with_capacity(cells * cells, 4 * cells * cells)
-        .expect("benchmark allocation");
+    let mut polygons = gaia::domain::topology::PackedRowsBuilder::try_with_capacity(
+        cells * cells,
+        4 * cells * cells,
+    )
+    .expect("benchmark allocation");
     for r in 0..cells {
         for c in 0..cells {
             let tl = r * rows + c;

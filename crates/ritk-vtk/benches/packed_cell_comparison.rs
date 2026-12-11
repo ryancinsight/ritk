@@ -1,5 +1,5 @@
 //! Layout-only native comparison; full file I/O and rendering are qualified separately.
-use criterion::{Criterion, criterion_group, criterion_main};
+use criterion::{criterion_group, criterion_main, Criterion};
 use gaia::domain::topology::{PackedRows, PackedRowsBuilder};
 use std::hint::black_box;
 
@@ -56,7 +56,9 @@ fn compare(c: &mut Criterion) {
     let mut g = c.benchmark_group("mixed_arity_million_cells");
     g.bench_function("nested_parse", |it| it.iter(|| black_box(nested())));
     g.bench_function("packed_parse", |it| it.iter(|| black_box(flat())));
-    g.bench_function("nested_fan", |it| it.iter(|| black_box(fan(a.iter().map(Vec::as_slice), cap))));
+    g.bench_function("nested_fan", |it| {
+        it.iter(|| black_box(fan(a.iter().map(Vec::as_slice), cap)))
+    });
     g.bench_function("packed_fan", |it| it.iter(|| black_box(fan(b.iter(), cap))));
     g.finish();
 }

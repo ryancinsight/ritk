@@ -147,8 +147,9 @@ impl VtkFilter for ThresholdFilter {
                                 let x = img.origin[0] + (e[0] as f64 + ix as f64) * img.spacing[0];
                                 let y = img.origin[1] + (e[2] as f64 + iy as f64) * img.spacing[1];
                                 let z = img.origin[2] + (e[4] as f64 + iz as f64) * img.spacing[2];
-                                let pt_idx = u32::try_from(out.points.len())
-                                    .map_err(|_| anyhow::anyhow!("threshold point index exceeds u32"))?;
+                                let pt_idx = u32::try_from(out.points.len()).map_err(|_| {
+                                    anyhow::anyhow!("threshold point index exceeds u32")
+                                })?;
                                 out.points.push([x as f32, y as f32, z as f32]);
                                 cells.try_push_slice(&[pt_idx])?;
                                 out.cell_types.push(VtkCellType::Vertex);
