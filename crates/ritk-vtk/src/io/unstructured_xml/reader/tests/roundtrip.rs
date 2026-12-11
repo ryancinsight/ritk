@@ -64,7 +64,8 @@ fn test_two_triangles_roundtrip() {
         [0.5, 1.0, 0.0],
         [1.5, 1.0, 0.0],
     ];
-    g.cells = gaia::domain::topology::PackedRows::from_rows(vec![vec![0u32, 1, 2], vec![1u32, 2, 3]]);
+    g.cells =
+        gaia::domain::topology::PackedRows::from_rows(vec![vec![0u32, 1, 2], vec![1u32, 2, 3]]);
     g.cell_types = vec![VtkCellType::Triangle, VtkCellType::Triangle];
     let s = write_vtu_str(&g);
     let r = parse_vtu(&s).expect("two triangles must parse");
@@ -253,7 +254,8 @@ fn test_mixed_cell_sizes_connectivity_reconstruction() {
     // Mixing a triangle (3 pts) and a tetra (4 pts) — offsets [3, 7].
     let mut g = VtkUnstructuredGrid::new();
     g.points = vec![[0.0; 3]; 5];
-    g.cells = gaia::domain::topology::PackedRows::from_rows(vec![vec![0u32, 1, 2], vec![0u32, 1, 2, 3]]);
+    g.cells =
+        gaia::domain::topology::PackedRows::from_rows(vec![vec![0u32, 1, 2], vec![0u32, 1, 2, 3]]);
     g.cell_types = vec![VtkCellType::Triangle, VtkCellType::Tetra];
     let r = parse_vtu(&write_vtu_str(&g)).expect("mixed cells roundtrip");
     assert_eq!(r.n_cells(), 2);

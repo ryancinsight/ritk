@@ -23,7 +23,14 @@ fn test_write_ascii_triangle() {
     assert_eq!(result.points.len(), 3);
     assert!((result.points[1][0] - 1.0).abs() < 1e-5);
     assert!((result.points[2][1] - 1.0).abs() < 1e-5);
-    assert_eq!(result.polygons.iter().map(<[u32]>::to_vec).collect::<Vec<_>>(), vec![vec![0u32, 1, 2]]);
+    assert_eq!(
+        result
+            .polygons
+            .iter()
+            .map(<[u32]>::to_vec)
+            .collect::<Vec<_>>(),
+        vec![vec![0u32, 1, 2]]
+    );
 }
 
 #[test]

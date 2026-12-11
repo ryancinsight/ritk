@@ -314,7 +314,10 @@ impl<'a> XmlDocument<'a> {
     fn decode_inner(&self, da: &DataArrayElement<'_>) -> Result<Vec<f64>> {
         self.decode_as(
             da,
-            |t, _| t.parse::<f64>().with_context(|| format!("invalid ASCII value '{t}'")),
+            |t, _| {
+                t.parse::<f64>()
+                    .with_context(|| format!("invalid ASCII value '{t}'"))
+            },
             |ty, bytes, order| Ok(ty.decode(bytes, order)),
         )
     }

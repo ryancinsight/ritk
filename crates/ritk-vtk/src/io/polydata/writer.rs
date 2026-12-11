@@ -72,7 +72,11 @@ pub(crate) fn write_polydata(w: &mut dyn Write, poly: &VtkPolyData) -> Result<()
     Ok(())
 }
 
-fn write_cell_section(w: &mut dyn Write, keyword: &str, cells: &gaia::domain::topology::PackedRows<u32>) -> Result<()> {
+fn write_cell_section(
+    w: &mut dyn Write,
+    keyword: &str,
+    cells: &gaia::domain::topology::PackedRows<u32>,
+) -> Result<()> {
     if cells.is_empty() {
         return Ok(());
     }
@@ -83,9 +87,17 @@ fn write_cell_section(w: &mut dyn Write, keyword: &str, cells: &gaia::domain::to
         .context("cell section size overflow")?;
     writeln!(w, "{} {} {}", keyword, cells.len(), total_size)?;
     for cell in cells {
-        write!(w, "{}", i32::try_from(cell.len()).context("legacy cell length exceeds i32")?)?;
+        write!(
+            w,
+            "{}",
+            i32::try_from(cell.len()).context("legacy cell length exceeds i32")?
+        )?;
         for &i in cell {
-            write!(w, " {}", i32::try_from(i).context("legacy index exceeds i32")?)?;
+            write!(
+                w,
+                " {}",
+                i32::try_from(i).context("legacy index exceeds i32")?
+            )?;
         }
         writeln!(w)?;
     }

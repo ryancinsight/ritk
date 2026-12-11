@@ -51,7 +51,8 @@ fn test_write_vtu_str_offsets_cumulative() {
         [0.5, 1.0, 0.0],
         [1.5, 1.0, 0.0],
     ];
-    g.cells = gaia::domain::topology::PackedRows::from_rows(vec![vec![0u32, 1, 2], vec![1u32, 2, 3]]);
+    g.cells =
+        gaia::domain::topology::PackedRows::from_rows(vec![vec![0u32, 1, 2], vec![1u32, 2, 3]]);
     g.cell_types = vec![VtkCellType::Triangle, VtkCellType::Triangle];
     let s = write_vtu_str(&g);
     assert!(

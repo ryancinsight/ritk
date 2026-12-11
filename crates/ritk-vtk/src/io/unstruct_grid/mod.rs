@@ -285,9 +285,17 @@ fn write_unstructured_grid(w: &mut dyn Write, grid: &VtkUnstructuredGrid) -> Res
         .context("cell section size overflow")?;
     writeln!(w, "CELLS {} {}", nc, sz)?;
     for cell in &grid.cells {
-        write!(w, "{}", i32::try_from(cell.len()).context("legacy cell length exceeds i32")?)?;
+        write!(
+            w,
+            "{}",
+            i32::try_from(cell.len()).context("legacy cell length exceeds i32")?
+        )?;
         for index in cell {
-            write!(w, " {}", i32::try_from(*index).context("legacy index exceeds i32")?)?;
+            write!(
+                w,
+                " {}",
+                i32::try_from(*index).context("legacy index exceeds i32")?
+            )?;
         }
         writeln!(w)?;
     }

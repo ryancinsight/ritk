@@ -233,7 +233,13 @@ fn vtp_binary_int64_cells_decode() {
     let poly = crate::io::polydata_xml::reader::parse_vtp(&vtp_binary_triangle(&[3]))
         .expect("binary VTP must decode");
     assert_eq!(poly.points[1], [1.0, 0.0, 0.0]);
-    assert_eq!(poly.polygons.iter().map(<[u32]>::to_vec).collect::<Vec<_>>(), vec![vec![0u32, 1, 2]]);
+    assert_eq!(
+        poly.polygons
+            .iter()
+            .map(<[u32]>::to_vec)
+            .collect::<Vec<_>>(),
+        vec![vec![0u32, 1, 2]]
+    );
     assert_eq!(
         poly.point_data.get("label"),
         Some(&AttributeArray::Scalars {

@@ -64,11 +64,15 @@ pub(crate) fn read_line(reader: &mut dyn BufRead) -> Result<Option<String>> {
 }
 
 /// Decode the count-prefixed legacy cell layout into packed rows.
-pub(crate) fn parse_cells_from_ints(raw: &[i32], n_cells: usize) -> Result<gaia::domain::topology::PackedRows<u32>> {
+pub(crate) fn parse_cells_from_ints(
+    raw: &[i32],
+    n_cells: usize,
+) -> Result<gaia::domain::topology::PackedRows<u32>> {
     if n_cells > raw.len() {
         bail!("cell count exceeds cell data length");
     }
-    let mut cells = gaia::domain::topology::PackedRowsBuilder::try_with_capacity(n_cells, raw.len() - n_cells)?;
+    let mut cells =
+        gaia::domain::topology::PackedRowsBuilder::try_with_capacity(n_cells, raw.len() - n_cells)?;
     let mut pos = 0usize;
     for _ in 0..n_cells {
         let count = usize::try_from(*raw.get(pos).context("truncated cell data")?)

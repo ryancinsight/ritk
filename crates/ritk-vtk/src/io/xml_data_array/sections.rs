@@ -81,10 +81,12 @@ impl XmlDocument<'_> {
             .ok_or_else(|| anyhow!("{label}: missing connectivity DataArray"))?;
         let offs = named_data_array(section, "offsets")?
             .ok_or_else(|| anyhow!("{label}: missing offsets DataArray"))?;
-        let connectivity = self.decode_indices::<u32>(&conn)
-            .map_err(|err| anyhow!("{label}: connectivity must contain non-negative u32 indices: {err:#}"))?;
-        let mut offsets = self.decode_indices::<usize>(&offs)
-            .map_err(|err| anyhow!("{label}: offsets must contain non-negative usize indices: {err:#}"))?;
+        let connectivity = self.decode_indices::<u32>(&conn).map_err(|err| {
+            anyhow!("{label}: connectivity must contain non-negative u32 indices: {err:#}")
+        })?;
+        let mut offsets = self.decode_indices::<usize>(&offs).map_err(|err| {
+            anyhow!("{label}: offsets must contain non-negative usize indices: {err:#}")
+        })?;
         if let Some(n) = expected.filter(|&n| offsets.len() != n) {
             bail!(
                 "{label}: offsets count {} != declared cell count {n}",
@@ -97,7 +99,11 @@ impl XmlDocument<'_> {
         gaia::domain::topology::PackedRows::try_from_parts(offsets, connectivity).map_err(|err| {
             use gaia::domain::topology::PackedRowsError;
             match err {
-                PackedRowsError::DecreasingOffset { index, previous, actual } => anyhow!(
+                PackedRowsError::DecreasingOffset {
+                    index,
+                    previous,
+                    actual,
+                } => anyhow!(
                     "{label}: offset {actual} at cell {} is less than previous offset {previous}",
                     index - 1
                 ),

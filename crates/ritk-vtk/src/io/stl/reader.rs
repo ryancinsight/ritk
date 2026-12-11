@@ -169,7 +169,7 @@ fn parse_stl_binary(bytes: &[u8]) -> Result<VtkPolyData> {
         let normal = read_vector_le(bytes, off);
         off += 12;
         let base = u32::try_from(points.len()).context("STL point index exceeds u32")?;
-            base.checked_add(2).context("STL point index exceeds u32")?;
+        base.checked_add(2).context("STL point index exceeds u32")?;
         for _ in 0..3 {
             points.push(read_vector_le(bytes, off));
             off += 12;
