@@ -1,6 +1,7 @@
 //! Shared window/level state transitions for every RITK presentation host.
 
 use super::SnapApp;
+use crate::render::FileWindow;
 use crate::ui::window_presets::WindowPreset;
 
 /// Who last chose the active window.
@@ -43,9 +44,9 @@ pub(crate) enum CustomPresetError {
 
 impl SnapApp {
     /// Record a window the user chose. Later slice changes leave it in place.
-    pub(crate) fn assign_user_window(&mut self, center: f32, width: f32) -> bool {
+    pub(crate) fn assign_user_window(&mut self, window: FileWindow) -> bool {
         self.window_source = WindowSource::User;
-        self.write_window(center, width)
+        self.write_window(window)
     }
 
     /// Apply the current acquired plane's file window while the user has not
@@ -64,15 +65,10 @@ impl SnapApp {
         ) else {
             return;
         };
-        let _ = self.write_file_window(window);
+        let _ = self.write_window(window);
     }
 
-    fn write_window(&mut self, center: f32, width: f32) -> bool {
-        crate::render::FileWindow::try_new(center, width)
-            .is_some_and(|window| self.write_file_window(window))
-    }
-
-    fn write_file_window(&mut self, window: crate::render::FileWindow) -> bool {
+    fn write_window(&mut self, window: FileWindow) -> bool {
         if self.viewer_state.window == Some(window) {
             return false;
         }
@@ -95,9 +91,7 @@ impl SnapApp {
             return false;
         };
         self.window_source = WindowSource::FileFollow;
-        if self.viewer_state.file_window() != window {
-            let _ = self.write_file_window(window);
-        }
+        let _ = self.write_window(window);
         true
     }
 
@@ -107,10 +101,13 @@ impl SnapApp {
     /// for a classic PET whose pixels are activity concentration (Units BQML)
     /// the preset is converted into stored units through the series' SUV
     /// calibration first (#1255).
-    pub(crate) fn apply_preset(&mut self, preset: WindowPreset) {
+    pub(crate) fn apply_preset(&mut self, preset: WindowPreset) -> bool {
         let preset = self.preset_in_stored_units(preset);
-        self.window_source = WindowSource::User;
-        let _ = self.write_window(preset.center as f32, preset.width as f32);
+        FileWindow::try_display(
+            <f32 as eunomia::FloatElement>::from_f64(preset.center),
+            <f32 as eunomia::FloatElement>::from_f64(preset.width),
+        )
+        .is_some_and(|window| self.assign_user_window(window))
     }
 
     /// Map a modality preset into the stored units of the loaded volume.
@@ -134,7 +131,7 @@ impl SnapApp {
             .copied()
             .ok_or(CustomPresetError::IndexOutOfRange { index })?;
         let window = slot.ok_or(CustomPresetError::SlotEmpty { index })?;
-        Ok(self.assign_user_window(window.center, window.width.get()))
+        Ok(self.assign_user_window(window))
     }
 
     /// Saves the current window into one custom slot and returns that slot.

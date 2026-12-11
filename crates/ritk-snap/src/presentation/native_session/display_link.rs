@@ -6,7 +6,7 @@ use crate::{app::SnapApp, tools::interaction::ViewportOffset, ui::pan_from_drag_
 pub(super) struct DisplayState {
     zoom: f32,
     pan: ViewportOffset,
-    window: (f32, f32),
+    window: crate::render::FileWindow,
 }
 
 impl DisplayState {
@@ -14,7 +14,7 @@ impl DisplayState {
         Self {
             zoom: app.zoom,
             pan: app.pan_offset,
-            window: app.browser_window_level_values(),
+            window: app.viewer_state.file_window(),
         }
     }
 }
@@ -84,9 +84,9 @@ impl NativeViewerSession {
             }
             if window
                 && before.window != after.window
-                && target.browser_window_level_values() != after.window
+                && target.viewer_state.file_window() != after.window
             {
-                let _ = target.assign_user_window(after.window.0, after.window.1);
+                let _ = target.assign_user_window(after.window);
             }
         });
     }

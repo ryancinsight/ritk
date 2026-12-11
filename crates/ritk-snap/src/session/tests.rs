@@ -457,3 +457,29 @@ mod representation;
 
 #[path = "tests/annotation_wire.rs"]
 mod annotation_wire;
+
+#[test]
+fn legacy_one_sided_windows_recover_independent_defaults() {
+    for (json, expected) in [
+        (
+            r#"{"slice_index":7,"window_center":40,"window_width":null}"#,
+            (40.0, 256.0),
+        ),
+        (
+            r#"{"slice_index":7,"window_center":null,"window_width":0.6}"#,
+            (128.0, 0.6),
+        ),
+        (
+            r#"{"slice_index":7,"window_center":null,"window_width":0}"#,
+            (128.0, 1.0),
+        ),
+    ] {
+        let recovered: ViewerState = serde_json::from_str(json).expect("legacy window loads");
+        assert_eq!(recovered.slice_index, 7);
+        assert_eq!(recovered.display_components(), expected);
+        let roundtrip: ViewerState =
+            serde_json::from_str(&serde_json::to_string(&recovered).expect("serialize state"))
+                .expect("new state loads");
+        assert_eq!(roundtrip, recovered);
+    }
+}

@@ -128,3 +128,38 @@ fn gpu_presentation_bitfield_matches_cpu_selection() {
     assert_eq!(exact_inverted.gpu_code(), 5);
     assert_eq!(sigmoid.gpu_code(), 2);
 }
+
+#[test]
+fn fractional_width_floor_applies_to_linear_only() {
+    let window = WindowLevel::new(0.5, 0.5);
+    assert_eq!(window.apply(0.0), 0);
+    assert_eq!(window.apply(0.125), 255);
+    assert_eq!(window.apply_linear_exact(0.375), 64);
+    assert_eq!(window.apply_linear_exact(0.625), 191);
+    assert_eq!(
+        window.apply_with_function(0.375, VoiLutFunction::Sigmoid),
+        69
+    );
+    assert_eq!(
+        window.apply_with_function(0.625, VoiLutFunction::Sigmoid),
+        186
+    );
+}
+
+#[test]
+fn tiny_linear_exact_window_centres_before_saturation() {
+    let center = 1.0_f64;
+    let window = WindowLevel::new(center, 1.0e-20);
+    let samples = [
+        f64::NEG_INFINITY,
+        center.next_down(),
+        center,
+        center.next_up(),
+        f64::INFINITY,
+        f64::NAN,
+    ];
+    assert_eq!(
+        samples.map(|value| window.apply_linear_exact(value)),
+        [0, 0, 128, 255, 255, 0]
+    );
+}

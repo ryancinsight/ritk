@@ -95,19 +95,20 @@ impl<'de> Deserialize<'de> for ViewerState {
         }
 
         let wire = Wire::deserialize(deserializer)?;
-        let window = match (wire.window_center, wire.window_width) {
-            (None, None) => None,
-            (Some(center), Some(width)) => {
-                Some(FileWindow::try_new(center, width).ok_or_else(|| {
-                    D::Error::custom("window width must be finite and at least 1")
-                })?)
-            }
-            _ => {
-                return Err(D::Error::custom(
-                    "window_center and window_width must both be present or both be null",
-                ));
-            }
-        };
+        let window =
+            match (wire.window_center, wire.window_width) {
+                (None, None) => None,
+                (center, width) => {
+                    let center = center.unwrap_or(DEFAULT_WINDOW_CENTER);
+                    let width = width.unwrap_or(DEFAULT_WINDOW_WIDTH);
+                    // The older render boundary tolerated non-positive widths via
+                    // its unit-width fallback. Keep accepting those saved sessions.
+                    let width = if width <= 0.0 { 1.0 } else { width };
+                    Some(FileWindow::try_display(center, width).ok_or_else(|| {
+                        D::Error::custom("window center and width must be finite")
+                    })?)
+                }
+            };
         Ok(Self {
             slice_index: wire.slice_index,
             window,

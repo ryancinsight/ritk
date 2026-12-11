@@ -3,8 +3,6 @@
 use super::SnapApp;
 #[cfg(any(windows, target_arch = "wasm32", test))]
 use crate::ui::window_presets::WindowPreset;
-#[cfg(any(windows, target_arch = "wasm32", test))]
-use crate::viewer::DEFAULT_WINDOW_WIDTH;
 
 /// Failure to apply a browser window/level preset without changing state.
 ///
@@ -129,14 +127,7 @@ impl SnapApp {
                 index,
                 preset_count: presets.len(),
             })?;
-        let current = self.browser_window_level_values();
-        let next = (preset.center as f32, preset.width as f32);
-        if current == next {
-            self.window_source = super::window_level::WindowSource::User;
-            return Ok(false);
-        }
-        self.apply_preset(preset);
-        Ok(true)
+        Ok(self.apply_preset(preset))
     }
 
     /// Returns the number of presets available for the loaded modality.
@@ -171,7 +162,7 @@ impl SnapApp {
 mod tests {
     use super::*;
     use crate::app::tests::test_volume;
-    use crate::viewer::DEFAULT_WINDOW_CENTER;
+    use crate::viewer::{DEFAULT_WINDOW_CENTER, DEFAULT_WINDOW_WIDTH};
 
     #[test]
     fn parser_rejects_non_integral_and_unrepresentable_indices() {
