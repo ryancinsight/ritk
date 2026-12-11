@@ -300,7 +300,10 @@ fn read_only_study_defers_dense_labels_until_valid_paint() {
     assert!(app.label_editor.is_none());
     let slice = app.axis_slice_info(0).0;
     app.apply_label_at_pointer(0, Some(ImagePoint::new(0.5, 0.5)));
-    let editor = app.label_editor.as_mut().expect("paint materializes labels");
+    let editor = app
+        .label_editor
+        .as_mut()
+        .expect("paint materializes labels");
     assert_eq!(editor.current_map().label_at([slice, 0, 0]), LabelId(1));
     assert!(editor.undo());
     assert_eq!(editor.current_map().label_at([slice, 0, 0]), LabelId(0));
