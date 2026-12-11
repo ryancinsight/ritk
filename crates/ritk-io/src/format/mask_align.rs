@@ -5,7 +5,7 @@
 
 use std::cmp::Ordering;
 
-use super::{subtract_fractional_mask, DynamicSeriesError, FractionalPixelShift};
+use super::{bilinear_mask, tiled_rows, DynamicSeriesError, FractionalPixelShift};
 
 /// Positive spacing of the shift grid, in pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -38,7 +38,8 @@ impl PixelStep {
 /// Fractional shift, on a grid of `step` pixels out to `radius` steps, that
 /// best aligns `mask` onto `frame`.
 ///
-/// The score is the sum of squared differences after bilinear subtraction.
+/// The score is the mean squared difference over pixels whose mask footprint
+/// lies entirely inside the frame. Uncovered border pixels are not scored.
 /// Equal scores keep the smaller L1 shift, then the lexicographically smaller
 /// `(rows, columns)`. The zero shift is therefore kept when every grid point
 /// matches equally.
@@ -57,7 +58,8 @@ pub fn align_fractional_mask(
 ) -> Result<FractionalPixelShift, DynamicSeriesError> {
     let radius = i32::try_from(radius).map_err(|_| DynamicSeriesError::InvalidGeometry)?;
     let mut best = FractionalPixelShift::IDENTITY;
-    let mut best_ssd = alignment_score(frame, mask, columns, best)?;
+    let mut best_ssd =
+        alignment_score(frame, mask, columns, best)?.ok_or(DynamicSeriesError::InvalidGeometry)?;
     let spacing = step.pixels();
     for row_step in -radius..=radius {
         for column_step in -radius..=radius {
@@ -65,7 +67,9 @@ pub fn align_fractional_mask(
                 f64::from(row_step) * spacing,
                 f64::from(column_step) * spacing,
             )?;
-            let ssd = alignment_score(frame, mask, columns, shift)?;
+            let Some(ssd) = alignment_score(frame, mask, columns, shift)? else {
+                continue;
+            };
             if prefer(ssd, shift, best_ssd, best) {
                 best_ssd = ssd;
                 best = shift;
@@ -80,14 +84,35 @@ fn alignment_score(
     mask: &[f64],
     columns: usize,
     shift: FractionalPixelShift,
-) -> Result<f64, DynamicSeriesError> {
-    let difference = subtract_fractional_mask(frame, mask, columns, shift)?;
-    let mut sum = 0.0;
-    for sample in difference {
-        sum += sample * sample;
+) -> Result<Option<f64>, DynamicSeriesError> {
+    if frame.len() != mask.len() {
+        return Err(DynamicSeriesError::ShapeMismatch);
     }
-    sum.is_finite()
-        .then_some(sum)
+    let rows = tiled_rows(frame.len(), columns)?;
+    let mut sum = 0.0;
+    let mut count = 0_usize;
+    for (index, sample) in frame.iter().copied().enumerate() {
+        if !sample.is_finite() {
+            return Err(DynamicSeriesError::NonFiniteSample);
+        }
+        let Some(mask_sample) =
+            bilinear_mask(mask, rows, columns, index / columns, index % columns, shift)?
+        else {
+            continue;
+        };
+        let difference = sample - mask_sample;
+        if !difference.is_finite() {
+            return Err(DynamicSeriesError::NonFiniteSample);
+        }
+        sum += difference * difference;
+        count += 1;
+    }
+    if count == 0 {
+        return Ok(None);
+    }
+    let mean = sum / count as f64;
+    mean.is_finite()
+        .then_some(Some(mean))
         .ok_or(DynamicSeriesError::NonFiniteSample)
 }
 
@@ -129,7 +154,9 @@ fn ordered_pixels(pixels: f64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::{align_fractional_mask, PixelStep};
-    use crate::format::dynamic::{DynamicSeriesError, FractionalPixelShift};
+    use crate::format::dynamic::{
+        integer_mask_shift, DynamicSeriesError, FractionalPixelShift, PixelShift,
+    };
 
     #[test]
     fn an_integer_step_recovers_the_known_row_shift() {
@@ -147,6 +174,30 @@ mod tests {
         let shift = align_fractional_mask(&flat, &flat, 2, 1, PixelStep::new(0.5).expect("step"))
             .expect("shift");
         assert_eq!(shift, FractionalPixelShift::IDENTITY);
+    }
+
+    #[test]
+    fn a_one_row_roll_matches_the_integer_search() {
+        let mask = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 9.0, 8.0, 7.0];
+        let frame = [9.0, 8.0, 7.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+        assert_eq!(
+            integer_mask_shift(&frame, &mask, 3, 2).expect("integer"),
+            PixelShift::new(1, 0)
+        );
+        let shift = align_fractional_mask(&frame, &mask, 3, 2, PixelStep::new(1.0).expect("step"))
+            .expect("fractional");
+        assert_eq!(shift.rows(), 1.0);
+        assert_eq!(shift.columns(), 0.0);
+    }
+
+    #[test]
+    fn a_half_pixel_step_recovers_a_known_column_shift() {
+        let mask = [0.0, 10.0, 0.0, 10.0];
+        let frame = [0.0, 5.0, 5.0, 5.0];
+        let shift = align_fractional_mask(&frame, &mask, 4, 1, PixelStep::new(0.5).expect("step"))
+            .expect("shift");
+        assert_eq!(shift.rows(), 0.0);
+        assert_eq!(shift.columns(), 0.5);
     }
 
     #[test]

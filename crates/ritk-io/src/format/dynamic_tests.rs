@@ -82,11 +82,20 @@ fn a_fractional_shift_matches_the_integer_shift_and_a_half_pixel() {
     assert_eq!(fractional, integer);
     let half = FractionalPixelShift::new(0.0, 0.5).expect("half");
     let blended = subtract_fractional_mask(&frame, &mask, 2, half).expect("blend");
-    assert_eq!(blended, [9.5, 18.5, 28.5, 36.5]);
+    // Column 0 has a mask corner outside the frame, so the frame sample stays.
+    assert_eq!(blended, [10.0, 18.5, 30.0, 36.5]);
     assert_eq!(
         FractionalPixelShift::new(f64::NAN, 0.0).expect_err("nan shift"),
         DynamicSeriesError::NonFiniteShift
     );
+}
+
+#[test]
+fn a_half_pixel_shift_of_identical_flats_keeps_the_uncovered_edge() {
+    let image = [1000.0; 6];
+    let shift = FractionalPixelShift::new(0.0, 0.5).expect("half");
+    let difference = subtract_fractional_mask(&image, &image, 3, shift).expect("difference");
+    assert_eq!(difference, [1000.0, 0.0, 0.0, 1000.0, 0.0, 0.0]);
 }
 
 #[test]
