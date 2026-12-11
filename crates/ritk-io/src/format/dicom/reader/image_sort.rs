@@ -259,16 +259,7 @@ mod tests {
             );
         }
         for raw in [
-            "",
-            "24",
-            "1260",
-            "125961",
-            "12:3456",
-            "12::34",
-            "12.3.4",
-            "12\\34",
-            "1020x0",
-            "1é0",
+            "", "24", "1260", "125961", "12:3456", "12::34", "12.3.4", "12\\34", "1020x0", "1é0",
         ] {
             assert_eq!(parse_dicom_time_of_day(raw), None, "{raw}");
         }
@@ -278,7 +269,9 @@ mod tests {
     fn excess_fractional_precision_is_browsable_without_rewriting_it() {
         let values = ["000000.1234567", "000000.1234568", "000000.123456"];
         let records = values.map(|value| record(None, None, Some(value), None));
-        assert!(records.iter().all(|record| record.acquisition_time.is_some()));
+        assert!(records
+            .iter()
+            .all(|record| record.acquisition_time.is_some()));
         assert_eq!(
             image_sort_permutation(&records, ImageSortMode::AcquisitionTime),
             [2, 0, 1]

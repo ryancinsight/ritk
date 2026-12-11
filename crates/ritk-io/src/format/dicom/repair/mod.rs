@@ -17,8 +17,7 @@ mod value;
 
 pub use data_set::{
     repair_values, repair_values_with_locations, repair_values_with_report, RepairError,
-    RepairSummary, RepairValueReport,
-    UnresolvedRepairCounts,
+    RepairSummary, RepairValueReport, UnresolvedRepairCounts,
 };
 pub use location::{RepairLocation, RepairSequenceItem};
 pub use study::{

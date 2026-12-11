@@ -1,7 +1,8 @@
 //! Study-level repair: a corrected copy of every instance under a folder tree.
 
 use super::{
-    repair_values_with_locations, RepairError, RepairLocation, RepairSummary, UnresolvedRepairCounts,
+    repair_values_with_locations, RepairError, RepairLocation, RepairSummary,
+    UnresolvedRepairCounts,
 };
 use crate::format::dicom::anonymize::file_meta::align_media_storage_uid;
 use crate::format::dicom::export_source::{read_source, remove_written, Source};
