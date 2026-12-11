@@ -40,6 +40,11 @@ pub(crate) fn read_source(path: &Path) -> Source {
             };
         }
     };
+    classify_part10(object)
+}
+
+/// Classify an already bounded and parsed Part 10 instance without rereading.
+pub(crate) fn classify_part10(object: DicomFile) -> Source {
     let sop_class = object.meta().media_storage_sop_class_uid();
     if sop_class.trim_end_matches(['\0', ' ']) == MEDIA_STORAGE_DIRECTORY {
         Source::Index
@@ -55,7 +60,13 @@ fn has_part10_prefix(path: &Path) -> std::io::Result<bool> {
     std::fs::File::open(path)?
         .take(PREFIX_END)
         .read_to_end(&mut header)?;
-    Ok(header.get(PREAMBLE_LENGTH..) == Some(PREFIX) || header.starts_with(PREFIX))
+    Ok(has_part10_prefix_bytes(&header))
+}
+
+/// Check framing in the same owned bytes that will be parsed.
+pub(crate) fn has_part10_prefix_bytes(data: &[u8]) -> bool {
+    data.get(PREAMBLE_LENGTH..PREAMBLE_LENGTH + PREFIX.len()) == Some(PREFIX)
+        || data.starts_with(PREFIX)
 }
 
 /// Name an exported instance from a one-based ordinal and a fixed extension.
