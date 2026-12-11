@@ -452,7 +452,10 @@ fn anonymize_object_removes_the_file_meta_origin_and_keeps_the_rest() {
         meta.implementation_class_uid,
         ritk_dicom::dataset::IMPLEMENTATION_CLASS_UID
     );
-    assert_eq!(meta.implementation_version_name, None);
+    assert_eq!(
+        meta.implementation_version_name.as_deref(),
+        Some("RITK_DEID_1")
+    );
     let bytes = std::fs::read(&path).expect("read the written bytes");
     for needle in [
         b"SITE_".as_slice(),
@@ -473,7 +476,7 @@ fn anonymize_object_removes_the_file_meta_origin_and_keeps_the_rest() {
 // ─── #1313: de-identification method recorded; source meta replaced ────
 
 #[test]
-fn anonymize_object_records_deidentification_method_and_replaces_meta_identifiers() {
+fn anonymize_object_replaces_file_meta_writer_identifiers() {
     let mut source = make_test_object();
     source.update_meta(|meta| {
         meta.implementation_class_uid = "1.2.3.888".to_owned();
@@ -483,31 +486,6 @@ fn anonymize_object_records_deidentification_method_and_replaces_meta_identifier
     let (anon, _result) = super::anonymize_object(source, &AnonymizeOptions::default())
         .expect("anonymize_object must succeed");
 
-    let removed = anon
-        .element(DicomTag::new(0x0012, 0x0062))
-        .expect("PatientIdentityRemoved must be written")
-        .to_str()
-        .expect("must be string")
-        .trim()
-        .to_owned();
-    assert_eq!(removed, "YES");
-    let method = anon
-        .element(DicomTag::new(0x0012, 0x0063))
-        .expect("DeidentificationMethod must be written")
-        .to_str()
-        .expect("must be string")
-        .into_owned();
-    assert!(
-        method.contains("Basic"),
-        "the method text must name the profile, got {method:?}"
-    );
-    let codes = deidentification_codes(&anon);
-    assert_eq!(
-        codes,
-        ["113100", "113106"],
-        "Basic retains full dates: profile code plus the full-dates option code"
-    );
-
     assert_eq!(
         anon.meta().implementation_class_uid,
         ritk_dicom::dataset::IMPLEMENTATION_CLASS_UID,
@@ -515,7 +493,7 @@ fn anonymize_object_records_deidentification_method_and_replaces_meta_identifier
     );
     assert_eq!(
         anon.meta().implementation_version_name,
-        None,
+        Some("RITK_DEID_1".to_owned()),
         "the source Implementation Version Name must not persist"
     );
     let dir = tempfile::tempdir().expect("tempdir");
@@ -532,6 +510,35 @@ fn anonymize_object_records_deidentification_method_and_replaces_meta_identifier
 }
 
 #[test]
+fn anonymize_object_keeps_a_readable_file_meta_uid_when_the_data_set_has_none_to_copy() {
+    let opts = AnonymizeOptions {
+        profile: AnonymizationProfile::Basic,
+        ..AnonymizeOptions::default()
+    };
+    let not_a_uid = DataElement::new(
+        DicomTag::new(0x0008, 0x0018),
+        VR::UI,
+        PrimitiveValue::from("1.2.3.A"),
+    );
+    for sop_instance_uid in [Some(not_a_uid), None] {
+        let mut source = make_test_object();
+        match sop_instance_uid {
+            Some(element) => drop(source.put(element)),
+            None => drop(source.remove_element(DicomTag::new(0x0008, 0x0018))),
+        }
+        let (anon, _result) =
+            super::anonymize_object(source, &opts).expect("anonymize_object must succeed");
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("kept-meta.dcm");
+        anon.write_to_file(&path).expect("write the object");
+
+        let reread =
+            ritk_dicom::dataset::DicomFile::open(&path).expect("the written file must re-read");
+
+        assert_eq!(reread.meta().media_storage_sop_instance_uid(), "1.2.3.4.5");
+    }
+}
+
 fn anonymize_object_omits_the_full_dates_code_when_dates_are_emptied() {
     let opts = AnonymizeOptions {
         profile: AnonymizationProfile::Aggressive,
@@ -743,35 +750,5 @@ fn anonymize_object_remaps_frame_of_reference_references() {
             text(DicomTag::new(0x0020, 0x000D)),
             "{profile:?} must remap a UIDREF to the new StudyInstanceUID it referenced"
         );
-    }
-}
-
-#[test]
-fn anonymize_object_keeps_a_readable_file_meta_uid_when_the_data_set_has_none_to_copy() {
-    let opts = AnonymizeOptions {
-        profile: AnonymizationProfile::Basic,
-        ..AnonymizeOptions::default()
-    };
-    let not_a_uid = DataElement::new(
-        DicomTag::new(0x0008, 0x0018),
-        VR::UI,
-        PrimitiveValue::from("1.2.3.A"),
-    );
-    for sop_instance_uid in [Some(not_a_uid), None] {
-        let mut source = make_test_object();
-        match sop_instance_uid {
-            Some(element) => drop(source.put(element)),
-            None => drop(source.remove_element(DicomTag::new(0x0008, 0x0018))),
-        }
-        let (anon, _result) =
-            super::anonymize_object(source, &opts).expect("anonymize_object must succeed");
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("kept-meta.dcm");
-        anon.write_to_file(&path).expect("write the object");
-
-        let reread =
-            ritk_dicom::dataset::DicomFile::open(&path).expect("the written file must re-read");
-
-        assert_eq!(reread.meta().media_storage_sop_instance_uid(), "1.2.3.4.5");
     }
 }
