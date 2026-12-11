@@ -13,6 +13,7 @@ mod browser_policy;
 mod capture;
 mod events;
 mod frame;
+mod framebuffer_rgba;
 mod layout;
 mod snapshot;
 #[cfg(any(target_arch = "wasm32", test))]

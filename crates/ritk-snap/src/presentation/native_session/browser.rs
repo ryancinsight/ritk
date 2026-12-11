@@ -101,6 +101,7 @@ impl NativeViewerSession {
 #[wasm_bindgen]
 pub struct AsterSliceWorkspace {
     session: NativeViewerSession,
+    rgba: Vec<u8>,
     dirty: bool,
 }
 
@@ -131,6 +132,7 @@ impl AsterSliceWorkspace {
         metis_web::metis_start();
         Ok(Self {
             session,
+            rgba: Vec::new(),
             dirty: true,
         })
     }
@@ -277,14 +279,17 @@ impl AsterSliceWorkspace {
         Ok(std::mem::take(&mut self.dirty))
     }
 
-    /// Return the composed native ARGB framebuffer as Canvas2D RGBA.
-    pub fn rgba(&self) -> Vec<u8> {
-        self.session
-            .framebuffer
-            .pixels()
-            .iter()
-            .flat_map(|pixel| pixel.rotate_left(8).to_be_bytes())
-            .collect()
+    /// Return an independent Canvas2D RGBA snapshot of the composed framebuffer.
+    ///
+    /// The Rust staging allocation is retained between frames. The returned
+    /// JavaScript typed array owns its bytes, even across subsequent renders.
+    pub fn rgba(&mut self) -> Result<js_sys::Uint8Array, JsValue> {
+        crate::presentation::framebuffer_rgba::write_tight_rgba(
+            &self.session.framebuffer,
+            &mut self.rgba,
+        )
+        .map_err(js)?;
+        Ok(js_sys::Uint8Array::from(self.rgba.as_slice()))
     }
 
     /// Report identifier-free reading state for host acceptance and accessibility.
