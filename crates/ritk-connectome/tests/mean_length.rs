@@ -94,3 +94,49 @@ fn disconnected_nodes_do_not_become_zero_cost_edges() {
     assert_eq!(report.global_efficiency(), 2.0 / 3.0);
     assert_eq!(report.component_sizes(), &[2, 1]);
 }
+
+fn extreme(lengths: &str) -> ConnectivityMatrix {
+    ConnectivityMatrix::from_json(&format!(
+        r#"{{"labels":[1,2,3],"weights":{lengths},
+        "accounting":{{"total":2,"assigned":2,"intra_region":0,"unassigned":0}},
+        "weighting":"MeanLength"}}"#
+    ))
+    .expect("restore public symmetric fixture")
+}
+
+#[test]
+fn mean_length_keeps_connected_paths_beyond_binary64_millimetres() {
+    use aequitas::systems::si::units::{Meter, PerMeter};
+    use ritk_connectome::measures::paths::mean_length_path_measures;
+
+    // The three unordered distances are 1e305, 1e305 and 2e305 metres.
+    // The 2e308 mm route cannot be represented in an f64 expressed in mm.
+    let report = mean_length_path_measures(&extreme("[0,1e308,0,1e308,0,1e308,0,1e308,0]"))
+        .expect("the typed metre results are representable");
+    let length = report
+        .characteristic_path_length
+        .expect("connected extreme fixture")
+        .in_unit::<Meter>();
+    let efficiency = report.global_efficiency.in_unit::<PerMeter>();
+    assert_eq!(report.reachable_pair_fraction, 1.0);
+    assert!((length / (4e305 / 3.0) - 1.0).abs() < 4.0 * f64::EPSILON);
+    assert!((efficiency / (2.5e-305 / 3.0) - 1.0).abs() < 4.0 * f64::EPSILON);
+}
+
+#[test]
+fn unrepresentable_physical_efficiency_is_an_error() {
+    use ritk_connectome::measures::paths::mean_length_path_measures;
+
+    let small = extreme("[0,1e-306,0,1e-306,0,0,0,0,0]");
+    assert!(mean_length_path_measures(&small).is_err());
+}
+
+#[test]
+fn betweenness_excludes_an_overflowing_detour() {
+    use ritk_connectome::measures::centrality::betweenness;
+
+    // Every direct edge beats the two-edge alternative. An overflow in the
+    // detour must not be counted alongside a finite route as a tied distance.
+    let matrix = extreme("[0,1e308,1.5e308,1e308,0,1e308,1.5e308,1e308,0]");
+    assert_eq!(&*betweenness(&matrix), &[0.0; 3]);
+}

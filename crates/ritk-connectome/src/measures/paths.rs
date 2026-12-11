@@ -34,7 +34,7 @@ use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
 use aequitas::systems::si::quantities::{Length, ReciprocalLength};
-use aequitas::systems::si::units::{Millimeter, PerMeter};
+use aequitas::systems::si::units::{Meter, Millimeter, PerMeter};
 use aequitas::unit::LinearUnit;
 
 use crate::{ConnectivityMatrix, ConnectomeError, EdgeWeighting};
@@ -77,7 +77,7 @@ pub fn all_pairs_shortest_paths(matrix: &ConnectivityMatrix) -> Vec<f64> {
     let n = matrix.region_count();
     let mut distances = vec![f64::INFINITY; n * n];
     for source in 0..n {
-        let row = dijkstra(matrix, source, None);
+        let row = dijkstra(matrix, source, None, 1.0);
         distances[source * n..(source + 1) * n].copy_from_slice(&row);
     }
     distances
@@ -88,7 +88,12 @@ pub fn all_pairs_shortest_paths(matrix: &ConnectivityMatrix) -> Vec<f64> {
 /// `subset` is a membership mask over the node indices; when supplied, only
 /// nodes it admits may be visited. That is what lets the local-efficiency
 /// computation run on a neighbourhood without materialising a subgraph.
-fn dijkstra(matrix: &ConnectivityMatrix, source: usize, subset: Option<&[bool]>) -> Vec<f64> {
+fn dijkstra(
+    matrix: &ConnectivityMatrix,
+    source: usize,
+    subset: Option<&[bool]>,
+    cost_scale: f64,
+) -> Vec<f64> {
     let n = matrix.region_count();
     let mut distances = vec![f64::INFINITY; n];
     if subset.is_some_and(|mask| !mask[source]) {
@@ -115,7 +120,7 @@ fn dijkstra(matrix: &ConnectivityMatrix, source: usize, subset: Option<&[bool]>)
             if subset.is_some_and(|mask| !mask[neighbour]) {
                 continue;
             }
-            let step = distance + matrix.weighting().path_cost(*weight);
+            let step = distance + matrix.weighting().path_cost(*weight) * cost_scale;
             if step < distances[neighbour] {
                 distances[neighbour] = step;
                 heap.push(Frontier {
@@ -152,25 +157,96 @@ pub struct MeanLengthPathMeasures {
 
 /// Compute typed path length and efficiency from MeanLength edge costs.
 ///
+/// Traversal stores one row, and changes the internal length scale by an exact
+/// power of two only when a simple path could otherwise overflow in millimetres.
+///
 /// # Errors
 ///
-/// Returns [`ConnectomeError::NotMeanLength`] for strength-based weights.
+/// Returns [`ConnectomeError::NotMeanLength`] for strength-based weights or
+/// [`ConnectomeError::PhysicalPathRange`] when an extreme range of positive
+/// costs cannot be scaled exactly or the reported SI values cannot be represented.
 pub fn mean_length_path_measures(
     matrix: &ConnectivityMatrix,
 ) -> Result<MeanLengthPathMeasures, ConnectomeError> {
     if matrix.weighting() != EdgeWeighting::MeanLength {
         return Err(ConnectomeError::NotMeanLength);
     }
-    let summary = summarise(&all_pairs_shortest_paths(matrix));
+    let n = matrix.region_count();
+    let pairs = n.saturating_sub(1) * n;
+    let mut minimum = f64::INFINITY;
+    let mut maximum: f64 = 0.0;
+    for i in 0..n {
+        for (j, &weight) in matrix.row(i).iter().enumerate() {
+            if i != j && weight > 0.0 {
+                minimum = minimum.min(weight);
+                maximum = maximum.max(weight);
+            }
+        }
+    }
+    if pairs == 0 || maximum == 0.0 {
+        return Ok(MeanLengthPathMeasures {
+            characteristic_path_length: None,
+            reachable_pair_fraction: 0.0,
+            global_efficiency: ReciprocalLength::from_unit::<PerMeter>(0.0),
+        });
+    }
+    let scale = physical_path_scale(n, maximum);
+    let smallest = minimum * scale;
+    if scale != 1.0 && !smallest.is_normal() {
+        return Err(ConnectomeError::PhysicalPathRange);
+    }
+    let mut reachable = 0;
+    let mut mean_distance = 0.0;
+    let mut inverse_sum = 0.0;
+    for i in 0..n {
+        let row = dijkstra(matrix, i, None, scale);
+        for (j, d) in row.into_iter().enumerate() {
+            if i != j && d.is_finite() {
+                reachable += 1;
+                // The difference of two nonnegative distances is representable;
+                // a sum of those distances need not be.
+                mean_distance += (d - mean_distance) / pair_count_as_f64(reachable);
+                // At least two terms have value 1 for the shortest edge of an
+                // undirected graph. No individual reciprocal can overflow.
+                inverse_sum += smallest / d;
+            }
+        }
+    }
+    let pair_count = pair_count_as_f64(pairs);
+    let metres_per_scaled_unit = Millimeter::SCALE / scale;
+    let mean_metres = mean_distance * metres_per_scaled_unit;
+    let efficiency_per_metre = ((inverse_sum / pair_count) / metres_per_scaled_unit) / smallest;
+    if !mean_metres.is_finite()
+        || mean_metres == 0.0
+        || !efficiency_per_metre.is_finite()
+        || efficiency_per_metre == 0.0
+    {
+        return Err(ConnectomeError::PhysicalPathRange);
+    }
     Ok(MeanLengthPathMeasures {
-        characteristic_path_length: summary
-            .characteristic_path_length
-            .map(Length::from_unit::<Millimeter>),
-        reachable_pair_fraction: summary.reachable_pair_fraction,
-        global_efficiency: ReciprocalLength::from_unit::<PerMeter>(
-            summary.global_efficiency / Millimeter::SCALE,
-        ),
+        characteristic_path_length: Some(Length::from_unit::<Meter>(mean_metres)),
+        reachable_pair_fraction: pair_count_as_f64(reachable) / pair_count,
+        global_efficiency: ReciprocalLength::from_unit::<PerMeter>(efficiency_per_metre),
     })
+}
+
+/// One spare binary exponent also keeps the last, possibly cyclic relaxation
+/// below the largest finite value, even when the simple path nearly fills it.
+fn physical_path_scale(nodes: usize, max_edge: f64) -> f64 {
+    let span = pair_count_as_f64(nodes.next_power_of_two()) * 2.0;
+    if max_edge > f64::MAX / span {
+        span.recip()
+    } else {
+        1.0
+    }
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "an allocatable dense matrix has fewer than 2^53 pairs in practice"
+)]
+fn pair_count_as_f64(count: usize) -> f64 {
+    count as f64
 }
 
 /// Summarise an all-pairs distance matrix from [`all_pairs_shortest_paths`].
@@ -257,7 +333,7 @@ pub fn local_efficiency(matrix: &ConnectivityMatrix) -> Box<[f64]> {
             // to all of them by definition.
             let mut reciprocal_total = 0.0;
             for source in &neighbours {
-                let distances = dijkstra(matrix, *source, Some(&mask));
+                let distances = dijkstra(matrix, *source, Some(&mask), 1.0);
                 for target in &neighbours {
                     if source == target {
                         continue;

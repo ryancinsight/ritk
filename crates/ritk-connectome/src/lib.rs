@@ -99,6 +99,9 @@ pub enum ConnectomeError {
     /// Physical path metrics require length costs, not strength proxies.
     #[error("physical path measures require MeanLength weighting")]
     NotMeanLength,
+    /// A physical distance or efficiency cannot be represented without losing its value.
+    #[error("MeanLength path measures exceed the representable numeric range")]
+    PhysicalPathRange,
     /// A decoded matrix violates a storage invariant.
     #[error("malformed connectome over {regions} regions: {reason}")]
     MalformedMatrix {
