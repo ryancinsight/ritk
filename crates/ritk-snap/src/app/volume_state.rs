@@ -67,6 +67,8 @@ impl SnapApp {
         }
         let status_msg = vol.load_status(status_msg);
         self.loaded = Some(vol);
+        // Browse indices are tied to the volume that produced the permutation.
+        self.image_browse = Vec::new();
         self.viewer_state = state;
         self.window_source = super::window_level::WindowSource::FileFollow;
         self.axis = protocol.preferred_axis.min(2);

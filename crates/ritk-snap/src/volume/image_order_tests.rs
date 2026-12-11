@@ -163,3 +163,72 @@ fn a_rejected_panel_does_not_sort_earlier_panels() {
     assert_eq!(primary.data.as_slice(), &[10.0, 20.0, 30.0]);
     assert_eq!(first.data.as_slice(), &[10.0, 20.0, 30.0]);
 }
+
+/// Headless regression at the app's real volume-install seam. The Windows and
+/// browser sessions both install a successfully prepared primary here.
+#[test]
+fn replacing_sorted_series_does_not_reuse_the_previous_physical_order() {
+    let _trace = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_test_writer()
+            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
+            .finish(),
+    );
+    let (mut app, next) = tracing::info_span!("arrange").in_scope(|| {
+        let old = canonical_stack();
+        let mut app = crate::app::SnapApp::default();
+        app.load_volume(old, "First study".to_owned());
+        app.image_browse = image_browse_order(
+            app.loaded.as_ref().expect("old volume"),
+            ImageSortMode::InstanceNumber,
+        )
+        .expect("sort first study");
+
+        let mut next = canonical_stack();
+        next.shape[0] = 2;
+        next.data = Arc::new(vec![40.0, 60.0]);
+        next.padding = ritk_io::StoredPaddingMask::new(2);
+        next.origin[2] = 10.0;
+        next.metadata
+            .as_mut()
+            .expect("second study metadata")
+            .slices = vec![
+            positioned_slice(1, 10.0, 40.0),
+            positioned_slice(2, 11.0, 60.0),
+        ];
+        (app, next)
+    });
+    let original_order = app.image_browse.clone();
+    let (center, first, restored_center) = tracing::info_span!("act").in_scope(|| {
+        app.load_volume(next, "Second study".to_owned());
+        let visit = |app: &crate::app::SnapApp| {
+            let (index, _) = app.axis_slice_info(0);
+            visit_browse_plane(
+                app.loaded.as_ref().expect("replacement volume"),
+                &app.image_browse,
+                index,
+            )
+        };
+        let center = visit(&app);
+        app.set_slice_for_axis(0, 0);
+        let first = visit(&app);
+        let restored_center = app
+            .reset_file_window()
+            .then(|| app.viewer_state.window.expect("file window").center);
+        (center, first, restored_center)
+    });
+    tracing::info_span!("assert").in_scope(|| {
+        assert_eq!(original_order, [2, 0, 1]);
+        let center = center.expect("new volume center plane is renderable");
+        assert_eq!(
+            (center.intensity, center.patient_mm[2], center.window_center),
+            (60.0, 11.0, Some(60.0))
+        );
+        let first = first.expect("new volume first plane is renderable");
+        assert_eq!(
+            (first.intensity, first.patient_mm[2], first.window_center),
+            (40.0, 10.0, Some(40.0))
+        );
+        assert_eq!(restored_center, Some(40.0));
+    });
+}

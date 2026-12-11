@@ -6,6 +6,8 @@ on:
       - 'crates/ritk-dicom/src/**'
       - 'crates/ritk-io/src/format/dicom/**'
       - 'crates/ritk-snap/src/dicom/**'
+      - 'crates/ritk-snap/src/app/volume_state.rs'
+      - 'crates/ritk-snap/src/volume/image_order_tests.rs'
       - 'crates/ritk-snap/src/render/slice_render.rs'
       - 'crates/ritk-snap/src/loaded_volume.rs'
       - 'crates/ritk-snap/src/registration/**'
@@ -61,6 +63,17 @@ jobs:
           if ($status -ne 0) { exit $status }
           if (-not ($result -match 'native_file_window_key_uses_only_the_active_comparison_image \.\.\. ok$')) {
             throw 'The native file-window shortcut regression did not execute and pass.'
+          }
+      - name: Test browse order after replacing a volume
+        shell: pwsh
+        run: |
+          $test = 'volume::image_order::tests::replacing_sorted_series_does_not_reuse_the_previous_physical_order'
+          $result = & cargo test --locked --release -p ritk-snap --lib $test -- --exact
+          $status = $LASTEXITCODE
+          $result | Write-Output
+          if ($status -ne 0) { exit $status }
+          if (-not ($result -match ('^test ' + [regex]::Escape($test) + ' \.\.\. ok$'))) {
+            throw 'The replacement-volume browse-order regression did not execute and pass.'
           }
       - name: Test the Tools menu and CT/MR registration
         run: cargo test --locked --release -p ritk-snap --lib registration
