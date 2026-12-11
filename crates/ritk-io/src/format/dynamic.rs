@@ -3,7 +3,8 @@
 //! A frame's time is a [`horae::time::Instant`]: a finite point on the aequitas
 //! time axis. Zero is a real instant, and two frames that share an instant are
 //! rejected. Intensity stays in the caller's sample units. A pixel shift names
-//! its row and column separately.
+//! its row and column separately. A fractional shift is still a pixel offset,
+//! not a length and not a time.
 
 use std::cmp::Ordering;
 
@@ -53,6 +54,51 @@ impl PixelShift {
     }
 }
 
+/// Sub-pixel translation applied to a mask before it is subtracted.
+///
+/// `rows` and `columns` are pixel offsets, not lengths and not instants.
+/// Zero is a real shift: it leaves the mask on its source indices. A
+/// non-finite component cannot be constructed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FractionalPixelShift {
+    rows: f64,
+    columns: f64,
+}
+
+impl FractionalPixelShift {
+    /// Shift that leaves every mask pixel on its source index.
+    pub const IDENTITY: Self = Self {
+        rows: 0.0,
+        columns: 0.0,
+    };
+
+    /// A finite shift of `rows` and `columns` pixels.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DynamicSeriesError::NonFiniteShift`] when either component
+    /// is NaN or infinite.
+    pub const fn new(rows: f64, columns: f64) -> Result<Self, DynamicSeriesError> {
+        if rows.is_finite() && columns.is_finite() {
+            Ok(Self { rows, columns })
+        } else {
+            Err(DynamicSeriesError::NonFiniteShift)
+        }
+    }
+
+    /// Row offset in pixels.
+    #[must_use]
+    pub const fn rows(self) -> f64 {
+        self.rows
+    }
+
+    /// Column offset in pixels.
+    #[must_use]
+    pub const fn columns(self) -> f64 {
+        self.columns
+    }
+}
+
 /// Why a dynamic-series measurement was rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum DynamicSeriesError {
@@ -74,6 +120,9 @@ pub enum DynamicSeriesError {
     /// The column count does not tile the frame.
     #[error("column count does not tile the frame")]
     InvalidGeometry,
+    /// A pixel-shift component was NaN or infinite.
+    #[error("pixel shift is not finite")]
+    NonFiniteShift,
 }
 
 /// Mean region intensity of each frame, ordered by acquisition time.
@@ -141,6 +190,45 @@ pub fn subtract_shifted_mask(
             Some(mask_sample) => sample - mask_sample,
             None => sample,
         };
+        if !difference.is_finite() {
+            return Err(DynamicSeriesError::NonFiniteSample);
+        }
+        output.push(difference);
+    }
+    Ok(output)
+}
+
+/// Subtract `mask` from `frame` after a sub-pixel translation.
+///
+/// The mask is sampled with bilinear weights. A corner that falls outside the
+/// frame contributes nothing, so an integer shift matches
+/// [`subtract_shifted_mask`] and an uncovered pixel keeps the frame sample.
+///
+/// # Errors
+///
+/// Returns [`DynamicSeriesError::ShapeMismatch`] when the buffers differ in
+/// length, [`DynamicSeriesError::InvalidGeometry`] when `columns` does not
+/// tile that length, and [`DynamicSeriesError::NonFiniteSample`] when a
+/// consumed sample is not finite.
+pub fn subtract_fractional_mask(
+    frame: &[f64],
+    mask: &[f64],
+    columns: usize,
+    shift: FractionalPixelShift,
+) -> Result<Vec<f64>, DynamicSeriesError> {
+    if frame.len() != mask.len() {
+        return Err(DynamicSeriesError::ShapeMismatch);
+    }
+    let rows = tiled_rows(frame.len(), columns)?;
+    let mut output = Vec::with_capacity(frame.len());
+    for (index, sample) in frame.iter().copied().enumerate() {
+        if !sample.is_finite() {
+            return Err(DynamicSeriesError::NonFiniteSample);
+        }
+        let row = index / columns;
+        let column = index % columns;
+        let mask_sample = bilinear_mask(mask, rows, columns, row, column, shift)?;
+        let difference = sample - mask_sample;
         if !difference.is_finite() {
             return Err(DynamicSeriesError::NonFiniteSample);
         }
@@ -233,6 +321,85 @@ fn mask_at(
         return Ok(None);
     };
     let sample = mask[source];
+    if !sample.is_finite() {
+        return Err(DynamicSeriesError::NonFiniteSample);
+    }
+    Ok(Some(sample))
+}
+
+fn bilinear_mask(
+    mask: &[f64],
+    rows: usize,
+    columns: usize,
+    row: usize,
+    column: usize,
+    shift: FractionalPixelShift,
+) -> Result<f64, DynamicSeriesError> {
+    let source_row = row as f64 - shift.rows();
+    let source_column = column as f64 - shift.columns();
+    let row_floor = source_row.floor();
+    let column_floor = source_column.floor();
+    let row_weight = source_row - row_floor;
+    let column_weight = source_column - column_floor;
+    let mut sum = 0.0;
+    for row_step in 0..2 {
+        for column_step in 0..2 {
+            let weight =
+                corner_weight(row_step, row_weight) * corner_weight(column_step, column_weight);
+            if weight == 0.0 {
+                continue;
+            }
+            let Some(sample) = mask_sample_at(
+                mask,
+                rows,
+                columns,
+                floor_coordinate(row_floor) + i64::from(row_step),
+                floor_coordinate(column_floor) + i64::from(column_step),
+            )?
+            else {
+                continue;
+            };
+            sum += weight * sample;
+        }
+    }
+    Ok(sum)
+}
+
+fn corner_weight(step: i32, fraction: f64) -> f64 {
+    if step == 0 {
+        1.0 - fraction
+    } else {
+        fraction
+    }
+}
+
+fn floor_coordinate(value: f64) -> i64 {
+    if value >= i64::MAX as f64 {
+        i64::MAX
+    } else if value <= i64::MIN as f64 {
+        i64::MIN
+    } else {
+        value as i64
+    }
+}
+
+fn mask_sample_at(
+    mask: &[f64],
+    rows: usize,
+    columns: usize,
+    row: i64,
+    column: i64,
+) -> Result<Option<f64>, DynamicSeriesError> {
+    let Ok(row) = usize::try_from(row) else {
+        return Ok(None);
+    };
+    let Ok(column) = usize::try_from(column) else {
+        return Ok(None);
+    };
+    if row >= rows || column >= columns {
+        return Ok(None);
+    }
+    let sample = mask[row * columns + column];
     if !sample.is_finite() {
         return Err(DynamicSeriesError::NonFiniteSample);
     }
