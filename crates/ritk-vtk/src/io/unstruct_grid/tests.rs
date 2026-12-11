@@ -228,3 +228,20 @@ POINTS 18446744073709551615 float
         "the overflow must be reported, not wrapped, got: {message}"
     );
 }
+
+/// #1206: VTK 5.1 `CELLS nOffsets nConn` with OFFSETS/CONNECTIVITY arrays.
+#[test]
+fn vtk51_ascii_unstructured_cells_decode() {
+    let src = "# vtk DataFile Version 5.1\nvtk output\nASCII\nDATASET UNSTRUCTURED_GRID\n\
+               POINTS 4 float\n0 0 0 1 0 0 0 1 0 0 0 1\n\
+               CELLS 3 7\nOFFSETS vtktypeint64\n0 4 7\n\
+               CONNECTIVITY vtktypeint64\n0 1 2 3 0 1 2\n\
+               CELL_TYPES 2\n10\n5\n";
+    let mut reader = std::io::Cursor::new(src.as_bytes());
+    let grid = parse_unstructured_grid(&mut reader).expect("VTK 5.1 grid must decode");
+    assert_eq!(grid.cells, vec![vec![0u32, 1, 2, 3], vec![0, 1, 2]]);
+    assert_eq!(
+        grid.cell_types,
+        vec![VtkCellType::Tetra, VtkCellType::Triangle]
+    );
+}

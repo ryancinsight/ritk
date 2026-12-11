@@ -260,3 +260,84 @@ fn parse_ply_rejects_hostile_vertex_count_without_oom() {
         "unexpected error: {err}"
     );
 }
+
+// ── #1227: extra properties and elements are skipped by declared size ───────
+
+fn header(body: &str) -> Vec<u8> {
+    format!("ply\nformat binary_little_endian 1.0\n{body}end_header\n").into_bytes()
+}
+
+fn quad_vertices() -> Vec<u8> {
+    [[0.0f32, 0., 0.], [1., 0., 0.], [0., 1., 0.], [1., 1., 0.]]
+        .iter()
+        .flatten()
+        .flat_map(|v| v.to_le_bytes())
+        .collect()
+}
+
+/// Per-face colours after `vertex_indices` (MeshLab / Open3D layout).
+#[test]
+fn binary_ply_with_face_colours_reads_every_face() {
+    let mut ply = header(
+        "element vertex 4\nproperty float x\nproperty float y\nproperty float z\n\
+         element face 2\nproperty list uchar int vertex_indices\n\
+         property uchar red\nproperty uchar green\nproperty uchar blue\n",
+    );
+    ply.extend(quad_vertices());
+    for (face, rgb) in [([0i32, 1, 2], [255u8, 0, 0]), ([1, 3, 2], [0, 255, 0])] {
+        ply.push(3);
+        ply.extend(face.iter().flat_map(|i| i.to_le_bytes()));
+        ply.extend_from_slice(&rgb);
+    }
+    let poly = parse_ply(&ply).expect("coloured PLY must decode");
+    assert_eq!(poly.polygons, vec![vec![0u32, 1, 2], vec![1, 3, 2]]);
+}
+
+/// A vertex list property, an `edge` element and a face texcoord list.
+#[test]
+fn binary_ply_skips_vertex_lists_other_elements_and_texcoords() {
+    let mut ply = header(
+        "element vertex 4\nproperty float x\nproperty list uchar float extra\n\
+         property float y\nproperty float z\n\
+         element edge 1\nproperty int vertex1\nproperty int vertex2\n\
+         element face 1\nproperty list uchar uint vertex_indices\n\
+         property list uchar float texcoord\n",
+    );
+    for p in [[0.0f32, 0., 0.], [1., 0., 0.], [0., 1., 0.], [1., 1., 0.]] {
+        ply.extend(p[0].to_le_bytes());
+        ply.push(2);
+        ply.extend([9.0f32, 9.0].iter().flat_map(|v| v.to_le_bytes()));
+        ply.extend(p[1].to_le_bytes());
+        ply.extend(p[2].to_le_bytes());
+    }
+    ply.extend([0i32, 3].iter().flat_map(|v| v.to_le_bytes()));
+    ply.push(3);
+    ply.extend([1u32, 3, 2].iter().flat_map(|v| v.to_le_bytes()));
+    ply.push(6);
+    ply.extend([0.5f32; 6].iter().flat_map(|v| v.to_le_bytes()));
+
+    let poly = parse_ply(&ply).expect("PLY with extra data must decode");
+    assert_eq!(poly.points[3], [1.0, 1.0, 0.0]);
+    assert_eq!(poly.polygons, vec![vec![1u32, 3, 2]]);
+}
+
+/// ASCII: a face element declared before the vertex element.
+#[test]
+fn ascii_ply_face_element_before_vertex_element() {
+    let ply = b"ply\nformat ascii 1.0\nelement face 1\nproperty list uchar int vertex_indices\n\
+property uchar red\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\n\
+end_header\n3 0 1 2 200\n0 0 0\n1 0 0\n0 1 0\n";
+    let poly = parse_ply(ply).expect("face-first PLY must decode");
+    assert_eq!(poly.points.len(), 3);
+    assert_eq!(poly.polygons, vec![vec![0u32, 1, 2]]);
+}
+
+/// A dangling face index is an error instead of a later panic.
+#[test]
+fn ply_out_of_range_face_index_is_rejected() {
+    let ply = b"ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\n\
+property float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n\
+0 0 0\n1 0 0\n0 1 0\n3 0 1 7\n";
+    let err = parse_ply(ply).expect_err("index 7 of 3 vertices");
+    assert!(err.to_string().contains("out of range"), "{err}");
+}

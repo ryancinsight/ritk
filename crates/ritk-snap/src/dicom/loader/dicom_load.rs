@@ -15,7 +15,7 @@ use ritk_io::{
 };
 use tracing::info;
 
-use crate::LoadedVolume;
+use crate::{AcquiredPlanes, LoadedVolume};
 
 #[cfg(any(windows, target_arch = "wasm32"))]
 const SERIES_PREVIEW_DECODED_BYTE_BUDGET: usize = 64 * 1024 * 1024;
@@ -169,7 +169,9 @@ fn loaded_volume_from_decoded_series(decoded: ritk_io::DecodedDicomSeries) -> Re
         decoded.metadata,
         None,
     )?;
-    volume.has_acquired_slice_index = !decoded.resampled_slice_grid;
+    if !decoded.resampled_slice_grid {
+        volume.acquired_planes = AcquiredPlanes::SourceInstances;
+    }
     Ok(volume)
 }
 
@@ -204,7 +206,7 @@ fn loaded_volume_from_scalar_data(
         origin,
         direction,
         metadata: Some(Box::new(meta)),
-        has_acquired_slice_index: false,
+        acquired_planes: AcquiredPlanes::Unqualified,
         source,
         modality,
         patient_name,
@@ -328,6 +330,13 @@ fn load_dicom_multiframe_volume_from_scanned_series(
     .with_context(|| format!("failed to load DICOM multi-frame object {:?}", slice.path))?;
 
     let mut metadata = volume_metadata(series);
+    // Resampled frames have no one-to-one source frame; acquired frames
+    // share the object's top-level attributes (PS3.3 C.11.2 for VOI).
+    let acquired_planes = if flat.slice_provenance.is_some() {
+        AcquiredPlanes::Unqualified
+    } else {
+        AcquiredPlanes::ObjectFrames
+    };
     if flat.slice_provenance.is_some() {
         for slice in &mut metadata.slices {
             slice.exact_pixels = None;
@@ -366,7 +375,7 @@ fn load_dicom_multiframe_volume_from_scanned_series(
     );
     let direction = flat.direction.to_row_major();
     metadata.direction = flat.direction.to_column_major();
-    loaded_volume_from_scalar_data(
+    let mut volume = loaded_volume_from_scalar_data(
         Arc::new(flat.data),
         flat.shape,
         metadata.spacing_mm(),
@@ -374,7 +383,9 @@ fn load_dicom_multiframe_volume_from_scanned_series(
         direction,
         metadata,
         None,
-    )
+    )?;
+    volume.acquired_planes = acquired_planes;
+    Ok(volume)
 }
 
 /// Build a colour [`LoadedVolume`] from the substrate-free flat RGB core.
@@ -418,7 +429,7 @@ fn loaded_volume_from_color_flat(
         origin,
         direction,
         metadata: Some(Box::new(meta)),
-        has_acquired_slice_index: false,
+        acquired_planes: AcquiredPlanes::Unqualified,
         source,
         modality,
         patient_name,

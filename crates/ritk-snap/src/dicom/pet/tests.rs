@@ -20,7 +20,7 @@ fn minimal_vol(
         origin: [0.0, 0.0, 0.0],
         direction: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
         metadata: None,
-        has_acquired_slice_index: false,
+        acquired_planes: crate::AcquiredPlanes::Unqualified,
         source: None,
         modality: Some(ArrayString::from("PT").expect("infallible: validated precondition")),
         patient_name: None,

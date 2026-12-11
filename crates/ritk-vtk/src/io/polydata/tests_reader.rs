@@ -139,3 +139,79 @@ NORMALS norm float\n\
         _ => panic!("expected Normals"),
     }
 }
+
+// ── #1206: VTK 5.1 cell layout and typed BINARY attributes ──────────────────
+
+/// The VTK ≥ 9.1 default ASCII layout from `vtkDataWriter::WriteCells`.
+#[test]
+fn vtk51_ascii_offsets_connectivity_cells_decode() {
+    let src = "# vtk DataFile Version 5.1\nvtk output\nASCII\nDATASET POLYDATA\n\
+               POINTS 5 float\n0 0 0 1 0 0 0 1 0 1 1 0 2 1 0\n\
+               POLYGONS 3 7\nOFFSETS vtktypeint64\n0 3 7\n\
+               CONNECTIVITY vtktypeint64\n0 1 2 1 3 4 2\n";
+    let poly = parse_str(src).expect("VTK 5.1 polydata must decode");
+    assert_eq!(poly.polygons, vec![vec![0u32, 1, 2], vec![1, 3, 4, 2]]);
+}
+
+fn be_bytes<T, const N: usize>(values: &[T], f: impl Fn(&T) -> [u8; N]) -> Vec<u8> {
+    values.iter().flat_map(f).collect()
+}
+
+/// BINARY 5.1 file with Int64 offsets, `int` labels and `double` normals.
+#[test]
+fn vtk51_binary_typed_cells_and_attributes_decode() {
+    let mut src =
+        b"# vtk DataFile Version 5.1\nvtk output\nBINARY\nDATASET POLYDATA\nPOINTS 3 double\n"
+            .to_vec();
+    src.extend(be_bytes(&[0.0f64, 0., 0., 1., 0., 0., 0., 1., 0.], |v| {
+        v.to_be_bytes()
+    }));
+    src.extend_from_slice(b"\nPOLYGONS 2 3\nOFFSETS vtktypeint64\n");
+    src.extend(be_bytes(&[0i64, 3], |v| v.to_be_bytes()));
+    src.extend_from_slice(b"\nCONNECTIVITY vtktypeint64\n");
+    src.extend(be_bytes(&[0i64, 1, 2], |v| v.to_be_bytes()));
+    src.extend_from_slice(b"\nPOINT_DATA 3\nSCALARS labels int 1\nLOOKUP_TABLE default\n");
+    src.extend(be_bytes(&[1i32, 2, 3], |v| v.to_be_bytes()));
+    src.extend_from_slice(b"\nNORMALS n double\n");
+    src.extend(be_bytes(&[0.0f64, 0., 1., 0., 0., 1., 0., 0., 1.], |v| {
+        v.to_be_bytes()
+    }));
+    src.extend_from_slice(b"\n");
+
+    let poly = parse_polydata(&mut Cursor::new(src)).expect("binary 5.1 polydata must decode");
+    assert_eq!(poly.points[1], [1.0, 0.0, 0.0]);
+    assert_eq!(poly.polygons, vec![vec![0u32, 1, 2]]);
+    assert_eq!(
+        poly.point_data.get("labels"),
+        Some(&AttributeArray::Scalars {
+            values: vec![1.0, 2.0, 3.0],
+            num_components: 1
+        })
+    );
+    assert_eq!(
+        poly.point_data.get("n"),
+        Some(&AttributeArray::Normals {
+            values: vec![[0.0, 0.0, 1.0]; 3]
+        })
+    );
+}
+
+/// A 4.2-layout BINARY file with `unsigned_char` scalars decodes by type.
+#[test]
+fn binary_unsigned_char_scalars_decode_by_declared_type() {
+    let mut src =
+        b"# vtk DataFile Version 3.0\nvtk output\nBINARY\nDATASET POLYDATA\nPOINTS 2 float\n"
+            .to_vec();
+    src.extend(be_bytes(&[0.0f32, 0., 0., 1., 0., 0.], |v| v.to_be_bytes()));
+    src.extend_from_slice(b"\nPOINT_DATA 2\nSCALARS u unsigned_char 1\nLOOKUP_TABLE default\n");
+    src.extend_from_slice(&[7u8, 200]);
+    src.extend_from_slice(b"\n");
+    let poly = parse_polydata(&mut Cursor::new(src)).expect("uchar scalars must decode");
+    assert_eq!(
+        poly.point_data.get("u"),
+        Some(&AttributeArray::Scalars {
+            values: vec![7.0, 200.0],
+            num_components: 1
+        })
+    );
+}

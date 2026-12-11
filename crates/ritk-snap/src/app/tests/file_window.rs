@@ -1,13 +1,15 @@
 use super::{test_volume, SnapApp};
 use crate::dicom::loader::{load_volume_from_path, tests::fixtures};
 use crate::presentation::PresentationFrame;
+use crate::render::grayscale::file_window_for_plane;
 use crate::render::{NamedColorMap, WindowLevel};
+use crate::AcquiredPlanes;
 use anyhow::{Context, Result};
 use ritk_io::{DicomReadMetadata, DicomSliceMetadata};
 
 fn volume_with_windows(windows: [Option<(f64, f64)>; 3]) -> crate::LoadedVolume {
     let mut volume = test_volume([3, 2, 2]);
-    volume.has_acquired_slice_index = true;
+    volume.acquired_planes = AcquiredPlanes::SourceInstances;
     volume.metadata = Some(Box::new(DicomReadMetadata {
         dimensions: [2, 2, 3],
         slices: windows
@@ -105,7 +107,7 @@ fn file_window_does_not_assume_same_depth_means_acquired() -> Result<()> {
     )?;
     let mut volume = load_volume_from_path(root.path())?;
     assert_eq!(volume.shape[0], 3);
-    assert!(!volume.has_acquired_slice_index);
+    assert_eq!(volume.acquired_planes, AcquiredPlanes::Unqualified);
     assert_eq!(
         volume.reconstructed_slice_label(0, 1),
         Some("Interpolated slice")
@@ -124,5 +126,92 @@ fn file_window_does_not_assume_same_depth_means_acquired() -> Result<()> {
     assert_eq!(app.viewer_state.slice_index, 1);
     assert_eq!(app.browser_window_level_values(), (60.0, 400.0));
     assert!(!app.reset_file_window());
+    Ok(())
+}
+
+/// One multi-frame object: a single metadata member whose top-level window
+/// applies to every frame (PS3.3 C.11.2).
+fn multiframe_with_window(frames: usize) -> crate::LoadedVolume {
+    let mut volume = test_volume([frames, 2, 2]);
+    volume.acquired_planes = AcquiredPlanes::ObjectFrames;
+    let mut slice = DicomSliceMetadata::default();
+    slice.window_center = Some(slice.value_unit.sample(40.0));
+    slice.window_width = Some(slice.value_unit.sample(80.0));
+    volume.metadata = Some(Box::new(DicomReadMetadata {
+        dimensions: [2, 2, frames],
+        slices: vec![slice],
+        ..DicomReadMetadata::default()
+    }));
+    volume
+}
+
+#[test]
+fn multiframe_object_window_applies_to_every_acquired_frame() {
+    let frames = 5;
+    let volume = multiframe_with_window(frames);
+    for index in [0, frames / 2, frames - 1] {
+        assert_eq!(file_window_for_plane(&volume, 0, index), Some((40.0, 80.0)));
+    }
+    assert_eq!(file_window_for_plane(&volume, 0, frames), None);
+    // Reformatted planes cross every frame and have no source instance.
+    assert_eq!(file_window_for_plane(&volume, 1, 0), None);
+    assert_eq!(file_window_for_plane(&volume, 2, 0), None);
+
+    // The single object's window is not borrowed by a resampled grid, nor by
+    // a stack that claims one instance per plane but retains only one.
+    let mut resampled = multiframe_with_window(frames);
+    resampled.acquired_planes = AcquiredPlanes::Unqualified;
+    let mut mismatched = multiframe_with_window(frames);
+    mismatched.acquired_planes = AcquiredPlanes::SourceInstances;
+    for index in [0, frames / 2, frames - 1] {
+        assert_eq!(file_window_for_plane(&resampled, 0, index), None);
+        assert_eq!(file_window_for_plane(&mismatched, 0, index), None);
+    }
+}
+
+#[test]
+fn multiframe_file_window_opens_and_restores_on_every_frame() -> Result<()> {
+    use ritk_dicom::dataset::{DicomFile, DicomTag, VR};
+
+    let control_root = tempfile::tempdir()?;
+    fixtures::write_multiframe(control_root.path(), fixtures::MULTIFRAME_SHAPE[0], None)?;
+    let mut control = SnapApp::default();
+    control.load_volume(load_volume_from_path(control_root.path())?, String::new());
+    let protocol = control.browser_window_level_values();
+    assert_ne!(protocol, (40.0, 80.0));
+
+    let root = tempfile::tempdir()?;
+    let (filename, _) =
+        fixtures::write_multiframe(root.path(), fixtures::MULTIFRAME_SHAPE[0], None)?;
+    let path = root.path().join(filename);
+    let mut object = DicomFile::open(&path)?;
+    object.put_value(DicomTag::new(0x0028, 0x1050), VR::DS, "40");
+    object.put_value(DicomTag::new(0x0028, 0x1051), VR::DS, "80");
+    object.write_to_file(&path)?;
+    let volume = load_volume_from_path(root.path())?;
+    assert_eq!(volume.shape, fixtures::MULTIFRAME_SHAPE);
+    assert_eq!(volume.acquired_planes, AcquiredPlanes::ObjectFrames);
+    assert_eq!(
+        volume.metadata.as_ref().context("metadata")?.slices.len(),
+        1
+    );
+
+    let mut app = SnapApp::default();
+    app.load_volume(volume, String::new());
+    assert_eq!(app.browser_window_level_values(), (40.0, 80.0));
+
+    // RestoreFileWindow (key 0) returns to the object's window on each frame.
+    for index in [0, fixtures::MULTIFRAME_SHAPE[0] - 1] {
+        app.apply_preset(crate::ui::window_presets::WindowPreset::ct_presets()[2]);
+        app.set_slice_for_axis(0, index);
+        assert_ne!(app.browser_window_level_values(), (40.0, 80.0));
+        assert!(app.reset_file_window());
+        assert_eq!(app.browser_window_level_values(), (40.0, 80.0));
+    }
+    app.apply_preset(crate::ui::window_presets::WindowPreset::ct_presets()[2]);
+    let pinned = app.browser_window_level_values();
+    app.axis = 1;
+    assert!(!app.reset_file_window());
+    assert_eq!(app.browser_window_level_values(), pinned);
     Ok(())
 }
