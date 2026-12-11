@@ -216,6 +216,8 @@ pub fn run_eframe_app() -> anyhow::Result<()> {
 /// series. With the eframe compatibility shell, `initial_path` is queued for loading
 /// on the first UI update. On Windows, the default launch uses the Métis host;
 /// pass `metis_native: false` to select the eframe compatibility shell.
+/// On Linux and macOS, `metis_native` requires `capture` and uses the same
+/// retained-frame lifecycle without creating a window.
 /// Directory paths are also scanned for the DICOM
 /// series browser before the first frame; a requested capture waits for that
 /// load to publish before taking its frame.

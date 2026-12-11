@@ -1,6 +1,17 @@
 name: AsterSlice Métis browser DICOM
 
 on:
+  # Reuse the complete existing real-browser suite when the shared session
+  # or browser transport changes; unrelated PRs retain the scheduled gate.
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'crates/ritk-snap/src/presentation/native_session.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/browser.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/events.rs'
+      - 'crates/ritk-snap/src/presentation/web/**'
+      - '.github/workflows/metis-browser-dicom.yml'
   schedule:
     - cron: "17 4 * * 6"
   workflow_dispatch:
@@ -19,10 +30,11 @@ env:
 
 concurrency:
   group: ritk-snap-metis-browser-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build-browser:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Build RITK and Métis browser bundle
     runs-on: ubuntu-24.04
     timeout-minutes: 30

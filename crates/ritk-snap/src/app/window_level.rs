@@ -20,8 +20,7 @@ pub(crate) enum WindowSource {
 
 /// Failure to save or apply a numbered custom window/level preset.
 ///
-/// Windows-only: custom presets live in native Display-menu state, which is
-/// compiled out on other platforms.
+/// Custom presets belong to the shared native and browser Display-menu state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum CustomPresetError {
     /// The requested slot is outside the numbered custom table.
