@@ -2,10 +2,11 @@
 
 use crate::format::dicom::reader::dicomdir::discover_files_with_budget;
 use anyhow::{Context, Result};
-use ritk_dicom::{read_file_with_budget, scan_part10_attributes, tags};
+use ritk_dicom::{read_file_with_budget, tags};
 use std::path::Path;
 
 use crate::format::dicom::identity::image_series_uid_from;
+use crate::format::dicom::reader::import::scan_import_attributes;
 use crate::format::dicom::reader::types::{literal_arraystring, truncate_arraystring};
 use crate::format::dicom::reader::DicomReadBudget;
 
@@ -92,7 +93,7 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
         encoded.len(),
         |i| -> anyhow::Result<Option<CatalogInstance>> {
             let (file_path, bytes) = &encoded[i];
-            let attributes = scan_part10_attributes(
+            let attributes = scan_import_attributes(
                 bytes,
                 &parser_budget,
                 [
@@ -131,8 +132,21 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
             let temporal = text.default_text(stack::TEMPORAL_POSITION_IDENTIFIER)?;
             let acquisition = text.default_text(stack::ACQUISITION_NUMBER)?;
             let series_number = text.default_text(stack::SERIES_NUMBER)?;
-            let b_value = attributes.primitive(stack::DIFFUSION_B_VALUE)?;
-            let direction = attributes.primitive(stack::DIFFUSION_GRADIENT_ORIENTATION)?;
+            let diffusion = |tag| -> Result<Option<stack::DiffusionAttribute<'_>>> {
+                let Some(bytes) = attributes.primitive(tag)? else {
+                    return Ok(None);
+                };
+                let vr = attributes
+                    .primitive_vr(tag)
+                    .context("missing diffusion VR")?;
+                Ok(Some(stack::DiffusionAttribute::new(
+                    bytes,
+                    vr,
+                    attributes.transfer_syntax(),
+                )))
+            };
+            let b_value = diffusion(stack::DIFFUSION_B_VALUE)?;
+            let direction = diffusion(stack::DIFFUSION_GRADIENT_ORIENTATION)?;
             let stack_key = acquisition_stack_key(
                 echo.as_deref(),
                 temporal.as_deref(),
