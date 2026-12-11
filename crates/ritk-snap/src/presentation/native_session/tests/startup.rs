@@ -43,3 +43,47 @@ fn pathless_launch_stays_open_until_the_user_adds_a_study() {
         assert_eq!(viewer.views[0].frame().width(), 4);
     }
 }
+
+#[cfg(not(windows))]
+#[test]
+fn headless_capture_uses_one_retained_frame_and_idle_batch() {
+    let root = tempfile::tempdir().expect("synthetic CT study");
+    fixtures::write_study(root.path(), "CT", fixtures::SERIES_UID, &fixtures::SAMPLES)
+        .expect("write CT study");
+    let output = root.path().join("offscreen.png");
+    let outcome = run_native_viewer(
+        root.path(),
+        None,
+        Some(&output),
+        NativePresentationMode::Orthogonal,
+        true,
+    )
+    .expect("run the Métis offscreen session");
+    assert!(outcome.snapshot().loaded());
+    assert_eq!(outcome.presented_frames(), 1);
+    assert_eq!(outcome.event_batches(), 1);
+    assert_eq!(outcome.translated_events(), 0);
+    assert!(!outcome.destroyed());
+    assert_eq!(
+        (outcome.surface_width(), outcome.surface_height()),
+        (INITIAL_WIDTH, INITIAL_HEIGHT)
+    );
+    let frame = image::open(&output).expect("decode captured PNG").to_rgba8();
+    assert_eq!(frame.dimensions(), (INITIAL_WIDTH, INITIAL_HEIGHT));
+    assert!(frame.pixels().any(|pixel| pixel.0[..3] != [0, 0, 0]));
+}
+
+#[cfg(not(windows))]
+#[test]
+fn headless_host_rejects_interactive_launch_without_capture_destination() {
+    let root = tempfile::tempdir().expect("empty study root");
+    let result = run_native_viewer(
+        root.path(),
+        None,
+        None,
+        NativePresentationMode::Orthogonal,
+        false,
+    );
+    let error = result.expect_err("no interactive native surface on this host");
+    assert!(error.to_string().contains("supply a capture destination"));
+}
