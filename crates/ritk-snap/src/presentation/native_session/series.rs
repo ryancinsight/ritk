@@ -7,6 +7,8 @@ use super::session::NativeViewerSession;
 use crate::dicom::loader::{load_volume_from_path, scan_folder_for_series};
 use anyhow::{anyhow, Context, Result};
 #[cfg(windows)]
+use metis_platform::native::{pick, DialogSelection};
+#[cfg(windows)]
 use std::path::Path;
 
 impl NativeViewerSession {
