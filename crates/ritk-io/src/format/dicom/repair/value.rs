@@ -13,17 +13,15 @@
 //! - UI: PS3.5 section 9.1 forbids leading zeros in a component and states
 //!   that they carry no meaning, so `1.02.3` and `1.2.3` name one object.
 
+use std::fmt::Write;
+
 use horae_civil_time::CivilDate;
 
 use crate::format::dicom::identity::uid_is_valid;
+use crate::format::dicom::tag_parse::parse_tm;
 
 fn digits(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
-}
-
-fn in_range(text: &str, low: u8, high: u8) -> bool {
-    text.parse::<u8>()
-        .is_ok_and(|number| (low..=high).contains(&number))
 }
 
 /// `YYYYMMDD` naming a day of the Gregorian calendar.
@@ -41,21 +39,10 @@ pub(super) fn date_is_valid(value: &str) -> bool {
     CivilDate::new(year, month, day).is_ok()
 }
 
-/// `HH`, `HHMM`, `HHMMSS` or `HHMMSS.F` with one to six fraction digits;
-/// seconds reach 60 for a leap second.
+/// Standard unpadded TM grammar; seconds reach 60 for a leap second.
+#[cfg(test)]
 pub(super) fn time_is_valid(value: &str) -> bool {
-    let (clock, fraction) = match value.split_once('.') {
-        Some((clock, fraction)) => (clock, Some(fraction)),
-        None => (value, None),
-    };
-    let clock_ok = digits(clock)
-        && matches!(clock.len(), 2 | 4 | 6)
-        && in_range(&clock[..2], 0, 23)
-        && clock.get(2..4).is_none_or(|minute| in_range(minute, 0, 59))
-        && clock.get(4..6).is_none_or(|second| in_range(second, 0, 60));
-    clock_ok
-        && fraction
-            .is_none_or(|fraction| clock.len() == 6 && digits(fraction) && fraction.len() <= 6)
+    parse_tm(value).is_some_and(|clock| clock.canonical)
 }
 
 /// `YYYY.MM.DD` as `YYYYMMDD`.
@@ -67,23 +54,29 @@ pub(super) fn date(value: &str) -> Option<String> {
     (parts.next().is_none() && lengths_fit && date_is_valid(&repaired)).then_some(repaired)
 }
 
-/// `HH:MM`, `HH:MM:SS` or `HH:MM:SS.frac` without the colons.
+/// Normalize recoverable TM spelling without inventing missing precision.
+///
+/// In particular, fractions attached to a reduced clock are admitted for
+/// browsing but left untouched by repair because their intended precision
+/// is uncertain.
 pub(super) fn time(value: &str) -> Option<String> {
-    if !value.contains(':') {
+    let clock = parse_tm(value)?;
+    if clock.canonical || (!clock.fraction.is_empty() && clock.second.is_none()) {
         return None;
     }
-    let (clock, fraction) = match value.split_once('.') {
-        Some((clock, fraction)) => (clock, Some(fraction)),
-        None => (value, None),
-    };
-    let parts: Vec<&str> = clock.split(':').collect();
-    let two_digit_parts = matches!(parts.len(), 2 | 3) && parts.iter().all(|part| part.len() == 2);
-    let mut repaired = parts.concat();
-    if let Some(fraction) = fraction {
-        repaired.push('.');
-        repaired.push_str(fraction);
+    let mut repaired = String::with_capacity(13);
+    write!(&mut repaired, "{:02}", clock.hour).ok()?;
+    if let Some(minute) = clock.minute {
+        write!(&mut repaired, "{minute:02}").ok()?;
     }
-    (two_digit_parts && time_is_valid(&repaired)).then_some(repaired)
+    if let Some(second) = clock.second {
+        write!(&mut repaired, "{second:02}").ok()?;
+    }
+    if !clock.fraction.is_empty() {
+        repaired.push('.');
+        repaired.push_str(clock.fraction);
+    }
+    Some(repaired)
 }
 
 /// A UID with surrounding spaces removed and leading zeros dropped from each

@@ -4,8 +4,8 @@
 use anyhow::{anyhow, Result};
 #[cfg(any(windows, target_arch = "wasm32", test))]
 use ritk_io::format::dicom::{
-    image_sort_permutation, parse_dicom_time_of_day, DicomSliceMetadata, DicomTag, ImageSortMode,
-    ImageSortRecord,
+    image_sort_permutation, parse_dicom_time_of_day, DicomClockTime, DicomSliceMetadata, DicomTag,
+    ImageSortMode, ImageSortRecord,
 };
 
 #[cfg(any(windows, target_arch = "wasm32", test))]
@@ -128,7 +128,7 @@ fn sort_record(slice: &DicomSliceMetadata) -> ImageSortRecord {
 }
 
 #[cfg(any(windows, target_arch = "wasm32", test))]
-fn acquisition_time(slice: &DicomSliceMetadata) -> Option<aequitas::systems::si::quantities::Time> {
+fn acquisition_time(slice: &DicomSliceMetadata) -> Option<DicomClockTime> {
     for element in [0x0033_u16, 0x0032] {
         let text = slice
             .preservation
