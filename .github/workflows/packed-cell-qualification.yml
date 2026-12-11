@@ -1,7 +1,7 @@
 name: Packed cell qualification (temporary)
 
-# This candidate-only hosted workflow is removed after Gaia is released
-# and the ordinary locked workspace gates can test the registry dependency.
+# Candidate-only qualification during transition to the published Gaia API.
+# The lockfile step emits a Cargo-generated diff for review; no push credentials.
 on:
   pull_request:
     branches: [main]
@@ -41,25 +41,22 @@ jobs:
         with:
           path: ritk
           persist-credentials: false
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          repository: ryancinsight/gaia
-          ref: dd639880d8e2aa07b962c8a6077158330a9508e9
-          path: gaia
-          persist-credentials: false
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
         with:
           toolchain: 1.97.0
           components: clippy
-      - name: Resolve the exact provider candidate in the disposable checkout
+      - name: Generate registry lockfile in disposable checkout
         shell: bash
         run: |
           set -euo pipefail
-          cargo --config 'patch.crates-io.gaia-mesh.path="../gaia"' update -p gaia-mesh --precise 0.8.3
-          cargo --config 'patch.crates-io.gaia-mesh.path="../gaia"' metadata --format-version 1 > "$RUNNER_TEMP/metadata.json"
-          python3 -c 'import json,sys; p=[p for p in json.load(open(sys.argv[1]))["packages"] if p["name"]=="gaia-mesh"]; assert len(p)==1 and p[0]["source"] is None and p[0]["version"]=="0.8.3", p; print(p[0]["manifest_path"])' "$RUNNER_TEMP/metadata.json"
+          cargo update -p gaia-mesh --precise 0.8.4
+          cargo metadata --locked --format-version 1 > "$RUNNER_TEMP/metadata.json"
+          python3 -c 'import json,sys; p=[p for p in json.load(open(sys.argv[1]))["packages"] if p["name"]=="gaia-mesh"]; assert len(p)==1 and p[0]["source"].startswith("registry+") and p[0]["version"]=="0.8.4", p; print(p[0]["manifest_path"])' "$RUNNER_TEMP/metadata.json"
+          echo "BEGIN_RITK_REGISTRY_LOCK_DIFF"
+          git diff --no-ext-diff -- Cargo.lock
+          echo "END_RITK_REGISTRY_LOCK_DIFF"
       - name: VTK native unit and integration tests
-        run: cargo --config 'patch.crates-io.gaia-mesh.path="../gaia"' test -p ritk-vtk --locked
+        run: cargo test -p ritk-vtk --locked
       - name: Install independent reference library
         run: python3 -m venv "$RUNNER_TEMP/packed-venv" && "$RUNNER_TEMP/packed-venv/bin/pip" install vtk==9.6.2
       - name: Independent VTK interoperability
@@ -69,12 +66,12 @@ jobs:
           export RITK_PACKED_FIXTURES="$RUNNER_TEMP/packed-fixtures"
           export RITK_PACKED_OUTPUT="$RUNNER_TEMP/packed-outputs"
           "$RUNNER_TEMP/packed-venv/bin/python" scripts/packed_cell_vtk_reference.py generate "$RITK_PACKED_FIXTURES"
-          cargo --config 'patch.crates-io.gaia-mesh.path="../gaia"' test -p ritk-vtk --locked --test packed_cell_interop -- --ignored
+          cargo test -p ritk-vtk --locked --test packed_cell_interop -- --ignored
           "$RUNNER_TEMP/packed-venv/bin/python" scripts/packed_cell_vtk_reference.py check "$RITK_PACKED_OUTPUT"
       - name: Native layout comparison (Criterion measurement)
-        run: cargo --config 'patch.crates-io.gaia-mesh.path="../gaia"' bench -p ritk-vtk --locked --bench packed_cell_comparison -- --sample-size 10 --warm-up-time 1 --measurement-time 3
+        run: cargo bench -p ritk-vtk --locked --bench packed_cell_comparison -- --sample-size 10 --warm-up-time 1 --measurement-time 3
       - name: Native end-to-end legacy reader (Criterion measurement)
-        run: cargo --config 'patch.crates-io.gaia-mesh.path="../gaia"' bench -p ritk-vtk --locked --bench packed_file_read -- --sample-size 10 --warm-up-time 1 --measurement-time 3
+        run: cargo bench -p ritk-vtk --locked --bench packed_file_read -- --sample-size 10 --warm-up-time 1 --measurement-time 3
       - name: RT structure set regression
         if: ${{ !cancelled() }}
-        run: cargo --config 'patch.crates-io.gaia-mesh.path="../gaia"' test -p ritk-io --locked rt_roi_to_polydata
+        run: cargo test -p ritk-io --locked rt_roi_to_polydata
