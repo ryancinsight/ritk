@@ -108,13 +108,17 @@ def _atlas_module(scripts: Path, name: str):
     return loaded
 
 
-def atlas_process_tree(atlas_root: Path):
-    """Load the exact bounded runner from an explicit Atlas checkout."""
-    scripts = atlas_root.resolve() / "scripts"
+def load_process_tree(scripts: Path):
+    """Load the bounded Atlas runner and its platform adapters from one directory."""
     loaded = None
     for name in ("darwin_process", "windows_process", "process_tree"):
         loaded = _atlas_module(scripts, name)
     return loaded
+
+
+def atlas_process_tree(atlas_root: Path):
+    """Load the exact bounded runner from an explicit Atlas checkout."""
+    return load_process_tree(atlas_root.resolve() / "scripts")
 
 
 def atlas_build_source(atlas_root: Path):
