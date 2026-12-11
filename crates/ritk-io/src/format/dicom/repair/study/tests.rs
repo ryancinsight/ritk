@@ -2,7 +2,7 @@
 
 use super::{repair_dicom_study, StudyRepairError, StudyRepairReport};
 use crate::format::dicom::export_tree::ExportTreeError;
-use crate::format::dicom::repair::RepairSummary;
+use crate::format::dicom::repair::{RepairSummary, UnresolvedRepairCounts};
 use ritk_dicom::dataset::{DataElement, DicomTag, PrimitiveValue, VR};
 use ritk_dicom::dataset::{Dataset, FileMetaBuilder};
 use std::path::Path;
@@ -140,6 +140,7 @@ fn a_study_copy_is_repaired_and_the_source_is_untouched() -> TestResult {
             file_meta_uids_aligned: 3,
             non_dicom_skipped: 2,
             indexes_omitted: 1,
+            ..StudyRepairReport::default()
         }
     );
     assert_eq!(
@@ -222,6 +223,11 @@ fn invalid_class_and_instance_uids_leave_the_file_meta_group_as_stored() -> Test
         report,
         StudyRepairReport {
             instances_written: 1,
+            unresolved: UnresolvedRepairCounts {
+                uids: 2,
+                ..UnresolvedRepairCounts::default()
+            },
+            instances_with_unresolved_values: 1,
             ..StudyRepairReport::default()
         }
     );
@@ -367,6 +373,8 @@ fn repaired_clock_files_preserve_source_bytes_geometry_and_pixels() -> TestResul
     assert_eq!(report.instances_written, 1);
     assert_eq!(report.instances_repaired, 1);
     assert_eq!(report.values.times, 2);
+    assert_eq!(report.unresolved.times, 1);
+    assert_eq!(report.instances_with_unresolved_values, 1);
     assert_eq!(std::fs::read(&source)?, source_bytes);
 
     let repaired_path = output.join("a.dcm");

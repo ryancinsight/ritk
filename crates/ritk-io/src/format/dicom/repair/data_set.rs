@@ -4,6 +4,7 @@
 mod tests;
 
 use super::value;
+use crate::format::dicom::identity::uid_is_valid;
 use ritk_dicom::dataset::Dataset;
 use ritk_dicom::dataset::Value;
 use ritk_dicom::dataset::{PrimitiveValue, VR};
@@ -21,6 +22,37 @@ pub struct RepairSummary {
     pub uids: usize,
 }
 
+/// Nonconformant values retained because a lossless rewrite is not known.
+/// Empty values are excluded; counts are not a complete DICOM IOD audit.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct UnresolvedRepairCounts {
+    /// Nonempty DA text values left unchanged.
+    pub dates: usize,
+    /// Nonempty TM text values left unchanged, including ambiguous precision.
+    pub times: usize,
+    /// Nonempty UI text values left unchanged.
+    pub uids: usize,
+    /// Elements with one of these VRs but an unsupported nontext representation.
+    pub nontext_elements: usize,
+}
+
+impl UnresolvedRepairCounts {
+    /// Whether any value or element requires review.
+    #[must_use]
+    pub fn has_unresolved(self) -> bool {
+        self != Self::default()
+    }
+}
+
+/// Rewrites and unresolved counts for a data set, including nested items.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RepairValueReport {
+    /// Values rewritten losslessly.
+    pub rewritten: RepairSummary,
+    /// Values preserved for review rather than guessed or deleted.
+    pub unresolved: UnresolvedRepairCounts,
+}
+
 /// Why a data set was left unrepaired.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
@@ -33,39 +65,71 @@ pub enum RepairError {
     },
 }
 
-/// The summary field a value representation's rewrites are counted in.
-type Count = fn(&mut RepairSummary) -> &mut usize;
 type Repair = fn(&str) -> Option<String>;
+type Validate = fn(&str) -> bool;
+type Count = fn(&mut RepairValueReport) -> (&mut usize, &mut usize);
 
-/// Rewrite each text value of `stored` that `repair` has a spelling for and
-/// keep its multiplicity: joined text stays joined, separate values stay
-/// separate.
-fn rewritten(
-    stored: &PrimitiveValue,
+/// Examine a borrowed value before allocating; keep unknown values intact.
+/// Build a replacement joined string only on the first actual rewrite.
+fn rewrite(
+    stored: &mut PrimitiveValue,
     padding: char,
     repair: Repair,
-) -> Option<(PrimitiveValue, usize)> {
-    let mut changed = 0;
+    valid: Validate,
+    report: &mut RepairValueReport,
+    count: Count,
+) {
     let mut spelled = |raw: &str| {
-        repair(raw.trim_end_matches(padding)).map_or_else(
-            || raw.to_owned(),
-            |repaired| {
-                changed += 1;
-                repaired
-            },
-        )
+        let value = raw.trim_end_matches(padding);
+        if value.is_empty() || valid(value) {
+            return None;
+        }
+        let (changed, unresolved) = count(report);
+        match repair(value) {
+            Some(repaired) => {
+                *changed += 1;
+                Some(repaired)
+            }
+            None => {
+                *unresolved += 1;
+                None
+            }
+        }
     };
-    let value = match stored {
+    match stored {
         PrimitiveValue::Str(text) => {
-            let values: Vec<String> = text.split('\\').map(&mut spelled).collect();
-            PrimitiveValue::Str(values.join("\\"))
+            let mut output: Option<String> = None;
+            let mut offset = 0;
+            for raw in text.split('\\') {
+                if let Some(repaired) = spelled(raw) {
+                    output
+                        .get_or_insert_with(|| text[..offset].to_owned())
+                        .push_str(&repaired);
+                } else if let Some(out) = &mut output {
+                    out.push_str(raw);
+                }
+                offset += raw.len();
+                if offset < text.len() {
+                    if let Some(out) = &mut output {
+                        out.push('\\');
+                    }
+                    offset += 1;
+                }
+            }
+            if let Some(repaired) = output {
+                *text = repaired;
+            }
         }
         PrimitiveValue::Strs(values) => {
-            PrimitiveValue::Strs(values.iter().map(|raw| spelled(raw)).collect())
+            for raw in values.iter_mut() {
+                if let Some(repaired) = spelled(raw) {
+                    *raw = repaired;
+                }
+            }
         }
-        _ => return None,
-    };
-    (changed > 0).then_some((value, changed))
+        PrimitiveValue::Empty => {}
+        _ => report.unresolved.nontext_elements += 1,
+    }
 }
 
 // Check the whole tree before applying any changes. The existing limit
@@ -85,26 +149,31 @@ fn check_depth(root: &Dataset) -> Result<(), RepairError> {
     Ok(())
 }
 
-fn apply(dataset: &mut Dataset, summary: &mut RepairSummary) {
+fn apply(dataset: &mut Dataset, report: &mut RepairValueReport) {
     for element in dataset.iter_mut() {
-        let (padding, repair, count): (char, Repair, Count) = match element.vr() {
-            VR::DA => (' ', value::date, |summary| &mut summary.dates),
-            VR::TM => (' ', value::time, |summary| &mut summary.times),
-            VR::UI => ('\0', value::uid, |summary| &mut summary.uids),
+        let (padding, repair, valid, count): (char, Repair, Validate, Count) = match element.vr() {
+            VR::DA => (' ', value::date, value::date_is_valid, |r| {
+                (&mut r.rewritten.dates, &mut r.unresolved.dates)
+            }),
+            VR::TM => (' ', value::time, value::time_is_valid, |r| {
+                (&mut r.rewritten.times, &mut r.unresolved.times)
+            }),
+            VR::UI => ('\0', value::uid, uid_is_valid, |r| {
+                (&mut r.rewritten.uids, &mut r.unresolved.uids)
+            }),
             _ => {
                 if let Value::Sequence(sequence) = element.value_mut() {
                     for item in sequence.items_mut() {
-                        apply(item, summary);
+                        apply(item, report);
                     }
                 }
                 continue;
             }
         };
-        if let Value::Primitive(stored) = element.value_mut()
-            && let Some((value, values)) = rewritten(stored, padding, repair)
-        {
-            *stored = value;
-            *count(summary) += values;
+        if let Value::Primitive(stored) = element.value_mut() {
+            rewrite(stored, padding, repair, valid, report, count);
+        } else {
+            report.unresolved.nontext_elements += 1;
         }
     }
 }
@@ -142,8 +211,18 @@ fn apply(dataset: &mut Dataset, summary: &mut RepairSummary) {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn repair_values(object: &mut Dataset) -> Result<RepairSummary, RepairError> {
+    repair_values_with_report(object).map(|report| report.rewritten)
+}
+
+/// Repair lossless spellings and report the nonconformant values retained.
+/// Counts include nested items and individual text components, never raw values.
+/// This is a scoped DA/TM/UI repair report, not full IOD validation.
+///
+/// # Errors
+/// Returns the same transactional nesting error as [`repair_values`].
+pub fn repair_values_with_report(object: &mut Dataset) -> Result<RepairValueReport, RepairError> {
     check_depth(object)?;
-    let mut summary = RepairSummary::default();
-    apply(object, &mut summary);
-    Ok(summary)
+    let mut report = RepairValueReport::default();
+    apply(object, &mut report);
+    Ok(report)
 }

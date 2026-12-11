@@ -40,7 +40,6 @@ pub(super) fn date_is_valid(value: &str) -> bool {
 }
 
 /// Standard unpadded TM grammar; seconds reach 60 for a leap second.
-#[cfg(test)]
 pub(super) fn time_is_valid(value: &str) -> bool {
     parse_tm(value).is_some_and(|clock| clock.canonical)
 }
