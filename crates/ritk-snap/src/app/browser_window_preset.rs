@@ -140,6 +140,7 @@ impl SnapApp {
         let current = self.browser_window_level_values();
         let next = (preset.center as f32, preset.width as f32);
         if current == next {
+            self.window_source = super::window_level::WindowSource::User;
             return Ok(false);
         }
         self.apply_preset(preset);

@@ -401,13 +401,10 @@ impl EguiApp {
                             let modality =
                                 self.loaded.as_ref().and_then(|vol| vol.modality.as_deref());
                             let default = ModalityDisplay::for_modality(modality);
-                            self.viewer_state.window_center = Some(
+                            let _ = self.assign_user_window(
                                 <f32 as eunomia::FloatElement>::from_f64(default.window_center),
-                            );
-                            self.viewer_state.window_width = Some(
                                 <f32 as eunomia::FloatElement>::from_f64(default.window_width),
                             );
-                            self.bump_visual_revision();
                         }
                     }
                 });
