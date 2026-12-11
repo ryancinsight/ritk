@@ -191,27 +191,19 @@ pub fn mean_length_path_measures(
             global_efficiency: ReciprocalLength::from_unit::<PerMeter>(0.0),
         });
     }
-    let mut reachable = 0;
-    let mut mean_distance = 0.0;
-    let mut inverse_sum = 0.0;
+    let mut stats = DistanceStatistics::default();
     for i in 0..n {
         let row = dijkstra(matrix, i, None, scale);
         for (j, d) in row.into_iter().enumerate() {
             if i != j && d.is_finite() {
-                reachable += 1;
-                // The difference of two nonnegative distances is representable;
-                // a sum of those distances need not be.
-                mean_distance += (d - mean_distance) / pair_count_as_f64(reachable);
-                // At least two terms have value 1 for the shortest edge of an
-                // undirected graph. No individual reciprocal can overflow.
-                inverse_sum += smallest / d;
+                stats.record(d);
             }
         }
     }
     let pair_count = pair_count_as_f64(pairs);
     let metres_per_scaled_unit = Millimeter::SCALE / scale;
-    let mean_metres = mean_distance * metres_per_scaled_unit;
-    let efficiency_per_metre = ((inverse_sum / pair_count) / metres_per_scaled_unit) / smallest;
+    let mean_metres = stats.mean * metres_per_scaled_unit;
+    let efficiency_per_metre = stats.inverse.value(pairs, metres_per_scaled_unit.recip());
     if !mean_metres.is_finite()
         || mean_metres == 0.0
         || !efficiency_per_metre.is_finite()
@@ -221,7 +213,7 @@ pub fn mean_length_path_measures(
     }
     Ok(MeanLengthPathMeasures {
         characteristic_path_length: Some(Length::from_unit::<Meter>(mean_metres)),
-        reachable_pair_fraction: pair_count_as_f64(reachable) / pair_count,
+        reachable_pair_fraction: pair_count_as_f64(stats.count) / pair_count,
         global_efficiency: ReciprocalLength::from_unit::<PerMeter>(efficiency_per_metre),
     })
 }
@@ -288,38 +280,69 @@ pub fn summarise(distances: &[f64]) -> PathSummary {
         };
     }
 
-    let mut reachable = 0_usize;
-    let mut distance_total = 0.0;
-    let mut reciprocal_total = 0.0;
+    let mut stats = DistanceStatistics::default();
     for i in 0..n {
         for j in 0..n {
-            if i == j {
-                continue;
-            }
-            let distance = distances[i * n + j];
-            if distance.is_finite() {
-                reachable += 1;
-                distance_total += distance;
-                reciprocal_total += 1.0 / distance;
+            if i != j {
+                let distance = distances[i * n + j];
+                if distance.is_finite() {
+                    stats.record(distance);
+                }
             }
         }
     }
-
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "pair counts stay far below f64's exact-integer range"
-    )]
-    let pair_count = pairs as f64;
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "pair counts stay far below f64's exact-integer range"
-    )]
-    let reachable_count = reachable as f64;
-
     PathSummary {
-        characteristic_path_length: (reachable > 0).then(|| distance_total / reachable_count),
-        reachable_pair_fraction: reachable_count / pair_count,
-        global_efficiency: reciprocal_total / pair_count,
+        characteristic_path_length: (stats.count > 0).then_some(stats.mean),
+        reachable_pair_fraction: pair_count_as_f64(stats.count) / pair_count_as_f64(pairs),
+        global_efficiency: stats.inverse.value(pairs, 1.0),
+    }
+}
+
+#[derive(Default)]
+struct DistanceStatistics {
+    count: usize,
+    mean: f64,
+    inverse: ReciprocalAverage,
+}
+
+impl DistanceStatistics {
+    fn record(&mut self, distance: f64) {
+        self.count += 1;
+        // A difference of nonnegative distances cannot overflow even when
+        // their sum would exceed the largest finite f64.
+        self.mean += (distance - self.mean) / pair_count_as_f64(self.count);
+        self.inverse.record(distance);
+    }
+}
+
+struct ReciprocalAverage {
+    shortest: f64,
+    sum: f64,
+}
+
+impl Default for ReciprocalAverage {
+    fn default() -> Self {
+        Self {
+            shortest: f64::INFINITY,
+            sum: 0.0,
+        }
+    }
+}
+
+impl ReciprocalAverage {
+    fn record(&mut self, distance: f64) {
+        // Sum ratios bounded by 1, not the individual reciprocals. Renormalise
+        // the current sum if a new shortest path changes the scale.
+        if distance < self.shortest {
+            self.sum = self.sum * (distance / self.shortest) + 1.0;
+            self.shortest = distance;
+        } else {
+            self.sum += self.shortest / distance;
+        }
+    }
+
+    fn value(&self, pairs: usize, inverse_unit_scale: f64) -> f64 {
+        ((self.sum / pair_count_as_f64(pairs)) * inverse_unit_scale) / self.shortest
     }
 }
 
@@ -356,8 +379,7 @@ pub fn local_efficiency(matrix: &ConnectivityMatrix) -> Result<Box<[f64]>, Conne
             // between its neighbours must route around it. Including it would
             // make every neighbourhood trivially efficient — the node connects
             // to all of them by definition.
-            let mut shortest = f64::INFINITY;
-            let mut inverse_sum = 0.0;
+            let mut inverse = ReciprocalAverage::default();
             for source in &neighbours {
                 let distances = dijkstra(matrix, *source, Some(&mask), scale);
                 for target in &neighbours {
@@ -366,22 +388,14 @@ pub fn local_efficiency(matrix: &ConnectivityMatrix) -> Result<Box<[f64]>, Conne
                     }
                     let distance = distances[*target];
                     if distance.is_finite() {
-                        // Store reciprocal terms relative to the shortest path
-                        // seen so far, so computing their average cannot overflow
-                        // merely because an unnormalised reciprocal sum would.
-                        if distance < shortest {
-                            inverse_sum = inverse_sum * (distance / shortest) + 1.0;
-                            shortest = distance;
-                        } else {
-                            inverse_sum += shortest / distance;
-                        }
+                        inverse.record(distance);
                     }
                 }
             }
-            let pairs = pair_count_as_f64(neighbours.len() * (neighbours.len() - 1));
-            let value = ((inverse_sum / pairs) * scale) / shortest;
+            let pairs = neighbours.len() * (neighbours.len() - 1);
+            let value = inverse.value(pairs, scale);
             if matrix.weighting() == EdgeWeighting::MeanLength
-                && inverse_sum > 0.0
+                && inverse.sum > 0.0
                 && (!value.is_finite() || value == 0.0)
             {
                 return Err(ConnectomeError::PhysicalPathRange);

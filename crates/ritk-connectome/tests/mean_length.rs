@@ -197,3 +197,12 @@ fn incompatible_dynamic_ranges_are_explicit_errors() {
         Err(ConnectomeError::PhysicalPathRange)
     ));
 }
+
+#[test]
+fn public_raw_summary_does_not_overflow_a_finite_average() {
+    let matrix = extreme("[0,1e308,0,1e308,0,0,0,0,0]");
+    let distances = all_pairs_shortest_paths(&matrix).expect("distance fits in millimetres");
+    let result = summarise(&distances);
+    assert_eq!(result.characteristic_path_length, Some(1e308));
+    assert!((result.global_efficiency / (1e-308 / 3.0) - 1.0).abs() < 8.0 * f64::EPSILON);
+}
