@@ -1,12 +1,13 @@
 //! Study-level repair: a corrected copy of every instance under a folder tree.
 
+use super::protection::ORIGINAL_ATTRIBUTES;
 use super::{
     repair_values_with_locations, NativeRecoveryError, RepairError, RepairLocation, RepairSummary,
     UnresolvedRepairCounts,
 };
 use crate::format::dicom::anonymize::file_meta::align_media_storage_uid;
 use crate::format::dicom::export_source::remove_written;
-use crate::format::dicom::export_tree::{io_error, ExportTree, ExportTreeError};
+use crate::format::dicom::export_tree::{io_error, ExportEntry, ExportTree, ExportTreeError};
 use crate::format::dicom::identity::uid_is_valid;
 use ritk_dicom::dataset::{Dataset, DicomFile, DicomTag, Value};
 use std::path::{Path, PathBuf};
@@ -52,6 +53,11 @@ pub struct StudyRepairReport {
     pub preambles_restored: usize,
     /// Retired standard and private Group Length elements removed from datasets.
     pub retired_group_lengths_removed: usize,
+    /// Signature/MAC-bearing instances copied byte-for-byte without repair.
+    /// The signatures have not been cryptographically verified.
+    pub signed_instances_preserved: usize,
+    /// Of the protected instances, those still missing Part 10 framing.
+    pub signed_native_instances_preserved: usize,
     /// Files not recognized as DICOM under the selected input policy.
     pub non_dicom_skipped: usize,
     /// DICOMDIR indexes left out of the export.
@@ -166,6 +172,9 @@ fn remove_retired_group_lengths(dataset: &mut Dataset) -> usize {
         dataset.remove_element(tag);
     }
     for element in dataset.iter_mut() {
+        if element.tag() == ORIGINAL_ATTRIBUTES {
+            continue;
+        }
         if let Value::Sequence(sequence) = element.value_mut() {
             for item in sequence.items_mut() {
                 removed += remove_retired_group_lengths(item);
@@ -175,13 +184,38 @@ fn remove_retired_group_lengths(dataset: &mut Dataset) -> usize {
     removed
 }
 
+// Register the target before writing so every failure follows the existing
+// transactional removal policy, including partial writes of protected bytes.
+fn write_target(
+    entry: &ExportEntry,
+    written: &mut Vec<PathBuf>,
+    write: impl FnOnce() -> anyhow::Result<()>,
+) -> Result<(), StudyRepairError> {
+    written.push(entry.target.clone());
+    if let Some(parent) = entry.target.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(io_error("create", parent))
+            .map_err(StudyRepairError::Tree)
+            .map_err(|cause| failed(cause, written))?;
+    }
+    write()
+        .map_err(|source| StudyRepairError::Write {
+            path: entry.target.clone(),
+            source,
+        })
+        .map_err(|cause| failed(cause, written))
+}
+
 /// Write a repaired copy of every DICOM instance under `input` into the empty
 /// folder `output`.
 ///
 /// `input` is a study folder or a single instance; its layout is mirrored
 /// below `output`, which is created when missing, and the source is never
 /// modified. Each instance gets the value rewrites of [`repair_values_with_locations`],
-/// a zero-filled preamble if absent and removal of retired dataset group lengths;
+/// a zero-filled preamble if absent and removal of retired dataset group lengths.
+/// Existing Original Attributes Sequence history is not rewritten. Instances
+/// containing digital-signature/MAC information are copied exactly, counted
+/// separately and not claimed conformant or signature-verified;
 /// then its file meta Media Storage SOP Class UID and SOP Instance UID are set
 /// to the data set's SOPClassUID and SOPInstanceUID (PS3.10 Table 7.1-1), each
 /// only when the data set value is a single conformant UID. Files read and
@@ -255,6 +289,15 @@ pub fn repair_dicom_study_with_input(
             .map_err(|cause| failed(cause, &written))?;
         let mut instance = match source {
             RepairSource::Instance(instance) => instance,
+            RepairSource::Protected { bytes, native } => {
+                write_target(entry, &mut written, || {
+                    std::fs::write(&entry.target, &bytes)?;
+                    Ok(())
+                })?;
+                report.signed_instances_preserved += 1;
+                report.signed_native_instances_preserved += usize::from(native);
+                continue;
+            }
             RepairSource::Index => {
                 report.indexes_omitted += 1;
                 continue;
@@ -290,26 +333,7 @@ pub fn repair_dicom_study_with_input(
         let retired = remove_retired_group_lengths(&mut object);
         let class_aligned = align_media_storage_class(&mut object);
         let aligned = align_media_storage_uid(&mut object) || class_aligned;
-        // The target joins the removal list before the write so a truncated
-        // file left by a failed write is removed with the rest.
-        written.push(entry.target.clone());
-        let stored = match entry.target.parent() {
-            Some(parent) => std::fs::create_dir_all(parent)
-                .map_err(io_error("create", parent))
-                .map_err(StudyRepairError::Tree),
-            None => Ok(()),
-        }
-        .and_then(|()| {
-            object
-                .write_to_file(&entry.target)
-                .map_err(|source| StudyRepairError::Write {
-                    path: entry.target.clone(),
-                    source,
-                })
-        });
-        if let Err(cause) = stored {
-            return Err(failed(cause, &written));
-        }
+        write_target(entry, &mut written, || object.write_to_file(&entry.target))?;
         report.values.dates += values.rewritten.dates;
         report.values.times += values.rewritten.times;
         report.values.uids += values.rewritten.uids;
