@@ -20,6 +20,10 @@ impl NativeViewerSession {
         Ok(false)
     }
 
+    pub(super) fn add_study_from_dialog(&mut self) -> Result<bool> {
+        anyhow::bail!("adding a study is available in the desktop viewer")
+    }
+
     pub(super) fn open_selected_series(&mut self, selected: &[usize]) -> Result<bool> {
         let Some((&first, others)) = selected.split_first() else {
             return Ok(false);

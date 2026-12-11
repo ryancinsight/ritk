@@ -6036,6 +6036,9 @@ def test_cmake_level_set_motion_registration_structural():
     )
 
 
+# The suite cap is 60s. SimpleITK's single-worker pass was still running
+# when that cap fired in the wheel smoke job, after RITK had returned.
+@pytest.mark.timeout(180)
 def test_cmake_patch_based_denoising_structural():
     """PatchBasedDenoisingImageFilter matches the single-worker ITK result.
 

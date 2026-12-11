@@ -106,10 +106,10 @@ pub mod edge;
 pub mod vesselness;
 
 pub use edge::{
-    CannyEdgeDetectionImageFilter, CannyEdgeDetector, DerivativeImageFilter, GaussianSigma,
-    GradientImageFilter, GradientMagnitudeFilter, GradientRecursiveGaussianImageFilter,
-    LaplacianFilter, LaplacianOfGaussianFilter, LaplacianSharpeningFilter, SobelFilter,
-    ZeroCrossingBasedEdgeDetectionFilter,
+    emboss_plane, CannyEdgeDetectionImageFilter, CannyEdgeDetector, DerivativeImageFilter,
+    EmbossError, GaussianSigma, GradientImageFilter, GradientMagnitudeFilter,
+    GradientRecursiveGaussianImageFilter, LaplacianFilter, LaplacianOfGaussianFilter,
+    LaplacianSharpeningFilter, SobelFilter, ZeroCrossingBasedEdgeDetectionFilter,
 };
 pub use vesselness::{
     FrangiConfig, FrangiVesselnessFilter, SatoConfig, SatoLineFilter, VesselPolarity,
@@ -145,9 +145,10 @@ pub use cpr::{generate_path, generate_path_batch};
 pub use cpr::{CprConfig, CprImageFilter};
 pub use downsample::DownsampleFilter;
 pub use projection::{
-    BinaryProjectionFilter, BinaryThresholdProjectionFilter, MaxIntensityProjectionFilter,
+    project_inclusive_slab, BinaryProjectionFilter, BinaryThresholdProjectionFilter,
+    InclusiveRange, InclusiveSlabError, MaxIntensityProjectionFilter,
     MeanIntensityProjectionFilter, MedianIntensityProjectionFilter, MinIntensityProjectionFilter,
-    ProjectionAxis, StdDevIntensityProjectionFilter, SumIntensityProjectionFilter,
+    ProjectionAxis, SlabReduction, StdDevIntensityProjectionFilter, SumIntensityProjectionFilter,
 };
 pub use pyramid::{MultiResolutionPyramid, NativeMultiResolutionPyramid};
 pub use resample::ResampleImageFilter;

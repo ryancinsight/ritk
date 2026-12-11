@@ -21,6 +21,7 @@ impl SnapApp {
             1 => self.coronal_slice,
             _ => self.sagittal_slice,
         };
+        let slice_index = crate::volume::physical_plane(&self.image_browse, self.axis, slice_index);
         frame.render_slice_into(
             volume,
             self.axis,
@@ -46,7 +47,9 @@ impl SnapApp {
                 "browser orthogonal presentation requires three frames"
             ));
         }
-        let indices = [0_usize, 1, 2].map(|axis| self.axis_slice_info(axis).0);
+        let indices = [0_usize, 1, 2].map(|axis| {
+            crate::volume::physical_plane(&self.image_browse, axis, self.axis_slice_info(axis).0)
+        });
         for (axis, frame) in frames.iter_mut().enumerate() {
             frame.render_slice_into(
                 volume,

@@ -24,5 +24,5 @@ pub use loader::{
     load_dicom_volume, load_nifti_volume, load_volume_from_bytes, load_volume_from_path,
     load_volume_from_series_uid, scan_folder_for_series,
 };
-pub use metadata_table::{build_metadata_rows, MetadataRow, MetadataScope};
+pub use metadata_table::{build_metadata_rows, metadata_rows_matching, MetadataRow, MetadataScope};
 pub use series_tree::{PatientNode, SeriesEntry, SeriesTree, StudyNode};

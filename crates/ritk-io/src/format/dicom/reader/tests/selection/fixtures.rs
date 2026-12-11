@@ -9,6 +9,11 @@ pub(super) fn instance(uid: Option<&str>, number: u16, value: u16) -> Vec<u8> {
     image_instance(uid, number, value, CT, "CT", [10, 20, 2 * number], None)
 }
 
+pub(super) struct DiffusionStack {
+    pub b_value: f64,
+    pub direction: [f64; 3],
+}
+
 pub(super) fn image_instance(
     uid: Option<&str>,
     number: u16,
@@ -17,6 +22,19 @@ pub(super) fn image_instance(
     modality: &str,
     position: [u16; 3],
     stack: Option<(DicomTag, u16)>,
+) -> Vec<u8> {
+    image_instance_with_diffusion(uid, number, value, sop, modality, position, stack, None)
+}
+
+pub(super) fn image_instance_with_diffusion(
+    uid: Option<&str>,
+    number: u16,
+    value: u16,
+    sop: &str,
+    modality: &str,
+    position: [u16; 3],
+    stack: Option<(DicomTag, u16)>,
+    diffusion: Option<DiffusionStack>,
 ) -> Vec<u8> {
     let mut object = Dataset::new();
     if let Some((tag, index)) = stack {
@@ -70,6 +88,20 @@ pub(super) fn image_instance(
             DicomTag::new(0x0020, 0x000E),
             VR::UI,
             PrimitiveValue::from(uid),
+        ));
+    }
+    if let Some(diffusion) = diffusion {
+        object.put(DataElement::new(
+            DicomTag::new(0x0018, 0x9087),
+            VR::FD,
+            PrimitiveValue::from(diffusion.b_value),
+        ));
+        object.put(DataElement::new(
+            DicomTag::new(0x0018, 0x9089),
+            VR::FD,
+            PrimitiveValue::F64(ritk_dicom::dataset::SmallVec::from_vec(
+                diffusion.direction.to_vec(),
+            )),
         ));
     }
     for (tag, value) in [

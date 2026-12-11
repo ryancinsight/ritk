@@ -68,6 +68,7 @@ categories = [
 
 [workspace.dependencies]
 horae-civil-time = "0.1.0"
+horae-time = "0.4.0"
 # crates.io reserves `iris`, so the crate is published as `iris-viz`; the
 # import path stays `iris` via its `[lib] name`, so no source changes.
 iris = { package = "iris-viz", version = "0.2.0" }

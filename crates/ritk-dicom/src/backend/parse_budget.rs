@@ -5,8 +5,12 @@
 
 mod scan;
 
+use std::cell::RefCell;
 use std::fs::{self, File, Metadata};
+use std::io::Read;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use consus_core::ParseBudget;
@@ -87,16 +91,85 @@ where
     read_open_file(file, budget, "confined DICOM file bytes")
 }
 
+thread_local! {
+    static FILE_READ_CANCEL: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
+}
+
+/// Makes DICOM file reads on this thread stop between chunks when `flag` is set.
+///
+/// The guard restores the previous flag when dropped. A scan that calls
+/// [`read_file_with_budget`] observes the flag after each chunk, so cancellation
+/// does not wait for the rest of the file.
+pub struct FileReadCancel {
+    previous: Option<Arc<AtomicBool>>,
+}
+
+impl FileReadCancel {
+    /// Install `flag` for subsequent budgeted file reads on this thread.
+    #[must_use]
+    pub fn install(flag: Arc<AtomicBool>) -> Self {
+        let previous = FILE_READ_CANCEL.with(|slot| slot.replace(Some(flag)));
+        Self { previous }
+    }
+}
+
+impl Drop for FileReadCancel {
+    fn drop(&mut self) {
+        let previous = self.previous.take();
+        FILE_READ_CANCEL.with(|slot| *slot.borrow_mut() = previous);
+    }
+}
+
+const READ_CHUNK: usize = 8 * 1024;
+
 pub(super) fn read_open_file(
-    mut file: File,
+    file: File,
     budget: &ParseBudget,
     what: &'static str,
 ) -> Result<Vec<u8>> {
     let file_length =
         usize::try_from(file.metadata()?.len()).context("DICOM file length does not fit usize")?;
     budget
-        .read_bounded(&mut file, file_length, what)
-        .map_err(|error| anyhow::anyhow!("DICOM file exceeds parse budget: {error}"))
+        .checked_bytes(
+            u64::try_from(file_length).context("DICOM file length does not fit u64")?,
+            what,
+        )
+        .map_err(|error| anyhow::anyhow!("DICOM file exceeds parse budget: {error}"))?;
+    read_exact_until(file, file_length, |_| file_read_cancelled())
+}
+
+fn read_exact_until(
+    mut file: File,
+    file_length: usize,
+    mut stop: impl FnMut(usize) -> bool,
+) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(file_length)
+        .context("failed to reserve DICOM file bytes")?;
+    let mut chunk = [0_u8; READ_CHUNK];
+    while bytes.len() < file_length {
+        if stop(bytes.len()) {
+            anyhow::bail!("DICOM read cancelled");
+        }
+        let read = file
+            .read(&mut chunk)
+            .context("failed to read DICOM file bytes")?;
+        if read == 0 {
+            anyhow::bail!("DICOM file ended before {file_length} bytes");
+        }
+        let take = read.min(file_length - bytes.len());
+        bytes.extend_from_slice(&chunk[..take]);
+    }
+    Ok(bytes)
+}
+
+fn file_read_cancelled() -> bool {
+    FILE_READ_CANCEL.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Relaxed))
+    })
 }
 
 #[cfg(windows)]
@@ -210,6 +283,8 @@ mod tests {
     #![expect(clippy::unwrap_used, reason = "ratchet RITK-UNWRAP-1")]
 
     use super::same_file_identity;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
 
     #[cfg(unix)]
     use super::read_file_with_budget;
@@ -239,6 +314,33 @@ mod tests {
             !same_file_identity(&handle_metadata, &path_metadata),
             "a replaced path must not match the original open handle"
         );
+    }
+
+    #[test]
+    fn a_cancelled_read_stops_partway_through_the_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("slice.dcm");
+        let file_length = super::READ_CHUNK.saturating_mul(3);
+        let contents = vec![9_u8; file_length];
+        std::fs::write(&path, &contents).unwrap();
+        let stopped = std::fs::File::open(&path).unwrap();
+        let error = super::read_exact_until(stopped, file_length, |read| read > 0).unwrap_err();
+        assert!(
+            error.to_string().contains("cancelled"),
+            "a read that stops after the first chunk must say so: {error}"
+        );
+        let flag = Arc::new(AtomicBool::new(true));
+        let _guard = super::FileReadCancel::install(Arc::clone(&flag));
+        let error =
+            super::read_file_with_budget(&path, &consus_core::ParseBudget::DEFAULT).unwrap_err();
+        assert!(
+            error.to_string().contains("cancelled"),
+            "an armed flag must stop before the file is returned: {error}"
+        );
+        flag.store(false, Ordering::Release);
+        let bytes =
+            super::read_file_with_budget(&path, &consus_core::ParseBudget::DEFAULT).unwrap();
+        assert_eq!(bytes, contents);
     }
 
     #[cfg(unix)]
