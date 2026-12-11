@@ -68,7 +68,8 @@ impl SnapApp {
     }
 
     fn write_window(&mut self, center: f32, width: f32) -> bool {
-        crate::render::FileWindow::try_new(center, width).is_some_and(|window| self.write_file_window(window))
+        crate::render::FileWindow::try_new(center, width)
+            .is_some_and(|window| self.write_file_window(window))
     }
 
     fn write_file_window(&mut self, window: crate::render::FileWindow) -> bool {
