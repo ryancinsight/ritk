@@ -20,16 +20,12 @@ impl RoiIntensity {
         area_mm2: f32,
     ) -> Self {
         let excluded = population.excluded();
-        let invalid = population.is_invalid();
-        let Some(summary) = population
-            .summary()
-            .filter(|summary| summary.count > 0 || invalid)
-        else {
+        let Some(summary) = population.summary() else {
             return Self {
-                mean: 0.0,
-                standard_deviation: 0.0,
-                min: 0.0,
-                max: 0.0,
+                mean: f32::NAN,
+                standard_deviation: f32::NAN,
+                min: f32::NAN,
+                max: f32::NAN,
                 area_mm2,
                 count: 0,
                 excluded,
@@ -139,4 +135,38 @@ pub(super) fn ellipse_population(
         radii,
         RoiIntensity::from_population(population, area_mm2),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RoiIntensity;
+
+    #[test]
+    fn an_all_padding_roi_is_not_a_zero_measurement() {
+        let mut population = ritk_statistics::population::IntensityPopulation::default();
+        for _ in 0..400 {
+            population.push_if(-3024.0, false);
+        }
+        let stats = RoiIntensity::from_population(population, 12.0);
+        assert!(stats.mean.is_nan());
+        assert!(stats.standard_deviation.is_nan());
+        assert!(stats.min.is_nan());
+        assert!(stats.max.is_nan());
+        assert_eq!(stats.count, 0);
+        assert_eq!(stats.excluded, 400);
+    }
+
+    #[test]
+    fn a_water_roi_of_zeros_stays_zero() {
+        let mut population = ritk_statistics::population::IntensityPopulation::default();
+        for _ in 0..5 {
+            population.push_if(0.0, true);
+        }
+        let stats = RoiIntensity::from_population(population, 1.0);
+        assert_eq!(stats.mean, 0.0);
+        assert_eq!(stats.min, 0.0);
+        assert_eq!(stats.max, 0.0);
+        assert_eq!(stats.count, 5);
+        assert_eq!(stats.excluded, 0);
+    }
 }
