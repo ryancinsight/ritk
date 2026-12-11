@@ -127,58 +127,92 @@ fn native_wide_color_by_plane_series_yields_literal_samples() {
     assert_eq!(&twelve[33..], &[3413.0, 3670.0, 3927.0]);
 }
 
+fn write_precision_pair(dir: &Path, first: u16, second: u16) {
+    for (plane, bits_stored) in [(0_u16, first), (1, second)] {
+        let max = (1_u16 << bits_stored) - 1;
+        let pixel = [max, max.div_ceil(2), 0];
+        let uid = format!("2.25.8610{plane}");
+        let mut obj = rgb_slice_dataset(&uid, plane + 1, f64::from(plane), [1, 2], Some(0));
+        for (element, value) in [
+            (0x0100, 16),
+            (0x0101, bits_stored),
+            (0x0102, bits_stored - 1),
+        ] {
+            obj.put(DataElement::new(
+                DicomTag::new(0x0028, element),
+                VR::US,
+                PrimitiveValue::from(value),
+            ));
+        }
+        let bytes: Vec<u8> = pixel
+            .repeat(2)
+            .into_iter()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        obj.put(DataElement::new(
+            DicomTag::new(0x7FE0, 0x0010),
+            VR::OW,
+            PrimitiveValue::from(bytes),
+        ));
+        write_part10(obj, &dir.join(format!("{plane}.dcm")), &uid, EXPLICIT_LE);
+    }
+}
+
 #[test]
 fn classic_rgb_refuses_mixed_bits_stored_instead_of_darkening_later_slices() {
-    for (first, second) in [(12_u16, 8_u16), (8, 12)] {
-        let dir = tempfile::tempdir().expect("tempdir");
-        for (plane, bits_stored) in [(0_u16, first), (1, second)] {
-            let max = (1_u16 << bits_stored) - 1;
-            let pixel = [max, max.div_ceil(2), 0];
-            let uid = format!("2.25.8610{plane}");
-            let mut obj = rgb_slice_dataset(&uid, plane + 1, f64::from(plane), [1, 2], Some(0));
-            for (element, value) in [
-                (0x0100, 16),
-                (0x0101, bits_stored),
-                (0x0102, bits_stored - 1),
-            ] {
-                obj.put(DataElement::new(
-                    DicomTag::new(0x0028, element),
-                    VR::US,
-                    PrimitiveValue::from(value),
-                ));
-            }
-            let bytes: Vec<u8> = pixel
-                .repeat(2)
-                .into_iter()
-                .flat_map(u16::to_le_bytes)
-                .collect();
-            obj.put(DataElement::new(
-                DicomTag::new(0x7FE0, 0x0010),
-                VR::OW,
-                PrimitiveValue::from(bytes),
-            ));
-            write_part10(
-                obj,
-                &dir.path().join(format!("{plane}.dcm")),
-                &uid,
-                EXPLICIT_LE,
-            );
-        }
-        let path_error = load_color_volume_flat_from_path(dir.path())
-            .expect_err("mixed RGB series must not use one display scale");
-        let mut metadata = reader::scan::scan_dicom_directory(dir.path())
-            .expect("inspect the test series")
-            .metadata;
-        for slice in &mut metadata.slices {
-            slice.part10_bytes = Some(std::fs::read(&slice.path).expect("read Part 10 fixture"));
-            slice.path = dir.path().join("no-disk-fallback.dcm");
-        }
-        let bytes_error = decode_color_series(&metadata)
-            .expect_err("cached Part 10 inputs must refuse the same mixed precision");
-        let expected = format!("BitsStored={second} does not match RGB series BitsStored={first}");
-        for error in [path_error, bytes_error] {
-            let detail = format!("{error:#}");
-            assert!(detail.contains(&expected), "{detail}");
-        }
+    let _trace = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
+            .with_test_writer()
+            .finish(),
+    );
+    for (first, second) in [(12_u16, 8_u16), (8, 12), (12, 12), (8, 8)] {
+        tracing::info_span!("stored_precision", first, second).in_scope(|| {
+            let (dir, mut metadata) = tracing::info_span!("arrange").in_scope(|| {
+                let dir = tempfile::tempdir().expect("tempdir");
+                write_precision_pair(dir.path(), first, second);
+                let mut metadata = reader::scan::scan_dicom_directory(dir.path())
+                    .expect("inspect fixture")
+                    .metadata;
+                // Scanning may retain Part-10 bytes. Force the actual filesystem decode.
+                for slice in &mut metadata.slices {
+                    slice.part10_bytes = None;
+                }
+                (dir, metadata)
+            });
+            let disk = tracing::info_span!("act", dispatch = "filesystem")
+                .in_scope(|| decode_color_series(&metadata));
+            let bytes = tracing::info_span!("act", dispatch = "cached_part10").in_scope(|| {
+                for slice in &mut metadata.slices {
+                    slice.part10_bytes = Some(std::fs::read(&slice.path).expect("read fixture"));
+                    // Leave no readable fallback for the cached-byte decode.
+                    slice.path = dir.path().join("no-disk-fallback.dcm");
+                }
+                decode_color_series(&metadata)
+            });
+            tracing::info_span!("assert").in_scope(|| {
+                if first == second {
+                    let (full, half) = if first == 12 {
+                        (4095.0, 2048.0)
+                    } else {
+                        (255.0, 128.0)
+                    };
+                    for result in [disk, bytes] {
+                        let (samples, shape) = result.expect("homogeneous precision must decode");
+                        assert_eq!(shape, [2, 1, 2, RGB_CHANNELS]);
+                        assert_eq!(samples, [full, half, 0.0].repeat(4));
+                    }
+                } else {
+                    let expected =
+                        format!("BitsStored={second} does not match RGB series BitsStored={first}");
+                    for result in [disk, bytes] {
+                        let error =
+                            result.expect_err("mixed precision must not share a display scale");
+                        let detail = format!("{error:#}");
+                        assert!(detail.contains(&expected), "{detail}");
+                    }
+                }
+            });
+        });
     }
 }
