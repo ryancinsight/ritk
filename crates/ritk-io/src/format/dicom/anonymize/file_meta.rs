@@ -16,7 +16,7 @@
 
 use super::verify::VerifyIssue;
 use crate::format::dicom::identity::uid_is_valid;
-use ritk_dicom::dataset::{Dataset, DicomFile, DicomTag, IMPLEMENTATION_CLASS_UID};
+use ritk_dicom::dataset::{Dataset, DicomFile, DicomTag, FileMeta};
 
 const SOP_INSTANCE_UID: DicomTag = DicomTag::new(0x0008, 0x0018);
 
@@ -51,31 +51,18 @@ pub(in crate::format::dicom) fn align_media_storage_uid(object: &mut DicomFile) 
     named_another
 }
 
-/// Remove Source, Sending and Receiving Application Entity Title, Private
-/// Information Creator UID and Private Information from the file meta group
-/// and recompute the group length (0002,0000). The data set is not read.
-pub(super) fn remove_origin(object: &mut DicomFile) {
-    object.update_meta(|meta| {
-        meta.source_application_entity_title = None;
-        meta.sending_application_entity_title = None;
-        meta.receiving_application_entity_title = None;
-        meta.private_information_creator_uid = None;
-        meta.private_information = None;
-    });
-}
-
-/// Replace the source's Implementation Class UID (0002,0012) and
-/// Implementation Version Name (0002,0013) with ritk's own.
-///
-/// Those elements name the application that wrote the source file — source
-/// provenance of exactly the kind the rest of this group is stripped of —
-/// so a de-identified object does not carry them. ritk's own identifiers
-/// are its file-meta defaults: the class UID constant and no version name.
-pub(super) fn replace_implementation_identifiers(object: &mut DicomFile) {
-    object.update_meta(|meta| {
-        meta.implementation_class_uid = IMPLEMENTATION_CLASS_UID.to_owned();
-        meta.implementation_version_name = None;
-    });
+/// Keep only the storage identity and data-set syntax from the source
+/// (PS3.10 §7.1). Do not copy origin fields or opaque extra meta elements.
+pub(super) fn rewrap(mut object: DicomFile) -> DicomFile {
+    let source = object.meta();
+    let mut meta = FileMeta::default();
+    meta.media_storage_sop_class_uid = source.media_storage_sop_class_uid().to_owned();
+    meta.media_storage_sop_instance_uid = source.media_storage_sop_instance_uid().to_owned();
+    meta.transfer_syntax = source.transfer_syntax().to_owned();
+    meta.implementation_version_name = Some("RITK_DEID_1".to_owned());
+    // DicomFile::new supplies a fresh zero preamble; none of the input
+    // preamble is interpreted or copied into the export.
+    DicomFile::new(meta, std::mem::take(&mut *object))
 }
 
 /// Remove every element of group 0002 from `dataset`, whatever its element

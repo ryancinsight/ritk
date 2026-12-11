@@ -11,14 +11,12 @@
 //! - Non-DICOM files in directory mode are skipped silently.
 //! - Tag actions and private-tag removal apply to existing attributes at every
 //!   sequence nesting level.
-//! - The file meta group keeps its transfer syntax and SOP class; its
-//!   Media Storage SOP Instance UID is set to the data set's SOPInstanceUID
-//!   when that is a single conformant UID, and is otherwise left as it was;
-//!   its application entity titles and private information are removed, its
-//!   implementation identifiers are replaced with ritk's own, and every
-//!   group 0002 element of the data set is removed at every sequence
-//!   nesting level. The data set records the de-identification in
-//!   (0012,0062)–(0012,0064).
+//! - A new Part 10 envelope keeps only transfer syntax, storage class and
+//!   storage instance UID, aligned to a valid data-set UID when present.
+//!   The output uses RITK implementation identifiers and a neutral preamble.
+//! - Remove inherited de-identification assertions without adding new ones.
+//!   Scoped exports do not attest to identity removal or Annex E conformance.
+//! - Group 0002 elements are removed from data sets at every sequence depth.
 //! - `clean_pixel_data = CleaningPolicy::Skip` (default) never touches pixel data.
 //! - Same `(original_uid, salt)` always produces the same replacement UID.
 //! - Every count in [`AnonymizeResult`] is taken from the mutation that produced
@@ -44,6 +42,8 @@ mod tests_anonymize_extended;
 #[cfg(test)]
 #[path = "tests_anonymize_stats.rs"]
 mod tests_anonymize_stats;
+#[cfg(test)]
+mod tests_export_method;
 #[cfg(test)]
 mod tests_file_meta;
 #[cfg(test)]
@@ -83,9 +83,7 @@ use self::action::apply_action;
 #[cfg(test)]
 use self::uid::generate_uid_from_hash;
 use anyhow::{Context, Result};
-use ritk_dicom::dataset::{
-    DataElement, Dataset, DicomFile, DicomTag, PrimitiveValue, Sequence, Value, VR,
-};
+use ritk_dicom::dataset::{Dataset, DicomFile, DicomTag, Value};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -194,74 +192,13 @@ pub enum AnonymizeError {
     },
 }
 
-const PATIENT_IDENTITY_REMOVED: DicomTag = DicomTag::new(0x0012, 0x0062);
-const DEIDENTIFICATION_METHOD: DicomTag = DicomTag::new(0x0012, 0x0063);
-const DEIDENTIFICATION_METHOD_CODE_SEQUENCE: DicomTag = DicomTag::new(0x0012, 0x0064);
-const CODE_VALUE: DicomTag = DicomTag::new(0x0008, 0x0100);
-const CODING_SCHEME_DESIGNATOR: DicomTag = DicomTag::new(0x0008, 0x0102);
-const CODE_MEANING: DicomTag = DicomTag::new(0x0008, 0x0104);
-
-/// Record that the object was de-identified, as PS 3.15 requires of a
-/// de-identified object: Patient Identity Removed (0012,0062), the
-/// De-identification Method (0012,0063) naming the profile applied, and
-/// the De-identification Method Code Sequence (0012,0064) carrying the
-/// CID 7050 codes for what was done.
-///
-/// 113100 (Basic Application Level Confidentiality Profile) always
-/// applies. 113106 (retain longitudinal temporal information with full
-/// dates) is claimed only by the profiles that keep the study dates —
-/// Basic and BasicReplaceUids; Aggressive and Enhanced empty them, so
-/// claiming retention would misdescribe the export. 113101 (clean pixel
-/// data) is claimed when pixel cleaning ran. Patient characteristics and
-/// device identity are removed, never retained, so 113108/113109 are
-/// never emitted.
-fn record_deidentification(obj: &mut DicomFile, options: &AnonymizeOptions) {
-    obj.put(DataElement::new(
-        PATIENT_IDENTITY_REMOVED,
-        VR::CS,
-        PrimitiveValue::from("YES"),
-    ));
-    obj.put(DataElement::new(
-        DEIDENTIFICATION_METHOD,
-        VR::LO,
-        PrimitiveValue::from(
-            format!("PS 3.15 Annex E {:?} profile (ritk)", options.profile).as_str(),
-        ),
-    ));
-    let mut codes: Vec<(&str, &str)> =
-        vec![("113100", "Basic Application Level Confidentiality Profile")];
-    if matches!(
-        options.profile,
-        AnonymizationProfile::Basic | AnonymizationProfile::BasicReplaceUids
-    ) {
-        codes.push((
-            "113106",
-            "Retain Longitudinal Temporal Information With Full Dates Option",
-        ));
-    }
-    if options.clean_pixel_data == CleaningPolicy::Clean {
-        codes.push(("113101", "Clean Pixel Data Option"));
-    }
-    let items: Vec<Dataset> = codes
-        .into_iter()
-        .map(|(value, meaning)| {
-            Dataset::from_elements([
-                DataElement::new(CODE_VALUE, VR::SH, PrimitiveValue::from(value)),
-                DataElement::new(
-                    CODING_SCHEME_DESIGNATOR,
-                    VR::SH,
-                    PrimitiveValue::from("DCM"),
-                ),
-                DataElement::new(CODE_MEANING, VR::LO, PrimitiveValue::from(meaning)),
-            ])
-        })
-        .collect();
-    obj.put(DataElement::new(
-        DEIDENTIFICATION_METHOD_CODE_SEQUENCE,
-        VR::SQ,
-        Value::Sequence(Sequence::from(items)),
-    ));
-}
+// A scoped export cannot carry forward someone else's assertions. Do not
+// generate method prose that can also match input identifiers in verification.
+const REMOVE_DEIDENTIFICATION_ASSERTIONS: [(DicomTag, TagAction); 3] = [
+    (DicomTag::new(0x0012, 0x0062), TagAction::Remove),
+    (DicomTag::new(0x0012, 0x0063), TagAction::Remove),
+    (DicomTag::new(0x0012, 0x0064), TagAction::Remove),
+];
 
 /// Maximum sequence nesting depth traversed by [`anonymize_dataset`].
 ///
@@ -387,14 +324,12 @@ fn anonymize_dataset(
 /// (via `DerefMut`), and descends into every nested sequence so that
 /// identifying attributes below the top level are acted on as well. In the file
 /// meta group Media Storage SOP Instance UID is set to the data set's
-/// SOPInstanceUID when that is a single conformant UID; Source, Sending and
-/// Receiving Application Entity Title, Private Information Creator UID and
-/// Private Information are removed; Implementation Class UID and
-/// Implementation Version Name are replaced with ritk's own; the group
-/// length is recomputed; no other file meta element changes. The data set
-/// gains Patient Identity Removed (0012,0062), De-identification Method
-/// (0012,0063) and De-identification Method Code Sequence (0012,0064). Data set elements of group 0002 are removed at
-/// every sequence nesting level. Returns
+/// SOPInstanceUID when that is a single conformant UID. A fresh Part 10
+/// envelope identifies the RITK writer and omits source meta information
+/// other than the storage SOP identifiers and the transfer syntax.
+/// Group 0002 elements and inherited de-identification assertions are
+/// removed at every nesting level.
+/// Returns
 /// `AnonymizeResult` with per-operation statistics and the UID
 /// cross-reference map.
 ///
@@ -418,7 +353,8 @@ pub fn anonymize_object(
     options: &AnonymizeOptions,
 ) -> Result<(DicomFile, AnonymizeResult)> {
     let mut result = AnonymizeResult::default();
-    let tag_actions = options.profile.tag_actions();
+    let mut tag_actions = options.profile.tag_actions();
+    tag_actions.extend(REMOVE_DEIDENTIFICATION_ASSERTIONS);
     let mut uid_map: HashMap<String, String> = HashMap::with_capacity(tag_actions.len());
 
     // DicomTag actions and private-tag removal are applied to the top-level data set
@@ -439,14 +375,8 @@ pub fn anonymize_object(
     }
 
     file_meta::align_media_storage_uid(&mut obj);
-    file_meta::remove_origin(&mut obj);
-    file_meta::replace_implementation_identifiers(&mut obj);
-    record_deidentification(&mut obj, options);
     result.uid_map = uid_map;
-    // An application-specific Part 10 preamble can itself contain patient data.
-    // Rebuild the envelope with a neutral preamble, moving the sanitized dataset.
-    let dataset = std::mem::take(&mut *obj);
-    Ok((DicomFile::new(obj.meta().clone(), dataset), result))
+    Ok((file_meta::rewrap(obj), result))
 }
 
 /// Read a DICOM file from `input_path`, anonymize it, and write to `output_path`.
