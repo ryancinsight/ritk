@@ -56,18 +56,26 @@ pub(super) fn rect_population(
     spacing: [f32; 2],
     is_padding: impl Fn(usize) -> bool,
 ) -> RoiIntensity {
-    let r_min_f = p1[0].min(p2[0]).floor();
-    let r_max_f = p1[0].max(p2[0]).ceil();
-    let c_min_f = p1[1].min(p2[1]).floor();
-    let c_max_f = p1[1].max(p2[1]).ceil();
-    let r_min = (r_min_f.max(0.0) as usize).min(height.saturating_sub(1));
-    let r_max = (r_max_f.max(0.0) as usize).min(height.saturating_sub(1));
-    let c_min = (c_min_f.max(0.0) as usize).min(width.saturating_sub(1));
-    let c_max = (c_max_f.max(0.0) as usize).min(width.saturating_sub(1));
+    // Edge coordinates: pixel i spans [i, i + 1). The drawn box is clipped to
+    // the image, and every pixel whose span overlaps that box is admitted.
+    let clip = |a: f32, b: f32, extent: usize| {
+        let extent = extent as f32;
+        (a.min(b).clamp(0.0, extent), a.max(b).clamp(0.0, extent))
+    };
+    let (r0, r1) = clip(p1[0], p2[0], height);
+    let (c0, c1) = clip(p1[1], p2[1], width);
+    if !(r0.is_finite() && r1.is_finite() && c0.is_finite() && c1.is_finite()) {
+        return RoiIntensity::from_population(
+            ritk_statistics::population::IntensityPopulation::default(),
+            0.0,
+        );
+    }
+    let r_range = (r0.floor() as usize)..(r1.ceil() as usize);
+    let c_range = (c0.floor() as usize)..(c1.ceil() as usize);
 
     let mut population = ritk_statistics::population::IntensityPopulation::default();
-    for r in r_min..=r_max {
-        for c in c_min..=c_max {
+    for r in r_range {
+        for c in c_range.clone() {
             let idx = r * width + c;
             if idx < pixels.len() {
                 population.push_if(pixels[idx], !is_padding(idx));
@@ -75,9 +83,7 @@ pub(super) fn rect_population(
         }
     }
 
-    let h_px = (r_max - r_min + 1) as f32;
-    let w_px = (c_max - c_min + 1) as f32;
-    let area_mm2 = h_px * spacing[0] * w_px * spacing[1];
+    let area_mm2 = (r1 - r0) * spacing[0] * (c1 - c0) * spacing[1];
     RoiIntensity::from_population(population, area_mm2)
 }
 
@@ -115,9 +121,9 @@ pub(super) fn ellipse_population(
 
     let mut population = ritk_statistics::population::IntensityPopulation::default();
     for r in r_min..=r_max {
-        let dr = (r as f32 - cy) / a;
+        let dr = (r as f32 + 0.5 - cy) / a;
         for c in c_min..=c_max {
-            let dc = (c as f32 - cx) / b;
+            let dc = (c as f32 + 0.5 - cx) / b;
             if dr * dr + dc * dc <= 1.0 {
                 let idx = r * width + c;
                 if idx < pixels.len() {
