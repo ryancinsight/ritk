@@ -128,10 +128,16 @@ impl SeriesBrowser {
                 crate::dicom::loader::initial::first_readable(self.len(), |index| self.load(index))?
             }
         };
+        let status = self.select_initial(index, selected.is_none())?;
+        Ok((volume, status))
+    }
+
+    /// Publish the selection of an already decoded initial series.
+    pub(super) fn select_initial(&mut self, index: usize, rank_fallback: bool) -> Result<String> {
         let choice = self
             .choice(index)
             .ok_or_else(|| anyhow!("selected series is outside the study catalog"))?;
-        let status = if selected.is_none() && index > 0 {
+        let status = if rank_fallback && index > 0 {
             format!(
                 "Loaded {} series ({} images); skipped {index} unreadable series.",
                 choice.modality, choice.image_count
@@ -143,7 +149,7 @@ impl SeriesBrowser {
             )
         };
         self.set_active(index);
-        Ok((volume, status))
+        Ok(status)
     }
 
     /// Load the selected instance's stack within the discovered file set. Keep
