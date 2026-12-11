@@ -142,8 +142,7 @@ pub(crate) fn build_gltf_json(poly: &VtkPolyData) -> Result<Value> {
 /// Fan triangulation: polygon `[v0,v1,…,vN-1]` →
 /// triangles `(v0,v1,v2), (v0,v2,v3), …, (v0,vN-2,vN-1)`.
 fn fan_triangulate(polygon: &[u32]) -> impl Iterator<Item = [u32; 3]> + '_ {
-    (1..polygon.len().saturating_sub(1))
-        .map(move |i| [polygon[0], polygon[i], polygon[i + 1]])
+    (1..polygon.len().saturating_sub(1)).map(move |i| [polygon[0], polygon[i], polygon[i + 1]])
 }
 
 /// Axis-aligned bounding box of a point set.

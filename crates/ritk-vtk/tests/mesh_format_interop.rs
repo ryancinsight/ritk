@@ -39,9 +39,7 @@ fn soup(mesh: &VtkPolyData) {
     mesh.validate().expect("valid STL soup");
     assert_eq!(
         mesh.points,
-        [
-            POINTS[0], POINTS[1], POINTS[2], POINTS[0], POINTS[2], POINTS[3]
-        ]
+        [POINTS[0], POINTS[1], POINTS[2], POINTS[0], POINTS[2], POINTS[3]]
     );
     assert_eq!(mesh.polygons.len(), 2);
     assert_eq!(&mesh.polygons[0][..], &[0, 1, 2]);
@@ -59,8 +57,7 @@ fn soup(mesh: &VtkPolyData) {
 fn independent_mesh_formats() {
     let root =
         PathBuf::from(std::env::var_os("RITK_MESH_FIXTURES").expect("set fixture directory"));
-    let out =
-        PathBuf::from(std::env::var_os("RITK_MESH_OUTPUT").expect("set output directory"));
+    let out = PathBuf::from(std::env::var_os("RITK_MESH_OUTPUT").expect("set output directory"));
     std::fs::create_dir_all(&out).expect("output directory");
     let obj = read_obj_mesh(root.join("mixed.obj")).expect("VTK OBJ");
     mixed(&obj);
