@@ -163,3 +163,55 @@ fn a_rejected_panel_does_not_sort_earlier_panels() {
     assert_eq!(primary.data.as_slice(), &[10.0, 20.0, 30.0]);
     assert_eq!(first.data.as_slice(), &[10.0, 20.0, 30.0]);
 }
+
+#[test]
+fn replacing_sorted_series_does_not_reuse_the_previous_physical_order() {
+    let old = canonical_stack();
+    let mut app = crate::app::SnapApp::default();
+    app.load_volume(old, "First study".to_owned());
+    app.image_browse = image_browse_order(
+        app.loaded.as_ref().expect("old volume"),
+        ImageSortMode::InstanceNumber,
+    )
+    .expect("sort first study");
+    assert_eq!(&app.image_browse, &[2, 0, 1]);
+
+    let mut next = canonical_stack();
+    next.shape[0] = 2;
+    next.data = Arc::new(vec![40.0, 60.0]);
+    next.padding = ritk_io::StoredPaddingMask::new(2);
+    next.origin[2] = 10.0;
+    next.metadata
+        .as_mut()
+        .expect("second study metadata")
+        .slices = vec![
+        positioned_slice(1, 10.0, 40.0),
+        positioned_slice(2, 11.0, 60.0),
+    ];
+    app.load_volume(next, "Second study".to_owned());
+    let (index, _) = app.axis_slice_info(0);
+    let visit = visit_browse_plane(
+        app.loaded.as_ref().expect("replacement volume"),
+        &app.image_browse,
+        index,
+    )
+    .expect("new volume center plane is renderable");
+    assert_eq!(
+        (visit.intensity, visit.patient_mm[2], visit.window_center),
+        (60.0, 11.0, Some(60.0))
+    );
+    app.set_slice_for_axis(0, 0);
+    let (index, _) = app.axis_slice_info(0);
+    let visit = visit_browse_plane(
+        app.loaded.as_ref().expect("replacement volume"),
+        &app.image_browse,
+        index,
+    )
+    .expect("new volume first plane is renderable");
+    assert_eq!(
+        (visit.intensity, visit.patient_mm[2], visit.window_center),
+        (40.0, 10.0, Some(40.0))
+    );
+    assert!(app.reset_file_window());
+    assert_eq!(app.viewer_state.window.expect("file window").center, 40.0);
+}
