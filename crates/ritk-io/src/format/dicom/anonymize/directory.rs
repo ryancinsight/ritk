@@ -8,7 +8,27 @@ use anyhow::{anyhow, ensure, Context, Result};
 use ritk_dicom::dataset::DicomFile;
 
 use super::{anonymize_object, verify, AnonymizeOptions};
-use crate::format::dicom::export_source::{numbered_instance_path, read_source, Source};
+use crate::format::dicom::export_source::{
+    numbered_instance_path, read_source, remove_written, Source,
+};
+
+/// One failed file of a directory run, identified without naming it.
+///
+/// Source file names routinely carry patient identifiers, so a record
+/// names the file only by its one-based ordinal among the run's counted
+/// files and its size in bytes — enough to locate the file in the source
+/// folder's sorted listing without repeating the name. The message is
+/// scrubbed of the source path and file name for the same reason.
+#[derive(Debug, Clone)]
+pub struct AnonymizeErrorRecord {
+    /// One-based position of the file among the run's counted files, in
+    /// source-path order.
+    pub ordinal: usize,
+    /// Size of the source file in bytes, or 0 when it could not be read.
+    pub source_size: u64,
+    /// What went wrong, with the source path and file name removed.
+    pub message: String,
+}
 
 /// Cumulative statistics for a `anonymize_dicom_directory` run.
 #[derive(Debug, Clone)]
@@ -22,8 +42,26 @@ pub struct AnonymizeStats {
     /// Number of counted files that could not be read, anonymized or
     /// written, or are a DICOMDIR.
     pub error_count: usize,
-    /// Per-file error messages for failed files.
-    pub errors: Vec<(PathBuf, String)>,
+    /// Per-file error records for failed files, identifying each file by
+    /// ordinal and size only — never by its source path or name.
+    pub errors: Vec<AnonymizeErrorRecord>,
+}
+
+/// Remove the source path and file name from an error message.
+///
+/// Error chains quote the paths they worked on; a source path can carry
+/// patient identifiers in its file name, so neither the full path nor the
+/// bare file name may reach the run's diagnostics.
+fn scrub_source_path(message: String, path: &Path) -> String {
+    let mut message = message.replace(&path.to_string_lossy().into_owned(), "<source file>");
+    if let Some(name) = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+    {
+        message = message.replace(name, "<source file>");
+    }
+    message
 }
 
 /// Anonymize the DICOM files directly in `input_dir`, writing to `output_dir`.
@@ -40,7 +78,8 @@ pub struct AnonymizeStats {
 /// A DICOMDIR is counted as a per-file error because this API does not export
 /// the media file set. A parsed file that fails anonymization or writing is recorded in
 /// [`AnonymizeStats::errors`] and logged at `WARN` level. Those diagnostics
-/// include the source path and can contain patient identifiers.
+/// identify the file by ordinal and size only: source paths and file names
+/// can contain patient identifiers and are never recorded or logged.
 ///
 /// # Errors
 /// Returns an error if a directory cannot be prepared for export or both
@@ -50,6 +89,16 @@ pub fn anonymize_dicom_directory(
     output_dir: impl AsRef<Path>,
     options: &AnonymizeOptions,
 ) -> Result<AnonymizeStats> {
+    Ok(anonymize_directory_run(input_dir, output_dir, options)?.0)
+}
+
+/// The directory pass, also returning the paths it wrote so a failed
+/// verification gate can remove exactly the run's own files.
+fn anonymize_directory_run(
+    input_dir: impl AsRef<Path>,
+    output_dir: impl AsRef<Path>,
+    options: &AnonymizeOptions,
+) -> Result<(AnonymizeStats, Vec<PathBuf>)> {
     let input_dir = input_dir.as_ref();
     let output_dir = output_dir.as_ref();
     let mut entries: Vec<PathBuf> = fs::read_dir(input_dir)
@@ -76,6 +125,7 @@ pub fn anonymize_dicom_directory(
         errors: Vec::new(),
     };
     let mut ordinal = 0;
+    let mut written: Vec<PathBuf> = Vec::new();
 
     for input_path in entries {
         let result = match read_source(&input_path) {
@@ -91,24 +141,39 @@ pub fn anonymize_dicom_directory(
         stats.file_count += 1;
 
         match result {
-            Ok(()) => stats.success_count += 1,
+            Ok(target) => {
+                stats.success_count += 1;
+                written.push(target);
+            }
             Err(error) => {
-                tracing::warn!(path = ?input_path, error = %error, "anonymization failed");
+                let message = scrub_source_path(format!("{error:#}"), &input_path);
+                tracing::warn!(
+                    ordinal = stats.file_count,
+                    error = %message,
+                    "anonymization failed"
+                );
                 stats.error_count += 1;
-                stats.errors.push((input_path, format!("{error:#}")));
+                stats.errors.push(AnonymizeErrorRecord {
+                    ordinal: stats.file_count,
+                    source_size: fs::metadata(&input_path)
+                        .map(|meta| meta.len())
+                        .unwrap_or(0),
+                    message,
+                });
             }
         }
     }
 
-    Ok(stats)
+    Ok((stats, written))
 }
 
-/// Encode once, then claim the next available number without a check/write race.
+/// Encode once, then claim the next available number without a check/write
+/// race. Returns the published path.
 fn write_numbered_instance(
     object: &DicomFile,
     output_dir: &Path,
     ordinal: &mut usize,
-) -> Result<()> {
+) -> Result<PathBuf> {
     let mut temporary = tempfile::NamedTempFile::new_in(output_dir)
         .context("Failed to create temporary anonymized DICOM file")?;
     {
@@ -125,7 +190,7 @@ fn write_numbered_instance(
             .context("DICOM export numbering exhausted")?;
         let target = numbered_instance_path(output_dir, *ordinal);
         match temporary.persist_noclobber(&target) {
-            Ok(_) => return Ok(()),
+            Ok(_) => return Ok(target),
             Err(error)
                 if error.error.kind() == ErrorKind::AlreadyExists
                     || fs::symlink_metadata(&target).is_ok() =>
@@ -144,7 +209,9 @@ fn write_numbered_instance(
 /// Runs `anonymize_dicom_directory` and then a cross-file export gate
 /// (`verify::ensure_dicom_directory_clean`) that asserts one Study/Series UID
 /// set, unique SOPInstanceUIDs, and clean per-file metadata across the output
-/// directory.
+/// directory. When the gate fails, the files this run wrote are removed
+/// first — a rejected export does not stay on disk — while files the run
+/// did not write are left alone.
 ///
 /// # Errors
 /// Returns an error when the directory pass fails or verification finds any
@@ -155,7 +222,10 @@ pub fn anonymize_dicom_directory_verified(
     options: &AnonymizeOptions,
     verify_options: &verify::VerifyOptions,
 ) -> Result<AnonymizeStats> {
-    let stats = anonymize_dicom_directory(&input_dir, &output_dir, options)?;
-    verify::ensure_dicom_directory_clean(&output_dir, verify_options)?;
+    let (stats, written) = anonymize_directory_run(&input_dir, &output_dir, options)?;
+    if let Err(error) = verify::ensure_dicom_directory_clean(&output_dir, verify_options) {
+        remove_written(&written);
+        return Err(error);
+    }
     Ok(stats)
 }

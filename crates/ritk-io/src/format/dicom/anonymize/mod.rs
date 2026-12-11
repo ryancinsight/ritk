@@ -60,7 +60,8 @@ mod uid;
 pub mod verify;
 
 pub use directory::{
-    anonymize_dicom_directory, anonymize_dicom_directory_verified, AnonymizeStats,
+    anonymize_dicom_directory, anonymize_dicom_directory_verified, AnonymizeErrorRecord,
+    AnonymizeStats,
 };
 pub use pixel::PixelCleaningError;
 pub use profile::{AnonymizationProfile, TagAction};
@@ -390,7 +391,9 @@ pub fn anonymize_object(
 /// anonymization cannot complete ([`AnonymizeError`] or [`PixelCleaningError`]),
 /// or if the output cannot be written. Propagates I/O and DICOM errors with
 /// context. An incomplete anonymization aborts before opening `output_path`
-/// for writing, leaving any existing destination unchanged.
+/// for writing, leaving any existing destination unchanged. An output path
+/// that already exists and is the same file as the input is refused:
+/// anonymizing in place would destroy the source.
 pub fn anonymize_dicom_file(
     input_path: impl AsRef<Path>,
     output_path: impl AsRef<Path>,
@@ -398,6 +401,11 @@ pub fn anonymize_dicom_file(
 ) -> Result<AnonymizeResult> {
     let input_path = input_path.as_ref();
     let output_path = output_path.as_ref();
+    if output_path.exists() {
+        let same_file = same_file::is_same_file(input_path, output_path)
+            .context("Failed to compare input and output paths")?;
+        anyhow::ensure!(!same_file, "Input and output refer to the same file");
+    }
     let obj = ritk_dicom::dataset::DicomFile::open(input_path)
         .with_context(|| format!("Failed to open DICOM file {input_path:?}"))?;
     let (anon, result) = anonymize_object(obj, options)?;
@@ -416,7 +424,8 @@ pub fn anonymize_dicom_file(
 ///
 /// # Errors
 /// Returns an error when anonymization fails, the export cannot be written, or
-/// verification finds any issue.
+/// verification finds any issue. When verification fails, the file this call
+/// wrote is removed first: a rejected export does not stay on disk.
 pub fn anonymize_dicom_file_verified(
     input_path: impl AsRef<Path>,
     output_path: impl AsRef<Path>,
@@ -424,6 +433,9 @@ pub fn anonymize_dicom_file_verified(
     verify_options: &verify::VerifyOptions,
 ) -> Result<AnonymizeResult> {
     let result = anonymize_dicom_file(&input_path, &output_path, options)?;
-    verify::ensure_dicom_file_clean(&output_path, verify_options)?;
+    if let Err(error) = verify::ensure_dicom_file_clean(&output_path, verify_options) {
+        let _ = std::fs::remove_file(&output_path);
+        return Err(error);
+    }
     Ok(result)
 }
