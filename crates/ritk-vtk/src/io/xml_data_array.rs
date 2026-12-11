@@ -398,15 +398,13 @@ impl<'a> XmlDocument<'a> {
         let format = attr_val(da.tag, "format").unwrap_or_else(|| "ascii".to_string());
         let bytes = match format.as_str() {
             "ascii" => {
-                return da
-                    .content
+                return inline_payload(da.content)?
                     .split_whitespace()
                     .map(|t| ascii(t, ty))
                     .collect();
             }
             "binary" => {
-                let text: Vec<u8> = da
-                    .content
+                let text: Vec<u8> = inline_payload(da.content)?
                     .bytes()
                     .filter(|b| !b.is_ascii_whitespace())
                     .collect();
@@ -442,6 +440,33 @@ impl<'a> XmlDocument<'a> {
             );
         }
         binary(ty, &bytes, self.byte_order)
+    }
+}
+
+/// Return inline numeric/base64 text, validating any trailing VTK information
+/// keys separately. VTK writers place metadata such as L2_NORM_RANGE after
+/// the payload; those numbers are not array elements.
+fn inline_payload(content: &str) -> Result<&str> {
+    use quick_xml::{events::Event, Reader};
+
+    let Some(start) = content.find('<') else {
+        return Ok(content);
+    };
+    let (payload, metadata) = content.split_at(start);
+    let mut reader = Reader::from_str(metadata);
+    loop {
+        match reader.read_event().context("DataArray metadata XML")? {
+            Event::Start(key) if key.name().as_ref() == b"InformationKey" => {
+                reader
+                    .read_to_end(key.name())
+                    .context("unterminated DataArray InformationKey")?;
+            }
+            Event::Empty(key) if key.name().as_ref() == b"InformationKey" => {}
+            Event::Text(text) if text.as_ref().iter().all(u8::is_ascii_whitespace) => {}
+            Event::Comment(_) => {}
+            Event::Eof => return Ok(payload),
+            _ => bail!("unexpected content after inline DataArray payload"),
+        }
     }
 }
 
