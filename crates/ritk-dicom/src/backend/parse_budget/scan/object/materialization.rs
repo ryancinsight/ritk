@@ -81,10 +81,11 @@ impl Builder {
     fn put(&mut self, element: DataElement) -> Result<()> {
         let reject_duplicates = self.reject_duplicates;
         let dataset = &mut self.level()?.dataset;
-        if reject_duplicates && dataset.get(element.tag()).is_some() {
-            bail!("duplicate DICOM element {} in bare dataset", element.tag());
+        let tag = element.tag();
+        let previous = dataset.put(element);
+        if reject_duplicates && previous.is_some() {
+            bail!("duplicate DICOM element {tag} in bare dataset");
         }
-        dataset.put(element);
         Ok(())
     }
 
