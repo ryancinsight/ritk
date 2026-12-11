@@ -8,12 +8,17 @@ pub(crate) fn parse_jpeg_ls_headers<'a>(
     decoder: &mut JpegLsDecoder,
     data: &'a [u8],
 ) -> Result<&'a [u8]> {
-    if data.len() < 2 || u16::from_be_bytes([data[0], data[1]]) != SOI {
+    let start = skip_marker_fill(data, 0);
+    if !data[start..].starts_with(&SOI.to_be_bytes()) {
         bail!("JPEG-LS fragment does not start with SOI marker (0xFFD8)");
     }
-    let mut pos = 2usize;
+    let mut pos = start + 2;
 
     while pos + 1 < data.len() {
+        pos = skip_marker_fill(data, pos);
+        if pos + 1 >= data.len() {
+            break;
+        }
         let marker = u16::from_be_bytes([data[pos], data[pos + 1]]);
 
         if marker == EOI || marker == SOS {
@@ -44,9 +49,7 @@ pub(super) fn next_rgb_marker<'a>(
     mut data: &'a [u8],
 ) -> Result<&'a [u8]> {
     loop {
-        while data.starts_with(&[0xff, 0xff]) {
-            data = &data[1..];
-        }
+        data = &data[skip_marker_fill(data, 0)..];
         let Some(&[hi, lo]) = data.first_chunk::<2>() else {
             bail!("missing JPEG-LS RGB scan marker");
         };
@@ -60,6 +63,14 @@ pub(super) fn next_rgb_marker<'a>(
         };
         data = &data[length..];
     }
+}
+
+// JPEG allows FF fill bytes before a marker prefix, not between FFn and its code.
+fn skip_marker_fill(data: &[u8], mut pos: usize) -> usize {
+    while data[pos..].starts_with(&[0xff, 0xff]) {
+        pos += 1;
+    }
+    pos
 }
 
 fn parse_app8(decoder: &mut JpegLsDecoder, data: &[u8], pos: usize) -> Result<usize> {

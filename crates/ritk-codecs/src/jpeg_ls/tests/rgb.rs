@@ -104,3 +104,18 @@ fn lossless_dicom_rejects_near_lossless_stream() {
         .expect_err("near-lossless must not be accepted as lossless");
     assert!(format!("{err:#}").contains("requires NEAR=0"));
 }
+
+#[test]
+fn jpeg_marker_fill_preserves_rgb_samples() -> anyhow::Result<()> {
+    let expected = decode_jpeg_ls_fragment(RGB8_SAMPLE, layout(8))?;
+    for marker in [[0xff, 0xd8], [0xff, 0xf7], [0xff, 0xda]] {
+        let offset = RGB8_SAMPLE
+            .windows(2)
+            .position(|pair| pair == marker)
+            .expect("CharLS fixture contains the marker");
+        let mut padded = RGB8_SAMPLE.to_vec();
+        padded.splice(offset..offset, [0xff, 0xff]);
+        assert_eq!(decode_jpeg_ls_fragment(&padded, layout(8))?, expected);
+    }
+    Ok(())
+}
