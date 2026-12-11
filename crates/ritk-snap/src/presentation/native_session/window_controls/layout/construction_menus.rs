@@ -27,7 +27,7 @@ pub(super) const POINTER_BUTTON_ROWS: [(&str, PointerButton); 4] = [
 const FILE_ITEMS: &[(&str, WindowAction)] = &[
     ("Open Study...", WindowAction::OpenStudy),
     ("Add Study...", WindowAction::AddStudy),
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     ("Repair Study Copy...", WindowAction::RepairStudy),
     ("Exit", WindowAction::Exit),
 ];
@@ -296,7 +296,7 @@ pub(super) fn menu_item(
                 };
                 return Ok((label, WindowAction::LengthCalibration, false));
             }
-            #[cfg(windows)]
+            #[cfg(not(target_arch = "wasm32"))]
             if index == tool_rows + usize::from(calibration_row) + POINTER_BUTTON_ROWS.len() {
                 return Ok((
                     "Rigid registration (P2 to P1)",

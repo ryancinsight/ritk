@@ -71,7 +71,7 @@ impl NativeViewerSession {
                 let sorted = self.apply_image_sort(mode).map(|()| true);
                 self.report_catalog_result(sorted, "Could not sort images")
             }
-            #[cfg(windows)]
+            #[cfg(not(target_arch = "wasm32"))]
             WindowAction::Anonymize(scope, level) => match self.anonymize_from_dialog(scope, level)
             {
                 Ok(changed) => Ok(changed),
@@ -81,7 +81,7 @@ impl NativeViewerSession {
                     Ok(true)
                 }
             },
-            #[cfg(windows)]
+            #[cfg(not(target_arch = "wasm32"))]
             WindowAction::OpenExportedCopy => {
                 let Some(path) = self.exported_copy.clone() else {
                     self.active_app_mut().status_message =
@@ -111,7 +111,7 @@ impl NativeViewerSession {
                 }
                 Ok(true)
             }
-            #[cfg(windows)]
+            #[cfg(not(target_arch = "wasm32"))]
             WindowAction::RepairStudy => match self.repair_study_from_dialog() {
                 Ok(changed) => Ok(changed),
                 Err(error) => {
@@ -120,7 +120,7 @@ impl NativeViewerSession {
                     Ok(true)
                 }
             },
-            #[cfg(windows)]
+            #[cfg(not(target_arch = "wasm32"))]
             WindowAction::RigidRegistration => {
                 if let Err(error) = self.start_registration() {
                     self.active_app_mut().status_message = format!("Registration: {error:#}");
@@ -230,7 +230,7 @@ impl NativeViewerSession {
                     self.end_held_gestures();
                     Ok(true)
                 } else {
-                    #[cfg(windows)]
+                    #[cfg(not(target_arch = "wasm32"))]
                     {
                         if self.registration.take().is_some() {
                             self.active_app_mut().status_message = "Registration cancelled.".into();

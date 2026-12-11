@@ -126,7 +126,7 @@ pub fn start_study_catalog(path: PathBuf) -> StudyOpen<SeriesTree<'static>> {
 }
 
 /// Unpublished study including a volume already decoded from its exact catalog.
-#[cfg(any(windows, test))]
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) struct PreparedStudy {
     pub(crate) path: PathBuf,
     pub(crate) catalog: SeriesTree<'static>,
@@ -135,7 +135,7 @@ pub(crate) struct PreparedStudy {
 }
 
 /// Run discovery and the ranked first-readable selection as a single job.
-#[cfg(any(windows, test))]
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn start_prepared_study(path: PathBuf) -> StudyOpen<PreparedStudy> {
     StudyOpen::start(move |cancel| {
         let catalog = scan_folder_for_series(&path)?;

@@ -6,7 +6,7 @@
 
 use super::NativeViewerSession;
 use anyhow::{anyhow, Context, Result};
-use metis_platform::native::{pick, DialogSelection};
+use super::dialog::pick_folder;
 use ritk_io::format::dicom::repair::{repair_dicom_study, StudyRepairReport};
 use std::path::Path;
 
@@ -54,7 +54,7 @@ impl NativeViewerSession {
                 "Open a study from disk before writing a repaired copy.".to_owned();
             return Ok(true);
         }
-        let selected = pick(DialogSelection::Folder).context("show native repaired copy picker")?;
+        let selected = pick_folder().context("show native repaired copy picker")?;
         let Some(output) = selected else {
             return Ok(false);
         };

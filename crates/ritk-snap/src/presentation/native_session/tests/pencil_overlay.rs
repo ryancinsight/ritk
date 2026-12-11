@@ -7,7 +7,6 @@ use crate::tools::kind::ToolKind;
 use metis_platform::native::MouseButton;
 
 #[test]
-#[cfg(windows)]
 fn native_pencil_records_bounded_mark_and_respects_source_slice() {
     let (mut session, _root) = session();
     let (pane, ..) = axial_panel(&session);
@@ -78,7 +77,6 @@ fn native_pencil_records_bounded_mark_and_respects_source_slice() {
 }
 
 #[test]
-#[cfg(windows)]
 fn native_pencil_escape_and_capture_loss_discard_capture() {
     let (mut session, _root) = session();
     let (pane, ..) = axial_panel(&session);

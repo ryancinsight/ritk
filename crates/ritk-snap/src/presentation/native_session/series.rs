@@ -3,12 +3,12 @@
 use super::layout::{PanelGrid, WorkspaceLayout, MAX_GRID_PANELS};
 use super::series_browser::SeriesBrowser;
 use super::session::NativeViewerSession;
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 use crate::dicom::loader::{load_volume_from_path, scan_folder_for_series};
 use anyhow::{anyhow, Context, Result};
-#[cfg(windows)]
-use metis_platform::native::{pick, DialogSelection};
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
+use super::dialog::pick_folder;
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 
 impl NativeViewerSession {
@@ -48,7 +48,7 @@ impl NativeViewerSession {
 
     /// Replace the displayed study with the one at `path` and remember where
     /// it came from. A study that cannot be opened leaves both as they were.
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn open_study_path(&mut self, path: &Path) -> Result<()> {
         self.cancel_study_open();
         self.load_study_path(path)?;
@@ -57,7 +57,7 @@ impl NativeViewerSession {
         Ok(())
     }
 
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     fn load_study_path(&mut self, path: &Path) -> Result<()> {
         self.end_held_gestures();
         if path.is_dir() {
@@ -96,7 +96,7 @@ impl NativeViewerSession {
         volume: crate::LoadedVolume,
         status: String,
     ) {
-        #[cfg(windows)]
+        #[cfg(not(target_arch = "wasm32"))]
         {
             self.cancel_series_loads();
             self.registration = None;
@@ -310,7 +310,7 @@ impl NativeViewerSession {
     }
 
     /// Keep the open catalog and append another study's series after it.
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn add_study_path(&mut self, path: &Path) -> Result<()> {
         if self.series_browser.is_none() {
             return self.open_study_path(path);
@@ -345,10 +345,10 @@ impl NativeViewerSession {
         Ok(())
     }
 
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn add_study_from_dialog(&mut self) -> Result<bool> {
         self.end_held_gestures();
-        let selected = pick(DialogSelection::Folder).context("show native study picker")?;
+        let selected = pick_folder().context("show native study picker")?;
         let Some(path) = selected else {
             return Ok(false);
         };
@@ -399,7 +399,7 @@ impl NativeViewerSession {
         }
     }
 
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn open_study_from_dialog(&mut self) -> Result<bool> {
         self.begin_study_open()
     }
@@ -415,7 +415,7 @@ fn sort_mode_label(mode: ritk_io::format::dicom::ImageSortMode) -> &'static str 
     }
 }
 
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 fn entries_from_browser(
     browser: &SeriesBrowser,
 ) -> Result<Vec<crate::dicom::series_tree::SeriesEntry<'static>>> {

@@ -9,7 +9,7 @@ use super::series_browser::{SeriesBrowser, SeriesChoice};
 use super::NativeViewerSession;
 use crate::dicom::input_path::classify_dicom_input_path;
 use anyhow::{anyhow, Context, Result};
-use metis_platform::native::{pick, DialogSelection};
+use super::dialog::pick_folder;
 use ritk_io::format::dicom::anonymize::{
     anonymize_dicom_selection, verify::VerifyIssue, AnonymizeOptions, StudyAnonymizeError,
 };
@@ -75,7 +75,7 @@ impl NativeViewerSession {
             return Ok(true);
         }
         let selected =
-            pick(DialogSelection::Folder).context("show native de-identified export picker")?;
+            pick_folder().context("show native de-identified export picker")?;
         let Some(output) = selected else {
             return Ok(false);
         };

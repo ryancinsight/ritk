@@ -3,13 +3,13 @@
 use anyhow::{anyhow, Result};
 use arrayvec::ArrayVec;
 use ritk_io::DicomSeriesInfo;
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::app::SnapApp;
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 use crate::dicom::loader::load_volume_from_dicom_instance;
 #[cfg(target_arch = "wasm32")]
 mod memory;
@@ -175,7 +175,7 @@ impl SeriesBrowser {
 
     /// Load the selected instance's stack within the discovered file set. Keep
     /// the same exact members for subsequent panel assignment and export.
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn load_instance(
         &mut self,
         index: usize,
@@ -210,7 +210,7 @@ impl SeriesBrowser {
         Ok((volume, status))
     }
 
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn load(&self, index: usize) -> Result<crate::LoadedVolume> {
         let choice = self
             .choice(index)
@@ -322,7 +322,7 @@ impl SeriesBrowser {
     }
 
     /// Locate a resolved instance by file-set membership, including DICOMDIR.
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn index_for_instance(&self, instance: &Path) -> Option<usize> {
         self.choices.iter().position(|choice| {
             choice.acquisition.file_paths.iter().any(|member| {
@@ -368,7 +368,7 @@ impl SeriesBrowser {
     }
 }
 
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 impl SeriesBrowser {
     fn preview_volume(&self, choice: &SeriesChoice) -> Result<crate::LoadedVolume> {
         let path = choice
