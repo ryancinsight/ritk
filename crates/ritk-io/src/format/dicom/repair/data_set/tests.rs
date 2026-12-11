@@ -272,3 +272,21 @@ fn unresolved_locations_identify_nested_items_and_joined_components() -> TestRes
     );
     Ok(())
 }
+
+#[test]
+fn rejected_repair_depth_emits_no_provisional_locations_or_mutations() {
+    use super::super::repair_values_with_locations;
+
+    let mut object = date_nested(255);
+    object.put(text(STUDY_DATE, VR::DA, "1994.07.21"));
+    object.put(text(STUDY_TIME, VR::TM, "246000"));
+    let before = rendered(&object);
+    let mut notifications = 0;
+
+    assert_eq!(
+        repair_values_with_locations(&mut object, |_| notifications += 1),
+        Err(RepairError::NestedTooDeep { limit: 254 })
+    );
+    assert_eq!(notifications, 0);
+    assert_eq!(rendered(&object), before);
+}
