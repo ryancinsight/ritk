@@ -85,14 +85,12 @@ pub fn write_vtu_str(grid: &VtkUnstructuredGrid) -> String {
     // connectivity
     writeln!(
         s,
-        "        <DataArray type=\"Int32\" Name=\"connectivity\" format=\"ascii\">"
+        "        <DataArray type=\"Int64\" Name=\"connectivity\" format=\"ascii\">"
     )
     .expect("infallible: validated precondition");
     write!(s, "       ").expect("infallible write");
-    for cell in &grid.cells {
-        for index in cell {
-            write!(s, " {index}").expect("infallible write");
-        }
+    for index in grid.cells.values() {
+        write!(s, " {index}").expect("infallible write");
     }
     writeln!(s).expect("infallible write");
     writeln!(s, "        </DataArray>").expect("infallible write");
@@ -100,13 +98,11 @@ pub fn write_vtu_str(grid: &VtkUnstructuredGrid) -> String {
     // offsets
     writeln!(
         s,
-        "        <DataArray type=\"Int32\" Name=\"offsets\" format=\"ascii\">"
+        "        <DataArray type=\"Int64\" Name=\"offsets\" format=\"ascii\">"
     )
     .expect("infallible: validated precondition");
     write!(s, "       ").expect("infallible write");
-    let mut offset = 0usize;
-    for cell in &grid.cells {
-        offset += cell.len();
+    for offset in &grid.cells.offsets()[1..] {
         write!(s, " {offset}").expect("infallible write");
     }
     writeln!(s).expect("infallible write");

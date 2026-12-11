@@ -34,11 +34,11 @@ pub fn read_obj_mesh(path: impl AsRef<Path>) -> Result<VtkPolyData> {
 pub(crate) fn parse_obj(reader: impl BufRead) -> Result<VtkPolyData> {
     let mut points: Vec<[f32; 3]> = Vec::new();
     let mut normals_raw: Vec<[f32; 3]> = Vec::new();
-    let mut polygons: Vec<Vec<u32>> = Vec::new();
+    let mut polygons = gaia::domain::topology::PackedRowsBuilder::try_with_capacity(0, 0)?;
     // Slot per point: normal assigned via the last face that references it.
     let mut point_normals: Vec<Option<[f32; 3]>> = Vec::new();
     let mut has_face_normals = false;
-    let mut lines: Vec<Vec<u32>> = Vec::new();
+    let mut lines = gaia::domain::topology::PackedRowsBuilder::try_with_capacity(0, 0)?;
     let mut n_texcoords = 0usize;
 
     for (line_idx, line) in reader.lines().enumerate() {
@@ -74,14 +74,14 @@ pub(crate) fn parse_obj(reader: impl BufRead) -> Result<VtkPolyData> {
                     normals: normals_raw.len(),
                 };
                 let face = parse_element_line(rest, line_idx + 1, counts, 3, "face")?;
-                // Assign normals to point positions; last-seen face reference wins.
-                for &(vi, _, ni_opt) in &face {
+                polygons.try_push_results(face.map(|item| {
+                    let (vi, _, ni_opt) = item?;
                     if let Some(ni) = ni_opt {
                         point_normals[vi as usize] = Some(normals_raw[ni as usize]);
                         has_face_normals = true;
                     }
-                }
-                polygons.push(face.into_iter().map(|(vi, _, _)| vi).collect());
+                    Ok::<u32, anyhow::Error>(vi)
+                }))?;
             }
             "l" => {
                 let counts = RecordCounts {
@@ -90,7 +90,7 @@ pub(crate) fn parse_obj(reader: impl BufRead) -> Result<VtkPolyData> {
                     normals: normals_raw.len(),
                 };
                 let line = parse_element_line(rest, line_idx + 1, counts, 2, "line")?;
-                lines.push(line.into_iter().map(|(vi, _, _)| vi).collect());
+                lines.try_push_results(line.map(|item| item.map(|(vi, _, _)| vi)))?;
             }
             "vt" => n_texcoords += 1,
             // Recognised but unsupported directives – skip silently.
@@ -101,8 +101,8 @@ pub(crate) fn parse_obj(reader: impl BufRead) -> Result<VtkPolyData> {
 
     let mut poly = VtkPolyData {
         points,
-        lines,
-        polygons,
+        lines: lines.finish(),
+        polygons: polygons.finish(),
         ..Default::default()
     };
 
@@ -155,16 +155,16 @@ struct RecordCounts {
 
 /// Parse the vertex references of an `f` or `l` line.
 ///
-/// Returns `Vec<(vertex_idx_0based, texcoord_idx_0based_opt, normal_idx_0based_opt)>`.
-fn parse_element_line(
-    s: &str,
+/// Streams validated zero-based vertex, texture and normal references.
+fn parse_element_line<'a>(
+    s: &'a str,
     line_no: usize,
     counts: RecordCounts,
     min_vertices: usize,
     kind: &str,
-) -> Result<Vec<ObjFaceVertex>> {
-    let tokens: Vec<&str> = s.split_whitespace().collect();
-    if tokens.len() < min_vertices {
+) -> Result<impl Iterator<Item = Result<ObjFaceVertex>> + use<'a>> {
+    let tokens = s.split_whitespace();
+    if tokens.clone().count() < min_vertices {
         bail!(
             "line {}: {} has fewer than {} vertices",
             line_no,
@@ -172,10 +172,7 @@ fn parse_element_line(
             min_vertices
         );
     }
-    tokens
-        .iter()
-        .map(|tok| parse_face_vertex(tok, line_no, counts))
-        .collect()
+    Ok(tokens.map(move |tok| parse_face_vertex(tok, line_no, counts)))
 }
 
 fn parse_face_vertex(
@@ -183,15 +180,21 @@ fn parse_face_vertex(
     line_no: usize,
     counts: RecordCounts,
 ) -> Result<(u32, Option<u32>, Option<u32>)> {
-    let parts: Vec<&str> = token.split('/').collect();
-    let vi = parse_obj_index(parts[0], line_no, "vertex", counts.vertices, true)?;
+    let mut parts = token.split('/');
+    let vi = parse_obj_index(
+        parts.next().context("missing vertex index")?,
+        line_no,
+        "vertex",
+        counts.vertices,
+        true,
+    )?;
     let ti = parts
-        .get(1)
+        .next()
         .filter(|s| !s.is_empty())
         .map(|s| parse_obj_index(s, line_no, "texcoord", counts.texcoords, false))
         .transpose()?;
     let ni = parts
-        .get(2)
+        .next()
         .filter(|s| !s.is_empty())
         .map(|s| parse_obj_index(s, line_no, "normal", counts.normals, true))
         .transpose()?;

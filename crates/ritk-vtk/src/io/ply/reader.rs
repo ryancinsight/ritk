@@ -214,7 +214,7 @@ fn to_u32_index(v: f64, what: &str) -> Result<u32> {
 fn walk_body(src: &mut dyn ValueSource, hdr: &PlyHeader) -> Result<VtkPolyData> {
     let mut points: Vec<[f32; 3]> = Vec::new();
     let mut normals: Option<Vec<[f32; 3]>> = None;
-    let mut polygons: Vec<Vec<u32>> = Vec::new();
+    let mut polygons = gaia::domain::topology::PackedRowsBuilder::try_with_capacity(0, 0)?;
 
     for element in &hdr.elements {
         let is_vertex = element.name == "vertex";
@@ -247,10 +247,10 @@ fn walk_body(src: &mut dyn ValueSource, hdr: &PlyHeader) -> Result<VtkPolyData> 
                 )));
             }
         } else if is_face {
-            polygons.reserve(bounded_capacity(
+            polygons.try_reserve_rows(bounded_capacity(
                 element.count,
-                std::mem::size_of::<Vec<u32>>(),
-            ));
+                std::mem::size_of::<usize>(),
+            ))?;
         }
 
         let mut values = vec![0.0f64; element.props.len()];
@@ -279,14 +279,12 @@ fn walk_body(src: &mut dyn ValueSource, hdr: &PlyHeader) -> Result<VtkPolyData> 
                         }
                         let n = n as usize;
                         if Some(pi) == face_list {
-                            let mut ids = Vec::with_capacity(n.min(64));
-                            for _ in 0..n {
+                            polygons.try_push_results((0..n).map(|_| {
                                 let v = src.next(item)?.with_context(|| {
                                     format!("binary PLY face {instance} index data truncated (need {n} indices)")
                                 })?;
-                                ids.push(to_u32_index(v, "vertex_indices")?);
-                            }
-                            polygons.push(ids);
+                                to_u32_index(v, "vertex_indices")
+                            }))?;
                         } else {
                             for _ in 0..n {
                                 src.next(item)?.with_context(truncated)?;
@@ -305,7 +303,7 @@ fn walk_body(src: &mut dyn ValueSource, hdr: &PlyHeader) -> Result<VtkPolyData> 
         }
     }
 
-    build_ply_poly(points, polygons, normals)
+    build_ply_poly(points, polygons.finish(), normals)
 }
 
 fn parse_ascii_body(text: &str, hdr: &PlyHeader) -> Result<VtkPolyData> {
@@ -325,7 +323,7 @@ fn parse_binary_le_body(body: &[u8], hdr: &PlyHeader) -> Result<VtkPolyData> {
 
 fn build_ply_poly(
     points: Vec<[f32; 3]>,
-    polygons: Vec<Vec<u32>>,
+    polygons: gaia::domain::topology::PackedRows<u32>,
     normals: Option<Vec<[f32; 3]>>,
 ) -> Result<VtkPolyData> {
     let mut poly = VtkPolyData {
