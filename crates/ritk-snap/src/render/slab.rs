@@ -191,61 +191,19 @@ impl SlabProjection {
             });
         }
         let dimensions = self.dimensions();
-        let output_len = dimensions[0]
-            .checked_mul(dimensions[1])
-            .ok_or(SlabProjectionError::OutputTooLarge { dimensions })?;
-        pixels.resize(output_len, 0.0);
-        for (position, (row, column)) in self.output_coordinates().enumerate() {
-            pixels[position] = self.reduce_pixel(volume, statistic, row, column);
-        }
+        let range = ritk_filter::InclusiveRange::new(self.axis, self.start, self.end)
+            .map_err(slab_error)?;
+        let projected = ritk_filter::project_inclusive_slab(
+            &volume.data,
+            volume.shape,
+            range,
+            |voxel| volume.is_padding_at(voxel),
+            library_statistic(statistic),
+        )
+        .map_err(slab_error)?;
+        pixels.clear();
+        pixels.extend_from_slice(&projected);
         Ok(dimensions)
-    }
-
-    fn output_coordinates(self) -> impl Iterator<Item = (usize, usize)> {
-        let [width, height] = self.dimensions();
-        (0..height).flat_map(move |row| (0..width).map(move |column| (row, column)))
-    }
-
-    fn source_voxel(self, row: usize, column: usize, source_index: usize) -> [usize; 3] {
-        match self.axis {
-            0 => [source_index, row, column],
-            1 => [row, source_index, column],
-            _ => [row, column, source_index],
-        }
-    }
-
-    fn reduce_pixel(
-        self,
-        volume: &LoadedVolume,
-        statistic: ProjectionStatistic,
-        row: usize,
-        column: usize,
-    ) -> f32 {
-        use eunomia::FloatElement;
-        let mut population = ritk_statistics::population::IntensityPopulation::default();
-        for source_index in self.start..=self.end {
-            let voxel = self.source_voxel(row, column, source_index);
-            if volume.is_padding_at(voxel) {
-                continue;
-            }
-            let [depth_index, voxel_row, voxel_column] = voxel;
-            population.push(volume.pixel_at(depth_index, voxel_row, voxel_column));
-        }
-        let Some(summary) = population.summary().filter(|summary| summary.count > 0) else {
-            // No measured sample remains. The output is padding, shown as background.
-            return f32::NAN;
-        };
-        match statistic {
-            ProjectionStatistic::Maximum => summary.max,
-            ProjectionStatistic::Minimum => summary.min,
-            ProjectionStatistic::Average => {
-                if summary.mean.is_finite() {
-                    f32::from_f64(summary.mean)
-                } else {
-                    f32::NAN
-                }
-            }
-        }
     }
 }
 
@@ -362,6 +320,47 @@ pub enum SlabProjectionError {
         /// Output dimensions.
         dimensions: [usize; 2],
     },
+}
+
+fn library_statistic(statistic: ProjectionStatistic) -> ritk_filter::SlabReduction {
+    match statistic {
+        ProjectionStatistic::Maximum => ritk_filter::SlabReduction::Maximum,
+        ProjectionStatistic::Minimum => ritk_filter::SlabReduction::Minimum,
+        ProjectionStatistic::Average => ritk_filter::SlabReduction::Average,
+    }
+}
+
+fn slab_error(error: ritk_filter::InclusiveSlabError) -> SlabProjectionError {
+    match error {
+        ritk_filter::InclusiveSlabError::InvalidAxis { axis } => {
+            SlabProjectionError::InvalidAxis { axis }
+        }
+        ritk_filter::InclusiveSlabError::InvertedRange { axis, start, end } => {
+            SlabProjectionError::RangeOutOfBounds {
+                axis,
+                center: start,
+                half_width: end.saturating_sub(start),
+                extent: end.saturating_add(1),
+            }
+        }
+        ritk_filter::InclusiveSlabError::RangeOutOfBounds {
+            start,
+            end,
+            axis,
+            extent,
+        } => SlabProjectionError::RangeOutOfBounds {
+            axis,
+            center: start,
+            half_width: end.saturating_sub(start),
+            extent,
+        },
+        ritk_filter::InclusiveSlabError::MalformedPayload { expected, actual } => {
+            SlabProjectionError::MalformedPayload { expected, actual }
+        }
+        ritk_filter::InclusiveSlabError::OutputTooLarge { dimensions } => {
+            SlabProjectionError::OutputTooLarge { dimensions }
+        }
+    }
 }
 
 fn validate_volume(volume: &LoadedVolume) -> Result<(), SlabProjectionError> {
