@@ -15,7 +15,7 @@ const MAX_NESTING: usize = 254;
 pub struct RepairSummary {
     /// DA values rewritten as `YYYYMMDD`.
     pub dates: usize,
-    /// TM values rewritten without colons.
+    /// TM values rewritten into conformant, precision-preserving spellings.
     pub times: usize,
     /// UI values rewritten without spaces or leading zeros.
     pub uids: usize,

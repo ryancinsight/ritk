@@ -156,3 +156,22 @@ fn the_deepest_addressable_item_is_repaired_and_one_level_more_is_refused() -> T
     assert_eq!(rendered(&too_deep), before);
     Ok(())
 }
+
+#[test]
+fn clock_repairs_are_idempotent_and_ambiguous_values_are_preserved() -> TestResult {
+    let mut object = Dataset::new();
+    object.put(text(
+        STUDY_TIME,
+        VR::TM,
+        " 10:20:30. \\235960\\102030.1234560\\1020.5\\246000",
+    ));
+
+    let summary = repair_values(&mut object)?;
+    assert_eq!(summary.times, 2);
+    assert_eq!(
+        stored(&object, STUDY_TIME)?,
+        ["102030\\235960\\102030.123456\\1020.5\\246000"]
+    );
+    assert_eq!(repair_values(&mut object)?, RepairSummary::default());
+    Ok(())
+}
