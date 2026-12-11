@@ -2,22 +2,20 @@
 
 use crate::format::dicom::reader::dicomdir::discover_files_with_budget;
 use anyhow::{Context, Result};
-use arrayvec::ArrayString;
 use ritk_dicom::{read_file_with_budget, scan_part10_attributes, tags};
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::format::dicom::identity::image_series_uid_from;
 use crate::format::dicom::reader::types::{literal_arraystring, truncate_arraystring};
 use crate::format::dicom::reader::DicomReadBudget;
 
+use super::stack::{
+    self, acquisition_stack_key, parse_series_number, partition_catalog_instances, CatalogInstance,
+};
 use super::types::DicomSeriesInfo;
 use text::AttributeText;
 
 mod text;
-
-/// Raw per-file data extracted during the parallel scan phase.
-type ScannedEntry = (ArrayString<64>, String, ArrayString<16>, String, PathBuf);
 
 pub(crate) fn sort_discovered_series(series_list: &mut [DicomSeriesInfo]) {
     series_list.sort_by(|a, b| {
@@ -26,11 +24,17 @@ pub(crate) fn sort_discovered_series(series_list: &mut [DicomSeriesInfo]) {
             .then_with(|| a.modality.cmp(&b.modality))
             .then_with(|| a.series_description.cmp(&b.series_description))
             .then_with(|| a.series_instance_uid.cmp(&b.series_instance_uid))
+            .then_with(|| a.stack_key.cmp(&b.stack_key))
             .then_with(|| a.file_paths.first().cmp(&b.file_paths.first()))
     });
 }
 
-/// Scan a directory for DICOM series, grouping them by SeriesInstanceUID.
+/// Scan a directory for DICOM series.
+///
+/// Instances that share a Series Instance UID stay together unless EchoNumbers,
+/// TemporalPositionIdentifier, or AcquisitionNumber separates them into stacks.
+/// Each stack is one catalog entry, so the later spacing check sees one plane
+/// set.
 ///
 /// This function scans the directory in parallel to parse DICOM headers.
 pub fn scan_dicom_directory<P: AsRef<Path>>(path: P) -> Result<Vec<DicomSeriesInfo>> {
@@ -84,9 +88,9 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
     }
 
     // 1. Parallel-collect per-file data (no Mutex during parallel phase).
-    let raw: Vec<ScannedEntry> = moirai::map_collect_index_with::<moirai::Adaptive, _, _>(
+    let raw: Vec<CatalogInstance> = moirai::map_collect_index_with::<moirai::Adaptive, _, _>(
         encoded.len(),
-        |i| -> anyhow::Result<Option<ScannedEntry>> {
+        |i| -> anyhow::Result<Option<CatalogInstance>> {
             let (file_path, bytes) = &encoded[i];
             let attributes = scan_part10_attributes(
                 bytes,
@@ -98,6 +102,10 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
                     tags::SERIES_DESCRIPTION,
                     tags::MODALITY,
                     tags::PATIENT_ID,
+                    stack::SERIES_NUMBER,
+                    stack::ECHO_NUMBERS,
+                    stack::TEMPORAL_POSITION_IDENTIFIER,
+                    stack::ACQUISITION_NUMBER,
                 ],
             )
             .context("failed to parse discovered DICOM member")?;
@@ -116,14 +124,27 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
             let patient_id = text
                 .local_text(tags::PATIENT_ID)?
                 .map_or_else(String::new, std::borrow::Cow::into_owned);
+            let echo = text.default_text(stack::ECHO_NUMBERS)?;
+            let temporal = text.default_text(stack::TEMPORAL_POSITION_IDENTIFIER)?;
+            let acquisition = text.default_text(stack::ACQUISITION_NUMBER)?;
+            let series_number = text.default_text(stack::SERIES_NUMBER)?;
+            let stack_key =
+                acquisition_stack_key(echo.as_deref(), temporal.as_deref(), acquisition.as_deref())
+                    .with_context(|| {
+                        format!("invalid acquisition stack key in {}", file_path.display())
+                    })?;
+            let series_number = parse_series_number(series_number.as_deref())
+                .with_context(|| format!("invalid SeriesNumber in {}", file_path.display()))?;
 
-            Ok(Some((
+            Ok(Some(CatalogInstance {
                 uid,
                 description,
                 modality,
                 patient_id,
-                file_path.clone(),
-            )))
+                series_number,
+                stack: stack_key,
+                path: file_path.clone(),
+            }))
         },
     )
     .into_iter()
@@ -132,27 +153,7 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
     .flatten()
     .collect();
 
-    // 2. Sequential merge — no Mutex required.
-    let mut map: HashMap<ArrayString<64>, DicomSeriesInfo> = HashMap::new();
-    for (uid, description, modality, patient_id, file_path) in raw {
-        map.entry(uid)
-            .or_insert_with(|| DicomSeriesInfo {
-                series_instance_uid: uid,
-                series_description: description,
-                modality,
-                patient_id,
-                file_paths: Vec::new(),
-            })
-            .file_paths
-            .push(file_path);
-    }
-
-    let mut series_list: Vec<DicomSeriesInfo> = map.into_values().collect();
-
-    // Sort file paths within each series for determinism.
-    for series in &mut series_list {
-        series.file_paths.sort();
-    }
+    let mut series_list = partition_catalog_instances(raw);
     sort_discovered_series(&mut series_list);
 
     Ok(series_list)
@@ -162,7 +163,6 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
 mod tests {
     #![expect(clippy::unwrap_used, reason = "ratchet RITK-UNWRAP-1")]
     use super::*;
-    use crate::format::dicom::reader::types::literal_arraystring;
     use ritk_dicom::ParseBudget;
     use std::path::PathBuf;
 
@@ -176,27 +176,27 @@ mod tests {
     #[test]
     fn discovered_series_sort_is_deterministic() {
         let mut v = vec![
-            DicomSeriesInfo {
-                series_instance_uid: literal_arraystring::<64>("2"),
-                series_description: "B".to_owned(),
-                modality: literal_arraystring::<16>("MR"),
-                patient_id: "P2".to_owned(),
-                file_paths: vec![PathBuf::from("z/2.dcm")],
-            },
-            DicomSeriesInfo {
-                series_instance_uid: literal_arraystring::<64>("1"),
-                series_description: "A".to_owned(),
-                modality: literal_arraystring::<16>("CT"),
-                patient_id: "P1".to_owned(),
-                file_paths: vec![PathBuf::from("a/1.dcm")],
-            },
-            DicomSeriesInfo {
-                series_instance_uid: literal_arraystring::<64>("3"),
-                series_description: "A".to_owned(),
-                modality: literal_arraystring::<16>("CT"),
-                patient_id: "P1".to_owned(),
-                file_paths: vec![PathBuf::from("b/1.dcm")],
-            },
+            DicomSeriesInfo::new(
+                "2",
+                "B".to_owned(),
+                "MR",
+                "P2".to_owned(),
+                vec![PathBuf::from("z/2.dcm")],
+            ),
+            DicomSeriesInfo::new(
+                "1",
+                "A".to_owned(),
+                "CT",
+                "P1".to_owned(),
+                vec![PathBuf::from("a/1.dcm")],
+            ),
+            DicomSeriesInfo::new(
+                "3",
+                "A".to_owned(),
+                "CT",
+                "P1".to_owned(),
+                vec![PathBuf::from("b/1.dcm")],
+            ),
         ];
 
         sort_discovered_series(&mut v);

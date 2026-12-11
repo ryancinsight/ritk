@@ -343,3 +343,90 @@ fn active_series_stays_visible_after_selection_and_scroll_clamps() {
     assert!(browser.scroll_series(-2, 2));
     assert_eq!(browser.first_visible(), 0);
 }
+
+#[test]
+fn dual_echo_series_is_listed_as_two_loadable_stacks() {
+    let root = tempdir().expect("study root");
+    for echo in [1_u16, 2] {
+        for z in [0_u16, 5] {
+            write_echo_plane(root.path(), echo, z);
+        }
+    }
+    let tree = crate::dicom::loader::scan_folder_for_series(root.path()).expect("scan study");
+    let browser = SeriesBrowser::from_tree(&tree, None).expect("browser");
+    assert_eq!(browser.len(), 2);
+    let mut names = Vec::new();
+    for index in 0..browser.len() {
+        let choice = browser.choice(index).expect("catalog row");
+        names.push(choice.description.to_string());
+        let volume = crate::dicom::loader::load_volume_from_series_info(&choice.acquisition)
+            .expect("load one echo");
+        assert_eq!(volume.shape[0], 2);
+    }
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "Series 5 · echo 1".to_owned(),
+            "Series 5 · echo 2".to_owned()
+        ]
+    );
+    let ambiguous = crate::dicom::loader::load_volume_from_series_uid(root.path(), "2.25.1299.5")
+        .expect_err("the shared Series Instance UID is not one stack");
+    assert!(
+        ambiguous.to_string().contains("more than one"),
+        "{ambiguous}"
+    );
+}
+
+fn write_echo_plane(root: &Path, echo: u16, z: u16) {
+    let instance = format!("2.25.1299.{echo}.{z}");
+    let position = format!("0\\0\\{z}");
+    let echo_text = echo.to_string();
+    let number = format!("{}", echo * 10 + z);
+    let mut model = DicomObjectModel::new();
+    for (group, element, vr, value) in [
+        (0x0008, 0x0016, "UI", "1.2.840.10008.5.1.4.1.1.4"),
+        (0x0008, 0x0018, "UI", instance.as_str()),
+        (0x0008, 0x0060, "CS", "MR"),
+        (0x0010, 0x0020, "LO", "STACK"),
+        (0x0020, 0x000D, "UI", "2.25.1299"),
+        (0x0020, 0x000E, "UI", "2.25.1299.5"),
+        (0x0020, 0x0011, "IS", "5"),
+        (0x0020, 0x0013, "IS", number.as_str()),
+        (0x0018, 0x0086, "IS", echo_text.as_str()),
+        (0x0020, 0x0032, "DS", position.as_str()),
+        (0x0020, 0x0037, "DS", "1\\0\\0\\0\\1\\0"),
+        (0x0028, 0x0004, "CS", "MONOCHROME2"),
+        (0x0028, 0x0030, "DS", "1\\1"),
+        (0x0018, 0x0050, "DS", "5"),
+    ] {
+        model.insert(DicomObjectNode::text(
+            DicomTag::new(group, element),
+            vr,
+            value,
+        ));
+    }
+    for (element, value) in [
+        (0x0002, 1_u16),
+        (0x0010, 2),
+        (0x0011, 2),
+        (0x0100, 8),
+        (0x0101, 8),
+        (0x0102, 7),
+        (0x0103, 0),
+    ] {
+        model.insert(DicomObjectNode::with_value(
+            DicomTag::new(0x0028, element),
+            "US",
+            value,
+        ));
+    }
+    model.insert(DicomObjectNode::bytes(
+        DicomTag::new(0x7FE0, 0x0010),
+        "OB",
+        vec![echo as u8, z as u8, 0, 0],
+    ));
+    ritk_io::write_dicom_object(&model, &root.join(format!("echo{echo}-z{z}.dcm")))
+        .expect("write echo plane");
+}
