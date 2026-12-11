@@ -20,6 +20,7 @@ pub(super) mod detection;
 pub(super) mod dicomdir;
 mod dicomdir_bytes;
 pub(super) mod geometry;
+mod image_sort;
 pub(super) mod loader;
 mod parse;
 mod pet_calibration;
@@ -57,6 +58,9 @@ pub use stored::{
 // scan::scan_dicom_directory is accessed directly via `reader::scan::scan_dicom_directory`
 // by sibling modules (color.rs). No re-export needed.
 pub use budget::DicomReadBudget;
+pub use image_sort::{
+    image_sort_permutation, parse_dicom_time_of_day, ImageSortMode, ImageSortRecord,
+};
 pub use pet_calibration::ClassicPetCalibration;
 pub use pixel_aspect::{DicomPixelAspect, DicomPixelAspectError, DicomPixelAspectSource};
 pub use types::literal_arraystring;
