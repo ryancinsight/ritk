@@ -47,7 +47,7 @@ impl PixelStep {
 /// # Errors
 ///
 /// Returns the same geometry and sample errors as
-/// [`subtract_fractional_mask`], and [`DynamicSeriesError::InvalidGeometry`]
+/// [`super::subtract_fractional_mask`], and [`DynamicSeriesError::InvalidGeometry`]
 /// when `radius` does not fit in `i32`.
 pub fn align_fractional_mask(
     frame: &[f64],
