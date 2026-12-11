@@ -387,7 +387,7 @@ fn selected_primitives_borrow_original_bytes_and_ignore_nested_tags() {
 #[test]
 fn bare_native_datasets_share_the_scanner_and_preserve_geometry_and_pixels() {
     use crate::dataset::{Dataset, DicomFile, FileMetaBuilder};
-    use crate::tags;
+    use crate::{scan_native_dataset_attributes, tags};
 
     const SOP_CLASS: &[u8] = b"1.2.840.10008.5.1.4.1.1.2\0";
     const SOP_INSTANCE: &[u8] = b"2.25.1234600";
@@ -462,7 +462,23 @@ fn bare_native_datasets_share_the_scanner_and_preserve_geometry_and_pixels() {
         assert_eq!(summary.transfer_syntax, syntax);
         assert_eq!(summary.encoded_bytes, input.len());
         assert_eq!(summary.max_depth, 1);
-        let dataset = Dataset::parse_native(input.clone(), &syntax, &budget).expect("bare dataset");
+        let selected = scan_native_dataset_attributes(
+            &input,
+            &syntax,
+            &budget,
+            [tags::SOP_CLASS_UID, tags::SOP_INSTANCE_UID, PIXEL_DATA],
+        )
+        .expect("borrowed native identity and pixel spans");
+        assert_eq!(selected.primitive_vr(tags::SOP_CLASS_UID), Some(VR::UI));
+        assert_eq!(
+            selected.primitive(tags::SOP_CLASS_UID).expect("identity"),
+            Some(SOP_CLASS)
+        );
+        let raw_words = selected.primitive(PIXEL_DATA).expect("pixel span").expect("pixels");
+        assert_eq!(raw_words, &stored);
+        assert!(std::ptr::eq(raw_words, &input[input.len() - 4..]));
+        let dataset =
+            Dataset::parse_native(input.clone(), &syntax, &budget).expect("bare dataset");
         assert_eq!(
             dataset.element(position).expect("position").to_numbers::<f64>().expect("coordinates"),
             [1.0, 2.0, 3.5]
@@ -522,6 +538,19 @@ fn bare_native_parser_does_not_guess_or_silently_discard_duplicate_elements() {
     )
     .is_err());
     let duplicate = [scalar.as_slice(), scalar.as_slice()].concat();
+    let error = crate::scan_native_dataset_attributes(
+        &duplicate,
+        &syntax,
+        &budget,
+        [DicomTag::new(0x0010, 0x0010)],
+    )
+    .expect_err("duplicate selected tags must not become recovery evidence");
+    assert_eq!(
+        error.downcast_ref::<crate::NativeDatasetError>(),
+        Some(&crate::NativeDatasetError::DuplicateElement(DicomTag::new(
+            0x0010, 0x0010
+        )))
+    );
     let error = Dataset::parse_native(duplicate.into(), &syntax, &budget)
         .expect_err("duplicate values cannot be recovered losslessly");
     assert!(error.to_string().contains("duplicate DICOM element"));
@@ -535,5 +564,8 @@ fn bare_native_parser_does_not_guess_or_silently_discard_duplicate_elements() {
     let pixel_data = explicit_undefined(PIXEL_DATA, *b"OB", &fragments, true);
     let error = Dataset::parse_native(pixel_data.into(), &syntax, &budget)
         .expect_err("encapsulated data requires an identified codec syntax");
-    assert!(error.to_string().contains("encapsulated Pixel Data"));
+    assert_eq!(
+        error.downcast_ref::<crate::NativeDatasetError>(),
+        Some(&crate::NativeDatasetError::EncapsulatedPixelData)
+    );
 }
