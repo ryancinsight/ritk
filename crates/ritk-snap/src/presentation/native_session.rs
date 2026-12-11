@@ -53,7 +53,7 @@ mod web_export;
 mod window_actions;
 mod window_controls;
 #[cfg(windows)]
-use composition::save_capture;
+use super::capture::save_capture;
 use series_browser::SeriesBrowser;
 #[cfg(all(windows, test))]
 use startup::prepare_initial_study;

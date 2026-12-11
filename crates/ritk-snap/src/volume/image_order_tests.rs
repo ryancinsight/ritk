@@ -138,6 +138,66 @@ fn instance_order_maps_browse_indices_and_leaves_geometry() {
 }
 
 #[test]
+fn legacy_clock_browsing_preserves_acquired_planes_and_original_metadata() {
+    use ritk_io::{DicomObjectNode, DicomTag};
+
+    let mut volume = canonical_stack();
+    let metadata = volume.metadata.as_mut().expect("source metadata");
+    for (slice, (content, acquisition)) in metadata.slices.iter_mut().zip([
+        ("invalid", Some("120001")),
+        ("12:00:00.000001", Some("010000")),
+        ("00:00", None),
+    ]) {
+        slice.preservation.object.insert(DicomObjectNode::text(
+            DicomTag::new(0x0008, 0x0033),
+            "TM",
+            content,
+        ));
+        if let Some(acquisition) = acquisition {
+            slice.preservation.object.insert(DicomObjectNode::text(
+                DicomTag::new(0x0008, 0x0032),
+                "TM",
+                acquisition,
+            ));
+        }
+    }
+
+    let original = volume.data.clone();
+    let geometry = (volume.origin, volume.spacing, volume.direction);
+    let padding = volume.padding.clone();
+    let coronal = coronal_frame(&volume);
+    let map = image_browse_order(&volume, ImageSortMode::AcquisitionTime).expect("source stack");
+    assert_eq!(map, [2, 1, 0]);
+    for (browse, (intensity, z, window)) in [
+        (30.0, 2.0, Some(300.0)),
+        (20.0, 1.0, Some(200.0)),
+        (10.0, 0.0, Some(100.0)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let visit = visit_browse_plane(&volume, &map, browse).expect("visit");
+        assert_eq!(
+            (visit.intensity, visit.patient_mm[2], visit.window_center),
+            (intensity, z, window)
+        );
+    }
+    assert!(Arc::ptr_eq(&original, &volume.data));
+    assert_eq!((volume.origin, volume.spacing, volume.direction), geometry);
+    assert_eq!(volume.padding, padding);
+    assert_eq!(coronal_frame(&volume), coronal);
+    let slice = &volume.metadata.as_ref().expect("source metadata").slices[1];
+    assert_eq!(
+        slice
+            .preservation
+            .object
+            .get(DicomTag::new(0x0008, 0x0033))
+            .and_then(|node| node.value.as_text()),
+        Some("12:00:00.000001")
+    );
+}
+
+#[test]
 fn a_rejected_panel_does_not_sort_earlier_panels() {
     let primary = canonical_stack();
     let first = canonical_stack();

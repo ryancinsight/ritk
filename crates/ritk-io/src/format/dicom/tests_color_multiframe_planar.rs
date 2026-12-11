@@ -2,9 +2,10 @@
 
 use super::tests::{multiframe_dataset, write_multiframe_object};
 use super::*;
-use ritk_dicom::dataset::{DataElement, PrimitiveValue, VR};
+use ritk_dicom::dataset::{DataElement, PixelFragments, PrimitiveValue, VR};
 
 const EXPLICIT_LE: &str = "1.2.840.10008.1.2.1";
+const ENCAPSULATED_UNCOMPRESSED: &str = "1.2.840.10008.1.2.1.98";
 const FRAMES: u16 = 3;
 /// Rows x columns of every frame: six pixels, so a wrong plane stride cannot
 /// coincide with the right one.
@@ -46,38 +47,39 @@ fn frames(sample: Sample, planar: u16) -> Vec<u16> {
         .collect()
 }
 
-/// Write a three-frame native RGB object with `bits_stored` stored bits.
-fn write_native(path: &Path, sample: Sample, planar: u16, bits_stored: u16) {
-    let mut obj = multiframe_dataset(3, "RGB", Some(planar), DIMENSIONS);
+/// Write a three-frame RGB object with `bits_stored` stored bits.
+///
+/// Native syntaxes carry one Pixel Data value; Encapsulated Uncompressed
+/// (.1.98) carries each frame's native bytes in its own fragment.
+fn write_frames(
+    path: &Path,
+    sample: Sample,
+    planar: PrimitiveValue,
+    bits_stored: u16,
+    transfer_syntax: &str,
+) {
+    let mut obj = multiframe_dataset(3, "RGB", None, DIMENSIONS);
+    obj.put(DataElement::new(
+        DicomTag::new(0x0028, 0x0006),
+        VR::US,
+        planar.clone(),
+    ));
     obj.put(DataElement::new(
         DicomTag::new(0x0028, 0x0008),
         VR::IS,
         PrimitiveValue::from(FRAMES.to_string()),
     ));
-    let samples = frames(sample, planar);
-    let (bits_allocated, pixel_data) = if bits_stored == 8 {
-        let bytes = samples.into_iter().map(|v| v as u8).collect::<Vec<_>>();
-        (
-            8,
-            DataElement::new(
-                DicomTag::new(0x7FE0, 0x0010),
-                VR::OB,
-                PrimitiveValue::from(bytes),
-            ),
-        )
+    let order = if planar == PrimitiveValue::from(1_u16) {
+        1
     } else {
-        let bytes = samples
-            .into_iter()
-            .flat_map(u16::to_le_bytes)
-            .collect::<Vec<_>>();
-        (
-            16,
-            DataElement::new(
-                DicomTag::new(0x7FE0, 0x0010),
-                VR::OW,
-                PrimitiveValue::from(bytes),
-            ),
-        )
+        0
+    };
+    let samples = frames(sample, order);
+    let (bits_allocated, vr, bytes) = if bits_stored == 8 {
+        (8, VR::OB, samples.into_iter().map(|v| v as u8).collect())
+    } else {
+        let bytes: Vec<u8> = samples.into_iter().flat_map(u16::to_le_bytes).collect();
+        (16, VR::OW, bytes)
     };
     for (element, value) in [
         (0x0100, bits_allocated),
@@ -90,8 +92,27 @@ fn write_native(path: &Path, sample: Sample, planar: u16, bits_stored: u16) {
             PrimitiveValue::from(value),
         ));
     }
+    let pixel_data = if transfer_syntax == ENCAPSULATED_UNCOMPRESSED {
+        let frame_bytes = bytes.len() / usize::from(FRAMES);
+        let fragments = bytes.chunks_exact(frame_bytes).map(<[u8]>::to_vec);
+        DataElement::new(
+            DicomTag::new(0x7FE0, 0x0010),
+            VR::OB,
+            PixelFragments::from_fragments(fragments),
+        )
+    } else {
+        DataElement::new(
+            DicomTag::new(0x7FE0, 0x0010),
+            vr,
+            PrimitiveValue::from(bytes),
+        )
+    };
     obj.put(pixel_data);
-    write_multiframe_object(obj, path, EXPLICIT_LE);
+    write_multiframe_object(obj, path, transfer_syntax);
+}
+
+fn write_native(path: &Path, sample: Sample, planar: u16, bits_stored: u16) {
+    write_frames(path, sample, planar.into(), bits_stored, EXPLICIT_LE);
 }
 
 fn load_native(sample: Sample, planar: u16, bits_stored: u16) -> ColorMultiFrameVolume {
@@ -153,5 +174,72 @@ fn native_color_by_plane_three_frames_yield_literal_samples() {
             &literal[6..],
             "BitsStored={bits_stored}"
         );
+    }
+}
+
+/// Load a Part 10 object written by [`write_frames`] from its path and from
+/// its bytes.
+fn load_part10(
+    sample: Sample,
+    planar: PrimitiveValue,
+    bits_stored: u16,
+    transfer_syntax: &str,
+) -> [Result<ColorMultiFrameVolume>; 2] {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("rgb.dcm");
+    write_frames(&path, sample, planar, bits_stored, transfer_syntax);
+    let bytes = std::fs::read(&path).expect("read Part 10 object");
+    [
+        load_color_multiframe_flat(&path),
+        load_color_multiframe_flat_from_bytes("rgb.dcm", &bytes),
+    ]
+}
+
+/// Native and Encapsulated Uncompressed (.1.98) three-frame objects, 8- and
+/// 16-bit, decode color-by-plane frames to the samples of their interleaved
+/// encoding through file and byte ingress.
+#[test]
+fn part10_native_and_encapsulated_uncompressed_planar_frames_match() {
+    for transfer_syntax in [EXPLICIT_LE, ENCAPSULATED_UNCOMPRESSED] {
+        for (sample, bits_stored) in [(narrow as Sample, 8), (sixteen, 16)] {
+            let expected: Vec<f32> = frames(sample, 0).into_iter().map(f32::from).collect();
+            for planar in [0_u16, 1] {
+                for loaded in load_part10(sample, planar.into(), bits_stored, transfer_syntax) {
+                    let volume = loaded.unwrap_or_else(|error| {
+                        panic!("{transfer_syntax} {bits_stored}-bit planar {planar}: {error:#}")
+                    });
+                    assert_eq!(volume.shape, [3, 2, 3, 3], "{transfer_syntax}");
+                    assert_eq!(
+                        volume.data, expected,
+                        "{transfer_syntax} {bits_stored}-bit planar {planar}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// A present PlanarConfiguration must be one US value: an empty or
+/// multivalued element is refused on both ingress paths rather than read as
+/// the absent default of 0.
+#[test]
+fn part10_planar_configuration_must_be_a_single_value() {
+    let malformed = [
+        PrimitiveValue::Empty,
+        PrimitiveValue::U16([1_u16, 0][..].into()),
+    ];
+    for transfer_syntax in [EXPLICIT_LE, ENCAPSULATED_UNCOMPRESSED] {
+        for planar in &malformed {
+            for loaded in load_part10(narrow, planar.clone(), 8, transfer_syntax) {
+                let Err(error) = loaded else {
+                    panic!("{transfer_syntax} PlanarConfiguration {planar:?} must be rejected");
+                };
+                assert!(
+                    format!("{error:#}")
+                        .contains("PlanarConfiguration (0028,0006) must hold one US value"),
+                    "{transfer_syntax}: {error:#}"
+                );
+            }
+        }
     }
 }

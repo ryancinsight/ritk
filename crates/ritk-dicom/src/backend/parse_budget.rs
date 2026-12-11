@@ -18,10 +18,12 @@ use moirai_pal::fs::open_file_within_root;
 
 use super::DicomParseBackend;
 
-pub use scan::attributes::{scan_part10_attributes, Part10Attributes};
+pub use scan::attributes::{
+    scan_native_dataset_attributes, scan_part10_attributes, DatasetAttributes, Part10Attributes,
+};
 pub(crate) use scan::inflate::dataset as inflate_bounded;
-pub(crate) use scan::object::materialize;
-pub use scan::{validate_part10, DicomParseSummary};
+pub(crate) use scan::object::{materialize, materialize_native};
+pub use scan::{validate_native_dataset, validate_part10, DicomParseSummary, NativeDatasetError};
 
 pub(super) fn check_input_bytes(data: &[u8], budget: &ParseBudget) -> Result<()> {
     let length = u64::try_from(data.len()).context("DICOM input length does not fit u64")?;

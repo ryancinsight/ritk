@@ -1,6 +1,8 @@
 //! Rewrites applied through a data set and its nested items.
 
-use super::{repair_values, RepairError, RepairSummary};
+use super::{
+    repair_values, repair_values_with_report, RepairError, RepairSummary, UnresolvedRepairCounts,
+};
 use ritk_dicom::dataset::Dataset;
 use ritk_dicom::dataset::Sequence;
 use ritk_dicom::dataset::{DataElement, DicomTag, PrimitiveValue, VR};
@@ -155,4 +157,136 @@ fn the_deepest_addressable_item_is_repaired_and_one_level_more_is_refused() -> T
     );
     assert_eq!(rendered(&too_deep), before);
     Ok(())
+}
+
+#[test]
+fn clock_repairs_are_idempotent_and_ambiguous_values_are_preserved() -> TestResult {
+    let mut object = Dataset::new();
+    object.put(text(
+        STUDY_TIME,
+        VR::TM,
+        " 10:20:30. \\235960\\102030.1234560\\1020.5\\246000",
+    ));
+
+    let summary = repair_values(&mut object)?;
+    assert_eq!(summary.times, 2);
+    assert_eq!(
+        stored(&object, STUDY_TIME)?,
+        ["102030\\235960\\102030.123456\\1020.5\\246000"]
+    );
+    assert_eq!(repair_values(&mut object)?, RepairSummary::default());
+    Ok(())
+}
+
+#[test]
+fn unresolved_values_are_counted_without_changing_them_or_blank_components() -> TestResult {
+    let mut object = Dataset::new();
+    object.put(text(STUDY_DATE, VR::DA, "19940230"));
+    object.put(text(
+        STUDY_TIME,
+        VR::TM,
+        "\\102030\\1:2:3\\1020.5\\102030.1234567\\246000\\ ",
+    ));
+    object.put(text(REFERENCED_SOP_UIDS, VR::UI, "1..2"));
+    let mut item = Dataset::new();
+    item.put(DataElement::new(
+        STUDY_TIME,
+        VR::TM,
+        PrimitiveValue::from(102030_u32),
+    ));
+    object.put(DataElement::new(
+        REFERENCED_SERIES,
+        VR::SQ,
+        Sequence::from(vec![item]),
+    ));
+
+    let report = repair_values_with_report(&mut object)?;
+    assert_eq!(report.rewritten.times, 1);
+    assert_eq!(
+        report.unresolved,
+        UnresolvedRepairCounts {
+            dates: 1,
+            times: 3,
+            uids: 1,
+            nontext_elements: 1,
+        }
+    );
+    assert_eq!(
+        stored(&object, STUDY_TIME)?,
+        ["\\102030\\010203\\1020.5\\102030.1234567\\246000\\ "]
+    );
+    let before = rendered(&object);
+    let again = repair_values_with_report(&mut object)?;
+    assert_eq!(again.rewritten, RepairSummary::default());
+    assert_eq!(again.unresolved, report.unresolved);
+    assert_eq!(rendered(&object), before);
+    Ok(())
+}
+
+#[test]
+fn unresolved_locations_identify_nested_items_and_joined_components() -> TestResult {
+    use super::super::{repair_values_with_locations, RepairSequenceItem};
+
+    let mut object = Dataset::new();
+    object.put(text(STUDY_TIME, VR::TM, "102030\\ \\1020.5\\1:2:3\\246000"));
+    let mut first = Dataset::new();
+    first.put(text(STUDY_TIME, VR::TM, "102030"));
+    let mut second = Dataset::new();
+    second.put(DataElement::new(
+        STUDY_TIME,
+        VR::TM,
+        PrimitiveValue::from(102030_u32),
+    ));
+    second.put(text(STUDY_DATE, VR::DA, "19940230"));
+    object.put(DataElement::new(
+        REFERENCED_SERIES,
+        VR::SQ,
+        Sequence::from(vec![first, second]),
+    ));
+    let mut locations = Vec::new();
+    let report = repair_values_with_locations(&mut object, |location| {
+        locations.push((
+            location.sequence_items.to_vec(),
+            location.tag,
+            location.vr,
+            location.component_index,
+        ));
+    })?;
+
+    assert_eq!(report.rewritten.times, 1);
+    assert_eq!(report.unresolved.times, 2);
+    assert_eq!(report.unresolved.dates, 1);
+    assert_eq!(report.unresolved.nontext_elements, 1);
+    let nested = vec![RepairSequenceItem {
+        sequence_tag: REFERENCED_SERIES,
+        item_index: 1,
+    }];
+    assert_eq!(locations.len(), 4);
+    assert!(locations.contains(&(Vec::new(), STUDY_TIME, VR::TM, Some(2))));
+    assert!(locations.contains(&(Vec::new(), STUDY_TIME, VR::TM, Some(4))));
+    assert!(locations.contains(&(nested.clone(), STUDY_DATE, VR::DA, Some(0))));
+    assert!(locations.contains(&(nested, STUDY_TIME, VR::TM, None)));
+    assert_eq!(
+        stored(&object, STUDY_TIME)?,
+        ["102030\\ \\1020.5\\010203\\246000"]
+    );
+    Ok(())
+}
+
+#[test]
+fn rejected_repair_depth_emits_no_provisional_locations_or_mutations() {
+    use super::super::repair_values_with_locations;
+
+    let mut object = date_nested(255);
+    object.put(text(STUDY_DATE, VR::DA, "1994.07.21"));
+    object.put(text(STUDY_TIME, VR::TM, "246000"));
+    let before = rendered(&object);
+    let mut notifications = 0;
+
+    assert_eq!(
+        repair_values_with_locations(&mut object, |_| notifications += 1),
+        Err(RepairError::NestedTooDeep { limit: 254 })
+    );
+    assert_eq!(notifications, 0);
+    assert_eq!(rendered(&object), before);
 }

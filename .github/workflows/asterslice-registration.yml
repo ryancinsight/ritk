@@ -75,6 +75,17 @@ jobs:
           if (-not ($result -match ('^test ' + [regex]::Escape($test) + ' \.\.\. ok$'))) {
             throw 'The replacement-volume browse-order regression did not execute and pass.'
           }
+      - name: Test compatible DICOM clock browse order
+        shell: pwsh
+        run: |
+          $test = 'volume::image_order::tests::legacy_clock_browsing_preserves_acquired_planes_and_original_metadata'
+          $result = & cargo test --locked --release -p ritk-snap --lib $test -- --exact
+          $status = $LASTEXITCODE
+          $result | Write-Output
+          if ($status -ne 0) { exit $status }
+          if (-not ($result -match ('^test ' + [regex]::Escape($test) + ' \.\.\. ok$'))) {
+            throw 'The compatible clock browse-order regression did not execute and pass.'
+          }
       - name: Test the Tools menu and CT/MR registration
         run: cargo test --locked --release -p ritk-snap --lib registration
       - name: Build AsterSlice
