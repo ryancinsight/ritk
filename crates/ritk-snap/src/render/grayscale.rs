@@ -11,19 +11,61 @@ use crate::{AcquiredPlanes, LoadedVolume};
 use iris::color::{ColorMap, NamedColorMap, Normalized};
 use ritk_io::{DicomObjectModel, DicomReadMetadata, DicomSliceMetadata, DicomTag};
 
+/// Finite window width. Zero and negative widths make the display mapping undefined.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+pub struct PositiveF32(f32);
+
+impl PositiveF32 {
+    /// Admit a finite value strictly greater than zero.
+    #[must_use]
+    pub const fn try_new(value: f32) -> Option<Self> {
+        if value.is_finite() && value > 0.0 {
+            Some(Self(value))
+        } else {
+            None
+        }
+    }
+
+    /// The stored width.
+    #[must_use]
+    pub const fn get(self) -> f32 {
+        self.0
+    }
+}
+
 /// Window centre and width declared by one source image.
 ///
 /// Named fields keep centre and width from being transposed. Both values are
 /// the modality samples already stored on [`ritk_io::DicomSliceMetadata`],
 /// narrowed to the display representation after the finite-width check.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct FileWindow {
+pub struct FileWindow {
     /// Window centre in the modality's stored output units.
     pub center: f32,
     /// Window width in the modality's stored output units.
     ///
     /// Admitted values are finite and at least 1, matching DICOM PS3.3 C.11.2.
-    pub width: f32,
+    pub width: PositiveF32,
+}
+
+impl FileWindow {
+    /// Build a window whose width is finite and at least one.
+    #[must_use]
+    pub const fn try_new(center: f32, width: f32) -> Option<Self> {
+        if !center.is_finite() || !width.is_finite() || width < 1.0 {
+            return None;
+        }
+        Some(Self {
+            center,
+            width: PositiveF32(width),
+        })
+    }
+
+    /// Centre and width at a renderer that takes [`WindowLevel`].
+    #[must_use]
+    pub fn window_level(self) -> WindowLevel {
+        WindowLevel::new(f64::from(self.center), f64::from(self.width.get()))
+    }
 }
 
 /// Read the source W/L on an acquired depth plane: the plane's own instance
@@ -46,15 +88,9 @@ pub(crate) fn file_window_for_plane(
     };
     let center = slice.window_center.as_ref()?.dicom_value();
     let width = slice.window_width.as_ref()?.dicom_value();
-    if !center.is_finite() || !width.is_finite() || width < 1.0 {
-        return None;
-    }
     let center = <f32 as eunomia::FloatElement>::from_f64(center);
     let width = <f32 as eunomia::FloatElement>::from_f64(width);
-    if !center.is_finite() || !width.is_finite() || width < 1.0 {
-        return None;
-    }
-    Some(FileWindow { center, width })
+    FileWindow::try_new(center, width)
 }
 
 const VOI_LUT_FUNCTION_TAG: DicomTag = DicomTag::new(0x0028, 0x1056);

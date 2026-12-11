@@ -1,6 +1,7 @@
 #![expect(clippy::unwrap_used, reason = "ratchet RITK-UNWRAP-1")]
 use super::*;
 use crate::geometry::PatientPointMm;
+use crate::render::FileWindow;
 use crate::tools::interaction::{Annotation, AnnotationLocation, PatientLength};
 use ritk_core::rejection::assert_rejects;
 use std::path::PathBuf;
@@ -11,8 +12,7 @@ fn canonical_snapshot_no_annotations() -> ViewerSessionSnapshot {
         source: Some(StudySource::Path(PathBuf::from("C:/studies/DICOMDIR"))),
         viewer_state: ViewerState {
             slice_index: 12,
-            window_center: Some(40.0),
-            window_width: Some(400.0),
+            window: Some(FileWindow::try_new(40.0, 400.0).expect("session window width")),
         },
         colormap: NamedColorMap::Bone,
         axis: 2,
@@ -134,8 +134,7 @@ fn session_snapshot_default_matches_viewer_defaults() {
 
     assert_eq!(snapshot.source, None);
     assert_eq!(snapshot.viewer_state.slice_index, 0);
-    assert_eq!(snapshot.viewer_state.window_center, None);
-    assert_eq!(snapshot.viewer_state.window_width, None);
+    assert_eq!(snapshot.viewer_state.window, None);
     assert_eq!(snapshot.colormap, NamedColorMap::Grayscale);
     assert_eq!(snapshot.axis, 0);
     assert_eq!(snapshot.active_tool, ToolKind::WindowLevel);

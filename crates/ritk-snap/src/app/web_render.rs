@@ -123,15 +123,6 @@ impl SnapApp {
     }
 
     pub(super) fn browser_window_level(&self) -> crate::render::WindowLevel {
-        let window_center = self
-            .viewer_state
-            .window_center
-            .unwrap_or(crate::viewer::DEFAULT_WINDOW_CENTER);
-        let window_width = self
-            .viewer_state
-            .window_width
-            .unwrap_or(crate::viewer::DEFAULT_WINDOW_WIDTH)
-            .max(1.0);
-        crate::render::WindowLevel::new(f64::from(window_center), f64::from(window_width))
+        self.viewer_state.window_level()
     }
 }

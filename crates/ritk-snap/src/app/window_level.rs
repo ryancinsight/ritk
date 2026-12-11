@@ -64,17 +64,18 @@ impl SnapApp {
         ) else {
             return;
         };
-        let _ = self.write_window(window.center, window.width);
+        let _ = self.write_file_window(window);
     }
 
     fn write_window(&mut self, center: f32, width: f32) -> bool {
-        if self.viewer_state.window_center == Some(center)
-            && self.viewer_state.window_width == Some(width)
-        {
+        crate::render::FileWindow::try_new(center, width).is_some_and(|window| self.write_file_window(window))
+    }
+
+    fn write_file_window(&mut self, window: crate::render::FileWindow) -> bool {
+        if self.viewer_state.window == Some(window) {
             return false;
         }
-        self.viewer_state.window_center = Some(center);
-        self.viewer_state.window_width = Some(width);
+        self.viewer_state.window = Some(window);
         self.bump_visual_revision();
         true
     }
@@ -93,8 +94,8 @@ impl SnapApp {
             return false;
         };
         self.window_source = WindowSource::FileFollow;
-        if self.browser_window_level_values() != (window.center, window.width) {
-            let _ = self.write_window(window.center, window.width);
+        if self.viewer_state.file_window() != window {
+            let _ = self.write_file_window(window);
         }
         true
     }
@@ -108,9 +109,7 @@ impl SnapApp {
     pub(crate) fn apply_preset(&mut self, preset: WindowPreset) {
         let preset = self.preset_in_stored_units(preset);
         self.window_source = WindowSource::User;
-        self.viewer_state.window_center = Some(preset.center as f32);
-        self.viewer_state.window_width = Some(preset.width as f32);
-        self.bump_visual_revision();
+        let _ = self.write_window(preset.center as f32, preset.width as f32);
     }
 
     /// Map a modality preset into the stored units of the loaded volume.
@@ -133,8 +132,8 @@ impl SnapApp {
             .get(index)
             .copied()
             .ok_or(CustomPresetError::IndexOutOfRange { index })?;
-        let (center, width) = slot.ok_or(CustomPresetError::SlotEmpty { index })?;
-        Ok(self.assign_user_window(center, width))
+        let window = slot.ok_or(CustomPresetError::SlotEmpty { index })?;
+        Ok(self.assign_user_window(window.center, window.width.get()))
     }
 
     /// Saves the current window into one custom slot and returns that slot.
@@ -145,7 +144,7 @@ impl SnapApp {
         &mut self,
         index: Option<usize>,
     ) -> Result<usize, CustomPresetError> {
-        let values = self.browser_window_level_values();
+        let values = self.viewer_state.file_window();
         let slot = match index {
             Some(index) => {
                 *self
@@ -171,7 +170,7 @@ impl SnapApp {
     /// Returns the custom slot matching the current window, if any.
     #[cfg(any(windows, target_arch = "wasm32"))]
     pub(crate) fn custom_preset_index(&self) -> Option<usize> {
-        let current = self.browser_window_level_values();
+        let current = self.viewer_state.file_window();
         self.custom_presets
             .iter()
             .position(|slot| *slot == Some(current))

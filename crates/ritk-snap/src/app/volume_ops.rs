@@ -149,15 +149,19 @@ impl SnapApp {
         let (primary_index, primary_depth) = self.axis_slice_info(0);
         let secondary_index =
             Self::map_slice_index_between_volumes(primary_index, primary_depth, shape[0]);
-        let file_window =
-            crate::render::grayscale::file_window_for_plane(&volume, self.axis, secondary_index);
-        let window_center = file_window.map_or(protocol.window_center, |window| window.center);
-        let window_width = file_window.map_or(protocol.window_width, |window| window.width);
+        let window =
+            crate::render::grayscale::file_window_for_plane(&volume, self.axis, secondary_index)
+                .unwrap_or_else(|| {
+                    crate::render::FileWindow::try_new(
+                        protocol.window_center,
+                        protocol.window_width,
+                    )
+                    .expect("hanging-protocol window width is at least 1")
+                });
         let modality = volume.modality;
         self.selected_series = super::volume_input::VolumeInput::acquisition(&volume);
         self.loaded_secondary = Some(volume);
-        self.secondary_window_center = Some(window_center);
-        self.secondary_window_width = Some(window_width);
+        self.secondary_window = Some(window);
         self.bump_visual_revision();
         self.secondary_colormap = Self::colormap_for_modality(modality.as_deref());
         self.compare_side_by_side = true;

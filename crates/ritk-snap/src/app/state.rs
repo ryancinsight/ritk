@@ -1,14 +1,16 @@
 #[cfg(not(target_arch = "wasm32"))]
 use super::volume_input::VolumeInput;
+use crate::geometry::PixelSpacing;
 use crate::label::LabelEditor;
 use crate::presentation::PresentationDispatcher;
-use crate::render::NamedColorMap;
+use crate::render::{FileWindow, NamedColorMap};
 use crate::tools::interaction::{Annotation, ToolState, ViewportOffset};
 use crate::tools::kind::ToolKind;
 #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
 use crate::ui::RoiDoseAnalytics;
 use crate::ui::{CinePlayback, LinkedCursor, ViewTransform};
 use crate::{LoadedVolume, ViewerState};
+use aequitas::systems::si::quantities::Length;
 
 /// Default opacity for the fused-overlay compare mode.
 #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
@@ -55,8 +57,8 @@ pub(crate) enum ProjectionBackend {
 pub(crate) enum MeasurementSpacingState {
     Uninitialized,
     Qualified {
-        in_plane: [f64; 2],
-        slice: Option<f64>,
+        in_plane: PixelSpacing,
+        slice: Option<Length>,
     },
     Unavailable,
 }
@@ -85,11 +87,8 @@ pub(crate) struct SnapApp {
     /// resources. It is deliberately independent of any GUI texture type.
     pub(crate) visual_revision: u64,
     #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-    /// Secondary compare viewport W/L center.
-    pub(crate) secondary_window_center: Option<f32>,
-    #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-    /// Secondary compare viewport W/L width.
-    pub(crate) secondary_window_width: Option<f32>,
+    /// Secondary compare viewport window.
+    pub(crate) secondary_window: Option<FileWindow>,
     /// Active colormap for intensity mapping.
     pub(crate) colormap: NamedColorMap,
     #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
@@ -188,7 +187,7 @@ pub(crate) struct SnapApp {
     pub(crate) invert_display: bool,
     /// Numbered custom window/level slots, empty until the viewer saves one.
     #[cfg(any(windows, target_arch = "wasm32"))]
-    pub(crate) custom_presets: [Option<(f32, f32)>; MAX_CUSTOM_PRESETS],
+    pub(crate) custom_presets: [Option<FileWindow>; MAX_CUSTOM_PRESETS],
     #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
     /// Whether to show the colorbar overlay in each viewport.
     pub(crate) show_colorbar: bool,

@@ -313,10 +313,7 @@ fn multiframe_object_window_applies_to_every_acquired_frame() {
     for index in [0, frames / 2, frames - 1] {
         assert_eq!(
             file_window_for_plane(&volume, 0, index),
-            Some(FileWindow {
-                center: 40.0,
-                width: 80.0,
-            })
+            FileWindow::try_new(40.0, 80.0)
         );
     }
     assert_eq!(file_window_for_plane(&volume, 0, frames), None);
