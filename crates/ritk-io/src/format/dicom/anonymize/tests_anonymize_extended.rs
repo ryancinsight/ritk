@@ -446,19 +446,23 @@ fn anonymize_object_removes_the_file_meta_origin_and_keeps_the_rest() {
         meta.media_storage_sop_class_uid,
         stored.media_storage_sop_class_uid
     );
+    // The implementation identifiers name the source application, so they
+    // are replaced with ritk's own rather than kept (#1313).
     assert_eq!(
         meta.implementation_class_uid,
-        stored.implementation_class_uid
+        ritk_dicom::dataset::IMPLEMENTATION_CLASS_UID
     );
     assert_eq!(
-        meta.implementation_version_name,
-        stored.implementation_version_name
+        meta.implementation_version_name.as_deref(),
+        Some("RITK_DEID_1")
     );
     let bytes = std::fs::read(&path).expect("read the written bytes");
     for needle in [
         b"SITE_".as_slice(),
         b"1.2.3.777",
         b"1.2.3.999",
+        b"1.2.3.888",
+        b"FIXTURE_WRITER",
         b"MRN PAT001",
     ] {
         assert!(
@@ -524,6 +528,42 @@ fn anonymize_dicom_file_verified_removes_its_output_when_verification_fails() {
         !output.exists(),
         "a failed verification must not leave the export on disk (#1319)"
     );
+}
+
+// ─── #1313: de-identification method recorded; source meta replaced ────
+
+#[test]
+fn anonymize_object_replaces_file_meta_writer_identifiers() {
+    let mut source = make_test_object();
+    source.update_meta(|meta| {
+        meta.implementation_class_uid = "1.2.3.888".to_owned();
+        meta.implementation_version_name = Some("FIXTURE_WRITER".to_owned());
+    });
+
+    let (anon, _result) = super::anonymize_object(source, &AnonymizeOptions::default())
+        .expect("anonymize_object must succeed");
+
+    assert_eq!(
+        anon.meta().implementation_class_uid,
+        ritk_dicom::dataset::IMPLEMENTATION_CLASS_UID,
+        "the source Implementation Class UID must be replaced with ritk's own"
+    );
+    assert_eq!(
+        anon.meta().implementation_version_name,
+        Some("RITK_DEID_1".to_owned()),
+        "the source Implementation Version Name must not persist"
+    );
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("anon.dcm");
+    anon.write_to_file(&path).expect("write the object");
+    let bytes = std::fs::read(&path).expect("read the written bytes");
+    for needle in [b"FIXTURE_WRITER".as_slice(), b"1.2.3.888"] {
+        assert!(
+            !bytes.windows(needle.len()).any(|w| w == needle),
+            "{} must not appear in the export",
+            String::from_utf8_lossy(needle)
+        );
+    }
 }
 
 #[test]

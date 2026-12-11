@@ -11,12 +11,12 @@
 //! - Non-DICOM files in directory mode are skipped silently.
 //! - Tag actions and private-tag removal apply to existing attributes at every
 //!   sequence nesting level.
-//! - The file meta group keeps its transfer syntax, SOP class and
-//!   implementation identifiers; its Media Storage SOP Instance UID is set to
-//!   the data set's SOPInstanceUID when that is a single conformant UID, and
-//!   is otherwise left as it was; its application entity titles and private
-//!   information are removed, as is every group 0002 element of the data
-//!   set at every sequence nesting level.
+//! - A new Part 10 envelope keeps only transfer syntax, storage class and
+//!   storage instance UID, aligned to a valid data-set UID when present.
+//!   The output uses RITK implementation identifiers and a neutral preamble.
+//! - Remove inherited de-identification assertions without adding new ones.
+//!   Scoped exports do not attest to identity removal or Annex E conformance.
+//! - Group 0002 elements are removed from data sets at every sequence depth.
 //! - `clean_pixel_data = CleaningPolicy::Skip` (default) never touches pixel data.
 //! - Same `(original_uid, salt)` always produces the same replacement UID.
 //! - Every count in [`AnonymizeResult`] is taken from the mutation that produced
@@ -42,6 +42,8 @@ mod tests_anonymize_extended;
 #[cfg(test)]
 #[path = "tests_anonymize_stats.rs"]
 mod tests_anonymize_stats;
+#[cfg(test)]
+mod tests_export_method;
 #[cfg(test)]
 mod tests_file_meta;
 #[cfg(test)]
@@ -191,6 +193,14 @@ pub enum AnonymizeError {
     },
 }
 
+// A scoped export cannot carry forward someone else's assertions. Do not
+// generate method prose that can also match input identifiers in verification.
+const REMOVE_DEIDENTIFICATION_ASSERTIONS: [(DicomTag, TagAction); 3] = [
+    (DicomTag::new(0x0012, 0x0062), TagAction::Remove),
+    (DicomTag::new(0x0012, 0x0063), TagAction::Remove),
+    (DicomTag::new(0x0012, 0x0064), TagAction::Remove),
+];
+
 /// Maximum sequence nesting depth traversed by [`anonymize_dataset`].
 ///
 /// A DICOM data set is a tree, so traversal terminates without a depth limit;
@@ -315,11 +325,12 @@ fn anonymize_dataset(
 /// (via `DerefMut`), and descends into every nested sequence so that
 /// identifying attributes below the top level are acted on as well. In the file
 /// meta group Media Storage SOP Instance UID is set to the data set's
-/// SOPInstanceUID when that is a single conformant UID; Source, Sending and
-/// Receiving Application Entity Title, Private Information Creator UID and
-/// Private Information are removed; the group length is recomputed; no other
-/// file meta element changes. Data set elements of group 0002 are removed at
-/// every sequence nesting level. Returns
+/// SOPInstanceUID when that is a single conformant UID. A fresh Part 10
+/// envelope identifies the RITK writer and omits source meta information
+/// other than the storage SOP identifiers and the transfer syntax.
+/// Group 0002 elements and inherited de-identification assertions are
+/// removed at every nesting level.
+/// Returns
 /// `AnonymizeResult` with per-operation statistics and the UID
 /// cross-reference map.
 ///
@@ -343,7 +354,8 @@ pub fn anonymize_object(
     options: &AnonymizeOptions,
 ) -> Result<(DicomFile, AnonymizeResult)> {
     let mut result = AnonymizeResult::default();
-    let tag_actions = options.profile.tag_actions();
+    let mut tag_actions = options.profile.tag_actions();
+    tag_actions.extend(REMOVE_DEIDENTIFICATION_ASSERTIONS);
     let mut uid_map: HashMap<String, String> = HashMap::with_capacity(tag_actions.len());
 
     // DicomTag actions and private-tag removal are applied to the top-level data set
@@ -364,12 +376,8 @@ pub fn anonymize_object(
     }
 
     file_meta::align_media_storage_uid(&mut obj);
-    file_meta::remove_origin(&mut obj);
     result.uid_map = uid_map;
-    // An application-specific Part 10 preamble can itself contain patient data.
-    // Rebuild the envelope with a neutral preamble, moving the sanitized dataset.
-    let dataset = std::mem::take(&mut *obj);
-    Ok((DicomFile::new(obj.meta().clone(), dataset), result))
+    Ok((file_meta::rewrap(obj), result))
 }
 
 /// Read a DICOM file from `input_path`, anonymize it, and write to `output_path`.
