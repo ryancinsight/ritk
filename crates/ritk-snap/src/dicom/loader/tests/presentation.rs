@@ -13,9 +13,12 @@ fn dicom_grayscale_presentation_preserves_signed_rescale_and_inversion() {
     use ritk_io::DicomTag;
 
     let dir = tempdir().expect("create grayscale presentation directory");
-    let (filename, bytes) =
-        fixtures::write_grayscale_presentation(dir.path(), "MONOCHROME1", Some("LINEAR_EXACT"))
-            .expect("write grayscale presentation fixture");
+    let (filename, bytes) = fixtures::grayscale::write_grayscale_presentation(
+        dir.path(),
+        "MONOCHROME1",
+        Some("LINEAR_EXACT"),
+    )
+    .expect("write grayscale presentation fixture");
     let path = dir.path().join(&filename);
     let from_file = load_dicom_volume(&path).expect("load grayscale presentation file");
     let from_bytes = load_volume_from_bytes(&filename, &bytes).expect("load grayscale bytes");
@@ -71,9 +74,12 @@ fn dicom_grayscale_presentation_preserves_signed_rescale_and_inversion() {
 #[test]
 fn dicom_grayscale_presentation_rejects_unknown_voi_function() {
     let dir = tempdir().expect("create invalid grayscale presentation directory");
-    let (filename, bytes) =
-        fixtures::write_grayscale_presentation(dir.path(), "MONOCHROME2", Some("POLYNOMIAL"))
-            .expect("write invalid grayscale presentation fixture");
+    let (filename, bytes) = fixtures::grayscale::write_grayscale_presentation(
+        dir.path(),
+        "MONOCHROME2",
+        Some("POLYNOMIAL"),
+    )
+    .expect("write invalid grayscale presentation fixture");
     let path = dir.path().join(&filename);
     let file_error = load_dicom_volume(&path).expect_err("unsupported VOI function must reject");
     let byte_error = load_volume_from_bytes(&filename, &bytes)
