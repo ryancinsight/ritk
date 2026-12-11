@@ -27,3 +27,17 @@ pub(in crate::format::dicom) fn read_nested_scalar<T: std::str::FromStr>(
         None
     }
 }
+
+/// Parse a DT/TM fractional suffix to integral microseconds without allocation.
+/// The empty suffix denotes no fraction; a bare decimal point is not a fraction.
+pub(super) fn fraction_micros(text: &str) -> Option<i64> {
+    if text.is_empty() {
+        return Some(0);
+    }
+    let digits = text.strip_prefix('.')?;
+    if !(1..=6).contains(&digits.len()) || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let value: i64 = digits.parse().ok()?;
+    Some(value * 10_i64.pow(u32::try_from(6 - digits.len()).ok()?))
+}
