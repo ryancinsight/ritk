@@ -83,5 +83,6 @@ pub(crate) fn test_volume(shape: [usize; 3]) -> LoadedVolume {
         radionuclide_half_life_s: None,
         radiopharmaceutical_start_time: None,
         decay_correction: None,
+        padding: ritk_io::StoredPaddingMask::new(0),
     }
 }

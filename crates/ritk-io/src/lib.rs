@@ -96,5 +96,7 @@ pub use format::dicom::{
     EnhancedPetSelection, EnhancedPetVolume, SliceProvenance, SliceSource, SliceSpacingError,
 };
 
+/// Packed per-sample padding bits for a decoded scalar volume.
+pub use ritk_codecs::pixel_layout::StoredPaddingMask;
 /// Exact source value for a native DICOM scalar pixel.
 pub use ritk_dicom::StoredScalar;

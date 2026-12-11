@@ -316,6 +316,7 @@ fn validate_and_decode_rgb_slice(
     let decoded = decode_frame_with::<NativeBackend>(
         obj,
         DecodeFrameRequest {
+            stored_padding: None,
             frame_index: 0,
             transfer_syntax: ts,
             layout: PixelLayout {

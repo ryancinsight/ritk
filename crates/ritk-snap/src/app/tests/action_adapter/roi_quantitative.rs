@@ -161,6 +161,7 @@ fn rectangle_pointer_roi_values_are_invariant_at_equal_image_points() {
                 min,
                 max,
                 area_mm2,
+                excluded,
             }] = app.annotations.as_slice()
             else {
                 panic!("one completed rectangle is required");
@@ -173,6 +174,7 @@ fn rectangle_pointer_roi_values_are_invariant_at_equal_image_points() {
             assert_rounding(*std_dev, (77.0_f64 / 3.0).sqrt());
             // Drawn box: 1.5 rows × 2.0 mm by 2.5 cols × 0.75 mm.
             assert_rounding(*area_mm2, 5.625);
+            assert_eq!(*excluded, 0);
             assert_summary(&app, AnnotationKind::RoiRect, *area_mm2);
         }
     });
@@ -211,6 +213,7 @@ fn ellipse_pointer_roi_values_follow_anisotropic_physical_semiaxes() {
             min,
             max,
             area_mm2,
+            excluded,
         }] = app.annotations.as_slice()
         else {
             panic!("one completed ellipse is required");
@@ -223,6 +226,7 @@ fn ellipse_pointer_roi_values_follow_anisotropic_physical_semiaxes() {
         assert_eq!((*mean, *min, *max), (1027.5, 1012.0, 1043.0));
         assert_rounding(*std_dev, (1111.0_f64 / 12.0).sqrt());
         assert_rounding(*area_mm2, 6.0 * std::f64::consts::PI); // π*4 mm*1.5 mm.
+        assert_eq!(*excluded, 0);
         assert_summary(&app, AnnotationKind::RoiEllipse, *area_mm2);
     });
 }

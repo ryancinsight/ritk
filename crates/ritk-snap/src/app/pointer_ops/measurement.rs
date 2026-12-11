@@ -173,17 +173,46 @@ impl SnapApp {
         let Some(vol) = &self.loaded else { return };
         let p1 = [start.y(), start.x()];
         let p2 = [end.y(), end.x()];
-        let (pixels, width, height) =
-            vol.extract_slice(self.axis, self.axis_slice_info(self.axis).0);
-        let (mean, std_dev, min, max, area_mm2) = match Annotation::compute_roi_rect_stats_checked(
-            p1, p2, &pixels, width, height, spacing,
-        ) {
-            Ok(stats) => stats,
+        let slice = self.axis_slice_info(self.axis).0;
+        let (pixels, width, height) = vol.extract_slice(self.axis, slice);
+        let spacing_f32 = match Annotation::validate_spacing(spacing) {
+            Ok(spacing) => spacing,
             Err(error) => {
                 self.status_message = format!("Measurement rejected: {error}");
                 return;
             }
         };
+        let stats = Annotation::compute_roi_rect_population(
+            p1,
+            p2,
+            &pixels,
+            width,
+            height,
+            spacing_f32,
+            |index| vol.is_slice_sample_padding(self.axis, slice, width, index),
+        );
+        if !stats.mean.is_finite()
+            || !stats.standard_deviation.is_finite()
+            || !stats.min.is_finite()
+            || !stats.max.is_finite()
+            || !stats.area_mm2.is_finite()
+        {
+            self.status_message = format!(
+                "Measurement rejected: {}",
+                MeasurementError::NonFiniteResult {
+                    kind: "rectangle ROI"
+                }
+            );
+            return;
+        }
+        let (mean, std_dev, min, max, area_mm2, excluded) = (
+            stats.mean,
+            stats.standard_deviation,
+            stats.min,
+            stats.max,
+            stats.area_mm2,
+            stats.excluded,
+        );
         self.push_annotation(Annotation::RoiRect {
             location: None,
             top_left: [p1[0].min(p2[0]), p1[1].min(p2[1])],
@@ -193,9 +222,12 @@ impl SnapApp {
             min,
             max,
             area_mm2,
+            excluded,
         });
-        self.status_message =
-            format!("ROI: \u{03bc}={mean:.1} \u{03c3}={std_dev:.1} [{min:.0}, {max:.0}] {area_mm2:.1} mm\u{b2}");
+        self.status_message = format!(
+            "ROI: \u{03bc}={mean:.1} \u{03c3}={std_dev:.1} [{min:.0}, {max:.0}] {area_mm2:.1} mm\u{b2}{excl}",
+            excl = exclusion_suffix(excluded)
+        );
     }
 
     pub(super) fn finalise_roi_ellipse(&mut self, start: ImagePoint, end: ImagePoint) {
@@ -209,30 +241,57 @@ impl SnapApp {
         let Some(vol) = &self.loaded else { return };
         let p1 = [start.y(), start.x()];
         let p2 = [end.y(), end.x()];
-        let (pixels, width, height) =
-            vol.extract_slice(self.axis, self.axis_slice_info(self.axis).0);
-        let (center, radii, mean, std_dev, min, max, area_mm2) =
-            match Annotation::compute_roi_ellipse_stats_checked(
-                p1, p2, &pixels, width, height, spacing,
-            ) {
-                Ok(stats) => stats,
-                Err(error) => {
-                    self.status_message = format!("Measurement rejected: {error}");
-                    return;
+        let slice = self.axis_slice_info(self.axis).0;
+        let (pixels, width, height) = vol.extract_slice(self.axis, slice);
+        let spacing_f32 = match Annotation::validate_spacing(spacing) {
+            Ok(spacing) => spacing,
+            Err(error) => {
+                self.status_message = format!("Measurement rejected: {error}");
+                return;
+            }
+        };
+        let (center, radii, stats) = Annotation::compute_roi_ellipse_population(
+            p1,
+            p2,
+            &pixels,
+            width,
+            height,
+            spacing_f32,
+            |index| vol.is_slice_sample_padding(self.axis, slice, width, index),
+        );
+        if !stats.mean.is_finite()
+            || !stats.standard_deviation.is_finite()
+            || !stats.min.is_finite()
+            || !stats.max.is_finite()
+            || !stats.area_mm2.is_finite()
+        {
+            self.status_message = format!(
+                "Measurement rejected: {}",
+                MeasurementError::NonFiniteResult {
+                    kind: "ellipse ROI"
                 }
-            };
+            );
+            return;
+        }
         self.push_annotation(Annotation::RoiEllipse {
             location: None,
             center,
             radii,
-            mean,
-            std_dev,
-            min,
-            max,
-            area_mm2,
+            mean: stats.mean,
+            std_dev: stats.standard_deviation,
+            min: stats.min,
+            max: stats.max,
+            area_mm2: stats.area_mm2,
+            excluded: stats.excluded,
         });
         self.status_message = format!(
-            "Ellipse ROI: \u{03bc}={mean:.1} \u{03c3}={std_dev:.1} [{min:.0}, {max:.0}] {area_mm2:.1} mm\u{b2}"
+            "Ellipse ROI: \u{03bc}={:.1} \u{03c3}={:.1} [{:.0}, {:.0}] {:.1} mm\u{b2}{}",
+            stats.mean,
+            stats.standard_deviation,
+            stats.min,
+            stats.max,
+            stats.area_mm2,
+            exclusion_suffix(stats.excluded)
         );
     }
 
@@ -267,5 +326,13 @@ impl SnapApp {
         ];
         Annotation::validate_spacing(spacing)?;
         Ok(spacing)
+    }
+}
+
+fn exclusion_suffix(excluded: usize) -> String {
+    if excluded == 0 {
+        String::new()
+    } else {
+        format!(" excluded {excluded}")
     }
 }

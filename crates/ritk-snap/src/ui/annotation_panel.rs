@@ -163,10 +163,12 @@ fn annotation_label(i: usize, ann: &Annotation) -> String {
             min,
             max,
             area_mm2,
+            excluded,
             ..
         } => {
             format!(
-                "#{i}  ROI Rect  μ={mean:.1} σ={std_dev:.1} [{min:.0},{max:.0}] {area_mm2:.1}mm²"
+                "#{i}  ROI Rect  μ={mean:.1} σ={std_dev:.1} [{min:.0},{max:.0}] {area_mm2:.1}mm²{}",
+                exclusion_note(*excluded)
             )
         }
         Annotation::RoiEllipse {
@@ -175,10 +177,12 @@ fn annotation_label(i: usize, ann: &Annotation) -> String {
             min,
             max,
             area_mm2,
+            excluded,
             ..
         } => {
             format!(
-                "#{i}  ROI Ellipse  μ={mean:.1} σ={std_dev:.1} [{min:.0},{max:.0}] {area_mm2:.1}mm²"
+                "#{i}  ROI Ellipse  μ={mean:.1} σ={std_dev:.1} [{min:.0},{max:.0}] {area_mm2:.1}mm²{}",
+                exclusion_note(*excluded)
             )
         }
         Annotation::HuPoint { value, pos, .. } => {
@@ -195,6 +199,14 @@ fn annotation_label(i: usize, ann: &Annotation) -> String {
         Annotation::Arrow { .. } => format!("#{i}  Arrow"),
         Annotation::Pencil { .. } => format!("#{i}  Pencil"),
         Annotation::CobbAngle { angle_deg, .. } => format!("#{i}  Cobb angle: {angle_deg:.2}°"),
+    }
+}
+
+fn exclusion_note(excluded: usize) -> String {
+    if excluded == 0 {
+        String::new()
+    } else {
+        format!(" excluded {excluded}")
     }
 }
 

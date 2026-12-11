@@ -157,8 +157,6 @@ fn multiframe_count_for_series(series: &ritk_io::ScannedDicomSeries) -> Result<O
     Ok(count)
 }
 
-/// Transfer the reconstructed CPU pixels into the viewer without duplicating
-/// the volume. The shape and physical coordinates come from the same decode.
 fn loaded_volume_from_decoded_series(decoded: ritk_io::DecodedDicomSeries) -> Result<LoadedVolume> {
     let mut volume = loaded_volume_from_scalar_data(
         Arc::new(decoded.volume),
@@ -169,6 +167,7 @@ fn loaded_volume_from_decoded_series(decoded: ritk_io::DecodedDicomSeries) -> Re
         decoded.metadata,
         None,
     )?;
+    volume.padding = decoded.padding;
     if !decoded.resampled_slice_grid {
         volume.acquired_planes = AcquiredPlanes::SourceInstances;
     }
@@ -198,6 +197,7 @@ fn loaded_volume_from_scalar_data(
     let radionuclide_half_life_s = meta.radionuclide_half_life_s;
     let radiopharmaceutical_start_time = meta.radiopharmaceutical_start_time;
     let decay_correction = meta.decay_correction;
+    let samples = pixels.len();
     let volume = LoadedVolume {
         data: pixels,
         shape,
@@ -219,6 +219,7 @@ fn loaded_volume_from_scalar_data(
         radionuclide_half_life_s,
         radiopharmaceutical_start_time,
         decay_correction,
+        padding: ritk_io::StoredPaddingMask::new(samples),
     };
     crate::render::GrayscalePresentation::for_volume(&volume)
         .map_err(|error| anyhow::anyhow!("invalid DICOM grayscale presentation: {error}"))?;
@@ -442,6 +443,7 @@ fn loaded_volume_from_color_flat(
         radionuclide_half_life_s,
         radiopharmaceutical_start_time,
         decay_correction,
+        padding: ritk_io::StoredPaddingMask::new(depth.saturating_mul(rows).saturating_mul(cols)),
     }
 }
 

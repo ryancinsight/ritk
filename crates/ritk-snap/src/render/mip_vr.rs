@@ -81,13 +81,20 @@ fn render_mip_pixels(
     let [depth, rows, cols] = volume.shape;
     for row in 0..rows {
         for col in 0..cols {
-            let mut max_val = f32::MIN;
+            let mut max_val = None;
             for z in 0..depth {
-                max_val = max_val.max(volume.pixel_at(z, row, col));
+                if volume.is_padding_at([z, row, col]) {
+                    continue;
+                }
+                let sample = volume.pixel_at(z, row, col);
+                max_val = Some(max_val.map_or(sample, |current: f32| current.max(sample)));
             }
-            let [red, green, blue, alpha] = map_scalar_value(max_val, presentation, wl, colormap);
             let index = (row * cols + col) * 4;
-            rgba[index..index + 4].copy_from_slice(&[red, green, blue, alpha]);
+            let pixel = match max_val {
+                Some(value) => map_scalar_value(value, presentation, wl, colormap),
+                None => [0, 0, 0, 255],
+            };
+            rgba[index..index + 4].copy_from_slice(&pixel);
         }
     }
 }
@@ -183,6 +190,9 @@ fn render_vr_pixels(
             let mut accum = [0.0_f32; 3];
             let mut accum_alpha = 0.0_f32;
             for z in 0..depth {
+                if volume.is_padding_at([z, row, col]) {
+                    continue;
+                }
                 let value = volume.pixel_at(z, row, col);
                 let norm = Normalized::from_u8(presentation.apply(wl, f64::from(value)));
                 let [red, green, blue, _] = colormap.sample(norm).to_rgba8();

@@ -67,6 +67,9 @@ pub struct LoadedVolume {
     pub radiopharmaceutical_start_time: Option<ArrayString<16>>,
     /// Pixel decay-correction mode from (0054,1102) (CS VR, max 16 chars).
     pub decay_correction: Option<ArrayString<16>>,
+    /// Stored-integer padding bits in the same voxel order as [`Self::data`].
+    /// An empty mask marks nothing. Calibrated padding values stay in `data`.
+    pub padding: ritk_io::StoredPaddingMask,
 }
 
 impl LoadedVolume {
@@ -143,6 +146,7 @@ impl LoadedVolume {
         let metadata = self.metadata.as_deref_mut()?;
         let volume = metadata.enhanced_pet_selection.as_mut()?.select(index)?;
         self.data = std::sync::Arc::clone(&volume.data);
+        self.padding = ritk_io::StoredPaddingMask::new(volume.data.len());
         self.shape = volume.shape;
         self.origin = volume.origin.to_array();
         self.spacing = volume.spacing.to_array();

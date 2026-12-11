@@ -28,6 +28,7 @@ fn volume_with_segmentation() -> SnapApp {
         radionuclide_half_life_s: None,
         radiopharmaceutical_start_time: None,
         decay_correction: None,
+        padding: ritk_io::StoredPaddingMask::new(0),
     });
 
     let mut table = ritk_annotation::LabelTable::new();

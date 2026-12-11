@@ -3,6 +3,7 @@
 //! This backend selects a decoder for each supported encapsulated syntax.
 
 use anyhow::{bail, Result};
+use ritk_codecs::pixel_layout::StoredPaddingMask;
 use ritk_codecs::ImageReadBudget;
 
 use crate::backend::{
@@ -31,28 +32,56 @@ where
             reject_shifted_codestream(request.layout, high_bit)?;
         }
         let fragment = object.encapsulated_frame(request.frame_index)?;
-        let pixels = match codec {
-            Codec::Jpeg => decode_jpeg_fragment(&fragment, request.layout)?,
-            Codec::JpegLs if syntax == &crate::TransferSyntaxKind::JpegLsLossless => {
-                ritk_codecs::jpeg_ls::decode_jpeg_ls_lossless_fragment(&fragment, request.layout)?
-            }
-            Codec::JpegLs => decode_jpeg_ls_fragment(&fragment, request.layout)?,
-            Codec::Jpeg2000(profile) => ritk_codecs::jpeg_2000::decode_jpeg2000_with_profile(
+        let padding_range = request.stored_padding.map(|range| range.as_stored_i64());
+        if let Codec::Jpeg2000(profile) = codec
+            && let Some(range) = padding_range.clone()
+        {
+            let (pixels, padding) = ritk_codecs::jpeg_2000::decode_jpeg2000_with_padding(
                 &fragment,
                 request.layout,
                 ImageReadBudget::DEFAULT,
                 profile,
-            )?,
-            Codec::NativeFrame => crate::NativeScalarPixels::decode_encapsulated(
-                &fragment,
-                syntax,
-                request.layout,
-                high_bit,
-            )?,
-            Codec::Rle => decode_rle_lossless_fragment(&fragment, request.layout)?,
-            Codec::JpegXl => crate::codec::jpeg_xl::decode(&fragment, request.layout)?,
+                range,
+            )?;
+            return Ok(DecodedFrame { pixels, padding });
+        }
+        let (pixels, padding) = match codec {
+            Codec::Jpeg => (decode_jpeg_fragment(&fragment, request.layout)?, None),
+            Codec::JpegLs if syntax == &crate::TransferSyntaxKind::JpegLsLossless => (
+                ritk_codecs::jpeg_ls::decode_jpeg_ls_lossless_fragment(&fragment, request.layout)?,
+                None,
+            ),
+            Codec::JpegLs => (decode_jpeg_ls_fragment(&fragment, request.layout)?, None),
+            Codec::Jpeg2000(profile) => (
+                ritk_codecs::jpeg_2000::decode_jpeg2000_with_profile(
+                    &fragment,
+                    request.layout,
+                    ImageReadBudget::DEFAULT,
+                    profile,
+                )?,
+                None,
+            ),
+            Codec::NativeFrame => {
+                let (pixels, padding) = crate::NativeScalarPixels::decode_encapsulated(
+                    &fragment,
+                    syntax,
+                    request.layout,
+                    high_bit,
+                    padding_range,
+                )?;
+                (pixels, Some(padding))
+            }
+            Codec::Rle => (
+                decode_rle_lossless_fragment(&fragment, request.layout)?,
+                None,
+            ),
+            Codec::JpegXl => (
+                crate::codec::jpeg_xl::decode(&fragment, request.layout)?,
+                None,
+            ),
         };
-        Ok(DecodedFrame { pixels })
+        let padding = padding.unwrap_or_else(|| StoredPaddingMask::new(pixels.len()));
+        Ok(DecodedFrame { pixels, padding })
     }
 }
 
@@ -163,6 +192,7 @@ mod tests {
         let decoded = NativeCodecBackend::decode_frame(
             &source,
             DecodeFrameRequest {
+                stored_padding: None,
                 frame_index: 0,
                 transfer_syntax: TransferSyntaxKind::RleLossless,
                 layout: layout(2, 2),
@@ -179,6 +209,7 @@ mod tests {
         let decoded = NativeCodecBackend::decode_frame(
             &source,
             DecodeFrameRequest {
+                stored_padding: None,
                 frame_index: 0,
                 transfer_syntax: TransferSyntaxKind::JpegBaseline,
                 layout: PixelLayout {
@@ -206,6 +237,7 @@ mod tests {
         let decoded = NativeCodecBackend::decode_frame(
             &source,
             DecodeFrameRequest {
+                stored_padding: None,
                 frame_index: 0,
                 transfer_syntax: TransferSyntaxKind::JpegBaseline,
                 layout: PixelLayout {
@@ -237,6 +269,7 @@ mod tests {
         let err = NativeCodecBackend::decode_frame(
             &source,
             DecodeFrameRequest {
+                stored_padding: None,
                 frame_index: 0,
                 transfer_syntax: TransferSyntaxKind::ExplicitVrLittleEndian,
                 layout: layout(2, 2),
