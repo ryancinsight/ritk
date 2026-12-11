@@ -11,6 +11,10 @@ on:
       - 'crates/ritk-snap/src/presentation/native_session/browser.rs'
       - 'crates/ritk-snap/src/presentation/native_session/events.rs'
       - 'crates/ritk-snap/src/presentation/web/**'
+      - 'scripts/fixtures/mri-dir-authored-window.json'
+      - 'scripts/verify_mri_dir_reference.py'
+      - 'scripts/browser_workspace.py'
+      - 'scripts/safari-study/**'
       - '.github/workflows/metis-browser-dicom.yml'
   schedule:
     - cron: "17 4 * * 6"
@@ -51,6 +55,12 @@ jobs:
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: "3.13"
+
+      - name: Verify independent authored-window MRI reference
+        working-directory: ritk
+        run: |
+          python -m pip install pydicom==3.0.1 numpy==2.2.6
+          python scripts/verify_mri_dir_reference.py
 
       - name: Read lock-pinned Métis revision
         id: metis-revision
