@@ -320,3 +320,74 @@ fn a_truncated_instance_ends_the_repair_export_and_is_named() -> TestResult {
     assert_eq!(left.len(), 0, "{left:?}");
     Ok(())
 }
+
+#[test]
+fn repaired_clock_files_preserve_source_bytes_geometry_and_pixels() -> TestResult {
+    let content_time = DicomTag::new(0x0008, 0x0033);
+    let acquisition_time = DicomTag::new(0x0008, 0x0032);
+    let position = DicomTag::new(0x0020, 0x0032);
+    let pixels = DicomTag::new(0x7FE0, 0x0010);
+    let root = tempfile::tempdir()?;
+    let (input, output) = (root.path().join("study"), root.path().join("copy"));
+    let source = input.join("a.dcm");
+    write(
+        &source,
+        (CT_IMAGE_STORAGE, "1.2.3.1"),
+        &[
+            (SOP_CLASS_UID, VR::UI, CT_IMAGE_STORAGE),
+            (SOP_INSTANCE_UID, VR::UI, "1.2.3.1"),
+            (STUDY_TIME, VR::TM, "1020.5"),
+            (content_time, VR::TM, " 12:00:00. "),
+            (acquisition_time, VR::TM, "120001.1234560"),
+            (position, VR::DS, "0\\0\\12.5"),
+        ],
+    )?;
+    let mut original = ritk_dicom::dataset::DicomFile::open(&source)?;
+    for (tag, value) in [
+        (DicomTag::new(0x0028, 0x0010), 2_u16),
+        (DicomTag::new(0x0028, 0x0011), 2),
+        (DicomTag::new(0x0028, 0x0002), 1),
+        (DicomTag::new(0x0028, 0x0100), 16),
+        (DicomTag::new(0x0028, 0x0101), 16),
+        (DicomTag::new(0x0028, 0x0102), 15),
+        (DicomTag::new(0x0028, 0x0103), 0),
+    ] {
+        original.put(DataElement::new(tag, VR::US, PrimitiveValue::from(value)));
+    }
+    original.put(DataElement::new(
+        pixels,
+        VR::OW,
+        PrimitiveValue::U16(vec![10, 20, 30, 40].into()),
+    ));
+    original.write_to_file(&source)?;
+    let source_bytes = std::fs::read(&source)?;
+    let original = ritk_dicom::dataset::DicomFile::open(&source)?;
+
+    let report = repair_dicom_study(&input, &output)?;
+    assert_eq!(report.instances_written, 1);
+    assert_eq!(report.instances_repaired, 1);
+    assert_eq!(report.values.times, 2);
+    assert_eq!(std::fs::read(&source)?, source_bytes);
+
+    let repaired_path = output.join("a.dcm");
+    assert_eq!(
+        stored(
+            &repaired_path,
+            &[STUDY_TIME, content_time, acquisition_time, position]
+        )?,
+        [
+            CT_IMAGE_STORAGE,
+            "1.2.3.1",
+            "1020.5",
+            "120000",
+            "120001.123456",
+            "0\\0\\12.5"
+        ]
+    );
+    let repaired = ritk_dicom::dataset::DicomFile::open(&repaired_path)?;
+    assert_eq!(
+        original.element(pixels)?.to_bytes()?,
+        repaired.element(pixels)?.to_bytes()?
+    );
+    Ok(())
+}
