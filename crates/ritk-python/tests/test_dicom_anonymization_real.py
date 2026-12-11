@@ -246,8 +246,9 @@ def test_real_ct_media_root_rejects_dicomdir(tmp_path):
     stats = anonymize_dicom_dir(str(source), str(output), profile="enhanced")
     assert stats["file_count"] == stats["error_count"] == 1
     assert stats["success_count"] == 0
-    [(path, message)] = stats["errors"]
-    assert Path(path) == source / "DICOMDIR"
+    [(ordinal, message)] = stats["errors"]
+    assert isinstance(ordinal, int) and ordinal >= 1
+    assert str(source / "DICOMDIR") not in message
     assert "DICOMDIR" in message
     assert not list(output.iterdir())
     assert _manifest(source) == before

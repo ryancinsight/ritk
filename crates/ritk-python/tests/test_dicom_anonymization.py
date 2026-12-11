@@ -198,10 +198,15 @@ def test_dicom_export_reports_write_errors_without_publishing_partial_files(sour
 
     assert stats["file_count"] == stats["error_count"] == len(stats["errors"]) == 2
     assert stats["success_count"] == 0
-    assert sorted(path for path, _ in stats["errors"]) == sorted(
-        str(path) for path in source_study.glob("*.dcm")
-    )
+    # Errors identify files by one-based ordinal only (#1334): source paths
+    # must never surface in the diagnostics.
+    assert sorted(ordinal for ordinal, _ in stats["errors"]) == [1, 2]
     assert all(message for _, message in stats["errors"])
+    assert all(
+        str(path) not in message
+        for path in source_study.glob("*.dcm")
+        for _, message in stats["errors"]
+    )
     assert list(output.iterdir()) == []
     assert _contents(source_study) == original
 
@@ -286,8 +291,9 @@ def test_flat_export_rejects_dicomdir_by_class_and_continues(source_study, tmp_p
     assert {key: stats[key] for key in ("file_count", "success_count", "error_count")} == {
         "file_count": 3, "success_count": 2, "error_count": 1
     }
-    [(path, message)] = stats["errors"]
-    assert path == str(index)
+    [(ordinal, message)] = stats["errors"]
+    assert isinstance(ordinal, int) and ordinal >= 1
+    assert str(index) not in message
     assert "DICOMDIR" in message
     assert [entry.name for entry in sorted(output.iterdir())] == ["000001.dcm", "000002.dcm"]
     assert all(dcmread(path).SOPClassUID == CTImageStorage for path in output.iterdir())
@@ -322,8 +328,9 @@ def test_pixel_cleaning_rejects_encapsulated_input_without_publishing(cleaning, 
 
     assert stats["file_count"] == 2 and stats["success_count"] == 1
     assert stats["error_count"] == 1
-    [(path, detail)] = stats["errors"]
-    assert path == str(encapsulated)
+    [(ordinal, detail)] = stats["errors"]
+    assert isinstance(ordinal, int) and ordinal >= 1
+    assert str(encapsulated) not in detail
     assert "cannot clear encapsulated Pixel Data (7FE0,0010)" in detail
     assert sorted(path.name for path in output.iterdir()) == ["000001.dcm", "000002.dcm"]
     assert existing.read_bytes() == b"existing destination bytes"
@@ -432,8 +439,9 @@ def test_explicit_pixel_cleaning_rejects_floating_point_data(
 
     assert stats["file_count"] == stats["error_count"] == 1
     assert stats["success_count"] == 0
-    [(error_path, detail)] = stats["errors"]
-    assert error_path == str(path)
+    [(ordinal, detail)] = stats["errors"]
+    assert isinstance(ordinal, int) and ordinal >= 1
+    assert str(path) not in detail
     assert f"cannot clear floating-point Pixel Data ({tag})" in detail
     assert list(output.iterdir()) == [existing]
     assert existing.read_bytes() == b"existing destination bytes"
