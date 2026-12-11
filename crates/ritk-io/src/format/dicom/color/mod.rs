@@ -15,8 +15,8 @@ use ritk_dicom::{
 };
 
 use super::color_common::{
-    interleave_rgb_frame, read_optional, read_required, required_string, rgb_sample_order,
-    RGB_CHANNELS,
+    interleave_rgb_frame, planar_configuration, read_optional, read_required, required_string,
+    rgb_sample_order, RGB_CHANNELS,
 };
 use super::reader::{self, DicomReadMetadata, DicomSliceMetadata};
 
@@ -302,11 +302,9 @@ fn validate_and_decode_rgb_slice(
         );
     }
 
-    let sample_order = rgb_sample_order(
-        read_optional::<u16>(obj, DicomTag::new(0x0028, 0x0006)),
-        &ts,
-    )
-    .with_context(|| format!("DICOM RGB slice {:?}", slice.path))?;
+    let sample_order = planar_configuration(obj)
+        .and_then(|planar| rgb_sample_order(planar, &ts))
+        .with_context(|| format!("DICOM RGB slice {:?}", slice.path))?;
 
     let bits_allocated =
         read_optional::<u16>(obj, DicomTag::new(0x0028, 0x0100)).unwrap_or(slice.bits_allocated);

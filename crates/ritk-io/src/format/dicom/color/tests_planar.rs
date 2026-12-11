@@ -134,3 +134,79 @@ fn native_series_rejects_planar_configuration_two() {
         "expected PlanarConfiguration rejection, got {message}"
     );
 }
+
+const ENCAPSULATED_UNCOMPRESSED: &str = "1.2.840.10008.1.2.1.98";
+
+/// Write a two-slice Encapsulated Uncompressed (.1.98) series: each slice's
+/// native bytes, laid out as `planar` declares, in one fragment.
+fn write_encapsulated_series(dir: &Path, planar: u16) {
+    for slice in 0..2_u8 {
+        let samples = interleaved(slice);
+        let frame = if planar == 1 {
+            planes(&samples).concat()
+        } else {
+            samples
+        };
+        let uid = format!("2.25.84{planar}0{slice}");
+        let mut obj = rgb_slice_dataset(
+            &uid,
+            u16::from(slice) + 1,
+            f64::from(slice) * 2.0,
+            DIMENSIONS,
+            Some(planar),
+        );
+        let fragments: SmallVec<[Vec<u8>; 2]> = SmallVec::from_vec(vec![frame]);
+        obj.put(DataElement::new(
+            DicomTag::new(0x7FE0, 0x0010),
+            VR::OB,
+            PixelFragments::from_fragments(fragments),
+        ));
+        let path = dir.join(format!("{slice}.dcm"));
+        write_part10(obj, &path, &uid, ENCAPSULATED_UNCOMPRESSED);
+    }
+}
+
+/// .1.98 fragments hold native frames, so PlanarConfiguration=1 describes
+/// their layout exactly as it does for native Pixel Data.
+#[test]
+fn encapsulated_uncompressed_color_by_plane_series_matches_interleaved_series() {
+    let (interleaved_samples, shape) = load_series(write_encapsulated_series, 0);
+    let (planar_samples, planar_shape) = load_series(write_encapsulated_series, 1);
+
+    assert_eq!(shape, [2, 2, 3, RGB_CHANNELS]);
+    assert_eq!(planar_shape, shape);
+    assert_eq!(interleaved_samples, expected_volume());
+    assert_eq!(planar_samples, interleaved_samples);
+}
+
+/// A present PlanarConfiguration that is not one US value (wrong VR, empty,
+/// or multivalued) is refused instead of defaulting to interleaved.
+#[test]
+fn native_series_rejects_malformed_planar_configuration() {
+    let malformed = [
+        (VR::LO, PrimitiveValue::from("1")),
+        (VR::US, PrimitiveValue::Empty),
+        (VR::US, PrimitiveValue::U16([1_u16, 0][..].into())),
+    ];
+    for (vr, value) in malformed {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let uid = "2.25.8301";
+        let mut obj = rgb_slice_dataset(uid, 1, 0.0, DIMENSIONS, None);
+        let tag = DicomTag::new(0x0028, 0x0006);
+        obj.put(DataElement::new(tag, vr, value.clone()));
+        obj.put(DataElement::new(
+            DicomTag::new(0x7FE0, 0x0010),
+            VR::OB,
+            PrimitiveValue::from(planes(&interleaved(0)).concat()),
+        ));
+        write_part10(obj, &dir.path().join("0.dcm"), uid, EXPLICIT_LE);
+
+        let error = load_color_volume_flat_from_path(dir.path())
+            .expect_err("malformed PlanarConfiguration must be rejected");
+        let message = format!("{error:#}");
+        assert!(
+            message.contains("PlanarConfiguration (0028,0006) must hold one US value"),
+            "{vr} {value:?}: {message}"
+        );
+    }
+}

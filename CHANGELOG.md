@@ -67,6 +67,7 @@
 - [patch] Clear application-specific Part 10 preambles during anonymization on both hosts.
 - [patch] Ignore Planar Configuration for encapsulated colour transfer syntaxes. Order Enhanced multi-frame frames along the slice normal before spacing analysis.
 - [patch] Refuse a classic RGB series whose slices declare different BitsStored, naming the slice and both depths, instead of displaying later slices on the first slice's scale (#1311).
+- [patch] Require a present RGB Planar Configuration to hold one US value. An empty, multivalued or non-US value is refused instead of read as the absent default, for native and Encapsulated Uncompressed (.1.98) objects (#1373).
 
 - [patch] RT Dose reads Dose Summation Type from (3004,000A) and requires Dose Units (3004,0002) to be `GY`; relative, missing and legacy summation-in-units files are refused. 16-bit samples and signed ERROR dose decode correctly, and the writer emits `GY`, the summation type in its own tag, and signed samples for ERROR dose (#1248).
 
