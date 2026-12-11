@@ -437,7 +437,7 @@ fn selected_acquisition(
     files: Option<&[PathBuf]>,
 ) -> Result<usize> {
     if let (Some(uid), Some(files)) = (uid, files) {
-        let mut wanted: Vec<&std::ffi::OsStr> = files.iter().map(PathBuf::as_os_str).collect();
+        let mut wanted: Vec<&std::ffi::OsStr> = files.iter().map(|path| path.as_os_str()).collect();
         wanted.sort_unstable();
         return choices
             .iter()
@@ -457,7 +457,7 @@ fn selected_acquisition(
 }
 
 fn same_file_set(paths: &[PathBuf], wanted: &[&std::ffi::OsStr]) -> bool {
-    let mut actual: Vec<&std::ffi::OsStr> = paths.iter().map(PathBuf::as_os_str).collect();
+    let mut actual: Vec<&std::ffi::OsStr> = paths.iter().map(|path| path.as_os_str()).collect();
     actual.sort_unstable();
     actual == *wanted
 }
