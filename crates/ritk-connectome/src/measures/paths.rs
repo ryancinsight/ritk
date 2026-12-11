@@ -36,6 +36,7 @@ use std::collections::BinaryHeap;
 use aequitas::systems::si::quantities::{Length, ReciprocalLength};
 use aequitas::systems::si::units::{Meter, Millimeter, PerMeter};
 use aequitas::unit::LinearUnit;
+use eunomia::FloatElement;
 
 use crate::{ConnectivityMatrix, ConnectomeError, EdgeWeighting};
 
@@ -253,12 +254,8 @@ fn physical_cost_scale(matrix: &ConnectivityMatrix) -> Result<(f64, f64), Connec
     Ok((scale, smallest))
 }
 
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "an allocatable dense matrix has fewer than 2^53 pairs in practice"
-)]
 fn count_value(count: usize) -> f64 {
-    count as f64
+    f64::from_count(count)
 }
 
 /// Summarise an all-pairs distance matrix from [`all_pairs_shortest_paths`].

@@ -10,6 +10,7 @@ publish = false
 
 [dependencies]
 aequitas.workspace = true
+eunomia.workspace = true
 gaia = { workspace = true }
 rand = { workspace = true }
 ritk-parcellation.workspace = true
