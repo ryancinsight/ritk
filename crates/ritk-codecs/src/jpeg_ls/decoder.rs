@@ -9,8 +9,7 @@ use anyhow::{bail, Context, Result};
 /// Interleave mode from the SOS header (JPEG-LS standard §C.1.3).
 ///
 /// Single-component DICOM frames require `None` (0). Multi-component
-/// encodings use `LineInterleaved` or `SampleInterleaved` but are not
-/// supported by this decoder.
+/// encodings can use separate, line-interleaved or sample-interleaved scans.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum InterleaveMode {
@@ -33,7 +32,9 @@ impl TryFrom<u8> for InterleaveMode {
 }
 
 /// Per-component decoder metadata populated during SOF55 header parsing.
-pub(crate) struct ComponentInfo {}
+pub(crate) struct ComponentInfo {
+    pub(crate) id: u8,
+}
 
 /// JPEG-LS decoder state populated by header parsing.
 pub(crate) struct JpegLsDecoder {
@@ -43,6 +44,9 @@ pub(crate) struct JpegLsDecoder {
     pub(crate) components: Vec<ComponentInfo>,
     /// NEAR parameter; 0 = lossless (TS .80), > 0 = near-lossless (TS .81).
     pub(crate) near: u32,
+    pub(crate) scan_ids: Vec<u8>,
+    pub(crate) nonstandard_sampling: bool,
+    pub(crate) color_transform: bool,
     /// Interleave mode from the SOS header. Single-component scans require `None`.
     pub(crate) interleave_mode: InterleaveMode,
     /// Point transform byte from the SOS header. DICOM lossless frames require zero.
@@ -66,6 +70,9 @@ impl JpegLsDecoder {
             bits_per_sample: 8,
             components: Vec::new(),
             near: 0,
+            scan_ids: Vec::new(),
+            nonstandard_sampling: false,
+            color_transform: false,
             interleave_mode: InterleaveMode::None,
             point_transform: 0,
             t1: 0,
@@ -73,6 +80,21 @@ impl JpegLsDecoder {
             t3: 0,
             maxval: 0,
             reset: 0,
+        }
+    }
+
+    pub(super) fn scan_params(&self) -> ScanParams {
+        ScanParams {
+            rows: self.height,
+            cols: self.width,
+            bpp: self.bits_per_sample,
+            near: self.near,
+            predictor: Predictor::Adaptive,
+            t1: self.t1,
+            t2: self.t2,
+            t3: self.t3,
+            maxval: self.maxval,
+            reset: self.reset,
         }
     }
 
@@ -124,18 +146,7 @@ impl JpegLsDecoder {
         let pixel_count =
             checked_pixel_count(self.width, self.height).context("JPEG-LS image dimensions")?;
 
-        let params = ScanParams {
-            rows: self.height,
-            cols: self.width,
-            bpp: self.bits_per_sample,
-            near: self.near,
-            predictor: Predictor::Adaptive,
-            t1: self.t1,
-            t2: self.t2,
-            t3: self.t3,
-            maxval: self.maxval,
-            reset: self.reset,
-        };
+        let params = self.scan_params();
 
         let mut reader = BitReader::new(data);
         let mut samples = Vec::with_capacity(pixel_count);
@@ -175,7 +186,7 @@ mod tests {
         let mut decoder = JpegLsDecoder::new();
         decoder.width = 65535;
         decoder.height = 65535;
-        decoder.components.push(ComponentInfo {});
+        decoder.components.push(ComponentInfo { id: 1 });
         let err = decoder
             .decode_fragment(&[])
             .expect_err("oversized JPEG-LS dimensions must error");
@@ -191,7 +202,7 @@ mod tests {
         decoder.width = 1;
         decoder.height = 1;
         decoder.bits_per_sample = 17;
-        decoder.components.push(ComponentInfo {});
+        decoder.components.push(ComponentInfo { id: 1 });
         let error = decoder
             .decode_fragment(&[])
             .expect_err("unsupported precision must error");
@@ -208,7 +219,7 @@ mod tests {
         decoder.height = 1;
         decoder.bits_per_sample = 8;
         decoder.near = 128;
-        decoder.components.push(ComponentInfo {});
+        decoder.components.push(ComponentInfo { id: 1 });
         let error = decoder
             .decode_fragment(&[])
             .expect_err("NEAR above the 8-bit range must error");

@@ -225,3 +225,11 @@ fn update_context_bias_positive_decrements_b() {
     // b=5, n becomes 5: b -= n → b = 0 → min(0,0) = 0
     assert_eq!(ctx.b, 0);
 }
+
+#[test]
+fn invalid_default_thresholds_fall_back_to_the_lower_bound() {
+    assert_eq!(default_thresholds(255, 84), (255, 255, 255));
+    assert_eq!(default_thresholds(255, 85), (86, 86, 86));
+    assert_eq!(default_thresholds(255, 100), (101, 101, 101));
+    assert_eq!(default_thresholds(31, 15), (16, 16, 16));
+}

@@ -99,3 +99,18 @@ fn jpeg_2000_lossless_series_ignores_planar_configuration() {
     assert_eq!(interleaved, [slice.as_slice(), slice.as_slice()].concat());
     assert_eq!(planar, interleaved);
 }
+
+#[test]
+fn jpeg_ls_lossless_series_preserves_channel_and_slice_order() {
+    use crate::format::dicom::color_codec_fixture::{
+        jls_lossless_rgb_frames, jls_rgb_samples, JLS_DIMENSIONS, JPEG_LS_LOSSLESS,
+    };
+    let fragments = jls_lossless_rgb_frames();
+    let series = CodecSeries {
+        transfer_syntax: JPEG_LS_LOSSLESS,
+        dimensions: JLS_DIMENSIONS,
+        fragments: &fragments,
+    };
+    let expected = [jls_rgb_samples(0), jls_rgb_samples(23)].concat();
+    assert_eq!(series.load(0), expected);
+}

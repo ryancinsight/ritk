@@ -40,6 +40,10 @@
 
 ## RITK Codecs (unreleased)
 
+### Added
+
+- [minor] Read DICOM RGB JPEG-LS lossless and near-lossless frames with separate component scans, line interleave, or sample interleave. Decode into pixel-interleaved RGB without a color-plane staging buffer. RGB encoding, color transforms, and restart intervals remain unsupported.
+
 ### Fixed
 
 - [patch] Reconstruct signed JPEG-LS context bias at reset and JPEG 2000 coefficients in partially refined code-blocks. Lossless MR fixtures now match every stored reference sample.

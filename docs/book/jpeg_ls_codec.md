@@ -1,6 +1,6 @@
 # JPEG-LS Native Codec
 
-RITK implements grayscale JPEG-LS in Rust. The encoder and decoder do not call
+RITK decodes grayscale and RGB JPEG-LS in Rust. The grayscale encoder and decoder do not call
 CharLS, GDCM, or another C/C++ codec through FFI. This keeps malformed marker
 handling, dimension validation, entropy state, and reconstructed samples
 inside Rust's checked ownership boundary.
@@ -19,7 +19,9 @@ encapsulates JPEG-LS streams and assigns transfer syntax UIDs:
 For `MONOCHROME1` and `MONOCHROME2`, DICOM permits one sample per pixel,
 8- or 16-bit allocation, and 2–16 stored bits. RITK's decoder accepts that
 2–16-bit precision range. The current public encoder accepts unsigned
-single-component 8–16-bit samples.
+single-component 8–16-bit samples. The RGB decoder accepts unsigned
+three-component frames with 2–16 stored bits, and emits pixel-interleaved
+`R, G, B` codes regardless of JPEG-LS scan layout. RGB encoding is not supported.
 
 ## Prediction and local gradients
 
@@ -127,11 +129,16 @@ returns the complete image.
 
 DICOM image metadata and the JPEG-LS interchange header must agree on rows,
 columns, sample count, and precision. RITK validates that geometry before scan
-allocation. One marker pass checks every declared segment bound and returns
-the exact entropy slice, avoiding a second scan through compressed bytes. It
-supports the single-component, non-interleaved profile used by the grayscale
-native path. Unsupported color/interleaved streams, mapping tables, restart
-intervals, non-preset LSE records, and nonzero point transforms return errors;
+allocation. DICOM's lossless transfer syntax requires `NEAR=0` in every scan.
+
+RGB supports separate component scans (`ILV=0`), line interleave
+(`ILV=1`), sample interleave (`ILV=2`), and a mixture of a singleton
+and a paired interleaved scan in either order. Component selectors map to the frame component order, not to scan
+arrival order. Line- and sample-interleaved scans share scan contexts; a
+sample-interleaved run only begins when all component neighborhoods qualify.
+RGB decode writes directly into the result and keeps only two working rows
+per component. Unsupported JPEG-LS color transforms, mapping tables, restart
+intervals, non-preset LSE records and nonzero point transforms return errors;
 they do not fall back to a foreign codec.
 
 ## Verification
@@ -146,7 +153,10 @@ RITK checks the codec at complementary levels:
    table, and restart-interval rejection, plus bounded arbitrary marker bytes;
 5. a structural assertion that the reconstruction workspace is exactly two
    rows; and
-6. unchanged 512 × 512 Criterion encode/decode workloads.
+6. 512 × 512 Criterion encode/decode workloads; and
+7. independent CharLS 8- and 16-bit lossless, 12-bit near-lossless RGB
+   fixtures for all three scan layouts, including complete classic series and
+   multiframe Part 10 reads for the lossless path.
 
 Continue with the [worked JPEG-LS example](examples/jpeg_ls_codec.md) to see
 why the source and near-lossless anatomy panels can look almost identical and
