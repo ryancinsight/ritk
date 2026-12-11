@@ -249,6 +249,7 @@ fn frame_conversion_preserves_rgba_channels() {
     assert_eq!(framebuffer.get_pixel(1, 0), Color::rgba(200, 150, 100, 255));
 }
 
+#[cfg(windows)]
 #[test]
 fn native_host_presents_one_frame_and_closes() {
     let frame = PresentationFrame::from_rgba(1, 1, &[12, 34, 56, 255]).expect("valid frame");

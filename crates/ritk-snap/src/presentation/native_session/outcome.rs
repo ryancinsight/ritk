@@ -1,8 +1,8 @@
-//! Observable results from an interactive native viewer session.
+//! Observable results from an native or offscreen viewer session.
 
 use crate::presentation::PresentationSnapshot;
 
-/// Observable result of an interactive native viewer session.
+/// Observable result of an native or offscreen viewer session.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NativeViewerOutcome {
     pub(crate) snapshot: PresentationSnapshot,

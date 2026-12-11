@@ -61,7 +61,6 @@ pub(crate) enum NativePresentationSelection {
     Responsive,
 }
 
-#[cfg(any(windows, target_arch = "wasm32"))]
 impl NativePresentationSelection {
     pub(crate) const fn projection_kind(self) -> Option<ProjectionKind> {
         match self {
@@ -271,26 +270,15 @@ fn run_app_with_compatibility_selection(
             compatibility_presentation == CompatibilityPresentation::FullApplication,
             "compatibility presentation requires the eframe shell"
         );
-        #[cfg(windows)]
-        {
-            crate::presentation::run_native_session(
-                options.initial_path.as_deref(),
-                options.initial_series_uid.as_deref(),
-                options.capture.as_deref(),
-                presentation_selection,
-                options.capture_application,
-                comparison_series_uid.as_deref(),
-            )?;
-            return Ok(());
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = options.capture;
-            let _ = options.capture_application;
-            let _ = presentation_selection;
-            let _ = comparison_series_uid;
-            anyhow::bail!("--metis-native requires a Windows Métis native host");
-        }
+        crate::presentation::run_native_session(
+            options.initial_path.as_deref(),
+            options.initial_series_uid.as_deref(),
+            options.capture.as_deref(),
+            presentation_selection,
+            options.capture_application,
+            comparison_series_uid.as_deref(),
+        )?;
+        return Ok(());
     }
     #[cfg(feature = "eframe-shell")]
     {

@@ -9,11 +9,10 @@ mod actions;
 pub(crate) mod browser_coordinates;
 #[cfg(any(target_arch = "wasm32", test))]
 mod browser_policy;
-#[cfg(any(windows, all(test, not(target_arch = "wasm32"))))]
+#[cfg(not(target_arch = "wasm32"))]
 mod capture;
 mod events;
 mod frame;
-#[cfg(any(target_arch = "wasm32", windows, test))]
 mod layout;
 mod snapshot;
 #[cfg(any(target_arch = "wasm32", test))]
@@ -23,9 +22,8 @@ mod web_keys;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 mod native;
-#[cfg(any(windows, target_arch = "wasm32"))]
 mod native_session;
 
 pub use actions::{
@@ -38,18 +36,19 @@ pub use events::{
     MAX_PRESENTATION_EVENTS,
 };
 pub use frame::{PresentationFrame, PresentationSpacing};
-#[cfg(any(target_arch = "wasm32", windows))]
 pub(crate) use layout::{PaneLayout, PaneRole};
 pub use snapshot::{AnnotationKind, AnnotationSummary, PresentationSnapshot};
 
 #[cfg(target_arch = "wasm32")]
 pub use web::{WebCanvasInputError, WebCanvasPresenter};
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use native::translate_native_events;
 #[cfg(windows)]
-pub use native::{run_native_frame, translate_native_events, NativeFrameOutcome};
-#[cfg(windows)]
+pub use native::{run_native_frame, NativeFrameOutcome};
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use native_session::run_native_session;
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 pub use native_session::{
     run_native_comparison_viewer, run_native_responsive_viewer, run_native_viewer,
     NativeViewerOutcome,

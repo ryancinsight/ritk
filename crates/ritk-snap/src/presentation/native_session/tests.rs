@@ -22,7 +22,6 @@ mod display;
 mod display_controls;
 mod display_custom_presets;
 mod display_overlays;
-#[cfg(windows)]
 mod enhanced_pet;
 #[cfg(windows)]
 mod host_capture;
