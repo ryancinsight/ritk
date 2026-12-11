@@ -123,6 +123,7 @@ impl NativeViewerSession {
     /// session with a finished first series and pending later series is a
     /// normal observable state, not a transient.
     pub(super) fn pump_series_loads(&mut self) {
+        self.publish_study_open();
         let primary_was_loaded = self.app.loaded.is_some();
         let mut panels_were_loaded = ArrayVec::<bool, MAX_COMPARISON_PANELS>::new();
         for panel in &self.compare_panels {
