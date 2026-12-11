@@ -12,7 +12,7 @@ fn tetra() -> VtkUnstructuredGrid {
         [0.0, 1.0, 0.0],
         [0.0, 0.0, 1.0],
     ];
-    g.cells = vec![vec![0u32, 1, 2, 3]];
+    g.cells = gaia::domain::topology::PackedRows::from_rows(vec![vec![0u32, 1, 2, 3]]);
     g.cell_types = vec![VtkCellType::Tetra];
     g
 }
@@ -51,7 +51,7 @@ fn test_write_vtu_str_offsets_cumulative() {
         [0.5, 1.0, 0.0],
         [1.5, 1.0, 0.0],
     ];
-    g.cells = vec![vec![0u32, 1, 2], vec![1u32, 2, 3]];
+    g.cells = gaia::domain::topology::PackedRows::from_rows(vec![vec![0u32, 1, 2], vec![1u32, 2, 3]]);
     g.cell_types = vec![VtkCellType::Triangle, VtkCellType::Triangle];
     let s = write_vtu_str(&g);
     assert!(
@@ -159,7 +159,7 @@ fn test_write_vtu_unstructured_grid_creates_file() {
 #[test]
 fn test_write_vtu_unstructured_grid_invalid_grid_returns_err() {
     let mut g = VtkUnstructuredGrid::new();
-    g.cells = vec![vec![0u32, 1, 2]];
+    g.cells = gaia::domain::topology::PackedRows::from_rows(vec![vec![0u32, 1, 2]]);
     g.cell_types = vec![]; // cell_types.len() != cells.len()
     let tmp = NamedTempFile::new().expect("temp file");
     let result = write_vtu_unstructured_grid(tmp.path(), &g);
@@ -173,7 +173,7 @@ fn test_write_vtu_unstructured_grid_invalid_grid_returns_err() {
 fn test_write_vtu_str_vectors_in_point_data() {
     let mut g = VtkUnstructuredGrid::new();
     g.points = vec![[0.0, 0.0, 0.0]];
-    g.cells = vec![vec![0u32]];
+    g.cells = gaia::domain::topology::PackedRows::from_rows(vec![vec![0u32]]);
     g.cell_types = vec![VtkCellType::Vertex];
     g.point_data.insert(
         "vel".to_string(),

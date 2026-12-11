@@ -218,7 +218,7 @@ mod tests {
                 [0.0, 1.0, 0.0],
             ],
             // One quad (skipped) + one degenerate (skipped).
-            polygons: vec![vec![0, 1, 2, 3], vec![0, 1]],
+            polygons: gaia::domain::topology::PackedRows::from_rows(vec![vec![0, 1, 2, 3], vec![0, 1]]),
             ..Default::default()
         };
         let mesh = poly_to_indexed_mesh(&poly);

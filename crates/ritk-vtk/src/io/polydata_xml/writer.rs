@@ -119,7 +119,7 @@ mod tests {
     fn triangle() -> VtkPolyData {
         let mut p = VtkPolyData::default();
         p.points = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
-        p.polygons = vec![vec![0, 1, 2]];
+        p.polygons = gaia::domain::topology::PackedRows::from_rows(vec![vec![0, 1, 2]]);
         p
     }
 

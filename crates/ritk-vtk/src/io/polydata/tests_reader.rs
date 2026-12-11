@@ -27,7 +27,7 @@ fn test_read_ascii_triangle() {
     assert!((poly.points[0][0]).abs() < 1e-6);
     assert!((poly.points[1][0] - 1.0).abs() < 1e-6);
     assert!((poly.points[2][1] - 1.0).abs() < 1e-6);
-    assert_eq!(poly.polygons, vec![vec![0u32, 1, 2]]);
+    assert_eq!(poly.polygons.iter().map(<[u32]>::to_vec).collect::<Vec<_>>(), vec![vec![0u32, 1, 2]]);
     assert!(poly.lines.is_empty());
 }
 
@@ -150,7 +150,7 @@ fn vtk51_ascii_offsets_connectivity_cells_decode() {
                POLYGONS 3 7\nOFFSETS vtktypeint64\n0 3 7\n\
                CONNECTIVITY vtktypeint64\n0 1 2 1 3 4 2\n";
     let poly = parse_str(src).expect("VTK 5.1 polydata must decode");
-    assert_eq!(poly.polygons, vec![vec![0u32, 1, 2], vec![1, 3, 4, 2]]);
+    assert_eq!(poly.polygons.iter().map(<[u32]>::to_vec).collect::<Vec<_>>(), vec![vec![0u32, 1, 2], vec![1, 3, 4, 2]]);
 }
 
 fn be_bytes<T, const N: usize>(values: &[T], f: impl Fn(&T) -> [u8; N]) -> Vec<u8> {
@@ -180,7 +180,7 @@ fn vtk51_binary_typed_cells_and_attributes_decode() {
 
     let poly = parse_polydata(&mut Cursor::new(src)).expect("binary 5.1 polydata must decode");
     assert_eq!(poly.points[1], [1.0, 0.0, 0.0]);
-    assert_eq!(poly.polygons, vec![vec![0u32, 1, 2]]);
+    assert_eq!(poly.polygons.iter().map(<[u32]>::to_vec).collect::<Vec<_>>(), vec![vec![0u32, 1, 2]]);
     assert_eq!(
         poly.point_data.get("labels"),
         Some(&AttributeArray::Scalars {
