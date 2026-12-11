@@ -1,6 +1,6 @@
 use super::{
-    integer_mask_shift, subtract_shifted_mask, time_intensity_curve, DynamicSeriesError,
-    PixelShift, TimedFrame,
+    integer_mask_shift, subtract_fractional_mask, subtract_shifted_mask, time_intensity_curve,
+    DynamicSeriesError, FractionalPixelShift, PixelShift, TimedFrame,
 };
 use aequitas::systems::si::quantities::Time;
 use horae::time::{Instant, TimeError};
@@ -70,6 +70,23 @@ fn subtraction_uses_the_named_pixel_shift() {
     assert_eq!(difference, [10.0, 19.0, 30.0, 37.0]);
     let identity = subtract_shifted_mask(&frame, &mask, 2, PixelShift::IDENTITY).expect("identity");
     assert_eq!(identity, [9.0, 18.0, 27.0, 36.0]);
+}
+
+#[test]
+fn a_fractional_shift_matches_the_integer_shift_and_a_half_pixel() {
+    let frame = [10.0, 20.0, 30.0, 40.0];
+    let mask = [1.0, 2.0, 3.0, 4.0];
+    let whole = FractionalPixelShift::new(0.0, 1.0).expect("finite");
+    let fractional = subtract_fractional_mask(&frame, &mask, 2, whole).expect("whole");
+    let integer = subtract_shifted_mask(&frame, &mask, 2, PixelShift::new(0, 1)).expect("integer");
+    assert_eq!(fractional, integer);
+    let half = FractionalPixelShift::new(0.0, 0.5).expect("half");
+    let blended = subtract_fractional_mask(&frame, &mask, 2, half).expect("blend");
+    assert_eq!(blended, [9.5, 18.5, 28.5, 36.5]);
+    assert_eq!(
+        FractionalPixelShift::new(f64::NAN, 0.0).expect_err("nan shift"),
+        DynamicSeriesError::NonFiniteShift
+    );
 }
 
 #[test]
