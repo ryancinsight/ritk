@@ -40,8 +40,7 @@ fn clinical_distribution_report_redacts_identifiers_and_lists_media_layout() {
 
     let mut viewer_state = ViewerState::default();
     viewer_state.slice_index = 1;
-    viewer_state.window_center = Some(40.0);
-    viewer_state.window_width = Some(400.0);
+    viewer_state.window = crate::render::FileWindow::try_new(40.0, 400.0);
 
     let summary = summary_from_loaded_volume(
         &volume,
@@ -85,8 +84,7 @@ fn clinical_distribution_export_writes_report_and_media_with_expected_counts() {
     let mut app = SnapApp::default();
     app.axis = 0;
     app.viewer_state.slice_index = 1;
-    app.viewer_state.window_center = Some(1.0);
-    app.viewer_state.window_width = Some(2.0);
+    app.viewer_state.window = crate::render::FileWindow::try_new(1.0, 2.0);
     app.active_tool = ToolKind::WindowLevel;
     app.colormap = NamedColorMap::Grayscale;
     app.loaded = Some(LoadedVolume {

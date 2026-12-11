@@ -12,7 +12,6 @@ use crate::tools::kind::ToolKind;
 #[cfg(any(windows, target_arch = "wasm32", feature = "eframe-shell"))]
 use crate::ui::{anatomical_label_for_axis, axis_for_plane_in_volume, AnatomicalPlane};
 use crate::ui::{image_point_to_voxel, intensity_at_voxel};
-use crate::viewer::{DEFAULT_WINDOW_CENTER, DEFAULT_WINDOW_WIDTH};
 use metis_ui_lang::{PathCapture, PathPush};
 
 // ── Pointer / interaction event handlers ───────────────────────────────────
@@ -47,19 +46,14 @@ impl SnapApp {
                 start: pos,
                 original_zoom: self.zoom,
             },
-            ToolKind::WindowLevel => ToolState::WindowLevelDrag {
-                start: pos,
-                original_center: f64::from(
-                    self.viewer_state
-                        .window_center
-                        .unwrap_or(DEFAULT_WINDOW_CENTER),
-                ),
-                original_width: f64::from(
-                    self.viewer_state
-                        .window_width
-                        .unwrap_or(DEFAULT_WINDOW_WIDTH),
-                ),
-            },
+            ToolKind::WindowLevel => {
+                let (center, width) = self.viewer_state.display_components();
+                ToolState::WindowLevelDrag {
+                    start: pos,
+                    original_center: f64::from(center),
+                    original_width: f64::from(width),
+                }
+            }
             ToolKind::RoiRect => ToolState::RoiDrag {
                 start: pos,
                 current: pos,

@@ -198,13 +198,10 @@ impl SnapApp {
                             }
                             ui.separator();
                             ui.label("Secondary W/L");
-                            let mut c = self
-                                .secondary_window_center
-                                .unwrap_or(DEFAULT_WINDOW_CENTER);
-                            let mut w = self
-                                .secondary_window_width
-                                .unwrap_or(DEFAULT_WINDOW_WIDTH)
-                                .max(1.0);
+                            let (mut c, mut w) = self
+                                .secondary_window
+                                .map(|window| (window.center, window.width.get()))
+                                .unwrap_or((DEFAULT_WINDOW_CENTER, DEFAULT_WINDOW_WIDTH));
                             let c_changed = ui
                                 .add(
                                     egui::DragValue::new(&mut c)
@@ -222,8 +219,8 @@ impl SnapApp {
                                 )
                                 .changed();
                             if c_changed || w_changed {
-                                self.secondary_window_center = Some(c);
-                                self.secondary_window_width = Some(w.max(1.0));
+                                self.secondary_window =
+                                    crate::render::FileWindow::try_new(c, w.max(1.0));
                                 self.bump_visual_revision();
                             }
                             ui.separator();

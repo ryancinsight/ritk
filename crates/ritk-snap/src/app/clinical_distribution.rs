@@ -271,8 +271,10 @@ pub(crate) fn summary_from_loaded_volume<'a>(
         spacing: volume.spacing,
         origin: volume.origin,
         direction: volume.direction,
-        window_center: viewer_state.window_center.map(f64::from),
-        window_width: viewer_state.window_width.map(f64::from),
+        window_center: viewer_state.window.map(|window| f64::from(window.center)),
+        window_width: viewer_state
+            .window
+            .map(|window| f64::from(window.width.get())),
         colormap_label: colormap.label(),
         active_tool_label: active_tool.label(),
         annotation_count,

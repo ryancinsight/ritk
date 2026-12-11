@@ -211,8 +211,7 @@ fn render_state_invalidation_clears_retained_cache_keys() {
 fn test_viewer_state_default() {
     let state = ViewerState::default();
     assert_eq!(state.slice_index, 0);
-    assert_eq!(state.window_center, None);
-    assert_eq!(state.window_width, None);
+    assert_eq!(state.window, None);
 }
 
 #[test]
