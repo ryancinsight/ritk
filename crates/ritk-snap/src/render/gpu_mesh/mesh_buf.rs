@@ -106,20 +106,8 @@ fn build_mesh_cpu(mesh: &VtkPolyData) -> (Vec<MeshVertex>, Vec<u32>) {
                 // Odd: swap first two vertices to maintain CCW winding.
                 (strip[i + 1], strip[i], strip[i + 2])
             };
-            let (a, b, c) = (a as usize, b as usize, c as usize);
-            if a < n_pts && b < n_pts && c < n_pts {
-                tris.push([
-                    strip[i],
-                    if i % 2 == 0 { strip[i + 1] } else { strip[i] },
-                    if i % 2 == 0 {
-                        strip[i + 2]
-                    } else {
-                        strip[i + 1]
-                    },
-                ]);
-                let _ = c; // suppress unused warning; validation done above
-                let _ = b;
-                let _ = a;
+            if (a as usize) < n_pts && (b as usize) < n_pts && (c as usize) < n_pts {
+                tris.push([a, b, c]);
             }
         }
     }
@@ -267,5 +255,27 @@ mod tests {
             "2 triangles × 3 indices = 6, got {}",
             idxs.len()
         );
+    }
+
+    /// Alternating strip winding must emit both nondegenerate triangles.
+    #[test]
+    fn mixed_polygon_and_strip_preserve_triangle_indices() {
+        use gaia::domain::topology::PackedRows;
+        let mesh = VtkPolyData {
+            points: vec![
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [1.0, 1.0, 0.0],
+            ],
+            polygons: PackedRows::from_rows(vec![[0, 1, 3, 2]]),
+            triangle_strips: PackedRows::from_rows(vec![[0, 1, 2, 3]]),
+            ..Default::default()
+        };
+        let (vertices, indices) = build_mesh_cpu(&mesh);
+        assert_eq!(indices, [0, 1, 3, 0, 3, 2, 0, 1, 2, 2, 1, 3]);
+        for vertex in vertices {
+            assert!((vertex.normal[2] - 1.0).abs() < 1e-6);
+        }
     }
 }
