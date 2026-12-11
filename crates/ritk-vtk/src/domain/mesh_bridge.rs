@@ -58,15 +58,19 @@ pub fn indexed_mesh_to_poly(mesh: &IndexedMesh) -> VtkPolyData {
         normals.push([n.x as f32, n.y as f32, n.z as f32]);
     }
 
-    let mut polygons: Vec<Vec<u32>> = Vec::with_capacity(nf);
+    let mut polygons = gaia::domain::topology::PackedRowsBuilder::try_with_capacity(
+        nf,
+        nf.checked_mul(3).expect("mesh connectivity fits usize"),
+    )
+    .expect("mesh allocation");
     for (_, face) in mesh.faces.iter_enumerated() {
         let [v0, v1, v2] = face.vertices;
-        polygons.push(vec![v0.raw(), v1.raw(), v2.raw()]);
+        polygons.push_row([v0.raw(), v1.raw(), v2.raw()]);
     }
 
     let mut poly = VtkPolyData {
         points,
-        polygons,
+        polygons: polygons.finish(),
         ..Default::default()
     };
     poly.point_data.insert(

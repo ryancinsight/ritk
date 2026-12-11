@@ -214,7 +214,7 @@ fn read_cell_section(
     tokens: &[&str],
     binary: bool,
     v51: bool,
-) -> Result<Vec<Vec<u32>>> {
+) -> Result<gaia::domain::topology::PackedRows<u32>> {
     if tokens.len() < 3 {
         bail!("cell section header malformed: {:?}", tokens);
     }

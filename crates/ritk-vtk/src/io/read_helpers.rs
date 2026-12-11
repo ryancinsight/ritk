@@ -63,27 +63,29 @@ pub(crate) fn read_line(reader: &mut dyn BufRead) -> Result<Option<String>> {
     }
 }
 
-/// Reconstruct a `Vec<Vec<u32>>` from a flat VTK i32 cell buffer.
-///
-/// Buffer layout: `[n0, i0_0, …, i0_{n0-1}, n1, i1_0, …]` where `n_k` is the
-/// vertex count of cell k.  Errors on truncated data or overrun.
-pub(crate) fn parse_cells_from_ints(raw: &[i32], n_cells: usize) -> Result<Vec<Vec<u32>>> {
-    let mut cells = Vec::with_capacity(n_cells);
-    let mut pos = 0;
-    for _ in 0..n_cells {
-        if pos >= raw.len() {
-            bail!("truncated cell data");
-        }
-        let count = raw[pos] as usize;
-        pos += 1;
-        if pos + count > raw.len() {
-            bail!("cell overruns data buffer");
-        }
-        let cell: Vec<u32> = raw[pos..pos + count].iter().map(|&i| i as u32).collect();
-        cells.push(cell);
-        pos += count;
+/// Decode the count-prefixed legacy cell layout into packed rows.
+pub(crate) fn parse_cells_from_ints(raw: &[i32], n_cells: usize) -> Result<gaia::domain::topology::PackedRows<u32>> {
+    if n_cells > raw.len() {
+        bail!("cell count exceeds cell data length");
     }
-    Ok(cells)
+    let mut cells = gaia::domain::topology::PackedRowsBuilder::try_with_capacity(n_cells, raw.len() - n_cells)?;
+    let mut pos = 0usize;
+    for _ in 0..n_cells {
+        let count = usize::try_from(*raw.get(pos).context("truncated cell data")?)
+            .context("negative cell size")?;
+        pos += 1;
+        let end = pos.checked_add(count).context("cell length overflow")?;
+        let ids = raw.get(pos..end).context("cell overruns data buffer")?;
+        cells.try_push_results(
+            ids.iter()
+                .map(|&id| u32::try_from(id).context("negative point index")),
+        )?;
+        pos = end;
+    }
+    if pos != raw.len() {
+        bail!("unused trailing cell connectivity");
+    }
+    Ok(cells.finish())
 }
 
 /// Read `count` big-endian binary numeric values from a reader.
@@ -229,63 +231,62 @@ pub(crate) fn legacy_major_version(line1: &str) -> u32 {
         .unwrap_or(0)
 }
 
-fn to_index(v: f64, what: &str) -> Result<usize> {
-    if v < 0.0 || v.fract() != 0.0 || !v.is_finite() || v > usize::MAX as f64 {
-        bail!("{what} value {v} is not a non-negative integer");
+/// Decode integer connectivity or offset arrays without binary64 widening.
+fn read_cell_indices<T>(
+    reader: &mut dyn BufRead,
+    binary: bool,
+    keyword: &str,
+    count: usize,
+) -> Result<Vec<T>>
+where
+    T: TryFrom<i64> + TryFrom<u64>,
+{
+    let line = read_line(reader)?.with_context(|| format!("EOF before {keyword}"))?;
+    let mut toks = line.split_whitespace();
+    if !toks.next().is_some_and(|k| k.eq_ignore_ascii_case(keyword)) {
+        bail!("expected '{keyword} <type>', got '{line}'");
     }
-    Ok(v as usize)
+    let ty = LegacyType::parse(toks.next().context("missing cell array type")?)?;
+    macro_rules! read_int {
+        ($t:ty, $wide:ty) => {{
+            let raw = if binary {
+                read_binary_be::<$t>(reader, count, keyword)?
+            } else {
+                read_ascii::<$t>(reader, count, keyword)?
+            };
+            raw.into_iter()
+                .map(|v| {
+                    T::try_from(<$wide>::from(v))
+                        .map_err(|_| anyhow::anyhow!("{keyword} index out of range: {v}"))
+                })
+                .collect()
+        }};
+    }
+    match ty {
+        LegacyType::I8 => read_int!(i8, i64),
+        LegacyType::U8 => read_int!(u8, u64),
+        LegacyType::I16 => read_int!(i16, i64),
+        LegacyType::U16 => read_int!(u16, u64),
+        LegacyType::I32 => read_int!(i32, i64),
+        LegacyType::U32 => read_int!(u32, u64),
+        LegacyType::I64 => read_int!(i64, i64),
+        LegacyType::U64 => read_int!(u64, u64),
+        LegacyType::Long { signed: true } if !binary => read_int!(i64, i64),
+        LegacyType::Long { signed: false } if !binary => read_int!(u64, u64),
+        _ => bail!("{keyword} requires fixed-width integer cell data"),
+    }
 }
 
-/// Read a VTK 5.1 cell section body: `OFFSETS <type>` with `n_offsets`
-/// values, then `CONNECTIVITY <type>` with `n_conn` values
-/// (`vtkDataWriter::WriteCells`). Cell `i` is
-/// `connectivity[offsets[i]..offsets[i+1]]`.
+/// VTK 5.1 includes the initial zero sentinel; adopt the decoded CSR buffers.
 pub(crate) fn read_cells_v51(
     reader: &mut dyn BufRead,
     binary: bool,
     n_offsets: usize,
     n_conn: usize,
-) -> Result<Vec<Vec<u32>>> {
-    let read_array =
-        |reader: &mut dyn BufRead, keyword: &str, count: usize| -> Result<Vec<usize>> {
-            let line = read_line(reader)?.with_context(|| format!("EOF before {keyword}"))?;
-            let toks: Vec<&str> = line.split_whitespace().collect();
-            if !toks
-                .first()
-                .is_some_and(|k| k.eq_ignore_ascii_case(keyword))
-            {
-                bail!("expected '{keyword} <type>' in VTK 5.1 cell section, got '{line}'");
-            }
-            let ty = LegacyType::parse_or_float(toks.get(1))?;
-            read_typed(reader, binary, ty, count, keyword)?
-                .into_iter()
-                .map(|v| to_index(v, keyword))
-                .collect()
-        };
-    let offsets = read_array(reader, "OFFSETS", n_offsets)?;
-    let conn = read_array(reader, "CONNECTIVITY", n_conn)?;
-    if offsets.first().copied().unwrap_or(0) != 0 {
-        bail!("VTK 5.1 OFFSETS must start at 0");
-    }
-    if offsets.last().copied().unwrap_or(0) != conn.len() {
-        bail!(
-            "VTK 5.1 final offset {:?} does not match CONNECTIVITY length {}",
-            offsets.last(),
-            conn.len()
-        );
-    }
-    offsets
-        .windows(2)
-        .map(|w| {
-            if w[1] < w[0] {
-                bail!("VTK 5.1 OFFSETS decrease ({} then {})", w[0], w[1]);
-            }
-            conn[w[0]..w[1]]
-                .iter()
-                .map(|&id| u32::try_from(id).context("point index exceeds u32"))
-                .collect()
-        })
-        .collect()
+) -> Result<gaia::domain::topology::PackedRows<u32>> {
+    let offsets = read_cell_indices::<usize>(reader, binary, "OFFSETS", n_offsets)?;
+    let conn = read_cell_indices::<u32>(reader, binary, "CONNECTIVITY", n_conn)?;
+    gaia::domain::topology::PackedRows::try_from_parts(offsets, conn).context("VTK 5.1 cell layout")
 }
 
 #[cfg(test)]

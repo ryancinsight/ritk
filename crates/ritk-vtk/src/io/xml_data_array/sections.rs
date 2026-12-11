@@ -76,48 +76,24 @@ impl XmlDocument<'_> {
         section: &str,
         label: &str,
         expected: Option<usize>,
-    ) -> Result<Vec<Vec<u32>>> {
+    ) -> Result<gaia::domain::topology::PackedRows<u32>> {
         let conn = named_data_array(section, "connectivity")?
             .ok_or_else(|| anyhow!("{label}: missing connectivity DataArray"))?;
         let offs = named_data_array(section, "offsets")?
             .ok_or_else(|| anyhow!("{label}: missing offsets DataArray"))?;
-        let connectivity = to_indices(&self.decode(&conn)?, "connectivity")?;
-        let offsets = to_indices(&self.decode(&offs)?, "offsets")?;
+        let connectivity = self.decode_indices::<u32>(&conn)?;
+        let mut offsets = self.decode_indices::<usize>(&offs)?;
         if let Some(n) = expected.filter(|&n| offsets.len() != n) {
             bail!(
                 "{label}: offsets count {} != declared cell count {n}",
                 offsets.len()
             );
         }
-        let mut cells = Vec::with_capacity(offsets.len());
-        let mut prev = 0usize;
-        for (i, &off) in offsets.iter().enumerate() {
-            if off < prev {
-                bail!("{label}: offset {off} at cell {i} is less than previous offset {prev}");
-            }
-            let ids = connectivity.get(prev..off).ok_or_else(|| {
-                anyhow!(
-                    "{label}: offset {off} exceeds connectivity length {}",
-                    connectivity.len()
-                )
-            })?;
-            cells.push(
-                ids.iter()
-                    .map(|&id| {
-                        u32::try_from(id)
-                            .with_context(|| format!("{label}: point index {id} exceeds u32"))
-                    })
-                    .collect::<Result<Vec<u32>>>()?,
-            );
-            prev = off;
-        }
-        if prev != connectivity.len() {
-            bail!(
-                "{label}: final offset {prev} does not consume connectivity length {}",
-                connectivity.len()
-            );
-        }
-        Ok(cells)
+        // XML omits the leading zero sentinel used by Gaia and legacy 5.1.
+        offsets.try_reserve(1)?;
+        offsets.insert(0, 0);
+        gaia::domain::topology::PackedRows::try_from_parts(offsets, connectivity)
+            .with_context(|| format!("{label} cell layout"))
     }
 }
 
@@ -138,17 +114,4 @@ pub(crate) fn attribute_from(name: &str, ncomp: usize, values: Vec<f32>) -> Attr
             num_components: n,
         },
     }
-}
-
-/// Convert decoded values to non-negative integer indices.
-pub(crate) fn to_indices(values: &[f64], field: &str) -> Result<Vec<usize>> {
-    values
-        .iter()
-        .map(|&v| {
-            if v < 0.0 || v.fract() != 0.0 || !v.is_finite() || v > usize::MAX as f64 {
-                bail!("{field} value {v} is not a non-negative integer");
-            }
-            Ok(v as usize)
-        })
-        .collect()
 }

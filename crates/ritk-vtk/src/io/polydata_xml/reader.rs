@@ -62,7 +62,7 @@ fn parse_cells(
     piece: &str,
     sname: &str,
     count_attr: &str,
-) -> Result<Vec<Vec<u32>>> {
+) -> Result<gaia::domain::topology::PackedRows<u32>> {
     let declared = attr_val(piece, count_attr)
         .map(|v| {
             v.trim()
@@ -72,7 +72,7 @@ fn parse_cells(
         .transpose()?;
     match find_section(doc.xml, sname) {
         Some(sec) => doc.decode_cells(&sec, sname, declared),
-        None if declared.unwrap_or(0) == 0 => Ok(Vec::new()),
+        None if declared.unwrap_or(0) == 0 => Ok(Default::default()),
         None => bail!("{count_attr} is non-zero but <{sname}> is missing"),
     }
 }
