@@ -208,7 +208,7 @@ fn accumulate_from(
             if neighbour == node || *weight <= 0.0 {
                 continue;
             }
-            let candidate = distance[node] + 1.0 / weight;
+            let candidate = distance[node] + matrix.weighting().path_cost(*weight);
             let known = distance[neighbour];
             // A node not yet reached is at infinite distance, and scaling a
             // relative tolerance by that gives infinity — which would make

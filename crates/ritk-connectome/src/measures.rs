@@ -2,8 +2,9 @@
 //!
 //! # The one convention everything here rests on
 //!
-//! A connectome edge weight is a measure of *connection strength*: a heavier
-//! edge means more streamlines, so the two regions are more closely linked.
+//! This combined report is for connection-strength weights. Physical
+//! MeanLength weights are path costs, not strengths, and cannot produce this
+//! report. Their separate typed report uses [`paths::mean_length_path_measures`].
 //! Every shortest-path measure needs the opposite — a *distance*, where a
 //! stronger link is a shorter step. The two are related by inversion,
 //!
@@ -58,7 +59,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::ConnectivityMatrix;
 
-/// Every graph measure this crate computes, over one connectome.
+/// Combined graph measures over a strength-weighted connectome.
+///
+/// Its path costs are in reciprocal-weight proxy units, not universally mm.
 ///
 /// Computed together rather than one at a time because they share the
 /// all-pairs shortest-path solution, which dominates the cost: deriving path

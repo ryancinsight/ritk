@@ -6524,6 +6524,7 @@ dependencies = [
 name = "ritk-connectome"
 version = "0.2.0"
 dependencies = [
+ "aequitas",
  "gaia-mesh",
  "leto",
  "rand 0.9.5",

@@ -102,7 +102,7 @@ pub struct RichClubLevel {
 /// nodes, since a club of one has no pairs and its coefficient is undefined
 /// rather than zero.
 #[must_use]
-pub fn rich_club(matrix: &ConnectivityMatrix) -> Vec<RichClubLevel> {
+pub(crate) fn rich_club(matrix: &ConnectivityMatrix) -> Vec<RichClubLevel> {
     let n = matrix.region_count();
     let degrees: Vec<usize> = (0..n).map(|i| matrix.degree_at(i)).collect();
     let Some(peak) = degrees.iter().copied().max() else {

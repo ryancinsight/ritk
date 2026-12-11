@@ -102,6 +102,7 @@ impl RandomisationReport {
 ///
 /// # Errors
 ///
+/// Rejects physical-cost MeanLength weighting.
 /// [`ConnectomeError::InvalidRandomisation`] when the ensemble size is zero —
 /// there is nothing to average — or when the swap count is zero, which would
 /// hand back the original graph as its own null model and a ratio of exactly
@@ -110,6 +111,7 @@ pub fn normalised_rich_club(
     matrix: &ConnectivityMatrix,
     config: RandomisationConfig,
 ) -> Result<(Vec<NormalisedRichClubLevel>, RandomisationReport), ConnectomeError> {
+    matrix.require_strength_weighting()?;
     if config.ensemble_size == 0 || config.swaps_per_edge == 0 {
         return Err(ConnectomeError::InvalidRandomisation {
             ensemble_size: config.ensemble_size,

@@ -2,11 +2,10 @@
 //!
 //! # Weight to distance
 //!
-//! A connectome weight is a strength, and a shortest-path algorithm needs a
-//! length. The conversion is `length = 1/weight`, applied here and nowhere else,
-//! so a strong connection becomes a short step. An absent edge has weight zero
-//! and therefore infinite length, which is the same statement as "there is no
-//! step".
+//! MeanLength weights are already distances in millimetres. Strength-based
+//! weights use `length = 1/weight` as a cost proxy, so a strong connection is a
+//! short step. Both path algorithms use the same weighting-owned conversion.
+//! A zero weight marks an absent edge.
 //!
 //! # Why Dijkstra rather than Floyd-Warshall
 //!
@@ -34,7 +33,11 @@
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
-use crate::ConnectivityMatrix;
+use aequitas::systems::si::quantities::{Length, ReciprocalLength};
+use aequitas::systems::si::units::{Millimeter, PerMeter};
+use aequitas::unit::LinearUnit;
+
+use crate::{ConnectivityMatrix, ConnectomeError, EdgeWeighting};
 
 /// A node awaiting expansion, ordered by ascending tentative distance.
 ///
@@ -67,7 +70,8 @@ impl PartialOrd for Frontier {
 
 /// Shortest-path distances from every node to every other, row-major `n × n`.
 ///
-/// The diagonal is zero and an unreachable pair is [`f64::INFINITY`].
+/// MeanLength uses millimetres; strength weightings use reciprocal-weight
+/// proxy units. The diagonal is zero and unreachable pairs are infinite.
 #[must_use]
 pub fn all_pairs_shortest_paths(matrix: &ConnectivityMatrix) -> Vec<f64> {
     let n = matrix.region_count();
@@ -111,8 +115,7 @@ fn dijkstra(matrix: &ConnectivityMatrix, source: usize, subset: Option<&[bool]>)
             if subset.is_some_and(|mask| !mask[neighbour]) {
                 continue;
             }
-            // Strength to distance: the single point of inversion.
-            let step = distance + 1.0 / weight;
+            let step = distance + matrix.weighting().path_cost(*weight);
             if step < distances[neighbour] {
                 distances[neighbour] = step;
                 heap.push(Frontier {
@@ -134,6 +137,40 @@ pub struct PathSummary {
     pub reachable_pair_fraction: f64,
     /// Mean reciprocal distance over ordered pairs, unreachable counted as zero.
     pub global_efficiency: f64,
+}
+
+/// Dimensioned path measures for a connectome of physical length costs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MeanLengthPathMeasures {
+    /// Mean length over reachable ordered region pairs.
+    pub characteristic_path_length: Option<Length>,
+    /// Fraction of ordered region pairs with a path.
+    pub reachable_pair_fraction: f64,
+    /// Mean reciprocal path length, with unreachable pairs contributing zero.
+    pub global_efficiency: ReciprocalLength,
+}
+
+/// Compute typed path length and efficiency from MeanLength edge costs.
+///
+/// # Errors
+///
+/// Returns [`ConnectomeError::NotMeanLength`] for strength-based weights.
+pub fn mean_length_path_measures(
+    matrix: &ConnectivityMatrix,
+) -> Result<MeanLengthPathMeasures, ConnectomeError> {
+    if matrix.weighting() != EdgeWeighting::MeanLength {
+        return Err(ConnectomeError::NotMeanLength);
+    }
+    let summary = summarise(&all_pairs_shortest_paths(matrix));
+    Ok(MeanLengthPathMeasures {
+        characteristic_path_length: summary
+            .characteristic_path_length
+            .map(Length::from_unit::<Millimeter>),
+        reachable_pair_fraction: summary.reachable_pair_fraction,
+        global_efficiency: ReciprocalLength::from_unit::<PerMeter>(
+            summary.global_efficiency / Millimeter::SCALE,
+        ),
+    })
 }
 
 /// Summarise an all-pairs distance matrix from [`all_pairs_shortest_paths`].
@@ -191,6 +228,8 @@ pub fn summarise(distances: &[f64]) -> PathSummary {
 }
 
 /// Local efficiency per node, in matrix-index order.
+/// MeanLength results are in inverse millimetres; for strengths the result is
+/// in the original weighting's units.
 ///
 /// For node `i`, the global efficiency of the subgraph induced on `i`'s
 /// neighbours with `i` itself removed. A node with fewer than two neighbours has
