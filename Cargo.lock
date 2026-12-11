@@ -7222,6 +7222,7 @@ dependencies = [
  "flate2",
  "gaia-mesh",
  "iris-viz 0.2.0",
+ "quick-xml",
  "ritk-core",
  "ritk-image",
  "ritk-spatial",
