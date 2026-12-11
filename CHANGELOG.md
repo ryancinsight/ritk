@@ -23,6 +23,8 @@
 
 ### Fixed
 
+- [patch] Open single-object multi-frame images (US and XA cine, multi-frame Secondary Capture, NM) at the Window Center/Width the object declares, and restore it on any acquired frame with Default file window (key 0) (#1361).
+
 - [patch] Keep all four anatomical edge labels on rotated single-row or single-column views.
 
 - [patch] Orient positioned DICOM reading panes consistently and apply manual rotation and flips to that display. The comparison cursor follows the selected patient plane in both panes.

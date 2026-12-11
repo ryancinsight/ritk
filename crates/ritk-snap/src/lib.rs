@@ -60,7 +60,7 @@ pub use launch::{
     toggle_web_cine, toggle_web_crosshair, web_canvas_listener_count, web_tool_count,
     web_tool_name, web_window_preset_count, web_window_preset_name,
 };
-pub use loaded_volume::LoadedVolume;
+pub use loaded_volume::{AcquiredPlanes, LoadedVolume};
 pub use viewer::ViewerState;
 
 #[cfg(test)]

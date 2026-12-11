@@ -67,7 +67,7 @@ fn to_loaded_volume(
         origin: reference.origin().to_array(),
         direction: reference.direction().to_row_major(),
         metadata: Some(metadata),
-        has_acquired_slice_index: false,
+        acquired_planes: ritk_snap::AcquiredPlanes::Unqualified,
         source: None,
         modality: None,
         patient_name: None,
