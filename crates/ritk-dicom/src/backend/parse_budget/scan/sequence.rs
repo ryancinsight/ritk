@@ -47,6 +47,14 @@ impl<Visit: FnMut(Event) -> Result<()>> Scanner<'_, Visit> {
         depth: u16,
         header: ElementHeader,
     ) -> Result<usize> {
+        if self.native_only {
+            if matches!(header.tag.group, 0x0000 | 0x0002) {
+                bail!("command or file meta element {} in bare dataset", header.tag);
+            }
+            if header.tag == PIXEL_DATA && header.length == UNDEFINED_LENGTH {
+                bail!("bare native dataset contains encapsulated Pixel Data");
+            }
+        }
         self.account_element(header)?;
         let value_start = cursor
             .checked_add(header.bytes)
