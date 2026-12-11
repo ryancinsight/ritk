@@ -125,6 +125,13 @@ impl<'a> BitReader<'a> {
         !self.invalid
     }
 
+    pub(super) fn valid_padding(&self) -> bool {
+        !self.invalid
+            && self.pos == self.data.len()
+            && self.bits <= 7
+            && self.buf & ((1 << self.bits) - 1) == 0
+    }
+
     /// Return remaining byte count (approximate; does not account for buffered bits).
     #[cfg(test)]
     pub(super) fn remaining_bytes(&self) -> usize {

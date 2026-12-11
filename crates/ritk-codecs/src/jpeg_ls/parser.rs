@@ -26,6 +26,7 @@ pub(crate) fn parse_jpeg_ls_headers<'a>(
             DNL => pos = parse_dnl(decoder, data, pos)?,
             DRI => pos = parse_dri(decoder, data, pos)?,
             LSE => pos = parse_lse(decoder, data, pos)?,
+            0xFFE8 => pos = parse_app8(decoder, data, pos)?,
             _ => pos = skip_variable_marker(data, pos)?,
         }
     }
@@ -35,6 +36,37 @@ pub(crate) fn parse_jpeg_ls_headers<'a>(
         bail!("JPEG-LS scan data is missing after SOS marker at offset {pos}");
     }
     Ok(&data[scan_start..])
+}
+
+/// Skip permitted marker segments between separate component scans.
+pub(super) fn next_rgb_marker<'a>(
+    decoder: &mut JpegLsDecoder,
+    mut data: &'a [u8],
+) -> Result<&'a [u8]> {
+    loop {
+        while data.starts_with(&[0xff, 0xff]) {
+            data = &data[1..];
+        }
+        let Some(&[hi, lo]) = data.first_chunk::<2>() else {
+            bail!("missing JPEG-LS RGB scan marker");
+        };
+        let length = match u16::from_be_bytes([hi, lo]) {
+            SOS | EOI => return Ok(data),
+            LSE => parse_lse(decoder, data, 0)?,
+            DRI => parse_dri(decoder, data, 0)?,
+            0xFFE8 => parse_app8(decoder, data, 0)?,
+            0xFFE0..=0xFFEF | 0xFFFE => skip_variable_marker(data, 0)?,
+            other => bail!("unsupported JPEG-LS RGB scan marker 0x{other:04X}"),
+        };
+        data = &data[length..];
+    }
+}
+
+fn parse_app8(decoder: &mut JpegLsDecoder, data: &[u8], pos: usize) -> Result<usize> {
+    let (_, end) = marker_segment_bounds(data, pos, "APP8")?;
+    let payload = &data[pos + 4..end];
+    decoder.color_transform |= payload.starts_with(b"mrfx") && payload.get(4) != Some(&0);
+    Ok(end)
 }
 
 fn parse_sof55(decoder: &mut JpegLsDecoder, data: &[u8], pos: usize) -> Result<usize> {
@@ -56,8 +88,9 @@ fn parse_sof55(decoder: &mut JpegLsDecoder, data: &[u8], pos: usize) -> Result<u
         );
     }
     decoder.components.clear();
-    for _ in 0..num_comp {
-        decoder.components.push(ComponentInfo {});
+    for fields in data[pos + 10..end].chunks_exact(3) {
+        decoder.components.push(ComponentInfo { id: fields[0] });
+        decoder.nonstandard_sampling |= fields[1] != 0x11 || fields[2] != 0;
     }
     Ok(end)
 }
@@ -104,7 +137,7 @@ fn parse_lse(decoder: &mut JpegLsDecoder, data: &[u8], pos: usize) -> Result<usi
     Ok(end)
 }
 
-fn parse_sos(decoder: &mut JpegLsDecoder, data: &[u8], pos: usize) -> Result<usize> {
+pub(super) fn parse_sos(decoder: &mut JpegLsDecoder, data: &[u8], pos: usize) -> Result<usize> {
     let marker_end = pos
         .checked_add(2)
         .ok_or_else(|| anyhow!("JPEG-LS SOS marker offset overflows"))?;
@@ -130,7 +163,9 @@ fn parse_sos(decoder: &mut JpegLsDecoder, data: &[u8], pos: usize) -> Result<usi
             "JPEG-LS SOS length {length} does not match {component_count} components; expected {expected_length}"
         );
     }
+    decoder.scan_ids.clear();
     for component in 0..component_count {
+        decoder.scan_ids.push(data[pos + 5 + component * 2]);
         let mapping_table_selector = data[pos + 6 + component * 2];
         if mapping_table_selector != 0 {
             bail!(

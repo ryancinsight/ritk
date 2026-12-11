@@ -33,6 +33,9 @@ where
         let fragment = object.encapsulated_frame(request.frame_index)?;
         let pixels = match codec {
             Codec::Jpeg => decode_jpeg_fragment(&fragment, request.layout)?,
+            Codec::JpegLs if syntax == &crate::TransferSyntaxKind::JpegLsLossless => {
+                ritk_codecs::jpeg_ls::decode_jpeg_ls_lossless_fragment(&fragment, request.layout)?
+            }
             Codec::JpegLs => decode_jpeg_ls_fragment(&fragment, request.layout)?,
             Codec::Jpeg2000(profile) => ritk_codecs::jpeg_2000::decode_jpeg2000_with_profile(
                 &fragment,

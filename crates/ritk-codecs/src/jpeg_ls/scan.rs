@@ -191,6 +191,10 @@ impl<'a> Scan<'a> {
         })
     }
 
+    pub(super) fn swap_run_index(&mut self, index: &mut usize) {
+        std::mem::swap(&mut self.ctx.run_index, index);
+    }
+
     /// Scalar scans and ILV=1 share the scalar path. ILV=2 enters run mode
     /// only if all three component neighborhoods are flat.
     pub(super) fn row<const N: usize>(
