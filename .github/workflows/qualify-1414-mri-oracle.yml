@@ -1,0 +1,29 @@
+name: Independent MRI oracle for RITK 1414 (temporary)
+
+on:
+  push:
+    branches: ['qualification/1414-mri-independent-oracle']
+
+permissions:
+  contents: read
+
+jobs:
+  oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - run: python -m pip install pydicom==3.0.1 numpy==2.2.6 Pillow==12.1.1
+      - name: Generate independent pixel references from the public MRI phantom
+        run: python scripts/qualify_1414_mri_oracle.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: independent-mri-oracle
+          path: oracle/
+          if-no-files-found: error
+          retention-days: 7
