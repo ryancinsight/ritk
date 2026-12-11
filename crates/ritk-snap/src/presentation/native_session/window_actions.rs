@@ -60,15 +60,17 @@ impl NativeViewerSession {
         match action {
             WindowAction::OpenMenu(_) => Ok(true),
             WindowAction::OpenStudy => {
-                self.report_catalog_result(self.open_study_from_dialog(), "Could not open study")
+                let opened = self.open_study_from_dialog();
+                self.report_catalog_result(opened, "Could not open study")
             }
             WindowAction::AddStudy => {
-                self.report_catalog_result(self.add_study_from_dialog(), "Could not add study")
+                let added = self.add_study_from_dialog();
+                self.report_catalog_result(added, "Could not add study")
             }
-            WindowAction::SetImageSort(mode) => self.report_catalog_result(
-                self.apply_image_sort(mode).map(|()| true),
-                "Could not sort images",
-            ),
+            WindowAction::SetImageSort(mode) => {
+                let sorted = self.apply_image_sort(mode).map(|()| true);
+                self.report_catalog_result(sorted, "Could not sort images")
+            }
             #[cfg(windows)]
             WindowAction::Anonymize(scope, level) => match self.anonymize_from_dialog(scope, level)
             {
