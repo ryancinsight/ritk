@@ -11,8 +11,8 @@ fn write_echo(root: &Path, name: &str, sop: &str, echo: &str, pixel: u8) -> std:
         (0x0008, 0x0060, "CS", "MR"),
         (0x0010, 0x0010, "PN", "Echo"),
         (0x0010, 0x0020, "LO", "P-echo"),
-        (0x0020, 0x000D, "UI", "2.25.1393.study"),
-        (0x0020, 0x000E, "UI", "2.25.1393.series"),
+        (0x0020, 0x000D, "UI", "2.25.1393.1"),
+        (0x0020, 0x000E, "UI", "2.25.1393.1.1"),
         (0x0020, 0x0011, "IS", "5"),
         (0x0020, 0x0013, "IS", echo),
         (0x0018, 0x0086, "IS", echo),
@@ -57,11 +57,11 @@ fn write_other(root: &Path) {
     let mut model = DicomObjectModel::new();
     for (group, element, vr, value) in [
         (0x0008, 0x0016, "UI", "1.2.840.10008.5.1.4.1.1.7"),
-        (0x0008, 0x0018, "UI", "2.25.1393.other.sop"),
+        (0x0008, 0x0018, "UI", "2.25.1393.2.1.1"),
         (0x0008, 0x0060, "CS", "CT"),
         (0x0010, 0x0020, "LO", "P-other"),
-        (0x0020, 0x000D, "UI", "2.25.1393.other.study"),
-        (0x0020, 0x000E, "UI", "2.25.1393.other.series"),
+        (0x0020, 0x000D, "UI", "2.25.1393.2"),
+        (0x0020, 0x000E, "UI", "2.25.1393.2.1"),
         (0x0020, 0x0032, "DS", "0\\0\\0"),
         (0x0020, 0x0037, "DS", "1\\0\\0\\0\\1\\0"),
         (0x0028, 0x0004, "CS", "MONOCHROME2"),
@@ -114,8 +114,8 @@ fn row_for(browser: &SeriesBrowser, name: &str) -> usize {
 #[test]
 fn adding_a_study_keeps_the_selected_echo_and_the_other_echo_still_loads() {
     let echoes = tempfile::tempdir().expect("echo study");
-    let echo1 = write_echo(echoes.path(), "echo1.dcm", "2.25.1393.sop.1", "1", 10);
-    let echo2 = write_echo(echoes.path(), "echo2.dcm", "2.25.1393.sop.2", "2", 200);
+    let echo1 = write_echo(echoes.path(), "echo1.dcm", "2.25.1393.1.1.1", "1", 10);
+    let echo2 = write_echo(echoes.path(), "echo2.dcm", "2.25.1393.1.1.2", "2", 200);
     let mut tree =
         crate::dicom::loader::scan_folder_for_series(echoes.path()).expect("split echoes");
     let browser = SeriesBrowser::from_tree(&tree, None).expect("echo catalog");
