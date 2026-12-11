@@ -353,8 +353,8 @@ fn bilinear_mask(
                 mask,
                 rows,
                 columns,
-                floor_to_i64(row_floor) + i64::from(row_step),
-                floor_to_i64(column_floor) + i64::from(column_step),
+                floor_coordinate(row_floor) + i64::from(row_step),
+                floor_coordinate(column_floor) + i64::from(column_step),
             )?
             else {
                 continue;
@@ -373,7 +373,7 @@ fn corner_weight(step: i32, fraction: f64) -> f64 {
     }
 }
 
-fn floor_to_i64(value: f64) -> i64 {
+fn floor_coordinate(value: f64) -> i64 {
     if value >= i64::MAX as f64 {
         i64::MAX
     } else if value <= i64::MIN as f64 {
