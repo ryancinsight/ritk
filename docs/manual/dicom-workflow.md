@@ -117,7 +117,9 @@ are valid. The viewer identifies reconstructed file metadata and restored
 missing preambles without changing the source. For a separate repaired copy or repairable invalid identities,
 use the repair action with no study open, select the source folder and an empty
 output folder, then open the copy. Missing identities and ambiguous encodings
-are reported rather than guessed.
+are reported rather than guessed. Existing correction history is preserved;
+signature-bearing sources are copied byte-for-byte and reported as not repaired
+or cryptographically verified.
 
 ## Compare series
 

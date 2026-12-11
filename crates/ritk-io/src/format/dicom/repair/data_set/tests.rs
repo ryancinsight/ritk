@@ -290,3 +290,44 @@ fn rejected_repair_depth_emits_no_provisional_locations_or_mutations() {
     assert_eq!(notifications, 0);
     assert_eq!(rendered(&object), before);
 }
+
+#[test]
+fn existing_original_attributes_are_not_repaired_as_live_metadata() -> TestResult {
+    use super::super::protection::ORIGINAL_ATTRIBUTES;
+    let mut prior = Dataset::new();
+    prior.put(text(STUDY_DATE, VR::DA, "1994.07.21"));
+    prior.put(text(STUDY_TIME, VR::TM, "10:20:30"));
+    let before = rendered(&prior);
+    let mut object = sequence(ORIGINAL_ATTRIBUTES, vec![prior]);
+    object.put(text(STUDY_DATE, VR::DA, "1994.07.22"));
+    let report = repair_values_with_report(&mut object)?;
+    assert_eq!(report.rewritten.dates, 1);
+    assert_eq!(report.rewritten.times, 0);
+    assert_eq!(report.unresolved, UnresolvedRepairCounts::default());
+    let history = object
+        .element(ORIGINAL_ATTRIBUTES)?
+        .items()
+        .ok_or("history missing")?;
+    assert_eq!(rendered(&history[0]), before);
+    assert_eq!(stored(&object, STUDY_DATE)?, ["19940722"]);
+    Ok(())
+}
+
+#[test]
+fn nested_signatures_protect_the_entire_dataset_before_mutation() -> TestResult {
+    for tag in [
+        DicomTag::new(0x4ffe, 0x0001),
+        DicomTag::new(0xfffa, 0xfffa),
+    ] {
+        let signed = sequence(tag, vec![Dataset::new()]);
+        let mut object = sequence(REFERENCED_SERIES, vec![signed]);
+        object.put(text(STUDY_DATE, VR::DA, "1994.07.22"));
+        let before = rendered(&object);
+        let mut emitted = 0;
+        let result = super::repair_values_with_locations(&mut object, |_| emitted += 1);
+        assert_eq!(result, Err(RepairError::SignatureProtected));
+        assert_eq!(emitted, 0);
+        assert_eq!(rendered(&object), before);
+    }
+    Ok(())
+}
