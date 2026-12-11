@@ -468,6 +468,16 @@ jobs:
           --manifest-path crates/ritk-python/Cargo.toml
           --out /tmp/ritk-wheel
 
+      - name: Build DICOM repair executable before timed Python tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked --release -p ritk-io --example repair_dicom_study
+          target="$(cargo metadata --locked --no-deps --format-version 1 | python -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')"
+          exe="$target/release/examples/repair_dicom_study"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then exe="$exe.exe"; fi
+          printf 'RITK_REPAIR_STUDY_BIN=%s\n' "$exe" >> "$GITHUB_ENV"
+
       - name: Smoke test wheel
         run: |
           pip install -r crates/ritk-python/requirements-test.txt

@@ -80,7 +80,8 @@ pub fn parse_dicom_time_of_day(text: &str) -> Option<DicomClockTime> {
     let minute_of_day = clock.hour * 60 + clock.minute.unwrap_or(0);
     let seconds = i64::from(minute_of_day) * 60 + i64::from(clock.second.unwrap_or(0));
     let micros = seconds * 1_000_000 + clock.micros;
-    let instant = Instant::new(Time::from_base(micros as f64 / 1_000_000.0)).ok()?;
+    let nominal = micros as f64 / 1_000_000.0 + clock.submicroseconds;
+    let instant = Instant::new(Time::from_base(nominal)).ok()?;
     Some(DicomClockTime {
         minute_of_day,
         instant,
@@ -242,6 +243,7 @@ mod tests {
             ("1234", 45_240.0),
             ("070907.0705 ", 25_747.070_5),
             (" 10:20:30.5 ", 37_230.5),
+            ("1:2:3.5", 3_723.5),
             ("102030.", 37_230.0),
             ("102030.1234560", 37_230.123_456),
             ("12.5", 43_200.5),
@@ -257,20 +259,23 @@ mod tests {
             );
         }
         for raw in [
-            "",
-            "24",
-            "1260",
-            "125961",
-            "12:3456",
-            "12::34",
-            "12.3.4",
-            "12:34:56.1234567",
-            "12\\34",
-            "1020x0",
-            "1é0",
+            "", "24", "1260", "125961", "12:3456", "12::34", "12.3.4", "12\\34", "1020x0", "1é0",
         ] {
             assert_eq!(parse_dicom_time_of_day(raw), None, "{raw}");
         }
+    }
+
+    #[test]
+    fn excess_fractional_precision_is_browsable_without_rewriting_it() {
+        let values = ["000000.1234567", "000000.1234568", "000000.123456"];
+        let records = values.map(|value| record(None, None, Some(value), None));
+        assert!(records
+            .iter()
+            .all(|record| record.acquisition_time.is_some()));
+        assert_eq!(
+            image_sort_permutation(&records, ImageSortMode::AcquisitionTime),
+            [2, 0, 1]
+        );
     }
 
     #[test]

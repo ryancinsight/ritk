@@ -14,5 +14,8 @@ mod data_set;
 mod study;
 mod value;
 
-pub use data_set::{repair_values, RepairError, RepairSummary};
+pub use data_set::{
+    repair_values, repair_values_with_report, RepairError, RepairSummary, RepairValueReport,
+    UnresolvedRepairCounts,
+};
 pub use study::{repair_dicom_study, StudyRepairError, StudyRepairReport};
