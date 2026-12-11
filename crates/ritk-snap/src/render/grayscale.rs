@@ -7,25 +7,28 @@
 
 use thiserror::Error;
 
-use crate::LoadedVolume;
+use crate::{AcquiredPlanes, LoadedVolume};
 use iris::color::{ColorMap, NamedColorMap, Normalized};
 use ritk_io::{DicomObjectModel, DicomReadMetadata, DicomSliceMetadata, DicomTag};
 
-/// Read the source instance's W/L on an acquired depth plane. A reformat,
-/// interpolation or unknown association has no qualified file preset.
+/// Read the source W/L on an acquired depth plane: the plane's own instance
+/// for a classic series, or the object's top-level window for every frame of
+/// a multi-frame object (PS3.3 C.11.2). A reformat, interpolation or unknown
+/// association has no qualified file preset.
 pub(crate) fn file_window_for_plane(
     volume: &LoadedVolume,
     axis: usize,
     index: usize,
 ) -> Option<(f32, f32)> {
-    if axis != 0 || !volume.has_acquired_slice_index || index >= volume.shape[0] {
+    if axis != 0 || index >= volume.shape[0] {
         return None;
     }
-    let metadata = volume.metadata.as_deref()?;
-    if metadata.slices.len() != volume.shape[0] {
-        return None;
-    }
-    let slice = metadata.slices.get(index)?;
+    let slices = &volume.metadata.as_deref()?.slices;
+    let slice = match volume.acquired_planes {
+        AcquiredPlanes::SourceInstances if slices.len() == volume.shape[0] => slices.get(index)?,
+        AcquiredPlanes::ObjectFrames if slices.len() == 1 => slices.first()?,
+        _ => return None,
+    };
     let center = slice.window_center.as_ref()?.dicom_value();
     let width = slice.window_width.as_ref()?.dicom_value();
     if !center.is_finite() || !width.is_finite() || width < 1.0 {
