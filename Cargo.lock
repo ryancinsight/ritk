@@ -6646,6 +6646,8 @@ dependencies = [
  "ritk-wgpu-compat",
  "serde",
  "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -7084,7 +7086,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-spatial"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "gaia-cartesian",
  "leto",

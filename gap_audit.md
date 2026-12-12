@@ -21,9 +21,9 @@ On macOS arm64, `cargo nextest run --locked -p ritk-snap --lib` passed 690 tests
 
 With the same locked Métis revision and release WebAssembly bundles, the [#1233 replay](scripts/browser_window.py) fails three times on `1e51baeb3`. The automatic MR window opens at 600/1200 and both authored widths jump from 0.875 to 100.875 on a 25-pixel drag. On `69c49b09e`, the middle plane opens at 0.5/0.5, all 15 Canvas2D samples match independent RGBA values, and the final widths are 0.625 and 1.09375. Each increases by exactly 25%.
 
-## Spatial validation [patch]
+## Spatial validation [major]
 
-The published ritk-spatial 0.6.0 accepted JSON `[0,-2,1]`. The identical consumer rejected it on `428975df1`. Checked construction, decoding and mutation cover 11 values on each of three axes, including both signed zeros and their adjacent representable values. A separate safe program on main produced `[1,0,∞]` via indexed assignment and mutable vector coercion. [#1170](https://github.com/ryancinsight/ritk/issues/1170) remains open pending [ADR 0070](docs/adr/0070-checked-voxel-spacing.md) approval and migration.
+The published ritk-spatial 0.6.0 accepted JSON `[0,-2,1]`. The identical consumer rejected it on `428975df1`. Checked construction, decoding and mutation cover 11 values on each of three axes, including both signed zeros and their adjacent representable values. On `5e47e2541`, both unchecked writes compiled and four stride regressions admitted overflow. Under [ADR 0070](docs/adr/0070-checked-voxel-spacing.md), the [#1170](https://github.com/ryancinsight/ritk/issues/1170) writes fail with E0596, the six stride cases pass and all 1,355 Spatial, Filter and Image IO tests pass. The patch-mode API comparison reports 223 passes and 30 skips but misses this trait removal. The 0.7.0 comparison skips all 253 checks. The compiler establishes the break. Hold coordinated publication.
 
 ## Incremental release baseline
 

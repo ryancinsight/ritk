@@ -76,6 +76,7 @@ jobs:
       semver-baseline-source: locked-registry
       # ritk-io 0.9.1 is released explicitly after the merged wheel passes the
       # retained skull CT matrix. Re-enroll ritk-io for a later automatic release.
+      # ADR 0070 holds ritk-spatial 0.7.0 for a coordinated downstream release.
       cohort-json: >-
         {
           "ritk-analyze": "0.5.1",
@@ -102,7 +103,6 @@ jobs:
           "ritk-png": "0.4.0",
           "ritk-registration": "0.57.0",
           "ritk-segmentation": "0.6.0",
-          "ritk-spatial": "0.6.0",
           "ritk-statistics": "0.7.0",
           "ritk-tensor-ops": "0.4.0",
           "ritk-tiff": "0.4.0",

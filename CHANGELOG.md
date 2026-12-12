@@ -8,6 +8,15 @@
 
 # CHANGELOG
 
+## ritk-spatial 0.7.0 (unreleased)
+
+### Breaking
+
+- [major] [ADR 0070](docs/adr/0070-checked-voxel-spacing.md) removes `Spacing<D>: DerefMut` for [#1170](https://github.com/ryancinsight/ritk/issues/1170).
+  Replace indexed assignment with `spacing.try_set(axis, next)?`. For batch changes, edit a `to_array()` copy and assign `Spacing::try_new(copy)?` on success.
+  Shared indexing remains. Deserialization rejects non-positive or non-finite steps.
+- [major] Downsampling, bin averaging and pyramids check the scaled step. Fallible paths report the offending axis. Infallible paths panic on overflow before returning an invalid image.
+
 ## AsterSlice 0.4.0 (private viewer, unreleased)
 
 ### Added
