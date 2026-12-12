@@ -295,32 +295,17 @@ impl SnapApp {
     }
 
     pub(crate) fn refresh_cached_histogram(&mut self) {
-        use crate::render::histogram::compute_histogram;
+        use crate::render::histogram::measured_histogram;
 
-        if let Some(vol) = &self.loaded {
-            let data: &[f32] = &vol.data;
-
-            // Single pass: compute exact (min, max) over all finite voxels.
-            let (mut mn, mut mx) = (f32::MAX, f32::MIN);
-            for &v in data {
-                if v.is_finite() {
-                    if v < mn {
-                        mn = v;
-                    }
-                    if v > mx {
-                        mx = v;
-                    }
-                }
+        self.cached_histogram = self.loaded.as_ref().and_then(|volume| {
+            let samples = volume.data.iter().copied();
+            if volume.padding.is_empty() {
+                return measured_histogram(samples, 256);
             }
-
-            // Guard against pathological all-NaN or empty data.
-            if mn < mx {
-                self.cached_histogram = Some(compute_histogram(data, mn, mx, 256));
-            } else {
-                self.cached_histogram = None;
-            }
-        } else {
-            self.cached_histogram = None;
-        }
+            let measured = samples.enumerate().filter_map(|(index, sample)| {
+                (volume.padding.is_padding(index) != Some(true)).then_some(sample)
+            });
+            measured_histogram(measured, 256)
+        });
     }
 }
