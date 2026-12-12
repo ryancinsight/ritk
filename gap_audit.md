@@ -208,6 +208,10 @@ so corrections need a separate compatibility decision.
 
 At `fc5f2c7c0` the first boundary hid the closest neighbour. In the [earlier connectivity patch](https://github.com/ryancinsight/ritk/pull/1489/commits/b7a916f99b730f700e04b9f49bd959b83be83a23) ten passes still left two 1,024-voxel regions below a 1,025-voxel minimum. Each pass now at least doubles the smallest unresolved region. A single region retains its membership and takes consecutive label zero, including when its input label is seven. The [public regressions](crates/ritk-segmentation/tests/slic_connectivity.rs) cover both sides of this boundary and repeat application. One candidate per component replaces sorting directed boundary pairs. A locked nextest run of ritk-segmentation on macOS arm64 passed all 499 tests without skips. The merge choices agree with that earlier patch on 10,000 deterministic fixtures of at most 240 voxels.
 
+## Sorted brush planes [patch]
+
+At `42ab1a2db` the [label brush](https://github.com/ryancinsight/ritk/issues/1462) painted plane 0 when Instance Number order displayed plane 2. For physical instances [2, 3, 1], the permutation [2, 0, 1] maps axial index 0 to 2. Applying it twice would give 1. The shared brush now maps once before indexing the canonical volume. Coronal and sagittal positions remain physical. The three-axis regression verifies the complete buffers after paint, erase, undo and redo. Other geometry consumers remain open.
+
 ## Segmentation patient grids [patch]
 
 At `fc5f2c7c0` the [#1480](https://github.com/ryancinsight/ritk/issues/1480) mask with IDs 2 and 7 loads with only label 1 in its table. The editor now retains supplied entries, adds every missing foreground ID and selects the minimum positive ID. A background-only mask with no foreground entries gets an editable label 1.

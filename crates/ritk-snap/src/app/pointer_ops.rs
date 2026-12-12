@@ -313,9 +313,10 @@ impl SnapApp {
     pub(crate) fn apply_label_at_pointer(&mut self, axis: usize, pos: Option<ImagePoint>) {
         let Some(point) = pos else { return };
         let Some(volume) = &self.loaded else { return };
-        let Some(voxel) =
-            image_point_to_voxel(volume.shape, axis, self.axis_slice_info(axis).0, point)
-        else {
+        // The label buffer stays in acquired order when the axial browser is sorted.
+        let plane =
+            crate::volume::physical_plane(&self.image_browse, axis, self.axis_slice_info(axis).0);
+        let Some(voxel) = image_point_to_voxel(volume.shape, axis, plane, point) else {
             return;
         };
         let result = match self.active_tool {

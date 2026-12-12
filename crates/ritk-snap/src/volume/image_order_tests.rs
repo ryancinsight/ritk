@@ -292,3 +292,45 @@ fn replacing_sorted_series_does_not_reuse_the_previous_physical_order() {
         assert_eq!(restored_center, Some(40.0));
     });
 }
+
+#[test]
+fn sorted_brush_writes_the_displayed_physical_plane() {
+    use crate::tools::{interaction::ImagePoint, kind::ToolKind};
+    let _trace = crate::tests::trace();
+    let mut app = tracing::info_span!("arrange").in_scope(|| {
+        let mut app = crate::app::SnapApp::default();
+        let volume = canonical_stack();
+        let order = image_browse_order(&volume, ImageSortMode::InstanceNumber)
+            .expect("one instance per plane");
+        app.load_volume(volume, String::new());
+        app.image_browse = order;
+        app.set_slice_for_axis(0, 0);
+        app.label_brush_radius = 0;
+        app
+    });
+    // Slice instances [2, 3, 1] put physical plane 2 first. A second
+    // application would select 1. The orthogonal views use row 0 directly.
+    for (axis, expected) in [(0, [0, 0, 1]), (1, [1, 0, 0]), (2, [1, 0, 0])] {
+        let act = tracing::info_span!("act", axis).entered();
+        let point = Some(ImagePoint::new(0.5, 0.5));
+        app.active_tool = ToolKind::LabelPaint;
+        app.apply_label_at_pointer(axis, point);
+        let painted = app
+            .label_editor
+            .as_ref()
+            .expect("paint creates a label editor")
+            .current_map()
+            .clone();
+        app.active_tool = ToolKind::LabelErase;
+        app.apply_label_at_pointer(axis, point);
+        drop(act);
+        let _assert = tracing::info_span!("assert", axis).entered();
+        assert_eq!(painted.as_slice(), expected);
+        let editor = app.label_editor.as_mut().expect("erase retains the editor");
+        assert_eq!(editor.current_map().as_slice(), [0; 3]);
+        assert!(editor.undo());
+        assert_eq!(editor.current_map().as_slice(), painted.as_slice());
+        assert!(editor.redo());
+        assert_eq!(editor.current_map().as_slice(), [0; 3]);
+    }
+}
