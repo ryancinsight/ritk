@@ -49,6 +49,13 @@
 - [patch] Place RT Dose overlays, DICOM RT Structure Set exports and SEG exports in patient space for axial volumes. Query PACS studies by Modalities in Study.
 - [patch] Keep premultiplied volume-rendering colours, scale 16-bit RGB to 8-bit display, apply SUV window presets in stored units, use pixel spacing for live angle previews, and make vertical histogram drags reversible.
 
+## RITK PNG 0.4.1 (unreleased)
+
+### Fixed
+
+- [patch] Preserve every RGB channel code when reading 16-bit PNGs individually or in naturally sorted series (#1219). Grayscale reading retains its existing 8-bit and 16-bit support. The writer still emits windowed 8-bit gray.
+- [patch] Update the workspace lock for serde, serde_core and serde_derive from yanked 1.0.229 to 1.0.230.
+
 ## RITK Codecs (unreleased)
 
 ### Added

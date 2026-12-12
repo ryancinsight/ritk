@@ -1,21 +1,9 @@
 //! PNG grayscale writing.
 //!
-//! # Contract
-//! Every entry point here round-trips through `ritk-png`'s own reader: a volume
-//! written by [`write_png_volume`] reads back through [`read_png_series`] with
-//! the same shape and the same sample values, because PNG stores 8-bit
-//! grayscale and the reader scales by exactly that.
-//!
-//! # Why values are normalised, not truncated
-//!
-//! PNG's grayscale format is 8-bit unsigned. An `Image<f32>` can hold any
-//! modality value, including negatives, so writing one requires choosing a
-//! stored range. This module uses the same min/max rule as the DICOM writers --
-//! map `[min, max]` onto `[0, 255]` -- and records nothing about it, because PNG
-//! has no rescale tags to record it in. That is lossy in a way the DICOM path is
-//! not, and it is stated here rather than hidden: a reader of a written PNG gets
-//! back the *ranks* and the shape, not the original scale. Callers who need the
-//! original values in the file's own units must pre-window the image.
+//! The writer maps the volume window to unsigned 8-bit display codes.
+//! Reading those PNGs preserves their shape and emitted codes. A source
+//! with 16-bit or floating-point samples can lose precision and scale
+//! because the output carries no modality rescale or inverse window.
 
 use anyhow::{bail, Context, Result};
 use coeus_core::{ComputeBackend, CpuAddressableStorage};
