@@ -23,8 +23,7 @@ fn tetrahedron() -> VtkPolyData {
             vec![0, 1, 3],
             vec![0, 2, 3],
             vec![1, 2, 3],
-        ]
-        .into(),
+        ],
         ..Default::default()
     }
 }

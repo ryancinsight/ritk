@@ -25,7 +25,7 @@ use std::collections::HashSet;
 
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
 use ritk_vtk::domain::filters::smooth::Adjacency;
-use ritk_vtk::domain::vtk_data_object::{CellArray, VtkPolyData};
+use ritk_vtk::domain::vtk_data_object::VtkPolyData;
 
 /// Quad grid mesh: `(cells + 1)²` vertices, `cells²` quad polygons.
 fn quad_grid(cells: usize) -> VtkPolyData {
@@ -40,11 +40,11 @@ fn quad_grid(cells: usize) -> VtkPolyData {
             ]);
         }
     }
-    let mut polygons = CellArray::with_capacity(cells * cells, 4 * cells * cells);
+    let mut polygons = Vec::with_capacity(cells * cells);
     for r in 0..cells {
         for c in 0..cells {
             let tl = r * rows + c;
-            polygons.push([
+            polygons.push(vec![
                 u32::try_from(tl).expect("benchmark point index fits u32"),
                 u32::try_from(tl + 1).expect("benchmark point index fits u32"),
                 u32::try_from(tl + rows + 1).expect("benchmark point index fits u32"),

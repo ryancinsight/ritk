@@ -16,7 +16,7 @@
 //! [POINT_DATA / CELL_DATA with attribute arrays]
 //! ```
 
-use crate::domain::vtk_data_object::{AttributeArray, CellArray, VtkPolyData};
+use crate::domain::vtk_data_object::{AttributeArray, VtkPolyData};
 use anyhow::{Context, Result};
 use std::io::{BufWriter, Write};
 use std::path::Path;
@@ -72,19 +72,18 @@ pub(crate) fn write_polydata(w: &mut dyn Write, poly: &VtkPolyData) -> Result<()
     Ok(())
 }
 
-fn write_cell_section(w: &mut dyn Write, keyword: &str, cells: &CellArray) -> Result<()> {
+fn write_cell_section(w: &mut dyn Write, keyword: &str, cells: &[Vec<u32>]) -> Result<()> {
     if cells.is_empty() {
         return Ok(());
     }
-    // total_size = connectivity length + one leading count per cell.
-    let total_size = cells.connectivity().len() + cells.len();
+    // total_size = sum of (cell.len() + 1) for each cell (the +1 is the leading count integer)
+    let total_size: usize = cells.iter().map(|c| c.len() + 1).sum();
     writeln!(w, "{} {} {}", keyword, cells.len(), total_size)?;
     for cell in cells {
-        write!(w, "{}", cell.len())?;
-        for i in cell {
-            write!(w, " {i}")?;
-        }
-        writeln!(w)?;
+        let parts: Vec<String> = std::iter::once(cell.len().to_string())
+            .chain(cell.iter().map(|i| i.to_string()))
+            .collect();
+        writeln!(w, "{}", parts.join(" "))?;
     }
     Ok(())
 }
