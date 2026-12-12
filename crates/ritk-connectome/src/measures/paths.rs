@@ -2,11 +2,10 @@
 //!
 //! # Weight to distance
 //!
-//! A connectome weight is a strength, and a shortest-path algorithm needs a
-//! length. The conversion is `length = 1/weight`, applied here and nowhere else,
-//! so a strong connection becomes a short step. An absent edge has weight zero
-//! and therefore infinite length, which is the same statement as "there is no
-//! step".
+//! MeanLength weights are already distances in millimetres. Strength-based
+//! weights use `length = 1/weight` as a cost proxy, so a strong connection is a
+//! short step. Both path algorithms use the same weighting-owned conversion.
+//! A zero weight marks an absent edge.
 //!
 //! # Why Dijkstra rather than Floyd-Warshall
 //!
@@ -34,7 +33,12 @@
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
-use crate::ConnectivityMatrix;
+use aequitas::systems::si::quantities::{Length, ReciprocalLength};
+use aequitas::systems::si::units::{Meter, Millimeter, PerMeter};
+use aequitas::unit::LinearUnit;
+use eunomia::FloatElement;
+
+use crate::{ConnectivityMatrix, ConnectomeError, EdgeWeighting};
 
 /// A node awaiting expansion, ordered by ascending tentative distance.
 ///
@@ -67,16 +71,27 @@ impl PartialOrd for Frontier {
 
 /// Shortest-path distances from every node to every other, row-major `n × n`.
 ///
-/// The diagonal is zero and an unreachable pair is [`f64::INFINITY`].
-#[must_use]
-pub fn all_pairs_shortest_paths(matrix: &ConnectivityMatrix) -> Vec<f64> {
+/// MeanLength uses millimetres; strength weightings use reciprocal-weight
+/// proxy units. The diagonal is zero and unreachable paths use infinity.
+///
+/// # Errors
+///
+/// Returns [`ConnectomeError::PhysicalPathRange`] if a MeanLength path cannot
+/// be represented in millimetres. Use [`mean_length_path_measures`] for SI values.
+pub fn all_pairs_shortest_paths(matrix: &ConnectivityMatrix) -> Result<Vec<f64>, ConnectomeError> {
     let n = matrix.region_count();
     let mut distances = vec![f64::INFINITY; n * n];
+    let scale = checked_cost_scale(matrix)?;
     for source in 0..n {
-        let row = dijkstra(matrix, source, None);
-        distances[source * n..(source + 1) * n].copy_from_slice(&row);
+        let row = dijkstra(matrix, source, None, scale);
+        for (out, distance) in distances[source * n..(source + 1) * n].iter_mut().zip(row) {
+            *out = distance / scale;
+            if distance.is_finite() && !out.is_finite() {
+                return Err(ConnectomeError::PhysicalPathRange);
+            }
+        }
     }
-    distances
+    Ok(distances)
 }
 
 /// Shortest-path distances from `source`, optionally restricted to `subset`.
@@ -84,7 +99,12 @@ pub fn all_pairs_shortest_paths(matrix: &ConnectivityMatrix) -> Vec<f64> {
 /// `subset` is a membership mask over the node indices; when supplied, only
 /// nodes it admits may be visited. That is what lets the local-efficiency
 /// computation run on a neighbourhood without materialising a subgraph.
-fn dijkstra(matrix: &ConnectivityMatrix, source: usize, subset: Option<&[bool]>) -> Vec<f64> {
+fn dijkstra(
+    matrix: &ConnectivityMatrix,
+    source: usize,
+    subset: Option<&[bool]>,
+    cost_scale: f64,
+) -> Vec<f64> {
     let n = matrix.region_count();
     let mut distances = vec![f64::INFINITY; n];
     if subset.is_some_and(|mask| !mask[source]) {
@@ -111,8 +131,7 @@ fn dijkstra(matrix: &ConnectivityMatrix, source: usize, subset: Option<&[bool]>)
             if subset.is_some_and(|mask| !mask[neighbour]) {
                 continue;
             }
-            // Strength to distance: the single point of inversion.
-            let step = distance + 1.0 / weight;
+            let step = distance + matrix.weighting().path_cost(*weight) * cost_scale;
             if step < distances[neighbour] {
                 distances[neighbour] = step;
                 heap.push(Frontier {
@@ -136,6 +155,109 @@ pub struct PathSummary {
     pub global_efficiency: f64,
 }
 
+/// Dimensioned path measures for a connectome of physical length costs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MeanLengthPathMeasures {
+    /// Mean length over reachable ordered region pairs.
+    pub characteristic_path_length: Option<Length>,
+    /// Fraction of ordered region pairs with a path.
+    pub reachable_pair_fraction: f64,
+    /// Mean reciprocal path length, with unreachable pairs contributing zero.
+    pub global_efficiency: ReciprocalLength,
+}
+
+/// Compute typed path length and efficiency from MeanLength edge costs.
+///
+/// Traversal stores one row, and changes the internal length scale by an exact
+/// power of two only when a simple path could otherwise overflow in millimetres.
+///
+/// # Errors
+///
+/// Returns [`ConnectomeError::NotMeanLength`] for strength-based weights or
+/// [`ConnectomeError::PhysicalPathRange`] when an extreme range of positive
+/// costs cannot be scaled exactly or the reported SI values cannot be represented.
+pub fn mean_length_path_measures(
+    matrix: &ConnectivityMatrix,
+) -> Result<MeanLengthPathMeasures, ConnectomeError> {
+    if matrix.weighting() != EdgeWeighting::MeanLength {
+        return Err(ConnectomeError::NotMeanLength);
+    }
+    let n = matrix.region_count();
+    let pairs = n.saturating_sub(1) * n;
+    let (scale, smallest) = physical_cost_scale(matrix)?;
+    if pairs == 0 || smallest.is_infinite() {
+        return Ok(MeanLengthPathMeasures {
+            characteristic_path_length: None,
+            reachable_pair_fraction: 0.0,
+            global_efficiency: ReciprocalLength::from_unit::<PerMeter>(0.0),
+        });
+    }
+    let mut stats = DistanceStatistics::default();
+    for i in 0..n {
+        let row = dijkstra(matrix, i, None, scale);
+        for (j, d) in row.into_iter().enumerate() {
+            if i != j && d.is_finite() {
+                stats.record(d);
+            }
+        }
+    }
+    let pair_count = count_value(pairs);
+    let metres_per_scaled_unit = Millimeter::SCALE / scale;
+    let mean_metres = stats.mean * metres_per_scaled_unit;
+    let efficiency_per_metre = stats.inverse.value(pairs, metres_per_scaled_unit.recip());
+    if !mean_metres.is_finite()
+        || mean_metres == 0.0
+        || !efficiency_per_metre.is_finite()
+        || efficiency_per_metre == 0.0
+    {
+        return Err(ConnectomeError::PhysicalPathRange);
+    }
+    Ok(MeanLengthPathMeasures {
+        characteristic_path_length: Some(Length::from_unit::<Meter>(mean_metres)),
+        reachable_pair_fraction: count_value(stats.count) / pair_count,
+        global_efficiency: ReciprocalLength::from_unit::<PerMeter>(efficiency_per_metre),
+    })
+}
+
+pub(super) fn checked_cost_scale(matrix: &ConnectivityMatrix) -> Result<f64, ConnectomeError> {
+    if matrix.weighting().is_strength() {
+        Ok(1.0)
+    } else {
+        physical_cost_scale(matrix).map(|(scale, _)| scale)
+    }
+}
+
+fn physical_cost_scale(matrix: &ConnectivityMatrix) -> Result<(f64, f64), ConnectomeError> {
+    let n = matrix.region_count();
+    let mut minimum = f64::INFINITY;
+    let mut maximum: f64 = 0.0;
+    for i in 0..n {
+        for (j, &weight) in matrix.row(i).iter().enumerate() {
+            if i != j && weight > 0.0 {
+                minimum = minimum.min(weight);
+                maximum = maximum.max(weight);
+            }
+        }
+    }
+    // Keep a spare exponent so the last relaxation also fits: a path with
+    // n-1 edges may be extended with one more edge before being discarded.
+    let span = count_value(n.next_power_of_two()) * 2.0;
+    let scale = if maximum > f64::MAX / span {
+        span.recip()
+    } else {
+        1.0
+    };
+    let smallest = minimum * scale;
+    if scale != 1.0 && !smallest.is_normal() {
+        return Err(ConnectomeError::PhysicalPathRange);
+    }
+    Ok((scale, smallest))
+}
+
+fn count_value(count: usize) -> f64 {
+    f64::from_count(count)
+}
+
 /// Summarise an all-pairs distance matrix from [`all_pairs_shortest_paths`].
 #[must_use]
 pub fn summarise(distances: &[f64]) -> PathSummary {
@@ -155,50 +277,88 @@ pub fn summarise(distances: &[f64]) -> PathSummary {
         };
     }
 
-    let mut reachable = 0_usize;
-    let mut distance_total = 0.0;
-    let mut reciprocal_total = 0.0;
+    let mut stats = DistanceStatistics::default();
     for i in 0..n {
         for j in 0..n {
-            if i == j {
-                continue;
-            }
-            let distance = distances[i * n + j];
-            if distance.is_finite() {
-                reachable += 1;
-                distance_total += distance;
-                reciprocal_total += 1.0 / distance;
+            if i != j {
+                let distance = distances[i * n + j];
+                if distance.is_finite() {
+                    stats.record(distance);
+                }
             }
         }
     }
-
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "pair counts stay far below f64's exact-integer range"
-    )]
-    let pair_count = pairs as f64;
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "pair counts stay far below f64's exact-integer range"
-    )]
-    let reachable_count = reachable as f64;
-
     PathSummary {
-        characteristic_path_length: (reachable > 0).then(|| distance_total / reachable_count),
-        reachable_pair_fraction: reachable_count / pair_count,
-        global_efficiency: reciprocal_total / pair_count,
+        characteristic_path_length: (stats.count > 0).then_some(stats.mean),
+        reachable_pair_fraction: count_value(stats.count) / count_value(pairs),
+        global_efficiency: stats.inverse.value(pairs, 1.0),
+    }
+}
+
+#[derive(Default)]
+struct DistanceStatistics {
+    count: usize,
+    mean: f64,
+    inverse: ReciprocalAverage,
+}
+
+impl DistanceStatistics {
+    fn record(&mut self, distance: f64) {
+        self.count += 1;
+        // A difference of nonnegative distances cannot overflow even when
+        // their sum would exceed the largest finite f64.
+        self.mean += (distance - self.mean) / count_value(self.count);
+        self.inverse.record(distance);
+    }
+}
+
+struct ReciprocalAverage {
+    shortest: f64,
+    sum: f64,
+}
+
+impl Default for ReciprocalAverage {
+    fn default() -> Self {
+        Self {
+            shortest: f64::INFINITY,
+            sum: 0.0,
+        }
+    }
+}
+
+impl ReciprocalAverage {
+    fn record(&mut self, distance: f64) {
+        // Sum ratios bounded by 1, not the individual reciprocals. Renormalise
+        // the current sum if a new shortest path changes the scale.
+        if distance < self.shortest {
+            self.sum = self.sum * (distance / self.shortest) + 1.0;
+            self.shortest = distance;
+        } else {
+            self.sum += self.shortest / distance;
+        }
+    }
+
+    fn value(&self, pairs: usize, inverse_unit_scale: f64) -> f64 {
+        ((self.sum / count_value(pairs)) * inverse_unit_scale) / self.shortest
     }
 }
 
 /// Local efficiency per node, in matrix-index order.
+/// MeanLength results are in inverse millimetres; for strengths the result is
+/// in the original weighting's units.
 ///
 /// For node `i`, the global efficiency of the subgraph induced on `i`'s
 /// neighbours with `i` itself removed. A node with fewer than two neighbours has
 /// no pairs in its neighbourhood and therefore an efficiency of zero, which is
 /// the limiting value rather than a missing one.
-#[must_use]
-pub fn local_efficiency(matrix: &ConnectivityMatrix) -> Box<[f64]> {
+///
+/// # Errors
+///
+/// Returns [`ConnectomeError::PhysicalPathRange`] if MeanLength costs or the
+/// nonzero efficiency cannot be represented in the working or output scale.
+pub fn local_efficiency(matrix: &ConnectivityMatrix) -> Result<Box<[f64]>, ConnectomeError> {
     let n = matrix.region_count();
+    let scale = checked_cost_scale(matrix)?;
     (0..n)
         .map(|node| {
             let mut mask = vec![false; n];
@@ -210,31 +370,34 @@ pub fn local_efficiency(matrix: &ConnectivityMatrix) -> Box<[f64]> {
                 }
             }
             if neighbours.len() < 2 {
-                return 0.0;
+                return Ok(0.0);
             }
             // The node itself is excluded from its own neighbourhood, so paths
             // between its neighbours must route around it. Including it would
             // make every neighbourhood trivially efficient — the node connects
             // to all of them by definition.
-            let mut reciprocal_total = 0.0;
+            let mut inverse = ReciprocalAverage::default();
             for source in &neighbours {
-                let distances = dijkstra(matrix, *source, Some(&mask));
+                let distances = dijkstra(matrix, *source, Some(&mask), scale);
                 for target in &neighbours {
                     if source == target {
                         continue;
                     }
                     let distance = distances[*target];
                     if distance.is_finite() {
-                        reciprocal_total += 1.0 / distance;
+                        inverse.record(distance);
                     }
                 }
             }
-            #[expect(
-                clippy::cast_precision_loss,
-                reason = "neighbour counts stay far below f64's exact-integer range"
-            )]
-            let pairs = (neighbours.len() * (neighbours.len() - 1)) as f64;
-            reciprocal_total / pairs
+            let pairs = neighbours.len() * (neighbours.len() - 1);
+            let value = inverse.value(pairs, scale);
+            if matrix.weighting() == EdgeWeighting::MeanLength
+                && inverse.sum > 0.0
+                && (!value.is_finite() || value == 0.0)
+            {
+                return Err(ConnectomeError::PhysicalPathRange);
+            }
+            Ok(value)
         })
         .collect()
 }

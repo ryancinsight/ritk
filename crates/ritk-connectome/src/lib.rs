@@ -93,6 +93,15 @@ pub enum ConnectomeError {
         /// Requested swaps per edge.
         swaps_per_edge: usize,
     },
+    /// Strength measures are undefined for physical length costs.
+    #[error("MeanLength weights are physical path lengths, not strengths; graph strength measures require a strength weighting")]
+    MeanLengthIsNotStrength,
+    /// Physical path metrics require length costs, not strength proxies.
+    #[error("physical path measures require MeanLength weighting")]
+    NotMeanLength,
+    /// A physical distance or efficiency cannot be represented without losing its value.
+    #[error("MeanLength path measures exceed the representable numeric range")]
+    PhysicalPathRange,
     /// A decoded matrix violates a storage invariant.
     #[error("malformed connectome over {regions} regions: {reason}")]
     MalformedMatrix {
@@ -359,15 +368,19 @@ impl ConnectivityMatrix {
     }
 
     /// Sum of the weights incident on a region, excluding its self-connection.
+    /// Returns `None` for unknown labels or physical length costs.
     #[must_use]
     pub fn strength(&self, label: u32) -> Option<f64> {
+        if !self.weighting.is_strength() {
+            return None;
+        }
         self.index_of(label).map(|i| self.strength_at(i))
     }
 
     /// Sum of the weights incident on a region index, excluding its
     /// self-connection.
     #[must_use]
-    pub fn strength_at(&self, i: usize) -> f64 {
+    pub(crate) fn strength_at(&self, i: usize) -> f64 {
         self.row(i)
             .iter()
             .enumerate()
@@ -393,10 +406,26 @@ impl ConnectivityMatrix {
         ratio
     }
 
-    /// Every graph measure this crate computes — see [`measures`].
-    #[must_use]
-    pub fn measures(&self) -> GraphMeasures {
+    /// Compute the complete graph report for a strength-weighted connectome.
+    ///
+    /// Path lengths in this report are reciprocal-weight proxies, not
+    /// necessarily physical distances.
+    ///
+    /// # Errors
+    ///
+    /// Physical lengths are not strengths. Use
+    /// [`measures::paths::mean_length_path_measures`] on a MeanLength graph.
+    pub fn measures(&self) -> Result<GraphMeasures, ConnectomeError> {
+        self.require_strength_weighting()?;
         measures::compute(self)
+    }
+
+    pub(crate) fn require_strength_weighting(&self) -> Result<(), ConnectomeError> {
+        if self.weighting.is_strength() {
+            Ok(())
+        } else {
+            Err(ConnectomeError::MeanLengthIsNotStrength)
+        }
     }
 
     /// Serialise to a JSON string.
