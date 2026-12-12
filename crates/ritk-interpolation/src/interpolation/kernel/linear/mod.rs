@@ -5,7 +5,7 @@
 //! performs the interpolation in CPU loops, and returns a Coeus tensor.
 
 use super::BoundsPolicy;
-use crate::interpolation::shared::{in_zero_pad_window, OutOfBoundsMode};
+use crate::interpolation::shared::{in_zero_pad_window, zero_extent_output, OutOfBoundsMode};
 use coeus_core::{Backend, CpuAddressableStorage};
 use coeus_tensor::Tensor;
 use ritk_core::interpolation::Interpolator;
@@ -70,6 +70,9 @@ where
         let n_points = idx_shape[0];
         let idx_rank = idx_shape[1];
         assert_eq!(idx_rank, rank, "indices rank must match data rank");
+        if let Some(background) = zero_extent_output(&shape, n_points) {
+            return background;
+        }
 
         let data_contig = data
             .to_contiguous()

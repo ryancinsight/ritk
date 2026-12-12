@@ -34,6 +34,7 @@
 //! - Lanczos, C. (1956). *Applied Analysis*. Prentice-Hall.
 //! - Turkowski, K. (1990). Filters for common resampling tasks. *Graphics Gems I*, 147-165.
 
+use crate::interpolation::shared::zero_extent_output;
 use coeus_core::{Backend, CpuAddressableStorage};
 use coeus_tensor::Tensor;
 use ritk_core::interpolation::Interpolator;
@@ -241,6 +242,9 @@ where
         let n_points = idx_shape[0];
         let idx_rank = idx_shape[1];
         assert_eq!(idx_rank, rank, "indices rank must match data rank");
+        if let Some(background) = zero_extent_output(&shape, n_points) {
+            return background;
+        }
 
         let data_contig = data
             .to_contiguous()
