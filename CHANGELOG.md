@@ -21,6 +21,8 @@
 
 ### Breaking
 
+- [major] `VtkPolyData` vertices, lines, polygons and triangle strips, and `VtkUnstructuredGrid` cells, are Gaia `PackedRows<u32>` (flat offsets plus values, VTK 9's `vtkCellArray` layout) instead of `Vec<Vec<u32>>`, for [#1358](https://github.com/ryancinsight/ritk/issues/1358).
+  Indexing and `for cell in &cells` still yield `&[u32]`. Build fields with `PackedRows::from_rows(...)`, `PackedRows::try_from_parts(...)` or `PackedRowsBuilder`.
 - [major] `Block::Leaf` boxes its dataset. Build leaves with `Block::leaf(data)`.
 
 ### Changed

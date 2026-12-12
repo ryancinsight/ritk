@@ -2660,9 +2660,9 @@ dependencies = [
 
 [[package]]
 name = "gaia-mesh"
-version = "0.8.0"
+version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f90569e1d74dd84b8855473952e7015f0cb84957a9eeb90c46ce92f637a152fb"
+checksum = "d51ce03b6258e509453c730b3baf0db61ca875cad585aade4f340c0d08279179"
 dependencies = [
  "aequitas",
  "consus-zip",
@@ -2674,7 +2674,7 @@ dependencies = [
  "mnemosyne-memory 0.10.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "moirai-runtime",
  "num-bigint 0.5.1",
- "rand 0.8.8",
+ "rand 0.10.3",
  "serde",
  "serde_json",
  "slotmap",
