@@ -79,7 +79,7 @@ pub fn label_map_to_dicom_seg(
             .table
             .get_label(label_id)
             .map(|e| e.name.clone())
-            .unwrap_or_else(|| format!("Label {}", label_id));
+            .unwrap_or_else(|| ritk_annotation::default_label_name(label_id));
 
         segments.push(DicomSegmentInfo {
             segment_number,
@@ -227,7 +227,7 @@ pub fn dicom_seg_to_label_map(seg: &DicomSegmentation) -> Result<ritk_annotation
                 s.segment_number
             );
         }
-        let color = segment_color(label_id);
+        let color = ritk_annotation::default_label_color(label_id);
         table
             .add_label(label_id, s.segment_label.clone(), color)
             .map_err(|e| {
@@ -382,16 +382,4 @@ pub fn dicom_seg_to_label_map(seg: &DicomSegmentation) -> Result<ritk_annotation
 
     ritk_annotation::LabelMap::from_data([nz, seg.rows, seg.cols], data, table)
         .map_err(|e| anyhow::anyhow!("failed to build LabelMap from DICOM-SEG: {e}"))
-}
-
-/// Deterministic overlay color for a stored segment ID without a supplied color.
-///
-/// The same ID keeps its color across file formats and table insertion orders.
-/// The palette can repeat, so the ID alone identifies the segment.
-pub fn segment_color(label_id: LabelId) -> ritk_annotation::RgbaBytes {
-    let seed = u32::from(label_id).wrapping_mul(0x9E37_79B9);
-    let r = 40 + ((seed & 0x7F) as u8);
-    let g = 40 + (((seed >> 8) & 0x7F) as u8);
-    let b = 40 + (((seed >> 16) & 0x7F) as u8);
-    ritk_annotation::RgbaBytes::new(r, g, b, 180)
 }

@@ -279,9 +279,9 @@ fn from_label_map_empty_table_uses_default_label_id() {
     }
 }
 
-/// from_label_map preserves undo history: initial state is depth 0.
+/// The initial map counts once and cannot be undone.
 #[test]
-fn from_label_map_starts_with_zero_history_depth() {
+fn from_label_map_starts_with_one_initial_state() {
     use ritk_annotation::{LabelMap, LabelTable};
 
     let mut table = LabelTable::new();
@@ -298,4 +298,75 @@ fn from_label_map_starts_with_zero_history_depth() {
     );
     assert!(!editor.can_undo());
     assert!(!editor.can_redo());
+}
+
+#[test]
+fn sparse_history_keeps_one_volume_for_a_thousand_independent_dabs() {
+    let _trace = crate::tests::trace();
+    let mut editor = tracing::info_span!("arrange").in_scope(|| LabelEditor::new([256; 3]));
+    let storage = editor.current_map().as_slice().as_ptr();
+    let act = tracing::info_span!("act").entered();
+    for i in 0..1000 {
+        let voxel = [i / 100, i / 10 % 10, i % 10];
+        assert_eq!(editor.paint_voxel(voxel).expect("in bounds"), 1);
+        assert_eq!(editor.current_map().as_slice().as_ptr(), storage);
+    }
+    drop(act);
+    let _assert = tracing::info_span!("assert").entered();
+    assert_eq!(editor.history_depth(), 1 + 1000);
+    assert_eq!(editor.current_map().count_label(1), 1000);
+    for _ in 0..1000 {
+        assert!(editor.undo());
+    }
+    assert!(!editor.undo());
+    assert_eq!(editor.current_map().count_label(1), 0);
+    for _ in 0..1000 {
+        assert!(editor.redo());
+    }
+    assert_eq!(editor.current_map().as_slice().as_ptr(), storage);
+    assert_eq!(editor.current_map().count_label(1), 1000);
+}
+
+#[test]
+fn sparse_history_restores_selection_visibility_and_branches() {
+    let _trace = crate::tests::trace();
+    let mut editor = tracing::info_span!("arrange").in_scope(|| {
+        let map =
+            LabelMap::from_data([1, 1, 3], vec![7, 2, 0], LabelTable::new()).expect("three labels");
+        LabelEditor::from_label_map(map)
+    });
+    let act = tracing::info_span!("act").entered();
+    editor.set_active_label(7).expect("imported ID");
+    let id = editor
+        .add_label("core", DEFAULT_LABEL_COLOR)
+        .expect("new ID");
+    editor
+        .set_label_visibility(id, Visibility::Hidden)
+        .expect("added ID");
+    let visibility = |editor: &LabelEditor| {
+        editor
+            .current_map()
+            .table
+            .get_label(id)
+            .expect("added ID")
+            .visible
+    };
+    assert!(editor.undo());
+    assert_eq!(visibility(&editor), Visibility::Visible);
+    assert!(editor.undo());
+    drop(act);
+    let _assert = tracing::info_span!("assert").entered();
+    assert_eq!(editor.active_label_id(), 7);
+    assert!(editor.current_map().table.get_label(id).is_none());
+    assert_eq!(editor.paint_voxel([0, 0, 0]).expect("in bounds"), 0);
+    assert!(editor.redo());
+    assert_eq!(editor.active_label_id(), id);
+    assert!(editor.redo());
+    assert_eq!(visibility(&editor), Visibility::Hidden);
+    assert!(editor.undo() && editor.undo());
+    assert_eq!(editor.paint_voxel([0, 0, 1]).expect("in bounds"), 1);
+    assert_eq!(editor.current_map().as_slice(), [7, 7, 0]);
+    assert!(!editor.redo());
+    assert!(editor.undo());
+    assert_eq!(editor.current_map().as_slice(), [7, 2, 0]);
 }

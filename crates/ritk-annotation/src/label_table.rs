@@ -15,6 +15,7 @@
 use super::color::RgbaBytes;
 use super::error::AnnotationError;
 use super::overlay::Visibility;
+use super::palette::{default_label_color, default_label_name};
 use super::types::LabelId;
 use serde::{Deserialize, Serialize};
 
@@ -40,6 +41,11 @@ impl LabelEntry {
             color,
             visible: Visibility::Visible,
         }
+    }
+
+    /// Visible entry with the default name and color for `id`.
+    pub fn placeholder(id: LabelId) -> Self {
+        Self::new(id, default_label_name(id), default_label_color(id))
     }
 }
 
@@ -74,6 +80,23 @@ impl LabelTable {
         }
         self.entries.push(LabelEntry::new(id, name, color));
         Ok(())
+    }
+
+    /// Append a placeholder entry for every foreground ID in `ids` that the
+    /// table lacks, in the order given. Supplied entries and background are
+    /// left alone, and repeated IDs are added once. Returns the number added.
+    ///
+    /// Runs in expected O(n + m) time for n entries and m IDs.
+    pub fn fill_missing(&mut self, ids: impl IntoIterator<Item = LabelId>) -> usize {
+        let mut known: std::collections::HashSet<LabelId> =
+            self.entries.iter().map(|e| e.id).collect();
+        let before = self.entries.len();
+        for id in ids {
+            if id != LabelId::BACKGROUND && known.insert(id) {
+                self.entries.push(LabelEntry::placeholder(id));
+            }
+        }
+        self.entries.len() - before
     }
 
     /// Remove the label with the given ID. Returns true if the label was present.

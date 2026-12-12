@@ -8,6 +8,7 @@ use crate::ui::ViewTransform;
 mod coordinates;
 mod gestures;
 mod keyboard;
+mod labels;
 mod lifecycle;
 
 mod modifier_gesture;

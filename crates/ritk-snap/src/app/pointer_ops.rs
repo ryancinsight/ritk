@@ -173,6 +173,7 @@ impl SnapApp {
     ///
     /// State that no drag owns, such as a waiting measurement anchor, stays.
     fn finish_gesture(&mut self) {
+        self.finish_label_stroke();
         self.pointer.owner = None;
         self.pointer.display_drag = None;
         if self.tool_state.is_drag_gesture() {
@@ -181,6 +182,12 @@ impl SnapApp {
                 .suspended_measurement
                 .take()
                 .unwrap_or(ToolState::Idle);
+        }
+    }
+
+    pub(crate) fn finish_label_stroke(&mut self) {
+        if let Some(editor) = &mut self.label_editor {
+            editor.finish_stroke();
         }
     }
 
@@ -194,6 +201,7 @@ impl SnapApp {
         if self.tool_state.is_drag_gesture() {
             self.finish_gesture();
         } else {
+            self.finish_label_stroke();
             self.pointer.owner = None;
             self.pointer.display_drag = None;
             self.pointer.suspended_measurement = None;
@@ -313,24 +321,33 @@ impl SnapApp {
     pub(crate) fn apply_label_at_pointer(&mut self, axis: usize, pos: Option<ImagePoint>) {
         let Some(point) = pos else { return };
         let Some(volume) = &self.loaded else { return };
-        let Some(voxel) =
-            image_point_to_voxel(volume.shape, axis, self.axis_slice_info(axis).0, point)
-        else {
+        // The label buffer stays in acquired order when the axial browser is sorted.
+        let plane =
+            crate::volume::physical_plane(&self.image_browse, axis, self.axis_slice_info(axis).0);
+        let Some(voxel) = image_point_to_voxel(volume.shape, axis, plane, point) else {
             return;
         };
-        let result = match self.active_tool {
+        let owner = self.pointer.owner;
+        let tool = owner.map_or(self.active_tool, |owner| owner.tool);
+        let editor = match tool {
             ToolKind::LabelPaint => self
                 .label_editor
-                .get_or_insert_with(|| crate::label::LabelEditor::new(volume.shape))
-                .paint_sphere(voxel, self.label_brush_radius),
+                .get_or_insert_with(|| crate::label::LabelEditor::new(volume.shape)),
             ToolKind::LabelErase => {
                 let Some(editor) = self.label_editor.as_mut() else {
-                    // An unmaterialized label map is entirely background.
                     return;
                 };
-                editor.erase_sphere(voxel, self.label_brush_radius)
+                editor
             }
             _ => return,
+        };
+        if owner.is_some() {
+            editor.begin_stroke();
+        }
+        let result = if tool == ToolKind::LabelPaint {
+            editor.paint_sphere(voxel, self.label_brush_radius)
+        } else {
+            editor.erase_sphere(voxel, self.label_brush_radius)
         };
         match result {
             Ok(changed) if changed > 0 => {

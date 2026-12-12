@@ -204,15 +204,25 @@ three isolated peaks from [0, 10] to [100, 110] selects every voxel. Three
 disjoint single-label inputs return [1, 3, 4]. Both modules promise parity,
 so corrections need a separate compatibility decision.
 
+## Label strokes [patch]
+
+At `42ab1a2db` one dab changed the backing allocation of a 256³ map. Undoing label creation selected a missing ID. The shared editor now retains one live volume and reversible edits in the existing undo stack. Each stroke records the previous and new ID at each changed coordinate. Reverse order inverts the assignment sequence. With a fixed brush ID, overlapping dabs skip already painted cells. Retained history scales with changes, has no depth cap, and keeps redo until a real edit. External snapshots can still incur copy-on-write.
+
+The [editor regression](crates/ritk-snap/src/label/tests.rs) checks the same allocation through 1,000 independent dabs, undo and redo. A 256³ buffer occupies 64 MiB. On macOS arm64 the isolated test process peaked at 79,396,864 resident bytes under `/usr/bin/time -l`, below the [128 MiB target](https://github.com/ryancinsight/ritk/issues/1481). The remapped pointer test checks release, focus loss and cancellation. They preserve applied dabs and end the stroke. Installed controls remain on the native segmentation board.
+
 ## SLIC convergence [patch]
 
 At `fc5f2c7c0` the first boundary hid the closest neighbour. In the [earlier connectivity patch](https://github.com/ryancinsight/ritk/pull/1489/commits/b7a916f99b730f700e04b9f49bd959b83be83a23) ten passes still left two 1,024-voxel regions below a 1,025-voxel minimum. Each pass now at least doubles the smallest unresolved region. A single region retains its membership and takes consecutive label zero, including when its input label is seven. The [public regressions](crates/ritk-segmentation/tests/slic_connectivity.rs) cover both sides of this boundary and repeat application. One candidate per component replaces sorting directed boundary pairs. A locked nextest run of ritk-segmentation on macOS arm64 passed all 499 tests without skips. The merge choices agree with that earlier patch on 10,000 deterministic fixtures of at most 240 voxels.
+
+## Sorted brush planes [patch]
+
+At `42ab1a2db` the [label brush](https://github.com/ryancinsight/ritk/issues/1462) painted plane 0 when Instance Number order displayed plane 2. For physical instances [2, 3, 1], the permutation [2, 0, 1] maps axial index 0 to 2. Applying it twice would give 1. The shared brush now maps once before indexing the canonical volume. Coronal and sagittal positions remain physical. The three-axis regression verifies the complete buffers after paint, erase, undo and redo. Other geometry consumers remain open.
 
 ## Segmentation patient grids [patch]
 
 At `fc5f2c7c0` the [#1480](https://github.com/ryancinsight/ritk/issues/1480) mask with IDs 2 and 7 loads with only label 1 in its table. The editor now retains supplied entries, adds every missing foreground ID and selects the minimum positive ID. A background-only mask with no foreground entries gets an editable label 1.
 
-For N voxels and K distinct IDs, `present_labels` takes expected O(N + K log K) time to collect and sort the IDs. With T supplied entries, linear table lookups and duplicate checks cost up to O(K(T + K)). A mask with many distinct IDs and no supplied table therefore incurs quadratic work in K. Selecting the active ID takes O(T + K).
+For N voxels and K distinct IDs, `present_labels` takes expected O(N + K log K) time to collect and sort the IDs. With T supplied entries, `LabelTable::fill_missing` hashes the known IDs once, so completing the table takes expected O(T + K). Selecting the active ID takes O(T + K).
 
 The [file tests](crates/ritk-snap/src/app/tests/seg_grid.rs) verify the sparse compressed mask, selection, painting, undo and the exact unsigned 32-bit ID 16,777,217. Before [#1492](https://github.com/ryancinsight/ritk/pull/1492) removed the compatibility renderer, its [overlay test](https://github.com/ryancinsight/ritk/blob/f7ce463a4db346c5a4969c65d5f2df59e912b6c8/crates/ritk-snap/src/app/tests/rt.rs) verified both rectangle positions, sizes and colors on axial slice 0. Installed native controls and pixel readback remain [open](backlog/RITK-SNAP-NATIVE-SEGMENTATION-001.md).
 
