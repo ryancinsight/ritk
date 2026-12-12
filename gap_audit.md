@@ -8,6 +8,21 @@ Prefer authored intervals or useful CT presets with compatible units. Otherwise 
 
 On macOS, `cargo nextest run --locked -p ritk-snap --lib` passed 697 tests by default and 1,119 with Metal and `--features eframe-shell`. Each skipped three external datasets. Seven new tests cover sorted ranks either side of 200 and 400, 1,025 samples, rendered files, padding, signed and extreme data, constants and CT presets. Strict feature Clippy passed. Default tests and WASM checks retain existing warnings. Installed-host gestures remain unverified.
 
+## Native dataset recovery [minor]
+
+[Stage two of #1432](https://github.com/ryancinsight/ritk/pull/1436) uses the
+bounded native scanner. Without a hint, exactly one complete interpretation
+must supply credible root SOP identities. A hint selects the encoding and
+still requires the scan. Creating Part 10 metadata requires valid root UIDs.
+
+On macOS, pydicom 3.0.2 generated one 2 × 3 CT dataset per native syntax.
+Both pydicom and GDCM 3.2.6 recovered −32768, −1025, −1, 0, 257 and 32767
+after the public recovery and Part 10 write. Pydicom also matched every
+dataset value, including the nested reference, rotated orientation and
+0.625 × 1.375 spacing. Removing the final byte, appending one byte or
+omitting the instance UID failed for each encoding. Study transaction
+coverage and installed viewer checks remain separate.
+
 ## Classic RGB display range [patch]
 
 On `f1abb0742` the second instance still decoded as 12-bit when its `BitsStored` disappeared after inspection. The Part 10 file and cached-byte decoders now require the scalar precision from each instance. [#1390](https://github.com/ryancinsight/ritk/pull/1390) retains the series depth check and the exact stored codes. This check does not qualify the separate PNG reader.

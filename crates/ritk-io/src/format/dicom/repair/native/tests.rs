@@ -61,19 +61,75 @@ fn fixture(syntax: &TransferSyntaxKind, instance: Option<&[u8]>) -> Vec<u8> {
     ] {
         data.extend(element(tag, b"US", &word(value, little), syntax));
     }
-    let pixels = [word((-5_i16) as u16, little), word(257, little)].concat();
+    let pixels = [-5_i16, 257]
+        .map(|sample| {
+            if little {
+                sample.to_le_bytes()
+            } else {
+                sample.to_be_bytes()
+            }
+        })
+        .concat();
     data.extend(element(PIXELS, b"OW", &pixels, syntax));
     data
 }
 
+fn trace() -> tracing::subscriber::DefaultGuard {
+    tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_test_writer()
+            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
+            .finish(),
+    )
+}
+
+#[test]
+fn native_recovery_rejects_duplicate_identity_and_incomplete_pixel_words() {
+    let _trace = trace();
+    for syntax in NATIVE {
+        let arrange = tracing::info_span!("arrange", ?syntax).entered();
+        let mut duplicate = fixture(&syntax, Some(INSTANCE));
+        duplicate.extend(element(tags::SOP_INSTANCE_UID, b"UI", INSTANCE, &syntax));
+        let mut truncated = fixture(&syntax, Some(INSTANCE));
+        truncated.pop();
+        let mut trailing = fixture(&syntax, Some(INSTANCE));
+        trailing.push(1);
+        drop(arrange);
+
+        for hint in [None, Some(&syntax)] {
+            let act = tracing::info_span!("act", ?hint).entered();
+            let recover = |input| recover_native_dataset(input, hint, &ParseBudget::DEFAULT);
+            let repeated = recover(duplicate.clone());
+            let short = recover(truncated.clone());
+            let extra = recover(trailing.clone());
+            drop(act);
+            let _assert = tracing::info_span!("assert").entered();
+            assert!(matches!(
+                repeated,
+                Err(NativeRecoveryError::DuplicateElement(tag)) if tag == tags::SOP_INSTANCE_UID
+            ));
+            for error in [short, extra] {
+                match hint {
+                    Some(_) => assert!(matches!(error, Err(NativeRecoveryError::Parse(_)))),
+                    None => assert!(matches!(error, Err(NativeRecoveryError::NoNativeEncoding))),
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn headerless_recovery_detects_each_native_syntax_and_wraps_existing_identities() {
+    let _trace = trace();
     let budget = ParseBudget::DEFAULT;
     for syntax in NATIVE {
-        let input = fixture(&syntax, Some(INSTANCE));
+        let input =
+            tracing::info_span!("arrange", ?syntax).in_scope(|| fixture(&syntax, Some(INSTANCE)));
         for hint in [None, Some(&syntax)] {
-            let recovered =
-                recover_native_dataset(input.clone(), hint, &budget).expect("credible dataset");
+            let recovered = tracing::info_span!("act", ?hint)
+                .in_scope(|| recover_native_dataset(input.clone(), hint, &budget))
+                .expect("credible dataset");
+            let _assert = tracing::info_span!("assert").entered();
             assert_eq!(recovered.transfer_syntax(), &syntax);
             assert_eq!(
                 recovered
@@ -137,7 +193,7 @@ fn recovery_refuses_missing_identity_invalid_identity_compression_and_truncation
         Err(NativeRecoveryError::InvalidIdentity(tag)) if tag == tags::SOP_INSTANCE_UID
     ));
     let mut compressed = fixture(&syntax, Some(INSTANCE));
-    // Drop the four stored pixel words and replace the native value length
+    // Drop the two stored pixel words and replace the native value length
     // with an undefined-length encapsulated value header.
     compressed.truncate(compressed.len() - 4);
     let len = compressed.len();

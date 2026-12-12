@@ -93,6 +93,11 @@
 
 ### Added
 
+- [minor] `recover_native_dataset` accepts a supplied native transfer syntax or
+  detects one unambiguous encoding under the caller's parse budget. The caller
+  can repair UID spelling before building Part 10 metadata from the original
+  SOP identities. Normal Part 10 loading is unchanged ([#1432](https://github.com/ryancinsight/ritk/issues/1432)).
+
 - [minor] `DicomPixelAspect` parses retained DICOM spacing and aspect attributes. A zero spacing component yields `ZeroSpacing`, preserving the distinction between an unavailable aspect and malformed input.
 
 - [minor] Verify and anonymize in-memory Part 10 selections with the same metadata and cross-instance checks as directory exports. Fresh per-export UID salts are available on WebAssembly.
