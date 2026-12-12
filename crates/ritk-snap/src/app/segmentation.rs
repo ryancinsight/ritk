@@ -1,0 +1,42 @@
+//! Admit native label files against the loaded lattice before replacing edits.
+//!
+//! The dialogs select paths. Imports validate the exact decoded object
+//! used for painting. Failure changes only the status text, so a rejected
+//! load preserves labels, undo/redo, the active label and the current study.
+
+mod grid;
+mod nifti;
+
+use super::state::SnapApp;
+use crate::{label::LabelEditor, LoadedVolume};
+use ritk_annotation::LabelMap;
+use std::path::Path;
+
+impl SnapApp {
+    pub(crate) fn load_segmentation_nifti_file(&mut self, path: &Path) {
+        self.import_labels(path, "segmentation", nifti::read);
+    }
+
+    fn import_labels(
+        &mut self,
+        path: &Path,
+        kind: &str,
+        read: impl FnOnce(&Path, &LoadedVolume) -> anyhow::Result<LabelMap>,
+    ) {
+        let Some(volume) = self.loaded.as_ref() else {
+            self.status_message = format!("Load {kind}: no volume loaded.");
+            return;
+        };
+        match read(path, volume) {
+            Ok(map) => {
+                self.label_editor = Some(LabelEditor::from_label_map(map));
+                self.status_message = format!("Loaded {kind} from {}", path.display());
+                tracing::info!(kind, "loaded segmentation on the study grid");
+            }
+            Err(error) => {
+                self.status_message = format!("{kind} load failed: {error:#}");
+                tracing::error!(kind, %error, "rejected segmentation");
+            }
+        }
+    }
+}

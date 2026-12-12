@@ -48,6 +48,8 @@ mod presentation_snapshot;
 #[cfg(test)]
 #[cfg(feature = "eframe-shell")]
 mod rt;
+#[cfg(not(target_arch = "wasm32"))]
+mod seg_grid;
 #[cfg(test)]
 #[cfg(feature = "eframe-shell")]
 mod seg_load;
