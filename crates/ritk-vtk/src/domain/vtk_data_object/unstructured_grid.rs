@@ -1,16 +1,15 @@
-use super::{AttributeArray, CellArray, VtkCellType};
+use super::{AttributeArray, VtkCellType};
 use std::collections::HashMap;
 
 /// VTK unstructured grid dataset (DATASET UNSTRUCTURED_GRID).
 ///
-/// Cells are arbitrary polyhedra; each cell is a list of point indices,
-/// stored flat in a [`CellArray`].
+/// Cells are arbitrary polyhedra; each cell is a list of point indices.
 /// cell_types.len() must equal cells.len(); every index in every cell
 /// must be in [0, n_points).
 #[derive(Debug, Clone, Default)]
 pub struct VtkUnstructuredGrid {
     pub points: Vec<[f32; 3]>,
-    pub cells: CellArray,
+    pub cells: Vec<Vec<u32>>,
     pub cell_types: Vec<VtkCellType>,
     pub point_data: HashMap<String, AttributeArray>,
     pub cell_data: HashMap<String, AttributeArray>,
