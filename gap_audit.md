@@ -70,6 +70,10 @@ The [release backlog](backlog.md#milestones) records the remaining milestone cri
 
 - [minor] The baseline opened 34 images from the CT source and 67 from a fresh Basic export. The shared Series Number order selects 34 from the source and both exports. The native disk test compares every decoded sample, geometry and three rendered slices. Packaged Chromium compares all three presented image regions without selecting a series manually. Two additional local trials used the same 303 CT instances with Series Number either blank throughout or set to 7 throughout. In each trial, Chromium opened the same 67-image acquisition from the source, Basic and Strict, including when the file selection order was reversed. The three displayed image regions matched across each trio. The CT stays on the local machine. [Reproduction](docs/manual/development.md#five-series-ct-initial-selection).
 
+## AsterSlice 0.4.0 stored padding [patch]
+
+The [#1305](https://github.com/ryancinsight/ritk/issues/1305) file replay on `64c9986bf` produced histogram bounds 0 to 119980 for a measured range of 0 to 40. Exclude the same stored mask in the limit and counting passes. The 4 × 4 CT study has seven samples at each endpoint, two excluded and a population mean and deviation of 20. The eight cases include signed and unsigned stored values, singleton and inclusive range padding, and fully padded equivalents. Check the remaining encapsulated decoders separately because a consumer cannot restore a missing mask.
+
 ## Linked display settings and comparison cursor
 
 - [minor] At `72a36fa76`, a 24-pixel pan moved the target zero pixels; Q did not select a grid cursor. The packaged Chromium regression now checks both screen rectangles, the target window after toggling, perpendicular slice selection, the rendered cursor color and its disappearance on release.

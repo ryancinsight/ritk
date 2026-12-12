@@ -25,6 +25,7 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 ### 0.4 · Establish the installed candidate baseline
 
 - [x] [patch] Verify initial contrast against sorted pixel ranks, rescaled DICOM bytes and the selected comparison plane (#1283).
+- [x] [patch] Compare measured counts, min, max, mean and population deviation with the displayed histogram for signed and unsigned 4 × 4 CT objects, with and without a padding range, including wholly padded slices.
 - [ ] [patch] Open a windowless 12-bit radiograph and a coronal MR study on installed hosts. Verify the opening plane, contrast, and persistence of a manual adjustment.
 - [x] [patch] Verify subunit PET output bytes, file LINEAR rejection, fractional drag and histogram state, and Metal MIP and VR samples (#1233, #1424).
 - [x] [patch] Verify three [packaged Chrome window cases](../scripts/browser_window.py) with real DICOM files, independent RGBA references and pointer drags (#1233).
