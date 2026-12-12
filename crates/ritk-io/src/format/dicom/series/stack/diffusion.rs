@@ -131,7 +131,7 @@ mod tests {
                 Some(1_000_000_000)
             );
         }
-        let bytes = [b'1', b'2', b'3', b'4', b'5', b'6', b'7', b'8'];
+        let bytes = *b"12345678";
         let syntax = TransferSyntaxKind::ExplicitVrLittleEndian;
         assert_eq!(
             diffusion_scalar(Some(DiffusionAttribute::new(&bytes, VR::FD, &syntax)), "b")?,

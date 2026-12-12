@@ -154,7 +154,7 @@ fn native_import_catalog_accepts_mixed_framing_and_ignores_only_sidecars() -> Re
         inputs.push((name, wire.into_boxed_slice()));
     }
     inputs.push(("notes.txt".to_owned(), Box::from(&b"not DICOM"[..])));
-    let scan = ritk_io::scan_dicom_import_catalog_owned(inputs.clone().into_iter())?
+    let scan = ritk_io::scan_dicom_import_catalog_owned(inputs.clone())?
         .pop()
         .context("mixed acquisition")?;
     assert_eq!(scan.metadata.slices.len(), 3);
@@ -170,7 +170,7 @@ fn native_import_catalog_accepts_mixed_framing_and_ignores_only_sidecars() -> Re
     let volume = super::super::dicom_load::load_volume_from_borrowed_series(&scan)?;
     assert_study(&volume, "CT");
     inputs.push(("broken.dcm".to_owned(), Box::from(&b"not DICOM"[..])));
-    assert!(ritk_io::scan_dicom_import_catalog_owned(inputs.into_iter()).is_err());
+    assert!(ritk_io::scan_dicom_import_catalog_owned(inputs).is_err());
     Ok(())
 }
 

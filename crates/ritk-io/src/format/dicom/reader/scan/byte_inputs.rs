@@ -59,10 +59,13 @@ fn scan_named(
         if is_dicomdir(Path::new(name)) {
             bail!("pathless DICOMDIR references cannot be resolved");
         }
-        parser_budget.checked_bytes(
-            u64::try_from(bytes.len()).context("DICOM payload length overflow")?,
-            "DICOM import payload",
-        )?;
+        // Preserve the backend rejection chain before either path copies the input.
+        parser_budget
+            .checked_bytes(
+                u64::try_from(bytes.len()).context("DICOM payload length overflow")?,
+                "DICOM encoded input",
+            )
+            .context("DICOM input exceeds parse budget")?;
         budget.checked_retained_bytes(bytes.len())?;
         let (object, retained, framing) = if compatible {
             let imported = import_instance(bytes.to_vec(), &parser_budget)
