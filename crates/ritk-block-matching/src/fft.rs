@@ -9,7 +9,9 @@
 use anyhow::{bail, Result};
 
 use crate::extent::{check_buffer_lengths, voxel_count, window_extents};
+use apollo_fft::{PlanCacheProvider, RealFftData, Shape3D};
 use eunomia::Complex64;
+use leto::Array3;
 
 use super::{
     BlockDisplacement, BlockMatchingConfig, MetricImage, MovingSamples, Sample, SubpixelRefinement,
@@ -22,7 +24,7 @@ pub enum FftPadding {
     Zero,
 }
 
-/// Evaluate finite-boundary NCC with Apollo's FFT kernels.
+/// Evaluate finite-boundary NCC with Apollo's planned 3-D FFT.
 ///
 /// This is the FFT equivalent of [`super::metric_image`]. It has the same
 /// `[z, y, x]` row-major geometry and candidate-grid layout. The convolution
@@ -169,8 +171,8 @@ pub(crate) fn metric_image_fft_at<T: Sample>(
         );
     }
 
-    let mut moving_spectrum = vec![Complex64::new(0.0, 0.0); fft_len];
-    let mut fixed_spectrum = vec![Complex64::new(0.0, 0.0); fft_len];
+    let mut moving_padded = vec![0.0; fft_len];
+    let mut fixed_padded = vec![0.0; fft_len];
     let roi_origin = [
         isize::try_from(moving_centre[0])? - isize::try_from(reach[0])?,
         isize::try_from(moving_centre[1])? - isize::try_from(reach[1])?,
@@ -202,7 +204,7 @@ pub(crate) fn metric_image_fft_at<T: Sample>(
                     (source_z as usize * dims[1] + source_y as usize) * dims[2] + source_x as usize;
                 let sample = moving.values()[source].to_f64();
                 if moving_validity.is_none_or(|validity| validity[source]) && sample.is_finite() {
-                    moving_spectrum[flat_index([z, y, x], fft_dims)] = Complex64::new(sample, 0.0);
+                    moving_padded[flat_index([z, y, x], fft_dims)] = sample;
                 }
             }
         }
@@ -219,22 +221,15 @@ pub(crate) fn metric_image_fft_at<T: Sample>(
                     block_dims[1] - 1 - y,
                     block_dims[2] - 1 - x,
                 ];
-                fixed_spectrum[flat_index(reversed, fft_dims)] =
-                    Complex64::new(fixed_values[source], 0.0);
+                fixed_padded[flat_index(reversed, fft_dims)] = fixed_values[source];
             }
         }
     }
 
-    fft3d(&mut moving_spectrum, fft_dims, false);
-    fft3d(&mut fixed_spectrum, fft_dims, false);
-    for (moving_bin, fixed_bin) in moving_spectrum.iter_mut().zip(&fixed_spectrum) {
-        *moving_bin = Complex64::new(
-            moving_bin.re * fixed_bin.re - moving_bin.im * fixed_bin.im,
-            moving_bin.re * fixed_bin.im + moving_bin.im * fixed_bin.re,
-        );
-    }
-    fft3d(&mut moving_spectrum, fft_dims, true);
-    let inverse_scale = 1.0 / fft_len as f64;
+    // The circular convolution of the zero-padded ROI with the reversed
+    // block; the padding to at least `convolution_dims` makes every sample
+    // read below a linear correlation value, free of wrap-around.
+    let correlation = circular_convolution(moving_padded, fixed_padded, fft_dims)?;
 
     let mut values = vec![f64::NEG_INFINITY; voxel_count(search_dims, "metric image")?];
     let mut candidate = Vec::with_capacity(fixed_values.len());
@@ -289,8 +284,7 @@ pub(crate) fn metric_image_fft_at<T: Sample>(
                     (config.search_radius[1] as isize + dy) as usize + block_dims[1] - 1,
                     (config.search_radius[2] as isize + dx) as usize + block_dims[2] - 1,
                 ];
-                let raw_cross =
-                    moving_spectrum[flat_index(convolution_index, fft_dims)].re * inverse_scale;
+                let raw_cross = correlation[flat_index(convolution_index, fft_dims)];
                 let centred_cross = raw_cross - fixed_mean * sum;
                 values[(oz * search_dims[1] + oy) * search_dims[2] + ox] =
                     centred_cross / (fixed_energy * variance_sum).sqrt();
@@ -409,51 +403,56 @@ fn gather_candidate<T: Sample>(
     }
 }
 
-fn fft3d(data: &mut [Complex64], dims: [usize; 3], inverse: bool) {
-    let plane = dims[1] * dims[2];
-    for z in 0..dims[0] {
-        for y in 0..dims[1] {
-            transform_line(
-                &mut data[z * plane + y * dims[2]..z * plane + (y + 1) * dims[2]],
-                inverse,
-            );
-        }
+/// Circular convolution of two real C-order `[z, y, x]` volumes of shape
+/// `fft_dims`, through Apollo's planned real-to-complex 3-D transform.
+///
+/// The plan comes from Apollo's shape-keyed plan cache
+/// ([`PlanCacheProvider::get_3d_plan`]): it is built once per FFT shape, and
+/// every later block of the same configuration (and every pyramid level that
+/// pads to that shape) reuses it. [`FftPlan3D`](apollo_fft::FftPlan3D) is `Send + Sync` and the cache
+/// is a process-wide table fronted by a per-thread most-recently-used ring, so
+/// callers on parallel workers share one plan without taking a lock on a hit.
+///
+/// Both operands are real, so only the half spectrum, `x/2 + 1` bins along the
+/// contiguous `x` axis, is formed (Hermitian symmetry, `X[-k] = conj(X[k])`); the product of two such
+/// spectra is again the half spectrum of a real field, so the half-spectrum
+/// inverse is exact.
+///
+/// Normalisation: Apollo's forward transform is unnormalised and
+/// `inverse_3d_half_into` scales by `1/N`, `N` the product of `fft_dims`
+/// (`irfftn` convention). The result is therefore the plain convolution sum
+/// `Σ_j signal[j]·kernel[i - j mod n]`, the value the earlier hand-rolled path
+/// obtained from an unnormalised inverse and an explicit `1/N`.
+fn circular_convolution(
+    signal: Vec<f64>,
+    kernel: Vec<f64>,
+    fft_dims: [usize; 3],
+) -> Result<Vec<f64>> {
+    let plan = <f64 as PlanCacheProvider>::get_3d_plan(Shape3D::new(
+        fft_dims[0],
+        fft_dims[1],
+        fft_dims[2],
+    )?);
+    let half_dims = [fft_dims[0], fft_dims[1], plan.nz_c()];
+    let mut signal = Array3::from_shape_vec(fft_dims, signal)?;
+    let kernel = Array3::from_shape_vec(fft_dims, kernel)?;
+    let mut signal_spectrum = Array3::<Complex64>::zeros(half_dims);
+    let mut kernel_spectrum = Array3::<Complex64>::zeros(half_dims);
+    f64::forward_3d_half_into(&plan, &signal, &mut signal_spectrum);
+    f64::forward_3d_half_into(&plan, &kernel, &mut kernel_spectrum);
+    let (Some(signal_bins), Some(kernel_bins)) =
+        (signal_spectrum.as_slice_mut(), kernel_spectrum.as_slice())
+    else {
+        bail!("Apollo half spectra of shape {half_dims:?} are not C-contiguous");
+    };
+    for (signal_bin, kernel_bin) in signal_bins.iter_mut().zip(kernel_bins) {
+        *signal_bin = Complex64::new(
+            signal_bin.re * kernel_bin.re - signal_bin.im * kernel_bin.im,
+            signal_bin.re * kernel_bin.im + signal_bin.im * kernel_bin.re,
+        );
     }
-
-    let mut line = vec![Complex64::new(0.0, 0.0); dims[1]];
-    for z in 0..dims[0] {
-        for x in 0..dims[2] {
-            for y in 0..dims[1] {
-                line[y] = data[z * plane + y * dims[2] + x];
-            }
-            transform_line(&mut line, inverse);
-            for y in 0..dims[1] {
-                data[z * plane + y * dims[2] + x] = line[y];
-            }
-        }
-    }
-
-    let mut line = vec![Complex64::new(0.0, 0.0); dims[0]];
-    for y in 0..dims[1] {
-        for x in 0..dims[2] {
-            for z in 0..dims[0] {
-                line[z] = data[z * plane + y * dims[2] + x];
-            }
-            transform_line(&mut line, inverse);
-            for z in 0..dims[0] {
-                data[z * plane + y * dims[2] + x] = line[z];
-            }
-        }
-    }
-}
-
-fn transform_line(line: &mut [Complex64], inverse: bool) {
-    if line.len() <= 1 {
-        return;
-    }
-    if inverse {
-        apollo_fft::application::execution::kernel::fft_inverse_unnorm(line);
-    } else {
-        apollo_fft::application::execution::kernel::fft_forward(line);
-    }
+    // The real input array is dead after the forward pass; it takes the
+    // inverse so the convolution allocates no third volume.
+    f64::inverse_3d_half_into(&plan, &mut signal_spectrum, &mut signal);
+    Ok(signal.into_vec())
 }
