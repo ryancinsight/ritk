@@ -17,6 +17,18 @@
   Shared indexing remains. Deserialization rejects non-positive or non-finite steps.
 - [major] Downsampling, bin averaging and pyramids check the scaled step. Fallible paths report the offending axis. Infallible paths panic on overflow before returning an invalid image.
 
+## ritk-vtk 0.6.0 (unreleased)
+
+### Breaking
+
+- [major] [ADR 0071](docs/adr/0071-flat-mesh-cell-storage.md) stores `VtkPolyData` and `VtkUnstructuredGrid` cells in the new `CellArray` (flat offsets plus connectivity, VTK 9's `vtkCellArray` layout) instead of `Vec<Vec<u32>>`, for [#1358](https://github.com/ryancinsight/ritk/issues/1358).
+  Indexing and `for cell in &cells` still yield `&[u32]`. Build fields with `CellArray::from(...)` or `.into()`, and append with `push` or `push_iter`.
+- [major] `Block::Leaf` boxes its dataset. Build leaves with `Block::leaf(data)`.
+
+### Changed
+
+- [patch] Legacy, VTK 5.1 and XML readers fill the flat layout directly; the 5.1 and XML readers keep the file's own offsets and connectivity. Parsing is 8 to 47 times faster in `benches/cell_layout_comparison.rs`.
+
 ## AsterSlice 0.4.0 (private viewer, unreleased)
 
 ### Added
@@ -37,6 +49,7 @@
 - [patch] Verify per-image window following, manual pinning and restoration with key `0` in the packaged viewer (#1308).
 - [patch] Verify fractional MR windows and drag sensitivity in the packaged browser workstation (#1233).
 
+- [patch] Exclude stored padding from both bounds and counts of the AsterSlice volume histogram. An entirely padded study has no cached histogram ([#1305](https://github.com/ryancinsight/ritk/issues/1305)).
 - [patch] Use the displayed plane’s finite, nonpadding values to set initial contrast when a scalar image has no usable file window. Keep useful CT presets and select the comparison pane’s own plane (#1283).
 
 - [patch] Preserve calibrated subunit widths in scalar display, MIP, volume rendering, histogram and comparison controls. Scale window drags to the selected interval (#1233, #1424).
@@ -80,7 +93,7 @@
 
 ### Breaking
 
-[ADR 0071](docs/adr/0071-dicom-frame-migration.md) records the source migration from 0.6.0.
+[ADR 0072](docs/adr/0072-dicom-frame-migration.md) records the source migration from 0.6.0.
 
 - [major] When constructing `DecodeFrameRequest`, set `stored_padding` from the declared stored integer range. Use `None` when absent. When constructing `DecodedFrame`, return the corresponding `padding` mask. Callers destructuring a frame must retain the mask alongside `pixels` for measurements and display.
 - [major] Extend exhaustive `TransferSyntaxKind` matches for `EncapsulatedUncompressed`, `DeflatedImageFrame`, `HtJ2kLossless`, `HtJ2kLosslessRpcl` and `HtJ2k`. Route by declared syntax and decoder support. Reject unsupported inputs explicitly.
@@ -101,6 +114,11 @@
 ## RITK I/O 0.10.0 (unreleased)
 
 ### Added
+
+- [minor] `recover_native_dataset` accepts a supplied native transfer syntax or
+  detects one unambiguous encoding under the caller's parse budget. The caller
+  can repair UID spelling before building Part 10 metadata from the original
+  SOP identities. Normal Part 10 loading is unchanged ([#1432](https://github.com/ryancinsight/ritk/issues/1432)).
 
 - [minor] `DicomPixelAspect` parses retained DICOM spacing and aspect attributes. A zero spacing component yields `ZeroSpacing`, preserving the distinction between an unavailable aspect and malformed input.
 

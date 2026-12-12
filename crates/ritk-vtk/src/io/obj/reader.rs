@@ -17,7 +17,7 @@
 //! - Unknown directives: skipped (forward-compatible).
 //! - Returns `Err` on malformed `v`, `vn`, `f` or `l` values.
 
-use crate::domain::vtk_data_object::{AttributeArray, VtkPolyData};
+use crate::domain::vtk_data_object::{AttributeArray, CellArray, VtkPolyData};
 use anyhow::{bail, Context, Result};
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -34,11 +34,11 @@ pub fn read_obj_mesh(path: impl AsRef<Path>) -> Result<VtkPolyData> {
 pub(crate) fn parse_obj(reader: impl BufRead) -> Result<VtkPolyData> {
     let mut points: Vec<[f32; 3]> = Vec::new();
     let mut normals_raw: Vec<[f32; 3]> = Vec::new();
-    let mut polygons: Vec<Vec<u32>> = Vec::new();
+    let mut polygons = CellArray::new();
     // Slot per point: normal assigned via the last face that references it.
     let mut point_normals: Vec<Option<[f32; 3]>> = Vec::new();
     let mut has_face_normals = false;
-    let mut lines: Vec<Vec<u32>> = Vec::new();
+    let mut lines = CellArray::new();
     let mut n_texcoords = 0usize;
 
     for (line_idx, line) in reader.lines().enumerate() {
@@ -81,7 +81,7 @@ pub(crate) fn parse_obj(reader: impl BufRead) -> Result<VtkPolyData> {
                         has_face_normals = true;
                     }
                 }
-                polygons.push(face.into_iter().map(|(vi, _, _)| vi).collect());
+                polygons.push_iter(face.into_iter().map(|(vi, _, _)| vi));
             }
             "l" => {
                 let counts = RecordCounts {
@@ -90,7 +90,7 @@ pub(crate) fn parse_obj(reader: impl BufRead) -> Result<VtkPolyData> {
                     normals: normals_raw.len(),
                 };
                 let line = parse_element_line(rest, line_idx + 1, counts, 2, "line")?;
-                lines.push(line.into_iter().map(|(vi, _, _)| vi).collect());
+                lines.push_iter(line.into_iter().map(|(vi, _, _)| vi));
             }
             "vt" => n_texcoords += 1,
             // Recognised but unsupported directives – skip silently.

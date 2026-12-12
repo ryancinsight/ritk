@@ -13,7 +13,7 @@
 //! files use `[count, ids…]` records. BINARY attribute and point arrays are
 //! decoded by their declared type and widened to `f32`.
 
-use crate::domain::vtk_data_object::{AttributeArray, VtkCellType, VtkUnstructuredGrid};
+use crate::domain::vtk_data_object::{AttributeArray, CellArray, VtkCellType, VtkUnstructuredGrid};
 use crate::io::legacy_write_attribute::write_attribute_legacy;
 use crate::io::read_helpers::{
     legacy_major_version, parse_cells_from_ints, read_binary_be, read_cells_v51, read_line,
@@ -171,7 +171,8 @@ fn parse_unstructured_grid(reader: &mut dyn BufRead) -> Result<VtkUnstructuredGr
                 // read. The vector grows as lines genuinely arrive, which bounds
                 // it by the input — each iteration consumes a line, so EOF ends
                 // the loop.
-                let mut cells = Vec::new();
+                let mut cells = CellArray::new();
+                let mut cell = Vec::new();
                 for cell_idx in 0..nc {
                     let cl = read_line(reader)?.with_context(|| "EOF CELLS")?;
                     let p: Vec<&str> = cl.split_whitespace().collect();
@@ -179,7 +180,7 @@ fn parse_unstructured_grid(reader: &mut dyn BufRead) -> Result<VtkUnstructuredGr
                     if p.len() < 1 + cnt {
                         bail!("short cell: {}", cl);
                     }
-                    let mut cell = Vec::with_capacity(cnt);
+                    cell.clear();
                     for index_pos in 0..cnt {
                         let value = p[1 + index_pos].parse::<u32>().with_context(|| {
                             format!(
@@ -189,7 +190,7 @@ fn parse_unstructured_grid(reader: &mut dyn BufRead) -> Result<VtkUnstructuredGr
                         })?;
                         cell.push(value);
                     }
-                    cells.push(cell);
+                    cells.push(&cell);
                 }
                 cells
             };

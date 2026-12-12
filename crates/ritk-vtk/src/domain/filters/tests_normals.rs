@@ -5,7 +5,7 @@ use crate::domain::vtk_data_object::{VtkDataObject, VtkPolyData};
 fn xy_triangle() -> VtkPolyData {
     VtkPolyData {
         points: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
-        polygons: vec![vec![0, 1, 2]],
+        polygons: vec![vec![0, 1, 2]].into(),
         ..Default::default()
     }
 }
@@ -78,7 +78,7 @@ fn xz_triangle_normals_are_negative_y() {
     // cross = [0*1-0*0, 0*0-1*1, 1*0-0*0] = [0,-1,0]
     let poly = VtkPolyData {
         points: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
-        polygons: vec![vec![0, 1, 2]],
+        polygons: vec![vec![0, 1, 2]].into(),
         ..Default::default()
     };
     let f = ComputeNormalsFilter;
@@ -113,7 +113,7 @@ fn degenerate_polygon_skipped_without_panic() {
     // polygon with < 3 vertices — must not panic
     let poly = VtkPolyData {
         points: vec![[0.0; 3], [1.0; 3]],
-        polygons: vec![vec![0, 1]], // only 2 points — degenerate
+        polygons: vec![vec![0, 1]].into(), // only 2 points — degenerate
         ..Default::default()
     };
     let f = ComputeNormalsFilter;

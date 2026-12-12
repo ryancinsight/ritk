@@ -7,6 +7,8 @@ The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.
 - [x] [patch] Resolve URL 2.5.9 and the [Metis provider update](https://github.com/ryancinsight/metis/pull/589) in the viewer lock. The all-feature audit clears RUSTSEC-2026-0592 and RUSTSEC-2023-0071.
 - [x] [patch] Triage all 13 unmaintained package versions and the yanked executor. Remove four maintenance findings, update the executor, and record the [owner and migration for every remaining dependency](../gap_audit.md#viewer-dependency-audit-patch).
 - [ ] [patch] Reconcile and retire the outstanding unmaintained dependency versions across the independent DICOM test peer, native accessibility and font stack, Metal backend and EXR codec. Replay the unwaived all-feature audit after each migration.
+- [x] [minor] Recover all three native encodings, reject ambiguous or incomplete inputs and verify signed words through pydicom and GDCM ([#1436](https://github.com/ryancinsight/ritk/pull/1436)).
+- [ ] [minor] Qualify opt-in study repair on mixed inputs, including source preservation and transaction rollback ([#1432](https://github.com/ryancinsight/ritk/issues/1432)).
 - [x] [patch] Check both classic RGB precision orders, exact homogeneous samples, and rejection of missing and repeated stored precision after a valid scan (#1390).
 - [x] [patch] Exercise RITK I/O 0.10.0 file aliases, failed verification with and without existing output, cross-study rollback and failed removal (#1319, #1320, #1378).
 - [x] [minor] **0.4.0 DICOM export.** Basic and Strict preserve the downloaded CT’s cross-series references and open the same 34-image acquisition in Chromium and the native disk reader. Windows CI covers **Anonymize → Open exported copy** for both profiles on a separate study. The retained CT is tested locally. [DICOM export qualification](../backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md) · [Windows procedure](manual/development.md#five-series-ct-initial-selection).
@@ -16,7 +18,7 @@ The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.
 - [x] [patch] Native [Apple-silicon](https://github.com/ryancinsight/ritk/actions/runs/45125986365/job/137531685370) and [Intel Safari](https://github.com/ryancinsight/ritk/actions/runs/45125986365/job/137531685361) each verified all three raw and displayed MRI planes on main `407de02a7`. [Nine browser scenarios](https://github.com/ryancinsight/ritk/actions/runs/45125986365), [Rust CI](https://github.com/ryancinsight/ritk/actions/runs/45125985185) and [Python CI](https://github.com/ryancinsight/ritk/actions/runs/45125984845) passed.
 - [ ] [patch] Attach exact-revision evidence for the local exits and this member’s [Atlas qualification criteria](https://github.com/ryancinsight/atlas/blob/17b0124a7548ad81e817284afc5cb115c1d1bc78/docs/parity/repositories.json).
 
-[major] DICOM release remains blocked on the [proposed migration](adr/0071-dicom-frame-migration.md), provider coordination and downstream qualification.
+[major] DICOM release remains blocked on the [proposed migration](adr/0072-dicom-frame-migration.md), provider coordination and downstream qualification.
 
 ## Patch sprint checklist
 
@@ -27,6 +29,7 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 ### 0.4 · Establish the installed candidate baseline
 
 - [x] [patch] Verify initial contrast against sorted pixel ranks, rescaled DICOM bytes and the selected comparison plane (#1283).
+- [x] [patch] Compare measured counts, min, max, mean and population deviation with the displayed histogram for signed and unsigned 4 × 4 CT objects, with and without a padding range, including wholly padded slices.
 - [ ] [patch] Open a windowless 12-bit radiograph and a coronal MR study on installed hosts. Verify the opening plane, contrast, and persistence of a manual adjustment.
 - [x] [patch] Verify subunit PET output bytes, file LINEAR rejection, fractional drag and histogram state, and Metal MIP and VR samples (#1233, #1424).
 - [x] [patch] Verify three [packaged Chrome window cases](../scripts/browser_window.py) with real DICOM files, independent RGBA references and pointer drags (#1233).

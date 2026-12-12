@@ -1,4 +1,4 @@
-# 0071 — Migrate the DICOM frame and transfer syntax contracts
+# 0072 — Migrate the DICOM frame and transfer syntax contracts
 
 Status: Proposed
 

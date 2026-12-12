@@ -20,7 +20,7 @@
 //! since VTK 9.1) use `POLYGONS nOffsets nConn` followed by typed `OFFSETS`
 //! and `CONNECTIVITY` arrays.
 
-use crate::domain::vtk_data_object::{AttributeArray, VtkPolyData};
+use crate::domain::vtk_data_object::{AttributeArray, CellArray, VtkPolyData};
 use crate::io::read_helpers::{
     legacy_major_version, parse_cells_from_ints, read_ascii, read_binary_be, read_cells_v51,
     read_line, read_typed_f32, LegacyType,
@@ -214,7 +214,7 @@ fn read_cell_section(
     tokens: &[&str],
     binary: bool,
     v51: bool,
-) -> Result<Vec<Vec<u32>>> {
+) -> Result<CellArray> {
     if tokens.len() < 3 {
         bail!("cell section header malformed: {:?}", tokens);
     }

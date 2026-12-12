@@ -8,6 +8,21 @@ Prefer authored intervals or useful CT presets with compatible units. Otherwise 
 
 On macOS, `cargo nextest run --locked -p ritk-snap --lib` passed 697 tests by default and 1,119 with Metal and `--features eframe-shell`. Each skipped three external datasets. Seven new tests cover sorted ranks either side of 200 and 400, 1,025 samples, rendered files, padding, signed and extreme data, constants and CT presets. Strict feature Clippy passed. Default tests and WASM checks retain existing warnings. Installed-host gestures remain unverified.
 
+## Native dataset recovery [minor]
+
+[Stage two of #1432](https://github.com/ryancinsight/ritk/pull/1436) uses the
+bounded native scanner. Without a hint, exactly one complete interpretation
+must supply credible root SOP identities. A hint selects the encoding and
+still requires the scan. Creating Part 10 metadata requires valid root UIDs.
+
+On macOS, pydicom 3.0.2 generated one 2 × 3 CT dataset per native syntax.
+Both pydicom and GDCM 3.2.6 recovered −32768, −1025, −1, 0, 257 and 32767
+after the public recovery and Part 10 write. Pydicom also matched every
+dataset value, including the nested reference, rotated orientation and
+0.625 × 1.375 spacing. Removing the final byte, appending one byte or
+omitting the instance UID failed for each encoding. Study transaction
+coverage and installed viewer checks remain separate.
+
 ## Classic RGB display range [patch]
 
 On `f1abb0742` the second instance still decoded as 12-bit when its `BitsStored` disappeared after inspection. The Part 10 file and cached-byte decoders now require the scalar precision from each instance. [#1390](https://github.com/ryancinsight/ritk/pull/1390) retains the series depth check and the exact stored codes. This check does not qualify the separate PNG reader.
@@ -23,7 +38,7 @@ With the same locked Métis revision and release WebAssembly bundles, the [#1233
 
 ## DICOM provider migration [major]
 
-Comparing the [#1444 decoder update](https://github.com/ryancinsight/ritk/pull/1444) to published ritk-dicom 0.6.0 under an explicit minor compatibility check flags fields added to constructible structs and variants added to an exhaustive enum. Both definitions are unchanged from main `64c9986bf`. Comparing the same candidate to that source passes 196 checks with 57 skipped. The default pre-1.0 version comparison runs no checks. See [ADR 0071](docs/adr/0071-dicom-frame-migration.md).
+Comparing the [#1444 decoder update](https://github.com/ryancinsight/ritk/pull/1444) to published ritk-dicom 0.6.0 under an explicit minor compatibility check flags fields added to constructible structs and variants added to an exhaustive enum. Both definitions are unchanged from main `64c9986bf`. Comparing the same candidate to that source passes 196 checks with 57 skipped. The default pre-1.0 version comparison runs no checks. See [ADR 0072](docs/adr/0072-dicom-frame-migration.md).
 
 ## Spatial validation [major]
 
@@ -73,6 +88,10 @@ The [release backlog](backlog.md#milestones) records the remaining milestone cri
 - [patch] The downloaded MRI-DIR porcine phantom produced 94 numbered DICOM instances under each profile. The independent reader compares all 24,641,536 decoded samples per copy, the encoded pixel data, geometry and SOP references. The packaged Chromium viewer reopened source, Basic and Strict and returned matching image-region hashes on all three planes. The [user manual](docs/manual/dicom-workflow.md#export-and-verify-a-strict-dicom-copy) includes the Strict screenshot. Both profiles also passed on the locally retained 303-instance CT: all 79,518,234 decoded samples and all 101 references across its five series matched, and the source hashes were unchanged. Chromium reopened the full catalogs and matched all three image regions on the 67-image acquisition. At that revision remapped UIDs could change which series appeared first. The [qualification checklist](backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md) records the observed 34-to-67-image switch. The [Windows test suite](https://github.com/ryancinsight/ritk/actions/runs/45231092541/job/137891061990) exercised the verified-copy menu and compared the displayed MRI regions. [All nine hosted browser scenarios](https://github.com/ryancinsight/ritk/actions/runs/45230207468) passed on the same browser implementation.
 
 - [minor] The baseline opened 34 images from the CT source and 67 from a fresh Basic export. The shared Series Number order selects 34 from the source and both exports. The native disk test compares every decoded sample, geometry and three rendered slices. Packaged Chromium compares all three presented image regions without selecting a series manually. Two additional local trials used the same 303 CT instances with Series Number either blank throughout or set to 7 throughout. In each trial, Chromium opened the same 67-image acquisition from the source, Basic and Strict, including when the file selection order was reversed. The three displayed image regions matched across each trio. The CT stays on the local machine. [Reproduction](docs/manual/development.md#five-series-ct-initial-selection).
+
+## AsterSlice 0.4.0 stored padding [patch]
+
+The [#1305](https://github.com/ryancinsight/ritk/issues/1305) file replay on `64c9986bf` produced histogram bounds 0 to 119980 for a measured range of 0 to 40. Exclude the same stored mask in the limit and counting passes. The 4 × 4 CT study has seven samples at each endpoint, two excluded and a population mean and deviation of 20. The eight cases include signed and unsigned stored values, singleton and inclusive range padding, and fully padded equivalents. Check the remaining encapsulated decoders separately because a consumer cannot restore a missing mask.
 
 ## Linked display settings and comparison cursor
 
