@@ -90,6 +90,22 @@ pub(crate) fn file_window_for_plane(
     axis: usize,
     index: usize,
 ) -> Option<FileWindow> {
+    let (metadata, slice) = qualified_window_source(volume, axis, index)?;
+    slice_file_window(slice, || {
+        match resolve_object_function(&slice.preservation.object).ok()? {
+            Some(function) => Some(function),
+            None => resolve_object_function(&metadata.preservation.object).ok()?,
+        }
+    })
+}
+
+/// Resolve the metadata carrying the authored window, without guessing a
+/// source for reformatted or interpolated planes.
+pub(crate) fn qualified_window_source(
+    volume: &LoadedVolume,
+    axis: usize,
+    index: usize,
+) -> Option<(&DicomReadMetadata, &DicomSliceMetadata)> {
     if axis != 0 || index >= volume.shape[0] {
         return None;
     }
@@ -100,20 +116,24 @@ pub(crate) fn file_window_for_plane(
         AcquiredPlanes::ObjectFrames if slices.len() == 1 => slices.first()?,
         _ => return None,
     };
+    Some((metadata, slice))
+}
+
+fn slice_file_window(
+    slice: &DicomSliceMetadata,
+    subunit_function: impl FnOnce() -> Option<VoiLutFunction>,
+) -> Option<FileWindow> {
     let center = slice.window_center.as_ref()?.dicom_value();
     let width = slice.window_width.as_ref()?.dicom_value();
     // Check LINEAR's minimum before narrowing so a subunit source value
     // cannot round up to 1. LINEAR_EXACT and SIGMOID permit all positive widths.
-    if width < 1.0 {
-        let function = resolve_slice_function(slice)
-            .ok()?
-            .or(resolve_object_function(&metadata.preservation.object).ok()?);
-        if !matches!(
-            function,
+    if width < 1.0
+        && !matches!(
+            subunit_function(),
             Some(VoiLutFunction::LinearExact | VoiLutFunction::Sigmoid)
-        ) {
-            return None;
-        }
+        )
+    {
+        return None;
     }
     FileWindow::try_display(
         <f32 as eunomia::FloatElement>::from_f64(center),
@@ -181,8 +201,8 @@ pub enum GrayscalePresentationError {
         value: String,
     },
     /// The object declares the table-based VOI LUT Sequence, which has no
-    /// implementation in the current viewer presentation path.
-    #[error("DICOM VOI LUT Sequence is not supported by the scalar viewer")]
+    /// implementation in the current viewer presentation path, and supplies no usable alternate window.
+    #[error("DICOM VOI LUT Sequence requires a usable alternative Window Center and Width")]
     UnsupportedVoiLutSequence,
     /// Explicit VOI function values disagree across the loaded slices.
     #[error("DICOM VOI LUT Function differs across slices")]
@@ -333,10 +353,19 @@ impl GrayscalePresentation {
             }
         };
 
+        let series_has_lut = has_voi_lut(&metadata.preservation.object);
+        if series_has_lut && metadata.slices.is_empty() {
+            return Err(GrayscalePresentationError::UnsupportedVoiLutSequence);
+        }
         let mut resolved = None;
         for slice in &metadata.slices {
-            let function = resolve_slice_function(slice)?;
-            let function = function.unwrap_or(VoiLutFunction::Linear);
+            let object = &slice.preservation.object;
+            let function = resolve_object_function(object)?.unwrap_or(VoiLutFunction::Linear);
+            if (series_has_lut || has_voi_lut(object))
+                && slice_file_window(slice, || Some(function)).is_none()
+            {
+                return Err(GrayscalePresentationError::UnsupportedVoiLutSequence);
+            }
             if let Some(previous) = resolved {
                 if previous != function {
                     return Err(GrayscalePresentationError::InconsistentVoiFunction);
@@ -347,7 +376,7 @@ impl GrayscalePresentation {
         }
 
         // A manually assembled or multi-frame metadata record may carry the
-        // function on the series preservation object rather than a slice.
+        // transform on the series preservation object rather than a slice.
         let series_function = resolve_object_function(&metadata.preservation.object)?;
         if let Some(function) = series_function {
             if let Some(previous) = resolved {
@@ -422,18 +451,21 @@ impl Default for GrayscalePresentation {
     }
 }
 
-fn resolve_slice_function(
-    slice: &DicomSliceMetadata,
-) -> Result<Option<VoiLutFunction>, GrayscalePresentationError> {
-    resolve_object_function(&slice.preservation.object)
+fn has_voi_lut(object: &DicomObjectModel) -> bool {
+    object.get(VOI_LUT_SEQUENCE_TAG).is_some()
+}
+
+pub(crate) fn has_alternative_voi_lut(metadata: &DicomReadMetadata) -> bool {
+    has_voi_lut(&metadata.preservation.object)
+        || metadata
+            .slices
+            .iter()
+            .any(|slice| has_voi_lut(&slice.preservation.object))
 }
 
 fn resolve_object_function(
     object: &DicomObjectModel,
 ) -> Result<Option<VoiLutFunction>, GrayscalePresentationError> {
-    if object.get(VOI_LUT_SEQUENCE_TAG).is_some() {
-        return Err(GrayscalePresentationError::UnsupportedVoiLutSequence);
-    }
     let Some(node) = object.get(VOI_LUT_FUNCTION_TAG) else {
         return Ok(None);
     };
