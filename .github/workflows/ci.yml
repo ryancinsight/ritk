@@ -396,7 +396,7 @@ jobs:
           XDG_RUNTIME_DIR: /tmp
         run: |
           sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers
-          cargo nextest run --locked -p ritk-snap --features eframe-shell --lib -E 'test(gpu_mip_matches_cpu_mip_grayscale) | test(gpu_mesh_front_facing_triangle_produces_lit_pixels) | test(mixed_polygon_and_strip_preserve_triangle_indices)'
+          cargo nextest run --locked -p ritk-snap --lib -E 'test(gpu_mip_matches_cpu_mip_grayscale) | test(gpu_mesh_front_facing_triangle_produces_lit_pixels) | test(mixed_polygon_and_strip_preserve_triangle_indices)'
 
       - name: Set up Python for viewer captures
         if: matrix.run
@@ -407,19 +407,14 @@ jobs:
       - name: Verify synthetic DICOM workflow images
         if: matrix.run
         shell: bash
-        env:
-          EXAMPLE_SUFFIX: ${{ runner.os == 'Windows' && '.exe' || '' }}
         run: |
-          # T1 (RITK-SNAP-RETURN-001): ritk-snap is excluded from the workspace
-          # until the metis advance lands; skip the viewer capture meanwhile.
-          # T2 restores the unconditional build below.
-          workspace_metadata="$(cargo metadata --locked --no-deps --format-version 1)"
-          if ! grep -q '"name":"ritk-snap"' <<< "$workspace_metadata"; then
-            echo "ritk-snap is not a workspace member (Track 1); skipping viewer capture."
-            exit 0
-          fi
-          cargo build --locked -p ritk-snap --features eframe-shell --example dicom_workflow
-          python scripts/viewer.py "target/debug/examples/dicom_workflow${EXAMPLE_SUFFIX}"
+          set -euo pipefail
+          python -m pip install -r scripts/requirements-test.txt
+          python -m unittest discover -s scripts/tests -p test_metis_synthetic.py
+          cargo build --locked -p ritk-snap --bin asterslice
+          suffix=""
+          if [[ "$RUNNER_OS" == Windows ]]; then suffix=".exe"; fi
+          python scripts/metis_synthetic.py --native "target/debug/asterslice${suffix}"
 
   python-wheel:
     name: Python Wheel (smoke test)
