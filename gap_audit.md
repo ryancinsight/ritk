@@ -71,6 +71,12 @@ The transformed embedding check selects voxel (47, 340, 173) and steps to
 (46, 340, 173). All 1,139 macOS viewer and I/O library tests pass. The original
 root failed the single-workstation acceptance test.
 
+## Named DICOM admission
+
+[patch] At `44235b7b3` the pre-copy check in [#1443](https://github.com/ryancinsight/ritk/pull/1443) rejected oversized input before the parser could supply its error context. The existing strict regression and `named_scans_preserve_the_parser_byte_boundary` both failed. The shared check now preserves the parser context and size cause before copying either input. Both entry points retain the entire 370-byte Part 10 file and SOP instance at 370 bytes and reject it at 369 with the same retained and decoded ceilings.
+
+[#1432](https://github.com/ryancinsight/ritk/issues/1432) remains open. Study repair on `f6ed90031` with main `f8e4c0da1` rewrote historical time and changed copies of two inputs carrying nested signature markers. Replay the mixed study and rollback cases with [#1445](https://github.com/ryancinsight/ritk/pull/1445) before merging the stack.
+
 ## Shared fixture inventory
 
 The pre-retention RITK inventory records 3,191 tracked test-data files totaling 1,490,441,937 bytes. A local inventory records path, size, Git blob, available provenance, code references, and the names of selected populated DICOM fields. It parsed 1,980 DICOM headers. Identifying-field presence does not establish a subject’s identity or permission to redistribute.

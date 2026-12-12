@@ -70,6 +70,8 @@
 - [patch] Require a present RGB Planar Configuration to hold one US value. An empty, multivalued or non-US value is refused instead of read as the absent default, for native and Encapsulated Uncompressed (.1.98) objects (#1373).
 - [patch] Tighten the RGB codec test fixtures: RLE rows are encoded separately with one segment pad (PS3.5 G.3), the JPEG baseline fixture carries explicit RGB components instead of YCbCr declared as RGB, and the JPEG 2000 fixture ships in the `ritk-io` package. Planar=1 codec tests check tolerant decode, not header conformance (#1374).
 
+- [patch] Strict and compatible named DICOM scans preserve the parser error context, declared size and limit when rejecting oversized input before copying it (#1443).
+
 - [patch] RT Dose reads Dose Summation Type from (3004,000A) and requires Dose Units (3004,0002) to be `GY`; relative, missing and legacy summation-in-units files are refused. 16-bit samples and signed ERROR dose decode correctly, and the writer emits `GY`, the summation type in its own tag, and signed samples for ERROR dose (#1248).
 
 - [patch] RT Dose normalizes an absolute (option b) Grid Frame Offset Vector to offsets relative to Image Position (Patient), refuses any other non-zero first offset, and refuses a multi-frame dose without the vector instead of inventing 1 mm planes (#1278).
