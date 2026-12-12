@@ -61,7 +61,7 @@ fn leak_options(values: &[&str]) -> VerifyOptions {
 }
 
 #[test]
-fn a_prohibited_value_inside_a_sequence_item_is_reported() {
+fn a_prohibited_value_inside_a_sequence_item_is_reported() -> anyhow::Result<()> {
     let mut item = Dataset::new();
     item.put(DataElement::new(
         DicomTag::new(0x0040, 0xA123),
@@ -76,7 +76,7 @@ fn a_prohibited_value_inside_a_sequence_item_is_reported() {
     ));
     let path = write_to_temp(&obj, "nested.dcm");
 
-    let report = verify_dicom_file(&path, &leak_options(&["Doe^John"])).unwrap();
+    let report = verify_dicom_file(&path, &leak_options(&["Doe^John"]))?;
 
     assert_eq!(
         report.issues,
@@ -84,10 +84,11 @@ fn a_prohibited_value_inside_a_sequence_item_is_reported() {
             tag: DicomTag::new(0x0040, 0xA123)
         }]
     );
+    Ok(())
 }
 
 #[test]
-fn a_short_identifier_is_found_as_a_word_and_not_inside_uids_or_numbers() {
+fn a_short_identifier_is_found_as_a_word_and_not_inside_uids_or_numbers() -> anyhow::Result<()> {
     let mut obj = build_object("1.2.3.4.5.6", "1.2.3.4.5.7", "1.2.3.4.5.8");
     obj.put(DataElement::new(
         DicomTag::new(0x0008, 0x103E),
@@ -97,7 +98,7 @@ fn a_short_identifier_is_found_as_a_word_and_not_inside_uids_or_numbers() {
     let path = write_to_temp(&obj, "short.dcm");
 
     for inside in ["7", "74", "40"] {
-        let report = verify_dicom_file(&path, &leak_options(&[inside])).unwrap();
+        let report = verify_dicom_file(&path, &leak_options(&[inside]))?;
         assert_eq!(
             report.issues,
             [],
@@ -105,17 +106,18 @@ fn a_short_identifier_is_found_as_a_word_and_not_inside_uids_or_numbers() {
         );
     }
 
-    let word = verify_dicom_file(&path, &leak_options(&["17"])).unwrap();
+    let word = verify_dicom_file(&path, &leak_options(&["17"]))?;
     assert_eq!(
         word.issues,
         [VerifyIssue::PatientLeak {
             tag: DicomTag::new(0x0008, 0x103E)
         }]
     );
+    Ok(())
 }
 
 #[test]
-fn an_empty_prohibited_value_matches_nothing() {
+fn an_empty_prohibited_value_matches_nothing() -> anyhow::Result<()> {
     let mut obj = build_object("1.2.3.4.5.6", "1.2.3.4.5.7", "1.2.3.4.5.8");
     // Between the space and the hyphen an empty string has no letter or digit
     // on either side, so only the emptiness rule keeps it from matching.
@@ -125,12 +127,13 @@ fn an_empty_prohibited_value_matches_nothing() {
         PrimitiveValue::from("ward - 7"),
     ));
     let path = write_to_temp(&obj, "empty.dcm");
-    let report = verify_dicom_file(&path, &leak_options(&[""])).unwrap();
+    let report = verify_dicom_file(&path, &leak_options(&[""]))?;
     assert_eq!(report.issues, []);
+    Ok(())
 }
 
 #[test]
-fn an_occurrence_overlapping_a_rejected_one_is_still_found() {
+fn an_occurrence_overlapping_a_rejected_one_is_still_found() -> anyhow::Result<()> {
     let mut obj = build_object("1.2.3.4.5.6", "1.2.3.4.5.7", "1.2.3.4.5.8");
     obj.put(DataElement::new(
         DicomTag::new(0x0008, 0x103E),
@@ -139,7 +142,7 @@ fn an_occurrence_overlapping_a_rejected_one_is_still_found() {
     ));
     let path = write_to_temp(&obj, "overlap.dcm");
 
-    let report = verify_dicom_file(&path, &leak_options(&["12-12"])).unwrap();
+    let report = verify_dicom_file(&path, &leak_options(&["12-12"]))?;
 
     assert_eq!(
         report.issues,
@@ -147,10 +150,11 @@ fn an_occurrence_overlapping_a_rejected_one_is_still_found() {
             tag: DicomTag::new(0x0008, 0x103E)
         }]
     );
+    Ok(())
 }
 
 #[test]
-fn a_uid_or_date_is_leaked_only_as_a_whole_value() {
+fn a_uid_or_date_is_leaked_only_as_a_whole_value() -> anyhow::Result<()> {
     let mut obj = build_object("1.2.3.4.5.6", "1.2.3.4.5.7", "1.2.3.4.5.8");
     obj.put(DataElement::new(
         DicomTag::new(0x0010, 0x0030),
@@ -163,11 +167,12 @@ fn a_uid_or_date_is_leaked_only_as_a_whole_value() {
         ("19750101", DicomTag::new(0x0010, 0x0030)),
         ("1.2.3.4.5.7", DicomTag::new(0x0020, 0x000E)),
     ] {
-        let report = verify_dicom_file(&path, &leak_options(&[whole])).unwrap();
+        let report = verify_dicom_file(&path, &leak_options(&[whole]))?;
         assert_eq!(report.issues, [VerifyIssue::PatientLeak { tag }]);
     }
     for part in ["7", "1975", "1.2.3"] {
-        let report = verify_dicom_file(&path, &leak_options(&[part])).unwrap();
+        let report = verify_dicom_file(&path, &leak_options(&[part]))?;
         assert_eq!(report.issues, [], "{part} is only part of a value");
     }
+    Ok(())
 }
