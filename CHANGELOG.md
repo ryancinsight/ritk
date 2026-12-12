@@ -28,6 +28,12 @@
 
 - [minor] Coherence-enhancing diffusion builds its tensor from an orthonormal eigenbasis on repeated eigenvalues, and every direction's diffusivity now uses λ₃ − λₖ (α₂ used λ₂ − λ₁, which depended on the basis chosen inside a repeated eigenvalue). 3-D outputs change for every image: tubes no longer diffuse across the vessel, and sheets diffuse equally in both in-plane directions ([#1465](https://github.com/ryancinsight/ritk/issues/1465)).
 
+## ritk-annotation 0.5.1 (unreleased)
+
+### Added
+
+- [minor] `default_label_color` and `default_label_name` give one name and color to a label ID without a table entry, `LabelEntry::placeholder` builds that entry, and `LabelTable::fill_missing` appends placeholders for absent foreground IDs in expected linear time. DICOM-SEG reading and writing in ritk-io and the AsterSlice label editor use them, so colors are unchanged ([#1480](https://github.com/ryancinsight/ritk/issues/1480)).
+
 ## ritk-vtk 0.6.0 (unreleased)
 
 ### Breaking
@@ -176,7 +182,6 @@
 
 ### Added
 
-- [minor] Expose the existing DICOM-SEG palette through `ritk_io::format::dicom::segment_color` for masks without supplied colors (#1480).
 - [minor] [#1432](https://github.com/ryancinsight/ritk/issues/1432) Add opt-in `StudyRepairInput::RecoverNative` to `repair_dicom_study_with_input`. Use `--recover-native` in the repair example. AsterSlice can select an unopened source for Repair Study Copy. Ordinary imports and the existing Part 10 repair entry point keep their admission policies.
 - [minor] Report preserved signature-bearing files separately. Use `StudyRepairError::diagnostic` for path-free failure messages. Keep the underlying error and optional file locations private.
 

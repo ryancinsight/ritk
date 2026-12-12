@@ -222,7 +222,7 @@ At `42ab1a2db` the [label brush](https://github.com/ryancinsight/ritk/issues/146
 
 At `fc5f2c7c0` the [#1480](https://github.com/ryancinsight/ritk/issues/1480) mask with IDs 2 and 7 loads with only label 1 in its table. The editor now retains supplied entries, adds every missing foreground ID and selects the minimum positive ID. A background-only mask with no foreground entries gets an editable label 1.
 
-For N voxels and K distinct IDs, `present_labels` takes expected O(N + K log K) time to collect and sort the IDs. With T supplied entries, linear table lookups and duplicate checks cost up to O(K(T + K)). A mask with many distinct IDs and no supplied table therefore incurs quadratic work in K. Selecting the active ID takes O(T + K).
+For N voxels and K distinct IDs, `present_labels` takes expected O(N + K log K) time to collect and sort the IDs. With T supplied entries, `LabelTable::fill_missing` hashes the known IDs once, so completing the table takes expected O(T + K). Selecting the active ID takes O(T + K).
 
 The [file tests](crates/ritk-snap/src/app/tests/seg_grid.rs) verify the sparse compressed mask, selection, painting, undo and the exact unsigned 32-bit ID 16,777,217. Before [#1492](https://github.com/ryancinsight/ritk/pull/1492) removed the compatibility renderer, its [overlay test](https://github.com/ryancinsight/ritk/blob/f7ce463a4db346c5a4969c65d5f2df59e912b6c8/crates/ritk-snap/src/app/tests/rt.rs) verified both rectangle positions, sizes and colors on axial slice 0. Installed native controls and pixel readback remain [open](backlog/RITK-SNAP-NATIVE-SEGMENTATION-001.md).
 

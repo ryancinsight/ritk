@@ -113,32 +113,3 @@ fn reader_restores_recorded_id_from_any_private_block_or_falls_back() {
     let map = dicom_seg_to_label_map(&seg).unwrap();
     assert_eq!(map.as_slice(), [9, 9, 9, 9, 2, 2, 2, 2]);
 }
-
-/// segment_color must produce identical output for the same LabelId,
-/// ensuring that the color lookup table is deterministic across
-/// encode/decode cycles.
-#[test]
-fn test_segment_color_deterministic_for_label_id() {
-    use super::super::converters::segment_color;
-    use ritk_annotation::LabelId;
-
-    let a = segment_color(LabelId(1));
-    let b = segment_color(LabelId(1));
-    assert_eq!(a, b, "segment_color must be deterministic");
-
-    let c = segment_color(LabelId(2));
-    assert_ne!(
-        a, c,
-        "different LabelIds should usually map to different colors"
-    );
-}
-
-/// segment_color must accept LabelId::BACKGROUND (0) without panicking.
-#[test]
-fn test_segment_color_accepts_background_label_id() {
-    use super::super::converters::segment_color;
-    use ritk_annotation::LabelId;
-
-    let color = segment_color(LabelId::BACKGROUND);
-    assert_eq!(color.a(), 180, "background alpha must be 180");
-}

@@ -36,7 +36,7 @@ mod reader;
 mod types;
 mod writer;
 
-pub use converters::{dicom_seg_to_label_map, label_map_to_dicom_seg, segment_color, SegEncoding};
+pub use converters::{dicom_seg_to_label_map, label_map_to_dicom_seg, SegEncoding};
 pub use fractional::{FractionalCoding, FractionalType};
 pub use reader::read_dicom_seg;
 pub use types::{DicomSegmentInfo, DicomSegmentation, SegmentAlgorithmType, SegmentationType};

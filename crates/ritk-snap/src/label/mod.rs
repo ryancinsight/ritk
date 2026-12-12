@@ -64,14 +64,8 @@ impl LabelEditor {
     /// ascending order. Start on the smallest nonzero ID in the union of
     /// the table and voxels. If that set is empty, install the default label.
     pub fn from_label_map(mut map: LabelMap) -> Self {
-        for id in map.present_labels() {
-            if id != LabelId::BACKGROUND && map.table.get_label(id).is_none() {
-                let color = ritk_io::format::dicom::segment_color(id);
-                map.table
-                    .add_label(id, format!("Label {id}"), color)
-                    .expect("the foreground ID is absent from this table");
-            }
-        }
+        let present = map.present_labels();
+        map.table.fill_missing(present);
         let active = map
             .table
             .entries()
