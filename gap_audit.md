@@ -222,7 +222,13 @@ At `42ab1a2db` the [label brush](https://github.com/ryancinsight/ritk/issues/146
 
 At `89d861b22` a reversed source and a cyclic target exposed five failures in [#1462](https://github.com/ryancinsight/ritk/issues/1462). Source x = 14 mm maps to target slot 1, while the original sync selected slot 0. The [native regressions](crates/ritk-snap/src/presentation/native_session/tests/series_browser/panel_routing/sorted.rs) also check signed travel, the brush voxel, two overlay colors and a stationary scrollbar. The registration worker must open a reversed eight-plane preview at physical 3 for fixed slot 4.
 
-Use one mapping boundary on SnapApp (option B). Navigation, counters and snapshots retain browse slots. The image and patient stack stay in canonical order. For each panel, P maps slot to plane in constant time. The existing inverse search maps a physical target to its unique slot in O(depth) time with no extra storage. Orthogonal views use identity. Per-site conversions risk omissions, index newtypes would change more interfaces, and copying patient stacks on sort would break ordered distance search. Review annotation persistence and point intensity separately.
+Use one mapping boundary on SnapApp (option B). Navigation, counters and snapshots retain browse slots. The image and patient stack stay in canonical order. For each panel, P maps slot to plane in constant time. The existing inverse search maps a physical target to its unique slot in O(depth) time with no extra storage. Orthogonal views use identity. Per-site conversions risk omissions, index newtypes would change more interfaces, and copying patient stacks on sort would break ordered distance search.
+
+## Sorted annotations [patch]
+
+Seven [native regressions](crates/ritk-snap/src/presentation/native_session/tests/series_browser/panel_routing/sorted/annotations.rs) fail on the [comparison fix](https://github.com/ryancinsight/ritk/pull/1509) before annotation ownership changes. In reversed order, slot 0 shows plane 2. At row 0, column 1 the stored sample is 170 and the rescaled value is 2 × 170 − 20 = 320. The point tool returned 0 from plane 0. A polygon could be removed from another file at the same slot.
+
+The rendered frame carries the sampled plane alongside its navigation slot. A completed annotation and its calibration retain physical image identity. Navigation cancels displaced clicks, previews and pending anchors while preserving display adjustments. The session round-trip preserves the physical index without a format change. Older sessions contain no browse permutation, so an ambiguous saved index cannot be remapped automatically. Compare legacy marks against their source images before reuse.
 
 ## Segmentation patient grids [patch]
 

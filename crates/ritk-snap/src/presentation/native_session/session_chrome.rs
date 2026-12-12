@@ -98,8 +98,7 @@ impl NativeViewerSession {
                 |location| app.length_scale(location),
                 preview.then_some((
                     &app.tool_state,
-                    app.cobb_location()
-                        .or(app.pointer.drag_measurement_location),
+                    app.cobb_location().or(app.pointer.measurement_press),
                 )),
                 frame,
                 &reserved,

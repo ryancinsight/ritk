@@ -74,6 +74,15 @@ impl SnapApp {
                 start: pos,
                 current: pos,
             },
+            ToolKind::PointHu
+            | ToolKind::MeasureAngle
+            | ToolKind::RoiClosedPolygon
+            | ToolKind::RoiOpenPolygon => {
+                // A keyboard step between press and release must cancel a
+                // click on the old image, even when no drag follows.
+                self.pointer.measurement_press = Some(self.annotation_location());
+                return;
+            }
             ToolKind::Pencil => self.pencil_start(pos),
             ToolKind::MeasureCobb => ToolState::CobbDrag {
                 first: match self.tool_state {
@@ -92,7 +101,7 @@ impl SnapApp {
         if self.tool_state.is_pending_measurement() {
             self.pointer.suspended_measurement = Some(self.tool_state.clone());
         }
-        self.pointer.drag_measurement_location = matches!(
+        self.pointer.measurement_press = matches!(
             gesture,
             ToolState::LengthDrag { .. }
                 | ToolState::DeviationDrag { .. }
@@ -114,7 +123,7 @@ impl SnapApp {
                 self.tool_state = ToolState::Idle;
             }
         }
-        let recorded = self.pointer.drag_measurement_location.take();
+        let recorded = self.pointer.measurement_press.take();
         if pos.is_some() && recorded.is_none_or(|location| location == self.annotation_location()) {
             // Only a measurement consumes a mapped image point on release.
             // Display gestures have already consumed the host coordinates.
@@ -198,6 +207,7 @@ impl SnapApp {
     /// advance their anchors, so they must be allowed to observe their prior
     /// state before the transient gesture is cleared.
     pub(crate) fn on_click_end(&mut self) {
+        self.pointer.measurement_press = None;
         if self.tool_state.is_drag_gesture() {
             self.finish_gesture();
         } else {

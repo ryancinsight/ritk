@@ -1,4 +1,6 @@
 //! A three-cycle distinguishes physical-to-browse inversion from a second lookup.
+mod annotations;
+
 use super::held_gestures::show_two_panels;
 use super::*;
 use crate::presentation::native_session::{

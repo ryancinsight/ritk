@@ -62,7 +62,7 @@ pub use roi_intensity::RoiIntensity;
 pub struct AnnotationLocation {
     /// Orthogonal pane axis.
     pub plane: usize,
-    /// Zero-based slice index within the plane.
+    /// Zero-based physical slice along this axis, independent of the browse order.
     pub slice: usize,
 }
 

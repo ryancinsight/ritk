@@ -79,6 +79,7 @@ impl SnapApp {
         let previous = self.displayed_plane(0);
         self.image_browse = order;
         if self.displayed_plane(0) != previous {
+            self.discard_displaced_measurements(0);
             self.refresh_acquired_plane();
         }
     }
@@ -117,15 +118,6 @@ impl SnapApp {
             .map(|v| axis_total(v.shape, axis))
             .unwrap_or(1);
         let next = clamp_index(index, total);
-        let source = self
-            .pointer
-            .pending_annotation_move
-            .as_ref()
-            .map(|edit| edit.source_location)
-            .or_else(|| self.cobb_location());
-        if source.is_some_and(|source| source.plane == axis && source.slice != next) {
-            self.on_drag_end(None);
-        }
         match axis {
             0 => {
                 if next != self.viewer_state.slice_index {
@@ -152,6 +144,7 @@ impl SnapApp {
                 }
             }
         }
+        self.discard_displaced_measurements(axis);
     }
 
     /// Step the slice for `axis` by `delta`, clamped to the valid range.

@@ -59,7 +59,7 @@ pub(crate) fn append_measurement_overlay(
             .map_err(|_| anyhow!("native measurement label allocation failed"))?;
         let pending_index = pending_annotation.map(|(pending_index, _)| pending_index);
         for (index, annotation) in annotations.iter().enumerate() {
-            if !annotation_visible(annotation, view.axis, view.slice_index) {
+            if !annotation_visible(annotation, view.axis, view.physical_plane) {
                 continue;
             }
             let annotation = pending_annotation
@@ -103,7 +103,7 @@ pub(crate) fn append_measurement_preview(
         source
             != (AnnotationLocation {
                 plane: view.axis,
-                slice: view.slice_index,
+                slice: view.physical_plane,
             })
     }) {
         return Ok(());

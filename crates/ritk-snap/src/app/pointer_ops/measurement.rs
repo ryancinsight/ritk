@@ -94,7 +94,35 @@ impl SnapApp {
     pub(in crate::app) fn annotation_location(&self) -> AnnotationLocation {
         AnnotationLocation {
             plane: self.axis,
-            slice: self.axis_slice_info(self.axis).0,
+            slice: self.displayed_plane(self.axis),
+        }
+    }
+
+    /// A navigation or sort can displace a gesture even if the slot is
+    /// unchanged. Unrelated axes and adjustments on the same image keep it.
+    pub(in crate::app) fn discard_displaced_measurements(&mut self, axis: usize) {
+        let slice = self.displayed_plane(axis);
+        let displaced =
+            |location: AnnotationLocation| location.plane == axis && location.slice != slice;
+        let pointer = &self.pointer;
+        if pointer
+            .pending_annotation_move
+            .as_ref()
+            .is_some_and(|edit| displaced(edit.source_location))
+            || pointer.measurement_press.is_some_and(displaced)
+        {
+            self.on_drag_end(None);
+        }
+        if self
+            .pointer
+            .pending_measurement_location
+            .is_some_and(displaced)
+        {
+            self.pointer.pending_measurement_location = None;
+            self.pointer.suspended_measurement = None;
+            if self.tool_state.is_pending_measurement() {
+                self.tool_state = ToolState::Idle;
+            }
         }
     }
 
