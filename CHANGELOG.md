@@ -25,6 +25,8 @@
 
 ### Fixed
 
+- [patch] Verify fractional MR windows and drag sensitivity in the packaged browser workstation (#1233).
+
 - [patch] Use the displayed plane’s finite, nonpadding values to set initial contrast when a scalar image has no usable file window. Keep useful CT presets and select the comparison pane’s own plane (#1283).
 
 - [patch] Preserve calibrated subunit widths in scalar display, MIP, volume rendering, histogram and comparison controls. Scale window drags to the selected interval (#1233, #1424).

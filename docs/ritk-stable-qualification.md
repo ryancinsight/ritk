@@ -25,7 +25,8 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 - [x] [patch] Verify initial contrast against sorted pixel ranks, rescaled DICOM bytes and the selected comparison plane (#1283).
 - [ ] [patch] Open a windowless 12-bit radiograph and a coronal MR study on installed hosts. Verify the opening plane, contrast, and persistence of a manual adjustment.
 - [x] [patch] Verify subunit PET output bytes, file LINEAR rejection, fractional drag and histogram state, and Metal MIP and VR samples (#1233, #1424).
-- [ ] [patch] Repeat the fractional preset and drag on installed hosts.
+- [x] [patch] Verify three [packaged Chrome window cases](../scripts/browser_window.py) with real DICOM files, independent RGBA references and pointer drags (#1233).
+- [ ] [patch] Repeat the fractional PET preset and drag on installed Windows and browser hosts.
 
 - [ ] **0.4.0 — Baseline the release graph.** Reconcile viewer 0.4.0, I/O 0.10.0, the crates.io inventory and installed PyPI wheel. Record a first-open trace on retained CT and redistributable MRI.
 - [ ] **0.4.1 — Verify study admission.** Open a single file, nested extensionless folder and DICOMDIR file set. Compare SOP/series inventory and the expected 34-slice selection on the retained five-series CT when applicable. [Series check](../scripts/verify_ct_series_selection.py)
