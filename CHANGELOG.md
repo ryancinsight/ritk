@@ -61,6 +61,7 @@
 - [patch] Reconstruct native integer MRI slices directly into the volume in ritk-io 0.10.0. The 94-slice browser replay preserves three-plane samples and stabilizes after the second load (#1414).
 - [patch] Exercise segmentation import and rejected-grid undo history after the first brush stroke in both lazy and preallocated editor sessions.
 - [patch] Give each imported NIfTI foreground ID a visible label and select the smallest foreground ID across stored voxels and supplied labels. Keep existing names, colors and visibility (#1480).
+- [patch] Retain only changed voxels for label strokes, group pointer dabs through release or interruption, and restore the previous active label when undoing label creation (#1481, #1480).
 - [patch] Enable standalone AsterSlice session capture on macOS and Linux. Verify selection by echo with classic MR instances and reject coincident planes within one echo (#1414).
 - [patch] Verify per-image window following, manual pinning and restoration with key `0` in the packaged viewer (#1308).
 - [patch] Verify fractional MR windows and drag sensitivity in the packaged browser workstation (#1233).

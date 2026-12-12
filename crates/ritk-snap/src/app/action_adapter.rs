@@ -125,6 +125,7 @@ impl SnapApp {
     pub(crate) fn select_tool(&mut self, tool: ToolKind) {
         self.active_tool = tool;
         self.tool_state = ToolState::Idle;
+        self.finish_label_stroke();
         self.pointer.abandon();
     }
 
@@ -335,6 +336,12 @@ impl SnapApp {
                     }
                     self.on_drag_end(None);
                     return Ok(ViewerActionDisposition::Continue { repaint: true });
+                }
+                // Hosts can coalesce the last move. Repeating the same dab is idempotent.
+                if is_label_tool(owner.tool)
+                    && let Some(viewport) = viewport
+                {
+                    self.apply_label_at_pointer(viewport.axis(), mapped);
                 }
                 if *gesture == PointerGesture::Click {
                     // A modified left release ends a display gesture: it never
