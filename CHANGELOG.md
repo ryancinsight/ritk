@@ -52,6 +52,7 @@
 ### Fixed
 
 - [patch] Preserve every RGB channel code when reading 16-bit PNGs individually or in naturally sorted series (#1219). Grayscale reading retains its existing 8-bit and 16-bit support. The writer still emits windowed 8-bit gray.
+- [patch] Update the workspace lock for serde, serde_core and serde_derive from yanked 1.0.229 to 1.0.230.
 
 ## RITK Codecs (unreleased)
 

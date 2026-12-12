@@ -4,16 +4,13 @@
 
 Target: AsterSlice and RITK 1.0.0. The [sprint plan](docs/ritk-v1-sprint-plan.md) assigns repository and crate versions, dependencies and acceptance criteria. The [stable qualification record](docs/ritk-stable-qualification.md) tracks the release gates. [Executed verification](gap_audit.md#10-candidate-verification) records completed checks.
 
-## RITK PNG 0.4.1 [patch]
-
-- [patch] [#1219](https://github.com/ryancinsight/ritk/issues/1219) covers grayscale and RGB channel precision. Locked package and API checks pass. Hold publication until fresh resolution compiles after the upstream Leto and Eunomia trait mismatch is resolved.
-
 ## Active release sequence
 
 Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately checked sprint exits, from its .0 opening gate through its .9 acceptance gate. Use .10+ for remaining required work before opening the next minor. [Patch-by-patch checklist](docs/ritk-stable-qualification.md#patch-sprint-checklist)
 
 ### Priority work
 
+- [patch] Hold [RITK PNG 0.4.1](gap_audit.md#ritk-png-041-patch) for [#1219](https://github.com/ryancinsight/ritk/issues/1219) until clean public resolution after [Leto #524](https://github.com/ryancinsight/leto/pull/524).
 - [patch] On installed Windows and browser hosts, verify the opening plane’s [initial contrast](https://github.com/ryancinsight/ritk/issues/1283), [fractional display windows](https://github.com/ryancinsight/ritk/issues/1424) and [window controls](https://github.com/ryancinsight/ritk/issues/1233) for AsterSlice 0.4.0.
 
 | Target | Backlog work and disposition |

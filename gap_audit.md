@@ -10,12 +10,7 @@ On macOS, `cargo nextest run --locked -p ritk-snap --lib` passed 697 tests by de
 
 ## AsterSlice 0.4.0 display windows [patch]
 
-On main `1e51baeb3`, the #1424 PET preset at 0.3/0.6 mapped all four
-test pixels to white. The new assertions also exposed the #1233 drag and
-histogram floors and a Metal MIP mapping error. File admission retains the
-[PS3.3 C.11.2](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.11.2.html)
-width constraints. The same resolved mapping supplies CPU and GPU.
-A subunit default display interval uses the existing exact shader path.
+On main `1e51baeb3`, the #1424 PET preset at 0.3/0.6 mapped all four test pixels to white. The new assertions also exposed the #1233 drag and histogram floors and a Metal MIP mapping error. File admission retains the [PS3.3 C.11.2](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.11.2.html) width constraints. The same resolved mapping supplies CPU and GPU. A subunit default display interval uses the existing exact shader path.
 
 On macOS arm64, `cargo nextest run --locked -p ritk-snap --lib` passed 690 tests. With `WGPU_BACKEND=metal` and `--features eframe-shell -j 4` it passed 1,112, including MIP and VR readbacks. Both runs exclude three external-data tests. Strict Clippy passed for the feature-enabled library and tests. The default build has existing unused-code diagnostics. The wasm32 library check passed with an unused helper warning. Installed-host evidence is pending.
 
@@ -132,32 +127,9 @@ Six failures in the macOS ARM64 optimized wheel traced to three numeric differen
 
 ## RITK PNG 0.4.1 [patch]
 
-On `1e51baeb3`, [#1219](https://github.com/ryancinsight/ritk/issues/1219)
-was already fixed for gray by `0a58d9a15`. The RGB reader refused Rgb16.
-Both color entry points now read the native channel buffers. The downstream
-test exercises 65,536 values per channel, mixed depths, natural ordering
-and grayscale rejection. All codes fit the 24-bit binary32 significand.
-JPEG has a separate documented eight-bit display contract.
+On `1e51baeb3`, [#1219](https://github.com/ryancinsight/ritk/issues/1219) was fixed for gray by `0a58d9a15`, but RGB rejected Rgb16. All 65,536 codes fit the 24-bit binary32 significand. The downstream test checks each channel, natural ordering, mixed depths and grayscale rejection. JPEG has a separate eight-bit display contract. The [first comparison](https://github.com/ryancinsight/ritk/blob/aaf8eaed761cf1ebb99b0c40ae9aa677c5be5527/gap_audit.md#ritk-png-041-patch) covers 738 PNG and IO tests, package verification and 223 passing API checks with 30 skips using the original locks. With Serde 1.0.230 replacing yanked 1.0.229, all 846 PNG, IO and spatial tests pass with no skips. Repeat `cargo package --locked -p ritk-png` and the locked Rustdoc comparison before publication.
 
-On macOS arm64, `cargo nextest run --locked -p ritk-png -p ritk-io` passed
-738 tests with no skips. Strict no-dependency Clippy passed for PNG and the
-downstream test. `cargo semver-checks check-release -p ritk-png --baseline-version 0.4.0`
-failed before comparison. A fresh registry-only consumer of 0.4.0 also fails
-at `leto-ops 0.52.0` scalar impls line 313 with Eunomia 0.12.2 (E0277,
-missing RealElement bound). The locked workspace resolves Eunomia 0.12.1.
-The registry 0.4.0 archive ships a lock with Eunomia 0.12.1. Using the
-original lock of each revision, generate JSON with
-`RUSTC_BOOTSTRAP=ritk_png cargo +1.97.0 rustdoc --locked --lib -- -Z unstable-options --output-format json`
-in each package. Compare with `cargo semver-checks check-release -p ritk-png --current-rustdoc <candidate.json> --baseline-rustdoc <published.json> --release-type patch`.
-Version 0.49.0 passes 223 checks and skips 30. Rustdoc 1.97 produces
-format 57, which this checker supports. No source or lock edits are needed.
-
-`cargo package --locked -p ritk-png` builds the eight-file archive, with
-warnings for yanked serde, serde_core and serde_derive 1.0.229.
-Resolution in an isolated extraction of that 0.4.1 archive without its
-lock or any path overrides reproduces E0277 under `cargo check --lib`.
-Hold release pending an upstream correction, a clean dependency check and
-a repeated registry consumer test.
+Both a registry-only 0.4.0 consumer and an unlocked 0.4.1 archive failed E0277 in leto-ops 0.52.0 with Eunomia 0.12.2. A fresh consumer using a checksum-verified local registry with [Leto #524](https://github.com/ryancinsight/leto/pull/524) at `38142042` (leto 0.52.2 and leto-ops 0.52.1) read 196,608 RGB components exactly. Keep the publisher on hold pending public resolution without overrides.
 
 ## MGZ compute reader
 
