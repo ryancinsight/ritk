@@ -34,7 +34,10 @@ use super::{GpuRenderResult, GpuVolumeRenderer};
 impl GpuVolumeRenderer {
     /// Block the calling thread until in-flight GPU work completes for tests.
     pub(super) fn poll_blocking(&mut self) {
-        self.ctx.device.poll(wgpu::Maintain::Wait);
+        self.ctx
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("GPU test submission must complete");
     }
 }
 
@@ -86,6 +89,7 @@ fn make_uniform_volume(depth: usize, rows: usize, cols: usize, value: f32) -> Lo
         origin: [0.0, 0.0, 0.0],
         direction: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
         metadata: None,
+        acquired_planes: crate::AcquiredPlanes::Unqualified,
         source: None,
         modality: None,
         patient_name: None,
@@ -98,6 +102,7 @@ fn make_uniform_volume(depth: usize, rows: usize, cols: usize, value: f32) -> Lo
         radionuclide_half_life_s: None,
         radiopharmaceutical_start_time: None,
         decay_correction: None,
+        padding: ritk_io::StoredPaddingMask::new(0),
     }
 }
 
@@ -121,6 +126,7 @@ fn make_test_volume(depth: usize, rows: usize, cols: usize) -> LoadedVolume {
         origin: [0.0, 0.0, 0.0],
         direction: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
         metadata: None,
+        acquired_planes: crate::AcquiredPlanes::Unqualified,
         source: None,
         modality: None,
         patient_name: None,
@@ -133,6 +139,7 @@ fn make_test_volume(depth: usize, rows: usize, cols: usize) -> LoadedVolume {
         radionuclide_half_life_s: None,
         radiopharmaceutical_start_time: None,
         decay_correction: None,
+        padding: ritk_io::StoredPaddingMask::new(0),
     }
 }
 
@@ -146,10 +153,12 @@ fn make_test_volume(depth: usize, rows: usize, cols: usize) -> LoadedVolume {
 fn gpu_mip_matches_cpu_mip_grayscale() {
     let renderer = GpuVolumeRenderer::try_create();
     let Some(mut renderer) = renderer else {
-        assert_ne!(
-            std::env::var("WGPU_BACKEND").as_deref(),
-            Ok("metal"),
-            "Metal was explicitly selected for the GPU gate"
+        assert!(
+            !matches!(
+                std::env::var("WGPU_BACKEND").as_deref(),
+                Ok("metal" | "vulkan")
+            ),
+            "the explicitly requested GPU test adapter must be available"
         );
         tracing::info!("No GPU available — skipping GPU MIP differential test");
         return;
@@ -208,6 +217,7 @@ fn gpu_mip_cache_invalidated_on_volume_change() {
             origin: [0.0, 0.0, 0.0],
             direction: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
             metadata: None,
+            acquired_planes: crate::AcquiredPlanes::Unqualified,
             source: None,
             modality: None,
             patient_name: None,
@@ -220,6 +230,7 @@ fn gpu_mip_cache_invalidated_on_volume_change() {
             radionuclide_half_life_s: None,
             radiopharmaceutical_start_time: None,
             decay_correction: None,
+            padding: ritk_io::StoredPaddingMask::new(0),
         }
     };
 
@@ -356,4 +367,70 @@ fn gpu_mip_empty_volume_no_panic() {
         [4, 4],
         "Output size must be [cols, rows] = [4, 4]"
     );
+}
+
+#[test]
+fn gpu_tiny_linear_exact_centres_mip_and_vr_before_saturation() {
+    use ritk_io::{DicomObjectNode, DicomTag};
+
+    check_narrow_window(Some(DicomObjectNode::text(
+        DicomTag::new(0x0028, 0x1056),
+        "CS",
+        "LINEAR_EXACT",
+    )));
+}
+
+#[test]
+fn gpu_fractional_display_centres_mip_and_vr_without_file_function() {
+    check_narrow_window(None);
+}
+
+fn check_narrow_window(function: Option<ritk_io::DicomObjectNode>) {
+    let _trace = crate::tests::trace();
+    let arrange = tracing::info_span!("arrange").entered();
+    let Some(mut renderer) = GpuVolumeRenderer::try_create() else {
+        assert!(
+            !matches!(
+                std::env::var("WGPU_BACKEND").as_deref(),
+                Ok("metal" | "vulkan")
+            ),
+            "the explicitly requested GPU test adapter must be available"
+        );
+        return;
+    };
+    let mut volume = make_uniform_volume(1, 1, 3, 0.0);
+    let center = 1.0_f32;
+    volume.data = Arc::new(vec![center.next_down(), center, center.next_up()]);
+    let mut metadata = ritk_io::DicomReadMetadata::default();
+    if let Some(node) = function {
+        metadata.preservation.object.insert(node);
+    }
+    volume.metadata = Some(Box::new(metadata));
+
+    let window = WindowLevel::new(f64::from(center), 1.0e-10);
+    let colormap = NamedColorMap::Grayscale;
+    drop(arrange);
+    let act = tracing::info_span!("act").entered();
+    let mip = render_mip_sync(&mut renderer, &volume, window, colormap)
+        .expect("GPU returns the exact-width MIP");
+    drop(act);
+    let _assert = tracing::info_span!("assert").entered();
+    let channels: Vec<_> = mip.pixels.iter().map(|pixel| pixel.r()).collect();
+    assert_eq!(channels.len(), 3);
+    assert_eq!(channels[0], 0);
+    assert!(channels[1].abs_diff(128) <= 1, "{channels:?}");
+    assert_eq!(channels[2], 255);
+
+    for _ in 0..2 {
+        let _ = renderer.render_vr(&volume, window, colormap, 1.0);
+        renderer.poll_blocking();
+    }
+    let GpuRenderResult::Ready(vr) = renderer.render_vr(&volume, window, colormap, 1.0) else {
+        panic!("GPU must return the exact-width volume rendering");
+    };
+    let alpha: Vec<_> = vr.pixels.iter().map(|pixel| pixel.a()).collect();
+    assert_eq!(alpha.len(), 3);
+    assert_eq!(alpha[0], 0);
+    assert!(alpha[1].abs_diff(128) <= 1, "{alpha:?}");
+    assert_eq!(alpha[2], 255);
 }

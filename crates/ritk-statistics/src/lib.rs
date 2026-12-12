@@ -9,6 +9,7 @@ pub mod label_shape_extended;
 pub mod label_statistics;
 pub mod noise_estimation;
 pub mod normalization;
+pub mod population;
 pub mod position_extrema;
 pub mod value_indices;
 pub use error::StatisticsError;

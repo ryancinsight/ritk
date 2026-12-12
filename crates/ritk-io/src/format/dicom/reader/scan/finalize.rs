@@ -11,8 +11,8 @@ use super::super::types::{DicomSeriesInfo, DicomSliceMetadata, SeriesFirstSeen, 
 
 use super::build_series_object;
 use super::geometry::{
-    assemble_direction, assemble_origin, check_iop_consistency, check_pixel_spacing_consistency,
-    compute_slice_normal, compute_spacing_z, sort_slices_spatially, synthesize_gantry_tilt,
+    assemble_direction, assemble_origin, check_pixel_spacing_consistency, compute_slice_normal,
+    compute_spacing_z, has_common_orientation, sort_slices_spatially, synthesize_gantry_tilt,
 };
 
 /// Shared post-processing logic for both directory and instance scans.
@@ -43,19 +43,30 @@ pub(super) fn finalize_scanned_series(
     first: SeriesFirstSeen,
     series_path: PathBuf,
     sort_tiebreaker: fn(&DicomSliceMetadata, &DicomSliceMetadata) -> std::cmp::Ordering,
-) -> DicomSeriesInfo {
+) -> anyhow::Result<DicomSeriesInfo> {
     // ── Geometry pipeline ──────────────────────────────────────────────
 
     let maybe_normal = compute_slice_normal(&slices);
     sort_slices_spatially(&mut slices, maybe_normal, sort_tiebreaker);
     synthesize_gantry_tilt(&mut slices);
-    check_iop_consistency(&slices);
+
     check_pixel_spacing_consistency(&slices);
 
     let rows = first.rows.unwrap_or(0) as usize;
     let cols = first.cols.unwrap_or(0) as usize;
 
-    let spacing_z = compute_spacing_z(&slices, maybe_normal, first.slice_thickness);
+    // Mixed orientations have no common projection. Discovery retains them
+    // for inspection. Enhanced PET concatenations resolve their per-frame
+    // positions after dimension selection in the multiframe reader.
+    let spatial_slices = if !has_common_orientation(&slices)
+        || slices.first().and_then(|s| s.sop_class_uid.as_deref())
+            == Some("1.2.840.10008.5.1.4.1.1.130")
+    {
+        &[][..]
+    } else {
+        slices.as_slice()
+    };
+    let spacing_z = compute_spacing_z(spatial_slices, maybe_normal, first.slice_thickness)?;
     let [row_spacing, col_spacing] = first
         .pixel_spacing
         .unwrap_or_else(|| [Length::from_unit::<Millimeter>(1.0); 2]);
@@ -77,9 +88,9 @@ pub(super) fn finalize_scanned_series(
         },
         series_object,
     );
-    DicomSeriesInfo {
+    Ok(DicomSeriesInfo {
         path: series_path,
         num_slices: metadata.slices.len(),
         metadata,
-    }
+    })
 }

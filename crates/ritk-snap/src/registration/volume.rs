@@ -34,6 +34,7 @@ pub(crate) fn scalar_input(source: &LoadedVolume) -> Result<LoadedVolume> {
         direction: source.direction,
         modality: source.modality,
         metadata: None,
+        acquired_planes: crate::AcquiredPlanes::Unqualified,
         source: None,
         patient_name: None,
         patient_id: None,
@@ -45,6 +46,7 @@ pub(crate) fn scalar_input(source: &LoadedVolume) -> Result<LoadedVolume> {
         radionuclide_half_life_s: None,
         radiopharmaceutical_start_time: None,
         decay_correction: None,
+        padding: source.padding.clone(),
     })
 }
 

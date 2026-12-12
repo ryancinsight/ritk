@@ -17,9 +17,21 @@ pub(super) fn repair_status(report: StudyRepairReport, output: &Path) -> String 
     } else {
         format!(" {left_out} file(s) left out (not DICOM, or a DICOMDIR).")
     };
+    let unresolved = if report.unresolved.has_unresolved() {
+        format!(
+            " Review {} instance(s): {} date(s), {} time(s), {} UID(s), and {} nontext element(s) retained without repair.",
+            report.instances_with_unresolved_values,
+            report.unresolved.dates,
+            report.unresolved.times,
+            report.unresolved.uids,
+            report.unresolved.nontext_elements,
+        )
+    } else {
+        String::new()
+    };
     format!(
         "Wrote {} instance(s) to {}; {} changed: {} date(s), {} time(s) and {} UID(s) rewritten, \
-         file meta UIDs aligned in {} instance(s).{omitted}",
+         file meta UIDs aligned in {} instance(s).{omitted}{unresolved}",
         report.instances_written,
         output.display(),
         report.instances_repaired,

@@ -37,7 +37,8 @@ pub use fusion::{render_fused_slice, secondary_slice_for_primary, FusedSlicePara
 pub use gpu_mesh::{GpuMeshRenderer, MeshRenderConfig, SsaoConfig};
 pub(crate) use grayscale::map_scalar_value;
 pub use grayscale::{
-    GrayscalePresentation, GrayscalePresentationError, VoiLutFunction, WindowLevel,
+    FileWindow, GrayscalePresentation, GrayscalePresentationError, PositiveF32, VoiLutFunction,
+    WindowLevel,
 };
 pub use histogram::{compute_histogram, histogram_bin_center, histogram_peak_count, Histogram};
 pub use iris::color::NamedColorMap;
@@ -66,3 +67,27 @@ pub use slice_render::SliceRenderer;
 #[cfg(test)]
 #[path = "tests_colormap.rs"]
 mod tests_colormap;
+
+/// Copy a completed packed RGBA readback directly into the viewer image.
+#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
+fn read_mapped_rgba(buffer: &wgpu::Buffer, size: [usize; 2]) -> Option<egui::ColorImage> {
+    let bytes = buffer.slice(..).get_mapped_range().ok()?;
+    let image = egui::ColorImage::from_rgba_unmultiplied(size, &bytes);
+    drop(bytes);
+    buffer.unmap();
+    Some(image)
+}
+
+/// Copy a completed packed premultiplied-RGBA readback (front-to-back volume
+/// compositing output) into the viewer image without re-applying alpha.
+#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
+fn read_mapped_premultiplied_rgba(
+    buffer: &wgpu::Buffer,
+    size: [usize; 2],
+) -> Option<egui::ColorImage> {
+    let bytes = buffer.slice(..).get_mapped_range().ok()?;
+    let image = egui::ColorImage::from_rgba_premultiplied(size, &bytes);
+    drop(bytes);
+    buffer.unmap();
+    Some(image)
+}

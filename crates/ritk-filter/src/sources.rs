@@ -50,18 +50,25 @@ pub fn gaussian_image_source(
 /// Dark periodic Gaussian lines on a bright background. For each **selected**
 /// dimension `d` (`which_dimensions[d]`), the per-axis line profile at physical
 /// position `p_d = origin_d + index_d · spacing_d` is the sum of Gaussians
-/// centred on every grid line `offset_d + k·grid_spacing_d`:
+/// centred on every grid line `offset_d + k·grid_spacing_d`, normalised by its
+/// maximum over the sampled positions of that axis (ITK
+/// `GridImageSource::BeforeThreadedGenerateData`:
+/// `pixels = 1 − pixels / pixels.max_value()`):
 ///
 /// ```text
 /// profile_d(p) = Σ_k exp(−(p − (offset_d + k·grid_spacing_d))² / (2·sigma_d²))
-/// out(index)   = scale · Π_{d selected} (1 − profile_d(p_d))
+/// factor_d(i)  = 1 − profile_d(p_d(i)) / max_j profile_d(p_d(j))
+/// out(index)   = scale · Π_{d selected} factor_d(index_d)
 /// ```
 ///
-/// so the value is `0` on a grid line and `≈ scale` between lines, combining
-/// across selected axes by the product rule (verified against `sitk.GridSource`:
-/// 1-D `x=2` → `scale·(1 − 2·e⁻⁸)`; 2-D `(2,2)` → `scale·(1−p)²`). Grid lines
-/// beyond `8σ` of `p` are below `f32` epsilon and omitted. Parameters are in
-/// sitk `(x, y, z)` order; output buffer is `[z, y, x]`.
+/// Each factor lies in `[0, 1]`, is exactly `0` at the darkest sampled
+/// position (on a line when a sample lands on one) and `≈ 1` between lines, so
+/// the output lies in `[0, scale]` for any offset or line width. ITK's
+/// `GaussianKernelFunction` carries a `1/√(2π)` factor that cancels in the
+/// normalisation. As in ITK, the offset is clamped to `offset_d ≤
+/// grid_spacing_d`, and the lines summed are those from two grid periods below
+/// the axis' lowest sampled coordinate to two above its highest. Parameters are
+/// in sitk `(x, y, z)` order; output buffer is `[z, y, x]`.
 #[expect(clippy::too_many_arguments, reason = "ratchet RITK-LINT-1")]
 pub fn grid_image_source(
     size_xyz: [usize; 3],
@@ -73,34 +80,47 @@ pub fn grid_image_source(
     scale: f64,
     which_dims_xyz: [bool; 3],
 ) -> (Vec<f32>, [usize; 3]) {
-    // Per-axis line profile at physical position `p`.
-    let profile = |d: usize, p: f64| -> f64 {
-        if !which_dims_xyz[d] {
-            return 0.0;
+    // Per-axis normalised factor array (ITK `m_PixelArrays`).
+    let axis_factors = |d: usize| -> Vec<f64> {
+        let n = size_xyz[d];
+        if !which_dims_xyz[d] || n == 0 {
+            return vec![1.0; n];
         }
-        let (sig, gs, off) = (sigma_xyz[d], grid_spacing_xyz[d], grid_offset_xyz[d]);
-        let win = 8.0 * sig; // lines beyond 8σ are < f32 epsilon
-        let klo = ((p - win - off) / gs).floor() as i64;
-        let khi = ((p + win - off) / gs).ceil() as i64;
-        let mut s = 0.0;
-        for k in klo..=khi {
-            let line = off + k as f64 * gs;
-            let t = (p - line) / sig;
-            s += (-0.5 * t * t).exp();
+        let (sig, gs) = (sigma_xyz[d], grid_spacing_xyz[d]);
+        let off = grid_offset_xyz[d].min(gs);
+        let pos = |i: usize| origin_xyz[d] + i as f64 * spacing_xyz[d];
+        let (a, b) = (pos(0), pos(n - 1));
+        let (lo, hi) = (a.min(b), a.max(b));
+        let first = ((lo - off) / gs).floor() as i64 - 2;
+        let last = ((hi - off) / gs).ceil() as i64 + 2;
+        let profile: Vec<f64> = (0..n)
+            .map(|i| {
+                let p = pos(i);
+                (first..=last)
+                    .map(|k| {
+                        let t = (p - k as f64 * gs - off) / sig;
+                        (-0.5 * t * t).exp()
+                    })
+                    .sum()
+            })
+            .collect();
+        let max = profile.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        if max.is_nan() || max <= 0.0 {
+            // Every Gaussian underflowed: no line is visible on this axis.
+            return vec![1.0; n];
         }
-        s
+        profile.into_iter().map(|v| 1.0 - v / max).collect()
     };
+    let (fx, fy, fz) = (axis_factors(0), axis_factors(1), axis_factors(2));
 
     let [nx, ny, nz] = size_xyz;
     let mut out = vec![0.0f32; nx * ny * nz];
     for z in 0..nz {
-        let fz = 1.0 - profile(2, origin_xyz[2] + z as f64 * spacing_xyz[2]);
         for y in 0..ny {
-            let fy = 1.0 - profile(1, origin_xyz[1] + y as f64 * spacing_xyz[1]);
             let row = (z * ny + y) * nx;
+            let fzy = fz[z] * fy[y];
             for x in 0..nx {
-                let fx = 1.0 - profile(0, origin_xyz[0] + x as f64 * spacing_xyz[0]);
-                out[row + x] = (scale * fz * fy * fx) as f32;
+                out[row + x] = (scale * fzy * fx[x]) as f32;
             }
         }
     }

@@ -53,8 +53,7 @@ fn pan_actions_update_viewer_state_without_gui_coordinates() {
 fn window_level_actions_use_the_existing_sensitivity_mapping() {
     let mut app = SnapApp::default();
     app.active_tool = ToolKind::WindowLevel;
-    app.viewer_state.window_center = Some(40.0);
-    app.viewer_state.window_width = Some(400.0);
+    app.viewer_state.window = crate::render::FileWindow::try_new(40.0, 400.0);
     let revision = app.visual_revision;
     let viewport = viewport([64, 64]);
     let mut dispatcher = PresentationDispatcher::new();
@@ -77,8 +76,12 @@ fn window_level_actions_use_the_existing_sensitivity_mapping() {
         PresentationEvent::PointerMove { x: 30.0, y: 15.0 },
     );
 
-    assert_eq!(app.viewer_state.window_center, Some(60.0));
-    assert_eq!(app.viewer_state.window_width, Some(440.0));
+    assert_eq!(
+        app.viewer_state
+            .window
+            .map(|window| (window.center, window.width.get())),
+        Some((60.0, 440.0))
+    );
     assert!(app.visual_revision > revision);
 }
 

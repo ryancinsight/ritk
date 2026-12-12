@@ -4,7 +4,7 @@ use coeus_core::MoiraiBackend;
 use ritk_image::Image;
 use ritk_spatial::{Direction, Point, Spacing};
 
-use super::erode_binary_3d;
+use super::{erode_binary_3d, erode_binary_3d_with_radii};
 use crate::morphology::{native::binary_erode, BinaryErodeFilter, ForegroundValue};
 
 type Backend = MoiraiBackend;
@@ -35,6 +35,7 @@ fn axis_radii_do_not_erode_across_thick_slice_axis() {
     let (image, _) = make_image(vec![1.0; 27], [3, 3, 3]);
     let output = BinaryErodeFilter::new(0)
         .with_axis_radii([0, 1, 1])
+        .with_boundary_to_foreground(false)
         .apply(&image)
         .expect("valid anisotropic erosion");
     let values = flat(&output);
@@ -56,11 +57,29 @@ fn apply(
     flat(&output)
 }
 
+/// Erosion with out-of-image neighbours treated as background
+/// (`BoundaryToForeground = false`).
+fn apply_background_boundary(
+    values: Vec<f32>,
+    dimensions: [usize; 3],
+    radius: usize,
+    foreground: ForegroundValue,
+) -> Vec<f32> {
+    let (image, _) = make_image(values, dimensions);
+    let output = BinaryErodeFilter::new(radius)
+        .with_foreground(foreground)
+        .with_boundary_to_foreground(false)
+        .apply(&image)
+        .expect("binary erosion of a contiguous native image must succeed");
+    flat(&output)
+}
+
 fn reference_erode(
     data: &[f32],
     dimensions: [usize; 3],
     radius: usize,
     foreground: ForegroundValue,
+    boundary_to_foreground: bool,
 ) -> Vec<f32> {
     let [depth, height, width] = dimensions;
     let foreground = foreground.0;
@@ -79,12 +98,12 @@ fn reference_erode(
                                 x.checked_add_signed(dx),
                             ];
                             let [Some(nz), Some(ny), Some(nx)] = neighbor else {
-                                return false;
+                                return boundary_to_foreground;
                             };
-                            nz < depth
-                                && ny < height
-                                && nx < width
-                                && data[nz * height * width + ny * width + nx] == foreground
+                            if nz >= depth || ny >= height || nx >= width {
+                                return boundary_to_foreground;
+                            }
+                            data[nz * height * width + ny * width + nx] == foreground
                         })
                     })
                 });
@@ -107,9 +126,36 @@ fn radius_zero_is_identity_for_binary_input() {
     );
 }
 
+/// ITK `BinaryErodeImageFilter` defaults to `BoundaryToForeground = true`
+/// (#1232): an object filling the image is not eroded from outside it.
+#[test]
+fn itk_default_does_not_erode_from_the_image_border() {
+    assert_eq!(
+        apply(vec![1.0; 27], [3, 3, 3], 1, ForegroundValue::ONE),
+        vec![1.0; 27]
+    );
+    let (image, _) = make_image(vec![1.0; 27], [3, 3, 3]);
+    let output = BinaryErodeFilter::new(1)
+        .apply(&image)
+        .expect("valid erosion");
+    assert_eq!(flat(&output), vec![1.0; 27]);
+    // A half-space object touching five faces keeps every voxel whose
+    // in-image neighbourhood is foreground (the issue's 12³ example scaled
+    // down): only the layer next to the background half is removed.
+    let dims = [6usize, 6, 6];
+    let values: Vec<f32> = (0..216)
+        .map(|i| if i % 6 < 3 { 1.0 } else { 0.0 })
+        .collect();
+    let result = apply(values, dims, 1, ForegroundValue::ONE);
+    for (i, &v) in result.iter().enumerate() {
+        let expected = if i % 6 < 2 { 1.0 } else { 0.0 };
+        assert_eq!(v, expected, "voxel {i}");
+    }
+}
+
 #[test]
 fn border_voxels_erode_to_background() {
-    let result = apply(vec![1.0; 27], [3, 3, 3], 1, ForegroundValue::ONE);
+    let result = apply_background_boundary(vec![1.0; 27], [3, 3, 3], 1, ForegroundValue::ONE);
     let mut expected = vec![0.0; 27];
     expected[13] = 1.0;
     assert_eq!(result, expected);
@@ -125,7 +171,7 @@ fn background_remains_background() {
 
 #[test]
 fn erosion_strips_one_border_layer() {
-    let result = apply(vec![1.0; 45], [3, 3, 5], 1, ForegroundValue::ONE);
+    let result = apply_background_boundary(vec![1.0; 45], [3, 3, 5], 1, ForegroundValue::ONE);
     let mut expected = vec![0.0; 45];
     expected[21..=23].fill(1.0);
     assert_eq!(result, expected);
@@ -133,7 +179,7 @@ fn erosion_strips_one_border_layer() {
 
 #[test]
 fn erosion_strips_two_border_layers() {
-    let result = apply(vec![1.0; 175], [5, 5, 7], 2, ForegroundValue::ONE);
+    let result = apply_background_boundary(vec![1.0; 175], [5, 5, 7], 2, ForegroundValue::ONE);
     let mut expected = vec![0.0; 175];
     expected[86..=88].fill(1.0);
     assert_eq!(result, expected);
@@ -142,7 +188,7 @@ fn erosion_strips_two_border_layers() {
 #[test]
 fn custom_foreground_value_is_preserved() {
     let foreground = ForegroundValue::from(255.0);
-    let result = apply(vec![255.0; 45], [3, 3, 5], 1, foreground);
+    let result = apply_background_boundary(vec![255.0; 45], [3, 3, 5], 1, foreground);
     let mut expected = vec![0.0; 45];
     expected[21..=23].fill(255.0);
     assert_eq!(result, expected);
@@ -184,8 +230,19 @@ fn bounded_exhaustive_binary_volumes_match_independent_reference() {
         for radius in 0..=2 {
             assert_eq!(
                 erode_binary_3d(&values, DIMENSIONS, radius, ForegroundValue::ONE),
-                reference_erode(&values, DIMENSIONS, radius, ForegroundValue::ONE),
+                reference_erode(&values, DIMENSIONS, radius, ForegroundValue::ONE, true),
                 "mask={mask:#05x}, radius={radius}"
+            );
+            assert_eq!(
+                erode_binary_3d_with_radii(
+                    &values,
+                    DIMENSIONS,
+                    [radius; 3],
+                    ForegroundValue::ONE,
+                    false
+                ),
+                reference_erode(&values, DIMENSIONS, radius, ForegroundValue::ONE, false),
+                "mask={mask:#05x}, radius={radius}, background boundary"
             );
         }
     }

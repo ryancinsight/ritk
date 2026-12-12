@@ -98,7 +98,8 @@ pub fn extract_vec_infallible<B: Backend, const D: usize>(
 ///   product of `dims`.
 /// - `dims`  — Output shape `[usize; D]`.
 /// - `src`   — Reference image from which origin, spacing, and direction are
-///   copied.
+///   copied, together with its coordinate map when `dims == src.shape()`
+///   (see [`carry_coordinate_map`]).
 ///
 /// # Panics
 /// Does not panic; the only possible failure is a Coeus backend OOM, which is
@@ -113,7 +114,7 @@ pub fn rebuild<B: Backend, const D: usize>(
     src: &Image<f32, B, D>,
 ) -> Image<f32, B, D> {
     let backend = B::default();
-    Image::from_flat_on(
+    let out = Image::from_flat_on(
         vals,
         dims,
         *src.origin(),
@@ -121,7 +122,31 @@ pub fn rebuild<B: Backend, const D: usize>(
         *src.direction(),
         &backend,
     )
-    .expect("rebuild preserves the source rank and validated output shape")
+    .expect("rebuild preserves the source rank and validated output shape");
+    carry_coordinate_map(out, src)
+}
+
+/// Copy `src`'s [`ritk_spatial::CoordinateMap`] onto a rebuilt `out` of the
+/// same shape (#1179).
+///
+/// `Image::from_flat_on` always sets a Cartesian map, so without this a
+/// shape-preserving filter on a beam-space image (curvilinear, phased-array,
+/// slice-series) silently returned Cartesian geometry. When the output shape
+/// differs, the beam/sample indexing of a non-Cartesian map no longer matches
+/// the grid, so the output stays Cartesian as before.
+pub fn carry_coordinate_map<T, B, const D: usize>(
+    out: Image<T, B, D>,
+    src: &Image<T, B, D>,
+) -> Image<T, B, D>
+where
+    T: coeus_core::Scalar,
+    B: coeus_core::ComputeBackend,
+{
+    if src.coordinate_map().is_cartesian() || out.shape() != src.shape() {
+        return out;
+    }
+    out.with_coordinate_map(src.coordinate_map().clone())
+        .expect("the source map was already validated for rank D")
 }
 
 #[inline]

@@ -198,32 +198,22 @@ impl SnapApp {
                             }
                             ui.separator();
                             ui.label("Secondary W/L");
-                            let mut c = self
-                                .secondary_window_center
-                                .unwrap_or(DEFAULT_WINDOW_CENTER);
-                            let mut w = self
-                                .secondary_window_width
-                                .unwrap_or(DEFAULT_WINDOW_WIDTH)
-                                .max(1.0);
+                            let (mut c, mut w) = self
+                                .secondary_window
+                                .map(|window| (window.center, window.width.get()))
+                                .unwrap_or((DEFAULT_WINDOW_CENTER, DEFAULT_WINDOW_WIDTH));
+                            let speed =
+                                crate::ui::window_level::drag_sensitivity(f64::from(w)).min(1.0);
                             let c_changed = ui
-                                .add(
-                                    egui::DragValue::new(&mut c)
-                                        .speed(1.0)
-                                        .fixed_decimals(0)
-                                        .prefix("C:"),
-                                )
+                                .add(egui::DragValue::new(&mut c).speed(speed).prefix("C:"))
                                 .changed();
                             let w_changed = ui
-                                .add(
-                                    egui::DragValue::new(&mut w)
-                                        .speed(1.0)
-                                        .fixed_decimals(0)
-                                        .prefix("W:"),
-                                )
+                                .add(egui::DragValue::new(&mut w).speed(speed).prefix("W:"))
                                 .changed();
-                            if c_changed || w_changed {
-                                self.secondary_window_center = Some(c);
-                                self.secondary_window_width = Some(w.max(1.0));
+                            if (c_changed || w_changed)
+                                && let Some(window) = crate::render::FileWindow::try_display(c, w)
+                            {
+                                self.secondary_window = Some(window);
                                 self.bump_visual_revision();
                             }
                             ui.separator();

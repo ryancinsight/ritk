@@ -9,6 +9,7 @@ use anyhow::{anyhow, bail};
 use coeus_core::{ComputeBackend, CpuAddressableStorage, Scalar};
 use coeus_tensor::Tensor;
 use ritk_spatial::CoordinateMap;
+use std::array::from_fn;
 
 use crate::types::Image;
 
@@ -39,9 +40,8 @@ where
                 points.shape()
             );
         }
-        let inverse = self
-            .direction
-            .try_inverse()
+        let coefficients = self
+            .cartesian_world_to_index_coefficients()
             .ok_or_else(|| anyhow!("image direction matrix is singular"))?;
         let origin = (0..D)
             .map(|axis| <T as eunomia::FloatElement>::from_f64(self.origin[axis]))
@@ -49,9 +49,7 @@ where
         let matrix = (0..D)
             .flat_map(|input_axis| {
                 (0..D).map(move |output_axis| {
-                    <T as eunomia::FloatElement>::from_f64(
-                        inverse[(output_axis, input_axis)] / self.spacing[output_axis],
-                    )
+                    <T as eunomia::FloatElement>::from_f64(coefficients[output_axis][input_axis])
                 })
             })
             .collect::<Vec<_>>();
@@ -119,24 +117,17 @@ where
         n: usize,
         backend: &B,
     ) -> anyhow::Result<Tensor<T, B>> {
-        let inv_dir = self
-            .direction()
-            .try_inverse()
-            .expect("invariant: direction matrix must be invertible");
-
-        // t[r][c] maps axis-major input column r to innermost-first output column
-        // c (axis = D-1-c): t[r][c] = inv_dir[(axis, r)] / spacing[axis]. The
-        // division is performed in f64 then narrowed to T, matching the Coeus
-        // matrix build's `as f32`.
-        let mut t = [[<T as eunomia::NumericElement>::ZERO; D]; D];
-        for (r, row) in t.iter_mut().enumerate() {
-            for (c, cell) in row.iter_mut().enumerate() {
-                let axis = D - 1 - c;
-                *cell = <T as eunomia::FloatElement>::from_f64(
-                    inv_dir[(axis, r)] / self.spacing()[axis],
-                );
-            }
-        }
+        // `Image::new` accepts any `Direction`, so a singular one is a caller
+        // error, not an invariant: report it on the error channel (#1171).
+        let coefficients = self
+            .cartesian_world_to_index_coefficients()
+            .ok_or_else(|| anyhow!("image direction matrix is singular"))?;
+        // The CPU path emits innermost-first index columns.
+        let t: [[T; D]; D] = from_fn(|input_axis| {
+            from_fn(|column| {
+                <T as eunomia::FloatElement>::from_f64(coefficients[D - 1 - column][input_axis])
+            })
+        });
         let origin_t = self.origin_narrowed();
 
         let src = points.as_slice();
@@ -203,18 +194,16 @@ where
         n: usize,
         backend: &B,
     ) -> anyhow::Result<Tensor<T, B>> {
-        // m[r][c] maps innermost-first index column r (axis = D-1-r) to axis-major
-        // output column c: m[r][c] = spacing[axis] * direction[(c, axis)]. Product
-        // in f64 then narrowed to T, matching the Coeus matrix build's `as f32`.
-        let mut m = [[<T as eunomia::NumericElement>::ZERO; D]; D];
-        for (r, row) in m.iter_mut().enumerate() {
-            let axis = D - 1 - r;
-            for (c, cell) in row.iter_mut().enumerate() {
-                *cell = <T as eunomia::FloatElement>::from_f64(
-                    self.spacing()[axis] * self.direction()[(c, axis)],
-                );
-            }
-        }
+        let coefficients = gaia_cartesian::index_to_world_linear(
+            self.spacing().to_array(),
+            self.direction().inner().rows(),
+        );
+        // The CPU path accepts innermost-first index columns.
+        let m: [[T; D]; D] = from_fn(|column| {
+            from_fn(|output_axis| {
+                <T as eunomia::FloatElement>::from_f64(coefficients[output_axis][D - 1 - column])
+            })
+        });
         let origin_t = self.origin_narrowed();
 
         let src = indices.as_slice();
@@ -382,7 +371,7 @@ where
         let inv_dir = self
             .direction()
             .try_inverse()
-            .expect("invariant: direction matrix must be invertible");
+            .ok_or_else(|| anyhow!("image direction matrix is singular"))?;
         let origin_t = self.origin_narrowed();
         let src = points.as_slice();
         let mut out = vec![<T as eunomia::NumericElement>::ZERO; n * D];
@@ -503,6 +492,16 @@ where
             shape[1]
         );
         shape[0]
+    }
+}
+
+impl<T: Scalar, B: ComputeBackend, const D: usize> Image<T, B, D> {
+    fn cartesian_world_to_index_coefficients(&self) -> Option<[[f64; D]; D]> {
+        let inverse = self.direction().try_inverse()?;
+        Some(gaia_cartesian::world_to_index_linear(
+            self.spacing().to_array(),
+            inverse.inner().rows(),
+        ))
     }
 }
 

@@ -54,3 +54,37 @@ fn expand_updates_spacing_and_origin() {
     assert!((out.spacing().to_array()[2] - 1.0).abs() < 1e-9);
     assert!((out.origin().to_array()[2] - (-0.5)).abs() < 1e-9);
 }
+
+/// Regression for #1198: the half-voxel origin shift is a tensor-axis offset
+/// and must go through the direction matrix. Axial LPS volume with spacing
+/// `[3, 1, 0.5]` (z, y, x) and direction columns z→+S, y→−A, x→−L: ITK gives
+/// `origin + D·(spacing ⊙ (½/f − ½))` = `[90.125, 126.25, −72.75]` for f = 2.
+#[test]
+fn expand_origin_shift_follows_direction_matrix() {
+    use ritk_spatial::Direction;
+    let direction = Direction::from_rows([[0.0, 0.0, -1.0], [0.0, -1.0, 0.0], [1.0, 0.0, 0.0]]);
+    let img = ts::make_image_with::<f32, B, 3>(
+        vec![1.0; 8],
+        [2, 2, 2],
+        Some(Point::new([90.0, 126.0, -72.0])),
+        Some(Spacing::new([3.0, 1.0, 0.5])),
+        Some(direction),
+    );
+    let expected = [90.125, 126.25, -72.75];
+    let legacy = ExpandImageFilter::new([2, 2, 2]).apply(&img);
+    let native = ExpandImageFilter::new([2, 2, 2])
+        .apply_native(&img, &B::default())
+        .expect("native expand succeeds");
+    for out in [&legacy, &native] {
+        let o = out.origin().to_array();
+        for d in 0..3 {
+            assert!(
+                (o[d] - expected[d]).abs() < 1e-12,
+                "origin[{d}] = {}, expected {}",
+                o[d],
+                expected[d]
+            );
+        }
+        assert_eq!(out.direction(), &direction);
+    }
+}

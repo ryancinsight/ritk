@@ -2,15 +2,20 @@
 
 All signatures derived from ``ritk-python/src/connectome/``.
 
-Array conventions: label volumes are ``[Z, Y, X]``, and ``spacing``, ``origin``,
-and ``direction`` are given outermost-axis first — the same order an ``Image``
-reports. Streamlines are ``[N, 3]`` float arrays in the parcellation's physical
-frame.
+Array conventions: label volumes are ``[Z, Y, X]``. ``Parcellation(...)`` takes
+``spacing`` outermost-axis first (the order ``Image.spacing`` reports), ``origin``
+as a physical ``(x, y, z)`` point (not ``Image.origin``'s ``(oz, oy, ox)``), and
+``direction`` with columns in ``[Z, Y, X]`` order (not ``Image.direction``'s
+SimpleITK order). ``Parcellation.from_image`` copies an ``Image``'s geometry
+without conversion. Streamlines are ``[N, 3]`` float arrays in the
+parcellation's physical frame.
 """
 
 from __future__ import annotations
 
 from typing import Any, Sequence
+
+from ritk._ritk.image import Image
 
 class Parcellation:
     def __init__(
@@ -21,6 +26,12 @@ class Parcellation:
         direction: Sequence[float] | None = None,
         region_names: list[tuple[int, str]] | None = None,
     ) -> None: ...
+    @staticmethod
+    def from_image(
+        labels: Any,
+        image: Image,
+        region_names: list[tuple[int, str]] | None = None,
+    ) -> Parcellation: ...
     def __len__(self) -> int: ...
     def __repr__(self) -> str: ...
     @property

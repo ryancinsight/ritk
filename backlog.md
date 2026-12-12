@@ -2,12 +2,38 @@
 
 [Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
 
+Target: AsterSlice and RITK 1.0.0. The [sprint plan](docs/ritk-v1-sprint-plan.md) assigns repository and crate versions, dependencies and acceptance criteria. The [stable qualification record](docs/ritk-stable-qualification.md) tracks the release gates. [Executed verification](gap_audit.md#10-candidate-verification) records completed checks.
 
-Target: AsterSlice and RITK 1.0.0. The milestone and item blocks below carry the acceptance checklist. [Executed verification](gap_audit.md#10-candidate-verification) records completed checks.
+[major] Implement the [approved DICOM frame migration](docs/adr/0072-dicom-frame-migration.md) and hold both providers out of automatic publication for [#1444](https://github.com/ryancinsight/ritk/pull/1444).
+
+## Active release sequence
+
+Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately checked sprint exits, from its .0 opening gate through its .9 acceptance gate. Use .10+ for remaining required work before opening the next minor. [Patch-by-patch checklist](docs/ritk-stable-qualification.md#patch-sprint-checklist)
+
+### Priority work
+
+- [minor] RITK I/O 0.10.0. [Native dataset recovery](gap_audit.md#native-dataset-recovery-minor) qualifies three encodings. Continue [#1432](https://github.com/ryancinsight/ritk/issues/1432) with opt-in study repair, source preservation and rollback on unrecoverable instances.
+
+- [patch] After the [Chrome MR replay](scripts/browser_window.py) of [per-image windows](https://github.com/ryancinsight/ritk/issues/1308), verify installed Windows controls and PET presets on both hosts. Track the opening plane’s [initial contrast](https://github.com/ryancinsight/ritk/issues/1283), [fractional display windows](https://github.com/ryancinsight/ritk/issues/1424) and [window controls](https://github.com/ryancinsight/ritk/issues/1233) for AsterSlice 0.4.0.
+
+- [patch] Keep [VTK 0.6.0](docs/adr/0071-flat-mesh-cell-storage.md) with the [Spatial 0.7.0 release](docs/adr/0070-checked-voxel-spacing.md). Verify the packaged VTK crate against published Spatial before restoring automatic publication.
+
+- [patch] Verify [stored padding](https://github.com/ryancinsight/ritk/issues/1305) through the remaining encapsulated codecs. The session histogram and rectangle tool now use the decoded mask for classic CT.
+
+| Target | Backlog work and disposition |
+| --- | --- |
+| 0.4.x | [Encoded study qualification](backlog/RITK-SNAP-FORMAT-VIEWER-001.md), [JPEG Lossless CT verification](gap_audit.md#ritk-dicom-ljif-001) and [Windows launch #1157](https://github.com/ryancinsight/ritk/pull/1157). |
+| 0.5.x | [major] Coordinate the downstream release of [checked voxel spacing 0.7.0](docs/adr/0070-checked-voxel-spacing.md) for [#1170](https://github.com/ryancinsight/ritk/issues/1170). [Calibration and units](backlog/RITK-DICOM-CALIBRATION-UNITS-001.md), [pixel aspect](backlog/RITK-DICOM-PIXEL-ASPECT-RESOLUTION-001.md), [JPEG 2000 working memory](gap_audit.md#RITK-J2K-TILE-ALLOCATION-001), [format read budgets](backlog/SEC-446-05.md), [parser coverage](backlog/RITK-GAP-2026-08-20-02.md), [fixture retention](backlog/RITK-FIXTURE-RETENTION-001.md) and [raster provider work #1147](https://github.com/ryancinsight/ritk/pull/1147). |
+| 0.6.x | [Format conversion and participating adapters](backlog/RITK-FORMAT-CONVERSION-001.md), [open/launch](backlog/RITK-SNAP-NATIVE-OPEN-001.md), [export verification](backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md), [numbered export follow-ups](gap_audit.md#RITK-DICOM-ANONYMIZE-EXPORT-003) and [repair follow-ups](gap_audit.md#RITK-DICOM-REPAIR-STUDY-002). |
+| 0.7.x | [Oblique MPR and its prerequisites](backlog/RITK-SNAP-OBLIQUE-NATIVE-001.md), [measurement convention](backlog/RITK-SNAP-MEASUREMENT-UNITS-001.md), [ROI behavior](backlog/RITK-SNAP-ROI-NATIVE-001.md), [CT/MR registration](.github/workflows/asterslice-registration.yml) and [large-study resource bounds](backlog/RITK-SNAP-LARGE-STUDY-001.md). |
+| 0.8.x | [Advanced tools](#M-viewer-advanced), [mesh](backlog/RITK-MESH-CONVERSION-001.md) and [tractogram](backlog/RITK-TRACTOGRAM-CONVERSION-001.md) conversion, [native input](backlog/RITK-SNAP-NATIVE-INPUT-PARITY-001.md) and [eframe removal](backlog/RITK-SNAP-EFRAME-REMOVAL-001.md). |
+| 0.9.x | [Stable qualification](backlog/ritk-stable-qualification.md), [release version history](backlog/RITK-GAP-2026-08-20-07.md), [lint/rustdoc floors](backlog/RITK-GAP-2026-08-20-06.md) and [CI gate](backlog/RITK-CI-MERGE-GATE-001.md). |
+
 
 # Milestones
 <a id="M-viewer-reading"></a>
 ## M-viewer-reading — 0.2.0 — read a single study on the native shell
+- [x] [patch] Resume [cine playback](gap_audit.md#cine-playback-after-a-pause-patch) without repeated jumps after a long pause ([#1483](https://github.com/ryancinsight/ritk/issues/1483)). Verify the active slice and linked cursor.
 - exit: `cargo nextest run -p ritk-snap -E 'test(pointer_bindings) or test(modifier_gesture) or test(native_annotation) or test(native_display) or test(native_view_transform) or test(native_overlay_text) or test(measure_set)'`
 - [patch] One workstation serves Windows and the web. Chromium verifies real MR and CT comparison, measurements and the three MRI planes. The [reading checklist](backlog/RITK-SNAP-RADIANT-UI-001.md) records host verification and display-coordinate navigation against the [manual comparison](docs/manual/features.md#reading-workstation-parity).
 - needs: none
@@ -17,7 +43,7 @@ Target: AsterSlice and RITK 1.0.0. The milestone and item blocks below carry the
 - exit: `cargo nextest run -p ritk-snap -E 'test(native_linked_display) or test(native_grid_cursor) or test(native_manual_alignment) or test(native_cross_reference) or test(native_scroll_matches_physical) or test(patient_stack) or test(native_load) or test(native_projection) or test(oblique)'`; `metis-browser-dicom.yml` green on chromium jobs
 - [minor] Automatic slice linking and cross-reference lines use the displayed patient planes, including qualified sagittal and coronal reformats. The held comparison cursor uses the displayed plane on both ends. The [comparison checklist](docs/manual/comparison-checklist.md) records manual slice alignment, intersecting-plane overlays and per-pane 1:1 zoom limits. Linked display settings and the patient-space grid cursor share the desktop and browser implementation.
 <a id="RITK-BROWSER-READ-001"></a><a id="RITK-BROWSER-WEBGPU-001"></a>
-- [minor] The scalar reader transfers its pixel allocation to the viewer. All nine [saved-study browser scenarios](gap_audit.md#saved-study-browser-qualification-patch) passed on main, including four consecutive Chromium loads and hosted WebGPU. The [viewer checklist](backlog/ritk-stable-qualification.md) records exact three-plane readback on native Apple-silicon and Intel Safari.
+- [minor] The scalar reader transfers its pixel allocation to the viewer. All nine [saved-study browser scenarios](gap_audit.md#saved-study-browser-qualification-patch) passed on main, including four consecutive Chromium loads and hosted WebGPU. The [viewer checklist](docs/ritk-stable-qualification.md) records exact three-plane readback on native Apple-silicon and Intel Safari.
 - needs: M-viewer-reading
 - non-goals: fusion
 <a id="M-viewer-access"></a>
@@ -25,14 +51,16 @@ Target: AsterSlice and RITK 1.0.0. The milestone and item blocks below carry the
 - exit: `cargo nextest run -p ritk-snap -E 'test(native_open) or test(native_tags) or test(native_export) or test(native_session_round_trip) or test(native_pacs) or test(native_archive)'`
 - exit: `cargo nextest run -p ritk-snap -E 'test(=presentation::native_session::tests::anonymize::native_anonymize_basic_replaces_identifiers_and_instance_uids)'` (export a de-identified study copy)
 - exit: `cargo nextest run -p ritk-snap -E 'test(=presentation::native_session::tests::repair::native_repair_writes_a_corrected_copy_and_leaves_the_source)'` (write a repaired study copy)
-- [minor] Open a verified export from the Anonymize menu. The [qualification checklist](backlog/ritk-stable-qualification.md) covers folder opening in the browser, the downloaded MRI and stable initial selection on the five-series CT for both export profiles.
+- [x] [patch] Verify per-instance RGB precision from files and cached Part 10 bytes after an earlier valid scan ([#1390](https://github.com/ryancinsight/ritk/pull/1390)).
+- [x] [patch] Protect source aliases and prior exports on failed [verification](https://github.com/ryancinsight/ritk/issues/1319). Track the diagnostics migration separately in #1334.
+- [minor] Open a verified export from the Anonymize menu. The [qualification checklist](docs/ritk-stable-qualification.md) covers folder opening in the browser, the downloaded MRI and stable initial selection on the five-series CT for both export profiles.
 - [minor] Web Basic and Strict ZIP export and immediate reopen pass the retained five-series CT check. Repeat download delivery on Safari with the shared phantom.
 - needs: M-viewer-compare
 - non-goals: cloud storage
 <a id="M-viewer-advanced"></a>
 ## M-viewer-advanced — 1.0.0 — advanced reading tools
 - exit: `cargo nextest run -p ritk-snap -E 'test(native_filter) or test(native_vr) or test(native_fusion) or test(native_dynamic) or test(native_documents) or test(native_movie) or test(native_shell)'`
-- exit: `cargo semver-checks` for `ritk-snap`; `cargo publish --dry-run` for the viewer's closure
+- exit: `cargo semver-checks` for `ritk-snap` against a source baseline and for the published Rust surface against registry baselines. Run `cargo publish --dry-run` for the publishable dependency closure. Verify the installed viewer through its application distribution.
 - exit: `cargo doc` with no new warnings; zero open correctness items and verified compatibility for AsterSlice controls, the CLI, Python and published Rust crate APIs ([ADR 0059](docs/adr/0059-release-scope-1-0.md))
 - [patch] The macOS ARM64 Python wheel passes the SimpleITK denoising and squared-magnitude comparisons. Cross-platform Python qualification remains open.
 - needs: M-viewer-access
@@ -43,25 +71,11 @@ Target: AsterSlice and RITK 1.0.0. The milestone and item blocks below carry the
 
 ## Viewer integration checklist
 
-- [x] [major] Carry typed DICOM geometry and isotope activity into the viewer.
-  Validate file round trips, isotope units by SOP class, and SUV pixel units.
-
-- [x] [major] Quantify Enhanced PET spatial voxels using the declared real-world
-  mapping and frame-appropriate isotope activity.
-
-- [x] [major] Reconstruct and select temporal and gated Enhanced PET volumes within one object.
-
-- [x] [minor] Reconstruct Enhanced PET concatenations from the exact scanned
-  instances. Validate ordinal continuity, geometry, and per-frame SUV.
-
-- [x] [patch] Use the published Aequitas and Eunomia releases in RITK.
-- [x] [patch] Verify geometry-based interpolation of an interior Enhanced
-  PET plane between complete concatenation members.
-- [x] [minor] Label synthesized Enhanced PET planes on the storage-depth
-  view. Preserve each selected reconstruction's measured, interpolated,
-  and copied-edge provenance.
-- [x] [patch] Resolve one published Aequitas 0.5.0 and one Eunomia 0.12.1
-  in the public compatibility candidate.
+- [x] [major] Verify DICOM geometry, file round trips, activity by SOP class and SUV pixel units.
+- [x] [major] Quantify Enhanced PET with the declared mapping and frame activity. Select temporal and gated volumes within one object.
+- [x] [minor] Verify Enhanced PET concatenation order, geometry, per-frame SUV and measured, interpolated or edge-copied plane labels.
+- [x] [patch] Verify interior-plane interpolation between complete concatenation members.
+- [x] [patch] Resolve one published Aequitas 0.5.0 and Eunomia 0.12.1 in the public compatibility candidate.
 - [ ] [patch] Advance the lock to merged provider revisions and repeat native
   viewer and registry package verification on the integration head.
 
@@ -69,7 +83,7 @@ Target: AsterSlice and RITK 1.0.0. The milestone and item blocks below carry the
 
 <a id="RITK-DICOM-LJIF-001"></a>- [RITK-DICOM-LJIF-001](gap_audit.md#ritk-dicom-ljif-001) — Verify skull CT JPEG Lossless import [patch] — release qualification
 
-<a id="ritk-stable-qualification"></a>- [RITK-STABLE-QUALIFICATION](backlog/ritk-stable-qualification.md) — ritk stable-release qualification [patch] — todo
+<a id="ritk-stable-qualification"></a>- [RITK-STABLE-QUALIFICATION](backlog/ritk-stable-qualification.md) — qualify the 0.4.0 candidate and track release gates through 1.0.0 — todo
 <a id="RITK-FORMAT-RESCUE-RECONCILE-001"></a>- [RITK-FORMAT-RESCUE-RECONCILE-001](backlog/RITK-FORMAT-RESCUE-RECONCILE-001.md) — Rehome format work from stale rescue branches — blocked
 <a id="RITK-GAP-2026-08-20-02"></a>- [RITK-GAP-2026-08-20-02](backlog/RITK-GAP-2026-08-20-02.md) — Fuzz supported format parsers — todo
 <a id="RITK-VTK-IMAGE-CONTRACT-001"></a>- [RITK-VTK-IMAGE-CONTRACT-001](backlog/RITK-VTK-IMAGE-CONTRACT-001.md) — Separate VTK image semantics — todo

@@ -195,12 +195,14 @@ impl PyConnectivityMatrix {
     ///
     /// They share the all-pairs shortest-path solution, which dominates the
     /// cost, so deriving them together costs what any one of them costs alone.
-    /// The GIL is released for the computation.
-    fn measures(&self, py: Python<'_>) -> PyGraphMeasures {
-        let matrix = &self.inner;
-        PyGraphMeasures {
-            inner: py.detach(|| matrix.measures()),
-        }
+    /// The GIL is released for the computation. MeanLength weights are
+    /// physical costs, so this strength report raises ValueError for them.
+    fn measures(&self, py: Python<'_>) -> RitkResult<PyGraphMeasures> {
+        Ok(PyGraphMeasures {
+            inner: py
+                .detach(|| self.inner.measures())
+                .map_err(RitkPyError::value)?,
+        })
     }
 
     /// The rich-club curve against a degree-preserving null model.
@@ -221,7 +223,8 @@ impl PyConnectivityMatrix {
     /// started.
     ///
     /// Raises:
-    ///     ValueError: if the ensemble size or swap count is zero.
+    ///     ValueError: if the ensemble size or swap count is zero, or the
+    ///         matrix uses MeanLength rather than a strength weighting.
     #[pyo3(signature = (ensemble_size, seed, swaps_per_edge=None))]
     fn rich_club<'py>(
         &self,

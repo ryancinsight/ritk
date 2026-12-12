@@ -38,6 +38,8 @@ pub(super) enum Menu {
 pub(super) enum WindowAction {
     OpenMenu(Menu),
     OpenStudy,
+    AddStudy,
+    SetImageSort(ritk_io::format::dicom::ImageSortMode),
 
     Anonymize(AnonymizationScope, Deidentification),
 
@@ -100,6 +102,7 @@ pub(super) enum WindowAction {
     ToggleCine,
     StepEnhancedPetVolume(isize),
     ResetView,
+    RestoreFileWindow,
     ApplyWindowPreset {
         index: usize,
     },
@@ -149,7 +152,7 @@ impl WindowAction {
         if self == Self::OpenExportedCopy {
             return true;
         }
-        self == Self::OpenStudy
+        matches!(self, Self::OpenStudy | Self::AddStudy)
     }
 }
 

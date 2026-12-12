@@ -156,7 +156,7 @@ fn main() -> Result<()> {
     }
 
     let grayscale_study = output.join("grayscale-study");
-    let (grayscale_filename, grayscale_bytes) = fixtures::write_grayscale_presentation(
+    let (grayscale_filename, grayscale_bytes) = fixtures::grayscale::write_grayscale_presentation(
         &grayscale_study,
         "MONOCHROME1",
         Some("LINEAR_EXACT"),
@@ -375,7 +375,7 @@ fn main() -> Result<()> {
         "grayscale": {
             "shape": grayscale_volume.shape,
             "channels": grayscale_volume.channels,
-            "stored_samples": fixtures::PRESENTATION_STORED,
+            "stored_samples": fixtures::grayscale::PRESENTATION_STORED,
             "decoded_values": grayscale_volume.data.as_ref(),
             "photometric": "MONOCHROME1",
             "voi_function": "LINEAR_EXACT",

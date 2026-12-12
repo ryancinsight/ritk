@@ -5,14 +5,15 @@ use bytes::Bytes;
 use consus_core::ParseBudget;
 use std::ops::Range;
 
+use crate::dataset::VR;
 use crate::{DicomTag, TransferSyntaxKind};
 
-use super::{Event, Scanner};
+use super::{Event, NativeDatasetError, Scanner};
 
 #[derive(Debug)]
 struct RootValue {
     range: Range<usize>,
-    compound: bool,
+    primitive_vr: Option<VR>,
 }
 
 /// Select top-level values from a structurally validated Part 10 file.
@@ -29,21 +30,48 @@ pub fn scan_part10_attributes<'a, const N: usize>(
     budget: &ParseBudget,
     tags: [DicomTag; N],
 ) -> Result<Part10Attributes<'a, N>> {
+    scan_attributes(data, budget, tags, None)
+}
+
+/// Select top-level attributes from a bare dataset with a declared native syntax.
+///
+/// The scanner borrows the original encoded value spans, validates the entire
+/// structure and rejects duplicate selected tags. It never copies Pixel Data.
+/// This operation does not infer a syntax or validate SOP identities.
+///
+/// # Errors
+/// Returns the structural, syntax and budget errors of
+/// [super::validate_native_dataset], or a duplicate selected tag error.
+pub fn scan_native_dataset_attributes<'a, const N: usize>(
+    data: &'a [u8],
+    syntax: &TransferSyntaxKind,
+    budget: &ParseBudget,
+    tags: [DicomTag; N],
+) -> Result<DatasetAttributes<'a, N>> {
+    scan_attributes(data, budget, tags, Some(syntax))
+}
+
+fn scan_attributes<'a, const N: usize>(
+    data: &'a [u8],
+    budget: &ParseBudget,
+    tags: [DicomTag; N],
+    native: Option<&TransferSyntaxKind>,
+) -> Result<DatasetAttributes<'a, N>> {
     let mut values: [Option<RootValue>; N] = [const { None }; N];
     let mut inflated = None;
-    let summary = Scanner::new(data, budget, |event| {
-        let (tag, range, compound) = match event {
+    let scanner = Scanner::new(data, budget, |event| {
+        let (tag, range, primitive_vr) = match event {
             Event::Primitive {
                 header,
                 range,
                 depth: 0,
                 ..
-            } => (header.tag, range, false),
+            } => (header.tag, range, Some(header.vr)),
             Event::SequenceEnd {
                 tag,
                 range,
                 depth: 0,
-            } => (tag, range, true),
+            } => (tag, range, None),
             Event::Inflated(bytes) => {
                 inflated = Some(bytes);
                 return Ok(());
@@ -52,15 +80,21 @@ pub fn scan_part10_attributes<'a, const N: usize>(
         };
         for (index, wanted) in tags.iter().enumerate() {
             if *wanted == tag {
+                if native.is_some() && values[index].is_some() {
+                    return Err(NativeDatasetError::DuplicateElement(tag).into());
+                }
                 values[index] = Some(RootValue {
                     range: range.clone(),
-                    compound,
+                    primitive_vr,
                 });
             }
         }
         Ok(())
-    })?
-    .scan()?;
+    })?;
+    let summary = match native {
+        Some(syntax) => scanner.scan_native(syntax)?,
+        None => scanner.scan()?,
+    };
     Ok(Part10Attributes {
         data,
         inflated,
@@ -70,7 +104,8 @@ pub fn scan_part10_attributes<'a, const N: usize>(
     })
 }
 
-/// A fixed-size selection of top-level attributes from a Part 10 dataset.
+/// A fixed-size selection of top-level attributes from a validated dataset.
+/// The historical type name is retained for existing Part 10 callers.
 #[derive(Debug)]
 pub struct Part10Attributes<'a, const N: usize> {
     data: &'a [u8],
@@ -80,11 +115,26 @@ pub struct Part10Attributes<'a, const N: usize> {
     transfer_syntax: TransferSyntaxKind,
 }
 
+/// A selection from either Part 10 or explicitly typed native dataset bytes.
+pub type DatasetAttributes<'a, const N: usize> = Part10Attributes<'a, N>;
+
 impl<'a, const N: usize> Part10Attributes<'a, N> {
-    /// Dataset transfer syntax, declared in the file meta.
+    /// Dataset transfer syntax, declared by the file or caller.
     #[must_use]
     pub const fn transfer_syntax(&self) -> &TransferSyntaxKind {
         &self.transfer_syntax
+    }
+
+    /// Wire VR of a selected primitive, or None for absent/compound values.
+    /// Implicit VR uses the structural dictionary, before context-dependent
+    /// signed numeric resolution.
+    #[must_use]
+    pub fn primitive_vr(&self, tag: DicomTag) -> Option<VR> {
+        self.tags
+            .iter()
+            .position(|wanted| *wanted == tag)
+            .and_then(|position| self.values[position].as_ref())
+            .and_then(|value| value.primitive_vr)
     }
 
     /// Borrow the original encoded bytes of a selected primitive.
@@ -103,7 +153,7 @@ impl<'a, const N: usize> Part10Attributes<'a, N> {
         let Some(value) = selected else {
             return Ok(None);
         };
-        if value.compound {
+        if value.primitive_vr.is_none() {
             bail!(
                 "DICOM element ({:04X},{:04X}) is a compound value",
                 tag.group,

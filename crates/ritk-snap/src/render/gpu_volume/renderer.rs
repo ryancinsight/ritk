@@ -11,8 +11,8 @@ use crate::LoadedVolume;
 
 use super::context::GpuContext;
 use super::frame_cache::GpuFrameCache;
-use super::mip_pass::{collect_mip_result, submit_mip_async};
-use super::vr_pass::{collect_vr_result, submit_vr_async};
+use super::mip_pass::submit_mip_async;
+use super::vr_pass::submit_vr_async;
 use super::PendingReadback;
 use super::{GpuRenderResult, GpuVolumeRenderer, ProjectionRequest};
 
@@ -29,7 +29,13 @@ impl GpuVolumeRenderer {
     /// shaders. Returns `None` when no suitable GPU is available (headless CI,
     /// VM without compute support, or driver error).
     pub fn try_create() -> Option<Self> {
-        let ctx = GpuContext::try_new()?;
+        let (device, queue) = super::context::get_shared_device_queue()?;
+        Some(Self::with_device(device, queue))
+    }
+
+    /// Build volume pipelines on an existing compute device and its queue.
+    pub fn with_device(device: wgpu::Device, queue: wgpu::Queue) -> Self {
+        let ctx = GpuContext { device, queue };
 
         // ── MIP pipeline ──────────────────────────────────────────────────────
         let mip_shader = ctx
@@ -95,17 +101,18 @@ impl GpuVolumeRenderer {
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("gpu_mip_pl"),
-                bind_group_layouts: &[&mip_bgl],
-                push_constant_ranges: &[],
+                bind_group_layouts: &[Some(&mip_bgl)],
+                immediate_size: 0,
             });
 
         let mip_pipeline = ctx
             .device
             .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                cache: None,
                 label: Some("gpu_mip_pipeline"),
                 layout: Some(&mip_pl),
                 module: &mip_shader,
-                entry_point: "mip_main",
+                entry_point: Some("mip_main"),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             });
 
@@ -173,21 +180,22 @@ impl GpuVolumeRenderer {
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("gpu_vr_pl"),
-                bind_group_layouts: &[&vr_bgl],
-                push_constant_ranges: &[],
+                bind_group_layouts: &[Some(&vr_bgl)],
+                immediate_size: 0,
             });
 
         let vr_pipeline = ctx
             .device
             .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                cache: None,
                 label: Some("gpu_vr_pipeline"),
                 layout: Some(&vr_pl),
                 module: &vr_shader,
-                entry_point: "vr_main",
+                entry_point: Some("vr_main"),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             });
 
-        Some(GpuVolumeRenderer {
+        Self {
             ctx,
             mip_pipeline,
             mip_bgl,
@@ -204,7 +212,7 @@ impl GpuVolumeRenderer {
             vr_pending: None,
             vr_last: None,
             vr_last_request: None,
-        })
+        }
     }
 
     /// Render a Maximum Intensity Projection (MIP) of `volume` on the GPU.
@@ -286,19 +294,19 @@ impl GpuVolumeRenderer {
         }
 
         // Non-blocking GPU poll: drives map_async callbacks for any completed work.
-        self.ctx.device.poll(wgpu::Maintain::Poll);
+        if self.ctx.device.poll(wgpu::PollType::Poll).is_err() {
+            return GpuRenderResult::Failed;
+        }
 
         // Collect any completed readback.
         if let Some(pending) = self.mip_pending.take() {
             match pending.rx.try_recv() {
                 Ok(Ok(())) => {
                     // GPU finished — read the mapped staging buffer.
-                    let img = {
-                        let cache = self
-                            .mip_cache
-                            .as_ref()
-                            .expect("infallible: validated precondition");
-                        collect_mip_result(&cache.staging_buf, pending.rows, pending.cols)
+                    let Some(img) = self.mip_cache.as_ref().and_then(GpuFrameCache::read_image)
+                    else {
+                        self.mip_cache = None;
+                        return GpuRenderResult::Failed;
                     };
                     self.mip_last = Some(img);
                     self.mip_last_request = Some(pending.request);
@@ -342,12 +350,7 @@ impl GpuVolumeRenderer {
                 colormap,
             )
         };
-        self.mip_pending = Some(PendingReadback {
-            rx,
-            rows,
-            cols,
-            request,
-        });
+        self.mip_pending = Some(PendingReadback { rx, request });
 
         ready_or_pending(self.mip_last.as_ref())
     }
@@ -424,18 +427,18 @@ impl GpuVolumeRenderer {
         }
 
         // Non-blocking GPU poll.
-        self.ctx.device.poll(wgpu::Maintain::Poll);
+        if self.ctx.device.poll(wgpu::PollType::Poll).is_err() {
+            return GpuRenderResult::Failed;
+        }
 
         // Collect any completed readback.
         if let Some(pending) = self.vr_pending.take() {
             match pending.rx.try_recv() {
                 Ok(Ok(())) => {
-                    let img = {
-                        let cache = self
-                            .vr_cache
-                            .as_ref()
-                            .expect("infallible: validated precondition");
-                        collect_vr_result(&cache.staging_buf, pending.rows, pending.cols)
+                    let Some(img) = self.vr_cache.as_ref().and_then(GpuFrameCache::read_image)
+                    else {
+                        self.vr_cache = None;
+                        return GpuRenderResult::Failed;
                     };
                     self.vr_last = Some(img);
                     self.vr_last_request = Some(pending.request);
@@ -477,12 +480,7 @@ impl GpuVolumeRenderer {
                 alpha_scale,
             )
         };
-        self.vr_pending = Some(PendingReadback {
-            rx,
-            rows,
-            cols,
-            request,
-        });
+        self.vr_pending = Some(PendingReadback { rx, request });
 
         ready_or_pending(self.vr_last.as_ref())
     }

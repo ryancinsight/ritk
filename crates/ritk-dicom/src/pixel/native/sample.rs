@@ -17,13 +17,20 @@ pub enum StoredScalar {
 }
 
 impl StoredScalar {
-    pub(super) fn integer(word: &[u8], stored: u16, signed: bool) -> Self {
-        let used = &word[..usize::from(stored).div_ceil(8)];
+    pub(super) fn integer(word: &[u8], stored: u16, low: u16, signed: bool) -> Self {
+        let word = &word[usize::from(low / 8)..];
+        let offset = low % 8;
+        let used = &word[..(usize::from(stored) + usize::from(offset)).div_ceil(8)];
         if stored <= 64 {
             let mut bytes = [0; 8];
-            bytes[..used.len()].copy_from_slice(used);
+            let len = used.len().min(8);
+            bytes[..len].copy_from_slice(&used[..len]);
+            let mut code = u64::from_le_bytes(bytes) >> offset;
+            if let Some(&last) = used.get(8) {
+                code |= u64::from(last) << (64 - offset);
+            }
             let shift = 64 - stored;
-            let aligned = u64::from_le_bytes(bytes) << shift;
+            let aligned = code << shift;
             return if signed {
                 Self::Signed(i64::from_le_bytes(aligned.to_le_bytes()) >> shift)
             } else {
@@ -31,7 +38,8 @@ impl StoredScalar {
             };
         }
         let modulus = BigInt::from(1u8) << usize::from(stored);
-        let value = BigInt::from_bytes_le(num_bigint::Sign::Plus, used) & (&modulus - 1u8);
+        let value = (BigInt::from_bytes_le(num_bigint::Sign::Plus, used) >> usize::from(offset))
+            & (&modulus - 1u8);
         Self::Wide(if signed && value.bit(u64::from(stored - 1)) {
             value - modulus
         } else {
@@ -132,16 +140,35 @@ mod tests {
         for bytes in 1u16..=u16::MAX / 8 {
             let allocated = bytes * 8;
             let raw = vec![0xff; usize::from(bytes)];
-            let signed = StoredScalar::integer(&raw, allocated, true);
+            let signed = StoredScalar::integer(&raw, allocated, 0, true);
             assert!(
                 matches!(signed, StoredScalar::Signed(-1))
                     || matches!(signed,StoredScalar::Wide(ref n) if n == &BigInt::from(-1))
             );
             assert_eq!(
-                StoredScalar::integer(&raw, 1, false),
+                StoredScalar::integer(&raw, 1, 0, false),
                 StoredScalar::Unsigned(1)
             );
         }
+    }
+
+    #[test]
+    fn shifted_wide_fields_cross_byte_and_machine_word_boundaries() {
+        let mut bytes = [0xff; 10];
+        // Clear field bit zero. All higher field bits, and all unused bits, stay set.
+        bytes[1] = 0xf7;
+        assert_eq!(
+            StoredScalar::integer(&bytes, 64, 11, false),
+            StoredScalar::Unsigned(u64::MAX - 1)
+        );
+        assert_eq!(
+            StoredScalar::integer(&bytes, 64, 11, true),
+            StoredScalar::Signed(-2)
+        );
+        assert_eq!(
+            StoredScalar::integer(&bytes, 67, 11, true),
+            StoredScalar::Wide(BigInt::from(-2))
+        );
     }
 
     #[test]

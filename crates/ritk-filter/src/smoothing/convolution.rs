@@ -5,9 +5,10 @@
 //!
 //! # Algorithm
 //!
-//! For each output voxel the kernel is centred on the corresponding input
-//! voxel; out-of-bounds positions are satisfied by clamping to the nearest
-//! edge voxel (zero-flux Neumann boundary). The inner accumulation is
+//! For each output voxel the **flipped** kernel is centred on the
+//! corresponding input voxel (a true convolution, not a correlation);
+//! out-of-bounds positions are satisfied by clamping to the nearest edge voxel
+//! (zero-flux Neumann boundary). The inner accumulation is
 //! performed in `f64` to reduce catastrophic cancellation before the result
 //! is narrowed back to `f32`.
 //!
@@ -34,13 +35,18 @@ use ritk_tensor_ops::{extract_vec, rebuild};
 /// output[z, y, x] =
 ///     Σ_{kz=0}^{Kz-1}  Σ_{ky=0}^{Ky-1}  Σ_{kx=0}^{Kx-1}
 ///         K[kz, ky, kx]
-///         · I[clamp(z + kz − Kz/2, 0, Dz-1),
-///              clamp(y + ky − Ky/2, 0, Dy-1),
-///              clamp(x + kx − Kx/2, 0, Dx-1)]
+///         · I[clamp(z + Kz/2 − kz, 0, Dz-1),
+///              clamp(y + Ky/2 − ky, 0, Dy-1),
+///              clamp(x + Kx/2 − kx, 0, Dx-1)]
 /// ```
 ///
-/// where `Kz/2`, `Ky/2`, `Kx/2` are floor-division half-extents that centre
-/// the kernel on each output voxel.
+/// where `Kz/2`, `Ky/2`, `Kx/2` are floor-division half-extents. This is a
+/// true convolution: ITK flips the kernel on every axis
+/// (`FlipImageFilter`, all axes) before the neighbourhood correlation, so an
+/// asymmetric kernel's impulse response is the kernel itself, not its mirror.
+/// For an even extent ITK pads the flipped kernel by one zero at the lower
+/// bound (`GetKernelPadSize`), which yields exactly the `K/2 − k` offset above;
+/// the same "same"-window centring as [`crate::FftConvolution3DFilter`].
 ///
 /// # Boundary conditions
 ///
@@ -117,7 +123,7 @@ impl SpatialConvolutionFilter {
         for z in 0..dz {
             let zi = z as isize;
             for ikz in 0..kz {
-                sz_indices.push((zi + ikz as isize - hz).clamp(0, nzi - 1) as usize);
+                sz_indices.push((zi + hz - ikz as isize).clamp(0, nzi - 1) as usize);
             }
         }
 
@@ -125,7 +131,7 @@ impl SpatialConvolutionFilter {
         for y in 0..dy {
             let yi = y as isize;
             for iky in 0..ky {
-                sy_indices.push((yi + iky as isize - hy).clamp(0, nyi - 1) as usize);
+                sy_indices.push((yi + hy - iky as isize).clamp(0, nyi - 1) as usize);
             }
         }
 
@@ -133,7 +139,7 @@ impl SpatialConvolutionFilter {
         for x in 0..dx {
             let xi = x as isize;
             for ikx in 0..kx {
-                sx_indices.push((xi + ikx as isize - hx).clamp(0, nxi - 1) as usize);
+                sx_indices.push((xi + hx - ikx as isize).clamp(0, nxi - 1) as usize);
             }
         }
 
@@ -205,7 +211,7 @@ impl SpatialConvolutionFilter {
         for z in 0..dz {
             let zi = z as isize;
             for ikz in 0..kz {
-                sz_indices.push((zi + ikz as isize - hz).clamp(0, nzi - 1) as usize);
+                sz_indices.push((zi + hz - ikz as isize).clamp(0, nzi - 1) as usize);
             }
         }
 
@@ -213,7 +219,7 @@ impl SpatialConvolutionFilter {
         for y in 0..dy {
             let yi = y as isize;
             for iky in 0..ky {
-                sy_indices.push((yi + iky as isize - hy).clamp(0, nyi - 1) as usize);
+                sy_indices.push((yi + hy - iky as isize).clamp(0, nyi - 1) as usize);
             }
         }
 
@@ -221,7 +227,7 @@ impl SpatialConvolutionFilter {
         for x in 0..dx {
             let xi = x as isize;
             for ikx in 0..kx {
-                sx_indices.push((xi + ikx as isize - hx).clamp(0, nxi - 1) as usize);
+                sx_indices.push((xi + hx - ikx as isize).clamp(0, nxi - 1) as usize);
             }
         }
 

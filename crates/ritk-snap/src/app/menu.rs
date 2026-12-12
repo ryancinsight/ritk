@@ -397,20 +397,17 @@ impl EguiApp {
 
                     if ui.button("Reset W/L").clicked() {
                         ui.close_menu();
-                        let (wc, ww) = if let Some(vol) = &self.loaded {
-                            if let Some((wc, ww)) = super::volume_state::metadata_window_level(vol)
-                            {
-                                (wc, ww)
-                            } else {
-                                let d = ModalityDisplay::for_modality(vol.modality.as_deref());
-                                (d.window_center as f32, d.window_width as f32)
+                        if !self.reset_file_window() {
+                            let modality =
+                                self.loaded.as_ref().and_then(|vol| vol.modality.as_deref());
+                            let default = ModalityDisplay::for_modality(modality);
+                            if let Some(window) = crate::render::FileWindow::try_display(
+                                <f32 as eunomia::FloatElement>::from_f64(default.window_center),
+                                <f32 as eunomia::FloatElement>::from_f64(default.window_width),
+                            ) {
+                                let _ = self.assign_user_window(window);
                             }
-                        } else {
-                            (128.0, 256.0)
-                        };
-                        self.viewer_state.window_center = Some(wc);
-                        self.viewer_state.window_width = Some(ww);
-                        self.bump_visual_revision();
+                        }
                     }
                 });
 

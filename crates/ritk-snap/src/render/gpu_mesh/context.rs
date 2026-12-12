@@ -11,11 +11,10 @@
 //! | `composite`        | composite.wgsl    | Compute           | 0=color_layers, 1=ao_buf, 2=output, 3=comp_params |
 
 use super::params::MeshVertex;
-use std::sync::Arc;
 
 pub(super) struct GpuMeshContext {
-    pub device: Arc<wgpu::Device>,
-    pub queue: Arc<wgpu::Queue>,
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
 
     pub geom_base_pipeline: wgpu::RenderPipeline,
     pub geom_peel_pipeline: wgpu::RenderPipeline,
@@ -29,12 +28,8 @@ pub(super) struct GpuMeshContext {
 }
 
 impl GpuMeshContext {
-    /// Initialize a headless wgpu context and compile all four pipelines.
-    ///
-    /// Returns `None` when no compatible GPU adapter is available.
-    pub fn try_new() -> Option<Self> {
-        let (device, queue) = crate::render::gpu_volume::context::get_shared_device_queue()?;
-
+    /// Compile mesh pipelines on the caller's device.
+    pub fn new(device: wgpu::Device, queue: wgpu::Queue) -> Self {
         // ── Shader modules ────────────────────────────────────────────────────
         let geom_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("geom_shader"),
@@ -164,8 +159,8 @@ impl GpuMeshContext {
         // ── Render pipelines ──────────────────────────────────────────────────
         let depth_stencil = wgpu::DepthStencilState {
             format: wgpu::TextureFormat::Depth32Float,
-            depth_write_enabled: true,
-            depth_compare: wgpu::CompareFunction::Less,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Less),
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         };
@@ -183,16 +178,16 @@ impl GpuMeshContext {
         // Base pipeline: 2 color targets (Rgba8Unorm + Rgba16Float).
         let base_pl_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("geom_base_pl_layout"),
-            bind_group_layouts: &[&geom_base_bgl],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&geom_base_bgl)],
+            immediate_size: 0,
         });
         let geom_base_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("geom_base_pipeline"),
             layout: Some(&base_pl_layout),
             vertex: wgpu::VertexState {
                 module: &geom_module,
-                entry_point: "vs_main",
-                buffers: &[MeshVertex::desc()],
+                entry_point: Some("vs_main"),
+                buffers: &[Some(MeshVertex::desc())],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             },
             primitive,
@@ -200,7 +195,7 @@ impl GpuMeshContext {
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &geom_module,
-                entry_point: "fs_base_main",
+                entry_point: Some("fs_base_main"),
                 targets: &[
                     Some(wgpu::ColorTargetState {
                         format: wgpu::TextureFormat::Rgba8Unorm,
@@ -215,22 +210,23 @@ impl GpuMeshContext {
                 ],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             }),
-            multiview: None,
+            multiview_mask: None,
+            cache: None,
         });
 
         // Peel pipeline: 1 color target (Rgba8Unorm), + prev_depth binding.
         let peel_pl_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("geom_peel_pl_layout"),
-            bind_group_layouts: &[&geom_peel_bgl],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&geom_peel_bgl)],
+            immediate_size: 0,
         });
         let geom_peel_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("geom_peel_pipeline"),
             layout: Some(&peel_pl_layout),
             vertex: wgpu::VertexState {
                 module: &peel_module,
-                entry_point: "vs_main",
-                buffers: &[MeshVertex::desc()],
+                entry_point: Some("vs_main"),
+                buffers: &[Some(MeshVertex::desc())],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             },
             primitive,
@@ -238,7 +234,7 @@ impl GpuMeshContext {
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &peel_module,
-                entry_point: "fs_peel_main",
+                entry_point: Some("fs_peel_main"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: wgpu::TextureFormat::Rgba8Unorm,
                     blend: None,
@@ -246,37 +242,40 @@ impl GpuMeshContext {
                 })],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             }),
-            multiview: None,
+            multiview_mask: None,
+            cache: None,
         });
 
         // ── Compute pipelines ─────────────────────────────────────────────────
         let ssao_pl_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("ssao_pl_layout"),
-            bind_group_layouts: &[&ssao_bgl],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&ssao_bgl)],
+            immediate_size: 0,
         });
         let ssao_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            cache: None,
             label: Some("ssao_pipeline"),
             layout: Some(&ssao_pl_layout),
             module: &ssao_module,
-            entry_point: "ssao_main",
+            entry_point: Some("ssao_main"),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
         });
 
         let comp_pl_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("composite_pl_layout"),
-            bind_group_layouts: &[&composite_bgl],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&composite_bgl)],
+            immediate_size: 0,
         });
         let composite_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            cache: None,
             label: Some("composite_pipeline"),
             layout: Some(&comp_pl_layout),
             module: &comp_module,
-            entry_point: "composite_main",
+            entry_point: Some("composite_main"),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
         });
 
-        Some(Self {
+        Self {
             device,
             queue,
             geom_base_pipeline,
@@ -287,6 +286,6 @@ impl GpuMeshContext {
             geom_peel_bgl,
             ssao_bgl,
             composite_bgl,
-        })
+        }
     }
 }

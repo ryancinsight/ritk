@@ -15,6 +15,36 @@ fn test_label_map_new_all_background() {
 }
 
 #[test]
+fn new_label_map_empty_axis_has_no_labels() {
+    let map = LabelMap::new([2, 0, 3], empty_table());
+
+    assert_eq!(map.shape.0, [2, 0, 3]);
+    assert_eq!(map.num_voxels(), 0);
+    assert!(map.as_slice().is_empty());
+    assert!(map.present_labels().is_empty());
+}
+
+#[test]
+fn new_label_map_clones_share_background_until_painted() {
+    let original = LabelMap::new([2, 3, 4], empty_table());
+    let mut painted = original.clone();
+    assert!(std::ptr::eq(original.as_slice(), painted.as_slice()));
+
+    // First paint detaches only the copy. Further painting then updates its
+    // unique allocation without also changing the original background map.
+    painted.set_label_at([1, 2, 3], 7);
+    let detached = painted.as_slice().as_ptr();
+    painted.set_label_at([0, 0, 0], 11);
+
+    assert_eq!(painted.as_slice().as_ptr(), detached);
+    assert!(!std::ptr::eq(original.as_slice(), painted.as_slice()));
+    assert_eq!(painted.as_slice()[0], 11);
+    assert_eq!(painted.as_slice()[23], 7);
+    assert_eq!(painted.count_label(0), 22);
+    assert_eq!(original.as_slice(), [0; 24]);
+}
+
+#[test]
 fn test_label_map_set_and_get() {
     let mut lm = LabelMap::new([4, 5, 6], empty_table());
     lm.set_label_at([1, 2, 3], 5);

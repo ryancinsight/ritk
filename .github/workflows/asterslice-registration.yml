@@ -13,9 +13,16 @@ on:
       - '.github/actions/sign-windows/**'
       - 'metis.json'
       - '.github/workflows/metis-package.yml'
+      - 'crates/ritk-snap/src/app/volume_state.rs'
+      - 'crates/ritk-snap/src/volume/image_order_tests.rs'
       - 'crates/ritk-snap/src/render/slice_render.rs'
       - 'crates/ritk-snap/src/loaded_volume.rs'
       - 'crates/ritk-snap/src/registration/**'
+      - 'crates/ritk-snap/src/presentation/native_session/series_browser.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/study_open.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/tests/series_loads.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/startup.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/tests/series_browser/catalog.rs'
       - 'crates/ritk-snap/src/presentation/native_session/registration.rs'
       - 'crates/ritk-snap/src/presentation/native_session/tests/registration.rs'
       - '.github/workflows/asterslice-registration.yml'
@@ -42,6 +49,50 @@ jobs:
         run: cargo test --locked --release -p ritk-codecs --lib
       - name: Test scalar pixel import and windowing
         run: cargo test --locked --release -p ritk-snap --lib scalar_precision
+      - name: Test native MR stack selection and reload
+        run: cargo test --locked --release -p ritk-snap --lib selected_mr_instance_reloads_only_its_echo_from_the_native_catalog
+      - name: Test transactional native Study Open
+        shell: pwsh
+        run: |
+          $result = & cargo test --locked --release -p ritk-snap --lib async_open_changes_workspace_only_for_the_first_readable_volume
+          $status = $LASTEXITCODE
+          $result | Write-Output
+          if ($status -ne 0) { exit $status }
+          if (-not ($result -match 'async_open_changes_workspace_only_for_the_first_readable_volume \.\.\. ok$')) {
+            throw 'The transactional native Study Open regression did not execute and pass.'
+          }
+      - name: Test the native file-window shortcut
+        shell: pwsh
+        run: |
+          $result = & cargo test --locked --release -p ritk-snap --lib native_file_window_key_uses_only_the_active_comparison_image
+          $status = $LASTEXITCODE
+          $result | Write-Output
+          if ($status -ne 0) { exit $status }
+          if (-not ($result -match 'native_file_window_key_uses_only_the_active_comparison_image \.\.\. ok$')) {
+            throw 'The native file-window shortcut regression did not execute and pass.'
+          }
+      - name: Test browse order after replacing a volume
+        shell: pwsh
+        run: |
+          $test = 'volume::image_order::tests::replacing_sorted_series_does_not_reuse_the_previous_physical_order'
+          $result = & cargo test --locked --release -p ritk-snap --lib $test -- --exact
+          $status = $LASTEXITCODE
+          $result | Write-Output
+          if ($status -ne 0) { exit $status }
+          if (-not ($result -match ('^test ' + [regex]::Escape($test) + ' \.\.\. ok$'))) {
+            throw 'The replacement-volume browse-order regression did not execute and pass.'
+          }
+      - name: Test compatible DICOM clock browse order
+        shell: pwsh
+        run: |
+          $test = 'volume::image_order::tests::legacy_clock_browsing_preserves_acquired_planes_and_original_metadata'
+          $result = & cargo test --locked --release -p ritk-snap --lib $test -- --exact
+          $status = $LASTEXITCODE
+          $result | Write-Output
+          if ($status -ne 0) { exit $status }
+          if (-not ($result -match ('^test ' + [regex]::Escape($test) + ' \.\.\. ok$'))) {
+            throw 'The compatible clock browse-order regression did not execute and pass.'
+          }
       - name: Test the Tools menu and CT/MR registration
         run: cargo test --locked --release -p ritk-snap --lib registration
       - name: Build AsterSlice

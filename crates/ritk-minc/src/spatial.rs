@@ -124,6 +124,12 @@ pub fn read_dimorder(attrs: &[consus_hdf5::attribute::Hdf5Attribute]) -> Result<
 
 // ── Spatial metadata construction ─────────────────────────────────────────────
 
+/// Map a MINC world (RAS) vector to RITK's LPS frame, or back: the two differ
+/// by the sign of x and y, so the map is its own inverse.
+pub(crate) fn flip_ras_lps(v: [f64; 3]) -> [f64; 3] {
+    [-v[0], -v[1], v[2]]
+}
+
 /// Build RITK spatial metadata from ordered dimension metadata.
 ///
 /// # Arguments
@@ -132,25 +138,34 @@ pub fn read_dimorder(attrs: &[consus_hdf5::attribute::Hdf5Attribute]) -> Result<
 ///
 /// # Returns
 ///
-/// `(origin, spacing, direction)` triple for `Image` construction.
+/// `(origin, spacing, direction)` triple for `Image` construction, in RITK's
+/// LPS physical frame.
 ///
 /// # Derivation
 ///
-/// - `origin[i] = ordered_dims[i].start`
-/// - `spacing[i] = |ordered_dims[i].step|`
-/// - `direction` columns = `ordered_dims[i].direction_cosines`
+/// MINC2 places voxel `idx` of each dimension `a` at
+/// `world_ras = Σₐ (startₐ + idxₐ·stepₐ)·dircosₐ` (libminc
+/// `miget_voxel_to_world`), where `start` is a coordinate *along* the axis's
+/// own direction cosine. RITK is LPS, `flip = diag(−1, −1, 1)`, so (ITK
+/// `MINCImageIO`):
 ///
-/// Step sign is absorbed into the direction cosines: if `step < 0`,
-/// the direction cosine vector is negated to maintain positive spacing.
+/// - `origin = flip · Σₐ startₐ·dircosₐ`, independent of dimorder position
+/// - `spacing[i] = |stepᵢ|`
+/// - `direction[:, i] = flip · sign(stepᵢ)·dircosᵢ`
+///
+/// Step sign is absorbed into the direction cosines so spacing is always
+/// positive; the origin is unaffected because index 0 sits at `start`.
 pub fn build_spatial_metadata(
     ordered_dims: &[MincDimension],
 ) -> (Point<3>, Spacing<3>, Direction<3>) {
-    let mut origin_arr = [0.0f64; 3];
+    let mut origin_ras = [0.0f64; 3];
     let mut spacing_arr = [0.0f64; 3];
     let mut dir_columns: [[f64; 3]; 3] = [[0.0; 3]; 3];
 
     for (i, dim) in ordered_dims.iter().enumerate() {
-        origin_arr[i] = dim.start;
+        for (component, cosine) in origin_ras.iter_mut().zip(dim.direction_cosines) {
+            *component += dim.start * cosine;
+        }
 
         let abs_step = dim.step.abs();
         spacing_arr[i] = if abs_step > 0.0 { abs_step } else { 1.0 };
@@ -158,14 +173,10 @@ pub fn build_spatial_metadata(
         // Negate direction cosines when step is negative so that spacing
         // is always positive and orientation is preserved.
         let sign = if dim.step < 0.0 { -1.0 } else { 1.0 };
-        dir_columns[i] = [
-            dim.direction_cosines[0] * sign,
-            dim.direction_cosines[1] * sign,
-            dim.direction_cosines[2] * sign,
-        ];
+        dir_columns[i] = flip_ras_lps(dim.direction_cosines.map(|c| c * sign));
     }
 
-    let origin = Point::new(origin_arr);
+    let origin = Point::new(flip_ras_lps(origin_ras));
     let spacing = Spacing::new(spacing_arr);
 
     let direction = Direction::from_columns([

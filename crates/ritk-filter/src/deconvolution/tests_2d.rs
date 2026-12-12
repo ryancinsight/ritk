@@ -400,3 +400,65 @@ fn inverse_threshold_suppresses_more_frequencies() {
         energy(&lv)
     );
 }
+
+// ── Iterative back-projection is the exact adjoint (#1210) ──────────────────
+
+/// `⟨H x, y⟩ = ⟨x, Hᵀ y⟩` for the forward and back-projection operators the
+/// Richardson-Lucy and Landweber iterations use, for odd, even and mixed
+/// kernel extents. With the forward `⌊K/2⌋` crop reused for the reversed
+/// kernel, even extents were off by one voxel and the identity failed.
+#[test]
+fn iterative_back_projection_is_exact_adjoint_for_even_kernels() {
+    use super::DeconvolutionScratch;
+    let mut state = 7u32;
+    let mut next = || {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (state >> 8) as f32 / (1u32 << 24) as f32 - 0.5
+    };
+    let img_dims = [9usize, 11];
+    let n: usize = img_dims.iter().product();
+    for ker_dims in [[3usize, 3], [4, 4], [4, 5], [2, 6]] {
+        let ker: Vec<f32> = (0..ker_dims.iter().product::<usize>())
+            .map(|_| next() + 0.6)
+            .collect();
+        let mut ker_rev = ker.clone();
+        ker_rev.reverse(); // flat reversal reverses every axis
+        let x: Vec<f32> = (0..n).map(|_| next()).collect();
+        let y: Vec<f32> = (0..n).map(|_| next()).collect();
+
+        let mut scratch = DeconvolutionScratch::<2>::new();
+        scratch.init(img_dims, &ker, ker_dims, &ker_rev);
+        scratch.convolve_forward(&x);
+        let lhs: f64 = scratch
+            .forward
+            .iter()
+            .zip(&y)
+            .map(|(&a, &b)| a as f64 * b as f64)
+            .sum();
+
+        scratch.residual.copy_from_slice(&y);
+        scratch.convolve_backward_residual();
+        let rhs_residual: f64 = scratch
+            .correction
+            .iter()
+            .zip(&x)
+            .map(|(&a, &b)| a as f64 * b as f64)
+            .sum();
+
+        scratch.ratio.copy_from_slice(&y);
+        scratch.convolve_backward_ratio();
+        let rhs_ratio: f64 = scratch
+            .correction
+            .iter()
+            .zip(&x)
+            .map(|(&a, &b)| a as f64 * b as f64)
+            .sum();
+
+        for rhs in [rhs_residual, rhs_ratio] {
+            assert!(
+                (lhs - rhs).abs() < 1e-4 * lhs.abs().max(1.0),
+                "kernel {ker_dims:?}: <Hx,y> = {lhs}, <x,H^T y> = {rhs}"
+            );
+        }
+    }
+}

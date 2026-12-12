@@ -9,6 +9,7 @@ use super::{AnonymizeOptions, AnonymizeResult, TagAction};
 
 const PATIENT_NAME: DicomTag = DicomTag::new(0x0010, 0x0010);
 const PATIENT_ID: DicomTag = DicomTag::new(0x0010, 0x0020);
+const CLINICAL_TRIAL_SUBJECT_ID: DicomTag = DicomTag::new(0x0012, 0x0040);
 
 pub(super) fn apply_action(
     dataset: &mut Dataset,
@@ -28,7 +29,9 @@ pub(super) fn apply_action(
             result.tags_deleted += 1;
         }
         TagAction::Dummy => {
-            let (vr, text) = if tag == PATIENT_ID {
+            // The patient-ID dummy serves every D-coded identifier that
+            // names the patient; the name dummy serves PatientName.
+            let (vr, text) = if tag == PATIENT_ID || tag == CLINICAL_TRIAL_SUBJECT_ID {
                 (VR::LO, &options.patient_id)
             } else {
                 debug_assert_eq!(tag, PATIENT_NAME);

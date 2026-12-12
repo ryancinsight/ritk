@@ -38,12 +38,15 @@
 //! # ITK Parity
 //!
 //! Equivalent to `itk::BinShrinkImageFilter`. Spacing is multiplied by the
-//! shrink factor along each axis; origin and direction are preserved (the
-//! physical location of the first voxel is unchanged).
+//! shrink factor along each axis and direction is preserved. Each output
+//! voxel is the mean of its bin, so it sits at the bin centroid: the origin
+//! moves to continuous input index `(f − 1)/2` along every axis,
+//! `origin' = origin + D · (spacing ⊙ (f − 1)/2)` (ITK
+//! `BinShrinkImageFilter::GenerateOutputInformation`).
 
+use crate::downsample::decimated_spacing;
 use ritk_core::image::Image;
 use ritk_image::tensor::Backend;
-use ritk_spatial::Spacing;
 use ritk_tensor_ops::{extract_vec_infallible, rebuild_with_metadata};
 
 /// BinShrink image filter: integer sub-sampling by bin averaging.
@@ -74,6 +77,9 @@ impl BinShrinkImageFilter {
     ///
     /// Each input voxel contributes to exactly one output bin. Output voxel
     /// values are the arithmetic mean of the contributing input voxels.
+    ///
+    /// # Panics
+    /// Panics if the output spacing overflows.
     pub fn apply<B: Backend, const D: usize>(&self, image: &Image<f32, B, D>) -> Image<f32, B, D> {
         let (data, in_shape) = extract_vec_infallible(image);
 
@@ -87,14 +93,15 @@ impl BinShrinkImageFilter {
         });
 
         let out_shape: [usize; D] = std::array::from_fn(|d| in_shape[d] / factors[d]);
+        let new_spacing = decimated_spacing(*image.spacing(), factors)
+            .expect("BinShrinkImageFilter spacing overflow");
 
         if out_shape.iter().product::<usize>() == 0 {
             // Degenerate case: some dimension collapses to zero.
-            let new_spacing = scaled_spacing(image.spacing(), &factors);
             return rebuild_with_metadata(
                 Vec::new(),
                 out_shape,
-                *image.origin(),
+                bin_centre_origin(image, &factors),
                 new_spacing,
                 *image.direction(),
                 image,
@@ -114,18 +121,17 @@ impl BinShrinkImageFilter {
             current_shape[d] /= f;
         }
 
-        let new_spacing = scaled_spacing(image.spacing(), &factors);
-
         rebuild_with_metadata(
             current_data,
             current_shape,
-            *image.origin(),
+            bin_centre_origin(image, &factors),
             new_spacing,
             *image.direction(),
             image,
         )
     }
     /// Coeus-native counterpart to the legacy application method.
+    /// Returns an error if the output spacing overflows.
     pub fn apply_native<B, const D: usize>(
         &self,
         image: &ritk_image::Image<f32, B, D>,
@@ -147,14 +153,14 @@ impl BinShrinkImageFilter {
         });
 
         let out_shape: [usize; D] = std::array::from_fn(|d| in_shape[d] / factors[d]);
+        let new_spacing = decimated_spacing(*image.spacing(), factors)?;
 
         if out_shape.iter().product::<usize>() == 0 {
             // Degenerate case: some dimension collapses to zero.
-            let new_spacing = scaled_spacing(image.spacing(), &factors);
             return crate::native_support::rebuild_with_metadata(
                 Vec::new(),
                 out_shape,
-                *image.origin(),
+                bin_centre_origin(image, &factors),
                 new_spacing,
                 *image.direction(),
                 image,
@@ -175,18 +181,34 @@ impl BinShrinkImageFilter {
             current_shape[d] /= f;
         }
 
-        let new_spacing = scaled_spacing(image.spacing(), &factors);
-
         crate::native_support::rebuild_with_metadata(
             current_data,
             current_shape,
-            *image.origin(),
+            bin_centre_origin(image, &factors),
             new_spacing,
             *image.direction(),
             image,
             backend,
         )
     }
+}
+
+/// Output origin of a bin shrink: the physical centroid of the first bin,
+/// continuous input index `(f − 1)/2` per axis (ITK `BinShrink`).
+fn bin_centre_origin<T, B, const D: usize>(
+    image: &ritk_image::Image<T, B, D>,
+    factors: &[usize; D],
+) -> ritk_spatial::Point<D>
+where
+    T: coeus_core::Scalar,
+    B: coeus_core::ComputeBackend,
+{
+    crate::native_support::origin_at_continuous_index(
+        image.origin(),
+        image.spacing(),
+        image.direction(),
+        std::array::from_fn(|d| (factors[d].max(1) as f64 - 1.0) / 2.0),
+    )
 }
 
 /// Shrink the data along one dimension by averaging consecutive groups of
@@ -294,15 +316,6 @@ fn row_major_strides<const D: usize>(shape: &[usize; D]) -> [usize; D] {
         strides[d] = strides[d + 1] * shape[d + 1];
     }
     strides
-}
-
-/// Scale spacing by the per-dimension shrink factors.
-fn scaled_spacing<const D: usize>(spacing: &Spacing<D>, factors: &[usize; D]) -> Spacing<D> {
-    let mut new = *spacing;
-    for d in 0..D {
-        new[d] *= factors[d] as f64;
-    }
-    new
 }
 
 #[cfg(test)]

@@ -55,25 +55,66 @@ fn tile_decode_rejects_truncated_packet_length_field() {
     );
 }
 
-#[test]
-fn tile_decode_rejects_included_code_block_with_zero_body_length() {
+/// Writes one packet header for the single code-block of a 1×1 tile and
+/// returns its bytes. `first` selects tag-tree inclusion (layer 0) versus the
+/// raw inclusion bit (later layers).
+fn single_block_packet(first: bool, msbs: u32, passes: u32, body_len: u32) -> Vec<u8> {
     let mut writer = BitWriter::new();
     writer.write_bit(1); // packet present
-    writer.write_bit(1); // first inclusion at layer zero
-    writer.write_bit(1); // zero missing MSBs
-    write_num_passes(&mut writer, 1);
-    writer.write_bit(0); // no Lblock increment
-    writer.write_bits(0, 3); // declared body length
-    let packet = writer.flush();
+    writer.write_bit(1); // included (tag tree at layer 0 / raw bit afterwards)
+    if first {
+        for _ in 0..msbs {
+            writer.write_bit(0);
+        }
+        writer.write_bit(1); // missing-MSB tag-tree value terminator
+    }
+    write_num_passes(&mut writer, passes);
+    // Lblock starts at 3; grow it until the length fits.
+    let extra = u8::try_from(passes.ilog2()).expect("pass log fits u8");
+    let mut lblock = 3u8;
+    while body_len >= (1u32 << (lblock + extra)) {
+        writer.write_bit(1);
+        lblock += 1;
+    }
+    writer.write_bit(0);
+    writer.write_bits(body_len, lblock + extra);
+    writer.flush()
+}
 
-    let Err(err) = decode_tile_part::<i32>(&packet, 1, 1, reversible_coding()) else {
-        panic!("an included code-block cannot have an empty entropy body");
-    };
-    let message = format!("{err:#}");
-    assert!(
-        message.contains("zero-length packet body"),
-        "got: {message}"
+/// Regression for #1253: T.800 §B.10.7 permits an included code-block whose
+/// contribution to a packet body is zero bytes. OpenJPEG's rate allocator
+/// emits these in multi-quality-layer streams: here layer 1 adds the final
+/// coding pass with no new bytes. The stream must decode exactly like the
+/// single-layer stream carrying the same passes and bytes.
+#[test]
+fn tile_decode_accepts_zero_length_layer_contribution() {
+    let value = 5i32; // three magnitude bit-planes -> 7 coding passes
+    let enc = encode_code_block(
+        &[value],
+        1,
+        1,
+        crate::jpeg_2000::ebcot::SubbandOrientation::LlOrLh,
     );
+    let passes = enc.num_passes;
+    assert!(passes >= 2, "fixture needs at least two passes");
+    let msbs = total_bit_planes(1, 8) - u32::from(enc.num_bit_planes);
+    let body_len = u32::try_from(enc.bytes.len()).expect("small body");
+
+    let mut single = single_block_packet(true, msbs, passes, body_len);
+    single.extend_from_slice(&enc.bytes);
+    let reference = decode_tile_part::<i32>(&single, 1, 1, reversible_coding())
+        .expect("single-layer reference decodes");
+
+    let mut layered = single_block_packet(true, msbs, passes - 1, body_len);
+    layered.extend_from_slice(&enc.bytes);
+    layered.extend(single_block_packet(false, msbs, 1, 0));
+    let coding = TileCodingParams {
+        num_layers: 2,
+        ..reversible_coding()
+    };
+    let decoded = decode_tile_part::<i32>(&layered, 1, 1, coding)
+        .expect("a zero-length code-block contribution is legal per T.800 B.10.7");
+    assert_eq!(decoded.samples, reference.samples);
 }
 
 #[test]

@@ -32,7 +32,10 @@
 //! (value `0`) reads as [`crate::BACKGROUND`], which coincides with index `0` —
 //! FreeSurfer's own tables reserve that index for `unknown`, so the collision is
 //! the convention rather than a loss. Two table entries with the same colour
-//! make the file ambiguous and are rejected, as is a vertex value no entry has.
+//! make the file ambiguous and are rejected. A vertex value no entry has reads
+//! as [`crate::BACKGROUND`] too, as FreeSurfer's `CTABfindAnnotation` returns
+//! `-1` ("unlabelled") for it; [`SurfaceAnnotation::read_strict`] rejects it
+//! instead.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
@@ -104,15 +107,36 @@ impl SurfaceAnnotation {
 
     /// Read an annotation file.
     ///
+    /// A vertex whose value matches no colour-table entry reads as
+    /// [`BACKGROUND`] (unlabelled), as FreeSurfer's `MRISreadAnnotation` and
+    /// nibabel's `read_annot` load such files; merged or edited annotations
+    /// and reduced colour tables produce them. Use [`Self::read_strict`] to
+    /// reject them.
+    ///
     /// # Errors
     ///
     /// [`FreeSurferError::InvalidCount`] for a count outside what a real file
     /// holds; [`FreeSurferError::Unsupported`] for a missing colour table or a
     /// table version other than 2; [`FreeSurferError::Malformed`] for a vertex
-    /// index outside the surface, a value no entry has, a colour component
-    /// outside `0..=255`, a name that is not UTF-8, or duplicate entries;
-    /// [`FreeSurferError::Io`] for a file shorter than its counts promise.
-    pub fn read(mut reader: impl Read) -> Result<Self, FreeSurferError> {
+    /// index outside the surface, a colour component outside `0..=255`, a name
+    /// that is not UTF-8, or duplicate entries; [`FreeSurferError::Io`] for a
+    /// file shorter than its counts promise.
+    pub fn read(reader: impl Read) -> Result<Self, FreeSurferError> {
+        Self::read_with(reader, false)
+    }
+
+    /// Read an annotation file, rejecting a vertex value that matches no
+    /// colour-table entry.
+    ///
+    /// # Errors
+    ///
+    /// Everything [`Self::read`] reports, plus [`FreeSurferError::Malformed`]
+    /// for a vertex value no entry has.
+    pub fn read_strict(reader: impl Read) -> Result<Self, FreeSurferError> {
+        Self::read_with(reader, true)
+    }
+
+    fn read_with(mut reader: impl Read, strict: bool) -> Result<Self, FreeSurferError> {
         let vertex_count = read_count(&mut reader, FORMAT, "vertex count", MAX_ELEMENTS)?;
         let mut pairs = Vec::with_capacity(reserve_for(vertex_count));
         for _ in 0..vertex_count {
@@ -150,17 +174,21 @@ impl SurfaceAnnotation {
                 *slot = BACKGROUND;
                 continue;
             }
-            *slot = u32::try_from(value)
+            let label = u32::try_from(value)
                 .ok()
-                .and_then(|value| by_value.get(&value).copied())
-                .ok_or_else(|| {
-                    FreeSurferError::malformed(
+                .and_then(|value| by_value.get(&value).copied());
+            *slot = match label {
+                Some(label) => label,
+                None if !strict => BACKGROUND,
+                None => {
+                    return Err(FreeSurferError::malformed(
                         FORMAT,
                         "vertex record",
                         position,
                         format!("value {value:#08x} matches no colour-table entry"),
-                    )
-                })?;
+                    ))
+                }
+            };
         }
         Ok(Self {
             vertex_labels,

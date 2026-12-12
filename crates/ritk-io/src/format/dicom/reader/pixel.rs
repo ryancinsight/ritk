@@ -12,7 +12,16 @@ use ritk_dicom::{
 #[cfg(test)]
 use ritk_dicom::{decode_native_pixel_bytes_checked, PixelSignedness};
 
+use ritk_codecs::pixel_layout::StoredPaddingMask;
+
 use super::types::DicomSliceMetadata;
+
+/// Calibrated samples plus the stored-integer padding mask for one slice.
+#[derive(Debug)]
+pub(super) struct DecodedSlicePixels {
+    pub pixels: Vec<f32>,
+    pub padding: StoredPaddingMask,
+}
 
 /// Decode raw pixel bytes into f32 values applying per-slice rescale LUT.
 ///
@@ -66,7 +75,7 @@ pub(super) fn ensure_scalar_samples_per_pixel(
 pub(super) fn read_slice_pixels(
     slice: &DicomSliceMetadata,
     budget: &ParseBudget,
-) -> Result<Vec<f32>> {
+) -> Result<DecodedSlicePixels> {
     let obj = parse_file_with_budget::<NativeBackend, _>(&slice.path, budget)
         .with_context(|| format!("failed to open DICOM slice {:?}", slice.path))?;
     decode_pixels_from_object(&obj, slice)
@@ -77,14 +86,17 @@ pub(super) fn read_slice_pixels_from_bytes(
     part10_bytes: &[u8],
     slice: &DicomSliceMetadata,
     budget: &ParseBudget,
-) -> Result<Vec<f32>> {
+) -> Result<DecodedSlicePixels> {
     let obj = parse_bytes_with_budget::<NativeBackend>(part10_bytes, budget)
         .with_context(|| format!("failed to parse DICOM bytes for {:?}", slice.path))?;
     decode_pixels_from_object(&obj, slice)
 }
 
 /// Shared pixel-decode logic operating on an already-parsed DICOM object.
-fn decode_pixels_from_object(obj: &DicomFile, slice: &DicomSliceMetadata) -> Result<Vec<f32>> {
+fn decode_pixels_from_object(
+    obj: &DicomFile,
+    slice: &DicomSliceMetadata,
+) -> Result<DecodedSlicePixels> {
     let ts = slice
         .transfer_syntax_uid
         .as_deref()
@@ -118,11 +130,12 @@ fn decode_pixels_from_object(obj: &DicomFile, slice: &DicomSliceMetadata) -> Res
 
     ensure_scalar_samples_per_pixel(samples_per_pixel, slice.path.display())?;
 
-    let data = decode_frame_with::<NativeBackend>(
+    let decoded = decode_frame_with::<NativeBackend>(
         obj,
         DecodeFrameRequest {
             frame_index: 0,
             transfer_syntax: ts,
+            stored_padding: slice.stored_padding,
             layout: PixelLayout {
                 rows,
                 cols,
@@ -135,15 +148,17 @@ fn decode_pixels_from_object(obj: &DicomFile, slice: &DicomSliceMetadata) -> Res
             },
         },
     )
-    .with_context(|| format!("DICOM backend decode failed for slice {:?}", slice.path))?
-    .pixels;
+    .with_context(|| format!("DICOM backend decode failed for slice {:?}", slice.path))?;
 
-    if data.is_empty() {
+    if decoded.pixels.is_empty() {
         bail!(
             "DICOM slice contained no decodable pixel data in {:?}",
             slice.path
         );
     }
 
-    Ok(data)
+    Ok(DecodedSlicePixels {
+        pixels: decoded.pixels,
+        padding: decoded.padding,
+    })
 }

@@ -3,14 +3,16 @@
 use aequitas::systems::si::quantities::Length;
 use aequitas::systems::si::units::Millimeter;
 use anyhow::{anyhow, bail, Context, Result};
+use std::borrow::Cow;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::Mutex;
 
+use ritk_codecs::pixel_layout::StoredPaddingMask;
 use ritk_dicom::{ParseBudget, TransferSyntaxKind};
 use ritk_spatial::{Direction, Point, Spacing};
 
 use super::geometry::{
-    analyze_slice_spacing, dot, first_orientation_mismatch, resample_frames_linear,
+    analyze_slice_spacing, dot, first_orientation_mismatch, resample_frames_and_padding,
     resampled_frame_count, slice_normal_from_iop, SliceCoverage, SpacingUniformity,
 };
 use super::pixel::{read_slice_pixels, read_slice_pixels_from_bytes};
@@ -34,6 +36,11 @@ pub struct DecodedDicomSeries {
     pub direction: Direction<3>,
     /// Validated descriptive metadata after releasing encoded slice bytes.
     pub metadata: DicomReadMetadata,
+    /// Whether voxel planes were mapped onto a new uniform grid rather than
+    /// retaining a direct one-to-one index into the source instances.
+    pub resampled_slice_grid: bool,
+    /// Stored-integer padding samples. Finite calibrated values are retained.
+    pub padding: StoredPaddingMask,
 }
 
 /// Reconstruct a scanned scalar series directly into an owned CPU buffer.
@@ -49,15 +56,38 @@ pub fn decode_dicom_series(
     series: DicomSeriesInfo,
     budget: &DicomReadBudget,
 ) -> Result<DecodedDicomSeries> {
-    let mut metadata = series.metadata;
-    let mut slices = std::mem::take(&mut metadata.slices);
+    reconstruct(Cow::Owned(series.metadata), budget)
+}
+
+/// Reconstruct from the exact Part-10 bytes retained by a reusable scan.
+///
+/// Reconstruction shares the owned decoder and does not copy or modify the
+/// scan's encoded buffers. The returned metadata omits the encoded payloads,
+/// just as it does in the owned decoder.
+///
+/// # Errors
+///
+/// Returns the same decode, budget and geometry errors as the owned decoder.
+pub fn decode_dicom_series_borrowed(
+    series: &DicomSeriesInfo,
+    budget: &DicomReadBudget,
+) -> Result<DecodedDicomSeries> {
+    reconstruct(Cow::Borrowed(&series.metadata), budget)
+}
+
+fn reconstruct(
+    source: Cow<'_, DicomReadMetadata>,
+    budget: &DicomReadBudget,
+) -> Result<DecodedDicomSeries> {
+    let metadata = source.as_ref();
+    let slices = &metadata.slices[..];
     let parser_budget = budget.parser();
 
     slices
         .first()
         .ok_or_else(|| anyhow!("DICOM series is empty"))?;
 
-    if let Some((index, _)) = first_orientation_mismatch(&slices) {
+    if let Some((index, _)) = first_orientation_mismatch(slices) {
         bail!(
             "DICOM series cannot form one volume: inconsistent ImageOrientationPatient \
              at slice index {index}. Select a single orientation stack"
@@ -115,7 +145,7 @@ pub fn decode_dicom_series(
                 .into_iter()
                 .map(|p| p.expect("all slice positions verified non-None above"))
                 .collect();
-            let report = analyze_slice_spacing(&positions);
+            let report = analyze_slice_spacing(&positions)?;
             if report.spacing_uniformity == SpacingUniformity::Nonuniform {
                 tracing::warn!(
                     max_relative_deviation = report.max_relative_deviation,
@@ -175,14 +205,27 @@ pub fn decode_dicom_series(
         0
     };
     let volume_bytes = decoded_buffer_bytes(volume_len)?;
+    let padding_bytes = if slices.iter().any(|slice| slice.stored_padding.is_some()) {
+        let source_samples = frame_len
+            .checked_mul(slices.len())
+            .context("DICOM padding mask sample count overflow")?;
+        StoredPaddingMask::new(source_samples)
+            .capacity_bytes()
+            .checked_add(StoredPaddingMask::new(volume_len).capacity_bytes())
+            .context("DICOM padding mask byte count overflow")?
+    } else {
+        0
+    };
     let peak_workspace = source_workspace
         .checked_add(resampled_workspace)
         .and_then(|bytes| bytes.checked_add(volume_bytes))
+        .and_then(|bytes| bytes.checked_add(padding_bytes))
         .context("DICOM decoded workspace byte count overflow")?;
     budget
         .checked_decoded_bytes(peak_workspace)
         .context("DICOM peak decoded workspace exceeds budget")?;
-    let (volume, final_depth) = if needs_resample {
+    let mut slice_sources = None;
+    let (volume, final_depth, padding) = if needs_resample {
         // Irregular z-spacing: decode every slice into one contiguous,
         // fixed-stride buffer (never a per-slice `Vec<f32>`) and resample
         // that flat source directly into the flat output volume.
@@ -191,14 +234,23 @@ pub fn decode_dicom_series(
             .context("DICOM decoded source frame count overflow")?;
         let mut decoded =
             allocate_decoded_buffer(decoded_len, budget, "DICOM decoded source frames")?;
-        decode_slices_into(&mut decoded, &slices, &parser_budget, frame_len)?;
+        let source_padding = decode_slices_into(&mut decoded, slices, &parser_budget, frame_len)?;
 
         let positions = resample_positions.as_ref().ok_or_else(|| {
             anyhow!("resample positions missing despite resample-required series")
         })?;
-        let volume = resample_frames_linear(&decoded, frame_len, positions, final_spacing_z);
+        let mut sources = Vec::with_capacity(target_depth);
+        let (volume, padding) = resample_frames_and_padding(
+            &decoded,
+            frame_len,
+            positions,
+            final_spacing_z,
+            &source_padding,
+            |source| sources.push(source),
+        )?;
+        slice_sources = Some(sources);
         debug_assert_eq!(volume.len(), volume_len);
-        (volume, target_depth)
+        (volume, target_depth, padding)
     } else {
         // Uniform z-spacing: decode directly into a preallocated contiguous volume.
         if slices.len() != depth {
@@ -209,10 +261,20 @@ pub fn decode_dicom_series(
             );
         }
         let mut volume = allocate_decoded_buffer(volume_len, budget, "DICOM decoded volume")?;
-        decode_slices_into(&mut volume, &slices, &parser_budget, frame_len)?;
-        (volume, depth)
+        let padding = decode_slices_into(&mut volume, slices, &parser_budget, frame_len)?;
+        (volume, depth, padding)
     };
 
+    let mut metadata = match source {
+        Cow::Borrowed(metadata) => metadata.clone_without_part10_bytes(),
+        Cow::Owned(mut metadata) => {
+            for slice in &mut metadata.slices {
+                slice.part10_bytes = None;
+            }
+            metadata
+        }
+    };
+    metadata.slice_sources = slice_sources;
     metadata.dimensions[2] = final_depth;
     metadata.spacing[0] = Length::from_unit::<Millimeter>(final_spacing_z.abs().max(1e-6));
 
@@ -220,14 +282,6 @@ pub fn decode_dicom_series(
     let origin = Point::new(metadata.origin_mm());
     let spacing = Spacing::new(metadata.spacing_mm());
     let direction = Direction::from_column_major(metadata.direction);
-    // Retained Part-10 bytes are needed only until all slices have decoded.
-    for slice in &mut slices {
-        slice.part10_bytes = None;
-        if needs_resample {
-            slice.exact_pixels = None;
-        }
-    }
-    metadata.slices = slices;
     Ok(DecodedDicomSeries {
         volume,
         shape,
@@ -235,6 +289,8 @@ pub fn decode_dicom_series(
         spacing,
         direction,
         metadata,
+        resampled_slice_grid: needs_resample,
+        padding,
     })
 }
 
@@ -248,21 +304,21 @@ fn decode_and_validate_slice(
     slice: &DicomSliceMetadata,
     parser_budget: &ParseBudget,
     frame_len: usize,
-) -> Result<Vec<f32>> {
-    let data = if let Some(ref bytes) = slice.part10_bytes {
+) -> Result<super::pixel::DecodedSlicePixels> {
+    let decoded = if let Some(ref bytes) = slice.part10_bytes {
         read_slice_pixels_from_bytes(bytes, slice, parser_budget)
     } else {
         read_slice_pixels(slice, parser_budget)
     }
     .with_context(|| format!("failed to decode DICOM slice {:?}", slice.path))?;
-    if data.len() != frame_len {
+    if decoded.pixels.len() != frame_len {
         bail!(
             "DICOM slice size mismatch: expected {} pixels, got {}",
             frame_len,
-            data.len()
+            decoded.pixels.len()
         );
     }
-    Ok(data)
+    Ok(decoded)
 }
 
 /// Decode every slice into `destination`, one `frame_len`-sized chunk per
@@ -275,15 +331,26 @@ fn decode_slices_into(
     slices: &[DicomSliceMetadata],
     parser_budget: &ParseBudget,
     frame_len: usize,
-) -> Result<()> {
+) -> Result<StoredPaddingMask> {
+    let mut frame_masks = vec![StoredPaddingMask::new(frame_len); slices.len()];
     #[cfg(not(target_arch = "wasm32"))]
     {
         let failures = Mutex::new(Vec::<(usize, anyhow::Error)>::new());
+        let masks = Mutex::new(frame_masks);
         moirai::for_each_chunk_mut_enumerated_with::<moirai::Adaptive, _, _>(
             destination,
             frame_len,
             |z, dest| match decode_and_validate_slice(&slices[z], parser_budget, frame_len) {
-                Ok(data) => dest.copy_from_slice(&data),
+                Ok(decoded) => {
+                    dest.copy_from_slice(&decoded.pixels);
+                    if let Some(slot) = masks
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .get_mut(z)
+                    {
+                        *slot = decoded.padding;
+                    }
+                }
                 Err(error) => {
                     failures
                         .lock()
@@ -299,18 +366,31 @@ fn decode_slices_into(
         if let Some((_, error)) = earliest_failure {
             return Err(error);
         }
+        frame_masks = masks
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
     }
 
     #[cfg(target_arch = "wasm32")]
     {
         for (z, slice) in slices.iter().enumerate() {
-            let data = decode_and_validate_slice(slice, parser_budget, frame_len)?;
+            let decoded = decode_and_validate_slice(slice, parser_budget, frame_len)?;
             let offset = z * frame_len;
-            destination[offset..offset + frame_len].copy_from_slice(&data);
+            destination[offset..offset + frame_len].copy_from_slice(&decoded.pixels);
+            frame_masks[z] = decoded.padding;
         }
     }
 
-    Ok(())
+    let mut padding = StoredPaddingMask::new(destination.len());
+    for (z, mask) in frame_masks.iter().enumerate() {
+        let offset = z
+            .checked_mul(frame_len)
+            .context("DICOM padding mask frame offset overflow")?;
+        padding
+            .or_from(mask, offset)
+            .context("DICOM padding mask merge failed")?;
+    }
+    Ok(padding)
 }
 
 fn dicom_frame_pixel_count(rows: usize, cols: usize) -> Result<usize> {
@@ -348,11 +428,11 @@ fn decoded_frame_set_workspace_bytes(frame_len: usize, frame_count: usize) -> Re
             .checked_mul(frame_count)
             .context("DICOM resampled frame count overflow")?,
     )?;
-    let frame_handles = frame_count
-        .checked_mul(std::mem::size_of::<Vec<f32>>())
-        .context("DICOM resampled frame handle count overflow")?;
+    let provenance_bytes = frame_count
+        .checked_mul(std::mem::size_of::<crate::SliceSource>())
+        .context("DICOM resampled provenance size overflow")?;
     pixel_bytes
-        .checked_add(frame_handles)
+        .checked_add(provenance_bytes)
         .context("DICOM resampled workspace byte count overflow")
 }
 

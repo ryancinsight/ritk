@@ -25,7 +25,7 @@
 //! the *rows* of `direction`. The two orders differ; conflating them is the
 //! defect this type exists to make hard to write.
 
-use crate::{CoordinateMap, Direction, Point, Spacing, Vector};
+use crate::{CoordinateMap, Direction, Point, Spacing};
 
 /// Index/world transform pair for a Cartesian image grid, with the direction
 /// inverse hoisted for repeated use.
@@ -71,23 +71,24 @@ impl<const D: usize> CartesianGridGeometry<D> {
     /// Physical LPS point of the continuous index, computing `origin + D S index`.
     #[must_use]
     pub fn point(&self, index: [f64; D]) -> [f64; D] {
-        let mut scaled = Vector::zeros();
-        for axis in 0..D {
-            scaled[axis] = index[axis] * self.spacing[axis];
-        }
-        (self.origin + self.direction * scaled).to_array()
+        gaia_cartesian::index_to_world(
+            index,
+            self.origin.to_array(),
+            self.spacing.to_array(),
+            self.direction.inner().rows(),
+        )
     }
 
     /// Continuous index of the physical LPS point, computing
     /// `S^-1 D^-1 (point - origin)`.
     #[must_use]
     pub fn index(&self, point: [f64; D]) -> [f64; D] {
-        let rotated = self.inverse_direction * (Point::new(point) - self.origin);
-        let mut index = [0.0; D];
-        for axis in 0..D {
-            index[axis] = rotated[axis] / self.spacing[axis];
-        }
-        index
+        gaia_cartesian::world_to_index(
+            point,
+            self.origin.to_array(),
+            self.spacing.to_array(),
+            self.inverse_direction.inner().rows(),
+        )
     }
 
     /// Physical direction along which index `axis` advances — column `axis` of

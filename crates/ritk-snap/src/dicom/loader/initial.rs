@@ -7,10 +7,21 @@ use anyhow::{bail, Result};
 /// and DICOM values out of the aggregated failure diagnostic.
 pub(crate) fn first_readable(
     count: usize,
+    load: impl FnMut(usize) -> Result<LoadedVolume>,
+) -> Result<(usize, LoadedVolume)> {
+    first_readable_while(count, load, || true)
+}
+
+pub(crate) fn first_readable_while(
+    count: usize,
     mut load: impl FnMut(usize) -> Result<LoadedVolume>,
+    mut keep_going: impl FnMut() -> bool,
 ) -> Result<(usize, LoadedVolume)> {
     let mut first_error_chain_depth = None;
     for index in 0..count {
+        if !keep_going() {
+            bail!("study open cancelled");
+        }
         match load(index) {
             Ok(volume) => {
                 if index > 0 {

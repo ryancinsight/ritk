@@ -83,7 +83,8 @@ impl PyMultiresDemonsOptions {
 ///     displacement_field has shape [3·Z, Y, X].
 ///
 /// Raises:
-///     RuntimeError: if image shapes do not match or registration fails.
+///     RuntimeError: if the images differ in shape, origin, spacing or
+///         direction (resample onto the fixed grid first), or registration fails.
 #[pyfunction]
 #[pyo3(signature = (fixed, moving, opts = None))]
 pub fn multires_demons_register(
@@ -108,6 +109,7 @@ pub fn multires_demons_register(
             fixed_shape, moving_shape
         )));
     }
+    super::ensure_same_grid("moving image", &fixed.inner, &moving.inner)?;
     let fixed_origin = *fixed.inner.origin();
     let fixed_spacing = *fixed.inner.spacing();
     let fixed_direction = *fixed.inner.direction();
@@ -181,7 +183,8 @@ pub fn multires_demons_register(
 ///     `demons_register`.
 ///
 /// Raises:
-///     RuntimeError: if image shapes do not match or registration fails.
+///     RuntimeError: if the images differ in shape, origin, spacing or
+///         direction (resample onto the fixed grid first), or registration fails.
 #[pyfunction]
 #[pyo3(signature = (fixed, moving, max_iterations=50, sigma_diffusion=1.5, inverse_consistency_weight=0.5, n_squarings=6))]
 pub fn inverse_consistent_demons_register(
@@ -201,6 +204,7 @@ pub fn inverse_consistent_demons_register(
             fixed_shape, moving_shape
         )));
     }
+    super::ensure_same_grid("moving image", &fixed.inner, &moving.inner)?;
     let fixed_origin = *fixed.inner.origin();
     let fixed_spacing = *fixed.inner.spacing();
     let fixed_direction = *fixed.inner.direction();

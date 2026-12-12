@@ -4,6 +4,8 @@ use std::time::Duration;
 
 use horae_civil_time::CivilDate;
 
+use super::tag_parse::fraction_micros;
+
 const SECONDS_PER_MINUTE: i64 = 60;
 const SECONDS_PER_HOUR: i64 = 60 * SECONDS_PER_MINUTE;
 const SECONDS_PER_DAY: i64 = 24 * SECONDS_PER_HOUR;
@@ -100,18 +102,6 @@ impl Timestamp {
         let elapsed = u64::try_from(self.micros - start.micros).ok()?;
         Some(Duration::from_micros(elapsed).as_secs_f64())
     }
-}
-
-fn fraction_micros(text: &str) -> Option<i64> {
-    if text.is_empty() {
-        return Some(0);
-    }
-    let digits = text.strip_prefix('.')?;
-    if !(1..=6).contains(&digits.len()) || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    let value: i64 = digits.parse().ok()?;
-    Some(value * 10_i64.pow(u32::try_from(6 - digits.len()).ok()?))
 }
 
 fn offset_seconds(text: &str) -> Option<i64> {

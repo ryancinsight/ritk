@@ -208,6 +208,7 @@ fn test_write_metadata_series_load_series_intensity_roundtrip() {
         preservation: crate::format::dicom::DicomPreservationSet::new(),
         patient_weight_kg: None,
         enhanced_pet_suv: None,
+        slice_sources: None,
         enhanced_pet_selection: None,
         classic_pet_calibration: None,
         pet_pixels_in_bq_per_ml: false,

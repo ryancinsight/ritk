@@ -5,8 +5,11 @@ use super::{
     read_limits::check_read_budget,
     Jpeg2000DecodeError,
 };
-use crate::{ImageReadBudget, PixelLayout};
+use crate::pixel_layout::{PaddingMarkError, StoredPaddingMask};
+use crate::{ImageReadBudget, ImageReadBudgetError, ImageReadResource, PixelLayout};
 use anyhow::anyhow;
+use eunomia::{FloatElement, NumericElement};
+use std::ops::RangeInclusive;
 
 /// Decode a DICOM-encapsulated JPEG 2000 J2K codestream fragment.
 ///
@@ -88,9 +91,69 @@ pub fn decode_jpeg2000_with_profile(
     budget: ImageReadBudget,
     profile: Jpeg2000Profile,
 ) -> Result<Vec<f32>, Jpeg2000DecodeError> {
-    decode_samples(fragment, layout, budget, profile, |raw| {
-        (raw as f64 * f64::from(layout.rescale_slope) + f64::from(layout.rescale_intercept)) as f32
+    decode_samples(fragment, layout, budget, profile, |_, raw| {
+        Ok(rescale(raw, layout))
     })
+}
+
+/// Decode monochrome JPEG 2000/HTJ2K with an inclusive stored padding range.
+///
+/// The mask uses final row-major pixel indices, before the modality transform.
+/// Pixel values (including those marked) retain the ordinary calibrated output;
+/// calibrated non-finiteness alone never marks a sample. For lossy input,
+/// the test applies to decoded integers, not unrecoverable original samples.
+///
+/// # Errors
+/// Returns the ordinary decode errors, an error for a non-monochrome layout
+/// or an empty range, or a decoded-budget error if pixels plus the mask exceed
+/// the budget. The mask is allocated only on a match, after the combined check.
+pub fn decode_jpeg2000_with_padding(
+    fragment: &[u8],
+    layout: PixelLayout,
+    budget: ImageReadBudget,
+    profile: Jpeg2000Profile,
+    range: RangeInclusive<i64>,
+) -> Result<(Vec<f32>, StoredPaddingMask), Jpeg2000DecodeError> {
+    if layout.samples_per_pixel != 1 || range.is_empty() {
+        return Err(
+            anyhow!("JPEG 2000 padding requires a monochrome layout and nonempty range").into(),
+        );
+    }
+    let samples = layout.samples_per_frame()?;
+    let mut mask = StoredPaddingMask::new(samples);
+    let pixels = decode_samples(fragment, layout, budget, profile, |index, raw| {
+        if range.contains(&raw) {
+            if mask.is_empty() {
+                let resource = ImageReadResource::DecodedBytes;
+                let total = samples
+                    .checked_mul(size_of::<f32>())
+                    .and_then(|bytes| bytes.checked_add(mask.capacity_bytes()))
+                    .ok_or(ImageReadBudgetError::Exceeded {
+                        resource,
+                        actual: u64::MAX,
+                        maximum: budget.max_decoded_bytes(),
+                    })
+                    .map_err(Jpeg2000DecodeError::from)?;
+                budget
+                    .check_len(resource, total)
+                    .map_err(Jpeg2000DecodeError::from)?;
+            }
+            mask.try_mark(index).map_err(|error| match error {
+                PaddingMarkError::Allocation(source) => {
+                    Jpeg2000DecodeError::OutputAllocation { samples, source }
+                }
+                index @ PaddingMarkError::Index { .. } => {
+                    Jpeg2000DecodeError::Codestream(index.into())
+                }
+            })?;
+        }
+        Ok(rescale(raw, layout))
+    })?;
+    Ok((pixels, mask))
+}
+
+fn rescale(raw: i64, layout: PixelLayout) -> f32 {
+    (raw.to_f64() * f64::from(layout.rescale_slope) + f64::from(layout.rescale_intercept)).to_f32()
 }
 
 /// Decode Part 1 or HTJ2K into exact stored integers before modality rescale.
@@ -103,7 +166,7 @@ pub fn decode_jpeg2000_stored_with_profile(
     budget: ImageReadBudget,
     profile: Jpeg2000Profile,
 ) -> Result<Vec<i64>, Jpeg2000DecodeError> {
-    decode_samples(fragment, layout, budget, profile, |raw| raw)
+    decode_samples(fragment, layout, budget, profile, |_, raw| Ok(raw))
 }
 
 fn decode_samples<T: Copy + Default>(
@@ -111,7 +174,7 @@ fn decode_samples<T: Copy + Default>(
     layout: PixelLayout,
     budget: ImageReadBudget,
     profile: Jpeg2000Profile,
-    convert: impl Fn(i64) -> T,
+    convert: impl FnMut(usize, i64) -> anyhow::Result<T>,
 ) -> Result<Vec<T>, Jpeg2000DecodeError> {
     if !is_jpeg2000_codestream(fragment) {
         return Err(Jpeg2000DecodeError::Codestream(anyhow!(

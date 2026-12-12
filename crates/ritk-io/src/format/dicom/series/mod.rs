@@ -3,6 +3,7 @@
 mod catalog;
 mod loader;
 mod scan;
+mod stack;
 mod types;
 
 pub use catalog::DicomStudyCatalog;

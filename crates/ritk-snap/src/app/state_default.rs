@@ -24,11 +24,11 @@ impl Default for SnapApp {
             #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
             loaded_secondary: None,
             viewer_state: ViewerState::new(),
+            image_browse: Vec::new(),
+            window_source: super::window_level::WindowSource::FileFollow,
             visual_revision: 0,
             #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-            secondary_window_center: None,
-            #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-            secondary_window_width: None,
+            secondary_window: None,
             colormap: NamedColorMap::Grayscale,
             #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
             secondary_colormap: NamedColorMap::Grayscale,

@@ -59,14 +59,18 @@ impl NativeViewerSession {
     ) -> std::result::Result<bool, NativeViewerError> {
         match action {
             WindowAction::OpenMenu(_) => Ok(true),
-            WindowAction::OpenStudy => match self.open_study_from_dialog() {
-                Ok(reopened) => Ok(reopened),
-                Err(error) => {
-                    self.active_app_mut().status_message =
-                        format!("Could not open study: {error:#}");
-                    Ok(true)
-                }
-            },
+            WindowAction::OpenStudy => {
+                let opened = self.open_study_from_dialog();
+                self.report_catalog_result(opened, "Could not open study")
+            }
+            WindowAction::AddStudy => {
+                let added = self.add_study_from_dialog();
+                self.report_catalog_result(added, "Could not add study")
+            }
+            WindowAction::SetImageSort(mode) => {
+                let sorted = self.apply_image_sort(mode).map(|()| true);
+                self.report_catalog_result(sorted, "Could not sort images")
+            }
             #[cfg(windows)]
             WindowAction::Anonymize(scope, level) => match self.anonymize_from_dialog(scope, level)
             {
@@ -232,7 +236,7 @@ impl NativeViewerSession {
                             self.active_app_mut().status_message = "Registration cancelled.".into();
                             return Ok(true);
                         }
-                        return Ok(self.cancel_series_loads());
+                        return Ok(self.cancel_study_open() || self.cancel_series_loads());
                     }
                     #[cfg(target_arch = "wasm32")]
                     return Ok(false); // Browser series decode completes in the input turn.
@@ -450,6 +454,15 @@ impl NativeViewerSession {
                     Ok(true)
                 }
             },
+            WindowAction::RestoreFileWindow => {
+                let app = self.active_app_mut();
+                app.status_message = if app.reset_file_window() {
+                    "Restored the window from the current image.".to_owned()
+                } else {
+                    "No supported file window for the current image.".to_owned()
+                };
+                Ok(true)
+            }
             WindowAction::ApplyWindowPreset { index } => {
                 match self.active_app_mut().apply_browser_window_preset(index) {
                     Ok(changed) => Ok(changed),

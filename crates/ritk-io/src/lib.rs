@@ -10,9 +10,10 @@ pub use domain::{
 pub use format::analyze::{read_analyze, write_analyze, AnalyzeReader, AnalyzeWriter};
 pub use format::dicom::{
     anonymize_dicom_directory, anonymize_dicom_directory_verified, anonymize_dicom_file,
-    anonymize_dicom_file_verified, anonymize_object, decode_dicom_series, dicom_echo, dicom_find,
-    dicom_retrieve, dicom_retrieve_series, dicom_seg_to_label_map, dicom_store, is_private_tag,
-    is_rgb_dicom_series, label_map_to_dicom_seg, label_map_to_rt_struct, literal_arraystring,
+    anonymize_dicom_file_verified, anonymize_object, decode_color_series, decode_dicom_series,
+    decode_dicom_series_borrowed, dicom_echo, dicom_find, dicom_retrieve, dicom_retrieve_series,
+    dicom_seg_to_label_map, dicom_store, is_private_tag, is_rgb_dicom_series,
+    label_map_to_dicom_seg, label_map_to_rt_struct, literal_arraystring,
     load_atlas_color_multiframe, load_color_multiframe_flat, load_color_multiframe_flat_from_bytes,
     load_color_multiframe_flat_from_bytes_with_budget, load_color_volume_flat,
     load_color_volume_flat_from_path, load_dicom_from_series, load_dicom_from_series_with_budget,
@@ -28,7 +29,8 @@ pub use format::dicom::{
     read_rt_struct, rt_roi_to_polydata, scan_dicom_directory, scan_dicom_directory_with_budget,
     scan_dicom_files, scan_dicom_files_with_budget, scan_dicom_instances,
     scan_dicom_instances_with_budget, scan_dicom_part10_bytes, scan_dicom_part10_bytes_with_budget,
-    scan_dicom_part10_catalog, scan_dicom_path, scan_dicom_path_with_budget,
+    scan_dicom_part10_catalog, scan_dicom_part10_catalog_owned, scan_dicom_path,
+    scan_dicom_path_with_budget, scan_dicom_stack_from_files, try_rt_roi_to_polydata,
     write_dicom_multiframe, write_dicom_multiframe_native,
     write_dicom_multiframe_native_with_config, write_dicom_multiframe_native_with_options,
     write_dicom_multiframe_with_config, write_dicom_multiframe_with_options, write_dicom_object,
@@ -91,8 +93,11 @@ pub use dispatch::{
 pub use format::dicom::{
     load_enhanced_pet_volumes, load_enhanced_pet_volumes_from_bytes,
     load_enhanced_pet_volumes_from_instances, EnhancedPetCoordinate, EnhancedPetDimension,
-    EnhancedPetSelection, EnhancedPetVolume, SliceProvenance,
+    EnhancedPetSelection, EnhancedPetVolume, SliceProvenance, SliceSource, SliceSpacingError,
+    COLLINEAR_TOLERANCE,
 };
 
+/// Packed per-sample padding bits for a decoded scalar volume.
+pub use ritk_codecs::pixel_layout::StoredPaddingMask;
 /// Exact source value for a native DICOM scalar pixel.
 pub use ritk_dicom::StoredScalar;

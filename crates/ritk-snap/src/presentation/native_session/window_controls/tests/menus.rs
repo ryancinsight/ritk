@@ -19,10 +19,14 @@ fn file_menu_routes_study_open_repair_and_exit_commands() {
     );
     assert_eq!(
         layout.action_at(20.0, 72.0, None),
-        Some(WindowAction::RepairStudy)
+        Some(WindowAction::AddStudy)
     );
     assert_eq!(
         layout.action_at(20.0, 100.0, None),
+        Some(WindowAction::RepairStudy)
+    );
+    assert_eq!(
+        layout.action_at(20.0, 128.0, None),
         Some(WindowAction::Exit)
     );
 }

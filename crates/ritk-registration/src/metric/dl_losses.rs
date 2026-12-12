@@ -12,14 +12,38 @@
 //! precision `T` (no widen/narrow); the losses are backend- and scalar-generic.
 
 use coeus_autograd::{
-    avg_pool3d, broadcast_to, div, exp, log, matmul, mean, mul, neg, permute, reshape, scalar_add,
-    scalar_div, scalar_mul, sqrt, sub, sum, sum_axis, Var,
+    avg_pool3d, broadcast_to, div, exp, log, matmul, mean, mul, neg, permute, relu, reshape,
+    scalar_add, scalar_div, scalar_mul, sqrt, sub, sum, sum_axis, Var,
 };
 use coeus_core::{
     ComputeBackend, CpuAddressableStorage, CpuAddressableStorageMut, Float, FloatElement,
 };
 use coeus_ops::BackendOps;
 use coeus_tensor::Tensor;
+
+/// Normalisation denominator `√(max(a, 0)·max(b, 0) + ε²)` for (L)NCC.
+///
+/// The single-pass moments `E[x²] − E[x]²` cancel to a few ulp of either sign
+/// on a constant window, so the raw product can be negative and `sqrt` would
+/// return NaN for the whole loss (#1199). Clamping each variance at zero
+/// (ReLU, gradient 0 where negative) and keeping `ε²` inside the root bounds
+/// both the value (`≥ ε`) and the reverse pass (`sqrt'` is finite even where a
+/// variance is exactly zero). For a well-conditioned window this equals
+/// `√(Var_F·Var_M)` to within `ε`, as the former `√(·) + ε` did.
+fn clamped_correlation_denominator<T, B>(a: &Var<T, B>, b: &Var<T, B>) -> Var<T, B>
+where
+    T: Float + FloatElement + leto_ops::Scalar,
+    B: ComputeBackend + BackendOps<T> + Default,
+    B::DeviceBuffer<T>: CpuAddressableStorage<T> + CpuAddressableStorageMut<T>,
+{
+    const EPS: f64 = 1e-5;
+    let a = relu(a).expect("(l)ncc_loss: backend relu failed");
+    let b = relu(b).expect("(l)ncc_loss: backend relu failed");
+    let product = mul(&a, &b).expect("(l)ncc_loss: backend multiply failed");
+    let shifted = scalar_add(&product, <T as FloatElement>::from_f64(EPS * EPS))
+        .expect("(l)ncc_loss: backend scalar_add failed");
+    sqrt(&shifted).expect("(l)ncc_loss: backend sqrt failed")
+}
 
 /// Squared magnitude `x·x` as a tracked op (avoids `pow`'s `Neg` bound).
 #[inline]
@@ -89,10 +113,7 @@ where
     let s_m_sq_n = scalar_div(&s_m_sq, inv_n).expect("ncc_loss: backend scalar_div failed");
     let d_m = sub(&s_mm, &s_m_sq_n).expect("ncc_loss: backend subtract failed");
 
-    let eps = <T as FloatElement>::from_f64(1e-5);
-    let d_f_d_m = mul(&d_f, &d_m).expect("ncc_loss: backend multiply failed");
-    let denom_sqrt = sqrt(&d_f_d_m).expect("ncc_loss: backend sqrt failed");
-    let denom = scalar_add(&denom_sqrt, eps).expect("ncc_loss: backend scalar_add failed");
+    let denom = clamped_correlation_denominator(&d_f, &d_m);
     let ncc = div(&num, &denom).expect("ncc_loss: backend divide failed");
 
     let mean_ncc = mean(&ncc).expect("ncc_loss: backend mean failed");
@@ -108,7 +129,9 @@ where
 /// averaged over all windows.
 ///
 /// `Var(X) = E[X²] − E[X]²`, `Cov(F, M) = E[FM] − E[F]·E[M]`, all as pooled
-/// fields; `LNCC = Cov / √(Var_F·Var_M + ε)`.
+/// fields; `LNCC = Cov / √(max(Var_F, 0)·max(Var_M, 0) + ε²)`. The variances
+/// are clamped at zero because the single-pass form can cancel to a slightly
+/// negative value on a constant window, which made the loss NaN (#1199).
 pub fn lncc_loss<T, B>(fixed: &Var<T, B>, moving: &Var<T, B>, kernel_size: usize) -> Var<T, B>
 where
     T: Float + FloatElement + leto_ops::Scalar,
@@ -132,10 +155,7 @@ where
     let mean_f_m = mul(&mean_f, &mean_m).expect("lncc_loss: backend multiply failed");
     let cov = sub(&mean_fm, &mean_f_m).expect("lncc_loss: backend subtract failed");
 
-    let eps = <T as FloatElement>::from_f64(1e-5);
-    let var_f_m = mul(&var_f, &var_m).expect("lncc_loss: backend multiply failed");
-    let denom_sqrt = sqrt(&var_f_m).expect("lncc_loss: backend sqrt failed");
-    let denom = scalar_add(&denom_sqrt, eps).expect("lncc_loss: backend scalar_add failed");
+    let denom = clamped_correlation_denominator(&var_f, &var_m);
     let cc = div(&cov, &denom).expect("lncc_loss: backend divide failed");
 
     let mean_cc = mean(&cc).expect("lncc_loss: backend mean failed");
@@ -344,6 +364,56 @@ mod tests {
             (loss - (-1.0)).abs() < 1e-2,
             "LNCC of an image with itself should be ~−1.0, got {loss}"
         );
+    }
+
+    /// Regression for #1199: a window that is constant in one image gives a
+    /// single-pass variance of a few ulp of either sign in f32. Unclamped,
+    /// `sqrt(var_f·var_m)` was NaN for about half of all constant levels while
+    /// the other image was textured, poisoning the mean. Both the loss and the
+    /// gradient must stay finite for every level.
+    #[test]
+    fn lncc_and_ncc_stay_finite_when_one_image_is_constant_in_f32() {
+        let d = 5usize;
+        let n = d * d * d;
+        let textured: Vec<f32> = (0..n).map(|i| ((i * 7) % 11) as f32 / 10.0).collect();
+        let mut nan_free_levels = 0usize;
+        for step in 1..=64u16 {
+            let level = f32::from(step) / 64.0 + 0.003;
+            let make = |vals: &[f32]| {
+                let tensor = Tensor::from_slice_on([1, 1, d, d, d], vals, &SequentialBackend)
+                    .expect("test fixture tensor build failed");
+                Var::<f32, B>::new(tensor, true).expect("test fixture Var build failed")
+            };
+            let fixed = make(&vec![level; n]);
+            let moving = make(&textured);
+
+            let loss = lncc_loss(&fixed, &moving, 3);
+            let value = loss.tensor.as_slice()[0];
+            assert!(
+                value.is_finite(),
+                "LNCC must be finite at level {level}, got {value}"
+            );
+            assert!(
+                value.abs() <= 1.0 + 1e-3,
+                "LNCC out of range at level {level}: {value}"
+            );
+            loss.backward()
+                .expect("backward succeeds over the test loss");
+            let grad = moving.grad().expect("moving grad");
+            assert!(
+                grad.as_slice().iter().all(|g| g.is_finite()),
+                "LNCC gradient must be finite at level {level}"
+            );
+
+            let global = ncc_loss(&fixed, &moving);
+            let global = global.tensor.as_slice()[0];
+            assert!(
+                global.is_finite(),
+                "NCC must be finite at level {level}, got {global}"
+            );
+            nan_free_levels += 1;
+        }
+        assert_eq!(nan_free_levels, 64);
     }
 
     #[test]

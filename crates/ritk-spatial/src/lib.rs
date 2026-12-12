@@ -1,6 +1,6 @@
 //! Spatial types: Point, Direction, Spacing, Vector, VoxelIndex, VolumeDims.
 //!
-//! Leaf crate with no ritk-internal dependencies; only Leto and serde.
+//! Spatial primitives use Leto and delegate Cartesian transforms to Gaia.
 
 pub mod coordinate_map;
 pub mod direction;

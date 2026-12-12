@@ -55,6 +55,20 @@ fn canny_constant_field_has_no_interior_edges() {
     );
 }
 
+/// Regression (#1249): the pre-smoothing must use a ZeroFluxNeumann
+/// (replicate) boundary like ITK, so a uniform volume has no edges at all —
+/// including on its faces, where zero padding used to create a ramp.
+#[test]
+fn canny_constant_field_has_no_edges_on_faces() {
+    let shape = [12, 12, 12];
+    let input = image(vec![100.0; shape.iter().product()], shape, [1.0, 1.0, 1.0]);
+    let output = CannyEdgeDetector::new(GaussianSigma::new_unchecked(1.0), 0.1, 0.2)
+        .apply_native(&input, &B::default())
+        .expect("native Canny succeeds");
+    let edges = values(&output).iter().filter(|&&v| v > 0.5).count();
+    assert_eq!(edges, 0, "uniform volume must produce no Canny edges");
+}
+
 #[test]
 fn canny_step_edges_concentrate_at_the_step_plane() {
     let [depth, rows, columns] = [16usize, 16, 32];

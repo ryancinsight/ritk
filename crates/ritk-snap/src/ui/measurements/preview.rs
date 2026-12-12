@@ -3,7 +3,7 @@ use super::{
     HANDLE_RADIUS, LINE_WIDTH,
 };
 use crate::tools::interaction::{PolygonKind, RoiKind, ToolState};
-use crate::ui::live_preview::{live_angle_deg, live_length_mm};
+use crate::ui::live_preview::{live_angle_deg_with_spacing, live_length_mm};
 use egui::{Color32, Painter, Pos2, Rect, Stroke, Vec2};
 
 impl MeasurementLayer {
@@ -60,9 +60,15 @@ impl MeasurementLayer {
                 if let Some(cursor) = cursor_screen {
                     painter.line_segment([sp2, cursor], Stroke::new(LINE_WIDTH, COLOR_MEASURE));
                     // Live angle label at the vertex (p2), offset 12 px up-right.
-                    if let Some(cimg) = cursor_img {
-                        let deg =
-                            live_angle_deg([p1.y(), p1.x()], [p2.y(), p2.x()], [cimg.y, cimg.x]);
+                    // The angle is physical, like the committed value, so it
+                    // needs the validated in-plane spacing (#1254).
+                    if let (Some(cimg), Some(spacing)) = (cursor_img, spacing) {
+                        let deg = live_angle_deg_with_spacing(
+                            [p1.y(), p1.x()],
+                            [p2.y(), p2.x()],
+                            [cimg.y, cimg.x],
+                            spacing,
+                        );
                         let label = format!("{:.1}°", deg);
                         painter.text(
                             sp2 + Vec2::new(8.0, -12.0),

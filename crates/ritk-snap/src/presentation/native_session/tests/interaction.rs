@@ -91,16 +91,13 @@ fn native_session_window_level_drag_updates_the_presented_study() {
     let (mut session, _root) = session();
     session.app.active_tool = crate::tools::kind::ToolKind::WindowLevel;
     let initial_frame = session.framebuffer.clone();
-    let initial_center = session
+    let initial = session
         .app
         .viewer_state
-        .window_center
-        .expect("loaded fixture supplies a window center");
-    let initial_width = session
-        .app
-        .viewer_state
-        .window_width
-        .expect("loaded fixture supplies a window width");
+        .window
+        .expect("loaded fixture supplies a window");
+    let initial_center = initial.center;
+    let initial_width = initial.width.get();
     let (start_x, start_y) = session.viewports[0].center();
 
     session
@@ -122,14 +119,18 @@ fn native_session_window_level_drag_updates_the_presented_study() {
         ])
         .expect("window-level transition");
 
+    let updated = session
+        .app
+        .viewer_state
+        .window
+        .expect("drag keeps a window");
     assert_ne!(
-        session.app.viewer_state.window_center,
-        Some(initial_center),
+        updated.center, initial_center,
         "vertical drag changes the window center"
     );
     assert_ne!(
-        session.app.viewer_state.window_width,
-        Some(initial_width),
+        updated.width.get(),
+        initial_width,
         "horizontal drag changes the window width"
     );
     assert_ne!(

@@ -102,6 +102,7 @@ fn annotations(location: AnnotationLocation) -> Vec<Annotation> {
             min: 8.0,
             max: 14.0,
             area_mm2: 6.0,
+            excluded: 0,
         },
         Annotation::RoiEllipse {
             location: Some(location),
@@ -112,6 +113,7 @@ fn annotations(location: AnnotationLocation) -> Vec<Annotation> {
             min: 17.0,
             max: 25.0,
             area_mm2: 7.0,
+            excluded: 0,
         },
         Annotation::HuPoint {
             location: Some(location),
@@ -194,6 +196,7 @@ fn manual_calibration_scales_image_measurements_only() {
             min: 27.0,
             max: 35.0,
             area_mm2: 3.0,
+            excluded: 0,
         },
     ]);
     let raw = session.app.annotations.clone();

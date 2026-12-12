@@ -134,8 +134,8 @@ fn test_build_study_query_includes_all_return_keys() {
         "StudyDescription (0008,1030) must be a return key"
     );
     assert!(
-        has_key(0x0008, 0x0060),
-        "Modality (0008,0060) must be a return key"
+        has_key(0x0008, 0x0061),
+        "ModalitiesInStudy (0008,0061) must be a return key"
     );
     assert!(
         has_key(0x0020, 0x000D),

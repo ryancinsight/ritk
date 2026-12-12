@@ -264,7 +264,7 @@ impl Default for KtiConfig {
 /// multiplied by MD², and are stored in the canonical order:
 ///
 /// `[W_xxxx, W_yyyy, W_zzzz, W_xxxy, W_xxxz, W_xyyy, W_yyyz, W_xzzz,
-///   W_yzzz, W_xxyy, W_xxzz, W_yyzz, W_xxyz, W_xyyz, W_xyxz]`
+///   W_yzzz, W_xxyy, W_xxzz, W_yyzz, W_xxyz, W_xyyz, W_xyzz]`
 #[derive(Debug, Clone)]
 pub struct DiffusionKurtosisTensor {
     elements_d: [f64; 6],
@@ -322,7 +322,9 @@ impl DiffusionKurtosisTensor {
 
     /// Mean kurtosis — the average of `K(g)` over the sphere.
     ///
-    /// Computed by numerical integration over 200 quasi-uniform directions.
+    /// Computed as `(1/4π)∮K(g)dΩ` by a product quadrature (Gauss–Legendre in
+    /// `cos θ`, uniform in `φ`), so the mean is rotation-invariant and equals
+    /// `K₀` for isotropic kurtosis.
     /// Zero for purely Gaussian diffusion; positive for platykurtic
     /// (restricted) diffusion.
     #[must_use]
@@ -698,29 +700,86 @@ pub fn estimate_dki(
 
 // ── Kurtosis metrics ──────────────────────────────────────────────────────────
 
-/// Number of quasi-uniform directions for numerical sphere integration.
-const N_SPHERE_DIRS: usize = 200;
+/// Gauss–Legendre nodes in `z = cos θ` for the mean-kurtosis quadrature.
+const MK_N_POLAR: usize = 24;
+/// Uniform azimuthal samples per polar node (trapezoid rule, exact for
+/// trigonometric polynomials up to degree `MK_N_AZIMUTH − 1`).
+const MK_N_AZIMUTH: usize = 48;
 
-/// Compute mean kurtosis `MK = ⟨K(g)⟩` over the sphere via numerical
-/// integration over `N_SPHERE_DIRS` quasi-uniform directions.
+/// Compute mean kurtosis `MK = (1/4π)∮K(g)dΩ` (Jensen et al. 2005).
 ///
-/// `K(g) = (MD / D(g))² · W(g)` where `D(g) = gᵀDg`.
+/// `K(g) = (MD / D(g))² · W(g)` where `D(g) = gᵀDg`. The sphere integral uses
+/// a product rule: Gauss–Legendre in `z = cos θ` (the area element is
+/// `dz dφ`) and the trapezoid rule in `φ`. Each sample carries its quadrature
+/// weight, and the weights are normalised over the directions where `K(g)` is
+/// defined, so isotropic kurtosis returns `K₀` exactly and the result does
+/// not depend on the fibre's orientation relative to the scanner axes (#1216).
 fn compute_mk(d: &[f64; 6], w: &[f64; 15], md: f64) -> f64 {
     if md < 1e-15 {
         return 0.0;
     }
     let mut sum = 0.0;
-    for (theta, phi) in sphere_directions(N_SPHERE_DIRS) {
-        let g = sph_to_cart(theta, phi);
+    let mut weight_sum = 0.0;
+    for &(g, weight) in mk_quadrature() {
         let d_app = quadratic_form_from_elements(d, g);
         if d_app < 1e-15 {
             continue;
         }
         let w_app = compute_w_contraction(w, g);
-        let k = (md / d_app).powi(2) * w_app;
-        sum += k;
+        sum += weight * (md / d_app).powi(2) * w_app;
+        weight_sum += weight;
     }
-    sum / N_SPHERE_DIRS as f64
+    if weight_sum > 0.0 {
+        sum / weight_sum
+    } else {
+        0.0
+    }
+}
+
+/// Unit directions and area weights of the mean-kurtosis sphere quadrature.
+fn mk_quadrature() -> &'static [([f64; 3], f64)] {
+    static QUADRATURE: std::sync::OnceLock<Vec<([f64; 3], f64)>> = std::sync::OnceLock::new();
+    QUADRATURE.get_or_init(|| {
+        let (nodes, weights) = gauss_legendre(MK_N_POLAR);
+        let mut points = Vec::with_capacity(MK_N_POLAR * MK_N_AZIMUTH);
+        for (&z, &wz) in nodes.iter().zip(weights.iter()) {
+            let rho = (1.0 - z * z).max(0.0).sqrt();
+            for j in 0..MK_N_AZIMUTH {
+                let phi = std::f64::consts::TAU * j as f64 / MK_N_AZIMUTH as f64;
+                points.push(([rho * phi.cos(), rho * phi.sin(), z], wz));
+            }
+        }
+        points
+    })
+}
+
+/// Gauss–Legendre nodes and weights on `[−1, 1]` (Newton iteration on `Pₙ`).
+fn gauss_legendre(n: usize) -> (Vec<f64>, Vec<f64>) {
+    let mut nodes = vec![0.0; n];
+    let mut weights = vec![0.0; n];
+    for i in 0..n {
+        // Chebyshev-style initial guess for the i-th root.
+        let mut x = (std::f64::consts::PI * (i as f64 + 0.75) / (n as f64 + 0.5)).cos();
+        let mut derivative = 1.0;
+        for _ in 0..100 {
+            let (mut p0, mut p1) = (1.0, x);
+            for k in 2..=n {
+                let p2 = ((2 * k - 1) as f64 * x * p1 - (k - 1) as f64 * p0) / k as f64;
+                p0 = p1;
+                p1 = p2;
+            }
+            // p1 = Pₙ(x), p0 = Pₙ₋₁(x).
+            derivative = n as f64 * (x * p1 - p0) / (x * x - 1.0);
+            let step = p1 / derivative;
+            x -= step;
+            if step.abs() < 1e-15 {
+                break;
+            }
+        }
+        nodes[i] = x;
+        weights[i] = 2.0 / ((1.0 - x * x) * derivative * derivative);
+    }
+    (nodes, weights)
 }
 
 /// Compute axial kurtosis `AK = K(e₁)` along the principal eigenvector.
@@ -796,25 +855,7 @@ fn perp_basis(e: [f64; 3]) -> ([f64; 3], [f64; 3]) {
     (u_norm, v)
 }
 
-/// Generate quasi-uniform directions on the sphere via an equiangular grid.
-fn sphere_directions(n: usize) -> impl Iterator<Item = (f64, f64)> {
-    let n_theta = (n as f64).sqrt().ceil() as usize;
-    let n_phi = 2 * n_theta;
-    let total = n_theta * n_phi;
-    (0..total).map(move |idx| {
-        let ti = idx / n_phi;
-        let pi = idx % n_phi;
-        let theta = std::f64::consts::PI * (ti as f64 + 0.5) / n_theta as f64;
-        let phi = std::f64::consts::TAU * pi as f64 / n_phi as f64;
-        (theta, phi)
-    })
-}
-
-/// Convert spherical coordinates to a unit Cartesian direction.
-fn sph_to_cart(theta: f64, phi: f64) -> [f64; 3] {
-    let sin_theta = theta.sin();
-    [sin_theta * phi.cos(), sin_theta * phi.sin(), theta.cos()]
-}
-
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_mean_kurtosis;

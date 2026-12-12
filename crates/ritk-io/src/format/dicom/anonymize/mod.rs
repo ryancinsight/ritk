@@ -11,12 +11,12 @@
 //! - Non-DICOM files in directory mode are skipped silently.
 //! - Tag actions and private-tag removal apply to existing attributes at every
 //!   sequence nesting level.
-//! - The file meta group keeps its transfer syntax, SOP class and
-//!   implementation identifiers; its Media Storage SOP Instance UID is set to
-//!   the data set's SOPInstanceUID when that is a single conformant UID, and
-//!   is otherwise left as it was; its application entity titles and private
-//!   information are removed, as is every group 0002 element of the data
-//!   set at every sequence nesting level.
+//! - A new Part 10 envelope keeps only transfer syntax, storage class and
+//!   storage instance UID, aligned to a valid data-set UID when present.
+//!   The output uses RITK implementation identifiers and a neutral preamble.
+//! - Remove inherited de-identification assertions without adding new ones.
+//!   Scoped exports do not attest to identity removal or Annex E conformance.
+//! - Group 0002 elements are removed from data sets at every sequence depth.
 //! - `clean_pixel_data = CleaningPolicy::Skip` (default) never touches pixel data.
 //! - Same `(original_uid, salt)` always produces the same replacement UID.
 //! - Every count in [`AnonymizeResult`] is taken from the mutation that produced
@@ -42,6 +42,8 @@ mod tests_anonymize_extended;
 #[cfg(test)]
 #[path = "tests_anonymize_stats.rs"]
 mod tests_anonymize_stats;
+#[cfg(test)]
+mod tests_export_method;
 #[cfg(test)]
 mod tests_file_meta;
 #[cfg(test)]
@@ -110,8 +112,9 @@ pub struct AnonymizeOptions {
     /// When `CleaningPolicy::Clean`, remove all private DICOM elements (those
     /// with an odd group number, excluding the file meta-header group 0x0002).
     /// This removes institution-specific private attributes that may carry PHI.
-    /// Defaults to `CleaningPolicy::Skip`. The `Enhanced` profile sets this
-    /// to `CleaningPolicy::Clean` automatically.
+    /// Defaults to `CleaningPolicy::Skip`; every profile also mandates
+    /// private-tag removal on its own (PS 3.15 Table E.1-1 action X), so
+    /// private elements are removed regardless of this setting.
     pub clean_private_tags: CleaningPolicy,
 }
 
@@ -189,6 +192,14 @@ pub enum AnonymizeError {
         depth: u32,
     },
 }
+
+// A scoped export cannot carry forward someone else's assertions. Do not
+// generate method prose that can also match input identifiers in verification.
+const REMOVE_DEIDENTIFICATION_ASSERTIONS: [(DicomTag, TagAction); 3] = [
+    (DicomTag::new(0x0012, 0x0062), TagAction::Remove),
+    (DicomTag::new(0x0012, 0x0063), TagAction::Remove),
+    (DicomTag::new(0x0012, 0x0064), TagAction::Remove),
+];
 
 /// Maximum sequence nesting depth traversed by [`anonymize_dataset`].
 ///
@@ -314,11 +325,12 @@ fn anonymize_dataset(
 /// (via `DerefMut`), and descends into every nested sequence so that
 /// identifying attributes below the top level are acted on as well. In the file
 /// meta group Media Storage SOP Instance UID is set to the data set's
-/// SOPInstanceUID when that is a single conformant UID; Source, Sending and
-/// Receiving Application Entity Title, Private Information Creator UID and
-/// Private Information are removed; the group length is recomputed; no other
-/// file meta element changes. Data set elements of group 0002 are removed at
-/// every sequence nesting level. Returns
+/// SOPInstanceUID when that is a single conformant UID. A fresh Part 10
+/// envelope identifies the RITK writer and omits source meta information
+/// other than the storage SOP identifiers and the transfer syntax.
+/// Group 0002 elements and inherited de-identification assertions are
+/// removed at every nesting level.
+/// Returns
 /// `AnonymizeResult` with per-operation statistics and the UID
 /// cross-reference map.
 ///
@@ -342,7 +354,8 @@ pub fn anonymize_object(
     options: &AnonymizeOptions,
 ) -> Result<(DicomFile, AnonymizeResult)> {
     let mut result = AnonymizeResult::default();
-    let tag_actions = options.profile.tag_actions();
+    let mut tag_actions = options.profile.tag_actions();
+    tag_actions.extend(REMOVE_DEIDENTIFICATION_ASSERTIONS);
     let mut uid_map: HashMap<String, String> = HashMap::with_capacity(tag_actions.len());
 
     // DicomTag actions and private-tag removal are applied to the top-level data set
@@ -363,12 +376,8 @@ pub fn anonymize_object(
     }
 
     file_meta::align_media_storage_uid(&mut obj);
-    file_meta::remove_origin(&mut obj);
     result.uid_map = uid_map;
-    // An application-specific Part 10 preamble can itself contain patient data.
-    // Rebuild the envelope with a neutral preamble, moving the sanitized dataset.
-    let dataset = std::mem::take(&mut *obj);
-    Ok((DicomFile::new(obj.meta().clone(), dataset), result))
+    Ok((file_meta::rewrap(obj), result))
 }
 
 /// Read a DICOM file from `input_path`, anonymize it, and write to `output_path`.
@@ -381,40 +390,66 @@ pub fn anonymize_object(
 /// anonymization cannot complete ([`AnonymizeError`] or [`PixelCleaningError`]),
 /// or if the output cannot be written. Propagates I/O and DICOM errors with
 /// context. An incomplete anonymization aborts before opening `output_path`
-/// for writing, leaving any existing destination unchanged.
+/// for writing, leaving any existing destination unchanged. An output path
+/// that already exists and is the same file as the input is refused:
+/// anonymizing in place would destroy the source.
 pub fn anonymize_dicom_file(
     input_path: impl AsRef<Path>,
     output_path: impl AsRef<Path>,
     options: &AnonymizeOptions,
 ) -> Result<AnonymizeResult> {
-    let input_path = input_path.as_ref();
     let output_path = output_path.as_ref();
-    let obj = ritk_dicom::dataset::DicomFile::open(input_path)
-        .with_context(|| format!("Failed to open DICOM file {input_path:?}"))?;
-    let (anon, result) = anonymize_object(obj, options)?;
+    let (anon, result) = prepare_file(input_path.as_ref(), output_path, options)?;
     anon.write_to_file(output_path)
         .with_context(|| format!("Failed to write anonymized DICOM to {output_path:?}"))?;
     Ok(result)
 }
 
-/// Anonymize a DICOM file and verify the exported metadata is intact.
-///
-/// This is the export-gate entry point recommended for PACS-bound output: it
-/// runs `anonymize_dicom_file` and then verifies the written file re-parses,
-/// carries conformant and consistent UIDs, keeps geometry metadata coherent
-/// with the pixel payload, and contains none of the supplied
-/// `verify_options.prohibited_values`.
+fn prepare_file(
+    input_path: &Path,
+    output_path: &Path,
+    options: &AnonymizeOptions,
+) -> Result<(DicomFile, AnonymizeResult)> {
+    if output_path.try_exists()? {
+        anyhow::ensure!(
+            !same_file::is_same_file(input_path, output_path)?,
+            "Input and output refer to the same file"
+        );
+    }
+    let obj = ritk_dicom::dataset::DicomFile::open(input_path)
+        .with_context(|| format!("Failed to open DICOM file {input_path:?}"))?;
+    anonymize_object(obj, options)
+}
+
+/// Encode into a temporary sibling, then reparse it and run all metadata,
+/// UID, geometry and prohibited-value checks. Only a successful gate may
+/// replace the destination. A source alias is rejected before writing.
 ///
 /// # Errors
-/// Returns an error when anonymization fails, the export cannot be written, or
-/// verification finds any issue.
+/// Reports preparation, encoding, verification and publication errors.
+/// A failed removal of a rejected temporary file identifies output 1.
 pub fn anonymize_dicom_file_verified(
     input_path: impl AsRef<Path>,
     output_path: impl AsRef<Path>,
     options: &AnonymizeOptions,
     verify_options: &verify::VerifyOptions,
 ) -> Result<AnonymizeResult> {
-    let result = anonymize_dicom_file(&input_path, &output_path, options)?;
-    verify::ensure_dicom_file_clean(&output_path, verify_options)?;
+    let output = output_path.as_ref();
+    let (anon, result) = prepare_file(input_path.as_ref(), output, options)?;
+    let parent = output.parent().context("Missing output file name")?;
+    let temporary = directory::stage_instance(&anon, parent)?;
+    if let Err(error) = verify::ensure_dicom_file_clean(temporary.path(), verify_options) {
+        return Err(reject_file(temporary, error));
+    }
+    temporary
+        .persist(output)
+        .map_err(|error| reject_file(error.file, error.error.into()))?;
     Ok(result)
+}
+
+fn reject_file(temporary: tempfile::NamedTempFile, error: anyhow::Error) -> anyhow::Error {
+    match temporary.close() {
+        Ok(()) => error,
+        Err(cause) => error.context(format!("Could not remove rejected output 1: {cause}")),
+    }
 }

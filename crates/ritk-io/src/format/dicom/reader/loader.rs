@@ -94,6 +94,7 @@ pub(crate) fn load_from_series_with_budget<B: ComputeBackend>(
         spacing,
         direction,
         metadata,
+        ..
     } = decode_dicom_series(series, budget)?;
     let image = Image::from_flat_on(volume, shape, origin, spacing, direction, backend)?;
 

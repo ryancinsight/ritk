@@ -41,3 +41,5 @@ pub use types::{TckDatatype, TckHeader, TckTractogram};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_data_offset;

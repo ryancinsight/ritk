@@ -66,8 +66,8 @@ pub enum DicomStoredImportError {
         "DICOM stored import requires uniformly spaced slices; the series would need resampling"
     )]
     NonUniformGeometry,
-    /// HighBit is not BitsStored-1, so the stored bits are not the low-order ones.
-    #[error("DICOM stored import requires HighBit = BitsStored-1; got {high_bit} for BitsStored {bits_stored}")]
+    /// The declared stored field extends outside the allocated pixel cell.
+    #[error("DICOM stored import cannot place BitsStored={bits_stored} at HighBit={high_bit}")]
     UnexpectedHighBit {
         /// BitsStored (0028,0101).
         bits_stored: u16,

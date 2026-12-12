@@ -20,6 +20,7 @@ pub(super) mod detection;
 pub(super) mod dicomdir;
 mod dicomdir_bytes;
 pub(super) mod geometry;
+mod image_sort;
 pub(super) mod loader;
 mod parse;
 mod pet_calibration;
@@ -27,6 +28,8 @@ pub(super) mod pixel;
 mod pixel_aspect;
 mod preservation;
 mod reconstruction;
+mod resampling;
+mod retained;
 pub(super) mod scan;
 mod spatial_reference;
 pub(super) mod stored;
@@ -40,12 +43,13 @@ pub use loader::{
     load_dicom_series_with_metadata_with_budget, read_dicom_series_with_metadata,
     read_dicom_series_with_metadata_with_budget,
 };
-pub use reconstruction::{decode_dicom_series, DecodedDicomSeries};
-pub use scan::catalog::scan_dicom_part10_catalog;
+pub use reconstruction::{decode_dicom_series, decode_dicom_series_borrowed, DecodedDicomSeries};
+pub use scan::catalog::{scan_dicom_part10_catalog, scan_dicom_part10_catalog_owned};
 pub use scan::{
     scan_dicom_directory_with_budget, scan_dicom_files, scan_dicom_files_with_budget,
     scan_dicom_instances, scan_dicom_instances_with_budget, scan_dicom_part10_bytes,
     scan_dicom_part10_bytes_with_budget, scan_dicom_path, scan_dicom_path_with_budget,
+    scan_dicom_stack_from_files,
 };
 pub use stored::{
     load_dicom_series_stored, read_dicom_series_stored, DicomStoredImportError, DicomStoredSeries,
@@ -54,6 +58,9 @@ pub use stored::{
 // scan::scan_dicom_directory is accessed directly via `reader::scan::scan_dicom_directory`
 // by sibling modules (color.rs). No re-export needed.
 pub use budget::DicomReadBudget;
+pub use image_sort::{
+    image_sort_permutation, parse_dicom_time_of_day, DicomClockTime, ImageSortMode, ImageSortRecord,
+};
 pub use pet_calibration::ClassicPetCalibration;
 pub use pixel_aspect::{DicomPixelAspect, DicomPixelAspectError, DicomPixelAspectSource};
 pub use types::literal_arraystring;

@@ -9,6 +9,8 @@ mod actions;
 pub(crate) mod browser_coordinates;
 #[cfg(any(target_arch = "wasm32", test))]
 mod browser_policy;
+#[cfg(any(windows, all(test, not(target_arch = "wasm32"))))]
+mod capture;
 mod events;
 mod frame;
 #[cfg(any(target_arch = "wasm32", windows, test))]

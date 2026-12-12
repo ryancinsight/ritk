@@ -29,7 +29,7 @@ pub(super) fn decode_j2k_fragment<T: Copy + Default>(
     fragment: &[u8],
     layout: PixelLayout,
     plan: &super::organization::Organization,
-    convert: impl Fn(i64) -> T,
+    mut convert: impl FnMut(usize, i64) -> Result<T>,
 ) -> Result<Vec<T>> {
     let siz = &plan.header.siz;
     let cod = &plan.header.cod;
@@ -76,7 +76,8 @@ pub(super) fn decode_j2k_fragment<T: Copy + Default>(
         let bytes = tile.bytes(fragment);
         let data = bytes.as_ref();
         let mut put = |index, centered| {
-            out[index] = convert(restore_component_sample(centered, c_prec, c_signed));
+            out[index] = convert(index, restore_component_sample(centered, c_prec, c_signed))?;
+            Ok(())
         };
         // Bound the narrow wavelet sums, including quantizer guard bits. A
         // more conservative precision is inexpensive for rare wide images.
@@ -97,13 +98,13 @@ fn copy_tile<C: TileCoefficient>(
     coding: TileCodingParams<'_>,
     bounds: super::codestream::TileBounds,
     stride: usize,
-    mut put: impl FnMut(usize, i64),
+    mut put: impl FnMut(usize, i64) -> Result<()>,
 ) -> Result<()> {
     let tile = decode_tile_part::<C>(data, bounds.width, bounds.height, coding)?;
     for (y, row) in tile.samples.chunks_exact(bounds.width).enumerate() {
         let start = (bounds.y0 + y) * stride + bounds.x0;
         for (x, &value) in row.iter().enumerate() {
-            put(start + x, value.into());
+            put(start + x, value.into())?;
         }
     }
     Ok(())

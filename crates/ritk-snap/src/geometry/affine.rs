@@ -165,6 +165,20 @@ fn invert3x3(matrix: [f64; 9]) -> Option<[f64; 9]> {
     ])
 }
 
+/// Reorder a `LoadedVolume::direction` (row-major, columns in tensor order
+/// `[depth, row, col]`) into the `[x(col), y(row), z(slice)]` column order
+/// that the ritk-io RT-STRUCT and DICOM-SEG converters expect (#1240).
+///
+/// Row `i` keeps its patient axis; columns 0 and 2 swap, so
+/// `out[3i + j] = direction[3i + 2 - j]`.
+#[must_use]
+pub fn direction_xyz_columns(direction: [f64; 9]) -> [f64; 9] {
+    std::array::from_fn(|k| {
+        let (row, column) = (k / 3, k % 3);
+        direction[3 * row + 2 - column]
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -195,5 +209,85 @@ mod tests {
             AffineTransform::from_parts([0.0; 3], [0.0; 9], [1.0; 3]),
             Err(AffineError::Singular)
         );
+    }
+
+    /// Axial CT as loaded by RITK: depth→z, row→y, col→x (anti-diagonal).
+    const AXIAL: [f64; 9] = [0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0];
+
+    fn axial_label_map() -> ritk_annotation::LabelMap {
+        let mut table = ritk_annotation::LabelTable::new();
+        table
+            .add_label(1, "Lesion", ritk_annotation::RgbaBytes::new(255, 0, 0, 255))
+            .expect("label");
+        let mut map = ritk_annotation::LabelMap::new([3, 8, 8], table);
+        for r in 2..6 {
+            for c in 1..7 {
+                map.set_label_at([1, r, c], 1);
+            }
+        }
+        map
+    }
+
+    #[test]
+    fn direction_xyz_columns_reverses_tensor_columns() {
+        assert_eq!(
+            direction_xyz_columns(AXIAL),
+            [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+        );
+    }
+
+    /// #1240: exported RT-STRUCT contours of an axial slice lie on that
+    /// slice's patient plane z = origin_z + k·dz, inside the image's x range.
+    #[test]
+    fn rt_struct_export_of_axial_volume_stays_on_slice_plane() {
+        let (origin, spacing) = ([-180.0, -180.0, -300.0], [2.5, 0.7, 0.7]);
+        let rt = ritk_io::label_map_to_rt_struct(
+            &axial_label_map(),
+            origin,
+            spacing,
+            direction_xyz_columns(AXIAL),
+        )
+        .expect("rt struct");
+        let transform = AffineTransform::from_parts(origin, AXIAL, spacing).expect("affine");
+        let plane_z = transform.voxel_to_patient([1.0, 0.0, 0.0])[2];
+        let points: Vec<[f64; 3]> = rt
+            .rois
+            .iter()
+            .flat_map(|roi| roi.contours.iter())
+            .flat_map(|contour| contour.points.iter().copied())
+            .collect();
+        assert!(!points.is_empty());
+        for point in points {
+            assert!((point[2] - plane_z).abs() < 1e-9, "point {point:?}");
+            assert!(point[0] >= origin[0] && point[0] <= origin[0] + 8.0 * 0.7);
+        }
+    }
+
+    /// #1240: the DICOM-SEG of an axial volume is axial (IOP 1,0,0,0,1,0)
+    /// and its frames step along patient z.
+    #[test]
+    fn dicom_seg_export_of_axial_volume_has_axial_orientation() {
+        let (origin, spacing) = ([-180.0, -180.0, -300.0], [2.5, 0.7, 0.7]);
+        let seg = ritk_io::label_map_to_dicom_seg(
+            &axial_label_map(),
+            origin,
+            spacing,
+            direction_xyz_columns(AXIAL),
+            ritk_io::SegEncoding::Binary,
+        )
+        .expect("seg");
+        assert_eq!(seg.image_orientation, Some([1.0, 0.0, 0.0, 0.0, 1.0, 0.0]));
+        let transform = AffineTransform::from_parts(origin, AXIAL, spacing).expect("affine");
+        for position in seg.image_position_per_frame.iter().flatten() {
+            let k = ((position[2] - origin[2]) / spacing[0]).round();
+            let expected = transform.voxel_to_patient([k, 0.0, 0.0]);
+            for axis in 0..3 {
+                assert!(
+                    (position[axis] - expected[axis]).abs() < 1e-9,
+                    "{position:?}"
+                );
+            }
+        }
+        assert!(!seg.image_position_per_frame.is_empty());
     }
 }

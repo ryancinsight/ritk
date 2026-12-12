@@ -302,9 +302,10 @@ pub fn bin_shrink(
 /// Convolve a 3-D image with a kernel image using zero-flux Neumann boundary
 /// conditions.
 ///
-/// Matches `sitk.Convolve` (`ConvolutionImageFilter`). The kernel is centred
-/// on each output voxel; boundary voxels clamp to the nearest edge value
-/// (zero-flux Neumann). The caller is responsible for kernel normalisation.
+/// Matches `sitk.Convolve` (`ConvolutionImageFilter`). The kernel is flipped
+/// on every axis (true convolution, as ITK does) and centred on each output
+/// voxel; boundary voxels clamp to the nearest edge value (zero-flux
+/// Neumann). The caller is responsible for kernel normalisation.
 ///
 /// # Mathematical contract
 ///
@@ -313,9 +314,9 @@ pub fn bin_shrink(
 /// ```text
 /// output[z, y, x] =
 ///     Σ_{kz,ky,kx}  kernel[kz, ky, kx]
-///     · image[clamp(z + kz − hz, 0, Dz−1),
-///              clamp(y + ky − hy, 0, Dy−1),
-///              clamp(x + kx − hx, 0, Dx−1)]
+///     · image[clamp(z + hz − kz, 0, Dz−1),
+///              clamp(y + hy − ky, 0, Dy−1),
+///              clamp(x + hx − kx, 0, Dx−1)]
 /// ```
 ///
 /// Args:

@@ -45,7 +45,9 @@ use ritk_core::interpolation::Interpolator;
 ///
 /// # Type Parameters
 ///
-/// * `const A: usize` - Window size (kernel radius). Must be >= 2. Typical values: 3, 4, 5.
+/// * `const A: usize` - Window size (kernel radius). Must be in
+///   `2..=`[`MAX_LANCZOS_WINDOW`] (the fixed tap buffer holds `2 * 8` taps).
+///   Typical values: 3, 4, 5.
 ///
 /// # Examples
 ///
@@ -70,9 +72,15 @@ impl<const A: usize> LanczosInterpolator<A> {
     ///
     /// # Panics
     ///
-    /// Panics if `A < 2` (minimum required for meaningful interpolation).
+    /// Panics if `A < 2` (minimum required for meaningful interpolation) or
+    /// `A > MAX_LANCZOS_WINDOW` (the per-axis tap buffer is fixed at
+    /// `2 * MAX_LANCZOS_WINDOW` entries; a wider window would index past it).
     pub fn new() -> Self {
         assert!(A >= 2, "Lanczos window size must be >= 2, got {}", A);
+        assert!(
+            A <= MAX_LANCZOS_WINDOW,
+            "Lanczos window size must be <= {MAX_LANCZOS_WINDOW}, got {A}"
+        );
         Self { _private: () }
     }
 
@@ -117,11 +125,15 @@ pub(crate) fn lanczos_kernel<const A: usize>(x: f32) -> f32 {
     sinc_x * sinc_x_over_a
 }
 
+/// Largest supported Lanczos window `A` (kernel radius): the per-axis tap
+/// buffer is a fixed stack array of `2 * MAX_LANCZOS_WINDOW` entries.
+pub const MAX_LANCZOS_WINDOW: usize = 8;
+
 /// Precompute Lanczos kernel weights for a single dimension.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LanczosWeights {
     /// Stack-allocated taps `(clamped_index, weight)`. Support is up to A=8 (16 taps).
-    pub taps: [(i64, f32); 16],
+    pub taps: [(i64, f32); 2 * MAX_LANCZOS_WINDOW],
     /// Actual number of taps (`2 * A`).
     pub len: usize,
 }
@@ -136,17 +148,15 @@ pub(crate) fn compute_lanczos_weights<const A: usize>(
     let max_idx = dim_size as i64 - 1;
     let len = 2 * A;
 
-    let mut taps = [(0, 0.0f32); 16];
-    debug_assert!(
-        len <= 16,
-        "Lanczos window size A={} exceeds maximum support of 8",
-        A
+    // `LanczosInterpolator::new` rejects `A > MAX_LANCZOS_WINDOW`, the only
+    // way to reach this function with such an `A`.
+    assert!(
+        len <= 2 * MAX_LANCZOS_WINDOW,
+        "Lanczos window size A={A} exceeds maximum support of {MAX_LANCZOS_WINDOW}"
     );
+    let mut taps = [(0, 0.0f32); 2 * MAX_LANCZOS_WINDOW];
 
     for (i, k) in (-(A as i64 - 1)..=(A as i64)).enumerate() {
-        if i >= len || i >= 16 {
-            break;
-        }
         let idx = (center + k).clamp(0, max_idx);
         let x = k as f32 - frac;
         taps[i] = (idx, lanczos_kernel::<A>(x));

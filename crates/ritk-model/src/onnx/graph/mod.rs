@@ -136,9 +136,8 @@ impl OnnxGraph {
         for node in &self.nodes {
             // Check all inputs are available
             for input in &node.inputs {
-                // Skip empty input names — these are Constant nodes whose values
-                // are embedded and referenced via the Constant node itself, not a
-                // separate name in the available set.
+                // Skip empty input names — in the ONNX IR an empty name denotes
+                // an omitted optional input (e.g. Resize `roi`, Clip `min`).
                 if input.is_empty() {
                     continue;
                 }
@@ -152,6 +151,11 @@ impl OnnxGraph {
 
             // Add outputs to available set
             for output in &node.outputs {
+                // An empty output name denotes an omitted optional output
+                // (Dropout `mask`, MaxPool `Indices`, ...); it produces no value.
+                if output.is_empty() {
+                    continue;
+                }
                 if produced.contains(output.as_str()) {
                     return Err(format!(
                         "Duplicate output '{}' from node '{}'",

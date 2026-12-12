@@ -1,4 +1,3 @@
-use super::super::composition::save_capture;
 use super::super::layout::{screen_coordinate, PanelGrid, WorkspaceLayout};
 use super::super::startup::prepare_initial_study;
 use super::super::window_controls::Menu;

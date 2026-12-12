@@ -47,6 +47,7 @@ fn make_uniform_volume(depth: usize, rows: usize, cols: usize, value: f32) -> Lo
         origin: [0.0, 0.0, 0.0],
         direction: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
         metadata: None,
+        acquired_planes: crate::AcquiredPlanes::Unqualified,
         source: None,
         modality: None,
         patient_name: None,
@@ -59,6 +60,7 @@ fn make_uniform_volume(depth: usize, rows: usize, cols: usize, value: f32) -> Lo
         radionuclide_half_life_s: None,
         radiopharmaceutical_start_time: None,
         decay_correction: None,
+        padding: ritk_io::StoredPaddingMask::new(0),
     }
 }
 
@@ -82,6 +84,7 @@ fn make_test_volume(depth: usize, rows: usize, cols: usize) -> LoadedVolume {
         origin: [0.0, 0.0, 0.0],
         direction: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
         metadata: None,
+        acquired_planes: crate::AcquiredPlanes::Unqualified,
         source: None,
         modality: None,
         patient_name: None,
@@ -94,6 +97,7 @@ fn make_test_volume(depth: usize, rows: usize, cols: usize) -> LoadedVolume {
         radionuclide_half_life_s: None,
         radiopharmaceutical_start_time: None,
         decay_correction: None,
+        padding: ritk_io::StoredPaddingMask::new(0),
     }
 }
 

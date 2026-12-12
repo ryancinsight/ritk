@@ -3,7 +3,7 @@ use thiserror::Error;
 use crate::sample::{Sample, SampleBuffer, SampleError, SampleType};
 use crate::ByteOrder;
 
-use super::{PixelLayout, PixelSignedness};
+use super::{InvalidHighBit, PixelLayout, PixelSignedness, StoredBitField};
 
 /// Failure to decode stored scalar values from one DICOM pixel frame.
 #[derive(Debug, Error)]
@@ -12,6 +12,9 @@ pub enum StoredPixelError {
     /// The pixel layout is invalid or exceeds the supported sample widths.
     #[error("invalid pixel layout: {0:?}")]
     InvalidLayout(PixelLayout),
+    /// The meaningful field extends outside the allocated cell.
+    #[error(transparent)]
+    InvalidHighBit(#[from] InvalidHighBit),
     /// The frame byte length differs from the dimensions and allocated width.
     #[error("pixel frame has {actual} bytes; expected {expected}")]
     ByteLengthMismatch {
@@ -82,6 +85,16 @@ pub fn decode_stored_pixel_frame(
     layout: PixelLayout,
     byte_order: ByteOrder,
 ) -> Result<SampleBuffer, StoredPixelError> {
+    decode_stored_pixel_frame_at(bytes, layout, byte_order, None)
+}
+
+/// Decode exact native samples with an explicit or default HighBit position.
+pub fn decode_stored_pixel_frame_at(
+    bytes: &[u8],
+    layout: PixelLayout,
+    byte_order: ByteOrder,
+    high_bit: Option<u16>,
+) -> Result<SampleBuffer, StoredPixelError> {
     if layout.samples_per_pixel != 1 {
         return Err(StoredPixelError::UnsupportedSamplesPerPixel {
             actual: layout.samples_per_pixel,
@@ -97,30 +110,31 @@ pub fn decode_stored_pixel_frame(
         });
     }
 
+    let bits = StoredBitField::new(layout.bits_allocated, layout.bits_stored, high_bit)?;
     match (layout.bits_allocated, layout.pixel_representation) {
         (8, PixelSignedness::Unsigned) => {
-            decode_typed::<u8>(bytes, layout, SampleType::U8, byte_order)
+            decode_typed::<u8>(bytes, layout, SampleType::U8, byte_order, bits)
         }
         (8, PixelSignedness::Signed) => {
-            decode_typed::<i8>(bytes, layout, SampleType::I8, byte_order)
+            decode_typed::<i8>(bytes, layout, SampleType::I8, byte_order, bits)
         }
         (16, PixelSignedness::Unsigned) => {
-            decode_typed::<u16>(bytes, layout, SampleType::U16, byte_order)
+            decode_typed::<u16>(bytes, layout, SampleType::U16, byte_order, bits)
         }
         (16, PixelSignedness::Signed) => {
-            decode_typed::<i16>(bytes, layout, SampleType::I16, byte_order)
+            decode_typed::<i16>(bytes, layout, SampleType::I16, byte_order, bits)
         }
         (24, PixelSignedness::Unsigned) => {
-            decode_typed::<u32>(bytes, layout, SampleType::U32, byte_order)
+            decode_typed::<u32>(bytes, layout, SampleType::U32, byte_order, bits)
         }
         (24, PixelSignedness::Signed) => {
-            decode_typed::<i32>(bytes, layout, SampleType::I32, byte_order)
+            decode_typed::<i32>(bytes, layout, SampleType::I32, byte_order, bits)
         }
         (32, PixelSignedness::Unsigned) => {
-            decode_typed::<u32>(bytes, layout, SampleType::U32, byte_order)
+            decode_typed::<u32>(bytes, layout, SampleType::U32, byte_order, bits)
         }
         (32, PixelSignedness::Signed) => {
-            decode_typed::<i32>(bytes, layout, SampleType::I32, byte_order)
+            decode_typed::<i32>(bytes, layout, SampleType::I32, byte_order, bits)
         }
         _ => Err(StoredPixelError::InvalidLayout(layout)),
     }
@@ -131,6 +145,7 @@ fn decode_typed<T>(
     layout: PixelLayout,
     sample_type: SampleType,
     byte_order: ByteOrder,
+    bits: StoredBitField,
 ) -> Result<SampleBuffer, StoredPixelError>
 where
     T: Sample + Into<i64> + TryFrom<i64>,
@@ -150,11 +165,7 @@ where
         return Ok(SampleBuffer::from_samples(samples));
     }
 
-    normalize_stored_bits::<T>(
-        &mut samples,
-        layout.bits_stored,
-        layout.pixel_representation,
-    );
+    normalize_stored_bits::<T>(&mut samples, bits, layout.pixel_representation);
     Ok(SampleBuffer::from_samples(samples))
 }
 
@@ -183,20 +194,12 @@ where
     Ok(samples)
 }
 
-fn normalize_stored_bits<T>(samples: &mut [T], bits_stored: u16, signedness: PixelSignedness)
+fn normalize_stored_bits<T>(samples: &mut [T], bits: StoredBitField, signedness: PixelSignedness)
 where
     T: Sample + Into<i64> + TryFrom<i64>,
 {
-    let modulus = 1_i64 << u32::from(bits_stored);
-    let sign_bit = modulus / 2;
-
     for sample in samples {
-        let low_bits = (*sample).into().rem_euclid(modulus);
-        let value = match signedness {
-            PixelSignedness::Unsigned => low_bits,
-            PixelSignedness::Signed if low_bits >= sign_bit => low_bits - modulus,
-            PixelSignedness::Signed => low_bits,
-        };
+        let value = bits.extract((*sample).into(), signedness);
         *sample = T::try_from(value).unwrap_or_else(|_| {
             unreachable!("invariant: normalized BitsStored fits its allocated sample type")
         });

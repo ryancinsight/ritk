@@ -27,8 +27,10 @@
 //! Edge 3 (left):   BL@(y+1,x  ) → TL@(y,  x  )   x constant,   y interpolated
 //! ```
 //!
-//! Crossing positions use linear interpolation:
-//! `t = (c − a) / (b − a)` clamped to [0, 1].
+//! Crossing positions use linear interpolation
+//! `t = (c − a) / (b − a)` clamped to [0, 1], always taken from the edge's
+//! lower-index endpoint `a` (left end of a horizontal edge, upper end of a
+//! vertical edge) regardless of the edge's traversal direction above.
 //!
 //! ## Ambiguous cases 5 and 10
 //!
@@ -41,8 +43,10 @@
 //!
 //! Segments are chained greedily into polylines via a
 //! `HashMap<(u32, u32), Vec<usize>>` keyed on bit-exact f32 endpoint
-//! coordinates. Shared-edge crossing points are computed identically on both
-//! sides of the edge so equality holds without rounding.
+//! coordinates. Each shared-edge crossing is interpolated in one canonical
+//! orientation (from the edge's lower-index endpoint), so both cells sharing
+//! the edge produce the bit-identical point and equality holds without
+//! rounding.
 //!
 //! ## Input convention
 //!
@@ -112,76 +116,13 @@ impl ContourExtractor2DImageFilter {
         let [_nz, ny, nx] = dims;
         debug_assert_eq!(_nz, 1, "ContourExtractor2DImageFilter requires nz = 1");
 
-        // Extract the z = 0 slice as a flat [ny × nx] row-major buffer.
-        let slice = &vals[..ny * nx];
-        let get = |y: usize, x: usize| -> f32 { slice[y * nx + x] };
-
-        let c = self.contour_value;
-        let mut segments: Vec<[ContourPoint; 2]> = Vec::new();
-
-        for y in 0..ny.saturating_sub(1) {
-            for x in 0..nx.saturating_sub(1) {
-                let v0 = get(y, x); // TL
-                let v1 = get(y, x + 1); // TR
-                let v2 = get(y + 1, x + 1); // BR
-                let v3 = get(y + 1, x); // BL
-
-                let case_idx = ((v0 > c) as u8)
-                    | (((v1 > c) as u8) << 1)
-                    | (((v2 > c) as u8) << 2)
-                    | (((v3 > c) as u8) << 3);
-
-                // Cases 0 and 15 produce no crossings.
-                if case_idx == 0 || case_idx == 15 {
-                    continue;
-                }
-
-                let fy = y as f32;
-                let fx = x as f32;
-
-                // Compute the interpolated crossing point on a given edge.
-                let edge_pt = |edge: u8| -> ContourPoint {
-                    match edge {
-                        // Edge 0 (top, TL→TR): y constant, x interpolated.
-                        0 => {
-                            let t = interp(v0, v1, c);
-                            ContourPoint { y: fy, x: fx + t }
-                        }
-                        // Edge 1 (right, TR→BR): x = x+1 constant, y interpolated.
-                        1 => {
-                            let t = interp(v1, v2, c);
-                            ContourPoint {
-                                y: fy + t,
-                                x: fx + 1.0,
-                            }
-                        }
-                        // Edge 2 (bottom, BR→BL): y = y+1 constant, x decreases.
-                        2 => {
-                            let t = interp(v2, v3, c);
-                            ContourPoint {
-                                y: fy + 1.0,
-                                x: fx + 1.0 - t,
-                            }
-                        }
-                        // Edge 3 (left, BL→TL): x constant, y decreases.
-                        _ => {
-                            let t = interp(v3, v0, c);
-                            ContourPoint {
-                                y: fy + 1.0 - t,
-                                x: fx,
-                            }
-                        }
-                    }
-                };
-
-                // Emit segments from the case table.
-                for &[ea, eb] in CASE_TABLE[case_idx as usize] {
-                    segments.push([edge_pt(ea), edge_pt(eb)]);
-                }
-            }
-        }
-
-        assemble_polylines(segments)
+        // The z = 0 slice as a flat [ny × nx] row-major buffer.
+        assemble_polylines(extract_segments(
+            &vals[..ny * nx],
+            ny,
+            nx,
+            self.contour_value,
+        ))
     }
 
     /// Coeus-native counterpart to the legacy application method.
@@ -198,67 +139,82 @@ impl ContourExtractor2DImageFilter {
         let [_nz, ny, nx] = dims;
         debug_assert_eq!(_nz, 1, "ContourExtractor2DImageFilter requires nz = 1");
 
-        let slice = &vals[..ny * nx];
-        let get = |y: usize, x: usize| -> f32 { slice[y * nx + x] };
+        Ok(assemble_polylines(extract_segments(
+            &vals[..ny * nx],
+            ny,
+            nx,
+            self.contour_value,
+        )))
+    }
+}
 
-        let c = self.contour_value;
-        let mut segments: Vec<[ContourPoint; 2]> = Vec::new();
+// ── Segment extraction ────────────────────────────────────────────────────────
 
-        for y in 0..ny.saturating_sub(1) {
-            for x in 0..nx.saturating_sub(1) {
-                let v0 = get(y, x);
-                let v1 = get(y, x + 1);
-                let v2 = get(y + 1, x + 1);
-                let v3 = get(y + 1, x);
+/// Marching-squares segments of the iso-line `I = c` on a row-major
+/// `[ny × nx]` slice. Single source of truth for [`ContourExtractor2DImageFilter::apply`]
+/// and [`ContourExtractor2DImageFilter::apply_native`].
+///
+/// Every edge crossing is computed in a **canonical orientation** — from the
+/// edge's lower-index endpoint (left end of a horizontal edge, upper end of a
+/// vertical edge) — so the two cells sharing an edge evaluate the identical
+/// expression `base + interp(lower, upper, c)` and produce bit-identical
+/// points. (Interpolating `t` from one side and `1 − t′` from the other agrees
+/// only in exact arithmetic and splits contours at the bit-exact assembly.)
+fn extract_segments(slice: &[f32], ny: usize, nx: usize, c: f32) -> Vec<[ContourPoint; 2]> {
+    let get = |y: usize, x: usize| -> f32 { slice[y * nx + x] };
+    let mut segments: Vec<[ContourPoint; 2]> = Vec::new();
 
-                let case_idx = ((v0 > c) as u8)
-                    | (((v1 > c) as u8) << 1)
-                    | (((v2 > c) as u8) << 2)
-                    | (((v3 > c) as u8) << 3);
-                if case_idx == 0 || case_idx == 15 {
-                    continue;
+    for y in 0..ny.saturating_sub(1) {
+        for x in 0..nx.saturating_sub(1) {
+            let v0 = get(y, x); // TL
+            let v1 = get(y, x + 1); // TR
+            let v2 = get(y + 1, x + 1); // BR
+            let v3 = get(y + 1, x); // BL
+
+            let case_idx = ((v0 > c) as u8)
+                | (((v1 > c) as u8) << 1)
+                | (((v2 > c) as u8) << 2)
+                | (((v3 > c) as u8) << 3);
+
+            // Cases 0 and 15 produce no crossings.
+            if case_idx == 0 || case_idx == 15 {
+                continue;
+            }
+
+            let (fy, fx) = (y as f32, x as f32);
+            let (fy1, fx1) = ((y + 1) as f32, (x + 1) as f32);
+
+            let edge_pt = |edge: u8| -> ContourPoint {
+                match edge {
+                    // Edge 0 (top, row y): from TL towards TR.
+                    0 => ContourPoint {
+                        y: fy,
+                        x: fx + interp(v0, v1, c),
+                    },
+                    // Edge 1 (right, column x+1): from TR down towards BR.
+                    1 => ContourPoint {
+                        y: fy + interp(v1, v2, c),
+                        x: fx1,
+                    },
+                    // Edge 2 (bottom, row y+1): from BL towards BR.
+                    2 => ContourPoint {
+                        y: fy1,
+                        x: fx + interp(v3, v2, c),
+                    },
+                    // Edge 3 (left, column x): from TL down towards BL.
+                    _ => ContourPoint {
+                        y: fy + interp(v0, v3, c),
+                        x: fx,
+                    },
                 }
+            };
 
-                let fy = y as f32;
-                let fx = x as f32;
-                let edge_pt = |edge: u8| -> ContourPoint {
-                    match edge {
-                        0 => {
-                            let t = interp(v0, v1, c);
-                            ContourPoint { y: fy, x: fx + t }
-                        }
-                        1 => {
-                            let t = interp(v1, v2, c);
-                            ContourPoint {
-                                y: fy + t,
-                                x: fx + 1.0,
-                            }
-                        }
-                        2 => {
-                            let t = interp(v2, v3, c);
-                            ContourPoint {
-                                y: fy + 1.0,
-                                x: fx + 1.0 - t,
-                            }
-                        }
-                        _ => {
-                            let t = interp(v3, v0, c);
-                            ContourPoint {
-                                y: fy + 1.0 - t,
-                                x: fx,
-                            }
-                        }
-                    }
-                };
-
-                for &[ea, eb] in CASE_TABLE[case_idx as usize] {
-                    segments.push([edge_pt(ea), edge_pt(eb)]);
-                }
+            for &[ea, eb] in CASE_TABLE[case_idx as usize] {
+                segments.push([edge_pt(ea), edge_pt(eb)]);
             }
         }
-
-        Ok(assemble_polylines(segments))
     }
+    segments
 }
 
 // ── Case table ────────────────────────────────────────────────────────────────
@@ -494,3 +450,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "tests_contour_shared_crossings.rs"]
+mod tests_contour_shared_crossings;

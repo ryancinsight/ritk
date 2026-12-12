@@ -49,6 +49,7 @@ pub(super) fn global_key_action(
         return Some(WindowAction::SaveCustomPreset { index: Some(index) });
     }
     match (virtual_key, ctrl, shift) {
+        (0x30, false, false) if !alt => Some(WindowAction::RestoreFileWindow),
         (0x51, false, false) if !alt => Some(WindowAction::SelectTool(ToolKind::Crosshair)),
         (0x4d, false, false) => Some(WindowAction::SelectTool(ToolKind::Pan)),
         (key, false, false) if key == crate::ui::tool_shortcuts::VIRTUAL_KEY_MEASURE_COBB => {

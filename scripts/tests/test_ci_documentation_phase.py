@@ -11,11 +11,13 @@ import textwrap
 import tomllib
 import unittest
 
+from _workflow_bash import workflow_bash
+
 
 ROOT = pathlib.Path(
     os.environ.get("RITK_CI_CONTRACT_ROOT", pathlib.Path(__file__).resolve().parents[2])
 )
-ATLAS_SOURCE = "e3057c43f610f2bbb5dfda31f953dbe72a8984ae"
+ATLAS_SOURCE = "f7638e2f726defe8a93e49aeda7766e1832147be"
 
 
 class DocumentationPhaseWorkflowTests(unittest.TestCase):
@@ -108,7 +110,7 @@ class DocumentationPhaseWorkflowTests(unittest.TestCase):
             def resolve(event: str, ref: str, base: str, candidate: str,
                         checkpoint: str, cwd: pathlib.Path = repo) -> subprocess.CompletedProcess:
                 return subprocess.run(
-                    ["bash", "-c", script], cwd=cwd, text=True, capture_output=True,
+                    [workflow_bash() or "bash", "-c", script], cwd=cwd, text=True, capture_output=True,
                     env=dict(os.environ, GITHUB_EVENT_NAME=event, GITHUB_REF=ref,
                              DEFAULT_BRANCH="main", BASE_REVISION=base,
                              CANDIDATE_REVISION=candidate, MAIN_DOCUMENTATION_CHECKPOINT=checkpoint),

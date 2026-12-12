@@ -20,6 +20,10 @@ impl NativeViewerSession {
         Ok(false)
     }
 
+    pub(super) fn add_study_from_dialog(&mut self) -> Result<bool> {
+        anyhow::bail!("adding a study is available in the desktop viewer")
+    }
+
     pub(super) fn open_selected_series(&mut self, selected: &[usize]) -> Result<bool> {
         let Some((&first, others)) = selected.split_first() else {
             return Ok(false);
@@ -71,16 +75,11 @@ impl NativeViewerSession {
     }
 
     fn open_payloads(&mut self, batch: metis_web::FileDropBatch) -> Result<()> {
-        let files: Vec<_> = batch
-            .files()
-            .iter()
-            .map(|f| (f.name(), f.bytes()))
-            .collect();
-        if let [(name, bytes)] = files.as_slice()
-            && (name.to_ascii_lowercase().ends_with(".nii")
-                || name.to_ascii_lowercase().ends_with(".nii.gz"))
+        if let [file] = batch.files()
+            && (file.name().to_ascii_lowercase().ends_with(".nii")
+                || file.name().to_ascii_lowercase().ends_with(".nii.gz"))
         {
-            let volume = crate::dicom::loader::load_volume_from_bytes(name, bytes)?;
+            let volume = crate::dicom::loader::load_volume_from_bytes(file.name(), file.bytes())?;
             self.reset_comparison();
             self.app.load_volume(volume, "Loaded NIfTI volume.".into());
             self.web_export = None;
@@ -88,7 +87,13 @@ impl NativeViewerSession {
             self.primary_series_index = None;
             return Ok(());
         }
-        self.open_catalog(SeriesBrowser::from_bytes(&files)?)
+        let files = batch.into_files().into_iter().map(|file| {
+            let (name, _, bytes) = file.into_parts();
+            (name, bytes)
+        });
+        self.open_catalog(SeriesBrowser::from_scans(
+            ritk_io::scan_dicom_part10_catalog_owned(files)?,
+        )?)
     }
 }
 

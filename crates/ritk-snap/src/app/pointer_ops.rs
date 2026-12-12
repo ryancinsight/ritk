@@ -5,12 +5,13 @@ mod pencil;
 
 use super::state::SnapApp;
 use crate::render::NamedColorMap;
+#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
+use crate::tools::atlas_overlay::register_secondary_to_primary;
 use crate::tools::interaction::{Annotation, ImagePoint, PolygonKind, RoiKind, ToolState};
 use crate::tools::kind::ToolKind;
 #[cfg(any(windows, target_arch = "wasm32", feature = "eframe-shell"))]
 use crate::ui::{anatomical_label_for_axis, axis_for_plane_in_volume, AnatomicalPlane};
 use crate::ui::{image_point_to_voxel, intensity_at_voxel};
-use crate::viewer::{DEFAULT_WINDOW_CENTER, DEFAULT_WINDOW_WIDTH};
 use metis_ui_lang::{PathCapture, PathPush};
 
 // ── Pointer / interaction event handlers ───────────────────────────────────
@@ -45,19 +46,14 @@ impl SnapApp {
                 start: pos,
                 original_zoom: self.zoom,
             },
-            ToolKind::WindowLevel => ToolState::WindowLevelDrag {
-                start: pos,
-                original_center: f64::from(
-                    self.viewer_state
-                        .window_center
-                        .unwrap_or(DEFAULT_WINDOW_CENTER),
-                ),
-                original_width: f64::from(
-                    self.viewer_state
-                        .window_width
-                        .unwrap_or(DEFAULT_WINDOW_WIDTH),
-                ),
-            },
+            ToolKind::WindowLevel => {
+                let (center, width) = self.viewer_state.display_components();
+                ToolState::WindowLevelDrag {
+                    start: pos,
+                    original_center: f64::from(center),
+                    original_width: f64::from(width),
+                }
+            }
             ToolKind::RoiRect => ToolState::RoiDrag {
                 start: pos,
                 current: pos,
@@ -309,6 +305,36 @@ impl SnapApp {
                 }
             }
             ToolKind::LabelPaint | ToolKind::LabelErase => {}
+            #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
+            ToolKind::AtlasOverlay => {
+                match (&self.loaded, &self.loaded_secondary) {
+                    (Some(primary), Some(secondary)) => {
+                        // Coarse-grid budget keeps the click responsive; the
+                        // same routine backs the atlas_overlay example.
+                        match register_secondary_to_primary(primary, secondary, 8) {
+                            Ok(outcome) => {
+                                self.loaded_secondary = Some(outcome.resampled);
+                                self.compare_fused_overlay = true;
+                                self.status_message = format!(
+                                    "Atlas overlay registered: MI {:.4} -> {:.4} ({} iterations). Compare slot replaced; reload the file to restore it.",
+                                    outcome.mi_before,
+                                    outcome.mi_after,
+                                    outcome.iterations
+                                );
+                            }
+                            Err(error) => {
+                                self.status_message = format!("Atlas overlay failed: {error:#}");
+                            }
+                        }
+                    }
+                    _ => {
+                        self.status_message =
+                            "Atlas overlay needs a primary volume and a loaded compare volume."
+                                .to_owned();
+                    }
+                }
+                self.tool_state = ToolState::Idle;
+            }
             _ => {}
         }
         self.pointer.pending_measurement_location =
@@ -351,7 +377,8 @@ impl SnapApp {
         pos: Option<ImagePoint>,
     ) {
         let Some(point) = pos else { return };
-        let slice_index = self.axis_slice_info(axis).0;
+        let slice_index =
+            crate::volume::physical_plane(&self.image_browse, axis, self.axis_slice_info(axis).0);
         let Some(volume) = &self.loaded else { return };
         let Some(cursor) = self.linked_cursor.as_mut() else {
             return;
@@ -360,9 +387,14 @@ impl SnapApp {
         else {
             return;
         };
-        self.viewer_state.slice_index = voxel[0];
+        let browse_depth = crate::volume::browse_index(&self.image_browse, voxel[0]);
+        let depth_changed = browse_depth != self.viewer_state.slice_index;
+        self.viewer_state.slice_index = browse_depth;
         self.coronal_slice = voxel[1];
         self.sagittal_slice = voxel[2];
+        if depth_changed {
+            self.apply_followed_file_window();
+        }
         self.axis = axis.min(2);
         self.bump_visual_revision();
         self.status_message = format!(
@@ -382,7 +414,8 @@ impl SnapApp {
             self.pointer_suv = None;
             return;
         };
-        let slice_index = self.axis_slice_info(axis).0;
+        let slice_index =
+            crate::volume::physical_plane(&self.image_browse, axis, self.axis_slice_info(axis).0);
         let Some(voxel) = image_point_to_voxel(volume.shape, axis, slice_index, point) else {
             self.pointer_intensity = 0.0;
             self.pointer_suv = None;

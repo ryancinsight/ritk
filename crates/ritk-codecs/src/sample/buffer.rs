@@ -235,6 +235,23 @@ impl SampleBuffer {
         }
     }
 
+    /// Borrow one exact integer sample by index, widening without loss.
+    /// Returns None for floating-point buffers and out-of-bounds indices.
+    #[must_use]
+    pub fn integer_at(&self, index: usize) -> Option<i128> {
+        match &self.samples {
+            StoredSamples::U8(v) => v.get(index).copied().map(i128::from),
+            StoredSamples::I8(v) => v.get(index).copied().map(i128::from),
+            StoredSamples::U16(v) => v.get(index).copied().map(i128::from),
+            StoredSamples::I16(v) => v.get(index).copied().map(i128::from),
+            StoredSamples::U32(v) => v.get(index).copied().map(i128::from),
+            StoredSamples::I32(v) => v.get(index).copied().map(i128::from),
+            StoredSamples::U64(v) => v.get(index).copied().map(i128::from),
+            StoredSamples::I64(v) => v.get(index).copied().map(i128::from),
+            StoredSamples::F32(_) | StoredSamples::F64(_) => None,
+        }
+    }
+
     /// Reports whether this buffer contains no samples.
     ///
     /// # Examples

@@ -72,18 +72,34 @@ pub(crate) fn write_polydata(w: &mut dyn Write, poly: &VtkPolyData) -> Result<()
     Ok(())
 }
 
-fn write_cell_section(w: &mut dyn Write, keyword: &str, cells: &[Vec<u32>]) -> Result<()> {
+fn write_cell_section(
+    w: &mut dyn Write,
+    keyword: &str,
+    cells: &gaia::domain::topology::PackedRows<u32>,
+) -> Result<()> {
     if cells.is_empty() {
         return Ok(());
     }
     // total_size = sum of (cell.len() + 1) for each cell (the +1 is the leading count integer)
-    let total_size: usize = cells.iter().map(|c| c.len() + 1).sum();
+    let total_size = cells
+        .len()
+        .checked_add(cells.values().len())
+        .context("cell section size overflow")?;
     writeln!(w, "{} {} {}", keyword, cells.len(), total_size)?;
     for cell in cells {
-        let parts: Vec<String> = std::iter::once(cell.len().to_string())
-            .chain(cell.iter().map(|i| i.to_string()))
-            .collect();
-        writeln!(w, "{}", parts.join(" "))?;
+        write!(
+            w,
+            "{}",
+            i32::try_from(cell.len()).context("legacy cell length exceeds i32")?
+        )?;
+        for &i in cell {
+            write!(
+                w,
+                " {}",
+                i32::try_from(i).context("legacy index exceeds i32")?
+            )?;
+        }
+        writeln!(w)?;
     }
     Ok(())
 }

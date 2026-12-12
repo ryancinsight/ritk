@@ -34,6 +34,12 @@ If the browser asks to upload the folder, confirm the selection. AsterSlice
 reads the files locally in the browser. To choose individual files instead,
 hold **Shift** while clicking **Open Study**.
 
+### MR stacks and reconstructed slices
+
+When several classic MR images share a slice position, open a DICOM instance from the desired echo or temporal position using a startup path. The reader uses its echo numbers and temporal identifier to select matching files. In the browser, use **Shift + Open Study** to choose the files for one stack. A mixed selection with coincident planes produces a stack-selection error.
+
+For a classic series with missing or unevenly spaced slices, the viewer reports resampling at load. On the original stack axis, **Interpolated slice** marks a blend between two acquired planes. **Copied slice** marks an output plane filled from a source at another position. The **Stored** readout remains available on acquired planes when the source provides exact samples.
+
 ### Scalar pixel formats
 
 For native DICOM, AsterSlice reads packed 1-bit pixels and byte-aligned integer containers with signed or unsigned stored values. This includes 12-bit CT in 16-bit words and full signed or unsigned 16-bit MR. Native multi-frame bits run continuously across frame boundaries. Encapsulated Uncompressed and Deflated Image Frame Compression start each frame in a separate fragment. The separate native Float Pixel Data and Double Float Pixel Data elements carry IEEE binary32 and binary64 samples.
@@ -83,9 +89,17 @@ Use **W/L**, **Pan**, or **Zoom** on the toolbar to choose the left-button
 gesture. Drag within the image to apply it. On Windows, the active drag stays
 captured until release, including when the pointer leaves the viewer. The
 **Display** menu offers the loaded modality's window presets, inversion, and
-color maps. Number keys apply available presets; **I** inverts and **Shift+C**
-cycles the color map. Custom presets currently last for the running
-application.
+color maps. Keys **1–9** apply available modality presets. Choose
+**Display → Default file window** or press **0** to restore the active
+acquired image's own DICOM window and resume following it. This affects only
+the active pane, even when window settings are linked. Until you adjust the
+window, scrolling through acquired slices follows each image's file window,
+including the shared window of a single-file multi-frame object. A window
+drag, preset, or other adjustment keeps that window while you scroll. If the
+image has no supported file window or the pane shows a reformat, the viewer
+keeps the current window and reports why. **I** inverts
+and **Shift+C** cycles the color map. Custom presets currently last for the
+running application.
 
 Pan follows the pointer in display pixels at any fit or rotation. Dragging zoom
 down by 24 pixels multiplies the initial zoom by 0.76 within the zoom limits.

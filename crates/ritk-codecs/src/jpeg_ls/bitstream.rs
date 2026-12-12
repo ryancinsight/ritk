@@ -18,6 +18,7 @@ pub(super) struct BitReader<'a> {
     buf: u32,
     /// Number of valid bits in `buf`.
     bits: u32,
+    invalid: bool,
 }
 
 impl<'a> BitReader<'a> {
@@ -28,6 +29,7 @@ impl<'a> BitReader<'a> {
             pos: 0,
             buf: 0,
             bits: 0,
+            invalid: false,
         };
         r.refill();
         r
@@ -72,6 +74,7 @@ impl<'a> BitReader<'a> {
             self.refill();
         }
         if self.bits < n {
+            self.invalid = true;
             return 0; // underflow: stream is exhausted
         }
         self.bits -= n;
@@ -103,7 +106,7 @@ impl<'a> BitReader<'a> {
             }
             q += 1;
             if q == max_zeros {
-                let _ = self.read_bit();
+                self.invalid |= self.read_bit() != 1;
                 break;
             }
         }
@@ -116,6 +119,17 @@ impl<'a> BitReader<'a> {
             let raw_val = self.read_bits(qbpp);
             raw_val + 1
         }
+    }
+
+    pub(super) fn valid(&self) -> bool {
+        !self.invalid
+    }
+
+    pub(super) fn valid_padding(&self) -> bool {
+        !self.invalid
+            && self.pos == self.data.len()
+            && self.bits <= 7
+            && self.buf & ((1 << self.bits) - 1) == 0
     }
 
     /// Return remaining byte count (approximate; does not account for buffered bits).

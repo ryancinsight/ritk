@@ -178,9 +178,6 @@ pub(in crate::render::gpu_volume) struct PendingReadback {
     /// - `Err(Disconnected)` — internal error; use CPU output.
     pub(in crate::render::gpu_volume) rx:
         std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
-    /// Expected output dimensions; validated against the collected image.
-    pub(in crate::render::gpu_volume) rows: usize,
-    pub(in crate::render::gpu_volume) cols: usize,
     /// Input and display state used to encode this readback.
     pub(in crate::render::gpu_volume) request: ProjectionRequest,
 }

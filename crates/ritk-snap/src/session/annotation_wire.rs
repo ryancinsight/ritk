@@ -62,6 +62,8 @@ enum AnnotationWire {
         max: f32,
         #[serde(with = "numbers")]
         area_mm2: f32,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        excluded: usize,
     },
     RoiEllipse {
         #[serde(default)]
@@ -80,6 +82,8 @@ enum AnnotationWire {
         max: f32,
         #[serde(with = "numbers")]
         area_mm2: f32,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        excluded: usize,
     },
     Deviation {
         #[serde(default)]
@@ -143,6 +147,10 @@ enum AnnotationWire {
         #[serde(with = "numbers")]
         angle_deg: f32,
     },
+}
+
+fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 pub(crate) fn serialize_annotation<S>(

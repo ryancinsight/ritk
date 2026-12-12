@@ -110,6 +110,7 @@ fn native_backend_parses_file_and_decodes_uncompressed_frame() {
     );
 
     let request = DecodeFrameRequest {
+        stored_padding: None,
         frame_index: 0,
         transfer_syntax: TransferSyntaxKind::ExplicitVrLittleEndian,
         layout: PixelLayout {
@@ -134,11 +135,11 @@ fn native_backend_parses_file_and_decodes_uncompressed_frame() {
         PrimitiveValue::from(14_u16),
     ));
     let error = decode_frame_with::<NativeBackend>(&parsed, request)
-        .expect_err("HighBit must equal BitsStored minus one");
+        .expect_err("the declared field cannot start below bit zero");
     assert!(
         error
             .to_string()
-            .contains("HighBit=14 does not equal BitsStored-1=15"),
+            .contains("HighBit=14 cannot place BitsStored=16"),
         "expected HighBit alignment error, got {error:#}"
     );
 }
@@ -210,6 +211,7 @@ fn native_backend_decodes_requested_native_multiframe_only() {
     let decoded = decode_frame_with::<NativeBackend>(
         &parsed,
         DecodeFrameRequest {
+            stored_padding: None,
             frame_index: 1,
             transfer_syntax: TransferSyntaxKind::ExplicitVrLittleEndian,
             layout: PixelLayout {
@@ -294,6 +296,7 @@ fn malformed_jpeg_returns_the_codec_error() {
     let err = decode_frame_with::<NativeBackend>(
         &parsed,
         DecodeFrameRequest {
+            stored_padding: None,
             frame_index: 0,
             transfer_syntax: TransferSyntaxKind::JpegBaseline,
             layout: PixelLayout {

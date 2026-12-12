@@ -45,7 +45,9 @@ impl SnapApp {
 
         let origin = vol.origin;
         let spacing = vol.spacing;
-        let direction = vol.direction;
+        // ritk-io converters take [x, y, z] direction columns; the loaded
+        // volume stores tensor-order [depth, row, col] columns (#1240).
+        let direction = crate::geometry::affine::direction_xyz_columns(vol.direction);
 
         match ritk_io::label_map_to_rt_struct(map, origin, spacing, direction) {
             Ok(ss) => match ritk_io::write_rt_struct(&path, &ss) {

@@ -214,11 +214,9 @@ impl PacketState {
                             .context("J2K packet length field width overflow")?;
                         usize::try_from(br.read_bits(bits)?)?
                     };
-                    if len == 0 {
-                        bail!(
-                                "J2K: included code-block declares {np} coding passes with a zero-length packet body"
-                            );
-                    }
+                    // A zero-length contribution is legal (T.800 §B.10.7): the
+                    // passes added in this layer carry no new MQ bytes. OpenJPEG
+                    // and Kakadu emit these in multi-quality-layer streams.
                     included.push((ci, len));
                 }
             }

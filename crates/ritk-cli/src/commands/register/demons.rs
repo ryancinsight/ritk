@@ -13,8 +13,7 @@ use super::*;
 pub(super) fn run_demons(args: &RegisterArgs) -> Result<()> {
     use ritk_registration::demons::{DemonsConfig, ThirionDemonsRegistration};
 
-    let fixed_img = super::super::read_image(&args.fixed)?;
-    let moving_img = super::super::read_image(&args.moving)?;
+    let (fixed_img, moving_img) = read_same_grid_pair(args)?;
 
     let (fixed_vals, fixed_shape) = image_to_flat_vec(&fixed_img);
     let (moving_vals, _) = image_to_flat_vec(&moving_img);
@@ -59,8 +58,7 @@ pub(super) fn run_multires_demons(args: &RegisterArgs) -> Result<()> {
         DemonsConfig, MultiResDemonsConfig, MultiResDemonsRegistration,
     };
 
-    let fixed_img = super::super::read_image(&args.fixed)?;
-    let moving_img = super::super::read_image(&args.moving)?;
+    let (fixed_img, moving_img) = read_same_grid_pair(args)?;
 
     let (fixed_vals, fixed_shape) = image_to_flat_vec(&fixed_img);
     let (moving_vals, _) = image_to_flat_vec(&moving_img);
@@ -112,8 +110,7 @@ pub(super) fn run_inverse_consistent_demons(args: &RegisterArgs) -> Result<()> {
         InverseConsistentDiffeomorphicDemonsRegistration,
     };
 
-    let fixed_img = super::super::read_image(&args.fixed)?;
-    let moving_img = super::super::read_image(&args.moving)?;
+    let (fixed_img, moving_img) = read_same_grid_pair(args)?;
 
     let (fixed_vals, fixed_shape) = image_to_flat_vec(&fixed_img);
     let (moving_vals, _) = image_to_flat_vec(&moving_img);

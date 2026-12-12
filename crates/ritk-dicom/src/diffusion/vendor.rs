@@ -55,22 +55,29 @@ pub(super) fn try_vendor_pair(
 const CSA_SV10_MAGIC: &[u8; 4] = b"SV10";
 
 /// A single key-value pair parsed from a CSA element table.
+///
+/// `items` holds the first `vm` item payloads (the remaining items of a CSA2
+/// tag are zero-length placeholders), each one ASCII string borrowed from
+/// the blob.
 #[derive(Debug)]
-struct CsaEntry {
+struct CsaEntry<'a> {
     name: String,
-    data: Vec<u8>,
+    items: Vec<&'a [u8]>,
 }
 
 /// Read diffusion metadata from a Siemens CSA binary header.
 ///
 /// Tries `(0029,1020)` (series level) first, then `(0029,1010)`
-/// (image level).  The CSA blob must start with the `SV10` magic.
+/// (image level). Only the CSA2 (`SV10`) layout is decoded; a blob in
+/// another layout is skipped, and a malformed `SV10` blob is an error.
 fn try_siemens_csa(object: &impl DicomAttributeRead) -> Result<Option<(f64, Vector<3>)>> {
-    for tag in [SIEMENS_CSA_SERIES, SIEMENS_CSA_IMAGE] {
+    for (tag, level) in [(SIEMENS_CSA_SERIES, "series"), (SIEMENS_CSA_IMAGE, "image")] {
         let Some(blob) = object.optional_bytes(tag, "Siemens CSA header")? else {
             continue;
         };
-        if let Some(pair) = parse_csa_blob(&blob) {
+        if let Some(pair) = parse_csa_blob(&blob)
+            .with_context(|| format!("malformed Siemens CSA {level} header {tag:?}"))?
+        {
             return Ok(Some(pair));
         }
     }
@@ -78,31 +85,63 @@ fn try_siemens_csa(object: &impl DicomAttributeRead) -> Result<Option<(f64, Vect
 }
 
 /// Parse a complete CSA binary blob into a diffusion pair.
-fn parse_csa_blob(blob: &[u8]) -> Option<(f64, Vector<3>)> {
-    let entries = parse_csa_entries(blob).ok()?;
+///
+/// Returns `Ok(None)` for a blob that is not `SV10` or carries no diffusion
+/// keys, and an error for a malformed `SV10` blob or unparsable values.
+fn parse_csa_blob(blob: &[u8]) -> Result<Option<(f64, Vector<3>)>> {
+    if blob.len() < 4 || &blob[..4] != CSA_SV10_MAGIC {
+        return Ok(None);
+    }
+    let entries = parse_csa_entries(blob)?;
+    let values = |name: &str| -> Result<Option<Vec<f64>>> {
+        entries
+            .iter()
+            .find(|e| e.name == name)
+            .map(|e| decode_csa_numbers(&e.items).with_context(|| format!("CSA {name}")))
+            .transpose()
+    };
 
-    let b_value = entries
-        .iter()
-        .find(|e| e.name == "B_value")
-        .and_then(|e| decode_csa_float(&e.data));
+    let b_value = match values("B_value")?.as_deref() {
+        None | Some([]) => None,
+        Some([b]) => Some(*b),
+        Some(other) => bail!("CSA B_value has {} values, expected 1", other.len()),
+    };
+    let direction = match values("DiffusionGradientDirection")?.as_deref() {
+        None | Some([]) => None,
+        Some([x, y, z]) => Some([*x, *y, *z]),
+        Some(other) => bail!(
+            "CSA DiffusionGradientDirection has {} values, expected 3",
+            other.len()
+        ),
+    };
 
-    let direction = entries
-        .iter()
-        .find(|e| e.name == "DiffusionGradientDirection")
-        .and_then(|e| decode_csa_triplet(&e.data));
-
-    match (b_value, direction) {
+    Ok(match (b_value, direction) {
         (Some(b), Some(dir)) => Some((b, Vector::new(dir))),
         // b=0 with no explicit direction is a valid b0 volume.
         (Some(b), None) if b == 0.0 => Some((b, Vector::new([0.0, 0.0, 0.0]))),
         _ => None,
-    }
+    })
 }
 
 // ── CSA binary parser ────────────────────────────────────────────────────
 
-/// Parse all key-value entries from a Siemens SV10 CSA binary blob.
-fn parse_csa_entries(blob: &[u8]) -> Result<Vec<CsaEntry>> {
+/// Read a little-endian `i32` field at `offset`.
+fn csa_signed_field(blob: &[u8], offset: usize) -> i32 {
+    i32::from_le_bytes(
+        blob[offset..offset + 4]
+            .try_into()
+            .expect("fixed-width byte field"),
+    )
+}
+
+/// Parse all key-value entries from a Siemens CSA2 (`SV10`) binary blob.
+///
+/// Layout (nibabel `nicom/csareader.py`, dcm2niix): a 16-byte header
+/// (`"SV10"`, 4 unused bytes, `n_tags: u32`, `77: u32`); per tag an 84-byte
+/// header (`name[64]`, `vm`, `vr[4]`, `syngodt`, `n_items`, `xx`); per item a
+/// 16-byte header of four `i32` with the payload length in the second, then
+/// the payload padded to a multiple of 4 bytes.
+fn parse_csa_entries(blob: &[u8]) -> Result<Vec<CsaEntry<'_>>> {
     if blob.len() < 16 || &blob[..4] != CSA_SV10_MAGIC {
         bail!("CSA header does not start with SV10 magic");
     }
@@ -136,60 +175,47 @@ fn parse_csa_entries(blob: &[u8]) -> Result<Vec<CsaEntry>> {
         let name_len = name_bytes.iter().position(|&b| b == 0).unwrap_or(64);
         let name = String::from_utf8_lossy(&name_bytes[..name_len]).into_owned();
 
-        let vm = u32::from_le_bytes(
-            blob[offset + 64..offset + 68]
-                .try_into()
-                .expect("fixed-width byte field"),
-        );
-        let _vr = &blob[offset + 68..offset + 72]; // 4-char ASCII, e.g. "FD  "
-        let _syngo_dt = u32::from_le_bytes(
-            blob[offset + 72..offset + 76]
-                .try_into()
-                .expect("fixed-width byte field"),
-        );
+        let vm = usize::try_from(csa_signed_field(blob, offset + 64)).unwrap_or(0);
         let n_items = usize::try_from(u32::from_le_bytes(
             blob[offset + 76..offset + 80]
                 .try_into()
                 .expect("fixed-width byte field"),
         ))
         .context("CSA item count does not fit in memory")?;
-
-        // Skip the 4-byte pad after the tag header.
+        if n_items > blob.len() / 16 {
+            bail!("CSA tag {name:?} declares {n_items} items — more than the blob can hold");
+        }
         offset += 84;
 
-        let mut data = Vec::new();
-        for _ in 0..n_items {
-            if offset + 4 > blob.len() {
+        let mut items = Vec::with_capacity(vm.min(n_items));
+        for item_index in 0..n_items {
+            if offset + 16 > blob.len() {
                 bail!("CSA item header at offset {offset} extends past blob end");
             }
-            let item_len = usize::try_from(u32::from_le_bytes(
-                blob[offset..offset + 4]
-                    .try_into()
-                    .expect("fixed-width byte field"),
-            ))
-            .context("CSA item length does not fit in memory")?;
-            offset += 4;
+            // CSA2 item header: x0, x1, x2, x3; the payload length is x1.
+            let item_len = usize::try_from(csa_signed_field(blob, offset + 4))
+                .context("CSA item length is negative")?;
+            offset += 16;
 
             if item_len > blob.len() - offset {
                 bail!("CSA item data of {item_len} bytes at offset {offset} extends past blob end");
             }
-            // For simple values (no leading array count), just collect.
-            data.extend_from_slice(&blob[offset..offset + item_len]);
+            if item_index < vm {
+                items.push(&blob[offset..offset + item_len]);
+            }
             offset += item_len;
 
             // Align to 4-byte boundary.
             let remainder = offset % 4;
             if remainder != 0 {
-                offset += 4 - remainder;
+                offset = (offset + 4 - remainder).min(blob.len());
             }
         }
 
         // Only keep entries we actually need.
         if name == "B_value" || name == "DiffusionGradientDirection" {
-            entries.push(CsaEntry { name, data });
+            entries.push(CsaEntry { name, items });
         }
-
-        let _ = vm; // used for future multi-valued decoding
     }
 
     Ok(entries)
@@ -197,48 +223,23 @@ fn parse_csa_entries(blob: &[u8]) -> Result<Vec<CsaEntry>> {
 
 // ── Value decoders ───────────────────────────────────────────────────────
 
-/// Decode a single little-endian `f64` from a CSA element payload.
-fn decode_csa_float(data: &[u8]) -> Option<f64> {
-    if data.len() == 8 {
-        let raw = data[..8].try_into().ok()?;
-        let value = f64::from_le_bytes(raw);
-        if value.is_finite() {
-            return Some(value);
+/// Decode CSA items as ASCII decimals (NUL- and space-trimmed). Empty items
+/// are skipped; a non-numeric item is an error.
+fn decode_csa_numbers(items: &[&[u8]]) -> Result<Vec<f64>> {
+    let mut values = Vec::with_capacity(items.len());
+    for item in items {
+        let text = std::str::from_utf8(item).context("CSA item is not ASCII")?;
+        let trimmed = text.trim_matches(|c: char| c == '\0' || c.is_whitespace());
+        if trimmed.is_empty() {
+            continue;
         }
+        let value: f64 = trimmed
+            .parse()
+            .with_context(|| format!("CSA item {trimmed:?} is not a decimal number"))?;
+        anyhow::ensure!(value.is_finite(), "CSA item {trimmed:?} is not finite");
+        values.push(value);
     }
-    // Try parsing as a decimal string (some Siemens versions store strings).
-    decode_csa_float_string(data)
-}
-
-/// Decode a float from a CSA payload stored as an ASCII decimal string.
-fn decode_csa_float_string(data: &[u8]) -> Option<f64> {
-    let text = std::str::from_utf8(data).ok()?;
-    let trimmed = text.trim_end_matches('\0').trim();
-    trimmed.parse::<f64>().ok().filter(|v| v.is_finite())
-}
-
-/// Decode three `f64` values from a CSA element payload (gradient direction).
-fn decode_csa_triplet(data: &[u8]) -> Option<[f64; 3]> {
-    // 3 × f64 = 24 bytes
-    if data.len() >= 24 {
-        let x = f64::from_le_bytes(data[0..8].try_into().ok()?);
-        let y = f64::from_le_bytes(data[8..16].try_into().ok()?);
-        let z = f64::from_le_bytes(data[16..24].try_into().ok()?);
-        if x.is_finite() && y.is_finite() && z.is_finite() {
-            return Some([x, y, z]);
-        }
-    }
-    // Fall back to whitespace-separated ASCII.
-    let text = std::str::from_utf8(data).ok()?;
-    let trimmed = text.trim_end_matches('\0').trim();
-    let parts: Vec<f64> = trimmed
-        .split_whitespace()
-        .filter_map(|t| t.parse::<f64>().ok())
-        .collect();
-    if parts.len() == 3 && parts.iter().all(|v| v.is_finite()) {
-        return Some([parts[0], parts[1], parts[2]]);
-    }
-    None
+    Ok(values)
 }
 
 #[cfg(test)]

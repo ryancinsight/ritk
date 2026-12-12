@@ -72,6 +72,7 @@ impl MultiResDemonsRegistration {
         let levels = self.config.levels.max(1);
         let mut prev_result: Option<DemonsResult> = None;
         let mut prev_cdims: [usize; 3] = [0; 3];
+        let mut prev_factor = 1usize;
 
         for l in (0..levels).rev() {
             let factor = 1usize << l; // 2^l
@@ -88,12 +89,14 @@ impl MultiResDemonsRegistration {
 
             // Warm start: upsample displacement from previous coarser level.
             let (init_z, init_y, init_x) = if let Some(ref prev) = prev_result {
-                let scale_z = cdims[0] as f32 / prev_cdims[0] as f32;
-                let scale_y = cdims[1] as f32 / prev_cdims[1] as f32;
-                let scale_x = cdims[2] as f32 / prev_cdims[2] as f32;
-                let uz = upsample_displacement(&prev.disp_z, prev_cdims, cdims, scale_z);
-                let uy = upsample_displacement(&prev.disp_y, prev_cdims, cdims, scale_y);
-                let ux = upsample_displacement(&prev.disp_x, prev_cdims, cdims, scale_x);
+                // Both levels are stride grids of the full image, so the
+                // coarse-to-fine ratio is the factor ratio (always 2 between
+                // adjacent levels), not the array-length ratio, which differs
+                // when a dimension is not divisible by the factor (#1188).
+                let ratio = (prev_factor / factor) as f32;
+                let uz = upsample_displacement(&prev.disp_z, prev_cdims, cdims, ratio);
+                let uy = upsample_displacement(&prev.disp_y, prev_cdims, cdims, ratio);
+                let ux = upsample_displacement(&prev.disp_x, prev_cdims, cdims, ratio);
                 (uz, uy, ux)
             } else {
                 (vec![0.0f32; cn], vec![0.0f32; cn], vec![0.0f32; cn])
@@ -160,6 +163,7 @@ impl MultiResDemonsRegistration {
                 num_iterations: level_result.num_iterations,
             });
             prev_cdims = cdims;
+            prev_factor = factor;
         }
         // levels >= 1 guarantees prev_result is Some.
         let final_result =

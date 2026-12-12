@@ -321,3 +321,6 @@ fn ht_writer_round_trips_scalar_frames_and_progressive_thumbnail() -> anyhow::Re
     }
     Ok(())
 }
+
+#[path = "padding_tests.rs"]
+mod padding_tests;

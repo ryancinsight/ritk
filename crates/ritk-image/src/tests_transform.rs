@@ -155,6 +155,25 @@ fn physical_index_mapping_rejects_singular_direction() {
     assert_eq!(error.to_string(), "image direction matrix is singular");
 }
 
+/// Regression for #1171: the batch map returns `Result`, so a singular
+/// direction (accepted by `Image::new`) must surface as `Err`, not a panic.
+#[test]
+fn batch_world_to_index_rejects_singular_direction_without_panicking() {
+    let image = TensorImage::<3>::from_flat(
+        vec![0.0; 8],
+        [2, 2, 2],
+        Point::origin(),
+        Spacing::new([1.0, 1.0, 1.0]),
+        Direction::zeros(),
+    )
+    .expect("fixture shape and data length agree");
+    let points = Tensor::<f32, SequentialBackend>::from_slice([1, 3], &[0.0, 0.0, 0.0]).unwrap();
+    let Err(error) = image.world_to_index_native(&points) else {
+        panic!("singular direction must be rejected");
+    };
+    assert_eq!(error.to_string(), "image direction matrix is singular");
+}
+
 #[test]
 fn physical_point_tensor_matches_scalar_mapping() {
     let image = TensorImage::<3>::from_flat(
@@ -194,6 +213,28 @@ fn physical_point_tensor_rejects_wrong_coordinate_width() {
         error.to_string(),
         "physical point tensor shape must be [point_count, 3], got [2, 2]"
     );
+}
+
+#[test]
+fn cartesian_batch_paths_preserve_axis_order_with_rotated_anisotropic_spacing() {
+    let image = TensorImage::<3>::from_flat(
+        vec![0.0; 8],
+        [2, 2, 2],
+        Point::new([11.0, -13.0, 17.0]),
+        Spacing::new([2.0, 4.0, 8.0]),
+        Direction::from_rows([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]]),
+    )
+    .unwrap();
+    let backend = SequentialBackend;
+    let points = Tensor::from_slice_on([1, 3], &[5.0_f32, -8.0, 21.0], &backend).unwrap();
+    let axis_ordered = image
+        .physical_points_to_continuous_indices(&points, &backend)
+        .unwrap();
+    assert_eq!(axis_ordered.as_slice(), &[2.5, 1.5, -0.5]);
+    let innermost_first = image.world_to_index_native(&points).unwrap();
+    assert_eq!(innermost_first.as_slice(), &[-0.5, 1.5, 2.5]);
+    let world = image.index_to_world_native(&innermost_first).unwrap();
+    assert_eq!(world.as_slice(), points.as_slice());
 }
 
 /// Attaching a Cartesian map must not perturb a single bit of either batch

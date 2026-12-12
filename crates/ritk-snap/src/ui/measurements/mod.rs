@@ -124,11 +124,12 @@ impl MeasurementLayer {
                     bottom_right,
                     mean,
                     std_dev,
+                    excluded,
                     ..
                 } => {
                     let stl = img_to_screen(egui::pos2((*top_left)[1], (*top_left)[0]));
                     let sbr = img_to_screen(egui::pos2((*bottom_right)[1], (*bottom_right)[0]));
-                    draw_roi_rect_annotation(painter, stl, sbr, *mean, *std_dev);
+                    draw_roi_rect_annotation(painter, stl, sbr, *mean, *std_dev, *excluded);
                 }
                 Annotation::HuPoint { pos, value, .. } => {
                     let spos = img_to_screen(egui::pos2((*pos)[1], (*pos)[0]));
@@ -185,6 +186,7 @@ impl MeasurementLayer {
                     radii,
                     mean,
                     std_dev,
+                    excluded,
                     ..
                 } => {
                     let screen_center = img_to_screen(egui::pos2((*center)[1], (*center)[0]));
@@ -195,15 +197,18 @@ impl MeasurementLayer {
                         img_to_screen(egui::pos2((*center)[1], (*center)[0] + (*radii)[0]));
                     let screen_c_pt =
                         img_to_screen(egui::pos2((*center)[1] + (*radii)[1], (*center)[0]));
-                    let screen_radius_row = (screen_r_pt - screen_center).length();
-                    let screen_radius_col = (screen_c_pt - screen_center).length();
+                    let radius = screen_ellipse_radii(
+                        screen_r_pt - screen_center,
+                        screen_c_pt - screen_center,
+                    );
                     draw_roi_ellipse_annotation(
                         painter,
                         screen_center,
-                        screen_radius_row,
-                        screen_radius_col,
+                        radius.x,
+                        radius.y,
                         *mean,
                         *std_dev,
+                        *excluded,
                     );
                 }
             }
@@ -244,7 +249,14 @@ fn draw_length_annotation(painter: &Painter, p1: Pos2, p2: Pos2, length_mm: f32)
 ///
 /// # Label placement
 /// The label is placed immediately below the bottom edge of the rectangle.
-fn draw_roi_rect_annotation(painter: &Painter, tl: Pos2, br: Pos2, mean: f32, std: f32) {
+fn draw_roi_rect_annotation(
+    painter: &Painter,
+    tl: Pos2,
+    br: Pos2,
+    mean: f32,
+    std: f32,
+    excluded: usize,
+) {
     let tl = Pos2::new(tl.x.min(br.x), tl.y.min(br.y));
     let br = Pos2::new(tl.x.max(br.x), tl.y.max(br.y));
     let rect = Rect::from_min_max(tl, br);
@@ -255,7 +267,11 @@ fn draw_roi_rect_annotation(painter: &Painter, tl: Pos2, br: Pos2, mean: f32, st
         painter.circle_filled(*corner, HANDLE_RADIUS, COLOR_ROI);
     }
     // Label below the bottom edge.
-    let label = format!("μ={:.1} σ={:.1}", mean, std);
+    let label = if excluded == 0 {
+        format!("μ={mean:.1} σ={std:.1}")
+    } else {
+        format!("μ={mean:.1} σ={std:.1} excluded {excluded}")
+    };
     let label_pos = Pos2::new(rect.center().x, br.y + 12.0);
     painter.text(
         label_pos,
@@ -310,6 +326,7 @@ fn draw_roi_ellipse_annotation(
     radius_y: f32,
     mean: f32,
     std: f32,
+    excluded: usize,
 ) {
     painter.add(egui::epaint::EllipseShape {
         center,
@@ -327,7 +344,11 @@ fn draw_roi_ellipse_annotation(
         painter.circle_filled(*handle, HANDLE_RADIUS, COLOR_ROI);
     }
     // Label below the bottom of the ellipse.
-    let label = format!("μ={:.1} σ={:.1}", mean, std);
+    let label = if excluded == 0 {
+        format!("μ={mean:.1} σ={std:.1}")
+    } else {
+        format!("μ={mean:.1} σ={std:.1} excluded {excluded}")
+    };
     let label_pos = Pos2::new(center.x, center.y + radius_y + 12.0);
     painter.text(
         label_pos,
@@ -339,6 +360,20 @@ fn draw_roi_ellipse_annotation(
 }
 
 // ── helpers ───────────────────────────────────────────────────────────────────
+
+/// Axis-aligned screen radii `(x, y)` of an ellipse whose image row and
+/// column semi-axes map to the screen vectors `row_axis` and `col_axis`.
+///
+/// Under the viewer's axis-aligned transforms (flips and 90° rotations) each
+/// image axis maps to exactly one screen axis, so the horizontal radius is
+/// the horizontal extent of both axis vectors and likewise vertically. With
+/// no rotation the column radius is horizontal (#1254).
+fn screen_ellipse_radii(row_axis: Vec2, col_axis: Vec2) -> Vec2 {
+    Vec2::new(
+        row_axis.x.abs() + col_axis.x.abs(),
+        row_axis.y.abs() + col_axis.y.abs(),
+    )
+}
 
 /// Compute a perpendicular offset vector of length `distance` from the line
 /// `p1 → p2`.

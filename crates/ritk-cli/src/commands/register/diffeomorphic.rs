@@ -24,8 +24,7 @@ impl From<CliInverseConsistency> for InverseConsistency {
 pub(super) fn run_syn(args: &RegisterArgs) -> Result<()> {
     use ritk_registration::diffeomorphic::{SyNConfig, SyNRegistration};
 
-    let fixed_img = super::super::read_image(&args.fixed)?;
-    let moving_img = super::super::read_image(&args.moving)?;
+    let (fixed_img, moving_img) = read_same_grid_pair(args)?;
 
     let (fixed_vals, fixed_shape) = image_to_flat_vec(&fixed_img);
     let (moving_vals, _) = image_to_flat_vec(&moving_img);
@@ -71,8 +70,7 @@ pub(super) fn run_syn(args: &RegisterArgs) -> Result<()> {
 pub(super) fn run_bspline_ffd(args: &RegisterArgs) -> Result<()> {
     use ritk_registration::bspline_ffd::{BSplineFFDConfig, BSplineFFDRegistration, VolumeDims};
 
-    let fixed_img = super::super::read_image(&args.fixed)?;
-    let moving_img = super::super::read_image(&args.moving)?;
+    let (fixed_img, moving_img) = read_same_grid_pair(args)?;
 
     let (fixed_vals, fixed_shape) = image_to_flat_vec(&fixed_img);
     let (moving_vals, _) = image_to_flat_vec(&moving_img);
@@ -128,8 +126,7 @@ pub(super) fn run_multires_syn(args: &RegisterArgs) -> Result<()> {
         MultiResSyNConfig, MultiResSyNRegistration,
     };
 
-    let fixed_img = super::super::read_image(&args.fixed)?;
-    let moving_img = super::super::read_image(&args.moving)?;
+    let (fixed_img, moving_img) = read_same_grid_pair(args)?;
 
     let (fixed_vals, fixed_shape) = image_to_flat_vec(&fixed_img);
     let (moving_vals, _) = image_to_flat_vec(&moving_img);
@@ -179,8 +176,7 @@ pub(super) fn run_multires_syn(args: &RegisterArgs) -> Result<()> {
 pub(super) fn run_bspline_syn(args: &RegisterArgs) -> Result<()> {
     use ritk_registration::diffeomorphic::bspline_syn::{BSplineSyNConfig, BSplineSyNRegistration};
 
-    let fixed_img = super::super::read_image(&args.fixed)?;
-    let moving_img = super::super::read_image(&args.moving)?;
+    let (fixed_img, moving_img) = read_same_grid_pair(args)?;
 
     let (fixed_vals, fixed_shape) = image_to_flat_vec(&fixed_img);
     let (moving_vals, _) = image_to_flat_vec(&moving_img);

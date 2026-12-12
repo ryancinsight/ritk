@@ -416,13 +416,35 @@ impl NiftiHeader {
         }
     }
 
-    /// NIfTI RAS affine narrowed to `f32`.
+    /// NIfTI RAS affine in millimetres, narrowed to `f32`.
     ///
     /// Convenience reader contract: the compute-image path works in `f32`, so
     /// this narrows [`NiftiHeader::affine_precise`]. The stored path uses the `f64`
     /// form to avoid losing NIfTI-2 geometry.
+    ///
+    /// `xyzt_units` qualifies `pixdim[1..=3]` and the qform/sform, so the
+    /// affine's spatial rows are scaled by [`Self::millimetres_per_unit`], as
+    /// ITK `NiftiImageIO` scales spacing and origin to millimetres.
     pub(crate) fn affine(&self) -> Result<[[f32; 4]; 4]> {
-        f64_affine_to_f32(self.affine_precise()?)
+        let scale = self.millimetres_per_unit();
+        let mut affine = self.affine_precise()?;
+        for row in affine.iter_mut().take(3) {
+            for value in row.iter_mut() {
+                *value *= scale;
+            }
+        }
+        f64_affine_to_f32(affine)
+    }
+
+    /// Millimetres per declared spatial unit (`xyzt_units & 0x07`):
+    /// `NIFTI_UNITS_METER` (1) is 1000, `NIFTI_UNITS_MICRON` (3) is 0.001,
+    /// and millimetres (2), unknown (0) or an undefined code are 1, as in ITK.
+    pub(crate) fn millimetres_per_unit(&self) -> f64 {
+        match self.xyzt_units & 0x07 {
+            1 => 1.0e3,
+            3 => 1.0e-3,
+            _ => 1.0,
+        }
     }
 
     /// Volumes this header declares on its spatial grid.

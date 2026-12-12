@@ -24,6 +24,7 @@ pub(super) mod catalog;
 mod finalize;
 mod geometry;
 mod metadata;
+mod mr;
 mod thresholds;
 
 use finalize::finalize_scanned_series;
@@ -86,7 +87,8 @@ pub fn scan_dicom_files_with_budget(
 /// Scan a directory, a selected DICOM instance, or an explicit DICOMDIR.
 ///
 /// A selected instance determines the SeriesInstanceUID before collecting
-/// matching members from its containing file set. A directory or DICOMDIR
+/// matching members from its containing file set. For classic MR the selected
+/// echo numbers and temporal position also determine membership. A directory or DICOMDIR
 /// containing multiple image series requires explicit member selection.
 ///
 /// # Examples
@@ -117,30 +119,48 @@ pub fn scan_dicom_path_with_budget(
     }
     let parser_budget = budget.parser();
     let root = file_set_root(path)?;
+    let selected = read_selected_instance(path, &root, budget)?;
+    let paths = discover_files_with_budget(&root, &parser_budget)?;
+    scan_files(&paths, Some(selected), budget, Some(&root))
+}
+
+/// Select one instance's stack from an already discovered list of members.
+/// Paths can span directories, including a DICOMDIR's referenced subfolders.
+/// The selected file must occur in the supplied list.
+///
+/// # Errors
+/// Rejects missing or invalid members and ambiguous spatial geometry.
+pub fn scan_dicom_stack_from_files(paths: &[PathBuf], selected: &Path) -> Result<DicomSeriesInfo> {
+    let budget = &DicomReadBudget::DEFAULT;
+    budget.checked_instances(paths.len())?;
+    let selected = read_selected_instance(selected, &file_set_root(selected)?, budget)?;
+    scan_files(paths, Some(selected), budget, None)
+}
+
+fn read_selected_instance(
+    path: &Path,
+    root: &Path,
+    budget: &DicomReadBudget,
+) -> Result<SelectedInstance> {
+    let parser_budget = budget.parser();
     let name = path
         .file_name()
         .context("selected DICOM path has no final component")?;
     let selected_path = root.join(name);
-    let bytes = read_file_within_root_with_budget(&selected_path, &root, &parser_budget)
+    let bytes = read_file_within_root_with_budget(&selected_path, root, &parser_budget)
         .context("failed to read selected DICOM instance")?;
     let object = parse_bytes_with_budget::<NativeBackend>(&bytes, &parser_budget)
         .context("failed to parse selected DICOM instance")?;
     let uid = image_series_uid(&object)?.context("selected DICOM instance is not image-bearing")?;
-    let paths = discover_files_with_budget(&root, &parser_budget)?;
     let resolved = selected_path
         .canonicalize()
         .context("failed to resolve selected DICOM instance")?;
-    scan_files(
-        &paths,
-        Some(SelectedInstance {
-            resolved,
-            uid,
-            object,
-            bytes,
-        }),
-        budget,
-        Some(&root),
-    )
+    Ok(SelectedInstance {
+        resolved,
+        uid,
+        object,
+        bytes,
+    })
 }
 
 fn file_set_root(path: &Path) -> Result<PathBuf> {
@@ -175,6 +195,11 @@ fn scan_files(
     let mut accumulator = SeriesScan::default();
     let mut seen = std::collections::HashSet::with_capacity(paths.len());
     let selected_uid = selected.as_ref().map(|instance| instance.uid);
+    let selected_mr = selected
+        .as_ref()
+        .map(|s| mr::MrStack::from_instance(&s.object))
+        .transpose()?
+        .flatten();
     let selected_pet = selected
         .as_ref()
         .filter(|instance| {
@@ -216,6 +241,12 @@ fn scan_files(
             (object, bytes)
         };
         if !is_selected {
+            if let Some(stack) = &selected_mr
+                && (image_series_uid(&object)? != selected_uid
+                    || mr::MrStack::from_instance(&object)?.as_ref() != Some(stack))
+            {
+                continue;
+            }
             match &selected_pet {
                 Some(None) => continue,
                 Some(Some(uid))
@@ -369,16 +400,11 @@ impl SeriesScan {
         if self.slices.is_empty() {
             bail!("no DICOM image instances: none are image-bearing SOP classes; rejected SOP class UIDs: [{}]", self.rejected_sop_classes.join(", "));
         }
-        Ok(finalize_scanned_series(
-            self.slices,
-            self.first,
-            path,
-            |a, b| {
-                a.sop_instance_uid
-                    .cmp(&b.sop_instance_uid)
-                    .then_with(|| a.path.cmp(&b.path))
-            },
-        ))
+        finalize_scanned_series(self.slices, self.first, path, |a, b| {
+            a.sop_instance_uid
+                .cmp(&b.sop_instance_uid)
+                .then_with(|| a.path.cmp(&b.path))
+        })
     }
 }
 /// Build a `DicomObjectModel` from the slice metadata for a series.

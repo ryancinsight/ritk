@@ -45,7 +45,7 @@ fn enhanced_pet_quantifies_lut_and_activity_while_preserving_display_transform()
             (0x10, 2),
             (0x11, 2),
             (0x0100, 16),
-            (0x0101, 16),
+            (0x0101, 12),
             (0x0102, 15),
             (0x0103, 0),
             (0x0120, 4),
@@ -59,7 +59,7 @@ fn enhanced_pet_quantifies_lut_and_activity_while_preserving_display_transform()
         obj.put(DataElement::new(
             Tag::new(0x7fe0, 0x0010),
             VR::OW,
-            PrimitiveValue::U16(vec![0, 2, 3, 4, 0, 2, 3, 4].into()),
+            PrimitiveValue::U16(vec![0xf, 0x2f, 0x3f, 0x4f, 0xf, 0x2f, 0x3f, 0x4f].into()),
         ));
         let mut isotope = Dataset::new();
         isotope.put(DataElement::new(

@@ -99,12 +99,13 @@ pub(super) fn render_view_into(
         .as_ref()
         .ok_or_else(|| anyhow!("native viewer has no loaded RITK volume"))?;
     let (index, _) = app.axis_slice_info(axis);
+    let sampled = crate::volume::physical_plane(&app.image_browse, axis, index);
     let window_level = window_level_for_app(app);
     view.frame
         .render_slice_into(
             volume,
             axis,
-            index,
+            sampled,
             window_level,
             app.colormap,
             app.invert_display,
@@ -152,7 +153,7 @@ pub(super) fn render_view_into(
     }
     view.axis = axis;
     view.plane_name = crate::ui::anatomical_label_for_axis(Some(volume), axis);
-    view.slice_label = volume.enhanced_pet_slice_label(axis, index);
+    view.slice_label = volume.reconstructed_slice_label(axis, sampled);
     view.slice_index = index;
     view.slice_count = app.axis_slice_info(axis).1;
     view.window_level = window_level;
@@ -162,15 +163,7 @@ pub(super) fn render_view_into(
 }
 
 pub(super) fn window_level_for_app(app: &SnapApp) -> WindowLevel {
-    WindowLevel::new(
-        app.viewer_state
-            .window_center
-            .map_or(f64::from(DEFAULT_WINDOW_CENTER), f64::from),
-        app.viewer_state
-            .window_width
-            .map_or(f64::from(DEFAULT_WINDOW_WIDTH), f64::from)
-            .max(1.0),
-    )
+    app.viewer_state.window_level()
 }
 
 fn transformed_display_spacing(

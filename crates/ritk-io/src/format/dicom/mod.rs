@@ -3,6 +3,8 @@ pub mod anonymize;
 pub mod classic_pet_fixture;
 mod codec;
 mod color;
+#[cfg(test)]
+mod color_codec_fixture;
 mod color_common;
 mod color_multiframe;
 mod export_source;
@@ -21,6 +23,8 @@ mod object_model;
 mod pet_datetime;
 mod reader;
 pub mod repair;
+#[cfg(test)]
+mod rle_fixture;
 mod rt_dose;
 mod rt_plan;
 mod rt_struct;
@@ -41,7 +45,10 @@ pub use anonymize::{
     AnonymizationProfile, AnonymizeError, AnonymizeOptions, AnonymizeResult, AnonymizeStats,
     CleaningPolicy, StudyAnonymizeError, StudyAnonymizeReport, TagAction,
 };
-pub use color::{is_rgb_dicom_series, load_color_volume_flat, load_color_volume_flat_from_path};
+pub use color::{
+    decode_color_series, is_rgb_dicom_series, load_color_volume_flat,
+    load_color_volume_flat_from_path,
+};
 pub use color_multiframe::{
     load_atlas_color_multiframe, load_color_multiframe_flat, load_color_multiframe_flat_from_bytes,
     load_color_multiframe_flat_from_bytes_with_budget, ColorMultiFrameVolume,
@@ -72,19 +79,23 @@ pub use object_model::{
     is_private_tag, DicomObjectModel, DicomObjectNode, DicomPreservationSet, DicomPreservedElement,
     DicomRetentionLoss, DicomRetentionReason, DicomSequenceItem, DicomTag, DicomValue,
 };
-pub use reader::geometry::SliceProvenance;
+pub use reader::geometry::{SliceProvenance, SliceSource, SliceSpacingError, COLLINEAR_TOLERANCE};
 pub use reader::ClassicPetCalibration;
 pub use reader::{
-    decode_dicom_series, literal_arraystring, load_dicom_from_series,
+    decode_dicom_series, decode_dicom_series_borrowed, literal_arraystring, load_dicom_from_series,
     load_dicom_from_series_with_budget, load_dicom_series_stored, load_dicom_series_with_metadata,
     load_dicom_series_with_metadata_with_budget, read_dicom_series_stored,
     read_dicom_series_with_metadata, read_dicom_series_with_metadata_with_budget,
     scan_dicom_directory_with_budget, scan_dicom_files, scan_dicom_files_with_budget,
     scan_dicom_instances, scan_dicom_instances_with_budget, scan_dicom_part10_bytes,
-    scan_dicom_part10_bytes_with_budget, scan_dicom_part10_catalog, scan_dicom_path,
-    scan_dicom_path_with_budget, DecodedDicomSeries, DicomReadBudget, DicomReadMetadata,
+    scan_dicom_part10_bytes_with_budget, scan_dicom_part10_catalog,
+    scan_dicom_part10_catalog_owned, scan_dicom_path, scan_dicom_path_with_budget,
+    scan_dicom_stack_from_files, DecodedDicomSeries, DicomReadBudget, DicomReadMetadata,
     DicomSliceMetadata, DicomStoredImportError, DicomStoredSeries, PatientPosition, Radioactivity,
     ScannedDicomSeries, DICOM_STORED_SOURCE,
+};
+pub use reader::{
+    image_sort_permutation, parse_dicom_time_of_day, DicomClockTime, ImageSortMode, ImageSortRecord,
 };
 pub use reader::{DicomPixelAspect, DicomPixelAspectError, DicomPixelAspectSource};
 pub use rt_dose::{
@@ -94,8 +105,9 @@ pub use rt_plan::{
     read_rt_plan, write_rt_plan, RtBeamInfo, RtFractionGroup, RtPlanInfo, RT_PLAN_SOP_CLASS_UID,
 };
 pub use rt_struct::{
-    label_map_to_rt_struct, read_rt_struct, rt_roi_to_polydata, write_rt_struct,
-    ContourGeometricType, RtContour, RtRoiInfo, RtRoiInterpretedType, RtStructureSet,
+    label_map_to_rt_struct, read_rt_struct, rt_roi_to_polydata, try_rt_roi_to_polydata,
+    write_rt_struct, ContourGeometricType, RtContour, RtRoiInfo, RtRoiInterpretedType,
+    RtStructureSet,
 };
 pub use seg::{
     dicom_seg_to_label_map, label_map_to_dicom_seg, read_dicom_seg, write_dicom_seg,

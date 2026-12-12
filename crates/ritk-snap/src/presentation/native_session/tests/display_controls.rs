@@ -25,8 +25,14 @@ fn digit_keys_apply_ct_presets_and_repaint_presented_pixels() {
         }])
         .expect("preset digit key");
     assert_eq!(flow, NativeFlow::Continue { repaint: true });
-    assert_eq!(session.app.viewer_state.window_center, Some(-400.0));
-    assert_eq!(session.app.viewer_state.window_width, Some(1_500.0));
+    assert_eq!(
+        session
+            .app
+            .viewer_state
+            .window
+            .map(|window| (window.center, window.width.get())),
+        Some((-400.0, 1_500.0))
+    );
     assert_eq!(session.views[0].window_level.center, -400.0);
     assert_eq!(session.views[0].window_level.width, 1_500.0);
     assert_ne!(session.framebuffer.pixels(), before.pixels());
@@ -91,8 +97,14 @@ fn display_menu_applies_the_checked_modality_preset() {
             },
         ])
         .expect("apply Lung preset from the Display menu");
-    assert_eq!(session.app.viewer_state.window_center, Some(-400.0));
-    assert_eq!(session.app.viewer_state.window_width, Some(1_500.0));
+    assert_eq!(
+        session
+            .app
+            .viewer_state
+            .window
+            .map(|window| (window.center, window.width.get())),
+        Some((-400.0, 1_500.0))
+    );
 }
 
 #[test]

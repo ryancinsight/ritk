@@ -33,17 +33,28 @@ pub(crate) fn parse_stl(bytes: &[u8]) -> Result<VtkPolyData> {
     }
 }
 
-/// Returns `true` when the byte slice satisfies the binary STL size invariant.
+/// Returns `true` when the byte slice is a binary STL.
 ///
-/// Invariant: `bytes.len() == n_tri × 50 + 84` where `n_tri` is the LE `u32`
-/// stored at `bytes[80..84]`.
+/// A file whose length is exactly `n_tri × 50 + 84` (with `n_tri` the LE
+/// `u32` at `bytes[80..84]`) is binary. Some writers pad binary files, so a
+/// longer file is also binary unless it reads as ASCII STL text (UTF-8 that
+/// starts with `solid`).
 fn is_binary_stl(bytes: &[u8]) -> bool {
     if bytes.len() < 84 {
         return false;
     }
     let n = read_integer::<u32>(&bytes[80..], ByteOrder::LittleEndian)
         .expect("invariant: the length check above guarantees 84 bytes") as usize;
-    bytes.len() == n * 50 + 84
+    let Some(expected) = n.checked_mul(50).and_then(|b| b.checked_add(84)) else {
+        return false;
+    };
+    if bytes.len() == expected {
+        return true;
+    }
+    let looks_ascii = std::str::from_utf8(bytes)
+        .map(|t| t.trim_start().starts_with("solid"))
+        .unwrap_or(false);
+    bytes.len() > expected && !looks_ascii
 }
 
 // ── ASCII parser ──────────────────────────────────────────────────────────────
@@ -51,7 +62,7 @@ fn is_binary_stl(bytes: &[u8]) -> bool {
 fn parse_stl_ascii(bytes: &[u8]) -> Result<VtkPolyData> {
     let text = std::str::from_utf8(bytes).context("STL ASCII file is not valid UTF-8")?;
     let mut points: Vec<[f32; 3]> = Vec::new();
-    let mut polygons: Vec<Vec<u32>> = Vec::new();
+    let mut polygons = gaia::domain::topology::PackedRowsBuilder::try_with_capacity(0, 0)?;
     let mut cell_normals: Vec<[f32; 3]> = Vec::new();
 
     let mut current_normal: Option<[f32; 3]> = None;
@@ -107,11 +118,12 @@ fn parse_stl_ascii(bytes: &[u8]) -> Result<VtkPolyData> {
                     current_verts.len()
                 );
             }
-            let base = points.len() as u32;
+            let base = u32::try_from(points.len()).context("STL point index exceeds u32")?;
+            base.checked_add(2).context("STL point index exceeds u32")?;
             for v in &current_verts {
                 points.push(*v);
             }
-            polygons.push(vec![base, base + 1, base + 2]);
+            polygons.try_push_slice(&[base, base + 1, base + 2])?;
             if let Some(n) = current_normal {
                 cell_normals.push(n);
             }
@@ -121,7 +133,7 @@ fn parse_stl_ascii(bytes: &[u8]) -> Result<VtkPolyData> {
         // "solid …", "endsolid …": silently skipped.
     }
 
-    build_stl_poly(points, polygons, cell_normals)
+    build_stl_poly(points, polygons.finish(), cell_normals)
 }
 
 // ── Binary parser ─────────────────────────────────────────────────────────────
@@ -133,7 +145,10 @@ fn parse_stl_binary(bytes: &[u8]) -> Result<VtkPolyData> {
         .get(80..)
         .and_then(|count| read_integer::<u32>(count, ByteOrder::LittleEndian))
         .context("binary STL is shorter than its 84-byte header")? as usize;
-    let required = n * 50 + 84;
+    let required = n
+        .checked_mul(50)
+        .and_then(|v| v.checked_add(84))
+        .context("STL size overflow")?;
     if bytes.len() < required {
         bail!(
             "binary STL truncated: need {} bytes, have {}",
@@ -143,24 +158,28 @@ fn parse_stl_binary(bytes: &[u8]) -> Result<VtkPolyData> {
     }
 
     let mut points = Vec::with_capacity(n * 3);
-    let mut polygons = Vec::with_capacity(n);
+    let mut polygons = gaia::domain::topology::PackedRowsBuilder::try_with_capacity(
+        n,
+        n.checked_mul(3).context("STL connectivity overflow")?,
+    )?;
     let mut cell_normals = Vec::with_capacity(n);
 
     let mut off = 84usize;
     for _ in 0..n {
         let normal = read_vector_le(bytes, off);
         off += 12;
-        let base = points.len() as u32;
+        let base = u32::try_from(points.len()).context("STL point index exceeds u32")?;
+        base.checked_add(2).context("STL point index exceeds u32")?;
         for _ in 0..3 {
             points.push(read_vector_le(bytes, off));
             off += 12;
         }
         cell_normals.push(normal);
-        polygons.push(vec![base, base + 1, base + 2]);
+        polygons.try_push_slice(&[base, base + 1, base + 2])?;
         off += 2; // attribute byte count (skip)
     }
 
-    build_stl_poly(points, polygons, cell_normals)
+    build_stl_poly(points, polygons.finish(), cell_normals)
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -175,7 +194,7 @@ fn read_vector_le(bytes: &[u8], off: usize) -> [f32; 3] {
 
 fn build_stl_poly(
     points: Vec<[f32; 3]>,
-    polygons: Vec<Vec<u32>>,
+    polygons: gaia::domain::topology::PackedRows<u32>,
     cell_normals: Vec<[f32; 3]>,
 ) -> Result<VtkPolyData> {
     let mut poly = VtkPolyData {

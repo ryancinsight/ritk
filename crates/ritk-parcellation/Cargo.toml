@@ -14,6 +14,8 @@ readme.workspace = true
 description = "Anatomical parcellation volumes, region statistics, and label-map formats"
 
 [dependencies]
+aequitas.workspace = true
+gaia-cartesian.workspace = true
 ritk-annotation.workspace = true
 ritk-spatial.workspace = true
 consus-core.workspace = true

@@ -5,7 +5,8 @@
 //! its origin shifted so the sample positions interleave the input grid:
 //!
 //! - `spacing_out = spacing / factor`
-//! - `origin_out  = origin − ½·spacing + ½·spacing_out`
+//! - `origin_out  = origin + Direction · (spacing ⊙ (½/factor − ½))`
+//!   (the half-voxel shift is rotated into world axes, as in ITK)
 //!
 //! Output voxel `j` along an axis reads the **continuous input index**
 //! `ci(j) = (j + ½)/factor − ½` and is linearly interpolated with **edge-clamp**
@@ -69,18 +70,16 @@ impl ExpandImageFilter {
 
         // ITK Expand metadata: spacing/factor, origin shifted by half a voxel.
         let sp = image.spacing().to_array();
-        let orig = image.origin().to_array();
         let mut sp_out = [0.0_f64; 3];
-        let mut orig_out = [0.0_f64; 3];
         for d in 0..3 {
             sp_out[d] = sp[d] / self.factors[d] as f64;
-            orig_out[d] = orig[d] - 0.5 * sp[d] + 0.5 * sp_out[d];
         }
+        let orig_out = self.expanded_origin(image);
 
         rebuild_with_metadata(
             out,
             [oz_n, oy_n, ox_n],
-            Point::new(orig_out),
+            orig_out,
             Spacing::new(sp_out),
             *image.direction(),
             image,
@@ -133,22 +132,38 @@ impl ExpandImageFilter {
 
         // ITK Expand metadata: spacing/factor, origin shifted by half a voxel.
         let sp = image.spacing().to_array();
-        let orig = image.origin().to_array();
         let mut sp_out = [0.0_f64; 3];
-        let mut orig_out = [0.0_f64; 3];
         for d in 0..3 {
             sp_out[d] = sp[d] / self.factors[d] as f64;
-            orig_out[d] = orig[d] - 0.5 * sp[d] + 0.5 * sp_out[d];
         }
+        let orig_out = self.expanded_origin(image);
 
         crate::native_support::rebuild_with_metadata(
             out,
             [oz_n, oy_n, ox_n],
-            Point::new(orig_out),
+            orig_out,
             Spacing::new(sp_out),
             *image.direction(),
             image,
             backend,
+        )
+    }
+
+    /// ITK `ExpandImageFilter::GenerateOutputInformation`: output voxel 0 is
+    /// interpolated from continuous input index `½/f − ½`, so
+    /// `origin_out = origin + Direction · (spacing ⊙ (½/f − ½))`. The shift is
+    /// in tensor-axis order and must be rotated through the direction matrix
+    /// before it is added to the physical (world-ordered) origin (#1198).
+    fn expanded_origin<T, B>(&self, image: &Image<T, B, 3>) -> Point<3>
+    where
+        T: coeus_core::Scalar,
+        B: coeus_core::ComputeBackend,
+    {
+        crate::native_support::origin_at_continuous_index(
+            image.origin(),
+            image.spacing(),
+            image.direction(),
+            self.factors.map(|f| 0.5 / f as f64 - 0.5),
         )
     }
 }

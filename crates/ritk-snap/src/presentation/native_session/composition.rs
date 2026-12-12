@@ -1,4 +1,4 @@
-//! Frame composition and capture encoding for the native Métis session.
+//! Frame composition for the shared Métis session.
 
 use super::frame::RenderedView;
 use super::layout::{
@@ -9,12 +9,8 @@ use super::projection::RenderedProjection;
 use crate::launch::{NativePresentationMode, NativePresentationSelection};
 use crate::presentation::PaneLayout;
 use crate::tools::interaction::ViewportOffset;
-#[cfg(windows)]
-use anyhow::Context;
 use anyhow::{anyhow, Result};
 use metis_platform::Framebuffer;
-#[cfg(windows)]
-use std::path::Path;
 
 use super::layout::ClinicalOverlay;
 
@@ -103,31 +99,4 @@ pub(super) fn compose_frames(
             anyhow!("native presentation mode and projection state disagree"),
         ),
     }
-}
-
-#[cfg(windows)]
-pub(super) fn save_capture(framebuffer: &Framebuffer, output: &Path) -> Result<()> {
-    let pixel_count =
-        usize::try_from(u64::from(framebuffer.width()) * u64::from(framebuffer.height()))
-            .map_err(|_| anyhow!("native capture pixel count exceeds usize"))?;
-    if framebuffer.pixels().len() != pixel_count {
-        return Err(anyhow!(
-            "native capture framebuffer storage is inconsistent"
-        ));
-    }
-    let byte_count = pixel_count
-        .checked_mul(4)
-        .ok_or_else(|| anyhow!("native capture byte count overflows usize"))?;
-    let mut rgba = Vec::new();
-    rgba.try_reserve_exact(byte_count)
-        .map_err(|_| anyhow!("unable to reserve native capture bytes"))?;
-    for packed in framebuffer.pixels() {
-        let [alpha, red, green, blue] = packed.to_be_bytes();
-        rgba.extend_from_slice(&[red, green, blue, alpha]);
-    }
-    let pixels = image::RgbaImage::from_raw(framebuffer.width(), framebuffer.height(), rgba)
-        .ok_or_else(|| anyhow!("native capture RGBA dimensions do not match the framebuffer"))?;
-    pixels
-        .save_with_format(output, image::ImageFormat::Png)
-        .with_context(|| format!("write native Métis capture to {}", output.display()))
 }

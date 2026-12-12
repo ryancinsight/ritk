@@ -83,7 +83,7 @@ pub(crate) mod wavelet_9_7;
 
 pub use decode::{
     decode_jpeg2000_fragment, decode_jpeg2000_stored_fragment, decode_jpeg2000_stored_with_profile,
-    decode_jpeg2000_with_profile, grayscale_component_precision,
+    decode_jpeg2000_with_padding, decode_jpeg2000_with_profile, grayscale_component_precision,
 };
 pub use decode_error::Jpeg2000DecodeError;
 pub use organization::{HtJ2kProfile, Jpeg2000Profile};

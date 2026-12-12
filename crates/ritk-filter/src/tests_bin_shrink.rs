@@ -245,7 +245,8 @@ fn broadcast_factor() {
 // ── Test 7: Metadata preservation ────────────────────────────────────────────
 //
 // # Derivation
-// Origin: unchanged (physical location of first voxel is the same).
+// Origin: moves to the first bin centroid, continuous index (f−1)/2
+// (ITK BinShrink): [10 + 0.5·1, 20 + 1.0·0.5, 30 + 2.0·1.5] = [10.5, 20.5, 33].
 // Direction: unchanged.
 // Spacing: scaled by factor per dimension.
 
@@ -257,8 +258,11 @@ fn metadata_preservation() {
     let data = vec![1.0f32; n];
     let img = make_image_3d_with_metadata(data, [6, 4, 8], origin, spacing);
     let out = BinShrinkImageFilter::new(vec![3, 2, 4]).apply(&img);
-    // Origin preserved
-    assert_eq!(out.origin(), img.origin(), "origin must be preserved");
+    // Origin at the first bin centroid.
+    let o = out.origin();
+    assert!((o[0] - 10.5).abs() < 1e-12, "origin[0] = {}", o[0]);
+    assert!((o[1] - 20.5).abs() < 1e-12, "origin[1] = {}", o[1]);
+    assert!((o[2] - 33.0).abs() < 1e-12, "origin[2] = {}", o[2]);
     // Direction preserved
     assert_eq!(
         out.direction(),
@@ -270,4 +274,64 @@ fn metadata_preservation() {
     assert!((sp[0] - 1.5).abs() < 1e-9, "spacing[0]: 0.5*3 = 1.5");
     assert!((sp[1] - 2.0).abs() < 1e-9, "spacing[1]: 1.0*2 = 2.0");
     assert!((sp[2] - 8.0).abs() < 1e-9, "spacing[2]: 2.0*4 = 8.0");
+}
+
+// ── Test: output voxels sit at their bin centroids (#1195) ───────────────────
+//
+// # Derivation
+// The input value of every voxel equals the world-x coordinate of that voxel
+// (a linear field), so the mean over a bin equals world-x at the bin
+// centroid. With ITK's origin rule each output voxel's own metadata position
+// must reproduce its value exactly, including for a permuted, flipped
+// direction matrix with anisotropic spacing.
+
+#[test]
+fn output_voxels_sit_at_bin_centroids_under_oblique_direction() {
+    use ritk_spatial::Direction;
+    let shape = [4usize, 6, 8];
+    let direction = Direction::from_rows([[0.0, 0.0, -1.0], [0.0, -1.0, 0.0], [1.0, 0.0, 0.0]]);
+    let img0 = ts::make_image_with::<f32, B, 3>(
+        vec![0.0; shape.iter().product()],
+        shape,
+        Some(Point::new([90.0, 126.0, -72.0])),
+        Some(Spacing::new([3.0, 1.0, 0.5])),
+        Some(direction),
+    );
+    let mut data = Vec::with_capacity(shape.iter().product());
+    for z in 0..shape[0] {
+        for y in 0..shape[1] {
+            for x in 0..shape[2] {
+                let p = img0.continuous_index_to_physical_point(&Point::new([
+                    z as f64, y as f64, x as f64,
+                ]));
+                data.push(p[0] as f32 + 2.0 * p[2] as f32);
+            }
+        }
+    }
+    let img = ts::make_image_with::<f32, B, 3>(
+        data,
+        shape,
+        Some(*img0.origin()),
+        Some(*img0.spacing()),
+        Some(direction),
+    );
+    let out = BinShrinkImageFilter::new(vec![2, 3, 4]).apply(&img);
+    let out_shape = out.shape();
+    assert_eq!(out_shape, [2, 2, 2]);
+    let (vals, _) = extract_vec_infallible(&out);
+    for z in 0..out_shape[0] {
+        for y in 0..out_shape[1] {
+            for x in 0..out_shape[2] {
+                let p = out.continuous_index_to_physical_point(&Point::new([
+                    z as f64, y as f64, x as f64,
+                ]));
+                let expected = p[0] + 2.0 * p[2];
+                let got = vals[(z * out_shape[1] + y) * out_shape[2] + x] as f64;
+                assert!(
+                    (got - expected).abs() < 1e-3,
+                    "voxel ({z},{y},{x}): value {got} but metadata position gives {expected}"
+                );
+            }
+        }
+    }
 }

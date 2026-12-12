@@ -22,33 +22,6 @@ use crate::ui::LinkedCursor;
 use crate::LoadedVolume;
 use crate::ViewerState;
 
-/// Return the first valid DICOM window/width pair for a loaded volume.
-///
-/// The viewer keeps later W/L edits in [`ViewerState`]; this helper supplies
-/// only the initial value when the DICOM object provides one.
-pub(crate) fn metadata_window_level(volume: &LoadedVolume) -> Option<(f32, f32)> {
-    let slice = volume.metadata.as_deref()?.slices.first()?;
-    let center = slice.window_center.as_ref()?.dicom_value();
-    let width = slice.window_width.as_ref()?.dicom_value();
-    if !center.is_finite() || !width.is_finite() || width < 1.0 {
-        return None;
-    }
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "viewer state stores f32 W/L"
-    )]
-    let center = center as f32;
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "viewer state stores f32 W/L"
-    )]
-    let width = width as f32;
-    if !center.is_finite() || !width.is_finite() || width < 1.0 {
-        return None;
-    }
-    Some((center, width))
-}
-
 impl SnapApp {
     /// Apply a newly loaded [`LoadedVolume`] to the viewer state.
     ///
@@ -64,11 +37,14 @@ impl SnapApp {
         );
 
         let mut state = ViewerState::new();
-        let (window_center, window_width) =
-            metadata_window_level(&vol).unwrap_or((protocol.window_center, protocol.window_width));
-        state.window_center = Some(window_center);
-        state.window_width = Some(window_width);
         state.slice_index = shape[0] / 2;
+        let axis = protocol.preferred_axis.min(2);
+        state.window = Some(crate::render::grayscale::opening_window(
+            &vol,
+            axis,
+            shape[axis] / 2,
+            protocol,
+        ));
 
         self.cine.stop();
         #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
@@ -85,9 +61,13 @@ impl SnapApp {
             self.patient_stacks =
                 crate::geometry::patient_stack::PatientStack::displayed_planes(&vol);
         }
+        let status_msg = vol.load_status(status_msg);
         self.loaded = Some(vol);
+        // Browse indices are tied to the volume that produced the permutation.
+        self.image_browse = Vec::new();
         self.viewer_state = state;
-        self.axis = protocol.preferred_axis.min(2);
+        self.window_source = super::window_level::WindowSource::FileFollow;
+        self.axis = axis;
         self.coronal_slice = shape[1] / 2;
         self.sagittal_slice = shape[2] / 2;
         #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
@@ -273,8 +253,7 @@ impl SnapApp {
         }
         self.loaded_secondary = None;
         self.series_load_target = SeriesLoadTarget::Primary;
-        self.secondary_window_center = None;
-        self.secondary_window_width = None;
+        self.secondary_window = None;
         self.secondary_colormap = NamedColorMap::Grayscale;
         self.multi_planar = false;
         self.dual_plane = false;
@@ -295,6 +274,7 @@ impl SnapApp {
         self.rt_dvh_selected_roi = None;
         self.rt_dvh_cache = None;
         self.viewer_state = ViewerState::new();
+        self.window_source = super::window_level::WindowSource::FileFollow;
         self.linked_cursor = None;
         self.pointer_intensity = 0.0;
         self.pointer_suv = None;
@@ -310,32 +290,17 @@ impl SnapApp {
     }
 
     pub(crate) fn refresh_cached_histogram(&mut self) {
-        use crate::render::histogram::compute_histogram;
+        use crate::render::histogram::measured_histogram;
 
-        if let Some(vol) = &self.loaded {
-            let data: &[f32] = &vol.data;
-
-            // Single pass: compute exact (min, max) over all finite voxels.
-            let (mut mn, mut mx) = (f32::MAX, f32::MIN);
-            for &v in data {
-                if v.is_finite() {
-                    if v < mn {
-                        mn = v;
-                    }
-                    if v > mx {
-                        mx = v;
-                    }
-                }
+        self.cached_histogram = self.loaded.as_ref().and_then(|volume| {
+            let samples = volume.data.iter().copied();
+            if volume.padding.is_empty() {
+                return measured_histogram(samples, 256);
             }
-
-            // Guard against pathological all-NaN or empty data.
-            if mn < mx {
-                self.cached_histogram = Some(compute_histogram(data, mn, mx, 256));
-            } else {
-                self.cached_histogram = None;
-            }
-        } else {
-            self.cached_histogram = None;
-        }
+            let measured = samples.enumerate().filter_map(|(index, sample)| {
+                (volume.padding.is_padding(index) != Some(true)).then_some(sample)
+            });
+            measured_histogram(measured, 256)
+        });
     }
 }

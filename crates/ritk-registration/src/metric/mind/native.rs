@@ -119,7 +119,8 @@ where
             });
         }
         let geometry = config.geometry();
-        let spacing = [fixed.spacing()[2], fixed.spacing()[1], fixed.spacing()[0]];
+        // Spacing is already in tensor-axis order, the order of `shape` (#1192).
+        let spacing = fixed.spacing().to_array();
         let indices = select_indices(config.sampling(), shape, config.halo(), spacing, mask)?;
         let mut descriptors = Vec::with_capacity(indices.len());
         let mut selected_weights = weights.map(|_| Vec::with_capacity(indices.len()));

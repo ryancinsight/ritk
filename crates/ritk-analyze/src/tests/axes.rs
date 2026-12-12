@@ -14,7 +14,7 @@ use crate::{read_analyze, write_analyze, DT_FLOAT};
 const DIMS: [usize; 3] = [2, 3, 4];
 /// Powers of two, exact in the header's `f32` `pixdim`.
 const SPACING: [f64; 3] = [0.5, 2.0, 4.0];
-/// `originator` stores `round(origin / spacing)` per file axis, and any of the
+/// `originator` stores `round(-origin / spacing) + 1` per file axis, and any of the
 /// three spacings can end up on any world axis, so each component is a
 /// multiple of all of them and the origin round-trips exactly.
 const ORIGIN: [f64; 3] = [4.0, -8.0, 12.0];
@@ -98,7 +98,8 @@ fn every_signed_permutation_round_trips_world_positions() -> Result<()> {
 
 /// An identity-tagged image advances world X along tensor axis 0, so the
 /// header lists that axis first: `dim = 2 3 4`, `pixdim = 0.5 2 4`,
-/// `originator = 8 -4 3`, and file X varies fastest through the depth index.
+/// `originator = -7 5 -2` (SPM: `round(-origin / spacing) + 1`), and file X
+/// varies fastest through the depth index.
 #[test]
 fn an_identity_image_writes_its_depth_axis_as_file_x() -> Result<()> {
     let directory = tempdir()?;
@@ -116,7 +117,7 @@ fn an_identity_image_writes_its_depth_axis_as_file_x() -> Result<()> {
     let originator = [253, 255, 257].map(|offset| read_le::<i16>(&header, offset));
     assert_eq!(dims, [2, 3, 4], "dim[1..=3]");
     assert_eq!(pixdim, [0.5, 2.0, 4.0], "pixdim[1..=3]");
-    assert_eq!(originator, [8, -4, 3], "originator[0..3]");
+    assert_eq!(originator, [-7, 5, -2], "originator[0..3]");
 
     // File voxel (fx, fy, fz) is tensor voxel (fx, fy, fz) = fx·12 + fy·4 + fz.
     let payload = std::fs::read(path.with_extension("img"))?;

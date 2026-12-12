@@ -46,6 +46,15 @@ pub(super) struct GpuFrameCache {
 }
 
 impl GpuFrameCache {
+    /// Read the completed staging buffer at the resolution it was allocated for.
+    ///
+    /// Both volume passes write premultiplied RGBA: VR composites
+    /// front-to-back with premultiplied colour and MIP is opaque (A = 1), so
+    /// the bytes are uploaded as premultiplied (#1247).
+    pub fn read_image(&self) -> Option<egui::ColorImage> {
+        crate::render::read_mapped_premultiplied_rgba(&self.staging_buf, [self.cols, self.rows])
+    }
+
     /// Allocate all four GPU buffers for a `rows × cols` output viewport.
     ///
     /// `bytes_per_pixel` must be 4 (packed u32 RGBA for both MIP and VR passes).

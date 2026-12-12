@@ -138,3 +138,48 @@ fn spatial_metadata_preserved() {
     assert_eq!(*out.spacing(), spacing);
     assert_eq!(*out.direction(), direction);
 }
+
+/// Regression for #1232: closing must be extensive for objects that touch
+/// the image border. ITK's default `SafeBorder = true` pads by `r` before
+/// closing; a box touching five faces is closed onto itself. Without the safe
+/// border (and with background-boundary erosion) the border layers were lost.
+#[test]
+fn closing_is_extensive_for_border_touching_objects() {
+    let dims = [6usize, 6, 6];
+    let vals: Vec<f32> = (0..216)
+        .map(|i| if i % 6 < 3 { 1.0 } else { 0.0 })
+        .collect();
+    let img = make_image(vals.clone(), dims);
+    for radius in 1..=2 {
+        let out = BinaryMorphologicalClosing::new(radius)
+            .apply(&img)
+            .expect("closing succeeds");
+        assert_eq!(flat(&out), vals, "radius {radius}");
+        let native = crate::morphology::native::binary_closing(
+            &img,
+            radius,
+            ForegroundValue::ONE,
+            &B::default(),
+        )
+        .expect("native closing succeeds");
+        assert_eq!(
+            native.data_slice().expect("contiguous").to_vec(),
+            vals,
+            "native, radius {radius}"
+        );
+    }
+    // A one-voxel gap between two border-touching slabs is still filled.
+    let mut gap = vals.clone();
+    for i in 0..216 {
+        if i % 6 == 4 || i % 6 == 5 {
+            gap[i] = 1.0;
+        }
+        if i % 6 == 3 {
+            gap[i] = 0.0;
+        }
+    }
+    let out = BinaryMorphologicalClosing::new(1)
+        .apply(&make_image(gap, dims))
+        .expect("closing succeeds");
+    assert!(flat(&out).iter().all(|&v| v == 1.0));
+}

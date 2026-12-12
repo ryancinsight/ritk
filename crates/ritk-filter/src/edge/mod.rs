@@ -1,6 +1,7 @@
 pub mod canny;
 pub mod canny_edge_detection;
 pub mod derivative;
+pub mod emboss;
 pub mod gaussian_sigma;
 pub mod gradient;
 pub mod gradient_magnitude;
@@ -15,6 +16,7 @@ pub mod zero_crossing_based_edge;
 pub use canny::CannyEdgeDetector;
 pub use canny_edge_detection::CannyEdgeDetectionImageFilter;
 pub use derivative::DerivativeImageFilter;
+pub use emboss::{emboss_plane, EmbossError};
 pub use gaussian_sigma::GaussianSigma;
 pub use gradient::{GradientImageFilter, GradientRecursiveGaussianImageFilter};
 pub use gradient_magnitude::GradientMagnitudeFilter;

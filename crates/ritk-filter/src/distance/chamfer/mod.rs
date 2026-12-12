@@ -78,3 +78,6 @@ pub use transform::ChamferDistanceTransform;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod tests_diagonals;

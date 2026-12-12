@@ -9,7 +9,19 @@ use crate::tools::interaction::{
 };
 use metis_ui_lang::PathCapture;
 
+fn roi_source_plane(browse_to_physical: &[usize], axis: usize, browse_index: usize) -> usize {
+    crate::volume::physical_plane(browse_to_physical, axis, browse_index)
+}
+
 impl SnapApp {
+    fn roi_source_plane(&self) -> usize {
+        roi_source_plane(
+            &self.image_browse,
+            self.axis,
+            self.axis_slice_info(self.axis).0,
+        )
+    }
+
     pub(in crate::app) fn finish_pending_polygon(&mut self) -> bool {
         let ToolState::Polygon { points, kind } = &self.tool_state else {
             return false;
@@ -173,17 +185,46 @@ impl SnapApp {
         let Some(vol) = &self.loaded else { return };
         let p1 = [start.y(), start.x()];
         let p2 = [end.y(), end.x()];
-        let (pixels, width, height) =
-            vol.extract_slice(self.axis, self.axis_slice_info(self.axis).0);
-        let (mean, std_dev, min, max, area_mm2) = match Annotation::compute_roi_rect_stats_checked(
-            p1, p2, &pixels, width, height, spacing,
-        ) {
-            Ok(stats) => stats,
+        let slice = self.roi_source_plane();
+        let (pixels, width, height) = vol.extract_slice(self.axis, slice);
+        let spacing_f32 = match Annotation::validate_spacing(spacing) {
+            Ok(spacing) => spacing,
             Err(error) => {
                 self.status_message = format!("Measurement rejected: {error}");
                 return;
             }
         };
+        let stats = Annotation::compute_roi_rect_population(
+            p1,
+            p2,
+            &pixels,
+            width,
+            height,
+            spacing_f32,
+            |index| vol.is_slice_sample_padding(self.axis, slice, width, index),
+        );
+        if !stats.mean.is_finite()
+            || !stats.standard_deviation.is_finite()
+            || !stats.min.is_finite()
+            || !stats.max.is_finite()
+            || !stats.area_mm2.is_finite()
+        {
+            self.status_message = format!(
+                "Measurement rejected: {}",
+                MeasurementError::NonFiniteResult {
+                    kind: "rectangle ROI"
+                }
+            );
+            return;
+        }
+        let (mean, std_dev, min, max, area_mm2, excluded) = (
+            stats.mean,
+            stats.standard_deviation,
+            stats.min,
+            stats.max,
+            stats.area_mm2,
+            stats.excluded,
+        );
         self.push_annotation(Annotation::RoiRect {
             location: None,
             top_left: [p1[0].min(p2[0]), p1[1].min(p2[1])],
@@ -193,9 +234,12 @@ impl SnapApp {
             min,
             max,
             area_mm2,
+            excluded,
         });
-        self.status_message =
-            format!("ROI: \u{03bc}={mean:.1} \u{03c3}={std_dev:.1} [{min:.0}, {max:.0}] {area_mm2:.1} mm\u{b2}");
+        self.status_message = format!(
+            "ROI: \u{03bc}={mean:.1} \u{03c3}={std_dev:.1} [{min:.0}, {max:.0}] {area_mm2:.1} mm\u{b2}{excl}",
+            excl = exclusion_suffix(excluded)
+        );
     }
 
     pub(super) fn finalise_roi_ellipse(&mut self, start: ImagePoint, end: ImagePoint) {
@@ -209,30 +253,57 @@ impl SnapApp {
         let Some(vol) = &self.loaded else { return };
         let p1 = [start.y(), start.x()];
         let p2 = [end.y(), end.x()];
-        let (pixels, width, height) =
-            vol.extract_slice(self.axis, self.axis_slice_info(self.axis).0);
-        let (center, radii, mean, std_dev, min, max, area_mm2) =
-            match Annotation::compute_roi_ellipse_stats_checked(
-                p1, p2, &pixels, width, height, spacing,
-            ) {
-                Ok(stats) => stats,
-                Err(error) => {
-                    self.status_message = format!("Measurement rejected: {error}");
-                    return;
+        let slice = self.roi_source_plane();
+        let (pixels, width, height) = vol.extract_slice(self.axis, slice);
+        let spacing_f32 = match Annotation::validate_spacing(spacing) {
+            Ok(spacing) => spacing,
+            Err(error) => {
+                self.status_message = format!("Measurement rejected: {error}");
+                return;
+            }
+        };
+        let (center, radii, stats) = Annotation::compute_roi_ellipse_population(
+            p1,
+            p2,
+            &pixels,
+            width,
+            height,
+            spacing_f32,
+            |index| vol.is_slice_sample_padding(self.axis, slice, width, index),
+        );
+        if !stats.mean.is_finite()
+            || !stats.standard_deviation.is_finite()
+            || !stats.min.is_finite()
+            || !stats.max.is_finite()
+            || !stats.area_mm2.is_finite()
+        {
+            self.status_message = format!(
+                "Measurement rejected: {}",
+                MeasurementError::NonFiniteResult {
+                    kind: "ellipse ROI"
                 }
-            };
+            );
+            return;
+        }
         self.push_annotation(Annotation::RoiEllipse {
             location: None,
             center,
             radii,
-            mean,
-            std_dev,
-            min,
-            max,
-            area_mm2,
+            mean: stats.mean,
+            std_dev: stats.standard_deviation,
+            min: stats.min,
+            max: stats.max,
+            area_mm2: stats.area_mm2,
+            excluded: stats.excluded,
         });
         self.status_message = format!(
-            "Ellipse ROI: \u{03bc}={mean:.1} \u{03c3}={std_dev:.1} [{min:.0}, {max:.0}] {area_mm2:.1} mm\u{b2}"
+            "Ellipse ROI: \u{03bc}={:.1} \u{03c3}={:.1} [{:.0}, {:.0}] {:.1} mm\u{b2}{}",
+            stats.mean,
+            stats.standard_deviation,
+            stats.min,
+            stats.max,
+            stats.area_mm2,
+            exclusion_suffix(stats.excluded)
         );
     }
 
@@ -254,18 +325,46 @@ impl SnapApp {
                 .measurement_spacing()
                 .map_or((None, None), |(in_plane, slice)| (Some(in_plane), slice)),
         };
-        let [dy, dx] = in_plane_spacing.ok_or(MeasurementError::MissingPhysicalSpacing)?;
+        let in_plane = in_plane_spacing.ok_or(MeasurementError::MissingPhysicalSpacing)?;
+        let row = match self.axis {
+            0 => in_plane.row,
+            _ => slice_spacing.ok_or(MeasurementError::MissingPhysicalSpacing)?,
+        };
+        let column = match self.axis {
+            0 | 1 => in_plane.column,
+            _ => in_plane.row,
+        };
+        // Annotation kernels still take millimetres. The row/column choice above
+        // is named, so this pair cannot be assembled by swapping a `[f64; 2]`.
         let spacing = [
-            match self.axis {
-                0 => dy,
-                _ => slice_spacing.ok_or(MeasurementError::MissingPhysicalSpacing)?,
-            },
-            match self.axis {
-                0 | 1 => dx,
-                _ => dy,
-            },
+            crate::geometry::length_mm(row),
+            crate::geometry::length_mm(column),
         ];
         Annotation::validate_spacing(spacing)?;
         Ok(spacing)
     }
 }
+
+fn exclusion_suffix(excluded: usize) -> String {
+    if excluded == 0 {
+        String::new()
+    } else {
+        format!(" excluded {excluded}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::roi_source_plane;
+
+    #[test]
+    fn a_sorted_browse_index_reads_the_displayed_physical_plane() {
+        let browse_to_physical = [2, 0, 1];
+        assert_eq!(roi_source_plane(&browse_to_physical, 0, 0), 2);
+        assert_eq!(roi_source_plane(&browse_to_physical, 0, 1), 0);
+        assert_eq!(roi_source_plane(&browse_to_physical, 1, 0), 0);
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod padding;

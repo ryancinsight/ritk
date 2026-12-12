@@ -15,7 +15,7 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 default = []
-eframe-shell = ["dep:eframe", "dep:egui", "dep:rfd"]
+eframe-shell = ["dep:eframe", "dep:egui", "dep:egui-winit", "dep:rfd", "dep:wgpu", "dep:pollster"]
 
 [[bin]]
 name = "asterslice"
@@ -25,7 +25,16 @@ path = "src/main.rs"
 name = "dicom_workflow"
 required-features = ["eframe-shell"]
 
+[[example]]
+name = "atlas_overlay"
+required-features = ["eframe-shell"]
+
+[[bench]]
+name = "atlas_resample"
+harness = false
+
 [dependencies]
+ritk-statistics = { workspace = true }
 aequitas.workspace = true
 iris = { workspace = true, features = ["serde"] }
 coeus-core = { workspace = true }
@@ -36,7 +45,9 @@ ritk-core = { workspace = true }
 ritk-annotation = { workspace = true }
 ritk-image = { path = "../ritk-image", version = "0.6.0" }
 ritk-spatial = { workspace = true }
+leto = { workspace = true }
 ritk-filter = { workspace = true }
+ritk-registration = { workspace = true }
 ritk-segmentation = { workspace = true }
 ritk-io = { workspace = true }
 ritk-vtk = { workspace = true }
@@ -51,6 +62,7 @@ egui = { workspace = true, optional = true }
 rfd = { workspace = true, optional = true }
 image = { workspace = true }
 gaia = { workspace = true }
+gaia-cartesian.workspace = true
 walkdir = { workspace = true }
 eunomia = { workspace = true }
 moirai = { workspace = true }
@@ -60,12 +72,16 @@ metis-ui-lang = { workspace = true }
 metis-web = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-wgpu = { workspace = true }
-pollster = { workspace = true }
+ritk-nifti.workspace = true
+ritk-codecs.workspace = true
+num-traits.workspace = true
+wgpu = { workspace = true, optional = true }
+pollster = { workspace = true, optional = true }
+egui-winit = { workspace = true, optional = true }
 
 # Select the native Metal backend for Apple viewer builds.
 [target.'cfg(target_vendor = "apple")'.dependencies]
-wgpu = { workspace = true, features = ["metal"] }
+wgpu = { workspace = true, optional = true, features = ["metal"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = { workspace = true }
@@ -79,9 +95,11 @@ moirai-pal = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = ["Win32_System_Console"] }
+wgpu = { workspace = true, optional = true, features = ["dx12"] }
 ritk-registration.workspace = true
 
 [dev-dependencies]
+criterion = { workspace = true }
 ritk-dicom.workspace = true
 ritk-registration.workspace = true
 tempfile = { workspace = true }

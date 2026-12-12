@@ -148,12 +148,15 @@ pub struct VerifyOptions {
     /// (e.g. `["Doe^John", "PAT001"]`), scanned for in every data set, nested
     /// sequence items included.
     ///
-    /// In free text (AE, CS, LO, LT, PN, SH, ST, UC, UT, and UN bytes read as
-    /// text) a value is leaked when it occurs with no letter or digit directly
-    /// before or after it: a patient ID of `7` is found in `ward 7` and not in
-    /// `17`, and `PAT001` is not found in `PAT001A`. In UI, DA, DT and UR
-    /// elements a value is leaked when it equals one of the element's values.
-    /// Numeric and binary elements are not read. Empty entries are ignored.
+    /// In free text (AE, CS, LO, LT, PN, SH, ST, UC, UT) and in byte
+    /// payloads (OB, OW, OF, UN, read as lossy UTF-8 text) a value is
+    /// leaked when it occurs with no letter or digit directly before or
+    /// after it: a patient ID of `7` is found in `ward 7` and not in `17`,
+    /// and `PAT001` is not found in `PAT001A`. In UI, DA, DT and UR
+    /// elements a value is leaked when it equals one of the element's
+    /// values. Numeric elements are not read, and neither are the pixel
+    /// data elements (7FE0,0008)–(7FE0,0010), whose bytes are the image
+    /// itself. Empty entries are ignored.
     pub prohibited_values: Vec<String>,
 }
 

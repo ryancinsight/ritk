@@ -130,6 +130,7 @@ pub(super) fn extract_dicom_metadata(
         gantry_tilt: None,
         patient_position: None,
         part10_bytes: None,
+        stored_padding: None,
         exact_pixels: None,
     };
 
@@ -212,6 +213,13 @@ pub(super) fn extract_dicom_metadata(
     let grayscale = obj
         .get(ritk_dicom::tags::SAMPLES_PER_PIXEL)
         .is_some_and(|e| e.to_num::<u16>().ok() == Some(1));
+    if grayscale && scalar_encoding == ritk_dicom::ScalarEncoding::Integer {
+        slice_meta.stored_padding = ritk_dicom::pixel::StoredPaddingRange::from_dataset(
+            obj,
+            slice_meta.pixel_representation,
+            slice_meta.bits_stored,
+        )?;
+    }
     if grayscale && syntax.is_jpeg2000_family() {
         slice_meta.exact_pixels = ritk_dicom::NativeScalarPixels::from_wide_jpeg2000(
             obj,

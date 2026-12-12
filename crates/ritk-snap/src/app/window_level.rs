@@ -1,7 +1,22 @@
 //! Shared window/level state transitions for every RITK presentation host.
 
 use super::SnapApp;
+use crate::render::FileWindow;
 use crate::ui::window_presets::WindowPreset;
+
+/// Who last chose the active window.
+///
+/// [`WindowSource::FileFollow`] re-reads the displayed acquired plane's file
+/// window on every axis-0 slice change. A manual adjustment switches to
+/// [`WindowSource::User`] and holds that window until the file window is restored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum WindowSource {
+    /// Follow the file window of the acquired plane on screen.
+    #[default]
+    FileFollow,
+    /// Keep the window the user chose.
+    User,
+}
 
 /// Failure to save or apply a numbered custom window/level preset.
 ///
@@ -28,11 +43,82 @@ pub(crate) enum CustomPresetError {
 }
 
 impl SnapApp {
-    /// Applies a validated clinical window preset and advances the pixel revision.
-    pub(crate) fn apply_preset(&mut self, preset: WindowPreset) {
-        self.viewer_state.window_center = Some(preset.center as f32);
-        self.viewer_state.window_width = Some(preset.width as f32);
+    /// Record a window the user chose. Later slice changes leave it in place.
+    pub(crate) fn assign_user_window(&mut self, window: FileWindow) -> bool {
+        self.window_source = WindowSource::User;
+        self.write_window(window)
+    }
+
+    /// Apply the current acquired plane's file window while the user has not
+    /// chosen one. A plane with no qualified file window leaves the window as it is.
+    pub(crate) fn apply_followed_file_window(&mut self) {
+        if self.window_source != WindowSource::FileFollow {
+            return;
+        }
+        let Some(volume) = self.loaded.as_ref() else {
+            return;
+        };
+        let plane =
+            crate::volume::physical_plane(&self.image_browse, 0, self.viewer_state.slice_index);
+        let Some(window) = crate::render::grayscale::file_window_for_plane(volume, 0, plane) else {
+            return;
+        };
+        let _ = self.write_window(window);
+    }
+
+    fn write_window(&mut self, window: FileWindow) -> bool {
+        if self.viewer_state.window == Some(window) {
+            return false;
+        }
+        self.viewer_state.window = Some(window);
         self.bump_visual_revision();
+        true
+    }
+
+    /// Restore the active acquired image's file window and resume following it.
+    ///
+    /// Leave the window and its source alone when no source instance owns the
+    /// currently displayed plane.
+    #[cfg(any(windows, target_arch = "wasm32", feature = "eframe-shell", test))]
+    pub(crate) fn reset_file_window(&mut self) -> bool {
+        let (index, _) = self.axis_slice_info(self.axis);
+        let index = crate::volume::physical_plane(&self.image_browse, self.axis, index);
+        let requested = self.loaded.as_ref().and_then(|volume| {
+            crate::render::grayscale::file_window_for_plane(volume, self.axis, index)
+        });
+        let Some(window) = requested else {
+            return false;
+        };
+        self.window_source = WindowSource::FileFollow;
+        let _ = self.write_window(window);
+        true
+    }
+
+    /// Applies a validated clinical window preset and advances the pixel revision.
+    ///
+    /// PET presets are SUVbw windows. The renderer windows stored values, so
+    /// for a classic PET whose pixels are activity concentration (Units BQML)
+    /// the preset is converted into stored units through the series' SUV
+    /// calibration first (#1255).
+    pub(crate) fn apply_preset(&mut self, preset: WindowPreset) -> bool {
+        let preset = self.preset_in_stored_units(preset);
+        FileWindow::try_display(
+            <f32 as eunomia::FloatElement>::from_f64(preset.center),
+            <f32 as eunomia::FloatElement>::from_f64(preset.width),
+        )
+        .is_some_and(|window| self.assign_user_window(window))
+    }
+
+    /// Map a modality preset into the stored units of the loaded volume.
+    fn preset_in_stored_units(&self, preset: WindowPreset) -> WindowPreset {
+        if !WindowPreset::pt_presets().contains(&preset) {
+            return preset;
+        }
+        self.loaded
+            .as_ref()
+            .and_then(crate::dicom::pet::ClassicPetDisplay::for_volume)
+            .and_then(crate::dicom::pet::ClassicPetDisplay::stored_per_suv)
+            .map_or(preset, |factor| preset.scaled_to_stored_units(factor))
     }
 
     /// Applies one saved custom window preset and reports whether pixels changed.
@@ -43,15 +129,8 @@ impl SnapApp {
             .get(index)
             .copied()
             .ok_or(CustomPresetError::IndexOutOfRange { index })?;
-        let (center, width) = slot.ok_or(CustomPresetError::SlotEmpty { index })?;
-        let current = self.browser_window_level_values();
-        if current == (center, width) {
-            return Ok(false);
-        }
-        self.viewer_state.window_center = Some(center);
-        self.viewer_state.window_width = Some(width);
-        self.bump_visual_revision();
-        Ok(true)
+        let window = slot.ok_or(CustomPresetError::SlotEmpty { index })?;
+        Ok(self.assign_user_window(window))
     }
 
     /// Saves the current window into one custom slot and returns that slot.
@@ -62,7 +141,7 @@ impl SnapApp {
         &mut self,
         index: Option<usize>,
     ) -> Result<usize, CustomPresetError> {
-        let values = self.browser_window_level_values();
+        let values = self.viewer_state.file_window();
         let slot = match index {
             Some(index) => {
                 *self
@@ -88,7 +167,7 @@ impl SnapApp {
     /// Returns the custom slot matching the current window, if any.
     #[cfg(any(windows, target_arch = "wasm32"))]
     pub(crate) fn custom_preset_index(&self) -> Option<usize> {
-        let current = self.browser_window_level_values();
+        let current = self.viewer_state.file_window();
         self.custom_presets
             .iter()
             .position(|slot| *slot == Some(current))

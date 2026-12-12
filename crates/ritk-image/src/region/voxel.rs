@@ -18,9 +18,11 @@ use super::rows::RegionRows;
 /// # Axis order
 ///
 /// `shape` and `strides` are row-major, matching the backing tensor: index `0`
-/// is the outermost (slowest) axis. Physical metadata (`origin`, `spacing`,
-/// `direction`) is axis-major — innermost-first — matching [`ritk_spatial`].
-/// Shape axis `d` therefore corresponds to spatial axis `D - 1 - d`.
+/// is the outermost (slowest) axis. Physical metadata (`spacing` and the
+/// columns of `direction`) is axis-major in the same order, so shape axis `d`
+/// is spatial axis `d` — the convention of
+/// [`crate::Image::continuous_index_to_physical_point`]. Only the column order
+/// of the batch `*_native_on` index tensors is innermost-first.
 #[derive(Debug)]
 pub struct VoxelRegion<'a, T, const D: usize> {
     /// The parent's whole contiguous host buffer. Indexed via `offset`+strides;
@@ -145,7 +147,9 @@ impl<'a, T, const D: usize> VoxelRegion<'a, T, D> {
             }
             shape[axis] = end - start;
             offset += start * self.strides[axis];
-            start_spatial[D - 1 - axis] = start as f64;
+            // Spacing and direction columns are axis-major like `shape`, so the
+            // start index shifts the origin in the same axis order (#1175).
+            start_spatial[axis] = start as f64;
         }
 
         Ok(Self {

@@ -64,16 +64,48 @@ where
         );
     }
 
+    let (starts, cosines) = minc_axes(origin, direction);
     write_minc2_hdf5(
         path.as_ref(),
         &f32_values,
         shape,
-        [origin[0], origin[1], origin[2]],
+        starts,
         [spacing[0], spacing[1], spacing[2]],
-        direction,
+        &cosines,
     )?;
 
     Ok(())
+}
+
+/// Per-axis MINC `start` values and world (RAS) direction cosines for an
+/// LPS origin and direction: the inverse of
+/// [`crate::spatial::build_spatial_metadata`].
+///
+/// `dir_cosines_a = flip * direction[:, a]` and, because MINC's `start` is
+/// the coordinate along the axis's own cosine, `start_a = dir_cosines_a .
+/// (flip * origin)` for the orthonormal directions the writer accepts.
+fn minc_axes(
+    origin: &ritk_spatial::Point<3>,
+    direction: &ritk_spatial::Direction<3>,
+) -> ([f64; 3], ritk_spatial::Direction<3>) {
+    use crate::spatial::flip_ras_lps;
+    let origin_ras = flip_ras_lps([origin[0], origin[1], origin[2]]);
+    let columns: [[f64; 3]; 3] = std::array::from_fn(|axis| {
+        flip_ras_lps([
+            direction[(0, axis)],
+            direction[(1, axis)],
+            direction[(2, axis)],
+        ])
+    });
+    let starts = columns.map(|cosine| {
+        cosine
+            .iter()
+            .zip(origin_ras)
+            .map(|(c, o)| c * o)
+            .sum::<f64>()
+    });
+    let cosines = ritk_spatial::Direction::from_columns(columns.map(ritk_spatial::Vector::new));
+    (starts, cosines)
 }
 
 fn validate_geometry(

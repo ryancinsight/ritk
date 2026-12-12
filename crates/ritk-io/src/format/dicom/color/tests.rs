@@ -38,6 +38,29 @@ fn write_rgb_slice_with_dimensions(
     samples: &[u8],
     planar_configuration: Option<u16>,
 ) {
+    let mut obj = rgb_slice_dataset(
+        sop_instance_uid,
+        instance_number,
+        z_mm,
+        dimensions,
+        planar_configuration,
+    );
+    obj.put(DataElement::new(
+        DicomTag::new(0x7FE0, 0x0010),
+        VR::OB,
+        PrimitiveValue::from(samples.to_vec()),
+    ));
+    write_part10(obj, path, sop_instance_uid, "1.2.840.10008.1.2.1");
+}
+
+/// An 8-bit RGB secondary-capture slice without Pixel Data or file meta.
+pub(super) fn rgb_slice_dataset(
+    sop_instance_uid: &str,
+    instance_number: u16,
+    z_mm: f64,
+    dimensions: [u16; 2],
+    planar_configuration: Option<u16>,
+) -> Dataset {
     let [rows, cols] = dimensions;
     let mut obj = Dataset::new();
     obj.put(DataElement::new(
@@ -132,17 +155,21 @@ fn write_rgb_slice_with_dimensions(
         VR::US,
         PrimitiveValue::from(0_u16),
     ));
-    obj.put(DataElement::new(
-        DicomTag::new(0x7FE0, 0x0010),
-        VR::OB,
-        PrimitiveValue::from(samples.to_vec()),
-    ));
+    obj
+}
 
+/// Write `obj` as a Part-10 secondary-capture file in `transfer_syntax`.
+pub(super) fn write_part10(
+    obj: Dataset,
+    path: &Path,
+    sop_instance_uid: &str,
+    transfer_syntax: &str,
+) {
     obj.with_meta(
         FileMetaBuilder::new()
             .media_storage_sop_class_uid("1.2.840.10008.5.1.4.1.1.7")
             .media_storage_sop_instance_uid(sop_instance_uid)
-            .transfer_syntax("1.2.840.10008.1.2.1"),
+            .transfer_syntax(transfer_syntax),
     )
     .expect("file meta must be valid")
     .write_to_file(path)
@@ -266,25 +293,6 @@ fn native_color_series_rejects_scalar_samples() {
 }
 
 #[test]
-fn native_color_series_rejects_planar_rgb_samples() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    write_rgb_slice(
-        &dir.path().join("planar.dcm"),
-        "2.25.3151",
-        1,
-        0.0,
-        &[255, 0, 0, 0, 255, 0],
-        Some(1),
-    );
-    let err = load_color_volume_flat_from_path(dir.path()).unwrap_err();
-    let msg = format!("{err:#}");
-    assert!(
-        msg.contains("PlanarConfiguration=0") && msg.contains("declares 1"),
-        "expected planar RGB rejection, got {msg}"
-    );
-}
-
-#[test]
 fn native_color_series_rejects_hostile_dimensions_before_volume_allocation() {
     let declared_side = u16::MAX;
     let declared_frame_bytes = usize::from(declared_side)
@@ -368,6 +376,7 @@ fn native_color_from_series_preserves_values_and_metadata() {
         gantry_tilt: None,
         patient_position: None,
         part10_bytes: Some(bytes),
+        stored_padding: None,
         exact_pixels: None,
     };
 
@@ -409,6 +418,7 @@ fn native_color_from_series_preserves_values_and_metadata() {
         preservation: Default::default(),
         patient_weight_kg: None,
         enhanced_pet_suv: None,
+        slice_sources: None,
         enhanced_pet_selection: None,
         classic_pet_calibration: None,
         pet_pixels_in_bq_per_ml: false,

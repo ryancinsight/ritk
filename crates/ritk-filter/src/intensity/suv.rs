@@ -7,13 +7,30 @@
 //!
 //! `SUVbw = (ActivityConcentration_BqML) * (PatientWeight_kg * 1000.0) / InjectedDose_Bq`
 //!
-//! This assumes the image `ActivityConcentration` and the `InjectedDose` are
-//! calibrated to the same reference time (e.g. `DecayCorrection = START` or `ADMIN`).
+//! `InjectedDose_Bq` must be the activity at the time to which the image
+//! pixels are decay-corrected (DICOM PS3.3 C.8.9.1.1.5, QIBA FDG-PET profile):
+//!
+//! - `DecayCorrection (0054,1102) = ADMIN`: pixels are corrected to the
+//!   administration time, so the recorded Radionuclide Total Dose (0018,1074)
+//!   is used as is ([`SuvBodyWeightImageFilter::new`]).
+//! - `DecayCorrection = START`: pixels are corrected to the acquisition
+//!   start, so the recorded dose, measured at Radiopharmaceutical Start
+//!   Time (0018,1072/1078), must first be decayed over the interval Δt from
+//!   injection to that reference:
+//!   `A_ref = A_admin · 2^(−Δt / T½)`
+//!   ([`SuvBodyWeightImageFilter::with_decay_correction`]).
+//! - `DecayCorrection = NONE`: each frame needs its own reference time; decay
+//!   the dose to that frame's reference with the same formula.
+//!
+//! Using the raw dose on a `START` image under-reports SUV by
+//! `1 − 2^(−Δt/T½)` (about 31 % for F-18 one hour after injection).
 //!
 //! ## Invariants
 //!
 //! - Spatial metadata (shape, origin, spacing, direction) is preserved exactly.
 //! - Transforms voxels from Bq/mL to unitless SUV.
+//! - `apply`/`apply_native` reject a non-positive or non-finite weight or dose
+//!   instead of returning an all-zero image.
 
 use crate::native_support::map_flat_image;
 use coeus_core::ComputeBackend;
@@ -34,7 +51,11 @@ use ritk_tensor_ops::{extract_vec_infallible, rebuild};
 pub struct SuvBodyWeightImageFilter {
     /// Patient weight in kg (DICOM 0010,1030).
     pub patient_weight_kg: f64,
-    /// Radionuclide total dose in Bq (DICOM 0018,1074).
+    /// Injected activity in Bq at the image's decay-correction reference time.
+    ///
+    /// For `DecayCorrection = ADMIN` this is Radionuclide Total Dose
+    /// (0018,1074). For `START` or `NONE`, build the filter with
+    /// [`Self::with_decay_correction`] so the dose is decayed to the reference.
     pub total_dose_bq: f64,
 }
 
@@ -51,6 +72,42 @@ impl SuvBodyWeightImageFilter {
         }
     }
 
+    /// Create an SUVbw filter whose dose is decayed from the administration
+    /// time to the image's decay-correction reference time.
+    ///
+    /// `A_ref = administered_dose_bq · 2^(−elapsed_s / half_life_s)`
+    /// (DICOM PS3.3 C.8.9.1.1.5; QIBA). Use this for
+    /// `DecayCorrection = START` (reference = acquisition/series start) or
+    /// per frame for `NONE`.
+    ///
+    /// # Arguments
+    /// * `patient_weight_kg` - Patient weight in kilograms (0010,1030).
+    /// * `administered_dose_bq` - Radionuclide Total Dose (0018,1074) in Bq,
+    ///   measured at Radiopharmaceutical Start Time.
+    /// * `half_life_s` - Radionuclide Half Life (0018,1075) in seconds.
+    /// * `elapsed_s` - Seconds from Radiopharmaceutical Start Time to the
+    ///   image's decay-correction reference time.
+    ///
+    /// # Errors
+    /// Returns an error when the weight, dose or half-life is not finite and
+    /// positive, or `elapsed_s` is not finite and non-negative.
+    pub fn with_decay_correction(
+        patient_weight_kg: f64,
+        administered_dose_bq: f64,
+        half_life_s: f64,
+        elapsed_s: f64,
+    ) -> anyhow::Result<Self> {
+        validate_positive("patient weight (kg)", patient_weight_kg)?;
+        validate_positive("administered dose (Bq)", administered_dose_bq)?;
+        validate_positive("radionuclide half-life (s)", half_life_s)?;
+        if !elapsed_s.is_finite() || elapsed_s < 0.0 {
+            anyhow::bail!("SUV decay interval must be finite and non-negative, got {elapsed_s} s");
+        }
+        let decayed = administered_dose_bq * (-elapsed_s / half_life_s).exp2();
+        validate_positive("decayed dose (Bq)", decayed)?;
+        Ok(Self::new(patient_weight_kg, decayed))
+    }
+
     /// Calculate the multiplicative factor to convert Bq/mL to SUVbw.
     #[inline]
     pub fn suv_factor(&self) -> f64 {
@@ -65,7 +122,11 @@ impl SuvBodyWeightImageFilter {
     ///
     /// Returns a new `Image` with identical spatial metadata and
     /// voxel values transformed to SUVbw.
+    ///
+    /// # Errors
+    /// Returns an error when the weight or dose is not finite and positive.
     pub fn apply<B: Backend>(&self, image: &Image<f32, B, 3>) -> anyhow::Result<Image<f32, B, 3>> {
+        self.validate()?;
         let (vals_vec, dims) = extract_vec_infallible(image);
         let vals = &vals_vec;
 
@@ -77,6 +138,9 @@ impl SuvBodyWeightImageFilter {
     }
 
     /// Apply the SUVbw conversion to a Coeus-native image.
+    ///
+    /// # Errors
+    /// Returns an error when the weight or dose is not finite and positive.
     pub fn apply_native<B>(
         &self,
         image: &Image<f32, B, 3>,
@@ -85,6 +149,7 @@ impl SuvBodyWeightImageFilter {
     where
         B: ComputeBackend,
     {
+        self.validate()?;
         let factor = self.suv_factor();
         map_flat_image(image, backend, move |values, _| {
             values
@@ -92,6 +157,19 @@ impl SuvBodyWeightImageFilter {
                 .map(|&value| (f64::from(value) * factor) as f32)
                 .collect()
         })
+    }
+
+    fn validate(&self) -> anyhow::Result<()> {
+        validate_positive("patient weight (kg)", self.patient_weight_kg)?;
+        validate_positive("injected dose (Bq)", self.total_dose_bq)
+    }
+}
+
+fn validate_positive(name: &str, value: f64) -> anyhow::Result<()> {
+    if value.is_finite() && value > 0.0 {
+        Ok(())
+    } else {
+        anyhow::bail!("SUV {name} must be finite and positive, got {value}")
     }
 }
 
@@ -154,6 +232,60 @@ mod tests {
     fn test_suv_zero_dose_safety() {
         let filter = SuvBodyWeightImageFilter::new(75.0, 0.0);
         assert_eq!(filter.suv_factor(), 0.0);
+    }
+
+    /// QIBA reference: F-18 (T½ = 6586.2 s), 350 MBq, 75 kg, 10 kBq/mL,
+    /// `DecayCorrection = START` 60 min after injection gives SUV 3.130.
+    #[test]
+    fn decay_corrected_suv_matches_qiba_reference_for_start_images() {
+        let filter =
+            SuvBodyWeightImageFilter::with_decay_correction(75.0, 350e6, 6586.2, 3600.0).unwrap();
+        let suv = 10_000.0 * filter.suv_factor();
+        let expected = 10_000.0 * 75_000.0 / (350e6 * (-3600.0_f64 / 6586.2).exp2());
+        assert!((suv - expected).abs() < 1e-9, "suv {suv} != {expected}");
+        assert!((suv - 3.130).abs() < 5e-4, "suv {suv} != QIBA 3.130");
+
+        let out = filter
+            .apply(&make_image(vec![10_000.0], [1, 1, 1]))
+            .unwrap();
+        assert!((f64::from(voxels(&out)[0]) - 3.130).abs() < 5e-4);
+    }
+
+    #[test]
+    fn zero_elapsed_decay_matches_admin_reference() {
+        let decayed =
+            SuvBodyWeightImageFilter::with_decay_correction(75.0, 350e6, 6586.2, 0.0).unwrap();
+        assert_eq!(decayed.total_dose_bq, 350e6);
+    }
+
+    #[test]
+    fn decay_correction_rejects_invalid_inputs() {
+        for (weight, dose, half_life, elapsed) in [
+            (0.0, 350e6, 6586.2, 0.0),
+            (75.0, 0.0, 6586.2, 0.0),
+            (75.0, 350e6, 0.0, 0.0),
+            (75.0, 350e6, 6586.2, -1.0),
+            (75.0, 350e6, 6586.2, f64::NAN),
+        ] {
+            assert!(SuvBodyWeightImageFilter::with_decay_correction(
+                weight, dose, half_life, elapsed
+            )
+            .is_err());
+        }
+    }
+
+    #[test]
+    fn apply_rejects_non_positive_dose_instead_of_zeroing() {
+        let img = make_image(vec![10_000.0], [1, 1, 1]);
+        assert!(SuvBodyWeightImageFilter::new(75.0, 0.0)
+            .apply(&img)
+            .is_err());
+        assert!(SuvBodyWeightImageFilter::new(75.0, -1.0)
+            .apply_native(&img, &SequentialBackend)
+            .is_err());
+        assert!(SuvBodyWeightImageFilter::new(f64::NAN, 350e6)
+            .apply(&img)
+            .is_err());
     }
 
     #[test]

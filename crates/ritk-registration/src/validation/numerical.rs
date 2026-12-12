@@ -5,6 +5,11 @@ use crate::error::{RegistrationError, Result};
 use coeus_core::CpuAddressableStorage;
 use ritk_image::tensor::{Backend, Tensor};
 
+/// Validate a tensor's values against `config`.
+///
+/// With [`NumericalCheck::Enabled`], any NaN or ±Inf element is rejected,
+/// whatever the value bounds are; then each configured bound (`min_value`,
+/// `max_value`) is applied on its own.
 pub fn validate_tensor<B: Backend>(tensor: &Tensor<f32, B>, config: &ValidationConfig) -> Result<()>
 where
     B::DeviceBuffer<f32>: CpuAddressableStorage<f32>,
@@ -13,17 +18,36 @@ where
         return Ok(());
     }
 
-    if let (Some(min), Some(max)) = (config.min_value, config.max_value) {
-        let values = tensor.as_slice();
-        let min_val_f64 = values.iter().copied().fold(f32::INFINITY, f32::min) as f64;
-        let max_val_f64 = values.iter().copied().fold(f32::NEG_INFINITY, f32::max) as f64;
+    let values = tensor.as_slice();
+    // `f32::min`/`f32::max` return the non-NaN operand, so a min/max fold
+    // silently drops NaN; test finiteness explicitly first (#1209).
+    if let Some((index, value)) = values
+        .iter()
+        .copied()
+        .enumerate()
+        .find(|(_, v)| !v.is_finite())
+    {
+        return Err(RegistrationError::numerical_instability(format!(
+            "Tensor contains a non-finite value {value} at flat index {index}"
+        )));
+    }
 
-        if min_val_f64 < min as f64 || max_val_f64 > max as f64 {
-            return Err(RegistrationError::numerical_instability(format!(
-                "Tensor values out of bounds: [{:.6}, {:.6}] vs expected [{}, {}]",
-                min_val_f64, max_val_f64, min, max
-            )));
-        }
+    if config.min_value.is_none() && config.max_value.is_none() {
+        return Ok(());
+    }
+    let min_val = values.iter().copied().fold(f32::INFINITY, f32::min);
+    let max_val = values.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let below = config.min_value.is_some_and(|min| min_val < min);
+    let above = config.max_value.is_some_and(|max| max_val > max);
+    if below || above {
+        let bound = |b: Option<f32>| b.map_or_else(|| "unbounded".to_owned(), |b| b.to_string());
+        return Err(RegistrationError::numerical_instability(format!(
+            "Tensor values out of bounds: [{:.6}, {:.6}] vs expected [{}, {}]",
+            min_val,
+            max_val,
+            bound(config.min_value),
+            bound(config.max_value)
+        )));
     }
 
     Ok(())

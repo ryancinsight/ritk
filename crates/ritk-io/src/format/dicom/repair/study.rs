@@ -1,13 +1,16 @@
 //! Study-level repair: a corrected copy of every instance under a folder tree.
 
-use super::{repair_values, RepairError, RepairSummary};
+use super::{
+    repair_values_with_locations, RepairError, RepairLocation, RepairSummary,
+    UnresolvedRepairCounts,
+};
 use crate::format::dicom::anonymize::file_meta::align_media_storage_uid;
 use crate::format::dicom::export_source::{read_source, remove_written, Source};
 use crate::format::dicom::export_tree::{io_error, ExportTree, ExportTreeError};
 use crate::format::dicom::identity::uid_is_valid;
 use ritk_dicom::dataset::DicomFile;
 use ritk_dicom::dataset::DicomTag;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const SOP_CLASS_UID: DicomTag = DicomTag::new(0x0008, 0x0016);
 
@@ -21,6 +24,10 @@ pub struct StudyRepairReport {
     pub instances_repaired: usize,
     /// Date, time and UID values rewritten across all instances.
     pub values: RepairSummary,
+    /// Nonconformant DA/TM/UI values or representations retained for review.
+    pub unresolved: UnresolvedRepairCounts,
+    /// Written instances containing at least one unresolved value or element.
+    pub instances_with_unresolved_values: usize,
     /// Instances whose file meta group named another SOP class or SOP
     /// instance than the data set and was set to the data set's.
     pub file_meta_uids_aligned: usize,
@@ -120,7 +127,7 @@ fn align_media_storage_class(object: &mut DicomFile) -> bool {
 ///
 /// `input` is a study folder or a single instance; its layout is mirrored
 /// below `output`, which is created when missing, and the source is never
-/// modified. Each instance gets the value rewrites of [`repair_values`];
+/// modified. Each instance gets the value rewrites of [`repair_values_with_locations`];
 /// then its file meta Media Storage SOP Class UID and SOP Instance UID are set
 /// to the data set's SOPClassUID and SOPInstanceUID (PS3.10 Table 7.1-1), each
 /// only when the data set value is a single conformant UID. Files read and
@@ -140,6 +147,24 @@ fn align_media_storage_class(object: &mut DicomFile) -> bool {
 pub fn repair_dicom_study(
     input: impl AsRef<std::path::Path>,
     output: impl AsRef<std::path::Path>,
+) -> Result<StudyRepairReport, StudyRepairError> {
+    repair_dicom_study_with_locations(input, output, |_, _| {})
+}
+
+/// Write a repaired study and visit each retained unresolved metadata location.
+///
+/// The callback receives the mirrored path relative to the output folder
+/// and the borrowed tag/sequence address. It never receives original value
+/// text. Notifications are provisional until the export returns Ok: a later
+/// file may fail and trigger rollback. No locations are retained or logged
+/// by the library. Treat relative filenames as potentially identifying.
+///
+/// # Errors
+/// Returns the same errors and rollback behavior as [`repair_dicom_study`].
+pub fn repair_dicom_study_with_locations(
+    input: impl AsRef<Path>,
+    output: impl AsRef<Path>,
+    mut emit: impl FnMut(&Path, RepairLocation<'_>),
 ) -> Result<StudyRepairReport, StudyRepairError> {
     let tree = ExportTree::plan(input.as_ref(), output.as_ref(), None)?;
     let mut report = StudyRepairReport::default();
@@ -163,7 +188,13 @@ pub fn repair_dicom_study(
                 continue;
             }
         };
-        let values = match repair_values(&mut object) {
+        let relative = entry
+            .target
+            .strip_prefix(tree.destination())
+            .expect("planned target is below export destination");
+        let values = match repair_values_with_locations(&mut object, |location| {
+            emit(relative, location);
+        }) {
             Ok(values) => values,
             Err(source) => {
                 let path = entry.source.clone();
@@ -195,11 +226,17 @@ pub fn repair_dicom_study(
         if let Err(cause) = stored {
             return Err(failed(cause, &written));
         }
-        report.values.dates += values.dates;
-        report.values.times += values.times;
-        report.values.uids += values.uids;
+        report.values.dates += values.rewritten.dates;
+        report.values.times += values.rewritten.times;
+        report.values.uids += values.rewritten.uids;
+        report.unresolved.dates += values.unresolved.dates;
+        report.unresolved.times += values.unresolved.times;
+        report.unresolved.uids += values.unresolved.uids;
+        report.unresolved.nontext_elements += values.unresolved.nontext_elements;
+        report.instances_with_unresolved_values += usize::from(values.unresolved.has_unresolved());
         report.file_meta_uids_aligned += usize::from(aligned);
-        report.instances_repaired += usize::from(aligned || values != RepairSummary::default());
+        report.instances_repaired +=
+            usize::from(aligned || values.rewritten != RepairSummary::default());
     }
     if written.is_empty() {
         return Err(StudyRepairError::NoInstances(tree.source().to_path_buf()));

@@ -86,3 +86,21 @@ fn live_angle_60_degrees_equilateral_analytical() {
     let deg = live_angle_deg([1.0, 0.0], [0.0, 0.0], [0.5, 0.866_025_4]);
     assert!((deg - 60.0).abs() < 1e-3, "expected 60.0°, got {deg}");
 }
+
+/// Anisotropic spacing changes the physical angle (#1254).
+///
+/// Analytical: rays (0,10) and (10,10) px from the vertex, spacing
+/// [3.0, 0.7] mm: v1 = (0, 7), v3 = (30, 7); cos θ = 49 / (7·√949) →
+/// θ ≈ 76.87°, whereas the pixel-space angle is 45°.
+#[test]
+fn live_angle_with_anisotropic_spacing_matches_physical_angle() {
+    let pixel = live_angle_deg([0.0, 10.0], [0.0, 0.0], [10.0, 10.0]);
+    let physical = live_angle_deg_with_spacing([0.0, 10.0], [0.0, 0.0], [10.0, 10.0], [3.0, 0.7]);
+    let expected = (49.0_f32 / (7.0 * 949.0_f32.sqrt())).acos().to_degrees();
+    assert!((pixel - 45.0).abs() < 1e-4, "pixel angle {pixel}");
+    assert!(
+        (physical - expected).abs() < 1e-3,
+        "got {physical}, expected {expected}"
+    );
+    assert!((physical - 76.9).abs() < 0.05);
+}

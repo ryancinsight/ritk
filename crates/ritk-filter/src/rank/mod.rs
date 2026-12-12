@@ -8,15 +8,19 @@
 //!
 //! ```text
 //! (R_B f)(x) = sort({ f(x + b) : b ∈ B })[ k ]
-//! k = clamp(floor(p / 100 · (|B| - 1)), 0, |B| - 1)
+//! k = min(floor(|B| · p / 100), |B| - 1)
 //! ```
+//!
+//! This is the rank rule of `scipy.ndimage.percentile_filter`
+//! (`_rank_filter`: `rank = int(filter_size * percentile / 100)`, with
+//! `filter_size - 1` for `p = 100`).
 //!
 //! # Special Cases
 //!
 //! - `PercentileFilter::new(0.0, r)` is the **erosion** (minimum).
 //! - `PercentileFilter::new(50.0, r)` is the **median** for odd `|B|`, or the
-//!   lower median for even `|B|` (consistent with `MedianFilter` and
-//!   `scipy.ndimage.percentile_filter`).
+//!   upper median (index `|B| / 2`) for even `|B|`, consistent with
+//!   `MedianFilter` and `scipy.ndimage.percentile_filter`.
 //! - `PercentileFilter::new(100.0, r)` is the **dilation** (maximum).
 //! - `RankFilter::new(0, r)` is the **erosion** (minimum).
 //! - `RankFilter::new(|B| - 1, r)` is the **dilation** (maximum).

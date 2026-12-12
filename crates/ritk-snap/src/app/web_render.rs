@@ -21,6 +21,7 @@ impl SnapApp {
             1 => self.coronal_slice,
             _ => self.sagittal_slice,
         };
+        let slice_index = crate::volume::physical_plane(&self.image_browse, self.axis, slice_index);
         frame.render_slice_into(
             volume,
             self.axis,
@@ -46,7 +47,9 @@ impl SnapApp {
                 "browser orthogonal presentation requires three frames"
             ));
         }
-        let indices = [0_usize, 1, 2].map(|axis| self.axis_slice_info(axis).0);
+        let indices = [0_usize, 1, 2].map(|axis| {
+            crate::volume::physical_plane(&self.image_browse, axis, self.axis_slice_info(axis).0)
+        });
         for (axis, frame) in frames.iter_mut().enumerate() {
             frame.render_slice_into(
                 volume,
@@ -100,6 +103,13 @@ impl SnapApp {
             .ok_or_else(|| anyhow::anyhow!("browser projection byte count overflows usize"))?;
         scratch.rgba.resize(byte_len, 0);
         for (index, &value) in projection_pixels.iter().enumerate() {
+            if !value.is_finite() {
+                let offset = index.checked_mul(4).ok_or_else(|| {
+                    anyhow::anyhow!("browser projection pixel offset overflows usize")
+                })?;
+                scratch.rgba[offset..offset + 4].copy_from_slice(&[0, 0, 0, 255]);
+                continue;
+            }
             let rgba = map_scalar_value(
                 value,
                 presentation,
@@ -123,15 +133,6 @@ impl SnapApp {
     }
 
     pub(super) fn browser_window_level(&self) -> crate::render::WindowLevel {
-        let window_center = self
-            .viewer_state
-            .window_center
-            .unwrap_or(crate::viewer::DEFAULT_WINDOW_CENTER);
-        let window_width = self
-            .viewer_state
-            .window_width
-            .unwrap_or(crate::viewer::DEFAULT_WINDOW_WIDTH)
-            .max(1.0);
-        crate::render::WindowLevel::new(f64::from(window_center), f64::from(window_width))
+        self.viewer_state.window_level()
     }
 }

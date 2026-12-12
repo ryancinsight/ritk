@@ -156,6 +156,10 @@ pub(crate) fn ssim_from_slices(
 /// Compute the Peak Signal-to-Noise Ratio (PSNR) between two images.
 ///
 /// Returns `f32::INFINITY` when the images are identical.
+///
+/// # Panics
+/// Panics when the two images have different element counts (as [`ssim`]
+/// does); `native::psnr` reports the mismatch as an error instead.
 pub fn psnr<B: Backend, const D: usize>(
     image: &Image<f32, B, D>,
     reference: &Image<f32, B, D>,
@@ -166,6 +170,9 @@ where
 {
     let (img, _) = extract_vec_infallible(image);
     let (ref_, _) = extract_vec_infallible(reference);
+    // The shared core zips the slices; a length mismatch would silently
+    // truncate the error sum while still dividing by `image.len()` (#1185).
+    assert_eq!(img.len(), ref_.len(), "psnr requires equal element counts");
     psnr_from_slices(&img, &ref_, max_val)
 }
 

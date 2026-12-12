@@ -176,58 +176,8 @@ impl<const D: usize> Direction<D> {
     /// unchanged; the finite checks prevent an overflow from being returned
     /// as a plausible-looking inverse.
     pub fn try_inverse(&self) -> Option<Self> {
-        if self.iter().any(|value| !value.is_finite()) {
-            return None;
-        }
-
-        let mut matrix = self.0.into_rows();
-        let mut inverse = FixedMatrix::<f64, D, D>::identity().into_rows();
-
-        for column in 0..D {
-            let mut pivot_row = column;
-            let mut pivot_value = matrix[column][column].abs();
-            for (row, values) in matrix.iter().enumerate().take(D).skip(column + 1) {
-                let value = values[column].abs();
-                if value > pivot_value {
-                    pivot_value = value;
-                    pivot_row = row;
-                }
-            }
-
-            if !pivot_value.is_finite() || pivot_value < PIVOT_SINGULARITY_THRESHOLD {
-                return None;
-            }
-
-            if pivot_row != column {
-                matrix.swap(column, pivot_row);
-                inverse.swap(column, pivot_row);
-            }
-
-            let pivot = matrix[column][column];
-            for col in 0..D {
-                matrix[column][col] /= pivot;
-                inverse[column][col] /= pivot;
-                if !matrix[column][col].is_finite() || !inverse[column][col].is_finite() {
-                    return None;
-                }
-            }
-
-            for row in 0..D {
-                if row == column {
-                    continue;
-                }
-                let factor = matrix[row][column];
-                for col in 0..D {
-                    matrix[row][col] -= factor * matrix[column][col];
-                    inverse[row][col] -= factor * inverse[column][col];
-                    if !matrix[row][col].is_finite() || !inverse[row][col].is_finite() {
-                        return None;
-                    }
-                }
-            }
-        }
-
-        Some(Self(FixedMatrix::from_rows(inverse)))
+        gaia_cartesian::invert_direction(self.0.into_rows(), PIVOT_SINGULARITY_THRESHOLD)
+            .map(Self::from_rows)
     }
 
     /// Get the axis directions as a fixed-size array (zero-allocation).

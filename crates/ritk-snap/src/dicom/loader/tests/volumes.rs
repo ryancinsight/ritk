@@ -82,6 +82,52 @@ fn dicom_file_bytes_and_scanned_studies_preserve_values_and_geometry() {
     }
 }
 
+/// Panel assignments borrow the catalog. Both panels must remain usable after
+/// their source bytes have been inspected for export and the catalog dropped.
+#[test]
+fn repeated_catalog_loads_leave_encoded_instances_with_the_catalog() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    let study = fixtures::write_study(dir.path(), "CT", fixtures::SERIES_UID, &fixtures::SAMPLES)?;
+    let scalar = fixtures::write_multiframe(dir.path(), 2, None)?;
+    let rgb = fixtures::write_color_multiframe(dir.path())?;
+    for files in [study, vec![scalar], vec![rgb]] {
+        let named: Vec<_> = files
+            .iter()
+            .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
+            .collect();
+        let scan = ritk_io::scan_dicom_part10_catalog(&named)?
+            .pop()
+            .expect("one series");
+        let first = dicom_load::load_volume_from_borrowed_series(&scan)?;
+        let second = dicom_load::load_volume_from_borrowed_series(&scan)?;
+        assert_eq!(scan.metadata.slices.len(), named.len());
+        for slice in &scan.metadata.slices {
+            let (_, expected) = named
+                .iter()
+                .find(|(name, _)| slice.path == Path::new(name))
+                .expect("exported member");
+            assert_eq!(slice.part10_bytes.as_deref(), Some(*expected));
+        }
+        let owned = load_volume_from_scanned_series(scan)?;
+        for panel in [&first, &second] {
+            assert_eq!(panel.data, owned.data);
+            assert_eq!(panel.shape, owned.shape);
+            assert_eq!(panel.channels, owned.channels);
+            assert_eq!(panel.spacing, owned.spacing);
+            assert_eq!(panel.origin, owned.origin);
+            assert_eq!(panel.direction, owned.direction);
+            assert!(panel
+                .metadata
+                .as_ref()
+                .expect("DICOM metadata")
+                .slices
+                .iter()
+                .all(|slice| slice.part10_bytes.is_none()));
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn dicom_byte_loader_rejects_malformed_and_truncated_instances() {
     let dir = tempdir().expect("create malformed fixture directory");

@@ -12,19 +12,25 @@ pub mod parse_budget;
 use anyhow::Result;
 use std::path::Path;
 
-use crate::pixel::PixelLayout;
+use crate::pixel::{PixelLayout, StoredPaddingRange};
 use crate::syntax::TransferSyntaxKind;
+use ritk_codecs::pixel_layout::StoredPaddingMask;
 
 #[derive(Debug, Clone)]
 pub struct DecodeFrameRequest {
     pub frame_index: u32,
     pub transfer_syntax: TransferSyntaxKind,
     pub layout: PixelLayout,
+    /// Stored SS/US padding range classified before modality rescale.
+    /// `None` leaves every sample unmarked.
+    pub stored_padding: Option<StoredPaddingRange>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct DecodedFrame {
     pub pixels: Vec<f32>,
+    /// One bit per decoded sample. Empty storage means no sample is padding.
+    pub padding: StoredPaddingMask,
 }
 
 pub trait DicomParseBackend {
@@ -94,6 +100,11 @@ where
 }
 
 pub trait EncapsulatedFrameSource {
+    /// HighBit from the enclosing dataset, when the source has a DICOM header.
+    fn high_bit(&self) -> Result<Option<u16>> {
+        Ok(None)
+    }
+
     fn encapsulated_frame(&self, frame_index: u32) -> Result<std::borrow::Cow<'_, [u8]>>;
 }
 

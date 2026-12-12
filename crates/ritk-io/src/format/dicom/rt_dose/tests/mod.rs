@@ -1,7 +1,9 @@
 #![expect(clippy::unwrap_used, reason = "ratchet RITK-UNWRAP-1")]
 
 use super::*;
+mod frame_offsets;
 mod pixel_encoding;
+mod units_and_encoding;
 use arrayvec::ArrayString;
 use ritk_dicom::dataset::Dataset;
 use ritk_dicom::dataset::FileMetaBuilder;
@@ -85,6 +87,11 @@ fn build_rt_dose_obj(
     ));
     obj.put(DataElement::new(
         DicomTag::new(0x3004, 0x0002),
+        VR::CS,
+        PrimitiveValue::from("GY"),
+    ));
+    obj.put(DataElement::new(
+        DicomTag::new(0x3004, 0x000A),
         VR::CS,
         PrimitiveValue::from("PLAN"),
     ));

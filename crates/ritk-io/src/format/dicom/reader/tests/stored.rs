@@ -5,6 +5,8 @@ use super::super::stored::{read_dicom_series_stored, DicomStoredImportError};
 use super::super::DicomReadBudget;
 use super::support::*;
 
+mod high_bit;
+
 /// Writes one CT instance carrying explicit 16-bit pixel values.
 ///
 /// The fixture mirrors the scanner's required acquisition identity so the
