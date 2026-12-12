@@ -31,7 +31,7 @@ One cohort publishes every library crate that has unreleased changes. `ritk-spat
 
 - [minor] Add `symmetric_eigen::symmetric_eigen_3x3`, a closed-form symmetric 3×3 eigensolver, generic over the float type, that stays orthonormal on repeated eigenvalues; coherence-enhancing diffusion in ritk-filter now uses it ([#1465](https://github.com/ryancinsight/ritk/issues/1465)).
 
-## ritk-filter 0.6.2 (unreleased)
+## ritk-filter 0.7.0 (unreleased)
 
 ### Changed
 
