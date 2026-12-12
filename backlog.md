@@ -12,6 +12,8 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 
 - [patch] After the [Chrome MR replay](scripts/browser_window.py) of [per-image windows](https://github.com/ryancinsight/ritk/issues/1308), verify installed Windows controls and PET presets on both hosts. Track the opening plane’s [initial contrast](https://github.com/ryancinsight/ritk/issues/1283), [fractional display windows](https://github.com/ryancinsight/ritk/issues/1424) and [window controls](https://github.com/ryancinsight/ritk/issues/1233) for AsterSlice 0.4.0.
 
+- [patch] Verify [stored padding](https://github.com/ryancinsight/ritk/issues/1305) through the remaining encapsulated codecs. The session histogram and rectangle tool now use the decoded mask for classic CT.
+
 | Target | Backlog work and disposition |
 | --- | --- |
 | 0.4.x | [Encoded study qualification](backlog/RITK-SNAP-FORMAT-VIEWER-001.md), [JPEG Lossless CT verification](gap_audit.md#ritk-dicom-ljif-001) and [Windows launch #1157](https://github.com/ryancinsight/ritk/pull/1157). |

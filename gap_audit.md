@@ -8,6 +8,10 @@ Prefer authored intervals or useful CT presets with compatible units. Otherwise 
 
 On macOS, `cargo nextest run --locked -p ritk-snap --lib` passed 697 tests by default and 1,119 with Metal and `--features eframe-shell`. Each skipped three external datasets. Seven new tests cover sorted ranks either side of 200 and 400, 1,025 samples, rendered files, padding, signed and extreme data, constants and CT presets. Strict feature Clippy passed. Default tests and WASM checks retain existing warnings. Installed-host gestures remain unverified.
 
+## AsterSlice 0.4.0 stored padding [patch]
+
+The [#1305](https://github.com/ryancinsight/ritk/issues/1305) file replay on `64c9986bf` produced histogram bounds 0 to 119980 for a measured range of 0 to 40. Exclude the same stored mask in the limit and counting passes. The 4 × 4 CT study has seven samples at each endpoint, two excluded and a population mean and deviation of 20. The eight cases include signed and unsigned stored values, singleton and inclusive range padding, and fully padded equivalents. Check the remaining encapsulated decoders separately because a consumer cannot restore a missing mask.
+
 ## AsterSlice 0.4.0 display windows [patch]
 
 On main `1e51baeb3`, the #1424 PET preset at 0.3/0.6 mapped all four
