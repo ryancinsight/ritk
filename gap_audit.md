@@ -23,7 +23,7 @@ With the same locked Métis revision and release WebAssembly bundles, the [#1233
 
 ## Spatial validation [major]
 
-The published ritk-spatial 0.6.0 accepted JSON `[0,-2,1]`. The identical consumer rejected it on `428975df1`. Checked construction, decoding and mutation cover 11 values on each of three axes, including both signed zeros and their adjacent representable values. On `5e47e2541`, both unchecked writes compiled and four stride regressions admitted overflow. Under [ADR 0070](docs/adr/0070-checked-voxel-spacing.md), the [#1170](https://github.com/ryancinsight/ritk/issues/1170) writes fail with E0596, the six stride cases pass and all 1,355 Spatial, Filter and Image IO tests pass. The patch-mode API comparison reports 223 passes and 30 skips but misses this trait removal. The 0.7.0 comparison skips all 253 checks. The compiler establishes the break. Hold coordinated publication.
+The published ritk-spatial 0.6.0 accepted JSON `[0,-2,1]`. The identical consumer rejected it on `428975df1`. Checked construction, decoding and mutation cover 11 values on each of three axes, including both signed zeros and their adjacent representable values. On `5e47e2541`, both unchecked writes compiled and four stride regressions admitted overflow. Under [ADR 0070](docs/adr/0070-checked-voxel-spacing.md), the [#1170](https://github.com/ryancinsight/ritk/issues/1170) writes fail with E0596, the six stride cases pass and all 1,355 Spatial, Filter and Image IO tests pass. The lock selects Serde 1.0.230 after 1.0.229 was yanked. The patch-mode API comparison reports 223 passes and 30 skips but misses this trait removal. The 0.7.0 comparison skips all 253 checks. The compiler establishes the break. Hold coordinated publication.
 
 ## Incremental release baseline
 
