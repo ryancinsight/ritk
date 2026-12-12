@@ -1,5 +1,7 @@
 //! Tests for the RLE Lossless encoder against PS3.5 Annex G.
 
+use proptest::prelude::*;
+
 use super::{encode_rle_lossless_frame, encode_segment};
 use crate::packbits_decode;
 use crate::rle::{decode_rle_lossless_fragment, HEADER_BYTES};
@@ -166,4 +168,39 @@ fn rgb_frame_round_trips_through_the_decoder() {
     let decoded = decode_rle_lossless_fragment(&fragment, layout(2, 3, 3, 8)).expect("decode");
     let expected: Vec<f32> = samples.iter().copied().map(f32::from).collect();
     assert_eq!(decoded, expected);
+}
+
+proptest! {
+    /// 8-bit frames of any shape decode exactly, and every segment splits
+    /// into whole rows.
+    #[test]
+    fn eight_bit_round_trip(
+        rows in 1usize..=6,
+        cols in 1usize..=300,
+        seed in proptest::collection::vec(0u8..=3, 1..=64),
+    ) {
+        let pixels: Vec<u8> = (0..rows * cols).map(|i| seed[i % seed.len()] * 60).collect();
+        let fragment = encode_rle_lossless_frame(&pixels, 1, cols).expect("encode");
+        split_rows(segment_bytes(&fragment, 0), rows, cols);
+        let decoded = decode_rle_lossless_fragment(&fragment, layout(rows, cols, 1, 8)).expect("decode");
+        let expected: Vec<f32> = pixels.iter().copied().map(f32::from).collect();
+        prop_assert_eq!(decoded, expected);
+    }
+
+    /// 16-bit frames decode exactly through the high- then low-byte segments.
+    #[test]
+    fn sixteen_bit_round_trip(
+        rows in 1usize..=6,
+        cols in 1usize..=300,
+        seed in proptest::collection::vec(any::<u16>(), 1..=8),
+    ) {
+        let pixels: Vec<u16> = (0..rows * cols).map(|i| seed[(i / 5) % seed.len()]).collect();
+        let fragment = encode_rle_lossless_frame(&pixels, 1, cols).expect("encode");
+        for k in 0..2 {
+            split_rows(segment_bytes(&fragment, k), rows, cols);
+        }
+        let decoded = decode_rle_lossless_fragment(&fragment, layout(rows, cols, 1, 16)).expect("decode");
+        let expected: Vec<f32> = pixels.iter().copied().map(f32::from).collect();
+        prop_assert_eq!(decoded, expected);
+    }
 }

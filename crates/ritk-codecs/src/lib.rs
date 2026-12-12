@@ -42,8 +42,5 @@ pub use pixel_layout::{
     StoredPixelError,
 };
 pub use read_budget::{ImageReadBudget, ImageReadBudgetError, ImageReadResource};
-pub use rle::{
-    decode_rle_lossless_fragment, encode_rle_lossless_fragment_u16_grayscale,
-    encode_rle_lossless_frame,
-};
+pub use rle::{decode_rle_lossless_fragment, encode_rle_lossless_frame};
 pub use sample::{Sample, SampleBuffer, SampleError, SampleExtractionError, SampleType};

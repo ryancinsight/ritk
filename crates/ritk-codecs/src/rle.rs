@@ -124,69 +124,6 @@ pub fn decode_rle_lossless_fragment(fragment: &[u8], layout: PixelLayout) -> Res
     decode_native_pixel_bytes_checked(&raw, layout)
 }
 
-/// Encode 16-bit single-channel pixels into one DICOM RLE Lossless fragment.
-///
-/// The returned bytes are a complete encapsulated fragment payload:
-/// 64-byte RLE header + PackBits-compressed segments.
-/// Segment ordering follows DICOM PS3.5 Annex G byte-plane order:
-/// segment 0 = high byte plane, segment 1 = low byte plane.
-pub fn encode_rle_lossless_fragment_u16_grayscale(pixels: &[u16]) -> Vec<u8> {
-    let mut high = Vec::with_capacity(pixels.len());
-    let mut low = Vec::with_capacity(pixels.len());
-    for &p in pixels {
-        high.push((p >> 8) as u8);
-        low.push((p & 0x00FF) as u8);
-    }
-
-    let high_encoded = packbits_encode(&high);
-    let low_encoded = packbits_encode(&low);
-    let mut header = [0u32; 16];
-    header[0] = 2;
-    header[1] = HEADER_BYTES as u32;
-    header[2] = (HEADER_BYTES + high_encoded.len()) as u32;
-
-    let mut out = Vec::with_capacity(HEADER_BYTES + high_encoded.len() + low_encoded.len());
-    for &w in &header {
-        out.extend_from_slice(&w.to_le_bytes());
-    }
-    out.extend_from_slice(&high_encoded);
-    out.extend_from_slice(&low_encoded);
-    out
-}
-
-fn packbits_encode(data: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(data.len() + data.len() / 128 + 2);
-    let mut i = 0usize;
-    while i < data.len() {
-        let mut repeat = 1usize;
-        while i + repeat < data.len() && data[i + repeat] == data[i] && repeat < 128 {
-            repeat += 1;
-        }
-        if repeat >= 2 {
-            out.push((257 - repeat) as u8);
-            out.push(data[i]);
-            i += repeat;
-            continue;
-        }
-        let lit_start = i;
-        let mut lit = 1usize;
-        while i + lit < data.len() && lit < 128 {
-            if i + lit + 1 < data.len() && data[i + lit] == data[i + lit + 1] {
-                break;
-            }
-            lit += 1;
-        }
-        out.push((lit - 1) as u8);
-        out.extend_from_slice(&data[lit_start..lit_start + lit]);
-        i += lit;
-    }
-    // DICOM RLE segments are even-length padded.
-    if out.len() % 2 != 0 {
-        out.push(0x00);
-    }
-    out
-}
-
 fn read_le<T: EndianScalar>(bytes: &[u8], offset: usize, field: &str) -> Result<T> {
     let end = offset
         .checked_add(T::BYTE_WIDTH)

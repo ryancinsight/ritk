@@ -1,6 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "ratchet RITK-UNWRAP-1")]
 use super::super::decode_compressed_frame;
-use crate::format::dicom::rle_fixture::build_rle_fragment;
+use ritk_codecs::encode_rle_lossless_frame;
 use ritk_dicom::dataset::PixelFragments;
 use ritk_dicom::dataset::SmallVec;
 use ritk_dicom::dataset::{DataElement, DicomTag, PrimitiveValue, VR};
@@ -31,10 +31,12 @@ fn test_decode_compressed_frame_rle_lossless_round_trip() {
         0, 50, 50, 50, 75, 80, 85, 90, 100, 100, 100, 100, 120, 130, 140, 150,
     ];
 
-    let rle_fragment = build_rle_fragment(
+    let rle_fragment = encode_rle_lossless_frame(
         &original,
+        1,
         usize::try_from(width).expect("fixture row width fits"),
-    );
+    )
+    .expect("RLE encode");
     let fragments: SmallVec<[Vec<u8>; 2]> = SmallVec::from_vec(vec![rle_fragment]);
     let pfs: PixelFragments = PixelFragments::from_fragments(fragments);
 
@@ -196,10 +198,12 @@ fn test_decode_compressed_frame_rle_lossless_unrestricted_round_trip() {
         42, 50, 50, 50, 75, 80, 85, 90, 100, 100, 100, 100, 120, 130, 140, 150,
     ];
 
-    let rle_fragment = build_rle_fragment(
+    let rle_fragment = encode_rle_lossless_frame(
         &original,
+        1,
         usize::try_from(width).expect("fixture row width fits"),
-    );
+    )
+    .expect("RLE encode");
     let fragments: SmallVec<[Vec<u8>; 2]> = SmallVec::from_vec(vec![rle_fragment]);
     let pfs: PixelFragments = PixelFragments::from_fragments(fragments);
 
