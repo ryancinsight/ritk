@@ -40,6 +40,7 @@
 
 ### Fixed
 
+- [patch] Reconstruct native integer MRI slices directly into the volume in ritk-io 0.10.0. The 94-slice browser replay preserves three-plane samples and stabilizes after the second load (#1414).
 - [patch] Enable standalone AsterSlice session capture on macOS and Linux. Verify selection by echo with classic MR instances and reject coincident planes within one echo (#1414).
 - [patch] Verify per-image window following, manual pinning and restoration with key `0` in the packaged viewer (#1308).
 - [patch] Verify fractional MR windows and drag sensitivity in the packaged browser workstation (#1233).

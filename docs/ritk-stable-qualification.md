@@ -28,6 +28,7 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 - [x] [patch] Verify subunit PET output bytes, file LINEAR rejection, fractional drag and histogram state, and Metal MIP and VR samples (#1233, #1424).
 - [x] [patch] Verify three [packaged Chrome window cases](../scripts/browser_window.py) with real DICOM files, independent RGBA references and pointer drags (#1233).
 - [ ] [minor] Check SemVer and fresh registry resolution of ritk-codecs 0.9.0 followed by ritk-dicom 0.7.0 before promoting the direct decoder.
+- [x] [patch] Replay the 94-file saved MRI four times in packaged Chrome at both device scales. Compare all three planes and the full memory history on loads three and four.
 - [x] [patch] Verify selected MR echo identity after adding a study. Compare both catalog entries with direct file loads and reject duplicate positions within one echo.
 - [ ] [patch] Inspect all four retained-session captures on Linux, macOS and Windows for [#1414](https://github.com/ryancinsight/ritk/issues/1414).
 - [x] [patch] Check #1308 with reverse-order MR files, a constant signal, three window presets, two wheel directions, manual pinning, key `0`, and exact rendered pixels.

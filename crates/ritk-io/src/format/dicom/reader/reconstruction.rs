@@ -15,7 +15,7 @@ use super::geometry::{
     analyze_slice_spacing, dot, first_orientation_mismatch, resample_frames_and_padding,
     resampled_frame_count, slice_normal_from_iop, SliceCoverage, SpacingUniformity,
 };
-use super::pixel::{read_slice_pixels, read_slice_pixels_from_bytes};
+use super::pixel::read_slice_pixels;
 use super::types::{DicomReadMetadata, DicomSeriesInfo, DicomSliceMetadata};
 use super::DicomReadBudget;
 use crate::format::dicom::value_units::reconcile_interpolation_units;
@@ -294,44 +294,20 @@ fn reconstruct(
     })
 }
 
-/// Decode one slice's pixels and validate its length against the series'
-/// per-frame pixel count.
-///
-/// Shared by both decode branches (uniform and irregular z-spacing) and both
-/// their native/wasm32 arms, so the decode-and-validate sequence exists
-/// exactly once instead of four near-identical copies.
-fn decode_and_validate_slice(
-    slice: &DicomSliceMetadata,
-    parser_budget: &ParseBudget,
-    frame_len: usize,
-) -> Result<super::pixel::DecodedSlicePixels> {
-    let decoded = if let Some(ref bytes) = slice.part10_bytes {
-        read_slice_pixels_from_bytes(bytes, slice, parser_budget)
-    } else {
-        read_slice_pixels(slice, parser_budget)
-    }
-    .with_context(|| format!("failed to decode DICOM slice {:?}", slice.path))?;
-    if decoded.pixels.len() != frame_len {
-        bail!(
-            "DICOM slice size mismatch: expected {} pixels, got {}",
-            frame_len,
-            decoded.pixels.len()
-        );
-    }
-    Ok(decoded)
-}
-
-/// Decode every slice into `destination`, one `frame_len`-sized chunk per
-/// slice in slice order: parallel (index-chunked, bounded by the Moirai
-/// scheduler) on native targets, serial on wasm32. Each temporary per-slice
-/// frame is dropped after its copy into `destination`, so decoded frames
-/// never accumulate as a collected `Vec<Vec<f32>>` would.
+/// Each native integer frame decodes directly into its disjoint output
+/// interval [z * frame_len, (z + 1) * frame_len). Codecs returning owned
+/// pixels validate the length before copying into that same interval.
 fn decode_slices_into(
     destination: &mut [f32],
     slices: &[DicomSliceMetadata],
     parser_budget: &ParseBudget,
     frame_len: usize,
 ) -> Result<StoredPaddingMask> {
+    let decode = |z: usize, dest: &mut [f32]| {
+        let slice = &slices[z];
+        read_slice_pixels(slice, parser_budget, dest)
+            .with_context(|| format!("failed to decode DICOM slice {:?}", slice.path))
+    };
     let mut frame_masks = vec![StoredPaddingMask::new(frame_len); slices.len()];
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -340,15 +316,14 @@ fn decode_slices_into(
         moirai::for_each_chunk_mut_enumerated_with::<moirai::Adaptive, _, _>(
             destination,
             frame_len,
-            |z, dest| match decode_and_validate_slice(&slices[z], parser_budget, frame_len) {
-                Ok(decoded) => {
-                    dest.copy_from_slice(&decoded.pixels);
+            |z, dest| match decode(z, dest) {
+                Ok(padding) => {
                     if let Some(slot) = masks
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .get_mut(z)
                     {
-                        *slot = decoded.padding;
+                        *slot = padding;
                     }
                 }
                 Err(error) => {
@@ -373,11 +348,8 @@ fn decode_slices_into(
 
     #[cfg(target_arch = "wasm32")]
     {
-        for (z, slice) in slices.iter().enumerate() {
-            let decoded = decode_and_validate_slice(slice, parser_budget, frame_len)?;
-            let offset = z * frame_len;
-            destination[offset..offset + frame_len].copy_from_slice(&decoded.pixels);
-            frame_masks[z] = decoded.padding;
+        for (z, dest) in destination.chunks_exact_mut(frame_len).enumerate() {
+            frame_masks[z] = decode(z, dest)?;
         }
     }
 

@@ -5,23 +5,16 @@ use std::fmt;
 use anyhow::{bail, Context, Result};
 use ritk_dicom::dataset::DicomFile;
 use ritk_dicom::dataset::DicomTag;
-use ritk_dicom::{
-    decode_frame_with, parse_bytes_with_budget, parse_file_with_budget, DecodeFrameRequest,
-    NativeBackend, ParseBudget, PixelLayout, TransferSyntaxKind,
-};
 #[cfg(test)]
 use ritk_dicom::{decode_native_pixel_bytes_checked, PixelSignedness};
+use ritk_dicom::{
+    parse_bytes_with_budget, parse_file_with_budget, DecodeFrameRequest, NativeBackend,
+    ParseBudget, PixelLayout, TransferSyntaxKind,
+};
 
 use ritk_codecs::pixel_layout::StoredPaddingMask;
 
 use super::types::DicomSliceMetadata;
-
-/// Calibrated samples plus the stored-integer padding mask for one slice.
-#[derive(Debug)]
-pub(super) struct DecodedSlicePixels {
-    pub pixels: Vec<f32>,
-    pub padding: StoredPaddingMask,
-}
 
 /// Decode raw pixel bytes into f32 values applying per-slice rescale LUT.
 ///
@@ -75,28 +68,23 @@ pub(super) fn ensure_scalar_samples_per_pixel(
 pub(super) fn read_slice_pixels(
     slice: &DicomSliceMetadata,
     budget: &ParseBudget,
-) -> Result<DecodedSlicePixels> {
-    let obj = parse_file_with_budget::<NativeBackend, _>(&slice.path, budget)
-        .with_context(|| format!("failed to open DICOM slice {:?}", slice.path))?;
-    decode_pixels_from_object(&obj, slice)
+    destination: &mut [f32],
+) -> Result<StoredPaddingMask> {
+    let obj = if let Some(bytes) = &slice.part10_bytes {
+        parse_bytes_with_budget::<NativeBackend>(bytes, budget)
+            .with_context(|| format!("failed to parse DICOM bytes for {:?}", slice.path))?
+    } else {
+        parse_file_with_budget::<NativeBackend, _>(&slice.path, budget)
+            .with_context(|| format!("failed to open DICOM slice {:?}", slice.path))?
+    };
+    decode_pixels_from_object(&obj, slice, destination)
 }
 
-/// Decode pixels from in-memory Part-10 bytes (zero-disk path for SCP-received instances).
-pub(super) fn read_slice_pixels_from_bytes(
-    part10_bytes: &[u8],
-    slice: &DicomSliceMetadata,
-    budget: &ParseBudget,
-) -> Result<DecodedSlicePixels> {
-    let obj = parse_bytes_with_budget::<NativeBackend>(part10_bytes, budget)
-        .with_context(|| format!("failed to parse DICOM bytes for {:?}", slice.path))?;
-    decode_pixels_from_object(&obj, slice)
-}
-
-/// Shared pixel-decode logic operating on an already-parsed DICOM object.
 fn decode_pixels_from_object(
     obj: &DicomFile,
     slice: &DicomSliceMetadata,
-) -> Result<DecodedSlicePixels> {
+    destination: &mut [f32],
+) -> Result<StoredPaddingMask> {
     let ts = slice
         .transfer_syntax_uid
         .as_deref()
@@ -130,7 +118,7 @@ fn decode_pixels_from_object(
 
     ensure_scalar_samples_per_pixel(samples_per_pixel, slice.path.display())?;
 
-    let decoded = decode_frame_with::<NativeBackend>(
+    NativeBackend::decode_frame_into(
         obj,
         DecodeFrameRequest {
             frame_index: 0,
@@ -147,18 +135,7 @@ fn decode_pixels_from_object(
                 rescale_intercept: slice.rescale_intercept,
             },
         },
+        destination,
     )
-    .with_context(|| format!("DICOM backend decode failed for slice {:?}", slice.path))?;
-
-    if decoded.pixels.is_empty() {
-        bail!(
-            "DICOM slice contained no decodable pixel data in {:?}",
-            slice.path
-        );
-    }
-
-    Ok(DecodedSlicePixels {
-        pixels: decoded.pixels,
-        padding: decoded.padding,
-    })
+    .with_context(|| format!("DICOM backend decode failed for slice {:?}", slice.path))
 }
