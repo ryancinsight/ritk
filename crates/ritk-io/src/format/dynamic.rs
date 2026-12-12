@@ -207,9 +207,11 @@ pub fn subtract_shifted_mask(
 
 /// Subtract `mask` from `frame` after a sub-pixel translation.
 ///
-/// The mask is sampled with bilinear weights. A corner that falls outside the
-/// frame contributes nothing, so an integer shift matches
-/// [`subtract_shifted_mask`] and an uncovered pixel keeps the frame sample.
+/// The mask is sampled with bilinear weights. A pixel is uncovered when any
+/// corner with a positive weight falls outside the frame; that pixel keeps
+/// the frame sample. An integer shift therefore matches
+/// [`subtract_shifted_mask`], and a partly covered border is not a fraction
+/// of the mask.
 ///
 /// # Errors
 ///
@@ -234,8 +236,10 @@ pub fn subtract_fractional_mask(
         }
         let row = index / columns;
         let column = index % columns;
-        let mask_sample = bilinear_mask(mask, rows, columns, row, column, shift)?;
-        let difference = sample - mask_sample;
+        let difference = match bilinear_mask(mask, rows, columns, row, column, shift)? {
+            Some(mask_sample) => sample - mask_sample,
+            None => sample,
+        };
         if !difference.is_finite() {
             return Err(DynamicSeriesError::NonFiniteSample);
         }
@@ -246,7 +250,9 @@ pub fn subtract_fractional_mask(
 
 /// Integer shift, within `radius` pixels, that best aligns `mask` onto `frame`.
 ///
-/// The score is the sum of squared differences over the overlapping pixels.
+/// The score is the mean squared difference over the overlapping pixels.
+/// A shift that covers fewer pixels is not preferred merely because its raw
+/// sum is smaller.
 /// Equal scores keep the shift with the smaller L1 magnitude, then the
 /// lexicographically smaller `(rows, columns)`. The zero shift is therefore
 /// the one retained when every translation matches equally.
@@ -341,7 +347,7 @@ fn bilinear_mask(
     row: usize,
     column: usize,
     shift: FractionalPixelShift,
-) -> Result<f64, DynamicSeriesError> {
+) -> Result<Option<f64>, DynamicSeriesError> {
     let source_row = row as f64 - shift.rows();
     let source_column = column as f64 - shift.columns();
     let row_floor = source_row.floor();
@@ -349,6 +355,7 @@ fn bilinear_mask(
     let row_weight = source_row - row_floor;
     let column_weight = source_column - column_floor;
     let mut sum = 0.0;
+    let mut covered = false;
     for row_step in 0..2 {
         for column_step in 0..2 {
             let weight =
@@ -364,12 +371,13 @@ fn bilinear_mask(
                 floor_coordinate(column_floor) + i64::from(column_step),
             )?
             else {
-                continue;
+                return Ok(None);
             };
+            covered = true;
             sum += weight * sample;
         }
     }
-    Ok(sum)
+    Ok(covered.then_some(sum))
 }
 
 fn corner_weight(step: i32, fraction: f64) -> f64 {
@@ -457,8 +465,9 @@ fn overlap_ssd(
     if count == 0 {
         return Ok(None);
     }
-    sum.is_finite()
-        .then_some(Some(sum))
+    let mean = sum / count as f64;
+    mean.is_finite()
+        .then_some(Some(mean))
         .ok_or(DynamicSeriesError::NonFiniteSample)
 }
 

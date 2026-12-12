@@ -198,6 +198,27 @@ fn catalog_splits_echo_phase_and_acquisition_stacks_before_spacing() -> Result<(
 }
 
 #[test]
+fn distinct_acquisition_numbers_at_distinct_positions_stay_one_series() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    for plane in 0..6_u16 {
+        let bytes = image_instance(
+            Some(SERIES),
+            plane + 1,
+            plane + 1,
+            "1.2.840.10008.5.1.4.1.1.2",
+            "CT",
+            [0, 0, plane * 5],
+            Some((DicomTag::new(0x0020, 0x0012), 1 + plane)),
+        );
+        std::fs::write(root.path().join(format!("IM{plane}")), bytes)?;
+    }
+    let catalog = DicomStudyCatalog::scan(root.path())?;
+    assert_eq!(catalog.series().len(), 1);
+    assert!(catalog.select(SERIES).is_ok());
+    Ok(())
+}
+
+#[test]
 fn catalog_splits_diffusion_b_value_and_direction_before_spacing() -> Result<()> {
     use super::fixtures::{image_instance_with_diffusion, DiffusionStack};
     let root = tempfile::tempdir()?;

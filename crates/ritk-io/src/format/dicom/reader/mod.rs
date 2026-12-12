@@ -59,7 +59,7 @@ pub use stored::{
 // by sibling modules (color.rs). No re-export needed.
 pub use budget::DicomReadBudget;
 pub use image_sort::{
-    image_sort_permutation, parse_dicom_time_of_day, ImageSortMode, ImageSortRecord,
+    image_sort_permutation, parse_dicom_time_of_day, DicomClockTime, ImageSortMode, ImageSortRecord,
 };
 pub use pet_calibration::ClassicPetCalibration;
 pub use pixel_aspect::{DicomPixelAspect, DicomPixelAspectError, DicomPixelAspectSource};

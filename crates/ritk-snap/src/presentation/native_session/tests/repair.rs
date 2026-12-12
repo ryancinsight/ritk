@@ -128,3 +128,18 @@ fn native_repair_without_a_study_folder_says_so_and_opens_no_dialog() {
         "Open a study from disk before writing a repaired copy."
     );
 }
+
+#[test]
+fn native_repair_status_identifies_unresolved_values_without_exposing_text() {
+    let mut report = StudyRepairReport::default();
+    report.instances_written = 3;
+    report.instances_with_unresolved_values = 2;
+    report.unresolved.dates = 1;
+    report.unresolved.times = 4;
+    report.unresolved.uids = 2;
+    report.unresolved.nontext_elements = 1;
+
+    assert!(repair_status(report, Path::new("out")).ends_with(
+        "Review 2 instance(s): 1 date(s), 4 time(s), 2 UID(s), and 1 nontext element(s) retained without repair."
+    ));
+}

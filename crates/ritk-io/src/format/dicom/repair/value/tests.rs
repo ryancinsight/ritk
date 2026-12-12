@@ -32,7 +32,7 @@ fn only_the_acr_nema_date_spelling_is_rewritten() {
 }
 
 #[test]
-fn only_the_acr_nema_time_spelling_is_rewritten() {
+fn recoverable_time_spellings_are_rewritten_without_inventing_precision() {
     let cases = [
         ("10:20:30.5", Some("102030.5")),
         ("10:20:30", Some("102030")),
@@ -41,19 +41,29 @@ fn only_the_acr_nema_time_spelling_is_rewritten() {
         ("102030.5", None),
         ("24:00:00", None),
         ("10:60:00", None),
-        ("1:20:30", None),
+        ("1:20:30", Some("012030")),
+        ("1:2:3.5", Some("010203.5")),
+        ("1:2", Some("0102")),
         ("10:20.5", None),
         ("10:20:30.1234567", None),
         ("10:20:30:40", None),
         ("23:59:61", None),
         ("1:020:30", None),
-        ("10:20:30.", None),
+        ("10:20:30.", Some("102030")),
+        ("102030.", Some("102030")),
+        (" 102030 ", Some("102030")),
+        ("102030.1234560", Some("102030.123456")),
+        ("1020.5", None),
         ("10:20:30.123456", Some("102030.123456")),
         ("1\u{e9}:20", None),
         ("", None),
     ];
     for (input, expected) in cases {
         assert_eq!(time(input).as_deref(), expected, "time {input:?}");
+        if let Some(repaired) = expected {
+            assert!(time_is_valid(repaired), "{repaired:?}");
+            assert_eq!(time(repaired), None, "repair must be idempotent");
+        }
     }
 }
 
