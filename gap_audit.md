@@ -189,11 +189,6 @@ construction preserves every strictly positive finite level. The 36 valley cases
 and one asymmetric subnormal ridge in `watershed_order` check 74 complete label arrays. SimpleITK 2.5.8 gives
 the same marked boundary and assigns the unmarked ridge to basin 2.
 
-SimpleITK 2.5.8 also reproduces #1474 and #1475. Translating a line with
-three isolated peaks from [0, 10] to [100, 110] selects every voxel. Three
-disjoint single-label inputs return [1, 3, 4]. Both modules promise parity,
-so corrections need a separate compatibility decision.
-
 ## Segmentation compatibility [major]
 
 SimpleITK 2.5.8 reproduces [#1474](https://github.com/ryancinsight/ritk/issues/1474)
