@@ -75,7 +75,7 @@ jobs:
         if: github.event_name == 'pull_request' && github.event.pull_request.number == 1429
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: 318c853ad00addf881109a527c8687eb93c16ffd
+          ref: b18005dd713076883ab3a0da95aa80b19931c2ee
           path: baseline
           persist-credentials: false
       - name: Native end-to-end legacy reader (nested baseline, same runner)
