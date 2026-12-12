@@ -6,6 +6,8 @@ In [#1443](https://github.com/ryancinsight/ritk/pull/1443) C-STORE synthesized f
 
 In Chrome, the packaged viewer offered a ZIP in all four negative cases. Basic and Strict exports of mixed studies, and Strict exports of mixed or native series now produce zero downloads and no reusable copy. Valid originals and restored preambles retain pixel bytes, remap the SOP instance and anonymize the patient ID. These checks do not qualify other browsers or the installed viewer.
 
+Startup and Study Open previously included a source path in the error for a malformed acquisition. Framed and bare fixtures now reject a nonfinite b-value. A direction with one component instead of three reports the malformed attribute without identifying the synthetic folder or file. The live viewer remains unloaded. Explicit unknown-series lookup retains its caller-supplied identifier.
+
 ## DICOM candidate count [patch]
 
 During [study import](https://github.com/ryancinsight/ritk/issues/1432) review, explicit paths, directory, selected file, DICOMDIR, named Part 10 bytes and C-STORE all admitted two candidates at a limit of one. Count inputs before filtering by series. A reachable, active DICOMDIR IMAGE requires a separate identity check even when its path repeats. Count those records before opening any member.

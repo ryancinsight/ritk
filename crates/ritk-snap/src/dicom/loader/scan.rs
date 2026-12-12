@@ -68,7 +68,7 @@ fn first_instance_metadata(info: &DicomSeriesInfo) -> Result<DicomReadMetadata> 
         .first()
         .context("discovered DICOM series has no instances")?;
     scan_dicom_files(std::slice::from_ref(first))
-        .with_context(|| format!("read DICOM display metadata from '{}'", first.display()))
+        .context("failed to read DICOM display metadata")
         .map(|series| series.metadata)
 }
 

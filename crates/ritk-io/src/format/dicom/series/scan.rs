@@ -58,7 +58,7 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
         .context("DICOM catalog candidate count exceeds budget")?;
     let declared_bytes = entries.iter().try_fold(0_usize, |total, entry| {
         let declared = std::fs::metadata(entry)
-            .with_context(|| format!("failed to inspect discovered DICOM member {entry:?}"))?
+            .context("failed to inspect discovered DICOM member")?
             .len();
         let member_bytes = parser_budget
             .checked_bytes(declared, "DICOM catalog member")
@@ -147,16 +147,16 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
             };
             let b_value = diffusion(stack::DIFFUSION_B_VALUE)?;
             let direction = diffusion(stack::DIFFUSION_GRADIENT_ORIENTATION)?;
+            // Study Open displays the outer error. Preserve the attribute-specific
+            // reason without including potentially identifying file or directory names.
             let stack_key = acquisition_stack_key(
                 echo.as_deref(),
                 temporal.as_deref(),
                 acquisition.as_deref(),
                 b_value,
                 direction,
-            )
-            .with_context(|| format!("invalid acquisition stack key in {}", file_path.display()))?;
-            let series_number = parse_series_number(series_number.as_deref())
-                .with_context(|| format!("invalid SeriesNumber in {}", file_path.display()))?;
+            )?;
+            let series_number = parse_series_number(series_number.as_deref())?;
             let position = stack::parse_patient_position(
                 text.default_text(stack::IMAGE_POSITION_PATIENT)?.as_deref(),
             );

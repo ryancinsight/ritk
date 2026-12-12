@@ -256,24 +256,16 @@ fn load_dicom_multiframe_volume_from_scanned_series(
         .slices
         .first()
         .context("DICOM multi-frame series has no member")?;
-    let (info_samples, info_path) = match slice.part10_bytes.as_deref() {
-        Some(bytes) => (
-            read_multiframe_info_from_bytes(&slice.path, bytes)?,
-            slice.path.clone(),
-        ),
-        None => (read_multiframe_info(&slice.path)?, slice.path.clone()),
+    let info_samples = match slice.part10_bytes.as_deref() {
+        Some(bytes) => read_multiframe_info_from_bytes(&slice.path, bytes)?,
+        None => read_multiframe_info(&slice.path)?,
     };
     if info_samples.samples_per_pixel == 3 {
         let color = match slice.part10_bytes.as_deref() {
             Some(bytes) => load_color_multiframe_flat_from_bytes(&slice.path, bytes),
             None => load_color_multiframe_flat(&slice.path),
         }
-        .with_context(|| {
-            format!(
-                "failed to load DICOM RGB multi-frame object {:?}",
-                slice.path
-            )
-        })?;
+        .context("failed to load DICOM RGB multi-frame object")?;
         let mut metadata = volume_metadata(series);
         metadata.dimensions = [color.shape[1], color.shape[2], color.shape[0]];
         metadata.spacing = color.spacing.to_array().map(
@@ -295,18 +287,14 @@ fn load_dicom_multiframe_volume_from_scanned_series(
         ));
     }
     if info_samples.samples_per_pixel != 1 {
-        anyhow::bail!(
-            "DICOM multi-frame viewer loading currently accepts scalar SamplesPerPixel=1; {} declares SamplesPerPixel={}",
-            info_path.display(),
-            info_samples.samples_per_pixel
-        );
+        anyhow::bail!("DICOM multi-frame viewer requires scalar or RGB SamplesPerPixel");
     }
 
     let flat = match slice.part10_bytes.as_deref() {
         Some(bytes) => load_dicom_multiframe_flat_from_bytes(&slice.path, bytes),
         None => load_dicom_multiframe_flat(&slice.path),
     }
-    .with_context(|| format!("failed to load DICOM multi-frame object {:?}", slice.path))?;
+    .context("failed to load DICOM multi-frame object")?;
 
     let mut metadata = volume_metadata(series);
     // Resampled frames have no one-to-one source frame; acquired frames
@@ -432,9 +420,8 @@ fn loaded_volume_from_color_flat(
 /// Returns scan, decode, or geometry errors from the DICOM provider.
 pub fn load_dicom_volume<P: AsRef<Path>>(path: P) -> Result<LoadedVolume> {
     let path = path.as_ref();
-    info!(path = %path.display(), "loading DICOM volume");
-    let series = ritk_io::scan_dicom_path(path)
-        .with_context(|| format!("failed to scan DICOM input '{}'", path.display()))?;
+    info!("loading DICOM volume");
+    let series = ritk_io::scan_dicom_path(path).context("failed to scan DICOM input")?;
     let mut volume = load_volume_from_scanned_series(series)?;
     volume.source = Some(path.to_path_buf());
     Ok(volume)

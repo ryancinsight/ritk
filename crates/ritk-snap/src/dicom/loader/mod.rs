@@ -73,25 +73,17 @@ pub fn load_volume_from_series_uid<P: AsRef<Path>>(
 ) -> Result<LoadedVolume> {
     validate_series_uid(series_uid)?;
     let path = path.as_ref();
-    let tree = scan_folder_for_series(path)
-        .with_context(|| format!("discover DICOM series beneath '{}'", path.display()))?;
+    let tree = scan_folder_for_series(path)?;
     let mut matched = tree
         .iter_series()
         .filter(|entry| entry.acquisition.series_instance_uid() == series_uid);
     let info = matched
         .next()
         .map(|entry| std::sync::Arc::clone(&entry.acquisition))
-        .ok_or_else(|| {
-            anyhow::anyhow!(
-                "SeriesInstanceUID was not found in '{}': {}",
-                path.display(),
-                series_uid
-            )
-        })?;
+        .with_context(|| format!("requested SeriesInstanceUID {series_uid} was not found"))?;
     if matched.next().is_some() {
         anyhow::bail!(
-            "SeriesInstanceUID {series_uid} identifies more than one echo, phase, or acquisition stack in '{}'",
-            path.display()
+            "SeriesInstanceUID identifies more than one echo, phase, or acquisition stack"
         );
     }
     load_volume_from_series_info(&info)
