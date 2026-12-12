@@ -53,7 +53,12 @@ def relabel_label_map(label_image: Image) -> Image:
     ...
 
 def merge_label_map(label_images: list[Image], method: int = 0) -> Image:
-    """Merge label images (0=Keep,1=Aggregate,2=Pack,3=Strict). ITK Parity: MergeLabelMapFilter (sitk.MergeLabelMap)."""
+    """Merge label images (0=Keep, 1=Aggregate, 2=Pack, 3=Strict).
+
+    Keep handles each input's collisions once. Three or more inputs can
+    produce different labels from SimpleITK 2.5.8. Distinct output IDs
+    above 2**24 can coincide in the float32 image.
+    """
     ...
 
 def label_set_dilate(
@@ -75,7 +80,12 @@ def change_label(label_image: Image, change_map: dict[int, int]) -> Image:
 def threshold_maximum_connected_components(
     image: Image, minimum_object_size: int = 0, upper_boundary: int | None = None
 ) -> Image:
-    """Threshold an image at the lower value that maximizes the number of connected components. ITK Parity: ThresholdMaximumConnectedComponentsImageFilter."""
+    """Search for a threshold with many qualifying face-connected components.
+
+    Intensities round to integers with ties away from zero. Starting at
+    the bracket midpoint can change masks relative to SimpleITK 2.5.8
+    when the rounded minimum is nonzero.
+    """
     ...
 
 # ── Region growing ──────────────────────────────────────────────────────────
