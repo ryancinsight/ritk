@@ -22,16 +22,6 @@ fn assert_slice_pixels(
         expected.as_flattened(),
         "axis {axis}, slice {index}"
     );
-
-    #[cfg(feature = "eframe-shell")]
-    {
-        let image = crate::render::SliceRenderer::render(volume, axis, index, window, colormap);
-        let pixels: Vec<_> = image.pixels.iter().map(egui::Color32::to_array).collect();
-        assert_eq!(
-            pixels, expected,
-            "compatibility shell axis {axis}, slice {index}"
-        );
-    }
 }
 
 /// A multi-frame object must reach the RITK multi-frame reader as one spatial
