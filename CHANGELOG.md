@@ -99,6 +99,7 @@
 
 ### Fixed
 
+- [patch] Refuse source aliases, verify temporary DICOM copies before replacing the destination and report any failed rollback by output number (#1319, #1320, #1378).
 - [patch] Clear application-specific Part 10 preambles during anonymization on both hosts.
 - [patch] Ignore Planar Configuration for encapsulated colour transfer syntaxes. Order Enhanced multi-frame frames along the slice normal before spacing analysis.
 - [patch] Require one stored precision in each decoded integer RGB instance, including cached bytes. A previous scan no longer supplies missing `BitsStored`.
