@@ -6,7 +6,23 @@ In [#1444](https://github.com/ryancinsight/ritk/pull/1444), a 512 × 512 plane o
 
 For the 94-instance MRI, Chrome at 1440 × 761 and scale 2 grew by 17 WebAssembly pages on load three before direct reconstruction. It holds at 319,422,464 bytes from the end of load two through load four after the change. At scale 1 the same invariant holds at 1440 × 900 and 1440 × 813. Compare before, decoded and navigated capacities separately. These measurements cover the saved study, not arbitrary selections.
 
+## Safari study setup [patch]
+
+The [Intel study run](https://github.com/ryancinsight/ritk/actions/runs/48934857906/job/150508597520)
+spent about 402 seconds building XcodeGen before XCTest. Patient position
+passed. The 15-minute limit expired during the public reference study.
+Use the [2.49.0 release](https://github.com/yonaskolb/XcodeGen/releases/tag/2.49.0)
+and check its SHA-256 before extraction, then require both executable slices.
+Local download, verification and project generation took 1.41 seconds.
+Test bundles compiled for arm64 and x86_64. Hosted execution of the
+native file picker and final pixel comparison remains necessary.
+
 ## AsterSlice 0.4.0 shared session [patch]
+
+The [native captures](https://github.com/ryancinsight/ritk/actions/runs/48934857839)
+cover slice selection, length edits, calibration and annotations. Each of
+the eight decoded comparisons to Linux has zero differing pixels. The
+four contact sheets match the reviewed images from the preceding run.
 
 The [default-feature suite](https://github.com/ryancinsight/ritk/actions/runs/48933487356/job/150501386764) exposed a stale editor assumption. Six grid tests required an editor before the first edit. This fails in the default reading session, while the compatibility shell creates labels on load. Place a radius-zero brush at the centre of voxel [0, 2, 4] and check its label, population and undo state before each import. All 1,040 default-feature library tests pass after the change, with four skipped.
 

@@ -378,6 +378,29 @@ jobs:
           --renderer "${{ matrix.mode }}" --projection "${{ matrix.projection }}" --layout "${{ matrix.layout }}"
           --output "../metis/output/browser/results/${{ matrix.result }}"
 
+      - name: Generate the Safari study project
+        if: matrix.engine == 'webkit'
+        working-directory: ritk/scripts/safari-study
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Intel runners can spend nearly seven minutes compiling XcodeGen.
+          # Use the same verified release on both hosts before starting HTTP.
+          tools=$(mktemp -d "$RUNNER_TEMP/xcodegen.XXXXXX")
+          (
+            cd "$tools"
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --retry 1 --retry-max-time 60 --max-time 60 --output xcodegen.zip \
+              https://github.com/yonaskolb/XcodeGen/releases/download/2.49.0/xcodegen.zip
+            echo 'ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53  xcodegen.zip' | shasum -a 256 -c -
+            unzip -q xcodegen.zip
+          )
+          generator="$tools/xcodegen/bin/xcodegen"
+          for architecture in arm64 x86_64; do
+            lipo -verify_arch "$architecture" "$generator"
+          done
+          "$generator" generate
+
       - name: Read and compare studies through the native Safari Open panel
         if: matrix.engine == 'webkit'
         working-directory: ritk
@@ -390,8 +413,6 @@ jobs:
           export RITK_HTTP_RUNTIME="$RUNNER_TEMP" RITK_WEB_BUNDLE="$bundle"
           /usr/sbin/httpd -X -f "$PWD/scripts/safari-study/httpd.conf" &
           cd scripts/safari-study
-          command -v xcodegen || brew install xcodegen
-          xcodegen generate
           sw_vers
           /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' /Applications/Safari.app/Contents/Info.plist
           xcodebuild test -project SafariStudy.xcodeproj -scheme SafariStudy -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/Safari.xcresult"

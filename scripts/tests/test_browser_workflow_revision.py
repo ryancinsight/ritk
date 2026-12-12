@@ -73,6 +73,22 @@ class BrowserWorkflowRevisionTests(unittest.TestCase):
             )
             return result, output.read_text(encoding="utf-8")
 
+    def test_safari_uses_a_verified_universal_project_generator_before_xctest(self):
+        job = self.workflow.split("  browser-dicom:", 1)[1]
+        self.assertNotIn("brew install xcodegen", job)
+        self.assertIn("    timeout-minutes: 15", job)
+        prepare, trace = job.split("      - name: Read and compare studies through the native Safari Open panel", 1)
+        step = prepare.split("      - name: Generate the Safari study project", 1)[1]
+        self.assertIn("if: matrix.engine == 'webkit'", step)
+        self.assertRegex(step, r"XcodeGen/releases/download/\d+\.\d+\.\d+/xcodegen\.zip")
+        self.assertRegex(step, r"[a-f0-9]{64}  xcodegen\.zip")
+        operations = ("set -euo pipefail", "curl ", "shasum -a 256 -c -", "unzip ",
+                      "lipo -verify_arch", '"$generator" generate')
+        offsets = [step.index(operation) for operation in operations]
+        self.assertEqual(offsets, sorted(offsets))
+        self.assertIn("for architecture in arm64 x86_64", step)
+        self.assertIn("xcodebuild test -project SafariStudy.xcodeproj", trace)
+
     def test_workflow_python_uses_selected_matrix_interpreter(self):
         result = run(
             [self.bash, "-c", 'python -c "import json, sys; print(json.dumps([list(sys.version_info[:3]), sys.prefix]))"'],

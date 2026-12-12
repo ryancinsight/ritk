@@ -40,6 +40,7 @@
 
 ### Fixed
 
+- [patch] Generate the Safari test project with verified XcodeGen 2.49.0 on Intel and Apple Silicon. Keep the 15-minute study gate and the full display comparison.
 - [patch] Reconstruct native integer MRI slices directly into the volume in ritk-io 0.10.0. The 94-slice browser replay preserves three-plane samples and stabilizes after the second load (#1414).
 - [patch] Exercise segmentation import and rejected-grid undo history after the first brush stroke in both lazy and preallocated editor sessions.
 - [patch] Enable standalone AsterSlice session capture on macOS and Linux. Verify selection by echo with classic MR instances and reject coincident planes within one echo (#1414).

@@ -32,7 +32,8 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 - [x] [patch] Replay the 94-file saved MRI four times in packaged Chrome at both device scales. Compare all three planes and the full memory history on loads three and four.
 - [x] [patch] Check NIfTI and SEG import with a painted voxel and undo state after deferred editor initialization.
 - [x] [patch] Verify selected MR echo identity after adding a study. Compare both catalog entries with direct file loads and reject duplicate positions within one echo.
-- [ ] [patch] Inspect all four retained-session captures on Linux, macOS and Windows for [#1414](https://github.com/ryancinsight/ritk/issues/1414).
+- [ ] [patch] Recheck the Safari file picker and displayed MRI pixels on both architectures with the pinned XcodeGen archive.
+- [x] [patch] Inspect all four retained-session captures on Linux, macOS and Windows for [#1414](https://github.com/ryancinsight/ritk/issues/1414).
 - [x] [patch] Check #1308 with reverse-order MR files, a constant signal, three window presets, two wheel directions, manual pinning, key `0`, and exact rendered pixels.
 - [ ] [patch] Repeat the fractional PET preset and drag on installed Windows and browser hosts.
 
