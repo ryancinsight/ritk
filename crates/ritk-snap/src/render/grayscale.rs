@@ -5,15 +5,12 @@
 //! rescale happen at the RITK IO boundary; this layer maps the resulting
 //! modality values to display samples.
 
-#[cfg(any(windows, target_arch = "wasm32", test))]
 mod opening;
-#[cfg(any(windows, target_arch = "wasm32", test))]
 pub(crate) use opening::opening_window;
 
 use thiserror::Error;
 
 use crate::{AcquiredPlanes, LoadedVolume};
-#[cfg(any(windows, target_arch = "wasm32", test))]
 use iris::color::{ColorMap, NamedColorMap, Normalized};
 use ritk_io::{DicomObjectModel, DicomReadMetadata, DicomSliceMetadata, DicomTag};
 
@@ -88,7 +85,6 @@ impl FileWindow {
 /// for a classic series, or the object's top-level window for every frame of
 /// a multi-frame object (PS3.3 C.11.2). A reformat, interpolation or unknown
 /// association has no qualified file preset.
-#[cfg(any(windows, target_arch = "wasm32", test))]
 pub(crate) fn file_window_for_plane(
     volume: &LoadedVolume,
     axis: usize,
@@ -433,7 +429,6 @@ impl GrayscalePresentation {
 ///
 /// This host-neutral operation is shared by native and browser projection
 /// surfaces so scalar slab statistics cannot drift between presentation hosts.
-#[cfg(any(windows, target_arch = "wasm32", test))]
 pub(crate) fn map_scalar_value(
     value: f32,
     presentation: GrayscalePresentation,

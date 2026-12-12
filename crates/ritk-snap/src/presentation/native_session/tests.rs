@@ -34,7 +34,6 @@ mod pencil_overlay;
 mod pointer_capture;
 mod polygon_double_click;
 mod polygon_edge_insert;
-mod polygon_edit_session;
 
 mod registration;
 mod repair;

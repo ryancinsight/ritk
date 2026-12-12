@@ -19,7 +19,6 @@ pub const MIN_WINDOW_WIDTH: f64 = f32::from_bits(1) as f64;
 /// The 400-unit reference window at 4 units/pixel spans 100 pixels.
 /// Scaling the slope with narrower windows gives the same control in
 /// calibrated units without scanning the volume on every pointer event.
-#[cfg(any(windows, target_arch = "wasm32", test))]
 pub(crate) fn drag_sensitivity(width: f64) -> f64 {
     WINDOW_LEVEL_SENSITIVITY.min(width / 100.0)
 }

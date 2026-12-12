@@ -20,7 +20,6 @@
 // The application layer's production hosts are the Métis shells — the
 // native session on Windows and the browser session on wasm32. On other
 // targets it is compiled for the test suite only.
-#[cfg(any(windows, target_arch = "wasm32", test))]
 pub mod app;
 pub mod dicom;
 pub mod filter;

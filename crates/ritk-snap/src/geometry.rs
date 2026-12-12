@@ -4,7 +4,6 @@ pub(crate) mod patient_stack;
 mod pixel_spacing;
 
 pub use patient_point::{PatientPointError, PatientPointMm};
-#[cfg(any(windows, target_arch = "wasm32", test))]
 pub(crate) use pixel_spacing::{length_mm, PixelSpacing};
 
 use ritk_io::DicomReadMetadata;

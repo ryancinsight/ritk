@@ -13,7 +13,7 @@ impl SnapApp {
         }
     }
 
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn primary_load_active(&self) -> bool {
         self.pending_load.is_some() || self.load_tasks[0].is_some()
     }
@@ -47,7 +47,7 @@ impl SnapApp {
         ));
     }
 
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn poll_load_tasks(&mut self) {
         for slot in 0..self.load_tasks.len() {
             let finished = self.load_tasks[slot]
@@ -90,7 +90,7 @@ impl SnapApp {
         }
     }
 
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn cancel_load_tasks(&mut self) {
         for task in self.load_tasks.iter().flatten() {
             task.cancellation.cancel();
@@ -142,7 +142,7 @@ impl SnapApp {
     }
 }
 
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 fn next_generation(generation: u64) -> u64 {
     generation.saturating_add(1)
 }

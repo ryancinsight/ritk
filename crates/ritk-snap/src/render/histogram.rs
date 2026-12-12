@@ -108,7 +108,6 @@ pub fn compute_histogram(data: &[f32], min: f32, max: f32, bins: usize) -> Histo
 
 /// Both passes visit the same population. Excluded voxels cannot move the
 /// limits or contribute to a bin. A constant or absent population has no span.
-#[cfg(any(windows, target_arch = "wasm32", test))]
 pub(crate) fn measured_histogram(
     samples: impl Iterator<Item = f32> + Clone,
     bins: usize,

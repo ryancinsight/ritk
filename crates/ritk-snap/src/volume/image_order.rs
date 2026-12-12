@@ -10,7 +10,6 @@ use super::super::AcquiredPlanes;
 use super::super::LoadedVolume;
 
 #[must_use]
-#[cfg(any(windows, target_arch = "wasm32", test))]
 pub(crate) fn physical_plane(browse_to_physical: &[usize], axis: usize, index: usize) -> usize {
     if axis == 0 {
         browse_to_physical.get(index).copied().unwrap_or(index)
@@ -20,7 +19,6 @@ pub(crate) fn physical_plane(browse_to_physical: &[usize], axis: usize, index: u
 }
 
 #[must_use]
-#[cfg(any(windows, target_arch = "wasm32", test))]
 pub(crate) fn browse_index(browse_to_physical: &[usize], physical: usize) -> usize {
     browse_to_physical
         .iter()

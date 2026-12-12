@@ -3,7 +3,6 @@ use super::volume_input::VolumeInput;
 use crate::geometry::PixelSpacing;
 use crate::label::LabelEditor;
 use crate::presentation::PresentationDispatcher;
-#[cfg(any(windows, target_arch = "wasm32"))]
 use crate::render::FileWindow;
 use crate::render::NamedColorMap;
 use crate::tools::interaction::{Annotation, ToolState, ViewportOffset};

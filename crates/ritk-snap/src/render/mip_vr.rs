@@ -5,14 +5,11 @@
 
 #[cfg(test)]
 use crate::render::RgbaImage;
-#[cfg(any(windows, target_arch = "wasm32", test))]
 use crate::render::{map_scalar_value, GrayscalePresentation, NamedColorMap, WindowLevel};
-#[cfg(any(windows, target_arch = "wasm32", test))]
 use crate::LoadedVolume;
 use iris::color::{ColorMap, Normalized};
 
 /// Per-voxel opacity scale for volume rendering. Canonical value per GPU VR spec.
-#[cfg(any(windows, target_arch = "wasm32"))]
 pub(crate) const DEFAULT_VR_ALPHA: f32 = 0.06;
 
 /// Render a scalar axial maximum-intensity projection into owned RGBA storage.
@@ -72,7 +69,6 @@ pub(crate) fn render_mip_axial_rgba_into(
     [cols, rows]
 }
 
-#[cfg(any(windows, target_arch = "wasm32", test))]
 fn render_mip_pixels(
     volume: &LoadedVolume,
     presentation: GrayscalePresentation,
@@ -215,7 +211,6 @@ fn render_vr_pixels(
     }
 }
 
-#[cfg(any(windows, target_arch = "wasm32", test))]
 fn valid_presentation(volume: &LoadedVolume) -> Option<GrayscalePresentation> {
     match GrayscalePresentation::for_volume(volume) {
         Ok(presentation) => Some(presentation),

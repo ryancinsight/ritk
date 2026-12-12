@@ -9,8 +9,6 @@ use tracing::info;
 use super::state::{MeasurementSpacingState, SnapApp};
 
 use crate::dicom::select_hanging_protocol;
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-use crate::label::LabelEditor;
 
 use crate::tools::interaction::{ToolState, ViewportOffset};
 #[cfg(target_arch = "wasm32")]

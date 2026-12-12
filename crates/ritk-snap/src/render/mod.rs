@@ -31,7 +31,6 @@ pub(crate) const U8_MAX_F32: f32 = 255.0;
 pub use fusion::{render_fused_slice, secondary_slice_for_primary, FusedSliceParams, FusionError};
 #[cfg(any(windows, test))]
 pub use gpu_mesh::{GpuMeshRenderer, MeshRenderConfig, SsaoConfig};
-#[cfg(any(windows, target_arch = "wasm32", test))]
 pub(crate) use grayscale::map_scalar_value;
 pub use grayscale::{
     FileWindow, GrayscalePresentation, GrayscalePresentationError, PositiveF32, VoiLutFunction,
