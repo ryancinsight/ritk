@@ -37,7 +37,7 @@ One cohort publishes every library crate that has unreleased changes. `ritk-spat
 
 - [minor] Coherence-enhancing diffusion builds its tensor from an orthonormal eigenbasis on repeated eigenvalues, and every direction's diffusivity now uses λ₃ − λₖ (α₂ used λ₂ − λ₁, which depended on the basis chosen inside a repeated eigenvalue). 3-D outputs change for every image: tubes no longer diffuse across the vessel, and sheets diffuse equally in both in-plane directions ([#1465](https://github.com/ryancinsight/ritk/issues/1465)).
 
-## ritk-annotation 0.5.1 (unreleased)
+## ritk-annotation 0.6.0 (unreleased)
 
 ### Added
 
