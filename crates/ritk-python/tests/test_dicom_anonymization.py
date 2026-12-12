@@ -189,6 +189,24 @@ def test_dicom_export_refuses_in_place_anonymization(source_study):
     assert _contents(source_study) == original
 
 
+def test_malformed_instances_report_counted_ordinals_without_patient_paths(tmp_path):
+    source = tmp_path / PATIENT_ID
+    source.mkdir()
+    output = tmp_path / "export"
+    prefix = b"DICM\x02\x00\x00\x00UL\x04\x00\x10"
+    (source / "0.txt").write_bytes(b"sidecar")
+    (source / f"1-{PATIENT_ID}.dcm").write_bytes(prefix)
+    (source / f"2-{PATIENT_ID}.dcm").write_bytes(bytes(128) + prefix)
+    original = _contents(source)
+
+    assert _export(source, output) == {
+        "file_count": 2, "success_count": 0, "error_count": 2,
+        "errors": [[1, "DICOM file could not be read"], [2, "DICOM file could not be read"]],
+    }
+    assert list(output.iterdir()) == []
+    assert _contents(source) == original
+
+
 def test_dicom_export_reports_write_errors_without_publishing_partial_files(source_study, tmp_path):
     output = tmp_path / "export"
     original = _contents(source_study)
@@ -303,6 +321,25 @@ def _write_rle_instance(path):
     assert compressed["PixelData"].is_undefined_length
     np.testing.assert_array_equal(compressed.pixel_array, [[3, 7], [18, 41]])
     return compressed
+
+
+def test_short_basenames_preserve_tag_digits_and_omit_identifying_parents(tmp_path):
+    source = tmp_path / "Smith_John_MRN12345"
+    source.mkdir()
+    output = tmp_path / "export"
+    for name in ("1", "0001", "IM1"):
+        _write_rle_instance(source / name)
+    original = _contents(source)
+
+    stats = _export(source, output, cleaning="pixel")
+
+    assert stats == {
+        "file_count": 3, "success_count": 0, "error_count": 3,
+        "errors": [[ordinal, "cannot clear encapsulated Pixel Data (7FE0,0010)"]
+                   for ordinal in (1, 2, 3)],
+    }
+    assert not list(output.iterdir())
+    assert _contents(source) == original
 
 
 @pytest.mark.parametrize("cleaning", ["pixel", "all"])
