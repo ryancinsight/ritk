@@ -60,6 +60,7 @@
 - [patch] Generate the Safari test project with verified XcodeGen 2.49.0 on Intel and Apple Silicon. Keep the 15-minute study gate and the full display comparison.
 - [patch] Reconstruct native integer MRI slices directly into the volume in ritk-io 0.10.0. The 94-slice browser replay preserves three-plane samples and stabilizes after the second load (#1414).
 - [patch] Exercise segmentation import and rejected-grid undo history after the first brush stroke in both lazy and preallocated editor sessions.
+- [patch] Follow sorted DICOM planes in comparison cursors, reference lines, automatic and manual position links and registration previews (#1462).
 - [patch] Paint and erase on the displayed physical slice after DICOM image sorting (#1462).
 - [patch] Give each imported NIfTI foreground ID a visible label and select the smallest foreground ID across stored voxels and supplied labels. Keep existing names, colors and visibility (#1480).
 - [patch] Retain only changed voxels for label strokes, group pointer dabs through release or interruption, and restore the previous active label when undoing label creation (#1481, #1480).

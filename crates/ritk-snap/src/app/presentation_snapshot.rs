@@ -6,7 +6,7 @@ use crate::tools::interaction::{Annotation, ImageMeasurementScale};
 use crate::tools::kind::ToolKind;
 
 impl SnapApp {
-    /// Project viewer state into the host-neutral presentation contract.
+    /// Host navigation reports browse slots even when the pixels are reordered.
     pub(crate) fn presentation_snapshot(&self) -> PresentationSnapshot {
         let slice_indices = std::array::from_fn(|axis| self.axis_slice_info(axis).0);
         let slice_counts = std::array::from_fn(|axis| self.axis_slice_info(axis).1);

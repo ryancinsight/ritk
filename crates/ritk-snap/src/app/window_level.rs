@@ -56,8 +56,7 @@ impl SnapApp {
         let Some(volume) = self.loaded.as_ref() else {
             return;
         };
-        let plane =
-            crate::volume::physical_plane(&self.image_browse, 0, self.viewer_state.slice_index);
+        let plane = self.displayed_plane(0);
         let Some(window) = crate::render::grayscale::file_window_for_plane(volume, 0, plane) else {
             return;
         };
@@ -78,8 +77,7 @@ impl SnapApp {
     /// Leave the window and its source alone when no source instance owns the
     /// currently displayed plane.
     pub(crate) fn reset_file_window(&mut self) -> bool {
-        let (index, _) = self.axis_slice_info(self.axis);
-        let index = crate::volume::physical_plane(&self.image_browse, self.axis, index);
+        let index = self.displayed_plane(self.axis);
         let requested = self.loaded.as_ref().and_then(|volume| {
             crate::render::grayscale::file_window_for_plane(volume, self.axis, index)
         });

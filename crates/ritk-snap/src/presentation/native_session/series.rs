@@ -368,15 +368,14 @@ impl NativeViewerSession {
             }
             crate::volume::plan_image_browse(&volumes, mode)?
         };
+        self.end_held_gestures();
         self.image_sort = mode;
         if let Some(Some(map)) = maps.first_mut() {
-            self.app.image_browse = std::mem::take(map);
-            self.app.apply_followed_file_window();
+            self.app.install_image_order(std::mem::take(map));
         }
         for (panel, planned) in self.compare_panels.iter_mut().zip(maps.into_iter().skip(1)) {
             if let Some(map) = planned {
-                panel.app.image_browse = map;
-                panel.app.apply_followed_file_window();
+                panel.app.install_image_order(map);
             }
         }
         self.refresh_frame()?;

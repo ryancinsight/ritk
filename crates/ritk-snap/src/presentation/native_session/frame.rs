@@ -99,7 +99,7 @@ pub(super) fn render_view_into(
         .as_ref()
         .ok_or_else(|| anyhow!("native viewer has no loaded RITK volume"))?;
     let (index, _) = app.axis_slice_info(axis);
-    let sampled = crate::volume::physical_plane(&app.image_browse, axis, index);
+    let sampled = app.displayed_plane(axis);
     let window_level = window_level_for_app(app);
     view.frame
         .render_slice_into(

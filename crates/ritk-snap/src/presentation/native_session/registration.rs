@@ -126,7 +126,7 @@ impl NativeViewerSession {
         preview.app.axis = self.app.axis;
         preview
             .app
-            .set_slice_for_axis(self.app.axis, self.app.axis_slice_info(self.app.axis).0);
+            .set_displayed_plane(self.app.axis, self.app.displayed_plane(self.app.axis));
         let target = self
             .compare_panels
             .iter()
