@@ -146,18 +146,19 @@ impl SnapApp {
             volume.series_description.as_deref(),
             shape,
         );
-        let (primary_index, primary_depth) = self.axis_slice_info(0);
-        let secondary_index =
-            Self::map_slice_index_between_volumes(primary_index, primary_depth, shape[0]);
-        let window =
-            crate::render::grayscale::file_window_for_plane(&volume, self.axis, secondary_index)
-                .unwrap_or_else(|| {
-                    crate::render::FileWindow::try_new(
-                        protocol.window_center,
-                        protocol.window_width,
-                    )
-                    .expect("hanging-protocol window width is at least 1")
-                });
+        let [primary_axis, secondary_axis] = self.compare_axes;
+        let (primary_index, primary_extent) = self.axis_slice_info(primary_axis);
+        let secondary_index = Self::map_slice_index_between_volumes(
+            primary_index,
+            primary_extent,
+            Self::axis_extent_for_volume(&volume, secondary_axis),
+        );
+        let window = crate::render::grayscale::opening_window(
+            &volume,
+            secondary_axis,
+            secondary_index,
+            protocol,
+        );
         let modality = volume.modality;
         self.selected_series = super::volume_input::VolumeInput::acquisition(&volume);
         self.loaded_secondary = Some(volume);

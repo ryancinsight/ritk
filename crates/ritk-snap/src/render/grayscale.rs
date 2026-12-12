@@ -5,6 +5,9 @@
 //! rescale happen at the RITK IO boundary; this layer maps the resulting
 //! modality values to display samples.
 
+mod opening;
+pub(crate) use opening::opening_window;
+
 use thiserror::Error;
 
 use crate::{AcquiredPlanes, LoadedVolume};
