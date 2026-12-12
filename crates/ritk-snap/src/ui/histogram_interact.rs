@@ -44,6 +44,8 @@
 //! - `wl_from_histogram_drag(0, 0, ...) = (current_center, current_width)` (zero delta invariant)
 //! - `new_width > 0` always (enforced by clamp)
 
+use crate::render::histogram::positive_span;
+
 // ── x_to_intensity ─────────────────────────────────────────────────────────────
 
 /// Map a canvas x-coordinate back to its corresponding intensity value.
@@ -57,16 +59,23 @@
 ///
 /// # Degenerate input
 ///
-/// Returns `hist_min` when `x_right − x_left < ε` or `hist_max − hist_min < ε`.
+/// Returns `hist_min` when either span is nonpositive or nonfinite.
 #[inline]
 pub fn x_to_intensity(x: f32, hist_min: f32, hist_max: f32, x_left: f32, x_right: f32) -> f32 {
-    let canvas_span = x_right - x_left;
-    let intensity_span = hist_max - hist_min;
-    if canvas_span.abs() < f32::EPSILON || intensity_span.abs() < f32::EPSILON {
+    let (Some(canvas_span), Some(intensity_span)) = (
+        positive_span(x_left, x_right),
+        positive_span(hist_min, hist_max),
+    ) else {
+        return hist_min;
+    };
+    if x <= x_left {
         return hist_min;
     }
-    let t = ((x - x_left) / canvas_span).clamp(0.0, 1.0);
-    hist_min + t * intensity_span
+    if x >= x_right {
+        return hist_max;
+    }
+    let t = (x - x_left) / canvas_span;
+    (hist_min + t * intensity_span).clamp(hist_min, hist_max)
 }
 
 // ── wl_from_histogram_drag ─────────────────────────────────────────────────────
@@ -96,7 +105,7 @@ pub struct HistogramCanvasGeometry {
 /// - `new_width > 0` always, regardless of how extreme the drag is.
 ///
 /// Returns `(current_center, current_width)` unchanged when `canvas_width ≤ 0`
-/// or `intensity_span ≤ 0`.
+/// or `intensity_span ≤ 0`, or when either span is nonfinite.
 pub fn wl_from_histogram_drag(
     dx: f32,
     dy: f32,
@@ -110,10 +119,12 @@ pub fn wl_from_histogram_drag(
         hist_min,
         hist_max,
     } = canvas;
-    let intensity_span = hist_max - hist_min;
-    if intensity_span <= 0.0 || canvas_width <= 0.0 {
+    let (Some(intensity_span), Some(canvas_width)) = (
+        positive_span(hist_min, hist_max),
+        positive_span(0.0, canvas_width),
+    ) else {
         return (current_center, current_width);
-    }
+    };
     // Horizontal drag: proportional center shift
     let center_delta = (dx / canvas_width) * intensity_span;
     let new_center = current_center + center_delta;

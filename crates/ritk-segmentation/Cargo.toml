@@ -1,6 +1,6 @@
 [package]
 name = "ritk-segmentation"
-version = "0.6.0"
+version = "0.6.1"
 description = "Medical image segmentation algorithms for RITK"
 keywords.workspace = true
 categories.workspace = true
@@ -27,6 +27,7 @@ mnemosyne = { workspace = true }
 leto-ops = { workspace = true }
 
 [dev-dependencies]
+tracing-subscriber.workspace = true
 criterion = { workspace = true }
 base64 = { workspace = true }
 image = { workspace = true }

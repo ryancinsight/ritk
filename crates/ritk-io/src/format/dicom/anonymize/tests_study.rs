@@ -1,11 +1,12 @@
 //! Study-level de-identification over a folder tree.
 
+mod diagnostics;
 mod verified;
 
 use super::verify::VerifyIssue;
 use super::{
-    anonymize_dicom_directory, anonymize_dicom_selection, anonymize_dicom_study,
-    AnonymizationProfile, AnonymizeOptions, StudyAnonymizeError,
+    anonymize_dicom_selection, anonymize_dicom_study, AnonymizationProfile, AnonymizeOptions,
+    StudyAnonymizeError,
 };
 use crate::format::dicom::export_tree::ExportTreeError;
 use ritk_dicom::dataset::{DataElement, DicomTag, PrimitiveValue, VR};
@@ -241,13 +242,10 @@ fn a_patient_name_surviving_in_an_unlisted_element_removes_the_whole_export() ->
         issues[0].0,
         source.path().canonicalize()?.join("s1").join("z.dcm")
     );
-    // The scan reports the first prohibited value found in the element;
-    // the prohibited set now includes the name's components (#1315), and
-    // "Doe" precedes the full "Doe^John" in the set's order.
     assert_eq!(
         issues[0].1,
         VerifyIssue::PatientLeak {
-            value: String::from("Doe")
+            tag: CONTRAST_AGENT
         }
     );
     assert_eq!(listing(output.path())?, [""; 0]);
@@ -393,36 +391,6 @@ fn a_truncated_instance_ends_the_study_and_selection_exports_and_is_named() -> T
             assert_eq!(listing(output.path())?, Vec::<String>::new());
         }
     }
-    Ok(())
-}
-
-#[test]
-fn a_truncated_instance_is_a_per_file_error_of_the_directory_export() -> TestResult {
-    let source = tempfile::tempdir()?;
-    let output = tempfile::tempdir()?;
-    write(
-        &instance("1.2.3.10", "1.2.3.10.1", CT_IMAGE_STORAGE)?,
-        &source.path().join("a.dcm"),
-    )?;
-    let truncated = source.path().join("b.dcm");
-    truncated_instance(&truncated, 0)?;
-    std::fs::write(source.path().join("notes.txt"), "not DICOM")?;
-
-    let stats = anonymize_dicom_directory(source.path(), output.path(), &options())?;
-
-    assert_eq!(
-        (stats.file_count, stats.success_count, stats.error_count),
-        (2, 1, 1)
-    );
-    let [(path, message)] = stats.errors.as_slice() else {
-        panic!("one per-file error expected, got {:?}", stats.errors);
-    };
-    assert_eq!(path, &truncated);
-    assert!(
-        message.starts_with("DICOM file could not be read: "),
-        "{message}"
-    );
-    assert_eq!(listing(output.path())?, ["000001.dcm"]);
     Ok(())
 }
 

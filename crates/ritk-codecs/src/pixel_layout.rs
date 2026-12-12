@@ -166,16 +166,17 @@ fn decode_native_pixel_bytes_unchecked(
     bits: StoredBitField,
     samples: usize,
     padding: Option<&RangeInclusive<i64>>,
-) -> Result<(Vec<f32>, StoredPaddingMask), PaddingMarkError> {
+    mut write: impl FnMut(usize, f32),
+) -> Result<StoredPaddingMask, PaddingMarkError> {
     use eunomia::FloatElement;
     let mut mask = StoredPaddingMask::new(samples);
-    let mut pixels = Vec::with_capacity(samples);
+
     let mut push = |index: usize, raw: u32| -> Result<(), PaddingMarkError> {
         let stored = bits.extract(i64::from(raw), layout.pixel_representation);
         if padding.is_some_and(|range| range.contains(&stored)) {
             mask.try_mark(index)?;
         }
-        pixels.push(apply_rescale(f32::from_integer(stored), &layout));
+        write(index, apply_rescale(f32::from_integer(stored), &layout));
         Ok(())
     };
     match layout.bits_allocated {
@@ -207,7 +208,7 @@ fn decode_native_pixel_bytes_unchecked(
         }
         _ => {}
     }
-    Ok((pixels, mask))
+    Ok(mask)
 }
 
 pub(super) fn u24(bytes: &[u8], byte_order: crate::ByteOrder) -> u32 {
@@ -250,6 +251,43 @@ pub fn decode_native_pixel_bytes_with_padding(
     high_bit: Option<u16>,
     padding: Option<RangeInclusive<i64>>,
 ) -> Result<(Vec<f32>, StoredPaddingMask)> {
+    let mut pixels = Vec::new();
+    let mask = decode_native(bytes, layout, high_bit, padding, |samples| {
+        pixels.try_reserve_exact(samples)?;
+        Ok(|_, sample| pixels.push(sample))
+    })?;
+    Ok((pixels, mask))
+}
+
+/// Decode calibrated native pixels into one exact frame of caller-owned storage.
+///
+/// # Errors
+///
+/// Reject invalid layouts, lengths or rescale parameters before writing.
+/// Discard the destination if marking padding fails during decoding.
+pub fn decode_native_pixel_bytes_into(
+    bytes: &[u8],
+    layout: PixelLayout,
+    high_bit: Option<u16>,
+    padding: Option<RangeInclusive<i64>>,
+    pixels: &mut [f32],
+) -> Result<StoredPaddingMask> {
+    decode_native(bytes, layout, high_bit, padding, |samples| {
+        anyhow::ensure!(
+            pixels.len() == samples,
+            "native frame destination length mismatch"
+        );
+        Ok(move |index, sample| pixels[index] = sample)
+    })
+}
+
+fn decode_native<W: FnMut(usize, f32)>(
+    bytes: &[u8],
+    layout: PixelLayout,
+    high_bit: Option<u16>,
+    padding: Option<RangeInclusive<i64>>,
+    prepare: impl FnOnce(usize) -> Result<W>,
+) -> Result<StoredPaddingMask> {
     layout.validate_rescale_parameters()?;
     let expected = layout.bytes_per_frame()?;
     if bytes.len() != expected {
@@ -261,8 +299,15 @@ pub fn decode_native_pixel_bytes_with_padding(
     }
     let bits = StoredBitField::new(layout.bits_allocated, layout.bits_stored, high_bit)?;
     let samples = layout.samples_per_frame()?;
-    decode_native_pixel_bytes_unchecked(bytes, layout, bits, samples, padding.as_ref())
-        .map_err(|error| anyhow::anyhow!(error))
+    decode_native_pixel_bytes_unchecked(
+        bytes,
+        layout,
+        bits,
+        samples,
+        padding.as_ref(),
+        prepare(samples)?,
+    )
+    .map_err(|error| anyhow::anyhow!(error))
 }
 
 #[cfg(test)]

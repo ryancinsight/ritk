@@ -1,5 +1,38 @@
 # RITK Gap Audit
 
+## Native DICOM frame destinations [minor]
+
+In [#1444](https://github.com/ryancinsight/ritk/pull/1444), a 512 × 512 plane of four-byte samples requires 1,048,576 bytes before allocator overhead. Moving the native decode into the final plane removes that temporary allocation. Signed five-bit test fields at bit positions 2 through 6 verify extraction, rescale and stored padding across all four supported byte widths.
+
+For the 94-instance MRI, Chrome at 1440 × 761 and scale 2 grew by 17 WebAssembly pages on load three before direct reconstruction. It holds at 319,422,464 bytes from the end of load two through load four after the change. At scale 1 the same invariant holds at 1440 × 900 and 1440 × 813. Compare before, decoded and navigated capacities separately. These measurements cover the saved study, not arbitrary selections.
+
+## Safari study setup [patch]
+
+The [Intel study run](https://github.com/ryancinsight/ritk/actions/runs/48934857906/job/150508597520)
+spent about 402 seconds building XcodeGen before XCTest. Patient position
+passed. The 15-minute limit expired during the public reference study.
+Use the [2.49.0 release](https://github.com/yonaskolb/XcodeGen/releases/tag/2.49.0)
+and check its SHA-256 before extraction, then require both executable slices.
+Local download, verification and project generation took 1.41 seconds.
+Test bundles compiled for arm64 and x86_64. [Xcode 16.4 on Intel](https://github.com/ryancinsight/ritk/actions/runs/48937725720/job/150516258178)
+requires the input before `-verify_arch`. With that order both slices
+pass and an ARM-only executable fails the Intel check. The [Intel job](https://github.com/ryancinsight/ritk/actions/runs/48938398676/job/150518566597)
+now generates the project in two seconds and finishes in 479 seconds.
+Both architectures passed the picker and display comparison in the
+[nine-case browser run](https://github.com/ryancinsight/ritk/actions/runs/48938398676).
+The 15-minute job limit is unchanged.
+
+## AsterSlice 0.4.0 shared session [patch]
+
+The [native captures](https://github.com/ryancinsight/ritk/actions/runs/48934857839)
+cover slice selection, length edits, calibration and annotations. Each of
+the eight decoded comparisons to Linux has zero differing pixels. The
+four contact sheets match the reviewed images from the preceding run.
+
+The [default-feature suite](https://github.com/ryancinsight/ritk/actions/runs/48933487356/job/150501386764) exposed a stale editor assumption. Six grid tests required an editor before the first edit. This fails in the default reading session, while the compatibility shell creates labels on load. Place a radius-zero brush at the centre of voxel [0, 2, 4] and check its label, population and undo state before each import. All 1,040 default-feature library tests pass after the change, with four skipped.
+
+The [#1414](https://github.com/ryancinsight/ritk/issues/1414) echo regression used Secondary Capture. Its MR modality string alone cannot identify a classic MR stack. Exercise the actual MR Image Storage class and verify both selected signals (10 and 200) through the catalog and direct path. A same-echo duplicate remains ambiguous.
+
 ## AsterSlice 0.4.0 initial contrast [patch]
 
 Four [#1283](https://github.com/ryancinsight/ritk/issues/1283) regressions failed on `892ac32cb` ([#1448](https://github.com/ryancinsight/ritk/pull/1448)). A reverse-order three-file DX study exposed an axial window of 210.5/141 instead of coronal 250.5/381. The primary and secondary ranges are 140–280 and 60–440.
@@ -20,8 +53,33 @@ Both pydicom and GDCM 3.2.6 recovered −32768, −1025, −1, 0, 257 and 32767
 after the public recovery and Part 10 write. Pydicom also matched every
 dataset value, including the nested reference, rotated orientation and
 0.625 × 1.375 spacing. Removing the final byte, appending one byte or
-omitting the instance UID failed for each encoding. Study transaction
-coverage and installed viewer checks remain separate.
+omitting the instance UID failed for each encoding. The [opt-in repair](https://github.com/ryancinsight/ritk/pull/1440)
+now handles mixed folders transactionally. Before the preservation fixes, repairing a live
+time also changed historical 07:29 and rewrote protected sources. The
+[preservation fixes](https://github.com/ryancinsight/ritk/pull/1445) keep
+both framed and bare protected instances byte-identical. Only the live time
+changes. Final malformed framed and bare inputs each roll back the earlier
+copy. The command previously printed a source path or basename on these
+failures. Both tests now require a DICOM reason with neither identifier.
+Signature validity, ordinary import and installed third-party viewers
+require independent qualification.
+
+## Histogram intensity scale [patch]
+
+On [#1484](https://github.com/ryancinsight/ritk/issues/1484) the midpoint of
+[0, 1e−9] appeared at pixel 16 instead of 144 on a 256-pixel canvas. The
+compatibility widget rounded 2.4 to 2. The native viewer rounded 0.003 to 0.
+Both now use round-trip labels. The maps require finite positive spans and
+preserve the two endpoints. Positive unit conversions cancel from the
+normalized coordinate whenever the scaled differences remain representable.
+
+For a range of four minimum subnormal steps, dividing by 256 first rounded
+the width to zero. The midpoint entered bin 255 and the reported centre of
+bin 128 was zero. Normalize before dividing the range into bins when the
+width is below the normal range. The midpoint now enters bin 128, whose
+exact centre of 2.0078125 steps rounds to two. Normal bin arithmetic stays
+unchanged. Tests cover the old epsilon boundary and both adjacent values,
+the rendered band and centre, and both viewers’ endpoint labels.
 
 ## Cine playback after a pause [patch]
 
@@ -49,7 +107,7 @@ With the same locked Métis revision and release WebAssembly bundles, the [#1233
 
 ## DICOM provider migration [major]
 
-Comparing the [#1444 decoder update](https://github.com/ryancinsight/ritk/pull/1444) to published ritk-dicom 0.6.0 under an explicit minor compatibility check flags fields added to constructible structs and variants added to an exhaustive enum. Both definitions are unchanged from main `64c9986bf`. Comparing the same candidate to that source passes 196 checks with 57 skipped. The default pre-1.0 version comparison runs no checks. The owner approved [ADR 0072](docs/adr/0072-dicom-frame-migration.md) and a publication hold for both providers. Package release remains a separate decision.
+Comparing the [#1444 decoder update](https://github.com/ryancinsight/ritk/pull/1444) to published ritk-dicom 0.6.0 under an explicit minor compatibility check flags fields added to constructible structs and variants added to an exhaustive enum. Both definitions are unchanged from main `64c9986bf`. Comparing the same candidate to that source passes 196 checks with 57 skipped. The default pre-1.0 version comparison runs no checks. The owner approved [ADR 0072](docs/adr/0072-dicom-frame-migration.md) and a publication hold for both providers. The planner rejected the stale ritk-codecs 0.8.0 entry. Excluding the two approved providers preserves every other enrolled version and all validation steps. Package release remains a separate decision.
 
 ## Spatial validation [major]
 
@@ -100,6 +158,7 @@ The [release backlog](backlog.md#milestones) records the remaining milestone cri
 - [major] Record the four 1.0 compatibility surfaces in [ADR 0059](docs/adr/0059-release-scope-1-0.md). Compatibility qualification remains pending.
 
 ## Reopening de-identified DICOM exports
+- [major] On `6ba084801`, two malformed instances after a skipped sidecar exposed identifying names in flat export diagnostics ([#1334](https://github.com/ryancinsight/ritk/issues/1334)). The regression now requires positions 1 and 2, two sanitized warnings and an empty destination. Verify failure rollback separately using a prohibited value in output 2. Detailed reports and opt-in source paths remain sensitive.
 - [patch] On `ed78946c0` the file API overwrote a source alias and both gates left rejected files. The first #1415 cleanup also removed an existing destination. Now file verification precedes atomic replacement. Flat directory exports still publish before verification, then roll back only this call’s claims. Keep that directory private until success. [Diagnostic privacy](https://github.com/ryancinsight/ritk/issues/1334) remains separate.
 - [patch] The web toolbar previously opened a file chooser. Supplying individual files in automated tests bypassed folder selection. The toolbar regression supplies one directory through Chromium’s file input and checks the decoded catalog. The retained CT parent includes nested extensionless instances, a DICOMDIR and PNG/JPEG previews. The embedded browser also reused an older script after a page reload. Packaged entry points now version the workstation script, stylesheet and WASM resources together by content.
 
@@ -120,6 +179,20 @@ The [#1305](https://github.com/ryancinsight/ritk/issues/1305) file replay on `64
 ## Manual alignment and cross-reference lines
 
 At `7a2343c7e`, two series in different frames stayed at independent slice indices after the reader selected anatomical anchors. The shared workstation now preserves the selected positions and propagates signed physical travel in either direction. The paired-study browser test anchors 6 mm to 104 mm, then verifies both series after scrolling each one. On the same baseline an intersecting image sample was gray. The framebuffer test checks the yellow line at the computed patient position, its movement after scrolling, visibility after toggling, the reciprocal line after switching panes and its location after a quarter turn. At `247bc001b`, both native Windows input tests and all eight hosted browser scenarios passed. The native Safari file chooser opened the separate anchor and intersection fixtures. Safari verified bidirectional slice positions and sampled the displayed line after scrolling, toggling, switching source and rotating. [Windows tests](https://github.com/ryancinsight/ritk/actions/runs/45123805890/job/137523992803) · [browser matrix](https://github.com/ryancinsight/ritk/actions/runs/45123808988). The [comparison checklist](docs/manual/comparison-checklist.md) records linked display and cursor qualification.
+
+## Watershed level order [patch]
+
+The public marker flood on `8bc871725` placed the boundary at index 6 for
+a mixed-sign zero valley. In [#1478](https://github.com/ryancinsight/ritk/issues/1478)
+the only ridge is at index 4. Canonicalizing zero before unsigned key
+construction preserves every strictly positive finite level. The 36 valley cases
+and one asymmetric subnormal ridge in `watershed_order` check 74 complete label arrays. SimpleITK 2.5.8 gives
+the same marked boundary and assigns the unmarked ridge to basin 2.
+
+SimpleITK 2.5.8 also reproduces #1474 and #1475. Translating a line with
+three isolated peaks from [0, 10] to [100, 110] selects every voxel. Three
+disjoint single-label inputs return [1, 3, 4]. Both modules promise parity,
+so corrections need a separate compatibility decision.
 
 ## Segmentation patient grids [patch]
 

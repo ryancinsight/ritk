@@ -1,16 +1,12 @@
 //! Browse order for acquired planes. The spatial volume stays canonical.
 
-#[cfg(any(windows, target_arch = "wasm32", test))]
 use anyhow::{anyhow, Result};
-#[cfg(any(windows, target_arch = "wasm32", test))]
 use ritk_io::format::dicom::{
     image_sort_permutation, parse_dicom_time_of_day, DicomClockTime, DicomSliceMetadata, DicomTag,
     ImageSortMode, ImageSortRecord,
 };
 
-#[cfg(any(windows, target_arch = "wasm32", test))]
 use super::super::AcquiredPlanes;
-#[cfg(any(windows, target_arch = "wasm32", test))]
 use super::super::LoadedVolume;
 
 #[must_use]
@@ -31,7 +27,6 @@ pub(crate) fn browse_index(browse_to_physical: &[usize], physical: usize) -> usi
 }
 
 /// Permutation from browse index to physical plane. The volume is not changed.
-#[cfg(any(windows, target_arch = "wasm32", test))]
 pub(crate) fn image_browse_order(volume: &LoadedVolume, mode: ImageSortMode) -> Result<Vec<usize>> {
     if volume.acquired_planes != AcquiredPlanes::SourceInstances {
         return Err(anyhow!(
@@ -52,7 +47,6 @@ pub(crate) fn image_browse_order(volume: &LoadedVolume, mode: ImageSortMode) -> 
 }
 
 /// Validate every loaded panel before any of them receives a browse map.
-#[cfg(any(windows, target_arch = "wasm32", test))]
 pub(crate) fn plan_image_browse(
     volumes: &[Option<&LoadedVolume>],
     mode: ImageSortMode,
@@ -113,7 +107,6 @@ fn plane_voxels(volume: &LoadedVolume) -> Result<usize> {
         .ok_or_else(|| anyhow!("image plane size overflows"))
 }
 
-#[cfg(any(windows, target_arch = "wasm32", test))]
 fn sort_record(slice: &DicomSliceMetadata) -> ImageSortRecord {
     ImageSortRecord {
         instance_number: slice.instance_number,
@@ -127,7 +120,6 @@ fn sort_record(slice: &DicomSliceMetadata) -> ImageSortRecord {
     }
 }
 
-#[cfg(any(windows, target_arch = "wasm32", test))]
 fn acquisition_time(slice: &DicomSliceMetadata) -> Option<DicomClockTime> {
     for element in [0x0033_u16, 0x0032] {
         let text = slice

@@ -233,3 +233,65 @@ fn fractional_histogram_width_tracks_the_relative_drag() {
         assert_eq!(narrowed, (0.0, width * (-1.0_f32).exp()));
     });
 }
+
+#[test]
+fn histogram_scale_coordinates_and_clicks() {
+    use crate::render::histogram::{measured_histogram, wl_to_x};
+    let _trace = crate::tests::trace();
+    // Halving is exact for each endpoint including the selected subnormal.
+    for hi in [
+        1.0,
+        1e-9,
+        f32::EPSILON.next_down(),
+        f32::EPSILON,
+        f32::EPSILON.next_up(),
+        f32::from_bits(4),
+    ] {
+        let h = tracing::info_span!("arrange", hi).in_scope(|| {
+            measured_histogram([0.0, hi / 2.0, hi].into_iter(), 256).expect("three ordered samples")
+        });
+        tracing::info_span!("assert", hi).in_scope(|| {
+            if hi == f32::from_bits(4) {
+                // (128.5 / 256) * 4 = 2.0078125 subnormal steps rounds to two.
+                assert_eq!(
+                    crate::render::histogram::histogram_bin_center(&h, 128),
+                    hi / 2.0
+                );
+            }
+            assert_eq!(
+                (h.counts[0], h.counts[128], h.counts[255]),
+                (1, 1, 1),
+                "endpoint {hi:e}"
+            );
+        });
+        for (v, x) in [(0.0, 16.0), (hi / 2.0, 144.0), (hi, 272.0)] {
+            let (mapped, clicked) = tracing::info_span!("act", v, x).in_scope(|| {
+                (
+                    wl_to_x(v, h.min(), h.max(), 16.0, 272.0),
+                    wl_center_from_click(x, h.min(), h.max(), 16.0, 272.0),
+                )
+            });
+            let _check = tracing::info_span!("assert", hi).entered();
+            assert_eq!(mapped, x, "endpoint {hi:e}");
+            assert_eq!(clicked, v, "endpoint {hi:e}");
+        }
+    }
+}
+
+#[test]
+fn histogram_scale_invalid_geometry() {
+    use crate::render::histogram::wl_to_x;
+    let _trace = crate::tests::trace();
+    let ends = tracing::info_span!("arrange").in_scope(|| [2.0, 1.0, f32::INFINITY, f32::NAN]);
+    for end in ends {
+        let actual = tracing::info_span!("act", end).in_scope(|| {
+            (
+                wl_to_x(1.5, 2.0, end, 10.0, 110.0),
+                wl_center_from_click(60.0, 2.0, end, 10.0, 110.0),
+                wl_center_from_click(1.5, 10.0, 110.0, 2.0, end),
+            )
+        });
+        let _check = tracing::info_span!("assert", end).entered();
+        assert_eq!(actual, (10.0, 2.0, 10.0));
+    }
+}

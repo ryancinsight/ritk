@@ -136,11 +136,9 @@ def _check_headers(before, after, profile, identifiers, forward, reverse):
         assert "StudyDescription" not in after and "SeriesDescription" not in after
     else:
         assert all(after.get(key) == before.get(key) for key in EMPTY_TEMPORAL_ATTRIBUTES)
-    source_private = sum(element.tag.is_private for element in before.iterall())
-    after_private = sum(element.tag.is_private for element in after.iterall())
-    assert after_private == (source_private if profile == "basic" else 0)
-
-    seen = Counter()
+    # Both profiles remove private elements, including those in nested items.
+    assert not any(element.tag.is_private for element in after.iterall())
+    seen = Counter(source_private=sum(element.tag.is_private for element in before.iterall()))
     for original, current in _retained_fields(before, after):
         assert current.keyword not in REMOVED_PROVENANCE
         if current.VR in TEXT_VRS:
@@ -222,6 +220,7 @@ def test_real_series_export(
     assert len(output_sops) == count and sorted(output_series.values()) == series_sizes
     if profile == "enhanced":
         assert not output_uids.intersection(forward), "an original mapped UID survived in the header"
+    assert checked["source_private"] > 0
     assert checked["IrradiationEventUID"] == event_occurrences
     assert sum(reference in output_sops for reference in output_references) == internal_references
     if sop_class == MRImageStorage:
@@ -246,8 +245,8 @@ def test_real_ct_media_root_rejects_dicomdir(tmp_path):
     stats = anonymize_dicom_dir(str(source), str(output), profile="enhanced")
     assert stats["file_count"] == stats["error_count"] == 1
     assert stats["success_count"] == 0
-    [(path, message)] = stats["errors"]
-    assert Path(path) == source / "DICOMDIR"
+    [(ordinal, message)] = stats["errors"]
+    assert ordinal == 1
     assert "DICOMDIR" in message
     assert not list(output.iterdir())
     assert _manifest(source) == before

@@ -43,13 +43,11 @@ pub use grayscale::{
 pub use histogram::{compute_histogram, histogram_bin_center, histogram_peak_count, Histogram};
 pub use iris::color::NamedColorMap;
 pub use mesh_render::{DirectionalLight, MeshCamera, MeshRenderer, PhongMaterial};
-#[cfg(all(windows, not(target_arch = "wasm32"), test))]
+#[cfg(all(not(target_arch = "wasm32"), test))]
 pub(crate) use mip_vr::render_mip_axial_rgba;
-#[cfg(any(windows, target_arch = "wasm32"))]
 pub(crate) use mip_vr::render_mip_axial_rgba_into;
-#[cfg(all(windows, not(target_arch = "wasm32"), test))]
+#[cfg(all(not(target_arch = "wasm32"), test))]
 pub(crate) use mip_vr::render_vr_axial_rgba;
-#[cfg(any(windows, target_arch = "wasm32"))]
 pub(crate) use mip_vr::render_vr_axial_rgba_into;
 #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
 pub use mip_vr::{render_mip_axial, render_vr_axial};

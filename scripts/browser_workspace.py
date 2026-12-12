@@ -213,7 +213,7 @@ def verify(client: WebDriverClient, origin: str, study: Path, *, comparison: Pat
     wait("document.getElementById('ready')?.textContent === 'Ready.'")
     client.send_file_paths(client.find("#file-input"), files)
     wait("document.querySelectorAll('canvas[data-ritk-load-state=ready]').length === 3")
-    oracle = Path(__file__).resolve().parents[1] / "docs/manual/images/dicom-metis-real-browser-mri-edge.json"
+    oracle = Path(__file__).resolve().parent / "fixtures/mri-dir-authored-window.json"
     views = json.loads(oracle.read_text())["views"]
     for axis, name in enumerate(("axial", "coronal", "sagittal")):
         samples = [pixel for cycle in observations for pixel in cycle[axis]]

@@ -10,12 +10,12 @@ use super::routing::{EventRoute, RoutedBatch};
 use super::WindowAction;
 use super::{record_state, NativeViewerError, NativeViewerSession, VIRTUAL_KEY_OPEN_STUDY};
 use crate::app::action_adapter::ViewerActionDisposition;
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 use crate::presentation::translate_native_events;
 use crate::presentation::PresentationEvent;
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 use metis_platform::native::{NativeApplication, NativeFlow, WindowEvent};
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 use metis_platform::Framebuffer;
 use std::sync::atomic::Ordering;
 
@@ -74,7 +74,7 @@ impl NativeViewerSession {
     }
 }
 
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 impl NativeApplication for NativeViewerSession {
     type Error = NativeViewerError;
 
@@ -418,7 +418,7 @@ impl NativeViewerSession {
             }
         }
         let study_reopened = match open_study_requested {
-            #[cfg(windows)]
+            #[cfg(not(target_arch = "wasm32"))]
             Some(WindowAction::OpenStudy) if !chrome_exit && !viewer_exit => {
                 self.begin_study_open()?
             }
@@ -451,7 +451,7 @@ impl NativeViewerSession {
             false
         };
         let frame_changed = repaint || cine_repaint || chrome_repaint || study_reopened;
-        #[cfg(windows)]
+        #[cfg(not(target_arch = "wasm32"))]
         let frame_changed = self.poll_registration() || frame_changed;
         if terminal
             || matches!(

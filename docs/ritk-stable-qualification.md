@@ -8,8 +8,9 @@ The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.
 - [x] [patch] Triage all 13 unmaintained package versions and the yanked executor. Remove four maintenance findings, update the executor, and record the [owner and migration for every remaining dependency](../gap_audit.md#viewer-dependency-audit-patch).
 - [ ] [patch] Reconcile and retire the outstanding unmaintained dependency versions across the independent DICOM test peer, native accessibility and font stack, Metal backend and EXR codec. Replay the unwaived all-feature audit after each migration.
 - [x] [minor] Recover all three native encodings, reject ambiguous or incomplete inputs and verify signed words through pydicom and GDCM ([#1436](https://github.com/ryancinsight/ritk/pull/1436)).
-- [ ] [minor] Qualify opt-in study repair on mixed inputs, including source preservation and transaction rollback ([#1432](https://github.com/ryancinsight/ritk/issues/1432)).
+- [x] [minor] Qualify opt-in repair of mixed native and Part 10 inputs, preserving protected bytes and prior corrections. Roll back malformed input without printing source names ([#1432](https://github.com/ryancinsight/ritk/issues/1432)).
 - [x] [patch] Check both classic RGB precision orders, exact homogeneous samples, and rejection of missing and repeated stored precision after a valid scan (#1390).
+- [x] [major] RITK I/O 0.10.0 and ritk-python 0.14.0. Check counted failure positions, identifier-free warnings, callback identity and rejected output cleanup ([#1334](https://github.com/ryancinsight/ritk/issues/1334)).
 - [x] [patch] Exercise RITK I/O 0.10.0 file aliases, failed verification with and without existing output, cross-study rollback and failed removal (#1319, #1320, #1378).
 - [x] [minor] **0.4.0 DICOM export.** Basic and Strict preserve the downloaded CT’s cross-series references and open the same 34-image acquisition in Chromium and the native disk reader. Windows CI covers **Anonymize → Open exported copy** for both profiles on a separate study. The retained CT is tested locally. [DICOM export qualification](../backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md) · [Windows procedure](manual/development.md#five-series-ct-initial-selection).
 - [x] [minor] Published ritk-analyze 0.5.1, ritk-filter 0.6.1, ritk-io 0.9.0, ritk-metaimage 0.4.1, ritk-mgh 0.7.0 and ritk-nifti 0.5.1 from `db308af40`. All six archive checksums, version tags and fresh registry resolution passed after the [compatibility and release workflow](https://github.com/ryancinsight/ritk/actions/runs/45099368440). [Main CI](https://github.com/ryancinsight/ritk/actions/runs/45099368058) and [Python CI](https://github.com/ryancinsight/ritk/actions/runs/45099367500) passed.
@@ -19,6 +20,7 @@ The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.
 - [ ] [patch] Attach exact-revision evidence for the local exits and this member’s [Atlas qualification criteria](https://github.com/ryancinsight/atlas/blob/17b0124a7548ad81e817284afc5cb115c1d1bc78/docs/parity/repositories.json).
 
 - [x] [major] Accept the [DICOM frame migration](adr/0072-dicom-frame-migration.md).
+- [x] [major] Hold ritk-codecs 0.9.0 and ritk-dicom 0.7.0 out of automatic publication under ADR 0072.
 - [ ] [major] Verify downstream consumers and coordinate provider release approval before publishing ritk-codecs 0.9.0 or ritk-dicom 0.7.0.
 
 ## Patch sprint checklist
@@ -34,12 +36,19 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 
 ### 0.4 · Establish the installed candidate baseline
 
+- [x] [patch] AsterSlice 0.4.0. Check the histogram midpoint, inverse click, band and endpoint labels at fractional and subnormal scales ([#1484](https://github.com/ryancinsight/ritk/issues/1484)).
 - [x] [patch] AsterSlice 0.4.0. Verify the cine cap, retained fractional timing and linked cursor through a repeated timestamp and the next scheduled frame ([#1483](https://github.com/ryancinsight/ritk/issues/1483)).
 - [x] [patch] Verify initial contrast against sorted pixel ranks, rescaled DICOM bytes and the selected comparison plane (#1283).
 - [x] [patch] Compare measured counts, min, max, mean and population deviation with the displayed histogram for signed and unsigned 4 × 4 CT objects, with and without a padding range, including wholly padded slices.
 - [ ] [patch] Open a windowless 12-bit radiograph and a coronal MR study on installed hosts. Verify the opening plane, contrast, and persistence of a manual adjustment.
 - [x] [patch] Verify subunit PET output bytes, file LINEAR rejection, fractional drag and histogram state, and Metal MIP and VR samples (#1233, #1424).
 - [x] [patch] Verify three [packaged Chrome window cases](../scripts/browser_window.py) with real DICOM files, independent RGBA references and pointer drags (#1233).
+- [ ] [minor] Check SemVer and fresh registry resolution of ritk-codecs 0.9.0 followed by ritk-dicom 0.7.0 before promoting the direct decoder.
+- [x] [patch] Replay the 94-file saved MRI four times in packaged Chrome at both device scales. Compare all three planes and the full memory history on loads three and four.
+- [x] [patch] Check NIfTI and SEG import with a painted voxel and undo state after deferred editor initialization.
+- [x] [patch] Verify selected MR echo identity after adding a study. Compare both catalog entries with direct file loads and reject duplicate positions within one echo.
+- [x] [patch] Verify the Safari file picker and displayed MRI pixels on both architectures with the pinned XcodeGen archive ([saved-study matrix](https://github.com/ryancinsight/ritk/actions/runs/48938398676)).
+- [x] [patch] Inspect all four retained-session captures on Linux, macOS and Windows for [#1414](https://github.com/ryancinsight/ritk/issues/1414).
 - [x] [patch] Check #1308 with reverse-order MR files, a constant signal, three window presets, two wheel directions, manual pinning, key `0`, and exact rendered pixels.
 - [ ] [patch] Repeat the fractional PET preset and drag on installed Windows and browser hosts.
 
@@ -110,6 +119,7 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 
 - [ ] **0.8.0 — Confirm advanced scope.** Map accepted tools to native, CLI, Python or Rust entry points, dependencies, fixture IDs, reference outputs and explicit exclusions.
 - [ ] **0.8.1 — Qualify filtering and morphology.** Check spacing, boundaries and dtype against analytic/SimpleITK references, then verify native preview/reset and saved settings. [Filter work](../backlog/RITK-SNAP-NATIVE-FILTERS-001.md)
+- [x] [patch] Segmentation 0.6.1. Check both marker flood entry points with both connectivities, both line policies and all pairs of signed zeros and their positive neighbour ([#1478](https://github.com/ryancinsight/ritk/issues/1478)).
 - [x] [patch] Exercise the segmentation importer against matching, mirrored, displaced and sparse grids, including five external SEG files (#1236).
 - [ ] **0.8.2 — Qualify segmentation and RT.** Check label identity/geometry, supported SEG and RT structures, and RT Dose scaling, units and frame offsets. Document unsupported paths. [Segmentation](../backlog/RITK-SNAP-NATIVE-SEGMENTATION-001.md) · [RT](../backlog/RITK-SNAP-NATIVE-RT-001.md)
 - [ ] **0.8.3 — Qualify projections and 3D.** Compare supported MIP/minIP/mean/volume rendering against named phantom readback and replay cancel and navigation. [Projection](../backlog/RITK-SNAP-NATIVE-PROJECTION-001.md) · [Volume rendering](../backlog/RITK-SNAP-NATIVE-VR-001.md)

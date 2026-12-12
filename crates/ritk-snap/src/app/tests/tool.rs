@@ -282,3 +282,33 @@ fn tool_shortcut_b_selects_label_paint() {
     }
     assert_eq!(app.active_tool, ToolKind::LabelPaint);
 }
+
+#[cfg(not(feature = "eframe-shell"))]
+#[test]
+fn read_only_study_defers_dense_labels_until_valid_paint() {
+    use ritk_annotation::LabelId;
+
+    let mut app = SnapApp::default();
+    app.load_volume(test_volume([2, 3, 5]), "first study".into());
+    assert!(app.label_editor.is_none());
+    app.label_brush_radius = 0;
+    app.active_tool = ToolKind::LabelErase;
+    app.apply_label_at_pointer(0, Some(ImagePoint::new(0.5, 0.5)));
+    assert!(app.label_editor.is_none());
+    app.active_tool = ToolKind::LabelPaint;
+    app.apply_label_at_pointer(0, None);
+    assert!(app.label_editor.is_none());
+    let slice = app.axis_slice_info(0).0;
+    app.apply_label_at_pointer(0, Some(ImagePoint::new(0.5, 0.5)));
+    let editor = app
+        .label_editor
+        .as_mut()
+        .expect("paint materializes labels");
+    assert_eq!(editor.current_map().label_at([slice, 0, 0]), LabelId(1));
+    assert!(editor.undo());
+    assert_eq!(editor.current_map().label_at([slice, 0, 0]), LabelId(0));
+    assert!(editor.redo());
+    assert_eq!(editor.current_map().label_at([slice, 0, 0]), LabelId(1));
+    app.load_volume(test_volume([2, 3, 5]), "replacement study".into());
+    assert!(app.label_editor.is_none());
+}
