@@ -12,11 +12,12 @@ categories.workspace = true
 homepage.workspace = true
 
 [dependencies]
-ritk-core = { workspace = true }
 ritk-image = { path = "../ritk-image", version = "0.6.0" }
 ritk-spatial = { workspace = true }
 anyhow = { workspace = true }
-consus-hdf5 = { workspace = true }
+# `deflate` registers the HDF5 deflate filter that libminc applies to
+# compressed (chunked) images.
+consus-hdf5 = { workspace = true, features = ["deflate"] }
 consus-core = { workspace = true }
 consus-io = { workspace = true }
 coeus-core = { workspace = true }

@@ -136,3 +136,77 @@ fn gaussian_preserves_shape() {
         "shape must be preserved after Gaussian"
     );
 }
+
+// ── gaussian_smooth_normalized_flat_3d (ritk#1467) ────────────────────────
+
+/// Normalised convolution keeps a constant field constant up to every face,
+/// where the zero-padded smoother darkens it, and matches the zero-padded
+/// smoother wherever the kernel fits inside the volume.
+#[test]
+fn normalized_smoothing_preserves_constants_at_the_border() {
+    use ritk_filter::gaussian::{gaussian_smooth_flat_3d, gaussian_smooth_normalized_flat_3d};
+    let dims = [12usize, 13, 14];
+    let n = dims.iter().product::<usize>();
+    let sigma = [GaussianSigma::new_unchecked(1.5); 3];
+    let spacing = [1.0, 1.0, 1.0];
+
+    let constant = vec![1000.0f32; n];
+    let normalized = gaussian_smooth_normalized_flat_3d(&constant, dims, sigma, spacing);
+    let zero_padded = gaussian_smooth_flat_3d(&constant, dims, sigma, spacing);
+    let max_err = normalized
+        .iter()
+        .map(|&v| (v - 1000.0).abs())
+        .fold(0.0f32, f32::max);
+    assert!(max_err < 1e-3, "normalised constant drifts by {max_err}");
+    assert!(
+        zero_padded[0] < 700.0,
+        "precondition: zero padding darkens the corner"
+    );
+
+    let ramp: Vec<f32> = (0..n).map(|i| (i % 97) as f32).collect();
+    let a = gaussian_smooth_normalized_flat_3d(&ramp, dims, sigma, spacing);
+    let b = gaussian_smooth_flat_3d(&ramp, dims, sigma, spacing);
+    let r = 5; // ⌈3σ⌉ for σ = 1.5
+    let at = |z: usize, y: usize, x: usize| (z * dims[1] + y) * dims[2] + x;
+    for z in r..dims[0] - r {
+        for y in r..dims[1] - r {
+            for x in r..dims[2] - r {
+                let i = at(z, y, x);
+                assert!(
+                    (a[i] - b[i]).abs() < 1e-3,
+                    "interior {i}: {} vs {}",
+                    a[i],
+                    b[i]
+                );
+            }
+        }
+    }
+}
+
+/// At a border voxel the output is the Gaussian-weighted mean of the in-bounds
+/// voxels only: for a 1-voxel-thick line the brute-force weighted mean
+/// `Σ_{in} w_k I_k / Σ_{in} w_k` is the reference.
+#[test]
+fn normalized_smoothing_is_the_in_bounds_weighted_mean() {
+    use ritk_filter::gaussian::gaussian_smooth_normalized_flat_3d;
+    let line: Vec<f32> = (0..9).map(|i| (i * i) as f32).collect();
+    let dims = [1usize, 1, 9];
+    let sigma = [GaussianSigma::new_unchecked(1.0); 3];
+    let out = gaussian_smooth_normalized_flat_3d(&line, dims, sigma, [1.0; 3]);
+    let kernel = ritk_filter::gaussian_kernel(1.0f32, Some(3));
+    for (p, &got) in out.iter().enumerate() {
+        let (mut num, mut den) = (0.0f64, 0.0f64);
+        for (k, &w) in kernel.iter().enumerate() {
+            let s = p as isize + k as isize - 3;
+            if (0..9).contains(&s) {
+                num += f64::from(w) * f64::from(line[s as usize]);
+                den += f64::from(w);
+            }
+        }
+        let want = num / den;
+        assert!(
+            (f64::from(got) - want).abs() < 1e-4,
+            "p={p}: {got} vs {want}"
+        );
+    }
+}

@@ -125,7 +125,7 @@ fn write_ct_slice(
     ));
     let pixels = DicomTag::new(0x7fe0, 0x0010);
     if transfer_syntax == ritk_dicom::TransferSyntaxKind::RleLossless.uid() {
-        let frame = ritk_codecs::encode_rle_lossless_fragment_u16_grayscale(values);
+        let frame = ritk_codecs::encode_rle_lossless_frame(values, 1, 2).expect("RLE encode");
         obj.put(DataElement::new(
             pixels,
             VR::OB,

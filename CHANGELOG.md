@@ -82,6 +82,7 @@
 
 ### Fixed
 
+- [patch] [#1176](https://github.com/ryancinsight/ritk/issues/1176) K-means counts cluster members as integers and sums their intensities in `f64`. An `f32` count stopped at 2²⁴, so a cluster larger than that (e.g. the background of a 512×512×128 volume) got a centroid pulled toward its first voxel.
 - [patch] [#1478](https://github.com/ryancinsight/ritk/issues/1478) Marker-controlled watershed now assigns both signs of zero the same flood priority. A negative zero in a valley could move the dividing line off the ridge. Positive subnormals retain their distinct priority.
 - [patch] [#1474](https://github.com/ryancinsight/ritk/issues/1474) `ThresholdMaximumConnectedComponentsFilter` starts its threshold search at the midpoint `lo + (hi − lo)/2`, as ITK does. Images whose minimum exceeded half their range, such as MR or PET with a positive floor, returned a threshold below the minimum and an all-foreground mask.
 - [patch] [#1475](https://github.com/ryancinsight/ritk/issues/1475) `merge_label_maps` with `MergeLabelMethod::Keep` relabels each colliding object once, as ITK `main` does. With three or more inputs, objects deferred by an earlier input were re-added for every later input, so labels were skipped and stale copies could overwrite later objects. Released ITK up to v6.0b02 and SimpleITK 2.x still show the old behaviour.
@@ -120,6 +121,10 @@
 
 ## ritk-codecs 0.9.0 (unreleased)
 
+### Breaking
+
+- [minor] `encode_rle_lossless_frame(samples, samples_per_pixel, cols)` replaces `encode_rle_lossless_fragment_u16_grayscale` and the public `packbits_encode`; it is generic over the sample type (#1469).
+
 ### Added
 
 - [minor] `decode_native_pixel_bytes_into` decodes native integer pixels into a caller-owned plane.
@@ -132,6 +137,7 @@
 - [patch] Decode JPEG 2000 packets in which an included code-block contributes zero bytes to a quality layer, as T.800 §B.10.7 allows.
 - [patch] Write a T.81-valid selection value (Ss = 2) for non-hierarchical lossless JPEG; Ss = 0 is reserved for hierarchical frames.
 - [patch] Honour JPEG-LS LSE preset MAXVAL and RESET, and default each zero threshold individually (ISO 14495-1 C.2.4.1.1).
+- [patch] DICOM RLE Lossless encoding PackBits-encodes each row of each segment on its own, so no run crosses a row boundary (PS3.5 G.3.1), and pads each segment once to even length (#1469).
 
 ## ritk-python 0.14.0 (unreleased)
 
@@ -152,6 +158,7 @@
   Match `VerifyIssue::PatientLeak { tag }` in place of `{ value }`. Match
   `GeometryMismatch { tag, detail }` or use `..` to ignore fields. Verification
   errors display the issue class and applicable tag. Protect detailed reports.
+- [major] DICOM-SEG: `SegEncoding::Fractional` carries a `FractionalCoding` (Segmentation Fractional Type and Maximum Fractional Value). `DicomSegmentation` gains `fractional`, `DicomSegmentInfo` gains `label_id`, and `SegmentationType::from_dicom_str` returns `Option` ([#1472](https://github.com/ryancinsight/ritk/issues/1472), [#1482](https://github.com/ryancinsight/ritk/issues/1482)).
 
 ### Added
 
@@ -179,6 +186,10 @@
 - [patch] Tighten the RGB codec test fixtures: RLE rows are encoded separately with one segment pad (PS3.5 G.3), the JPEG baseline fixture carries explicit RGB components instead of YCbCr declared as RGB, and the JPEG 2000 fixture ships in the `ritk-io` package. Planar=1 codec tests check tolerant decode, not header conformance (#1374).
 
 - [patch] RT Dose reads Dose Summation Type from (3004,000A) and requires Dose Units (3004,0002) to be `GY`; relative, missing and legacy summation-in-units files are refused. 16-bit samples and signed ERROR dose decode correctly, and the writer emits `GY`, the summation type in its own tag, and signed samples for ERROR dose (#1248).
+
+- [patch] DICOM-SEG keeps label IDs through save and load: segments stay numbered 1, 2, … and each records its label ID in a private block, so labels {1, 3, 7} no longer come back as {1, 2, 3} ([#1482](https://github.com/ryancinsight/ritk/issues/1482)).
+
+- [patch] DICOM-SEG FRACTIONAL writes the value for 1.0 inside segments plus Segmentation Fractional Type (0062,0010) and Maximum Fractional Value (0062,000E). The reader keeps both and labels a pixel when its fraction is at least 0.5, not when it is nonzero. LABELMAP and incomplete codings are refused by name, and a shared Segment Identification applies to every frame ([#1472](https://github.com/ryancinsight/ritk/issues/1472)).
 
 - [patch] RT Dose normalizes an absolute (option b) Grid Frame Offset Vector to offsets relative to Image Position (Patient), refuses any other non-zero first offset, and refuses a multi-frame dose without the vector instead of inventing 1 mm planes (#1278).
 
@@ -378,6 +389,8 @@
   existing image carriers.
 
 ### Fixed
+
+- [patch] `ritk-interpolation`: interpolating an image with a zero extent on any axis returns `0.0` for every query in both bounds policies (ITK's `ResampleImageFilter` default pixel value). The B-spline kernel no longer reads out of bounds in `Extend` mode; it uses checked indexing and the crate now forbids `unsafe` code. Huge or infinite coordinates no longer overflow the B-spline, linear or Lanczos tap arithmetic (#1463).
 
 - [patch] Qualify the packaged workstation using native Safari’s macOS Open panel and hosted Chromium WebGPU. Four consecutive MRI loads in one page verify the three displayed planes and WebAssembly capacity. All three browser engines check real rejected file batches and listener cleanup.
 

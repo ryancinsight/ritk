@@ -2,7 +2,7 @@
 
 use super::tests::{rgb_slice_dataset, write_part10};
 use super::*;
-use crate::format::dicom::rle_fixture::build_rle_fragment_from_planes;
+use ritk_codecs::encode_rle_lossless_frame;
 use ritk_dicom::dataset::{DataElement, PixelFragments, PrimitiveValue, SmallVec, VR};
 
 const EXPLICIT_LE: &str = "1.2.840.10008.1.2.1";
@@ -59,9 +59,9 @@ fn write_native_series(dir: &Path, planar: u16) {
 /// The payload is identical whatever `planar` declares.
 fn write_rle_series(dir: &Path, planar: u16) {
     for slice in 0..2_u8 {
-        let [red, green, blue] = planes(&interleaved(slice));
         let fragment =
-            build_rle_fragment_from_planes(&[&red, &green, &blue], usize::from(DIMENSIONS[1]));
+            encode_rle_lossless_frame(&interleaved(slice), 3, usize::from(DIMENSIONS[1]))
+                .expect("RLE encode");
         let fragments: SmallVec<[Vec<u8>; 2]> = SmallVec::from_vec(vec![fragment]);
         let uid = format!("2.25.9{planar}0{slice}");
         let mut obj = rgb_slice_dataset(
