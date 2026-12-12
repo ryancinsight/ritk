@@ -1,5 +1,11 @@
 # RITK Gap Audit
 
+## Import source framing [patch]
+
+In [#1443](https://github.com/ryancinsight/ritk/pull/1443) C-STORE synthesized file meta but reported it as original both before and after decoding. The direct Part 10 and C-STORE routes now keep identical pixels and distinct origins through decode.
+
+In Chrome, the packaged viewer offered a ZIP in all four negative cases. Basic and Strict exports of mixed studies, and Strict exports of mixed or native series now produce zero downloads and no reusable copy. Valid originals and restored preambles retain pixel bytes, remap the SOP instance and anonymize the patient ID. These checks do not qualify other browsers or the installed viewer.
+
 ## DICOM candidate count [patch]
 
 During [study import](https://github.com/ryancinsight/ritk/issues/1432) review, explicit paths, directory, selected file, DICOMDIR, named Part 10 bytes and C-STORE all admitted two candidates at a limit of one. Count inputs before filtering by series. A reachable, active DICOMDIR IMAGE requires a separate identity check even when its path repeats. Count those records before opening any member.

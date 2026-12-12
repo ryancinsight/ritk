@@ -312,7 +312,8 @@ pub fn scan_dicom_instances_with_budget(
             bytes,
             None,
             budget,
-            DicomSourceFraming::OriginalPart10,
+            // C-STORE carries the dataset. make_part10_bytes synthesized file meta.
+            DicomSourceFraming::ReconstructedPart10,
         )?;
     }
     accumulator.finish(PathBuf::from("scp://series"))
