@@ -54,7 +54,7 @@ after the public recovery and Part 10 write. Pydicom also matched every
 dataset value, including the nested reference, rotated orientation and
 0.625 × 1.375 spacing. Removing the final byte, appending one byte or
 omitting the instance UID failed for each encoding. The [opt-in repair](https://github.com/ryancinsight/ritk/pull/1440)
-now handles mixed folders transactionally. On `f6ed90031`, repairing a live
+now handles mixed folders transactionally. Before the preservation fixes, repairing a live
 time also changed historical 07:29 and rewrote protected sources. The
 [preservation fixes](https://github.com/ryancinsight/ritk/pull/1445) keep
 both framed and bare protected instances byte-identical. Only the live time
