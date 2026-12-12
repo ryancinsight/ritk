@@ -40,7 +40,8 @@ mod value_units;
 pub use value_units::{DicomModalityValue, DicomValueUnit, SuvNormalization};
 
 pub use anonymize::{
-    anonymize_dicom_directory, anonymize_dicom_directory_verified, anonymize_dicom_file,
+    anonymize_dicom_directory, anonymize_dicom_directory_verified,
+    anonymize_dicom_directory_with_source_paths, anonymize_dicom_file,
     anonymize_dicom_file_verified, anonymize_dicom_study, anonymize_object, verify,
     AnonymizationProfile, AnonymizeError, AnonymizeOptions, AnonymizeResult, AnonymizeStats,
     CleaningPolicy, StudyAnonymizeError, StudyAnonymizeReport, TagAction,
@@ -105,8 +106,9 @@ pub use rt_plan::{
     read_rt_plan, write_rt_plan, RtBeamInfo, RtFractionGroup, RtPlanInfo, RT_PLAN_SOP_CLASS_UID,
 };
 pub use rt_struct::{
-    label_map_to_rt_struct, read_rt_struct, rt_roi_to_polydata, write_rt_struct,
-    ContourGeometricType, RtContour, RtRoiInfo, RtRoiInterpretedType, RtStructureSet,
+    label_map_to_rt_struct, read_rt_struct, rt_roi_to_polydata, try_rt_roi_to_polydata,
+    write_rt_struct, ContourGeometricType, RtContour, RtRoiInfo, RtRoiInterpretedType,
+    RtStructureSet,
 };
 pub use seg::{
     dicom_seg_to_label_map, label_map_to_dicom_seg, read_dicom_seg, write_dicom_seg,

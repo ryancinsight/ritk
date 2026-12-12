@@ -341,7 +341,7 @@ fn verified_header_anonymization_reopens_precise_pixels_and_rejects_short_final_
                 verify_dicom_file, VerifyIssue, VerifyOptions,
             };
             let report = verify_dicom_file(&path, &VerifyOptions::default())?;
-            assert!(report.issues.iter().any(|issue| matches!(issue, VerifyIssue::GeometryMismatch { detail } if detail.contains("PixelData length 40 < expected 2-frame 48"))));
+            assert!(report.issues.iter().any(|issue| matches!(issue, VerifyIssue::GeometryMismatch { detail, .. } if detail.contains("PixelData length 40 < expected 2-frame 48"))));
         } else {
             let files = export?;
             let volume = load_volume_from_bytes(&files[0].0, &files[0].1)?;

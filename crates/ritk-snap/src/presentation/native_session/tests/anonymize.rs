@@ -27,7 +27,7 @@ fn exported(root: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The prohibited values the export gate finds in `files`, one per leaking
+/// The tags the export gate finds in `files`, one per leaking
 /// element; any other issue appears as its message.
 fn leaks(files: &[PathBuf], values: &[&str]) -> Vec<String> {
     let options = VerifyOptions {
@@ -37,7 +37,7 @@ fn leaks(files: &[PathBuf], values: &[&str]) -> Vec<String> {
     verify_dicom_instances(files, &options)
         .into_iter()
         .map(|(_, issue)| match issue {
-            VerifyIssue::PatientLeak { value } => value,
+            VerifyIssue::PatientLeak { tag } => tag.canonical(),
             other => other.to_string(),
         })
         .collect()
@@ -62,7 +62,7 @@ fn native_anonymize_basic_replaces_identifiers_and_instance_uids() {
     let identifiers = ["FIXTURE^PATIENT", "RITK-TEST-001", fixtures::SERIES_UID];
     assert_eq!(
         leaks(&instances(root.path()), &identifiers),
-        identifiers.repeat(3),
+        ["0010,0010", "0010,0020", "0020,000E"].repeat(3),
         "the gate must see the source identifiers"
     );
 
@@ -71,7 +71,7 @@ fn native_anonymize_basic_replaces_identifiers_and_instance_uids() {
         .expect("export a de-identified copy");
 
     assert_eq!(leaks(&exported(&output), &identifiers), [""; 0]);
-    assert_eq!(leaks(&exported(&output), &[STUDY_DATE]), [STUDY_DATE; 3]);
+    assert_eq!(leaks(&exported(&output), &[STUDY_DATE]), ["0008,0020"; 3]);
     assert_eq!(
         session.app.status_message,
         format!(
@@ -300,7 +300,7 @@ fn native_anonymize_failure_names_the_first_issue_and_its_file() {
 fn native_anonymize_status_omits_the_identifying_value_and_its_source_filename() {
     for issue in [
         VerifyIssue::PatientLeak {
-            value: "fixture-identity".into(),
+            tag: ritk_dicom::dataset::DicomTag::new(0x0010, 0x0020),
         },
         VerifyIssue::ResidualIdentifier {
             tag: "PatientID".into(),
@@ -328,7 +328,7 @@ fn native_anonymize_hides_identity_when_an_earlier_issue_is_structural() {
         (
             path.clone(),
             VerifyIssue::PatientLeak {
-                value: "fixture-identity".into(),
+                tag: ritk_dicom::dataset::DicomTag::new(0x0010, 0x0020),
             },
         ),
     ];

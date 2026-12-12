@@ -40,11 +40,15 @@ fn quad_grid(cells: usize) -> VtkPolyData {
             ]);
         }
     }
-    let mut polygons = Vec::with_capacity(cells * cells);
+    let mut polygons = gaia::domain::topology::PackedRowsBuilder::try_with_capacity(
+        cells * cells,
+        4 * cells * cells,
+    )
+    .expect("benchmark allocation");
     for r in 0..cells {
         for c in 0..cells {
             let tl = r * rows + c;
-            polygons.push(vec![
+            polygons.push_row([
                 u32::try_from(tl).expect("benchmark point index fits u32"),
                 u32::try_from(tl + 1).expect("benchmark point index fits u32"),
                 u32::try_from(tl + rows + 1).expect("benchmark point index fits u32"),
@@ -54,7 +58,7 @@ fn quad_grid(cells: usize) -> VtkPolyData {
     }
     VtkPolyData {
         points,
-        polygons,
+        polygons: polygons.finish(),
         ..Default::default()
     }
 }

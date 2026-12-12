@@ -48,9 +48,12 @@ fn geometry_is_required_of_pixel_data_and_of_nothing_else() {
     assert!(report_like
         .remove_element(DicomTag::new(0x7FE0, 0x0010))
         .is_some());
-    let missing = [VerifyIssue::GeometryMismatch {
-        detail: "Rows/Columns/BitsAllocated must all be present".to_owned(),
-    }];
+    let missing = |tag| {
+        [VerifyIssue::GeometryMismatch {
+            tag,
+            detail: "Rows/Columns/BitsAllocated must all be present".to_owned(),
+        }]
+    };
     let pixel_elements = [
         (DicomTag::new(0x7FE0, 0x0008), VR::OF, vec![0_u8; 4]),
         (DicomTag::new(0x7FE0, 0x0009), VR::OD, vec![0_u8; 8]),
@@ -64,7 +67,7 @@ fn geometry_is_required_of_pixel_data_and_of_nothing_else() {
             &VerifyOptions::default(),
         )
         .unwrap();
-        assert_eq!(found.issues, missing, "{tag}");
+        assert_eq!(found.issues, missing(tag), "{tag}");
     }
 
     let without_pixels = verify_dicom_file(
@@ -79,7 +82,7 @@ fn geometry_is_required_of_pixel_data_and_of_nothing_else() {
     .unwrap();
 
     assert_eq!(without_pixels.issues, []);
-    assert_eq!(with_pixels.issues, missing);
+    assert_eq!(with_pixels.issues, missing(DicomTag::new(0x7FE0, 0x0010)));
 }
 
 #[test]
@@ -115,6 +118,7 @@ fn a_frame_is_sized_in_packed_bits_only_when_one_bit_is_allocated() {
         .unwrap();
         let issues: Vec<VerifyIssue> = expected
             .map(|expected| VerifyIssue::GeometryMismatch {
+                tag: DicomTag::new(0x7FE0, 0x0010),
                 detail: format!(
                     "PixelData length {length} < expected single-frame {expected} \
                      (rows={side} cols={side} samples=1 bits={bits})"
@@ -156,6 +160,7 @@ fn a_frame_size_past_64_bits_is_a_mismatch() {
         assert_eq!(
             report.issues,
             [VerifyIssue::GeometryMismatch {
+                tag: DicomTag::new(0x7FE0, 0x0010),
                 detail: format!(
                     "frame size exceeds 64 bits \
                      (rows=4294967295 cols=4294967295 samples=4294967295 bits={bits})"
@@ -176,6 +181,7 @@ fn a_zero_or_unreadable_samples_per_pixel_is_a_mismatch() {
                 VR::US,
                 PrimitiveValue::from(0_u16),
             ),
+            DicomTag::new(0x7FE0, 0x0010),
             "non-positive geometry rows=2 cols=2 samples=0 bits=16",
         ),
         (
@@ -184,10 +190,11 @@ fn a_zero_or_unreadable_samples_per_pixel_is_a_mismatch() {
                 VR::LO,
                 PrimitiveValue::from("three"),
             ),
+            ritk_dicom::tags::SAMPLES_PER_PIXEL,
             "SamplesPerPixel is present and is not a number",
         ),
     ];
-    for (samples, detail) in cases {
+    for (samples, tag, detail) in cases {
         let mut object = build_object("1.2.3.4.5.6", "1.2.3.4.5.7", "1.2.3.4.5.8");
         object.put(samples);
         let report = verify_dicom_file(
@@ -198,6 +205,7 @@ fn a_zero_or_unreadable_samples_per_pixel_is_a_mismatch() {
         assert_eq!(
             report.issues,
             [VerifyIssue::GeometryMismatch {
+                tag,
                 detail: detail.to_owned(),
             }]
         );
