@@ -58,6 +58,7 @@ fn check_line(labels: &[u32], values: &[f32], minimum: usize, expected: &[u32]) 
 
 #[test]
 fn small_fragment_joins_closest_neighbour_over_whole_boundary() {
+    check_line(&[7, 7], &[1., 2.], 3, &[0, 0]);
     // The first boundary touches 0. The opposite boundary touches 9.
     check_line(
         &[0, 0, 0, 0, 1, 1, 2, 2, 2, 2, 2, 2],

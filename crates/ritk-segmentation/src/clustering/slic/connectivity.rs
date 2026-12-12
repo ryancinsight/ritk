@@ -73,6 +73,7 @@ pub fn enforce_connectivity(
     // If all voxels share the same label, skip connectivity enforcement.
     let first = labels[0];
     if labels.iter().all(|&l| l == first) {
+        labels.fill(0);
         return;
     }
 

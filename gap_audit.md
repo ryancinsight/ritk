@@ -196,7 +196,7 @@ so corrections need a separate compatibility decision.
 
 ## SLIC convergence [patch]
 
-At `fc5f2c7c0` the first boundary hid the closest neighbour. At `b7a916f99` ten passes still left two 1,024-voxel regions below a 1,025-voxel minimum. Each pass now at least doubles the smallest unresolved region. The [public regressions](crates/ritk-segmentation/tests/slic_connectivity.rs) cover both sides of this boundary and repeat application. One candidate per component replaces sorting directed boundary pairs. A locked nextest run of ritk-segmentation on macOS arm64 passed all 499 tests without skips. The new selection agrees with `b7a916f99` on 10,000 deterministic fixtures of at most 240 voxels.
+At `fc5f2c7c0` the first boundary hid the closest neighbour. At `b7a916f99` ten passes still left two 1,024-voxel regions below a 1,025-voxel minimum. Each pass now at least doubles the smallest unresolved region. A single region retains its membership and takes consecutive label zero, including when its input label is seven. The [public regressions](crates/ritk-segmentation/tests/slic_connectivity.rs) cover both sides of this boundary and repeat application. One candidate per component replaces sorting directed boundary pairs. A locked nextest run of ritk-segmentation on macOS arm64 passed all 499 tests without skips. The new selection agrees with `b7a916f99` on 10,000 deterministic fixtures of at most 240 voxels.
 
 ## Segmentation patient grids [patch]
 
