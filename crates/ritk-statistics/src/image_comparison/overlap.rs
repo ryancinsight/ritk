@@ -84,25 +84,9 @@ where
         prediction_values.len(),
         ground_truth_values.len()
     );
-    let (intersection, prediction_sum, ground_truth_sum) = prediction_values
-        .iter()
-        .zip(ground_truth_values.iter())
-        .fold(
-            (0.0_f32, 0.0_f32, 0.0_f32),
-            |(intersection, prediction, ground_truth), (&left, &right)| {
-                (
-                    intersection + left * right,
-                    prediction + left,
-                    ground_truth + right,
-                )
-            },
-        );
-    let denominator = prediction_sum + ground_truth_sum;
-    Ok(if denominator < f32::EPSILON {
-        1.0
-    } else {
-        2.0 * intersection / denominator
-    })
+    // Accumulate in f64 via the shared core: an f32 running sum saturates at
+    // 2^24 unit voxels and drives Dice toward 1.0 (#1185).
+    Ok(dice_from_slices(prediction_values, ground_truth_values))
 }
 
 /// Compute the ITK `SimilarityIndexImageFilter` overlap (`sitk.SimilarityIndex`).
@@ -124,5 +108,11 @@ where
 {
     let a_values = a.data_slice()?;
     let b_values = b.data_slice()?;
+    anyhow::ensure!(
+        a_values.len() == b_values.len(),
+        "similarity index requires equal element counts: {} != {}",
+        a_values.len(),
+        b_values.len()
+    );
     Ok(similarity_index_from_slices(a_values, b_values))
 }

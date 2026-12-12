@@ -1,5 +1,7 @@
 //! Spatial resampling and source-plane attribution.
 
+use ritk_codecs::pixel_layout::{PaddingMarkError, StoredPaddingMask};
+
 /// Resample decoded frames from nonuniform source positions to a uniform grid.
 ///
 /// `decoded_frames` is one contiguous, row-major buffer of `src_positions.len()`
@@ -89,25 +91,70 @@ pub(in crate::format::dicom) fn resample_frames_with_provenance(
     frame_len: usize,
     src_positions: &[f64],
     target_spacing: f64,
-    mut record: impl FnMut(SliceSource),
+    record: impl FnMut(SliceSource),
 ) -> Vec<f32> {
+    let Ok((pixels, _)) = resample_frames_and_padding(
+        decoded_frames,
+        frame_len,
+        src_positions,
+        target_spacing,
+        &StoredPaddingMask::new(decoded_frames.len()),
+        record,
+    ) else {
+        unreachable!("an empty padding mask does not allocate during resampling");
+    };
+    pixels
+}
+
+/// Resample frames and propagate padding.
+///
+/// An output sample is padding when either bracketing source sample is padding.
+/// In-FOV samples, where neither source is padding, keep the linear blend.
+///
+/// # Errors
+/// Returns an error when the output padding mask cannot be allocated or a
+/// source mask does not fit the decoded frame count.
+pub(in crate::format::dicom) fn resample_frames_and_padding(
+    decoded_frames: &[f32],
+    frame_len: usize,
+    src_positions: &[f64],
+    target_spacing: f64,
+    source_padding: &StoredPaddingMask,
+    mut record: impl FnMut(SliceSource),
+) -> Result<(Vec<f32>, StoredPaddingMask), PaddingMarkError> {
     debug_assert_eq!(
         decoded_frames.len(),
         frame_len.saturating_mul(src_positions.len())
     );
+    let copy_input = || -> Result<(Vec<f32>, StoredPaddingMask), PaddingMarkError> {
+        let mut padding = StoredPaddingMask::new(decoded_frames.len());
+        padding.or_from(source_padding, 0)?;
+        Ok((decoded_frames.to_vec(), padding))
+    };
     let Some((&first, &last)) = src_positions.first().zip(src_positions.last()) else {
-        return decoded_frames.to_vec();
+        return copy_input();
     };
     let span = last - first;
     if target_spacing <= 0.0 || !target_spacing.is_finite() || span <= 0.0 || !span.is_finite() {
         for index in 0..src_positions.len() {
             record(SliceSource::Acquired(index));
         }
-        return decoded_frames.to_vec();
+        return copy_input();
     }
     let n_target = resampled_frame_count(src_positions, target_spacing);
     let mut output = vec![0.0_f32; n_target * frame_len];
+    let mut padding = StoredPaddingMask::new(output.len());
     let frame_at = |i: usize| &decoded_frames[i * frame_len..(i + 1) * frame_len];
+    let copy_frame = |padding: &mut StoredPaddingMask, dest_frame: usize, source_frame: usize| {
+        let mut frame = StoredPaddingMask::new(frame_len);
+        let start = source_frame.saturating_mul(frame_len);
+        for index in 0..frame_len {
+            if source_padding.is_padding(start + index) == Some(true) {
+                frame.try_mark(index)?;
+            }
+        }
+        padding.or_from(&frame, dest_frame.saturating_mul(frame_len))
+    };
 
     // Indexed slicing rather than `chunks_mut(frame_len)`: a degenerate
     // zero-length frame (`frame_len == 0`) makes every output frame empty,
@@ -135,10 +182,12 @@ pub(in crate::format::dicom) fn resample_frames_with_provenance(
             });
         if let Some(i) = acquired {
             dest.copy_from_slice(frame_at(i));
+            copy_frame(&mut padding, k, i)?;
             record(SliceSource::Acquired(i));
         } else if idx == 0 || idx == src_positions.len() {
             let nearest = idx.saturating_sub(1);
             dest.copy_from_slice(frame_at(nearest));
+            copy_frame(&mut padding, k, nearest)?;
             record(SliceSource::Copied(nearest));
         } else {
             let lower = idx - 1;
@@ -147,10 +196,25 @@ pub(in crate::format::dicom) fn resample_frames_with_provenance(
             record(SliceSource::Interpolated { lower, upper });
             let t = ((target_pos - src_positions[lower]) / gap) as f32;
             let one_minus_t = 1.0_f32 - t;
-            for ((d, &a), &b) in dest.iter_mut().zip(frame_at(lower)).zip(frame_at(upper)) {
-                *d = one_minus_t * a + t * b;
+            let lower_at = lower * frame_len;
+            let upper_at = upper * frame_len;
+            for (j, ((d, &a), &b)) in dest
+                .iter_mut()
+                .zip(frame_at(lower))
+                .zip(frame_at(upper))
+                .enumerate()
+            {
+                let lower_pad = source_padding.is_padding(lower_at + j) == Some(true);
+                let upper_pad = source_padding.is_padding(upper_at + j) == Some(true);
+                if lower_pad || upper_pad {
+                    padding.try_mark(k * frame_len + j)?;
+                    // Keep a real padding sample. Do not blend it with tissue.
+                    *d = if lower_pad { a } else { b };
+                } else {
+                    *d = one_minus_t * a + t * b;
+                }
             }
         }
     }
-    output
+    Ok((output, padding))
 }

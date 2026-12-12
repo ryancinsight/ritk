@@ -305,6 +305,7 @@ impl Pane<'_> {
                 mean,
                 std_dev,
                 area_mm2,
+                excluded,
                 ..
             } => {
                 let a = image_point(*top_left);
@@ -314,7 +315,11 @@ impl Pane<'_> {
                     self.line(overlay, pair[0], pair[1], ROI_COLOR)?;
                 }
                 self.line(overlay, corners[3], corners[0], ROI_COLOR)?;
-                self.label(labels, b, image_scale.roi_label(*mean, *std_dev, *area_mm2))?;
+                self.label(
+                    labels,
+                    b,
+                    image_scale.roi_label(*mean, *std_dev, *area_mm2, *excluded),
+                )?;
             }
             Annotation::RoiEllipse {
                 center,
@@ -322,6 +327,7 @@ impl Pane<'_> {
                 mean,
                 std_dev,
                 area_mm2,
+                excluded,
                 ..
             } => {
                 let mut previous = None;
@@ -340,7 +346,7 @@ impl Pane<'_> {
                 self.label(
                     labels,
                     image_point(*center),
-                    image_scale.roi_label(*mean, *std_dev, *area_mm2),
+                    image_scale.roi_label(*mean, *std_dev, *area_mm2, *excluded),
                 )?;
             }
             Annotation::HuPoint { pos, value, .. } => {
@@ -418,10 +424,14 @@ fn plane_point(axis: usize, affine: AffineTransform, point: PatientPointMm) -> O
     if voxel.iter().any(|value| !value.is_finite()) {
         return None;
     }
+    // `patient_to_voxel` yields continuous voxel indices (voxel i's centre
+    // is i) while `Pane::point` takes edge coordinates (pixel i spans
+    // [i, i + 1)), so shift by half a pixel onto the voxel centre (#1225).
+    let edge = |index: f64| index + 0.5;
     match axis {
-        0 => Some([voxel[2], voxel[1]]),
-        1 => Some([voxel[2], voxel[0]]),
-        2 => Some([voxel[1], voxel[0]]),
+        0 => Some([edge(voxel[2]), edge(voxel[1])]),
+        1 => Some([edge(voxel[2]), edge(voxel[0])]),
+        2 => Some([edge(voxel[1]), edge(voxel[0])]),
         _ => None,
     }
 }

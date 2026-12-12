@@ -32,7 +32,8 @@ use tracing::info;
 /// Build a region connectome from streamlines and a parcellation.
 #[derive(clap::Args, Debug)]
 pub struct ConnectomeArgs {
-    /// Streamlines in the parcellation's physical frame (`.tck` or `.trk`).
+    /// Streamlines at the parcellation's physical position, stored in the
+    /// world RAS millimetres `.tck` and `.trk` define (`.tck` or `.trk`).
     #[arg(long)]
     pub tractogram: PathBuf,
 
@@ -59,7 +60,7 @@ pub struct ConnectomeArgs {
     #[arg(long)]
     pub output: PathBuf,
 
-    /// Graph measures output (JSON). Omit to skip computing them.
+    /// Graph strength-measures output (JSON), incompatible with mean-length. Omit to skip.
     #[arg(long)]
     pub measures: Option<PathBuf>,
 }
@@ -142,6 +143,13 @@ pub fn run(args: ConnectomeArgs) -> Result<()> {
     let matrix = build_connectivity_matrix(&parcellation, &streamlines, &config)
         .context("building the connectivity matrix")?;
 
+    let measures = args
+        .measures
+        .as_ref()
+        .map(|_| matrix.measures())
+        .transpose()
+        .context("computing graph strength measures")?;
+
     write_json(
         &args.output,
         &matrix.to_json().context("encoding the matrix")?,
@@ -169,8 +177,7 @@ pub fn run(args: ConnectomeArgs) -> Result<()> {
         accounting.unassigned
     );
 
-    if let Some(path) = &args.measures {
-        let measures = matrix.measures();
+    if let (Some(path), Some(measures)) = (&args.measures, measures) {
         write_json(
             path,
             &serde_json::to_string(&measures).context("encoding the graph measures")?,
@@ -250,7 +257,7 @@ fn read_parcellation(path: &Path) -> Result<Parcellation> {
         .with_context(|| format!("interpreting {} as a parcellation", path.display()))
 }
 
-/// Read streamlines from a `.tck` or `.trk` file.
+/// Read streamlines from a `.tck` or `.trk` file into RITK's LPS frame.
 fn read_streamlines(path: &Path) -> Result<Vec<Polyline<f64>>> {
     let extension = path
         .extension()
@@ -266,17 +273,36 @@ fn read_streamlines(path: &Path) -> Result<Vec<Polyline<f64>>> {
     let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
     let mut reader = BufReader::new(file);
 
-    match extension.as_str() {
-        "tck" => Ok(ritk_tck::TckTractogram::read(&mut reader)
-            .with_context(|| format!("reading {}", path.display()))?
-            .streamlines),
-        "trk" => Ok(ritk_trk::TrkTractogram::read(&mut reader)
-            .with_context(|| format!("reading {}", path.display()))?
-            .streamlines),
+    let world = match extension.as_str() {
+        "tck" => {
+            ritk_tck::TckTractogram::read(&mut reader)
+                .with_context(|| format!("reading {}", path.display()))?
+                .streamlines
+        }
+        "trk" => {
+            ritk_trk::TrkTractogram::read(&mut reader)
+                .with_context(|| format!("reading {}", path.display()))?
+                .streamlines
+        }
         other => anyhow::bail!(
             "cannot read a connectome from a .{other} tractogram: expected .tck or .trk"
         ),
-    }
+    };
+
+    // Both formats hold world RAS millimetres; the parcellation is looked up
+    // in RITK's LPS physical frame.
+    world
+        .into_iter()
+        .map(|streamline| {
+            let points = streamline
+                .points()
+                .iter()
+                // RAS -> LPS negates x and y, the inverse of `super::lps_to_ras`.
+                .map(|p| leto::geometry::Point3::new(-p.x, -p.y, p.z))
+                .collect();
+            Polyline::new(points).context("mapping a streamline from RAS to LPS")
+        })
+        .collect()
 }
 
 fn write_json(path: &Path, contents: &str) -> Result<()> {

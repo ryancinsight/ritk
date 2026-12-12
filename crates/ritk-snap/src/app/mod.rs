@@ -81,6 +81,8 @@ mod rt_overlay;
 #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
 mod rt_struct_export;
 mod screen_image_geometry;
+#[cfg(all(not(target_arch = "wasm32"), any(feature = "eframe-shell", test)))]
+mod segmentation;
 #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
 mod shortcuts;
 mod slice_ops;

@@ -66,7 +66,8 @@ pub use scan::scan_folder_for_series;
 ///
 /// # Errors
 /// Returns an error when the path cannot be discovered, the UID is not present,
-/// the selected members change during the re-scan, or pixel decoding fails.
+/// the UID identifies more than one echo, phase, or acquisition stack, the
+/// selected members change during the re-scan, or pixel decoding fails.
 pub fn load_volume_from_series_uid<P: AsRef<Path>>(
     path: P,
     series_uid: &str,
@@ -75,8 +76,11 @@ pub fn load_volume_from_series_uid<P: AsRef<Path>>(
     let path = path.as_ref();
     let tree = scan_folder_for_series(path)
         .with_context(|| format!("discover DICOM series beneath '{}'", path.display()))?;
-    let info = tree
-        .find_by_uid(series_uid)
+    let mut matched = tree
+        .iter_series()
+        .filter(|entry| entry.acquisition.series_instance_uid() == series_uid);
+    let info = matched
+        .next()
         .map(|entry| std::sync::Arc::clone(&entry.acquisition))
         .ok_or_else(|| {
             anyhow::anyhow!(
@@ -85,6 +89,12 @@ pub fn load_volume_from_series_uid<P: AsRef<Path>>(
                 series_uid
             )
         })?;
+    if matched.next().is_some() {
+        anyhow::bail!(
+            "SeriesInstanceUID {series_uid} identifies more than one echo, phase, or acquisition stack in '{}'",
+            path.display()
+        );
+    }
     load_volume_from_series_info(&info)
 }
 

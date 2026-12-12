@@ -155,3 +155,31 @@ fn test_similarity_index_both_empty_is_zero() {
     let z: Image<f32, TestBackend, 3> = make_image(vec![0.0; 27], [3, 3, 3]);
     assert_eq!(similarity_index(&z, &z).expect("matched image shapes"), 0.0);
 }
+
+/// Regression for #1185: the Coeus adapter must accumulate in f64 like the
+/// shared core. Above 2^24 foreground voxels an f32 running sum saturates and
+/// Dice drifts toward 1.0.
+#[test]
+fn test_dice_accumulates_in_f64_above_two_pow_24_voxels() {
+    let n = 3 * (1usize << 23); // 1.5 * 2^24
+    let pred = vec![1.0_f32; n];
+    let mut gt = vec![0.0_f32; n];
+    gt[..n / 2].fill(1.0);
+    let pred_img: Image<f32, TestBackend, 1> = make_image(pred, [n]);
+    let gt_img: Image<f32, TestBackend, 1> = make_image(gt, [n]);
+    let dice = dice_coefficient(&pred_img, &gt_img).expect("matched mask shapes");
+    // 2 * (n/2) / (n + n/2) = 2/3; an f32 fold gives ~0.857.
+    assert!(
+        (dice - 2.0 / 3.0).abs() < F32_TOL,
+        "Dice = 2/3 for a half-covered mask, got {dice}"
+    );
+}
+
+/// Regression for #1185: mismatched element counts are an error, not a
+/// silently truncated overlap.
+#[test]
+fn test_similarity_index_rejects_mismatched_lengths() {
+    let a: Image<f32, TestBackend, 1> = make_image(vec![1.0; 10], [10]);
+    let b: Image<f32, TestBackend, 1> = make_image(vec![1.0; 5], [5]);
+    assert!(similarity_index(&a, &b).is_err());
+}

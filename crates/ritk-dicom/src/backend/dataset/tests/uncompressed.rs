@@ -110,6 +110,7 @@ fn native_backend_parses_file_and_decodes_uncompressed_frame() {
     );
 
     let request = DecodeFrameRequest {
+        stored_padding: None,
         frame_index: 0,
         transfer_syntax: TransferSyntaxKind::ExplicitVrLittleEndian,
         layout: PixelLayout {
@@ -210,6 +211,7 @@ fn native_backend_decodes_requested_native_multiframe_only() {
     let decoded = decode_frame_with::<NativeBackend>(
         &parsed,
         DecodeFrameRequest {
+            stored_padding: None,
             frame_index: 1,
             transfer_syntax: TransferSyntaxKind::ExplicitVrLittleEndian,
             layout: PixelLayout {
@@ -294,6 +296,7 @@ fn malformed_jpeg_returns_the_codec_error() {
     let err = decode_frame_with::<NativeBackend>(
         &parsed,
         DecodeFrameRequest {
+            stored_padding: None,
             frame_index: 0,
             transfer_syntax: TransferSyntaxKind::JpegBaseline,
             layout: PixelLayout {

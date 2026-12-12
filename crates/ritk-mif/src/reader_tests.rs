@@ -145,7 +145,7 @@ fn a_transform_less_header_reverses_vox_sizes_into_ritk_axis_order() {
     // File X = 0.5, Y = 0.75, Z = 1.25: non-isotropic and not palindromic, so
     // a transposition cannot cancel itself out.
     let body = "mrtrix image\ndim: 4 3 2\nvox: 0.5 0.75 1.25\nlayout: +0,+1,+2\n\
-                datatype: Float32LE\nfile: . 0\nEND\n";
+                datatype: Float32LE\nEND\n";
     let payload = vec![0u8; 4 * 3 * 2 * 4];
     let path = write_raw_mif(body, &payload);
 
@@ -410,7 +410,7 @@ fn a_dim_whose_counts_exceed_usize_is_rejected_at_the_overflowing_product() {
 /// rather than comparing the payload against a wrapped length.
 #[test]
 fn decode_bytes_rejects_a_byte_count_beyond_usize() {
-    let err = crate::decode::decode_bytes(&[], 4, usize::MAX / 2, false)
+    let err = crate::decode::decode_bytes(&[], 4, true, true, usize::MAX / 2, false)
         .expect_err("usize::MAX / 2 four-byte elements exceed usize bytes");
     let message = format!("{err:#}");
     assert!(
@@ -423,3 +423,6 @@ fn decode_bytes_rejects_a_byte_count_beyond_usize() {
 
 #[path = "reader_tests/detached_path.rs"]
 mod detached_path;
+
+#[path = "reader_tests/mrtrix3_format.rs"]
+mod mrtrix3_format;

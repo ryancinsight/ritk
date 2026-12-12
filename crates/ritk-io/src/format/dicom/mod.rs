@@ -3,6 +3,8 @@ pub mod anonymize;
 pub mod classic_pet_fixture;
 mod codec;
 mod color;
+#[cfg(test)]
+mod color_codec_fixture;
 mod color_common;
 mod color_multiframe;
 mod export_source;
@@ -21,6 +23,8 @@ mod object_model;
 mod pet_datetime;
 mod reader;
 pub mod repair;
+#[cfg(test)]
+mod rle_fixture;
 mod rt_dose;
 mod rt_plan;
 mod rt_struct;
@@ -76,7 +80,7 @@ pub use object_model::{
     is_private_tag, DicomObjectModel, DicomObjectNode, DicomPreservationSet, DicomPreservedElement,
     DicomRetentionLoss, DicomRetentionReason, DicomSequenceItem, DicomTag, DicomValue,
 };
-pub use reader::geometry::{SliceProvenance, SliceSource, SliceSpacingError};
+pub use reader::geometry::{SliceProvenance, SliceSource, SliceSpacingError, COLLINEAR_TOLERANCE};
 pub use reader::ClassicPetCalibration;
 pub use reader::{
     decode_dicom_series, decode_dicom_series_borrowed, literal_arraystring, load_dicom_from_series,
@@ -91,6 +95,9 @@ pub use reader::{
     DicomSliceMetadata, DicomStoredImportError, DicomStoredSeries, PatientPosition, Radioactivity,
     ScannedDicomSeries, DICOM_STORED_SOURCE,
 };
+pub use reader::{
+    image_sort_permutation, parse_dicom_time_of_day, DicomClockTime, ImageSortMode, ImageSortRecord,
+};
 pub use reader::{DicomPixelAspect, DicomPixelAspectError, DicomPixelAspectSource};
 pub use rt_dose::{
     read_rt_dose, write_rt_dose, RtDoseGrid, RtDoseSummationType, RtDoseType, RT_DOSE_SOP_CLASS_UID,
@@ -99,8 +106,9 @@ pub use rt_plan::{
     read_rt_plan, write_rt_plan, RtBeamInfo, RtFractionGroup, RtPlanInfo, RT_PLAN_SOP_CLASS_UID,
 };
 pub use rt_struct::{
-    label_map_to_rt_struct, read_rt_struct, rt_roi_to_polydata, write_rt_struct,
-    ContourGeometricType, RtContour, RtRoiInfo, RtRoiInterpretedType, RtStructureSet,
+    label_map_to_rt_struct, read_rt_struct, rt_roi_to_polydata, try_rt_roi_to_polydata,
+    write_rt_struct, ContourGeometricType, RtContour, RtRoiInfo, RtRoiInterpretedType,
+    RtStructureSet,
 };
 pub use seg::{
     dicom_seg_to_label_map, label_map_to_dicom_seg, read_dicom_seg, write_dicom_seg,

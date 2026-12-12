@@ -1,11 +1,17 @@
 //! Multi-resolution control grid refinement via B-spline subdivision.
 //!
-//! Implements the cubic B-spline subdivision rule (1D):
+//! Implements the cubic B-spline subdivision rule (1D) on the dyadic grid
+//! `Q`:
 //!
 //! ```text
-//! Q[2i]     = (P[i-1] + 6·P[i] + P[i+1]) / 8
-//! Q[2i + 1] = (P[i] + P[i+1]) / 2
+//! Q[2i]     = (P[i-1] + 6·P[i] + P[i+1]) / 8      (vertex rule)
+//! Q[2i + 1] = (P[i] + P[i+1]) / 2                 (edge rule)
 //! ```
+//!
+//! The evaluator places coarse node `i` at voxel `(i − 1)·h` and fine node `j`
+//! at `(j − 1)·h/2`, so coarse node `i` coincides with fine node `2i − 1`. The
+//! refined lattice is therefore `new[j] = Q[j + 1]`, `j ∈ [0, 2n − 2)`; storing
+//! `Q` itself shifted the field by `+h/2` voxels per level (#1187).
 //!
 //! Applied as three sequential separable 1D passes to refine a 3D control lattice.
 
@@ -34,8 +40,11 @@ pub(super) fn refine_control_grid(
         ctrl_spacing[2] / 2.0,
     ];
 
-    // new_dim = 2 * old_dim - 1 preserves the displacement field exactly.
-    let new_dims = [2 * cnz - 1, 2 * cny - 1, 2 * cnx - 1];
+    // Fine node j sits at voxel (j − 1)·h/2; dropping the dyadic node Q[0]
+    // (which lies outside the coarse support) keeps 2n − 2 nodes, which still
+    // cover the image: ceil(N/h) + 3 coarse nodes give 2·ceil(N/h) + 4 fine
+    // nodes, and the fine evaluator needs floor(2(N − 1)/h) + 4.
+    let new_dims = [refined_len(cnz), refined_len(cny), refined_len(cnx)];
     let [nnz, nny, nnx] = new_dims;
     let nn = nnz * nny * nnx;
 
@@ -51,6 +60,35 @@ pub(super) fn refine_control_grid(
     (new_z, new_y, new_x, new_dims, new_spacing)
 }
 
+/// Number of fine nodes produced from `n` coarse nodes along one axis.
+#[inline]
+fn refined_len(n: usize) -> usize {
+    if n > 1 {
+        2 * n - 2
+    } else {
+        n
+    }
+}
+
+/// Fine-node value `new[j] = Q[j + 1]` of the dyadic subdivision of the
+/// `n` coarse values read through `p` (indices clamped at both ends).
+#[inline]
+fn subdivide_at(p: impl Fn(usize) -> f32, n: usize, j: usize) -> f32 {
+    if n == 1 {
+        return p(0);
+    }
+    let q = j + 1;
+    let i = q / 2;
+    let p0 = p(i.min(n - 1));
+    let pp = p((i + 1).min(n - 1));
+    if q.is_multiple_of(2) {
+        let pm = p(i.saturating_sub(1));
+        (pm + 6.0 * p0 + pp) / 8.0
+    } else {
+        (p0 + pp) / 2.0
+    }
+}
+
 /// Apply 3D B-spline subdivision to a single displacement component via three
 /// sequential separable 1D passes.
 fn refine_component(old: &[f32], new: &mut [f32], old_dims: [usize; 3], new_dims: [usize; 3]) {
@@ -62,30 +100,8 @@ fn refine_component(old: &[f32], new: &mut [f32], old_dims: [usize; 3], new_dims
     for iz in 0..oz {
         for iy in 0..oy {
             for jx in 0..nx {
-                let ix = jx / 2;
-                let v = if jx % 2 == 0 {
-                    let pm = if ix > 0 {
-                        old[flat(iz, iy, ix - 1, oy, ox)]
-                    } else {
-                        old[flat(iz, iy, 0, oy, ox)]
-                    };
-                    let p0 = old[flat(iz, iy, ix, oy, ox)];
-                    let pp = if ix + 1 < ox {
-                        old[flat(iz, iy, ix + 1, oy, ox)]
-                    } else {
-                        old[flat(iz, iy, ox - 1, oy, ox)]
-                    };
-                    (pm + 6.0 * p0 + pp) / 8.0
-                } else {
-                    let p0 = old[flat(iz, iy, ix, oy, ox)];
-                    let pp = if ix + 1 < ox {
-                        old[flat(iz, iy, ix + 1, oy, ox)]
-                    } else {
-                        old[flat(iz, iy, ox - 1, oy, ox)]
-                    };
-                    (p0 + pp) / 2.0
-                };
-                tmp1[iz * oy * nx + iy * nx + jx] = v;
+                tmp1[iz * oy * nx + iy * nx + jx] =
+                    subdivide_at(|ix| old[flat(iz, iy, ix, oy, ox)], ox, jx);
             }
         }
     }
@@ -94,63 +110,19 @@ fn refine_component(old: &[f32], new: &mut [f32], old_dims: [usize; 3], new_dims
     let mut tmp2 = vec![0.0_f32; oz * ny * nx];
     for iz in 0..oz {
         for jy in 0..ny {
-            let iy = jy / 2;
             for jx in 0..nx {
-                let v = if jy % 2 == 0 {
-                    let pm = if iy > 0 {
-                        tmp1[iz * oy * nx + (iy - 1) * nx + jx]
-                    } else {
-                        tmp1[iz * oy * nx + jx]
-                    };
-                    let p0 = tmp1[iz * oy * nx + iy * nx + jx];
-                    let pp = if iy + 1 < oy {
-                        tmp1[iz * oy * nx + (iy + 1) * nx + jx]
-                    } else {
-                        tmp1[iz * oy * nx + (oy - 1) * nx + jx]
-                    };
-                    (pm + 6.0 * p0 + pp) / 8.0
-                } else {
-                    let p0 = tmp1[iz * oy * nx + iy * nx + jx];
-                    let pp = if iy + 1 < oy {
-                        tmp1[iz * oy * nx + (iy + 1) * nx + jx]
-                    } else {
-                        tmp1[iz * oy * nx + (oy - 1) * nx + jx]
-                    };
-                    (p0 + pp) / 2.0
-                };
-                tmp2[iz * ny * nx + jy * nx + jx] = v;
+                tmp2[iz * ny * nx + jy * nx + jx] =
+                    subdivide_at(|iy| tmp1[iz * oy * nx + iy * nx + jx], oy, jy);
             }
         }
     }
 
     // Pass 3: subdivide along Z.  tmp2 [oz, ny, nx] -> new [nz, ny, nx]
     for jz in 0..nz {
-        let iz = jz / 2;
         for jy in 0..ny {
             for jx in 0..nx {
-                let v = if jz % 2 == 0 {
-                    let pm = if iz > 0 {
-                        tmp2[(iz - 1) * ny * nx + jy * nx + jx]
-                    } else {
-                        tmp2[jy * nx + jx]
-                    };
-                    let p0 = tmp2[iz * ny * nx + jy * nx + jx];
-                    let pp = if iz + 1 < oz {
-                        tmp2[(iz + 1) * ny * nx + jy * nx + jx]
-                    } else {
-                        tmp2[(oz - 1) * ny * nx + jy * nx + jx]
-                    };
-                    (pm + 6.0 * p0 + pp) / 8.0
-                } else {
-                    let p0 = tmp2[iz * ny * nx + jy * nx + jx];
-                    let pp = if iz + 1 < oz {
-                        tmp2[(iz + 1) * ny * nx + jy * nx + jx]
-                    } else {
-                        tmp2[(oz - 1) * ny * nx + jy * nx + jx]
-                    };
-                    (p0 + pp) / 2.0
-                };
-                new[jz * ny * nx + jy * nx + jx] = v;
+                new[jz * ny * nx + jy * nx + jx] =
+                    subdivide_at(|iz| tmp2[iz * ny * nx + jy * nx + jx], oz, jz);
             }
         }
     }

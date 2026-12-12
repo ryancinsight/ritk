@@ -176,3 +176,13 @@ fn test_ssim_constant_identical_is_one() {
         result
     );
 }
+
+/// Regression for #1185: PSNR over mismatched element counts must not
+/// silently truncate the error sum.
+#[test]
+#[should_panic(expected = "psnr requires equal element counts")]
+fn test_psnr_rejects_mismatched_lengths() {
+    let image: Image<f32, TestBackend, 1> = make_image(vec![0.0; 10], [10]);
+    let reference: Image<f32, TestBackend, 1> = make_image(vec![1.0; 5], [5]);
+    let _ = psnr(&image, &reference, 1.0);
+}

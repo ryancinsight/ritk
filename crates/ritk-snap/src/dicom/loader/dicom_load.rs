@@ -15,7 +15,10 @@ use ritk_io::{
 };
 use tracing::info;
 
-use crate::LoadedVolume;
+use crate::{AcquiredPlanes, LoadedVolume};
+
+mod admission;
+use admission::{is_enhanced_pet, multiframe_count_for_series};
 
 #[cfg(any(windows, target_arch = "wasm32"))]
 const SERIES_PREVIEW_DECODED_BYTE_BUDGET: usize = 64 * 1024 * 1024;
@@ -111,55 +114,12 @@ fn load_preview(
     loaded_volume_from_decoded_series(decoded)
 }
 
-/// Return the frame count carried by a scanned member, using its retained
-/// Part-10 bytes whenever available. The scanner's retained payload is the
-/// same object whose metadata was validated, so frame admission cannot drift
-/// from the subsequent decode.
-fn is_enhanced_pet(series: &ritk_io::ScannedDicomSeries) -> bool {
-    series
-        .metadata
-        .slices
-        .first()
-        .and_then(|slice| slice.sop_class_uid.as_deref())
-        == Some("1.2.840.10008.5.1.4.1.1.130")
-}
-
-fn multiframe_count(slice: &ritk_io::DicomSliceMetadata) -> Result<usize> {
-    let info = match slice.part10_bytes.as_deref() {
-        Some(bytes) => read_multiframe_info_from_bytes(&slice.path, bytes),
-        None => read_multiframe_info(&slice.path),
-    }?;
-    Ok(info.n_frames)
-}
-
-/// Identify a single admitted multi-frame object and reject mixed layouts.
-///
-/// The current `LoadedVolume` contract has one spatial depth axis. A scanned
-/// series containing more than one DICOM member is therefore a conventional
-/// slice series; combining it with a multi-frame member would either duplicate
-/// frames or silently discard all but frame zero.
-fn multiframe_count_for_series(series: &ritk_io::ScannedDicomSeries) -> Result<Option<usize>> {
-    let mut count = None;
-    for slice in &series.metadata.slices {
-        let current = multiframe_count(slice)?;
-        if current == 1 {
-            continue;
-        }
-        if series.metadata.slices.len() != 1 {
-            anyhow::bail!(
-                "DICOM series mixes multi-frame and single-frame members; select one multi-frame object"
-            );
-        }
-        if count.replace(current).is_some() {
-            anyhow::bail!("DICOM series contains more than one multi-frame object");
-        }
-    }
-    Ok(count)
-}
-
-/// Transfer the reconstructed CPU pixels into the viewer without duplicating
-/// the volume. The shape and physical coordinates come from the same decode.
 fn loaded_volume_from_decoded_series(decoded: ritk_io::DecodedDicomSeries) -> Result<LoadedVolume> {
+    let acquired_planes = if decoded.resampled_slice_grid {
+        AcquiredPlanes::Unqualified
+    } else {
+        AcquiredPlanes::SourceInstances
+    };
     let mut volume = loaded_volume_from_scalar_data(
         Arc::new(decoded.volume),
         decoded.shape,
@@ -167,9 +127,9 @@ fn loaded_volume_from_decoded_series(decoded: ritk_io::DecodedDicomSeries) -> Re
         decoded.origin.to_array(),
         decoded.direction.to_row_major(),
         decoded.metadata,
-        None,
+        acquired_planes,
     )?;
-    volume.has_acquired_slice_index = !decoded.resampled_slice_grid;
+    volume.padding = decoded.padding;
     Ok(volume)
 }
 
@@ -183,7 +143,7 @@ fn loaded_volume_from_scalar_data(
     origin: [f64; 3],
     direction: [f64; 9],
     meta: ritk_io::DicomReadMetadata,
-    source: Option<std::path::PathBuf>,
+    acquired_planes: AcquiredPlanes,
 ) -> Result<LoadedVolume> {
     let modality = meta.modality;
     let patient_name = meta.patient_name.clone();
@@ -196,6 +156,7 @@ fn loaded_volume_from_scalar_data(
     let radionuclide_half_life_s = meta.radionuclide_half_life_s;
     let radiopharmaceutical_start_time = meta.radiopharmaceutical_start_time;
     let decay_correction = meta.decay_correction;
+    let samples = pixels.len();
     let volume = LoadedVolume {
         data: pixels,
         shape,
@@ -204,8 +165,8 @@ fn loaded_volume_from_scalar_data(
         origin,
         direction,
         metadata: Some(Box::new(meta)),
-        has_acquired_slice_index: false,
-        source,
+        acquired_planes,
+        source: None,
         modality,
         patient_name,
         patient_id,
@@ -217,9 +178,24 @@ fn loaded_volume_from_scalar_data(
         radionuclide_half_life_s,
         radiopharmaceutical_start_time,
         decay_correction,
+        padding: ritk_io::StoredPaddingMask::new(samples),
     };
     crate::render::GrayscalePresentation::for_volume(&volume)
         .map_err(|error| anyhow::anyhow!("invalid DICOM grayscale presentation: {error}"))?;
+    if volume
+        .metadata
+        .as_deref()
+        .is_some_and(crate::render::grayscale::has_alternative_voi_lut)
+    {
+        if crate::render::grayscale::qualified_window_source(&volume, 0, 0).is_none() {
+            anyhow::bail!(
+                "DICOM VOI LUT Sequence cannot be applied and authored windows have no qualified acquired-plane mapping"
+            );
+        }
+        tracing::warn!(
+            "DICOM VOI LUT Sequence not applied; authored Window Center and Width are available on source images"
+        );
+    }
     Ok(volume)
 }
 
@@ -247,8 +223,15 @@ fn load_enhanced_pet_from_scanned_series(
     let origin = first.origin.to_array();
     let direction = first.direction.to_row_major();
     meta.enhanced_pet_selection = Some(selection);
-    let mut loaded =
-        loaded_volume_from_scalar_data(data, shape, spacing, origin, direction, meta, None)?;
+    let mut loaded = loaded_volume_from_scalar_data(
+        data,
+        shape,
+        spacing,
+        origin,
+        direction,
+        meta,
+        AcquiredPlanes::Unqualified,
+    )?;
     loaded
         .select_enhanced_pet_volume(0)
         .context("Enhanced PET initial volume is unavailable")?;
@@ -328,6 +311,13 @@ fn load_dicom_multiframe_volume_from_scanned_series(
     .with_context(|| format!("failed to load DICOM multi-frame object {:?}", slice.path))?;
 
     let mut metadata = volume_metadata(series);
+    // Resampled frames have no one-to-one source frame; acquired frames
+    // share the object's top-level attributes (PS3.3 C.11.2 for VOI).
+    let acquired_planes = if flat.slice_provenance.is_some() {
+        AcquiredPlanes::Unqualified
+    } else {
+        AcquiredPlanes::ObjectFrames
+    };
     if flat.slice_provenance.is_some() {
         for slice in &mut metadata.slices {
             slice.exact_pixels = None;
@@ -373,7 +363,7 @@ fn load_dicom_multiframe_volume_from_scanned_series(
         metadata.origin_mm(),
         direction,
         metadata,
-        None,
+        acquired_planes,
     )
 }
 
@@ -418,7 +408,7 @@ fn loaded_volume_from_color_flat(
         origin,
         direction,
         metadata: Some(Box::new(meta)),
-        has_acquired_slice_index: false,
+        acquired_planes: AcquiredPlanes::Unqualified,
         source,
         modality,
         patient_name,
@@ -431,6 +421,7 @@ fn loaded_volume_from_color_flat(
         radionuclide_half_life_s,
         radiopharmaceutical_start_time,
         decay_correction,
+        padding: ritk_io::StoredPaddingMask::new(depth.saturating_mul(rows).saturating_mul(cols)),
     }
 }
 

@@ -180,6 +180,27 @@ impl ClassicPetDisplay {
         };
         suv.is_finite().then_some(suv)
     }
+
+    /// Stored modality units per SUVbw unit: the factor that maps an SUV
+    /// window onto the stored pixel values this display normalises. SUVbw is
+    /// linear in the stored value, so this is `1 / suvbw(1)` (1 for GML).
+    pub(crate) fn stored_per_suv(self) -> Option<f64> {
+        let factor = 1.0 / self.suvbw(1.0)?;
+        (factor.is_finite() && factor > 0.0).then_some(factor)
+    }
+}
+
+impl crate::ui::window_presets::WindowPreset {
+    /// Express an SUVbw preset in stored units, given
+    /// [`ClassicPetDisplay::stored_per_suv`] (#1255).
+    #[must_use]
+    pub(crate) fn scaled_to_stored_units(self, stored_per_suv: f64) -> Self {
+        Self {
+            center: self.center * stored_per_suv,
+            width: self.width * stored_per_suv,
+            ..self
+        }
+    }
 }
 
 #[cfg(test)]

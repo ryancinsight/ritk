@@ -5,6 +5,7 @@ use arrayvec::ArrayVec;
 use ritk_io::DicomSeriesInfo;
 #[cfg(windows)]
 use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::app::SnapApp;
@@ -55,6 +56,32 @@ pub(crate) struct SeriesBrowser {
 impl SeriesBrowser {
     /// Build the browser from RITK's validated study tree.
     pub(crate) fn from_tree(tree: &SeriesTree<'_>, active_uid: Option<&str>) -> Result<Self> {
+        Self::from_acquired_tree(tree, active_uid, None)
+    }
+
+    /// Rebuild the browser and keep the same acquisition, not merely its UID.
+    ///
+    /// Split echoes share a Series Instance UID. The file set is what distinguishes
+    /// the row whose pixels are already on screen.
+    pub(crate) fn from_tree_keeping(
+        tree: &SeriesTree<'_>,
+        active: Option<&DicomSeriesInfo>,
+    ) -> Result<Self> {
+        match active {
+            Some(info) => Self::from_acquired_tree(
+                tree,
+                Some(info.series_instance_uid()),
+                Some(info.file_paths.as_slice()),
+            ),
+            None => Self::from_acquired_tree(tree, None, None),
+        }
+    }
+
+    fn from_acquired_tree(
+        tree: &SeriesTree<'_>,
+        active_uid: Option<&str>,
+        active_files: Option<&[PathBuf]>,
+    ) -> Result<Self> {
         let total = tree.total_series();
         if total == 0 {
             return Err(anyhow!("series browser requires a non-empty study tree"));
@@ -74,16 +101,7 @@ impl SeriesBrowser {
                 let study_uid = study.study_uid.as_deref().map(Arc::from);
                 for (series_index, series) in study.series.iter().enumerate() {
                     let acquisition = Arc::clone(&series.acquisition);
-                    let description = acquisition.series_description.trim();
-                    let description = description
-                        .chars()
-                        .filter(|character| !character.is_control())
-                        .collect::<String>();
-                    let description = if description.is_empty() {
-                        format!("Series {}", choices.len().saturating_add(1))
-                    } else {
-                        description
-                    };
+                    let description = acquisition.catalog_title(choices.len());
                     choices.push(SeriesChoice {
                         image_count: acquisition.file_paths.len(),
                         modality: acquisition.modality().into(),
@@ -108,13 +126,7 @@ impl SeriesBrowser {
                 choices.len()
             ));
         }
-        let active_index = match active_uid {
-            Some(uid) => choices
-                .iter()
-                .position(|choice| choice.acquisition.series_instance_uid() == uid)
-                .ok_or_else(|| anyhow!("selected SeriesInstanceUID is absent from study"))?,
-            None => 0,
-        };
+        let active_index = selected_acquisition(&choices, active_uid, active_files)?;
         let first_visible = active_index;
         Ok(Self {
             #[cfg(target_arch = "wasm32")]
@@ -137,10 +149,16 @@ impl SeriesBrowser {
                 crate::dicom::loader::initial::first_readable(self.len(), |index| self.load(index))?
             }
         };
+        let status = self.select_initial(index, selected.is_none())?;
+        Ok((volume, status))
+    }
+
+    /// Publish the selection of an already decoded initial series.
+    pub(super) fn select_initial(&mut self, index: usize, rank_fallback: bool) -> Result<String> {
         let choice = self
             .choice(index)
             .ok_or_else(|| anyhow!("selected series is outside the study catalog"))?;
-        let status = if selected.is_none() && index > 0 {
+        let status = if rank_fallback && index > 0 {
             format!(
                 "Loaded {} series ({} images); skipped {index} unreadable series.",
                 choice.modality, choice.image_count
@@ -152,7 +170,7 @@ impl SeriesBrowser {
             )
         };
         self.set_active(index);
-        Ok((volume, status))
+        Ok(status)
     }
 
     /// Load the selected instance's stack within the discovered file set. Keep
@@ -413,6 +431,41 @@ fn render_thumbnail(volume: crate::LoadedVolume) -> Result<PresentationFrame> {
     Ok(frame)
 }
 
+fn selected_acquisition(
+    choices: &[SeriesChoice],
+    uid: Option<&str>,
+    files: Option<&[PathBuf]>,
+) -> Result<usize> {
+    if let (Some(uid), Some(files)) = (uid, files) {
+        let mut wanted: Vec<&std::ffi::OsStr> = files.iter().map(|path| path.as_os_str()).collect();
+        wanted.sort_unstable();
+        return choices
+            .iter()
+            .position(|choice| {
+                choice.acquisition.series_instance_uid() == uid
+                    && same_file_set(&choice.acquisition.file_paths, &wanted)
+            })
+            .ok_or_else(|| anyhow!("selected acquisition is absent from study"));
+    }
+    match uid {
+        Some(uid) => choices
+            .iter()
+            .position(|choice| choice.acquisition.series_instance_uid() == uid)
+            .ok_or_else(|| anyhow!("selected SeriesInstanceUID is absent from study")),
+        None => Ok(0),
+    }
+}
+
+fn same_file_set(paths: &[PathBuf], wanted: &[&std::ffi::OsStr]) -> bool {
+    let mut actual: Vec<&std::ffi::OsStr> = paths.iter().map(|path| path.as_os_str()).collect();
+    actual.sort_unstable();
+    actual == *wanted
+}
+
 #[cfg(test)]
 #[path = "series_browser/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "series_browser/echo_identity.rs"]
+mod echo_identity;

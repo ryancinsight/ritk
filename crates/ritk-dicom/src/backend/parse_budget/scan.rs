@@ -38,7 +38,7 @@ struct ElementHeader {
 /// Result of structural validation before object materialization.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DicomParseSummary {
-    /// Transfer syntax selected by the Part 10 file meta information.
+    /// Transfer syntax from file metadata or the caller's native dataset declaration.
     pub transfer_syntax: TransferSyntaxKind,
     /// Number of data elements, sequence items, and delimiters observed.
     pub elements: usize,
@@ -82,6 +82,7 @@ struct Scanner<'input, Visit> {
     accounted_bytes: usize,
     elements: usize,
     max_depth: u16,
+    native_only: bool,
 }
 
 /// Validate a DICOM Part 10 byte stream before object construction.
@@ -100,6 +101,58 @@ pub fn validate_part10(data: &[u8], budget: &ParseBudget) -> Result<DicomParseSu
     Scanner::new(data, budget, |_| Ok(()))?.scan()
 }
 
+/// A recovery-specific failure distinct from general structural parse errors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum NativeDatasetError {
+    /// Syntax is not one of the three uncompressed native encodings.
+    UnsupportedTransferSyntax,
+    /// Encapsulated pixels cannot be decoded without their actual codec syntax.
+    EncapsulatedPixelData,
+    /// A command or Part 10 file-meta group occurred in the dataset.
+    NonDatasetGroup(DicomTag),
+    /// A tag occurred more than once at the same dataset level.
+    DuplicateElement(DicomTag),
+}
+
+impl std::fmt::Display for NativeDatasetError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnsupportedTransferSyntax => {
+                f.write_str("bare native dataset requires an uncompressed native transfer syntax")
+            }
+            Self::EncapsulatedPixelData => {
+                f.write_str("bare native dataset contains encapsulated Pixel Data")
+            }
+            Self::NonDatasetGroup(tag) => {
+                write!(f, "command or file meta element {tag} in bare dataset")
+            }
+            Self::DuplicateElement(tag) => {
+                write!(f, "duplicate DICOM element {tag} in bare dataset")
+            }
+        }
+    }
+}
+
+impl std::error::Error for NativeDatasetError {}
+
+/// Structurally validate a bare, uncompressed DICOM dataset with known syntax.
+///
+/// This is not transfer-syntax detection or IOD validation. Only Implicit VR
+/// Little Endian, Explicit VR Little Endian and retired Explicit VR Big Endian
+/// are admitted. No file meta or command group belongs in a bare dataset.
+///
+/// # Errors
+/// Returns malformed header/span, nesting, budget, unsupported syntax or
+/// encapsulated Pixel Data errors. All input bytes must be consumed.
+pub fn validate_native_dataset(
+    data: &[u8],
+    syntax: &TransferSyntaxKind,
+    budget: &ParseBudget,
+) -> Result<DicomParseSummary> {
+    Scanner::new(data, budget, |_| Ok(()))?.scan_native(syntax)
+}
+
 impl<'input, Visit: FnMut(Event) -> Result<()>> Scanner<'input, Visit> {
     fn new(data: &'input [u8], budget: &'input ParseBudget, visit: Visit) -> Result<Self> {
         super::check_input_bytes(data, budget)?;
@@ -110,6 +163,7 @@ impl<'input, Visit: FnMut(Event) -> Result<()>> Scanner<'input, Visit> {
             accounted_bytes: 0,
             elements: 0,
             max_depth: 0,
+            native_only: false,
         })
     }
 
@@ -134,10 +188,24 @@ impl<'input, Visit: FnMut(Event) -> Result<()>> Scanner<'input, Visit> {
                 accounted_bytes: self.accounted_bytes,
                 elements: self.elements,
                 max_depth: self.max_depth,
+                native_only: false,
             };
             return scanner.finish(0, transfer_syntax);
         }
         self.finish(dataset_start, transfer_syntax)
+    }
+
+    fn scan_native(mut self, syntax: &TransferSyntaxKind) -> Result<DicomParseSummary> {
+        if !matches!(
+            syntax,
+            TransferSyntaxKind::ImplicitVrLittleEndian
+                | TransferSyntaxKind::ExplicitVrLittleEndian
+                | TransferSyntaxKind::ExplicitVrBigEndian
+        ) {
+            return Err(NativeDatasetError::UnsupportedTransferSyntax.into());
+        }
+        self.native_only = true;
+        self.finish(0, syntax.clone())
     }
 
     fn finish(

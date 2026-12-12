@@ -189,7 +189,11 @@ pub(crate) fn parse_infer_response(
     let mut params = serde_json::Value::Object(Default::default());
 
     for (hdr, body_part) in &parts {
-        match extract_part_name(hdr).as_deref() {
+        // Part names are matched case-insensitively (MONAI emits lower case).
+        match extract_part_name(hdr)
+            .map(|n| n.to_ascii_lowercase())
+            .as_deref()
+        {
             Some("label") => {
                 label = Some(body_part.to_vec());
             }

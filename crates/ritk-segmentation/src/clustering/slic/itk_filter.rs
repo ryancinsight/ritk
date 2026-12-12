@@ -134,7 +134,8 @@ impl ItkSlicFilter {
     pub fn apply<B: Backend>(&self, image: &Image<f32, B, 3>) -> anyhow::Result<Image<f32, B, 3>> {
         let (values, shape) = extract_vec_infallible(image);
         validate_input(&values, shape, self.config.super_grid)?;
-        let labels = self.labels(&values, shape);
+        let spacing = image.spacing();
+        let labels = self.labels(&values, shape, [spacing[0], spacing[1], spacing[2]]);
         let device = B::default();
         let tensor = Tensor::<f32, B>::from_slice_on(shape, &labels, &device)?;
         Image::new(
@@ -161,22 +162,36 @@ impl ItkSlicFilter {
     {
         let values = image.data_slice()?;
         validate_input(values, image.shape(), self.config.super_grid)?;
-        crate::native_output::from_values(image, self.labels(values, image.shape()), backend)
+        let spacing = image.spacing();
+        let labels = self.labels(values, image.shape(), [spacing[0], spacing[1], spacing[2]]);
+        crate::native_output::from_values(image, labels, backend)
     }
 
-    fn labels(&self, values: &[f32], [z, y, x]: [usize; 3]) -> Vec<f32> {
+    fn labels(&self, values: &[f32], [z, y, x]: [usize; 3], [sz, sy, sx]: [f64; 3]) -> Vec<f32> {
         if z == 1 {
-            self.labels_for_shape(values, &[y, x], &[self.config.super_grid; 2])
+            self.labels_for_shape(values, &[y, x], &[self.config.super_grid; 2], &[sy, sx])
         } else {
-            self.labels_for_shape(values, &[z, y, x], &[self.config.super_grid; 3])
+            self.labels_for_shape(
+                values,
+                &[z, y, x],
+                &[self.config.super_grid; 3],
+                &[sz, sy, sx],
+            )
         }
     }
 
-    fn labels_for_shape(&self, values: &[f32], shape: &[usize], grid: &[usize]) -> Vec<f32> {
+    fn labels_for_shape(
+        &self,
+        values: &[f32],
+        shape: &[usize],
+        grid: &[usize],
+        spacing: &[f64],
+    ) -> Vec<f32> {
         slic_itk_impl(
             values,
             shape,
             grid,
+            spacing,
             self.config.spatial_proximity_weight,
             self.config.maximum_iterations,
             self.config.perturbation == InitializationPerturbation::Enabled,

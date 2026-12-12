@@ -108,6 +108,7 @@ pub(super) fn decode_compressed_frame(
         .and_then(|s| s.trim().parse().ok())
         .unwrap_or(1);
     let request = DecodeFrameRequest {
+        stored_padding: None,
         frame_index: frame_idx,
         transfer_syntax: TransferSyntaxKind::from_uid(obj.meta().transfer_syntax()),
         layout: PixelLayout {

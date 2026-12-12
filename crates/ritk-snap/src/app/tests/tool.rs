@@ -157,14 +157,14 @@ fn label_shortcut_undo_redo_updates_map_and_status() {
 #[test]
 fn window_level_drag_updates_center_and_width_via_ssot() {
     let mut app = SnapApp::default();
-    app.viewer_state.window_center = Some(40.0);
-    app.viewer_state.window_width = Some(400.0);
+    app.viewer_state.window = crate::render::FileWindow::try_new(40.0, 400.0);
     let revision = app.visual_revision;
     app.begin_display_drag(ToolKind::WindowLevel, [100.0, 100.0], [1.0; 2]);
     app.update_display_drag([110.0, 95.0]);
 
-    let new_center = app.viewer_state.window_center.expect("center set");
-    let new_width = app.viewer_state.window_width.expect("width set");
+    let window = app.viewer_state.window.expect("window set");
+    let new_center = window.center;
+    let new_width = window.width.get();
     // Analytical: center = 40 − (−5)*4 = 60, width = 400 + 10*4 = 440
     assert_eq!(new_center, 60.0_f32, "center mismatch");
     assert_eq!(new_width, 440.0_f32, "width mismatch");

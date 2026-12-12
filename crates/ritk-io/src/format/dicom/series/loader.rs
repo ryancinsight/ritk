@@ -221,6 +221,7 @@ fn decode_series(series: &DicomSeriesInfo) -> Result<DecodedDicomSeries> {
             let rescaled = decode_frame_with::<NativeBackend>(
                 obj,
                 DecodeFrameRequest {
+                    stored_padding: None,
                     frame_index: 0,
                     transfer_syntax,
                     layout: PixelLayout {

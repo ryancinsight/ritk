@@ -6,10 +6,16 @@
 //!   are mapped to point positions (last-seen reference wins per vertex).
 //! - `f v1 v2 v3 …` (variants: `v`, `v/t`, `v/t/n`, `v//n`) → `polygons`
 //!   (OBJ indices are 1-based; stored as 0-based `u32`).
-//! - `vt`, `o`, `g`, `usemtl`, `mtllib`, `s`, `l`: silently skipped.
+//! - `l v1 v2 …` (variants: `v`, `v/t`) → `lines`.
+//! - Negative indices are relative: `-1` is the most recently defined `v`
+//!   (or `vt`/`vn`) record, per the Wavefront OBJ specification.
+//! - A vertex or normal index that does not resolve to a record defined so
+//!   far is an error, so no dangling index reaches downstream filters.
+//! - `vt`, `o`, `g`, `usemtl`, `mtllib`, `s`: skipped (`vt` is counted so
+//!   relative texture indices resolve).
 //! - `#` comment lines: skipped.
 //! - Unknown directives: skipped (forward-compatible).
-//! - Returns `Err` on malformed `v`, `vn`, or `f` values.
+//! - Returns `Err` on malformed `v`, `vn`, `f` or `l` values.
 
 use crate::domain::vtk_data_object::{AttributeArray, VtkPolyData};
 use anyhow::{bail, Context, Result};
@@ -28,10 +34,12 @@ pub fn read_obj_mesh(path: impl AsRef<Path>) -> Result<VtkPolyData> {
 pub(crate) fn parse_obj(reader: impl BufRead) -> Result<VtkPolyData> {
     let mut points: Vec<[f32; 3]> = Vec::new();
     let mut normals_raw: Vec<[f32; 3]> = Vec::new();
-    let mut polygons: Vec<Vec<u32>> = Vec::new();
+    let mut polygons = gaia::domain::topology::PackedRowsBuilder::try_with_capacity(0, 0)?;
     // Slot per point: normal assigned via the last face that references it.
     let mut point_normals: Vec<Option<[f32; 3]>> = Vec::new();
     let mut has_face_normals = false;
+    let mut lines = gaia::domain::topology::PackedRowsBuilder::try_with_capacity(0, 0)?;
+    let mut n_texcoords = 0usize;
 
     for (line_idx, line) in reader.lines().enumerate() {
         let line = line.with_context(|| format!("I/O error on line {}", line_idx + 1))?;
@@ -60,28 +68,41 @@ pub(crate) fn parse_obj(reader: impl BufRead) -> Result<VtkPolyData> {
                 normals_raw.push(n);
             }
             "f" => {
-                let face = parse_face_line(rest, line_idx + 1)?;
-                // Assign normals to point positions; last-seen face reference wins.
-                for &(vi, _, ni_opt) in &face {
-                    if let Some(ni) = ni_opt
-                        && let Some(&n) = normals_raw.get(ni as usize)
-                        && (vi as usize) < point_normals.len()
-                    {
-                        point_normals[vi as usize] = Some(n);
+                let counts = RecordCounts {
+                    vertices: points.len(),
+                    texcoords: n_texcoords,
+                    normals: normals_raw.len(),
+                };
+                let face = parse_element_line(rest, line_idx + 1, counts, 3, "face")?;
+                polygons.try_push_results(face.map(|item| {
+                    let (vi, _, ni_opt) = item?;
+                    if let Some(ni) = ni_opt {
+                        point_normals[vi as usize] = Some(normals_raw[ni as usize]);
                         has_face_normals = true;
                     }
-                }
-                polygons.push(face.into_iter().map(|(vi, _, _)| vi).collect());
+                    Ok::<u32, anyhow::Error>(vi)
+                }))?;
             }
+            "l" => {
+                let counts = RecordCounts {
+                    vertices: points.len(),
+                    texcoords: n_texcoords,
+                    normals: normals_raw.len(),
+                };
+                let line = parse_element_line(rest, line_idx + 1, counts, 2, "line")?;
+                lines.try_push_results(line.map(|item| item.map(|(vi, _, _)| vi)))?;
+            }
+            "vt" => n_texcoords += 1,
             // Recognised but unsupported directives – skip silently.
-            "vt" | "o" | "g" | "usemtl" | "mtllib" | "s" | "l" => {}
+            "o" | "g" | "usemtl" | "mtllib" | "s" => {}
             _ => {} // Unknown directives ignored for forward compatibility.
         }
     }
 
     let mut poly = VtkPolyData {
         points,
-        polygons,
+        lines: lines.finish(),
+        polygons: polygons.finish(),
         ..Default::default()
     };
 
@@ -123,46 +144,101 @@ fn parse_vec3(s: &str) -> Result<[f32; 3]> {
 
 type ObjFaceVertex = (u32, Option<u32>, Option<u32>);
 
-/// Returns `Vec<(vertex_idx_0based, texcoord_idx_0based_opt, normal_idx_0based_opt)>`.
-fn parse_face_line(s: &str, line_no: usize) -> Result<Vec<ObjFaceVertex>> {
-    let tokens: Vec<&str> = s.split_whitespace().collect();
-    if tokens.len() < 3 {
-        bail!("line {}: face has fewer than 3 vertices", line_no);
-    }
-    tokens
-        .iter()
-        .map(|tok| parse_face_vertex(tok, line_no))
-        .collect()
+/// Number of `v`, `vt` and `vn` records defined before the current line,
+/// against which relative (negative) indices resolve.
+#[derive(Debug, Clone, Copy)]
+struct RecordCounts {
+    vertices: usize,
+    texcoords: usize,
+    normals: usize,
 }
 
-fn parse_face_vertex(token: &str, line_no: usize) -> Result<(u32, Option<u32>, Option<u32>)> {
-    let parts: Vec<&str> = token.split('/').collect();
-    let vi = parse_obj_index(parts[0], line_no, "vertex")?;
+/// Parse the vertex references of an `f` or `l` line.
+///
+/// Streams validated zero-based vertex, texture and normal references.
+fn parse_element_line<'a>(
+    s: &'a str,
+    line_no: usize,
+    counts: RecordCounts,
+    min_vertices: usize,
+    kind: &str,
+) -> Result<impl Iterator<Item = Result<ObjFaceVertex>> + use<'a>> {
+    let tokens = s.split_whitespace();
+    if tokens.clone().count() < min_vertices {
+        bail!(
+            "line {}: {} has fewer than {} vertices",
+            line_no,
+            kind,
+            min_vertices
+        );
+    }
+    Ok(tokens.map(move |tok| parse_face_vertex(tok, line_no, counts)))
+}
+
+fn parse_face_vertex(
+    token: &str,
+    line_no: usize,
+    counts: RecordCounts,
+) -> Result<(u32, Option<u32>, Option<u32>)> {
+    let mut parts = token.split('/');
+    let vi = parse_obj_index(
+        parts.next().context("missing vertex index")?,
+        line_no,
+        "vertex",
+        counts.vertices,
+        true,
+    )?;
     let ti = parts
-        .get(1)
+        .next()
         .filter(|s| !s.is_empty())
-        .map(|s| parse_obj_index(s, line_no, "texcoord"))
+        .map(|s| parse_obj_index(s, line_no, "texcoord", counts.texcoords, false))
         .transpose()?;
     let ni = parts
-        .get(2)
+        .next()
         .filter(|s| !s.is_empty())
-        .map(|s| parse_obj_index(s, line_no, "normal"))
+        .map(|s| parse_obj_index(s, line_no, "normal", counts.normals, true))
         .transpose()?;
     Ok((vi, ti, ni))
 }
 
-/// Convert a 1-based OBJ index string to a 0-based `u32`.
-fn parse_obj_index(s: &str, line_no: usize, kind: &str) -> Result<u32> {
+/// Resolve an OBJ index to a 0-based `u32`.
+///
+/// Positive indices are 1-based; negative indices count back from the most
+/// recent record (`-1` is the last of the `defined` records so far); `0` is
+/// invalid. With `check_range`, the resolved index must name a record that
+/// has already been defined.
+fn parse_obj_index(
+    s: &str,
+    line_no: usize,
+    kind: &str,
+    defined: usize,
+    check_range: bool,
+) -> Result<u32> {
     let idx: i64 = s
         .parse()
         .with_context(|| format!("line {}: invalid {} index '{}'", line_no, kind, s))?;
-    if idx < 1 {
+    if idx == 0 {
         bail!(
-            "line {}: {} index {} must be >= 1 (OBJ is 1-based)",
+            "line {}: {} index 0 is invalid (OBJ indices are 1-based, or negative for relative)",
             line_no,
-            kind,
-            idx
+            kind
         );
     }
-    Ok((idx - 1) as u32)
+    let resolved = if idx > 0 {
+        idx - 1
+    } else {
+        i64::try_from(defined).unwrap_or(i64::MAX) + idx
+    };
+    let in_range = resolved >= 0 && usize::try_from(resolved).is_ok_and(|r| r < defined);
+    if check_range && !in_range {
+        bail!(
+            "line {}: {} index {} is out of range ({} defined so far)",
+            line_no,
+            kind,
+            idx,
+            defined
+        );
+    }
+    u32::try_from(resolved.max(0))
+        .with_context(|| format!("line {}: {} index {} exceeds u32", line_no, kind, idx))
 }

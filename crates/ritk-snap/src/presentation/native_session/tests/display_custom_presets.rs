@@ -15,7 +15,7 @@ fn custom_preset_save_and_apply_roundtrip() {
         .expect("save custom slot");
     assert_eq!(
         session.app.custom_presets[1],
-        Some((-400.0, 1_500.0)),
+        crate::render::FileWindow::try_new(-400.0, 1_500.0),
         "custom slot captures the current window"
     );
     session
@@ -25,8 +25,14 @@ fn custom_preset_save_and_apply_roundtrip() {
         .apply_window_action(WindowAction::ApplyCustomPreset { index: 1 })
         .expect("apply custom slot");
     assert!(changed);
-    assert_eq!(session.app.viewer_state.window_center, Some(-400.0));
-    assert_eq!(session.app.viewer_state.window_width, Some(1_500.0));
+    assert_eq!(
+        session
+            .app
+            .viewer_state
+            .window
+            .map(|window| (window.center, window.width.get())),
+        Some((-400.0, 1_500.0))
+    );
 }
 
 #[test]
@@ -43,7 +49,7 @@ fn custom_menu_save_fills_first_empty_slot_then_reports_full() {
         WindowAction::SaveCustomPreset { index: None },
     );
     for expected_slot in 0..crate::app::state::MAX_CUSTOM_PRESETS {
-        let expected = session.app.browser_window_level_values();
+        let (center, width) = session.app.browser_window_level_values();
         session
             .handle_events(&[
                 WindowEvent::PointerDown {
@@ -70,7 +76,7 @@ fn custom_menu_save_fills_first_empty_slot_then_reports_full() {
             .expect("save custom from the Display menu");
         assert_eq!(
             session.app.custom_presets[expected_slot],
-            Some(expected),
+            crate::render::FileWindow::try_new(center, width),
             "menu save must fill slot {expected_slot} with the current window"
         );
     }
@@ -120,7 +126,10 @@ fn custom_keys_apply_and_save_numbered_slots() {
         }])
         .expect("shift-digit saves custom slot");
     assert_eq!(flow, NativeFlow::Continue { repaint: true });
-    assert_eq!(session.app.custom_presets[2], Some((-400.0, 1_500.0)));
+    assert_eq!(
+        session.app.custom_presets[2],
+        crate::render::FileWindow::try_new(-400.0, 1_500.0)
+    );
     session
         .apply_window_action(WindowAction::ApplyWindowPreset { index: 0 })
         .expect("change window");
@@ -133,8 +142,14 @@ fn custom_keys_apply_and_save_numbered_slots() {
         }])
         .expect("alt-digit applies custom slot");
     assert_eq!(flow, NativeFlow::Continue { repaint: true });
-    assert_eq!(session.app.viewer_state.window_center, Some(-400.0));
-    assert_eq!(session.app.viewer_state.window_width, Some(1_500.0));
+    assert_eq!(
+        session
+            .app
+            .viewer_state
+            .window
+            .map(|window| (window.center, window.width.get())),
+        Some((-400.0, 1_500.0))
+    );
 }
 
 #[test]

@@ -117,9 +117,11 @@ where
         n: usize,
         backend: &B,
     ) -> anyhow::Result<Tensor<T, B>> {
+        // `Image::new` accepts any `Direction`, so a singular one is a caller
+        // error, not an invariant: report it on the error channel (#1171).
         let coefficients = self
             .cartesian_world_to_index_coefficients()
-            .expect("invariant: direction matrix must be invertible");
+            .ok_or_else(|| anyhow!("image direction matrix is singular"))?;
         // The CPU path emits innermost-first index columns.
         let t: [[T; D]; D] = from_fn(|input_axis| {
             from_fn(|column| {
@@ -369,7 +371,7 @@ where
         let inv_dir = self
             .direction()
             .try_inverse()
-            .expect("invariant: direction matrix must be invertible");
+            .ok_or_else(|| anyhow!("image direction matrix is singular"))?;
         let origin_t = self.origin_narrowed();
         let src = points.as_slice();
         let mut out = vec![<T as eunomia::NumericElement>::ZERO; n * D];

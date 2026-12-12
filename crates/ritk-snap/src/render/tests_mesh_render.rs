@@ -248,7 +248,7 @@ fn perspective_diagonal_elements() {
 fn renderer_front_facing_triangle_produces_pixels() {
     let mut mesh = VtkPolyData::default();
     mesh.points = vec![[-0.5, -0.5, 0.0], [0.5, -0.5, 0.0], [0.0, 0.5, 0.0]];
-    mesh.polygons = vec![vec![0, 1, 2]];
+    mesh.polygons = gaia::domain::topology::PackedRows::from_rows(vec![vec![0, 1, 2]]);
 
     let camera = MeshCamera {
         eye: [0.0, 0.0, 3.0],
@@ -331,10 +331,10 @@ fn renderer_z_buffer_nearer_occludes_farther() {
         [0.5, -0.5, -2.0],
         [0.0, 0.5, -2.0],
     ];
-    mesh.polygons = vec![
+    mesh.polygons = gaia::domain::topology::PackedRows::from_rows(vec![
         vec![0, 1, 2], // near (rendered first)
         vec![3, 4, 5], // far  (rendered second, should be occluded)
-    ];
+    ]);
 
     let camera = MeshCamera {
         eye: [0.0, 0.0, 3.0],
@@ -366,7 +366,7 @@ fn renderer_back_facing_triangle_culled() {
     let mut mesh = VtkPolyData::default();
     // Reversed winding: [0,2,1] instead of [0,1,2] — back-facing
     mesh.points = vec![[-0.5, -0.5, 0.0], [0.5, -0.5, 0.0], [0.0, 0.5, 0.0]];
-    mesh.polygons = vec![vec![0, 2, 1]]; // reversed
+    mesh.polygons = gaia::domain::topology::PackedRows::from_rows(vec![vec![0, 2, 1]]); // reversed
 
     let camera = MeshCamera {
         eye: [0.0, 0.0, 3.0],

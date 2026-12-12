@@ -14,7 +14,7 @@
 //! cubes but collapsed degenerate `z = 1` grids to zero.)
 
 use super::cubic_bspline;
-use crate::interpolation::shared::OutOfBoundsMode;
+use crate::interpolation::shared::{in_zero_pad_window, OutOfBoundsMode};
 
 /// Whole-sample mirror reflection of index `i` into `[0, n)` (period `2n − 2`).
 /// A degenerate axis (`n == 1`) always maps to `0`.
@@ -39,9 +39,13 @@ fn mirror(i: isize, n: isize) -> usize {
 /// `coeff_slice` is the pre-filtered coefficient buffer, row-major `[d0, d1, d2]`.
 /// `coords = [x, y, z]` index axes `d2`, `d1`, `d0` respectively.
 ///
-/// `Extend` uses whole-sample mirror boundary (matching ITK's B-spline
-/// interpolator); `ZeroPad` returns `0.0` when the query coordinate is outside
-/// the volume and treats out-of-bounds support taps as zero coefficients.
+/// Support taps always use the whole-sample mirror boundary that the
+/// coefficient prefilter was solved under (matching ITK's
+/// `BSplineInterpolateImageFunction`). `ZeroPad` only gates the *query point*:
+/// it returns `0.0` when the continuous index lies outside the voxel
+/// footprint `[-0.5, n - 0.5)` on any axis (see
+/// [`crate::interpolation::shared::in_zero_pad_window`]); in-bounds queries
+/// reconstruct exactly as in `Extend` mode.
 #[inline]
 pub(super) fn interpolate_point_3d_flat(
     coeff_slice: &[f32],
@@ -57,14 +61,12 @@ pub(super) fn interpolate_point_3d_flat(
     let d1 = dims[1] as isize;
     let d2 = dims[2] as isize;
 
-    let zero_pad = mode == OutOfBoundsMode::ZeroPad;
-    if zero_pad {
-        let xf = x.floor() as isize;
-        let yf = y.floor() as isize;
-        let zf = z.floor() as isize;
-        if xf < 0 || xf >= d2 || yf < 0 || yf >= d1 || zf < 0 || zf >= d0 {
-            return 0.0;
-        }
+    if mode == OutOfBoundsMode::ZeroPad
+        && !(in_zero_pad_window(x, dims[2])
+            && in_zero_pad_window(y, dims[1])
+            && in_zero_pad_window(z, dims[0]))
+    {
+        return 0.0;
     }
 
     let stride0 = (d1 * d2) as usize; // z axis (d0)
@@ -78,41 +80,19 @@ pub(super) fn interpolate_point_3d_flat(
     let mut result = 0.0f32;
     for dz in 0..4isize {
         let zt = z0 + dz;
-        let zi = if zero_pad {
-            if zt < 0 || zt >= d0 {
-                continue;
-            }
-            zt as usize
-        } else {
-            mirror(zt, d0)
-        };
+        let zi = mirror(zt, d0);
         let wz = cubic_bspline(z - zt as f32);
         let bz = zi * stride0;
         for dy in 0..4isize {
             let yt = y0 + dy;
-            let yi = if zero_pad {
-                if yt < 0 || yt >= d1 {
-                    continue;
-                }
-                yt as usize
-            } else {
-                mirror(yt, d1)
-            };
+            let yi = mirror(yt, d1);
             let wy = cubic_bspline(y - yt as f32);
             let byz = bz + yi * stride1;
             for dx in 0..4isize {
                 let xt = x0 + dx;
-                let xi = if zero_pad {
-                    if xt < 0 || xt >= d2 {
-                        continue;
-                    }
-                    xt as usize
-                } else {
-                    mirror(xt, d2)
-                };
+                let xi = mirror(xt, d2);
                 let wx = cubic_bspline(x - xt as f32);
-                // SAFETY: mirror() returns an index in [0, d_k); the zero-pad
-                // branch `continue`s on out-of-bounds taps, so byz + xi < len.
+                // SAFETY: mirror() returns an index in [0, d_k), so byz + xi < len.
                 debug_assert!(
                     byz + xi < coeff_slice.len(),
                     "Index {} out of bounds for len {}",
@@ -142,13 +122,10 @@ pub(super) fn interpolate_point_2d_flat(
     let d0 = dims[0] as isize;
     let d1 = dims[1] as isize;
 
-    let zero_pad = mode == OutOfBoundsMode::ZeroPad;
-    if zero_pad {
-        let xf = x.floor() as isize;
-        let yf = y.floor() as isize;
-        if xf < 0 || xf >= d1 || yf < 0 || yf >= d0 {
-            return 0.0;
-        }
+    if mode == OutOfBoundsMode::ZeroPad
+        && !(in_zero_pad_window(x, dims[1]) && in_zero_pad_window(y, dims[0]))
+    {
+        return 0.0;
     }
 
     let stride0 = d1 as usize; // y axis (d0)
@@ -159,26 +136,12 @@ pub(super) fn interpolate_point_2d_flat(
     let mut result = 0.0f32;
     for dy in 0..4isize {
         let yt = y0 + dy;
-        let yi = if zero_pad {
-            if yt < 0 || yt >= d0 {
-                continue;
-            }
-            yt as usize
-        } else {
-            mirror(yt, d0)
-        };
+        let yi = mirror(yt, d0);
         let wy = cubic_bspline(y - yt as f32);
         let by = yi * stride0;
         for dx in 0..4isize {
             let xt = x0 + dx;
-            let xi = if zero_pad {
-                if xt < 0 || xt >= d1 {
-                    continue;
-                }
-                xt as usize
-            } else {
-                mirror(xt, d1)
-            };
+            let xi = mirror(xt, d1);
             let wx = cubic_bspline(x - xt as f32);
             // SAFETY: see the 3-D variant.
             debug_assert!(

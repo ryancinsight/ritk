@@ -185,3 +185,114 @@ fn test_default_impl() {
     let result = s.apply(&image);
     assert_eq!(count_fg_2d(&result), 1);
 }
+
+/// Count 6-connected background components of the volume padded by one
+/// background voxel; every component except the outside one is a cavity.
+fn count_cavities_3d(flat: &[f32], nz: usize, ny: usize, nx: usize) -> usize {
+    let (pz, py, px) = (nz + 2, ny + 2, nx + 2);
+    let mut background = vec![true; pz * py * px];
+    for z in 0..nz {
+        for y in 0..ny {
+            for x in 0..nx {
+                if flat[z * ny * nx + y * nx + x] > 0.5 {
+                    background[(z + 1) * py * px + (y + 1) * px + (x + 1)] = false;
+                }
+            }
+        }
+    }
+    let mut visited = vec![false; background.len()];
+    let mut components = 0usize;
+    for start in 0..background.len() {
+        if !background[start] || visited[start] {
+            continue;
+        }
+        components += 1;
+        visited[start] = true;
+        let mut stack = vec![start];
+        while let Some(curr) = stack.pop() {
+            let (z, y, x) = (curr / (py * px), (curr / px) % py, curr % px);
+            let mut push = |nzi: usize, nyi: usize, nxi: usize| {
+                let ni = nzi * py * px + nyi * px + nxi;
+                if background[ni] && !visited[ni] {
+                    visited[ni] = true;
+                    stack.push(ni);
+                }
+            };
+            if z > 0 {
+                push(z - 1, y, x);
+            }
+            if z + 1 < pz {
+                push(z + 1, y, x);
+            }
+            if y > 0 {
+                push(z, y - 1, x);
+            }
+            if y + 1 < py {
+                push(z, y + 1, x);
+            }
+            if x > 0 {
+                push(z, y, x - 1);
+            }
+            if x + 1 < px {
+                push(z, y, x + 1);
+            }
+        }
+    }
+    components - 1
+}
+
+/// Regression for #1203: a hollow cube (one component enclosing one cavity)
+/// must keep its cavity; the T₂₆-only test punctured the shell.
+#[test]
+fn test_3d_hollow_cube_keeps_its_cavity() {
+    let (nz, ny, nx) = (11, 11, 11);
+    let mut vals = vec![0.0_f32; nz * ny * nx];
+    for z in 1..10 {
+        for y in 1..10 {
+            for x in 1..10 {
+                let interior = (3..8).contains(&z) && (3..8).contains(&y) && (3..8).contains(&x);
+                if !interior {
+                    vals[z * ny * nx + y * nx + x] = 1.0;
+                }
+            }
+        }
+    }
+    assert_eq!(count_components_3d(&vals, nz, ny, nx), 1);
+    assert_eq!(count_cavities_3d(&vals, nz, ny, nx), 1);
+    let image = make_mask_3d(vals.clone(), [nz, ny, nx]);
+    let skel = values_3d(&Skeletonization::new().apply(&image));
+    assert!(
+        skel.iter().filter(|&&v| v > 0.5).count() < vals.iter().filter(|&&v| v > 0.5).count(),
+        "thinning must remove voxels"
+    );
+    assert_eq!(count_components_3d(&skel, nz, ny, nx), 1);
+    assert_eq!(
+        count_cavities_3d(&skel, nz, ny, nx),
+        1,
+        "topology-preserving thinning must keep the enclosed cavity"
+    );
+}
+
+#[test]
+fn test_bg_components_6_adjacent_counterexamples() {
+    // All 26 neighbours foreground: T̄₆ = 0 (removal would create a cavity).
+    let mut full = [true; 27];
+    full[13] = false;
+    assert_eq!(fg_components_26(&full), 1);
+    assert_eq!(bg_components_6_adjacent(&full), 0);
+    // One-voxel wall in the z = 1 plane: background on both sides, T̄₆ = 2.
+    let mut wall = [false; 27];
+    for y in 0..3 {
+        for x in 0..3 {
+            wall[9 + y * 3 + x] = true;
+        }
+    }
+    wall[13] = false;
+    assert_eq!(fg_components_26(&wall), 1);
+    assert_eq!(bg_components_6_adjacent(&wall), 2);
+    // A surface voxel of a solid block: background on one side only.
+    let mut half = [false; 27];
+    half[9..].fill(true);
+    half[13] = false;
+    assert_eq!(bg_components_6_adjacent(&half), 1);
+}

@@ -54,7 +54,7 @@ mod tests {
                 0.0, 0.0, 1.0, // column axis in physical rows
             ],
             metadata: None,
-            has_acquired_slice_index: false,
+            acquired_planes: crate::AcquiredPlanes::Unqualified,
             source: None,
             modality: None,
             patient_name: None,
@@ -67,6 +67,7 @@ mod tests {
             radionuclide_half_life_s: None,
             radiopharmaceutical_start_time: None,
             decay_correction: None,
+            padding: ritk_io::StoredPaddingMask::new(0),
         }
     }
 

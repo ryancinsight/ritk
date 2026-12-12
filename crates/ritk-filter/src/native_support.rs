@@ -309,3 +309,28 @@ pub(crate) fn assert_coeus_matches_coeus_pair<FB, FC>(
         assert_eq!(a, b, "backend divergence at flat index {i}: A={a}, B={b}");
     }
 }
+
+/// Physical origin of a grid whose voxel 0 sits at continuous input index
+/// `offset` (per tensor axis): `origin + D · (spacing ⊙ offset)`.
+///
+/// This is ITK's `TransformContinuousIndexToPhysicalPoint` for a Cartesian
+/// grid, the rule grid-changing filters (`BinShrink`, `Expand`, `Shrink`) use
+/// to keep the resampled image in the same physical place. The shift is
+/// rotated through the direction matrix, so it lands on the correct world
+/// axis for oblique or axis-permuted (e.g. LPS-loaded NIfTI/DICOM) images.
+pub(crate) fn origin_at_continuous_index<const D: usize>(
+    origin: &ritk_spatial::Point<D>,
+    spacing: &ritk_spatial::Spacing<D>,
+    direction: &ritk_spatial::Direction<D>,
+    offset: [f64; D],
+) -> ritk_spatial::Point<D> {
+    let mut out = *origin;
+    for row in 0..D {
+        let mut acc = origin[row];
+        for (col, &o) in offset.iter().enumerate() {
+            acc += direction[(row, col)] * spacing[col] * o;
+        }
+        out[row] = acc;
+    }
+    out
+}

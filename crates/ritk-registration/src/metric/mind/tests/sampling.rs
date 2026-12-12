@@ -42,24 +42,27 @@ fn default_uses_dense_domain_when_all_centers_fit() -> Result<()> {
     Ok(())
 }
 
+/// Spacing and the image shape share tensor-axis order in ritk-image, so the
+/// stratification spacing is `fixed.spacing()` as stored; reversing it (the
+/// pre-#1192 bridge) selects different strata on anisotropic data.
 #[test]
-fn preparation_maps_metadata_spacing_to_c_order_strata() -> Result<()> {
+fn preparation_uses_tensor_order_spacing_for_strata() -> Result<()> {
     let shape = [35; 3];
-    let metadata_spacing = [9.0, 2.0, 1.0];
-    let c_order_spacing = [1.0, 2.0, 9.0];
+    let tensor_order_spacing = [9.0, 2.0, 1.0];
+    let reversed_spacing = [1.0, 2.0, 9.0];
     let policy = MindSscSampling::try_stratified(64)?;
     let config = MindSscConfig::try_new([1; 3], [2; 3], policy.clone())?;
     let fixed = image(
         synthetic_values(shape),
         shape,
         Point::origin(),
-        Spacing::new(metadata_spacing),
+        Spacing::new(tensor_order_spacing),
         Direction::identity(),
     )?;
     let prepared = MindSscFixedPrep::try_new(&fixed, config, None, None)?;
-    let expected = select_indices(&policy, shape, [3; 3], c_order_spacing, None)?;
-    let unbridged = select_indices(&policy, shape, [3; 3], metadata_spacing, None)?;
+    let expected = select_indices(&policy, shape, [3; 3], tensor_order_spacing, None)?;
+    let reversed = select_indices(&policy, shape, [3; 3], reversed_spacing, None)?;
     assert_eq!(prepared.selected_indices(), expected);
-    assert_ne!(prepared.selected_indices(), unbridged);
+    assert_ne!(prepared.selected_indices(), reversed);
     Ok(())
 }

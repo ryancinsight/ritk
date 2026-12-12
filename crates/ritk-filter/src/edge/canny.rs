@@ -127,19 +127,19 @@ impl CannyEdgeDetector {
 
     /// Apply the Canny edge detector to a 3-D Coeus-native image.
     ///
-    /// Smooths natively via the native
-    /// `gaussian_smooth_native_flat`
-    /// core, then runs the identical gradient / non-maximum-suppression /
+    /// Smooths natively with the sampled Gaussian kernel of `GaussianFilter`
+    /// under a **replicate (ZeroFluxNeumann) boundary**
+    /// (`gaussian_smooth_replicate_flat`), as ITK's
+    /// `CannyEdgeDetectionImageFilter` does, so a uniform volume has zero
+    /// gradient everywhere and produces no edges at the faces. It then runs the identical gradient / non-maximum-suppression /
     /// hysteresis pipeline via the shared `canny_edges_flat` host core. No Coeus
     /// tensor is constructed. Spatial metadata is preserved.
     ///
     /// # Parity
-    /// Stages 2–4 are bitwise-identical to the legacy Coeus path (shared core).
-    /// The native Gaussian (`convolve_zero_pad_3d`) and the legacy Coeus
-    /// Gaussian (`conv1d`) evaluate the same kernels but sum taps in different
-    /// orders, so the pre-threshold magnitude field differs by accumulation
-    /// rounding only (`O(width·ε·—–I—–∞)`); the binary edge map is unaffected
-    /// except for voxels whose magnitude sits within that bound of a threshold.
+    /// Stages 2–4 are shared with the legacy Coeus path (single host core).
+    /// Interior voxels (at least one kernel radius from every face) see the
+    /// same smoothing as `GaussianFilter`; only the border differs, where the
+    /// zero-padded `GaussianFilter` would darken the volume.
     ///
     /// # Errors
     /// Returns an error when the image tensor is not host-addressable/contiguous
@@ -159,7 +159,7 @@ impl CannyEdgeDetector {
         let low = self.low_threshold as f32;
         let high = self.high_threshold as f32;
         crate::native_support::map_flat_image(image, backend, move |vals, dims| {
-            let smoothed = crate::gaussian::gaussian_smooth_native_flat(
+            let smoothed = crate::gaussian::gaussian_smooth_replicate_flat(
                 vals,
                 dims,
                 [sigma, sigma, sigma],

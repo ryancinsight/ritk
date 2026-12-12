@@ -141,6 +141,7 @@ fn native_backend_round_trips_jpegls_pixeldata_via_write_bytes_and_file() {
     );
 
     let request = DecodeFrameRequest {
+        stored_padding: None,
         frame_index: 0,
         transfer_syntax: TransferSyntaxKind::JpegLsLossless,
         layout: PixelLayout {
@@ -209,6 +210,7 @@ fn native_backend_round_trips_j2k_pixeldata_via_write_bytes() {
     );
 
     let request = DecodeFrameRequest {
+        stored_padding: None,
         frame_index: 0,
         transfer_syntax: TransferSyntaxKind::Jpeg2000Lossless,
         layout: PixelLayout {
@@ -259,6 +261,7 @@ fn native_backend_round_trips_rle_pixeldata_via_write_bytes() {
     );
 
     let request = DecodeFrameRequest {
+        stored_padding: None,
         frame_index: 0,
         transfer_syntax: TransferSyntaxKind::RleLossless,
         layout: PixelLayout {
@@ -314,6 +317,7 @@ fn encapsulated_native_uses_cell_alignment_and_compressed_codes_reject_it() -> a
         let mut object = DicomFile::open(&path)?;
         object.put_value(DicomTag::new(0x28, 0x0102), VR::US, 15_u16);
         let request = DecodeFrameRequest {
+            stored_padding: None,
             frame_index: 0,
             transfer_syntax: syntax.clone(),
             layout: PixelLayout {

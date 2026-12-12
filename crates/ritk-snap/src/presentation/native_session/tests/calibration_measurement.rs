@@ -2,6 +2,7 @@ use super::measurement_overlay::{axial_panel, composed, draw_texts};
 use super::support::session;
 use super::*;
 use crate::app::state::MeasurementSpacingState;
+use crate::geometry::PixelSpacing;
 use crate::tools::interaction::ImagePoint;
 use aequitas::systems::si::{quantities::Length, units::Millimeter};
 
@@ -29,8 +30,11 @@ fn native_length_calibration_scales_labels_and_resets() {
             slice.pixel_spacing = Some([4.0, 3.0].map(Length::from_unit::<Millimeter>))
         });
     session.app.measurement_pixel_spacing = MeasurementSpacingState::Qualified {
-        in_plane: [4.0, 3.0],
-        slice: Some(1.0),
+        in_plane: PixelSpacing {
+            row: Length::from_unit::<Millimeter>(4.0),
+            column: Length::from_unit::<Millimeter>(3.0),
+        },
+        slice: Some(Length::from_unit::<Millimeter>(1.0)),
     };
     let measure = |app: &mut SnapApp, end| {
         app.on_drag_start(

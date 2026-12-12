@@ -223,7 +223,7 @@ def test_a_single_point_streamline_is_rejected():
 # -- Graph measures -------------------------------------------------------
 
 
-def triangle_matrix():
+def triangle_matrix(weighting="count"):
     """Three parcels, each pair joined by one streamline."""
     labels = np.zeros((5, 1, 1), dtype=np.uint32)
     labels[0, 0, 0] = 1
@@ -238,8 +238,18 @@ def triangle_matrix():
         line((0.0, 0.0, 0.0), (4.0, 0.0, 0.0)),
     ]
     return connectome.build_connectivity_matrix(
-        parcellation, streamlines, assignment_radius=0.0
+        parcellation, streamlines, assignment_radius=0.0, weighting=weighting
     )
+
+
+def test_mean_length_keeps_raw_weights_but_rejects_strength_reports():
+    matrix = triangle_matrix(weighting="mean_length")
+    assert matrix.region_labels == [1, 2, 3]
+    np.testing.assert_array_equal(matrix.weights(), [[0, 2, 4], [2, 0, 2], [4, 2, 0]])
+    with pytest.raises(ValueError, match="MeanLength weights are physical path lengths"):
+        matrix.measures()
+    with pytest.raises(ValueError, match="MeanLength weights are physical path lengths"):
+        matrix.rich_club(ensemble_size=2, seed=7)
 
 
 def test_measures_come_back_shaped_per_node():
@@ -313,3 +323,24 @@ def test_the_submodule_is_importable_and_exported():
 
     assert imported is connectome
     assert "connectome" in ritk.__all__
+
+
+def test_from_image_shares_the_image_geometry():
+    """An axis-aligned Image runs its first array axis along physical z."""
+    labels = np.zeros((4, 1, 2), dtype=np.uint32)
+    labels[3, 0, 0] = 7
+    image = ritk.Image(
+        labels.astype(np.float32), spacing=(2.0, 1.0, 1.0), origin=(10.0, 20.0, 30.0)
+    )
+
+    parcellation = connectome.Parcellation.from_image(labels, image)
+
+    # Image origin is reported as (oz, oy, ox); voxel z=3 sits at z = 10 + 3 * 2.
+    assert parcellation.label_at((30.0, 20.0, 16.0)) == 7
+    assert parcellation.shape == [4, 1, 2]
+
+
+def test_from_image_rejects_a_label_array_of_another_shape():
+    image = ritk.Image(np.zeros((4, 1, 2), dtype=np.float32))
+    with pytest.raises(ValueError):
+        connectome.Parcellation.from_image(np.ones((2, 1, 4), dtype=np.uint32), image)

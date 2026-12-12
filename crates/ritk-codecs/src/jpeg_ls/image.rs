@@ -13,6 +13,15 @@ use crate::PixelLayout;
 /// `layout` is the DICOM pixel layout contract used for final native-byte
 /// conversion and modality LUT application.
 pub fn decode_jpeg_ls_fragment(fragment: &[u8], layout: PixelLayout) -> Result<Vec<f32>> {
+    decode_jpeg_ls(fragment, layout, false)
+}
+
+/// Decode a lossless (.80) DICOM frame, rejecting nonzero JPEG-LS NEAR.
+pub fn decode_jpeg_ls_lossless_fragment(fragment: &[u8], layout: PixelLayout) -> Result<Vec<f32>> {
+    decode_jpeg_ls(fragment, layout, true)
+}
+
+fn decode_jpeg_ls(fragment: &[u8], layout: PixelLayout, lossless: bool) -> Result<Vec<f32>> {
     let mut decoder = JpegLsDecoder::new();
     let scan_data =
         parse_jpeg_ls_headers(&mut decoder, fragment).context("Failed to parse JPEG-LS headers")?;
@@ -33,6 +42,24 @@ pub fn decode_jpeg_ls_fragment(fragment: &[u8], layout: PixelLayout) -> Result<V
             layout.bits_stored
         );
     }
+
+    if layout.samples_per_pixel == 3 {
+        anyhow::ensure!(
+            layout.pixel_representation == crate::PixelSignedness::Unsigned,
+            "DICOM RGB JPEG-LS must use unsigned samples"
+        );
+        anyhow::ensure!(
+            matches!(layout.bits_allocated, 8 | 16),
+            "DICOM RGB JPEG-LS BitsAllocated must be 8 or 16"
+        );
+        layout.bytes_per_frame()?;
+        layout.validate_rescale_parameters()?;
+        return super::rgb::decode_rgb(&mut decoder, scan_data, layout, lossless);
+    }
+    anyhow::ensure!(
+        !lossless || decoder.near == 0,
+        "DICOM JPEG-LS Lossless requires NEAR=0"
+    );
 
     let decoded_bytes = decoder
         .decode_fragment(scan_data)

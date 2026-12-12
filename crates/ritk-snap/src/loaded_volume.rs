@@ -2,8 +2,25 @@ use aequitas::systems::si::{quantities::Length, units::Millimeter};
 use arrayvec::ArrayString;
 use ritk_spatial::Vector;
 
+use crate::geometry::{length_mm, PixelSpacing};
+
 pub(crate) const READER_ORIENTATION_DIRECTION_TOLERANCE: f64 = 1e-3;
 pub(crate) const READER_NONUNIFORM_SPACING_THRESHOLD: f64 = 0.01;
+
+/// How the depth (axis-0) planes of a [`LoadedVolume`] relate to the retained
+/// DICOM source metadata. Reformatted planes on axes 1 and 2 never qualify.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AcquiredPlanes {
+    /// No qualified source association: reformats, resampled or interpolated
+    /// grids, and images without DICOM source instances.
+    #[default]
+    Unqualified,
+    /// Plane `k` is retained source instance `k`, one instance per plane.
+    SourceInstances,
+    /// Every plane is an acquired frame of the single retained object, whose
+    /// object-level attributes apply to each frame.
+    ObjectFrames,
+}
 
 /// Type-erased loaded volume for viewer use (avoids propagating `<B: Backend>` through UI).
 ///
@@ -26,9 +43,8 @@ pub struct LoadedVolume {
     pub direction: [f64; 9],
     /// Optional DICOM metadata.
     pub metadata: Option<Box<ritk_io::DicomReadMetadata>>,
-    /// Scalar acquisition planes retain one-to-one source-instance order.
-    /// False for reformats, resampled grids, and unsupported multiframe VOI.
-    pub has_acquired_slice_index: bool,
+    /// How axis-0 planes map to the retained source metadata.
+    pub acquired_planes: AcquiredPlanes,
     /// Source path.
     pub source: Option<std::path::PathBuf>,
     /// DICOM modality string (CS VR, max 16 chars).
@@ -53,6 +69,9 @@ pub struct LoadedVolume {
     pub radiopharmaceutical_start_time: Option<ArrayString<16>>,
     /// Pixel decay-correction mode from (0054,1102) (CS VR, max 16 chars).
     pub decay_correction: Option<ArrayString<16>>,
+    /// Stored-integer padding bits in the same voxel order as [`Self::data`].
+    /// An empty mask marks nothing. Calibrated padding values stay in `data`.
+    pub padding: ritk_io::StoredPaddingMask,
 }
 
 impl LoadedVolume {
@@ -129,6 +148,7 @@ impl LoadedVolume {
         let metadata = self.metadata.as_deref_mut()?;
         let volume = metadata.enhanced_pet_selection.as_mut()?.select(index)?;
         self.data = std::sync::Arc::clone(&volume.data);
+        self.padding = ritk_io::StoredPaddingMask::new(volume.data.len());
         self.shape = volume.shape;
         self.origin = volume.origin.to_array();
         self.spacing = volume.spacing.to_array();
@@ -197,22 +217,25 @@ impl LoadedVolume {
     /// Every retained DICOM slice must supply the same PixelSpacing; absence or
     /// conflict returns `None` instead of using display fallback geometry.
     /// Non-DICOM volumes use their format geometry.
-    pub(crate) fn measurement_pixel_spacing(&self) -> Option<[f64; 2]> {
+    pub(crate) fn measurement_pixel_spacing(&self) -> Option<PixelSpacing> {
         let Some(metadata) = self.metadata.as_deref() else {
-            return Some([self.spacing[1], self.spacing[2]]);
+            return Some(PixelSpacing {
+                row: Length::from_unit::<Millimeter>(self.spacing[1]),
+                column: Length::from_unit::<Millimeter>(self.spacing[2]),
+            });
         };
         let mut slices = metadata.slices.iter();
-        let spacing = slices.next()?.pixel_spacing?;
+        let [row, column] = slices.next()?.pixel_spacing?;
         slices
-            .all(|slice| slice.pixel_spacing == Some(spacing))
-            .then(|| spacing.map(|length| length.in_unit::<Millimeter>()))
+            .all(|slice| slice.pixel_spacing == Some([row, column]))
+            .then_some(PixelSpacing { row, column })
     }
 
-    pub(crate) fn measurement_spacing(&self) -> Option<([f64; 2], Option<f64>)> {
+    pub(crate) fn measurement_spacing(&self) -> Option<(PixelSpacing, Option<Length>)> {
         let slice = self
             .metadata
             .is_none()
-            .then_some(self.spacing[0])
+            .then_some(Length::from_unit::<Millimeter>(self.spacing[0]))
             .or_else(|| self.measurement_slice_spacing());
         Some((self.measurement_pixel_spacing()?, slice))
     }
@@ -223,7 +246,7 @@ impl LoadedVolume {
     /// direction-admission policy. This inherited approximation limit is not a
     /// floating-point error bound. Projected gaps use the reader's median and 1%
     /// maximum-relative-deviation policy; display spacing is never a fallback.
-    pub(crate) fn measurement_slice_spacing(&self) -> Option<f64> {
+    pub(crate) fn measurement_slice_spacing(&self) -> Option<Length> {
         let metadata = self.metadata.as_deref()?;
         let basis = |orientation: [f64; 6]| {
             let column =
@@ -237,11 +260,7 @@ impl LoadedVolume {
             .iter()
             .map(|slice| {
                 let (candidate_column, candidate_row, _) = basis(slice.image_orientation_patient?)?;
-                let position = Vector::new(
-                    slice
-                        .image_position_patient?
-                        .map(|length| length.in_unit::<Millimeter>()),
-                );
+                let position = Vector::new(slice.image_position_patient?.map(length_mm));
                 ((candidate_column - column).norm() <= READER_ORIENTATION_DIRECTION_TOLERANCE
                     && (candidate_row - row).norm() <= READER_ORIENTATION_DIRECTION_TOLERANCE)
                     .then_some(position)
@@ -274,7 +293,7 @@ impl LoadedVolume {
             && distances.iter().all(|distance| {
                 ((distance - spacing) / spacing).abs() <= READER_NONUNIFORM_SPACING_THRESHOLD
             }))
-        .then_some(spacing)
+        .then_some(Length::from_unit::<Millimeter>(spacing))
     }
 
     /// Get the first channel value at voxel position (d, r, c).
@@ -427,7 +446,7 @@ impl LoadedVolume {
         }
     }
 
-    fn visit_slice_offsets<F>(&self, axis: usize, index: usize, mut visit: F)
+    pub(crate) fn visit_slice_offsets<F>(&self, axis: usize, index: usize, mut visit: F)
     where
         F: FnMut(usize),
     {

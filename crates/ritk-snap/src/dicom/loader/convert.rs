@@ -55,7 +55,7 @@ pub(super) fn volume_from_image_no_meta(
         origin,
         direction,
         metadata: None,
-        has_acquired_slice_index: false,
+        acquired_planes: crate::AcquiredPlanes::Unqualified,
         source: Some(source_path),
         modality: None,
         patient_name: None,
@@ -68,5 +68,6 @@ pub(super) fn volume_from_image_no_meta(
         radionuclide_half_life_s: None,
         radiopharmaceutical_start_time: None,
         decay_correction: None,
+        padding: ritk_io::StoredPaddingMask::new(0),
     })
 }

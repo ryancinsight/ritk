@@ -28,7 +28,10 @@ pub struct TckHeader {
     /// MRtrix version string (`mrtrix_version` key).
     pub mrtrix_version: Option<String>,
 
-    /// File path stored in the header (`file` key).
+    /// Data location stored in the header (`file` key), e.g. `. 128`: the
+    /// byte offset of the inline binary data. The reader seeks to it; the
+    /// writer ignores this value and always emits the real offset of the data
+    /// it writes.
     pub file_path: Option<String>,
 
     /// Free-form comments (`comments` key).

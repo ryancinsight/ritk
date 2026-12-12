@@ -10,16 +10,36 @@ use crate::native_support::map_flat_image;
 ///
 /// `out(x) = maximum - in(x)`
 ///
-/// where `maximum` is either user-specified or derived from the image:
-///   `maximum = max_{x} in(x)` (ITK default).
+/// where `maximum` is either user-specified ([`with_maximum`](Self::with_maximum))
+/// or, by default ([`new`](Self::new)), derived from the image:
+///   `maximum = max_{x} in(x)`.
 ///
-/// The mapping is an affine reflection of the intensity range about its midpoint.
-/// The input's maximum voxel maps to `0.0`; the input's minimum voxel maps to
-/// `maximum - min(in)`.
+/// With the automatic maximum the input's maximum voxel maps to `0.0` and the
+/// input's minimum voxel maps to `max(in) - min(in)`.
+///
+/// # Default maximum vs ITK / SimpleITK
+///
+/// The automatic image maximum is a ritk choice, **not** the ITK default:
+///
+/// | Toolkit | default `maximum` |
+/// |---|---|
+/// | ITK `InvertIntensityImageFilter` | `NumericTraits<InputPixelType>::max()` (`FLT_MAX` for `f32`) |
+/// | SimpleITK `InvertIntensity` | `255` |
+/// | ritk `InvertIntensityFilter::new()` | `max(in)` |
+///
+/// For an `f32` volume the ITK default yields values near `3.4e38`, and the
+/// SimpleITK default assumes an 8-bit range, so neither is a useful
+/// data-independent default for floating-point medical images. The image
+/// maximum keeps the output in `[0, max − min]` at the cost of one read-only
+/// reduction pass. To reproduce a ported ITK/SimpleITK pipeline exactly, pass
+/// its maximum explicitly, e.g. `with_maximum(255.0)` for SimpleITK's default
+/// (the ritk Python binding `invert_intensity` defaults to `255`).
 ///
 /// # Properties
 /// - `InvertIntensity(InvertIntensity(I, M), M) = I` (involution when M is fixed).
 /// - Constant image with value `c` maps to all-zero output (using auto maximum).
+/// - With the automatic maximum the filter is not an involution, because the
+///   maximum of the inverted image is `max − min`, not `max`.
 ///
 /// # References
 /// - ITK `itk::InvertIntensityImageFilter<TImage>`.
@@ -31,7 +51,8 @@ pub struct InvertIntensityFilter {
 }
 
 impl InvertIntensityFilter {
-    /// Construct with automatic maximum (derived from the input image).
+    /// Construct with automatic maximum `max(in)` derived from the input image
+    /// (not the ITK/SimpleITK default; see the type-level docs).
     pub fn new() -> Self {
         Self { maximum: None }
     }

@@ -54,7 +54,23 @@ fn line(from: [f64; 3], to: [f64; 3]) -> Polyline<f64> {
     .expect("valid polyline")
 }
 
+/// Write `streamlines`, given in RITK's LPS physical frame, as a `.tck` file,
+/// which stores world RAS: x and y are negated on the way out, as
+/// `ritk tract dti` does and as the connectome reader undoes.
 fn write_tracks(path: &Path, streamlines: Vec<Polyline<f64>>) {
+    let streamlines = streamlines
+        .into_iter()
+        .map(|streamline| {
+            Polyline::new(
+                streamline
+                    .points()
+                    .iter()
+                    .map(|p| Point3::new(-p.x, -p.y, p.z))
+                    .collect(),
+            )
+            .expect("valid polyline")
+        })
+        .collect();
     let tractogram = ritk_tck::TckTractogram {
         header: ritk_tck::TckHeader::default(),
         streamlines,

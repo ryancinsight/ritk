@@ -20,8 +20,8 @@
 //!
 //! ```text
 //! Δcenter = (dx / canvas_width)  × (hist_max − hist_min)   [horizontal shift]
-//! scale   = 1 − dy / canvas_height                          [up = narrow, down = widen]
-//! new_width = max(1, current_width × scale)
+//! scale   = exp(dy / canvas_height)                         [up = narrow, down = widen]
+//! new_width = clamp_to_display_range(current_width × scale)
 //! ```
 //!
 //! **Click interaction** (no drag threshold crossed) sets:
@@ -42,7 +42,7 @@
 //! - `x_to_intensity(x_right, ...) = hist_max`
 //! - `x_to_intensity` ∘ `wl_to_x`  = identity on `[hist_min, hist_max]`
 //! - `wl_from_histogram_drag(0, 0, ...) = (current_center, current_width)` (zero delta invariant)
-//! - `new_width ≥ 1.0` always (enforced by clamp)
+//! - `new_width > 0` always (enforced by clamp)
 
 // ── x_to_intensity ─────────────────────────────────────────────────────────────
 
@@ -89,9 +89,11 @@ pub struct HistogramCanvasGeometry {
 /// # Contract
 ///
 /// - `dx > 0` shifts center toward higher intensity: `Δcenter = (dx/canvas_width) × span`.
-/// - `dy < 0` (upward drag) narrows the window: `scale = 1 − dy/canvas_height > 1`.
-/// - `dy > 0` (downward drag) widens the window: `scale = 1 − dy/canvas_height < 1`.
-/// - `new_width ≥ 1.0` always, regardless of how extreme the drag is.
+/// - `dy < 0` (upward drag) narrows the window: `scale = exp(dy/canvas_height) < 1`.
+/// - `dy > 0` (downward drag) widens the window: `scale = exp(dy/canvas_height) > 1`.
+/// - The scale is multiplicative-symmetric: dragging `+d` then `−d` restores
+///   the original width, and no finite drag drives the scale to zero.
+/// - `new_width > 0` always, regardless of how extreme the drag is.
 ///
 /// Returns `(current_center, current_width)` unchanged when `canvas_width ≤ 0`
 /// or `intensity_span ≤ 0`.
@@ -116,13 +118,13 @@ pub fn wl_from_histogram_drag(
     let center_delta = (dx / canvas_width) * intensity_span;
     let new_center = current_center + center_delta;
 
-    // Vertical drag: multiplicative width scale
+    // Vertical drag: exponential (reversible) width scale; up narrows.
     let scale = if canvas_height > 0.0 {
-        1.0 - dy / canvas_height
+        (dy / canvas_height).exp()
     } else {
         1.0
     };
-    let new_width = (current_width * scale).max(1.0);
+    let new_width = (current_width * scale).clamp(f32::from_bits(1), f32::MAX);
 
     (new_center, new_width)
 }

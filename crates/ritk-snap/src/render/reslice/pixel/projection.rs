@@ -81,7 +81,7 @@ impl ReslicePlane {
     ///     origin: [0.0; 3],
     ///     direction: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
     ///     metadata: None,
-    ///     has_acquired_slice_index: false,
+    ///     acquired_planes: ritk_snap::AcquiredPlanes::Unqualified,
     ///     source: None,
     ///     modality: None,
     ///     patient_name: None,
@@ -94,6 +94,7 @@ impl ReslicePlane {
     ///     radionuclide_half_life_s: None,
     ///     radiopharmaceutical_start_time: None,
     ///     decay_correction: None,
+    ///     padding: ritk_io::StoredPaddingMask::new(0),
     /// };
     /// let plane = ReslicePlane::try_new(
     ///     &volume,

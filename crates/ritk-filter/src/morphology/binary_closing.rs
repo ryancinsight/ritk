@@ -18,8 +18,11 @@
 //!
 //! Matches `itk::BinaryMorphologicalClosingImageFilter` with:
 //! - `SetForegroundValue(foreground_value)` (default 1.0)
-//! - `SetSafeBorder(false)` (no extra safe border added)
-//! - Flat ball structuring element of radius r.
+//! - `SetSafeBorder(true)` (the ITK default): the input is padded with `r`
+//!   background voxels per side before the dilation and erosion and cropped
+//!   afterwards, so objects touching the image border are closed exactly as
+//!   in an unbounded background and the result is extensive (#1232)
+//! - Flat cubic (box) structuring element of half-width r.
 //!
 //! # Complexity
 //!
@@ -37,12 +40,50 @@ use ritk_image::tensor::Backend;
 use ritk_image::Image;
 use ritk_tensor_ops::{extract_vec, rebuild};
 
+// ── Core algorithm ────────────────────────────────────────────────────────────
+
+/// Binary closing with ITK's `SafeBorder`: pad by `radius` background voxels
+/// on every side, dilate, erode, crop back to `dims`.
+///
+/// Erosion of an output voxel only reads voxels within `radius` of it, all of
+/// which lie inside the padded grid, so the result is the closing of the
+/// object in an unbounded background: `X ⊆ closing(X)`.
+pub(crate) fn closing_safe_border(
+    data: &[f32],
+    dims: [usize; 3],
+    radius: usize,
+    fg: ForegroundValue,
+) -> Vec<f32> {
+    let [nz, ny, nx] = dims;
+    let padded_dims = dims.map(|n| n + 2 * radius);
+    let [pz, py, px] = padded_dims;
+    let mut padded = vec![0.0_f32; pz * py * px];
+    for z in 0..nz {
+        for y in 0..ny {
+            let src = (z * ny + y) * nx;
+            let dst = ((z + radius) * py + y + radius) * px + radius;
+            padded[dst..dst + nx].copy_from_slice(&data[src..src + nx]);
+        }
+    }
+    let dilated = dilate_binary_3d(&padded, padded_dims, radius, fg);
+    let closed = erode_binary_3d(&dilated, padded_dims, radius, fg);
+    let mut out = Vec::with_capacity(nz * ny * nx);
+    for z in 0..nz {
+        for y in 0..ny {
+            let src = ((z + radius) * py + y + radius) * px + radius;
+            out.extend_from_slice(&closed[src..src + nx]);
+        }
+    }
+    out
+}
+
 // ── Filter struct ─────────────────────────────────────────────────────────────
 
 /// Binary morphological closing filter for 3-D images.
 ///
 /// Applies dilation then erosion with a flat cubic structuring element of
-/// half-width `radius`.  Removes dark holes / cavities smaller than the SE.
+/// half-width `radius`, with ITK's safe border (see the module docs).
+/// Removes dark holes / cavities smaller than the SE.
 #[derive(Debug, Clone)]
 pub struct BinaryMorphologicalClosing {
     /// Structuring element half-width in voxels.
@@ -73,9 +114,8 @@ impl BinaryMorphologicalClosing {
     pub fn apply<B: Backend>(&self, image: &Image<f32, B, 3>) -> anyhow::Result<Image<f32, B, 3>> {
         let (vals, dims) = extract_vec(image)?;
 
-        // Closing = erode(dilate(f))
-        let dilated = dilate_binary_3d(&vals, dims, self.radius, self.foreground_value);
-        let result = erode_binary_3d(&dilated, dims, self.radius, self.foreground_value);
+        // Closing = erode(dilate(f)) on a safe-border-padded grid.
+        let result = closing_safe_border(&vals, dims, self.radius, self.foreground_value);
 
         Ok(rebuild(result, dims, image))
     }
@@ -91,9 +131,8 @@ impl BinaryMorphologicalClosing {
     {
         let (vals, dims) = ritk_tensor_ops::native::extract_image_vec(image)?;
 
-        // Closing = erode(dilate(f))
-        let dilated = dilate_binary_3d(&vals, dims, self.radius, self.foreground_value);
-        let result = erode_binary_3d(&dilated, dims, self.radius, self.foreground_value);
+        // Closing = erode(dilate(f)) on a safe-border-padded grid.
+        let result = closing_safe_border(&vals, dims, self.radius, self.foreground_value);
 
         crate::native_support::rebuild_image(result, dims, image, backend)
     }

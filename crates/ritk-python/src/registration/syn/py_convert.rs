@@ -10,9 +10,6 @@ pub(crate) struct MatchingImageInputs {
     pub(crate) fixed_origin: Point<3>,
     pub(crate) fixed_spacing: Spacing<3>,
     pub(crate) fixed_direction: Direction<3>,
-    pub(crate) moving_origin: Point<3>,
-    pub(crate) moving_spacing: Spacing<3>,
-    pub(crate) moving_direction: Direction<3>,
 }
 
 pub(crate) fn load_matching_inputs(
@@ -28,6 +25,7 @@ pub(crate) fn load_matching_inputs(
             fixed_shape, moving_shape
         )));
     }
+    super::super::ensure_same_grid("moving image", &fixed.inner, &moving.inner)?;
 
     Ok(MatchingImageInputs {
         fixed_vals,
@@ -36,34 +34,21 @@ pub(crate) fn load_matching_inputs(
         fixed_origin: *fixed.inner.origin(),
         fixed_spacing: *fixed.inner.spacing(),
         fixed_direction: *fixed.inner.direction(),
-        moving_origin: *moving.inner.origin(),
-        moving_spacing: *moving.inner.spacing(),
-        moving_direction: *moving.inner.direction(),
     })
 }
 
+/// Pack the two SyN midpoint images.
+///
+/// Both outputs lie on the fixed index grid (`SyNResult`: each input is
+/// warped to the midpoint), so both carry the fixed geometry.
 pub(crate) fn to_py_pair(
     warped_fixed: Vec<f32>,
     warped_moving: Vec<f32>,
     inputs: &MatchingImageInputs,
 ) -> (PyImage, PyImage) {
-    let warped_fixed_img = vec_to_image(
-        warped_fixed,
-        inputs.fixed_shape,
-        inputs.fixed_origin,
-        inputs.fixed_spacing,
-        inputs.fixed_direction,
-    );
-    let warped_moving_img = vec_to_image(
-        warped_moving,
-        inputs.fixed_shape,
-        inputs.moving_origin,
-        inputs.moving_spacing,
-        inputs.moving_direction,
-    );
     (
-        into_py_image(warped_fixed_img),
-        into_py_image(warped_moving_img),
+        to_py_moving(warped_fixed, inputs),
+        to_py_moving(warped_moving, inputs),
     )
 }
 

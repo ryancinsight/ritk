@@ -63,14 +63,14 @@ fn window_norm(value: f32) -> f32 {
             norm = (value - (params.center - 0.5)) / (params.width - 1.0) + 0.5;
         }
     } else if function == 1u {
-        let lower = params.center - 0.5 * params.width;
-        let upper = params.center + 0.5 * params.width;
-        if value <= lower {
-            norm = 0.0;
-        } else if value > upper {
-            norm = 1.0;
+        // Centre first so a narrow width cannot collapse both endpoints.
+        // Keep the exact centre defined even if a device flushes a
+        // subnormal width to zero.
+        let delta = value - params.center;
+        if delta == 0.0 {
+            norm = 0.5;
         } else {
-            norm = (value - params.center) / params.width + 0.5;
+            norm = delta / params.width + 0.5;
         }
     } else {
         norm = 1.0 / (1.0 + exp(4.0 * (params.center - value) / params.width));

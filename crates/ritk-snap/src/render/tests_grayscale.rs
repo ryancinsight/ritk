@@ -128,3 +128,46 @@ fn gpu_presentation_bitfield_matches_cpu_selection() {
     assert_eq!(exact_inverted.gpu_code(), 5);
     assert_eq!(sigmoid.gpu_code(), 2);
 }
+
+#[test]
+fn fractional_display_width_uses_exact_mapping_for_default_linear() {
+    let _trace = crate::tests::trace();
+    let samples = tracing::info_span!("arrange").in_scope(|| [0.25, 0.375, 0.5, 0.625, 0.75]);
+    let levels = tracing::info_span!("act")
+        .in_scope(|| samples.map(|x| WindowLevel::new(0.5, 0.5).apply(x)));
+    let _assert = tracing::info_span!("assert").entered();
+    assert_eq!(levels, [0, 64, 128, 191, 255]);
+    assert_eq!(WindowLevel::new(0.5, 1.0_f64.next_down()).apply(0.5), 128);
+    assert_eq!(WindowLevel::new(0.5, 1.0).apply(0.5), 255);
+    let window = WindowLevel::new(0.5, 0.5);
+    assert_eq!(window.apply(0.0), 0);
+    assert_eq!(window.apply(0.125), 0);
+    assert_eq!(window.apply_linear_exact(0.375), 64);
+    assert_eq!(window.apply_linear_exact(0.625), 191);
+    assert_eq!(
+        window.apply_with_function(0.375, VoiLutFunction::Sigmoid),
+        69
+    );
+    assert_eq!(
+        window.apply_with_function(0.625, VoiLutFunction::Sigmoid),
+        186
+    );
+}
+
+#[test]
+fn tiny_linear_exact_window_centres_before_saturation() {
+    let center = 1.0_f64;
+    let window = WindowLevel::new(center, 1.0e-20);
+    let samples = [
+        f64::NEG_INFINITY,
+        center.next_down(),
+        center,
+        center.next_up(),
+        f64::INFINITY,
+        f64::NAN,
+    ];
+    assert_eq!(
+        samples.map(|value| window.apply_linear_exact(value)),
+        [0, 0, 128, 255, 255, 0]
+    );
+}

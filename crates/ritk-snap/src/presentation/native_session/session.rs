@@ -108,6 +108,8 @@ pub(super) struct NativeViewerSession {
     #[cfg(windows)]
     pub(super) clock_start: Instant,
     pub(super) series_browser: Option<SeriesBrowser>,
+    /// Order applied to acquired planes. Position matches the reader's spatial stack.
+    pub(super) image_sort: ritk_io::format::dicom::ImageSortMode,
     /// Open the chooser before the current trusted input event returns.
     #[cfg(target_arch = "wasm32")]
     pub(super) open_requested: bool,
@@ -226,6 +228,7 @@ impl NativeViewerSession {
             #[cfg(windows)]
             clock_start: Instant::now(),
             series_browser,
+            image_sort: ritk_io::format::dicom::ImageSortMode::Position,
             #[cfg(target_arch = "wasm32")]
             open_requested: false,
             #[cfg(target_arch = "wasm32")]

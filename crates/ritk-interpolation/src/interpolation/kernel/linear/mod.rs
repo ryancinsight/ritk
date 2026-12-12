@@ -5,7 +5,7 @@
 //! performs the interpolation in CPU loops, and returns a Coeus tensor.
 
 use super::BoundsPolicy;
-use crate::interpolation::shared::OutOfBoundsMode;
+use crate::interpolation::shared::{in_zero_pad_window, OutOfBoundsMode};
 use coeus_core::{Backend, CpuAddressableStorage};
 use coeus_tensor::Tensor;
 use ritk_core::interpolation::Interpolator;
@@ -15,8 +15,9 @@ use serde::{Deserialize, Serialize};
 ///
 /// Performs linear interpolation natively on the CPU.
 /// When [`BoundsPolicy::Extend`] (the default), out-of-bounds coordinates are clamped to the
-/// nearest edge voxel. When [`BoundsPolicy::ZeroPad`], out-of-bounds samples return `0.0`,
-/// which prevents spurious correlation peaks in MI-based registration metrics.
+/// nearest edge voxel. When [`BoundsPolicy::ZeroPad`], samples outside the voxel footprint
+/// `[-0.5, n - 0.5)` on any axis return `0.0` (see
+/// [`crate::interpolation::shared::in_zero_pad_window`]), which prevents spurious correlation peaks in MI-based registration metrics.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct LinearInterpolator {
     /// Boundary handling policy. Default: `Extend`.
@@ -159,7 +160,9 @@ fn interpolate_point(
         let upper_c = floor_c + 1;
 
         if zero_pad {
-            if floor_c < 0 || floor_c > (size - 1) as isize {
+            // Voxel-footprint window shared with every zero-pad kernel (#1169);
+            // the half-voxel margins clamp to the edge sample.
+            if !in_zero_pad_window(coord, size) {
                 return 0.0;
             }
             lower[d] = floor_c.clamp(0, size as isize - 1) as usize;

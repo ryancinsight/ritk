@@ -222,3 +222,111 @@ fn invalid_cutoff_rejected() {
         );
     }
 }
+
+// ── Odd sizes (#1205) ─────────────────────────────────────────────────────────
+
+/// Reference: naive 2-D DFT, multiply by `H` at the `numpy.fft.fftfreq`
+/// radius, naive inverse DFT, real part.
+fn reference_filter_2d(
+    input: &[f32],
+    h: usize,
+    w: usize,
+    transfer: impl Fn(f64) -> f64,
+) -> Vec<f64> {
+    use std::f64::consts::PI;
+    let freq = |k: usize, n: usize| {
+        if k <= (n - 1) / 2 {
+            k as f64 / n as f64
+        } else {
+            (k as f64 - n as f64) / n as f64
+        }
+    };
+    let mut spectrum = vec![(0.0f64, 0.0f64); h * w];
+    for ky in 0..h {
+        for kx in 0..w {
+            let (mut re, mut im) = (0.0, 0.0);
+            for y in 0..h {
+                for x in 0..w {
+                    let phase =
+                        -2.0 * PI * ((ky * y) as f64 / h as f64 + (kx * x) as f64 / w as f64);
+                    let v = input[y * w + x] as f64;
+                    re += v * phase.cos();
+                    im += v * phase.sin();
+                }
+            }
+            let (fy, fx) = (freq(ky, h), freq(kx, w));
+            let gain = transfer((fy * fy + fx * fx).sqrt());
+            spectrum[ky * w + kx] = (re * gain, im * gain);
+        }
+    }
+    let mut out = vec![0.0f64; h * w];
+    for y in 0..h {
+        for x in 0..w {
+            let mut re = 0.0;
+            for ky in 0..h {
+                for kx in 0..w {
+                    let phase =
+                        2.0 * PI * ((ky * y) as f64 / h as f64 + (kx * x) as f64 / w as f64);
+                    let (sr, si) = spectrum[ky * w + kx];
+                    re += sr * phase.cos() - si * phase.sin();
+                }
+            }
+            out[y * w + x] = re / (h * w) as f64;
+        }
+    }
+    out
+}
+
+/// A boxed transfer function `H(r)`.
+type Transfer = Box<dyn Fn(f64) -> f64>;
+
+/// Odd (and mixed odd/even) image sizes must give the same result as the
+/// transfer function applied on the `fftfreq` grid. Before #1205 the
+/// `floor(n/2)` shift was reused as its own inverse, which is a one-bin roll
+/// for odd `n`: the DC term was lost and the relative error was ≈ 1.2.
+#[test]
+fn odd_sizes_match_fftfreq_reference() {
+    let mut state = 12345u32;
+    let mut next = || {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (state >> 8) as f32 / (1u32 << 24) as f32
+    };
+    for &(h, w) in &[(9usize, 7usize), (7, 8), (8, 8)] {
+        let input: Vec<f32> = (0..h * w).map(|_| 5.0 + next()).collect();
+        let img = make_image_2d(input.clone(), h, w);
+        let cases: [(FftFilterKind, Transfer); 2] = [
+            (
+                FftFilterKind::IdealLowPass,
+                Box::new(|r: f64| if r <= 0.3 { 1.0 } else { 0.0 }),
+            ),
+            (
+                FftFilterKind::ButterworthHighPass,
+                Box::new(|r: f64| 1.0 - 1.0 / (1.0 + (r / 0.3).powi(4))),
+            ),
+        ];
+        for (kind, transfer) in cases {
+            let expected = reference_filter_2d(&input, h, w, transfer);
+            let legacy = FrequencyDomainFilter::new()
+                .apply(&img, kind, 0.3, 2)
+                .expect("filter succeeds");
+            let native = FrequencyDomainFilter::new()
+                .apply_native(&img, kind, 0.3, 2, &B::default())
+                .expect("native filter succeeds");
+            for result in [&legacy, &native] {
+                let (got, _) = extract_vec(result).expect("contiguous");
+                let err: f64 = got
+                    .iter()
+                    .zip(&expected)
+                    .map(|(&g, &e)| (g as f64 - e).powi(2))
+                    .sum::<f64>()
+                    .sqrt();
+                let norm: f64 = expected.iter().map(|e| e * e).sum::<f64>().sqrt();
+                assert!(
+                    err / norm < 1e-4,
+                    "{kind:?} on {h}x{w}: relative L2 error {}",
+                    err / norm
+                );
+            }
+        }
+    }
+}

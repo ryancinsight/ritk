@@ -173,3 +173,39 @@ fn gaussian_kernel_peak_at_centre() {
         }
     }
 }
+
+/// Regression for #1179: `rebuild` and `native::rebuild_image` must keep a
+/// non-Cartesian coordinate map, so a shape-preserving filter on a beam-space
+/// image keeps its physical geometry.
+#[test]
+fn rebuild_preserves_beam_space_coordinate_map() {
+    let src = ritk_image::test_support::curvilinear_image();
+    let dims = src.shape();
+    let n = dims.iter().product::<usize>();
+
+    let out = rebuild((0..n).map(|v| v as f32).collect(), dims, &src);
+    assert_eq!(out.coordinate_map(), src.coordinate_map());
+    let native = crate::native::rebuild_image(vec![1.0f32; n], dims, &src, &Default::default())
+        .expect("shape matches the source");
+    assert_eq!(native.coordinate_map(), src.coordinate_map());
+
+    for index in [[0.0, 0.0], [16.0, 32.0], [32.0, 63.0]] {
+        let probe = Point::new(index);
+        let want = src.continuous_index_to_physical_point(&probe);
+        for (name, image) in [("rebuild", &out), ("rebuild_image", &native)] {
+            let got = image.continuous_index_to_physical_point(&probe);
+            for axis in 0..2 {
+                assert!(
+                    (got[axis] - want[axis]).abs() < 1e-12,
+                    "{name} at {index:?}: {got:?} vs {want:?}"
+                );
+            }
+        }
+    }
+
+    // A Cartesian source stays Cartesian.
+    let cartesian = make_test_image(vec![0.0; 8], [2, 2, 2]);
+    assert!(rebuild(vec![1.0; 8], [2, 2, 2], &cartesian)
+        .coordinate_map()
+        .is_cartesian());
+}

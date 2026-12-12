@@ -418,6 +418,10 @@ impl NativeViewerSession {
             }
         }
         let study_reopened = match open_study_requested {
+            #[cfg(windows)]
+            Some(WindowAction::OpenStudy) if !chrome_exit && !viewer_exit => {
+                self.begin_study_open()?
+            }
             Some(action) if !chrome_exit && !viewer_exit => self.apply_window_action(action)?,
             _ => false,
         };

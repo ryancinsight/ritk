@@ -146,8 +146,10 @@ impl PixelDecodeBackend<DicomFile> for NativeBackend {
                 layout.bits_stored,
                 layout.pixel_representation,
             )?;
+            let pixels = values.decode(index, frame_count, layout)?;
             return Ok(DecodedFrame {
-                pixels: values.decode(index, frame_count, layout)?,
+                padding: ritk_codecs::pixel_layout::StoredPaddingMask::new(pixels.len()),
+                pixels,
             });
         }
         if matches!(found, TransferSyntaxKind::Unknown(_)) {
@@ -165,12 +167,13 @@ impl PixelDecodeBackend<DicomFile> for NativeBackend {
             "frame {index} out of range for native Pixel Data byte length {} and frame byte length {frame_bytes}",
             bytes.len()
         ))?;
-        let pixels = ritk_codecs::pixel_layout::decode_native_pixel_bytes_at(
+        let (pixels, padding) = ritk_codecs::pixel_layout::decode_native_pixel_bytes_with_padding(
             frame,
             layout,
             object.high_bit()?,
+            request.stored_padding.map(|range| range.as_stored_i64()),
         )?;
-        Ok(DecodedFrame { pixels })
+        Ok(DecodedFrame { pixels, padding })
     }
 }
 

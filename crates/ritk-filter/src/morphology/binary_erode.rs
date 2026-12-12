@@ -12,17 +12,19 @@
 //!
 //! # Boundary Handling
 //!
-//! Out-of-bounds neighbours are treated as background (`bg`).  This causes
-//! erosion to remove the foreground layer at the image border — consistent
-//! with `itk::BinaryErodeImageFilter` when `BoundaryToForeground = false`
-//! (the ITK default).
+//! By default out-of-bounds neighbours are treated as foreground, so objects
+//! that touch the image border are not eroded from outside the image. This is
+//! `itk::BinaryErodeImageFilter`'s default (`m_BoundaryToForeground = true` in
+//! its constructor). [`BinaryErodeFilter::with_boundary_to_foreground`]`(false)`
+//! treats them as background instead, which removes an `r`-voxel layer at the
+//! border.
 //!
 //! # ITK Parity
 //!
 //! Matches `itk::BinaryErodeImageFilter` with:
 //! - `SetForegroundValue(foreground_value)` (default 1.0)
 //! - `SetBackgroundValue(0.0)`
-//! - `SetBoundaryToForeground(false)` (default)
+//! - `SetBoundaryToForeground(true)` (default; configurable)
 //! - Flat rectangular structuring element with the configured axis radii.
 //!
 //! # Complexity
@@ -49,14 +51,17 @@ use ritk_tensor_ops::{extract_vec, rebuild};
 /// voxel is foreground in the output iff every voxel in its rectangular
 /// neighbourhood is foreground in the input.
 ///
-/// Out-of-bounds neighbours are treated as background, so foreground regions
-/// touching the image border are eroded to background (ITK default behaviour).
+/// Out-of-bounds neighbours are treated as foreground by default (ITK
+/// `BoundaryToForeground = true`), so foreground regions touching the image
+/// border are not eroded from outside the image.
 #[derive(Debug, Clone)]
 pub struct BinaryErodeFilter {
     /// Structuring-element half-width in `[z, y, x]` voxels.
     radii: [usize; 3],
     /// Voxel value treated as foreground. Default: 1.0.
     foreground_value: ForegroundValue,
+    /// Whether out-of-image neighbours count as foreground. Default: `true`.
+    boundary_to_foreground: bool,
 }
 
 impl BinaryErodeFilter {
@@ -65,7 +70,17 @@ impl BinaryErodeFilter {
         Self {
             radii: [radius; 3],
             foreground_value: ForegroundValue::ONE,
+            boundary_to_foreground: true,
         }
+    }
+
+    /// Whether out-of-image neighbours count as foreground (ITK
+    /// `SetBoundaryToForeground`). Default `true`, as in ITK; `false` erodes
+    /// objects from the image border.
+    #[must_use]
+    pub fn with_boundary_to_foreground(mut self, boundary_to_foreground: bool) -> Self {
+        self.boundary_to_foreground = boundary_to_foreground;
+        self
     }
 
     /// Set independent `[z, y, x]` voxel radii.
@@ -91,7 +106,13 @@ impl BinaryErodeFilter {
     pub fn apply<B: Backend>(&self, image: &Image<f32, B, 3>) -> anyhow::Result<Image<f32, B, 3>> {
         let (vals, dims) = extract_vec(image)?;
 
-        let result = erode_binary_3d_with_radii(&vals, dims, self.radii, self.foreground_value);
+        let result = erode_binary_3d_with_radii(
+            &vals,
+            dims,
+            self.radii,
+            self.foreground_value,
+            self.boundary_to_foreground,
+        );
 
         Ok(rebuild(result, dims, image))
     }
@@ -107,7 +128,13 @@ impl BinaryErodeFilter {
     {
         let (vals, dims) = ritk_tensor_ops::native::extract_image_vec(image)?;
 
-        let result = erode_binary_3d_with_radii(&vals, dims, self.radii, self.foreground_value);
+        let result = erode_binary_3d_with_radii(
+            &vals,
+            dims,
+            self.radii,
+            self.foreground_value,
+            self.boundary_to_foreground,
+        );
 
         crate::native_support::rebuild_image(result, dims, image, backend)
     }
@@ -127,22 +154,28 @@ impl Default for BinaryErodeFilter {
 ///
 /// - Output length = `nz × ny × nx`.
 /// - `Output[i]` ∈ {foreground_value, 0.0}.
-/// - `Output[i]` = foreground_value iff all (2r+1)³ neighbours (clamped-background) = fg.
+/// - `Output[i]` = foreground_value iff all in-image (2r+1)³ neighbours = fg;
+///   out-of-image neighbours count as foreground (ITK default
+///   `BoundaryToForeground = true`).
 pub(crate) fn erode_binary_3d(
     data: &[f32],
     dims: [usize; 3],
     radius: usize,
     fg: ForegroundValue,
 ) -> Vec<f32> {
-    erode_binary_3d_with_radii(data, dims, [radius; 3], fg)
+    erode_binary_3d_with_radii(data, dims, [radius; 3], fg, true)
 }
 
 /// Binary erosion with independent `[z, y, x]` voxel radii.
+///
+/// `boundary_to_foreground` decides whether out-of-image neighbours count as
+/// foreground (`true`, ITK default) or background (`false`).
 pub(crate) fn erode_binary_3d_with_radii(
     data: &[f32],
     dims: [usize; 3],
     radii: [usize; 3],
     fg: ForegroundValue,
+    boundary_to_foreground: bool,
 ) -> Vec<f32> {
     let [nz, ny, nx] = dims;
     let fg: f32 = fg.into();
@@ -169,7 +202,7 @@ pub(crate) fn erode_binary_3d_with_radii(
                     || yy >= ny as isize
                     || xx >= nx as isize
                 {
-                    return false; // OOB treated as background
+                    return boundary_to_foreground;
                 }
                 data[zz as usize * ny * nx + yy as usize * nx + xx as usize] == fg
             });

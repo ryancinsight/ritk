@@ -65,7 +65,7 @@ pub(super) fn submit_vr_async(
     let output_bytes = rows as u64 * cols as u64 * std::mem::size_of::<u32>() as u64;
 
     let center = wl.center as f32;
-    let width = (wl.width as f32).max(1.0);
+    let (width, code) = presentation.gpu_mapping(wl);
 
     let params = VrParams {
         depth: depth as u32,
@@ -75,7 +75,7 @@ pub(super) fn submit_vr_async(
         center,
         width,
         alpha_scale,
-        presentation: presentation.gpu_code(),
+        presentation: code,
     };
 
     // Update cached uniform and LUT buffers without re-allocation.

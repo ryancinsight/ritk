@@ -15,19 +15,23 @@ use std::path::Path;
 ///
 /// # Format
 ///
-/// - `mrtrix image: version 3.0` magic
-/// - `dim: nx ny nz` (X, Y, Z order — MRtrix convention)
-/// - `vox: sx sy sz` (voxel sizes in mm)
-/// - `layout: +0,+1,+2` (contiguous)
+/// MRtrix3 header (see the "MRtrix image formats" documentation):
+///
+/// - `mrtrix image` magic
+/// - `dim: nx,ny,nz` (X, Y, Z order — MRtrix convention)
+/// - `vox: sx,sy,sz` (voxel sizes in mm)
+/// - `layout: +0,+1,+2` (x fastest)
 /// - `datatype: Float32LE`
-/// - `transform:` followed by 4 matrix rows
-/// - `END\n` then raw binary
+/// - three `transform:` lines (image-mm → scanner-RAS, unit columns)
+/// - `file: . N` with `N` the absolute byte offset of the payload
+/// - `END` then raw binary at byte `N`
 ///
 /// # Spatial metadata
 ///
-/// The `.mif` `transform` is assembled from RITK `origin` + `spacing` +
-/// `direction` as the voxel→scanner affine.  Columns are reordered from
-/// internal ZYX to file XYZ order.
+/// The transform's columns are RITK's direction columns reordered from
+/// `[depth, row, col]` to file `[x, y, z]`, converted from LPS to RAS; its
+/// translation is the RAS position of voxel `[0,0,0]`. Spacing goes to `vox`
+/// only, as MRtrix3 expects.
 pub fn write_mif<B, P>(path: P, image: &Image<f32, B, 3>, backend: &B) -> Result<()>
 where
     B: ComputeBackend + Default,
@@ -48,8 +52,8 @@ where
 /// Write an acquisition series to a `.mif` file.
 ///
 /// Multi‑frame `.mif` files carry a fourth axis (`dim` axis 3) with one
-/// frame per volume.  Frames are interleaved (fastest-varying axis 3 for
-/// contiguous layout), which matches MRtrix3's default output.
+/// frame per volume. Volumes are stored one after another, which is the
+/// MRtrix3 layout `+0,+1,+2,+3` (x fastest, volumes outermost).
 ///
 /// A single‑volume series writes as a rank‑3 file identical to
 /// [`write_mif`].
@@ -135,58 +139,56 @@ fn write_mif_flat(
     let mut writer = BufWriter::new(file);
 
     // ── Header ───────────────────────────────────────────────────────────
-
-    // Magic.
-    writeln!(writer, "mrtrix image: version 3.0")?;
-    writeln!(writer, "# Written by ritk-mif")?;
-
-    // Dimensions: X, Y, Z [, frames]
+    let mut header = String::new();
+    header.push_str("mrtrix image\n");
+    header.push_str("# Written by ritk-mif\n");
+    // Dimensions: X, Y, Z [, frames]; volumes are written outermost.
     if nframes > 1 {
-        writeln!(writer, "dim: {nx} {ny} {nz} {nframes}")?;
-        writeln!(writer, "layout: +0,+1,+2,+3")?;
+        header.push_str(&format!("dim: {nx},{ny},{nz},{nframes}\n"));
+        header.push_str(&format!(
+            "vox: {},{},{},1\n",
+            spacing[2], spacing[1], spacing[0]
+        ));
+        header.push_str("layout: +0,+1,+2,+3\n");
     } else {
-        writeln!(writer, "dim: {nx} {ny} {nz}")?;
-        writeln!(writer, "layout: +0,+1,+2")?;
+        header.push_str(&format!("dim: {nx},{ny},{nz}\n"));
+        header.push_str(&format!(
+            "vox: {},{},{}\n",
+            spacing[2], spacing[1], spacing[0]
+        ));
+        header.push_str("layout: +0,+1,+2\n");
     }
-
-    // Voxel sizes: spatial only, in X,Y,Z order.
-    let vx = spacing[2];
-    let vy = spacing[1];
-    let vz = spacing[0];
-    writeln!(writer, "vox: {vx} {vy} {vz}")?;
-
-    writeln!(writer, "datatype: Float32LE")?;
-
-    // Transform: 4×4 voxel→scanner affine (standard MRtrix multi-line).
-    let transform = build_transform(origin, spacing, direction);
-    writeln!(writer, "transform:")?;
-    for row in &transform {
-        writeln!(
-            writer,
-            "{:.6} {:.6} {:.6} {:.6}",
+    header.push_str("datatype: Float32LE\n");
+    for row in &build_transform(origin, direction)[..3] {
+        header.push_str(&format!(
+            "transform: {},{},{},{}\n",
             row[0], row[1], row[2], row[3]
-        )?;
+        ));
     }
 
-    // Reference to the data file.  Inline: "." with offset 0.
-    writeln!(writer, "file: . 0")?;
-
-    // END marker.
-    writeln!(writer, "END")?;
-
-    // ── Binary data ──────────────────────────────────────────────────────
-    // Interleave frames: axis 3 varies fastest (per MRtrix convention).
-    if nframes > 1 {
-        let total = nframes * voxels_per_volume;
-        let mut interleaved = Vec::with_capacity(total);
-        for voxel in 0..voxels_per_volume {
-            for payload in payloads {
-                interleaved.push(payload[voxel]);
-            }
+    // `file: . N` is measured from byte 0 (MRtrix3), so N depends on its own
+    // digit count. Find the fixed point, then align the payload to 4 bytes.
+    let mut offset = header.len();
+    let mut tail = String::new();
+    for _ in 0..4 {
+        tail = format!("file: . {offset}\nEND\n");
+        let needed = (header.len() + tail.len()).next_multiple_of(4);
+        if needed == offset {
+            break;
         }
-        write_le_f32(&mut writer, &interleaved)?;
-    } else {
-        write_le_f32(&mut writer, &payloads[0])?;
+        offset = needed;
+    }
+    header.push_str(&tail);
+    if header.len() > offset {
+        return Err(anyhow!(".mif header offset did not converge"));
+    }
+
+    writer.write_all(header.as_bytes())?;
+    writer.write_all(&vec![0u8; offset - header.len()])?;
+
+    // ── Binary data: volumes one after another, x fastest ────────────────
+    for payload in payloads {
+        write_le_f32(&mut writer, payload)?;
     }
 
     writer.flush().context("Failed to flush .mif output file")?;
@@ -195,45 +197,27 @@ fn write_mif_flat(
 
 // ── Transform builder ────────────────────────────────────────────────────
 
-/// Build a 4×4 voxel→scanner affine `[row][col]` from RITK metadata.
+/// Build the MRtrix3 4×4 image-mm → scanner-RAS affine `[row][col]`.
 ///
-/// RITK stores `direction` columns as `(dz, dy, dx)` in scanner coords
-/// with spacing applied.  The `.mif` transform expects columns in voxel
-/// axis order (X, Y, Z).  Translation maps voxel (0,0,0) to the corner.
-fn build_transform(
-    origin: &Point<3>,
-    spacing: &Spacing<3>,
-    direction: &Direction<3>,
-) -> [[f64; 4]; 4] {
+/// Columns 0–2 are the unit direction of file axes x, y, z (RITK direction
+/// columns 2, 1, 0) and the translation is voxel `[0,0,0]`; both are
+/// converted from LPS to RAS by negating the first two components.
+fn build_transform(origin: &Point<3>, direction: &Direction<3>) -> [[f64; 4]; 4] {
+    const LPS_TO_RAS: [f64; 3] = [-1.0, -1.0, 1.0];
     let d = direction.0;
-
-    // RITK direction columns: col 0 = Z, col 1 = Y, col 2 = X.
-    // Apply spacing.
-    let dz = [
-        d[(0, 0)] * spacing[0],
-        d[(1, 0)] * spacing[0],
-        d[(2, 0)] * spacing[0],
-    ];
-    let dy = [
-        d[(0, 1)] * spacing[1],
-        d[(1, 1)] * spacing[1],
-        d[(2, 1)] * spacing[1],
-    ];
-    let dx = [
-        d[(0, 2)] * spacing[2],
-        d[(1, 2)] * spacing[2],
-        d[(2, 2)] * spacing[2],
-    ];
-
-    // .mif transform: row 0-2 = scanner-x, scanner-y, scanner-z
-    // columns 0,1,2 = voxel-x, voxel-y, voxel-z
-    // Translation is the corner position (origin).
-    [
-        [dx[0], dy[0], dz[0], origin[0]],
-        [dx[1], dy[1], dz[1], origin[1]],
-        [dx[2], dy[2], dz[2], origin[2]],
-        [0.0, 0.0, 0.0, 1.0],
-    ]
+    let column = |c: usize| [d[(0, c)], d[(1, c)], d[(2, c)]];
+    let (dx, dy, dz) = (column(2), column(1), column(0));
+    let mut m = [[0.0f64; 4]; 4];
+    for r in 0..3 {
+        m[r] = [
+            dx[r] * LPS_TO_RAS[r],
+            dy[r] * LPS_TO_RAS[r],
+            dz[r] * LPS_TO_RAS[r],
+            origin[r] * LPS_TO_RAS[r],
+        ];
+    }
+    m[3] = [0.0, 0.0, 0.0, 1.0];
+    m
 }
 
 // ── Byte writing ─────────────────────────────────────────────────────────

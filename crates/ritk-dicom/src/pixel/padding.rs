@@ -7,6 +7,7 @@ use crate::{
     DicomTag,
 };
 use anyhow::{ensure, Result};
+use std::ops::RangeInclusive;
 
 /// Inclusive integer padding endpoints in the decoded stored-value domain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,6 +80,14 @@ impl StoredPaddingRange {
     #[must_use]
     pub fn contains(self, stored: i128) -> bool {
         (i128::from(self.first)..=i128::from(self.last)).contains(&stored)
+    }
+
+    /// Inclusive stored endpoints for decoders that classify `i64` samples.
+    ///
+    /// The endpoints are the SS/US integers. They are not modality outputs.
+    #[must_use]
+    pub fn as_stored_i64(self) -> RangeInclusive<i64> {
+        i64::from(self.first)..=i64::from(self.last)
     }
 }
 

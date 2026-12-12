@@ -155,6 +155,25 @@ fn physical_index_mapping_rejects_singular_direction() {
     assert_eq!(error.to_string(), "image direction matrix is singular");
 }
 
+/// Regression for #1171: the batch map returns `Result`, so a singular
+/// direction (accepted by `Image::new`) must surface as `Err`, not a panic.
+#[test]
+fn batch_world_to_index_rejects_singular_direction_without_panicking() {
+    let image = TensorImage::<3>::from_flat(
+        vec![0.0; 8],
+        [2, 2, 2],
+        Point::origin(),
+        Spacing::new([1.0, 1.0, 1.0]),
+        Direction::zeros(),
+    )
+    .expect("fixture shape and data length agree");
+    let points = Tensor::<f32, SequentialBackend>::from_slice([1, 3], &[0.0, 0.0, 0.0]).unwrap();
+    let Err(error) = image.world_to_index_native(&points) else {
+        panic!("singular direction must be rejected");
+    };
+    assert_eq!(error.to_string(), "image direction matrix is singular");
+}
+
 #[test]
 fn physical_point_tensor_matches_scalar_mapping() {
     let image = TensorImage::<3>::from_flat(

@@ -84,37 +84,45 @@ pub enum ChamferMetric {
 /// `i32::MAX` exceeds any practical chamfer distance for real data.
 pub const INF: i32 = i32::MAX;
 
-/// Returns the 7-tap predecessor half-mask S⁻ = {−1, 0}³ ∖ {(0,0,0)} as
-/// `(dz, dy, dx)` tuples. Each has all components in {−1, 0} with at least
-/// one −1. Together with the 7-tap successor half S⁺, all 26 unique
-/// neighbours of a voxel are covered.
+/// Returns the 13-tap causal predecessor half of the 26-neighbourhood as
+/// `(dz, dy, dx)` tuples: every neighbour that precedes the voxel in raster
+/// order, i.e. `dz < 0`, or `dz = 0 ∧ dy < 0`, or `dz = dy = 0 ∧ dx < 0`.
+/// This includes the mixed-sign offsets such as `(0, −1, +1)` and
+/// `(−1, +1, ±1)`; an octant-only half (`{−1, 0}³`) never propagates distance
+/// along those diagonals (#1218). Together with the mirrored successor half,
+/// all 26 neighbours are covered.
 #[inline]
-const fn predecessor_offsets() -> [(i32, i32, i32); 7] {
+const fn predecessor_offsets() -> [(i32, i32, i32); 13] {
     [
-        (-1, 0, 0),
-        (0, -1, 0),
-        (0, 0, -1),
-        (-1, -1, 0),
-        (-1, 0, -1),
-        (0, -1, -1),
         (-1, -1, -1),
+        (-1, -1, 0),
+        (-1, -1, 1),
+        (-1, 0, -1),
+        (-1, 0, 0),
+        (-1, 0, 1),
+        (-1, 1, -1),
+        (-1, 1, 0),
+        (-1, 1, 1),
+        (0, -1, -1),
+        (0, -1, 0),
+        (0, -1, 1),
+        (0, 0, -1),
     ]
 }
 
-/// Returns the 7-tap successor half-mask S⁺ = {0, +1}³ ∖ {(0,0,0)} as
-/// `(dz, dy, dx)` tuples. Each has all components in {0, +1} with at least
-/// one +1.
+/// Returns the 13-tap causal successor half (the negation of
+/// [`predecessor_offsets`]): every neighbour that follows the voxel in
+/// raster order.
 #[inline]
-const fn successor_offsets() -> [(i32, i32, i32); 7] {
-    [
-        (1, 0, 0),
-        (0, 1, 0),
-        (0, 0, 1),
-        (1, 1, 0),
-        (1, 0, 1),
-        (0, 1, 1),
-        (1, 1, 1),
-    ]
+const fn successor_offsets() -> [(i32, i32, i32); 13] {
+    let pred = predecessor_offsets();
+    let mut succ = [(0, 0, 0); 13];
+    let mut i = 0;
+    while i < 13 {
+        succ[i] = (-pred[i].0, -pred[i].1, -pred[i].2);
+        i += 1;
+    }
+    succ
 }
 
 /// Compute the chamfer distance transform via two 3-D raster scans.
@@ -123,12 +131,13 @@ const fn successor_offsets() -> [(i32, i32, i32); 7] {
 /// step size). For a uniform grid, `weights = [1, 1, 1]`. For anisotropic
 /// spacing, `weights = round(s / s_min)` per axis.
 ///
-/// The two-pass algorithm uses the **full 7-tap half-mask** in both
-/// directions: predecessor S⁻ = {−1, 0}³ ∖ {(0,0,0)} in pass 1 and
-/// successor S⁺ = {0, +1}³ ∖ {(0,0,0)} in pass 2. With the L∞ weight
-/// assignment, this gives the exact L∞ distance (chessboard); with the
-/// L1 weight assignment, this gives the exact L1 distance (taxicab) on a
-/// uniform grid.
+/// The two-pass algorithm uses the **13-tap causal half** of the
+/// 26-neighbourhood in each direction (the neighbours already visited by the
+/// raster scan in pass 1, the mirrored half in pass 2), as in
+/// `scipy.ndimage.distance_transform_cdt` and `FastChamferDistanceImageFilter`.
+/// With the L∞ weight assignment, this gives the exact L∞ distance
+/// (chessboard); with the L1 weight assignment, this gives the exact L1
+/// distance (taxicab) on a uniform grid.
 pub fn cdt<K: ChamferKernel>(fg: &[bool], dims: [usize; 3], weights: [i32; 3]) -> Vec<i32> {
     let [nz, ny, nx] = dims;
     let stride = ny * nx;
@@ -154,7 +163,13 @@ pub fn cdt<K: ChamferKernel>(fg: &[bool], dims: [usize; 3], weights: [i32; 3]) -
                     let pz = iz as i32 + dz;
                     let py = iy as i32 + dy;
                     let px = ix as i32 + dx;
-                    if pz < 0 || py < 0 || px < 0 {
+                    if pz < 0
+                        || py < 0
+                        || px < 0
+                        || pz >= nz as i32
+                        || py >= ny as i32
+                        || px >= nx as i32
+                    {
                         continue;
                     }
                     let p = pz as usize * stride + py as usize * nx + px as usize;
@@ -182,7 +197,13 @@ pub fn cdt<K: ChamferKernel>(fg: &[bool], dims: [usize; 3], weights: [i32; 3]) -
                     let pz = iz as i32 + dz;
                     let py = iy as i32 + dy;
                     let px = ix as i32 + dx;
-                    if pz >= nz as i32 || py >= ny as i32 || px >= nx as i32 {
+                    if pz < 0
+                        || py < 0
+                        || px < 0
+                        || pz >= nz as i32
+                        || py >= ny as i32
+                        || px >= nx as i32
+                    {
                         continue;
                     }
                     let p = pz as usize * stride + py as usize * nx + px as usize;

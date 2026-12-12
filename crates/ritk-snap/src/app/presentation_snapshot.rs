@@ -2,29 +2,15 @@
 
 use super::SnapApp;
 use crate::presentation::{AnnotationKind, AnnotationSummary, PresentationSnapshot};
-use crate::render::WindowLevel;
 use crate::tools::interaction::{Annotation, ImageMeasurementScale};
 use crate::tools::kind::ToolKind;
-use crate::viewer::{DEFAULT_WINDOW_CENTER, DEFAULT_WINDOW_WIDTH};
 
 impl SnapApp {
     /// Project viewer state into the host-neutral presentation contract.
     pub(crate) fn presentation_snapshot(&self) -> PresentationSnapshot {
         let slice_indices = std::array::from_fn(|axis| self.axis_slice_info(axis).0);
         let slice_counts = std::array::from_fn(|axis| self.axis_slice_info(axis).1);
-        let window_level = WindowLevel::new(
-            f64::from(
-                self.viewer_state
-                    .window_center
-                    .unwrap_or(DEFAULT_WINDOW_CENTER),
-            ),
-            f64::from(
-                self.viewer_state
-                    .window_width
-                    .unwrap_or(DEFAULT_WINDOW_WIDTH)
-                    .max(1.0),
-            ),
-        );
+        let window_level = self.viewer_state.window_level();
         let active_tool_index = ToolKind::all()
             .iter()
             .position(|tool| *tool == self.active_tool)

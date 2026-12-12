@@ -336,3 +336,71 @@ fn identity_direction_matches_the_direction_free_form() {
     want.sort_by(order);
     assert_eq!(got, want, "identity direction must be bit-identical");
 }
+
+// ─── Winding: outward normals (#1228) ────────────────────────────────────
+
+/// Signed volume `Σ a·(b×c)/6` of the mesh about `centre`: positive for
+/// outward-wound closed surfaces.
+fn signed_volume(mesh: &crate::surface::Mesh, centre: [f64; 3]) -> f64 {
+    let p = |v: VertexId| {
+        let q = mesh.vertices.position(v);
+        [q.x - centre[0], q.y - centre[1], q.z - centre[2]]
+    };
+    mesh.faces
+        .iter()
+        .map(|face| {
+            let [a, b, c] = face.vertices.map(p);
+            let cross = [
+                b[1] * c[2] - b[2] * c[1],
+                b[2] * c[0] - b[0] * c[2],
+                b[0] * c[1] - b[1] * c[0],
+            ];
+            (a[0] * cross[0] + a[1] * cross[1] + a[2] * cross[2]) / 6.0
+        })
+        .sum()
+}
+
+/// A bright ball (above iso inside) must give positive signed volume close
+/// to 4/3·π·R³, for the identity direction and for a mirrored direction
+/// (det = −1), which reverses the handedness of the index → physical map.
+#[test]
+fn ball_surface_is_outward_wound() {
+    let n = 24usize;
+    let c = (n - 1) as f64 / 2.0;
+    let radius = 8.0;
+    let mut data = Vec::with_capacity(n * n * n);
+    for iz in 0..n {
+        for iy in 0..n {
+            for ix in 0..n {
+                let r2 =
+                    (ix as f64 - c).powi(2) + (iy as f64 - c).powi(2) + (iz as f64 - c).powi(2);
+                data.push((radius - r2.sqrt()) as f32);
+            }
+        }
+    }
+    let ball = 4.0 / 3.0 * std::f64::consts::PI * radius * radius * radius;
+    let directions = [
+        Direction::identity(),
+        // Tensor-to-(ix, iy, iz) column reversal, as `ritk-snap` passes it.
+        Direction::from_rows([[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]),
+        Direction::from_rows([[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]),
+    ];
+    for direction in directions {
+        let mesh = MarchingCubesFilter::new()
+            .with_isovalue(0.0)
+            .with_direction(direction)
+            .extract(&data, [n, n, n]);
+        assert!(mesh.face_count() > 1000);
+        let centre = {
+            let d =
+                |r: usize| direction[(r, 0)] * c + direction[(r, 1)] * c + direction[(r, 2)] * c;
+            [d(0), d(1), d(2)]
+        };
+        let volume = signed_volume(&mesh, centre);
+        assert!(
+            volume > 0.0 && (volume - ball).abs() < 0.03 * ball,
+            "det {}: signed volume {volume}, ball {ball}",
+            direction.determinant()
+        );
+    }
+}

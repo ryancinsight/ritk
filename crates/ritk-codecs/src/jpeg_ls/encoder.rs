@@ -20,6 +20,7 @@ use super::bitstream::BitWriter;
 use super::context::{
     compute_k, context_index, default_thresholds, error_correction, modulo_reduce, quant,
     quantize_error, reconstruct, sign_normalize, update_context, CodingParams, ContextModel,
+    DEFAULT_RESET,
 };
 use super::reconstruction::ReconstructionRows;
 use super::scan::{predict, Predictor, J};
@@ -223,7 +224,7 @@ fn encode_scan(samples: &[u16], rows: usize, cols: usize, bpp: u32, near: i32) -
                     };
                     let me = temp - ritype;
                     bw.write_golomb(me, k, limit - J[run_index] - 1, qbpp);
-                    ri_ctx.update(errval, me);
+                    ri_ctx.update(errval, me, DEFAULT_RESET);
 
                     if ctx.run_index > 0 {
                         ctx.run_index -= 1;
@@ -255,7 +256,7 @@ fn encode_scan(samples: &[u16], rows: usize, cols: usize, bpp: u32, near: i32) -
             };
             bw.write_golomb(forward_map(premap), k, limit, qbpp);
 
-            update_context(ctx_reg, errval_canon, near as u32);
+            update_context(ctx_reg, errval_canon, near as u32, DEFAULT_RESET);
             reconstructed.set_current(c, reconstruct(px, sign * errval_canon, &cp));
             c += 1;
         }

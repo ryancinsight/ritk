@@ -404,6 +404,51 @@ fn read_nifti_rejects_zero_sform_column() -> Result<()> {
     Ok(())
 }
 
+/// `xyzt_units` qualifies pixdim and the sform (issue #1349): a micron or
+/// metre file is scaled to millimetres on read, as ITK `NiftiImageIO` does.
+#[test]
+fn read_nifti_scales_micron_and_metre_units_to_millimetres() -> Result<()> {
+    let dir = tempdir()?;
+    let backend = SequentialBackend;
+    for (code, unit_in_mm) in [(3, 1.0e-3), (1, 1.0e3), (2, 1.0), (0, 1.0)] {
+        let mut header = NiftiHeader::new_volume(
+            HeaderDims {
+                nx: 2,
+                ny: 2,
+                nz: 2,
+            },
+            NiftiDatatype::Float32,
+            HeaderSpatial {
+                pixdim: [1.0, 50.0, 50.0, 50.0, 1.0, 1.0, 1.0, 1.0],
+                srow_x: [50.0, 0.0, 0.0, 1000.0],
+                srow_y: [0.0, 50.0, 0.0, 2000.0],
+                srow_z: [0.0, 0.0, 50.0, 3000.0],
+            },
+        )?;
+        header.xyzt_units = code;
+        let path = dir.path().join(format!("units_{code}.nii"));
+        std::fs::write(&path, write_single_file_bytes(&header, &[0_u8; 32]))?;
+
+        let image = crate::read_nifti(&path, &backend)?;
+        for spacing in image.spacing().to_array() {
+            assert!(
+                (spacing - 50.0 * unit_in_mm).abs() < 1e-9 * unit_in_mm.max(1.0),
+                "code {code}: {spacing}"
+            );
+        }
+        // RAS (1000, 2000, 3000) units -> LPS (-1000, -2000, 3000) units.
+        let origin = image.origin().to_array();
+        for (got, want) in origin.iter().zip([-1000.0, -2000.0, 3000.0]) {
+            let want = want * unit_in_mm;
+            assert!(
+                (got - want).abs() < 1e-6 * want.abs(),
+                "code {code}: {origin:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
 mod tests_format_sources;
 mod tests_labels;
 #[path = "tests_native.rs"]

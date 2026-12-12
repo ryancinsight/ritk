@@ -72,6 +72,18 @@ impl PyMesh {
         Ok(outer)
     }
 
+    /// Flat polygon point IDs as a contiguous uint32 NumPy array (one copy).
+    #[getter]
+    fn polygon_connectivity<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<u32>> {
+        PyArray1::from_slice(py, self.inner.polygons.values())
+    }
+
+    /// Polygon offsets including leading zero, as a uint64 NumPy array (one copy).
+    #[getter]
+    fn polygon_offsets<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<u64>> {
+        PyArray1::from_iter(py, self.inner.polygons.offsets().iter().map(|&i| i as u64))
+    }
+
     /// Per-point normals as a float32 numpy array [N, 3], or None if absent.
     #[getter]
     fn normals<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, numpy::PyArray2<f32>>>> {

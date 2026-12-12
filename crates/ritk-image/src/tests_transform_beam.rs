@@ -207,6 +207,33 @@ fn phased_array_points_behind_the_array_become_nan() {
     assert!(idx.as_slice().iter().all(|v| v.is_nan()));
 }
 
+/// Regression for #1171: the phased-array arm must also report a singular
+/// direction on the error channel instead of panicking.
+#[test]
+fn phased_array_world_to_index_rejects_singular_direction() {
+    let geometry = ritk_spatial::PhasedArray3D::centred(
+        1.0e-4,
+        0.01,
+        0.75_f64.to_radians(),
+        1.5_f64.to_radians(),
+        9,
+        5,
+    )
+    .expect("valid geometry");
+    let img = metadata_only_image::<f32, SequentialBackend, 3>(
+        Point::origin(),
+        Spacing::new([1.0, 1.0, 1.0]),
+        Direction::zeros(),
+    )
+    .with_coordinate_map(CoordinateMap::PhasedArray3D(geometry))
+    .unwrap();
+    let pts = Tensor::<f32, SequentialBackend>::from_slice([1, 3], &[0.01, 0.0, 0.0]).unwrap();
+    let Err(error) = img.world_to_index_native(&pts) else {
+        panic!("singular direction must be rejected");
+    };
+    assert_eq!(error.to_string(), "image direction matrix is singular");
+}
+
 #[test]
 fn phased_array_map_is_rejected_outside_three_dimensions() {
     let geometry = ritk_spatial::PhasedArray3D::centred(

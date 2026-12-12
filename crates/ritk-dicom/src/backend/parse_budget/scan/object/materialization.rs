@@ -2,22 +2,17 @@ use anyhow::{bail, Context, Result};
 use bytes::Bytes;
 use consus_core::{ByteOrder, ParseBudget};
 
-use super::super::{ElementHeader, Event, Scanner, UNDEFINED_LENGTH};
+use super::super::{ElementHeader, Event, NativeDatasetError, Scanner, UNDEFINED_LENGTH};
 use crate::dataset::wire::dictionary;
 use crate::dataset::{
     DataElement, Dataset, DicomFile, FileMeta, Length, PixelFragments, Sequence, Value,
 };
-use crate::{tags, CharacterSet};
+use crate::{tags, CharacterSet, TransferSyntaxKind};
 
 use super::primitive::{decode, numbers};
 
 pub(crate) fn materialize(input: Bytes, budget: &ParseBudget) -> Result<DicomFile> {
-    let mut builder = Builder {
-        input: input.clone(),
-        meta: Dataset::new(),
-        levels: vec![Level::default()],
-        sequences: Vec::new(),
-    };
+    let mut builder = Builder::new(input.clone(), false);
     Scanner::new(&input, budget, |event| builder.visit(event))?.scan()?;
     let meta = FileMeta::from_dataset(builder.meta)?;
     let dataset = builder
@@ -33,6 +28,21 @@ pub(crate) fn materialize(input: Bytes, budget: &ParseBudget) -> Result<DicomFil
     Ok(file)
 }
 
+/// Materialize the same bounded scan events, without synthesizing file metadata.
+pub(crate) fn materialize_native(
+    input: Bytes,
+    syntax: &TransferSyntaxKind,
+    budget: &ParseBudget,
+) -> Result<Dataset> {
+    let mut builder = Builder::new(input.clone(), true);
+    Scanner::new(&input, budget, |event| builder.visit(event))?.scan_native(syntax)?;
+    Ok(builder
+        .levels
+        .pop()
+        .context("missing root DICOM dataset")?
+        .dataset)
+}
+
 #[derive(Default)]
 struct Level {
     dataset: Dataset,
@@ -44,6 +54,7 @@ struct Builder {
     meta: Dataset,
     levels: Vec<Level>,
     sequences: Vec<Container>,
+    reject_duplicates: bool,
 }
 
 enum Children {
@@ -57,6 +68,27 @@ struct Container {
 }
 
 impl Builder {
+    fn new(input: Bytes, reject_duplicates: bool) -> Self {
+        Self {
+            input,
+            meta: Dataset::new(),
+            levels: vec![Level::default()],
+            sequences: Vec::new(),
+            reject_duplicates,
+        }
+    }
+
+    fn put(&mut self, element: DataElement) -> Result<()> {
+        let reject_duplicates = self.reject_duplicates;
+        let dataset = &mut self.level()?.dataset;
+        let tag = element.tag();
+        let previous = dataset.put(element);
+        if reject_duplicates && previous.is_some() {
+            return Err(NativeDatasetError::DuplicateElement(tag).into());
+        }
+        Ok(())
+    }
+
     fn level(&mut self) -> Result<&mut Level> {
         self.levels
             .last_mut()
@@ -101,7 +133,7 @@ impl Builder {
                 if header.tag == tags::SPECIFIC_CHARACTER_SET {
                     level.charset = CharacterSet::from_declaration(&value.to_str())?;
                 }
-                level.dataset.put(DataElement::new(header.tag, vr, value));
+                self.put(DataElement::new(header.tag, vr, value))?;
             }
             Event::SequenceStart { header, pixel } => {
                 let children = if pixel {
@@ -140,9 +172,7 @@ impl Builder {
                         )
                     }
                 };
-                self.level()?
-                    .dataset
-                    .put(DataElement::new(header.tag, vr, value));
+                self.put(DataElement::new(header.tag, vr, value))?;
             }
             Event::ItemStart(style) => {
                 let charset = self.level()?.charset.clone();

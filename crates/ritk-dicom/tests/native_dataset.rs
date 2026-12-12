@@ -224,6 +224,7 @@ fn basic_offsets_join_fragments_and_keep_a_contiguous_frame_borrowed() {
         let first = decode_frame_with::<NativeBackend>(
             &object,
             DecodeFrameRequest {
+                stored_padding: None,
                 frame_index: 0,
                 transfer_syntax: TransferSyntaxKind::JpegBaseline,
                 layout: PixelLayout {
@@ -270,6 +271,7 @@ fn big_endian_words_round_trip_and_decode_at_native_sample_precision() {
         let decoded = decode_frame_with::<NativeBackend>(
             &file,
             DecodeFrameRequest {
+                stored_padding: None,
                 transfer_syntax: syntax.clone(),
                 frame_index: 0,
                 layout: PixelLayout {

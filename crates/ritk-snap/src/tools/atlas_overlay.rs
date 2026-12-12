@@ -166,7 +166,7 @@ pub fn register_secondary_to_primary(
             origin: primary.origin,
             direction: primary.direction,
             metadata: Some(metadata),
-            has_acquired_slice_index: false,
+            acquired_planes: crate::AcquiredPlanes::Unqualified,
             source: secondary.source.clone(),
             modality: secondary.modality,
             patient_name: secondary.patient_name.clone(),
@@ -179,6 +179,7 @@ pub fn register_secondary_to_primary(
             radionuclide_half_life_s: secondary.radionuclide_half_life_s,
             radiopharmaceutical_start_time: secondary.radiopharmaceutical_start_time,
             decay_correction: secondary.decay_correction,
+            padding: ritk_io::StoredPaddingMask::new(0),
         },
     })
 }

@@ -5,7 +5,7 @@ fn roi_population_statistics_are_exact_on_large_uniform_phantom() -> Result<(), 
     let pixels = vec![3000.0_f32; 512 * 512];
     let rect = Annotation::compute_roi_rect_stats_checked(
         [0.0, 0.0],
-        [511.0, 511.0],
+        [512.0, 512.0],
         &pixels,
         512,
         512,
@@ -18,7 +18,7 @@ fn roi_population_statistics_are_exact_on_large_uniform_phantom() -> Result<(), 
 
     let ellipse = Annotation::compute_roi_ellipse_stats_checked(
         [0.0, 0.0],
-        [511.0, 511.0],
+        [512.0, 512.0],
         &pixels,
         512,
         512,
@@ -40,7 +40,7 @@ fn roi_population_statistics_match_a_balanced_two_level_phantom() -> Result<(), 
         .collect();
     let rect = Annotation::compute_roi_rect_stats_checked(
         [0.0, 0.0],
-        [511.0, 511.0],
+        [512.0, 512.0],
         &pixels,
         512,
         512,
@@ -48,7 +48,7 @@ fn roi_population_statistics_match_a_balanced_two_level_phantom() -> Result<(), 
     )?;
     let ellipse = Annotation::compute_roi_ellipse_stats_checked(
         [0.0, 0.0],
-        [511.0, 511.0],
+        [512.0, 512.0],
         &pixels,
         512,
         512,
@@ -68,12 +68,13 @@ fn roi_population_statistics_match_a_balanced_two_level_phantom() -> Result<(), 
 #[test]
 fn roi_population_statistics_reject_a_late_nonfinite_sample() {
     let mut pixels = [3000.0; 25];
-    // Last included pixel of the ellipse is (4, 2), with finite pixels before it.
+    // Pixel (4, 2) lies in the last ellipse row scanned, with finite pixels
+    // before it.
     pixels[22] = f32::INFINITY;
     assert!(matches!(
         Annotation::compute_roi_ellipse_stats_checked(
             [0.0, 0.0],
-            [4.0, 4.0],
+            [5.0, 5.0],
             &pixels,
             5,
             5,
@@ -83,4 +84,66 @@ fn roi_population_statistics_reject_a_late_nonfinite_sample() {
             kind: "ellipse ROI"
         })
     ));
+}
+
+/// A one-pixel border is stored padding. The interior is a constant 40 HU.
+fn bordered(side: usize, border: usize) -> (Vec<f32>, impl Fn(usize) -> bool) {
+    let mut pixels = vec![40.0_f32; side * side];
+    let mut padding = vec![false; side * side];
+    for row in 0..side {
+        for col in 0..side {
+            if row < border || col < border || row >= side - border || col >= side - border {
+                let index = row * side + col;
+                pixels[index] = -3024.0;
+                padding[index] = true;
+            }
+        }
+    }
+    (pixels, move |index| padding[index])
+}
+
+#[test]
+fn full_slice_roi_excludes_a_padded_border_and_an_interior_roi_is_unchanged() {
+    let side = 512;
+    let (pixels, is_padding) = bordered(side, 1);
+    let full = Annotation::compute_roi_rect_population(
+        [0.0, 0.0],
+        [side as f32, side as f32],
+        &pixels,
+        side,
+        side,
+        [1.0, 1.0],
+        &is_padding,
+    );
+    let interior = (side - 2) * (side - 2);
+    let border = side * side - interior;
+    assert_eq!(full.count, interior);
+    assert_eq!(full.excluded, border);
+    assert_eq!(full.mean, 40.0);
+    assert_eq!(full.standard_deviation, 0.0);
+    assert_eq!(full.min, 40.0);
+    assert_eq!(full.max, 40.0);
+
+    let small = Annotation::compute_roi_rect_population(
+        [10.0, 10.0],
+        [20.0, 20.0],
+        &pixels,
+        side,
+        side,
+        [1.0, 1.0],
+        &is_padding,
+    );
+    let unchanged = Annotation::compute_roi_rect_stats(
+        [10.0, 10.0],
+        [20.0, 20.0],
+        &pixels,
+        side,
+        side,
+        [1.0, 1.0],
+    );
+    assert_eq!(small.excluded, 0);
+    assert_eq!(
+        (small.mean, small.standard_deviation, small.min, small.max),
+        (unchanged.0, unchanged.1, unchanged.2, unchanged.3)
+    );
 }

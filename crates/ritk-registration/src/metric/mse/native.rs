@@ -21,7 +21,7 @@ use ritk_transform::transform::affine::AtlasAffineTransform;
 
 /// `MSE = (1/N) · Σ (Fixed(x) − Moving(T(x)))²` of `moving` resampled through
 /// `transform` onto the `fixed` grid. The Coeus-native sister of
-/// `MeanSquaredError::forward`.
+/// `MeanSquaredError::forward`. The sum is accumulated in `f64` (#1176).
 pub fn mse_value_native<B>(
     fixed: &Image<f32, B, 3>,
     moving: &Image<f32, B, 3>,
@@ -44,14 +44,42 @@ where
         m.len(),
         "invariant: resampled moving has one value per fixed voxel"
     );
-    let n = f.len();
-    let sum_sq: f32 = f
+    mean_squared_difference(&f, &m)
+}
+
+/// `(1/N) Σ (m − f)²`, accumulated in `f64` and narrowed once (#1176): a
+/// sequential `f32` sum drops most of each term once the running sum is
+/// ~2²⁴ times larger, biasing MSE low on clinical volume sizes.
+fn mean_squared_difference(f: &[f32], m: &[f32]) -> f32 {
+    let sum_sq: f64 = f
         .iter()
         .zip(m.iter())
         .map(|(&fv, &mv)| {
-            let d = mv - fv;
+            let d = f64::from(mv) - f64::from(fv);
             d * d
         })
         .sum();
-    sum_sq / n as f32
+    (sum_sq / f.len() as f64) as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mean_squared_difference;
+
+    /// Regression for #1176: one squared difference of 2²⁴ followed by 1000
+    /// of 1.0. A sequential f32 sum rounds every `2²⁴ + 1` back to 2²⁴, so it
+    /// reported 2²⁴/1001 instead of (2²⁴ + 1000)/1001.
+    #[test]
+    fn mse_reduction_keeps_small_terms_after_a_large_one() {
+        let n = 1001usize;
+        let f = vec![0.0f32; n];
+        let mut m = vec![1.0f32; n];
+        m[0] = 4096.0;
+        let mse = f64::from(mean_squared_difference(&f, &m));
+        let expected = (16_777_216.0 + 1000.0) / 1001.0;
+        assert!(
+            (mse - expected).abs() <= 1e-6 * expected,
+            "MSE {mse} vs {expected}"
+        );
+    }
 }

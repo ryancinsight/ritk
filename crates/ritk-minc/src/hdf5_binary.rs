@@ -32,9 +32,11 @@ struct Minc2VolumeGeometry {
 /// - `path`: output file path.
 /// - `voxels`: voxel values, encoded as little-endian `f32` while writing.
 /// - `shape`: `[nz, ny, nx]`.
-/// - `origin`: physical start per dimorder axis.
+/// - `origin`: MINC `start` per dimorder axis, written verbatim (a coordinate
+///   along that axis's direction cosine, not a world point).
 /// - `spacing`: voxel spacing per dimorder axis.
-/// - `direction`: 3×3 direction matrix (columns = axis direction cosines).
+/// - `direction`: 3×3 matrix whose columns are the axes' MINC world (RAS)
+///   `direction_cosines`, written verbatim.
 pub fn write_minc2_hdf5(
     path: &std::path::Path,
     voxels: &[f32],

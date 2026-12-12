@@ -56,7 +56,7 @@ fn tet_stl() -> VtkPolyData {
     );
     VtkPolyData {
         points,
-        polygons,
+        polygons: gaia::domain::topology::PackedRows::from_rows(polygons),
         cell_data,
         ..Default::default()
     }
@@ -197,7 +197,7 @@ fn test_stl_binary_empty_roundtrip() {
 fn test_stl_binary_rejects_quads() {
     let mesh = VtkPolyData {
         points: vec![[0.0; 3], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]],
-        polygons: vec![vec![0, 1, 2, 3]], // quad: invalid for STL
+        polygons: gaia::domain::topology::PackedRows::from_rows(vec![vec![0, 1, 2, 3]]), // quad: invalid for STL
         ..Default::default()
     };
     let file = NamedTempFile::new().expect("infallible: validated precondition");
@@ -211,7 +211,7 @@ fn test_stl_binary_rejects_quads() {
 fn test_stl_ascii_rejects_quads() {
     let mesh = VtkPolyData {
         points: vec![[0.0; 3], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]],
-        polygons: vec![vec![0, 1, 2, 3]],
+        polygons: gaia::domain::topology::PackedRows::from_rows(vec![vec![0, 1, 2, 3]]),
         ..Default::default()
     };
     let file = NamedTempFile::new().expect("infallible: validated precondition");
@@ -276,4 +276,15 @@ fn test_stl_in_memory_ascii_writer() {
     );
     let facet_count = text.matches("endfacet").count();
     assert_eq!(facet_count, 4, "expected 4 facets");
+}
+
+/// Binary STLs with trailing padding are still binary (noted in #1227).
+#[test]
+fn test_stl_binary_with_trailing_padding_is_read_as_binary() {
+    let mesh = tet_stl();
+    let mut buf = Vec::new();
+    write_stl_binary_to_writer(&mut buf, &mesh).expect("binary STL");
+    buf.extend_from_slice(&[0u8; 16]);
+    let loaded = parse_stl(&buf).expect("padded binary STL must decode");
+    assert_eq!(loaded.polygons.len(), 4);
 }

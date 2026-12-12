@@ -28,6 +28,62 @@ pub use syn::*;
 
 use pyo3::prelude::*;
 
+use crate::errors::{RitkPyError, RitkResult};
+use crate::image::ScalarImage;
+
+/// ITK's default coordinate tolerance, as a fraction of the reference spacing.
+const GRID_COORDINATE_TOLERANCE: f64 = 1e-6;
+/// ITK's default direction-cosine tolerance.
+const GRID_DIRECTION_TOLERANCE: f64 = 1e-6;
+
+/// Require `other` to occupy the same physical grid as `reference`.
+///
+/// The deformable engines pair voxel `i` of each input by index, so equal
+/// shapes are not enough: a different origin, spacing or direction would
+/// start the registration from the wrong correspondence (SimpleITK and ANTs
+/// start from the physical identity instead). Callers check shapes first.
+pub(crate) fn ensure_same_grid(
+    what: &str,
+    reference: &ScalarImage,
+    other: &ScalarImage,
+) -> RitkResult<()> {
+    let reference_spacing = reference.spacing().to_array();
+    let other_spacing = other.spacing().to_array();
+    let tolerance = GRID_COORDINATE_TOLERANCE
+        * reference_spacing
+            .iter()
+            .copied()
+            .fold(f64::INFINITY, f64::min);
+    let close = |a: &[f64], b: &[f64], tolerance: f64| {
+        a.iter().zip(b).all(|(a, b)| (a - b).abs() <= tolerance)
+    };
+    let reference_direction: Vec<f64> = reference.direction().iter().copied().collect();
+    let other_direction: Vec<f64> = other.direction().iter().copied().collect();
+    if close(&reference_spacing, &other_spacing, tolerance)
+        && close(
+            reference.origin().as_slice(),
+            other.origin().as_slice(),
+            tolerance,
+        )
+        && close(
+            &reference_direction,
+            &other_direction,
+            GRID_DIRECTION_TOLERANCE,
+        )
+    {
+        return Ok(());
+    }
+    Err(RitkPyError::runtime(format!(
+        "{what} has the same shape but a different grid (origin {:?} vs {:?}, spacing {:?} \
+         vs {:?}, or direction); registration pairs voxels by index, so resample it onto the \
+         reference grid first",
+        other.origin().as_slice(),
+        reference.origin().as_slice(),
+        other_spacing,
+        reference_spacing
+    )))
+}
+
 /// Register the `registration` submodule and all exposed functions.
 pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = PyModule::new(parent.py(), "registration")?;
@@ -59,3 +115,6 @@ pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     parent.add_submodule(&m)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

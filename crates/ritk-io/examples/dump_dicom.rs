@@ -122,6 +122,7 @@ fn main() -> anyhow::Result<()> {
         let frame = decode_frame_with::<NativeBackend>(
             &obj,
             DecodeFrameRequest {
+                stored_padding: None,
                 frame_index,
                 transfer_syntax: transfer_syntax.clone(),
                 layout,

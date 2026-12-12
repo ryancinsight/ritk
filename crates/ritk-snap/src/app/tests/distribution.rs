@@ -23,7 +23,7 @@ fn clinical_distribution_report_redacts_identifiers_and_lists_media_layout() {
         origin: volume.origin,
         direction: volume.direction,
         metadata: None,
-        has_acquired_slice_index: false,
+        acquired_planes: crate::AcquiredPlanes::Unqualified,
         source: Some(PathBuf::from("/secret/patient_a/study.dcm")),
         modality: Some(ArrayString::from("CT").unwrap()),
         patient_name: Some("Jane Roe".to_owned()),
@@ -36,12 +36,12 @@ fn clinical_distribution_report_redacts_identifiers_and_lists_media_layout() {
         radionuclide_half_life_s: None,
         radiopharmaceutical_start_time: None,
         decay_correction: None,
+        padding: ritk_io::StoredPaddingMask::new(0),
     };
 
     let mut viewer_state = ViewerState::default();
     viewer_state.slice_index = 1;
-    viewer_state.window_center = Some(40.0);
-    viewer_state.window_width = Some(400.0);
+    viewer_state.window = crate::render::FileWindow::try_new(40.0, 400.0);
 
     let summary = summary_from_loaded_volume(
         &volume,
@@ -85,8 +85,7 @@ fn clinical_distribution_export_writes_report_and_media_with_expected_counts() {
     let mut app = SnapApp::default();
     app.axis = 0;
     app.viewer_state.slice_index = 1;
-    app.viewer_state.window_center = Some(1.0);
-    app.viewer_state.window_width = Some(2.0);
+    app.viewer_state.window = crate::render::FileWindow::try_new(1.0, 2.0);
     app.active_tool = ToolKind::WindowLevel;
     app.colormap = NamedColorMap::Grayscale;
     app.loaded = Some(LoadedVolume {
@@ -97,7 +96,7 @@ fn clinical_distribution_export_writes_report_and_media_with_expected_counts() {
         origin: [10.0, -2.0, 5.0],
         direction: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
         metadata: None,
-        has_acquired_slice_index: false,
+        acquired_planes: crate::AcquiredPlanes::Unqualified,
         source: Some(PathBuf::from("/secret/patient_a/study.dcm")),
         modality: Some(ArrayString::from("CT").unwrap()),
         patient_name: Some("Jane Roe".to_owned()),
@@ -110,6 +109,7 @@ fn clinical_distribution_export_writes_report_and_media_with_expected_counts() {
         radionuclide_half_life_s: None,
         radiopharmaceutical_start_time: None,
         decay_correction: None,
+        padding: ritk_io::StoredPaddingMask::new(0),
     });
 
     let summary = app

@@ -29,7 +29,8 @@ use ritk_spatial::{Direction, Point, Spacing};
 ///       The user can recover components with `.to_numpy().reshape(3, Z, Y, X)`.
 ///
 /// Raises:
-///     RuntimeError: if image shapes do not match or registration fails.
+///     RuntimeError: if the images differ in shape, origin, spacing or
+///         direction (resample onto the fixed grid first), or registration fails.
 #[pyfunction]
 #[pyo3(signature = (fixed, moving, max_iterations=50, sigma_diffusion=1.0))]
 pub fn demons_register(
@@ -48,6 +49,7 @@ pub fn demons_register(
             fixed_shape, moving_shape
         )));
     }
+    super::ensure_same_grid("moving image", &fixed.inner, &moving.inner)?;
 
     let fixed_origin = *fixed.inner.origin();
     let fixed_spacing = *fixed.inner.spacing();
@@ -109,7 +111,8 @@ pub fn demons_register(
 ///     (warped_moving, displacement_field) — same convention as demons_register.
 ///
 /// Raises:
-///     RuntimeError: if image shapes do not match or registration fails.
+///     RuntimeError: if the images differ in shape, origin, spacing or
+///         direction (resample onto the fixed grid first), or registration fails.
 #[pyfunction]
 #[pyo3(signature = (fixed, moving, max_iterations=50, sigma_diffusion=1.5, n_squarings=6))]
 pub fn diffeomorphic_demons_register(
@@ -129,6 +132,7 @@ pub fn diffeomorphic_demons_register(
             fixed_shape, moving_shape
         )));
     }
+    super::ensure_same_grid("moving image", &fixed.inner, &moving.inner)?;
 
     let fixed_origin = *fixed.inner.origin();
     let fixed_spacing = *fixed.inner.spacing();
@@ -197,7 +201,8 @@ pub fn diffeomorphic_demons_register(
 ///       `.to_numpy().reshape(3, Z, Y, X)`.
 ///
 /// Raises:
-///     RuntimeError: if image shapes do not match or registration fails.
+///     RuntimeError: if the images differ in shape, origin, spacing or
+///         direction (resample onto the fixed grid first), or registration fails.
 #[pyfunction]
 #[pyo3(signature = (fixed, moving, number_of_iterations=20, smoothing_sigma=1.0, intensity_difference_threshold=0.001))]
 pub fn level_set_motion_register(
@@ -217,6 +222,7 @@ pub fn level_set_motion_register(
             fixed_shape, moving_shape
         )));
     }
+    super::ensure_same_grid("moving image", &fixed.inner, &moving.inner)?;
 
     let fixed_origin = *fixed.inner.origin();
     let fixed_spacing = *fixed.inner.spacing();
@@ -274,7 +280,8 @@ pub fn level_set_motion_register(
 ///     (warped_moving, displacement_field) — same convention as demons_register.
 ///
 /// Raises:
-///     RuntimeError: if image shapes do not match or registration fails.
+///     RuntimeError: if the images differ in shape, origin, spacing or
+///         direction (resample onto the fixed grid first), or registration fails.
 #[pyfunction]
 #[pyo3(signature = (fixed, moving, max_iterations=50, sigma_diffusion=1.5))]
 pub fn symmetric_demons_register(
@@ -293,6 +300,7 @@ pub fn symmetric_demons_register(
             fixed_shape, moving_shape
         )));
     }
+    super::ensure_same_grid("moving image", &fixed.inner, &moving.inner)?;
 
     let fixed_origin = *fixed.inner.origin();
     let fixed_spacing = *fixed.inner.spacing();

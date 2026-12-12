@@ -66,6 +66,7 @@ impl SnapApp {
                 spacing: vol.spacing,
             },
             128,
+            &vol.padding,
         );
     }
 

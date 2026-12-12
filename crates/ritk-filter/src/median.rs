@@ -3,8 +3,9 @@
 //! # Algorithm
 //! For each voxel `(iz, iy, ix)`, collect all values in the axis-aligned cube
 //! `[iz ± r, iy ± r, ix ± r]` using replicate (clamp) boundary conditions,
-//! sort them, and take the middle element (lower median for even-length
-//! neighbourhoods, consistent with standard medical-imaging toolkits).
+//! sort them, and take the element at index `len / 2` (the upper median for
+//! an even-length neighbourhood, as in `scipy.ndimage.median_filter`; a cube
+//! neighbourhood `(2r+1)^3` is always odd, so this is the exact median).
 //!
 //! # Complexity
 //! O(n * (2r+1)^3) average where n is the total voxel count and r is
@@ -171,7 +172,8 @@ fn median_3d(data: &[f32], dims: [usize; 3], radius: usize) -> Vec<f32> {
                         }
                     }
 
-                    // Lower median for even-length neighbourhoods.
+                    // Index len/2: the upper median for even-length
+                    // neighbourhoods (scipy.ndimage.median_filter convention).
                     // select_nth_unstable_by is O(N) average (introselect) versus
                     // O(N log N) for a full sort; the value at neighbors[mid] after
                     // the call is identical to sort-then-index.

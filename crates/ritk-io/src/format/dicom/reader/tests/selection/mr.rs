@@ -1,8 +1,8 @@
 //! Classic MR series with repeated positions must establish one stack before reconstruction.
 use super::fixtures::{image_instance, SERIES};
 use crate::{
-    decode_dicom_series, scan_dicom_part10_bytes, scan_dicom_path, DicomReadBudget, DicomTag,
-    SliceSpacingError,
+    decode_dicom_series, scan_dicom_files, scan_dicom_part10_bytes, scan_dicom_path,
+    DicomReadBudget, DicomStudyCatalog, DicomTag, SliceSpacingError,
 };
 use anyhow::Result;
 
@@ -128,6 +128,179 @@ fn missing_planes_keep_sorted_sop_references_after_resampling() -> Result<()> {
         decoded.metadata.slices[3].sop_instance_uid.as_deref(),
         Some("2.25.74001.6")
     );
+    Ok(())
+}
+
+fn write_repeated_positions(
+    root: &std::path::Path,
+    tag: DicomTag,
+    stacks: u16,
+    planes: u16,
+    pitch: u16,
+) -> Result<()> {
+    for z in 0..planes {
+        for stack in 1..=stacks {
+            let id = z * stacks + stack;
+            let bytes = image_instance(
+                Some(SERIES),
+                id,
+                id,
+                "1.2.840.10008.5.1.4.1.1.4",
+                "MR",
+                [10, 20, z * pitch],
+                Some((tag, stack)),
+            );
+            std::fs::write(root.join(format!("IM{id}")), bytes)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn catalog_splits_echo_phase_and_acquisition_stacks_before_spacing() -> Result<()> {
+    for (tag, qualifier) in [
+        (DicomTag::new(0x0018, 0x0086), "echo"),
+        (DicomTag::new(0x0020, 0x0100), "phase"),
+        (DicomTag::new(0x0020, 0x0012), "acquisition"),
+    ] {
+        let root = tempfile::tempdir()?;
+        write_repeated_positions(root.path(), tag, 2, 3, 5)?;
+        let catalog = DicomStudyCatalog::scan(root.path())?;
+        assert_eq!(catalog.series().len(), 2, "{qualifier}");
+        let ambiguous = catalog
+            .select(SERIES)
+            .expect_err("two stacks share one Series Instance UID");
+        assert!(
+            ambiguous.to_string().contains("more than one"),
+            "{ambiguous}"
+        );
+        let mut labels = Vec::new();
+        for series in catalog.series() {
+            let label = series.stack_qualifier().expect("split stack").to_owned();
+            let decoded = decode_dicom_series(
+                scan_dicom_files(&series.file_paths)?,
+                &DicomReadBudget::DEFAULT,
+            )?;
+            assert_eq!(decoded.shape, [3, 2, 2], "{label}");
+            assert_eq!(decoded.spacing.to_array()[0], 5.0, "{label}");
+            let stack_index: u16 = label
+                .rsplit(' ')
+                .next()
+                .expect("qualifier ends with the stack number")
+                .parse()?;
+            assert_eq!(decoded.volume[..4], [f32::from(stack_index); 4], "{label}");
+            labels.push(label);
+        }
+        labels.sort();
+        assert_eq!(labels, [format!("{qualifier} 1"), format!("{qualifier} 2")]);
+    }
+    Ok(())
+}
+
+#[test]
+fn distinct_acquisition_numbers_at_distinct_positions_stay_one_series() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    for plane in 0..6_u16 {
+        let bytes = image_instance(
+            Some(SERIES),
+            plane + 1,
+            plane + 1,
+            "1.2.840.10008.5.1.4.1.1.2",
+            "CT",
+            [0, 0, plane * 5],
+            Some((DicomTag::new(0x0020, 0x0012), 1 + plane)),
+        );
+        std::fs::write(root.path().join(format!("IM{plane}")), bytes)?;
+    }
+    let catalog = DicomStudyCatalog::scan(root.path())?;
+    assert_eq!(catalog.series().len(), 1);
+    assert!(catalog.select(SERIES).is_ok());
+    Ok(())
+}
+
+#[test]
+fn catalog_splits_diffusion_b_value_and_direction_before_spacing() -> Result<()> {
+    use super::fixtures::{image_instance_with_diffusion, DiffusionStack};
+    let root = tempfile::tempdir()?;
+    for (index, (b_value, direction)) in [
+        (0.0, [1.0, 0.0, 0.0]),
+        (1000.0, [1.0, 0.0, 0.0]),
+        (1000.0, [0.0, 1.0, 0.0]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for plane in 1..=3_u16 {
+            let id = u16::try_from(index).expect("stack index") * 3 + plane;
+            let bytes = image_instance_with_diffusion(
+                Some(SERIES),
+                id,
+                u16::try_from(index).expect("pixel") + 1,
+                "1.2.840.10008.5.1.4.1.1.4",
+                "MR",
+                [10, 20, plane * 5],
+                None,
+                Some(DiffusionStack { b_value, direction }),
+            );
+            std::fs::write(root.path().join(format!("IM{id}")), bytes)?;
+        }
+    }
+    let catalog = DicomStudyCatalog::scan(root.path())?;
+    assert_eq!(catalog.series().len(), 3);
+    let mut labels = catalog
+        .series()
+        .iter()
+        .map(|series| {
+            series
+                .stack_qualifier()
+                .expect("diffusion stack")
+                .to_owned()
+        })
+        .collect::<Vec<_>>();
+    labels.sort();
+    assert_eq!(
+        labels,
+        [
+            "b 0 · direction 1,0,0".to_owned(),
+            "b 1000 · direction 0,1,0".to_owned(),
+            "b 1000 · direction 1,0,0".to_owned(),
+        ]
+    );
+    for series in catalog.series() {
+        let decoded = decode_dicom_series(
+            scan_dicom_files(&series.file_paths)?,
+            &DicomReadBudget::DEFAULT,
+        )?;
+        assert_eq!(decoded.shape, [3, 2, 2]);
+        assert_eq!(decoded.spacing.to_array()[0], 5.0);
+    }
+    Ok(())
+}
+
+#[test]
+fn identical_stack_keys_still_reject_coincident_planes() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let tag = DicomTag::new(0x0018, 0x0086);
+    for number in [1_u16, 2] {
+        let bytes = image_instance(
+            Some(SERIES),
+            number,
+            number,
+            "1.2.840.10008.5.1.4.1.1.4",
+            "MR",
+            [10, 20, 0],
+            Some((tag, 1)),
+        );
+        std::fs::write(root.path().join(format!("IM{number}")), bytes)?;
+    }
+    let catalog = DicomStudyCatalog::scan(root.path())?;
+    assert_eq!(catalog.series().len(), 1);
+    assert_eq!(catalog.series()[0].stack_qualifier(), None);
+    let error = scan_dicom_files(&catalog.series()[0].file_paths).expect_err("duplicate plane");
+    assert!(matches!(
+        error.downcast_ref::<SliceSpacingError>(),
+        Some(SliceSpacingError::Coincident { .. })
+    ));
     Ok(())
 }
 

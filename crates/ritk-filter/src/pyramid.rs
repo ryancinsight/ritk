@@ -1,4 +1,4 @@
-use super::downsample::DownsampleFilter;
+use super::downsample::{decimated_spacing, DownsampleFilter};
 use super::gaussian::GaussianFilter;
 use crate::edge::GaussianSigma;
 use anyhow::bail;
@@ -26,7 +26,7 @@ impl<B: Backend, const D: usize> MultiResolutionPyramid<B, D> {
     ///   as stack-allocated `[f64; D]` arrays.
     ///
     /// # Panics
-    /// Panics if schedules have different lengths.
+    /// Panics if schedules have different lengths or downsampling overflows spacing.
     ///
     /// P1-01 (Sprint 350): API consumes `[T; D]` arrays directly, removing
     /// the `Vec<Vec<T>>` outer + inner heap allocations that the legacy shape
@@ -147,7 +147,8 @@ where
     /// # Errors
     ///
     /// Returns an error when schedule lengths differ, a shrink factor is zero,
-    /// a negative smoothing sigma is supplied, or a native image boundary fails.
+    /// a negative smoothing sigma is supplied, spacing overflows, or a native
+    /// image boundary fails.
     pub fn new(
         input: &ritk_image::Image<f32, B, 3>,
         shrink_factors: &[[usize; 3]],
@@ -214,6 +215,7 @@ fn downsample_native<B>(
 where
     B: ComputeBackend,
 {
+    let spacing = decimated_spacing(*image.spacing(), factors)?;
     let input_shape = image.shape();
     let output_shape = std::array::from_fn(|axis| input_shape[axis].div_ceil(factors[axis]));
     let values = image.data_cow_on(backend)?.into_owned();
@@ -230,10 +232,6 @@ where
         }
     }
 
-    let mut spacing = *image.spacing();
-    for axis in 0..3 {
-        spacing[axis] *= factors[axis] as f64;
-    }
     ritk_image::Image::from_flat_on(
         output,
         output_shape,

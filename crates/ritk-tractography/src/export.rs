@@ -113,9 +113,10 @@ impl TractographyResult {
     /// Export streamlines as a [`ritk_tck::TckTractogram`] suitable for
     /// writing to an MRtrix3 `.tck` file.
     ///
-    /// Tractography points are already in scanner-space millimetre
-    /// coordinates, which is the native `.tck` coordinate system — no
-    /// affine conversion is needed.  The header uses
+    /// Points are written unchanged, and `.tck` stores world (scanner) RAS
+    /// millimetres, so `self` must already be in RAS. RITK's physical frame
+    /// is LPS: negate x and y first (e.g. with [`Self::map_points`]), as
+    /// `ritk tract` does. The header uses
     /// [`ritk_tck::TckDatatype::Float32LE`]
     /// by default.
     ///
@@ -174,8 +175,9 @@ impl TractographyResult {
     /// Export streamlines as a [`ritk_trx::TrxTractogram`] suitable for
     /// writing to a TRX (Tractography Reference eXchange) file.
     ///
-    /// Tractography points are already in physical millimetre coordinates,
-    /// which is the native TRX coordinate system.  The header uses `"float32"`
+    /// Points are written unchanged, and TRX stores world RAS millimetres
+    /// ("RASMM, like TCK"), so `self` must already be in RAS; negate x and y
+    /// of RITK's LPS physical points first. The header uses `"float32"`
     /// dtype by default.
     ///
     /// Per-vertex and per-streamline data arrays are not populated.

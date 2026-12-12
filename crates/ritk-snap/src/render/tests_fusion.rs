@@ -29,7 +29,7 @@ fn test_volume(shape: [usize; 3], scale: f32) -> LoadedVolume {
         origin: [0.0, 0.0, 0.0],
         direction: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
         metadata: None,
-        has_acquired_slice_index: false,
+        acquired_planes: crate::AcquiredPlanes::Unqualified,
         source: None,
         modality: None,
         patient_name: None,
@@ -42,6 +42,7 @@ fn test_volume(shape: [usize; 3], scale: f32) -> LoadedVolume {
         series_time: None,
         radiopharmaceutical_start_time: None,
         decay_correction: None,
+        padding: ritk_io::StoredPaddingMask::new(0),
     }
 }
 

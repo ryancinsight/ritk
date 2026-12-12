@@ -43,8 +43,7 @@ fn loaded_snapshot_projects_all_host_visible_state() {
     app.viewer_state.slice_index = 3;
     app.coronal_slice = 2;
     app.sagittal_slice = 1;
-    app.viewer_state.window_center = Some(500.0);
-    app.viewer_state.window_width = Some(800.0);
+    app.viewer_state.window = crate::render::FileWindow::try_new(500.0, 800.0);
     app.cine.set_enabled(true, 0.0);
     app.cine.set_fps(18.0);
     app.zoom = 1.75;

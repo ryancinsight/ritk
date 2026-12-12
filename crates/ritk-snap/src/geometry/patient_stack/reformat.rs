@@ -1,5 +1,8 @@
 //! Patient geometry for the index permutations used by LoadedVolume::extract_slice.
-use super::{PatientStack, Vector3};
+use aequitas::systems::si::{quantities::Length, units::Millimeter};
+
+use super::{PatientStack, Vector3, COLLINEAR_TOLERANCE};
+use crate::geometry::{length_mm, PixelSpacing};
 use crate::loaded_volume::LoadedVolume;
 
 impl PatientStack {
@@ -7,19 +10,21 @@ impl PatientStack {
     pub(super) fn apply_reconstruction(
         &mut self,
         sources: &[ritk_io::SliceSource],
-        pitch: f64,
+        pitch: Length,
     ) -> Option<()> {
         let first = *self.centers.first()?;
         let spacing = self.pixel_spacing[0];
+        let pitch_mm = length_mm(pitch);
         // One-dimensional interpolation cannot account for in-plane shifts or a changing FOV.
-        if !(pitch > 0.0 && pitch.is_finite())
-            || self.pixel_spacing.iter().any(|&s| s != spacing)
+        if !(pitch_mm > 0.0 && pitch_mm.is_finite())
+            || self.pixel_spacing.iter().any(|s| *s != spacing)
             || self
                 .centers
                 .iter()
                 .zip(&self.distances)
                 .any(|(center, distance)| {
-                    (*center - (first + self.normal * *distance)).norm() > 1e-4
+                    (*center - (first + self.normal * length_mm(*distance))).norm()
+                        > length_mm(COLLINEAR_TOLERANCE)
                 })
         {
             return None;
@@ -32,12 +37,12 @@ impl PatientStack {
             })
             .collect();
         self.distances = (0..u32::try_from(sources.len()).ok()?)
-            .map(|i| f64::from(i) * pitch)
+            .map(|i| pitch * f64::from(i))
             .collect();
         self.centers = self
             .distances
             .iter()
-            .map(|d| first + self.normal * *d)
+            .map(|distance| first + self.normal * length_mm(*distance))
             .collect();
         self.pixel_spacing.resize(sources.len(), spacing);
         Some(())
@@ -55,8 +60,10 @@ impl PatientStack {
     fn reformats(&self, volume: &LoadedVolume) -> Option<[Option<Self>; 2]> {
         // Use the reader's measured uniform-stack and pixel-spacing admission.
         // A single image or an irregular stack has no qualified affine depth axis.
-        let [dy, dx] = volume.measurement_pixel_spacing()?;
+        let spacing = volume.measurement_pixel_spacing()?;
         let pitch = volume.measurement_slice_spacing()?;
+        let dy = spacing.row;
+        let dx = spacing.column;
         let [depth, rows, cols] = volume.shape;
         let extent = |n: usize| Some(f64::from(u32::try_from(n.checked_sub(1)?).ok()?));
         let first = self.centers[0];
@@ -68,12 +75,12 @@ impl PatientStack {
             crate::loaded_volume::READER_NONUNIFORM_SPACING_THRESHOLD * pitch.min(dx).min(dy);
         for (index, center) in self.centers.iter().enumerate() {
             let residual = *center - (first + step * f64::from(u32::try_from(index).ok()?));
-            if residual.norm() > limit {
+            if Length::from_unit::<Millimeter>(residual.norm()) > limit {
                 return None;
             }
         }
-        let u = self.column * dx;
-        let v = self.row * dy;
+        let u = self.column * length_mm(dx);
+        let v = self.row * length_mm(dy);
         let origin = first - u * (extent(cols)? / 2.) - v * (extent(rows)? / 2.);
         // Every rendered pixel (x,y) in slice i has patient position
         // origin + horizontal*x + step*y + fixed*i. The centers use pixel
@@ -83,10 +90,11 @@ impl PatientStack {
             if normal.dot(&fixed) < 0. {
                 normal = -normal;
             }
-            let separation = normal.dot(&fixed);
-            if !separation.is_finite() || separation <= 0. {
+            let separation_mm = normal.dot(&fixed);
+            if !separation_mm.is_finite() || separation_mm <= 0. {
                 return None;
             }
+            let separation = Length::from_unit::<Millimeter>(separation_mm);
             let center = origin + horizontal * (extent(width)? / 2.) + step * (extent(depth)? / 2.);
             let distances: Vec<_> = (0..u32::try_from(count).ok()?)
                 .map(|i| separation * f64::from(i))
@@ -102,7 +110,13 @@ impl PatientStack {
                 row: step.normalized()?,
                 half_extent: [(extent(width)? + 1.) / 2., (extent(depth)? + 1.) / 2.],
                 half_thickness: vec![None; count],
-                pixel_spacing: vec![[step.norm(), horizontal.norm()]; count],
+                pixel_spacing: vec![
+                    PixelSpacing {
+                        row: Length::from_unit::<Millimeter>(step.norm()),
+                        column: Length::from_unit::<Millimeter>(horizontal.norm()),
+                    };
+                    count
+                ],
                 centers,
                 distances,
                 anchor: None,

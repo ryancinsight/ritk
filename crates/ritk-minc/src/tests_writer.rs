@@ -358,3 +358,32 @@ fn read_minc_rejects_stored_integer_outside_valid_range() {
         "unexpected error: {error:#}"
     );
 }
+
+/// The writer stores MINC's own fields (issue #1189): reading the MNI152 2 mm
+/// dimensions and handing the LPS geometry back to the writer must reproduce
+/// the file's starts (along each cosine) and RAS cosines exactly, so
+/// `mincinfo` and nibabel see the same volume ritk does.
+#[test]
+fn writer_axes_invert_the_reader_geometry() {
+    use crate::MincDimension;
+    let dim = |name: &str, start: f64, cosines: [f64; 3]| MincDimension {
+        name: name.to_string(),
+        start,
+        step: 2.0,
+        length: 91,
+        direction_cosines: cosines,
+    };
+    let dims = [
+        dim("zspace", -72.0, [0.0, 0.0, 1.0]),
+        dim("yspace", -126.0, [0.0, 1.0, 0.0]),
+        dim("xspace", -90.0, [1.0, 0.0, 0.0]),
+    ];
+    let (origin, _, direction) = crate::spatial::build_spatial_metadata(&dims);
+    let (starts, cosines) = super::minc_axes(&origin, &direction);
+
+    assert_eq!(starts, [-72.0, -126.0, -90.0]);
+    for (axis, dimension) in dims.iter().enumerate() {
+        let column = [cosines[(0, axis)], cosines[(1, axis)], cosines[(2, axis)]];
+        assert_eq!(column, dimension.direction_cosines, "axis {axis}");
+    }
+}

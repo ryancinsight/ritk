@@ -8,6 +8,7 @@ use ritk_parcellation::{Parcellation, ParcellationGrid, RegionStatistics};
 use ritk_spatial::Point;
 
 use crate::errors::{RitkPyError, RitkResult};
+use crate::image::{PyImage, ScalarImage};
 
 /// A labelled anatomical volume.
 ///
@@ -37,6 +38,47 @@ impl PyParcellation {
     }
 }
 
+/// Grid for a `[Z, Y, X]` label array that shares `image`'s native geometry.
+///
+/// Copies the image's spacing (image order), physical origin and direction
+/// (columns in image order) unchanged, so the parcellation places every voxel
+/// where the image does. No convention conversion is involved, which is what
+/// makes this safer than passing `Image` getters to the constructor.
+fn grid_matching_image(shape: [usize; 3], image: &ScalarImage) -> RitkResult<ParcellationGrid> {
+    if image.shape() != shape {
+        return Err(RitkPyError::value(format!(
+            "label array shape {shape:?} does not match the image shape {:?}",
+            image.shape()
+        )));
+    }
+    let spacing = image.spacing();
+    let direction = image.direction();
+    let mut row_major = [0.0_f64; 9];
+    for (index, value) in row_major.iter_mut().enumerate() {
+        *value = direction[(index / 3, index % 3)];
+    }
+    ParcellationGrid::from_image_order(
+        shape,
+        [spacing[0], spacing[1], spacing[2]],
+        image.origin().to_array(),
+        row_major,
+    )
+    .map_err(RitkPyError::value)
+}
+
+fn parcellation_from_flat(
+    flat: Vec<u32>,
+    grid: ParcellationGrid,
+    region_names: Option<Vec<(u32, String)>>,
+) -> RitkResult<Parcellation> {
+    Parcellation::new(
+        flat.into_boxed_slice(),
+        grid,
+        region_names.unwrap_or_default(),
+    )
+    .map_err(RitkPyError::value)
+}
+
 #[pymethods]
 impl PyParcellation {
     /// Build a parcellation from a label volume and its geometry.
@@ -45,11 +87,18 @@ impl PyParcellation {
     ///     labels: `[Z, Y, X]` array of region identifiers. Zero is background.
     ///     spacing: Voxel size in mm, outermost axis first — the same order an
     ///         Image reports, so `spacing[0]` is the slice thickness.
-    ///     origin: Physical position of voxel (0, 0, 0)'s centre, in mm.
-    ///     direction: Row-major 3x3 direction cosines, in the same axis order as
-    ///         `spacing`. Defaults to the identity. Supplying the volume's real
+    ///     origin: Physical `(x, y, z)` position of voxel (0, 0, 0)'s centre, in
+    ///         mm. This is *not* the order `Image.origin` reports (`(oz, oy, ox)`).
+    ///     direction: Row-major 3x3 direction cosines whose columns follow the
+    ///         array axes `[Z, Y, X]`, the same axis order as `spacing`. This is
+    ///         *not* `Image.direction`, which uses SimpleITK column order.
+    ///         Defaults to the identity in this order, which maps the first
+    ///         array axis to physical x — unlike an `Image` built from an array,
+    ///         whose first axis is physical z. Supplying the volume's real
     ///         direction matters: an oblique volume read as axis-aligned returns
-    ///         the label of a different region without failing.
+    ///         the label of a different region without failing. To copy an
+    ///         image's geometry without converting conventions, use
+    ///         `Parcellation.from_image`.
     ///     region_names: Optional `(label, name)` pairs.
     ///
     /// Returns:
@@ -81,13 +130,37 @@ impl PyParcellation {
         )
         .map_err(RitkPyError::value)?;
 
-        let inner = Parcellation::new(
-            flat.into_boxed_slice(),
-            grid,
-            region_names.unwrap_or_default(),
-        )
-        .map_err(RitkPyError::value)?;
+        let inner = parcellation_from_flat(flat, grid, region_names)?;
+        Ok(Self { inner, shape })
+    }
 
+    /// Build a parcellation that shares an image's geometry.
+    ///
+    /// Args:
+    ///     labels: `[Z, Y, X]` array of region identifiers, the same shape as
+    ///         `image`. Zero is background.
+    ///     image: The Image the labels were drawn on. Its spacing, origin and
+    ///         direction are copied exactly, so `label_at` answers in the same
+    ///         physical frame as the image.
+    ///     region_names: Optional `(label, name)` pairs.
+    ///
+    /// Returns:
+    ///     Parcellation
+    ///
+    /// Raises:
+    ///     ValueError: if the shapes differ, or every voxel is background.
+    #[staticmethod]
+    #[pyo3(signature = (labels, image, region_names=None))]
+    fn from_image(
+        labels: PyReadonlyArray3<'_, u32>,
+        image: &PyImage,
+        region_names: Option<Vec<(u32, String)>>,
+    ) -> RitkResult<Self> {
+        let view = labels.as_array();
+        let shape = [view.shape()[0], view.shape()[1], view.shape()[2]];
+        let flat: Vec<u32> = view.iter().copied().collect();
+        let grid = grid_matching_image(shape, &image.inner)?;
+        let inner = parcellation_from_flat(flat, grid, region_names)?;
         Ok(Self { inner, shape })
     }
 
@@ -184,4 +257,58 @@ fn statistics_to_dict<'py>(
         .map_err(map)?;
     entry.set_item("extent", statistics.extent()).map_err(map)?;
     Ok(entry)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use coeus_core::MoiraiBackend;
+    use ritk_image::{file_axes_direction, Image as NativeImage};
+    use ritk_spatial::Spacing;
+
+    /// Label 7 at array index `[z=3, y=0, x=0]` of a `[4, 1, 2]` volume.
+    fn labels() -> Vec<u32> {
+        let mut flat = vec![0; 8];
+        flat[3 * 2] = 7;
+        flat
+    }
+
+    /// An image built the way `ritk.Image(array, spacing, origin)` builds one:
+    /// axis-aligned, so array axis Z runs along physical z (#1221).
+    #[test]
+    fn from_image_places_labels_where_the_image_places_voxels() {
+        let image: ScalarImage = NativeImage::from_flat_on(
+            vec![0.0; 8],
+            [4, 1, 2],
+            Point::new([30.0, 20.0, 10.0]),
+            Spacing::new([2.0, 1.0, 1.0]),
+            file_axes_direction(),
+            &MoiraiBackend,
+        )
+        .expect("valid image");
+        let grid = grid_matching_image([4, 1, 2], &image).expect("matching grid");
+        let parcellation = parcellation_from_flat(labels(), grid, None).expect("parcellation");
+
+        let voxel = image.continuous_index_to_physical_point(&Point::new([3.0, 0.0, 0.0]));
+        assert_eq!(voxel, Point::new([30.0, 20.0, 16.0]));
+        assert_eq!(parcellation.label_at(&voxel), Some(7));
+        assert_eq!(
+            parcellation.label_at(&Point::new([31.0, 20.0, 10.0])),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn from_image_refuses_a_label_array_of_another_shape() {
+        let image: ScalarImage = NativeImage::from_flat_on(
+            vec![0.0; 8],
+            [4, 1, 2],
+            Point::origin(),
+            Spacing::uniform(1.0),
+            file_axes_direction(),
+            &MoiraiBackend,
+        )
+        .expect("valid image");
+        assert!(grid_matching_image([2, 1, 4], &image).is_err());
+    }
 }

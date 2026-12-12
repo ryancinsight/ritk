@@ -63,5 +63,7 @@ fn three_dimensional_plateau_labels_match_the_golden_digest() {
     assert_eq!(label_digest(&labels), GOLDEN_3D, "3-D label map changed");
 }
 
-const GOLDEN_2D: u64 = 17_373_636_990_762_219_813;
-const GOLDEN_3D: u64 = 2_041_448_085_080_745_253;
+// Re-pinned for #1194: seeds are fitted to at most K grid points (no
+// raster-order truncation) and 3-D uses the (N/K)^(1/3) spatial normaliser.
+const GOLDEN_2D: u64 = 1_875_034_839_441_471_781;
+const GOLDEN_3D: u64 = 6_413_960_973_941_712_165;

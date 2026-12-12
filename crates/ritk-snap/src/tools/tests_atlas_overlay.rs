@@ -31,7 +31,7 @@ fn blob_volume(shape: [usize; 3], center: [f64; 3], radius: f64) -> LoadedVolume
         origin: [0.0, 0.0, 0.0],
         direction: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
         metadata: None,
-        has_acquired_slice_index: false,
+        acquired_planes: crate::AcquiredPlanes::Unqualified,
         source: None,
         modality: None,
         patient_name: None,
@@ -44,6 +44,7 @@ fn blob_volume(shape: [usize; 3], center: [f64; 3], radius: f64) -> LoadedVolume
         radionuclide_half_life_s: None,
         radiopharmaceutical_start_time: None,
         decay_correction: None,
+        padding: ritk_io::StoredPaddingMask::new(0),
     }
 }
 
@@ -76,7 +77,7 @@ fn clone_volume(volume: &LoadedVolume) -> LoadedVolume {
         origin: volume.origin,
         direction: volume.direction,
         metadata: volume.metadata.clone(),
-        has_acquired_slice_index: false,
+        acquired_planes: crate::AcquiredPlanes::Unqualified,
         source: volume.source.clone(),
         modality: volume.modality,
         patient_name: volume.patient_name.clone(),
@@ -89,6 +90,7 @@ fn clone_volume(volume: &LoadedVolume) -> LoadedVolume {
         radionuclide_half_life_s: volume.radionuclide_half_life_s,
         radiopharmaceutical_start_time: volume.radiopharmaceutical_start_time,
         decay_correction: volume.decay_correction,
+        padding: volume.padding.clone(),
     }
 }
 

@@ -83,6 +83,65 @@ fn strict_selection_removes_identifiers_outside_the_name_and_id_fields() -> Test
 }
 
 #[test]
+fn verified_selection_rejects_a_lone_name_component() -> TestResult {
+    // StudyDescription is kept by the Basic profile. A description carrying
+    // only the given-name component of the source Patient Name must fail
+    // the verified export (#1315): the prohibited set covers the name's
+    // components, not just the full PN string, which almost never recurs
+    // verbatim in free text.
+    let source = tempfile::tempdir()?;
+    let parent = tempfile::tempdir()?;
+    let output = parent.path().join("export");
+    let path = source.path().join("instance.dcm");
+    let mut object = instance("1.2.3.10", "1.2.3.10.1", CT_IMAGE_STORAGE)?;
+    object.put(text(
+        DicomTag::new(0x0008, 0x1030),
+        VR::LO,
+        "John follow-up scan",
+    ));
+    write(&object, &path)?;
+    let opts = AnonymizeOptions {
+        profile: AnonymizationProfile::Basic,
+        ..options()
+    };
+    let result = anonymize_dicom_selection(source.path(), &[path.as_path()], &output, &opts);
+    assert!(
+        result.is_err(),
+        "a lone name component in a kept field must fail verification"
+    );
+    Ok(())
+}
+
+#[test]
+fn verified_selection_rejects_the_source_accession_number() -> TestResult {
+    // The prohibited set also covers the source Accession Number (#1315):
+    // Basic empties the Accession Number element itself, but the value
+    // quoted in a kept free-text field must still fail the gate.
+    let source = tempfile::tempdir()?;
+    let parent = tempfile::tempdir()?;
+    let output = parent.path().join("export");
+    let path = source.path().join("instance.dcm");
+    let mut object = instance("1.2.3.10", "1.2.3.10.1", CT_IMAGE_STORAGE)?;
+    object.put(text(DicomTag::new(0x0008, 0x0050), VR::SH, "ACC778"));
+    object.put(text(
+        DicomTag::new(0x0008, 0x1030),
+        VR::LO,
+        "ACC778 follow-up scan",
+    ));
+    write(&object, &path)?;
+    let opts = AnonymizeOptions {
+        profile: AnonymizationProfile::Basic,
+        ..options()
+    };
+    let result = anonymize_dicom_selection(source.path(), &[path.as_path()], &output, &opts);
+    assert!(
+        result.is_err(),
+        "the source accession number in a kept field must fail verification"
+    );
+    Ok(())
+}
+
+#[test]
 fn selection_removes_both_image_comment_attributes() -> TestResult {
     use tracing_subscriber::fmt::format::FmtSpan;
 

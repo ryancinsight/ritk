@@ -88,12 +88,15 @@ fn one_component_decoder(
         width,
         height,
         bits_per_sample,
-        components: vec![ComponentInfo {}],
+        components: vec![ComponentInfo { id: 1 }],
         near,
         interleave_mode,
         point_transform,
         t1: 0,
         t2: 0,
         t3: 0,
+        maxval: 0,
+        reset: 0,
+        ..JpegLsDecoder::new()
     }
 }

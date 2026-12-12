@@ -255,3 +255,59 @@ fn the_default_model_is_rigid() {
         SeriesTransformModel::Rigid
     );
 }
+
+/// Regression for #1208. The engine's transform is a reference -> volume pull
+/// map (`apply_transform(volume, T) == reference` at the optimum), so the
+/// reported reorientation rotation must be `rotation_of(T)ᵀ`, carrying a
+/// gradient seen in the volume back to the reference direction.
+#[test]
+fn reorientation_rotation_inverts_the_pull_transform_rotation() {
+    use crate::classical::spatial::apply_transform;
+
+    // 90° about z in the [x, y, z] index frame, plus a shift that keeps a 9³
+    // grid in bounds, so nearest-neighbour resampling is exact.
+    let n = 9usize;
+    let linear = [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]];
+    let mut pull = *affine_from_linear(linear).as_array();
+    pull[3] = (n - 1) as f64;
+    let pull = AffineTransform::new(pull);
+    let inverse = {
+        // Inverse of [L | t] is [Lᵀ | −Lᵀt].
+        let t = [(n - 1) as f64, 0.0, 0.0];
+        let lt: [[f64; 3]; 3] = std::array::from_fn(|r| std::array::from_fn(|c| linear[c][r]));
+        let shift: [f64; 3] =
+            std::array::from_fn(|r| -(0..3).map(|c| lt[r][c] * t[c]).sum::<f64>());
+        let mut m = *affine_from_linear(lt).as_array();
+        m[3] = shift[0];
+        m[7] = shift[1];
+        m[11] = shift[2];
+        AffineTransform::new(m)
+    };
+
+    // Asymmetric "L": a fibre along x plus a marker along y.
+    let mut reference = Array3::zeros([n, n, n]);
+    for x in 1..8 {
+        *reference.get_mut([4, 4, x]).expect("in bounds") = 1.0;
+    }
+    for y in 5..8 {
+        *reference.get_mut([4, y, 7]).expect("in bounds") = 2.0;
+    }
+    let moving = apply_transform(&reference, &inverse);
+    assert_eq!(
+        apply_transform(&moving, &pull),
+        reference,
+        "the engine's optimum T maps reference voxels to moving voxels (pull)"
+    );
+
+    // The fibre runs along reference x; in the moving volume it runs along L·x.
+    let fibre_in_moving = [linear[0][0], linear[1][0], linear[2][0]];
+    let rotation = reorientation_rotation(&pull).expect("proper rotation");
+    let reoriented: [f64; 3] =
+        std::array::from_fn(|r| (0..3).map(|c| rotation[r][c] * fibre_in_moving[c]).sum());
+    for (axis, (got, want)) in reoriented.iter().zip([1.0, 0.0, 0.0]).enumerate() {
+        assert!(
+            (got - want).abs() < 1e-12,
+            "axis {axis}: reoriented {reoriented:?} must be the reference fibre"
+        );
+    }
+}

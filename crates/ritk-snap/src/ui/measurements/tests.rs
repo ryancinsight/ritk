@@ -94,3 +94,14 @@ fn test_perpendicular_offset_degenerate() {
 fn test_measurement_layer_is_zero_size() {
     let _layer = MeasurementLayer;
 }
+
+/// A committed ellipse keeps its column radius horizontal (#1254): radii
+/// [row = 5, col = 20] under the identity transform draw 20 wide × 5 tall,
+/// and a 90° rotation swaps them.
+#[test]
+fn screen_ellipse_radii_follow_image_axes() {
+    let identity = screen_ellipse_radii(Vec2::new(0.0, 5.0), Vec2::new(20.0, 0.0));
+    assert_eq!(identity, Vec2::new(20.0, 5.0));
+    let rotated = screen_ellipse_radii(Vec2::new(-5.0, 0.0), Vec2::new(0.0, 20.0));
+    assert_eq!(rotated, Vec2::new(5.0, 20.0));
+}

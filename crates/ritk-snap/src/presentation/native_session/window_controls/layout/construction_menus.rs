@@ -11,6 +11,7 @@ use crate::presentation::native_session::export_profile::{AnonymizationScope, De
 use crate::presentation::PointerButton;
 use crate::tools::kind::ToolKind;
 use anyhow::{anyhow, Result};
+use ritk_io::format::dicom::ImageSortMode;
 
 /// Reassignable pointer buttons in Tools-menu row order with static labels.
 ///
@@ -25,9 +26,20 @@ pub(super) const POINTER_BUTTON_ROWS: [(&str, PointerButton); 4] = [
 
 const FILE_ITEMS: &[(&str, WindowAction)] = &[
     ("Open Study...", WindowAction::OpenStudy),
+    ("Add Study...", WindowAction::AddStudy),
     #[cfg(windows)]
     ("Repair Study Copy...", WindowAction::RepairStudy),
     ("Exit", WindowAction::Exit),
+];
+
+const IMAGE_SORTS: &[(&str, ImageSortMode)] = &[
+    (
+        "Sort images by instance number",
+        ImageSortMode::InstanceNumber,
+    ),
+    ("Sort images by position", ImageSortMode::Position),
+    ("Sort images by time", ImageSortMode::AcquisitionTime),
+    ("Sort images by file name", ImageSortMode::FileName),
 ];
 
 const DISPLAY_CONTROLS: &[(&str, WindowAction)] = &[
@@ -100,7 +112,7 @@ pub(super) fn menu_item_count(
         Menu::Anonymize => ANONYMIZE_ITEMS.len(),
         Menu::View => {
             let base = if workspace_layout.is_grid() { 8 } else { 6 };
-            base + 2 * usize::from(has_enhanced_pet_volumes(app)) + 3
+            base + IMAGE_SORTS.len() + 2 * usize::from(has_enhanced_pet_volumes(app)) + 3
         }
         Menu::Tools => {
             ToolKind::all().len()
@@ -123,6 +135,19 @@ pub(super) fn menu_item_count(
 fn has_enhanced_pet_volumes(app: &SnapApp) -> bool {
     app.enhanced_pet_selection()
         .is_some_and(|selection| selection.volumes().len() > 1)
+}
+
+fn image_sort_or_pet(
+    index: usize,
+    base: usize,
+    app: &SnapApp,
+) -> Result<(&'static str, WindowAction, bool)> {
+    if let Some(offset) = index.checked_sub(base)
+        && let Some(&(label, mode)) = IMAGE_SORTS.get(offset)
+    {
+        return Ok((label, WindowAction::SetImageSort(mode), false));
+    }
+    pet_view_item(index - base - IMAGE_SORTS.len(), app)
 }
 
 fn pet_view_item(index: usize, app: &SnapApp) -> Result<(&'static str, WindowAction, bool)> {
@@ -210,7 +235,7 @@ pub(super) fn menu_item(
                 WindowAction::ToggleWindowLink,
                 false,
             )),
-            _ => pet_view_item(index - 8, app),
+            _ => image_sort_or_pet(index, 8, app),
         },
         Menu::View => match index {
             0 => Ok((
@@ -241,7 +266,7 @@ pub(super) fn menu_item(
                 app.cine.enabled,
             )),
             5 => Ok(("Reset view", WindowAction::ResetView, false)),
-            _ => pet_view_item(index - 6, app),
+            _ => image_sort_or_pet(index, 6, app),
         },
         Menu::Tools => {
             let tool_rows = ToolKind::all().len();

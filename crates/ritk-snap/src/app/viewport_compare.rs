@@ -9,9 +9,7 @@ use super::image_placement::ImagePlacement;
 use super::state::SnapApp;
 use super::viewport_render::{OVERLAY_LABEL_COLOR, OVERLAY_LABEL_FONT_SIZE, OVERLAY_LABEL_INSET};
 use crate::render::fusion::{render_fused_slice, secondary_slice_for_primary, FusedSliceParams};
-use crate::render::WindowLevel;
 use crate::ui::apply_to_image_into;
-use crate::viewer::{DEFAULT_WINDOW_CENTER, DEFAULT_WINDOW_WIDTH};
 
 impl EguiApp {
     /// Render the secondary (compare / fused-overlay) viewport.
@@ -76,36 +74,25 @@ impl EguiApp {
                         return;
                     };
 
-                    let primary_wc =
-                        self.viewer_state
-                            .window_center
-                            .unwrap_or(DEFAULT_WINDOW_CENTER) as f64;
-                    let primary_ww = self
-                        .viewer_state
-                        .window_width
-                        .unwrap_or(DEFAULT_WINDOW_WIDTH)
-                        .max(1.0) as f64;
-                    let secondary_wc =
-                        self.secondary_window_center
-                            .unwrap_or(DEFAULT_WINDOW_CENTER) as f64;
-                    let secondary_ww = self
-                        .secondary_window_width
-                        .unwrap_or(DEFAULT_WINDOW_WIDTH)
-                        .max(1.0) as f64;
+                    let primary_wl = self.viewer_state.window_level();
+                    let secondary_wl = self
+                        .secondary_window
+                        .unwrap_or_else(crate::viewer::default_file_window)
+                        .window_level();
 
                     let color_image = match render_fused_slice(
                         FusedSliceParams {
                             volume: primary,
                             axis: primary_axis,
                             slice: primary_idx,
-                            wl: WindowLevel::new(primary_wc, primary_ww),
+                            wl: primary_wl,
                             colormap: self.colormap,
                         },
                         FusedSliceParams {
                             volume: secondary,
                             axis: secondary_axis,
                             slice: secondary_idx,
-                            wl: WindowLevel::new(secondary_wc, secondary_ww),
+                            wl: secondary_wl,
                             colormap: self.secondary_colormap,
                         },
                         self.compare_fusion_alpha,

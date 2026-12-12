@@ -70,7 +70,7 @@ pub(super) fn submit_mip_async(
     let output_bytes = rows as u64 * cols as u64 * std::mem::size_of::<u32>() as u64;
 
     let center = wl.center as f32;
-    let width = (wl.width as f32).max(1.0);
+    let (width, code) = presentation.gpu_mapping(wl);
 
     let params = RenderParams {
         depth: depth as u32,
@@ -79,7 +79,7 @@ pub(super) fn submit_mip_async(
         _pad0: 0,
         center,
         width,
-        presentation: presentation.gpu_code(),
+        presentation: code,
         _pad2: 0,
     };
 
