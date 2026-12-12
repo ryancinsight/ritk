@@ -58,6 +58,23 @@
 - [patch] Place RT Dose overlays, DICOM RT Structure Set exports and SEG exports in patient space for axial volumes. Query PACS studies by Modalities in Study.
 - [patch] Keep premultiplied volume-rendering colours, scale 16-bit RGB to 8-bit display, apply SUV window presets in stored units, use pixel spacing for live angle previews, and make vertical histogram drags reversible.
 
+## RITK Connectome (workspace-only, unreleased)
+
+### Changed
+
+- [major] `ConnectivityMatrix::measures()` now returns a result. MeanLength
+  matrices remain exportable, but CLI and Python strength reports reject them
+  instead of interpreting longer tracts as stronger connections. Rust callers
+  can use `measures::paths::mean_length_path_measures` for an Aequitas
+  length and reciprocal-length efficiency. Standalone weighted-clustering,
+  Louvain/modularity, unnormalized rich-club, and matrix-index strength helpers
+  are internal; use the checked strength report. The public normalized
+  rich-club API also rejects MeanLength (#1348). The standalone Rust
+  all-pairs, betweenness and local-efficiency routines also return results:
+  unrepresentable physical costs are reported as an error rather than an
+  unreachable path or a diagnostic infinity. The typed whole-graph report
+  retains SI lengths which can be represented in metres but not millimetres.
+
 ## RITK Codecs (unreleased)
 
 ### Added
