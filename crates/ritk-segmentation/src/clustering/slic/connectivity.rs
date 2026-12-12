@@ -1,11 +1,25 @@
 //! Connectivity enforcement for SLIC superpixels.
 //!
-//! Relabels connected components smaller than `min_component_size` into
-//! the nearest large neighbor by intensity distance, using union-find
-//! for connected-component detection and iterative merging.
+//! Merges every face-connected component smaller than `min_component_size`
+//! into the adjacent component whose mean intensity is closest, preferring
+//! adjacent components of at least `min_component_size` voxels.
+//!
+//! Each pass labels the components with union-find, gathers each small
+//! component's neighbours from one sweep over the voxel faces, and lets every
+//! small component pick its target from the sizes and means at the start of
+//! the pass, so the result does not depend on merge order. A pass costs
+//! O(N · α(N)) plus sorting the face pairs that touch a small component
+//! (#1194). Passes repeat until no small component remains, at most
+//! [`MAX_PASSES`] times.
 //!
 //! All neighbor lookups use precomputed C-contiguous strides for pure
 //! arithmetic O(1) neighbor-index computation — no per-voxel Vec allocation.
+
+use crate::labeling::union_find::UnionFind;
+
+/// Upper bound on merge passes. One pass merges every small component; more
+/// passes are needed only when merged groups are still below the size limit.
+pub const MAX_PASSES: usize = 10;
 
 /// Compute C-contiguous (row-major) strides for the given shape.
 ///
@@ -49,9 +63,13 @@ fn neighbor_index(
     }
 }
 
-/// Relabel connected components smaller than `min_size` into the nearest
-/// large neighbor by intensity distance. Iterates until no more small
-/// components remain or the pass limit is reached.
+/// Merge connected components smaller than `min_size` into the adjacent
+/// component with the closest mean intensity, preferring adjacent components
+/// of at least `min_size` voxels, then relabel to consecutive integers.
+///
+/// The merge target is chosen over **all** of a small component's boundary
+/// neighbours, as in skimage's `_enforce_label_connectivity_cython`; earlier
+/// versions stopped at the first boundary voxel in raster order (#1194).
 pub fn enforce_connectivity(
     labels: &mut [u32],
     shape: &[usize],
@@ -70,104 +88,11 @@ pub fn enforce_connectivity(
         return;
     }
 
-    // Precompute C-contiguous strides once — reused across all passes and
-    // both inner loops, eliminating per-voxel decode/encode allocations.
     let strides = compute_strides(shape);
-
     let mut new_label = labels.to_vec();
-    let mut changed = true;
-    let mut pass = 0;
-    let max_passes = 10;
-
-    while changed && pass < max_passes {
-        changed = false;
-        pass += 1;
-
-        // Re-compute connected components with current labels.
-        let mut uf = UnionFind::new(n);
-        for i in 0..n {
-            // Forward adjacency: +1 along each axis (face-connected).
-            for (d, &stride) in strides.iter().enumerate() {
-                if let Some(nbr) = neighbor_index(i, d, 1, shape, stride)
-                    && new_label[i] == new_label[nbr]
-                {
-                    uf.union(i, nbr);
-                }
-            }
-        }
-
-        // Compute component sizes and mean intensities.
-        let mut comp_sizes: std::collections::HashMap<usize, usize> =
-            std::collections::HashMap::with_capacity(n);
-        let mut comp_mean: std::collections::HashMap<usize, f32> =
-            std::collections::HashMap::with_capacity(n);
-
-        for (i, intensity) in intensities.iter().enumerate().take(n) {
-            let root = uf.find(i);
-            let size = comp_sizes.entry(root).or_insert(0);
-            *size += 1;
-            let mean = comp_mean.entry(root).or_insert(*intensity);
-            *mean += (*intensity - *mean) / *size as f32;
-        }
-
-        // Identify small components.
-        let small_roots: Vec<usize> = comp_sizes
-            .iter()
-            .filter(|&(_, &size)| size < min_size)
-            .map(|(&root, _)| root)
-            .collect();
-
-        if small_roots.is_empty() {
+    for _ in 0..MAX_PASSES {
+        if !merge_small_components(&mut new_label, shape, &strides, intensities, min_size) {
             break;
-        }
-
-        for &small_root in &small_roots {
-            let small_label = new_label[small_root];
-            let small_mean = comp_mean.get(&small_root).copied().unwrap_or(0.0);
-
-            let mut best_label = small_label;
-            let mut best_dist = f32::MAX;
-
-            // Find the neighboring label with minimum intensity distance.
-            for i in 0..n {
-                if uf.find(i) != small_root {
-                    continue;
-                }
-
-                // Check all face-adjacent neighbors (±1 per axis).
-                for (d, &stride) in strides.iter().enumerate() {
-                    for &delta in &[-1isize, 1] {
-                        if let Some(nbr) = neighbor_index(i, d, delta, shape, stride) {
-                            let nbr_root = uf.find(nbr);
-                            if nbr_root != small_root {
-                                let nbr_label = new_label[nbr];
-                                if nbr_label != small_label {
-                                    let nbr_mean = comp_mean.get(&nbr_root).copied().unwrap_or(0.0);
-                                    let dist = (small_mean - nbr_mean).abs();
-                                    if dist < best_dist {
-                                        best_dist = dist;
-                                        best_label = nbr_label;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Early exit once any neighbor is found.
-                if best_dist < f32::MAX {
-                    break;
-                }
-            }
-
-            if best_label != small_label {
-                for (i, label) in new_label.iter_mut().enumerate().take(n) {
-                    if uf.find(i) == small_root {
-                        *label = best_label;
-                    }
-                }
-                changed = true;
-            }
         }
     }
 
@@ -184,42 +109,157 @@ pub fn enforce_connectivity(
     }
 }
 
-// ── Union-Find ────────────────────────────────────────────────────────────────
-
-struct UnionFind {
-    parent: Vec<usize>,
-    rank: Vec<usize>,
+/// Size, intensity sum and label of one connected component.
+struct Component {
+    size: usize,
+    sum: f64,
+    label: u32,
 }
 
-impl UnionFind {
-    fn new(n: usize) -> Self {
-        Self {
-            parent: (0..n).collect(),
-            rank: vec![0; n],
-        }
+impl Component {
+    fn mean(&self) -> f64 {
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "component sizes stay far below 2^53"
+        )]
+        let size = self.size as f64;
+        self.sum / size
     }
+}
 
-    fn find(&mut self, mut x: usize) -> usize {
-        while self.parent[x] != x {
-            self.parent[x] = self.parent[self.parent[x]];
-            x = self.parent[x];
-        }
-        x
+/// Component-level union-find root, with path halving.
+fn root(parent: &mut [usize], mut c: usize) -> usize {
+    while parent[c] != c {
+        parent[c] = parent[parent[c]];
+        c = parent[c];
     }
+    c
+}
 
-    fn union(&mut self, a: usize, b: usize) {
-        let ra = self.find(a);
-        let rb = self.find(b);
-        if ra == rb {
-            return;
-        }
-        match self.rank[ra].cmp(&self.rank[rb]) {
-            std::cmp::Ordering::Less => self.parent[ra] = rb,
-            std::cmp::Ordering::Greater => self.parent[rb] = ra,
-            std::cmp::Ordering::Equal => {
-                self.parent[rb] = ra;
-                self.rank[ra] += 1;
+/// Order merge candidates: adjacent components of at least `min_size` first,
+/// then by intensity distance, then by component id (raster order).
+fn merge_key_cmp(a: (bool, f64, usize), b: (bool, f64, usize)) -> std::cmp::Ordering {
+    a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2))
+}
+
+/// One merge pass. Returns `true` when any component was merged.
+fn merge_small_components(
+    labels: &mut [u32],
+    shape: &[usize],
+    strides: &[usize],
+    intensities: &[f32],
+    min_size: usize,
+) -> bool {
+    let n = labels.len();
+
+    // Face-connected components of equal labels.
+    let mut uf = UnionFind::new(n);
+    for i in 0..n {
+        for (d, &stride) in strides.iter().enumerate() {
+            if let Some(nbr) = neighbor_index(i, d, 1, shape, stride)
+                && labels[i] == labels[nbr]
+            {
+                uf.union(i, nbr);
             }
         }
     }
+
+    // Compact component ids in raster order of each component's first voxel.
+    let mut comp_of = vec![usize::MAX; n];
+    let mut comps: Vec<Component> = Vec::new();
+    for i in 0..n {
+        let r = uf.find(i);
+        if comp_of[r] == usize::MAX {
+            comp_of[r] = comps.len();
+            comps.push(Component {
+                size: 0,
+                sum: 0.0,
+                label: labels[i],
+            });
+        }
+        let c = comp_of[r];
+        comps[c].size += 1;
+        comps[c].sum += f64::from(intensities[i]);
+        if r != i {
+            comp_of[i] = c;
+        }
+    }
+    drop(uf);
+
+    // Boundary pairs (small component, adjacent component), one face sweep.
+    let mut edges: Vec<(usize, usize)> = Vec::new();
+    for i in 0..n {
+        let a = comp_of[i];
+        for (d, &stride) in strides.iter().enumerate() {
+            if let Some(nbr) = neighbor_index(i, d, 1, shape, stride) {
+                let b = comp_of[nbr];
+                if a != b {
+                    if comps[a].size < min_size {
+                        edges.push((a, b));
+                    }
+                    if comps[b].size < min_size {
+                        edges.push((b, a));
+                    }
+                }
+            }
+        }
+    }
+    if edges.is_empty() {
+        return false;
+    }
+    edges.sort_unstable();
+    edges.dedup();
+
+    // Each small component picks one target from the pass-start sizes and
+    // means, so the choice does not depend on the order of the merges (a
+    // running size would let one merged group absorb a whole run of small
+    // neighbours). Every small component links once and components of at
+    // least `min_size` link nowhere, so each merged set holds at most one of
+    // them, and that one keeps its label.
+    let mut parent: Vec<usize> = (0..comps.len()).collect();
+    let mut changed = false;
+    for group in edges.chunk_by(|x, y| x.0 == y.0) {
+        let a = group[0].0;
+        let mean_a = comps[a].mean();
+        let best = group
+            .iter()
+            .map(|&(_, b)| {
+                (
+                    comps[b].size < min_size,
+                    (mean_a - comps[b].mean()).abs(),
+                    b,
+                )
+            })
+            .min_by(|x, y| merge_key_cmp(*x, *y));
+        if let Some((_, _, b)) = best {
+            let (ra, rb) = (root(&mut parent, a), root(&mut parent, b));
+            if ra != rb {
+                parent[ra] = rb;
+                changed = true;
+            }
+        }
+    }
+    if !changed {
+        return false;
+    }
+
+    // Label each merged set with its keeper: the component of at least
+    // `min_size`, else the largest small one, else the first in raster order.
+    let mut keeper: Vec<usize> = (0..comps.len()).collect();
+    for c in 0..comps.len() {
+        let r = root(&mut parent, c);
+        let k = keeper[r];
+        if (comps[c].size, std::cmp::Reverse(c)) > (comps[k].size, std::cmp::Reverse(k)) {
+            keeper[r] = c;
+        }
+    }
+    for (i, label) in labels.iter_mut().enumerate() {
+        let r = root(&mut parent, comp_of[i]);
+        *label = comps[keeper[r]].label;
+    }
+    changed
 }
+
+#[cfg(test)]
+#[path = "tests_connectivity.rs"]
+mod tests;
