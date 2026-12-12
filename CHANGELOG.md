@@ -31,6 +31,7 @@
 - [patch] Until the window is adjusted, scrolling acquired slices follows the file window of the slice on screen. A drag or preset holds that window until Default file window (key 0) (#1372).
 
 - [patch] Reject NIfTI masks on a different patient grid before replacing the segmentation or undo history (#1236).
+- [patch] Place SEG frames on the matching image planes, keep omitted planes empty and reject ambiguous geometry (#1236).
 - [patch] Keep all four anatomical edge labels on rotated single-row or single-column views.
 
 - [patch] Orient positioned DICOM reading panes consistently and apply manual rotation and flips to that display. The comparison cursor follows the selected patient plane in both panes.

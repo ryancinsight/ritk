@@ -1,9 +1,10 @@
 //! Admit native label files against the loaded lattice before replacing edits.
 //!
-//! The dialogs select paths. Imports validate the exact decoded object
+//! The dialogs select paths. Both imports validate the exact decoded object
 //! used for painting. Failure changes only the status text, so a rejected
 //! load preserves labels, undo/redo, the active label and the current study.
 
+mod dicom;
 mod grid;
 mod nifti;
 
@@ -15,6 +16,10 @@ use std::path::Path;
 impl SnapApp {
     pub(crate) fn load_segmentation_nifti_file(&mut self, path: &Path) {
         self.import_labels(path, "segmentation", nifti::read);
+    }
+
+    pub(crate) fn load_segmentation_dicom_seg_file(&mut self, path: &Path) {
+        self.import_labels(path, "DICOM-SEG", dicom::read);
     }
 
     fn import_labels(

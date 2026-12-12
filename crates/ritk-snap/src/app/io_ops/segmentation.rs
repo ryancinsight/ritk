@@ -122,44 +122,7 @@ impl SnapApp {
 
     /// Load a label map from a DICOM-SEG file and replace the current segmentation.
     ///
-    /// The reconstructed shape must match the currently loaded volume.
-    pub fn load_segmentation_dicom_seg_file(&mut self, path: &std::path::Path) {
-        let Some(vol) = self.loaded.as_ref() else {
-            self.status_message = "Load DICOM-SEG: no volume loaded.".to_owned();
-            return;
-        };
-        let expected_shape = vol.shape;
-
-        match ritk_io::read_dicom_seg(path) {
-            Ok(seg) => match ritk_io::dicom_seg_to_label_map(&seg) {
-                Ok(map) => {
-                    if map.shape.0 != expected_shape {
-                        self.status_message = format!(
-                            "DICOM-SEG shape {:?} does not match volume {:?}",
-                            map.shape, expected_shape
-                        );
-                        error!("{}", self.status_message);
-                        return;
-                    }
-                    self.label_editor = Some(crate::label::LabelEditor::from_label_map(map));
-                    self.status_message = format!("Loaded DICOM-SEG from {}", path.display());
-                    info!("{}", self.status_message);
-                }
-                Err(e) => {
-                    self.status_message = format!("DICOM-SEG decode failed: {e:#}");
-                    error!("{}", self.status_message);
-                }
-            },
-            Err(e) => {
-                self.status_message = format!("DICOM-SEG load failed: {e:#}");
-                error!("{}", self.status_message);
-            }
-        }
-    }
-
-    /// Load a label map from a DICOM-SEG file and replace the current segmentation.
-    ///
-    /// The reconstructed shape must match the currently loaded volume.
+    /// Each frame must identify a plane on the loaded patient grid.
     pub fn load_segmentation_dicom_seg_dialog(&mut self) {
         let Some(path) = FileDialog::new()
             .add_filter("DICOM SEG", &["dcm", "dicom"][..])
