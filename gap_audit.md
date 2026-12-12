@@ -20,13 +20,13 @@ Prefer authored intervals or useful CT presets with compatible units. Otherwise 
 
 On macOS, `cargo nextest run --locked -p ritk-snap --lib` passed 697 tests by default and 1,119 with Metal and `--features eframe-shell`. Each skipped three external datasets. Seven new tests cover sorted ranks either side of 200 and 400, 1,025 samples, rendered files, padding, signed and extreme data, constants and CT presets. Strict feature Clippy passed. Default tests and WASM checks retain existing warnings. Installed-host gestures remain unverified.
 
+## Classic RGB display range [patch]
+
+On `f1abb0742` the second instance still decoded as 12-bit when its `BitsStored` disappeared after inspection. The Part 10 file and cached-byte decoders now require the scalar precision from each instance. [#1390](https://github.com/ryancinsight/ritk/pull/1390) retains the series depth check and the exact stored codes. This check does not qualify the separate PNG reader.
+
 ## AsterSlice 0.4.0 display windows [patch]
 
-On main `1e51baeb3`, the #1424 PET preset at 0.3/0.6 mapped all four
-test pixels to white. The new assertions also exposed the #1233 drag and
-histogram floors and a Metal MIP mapping error. File admission retains the
-[PS3.3 C.11.2](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.11.2.html)
-width constraints. The same resolved mapping supplies CPU and GPU.
+On main `1e51baeb3`, the #1424 PET preset at 0.3/0.6 mapped all four test pixels to white. The new assertions also exposed the #1233 drag and histogram floors and a Metal MIP mapping error. File admission retains the [PS3.3 C.11.2](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.11.2.html) width constraints. The same resolved mapping supplies CPU and GPU.
 A subunit default display interval uses the existing exact shader path. In [#1308](https://github.com/ryancinsight/ritk/issues/1308), scrolling the packaged viewer on `caf424f0d` retained 1200/2400 instead of 600/1200. With [#1385](https://github.com/ryancinsight/ritk/pull/1385) on `ed78946c0`, Chrome follows the selected plane, pins 600/1300 across a scroll and resumes following after key `0`. At calibrated signal 300 the six gray samples are 32, 64, 69, 69, 32 and 128.
 
 On macOS arm64, `cargo nextest run --locked -p ritk-snap --lib` passed 690 tests. With `WGPU_BACKEND=metal` and `--features eframe-shell -j 4` it passed 1,112, including MIP and VR readbacks. Both runs exclude three external-data tests. Strict Clippy passed for the feature-enabled library and tests. The default build has existing unused-code diagnostics. The wasm32 library check passed with an unused helper warning. Installed Windows and PET preset interactions remain open.
