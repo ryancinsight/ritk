@@ -4,6 +4,7 @@
 //! of image values at continuous coordinates.
 
 use super::BoundsPolicy;
+use crate::interpolation::shared::zero_extent_output;
 use coeus_core::{Backend, CpuAddressableStorage};
 use coeus_tensor::Tensor;
 use ritk_core::interpolation::Interpolator;
@@ -64,6 +65,10 @@ pub(crate) fn cubic_bspline(x: f32) -> f32 {
 /// [`crate::NearestNeighborInterpolator`] and the fused out-of-bounds mask, and
 /// ITK's `IsInsideBuffer`. In-bounds queries still mirror their support taps,
 /// so they match `Extend` mode exactly.
+///
+/// An image with a zero extent on any axis returns `0.0` for every query in
+/// both modes (see [`BoundsPolicy`]); the coefficient buffer is read with
+/// checked indexing only.
 #[derive(Debug, Clone, Copy)]
 pub struct BSplineInterpolator {
     /// Boundary handling policy. Default: `Extend`.
@@ -115,6 +120,9 @@ where
         let n_points = idx_shape[0];
         let idx_rank = idx_shape[1];
         assert_eq!(idx_rank, rank, "indices rank must match data rank");
+        if let Some(background) = zero_extent_output(&shape, n_points) {
+            return background;
+        }
 
         let data_contig = data
             .to_contiguous()

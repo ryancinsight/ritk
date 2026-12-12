@@ -34,6 +34,7 @@
 //! - Lanczos, C. (1956). *Applied Analysis*. Prentice-Hall.
 //! - Turkowski, K. (1990). Filters for common resampling tasks. *Graphics Gems I*, 147-165.
 
+use crate::interpolation::shared::zero_extent_output;
 use coeus_core::{Backend, CpuAddressableStorage};
 use coeus_tensor::Tensor;
 use ritk_core::interpolation::Interpolator;
@@ -157,7 +158,8 @@ pub(crate) fn compute_lanczos_weights<const A: usize>(
     let mut taps = [(0, 0.0f32); 2 * MAX_LANCZOS_WINDOW];
 
     for (i, k) in (-(A as i64 - 1)..=(A as i64)).enumerate() {
-        let idx = (center + k).clamp(0, max_idx);
+        // Saturating: `as i64` saturates for |coord| >= 2^63 or ±inf (#1463).
+        let idx = center.saturating_add(k).clamp(0, max_idx);
         let x = k as f32 - frac;
         taps[i] = (idx, lanczos_kernel::<A>(x));
     }
@@ -241,6 +243,9 @@ where
         let n_points = idx_shape[0];
         let idx_rank = idx_shape[1];
         assert_eq!(idx_rank, rank, "indices rank must match data rank");
+        if let Some(background) = zero_extent_output(&shape, n_points) {
+            return background;
+        }
 
         let data_contig = data
             .to_contiguous()

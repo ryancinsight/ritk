@@ -385,6 +385,8 @@
 
 ### Fixed
 
+- [patch] `ritk-interpolation`: interpolating an image with a zero extent on any axis returns `0.0` for every query in both bounds policies (ITK's `ResampleImageFilter` default pixel value). The B-spline kernel no longer reads out of bounds in `Extend` mode; it uses checked indexing and the crate now forbids `unsafe` code. Huge or infinite coordinates no longer overflow the B-spline, linear or Lanczos tap arithmetic (#1463).
+
 - [patch] Qualify the packaged workstation using native Safari’s macOS Open panel and hosted Chromium WebGPU. Four consecutive MRI loads in one page verify the three displayed planes and WebAssembly capacity. All three browser engines check real rejected file batches and listener cleanup.
 
 - [patch] Refresh the native chooser and dataset progress dependencies and update the yanked async-executor lock. The all-feature audit removes four maintenance findings.

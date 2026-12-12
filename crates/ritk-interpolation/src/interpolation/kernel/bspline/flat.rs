@@ -18,8 +18,17 @@ use crate::interpolation::shared::{in_zero_pad_window, OutOfBoundsMode};
 
 /// Whole-sample mirror reflection of index `i` into `[0, n)` (period `2n − 2`).
 /// A degenerate axis (`n == 1`) always maps to `0`.
+///
+/// Callers pass `n >= 1`: `BSplineInterpolator::interpolate` answers a
+/// zero-extent volume before sampling (#1463). The kernels index the
+/// coefficient buffer with checked indexing, so a violated precondition is a
+/// panic, never an out-of-bounds read.
 #[inline]
 fn mirror(i: isize, n: isize) -> usize {
+    debug_assert!(n >= 1, "mirror needs a non-empty axis, got n = {n}");
+    if (0..n).contains(&i) {
+        return i as usize; // interior tap: no reflection, no division
+    }
     if n <= 1 {
         return 0;
     }
@@ -34,6 +43,29 @@ fn mirror(i: isize, n: isize) -> usize {
     m as usize
 }
 
+/// The four support taps of one axis: buffer offsets (mirrored index × axis
+/// stride) and cubic B-spline weights.
+///
+/// Computed once per axis and point, so the separable reconstruction loops
+/// below only multiply and add (`4 + 4 + 4` mirror evaluations per 3-D point
+/// instead of `4 + 16 + 64`). The first tap is `floor(c) − 1`; saturating
+/// arithmetic keeps `c = ±inf` or `|c| ≥ 2^63` (whose `as isize` cast
+/// saturates) from overflowing, and the mirror still maps every tap into
+/// `[0, n)` (#1463).
+#[inline(always)]
+fn axis_taps(c: f32, n: usize, stride: usize) -> ([usize; 4], [f32; 4]) {
+    let n = n as isize;
+    let first = (c.floor() as isize).saturating_sub(1);
+    let mut offsets = [0usize; 4];
+    let mut weights = [0.0f32; 4];
+    for (k, (offset, weight)) in offsets.iter_mut().zip(weights.iter_mut()).enumerate() {
+        let tap = first.saturating_add(k as isize);
+        *offset = mirror(tap, n) * stride;
+        *weight = cubic_bspline(c - tap as f32);
+    }
+    (offsets, weights)
+}
+
 /// 3-D B-spline interpolation for a single point — flat coefficient buffer.
 ///
 /// `coeff_slice` is the pre-filtered coefficient buffer, row-major `[d0, d1, d2]`.
@@ -46,6 +78,9 @@ fn mirror(i: isize, n: isize) -> usize {
 /// footprint `[-0.5, n - 0.5)` on any axis (see
 /// [`crate::interpolation::shared::in_zero_pad_window`]); in-bounds queries
 /// reconstruct exactly as in `Extend` mode.
+///
+/// Every axis of `dims` must be non-empty and `coeff_slice.len()` must equal
+/// `product(dims)`; the buffer is read with checked indexing.
 #[inline]
 pub(super) fn interpolate_point_3d_flat(
     coeff_slice: &[f32],
@@ -57,10 +92,6 @@ pub(super) fn interpolate_point_3d_flat(
     let y = coords[1]; // d1
     let z = coords[2]; // slowest axis, d0
 
-    let d0 = dims[0] as isize;
-    let d1 = dims[1] as isize;
-    let d2 = dims[2] as isize;
-
     if mode == OutOfBoundsMode::ZeroPad
         && !(in_zero_pad_window(x, dims[2])
             && in_zero_pad_window(y, dims[1])
@@ -69,37 +100,16 @@ pub(super) fn interpolate_point_3d_flat(
         return 0.0;
     }
 
-    let stride0 = (d1 * d2) as usize; // z axis (d0)
-    let stride1 = d2 as usize; // y axis (d1)
-
-    // Upper-left corner of the 4×4×4 support (B-spline needs floor − 1).
-    let x0 = x.floor() as isize - 1;
-    let y0 = y.floor() as isize - 1;
-    let z0 = z.floor() as isize - 1;
+    let (z_offsets, z_weights) = axis_taps(z, dims[0], dims[1] * dims[2]);
+    let (y_offsets, y_weights) = axis_taps(y, dims[1], dims[2]);
+    let (x_offsets, x_weights) = axis_taps(x, dims[2], 1);
 
     let mut result = 0.0f32;
-    for dz in 0..4isize {
-        let zt = z0 + dz;
-        let zi = mirror(zt, d0);
-        let wz = cubic_bspline(z - zt as f32);
-        let bz = zi * stride0;
-        for dy in 0..4isize {
-            let yt = y0 + dy;
-            let yi = mirror(yt, d1);
-            let wy = cubic_bspline(y - yt as f32);
-            let byz = bz + yi * stride1;
-            for dx in 0..4isize {
-                let xt = x0 + dx;
-                let xi = mirror(xt, d2);
-                let wx = cubic_bspline(x - xt as f32);
-                // SAFETY: mirror() returns an index in [0, d_k), so byz + xi < len.
-                debug_assert!(
-                    byz + xi < coeff_slice.len(),
-                    "Index {} out of bounds for len {}",
-                    byz + xi,
-                    coeff_slice.len()
-                );
-                result += unsafe { *coeff_slice.get_unchecked(byz + xi) } * wx * wy * wz;
+    for (&bz, &wz) in z_offsets.iter().zip(&z_weights) {
+        for (&by, &wy) in y_offsets.iter().zip(&y_weights) {
+            let byz = bz + by;
+            for (&xi, &wx) in x_offsets.iter().zip(&x_weights) {
+                result += coeff_slice[byz + xi] * wx * wy * wz;
             }
         }
     }
@@ -109,6 +119,7 @@ pub(super) fn interpolate_point_3d_flat(
 /// 2-D B-spline interpolation for a single point — flat coefficient buffer.
 ///
 /// `coeff_slice` is row-major `[d0, d1]`; `coords = [x, y]` index axes `d1`, `d0`.
+/// Same preconditions as the 3-D variant.
 #[inline]
 pub(super) fn interpolate_point_2d_flat(
     coeff_slice: &[f32],
@@ -119,38 +130,19 @@ pub(super) fn interpolate_point_2d_flat(
     let x = coords[0]; // fastest axis, d1
     let y = coords[1]; // slowest axis, d0
 
-    let d0 = dims[0] as isize;
-    let d1 = dims[1] as isize;
-
     if mode == OutOfBoundsMode::ZeroPad
         && !(in_zero_pad_window(x, dims[1]) && in_zero_pad_window(y, dims[0]))
     {
         return 0.0;
     }
 
-    let stride0 = d1 as usize; // y axis (d0)
-
-    let x0 = x.floor() as isize - 1;
-    let y0 = y.floor() as isize - 1;
+    let (y_offsets, y_weights) = axis_taps(y, dims[0], dims[1]);
+    let (x_offsets, x_weights) = axis_taps(x, dims[1], 1);
 
     let mut result = 0.0f32;
-    for dy in 0..4isize {
-        let yt = y0 + dy;
-        let yi = mirror(yt, d0);
-        let wy = cubic_bspline(y - yt as f32);
-        let by = yi * stride0;
-        for dx in 0..4isize {
-            let xt = x0 + dx;
-            let xi = mirror(xt, d1);
-            let wx = cubic_bspline(x - xt as f32);
-            // SAFETY: see the 3-D variant.
-            debug_assert!(
-                by + xi < coeff_slice.len(),
-                "Index {} out of bounds for len {}",
-                by + xi,
-                coeff_slice.len()
-            );
-            result += unsafe { *coeff_slice.get_unchecked(by + xi) } * wx * wy;
+    for (&by, &wy) in y_offsets.iter().zip(&y_weights) {
+        for (&xi, &wx) in x_offsets.iter().zip(&x_weights) {
+            result += coeff_slice[by + xi] * wx * wy;
         }
     }
     result
