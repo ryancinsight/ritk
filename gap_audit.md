@@ -204,6 +204,12 @@ three isolated peaks from [0, 10] to [100, 110] selects every voxel. Three
 disjoint single-label inputs return [1, 3, 4]. Both modules promise parity,
 so corrections need a separate compatibility decision.
 
+## Label strokes [patch]
+
+At `42ab1a2db` one dab changed the backing allocation of a 256³ map. Undoing label creation selected a missing ID. The shared editor now retains one live volume and reversible edits in the existing undo stack. Each stroke records the previous and new ID at each changed coordinate. Reverse order inverts the assignment sequence. With a fixed brush ID, overlapping dabs skip already painted cells. Retained history scales with changes, has no depth cap, and keeps redo until a real edit. External snapshots can still incur copy-on-write.
+
+The [editor regression](crates/ritk-snap/src/label/tests.rs) checks the same allocation through 1,000 independent dabs, undo and redo. A 256³ buffer occupies 64 MiB. On macOS arm64 the isolated test process peaked at 79,396,864 resident bytes under `/usr/bin/time -l`, below the [128 MiB target](https://github.com/ryancinsight/ritk/issues/1481). The remapped pointer test checks release, focus loss and cancellation. They preserve applied dabs and end the stroke. Installed controls remain on the native segmentation board.
+
 ## SLIC convergence [patch]
 
 At `fc5f2c7c0` the first boundary hid the closest neighbour. In the [earlier connectivity patch](https://github.com/ryancinsight/ritk/pull/1489/commits/b7a916f99b730f700e04b9f49bd959b83be83a23) ten passes still left two 1,024-voxel regions below a 1,025-voxel minimum. Each pass now at least doubles the smallest unresolved region. A single region retains its membership and takes consecutive label zero, including when its input label is seven. The [public regressions](crates/ritk-segmentation/tests/slic_connectivity.rs) cover both sides of this boundary and repeat application. One candidate per component replaces sorting directed boundary pairs. A locked nextest run of ritk-segmentation on macOS arm64 passed all 499 tests without skips. The merge choices agree with that earlier patch on 10,000 deterministic fixtures of at most 240 voxels.

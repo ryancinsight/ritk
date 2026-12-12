@@ -487,6 +487,7 @@ impl NativeViewerSession {
                 app.zoom = 1.0;
                 app.pan_offset = ViewportOffset::new(0.0, 0.0);
                 app.tool_state = ToolState::Idle;
+                app.finish_label_stroke();
                 app.pointer.abandon();
                 Ok(true)
             }

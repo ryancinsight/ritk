@@ -32,6 +32,7 @@ impl SnapApp {
                 ))
         {
             self.tool_state = ToolState::Idle;
+            self.finish_label_stroke();
             self.pointer.abandon();
             return ViewerActionDisposition::Continue { repaint: true };
         }
