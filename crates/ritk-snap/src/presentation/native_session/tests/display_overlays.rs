@@ -264,3 +264,51 @@ fn colorbar_labels_clear_orientation_and_scale_ruler_lanes() {
         }
     }
 }
+
+#[test]
+fn histogram_scale_native_endpoint_labels_and_line() -> anyhow::Result<()> {
+    use super::super::layout::overlay_display::append_histogram_overlay;
+    let _trace = crate::tests::trace();
+    let (mut host, _root) = tracing::info_span!("arrange").in_scope(session);
+    host.refresh_frame()?;
+    let viewport = &host.viewports[0];
+    let panel = viewport.panel_rect()?;
+    for (lo, hi) in [
+        (0.0, 0.003),
+        (0.0, 1e-9),
+        (0.0, 2.4),
+        (1.0, 1.0_f32.next_up()),
+        (-1e-9, 0.0),
+    ] {
+        let data = crate::render::histogram::compute_histogram(&[lo, hi], lo, hi, 2);
+        let mut overlay = OverlayCommands::with_capacity(7)?;
+        tracing::info_span!("act", lo, hi).in_scope(|| {
+            append_histogram_overlay(&mut overlay, viewport, &data, (hi + lo) / 2.0, hi - lo)
+        })?;
+        let _check = tracing::info_span!("assert", lo, hi).entered();
+        let list = overlay.into_display_list();
+        let labels: Vec<_> = list
+            .commands()
+            .iter()
+            .filter_map(|command| {
+                if let DisplayCommand::DrawText { text, .. } = command {
+                    Some(text.parse::<f32>())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(labels, [Ok(lo), Ok(hi)]);
+        if lo == 0.0 {
+            // Equal insets on both sides put the centre at the panel midpoint.
+            let expected = screen_coordinate(
+                f64::from(panel.x) + f64::from(panel.width) / 2.0,
+                "midpoint",
+            )?;
+            assert!(list.commands().iter().any(|command| matches!(command,
+                DisplayCommand::DrawLine { start, end, .. } if start.0 == expected && end.0 == expected
+            )));
+        }
+    }
+    Ok(())
+}

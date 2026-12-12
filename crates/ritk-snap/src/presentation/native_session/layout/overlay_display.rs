@@ -18,7 +18,9 @@ use super::geometry::NativeViewport;
 use super::overlay::{OVERLAY_BAR_HEIGHT, OVERLAY_MARGIN};
 use super::text::{text_command, text_style, PANEL_DETAIL_SIZE};
 use super::OverlayCommands;
-use crate::render::histogram::{bar_height_log, histogram_peak_count, wl_to_x, Histogram};
+use crate::render::histogram::{
+    bar_height_log, endpoint_label, histogram_peak_count, wl_to_x, Histogram,
+};
 use crate::render::NamedColorMap;
 
 /// Height of the histogram strip docked at the active pane bottom.
@@ -297,14 +299,18 @@ pub(crate) fn append_histogram_overlay(
     });
     let style = text_style(LABEL_COLOR, PANEL_DETAIL_SIZE)?;
     overlay.push(text_command(
-        intensity_label(histogram.min()),
+        endpoint_label(histogram.min()),
         canvas_left,
         strip_y + HISTOGRAM_STRIP_HEIGHT - 16,
         style,
     ));
+    let maximum = endpoint_label(histogram.max());
+    let bounds = style
+        .extent(0, 0, &maximum)
+        .ok_or_else(|| anyhow!("missing histogram label extent"))?;
     overlay.push(text_command(
-        intensity_label(histogram.max()),
-        canvas_right - 60,
+        maximum,
+        canvas_right - bounds.width - bounds.x,
         strip_y + HISTOGRAM_STRIP_HEIGHT - 16,
         style,
     ));
