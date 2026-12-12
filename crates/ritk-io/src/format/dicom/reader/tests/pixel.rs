@@ -204,9 +204,10 @@ fn test_read_slice_pixels_signed_short_roundtrip() {
         ..DicomSliceMetadata::default()
     };
 
-    let result = read_slice_pixels(&slice_meta, &ritk_dicom::ParseBudget::DEFAULT)
-        .expect("read_slice_pixels must succeed")
-        .pixels;
+    let mut result = [f32::NAN; 3];
+    let padding = read_slice_pixels(&slice_meta, &ritk_dicom::ParseBudget::DEFAULT, &mut result)
+        .expect("read_slice_pixels must succeed");
+    assert!(padding.is_empty());
     assert_eq!(result.len(), 3, "pixel count must be 3");
     assert_eq!(result[0], -1000.0f32, "pixel[0] must be -1000.0");
     assert_eq!(result[1], 0.0f32, "pixel[1] must be 0.0");
@@ -290,7 +291,8 @@ fn test_read_slice_pixels_rejects_rgb_scalar_volume() {
         ..DicomSliceMetadata::default()
     };
 
-    let err = read_slice_pixels(&slice_meta, &ritk_dicom::ParseBudget::DEFAULT).unwrap_err();
+    let err =
+        read_slice_pixels(&slice_meta, &ritk_dicom::ParseBudget::DEFAULT, &mut [0.0]).unwrap_err();
     let msg = err.to_string();
     assert!(
         msg.contains("SamplesPerPixel=3") && msg.contains("scalar volume loader"),

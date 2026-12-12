@@ -4,10 +4,7 @@
 //! the transformed frame into caller-owned storage in one pass instead of
 //! materialising an intermediate per step.
 
-#[cfg(any(windows, target_arch = "wasm32", test))]
 use super::{RotationSteps, ViewTransform};
-
-#[cfg(any(windows, target_arch = "wasm32", test))]
 use anyhow::{anyhow, bail, Result};
 
 /// Apply a view transform into caller-owned RGBA storage.
@@ -15,7 +12,6 @@ use anyhow::{anyhow, bail, Result};
 /// The input and output buffers are separate so a presentation frame can swap
 /// them after the transform. The output capacity is retained across calls;
 /// identity leaves it untouched and returns the source dimensions.
-#[cfg(any(windows, target_arch = "wasm32", test))]
 pub(crate) fn apply_to_rgba_into(
     size: [usize; 2],
     rgba: &[u8],
@@ -73,7 +69,6 @@ pub(crate) fn apply_to_rgba_into(
     Ok(output_size)
 }
 
-#[cfg(any(windows, target_arch = "wasm32", test))]
 fn validate_rgba_storage(size: [usize; 2], length: usize) -> Result<()> {
     let [width, height] = size;
     if width == 0 || height == 0 {

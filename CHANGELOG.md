@@ -46,6 +46,10 @@
 
 ### Fixed
 
+- [patch] Generate the Safari test project with verified XcodeGen 2.49.0 on Intel and Apple Silicon. Keep the 15-minute study gate and the full display comparison.
+- [patch] Reconstruct native integer MRI slices directly into the volume in ritk-io 0.10.0. The 94-slice browser replay preserves three-plane samples and stabilizes after the second load (#1414).
+- [patch] Exercise segmentation import and rejected-grid undo history after the first brush stroke in both lazy and preallocated editor sessions.
+- [patch] Enable standalone AsterSlice session capture on macOS and Linux. Verify selection by echo with classic MR instances and reject coincident planes within one echo (#1414).
 - [patch] Verify per-image window following, manual pinning and restoration with key `0` in the packaged viewer (#1308).
 - [patch] Verify fractional MR windows and drag sensitivity in the packaged browser workstation (#1233).
 
@@ -59,6 +63,7 @@
 
 - [patch] Reject NIfTI masks on a different patient grid before replacing the segmentation or undo history (#1236).
 - [patch] Place SEG frames on the matching image planes, keep omitted planes empty and reject ambiguous geometry (#1236).
+- [patch] Resume cine playback at its selected rate after a long stall ([#1483](https://github.com/ryancinsight/ritk/issues/1483)). At most one 64-frame jump occurs. Shorter pauses keep their fractional frame phase.
 - [patch] Keep all four anatomical edge labels on rotated single-row or single-column views.
 
 - [patch] Orient positioned DICOM reading panes consistently and apply manual rotation and flips to that display. The comparison cursor follows the selected patient plane in both panes.
@@ -71,6 +76,12 @@
 - [patch] Read RGB pointer intensity, ROI rectangle and ellipse statistics, and DVH contour masks at the addressed voxel centres. Report exact ROI dose means for large regions.
 - [patch] Place RT Dose overlays, DICOM RT Structure Set exports and SEG exports in patient space for axial volumes. Query PACS studies by Modalities in Study.
 - [patch] Keep premultiplied volume-rendering colours, scale 16-bit RGB to 8-bit display, apply SUV window presets in stored units, use pixel spacing for live angle previews, and make vertical histogram drags reversible.
+
+## ritk-segmentation 0.6.1 (unreleased)
+
+### Fixed
+
+- [patch] [#1478](https://github.com/ryancinsight/ritk/issues/1478) Marker-controlled watershed now assigns both signs of zero the same flood priority. A negative zero in a valley could move the dividing line off the ridge. Positive subnormals retain their distinct priority.
 
 ## RITK Connectome (workspace-only, unreleased)
 
@@ -91,6 +102,10 @@
 
 ## ritk-dicom 0.7.0 (unreleased)
 
+### Added
+
+- [minor] `NativeBackend::decode_frame_into` writes native integer data into an exact caller-owned plane with the same stored-field extraction, padding and calibration as the owned frame API.
+
 ### Breaking
 
 [ADR 0072](docs/adr/0072-dicom-frame-migration.md) records the source migration from 0.6.0.
@@ -98,9 +113,11 @@
 - [major] When constructing `DecodeFrameRequest`, set `stored_padding` from the declared stored integer range. Use `None` when absent. When constructing `DecodedFrame`, return the corresponding `padding` mask. Callers destructuring a frame must retain the mask alongside `pixels` for measurements and display.
 - [major] Extend exhaustive `TransferSyntaxKind` matches for `EncapsulatedUncompressed`, `DeflatedImageFrame`, `HtJ2kLossless`, `HtJ2kLosslessRpcl` and `HtJ2k`. Route by declared syntax and decoder support. Reject unsupported inputs explicitly.
 
-## RITK Codecs (unreleased)
+## ritk-codecs 0.9.0 (unreleased)
 
 ### Added
+
+- [minor] `decode_native_pixel_bytes_into` decodes native integer pixels into a caller-owned plane.
 
 - [minor] Read DICOM RGB JPEG-LS lossless and near-lossless frames with separate component scans, line interleave, or sample interleave. Decode into pixel-interleaved RGB without a color-plane staging buffer. RGB encoding, color transforms, and restart intervals remain unsupported.
 
@@ -111,9 +128,30 @@
 - [patch] Write a T.81-valid selection value (Ss = 2) for non-hierarchical lossless JPEG; Ss = 0 is reserved for hierarchical frames.
 - [patch] Honour JPEG-LS LSE preset MAXVAL and RESET, and default each zero threshold individually (ISO 14495-1 C.2.4.1.1).
 
+## ritk-python 0.14.0 (unreleased)
+
+### Breaking
+
+- [major] In `ritk.io.anonymize_dicom_dir`, unpack each error as
+  `[input_ordinal, reason]`. The first element changes from a source path to
+  a one-based integer among counted inputs. Skipped sidecars consume no positions.
+
 ## RITK I/O 0.10.0 (unreleased)
 
+### Breaking
+
+- [major] [ADR 0068](docs/adr/0068-number-dicom-directory-exports.md) changes
+  `AnonymizeStats.errors` to `Vec<(usize, String)>` for [#1334](https://github.com/ryancinsight/ritk/issues/1334).
+  Use the counted input position for diagnostics. To associate failures with
+  identifying paths, pass a private callback to `anonymize_dicom_directory_with_source_paths`.
+  Match `VerifyIssue::PatientLeak { tag }` in place of `{ value }`. Match
+  `GeometryMismatch { tag, detail }` or use `..` to ignore fields. Verification
+  errors display the issue class and applicable tag. Protect detailed reports.
+
 ### Added
+
+- [minor] [#1432](https://github.com/ryancinsight/ritk/issues/1432) Add opt-in `StudyRepairInput::RecoverNative` to `repair_dicom_study_with_input`. Use `--recover-native` in the repair example. AsterSlice can select an unopened source for Repair Study Copy. Ordinary imports and the existing Part 10 repair entry point keep their admission policies.
+- [minor] Report preserved signature-bearing files separately. Use `StudyRepairError::diagnostic` for path-free failure messages. Keep the underlying error and optional file locations private.
 
 - [minor] `recover_native_dataset` accepts a supplied native transfer syntax or
   detects one unambiguous encoding under the caller's parse budget. The caller
@@ -126,6 +164,7 @@
 
 ### Fixed
 
+- [patch] Preserve Original Attributes Sequence history and copy instances with digital signatures or MAC information byte for byte, including any missing framing. Dataset repair rejects protected input before mutation. This does not validate signatures.
 - [patch] Refuse source aliases, verify temporary DICOM copies before replacing the destination and report any failed rollback by output number (#1319, #1320, #1378).
 - [patch] Clear application-specific Part 10 preambles during anonymization on both hosts.
 - [patch] Ignore Planar Configuration for encapsulated colour transfer syntaxes. Order Enhanced multi-frame frames along the slice normal before spacing analysis.

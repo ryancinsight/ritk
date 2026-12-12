@@ -56,7 +56,6 @@ pub(crate) enum NativePresentationSelection {
     Responsive,
 }
 
-#[cfg(any(windows, target_arch = "wasm32"))]
 impl NativePresentationSelection {
     pub(crate) const fn projection_kind(self) -> Option<ProjectionKind> {
         match self {
@@ -90,8 +89,9 @@ pub struct AppLaunchOptions {
     /// decorations are outside the framebuffer contract.
     #[serde(default)]
     pub capture_application: bool,
-    /// Use the Métis native host. On Windows this defaults to `true`; it is
-    /// the only native shell. An omitted path opens an empty workspace.
+    /// Use the Métis native session. On Windows this defaults to `true`;
+    /// other native targets require a capture destination. An omitted path
+    /// opens an empty workspace.
     #[serde(default)]
     pub metis_native: bool,
     /// Native Métis layout. Non-default values require `metis_native`.
@@ -134,7 +134,9 @@ pub fn run_app() -> anyhow::Result<()> {
 /// Métis host starts. Without a path the viewer starts empty. The user can
 /// open a study from the File menu or with Ctrl+O. `initial_series_uid`
 /// selects one acquisition after RITK discovery when the path contains several
-/// series. On Windows, the default launch uses the Métis host.
+/// series. On Windows, the default launch uses the Métis host. On Linux and
+/// macOS, `metis_native` requires `capture` and uses the same retained-frame
+/// lifecycle without creating a window.
 /// Directory paths are also scanned for the DICOM
 /// series browser before the first frame; a requested capture waits for that
 /// load to publish before taking its frame.
@@ -157,31 +159,22 @@ fn run_native_app_with_selection(
     comparison_series_uid: Option<String>,
 ) -> anyhow::Result<()> {
     if options.metis_native {
-        #[cfg(windows)]
-        {
-            crate::presentation::run_native_session(
-                options.initial_path.as_deref(),
-                options.initial_series_uid.as_deref(),
-                options.capture.as_deref(),
-                presentation_selection,
-                options.capture_application,
-                comparison_series_uid.as_deref(),
-            )?;
-            return Ok(());
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = options.capture;
-            let _ = options.capture_application;
-            let _ = presentation_selection;
-            let _ = comparison_series_uid;
-            anyhow::bail!("--metis-native requires a Windows Métis native host");
-        }
+        crate::presentation::run_native_session(
+            options.initial_path.as_deref(),
+            options.initial_series_uid.as_deref(),
+            options.capture.as_deref(),
+            presentation_selection,
+            options.capture_application,
+            comparison_series_uid.as_deref(),
+        )?;
+        return Ok(());
     }
 
     let _ = options;
     let _ = comparison_series_uid;
-    anyhow::bail!("the Métis native host is the only native shell; it requires Windows")
+    anyhow::bail!(
+        "the Métis native host is the only native shell; Linux and macOS also need a capture destination"
+    )
 }
 
 /// Stub launcher for non-native targets.

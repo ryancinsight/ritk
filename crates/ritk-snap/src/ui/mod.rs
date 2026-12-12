@@ -88,8 +88,6 @@ pub use sidebar::SidebarTab;
 pub use slice_navigation::{advance_wrapped, axis_total, clamp_index, step_clamped};
 
 pub use tool_shortcuts::tool_kind_for_virtual_key;
-
-#[cfg(any(windows, target_arch = "wasm32"))]
 pub(crate) use view_transform::apply_to_rgba_into;
 
 pub use view_transform::{RotationSteps, ViewTransform};

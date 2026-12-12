@@ -30,14 +30,13 @@ use anyhow::{Context, Result};
 mod bytes;
 mod convert;
 mod dicom_load;
-#[cfg(any(windows, target_arch = "wasm32", test))]
 pub(crate) mod initial;
 mod nifti_load;
 mod scan;
 #[cfg(test)]
 pub(crate) mod tests;
 
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use dicom_load::load_volume_from_dicom_instance;
 pub(crate) use dicom_load::load_volume_from_series_info;
 pub use dicom_load::{load_dicom_volume, load_volume_from_scanned_series};

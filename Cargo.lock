@@ -5070,7 +5070,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-codecs"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -5122,7 +5122,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-dicom"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "arrayvec",
@@ -5282,6 +5282,7 @@ dependencies = [
  "anyhow",
  "arrayvec",
  "base64",
+ "bytes",
  "coeus-core",
  "coeus-tensor",
  "consus-core",
@@ -5503,7 +5504,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-python"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "coeus-core",
@@ -5569,7 +5570,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-segmentation"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "anyhow",
  "base64",
@@ -5587,6 +5588,7 @@ dependencies = [
  "ritk-spatial",
  "ritk-tensor-ops",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

@@ -1,28 +1,13 @@
 //! PNG encoding of the actual retained Métis framebuffer, independent of the window host.
 
+use super::framebuffer_rgba::write_tight_rgba;
 use anyhow::{anyhow, Context, Result};
 use metis_platform::Framebuffer;
 use std::path::Path;
 
 pub(super) fn save_capture(framebuffer: &Framebuffer, output: &Path) -> Result<()> {
-    let pixel_count =
-        usize::try_from(u64::from(framebuffer.width()) * u64::from(framebuffer.height()))
-            .map_err(|_| anyhow!("native capture pixel count exceeds usize"))?;
-    if framebuffer.pixels().len() != pixel_count {
-        return Err(anyhow!(
-            "native capture framebuffer storage is inconsistent"
-        ));
-    }
-    let byte_count = pixel_count
-        .checked_mul(4)
-        .ok_or_else(|| anyhow!("native capture byte count overflows usize"))?;
     let mut rgba = Vec::new();
-    rgba.try_reserve_exact(byte_count)
-        .map_err(|_| anyhow!("unable to reserve native capture bytes"))?;
-    for packed in framebuffer.pixels() {
-        let [alpha, red, green, blue] = packed.to_be_bytes();
-        rgba.extend_from_slice(&[red, green, blue, alpha]);
-    }
+    write_tight_rgba(framebuffer, &mut rgba)?;
     let pixels = image::RgbaImage::from_raw(framebuffer.width(), framebuffer.height(), rgba)
         .ok_or_else(|| anyhow!("native capture RGBA dimensions do not match the framebuffer"))?;
     pixels

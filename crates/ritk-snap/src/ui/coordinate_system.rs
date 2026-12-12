@@ -7,16 +7,11 @@
 // Re-export PatientPosition from ritk-io (SSOT — eliminates duplicate enum).
 pub use ritk_io::PatientPosition;
 
-#[cfg(any(windows, target_arch = "wasm32", test))]
 mod orientation;
-#[cfg(any(windows, target_arch = "wasm32", test))]
 mod reading_orientation;
-
-#[cfg(any(windows, target_arch = "wasm32"))]
 pub(crate) use orientation::{
     edge_slot, orientation_labels, remap_labels_by_slots, OrientationLabels,
 };
-#[cfg(any(windows, target_arch = "wasm32"))]
 pub(crate) use reading_orientation::reading_orientation;
 
 /// Anatomical coordinate frame.

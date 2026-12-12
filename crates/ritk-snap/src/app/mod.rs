@@ -13,14 +13,11 @@
 //! | `false`        | Single viewport — current axis fills panel. |
 //! | `true`         | 2×2 grid: Axial / Coronal / Sagittal / 3D-MIP, with Info below.|
 
-#[cfg(any(windows, target_arch = "wasm32"))]
 pub(crate) const PRODUCT_NAME: &str = "AsterSlice";
 
 pub(crate) mod action_adapter;
 mod annotation_edit;
-#[cfg(any(windows, target_arch = "wasm32"))]
 mod calibration;
-#[cfg(any(windows, target_arch = "wasm32"))]
 pub(crate) use calibration::{CalibrationInputError, CalibrationUnit, LengthCalibrationReference};
 #[cfg(any(target_arch = "wasm32", test))]
 mod browser_cine;
@@ -47,12 +44,9 @@ mod load_tasks;
 
 #[cfg(all(not(target_arch = "wasm32"), test))]
 mod oblique_viewport;
-
-#[cfg(any(windows, target_arch = "wasm32", test))]
 mod pet_volume;
 pub(crate) mod pointer_bindings;
 mod pointer_ops;
-#[cfg(any(target_arch = "wasm32", windows, test))]
 mod presentation_snapshot;
 
 mod screen_image_geometry;
@@ -91,7 +85,6 @@ mod web_viewer;
 #[cfg(test)]
 pub(crate) mod tests;
 
-#[cfg(any(windows, target_arch = "wasm32"))]
 pub(crate) use slice_ops::CineTick;
 pub(crate) use state::SnapApp;
 

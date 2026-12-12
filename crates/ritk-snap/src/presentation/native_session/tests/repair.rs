@@ -1,7 +1,7 @@
 //! Repaired copy of the open study from the native shell.
 
 use super::*;
-use crate::presentation::native_session::repair::repair_status;
+use crate::presentation::native_session::repair::{repair_failure, repair_status};
 use ritk_io::format::dicom::repair::{StudyRepairError, StudyRepairReport};
 use ritk_io::format::dicom::ExportTreeError;
 use std::path::{Path, PathBuf};
@@ -70,11 +70,8 @@ fn native_repair_writes_a_corrected_copy_and_leaves_the_source() {
     );
     assert_eq!(
         session.app.status_message,
-        format!(
-            "Wrote 3 instance(s) to {}; 1 changed: 1 date(s), 0 time(s) and 0 UID(s) rewritten, \
-             file meta UIDs aligned in 0 instance(s).",
-            output.display()
-        )
+        "Wrote 3 instance(s). 1 changed: 1 date(s), 0 time(s) and 0 UID(s) rewritten, \
+         file meta UIDs aligned in 0 instance(s)."
     );
 }
 
@@ -91,8 +88,8 @@ fn native_repair_status_reports_each_count_under_its_own_name() {
     report.indexes_omitted = 1;
 
     assert_eq!(
-        repair_status(report, Path::new("out")),
-        "Wrote 9 instance(s) to out; 8 changed: 7 date(s), 6 time(s) and 5 UID(s) rewritten, \
+        repair_status(report),
+        "Wrote 9 instance(s). 8 changed: 7 date(s), 6 time(s) and 5 UID(s) rewritten, \
          file meta UIDs aligned in 4 instance(s). 3 file(s) left out (not DICOM, or a DICOMDIR)."
     );
 }
@@ -111,22 +108,39 @@ fn native_repair_refuses_an_output_folder_inside_the_study() {
             ExportTreeError::OutputOverlapsInput { .. }
         ))
     ));
+    assert_eq!(
+        repair_failure(&error),
+        "DICOM repair output overlaps the source"
+    );
     assert!(!root.path().join("copy").exists());
 }
 
 #[test]
-fn native_repair_without_a_study_folder_says_so_and_opens_no_dialog() {
-    let (mut session, _root) = session();
-
+fn native_repair_without_open_study_asks_for_source_and_respects_cancellation() {
+    let (mut session, root) = session();
+    let status = session.app.status_message.clone();
+    let mut calls = 0;
     let changed = session
-        .repair_study_from_dialog()
-        .expect("no dialog is shown without a study folder");
+        .repair_study_with_picker(|description| {
+            calls += 1;
+            assert_eq!(description, "select source study to repair");
+            Ok(None)
+        })
+        .expect("source cancellation");
+    assert!(!changed);
+    assert_eq!(calls, 1);
+    assert_eq!(session.app.status_message, status);
 
-    assert!(changed);
-    assert_eq!(
-        session.app.status_message,
-        "Open a study from disk before writing a repaired copy."
-    );
+    let mut calls = 0;
+    let changed = session
+        .repair_study_with_picker(|_| {
+            calls += 1;
+            Ok((calls == 1).then(|| root.path().to_path_buf()))
+        })
+        .expect("output cancellation");
+    assert!(!changed);
+    assert_eq!(calls, 2);
+    assert_eq!(session.app.status_message, status);
 }
 
 #[test]
@@ -139,7 +153,47 @@ fn native_repair_status_identifies_unresolved_values_without_exposing_text() {
     report.unresolved.uids = 2;
     report.unresolved.nontext_elements = 1;
 
-    assert!(repair_status(report, Path::new("out")).ends_with(
+    assert!(repair_status(report).ends_with(
         "Review 2 instance(s): 1 date(s), 4 time(s), 2 UID(s), and 1 nontext element(s) retained without repair."
     ));
+}
+
+#[test]
+fn native_repair_can_recover_a_bare_study_before_opening_it() {
+    let (mut session, _root) = session();
+    let parent = tempfile::tempdir().expect("repair root");
+    let source = parent.path().join("source");
+    let output = parent.path().join("copy");
+    std::fs::create_dir(&source).expect("source directory");
+
+    // Independent minimal Explicit VR LE dataset, without a Part 10 header.
+    let mut wire = Vec::new();
+    for (element, uid) in [
+        (0x0016_u16, "1.2.840.10008.5.1.4.1.1.2"),
+        (0x0018_u16, "2.25.1234600"),
+    ] {
+        let mut bytes = uid.as_bytes().to_vec();
+        if !bytes.len().is_multiple_of(2) {
+            bytes.push(0);
+        }
+        wire.extend(8_u16.to_le_bytes());
+        wire.extend(element.to_le_bytes());
+        wire.extend(b"UI");
+        wire.extend(u16::try_from(bytes.len()).expect("short UID").to_le_bytes());
+        wire.extend(bytes);
+    }
+    let original = source.join("bare");
+    std::fs::write(&original, &wire).expect("bare source");
+    let mut choices = [source, output.clone()].into_iter();
+    let changed = session
+        .repair_study_with_picker(|_| Ok(choices.next()))
+        .expect("standalone repair");
+    assert!(changed);
+    assert_eq!(std::fs::read(original).expect("source"), wire);
+    let repaired = std::fs::read(output.join("bare")).expect("Part 10 copy");
+    assert_eq!(&repaired[128..132], b"DICM");
+    assert!(session
+        .app
+        .status_message
+        .contains("Reconstructed Part 10 metadata for 1 native instance(s)."));
 }

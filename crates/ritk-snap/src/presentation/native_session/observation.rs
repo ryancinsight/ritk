@@ -47,7 +47,7 @@ pub(super) struct NativeViewerObservation {
     pub(super) surface_height: AtomicU32,
     pub(super) initial_frame_width: AtomicU32,
     pub(super) initial_frame_height: AtomicU32,
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) presented_frames: AtomicUsize,
     pub(super) event_batches: AtomicUsize,
     pub(super) translated_events: AtomicUsize,
@@ -60,7 +60,7 @@ pub(super) struct NativeViewerObservation {
     pub(super) final_frame: Mutex<Option<Framebuffer>>,
     pub(super) snapshot: Mutex<Option<PresentationSnapshot>>,
     /// Unpublished scan and initial decode started by Open Study.
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) study_open:
         Mutex<Option<crate::dicom::study_open::StudyOpen<crate::dicom::study_open::PreparedStudy>>>,
 }

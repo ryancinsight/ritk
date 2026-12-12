@@ -27,7 +27,6 @@
 mod image_ops;
 mod transform;
 
-#[cfg(any(windows, target_arch = "wasm32", test))]
 pub(crate) use image_ops::apply_to_rgba_into;
 
 pub use transform::{RotationSteps, ViewTransform};

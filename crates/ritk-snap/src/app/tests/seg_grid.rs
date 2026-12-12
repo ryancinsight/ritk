@@ -1,5 +1,7 @@
 //! Exercise file admission with a live label editor and undo history.
 use super::{test_volume, SnapApp};
+use crate::tools::interaction::ImagePoint;
+use crate::tools::kind::ToolKind;
 use ritk_annotation::LabelMap;
 use std::path::Path;
 
@@ -15,8 +17,19 @@ fn prepared() -> SnapApp {
     volume.origin = ORIGIN;
     volume.spacing = SPACING;
     app.load_volume(volume, String::new());
-    let editor = app.label_editor.as_mut().expect("editor");
-    assert_eq!(editor.paint_voxel([0, 2, 4]).expect("paint"), 1);
+    // A read-only session has no dense labels. Place one real brush stroke
+    // at the centre of column 4, row 2 on the first physical plane.
+    app.set_slice_for_axis(0, 0);
+    app.active_tool = ToolKind::LabelPaint;
+    app.label_brush_radius = 0;
+    app.apply_label_at_pointer(0, Some(ImagePoint::new(4.5, 2.5)));
+    let editor = app
+        .label_editor
+        .as_ref()
+        .expect("editor after first stroke");
+    assert!(editor.can_undo());
+    assert_eq!(editor.current_map().label_at([0, 2, 4]).0, 1);
+    assert_eq!(editor.current_map().count_label(1), 1);
     app
 }
 

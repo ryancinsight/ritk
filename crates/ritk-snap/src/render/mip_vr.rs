@@ -9,7 +9,6 @@ use crate::render::RgbaImage;
 use crate::render::{map_scalar_value, GrayscalePresentation, NamedColorMap, WindowLevel};
 #[cfg(any(windows, target_arch = "wasm32", test))]
 use crate::LoadedVolume;
-#[cfg(any(windows, target_arch = "wasm32", test))]
 use iris::color::{ColorMap, Normalized};
 
 /// Per-voxel opacity scale for volume rendering. Canonical value per GPU VR spec.
@@ -51,7 +50,6 @@ pub(crate) fn render_mip_axial_rgba_with_scratch(
 ///
 /// This native presentation seam keeps the completed image in the caller's
 /// frame/scratch swap instead of materializing an intermediate [`RgbaImage`].
-#[cfg(any(windows, target_arch = "wasm32"))]
 pub(crate) fn render_mip_axial_rgba_into(
     scratch: &mut Vec<u8>,
     volume: &LoadedVolume,
@@ -147,7 +145,6 @@ pub(crate) fn render_vr_axial_rgba_with_scratch(
 ///
 /// This native presentation seam keeps the completed image in the caller's
 /// frame/scratch swap instead of materializing an intermediate [`RgbaImage`].
-#[cfg(any(windows, target_arch = "wasm32"))]
 pub(crate) fn render_vr_axial_rgba_into(
     scratch: &mut Vec<u8>,
     volume: &LoadedVolume,
@@ -179,7 +176,6 @@ pub(crate) fn render_vr_axial_rgba_into(
 }
 
 /// Composite one front-to-back axial volume projection into caller storage.
-#[cfg(any(windows, target_arch = "wasm32", test))]
 fn render_vr_pixels(
     volume: &LoadedVolume,
     presentation: GrayscalePresentation,
@@ -230,7 +226,6 @@ fn valid_presentation(volume: &LoadedVolume) -> Option<GrayscalePresentation> {
     }
 }
 
-#[cfg(any(windows, target_arch = "wasm32", test))]
 fn channel_to_byte(value: f32) -> u8 {
     #[expect(
         clippy::cast_possible_truncation,

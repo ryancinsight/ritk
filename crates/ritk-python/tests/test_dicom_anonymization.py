@@ -189,6 +189,24 @@ def test_dicom_export_refuses_in_place_anonymization(source_study):
     assert _contents(source_study) == original
 
 
+def test_malformed_instances_report_counted_ordinals_without_patient_paths(tmp_path):
+    source = tmp_path / PATIENT_ID
+    source.mkdir()
+    output = tmp_path / "export"
+    prefix = b"DICM\x02\x00\x00\x00UL\x04\x00\x10"
+    (source / "0.txt").write_bytes(b"sidecar")
+    (source / f"1-{PATIENT_ID}.dcm").write_bytes(prefix)
+    (source / f"2-{PATIENT_ID}.dcm").write_bytes(bytes(128) + prefix)
+    original = _contents(source)
+
+    assert _export(source, output) == {
+        "file_count": 2, "success_count": 0, "error_count": 2,
+        "errors": [[1, "DICOM file could not be read"], [2, "DICOM file could not be read"]],
+    }
+    assert list(output.iterdir()) == []
+    assert _contents(source) == original
+
+
 def test_dicom_export_reports_write_errors_without_publishing_partial_files(source_study, tmp_path):
     output = tmp_path / "export"
     original = _contents(source_study)
@@ -198,10 +216,10 @@ def test_dicom_export_reports_write_errors_without_publishing_partial_files(sour
 
     assert stats["file_count"] == stats["error_count"] == len(stats["errors"]) == 2
     assert stats["success_count"] == 0
-    assert sorted(path for path, _ in stats["errors"]) == sorted(
-        str(path) for path in source_study.glob("*.dcm")
-    )
-    assert all(message for _, message in stats["errors"])
+    assert stats["errors"] == [
+        [1, "Failed to encode anonymized DICOM"],
+        [2, "Failed to encode anonymized DICOM"],
+    ]
     assert list(output.iterdir()) == []
     assert _contents(source_study) == original
 
@@ -286,8 +304,8 @@ def test_flat_export_rejects_dicomdir_by_class_and_continues(source_study, tmp_p
     assert {key: stats[key] for key in ("file_count", "success_count", "error_count")} == {
         "file_count": 3, "success_count": 2, "error_count": 1
     }
-    [(path, message)] = stats["errors"]
-    assert path == str(index)
+    [(ordinal, message)] = stats["errors"]
+    assert ordinal == 1
     assert "DICOMDIR" in message
     assert [entry.name for entry in sorted(output.iterdir())] == ["000001.dcm", "000002.dcm"]
     assert all(dcmread(path).SOPClassUID == CTImageStorage for path in output.iterdir())
@@ -303,6 +321,25 @@ def _write_rle_instance(path):
     assert compressed["PixelData"].is_undefined_length
     np.testing.assert_array_equal(compressed.pixel_array, [[3, 7], [18, 41]])
     return compressed
+
+
+def test_short_basenames_preserve_tag_digits_and_omit_identifying_parents(tmp_path):
+    source = tmp_path / "Smith_John_MRN12345"
+    source.mkdir()
+    output = tmp_path / "export"
+    for name in ("1", "0001", "IM1"):
+        _write_rle_instance(source / name)
+    original = _contents(source)
+
+    stats = _export(source, output, cleaning="pixel")
+
+    assert stats == {
+        "file_count": 3, "success_count": 0, "error_count": 3,
+        "errors": [[ordinal, "cannot clear encapsulated Pixel Data (7FE0,0010)"]
+                   for ordinal in (1, 2, 3)],
+    }
+    assert not list(output.iterdir())
+    assert _contents(source) == original
 
 
 @pytest.mark.parametrize("cleaning", ["pixel", "all"])
@@ -322,8 +359,8 @@ def test_pixel_cleaning_rejects_encapsulated_input_without_publishing(cleaning, 
 
     assert stats["file_count"] == 2 and stats["success_count"] == 1
     assert stats["error_count"] == 1
-    [(path, detail)] = stats["errors"]
-    assert path == str(encapsulated)
+    [(ordinal, detail)] = stats["errors"]
+    assert ordinal == 1
     assert "cannot clear encapsulated Pixel Data (7FE0,0010)" in detail
     assert sorted(path.name for path in output.iterdir()) == ["000001.dcm", "000002.dcm"]
     assert existing.read_bytes() == b"existing destination bytes"
@@ -432,8 +469,8 @@ def test_explicit_pixel_cleaning_rejects_floating_point_data(
 
     assert stats["file_count"] == stats["error_count"] == 1
     assert stats["success_count"] == 0
-    [(error_path, detail)] = stats["errors"]
-    assert error_path == str(path)
+    [(ordinal, detail)] = stats["errors"]
+    assert ordinal == 1
     assert f"cannot clear floating-point Pixel Data ({tag})" in detail
     assert list(output.iterdir()) == [existing]
     assert existing.read_bytes() == b"existing destination bytes"

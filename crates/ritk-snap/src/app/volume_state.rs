@@ -9,6 +9,7 @@ use tracing::info;
 use super::state::{MeasurementSpacingState, SnapApp};
 
 use crate::dicom::select_hanging_protocol;
+#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
 use crate::label::LabelEditor;
 
 use crate::tools::interaction::{ToolState, ViewportOffset};
@@ -49,7 +50,6 @@ impl SnapApp {
             .map_or(MeasurementSpacingState::Unavailable, |(in_plane, slice)| {
                 MeasurementSpacingState::Qualified { in_plane, slice }
             });
-        #[cfg(any(windows, target_arch = "wasm32"))]
         {
             self.patient_stacks =
                 crate::geometry::patient_stack::PatientStack::displayed_planes(&vol);
@@ -71,11 +71,11 @@ impl SnapApp {
             self.sagittal_slice,
         ));
         self.annotations.clear();
-        #[cfg(any(windows, target_arch = "wasm32"))]
         self.length_calibrations.clear();
         self.pointer.selected_annotation = None;
-        self.label_editor = Some(LabelEditor::new(shape));
-
+        // A reading-only Métis session does not need a dense u32 volume
+        // of background labels. Allocate on the first valid paint instead.
+        self.label_editor = None;
         self.tool_state = ToolState::Idle;
         self.pointer.abandon();
         self.pan_offset = ViewportOffset::new(0.0, 0.0);
