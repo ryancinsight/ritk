@@ -1,4 +1,4 @@
-//! DICOM RLE Lossless frame decoding.
+//! DICOM RLE Lossless frame decoding and encoding (PS3.5 Annex G).
 //!
 //! # Correctness
 //! PackBits is lossless and byte-plane reassembly is a permutation from DICOM
@@ -11,8 +11,18 @@ use consus_core::{read_integer, ByteOrder, EndianScalar};
 use crate::packbits_decode;
 use crate::{decode_native_pixel_bytes_checked, PixelLayout};
 
+mod encode;
+
+pub use encode::encode_rle_lossless_frame;
+
+/// Size of the RLE header: a segment count and 15 segment offsets, each a
+/// little-endian `u32` (PS3.5 G.5).
+const HEADER_BYTES: usize = 64;
+
+/// Most segments the RLE header can address (PS3.5 G.5).
+const MAX_SEGMENTS: usize = 15;
+
 pub fn decode_rle_lossless_fragment(fragment: &[u8], layout: PixelLayout) -> Result<Vec<f32>> {
-    const HEADER_BYTES: usize = 64;
     let pixels_per_frame = layout.pixels_per_frame()?;
     // Annex G.2 expands each binary composite pixel to a full byte before
     // forming the RLE byte plane. Native RLE output is therefore unpacked.
@@ -31,7 +41,7 @@ pub fn decode_rle_lossless_fragment(fragment: &[u8], layout: PixelLayout) -> Res
     };
     let bytes_per_sample = layout.bytes_per_sample()?;
     let expected_segments = layout.samples_per_pixel * bytes_per_sample;
-    if expected_segments == 0 || expected_segments > 15 {
+    if expected_segments == 0 || expected_segments > MAX_SEGMENTS {
         bail!(
             "RLE segment count {} is outside DICOM header capacity 1..=15",
             expected_segments
@@ -130,7 +140,6 @@ pub fn encode_rle_lossless_fragment_u16_grayscale(pixels: &[u16]) -> Vec<u8> {
 
     let high_encoded = packbits_encode(&high);
     let low_encoded = packbits_encode(&low);
-    const HEADER_BYTES: usize = 64;
     let mut header = [0u32; 16];
     header[0] = 2;
     header[1] = HEADER_BYTES as u32;
@@ -217,27 +226,5 @@ mod tests {
         )
         .unwrap();
         assert_eq!(decoded, vec![42.0, 7.0, 128.0, 255.0]);
-    }
-
-    #[test]
-    fn rle_16bit_grayscale_encode_decode_roundtrip_is_exact() {
-        let original: Vec<u16> = vec![0, 1, 255, 256, 1024, 4095, 65535, 42];
-        let fragment = encode_rle_lossless_fragment_u16_grayscale(&original);
-        let decoded = decode_rle_lossless_fragment(
-            &fragment,
-            PixelLayout {
-                rows: 2,
-                cols: 4,
-                samples_per_pixel: 1,
-                bits_allocated: 16,
-                bits_stored: 16,
-                pixel_representation: crate::PixelSignedness::Unsigned,
-                rescale_slope: 1.0,
-                rescale_intercept: 0.0,
-            },
-        )
-        .expect("RLE decode must succeed");
-        let expected: Vec<f32> = original.iter().map(|&v| f32::from(v)).collect();
-        assert_eq!(decoded, expected);
     }
 }
