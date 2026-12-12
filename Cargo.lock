@@ -7092,6 +7092,7 @@ dependencies = [
 name = "ritk-spatial"
 version = "0.7.0"
 dependencies = [
+ "eunomia",
  "gaia-cartesian",
  "leto",
  "serde",
