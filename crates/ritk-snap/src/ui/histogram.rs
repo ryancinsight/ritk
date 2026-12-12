@@ -25,7 +25,9 @@
 
 use egui::{Color32, Painter, Pos2, Rect, Stroke, Ui};
 
-use crate::render::histogram::{bar_height_log, histogram_peak_count, wl_to_x, Histogram};
+use crate::render::histogram::{
+    bar_height_log, endpoint_label, histogram_peak_count, positive_span, wl_to_x, Histogram,
+};
 use crate::ui::histogram_interact::{
     wl_center_from_click, wl_from_histogram_drag, HistogramCanvasGeometry,
 };
@@ -114,8 +116,7 @@ pub fn draw_histogram(
     // ── W/L range overlay ─────────────────────────────────────────────────────
     let hist_min = histogram.min();
     let hist_max = histogram.max();
-    let span = hist_max - hist_min;
-    if span.abs() > f32::EPSILON {
+    if positive_span(hist_min, hist_max).is_some() {
         let l_val = window_center - window_width / 2.0;
         let r_val = window_center + window_width / 2.0;
 
@@ -141,13 +142,13 @@ pub fn draw_histogram(
     // ── axis labels ───────────────────────────────────────────────────────────
     ui.horizontal(|ui| {
         ui.label(
-            egui::RichText::new(format!("{:.0}", hist_min))
+            egui::RichText::new(endpoint_label(hist_min))
                 .size(10.0)
                 .color(Color32::GRAY),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.label(
-                egui::RichText::new(format!("{:.0}", hist_max))
+                egui::RichText::new(endpoint_label(hist_max))
                     .size(10.0)
                     .color(Color32::GRAY),
             );
@@ -178,4 +179,47 @@ pub fn draw_histogram(
         return Some((new_c, window_width));
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn histogram_scale_overlay_and_labels() {
+        let _trace = crate::tests::trace();
+        for hi in [1.0, 2.4, 0.003, 1e-9, f32::EPSILON] {
+            let h = tracing::info_span!("arrange", hi)
+                .in_scope(|| crate::render::histogram::compute_histogram(&[0.0, hi], 0.0, hi, 2));
+            let output = tracing::info_span!("act").in_scope(|| {
+                egui::Context::default().run(egui::RawInput::default(), |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        draw_histogram(&h, hi / 2.0, hi / 2.0, ui);
+                    });
+                })
+            });
+            let _check = tracing::info_span!("assert", hi).entered();
+            let mut labels = Vec::new();
+            let mut band = None;
+            let mut center = None;
+            for shape in output.shapes {
+                match shape.shape {
+                    egui::Shape::Text(text) => labels.push(text.galley.text().parse::<f32>()),
+                    egui::Shape::Rect(rect) if rect.fill == WL_BAND_COLOR => band = Some(rect.rect),
+                    egui::Shape::LineSegment { points, stroke }
+                        if matches!(
+                            stroke.color,
+                            egui::epaint::ColorMode::Solid(WL_CENTER_COLOR)
+                        ) =>
+                    {
+                        center = Some(points[0].x)
+                    }
+                    _ => {}
+                }
+            }
+            let band = band.expect("visible window band");
+            assert_eq!(center, Some(band.center().x));
+            assert_eq!(labels, [Ok(0.0), Ok(hi)]);
+        }
+    }
 }

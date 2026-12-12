@@ -59,6 +59,7 @@
 
 - [patch] Reject NIfTI masks on a different patient grid before replacing the segmentation or undo history (#1236).
 - [patch] Place SEG frames on the matching image planes, keep omitted planes empty and reject ambiguous geometry (#1236).
+- [patch] Keep histogram window markers and clicks aligned for narrow ranges. Preserve fractional endpoint labels and subnormal bin positions ([#1484](https://github.com/ryancinsight/ritk/issues/1484)).
 - [patch] Resume cine playback at its selected rate after a long stall ([#1483](https://github.com/ryancinsight/ritk/issues/1483)). At most one 64-frame jump occurs. Shorter pauses keep their fractional frame phase.
 - [patch] Keep all four anatomical edge labels on rotated single-row or single-column views.
 

@@ -127,14 +127,22 @@ fn count(data: impl Iterator<Item = f32>, min: f32, max: f32, bins: usize) -> Hi
     }
 
     let mut counts = vec![0u64; bins];
-    let w = (max - min) / bins as f32;
+    let span = max - min;
     let bins_f = bins as f32;
+    let w = span / bins_f;
 
     for v in data {
         if !v.is_finite() {
             continue;
         }
-        let raw_f = (v - min) / w;
+        // A subnormal width loses significand bits and can round to zero.
+        // Divide by the whole span first in that regime so the midpoint
+        // stays at half the bin count. Keep normal-width rounding unchanged.
+        let raw_f = if w < f32::MIN_POSITIVE {
+            ((v - min) / span) * bins_f
+        } else {
+            (v - min) / w
+        };
         let i = if raw_f < 0.0 {
             0
         } else if raw_f >= bins_f {
@@ -175,8 +183,17 @@ pub fn histogram_bin_center(h: &Histogram, bin: usize) -> f32 {
     if h.bins == 0 {
         return h.min();
     }
-    let w = (h.max() - h.min()) / h.bins as f32;
-    h.min() + (bin as f32 + 0.5) * w
+    let span = h.max() - h.min();
+    let bins = h.bins as f32;
+    let w = span / bins;
+    let center = bin as f32 + 0.5;
+    // Invert the normalized bin calculation when the width lost precision.
+    let offset = if w < f32::MIN_POSITIVE {
+        (center / bins) * span
+    } else {
+        center * w
+    };
+    h.min() + offset
 }
 
 // ── bar_height_log ─────────────────────────────────────────────────────────────
@@ -213,19 +230,46 @@ pub fn bar_height_log(count: u64, peak: u64, available_height: f32) -> f32 {
 
 // ── wl_to_x ──────────────────────────────────────────────────────────────────
 
+/// Scaling both intensities by a positive factor cancels from (v − min)/(max − min).
+/// A finite, positive difference is enough in either intensity or screen units.
+#[inline]
+pub(crate) fn positive_span(min: f32, max: f32) -> Option<f32> {
+    let span = max - min;
+    (span.is_finite() && span > 0.0).then_some(span)
+}
+
+/// Both forms round-trip to the measured endpoint. Prefer decimal on ties.
+/// Different finite endpoints cannot acquire the same numeric label.
+pub(crate) fn endpoint_label(value: f32) -> String {
+    let decimal = value.to_string();
+    let scientific = format!("{value:e}");
+    if scientific.len() < decimal.len() {
+        scientific
+    } else {
+        decimal
+    }
+}
+
 /// Map an intensity `value` from histogram range `[hist_min, hist_max]`
 /// linearly to an x-pixel coordinate in `[x_left, x_right]`.
 ///
-/// Returns `x_left` when the range is degenerate (`hist_max − hist_min < ε`).
+/// Returns `x_left` when either span is nonpositive or nonfinite.
 #[inline]
 pub fn wl_to_x(value: f32, hist_min: f32, hist_max: f32, x_left: f32, x_right: f32) -> f32 {
-    let span = hist_max - hist_min;
-    if span.abs() < f32::EPSILON {
+    let (Some(span), Some(width)) = (
+        positive_span(hist_min, hist_max),
+        positive_span(x_left, x_right),
+    ) else {
+        return x_left;
+    };
+    if value <= hist_min {
         return x_left;
     }
+    if value >= hist_max {
+        return x_right;
+    }
     let t = (value - hist_min) / span;
-    let x = x_left + t * (x_right - x_left);
-    x.clamp(x_left, x_right)
+    (x_left + t * width).clamp(x_left, x_right)
 }
 
 #[cfg(test)]
