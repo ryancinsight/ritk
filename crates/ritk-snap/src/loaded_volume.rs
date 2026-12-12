@@ -444,7 +444,7 @@ impl LoadedVolume {
         }
     }
 
-    fn visit_slice_offsets<F>(&self, axis: usize, index: usize, mut visit: F)
+    pub(crate) fn visit_slice_offsets<F>(&self, axis: usize, index: usize, mut visit: F)
     where
         F: FnMut(usize),
     {

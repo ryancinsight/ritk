@@ -10,10 +10,12 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 
 ### Priority work
 
+- [patch] After the [Chrome MR replay](scripts/browser_window.py) of [per-image windows](https://github.com/ryancinsight/ritk/issues/1308), verify installed Windows controls and PET presets on both hosts. Track the opening plane’s [initial contrast](https://github.com/ryancinsight/ritk/issues/1283), [fractional display windows](https://github.com/ryancinsight/ritk/issues/1424) and [window controls](https://github.com/ryancinsight/ritk/issues/1233) for AsterSlice 0.4.0.
+
 | Target | Backlog work and disposition |
 | --- | --- |
 | 0.4.x | [Encoded study qualification](backlog/RITK-SNAP-FORMAT-VIEWER-001.md), [JPEG Lossless CT verification](gap_audit.md#ritk-dicom-ljif-001) and [Windows launch #1157](https://github.com/ryancinsight/ritk/pull/1157). |
-| 0.5.x | [Calibration and units](backlog/RITK-DICOM-CALIBRATION-UNITS-001.md), [pixel aspect](backlog/RITK-DICOM-PIXEL-ASPECT-RESOLUTION-001.md), [JPEG 2000 working memory](gap_audit.md#RITK-J2K-TILE-ALLOCATION-001), [format read budgets](backlog/SEC-446-05.md), [parser coverage](backlog/RITK-GAP-2026-08-20-02.md), [fixture retention](backlog/RITK-FIXTURE-RETENTION-001.md) and [raster provider work #1147](https://github.com/ryancinsight/ritk/pull/1147). |
+| 0.5.x | [major] Coordinate the downstream release of [checked voxel spacing 0.7.0](docs/adr/0070-checked-voxel-spacing.md) for [#1170](https://github.com/ryancinsight/ritk/issues/1170). [Calibration and units](backlog/RITK-DICOM-CALIBRATION-UNITS-001.md), [pixel aspect](backlog/RITK-DICOM-PIXEL-ASPECT-RESOLUTION-001.md), [JPEG 2000 working memory](gap_audit.md#RITK-J2K-TILE-ALLOCATION-001), [format read budgets](backlog/SEC-446-05.md), [parser coverage](backlog/RITK-GAP-2026-08-20-02.md), [fixture retention](backlog/RITK-FIXTURE-RETENTION-001.md) and [raster provider work #1147](https://github.com/ryancinsight/ritk/pull/1147). |
 | 0.6.x | [Format conversion and participating adapters](backlog/RITK-FORMAT-CONVERSION-001.md), [open/launch](backlog/RITK-SNAP-NATIVE-OPEN-001.md), [export verification](backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md), [numbered export follow-ups](gap_audit.md#RITK-DICOM-ANONYMIZE-EXPORT-003) and [repair follow-ups](gap_audit.md#RITK-DICOM-REPAIR-STUDY-002). |
 | 0.7.x | [Oblique MPR and its prerequisites](backlog/RITK-SNAP-OBLIQUE-NATIVE-001.md), [measurement convention](backlog/RITK-SNAP-MEASUREMENT-UNITS-001.md), [ROI behavior](backlog/RITK-SNAP-ROI-NATIVE-001.md), [CT/MR registration](.github/workflows/asterslice-registration.yml) and [large-study resource bounds](backlog/RITK-SNAP-LARGE-STUDY-001.md). |
 | 0.8.x | [Advanced tools](#M-viewer-advanced), [mesh](backlog/RITK-MESH-CONVERSION-001.md) and [tractogram](backlog/RITK-TRACTOGRAM-CONVERSION-001.md) conversion, [native input](backlog/RITK-SNAP-NATIVE-INPUT-PARITY-001.md) and [eframe removal](backlog/RITK-SNAP-EFRAME-REMOVAL-001.md). |
@@ -58,25 +60,11 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 
 ## Viewer integration checklist
 
-- [x] [major] Carry typed DICOM geometry and isotope activity into the viewer.
-  Validate file round trips, isotope units by SOP class, and SUV pixel units.
-
-- [x] [major] Quantify Enhanced PET spatial voxels using the declared real-world
-  mapping and frame-appropriate isotope activity.
-
-- [x] [major] Reconstruct and select temporal and gated Enhanced PET volumes within one object.
-
-- [x] [minor] Reconstruct Enhanced PET concatenations from the exact scanned
-  instances. Validate ordinal continuity, geometry, and per-frame SUV.
-
-- [x] [patch] Use the published Aequitas and Eunomia releases in RITK.
-- [x] [patch] Verify geometry-based interpolation of an interior Enhanced
-  PET plane between complete concatenation members.
-- [x] [minor] Label synthesized Enhanced PET planes on the storage-depth
-  view. Preserve each selected reconstruction's measured, interpolated,
-  and copied-edge provenance.
-- [x] [patch] Resolve one published Aequitas 0.5.0 and one Eunomia 0.12.1
-  in the public compatibility candidate.
+- [x] [major] Verify DICOM geometry, file round trips, activity by SOP class and SUV pixel units.
+- [x] [major] Quantify Enhanced PET with the declared mapping and frame activity. Select temporal and gated volumes within one object.
+- [x] [minor] Verify Enhanced PET concatenation order, geometry, per-frame SUV and measured, interpolated or edge-copied plane labels.
+- [x] [patch] Verify interior-plane interpolation between complete concatenation members.
+- [x] [patch] Resolve one published Aequitas 0.5.0 and Eunomia 0.12.1 in the public compatibility candidate.
 - [ ] [patch] Advance the lock to merged provider revisions and repeat native
   viewer and registry package verification on the integration head.
 

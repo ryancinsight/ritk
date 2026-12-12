@@ -1,5 +1,30 @@
 # RITK Gap Audit
 
+## AsterSlice 0.4.0 initial contrast [patch]
+
+Four [#1283](https://github.com/ryancinsight/ritk/issues/1283) regressions failed on `892ac32cb` ([#1448](https://github.com/ryancinsight/ritk/pull/1448)). A reverse-order three-file DX study exposed an axial window of 210.5/141 instead of coronal 250.5/381. The primary and secondary ranges are 140–280 and 60–440.
+
+Prefer authored intervals or useful CT presets with compatible units. Otherwise trim floor(N/200) finite nonpadding samples per tail on admission. Exact rank selection uses constant storage. Ties retain the full range, constants map to mid-gray and empty support retains the protocol. File-follow and manual controls remain independent.
+
+On macOS, `cargo nextest run --locked -p ritk-snap --lib` passed 697 tests by default and 1,119 with Metal and `--features eframe-shell`. Each skipped three external datasets. Seven new tests cover sorted ranks either side of 200 and 400, 1,025 samples, rendered files, padding, signed and extreme data, constants and CT presets. Strict feature Clippy passed. Default tests and WASM checks retain existing warnings. Installed-host gestures remain unverified.
+
+## AsterSlice 0.4.0 display windows [patch]
+
+On main `1e51baeb3`, the #1424 PET preset at 0.3/0.6 mapped all four
+test pixels to white. The new assertions also exposed the #1233 drag and
+histogram floors and a Metal MIP mapping error. File admission retains the
+[PS3.3 C.11.2](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.11.2.html)
+width constraints. The same resolved mapping supplies CPU and GPU.
+A subunit default display interval uses the existing exact shader path. In [#1308](https://github.com/ryancinsight/ritk/issues/1308), scrolling the packaged viewer on `caf424f0d` retained 1200/2400 instead of 600/1200. With [#1385](https://github.com/ryancinsight/ritk/pull/1385) on `ed78946c0`, Chrome follows the selected plane, pins 600/1300 across a scroll and resumes following after key `0`. At calibrated signal 300 the six gray samples are 32, 64, 69, 69, 32 and 128.
+
+On macOS arm64, `cargo nextest run --locked -p ritk-snap --lib` passed 690 tests. With `WGPU_BACKEND=metal` and `--features eframe-shell -j 4` it passed 1,112, including MIP and VR readbacks. Both runs exclude three external-data tests. Strict Clippy passed for the feature-enabled library and tests. The default build has existing unused-code diagnostics. The wasm32 library check passed with an unused helper warning. Installed Windows and PET preset interactions remain open.
+
+With the same locked Métis revision and release WebAssembly bundles, the [#1233 replay](scripts/browser_window.py) fails three times on `1e51baeb3`. The automatic MR window opens at 600/1200 and both authored widths jump from 0.875 to 100.875 on a 25-pixel drag. On `69c49b09e`, the middle plane opens at 0.5/0.5, all 15 Canvas2D samples match independent RGBA values, and the final widths are 0.625 and 1.09375. Each increases by exactly 25%.
+
+## Spatial validation [major]
+
+The published ritk-spatial 0.6.0 accepted JSON `[0,-2,1]`. The identical consumer rejected it on `428975df1`. Checked construction, decoding and mutation cover 11 values on each of three axes, including both signed zeros and their adjacent representable values. On `5e47e2541`, both unchecked writes compiled and four stride regressions admitted overflow. Under [ADR 0070](docs/adr/0070-checked-voxel-spacing.md), the [#1170](https://github.com/ryancinsight/ritk/issues/1170) writes fail with E0596, the six stride cases pass and all 1,355 Spatial, Filter and Image IO tests pass. The lock selects Serde 1.0.230 after 1.0.229 was yanked. The patch-mode API comparison reports 223 passes and 30 skips but misses this trait removal. The 0.7.0 comparison skips all 253 checks. The compiler establishes the break. Hold coordinated publication.
+
 ## Incremental release baseline
 
 Reviewed [ritk-snap 0.3.1](crates/ritk-snap/Cargo.toml) at [85280aa0b7ff](https://github.com/ryancinsight/ritk/tree/85280aa0b7ffb3b5376780ebf1cb2bae296fe83b). The viewer manifest disables Cargo publication. Verify the installed application separately from the format libraries.
@@ -53,6 +78,14 @@ The [release backlog](backlog.md#milestones) records the remaining milestone cri
 ## Manual alignment and cross-reference lines
 
 At `7a2343c7e`, two series in different frames stayed at independent slice indices after the reader selected anatomical anchors. The shared workstation now preserves the selected positions and propagates signed physical travel in either direction. The paired-study browser test anchors 6 mm to 104 mm, then verifies both series after scrolling each one. On the same baseline an intersecting image sample was gray. The framebuffer test checks the yellow line at the computed patient position, its movement after scrolling, visibility after toggling, the reciprocal line after switching panes and its location after a quarter turn. At `247bc001b`, both native Windows input tests and all eight hosted browser scenarios passed. The native Safari file chooser opened the separate anchor and intersection fixtures. Safari verified bidirectional slice positions and sampled the displayed line after scrolling, toggling, switching source and rotating. [Windows tests](https://github.com/ryancinsight/ritk/actions/runs/45123805890/job/137523992803) · [browser matrix](https://github.com/ryancinsight/ritk/actions/runs/45123808988). The [comparison checklist](docs/manual/comparison-checklist.md) records linked display and cursor qualification.
+
+## Segmentation patient grids [patch]
+
+On `783eb71c0`, [#1236](https://github.com/ryancinsight/ritk/issues/1236) loses undo history for an equal-size reflected NIfTI and a displaced SEG. The NIfTI regression extracts the dialog's unchanged file operation to pass an actual path. Both readers now validate the decoded object before replacing the editor. No interpolation or implicit reorientation is performed.
+
+- [NIfTI](https://raw.githubusercontent.com/NIFTI-Imaging/nifti_clib/master/niftilib/nifti1.h) uses the stored reader’s LPS affine, single-volume requirement and exact codes. Require an active transform. The stored reader accepts millimetres or the project’s unspecified-unit convention. Other units fail explicitly.
+- [DICOM PS3.3 C.7.6.2](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.6.2.html) supplies in-plane steps and each frame origin. Independent pydicom extraction finds four Highdicom planes at dense indices 0, 162, 163 and 164. Tests reject duplicate segment positions, half-plane ambiguity and shifts.
+- macOS arm64 runs of `cargo nextest run --locked -p ritk-snap --lib` cover 701 tests by default and 1,118 with Metal and `--features eframe-shell`. Each skips three external datasets. Eleven admission tests include all five tracked external SEG fixtures. Installed dialog interaction and clinical qualification remain open.
 
 ## AsterSlice browser workspace
 

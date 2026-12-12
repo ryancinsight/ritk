@@ -22,9 +22,12 @@ fn study_app() -> EguiApp {
 #[test]
 fn dicom_window_metadata_drives_initial_viewer_state() {
     let root = tempfile::tempdir().expect("window metadata fixture root");
-    let (filename, _) =
-        fixtures::write_grayscale_presentation(root.path(), "MONOCHROME2", Some("LINEAR"))
-            .expect("write window metadata fixture");
+    let (filename, _) = fixtures::grayscale::write_grayscale_presentation(
+        root.path(),
+        "MONOCHROME2",
+        Some("LINEAR"),
+    )
+    .expect("write window metadata fixture");
     let volume = load_volume_from_path(root.path().join(filename).as_path())
         .expect("decode window metadata fixture");
     let mut app = SnapApp::default();

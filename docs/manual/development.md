@@ -380,8 +380,14 @@ IO has decoded the stored samples and applied modality rescale. `MONOCHROME2`
 keeps the mapped value and `MONOCHROME1` inverts it once after the VOI mapping.
 When `VOI LUT Function (0028,1056)` is absent, the viewer uses DICOM's default
 `LINEAR` function. Explicit `LINEAR_EXACT` and `SIGMOID` values select their
-specified equations; an unsupported value or table-based `VOI LUT Sequence`
-fails at load instead of being approximated as a window.
+specified equations. When a table-based `VOI LUT Sequence` and a usable
+`Window Center` / `Window Width` are both present, the viewer admits the
+source image and logs that it did not apply the table. The authored window is
+eligible only for a qualified acquired view; reformats still follow the normal
+window policy. A LUT-only image, or a volume requiring interpolation that
+cannot retain the authored window mapping, still fails at load rather than
+silently drawing an unqualified substitute. Unsupported VOI
+functions and mixed per-slice functions also remain explicit load errors.
 
 The workflow fixture stores signed samples `−10, 0, 10, 20`, applies slope `2`
 and intercept `−10`, and declares `MONOCHROME1` with `LINEAR_EXACT`. The

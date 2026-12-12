@@ -22,6 +22,13 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 
 ### 0.4 · Establish the installed candidate baseline
 
+- [x] [patch] Verify initial contrast against sorted pixel ranks, rescaled DICOM bytes and the selected comparison plane (#1283).
+- [ ] [patch] Open a windowless 12-bit radiograph and a coronal MR study on installed hosts. Verify the opening plane, contrast, and persistence of a manual adjustment.
+- [x] [patch] Verify subunit PET output bytes, file LINEAR rejection, fractional drag and histogram state, and Metal MIP and VR samples (#1233, #1424).
+- [x] [patch] Verify three [packaged Chrome window cases](../scripts/browser_window.py) with real DICOM files, independent RGBA references and pointer drags (#1233).
+- [x] [patch] Check #1308 with reverse-order MR files, a constant signal, three window presets, two wheel directions, manual pinning, key `0`, and exact rendered pixels.
+- [ ] [patch] Repeat the fractional PET preset and drag on installed Windows and browser hosts.
+
 - [ ] **0.4.0 — Baseline the release graph.** Reconcile viewer 0.4.0, I/O 0.10.0, the crates.io inventory and installed PyPI wheel. Record a first-open trace on retained CT and redistributable MRI.
 - [ ] **0.4.1 — Verify study admission.** Open a single file, nested extensionless folder and DICOMDIR file set. Compare SOP/series inventory and the expected 34-slice selection on the retained five-series CT when applicable. [Series check](../scripts/verify_ct_series_selection.py)
 - [ ] **0.4.2 — Verify stored scalar values.** Check packed 1-bit, signed/unsigned 16-bit words, high-bit alignment and supported integer/IEEE paths against independent stored samples. Verify cursor and window readback. [Scalar tests](../crates/ritk-snap/src/dicom/loader/tests/scalar_precision.rs)
@@ -38,6 +45,9 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 ### 0.5 · Stabilize geometry, calibration and resource contracts
 
 - [ ] **0.5.0 — Assign contract ownership.** Trace stored/physical values, grid/space, affine, feature and re-export rules from the format owners through the viewer, CLI and Python. Identify public compatibility effects.
+- [x] [patch] Check all axes of `Spacing<3>` at the finite positive boundary on main. Verify that failed `try_set` calls preserve the original bits. [Tests](../crates/ritk-spatial/src/tests_spacing.rs)
+- [x] [major] Accept [ADR 0070](adr/0070-checked-voxel-spacing.md) and remove both unchecked spacing writes under [#1170](https://github.com/ryancinsight/ritk/issues/1170). Verify typed rejection and finite stride boundaries.
+- [ ] [major] Before publishing ritk-spatial 0.7.0, coordinate versions of dependents sharing spatial types and verify the normalized cohort from a clean registry consumer.
 - [ ] **0.5.1 — Verify index/world geometry.** Round-trip landmarks with nonzero origin, anisotropy, obliquity and reflection. Pin ZYX order and the LPS/RAS boundary. [Coordinate mapping tests](../crates/ritk-core/tests/coordinate_mapping.rs)
 - [ ] **0.5.2 — Verify series and frame geometry.** Assert mixed-orientation rejection, gantry/irregular spacing behavior, pixel aspect, and acquired versus interpolated frame positions. [Series geometry](../crates/ritk-io/src/format/dicom/reader/tests/geometry.rs)
 - [ ] **0.5.3 — Verify intensity calibration.** Preserve raw samples and declared units through per-frame rescale and real-world mappings. Compare calibrated output once before narrowing. [Calibration ticket](../backlog/RITK-DICOM-CALIBRATION-UNITS-001.md)
@@ -84,6 +94,7 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 
 - [ ] **0.8.0 — Confirm advanced scope.** Map accepted tools to native, CLI, Python or Rust entry points, dependencies, fixture IDs, reference outputs and explicit exclusions.
 - [ ] **0.8.1 — Qualify filtering and morphology.** Check spacing, boundaries and dtype against analytic/SimpleITK references, then verify native preview/reset and saved settings. [Filter work](../backlog/RITK-SNAP-NATIVE-FILTERS-001.md)
+- [x] [patch] Exercise the segmentation importer against matching, mirrored, displaced and sparse grids, including five external SEG files (#1236).
 - [ ] **0.8.2 — Qualify segmentation and RT.** Check label identity/geometry, supported SEG and RT structures, and RT Dose scaling, units and frame offsets. Document unsupported paths. [Segmentation](../backlog/RITK-SNAP-NATIVE-SEGMENTATION-001.md) · [RT](../backlog/RITK-SNAP-NATIVE-RT-001.md)
 - [ ] **0.8.3 — Qualify projections and 3D.** Compare supported MIP/minIP/mean/volume rendering against named phantom readback and replay cancel and navigation. [Projection](../backlog/RITK-SNAP-NATIVE-PROJECTION-001.md) · [Volume rendering](../backlog/RITK-SNAP-NATIVE-VR-001.md)
 - [ ] **0.8.4 — Qualify PET and fusion.** Verify classic timing, Enhanced PET per-frame and concatenation calibration, SUV and gate/time selection. Record fused readback and measured/interpolated provenance. [Fusion](../backlog/RITK-SNAP-NATIVE-FUSION-001.md)

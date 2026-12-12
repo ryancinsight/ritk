@@ -39,17 +39,13 @@ impl SnapApp {
 
         let mut state = ViewerState::new();
         state.slice_index = shape[0] / 2;
-        state.window = Some(
-            crate::render::grayscale::file_window_for_plane(
-                &vol,
-                protocol.preferred_axis,
-                state.slice_index,
-            )
-            .unwrap_or_else(|| {
-                crate::render::FileWindow::try_new(protocol.window_center, protocol.window_width)
-                    .expect("hanging-protocol window width is at least 1")
-            }),
-        );
+        let axis = protocol.preferred_axis.min(2);
+        state.window = Some(crate::render::grayscale::opening_window(
+            &vol,
+            axis,
+            shape[axis] / 2,
+            protocol,
+        ));
 
         self.cine.stop();
         #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
@@ -71,7 +67,7 @@ impl SnapApp {
         self.image_browse = Vec::new();
         self.viewer_state = state;
         self.window_source = super::window_level::WindowSource::FileFollow;
-        self.axis = protocol.preferred_axis.min(2);
+        self.axis = axis;
         self.coronal_slice = shape[1] / 2;
         self.sagittal_slice = shape[2] / 2;
         #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]

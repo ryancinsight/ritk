@@ -154,3 +154,45 @@ fn label_values_recover_from_their_float_representation() {
         .collect();
     assert_eq!(recovered, vec![0, 0, 0, 1, 17, 17]);
 }
+
+#[test]
+fn mean_length_cli_exports_weights_but_refuses_strength_report() {
+    let dir = tempfile::tempdir().expect("fixture directory");
+    let labels = dir.path().join("labels.nii");
+    ritk_io::format::nifti::write_nifti_labels(
+        &labels,
+        &[1, 1, 0, 0, 0, 0, 2, 2],
+        [8, 1, 1],
+        [0.0; 3],
+        [1.0; 3],
+        [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+    )
+    .expect("write label image");
+    let tractogram = dir.path().join("tracks.tck");
+    ritk_tck::TckTractogram {
+        header: ritk_tck::TckHeader::default(),
+        streamlines: vec![line([0.0, 0.0, 0.0], [-7.0, 0.0, 0.0])],
+    }
+    .write(&mut File::create(&tractogram).expect("create TCK"))
+    .expect("write 7 mm tract");
+    let output = dir.path().join("matrix.json");
+    let report = dir.path().join("measures.json");
+    let args = |measures| ConnectomeArgs {
+        tractogram: tractogram.clone(),
+        labels: labels.clone(),
+        assignment_radius: 0.0,
+        weighting: Weighting::MeanLength,
+        output: output.clone(),
+        measures,
+    };
+    let error = run(args(Some(report.clone()))).expect_err("mixed metric bundle is not supported");
+    assert!(format!("{error:#}").contains("MeanLength weights are physical path lengths"));
+    assert!(!report.exists());
+    assert!(!output.exists());
+
+    run(args(None)).expect("raw MeanLength matrix remains supported");
+    let json = std::fs::read_to_string(&output).expect("raw matrix output");
+    let matrix = ritk_connectome::ConnectivityMatrix::from_json(&json).expect("decode raw matrix");
+    assert_eq!(matrix.weighting(), EdgeWeighting::MeanLength);
+    assert_eq!(matrix.weight(1, 2), Some(7.0));
+}
