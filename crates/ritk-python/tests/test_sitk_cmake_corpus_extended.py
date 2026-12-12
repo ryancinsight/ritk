@@ -1954,6 +1954,10 @@ class TestAdvancedSegmentationParity:
             sphere * 10.0
             + np.random.default_rng(42).standard_normal(sphere.shape) * 2.0
         ).astype(np.float32)
+        # Shift the minimum to 0. ITK 5.4 (SimpleITK 2.5) starts the search
+        # at (max - min) / 2 and ITK master at min + (max - min) / 2 (#1474);
+        # the two agree only when the minimum is 0.
+        noisy = noisy - noisy.min()
 
         actual = _ritk_np(
             ritk.segmentation.threshold_maximum_connected_components(
