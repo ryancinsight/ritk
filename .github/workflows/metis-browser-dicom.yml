@@ -397,7 +397,8 @@ jobs:
           )
           generator="$tools/xcodegen/bin/xcodegen"
           for architecture in arm64 x86_64; do
-            lipo -verify_arch "$architecture" "$generator"
+            # Xcode 16 parses every argument after -verify_arch as an architecture.
+            lipo "$generator" -verify_arch "$architecture"
           done
           "$generator" generate
 

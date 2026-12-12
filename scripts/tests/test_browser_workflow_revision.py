@@ -83,7 +83,7 @@ class BrowserWorkflowRevisionTests(unittest.TestCase):
         self.assertRegex(step, r"XcodeGen/releases/download/\d+\.\d+\.\d+/xcodegen\.zip")
         self.assertRegex(step, r"[a-f0-9]{64}  xcodegen\.zip")
         operations = ("set -euo pipefail", "curl ", "shasum -a 256 -c -", "unzip ",
-                      "lipo -verify_arch", '"$generator" generate')
+                      'lipo "$generator" -verify_arch "$architecture"', '"$generator" generate')
         offsets = [step.index(operation) for operation in operations]
         self.assertEqual(offsets, sorted(offsets))
         self.assertIn("for architecture in arm64 x86_64", step)

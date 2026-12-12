@@ -14,7 +14,9 @@ passed. The 15-minute limit expired during the public reference study.
 Use the [2.49.0 release](https://github.com/yonaskolb/XcodeGen/releases/tag/2.49.0)
 and check its SHA-256 before extraction, then require both executable slices.
 Local download, verification and project generation took 1.41 seconds.
-Test bundles compiled for arm64 and x86_64. Hosted execution of the
+Test bundles compiled for arm64 and x86_64. [Xcode 16.4 on Intel](https://github.com/ryancinsight/ritk/actions/runs/48937725720/job/150516258178)
+requires the input before `-verify_arch`. With that order both slices
+pass and an ARM-only executable fails the Intel check. Hosted execution of the
 native file picker and final pixel comparison remains necessary.
 
 ## AsterSlice 0.4.0 shared session [patch]
