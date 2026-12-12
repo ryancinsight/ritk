@@ -456,3 +456,7 @@ fn circular_convolution(
     f64::inverse_3d_half_into(&plan, &mut signal_spectrum, &mut signal);
     Ok(signal.into_vec())
 }
+
+#[cfg(test)]
+#[path = "tests_fft.rs"]
+mod tests;
