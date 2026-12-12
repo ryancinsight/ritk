@@ -194,6 +194,26 @@ three isolated peaks from [0, 10] to [100, 110] selects every voxel. Three
 disjoint single-label inputs return [1, 3, 4]. Both modules promise parity,
 so corrections need a separate compatibility decision.
 
+## Segmentation compatibility [major]
+
+SimpleITK 2.5.8 reproduces [#1474](https://github.com/ryancinsight/ritk/issues/1474)
+and [#1475](https://github.com/ryancinsight/ritk/issues/1475). Translating
+a line with three isolated peaks from [0, 10] to [100, 110] selects every
+voxel. Three disjoint single-label inputs return [1, 3, 4]. The candidate
+follows ITK revision `20e3f9ce` for the initial midpoint and per-input
+collision queue. Both changes remain outside the patch target pending
+a decision on migrating callers that rely on the documented behaviour.
+
+In [#1489](https://github.com/ryancinsight/ritk/pull/1489) subtracting endpoints −2^62 and 2^62 panicked. Unsigned
+half-spans preserve the lower and upper integer midpoint conventions.
+The [Python comparator](crates/ritk-python/tests/test_sitk_cmake_corpus_extended.py)
+retains the rounded integer control and exercises the original fractional inputs.
+Compare both signed and shifted inputs exactly by rounding the reference
+half away from zero before translating the integer minimum to zero.
+Keep also assigns 2^24 + 1 after a collision at 2^24. The float image
+rounds both labels to 2^24. A checked failure or different representation
+requires an explicit API decision.
+
 ## Segmentation patient grids [patch]
 
 On `783eb71c0`, [#1236](https://github.com/ryancinsight/ritk/issues/1236) loses undo history for an equal-size reflected NIfTI and a displaced SEG. The NIfTI regression extracts the dialog's unchanged file operation to pass an actual path. Both readers now validate the decoded object before replacing the editor. No interpolation or implicit reorientation is performed.

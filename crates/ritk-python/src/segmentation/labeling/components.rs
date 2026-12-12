@@ -124,15 +124,15 @@ pub fn vector_connected_component(
     Ok(into_py_image(out))
 }
 
-/// Threshold an image at the lower value that maximizes the number of connected
-/// components, matching `SimpleITK.ThresholdMaximumConnectedComponents`.
+/// Search for a threshold with a high count of face-connected components.
 ///
-/// Binary-searches the threshold `T` maximizing the count of connected
-/// components (size ≥ `minimum_object_size`, face connectivity) in the band
-/// `T ≤ I ≤ upper_boundary`, then returns that binary mask (1 inside, 0 outside).
+/// Count components of at least `minimum_object_size` in the band
+/// `T ≤ I ≤ upper_boundary`. The search starts at the bracket midpoint
+/// (ITK revision `20e3f9ce`). SimpleITK 2.5.8 starts at half the range,
+/// so the masks can differ when the rounded minimum is nonzero (#1474).
 ///
 /// Args:
-///     image: Input (integer-valued) PyImage.
+///     image: Input PyImage. Values round to integers with ties away from zero.
 ///     minimum_object_size: Components smaller than this are not counted (default 0).
 ///     upper_boundary: Upper threshold bound; `None` uses the image maximum.
 ///

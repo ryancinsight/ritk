@@ -84,10 +84,15 @@
 
 - [patch] [#1176](https://github.com/ryancinsight/ritk/issues/1176) K-means counts cluster members as integers and sums their intensities in `f64`. An `f32` count stopped at 2²⁴, so a cluster larger than that (e.g. the background of a 512×512×128 volume) got a centroid pulled toward its first voxel.
 - [patch] [#1478](https://github.com/ryancinsight/ritk/issues/1478) Marker-controlled watershed now assigns both signs of zero the same flood priority. A negative zero in a valley could move the dividing line off the ridge. Positive subnormals retain their distinct priority.
-- [patch] [#1474](https://github.com/ryancinsight/ritk/issues/1474) `ThresholdMaximumConnectedComponentsFilter` starts its threshold search at the midpoint `lo + (hi − lo)/2`, as ITK does. Images whose minimum exceeded half their range, such as MR or PET with a positive floor, returned a threshold below the minimum and an all-foreground mask.
-- [patch] [#1475](https://github.com/ryancinsight/ritk/issues/1475) `merge_label_maps` with `MergeLabelMethod::Keep` relabels each colliding object once, as ITK `main` does. With three or more inputs, objects deferred by an earlier input were re-added for every later input, so labels were skipped and stale copies could overwrite later objects. Released ITK up to v6.0b02 and SimpleITK 2.x still show the old behaviour.
 - [patch] [#1194](https://github.com/ryancinsight/ritk/issues/1194) SLIC connectivity enforcement merges each small fragment into the adjacent component with the closest mean intensity over its whole boundary, preferring components of at least `min_component_size`. It previously took the first boundary voxel's neighbours in raster order, could choose a small neighbour, and rescanned the whole image twice for every small fragment. A 120×120 image of 2×2 fragments now takes 24 ms instead of 5.2 s in a debug build.
 - [patch] [#1479](https://github.com/ryancinsight/ritk/issues/1479) STAPLE documentation states the real clamp ε = 1e-6 (it said 1e-10) and lists how `staple` and Python `staple_ensemble` differ from SimpleITK's `STAPLEImageFilter`: adaptive prior, starting values, clamp, convergence test and foreground test. Results are unchanged.
+
+## Proposed segmentation changes awaiting compatibility review
+
+### Breaking
+
+- [major] [#1474](https://github.com/ryancinsight/ritk/issues/1474) Starting at the bracket midpoint can change masks on images with a nonzero rounded minimum. The candidate uses unsigned spans to cover the full signed threshold range. Compare previously saved masks before migrating.
+- [major] [#1475](https://github.com/ryancinsight/ritk/issues/1475) Keep assigns colliding objects once per input. With three or more inputs this can change object IDs and overlap winners. Rebuild label-indexed metadata from the resulting objects before migrating.
 
 ## RITK Connectome (workspace-only, unreleased)
 

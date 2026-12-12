@@ -23,14 +23,15 @@
 //! `itk::LabelMapToLabelImageFilter`).
 //!
 //! # ITK / SimpleITK parity
-//! Matches `itk::MergeLabelMapFilter` on ITK `main`, whose `MergeWithKeep`
+//! Follows `itk::MergeLabelMapFilter` at ITK `20e3f9ce`, whose `MergeWithKeep`
 //! declares the deferred `labelObjects` deque inside the per-input loop
 //! (`Modules/Filtering/LabelMap/include/itkMergeLabelMapFilter.hxx`).
-//! For two inputs this is bit-exact to
-//! `sitk.LabelMapToLabel(sitk.MergeLabelMap([…], method))` for all four methods.
+//! Exact label identity requires input and assigned labels to fit `u32`
+//! and be representable in the `f32` image. In particular, Keep assigning
+//! 2^24 + 1 after a collision at 2^24 produces indistinguishable pixels.
 //!
-//! Released ITK up to v6.0b02 (and the SimpleITK 2.x builds on it) declare
-//! that deque once, before the loop, so with three or more inputs every later
+//! ITK 5.4 (SimpleITK 2.5.8) declares that deque once, before the loop.
+//! With three or more inputs every later
 //! input re-pushes the objects deferred by earlier inputs. Those objects then
 //! take a second, higher label, the first label stops appearing in the output,
 //! and later labels skip values (inputs `{A:1}`, `{B:1}`, `{C:1}` give
@@ -127,10 +128,8 @@ fn rasterize(objects: &[(u32, Vec<usize>)], n: usize) -> Vec<f32> {
 /// - Voxel values are non-negative integer labels (0 = background).
 ///
 /// # Postcondition
-/// - Output equals `LabelMapToLabelImageFilter(MergeLabelMapFilter(images, method))`
-///   on ITK `main`; for two inputs this equals
-///   `sitk.LabelMapToLabel(sitk.MergeLabelMap(images, method))` (see the module
-///   docs for the `Keep` difference from released ITK with three or more inputs).
+/// - Output uses the ITK label object rules described above. The `f32`
+///   raster cannot distinguish all integer labels above 2^24.
 /// - Spatial metadata is inherited from `images[0]`.
 pub fn merge_label_maps<B: Backend>(
     images: &[&Image<f32, B, 3>],
