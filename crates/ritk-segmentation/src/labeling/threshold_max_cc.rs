@@ -1,14 +1,14 @@
-//! Threshold that maximizes the number of connected components.
+//! Threshold search by connected component count.
 //!
 //! # Mathematical Specification
 //!
-//! Ports `itk::ThresholdMaximumConnectedComponentsImageFilter`. It binary-
-//! searches the lower threshold `T` that maximizes the number of connected
-//! components (of size ≥ `minimum_object_size`) in the binary mask
-//! `T ≤ I ≤ upper_boundary`, then outputs that mask (`inside_value` /
-//! `outside_value`).
+//! The ITK search compares component counts at two trial thresholds
+//! and returns a mask for the final lower bound `T` and fixed upper bound.
+//! Counts can have several peaks. On the line `[3, 2, 3, 0]`, thresholds
+//! 0 and 2 each give one component. The tie selects 0 even though
+//! threshold 3 would give two. There is no global optimality guarantee.
 //!
-//! The search follows ITK exactly, in integer pixel arithmetic:
+//! For a nonempty bracket the integer search is
 //!
 //! ```text
 //! lo = min I,  hi = min(max I, upper_boundary)
@@ -76,7 +76,7 @@ impl ThresholdMaximumConnectedComponentsFilter {
         }
     }
 
-    /// Find the component-maximizing threshold and return the binary mask.
+    /// Run the bounded search and return the binary mask.
     pub fn apply<B: Backend>(&self, image: &Image<f32, B, 3>) -> Image<f32, B, 3> {
         let (vals, dims) = extract_vec_infallible(image);
         rebuild(
@@ -93,7 +93,7 @@ impl ThresholdMaximumConnectedComponentsFilter {
         )
     }
 
-    /// Find the component-maximizing threshold and return a Coeus-native mask.
+    /// Run the bounded search and return a Coeus-native mask.
     ///
     /// # Errors
     ///

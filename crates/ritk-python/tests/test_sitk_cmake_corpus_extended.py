@@ -1994,6 +1994,14 @@ class TestAdvancedSegmentationParity:
         )
         np.testing.assert_array_equal(actual, [[[0, int(tie > 0), 1, 1]]])
 
+    def test_threshold_maximum_connected_components_left_tie(self):
+        """The equal counts at 0 and 2 select 0. The two peaks at 3 remain joined."""
+        line = np.array([[[3, 2, 3, 0]]], dtype=np.float32)
+        actual = _ritk_np(
+            ritk.segmentation.threshold_maximum_connected_components(_ritk(line))
+        )
+        np.testing.assert_array_equal(actual, [[[1, 1, 1, 1]]])
+
     def test_threshold_maximum_connected_components_matches_sitk(self):
         """threshold_maximum_connected_components matches sitk.ThresholdMaximumConnectedComponents."""
         sphere = _sphere_volume()
