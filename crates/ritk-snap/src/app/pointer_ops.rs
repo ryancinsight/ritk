@@ -322,8 +322,7 @@ impl SnapApp {
         let Some(point) = pos else { return };
         let Some(volume) = &self.loaded else { return };
         // The label buffer stays in acquired order when the axial browser is sorted.
-        let plane =
-            crate::volume::physical_plane(&self.image_browse, axis, self.axis_slice_info(axis).0);
+        let plane = self.displayed_plane(axis);
         let Some(voxel) = image_point_to_voxel(volume.shape, axis, plane, point) else {
             return;
         };
@@ -369,8 +368,7 @@ impl SnapApp {
         pos: Option<ImagePoint>,
     ) {
         let Some(point) = pos else { return };
-        let slice_index =
-            crate::volume::physical_plane(&self.image_browse, axis, self.axis_slice_info(axis).0);
+        let slice_index = self.displayed_plane(axis);
         let Some(volume) = &self.loaded else { return };
         let Some(cursor) = self.linked_cursor.as_mut() else {
             return;
@@ -406,8 +404,7 @@ impl SnapApp {
             self.pointer_suv = None;
             return;
         };
-        let slice_index =
-            crate::volume::physical_plane(&self.image_browse, axis, self.axis_slice_info(axis).0);
+        let slice_index = self.displayed_plane(axis);
         let Some(voxel) = image_point_to_voxel(volume.shape, axis, slice_index, point) else {
             self.pointer_intensity = 0.0;
             self.pointer_suv = None;

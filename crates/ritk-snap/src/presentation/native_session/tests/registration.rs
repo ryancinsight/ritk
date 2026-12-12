@@ -20,6 +20,17 @@ fn click_control(session: &mut NativeViewerSession, menu: Option<Menu>, action: 
 
 #[test]
 fn rigid_registration_from_tools_opens_a_separate_preview() {
+    check_preview(false);
+}
+
+#[test]
+fn sorted_comparison_registration_opens_at_the_fixed_plane() {
+    check_preview(true);
+}
+
+fn check_preview(sorted: bool) {
+    let _trace = crate::tests::trace();
+    let arrange = tracing::info_span!("arrange").entered();
     let mut fixed = test_volume([8; 3]);
     fixed.data = Arc::new((0..512).map(|n| ((n * n + n / 7) % 31) as f32).collect());
     let mut moving = fixed.clone();
@@ -27,6 +38,12 @@ fn rigid_registration_from_tools_opens_a_separate_preview() {
     moving.data = Arc::new(fixed.data.iter().map(|v| 100. - v).collect());
     let expected = Arc::clone(&moving.data);
     let (mut session, _dir) = session_with_volume(fixed);
+    if sorted {
+        session.app.install_image_order((0..8).rev().collect());
+    }
+    session.app.set_slice_for_axis(0, 4);
+    drop(arrange);
+    let act = tracing::info_span!("act").entered();
     let register = WindowAction::RigidRegistration;
     click_control(&mut session, None, WindowAction::OpenMenu(Menu::Tools));
     click_control(&mut session, Some(Menu::Tools), register);
@@ -53,7 +70,10 @@ fn rigid_registration_from_tools_opens_a_separate_preview() {
         "{}",
         session.active_app().status_message
     );
+    drop(act);
+    let _assert = tracing::info_span!("assert").entered();
     let preview = &session.compare_panels[1];
+    assert_eq!(preview.app.axis_slice_info(0).0, if sorted { 3 } else { 4 });
     assert_eq!(preview.series_index, None);
     assert!(session
         .series_panel_label(2)

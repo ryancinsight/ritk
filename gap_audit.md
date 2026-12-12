@@ -216,7 +216,13 @@ At `fc5f2c7c0` the first boundary hid the closest neighbour. In the [earlier con
 
 ## Sorted brush planes [patch]
 
-At `42ab1a2db` the [label brush](https://github.com/ryancinsight/ritk/issues/1462) painted plane 0 when Instance Number order displayed plane 2. For physical instances [2, 3, 1], the permutation [2, 0, 1] maps axial index 0 to 2. Applying it twice would give 1. The shared brush now maps once before indexing the canonical volume. Coronal and sagittal positions remain physical. The three-axis regression verifies the complete buffers after paint, erase, undo and redo. Other geometry consumers remain open.
+At `42ab1a2db` the [label brush](https://github.com/ryancinsight/ritk/issues/1462) painted plane 0 when Instance Number order displayed plane 2. For physical instances [2, 3, 1], the permutation [2, 0, 1] maps axial index 0 to 2. Applying it twice would give 1. The shared brush now maps once before indexing the canonical volume. Coronal and sagittal positions remain physical. The three-axis regression verifies the complete buffers after paint, erase, undo and redo. The comparison checks below cover the other reported consumers.
+
+## Sorted comparisons [patch]
+
+At `89d861b22` a reversed source and a cyclic target exposed five failures in [#1462](https://github.com/ryancinsight/ritk/issues/1462). Source x = 14 mm maps to target slot 1, while the original sync selected slot 0. The [native regressions](crates/ritk-snap/src/presentation/native_session/tests/series_browser/panel_routing/sorted.rs) also check signed travel, the brush voxel, two overlay colors and a stationary scrollbar. The registration worker must open a reversed eight-plane preview at physical 3 for fixed slot 4.
+
+Use one mapping boundary on SnapApp (option B). Navigation, counters and snapshots retain browse slots. The image and patient stack stay in canonical order. For each panel, P maps slot to plane in constant time. The existing inverse search maps a physical target to its unique slot in O(depth) time with no extra storage. Orthogonal views use identity. Per-site conversions risk omissions, index newtypes would change more interfaces, and copying patient stacks on sort would break ordered distance search. Review annotation persistence and point intensity separately.
 
 ## Segmentation patient grids [patch]
 

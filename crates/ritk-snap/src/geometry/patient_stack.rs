@@ -1,4 +1,4 @@
-//! Physical planes of a classic DICOM acquisition in displayed slice order.
+//! Physical planes in canonical volume order, independent of the browse permutation.
 
 use aequitas::systems::si::{
     dimensions::Angle as AngleDimension,
@@ -102,7 +102,7 @@ impl PatientStack {
             centers.push(center);
             pixel_spacing.push(spacing);
         }
-        // Orient the search coordinate along displayed indices, including reversed stacks.
+        // Orient the search coordinate along physical indices, including reversed stacks.
         if centers
             .get(1)
             .is_some_and(|c| (*c - centers[0]).dot(&normal) < 0.0)
@@ -195,7 +195,7 @@ impl PatientStack {
     }
 
     /// Each slice owns the interval between adjacent midplanes. At equal
-    /// distance the lower displayed index wins. Do not extrapolate beyond
+    /// distance the lower physical index wins. Do not extrapolate beyond
     /// the outer half gap at either end of the acquisition.
     fn nearest(&self, position: Length) -> Option<usize> {
         let position_mm = length_mm(position);

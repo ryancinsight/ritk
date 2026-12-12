@@ -13,7 +13,7 @@ impl NativeViewerSession {
         let Some(stack) = &source.patient_stacks[source.axis] else {
             return Ok(());
         };
-        let index = source.axis_slice_info(source.axis).0;
+        let index = source.displayed_plane(source.axis);
         let mut overlay = DisplayList::default();
         for (i, viewport) in self.viewports.iter().enumerate() {
             if i == self.active_panel {
@@ -27,7 +27,7 @@ impl NativeViewerSession {
             };
             let Some(trace) = app.patient_stacks[app.axis]
                 .as_ref()
-                .and_then(|target| stack.trace_on(index, target, app.axis_slice_info(app.axis).0))
+                .and_then(|target| stack.trace_on(index, target, app.displayed_plane(app.axis)))
             else {
                 continue;
             };

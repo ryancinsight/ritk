@@ -8,19 +8,7 @@ use crate::tools::interaction::{
 };
 use metis_ui_lang::PathCapture;
 
-fn roi_source_plane(browse_to_physical: &[usize], axis: usize, browse_index: usize) -> usize {
-    crate::volume::physical_plane(browse_to_physical, axis, browse_index)
-}
-
 impl SnapApp {
-    fn roi_source_plane(&self) -> usize {
-        roi_source_plane(
-            &self.image_browse,
-            self.axis,
-            self.axis_slice_info(self.axis).0,
-        )
-    }
-
     pub(in crate::app) fn finish_pending_polygon(&mut self) -> bool {
         let ToolState::Polygon { points, kind } = &self.tool_state else {
             return false;
@@ -183,7 +171,7 @@ impl SnapApp {
         let Some(vol) = &self.loaded else { return };
         let p1 = [start.y(), start.x()];
         let p2 = [end.y(), end.x()];
-        let slice = self.roi_source_plane();
+        let slice = self.displayed_plane(self.axis);
         let (pixels, width, height) = vol.extract_slice(self.axis, slice);
         let spacing_f32 = match Annotation::validate_spacing(spacing) {
             Ok(spacing) => spacing,
@@ -251,7 +239,7 @@ impl SnapApp {
         let Some(vol) = &self.loaded else { return };
         let p1 = [start.y(), start.x()];
         let p2 = [end.y(), end.x()];
-        let slice = self.roi_source_plane();
+        let slice = self.displayed_plane(self.axis);
         let (pixels, width, height) = vol.extract_slice(self.axis, slice);
         let spacing_f32 = match Annotation::validate_spacing(spacing) {
             Ok(spacing) => spacing,
@@ -353,14 +341,28 @@ fn exclusion_suffix(excluded: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::roi_source_plane;
-
     #[test]
     fn a_sorted_browse_index_reads_the_displayed_physical_plane() {
-        let browse_to_physical = [2, 0, 1];
-        assert_eq!(roi_source_plane(&browse_to_physical, 0, 0), 2);
-        assert_eq!(roi_source_plane(&browse_to_physical, 0, 1), 0);
-        assert_eq!(roi_source_plane(&browse_to_physical, 1, 0), 0);
+        let _trace = crate::tests::trace();
+        let mut app = tracing::info_span!("arrange").in_scope(|| {
+            let mut app = super::SnapApp::default();
+            app.load_volume(crate::app::tests::test_volume([3; 3]), String::new());
+            app.install_image_order(vec![2, 0, 1]);
+            app
+        });
+        for axis in 0..3 {
+            for (slot, expected) in [2, 0, 1].into_iter().enumerate() {
+                let plane = tracing::info_span!("act").in_scope(|| {
+                    app.set_slice_for_axis(axis, slot);
+                    app.displayed_plane(axis)
+                });
+                let _assert = tracing::info_span!("assert").entered();
+                assert_eq!(plane, if axis == 0 { expected } else { slot });
+                app.set_slice_for_axis(axis, (slot + 1) % 3);
+                app.set_displayed_plane(axis, plane);
+                assert_eq!(app.axis_slice_info(axis).0, slot);
+            }
+        }
     }
 }
 
