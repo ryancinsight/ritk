@@ -7,8 +7,12 @@ use super::{
     instance, listing, options, text, value, write, TestResult, CT_IMAGE_STORAGE, PATIENT_ID,
     PATIENT_NAME,
 };
-use ritk_dicom::dataset::{DicomTag, VR};
+use ritk_dicom::dataset::{DicomFile, DicomTag, VR};
 use std::fs;
+
+fn ct(sop: &str) -> Result<DicomFile, Box<dyn std::error::Error>> {
+    instance("1.2.3.10", sop, CT_IMAGE_STORAGE)
+}
 
 fn trace() -> tracing::subscriber::DefaultGuard {
     tracing::subscriber::set_default(
@@ -22,19 +26,13 @@ fn trace() -> tracing::subscriber::DefaultGuard {
 #[test]
 fn numbered_directory_output_passes_the_export_gate() -> TestResult {
     let _trace = trace();
-    let (source, destination, original_path, original_bytes) = tracing::info_span!("arrange")
-        .in_scope(|| -> Result<_, Box<dyn std::error::Error>> {
-            let source = tempfile::tempdir()?;
-            let destination = tempfile::tempdir()?;
-            let path = source.path().join("Doe-John_PAT001_1.2.3.10.1.dcm");
-            write(
-                &instance("1.2.3.10", "1.2.3.10.1", CT_IMAGE_STORAGE)?,
-                &path,
-            )?;
-            let bytes = std::fs::read(&path)?;
-            Ok((source, destination, path, bytes))
-        })?;
-
+    let arrange = tracing::info_span!("arrange").entered();
+    let source = tempfile::tempdir()?;
+    let destination = tempfile::tempdir()?;
+    let original_path = source.path().join("Doe-John_PAT001_1.2.3.10.1.dcm");
+    write(&ct("1.2.3.10.1")?, &original_path)?;
+    let original_bytes = fs::read(&original_path)?;
+    drop(arrange);
     let report = tracing::info_span!("act").in_scope(|| {
         anonymize_dicom_directory_verified(
             source.path(),
@@ -68,10 +66,7 @@ fn source_aliases_survive_both_file_entry_points() -> TestResult {
     let arrange = tracing::info_span!("arrange").entered();
     let root = tempfile::tempdir()?;
     let source = root.path().join("source.dcm");
-    write(
-        &instance("1.2.3.10", "1.2.3.10.1", CT_IMAGE_STORAGE)?,
-        &source,
-    )?;
+    write(&ct("1.2.3.10.1")?, &source)?;
     let original = fs::read(&source)?;
     let hard = root.path().join("hard.dcm");
     fs::hard_link(&source, &hard)?;
@@ -80,27 +75,23 @@ fn source_aliases_survive_both_file_entry_points() -> TestResult {
     #[cfg(unix)]
     std::os::unix::fs::symlink(&source, &link)?;
     drop(arrange);
-    for target in [
+    let gate = VerifyOptions::default();
+    let targets = [
         &source,
         &hard,
         #[cfg(unix)]
         &link,
-    ] {
+    ];
+    for target in targets {
         for verified in [false, true] {
-            let error = tracing::info_span!("act", verified)
-                .in_scope(|| {
-                    if verified {
-                        anonymize_dicom_file_verified(
-                            &source,
-                            target,
-                            &options(),
-                            &VerifyOptions::default(),
-                        )
-                    } else {
-                        anonymize_dicom_file(&source, target, &options())
-                    }
-                })
-                .expect_err("the destination aliases the original");
+            let act = tracing::info_span!("act", verified).entered();
+            let result = if verified {
+                anonymize_dicom_file_verified(&source, target, &options(), &gate)
+            } else {
+                anonymize_dicom_file(&source, target, &options())
+            };
+            drop(act);
+            let error = result.expect_err("the destination aliases the original");
             let _assert = tracing::info_span!("assert").entered();
             assert!(error.to_string().contains("same file"), "{error:#}");
             assert_eq!(fs::read(&source)?, original);
@@ -125,7 +116,7 @@ fn verify_publication(occupied: bool) -> TestResult {
     let arrange = tracing::info_span!("arrange").entered();
     let source = tempfile::tempdir()?;
     let input = source.path().join("source.dcm");
-    let mut object = instance("1.2.3.10", "1.2.3.10.1", CT_IMAGE_STORAGE)?;
+    let mut object = ct("1.2.3.10.1")?;
     object.put(text(
         DicomTag::new(0x0008, 0x1030),
         VR::LO,
@@ -173,18 +164,12 @@ fn cross_study_failure_preserves_only_the_prior_export() -> TestResult {
     let input = tempfile::tempdir()?;
     let output = tempfile::tempdir()?;
     let first = input.path().join("a.dcm");
-    write(
-        &instance("1.2.3.10", "1.2.3.10.1", CT_IMAGE_STORAGE)?,
-        &first,
-    )?;
+    write(&ct("1.2.3.10.1")?, &first)?;
     let prior = output.path().join("000001.dcm");
     anonymize_dicom_file(&first, &prior, &options())?;
     let before = fs::read(&prior)?;
-    write(
-        &instance("1.2.3.10", "1.2.3.10.2", CT_IMAGE_STORAGE)?,
-        &first,
-    )?;
-    let mut other = instance("1.2.3.10", "1.2.3.10.3", CT_IMAGE_STORAGE)?;
+    write(&ct("1.2.3.10.2")?, &first)?;
+    let mut other = ct("1.2.3.10.3")?;
     other.put(text(DicomTag::new(0x0020, 0x000D), VR::UI, "1.2.3.99"));
     write(&other, &input.path().join("b.dcm"))?;
     drop(arrange);
@@ -202,5 +187,30 @@ fn cross_study_failure_preserves_only_the_prior_export() -> TestResult {
     assert!(error.to_string().contains("StudyInstanceUID"), "{error:#}");
     assert_eq!(listing(output.path())?, ["000001.dcm"]);
     assert_eq!(fs::read(prior)?, before);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn rejected_file_reports_failed_removal() -> TestResult {
+    let _trace = trace();
+    let arrange = tracing::info_span!("arrange").entered();
+    let root = tempfile::tempdir()?;
+    let temporary = tempfile::NamedTempFile::new_in(root.path())?;
+    let gate =
+        super::super::verify::ensure_dicom_file_clean(temporary.path(), &VerifyOptions::default())
+            .expect_err("empty Part 10 file");
+    let reason = gate.to_string();
+    // An open file can be unlinked on Unix. Replace its name with a directory,
+    // which a file removal must refuse even for a privileged test process.
+    fs::remove_file(temporary.path())?;
+    fs::create_dir(temporary.path())?;
+    drop(arrange);
+    let error = tracing::info_span!("act").in_scope(|| super::super::reject_file(temporary, gate));
+    let _assert = tracing::info_span!("assert").entered();
+    assert!(error
+        .to_string()
+        .contains("Could not remove rejected output 1:"));
+    assert_eq!(error.root_cause().to_string(), reason);
     Ok(())
 }

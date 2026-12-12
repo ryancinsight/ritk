@@ -398,43 +398,58 @@ pub fn anonymize_dicom_file(
     output_path: impl AsRef<Path>,
     options: &AnonymizeOptions,
 ) -> Result<AnonymizeResult> {
-    let input_path = input_path.as_ref();
     let output_path = output_path.as_ref();
-    if output_path.exists() {
-        let same_file = same_file::is_same_file(input_path, output_path)
-            .context("Failed to compare input and output paths")?;
-        anyhow::ensure!(!same_file, "Input and output refer to the same file");
-    }
-    let obj = ritk_dicom::dataset::DicomFile::open(input_path)
-        .with_context(|| format!("Failed to open DICOM file {input_path:?}"))?;
-    let (anon, result) = anonymize_object(obj, options)?;
+    let (anon, result) = prepare_file(input_path.as_ref(), output_path, options)?;
     anon.write_to_file(output_path)
         .with_context(|| format!("Failed to write anonymized DICOM to {output_path:?}"))?;
     Ok(result)
 }
 
-/// Anonymize a DICOM file and verify the exported metadata is intact.
-///
-/// This is the export-gate entry point recommended for PACS-bound output: it
-/// runs `anonymize_dicom_file` and then verifies the written file re-parses,
-/// carries conformant and consistent UIDs, keeps geometry metadata coherent
-/// with the pixel payload, and contains none of the supplied
-/// `verify_options.prohibited_values`.
+fn prepare_file(
+    input_path: &Path,
+    output_path: &Path,
+    options: &AnonymizeOptions,
+) -> Result<(DicomFile, AnonymizeResult)> {
+    if output_path.try_exists()? {
+        anyhow::ensure!(
+            !same_file::is_same_file(input_path, output_path)?,
+            "Input and output refer to the same file"
+        );
+    }
+    let obj = ritk_dicom::dataset::DicomFile::open(input_path)
+        .with_context(|| format!("Failed to open DICOM file {input_path:?}"))?;
+    anonymize_object(obj, options)
+}
+
+/// Encode into a temporary sibling, then reparse it and run all metadata,
+/// UID, geometry and prohibited-value checks. Only a successful gate may
+/// replace the destination. A source alias is rejected before writing.
 ///
 /// # Errors
-/// Returns an error when anonymization fails, the export cannot be written, or
-/// verification finds any issue. When verification fails, the file this call
-/// wrote is removed first: a rejected export does not stay on disk.
+/// Reports preparation, encoding, verification and publication errors.
+/// A failed removal of a rejected temporary file identifies output 1.
 pub fn anonymize_dicom_file_verified(
     input_path: impl AsRef<Path>,
     output_path: impl AsRef<Path>,
     options: &AnonymizeOptions,
     verify_options: &verify::VerifyOptions,
 ) -> Result<AnonymizeResult> {
-    let result = anonymize_dicom_file(&input_path, &output_path, options)?;
-    if let Err(error) = verify::ensure_dicom_file_clean(&output_path, verify_options) {
-        let _ = std::fs::remove_file(&output_path);
-        return Err(error);
+    let output = output_path.as_ref();
+    let (anon, result) = prepare_file(input_path.as_ref(), output, options)?;
+    let parent = output.parent().context("Missing output file name")?;
+    let temporary = directory::stage_instance(&anon, parent)?;
+    if let Err(error) = verify::ensure_dicom_file_clean(temporary.path(), verify_options) {
+        return Err(reject_file(temporary, error));
     }
+    temporary
+        .persist(output)
+        .map_err(|error| reject_file(error.file, error.error.into()))?;
     Ok(result)
+}
+
+fn reject_file(temporary: tempfile::NamedTempFile, error: anyhow::Error) -> anyhow::Error {
+    match temporary.close() {
+        Ok(()) => error,
+        Err(cause) => error.context(format!("Could not remove rejected output 1: {cause}")),
+    }
 }

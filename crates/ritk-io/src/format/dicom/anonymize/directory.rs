@@ -52,16 +52,16 @@ pub fn anonymize_dicom_directory(
     output_dir: impl AsRef<Path>,
     options: &AnonymizeOptions,
 ) -> Result<AnonymizeStats> {
-    Ok(anonymize_directory_run(input_dir, output_dir, options)?.0)
+    anonymize_directory_run(input_dir, output_dir, options, None)
 }
 
-/// The directory pass, also returning the paths it wrote so a failed
-/// verification gate can remove exactly the run's own files.
+/// Only the verified path retains a list of claimed numbers for rollback.
 fn anonymize_directory_run(
     input_dir: impl AsRef<Path>,
     output_dir: impl AsRef<Path>,
     options: &AnonymizeOptions,
-) -> Result<(AnonymizeStats, Vec<PathBuf>)> {
+    gate: Option<&verify::VerifyOptions>,
+) -> Result<AnonymizeStats> {
     let input_dir = input_dir.as_ref();
     let output_dir = output_dir.as_ref();
     let mut entries: Vec<PathBuf> = fs::read_dir(input_dir)
@@ -106,7 +106,9 @@ fn anonymize_directory_run(
         match result {
             Ok(target) => {
                 stats.success_count += 1;
-                written.push(target);
+                if gate.is_some() {
+                    written.push(target);
+                }
             }
             Err(error) => {
                 tracing::warn!(path = ?input_path, error = %error, "anonymization failed");
@@ -116,16 +118,24 @@ fn anonymize_directory_run(
         }
     }
 
-    Ok((stats, written))
+    if let Some(gate) = gate
+        && let Err(error) = verify::ensure_dicom_directory_clean(output_dir, gate)
+    {
+        let remaining = remove_written(&written);
+        if !remaining.is_empty() {
+            // Only generated output ordinals may appear in the cleanup context.
+            let ordinals: Vec<_> = remaining.iter().filter_map(|p| p.file_stem()).collect();
+            return Err(error.context(format!("Could not remove rejected outputs {ordinals:?}")));
+        }
+        return Err(error);
+    }
+    Ok(stats)
 }
 
-/// Encode once, then claim the next available number without a check/write
-/// race. Returns the published path.
-fn write_numbered_instance(
+pub(super) fn stage_instance(
     object: &DicomFile,
     output_dir: &Path,
-    ordinal: &mut usize,
-) -> Result<PathBuf> {
+) -> Result<tempfile::NamedTempFile> {
     let mut temporary = tempfile::NamedTempFile::new_in(output_dir)
         .context("Failed to create temporary anonymized DICOM file")?;
     {
@@ -135,6 +145,18 @@ fn write_numbered_instance(
             .context("Failed to encode anonymized DICOM")?;
         writer.flush().context("Failed to write anonymized DICOM")?;
     }
+
+    Ok(temporary)
+}
+
+/// Encode once, then claim the next available number without a check/write
+/// race. Returns the published path.
+fn write_numbered_instance(
+    object: &DicomFile,
+    output_dir: &Path,
+    ordinal: &mut usize,
+) -> Result<PathBuf> {
+    let mut temporary = stage_instance(object, output_dir)?;
 
     loop {
         *ordinal = ordinal
@@ -161,9 +183,8 @@ fn write_numbered_instance(
 /// Runs `anonymize_dicom_directory` and then a cross-file export gate
 /// (`verify::ensure_dicom_directory_clean`) that asserts one Study/Series UID
 /// set, unique SOPInstanceUIDs, and clean per-file metadata across the output
-/// directory. When the gate fails, the files this run wrote are removed
-/// first — a rejected export does not stay on disk — while files the run
-/// did not write are left alone.
+/// directory. A failed gate rolls back only the numbered paths claimed by
+/// this call. Removal failures identify the affected output numbers.
 ///
 /// # Errors
 /// Returns an error when the directory pass fails or verification finds any
@@ -174,10 +195,5 @@ pub fn anonymize_dicom_directory_verified(
     options: &AnonymizeOptions,
     verify_options: &verify::VerifyOptions,
 ) -> Result<AnonymizeStats> {
-    let (stats, written) = anonymize_directory_run(&input_dir, &output_dir, options)?;
-    if let Err(error) = verify::ensure_dicom_directory_clean(&output_dir, verify_options) {
-        remove_written(&written);
-        return Err(error);
-    }
-    Ok(stats)
+    anonymize_directory_run(input_dir, output_dir, options, Some(verify_options))
 }
