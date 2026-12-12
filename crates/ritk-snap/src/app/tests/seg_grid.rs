@@ -93,6 +93,53 @@ fn same_shape_mirrored_nifti_preserves_edits() -> anyhow::Result<()> {
     Ok(())
 }
 
+fn load_sparse_nifti() -> anyhow::Result<(SnapApp, Vec<u32>)> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("sparse.nii.gz");
+    let mut app = tracing::info_span!("arrange").in_scope(prepared);
+    let mut data = vec![0; SHAPE.iter().product()];
+    data[1] = 7;
+    data[10] = 2;
+    ritk_io::write_nifti_labels(
+        &path,
+        &data,
+        SHAPE,
+        [-8., 6., 10.],
+        [2.5, 2., 0.5],
+        [0., 0., 1., 0., 1., 0., 1., 0., 0.],
+    )?;
+    tracing::info_span!("act").in_scope(|| app.load_segmentation_nifti_file(&path));
+    Ok((app, data))
+}
+
+#[test]
+fn sparse_nifti_labels_are_visible_and_editable() -> anyhow::Result<()> {
+    let _trace = crate::tests::trace();
+    let (mut app, data) = load_sparse_nifti()?;
+    let _assert = tracing::info_span!("assert").entered();
+    let editor = app.label_editor.as_mut().expect("imported editor");
+    assert_eq!(editor.current_map().as_slice(), data);
+    assert_eq!(editor.current_map().table.len(), 2);
+    assert_eq!(editor.active_label_id(), 2);
+    for (id, color) in [(2, [154, 155, 150, 180]), (7, [55, 124, 44, 180])] {
+        let entry = editor
+            .current_map()
+            .table
+            .get_label(id)
+            .expect("foreground");
+        assert_eq!(entry.name, format!("Label {id}"));
+        assert_eq!(entry.color.0, color);
+        assert_eq!(entry.visible, ritk_annotation::Visibility::Visible);
+    }
+    editor.set_active_label(7).expect("select imported ID");
+    assert_eq!(editor.paint_voxel([0, 1, 2]), Ok(1));
+    assert_eq!(editor.current_map().label_at([0, 1, 2]), 7);
+    assert!(editor.undo());
+    assert_eq!(editor.current_map().as_slice(), data);
+    assert!(!editor.can_undo());
+    Ok(())
+}
+
 #[test]
 fn matching_nifti_retains_large_integer_ids() -> anyhow::Result<()> {
     let _trace = crate::tests::trace();
@@ -105,11 +152,25 @@ fn matching_nifti_retains_large_integer_ids() -> anyhow::Result<()> {
         [2.5, 2., 0.5],
         [0., 0., 1., 0., 1., 0., 1., 0., 0.],
     )?;
+    // 2^24 + 1 falls between consecutive binary32 values. Require the
+    // NIfTI UINT32 code so a lossy fixture cannot masquerade as this test.
+    let document = ritk_nifti::NiftiDocument::read(&path)?;
+    let header = document.header();
+    assert_eq!((header.datatype_code, header.bits_per_sample), (768, 32));
     tracing::info_span!("act").in_scope(|| app.load_segmentation_nifti_file(&path));
     let _assert = tracing::info_span!("assert").entered();
     let editor = app.label_editor.as_ref().expect("editor");
     assert!(!editor.can_undo());
     assert_eq!(editor.current_map().label_at([1, 0, 7]).0, 16_777_217);
+    assert_eq!(
+        editor
+            .current_map()
+            .table
+            .get_label(16_777_217)
+            .expect("large ID")
+            .name,
+        "Label 16777217"
+    );
     Ok(())
 }
 
