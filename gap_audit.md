@@ -4,7 +4,7 @@
 
 During [study import](https://github.com/ryancinsight/ritk/issues/1432) review, explicit paths, directory, selected file, DICOMDIR, named Part 10 bytes and C-STORE all admitted two candidates at a limit of one. Count inputs before filtering by series. A reachable, active DICOMDIR IMAGE requires a separate identity check even when its path repeats. Count those records before opening any member.
 
-All eight `candidate_ceiling` tests failed on the baseline. The six routes now decode the same ordered planes at two and reject at one. An over-limit count takes precedence over a missing indexed member or malformed selected file. Marking the missing reference inactive recovers the other two planes. Keep the separate AsterSlice import and source preservation checks open.
+The first eight `candidate_ceiling` tests failed on the baseline. The six routes now decode the same ordered planes at two and reject at one. An over-limit count takes precedence over a missing indexed member or malformed selected file. Marking the missing reference inactive recovers the other two planes. Review exposed an additional failure when a malformed selection lay outside the admitted set. Explicit and indexed paths now reject nonmembers before parsing. Two more checks cover interleaved series and repeated references to a single plane. Keep the separate AsterSlice import and source preservation checks open.
 
 ## Native DICOM frame destinations [minor]
 

@@ -163,3 +163,75 @@ fn limit_precedes_selected_file_parse() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn selected_file_must_belong_to_the_admitted_set_before_parsing() -> Result<()> {
+    let _trace = trace();
+    let dir = tracing::info_span!("arrange").in_scope(files)?;
+    index(&dir.path().join("DICOMDIR"), &["ONE"]);
+    let selected = dir.path().join("TWO");
+    std::fs::write(&selected, [0, 1, 2])?;
+    let limit = budget(1)?;
+    let (indexed, explicit) = tracing::info_span!("act").in_scope(|| {
+        (
+            scan_dicom_path_with_budget(&selected, &limit),
+            crate::format::dicom::scan_dicom_stack_from_files(&[dir.path().join("ONE")], &selected),
+        )
+    });
+    let _assert = tracing::info_span!("assert").entered();
+    for result in [indexed, explicit] {
+        assert_eq!(
+            result.expect_err("unindexed selection").to_string(),
+            "selected DICOM instance is not a member of the containing file set"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn repeated_references_count_before_path_deduplication() -> Result<()> {
+    let _trace = trace();
+    let dir = tracing::info_span!("arrange").in_scope(files)?;
+    let path = dir.path().join("DICOMDIR");
+    index(&path, &["ONE", "ONE"]);
+    super::fixtures::set_record_sop_instance(&path, 4, "2.25.74001.1");
+    let (short, exact) = (budget(1)?, budget(2)?);
+    let (rejected, accepted) = tracing::info_span!("act").in_scope(|| {
+        (
+            scan_dicom_path_with_budget(&path, &short),
+            scan_dicom_path_with_budget(&path, &exact),
+        )
+    });
+    let _assert = tracing::info_span!("assert").entered();
+    assert_eq!(
+        rejected.expect_err("two identity checks").to_string(),
+        "DICOM candidate instance count 2 exceeds budget 1"
+    );
+    assert_eq!(decode_dicom_series(accepted?, &exact)?.volume, [11.; 4]);
+    Ok(())
+}
+
+#[test]
+fn series_filter_cannot_hide_a_candidate() -> Result<()> {
+    let _trace = trace();
+    let dir = tracing::info_span!("arrange").in_scope(files)?;
+    std::fs::write(
+        dir.path().join("TWO"),
+        instance(Some(super::fixtures::OTHER), 2, 97),
+    )?;
+    let selected = dir.path().join("ONE");
+    let (short, exact) = (budget(1)?, budget(2)?);
+    let (rejected, accepted) = tracing::info_span!("act").in_scope(|| {
+        (
+            scan_dicom_path_with_budget(&selected, &short),
+            scan_dicom_path_with_budget(&selected, &exact),
+        )
+    });
+    let _assert = tracing::info_span!("assert").entered();
+    assert_eq!(
+        rejected.expect_err("two series").to_string(),
+        "DICOM candidate instance count 2 exceeds budget 1"
+    );
+    assert_eq!(decode_dicom_series(accepted?, &exact)?.volume, [11.; 4]);
+    Ok(())
+}
