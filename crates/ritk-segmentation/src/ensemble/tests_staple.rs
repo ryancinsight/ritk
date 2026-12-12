@@ -255,3 +255,22 @@ fn test_mismatched_lengths_panics() {
     ];
     let _ = staple(&raters, 100, STAPLE_TOL);
 }
+
+/// Identical raters on a balanced mask drive both parameters to 1 − ε.
+#[test]
+fn perfect_raters_stop_at_documented_clamp() {
+    let _trace = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_test_writer()
+            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
+            .finish(),
+    );
+    let raters = tracing::info_span!("arrange").in_scope(|| vec![vec![0.0, 1.0]; 3]);
+    let result = tracing::info_span!("act").in_scope(|| staple(&raters, 100, 1e-12));
+    let _assert = tracing::info_span!("assert").entered();
+    // Immediately below one the spacing is 2^-24. The distance from one
+    // to 1 − 10^-6 rounds to 17 such intervals (16.777216).
+    let expected = [f32::from_bits(1.0_f32.to_bits() - 17); 3];
+    assert_eq!(result.sensitivity, expected);
+    assert_eq!(result.specificity, expected);
+}

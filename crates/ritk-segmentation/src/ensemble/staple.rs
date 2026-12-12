@@ -30,18 +30,23 @@
 //! ```text
 //! W_sum = Σ_i W_i
 //! f     = W_sum / N
-//! p_k   = clamp( Σ_i(D_k[i] · W_i)          / W_sum,       ε, 1−ε )
-//! q_k   = clamp( Σ_i((1−D_k[i]) · (1−W_i))  / (N−W_sum),   ε, 1−ε )
+//! p_k   = clamp( Σ_i(D_k[i] · W_i)          / max(W_sum, ε),     ε, 1−ε )
+//! q_k   = clamp( Σ_i((1−D_k[i]) · (1−W_i))  / max(N−W_sum, ε),   ε, 1−ε )
 //! ```
-//! where ε = 1e-10 prevents log-domain underflow at parameter boundaries.
+//! where ε = `EPS` = 1e-6 keeps `log p_k`, `log(1 − p_k)`, `log q_k` and
+//! `log(1 − q_k)` finite, and keeps `1 − ε` below 1 after the cast to `f32`.
+//! The two denominators are also floored at ε. ITK uses `1e-10` for
+//! foreground matching.
 //!
 //! ## Convergence
 //!
 //! ```text
 //! max_k( |p_k_new − p_k_old| + |q_k_new − q_k_old| ) < tol
 //! ```
+//!
 
-/// Guard against log(0): clamping boundary for p_k and q_k.
+/// Guard against log(0): clamping boundary for p_k and q_k (the ε of the
+/// module's M-step).
 ///
 /// Chosen as 1e-6 rather than a smaller value so that the clamped f64 value `1 − EPS`
 /// is below the rounding midpoint `1 − 2^-25 ≈ 0.9999999702` between 1.0 and the
@@ -94,6 +99,27 @@ fn sigmoid_log_domain(log_a: f64, log_b: f64) -> f64 {
 /// # Panics
 /// - If `raters` is empty.
 /// - If any two masks have different lengths.
+///
+/// # Relation to ITK / SimpleITK `STAPLEImageFilter`
+///
+/// RITK updates the class prior at each M-step. ITK fixes it from the
+/// initial votes. The estimates can diverge on sparse masks (#1479).
+///
+/// | Step | RITK | ITK STAPLEImageFilter |
+/// |---|---|---|
+/// | Prior | Update `f = ΣW / N` each iteration | Mean vote fraction × `ConfidenceWeight` (default 1), fixed |
+/// | Start | `p = q = 0.99`, `f = 0.5`, E-step first | Per-voxel vote fraction, M-step first |
+/// | Clamp | `p`, `q` in `[1e-6, 1 − 1e-6]` | No clamp |
+/// | Convergence | `max_k(abs(Δp_k) + abs(Δq_k)) < tol` | All squared changes ≤ 1e-14 after the first iteration |
+/// | Foreground | `value > 0.5` | `abs(value − ForegroundValue) < 1e-10` |
+///
+/// For a zero denominator, [ITK 5.4.5](https://github.com/InsightSoftwareConsortium/ITK/blob/v5.4.5/Modules/Filtering/ImageCompare/include/itkSTAPLEImageFilter.hxx)
+/// divides unconditionally. [ITK 20e3f9ce](https://github.com/InsightSoftwareConsortium/ITK/blob/20e3f9ce/Modules/Filtering/ImageCompare/include/itkSTAPLEImageFilter.hxx)
+/// keeps the previous estimate, initialized to one. RITK floors the
+/// denominator at ε before applying the probability clamp.
+///
+/// The four-rater sphere test measures mean absolute posterior error below
+/// 5e-3 and absolute per-rater errors below 1e-2 against SimpleITK on that fixture.
 ///
 /// # Reference
 /// Warfield, Zou, Wells (2004) IEEE TMI 23(7):903–921.
