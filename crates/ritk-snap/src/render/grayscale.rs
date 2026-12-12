@@ -5,6 +5,9 @@
 //! rescale happen at the RITK IO boundary; this layer maps the resulting
 //! modality values to display samples.
 
+mod opening;
+pub(crate) use opening::opening_window;
+
 use thiserror::Error;
 
 use crate::{AcquiredPlanes, LoadedVolume};
@@ -206,7 +209,7 @@ impl WindowLevel {
     /// The default function follows DICOM PS3.3 C.11.2.1.2: the lower and
     /// upper thresholds are `c - 0.5 - (w - 1) / 2` and
     /// `c - 0.5 + (w - 1) / 2`; the upper threshold is exclusive. Widths
-    /// below one are clamped to one because DICOM requires `w >= 1`.
+    /// below one are display-only and use exact continuous boundaries.
     #[inline]
     pub fn apply(&self, value: f64) -> u8 {
         self.apply_with_function(value, VoiLutFunction::Linear)
@@ -224,7 +227,7 @@ impl WindowLevel {
         if value.is_nan() {
             return 0;
         }
-        let width = self.width_for_function(function);
+        let (function, width) = self.display_mapping(function);
         let normalized = match function {
             VoiLutFunction::Linear => linear(value, self.center, width),
             VoiLutFunction::LinearExact => linear_exact(value, self.center, width),
@@ -239,12 +242,20 @@ impl WindowLevel {
         byte
     }
 
-    /// The width floor belongs to DICOM LINEAR, not the other VOI mappings.
-    pub(crate) fn width_for_function(self, function: VoiLutFunction) -> f64 {
-        if function == VoiLutFunction::Linear || self.width <= 0.0 || !self.width.is_finite() {
-            self.width.max(1.0)
+    /// DICOM PS3.3 C.11.2.1.2 permits LINEAR only for w >= 1. File
+    /// admission already excludes smaller LINEAR widths. Consequently any
+    /// positive subunit width reaching default LINEAR here is a display
+    /// interval. C.11.2.1.3.2 maps c +/- w/2 exactly to black and white.
+    /// Keep w = 1 as the DICOM step and preserve explicit SIGMOID.
+    #[inline]
+    fn display_mapping(self, function: VoiLutFunction) -> (VoiLutFunction, f64) {
+        if !self.width.is_finite() || self.width <= 0.0 {
+            return (function, 1.0);
+        }
+        if function == VoiLutFunction::Linear && self.width < 1.0 {
+            (VoiLutFunction::LinearExact, self.width)
         } else {
-            self.width
+            (function, self.width)
         }
     }
 
@@ -362,6 +373,21 @@ impl GrayscalePresentation {
         } else {
             mapped
         }
+    }
+
+    /// Resolve the width and function together before uploading either
+    /// uniform. The shaders already implement the exact transfer function.
+    #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
+    pub(crate) fn gpu_mapping(self, window: WindowLevel) -> (f32, u32) {
+        let (voi_function, width) = window.display_mapping(self.voi_function);
+        let mapped = Self {
+            voi_function,
+            ..self
+        };
+        (
+            <f32 as eunomia::FloatElement>::from_f64(width),
+            mapped.gpu_code(),
+        )
     }
 
     /// Return the compact presentation bitfield used by the GPU uniform.

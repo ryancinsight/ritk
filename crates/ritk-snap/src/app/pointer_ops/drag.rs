@@ -2,8 +2,8 @@ use super::SnapApp;
 use crate::tools::interaction::{ImagePoint, ToolState};
 use crate::tools::kind::ToolKind;
 use crate::ui::{
-    pan_from_drag_delta, window_level_from_drag_delta, zoom_from_drag_delta,
-    WINDOW_LEVEL_SENSITIVITY,
+    pan_from_drag_delta, window_level::drag_sensitivity, window_level_from_drag_delta,
+    zoom_from_drag_delta,
 };
 use eunomia::FloatElement;
 use metis_ui_lang::PathPush;
@@ -52,7 +52,7 @@ impl SnapApp {
                     original_width,
                     dx,
                     dy,
-                    WINDOW_LEVEL_SENSITIVITY,
+                    drag_sensitivity(original_width),
                 );
                 if let Some(window) = crate::render::FileWindow::try_display(
                     FloatElement::from_f64(new_center),

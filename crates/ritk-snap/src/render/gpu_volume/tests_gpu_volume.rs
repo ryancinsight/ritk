@@ -371,8 +371,23 @@ fn gpu_mip_empty_volume_no_panic() {
 
 #[test]
 fn gpu_tiny_linear_exact_centres_mip_and_vr_before_saturation() {
-    use ritk_io::{DicomObjectNode, DicomReadMetadata, DicomTag};
+    use ritk_io::{DicomObjectNode, DicomTag};
 
+    check_narrow_window(Some(DicomObjectNode::text(
+        DicomTag::new(0x0028, 0x1056),
+        "CS",
+        "LINEAR_EXACT",
+    )));
+}
+
+#[test]
+fn gpu_fractional_display_centres_mip_and_vr_without_file_function() {
+    check_narrow_window(None);
+}
+
+fn check_narrow_window(function: Option<ritk_io::DicomObjectNode>) {
+    let _trace = crate::tests::trace();
+    let arrange = tracing::info_span!("arrange").entered();
     let Some(mut renderer) = GpuVolumeRenderer::try_create() else {
         assert!(
             !matches!(
@@ -386,18 +401,20 @@ fn gpu_tiny_linear_exact_centres_mip_and_vr_before_saturation() {
     let mut volume = make_uniform_volume(1, 1, 3, 0.0);
     let center = 1.0_f32;
     volume.data = Arc::new(vec![center.next_down(), center, center.next_up()]);
-    let mut metadata = DicomReadMetadata::default();
-    metadata.preservation.object.insert(DicomObjectNode::text(
-        DicomTag::new(0x0028, 0x1056),
-        "CS",
-        "LINEAR_EXACT",
-    ));
+    let mut metadata = ritk_io::DicomReadMetadata::default();
+    if let Some(node) = function {
+        metadata.preservation.object.insert(node);
+    }
     volume.metadata = Some(Box::new(metadata));
 
     let window = WindowLevel::new(f64::from(center), 1.0e-10);
     let colormap = NamedColorMap::Grayscale;
+    drop(arrange);
+    let act = tracing::info_span!("act").entered();
     let mip = render_mip_sync(&mut renderer, &volume, window, colormap)
         .expect("GPU returns the exact-width MIP");
+    drop(act);
+    let _assert = tracing::info_span!("assert").entered();
     let channels: Vec<_> = mip.pixels.iter().map(|pixel| pixel.r()).collect();
     assert_eq!(channels.len(), 3);
     assert_eq!(channels[0], 0);

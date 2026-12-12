@@ -2,8 +2,7 @@
 
 Validated spatial geometry and coordinate transforms for [RITK](https://github.com/ryancinsight/ritk).
 
-Leaf crate of the RITK workspace: no RITK-internal dependencies, only `leto` and
-`serde`.
+The spatial crate is a workspace leaf. It uses Gaia Cartesian, Leto, Serde and thiserror.
 
 ## Types
 
@@ -26,5 +25,14 @@ serialization live on the newtype rather than the provider type.
 
 ```toml
 [dependencies]
-ritk-spatial = "0.2.0"
+ritk-spatial = "0.6.0"
 ```
+
+## Spacing in 0.6.0
+
+Construct spacing with `Spacing::try_new` and validate untrusted values
+before use. The published 0.6.0 archive does not check positivity during
+deserialization. Decode into an array and pass it to `try_new`. To replace
+a component, update the array returned by `to_array` and reconstruct the
+value. Direct indexed writes can still invalidate spacing. Main additionally
+validates deserialization and offers `try_set` for checked replacements.

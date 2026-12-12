@@ -130,10 +130,18 @@ fn gpu_presentation_bitfield_matches_cpu_selection() {
 }
 
 #[test]
-fn fractional_width_floor_applies_to_linear_only() {
+fn fractional_display_width_uses_exact_mapping_for_default_linear() {
+    let _trace = crate::tests::trace();
+    let samples = tracing::info_span!("arrange").in_scope(|| [0.25, 0.375, 0.5, 0.625, 0.75]);
+    let levels = tracing::info_span!("act")
+        .in_scope(|| samples.map(|x| WindowLevel::new(0.5, 0.5).apply(x)));
+    let _assert = tracing::info_span!("assert").entered();
+    assert_eq!(levels, [0, 64, 128, 191, 255]);
+    assert_eq!(WindowLevel::new(0.5, 1.0_f64.next_down()).apply(0.5), 128);
+    assert_eq!(WindowLevel::new(0.5, 1.0).apply(0.5), 255);
     let window = WindowLevel::new(0.5, 0.5);
     assert_eq!(window.apply(0.0), 0);
-    assert_eq!(window.apply(0.125), 255);
+    assert_eq!(window.apply(0.125), 0);
     assert_eq!(window.apply_linear_exact(0.375), 64);
     assert_eq!(window.apply_linear_exact(0.625), 191);
     assert_eq!(
