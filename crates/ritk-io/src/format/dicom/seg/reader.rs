@@ -5,6 +5,7 @@ use ritk_dicom::dataset::Value;
 use ritk_dicom::{parse_file_with, NativeBackend};
 use std::path::Path;
 
+use super::fractional::{FractionalCoding, FractionalType};
 use super::label_identity::read_label_id;
 use super::types::{
     DicomSegmentInfo, DicomSegmentation, SegmentAlgorithmType, SegmentationType, SEG_SOP_CLASS_UID,
@@ -17,6 +18,9 @@ use crate::format::dicom::tag_parse::read_nested_scalar;
 /// - `path` does not exist or is not readable.
 /// - The file's MediaStorageSOPClassUID is not `1.2.840.10008.5.1.4.1.1.66.4`.
 /// - Required tags (Rows, Columns, BitsAllocated, PixelData) are absent.
+/// - Segmentation Type is neither BINARY nor FRACTIONAL (e.g. LABELMAP).
+/// - A FRACTIONAL object has only one of Segmentation Fractional Type and
+///   Maximum Fractional Value, or an invalid value in either (PS3.3 C.8.20.2).
 /// - PixelData length is inconsistent with declared frame geometry.
 pub fn read_dicom_seg<P: AsRef<Path>>(path: P) -> Result<DicomSegmentation> {
     let path = path.as_ref();
@@ -55,12 +59,13 @@ pub fn read_dicom_seg<P: AsRef<Path>>(path: P) -> Result<DicomSegmentation> {
         .and_then(|e| e.to_str().ok().and_then(|s| s.trim().parse().ok()))
         .unwrap_or(1);
 
-    let segmentation_type = obj
-        .element(DicomTag::new(0x0062, 0x0001))
-        .ok()
-        .and_then(|e| e.to_str().ok().map(|s| s.trim().to_owned()))
-        .map(|s| SegmentationType::from_dicom_str(&s))
-        .unwrap_or(SegmentationType::Binary);
+    let segmentation_type = match read_trimmed(&obj, DicomTag::new(0x0062, 0x0001)) {
+        None => SegmentationType::Binary,
+        Some(value) => SegmentationType::from_dicom_str(&value).with_context(|| {
+            format!("Segmentation Type (0062,0001) {value} is not supported; ritk reads BINARY and FRACTIONAL")
+        })?,
+    };
+    let fractional = parse_fractional_coding(&obj, &segmentation_type)?;
 
     tracing::debug!(
         "read_dicom_seg: header rows={} cols={} n_frames={} bits_allocated={} seg_type={}",
@@ -98,6 +103,7 @@ pub fn read_dicom_seg<P: AsRef<Path>>(path: P) -> Result<DicomSegmentation> {
         n_frames,
         bits_allocated,
         segmentation_type,
+        fractional,
         segments,
         frame_segment_numbers,
         pixel_data,
@@ -106,6 +112,55 @@ pub fn read_dicom_seg<P: AsRef<Path>>(path: P) -> Result<DicomSegmentation> {
         pixel_spacing,
         slice_thickness,
     })
+}
+
+/// Read a string element at this level, trimmed of padding.
+fn read_trimmed(obj: &Dataset, tag: DicomTag) -> Option<String> {
+    obj.element(tag)
+        .ok()
+        .and_then(|e| e.to_str().ok())
+        .map(|s| s.trim_end_matches('\0').trim().to_owned())
+}
+
+/// Read Segmentation Fractional Type (0062,0010) and Maximum Fractional Value
+/// (0062,000E), Type 1C for FRACTIONAL (PS3.3 C.8.20.2).
+///
+/// A FRACTIONAL object without either attribute is the form ritk wrote before
+/// #1472; it is accepted as `None` and read as nonzero-inside. Any other
+/// incomplete or invalid coding is refused rather than guessed.
+fn parse_fractional_coding(
+    obj: &Dataset,
+    segmentation_type: &SegmentationType,
+) -> Result<Option<FractionalCoding>> {
+    if *segmentation_type != SegmentationType::Fractional {
+        return Ok(None);
+    }
+    let kind = read_trimmed(obj, DicomTag::new(0x0062, 0x0010));
+    let maximum = obj.element(DicomTag::new(0x0062, 0x000E)).ok();
+    if kind.is_none() && maximum.is_none() {
+        tracing::warn!(
+            "FRACTIONAL DICOM-SEG lacks Segmentation Fractional Type and Maximum Fractional \
+             Value; reading nonzero samples as inside"
+        );
+        return Ok(None);
+    }
+    let kind =
+        kind.context("FRACTIONAL DICOM-SEG lacks Segmentation Fractional Type (0062,0010)")?;
+    let kind = FractionalType::from_dicom_str(&kind).with_context(|| {
+        format!("Segmentation Fractional Type (0062,0010) {kind} is not PROBABILITY or OCCUPANCY")
+    })?;
+    let maximum = maximum
+        .context("FRACTIONAL DICOM-SEG lacks Maximum Fractional Value (0062,000E)")?
+        .to_num::<u16>()
+        .context("Maximum Fractional Value (0062,000E) is not an unsigned 16-bit value")?;
+    // BitsStored is 8 for FRACTIONAL, so 1.0 is coded by a value in 1..=255.
+    let coding = u8::try_from(maximum)
+        .ok()
+        .and_then(|maximum| FractionalCoding::new(kind, maximum))
+        .with_context(|| {
+            format!("Maximum Fractional Value (0062,000E) {maximum} is outside 1..=255")
+        })?;
+    Ok(Some(coding))
 }
 
 /// Parse `\`-separated DICOM Decimal String into a fixed-size `f64` array.
@@ -201,43 +256,55 @@ fn parse_segment_sequence(obj: &Dataset) -> Vec<DicomSegmentInfo> {
         .collect()
 }
 
+/// Referenced Segment Number from a functional-group item's Segment
+/// Identification Sequence (0062,000A) → (0062,000B).
+fn referenced_segment_number(fg_item: &Dataset) -> Option<u16> {
+    let e = fg_item.element(DicomTag::new(0x0062, 0x000A)).ok()?;
+    let Value::Sequence(seq) = e.value() else {
+        return None;
+    };
+    seq.items()
+        .first()?
+        .element(DicomTag::new(0x0062, 0x000B))
+        .ok()?
+        .to_num::<u16>()
+        .ok()
+}
+
 /// Extract per-frame segment numbers and image positions from (5200,9230).
+///
+/// The Segment Identification functional group (PS3.3 C.8.20.3) may sit in the
+/// Shared Functional Groups (5200,9229) instead, as PS3.3 C.7.6.16 allows for
+/// any functional group whose value every frame shares; a frame without its own
+/// reference uses the shared one.
 fn parse_per_frame_functional_groups(
     obj: &Dataset,
     n_frames: usize,
 ) -> (Vec<u16>, Vec<Option<[f64; 3]>>) {
-    let pf_items: Vec<Dataset> = obj
-        .element(DicomTag::new(0x5200, 0x9230))
-        .ok()
-        .and_then(|e| {
-            if let Value::Sequence(seq) = e.value() {
-                Some(seq.items().to_vec())
-            } else {
-                None
-            }
-        })
-        .unwrap_or_default();
+    let sequence_items = |tag: DicomTag| -> Vec<Dataset> {
+        obj.element(tag)
+            .ok()
+            .and_then(|e| {
+                if let Value::Sequence(seq) = e.value() {
+                    Some(seq.items().to_vec())
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_default()
+    };
+    let pf_items = sequence_items(DicomTag::new(0x5200, 0x9230));
+    let shared_segment = sequence_items(DicomTag::new(0x5200, 0x9229))
+        .first()
+        .and_then(referenced_segment_number);
 
     let mut seg_numbers = Vec::with_capacity(n_frames);
     let mut positions = Vec::with_capacity(n_frames);
 
     for k in 0..n_frames {
         if let Some(pf_item) = pf_items.get(k) {
-            let seg_num = pf_item
-                .element(DicomTag::new(0x0062, 0x000A))
-                .ok()
-                .and_then(|e| {
-                    if let Value::Sequence(seq) = e.value() {
-                        seq.items().first().and_then(|inner| {
-                            inner
-                                .element(DicomTag::new(0x0062, 0x000B))
-                                .ok()
-                                .and_then(|ie| ie.to_num::<u16>().ok())
-                        })
-                    } else {
-                        None
-                    }
-                })
+            let seg_num = referenced_segment_number(pf_item)
+                .or(shared_segment)
                 .unwrap_or(0);
 
             let pos = read_nested_ds::<3>(
@@ -249,7 +316,7 @@ fn parse_per_frame_functional_groups(
             seg_numbers.push(seg_num);
             positions.push(pos);
         } else {
-            seg_numbers.push(0);
+            seg_numbers.push(shared_segment.unwrap_or(0));
             positions.push(None);
         }
     }

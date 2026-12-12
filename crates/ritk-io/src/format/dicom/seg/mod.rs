@@ -6,6 +6,8 @@
 //! - (0028,0010) Rows, (0028,0011) Columns, (0028,0008) NumberOfFrames
 //! - (0028,0100) BitsAllocated: 1 (BINARY) or 8 (FRACTIONAL)
 //! - (0062,0001) SegmentationType: "BINARY" | "FRACTIONAL"
+//! - (0062,0010) SegmentationFractionalType and (0062,000E)
+//!   MaximumFractionalValue: required for FRACTIONAL (PS3.3 C.8.20.2)
 //! - (0062,0002) SegmentSequence: one item per segment label, numbered 1, 2, …;
 //!   ritk records each segment's label ID in a private block of its item
 //! - (5200,9230) Per-Frame Functional Groups: segment identification and plane position
@@ -24,15 +26,18 @@
 //! [PS3.5 D.1](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/chapter_D.html)
 //! and section 8.1.1. The asymmetric nine-sample test pins the specified bytes.
 //!
-//! FRACTIONAL frames: pixel i of frame f = raw_bytes[f * rows*cols + i].
+//! FRACTIONAL frames: pixel i of frame f = raw_bytes[f * rows*cols + i], the
+//! fraction `value / MaximumFractionalValue`.
 
 mod converters;
+mod fractional;
 mod label_identity;
 mod reader;
 mod types;
 mod writer;
 
 pub use converters::{dicom_seg_to_label_map, label_map_to_dicom_seg, SegEncoding};
+pub use fractional::{FractionalCoding, FractionalType};
 pub use reader::read_dicom_seg;
 pub use types::{DicomSegmentInfo, DicomSegmentation, SegmentAlgorithmType, SegmentationType};
 pub use writer::write_dicom_seg;

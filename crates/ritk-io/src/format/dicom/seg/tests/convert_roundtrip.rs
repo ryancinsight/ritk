@@ -71,6 +71,7 @@ fn test_dicom_seg_to_label_map_error_bad_frame_lengths() {
         n_frames: 1,
         bits_allocated: 1,
         segmentation_type: SegmentationType::Binary,
+        fractional: None,
         segments: vec![DicomSegmentInfo {
             segment_number: 1,
             label_id: None,
@@ -98,6 +99,7 @@ fn test_dicom_seg_to_label_map_sparse_uneven_frames_supported() {
         n_frames: 3,
         bits_allocated: 1,
         segmentation_type: SegmentationType::Binary,
+        fractional: None,
         segments: vec![
             DicomSegmentInfo {
                 segment_number: 1,
@@ -148,6 +150,7 @@ fn test_dicom_seg_to_label_map_sorts_frames_by_physical_position() {
         n_frames: 2,
         bits_allocated: 1,
         segmentation_type: SegmentationType::Binary,
+        fractional: None,
         segments: vec![DicomSegmentInfo {
             segment_number: 1,
             label_id: None,

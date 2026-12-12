@@ -1,4 +1,7 @@
-use super::super::{read_dicom_seg, write_dicom_seg, DicomSegmentation, SegmentationType};
+use super::super::{
+    read_dicom_seg, write_dicom_seg, DicomSegmentation, FractionalCoding, FractionalType,
+    SegmentationType,
+};
 use crate::format::dicom::DicomWriteError;
 use ritk_dicom::dataset::DicomTag;
 
@@ -9,6 +12,9 @@ fn segmentation(kind: SegmentationType, bits: u16, frames: Vec<Vec<u8>>) -> Dico
         cols: 3,
         n_frames: count,
         bits_allocated: bits,
+        fractional: (kind == SegmentationType::Fractional)
+            .then(|| FractionalCoding::new(FractionalType::Probability, 255))
+            .flatten(),
         segmentation_type: kind,
         segments: Vec::new(),
         frame_segment_numbers: vec![1; count],

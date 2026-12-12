@@ -1,5 +1,6 @@
 use super::super::{
-    read_dicom_seg, write_dicom_seg, DicomSegmentInfo, DicomSegmentation, SegmentationType,
+    read_dicom_seg, write_dicom_seg, DicomSegmentInfo, DicomSegmentation, FractionalCoding,
+    FractionalType, SegmentationType,
 };
 
 /// Invariant: write_dicom_seg packs BINARY frames least significant bit first.
@@ -17,6 +18,7 @@ fn test_write_dicom_seg_binary_roundtrip() {
         n_frames: 2,
         bits_allocated: 1,
         segmentation_type: SegmentationType::Binary,
+        fractional: None,
         segments: vec![DicomSegmentInfo {
             segment_number: 1,
             label_id: None,
@@ -77,6 +79,7 @@ fn test_write_dicom_seg_shared_functional_groups_roundtrip() {
         n_frames: 1,
         bits_allocated: 1,
         segmentation_type: SegmentationType::Binary,
+        fractional: None,
         segments: vec![DicomSegmentInfo {
             segment_number: 1,
             label_id: None,
@@ -130,6 +133,7 @@ fn test_write_dicom_seg_fractional_roundtrip() {
         n_frames: 1,
         bits_allocated: 8,
         segmentation_type: SegmentationType::Fractional,
+        fractional: FractionalCoding::new(FractionalType::Probability, 255),
         segments: vec![DicomSegmentInfo {
             segment_number: 1,
             label_id: None,
@@ -147,6 +151,7 @@ fn test_write_dicom_seg_fractional_roundtrip() {
 
     write_dicom_seg(&path, &seg).expect("write_dicom_seg fractional");
     let result = read_dicom_seg(&path).expect("read_dicom_seg fractional roundtrip");
+    assert_eq!(result.fractional, seg.fractional, "fractional coding");
 
     assert_eq!(result.rows, 2, "rows");
     assert_eq!(result.cols, 2, "cols");
@@ -170,6 +175,7 @@ fn test_write_dicom_seg_rejects_mismatched_frame_count() {
         n_frames: 2,
         bits_allocated: 1,
         segmentation_type: SegmentationType::Binary,
+        fractional: None,
         segments: vec![DicomSegmentInfo {
             segment_number: 1,
             label_id: None,
@@ -206,6 +212,7 @@ fn test_write_dicom_seg_rejects_mismatched_frame_segment_numbers() {
         n_frames: 2,
         bits_allocated: 1,
         segmentation_type: SegmentationType::Binary,
+        fractional: None,
         segments: vec![DicomSegmentInfo {
             segment_number: 1,
             label_id: None,

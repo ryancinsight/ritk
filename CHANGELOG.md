@@ -148,6 +148,7 @@
   Match `VerifyIssue::PatientLeak { tag }` in place of `{ value }`. Match
   `GeometryMismatch { tag, detail }` or use `..` to ignore fields. Verification
   errors display the issue class and applicable tag. Protect detailed reports.
+- [major] DICOM-SEG: `SegEncoding::Fractional` carries a `FractionalCoding` (Segmentation Fractional Type and Maximum Fractional Value). `DicomSegmentation` gains `fractional`, `DicomSegmentInfo` gains `label_id`, and `SegmentationType::from_dicom_str` returns `Option` ([#1472](https://github.com/ryancinsight/ritk/issues/1472), [#1482](https://github.com/ryancinsight/ritk/issues/1482)).
 
 ### Added
 
@@ -177,6 +178,8 @@
 - [patch] RT Dose reads Dose Summation Type from (3004,000A) and requires Dose Units (3004,0002) to be `GY`; relative, missing and legacy summation-in-units files are refused. 16-bit samples and signed ERROR dose decode correctly, and the writer emits `GY`, the summation type in its own tag, and signed samples for ERROR dose (#1248).
 
 - [patch] DICOM-SEG keeps label IDs through save and load: segments stay numbered 1, 2, … and each records its label ID in a private block, so labels {1, 3, 7} no longer come back as {1, 2, 3} ([#1482](https://github.com/ryancinsight/ritk/issues/1482)).
+
+- [patch] DICOM-SEG FRACTIONAL writes the value for 1.0 inside segments plus Segmentation Fractional Type (0062,0010) and Maximum Fractional Value (0062,000E). The reader keeps both and labels a pixel when its fraction is at least 0.5, not when it is nonzero. LABELMAP and incomplete codings are refused by name, and a shared Segment Identification applies to every frame ([#1472](https://github.com/ryancinsight/ritk/issues/1472)).
 
 - [patch] RT Dose normalizes an absolute (option b) Grid Frame Offset Vector to offsets relative to Image Position (Patient), refuses any other non-zero first offset, and refuses a multi-frame dose without the vector instead of inventing 1 mm planes (#1278).
 

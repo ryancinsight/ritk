@@ -2,6 +2,7 @@
 
 use ritk_annotation::LabelId;
 
+use super::fractional::FractionalCoding;
 use super::label_identity::restored_label;
 
 /// SOP Class UID for Segmentation Storage.
@@ -42,21 +43,23 @@ impl SegmentAlgorithmType {
 
 /// Segmentation type (DICOM PS3.3 C.8.20.2, tag 0062,0001).
 ///
-/// DICOM defines two exhaustive values.
+/// ritk reads and writes the BINARY and FRACTIONAL types. LABELMAP
+/// (Supplement 243) and any other value are not represented.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SegmentationType {
     /// Each voxel is classified as belonging to a segment (1) or not (0).
     Binary,
-    /// Each voxel stores a probability or partial-volume fraction in [0, 255].
+    /// Each voxel stores a fraction coded by [`FractionalCoding`].
     Fractional,
 }
 
 impl SegmentationType {
-    /// Parse from the DICOM CS string representation, defaulting to Binary.
-    pub fn from_dicom_str(s: &str) -> Self {
+    /// Parse the DICOM CS value; `None` for LABELMAP or any other value.
+    pub fn from_dicom_str(s: &str) -> Option<Self> {
         match s.trim() {
-            "FRACTIONAL" => Self::Fractional,
-            _ => Self::Binary,
+            "BINARY" => Some(Self::Binary),
+            "FRACTIONAL" => Some(Self::Fractional),
+            _ => None,
         }
     }
 
@@ -99,6 +102,8 @@ impl DicomSegmentInfo {
 /// - `pixel_data.len() == n_frames`
 /// - `pixel_data[f].len() == rows * cols` for all f
 /// - For BINARY: pixel_data\[f\]\[i\] ∈ {0, 1}
+/// - For FRACTIONAL written by ritk: `fractional` is `Some` and every sample
+///   is at most its maximum
 /// - `frame_segment_numbers.len() == n_frames`
 /// - `image_position_per_frame.len() == n_frames`
 #[derive(Debug, Clone)]
@@ -113,12 +118,16 @@ pub struct DicomSegmentation {
     pub bits_allocated: u16,
     /// SegmentationType (0062,0001): BINARY or FRACTIONAL.
     pub segmentation_type: SegmentationType,
+    /// Segmentation Fractional Type (0062,0010) and Maximum Fractional Value
+    /// (0062,000E). `Some` exactly when FRACTIONAL, except for FRACTIONAL
+    /// files that omit both attributes (written by ritk before #1472).
+    pub fractional: Option<FractionalCoding>,
     /// One entry per segment defined in SegmentSequence (0062,0002).
     pub segments: Vec<DicomSegmentInfo>,
     /// ReferencedSegmentNumber per frame; length == n_frames.
     pub frame_segment_numbers: Vec<u16>,
     /// Decoded pixel values per frame; each inner vec length == rows*cols.
-    /// BINARY: 0 or 1. FRACTIONAL: raw byte values \[0, 255\].
+    /// BINARY: 0 or 1. FRACTIONAL: stored values, read through `fractional`.
     pub pixel_data: Vec<Vec<u8>>,
     /// ImagePositionPatient per frame from (5200,9230) → (0020,9113) → (0020,0032).
     pub image_position_per_frame: Vec<Option<[f64; 3]>>,
@@ -128,4 +137,19 @@ pub struct DicomSegmentation {
     pub pixel_spacing: Option<[f64; 2]>,
     /// SliceThickness from shared FG (5200,9229) → (0028,9110) → (0018,0050).
     pub slice_thickness: Option<f64>,
+}
+
+impl DicomSegmentation {
+    /// Whether a decoded sample places its pixel inside the frame's segment.
+    ///
+    /// BINARY: the sample is 1. FRACTIONAL: the coded fraction is at least
+    /// 0.5 ([`FractionalCoding::contains`]). A FRACTIONAL object without its
+    /// Type 1C coding attributes is read as nonzero-inside, the only reading
+    /// under which the files ritk wrote before #1472 (value 1) keep their mask.
+    pub fn sample_is_inside(&self, sample: u8) -> bool {
+        match (&self.segmentation_type, self.fractional) {
+            (SegmentationType::Fractional, Some(coding)) => coding.contains(sample),
+            _ => sample != 0,
+        }
+    }
 }
