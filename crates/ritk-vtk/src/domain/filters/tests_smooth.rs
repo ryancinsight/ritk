@@ -7,7 +7,7 @@ use ritk_core::rejection::assert_rejects;
 fn triangle() -> VtkPolyData {
     VtkPolyData {
         points: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.5, 1.0, 0.0]],
-        polygons: vec![vec![0, 1, 2]],
+        polygons: vec![vec![0, 1, 2]].into(),
         ..Default::default()
     }
 }
@@ -116,7 +116,7 @@ fn isolated_vertex_stays_unchanged() {
             [1.0, 0.0, 0.0], // index 2
             [0.5, 1.0, 0.0], // index 3
         ],
-        polygons: vec![vec![1, 2, 3]], // only connects 1,2,3
+        polygons: vec![vec![1, 2, 3]].into(), // only connects 1,2,3
         ..Default::default()
     };
     let f = SmoothFilter::new(0.5, 50);
@@ -171,8 +171,8 @@ fn adjacency_matches_sorted_jagged_reference() {
             [1.5, 1.0, 0.0], // 3
             [9.0, 9.0, 9.0], // 4 — isolated
         ],
-        polygons: vec![vec![0, 1, 2], vec![1, 3, 2]],
-        lines: vec![vec![0, 2, 3]],
+        polygons: vec![vec![0, 1, 2], vec![1, 3, 2]].into(),
+        lines: vec![vec![0, 2, 3]].into(),
         ..Default::default()
     };
     let adj = Adjacency::build(&poly);
@@ -228,7 +228,7 @@ fn adjacency_interior_grid_vertex_has_sorted_edge_neighbors() {
     }
     let poly = VtkPolyData {
         points,
-        polygons,
+        polygons: polygons.into(),
         ..Default::default()
     };
     let adj = Adjacency::build(&poly);
@@ -245,7 +245,7 @@ fn adjacency_interior_grid_vertex_has_sorted_edge_neighbors() {
 fn adjacency_build_is_deterministic() {
     let poly = VtkPolyData {
         points: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.5, 1.0, 0.0]],
-        polygons: vec![vec![0, 1, 2]],
+        polygons: vec![vec![0, 1, 2]].into(),
         ..Default::default()
     };
     assert_eq!(Adjacency::build(&poly), Adjacency::build(&poly));
