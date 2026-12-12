@@ -14,7 +14,7 @@ One cohort publishes every library crate that has unreleased changes. `ritk-spat
 
 - [minor] Dependency bump only, plus the unreleased fixes listed in the sections below: `ritk-analyze` 0.6.0, `ritk-annotation` 0.6.0, `ritk-core` 0.13.0, `ritk-diffusion-scheme` 0.6.0, `ritk-filter` 0.7.0, `ritk-image` 0.7.0, `ritk-image-io` 0.3.0, `ritk-interpolation` 0.8.0, `ritk-jpeg` 0.6.0, `ritk-metaimage` 0.5.0, `ritk-mgh` 0.8.0, `ritk-mif` 0.5.0, `ritk-minc` 0.6.0, `ritk-nifti` 0.6.0, `ritk-nrrd` 0.5.0, `ritk-parcellation` 0.4.0, `ritk-png` 0.5.0, `ritk-registration` 0.58.0, `ritk-segmentation` 0.7.0, `ritk-statistics` 0.8.0, `ritk-tensor-ops` 0.5.0, `ritk-tiff` 0.5.0, `ritk-transform` 0.5.0.
 - [major] Breaking releases with their own sections below: `ritk-spatial` 0.7.0, `ritk-codecs` 0.9.0, `ritk-dicom` 0.7.0, `ritk-io` 0.10.0, `ritk-vtk` 0.6.0.
-- [patch] `ritk-model` 0.5.1: S6 blocks add the D skip path and gate with SiLU ([#1241](https://github.com/ryancinsight/ritk/issues/1241)), MONAI multipart bodies keep trailing CR/LF bytes ([#1244](https://github.com/ryancinsight/ritk/issues/1244)), and `OnnxGraph::validate` skips omitted optional outputs ([#1243](https://github.com/ryancinsight/ritk/issues/1243)).
+- [patch] `ritk-model` 0.5.1: S6 blocks add the D skip path and gate with SiLU ([#1241](https://github.com/ryancinsight/ritk/issues/1241)), MONAI multipart bodies keep trailing CR/LF bytes ([#1244](https://github.com/ryancinsight/ritk/issues/1244)), and `OnnxGraph::validate` skips omitted optional outputs ([#1243](https://github.com/ryancinsight/ritk/issues/1243)). No public item changes, but S6 layers now compute `y + D·x` with a SiLU gate, so the same weights give different outputs than 0.5.0.
 - [patch] `ritk-block-matching` 0.2.1: FFT correlation through Apollo's planned 3-D transform ([#1499](https://github.com/ryancinsight/ritk/pull/1499)).
 
 ## ritk-spatial 0.7.0 (unreleased)
@@ -36,7 +36,7 @@ One cohort publishes every library crate that has unreleased changes. `ritk-spat
 
 ### Changed
 
-- [patch] Hold automatic publication of ritk-vtk 0.6.0 until its ritk-spatial 0.7.0 dependency is available. Remove the obsolete 0.5.0 entry so the remaining packages can be checked.
+- [patch] ritk-vtk 0.6.0 publishes in the coordinated cohort with its ritk-spatial 0.7.0 dependency ([#1505](https://github.com/ryancinsight/ritk/pull/1505)).
 
 ## AsterSlice 0.4.0 (private viewer, unreleased)
 

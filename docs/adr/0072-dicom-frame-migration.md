@@ -2,7 +2,7 @@
 
 Status: Accepted
 
-The owner approved the source migration for [AsterSlice](https://github.com/ryancinsight/ritk/pull/1444). Keep ritk-codecs 0.9.0 and ritk-dicom 0.7.0 out of automatic publication pending coordinated release approval.
+The owner approved the source migration for [AsterSlice](https://github.com/ryancinsight/ritk/pull/1444). Keep ritk-codecs 0.9.0 and ritk-dicom 0.7.0 out of automatic publication pending coordinated release approval. [#1505](https://github.com/ryancinsight/ritk/pull/1505) enrolls the coordinated cohort; merging it is that approval.
 
 ## Problem
 
