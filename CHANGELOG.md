@@ -133,6 +133,8 @@
 
 ### Breaking
 
+- [major] Proposed in [ADR 0073](docs/adr/0073-dicom-input-framing.md). Ordinary file import accepts unambiguous native datasets with valid SOP identities. Keep using `scan_dicom_part10_bytes` for strict named inputs.
+  Add `source_framing: DicomSourceFraming::Unspecified` to `DicomPreservationSet` literals built without an encoded source. Carry forward the admitted value when transforming an imported instance. Bind the field or use `..` in patterns.
 - [major] [ADR 0068](docs/adr/0068-number-dicom-directory-exports.md) changes
   `AnonymizeStats.errors` to `Vec<(usize, String)>` for [#1334](https://github.com/ryancinsight/ritk/issues/1334).
   Use the counted input position for diagnostics. To associate failures with

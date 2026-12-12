@@ -80,3 +80,4 @@
 | [0069](0069-preserve-dicom-export-structure.md) | Preserve DICOM export structure | Accepted |
 | [0070](0070-checked-voxel-spacing.md) | Keep voxel spacing finite and positive after construction | Accepted |
 | [0072](0072-dicom-frame-migration.md) | Migrate the DICOM frame and transfer syntax contracts | Accepted |
+| [0073](0073-dicom-input-framing.md) | Retain the source framing of imported DICOM images | Proposed |

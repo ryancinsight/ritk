@@ -179,11 +179,11 @@ root failed the single-workstation acceptance test.
 
 ## Named DICOM admission
 
-[patch] At `44235b7b3` the pre-copy check in [#1443](https://github.com/ryancinsight/ritk/pull/1443) rejected oversized input before the parser could supply its error context. The existing strict regression and `named_scans_preserve_the_parser_byte_boundary` both failed. The shared check now preserves the parser context and size cause before copying either input. Both entry points retain the entire 370-byte Part 10 file and SOP instance at 370 bytes and reject it at 369 with the same retained and decoded ceilings.
+[patch] The pre-copy check in [#1443](https://github.com/ryancinsight/ritk/pull/1443) dropped parser context. Strict and compatible named scans now preserve the SOP instance and 370 bytes at the exact limit. At a 369-byte limit both reject the same input before copying it and report the declared size and ceiling.
 
 [patch] [Run 48940848954](https://github.com/ryancinsight/ritk/actions/runs/48940848954) created no Windows job. A duplicate build and upload step split the import assertion and broke YAML parsing at line 129. The repaired workflow requires five exact Rust test results and retains the original registration, build and artifact steps.
 
-[#1432](https://github.com/ryancinsight/ritk/issues/1432) remains open. Study repair on `f6ed90031` with main `f8e4c0da1` rewrote historical time and changed copies of two inputs carrying nested signature markers. Replay the mixed study and rollback cases with [#1445](https://github.com/ryancinsight/ritk/pull/1445) before merging the stack.
+[#1432](https://github.com/ryancinsight/ritk/issues/1432) remains open. The [repair change](https://github.com/ryancinsight/ritk/pull/1440) incorporates the signature and history safeguards from [#1445](https://github.com/ryancinsight/ritk/pull/1445). The ordinary import candidate shares its detector and retains the path-free repair errors. The new per-instance field breaks exhaustive struct construction in 0.9.1. [ADR 0073](docs/adr/0073-dicom-input-framing.md) records the proposed migration. Check the installed wheel and Windows import results on the integrated revision.
 
 ## Shared fixture inventory
 

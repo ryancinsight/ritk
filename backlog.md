@@ -12,7 +12,7 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 
 ### Priority work
 
-- [minor] RITK I/O 0.10.0. [Study repair](gap_audit.md#native-dataset-recovery-minor) recovers three native encodings and protects correction history. Qualify ordinary import and installed viewers separately for [#1432](https://github.com/ryancinsight/ritk/issues/1432).
+- [major] RITK I/O 0.10.0. [Study repair](gap_audit.md#native-dataset-recovery-minor) protects history in all three native encodings. Hold [ordinary import](https://github.com/ryancinsight/ritk/pull/1443) for [source framing approval](docs/adr/0073-dicom-input-framing.md). Verify strict parsing, five Windows cases and installed viewers for [#1432](https://github.com/ryancinsight/ritk/issues/1432).
 - [patch] Extend four-cycle MRI replay to Firefox. A failed replacement must retain the last accepted frame.
 - [patch] Verify four [native session](https://github.com/ryancinsight/ritk/issues/1414) captures per platform and six default-feature grid tests with a real brush stroke. Track interactive host support separately.
 - [patch] After the [Chrome MR replay](scripts/browser_window.py) of [per-image windows](https://github.com/ryancinsight/ritk/issues/1308), verify installed Windows controls and PET presets on both hosts. Track the opening plane’s [initial contrast](https://github.com/ryancinsight/ritk/issues/1283), [fractional display windows](https://github.com/ryancinsight/ritk/issues/1424) and [window controls](https://github.com/ryancinsight/ritk/issues/1233) for AsterSlice 0.4.0.
@@ -53,7 +53,6 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 - [x] [patch] Protect source aliases and prior exports on failed [verification](https://github.com/ryancinsight/ritk/issues/1319).
 - [x] [major] Use counted ordinals and safe verification diagnostics in flat exports ([#1334](https://github.com/ryancinsight/ritk/issues/1334), [ADR 0068](docs/adr/0068-number-dicom-directory-exports.md)). Keep identifying path callbacks private.
 - [minor] Open a verified export from the Anonymize menu. The [qualification checklist](docs/ritk-stable-qualification.md) covers folder opening in the browser, the downloaded MRI and stable initial selection on the five-series CT for both export profiles.
-- [patch] Named imports preserve the byte limit and parser diagnostics in [#1443](https://github.com/ryancinsight/ritk/pull/1443). Require the Windows import run and qualify study repair with the [history and signature safeguards](https://github.com/ryancinsight/ritk/pull/1445) before integrating [#1432](https://github.com/ryancinsight/ritk/issues/1432).
 - [minor] Web Basic and Strict ZIP export and immediate reopen pass the retained five-series CT check. Repeat download delivery on Safari with the shared phantom.
 - needs: M-viewer-compare
 - non-goals: cloud storage
