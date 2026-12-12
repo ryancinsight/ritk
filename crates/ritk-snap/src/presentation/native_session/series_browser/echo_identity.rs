@@ -189,8 +189,7 @@ fn duplicate_position_in_one_echo_is_ambiguous() {
     drop(arrange);
     let act = tracing::info_span!("act").entered();
     let error = crate::dicom::loader::load_volume_from_path(&first)
-        .err()
-        .expect("conflicting planes within the same echo must fail");
+        .expect_err("conflicting planes within the same echo must fail");
     drop(act);
     let _assert = tracing::info_span!("assert").entered();
     assert!(format!("{error:#}").contains("share a slice position"));
