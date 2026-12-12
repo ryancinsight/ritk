@@ -43,12 +43,13 @@ pub use format::dicom::{
     DicomPreservedElement, DicomReadBudget, DicomReadMetadata, DicomSegmentInfo, DicomSegmentation,
     DicomSequenceItem, DicomSeriesInfo, DicomSliceMetadata, DicomStudyCatalog, DicomTag,
     DicomValue, DicomWriteError, DicomWriter, EchoResponse, FindLevel, FindQuery, FindResult,
-    MoveDestination, MoveResponse, MultiFrameInfo, MultiFrameSpatialMetadata, MultiFrameVolume,
-    MultiFrameWriterConfig, NetworkingError, PatientPosition, PixelSignedness, RtBeamInfo,
-    RtContour, RtDoseGrid, RtDoseSummationType, RtDoseType, RtFractionGroup, RtPlanInfo, RtRoiInfo,
-    RtRoiInterpretedType, RtStructureSet, ScannedDicomSeries, ScpConfig, SegEncoding,
-    SegmentAlgorithmType, SegmentationType, StoreResponse, StoreScp, StoreScpHandle,
-    StoredInstance, TagAction, TransferSyntaxKind, RT_DOSE_SOP_CLASS_UID, RT_PLAN_SOP_CLASS_UID,
+    FractionalCoding, FractionalType, MoveDestination, MoveResponse, MultiFrameInfo,
+    MultiFrameSpatialMetadata, MultiFrameVolume, MultiFrameWriterConfig, NetworkingError,
+    PatientPosition, PixelSignedness, RtBeamInfo, RtContour, RtDoseGrid, RtDoseSummationType,
+    RtDoseType, RtFractionGroup, RtPlanInfo, RtRoiInfo, RtRoiInterpretedType, RtStructureSet,
+    ScannedDicomSeries, ScpConfig, SegEncoding, SegmentAlgorithmType, SegmentationType,
+    StoreResponse, StoreScp, StoreScpHandle, StoredInstance, TagAction, TransferSyntaxKind,
+    RT_DOSE_SOP_CLASS_UID, RT_PLAN_SOP_CLASS_UID,
 };
 /// Conformant Part 10 file-set index construction for consumers' tests.
 #[cfg(feature = "test-util")]
