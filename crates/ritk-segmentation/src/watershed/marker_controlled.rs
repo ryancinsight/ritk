@@ -267,10 +267,11 @@ fn validate_inputs(
     Ok(())
 }
 
-/// Totally-ordered key for a validated non-negative finite `f32` gradient.
+/// Once both zeros have sign bit 0, the unsigned exponent and fraction
+/// fields order validated nonnegative finite gradients by numeric value.
 #[inline]
 fn gray_key(grad: f32) -> u32 {
-    grad.to_bits()
+    super::canonical_level(grad).to_bits()
 }
 
 /// 6-connected face offsets for a 3D grid (±z, ±y, ±x).

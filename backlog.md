@@ -19,6 +19,10 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 - [patch] Keep [VTK 0.6.0](docs/adr/0071-flat-mesh-cell-storage.md) with the [Spatial 0.7.0 release](docs/adr/0070-checked-voxel-spacing.md). Verify the packaged VTK crate against published Spatial before restoring automatic publication.
 - [patch] Verify [stored padding](https://github.com/ryancinsight/ritk/issues/1305) through the remaining encapsulated codecs. The session histogram and rectangle tool now use the decoded mask for classic CT.
 
+- [x] [patch] RITK Segmentation 0.6.1. Keep signed zero at a single [flood level](gap_audit.md#watershed-level-order-patch) in both public marker paths ([#1478](https://github.com/ryancinsight/ritk/issues/1478)).
+- [ ] [patch] Verify the packaged Segmentation 0.6.1 consumer and compatibility with 0.6.0 before automatic enrollment.
+- [ ] [major] Decide whether to revise the documented SimpleITK behavior for offset thresholding (#1474) and three-way label collisions (#1475).
+
 | Target | Backlog work and disposition |
 | --- | --- |
 | 0.4.x | [Encoded study qualification](backlog/RITK-SNAP-FORMAT-VIEWER-001.md), [JPEG Lossless CT verification](gap_audit.md#ritk-dicom-ljif-001) and [Windows launch #1157](https://github.com/ryancinsight/ritk/pull/1157). |
