@@ -139,3 +139,103 @@ fn bspline_extend_issue_1463_reproduction_returns_zero() {
     let out = BSplineInterpolator::new().interpolate(&data, indices);
     assert_eq!(out.to_contiguous().expect("host").as_slice(), &[0.0]);
 }
+
+/// A single voxel is a constant image: every finite query reconstructs it in
+/// `Extend` mode (all mirrored taps hit index 0, and the cubic B-spline
+/// weights are a partition of unity), and `ZeroPad` keeps only its footprint.
+#[test]
+fn bspline_one_voxel_extent_is_constant_extend_and_footprint_zero_pad() {
+    let value = 7.5f32;
+    for shape in [vec![1, 1], vec![1, 1, 1]] {
+        let rank = shape.len();
+        let extend = sample(&BSplineInterpolator::new(), &shape, &[value]);
+        let zero_pad = sample(&BSplineInterpolator::new_zero_pad(), &shape, &[value]);
+        for (p, (&e, &z)) in extend.iter().zip(&zero_pad).enumerate() {
+            let coords: Vec<f32> = (0..rank)
+                .map(|axis| COORDS[(p + 3 * axis) % COORDS.len()])
+                .collect();
+            if coords.iter().all(|c| c.abs() < 1.0e6) {
+                assert!(
+                    (e - value).abs() < 1e-5,
+                    "Extend {shape:?} at {coords:?}: want {value}, got {e}"
+                );
+            } else {
+                // Huge or infinite coordinates must not overflow the tap
+                // arithmetic; their weights vanish.
+                assert!(e.is_finite(), "Extend {shape:?} at {coords:?}: got {e}");
+            }
+            let inside = coords.iter().all(|&c| (-0.5..0.5).contains(&c));
+            let want = if inside { value } else { 0.0 };
+            assert!(
+                (z - want).abs() < 1e-5,
+                "ZeroPad {shape:?} at {coords:?}: want {want}, got {z}"
+            );
+        }
+    }
+}
+
+/// The other kernels on a single voxel: `Extend` clamps every query to it,
+/// `ZeroPad` keeps only the voxel footprint `[-0.5, 0.5)`.
+#[test]
+fn linear_and_nearest_one_voxel_extent() {
+    let value = -3.0f32;
+    for rank in 1..=4 {
+        let shape = vec![1; rank];
+        for policy in POLICIES {
+            let linear = sample(
+                &LinearInterpolator::new().with_bounds_policy(policy),
+                &shape,
+                &[value],
+            );
+            let nearest = sample(
+                &NearestNeighborInterpolator::new().with_bounds_policy(policy),
+                &shape,
+                &[value],
+            );
+            for p in 0..COORDS.len() {
+                let coords: Vec<f32> = (0..rank)
+                    .map(|axis| COORDS[(p + 3 * axis) % COORDS.len()])
+                    .collect();
+                let inside = coords.iter().all(|&c| (-0.5..0.5).contains(&c));
+                let want = if policy == BoundsPolicy::Extend || inside {
+                    value
+                } else {
+                    0.0
+                };
+                // An infinite coordinate makes the linear fraction NaN; that
+                // is a separate edge from the extent and is not asserted here.
+                if coords.iter().all(|c| c.is_finite()) {
+                    assert_eq!(linear[p], want, "Linear {policy:?} {shape:?} at {coords:?}");
+                }
+                assert_eq!(
+                    nearest[p], want,
+                    "Nearest {policy:?} {shape:?} at {coords:?}"
+                );
+            }
+        }
+    }
+}
+
+/// Lanczos on a single voxel: integer queries reproduce it (the kernel is a
+/// delta at the integers) and huge or infinite queries no longer overflow the
+/// tap arithmetic in debug builds.
+#[test]
+fn lanczos_one_voxel_extent() {
+    let value = 2.25f32;
+    for shape in [vec![1, 1], vec![1, 1, 1]] {
+        let rank = shape.len();
+        let out = sample(&SincInterpolator::new(), &shape, &[value]);
+        for (p, &v) in out.iter().enumerate() {
+            let coords: Vec<f32> = (0..rank)
+                .map(|axis| COORDS[(p + 3 * axis) % COORDS.len()])
+                .collect();
+            assert!(v.is_finite(), "Lanczos3 {shape:?} at {coords:?}: got {v}");
+            if coords.iter().all(|c| c.abs() < 1.0e6 && c.fract() == 0.0) {
+                assert!(
+                    (v - value).abs() < 1e-5,
+                    "Lanczos3 {shape:?} at {coords:?}: want {value}, got {v}"
+                );
+            }
+        }
+    }
+}

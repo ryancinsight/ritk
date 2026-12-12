@@ -158,7 +158,8 @@ pub(crate) fn compute_lanczos_weights<const A: usize>(
     let mut taps = [(0, 0.0f32); 2 * MAX_LANCZOS_WINDOW];
 
     for (i, k) in (-(A as i64 - 1)..=(A as i64)).enumerate() {
-        let idx = (center + k).clamp(0, max_idx);
+        // Saturating: `as i64` saturates for |coord| >= 2^63 or ±inf (#1463).
+        let idx = center.saturating_add(k).clamp(0, max_idx);
         let x = k as f32 - frac;
         taps[i] = (idx, lanczos_kernel::<A>(x));
     }
