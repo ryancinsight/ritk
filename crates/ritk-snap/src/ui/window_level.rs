@@ -1,34 +1,7 @@
-//! Window/Level (W/L) drag interaction SSOT.
-//!
-//! # Mathematical specification
-//!
-//! ITK-SNAP convention: horizontal drag adjusts window **width**; vertical
-//! drag adjusts window **center**.  Both axes are proportional with a shared
-//! sensitivity constant `s` (HU per screen pixel):
-//!
-//! ```text
-//! new_width  = max(1.0, original_width  + dx · s)
-//! new_center = original_center − dy · s    (y-axis inverted: drag up → higher center)
-//! ```
-//!
-//! Width is clamped to `[1.0, ∞)` so the sigmoid-like windowing transform
-//! `output = (value − center + width/2) / width` never produces a zero
-//! denominator in the renderer.  Center is unbounded.
-//!
-//! # Proof of monotonicity (width)
-//!
-//! For fixed `dx > 0`, `new_width = original_width + dx · s ≥ original_width`
-//! (monotone non-decreasing in `dx`).  The `max(1.0, ...)` clamp is the
-//! identity for all physically meaningful starting widths (`width ≥ 1.0`), so
-//! it does not break monotonicity.
-//!
-//! # Proof of monotonicity (center)
-//!
-//! For fixed `dy > 0` (downward screen drag), `new_center = original_center −
-//! dy · s < original_center` (monotone decreasing in `dy`), matching the
-//! screen convention where dragging upward raises center.
-
-// ── Constants ─────────────────────────────────────────────────────────────────
+//! Horizontal motion changes width, upward motion raises the center.
+//! The drag uses the initial visible range throughout the gesture, so
+//! event coalescing cannot change the result. A positive slope and
+//! saturation at the display limits preserve monotonicity.
 
 /// Default drag sensitivity: HU per screen pixel.
 ///
@@ -36,21 +9,29 @@
 /// pixel of pointer displacement.
 pub const WINDOW_LEVEL_SENSITIVITY: f64 = 4.0;
 
-/// Minimum physically meaningful window width.
+/// Smallest positive width representable in the viewer's binary32 state.
 ///
 /// Guaranteed by [`clamp_window_width`]; passed through by
 /// [`window_level_from_drag_delta`].
-pub const MIN_WINDOW_WIDTH: f64 = 1.0;
+pub const MIN_WINDOW_WIDTH: f64 = f32::from_bits(1) as f64;
+
+/// Limit a pixel of motion to one percent of the visible interval.
+/// The 400-unit reference window at 4 units/pixel spans 100 pixels.
+/// Scaling the slope with narrower windows gives the same control in
+/// calibrated units without scanning the volume on every pointer event.
+pub(crate) fn drag_sensitivity(width: f64) -> f64 {
+    WINDOW_LEVEL_SENSITIVITY.min(width / 100.0)
+}
 
 // ── Core SSOT functions ────────────────────────────────────────────────────────
 
-/// Clamp `width` to `[MIN_WINDOW_WIDTH, ∞)`.
+/// Saturate to the finite positive range of the viewer storage type.
 ///
 /// The renderer divides by `width`; zero or negative widths are invalid and
 /// must never reach the pixel pipeline.
 #[inline]
 pub fn clamp_window_width(width: f64) -> f64 {
-    width.max(MIN_WINDOW_WIDTH)
+    width.clamp(MIN_WINDOW_WIDTH, f64::from(f32::MAX))
 }
 
 /// Compute updated `(center, width)` from a drag delta `(dx, dy)`.
@@ -79,8 +60,18 @@ pub fn window_level_from_drag_delta(
     dy: f32,
     sensitivity: f64,
 ) -> (f64, f64) {
-    let new_width = clamp_window_width(original_width + dx as f64 * sensitivity);
-    let new_center = original_center - dy as f64 * sensitivity;
+    // For relative displacement t, continue 1+t by -1/(4t) below
+    // t=-1/2. Both value (1/2) and derivative (1) agree at the join.
+    // A long left drag can thus narrow the interval without trapping
+    // the next gesture at the smallest representable width.
+    let delta = f64::from(dx) * sensitivity;
+    let width = if delta < -0.5 * original_width {
+        original_width / (-4.0 * (delta / original_width))
+    } else {
+        original_width + delta
+    };
+    let new_width = clamp_window_width(width);
+    let new_center = original_center - f64::from(dy) * sensitivity;
     (new_center, new_width)
 }
 

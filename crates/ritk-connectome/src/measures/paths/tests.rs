@@ -6,7 +6,7 @@ const TOLERANCE: f64 = 1.0e-12;
 
 fn distance_between(matrix: &ConnectivityMatrix, i: usize, j: usize) -> f64 {
     let n = matrix.region_count();
-    all_pairs_shortest_paths(matrix)[i * n + j]
+    all_pairs_shortest_paths(matrix).expect("representable fixture")[i * n + j]
 }
 
 // ── Weight is inverted into distance ─────────────────────────────────────
@@ -49,7 +49,7 @@ fn a_node_is_at_zero_distance_from_itself() {
 fn the_distance_matrix_is_symmetric() {
     let matrix = two_modules();
     let n = matrix.region_count();
-    let distances = all_pairs_shortest_paths(&matrix);
+    let distances = all_pairs_shortest_paths(&matrix).expect("representable fixture");
     for i in 0..n {
         for j in 0..n {
             assert!(
@@ -77,7 +77,7 @@ fn distances_satisfy_the_triangle_inequality() {
         ],
     );
     let n = matrix.region_count();
-    let distances = all_pairs_shortest_paths(&matrix);
+    let distances = all_pairs_shortest_paths(&matrix).expect("representable fixture");
     for i in 0..n {
         for k in 0..n {
             for j in 0..n {
@@ -107,7 +107,7 @@ fn an_unreachable_pair_is_at_infinite_distance() {
 #[test]
 fn global_efficiency_is_defined_when_the_graph_is_disconnected() {
     let matrix = matrix_from_edges(4, &[(0, 1, 1.0), (2, 3, 1.0)]);
-    let summary = summarise(&all_pairs_shortest_paths(&matrix));
+    let summary = summarise(&all_pairs_shortest_paths(&matrix).expect("representable fixture"));
 
     assert!((summary.global_efficiency - 4.0 / 12.0).abs() < TOLERANCE);
     assert!((summary.reachable_pair_fraction - 4.0 / 12.0).abs() < TOLERANCE);
@@ -126,7 +126,7 @@ fn global_efficiency_is_defined_when_the_graph_is_disconnected() {
 #[test]
 fn a_graph_with_no_edges_has_no_characteristic_path_length() {
     let matrix = matrix_from_edges(3, &[]);
-    let summary = summarise(&all_pairs_shortest_paths(&matrix));
+    let summary = summarise(&all_pairs_shortest_paths(&matrix).expect("representable fixture"));
 
     assert_eq!(summary.characteristic_path_length, None);
     assert_eq!(summary.reachable_pair_fraction, 0.0);
@@ -135,7 +135,9 @@ fn a_graph_with_no_edges_has_no_characteristic_path_length() {
 
 #[test]
 fn a_single_node_graph_has_no_pairs() {
-    let summary = summarise(&all_pairs_shortest_paths(&matrix_from_edges(1, &[])));
+    let summary = summarise(
+        &all_pairs_shortest_paths(&matrix_from_edges(1, &[])).expect("representable fixture"),
+    );
     assert_eq!(summary.characteristic_path_length, None);
     assert_eq!(summary.global_efficiency, 0.0);
 }
@@ -145,7 +147,8 @@ fn a_single_node_graph_has_no_pairs() {
 /// ordered pairs `L = (1+1+2)·2/6 = 4/3` and `E = (1+1+½)·2/6 = 5/6`.
 #[test]
 fn the_path_graph_matches_its_closed_form_summary() {
-    let summary = summarise(&all_pairs_shortest_paths(&path_graph()));
+    let summary =
+        summarise(&all_pairs_shortest_paths(&path_graph()).expect("representable fixture"));
 
     assert!((summary.characteristic_path_length.expect("connected") - 4.0 / 3.0).abs() < TOLERANCE);
     assert!((summary.global_efficiency - 5.0 / 6.0).abs() < TOLERANCE);
@@ -156,7 +159,7 @@ fn the_path_graph_matches_its_closed_form_summary() {
 /// summaries are exactly 1 — the upper bound of each.
 #[test]
 fn a_complete_unit_graph_has_unit_path_length_and_efficiency() {
-    let summary = summarise(&all_pairs_shortest_paths(&triangle()));
+    let summary = summarise(&all_pairs_shortest_paths(&triangle()).expect("representable fixture"));
     assert!((summary.characteristic_path_length.expect("connected") - 1.0).abs() < TOLERANCE);
     assert!((summary.global_efficiency - 1.0).abs() < TOLERANCE);
 }
@@ -190,7 +193,7 @@ fn a_self_connection_does_not_join_a_node_to_the_graph() {
 /// and its local efficiency is zero.
 #[test]
 fn the_centre_of_a_star_has_no_local_efficiency() {
-    let efficiency = local_efficiency(&star());
+    let efficiency = local_efficiency(&star()).expect("representable fixture");
     assert_eq!(efficiency[0], 0.0);
 }
 
@@ -198,7 +201,10 @@ fn the_centre_of_a_star_has_no_local_efficiency() {
 /// so every neighbourhood is perfectly efficient.
 #[test]
 fn every_node_of_a_triangle_has_unit_local_efficiency() {
-    for value in local_efficiency(&triangle()).iter() {
+    for value in local_efficiency(&triangle())
+        .expect("representable fixture")
+        .iter()
+    {
         assert!((value - 1.0).abs() < TOLERANCE, "got {value}");
     }
 }
@@ -207,7 +213,7 @@ fn every_node_of_a_triangle_has_unit_local_efficiency() {
 /// the measure takes its limiting value rather than dividing by zero.
 #[test]
 fn a_node_with_under_two_neighbours_has_zero_local_efficiency() {
-    let efficiency = local_efficiency(&path_graph());
+    let efficiency = local_efficiency(&path_graph()).expect("representable fixture");
     assert_eq!(efficiency[0], 0.0);
     assert_eq!(efficiency[2], 0.0);
     // The middle node's neighbours are not joined to each other either.

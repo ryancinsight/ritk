@@ -78,3 +78,5 @@
 | [0067](0067-enhanced-pet-concatenations.md) | Reconstruct Enhanced PET concatenations | Proposed |
 | [0068](0068-number-dicom-directory-exports.md) | Number DICOM directory exports | Accepted |
 | [0069](0069-preserve-dicom-export-structure.md) | Preserve DICOM export structure | Accepted |
+| [0070](0070-checked-voxel-spacing.md) | Keep voxel spacing finite and positive after construction | Accepted |
+| [0071](0071-flat-mesh-cell-storage.md) | Store mesh cells as flat offsets and connectivity | Accepted |

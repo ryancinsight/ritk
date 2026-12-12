@@ -1,8 +1,9 @@
 use anyhow::{bail, Context, Result};
 
 use super::{
-    DicomTag, ElementHeader, Encoding, Event, Length, Scanner, ITEM_DELIMITER_ELEMENT,
-    ITEM_ELEMENT, ITEM_GROUP, PIXEL_DATA, SEQUENCE_DELIMITER_ELEMENT, UNDEFINED_LENGTH, VR,
+    DicomTag, ElementHeader, Encoding, Event, Length, NativeDatasetError, Scanner,
+    ITEM_DELIMITER_ELEMENT, ITEM_ELEMENT, ITEM_GROUP, PIXEL_DATA, SEQUENCE_DELIMITER_ELEMENT,
+    UNDEFINED_LENGTH, VR,
 };
 
 impl<Visit: FnMut(Event) -> Result<()>> Scanner<'_, Visit> {
@@ -47,6 +48,14 @@ impl<Visit: FnMut(Event) -> Result<()>> Scanner<'_, Visit> {
         depth: u16,
         header: ElementHeader,
     ) -> Result<usize> {
+        if self.native_only {
+            if matches!(header.tag.group, 0x0000 | 0x0002) {
+                return Err(NativeDatasetError::NonDatasetGroup(header.tag).into());
+            }
+            if header.tag == PIXEL_DATA && header.length == UNDEFINED_LENGTH {
+                return Err(NativeDatasetError::EncapsulatedPixelData.into());
+            }
+        }
         self.account_element(header)?;
         let value_start = cursor
             .checked_add(header.bytes)

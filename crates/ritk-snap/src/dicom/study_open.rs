@@ -209,7 +209,7 @@ mod tests {
     #[test]
     fn async_preparation_uses_later_readable_part10_acquisition() {
         let root = tempfile::tempdir().expect("study directory");
-        fixtures::write_grayscale_presentation(root.path(), "MONOCHROME3", None)
+        fixtures::grayscale::write_grayscale_presentation(root.path(), "MONOCHROME3", None)
             .expect("discovery-readable but not displayable acquisition");
         fixtures::write_study(root.path(), "CT", fixtures::SERIES_UID, &fixtures::SAMPLES)
             .expect("later readable acquisition");
@@ -244,7 +244,7 @@ mod tests {
     #[test]
     fn async_preparation_publishes_no_catalog_when_every_decode_fails() {
         let root = tempfile::tempdir().expect("study directory");
-        fixtures::write_grayscale_presentation(root.path(), "MONOCHROME3", None)
+        fixtures::grayscale::write_grayscale_presentation(root.path(), "MONOCHROME3", None)
             .expect("discovery-readable but not displayable acquisition");
         let mut open = start_prepared_study(root.path().into());
         let StudyOpenStatus::Failed(diagnostic) = open.wait() else {

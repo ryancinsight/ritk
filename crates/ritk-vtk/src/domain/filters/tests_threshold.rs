@@ -95,7 +95,7 @@ fn threshold_on_unstructured_grid_filters_cells() {
     // Build a UG with 3 cells having scalars [1.0, 5.0, 9.0]
     let mut ug = VtkUnstructuredGrid::new();
     ug.points = vec![[0.0; 3]; 3];
-    ug.cells = vec![vec![0], vec![1], vec![2]];
+    ug.cells = vec![vec![0], vec![1], vec![2]].into();
     ug.cell_types = vec![VtkCellType::Vertex; 3];
     ug.cell_data.insert(
         "pressure".to_string(),

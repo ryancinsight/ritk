@@ -39,11 +39,24 @@ fn scalars(bytes: &[u8]) -> Vec<f32> {
 }
 
 fn ramp() -> Vec<f32> {
-    (0..N).map(|i| i as f32 * 100.0).collect()
+    [0., 100., 200., 300., 400., 500., 600., 700.].to_vec()
 }
 
 fn f32_le(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+fn u32_sized_payload(data: &[u8], encode_header: fn(u32) -> [u8; 4]) -> Vec<u8> {
+    let length = u32::try_from(data.len()).expect("fixture payload fits its UInt32 header");
+    let mut bytes = encode_header(length).to_vec();
+    bytes.extend_from_slice(data);
+    bytes
+}
+
+fn u64_le_word(value: usize) -> [u8; 8] {
+    u64::try_from(value)
+        .expect("fixture header word fits UInt64")
+        .to_le_bytes()
 }
 
 fn zlib(bytes: &[u8]) -> Vec<u8> {
@@ -57,10 +70,10 @@ const APPENDED_TAG: &str =
 
 #[test]
 fn int16_raw_appended_decodes_by_declared_type() {
-    let vals: Vec<i16> = (0..N as i16).map(|i| i * 100).collect();
+    let extent = i16::try_from(N).expect("fixture extent fits Int16");
+    let vals: Vec<i16> = (0..extent).map(|i| i * 100).collect();
     let data: Vec<u8> = vals.iter().flat_map(|v| v.to_le_bytes()).collect();
-    let mut block = (data.len() as u32).to_le_bytes().to_vec();
-    block.extend_from_slice(&data);
+    let block = u32_sized_payload(&data, u32::to_le_bytes);
     let doc = vti(
         "byte_order=\"LittleEndian\" header_type=\"UInt32\"",
         &APPENDED_TAG.replace("Float32", "Int16"),
@@ -72,7 +85,7 @@ fn int16_raw_appended_decodes_by_declared_type() {
 #[test]
 fn uint64_header_type_is_honoured() {
     let data = f32_le(&ramp());
-    let mut block = (data.len() as u64).to_le_bytes().to_vec();
+    let mut block = u64_le_word(data.len()).to_vec();
     block.extend_from_slice(&data);
     let doc = vti(
         "byte_order=\"LittleEndian\" header_type=\"UInt64\"",
@@ -87,11 +100,11 @@ fn compressed_block_u64(data: &[u8], block_size: usize) -> (Vec<u8>, Vec<u8>) {
     let compressed: Vec<Vec<u8>> = chunks.iter().map(|c| zlib(c)).collect();
     let last = data.len() % block_size;
     let mut header = Vec::new();
-    for word in [chunks.len() as u64, block_size as u64, last as u64] {
-        header.extend_from_slice(&word.to_le_bytes());
+    for word in [chunks.len(), block_size, last] {
+        header.extend_from_slice(&u64_le_word(word));
     }
     for c in &compressed {
-        header.extend_from_slice(&(c.len() as u64).to_le_bytes());
+        header.extend_from_slice(&u64_le_word(c.len()));
     }
     (header, compressed.concat())
 }
@@ -129,8 +142,7 @@ fn inline_binary_float64_decodes() {
         .iter()
         .flat_map(|&v| f64::from(v).to_le_bytes())
         .collect();
-    let mut stream = (data.len() as u32).to_le_bytes().to_vec();
-    stream.extend_from_slice(&data);
+    let stream = u32_sized_payload(&data, u32::to_le_bytes);
     let da = format!(
         "<DataArray type=\"Float64\" Name=\"s\" format=\"binary\">\n  {}\n</DataArray>",
         STANDARD.encode(stream)
@@ -142,8 +154,7 @@ fn inline_binary_float64_decodes() {
 #[test]
 fn big_endian_payload_decodes() {
     let data: Vec<u8> = ramp().iter().flat_map(|v| v.to_be_bytes()).collect();
-    let mut block = (data.len() as u32).to_be_bytes().to_vec();
-    block.extend_from_slice(&data);
+    let block = u32_sized_payload(&data, u32::to_be_bytes);
     let doc = vti(
         "byte_order=\"BigEndian\" header_type=\"UInt32\"",
         APPENDED_TAG,
@@ -202,11 +213,7 @@ fn oblique_direction_is_rejected_and_identity_accepted() {
 // ── VTP / VTU readers share the decoder (#1202 follow-up) ───────────────────
 
 fn vtp_binary_triangle(offsets: &[i64]) -> String {
-    let b64 = |bytes: Vec<u8>| {
-        let mut stream = (bytes.len() as u32).to_le_bytes().to_vec();
-        stream.extend_from_slice(&bytes);
-        STANDARD.encode(stream)
-    };
+    let b64 = |bytes: Vec<u8>| STANDARD.encode(u32_sized_payload(&bytes, u32::to_le_bytes));
     let points: Vec<u8> = [0.0f64, 0., 0., 1., 0., 0., 0., 1., 0.]
         .iter()
         .flat_map(|v| v.to_le_bytes())
@@ -263,4 +270,48 @@ fn vtu_binary_point_data_of_wrong_length_is_an_error() {
     let err =
         crate::io::unstructured_xml::reader::parse_vtu(vtu).expect_err("2 values for 1 point");
     assert!(format!("{err:#}").contains("expected 1 values"), "{err:#}");
+}
+
+const INFORMATION_KEY: &str = r#"<InformationKey name="L2_NORM_RANGE" location="vtkDataArray" length="2">
+  <Value index="0">123</Value><Value index="1">456</Value>
+</InformationKey>"#;
+
+#[test]
+fn inline_ascii_ignores_vtk_information_values() {
+    let da = format!(
+        r#"<DataArray type="Float32" Name="s" format="ascii">
+        0 100 200 300 400 500 600 700
+        {INFORMATION_KEY}
+        <InformationKey name="EMPTY" location="vtkDataArray"/>
+        </DataArray>"#
+    );
+    assert_eq!(scalars(&vti("", &da, None)), ramp());
+}
+
+#[test]
+fn inline_binary_ignores_vtk_information_values() {
+    let data = f32_le(&ramp());
+    let stream = u32_sized_payload(&data, u32::to_le_bytes);
+    let da = format!(
+        r#"<DataArray type="Float32" Name="s" format="binary">
+        {}{INFORMATION_KEY}</DataArray>"#,
+        STANDARD.encode(stream)
+    );
+    assert_eq!(scalars(&vti("", &da, None)), ramp());
+}
+
+#[test]
+fn malformed_information_key_and_payload_after_metadata_are_errors() {
+    for suffix in [
+        "<InformationKey><Value>1</Value>",
+        "<InformationKey><Value>1</InformationKey>",
+        "<Other/>",
+        "<InformationKey/> 800",
+    ] {
+        let da = format!(
+            r#"<DataArray type="Float32" Name="s" format="ascii">
+            0 100 200 300 400 500 600 700 {suffix}</DataArray>"#
+        );
+        assert!(read_vti_binary_appended_bytes(&vti("", &da, None)).is_err());
+    }
 }

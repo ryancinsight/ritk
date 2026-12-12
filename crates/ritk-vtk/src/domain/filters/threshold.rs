@@ -148,7 +148,7 @@ impl VtkFilter for ThresholdFilter {
                                 let z = img.origin[2] + (e[4] as f64 + iz as f64) * img.spacing[2];
                                 let pt_idx = out.points.len() as u32;
                                 out.points.push([x as f32, y as f32, z as f32]);
-                                out.cells.push(vec![pt_idx]);
+                                out.cells.push([pt_idx]);
                                 out.cell_types.push(VtkCellType::Vertex);
                                 out_scalars.push(values[flat]);
                             }
@@ -194,7 +194,7 @@ impl VtkFilter for ThresholdFilter {
                 for (i, (cell, ctype)) in ug.cells.iter().zip(ug.cell_types.iter()).enumerate() {
                     let v = values[i];
                     if v >= lo && v <= hi {
-                        out.cells.push(cell.clone());
+                        out.cells.push(cell);
                         out.cell_types.push(*ctype);
                         out_scalars.push(values[i]);
                     }

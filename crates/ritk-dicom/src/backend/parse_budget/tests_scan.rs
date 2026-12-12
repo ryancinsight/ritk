@@ -383,3 +383,6 @@ fn selected_primitives_borrow_original_bytes_and_ignore_nested_tags() {
         .is_err());
     }
 }
+
+#[path = "tests_scan/native.rs"]
+mod native;

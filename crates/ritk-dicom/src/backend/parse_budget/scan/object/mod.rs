@@ -3,4 +3,4 @@
 mod materialization;
 mod primitive;
 
-pub(crate) use materialization::materialize;
+pub(crate) use materialization::{materialize, materialize_native};

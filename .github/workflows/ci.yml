@@ -396,7 +396,7 @@ jobs:
           XDG_RUNTIME_DIR: /tmp
         run: |
           sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers
-          cargo nextest run --locked -p ritk-snap --features eframe-shell --lib -E 'test(gpu_mip_matches_cpu_mip_grayscale) | test(gpu_mesh_front_facing_triangle_produces_lit_pixels)'
+          cargo nextest run --locked -p ritk-snap --features eframe-shell --lib -E 'test(gpu_mip_matches_cpu_mip_grayscale) | test(gpu_mesh_front_facing_triangle_produces_lit_pixels) | test(mixed_polygon_and_strip_preserve_triangle_indices)'
 
       - name: Set up Python for viewer captures
         if: matrix.run

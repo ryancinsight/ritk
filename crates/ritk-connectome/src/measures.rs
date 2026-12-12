@@ -2,8 +2,9 @@
 //!
 //! # The one convention everything here rests on
 //!
-//! A connectome edge weight is a measure of *connection strength*: a heavier
-//! edge means more streamlines, so the two regions are more closely linked.
+//! This combined report is for connection-strength weights. Physical
+//! MeanLength weights are path costs, not strengths, and cannot produce this
+//! report. Their separate typed report uses [`paths::mean_length_path_measures`].
 //! Every shortest-path measure needs the opposite — a *distance*, where a
 //! stronger link is a shorter step. The two are related by inversion,
 //!
@@ -58,7 +59,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::ConnectivityMatrix;
 
-/// Every graph measure this crate computes, over one connectome.
+/// Combined graph measures over a strength-weighted connectome.
+///
+/// Its path costs are in reciprocal-weight proxy units, not universally mm.
 ///
 /// Computed together rather than one at a time because they share the
 /// all-pairs shortest-path solution, which dominates the cost: deriving path
@@ -208,12 +211,14 @@ impl GraphMeasures {
 }
 
 /// Compute every measure over `matrix`.
-pub(crate) fn compute(matrix: &ConnectivityMatrix) -> GraphMeasures {
+pub(crate) fn compute(
+    matrix: &ConnectivityMatrix,
+) -> Result<GraphMeasures, crate::ConnectomeError> {
     let n = matrix.region_count();
-    let distances = paths::all_pairs_shortest_paths(matrix);
+    let distances = paths::all_pairs_shortest_paths(matrix)?;
     let summary = paths::summarise(&distances);
 
-    GraphMeasures {
+    Ok(GraphMeasures {
         node_count: n,
         edge_count: matrix.edge_count(),
         density: matrix.density(),
@@ -221,13 +226,13 @@ pub(crate) fn compute(matrix: &ConnectivityMatrix) -> GraphMeasures {
         strength: (0..n).map(|i| matrix.strength_at(i)).collect(),
         clustering: clustering::binary(matrix),
         weighted_clustering: clustering::onnela(matrix),
-        betweenness: centrality::betweenness(matrix),
-        local_efficiency: paths::local_efficiency(matrix),
+        betweenness: centrality::betweenness(matrix)?,
+        local_efficiency: paths::local_efficiency(matrix)?,
         characteristic_path_length: summary.characteristic_path_length,
         reachable_pair_fraction: summary.reachable_pair_fraction,
         global_efficiency: summary.global_efficiency,
         component_sizes: paths::component_sizes(matrix),
         communities: community::louvain(matrix),
         rich_club: rich_club::rich_club(matrix).into_boxed_slice(),
-    }
+    })
 }

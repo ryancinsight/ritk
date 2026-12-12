@@ -4,7 +4,7 @@
 //! ASCII, inline base64 and appended (raw or base64, optionally zlib) payloads
 //! of any element type decode, and a malformed array is an error.
 
-use crate::domain::vtk_data_object::VtkPolyData;
+use crate::domain::vtk_data_object::{CellArray, VtkPolyData};
 use crate::io::xml_data_array::XmlDocument;
 use crate::io::xml_helpers::{attr_usize, attr_val, find_section, find_tag};
 use anyhow::{bail, Context, Result};
@@ -62,7 +62,7 @@ fn parse_cells(
     piece: &str,
     sname: &str,
     count_attr: &str,
-) -> Result<Vec<Vec<u32>>> {
+) -> Result<CellArray> {
     let declared = attr_val(piece, count_attr)
         .map(|v| {
             v.trim()
@@ -72,7 +72,7 @@ fn parse_cells(
         .transpose()?;
     match find_section(doc.xml, sname) {
         Some(sec) => doc.decode_cells(&sec, sname, declared),
-        None if declared.unwrap_or(0) == 0 => Ok(Vec::new()),
+        None if declared.unwrap_or(0) == 0 => Ok(CellArray::new()),
         None => bail!("{count_attr} is non-zero but <{sname}> is missing"),
     }
 }

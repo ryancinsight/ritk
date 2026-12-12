@@ -103,6 +103,25 @@ impl Histogram {
 /// assert_eq!(h.counts[1], 5); // [5,10)
 /// ```
 pub fn compute_histogram(data: &[f32], min: f32, max: f32, bins: usize) -> Histogram {
+    count(data.iter().copied(), min, max, bins)
+}
+
+/// Both passes visit the same population. Excluded voxels cannot move the
+/// limits or contribute to a bin. A constant or absent population has no span.
+pub(crate) fn measured_histogram(
+    samples: impl Iterator<Item = f32> + Clone,
+    bins: usize,
+) -> Option<Histogram> {
+    let (min, max) = samples
+        .clone()
+        .filter(|v| v.is_finite())
+        .fold((f32::INFINITY, f32::NEG_INFINITY), |(min, max), value| {
+            (min.min(value), max.max(value))
+        });
+    (min < max && bins > 0).then(|| count(samples, min, max, bins))
+}
+
+fn count(data: impl Iterator<Item = f32>, min: f32, max: f32, bins: usize) -> Histogram {
     if bins == 0 || max <= min || !min.is_finite() || !max.is_finite() {
         return Histogram::empty(min, max);
     }
@@ -111,7 +130,7 @@ pub fn compute_histogram(data: &[f32], min: f32, max: f32, bins: usize) -> Histo
     let w = (max - min) / bins as f32;
     let bins_f = bins as f32;
 
-    for &v in data {
+    for v in data {
         if !v.is_finite() {
             continue;
         }

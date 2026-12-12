@@ -7,7 +7,7 @@ use crate::io::polydata_xml::writer::write_vtp_str;
 fn triangle() -> VtkPolyData {
     let mut p = VtkPolyData::default();
     p.points = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
-    p.polygons = vec![vec![0, 1, 2]];
+    p.polygons = vec![vec![0, 1, 2]].into();
     p
 }
 
@@ -48,7 +48,7 @@ fn test_scalars_roundtrip() {
 fn test_lines_parse() {
     let mut pd = VtkPolyData::default();
     pd.points = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]];
-    pd.lines = vec![vec![0, 1, 2]];
+    pd.lines = vec![vec![0, 1, 2]].into();
     let p = parse_vtp(&write_vtp_str(&pd)).expect("infallible: validated precondition");
     assert_eq!(p.lines.len(), 1);
     assert_eq!(p.lines[0], vec![0u32, 1, 2]);

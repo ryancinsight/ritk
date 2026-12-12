@@ -4,8 +4,8 @@ pub mod format;
 pub use domain::{ImageReader, ImageWriter};
 
 pub use domain::{
-    AttributeArray, VtkDataObject, VtkFilter, VtkPipeline, VtkPolyData, VtkSink, VtkSource,
-    VtkStructuredGrid, VtkUnstructuredGrid,
+    AttributeArray, CellArray, VtkDataObject, VtkFilter, VtkPipeline, VtkPolyData, VtkSink,
+    VtkSource, VtkStructuredGrid, VtkUnstructuredGrid,
 };
 pub use format::analyze::{read_analyze, write_analyze, AnalyzeReader, AnalyzeWriter};
 pub use format::dicom::{

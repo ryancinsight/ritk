@@ -17,12 +17,18 @@ fn rightward_drag_increases_width() {
     assert_eq!(c, 40.0);
 }
 
-/// Negative horizontal drag (left) decreases window width, floored at MIN.
+/// Large left drags leave a positive interval for subsequent widening.
 #[test]
-fn leftward_drag_decreases_width_clamped() {
-    // Starting width = 400, dx = -200 → raw = 400 − 800 = −400 → clamp to 1.0
+fn leftward_drag_decreases_width_without_collapsing() {
+    // At relative displacement -2, the reciprocal branch leaves 1/8.
     let (_c, w) = window_level_from_drag_delta(40.0, 400.0, -200.0, 0.0, WINDOW_LEVEL_SENSITIVITY);
-    assert_eq!(w, MIN_WINDOW_WIDTH);
+    assert_eq!(w, 50.0);
+    for (delta, expected) in [(-50.0, 200.0), (-100.0, 100.0), (-400.0, 25.0)] {
+        assert_eq!(
+            window_level_from_drag_delta(40.0, 400.0, delta, 0.0, WINDOW_LEVEL_SENSITIVITY),
+            (40.0, expected)
+        );
+    }
 }
 
 /// Positive vertical drag (down) decreases window center (y-axis inverted).
@@ -97,7 +103,7 @@ fn diagonal_drag_updates_center_and_width_independently() {
 fn clamp_window_width_enforces_minimum() {
     assert_eq!(clamp_window_width(0.0), MIN_WINDOW_WIDTH);
     assert_eq!(clamp_window_width(-100.0), MIN_WINDOW_WIDTH);
-    assert_eq!(clamp_window_width(0.5), MIN_WINDOW_WIDTH);
+    assert_eq!(clamp_window_width(0.5), 0.5);
     assert_eq!(clamp_window_width(1.0), 1.0);
     assert_eq!(clamp_window_width(500.0), 500.0);
 }

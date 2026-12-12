@@ -115,7 +115,7 @@ impl Communities {
 ///
 /// If `assignment` does not cover every node.
 #[must_use]
-pub fn modularity(matrix: &ConnectivityMatrix, assignment: &[usize]) -> f64 {
+pub(crate) fn modularity(matrix: &ConnectivityMatrix, assignment: &[usize]) -> f64 {
     let n = matrix.region_count();
     assert_eq!(
         assignment.len(),
@@ -155,7 +155,7 @@ pub fn modularity(matrix: &ConnectivityMatrix, assignment: &[usize]) -> f64 {
 /// A graph with no edges returns every node in its own community with a
 /// modularity of zero, which is the correct answer rather than a failure.
 #[must_use]
-pub fn louvain(matrix: &ConnectivityMatrix) -> Communities {
+pub(crate) fn louvain(matrix: &ConnectivityMatrix) -> Communities {
     let n = matrix.region_count();
     if n == 0 {
         return Communities {

@@ -1,6 +1,8 @@
 //! A repaired copy of a study folder.
 
-use super::{repair_dicom_study, StudyRepairError, StudyRepairReport};
+use super::{
+    repair_dicom_study, repair_dicom_study_with_locations, StudyRepairError, StudyRepairReport,
+};
 use crate::format::dicom::export_tree::ExportTreeError;
 use crate::format::dicom::repair::{RepairSummary, UnresolvedRepairCounts};
 use ritk_dicom::dataset::{DataElement, DicomTag, PrimitiveValue, VR};
@@ -369,7 +371,25 @@ fn repaired_clock_files_preserve_source_bytes_geometry_and_pixels() -> TestResul
     let source_bytes = std::fs::read(&source)?;
     let original = ritk_dicom::dataset::DicomFile::open(&source)?;
 
-    let report = repair_dicom_study(&input, &output)?;
+    let mut locations = Vec::new();
+    let report = repair_dicom_study_with_locations(&input, &output, |path, location| {
+        assert!(location.sequence_items.is_empty());
+        locations.push((
+            path.to_path_buf(),
+            location.tag,
+            location.vr,
+            location.component_index,
+        ));
+    })?;
+    assert_eq!(
+        locations,
+        [(
+            std::path::PathBuf::from("a.dcm"),
+            STUDY_TIME,
+            VR::TM,
+            Some(0)
+        )]
+    );
     assert_eq!(report.instances_written, 1);
     assert_eq!(report.instances_repaired, 1);
     assert_eq!(report.values.times, 2);

@@ -49,3 +49,12 @@ fn test_modality_display_ct_window_parameters() {
         "None modality must fall back to default width 256.0"
     );
 }
+
+pub(crate) fn trace() -> tracing::subscriber::DefaultGuard {
+    tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
+            .with_test_writer()
+            .finish(),
+    )
+}
