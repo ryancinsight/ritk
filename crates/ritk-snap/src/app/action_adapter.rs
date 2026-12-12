@@ -259,7 +259,9 @@ impl SnapApp {
                         [position.x(), position.y()],
                         viewport.display_units,
                     );
-                } else if !places_next_anchor {
+                } else if places_next_anchor {
+                    self.pointer.measurement_press = Some(self.annotation_location());
+                } else {
                     self.on_drag_start(tool, Some(image));
                 }
                 Ok(ViewerActionDisposition::Continue { repaint: true })
@@ -310,7 +312,7 @@ impl SnapApp {
                     && matches!(&self.tool_state, ToolState::Polygon { .. });
                 if owned_polygon {
                     self.finish_pending_polygon();
-                    self.pointer.owner = None;
+                    self.on_click_end();
                     return Ok(ViewerActionDisposition::Continue { repaint: true });
                 }
                 Ok(ViewerActionDisposition::Continue { repaint: false })

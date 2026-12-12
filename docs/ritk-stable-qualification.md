@@ -34,6 +34,7 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 
 - [x] [patch] AsterSlice 0.4.0. Check the histogram midpoint, inverse click, band and endpoint labels at fractional and subnormal scales ([#1484](https://github.com/ryancinsight/ritk/issues/1484)).
 - [x] [patch] AsterSlice 0.4.0. Verify the cine cap, retained fractional timing and linked cursor through a repeated timestamp and the next scheduled frame ([#1483](https://github.com/ryancinsight/ritk/issues/1483)).
+- [x] [patch] Check [sorted annotations](../gap_audit.md#sorted-annotations-patch) through CT sampling, session round-trip, overlay pixels, calibration, polygon deletion and interrupted gestures (#1462).
 - [x] [patch] Verify [sorted comparisons](../gap_audit.md#sorted-comparisons-patch) across a reversed source and cyclic target, with physical anchors, cursor and reference pixels and a registered preview (#1462).
 - [x] [patch] Check sorted paint, erase, undo and redo on the three [brush planes](../crates/ritk-snap/src/volume/image_order_tests.rs) (#1462).
 - [x] [patch] Verify initial contrast against sorted pixel ranks, rescaled DICOM bytes and the selected comparison plane (#1283).

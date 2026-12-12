@@ -13,6 +13,7 @@ fn view(axis: usize, color: [u8; 4]) -> RenderedView {
         plane_name: ["Axial", "Coronal", "Sagittal"][axis],
         slice_label: None,
         slice_index: 0,
+        physical_plane: 0,
         slice_count: 1,
         window_level: WindowLevel::new(0.0, 1.0),
         frame: PresentationFrame::from_rgba(1, 1, &color).expect("one-pixel presentation frame"),

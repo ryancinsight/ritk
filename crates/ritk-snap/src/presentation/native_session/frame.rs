@@ -13,7 +13,10 @@ pub(super) struct RenderedView {
     pub(super) axis: usize,
     pub(super) plane_name: &'static str,
     pub(super) slice_label: Option<&'static str>,
+    /// Navigation slot for the visible image counter.
     pub(super) slice_index: usize,
+    /// Canonical source sampled into this frame, also used for annotation ownership.
+    pub(super) physical_plane: usize,
     pub(super) slice_count: usize,
     pub(super) window_level: WindowLevel,
     pub(super) frame: PresentationFrame,
@@ -77,6 +80,7 @@ fn empty_view(frame: PresentationFrame, axis: usize, plane_name: &'static str) -
         plane_name,
         slice_label: None,
         slice_index: 0,
+        physical_plane: 0,
         slice_count: 1,
         window_level: WindowLevel::new(
             f64::from(DEFAULT_WINDOW_CENTER),
@@ -155,6 +159,7 @@ pub(super) fn render_view_into(
     view.plane_name = crate::ui::anatomical_label_for_axis(Some(volume), axis);
     view.slice_label = volume.reconstructed_slice_label(axis, sampled);
     view.slice_index = index;
+    view.physical_plane = sampled;
     view.slice_count = app.axis_slice_info(axis).1;
     view.window_level = window_level;
     view.source_size = source_size;

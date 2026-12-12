@@ -147,7 +147,8 @@ pub(crate) struct PointerGestures {
     /// Multi-click measurement held while another gesture runs.
     pub(crate) suspended_measurement: Option<ToolState>,
     pub(crate) pending_measurement_location: Option<AnnotationLocation>,
-    pub(crate) drag_measurement_location: Option<AnnotationLocation>,
+    /// Physical origin of the current measurement press, before click or drag resolution.
+    pub(crate) measurement_press: Option<AnnotationLocation>,
     /// Index of the completed annotation selected in this panel.
     pub(crate) selected_annotation: Option<usize>,
     pub(crate) pending_annotation_move: Option<PendingAnnotationMove>,
@@ -163,7 +164,7 @@ impl PointerGestures {
         self.display_drag = None;
         self.suspended_measurement = None;
         self.pending_measurement_location = None;
-        self.drag_measurement_location = None;
+        self.measurement_press = None;
         self.selected_annotation = None;
         self.pending_annotation_move = None;
     }

@@ -92,8 +92,7 @@ impl SnapApp {
                     && self.pointer.pending_measurement_location
                         == Some(self.annotation_location()) =>
             {
-                self.pointer.drag_measurement_location =
-                    self.pointer.pending_measurement_location.take();
+                self.pointer.measurement_press = self.pointer.pending_measurement_location.take();
                 self.tool_state = ToolState::LengthDrag {
                     start: p1,
                     current: pos,
