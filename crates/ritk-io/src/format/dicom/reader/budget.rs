@@ -104,7 +104,9 @@ impl DicomReadBudget {
         self.max_decoded_bytes
     }
 
-    /// Return the maximum candidate instances admitted by one discovery.
+    /// Maximum inputs per scan before series selection. Each active, reachable
+    /// DICOMDIR image reference counts before path deduplication because its
+    /// identity must be verified separately. Non-image records do not count.
     #[must_use]
     pub const fn max_instances(&self) -> usize {
         self.max_instances

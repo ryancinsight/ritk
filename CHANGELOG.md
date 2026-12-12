@@ -172,6 +172,7 @@
 
 ### Fixed
 
+- [patch] Enforce the DICOM instance limit before series filtering and member parsing for file, directory, DICOMDIR, Part 10 byte and C-STORE scans.
 - [patch] Preserve Original Attributes Sequence history and copy instances with digital signatures or MAC information byte for byte, including any missing framing. Dataset repair rejects protected input before mutation. This does not validate signatures.
 - [patch] Refuse source aliases, verify temporary DICOM copies before replacing the destination and report any failed rollback by output number (#1319, #1320, #1378).
 - [patch] Clear application-specific Part 10 preambles during anonymization on both hosts.

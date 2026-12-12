@@ -47,10 +47,9 @@ pub fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
     if !path.is_dir() && !is_dicomdir(path) {
         bail!("DICOM input path is not a directory");
     }
-    let parser_budget = budget.parser();
     let root = file_set_root(path)?;
     let discovery_path = if path.is_dir() { root.as_path() } else { path };
-    let paths = discover_files_with_budget(discovery_path, &parser_budget)?;
+    let paths = discover_files_with_budget(discovery_path, budget)?;
     scan_files(&paths, None, budget, Some(&root))
 }
 
@@ -117,11 +116,9 @@ pub fn scan_dicom_path_with_budget(
     if path.is_dir() || is_dicomdir(path) {
         return scan_dicom_directory_with_budget(path, budget);
     }
-    let parser_budget = budget.parser();
     let root = file_set_root(path)?;
-    let selected = read_selected_instance(path, &root, budget)?;
-    let paths = discover_files_with_budget(&root, &parser_budget)?;
-    scan_files(&paths, Some(selected), budget, Some(&root))
+    let paths = discover_files_with_budget(&root, budget)?;
+    scan_files(&paths, Some((path, &root)), budget, Some(&root))
 }
 
 /// Select one instance's stack from an already discovered list of members.
@@ -132,9 +129,8 @@ pub fn scan_dicom_path_with_budget(
 /// Rejects missing or invalid members and ambiguous spatial geometry.
 pub fn scan_dicom_stack_from_files(paths: &[PathBuf], selected: &Path) -> Result<DicomSeriesInfo> {
     let budget = &DicomReadBudget::DEFAULT;
-    budget.checked_instances(paths.len())?;
-    let selected = read_selected_instance(selected, &file_set_root(selected)?, budget)?;
-    scan_files(paths, Some(selected), budget, None)
+    let root = file_set_root(selected)?;
+    scan_files(paths, Some((selected, &root)), budget, None)
 }
 
 fn read_selected_instance(
@@ -185,10 +181,15 @@ struct SelectedInstance {
 
 fn scan_files(
     paths: &[PathBuf],
-    mut selected: Option<SelectedInstance>,
+    selection: Option<(&Path, &Path)>,
     budget: &DicomReadBudget,
     confined_root: Option<&Path>,
 ) -> Result<DicomSeriesInfo> {
+    // Count candidates before filtering by acquisition or allocating per-member storage.
+    budget.checked_instances(paths.len())?;
+    let mut selected = selection
+        .map(|(path, root)| read_selected_instance(path, root, budget))
+        .transpose()?;
     let source = paths
         .first()
         .context("no DICOM files provided for scanning")?;
@@ -289,6 +290,7 @@ pub fn scan_dicom_instances_with_budget(
     instances: &[StoredInstance],
     budget: &DicomReadBudget,
 ) -> Result<DicomSeriesInfo> {
+    budget.checked_instances(instances.len())?;
     let mut accumulator = SeriesScan::default();
     let parser_budget = budget.parser();
     for instance in instances {
@@ -324,6 +326,7 @@ pub fn scan_dicom_part10_bytes_with_budget(
     files: &[(&str, &[u8])],
     budget: &DicomReadBudget,
 ) -> Result<DicomSeriesInfo> {
+    budget.checked_instances(files.len())?;
     let mut accumulator = SeriesScan::default();
     let parser_budget = budget.parser();
     for (name, bytes) in files {
