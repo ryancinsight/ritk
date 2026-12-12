@@ -66,21 +66,26 @@ pub(crate) fn read_line(reader: &mut dyn BufRead) -> Result<Option<String>> {
 /// Reconstruct a `Vec<Vec<u32>>` from a flat VTK i32 cell buffer.
 ///
 /// Buffer layout: `[n0, i0_0, …, i0_{n0-1}, n1, i1_0, …]` where `n_k` is the
-/// vertex count of cell k.  Errors on truncated data or overrun.
+/// vertex count of cell k. Errors on truncated data, overrun, or a negative
+/// count or index.
 pub(crate) fn parse_cells_from_ints(raw: &[i32], n_cells: usize) -> Result<Vec<Vec<u32>>> {
-    let mut cells = Vec::with_capacity(n_cells);
+    let mut cells = Vec::with_capacity(bounded_capacity(n_cells, std::mem::size_of::<Vec<u32>>()));
     let mut pos = 0;
     for _ in 0..n_cells {
-        if pos >= raw.len() {
+        let Some(&count) = raw.get(pos) else {
             bail!("truncated cell data");
-        }
-        let count = raw[pos] as usize;
+        };
+        let count = usize::try_from(count).context("negative cell size")?;
         pos += 1;
-        if pos + count > raw.len() {
-            bail!("cell overruns data buffer");
+        let ids = raw
+            .get(pos..pos + count)
+            .context("cell overruns data buffer")?;
+        if let Some(&bad) = ids.iter().find(|&&i| i < 0) {
+            bail!("negative point index {bad} in cell data");
         }
-        let cell: Vec<u32> = raw[pos..pos + count].iter().map(|&i| i as u32).collect();
-        cells.push(cell);
+        // Negative indexes were rejected above; all remaining i32 values
+        // retain their numeric value under this representation conversion.
+        cells.push(ids.iter().copied().map(i32::cast_unsigned).collect());
         pos += count;
     }
     Ok(cells)
@@ -291,6 +296,20 @@ pub(crate) fn read_cells_v51(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_cell_words_preserve_nonnegative_indices_and_reject_negative_indices() {
+        let cells = parse_cells_from_ints(&[2, 0, i32::MAX, 0], 2).expect("nonnegative indices");
+        assert_eq!(cells, vec![vec![0, 2_147_483_647], vec![]]);
+        for invalid in [-1, i32::MIN] {
+            let error = parse_cells_from_ints(&[1, invalid], 1).expect_err("negative index");
+            assert_eq!(
+                error.to_string(),
+                format!("negative point index {invalid} in cell data")
+            );
+        }
+    }
+
     use std::io::Cursor;
 
     #[test]

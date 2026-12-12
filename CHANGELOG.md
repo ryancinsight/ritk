@@ -8,12 +8,6 @@
 
 # CHANGELOG
 
-## ritk-codecs 0.9.0 and ritk-dicom 0.7.0 (unreleased)
-
-### Added
-
-- [minor] Decode native integer pixels into an exact caller-owned plane with `decode_native_pixel_bytes_into` and `NativeBackend::decode_frame_into`. Both destinations share stored-field extraction, padding and calibration. The owned frame API remains available.
-
 ## ritk-spatial 0.7.0 (unreleased)
 
 ### Breaking
@@ -22,6 +16,16 @@
   Replace indexed assignment with `spacing.try_set(axis, next)?`. For batch changes, edit a `to_array()` copy and assign `Spacing::try_new(copy)?` on success.
   Shared indexing remains. Deserialization rejects non-positive or non-finite steps.
 - [major] Downsampling, bin averaging and pyramids check the scaled step. Fallible paths report the offending axis. Infallible paths panic on overflow before returning an invalid image.
+
+## ritk-vtk 0.6.0 (unreleased)
+
+### Breaking
+
+- [major] `Block::Leaf` boxes its dataset. Build leaves with `Block::leaf(data)`.
+
+### Changed
+
+- [patch] Hold automatic publication of ritk-vtk 0.6.0 until its ritk-spatial 0.7.0 dependency is available. Remove the obsolete 0.5.0 entry so the remaining packages can be checked.
 
 ## AsterSlice 0.4.0 (private viewer, unreleased)
 
@@ -87,9 +91,24 @@
   unreachable path or a diagnostic infinity. The typed whole-graph report
   retains SI lengths which can be represented in metres but not millimetres.
 
-## RITK Codecs (unreleased)
+## ritk-dicom 0.7.0 (unreleased)
 
 ### Added
+
+- [minor] `NativeBackend::decode_frame_into` writes native integer data into an exact caller-owned plane with the same stored-field extraction, padding and calibration as the owned frame API.
+
+### Breaking
+
+[ADR 0072](docs/adr/0072-dicom-frame-migration.md) records the source migration from 0.6.0.
+
+- [major] When constructing `DecodeFrameRequest`, set `stored_padding` from the declared stored integer range. Use `None` when absent. When constructing `DecodedFrame`, return the corresponding `padding` mask. Callers destructuring a frame must retain the mask alongside `pixels` for measurements and display.
+- [major] Extend exhaustive `TransferSyntaxKind` matches for `EncapsulatedUncompressed`, `DeflatedImageFrame`, `HtJ2kLossless`, `HtJ2kLosslessRpcl` and `HtJ2k`. Route by declared syntax and decoder support. Reject unsupported inputs explicitly.
+
+## ritk-codecs 0.9.0 (unreleased)
+
+### Added
+
+- [minor] `decode_native_pixel_bytes_into` decodes native integer pixels into a caller-owned plane.
 
 - [minor] Read DICOM RGB JPEG-LS lossless and near-lossless frames with separate component scans, line interleave, or sample interleave. Decode into pixel-interleaved RGB without a color-plane staging buffer. RGB encoding, color transforms, and restart intervals remain unsupported.
 

@@ -87,7 +87,7 @@ fn write_cells(s: &mut String, tag: &str, cells: &[Vec<u32>]) {
     let mut cum = 0u32;
     for cell in cells {
         conn.extend_from_slice(cell);
-        cum += cell.len() as u32;
+        cum += u32::try_from(cell.len()).expect("VTP cell size fits UInt32 offsets");
         offs.push(cum);
     }
     writeln!(s, "      <{}>", tag).expect("infallible write");
