@@ -17,9 +17,8 @@
 //! - MRI summaries preserve the same affine contract but do not assume CT-specific table/bed semantics.
 //! - Ultrasound summaries must respect acquisition-specific orientation metadata and may not use CT-only display heuristics.
 
-// The application layer's production hosts are the Métis shells — the
-// native session on Windows and the browser session on wasm32. On other
-// targets it is compiled for the test suite only.
+// The browser and Windows desktop share the session with offscreen
+// Linux and macOS captures.
 pub mod app;
 pub mod dicom;
 pub mod filter;
@@ -64,3 +63,6 @@ pub use viewer::ViewerState;
 #[cfg(test)]
 #[path = "tests_lib.rs"]
 mod tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod synthetic;
