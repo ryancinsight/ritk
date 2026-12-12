@@ -83,7 +83,7 @@ pub enum StudyRepairError {
         source: anyhow::Error,
     },
     /// A likely bare DICOM instance could not be recovered without guessing.
-    #[error("could not recover native DICOM instance {relative_path:?}: {source}")]
+    #[error("could not recover native DICOM instance: {source}")]
     NativeRecovery {
         /// Source name relative to the study root (potentially identifying).
         relative_path: PathBuf,
@@ -123,6 +123,39 @@ pub enum StudyRepairError {
         /// among them.
         paths: Vec<PathBuf>,
     },
+}
+
+impl StudyRepairError {
+    /// Describe a failed repair without source names, output paths or raw
+    /// error chains. The structured error itself can contain identifiers.
+    /// A failed rollback must remain visible even in an aggregate report.
+    pub fn diagnostic(&self) -> String {
+        match self {
+            Self::Tree(ExportTreeError::OutputOverlapsInput { .. }) => {
+                "DICOM repair output overlaps the source".to_owned()
+            }
+            Self::Tree(ExportTreeError::OutputNotEmpty(_)) => {
+                "DICOM repair requires an empty output folder".to_owned()
+            }
+            Self::Tree(ExportTreeError::Io { action, .. }) => {
+                format!("DICOM repair could not {action} the folder or entry")
+            }
+            Self::Unreadable { .. } => "DICOM instance could not be read".to_owned(),
+            Self::NoInstances(_) => "No DICOM instances found".to_owned(),
+            // These bounded diagnostics only display tags, limits and fixed
+            // text. Never interpolate their underlying parser error chains.
+            Self::NativeRecovery { source, .. } => {
+                format!("DICOM recovery failed during repair. {source}")
+            }
+            Self::Instance { source, .. } => format!("DICOM repair failed. {source}"),
+            Self::Write { .. } => "DICOM repair could not write the output".to_owned(),
+            Self::Retained { cause, paths } => format!(
+                "{}. Rollback could not remove {} output file(s)",
+                cause.diagnostic(),
+                paths.len()
+            ),
+        }
+    }
 }
 
 fn failed(cause: StudyRepairError, written: &[PathBuf]) -> StudyRepairError {

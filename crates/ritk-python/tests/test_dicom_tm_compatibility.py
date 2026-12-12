@@ -237,3 +237,64 @@ def test_headerless_study_recovery_preserves_signed_pixels_and_geometry(
         np.testing.assert_allclose(decoded.PixelSpacing, [0.5, 0.75])
     _read_ritk(repaired, samples)
     _read_gdcm(repaired, samples)
+
+
+def test_repair_cli_preserves_history_and_protected_bytes(tmp_path):
+    source, copy = tmp_path / "source", tmp_path / "copy"
+    source.mkdir()
+    original = {}
+    for i, name in enumerate(("a.dcm", "b.dcm", "c.dcm")):
+        path = source / name
+        _write_slice(path, i, SAMPLES[i])
+        ds = pydicom.dcmread(path)
+        if i == 0:
+            old = Dataset()
+            old.StudyTime = "072900"
+            change = Dataset()
+            change.ModifiedAttributesSequence = [old]
+            ds.OriginalAttributesSequence = [change]
+        else:
+            # The marker requests preservation. The fixture makes no claim
+            # about the validity of a cryptographic signature.
+            item = Dataset()
+            item.DigitalSignaturesSequence = [Dataset()]
+            ds.ReferencedImageSequence = [item]
+        if i == 2:
+            stream = DicomBytesIO()
+            stream.is_implicit_VR = False
+            stream.is_little_endian = True
+            write_dataset(stream, ds)
+            path.write_bytes(stream.getvalue())
+        else:
+            ds.save_as(path, enforce_file_format=True)
+        _replace_tm(path, 0x0030, "102030", "10:20:30")
+        if i == 0:
+            _replace_tm(path, 0x0030, "072900", "07:29")
+        original[name] = path.read_bytes()
+
+    result = _run_repair(source, copy, "--recover-native")
+    assert "instances=3 repaired=1 rewritten_times=1" in result.stdout
+    assert "signed_instances_preserved=2 signed_native_instances_preserved=1" in result.stdout
+    current = pydicom.dcmread(copy / "a.dcm")
+    assert current.StudyTime == "102030"
+    assert current.OriginalAttributesSequence[0].ModifiedAttributesSequence[0].StudyTime == "07:29"
+    for name in ("b.dcm", "c.dcm"):
+        assert (copy / name).read_bytes() == original[name]
+    assert {p.name: p.read_bytes() for p in source.iterdir()} == original
+
+
+@pytest.mark.parametrize("bad", [bytes(128) + b"DICM", b"incomplete native dataset"])
+def test_repair_cli_rolls_back_without_printing_source_identifiers(tmp_path, bad):
+    source = tmp_path / "Smith_John_MRN12345"
+    source.mkdir()
+    _write_slice(source / "a.dcm", 0, SAMPLES[0])
+    (source / "z-MRN998877.dcm").write_bytes(bad)
+    original = {p.name: p.read_bytes() for p in source.iterdir()}
+    copy = tmp_path / "copy"
+    with pytest.raises(subprocess.CalledProcessError) as captured:
+        _run_repair(source, copy, "--recover-native")
+    assert not list(copy.rglob("*"))
+    assert {p.name: p.read_bytes() for p in source.iterdir()} == original
+    diagnostic = captured.value.stdout + captured.value.stderr
+    assert "MRN" not in diagnostic and "Smith" not in diagnostic
+    assert "DICOM" in diagnostic

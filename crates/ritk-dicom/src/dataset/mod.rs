@@ -12,8 +12,6 @@ mod sequence;
 pub(crate) mod wire;
 
 pub use crate::DicomTag;
-/// Shared immutable encoded input; cloning retains the backing allocation.
-pub use bytes::Bytes as EncodedDicomBytes;
 pub use data::Dataset;
 pub use element::{DataElement, VR};
 pub use file::{DicomFile, FileMeta, FileMetaBuilder, IMPLEMENTATION_CLASS_UID};

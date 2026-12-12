@@ -118,6 +118,9 @@ repaired copy. Originals and existing correction histories remain unchanged.
 The report identifies missing identities and ambiguous encodings. Sources
 with signatures or MAC information are copied byte for byte, even when a
 header is missing. Repair does not verify signatures.
+The status shows counts and omits folder names. The command-line example
+also omits paths on failure. Its optional `--locations` report includes
+relative paths that may identify patients.
 
 ## Compare series
 

@@ -1,6 +1,7 @@
 //! Admit study-repair sources with a single bounded read and shared source bytes.
 
-use ritk_dicom::dataset::{Dataset, DicomFile, EncodedDicomBytes};
+use bytes::Bytes;
+use ritk_dicom::dataset::{Dataset, DicomFile};
 use ritk_dicom::{read_file_with_budget, ParseBudget};
 use std::path::Path;
 
@@ -38,18 +39,14 @@ pub(super) enum RepairSource {
     Instance(RepairInstance),
     /// The exact admitted source, deliberately not re-encoded or verified.
     Protected {
-        bytes: EncodedDicomBytes,
+        bytes: Bytes,
         native: bool,
     },
     Index,
     NotDicom,
 }
 
-fn classified(
-    source: Source,
-    path: &Path,
-    input: EncodedDicomBytes,
-) -> Result<RepairSource, StudyRepairError> {
+fn classified(source: Source, path: &Path, input: Bytes) -> Result<RepairSource, StudyRepairError> {
     match source {
         Source::Instance(file) => {
             if contains_integrity_information(&file) {
@@ -92,7 +89,7 @@ pub(super) fn read(
             path: path.to_path_buf(),
             source,
         })?;
-    let input = EncodedDicomBytes::from(input);
+    let input = Bytes::from(input);
     if has_part10_prefix_bytes(&input) {
         // Never fall back to syntax detection for a malformed framed file.
         let object = DicomFile::parse(input.clone(), &budget)

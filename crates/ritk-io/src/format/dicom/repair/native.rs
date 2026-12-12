@@ -1,7 +1,8 @@
 //! Recover a bare dataset only when its native encoding and SOP identity
 //! are supported by the wire structure. No file metadata is invented early.
 
-use ritk_dicom::dataset::{Dataset, DicomFile, EncodedDicomBytes, FileMetaBuilder, VR};
+use bytes::Bytes;
+use ritk_dicom::dataset::{Dataset, DicomFile, FileMetaBuilder, VR};
 use ritk_dicom::{
     scan_native_dataset_attributes, tags, DatasetAttributes, DicomTag, NativeDatasetError,
     ParseBudget, TransferSyntaxKind,
@@ -235,7 +236,7 @@ pub fn recover_native_dataset(
 
 /// Share the encoded allocation with a caller retaining source bytes.
 pub(super) fn recover_native_dataset_bytes(
-    input: EncodedDicomBytes,
+    input: Bytes,
     syntax_hint: Option<&TransferSyntaxKind>,
     budget: &ParseBudget,
 ) -> Result<NativeDatasetRecovery, NativeRecoveryError> {

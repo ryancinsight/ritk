@@ -6719,6 +6719,7 @@ dependencies = [
  "anyhow",
  "arrayvec",
  "base64",
+ "bytes",
  "coeus-core",
  "coeus-tensor",
  "consus-core",

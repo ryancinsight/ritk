@@ -143,6 +143,9 @@
 
 ### Added
 
+- [minor] [#1432](https://github.com/ryancinsight/ritk/issues/1432) Add opt-in `StudyRepairInput::RecoverNative` to `repair_dicom_study_with_input`. Use `--recover-native` in the repair example. AsterSlice can select an unopened source for Repair Study Copy. Ordinary imports and the existing Part 10 repair entry point keep their admission policies.
+- [minor] Report preserved signature-bearing files separately. Use `StudyRepairError::diagnostic` for path-free failure messages. Keep the underlying error and optional file locations private.
+
 - [minor] `recover_native_dataset` accepts a supplied native transfer syntax or
   detects one unambiguous encoding under the caller's parse budget. The caller
   can repair UID spelling before building Part 10 metadata from the original
@@ -154,6 +157,7 @@
 
 ### Fixed
 
+- [patch] Preserve Original Attributes Sequence history and copy instances with digital signatures or MAC information byte for byte, including any missing framing. Dataset repair rejects protected input before mutation. This does not validate signatures.
 - [patch] Refuse source aliases, verify temporary DICOM copies before replacing the destination and report any failed rollback by output number (#1319, #1320, #1378).
 - [patch] Clear application-specific Part 10 preambles during anonymization on both hosts.
 - [patch] Ignore Planar Configuration for encapsulated colour transfer syntaxes. Order Enhanced multi-frame frames along the slice normal before spacing analysis.

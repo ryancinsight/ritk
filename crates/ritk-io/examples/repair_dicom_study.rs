@@ -35,7 +35,8 @@ fn main() -> Result<()> {
         if show_locations {
             println!("provisional_unresolved_file={relative:?} location={location}");
         }
-    })?;
+    })
+    .map_err(|error| anyhow::Error::msg(error.diagnostic()))?;
     println!(
         "instances={} repaired={} rewritten_times={} unresolved_times={}",
         report.instances_written,

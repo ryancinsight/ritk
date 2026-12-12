@@ -12,7 +12,7 @@ use ritk_io::format::dicom::repair::{
 };
 use std::path::Path;
 
-pub(super) fn repair_status(report: StudyRepairReport, output: &Path) -> String {
+pub(super) fn repair_status(report: StudyRepairReport) -> String {
     let left_out = report.non_dicom_skipped + report.indexes_omitted;
     let omitted = if left_out == 0 {
         String::new()
@@ -56,15 +56,22 @@ pub(super) fn repair_status(report: StudyRepairReport, output: &Path) -> String 
         String::new()
     };
     format!(
-        "Wrote {} instance(s) to {}; {} changed: {} date(s), {} time(s) and {} UID(s) rewritten, \
+        "Wrote {} instance(s). {} changed: {} date(s), {} time(s) and {} UID(s) rewritten, \
          file meta UIDs aligned in {} instance(s).{recovered}{framing}{omitted}{protected}{unresolved}",
         report.instances_written,
-        output.display(),
         report.instances_repaired,
         report.values.dates,
         report.values.times,
         report.values.uids,
         report.file_meta_uids_aligned,
+    )
+}
+
+pub(super) fn repair_failure(error: &anyhow::Error) -> String {
+    use ritk_io::format::dicom::repair::StudyRepairError;
+    error.downcast_ref::<StudyRepairError>().map_or_else(
+        || "Could not select the DICOM repair folders".to_owned(),
+        StudyRepairError::diagnostic,
     )
 }
 
@@ -116,7 +123,7 @@ impl NativeViewerSession {
             StudyRepairInput::RecoverNative,
             |_, _| {},
         )?;
-        self.active_app_mut().status_message = repair_status(report, output);
+        self.active_app_mut().status_message = repair_status(report);
         Ok(())
     }
 }

@@ -53,8 +53,16 @@ Both pydicom and GDCM 3.2.6 recovered −32768, −1025, −1, 0, 257 and 32767
 after the public recovery and Part 10 write. Pydicom also matched every
 dataset value, including the nested reference, rotated orientation and
 0.625 × 1.375 spacing. Removing the final byte, appending one byte or
-omitting the instance UID failed for each encoding. Study transaction
-coverage and installed viewer checks remain separate.
+omitting the instance UID failed for each encoding. The [opt-in repair](https://github.com/ryancinsight/ritk/pull/1440)
+now handles mixed folders transactionally. On `f6ed90031`, repairing a live
+time also changed historical 07:29 and rewrote protected sources. The
+[preservation fixes](https://github.com/ryancinsight/ritk/pull/1445) keep
+both framed and bare protected instances byte-identical. Only the live time
+changes. Final malformed framed and bare inputs each roll back the earlier
+copy. The command previously printed a source path or basename on these
+failures. Both tests now require a DICOM reason with neither identifier.
+Signature validity, ordinary import and installed third-party viewers
+require independent qualification.
 
 ## Classic RGB display range [patch]
 

@@ -8,7 +8,7 @@ The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.
 - [x] [patch] Triage all 13 unmaintained package versions and the yanked executor. Remove four maintenance findings, update the executor, and record the [owner and migration for every remaining dependency](../gap_audit.md#viewer-dependency-audit-patch).
 - [ ] [patch] Reconcile and retire the outstanding unmaintained dependency versions across the independent DICOM test peer, native accessibility and font stack, Metal backend and EXR codec. Replay the unwaived all-feature audit after each migration.
 - [x] [minor] Recover all three native encodings, reject ambiguous or incomplete inputs and verify signed words through pydicom and GDCM ([#1436](https://github.com/ryancinsight/ritk/pull/1436)).
-- [ ] [minor] Qualify opt-in study repair on mixed inputs, including source preservation and transaction rollback ([#1432](https://github.com/ryancinsight/ritk/issues/1432)).
+- [x] [minor] Qualify opt-in repair of mixed native and Part 10 inputs, preserving protected bytes and prior corrections. Roll back malformed input without printing source names ([#1432](https://github.com/ryancinsight/ritk/issues/1432)).
 - [x] [patch] Check both classic RGB precision orders, exact homogeneous samples, and rejection of missing and repeated stored precision after a valid scan (#1390).
 - [x] [major] RITK I/O 0.10.0 and ritk-python 0.14.0. Check counted failure positions, identifier-free warnings, callback identity and rejected output cleanup ([#1334](https://github.com/ryancinsight/ritk/issues/1334)).
 - [x] [patch] Exercise RITK I/O 0.10.0 file aliases, failed verification with and without existing output, cross-study rollback and failed removal (#1319, #1320, #1378).
