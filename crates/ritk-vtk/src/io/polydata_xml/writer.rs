@@ -1,6 +1,6 @@
 //! VTK XML PolyData (.vtp) writer (ASCII inline format).
 
-use crate::domain::vtk_data_object::VtkPolyData;
+use crate::domain::vtk_data_object::{CellArray, VtkPolyData};
 use crate::io::xml_write_attr::write_attr_xml;
 use anyhow::{Context, Result};
 use std::fmt::Write;
@@ -81,15 +81,17 @@ pub(crate) fn write_vtp_str(poly: &VtkPolyData) -> String {
     s
 }
 
-fn write_cells(s: &mut String, tag: &str, cells: &[Vec<u32>]) {
-    let mut conn: Vec<u32> = Vec::new();
-    let mut offs: Vec<u32> = Vec::new();
-    let mut cum = 0u32;
-    for cell in cells {
-        conn.extend_from_slice(cell);
-        cum += cell.len() as u32;
-        offs.push(cum);
-    }
+fn write_cells(s: &mut String, tag: &str, cells: &CellArray) {
+    // XML offsets are cell ends: the flat offsets without the leading 0.
+    let offsets = &cells.offsets()[1..];
+    let offset_type = if offsets
+        .last()
+        .is_some_and(|&last| i32::try_from(last).is_err())
+    {
+        "Int64"
+    } else {
+        "Int32"
+    };
     writeln!(s, "      <{}>", tag).expect("infallible write");
     writeln!(
         s,
@@ -97,18 +99,18 @@ fn write_cells(s: &mut String, tag: &str, cells: &[Vec<u32>]) {
     )
     .expect("infallible: validated precondition");
     write!(s, "       ").expect("infallible write");
-    for v in &conn {
+    for v in cells.connectivity() {
         write!(s, " {}", v).expect("infallible write");
     }
     writeln!(s).expect("infallible write");
     writeln!(s, "        </DataArray>").expect("infallible write");
     writeln!(
         s,
-        r#"        <DataArray type="Int32" Name="offsets" format="ascii">"#
+        r#"        <DataArray type="{offset_type}" Name="offsets" format="ascii">"#
     )
     .expect("infallible: validated precondition");
     write!(s, "       ").expect("infallible write");
-    for v in &offs {
+    for v in offsets {
         write!(s, " {}", v).expect("infallible write");
     }
     writeln!(s).expect("infallible write");
@@ -127,7 +129,7 @@ mod tests {
     fn triangle() -> VtkPolyData {
         let mut p = VtkPolyData::default();
         p.points = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
-        p.polygons = vec![vec![0, 1, 2]];
+        p.polygons = vec![vec![0, 1, 2]].into();
         p
     }
 

@@ -12,7 +12,7 @@ fn test_unstructured_grid_roundtrip_tetrahedra() {
         [0.0, 1.0, 0.0],
         [0.0, 0.0, 1.0],
     ];
-    grid.cells = vec![vec![0u32, 1, 2, 3]];
+    grid.cells = vec![vec![0u32, 1, 2, 3]].into();
     grid.cell_types = vec![VtkCellType::Tetra];
     grid.point_data.insert(
         "pressure".to_string(),
@@ -77,7 +77,7 @@ fn test_unstructured_grid_roundtrip_multiple_cells() {
         [0.5, 1.0, 0.0],
         [1.5, 1.0, 0.0],
     ];
-    grid.cells = vec![vec![0u32, 1, 2], vec![1u32, 2, 3]];
+    grid.cells = vec![vec![0u32, 1, 2], vec![1u32, 2, 3]].into();
     grid.cell_types = vec![VtkCellType::Triangle, VtkCellType::Triangle];
 
     let tmp = NamedTempFile::new().expect("temp");
@@ -96,7 +96,7 @@ fn test_unstructured_grid_roundtrip_multiple_cells() {
 fn test_unstructured_grid_validate_rejects_wrong_types_count() {
     let mut grid = VtkUnstructuredGrid::new();
     grid.points = vec![[0.0f32; 3]; 4];
-    grid.cells = vec![vec![0u32, 1, 2], vec![1u32, 2, 3]];
+    grid.cells = vec![vec![0u32, 1, 2], vec![1u32, 2, 3]].into();
     grid.cell_types = vec![VtkCellType::Triangle]; // 2 cells, 1 type
 
     let tmp = NamedTempFile::new().expect("temp");
@@ -107,7 +107,7 @@ fn test_unstructured_grid_validate_rejects_wrong_types_count() {
 fn test_unstructured_grid_validate_rejects_out_of_range_index() {
     let mut grid = VtkUnstructuredGrid::new();
     grid.points = vec![[0.0f32; 3]; 3];
-    grid.cells = vec![vec![0u32, 1, 99]]; // index 99 >= n_points=3
+    grid.cells = vec![vec![0u32, 1, 99]].into(); // index 99 >= n_points=3
     grid.cell_types = vec![VtkCellType::Triangle];
 
     let tmp = NamedTempFile::new().expect("temp");

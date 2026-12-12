@@ -16,7 +16,7 @@
 //! - `comment` and `obj_info` lines: skipped.
 
 use super::types::{PlyElement, PlyFormat, PlyHeader, PlyPropKind, PlyProperty, PlyType};
-use crate::domain::vtk_data_object::{AttributeArray, VtkPolyData};
+use crate::domain::vtk_data_object::{AttributeArray, CellArray, VtkPolyData};
 use anyhow::{bail, Context, Result};
 use consus_io::bounded_capacity;
 use std::path::Path;
@@ -214,7 +214,8 @@ fn to_u32_index(v: f64, what: &str) -> Result<u32> {
 fn walk_body(src: &mut dyn ValueSource, hdr: &PlyHeader) -> Result<VtkPolyData> {
     let mut points: Vec<[f32; 3]> = Vec::new();
     let mut normals: Option<Vec<[f32; 3]>> = None;
-    let mut polygons: Vec<Vec<u32>> = Vec::new();
+    let mut polygons = CellArray::new();
+    let mut ids: Vec<u32> = Vec::new();
 
     for element in &hdr.elements {
         let is_vertex = element.name == "vertex";
@@ -247,10 +248,10 @@ fn walk_body(src: &mut dyn ValueSource, hdr: &PlyHeader) -> Result<VtkPolyData> 
                 )));
             }
         } else if is_face {
-            polygons.reserve(bounded_capacity(
-                element.count,
-                std::mem::size_of::<Vec<u32>>(),
-            ));
+            polygons.reserve(
+                bounded_capacity(element.count, std::mem::size_of::<usize>()),
+                bounded_capacity(element.count, 3 * std::mem::size_of::<u32>()),
+            );
         }
 
         let mut values = vec![0.0f64; element.props.len()];
@@ -279,14 +280,14 @@ fn walk_body(src: &mut dyn ValueSource, hdr: &PlyHeader) -> Result<VtkPolyData> 
                         }
                         let n = n as usize;
                         if Some(pi) == face_list {
-                            let mut ids = Vec::with_capacity(n.min(64));
+                            ids.clear();
                             for _ in 0..n {
                                 let v = src.next(item)?.with_context(|| {
                                     format!("binary PLY face {instance} index data truncated (need {n} indices)")
                                 })?;
                                 ids.push(to_u32_index(v, "vertex_indices")?);
                             }
-                            polygons.push(ids);
+                            polygons.push(&ids);
                         } else {
                             for _ in 0..n {
                                 src.next(item)?.with_context(truncated)?;
@@ -325,7 +326,7 @@ fn parse_binary_le_body(body: &[u8], hdr: &PlyHeader) -> Result<VtkPolyData> {
 
 fn build_ply_poly(
     points: Vec<[f32; 3]>,
-    polygons: Vec<Vec<u32>>,
+    polygons: CellArray,
     normals: Option<Vec<[f32; 3]>>,
 ) -> Result<VtkPolyData> {
     let mut poly = VtkPolyData {

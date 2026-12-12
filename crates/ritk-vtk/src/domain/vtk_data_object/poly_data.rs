@@ -1,4 +1,4 @@
-use super::AttributeArray;
+use super::{AttributeArray, CellArray};
 use std::collections::HashMap;
 
 /// VTK polygonal mesh dataset (DATASET POLYDATA).
@@ -9,14 +9,14 @@ use std::collections::HashMap;
 pub struct VtkPolyData {
     /// Point coordinates [x, y, z] in mesh space.
     pub points: Vec<[f32; 3]>,
-    /// VERTICES cells: each inner `Vec` is one vertex cell (list of point indices).
-    pub vertices: Vec<Vec<u32>>,
-    /// LINES cells: each inner `Vec` is an ordered sequence of point indices forming a polyline.
-    pub lines: Vec<Vec<u32>>,
-    /// POLYGONS cells: each inner `Vec` is a closed polygon (point indices).
-    pub polygons: Vec<Vec<u32>>,
-    /// TRIANGLE_STRIPS cells: each inner `Vec` is a triangle strip.
-    pub triangle_strips: Vec<Vec<u32>>,
+    /// VERTICES cells: each cell is one vertex cell (list of point indices).
+    pub vertices: CellArray,
+    /// LINES cells: each cell is an ordered sequence of point indices forming a polyline.
+    pub lines: CellArray,
+    /// POLYGONS cells: each cell is a closed polygon (point indices).
+    pub polygons: CellArray,
+    /// TRIANGLE_STRIPS cells: each cell is a triangle strip.
+    pub triangle_strips: CellArray,
     /// Per-point attribute arrays keyed by name.
     pub point_data: HashMap<String, AttributeArray>,
     /// Per-cell attribute arrays keyed by name.
@@ -36,7 +36,7 @@ impl VtkPolyData {
     pub fn validate(&self) -> Result<(), String> {
         let n = self.points.len();
 
-        let check_cells = |cells: &[Vec<u32>], kind: &str| -> Result<(), String> {
+        let check_cells = |cells: &CellArray, kind: &str| -> Result<(), String> {
             for (i, cell) in cells.iter().enumerate() {
                 for &idx in cell {
                     if idx as usize >= n {

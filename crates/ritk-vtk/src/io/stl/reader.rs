@@ -11,7 +11,7 @@
 //! point entries (3 N points for N triangles).  Facet normals are stored in
 //! `cell_data["Normals"]` as `AttributeArray::Normals`.
 
-use crate::domain::vtk_data_object::{AttributeArray, VtkPolyData};
+use crate::domain::vtk_data_object::{AttributeArray, CellArray, VtkPolyData};
 use anyhow::{bail, Context, Result};
 use consus_core::{read_integer, ByteOrder};
 use std::path::Path;
@@ -62,7 +62,7 @@ fn is_binary_stl(bytes: &[u8]) -> bool {
 fn parse_stl_ascii(bytes: &[u8]) -> Result<VtkPolyData> {
     let text = std::str::from_utf8(bytes).context("STL ASCII file is not valid UTF-8")?;
     let mut points: Vec<[f32; 3]> = Vec::new();
-    let mut polygons: Vec<Vec<u32>> = Vec::new();
+    let mut polygons = CellArray::new();
     let mut cell_normals: Vec<[f32; 3]> = Vec::new();
 
     let mut current_normal: Option<[f32; 3]> = None;
@@ -122,7 +122,7 @@ fn parse_stl_ascii(bytes: &[u8]) -> Result<VtkPolyData> {
             for v in &current_verts {
                 points.push(*v);
             }
-            polygons.push(vec![base, base + 1, base + 2]);
+            polygons.push([base, base + 1, base + 2]);
             if let Some(n) = current_normal {
                 cell_normals.push(n);
             }
@@ -154,7 +154,7 @@ fn parse_stl_binary(bytes: &[u8]) -> Result<VtkPolyData> {
     }
 
     let mut points = Vec::with_capacity(n * 3);
-    let mut polygons = Vec::with_capacity(n);
+    let mut polygons = CellArray::with_capacity(n, 3 * n);
     let mut cell_normals = Vec::with_capacity(n);
 
     let mut off = 84usize;
@@ -167,7 +167,7 @@ fn parse_stl_binary(bytes: &[u8]) -> Result<VtkPolyData> {
             off += 12;
         }
         cell_normals.push(normal);
-        polygons.push(vec![base, base + 1, base + 2]);
+        polygons.push([base, base + 1, base + 2]);
         off += 2; // attribute byte count (skip)
     }
 
@@ -186,7 +186,7 @@ fn read_vector_le(bytes: &[u8], off: usize) -> [f32; 3] {
 
 fn build_stl_poly(
     points: Vec<[f32; 3]>,
-    polygons: Vec<Vec<u32>>,
+    polygons: CellArray,
     cell_normals: Vec<[f32; 3]>,
 ) -> Result<VtkPolyData> {
     let mut poly = VtkPolyData {

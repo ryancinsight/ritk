@@ -4,7 +4,7 @@ use super::*;
 fn triangle() -> VtkPolyData {
     VtkPolyData {
         points: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.5, 1.0, 0.0]],
-        polygons: vec![vec![0, 1, 2]],
+        polygons: vec![vec![0, 1, 2]].into(),
         ..Default::default()
     }
 }
@@ -26,7 +26,7 @@ fn test_vtk_poly_data_validate_ok() {
 #[test]
 fn test_vtk_poly_data_validate_out_of_range() {
     let mut p = triangle();
-    p.polygons[0].push(99); // index 99 does not exist
+    p.polygons.push([0, 1, 99]); // index 99 does not exist
     assert!(p.validate().is_err());
     let msg = p.validate().unwrap_err();
     assert!(msg.contains("POLYGONS"), "error must name the cell type");
@@ -63,10 +63,10 @@ fn test_vtk_data_object_polydata_wraps() {
 fn test_vtk_poly_data_num_cells_multi_type() {
     let p = VtkPolyData {
         points: vec![[0.0; 3], [1.0; 3], [2.0; 3]],
-        vertices: vec![vec![0], vec![1]],
-        lines: vec![vec![0, 1]],
-        polygons: vec![vec![0, 1, 2]],
-        triangle_strips: vec![vec![0, 1, 2]],
+        vertices: vec![vec![0], vec![1]].into(),
+        lines: vec![vec![0, 1]].into(),
+        polygons: vec![vec![0, 1, 2]].into(),
+        triangle_strips: vec![vec![0, 1, 2]].into(),
         ..Default::default()
     };
     assert_eq!(p.num_cells(), 5);
@@ -76,7 +76,7 @@ fn test_vtk_poly_data_num_cells_multi_type() {
 fn test_vtk_poly_data_validate_cell_data_scalar_ok() {
     let mut p = VtkPolyData {
         points: vec![[0.0; 3], [1.0; 3], [2.0; 3]],
-        polygons: vec![vec![0, 1, 2]], // 1 cell
+        polygons: vec![vec![0, 1, 2]].into(), // 1 cell
         ..Default::default()
     };
     p.cell_data.insert(
@@ -130,7 +130,7 @@ fn test_vtk_structured_grid_validate_wrong_len() {
 fn test_vtk_unstructured_grid_validate_ok() {
     let mut g = VtkUnstructuredGrid::new();
     g.points = vec![[0.0; 3]; 4];
-    g.cells = vec![vec![0, 1, 2, 3]];
+    g.cells = vec![vec![0, 1, 2, 3]].into();
     g.cell_types = vec![VtkCellType::Tetra];
     assert!(g.validate().is_ok());
 }
@@ -138,7 +138,7 @@ fn test_vtk_unstructured_grid_validate_ok() {
 #[test]
 fn test_vtk_unstructured_grid_cell_type_mismatch() {
     let mut g = VtkUnstructuredGrid::new();
-    g.cells = vec![vec![0], vec![1]];
+    g.cells = vec![vec![0], vec![1]].into();
     g.cell_types = vec![VtkCellType::Triangle];
     assert!(g.validate().unwrap_err().contains("cell_types"));
 }
@@ -147,7 +147,7 @@ fn test_vtk_unstructured_grid_cell_type_mismatch() {
 fn test_vtk_unstructured_grid_index_out_of_range() {
     let mut g = VtkUnstructuredGrid::new();
     g.points = vec![[0.0; 3]; 3];
-    g.cells = vec![vec![0, 1, 99]];
+    g.cells = vec![vec![0, 1, 99]].into();
     g.cell_types = vec![VtkCellType::Triangle];
     assert!(g.validate().unwrap_err().contains("99"));
 }
