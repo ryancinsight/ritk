@@ -290,9 +290,12 @@ produces the same standalone directory in the `asterslice-web` artifact.
 
 With Chrome installed, run `uv run scripts/browser_window.py target/asterslice-web`
 from the repository root. The script serves the packaged app on a temporary
-loopback port and loads three synthetic MR series. It verifies the opening
+loopback port and loads four synthetic MR series. It verifies the opening
 window, five bands of Canvas2D pixels per series, and the result of a
-25-pixel drag for automatic, LINEAR_EXACT and SIGMOID windows.
+25-pixel drag for automatic, LINEAR_EXACT and SIGMOID windows. A fourth
+series has identical pixels and three distinct windows in reverse file
+order. Scrolling follows the displayed plane until a drag pins the window.
+Pressing `0` restores that plane’s window and resumes following.
 
 ### Embedding individual image views
 

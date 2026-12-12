@@ -25,14 +25,14 @@ serialization live on the newtype rather than the provider type.
 
 ```toml
 [dependencies]
-ritk-spatial = "0.6.0"
+ritk-spatial = "0.7.0"
 ```
 
-## Spacing in 0.6.0
+## Migration from 0.6.0
 
-Construct spacing with `Spacing::try_new` and validate untrusted values
-before use. The published 0.6.0 archive does not check positivity during
-deserialization. Decode into an array and pass it to `try_new`. To replace
-a component, update the array returned by `to_array` and reconstruct the
-value. Direct indexed writes can still invalidate spacing. Main additionally
-validates deserialization and offers `try_set` for checked replacements.
+Version 0.7.0 retains shared indexing. Deserialization and checked updates reject non-finite or non-positive components.
+Replace `spacing[i] = next` with `spacing.try_set(i, next)?`. Failed updates preserve all components.
+For a batch, edit a `to_array()` copy and commit the result of `Spacing::try_new` on success.
+
+While using the published 0.6.0 archive, deserialize into an array and validate it with `Spacing::try_new`.
+That archive permits unchecked writes.

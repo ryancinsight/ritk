@@ -73,13 +73,14 @@ impl CinePlayback {
 
     /// Return the number of frame steps that should be advanced at `now_seconds`.
     ///
-    /// The result is capped to avoid huge jumps after long pauses.
+    /// Advance at most 64 frames. If more complete frames are due, discard
+    /// the backlog and start the next frame period at this host timestamp.
     pub fn consume_steps(&mut self, now_seconds: f64) -> u32 {
         if !self.enabled {
             return 0;
         }
 
-        let frame_dt = 1.0 / self.fps.clamp(1.0, 60.0) as f64;
+        let frame_dt = 1.0 / f64::from(self.fps.clamp(1.0, 60.0));
         let Some(last) = self.last_tick_seconds else {
             self.last_tick_seconds = Some(now_seconds);
             return 0;
@@ -91,9 +92,16 @@ impl CinePlayback {
         }
 
         let steps = (elapsed / frame_dt).floor() as u32;
-        let capped_steps = steps.min(64);
-        self.last_tick_seconds = Some(last + capped_steps as f64 * frame_dt);
-        capped_steps
+        const MAX_STEPS: u32 = 64;
+        // At or below the cap, consuming floor(elapsed / frame_dt) periods
+        // preserves the fractional remainder. Above it, advancing only the
+        // returned steps would leave whole frames due on the next repaint.
+        self.last_tick_seconds = Some(if steps > MAX_STEPS {
+            now_seconds
+        } else {
+            last + f64::from(steps) * frame_dt
+        });
+        steps.min(MAX_STEPS)
     }
 }
 
@@ -133,6 +141,26 @@ mod tests {
 
         let steps = cine.consume_steps(10.0);
         assert_eq!(steps, 64);
+    }
+
+    #[test]
+    fn cine_pause_discards_only_excess_whole_frames() {
+        let _trace = crate::tests::trace();
+        // A dyadic period makes the exact cap and both adjacent timestamps
+        // representable. A 64.5-frame tick must retain its half-frame phase.
+        for (pause, due) in [(64.5 / 16.0, 65.0_f64 / 16.0), (65.5 / 16.0, 66.5 / 16.0)] {
+            let _case = tracing::info_span!("cine", pause, due).entered();
+            let mut cine = tracing::info_span!("arrange").in_scope(|| {
+                let mut cine = CinePlayback::default();
+                cine.set_fps(16.0);
+                cine.set_enabled(true, 0.0);
+                cine
+            });
+            let steps = tracing::info_span!("act").in_scope(|| {
+                [pause, pause, due.next_down(), due, due.next_up()].map(|t| cine.consume_steps(t))
+            });
+            tracing::info_span!("assert").in_scope(|| assert_eq!(steps, [64, 0, 0, 1, 0]));
+        }
     }
 
     #[test]

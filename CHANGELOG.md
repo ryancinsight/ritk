@@ -8,6 +8,27 @@
 
 # CHANGELOG
 
+## ritk-spatial 0.7.0 (unreleased)
+
+### Breaking
+
+- [major] [ADR 0070](docs/adr/0070-checked-voxel-spacing.md) removes `Spacing<D>: DerefMut` for [#1170](https://github.com/ryancinsight/ritk/issues/1170).
+  Replace indexed assignment with `spacing.try_set(axis, next)?`. For batch changes, edit a `to_array()` copy and assign `Spacing::try_new(copy)?` on success.
+  Shared indexing remains. Deserialization rejects non-positive or non-finite steps.
+- [major] Downsampling, bin averaging and pyramids check the scaled step. Fallible paths report the offending axis. Infallible paths panic on overflow before returning an invalid image.
+
+## ritk-vtk 0.6.0 (unreleased)
+
+### Breaking
+
+- [major] `VtkPolyData` vertices, lines, polygons and triangle strips, and `VtkUnstructuredGrid` cells, are Gaia `PackedRows<u32>` (flat offsets plus values, VTK 9's `vtkCellArray` layout) instead of `Vec<Vec<u32>>`, for [#1358](https://github.com/ryancinsight/ritk/issues/1358).
+  Indexing and `for cell in &cells` still yield `&[u32]`. Build fields with `PackedRows::from_rows(...)`, `PackedRows::try_from_parts(...)` or `PackedRowsBuilder`.
+- [major] `Block::Leaf` boxes its dataset. Build leaves with `Block::leaf(data)`.
+
+### Changed
+
+- [patch] Hold automatic publication of ritk-vtk 0.6.0 until its ritk-spatial 0.7.0 dependency is available. Remove the obsolete 0.5.0 entry so the remaining packages can be checked.
+
 ## AsterSlice 0.4.0 (private viewer, unreleased)
 
 ### Added
@@ -25,8 +46,10 @@
 
 ### Fixed
 
+- [patch] Verify per-image window following, manual pinning and restoration with key `0` in the packaged viewer (#1308).
 - [patch] Verify fractional MR windows and drag sensitivity in the packaged browser workstation (#1233).
 
+- [patch] Exclude stored padding from both bounds and counts of the AsterSlice volume histogram. An entirely padded study has no cached histogram ([#1305](https://github.com/ryancinsight/ritk/issues/1305)).
 - [patch] Use the displayed plane’s finite, nonpadding values to set initial contrast when a scalar image has no usable file window. Keep useful CT presets and select the comparison pane’s own plane (#1283).
 
 - [patch] Preserve calibrated subunit widths in scalar display, MIP, volume rendering, histogram and comparison controls. Scale window drags to the selected interval (#1233, #1424).
@@ -36,6 +59,7 @@
 
 - [patch] Reject NIfTI masks on a different patient grid before replacing the segmentation or undo history (#1236).
 - [patch] Place SEG frames on the matching image planes, keep omitted planes empty and reject ambiguous geometry (#1236).
+- [patch] Resume cine playback at its selected rate after a long stall ([#1483](https://github.com/ryancinsight/ritk/issues/1483)). At most one 64-frame jump occurs. Shorter pauses keep their fractional frame phase.
 - [patch] Keep all four anatomical edge labels on rotated single-row or single-column views.
 
 - [patch] Orient positioned DICOM reading panes consistently and apply manual rotation and flips to that display. The comparison cursor follows the selected patient plane in both panes.
@@ -56,6 +80,32 @@
 - [patch] Preserve every RGB channel code when reading 16-bit PNGs individually or in naturally sorted series (#1219). Grayscale reading retains its existing 8-bit and 16-bit support. The writer still emits windowed 8-bit gray.
 - [patch] Update the workspace lock for serde, serde_core and serde_derive from yanked 1.0.229 to 1.0.230.
 
+## RITK Connectome (workspace-only, unreleased)
+
+### Changed
+
+- [major] `ConnectivityMatrix::measures()` now returns a result. MeanLength
+  matrices remain exportable, but CLI and Python strength reports reject them
+  instead of interpreting longer tracts as stronger connections. Rust callers
+  can use `measures::paths::mean_length_path_measures` for an Aequitas
+  length and reciprocal-length efficiency. Standalone weighted-clustering,
+  Louvain/modularity, unnormalized rich-club, and matrix-index strength helpers
+  are internal; use the checked strength report. The public normalized
+  rich-club API also rejects MeanLength (#1348). The standalone Rust
+  all-pairs, betweenness and local-efficiency routines also return results:
+  unrepresentable physical costs are reported as an error rather than an
+  unreachable path or a diagnostic infinity. The typed whole-graph report
+  retains SI lengths which can be represented in metres but not millimetres.
+
+## ritk-dicom 0.7.0 (unreleased)
+
+### Breaking
+
+[ADR 0072](docs/adr/0072-dicom-frame-migration.md) records the source migration from 0.6.0.
+
+- [major] When constructing `DecodeFrameRequest`, set `stored_padding` from the declared stored integer range. Use `None` when absent. When constructing `DecodedFrame`, return the corresponding `padding` mask. Callers destructuring a frame must retain the mask alongside `pixels` for measurements and display.
+- [major] Extend exhaustive `TransferSyntaxKind` matches for `EncapsulatedUncompressed`, `DeflatedImageFrame`, `HtJ2kLossless`, `HtJ2kLosslessRpcl` and `HtJ2k`. Route by declared syntax and decoder support. Reject unsupported inputs explicitly.
+
 ## RITK Codecs (unreleased)
 
 ### Added
@@ -73,14 +123,21 @@
 
 ### Added
 
+- [minor] `recover_native_dataset` accepts a supplied native transfer syntax or
+  detects one unambiguous encoding under the caller's parse budget. The caller
+  can repair UID spelling before building Part 10 metadata from the original
+  SOP identities. Normal Part 10 loading is unchanged ([#1432](https://github.com/ryancinsight/ritk/issues/1432)).
+
 - [minor] `DicomPixelAspect` parses retained DICOM spacing and aspect attributes. A zero spacing component yields `ZeroSpacing`, preserving the distinction between an unavailable aspect and malformed input.
 
 - [minor] Verify and anonymize in-memory Part 10 selections with the same metadata and cross-instance checks as directory exports. Fresh per-export UID salts are available on WebAssembly.
 
 ### Fixed
 
+- [patch] Refuse source aliases, verify temporary DICOM copies before replacing the destination and report any failed rollback by output number (#1319, #1320, #1378).
 - [patch] Clear application-specific Part 10 preambles during anonymization on both hosts.
 - [patch] Ignore Planar Configuration for encapsulated colour transfer syntaxes. Order Enhanced multi-frame frames along the slice normal before spacing analysis.
+- [patch] Require one stored precision in each decoded integer RGB instance, including cached bytes. A previous scan no longer supplies missing `BitsStored`.
 - [patch] Refuse a classic RGB series whose slices declare different BitsStored, naming the slice and both depths, instead of displaying later slices on the first slice's scale (#1311).
 - [patch] Require a present RGB Planar Configuration to hold one US value. An empty, multivalued or non-US value is refused instead of read as the absent default, for native and Encapsulated Uncompressed (.1.98) objects (#1373).
 - [patch] Tighten the RGB codec test fixtures: RLE rows are encoded separately with one segment pad (PS3.5 G.3), the JPEG baseline fixture carries explicit RGB components instead of YCbCr declared as RGB, and the JPEG 2000 fixture ships in the `ritk-io` package. Planar=1 codec tests check tolerant decode, not header conformance (#1374).

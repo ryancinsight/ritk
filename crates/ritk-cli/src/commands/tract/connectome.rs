@@ -60,7 +60,7 @@ pub struct ConnectomeArgs {
     #[arg(long)]
     pub output: PathBuf,
 
-    /// Graph measures output (JSON). Omit to skip computing them.
+    /// Graph strength-measures output (JSON), incompatible with mean-length. Omit to skip.
     #[arg(long)]
     pub measures: Option<PathBuf>,
 }
@@ -143,6 +143,13 @@ pub fn run(args: ConnectomeArgs) -> Result<()> {
     let matrix = build_connectivity_matrix(&parcellation, &streamlines, &config)
         .context("building the connectivity matrix")?;
 
+    let measures = args
+        .measures
+        .as_ref()
+        .map(|_| matrix.measures())
+        .transpose()
+        .context("computing graph strength measures")?;
+
     write_json(
         &args.output,
         &matrix.to_json().context("encoding the matrix")?,
@@ -170,8 +177,7 @@ pub fn run(args: ConnectomeArgs) -> Result<()> {
         accounting.unassigned
     );
 
-    if let Some(path) = &args.measures {
-        let measures = matrix.measures();
+    if let (Some(path), Some(measures)) = (&args.measures, measures) {
         write_json(
             path,
             &serde_json::to_string(&measures).context("encoding the graph measures")?,

@@ -312,6 +312,97 @@ impl<'a> XmlDocument<'a> {
     }
 
     fn decode_inner(&self, da: &DataArrayElement<'_>) -> Result<Vec<f64>> {
+        self.decode_as(
+            da,
+            |t, _| {
+                t.parse::<f64>()
+                    .with_context(|| format!("invalid ASCII value '{t}'"))
+            },
+            |ty, bytes, order| Ok(ty.decode(bytes, order)),
+        )
+    }
+
+    /// Decode topology indices at their declared integer precision.
+    pub(crate) fn decode_indices<T>(&self, da: &DataArrayElement<'_>) -> Result<Vec<T>>
+    where
+        T: TryFrom<i64> + TryFrom<u64>,
+    {
+        let omitted_type = attr_val(da.tag, "type").is_none();
+        self.decode_as(
+            da,
+            |token, ty| {
+                macro_rules! checked {
+                    ($t:ty, $wide:ty) => {
+                        T::try_from(<$wide>::from(token.parse::<$t>()?))
+                            .map_err(|_| anyhow!("cell index out of range: {token}"))
+                    };
+                }
+                match ty {
+                    ElementType::I8 => checked!(i8, i64),
+                    ElementType::U8 => checked!(u8, u64),
+                    ElementType::I16 => checked!(i16, i64),
+                    ElementType::U16 => checked!(u16, u64),
+                    ElementType::I32 => checked!(i32, i64),
+                    ElementType::U32 => checked!(u32, u64),
+                    ElementType::I64 => checked!(i64, i64),
+                    ElementType::U64 => checked!(u64, u64),
+                    // Historical ASCII writers omitted type.
+                    ElementType::F32 if omitted_type => checked!(u64, u64),
+                    _ => bail!("cell index array requires integer type"),
+                }
+            },
+            |ty, bytes, order| {
+                macro_rules! convert {
+                    ($t:ty, $wide:ty) => {
+                        bytes
+                            .chunks_exact(std::mem::size_of::<$t>())
+                            .map(|c| {
+                                let a = c.try_into().expect("validated element width");
+                                let v = match order {
+                                    ByteOrder::Little => <$t>::from_le_bytes(a),
+                                    ByteOrder::Big => <$t>::from_be_bytes(a),
+                                };
+                                T::try_from(<$wide>::from(v))
+                                    .map_err(|_| anyhow!("cell index out of range: {v}"))
+                            })
+                            .collect()
+                    };
+                }
+                match ty {
+                    ElementType::I8 => convert!(i8, i64),
+                    ElementType::U8 => convert!(u8, u64),
+                    ElementType::I16 => convert!(i16, i64),
+                    ElementType::U16 => convert!(u16, u64),
+                    ElementType::I32 => convert!(i32, i64),
+                    ElementType::U32 => convert!(u32, u64),
+                    ElementType::I64 => convert!(i64, i64),
+                    ElementType::U64 => convert!(u64, u64),
+                    _ => bail!("binary cell index array requires integer type"),
+                }
+            },
+        )
+        .with_context(|| format!("DataArray {:?}", da.name()))
+    }
+
+    /// Decode one `<DataArray>` through a per-type `ascii` token parser or
+    /// `binary` element converter. Only this dispatch is generic; reading the
+    /// payload lives in [`Self::payload`], compiled once for every `T`.
+    fn decode_as<T>(
+        &self,
+        da: &DataArrayElement<'_>,
+        ascii: impl Fn(&str, ElementType) -> Result<T>,
+        binary: impl Fn(ElementType, &[u8], ByteOrder) -> Result<Vec<T>>,
+    ) -> Result<Vec<T>> {
+        match self.payload(da)? {
+            (ty, Payload::Ascii(text)) => text.split_whitespace().map(|t| ascii(t, ty)).collect(),
+            (ty, Payload::Bytes(bytes)) => binary(ty, &bytes, self.byte_order),
+        }
+    }
+
+    /// Read a `<DataArray>`'s element type and payload: inline ASCII text, or
+    /// decoded bytes from inline base64 or `<AppendedData>`, checked to hold a
+    /// whole number of elements.
+    fn payload<'d>(&self, da: &DataArrayElement<'d>) -> Result<(ElementType, Payload<'d>)> {
         let ty = match attr_val(da.tag, "type") {
             Some(t) => ElementType::parse(&t)?,
             // Pre-0.1 writers omitted `type`; Float32 is the historical default.
@@ -319,15 +410,7 @@ impl<'a> XmlDocument<'a> {
         };
         let format = attr_val(da.tag, "format").unwrap_or_else(|| "ascii".to_string());
         let bytes = match format.as_str() {
-            "ascii" => {
-                return inline_payload(da.content)?
-                    .split_whitespace()
-                    .map(|t| {
-                        t.parse::<f64>()
-                            .with_context(|| format!("invalid ASCII value '{t}'"))
-                    })
-                    .collect();
-            }
+            "ascii" => return Ok((ty, Payload::Ascii(inline_payload(da.content)?))),
             "binary" => {
                 let text: Vec<u8> = inline_payload(da.content)?
                     .bytes()
@@ -364,8 +447,16 @@ impl<'a> XmlDocument<'a> {
                 ty.width()
             );
         }
-        Ok(ty.decode(&bytes, self.byte_order))
+        Ok((ty, Payload::Bytes(bytes)))
     }
+}
+
+/// A `<DataArray>` payload before per-type decoding.
+enum Payload<'d> {
+    /// Whitespace-separated ASCII values.
+    Ascii(&'d str),
+    /// Raw element bytes in the file's byte order.
+    Bytes(Vec<u8>),
 }
 
 /// Return inline numeric/base64 text, validating any trailing VTK information

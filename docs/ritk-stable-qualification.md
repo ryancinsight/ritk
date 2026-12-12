@@ -7,12 +7,19 @@ The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.
 - [x] [patch] Resolve URL 2.5.9 and the [Metis provider update](https://github.com/ryancinsight/metis/pull/589) in the viewer lock. The all-feature audit clears RUSTSEC-2026-0592 and RUSTSEC-2023-0071.
 - [x] [patch] Triage all 13 unmaintained package versions and the yanked executor. Remove four maintenance findings, update the executor, and record the [owner and migration for every remaining dependency](../gap_audit.md#viewer-dependency-audit-patch).
 - [ ] [patch] Reconcile and retire the outstanding unmaintained dependency versions across the independent DICOM test peer, native accessibility and font stack, Metal backend and EXR codec. Replay the unwaived all-feature audit after each migration.
+- [x] [minor] Recover all three native encodings, reject ambiguous or incomplete inputs and verify signed words through pydicom and GDCM ([#1436](https://github.com/ryancinsight/ritk/pull/1436)).
+- [ ] [minor] Qualify opt-in study repair on mixed inputs, including source preservation and transaction rollback ([#1432](https://github.com/ryancinsight/ritk/issues/1432)).
+- [x] [patch] Check both classic RGB precision orders, exact homogeneous samples, and rejection of missing and repeated stored precision after a valid scan (#1390).
+- [x] [patch] Exercise RITK I/O 0.10.0 file aliases, failed verification with and without existing output, cross-study rollback and failed removal (#1319, #1320, #1378).
 - [x] [minor] **0.4.0 DICOM export.** Basic and Strict preserve the downloaded CT’s cross-series references and open the same 34-image acquisition in Chromium and the native disk reader. Windows CI covers **Anonymize → Open exported copy** for both profiles on a separate study. The retained CT is tested locally. [DICOM export qualification](../backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md) · [Windows procedure](manual/development.md#five-series-ct-initial-selection).
 - [x] [minor] Published ritk-analyze 0.5.1, ritk-filter 0.6.1, ritk-io 0.9.0, ritk-metaimage 0.4.1, ritk-mgh 0.7.0 and ritk-nifti 0.5.1 from `db308af40`. All six archive checksums, version tags and fresh registry resolution passed after the [compatibility and release workflow](https://github.com/ryancinsight/ritk/actions/runs/45099368440). [Main CI](https://github.com/ryancinsight/ritk/actions/runs/45099368058) and [Python CI](https://github.com/ryancinsight/ritk/actions/runs/45099367500) passed.
 - [x] [patch] The [hosted Chromium replay](https://github.com/ryancinsight/ritk/actions/runs/45111738624/job/137486577958) passed four consecutive 94-file loads on one page. Each decoded 94 × 512 × 512 voxels and matched three independent plane references. WebAssembly capacity stayed at 654,770,176 bytes before selection, after decode and after navigation on loads three and four.
 - [x] [patch] All eight saved-study scenarios passed [before merge](https://github.com/ryancinsight/ritk/actions/runs/45110321950) and [on main `8550491eb`](https://github.com/ryancinsight/ritk/actions/runs/45111738624), including [native Safari](https://github.com/ryancinsight/ritk/actions/runs/45111738624/job/137486577976) and [hosted WebGPU](https://github.com/ryancinsight/ritk/actions/runs/45111738624/job/137486577964). [Rust CI](https://github.com/ryancinsight/ritk/actions/runs/45111739042) and [Python CI](https://github.com/ryancinsight/ritk/actions/runs/45111738478) passed on the same merge.
 - [x] [patch] Native [Apple-silicon](https://github.com/ryancinsight/ritk/actions/runs/45125986365/job/137531685370) and [Intel Safari](https://github.com/ryancinsight/ritk/actions/runs/45125986365/job/137531685361) each verified all three raw and displayed MRI planes on main `407de02a7`. [Nine browser scenarios](https://github.com/ryancinsight/ritk/actions/runs/45125986365), [Rust CI](https://github.com/ryancinsight/ritk/actions/runs/45125985185) and [Python CI](https://github.com/ryancinsight/ritk/actions/runs/45125984845) passed.
 - [ ] [patch] Attach exact-revision evidence for the local exits and this member’s [Atlas qualification criteria](https://github.com/ryancinsight/atlas/blob/17b0124a7548ad81e817284afc5cb115c1d1bc78/docs/parity/repositories.json).
+
+- [x] [major] Accept the [DICOM frame migration](adr/0072-dicom-frame-migration.md).
+- [ ] [major] Verify downstream consumers and coordinate provider release approval before publishing ritk-codecs 0.9.0 or ritk-dicom 0.7.0.
 
 ## Patch sprint checklist
 
@@ -27,10 +34,13 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 
 ### 0.4 · Establish the installed candidate baseline
 
+- [x] [patch] AsterSlice 0.4.0. Verify the cine cap, retained fractional timing and linked cursor through a repeated timestamp and the next scheduled frame ([#1483](https://github.com/ryancinsight/ritk/issues/1483)).
 - [x] [patch] Verify initial contrast against sorted pixel ranks, rescaled DICOM bytes and the selected comparison plane (#1283).
+- [x] [patch] Compare measured counts, min, max, mean and population deviation with the displayed histogram for signed and unsigned 4 × 4 CT objects, with and without a padding range, including wholly padded slices.
 - [ ] [patch] Open a windowless 12-bit radiograph and a coronal MR study on installed hosts. Verify the opening plane, contrast, and persistence of a manual adjustment.
 - [x] [patch] Verify subunit PET output bytes, file LINEAR rejection, fractional drag and histogram state, and Metal MIP and VR samples (#1233, #1424).
 - [x] [patch] Verify three [packaged Chrome window cases](../scripts/browser_window.py) with real DICOM files, independent RGBA references and pointer drags (#1233).
+- [x] [patch] Check #1308 with reverse-order MR files, a constant signal, three window presets, two wheel directions, manual pinning, key `0`, and exact rendered pixels.
 - [ ] [patch] Repeat the fractional PET preset and drag on installed Windows and browser hosts.
 
 - [ ] **0.4.0 — Baseline the release graph.** Reconcile viewer 0.4.0, I/O 0.10.0, the crates.io inventory and installed PyPI wheel. Record a first-open trace on retained CT and redistributable MRI.
@@ -50,7 +60,10 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 
 - [ ] **0.5.0 — Assign contract ownership.** Trace stored/physical values, grid/space, affine, feature and re-export rules from the format owners through the viewer, CLI and Python. Identify public compatibility effects.
 - [x] [patch] Check all axes of `Spacing<3>` at the finite positive boundary on main. Verify that failed `try_set` calls preserve the original bits. [Tests](../crates/ritk-spatial/src/tests_spacing.rs)
-- [ ] [major] Obtain owner approval of [ADR 0070](adr/0070-checked-voxel-spacing.md) for the proposed ritk-spatial 0.7.0 migration. Keep [#1170](https://github.com/ryancinsight/ritk/issues/1170) open while mutable vector access remains.
+- [x] [major] Accept [ADR 0070](adr/0070-checked-voxel-spacing.md) and remove both unchecked spacing writes under [#1170](https://github.com/ryancinsight/ritk/issues/1170). Verify typed rejection and finite stride boundaries.
+- [x] [patch] Exclude the stale VTK 0.5.0 entry from the automatic release plan. Check that all other entries still match their publishable manifests.
+- [ ] [major] After Spatial 0.7.0 reaches the registry, run `cargo package --locked -p ritk-vtk`, qualify the [0.6.0 migration](adr/0071-flat-mesh-cell-storage.md) with downstream consumers and approve the new cohort before publication.
+- [ ] [major] Before publishing ritk-spatial 0.7.0, coordinate versions of dependents sharing spatial types and verify the normalized cohort from a clean registry consumer.
 - [ ] **0.5.1 — Verify index/world geometry.** Round-trip landmarks with nonzero origin, anisotropy, obliquity and reflection. Pin ZYX order and the LPS/RAS boundary. [Coordinate mapping tests](../crates/ritk-core/tests/coordinate_mapping.rs)
 - [ ] **0.5.2 — Verify series and frame geometry.** Assert mixed-orientation rejection, gantry/irregular spacing behavior, pixel aspect, and acquired versus interpolated frame positions. [Series geometry](../crates/ritk-io/src/format/dicom/reader/tests/geometry.rs)
 - [ ] **0.5.3 — Verify intensity calibration.** Preserve raw samples and declared units through per-frame rescale and real-world mappings. Compare calibrated output once before narrowing. [Calibration ticket](../backlog/RITK-DICOM-CALIBRATION-UNITS-001.md)

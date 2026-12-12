@@ -5,7 +5,7 @@
 //! A multi-block dataset is a rooted tree MB = (N, E) where:
 //! - Leaf nodes N_leaf ⊆ N each hold one `VtkDataObject`.
 //! - Inner nodes N_inner ⊆ N each hold an ordered sequence of `Block` children.
-//! - `Block` = `Leaf(VtkDataObject)` | `Composite(VtkMultiBlockDataSet)`.
+//! - `Block` = `Leaf(Box<VtkDataObject>)` | `Composite(VtkMultiBlockDataSet)`.
 //!
 //! Invariant: the tree is acyclic (ownership is direct, no shared references).
 //!
@@ -21,10 +21,18 @@ use crate::domain::vtk_data_object::VtkDataObject;
 /// that recursively contains more blocks.
 #[derive(Debug, Clone)]
 pub enum Block {
-    /// Terminal block containing one VTK dataset.
-    Leaf(VtkDataObject),
+    /// Terminal block containing one VTK dataset, boxed so a block costs one
+    /// pointer whatever the dataset's size (build with [`Block::leaf`]).
+    Leaf(Box<VtkDataObject>),
     /// Nested multi-block subtree.
     Composite(VtkMultiBlockDataSet),
+}
+
+impl Block {
+    /// A terminal block holding `data`.
+    pub fn leaf(data: VtkDataObject) -> Self {
+        Self::Leaf(Box::new(data))
+    }
 }
 
 /// VTK composite multi-block dataset — an ordered, optionally named collection
@@ -102,7 +110,7 @@ impl<'a> Iterator for LeafIter<'a> {
                 None => {
                     self.stack.pop();
                 }
-                Some((_, Block::Leaf(obj))) => return Some(obj),
+                Some((_, Block::Leaf(obj))) => return Some(obj.as_ref()),
                 Some((_, Block::Composite(sub))) => {
                     self.stack.push(sub.blocks.iter());
                 }
@@ -119,7 +127,7 @@ mod tests {
     use crate::domain::vtk_data_object::{VtkDataObject, VtkPolyData};
 
     fn leaf_poly() -> Block {
-        Block::Leaf(VtkDataObject::PolyData(VtkPolyData::default()))
+        Block::leaf(VtkDataObject::PolyData(VtkPolyData::default()))
     }
 
     fn poly_points(n: usize) -> VtkPolyData {
@@ -186,7 +194,7 @@ mod tests {
     fn iter_leaves_flat_dataset_visits_all_in_order() {
         let mut mb = VtkMultiBlockDataSet::new();
         for n in [1usize, 2, 3] {
-            mb.add_block(None, Block::Leaf(VtkDataObject::PolyData(poly_points(n))));
+            mb.add_block(None, Block::leaf(VtkDataObject::PolyData(poly_points(n))));
         }
         let counts: Vec<usize> = mb
             .iter_leaves()
@@ -201,13 +209,13 @@ mod tests {
     #[test]
     fn iter_leaves_nested_composite_depth_first_order() {
         let mut inner = VtkMultiBlockDataSet::new();
-        inner.add_block(None, Block::Leaf(VtkDataObject::PolyData(poly_points(10))));
-        inner.add_block(None, Block::Leaf(VtkDataObject::PolyData(poly_points(20))));
+        inner.add_block(None, Block::leaf(VtkDataObject::PolyData(poly_points(10))));
+        inner.add_block(None, Block::leaf(VtkDataObject::PolyData(poly_points(20))));
 
         let mut outer = VtkMultiBlockDataSet::new();
-        outer.add_block(None, Block::Leaf(VtkDataObject::PolyData(poly_points(1))));
+        outer.add_block(None, Block::leaf(VtkDataObject::PolyData(poly_points(1))));
         outer.add_block(None, Block::Composite(inner));
-        outer.add_block(None, Block::Leaf(VtkDataObject::PolyData(poly_points(99))));
+        outer.add_block(None, Block::leaf(VtkDataObject::PolyData(poly_points(99))));
 
         let counts: Vec<usize> = outer
             .iter_leaves()

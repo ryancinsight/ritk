@@ -365,3 +365,6 @@ mod tests {
         assert_eq!(roi_source_plane(&browse_to_physical, 1, 0), 0);
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod padding;

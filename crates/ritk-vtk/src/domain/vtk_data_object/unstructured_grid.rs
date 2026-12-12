@@ -9,7 +9,7 @@ use std::collections::HashMap;
 #[derive(Debug, Clone, Default)]
 pub struct VtkUnstructuredGrid {
     pub points: Vec<[f32; 3]>,
-    pub cells: Vec<Vec<u32>>,
+    pub cells: gaia::domain::topology::PackedRows<u32>,
     pub cell_types: Vec<VtkCellType>,
     pub point_data: HashMap<String, AttributeArray>,
     pub cell_data: HashMap<String, AttributeArray>,
