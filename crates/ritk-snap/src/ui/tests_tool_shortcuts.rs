@@ -1,111 +1,136 @@
 use super::*;
 
-/// L key maps to MeasureLength.
+/// L virtual key maps to MeasureLength.
 #[test]
 fn l_key_selects_measure_length() {
-    assert_eq!(tool_kind_for_key(Key::L), Some(ToolKind::MeasureLength));
+    assert_eq!(
+        tool_kind_for_virtual_key(VIRTUAL_KEY_MEASURE_LENGTH),
+        Some(ToolKind::MeasureLength)
+    );
 }
 
-/// A key maps to MeasureAngle.
+/// A virtual key maps to MeasureAngle.
 #[test]
 fn a_key_selects_measure_angle() {
-    assert_eq!(tool_kind_for_key(Key::A), Some(ToolKind::MeasureAngle));
+    assert_eq!(
+        tool_kind_for_virtual_key(VIRTUAL_KEY_MEASURE_ANGLE),
+        Some(ToolKind::MeasureAngle)
+    );
 }
 
-/// D key maps to MeasureDeviation.
+/// D virtual key maps to MeasureDeviation.
 #[test]
 fn d_key_selects_measure_deviation() {
-    assert_eq!(tool_kind_for_key(Key::D), Some(ToolKind::MeasureDeviation));
+    assert_eq!(
+        tool_kind_for_virtual_key(VIRTUAL_KEY_MEASURE_DEVIATION),
+        Some(ToolKind::MeasureDeviation)
+    );
 }
 
-/// R key maps to RoiRect.
+/// Y virtual key maps to Arrow.
+#[test]
+fn y_key_selects_arrow() {
+    assert_eq!(
+        tool_kind_for_virtual_key(VIRTUAL_KEY_ARROW),
+        Some(ToolKind::Arrow)
+    );
+}
+
+/// R virtual key maps to RoiRect.
 #[test]
 fn r_key_selects_roi_rect() {
-    assert_eq!(tool_kind_for_key(Key::R), Some(ToolKind::RoiRect));
+    assert_eq!(
+        tool_kind_for_virtual_key(VIRTUAL_KEY_ROI_RECT),
+        Some(ToolKind::RoiRect)
+    );
 }
 
-/// E key maps to RoiEllipse.
+/// E virtual key maps to RoiEllipse.
 #[test]
 fn e_key_selects_roi_ellipse() {
-    assert_eq!(tool_kind_for_key(Key::E), Some(ToolKind::RoiEllipse));
+    assert_eq!(
+        tool_kind_for_virtual_key(VIRTUAL_KEY_ROI_ELLIPSE),
+        Some(ToolKind::RoiEllipse)
+    );
 }
 
-/// H key maps to PointHu.
+/// H virtual key maps to PointHu.
 #[test]
-fn h_key_selects_point_hu() {
-    assert_eq!(tool_kind_for_key(Key::H), Some(ToolKind::PointHu));
+fn h_key_selects_hu_point() {
+    assert_eq!(
+        tool_kind_for_virtual_key(VIRTUAL_KEY_HU_POINT),
+        Some(ToolKind::PointHu)
+    );
 }
 
-/// M key maps to Pan.
+/// M virtual key maps to Pan.
 #[test]
 fn m_key_selects_pan() {
-    assert_eq!(tool_kind_for_key(Key::M), Some(ToolKind::Pan));
+    assert_eq!(
+        tool_kind_for_virtual_key(VIRTUAL_KEY_PAN),
+        Some(ToolKind::Pan)
+    );
 }
 
-/// P key maps to Pencil.
+/// P virtual key maps to Pencil.
 #[test]
 fn p_key_selects_pencil() {
-    assert_eq!(tool_kind_for_key(Key::P), Some(ToolKind::Pencil));
+    assert_eq!(
+        tool_kind_for_virtual_key(VIRTUAL_KEY_PENCIL),
+        Some(ToolKind::Pencil)
+    );
 }
 
-/// Z key maps to Zoom.
+/// Z virtual key maps to Zoom.
 #[test]
 fn z_key_selects_zoom() {
-    assert_eq!(tool_kind_for_key(Key::Z), Some(ToolKind::Zoom));
+    assert_eq!(
+        tool_kind_for_virtual_key(VIRTUAL_KEY_ZOOM),
+        Some(ToolKind::Zoom)
+    );
 }
 
-/// W key maps to WindowLevel.
+/// W virtual key maps to WindowLevel.
 #[test]
 fn w_key_selects_window_level() {
-    assert_eq!(tool_kind_for_key(Key::W), Some(ToolKind::WindowLevel));
+    assert_eq!(
+        tool_kind_for_virtual_key(VIRTUAL_KEY_WINDOW_LEVEL),
+        Some(ToolKind::WindowLevel)
+    );
 }
 
-/// B key maps to LabelPaint.
+/// B virtual key maps to LabelPaint.
 #[test]
 fn b_key_selects_label_paint() {
-    assert_eq!(tool_kind_for_key(Key::B), Some(ToolKind::LabelPaint));
+    assert_eq!(
+        tool_kind_for_virtual_key(VIRTUAL_KEY_LABEL_PAINT),
+        Some(ToolKind::LabelPaint)
+    );
 }
 
-/// G key maps to AtlasOverlay.
+/// O virtual key maps to RoiOpenPolygon.
+#[test]
+fn o_key_selects_roi_open_polygon() {
+    assert_eq!(
+        tool_kind_for_virtual_key(VIRTUAL_KEY_ROI_OPEN_POLYGON),
+        Some(ToolKind::RoiOpenPolygon)
+    );
+}
+
+/// G virtual key maps to AtlasOverlay.
 #[test]
 fn g_key_selects_atlas_overlay() {
-    assert_eq!(tool_kind_for_key(Key::G), Some(ToolKind::AtlasOverlay));
+    assert_eq!(
+        tool_kind_for_virtual_key(VIRTUAL_KEY_ATLAS_OVERLAY),
+        Some(ToolKind::AtlasOverlay)
+    );
 }
 
-/// Unmapped keys return None.
+/// Unmapped virtual keys select no tool (Q and X have no binding).
 #[test]
-fn unmapped_key_returns_none() {
-    assert_eq!(tool_kind_for_key(Key::Escape), None);
-    assert_eq!(tool_kind_for_key(Key::Tab), None);
-    assert_eq!(tool_kind_for_key(Key::Q), None);
-    assert_eq!(tool_kind_for_key(Key::X), None);
-}
-
-/// Native virtual-key values and egui keys use the same shortcut mapping.
-#[test]
-fn virtual_key_shortcuts_match_egui_shortcuts() {
-    let pairs = [
-        (VIRTUAL_KEY_MEASURE_LENGTH, Key::L),
-        (VIRTUAL_KEY_MEASURE_ANGLE, Key::A),
-        (VIRTUAL_KEY_MEASURE_DEVIATION, Key::D),
-        (VIRTUAL_KEY_ROI_RECT, Key::R),
-        (VIRTUAL_KEY_ROI_ELLIPSE, Key::E),
-        (VIRTUAL_KEY_HU_POINT, Key::H),
-        (VIRTUAL_KEY_PAN, Key::M),
-        (VIRTUAL_KEY_PENCIL, Key::P),
-        (VIRTUAL_KEY_ZOOM, Key::Z),
-        (VIRTUAL_KEY_WINDOW_LEVEL, Key::W),
-        (VIRTUAL_KEY_LABEL_PAINT, Key::B),
-        (VIRTUAL_KEY_ROI_OPEN_POLYGON, Key::O),
-        (VIRTUAL_KEY_ATLAS_OVERLAY, Key::G),
-    ];
-    for (virtual_key, key) in pairs {
-        assert_eq!(
-            tool_kind_for_virtual_key(virtual_key),
-            tool_kind_for_key(key),
-            "virtual key {virtual_key:#x} must match egui key {key:?}",
-        );
-    }
+fn unmapped_virtual_keys_select_no_tool() {
+    assert_eq!(tool_kind_for_virtual_key(0x51), None); // Q
+    assert_eq!(tool_kind_for_virtual_key(0x58), None); // X
     assert_eq!(tool_kind_for_virtual_key(0), None);
 }
 
@@ -113,26 +138,31 @@ fn virtual_key_shortcuts_match_egui_shortcuts() {
 #[test]
 fn all_shortcuts_distinct() {
     let keys = [
-        Key::L,
-        Key::A,
-        Key::D,
-        Key::R,
-        Key::E,
-        Key::H,
-        Key::M,
-        Key::P,
-        Key::Z,
-        Key::W,
-        Key::B,
-        Key::O,
-        Key::G,
+        VIRTUAL_KEY_MEASURE_LENGTH,
+        VIRTUAL_KEY_MEASURE_ANGLE,
+        VIRTUAL_KEY_MEASURE_DEVIATION,
+        VIRTUAL_KEY_ARROW,
+        VIRTUAL_KEY_ROI_RECT,
+        VIRTUAL_KEY_ROI_ELLIPSE,
+        VIRTUAL_KEY_HU_POINT,
+        VIRTUAL_KEY_PAN,
+        VIRTUAL_KEY_PENCIL,
+        VIRTUAL_KEY_ZOOM,
+        VIRTUAL_KEY_WINDOW_LEVEL,
+        VIRTUAL_KEY_LABEL_PAINT,
+        VIRTUAL_KEY_ROI_OPEN_POLYGON,
+        VIRTUAL_KEY_ATLAS_OVERLAY,
     ];
     let mut mapped = vec![];
     for k in &keys {
-        if let Some(tool) = tool_kind_for_key(*k) {
+        if let Some(tool) = tool_kind_for_virtual_key(*k) {
             mapped.push(tool);
         }
     }
     // If there were duplicates, this would fail (we'd see fewer unique tools than keys).
-    assert_eq!(mapped.len(), 13);
+    assert_eq!(mapped.len(), 14);
+    let mut unique = mapped.clone();
+    unique.sort_by_key(|tool| format!("{tool:?}"));
+    unique.dedup_by(|a, b| format!("{a:?}") == format!("{b:?}"));
+    assert_eq!(unique.len(), 14, "shortcut tools must be pairwise distinct");
 }
