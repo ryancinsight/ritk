@@ -278,7 +278,7 @@ fn read_dicom_color_multiframe_rle_ignores_planar_configuration() {
         .chunks_exact(18)
         .map(|frame| {
             let [red, green, blue] = frame_planes(frame);
-            build_rle_fragment_from_planes(&[&red, &green, &blue])
+            build_rle_fragment_from_planes(&[&red, &green, &blue], 3)
         })
         .collect();
     for planar in [1, 0] {

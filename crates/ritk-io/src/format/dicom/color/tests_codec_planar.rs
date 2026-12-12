@@ -1,7 +1,9 @@
 //! Codec PlanarConfiguration tests for the RGB series loader (#1374).
 //!
 //! Each codestream is encoded once and written under PlanarConfiguration 0
-//! and 1; the header must not change the decoded samples.
+//! and 1; the header must not change the decoded samples. PlanarConfiguration
+//! is not meaningful for these codecs (PS3.3 C.7.6.3.1.3), so the planar=1
+//! cases test tolerant decode only, not the conformance of such headers.
 
 use super::tests::{rgb_slice_dataset, write_part10};
 use super::*;
@@ -53,10 +55,11 @@ impl CodecSeries<'_> {
     }
 }
 
-/// JPEG baseline decodes to interleaved samples whatever the header
-/// declares; both loads equal the encoded image up to the DCT error.
+/// Explicit-RGB JPEG baseline decodes to interleaved samples under either
+/// header (tolerant decode); both loads equal the RGB input up to the DCT
+/// rounding error.
 #[test]
-fn jpeg_baseline_series_ignores_planar_configuration() {
+fn jpeg_baseline_series_tolerates_planar_configuration_header() {
     let images = [jpeg_rgb_samples(0), jpeg_rgb_samples(1)];
     let fragments = images.each_ref().map(|image| jpeg_baseline_rgb(image));
     let series = CodecSeries {
@@ -79,10 +82,10 @@ fn jpeg_baseline_series_ignores_planar_configuration() {
     }
 }
 
-/// Reversible JPEG 2000 decodes to the exact interleaved samples whatever
-/// the header declares.
+/// Reversible JPEG 2000 decodes to the exact interleaved samples under
+/// either header (tolerant decode).
 #[test]
-fn jpeg_2000_lossless_series_ignores_planar_configuration() {
+fn jpeg_2000_lossless_series_tolerates_planar_configuration_header() {
     let fragment = j2k_lossless_rgb();
     let fragments = [fragment.clone(), fragment];
     let series = CodecSeries {

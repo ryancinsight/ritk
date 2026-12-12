@@ -15,8 +15,8 @@ use ritk_dicom::{
 };
 
 use super::color_common::{
-    interleave_rgb_frame, read_optional, read_required, required_string, rgb_sample_order,
-    sample_precision, RGB_CHANNELS,
+    interleave_rgb_frame, planar_configuration, read_optional, read_required, required_string,
+    rgb_sample_order, sample_precision, RGB_CHANNELS,
 };
 use super::reader::{self, DicomReadMetadata, DicomSliceMetadata};
 
@@ -112,12 +112,12 @@ pub fn load_color_volume_flat(
 ///
 /// Returns flat interleaved samples and their depth, row, column, channel shape.
 /// Cached Part-10 payloads are borrowed, falling back to slice paths if absent.
-/// All classic slices must advertise the same stored RGB precision because the
-/// returned volume has a single display scale.
 ///
 /// # Errors
 ///
-/// Returns the same validation and decode errors as the owned RGB loader.
+/// Returns the same validation and decode errors as the owned RGB loader,
+/// including an integer slice with absent, repeated or inconsistent `BitsStored`.
+/// The series shares one display range, so mixed depths are refused.
 pub fn decode_color_series(metadata: &DicomReadMetadata) -> Result<(Vec<f32>, [usize; 4])> {
     if metadata.slices.is_empty() {
         bail!("DICOM color series is empty");
@@ -152,21 +152,21 @@ pub fn decode_color_series(metadata: &DicomReadMetadata) -> Result<(Vec<f32>, [u
         consus_io::bounded_capacity(total_samples, std::mem::size_of::<f32>());
     let mut volume = Vec::new();
     let mut scratch = Vec::new();
+    // The viewer scales every slice by the series BitsStored, so each
+    // instance must store samples at that precision (#1311).
+    let series = SeriesLayout {
+        rows,
+        cols,
+        bits_stored: metadata
+            .bits_stored
+            .unwrap_or(metadata.slices[0].bits_stored),
+    };
 
-    let expected_bits_stored = metadata
-        .bits_stored
-        .unwrap_or(metadata.slices[0].bits_stored);
     for slice in &metadata.slices {
         let frame = if let Some(ref bytes) = slice.part10_bytes {
-            read_rgb_slice_samples_from_bytes(
-                bytes,
-                slice,
-                [rows, cols],
-                expected_bits_stored,
-                &mut scratch,
-            )
+            read_rgb_slice_samples_from_bytes(bytes, slice, series, &mut scratch)
         } else {
-            read_rgb_slice_samples(slice, [rows, cols], expected_bits_stored, &mut scratch)
+            read_rgb_slice_samples(slice, series, &mut scratch)
         }
         .with_context(|| format!("failed to decode DICOM RGB slice {:?}", slice.path))?;
 
@@ -197,11 +197,19 @@ pub fn decode_color_series(metadata: &DicomReadMetadata) -> Result<(Vec<f32>, [u
     Ok((volume, [depth, rows, cols, RGB_CHANNELS]))
 }
 
+/// Geometry and stored precision every slice of a classic RGB series shares.
+#[derive(Clone, Copy)]
+struct SeriesLayout {
+    rows: usize,
+    cols: usize,
+    /// BitsStored (0028,0101) of the series, which fixes the display range.
+    bits_stored: u16,
+}
+
 /// Decode RGB pixel samples from a file-based DICOM slice.
 fn read_rgb_slice_samples(
     slice: &DicomSliceMetadata,
-    expected_shape: [usize; 2],
-    expected_bits_stored: u16,
+    series: SeriesLayout,
     scratch: &mut Vec<f32>,
 ) -> Result<Vec<f32>> {
     let obj = parse_file_with::<NativeBackend, _>(&slice.path)
@@ -210,14 +218,7 @@ fn read_rgb_slice_samples(
     let transfer_syntax = obj.meta().transfer_syntax();
     let ts = TransferSyntaxKind::from_uid(transfer_syntax);
 
-    validate_and_decode_rgb_slice(
-        &obj,
-        slice,
-        ts,
-        expected_shape,
-        expected_bits_stored,
-        scratch,
-    )
+    validate_and_decode_rgb_slice(&obj, slice, ts, series, scratch)
 }
 
 /// Decode RGB pixel samples from in-memory Part-10 bytes (zero-disk path
@@ -225,8 +226,7 @@ fn read_rgb_slice_samples(
 fn read_rgb_slice_samples_from_bytes(
     part10_bytes: &[u8],
     slice: &DicomSliceMetadata,
-    expected_shape: [usize; 2],
-    expected_bits_stored: u16,
+    series: SeriesLayout,
     scratch: &mut Vec<f32>,
 ) -> Result<Vec<f32>> {
     let obj = parse_bytes_with::<NativeBackend>(part10_bytes)
@@ -235,14 +235,7 @@ fn read_rgb_slice_samples_from_bytes(
     let transfer_syntax = obj.meta().transfer_syntax();
     let ts = TransferSyntaxKind::from_uid(transfer_syntax);
 
-    validate_and_decode_rgb_slice(
-        &obj,
-        slice,
-        ts,
-        expected_shape,
-        expected_bits_stored,
-        scratch,
-    )
+    validate_and_decode_rgb_slice(&obj, slice, ts, series, scratch)
 }
 
 /// Shared RGB validation and pixel-decode logic operating on an already-parsed
@@ -256,10 +249,10 @@ fn validate_and_decode_rgb_slice(
     obj: &DicomFile,
     slice: &DicomSliceMetadata,
     ts: TransferSyntaxKind,
-    [expected_rows, expected_cols]: [usize; 2],
-    expected_bits_stored: u16,
+    series: SeriesLayout,
     scratch: &mut Vec<f32>,
 ) -> Result<Vec<f32>> {
+    let (expected_rows, expected_cols) = (series.rows, series.cols);
     if ts.is_compressed() && !ts.is_codec_supported() {
         bail!(
             "DICOM RGB series: compressed transfer syntax in slice {:?} is not supported",
@@ -309,25 +302,29 @@ fn validate_and_decode_rgb_slice(
         );
     }
 
-    let sample_order = rgb_sample_order(
-        read_optional::<u16>(obj, DicomTag::new(0x0028, 0x0006)),
-        &ts,
-    )
-    .with_context(|| format!("DICOM RGB slice {:?}", slice.path))?;
+    let sample_order = planar_configuration(obj)
+        .and_then(|planar| rgb_sample_order(planar, &ts))
+        .with_context(|| format!("DICOM RGB slice {:?}", slice.path))?;
 
     let bits_allocated =
         read_optional::<u16>(obj, DicomTag::new(0x0028, 0x0100)).unwrap_or(slice.bits_allocated);
+    // The received Part 10 data can differ from the earlier scan. A missing
+    // or repeated precision cannot establish the shared RGB display range.
     let bits_stored = sample_precision(obj)?;
-    if bits_stored != expected_bits_stored {
-        bail!(
-            "BitsStored={bits_stored} does not match RGB series BitsStored={expected_bits_stored}"
-        );
-    }
     if !matches!(bits_allocated, 8 | 16) {
         bail!(
             "DICOM RGB color volume loader supports BitsAllocated=8 or 16; {:?} declares {}",
             slice.path,
             bits_allocated
+        );
+    }
+    if bits_stored != series.bits_stored {
+        bail!(
+            "DICOM RGB series mixes sample depths: slice {:?} (SOP Instance {}) declares BitsStored={}, the series declares BitsStored={}",
+            slice.path,
+            slice.sop_instance_uid.as_deref().unwrap_or("unknown"),
+            bits_stored,
+            series.bits_stored
         );
     }
 
@@ -380,3 +377,5 @@ mod tests_codec_planar;
 mod tests_planar;
 #[cfg(test)]
 mod tests_planar_wide;
+#[cfg(test)]
+mod tests_precision;

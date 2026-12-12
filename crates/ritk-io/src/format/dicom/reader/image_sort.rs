@@ -7,7 +7,10 @@ use aequitas::systems::si::{
     quantities::{Length, Time},
     units::Millimeter,
 };
+use horae::time::Instant;
 use std::cmp::Ordering;
+
+use super::super::tag_parse::parse_tm;
 
 /// How a caller asks to order the images of one series.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -18,7 +21,7 @@ pub enum ImageSortMode {
     #[default]
     Position,
     /// Content Time (0008,0033), or Acquisition Time (0008,0032) when content
-    /// time is absent. The value is seconds from midnight.
+    /// time is absent or unusable. Orders local clock labels, not dates.
     AcquisitionTime,
     /// The file name of the instance, not its directory.
     FileName,
@@ -39,53 +42,50 @@ pub struct ImageSortRecord {
     /// defines the axis used by [`ImageSortMode::Position`].
     pub orientation: Option<[f64; 6]>,
     /// Time of day from a DICOM TM value.
-    pub acquisition_time: Option<Time>,
+    pub acquisition_time: Option<DicomClockTime>,
     /// File name only.
     pub file_name: Option<String>,
 }
 
-/// Parse a DICOM TM value into seconds from midnight.
+/// A local DICOM clock point, backed by a finite Horae instant.
 ///
-/// Accepts `HH`, `HHMM`, and `HHMMSS` with an optional fractional second of
-/// at most six digits. A clock that is not a real time of day returns `None`.
+/// The minute label distinguishes a leap second from the following minute.
+/// The nominal instant alone cannot distinguish those labels without a date
+/// and timezone. Ordering is by local clock label, not absolute chronology.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+pub struct DicomClockTime {
+    minute_of_day: u32,
+    instant: Instant,
+}
+
+impl DicomClockTime {
+    /// Nominal seconds from midnight, represented as a typed instant.
+    ///
+    /// For a leap second this can overlap the following minute's nominal
+    /// instant. Compare the clock points themselves for browse ordering.
+    #[must_use]
+    pub const fn nominal_instant(self) -> Instant {
+        self.instant
+    }
+}
+
+/// Parse a DICOM TM clock for browsing, without allocating.
+///
+/// Supports reduced precision, fractional seconds, legacy colon-separated
+/// clocks and recoverable spelling defects. Unusable values have no sort key;
+/// the acquired image and its original metadata remain available.
 #[must_use]
-pub fn parse_dicom_time_of_day(text: &str) -> Option<Time> {
-    let text = text.trim();
-    let (digits, fraction) = text.split_once('.').unwrap_or((text, ""));
-    if digits.is_empty()
-        || digits.len() > 6
-        || !digits.len().is_multiple_of(2)
-        || !digits.bytes().all(|byte| byte.is_ascii_digit())
-        || !fraction.bytes().all(|byte| byte.is_ascii_digit())
-        || fraction.len() > 6
-    {
-        return None;
-    }
-    let hour: u32 = digits.get(..2)?.parse().ok()?;
-    let minute = match digits.get(2..4) {
-        Some(value) => value.parse().ok()?,
-        None => 0,
-    };
-    let second = match digits.get(4..6) {
-        Some(value) => value.parse().ok()?,
-        None => 0,
-    };
-    if hour > 23 || minute > 59 || second > 59 {
-        return None;
-    }
-    let micros = if fraction.is_empty() {
-        0_u32
-    } else {
-        let mut padded = fraction.to_owned();
-        padded.extend(std::iter::repeat_n('0', 6 - fraction.len()));
-        padded.parse().ok()?
-    };
-    let seconds = f64::from(hour) * 3_600.0
-        + f64::from(minute) * 60.0
-        + f64::from(second)
-        + f64::from(micros) / 1_000_000.0;
-    let time = Time::from_base(seconds);
-    time.as_base().is_finite().then_some(time)
+pub fn parse_dicom_time_of_day(text: &str) -> Option<DicomClockTime> {
+    let clock = parse_tm(text)?;
+    let minute_of_day = clock.hour * 60 + clock.minute.unwrap_or(0);
+    let seconds = i64::from(minute_of_day) * 60 + i64::from(clock.second.unwrap_or(0));
+    let micros = seconds * 1_000_000 + clock.micros;
+    let nominal = micros as f64 / 1_000_000.0 + clock.submicroseconds;
+    let instant = Instant::new(Time::from_base(nominal)).ok()?;
+    Some(DicomClockTime {
+        minute_of_day,
+        instant,
+    })
 }
 
 /// Stable permutation that places `records` into `mode` order.
@@ -156,9 +156,11 @@ fn optional_length(left: Option<Length>, right: Option<Length>) -> Ordering {
     }
 }
 
-fn optional_time(left: Option<Time>, right: Option<Time>) -> Ordering {
+fn optional_time(left: Option<DicomClockTime>, right: Option<DicomClockTime>) -> Ordering {
     match (left, right) {
-        (Some(left), Some(right)) => left.as_base().total_cmp(right.as_base()),
+        (Some(left), Some(right)) => left
+            .partial_cmp(&right)
+            .expect("finite DICOM clock points have a defined order"),
         (Some(_), None) => Ordering::Less,
         (None, Some(_)) => Ordering::Greater,
         (None, None) => Ordering::Equal,
@@ -228,8 +230,70 @@ mod tests {
         );
         assert_eq!(parse_dicom_time_of_day("246000"), None);
         assert_eq!(
-            parse_dicom_time_of_day("12"),
+            parse_dicom_time_of_day("12").map(|clock| clock.nominal_instant().into_time()),
             Some(super::Time::from_base(12.0 * 3_600.0))
+        );
+    }
+
+    #[test]
+    fn recoverable_clocks_keep_their_nominal_time_and_precision() {
+        for (raw, expected) in [
+            ("0000", 0.0_f64),
+            ("12", 43_200.0),
+            ("1234", 45_240.0),
+            ("070907.0705 ", 25_747.070_5),
+            (" 10:20:30.5 ", 37_230.5),
+            ("1:2:3.5", 3_723.5),
+            ("102030.", 37_230.0),
+            ("102030.1234560", 37_230.123_456),
+            ("12.5", 43_200.5),
+            ("1234.5", 45_240.5),
+            ("235959.999999", 86_399.999_999),
+            ("235960.5", 86_400.5),
+        ] {
+            let clock = parse_dicom_time_of_day(raw).expect("admitted clock");
+            assert_eq!(
+                clock.nominal_instant().into_time().as_base().to_bits(),
+                expected.to_bits(),
+                "{raw}"
+            );
+        }
+        for raw in [
+            "", "24", "1260", "125961", "12:3456", "12::34", "12.3.4", "12\\34", "1020x0", "1é0",
+        ] {
+            assert_eq!(parse_dicom_time_of_day(raw), None, "{raw}");
+        }
+    }
+
+    #[test]
+    fn excess_fractional_precision_is_browsable_without_rewriting_it() {
+        let values = ["000000.1234567", "000000.1234568", "000000.123456"];
+        let records = values.map(|value| record(None, None, Some(value), None));
+        assert!(records
+            .iter()
+            .all(|record| record.acquisition_time.is_some()));
+        assert_eq!(
+            image_sort_permutation(&records, ImageSortMode::AcquisitionTime),
+            [2, 0, 1]
+        );
+    }
+
+    #[test]
+    fn leap_second_labels_and_equal_clock_keys_sort_stably() {
+        let inputs = [
+            Some("130000"),
+            Some("125960.999999"),
+            Some("12:59:59.999999"),
+            None,
+            Some("125960"),
+            Some("13:00:00.000000"),
+            Some("0000"),
+            Some("invalid"),
+        ];
+        let records = inputs.map(|time| record(None, None, time, None));
+        assert_eq!(
+            image_sort_permutation(&records, ImageSortMode::AcquisitionTime),
+            [6, 2, 4, 1, 0, 5, 3, 7]
         );
     }
 }

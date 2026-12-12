@@ -264,3 +264,48 @@ fn vtu_binary_point_data_of_wrong_length_is_an_error() {
         crate::io::unstructured_xml::reader::parse_vtu(vtu).expect_err("2 values for 1 point");
     assert!(format!("{err:#}").contains("expected 1 values"), "{err:#}");
 }
+
+const INFORMATION_KEY: &str = r#"<InformationKey name="L2_NORM_RANGE" location="vtkDataArray" length="2">
+  <Value index="0">123</Value><Value index="1">456</Value>
+</InformationKey>"#;
+
+#[test]
+fn inline_ascii_ignores_vtk_information_values() {
+    let da = format!(
+        r#"<DataArray type="Float32" Name="s" format="ascii">
+        0 100 200 300 400 500 600 700
+        {INFORMATION_KEY}
+        <InformationKey name="EMPTY" location="vtkDataArray"/>
+        </DataArray>"#
+    );
+    assert_eq!(scalars(&vti("", &da, None)), ramp());
+}
+
+#[test]
+fn inline_binary_ignores_vtk_information_values() {
+    let data = f32_le(&ramp());
+    let mut stream = (data.len() as u32).to_le_bytes().to_vec();
+    stream.extend_from_slice(&data);
+    let da = format!(
+        r#"<DataArray type="Float32" Name="s" format="binary">
+        {}{INFORMATION_KEY}</DataArray>"#,
+        STANDARD.encode(stream)
+    );
+    assert_eq!(scalars(&vti("", &da, None)), ramp());
+}
+
+#[test]
+fn malformed_information_key_and_payload_after_metadata_are_errors() {
+    for suffix in [
+        "<InformationKey><Value>1</Value>",
+        "<InformationKey><Value>1</InformationKey>",
+        "<Other/>",
+        "<InformationKey/> 800",
+    ] {
+        let da = format!(
+            r#"<DataArray type="Float32" Name="s" format="ascii">
+            0 100 200 300 400 500 600 700 {suffix}</DataArray>"#
+        );
+        assert!(read_vti_binary_appended_bytes(&vti("", &da, None)).is_err());
+    }
+}

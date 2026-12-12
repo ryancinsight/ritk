@@ -9,7 +9,19 @@ use crate::tools::interaction::{
 };
 use metis_ui_lang::PathCapture;
 
+fn roi_source_plane(browse_to_physical: &[usize], axis: usize, browse_index: usize) -> usize {
+    crate::volume::physical_plane(browse_to_physical, axis, browse_index)
+}
+
 impl SnapApp {
+    fn roi_source_plane(&self) -> usize {
+        roi_source_plane(
+            &self.image_browse,
+            self.axis,
+            self.axis_slice_info(self.axis).0,
+        )
+    }
+
     pub(in crate::app) fn finish_pending_polygon(&mut self) -> bool {
         let ToolState::Polygon { points, kind } = &self.tool_state else {
             return false;
@@ -173,7 +185,7 @@ impl SnapApp {
         let Some(vol) = &self.loaded else { return };
         let p1 = [start.y(), start.x()];
         let p2 = [end.y(), end.x()];
-        let slice = self.axis_slice_info(self.axis).0;
+        let slice = self.roi_source_plane();
         let (pixels, width, height) = vol.extract_slice(self.axis, slice);
         let spacing_f32 = match Annotation::validate_spacing(spacing) {
             Ok(spacing) => spacing,
@@ -241,7 +253,7 @@ impl SnapApp {
         let Some(vol) = &self.loaded else { return };
         let p1 = [start.y(), start.x()];
         let p2 = [end.y(), end.x()];
-        let slice = self.axis_slice_info(self.axis).0;
+        let slice = self.roi_source_plane();
         let (pixels, width, height) = vol.extract_slice(self.axis, slice);
         let spacing_f32 = match Annotation::validate_spacing(spacing) {
             Ok(spacing) => spacing,
@@ -338,5 +350,18 @@ fn exclusion_suffix(excluded: usize) -> String {
         String::new()
     } else {
         format!(" excluded {excluded}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::roi_source_plane;
+
+    #[test]
+    fn a_sorted_browse_index_reads_the_displayed_physical_plane() {
+        let browse_to_physical = [2, 0, 1];
+        assert_eq!(roi_source_plane(&browse_to_physical, 0, 0), 2);
+        assert_eq!(roi_source_plane(&browse_to_physical, 0, 1), 0);
+        assert_eq!(roi_source_plane(&browse_to_physical, 1, 0), 0);
     }
 }

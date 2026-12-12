@@ -24,6 +24,12 @@ viewport, interaction-tool and completed-annotation state without receiving
 DICOM identifiers or pixel storage. Annotation state is bounded to a count and
 the latest kind/value summary; RITK retains the measurement math and units.
 
+A calibrated display width between zero and one uses exact linear mapping
+when the default is LINEAR. A file declaring LINEAR must still have width
+at least one. At exactly one, LINEAR is a threshold. A window drag moves
+by 1% of the initial width per pixel, up to four units per pixel. A long
+left drag tapers below half the starting width so the range stays positive.
+
 For downstream VTK work, `LoadedVolume` implements
 `TryFrom<&LoadedVolume> for ritk_vtk::VtkImageVolume`. The conversion reorders
 the RITK `[depth, row, column]` geometry into VTK `[x, y, z]` order without
@@ -281,6 +287,15 @@ python3 -m http.server --bind 127.0.0.1 --directory target/asterslice-web 8000
 
 Open [the local viewer](http://127.0.0.1:8000/). The browser CI build also
 produces the same standalone directory in the `asterslice-web` artifact.
+
+With Chrome installed, run `uv run scripts/browser_window.py target/asterslice-web`
+from the repository root. The script serves the packaged app on a temporary
+loopback port and loads four synthetic MR series. It verifies the opening
+window, five bands of Canvas2D pixels per series, and the result of a
+25-pixel drag for automatic, LINEAR_EXACT and SIGMOID windows. A fourth
+series has identical pixels and three distinct windows in reverse file
+order. Scrolling follows the displayed plane until a drag pins the window.
+Pressing `0` restores that plane’s window and resumes following.
 
 ### Embedding individual image views
 

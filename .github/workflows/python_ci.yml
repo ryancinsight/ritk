@@ -257,11 +257,23 @@ jobs:
           python -m pip uninstall -y ritk || true
           python -m pip install --force-reinstall --no-deps --no-index --find-links dist ritk-python
 
+      - name: Build DICOM repair executable before timed Python tests
+        if: github.event_name != 'pull_request' || needs.changes.outputs.python == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked --release -p ritk-io --example repair_dicom_study
+          target="$(cargo metadata --locked --no-deps --format-version 1 | python -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')"
+          exe="$target/release/examples/repair_dicom_study"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then exe="$exe.exe"; fi
+          printf 'RITK_REPAIR_STUDY_BIN=%s\n' "$exe" >> "$GITHUB_ENV"
+
       - name: Run Python parity and smoke tests
         if: github.event_name != 'pull_request' || needs.changes.outputs.python == 'true'
         run: >-
           pytest
           crates/ritk-python/tests/test_dicom_anonymization.py
+          crates/ritk-python/tests/test_dicom_tm_compatibility.py
           crates/ritk-python/tests/test_diffusion.py
           crates/ritk-python/tests/test_python_api_parity.py
           crates/ritk-python/tests/test_segmentation_bindings.py

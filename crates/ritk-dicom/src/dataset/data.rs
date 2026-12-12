@@ -1,9 +1,11 @@
 use std::collections::BTreeMap;
 
 use anyhow::{anyhow, Result};
+use bytes::Bytes;
+use consus_core::ParseBudget;
 
 use super::{DataElement, FileMeta, FileMetaBuilder, Length, PrimitiveValue, VR};
-use crate::DicomTag;
+use crate::{DicomTag, TransferSyntaxKind};
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Dataset {
@@ -17,6 +19,38 @@ impl Dataset {
             elements: BTreeMap::new(),
             item_length: Length::Undefined,
         }
+    }
+
+    /// Parse a dataset without a Part 10 header using a caller-declared
+    /// uncompressed native transfer syntax and the shared resource budget.
+    ///
+    /// Little-endian binary values retain slices of the owned input. Big-endian
+    /// multi-byte words are normalized by the same decoder used for Part 10.
+    /// No file metadata, transfer syntax guess or SOP identity is invented.
+    ///
+    /// # Errors
+    /// Returns structural, text codec, budget, duplicate element, unsupported
+    /// syntax or encapsulated Pixel Data errors.
+    pub fn parse_native(
+        input: Bytes,
+        syntax: &TransferSyntaxKind,
+        budget: &ParseBudget,
+    ) -> Result<Self> {
+        crate::backend::parse_budget::materialize_native(input, syntax, budget)
+    }
+
+    /// Read a bare dataset with a caller-declared native syntax through the
+    /// same bounded, identity-checked file reader used for Part 10.
+    ///
+    /// # Errors
+    /// Returns file I/O, resource-budget or [Self::parse_native] errors.
+    pub fn open_native_with_budget(
+        path: impl AsRef<std::path::Path>,
+        syntax: &TransferSyntaxKind,
+        budget: &ParseBudget,
+    ) -> Result<Self> {
+        let input = crate::read_file_with_budget(path, budget)?;
+        Self::parse_native(input.into(), syntax, budget)
     }
 
     pub fn from_elements(elements: impl IntoIterator<Item = DataElement>) -> Self {

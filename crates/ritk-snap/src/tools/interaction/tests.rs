@@ -339,14 +339,14 @@ fn test_compute_roi_rect_stats_analytic() {
     );
 }
 
-/// An ROI entirely outside the image must return the all-zero tuple without
-/// panicking.
+/// An ROI entirely outside the image has no measured intensities.
 #[test]
 fn test_compute_roi_rect_stats_out_of_bounds() {
     let pixels = vec![1.0_f32; 4]; // 2×2 image
-    let stats =
+    let (mean, std_dev, min, max, area) =
         Annotation::compute_roi_rect_stats([10.0, 10.0], [20.0, 20.0], &pixels, 2, 2, [1.0, 1.0]);
-    assert_eq!(stats, (0.0, 0.0, 0.0, 0.0, 0.0));
+    assert!(mean.is_nan() && std_dev.is_nan() && min.is_nan() && max.is_nan());
+    assert_eq!(area, 0.0);
 }
 
 /// Edge-coordinate gestures (#1225): a box drawn on the outer edges of a
@@ -431,10 +431,10 @@ fn test_compute_roi_ellipse_constant_field_mean_and_stddev() {
     );
 }
 
-/// Degenerate ellipse (zero row semi-axis) must return all-zero statistics.
+/// Degenerate ellipse (zero row semi-axis) has no measured intensities.
 ///
 /// Analytical: p1=[2,0], p2=[2,4] → a=0, b=2. Since a=0, membership
-/// condition has division by zero — function must return zeros.
+/// condition has division by zero — intensities are absent, area is zero.
 #[test]
 fn test_compute_roi_ellipse_degenerate_zero_row_radius() {
     let pixels: Vec<f32> = vec![5.0; 25];
@@ -443,10 +443,7 @@ fn test_compute_roi_ellipse_degenerate_zero_row_radius() {
 
     assert_eq!(center, [2.0, 2.0]);
     assert_eq!(radii[0], 0.0, "row radius must be 0 for degenerate input");
-    assert_eq!(mean, 0.0, "degenerate ellipse must have mean=0.0");
-    assert_eq!(std_dev, 0.0);
-    assert_eq!(min, 0.0);
-    assert_eq!(max, 0.0);
+    assert!(mean.is_nan() && std_dev.is_nan() && min.is_nan() && max.is_nan());
     assert_eq!(area_mm2, 0.0);
 }
 
@@ -485,15 +482,12 @@ fn test_compute_roi_ellipse_area_anisotropic_spacing() {
 
 /// A single-pixel ellipse (bounding box is one pixel: p1=p2) is degenerate.
 ///
-/// Analytical: p1=[3,3], p2=[3,3] → a=0, b=0. Degenerate: return zeros.
+/// Analytical: p1=[3,3], p2=[3,3] → a=0, b=0. Intensities are absent.
 #[test]
 fn test_compute_roi_ellipse_single_point_is_degenerate() {
     let pixels: Vec<f32> = vec![42.0; 25];
     let (_center, _radii, mean, std_dev, min, max, area_mm2) =
         Annotation::compute_roi_ellipse_stats([3.0, 3.0], [3.0, 3.0], &pixels, 5, 5, [1.0, 1.0]);
-    assert_eq!(mean, 0.0, "zero-radius ellipse must have mean=0.0");
-    assert_eq!(std_dev, 0.0);
-    assert_eq!(min, 0.0);
-    assert_eq!(max, 0.0);
+    assert!(mean.is_nan() && std_dev.is_nan() && min.is_nan() && max.is_nan());
     assert_eq!(area_mm2, 0.0);
 }

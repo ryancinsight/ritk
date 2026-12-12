@@ -75,7 +75,7 @@ pub fn binary(matrix: &ConnectivityMatrix) -> Box<[f64]> {
 
 /// Onnela weighted clustering coefficient per node, in matrix-index order.
 #[must_use]
-pub fn onnela(matrix: &ConnectivityMatrix) -> Box<[f64]> {
+pub(crate) fn onnela(matrix: &ConnectivityMatrix) -> Box<[f64]> {
     let n = matrix.region_count();
     let peak = maximum_weight(matrix);
     if peak <= 0.0 {

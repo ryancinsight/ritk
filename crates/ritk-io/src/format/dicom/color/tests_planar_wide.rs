@@ -158,14 +158,18 @@ fn write_precision_pair(dir: &Path, first: u16, second: u16) {
     }
 }
 
-#[test]
-fn classic_rgb_refuses_mixed_bits_stored_instead_of_darkening_later_slices() {
-    let _trace = tracing::subscriber::set_default(
+fn trace_precision() -> tracing::subscriber::DefaultGuard {
+    tracing::subscriber::set_default(
         tracing_subscriber::fmt()
             .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
             .with_test_writer()
             .finish(),
-    );
+    )
+}
+
+#[test]
+fn classic_rgb_refuses_mixed_bits_stored_instead_of_darkening_later_slices() {
+    let _trace = trace_precision();
     for (first, second) in [(12_u16, 8_u16), (8, 12), (12, 12), (8, 8)] {
         tracing::info_span!("stored_precision", first, second).in_scope(|| {
             let (dir, mut metadata) = tracing::info_span!("arrange").in_scope(|| {
@@ -203,8 +207,9 @@ fn classic_rgb_refuses_mixed_bits_stored_instead_of_darkening_later_slices() {
                         assert_eq!(samples, [full, half, 0.0].repeat(4));
                     }
                 } else {
-                    let expected =
-                        format!("BitsStored={second} does not match RGB series BitsStored={first}");
+                    let expected = format!(
+                        "declares BitsStored={second}, the series declares BitsStored={first}"
+                    );
                     for result in [disk, bytes] {
                         let error =
                             result.expect_err("mixed precision must not share a display scale");
@@ -214,5 +219,52 @@ fn classic_rgb_refuses_mixed_bits_stored_instead_of_darkening_later_slices() {
                 }
             });
         });
+    }
+}
+
+#[test]
+fn precision_comes_from_the_decoded_instance_even_after_a_valid_scan() {
+    let _trace = trace_precision();
+    for repeated in [false, true] {
+        let arrange = tracing::info_span!("arrange", repeated).entered();
+        let dir = tempfile::tempdir().expect("tempdir");
+        write_precision_pair(dir.path(), 12, 12);
+        let mut metadata = reader::scan::scan_dicom_directory(dir.path())
+            .expect("valid scan")
+            .metadata;
+        let path = metadata.slices[1].path.clone();
+        let mut object = DicomFile::open(&path).expect("second instance");
+        let tag = DicomTag::new(0x0028, 0x0101);
+        object.remove_element(tag).expect("original precision");
+        if repeated {
+            object.put(DataElement::new(
+                tag,
+                VR::US,
+                PrimitiveValue::U16([12_u16, 8][..].into()),
+            ));
+        }
+        object.write_to_file(&path).expect("changed source");
+        metadata.slices[1].part10_bytes = None;
+        drop(arrange);
+        let disk = tracing::info_span!("act", dispatch = "file")
+            .in_scope(|| decode_color_series(&metadata));
+        metadata.slices[1].part10_bytes = Some(std::fs::read(&path).expect("changed bytes"));
+        std::fs::remove_file(path).expect("exclude disk fallback");
+        let cached = tracing::info_span!("act", dispatch = "bytes")
+            .in_scope(|| decode_color_series(&metadata));
+        let _assert = tracing::info_span!("assert").entered();
+        for result in [disk, cached] {
+            let error = result.expect_err("scan metadata cannot conceal malformed precision");
+            let detail = format!("{error:#}");
+            let reason = if repeated {
+                "cardinality=2"
+            } else {
+                "missing required BitsStored"
+            };
+            assert!(
+                detail.contains(reason) && detail.contains("0028,0101"),
+                "{detail}"
+            );
+        }
     }
 }

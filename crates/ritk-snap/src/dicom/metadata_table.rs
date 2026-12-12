@@ -91,6 +91,34 @@ impl<'a> MetadataRow<'a> {
     }
 }
 
+/// Keep rows whose tag, keyword, VR, value, or scope label contains `query`.
+///
+/// The match is an ASCII case-insensitive substring. A blank query keeps every
+/// row, in order. This does not parse values: a DICOM clock time stays text.
+pub fn metadata_rows_matching<'a>(
+    rows: &'a [MetadataRow<'a>],
+    query: &str,
+) -> Vec<&'a MetadataRow<'a>> {
+    let query = query.trim();
+    if query.is_empty() {
+        return rows.iter().collect();
+    }
+    let query = query.to_ascii_lowercase();
+    rows.iter().filter(|row| row_matches(row, &query)).collect()
+}
+
+fn row_matches(row: &MetadataRow<'_>, query: &str) -> bool {
+    [
+        row.tag.as_ref(),
+        row.keyword.as_ref(),
+        row.vr.as_ref(),
+        row.value.as_ref(),
+        row.scope.label(),
+    ]
+    .into_iter()
+    .any(|field| field.to_ascii_lowercase().contains(query))
+}
+
 /// Build a deterministic tag-inspector row list from loaded DICOM metadata.
 pub fn build_metadata_rows<'a>(metadata: &'a DicomReadMetadata) -> Vec<MetadataRow<'a>> {
     let mut rows = Vec::new();
@@ -335,3 +363,7 @@ pub(super) fn format_float_slice<const N: usize>(values: [f64; N]) -> String {
 #[cfg(test)]
 #[path = "metadata_table_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "metadata_table_query.rs"]
+mod query;

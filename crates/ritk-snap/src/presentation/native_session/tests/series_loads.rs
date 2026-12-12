@@ -188,7 +188,7 @@ fn async_open_changes_workspace_only_for_the_first_readable_volume() {
     viewer.exported_copy = Some(export.path().into());
 
     let next = tempfile::tempdir().expect("replacement study");
-    fixtures::write_grayscale_presentation(next.path(), "MONOCHROME3", None)
+    fixtures::grayscale::write_grayscale_presentation(next.path(), "MONOCHROME3", None)
         .expect("first ranked acquisition cannot render");
     viewer
         .begin_study_open_path(next.path().into())

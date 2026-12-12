@@ -106,6 +106,7 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
                     stack::ECHO_NUMBERS,
                     stack::TEMPORAL_POSITION_IDENTIFIER,
                     stack::ACQUISITION_NUMBER,
+                    stack::IMAGE_POSITION_PATIENT,
                     stack::DIFFUSION_B_VALUE,
                     stack::DIFFUSION_GRADIENT_ORIENTATION,
                 ],
@@ -142,6 +143,9 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
             .with_context(|| format!("invalid acquisition stack key in {}", file_path.display()))?;
             let series_number = parse_series_number(series_number.as_deref())
                 .with_context(|| format!("invalid SeriesNumber in {}", file_path.display()))?;
+            let position = stack::parse_patient_position(
+                text.default_text(stack::IMAGE_POSITION_PATIENT)?.as_deref(),
+            );
 
             Ok(Some(CatalogInstance {
                 uid,
@@ -150,6 +154,7 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
                 patient_id,
                 series_number,
                 stack: stack_key,
+                position,
                 path: file_path.clone(),
             }))
         },
