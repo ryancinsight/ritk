@@ -112,7 +112,25 @@
 - [patch] Write a T.81-valid selection value (Ss = 2) for non-hierarchical lossless JPEG; Ss = 0 is reserved for hierarchical frames.
 - [patch] Honour JPEG-LS LSE preset MAXVAL and RESET, and default each zero threshold individually (ISO 14495-1 C.2.4.1.1).
 
+## ritk-python 0.14.0 (unreleased)
+
+### Breaking
+
+- [major] In `ritk.io.anonymize_dicom_dir`, unpack each error as
+  `[input_ordinal, reason]`. The first element changes from a source path to
+  a one-based integer among counted inputs. Skipped sidecars consume no positions.
+
 ## RITK I/O 0.10.0 (unreleased)
+
+### Breaking
+
+- [major] [ADR 0068](docs/adr/0068-number-dicom-directory-exports.md) changes
+  `AnonymizeStats.errors` to `Vec<(usize, String)>` for [#1334](https://github.com/ryancinsight/ritk/issues/1334).
+  Use the counted input position for diagnostics. To associate failures with
+  identifying paths, pass a private callback to `anonymize_dicom_directory_with_source_paths`.
+  Match `VerifyIssue::PatientLeak { tag }` in place of `{ value }`. Match
+  `GeometryMismatch { tag, detail }` or use `..` to ignore fields. Verification
+  errors display the issue class and applicable tag. Protect detailed reports.
 
 ### Added
 

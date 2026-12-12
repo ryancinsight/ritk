@@ -25,7 +25,7 @@ class _AnonymizeStats(TypedDict):
     file_count: int
     success_count: int
     error_count: int
-    errors: list[list[str]]
+    errors: list[list[int | str]]
 
 def anonymize_dicom_dir(
     input_dir: str,

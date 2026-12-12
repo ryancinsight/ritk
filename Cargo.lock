@@ -6940,7 +6940,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-python"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "coeus-core",

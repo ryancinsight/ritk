@@ -12,12 +12,9 @@ const PIXEL_DATA_ELEMENTS: [DicomTag; 3] = [
 ];
 
 pub(super) fn check_geometry(obj: &DicomFile, report: &mut FileVerifyReport) {
-    if PIXEL_DATA_ELEMENTS
-        .iter()
-        .all(|tag| obj.element(*tag).is_err())
-    {
+    let Some(pixel) = PIXEL_DATA_ELEMENTS.iter().find_map(|tag| obj.get(*tag)) else {
         return;
-    }
+    };
     let rows = obj
         .element(DicomTag::new(0x0028, 0x0010))
         .ok()
@@ -37,6 +34,7 @@ pub(super) fn check_geometry(obj: &DicomFile, report: &mut FileVerifyReport) {
         .map_or(Some(1), |e| e.to_num::<u32>().ok());
     let (Some(rows), Some(cols), Some(bits)) = (rows, cols, bits) else {
         report.issues.push(VerifyIssue::GeometryMismatch {
+            tag: pixel.tag(),
             detail: "Rows/Columns/BitsAllocated must all be present".to_owned(),
         });
         return;
@@ -44,6 +42,7 @@ pub(super) fn check_geometry(obj: &DicomFile, report: &mut FileVerifyReport) {
 
     let Some(samples) = samples else {
         report.issues.push(VerifyIssue::GeometryMismatch {
+            tag: ritk_dicom::tags::SAMPLES_PER_PIXEL,
             detail: "SamplesPerPixel is present and is not a number".to_owned(),
         });
         return;
@@ -51,6 +50,7 @@ pub(super) fn check_geometry(obj: &DicomFile, report: &mut FileVerifyReport) {
 
     if rows == 0 || cols == 0 || samples == 0 || bits == 0 {
         report.issues.push(VerifyIssue::GeometryMismatch {
+            tag: pixel.tag(),
             detail: format!(
                 "non-positive geometry rows={rows} cols={cols} samples={samples} bits={bits}"
             ),
@@ -60,12 +60,14 @@ pub(super) fn check_geometry(obj: &DicomFile, report: &mut FileVerifyReport) {
 
     if let Err(error) = ritk_dicom::ScalarEncoding::from_dataset(obj) {
         report.issues.push(VerifyIssue::GeometryMismatch {
+            tag: pixel.tag(),
             detail: error.to_string(),
         });
         return;
     }
     if bits != 1 && !bits.is_multiple_of(8) {
         report.issues.push(VerifyIssue::GeometryMismatch {
+            tag: ritk_dicom::tags::BITS_ALLOCATED,
             detail: format!("invalid DICOM BitsAllocated={bits}"),
         });
         return;
@@ -75,6 +77,7 @@ pub(super) fn check_geometry(obj: &DicomFile, report: &mut FileVerifyReport) {
         .map_or(Ok(1), |e| e.to_num::<u64>());
     let Ok(frames @ 1..) = frames else {
         report.issues.push(VerifyIssue::GeometryMismatch {
+            tag: DicomTag::new(0x0028, 0x0008),
             detail: "NumberOfFrames must be a positive integer".into(),
         });
         return;
@@ -102,6 +105,7 @@ pub(super) fn check_geometry(obj: &DicomFile, report: &mut FileVerifyReport) {
         });
     let Some(expected) = expected else {
         report.issues.push(VerifyIssue::GeometryMismatch {
+            tag: pixel.tag(),
             detail: format!(
                 "frame size exceeds 64 bits \
                  (rows={rows} cols={cols} samples={samples} bits={bits})"
@@ -109,11 +113,7 @@ pub(super) fn check_geometry(obj: &DicomFile, report: &mut FileVerifyReport) {
         });
         return;
     };
-    let pixel_bytes = PIXEL_DATA_ELEMENTS
-        .iter()
-        .find_map(|tag| obj.get(*tag))
-        .and_then(|e| e.to_bytes().ok())
-        .map(|bytes| bytes.len());
+    let pixel_bytes = pixel.to_bytes().ok().map(|bytes| bytes.len());
     if let Some(len) = pixel_bytes
         && u64::try_from(len).is_ok_and(|len| len < expected)
     {
@@ -123,6 +123,7 @@ pub(super) fn check_geometry(obj: &DicomFile, report: &mut FileVerifyReport) {
             format!("{frames}-frame")
         };
         report.issues.push(VerifyIssue::GeometryMismatch {
+            tag: pixel.tag(),
             detail: format!("PixelData length {len} < expected {extent} {expected} (rows={rows} cols={cols} samples={samples} bits={bits})")
         });
     }
