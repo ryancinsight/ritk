@@ -84,6 +84,7 @@
 
 - [patch] [#1478](https://github.com/ryancinsight/ritk/issues/1478) Marker-controlled watershed now assigns both signs of zero the same flood priority. A negative zero in a valley could move the dividing line off the ridge. Positive subnormals retain their distinct priority.
 - [patch] [#1474](https://github.com/ryancinsight/ritk/issues/1474) `ThresholdMaximumConnectedComponentsFilter` starts its threshold search at the midpoint `lo + (hi − lo)/2`, as ITK does. Images whose minimum exceeded half their range, such as MR or PET with a positive floor, returned a threshold below the minimum and an all-foreground mask.
+- [patch] [#1475](https://github.com/ryancinsight/ritk/issues/1475) `merge_label_maps` with `MergeLabelMethod::Keep` relabels each colliding object once, as ITK `main` does. With three or more inputs, objects deferred by an earlier input were re-added for every later input, so labels were skipped and stale copies could overwrite later objects. Released ITK up to v6.0b02 and SimpleITK 2.x still show the old behaviour.
 
 ## RITK Connectome (workspace-only, unreleased)
 
