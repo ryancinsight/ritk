@@ -384,7 +384,11 @@ pub fn dicom_seg_to_label_map(seg: &DicomSegmentation) -> Result<ritk_annotation
         .map_err(|e| anyhow::anyhow!("failed to build LabelMap from DICOM-SEG: {e}"))
 }
 
-pub(super) fn segment_color(label_id: LabelId) -> ritk_annotation::RgbaBytes {
+/// Deterministic overlay color for a stored segment ID without a supplied color.
+///
+/// The same ID keeps its color across file formats and table insertion orders.
+/// The palette can repeat, so the ID alone identifies the segment.
+pub fn segment_color(label_id: LabelId) -> ritk_annotation::RgbaBytes {
     let seed = u32::from(label_id).wrapping_mul(0x9E37_79B9);
     let r = 40 + ((seed & 0x7F) as u8);
     let g = 40 + (((seed >> 8) & 0x7F) as u8);

@@ -210,6 +210,12 @@ At `fc5f2c7c0` the first boundary hid the closest neighbour. In the [earlier con
 
 ## Segmentation patient grids [patch]
 
+At `fc5f2c7c0` the [#1480](https://github.com/ryancinsight/ritk/issues/1480) mask with IDs 2 and 7 loads with only label 1 in its table. The editor now retains supplied entries, adds every missing foreground ID and selects the minimum positive ID. A background-only mask with no foreground entries gets an editable label 1.
+
+For N voxels and K distinct IDs, `present_labels` takes expected O(N + K log K) time to collect and sort the IDs. With T supplied entries, linear table lookups and duplicate checks cost up to O(K(T + K)). A mask with many distinct IDs and no supplied table therefore incurs quadratic work in K. Selecting the active ID takes O(T + K).
+
+The [file tests](crates/ritk-snap/src/app/tests/seg_grid.rs) verify the sparse compressed mask, selection, painting, undo and the exact unsigned 32-bit ID 16,777,217. Before [#1492](https://github.com/ryancinsight/ritk/pull/1492) removed the compatibility renderer, its [overlay test](https://github.com/ryancinsight/ritk/blob/f7ce463a4db346c5a4969c65d5f2df59e912b6c8/crates/ritk-snap/src/app/tests/rt.rs) verified both rectangle positions, sizes and colors on axial slice 0. Installed native controls and pixel readback remain [open](backlog/RITK-SNAP-NATIVE-SEGMENTATION-001.md).
+
 On `783eb71c0`, [#1236](https://github.com/ryancinsight/ritk/issues/1236) loses undo history for an equal-size reflected NIfTI and a displaced SEG. The NIfTI regression extracts the dialog's unchanged file operation to pass an actual path. Both readers now validate the decoded object before replacing the editor. No interpolation or implicit reorientation is performed.
 
 - [NIfTI](https://raw.githubusercontent.com/NIFTI-Imaging/nifti_clib/master/niftilib/nifti1.h) uses the stored reader’s LPS affine, single-volume requirement and exact codes. Require an active transform. The stored reader accepts millimetres or the project’s unspecified-unit convention. Other units fail explicitly.

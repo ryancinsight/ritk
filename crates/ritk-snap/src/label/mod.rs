@@ -59,17 +59,26 @@ impl LabelEditor {
         })
     }
 
-    /// Construct an editor from an existing label map, setting the active label
-    /// to the smallest non-background ID present in the map's table (or the
-    /// default label ID `1` if none exist).
-    pub fn from_label_map(map: LabelMap) -> Self {
+    /// Preserve supplied metadata and append missing foreground IDs in
+    /// ascending order. Start on the smallest nonzero ID in the union of
+    /// the table and voxels. If that set is empty, install the default label.
+    pub fn from_label_map(mut map: LabelMap) -> Self {
+        for id in map.present_labels() {
+            if id != LabelId::BACKGROUND && map.table.get_label(id).is_none() {
+                let color = ritk_io::format::dicom::segment_color(id);
+                map.table
+                    .add_label(id, format!("Label {id}"), color)
+                    .expect("the foreground ID is absent from this table");
+            }
+        }
         let active = map
             .table
             .entries()
             .iter()
             .map(|e| e.id)
-            .next()
-            .unwrap_or(DEFAULT_LABEL_ID);
+            .filter(|&id| id != LabelId::BACKGROUND)
+            .min_by_key(|id| id.0)
+            .unwrap_or_else(|| add_default_label(&mut map.table));
         Self {
             history: UndoRedoStack::new(map),
             active_label_id: active,
@@ -248,10 +257,15 @@ impl LabelEditor {
 /// segmentation with no pre-existing labels.
 pub fn default_label_table() -> LabelTable {
     let mut table = LabelTable::new();
+    add_default_label(&mut table);
+    table
+}
+
+fn add_default_label(table: &mut LabelTable) -> LabelId {
     table
         .add_label(DEFAULT_LABEL_ID, DEFAULT_LABEL_NAME, DEFAULT_LABEL_COLOR)
-        .expect("default label id is unique in a new label table");
-    table
+        .expect("a table without foreground labels cannot contain label 1");
+    DEFAULT_LABEL_ID
 }
 
 fn validate_label_exists(table: &LabelTable, label_id: impl Into<LabelId>) -> Result<(), String> {
