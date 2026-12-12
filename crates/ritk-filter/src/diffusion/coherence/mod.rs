@@ -77,3 +77,6 @@ pub use tensor::EigenDecomp;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "tests_tensor.rs"]
+mod tests_tensor;
