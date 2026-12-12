@@ -23,8 +23,6 @@ mod object_model;
 mod pet_datetime;
 mod reader;
 pub mod repair;
-#[cfg(test)]
-mod rle_fixture;
 mod rt_dose;
 mod rt_plan;
 mod rt_struct;

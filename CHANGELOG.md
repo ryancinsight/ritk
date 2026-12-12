@@ -116,6 +116,10 @@
 
 ## ritk-codecs 0.9.0 (unreleased)
 
+### Breaking
+
+- [minor] `encode_rle_lossless_frame(samples, samples_per_pixel, cols)` replaces `encode_rle_lossless_fragment_u16_grayscale` and the public `packbits_encode`; it is generic over the sample type (#1469).
+
 ### Added
 
 - [minor] `decode_native_pixel_bytes_into` decodes native integer pixels into a caller-owned plane.
@@ -128,6 +132,7 @@
 - [patch] Decode JPEG 2000 packets in which an included code-block contributes zero bytes to a quality layer, as T.800 §B.10.7 allows.
 - [patch] Write a T.81-valid selection value (Ss = 2) for non-hierarchical lossless JPEG; Ss = 0 is reserved for hierarchical frames.
 - [patch] Honour JPEG-LS LSE preset MAXVAL and RESET, and default each zero threshold individually (ISO 14495-1 C.2.4.1.1).
+- [patch] DICOM RLE Lossless encoding PackBits-encodes each row of each segment on its own, so no run crosses a row boundary (PS3.5 G.3.1), and pads each segment once to even length (#1469).
 
 ## ritk-python 0.14.0 (unreleased)
 
