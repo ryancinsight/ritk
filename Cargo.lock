@@ -6433,7 +6433,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-analyze"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -6452,7 +6452,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-annotation"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ritk-spatial",
  "serde",
@@ -6462,7 +6462,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-block-matching"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "apollo-fft",
@@ -6543,7 +6543,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-core"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "coeus-core",
  "coeus-tensor",
@@ -6606,7 +6606,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-diffusion-scheme"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "aequitas",
  "anyhow",
@@ -6619,7 +6619,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-filter"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "apollo-fft",
@@ -6665,7 +6665,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-image"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "coeus-autograd",
@@ -6683,7 +6683,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-image-io"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ritk-codecs",
  "ritk-diffusion-scheme",
@@ -6694,7 +6694,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-interpolation"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "coeus-core",
@@ -6768,7 +6768,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-jpeg"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "coeus-core",
@@ -6783,7 +6783,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-metaimage"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -6799,7 +6799,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-mgh"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -6819,7 +6819,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-mif"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -6834,7 +6834,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-minc"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -6850,7 +6850,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-model"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "coeus-autograd",
  "coeus-core",
@@ -6877,7 +6877,7 @@ version = "0.2.1"
 
 [[package]]
 name = "ritk-nifti"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "coeus-core",
@@ -6894,7 +6894,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-nrrd"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -6913,7 +6913,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-parcellation"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "aequitas",
  "consus-core",
@@ -6928,7 +6928,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-png"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "coeus-core",
@@ -6967,7 +6967,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-registration"
-version = "0.57.0"
+version = "0.58.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -7006,7 +7006,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-segmentation"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -7101,7 +7101,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-statistics"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "coeus-core",
@@ -7126,7 +7126,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-tensor-ops"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "coeus-core",
@@ -7140,7 +7140,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-tiff"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -7171,7 +7171,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-transform"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "coeus-autograd",
  "coeus-core",
