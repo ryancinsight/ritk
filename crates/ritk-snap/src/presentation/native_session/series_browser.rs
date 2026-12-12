@@ -63,6 +63,7 @@ impl SeriesBrowser {
     ///
     /// Split echoes share a Series Instance UID. The file set is what distinguishes
     /// the row whose pixels are already on screen.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn from_tree_keeping(
         tree: &SeriesTree<'_>,
         active: Option<&DicomSeriesInfo>,
