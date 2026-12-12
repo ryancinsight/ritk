@@ -17,12 +17,11 @@ histogram floors and a Metal MIP mapping error. File admission retains the
 width constraints. The same resolved mapping supplies CPU and GPU.
 A subunit default display interval uses the existing exact shader path.
 
-On macOS arm64, `cargo nextest run --locked -p ritk-snap --lib` passed 690
-tests. With `WGPU_BACKEND=metal` and `--features eframe-shell -j 4` it passed
-1,112, including MIP and VR readbacks. Both runs exclude three external-data
-tests. Strict Clippy passed for the feature-enabled library and tests.
-The default build has existing unused-code diagnostics. The wasm32 library
-check passed with an unused helper warning. Installed-host evidence is pending.
+On macOS arm64, `cargo nextest run --locked -p ritk-snap --lib` passed 690 tests. With `WGPU_BACKEND=metal` and `--features eframe-shell -j 4` it passed 1,112, including MIP and VR readbacks. Both runs exclude three external-data tests. Strict Clippy passed for the feature-enabled library and tests. The default build has existing unused-code diagnostics. The wasm32 library check passed with an unused helper warning. Installed-host evidence is pending.
+
+## Spatial validation [patch]
+
+The published ritk-spatial 0.6.0 accepted JSON `[0,-2,1]`. The identical consumer rejected it on `428975df1`. Checked construction, decoding and mutation cover 11 values on each of three axes, including both signed zeros and their adjacent representable values. A separate safe program on main produced `[1,0,∞]` via indexed assignment and mutable vector coercion. [#1170](https://github.com/ryancinsight/ritk/issues/1170) remains open pending [ADR 0070](docs/adr/0070-checked-voxel-spacing.md) approval and migration.
 
 ## Incremental release baseline
 

@@ -159,3 +159,72 @@ fn test_spacing_try_set_validates_and_leaves_value_on_error() {
     }
     assert_eq!(s.to_array(), [1.0, 2.5, 1.0]);
 }
+
+#[test]
+fn checked_spacing_boundaries_preserve_bits_and_axis_identity() {
+    use tracing_subscriber::fmt::format::FmtSpan;
+    let _trace = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_test_writer()
+            .with_span_events(FmtSpan::FULL)
+            .finish(),
+    );
+    let initial = [0.5, 1.25, 3.0];
+    for axis in 0..initial.len() {
+        for value in [
+            f64::NEG_INFINITY,
+            -1.0,
+            0.0_f64.next_down(),
+            -0.0,
+            0.0,
+            0.0_f64.next_up(),
+            f64::MIN_POSITIVE,
+            1.0,
+            f64::MAX,
+            f64::INFINITY,
+            f64::NAN,
+        ] {
+            let (mut spacing, components) =
+                tracing::info_span!("arrange", axis, value).in_scope(|| {
+                    let mut components = initial;
+                    components[axis] = value;
+                    (Spacing3::new(initial), components)
+                });
+            let (constructed, decoded, updated) = tracing::info_span!("act").in_scope(|| {
+                (
+                    Spacing3::try_new(components),
+                    deserialize_spacing(components.to_vec()),
+                    spacing.try_set(axis, value),
+                )
+            });
+            let _assert = tracing::info_span!("assert").entered();
+            if value.is_finite() && value > 0.0 {
+                updated.expect("finite positive replacement");
+                for actual in [
+                    spacing,
+                    constructed.expect("construct"),
+                    decoded.expect("decode"),
+                ] {
+                    assert_eq!(
+                        actual.to_array().map(f64::to_bits),
+                        components.map(f64::to_bits)
+                    );
+                }
+            } else {
+                for error in [
+                    updated.expect_err("invalid update"),
+                    constructed.expect_err("invalid constructor"),
+                ] {
+                    assert_eq!(error.index, axis);
+                    assert_eq!(error.value.to_bits(), value.to_bits());
+                }
+                let error = decoded.expect_err("invalid input");
+                assert!(error.to_string().contains(&format!("component [{axis}]")));
+                assert_eq!(
+                    spacing.to_array().map(f64::to_bits),
+                    initial.map(f64::to_bits)
+                );
+            }
+        }
+    }
+}

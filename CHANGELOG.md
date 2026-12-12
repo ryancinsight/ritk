@@ -231,6 +231,10 @@
 
 ## Unreleased
 
+### Tests and documentation
+
+- [patch] Document safe construction with published ritk-spatial 0.6.0 and test the checked deserialization and replacement paths on main. Mutable access remains available pending [ADR 0070](docs/adr/0070-checked-voxel-spacing.md) (#1170).
+
 ### Breaking
 
 - [major] UID-replacing DICOM profiles encode valid UUIDv8 values under
