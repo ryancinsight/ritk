@@ -1,5 +1,11 @@
 # RITK Gap Audit
 
+## DICOM candidate count [patch]
+
+During [study import](https://github.com/ryancinsight/ritk/issues/1432) review, explicit paths, directory, selected file, DICOMDIR, named Part 10 bytes and C-STORE all admitted two candidates at a limit of one. Count inputs before filtering by series. A reachable, active DICOMDIR IMAGE requires a separate identity check even when its path repeats. Count those records before opening any member.
+
+The first eight `candidate_ceiling` tests failed on the baseline. The six routes now decode the same ordered planes at two and reject at one. An over-limit count takes precedence over a missing indexed member or malformed selected file. Marking the missing reference inactive recovers the other two planes. Review exposed an additional failure when a malformed selection lay outside the admitted set. Explicit and indexed paths now reject nonmembers before parsing. Two more checks cover interleaved series and repeated references to a single plane. Keep the separate AsterSlice import and source preservation checks open.
+
 ## Native DICOM frame destinations [minor]
 
 In [#1444](https://github.com/ryancinsight/ritk/pull/1444), a 512 × 512 plane of four-byte samples requires 1,048,576 bytes before allocator overhead. Moving the native decode into the final plane removes that temporary allocation. Signed five-bit test fields at bit positions 2 through 6 verify extraction, rescale and stored padding across all four supported byte widths.
@@ -194,13 +200,17 @@ three isolated peaks from [0, 10] to [100, 110] selects every voxel. Three
 disjoint single-label inputs return [1, 3, 4]. Both modules promise parity,
 so corrections need a separate compatibility decision.
 
+## SLIC convergence [patch]
+
+At `fc5f2c7c0` the first boundary hid the closest neighbour. In the [earlier connectivity patch](https://github.com/ryancinsight/ritk/pull/1489/commits/b7a916f99b730f700e04b9f49bd959b83be83a23) ten passes still left two 1,024-voxel regions below a 1,025-voxel minimum. Each pass now at least doubles the smallest unresolved region. A single region retains its membership and takes consecutive label zero, including when its input label is seven. The [public regressions](crates/ritk-segmentation/tests/slic_connectivity.rs) cover both sides of this boundary and repeat application. One candidate per component replaces sorting directed boundary pairs. A locked nextest run of ritk-segmentation on macOS arm64 passed all 499 tests without skips. The merge choices agree with that earlier patch on 10,000 deterministic fixtures of at most 240 voxels.
+
 ## Segmentation patient grids [patch]
 
 At `fc5f2c7c0` the [#1480](https://github.com/ryancinsight/ritk/issues/1480) mask with IDs 2 and 7 loads with only label 1 in its table. The editor now retains supplied entries, adds every missing foreground ID and selects the minimum positive ID. A background-only mask with no foreground entries gets an editable label 1.
 
 For N voxels and K distinct IDs, `present_labels` takes expected O(N + K log K) time to collect and sort the IDs. With T supplied entries, linear table lookups and duplicate checks cost up to O(K(T + K)). A mask with many distinct IDs and no supplied table therefore incurs quadratic work in K. Selecting the active ID takes O(T + K).
 
-The [file tests](crates/ritk-snap/src/app/tests/seg_grid.rs) verify the sparse compressed mask, selection, painting, undo and the exact unsigned 32-bit ID 16,777,217. The [compatibility overlay test](crates/ritk-snap/src/app/tests/rt.rs) checks both rectangle positions, sizes and colors on axial slice 0. Installed native controls and pixel readback remain [open](backlog/RITK-SNAP-NATIVE-SEGMENTATION-001.md).
+The [file tests](crates/ritk-snap/src/app/tests/seg_grid.rs) verify the sparse compressed mask, selection, painting, undo and the exact unsigned 32-bit ID 16,777,217. Before [#1492](https://github.com/ryancinsight/ritk/pull/1492) removed the compatibility renderer, its [overlay test](https://github.com/ryancinsight/ritk/blob/f7ce463a4db346c5a4969c65d5f2df59e912b6c8/crates/ritk-snap/src/app/tests/rt.rs) verified both rectangle positions, sizes and colors on axial slice 0. Installed native controls and pixel readback remain [open](backlog/RITK-SNAP-NATIVE-SEGMENTATION-001.md).
 
 On `783eb71c0`, [#1236](https://github.com/ryancinsight/ritk/issues/1236) loses undo history for an equal-size reflected NIfTI and a displaced SEG. The NIfTI regression extracts the dialog's unchanged file operation to pass an actual path. Both readers now validate the decoded object before replacing the editor. No interpolation or implicit reorientation is performed.
 

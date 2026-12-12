@@ -31,7 +31,7 @@ use ritk_image::tensor::{Backend, Tensor};
 use ritk_image::Image;
 use ritk_tensor_ops::extract_vec_infallible;
 
-mod union_find;
+pub(crate) mod union_find;
 use union_find::UnionFind;
 
 pub mod relabel;

@@ -93,7 +93,7 @@ fn same_shape_mirrored_nifti_preserves_edits() -> anyhow::Result<()> {
     Ok(())
 }
 
-pub(super) fn load_sparse_nifti() -> anyhow::Result<(SnapApp, Vec<u32>)> {
+fn load_sparse_nifti() -> anyhow::Result<(SnapApp, Vec<u32>)> {
     let root = tempfile::tempdir()?;
     let path = root.path().join("sparse.nii.gz");
     let mut app = tracing::info_span!("arrange").in_scope(prepared);
