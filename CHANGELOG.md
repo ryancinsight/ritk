@@ -25,6 +25,17 @@ One cohort publishes every library crate that has unreleased changes. `ritk-spat
   Replace indexed assignment with `spacing.try_set(axis, next)?`. For batch changes, edit a `to_array()` copy and assign `Spacing::try_new(copy)?` on success.
   Shared indexing remains. Deserialization rejects non-positive or non-finite steps.
 - [major] Downsampling, bin averaging and pyramids check the scaled step. Fallible paths report the offending axis. Infallible paths panic on overflow before returning an invalid image.
+- [major] `rotation_from_linear` returns the correct rotation when two singular values coincide (e.g. `diag(2, 2, 1)` gave a rank-one matrix), and checks `‖RᵀR − I‖` and `det R` before returning; a failed check is the new `RotationExtractionError::NotARotation` instead of `Ok`; the enum is not `#[non_exhaustive]`, so exhaustive matches need the new arm ([#1464](https://github.com/ryancinsight/ritk/issues/1464)).
+
+### Added
+
+- [minor] Add `symmetric_eigen::symmetric_eigen_3x3`, a closed-form symmetric 3×3 eigensolver, generic over the float type, that stays orthonormal on repeated eigenvalues; coherence-enhancing diffusion in ritk-filter now uses it ([#1465](https://github.com/ryancinsight/ritk/issues/1465)).
+
+## ritk-filter 0.6.2 (unreleased)
+
+### Changed
+
+- [minor] Coherence-enhancing diffusion builds its tensor from an orthonormal eigenbasis on repeated eigenvalues, and every direction's diffusivity now uses λ₃ − λₖ (α₂ used λ₂ − λ₁, which depended on the basis chosen inside a repeated eigenvalue). 3-D outputs change for every image: tubes no longer diffuse across the vessel, and sheets diffuse equally in both in-plane directions ([#1465](https://github.com/ryancinsight/ritk/issues/1465)).
 
 ## ritk-vtk 0.6.0 (unreleased)
 
@@ -94,6 +105,7 @@ One cohort publishes every library crate that has unreleased changes. `ritk-spat
 - [patch] [#1176](https://github.com/ryancinsight/ritk/issues/1176) K-means counts cluster members as integers and sums their intensities in `f64`. An `f32` count stopped at 2²⁴, so a cluster larger than that (e.g. the background of a 512×512×128 volume) got a centroid pulled toward its first voxel.
 - [patch] [#1194](https://github.com/ryancinsight/ritk/issues/1194) SLIC evaluates all neighbours of a small fragment, preferring an eligible large neighbour with the closest mean intensity. A single face scan per pass selects targets. Passes continue until the size target holds or the entire image is one component, including cases that need more than ten passes.
 - [patch] [#1478](https://github.com/ryancinsight/ritk/issues/1478) Marker-controlled watershed now assigns both signs of zero the same flood priority. A negative zero in a valley could move the dividing line off the ridge. Positive subnormals retain their distinct priority.
+- [patch] [#1479](https://github.com/ryancinsight/ritk/issues/1479) Document the binary STAPLE probability clamp of 1e-6 and the differences from SimpleITK in Rust and Python. The estimator is unchanged.
 
 ## RITK Connectome (workspace-only, unreleased)
 
