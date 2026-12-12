@@ -47,7 +47,7 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
 ) -> Result<Vec<DicomSeriesInfo>> {
     let path = path.as_ref();
     let parser_budget = budget.parser();
-    let entries = discover_files_with_budget(path, &parser_budget)?;
+    let entries = discover_files_with_budget(path, budget)?;
 
     if entries.is_empty() {
         return Ok(Vec::new());
