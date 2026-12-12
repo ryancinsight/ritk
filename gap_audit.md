@@ -64,6 +64,23 @@ failures. Both tests now require a DICOM reason with neither identifier.
 Signature validity, ordinary import and installed third-party viewers
 require independent qualification.
 
+## Histogram intensity scale [patch]
+
+On [#1484](https://github.com/ryancinsight/ritk/issues/1484) the midpoint of
+[0, 1e−9] appeared at pixel 16 instead of 144 on a 256-pixel canvas. The
+compatibility widget rounded 2.4 to 2. The native viewer rounded 0.003 to 0.
+Both now use round-trip labels. The maps require finite positive spans and
+preserve the two endpoints. Positive unit conversions cancel from the
+normalized coordinate whenever the scaled differences remain representable.
+
+For a range of four minimum subnormal steps, dividing by 256 first rounded
+the width to zero. The midpoint entered bin 255 and the reported centre of
+bin 128 was zero. Normalize before dividing the range into bins when the
+width is below the normal range. The midpoint now enters bin 128, whose
+exact centre of 2.0078125 steps rounds to two. Normal bin arithmetic stays
+unchanged. Tests cover the old epsilon boundary and both adjacent values,
+the rendered band and centre, and both viewers’ endpoint labels.
+
 ## Cine playback after a pause [patch]
 
 On `8bc871725`, replaying a timestamp after a ten-second stall at 60 fps
