@@ -33,6 +33,33 @@ fn cine_tick_keeps_timing_and_state_transition_host_neutral() {
 }
 
 #[test]
+fn cine_pause_resumes_on_the_next_frame_without_replaying_the_backlog() {
+    let _trace = crate::tests::trace();
+    let shape = [7, 4, 5];
+    let mut app = tracing::info_span!("arrange").in_scope(|| {
+        let mut app = SnapApp::default();
+        app.loaded = Some(test_volume(shape));
+        app.linked_cursor = Some(LinkedCursor::from_slices(shape, 0, 0, 0));
+        app.cine.set_fps(60.0);
+        app.cine.set_enabled(true, 0.0);
+        app
+    });
+    // 600 elapsed frames yield one capped jump. The seven-slice loop makes
+    // another 64-step burst distinguishable from normal playback.
+    for (now, expected, index) in [
+        (10.0, CineTick::Advanced(64), 1),
+        (10.0, CineTick::Waiting, 1),
+        (10.0 + 1.0 / 60.0, CineTick::Advanced(1), 2),
+    ] {
+        let tick = tracing::info_span!("act", now).in_scope(|| app.tick_cine_at(now));
+        let _check = tracing::info_span!("assert", now).entered();
+        assert_eq!(tick, expected);
+        assert_eq!(app.viewer_state.slice_index, index);
+        assert_eq!(app.linked_cursor.expect("cursor").voxel(), [index, 0, 0]);
+    }
+}
+
+#[test]
 fn cine_tick_stops_when_the_study_closes() {
     let mut app = SnapApp::default();
     app.cine.set_enabled(true, 0.0);
