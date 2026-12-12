@@ -56,6 +56,18 @@ use ritk_tensor_ops::extract_vec;
 use std::collections::VecDeque;
 pub use toboggan::TobogganFilter;
 
+/// Equal finite reliefs must occupy one flood level. IEEE 754 has two
+/// encodings for zero. Preserve all other levels, including negative relief
+/// in the Meyer transform and positive subnormals in both transforms.
+#[inline]
+fn canonical_level(value: f32) -> f32 {
+    if value == 0.0 {
+        0.0
+    } else {
+        value
+    }
+}
+
 // ── Public API ─────────────────────────────────────────────────────────────────
 
 /// Watershed segmentation via Meyer's flooding algorithm.
@@ -181,7 +193,6 @@ fn watershed_flooding(vals: &[f32], dims: [usize; 3]) -> Vec<f32> {
 
     // ── 1. Sort voxels by canonical relief level and linear index ──────────────
     let mut indices: Vec<usize> = (0..n).collect();
-    let canonical_level = |value: f32| if value == 0.0 { 0.0 } else { value };
     indices.sort_by(|&a, &b| {
         canonical_level(vals[a])
             .total_cmp(&canonical_level(vals[b]))
