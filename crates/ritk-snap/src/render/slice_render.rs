@@ -38,7 +38,7 @@ use iris::color::{ColorMap, Normalized};
 /// sRGB gamma byte to linear intensity (the transfer used by the display
 /// pipeline's premultiplication).
 #[cfg(any(windows, test))]
-fn linear_f32_from_gamma_u8(s: u8) -> f32 {
+fn decode_srgb_channel(s: u8) -> f32 {
     if s <= 10 {
         s as f32 / 3294.6
     } else {
@@ -48,7 +48,7 @@ fn linear_f32_from_gamma_u8(s: u8) -> f32 {
 
 /// Linear intensity to sRGB gamma byte, clamped to the byte range.
 #[cfg(any(windows, test))]
-fn gamma_u8_from_linear_f32(l: f32) -> u8 {
+fn encode_srgb_channel(l: f32) -> u8 {
     if l <= 0.0 {
         0
     } else if l <= 0.0031308 {
@@ -70,9 +70,9 @@ fn premultiply_pixel(r: u8, g: u8, b: u8, a: u8) -> [u8; 4] {
     } else {
         let a_lin = a as f32 / 255.0;
         [
-            gamma_u8_from_linear_f32(linear_f32_from_gamma_u8(r) * a_lin),
-            gamma_u8_from_linear_f32(linear_f32_from_gamma_u8(g) * a_lin),
-            gamma_u8_from_linear_f32(linear_f32_from_gamma_u8(b) * a_lin),
+            encode_srgb_channel(decode_srgb_channel(r) * a_lin),
+            encode_srgb_channel(decode_srgb_channel(g) * a_lin),
+            encode_srgb_channel(decode_srgb_channel(b) * a_lin),
             a,
         ]
     }
