@@ -23,6 +23,17 @@ dataset value, including the nested reference, rotated orientation and
 omitting the instance UID failed for each encoding. Study transaction
 coverage and installed viewer checks remain separate.
 
+## Cine playback after a pause [patch]
+
+On `8bc871725`, replaying a timestamp after a ten-second stall at 60 fps
+advanced another 64 slices ([#1483](https://github.com/ryancinsight/ritk/issues/1483)).
+Consume at most 64 steps and reset the clock only when another complete
+frame is outstanding. At 16 fps the 64.5-frame case retains its half frame
+and the 65.5-frame case starts a fresh period. Both cases check the
+representable instants on either side of the next deadline. At 60 fps the
+seven-slice study advances from 0 to 1, holds at 1 and advances to 2 with
+the linked cursor. Host timestamps drive these tests without sleeping.
+
 ## Classic RGB display range [patch]
 
 On `f1abb0742` the second instance still decoded as 12-bit when its `BitsStored` disappeared after inspection. The Part 10 file and cached-byte decoders now require the scalar precision from each instance. [#1390](https://github.com/ryancinsight/ritk/pull/1390) retains the series depth check and the exact stored codes. This check does not qualify the separate PNG reader.
