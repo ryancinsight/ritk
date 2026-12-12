@@ -12,7 +12,7 @@
 //!
 //! ```text
 //! lo = min I,  hi = min(max I, upper_boundary)
-//! mid = (hi − lo) / 2
+//! mid = lo + (hi − lo) / 2
 //! while hi − lo > 2:
 //!   midL = lo + (mid − lo)/2,  midR = hi − (hi − mid)/2
 //!   if count(midR) > count(midL):  lo = mid; mid = midR
@@ -26,6 +26,18 @@
 //! [`connected_components`](crate::labeling::connected_components) is bit-exact
 //! to `sitk.ConnectedComponent`, the chosen threshold — and thus the binary
 //! output — is bit-exact to `sitk.ThresholdMaximumConnectedComponents`.
+//!
+//! Integer division truncates toward zero in both C++ and Rust. The initial
+//! `mid` is the bracket midpoint `lo + (hi − lo)/2`, as in ITK's
+//! `GenerateData` (`midpoint = lowerBound + (upperBound - lowerBound) / 2`,
+//! `itkThresholdMaximumConnectedComponentsImageFilter.hxx`), not the
+//! half-range `(hi − lo)/2`, which lies below `lo` whenever `lo > (hi − lo)/2`
+//! (#1474).
+//!
+//! Intensities are rounded to integers and the search stops once
+//! `hi − lo ≤ 2`, so an image whose rounded range spans at most 2 (for
+//! example a normalised `[0, 1]` float image) is thresholded at the initial
+//! midpoint without searching. Rescale such images to an integer range first.
 
 use std::collections::HashMap;
 
@@ -153,7 +165,8 @@ fn threshold_max_cc_values(
 
     let mut lo = img_min;
     let mut hi = mask_upper;
-    let mut mid = (hi - lo) / 2;
+    // ITK: `midpoint = lowerBound + (upperBound - lowerBound) / 2` (#1474).
+    let mut mid = lo + (hi - lo) / 2;
     while hi - lo > 2 {
         let midl = lo + (mid - lo) / 2;
         let midr = hi - (hi - mid) / 2;

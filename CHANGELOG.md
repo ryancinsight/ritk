@@ -83,6 +83,7 @@
 ### Fixed
 
 - [patch] [#1478](https://github.com/ryancinsight/ritk/issues/1478) Marker-controlled watershed now assigns both signs of zero the same flood priority. A negative zero in a valley could move the dividing line off the ridge. Positive subnormals retain their distinct priority.
+- [patch] [#1474](https://github.com/ryancinsight/ritk/issues/1474) `ThresholdMaximumConnectedComponentsFilter` starts its threshold search at the midpoint `lo + (hi − lo)/2`, as ITK does. Images whose minimum exceeded half their range, such as MR or PET with a positive floor, returned a threshold below the minimum and an all-foreground mask.
 
 ## RITK Connectome (workspace-only, unreleased)
 
