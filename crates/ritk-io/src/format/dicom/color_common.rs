@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 
 use ritk_dicom::dataset::Dataset;
-use ritk_dicom::dataset::DicomTag;
+use ritk_dicom::dataset::{DicomTag, VR};
 
 /// Integer objects declare the stored bits; OF/OD objects encode precision in the VR.
 pub(super) fn sample_precision(obj: &Dataset) -> Result<u16> {
@@ -36,6 +36,31 @@ pub(super) enum RgbSampleOrder {
     /// C.7.6.3.1.3): every R sample of the frame, then every G, then every B.
     ColorByPlane,
 }
+
+/// PlanarConfiguration (0028,0006) as declared: `None` when absent.
+///
+/// A present element must hold exactly one US value. An empty, multivalued
+/// or non-US element is an error, never the absent default, because guessing
+/// the layout of present but unreadable metadata can silently scramble the
+/// color planes.
+pub(super) fn planar_configuration(obj: &Dataset) -> Result<Option<u16>> {
+    let Some(attribute) = obj.get(PLANAR_CONFIGURATION) else {
+        return Ok(None);
+    };
+    let vr = attribute.vr();
+    let cardinality = attribute.value().cardinality();
+    if vr != VR::US || cardinality != 1 {
+        anyhow::bail!(
+            "DICOM PlanarConfiguration (0028,0006) must hold one US value; found VR {vr} with {cardinality} values"
+        );
+    }
+    attribute
+        .to_num::<u16>()
+        .map(Some)
+        .context("DICOM PlanarConfiguration (0028,0006) is not an unsigned scalar")
+}
+
+const PLANAR_CONFIGURATION: DicomTag = DicomTag::new(0x0028, 0x0006);
 
 /// Resolve the decoded sample order for a declared PlanarConfiguration.
 ///
@@ -241,6 +266,36 @@ mod tests {
         let error = interleave_rgb_frame(RgbSampleOrder::ColorByPlane, &mut short, 6, &mut scratch)
             .expect_err("short frame must be rejected");
         assert!(error.to_string().contains("holds 17 samples; expected 18"));
+    }
+
+    /// A present PlanarConfiguration is one US value; only absence means 0.
+    #[test]
+    fn planar_configuration_requires_one_us_value() {
+        let mut object = Dataset::new();
+        assert_eq!(planar_configuration(&object).ok(), Some(None));
+        for value in [0_u16, 1] {
+            object.put(DataElement::new(
+                PLANAR_CONFIGURATION,
+                VR::US,
+                PrimitiveValue::from(value),
+            ));
+            assert_eq!(planar_configuration(&object).ok(), Some(Some(value)));
+        }
+        let malformed = [
+            (VR::US, PrimitiveValue::Empty, "VR US with 0 values"),
+            (
+                VR::US,
+                PrimitiveValue::U16([0_u16, 1][..].into()),
+                "VR US with 2 values",
+            ),
+            (VR::LO, PrimitiveValue::from("1"), "VR LO with 1 values"),
+            (VR::SS, PrimitiveValue::from(1_i16), "VR SS with 1 values"),
+        ];
+        for (vr, value, found) in malformed {
+            object.put(DataElement::new(PLANAR_CONFIGURATION, vr, value));
+            let error = planar_configuration(&object).expect_err("malformed value rejected");
+            assert!(error.to_string().contains(found), "{error}");
+        }
     }
 
     /// #1310: only 0 and 1 are valid; 1 means color-by-plane for native data.

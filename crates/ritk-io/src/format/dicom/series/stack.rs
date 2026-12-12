@@ -1,13 +1,14 @@
 //! Split one Series Instance UID into echo, phase, acquisition, and diffusion stacks.
 //!
-//! The key is (EchoNumbers, TemporalPositionIdentifier, AcquisitionNumber,
-//! Diffusion b-value, Diffusion Gradient Orientation). A label is emitted only
-//! for components that vary. Instances that share the whole key stay together,
-//! so a duplicated plane still fails the single-stack spacing check.
+//! Echo, phase, and diffusion always separate stacks. AcquisitionNumber
+//! separates them only when two instances with different numbers share a
+//! patient position. Distinct positions stay one volume. A label is emitted
+//! only for components that vary.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use aequitas::systems::si::{quantities::Length, units::Millimeter};
 use anyhow::{bail, Context, Result};
 use arrayvec::ArrayString;
 use ritk_dicom::DicomTag;
@@ -20,7 +21,10 @@ pub(super) const TEMPORAL_POSITION_IDENTIFIER: DicomTag = DicomTag::new(0x0020, 
 pub(super) const ACQUISITION_NUMBER: DicomTag = DicomTag::new(0x0020, 0x0012);
 pub(super) const DIFFUSION_B_VALUE: DicomTag = DicomTag::new(0x0018, 0x9087);
 pub(super) const DIFFUSION_GRADIENT_ORIENTATION: DicomTag = DicomTag::new(0x0018, 0x9089);
+pub(super) const IMAGE_POSITION_PATIENT: DicomTag = DicomTag::new(0x0020, 0x0032);
 const DIFFUSION_MICRO: f64 = 1_000_000.0;
+/// Two patient positions closer than this are the same plane.
+const COINCIDENT_POSITION_MM: f64 = 0.01;
 
 pub(super) struct CatalogInstance {
     pub(super) uid: ArrayString<64>,
@@ -29,6 +33,8 @@ pub(super) struct CatalogInstance {
     pub(super) patient_id: String,
     pub(super) series_number: Option<i32>,
     pub(super) stack: AcquisitionStackKey,
+    /// Image Position (Patient), when the three decimal components parse.
+    pub(super) position: Option<[Length; 3]>,
     pub(super) path: PathBuf,
 }
 
@@ -52,7 +58,28 @@ pub(super) fn parse_series_number(text: Option<&str>) -> Result<Option<i32>> {
     single_integer(text, "SeriesNumber")
 }
 
-pub(super) fn partition_catalog_instances(instances: Vec<CatalogInstance>) -> Vec<DicomSeriesInfo> {
+pub(super) fn parse_patient_position(text: Option<&str>) -> Option<[Length; 3]> {
+    let text = text.map(str::trim).filter(|text| !text.is_empty())?;
+    let mut parts = text.split('\\');
+    let coordinates = [parts.next()?, parts.next()?, parts.next()?];
+    if parts.next().is_some() {
+        return None;
+    }
+    let mut lengths = [Length::from_unit::<Millimeter>(0.0); 3];
+    for (index, component) in coordinates.into_iter().enumerate() {
+        let millimetres = component.trim().parse::<f64>().ok()?;
+        if !millimetres.is_finite() {
+            return None;
+        }
+        lengths[index] = Length::from_unit::<Millimeter>(millimetres);
+    }
+    Some(lengths)
+}
+
+pub(super) fn partition_catalog_instances(
+    mut instances: Vec<CatalogInstance>,
+) -> Vec<DicomSeriesInfo> {
+    relax_acquisition_without_coincident_positions(&mut instances);
     let mut groups: Vec<Group> = Vec::new();
     for instance in instances {
         if let Some(group) = groups
@@ -301,8 +328,15 @@ fn integer_list(text: Option<&str>, name: &str) -> Result<Vec<i32>> {
     let mut values = Vec::new();
     for component in text.split('\\') {
         let component = component.trim();
-        if !component.is_empty() {
-            values.push(parse_is(component, name)?);
+        if component.is_empty() {
+            continue;
+        }
+        match component.parse::<i32>() {
+            Ok(value) => values.push(value),
+            Err(error) => {
+                tracing::warn!(%error, tag = name, "optional DICOM grouping tag is not an integer; treating it as absent");
+                return Ok(Vec::new());
+            }
         }
     }
     Ok(values)
@@ -313,14 +347,71 @@ fn single_integer(text: Option<&str>, name: &str) -> Result<Option<i32>> {
         return Ok(None);
     };
     if text.contains('\\') {
-        bail!("DICOM {name} must contain one integer");
+        tracing::warn!(
+            tag = name,
+            "optional DICOM grouping tag has several values; treating it as absent"
+        );
+        return Ok(None);
     }
-    Ok(Some(parse_is(text, name)?))
+    match text.parse::<i32>() {
+        Ok(value) => Ok(Some(value)),
+        Err(error) => {
+            tracing::warn!(%error, tag = name, "optional DICOM grouping tag is not an integer; treating it as absent");
+            Ok(None)
+        }
+    }
 }
 
-fn parse_is(text: &str, name: &str) -> Result<i32> {
-    text.parse::<i32>()
-        .with_context(|| format!("invalid DICOM {name}"))
+fn relax_acquisition_without_coincident_positions(instances: &mut [CatalogInstance]) {
+    let mut buckets: HashMap<(ArrayString<64>, AcquisitionStackKey), Vec<usize>> = HashMap::new();
+    for (index, instance) in instances.iter().enumerate() {
+        let mut identity = instance.stack.clone();
+        identity.acquisition_number = None;
+        buckets
+            .entry((instance.uid, identity))
+            .or_default()
+            .push(index);
+    }
+    for indices in buckets.values() {
+        if acquisitions_share_a_position(instances, indices) {
+            continue;
+        }
+        for index in indices {
+            instances[*index].stack.acquisition_number = None;
+        }
+    }
+}
+
+fn acquisitions_share_a_position(instances: &[CatalogInstance], indices: &[usize]) -> bool {
+    for (offset, left_index) in indices.iter().enumerate() {
+        for right_index in indices.iter().skip(offset + 1) {
+            let left = &instances[*left_index];
+            let right = &instances[*right_index];
+            if left.stack.acquisition_number == right.stack.acquisition_number {
+                continue;
+            }
+            let (Some(left_position), Some(right_position)) = (left.position, right.position)
+            else {
+                continue;
+            };
+            if positions_coincide(left_position, right_position) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn positions_coincide(left: [Length; 3], right: [Length; 3]) -> bool {
+    let distance = left
+        .into_iter()
+        .zip(right)
+        .map(|(left, right)| {
+            let delta = left.in_unit::<Millimeter>() - right.in_unit::<Millimeter>();
+            delta * delta
+        })
+        .sum::<f64>();
+    distance <= COINCIDENT_POSITION_MM * COINCIDENT_POSITION_MM
 }
 
 struct Group {
@@ -373,7 +464,7 @@ mod tests {
     }
 
     #[test]
-    fn integer_components_reject_malformed_text_and_keep_absence_distinct() {
+    fn malformed_optional_integers_are_absent_and_zero_stays_distinct() {
         let parsed =
             acquisition_stack_key(Some("1\\2"), Some(" 3 "), None, None, None).expect("stack key");
         assert_eq!(parsed, key(&[1, 2], Some(3), None));
@@ -381,8 +472,14 @@ mod tests {
             acquisition_stack_key(Some("  "), None, Some(""), None, None).expect("absent"),
             key(&[], None, None)
         );
-        assert!(acquisition_stack_key(Some("x"), None, None, None, None).is_err());
-        assert!(acquisition_stack_key(None, Some("1\\2"), None, None, None).is_err());
+        assert_eq!(
+            acquisition_stack_key(Some("x"), None, None, None, None).expect("malformed echo"),
+            key(&[], None, None)
+        );
+        assert_eq!(
+            acquisition_stack_key(None, Some("1\\2"), None, None, None).expect("malformed phase"),
+            key(&[], None, None)
+        );
         let b0 = acquisition_stack_key(None, None, None, Some(b"0"), None).expect("b 0");
         let absent = acquisition_stack_key(None, None, None, None, None).expect("no b");
         assert_ne!(b0.diffusion_b_value, absent.diffusion_b_value);

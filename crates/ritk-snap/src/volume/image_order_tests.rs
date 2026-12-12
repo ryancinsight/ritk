@@ -138,6 +138,66 @@ fn instance_order_maps_browse_indices_and_leaves_geometry() {
 }
 
 #[test]
+fn legacy_clock_browsing_preserves_acquired_planes_and_original_metadata() {
+    use ritk_io::{DicomObjectNode, DicomTag};
+
+    let mut volume = canonical_stack();
+    let metadata = volume.metadata.as_mut().expect("source metadata");
+    for (slice, (content, acquisition)) in metadata.slices.iter_mut().zip([
+        ("invalid", Some("120001")),
+        ("12:00:00.000001", Some("010000")),
+        ("00:00", None),
+    ]) {
+        slice.preservation.object.insert(DicomObjectNode::text(
+            DicomTag::new(0x0008, 0x0033),
+            "TM",
+            content,
+        ));
+        if let Some(acquisition) = acquisition {
+            slice.preservation.object.insert(DicomObjectNode::text(
+                DicomTag::new(0x0008, 0x0032),
+                "TM",
+                acquisition,
+            ));
+        }
+    }
+
+    let original = volume.data.clone();
+    let geometry = (volume.origin, volume.spacing, volume.direction);
+    let padding = volume.padding.clone();
+    let coronal = coronal_frame(&volume);
+    let map = image_browse_order(&volume, ImageSortMode::AcquisitionTime).expect("source stack");
+    assert_eq!(map, [2, 1, 0]);
+    for (browse, (intensity, z, window)) in [
+        (30.0, 2.0, Some(300.0)),
+        (20.0, 1.0, Some(200.0)),
+        (10.0, 0.0, Some(100.0)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let visit = visit_browse_plane(&volume, &map, browse).expect("visit");
+        assert_eq!(
+            (visit.intensity, visit.patient_mm[2], visit.window_center),
+            (intensity, z, window)
+        );
+    }
+    assert!(Arc::ptr_eq(&original, &volume.data));
+    assert_eq!((volume.origin, volume.spacing, volume.direction), geometry);
+    assert_eq!(volume.padding, padding);
+    assert_eq!(coronal_frame(&volume), coronal);
+    let slice = &volume.metadata.as_ref().expect("source metadata").slices[1];
+    assert_eq!(
+        slice
+            .preservation
+            .object
+            .get(DicomTag::new(0x0008, 0x0033))
+            .and_then(|node| node.value.as_text()),
+        Some("12:00:00.000001")
+    );
+}
+
+#[test]
 fn a_rejected_panel_does_not_sort_earlier_panels() {
     let primary = canonical_stack();
     let first = canonical_stack();
@@ -162,4 +222,73 @@ fn a_rejected_panel_does_not_sort_earlier_panels() {
     assert_eq!(axial_frame(&rejected, &maps[2]), frames[2]);
     assert_eq!(primary.data.as_slice(), &[10.0, 20.0, 30.0]);
     assert_eq!(first.data.as_slice(), &[10.0, 20.0, 30.0]);
+}
+
+/// Headless regression at the app's real volume-install seam. The Windows and
+/// browser sessions both install a successfully prepared primary here.
+#[test]
+fn replacing_sorted_series_does_not_reuse_the_previous_physical_order() {
+    let _trace = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_test_writer()
+            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
+            .finish(),
+    );
+    let (mut app, next) = tracing::info_span!("arrange").in_scope(|| {
+        let old = canonical_stack();
+        let mut app = crate::app::SnapApp::default();
+        app.load_volume(old, "First study".to_owned());
+        app.image_browse = image_browse_order(
+            app.loaded.as_ref().expect("old volume"),
+            ImageSortMode::InstanceNumber,
+        )
+        .expect("sort first study");
+
+        let mut next = canonical_stack();
+        next.shape[0] = 2;
+        next.data = Arc::new(vec![40.0, 60.0]);
+        next.padding = ritk_io::StoredPaddingMask::new(2);
+        next.origin[2] = 10.0;
+        next.metadata
+            .as_mut()
+            .expect("second study metadata")
+            .slices = vec![
+            positioned_slice(1, 10.0, 40.0),
+            positioned_slice(2, 11.0, 60.0),
+        ];
+        (app, next)
+    });
+    let original_order = app.image_browse.clone();
+    let (center, first, restored_center) = tracing::info_span!("act").in_scope(|| {
+        app.load_volume(next, "Second study".to_owned());
+        let visit = |app: &crate::app::SnapApp| {
+            let (index, _) = app.axis_slice_info(0);
+            visit_browse_plane(
+                app.loaded.as_ref().expect("replacement volume"),
+                &app.image_browse,
+                index,
+            )
+        };
+        let center = visit(&app);
+        app.set_slice_for_axis(0, 0);
+        let first = visit(&app);
+        let restored_center = app
+            .reset_file_window()
+            .then(|| app.viewer_state.window.expect("file window").center);
+        (center, first, restored_center)
+    });
+    tracing::info_span!("assert").in_scope(|| {
+        assert_eq!(original_order, [2, 0, 1]);
+        let center = center.expect("new volume center plane is renderable");
+        assert_eq!(
+            (center.intensity, center.patient_mm[2], center.window_center),
+            (60.0, 11.0, Some(60.0))
+        );
+        let first = first.expect("new volume first plane is renderable");
+        assert_eq!(
+            (first.intensity, first.patient_mm[2], first.window_center),
+            (40.0, 10.0, Some(40.0))
+        );
+        assert_eq!(restored_center, Some(40.0));
+    });
 }

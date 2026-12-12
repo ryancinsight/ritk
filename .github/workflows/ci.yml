@@ -396,7 +396,7 @@ jobs:
           XDG_RUNTIME_DIR: /tmp
         run: |
           sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers
-          cargo nextest run --locked -p ritk-snap --features eframe-shell --lib -E 'test(gpu_mip_matches_cpu_mip_grayscale) | test(gpu_mesh_front_facing_triangle_produces_lit_pixels)'
+          cargo nextest run --locked -p ritk-snap --features eframe-shell --lib -E 'test(gpu_mip_matches_cpu_mip_grayscale) | test(gpu_mesh_front_facing_triangle_produces_lit_pixels) | test(mixed_polygon_and_strip_preserve_triangle_indices)'
 
       - name: Set up Python for viewer captures
         if: matrix.run
@@ -467,6 +467,16 @@ jobs:
           --release
           --manifest-path crates/ritk-python/Cargo.toml
           --out /tmp/ritk-wheel
+
+      - name: Build DICOM repair executable before timed Python tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked --release -p ritk-io --example repair_dicom_study
+          target="$(cargo metadata --locked --no-deps --format-version 1 | python -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')"
+          exe="$target/release/examples/repair_dicom_study"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then exe="$exe.exe"; fi
+          printf 'RITK_REPAIR_STUDY_BIN=%s\n' "$exe" >> "$GITHUB_ENV"
 
       - name: Smoke test wheel
         run: |
