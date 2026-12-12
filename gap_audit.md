@@ -16,8 +16,11 @@ and check its SHA-256 before extraction, then require both executable slices.
 Local download, verification and project generation took 1.41 seconds.
 Test bundles compiled for arm64 and x86_64. [Xcode 16.4 on Intel](https://github.com/ryancinsight/ritk/actions/runs/48937725720/job/150516258178)
 requires the input before `-verify_arch`. With that order both slices
-pass and an ARM-only executable fails the Intel check. Hosted execution of the
-native file picker and final pixel comparison remains necessary.
+pass and an ARM-only executable fails the Intel check. The [Intel job](https://github.com/ryancinsight/ritk/actions/runs/48938398676/job/150518566597)
+now generates the project in two seconds and finishes in 479 seconds.
+Both architectures passed the picker and display comparison in the
+[nine-case browser run](https://github.com/ryancinsight/ritk/actions/runs/48938398676).
+The 15-minute job limit is unchanged.
 
 ## AsterSlice 0.4.0 shared session [patch]
 
