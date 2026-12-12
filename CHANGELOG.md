@@ -17,6 +17,11 @@
   Shared indexing remains. Deserialization rejects non-positive or non-finite steps.
 - [major] Downsampling, bin averaging and pyramids check the scaled step. Fallible paths report the offending axis. Infallible paths panic on overflow before returning an invalid image.
 
+### Fixed
+
+- [patch] `rotation_from_linear` returns the correct rotation when two singular values coincide (e.g. `diag(2, 2, 1)` gave a rank-one matrix), and checks `‖RᵀR − I‖` and `det R` before returning; a failed check is the new `RotationExtractionError::NotARotation` instead of `Ok` ([#1464](https://github.com/ryancinsight/ritk/issues/1464)).
+- [minor] Add `symmetric_eigen::symmetric_eigen_3x3`, a closed-form symmetric 3×3 eigensolver, generic over the float type, that stays orthonormal on repeated eigenvalues; coherence-enhancing diffusion in ritk-filter now uses it ([#1465](https://github.com/ryancinsight/ritk/issues/1465)).
+
 ## ritk-vtk 0.6.0 (unreleased)
 
 ### Breaking
