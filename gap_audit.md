@@ -194,6 +194,10 @@ three isolated peaks from [0, 10] to [100, 110] selects every voxel. Three
 disjoint single-label inputs return [1, 3, 4]. Both modules promise parity,
 so corrections need a separate compatibility decision.
 
+## SLIC convergence [patch]
+
+At `fc5f2c7c0` the first boundary hid the closest neighbour. At `b7a916f99` ten passes still left two 1,024-voxel regions below a 1,025-voxel minimum. Each pass now at least doubles the smallest unresolved region. The [public regressions](crates/ritk-segmentation/tests/slic_connectivity.rs) cover both sides of this boundary and repeat application. One candidate per component replaces sorting directed boundary pairs. A locked nextest run of ritk-segmentation on macOS arm64 passed all 499 tests without skips. The new selection agrees with `b7a916f99` on 10,000 deterministic fixtures of at most 240 voxels.
+
 ## Segmentation patient grids [patch]
 
 On `783eb71c0`, [#1236](https://github.com/ryancinsight/ritk/issues/1236) loses undo history for an equal-size reflected NIfTI and a displaced SEG. The NIfTI regression extracts the dialog's unchanged file operation to pass an actual path. Both readers now validate the decoded object before replacing the editor. No interpolation or implicit reorientation is performed.
