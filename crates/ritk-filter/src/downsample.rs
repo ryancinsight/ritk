@@ -1,6 +1,22 @@
 use ritk_core::image::Image;
 use ritk_image::tensor::Backend;
 use ritk_image::tensor::Tensor;
+use ritk_spatial::{InvalidSpacing, Spacing};
+
+/// Adjacent samples or bin centres are k input intervals apart, giving step k·s.
+/// Callers supply positive strides. A stride is an integer index in
+/// storage and must enter the binary64 coordinate domain for multiplication.
+/// As in the original mapping, strides beyond the exact integer range round
+/// to the nearest representable factor. Reject overflow before sampling.
+pub(super) fn decimated_spacing<const D: usize>(
+    mut spacing: Spacing<D>,
+    factors: [usize; D],
+) -> Result<Spacing<D>, InvalidSpacing> {
+    for (axis, factor) in factors.into_iter().enumerate() {
+        spacing.try_set(axis, spacing[axis] * factor as f64)?;
+    }
+    Ok(spacing)
+}
 
 /// Downsample filter.
 ///
@@ -32,9 +48,10 @@ impl<B: Backend> DownsampleFilter<B> {
     /// centred-fan convention only survives beam decimation when the factor
     /// divides `lateral_count - 1`, so silently rescaling the geometry would
     /// mis-place every beam. Resampling a beam-space image is a scan-conversion
-    /// operation, not a decimation one.
+    /// operation, not a decimation one. Also panics if multiplying by the
+    /// stride would produce non-finite spacing.
     pub fn apply<const D: usize>(&self, image: &Image<f32, B, D>) -> Image<f32, B, D> {
-        let (data, origin, mut spacing, direction, map) = image.clone().into_parts();
+        let (data, origin, spacing, direction, map) = image.clone().into_parts();
         assert!(
             map.is_cartesian(),
             "DownsampleFilter requires a Cartesian image; got {map:?}"
@@ -43,26 +60,17 @@ impl<B: Backend> DownsampleFilter<B> {
             .shape()
             .try_into()
             .expect("DownsampleFilter preserves the const-generic image rank");
-        let mut output_dims = dims;
-        // Origin remains the same if we start sampling at index 0
-        // (Physical location of first pixel is unchanged)
-
-        for d in 0..D {
-            let factor = if d < self.factors.len() {
-                self.factors[d]
-            } else {
-                self.factors[0]
-            };
-
-            if factor <= 1 {
-                continue;
-            }
-
-            output_dims[d] = dims[d].div_ceil(factor);
-
-            // Update spacing
-            spacing[d] *= factor as f64;
-        }
+        let factors: [usize; D] = std::array::from_fn(|axis| {
+            self.factors
+                .get(axis)
+                .copied()
+                .unwrap_or(self.factors[0])
+                .max(1)
+        });
+        let spacing =
+            decimated_spacing(spacing, factors).expect("DownsampleFilter spacing overflow");
+        let output_dims: [usize; D] =
+            std::array::from_fn(|axis| dims[axis].div_ceil(factors[axis]));
 
         let source = data
             .to_vec()
@@ -73,13 +81,6 @@ impl<B: Backend> DownsampleFilter<B> {
             source_strides[axis] = source_strides[axis + 1] * dims[axis + 1];
             output_strides[axis] = output_strides[axis + 1] * output_dims[axis + 1];
         }
-        let factors: [usize; D] = std::array::from_fn(|axis| {
-            self.factors
-                .get(axis)
-                .copied()
-                .unwrap_or(self.factors[0])
-                .max(1)
-        });
         let output = (0..output_dims.iter().product())
             .map(|linear| {
                 let source_index = (0..D)
