@@ -13,9 +13,12 @@ fn dicom_grayscale_presentation_preserves_signed_rescale_and_inversion() {
     use ritk_io::DicomTag;
 
     let dir = tempdir().expect("create grayscale presentation directory");
-    let (filename, bytes) =
-        fixtures::write_grayscale_presentation(dir.path(), "MONOCHROME1", Some("LINEAR_EXACT"))
-            .expect("write grayscale presentation fixture");
+    let (filename, bytes) = fixtures::grayscale::write_grayscale_presentation(
+        dir.path(),
+        "MONOCHROME1",
+        Some("LINEAR_EXACT"),
+    )
+    .expect("write grayscale presentation fixture");
     let path = dir.path().join(&filename);
     let from_file = load_dicom_volume(&path).expect("load grayscale presentation file");
     let from_bytes = load_volume_from_bytes(&filename, &bytes).expect("load grayscale bytes");
@@ -71,9 +74,12 @@ fn dicom_grayscale_presentation_preserves_signed_rescale_and_inversion() {
 #[test]
 fn dicom_grayscale_presentation_rejects_unknown_voi_function() {
     let dir = tempdir().expect("create invalid grayscale presentation directory");
-    let (filename, bytes) =
-        fixtures::write_grayscale_presentation(dir.path(), "MONOCHROME2", Some("POLYNOMIAL"))
-            .expect("write invalid grayscale presentation fixture");
+    let (filename, bytes) = fixtures::grayscale::write_grayscale_presentation(
+        dir.path(),
+        "MONOCHROME2",
+        Some("POLYNOMIAL"),
+    )
+    .expect("write invalid grayscale presentation fixture");
     let path = dir.path().join(&filename);
     let file_error = load_dicom_volume(&path).expect_err("unsupported VOI function must reject");
     let byte_error = load_volume_from_bytes(&filename, &bytes)
@@ -128,6 +134,260 @@ fn dicom_study_renders_independent_grayscale_oracles_on_all_axes() {
                 .map(|&value| [value, value, value, 255])
                 .collect();
             assert_eq!(actual, rgba, "axis {axis}");
+        }
+    }
+}
+
+#[test]
+fn dicom_alternative_voi_lut_does_not_hide_the_authored_window() {
+    use crate::render::{GrayscalePresentation, NamedColorMap, SliceRenderer, VoiLutFunction};
+    use ritk_io::DicomTag;
+
+    let dir = tempdir().expect("create window and LUT fixture directory");
+    let tag = DicomTag::new(0x0028, 0x3010);
+    let (name, bytes) = fixtures::grayscale::write_grayscale_presentation_with_extra(
+        dir.path(),
+        "MONOCHROME2",
+        Some("LINEAR_EXACT"),
+        [alternative_voi_lut()],
+    )
+    .expect("write alternative VOI transforms");
+    let from_path =
+        load_dicom_volume(dir.path().join(&name)).expect("open authored window from disk");
+    let from_bytes =
+        load_volume_from_bytes(&name, &bytes).expect("open authored window from bytes");
+    for volume in [&from_path, &from_bytes] {
+        let metadata = volume.metadata.as_ref().expect("DICOM metadata retained");
+        let slice = &metadata.slices[0];
+        let window = crate::render::grayscale::file_window_for_plane(volume, 0, 0)
+            .expect("the default selected plane exposes the authored window");
+        assert_eq!([window.center, window.width.get()], [0.0, 40.0]);
+        assert!(slice
+            .preservation
+            .object
+            .get(tag)
+            .expect("preserved alternate VOI LUT")
+            .is_sequence());
+        let presentation =
+            GrayscalePresentation::for_volume(volume).expect("select authored VOI window");
+        assert_eq!(presentation.voi_function, VoiLutFunction::LinearExact);
+        let rendered = SliceRenderer::render(
+            volume,
+            0,
+            0,
+            window.window_level(),
+            NamedColorMap::Grayscale,
+        );
+        let actual: Vec<_> = rendered
+            .pixels
+            .iter()
+            .map(egui::Color32::to_array)
+            .collect();
+        assert_eq!(
+            actual,
+            [
+                [0, 0, 0, 255],
+                [64, 64, 64, 255],
+                [191, 191, 191, 255],
+                [255, 255, 255, 255]
+            ]
+        );
+    }
+}
+
+#[test]
+fn dicom_alternate_lut_respects_fractional_window_function() {
+    use crate::render::{GrayscalePresentation, VoiLutFunction};
+    use ritk_io::{DicomObjectNode, DicomTag};
+
+    for (function, expected) in [
+        (Some("LINEAR_EXACT"), Some(VoiLutFunction::LinearExact)),
+        (Some("LINEAR"), None),
+        (None, None),
+    ] {
+        let dir = tempdir().expect("create fractional window and LUT fixture directory");
+        // Use an otherwise-valid LUT; the contrast in admission must be due to
+        // the declared function governing the authored 0.6-wide window.
+        let (name, bytes) = fixtures::grayscale::write_grayscale_presentation_with_extra(
+            dir.path(),
+            "MONOCHROME2",
+            function,
+            [
+                alternative_voi_lut(),
+                DicomObjectNode::text(DicomTag::new(0x0028, 0x1051), "DS", "0.6"),
+            ],
+        )
+        .expect("write fractional authored alternatives");
+        for result in [
+            load_dicom_volume(dir.path().join(&name)),
+            load_volume_from_bytes(&name, &bytes),
+        ] {
+            if let Some(expected) = expected {
+                let volume = result.expect("LINEAR_EXACT admits positive subunit width");
+                let window = crate::render::grayscale::file_window_for_plane(&volume, 0, 0)
+                    .expect("the acquired plane selects the subunit window");
+                assert_eq!([window.center, window.width.get()], [0.0, 0.6]);
+                let presentation = GrayscalePresentation::for_volume(&volume)
+                    .expect("resolve fractional source presentation");
+                assert_eq!(presentation.voi_function, expected);
+                assert_eq!(presentation.apply(window.window_level(), 0.0), 128);
+            } else {
+                let diagnostic = result
+                    .expect_err(
+                        "LINEAR rejects subunit width with no supported alternate transform",
+                    )
+                    .to_string();
+                assert!(
+                    diagnostic.contains("requires a usable alternative Window Center and Width"),
+                    "{diagnostic}"
+                );
+            }
+        }
+    }
+}
+
+fn alternative_voi_lut() -> ritk_io::DicomObjectNode {
+    use ritk_io::{DicomObjectNode, DicomSequenceItem, DicomTag};
+    DicomObjectNode::sequence(
+        DicomTag::new(0x0028, 0x3010),
+        "SQ",
+        vec![DicomSequenceItem {
+            elements: vec![
+                DicomObjectNode::bytes(
+                    DicomTag::new(0x0028, 0x3002),
+                    "US",
+                    vec![2, 0, 0, 0, 16, 0],
+                ),
+                DicomObjectNode::bytes(DicomTag::new(0x0028, 0x3006), "OW", vec![255, 255, 0, 0]),
+            ],
+        }],
+    )
+}
+
+#[test]
+fn alternate_voi_lut_uses_the_selected_echo_and_acquired_plane_window() {
+    use crate::render::{GrayscalePresentation, VoiLutFunction};
+    use ritk_io::{DicomObjectNode, DicomStudyCatalog, DicomTag};
+
+    let root = tempdir().expect("create mixed-echo study");
+    let scratch = tempdir().expect("create fixture staging directory");
+    for (echo, function, width, centers) in [
+        (1, "LINEAR_EXACT", "0.6", ["0", "10"]),
+        (2, "SIGMOID", "40", ["100", "110"]),
+    ] {
+        for (z, center) in centers.into_iter().enumerate() {
+            let instance = format!("2.25.20261211001.{echo}.{z}");
+            let position = format!("0\\0\\{z}");
+            let (name, _) = fixtures::grayscale::write_grayscale_presentation_with_extra(
+                scratch.path(),
+                "MONOCHROME2",
+                Some(function),
+                [
+                    alternative_voi_lut(),
+                    DicomObjectNode::text(DicomTag::new(0x0008, 0x0018), "UI", &instance),
+                    DicomObjectNode::text(DicomTag::new(0x0018, 0x0086), "IS", echo.to_string()),
+                    DicomObjectNode::text(DicomTag::new(0x0020, 0x0032), "DS", &position),
+                    DicomObjectNode::text(DicomTag::new(0x0028, 0x1050), "DS", center),
+                    DicomObjectNode::text(DicomTag::new(0x0028, 0x1051), "DS", width),
+                ],
+            )
+            .expect("write echo plane with VOI alternatives");
+            // Filename order intentionally reverses physical position.
+            std::fs::copy(
+                scratch.path().join(name),
+                root.path().join(format!("echo-{echo}-{}.dcm", 1 - z)),
+            )
+            .expect("place echo plane in the scanned folder");
+        }
+    }
+
+    let catalog = DicomStudyCatalog::scan(root.path()).expect("scan actual Part 10 echo instances");
+    assert_eq!(catalog.series().len(), 2);
+    for (qualifier, function, width, centers) in [
+        ("echo 1", VoiLutFunction::LinearExact, 0.6, [0.0, 10.0]),
+        ("echo 2", VoiLutFunction::Sigmoid, 40.0, [100.0, 110.0]),
+    ] {
+        let stack = catalog
+            .series()
+            .iter()
+            .find(|entry| entry.stack_qualifier() == Some(qualifier))
+            .expect("catalog keeps both echoes of the same UID distinct");
+        let volume = load_volume_from_series_info(stack).expect("load exact stack member list");
+        assert_eq!(volume.shape, [2, 1, 4]);
+        assert_eq!(
+            volume.acquired_planes,
+            crate::AcquiredPlanes::SourceInstances
+        );
+        let presentation =
+            GrayscalePresentation::for_volume(&volume).expect("scoped VOI eligibility");
+        assert_eq!(presentation.voi_function, function);
+        for (plane, center) in centers.into_iter().enumerate() {
+            let window = crate::render::grayscale::file_window_for_plane(&volume, 0, plane)
+                .expect("selected acquired plane owns a window");
+            assert_eq!([window.center, window.width.get()], [center, width]);
+            assert_eq!(
+                presentation.apply(window.window_level(), f64::from(center)),
+                128
+            );
+        }
+        assert!(crate::render::grayscale::file_window_for_plane(&volume, 1, 0).is_none());
+    }
+}
+
+#[test]
+fn gap_resampling_cannot_discard_the_only_supported_voi_transform() {
+    use ritk_io::{DicomObjectNode, DicomTag};
+
+    for include_lut in [false, true] {
+        let root = tempdir().expect("create nonuniform stack");
+        let scratch = tempdir().expect("create fixture staging directory");
+        let mut files = Vec::new();
+        for z in [6, 1, 5, 0, 2] {
+            let uid = format!("2.25.20261211002.{z}");
+            let mut extra = vec![
+                DicomObjectNode::text(DicomTag::new(0x0008, 0x0018), "UI", uid),
+                DicomObjectNode::text(DicomTag::new(0x0020, 0x0032), "DS", format!("0\\0\\{z}")),
+            ];
+            if include_lut {
+                extra.push(alternative_voi_lut());
+            }
+            let (_, bytes) = fixtures::grayscale::write_grayscale_presentation_with_extra(
+                scratch.path(),
+                "MONOCHROME2",
+                Some("LINEAR_EXACT"),
+                extra,
+            )
+            .expect("write unevenly spaced image");
+            let name = format!("image-{z}.dcm");
+            std::fs::write(root.path().join(&name), &bytes).expect("place encoded image in study");
+            files.push((name, bytes));
+        }
+        let views: Vec<_> = files
+            .iter()
+            .map(|(name, bytes)| (name.clone(), bytes.as_slice()))
+            .collect();
+        for result in [
+            load_dicom_volume(root.path()),
+            load_dicom_series_from_named_bytes(&views),
+        ] {
+            if include_lut {
+                let diagnostic = result
+                    .expect_err("refuse unsupported LUT and unqualified source windows together")
+                    .to_string();
+                assert!(
+                    diagnostic.contains("no qualified acquired-plane mapping"),
+                    "{diagnostic}"
+                );
+            } else {
+                let volume = result.expect("ordinary non-LUT study still gap-resamples");
+                assert_eq!(volume.shape, [7, 1, 4]);
+                assert_eq!(volume.acquired_planes, crate::AcquiredPlanes::Unqualified);
+                assert_eq!(
+                    volume.reconstructed_slice_label(0, 3),
+                    Some("Interpolated slice")
+                );
+                assert!(crate::render::grayscale::file_window_for_plane(&volume, 0, 3).is_none());
+            }
         }
     }
 }

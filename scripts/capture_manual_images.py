@@ -17,8 +17,9 @@ sys.path.insert(0, str(ROOT))
 from scripts import capture_source  # noqa: E402
 
 
-CAPTURE_TIMEOUT_SECONDS = 600
-OUTPUT_BYTE_LIMIT = 16 * 1024 * 1024
+CAPTURE_TIMEOUT_SECONDS = capture_source.CAPTURE_TIMEOUT_SECONDS
+OUTPUT_BYTE_LIMIT = capture_source.OUTPUT_BYTE_LIMIT
+checked_version = capture_source.checked_version
 
 
 class CaptureCommandError(RuntimeError):
@@ -49,17 +50,6 @@ def capture_command(config: Path, source_root: Path) -> list[str]:
         "-p", "ritk-snap", "--features", "eframe-shell",
         "-E", "test(native_manual_annotation_frames)", "--profile", "default",
     ]
-
-
-def checked_version(runner, command: list[str], cwd: Path, environment: dict[str, str]) -> str:
-    result = runner.run(
-        command, cwd=cwd, env=environment, timeout=30,
-        stdout_limit=64 * 1024, stderr_limit=64 * 1024,
-    )
-    if result.returncode != 0:
-        detail = (result.stderr or result.stdout or b"").decode("utf-8", errors="replace").strip()
-        raise CaptureCommandError(f"{' '.join(command)} failed: {detail}")
-    return (result.stdout or b"").decode("utf-8", errors="strict").strip()
 
 
 def resolved_paths(args) -> tuple[Path, Path, Path, Path, Path]:
@@ -202,7 +192,12 @@ def parser() -> argparse.ArgumentParser:
     value = argparse.ArgumentParser(
         description="Run the bounded native AsterSlice manual capture and write its source record."
     )
-    value.add_argument("--atlas-root", required=True, type=Path)
+    value.add_argument("--atlas-root", type=Path,
+                       help="Atlas checkout for publication-grade capture")
+    value.add_argument("--runtime-root", type=Path,
+                       help="offline directory containing the pinned Atlas runner modules")
+    value.add_argument("--study", type=Path,
+                       help="optional external study for standalone qualification")
     value.add_argument("--source-root", required=True, type=Path)
     value.add_argument("--repository", required=True, type=Path)
     value.add_argument("--capture-root", required=True, type=Path)
@@ -212,7 +207,16 @@ def parser() -> argparse.ArgumentParser:
 
 def main(arguments: list[str] | None = None) -> int:
     try:
-        run_capture(parser().parse_args(arguments))
+        args = parser().parse_args(arguments)
+        if args.atlas_root is None:
+            from scripts import qualify_manual_capture
+            qualify_manual_capture.run_capture(args)
+        else:
+            if args.runtime_root is not None or args.study is not None:
+                raise CaptureCommandError(
+                    "--runtime-root and --study are standalone qualification options"
+                )
+            run_capture(args)
     except (CaptureCommandError, capture_source.CaptureSourceError, OSError,
             UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         print(f"error: {error}", file=sys.stderr)

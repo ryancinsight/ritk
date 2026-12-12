@@ -161,13 +161,13 @@ fn file_window_follows_the_displayed_slice_until_the_user_adjusts_it() {
     );
     app.axis = 0;
 
-    // From the slice-2 window 40/80 the drag SSOT is `center - dy*4` and
-    // `width + dx*4`. dx = 230 and dy = -115 land on 500/1000.
+    // The 80-unit window moves by 80/100 per pixel. The same drag
+    // shifts the center by 115*0.8 and expands the width by 230*0.8.
     app.begin_display_drag(ToolKind::WindowLevel, [100.0, 200.0], [1.0, 1.0]);
     app.update_display_drag([330.0, 85.0]);
-    assert_eq!(app.browser_window_level_values(), (500.0, 1000.0));
+    assert_eq!(app.browser_window_level_values(), (132.0, 264.0));
     app.set_slice_for_axis(0, 0);
-    assert_eq!(app.browser_window_level_values(), (500.0, 1000.0));
+    assert_eq!(app.browser_window_level_values(), (132.0, 264.0));
 
     assert!(app.reset_file_window());
     assert_eq!(app.browser_window_level_values(), (300.0, 600.0));

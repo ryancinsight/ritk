@@ -145,10 +145,9 @@ pub(crate) fn parse_cells_from_ints(
         pos += 1;
         let end = pos.checked_add(count).context("cell length overflow")?;
         let ids = raw.get(pos..end).context("cell overruns data buffer")?;
-        cells.try_push_results(
-            ids.iter()
-                .map(|&id| u32::try_from(id).context("negative point index")),
-        )?;
+        cells.try_push_results(ids.iter().map(|&id| {
+            u32::try_from(id).with_context(|| format!("negative point index {id} in cell data"))
+        }))?;
         pos = end;
     }
     if pos != raw.len() {
@@ -362,6 +361,21 @@ pub(crate) fn read_cells_v51(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_cell_words_preserve_nonnegative_indices_and_reject_negative_indices() {
+        let cells = parse_cells_from_ints(&[2, 0, i32::MAX, 0], 2).expect("nonnegative indices");
+        assert_eq!(cells.offsets(), &[0, 2, 2]);
+        assert_eq!(cells.values(), &[0, 2_147_483_647]);
+        for invalid in [-1, i32::MIN] {
+            let error = parse_cells_from_ints(&[1, invalid], 1).expect_err("negative index");
+            assert_eq!(
+                error.to_string(),
+                format!("negative point index {invalid} in cell data")
+            );
+        }
+    }
+
     use std::io::Cursor;
 
     #[test]

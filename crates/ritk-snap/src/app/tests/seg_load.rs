@@ -4,10 +4,26 @@ use super::*;
 use ritk_annotation::LabelId;
 use std::path::PathBuf;
 
+// Independent pydicom extraction of shared functional groups and ordered
+// IPPs. The overlap fixture omits 161 empty planes between its first two
+// transmitted positions. Its dense target spans -99.480003..105.519997.
+fn axial(shape: [usize; 3], origin: [f64; 3], dz: f64, pixel: f64) -> LoadedVolume {
+    let mut image = test_volume(shape);
+    image.origin = origin;
+    image.spacing = [dz, pixel, pixel];
+    image.direction = [0., 0., 1., 0., 1., 0., 1., 0., 0.];
+    image
+}
+
 #[test]
 fn load_external_dcmqi_dicom_seg_into_snap_app() {
     let mut app = SnapApp::default();
-    app.loaded = Some(test_volume([3, 512, 512]));
+    app.loaded = Some(axial(
+        [3, 512, 512],
+        [-235.2, -226.8, -128.69],
+        1.0,
+        0.810547,
+    ));
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("..")
@@ -45,7 +61,12 @@ fn load_external_dcmqi_dicom_seg_into_snap_app() {
 #[test]
 fn load_external_dcmqi_partial_overlap_dicom_seg_into_snap_app() {
     let mut app = SnapApp::default();
-    app.loaded = Some(test_volume([3, 512, 512]));
+    app.loaded = Some(axial(
+        [3, 512, 512],
+        [-235.199997, -226.800003, -128.690002],
+        1.0,
+        0.810547,
+    ));
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("..")
@@ -82,7 +103,12 @@ fn load_external_dcmqi_partial_overlap_dicom_seg_into_snap_app() {
 #[test]
 fn load_external_highdicom_overlap_dicom_seg_into_snap_app() {
     let mut app = SnapApp::default();
-    app.loaded = Some(test_volume([4, 16, 16]));
+    app.loaded = Some(axial(
+        [165, 16, 16],
+        [-125.0, -128.100006, -99.480003],
+        1.25,
+        0.488281,
+    ));
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("..")
@@ -101,7 +127,10 @@ fn load_external_highdicom_overlap_dicom_seg_into_snap_app() {
         .as_ref()
         .expect("label editor loaded from external highdicom SEG");
     let map = editor.current_map();
-    assert_eq!(map.shape.0, [4, 16, 16]);
+    assert_eq!(map.shape.0, [165, 16, 16]);
+    assert!(map.as_slice()[256..162 * 256].iter().all(|&v| v == 0));
+    assert!(map.as_slice()[..256].iter().any(|&v| v != 0));
+    assert!(map.as_slice()[162 * 256..].iter().any(|&v| v != 0));
     assert!(map.present_labels().contains(&LabelId(1)));
     assert!(map.present_labels().contains(&LabelId(2)));
     assert!(
@@ -129,7 +158,12 @@ fn load_external_highdicom_overlap_dicom_seg_into_snap_app() {
 #[test]
 fn load_external_highdicom_binary_dicom_seg_into_snap_app() {
     let mut app = SnapApp::default();
-    app.loaded = Some(test_volume([3, 16, 16]));
+    app.loaded = Some(axial(
+        [3, 16, 16],
+        [-125.0, -128.100006, 103.019997],
+        1.25,
+        0.488281,
+    ));
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("..")
@@ -167,7 +201,12 @@ fn load_external_highdicom_binary_dicom_seg_into_snap_app() {
 #[test]
 fn load_external_rsna_dido_liver_dicom_seg_into_snap_app() {
     let mut app = SnapApp::default();
-    app.loaded = Some(test_volume([34, 512, 512]));
+    app.loaded = Some(axial(
+        [34, 512, 512],
+        [-192.9, -179.5, -183.0],
+        5.0,
+        0.742188,
+    ));
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("..")

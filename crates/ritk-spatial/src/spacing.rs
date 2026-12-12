@@ -8,27 +8,24 @@
 //!
 //! # Invariant
 //!
-//! All components must be strictly positive (> 0). Spacing of zero is
-//! physically meaningless (zero distance between adjacent voxels). This
-//! invariant is enforced at construction time via `assert!` in `Spacing::new()`
-//! and `Spacing::uniform()`, and on deserialization; mutation through
-//! `DerefMut` is available for compatibility with existing `spacing[i] = v`
-//! patterns, but callers must not set non-positive values — prefer the checked
-//! [`Spacing::try_set`]. Use `Spacing::new_unchecked()` only when the
-//! caller can guarantee validity and the validation cost is unacceptable.
+//! Every component is finite and strictly positive. Safe constructors and
+//! deserialization establish this invariant. Shared dereferencing cannot
+//! modify any component. [`Spacing::try_set`] checks the replacement before
+//! writing, so induction on the number of updates preserves the invariant.
+//! The caller of [`Spacing::new_unchecked`] must establish the same premise.
 
 use super::Vector;
-use std::ops::{Deref, DerefMut};
+use std::ops::Deref;
 
 /// Tolerance for determining whether voxel spacing is isotropic.
 const ISOTROPY_TOLERANCE: f64 = 1e-9;
 
-/// Error returned when `Spacing` construction receives non-positive components.
+/// Error returned when `Spacing` construction or mutation rejects a component.
 #[derive(Debug, Clone)]
 pub struct InvalidSpacing {
     /// The index of the first offending component.
     pub index: usize,
-    /// The invalid value that was rejected (≤ 0 or NaN).
+    /// The invalid value that was rejected (non-positive or non-finite).
     pub value: f64,
 }
 
@@ -59,7 +56,7 @@ impl std::error::Error for InvalidSpacing {}
 ///
 /// Use `Spacing::new([...])`, `Spacing::try_new([...])`, `Spacing::from_vector(v)`,
 /// or `Spacing::uniform(s)`. `Spacing::new()` and `Spacing::uniform()` assert that
-/// all components are strictly positive; `Spacing::try_new()` returns
+/// all components are finite and strictly positive; `Spacing::try_new()` returns
 /// `Result<Spacing<D>, InvalidSpacing>` for recoverable error handling.
 /// `Spacing::new_unchecked()` skips validation for performance-critical paths
 /// where the caller guarantees validity.
@@ -67,6 +64,35 @@ impl std::error::Error for InvalidSpacing {}
 /// Deserialization validates: a serialized spacing with a zero, negative or
 /// non-finite component is rejected with an error, exactly as
 /// [`Spacing::try_new`] would reject it.
+///
+/// # Component access
+///
+/// ```
+/// use ritk_spatial::{Spacing, Vector};
+/// let mut s = Spacing::new([0.5, 1.25, 3.0]);
+/// s.try_set(1, 2.5).expect("finite positive replacement");
+/// let components: &Vector<3> = &s;
+/// assert_eq!(components[1], 2.5);
+/// assert!(s.try_set(1, 0.0).is_err());
+/// assert_eq!(s.to_array(), [0.5, 2.5, 3.0]);
+/// ```
+///
+/// Assignment would bypass validation.
+///
+/// ```compile_fail,E0596
+/// use ritk_spatial::Spacing;
+/// let mut s = Spacing::<3>::uniform(1.0);
+/// s[1] = 0.0;
+/// ```
+///
+/// A mutable vector reference would also allow unchecked writes.
+///
+/// ```compile_fail,E0596
+/// use ritk_spatial::{Spacing, Vector};
+/// let mut s = Spacing::<3>::uniform(1.0);
+/// let components: &mut Vector<3> = &mut s;
+/// components[2] = f64::INFINITY;
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 #[repr(transparent)]
 pub struct Spacing<const D: usize>(Vector<D>);
@@ -83,7 +109,7 @@ impl<'de, const D: usize> serde::Deserialize<'de> for Spacing<D> {
 impl<const D: usize> Spacing<D> {
     /// Create spacing from an array of component values.
     ///
-    /// Panics if any component is ≤ 0 or NaN. For a non-panicking
+    /// Panics if any component is non-positive or non-finite. For a non-panicking
     /// variant, see [`Spacing::try_new`]. For a variant that skips
     /// validation entirely, see [`Spacing::new_unchecked`].
     #[inline]
@@ -93,7 +119,7 @@ impl<const D: usize> Spacing<D> {
     }
 
     /// Create spacing from an array of component values, returning
-    /// `Err(InvalidSpacing)` if any component is ≤ 0 or NaN.
+    /// `Err(InvalidSpacing)` if any component is non-positive or non-finite.
     #[inline]
     pub fn try_new(components: [f64; D]) -> Result<Self, InvalidSpacing> {
         for (i, &v) in components.iter().enumerate() {
@@ -126,7 +152,7 @@ impl<const D: usize> Spacing<D> {
 
     /// Create uniform spacing (same value for all dimensions).
     ///
-    /// Asserts that `value > 0`. This is the common case for unit
+    /// Asserts that `value` is finite and positive. This is the common case for unit
     /// spacing (`Spacing::uniform(1.0)`).
     #[inline]
     pub fn uniform(value: f64) -> Self {
@@ -155,8 +181,7 @@ impl<const D: usize> Spacing<D> {
 
     /// Set one component, rejecting a zero, negative or non-finite value.
     ///
-    /// The checked alternative to `spacing[axis] = value` (which goes through
-    /// `DerefMut` and cannot validate). On error `self` is unchanged.
+    /// On error every component retains its original bit pattern.
     ///
     /// # Panics
     ///
@@ -227,13 +252,6 @@ impl<const D: usize> Deref for Spacing<D> {
     #[inline]
     fn deref(&self) -> &Self::Target {
         &self.0
-    }
-}
-
-impl<const D: usize> DerefMut for Spacing<D> {
-    #[inline]
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
     }
 }
 

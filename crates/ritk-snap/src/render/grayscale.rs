@@ -5,6 +5,9 @@
 //! rescale happen at the RITK IO boundary; this layer maps the resulting
 //! modality values to display samples.
 
+mod opening;
+pub(crate) use opening::opening_window;
+
 use thiserror::Error;
 
 use crate::{AcquiredPlanes, LoadedVolume};
@@ -87,6 +90,22 @@ pub(crate) fn file_window_for_plane(
     axis: usize,
     index: usize,
 ) -> Option<FileWindow> {
+    let (metadata, slice) = qualified_window_source(volume, axis, index)?;
+    slice_file_window(slice, || {
+        match resolve_object_function(&slice.preservation.object).ok()? {
+            Some(function) => Some(function),
+            None => resolve_object_function(&metadata.preservation.object).ok()?,
+        }
+    })
+}
+
+/// Resolve the metadata carrying the authored window, without guessing a
+/// source for reformatted or interpolated planes.
+pub(crate) fn qualified_window_source(
+    volume: &LoadedVolume,
+    axis: usize,
+    index: usize,
+) -> Option<(&DicomReadMetadata, &DicomSliceMetadata)> {
     if axis != 0 || index >= volume.shape[0] {
         return None;
     }
@@ -97,20 +116,24 @@ pub(crate) fn file_window_for_plane(
         AcquiredPlanes::ObjectFrames if slices.len() == 1 => slices.first()?,
         _ => return None,
     };
+    Some((metadata, slice))
+}
+
+fn slice_file_window(
+    slice: &DicomSliceMetadata,
+    subunit_function: impl FnOnce() -> Option<VoiLutFunction>,
+) -> Option<FileWindow> {
     let center = slice.window_center.as_ref()?.dicom_value();
     let width = slice.window_width.as_ref()?.dicom_value();
     // Check LINEAR's minimum before narrowing so a subunit source value
     // cannot round up to 1. LINEAR_EXACT and SIGMOID permit all positive widths.
-    if width < 1.0 {
-        let function = resolve_slice_function(slice)
-            .ok()?
-            .or(resolve_object_function(&metadata.preservation.object).ok()?);
-        if !matches!(
-            function,
+    if width < 1.0
+        && !matches!(
+            subunit_function(),
             Some(VoiLutFunction::LinearExact | VoiLutFunction::Sigmoid)
-        ) {
-            return None;
-        }
+        )
+    {
+        return None;
     }
     FileWindow::try_display(
         <f32 as eunomia::FloatElement>::from_f64(center),
@@ -178,8 +201,8 @@ pub enum GrayscalePresentationError {
         value: String,
     },
     /// The object declares the table-based VOI LUT Sequence, which has no
-    /// implementation in the current viewer presentation path.
-    #[error("DICOM VOI LUT Sequence is not supported by the scalar viewer")]
+    /// implementation in the current viewer presentation path, and supplies no usable alternate window.
+    #[error("DICOM VOI LUT Sequence requires a usable alternative Window Center and Width")]
     UnsupportedVoiLutSequence,
     /// Explicit VOI function values disagree across the loaded slices.
     #[error("DICOM VOI LUT Function differs across slices")]
@@ -206,7 +229,7 @@ impl WindowLevel {
     /// The default function follows DICOM PS3.3 C.11.2.1.2: the lower and
     /// upper thresholds are `c - 0.5 - (w - 1) / 2` and
     /// `c - 0.5 + (w - 1) / 2`; the upper threshold is exclusive. Widths
-    /// below one are clamped to one because DICOM requires `w >= 1`.
+    /// below one are display-only and use exact continuous boundaries.
     #[inline]
     pub fn apply(&self, value: f64) -> u8 {
         self.apply_with_function(value, VoiLutFunction::Linear)
@@ -224,7 +247,7 @@ impl WindowLevel {
         if value.is_nan() {
             return 0;
         }
-        let width = self.width_for_function(function);
+        let (function, width) = self.display_mapping(function);
         let normalized = match function {
             VoiLutFunction::Linear => linear(value, self.center, width),
             VoiLutFunction::LinearExact => linear_exact(value, self.center, width),
@@ -239,12 +262,20 @@ impl WindowLevel {
         byte
     }
 
-    /// The width floor belongs to DICOM LINEAR, not the other VOI mappings.
-    pub(crate) fn width_for_function(self, function: VoiLutFunction) -> f64 {
-        if function == VoiLutFunction::Linear || self.width <= 0.0 || !self.width.is_finite() {
-            self.width.max(1.0)
+    /// DICOM PS3.3 C.11.2.1.2 permits LINEAR only for w >= 1. File
+    /// admission already excludes smaller LINEAR widths. Consequently any
+    /// positive subunit width reaching default LINEAR here is a display
+    /// interval. C.11.2.1.3.2 maps c +/- w/2 exactly to black and white.
+    /// Keep w = 1 as the DICOM step and preserve explicit SIGMOID.
+    #[inline]
+    fn display_mapping(self, function: VoiLutFunction) -> (VoiLutFunction, f64) {
+        if !self.width.is_finite() || self.width <= 0.0 {
+            return (function, 1.0);
+        }
+        if function == VoiLutFunction::Linear && self.width < 1.0 {
+            (VoiLutFunction::LinearExact, self.width)
         } else {
-            self.width
+            (function, self.width)
         }
     }
 
@@ -322,10 +353,19 @@ impl GrayscalePresentation {
             }
         };
 
+        let series_has_lut = has_voi_lut(&metadata.preservation.object);
+        if series_has_lut && metadata.slices.is_empty() {
+            return Err(GrayscalePresentationError::UnsupportedVoiLutSequence);
+        }
         let mut resolved = None;
         for slice in &metadata.slices {
-            let function = resolve_slice_function(slice)?;
-            let function = function.unwrap_or(VoiLutFunction::Linear);
+            let object = &slice.preservation.object;
+            let function = resolve_object_function(object)?.unwrap_or(VoiLutFunction::Linear);
+            if (series_has_lut || has_voi_lut(object))
+                && slice_file_window(slice, || Some(function)).is_none()
+            {
+                return Err(GrayscalePresentationError::UnsupportedVoiLutSequence);
+            }
             if let Some(previous) = resolved {
                 if previous != function {
                     return Err(GrayscalePresentationError::InconsistentVoiFunction);
@@ -336,7 +376,7 @@ impl GrayscalePresentation {
         }
 
         // A manually assembled or multi-frame metadata record may carry the
-        // function on the series preservation object rather than a slice.
+        // transform on the series preservation object rather than a slice.
         let series_function = resolve_object_function(&metadata.preservation.object)?;
         if let Some(function) = series_function {
             if let Some(previous) = resolved {
@@ -362,6 +402,21 @@ impl GrayscalePresentation {
         } else {
             mapped
         }
+    }
+
+    /// Resolve the width and function together before uploading either
+    /// uniform. The shaders already implement the exact transfer function.
+    #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
+    pub(crate) fn gpu_mapping(self, window: WindowLevel) -> (f32, u32) {
+        let (voi_function, width) = window.display_mapping(self.voi_function);
+        let mapped = Self {
+            voi_function,
+            ..self
+        };
+        (
+            <f32 as eunomia::FloatElement>::from_f64(width),
+            mapped.gpu_code(),
+        )
     }
 
     /// Return the compact presentation bitfield used by the GPU uniform.
@@ -396,18 +451,21 @@ impl Default for GrayscalePresentation {
     }
 }
 
-fn resolve_slice_function(
-    slice: &DicomSliceMetadata,
-) -> Result<Option<VoiLutFunction>, GrayscalePresentationError> {
-    resolve_object_function(&slice.preservation.object)
+fn has_voi_lut(object: &DicomObjectModel) -> bool {
+    object.get(VOI_LUT_SEQUENCE_TAG).is_some()
+}
+
+pub(crate) fn has_alternative_voi_lut(metadata: &DicomReadMetadata) -> bool {
+    has_voi_lut(&metadata.preservation.object)
+        || metadata
+            .slices
+            .iter()
+            .any(|slice| has_voi_lut(&slice.preservation.object))
 }
 
 fn resolve_object_function(
     object: &DicomObjectModel,
 ) -> Result<Option<VoiLutFunction>, GrayscalePresentationError> {
-    if object.get(VOI_LUT_SEQUENCE_TAG).is_some() {
-        return Err(GrayscalePresentationError::UnsupportedVoiLutSequence);
-    }
     let Some(node) = object.get(VOI_LUT_FUNCTION_TAG) else {
         return Ok(None);
     };

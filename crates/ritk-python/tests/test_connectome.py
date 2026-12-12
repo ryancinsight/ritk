@@ -223,7 +223,7 @@ def test_a_single_point_streamline_is_rejected():
 # -- Graph measures -------------------------------------------------------
 
 
-def triangle_matrix():
+def triangle_matrix(weighting="count"):
     """Three parcels, each pair joined by one streamline."""
     labels = np.zeros((5, 1, 1), dtype=np.uint32)
     labels[0, 0, 0] = 1
@@ -238,8 +238,18 @@ def triangle_matrix():
         line((0.0, 0.0, 0.0), (4.0, 0.0, 0.0)),
     ]
     return connectome.build_connectivity_matrix(
-        parcellation, streamlines, assignment_radius=0.0
+        parcellation, streamlines, assignment_radius=0.0, weighting=weighting
     )
+
+
+def test_mean_length_keeps_raw_weights_but_rejects_strength_reports():
+    matrix = triangle_matrix(weighting="mean_length")
+    assert matrix.region_labels == [1, 2, 3]
+    np.testing.assert_array_equal(matrix.weights(), [[0, 2, 4], [2, 0, 2], [4, 2, 0]])
+    with pytest.raises(ValueError, match="MeanLength weights are physical path lengths"):
+        matrix.measures()
+    with pytest.raises(ValueError, match="MeanLength weights are physical path lengths"):
+        matrix.rich_club(ensemble_size=2, seed=7)
 
 
 def test_measures_come_back_shaped_per_node():
