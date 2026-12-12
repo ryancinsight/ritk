@@ -33,7 +33,11 @@ fn quad_grid(cells: usize) -> VtkPolyData {
     let mut points = Vec::with_capacity(rows * rows);
     for r in 0..rows {
         for c in 0..rows {
-            points.push([c as f32, r as f32, 0.0]);
+            points.push([
+                f32::from(u16::try_from(c).expect("benchmark column fits u16")),
+                f32::from(u16::try_from(r).expect("benchmark row fits u16")),
+                0.0,
+            ]);
         }
     }
     let mut polygons = CellArray::with_capacity(cells * cells, 4 * cells * cells);
@@ -41,10 +45,10 @@ fn quad_grid(cells: usize) -> VtkPolyData {
         for c in 0..cells {
             let tl = r * rows + c;
             polygons.push([
-                tl as u32,
-                (tl + 1) as u32,
-                (tl + rows + 1) as u32,
-                (tl + rows) as u32,
+                u32::try_from(tl).expect("benchmark point index fits u32"),
+                u32::try_from(tl + 1).expect("benchmark point index fits u32"),
+                u32::try_from(tl + rows + 1).expect("benchmark point index fits u32"),
+                u32::try_from(tl + rows).expect("benchmark point index fits u32"),
             ]);
         }
     }
@@ -65,14 +69,16 @@ fn build_adjacency_jagged(poly: &VtkPolyData) -> Vec<Vec<u32>> {
         for i in 0..k {
             let a = polygon[i];
             let b = polygon[(i + 1) % k];
-            adj[a as usize].insert(b);
-            adj[b as usize].insert(a);
+            adj[usize::try_from(a).expect("benchmark point index fits usize")].insert(b);
+            adj[usize::try_from(b).expect("benchmark point index fits usize")].insert(a);
         }
     }
     for line in &poly.lines {
         for i in 0..line.len().saturating_sub(1) {
-            adj[line[i] as usize].insert(line[i + 1]);
-            adj[line[i + 1] as usize].insert(line[i]);
+            adj[usize::try_from(line[i]).expect("benchmark point index fits usize")]
+                .insert(line[i + 1]);
+            adj[usize::try_from(line[i + 1]).expect("benchmark point index fits usize")]
+                .insert(line[i]);
         }
     }
     adj.into_iter().map(|s| s.into_iter().collect()).collect()

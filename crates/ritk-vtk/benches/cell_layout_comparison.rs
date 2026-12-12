@@ -53,7 +53,9 @@ fn mixed_cells(n: usize) -> CellArray {
     let mut cells = CellArray::with_capacity(n, 4 * n);
     for i in 0..n {
         let size = 3 + i % 3;
-        cells.push_iter((0..size).map(|k| (i + k) as u32));
+        cells.push_iter(
+            (0..size).map(|k| u32::try_from(i + k).expect("benchmark point index fits u32")),
+        );
     }
     cells
 }
@@ -62,8 +64,11 @@ fn mixed_cells(n: usize) -> CellArray {
 fn legacy_ints(cells: &CellArray) -> Vec<i32> {
     let mut raw = Vec::with_capacity(cells.connectivity().len() + cells.len());
     for cell in cells {
-        raw.push(cell.len() as i32);
-        raw.extend(cell.iter().map(|&i| i as i32));
+        raw.push(i32::try_from(cell.len()).expect("benchmark cell size fits i32"));
+        raw.extend(
+            cell.iter()
+                .map(|&i| i32::try_from(i).expect("benchmark point index fits legacy i32")),
+        );
     }
     raw
 }
@@ -73,9 +78,16 @@ fn parse_legacy_nested(raw: &[i32], n_cells: usize) -> Vec<Vec<u32>> {
     let mut cells = Vec::with_capacity(n_cells);
     let mut pos = 0;
     for _ in 0..n_cells {
-        let count = raw[pos] as usize;
+        let count =
+            usize::try_from(raw[pos].cast_unsigned()).expect("benchmark cell size fits usize");
         pos += 1;
-        cells.push(raw[pos..pos + count].iter().map(|&i| i as u32).collect());
+        cells.push(
+            raw[pos..pos + count]
+                .iter()
+                .copied()
+                .map(i32::cast_unsigned)
+                .collect(),
+        );
         pos += count;
     }
     cells
@@ -86,9 +98,15 @@ fn parse_legacy_flat(raw: &[i32], n_cells: usize) -> CellArray {
     let mut cells = CellArray::with_capacity(n_cells, raw.len() - n_cells);
     let mut pos = 0;
     for _ in 0..n_cells {
-        let count = raw[pos] as usize;
+        let count =
+            usize::try_from(raw[pos].cast_unsigned()).expect("benchmark cell size fits usize");
         pos += 1;
-        cells.push_iter(raw[pos..pos + count].iter().map(|&i| i as u32));
+        cells.push_iter(
+            raw[pos..pos + count]
+                .iter()
+                .copied()
+                .map(i32::cast_unsigned),
+        );
         pos += count;
     }
     cells
@@ -130,7 +148,9 @@ fn bench_parse_legacy(c: &mut Criterion) {
     let mut group = c.benchmark_group("cell_layout/parse_legacy");
     for n in SIZES {
         let raw = legacy_ints(&mixed_cells(n));
-        group.throughput(Throughput::Elements(n as u64));
+        group.throughput(Throughput::Elements(
+            u64::try_from(n).expect("benchmark cell count fits u64"),
+        ));
         group.bench_with_input(BenchmarkId::new("nested", n), &raw, |b, raw| {
             b.iter(|| black_box(parse_legacy_nested(black_box(raw), n)));
         });
@@ -145,7 +165,9 @@ fn bench_parse_v51(c: &mut Criterion) {
     let mut group = c.benchmark_group("cell_layout/parse_v51");
     for n in SIZES {
         let (offsets, conn) = mixed_cells(n).into_parts();
-        group.throughput(Throughput::Elements(n as u64));
+        group.throughput(Throughput::Elements(
+            u64::try_from(n).expect("benchmark cell count fits u64"),
+        ));
         group.bench_function(BenchmarkId::new("nested", n), |b| {
             b.iter(|| black_box(parse_v51_nested(black_box(&offsets), black_box(&conn))));
         });
@@ -168,14 +190,20 @@ fn bench_read_file(c: &mut Criterion) {
     let n = 200_000;
     let path = dir.path().join("large.vtk");
     let mesh = VtkPolyData {
-        points: (0..n + 4).map(|i| [i as f32, 0.0, 0.0]).collect(),
+        // These consecutive coordinates are exact in f32: n + 4 < 2^24.
+        points: std::iter::successors(Some(0.0_f32), |i| Some(i + 1.0))
+            .take(n + 4)
+            .map(|i| [i, 0.0, 0.0])
+            .collect(),
         polygons: mixed_cells(n),
         ..Default::default()
     };
     write_vtk_polydata(&path, &mesh).expect("write large mesh");
     let mut group = c.benchmark_group("cell_layout/read_file");
     group.sample_size(10);
-    group.throughput(Throughput::Elements(n as u64));
+    group.throughput(Throughput::Elements(
+        u64::try_from(n).expect("benchmark cell count fits u64"),
+    ));
     group.bench_function(BenchmarkId::new("flat", n), |b| {
         b.iter(|| black_box(read_vtk_polydata(&path).expect("read large mesh")));
     });
@@ -187,7 +215,9 @@ fn bench_triangulate(c: &mut Criterion) {
     for n in SIZES {
         let flat = mixed_cells(n);
         let nested: Vec<Vec<u32>> = flat.iter().map(<[u32]>::to_vec).collect();
-        group.throughput(Throughput::Elements(n as u64));
+        group.throughput(Throughput::Elements(
+            u64::try_from(n).expect("benchmark cell count fits u64"),
+        ));
         group.bench_function(BenchmarkId::new("nested", n), |b| {
             b.iter(|| black_box(triangulate_nested(black_box(&nested))));
         });

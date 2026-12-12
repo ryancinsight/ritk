@@ -25,7 +25,7 @@ fn empty_cell_is_two_equal_offsets() {
     cells.push([3u32]);
     assert_eq!(cells.len(), 3);
     assert_eq!(cells.offsets(), &[0, 3, 3, 4]);
-    assert_eq!(cells.cell(1), &[] as &[u32]);
+    assert!(cells.cell(1).is_empty());
     assert_eq!(cells.connectivity(), &[0, 1, 2, 3]);
 }
 

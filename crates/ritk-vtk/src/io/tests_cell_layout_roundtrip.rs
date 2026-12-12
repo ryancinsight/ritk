@@ -18,8 +18,13 @@ fn tmp(dir: &TempDir, name: &str) -> PathBuf {
     dir.path().join(name)
 }
 
-fn points(n: usize) -> Vec<[f32; 3]> {
-    (0..n).map(|i| [i as f32, (i * i) as f32, 1.0]).collect()
+fn points(n: u8) -> Vec<[f32; 3]> {
+    (0..n)
+        .map(|i| {
+            let i = u16::from(i);
+            [f32::from(i), f32::from(i * i), 1.0]
+        })
+        .collect()
 }
 
 /// Mixed polygon sizes: a triangle, a quad and a pentagon sharing points.
@@ -201,7 +206,7 @@ fn stl_round_trips_triangles_as_uniform_cells() {
             .polygons
             .iter()
             .flatten()
-            .map(|&i| want.points[i as usize])
+            .map(|&i| want.points[usize::try_from(i).expect("fixture point index fits usize")])
             .collect();
         assert_eq!(read.points, corners);
     }
