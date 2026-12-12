@@ -288,6 +288,12 @@ python3 -m http.server --bind 127.0.0.1 --directory target/asterslice-web 8000
 Open [the local viewer](http://127.0.0.1:8000/). The browser CI build also
 produces the same standalone directory in the `asterslice-web` artifact.
 
+With Chrome installed, run `uv run scripts/browser_window.py target/asterslice-web`
+from the repository root. The script serves the packaged app on a temporary
+loopback port and loads three synthetic MR series. It verifies the opening
+window, five bands of Canvas2D pixels per series, and the result of a
+25-pixel drag for automatic, LINEAR_EXACT and SIGMOID windows.
+
 ### Embedding individual image views
 
 ```javascript
