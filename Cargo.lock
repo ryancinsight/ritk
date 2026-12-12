@@ -5030,6 +5030,7 @@ dependencies = [
  "anyhow",
  "apollo-fft",
  "eunomia",
+ "leto",
 ]
 
 [[package]]
