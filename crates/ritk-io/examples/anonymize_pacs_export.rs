@@ -73,11 +73,8 @@ fn main() -> anyhow::Result<()> {
         errors,
     } = anonymize_dicom_directory(input_dir, output_dir, &options)?;
     println!("  files={file_count} ok={success_count} errors={error_count}");
-    for record in &errors {
-        eprintln!(
-            "  error file #{} ({} bytes): {}",
-            record.ordinal, record.source_size, record.message
-        );
+    for (path, message) in &errors {
+        eprintln!("  error {path:?}: {message}");
     }
     if error_count > 0 {
         anyhow::bail!(

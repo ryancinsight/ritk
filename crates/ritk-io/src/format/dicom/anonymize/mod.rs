@@ -60,8 +60,7 @@ mod uid;
 pub mod verify;
 
 pub use directory::{
-    anonymize_dicom_directory, anonymize_dicom_directory_verified, AnonymizeErrorRecord,
-    AnonymizeStats,
+    anonymize_dicom_directory, anonymize_dicom_directory_verified, AnonymizeStats,
 };
 pub use pixel::PixelCleaningError;
 pub use profile::{AnonymizationProfile, TagAction};

@@ -75,10 +75,8 @@ impl<'a, 'py> FromPyObject<'a, 'py> for PyCleaningPolicy {
 ///   prefix, or could not be read at all, including per-file failures.
 /// - `"success_count"` (int): files successfully anonymized.
 /// - `"error_count"` (int): files that failed.
-/// - `"errors"` (list): `[[ordinal, error_msg], ...]` for failures, with
-///   `ordinal` an int. Files are identified by their one-based ordinal in
-///   the run, never by source path: source file names can contain patient
-///   identifiers.
+/// - `"errors"` (list[list[str]]): `[[path, error_msg], ...]` for failures.
+///   Source paths can contain patient identifiers.
 ///
 /// Raises:
 /// IOError: if the directories cannot be prepared or refer to the same directory.
@@ -135,10 +133,10 @@ pub fn anonymize_dicom_dir(
     dict.set_item("error_count", stats.error_count)?;
 
     let errors_list = PyList::empty(py);
-    for record in &stats.errors {
+    for (path, msg) in &stats.errors {
         let pair = PyList::empty(py);
-        pair.append(record.ordinal)?;
-        pair.append(record.message.clone())?;
+        pair.append(path.display().to_string())?;
+        pair.append(msg.clone())?;
         errors_list.append(pair)?;
     }
     dict.set_item("errors", errors_list)?;
