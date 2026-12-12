@@ -24,6 +24,12 @@ viewport, interaction-tool and completed-annotation state without receiving
 DICOM identifiers or pixel storage. Annotation state is bounded to a count and
 the latest kind/value summary; RITK retains the measurement math and units.
 
+A calibrated display width between zero and one uses exact linear mapping
+when the default is LINEAR. A file declaring LINEAR must still have width
+at least one. At exactly one, LINEAR is a threshold. A window drag moves
+by 1% of the initial width per pixel, up to four units per pixel. A long
+left drag tapers below half the starting width so the range stays positive.
+
 For downstream VTK work, `LoadedVolume` implements
 `TryFrom<&LoadedVolume> for ritk_vtk::VtkImageVolume`. The conversion reorders
 the RITK `[depth, row, column]` geometry into VTK `[x, y, z]` order without
