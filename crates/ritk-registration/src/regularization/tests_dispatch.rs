@@ -282,3 +282,27 @@ fn bending_energy_equals_curvature_volume() {
     let cu = super::dispatch_curvature(&f2, 1.0);
     assert_close(be, cu, FD_LOSS_TOL, "bending ≡ curvature volume");
 }
+
+// ── Widened reduction (#1176) ─────────────────────────────────────────────────
+
+/// A 32³ width ramp (`g_w = 1`) whose first voxel is pulled to −4096, so the
+/// first squared gradient is ≈ 3·2²⁴. A sequential `f32` sum then rounds each
+/// following `+1` away (ulp = 4) and lost ≈ 3·10⁴ of the total; the widened
+/// sum matches the exact value to `f32` output precision.
+#[test]
+fn gradient_mean_keeps_small_terms_after_a_large_one() {
+    let n = 32usize;
+    let mut field: Vec<f32> = (0..n * n * n).map(|i| (i % n) as f32).collect();
+    field[0] = -4096.0;
+    let got = super::gradient_squared_mean_volumetric(&field, 1, n, n, n);
+
+    // Voxel 0: g_d = g_h = 4096, g_w = 4097. Every other voxel off the last
+    // column has g_w = 1 (its d/h neighbours are equal); the last column 0.
+    let spike = 4097.0f64 * 4097.0 + 2.0 * 4096.0 * 4096.0;
+    let unit_terms = ((n - 1) * n * n - 1) as f64;
+    let expected = (spike + unit_terms) / (n * n * n) as f64;
+    assert!(
+        (f64::from(got) - expected).abs() <= 1e-6 * expected,
+        "mean |∇u|² {got} vs {expected}"
+    );
+}

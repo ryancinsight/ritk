@@ -17,6 +17,7 @@
 use coeus_core::{ComputeBackend, CpuAddressableStorage};
 use ritk_filter::resample::native::{fixed_world_points, resample_moving_at_world};
 use ritk_image::Image;
+use ritk_tensor_ops::WideSum;
 use ritk_transform::transform::affine::AtlasAffineTransform;
 
 /// `MSE = (1/N) · Σ (Fixed(x) − Moving(T(x)))²` of `moving` resampled through
@@ -51,15 +52,15 @@ where
 /// sequential `f32` sum drops most of each term once the running sum is
 /// ~2²⁴ times larger, biasing MSE low on clinical volume sizes.
 fn mean_squared_difference(f: &[f32], m: &[f32]) -> f32 {
-    let sum_sq: f64 = f
+    let sum_sq: WideSum = f
         .iter()
         .zip(m.iter())
         .map(|(&fv, &mv)| {
             let d = f64::from(mv) - f64::from(fv);
             d * d
         })
-        .sum();
-    (sum_sq / f.len() as f64) as f32
+        .collect();
+    sum_sq.mean(f.len())
 }
 
 #[cfg(test)]
