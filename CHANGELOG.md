@@ -84,8 +84,6 @@
 
 - [patch] [#1176](https://github.com/ryancinsight/ritk/issues/1176) K-means counts cluster members as integers and sums their intensities in `f64`. An `f32` count stopped at 2²⁴, so a cluster larger than that (e.g. the background of a 512×512×128 volume) got a centroid pulled toward its first voxel.
 - [patch] [#1478](https://github.com/ryancinsight/ritk/issues/1478) Marker-controlled watershed now assigns both signs of zero the same flood priority. A negative zero in a valley could move the dividing line off the ridge. Positive subnormals retain their distinct priority.
-- [patch] [#1194](https://github.com/ryancinsight/ritk/issues/1194) SLIC connectivity enforcement merges each small fragment into the adjacent component with the closest mean intensity over its whole boundary, preferring components of at least `min_component_size`. It previously took the first boundary voxel's neighbours in raster order, could choose a small neighbour, and rescanned the whole image twice for every small fragment. A 120×120 image of 2×2 fragments now takes 24 ms instead of 5.2 s in a debug build.
-- [patch] [#1479](https://github.com/ryancinsight/ritk/issues/1479) STAPLE documentation states the real clamp ε = 1e-6 (it said 1e-10) and lists how `staple` and Python `staple_ensemble` differ from SimpleITK's `STAPLEImageFilter`: adaptive prior, starting values, clamp, convergence test and foreground test. Results are unchanged.
 
 ## Proposed segmentation changes awaiting compatibility review
 
