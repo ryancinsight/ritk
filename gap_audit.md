@@ -12,7 +12,9 @@ On macOS, `cargo nextest run --locked -p ritk-snap --lib` passed 697 tests by de
 
 On main `1e51baeb3`, the #1424 PET preset at 0.3/0.6 mapped all four test pixels to white. The new assertions also exposed the #1233 drag and histogram floors and a Metal MIP mapping error. File admission retains the [PS3.3 C.11.2](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.11.2.html) width constraints. The same resolved mapping supplies CPU and GPU. A subunit default display interval uses the existing exact shader path.
 
-On macOS arm64, `cargo nextest run --locked -p ritk-snap --lib` passed 690 tests. With `WGPU_BACKEND=metal` and `--features eframe-shell -j 4` it passed 1,112, including MIP and VR readbacks. Both runs exclude three external-data tests. Strict Clippy passed for the feature-enabled library and tests. The default build has existing unused-code diagnostics. The wasm32 library check passed with an unused helper warning. Installed-host evidence is pending.
+On macOS arm64, `cargo nextest run --locked -p ritk-snap --lib` passed 690 tests. With `WGPU_BACKEND=metal` and `--features eframe-shell -j 4` it passed 1,112, including MIP and VR readbacks. Both runs exclude three external-data tests. Strict Clippy passed for the feature-enabled library and tests. The default build has existing unused-code diagnostics. The wasm32 library check passed with an unused helper warning. Installed Windows and PET preset interactions remain open.
+
+With the same locked Métis revision and release WebAssembly bundles, the [#1233 replay](scripts/browser_window.py) fails three times on `1e51baeb3`. The automatic MR window opens at 600/1200 and both authored widths jump from 0.875 to 100.875 on a 25-pixel drag. On `69c49b09e`, the middle plane opens at 0.5/0.5, all 15 Canvas2D samples match independent RGBA values, and the final widths are 0.625 and 1.09375. Each increases by exactly 25%.
 
 ## Spatial validation [patch]
 
@@ -127,9 +129,8 @@ Six failures in the macOS ARM64 optimized wheel traced to three numeric differen
 
 ## RITK PNG 0.4.1 [patch]
 
-On `1e51baeb3`, [#1219](https://github.com/ryancinsight/ritk/issues/1219) was fixed for gray by `0a58d9a15`, but RGB rejected Rgb16. All 65,536 codes fit the 24-bit binary32 significand. The downstream test checks each channel, natural ordering, mixed depths and grayscale rejection. JPEG has a separate eight-bit display contract. The [first comparison](https://github.com/ryancinsight/ritk/blob/aaf8eaed761cf1ebb99b0c40ae9aa677c5be5527/gap_audit.md#ritk-png-041-patch) covers 738 PNG and IO tests, package verification and 223 passing API checks with 30 skips using the original locks. With Serde 1.0.230 replacing yanked 1.0.229, all 846 PNG, IO and spatial tests pass with no skips. Repeat `cargo package --locked -p ritk-png` and the locked Rustdoc comparison before publication.
-
-Both a registry-only 0.4.0 consumer and an unlocked 0.4.1 archive failed E0277 in leto-ops 0.52.0 with Eunomia 0.12.2. A fresh consumer using a checksum-verified local registry with [Leto #524](https://github.com/ryancinsight/leto/pull/524) at `38142042` (leto 0.52.2 and leto-ops 0.52.1) read 196,608 RGB components exactly. Keep the publisher on hold pending public resolution without overrides.
+- On `1e51baeb3`, [#1219](https://github.com/ryancinsight/ritk/issues/1219) was fixed for gray by `0a58d9a15`, but RGB rejected Rgb16. All 65,536 codes fit the 24-bit binary32 significand. The downstream test checks each channel, natural ordering, mixed depths and grayscale rejection. JPEG has a separate eight-bit display contract. The [first comparison](https://github.com/ryancinsight/ritk/blob/aaf8eaed761cf1ebb99b0c40ae9aa677c5be5527/gap_audit.md#ritk-png-041-patch) covers 738 PNG and IO tests, package verification and 223 passing API checks with 30 skips using the original locks. With Serde 1.0.230 replacing yanked 1.0.229, all 846 PNG, IO and spatial tests pass with no skips. Repeat `cargo package --locked -p ritk-png` and the locked Rustdoc comparison before publication.
+- Both a registry-only 0.4.0 consumer and an unlocked 0.4.1 archive failed E0277 in leto-ops 0.52.0 with Eunomia 0.12.2. A fresh consumer using a checksum-verified local registry with [Leto #524](https://github.com/ryancinsight/leto/pull/524) at `38142042` (leto 0.52.2 and leto-ops 0.52.1) read 196,608 RGB components exactly. Keep the publisher on hold pending public resolution without overrides.
 
 ## MGZ compute reader
 

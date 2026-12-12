@@ -11,7 +11,7 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 ### Priority work
 
 - [patch] Hold [RITK PNG 0.4.1](gap_audit.md#ritk-png-041-patch) for [#1219](https://github.com/ryancinsight/ritk/issues/1219) until clean public resolution after [Leto #524](https://github.com/ryancinsight/leto/pull/524).
-- [patch] On installed Windows and browser hosts, verify the opening plane’s [initial contrast](https://github.com/ryancinsight/ritk/issues/1283), [fractional display windows](https://github.com/ryancinsight/ritk/issues/1424) and [window controls](https://github.com/ryancinsight/ritk/issues/1233) for AsterSlice 0.4.0.
+- [patch] After the [Chrome MR replay](scripts/browser_window.py), verify installed Windows controls and PET presets on both hosts. Track the opening plane’s [initial contrast](https://github.com/ryancinsight/ritk/issues/1283), [fractional display windows](https://github.com/ryancinsight/ritk/issues/1424) and [window controls](https://github.com/ryancinsight/ritk/issues/1233) for AsterSlice 0.4.0.
 
 | Target | Backlog work and disposition |
 | --- | --- |
