@@ -18,6 +18,8 @@ The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.
 - [x] [patch] Native [Apple-silicon](https://github.com/ryancinsight/ritk/actions/runs/45125986365/job/137531685370) and [Intel Safari](https://github.com/ryancinsight/ritk/actions/runs/45125986365/job/137531685361) each verified all three raw and displayed MRI planes on main `407de02a7`. [Nine browser scenarios](https://github.com/ryancinsight/ritk/actions/runs/45125986365), [Rust CI](https://github.com/ryancinsight/ritk/actions/runs/45125985185) and [Python CI](https://github.com/ryancinsight/ritk/actions/runs/45125984845) passed.
 - [ ] [patch] Attach exact-revision evidence for the local exits and this member’s [Atlas qualification criteria](https://github.com/ryancinsight/atlas/blob/17b0124a7548ad81e817284afc5cb115c1d1bc78/docs/parity/repositories.json).
 
+[major] DICOM release remains blocked on the [proposed migration](adr/0072-dicom-frame-migration.md), provider coordination and downstream qualification.
+
 ## Patch sprint checklist
 
 The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-checkpoints) identify the crates supplying these AsterSlice-numbered checkpoints. Close .0 through .9 in order and finish required .10+ work before advancing the minor. Keep added patches in the same subsection with their own exit and evidence. Prefix version numbers with the member name when recording off-cycle crate work. For every exit, record the exact revision, affected package versions, commands, fixture digest, executed tests and skips, host/build profile, results and artifact IDs in the [gap audit](../gap_audit.md).

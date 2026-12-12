@@ -89,6 +89,15 @@
   unreachable path or a diagnostic infinity. The typed whole-graph report
   retains SI lengths which can be represented in metres but not millimetres.
 
+## ritk-dicom 0.7.0 (proposed)
+
+### Breaking
+
+[ADR 0072](docs/adr/0072-dicom-frame-migration.md) records the source migration from 0.6.0.
+
+- [major] When constructing `DecodeFrameRequest`, set `stored_padding` from the declared stored integer range. Use `None` when absent. When constructing `DecodedFrame`, return the corresponding `padding` mask. Callers destructuring a frame must retain the mask alongside `pixels` for measurements and display.
+- [major] Extend exhaustive `TransferSyntaxKind` matches for `EncapsulatedUncompressed`, `DeflatedImageFrame`, `HtJ2kLossless`, `HtJ2kLosslessRpcl` and `HtJ2k`. Route by declared syntax and decoder support. Reject unsupported inputs explicitly.
+
 ## RITK Codecs (unreleased)
 
 ### Added
