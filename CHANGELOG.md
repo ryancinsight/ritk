@@ -27,6 +27,7 @@
 
 ### Changed
 
+- [patch] Hold automatic publication of ritk-vtk 0.6.0 until its ritk-spatial 0.7.0 dependency is available. Remove the obsolete 0.5.0 entry so the remaining packages can be checked.
 - [patch] Legacy, VTK 5.1 and XML readers fill the flat layout directly; the 5.1 and XML readers keep the file's own offsets and connectivity. Parsing is 8 to 47 times faster in `benches/cell_layout_comparison.rs`.
 
 ## AsterSlice 0.4.0 (private viewer, unreleased)

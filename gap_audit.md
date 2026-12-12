@@ -40,6 +40,14 @@ With the same locked Métis revision and release WebAssembly bundles, the [#1233
 
 The published ritk-spatial 0.6.0 accepted JSON `[0,-2,1]`. The identical consumer rejected it on `428975df1`. Checked construction, decoding and mutation cover 11 values on each of three axes, including both signed zeros and their adjacent representable values. On `5e47e2541`, both unchecked writes compiled and four stride regressions admitted overflow. Under [ADR 0070](docs/adr/0070-checked-voxel-spacing.md), the [#1170](https://github.com/ryancinsight/ritk/issues/1170) writes fail with E0596, the six stride cases pass and all 1,355 Spatial, Filter and Image IO tests pass. The lock selects Serde 1.0.230 after 1.0.229 was yanked. The patch-mode API comparison reports 223 passes and 30 skips but misses this trait removal. The 0.7.0 comparison skips all 253 checks. The compiler establishes the break. Hold coordinated publication.
 
+## VTK release dependency [patch]
+
+After [#1459](https://github.com/ryancinsight/ritk/pull/1459), [the planner](https://github.com/ryancinsight/ritk/actions/runs/48941405474) rejected the stale VTK 0.5.0 entry on `17a641336`. The pinned Atlas planner reproduces the rejection. Packaging VTK 0.6.0 requires Spatial `^0.7.0`. Cargo cannot resolve that dependency while the newest registry version is 0.6.0. Fresh consumers independently fail to resolve Spatial 0.7.0 and VTK 0.6.0.
+
+The pinned planner returns `count=0` with the stale VTK entry removed. All 29 remaining names and versions match the publishable manifests. The workflow triggers, permissions and all other job inputs are unchanged.
+
+Hold VTK alongside [Spatial](docs/adr/0070-checked-voxel-spacing.md) until the provider is available and the [release checklist](docs/ritk-stable-qualification.md) passes. Keep the release validator and manual release gates unchanged.
+
 ## Incremental release baseline
 
 Reviewed [ritk-snap 0.3.1](crates/ritk-snap/Cargo.toml) at [85280aa0b7ff](https://github.com/ryancinsight/ritk/tree/85280aa0b7ffb3b5376780ebf1cb2bae296fe83b). The viewer manifest disables Cargo publication. Verify the installed application separately from the format libraries.
