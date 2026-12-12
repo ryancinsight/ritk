@@ -5,6 +5,7 @@ use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 use bytes::Bytes;
+use ritk_codecs::pixel_layout::StoredPaddingMask;
 
 use super::{
     BoundedDicomParseBackend, DecodeFrameRequest, DecodedFrame, DicomParseBackend,
@@ -109,6 +110,101 @@ impl EncapsulatedFrameSource for DicomFile {
 
 impl PixelDecodeBackend<DicomFile> for NativeBackend {
     fn decode_frame(object: &DicomFile, request: DecodeFrameRequest) -> Result<DecodedFrame> {
+        Self::decode(object, request, Owned)
+    }
+}
+
+impl NativeBackend {
+    /// Decode one frame into an exact-size disjoint volume plane.
+    ///
+    /// # Errors
+    ///
+    /// Rejects inconsistent sample counts and all errors of the owned decoder.
+    /// Discard the destination on error.
+    pub fn decode_frame_into(
+        object: &DicomFile,
+        request: DecodeFrameRequest,
+        destination: &mut [f32],
+    ) -> Result<StoredPaddingMask> {
+        Self::decode(object, request, destination)
+    }
+}
+
+// A frame has exactly layout.samples_per_frame() calibrated values and an
+// equal number of padding bits. Keep the owned backend for standalone calls.
+// For reconstruction, writing validated native samples into an existing
+// plane avoids a second full plane and a copy. Encapsulated and special
+// scalar decoders own their output, so check its length before copying.
+// A caller must discard a partially written plane on a padding error.
+// The shifted-field fixture checks both destinations against exact samples.
+trait Destination {
+    type Output;
+    fn decoded(self, frame: DecodedFrame) -> Result<Self::Output>;
+    fn native(
+        self,
+        bytes: &[u8],
+        request: DecodeFrameRequest,
+        high: Option<u16>,
+    ) -> Result<Self::Output>;
+}
+
+struct Owned;
+
+impl Destination for Owned {
+    type Output = DecodedFrame;
+    fn decoded(self, frame: DecodedFrame) -> Result<Self::Output> {
+        Ok(frame)
+    }
+    fn native(
+        self,
+        bytes: &[u8],
+        request: DecodeFrameRequest,
+        high: Option<u16>,
+    ) -> Result<Self::Output> {
+        let (pixels, padding) = ritk_codecs::pixel_layout::decode_native_pixel_bytes_with_padding(
+            bytes,
+            request.layout,
+            high,
+            request.stored_padding.map(|range| range.as_stored_i64()),
+        )?;
+        Ok(DecodedFrame { pixels, padding })
+    }
+}
+
+impl Destination for &mut [f32] {
+    type Output = StoredPaddingMask;
+    fn decoded(self, frame: DecodedFrame) -> Result<Self::Output> {
+        anyhow::ensure!(
+            self.len() == frame.pixels.len(),
+            "DICOM slice size mismatch"
+        );
+        self.copy_from_slice(&frame.pixels);
+        Ok(frame.padding)
+    }
+    fn native(
+        self,
+        bytes: &[u8],
+        request: DecodeFrameRequest,
+        high: Option<u16>,
+    ) -> Result<Self::Output> {
+        ritk_codecs::pixel_layout::decode_native_pixel_bytes_into(
+            bytes,
+            request.layout,
+            high,
+            request.stored_padding.map(|range| range.as_stored_i64()),
+            self,
+        )
+    }
+}
+
+impl NativeBackend {
+    // Resolve syntax, scalar encoding and frame bounds once. Only the storage
+    // destination varies between the standalone decoder and reconstruction.
+    fn decode<D: Destination>(
+        object: &DicomFile,
+        request: DecodeFrameRequest,
+        destination: D,
+    ) -> Result<D::Output> {
         let found = TransferSyntaxKind::from_uid(object.meta().transfer_syntax());
         if found != request.transfer_syntax {
             bail!(
@@ -133,7 +229,7 @@ impl PixelDecodeBackend<DicomFile> for NativeBackend {
                 encoding == crate::ScalarEncoding::Integer,
                 "encapsulated floating Pixel Data is invalid in a standard transfer syntax"
             );
-            return NativeCodecBackend::decode_frame(object, request);
+            return destination.decoded(NativeCodecBackend::decode_frame(object, request)?);
         }
         if encoding != crate::ScalarEncoding::Integer
             || layout.bits_allocated == 1
@@ -147,7 +243,7 @@ impl PixelDecodeBackend<DicomFile> for NativeBackend {
                 layout.pixel_representation,
             )?;
             let pixels = values.decode(index, frame_count, layout)?;
-            return Ok(DecodedFrame {
+            return destination.decoded(DecodedFrame {
                 padding: ritk_codecs::pixel_layout::StoredPaddingMask::new(pixels.len()),
                 pixels,
             });
@@ -167,13 +263,7 @@ impl PixelDecodeBackend<DicomFile> for NativeBackend {
             "frame {index} out of range for native Pixel Data byte length {} and frame byte length {frame_bytes}",
             bytes.len()
         ))?;
-        let (pixels, padding) = ritk_codecs::pixel_layout::decode_native_pixel_bytes_with_padding(
-            frame,
-            layout,
-            object.high_bit()?,
-            request.stored_padding.map(|range| range.as_stored_i64()),
-        )?;
-        Ok(DecodedFrame { pixels, padding })
+        destination.native(frame, request, object.high_bit()?)
     }
 }
 

@@ -10,6 +10,7 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 
 ### Priority work
 
+- [minor] Coordinate ritk-codecs 0.9.0 and ritk-dicom 0.7.0 before releasing the RITK I/O consumer. Both versions need release-cohort review and fresh registry checks.
 - [patch] Qualify the [shared native session](https://github.com/ryancinsight/ritk/issues/1414) against four decoded captures per platform and repeated saved-study loads. Interactive host support remains separate.
 - [patch] After the [Chrome MR replay](scripts/browser_window.py) of [per-image windows](https://github.com/ryancinsight/ritk/issues/1308), verify installed Windows controls and PET presets on both hosts. Track the opening plane’s [initial contrast](https://github.com/ryancinsight/ritk/issues/1283), [fractional display windows](https://github.com/ryancinsight/ritk/issues/1424) and [window controls](https://github.com/ryancinsight/ritk/issues/1233) for AsterSlice 0.4.0.
 

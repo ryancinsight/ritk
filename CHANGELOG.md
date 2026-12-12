@@ -8,6 +8,12 @@
 
 # CHANGELOG
 
+## ritk-codecs 0.9.0 and ritk-dicom 0.7.0 (unreleased)
+
+### Added
+
+- [minor] Decode native integer pixels into an exact caller-owned plane with `decode_native_pixel_bytes_into` and `NativeBackend::decode_frame_into`. Both destinations share stored-field extraction, padding and calibration. The owned frame API remains available.
+
 ## ritk-spatial 0.7.0 (unreleased)
 
 ### Breaking
