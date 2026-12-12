@@ -130,6 +130,10 @@ fn classic_pet_window_preset_keeps_fractional_calibrated_width() -> anyhow::Resu
     use ritk_dicom::dataset::{DataElement, Dataset, DicomFile, DicomTag, Sequence, Value, VR};
     use ritk_io::format::dicom::classic_pet_fixture::ClassicPetImage;
 
+    use crate::render::{slice_render::FrameRenderScratch, NamedColorMap, SliceRenderer};
+
+    let _trace = crate::tests::trace();
+    let arrange = tracing::info_span!("arrange").entered();
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("image.dcm");
     ClassicPetImage {
@@ -153,7 +157,31 @@ fn classic_pet_window_preset_keeps_fractional_calibrated_width() -> anyhow::Resu
         ..SnapApp::default()
     };
     let initial_revision = app.visual_revision;
+    // Retain the decoded PET calibration and sample the whole 2 x 2 plane
+    // at the black point, midpoint, upper endpoint and above saturation.
+    let volume = app.loaded.as_mut().expect("loaded PET");
+    assert_eq!(volume.shape, [1, 2, 2]);
+    volume.data = std::sync::Arc::new(vec![0.0, 0.3, 0.6, 1.0]);
+    drop(arrange);
+    let act = tracing::info_span!("act").entered();
     assert!(app.apply_browser_window_preset(0)?);
+    let mut scratch = FrameRenderScratch::default();
+    let size = SliceRenderer::render_rgba_into(
+        &mut scratch,
+        app.loaded.as_ref().expect("loaded PET"),
+        0,
+        0,
+        app.viewer_state.window_level(),
+        NamedColorMap::Grayscale,
+        false,
+    );
+    drop(act);
+    let _assert = tracing::info_span!("assert").entered();
+    assert_eq!(size, [2, 2]);
+    assert_eq!(
+        scratch.rgba,
+        [0, 0, 0, 255, 128, 128, 128, 255, 255, 255, 255, 255, 255, 255, 255, 255]
+    );
     assert_eq!(app.viewer_state.display_components(), (0.3, 0.6));
     assert_ne!(app.visual_revision, initial_revision);
     let saved_revision = app.visual_revision;

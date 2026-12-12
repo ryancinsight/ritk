@@ -4,9 +4,9 @@
 //! rewritten, and RITK refuses a folder that overlaps the source or already
 //! holds files.
 
+use super::dialog::pick_folder;
 use super::NativeViewerSession;
 use anyhow::{anyhow, Context, Result};
-use metis_platform::native::{pick, DialogSelection};
 use ritk_io::format::dicom::repair::{
     repair_dicom_study_with_input, StudyRepairInput, StudyRepairReport,
 };
@@ -74,9 +74,7 @@ impl NativeViewerSession {
     /// A bare-only study can thus be repaired even before ordinary loading
     /// succeeds. A cancelled dialog does not write files or replace the study.
     pub(super) fn repair_study_from_dialog(&mut self) -> Result<bool> {
-        self.repair_study_with_picker(|description| {
-            pick(DialogSelection::Folder).context(description)
-        })
+        self.repair_study_with_picker(|description| pick_folder().context(description))
     }
 
     pub(super) fn repair_study_with_picker(

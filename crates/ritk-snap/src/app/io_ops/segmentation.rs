@@ -106,12 +106,10 @@ impl SnapApp {
 
     /// Load a label map from a NIfTI file and replace the current segmentation.
     pub fn load_segmentation_dialog(&mut self) {
-        let Some(vol) = self.loaded.as_ref() else {
+        if self.loaded.is_none() {
             self.status_message = "Load segmentation: no volume loaded.".to_owned();
             return;
-        };
-        let expected_shape = vol.shape;
-
+        }
         let Some(path) = FileDialog::new()
             .add_filter("NIfTI", &["nii", "gz"][..])
             .pick_file()
@@ -119,80 +117,12 @@ impl SnapApp {
             return;
         };
 
-        match ritk_io::read_nifti_labels(&path) {
-            Ok((labels, shape)) => {
-                if shape != expected_shape {
-                    self.status_message = format!(
-                        "Segmentation shape {:?} does not match volume {:?}",
-                        shape, expected_shape
-                    );
-                    error!("{}", self.status_message);
-                    return;
-                }
-                match ritk_annotation::LabelMap::from_data(
-                    shape,
-                    labels,
-                    crate::label::default_label_table(),
-                ) {
-                    Ok(map) => {
-                        self.label_editor = Some(crate::label::LabelEditor::from_label_map(map));
-                        self.status_message =
-                            format!("Loaded segmentation from {}", path.display());
-                        info!("{}", self.status_message);
-                    }
-                    Err(e) => {
-                        self.status_message = format!("Segmentation data error: {e}");
-                        error!("{}", self.status_message);
-                    }
-                }
-            }
-            Err(e) => {
-                self.status_message = format!("Segmentation load failed: {e:#}");
-                error!("{}", self.status_message);
-            }
-        }
+        self.load_segmentation_nifti_file(&path);
     }
 
     /// Load a label map from a DICOM-SEG file and replace the current segmentation.
     ///
-    /// The reconstructed shape must match the currently loaded volume.
-    pub fn load_segmentation_dicom_seg_file(&mut self, path: &std::path::Path) {
-        let Some(vol) = self.loaded.as_ref() else {
-            self.status_message = "Load DICOM-SEG: no volume loaded.".to_owned();
-            return;
-        };
-        let expected_shape = vol.shape;
-
-        match ritk_io::read_dicom_seg(path) {
-            Ok(seg) => match ritk_io::dicom_seg_to_label_map(&seg) {
-                Ok(map) => {
-                    if map.shape.0 != expected_shape {
-                        self.status_message = format!(
-                            "DICOM-SEG shape {:?} does not match volume {:?}",
-                            map.shape, expected_shape
-                        );
-                        error!("{}", self.status_message);
-                        return;
-                    }
-                    self.label_editor = Some(crate::label::LabelEditor::from_label_map(map));
-                    self.status_message = format!("Loaded DICOM-SEG from {}", path.display());
-                    info!("{}", self.status_message);
-                }
-                Err(e) => {
-                    self.status_message = format!("DICOM-SEG decode failed: {e:#}");
-                    error!("{}", self.status_message);
-                }
-            },
-            Err(e) => {
-                self.status_message = format!("DICOM-SEG load failed: {e:#}");
-                error!("{}", self.status_message);
-            }
-        }
-    }
-
-    /// Load a label map from a DICOM-SEG file and replace the current segmentation.
-    ///
-    /// The reconstructed shape must match the currently loaded volume.
+    /// Each frame must identify a plane on the loaded patient grid.
     pub fn load_segmentation_dicom_seg_dialog(&mut self) {
         let Some(path) = FileDialog::new()
             .add_filter("DICOM SEG", &["dcm", "dicom"][..])

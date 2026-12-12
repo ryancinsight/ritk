@@ -32,6 +32,7 @@ mod dicom_workflows;
 #[cfg(feature = "eframe-shell")]
 mod distribution;
 mod file_window;
+mod initial_contrast;
 #[cfg(not(target_arch = "wasm32"))]
 mod load_tasks;
 #[cfg(test)]
@@ -48,8 +49,10 @@ mod presentation_snapshot;
 #[cfg(test)]
 #[cfg(feature = "eframe-shell")]
 mod rt;
+#[cfg(not(target_arch = "wasm32"))]
+mod seg_grid;
 #[cfg(test)]
-#[cfg(feature = "eframe-shell")]
+#[cfg(not(target_arch = "wasm32"))]
 mod seg_load;
 #[cfg(test)]
 #[cfg(feature = "eframe-shell")]

@@ -5,6 +5,8 @@
 
 use std::cmp::Ordering;
 
+use eunomia::FloatElement;
+
 use super::{bilinear_mask, tiled_rows, DynamicSeriesError, FractionalPixelShift};
 
 /// Positive spacing of the shift grid, in pixels.
@@ -110,7 +112,7 @@ fn alignment_score(
     if count == 0 {
         return Ok(None);
     }
-    let mean = sum / count as f64;
+    let mean = sum / f64::from_count(count);
     mean.is_finite()
         .then_some(Some(mean))
         .ok_or(DynamicSeriesError::NonFiniteSample)

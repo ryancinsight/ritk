@@ -1,7 +1,7 @@
-//! Windows window lifecycle and capture entry points.
+//! Native window and offscreen capture entry points using one session lifecycle.
 use super::*;
 
-/// Run one loaded DICOM study through the interactive Métis native host.
+/// Run one loaded DICOM study through the Métis native session.
 ///
 /// RITK opens and decodes `initial_path`, optionally selecting
 /// `initial_series_uid` after discovery, applies its existing hanging protocol
@@ -11,11 +11,14 @@ use super::*;
 /// The Métis host owns the visible window, finite event wait, framebuffer
 /// presentation and terminal cleanup. When `capture` is supplied, the window
 /// is hidden and the session closes after its first idle event batch, then
-/// writes the final composed RITK framebuffer.
+/// writes the final composed RITK framebuffer. On other native targets capture
+/// uses a bounded offscreen surface; interactive launch without capture is not
+/// yet available.
 ///
 /// # Errors
 /// Returns a DICOM load, frame conversion, native-host, or capture error. A
 /// missing path and a host destruction before a requested capture are errors.
+/// A non-Windows invocation without a capture destination also returns an error.
 #[must_use = "the session outcome records host and viewer transitions"]
 pub fn run_native_viewer(
     initial_path: impl AsRef<Path>,
@@ -39,7 +42,8 @@ pub fn run_native_viewer(
 /// RITK discovers the startup study, loads `initial_series_uid` into panel 1,
 /// and loads `comparison_series_uid` into panel 2. The two panels retain
 /// independent slice, zoom, pan and cine state. Both identifiers must name
-/// different series in the selected study directory.
+/// different series in the selected study directory. Non-Windows hosts require
+/// a capture destination.
 ///
 /// # Errors
 /// Returns an error if either series is absent, the identifiers are equal, a
@@ -71,7 +75,7 @@ pub fn run_native_comparison_viewer(
 ///
 /// # Errors
 /// Returns the same DICOM load, frame conversion, native-host, and capture
-/// errors as [`run_native_viewer`].
+/// errors as [`run_native_viewer`]. Non-Windows hosts require a capture destination.
 #[must_use = "the session outcome records host and viewer transitions"]
 pub fn run_native_responsive_viewer(
     initial_path: impl AsRef<Path>,
@@ -97,6 +101,11 @@ pub(crate) fn run_native_session(
     capture_application: bool,
     comparison_series_uid: Option<&str>,
 ) -> Result<NativeViewerOutcome> {
+    #[cfg(not(windows))]
+    anyhow::ensure!(
+        capture.is_some(),
+        "interactive Métis host requires Windows; supply a capture destination"
+    );
     let observation = Arc::new(NativeViewerObservation::default());
     let session = startup::create_session(
         initial_path,
@@ -107,19 +116,24 @@ pub(crate) fn run_native_session(
         comparison_series_uid,
         Arc::clone(&observation),
     )?;
-    let config = WindowConfig::with_visibility(
-        PRODUCT_NAME,
-        INITIAL_WIDTH,
-        INITIAL_HEIGHT,
-        if capture.is_some() {
-            WindowVisibility::Hidden
-        } else {
-            WindowVisibility::Visible
-        },
-    )?;
+    #[cfg(windows)]
+    {
+        let config = WindowConfig::with_visibility(
+            PRODUCT_NAME,
+            INITIAL_WIDTH,
+            INITIAL_HEIGHT,
+            if capture.is_some() {
+                WindowVisibility::Hidden
+            } else {
+                WindowVisibility::Visible
+            },
+        )?;
 
-    run_native_application(&config, session, EVENT_WAIT)
-        .map_err(|error| anyhow!("Métis native viewer host failed: {error}"))?;
+        run_native_application(&config, session, EVENT_WAIT)
+            .map_err(|error| anyhow!("Métis native viewer host failed: {error}"))?;
+    }
+    #[cfg(not(windows))]
+    super::headless::run(session)?;
 
     let final_frame = observation
         .final_frame

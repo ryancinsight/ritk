@@ -29,11 +29,11 @@ use anyhow::{anyhow, Result};
 use arrayvec::{ArrayString, ArrayVec};
 use frame::{render_orthogonal_views, render_orthogonal_views_into, RenderedView};
 use metis_platform::Framebuffer;
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 
 pub(super) fn show_image_overlay(app: &SnapApp, capture_application: bool) -> bool {
@@ -105,7 +105,7 @@ pub(super) struct NativeViewerSession {
     pub(super) reference_lines: bool,
     pub(super) position_sync: super::synchronization::PositionSync,
     pub(super) observation: Arc<NativeViewerObservation>,
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) clock_start: Instant,
     pub(super) series_browser: Option<SeriesBrowser>,
     /// Order applied to acquired planes. Position matches the reader's spatial stack.
@@ -116,19 +116,19 @@ pub(super) struct NativeViewerSession {
     #[cfg(target_arch = "wasm32")]
     pub(super) web_export: Option<super::web_export::WebExport>,
     /// Source of filesystem study exports.
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) study_root: Option<PathBuf>,
     /// Latest completed de-identified export from the open catalog.
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) exported_copy: Option<PathBuf>,
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) registration: Option<super::registration::RegistrationJob>,
     pub(super) primary_series_index: Option<usize>,
     /// Expected panel count for an in-flight multi-series load; zero idle.
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) series_load_total: usize,
     /// Last reported `(loaded, total)` progress; sentinel while unreported.
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) series_load_reported: (usize, usize),
     pub(super) compare_panels: ArrayVec<ComparePanel, MAX_COMPARISON_PANELS>,
     pub(super) workspace_layout: WorkspaceLayout,
@@ -225,7 +225,7 @@ impl NativeViewerSession {
             grid_cursor: Default::default(),
             reference_lines: true,
             observation,
-            #[cfg(windows)]
+            #[cfg(not(target_arch = "wasm32"))]
             clock_start: Instant::now(),
             series_browser,
             image_sort: ritk_io::format::dicom::ImageSortMode::Position,
@@ -233,16 +233,16 @@ impl NativeViewerSession {
             open_requested: false,
             #[cfg(target_arch = "wasm32")]
             web_export: None,
-            #[cfg(windows)]
+            #[cfg(not(target_arch = "wasm32"))]
             study_root: None,
-            #[cfg(windows)]
+            #[cfg(not(target_arch = "wasm32"))]
             exported_copy: None,
-            #[cfg(windows)]
+            #[cfg(not(target_arch = "wasm32"))]
             registration: None,
             primary_series_index,
-            #[cfg(windows)]
+            #[cfg(not(target_arch = "wasm32"))]
             series_load_total: 0,
-            #[cfg(windows)]
+            #[cfg(not(target_arch = "wasm32"))]
             series_load_reported: (usize::MAX, usize::MAX),
             compare_panels: ArrayVec::new(),
             workspace_layout: WorkspaceLayout::Orthogonal,
@@ -263,7 +263,7 @@ impl NativeViewerSession {
         Ok(session)
     }
 
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn elapsed_seconds(&self) -> f64 {
         self.clock_start.elapsed().as_secs_f64()
     }
@@ -324,7 +324,7 @@ impl NativeViewerSession {
     }
 
     pub(super) fn refresh_frame(&mut self) -> Result<()> {
-        #[cfg(windows)]
+        #[cfg(not(target_arch = "wasm32"))]
         self.pump_series_loads();
         if self.app.loaded.is_some() {
             let axes = if self.workspace_layout.is_grid() {

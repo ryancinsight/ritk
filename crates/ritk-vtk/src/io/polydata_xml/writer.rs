@@ -81,34 +81,26 @@ pub(crate) fn write_vtp_str(poly: &VtkPolyData) -> String {
     s
 }
 
-fn write_cells(s: &mut String, tag: &str, cells: &[Vec<u32>]) {
-    let mut conn: Vec<u32> = Vec::new();
-    let mut offs: Vec<u32> = Vec::new();
-    let mut cum = 0u32;
-    for cell in cells {
-        conn.extend_from_slice(cell);
-        cum += cell.len() as u32;
-        offs.push(cum);
-    }
+fn write_cells(s: &mut String, tag: &str, cells: &gaia::domain::topology::PackedRows<u32>) {
     writeln!(s, "      <{}>", tag).expect("infallible write");
     writeln!(
         s,
-        r#"        <DataArray type="Int32" Name="connectivity" format="ascii">"#
+        r#"        <DataArray type="Int64" Name="connectivity" format="ascii">"#
     )
     .expect("infallible: validated precondition");
     write!(s, "       ").expect("infallible write");
-    for v in &conn {
+    for v in cells.values() {
         write!(s, " {}", v).expect("infallible write");
     }
     writeln!(s).expect("infallible write");
     writeln!(s, "        </DataArray>").expect("infallible write");
     writeln!(
         s,
-        r#"        <DataArray type="Int32" Name="offsets" format="ascii">"#
+        r#"        <DataArray type="Int64" Name="offsets" format="ascii">"#
     )
     .expect("infallible: validated precondition");
     write!(s, "       ").expect("infallible write");
-    for v in &offs {
+    for v in &cells.offsets()[1..] {
         write!(s, " {}", v).expect("infallible write");
     }
     writeln!(s).expect("infallible write");
@@ -127,7 +119,7 @@ mod tests {
     fn triangle() -> VtkPolyData {
         let mut p = VtkPolyData::default();
         p.points = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
-        p.polygons = vec![vec![0, 1, 2]];
+        p.polygons = gaia::domain::topology::PackedRows::from_rows(vec![vec![0, 1, 2]]);
         p
     }
 

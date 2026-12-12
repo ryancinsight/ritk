@@ -111,6 +111,22 @@ pub enum EdgeWeighting {
 }
 
 impl EdgeWeighting {
+    /// Whether a larger number represents stronger connectivity rather than
+    /// a longer existing connection.
+    #[must_use]
+    pub const fn is_strength(self) -> bool {
+        !matches!(self, Self::MeanLength)
+    }
+
+    #[inline]
+    pub(crate) fn path_cost(self, weight: f64) -> f64 {
+        if self.is_strength() {
+            weight.recip()
+        } else {
+            weight
+        }
+    }
+
     /// Whether the weight is an average rather than a sum.
     ///
     /// An average needs its accumulator divided by the contributing count at the

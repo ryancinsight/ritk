@@ -146,11 +146,7 @@ pub fn validate_physical_geometry(metadata: &ImageMetadata<3>) -> Result<(), Vol
     {
         return Err(VolumeError::NonFiniteOrigin { axis });
     }
-    for (axis, value) in metadata.spacing().to_array().into_iter().enumerate() {
-        if !value.is_finite() || value <= 0.0 {
-            return Err(VolumeError::InvalidSpacing { axis });
-        }
-    }
+    validate_axis_spacing(metadata.spacing().to_array())?;
     if let Some(index) = metadata
         .direction()
         .iter()
@@ -297,6 +293,17 @@ pub enum VolumeError {
     /// Per-frame calibration does not match the depth axis.
     #[error(transparent)]
     CalibrationShape(#[from] CalibrationShapeError),
+}
+
+// Retain the defensive check at the volume boundary for externally supplied
+// metadata. A safe Spacing constructor now rejects these values earlier.
+fn validate_axis_spacing(components: [f64; 3]) -> Result<(), VolumeError> {
+    for (axis, value) in components.into_iter().enumerate() {
+        if !value.is_finite() || value <= 0.0 {
+            return Err(VolumeError::InvalidSpacing { axis });
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

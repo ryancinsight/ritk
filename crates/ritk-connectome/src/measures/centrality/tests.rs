@@ -11,7 +11,7 @@ const TOLERANCE: f64 = 1.0e-9;
 /// intermediary pair, its centrality is exactly 1 and the endpoints' is 0.
 #[test]
 fn the_middle_of_a_path_carries_all_the_traffic() {
-    let values = betweenness(&path_graph());
+    let values = betweenness(&path_graph()).expect("representable fixture");
     assert!((values[1] - 1.0).abs() < TOLERANCE, "got {}", values[1]);
     assert!(values[0].abs() < TOLERANCE);
     assert!(values[2].abs() < TOLERANCE);
@@ -21,7 +21,7 @@ fn the_middle_of_a_path_carries_all_the_traffic() {
 /// measure while the rim carries nothing.
 #[test]
 fn the_hub_of_a_star_saturates_and_the_rim_carries_nothing() {
-    let values = betweenness(&star());
+    let values = betweenness(&star()).expect("representable fixture");
     assert!((values[0] - 1.0).abs() < TOLERANCE, "got {}", values[0]);
     for (node, value) in values.iter().enumerate().skip(1) {
         assert!(value.abs() < TOLERANCE, "rim node {node} got {value}");
@@ -32,7 +32,10 @@ fn the_hub_of_a_star_saturates_and_the_rim_carries_nothing() {
 /// intermediary.
 #[test]
 fn a_complete_graph_has_no_intermediaries() {
-    for value in betweenness(&triangle()).iter() {
+    for value in betweenness(&triangle())
+        .expect("representable fixture")
+        .iter()
+    {
         assert!(value.abs() < TOLERANCE, "got {value}");
     }
 }
@@ -42,10 +45,13 @@ fn a_complete_graph_has_no_intermediaries() {
 #[test]
 fn graphs_under_three_nodes_have_zero_betweenness() {
     assert_eq!(
-        &*betweenness(&matrix_from_edges(2, &[(0, 1, 1.0)])),
+        &*betweenness(&matrix_from_edges(2, &[(0, 1, 1.0)])).expect("representable fixture"),
         &[0.0, 0.0]
     );
-    assert_eq!(&*betweenness(&matrix_from_edges(1, &[])), &[0.0]);
+    assert_eq!(
+        &*betweenness(&matrix_from_edges(1, &[])).expect("representable fixture"),
+        &[0.0]
+    );
 }
 
 // ── Ties are shared, not awarded ─────────────────────────────────────────
@@ -61,7 +67,7 @@ fn graphs_under_three_nodes_have_zero_betweenness() {
 fn equally_short_routes_split_the_credit() {
     // 0—1—2—3—0 with unit weights.
     let cycle = matrix_from_edges(4, &[(0, 1, 1.0), (1, 2, 1.0), (2, 3, 1.0), (3, 0, 1.0)]);
-    let values = betweenness(&cycle);
+    let values = betweenness(&cycle).expect("representable fixture");
 
     // By symmetry every node is equivalent, so every value must be equal.
     for value in values.iter() {
@@ -87,7 +93,7 @@ fn equally_short_routes_split_the_credit() {
 fn routes_of_equal_length_reached_by_different_sums_are_still_tied() {
     // 0 to 3 via 1 costs 1/3 + 1/6; via 2 costs 1/6 + 1/3. Equal, different order.
     let matrix = matrix_from_edges(4, &[(0, 1, 3.0), (1, 3, 6.0), (0, 2, 6.0), (2, 3, 3.0)]);
-    let values = betweenness(&matrix);
+    let values = betweenness(&matrix).expect("representable fixture");
     assert!(
         (values[1] - values[2]).abs() < TOLERANCE,
         "the two intermediaries must tie: {values:?}"
@@ -108,10 +114,11 @@ fn strengthening_a_bypass_takes_traffic_off_the_intermediary() {
     let direct = matrix_from_edges(3, &[(0, 1, 1.0), (1, 2, 1.0), (0, 2, 4.0)]);
 
     assert!(
-        betweenness(&via_middle)[1] > betweenness(&direct)[1],
+        betweenness(&via_middle).expect("representable fixture")[1]
+            > betweenness(&direct).expect("representable fixture")[1],
         "a heavier direct edge must reduce the intermediary's betweenness"
     );
-    assert!(betweenness(&direct)[1].abs() < TOLERANCE);
+    assert!(betweenness(&direct).expect("representable fixture")[1].abs() < TOLERANCE);
 }
 
 // ── Bounds and disconnection ─────────────────────────────────────────────
@@ -129,7 +136,11 @@ fn values_stay_within_the_unit_range() {
             (1, 4, 0.5),
         ],
     );
-    for (node, value) in betweenness(&matrix).iter().enumerate() {
+    for (node, value) in betweenness(&matrix)
+        .expect("representable fixture")
+        .iter()
+        .enumerate()
+    {
         assert!(
             (0.0..=1.0).contains(value),
             "node {node} out of range: {value}"
@@ -143,7 +154,7 @@ fn values_stay_within_the_unit_range() {
 fn a_disconnected_graph_credits_only_within_its_components() {
     // A path 0—1—2 and an isolated pair 3—4.
     let matrix = matrix_from_edges(5, &[(0, 1, 1.0), (1, 2, 1.0), (3, 4, 1.0)]);
-    let values = betweenness(&matrix);
+    let values = betweenness(&matrix).expect("representable fixture");
 
     assert!(
         values[1] > 0.0,
@@ -155,7 +166,10 @@ fn a_disconnected_graph_credits_only_within_its_components() {
 
 #[test]
 fn a_graph_with_no_edges_has_zero_betweenness() {
-    for value in betweenness(&matrix_from_edges(4, &[])).iter() {
+    for value in betweenness(&matrix_from_edges(4, &[]))
+        .expect("representable fixture")
+        .iter()
+    {
         assert_eq!(*value, 0.0);
     }
 }
@@ -186,7 +200,8 @@ fn a_tied_lattice_reproduces_its_exact_values() {
             }
         }
     }
-    let values = betweenness(&matrix_from_edges(side * side, &edges));
+    let values =
+        betweenness(&matrix_from_edges(side * side, &edges)).expect("representable fixture");
     let digest = values
         .iter()
         .fold(0xcbf2_9ce4_8422_2325_u64, |hash, value| {

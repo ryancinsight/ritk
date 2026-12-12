@@ -8,6 +8,8 @@
 
 use std::cmp::Ordering;
 
+use eunomia::FloatElement;
+
 use horae::time::Instant;
 
 /// One frame of a dynamic series and the samples inside the chosen region.
@@ -465,7 +467,7 @@ fn overlap_ssd(
     if count == 0 {
         return Ok(None);
     }
-    let mean = sum / count as f64;
+    let mean = sum / f64::from_count(count);
     mean.is_finite()
         .then_some(Some(mean))
         .ok_or(DynamicSeriesError::NonFiniteSample)

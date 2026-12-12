@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "dataset": "test_data/2_head_mri_t2/DICOM",
+  "file_count": 94,
+  "bytes": 49807236,
+  "shape": [
+    94,
+    512,
+    512
+  ],
+  "spacing_mm": 2.5,
+  "center_instance": "00000047.dcm",
+  "center_position_mm": -11.85,
+  "window_center": 1714,
+  "window_width": 3428,
+  "voi_function": "LINEAR",
+  "reference_method": "pydicom 3.0.1, NumPy 2.2.6; physical slice sort, modality transform, authored central plane VOI; round half up to opaque grayscale RGBA8 in storage order",
+  "qualification_run": "https://github.com/ryancinsight/ritk/actions/runs/48886856453",
+  "views": {
+    "axial": {
+      "width": 512,
+      "height": 512,
+      "non_black_pixels": 176053,
+      "rgba_sha256": "5e3f6488f75e1a1a88b04eb7e984ba4d1f101bd1a51a112ba1238401a83c43ad"
+    },
+    "coronal": {
+      "width": 512,
+      "height": 94,
+      "non_black_pixels": 37949,
+      "rgba_sha256": "a4cf8449771b593ce004a9d707ee3d01e493cd16626ce1010b4e9ee0a2c7f6fa"
+    },
+    "sagittal": {
+      "width": 512,
+      "height": 94,
+      "non_black_pixels": 38711,
+      "rgba_sha256": "7c24d37af312260ab0ae5bd657c9815c3f69d70bee511075103f2a799965583d"
+    }
+  }
+}

@@ -1,4 +1,4 @@
-//! Enhanced PET concatenation through the Windows native viewer.
+//! Enhanced PET concatenation through the native viewer session.
 
 use super::*;
 use aequitas::systems::si::units::GramPerCubicCentimeter;
@@ -38,7 +38,7 @@ fn native_enhanced_pet_concatenation_captures_and_selects_another_gate() {
             NativePresentationMode::Orthogonal,
             true,
         )
-        .expect("capture on the Métis Windows host");
+        .expect("capture through the Métis host");
         for _ in 0..3 {
             assert!(session
                 .apply_window_action(WindowAction::StepEnhancedPetVolume(1))
@@ -48,7 +48,7 @@ fn native_enhanced_pet_concatenation_captures_and_selects_another_gate() {
     });
     let _assert = tracing::info_span!("assert").entered();
     let image = image::open(capture)
-        .expect("read native window capture")
+        .expect("read native session capture")
         .to_rgb8();
     // Windows may clamp the requested window size to the monitor work area.
     assert_eq!(

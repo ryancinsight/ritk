@@ -3,11 +3,13 @@ from browser_navigation import chord
 
 
 def select_ct_one_to_one(client):
-    # Browser Display menu, CT table: 14 presets, invert, 14 maps, then
-    # seven display controls before 1:1. Four custom slots follow the controls.
+    # Browser Display menu: default file window, 14 CT presets, invert,
+    # 14 maps, then seven display controls before 1:1. Four custom slots
+    # follow the controls. Include the default file-window row in both the
+    # item index and the height-limited popup's total row count.
     height = client.execute("return innerHeight")
     ct_presets, colormaps, controls, custom_slots = 14, 14, 9, 4
-    first_control = ct_presets + 1 + colormaps
+    first_control = 1 + ct_presets + 1 + colormaps
     row_height = min(28, (height - 30) // (first_control + controls + custom_slots))
     for y in [15, 30 + (first_control + 7) * row_height + row_height // 2]:
         client.perform_actions([{"type": "pointer", "id": "display-menu",

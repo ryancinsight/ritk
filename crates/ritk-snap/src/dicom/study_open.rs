@@ -126,7 +126,7 @@ pub fn start_study_catalog(path: PathBuf) -> StudyOpen<SeriesTree<'static>> {
 }
 
 /// Unpublished study including a volume already decoded from its exact catalog.
-#[cfg(any(windows, test))]
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) struct PreparedStudy {
     pub(crate) path: PathBuf,
     pub(crate) catalog: SeriesTree<'static>,
@@ -135,7 +135,7 @@ pub(crate) struct PreparedStudy {
 }
 
 /// Run discovery and the ranked first-readable selection as a single job.
-#[cfg(any(windows, test))]
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn start_prepared_study(path: PathBuf) -> StudyOpen<PreparedStudy> {
     StudyOpen::start(move |cancel| {
         let catalog = scan_folder_for_series(&path)?;
@@ -209,7 +209,7 @@ mod tests {
     #[test]
     fn async_preparation_uses_later_readable_part10_acquisition() {
         let root = tempfile::tempdir().expect("study directory");
-        fixtures::write_grayscale_presentation(root.path(), "MONOCHROME3", None)
+        fixtures::grayscale::write_grayscale_presentation(root.path(), "MONOCHROME3", None)
             .expect("discovery-readable but not displayable acquisition");
         fixtures::write_study(root.path(), "CT", fixtures::SERIES_UID, &fixtures::SAMPLES)
             .expect("later readable acquisition");
@@ -244,7 +244,7 @@ mod tests {
     #[test]
     fn async_preparation_publishes_no_catalog_when_every_decode_fails() {
         let root = tempfile::tempdir().expect("study directory");
-        fixtures::write_grayscale_presentation(root.path(), "MONOCHROME3", None)
+        fixtures::grayscale::write_grayscale_presentation(root.path(), "MONOCHROME3", None)
             .expect("discovery-readable but not displayable acquisition");
         let mut open = start_prepared_study(root.path().into());
         let StudyOpenStatus::Failed(diagnostic) = open.wait() else {
