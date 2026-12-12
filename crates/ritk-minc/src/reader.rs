@@ -10,16 +10,27 @@
 //!    metadata (shape, datatype, storage layout).
 //! 4. Parse the `dimorder` attribute to determine axis mapping.
 //! 5. Validate integer `valid_range` and scalar/per-slice image ranges.
-//! 6. Stream raw voxel chunks into the final `f32` buffer, applying integer
-//!    real-value scaling without retaining a second volume-sized byte buffer.
+//! 6. Decode raw voxel bytes into the final `f32` buffer in fixed 8 KiB
+//!    windows, applying integer real-value scaling.
 //! 7. Construct `Image<f32, B, 3>` with spatial metadata derived from
 //!    dimension attributes and the dimorder axis mapping.
 //!
-//! # Contiguous Storage Requirement
+//! # Storage layouts
 //!
-//! The current implementation reads contiguously-stored datasets only.
-//! Chunked datasets require B-tree traversal and per-chunk decompression
-//! which will be added in a follow-up sprint.
+//! consus-hdf5 owns every HDF5 storage layout; this module only decodes the
+//! bytes it returns. A contiguous image is streamed through
+//! `Hdf5File::contiguous_dataset_reader`, so no second volume-sized byte buffer
+//! exists. A chunked image — what libminc writes whenever compression or
+//! chunking is requested (`micreate_volume_image` in
+//! [libminc `volume.c`](https://github.com/BIC-MNI/libminc/blob/master/libsrc2/volume.c)
+//! sets `H5D_CHUNKED` and `H5Pset_deflate`) — is assembled and unfiltered by
+//! `Hdf5File::read_dataset_raw`, which runs the dataset's filter pipeline
+//! (deflate, shuffle, Fletcher-32), and is then decoded through the same
+//! window loop. The small `image-min` / `image-max` datasets are read whole
+//! through `read_dataset_raw` in either layout. consus-hdf5 0.5.0 still
+//! rejects a chunked dataset whose extents are not chunk multiples, because
+//! it expects libhdf5's full-size edge chunks at the trimmed size; that fix
+//! belongs in consus.
 //!
 //! Integer scaling follows the MINC pixel-conversion specification:
 //! <https://www.bic.mni.mcgill.ca/software/minc/prog_guide/node19.html>.
@@ -41,6 +52,7 @@ use anyhow::{bail, Context, Result};
 use consus_core::Datatype;
 use consus_hdf5::dataset::StorageLayout;
 use consus_hdf5::file::Hdf5File;
+use std::io::Read;
 use std::path::Path;
 
 const IMAGE_MIN_PATH: &str = "minc-2.0/image/0/image-min";
@@ -74,12 +86,6 @@ fn read_image_range_dataset(
     let dataset = file
         .dataset_at(address)
         .map_err(|error| anyhow::anyhow!("Cannot read {path} metadata: {error}"))?;
-    if dataset.layout != StorageLayout::Contiguous {
-        bail!(
-            "MINC2 dataset {path} uses {:?} storage; only Contiguous is supported",
-            dataset.layout
-        );
-    }
     if !matches!(&dataset.datatype, Datatype::Float { .. }) {
         bail!(
             "MINC2 dataset {path} must use a floating-point datatype, got {:?}",
@@ -101,13 +107,17 @@ fn read_image_range_dataset(
     let total_bytes = count
         .checked_mul(element_size)
         .with_context(|| format!("MINC2 dataset {path} byte count overflows usize"))?;
-    let data_address = dataset
-        .data_address
-        .with_context(|| format!("MINC2 dataset {path} has no contiguous data address"))?;
-    let raw = ritk_core::io_bounds::read_bounded_with(total_bytes, |offset, destination| {
-        file.read_contiguous_dataset_bytes(data_address, offset, destination)
-    })
-    .map_err(|error| anyhow::anyhow!("Failed to read MINC2 dataset {path}: {error}"))?;
+    // The shape check above bounds the payload to `slice_count` elements
+    // before consus allocates it.
+    let raw = file
+        .read_dataset_raw(&dataset, None)
+        .map_err(|error| anyhow::anyhow!("Failed to read MINC2 dataset {path}: {error}"))?;
+    if raw.len() != total_bytes {
+        bail!(
+            "MINC2 dataset {path} returned {} bytes, expected {total_bytes}",
+            raw.len()
+        );
+    }
     let values = decode_float_bytes(&raw, &dataset.datatype)
         .with_context(|| format!("Decode MINC2 dataset {path}"))?;
     if values.len() != count {
@@ -160,10 +170,62 @@ fn read_valid_range(
     extract_numeric_range(&value).context("Invalid MINC2 valid_range")
 }
 
+/// Read the image payload through consus-hdf5 and decode it to `f32`.
+///
+/// A contiguous dataset streams from the file; any other layout is assembled
+/// by `read_dataset_raw`, which decodes chunked and filtered storage and
+/// reports the layouts consus does not support (compact, virtual).
 fn read_voxels(
     file: &Hdf5File<std::fs::File>,
-    data_address: u64,
-    datatype: &consus_core::Datatype,
+    dataset: &consus_hdf5::dataset::Hdf5Dataset,
+    total_elements: usize,
+    total_bytes: usize,
+    scaling: Option<&IntegerScaling>,
+) -> Result<Vec<f32>> {
+    if dataset.layout == StorageLayout::Contiguous {
+        let data_address = dataset
+            .data_address
+            .context("MINC2 image dataset has no contiguous data address")?;
+        let length = u64::try_from(total_bytes).context("MINC2 voxel data size exceeds u64")?;
+        let stream = file.contiguous_dataset_reader(data_address, length);
+        return decode_voxel_stream(
+            stream,
+            &dataset.datatype,
+            total_elements,
+            total_bytes,
+            scaling,
+        );
+    }
+    let raw = file.read_dataset_raw(dataset, None).map_err(|error| {
+        anyhow::anyhow!(
+            "Failed to read {:?} MINC2 image dataset: {error}",
+            dataset.layout
+        )
+    })?;
+    if raw.len() != total_bytes {
+        bail!(
+            "MINC2 {:?} image dataset returned {} bytes, expected {total_bytes}",
+            dataset.layout,
+            raw.len()
+        );
+    }
+    decode_voxel_stream(
+        raw.as_slice(),
+        &dataset.datatype,
+        total_elements,
+        total_bytes,
+        scaling,
+    )
+}
+
+/// Decode `total_bytes` raw voxel bytes from `source` in fixed windows.
+///
+/// Generic over the byte source so the contiguous file stream and an
+/// assembled chunked payload share one decode loop; each instantiation is
+/// monomorphized with no dynamic dispatch in the loop.
+fn decode_voxel_stream<R: Read>(
+    mut source: R,
+    datatype: &Datatype,
     total_elements: usize,
     total_bytes: usize,
     scaling: Option<&IntegerScaling>,
@@ -181,13 +243,9 @@ fn read_voxels(
     while byte_offset < total_bytes {
         let chunk_bytes = (total_bytes - byte_offset).min(chunk_capacity);
         let destination = &mut scratch[..chunk_bytes];
-        let file_offset = u64::try_from(byte_offset).context("MINC2 read offset exceeds u64")?;
-        file.read_contiguous_dataset_bytes(data_address, file_offset, destination)
-            .map_err(|error| {
-                anyhow::anyhow!(
-                    "Failed to read MINC2 voxel data at byte offset {byte_offset}: {error}"
-                )
-            })?;
+        source.read_exact(destination).with_context(|| {
+            format!("Failed to read MINC2 voxel data at byte offset {byte_offset}")
+        })?;
         let start_index = output.len();
         decode_raw_bytes_into(destination, datatype, start_index, &mut output, scaling)
             .with_context(|| format!("Decode MINC2 voxel chunk at element {start_index}"))?;
@@ -218,7 +276,8 @@ fn read_voxels(
 /// Returns `Err` when:
 /// - The file cannot be opened or is not valid HDF5.
 /// - The required MINC2 HDF5 structure is missing or malformed.
-/// - The image dataset uses chunked storage (not yet supported).
+/// - The image dataset uses a storage layout or filter consus-hdf5 cannot
+///   decode (compact or virtual layout, or an unregistered filter).
 /// - Integer scaling metadata or a stored sample violates the MINC2 contract.
 /// - A data type conversion fails.
 pub fn read_minc<B, P>(path: P, backend: &B) -> Result<ritk_image::Image<f32, B, 3>>
@@ -268,13 +327,6 @@ fn decode_minc<P: AsRef<Path>>(path: P) -> Result<DecodedMinc> {
         .map_err(|e| anyhow::anyhow!("Cannot read image attributes: {}", e))?;
     let dimorder = read_dimorder(&image_attrs)?;
 
-    if dataset.layout != StorageLayout::Contiguous {
-        bail!(
-            "MINC2 image dataset uses {:?} storage; only Contiguous is currently supported",
-            dataset.layout
-        );
-    }
-
     let ordered_dims = order_dimensions_by_dimorder(&dimensions, &dimorder)?;
     let (origin, spacing, direction) = build_spatial_metadata(&ordered_dims);
 
@@ -307,9 +359,6 @@ fn decode_minc<P: AsRef<Path>>(path: P) -> Result<DecodedMinc> {
     let total_bytes = total_elements
         .checked_mul(element_size)
         .context("MINC2 voxel data size overflows usize")?;
-    let data_address = dataset
-        .data_address
-        .context("MINC2 image dataset has no contiguous data address")?;
 
     let default_valid_range = default_integer_valid_range(&dataset.datatype)?;
     let scaling = match default_valid_range {
@@ -332,8 +381,7 @@ fn decode_minc<P: AsRef<Path>>(path: P) -> Result<DecodedMinc> {
     };
     let f32_data = read_voxels(
         &hdf5,
-        data_address,
-        &dataset.datatype,
+        &dataset,
         total_elements,
         total_bytes,
         scaling.as_ref(),
