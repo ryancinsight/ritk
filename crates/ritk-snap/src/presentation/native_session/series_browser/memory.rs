@@ -2,6 +2,7 @@
 use super::*;
 use crate::dicom::loader::{load_volume_from_borrowed_series, load_volume_from_preview_bytes};
 use crate::dicom::series_tree::DiscoveredSeries;
+use ritk_io::format::dicom::DicomSourceFraming;
 use std::collections::BTreeMap;
 
 impl SeriesBrowser {
@@ -54,6 +55,15 @@ impl SeriesBrowser {
             .get(choice.acquisition.series_instance_uid())
             .ok_or_else(|| anyhow!("missing selected series"))?;
         Ok(scan.metadata.slices.iter().map(|slice| {
+            // A DICM marker at offset zero already passes the Part 10 parser.
+            // An envelope synthesized for viewing cannot supply source file meta.
+            anyhow::ensure!(
+                matches!(
+                    slice.preservation.source_framing,
+                    DicomSourceFraming::OriginalPart10 | DicomSourceFraming::RestoredPreamble
+                ),
+                "DICOM export requires original file metadata for every instance"
+            );
             let bytes = slice
                 .part10_bytes
                 .as_deref()
