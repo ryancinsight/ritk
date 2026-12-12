@@ -26,6 +26,7 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 - [ ] [patch] Open a windowless 12-bit radiograph and a coronal MR study on installed hosts. Verify the opening plane, contrast, and persistence of a manual adjustment.
 - [x] [patch] Verify subunit PET output bytes, file LINEAR rejection, fractional drag and histogram state, and Metal MIP and VR samples (#1233, #1424).
 - [x] [patch] Verify three [packaged Chrome window cases](../scripts/browser_window.py) with real DICOM files, independent RGBA references and pointer drags (#1233).
+- [x] [patch] Check #1308 with reverse-order MR files, a constant signal, three window presets, two wheel directions, manual pinning, key `0`, and exact rendered pixels.
 - [ ] [patch] Repeat the fractional PET preset and drag on installed Windows and browser hosts.
 
 - [ ] **0.4.0 — Baseline the release graph.** Reconcile viewer 0.4.0, I/O 0.10.0, the crates.io inventory and installed PyPI wheel. Record a first-open trace on retained CT and redistributable MRI.

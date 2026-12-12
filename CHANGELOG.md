@@ -34,6 +34,7 @@
 
 ### Fixed
 
+- [patch] Verify per-image window following, manual pinning and restoration with key `0` in the packaged viewer (#1308).
 - [patch] Verify fractional MR windows and drag sensitivity in the packaged browser workstation (#1233).
 
 - [patch] Use the displayed plane’s finite, nonpadding values to set initial contrast when a scalar image has no usable file window. Keep useful CT presets and select the comparison pane’s own plane (#1283).

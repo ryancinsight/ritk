@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["playwright==1.66.0", "pydicom==3.0.2"]
 # ///
-"""Verify fractional display windows through a packaged AsterSlice in Chrome."""
+"""Verify fractional and per-image display windows through a packaged AsterSlice in Chrome."""
 
 import functools
 import http.server
@@ -20,8 +20,8 @@ from pydicom.dataset import FileDataset, FileMetaDataset
 from pydicom.uid import ExplicitVRLittleEndian, MRImageStorage
 
 
-def study(root, index, function):
-    """Reverse file and instance order. Only the middle plane has the target range."""
+def study(root, index, function, windows=None):
+    """Reverse file and instance order relative to patient-space order."""
     for z in (2, 1, 0):
         path = root / f"{2-z}.dcm"
         meta = FileMetaDataset()
@@ -58,6 +58,10 @@ def study(root, index, function):
             ds.WindowWidth = "0.875"
         base = 2 if z == 1 else 80 + 10 * z
         row = [base + x // 16 for x in range(80)]
+        if windows is not None:
+            ds.WindowCenter, ds.WindowWidth = windows[z]
+            # Keep the signal identical across slices to isolate display mapping.
+            row = [2400] * 80  # 2400 * 0.125 = 300
         ds.PixelData = struct.pack("<80H", *row) * 80
         ds.save_as(path, enforce_file_format=True)
     return sorted(root.glob("*.dcm"))
@@ -82,15 +86,32 @@ class WindowTest(unittest.TestCase):
             page.wait_for_timeout(50)
         self.fail(f"Browser condition did not settle within 12 seconds: {expression}")
 
-    def verify(self, page, url, files, function):
+    def after_paint(self, page):
+        # Event processing can update state before the scheduled canvas draw.
+        page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))")
+        return page.evaluate("window.asterSlice.state()")
+
+    def load_study(self, page, url, files):
         page.goto(url)
         self.wait(page, "window.asterSlice?.state().width === innerWidth")
         page.locator("#file-input").set_input_files(files)
         self.wait(page, "window.asterSlice.state().loaded")
-        page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))")
-        state = page.evaluate("window.asterSlice.state()")
-        width = 0.875 if function else 0.5
+        state = self.after_paint(page)
         self.assertEqual(state["indices"][0], 1)
+        self.assertEqual(state["tool"], "W/L")
+        return state
+
+    def drag_width(self, page, state, width):
+        x, y, w, h = state["images"][0]
+        page.mouse.move(x + w // 2, y + h // 2)
+        page.mouse.down()
+        page.mouse.move(x + w // 2 + 25, y + h // 2, steps=5)
+        page.mouse.up()
+        self.wait(page, "before => window.asterSlice.state().window[1] !== before", width)
+
+    def verify(self, page, url, files, function):
+        state = self.load_study(page, url, files)
+        width = 0.875 if function else 0.5
         self.assertEqual(state["window"], [0.5, width])
         x, y, w, h = state["images"][0]
         # Sample inside the bands and away from the central crosshair.
@@ -100,14 +121,46 @@ class WindowTest(unittest.TestCase):
                 Array.from(c.getImageData(x+w*(i+.35)/5, y+h*.33, 1, 1).data));
         }""", [x, y, w, h])
         self.assertEqual(pixels, reference(width, function))
-        self.assertEqual(state["tool"], "W/L")
-        page.mouse.move(x + w // 2, y + h // 2)
-        page.mouse.down()
-        page.mouse.move(x + w // 2 + 25, y + h // 2, steps=5)
-        page.mouse.up()
-        self.wait(page, "before => window.asterSlice.state().window[1] !== before", width)
+        self.drag_width(page, state, width)
         # 25 pixels at 1% of the initial width. All final values are dyadic.
-        self.assertEqual(page.evaluate("window.asterSlice.state().window"), [0.5, width * 1.25])
+        self.assertEqual(self.after_paint(page)["window"], [0.5, width * 1.25])
+
+    def verify_follow(self, page, url, root):
+        windows = [[300, 600], [1200, 2400], [600, 1200]]
+        state = self.load_study(page, url, study(root, 4, "LINEAR_EXACT", windows))
+        x, y, w, h = state["images"][0]
+
+        def check(index, expected):
+            current = self.after_paint(page)
+            self.assertEqual(current["indices"][0], index)
+            self.assertEqual(current["window"], expected)
+            # LINEAR_EXACT at a constant calibrated signal of 300.
+            center, width = expected
+            gray = math.floor(255 * (0.5 + (300 - center) / width) + 0.5)
+            pixel = page.evaluate("""([x, y]) => Array.from(document.getElementById(
+                'workstation').getContext('2d').getImageData(x, y, 1, 1).data)""",
+                [x + w // 3, y + h // 3])
+            self.assertEqual(pixel, [gray] * 3 + [255])
+
+        def step(delta, start):
+            page.mouse.wheel(0, delta)
+            self.wait(page, "i => window.asterSlice.state().indices[0] !== i", start)
+
+        check(1, windows[1])
+        page.mouse.move(x + w // 2, y + h // 2)
+        step(120, 1)
+        check(2, windows[2])
+        self.drag_width(page, state, windows[2][1])
+        # The 1% slope is capped at 4 units/pixel for widths over 400.
+        pinned = [600, 1200 + 25 * 4]
+        check(2, pinned)
+        step(-120, 2)
+        check(1, pinned)
+        page.keyboard.press("0")
+        self.wait(page, "w => window.asterSlice.state().window[1] === w", windows[1][1])
+        check(1, windows[1])
+        step(-120, 1)
+        check(0, windows[0])
 
     def test_packaged_window(self):
         self.assertTrue((BUNDLE / "consumer/ritk_snap_bg.wasm").is_file())
@@ -124,6 +177,8 @@ class WindowTest(unittest.TestCase):
                     for i, function in enumerate([None, "LINEAR_EXACT", "SIGMOID"], 1):
                         with self.subTest(function=function), tempfile.TemporaryDirectory() as root:
                             self.verify(page, url, study(Path(root), i, function), function)
+                    with self.subTest(case="per-image windows"), tempfile.TemporaryDirectory() as root:
+                        self.verify_follow(page, url, Path(root))
                 finally:
                     browser.close()
             finally:
