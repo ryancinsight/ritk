@@ -1,6 +1,7 @@
 //! Placement and spacing of image-space annotations.
 
-use super::{Annotation, AnnotationLocation, MeasurementError};
+use super::AnnotationLocation;
+use super::{Annotation, MeasurementError};
 
 impl Annotation {
     pub(crate) fn location(&self) -> Option<AnnotationLocation> {
