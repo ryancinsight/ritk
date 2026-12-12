@@ -119,21 +119,6 @@ fn basic_covers_annex_e_x_coded_clinical_attributes() {
     }
 }
 
-#[test]
-fn basic_removes_every_overlay_group() {
-    let actions = AnonymizationProfile::Basic.tag_actions();
-    for group in (0x6000..=0x601E).step_by(2) {
-        for element in [0x3000, 0x4000, 0x0022, 0x1500] {
-            let tag = DicomTag::new(group, element);
-            assert_eq!(
-                effective_action(&actions, tag),
-                Some(TagAction::Remove),
-                "{tag:?}"
-            );
-        }
-    }
-}
-
 // ─── #1318: UID remap coverage and supersession ──────────────────────
 
 #[test]

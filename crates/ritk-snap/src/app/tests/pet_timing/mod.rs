@@ -58,12 +58,7 @@ fn classic_pet_suv_preserves_verified_timing_and_withholds_unavailable_values() 
                 .expect("pointer action reaches the loaded voxel");
                 (app.pointer_intensity, app.pointer_suv)
             });
-            #[cfg(feature = "eframe-shell")]
-            let fusion = Some(fusion_matches(
-                app.loaded.as_ref().expect("loaded PET for fusion"),
-                case.suv.unwrap_or(case.first_pixel),
-            ));
-            #[cfg(not(feature = "eframe-shell"))]
+
             let fusion: Option<bool> = None;
             (samples, fusion)
         });
@@ -102,27 +97,6 @@ fn classic_pet_suv_preserves_verified_timing_and_withholds_unavailable_values() 
         failures.len(),
         failures.join("\n")
     );
-}
-
-#[cfg(feature = "eframe-shell")]
-fn fusion_matches(volume: &crate::LoadedVolume, expected: f32) -> bool {
-    use crate::render::{
-        render_fused_slice, FusedSliceParams, GrayscalePresentation, NamedColorMap, WindowLevel,
-    };
-
-    let window = WindowLevel::new(1.5, 3.0);
-    let source = || FusedSliceParams {
-        volume,
-        axis: 0,
-        slice: 0,
-        wl: window,
-        colormap: NamedColorMap::Grayscale,
-    };
-    let fused = render_fused_slice(source(), source(), 1.0).expect("aligned PET fusion");
-    let presentation = GrayscalePresentation::for_volume(volume).expect("fixture presentation");
-    fused.pixels[..2]
-        == [expected, expected * 1.5]
-            .map(|value| egui::Color32::from_gray(presentation.apply(window, f64::from(value))))
 }
 
 #[test]

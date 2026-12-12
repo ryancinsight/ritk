@@ -5,8 +5,7 @@ mod pencil;
 
 use super::state::SnapApp;
 use crate::render::NamedColorMap;
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-use crate::tools::atlas_overlay::register_secondary_to_primary;
+
 use crate::tools::interaction::{Annotation, ImagePoint, PolygonKind, RoiKind, ToolState};
 use crate::tools::kind::ToolKind;
 use crate::ui::{axis_for_plane_in_volume, AnatomicalPlane};
@@ -304,36 +303,7 @@ impl SnapApp {
                 }
             }
             ToolKind::LabelPaint | ToolKind::LabelErase => {}
-            #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-            ToolKind::AtlasOverlay => {
-                match (&self.loaded, &self.loaded_secondary) {
-                    (Some(primary), Some(secondary)) => {
-                        // Coarse-grid budget keeps the click responsive; the
-                        // same routine backs the atlas_overlay example.
-                        match register_secondary_to_primary(primary, secondary, 8) {
-                            Ok(outcome) => {
-                                self.loaded_secondary = Some(outcome.resampled);
-                                self.compare_fused_overlay = true;
-                                self.status_message = format!(
-                                    "Atlas overlay registered: MI {:.4} -> {:.4} ({} iterations). Compare slot replaced; reload the file to restore it.",
-                                    outcome.mi_before,
-                                    outcome.mi_after,
-                                    outcome.iterations
-                                );
-                            }
-                            Err(error) => {
-                                self.status_message = format!("Atlas overlay failed: {error:#}");
-                            }
-                        }
-                    }
-                    _ => {
-                        self.status_message =
-                            "Atlas overlay needs a primary volume and a loaded compare volume."
-                                .to_owned();
-                    }
-                }
-                self.tool_state = ToolState::Idle;
-            }
+
             _ => {}
         }
         self.pointer.pending_measurement_location =
@@ -461,30 +431,11 @@ impl SnapApp {
     /// Compute SUVbw at the linked-cursor voxel position, if available.
     ///
     /// Consumed by the overlay renderer for PET/CT SUV workflow (GAP-176-RAD-02).
-    #[cfg(not(target_arch = "wasm32"))]
-    #[cfg(feature = "eframe-shell")]
-    pub(crate) fn current_cursor_suv(&self) -> Option<f32> {
-        let volume = self.loaded.as_ref()?;
-        let cursor = self.linked_cursor?;
-        let [z, y, x] = cursor.voxel();
-        let pixel = volume.pixel_at(z, y, x) as f64;
-        Self::suv_at_voxel(volume, [z, y, x], pixel)
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    #[cfg(feature = "eframe-shell")]
-    pub(crate) fn current_cursor_value(&self) -> Option<f32> {
-        let volume = self.loaded.as_ref()?;
-        let cursor = self.linked_cursor?;
-        let [z, y, x] = cursor.voxel();
-        Some(volume.pixel_at(z, y, x))
-    }
-
     pub(crate) fn axis_for_plane(&self, plane: AnatomicalPlane) -> usize {
         axis_for_plane_in_volume(self.loaded.as_ref(), plane)
     }
 
-    #[cfg(any(target_arch = "wasm32", feature = "eframe-shell"))]
+    #[cfg(target_arch = "wasm32")]
     pub(crate) fn axis_label(&self, axis: usize) -> &'static str {
         crate::ui::anatomical_label_for_axis(self.loaded.as_ref(), axis)
     }

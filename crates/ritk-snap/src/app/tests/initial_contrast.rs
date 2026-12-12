@@ -151,15 +151,6 @@ fn initial_contrast_rescales_the_displayed_dicom_plane() -> anyhow::Result<()> {
     assert_eq!(&bytes[..4], &[0, 0, 0, 255]);
     assert_eq!(&bytes[bytes.len() - 4..], &[255; 4]);
     assert!(!app.reset_file_window());
-    #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-    {
-        use crate::app::volume_input::VolumeInput;
-        app.compare_axes = [1, 1];
-        app.load_secondary(VolumeInput::Path(directory.path().to_owned()));
-        // Row 1 across every depth spans stored values 40..230.
-        let secondary = app.secondary_window.expect("secondary").window_level();
-        assert_eq!((secondary.center, secondary.width), (250.5, 381.0));
-    }
     Ok(())
 }
 

@@ -9,8 +9,6 @@ pub use ritk_io::PatientPosition;
 
 mod orientation;
 mod reading_orientation;
-#[cfg(all(test, feature = "eframe-shell"))]
-pub(crate) use orientation::lps_label;
 pub(crate) use orientation::{
     edge_slot, orientation_labels, remap_labels_by_slots, OrientationLabels,
 };

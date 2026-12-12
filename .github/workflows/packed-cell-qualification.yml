@@ -115,4 +115,4 @@ jobs:
       - name: Native RT contour regression
         run: cargo test -p ritk-io --locked rt_roi_to_polydata
       - name: Native AsterSlice mesh winding regression
-        run: cargo test -p ritk-snap --locked --features eframe-shell --lib mixed_polygon_and_strip_preserve_triangle_indices
+        run: cargo test -p ritk-snap --locked --lib mixed_polygon_and_strip_preserve_triangle_indices

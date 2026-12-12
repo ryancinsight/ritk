@@ -92,6 +92,7 @@ One cohort publishes every library crate that has unreleased changes. `ritk-spat
 ### Fixed
 
 - [patch] [#1176](https://github.com/ryancinsight/ritk/issues/1176) K-means counts cluster members as integers and sums their intensities in `f64`. An `f32` count stopped at 2²⁴, so a cluster larger than that (e.g. the background of a 512×512×128 volume) got a centroid pulled toward its first voxel.
+- [patch] [#1194](https://github.com/ryancinsight/ritk/issues/1194) SLIC evaluates all neighbours of a small fragment, preferring an eligible large neighbour with the closest mean intensity. A single face scan per pass selects targets. Passes continue until the size target holds or the entire image is one component, including cases that need more than ten passes.
 - [patch] [#1478](https://github.com/ryancinsight/ritk/issues/1478) Marker-controlled watershed now assigns both signs of zero the same flood priority. A negative zero in a valley could move the dividing line off the ridge. Positive subnormals retain their distinct priority.
 
 ## RITK Connectome (workspace-only, unreleased)
@@ -131,6 +132,8 @@ One cohort publishes every library crate that has unreleased changes. `ritk-spat
 - [minor] `encode_rle_lossless_frame(samples, samples_per_pixel, cols)` replaces `encode_rle_lossless_fragment_u16_grayscale` and the public `packbits_encode`; it is generic over the sample type (#1469).
 
 ### Added
+
+- [minor] `StoredBitField::canonical` rewrites a pixel cell so only its stored field carries data: unused low bits zero, high bits zero or sign extension (#1367).
 
 - [minor] `decode_native_pixel_bytes_into` decodes native integer pixels into a caller-owned plane.
 
@@ -181,8 +184,11 @@ One cohort publishes every library crate that has unreleased changes. `ritk-spat
 
 ### Fixed
 
+- [patch] Enforce the DICOM instance limit before series filtering and member parsing for file, directory, DICOMDIR, Part 10 byte and C-STORE scans.
 - [patch] Preserve Original Attributes Sequence history and copy instances with digital signatures or MAC information byte for byte, including any missing framing. Dataset repair rejects protected input before mutation. This does not validate signatures.
 - [patch] Refuse source aliases, verify temporary DICOM copies before replacing the destination and report any failed rollback by output number (#1319, #1320, #1378).
+- [patch] De-identification removes every element of overlay groups 6000–601E (even) in every profile, not four of them, so no Overlay Plane Module is left without its Type 1 Overlay Data (PS3.3 C.9.2). `format::overlay::{OVERLAY_GROUPS, overlay_groups, is_overlay_group}` is the shared range (#1366).
+- [patch] De-identification clears bits of native Pixel Data outside Bits Stored and High Bit, where retired objects embed overlays; stored values and signed sign extension are kept. Encapsulated Pixel Data with an embedded overlay group is refused with `PixelCleaningError::EncapsulatedOverlayBits` (#1367).
 - [patch] Clear application-specific Part 10 preambles during anonymization on both hosts.
 - [patch] Ignore Planar Configuration for encapsulated colour transfer syntaxes. Order Enhanced multi-frame frames along the slice normal before spacing analysis.
 - [patch] Require one stored precision in each decoded integer RGB instance, including cached bytes. A previous scan no longer supplies missing `BitsStored`.

@@ -34,67 +34,39 @@ mod browser_slice_selection;
 #[cfg(any(target_arch = "wasm32", test))]
 mod browser_tool;
 mod polygon_selection;
-// Window/level preset tables route browser, eframe and native sessions;
+// Window/level preset tables route browser and native sessions;
 // the selection logic is host-independent, so the module ships on every
 // target (only the wasm ABI error variants stay gated).
 mod browser_window_preset;
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-pub(crate) mod clinical_distribution;
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-mod eframe;
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-mod filter;
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-mod image_placement;
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-mod io_ops;
+
 #[cfg(not(target_arch = "wasm32"))]
 mod load_tasks;
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-mod menu;
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-mod mesh_ops;
+
 #[cfg(all(not(target_arch = "wasm32"), test))]
 mod oblique_viewport;
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-mod pacs_ops;
-#[cfg(feature = "eframe-shell")]
-mod panels;
 mod pet_volume;
 pub(crate) mod pointer_bindings;
 mod pointer_ops;
 mod presentation_snapshot;
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-mod render_cache;
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-mod rt_overlay;
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-mod rt_struct_export;
+
 mod screen_image_geometry;
-#[cfg(all(not(target_arch = "wasm32"), any(feature = "eframe-shell", test)))]
+
+// Label-file admission against the loaded lattice. No host opens label files
+// yet, so the shared logic ships with its tests for a future Métis importer.
+#[cfg(all(not(target_arch = "wasm32"), test))]
 mod segmentation;
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-mod shortcuts;
 mod slice_ops;
 pub(crate) mod state;
 mod state_default;
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-mod surface_export;
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-mod toolbar;
+
 pub(crate) mod viewer_viewport;
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-mod viewport;
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-mod viewport_compare;
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-mod viewport_render;
+
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod volume_input;
 #[cfg(not(target_arch = "wasm32"))]
 mod volume_ops;
 mod volume_state;
-// Window/level state transitions serve browser, eframe and native hosts alike.
+// Window/level state transitions serve browser and native hosts alike.
 mod window_level;
 
 #[cfg(target_arch = "wasm32")]
@@ -113,8 +85,6 @@ mod web_viewer;
 #[cfg(test)]
 pub(crate) mod tests;
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-pub(crate) use eframe::EguiApp;
 pub(crate) use slice_ops::CineTick;
 pub(crate) use state::SnapApp;
 

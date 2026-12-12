@@ -1,5 +1,11 @@
 # RITK Gap Audit
 
+## DICOM candidate count [patch]
+
+During [study import](https://github.com/ryancinsight/ritk/issues/1432) review, explicit paths, directory, selected file, DICOMDIR, named Part 10 bytes and C-STORE all admitted two candidates at a limit of one. Count inputs before filtering by series. A reachable, active DICOMDIR IMAGE requires a separate identity check even when its path repeats. Count those records before opening any member.
+
+The first eight `candidate_ceiling` tests failed on the baseline. The six routes now decode the same ordered planes at two and reject at one. An over-limit count takes precedence over a missing indexed member or malformed selected file. Marking the missing reference inactive recovers the other two planes. Review exposed an additional failure when a malformed selection lay outside the admitted set. Explicit and indexed paths now reject nonmembers before parsing. Two more checks cover interleaved series and repeated references to a single plane. Keep the separate AsterSlice import and source preservation checks open.
+
 ## Native DICOM frame destinations [minor]
 
 In [#1444](https://github.com/ryancinsight/ritk/pull/1444), a 512 × 512 plane of four-byte samples requires 1,048,576 bytes before allocator overhead. Moving the native decode into the final plane removes that temporary allocation. Signed five-bit test fields at bit positions 2 through 6 verify extraction, rescale and stored padding across all four supported byte widths.
@@ -193,6 +199,10 @@ SimpleITK 2.5.8 also reproduces #1474 and #1475. Translating a line with
 three isolated peaks from [0, 10] to [100, 110] selects every voxel. Three
 disjoint single-label inputs return [1, 3, 4]. Both modules promise parity,
 so corrections need a separate compatibility decision.
+
+## SLIC convergence [patch]
+
+At `fc5f2c7c0` the first boundary hid the closest neighbour. In the [earlier connectivity patch](https://github.com/ryancinsight/ritk/pull/1489/commits/b7a916f99b730f700e04b9f49bd959b83be83a23) ten passes still left two 1,024-voxel regions below a 1,025-voxel minimum. Each pass now at least doubles the smallest unresolved region. A single region retains its membership and takes consecutive label zero, including when its input label is seven. The [public regressions](crates/ritk-segmentation/tests/slic_connectivity.rs) cover both sides of this boundary and repeat application. One candidate per component replaces sorting directed boundary pairs. A locked nextest run of ritk-segmentation on macOS arm64 passed all 499 tests without skips. The merge choices agree with that earlier patch on 10,000 deterministic fixtures of at most 240 voxels.
 
 ## Segmentation patient grids [patch]
 
