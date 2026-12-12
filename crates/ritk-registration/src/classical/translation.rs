@@ -1,6 +1,7 @@
 //! Exhaustive integer-voxel translation registration over borrowed volumes.
 
 use eunomia::{FloatElement, RealField};
+use ritk_tensor_ops::{CoMoments, WideSum};
 use thiserror::Error;
 
 mod private {
@@ -65,19 +66,19 @@ pub struct MeanSquaredDifference;
 impl private::Sealed for MeanSquaredDifference {}
 
 impl<T: RealField> TranslationMetric<T> for MeanSquaredDifference {
-    type State = T;
+    type State = WideSum;
 
     fn start() -> Self::State {
-        T::ZERO
+        WideSum::new()
     }
 
     fn accumulate(state: &mut Self::State, fixed: T, moving: T) {
-        let difference = fixed - moving;
-        *state = difference.scalar_fmadd(difference, *state);
+        let difference = fixed.to_f64() - moving.to_f64();
+        state.add(difference * difference);
     }
 
     fn finish(state: Self::State, count: usize) -> Option<T> {
-        (count != 0).then(|| state / T::from_count(count))
+        (count != 0).then(|| state.mean(count))
     }
 
     fn better(candidate: T, best: T) -> bool {
@@ -92,33 +93,22 @@ pub struct NormalizedCrossCorrelation;
 impl private::Sealed for NormalizedCrossCorrelation {}
 
 impl<T: RealField> TranslationMetric<T> for NormalizedCrossCorrelation {
-    type State = [T; 5];
+    type State = CoMoments;
 
     fn start() -> Self::State {
-        [T::ZERO; 5]
+        CoMoments::new()
     }
 
     fn accumulate(state: &mut Self::State, fixed: T, moving: T) {
-        state[0] += fixed;
-        state[1] += moving;
-        state[2] = fixed.scalar_fmadd(fixed, state[2]);
-        state[3] = moving.scalar_fmadd(moving, state[3]);
-        state[4] = fixed.scalar_fmadd(moving, state[4]);
+        state.push(fixed, moving);
     }
 
+    /// `None` for an empty overlap or a zero-variance side. The overlap size
+    /// changes with the shift, so a size-dependent reduction error could move
+    /// the argmax; the shifted `f64` moments keep every candidate accurate.
     fn finish(state: Self::State, count: usize) -> Option<T> {
-        if count == 0 {
-            return None;
-        }
-        let count = T::from_count(count);
-        let fixed_variance = state[2] - state[0] * state[0] / count;
-        let moving_variance = state[3] - state[1] * state[1] / count;
-        let variance_product = fixed_variance * moving_variance;
-        if variance_product <= T::ZERO {
-            return None;
-        }
-        let covariance = state[4] - state[0] * state[1] / count;
-        Some(covariance / variance_product.sqrt())
+        debug_assert_eq!(state.count(), count, "one push per counted voxel");
+        state.correlation(0.0).map(T::from_f64)
     }
 
     fn better(candidate: T, best: T) -> bool {
@@ -132,8 +122,10 @@ impl<T: RealField> TranslationMetric<T> for NormalizedCrossCorrelation {
 /// inclusive search radius on each axis. The returned shift maps a fixed-image
 /// coordinate to the corresponding moving-image coordinate.
 ///
-/// The kernel borrows both buffers, performs no allocation, and computes in
-/// `T`'s native precision. Metric selection is resolved statically through the
+/// The kernel borrows both buffers and performs no allocation. Each
+/// candidate's reduction widens to `f64` (ritk#1176): a sequential `f32`
+/// single-pass NCC on an offset volume (mean 1000, s.d. 5, 64³) read 0.88
+/// against a true 0.98, and the error varied with the overlap size. Metric selection is resolved statically through the
 /// zero-sized `M` policy.
 ///
 /// # Errors
@@ -327,6 +319,45 @@ mod tests {
                 &[1.0; 8], &[1.0; 8], [2; 3], [1; 3]
             ),
             Err(TranslationRegistrationError::UndefinedMetric)
+        );
+    }
+
+    /// Regression for #1176: 64³ CT-like voxels (mean 1000, spread 5) with a
+    /// moving copy perturbed by spread 1. The old sequential `f32` single-pass
+    /// moments gave a correlation far below the `f64` value; the widened
+    /// reduction matches it and stays in `[-1, 1]`.
+    #[test]
+    fn correlation_matches_f64_oracle_on_offset_volume() {
+        let n = 64usize * 64 * 64;
+        let fixed: Vec<f32> = (0..n)
+            .map(|i| (1000.0 + 5.0 * (i as f64 * 0.37).sin()) as f32)
+            .collect();
+        let moving: Vec<f32> = fixed
+            .iter()
+            .enumerate()
+            .map(|(i, &v)| (f64::from(v) + (i as f64 * 0.11).cos()) as f32)
+            .collect();
+        let mut state = <NormalizedCrossCorrelation as TranslationMetric<f32>>::start();
+        for (&f, &m) in fixed.iter().zip(&moving) {
+            <NormalizedCrossCorrelation as TranslationMetric<f32>>::accumulate(&mut state, f, m);
+        }
+        let ncc = <NormalizedCrossCorrelation as TranslationMetric<f32>>::finish(state, n)
+            .expect("non-degenerate volumes");
+
+        let mean = |x: &[f32]| x.iter().map(|&v| f64::from(v)).sum::<f64>() / n as f64;
+        let (mf, mm) = (mean(&fixed), mean(&moving));
+        let (mut cfm, mut cff, mut cmm) = (0.0, 0.0, 0.0);
+        for (&a, &b) in fixed.iter().zip(&moving) {
+            let (a, b) = (f64::from(a) - mf, f64::from(b) - mm);
+            cfm += a * b;
+            cff += a * a;
+            cmm += b * b;
+        }
+        let oracle = cfm / (cff * cmm).sqrt();
+        assert!(ncc.abs() <= 1.0, "NCC {ncc}");
+        assert!(
+            (f64::from(ncc) - oracle).abs() < 1e-6,
+            "NCC {ncc} vs {oracle}"
         );
     }
 }

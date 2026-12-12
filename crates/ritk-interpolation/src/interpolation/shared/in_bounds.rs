@@ -18,6 +18,31 @@ pub fn in_zero_pad_window(c: f32, n: usize) -> bool {
     c >= -0.5 && c < n as f32 - 0.5
 }
 
+/// Output of an interpolator over an image with no samples, or `None` when
+/// every axis of `shape` is non-empty.
+///
+/// An image with a zero extent on any axis (for example a degenerate
+/// `BinShrink` output) has no voxel inside its buffer and no edge voxel to
+/// extend, so every query point gets the background value `0.0` under both
+/// [`OutOfBoundsMode`]s. This is ITK's `ResampleImageFilter` behaviour: it
+/// evaluates the interpolator only where `IsInsideBuffer` holds, which an
+/// empty buffer never does, and otherwise writes `DefaultPixelValue` (zero).
+/// Every `Interpolator` in this crate calls this before reading the image, so
+/// no kernel indexes an empty buffer (#1463).
+#[must_use]
+pub(crate) fn zero_extent_output<B: Backend>(
+    shape: &[usize],
+    n_points: usize,
+) -> Option<Tensor<f32, B>>
+where
+    B::DeviceBuffer<f32>: CpuAddressableStorage<f32>,
+{
+    shape.contains(&0).then(|| {
+        Tensor::from_slice([n_points], &vec![0.0; n_points])
+            .expect("interpolation output length matches point count")
+    })
+}
+
 /// Compute a `{0.0, 1.0}` in-bounds mask for voxel indices.
 ///
 /// Returns an `[N]` float tensor: `1.0` for in-bounds coordinates and `0.0`
