@@ -19,6 +19,10 @@
 
 ## ritk-vtk 0.6.0 (unreleased)
 
+### Breaking
+
+- [major] `Block::Leaf` boxes its dataset. Build leaves with `Block::leaf(data)`.
+
 ### Changed
 
 - [patch] Hold automatic publication of ritk-vtk 0.6.0 until its ritk-spatial 0.7.0 dependency is available. Remove the obsolete 0.5.0 entry so the remaining packages can be checked.
