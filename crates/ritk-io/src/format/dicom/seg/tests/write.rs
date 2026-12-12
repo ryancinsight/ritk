@@ -19,6 +19,7 @@ fn test_write_dicom_seg_binary_roundtrip() {
         segmentation_type: SegmentationType::Binary,
         segments: vec![DicomSegmentInfo {
             segment_number: 1,
+            label_id: None,
             segment_label: "body".to_owned(),
             segment_description: None,
             algorithm_type: None,
@@ -78,6 +79,7 @@ fn test_write_dicom_seg_shared_functional_groups_roundtrip() {
         segmentation_type: SegmentationType::Binary,
         segments: vec![DicomSegmentInfo {
             segment_number: 1,
+            label_id: None,
             segment_label: "organ".to_owned(),
             segment_description: None,
             algorithm_type: None,
@@ -130,6 +132,7 @@ fn test_write_dicom_seg_fractional_roundtrip() {
         segmentation_type: SegmentationType::Fractional,
         segments: vec![DicomSegmentInfo {
             segment_number: 1,
+            label_id: None,
             segment_label: "prob".to_owned(),
             segment_description: None,
             algorithm_type: None,
@@ -169,6 +172,7 @@ fn test_write_dicom_seg_rejects_mismatched_frame_count() {
         segmentation_type: SegmentationType::Binary,
         segments: vec![DicomSegmentInfo {
             segment_number: 1,
+            label_id: None,
             segment_label: "x".to_owned(),
             segment_description: None,
             algorithm_type: None,
@@ -204,6 +208,7 @@ fn test_write_dicom_seg_rejects_mismatched_frame_segment_numbers() {
         segmentation_type: SegmentationType::Binary,
         segments: vec![DicomSegmentInfo {
             segment_number: 1,
+            label_id: None,
             segment_label: "x".to_owned(),
             segment_description: None,
             algorithm_type: None,

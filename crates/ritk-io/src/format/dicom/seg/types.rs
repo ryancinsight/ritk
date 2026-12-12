@@ -1,5 +1,9 @@
 //! Domain types for DICOM Segmentation Storage.
 
+use ritk_annotation::LabelId;
+
+use super::label_identity::restored_label;
+
 /// SOP Class UID for Segmentation Storage.
 pub const SEG_SOP_CLASS_UID: &str = "1.2.840.10008.5.1.4.1.1.66.4";
 
@@ -68,14 +72,25 @@ impl SegmentationType {
 /// Metadata for one segment label defined in the Segment Sequence (0062,0002).
 #[derive(Debug, Clone)]
 pub struct DicomSegmentInfo {
-    /// SegmentNumber (0062,0004) US — 1-based segment index.
+    /// SegmentNumber (0062,0004) US: unique, numbered 1, 2, … in the instance.
     pub segment_number: u16,
+    /// ritk label ID recorded in ritk's private block of the item; `None` for
+    /// segments written by other producers.
+    pub label_id: Option<LabelId>,
     /// SegmentLabel (0062,0005) LO.
     pub segment_label: String,
     /// SegmentDescription (0062,0006) ST, optional.
     pub segment_description: Option<String>,
     /// AlgorithmType (0062,0008) CS, optional.
     pub algorithm_type: Option<SegmentAlgorithmType>,
+}
+
+impl DicomSegmentInfo {
+    /// The label ID this segment restores to: the recorded ritk label ID, or
+    /// the segment number when the segment carries none.
+    pub fn restored_label_id(&self) -> LabelId {
+        restored_label(self.segment_number, self.label_id)
+    }
 }
 
 /// Complete in-memory representation of a DICOM-SEG object.

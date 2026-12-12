@@ -6,7 +6,8 @@
 //! - (0028,0010) Rows, (0028,0011) Columns, (0028,0008) NumberOfFrames
 //! - (0028,0100) BitsAllocated: 1 (BINARY) or 8 (FRACTIONAL)
 //! - (0062,0001) SegmentationType: "BINARY" | "FRACTIONAL"
-//! - (0062,0002) SegmentSequence: one item per segment label
+//! - (0062,0002) SegmentSequence: one item per segment label, numbered 1, 2, …;
+//!   ritk records each segment's label ID in a private block of its item
 //! - (5200,9230) Per-Frame Functional Groups: segment identification and plane position
 //! - (5200,9229) Shared Functional Groups: orientation and pixel measures
 //! - (7FE0,0010) PixelData: packed bits for BINARY, byte-per-pixel for FRACTIONAL
@@ -26,6 +27,7 @@
 //! FRACTIONAL frames: pixel i of frame f = raw_bytes[f * rows*cols + i].
 
 mod converters;
+mod label_identity;
 mod reader;
 mod types;
 mod writer;

@@ -1,7 +1,8 @@
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use ritk_annotation::LabelId;
 use std::collections::HashMap;
 
+use super::label_identity::number_segments;
 use super::types::{DicomSegmentInfo, DicomSegmentation, SegmentationType};
 
 /// Bit-depth encoding for a DICOM SEG pixel data frame.
@@ -24,9 +25,13 @@ pub enum SegEncoding {
 /// Total frames = (number of foreground labels) × nz.
 /// Frame f for segment s and Z-index z contains pixel 1 where label equals s, else 0.
 ///
+/// Segments are numbered 1, 2, … in ascending label order, as PS3.3 C.8.20.2
+/// requires, and each segment records its label ID so that
+/// [`dicom_seg_to_label_map`] restores the original IDs (#1482).
+///
 /// # Errors
 /// - `label_map.shape` has zero dimension.
-/// - No foreground labels exist.
+/// - No foreground labels exist, or more than 65 535 do.
 pub fn label_map_to_dicom_seg(
     label_map: &ritk_annotation::LabelMap,
     origin: [f64; 3],
@@ -44,6 +49,7 @@ pub fn label_map_to_dicom_seg(
     if foreground_labels.is_empty() {
         bail!("no foreground labels found in label_map");
     }
+    let numbering = number_segments(&foreground_labels)?;
 
     let nz = label_map.shape.0[0];
     let ny = label_map.shape.0[1];
@@ -51,17 +57,17 @@ pub fn label_map_to_dicom_seg(
     let rows = ny;
     let cols = nx;
     let n_pixels_per_frame = rows * cols;
-    let n_frames = foreground_labels.len() * nz;
+    let n_frames = numbering
+        .len()
+        .checked_mul(nz)
+        .context("DICOM-SEG frame count overflows")?;
 
-    let n_segments = foreground_labels.len();
-    let mut segments = Vec::with_capacity(n_segments);
+    let mut segments = Vec::with_capacity(numbering.len());
     let mut frame_segment_numbers = Vec::with_capacity(n_frames);
     let mut pixel_data = Vec::with_capacity(n_frames);
     let mut image_position_per_frame = Vec::with_capacity(n_frames);
 
-    for (segment_idx, &label_id) in foreground_labels.iter().enumerate() {
-        let segment_number = (segment_idx + 1) as u16;
-
+    for &(segment_number, label_id) in &numbering {
         let label_name = label_map
             .table
             .get_label(label_id)
@@ -70,6 +76,7 @@ pub fn label_map_to_dicom_seg(
 
         segments.push(DicomSegmentInfo {
             segment_number,
+            label_id: Some(label_id),
             segment_label: label_name,
             segment_description: None,
             algorithm_type: None,
@@ -149,6 +156,9 @@ pub fn label_map_to_dicom_seg(
 /// Depth `nz` is inferred from unique per-frame physical slice positions (primary)
 /// or maximal frame count across segments (sparse fallback).
 ///
+/// Each segment restores the label ID it recorded, or its segment number when
+/// it recorded none ([`DicomSegmentInfo::restored_label_id`]).
+///
 /// Overlap policy: later writes in frame order win.
 ///
 /// # Invariants checked
@@ -156,6 +166,7 @@ pub fn label_map_to_dicom_seg(
 /// - `frame_segment_numbers.len() == n_frames`.
 /// - `pixel_data.len() == n_frames` and each frame length is `rows * cols`.
 /// - Every frame must reference a defined segment.
+/// - Restored label IDs are nonzero and unique.
 pub fn dicom_seg_to_label_map(seg: &DicomSegmentation) -> Result<ritk_annotation::LabelMap> {
     if seg.rows == 0 || seg.cols == 0 {
         bail!(
@@ -203,7 +214,13 @@ pub fn dicom_seg_to_label_map(seg: &DicomSegmentation) -> Result<ritk_annotation
         if s.segment_number == 0 {
             bail!("segment_number 0 is invalid for DICOM-SEG");
         }
-        let label_id = LabelId::from(u32::from(s.segment_number));
+        let label_id = s.restored_label_id();
+        if label_id == LabelId::BACKGROUND {
+            bail!(
+                "segment {} restores to the background label 0",
+                s.segment_number
+            );
+        }
         let color = segment_color(label_id);
         table
             .add_label(label_id, s.segment_label.clone(), color)

@@ -176,6 +176,8 @@
 
 - [patch] RT Dose reads Dose Summation Type from (3004,000A) and requires Dose Units (3004,0002) to be `GY`; relative, missing and legacy summation-in-units files are refused. 16-bit samples and signed ERROR dose decode correctly, and the writer emits `GY`, the summation type in its own tag, and signed samples for ERROR dose (#1248).
 
+- [patch] DICOM-SEG keeps label IDs through save and load: segments stay numbered 1, 2, … and each records its label ID in a private block, so labels {1, 3, 7} no longer come back as {1, 2, 3} ([#1482](https://github.com/ryancinsight/ritk/issues/1482)).
+
 - [patch] RT Dose normalizes an absolute (option b) Grid Frame Offset Vector to offsets relative to Image Position (Patient), refuses any other non-zero first offset, and refuses a multi-frame dose without the vector instead of inventing 1 mm planes (#1278).
 
 ## RITK I/O 0.9.1 and RITK Python 0.13.1

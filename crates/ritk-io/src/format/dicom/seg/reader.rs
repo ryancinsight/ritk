@@ -5,6 +5,7 @@ use ritk_dicom::dataset::Value;
 use ritk_dicom::{parse_file_with, NativeBackend};
 use std::path::Path;
 
+use super::label_identity::read_label_id;
 use super::types::{
     DicomSegmentInfo, DicomSegmentation, SegmentAlgorithmType, SegmentationType, SEG_SOP_CLASS_UID,
 };
@@ -191,6 +192,7 @@ fn parse_segment_sequence(obj: &Dataset) -> Vec<DicomSegmentInfo> {
                 .map(|s| SegmentAlgorithmType::from_dicom_str(&s));
             DicomSegmentInfo {
                 segment_number,
+                label_id: read_label_id(item),
                 segment_label,
                 segment_description,
                 algorithm_type,

@@ -6,6 +6,7 @@ use ritk_dicom::dataset::{DataElement, DicomTag, PrimitiveValue, VR};
 use ritk_dicom::dataset::{Sequence, Value};
 use std::path::Path;
 
+use super::label_identity::write_label_id;
 use super::types::{DicomSegmentation, SegmentationType, SEG_SOP_CLASS_UID};
 use crate::format::dicom::transfer_syntax::EXPLICIT_VR_LE;
 use crate::format::dicom::writer::decimal_string::{
@@ -22,6 +23,8 @@ use crate::format::dicom::writer::DicomWriteError;
 /// - SOP Class UID = 1.2.840.10008.5.1.4.1.1.66.4 (Segmentation Storage).
 /// - BitsAllocated = 1 (BINARY) or 8 (FRACTIONAL) from the segmentation type;
 ///   a contradictory `seg.bits_allocated` is rejected.
+/// - Each segment's recorded label ID is written to ritk's private block of
+///   its Segment Sequence item, so a reader restores it (#1482).
 /// - BINARY samples occupy consecutive bits, least significant bit first, with
 ///   padding only after the complete multi-frame payload, per
 ///   [DICOM PS3.5 D.1](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/chapter_D.html).
@@ -137,6 +140,9 @@ pub fn write_dicom_seg<P: AsRef<Path>>(path: P, seg: &DicomSegmentation) -> Resu
                     .map(|t| t.as_dicom_str())
                     .unwrap_or("MANUAL"),
             );
+            if let Some(label) = info.label_id {
+                write_label_id(&mut item, label);
+            }
             item
         })
         .collect();
