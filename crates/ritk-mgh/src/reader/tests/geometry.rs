@@ -65,44 +65,166 @@ fn test_read_nondefault_spatial() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn test_read_good_ras_flag_zero() -> Result<()> {
-    let dir = tempdir()?;
-    let path = dir.path().join("no_ras.mgh");
-    let backend = TestBackend::default();
-    let values: Vec<f32> = (0..8).map(|i| i as f32).collect();
-    let data_bytes: Vec<u8> = values.iter().flat_map(|v: &f32| v.to_be_bytes()).collect();
-    let mut buf = Vec::with_capacity(HEADER_SIZE + data_bytes.len());
-    buf.extend_from_slice(&1_i32.to_be_bytes());
-    buf.extend_from_slice(&2_i32.to_be_bytes());
-    buf.extend_from_slice(&2_i32.to_be_bytes());
-    buf.extend_from_slice(&2_i32.to_be_bytes());
-    buf.extend_from_slice(&1_i32.to_be_bytes());
-    buf.extend_from_slice(&MRI_FLOAT.to_be_bytes());
-    buf.extend_from_slice(&0_i32.to_be_bytes());
-    buf.extend_from_slice(&0_i16.to_be_bytes());
-    for _ in 0..15 {
-        buf.extend_from_slice(&99.9f32.to_be_bytes());
-    }
-    buf.resize(HEADER_SIZE, 0u8);
-    buf.extend_from_slice(&data_bytes);
-    std::fs::write(&path, &buf)?;
+/// Byte offset of the `goodRASflag` short: seven big-endian `i32` fields
+/// (version, width, height, depth, nframes, type, dof) precede it.
+const GOOD_RAS_FLAG_OFFSET: usize = 28;
 
-    let image = read_mgh::<TestBackend, _>(&path, &backend)?;
-    assert_eq!(image.shape(), [2, 2, 2]);
-    assert_eq!(image.spacing()[0], 1.0);
-    assert_eq!(image.spacing()[1], 1.0);
-    assert_eq!(image.spacing()[2], 1.0);
-    assert_eq!(image.direction()[(0, 0)], 1.0);
-    assert_eq!(image.direction()[(1, 1)], 1.0);
-    assert_eq!(image.direction()[(2, 2)], 1.0);
-    assert_eq!(image.origin()[0], 0.0);
-    assert_eq!(image.origin()[1], 0.0);
-    assert_eq!(image.origin()[2], 0.0);
-    image.data_slice().map(|loaded| {
-        for (i, (&got, &expected)) in loaded.iter().zip(values.iter()).enumerate() {
-            assert_eq!(got, expected, "voxel[{i}]");
+/// Header dims `[width, height, depth]` of the flag fixtures. Distinct extents
+/// make every axis-order or centring mistake visible.
+const FLAG_DIMS: [i32; 3] = [4, 3, 2];
+
+/// Write an MGH file with `good_ras_flag` and the given stored RAS block, read
+/// it back, and return the image.
+fn read_with_flag(
+    good_ras_flag: i16,
+    spacing: [f32; 3],
+    dir_cols: [[f32; 3]; 3],
+    c_ras: [f32; 3],
+) -> Result<Image<f32, TestBackend, 3>> {
+    let dir = tempdir()?;
+    let path = dir.path().join("flag.mgh");
+    let voxels = FLAG_DIMS.iter().product::<i32>();
+    let data_bytes: Vec<u8> = (0..voxels).flat_map(|i| (i as f32).to_be_bytes()).collect();
+    let mut mgh = build_mgh_bytes(
+        VERSION,
+        FLAG_DIMS,
+        SINGLE_FRAME,
+        MRI_FLOAT,
+        spacing,
+        dir_cols,
+        c_ras,
+        &data_bytes,
+    );
+    mgh[GOOD_RAS_FLAG_OFFSET..GOOD_RAS_FLAG_OFFSET + 2]
+        .copy_from_slice(&good_ras_flag.to_be_bytes());
+    std::fs::write(&path, &mgh)?;
+    Ok(read_mgh::<TestBackend, _>(&path, &TestBackend::default())?)
+}
+
+/// LPS position of header voxel `crs = [c, r, s]` by FreeSurfer's own
+/// `vox2ras = [Mdc·D | c_ras − Mdc·D·dims/2]` (`MRIxfmCRS2XYZ`), negating R and
+/// A for LPS. This is the oracle; it does not call the crate's spatial code.
+fn freesurfer_lps(
+    crs: [usize; 3],
+    spacing: [f32; 3],
+    dir_cols: [[f32; 3]; 3],
+    c_ras: [f32; 3],
+) -> [f64; 3] {
+    let mut ras = c_ras.map(f64::from);
+    for (axis, column) in dir_cols.iter().enumerate() {
+        let offset =
+            (crs[axis] as f64 - f64::from(FLAG_DIMS[axis]) / 2.0) * f64::from(spacing[axis]);
+        for (component, value) in ras.iter_mut().enumerate() {
+            *value += f64::from(column[component]) * offset;
         }
-    })?;
+    }
+    [-ras[0], -ras[1], ras[2]]
+}
+
+/// Assert that every corner voxel of `image` lands where FreeSurfer puts it.
+fn assert_matches_freesurfer(
+    image: &Image<f32, TestBackend, 3>,
+    spacing: [f32; 3],
+    dir_cols: [[f32; 3]; 3],
+    c_ras: [f32; 3],
+) {
+    let origin = image.origin().to_array();
+    let direction = image.direction();
+    let ritk_spacing = image.spacing();
+    for crs in [[0, 0, 0], [3, 0, 0], [0, 2, 0], [0, 0, 1], [3, 2, 1]] {
+        // RITK index order is `[depth, row, col] = [s, r, c]`.
+        let index = [crs[2], crs[1], crs[0]];
+        let expected = freesurfer_lps(crs, spacing, dir_cols, c_ras);
+        for (row, &want) in expected.iter().enumerate() {
+            let got = origin[row]
+                + (0..3)
+                    .map(|axis| direction[(row, axis)] * ritk_spacing[axis] * index[axis] as f64)
+                    .sum::<f64>();
+            assert!(
+                (got - want).abs() < 1e-5,
+                "voxel {crs:?} component {row}: got {got}, FreeSurfer {want}"
+            );
+        }
+    }
+}
+
+/// FreeSurfer's `setDirectionCosine(mri, MRI_CORONAL)` columns (LIA).
+const CORONAL_COLUMNS: [[f32; 3]; 3] = [[-1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]];
+
+/// A stored RAS block that is plainly not the default, so a reader that uses
+/// it for a flag ≤ 0 header, or ignores it for a flag > 0 header, fails.
+const STORED_SPACING: [f32; 3] = [0.5, 0.75, 1.25];
+const STORED_COLUMNS: [[f32; 3]; 3] = [[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]];
+const STORED_C_RAS: [f32; 3] = [10.0, 20.0, 30.0];
+
+/// FreeSurfer `mghRead` reads the RAS block only `if (good_ras_flag > 0)` and
+/// otherwise calls `setDirectionCosine(mri, MRI_CORONAL)` with the `VOL_GEOM`
+/// defaults of unit voxels and `c_ras = 0`
+/// (<https://github.com/freesurfer/freesurfer/blob/fe590b4f10da6e92901cadab013e745e8d065796/utils/mriio.cpp#L10950-L11220>).
+/// Flags 0 and −1 (the value FreeSurfer's `mghWrite` emits without valid RAS)
+/// must therefore give the centred LIA geometry, whatever the stored block.
+/// The stored spacing here includes a zero, which would be rejected if read.
+#[test]
+fn test_read_good_ras_flag_not_positive_uses_freesurfer_coronal_default() -> Result<()> {
+    for flag in [0_i16, -1] {
+        let image = read_with_flag(flag, [0.0, 99.9, 99.9], STORED_COLUMNS, STORED_C_RAS)?;
+        assert_eq!(image.shape(), [2, 3, 4]);
+        assert_eq!(image.spacing().to_array(), [1.0, 1.0, 1.0], "flag {flag}");
+        // LIA columns z, y, x flipped to LPS, in RITK order [depth, row, col].
+        let expected_columns = [[0.0, -1.0, 0.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]];
+        for (axis, column) in expected_columns.iter().enumerate() {
+            for (row, &want) in column.iter().enumerate() {
+                assert_eq!(
+                    image.direction()[(row, axis)],
+                    want,
+                    "flag {flag} ({row},{axis})"
+                );
+            }
+        }
+        // RAS of voxel 0 is −Mdc·dims/2 = −[(−2,0,0) + (0,0,−1.5) + (0,1,0)]
+        // = (2, −1, 1.5); LPS negates R and A.
+        assert_eq!(image.origin().to_array(), [-2.0, 1.0, 1.5], "flag {flag}");
+        assert_matches_freesurfer(&image, [1.0; 3], CORONAL_COLUMNS, [0.0; 3]);
+        let first = image.data_slice().map(|voxels| voxels[..3].to_vec())?;
+        assert_eq!(first, [0.0, 1.0, 2.0]);
+    }
+    Ok(())
+}
+
+/// Any positive flag marks the stored block valid (`good_ras_flag > 0`), so
+/// flags 1 and 2 both keep the stored geometry.
+#[test]
+fn test_read_good_ras_flag_positive_uses_stored_block() -> Result<()> {
+    for flag in [1_i16, 2] {
+        let image = read_with_flag(flag, STORED_SPACING, STORED_COLUMNS, STORED_C_RAS)?;
+        assert_eq!(image.spacing().to_array(), [1.25, 0.75, 0.5], "flag {flag}");
+        assert_eq!(
+            image.origin().to_array(),
+            [-11.125, -19.0, 28.75],
+            "flag {flag}"
+        );
+        assert_matches_freesurfer(&image, STORED_SPACING, STORED_COLUMNS, STORED_C_RAS);
+    }
+    Ok(())
+}
+
+/// The writer always emits flag 1 with the image's geometry, so a flag-0 file
+/// written back keeps FreeSurfer's coronal placement explicitly.
+#[test]
+fn test_write_after_flag_zero_read_keeps_coronal_default() -> Result<()> {
+    let image = read_with_flag(0, [0.0, 99.9, 99.9], STORED_COLUMNS, STORED_C_RAS)?;
+    let dir = tempdir()?;
+    let path = dir.path().join("rewritten.mgh");
+    write_mgh(&image, &path, &TestBackend::default())?;
+    let bytes = std::fs::read(&path)?;
+    assert_eq!(
+        i16::from_be_bytes([bytes[GOOD_RAS_FLAG_OFFSET], bytes[GOOD_RAS_FLAG_OFFSET + 1]]),
+        1
+    );
+    let reread = read_mgh::<TestBackend, _>(&path, &TestBackend::default())?;
+    assert_eq!(reread.origin().to_array(), image.origin().to_array());
+    assert_eq!(reread.spacing().to_array(), image.spacing().to_array());
+    assert_eq!(reread.direction(), image.direction());
+    assert_matches_freesurfer(&reread, [1.0; 3], CORONAL_COLUMNS, [0.0; 3]);
     Ok(())
 }

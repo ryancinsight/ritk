@@ -17,16 +17,6 @@
 
 use ritk_spatial::{Direction, InvalidSpacing, Point, Spacing, Vector};
 
-/// Whether the RAS (Right-Anterior-Superior) spatial metadata in the MGH
-/// header is valid and should be used to derive image geometry.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RasValidity {
-    /// RAS fields are valid — use them to compute origin, spacing, direction.
-    Valid,
-    /// RAS fields are absent or unreliable — fall back to identity geometry.
-    Synthetic,
-}
-
 /// The MGH header's RAS block, in header axis order `[x, y, z]`.
 ///
 /// The header stores `D = diag(d_x, d_y, d_z)` and `Mdc = [x_ras, y_ras, z_ras]`
@@ -55,6 +45,46 @@ pub(crate) struct ImageGeometry {
 }
 
 impl MghRasBlock {
+    /// FreeSurfer's default geometry for a header whose `goodRASflag` is not
+    /// positive: unit spacing, the coronal (LIA) direction cosines, and
+    /// `c_ras` at the RAS origin.
+    ///
+    /// `mghRead` ignores the stored block for such a header and calls
+    /// `setDirectionCosine(mri, MRI_CORONAL)`, which sets `x_ras = (-1, 0, 0)`,
+    /// `y_ras = (0, 0, -1)`, `z_ras = (0, 1, 0)` and `c_ras = 0`; the voxel
+    /// sizes keep the `VOL_GEOM` default of 1. The volume is then centred on
+    /// `c_ras` by the same `dims / 2` rule as a valid header
+    /// ([`mriio.cpp`](https://github.com/freesurfer/freesurfer/blob/fe590b4f10da6e92901cadab013e745e8d065796/utils/mriio.cpp#L10950-L11220),
+    /// [`setDirectionCosine`](https://github.com/freesurfer/freesurfer/blob/fe590b4f10da6e92901cadab013e745e8d065796/utils/mriio.cpp#L204-L221),
+    /// [`VOL_GEOM` defaults](https://github.com/freesurfer/freesurfer/blob/fe590b4f10da6e92901cadab013e745e8d065796/include/mri.h#L192-L200)).
+    pub(crate) const CORONAL_DEFAULT: Self = Self::new(
+        [1.0, 1.0, 1.0],
+        [[-1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]],
+        [0.0, 0.0, 0.0],
+    );
+
+    /// Select the RAS block FreeSurfer uses for a header with `good_ras_flag`.
+    ///
+    /// FreeSurfer's `mghRead` trusts the stored block when the flag is
+    /// positive (`if (good_ras_flag > 0)`), so 1, 2, … all carry real
+    /// geometry. A zero or negative flag — FreeSurfer's own `mghWrite` emits
+    /// −1 for a volume without valid RAS — selects
+    /// [`MghRasBlock::CORONAL_DEFAULT`] and the stored fields are ignored.
+    /// nibabel's `MGHHeader` applies its default only for flag 0 and so
+    /// differs from FreeSurfer for negative flags; this follows FreeSurfer.
+    pub(crate) const fn from_header(
+        good_ras_flag: i16,
+        spacing_xyz: [f32; 3],
+        mdc_columns_xyz: [[f32; 3]; 3],
+        c_ras: [f32; 3],
+    ) -> Self {
+        if good_ras_flag > 0 {
+            Self::new(spacing_xyz, mdc_columns_xyz, c_ras)
+        } else {
+            Self::CORONAL_DEFAULT
+        }
+    }
+
     /// Assemble a block from header fields already in header order.
     pub(crate) const fn new(
         spacing_xyz: [f32; 3],
@@ -85,9 +115,7 @@ impl MghRasBlock {
 
     /// Derive RITK `[depth, row, col]` geometry from this header block.
     ///
-    /// `dims_xyz` is the header's `[width, height, depth]`. With
-    /// [`RasValidity::Synthetic`] the block is ignored and the result is unit
-    /// spacing, identity direction, and a zero origin.
+    /// `dims_xyz` is the header's `[width, height, depth]`.
     ///
     /// # Errors
     ///
@@ -96,17 +124,8 @@ impl MghRasBlock {
     /// rather than a panic.
     pub(crate) fn into_image_geometry(
         self,
-        ras_validity: RasValidity,
         dims_xyz: [usize; 3],
     ) -> Result<ImageGeometry, InvalidSpacing> {
-        if ras_validity == RasValidity::Synthetic {
-            return Ok(ImageGeometry {
-                spacing: Spacing::new([1.0, 1.0, 1.0]),
-                direction: Direction::identity(),
-                origin: Point::new([0.0, 0.0, 0.0]),
-            });
-        }
-
         let spacing_xyz = Spacing::try_new(widen_components(self.spacing_xyz))?;
         let direction_ras = direction_from_columns(self.mdc_columns_xyz);
         let origin_ras = Vector::new(widen_components(self.c_ras))
