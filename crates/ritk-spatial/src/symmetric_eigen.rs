@@ -277,3 +277,6 @@ fn dot<T: RealField>(a: [T; 3], b: [T; 3]) -> T {
 fn scale<T: RealField>(v: [T; 3], factor: T) -> [T; 3] {
     v.map(|component| component * factor)
 }
+
+#[cfg(test)]
+mod tests;
