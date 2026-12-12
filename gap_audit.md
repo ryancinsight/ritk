@@ -1,5 +1,13 @@
 # RITK Gap Audit
 
+## AsterSlice 0.4.0 initial contrast [patch]
+
+Four [#1283](https://github.com/ryancinsight/ritk/issues/1283) regressions failed on `892ac32cb` ([#1448](https://github.com/ryancinsight/ritk/pull/1448)). A reverse-order three-file DX study exposed an axial window of 210.5/141 instead of coronal 250.5/381. The primary and secondary ranges are 140–280 and 60–440.
+
+Prefer authored intervals or useful CT presets with compatible units. Otherwise trim floor(N/200) finite nonpadding samples per tail on admission. Exact rank selection uses constant storage. Ties retain the full range, constants map to mid-gray and empty support retains the protocol. File-follow and manual controls remain independent.
+
+On macOS, `cargo nextest run --locked -p ritk-snap --lib` passed 697 tests by default and 1,119 with Metal and `--features eframe-shell`. Each skipped three external datasets. Seven new tests cover sorted ranks either side of 200 and 400, 1,025 samples, rendered files, padding, signed and extreme data, constants and CT presets. Strict feature Clippy passed. Default tests and WASM checks retain existing warnings. Installed-host gestures remain unverified.
+
 ## AsterSlice 0.4.0 display windows [patch]
 
 On main `1e51baeb3`, the #1424 PET preset at 0.3/0.6 mapped all four

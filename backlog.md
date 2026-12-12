@@ -10,7 +10,7 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 
 ### Priority work
 
-- [patch] AsterSlice 0.4.0 candidate covers [fractional display windows](https://github.com/ryancinsight/ritk/issues/1424) and [window controls](https://github.com/ryancinsight/ritk/issues/1233). Verify the same gestures on installed Windows and browser hosts before host qualification.
+- [patch] On installed Windows and browser hosts, verify the opening plane’s [initial contrast](https://github.com/ryancinsight/ritk/issues/1283), [fractional display windows](https://github.com/ryancinsight/ritk/issues/1424) and [window controls](https://github.com/ryancinsight/ritk/issues/1233) for AsterSlice 0.4.0.
 
 | Target | Backlog work and disposition |
 | --- | --- |
@@ -60,25 +60,11 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 
 ## Viewer integration checklist
 
-- [x] [major] Carry typed DICOM geometry and isotope activity into the viewer.
-  Validate file round trips, isotope units by SOP class, and SUV pixel units.
-
-- [x] [major] Quantify Enhanced PET spatial voxels using the declared real-world
-  mapping and frame-appropriate isotope activity.
-
-- [x] [major] Reconstruct and select temporal and gated Enhanced PET volumes within one object.
-
-- [x] [minor] Reconstruct Enhanced PET concatenations from the exact scanned
-  instances. Validate ordinal continuity, geometry, and per-frame SUV.
-
-- [x] [patch] Use the published Aequitas and Eunomia releases in RITK.
-- [x] [patch] Verify geometry-based interpolation of an interior Enhanced
-  PET plane between complete concatenation members.
-- [x] [minor] Label synthesized Enhanced PET planes on the storage-depth
-  view. Preserve each selected reconstruction's measured, interpolated,
-  and copied-edge provenance.
-- [x] [patch] Resolve one published Aequitas 0.5.0 and one Eunomia 0.12.1
-  in the public compatibility candidate.
+- [x] [major] Verify DICOM geometry, file round trips, activity by SOP class and SUV pixel units.
+- [x] [major] Quantify Enhanced PET with the declared mapping and frame activity. Select temporal and gated volumes within one object.
+- [x] [minor] Verify Enhanced PET concatenation order, geometry, per-frame SUV and measured, interpolated or edge-copied plane labels.
+- [x] [patch] Verify interior-plane interpolation between complete concatenation members.
+- [x] [patch] Resolve one published Aequitas 0.5.0 and Eunomia 0.12.1 in the public compatibility candidate.
 - [ ] [patch] Advance the lock to merged provider revisions and repeat native
   viewer and registry package verification on the integration head.
 
