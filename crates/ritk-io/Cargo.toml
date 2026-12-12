@@ -19,6 +19,7 @@ test-util = []
 
 [dependencies]
 aequitas.workspace = true
+bytes.workspace = true
 horae-civil-time.workspace = true
 horae-time.workspace = true
 coeus-core = { workspace = true }

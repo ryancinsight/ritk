@@ -4,15 +4,15 @@
 //! rewritten, and RITK refuses a folder that overlaps the source or already
 //! holds files.
 
+use super::dialog::pick_folder;
 use super::NativeViewerSession;
 use anyhow::{anyhow, Context, Result};
-use metis_platform::native::{pick, DialogSelection};
 use ritk_io::format::dicom::repair::{
     repair_dicom_study_with_input, StudyRepairInput, StudyRepairReport,
 };
 use std::path::Path;
 
-pub(super) fn repair_status(report: StudyRepairReport, output: &Path) -> String {
+pub(super) fn repair_status(report: StudyRepairReport) -> String {
     let left_out = report.non_dicom_skipped + report.indexes_omitted;
     let omitted = if left_out == 0 {
         String::new()
@@ -35,6 +35,14 @@ pub(super) fn repair_status(report: StudyRepairReport, output: &Path) -> String 
             report.preambles_restored, report.retired_group_lengths_removed
         )
     };
+    let protected = if report.signed_instances_preserved == 0 {
+        String::new()
+    } else {
+        format!(
+            " Preserved {} signature-bearing instance(s) byte-for-byte, including {} without Part 10 framing; signatures not verified.",
+            report.signed_instances_preserved, report.signed_native_instances_preserved
+        )
+    };
     let unresolved = if report.unresolved.has_unresolved() {
         format!(
             " Review {} instance(s): {} date(s), {} time(s), {} UID(s), and {} nontext element(s) retained without repair.",
@@ -48,15 +56,22 @@ pub(super) fn repair_status(report: StudyRepairReport, output: &Path) -> String 
         String::new()
     };
     format!(
-        "Wrote {} instance(s) to {}; {} changed: {} date(s), {} time(s) and {} UID(s) rewritten, \
-         file meta UIDs aligned in {} instance(s).{recovered}{framing}{omitted}{unresolved}",
+        "Wrote {} instance(s). {} changed: {} date(s), {} time(s) and {} UID(s) rewritten, \
+         file meta UIDs aligned in {} instance(s).{recovered}{framing}{omitted}{protected}{unresolved}",
         report.instances_written,
-        output.display(),
         report.instances_repaired,
         report.values.dates,
         report.values.times,
         report.values.uids,
         report.file_meta_uids_aligned,
+    )
+}
+
+pub(super) fn repair_failure(error: &anyhow::Error) -> String {
+    use ritk_io::format::dicom::repair::StudyRepairError;
+    error.downcast_ref::<StudyRepairError>().map_or_else(
+        || "Could not select the DICOM repair folders".to_owned(),
+        StudyRepairError::diagnostic,
     )
 }
 
@@ -66,9 +81,7 @@ impl NativeViewerSession {
     /// A bare-only study can thus be repaired even before ordinary loading
     /// succeeds. A cancelled dialog does not write files or replace the study.
     pub(super) fn repair_study_from_dialog(&mut self) -> Result<bool> {
-        self.repair_study_with_picker(|description| {
-            pick(DialogSelection::Folder).context(description)
-        })
+        self.repair_study_with_picker(|description| pick_folder().context(description))
     }
 
     pub(super) fn repair_study_with_picker(
@@ -110,7 +123,7 @@ impl NativeViewerSession {
             StudyRepairInput::RecoverNative,
             |_, _| {},
         )?;
-        self.active_app_mut().status_message = repair_status(report, output);
+        self.active_app_mut().status_message = repair_status(report);
         Ok(())
     }
 }

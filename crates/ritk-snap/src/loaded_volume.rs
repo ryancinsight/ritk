@@ -164,10 +164,8 @@ impl LoadedVolume {
         Some((slice, frame, index))
     }
 
-    #[cfg(any(windows, target_arch = "wasm32", test))]
     pub(crate) const REGISTRATION_PREVIEW: &'static str = "Rigid registration preview";
 
-    #[cfg(any(windows, target_arch = "wasm32"))]
     pub(crate) fn is_registration_preview(&self) -> bool {
         self.source.is_none()
             && self.metadata.is_none()
@@ -477,7 +475,7 @@ impl LoadedVolume {
         }
     }
 
-    fn visit_slice_offsets<F>(&self, axis: usize, index: usize, mut visit: F)
+    pub(crate) fn visit_slice_offsets<F>(&self, axis: usize, index: usize, mut visit: F)
     where
         F: FnMut(usize),
     {

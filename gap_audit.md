@@ -1,5 +1,98 @@
 # RITK Gap Audit
 
+## Native DICOM frame destinations [minor]
+
+In [#1444](https://github.com/ryancinsight/ritk/pull/1444), a 512 × 512 plane of four-byte samples requires 1,048,576 bytes before allocator overhead. Moving the native decode into the final plane removes that temporary allocation. Signed five-bit test fields at bit positions 2 through 6 verify extraction, rescale and stored padding across all four supported byte widths.
+
+For the 94-instance MRI, Chrome at 1440 × 761 and scale 2 grew by 17 WebAssembly pages on load three before direct reconstruction. It holds at 319,422,464 bytes from the end of load two through load four after the change. At scale 1 the same invariant holds at 1440 × 900 and 1440 × 813. Compare before, decoded and navigated capacities separately. These measurements cover the saved study, not arbitrary selections.
+
+## Safari study setup [patch]
+
+The [Intel study run](https://github.com/ryancinsight/ritk/actions/runs/48934857906/job/150508597520)
+spent about 402 seconds building XcodeGen before XCTest. Patient position
+passed. The 15-minute limit expired during the public reference study.
+Use the [2.49.0 release](https://github.com/yonaskolb/XcodeGen/releases/tag/2.49.0)
+and check its SHA-256 before extraction, then require both executable slices.
+Local download, verification and project generation took 1.41 seconds.
+Test bundles compiled for arm64 and x86_64. [Xcode 16.4 on Intel](https://github.com/ryancinsight/ritk/actions/runs/48937725720/job/150516258178)
+requires the input before `-verify_arch`. With that order both slices
+pass and an ARM-only executable fails the Intel check. The [Intel job](https://github.com/ryancinsight/ritk/actions/runs/48938398676/job/150518566597)
+now generates the project in two seconds and finishes in 479 seconds.
+Both architectures passed the picker and display comparison in the
+[nine-case browser run](https://github.com/ryancinsight/ritk/actions/runs/48938398676).
+The 15-minute job limit is unchanged.
+
+## AsterSlice 0.4.0 shared session [patch]
+
+The [native captures](https://github.com/ryancinsight/ritk/actions/runs/48934857839)
+cover slice selection, length edits, calibration and annotations. Each of
+the eight decoded comparisons to Linux has zero differing pixels. The
+four contact sheets match the reviewed images from the preceding run.
+
+The [default-feature suite](https://github.com/ryancinsight/ritk/actions/runs/48933487356/job/150501386764) exposed a stale editor assumption. Six grid tests required an editor before the first edit. This fails in the default reading session, while the compatibility shell creates labels on load. Place a radius-zero brush at the centre of voxel [0, 2, 4] and check its label, population and undo state before each import. All 1,040 default-feature library tests pass after the change, with four skipped.
+
+The [#1414](https://github.com/ryancinsight/ritk/issues/1414) echo regression used Secondary Capture. Its MR modality string alone cannot identify a classic MR stack. Exercise the actual MR Image Storage class and verify both selected signals (10 and 200) through the catalog and direct path. A same-echo duplicate remains ambiguous.
+
+## AsterSlice 0.4.0 initial contrast [patch]
+
+Four [#1283](https://github.com/ryancinsight/ritk/issues/1283) regressions failed on `892ac32cb` ([#1448](https://github.com/ryancinsight/ritk/pull/1448)). A reverse-order three-file DX study exposed an axial window of 210.5/141 instead of coronal 250.5/381. The primary and secondary ranges are 140–280 and 60–440.
+
+Prefer authored intervals or useful CT presets with compatible units. Otherwise trim floor(N/200) finite nonpadding samples per tail on admission. Exact rank selection uses constant storage. Ties retain the full range, constants map to mid-gray and empty support retains the protocol. File-follow and manual controls remain independent.
+
+On macOS, `cargo nextest run --locked -p ritk-snap --lib` passed 697 tests by default and 1,119 with Metal and `--features eframe-shell`. Each skipped three external datasets. Seven new tests cover sorted ranks either side of 200 and 400, 1,025 samples, rendered files, padding, signed and extreme data, constants and CT presets. Strict feature Clippy passed. Default tests and WASM checks retain existing warnings. Installed-host gestures remain unverified.
+
+## Native dataset recovery [minor]
+
+[Stage two of #1432](https://github.com/ryancinsight/ritk/pull/1436) uses the
+bounded native scanner. Without a hint, exactly one complete interpretation
+must supply credible root SOP identities. A hint selects the encoding and
+still requires the scan. Creating Part 10 metadata requires valid root UIDs.
+
+On macOS, pydicom 3.0.2 generated one 2 × 3 CT dataset per native syntax.
+Both pydicom and GDCM 3.2.6 recovered −32768, −1025, −1, 0, 257 and 32767
+after the public recovery and Part 10 write. Pydicom also matched every
+dataset value, including the nested reference, rotated orientation and
+0.625 × 1.375 spacing. Removing the final byte, appending one byte or
+omitting the instance UID failed for each encoding. The [opt-in repair](https://github.com/ryancinsight/ritk/pull/1440)
+now handles mixed folders transactionally. Before the preservation fixes, repairing a live
+time also changed historical 07:29 and rewrote protected sources. The
+[preservation fixes](https://github.com/ryancinsight/ritk/pull/1445) keep
+both framed and bare protected instances byte-identical. Only the live time
+changes. Final malformed framed and bare inputs each roll back the earlier
+copy. The command previously printed a source path or basename on these
+failures. Both tests now require a DICOM reason with neither identifier.
+Signature validity, ordinary import and installed third-party viewers
+require independent qualification.
+
+## Classic RGB display range [patch]
+
+On `f1abb0742` the second instance still decoded as 12-bit when its `BitsStored` disappeared after inspection. The Part 10 file and cached-byte decoders now require the scalar precision from each instance. [#1390](https://github.com/ryancinsight/ritk/pull/1390) retains the series depth check and the exact stored codes. This check does not qualify the separate PNG reader.
+
+## AsterSlice 0.4.0 display windows [patch]
+
+On main `1e51baeb3`, the #1424 PET preset at 0.3/0.6 mapped all four test pixels to white. The new assertions also exposed the #1233 drag and histogram floors and a Metal MIP mapping error. File admission retains the [PS3.3 C.11.2](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.11.2.html) width constraints. The same resolved mapping supplies CPU and GPU.
+A subunit default display interval uses the existing exact shader path. In [#1308](https://github.com/ryancinsight/ritk/issues/1308), scrolling the packaged viewer on `caf424f0d` retained 1200/2400 instead of 600/1200. With [#1385](https://github.com/ryancinsight/ritk/pull/1385) on `ed78946c0`, Chrome follows the selected plane, pins 600/1300 across a scroll and resumes following after key `0`. At calibrated signal 300 the six gray samples are 32, 64, 69, 69, 32 and 128.
+
+On macOS arm64, `cargo nextest run --locked -p ritk-snap --lib` passed 690 tests. With `WGPU_BACKEND=metal` and `--features eframe-shell -j 4` it passed 1,112, including MIP and VR readbacks. Both runs exclude three external-data tests. Strict Clippy passed for the feature-enabled library and tests. The default build has existing unused-code diagnostics. The wasm32 library check passed with an unused helper warning. Installed Windows and PET preset interactions remain open.
+
+With the same locked Métis revision and release WebAssembly bundles, the [#1233 replay](scripts/browser_window.py) fails three times on `1e51baeb3`. The automatic MR window opens at 600/1200 and both authored widths jump from 0.875 to 100.875 on a 25-pixel drag. On `69c49b09e`, the middle plane opens at 0.5/0.5, all 15 Canvas2D samples match independent RGBA values, and the final widths are 0.625 and 1.09375. Each increases by exactly 25%.
+
+## DICOM provider migration [major]
+
+Comparing the [#1444 decoder update](https://github.com/ryancinsight/ritk/pull/1444) to published ritk-dicom 0.6.0 under an explicit minor compatibility check flags fields added to constructible structs and variants added to an exhaustive enum. Both definitions are unchanged from main `64c9986bf`. Comparing the same candidate to that source passes 196 checks with 57 skipped. The default pre-1.0 version comparison runs no checks. The owner approved [ADR 0072](docs/adr/0072-dicom-frame-migration.md) and a publication hold for both providers. The planner rejected the stale ritk-codecs 0.8.0 entry. Excluding the two approved providers preserves every other enrolled version and all validation steps. Package release remains a separate decision.
+
+## Spatial validation [major]
+
+The published ritk-spatial 0.6.0 accepted JSON `[0,-2,1]`. The identical consumer rejected it on `428975df1`. Checked construction, decoding and mutation cover 11 values on each of three axes, including both signed zeros and their adjacent representable values. On `5e47e2541`, both unchecked writes compiled and four stride regressions admitted overflow. Under [ADR 0070](docs/adr/0070-checked-voxel-spacing.md), the [#1170](https://github.com/ryancinsight/ritk/issues/1170) writes fail with E0596, the six stride cases pass and all 1,355 Spatial, Filter and Image IO tests pass. The lock selects Serde 1.0.230 after 1.0.229 was yanked. The patch-mode API comparison reports 223 passes and 30 skips but misses this trait removal. The 0.7.0 comparison skips all 253 checks. The compiler establishes the break. Hold coordinated publication.
+
+## VTK release dependency [patch]
+
+After [#1459](https://github.com/ryancinsight/ritk/pull/1459), [the planner](https://github.com/ryancinsight/ritk/actions/runs/48941405474) rejected the stale VTK 0.5.0 entry on `17a641336`. The pinned Atlas planner reproduces the rejection. Packaging VTK 0.6.0 requires Spatial `^0.7.0`. Cargo cannot resolve that dependency while the newest registry version is 0.6.0. Fresh consumers independently fail to resolve Spatial 0.7.0 and VTK 0.6.0.
+
+The pinned planner returns `count=0` with the stale VTK entry removed. All 29 remaining names and versions match the publishable manifests. The workflow triggers, permissions and all other job inputs are unchanged.
+
+Hold VTK alongside [Spatial](docs/adr/0070-checked-voxel-spacing.md) until the provider is available and the [release checklist](docs/ritk-stable-qualification.md) passes. Keep the release validator and manual release gates unchanged.
+
 ## Incremental release baseline
 
 Reviewed [ritk-snap 0.3.1](crates/ritk-snap/Cargo.toml) at [85280aa0b7ff](https://github.com/ryancinsight/ritk/tree/85280aa0b7ffb3b5376780ebf1cb2bae296fe83b). The viewer manifest disables Cargo publication. Verify the installed application separately from the format libraries.
@@ -37,13 +130,18 @@ The [release backlog](backlog.md#milestones) records the remaining milestone cri
 - [major] Record the four 1.0 compatibility surfaces in [ADR 0059](docs/adr/0059-release-scope-1-0.md). Compatibility qualification remains pending.
 
 ## Reopening de-identified DICOM exports
-
+- [major] On `6ba084801`, two malformed instances after a skipped sidecar exposed identifying names in flat export diagnostics ([#1334](https://github.com/ryancinsight/ritk/issues/1334)). The regression now requires positions 1 and 2, two sanitized warnings and an empty destination. Verify failure rollback separately using a prohibited value in output 2. Detailed reports and opt-in source paths remain sensitive.
+- [patch] On `ed78946c0` the file API overwrote a source alias and both gates left rejected files. The first #1415 cleanup also removed an existing destination. Now file verification precedes atomic replacement. Flat directory exports still publish before verification, then roll back only this call’s claims. Keep that directory private until success. [Diagnostic privacy](https://github.com/ryancinsight/ritk/issues/1334) remains separate.
 - [patch] The web toolbar previously opened a file chooser. Supplying individual files in automated tests bypassed folder selection. The toolbar regression supplies one directory through Chromium’s file input and checks the decoded catalog. The retained CT parent includes nested extensionless instances, a DICOMDIR and PNG/JPEG previews. The embedded browser also reused an older script after a page reload. Packaged entry points now version the workstation script, stylesheet and WASM resources together by content.
 
 - [minor] The Windows Anonymize menu previously required the reader to locate the destination again. It now opens the last successful export from the current study. A failed export clears that destination. Verification errors for residual identifying metadata previously displayed the matching value and filename. A regression also covers a structural issue listed before the identifying field when cleanup is incomplete.
 - [patch] The downloaded MRI-DIR porcine phantom produced 94 numbered DICOM instances under each profile. The independent reader compares all 24,641,536 decoded samples per copy, the encoded pixel data, geometry and SOP references. The packaged Chromium viewer reopened source, Basic and Strict and returned matching image-region hashes on all three planes. The [user manual](docs/manual/dicom-workflow.md#export-and-verify-a-strict-dicom-copy) includes the Strict screenshot. Both profiles also passed on the locally retained 303-instance CT: all 79,518,234 decoded samples and all 101 references across its five series matched, and the source hashes were unchanged. Chromium reopened the full catalogs and matched all three image regions on the 67-image acquisition. At that revision remapped UIDs could change which series appeared first. The [qualification checklist](backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md) records the observed 34-to-67-image switch. The [Windows test suite](https://github.com/ryancinsight/ritk/actions/runs/45231092541/job/137891061990) exercised the verified-copy menu and compared the displayed MRI regions. [All nine hosted browser scenarios](https://github.com/ryancinsight/ritk/actions/runs/45230207468) passed on the same browser implementation.
 
 - [minor] The baseline opened 34 images from the CT source and 67 from a fresh Basic export. The shared Series Number order selects 34 from the source and both exports. The native disk test compares every decoded sample, geometry and three rendered slices. Packaged Chromium compares all three presented image regions without selecting a series manually. Two additional local trials used the same 303 CT instances with Series Number either blank throughout or set to 7 throughout. In each trial, Chromium opened the same 67-image acquisition from the source, Basic and Strict, including when the file selection order was reversed. The three displayed image regions matched across each trio. The CT stays on the local machine. [Reproduction](docs/manual/development.md#five-series-ct-initial-selection).
+
+## AsterSlice 0.4.0 stored padding [patch]
+
+The [#1305](https://github.com/ryancinsight/ritk/issues/1305) file replay on `64c9986bf` produced histogram bounds 0 to 119980 for a measured range of 0 to 40. Exclude the same stored mask in the limit and counting passes. The 4 × 4 CT study has seven samples at each endpoint, two excluded and a population mean and deviation of 20. The eight cases include signed and unsigned stored values, singleton and inclusive range padding, and fully padded equivalents. Check the remaining encapsulated decoders separately because a consumer cannot restore a missing mask.
 
 ## Linked display settings and comparison cursor
 
@@ -53,6 +151,14 @@ The [release backlog](backlog.md#milestones) records the remaining milestone cri
 ## Manual alignment and cross-reference lines
 
 At `7a2343c7e`, two series in different frames stayed at independent slice indices after the reader selected anatomical anchors. The shared workstation now preserves the selected positions and propagates signed physical travel in either direction. The paired-study browser test anchors 6 mm to 104 mm, then verifies both series after scrolling each one. On the same baseline an intersecting image sample was gray. The framebuffer test checks the yellow line at the computed patient position, its movement after scrolling, visibility after toggling, the reciprocal line after switching panes and its location after a quarter turn. At `247bc001b`, both native Windows input tests and all eight hosted browser scenarios passed. The native Safari file chooser opened the separate anchor and intersection fixtures. Safari verified bidirectional slice positions and sampled the displayed line after scrolling, toggling, switching source and rotating. [Windows tests](https://github.com/ryancinsight/ritk/actions/runs/45123805890/job/137523992803) · [browser matrix](https://github.com/ryancinsight/ritk/actions/runs/45123808988). The [comparison checklist](docs/manual/comparison-checklist.md) records linked display and cursor qualification.
+
+## Segmentation patient grids [patch]
+
+On `783eb71c0`, [#1236](https://github.com/ryancinsight/ritk/issues/1236) loses undo history for an equal-size reflected NIfTI and a displaced SEG. The NIfTI regression extracts the dialog's unchanged file operation to pass an actual path. Both readers now validate the decoded object before replacing the editor. No interpolation or implicit reorientation is performed.
+
+- [NIfTI](https://raw.githubusercontent.com/NIFTI-Imaging/nifti_clib/master/niftilib/nifti1.h) uses the stored reader’s LPS affine, single-volume requirement and exact codes. Require an active transform. The stored reader accepts millimetres or the project’s unspecified-unit convention. Other units fail explicitly.
+- [DICOM PS3.3 C.7.6.2](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.6.2.html) supplies in-plane steps and each frame origin. Independent pydicom extraction finds four Highdicom planes at dense indices 0, 162, 163 and 164. Tests reject duplicate segment positions, half-plane ambiguity and shifts.
+- macOS arm64 runs of `cargo nextest run --locked -p ritk-snap --lib` cover 701 tests by default and 1,118 with Metal and `--features eframe-shell`. Each skips three external datasets. Eleven admission tests include all five tracked external SEG fixtures. Installed dialog interaction and clinical qualification remain open.
 
 ## AsterSlice browser workspace
 

@@ -10,8 +10,9 @@ visible movement.
 
 ## Run the reference checks
 
-The Windows regression fixtures exercise native-session rendering and the
-presentation action adapter. The open-path fixture measures a two-point
+The native regression fixtures exercise the shared session rendering and
+presentation action adapter on Linux, macOS, and Windows. Real Win32 window
+lifecycle tests remain Windows-only. The open-path fixture measures a two-point
 path with physical offsets of 3 mm and 4 mm and checks a length of 5 mm. The closed-path fixture checks a square with 20 mm
 sides for an area of 400 mm² and a perimeter of 80 mm. The edit fixture moves
 a vertex and checks that its path grows from 7 mm to 11 mm on release.
@@ -45,7 +46,42 @@ cargo nextest run --locked -p ritk-snap -E '
 '
 ```
 
-On Windows, regenerate the walkthrough frames from the repository root.
+### Standalone capture qualification
+
+Use the same retained Métis framebuffer on Linux, macOS, or Windows without
+launching a window or checking out Atlas. Install the capture decoder with
+`python -m pip install -r scripts/requirements-test.txt`. From the repository
+root, warm the exact test binary and run the bounded standalone capture:
+
+```sh
+cargo test --locked -p ritk-snap --features eframe-shell --lib --no-run
+python scripts/capture_manual_images.py --source-root . --repository . --capture-root output/manual-native --capture-record output/manual-native.json
+```
+
+The command generates the synthetic CT fixture by default. Supply
+`--study /path/to/ct-series` for an explicit external study directory. The
+three pinned Atlas process-runtime modules are verified before import; use
+`--runtime-root /path/to/verified-runtime` for offline qualification. Their
+revision and hashes are recorded in the standalone result. The wrapper rejects
+zero tests, nonzero exits, changed inputs, and missing or undecodable frames.
+
+The AsterSlice native capture workflow retains each platform's four
+1280 × 800 PNGs, execution record and logs, then compares decoded RGBA
+pixels and retains contact sheets and full-resolution difference images.
+Differences must be investigated rather than hidden by a tolerance.
+The standalone record is explicitly **not** admissible for publishing
+manual figures.
+
+For command-line capture on Linux and macOS, select `--metis-native` and a
+`--capture` destination. This uses the shared retained-frame application
+loop without an OS window. Interactive native Métis windows and folder
+dialogs still require Windows; the browser continues to use its own host
+transport. The compatibility shell remains separate.
+
+### Publication-grade manual capture
+
+Use the Atlas-backed command to regenerate publication-admissible walkthrough
+frames from the repository root. The following example uses PowerShell:
 
 ```powershell
 $atlas = (Resolve-Path '../..').Path
@@ -344,8 +380,14 @@ IO has decoded the stored samples and applied modality rescale. `MONOCHROME2`
 keeps the mapped value and `MONOCHROME1` inverts it once after the VOI mapping.
 When `VOI LUT Function (0028,1056)` is absent, the viewer uses DICOM's default
 `LINEAR` function. Explicit `LINEAR_EXACT` and `SIGMOID` values select their
-specified equations; an unsupported value or table-based `VOI LUT Sequence`
-fails at load instead of being approximated as a window.
+specified equations. When a table-based `VOI LUT Sequence` and a usable
+`Window Center` / `Window Width` are both present, the viewer admits the
+source image and logs that it did not apply the table. The authored window is
+eligible only for a qualified acquired view; reformats still follow the normal
+window policy. A LUT-only image, or a volume requiring interpolation that
+cannot retain the authored window mapping, still fails at load rather than
+silently drawing an unqualified substitute. Unsupported VOI
+functions and mixed per-slice functions also remain explicit load errors.
 
 The workflow fixture stores signed samples `−10, 0, 10, 20`, applies slope `2`
 and intercept `−10`, and declares `MONOCHROME1` with `LINEAR_EXACT`. The

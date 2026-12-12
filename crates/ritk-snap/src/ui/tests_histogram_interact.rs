@@ -216,3 +216,20 @@ fn wl_center_from_click_midpoint_analytical() {
     let c = wl_center_from_click(50.0, -500.0, 500.0, 0.0, 100.0);
     assert!((c - 0.0_f32).abs() < 1e-3, "got {c}, expected 0.0");
 }
+
+#[test]
+fn fractional_histogram_width_tracks_the_relative_drag() {
+    let _trace = crate::tests::trace();
+    let canvas = tracing::info_span!("arrange").in_scope(geometry);
+    let width = 1.0 / 512.0;
+    let (still, narrowed) = tracing::info_span!("act").in_scope(|| {
+        (
+            wl_from_histogram_drag(0.0, 0.0, canvas, 0.0, width),
+            wl_from_histogram_drag(0.0, -canvas.canvas_height, canvas, 0.0, width),
+        )
+    });
+    tracing::info_span!("assert").in_scope(|| {
+        assert_eq!(still, (0.0, width));
+        assert_eq!(narrowed, (0.0, width * (-1.0_f32).exp()));
+    });
+}

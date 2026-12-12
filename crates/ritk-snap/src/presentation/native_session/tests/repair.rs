@@ -1,7 +1,7 @@
 //! Repaired copy of the open study from the native shell.
 
 use super::*;
-use crate::presentation::native_session::repair::repair_status;
+use crate::presentation::native_session::repair::{repair_failure, repair_status};
 use ritk_io::format::dicom::repair::{StudyRepairError, StudyRepairReport};
 use ritk_io::format::dicom::ExportTreeError;
 use std::path::{Path, PathBuf};
@@ -70,11 +70,8 @@ fn native_repair_writes_a_corrected_copy_and_leaves_the_source() {
     );
     assert_eq!(
         session.app.status_message,
-        format!(
-            "Wrote 3 instance(s) to {}; 1 changed: 1 date(s), 0 time(s) and 0 UID(s) rewritten, \
-             file meta UIDs aligned in 0 instance(s).",
-            output.display()
-        )
+        "Wrote 3 instance(s). 1 changed: 1 date(s), 0 time(s) and 0 UID(s) rewritten, \
+         file meta UIDs aligned in 0 instance(s)."
     );
 }
 
@@ -91,8 +88,8 @@ fn native_repair_status_reports_each_count_under_its_own_name() {
     report.indexes_omitted = 1;
 
     assert_eq!(
-        repair_status(report, Path::new("out")),
-        "Wrote 9 instance(s) to out; 8 changed: 7 date(s), 6 time(s) and 5 UID(s) rewritten, \
+        repair_status(report),
+        "Wrote 9 instance(s). 8 changed: 7 date(s), 6 time(s) and 5 UID(s) rewritten, \
          file meta UIDs aligned in 4 instance(s). 3 file(s) left out (not DICOM, or a DICOMDIR)."
     );
 }
@@ -111,6 +108,10 @@ fn native_repair_refuses_an_output_folder_inside_the_study() {
             ExportTreeError::OutputOverlapsInput { .. }
         ))
     ));
+    assert_eq!(
+        repair_failure(&error),
+        "DICOM repair output overlaps the source"
+    );
     assert!(!root.path().join("copy").exists());
 }
 
@@ -152,7 +153,7 @@ fn native_repair_status_identifies_unresolved_values_without_exposing_text() {
     report.unresolved.uids = 2;
     report.unresolved.nontext_elements = 1;
 
-    assert!(repair_status(report, Path::new("out")).ends_with(
+    assert!(repair_status(report).ends_with(
         "Review 2 instance(s): 1 date(s), 4 time(s), 2 UID(s), and 1 nontext element(s) retained without repair."
     ));
 }

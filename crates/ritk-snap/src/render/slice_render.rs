@@ -71,7 +71,7 @@ impl RgbaImage {
         }
     }
 
-    #[cfg(all(windows, test))]
+    #[cfg(all(not(target_arch = "wasm32"), test))]
     pub(crate) fn into_parts(self) -> ([usize; 2], Box<[u8]>) {
         (self.size, self.pixels)
     }

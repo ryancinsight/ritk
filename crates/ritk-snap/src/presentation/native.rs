@@ -1,19 +1,28 @@
-//! Windows host adapter for one RITK presentation frame.
+//! Portable native event translation and the Windows single-frame host adapter.
 
+#[cfg(any(windows, test))]
+use super::PresentationFrame;
 use super::{
     AccessibilityAction, AccessibilityActionRequest, CompositionPhase, PointerButton,
-    PresentationEvent, PresentationFrame, PresentationModifiers, MAX_ACCESSIBILITY_VALUE_BYTES,
-    MAX_COMPOSITION_UNITS, MAX_PRESENTATION_EVENTS,
+    PresentationEvent, PresentationModifiers, MAX_ACCESSIBILITY_VALUE_BYTES, MAX_COMPOSITION_UNITS,
+    MAX_PRESENTATION_EVENTS,
 };
 use anyhow::{anyhow, bail, Result};
+#[cfg(windows)]
 use metis_platform::native::{
-    run_native_application, NativeApplication, NativeFlow, WindowConfig, WindowEvent,
-    WindowVisibility, MAX_COMPOSITION_UNITS as PROVIDER_MAX_COMPOSITION_UNITS,
+    run_native_application, NativeApplication, NativeFlow, WindowConfig, WindowVisibility,
+};
+use metis_platform::native::{
+    WindowEvent, MAX_COMPOSITION_UNITS as PROVIDER_MAX_COMPOSITION_UNITS,
     MAX_WINDOW_EVENTS as PROVIDER_MAX_WINDOW_EVENTS,
 };
+#[cfg(any(windows, test))]
 use metis_platform::{Color, Framebuffer};
+#[cfg(windows)]
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+#[cfg(windows)]
 use std::sync::Arc;
+#[cfg(windows)]
 use std::time::Duration;
 
 const _: () = assert!(
@@ -25,6 +34,7 @@ const _: () = assert!(
     "RITK composition bound must match the Métis native input bound"
 );
 
+#[cfg(windows)]
 /// Observable result of one native frame presentation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NativeFrameOutcome {
@@ -36,6 +46,7 @@ pub struct NativeFrameOutcome {
     translated_events: usize,
 }
 
+#[cfg(windows)]
 impl NativeFrameOutcome {
     /// Width of the frame requested by the host.
     #[must_use]
@@ -266,6 +277,7 @@ fn translate_composition_text(text: &str) -> Result<Box<str>> {
     Ok(owned.into_boxed_str())
 }
 
+#[cfg(windows)]
 /// Presents one RITK frame through the bounded native host and exits.
 ///
 /// The host receives only pixels. DICOM loading and display mapping have
@@ -317,6 +329,7 @@ pub fn run_native_frame(frame: PresentationFrame, title: &str) -> Result<NativeF
     })
 }
 
+#[cfg(any(windows, test))]
 fn to_framebuffer(frame: &PresentationFrame) -> Result<Framebuffer> {
     let mut framebuffer = Framebuffer::new(frame.width(), frame.height())
         .map_err(|error| anyhow!("allocate native presentation framebuffer: {error}"))?;
@@ -332,11 +345,13 @@ fn to_framebuffer(frame: &PresentationFrame) -> Result<Framebuffer> {
     Ok(framebuffer)
 }
 
+#[cfg(windows)]
 struct SingleFrameApplication {
     framebuffer: Framebuffer,
     observation: Arc<HostObservation>,
 }
 
+#[cfg(windows)]
 #[derive(Default)]
 struct HostObservation {
     frame_requests: AtomicUsize,
@@ -345,6 +360,7 @@ struct HostObservation {
     destroyed: AtomicBool,
 }
 
+#[cfg(windows)]
 impl NativeApplication for SingleFrameApplication {
     type Error = std::io::Error;
 

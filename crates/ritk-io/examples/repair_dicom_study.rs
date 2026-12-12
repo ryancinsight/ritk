@@ -35,7 +35,8 @@ fn main() -> Result<()> {
         if show_locations {
             println!("provisional_unresolved_file={relative:?} location={location}");
         }
-    })?;
+    })
+    .map_err(|error| anyhow::Error::msg(error.diagnostic()))?;
     println!(
         "instances={} repaired={} rewritten_times={} unresolved_times={}",
         report.instances_written,
@@ -54,6 +55,10 @@ fn main() -> Result<()> {
     println!(
         "preambles_restored={} retired_group_lengths_removed={}",
         report.preambles_restored, report.retired_group_lengths_removed
+    );
+    println!(
+        "signed_instances_preserved={} signed_native_instances_preserved={}",
+        report.signed_instances_preserved, report.signed_native_instances_preserved
     );
     Ok(())
 }

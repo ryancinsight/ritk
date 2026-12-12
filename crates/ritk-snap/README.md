@@ -24,6 +24,12 @@ viewport, interaction-tool and completed-annotation state without receiving
 DICOM identifiers or pixel storage. Annotation state is bounded to a count and
 the latest kind/value summary; RITK retains the measurement math and units.
 
+A calibrated display width between zero and one uses exact linear mapping
+when the default is LINEAR. A file declaring LINEAR must still have width
+at least one. At exactly one, LINEAR is a threshold. A window drag moves
+by 1% of the initial width per pixel, up to four units per pixel. A long
+left drag tapers below half the starting width so the range stays positive.
+
 For downstream VTK work, `LoadedVolume` implements
 `TryFrom<&LoadedVolume> for ritk_vtk::VtkImageVolume`. The conversion reorders
 the RITK `[depth, row, column]` geometry into VTK `[x, y, z]` order without
@@ -251,12 +257,15 @@ Unrecognized sidecars and DICOMDIR indexes are counted and left out; an
 unrecoverable intended instance or malformed framed file stops the export and
 rolls back its written files. The status line reports reconstructed headers,
 rewrites and unresolved values. Open the repaired folder to view its images.
-Ordinary image import also supports recoverable native datasets with existing
-valid SOP identities, without writing a copy. The viewer identifies reconstructed
-file metadata or a restored missing preamble; the encoded dataset remains
-unchanged. Invalid identities still
-require explicit repair. Native-file anonymization retains its strict Part 10
-input policy.
+Repair keeps existing Original Attributes Sequence history. It copies instances
+with signature or MAC information byte for byte, including any missing framing,
+and counts them separately. It does not validate signatures or IOD conformance.
+
+Ordinary image import supports recoverable native datasets with valid SOP
+identities without writing a copy. The viewer identifies reconstructed file
+metadata and restored preambles. Encoded dataset bytes remain unchanged.
+Use explicit repair for repairable invalid identities. File anonymization
+still requires Part 10 input.
 
 On any native platform, the same recovery provider is available through
 `cargo run --locked --release -p ritk-io --example repair_dicom_study --
@@ -297,6 +306,15 @@ python3 -m http.server --bind 127.0.0.1 --directory target/asterslice-web 8000
 
 Open [the local viewer](http://127.0.0.1:8000/). The browser CI build also
 produces the same standalone directory in the `asterslice-web` artifact.
+
+With Chrome installed, run `uv run scripts/browser_window.py target/asterslice-web`
+from the repository root. The script serves the packaged app on a temporary
+loopback port and loads four synthetic MR series. It verifies the opening
+window, five bands of Canvas2D pixels per series, and the result of a
+25-pixel drag for automatic, LINEAR_EXACT and SIGMOID windows. A fourth
+series has identical pixels and three distinct windows in reverse file
+order. Scrolling follows the displayed plane until a drag pins the window.
+Pressing `0` restores that plane’s window and resumes following.
 
 ### Embedding individual image views
 

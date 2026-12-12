@@ -44,9 +44,9 @@
 //! `origin' = origin + D · (spacing ⊙ (f − 1)/2)` (ITK
 //! `BinShrinkImageFilter::GenerateOutputInformation`).
 
+use crate::downsample::decimated_spacing;
 use ritk_core::image::Image;
 use ritk_image::tensor::Backend;
-use ritk_spatial::Spacing;
 use ritk_tensor_ops::{extract_vec_infallible, rebuild_with_metadata};
 
 /// BinShrink image filter: integer sub-sampling by bin averaging.
@@ -77,6 +77,9 @@ impl BinShrinkImageFilter {
     ///
     /// Each input voxel contributes to exactly one output bin. Output voxel
     /// values are the arithmetic mean of the contributing input voxels.
+    ///
+    /// # Panics
+    /// Panics if the output spacing overflows.
     pub fn apply<B: Backend, const D: usize>(&self, image: &Image<f32, B, D>) -> Image<f32, B, D> {
         let (data, in_shape) = extract_vec_infallible(image);
 
@@ -90,10 +93,11 @@ impl BinShrinkImageFilter {
         });
 
         let out_shape: [usize; D] = std::array::from_fn(|d| in_shape[d] / factors[d]);
+        let new_spacing = decimated_spacing(*image.spacing(), factors)
+            .expect("BinShrinkImageFilter spacing overflow");
 
         if out_shape.iter().product::<usize>() == 0 {
             // Degenerate case: some dimension collapses to zero.
-            let new_spacing = scaled_spacing(image.spacing(), &factors);
             return rebuild_with_metadata(
                 Vec::new(),
                 out_shape,
@@ -117,8 +121,6 @@ impl BinShrinkImageFilter {
             current_shape[d] /= f;
         }
 
-        let new_spacing = scaled_spacing(image.spacing(), &factors);
-
         rebuild_with_metadata(
             current_data,
             current_shape,
@@ -129,6 +131,7 @@ impl BinShrinkImageFilter {
         )
     }
     /// Coeus-native counterpart to the legacy application method.
+    /// Returns an error if the output spacing overflows.
     pub fn apply_native<B, const D: usize>(
         &self,
         image: &ritk_image::Image<f32, B, D>,
@@ -150,10 +153,10 @@ impl BinShrinkImageFilter {
         });
 
         let out_shape: [usize; D] = std::array::from_fn(|d| in_shape[d] / factors[d]);
+        let new_spacing = decimated_spacing(*image.spacing(), factors)?;
 
         if out_shape.iter().product::<usize>() == 0 {
             // Degenerate case: some dimension collapses to zero.
-            let new_spacing = scaled_spacing(image.spacing(), &factors);
             return crate::native_support::rebuild_with_metadata(
                 Vec::new(),
                 out_shape,
@@ -177,8 +180,6 @@ impl BinShrinkImageFilter {
             current_data = shrink_along_dim(&current_data, &current_shape, d, f);
             current_shape[d] /= f;
         }
-
-        let new_spacing = scaled_spacing(image.spacing(), &factors);
 
         crate::native_support::rebuild_with_metadata(
             current_data,
@@ -315,15 +316,6 @@ fn row_major_strides<const D: usize>(shape: &[usize; D]) -> [usize; D] {
         strides[d] = strides[d + 1] * shape[d + 1];
     }
     strides
-}
-
-/// Scale spacing by the per-dimension shrink factors.
-fn scaled_spacing<const D: usize>(spacing: &Spacing<D>, factors: &[usize; D]) -> Spacing<D> {
-    let mut new = *spacing;
-    for d in 0..D {
-        new[d] *= factors[d] as f64;
-    }
-    new
 }
 
 #[cfg(test)]

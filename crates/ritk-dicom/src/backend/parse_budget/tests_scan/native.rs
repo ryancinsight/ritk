@@ -63,7 +63,12 @@ fn bare_native_datasets_share_the_scanner_and_preserve_geometry_and_pixels() {
         ] {
             bytes.extend(element(tag, *b"US", &word(value)));
         }
-        bytes.extend(element(padding, *b"SS", &word((-7_i16) as u16)));
+        let padding_bytes = if little {
+            (-7_i16).to_le_bytes()
+        } else {
+            (-7_i16).to_be_bytes()
+        };
+        bytes.extend(element(padding, *b"SS", &padding_bytes));
         let stored = if little {
             expected_words
         } else {

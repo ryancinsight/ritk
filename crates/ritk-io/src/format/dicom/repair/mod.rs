@@ -13,6 +13,7 @@
 mod data_set;
 mod location;
 mod native;
+mod protection;
 mod study;
 mod value;
 
@@ -22,6 +23,7 @@ pub use data_set::{
 };
 pub use location::{RepairLocation, RepairSequenceItem};
 pub(crate) use native::detect_native_syntax;
+use native::recover_native_dataset_bytes;
 pub use native::{recover_native_dataset, NativeDatasetRecovery, NativeRecoveryError};
 pub use study::{
     repair_dicom_study, repair_dicom_study_with_input, repair_dicom_study_with_locations,
