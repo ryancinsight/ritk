@@ -11,7 +11,7 @@ use crate::dataset::SmallVec;
 use crate::dataset::{DataElement, PrimitiveValue, VR};
 use crate::dataset::{Dataset, FileMetaBuilder};
 use crate::pixel::{PixelLayout, PixelSignedness};
-use ritk_codecs::encode_rle_lossless_fragment_u16_grayscale;
+use ritk_codecs::encode_rle_lossless_frame;
 use ritk_codecs::jpeg_2000::encoder::{encode_grayscale_j2k, Jpeg2000Encoding};
 use ritk_codecs::jpeg_ls::encoder::encode_grayscale_jpeg_ls;
 
@@ -248,7 +248,8 @@ fn native_backend_round_trips_rle_pixeldata_via_write_bytes() {
     let height = 2u16;
 
     let original_u16: Vec<u16> = vec![1, 2, 1024, 2048, 4096, 65535];
-    let fragment = encode_rle_lossless_fragment_u16_grayscale(&original_u16);
+    let fragment =
+        encode_rle_lossless_frame(&original_u16, 1, usize::from(width)).expect("RLE encode");
     write_single_frame_compressed_fixture(
         &src,
         width,

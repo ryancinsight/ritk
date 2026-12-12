@@ -2,7 +2,7 @@
 
 use anyhow::{bail, Context, Result};
 use ritk_codecs::encode_jpeg_fragment;
-use ritk_codecs::encode_rle_lossless_fragment_u16_grayscale;
+use ritk_codecs::encode_rle_lossless_frame;
 use ritk_codecs::jpeg::lossless::{encode_grayscale_jpeg_lossless, JpegLosslessPrediction};
 use ritk_codecs::jpeg_2000::encoder::{encode_grayscale_j2k, Jpeg2000Encoding};
 use ritk_codecs::jpeg_ls::encoder::encode_grayscale_jpeg_ls;
@@ -120,7 +120,11 @@ pub(super) fn encode_compressed_frames(
             .with_context(|| {
                 format!("JPEG lossless (non-hierarchical) encode failed for frame {frame_index}")
             })?,
-            TransferSyntaxKind::RleLossless => encode_rle_lossless_fragment_u16_grayscale(frame),
+            TransferSyntaxKind::RleLossless => {
+                encode_rle_lossless_frame(frame, 1, dimensions.columns).with_context(|| {
+                    format!("RLE Lossless encode failed for frame {frame_index}")
+                })?
+            }
             syntax if let Some(profile) = syntax.htj2k_profile() => {
                 ritk_codecs::jpeg_2000::encode_grayscale_htj2k(frame, rows, columns, profile)
                     .with_context(|| format!("HTJ2K encode failed for frame {frame_index}"))?

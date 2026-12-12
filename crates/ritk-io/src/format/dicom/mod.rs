@@ -23,8 +23,6 @@ mod object_model;
 mod pet_datetime;
 mod reader;
 pub mod repair;
-#[cfg(test)]
-mod rle_fixture;
 mod rt_dose;
 mod rt_plan;
 mod rt_struct;
@@ -115,7 +113,8 @@ pub use rt_struct::{
 };
 pub use seg::{
     dicom_seg_to_label_map, label_map_to_dicom_seg, read_dicom_seg, write_dicom_seg,
-    DicomSegmentInfo, DicomSegmentation, SegEncoding, SegmentAlgorithmType, SegmentationType,
+    DicomSegmentInfo, DicomSegmentation, FractionalCoding, FractionalType, SegEncoding,
+    SegmentAlgorithmType, SegmentationType,
 };
 // Re-export series types and functions from the series submodule.
 pub use ritk_dicom::diffusion::{

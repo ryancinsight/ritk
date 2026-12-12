@@ -6843,7 +6843,6 @@ dependencies = [
  "consus-hdf5",
  "consus-io",
  "image",
- "ritk-core",
  "ritk-image",
  "ritk-spatial",
  "tempfile",

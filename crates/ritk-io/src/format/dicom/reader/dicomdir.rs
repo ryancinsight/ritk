@@ -11,6 +11,7 @@ use ritk_dicom::ParseBudget;
 use super::detection::is_likely_dicom_file;
 use super::dicomdir_bytes::directory_record_offsets;
 use super::import::import_instance;
+use super::DicomReadBudget;
 
 pub(super) fn is_dicomdir(path: &Path) -> bool {
     path.file_name()
@@ -20,17 +21,17 @@ pub(super) fn is_dicomdir(path: &Path) -> bool {
 
 pub(in crate::format::dicom) fn discover_files_with_budget(
     path: &Path,
-    budget: &ParseBudget,
+    budget: &DicomReadBudget,
 ) -> Result<Vec<PathBuf>> {
     discover_files_including_selected(path, budget, None)
 }
 
-/// The explicitly selected instance has already been structurally validated.
+/// The explicit selection must pass the candidate limit before parsing.
 /// Admit it even if its filename and first tag are unusual, but never override
 /// an authoritative DICOMDIR or admit a path outside the enumerated root.
 pub(super) fn discover_files_including_selected(
     path: &Path,
-    budget: &ParseBudget,
+    budget: &DicomReadBudget,
     selected: Option<&Path>,
 ) -> Result<Vec<PathBuf>> {
     if is_dicomdir(path) && !path.is_dir() {
@@ -45,6 +46,7 @@ pub(super) fn discover_files_including_selected(
         let budget_count = u64::try_from(next_count)
             .context("DICOM directory entry count does not fit the parser budget")?;
         budget
+            .parser()
             .checked_elements(
                 budget_count,
                 std::mem::size_of::<PathBuf>(),
@@ -78,7 +80,8 @@ pub(super) fn discover_files_including_selected(
     }
 }
 
-fn read_dicomdir(index: &Path, budget: &ParseBudget) -> Result<Vec<PathBuf>> {
+fn read_dicomdir(index: &Path, workflow: &DicomReadBudget) -> Result<Vec<PathBuf>> {
+    let budget = &workflow.parser();
     let root = index
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
@@ -129,14 +132,21 @@ fn read_dicomdir(index: &Path, budget: &ParseBudget) -> Result<Vec<PathBuf>> {
     )?;
     validate_root_chain(&records, &offset_to_index, first_root, last_root)?;
     let reachable = reachable_records(&records, &offset_to_index, first_root)?;
-    let mut paths = Vec::with_capacity(items.len());
-    for (record, status) in records.iter().zip(reachable) {
-        if !status.reachable || record.in_use != RECORD_IN_USE || !status.active_lineage {
-            continue;
-        }
-        if !record.record_type.eq_ignore_ascii_case("IMAGE") {
-            continue;
-        }
+    // Each reachable active image record requires one identity check, even
+    // when paths later deduplicate. Bound that work before touching any member.
+    let candidates = records
+        .iter()
+        .zip(&reachable)
+        .filter_map(|(record, status)| {
+            (status.reachable
+                && status.active_lineage
+                && record.in_use == RECORD_IN_USE
+                && record.record_type.eq_ignore_ascii_case("IMAGE"))
+            .then_some(record)
+        });
+    let count = workflow.checked_instances(candidates.clone().count())?;
+    let mut paths = Vec::with_capacity(count);
+    for record in candidates {
         let reference = record
             .referenced_file_id
             .as_deref()

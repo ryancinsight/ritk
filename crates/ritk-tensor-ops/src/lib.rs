@@ -37,6 +37,9 @@ use ritk_image::Image;
 use std::ops::{AddAssign, Neg};
 
 pub mod native;
+pub mod reduce;
+
+pub use reduce::{CoMoments, WideSum};
 
 // ── extract_vec ───────────────────────────────────────────────────────────────
 

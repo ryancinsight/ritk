@@ -268,6 +268,43 @@ pub(crate) fn gaussian_smooth_replicate_flat(
     data
 }
 
+/// Separable sampled-Gaussian **normalised convolution** of a flat z-major
+/// volume: each output is the Gaussian-weighted mean of the in-bounds voxels
+/// only, `(K∗I)/(K∗𝟙_Ω)` (Knutsson & Westin 1993, "Normalized and
+/// differential convolution", CVPR).
+///
+/// Same per-axis kernels as [`gaussian_smooth_flat_3d`], so interior voxels
+/// (kernel fully inside) match it up to the kernel's `Σw = 1` rounding; at the
+/// border the zero-padded sum is
+/// divided by the kernel mass that lies inside the image instead of being
+/// darkened by the missing taps. The indicator `K∗𝟙_Ω` of a box domain is the
+/// product of per-axis in-bounds masses, so dividing each axis pass by its own
+/// mass is exact and needs no extra volume pass or buffer. A constant field is
+/// preserved everywhere.
+///
+/// This is the local-moment estimator of neighbourhood cross-correlation:
+/// ITK's `ANTSNeighborhoodCorrelationImageToImageMetricv4` and ANTs' `CC`
+/// metric average only the neighbours inside the image, so their local
+/// means/variances at the border are proper weighted moments (ritk#1467).
+#[must_use]
+pub fn gaussian_smooth_normalized_flat_3d(
+    vals: &[f32],
+    dims: [usize; 3],
+    sigmas: [GaussianSigma; 3],
+    spacing: [f64; 3],
+) -> Vec<f32> {
+    let mut data = vals.to_vec();
+    for d in 0..3 {
+        let sigma = sigmas[d].get();
+        if sigma <= 1e-6 || dims[d] <= 1 {
+            continue;
+        }
+        let kernel = axis_kernel(sigma, spacing[d], DEFAULT_MAX_KERNEL_WIDTH);
+        data = convolve_axis_3d(&data, dims, d, &kernel, AxisBoundary::Normalized);
+    }
+    data
+}
+
 /// Out-of-range tap handling for [`convolve_axis_3d`].
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum AxisBoundary {
@@ -275,6 +312,9 @@ enum AxisBoundary {
     Zero,
     /// Out-of-range taps read the nearest in-range voxel (ZeroFluxNeumann).
     Replicate,
+    /// Out-of-range taps are dropped and the sum is divided by the in-range
+    /// kernel mass (normalised convolution).
+    Normalized,
 }
 
 /// Convolve a flat C-order `[nz, ny, nx]` volume along `dim` with `kernel`,
@@ -324,15 +364,22 @@ fn convolve_axis_3d(
         } as isize;
         let base = idx as isize - p * stride_i;
         let mut acc = 0.0f32;
+        let mut mass = 0.0f32;
         for (k, &w) in kernel.iter().enumerate() {
             let sp = p + k as isize - r;
             if sp >= 0 && sp < len_i {
                 acc += data[(base + sp * stride_i) as usize] * w;
+                mass += w;
             } else if boundary == AxisBoundary::Replicate {
                 let sp = sp.clamp(0, len_i - 1);
                 acc += data[(base + sp * stride_i) as usize] * w;
             }
         }
-        acc
+        if boundary == AxisBoundary::Normalized {
+            // The centre tap is always in range, so `mass > 0`.
+            acc / mass
+        } else {
+            acc
+        }
     })
 }

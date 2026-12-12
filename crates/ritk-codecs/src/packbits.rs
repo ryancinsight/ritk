@@ -1,7 +1,12 @@
-//! PackBits run-length decoding used by DICOM RLE Lossless.
+//! PackBits run-length coding used by DICOM RLE Lossless (PS3.5 Annex G.3).
 //!
 //! # Contract
-//! `packbits_decode(packbits_encode(S), S.len()) = S` for every byte slice `S`.
+//! For every byte slice `S`, appending `packbits_encode_row(S)` to an empty
+//! buffer `E` gives `packbits_decode(E, S.len()) = S`.
+//!
+//! The encoder is crate-private and encodes one row: DICOM requires each row
+//! to be encoded on its own (PS3.5 G.3.1), so the only production entry point
+//! is the row-aware segment encoder in [`crate::rle`].
 
 use anyhow::{bail, Result};
 
@@ -51,21 +56,20 @@ pub fn packbits_decode(input: &[u8], expected_len: usize) -> Result<Vec<u8>> {
 /// so 128 is the ceiling for both forms (`127 + 1` literal, `-127 + 1` repeat).
 const MAX_RUN: usize = 128;
 
-/// PackBits run-length encoding, the write half of the contract above.
+/// Append the PackBits runs of one row to `out`, the write half of the
+/// contract above. Nothing is padded; segment padding is the caller's job.
 ///
 /// A run of three or more identical bytes becomes a repeat header plus one data
-/// byte; everything else accumulates into literal runs. Three is the threshold
-/// rather than two because a two-byte repeat costs a header and a data byte to
-/// replace two literal bytes, so it encodes no smaller while making the stream
-/// harder to read.
+/// byte, as PS3.5 G.3.1 requires for three-byte repeats; everything else
+/// accumulates into literal runs. A two-byte repeat stays literal: it costs a
+/// header and a data byte to replace two literal bytes, so it encodes no
+/// smaller.
 ///
 /// Every emitted literal run is non-empty: a run of three or more identical
 /// bytes is always taken by the repeat branch before the literal scan starts, so
 /// the scan's "stop at the next run of three" condition cannot fire at offset
 /// zero.
-pub fn packbits_encode(input: &[u8]) -> Vec<u8> {
-    // Worst case every byte is its own literal run: one header byte per run.
-    let mut out = Vec::with_capacity(input.len() + input.len() / 64 + 1);
+pub(crate) fn packbits_encode_row(input: &[u8], out: &mut Vec<u8>) {
     let mut pos = 0usize;
     while pos < input.len() {
         let byte = input[pos];
@@ -95,7 +99,6 @@ pub fn packbits_encode(input: &[u8]) -> Vec<u8> {
         out.push((literal - 1) as u8);
         out.extend_from_slice(&input[start..start + literal]);
     }
-    out
 }
 
 #[cfg(test)]
@@ -103,6 +106,13 @@ mod tests {
     #![expect(clippy::unwrap_used, reason = "ratchet RITK-UNWRAP-1")]
     use super::*;
     use proptest::prelude::*;
+
+    /// Encode `input` as one row into a fresh buffer.
+    fn packbits_encode(input: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(input.len() + input.len() / 64 + 1);
+        packbits_encode_row(input, &mut out);
+        out
+    }
 
     /// A header byte biases its count by one, so a literal run of 128 and a
     /// repeat run of 128 both sit at the encoders' `MAX_RUN` boundary.
@@ -158,7 +168,7 @@ mod tests {
     }
 
     proptest! {
-        /// The module contract: `packbits_decode(packbits_encode(S), S.len()) = S`.
+        /// The module contract: decoding the row encoding of `S` gives `S`.
         #[test]
         fn encode_decode_roundtrip(bytes in proptest::collection::vec(any::<u8>(), 0..=512)) {
             let encoded = packbits_encode(&bytes);

@@ -1,4 +1,7 @@
-use super::super::{read_dicom_seg, write_dicom_seg, DicomSegmentation, SegmentationType};
+use super::super::{
+    read_dicom_seg, write_dicom_seg, DicomSegmentation, FractionalCoding, FractionalType,
+    SegmentationType,
+};
 use crate::format::dicom::DicomWriteError;
 use ritk_dicom::dataset::DicomTag;
 
@@ -9,6 +12,9 @@ fn segmentation(kind: SegmentationType, bits: u16, frames: Vec<Vec<u8>>) -> Dico
         cols: 3,
         n_frames: count,
         bits_allocated: bits,
+        fractional: (kind == SegmentationType::Fractional)
+            .then(|| FractionalCoding::new(FractionalType::Probability, 255))
+            .flatten(),
         segmentation_type: kind,
         segments: Vec::new(),
         frame_segment_numbers: vec![1; count],
@@ -116,6 +122,38 @@ fn invalid_segmentation_preserves_output() {
     assert_eq!(
         error.downcast_ref::<DicomWriteError>(),
         Some(&DicomWriteError::InvalidSpatialMetadata)
+    );
+    assert_eq!(
+        std::fs::read(&path).expect("invariant: prepared fixture is valid"),
+        b"existing segmentation"
+    );
+
+    // PS3.3 C.8.20.2: FRACTIONAL requires its coding and BINARY admits none.
+    seg.image_position_per_frame[0] = None;
+    seg.fractional = FractionalCoding::new(FractionalType::Occupancy, 100);
+    let error = write_dicom_seg(&path, &seg).expect_err("invariant: malformed fixture is rejected");
+    assert_eq!(
+        error.downcast_ref::<DicomWriteError>(),
+        Some(&DicomWriteError::FractionalCodingMismatch)
+    );
+    let mut fractional = segmentation(SegmentationType::Fractional, 8, vec![vec![0, 100, 101]]);
+    fractional.fractional = None;
+    let error =
+        write_dicom_seg(&path, &fractional).expect_err("invariant: malformed fixture is rejected");
+    assert_eq!(
+        error.downcast_ref::<DicomWriteError>(),
+        Some(&DicomWriteError::FractionalCodingMismatch)
+    );
+    // A stored value above Maximum Fractional Value would code a fraction > 1.
+    fractional.fractional = FractionalCoding::new(FractionalType::Occupancy, 100);
+    let error =
+        write_dicom_seg(&path, &fractional).expect_err("invariant: malformed fixture is rejected");
+    assert_eq!(
+        error.downcast_ref::<DicomWriteError>(),
+        Some(&DicomWriteError::InvalidFractionalPixel {
+            index: 2,
+            maximum: 100
+        })
     );
     assert_eq!(
         std::fs::read(&path).expect("invariant: prepared fixture is valid"),
