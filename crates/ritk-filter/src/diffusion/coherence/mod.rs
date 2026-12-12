@@ -25,11 +25,14 @@
 //! Let λ₁ ≤ λ₂ ≤ λ₃ be the eigenvalues of J_ρ with eigenvectors e₁, e₂, e₃.
 //! The diffusion tensor D shares the eigenvectors but replaces eigenvalues:
 //!
-//! α₁ = α + (1 − α) · (1 − exp(−C · (λ₃ − λ₁)² / (λ₃² + ε))) (coherence dir)
-//! α₂ = α + (1 − α) · (1 − exp(−C · (λ₂ − λ₁)² / (λ₃² + ε))) (intermediate)
-//! α₃ = α (edge dir)
+//! αₖ = α + (1 − α) · (1 − exp(−C · (λ₃ − λₖ)² / (λ₃² + ε))),  k = 1, 2, 3
+//!
+//! so α₃ = α (edge dir), α₁ is the coherence-direction diffusivity, and α₂ is
+//! large in a plane (λ₂ ≈ λ₁) and α across a tube (λ₂ ≈ λ₃).
 //!
 //! α is the flat-region smoothing parameter, C the contrast parameter.
+//! Each αₖ depends on λₖ alone, so equal eigenvalues get equal diffusivities
+//! and D does not depend on the basis chosen inside a degenerate eigenspace.
 //!
 //! Along e₁ (smallest eigenvalue = coherence direction) diffusion is maximal;
 //! along e₃ (largest eigenvalue = edge direction) diffusion is minimal.
@@ -50,8 +53,10 @@
 //! # Invariants
 //!
 //! - Constant image: ∇I = 0 → J_ρ = 0 → D = α·I → div(D·∇I) = 0 → unchanged.
-//! - Linear image: ∇I = const → J_ρ rank-1 → λ₂ = λ₁ = 0 → α₁ = α₂ = α
-//!   (no excess diffusion), div(D·∇I) = 0 → unchanged.
+//! - Linear image: ∇I = g const → J_ρ = |g|²·ĝĝᵀ rank-1 → λ₁ = λ₂ = 0 →
+//!   α₁ = α₂ = α + (1 − α)(1 − e^{−C}) in the plane ⊥ g and α₃ = α along g,
+//!   so gᵀDg = α|g|² (no excess diffusion across the gradient); D is
+//!   constant, so div(D·∇I) = 0 → unchanged.
 //!
 //! # References
 //!
@@ -72,3 +77,6 @@ pub use tensor::EigenDecomp;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "tests_tensor.rs"]
+mod tests_tensor;
