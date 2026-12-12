@@ -14,6 +14,8 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 
 - [patch] After the [Chrome MR replay](scripts/browser_window.py) of [per-image windows](https://github.com/ryancinsight/ritk/issues/1308), verify installed Windows controls and PET presets on both hosts. Track the opening plane’s [initial contrast](https://github.com/ryancinsight/ritk/issues/1283), [fractional display windows](https://github.com/ryancinsight/ritk/issues/1424) and [window controls](https://github.com/ryancinsight/ritk/issues/1233) for AsterSlice 0.4.0.
 
+- [patch] Keep [VTK 0.6.0](docs/adr/0071-flat-mesh-cell-storage.md) with the [Spatial 0.7.0 release](docs/adr/0070-checked-voxel-spacing.md). Verify the packaged VTK crate against published Spatial before restoring automatic publication.
+
 - [patch] Verify [stored padding](https://github.com/ryancinsight/ritk/issues/1305) through the remaining encapsulated codecs. The session histogram and rectangle tool now use the decoded mask for classic CT.
 
 | Target | Backlog work and disposition |
