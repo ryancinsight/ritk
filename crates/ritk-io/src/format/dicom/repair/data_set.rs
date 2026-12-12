@@ -3,6 +3,7 @@
 #[cfg(test)]
 mod tests;
 
+use super::protection::{is_integrity_tag, ORIGINAL_ATTRIBUTES};
 use super::{value, RepairLocation, RepairSequenceItem};
 use crate::format::dicom::identity::uid_is_valid;
 use ritk_dicom::dataset::Dataset;
@@ -63,6 +64,10 @@ pub enum RepairError {
         /// Deepest nesting an address reaches.
         limit: usize,
     },
+    /// The dataset contains digital-signature or MAC information. Rewriting
+    /// values cannot establish the continued validity of the signature.
+    #[error("signed DICOM dataset requires byte-preserving handling")]
+    SignatureProtected,
 }
 
 type Repair = fn(&str) -> Option<String>;
@@ -144,15 +149,20 @@ fn rewrite(
 // keeps repair's all-or-nothing behavior for an in-memory object.
 fn check_depth(root: &Dataset) -> Result<(), RepairError> {
     let mut pending = vec![(0, root)];
+    let mut protected = false;
     while let Some((depth, dataset)) = pending.pop() {
         if depth > MAX_NESTING {
             return Err(RepairError::NestedTooDeep { limit: MAX_NESTING });
         }
         for element in dataset {
+            protected |= is_integrity_tag(element.tag());
             if let Value::Sequence(sequence) = element.value() {
                 pending.extend(sequence.items().iter().map(|item| (depth + 1, item)));
             }
         }
+    }
+    if protected {
+        return Err(RepairError::SignatureProtected);
     }
     Ok(())
 }
@@ -165,6 +175,10 @@ fn apply(
 ) {
     for element in dataset.iter_mut() {
         let tag = element.tag();
+        // PS3.3 C.12.1.1.9: previous correction history is not a live value.
+        if tag == ORIGINAL_ATTRIBUTES {
+            continue;
+        }
         let vr = element.vr();
         let rule: Rule = match vr {
             VR::DA => (' ', value::date, value::date_is_valid, |r| {
@@ -206,7 +220,9 @@ fn apply(
 }
 
 /// Rewrite the nonconformant date, time and UID values of `object` and of
-/// every item nested in it.
+/// every live item nested in it. Existing Original Attributes Sequence
+/// history is left untouched. Digital-signature or MAC information protects
+/// the dataset against mutation.
 ///
 /// Only DA, TM and UI elements holding text are read. Trailing padding (space
 /// for DA and TM, NUL for UI) is ignored when a value is matched and dropped
@@ -219,7 +235,8 @@ fn apply(
 ///
 /// # Errors
 /// Returns [`RepairError::NestedTooDeep`], with `object` unchanged, when a
-/// sequence nests beyond the supported repair depth.
+/// sequence nests beyond the supported repair depth, or
+/// [`RepairError::SignatureProtected`] before modifying a signed dataset.
 ///
 /// # Examples
 /// ```
@@ -246,7 +263,7 @@ pub fn repair_values(object: &mut Dataset) -> Result<RepairSummary, RepairError>
 /// This is a scoped DA/TM/UI repair report, not full IOD validation.
 ///
 /// # Errors
-/// Returns the same transactional nesting error as [`repair_values`].
+/// Returns the same transactional preflight errors as [`repair_values`].
 pub fn repair_values_with_report(object: &mut Dataset) -> Result<RepairValueReport, RepairError> {
     repair_values_with_locations(object, |_| {})
 }
@@ -259,7 +276,7 @@ pub fn repair_values_with_report(object: &mut Dataset) -> Result<RepairValueRepo
 /// completes before any mutation or notification.
 ///
 /// # Errors
-/// Returns the same transactional nesting error as [`repair_values`].
+/// Returns the same transactional preflight errors as [`repair_values`].
 pub fn repair_values_with_locations(
     object: &mut Dataset,
     mut emit: impl FnMut(RepairLocation<'_>),

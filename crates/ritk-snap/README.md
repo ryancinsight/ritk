@@ -251,6 +251,10 @@ Unrecognized sidecars and DICOMDIR indexes are counted and left out; an
 unrecoverable intended instance or malformed framed file stops the export and
 rolls back its written files. The status line reports reconstructed headers,
 rewrites and unresolved values. Open the repaired folder to view its images.
+Existing Original Attributes Sequence history is not normalized. Instances
+with digital-signature or MAC information are copied byte-for-byte, including
+any missing framing, and counted separately rather than invalidating an
+unverified signature. The repair report is not an IOD or signature validation.
 Ordinary image import also supports recoverable native datasets with existing
 valid SOP identities, without writing a copy. The viewer identifies reconstructed
 file metadata or a restored missing preamble; the encoded dataset remains

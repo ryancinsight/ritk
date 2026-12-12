@@ -475,3 +475,5 @@ fn repair_restores_missing_preamble_and_discards_retired_group_lengths() -> Test
     assert_eq!(std::fs::read(&source)?, source_bytes);
     Ok(())
 }
+
+mod protection;
