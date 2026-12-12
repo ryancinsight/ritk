@@ -102,6 +102,7 @@
 - [patch] Refuse source aliases, verify temporary DICOM copies before replacing the destination and report any failed rollback by output number (#1319, #1320, #1378).
 - [patch] Clear application-specific Part 10 preambles during anonymization on both hosts.
 - [patch] Ignore Planar Configuration for encapsulated colour transfer syntaxes. Order Enhanced multi-frame frames along the slice normal before spacing analysis.
+- [patch] Require one stored precision in each decoded integer RGB instance, including cached bytes. A previous scan no longer supplies missing `BitsStored`.
 - [patch] Refuse a classic RGB series whose slices declare different BitsStored, naming the slice and both depths, instead of displaying later slices on the first slice's scale (#1311).
 - [patch] Require a present RGB Planar Configuration to hold one US value. An empty, multivalued or non-US value is refused instead of read as the absent default, for native and Encapsulated Uncompressed (.1.98) objects (#1373).
 - [patch] Tighten the RGB codec test fixtures: RLE rows are encoded separately with one segment pad (PS3.5 G.3), the JPEG baseline fixture carries explicit RGB components instead of YCbCr declared as RGB, and the JPEG 2000 fixture ships in the `ritk-io` package. Planar=1 codec tests check tolerant decode, not header conformance (#1374).

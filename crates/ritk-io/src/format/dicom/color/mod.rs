@@ -16,7 +16,7 @@ use ritk_dicom::{
 
 use super::color_common::{
     interleave_rgb_frame, planar_configuration, read_optional, read_required, required_string,
-    rgb_sample_order, RGB_CHANNELS,
+    rgb_sample_order, sample_precision, RGB_CHANNELS,
 };
 use super::reader::{self, DicomReadMetadata, DicomSliceMetadata};
 
@@ -116,8 +116,8 @@ pub fn load_color_volume_flat(
 /// # Errors
 ///
 /// Returns the same validation and decode errors as the owned RGB loader,
-/// including a slice whose BitsStored differs from the series BitsStored:
-/// the series shares one display range, so mixed depths are refused.
+/// including an integer slice with absent, repeated or inconsistent `BitsStored`.
+/// The series shares one display range, so mixed depths are refused.
 pub fn decode_color_series(metadata: &DicomReadMetadata) -> Result<(Vec<f32>, [usize; 4])> {
     if metadata.slices.is_empty() {
         bail!("DICOM color series is empty");
@@ -308,8 +308,9 @@ fn validate_and_decode_rgb_slice(
 
     let bits_allocated =
         read_optional::<u16>(obj, DicomTag::new(0x0028, 0x0100)).unwrap_or(slice.bits_allocated);
-    let bits_stored =
-        read_optional::<u16>(obj, DicomTag::new(0x0028, 0x0101)).unwrap_or(slice.bits_stored);
+    // The received Part 10 data can differ from the earlier scan. A missing
+    // or repeated precision cannot establish the shared RGB display range.
+    let bits_stored = sample_precision(obj)?;
     if !matches!(bits_allocated, 8 | 16) {
         bail!(
             "DICOM RGB color volume loader supports BitsAllocated=8 or 16; {:?} declares {}",
