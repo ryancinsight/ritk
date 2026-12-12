@@ -384,12 +384,25 @@ impl<'a> XmlDocument<'a> {
         .with_context(|| format!("DataArray {:?}", da.name()))
     }
 
+    /// Decode one `<DataArray>` through a per-type `ascii` token parser or
+    /// `binary` element converter. Only this dispatch is generic; reading the
+    /// payload lives in [`Self::payload`], compiled once for every `T`.
     fn decode_as<T>(
         &self,
         da: &DataArrayElement<'_>,
         ascii: impl Fn(&str, ElementType) -> Result<T>,
         binary: impl Fn(ElementType, &[u8], ByteOrder) -> Result<Vec<T>>,
     ) -> Result<Vec<T>> {
+        match self.payload(da)? {
+            (ty, Payload::Ascii(text)) => text.split_whitespace().map(|t| ascii(t, ty)).collect(),
+            (ty, Payload::Bytes(bytes)) => binary(ty, &bytes, self.byte_order),
+        }
+    }
+
+    /// Read a `<DataArray>`'s element type and payload: inline ASCII text, or
+    /// decoded bytes from inline base64 or `<AppendedData>`, checked to hold a
+    /// whole number of elements.
+    fn payload<'d>(&self, da: &DataArrayElement<'d>) -> Result<(ElementType, Payload<'d>)> {
         let ty = match attr_val(da.tag, "type") {
             Some(t) => ElementType::parse(&t)?,
             // Pre-0.1 writers omitted `type`; Float32 is the historical default.
@@ -397,12 +410,7 @@ impl<'a> XmlDocument<'a> {
         };
         let format = attr_val(da.tag, "format").unwrap_or_else(|| "ascii".to_string());
         let bytes = match format.as_str() {
-            "ascii" => {
-                return inline_payload(da.content)?
-                    .split_whitespace()
-                    .map(|t| ascii(t, ty))
-                    .collect();
-            }
+            "ascii" => return Ok((ty, Payload::Ascii(inline_payload(da.content)?))),
             "binary" => {
                 let text: Vec<u8> = inline_payload(da.content)?
                     .bytes()
@@ -439,8 +447,16 @@ impl<'a> XmlDocument<'a> {
                 ty.width()
             );
         }
-        binary(ty, &bytes, self.byte_order)
+        Ok((ty, Payload::Bytes(bytes)))
     }
+}
+
+/// A `<DataArray>` payload before per-type decoding.
+enum Payload<'d> {
+    /// Whitespace-separated ASCII values.
+    Ascii(&'d str),
+    /// Raw element bytes in the file's byte order.
+    Bytes(Vec<u8>),
 }
 
 /// Return inline numeric/base64 text, validating any trailing VTK information
