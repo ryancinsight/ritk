@@ -200,7 +200,7 @@ SimpleITK 2.5.8 reproduces [#1474](https://github.com/ryancinsight/ritk/issues/1
 and [#1475](https://github.com/ryancinsight/ritk/issues/1475). Translating
 a line with three isolated peaks from [0, 10] to [100, 110] selects every
 voxel. Three disjoint single-label inputs return [1, 3, 4]. The candidate
-follows ITK revision `20e3f9ce` for the initial midpoint and per-input
+follows [the upstream ITK revision](https://github.com/InsightSoftwareConsortium/ITK/commit/20e3f9ce) for the initial midpoint and per-input
 collision queue. Both changes remain outside the patch target pending
 a decision on migrating callers that rely on the documented behaviour.
 
