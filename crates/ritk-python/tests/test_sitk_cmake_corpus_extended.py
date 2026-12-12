@@ -1956,8 +1956,9 @@ class TestAdvancedSegmentationParity:
         ).astype(np.float32)
         # Shift the minimum to 0. ITK 5.4 (SimpleITK 2.5) starts the search
         # at (max - min) / 2 and ITK master at min + (max - min) / 2 (#1474);
-        # the two agree only when the minimum is 0.
-        noisy = noisy - noisy.min()
+        # the two agree only when the minimum is 0. Round to integers too:
+        # ritk rounds float intensities while the Int16 cast below truncates.
+        noisy = np.rint(noisy - noisy.min()).astype(np.float32)
 
         actual = _ritk_np(
             ritk.segmentation.threshold_maximum_connected_components(
