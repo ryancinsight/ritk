@@ -26,5 +26,5 @@ is rejected before the output path is created or truncated.
 
 ```toml
 [dependencies]
-ritk-vtk = "0.2.0"
+ritk-vtk = "0.6.0"
 ```
