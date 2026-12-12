@@ -1,7 +1,5 @@
 use crate::ui::advance_wrapped;
 use crate::ui::{axis_total, clamp_index, step_clamped};
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-use crate::LoadedVolume;
 
 use super::state::SnapApp;
 
@@ -48,33 +46,6 @@ impl SnapApp {
         self.cine.set_fps(next);
         self.status_message = format!("Cine playback rate: {next:.0} FPS.");
         true
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    #[cfg(feature = "eframe-shell")]
-    pub(crate) fn axis_extent_for_volume(volume: &LoadedVolume, axis: usize) -> usize {
-        match axis {
-            0 => volume.shape[0],
-            1 => volume.shape[1],
-            _ => volume.shape[2],
-        }
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    #[cfg(feature = "eframe-shell")]
-    pub(crate) fn map_slice_index_between_volumes(
-        primary_index: usize,
-        primary_total: usize,
-        secondary_total: usize,
-    ) -> usize {
-        if primary_total <= 1 || secondary_total <= 1 {
-            return 0;
-        }
-        let pmax = primary_total.saturating_sub(1) as f64;
-        let smax = secondary_total.saturating_sub(1) as f64;
-        ((primary_index as f64 / pmax) * smax)
-            .round()
-            .clamp(0.0, smax) as usize
     }
 
     // ── Slice navigation ──────────────────────────────────────────────────────
