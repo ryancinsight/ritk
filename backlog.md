@@ -41,7 +41,7 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 - exit: `cargo nextest run -p ritk-snap -E 'test(=presentation::native_session::tests::anonymize::native_anonymize_basic_replaces_identifiers_and_instance_uids)'` (export a de-identified study copy)
 - exit: `cargo nextest run -p ritk-snap -E 'test(=presentation::native_session::tests::repair::native_repair_writes_a_corrected_copy_and_leaves_the_source)'` (write a repaired study copy)
 - [minor] Open a verified export from the Anonymize menu. The [qualification checklist](docs/ritk-stable-qualification.md) covers folder opening in the browser, the downloaded MRI and stable initial selection on the five-series CT for both export profiles.
-- [patch] Named imports preserve the byte limit and parser diagnostics in [#1443](https://github.com/ryancinsight/ritk/pull/1443). Qualify study repair with the [history and signature safeguards](https://github.com/ryancinsight/ritk/pull/1445) before integrating [#1432](https://github.com/ryancinsight/ritk/issues/1432).
+- [patch] Named imports preserve the byte limit and parser diagnostics in [#1443](https://github.com/ryancinsight/ritk/pull/1443). Require the Windows import run and qualify study repair with the [history and signature safeguards](https://github.com/ryancinsight/ritk/pull/1445) before integrating [#1432](https://github.com/ryancinsight/ritk/issues/1432).
 - [minor] Web Basic and Strict ZIP export and immediate reopen pass the retained five-series CT check. Repeat download delivery on Safari with the shared phantom.
 - needs: M-viewer-compare
 - non-goals: cloud storage

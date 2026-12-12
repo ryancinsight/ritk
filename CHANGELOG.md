@@ -72,6 +72,8 @@
 
 - [patch] Strict and compatible named DICOM scans preserve the parser error context, declared size and limit when rejecting oversized input before copying it (#1443).
 
+- [patch] Repair the Windows registration workflow and require all five native DICOM import tests before building AsterSlice (#1443).
+
 - [patch] RT Dose reads Dose Summation Type from (3004,000A) and requires Dose Units (3004,0002) to be `GY`; relative, missing and legacy summation-in-units files are refused. 16-bit samples and signed ERROR dose decode correctly, and the writer emits `GY`, the summation type in its own tag, and signed samples for ERROR dose (#1248).
 
 - [patch] RT Dose normalizes an absolute (option b) Grid Frame Offset Vector to offsets relative to Image Position (Patient), refuses any other non-zero first offset, and refuses a multi-frame dose without the vector instead of inventing 1 mm planes (#1278).
