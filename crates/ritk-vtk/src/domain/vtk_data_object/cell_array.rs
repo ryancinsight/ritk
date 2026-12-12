@@ -329,3 +329,7 @@ impl DoubleEndedIterator for Cells<'_> {
 impl ExactSizeIterator for Cells<'_> {}
 
 impl FusedIterator for Cells<'_> {}
+
+#[cfg(test)]
+#[path = "tests_cell_array.rs"]
+mod tests;
