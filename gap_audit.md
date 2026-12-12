@@ -62,7 +62,7 @@ The [release backlog](backlog.md#milestones) records the remaining milestone cri
 - [major] Record the four 1.0 compatibility surfaces in [ADR 0059](docs/adr/0059-release-scope-1-0.md). Compatibility qualification remains pending.
 
 ## Reopening de-identified DICOM exports
-
+- [patch] On `ed78946c0` the file API overwrote a source alias and both gates left rejected files. The first #1415 cleanup also removed an existing destination. Now file verification precedes atomic replacement. Flat directory exports still publish before verification, then roll back only this call’s claims. Keep that directory private until success. [Diagnostic privacy](https://github.com/ryancinsight/ritk/issues/1334) remains separate.
 - [patch] The web toolbar previously opened a file chooser. Supplying individual files in automated tests bypassed folder selection. The toolbar regression supplies one directory through Chromium’s file input and checks the decoded catalog. The retained CT parent includes nested extensionless instances, a DICOMDIR and PNG/JPEG previews. The embedded browser also reused an older script after a page reload. Packaged entry points now version the workstation script, stylesheet and WASM resources together by content.
 
 - [minor] The Windows Anonymize menu previously required the reader to locate the destination again. It now opens the last successful export from the current study. A failed export clears that destination. Verification errors for residual identifying metadata previously displayed the matching value and filename. A regression also covers a structural issue listed before the identifying field when cleanup is incomplete.
