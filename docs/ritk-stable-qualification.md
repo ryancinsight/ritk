@@ -114,6 +114,7 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 
 - [ ] **0.8.0 — Confirm advanced scope.** Map accepted tools to native, CLI, Python or Rust entry points, dependencies, fixture IDs, reference outputs and explicit exclusions.
 - [ ] **0.8.1 — Qualify filtering and morphology.** Check spacing, boundaries and dtype against analytic/SimpleITK references, then verify native preview/reset and saved settings. [Filter work](../backlog/RITK-SNAP-NATIVE-FILTERS-001.md)
+- [x] [patch] Segmentation 0.6.1. Check the [binary STAPLE contract](../gap_audit.md#binary-staple-patch) in Rust and the installed Python wheel.
 - [x] [patch] Segmentation 0.6.1. Check both marker flood entry points with both connectivities, both line policies and all pairs of signed zeros and their positive neighbour ([#1478](https://github.com/ryancinsight/ritk/issues/1478)).
 - [x] [patch] Exercise the segmentation importer against matching, mirrored, displaced and sparse grids, including five external SEG files (#1236).
 - [ ] **0.8.2 — Qualify segmentation and RT.** Check label identity/geometry, supported SEG and RT structures, and RT Dose scaling, units and frame offsets. Document unsupported paths. [Segmentation](../backlog/RITK-SNAP-NATIVE-SEGMENTATION-001.md) · [RT](../backlog/RITK-SNAP-NATIVE-RT-001.md)

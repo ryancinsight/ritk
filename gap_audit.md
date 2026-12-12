@@ -180,6 +180,10 @@ The [#1305](https://github.com/ryancinsight/ritk/issues/1305) file replay on `64
 
 At `7a2343c7e`, two series in different frames stayed at independent slice indices after the reader selected anatomical anchors. The shared workstation now preserves the selected positions and propagates signed physical travel in either direction. The paired-study browser test anchors 6 mm to 104 mm, then verifies both series after scrolling each one. On the same baseline an intersecting image sample was gray. The framebuffer test checks the yellow line at the computed patient position, its movement after scrolling, visibility after toggling, the reciprocal line after switching panes and its location after a quarter turn. At `247bc001b`, both native Windows input tests and all eight hosted browser scenarios passed. The native Safari file chooser opened the separate anchor and intersection fixtures. Safari verified bidirectional slice positions and sampled the displayed line after scrolling, toggling, switching source and rotating. [Windows tests](https://github.com/ryancinsight/ritk/actions/runs/45123805890/job/137523992803) · [browser matrix](https://github.com/ryancinsight/ritk/actions/runs/45123808988). The [comparison checklist](docs/manual/comparison-checklist.md) records linked display and cursor qualification.
 
+## Binary STAPLE [patch]
+
+The [binary STAPLE spec](https://github.com/ryancinsight/ritk/issues/1479) gave 1e-10 while the estimator clamps to 1e-6. The installed Python docstring omitted those bounds on the baseline. Three identical, balanced raters drive both estimates to the upper bound. Its distance from one in binary32 units below one is 2²⁴ / 10⁶, which rounds to 17. Check every rater and both output lengths. The four-noisy-rater fixture measures agreement on one sphere only.
+
 ## Watershed level order [patch]
 
 The public marker flood on `8bc871725` placed the boundary at index 6 for

@@ -84,6 +84,7 @@
 
 - [patch] [#1176](https://github.com/ryancinsight/ritk/issues/1176) K-means counts cluster members as integers and sums their intensities in `f64`. An `f32` count stopped at 2²⁴, so a cluster larger than that (e.g. the background of a 512×512×128 volume) got a centroid pulled toward its first voxel.
 - [patch] [#1478](https://github.com/ryancinsight/ritk/issues/1478) Marker-controlled watershed now assigns both signs of zero the same flood priority. A negative zero in a valley could move the dividing line off the ridge. Positive subnormals retain their distinct priority.
+- [patch] [#1479](https://github.com/ryancinsight/ritk/issues/1479) Document the binary STAPLE probability clamp of 1e-6 and the differences from SimpleITK in Rust and Python. The estimator is unchanged.
 
 ## RITK Connectome (workspace-only, unreleased)
 

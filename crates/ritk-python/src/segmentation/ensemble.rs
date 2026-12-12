@@ -17,6 +17,17 @@ use std::sync::Arc;
 /// Runs an EM algorithm to estimate the probabilistic ground truth W ∈ \[0,1\]^N and
 /// per-rater sensitivity p_k and specificity q_k.
 ///
+/// Binary STAPLE compared with SimpleITK STAPLEImageFilter (defaults)
+///
+/// Step          RITK                               SimpleITK
+/// Prior         update ΣW/N every iteration        fixed mean vote fraction
+/// Start         p=q=0.99, f=0.5, E-step first     voxel vote fraction, M-step first
+/// Clamp         p and q in \[1e-6, 1 − 1e-6\]       no probability clamp
+/// Foreground    value > 0.5                        abs(value − ForegroundValue) < 1e-10
+/// Stop          max_k(abs(Δp_k)+abs(Δq_k)) < tol  each squared change ≤ 1e-14
+///
+/// The different priors can change the consensus on sparse masks.
+///
 /// Args:
 ///     raters:    list of PyImage, each a binary segmentation mask (0.0=negative, 1.0=positive).
 ///                All images must have the same shape.
