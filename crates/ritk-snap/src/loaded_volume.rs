@@ -83,6 +83,37 @@ impl LoadedVolume {
         {
             message.push_str(" — Resampled DICOM stack. Reconstructed planes are labelled.");
         }
+        use ritk_io::format::dicom::DicomSourceFraming;
+        let recovered = self.metadata.as_ref().map_or(0, |metadata| {
+            metadata
+                .slices
+                .iter()
+                .filter(|slice| {
+                    slice.preservation.source_framing == DicomSourceFraming::ReconstructedPart10
+                })
+                .count()
+        });
+        if recovered != 0 {
+            use std::fmt::Write;
+            let _ = write!(message,
+                " — Reconstructed DICOM file metadata for {recovered} source instance(s); source unchanged.");
+        }
+        let restored = self.metadata.as_ref().map_or(0, |metadata| {
+            metadata
+                .slices
+                .iter()
+                .filter(|slice| {
+                    slice.preservation.source_framing == DicomSourceFraming::RestoredPreamble
+                })
+                .count()
+        });
+        if restored != 0 {
+            use std::fmt::Write;
+            let _ = write!(
+                message,
+                " — Restored missing DICOM preamble for {restored} source instance(s); source unchanged."
+            );
+        }
         message
     }
 

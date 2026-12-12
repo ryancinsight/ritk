@@ -10,6 +10,7 @@ use ritk_dicom::ParseBudget;
 
 use super::detection::is_likely_dicom_file;
 use super::dicomdir_bytes::directory_record_offsets;
+use super::import::import_instance;
 
 pub(super) fn is_dicomdir(path: &Path) -> bool {
     path.file_name()
@@ -20,6 +21,17 @@ pub(super) fn is_dicomdir(path: &Path) -> bool {
 pub(in crate::format::dicom) fn discover_files_with_budget(
     path: &Path,
     budget: &ParseBudget,
+) -> Result<Vec<PathBuf>> {
+    discover_files_including_selected(path, budget, None)
+}
+
+/// The explicitly selected instance has already been structurally validated.
+/// Admit it even if its filename and first tag are unusual, but never override
+/// an authoritative DICOMDIR or admit a path outside the enumerated root.
+pub(super) fn discover_files_including_selected(
+    path: &Path,
+    budget: &ParseBudget,
+    selected: Option<&Path>,
 ) -> Result<Vec<PathBuf>> {
     if is_dicomdir(path) && !path.is_dir() {
         return read_dicomdir(path, budget);
@@ -53,7 +65,10 @@ pub(in crate::format::dicom) fn discover_files_with_budget(
         [] => {
             let mut paths: Vec<_> = entries
                 .into_iter()
-                .filter(|entry| entry.is_file() && is_likely_dicom_file(entry))
+                .filter(|entry| {
+                    entry.is_file()
+                        && (selected == Some(entry.as_path()) || is_likely_dicom_file(entry))
+                })
                 .collect();
             paths.sort();
             Ok(paths)
@@ -432,8 +447,13 @@ fn verify_record_identity(
         .context("DICOMDIR image record missing ReferencedTransferSyntaxUID")?;
     let bytes = read_file_within_root_with_budget(path, root, budget)
         .context("failed to read DICOMDIR referenced file")?;
-    let object = parse_bytes_with_budget::<NativeBackend>(&bytes, budget)
-        .context("failed to parse DICOMDIR referenced file")?;
+    // A legacy file set may reference an otherwise recoverable bare dataset.
+    // Apply the same bounded import rules as the later catalog and load, then
+    // require all three record identities to agree. Never infer a codec from
+    // an inconsistent index or retry a malformed framed file.
+    let object = import_instance(bytes, budget)
+        .context("failed to parse DICOMDIR referenced file")?
+        .object;
     let actual_class = required_text(&object, DicomTag::new(0x0008, 0x0016), "SOPClassUID")?;
     let actual_instance = required_text(&object, DicomTag::new(0x0008, 0x0018), "SOPInstanceUID")?;
     let meta_class = normalize_text(object.meta().media_storage_sop_class_uid());

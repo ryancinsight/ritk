@@ -153,7 +153,7 @@ pub fn load_volume_from_path<P: AsRef<Path>>(path: P) -> Result<LoadedVolume> {
 
 /// Load a pathless in-memory medical payload.
 ///
-/// Supports DICOM Part 10 payloads and NIfTI byte payloads identified by
+/// Supports framed and recoverable native DICOM payloads and NIfTI identified by
 /// `name_hint` (`.nii` / `.nii.gz`). DICOM payloads are scanned and then
 /// dispatched through the RITK scalar or RGB multi-frame reader when the
 /// object declares more than one frame.
@@ -180,7 +180,7 @@ pub fn load_volume_from_bytes(name_hint: &str, bytes: &[u8]) -> Result<LoadedVol
 /// Load a DICOM series from a pathless dropped in-memory byte batch.
 ///
 /// Zero-disk implementation: the batch is scanned in-memory via
-/// [`ritk_io::scan_dicom_part10_bytes`] and loaded via the RITK DICOM loader
+/// [`ritk_io::scan_dicom_import_bytes`] and loaded via the RITK DICOM loader
 /// boundary. Conventional series use `ritk_io::load_dicom_from_series`; a
 /// single multi-frame object uses the RITK multi-frame reader so no frame is
 /// silently reduced to frame zero. Pixel data is decoded from `part10_bytes`
@@ -196,9 +196,9 @@ pub fn load_dicom_series_from_named_bytes(files: &[(String, &[u8])]) -> Result<L
         .map(|(name, bytes)| (name.as_str(), *bytes))
         .collect();
     if dicom_files.is_empty() {
-        anyhow::bail!("no DICOM Part 10 payloads found in the dropped byte batch")
+        anyhow::bail!("no DICOM import candidates found in the dropped byte batch")
     }
-    let series = ritk_io::scan_dicom_part10_bytes(&dicom_files)
+    let series = ritk_io::scan_dicom_import_bytes(&dicom_files)
         .with_context(|| "failed to scan dropped DICOM byte batch")?;
     dicom_load::load_volume_from_scanned_series(series)
 }

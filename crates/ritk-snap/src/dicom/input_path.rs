@@ -5,7 +5,6 @@
 //! `DICOMDIR` file itself; this module maps both forms to the canonical
 //! directory path before scanning or loading.
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// Classified DICOM viewer input path.
@@ -84,29 +83,7 @@ fn is_dicomdir_file(path: &Path) -> bool {
 }
 
 fn is_single_dicom_file(path: &Path) -> bool {
-    if !path.is_file() {
-        return false;
-    }
-
-    let has_dicom_ext = path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .map(|ext| ext.eq_ignore_ascii_case("dcm") || ext.eq_ignore_ascii_case("dicom"))
-        .unwrap_or(false);
-
-    has_dicom_ext || has_dicom_preamble(path)
-}
-
-fn has_dicom_preamble(path: &Path) -> bool {
-    let mut file = match std::fs::File::open(path) {
-        Ok(f) => f,
-        Err(_) => return false,
-    };
-    let mut header = [0u8; 132];
-    if file.read_exact(&mut header).is_err() {
-        return false;
-    }
-    &header[128..132] == b"DICM"
+    path.is_file() && ritk_io::format::dicom::is_likely_dicom_input_file(path)
 }
 
 #[cfg(test)]

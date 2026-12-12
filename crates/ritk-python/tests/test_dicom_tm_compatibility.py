@@ -212,6 +212,7 @@ def test_headerless_study_recovery_preserves_signed_pixels_and_geometry(
 
     (source / "notes.txt").write_bytes(b"not DICOM")
     (source / "empty.txt").write_bytes(b"")
+    _read_ritk(source, samples)
     result = _run_repair(source, repaired, "--recover-native")
     assert "instances=3 repaired=3 rewritten_times=3 unresolved_times=0" in result.stdout
     assert "native_headers_recovered=3 non_dicom_skipped=2" in result.stdout

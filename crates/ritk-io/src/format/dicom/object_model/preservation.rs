@@ -79,6 +79,21 @@ impl DicomRetentionLoss {
     }
 }
 
+/// Provenance of the file framing used to admit an image instance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum DicomSourceFraming {
+    /// Metadata constructed without a validated encoded source.
+    #[default]
+    Unspecified,
+    /// The retained file framing was present in the source.
+    OriginalPart10,
+    /// File meta was constructed in memory around unchanged native dataset bytes.
+    ReconstructedPart10,
+    /// A zero-filled preamble was added in memory to an otherwise framed source.
+    RestoredPreamble,
+}
+
 /// A container for object-model preservation data.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct DicomPreservationSet {
@@ -91,6 +106,8 @@ pub struct DicomPreservationSet {
     /// Empty for a fully accounted source; a non-empty set means the parser
     /// dropped metadata and the conversion preflight must reject or report it.
     pub losses: Vec<DicomRetentionLoss>,
+    /// Source framing, retained even after encoded decode buffers are released.
+    pub source_framing: DicomSourceFraming,
 }
 
 impl DicomPreservationSet {
