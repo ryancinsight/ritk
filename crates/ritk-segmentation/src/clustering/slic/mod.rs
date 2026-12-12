@@ -39,10 +39,9 @@
 //! 3. **Update**: Recompute each center as the mean of all assigned voxels.
 //! 4. **Repeat** assignment + update for `max_iterations` or until
 //!    convergence (max center shift < tolerance).
-//! 5. **Enforce connectivity**: Merge each connected component smaller than
-//!    `min_component_size` into the adjacent component with the closest mean
-//!    intensity over its whole boundary, preferring adjacent components of at
-//!    least `min_component_size` voxels (see [`connectivity`]).
+//! 5. **Enforce connectivity**: Relabel connected components smaller than
+//!    `min_component_size` into the nearest large neighbor by intensity
+//!    distance.
 //!
 //! ## Output
 //!
@@ -53,8 +52,7 @@
 //!
 //! Grid initialization: O(N) for gradient computation.
 //! Each iteration: O(N · 2^D) assignments + O(N) center updates.
-//! Connectivity enforcement: O(N · α(N)) per pass plus sorting the face pairs
-//! that touch a small component, at most `connectivity::MAX_PASSES` passes.
+//! Connectivity enforcement: O(N · α(N)) ≈ O(N).
 //! Total: O(N · (2^D · I + α(N))) where I = iterations.
 //!
 //! # References

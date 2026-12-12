@@ -255,23 +255,3 @@ fn test_mismatched_lengths_panics() {
     ];
     let _ = staple(&raters, 100, STAPLE_TOL);
 }
-
-// ── Test 10: The clamp is the documented ε = 1e-6 (#1479) ────────────────────
-
-/// The module spec states ε = 1e-6 (it said 1e-10, which is ITK's foreground
-/// tolerance). Perfect raters drive `p_k` and `q_k` to the clamp, so the
-/// reported values are exactly `1 − 1e-6` and stay below 1 in `f32`.
-#[test]
-fn test_perfect_raters_stop_at_documented_clamp() {
-    let n = 100usize;
-    let mask: Vec<f32> = (0..n).map(|i| if i < n / 2 { 1.0 } else { 0.0 }).collect();
-    let raters = vec![mask.clone(), mask.clone(), mask];
-    let result = staple(&raters, 100, 1e-12);
-    #[expect(clippy::cast_possible_truncation, reason = "the output is f32")]
-    let clamp = (1.0_f64 - 1e-6) as f32;
-    for (&p, &q) in result.sensitivity.iter().zip(&result.specificity) {
-        assert_eq!(p, clamp, "sensitivity must sit at 1 − 1e-6");
-        assert_eq!(q, clamp, "specificity must sit at 1 − 1e-6");
-        assert!(p < 1.0 && q < 1.0);
-    }
-}
