@@ -42,6 +42,8 @@ pub mod xml_write_attr;
 
 #[cfg(test)]
 mod permuted_write_tests;
+#[cfg(test)]
+mod tests_cell_layout_roundtrip;
 
 /// Reverse a three-component spatial vector between RITK `[depth, row, col]`
 /// and VTK's `[X, Y, Z]` file order.

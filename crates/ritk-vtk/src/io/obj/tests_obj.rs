@@ -24,7 +24,7 @@ fn tetrahedron() -> VtkPolyData {
             [0.5, 1.0, 0.0],
             [0.5, 0.5, 1.0],
         ],
-        polygons: vec![vec![0, 1, 2], vec![0, 1, 3], vec![0, 2, 3], vec![1, 2, 3]],
+        polygons: vec![vec![0, 1, 2], vec![0, 1, 3], vec![0, 2, 3], vec![1, 2, 3]].into(),
         ..Default::default()
     }
 }
@@ -33,7 +33,7 @@ fn tetrahedron() -> VtkPolyData {
 fn triangle_with_normals() -> VtkPolyData {
     let mut mesh = VtkPolyData {
         points: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.5, 1.0, 0.0]],
-        polygons: vec![vec![0, 1, 2]],
+        polygons: vec![vec![0, 1, 2]].into(),
         ..Default::default()
     };
     // Unit normals pointing in distinct axis directions — analytically exact.
@@ -235,7 +235,7 @@ fn test_obj_polylines_are_read_into_lines() {
 fn test_obj_polylines_roundtrip_through_writer() {
     let mut poly = VtkPolyData::default();
     poly.points = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]];
-    poly.lines = vec![vec![0, 1, 2]];
+    poly.lines = vec![vec![0, 1, 2]].into();
     let mut buf = Vec::new();
     write_obj_to_writer(&mut buf, &poly).expect("write OBJ");
     let back = parse_obj(buf.as_slice()).expect("read OBJ");

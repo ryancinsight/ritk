@@ -6,6 +6,8 @@ use consus_core::{ByteOrder, EndianScalar};
 use consus_io::{bounded_capacity, read_exact_bounded};
 use std::io::{BufRead, Read};
 
+use crate::domain::vtk_data_object::CellArray;
+
 /// Read `count` ASCII whitespace-delimited numeric values from a buffered reader.
 ///
 /// Generic over any type parseable from a string (`FromStr`) whose parse error
@@ -63,24 +65,29 @@ pub(crate) fn read_line(reader: &mut dyn BufRead) -> Result<Option<String>> {
     }
 }
 
-/// Reconstruct a `Vec<Vec<u32>>` from a flat VTK i32 cell buffer.
+/// Build a [`CellArray`] from a flat VTK legacy i32 cell buffer.
 ///
 /// Buffer layout: `[n0, i0_0, …, i0_{n0-1}, n1, i1_0, …]` where `n_k` is the
-/// vertex count of cell k.  Errors on truncated data or overrun.
-pub(crate) fn parse_cells_from_ints(raw: &[i32], n_cells: usize) -> Result<Vec<Vec<u32>>> {
-    let mut cells = Vec::with_capacity(n_cells);
+/// vertex count of cell k. The indices are copied straight into the flat
+/// connectivity, with no per-cell allocation. Errors on truncated data,
+/// overrun, or a negative count or index.
+pub(crate) fn parse_cells_from_ints(raw: &[i32], n_cells: usize) -> Result<CellArray> {
+    let n_conn = raw.len().saturating_sub(n_cells);
+    let mut cells = CellArray::with_capacity(bounded_capacity(n_cells, 8), n_conn);
     let mut pos = 0;
     for _ in 0..n_cells {
-        if pos >= raw.len() {
+        let Some(&count) = raw.get(pos) else {
             bail!("truncated cell data");
-        }
-        let count = raw[pos] as usize;
+        };
+        let count = usize::try_from(count).context("negative cell size")?;
         pos += 1;
-        if pos + count > raw.len() {
-            bail!("cell overruns data buffer");
+        let ids = raw
+            .get(pos..pos + count)
+            .context("cell overruns data buffer")?;
+        if let Some(&bad) = ids.iter().find(|&&i| i < 0) {
+            bail!("negative point index {bad} in cell data");
         }
-        let cell: Vec<u32> = raw[pos..pos + count].iter().map(|&i| i as u32).collect();
-        cells.push(cell);
+        cells.push_iter(ids.iter().map(|&i| i as u32));
         pos += count;
     }
     Ok(cells)
@@ -245,7 +252,7 @@ pub(crate) fn read_cells_v51(
     binary: bool,
     n_offsets: usize,
     n_conn: usize,
-) -> Result<Vec<Vec<u32>>> {
+) -> Result<CellArray> {
     let read_array =
         |reader: &mut dyn BufRead, keyword: &str, count: usize| -> Result<Vec<usize>> {
             let line = read_line(reader)?.with_context(|| format!("EOF before {keyword}"))?;
@@ -263,29 +270,13 @@ pub(crate) fn read_cells_v51(
                 .collect()
         };
     let offsets = read_array(reader, "OFFSETS", n_offsets)?;
-    let conn = read_array(reader, "CONNECTIVITY", n_conn)?;
-    if offsets.first().copied().unwrap_or(0) != 0 {
-        bail!("VTK 5.1 OFFSETS must start at 0");
-    }
-    if offsets.last().copied().unwrap_or(0) != conn.len() {
-        bail!(
-            "VTK 5.1 final offset {:?} does not match CONNECTIVITY length {}",
-            offsets.last(),
-            conn.len()
-        );
-    }
-    offsets
-        .windows(2)
-        .map(|w| {
-            if w[1] < w[0] {
-                bail!("VTK 5.1 OFFSETS decrease ({} then {})", w[0], w[1]);
-            }
-            conn[w[0]..w[1]]
-                .iter()
-                .map(|&id| u32::try_from(id).context("point index exceeds u32"))
-                .collect()
-        })
-        .collect()
+    let conn = read_array(reader, "CONNECTIVITY", n_conn)?
+        .into_iter()
+        .map(|id| u32::try_from(id).context("point index exceeds u32"))
+        .collect::<Result<Vec<u32>>>()?;
+    // A file with no cells may write no offsets at all; VTK writes `[0]`.
+    let offsets = if offsets.is_empty() { vec![0] } else { offsets };
+    CellArray::from_offsets_connectivity(offsets, conn).context("invalid VTK 5.1 cell section")
 }
 
 #[cfg(test)]

@@ -16,7 +16,7 @@ fn round_trip(poly: &VtkPolyData) -> VtkPolyData {
 fn test_write_ascii_triangle() {
     let poly = VtkPolyData {
         points: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.5, 1.0, 0.0]],
-        polygons: vec![vec![0, 1, 2]],
+        polygons: vec![vec![0, 1, 2]].into(),
         ..Default::default()
     };
     let result = round_trip(&poly);
@@ -38,7 +38,7 @@ fn test_write_empty_polydata() {
 fn test_write_with_point_data_scalars() {
     let mut poly = VtkPolyData {
         points: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.5, 1.0, 0.0]],
-        polygons: vec![vec![0, 1, 2]],
+        polygons: vec![vec![0, 1, 2]].into(),
         ..Default::default()
     };
     poly.point_data.insert(
@@ -63,10 +63,10 @@ fn test_write_with_point_data_scalars() {
 fn test_write_preserves_all_cell_types() {
     let poly = VtkPolyData {
         points: vec![[0.0; 3], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0], [3.0, 0.0, 0.0]],
-        vertices: vec![vec![0]],
-        lines: vec![vec![0, 1]],
-        polygons: vec![vec![0, 1, 2]],
-        triangle_strips: vec![vec![0, 1, 2, 3]],
+        vertices: vec![vec![0]].into(),
+        lines: vec![vec![0, 1]].into(),
+        polygons: vec![vec![0, 1, 2]].into(),
+        triangle_strips: vec![vec![0, 1, 2, 3]].into(),
         ..Default::default()
     };
     let result = round_trip(&poly);
@@ -91,7 +91,7 @@ fn test_write_error_bad_path() {
 fn test_roundtrip_validate() {
     let poly = VtkPolyData {
         points: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.5, 1.0, 0.0]],
-        polygons: vec![vec![0, 1, 2]],
+        polygons: vec![vec![0, 1, 2]].into(),
         ..Default::default()
     };
     let tmp = NamedTempFile::new().expect("infallible: validated precondition");
@@ -108,7 +108,7 @@ fn test_roundtrip_validate() {
 fn test_write_vectors_round_trip() {
     let mut poly = VtkPolyData {
         points: vec![[0.0; 3], [1.0, 0.0, 0.0]],
-        lines: vec![vec![0, 1]],
+        lines: vec![vec![0, 1]].into(),
         ..Default::default()
     };
     poly.point_data.insert(

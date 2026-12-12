@@ -10,7 +10,7 @@ use std::sync::Arc;
 fn make_triangle() -> VtkPolyData {
     VtkPolyData {
         points: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.5, 1.0, 0.0]],
-        polygons: vec![vec![0, 1, 2]],
+        polygons: vec![vec![0, 1, 2]].into(),
         ..Default::default()
     }
 }

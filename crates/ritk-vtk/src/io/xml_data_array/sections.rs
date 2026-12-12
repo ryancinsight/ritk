@@ -2,7 +2,7 @@
 //! `<Points>` coordinates and `connectivity`/`offsets` cells.
 
 use super::{data_arrays, named_data_array, XmlDocument};
-use crate::domain::vtk_data_object::AttributeArray;
+use crate::domain::vtk_data_object::{AttributeArray, CellArray, CellArrayError};
 use anyhow::{anyhow, bail, Context, Result};
 use std::collections::HashMap;
 
@@ -76,7 +76,7 @@ impl XmlDocument<'_> {
         section: &str,
         label: &str,
         expected: Option<usize>,
-    ) -> Result<Vec<Vec<u32>>> {
+    ) -> Result<CellArray> {
         let conn = named_data_array(section, "connectivity")?
             .ok_or_else(|| anyhow!("{label}: missing connectivity DataArray"))?;
         let offs = named_data_array(section, "offsets")?
@@ -89,35 +89,39 @@ impl XmlDocument<'_> {
                 offsets.len()
             );
         }
-        let mut cells = Vec::with_capacity(offsets.len());
-        let mut prev = 0usize;
-        for (i, &off) in offsets.iter().enumerate() {
-            if off < prev {
-                bail!("{label}: offset {off} at cell {i} is less than previous offset {prev}");
+        // XML offsets are cell *ends*; prepend the implicit leading 0.
+        let mut flat_offsets = Vec::with_capacity(offsets.len() + 1);
+        flat_offsets.push(0);
+        flat_offsets.extend_from_slice(&offsets);
+        let connectivity = connectivity
+            .into_iter()
+            .map(|id| {
+                u32::try_from(id).with_context(|| format!("{label}: point index {id} exceeds u32"))
+            })
+            .collect::<Result<Vec<u32>>>()?;
+        CellArray::from_offsets_connectivity(flat_offsets, connectivity).map_err(|e| match e {
+            CellArrayError::Decreasing {
+                index,
+                previous,
+                value,
+            } => anyhow!(
+                "{label}: offset {value} at cell {} is less than previous offset {previous}",
+                index - 1
+            ),
+            CellArrayError::FinalOffsetMismatch {
+                last,
+                connectivity_len,
+            } if last > connectivity_len => {
+                anyhow!("{label}: offset {last} exceeds connectivity length {connectivity_len}")
             }
-            let ids = connectivity.get(prev..off).ok_or_else(|| {
-                anyhow!(
-                    "{label}: offset {off} exceeds connectivity length {}",
-                    connectivity.len()
-                )
-            })?;
-            cells.push(
-                ids.iter()
-                    .map(|&id| {
-                        u32::try_from(id)
-                            .with_context(|| format!("{label}: point index {id} exceeds u32"))
-                    })
-                    .collect::<Result<Vec<u32>>>()?,
-            );
-            prev = off;
-        }
-        if prev != connectivity.len() {
-            bail!(
-                "{label}: final offset {prev} does not consume connectivity length {}",
-                connectivity.len()
-            );
-        }
-        Ok(cells)
+            CellArrayError::FinalOffsetMismatch {
+                last,
+                connectivity_len,
+            } => anyhow!(
+                "{label}: final offset {last} does not consume connectivity length {connectivity_len}"
+            ),
+            other => anyhow!("{label}: {other}"),
+        })
     }
 }
 

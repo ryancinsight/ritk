@@ -10,7 +10,7 @@ fn tetra() -> VtkUnstructuredGrid {
         [0.0, 1.0, 0.0],
         [0.0, 0.0, 1.0],
     ];
-    g.cells = vec![vec![0u32, 1, 2, 3]];
+    g.cells = vec![vec![0u32, 1, 2, 3]].into();
     g.cell_types = vec![VtkCellType::Tetra];
     g
 }
@@ -64,7 +64,7 @@ fn test_two_triangles_roundtrip() {
         [0.5, 1.0, 0.0],
         [1.5, 1.0, 0.0],
     ];
-    g.cells = vec![vec![0u32, 1, 2], vec![1u32, 2, 3]];
+    g.cells = vec![vec![0u32, 1, 2], vec![1u32, 2, 3]].into();
     g.cell_types = vec![VtkCellType::Triangle, VtkCellType::Triangle];
     let s = write_vtu_str(&g);
     let r = parse_vtu(&s).expect("two triangles must parse");
@@ -125,7 +125,7 @@ fn test_cell_data_scalars_roundtrip() {
 fn test_vectors_roundtrip() {
     let mut g = VtkUnstructuredGrid::new();
     g.points = vec![[0.0, 0.0, 0.0]];
-    g.cells = vec![vec![0u32]];
+    g.cells = vec![vec![0u32]].into();
     g.cell_types = vec![VtkCellType::Vertex];
     g.point_data.insert(
         "vel".to_string(),
@@ -149,7 +149,7 @@ fn test_vectors_roundtrip() {
 fn test_normals_roundtrip() {
     let mut g = VtkUnstructuredGrid::new();
     g.points = vec![[0.0, 0.0, 0.0]];
-    g.cells = vec![vec![0u32]];
+    g.cells = vec![vec![0u32]].into();
     g.cell_types = vec![VtkCellType::Vertex];
     g.point_data.insert(
         "normals".to_string(),
@@ -177,7 +177,8 @@ fn test_cell_types_variety_roundtrip() {
         vec![0u32, 1, 2],
         vec![0u32, 1, 2, 3],
         vec![0u32, 1, 2, 3, 4, 5, 6, 7],
-    ];
+    ]
+    .into();
     g.cell_types = vec![
         VtkCellType::Vertex,
         VtkCellType::Triangle,
@@ -236,7 +237,7 @@ fn test_single_vertex_cell_roundtrip() {
     // Single-point "vertex" cell: connectivity=[0], offsets=[1], types=[1].
     let mut g = VtkUnstructuredGrid::new();
     g.points = vec![[7.0, 8.0, 9.0]];
-    g.cells = vec![vec![0u32]];
+    g.cells = vec![vec![0u32]].into();
     g.cell_types = vec![VtkCellType::Vertex];
     let r = parse_vtu(&write_vtu_str(&g)).expect("single vertex roundtrip");
     assert_eq!(r.n_points(), 1);
@@ -253,7 +254,7 @@ fn test_mixed_cell_sizes_connectivity_reconstruction() {
     // Mixing a triangle (3 pts) and a tetra (4 pts) — offsets [3, 7].
     let mut g = VtkUnstructuredGrid::new();
     g.points = vec![[0.0; 3]; 5];
-    g.cells = vec![vec![0u32, 1, 2], vec![0u32, 1, 2, 3]];
+    g.cells = vec![vec![0u32, 1, 2], vec![0u32, 1, 2, 3]].into();
     g.cell_types = vec![VtkCellType::Triangle, VtkCellType::Tetra];
     let r = parse_vtu(&write_vtu_str(&g)).expect("mixed cells roundtrip");
     assert_eq!(r.n_cells(), 2);
