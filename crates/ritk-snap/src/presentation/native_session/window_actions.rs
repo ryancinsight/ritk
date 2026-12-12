@@ -115,8 +115,7 @@ impl NativeViewerSession {
             WindowAction::RepairStudy => match self.repair_study_from_dialog() {
                 Ok(changed) => Ok(changed),
                 Err(error) => {
-                    self.active_app_mut().status_message =
-                        format!("Repaired copy failed: {error:#}");
+                    self.active_app_mut().status_message = super::repair::repair_failure(&error);
                     Ok(true)
                 }
             },

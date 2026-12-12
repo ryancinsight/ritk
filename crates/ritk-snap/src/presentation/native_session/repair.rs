@@ -7,15 +7,41 @@
 use super::dialog::pick_folder;
 use super::NativeViewerSession;
 use anyhow::{anyhow, Context, Result};
-use ritk_io::format::dicom::repair::{repair_dicom_study, StudyRepairReport};
+use ritk_io::format::dicom::repair::{
+    repair_dicom_study_with_input, StudyRepairInput, StudyRepairReport,
+};
 use std::path::Path;
 
-pub(super) fn repair_status(report: StudyRepairReport, output: &Path) -> String {
+pub(super) fn repair_status(report: StudyRepairReport) -> String {
     let left_out = report.non_dicom_skipped + report.indexes_omitted;
     let omitted = if left_out == 0 {
         String::new()
     } else {
         format!(" {left_out} file(s) left out (not DICOM, or a DICOMDIR).")
+    };
+    let recovered = if report.native_headers_recovered == 0 {
+        String::new()
+    } else {
+        format!(
+            " Reconstructed Part 10 metadata for {} native instance(s).",
+            report.native_headers_recovered
+        )
+    };
+    let framing = if report.preambles_restored == 0 && report.retired_group_lengths_removed == 0 {
+        String::new()
+    } else {
+        format!(
+            " Restored {} preamble(s); removed {} retired group length(s).",
+            report.preambles_restored, report.retired_group_lengths_removed
+        )
+    };
+    let protected = if report.signed_instances_preserved == 0 {
+        String::new()
+    } else {
+        format!(
+            " Preserved {} signature-bearing instance(s) byte-for-byte, including {} without Part 10 framing; signatures not verified.",
+            report.signed_instances_preserved, report.signed_native_instances_preserved
+        )
     };
     let unresolved = if report.unresolved.has_unresolved() {
         format!(
@@ -30,10 +56,9 @@ pub(super) fn repair_status(report: StudyRepairReport, output: &Path) -> String 
         String::new()
     };
     format!(
-        "Wrote {} instance(s) to {}; {} changed: {} date(s), {} time(s) and {} UID(s) rewritten, \
-         file meta UIDs aligned in {} instance(s).{omitted}{unresolved}",
+        "Wrote {} instance(s). {} changed: {} date(s), {} time(s) and {} UID(s) rewritten, \
+         file meta UIDs aligned in {} instance(s).{recovered}{framing}{omitted}{protected}{unresolved}",
         report.instances_written,
-        output.display(),
         report.instances_repaired,
         report.values.dates,
         report.values.times,
@@ -42,34 +67,63 @@ pub(super) fn repair_status(report: StudyRepairReport, output: &Path) -> String 
     )
 }
 
+pub(super) fn repair_failure(error: &anyhow::Error) -> String {
+    use ritk_io::format::dicom::repair::StudyRepairError;
+    error.downcast_ref::<StudyRepairError>().map_or_else(
+        || "Could not select the DICOM repair folders".to_owned(),
+        StudyRepairError::diagnostic,
+    )
+}
+
 impl NativeViewerSession {
-    /// Ask for an output folder and write a repaired copy of the open study
-    /// into it.
+    /// Ask for a source folder if no study is open, then an output folder.
     ///
-    /// Returns whether the session changed; a cancelled dialog changes nothing.
+    /// A bare-only study can thus be repaired even before ordinary loading
+    /// succeeds. A cancelled dialog does not write files or replace the study.
     pub(super) fn repair_study_from_dialog(&mut self) -> Result<bool> {
+        self.repair_study_with_picker(|description| pick_folder().context(description))
+    }
+
+    pub(super) fn repair_study_with_picker(
+        &mut self,
+        mut pick_folder: impl FnMut(&'static str) -> Result<Option<std::path::PathBuf>>,
+    ) -> Result<bool> {
         self.end_held_gestures();
-        if self.study_root.is_none() {
-            self.active_app_mut().status_message =
-                "Open a study from disk before writing a repaired copy.".to_owned();
-            return Ok(true);
-        }
-        let selected = pick_folder().context("show native repaired copy picker")?;
-        let Some(output) = selected else {
+        let selected_source = if self.study_root.is_none() {
+            let Some(source) = pick_folder("select source study to repair")? else {
+                return Ok(false);
+            };
+            Some(source)
+        } else {
+            None
+        };
+        let Some(output) = pick_folder("show native repaired copy picker")? else {
             return Ok(false);
         };
-        self.repair_study_to(&output)?;
+        if let Some(source) = selected_source {
+            self.repair_source_to(Some(&source), &output)?;
+        } else {
+            self.repair_study_to(&output)?;
+        }
         Ok(true)
     }
 
     /// Write a repaired copy of the open study into `output`.
     pub(super) fn repair_study_to(&mut self, output: &Path) -> Result<()> {
-        let source = self
-            .study_root
-            .as_deref()
+        self.repair_source_to(None, output)
+    }
+
+    fn repair_source_to(&mut self, selected: Option<&Path>, output: &Path) -> Result<()> {
+        let source = selected
+            .or(self.study_root.as_deref())
             .ok_or_else(|| anyhow!("no study folder is open"))?;
-        let report = repair_dicom_study(source, output)?;
-        self.active_app_mut().status_message = repair_status(report, output);
+        let report = repair_dicom_study_with_input(
+            source,
+            output,
+            StudyRepairInput::RecoverNative,
+            |_, _| {},
+        )?;
+        self.active_app_mut().status_message = repair_status(report);
         Ok(())
     }
 }

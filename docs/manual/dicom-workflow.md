@@ -110,7 +110,17 @@ In three-plane MPR, **View → Toggle clinical overlay** shows or hides the
 corner text. **View → Toggle anonymized overlay** hides the identity text in
 those corners without changing the DICOM files. To write a separate
 de-identified copy, follow the [Strict export steps](#export-and-verify-a-strict-dicom-copy).
-**File → Repair Study Copy...** is a separate action that corrects metadata.
+**File → Repair Study Copy...** is a separate Windows action that corrects
+metadata and can recover bare uncompressed DICOM datasets. If a missing
+Part 10 header prevents opening a study, start this action with no study
+open. Select the source folder and an empty output folder, then open the
+repaired copy. Originals and existing correction histories remain unchanged.
+The report identifies missing identities and ambiguous encodings. Sources
+with signatures or MAC information are copied byte for byte, even when a
+header is missing. Repair does not verify signatures.
+The status shows counts and omits folder names. The command-line example
+also omits paths on failure. Its optional `--locations` report includes
+relative paths that may identify patients.
 
 ## Compare series
 
