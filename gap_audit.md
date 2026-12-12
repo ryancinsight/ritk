@@ -247,6 +247,11 @@ On the changed decoder, Chromium completed all four loads with 401,604,608 bytes
 
 Six failures in the macOS ARM64 optimized wheel traced to three numeric differences from SimpleITK 2.5.8. ITK converts floored Gaussian draws to unsigned coordinates before testing the boundary. Apple ARM64 saturates negative draws to zero. Apple libc++ selects float powers for spline weights, and Clang contracts two multiply-adds in the squared norm. Correcting these operations preserves the existing bounds. All 1,301 Python tests that ran as ordinary passing cases now pass, with eight skips and one unexpected pass. The eight affected Rust packages pass 2,851 tests. All 223 applicable patch compatibility checks pass against published RITK Filter 0.6.0.
 
+## RITK PNG 0.4.1 [patch]
+
+- On `1e51baeb3`, [#1219](https://github.com/ryancinsight/ritk/issues/1219) was fixed for gray by `0a58d9a15`, but RGB rejected Rgb16. All 65,536 codes fit the 24-bit binary32 significand. The downstream test checks each channel, natural ordering, mixed depths and grayscale rejection. JPEG has a separate eight-bit display contract. The [first comparison](https://github.com/ryancinsight/ritk/blob/aaf8eaed761cf1ebb99b0c40ae9aa677c5be5527/gap_audit.md#ritk-png-041-patch) covers 738 PNG and IO tests, package verification and 223 passing API checks with 30 skips using the original locks. With Serde 1.0.230 replacing yanked 1.0.229, all 846 PNG, IO and spatial tests pass with no skips. Repeat `cargo package --locked -p ritk-png` and the locked Rustdoc comparison before publication.
+- Both a registry-only 0.4.0 consumer and an unlocked 0.4.1 archive failed E0277 in leto-ops 0.52.0 with Eunomia 0.12.2. A fresh consumer using a checksum-verified local registry with [Leto #524](https://github.com/ryancinsight/leto/pull/524) at `38142042` (leto 0.52.2 and leto-ops 0.52.1) read 196,608 RGB components exactly. Keep the publisher on hold pending public resolution without overrides.
+
 ## MGZ compute reader
 
 The scalar and series readers previously stopped at the first gzip member. A member split inside a signed short returned a truncation error, and a footer extending past the declared read limit was accepted. Both regressions now pass. The compatibility check also verifies that the additional error variants preserve existing discriminants.

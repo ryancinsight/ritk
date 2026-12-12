@@ -12,6 +12,8 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 
 ### Priority work
 
+- [patch] Hold [RITK PNG 0.4.1](gap_audit.md#ritk-png-041-patch) for [#1219](https://github.com/ryancinsight/ritk/issues/1219) until clean public resolution after [Leto #524](https://github.com/ryancinsight/leto/pull/524).
+
 - [minor] RITK I/O 0.10.0. [Study repair](gap_audit.md#native-dataset-recovery-minor) recovers three native encodings and protects correction history. Qualify ordinary import and installed viewers separately for [#1432](https://github.com/ryancinsight/ritk/issues/1432).
 - [patch] Extend four-cycle MRI replay to Firefox. A failed replacement must retain the last accepted frame.
 - [patch] Verify four [native session](https://github.com/ryancinsight/ritk/issues/1414) captures per platform and six default-feature grid tests with a real brush stroke. Track interactive host support separately.

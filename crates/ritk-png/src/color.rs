@@ -2,7 +2,7 @@ use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 use coeus_core::ComputeBackend;
-use image::{ColorType, RgbImage};
+use image::{DynamicImage, GenericImageView};
 use ritk_image::RgbVolume;
 use ritk_spatial::{Direction, Point, Spacing};
 
@@ -10,36 +10,39 @@ use crate::{open_png, sorted_png_files};
 
 const RGB_CHANNELS: usize = 3;
 
-/// Reads one RGB8 PNG into a native RGB volume shaped `[1, height, width, 3]`.
+/// Reads one RGB PNG into a native RGB volume shaped `[1, height, width, 3]`.
+///
+/// Interleaved RGB channels preserve their unsigned 8- or 16-bit codes.
+/// Alpha and grayscale formats require an explicit conversion by the caller.
 pub fn read_png_color_to_volume<B, P>(path: P, backend: &B) -> Result<RgbVolume<f32, B>>
 where
     B: ComputeBackend,
     P: AsRef<Path>,
 {
-    let image = read_rgb8_png(path.as_ref())?;
+    let image = open_png(path.as_ref())?;
     let (width, height) = image.dimensions();
     let width_usize = usize::try_from(width).context("PNG width fits usize")?;
     let height_usize = usize::try_from(height).context("PNG height fits usize")?;
-    rgb_volume_from_flat_pixels(
-        image.into_raw().into_iter().map(f32::from).collect(),
-        [1, height_usize, width_usize],
-        backend,
-    )
+    let mut pixels = Vec::new();
+    append_rgb_pixels(&mut pixels, &image)?;
+    rgb_volume_from_flat_pixels(pixels, [1, height_usize, width_usize], backend)
 }
 
-/// Reads a naturally sorted directory of RGB8 PNGs into a native RGB volume.
+/// Reads a naturally sorted directory of RGB PNGs into a native RGB volume.
+///
+/// Each slice retains its own channel codes, even in a mixed-depth series.
 pub fn read_png_color_series<B, P>(path: P, backend: &B) -> Result<RgbVolume<f32, B>>
 where
     B: ComputeBackend,
     P: AsRef<Path>,
 {
     let files = sorted_png_files(path.as_ref())?;
-    let first = read_rgb8_png(&files[0])?;
+    let first = open_png(&files[0])?;
     let (width, height) = first.dimensions();
     let mut pixels = Vec::new();
     append_rgb_pixels(&mut pixels, &first)?;
     for file in &files[1..] {
-        let image = read_rgb8_png(file)?;
+        let image = open_png(file)?;
         let (actual_width, actual_height) = image.dimensions();
         if (actual_width, actual_height) != (width, height) {
             bail!(
@@ -65,7 +68,7 @@ impl<B: ComputeBackend> PngColorReader<B> {
         Self { backend }
     }
 
-    /// Reads one RGB8 PNG.
+    /// Reads one RGB PNG.
     pub fn read_volume<P: AsRef<Path>>(&self, path: P) -> Result<RgbVolume<f32, B>> {
         read_png_color_to_volume(path, &self.backend)
     }
@@ -82,29 +85,32 @@ impl<B: ComputeBackend> PngColorSeriesReader<B> {
         Self { backend }
     }
 
-    /// Reads a naturally sorted RGB8 PNG series.
+    /// Reads a naturally sorted RGB PNG series.
     pub fn read_volume<P: AsRef<Path>>(&self, path: P) -> Result<RgbVolume<f32, B>> {
         read_png_color_series(path, &self.backend)
     }
 }
 
-fn read_rgb8_png(path: &Path) -> Result<RgbImage> {
-    let image = open_png(path)?;
-    let color = image.color();
-    if color != ColorType::Rgb8 {
-        bail!(
-            "PNG RGB color loader supports only Rgb8; {} decoded as {color:?}",
-            path.display()
-        );
+fn append_rgb_pixels(output: &mut Vec<f32>, image: &DynamicImage) -> Result<()> {
+    // No intermediate display image. Both RGB variants already have
+    // row-major interleaved storage in the decoded channel precision.
+    match image {
+        DynamicImage::ImageRgb8(rgb) => append_samples(output, rgb.as_raw()),
+        DynamicImage::ImageRgb16(rgb) => append_samples(output, rgb.as_raw()),
+        _ => bail!(
+            "PNG RGB color loader supports only Rgb8 and Rgb16, decoded as {:?}",
+            image.color()
+        ),
     }
-    Ok(image.to_rgb8())
 }
 
-fn append_rgb_pixels(output: &mut Vec<f32>, image: &RgbImage) -> Result<()> {
+/// The native image stores binary32. All integers through 2^16-1 fit
+/// its 24-bit significand, so each channel conversion is exact.
+fn append_samples<T: Copy + Into<f32>>(output: &mut Vec<f32>, samples: &[T]) -> Result<()> {
     output
-        .try_reserve(image.as_raw().len())
-        .context("PNG RGB series pixel allocation failed")?;
-    output.extend(image.as_raw().iter().copied().map(f32::from));
+        .try_reserve(samples.len())
+        .context("PNG RGB volume allocation failed")?;
+    output.extend(samples.iter().copied().map(Into::into));
     Ok(())
 }
 
@@ -139,7 +145,7 @@ mod tests {
     #![expect(clippy::unwrap_used, reason = "ratchet RITK-UNWRAP-1")]
     use super::*;
     use coeus_core::SequentialBackend;
-    use image::{GrayImage, Luma};
+    use image::{GrayImage, Luma, RgbImage};
     use tempfile::tempdir;
 
     fn write_rgb_png(path: &Path, width: u32, height: u32, pixels: &[u8]) {
