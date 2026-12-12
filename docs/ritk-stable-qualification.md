@@ -43,6 +43,8 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 ### 0.5 · Stabilize geometry, calibration and resource contracts
 
 - [ ] **0.5.0 — Assign contract ownership.** Trace stored/physical values, grid/space, affine, feature and re-export rules from the format owners through the viewer, CLI and Python. Identify public compatibility effects.
+- [x] [patch] Check all axes of `Spacing<3>` at the finite positive boundary on main. Verify that failed `try_set` calls preserve the original bits. [Tests](../crates/ritk-spatial/src/tests_spacing.rs)
+- [ ] [major] Obtain owner approval of [ADR 0070](adr/0070-checked-voxel-spacing.md) for the proposed ritk-spatial 0.7.0 migration. Keep [#1170](https://github.com/ryancinsight/ritk/issues/1170) open while mutable vector access remains.
 - [ ] **0.5.1 — Verify index/world geometry.** Round-trip landmarks with nonzero origin, anisotropy, obliquity and reflection. Pin ZYX order and the LPS/RAS boundary. [Coordinate mapping tests](../crates/ritk-core/tests/coordinate_mapping.rs)
 - [ ] **0.5.2 — Verify series and frame geometry.** Assert mixed-orientation rejection, gantry/irregular spacing behavior, pixel aspect, and acquired versus interpolated frame positions. [Series geometry](../crates/ritk-io/src/format/dicom/reader/tests/geometry.rs)
 - [ ] **0.5.3 — Verify intensity calibration.** Preserve raw samples and declared units through per-frame rescale and real-world mappings. Compare calibrated output once before narrowing. [Calibration ticket](../backlog/RITK-DICOM-CALIBRATION-UNITS-001.md)
