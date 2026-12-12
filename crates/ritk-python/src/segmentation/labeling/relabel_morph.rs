@@ -58,13 +58,13 @@ pub fn relabel_label_map(py: Python<'_>, label_image: &PyImage) -> PyImage {
     into_py_image(out)
 }
 
-/// Merge several label images into one, matching
-/// `sitk.LabelMapToLabel(sitk.MergeLabelMap([…], method))`.
+/// Merge several label images into one using ITK label object rules.
 ///
-/// Each input's distinct non-zero values become label objects; the inputs are
-/// folded into the first under one of four methods.
-///
-/// ITK Parity: `MergeLabelMapFilter` (`sitk.MergeLabelMap`).
+/// Each distinct nonzero label in an input defines one object. Keep gives
+/// every input its own collision queue (ITK revision `20e3f9ce`). With three
+/// or more inputs SimpleITK 2.5.8 can repeat earlier collisions (#1475).
+/// The output stores float32 pixels. Labels above 2^24, including new
+/// labels allocated by Keep, can round to the same pixel value.
 ///
 /// Args:
 ///     label_images: list of integer label images, identical dimensions.
