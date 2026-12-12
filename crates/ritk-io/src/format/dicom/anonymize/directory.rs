@@ -8,7 +8,9 @@ use anyhow::{anyhow, ensure, Context, Result};
 use ritk_dicom::dataset::DicomFile;
 
 use super::{anonymize_object, verify, AnonymizeOptions};
-use crate::format::dicom::export_source::{numbered_instance_path, read_source, Source};
+use crate::format::dicom::export_source::{
+    numbered_instance_path, read_source, remove_written, Source,
+};
 
 /// Cumulative statistics for a `anonymize_dicom_directory` run.
 #[derive(Debug, Clone)]
@@ -50,6 +52,16 @@ pub fn anonymize_dicom_directory(
     output_dir: impl AsRef<Path>,
     options: &AnonymizeOptions,
 ) -> Result<AnonymizeStats> {
+    anonymize_directory_run(input_dir, output_dir, options, None)
+}
+
+/// Only the verified path retains a list of claimed numbers for rollback.
+fn anonymize_directory_run(
+    input_dir: impl AsRef<Path>,
+    output_dir: impl AsRef<Path>,
+    options: &AnonymizeOptions,
+    gate: Option<&verify::VerifyOptions>,
+) -> Result<AnonymizeStats> {
     let input_dir = input_dir.as_ref();
     let output_dir = output_dir.as_ref();
     let mut entries: Vec<PathBuf> = fs::read_dir(input_dir)
@@ -76,6 +88,7 @@ pub fn anonymize_dicom_directory(
         errors: Vec::new(),
     };
     let mut ordinal = 0;
+    let mut written: Vec<PathBuf> = Vec::new();
 
     for input_path in entries {
         let result = match read_source(&input_path) {
@@ -91,7 +104,12 @@ pub fn anonymize_dicom_directory(
         stats.file_count += 1;
 
         match result {
-            Ok(()) => stats.success_count += 1,
+            Ok(target) => {
+                stats.success_count += 1;
+                if gate.is_some() {
+                    written.push(target);
+                }
+            }
             Err(error) => {
                 tracing::warn!(path = ?input_path, error = %error, "anonymization failed");
                 stats.error_count += 1;
@@ -100,15 +118,24 @@ pub fn anonymize_dicom_directory(
         }
     }
 
+    if let Some(gate) = gate
+        && let Err(error) = verify::ensure_dicom_directory_clean(output_dir, gate)
+    {
+        let remaining = remove_written(&written);
+        if !remaining.is_empty() {
+            // Only generated output ordinals may appear in the cleanup context.
+            let ordinals: Vec<_> = remaining.iter().filter_map(|p| p.file_stem()).collect();
+            return Err(error.context(format!("Could not remove rejected outputs {ordinals:?}")));
+        }
+        return Err(error);
+    }
     Ok(stats)
 }
 
-/// Encode once, then claim the next available number without a check/write race.
-fn write_numbered_instance(
+pub(super) fn stage_instance(
     object: &DicomFile,
     output_dir: &Path,
-    ordinal: &mut usize,
-) -> Result<()> {
+) -> Result<tempfile::NamedTempFile> {
     let mut temporary = tempfile::NamedTempFile::new_in(output_dir)
         .context("Failed to create temporary anonymized DICOM file")?;
     {
@@ -119,13 +146,25 @@ fn write_numbered_instance(
         writer.flush().context("Failed to write anonymized DICOM")?;
     }
 
+    Ok(temporary)
+}
+
+/// Encode once, then claim the next available number without a check/write
+/// race. Returns the published path.
+fn write_numbered_instance(
+    object: &DicomFile,
+    output_dir: &Path,
+    ordinal: &mut usize,
+) -> Result<PathBuf> {
+    let mut temporary = stage_instance(object, output_dir)?;
+
     loop {
         *ordinal = ordinal
             .checked_add(1)
             .context("DICOM export numbering exhausted")?;
         let target = numbered_instance_path(output_dir, *ordinal);
         match temporary.persist_noclobber(&target) {
-            Ok(_) => return Ok(()),
+            Ok(_) => return Ok(target),
             Err(error)
                 if error.error.kind() == ErrorKind::AlreadyExists
                     || fs::symlink_metadata(&target).is_ok() =>
@@ -144,7 +183,8 @@ fn write_numbered_instance(
 /// Runs `anonymize_dicom_directory` and then a cross-file export gate
 /// (`verify::ensure_dicom_directory_clean`) that asserts one Study/Series UID
 /// set, unique SOPInstanceUIDs, and clean per-file metadata across the output
-/// directory.
+/// directory. A failed gate rolls back only the numbered paths claimed by
+/// this call. Removal failures identify the affected output numbers.
 ///
 /// # Errors
 /// Returns an error when the directory pass fails or verification finds any
@@ -155,7 +195,5 @@ pub fn anonymize_dicom_directory_verified(
     options: &AnonymizeOptions,
     verify_options: &verify::VerifyOptions,
 ) -> Result<AnonymizeStats> {
-    let stats = anonymize_dicom_directory(&input_dir, &output_dir, options)?;
-    verify::ensure_dicom_directory_clean(&output_dir, verify_options)?;
-    Ok(stats)
+    anonymize_directory_run(input_dir, output_dir, options, Some(verify_options))
 }
