@@ -12,6 +12,7 @@
 //! - [`undo_redo`]: `UndoRedoStack<S>` — generic command-pattern undo/redo history.
 //! - [`overlay`]: `OverlayState` — composite image/contour/mask overlay layers.
 //! - [`error`]: `AnnotationError` — typed errors for annotation operations.
+//! - [`palette`]: default name and color for a label ID without a table entry.
 
 pub mod annotation_state;
 pub mod color;
@@ -19,6 +20,7 @@ pub mod error;
 pub mod label_map;
 pub mod label_table;
 pub mod overlay;
+pub mod palette;
 pub mod types;
 pub mod undo_redo;
 
@@ -30,5 +32,6 @@ pub use label_table::{LabelEntry, LabelTable};
 pub use overlay::{
     Colormap, ContourOverlay, ImageOverlay, MaskOverlay, Opacity, OverlayState, Visibility,
 };
+pub use palette::{default_label_color, default_label_name};
 pub use types::LabelId;
 pub use undo_redo::UndoRedoStack;

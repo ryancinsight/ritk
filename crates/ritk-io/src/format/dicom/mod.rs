@@ -109,7 +109,7 @@ pub use rt_struct::{
     RtStructureSet,
 };
 pub use seg::{
-    dicom_seg_to_label_map, label_map_to_dicom_seg, read_dicom_seg, segment_color, write_dicom_seg,
+    dicom_seg_to_label_map, label_map_to_dicom_seg, read_dicom_seg, write_dicom_seg,
     DicomSegmentInfo, DicomSegmentation, FractionalCoding, FractionalType, SegEncoding,
     SegmentAlgorithmType, SegmentationType,
 };
