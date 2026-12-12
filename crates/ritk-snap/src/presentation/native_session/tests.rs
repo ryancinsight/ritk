@@ -238,7 +238,7 @@ fn native_session_keyboard_navigation_updates_presented_frame() {
 fn native_session_reopens_selected_study_through_the_ritk_loader() {
     let (mut session, _initial_root) = session();
     let replacement_root = tempfile::tempdir().expect("replacement study root");
-    fixtures::write_grayscale_presentation(replacement_root.path(), "MONOCHROME2", None)
+    fixtures::grayscale::write_grayscale_presentation(replacement_root.path(), "MONOCHROME2", None)
         .expect("write replacement study");
 
     session

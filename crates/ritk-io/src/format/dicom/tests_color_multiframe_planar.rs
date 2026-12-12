@@ -76,7 +76,11 @@ fn write_frames(
     };
     let samples = frames(sample, order);
     let (bits_allocated, vr, bytes) = if bits_stored == 8 {
-        (8, VR::OB, samples.into_iter().map(|v| v as u8).collect())
+        let bytes = samples
+            .into_iter()
+            .map(|value| u8::try_from(value).expect("8-bit fixture sample fits"))
+            .collect();
+        (8, VR::OB, bytes)
     } else {
         let bytes: Vec<u8> = samples.into_iter().flat_map(u16::to_le_bytes).collect();
         (16, VR::OW, bytes)
@@ -200,8 +204,9 @@ fn load_part10(
 /// encoding through file and byte ingress.
 #[test]
 fn part10_native_and_encapsulated_uncompressed_planar_frames_match() {
+    let cases: [(Sample, u16); 2] = [(narrow, 8), (sixteen, 16)];
     for transfer_syntax in [EXPLICIT_LE, ENCAPSULATED_UNCOMPRESSED] {
-        for (sample, bits_stored) in [(narrow as Sample, 8), (sixteen, 16)] {
+        for (sample, bits_stored) in cases {
             let expected: Vec<f32> = frames(sample, 0).into_iter().map(f32::from).collect();
             for planar in [0_u16, 1] {
                 for loaded in load_part10(sample, planar.into(), bits_stored, transfer_syntax) {

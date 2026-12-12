@@ -12,7 +12,7 @@ fn tetra() -> VtkUnstructuredGrid {
         [0.0, 1.0, 0.0],
         [0.0, 0.0, 1.0],
     ];
-    g.cells = vec![vec![0u32, 1, 2, 3]];
+    g.cells = gaia::domain::topology::PackedRows::from_rows(vec![vec![0u32, 1, 2, 3]]);
     g.cell_types = vec![VtkCellType::Tetra];
     g
 }

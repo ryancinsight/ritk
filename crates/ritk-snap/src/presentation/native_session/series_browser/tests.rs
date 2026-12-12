@@ -90,8 +90,12 @@ fn preview_preserves_dicom_rescale_voi_and_inversion() {
         ("MONOCHROME1", [255, 191, 64, 0]),
     ] {
         let root = tempdir().expect("study root");
-        fixtures::write_grayscale_presentation(root.path(), photometric, Some("LINEAR_EXACT"))
-            .expect("write grayscale instance");
+        fixtures::grayscale::write_grayscale_presentation(
+            root.path(),
+            photometric,
+            Some("LINEAR_EXACT"),
+        )
+        .expect("write grayscale instance");
         let tree = crate::dicom::loader::scan_folder_for_series(root.path()).expect("scan study");
         let mut browser = SeriesBrowser::from_tree(&tree, None).expect("browser");
         // Modality values [-30,-10,10,30], center 0 and width 40 give
@@ -157,8 +161,12 @@ fn preview_keeps_pet_modality_colormap() {
 #[test]
 fn unsupported_voi_is_unavailable_instead_of_a_sentinel_image() {
     let root = tempdir().expect("study root");
-    fixtures::write_grayscale_presentation(root.path(), "MONOCHROME2", Some("POLYNOMIAL"))
-        .expect("write unsupported VOI instance");
+    fixtures::grayscale::write_grayscale_presentation(
+        root.path(),
+        "MONOCHROME2",
+        Some("POLYNOMIAL"),
+    )
+    .expect("write unsupported VOI instance");
     let tree = crate::dicom::loader::scan_folder_for_series(root.path()).expect("scan study");
     let mut browser = SeriesBrowser::from_tree(&tree, None).expect("browser");
     assert_eq!(browser.thumbnail(0), None);

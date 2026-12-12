@@ -56,7 +56,7 @@ fn tet_stl() -> VtkPolyData {
     );
     VtkPolyData {
         points,
-        polygons,
+        polygons: gaia::domain::topology::PackedRows::from_rows(polygons),
         cell_data,
         ..Default::default()
     }
@@ -197,7 +197,7 @@ fn test_stl_binary_empty_roundtrip() {
 fn test_stl_binary_rejects_quads() {
     let mesh = VtkPolyData {
         points: vec![[0.0; 3], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]],
-        polygons: vec![vec![0, 1, 2, 3]], // quad: invalid for STL
+        polygons: gaia::domain::topology::PackedRows::from_rows(vec![vec![0, 1, 2, 3]]), // quad: invalid for STL
         ..Default::default()
     };
     let file = NamedTempFile::new().expect("infallible: validated precondition");
@@ -211,7 +211,7 @@ fn test_stl_binary_rejects_quads() {
 fn test_stl_ascii_rejects_quads() {
     let mesh = VtkPolyData {
         points: vec![[0.0; 3], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]],
-        polygons: vec![vec![0, 1, 2, 3]],
+        polygons: gaia::domain::topology::PackedRows::from_rows(vec![vec![0, 1, 2, 3]]),
         ..Default::default()
     };
     let file = NamedTempFile::new().expect("infallible: validated precondition");

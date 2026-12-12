@@ -65,8 +65,7 @@ pub(super) fn submit_vr_async(
     let output_bytes = rows as u64 * cols as u64 * std::mem::size_of::<u32>() as u64;
 
     let center = wl.center as f32;
-    let width =
-        <f32 as eunomia::FloatElement>::from_f64(wl.width_for_function(presentation.voi_function));
+    let (width, code) = presentation.gpu_mapping(wl);
 
     let params = VrParams {
         depth: depth as u32,
@@ -76,7 +75,7 @@ pub(super) fn submit_vr_async(
         center,
         width,
         alpha_scale,
-        presentation: presentation.gpu_code(),
+        presentation: code,
     };
 
     // Update cached uniform and LUT buffers without re-allocation.

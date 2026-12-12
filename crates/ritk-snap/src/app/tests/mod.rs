@@ -23,6 +23,7 @@ mod browser_slice_selection;
 mod colormap;
 #[cfg(test)]
 mod file_window;
+mod initial_contrast;
 #[cfg(not(target_arch = "wasm32"))]
 mod load_tasks;
 #[cfg(test)]
@@ -32,6 +33,11 @@ mod navigation;
 mod pet_timing;
 #[cfg(test)]
 mod presentation_snapshot;
+#[cfg(not(target_arch = "wasm32"))]
+mod seg_grid;
+#[cfg(test)]
+#[cfg(not(target_arch = "wasm32"))]
+mod seg_load;
 
 /// Constructs a zero-filled `LoadedVolume` with the given shape and identity
 /// spatial metadata.  Used across all test modules as a minimal fixture.

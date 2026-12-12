@@ -110,18 +110,15 @@ fn stored_volume_rejects_invalid_affine_metadata() {
         Err(VolumeError::NonFiniteOrigin { axis: 1 })
     ));
 
-    let mut invalid_spacing = Spacing::uniform(1.0);
-    invalid_spacing[2] = f64::INFINITY;
-    let invalid_spacing =
-        ImageMetadata::new(Point::origin(), invalid_spacing, Direction::identity());
+    let mut step = Spacing::uniform(1.0);
+    let rejected = step
+        .try_set(2, f64::INFINITY)
+        .expect_err("infinite spacing");
+    assert_eq!(rejected.index, 2);
+    assert_eq!(rejected.value, f64::INFINITY);
+    assert_eq!(step.to_array(), [1.0; 3]);
     assert!(matches!(
-        StoredVolume::new(
-            [1, 1, 1],
-            valid_samples(),
-            invalid_spacing,
-            valid_map(),
-            IntensityCalibration::Identity,
-        ),
+        super::validate_axis_spacing([1.0, 1.0, rejected.value]),
         Err(VolumeError::InvalidSpacing { axis: 2 })
     ));
 
@@ -155,7 +152,9 @@ fn stored_volume_rejects_invalid_affine_metadata() {
     ));
 
     let mut overflowing_spacing = Spacing::uniform(1.0);
-    overflowing_spacing[0] = f64::MAX;
+    overflowing_spacing
+        .try_set(0, f64::MAX)
+        .expect("finite positive step");
     let overflowing_axis = ImageMetadata::new(
         Point::origin(),
         overflowing_spacing,
@@ -173,7 +172,9 @@ fn stored_volume_rejects_invalid_affine_metadata() {
     ));
 
     let mut underflowing_spacing = Spacing::uniform(1.0);
-    underflowing_spacing[0] = 1e-300;
+    underflowing_spacing
+        .try_set(0, 1e-300)
+        .expect("finite positive step");
     let underflowing_axis = ImageMetadata::new(
         Point::origin(),
         underflowing_spacing,
