@@ -9,8 +9,7 @@ use crate::render::NamedColorMap;
 use crate::tools::atlas_overlay::register_secondary_to_primary;
 use crate::tools::interaction::{Annotation, ImagePoint, PolygonKind, RoiKind, ToolState};
 use crate::tools::kind::ToolKind;
-#[cfg(any(windows, target_arch = "wasm32", feature = "eframe-shell"))]
-use crate::ui::{anatomical_label_for_axis, axis_for_plane_in_volume, AnatomicalPlane};
+use crate::ui::{axis_for_plane_in_volume, AnatomicalPlane};
 use crate::ui::{image_point_to_voxel, intensity_at_voxel};
 use metis_ui_lang::{PathCapture, PathPush};
 
@@ -349,12 +348,18 @@ impl SnapApp {
         else {
             return;
         };
-        let Some(editor) = self.label_editor.as_mut() else {
-            return;
-        };
         let result = match self.active_tool {
-            ToolKind::LabelPaint => editor.paint_sphere(voxel, self.label_brush_radius),
-            ToolKind::LabelErase => editor.erase_sphere(voxel, self.label_brush_radius),
+            ToolKind::LabelPaint => self
+                .label_editor
+                .get_or_insert_with(|| crate::label::LabelEditor::new(volume.shape))
+                .paint_sphere(voxel, self.label_brush_radius),
+            ToolKind::LabelErase => {
+                let Some(editor) = self.label_editor.as_mut() else {
+                    // An unmaterialized label map is entirely background.
+                    return;
+                };
+                editor.erase_sphere(voxel, self.label_brush_radius)
+            }
             _ => return,
         };
         match result {
@@ -475,13 +480,12 @@ impl SnapApp {
         Some(volume.pixel_at(z, y, x))
     }
 
-    #[cfg(any(windows, target_arch = "wasm32", feature = "eframe-shell"))]
     pub(crate) fn axis_for_plane(&self, plane: AnatomicalPlane) -> usize {
         axis_for_plane_in_volume(self.loaded.as_ref(), plane)
     }
 
-    #[cfg(any(windows, target_arch = "wasm32", feature = "eframe-shell"))]
+    #[cfg(any(target_arch = "wasm32", feature = "eframe-shell"))]
     pub(crate) fn axis_label(&self, axis: usize) -> &'static str {
-        anatomical_label_for_axis(self.loaded.as_ref(), axis)
+        crate::ui::anatomical_label_for_axis(self.loaded.as_ref(), axis)
     }
 }

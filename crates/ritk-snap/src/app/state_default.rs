@@ -18,7 +18,6 @@ impl Default for SnapApp {
     fn default() -> Self {
         Self {
             loaded: None,
-            #[cfg(any(windows, target_arch = "wasm32"))]
             patient_stacks: [None, None, None],
             measurement_pixel_spacing: MeasurementSpacingState::Uninitialized,
             #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
@@ -38,7 +37,6 @@ impl Default for SnapApp {
             pointer: Default::default(),
             presentation_dispatcher: PresentationDispatcher::new(),
             annotations: Vec::new(),
-            #[cfg(any(windows, target_arch = "wasm32"))]
             length_calibrations: Vec::new(),
             label_editor: None,
             label_brush_radius: 1,
@@ -79,9 +77,7 @@ impl Default for SnapApp {
             pan_offset: ViewportOffset::new(0.0, 0.0),
             zoom: 1.0,
             view_transform: ViewTransform::default(),
-            #[cfg(any(windows, target_arch = "wasm32"))]
             invert_display: false,
-            #[cfg(any(windows, target_arch = "wasm32"))]
             custom_presets: [None; super::state::MAX_CUSTOM_PRESETS],
             #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
             show_colorbar: false,
@@ -99,11 +95,6 @@ impl Default for SnapApp {
             dual_axes: [0, 1],
             #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
             compare_axes: [0, 0],
-            #[cfg(any(
-                windows,
-                target_arch = "wasm32",
-                all(not(target_arch = "wasm32"), feature = "eframe-shell")
-            ))]
             show_overlay: true,
             show_crosshair: false,
             linked_cursor: None,

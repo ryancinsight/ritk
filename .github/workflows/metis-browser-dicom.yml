@@ -1,6 +1,21 @@
 name: AsterSlice Métis browser DICOM
 
 on:
+  # Reuse the complete existing real-browser suite when the shared session
+  # or browser transport changes; unrelated PRs retain the scheduled gate.
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'crates/ritk-snap/src/presentation/native_session.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/browser.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/events.rs'
+      - 'crates/ritk-snap/src/presentation/web/**'
+      - 'scripts/fixtures/mri-dir-authored-window.json'
+      - 'scripts/verify_mri_dir_reference.py'
+      - 'scripts/browser_workspace.py'
+      - 'scripts/safari-study/**'
+      - '.github/workflows/metis-browser-dicom.yml'
   schedule:
     - cron: "17 4 * * 6"
   workflow_dispatch:
@@ -19,10 +34,11 @@ env:
 
 concurrency:
   group: ritk-snap-metis-browser-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build-browser:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Build RITK and Métis browser bundle
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -39,6 +55,12 @@ jobs:
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: "3.13"
+
+      - name: Verify independent authored-window MRI reference
+        working-directory: ritk
+        run: |
+          python -m pip install pydicom==3.0.1 numpy==2.2.6
+          python scripts/verify_mri_dir_reference.py
 
       - name: Read lock-pinned Métis revision
         id: metis-revision
@@ -356,6 +378,30 @@ jobs:
           --renderer "${{ matrix.mode }}" --projection "${{ matrix.projection }}" --layout "${{ matrix.layout }}"
           --output "../metis/output/browser/results/${{ matrix.result }}"
 
+      - name: Generate the Safari study project
+        if: matrix.engine == 'webkit'
+        working-directory: ritk/scripts/safari-study
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Intel runners can spend nearly seven minutes compiling XcodeGen.
+          # Use the same verified release on both hosts before starting HTTP.
+          tools=$(mktemp -d "$RUNNER_TEMP/xcodegen.XXXXXX")
+          (
+            cd "$tools"
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --retry 1 --retry-max-time 60 --max-time 60 --output xcodegen.zip \
+              https://github.com/yonaskolb/XcodeGen/releases/download/2.49.0/xcodegen.zip
+            echo 'ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53  xcodegen.zip' | shasum -a 256 -c -
+            unzip -q xcodegen.zip
+          )
+          generator="$tools/xcodegen/bin/xcodegen"
+          for architecture in arm64 x86_64; do
+            # Xcode 16 parses every argument after -verify_arch as an architecture.
+            lipo "$generator" -verify_arch "$architecture"
+          done
+          "$generator" generate
+
       - name: Read and compare studies through the native Safari Open panel
         if: matrix.engine == 'webkit'
         working-directory: ritk
@@ -368,8 +414,6 @@ jobs:
           export RITK_HTTP_RUNTIME="$RUNNER_TEMP" RITK_WEB_BUNDLE="$bundle"
           /usr/sbin/httpd -X -f "$PWD/scripts/safari-study/httpd.conf" &
           cd scripts/safari-study
-          command -v xcodegen || brew install xcodegen
-          xcodegen generate
           sw_vers
           /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' /Applications/Safari.app/Contents/Info.plist
           xcodebuild test -project SafariStudy.xcodeproj -scheme SafariStudy -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/Safari.xcresult"

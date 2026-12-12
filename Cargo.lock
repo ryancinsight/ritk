@@ -6507,7 +6507,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-codecs"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -6559,7 +6559,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-dicom"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "arrayvec",

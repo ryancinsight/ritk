@@ -165,3 +165,66 @@ fn shifted_fields_discard_dirty_bits_on_both_sides_in_either_byte_order() {
         }
     }
 }
+
+// Signed five-bit fields occupy bits 2..=6. The two low bits and bit 7
+// are deliberately set, so a decoder using container sign or order fails.
+#[test]
+fn direct_plane_preserves_shifted_samples_padding_and_frame_boundaries() -> anyhow::Result<()> {
+    let _trace = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_test_writer()
+            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
+            .finish(),
+    );
+    for width in [8, 16, 24, 32] {
+        let (layout, bytes) = tracing::info_span!("arrange", width).in_scope(|| {
+            let layout = layout(width, 5, PixelSignedness::Signed);
+            let bytes = encode(
+                &[0xc3, 0x8f, 0xfb],
+                width,
+                ByteOrder::LeastSignificantByteFirst,
+            );
+            (layout, bytes)
+        });
+        let mut output = [43.0; 5];
+        let (mask, owned) =
+            tracing::info_span!("act", width).in_scope(|| -> anyhow::Result<_> {
+                let mask = super::decode_native_pixel_bytes_into(
+                    &bytes,
+                    layout,
+                    Some(6),
+                    Some(-2..=-2),
+                    &mut output[1..4],
+                )?;
+                let owned = super::decode_native_pixel_bytes_with_padding(
+                    &bytes,
+                    layout,
+                    Some(6),
+                    Some(-2..=-2),
+                )?;
+                Ok((mask, owned))
+            })?;
+        tracing::info_span!("assert", width).in_scope(|| {
+            assert_eq!(output, [43.0, -27.0, 11.0, 1.0, 43.0]);
+            assert_eq!(&output[1..4], owned.0);
+            assert_eq!(mask, owned.1);
+            assert_eq!(
+                [0, 1, 2, 3].map(|i| mask.is_padding(i)),
+                [Some(false), Some(false), Some(true), None]
+            );
+            for length in [2, 4] {
+                let before = output;
+                assert!(super::decode_native_pixel_bytes_into(
+                    &bytes,
+                    layout,
+                    Some(6),
+                    None,
+                    &mut output[..length]
+                )
+                .is_err());
+                assert_eq!(output, before);
+            }
+        });
+    }
+    Ok(())
+}

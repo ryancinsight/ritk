@@ -4,7 +4,7 @@
 
 Target: AsterSlice and RITK 1.0.0. The [sprint plan](docs/ritk-v1-sprint-plan.md) assigns repository and crate versions, dependencies and acceptance criteria. The [stable qualification record](docs/ritk-stable-qualification.md) tracks the release gates. [Executed verification](gap_audit.md#10-candidate-verification) records completed checks.
 
-[major] Implement the [approved DICOM frame migration](docs/adr/0072-dicom-frame-migration.md) and hold both providers out of automatic publication for [#1444](https://github.com/ryancinsight/ritk/pull/1444).
+[major] Hold ritk-codecs 0.9.0 and ritk-dicom 0.7.0 out of automatic publication after [#1444](https://github.com/ryancinsight/ritk/pull/1444). Verify the registry graph and obtain coordinated approval before the RITK I/O consumer release ([ADR 0072](docs/adr/0072-dicom-frame-migration.md)).
 
 ## Active release sequence
 
@@ -13,11 +13,10 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 ### Priority work
 
 - [minor] RITK I/O 0.10.0. [Native dataset recovery](gap_audit.md#native-dataset-recovery-minor) qualifies three encodings. Continue [#1432](https://github.com/ryancinsight/ritk/issues/1432) with opt-in study repair, source preservation and rollback on unrecoverable instances.
-
+- [patch] Extend four-cycle MRI replay to Firefox. A failed replacement must retain the last accepted frame.
+- [patch] Verify four [native session](https://github.com/ryancinsight/ritk/issues/1414) captures per platform and six default-feature grid tests with a real brush stroke. Track interactive host support separately.
 - [patch] After the [Chrome MR replay](scripts/browser_window.py) of [per-image windows](https://github.com/ryancinsight/ritk/issues/1308), verify installed Windows controls and PET presets on both hosts. Track the opening plane’s [initial contrast](https://github.com/ryancinsight/ritk/issues/1283), [fractional display windows](https://github.com/ryancinsight/ritk/issues/1424) and [window controls](https://github.com/ryancinsight/ritk/issues/1233) for AsterSlice 0.4.0.
-
 - [patch] Keep [VTK 0.6.0](docs/adr/0071-flat-mesh-cell-storage.md) with the [Spatial 0.7.0 release](docs/adr/0070-checked-voxel-spacing.md). Verify the packaged VTK crate against published Spatial before restoring automatic publication.
-
 - [patch] Verify [stored padding](https://github.com/ryancinsight/ritk/issues/1305) through the remaining encapsulated codecs. The session histogram and rectangle tool now use the decoded mask for classic CT.
 
 | Target | Backlog work and disposition |

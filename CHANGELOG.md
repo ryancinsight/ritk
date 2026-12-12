@@ -46,6 +46,10 @@
 
 ### Fixed
 
+- [patch] Generate the Safari test project with verified XcodeGen 2.49.0 on Intel and Apple Silicon. Keep the 15-minute study gate and the full display comparison.
+- [patch] Reconstruct native integer MRI slices directly into the volume in ritk-io 0.10.0. The 94-slice browser replay preserves three-plane samples and stabilizes after the second load (#1414).
+- [patch] Exercise segmentation import and rejected-grid undo history after the first brush stroke in both lazy and preallocated editor sessions.
+- [patch] Enable standalone AsterSlice session capture on macOS and Linux. Verify selection by echo with classic MR instances and reject coincident planes within one echo (#1414).
 - [patch] Verify per-image window following, manual pinning and restoration with key `0` in the packaged viewer (#1308).
 - [patch] Verify fractional MR windows and drag sensitivity in the packaged browser workstation (#1233).
 
@@ -92,6 +96,10 @@
 
 ## ritk-dicom 0.7.0 (unreleased)
 
+### Added
+
+- [minor] `NativeBackend::decode_frame_into` writes native integer data into an exact caller-owned plane with the same stored-field extraction, padding and calibration as the owned frame API.
+
 ### Breaking
 
 [ADR 0072](docs/adr/0072-dicom-frame-migration.md) records the source migration from 0.6.0.
@@ -99,9 +107,11 @@
 - [major] When constructing `DecodeFrameRequest`, set `stored_padding` from the declared stored integer range. Use `None` when absent. When constructing `DecodedFrame`, return the corresponding `padding` mask. Callers destructuring a frame must retain the mask alongside `pixels` for measurements and display.
 - [major] Extend exhaustive `TransferSyntaxKind` matches for `EncapsulatedUncompressed`, `DeflatedImageFrame`, `HtJ2kLossless`, `HtJ2kLosslessRpcl` and `HtJ2k`. Route by declared syntax and decoder support. Reject unsupported inputs explicitly.
 
-## RITK Codecs (unreleased)
+## ritk-codecs 0.9.0 (unreleased)
 
 ### Added
+
+- [minor] `decode_native_pixel_bytes_into` decodes native integer pixels into a caller-owned plane.
 
 - [minor] Read DICOM RGB JPEG-LS lossless and near-lossless frames with separate component scans, line interleave, or sample interleave. Decode into pixel-interleaved RGB without a color-plane staging buffer. RGB encoding, color transforms, and restart intervals remain unsupported.
 

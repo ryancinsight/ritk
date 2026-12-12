@@ -106,7 +106,6 @@ impl ViewerViewport {
     }
 
     /// Enable picking when this host displays the selected polygon's handles.
-    #[cfg(any(windows, target_arch = "wasm32", test))]
     pub(crate) const fn with_polygon_handles(mut self) -> Self {
         self.polygon_handles = true;
         self
