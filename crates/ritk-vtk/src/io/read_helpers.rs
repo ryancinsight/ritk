@@ -87,7 +87,9 @@ pub(crate) fn parse_cells_from_ints(raw: &[i32], n_cells: usize) -> Result<CellA
         if let Some(&bad) = ids.iter().find(|&&i| i < 0) {
             bail!("negative point index {bad} in cell data");
         }
-        cells.push_iter(ids.iter().map(|&i| i as u32));
+        // Negative indexes were rejected above; all remaining i32 values
+        // retain their numeric value under this representation conversion.
+        cells.push_iter(ids.iter().copied().map(i32::cast_unsigned));
         pos += count;
     }
     Ok(cells)
@@ -282,6 +284,21 @@ pub(crate) fn read_cells_v51(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_cell_words_preserve_nonnegative_indices_and_reject_negative_indices() {
+        let cells = parse_cells_from_ints(&[2, 0, i32::MAX, 0], 2).expect("nonnegative indices");
+        assert_eq!(cells.offsets(), &[0, 2, 2]);
+        assert_eq!(cells.connectivity(), &[0, 2_147_483_647]);
+        for invalid in [-1, i32::MIN] {
+            let error = parse_cells_from_ints(&[1, invalid], 1).expect_err("negative index");
+            assert_eq!(
+                error.to_string(),
+                format!("negative point index {invalid} in cell data")
+            );
+        }
+    }
+
     use std::io::Cursor;
 
     #[test]
