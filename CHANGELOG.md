@@ -8,6 +8,12 @@
 
 # CHANGELOG
 
+## ritk-codecs 0.9.0 and ritk-dicom 0.7.0 (unreleased)
+
+### Added
+
+- [minor] Decode native integer pixels into an exact caller-owned plane with `decode_native_pixel_bytes_into` and `NativeBackend::decode_frame_into`. Both destinations share stored-field extraction, padding and calibration. The owned frame API remains available.
+
 ## ritk-spatial 0.7.0 (unreleased)
 
 ### Breaking
@@ -34,6 +40,10 @@
 
 ### Fixed
 
+- [patch] Generate the Safari test project with verified XcodeGen 2.49.0 on Intel and Apple Silicon. Keep the 15-minute study gate and the full display comparison.
+- [patch] Reconstruct native integer MRI slices directly into the volume in ritk-io 0.10.0. The 94-slice browser replay preserves three-plane samples and stabilizes after the second load (#1414).
+- [patch] Exercise segmentation import and rejected-grid undo history after the first brush stroke in both lazy and preallocated editor sessions.
+- [patch] Enable standalone AsterSlice session capture on macOS and Linux. Verify selection by echo with classic MR instances and reject coincident planes within one echo (#1414).
 - [patch] Verify per-image window following, manual pinning and restoration with key `0` in the packaged viewer (#1308).
 - [patch] Verify fractional MR windows and drag sensitivity in the packaged browser workstation (#1233).
 

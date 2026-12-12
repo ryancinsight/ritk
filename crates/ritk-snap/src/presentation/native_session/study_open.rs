@@ -1,17 +1,17 @@
 //! Open Study publishes the catalog and first readable volume together.
 
+use super::dialog::pick_folder;
 use super::series_browser::SeriesBrowser;
 use super::session::NativeViewerSession;
 use crate::dicom::study_open::{start_prepared_study, PreparedStudy, StudyOpen, StudyOpenStatus};
 use anyhow::{anyhow, Context, Result};
-use metis_platform::native::{pick, DialogSelection};
 use std::path::PathBuf;
 
 impl NativeViewerSession {
     /// Ask for a folder and scan it without blocking the frames after the dialog.
     pub(super) fn begin_study_open(&mut self) -> Result<bool> {
         self.end_held_gestures();
-        let selected = pick(DialogSelection::Folder).context("show native study picker")?;
+        let selected = pick_folder().context("show native study picker")?;
         let Some(path) = selected else {
             return Ok(false);
         };

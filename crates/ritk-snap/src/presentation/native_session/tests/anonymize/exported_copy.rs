@@ -286,7 +286,10 @@ fn native_strict_export_removes_previous_records_and_direct_identifiers() {
     object
         .write_to_file(&source)
         .expect("write the fictional audit fixture");
-    assert_eq!(leaks(&[source.clone()], &[source_marker]), [source_marker]);
+    assert_eq!(
+        leaks(std::slice::from_ref(&source), &[source_marker]),
+        [source_marker]
+    );
     let reread = DicomFile::open(&source).expect("reparse source fixture");
     let forbidden = direct_identifiers
         .map(|(tag, _, _)| tag)

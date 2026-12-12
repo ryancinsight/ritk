@@ -12,6 +12,7 @@ use super::state::{ProjectionBackend, ProjectionMode, SeriesLoadTarget, DEFAULT_
 #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
 use super::volume_input::VolumeInput;
 use crate::dicom::select_hanging_protocol;
+#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
 use crate::label::LabelEditor;
 #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
 use crate::render::NamedColorMap;
@@ -56,7 +57,6 @@ impl SnapApp {
             .map_or(MeasurementSpacingState::Unavailable, |(in_plane, slice)| {
                 MeasurementSpacingState::Qualified { in_plane, slice }
             });
-        #[cfg(any(windows, target_arch = "wasm32"))]
         {
             self.patient_stacks =
                 crate::geometry::patient_stack::PatientStack::displayed_planes(&vol);
@@ -85,10 +85,16 @@ impl SnapApp {
             self.sagittal_slice,
         ));
         self.annotations.clear();
-        #[cfg(any(windows, target_arch = "wasm32"))]
         self.length_calibrations.clear();
         self.pointer.selected_annotation = None;
-        self.label_editor = Some(LabelEditor::new(shape));
+        // A reading-only Métis session does not need a dense u32 volume
+        // of background labels. Allocate on the first valid paint instead.
+        // Preserve the legacy compatibility shell's initial label-table UI.
+        self.label_editor = None;
+        #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
+        {
+            self.label_editor = Some(LabelEditor::new(shape));
+        }
         #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
         {
             self.rt_struct = None;
@@ -247,7 +253,7 @@ impl SnapApp {
     pub(crate) fn close_study(&mut self) {
         self.cancel_load_tasks();
         self.loaded = None;
-        #[cfg(windows)]
+        #[cfg(not(target_arch = "wasm32"))]
         {
             self.patient_stacks = [None, None, None];
         }
@@ -263,7 +269,6 @@ impl SnapApp {
         self.compare_axes = [0, 0];
         self.dual_axes = [0, 1];
         self.annotations.clear();
-        #[cfg(any(windows, target_arch = "wasm32"))]
         self.length_calibrations.clear();
         self.pointer.selected_annotation = None;
         self.label_editor = None;

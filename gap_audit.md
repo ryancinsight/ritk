@@ -1,5 +1,38 @@
 # RITK Gap Audit
 
+## Native DICOM frame destinations [minor]
+
+In [#1444](https://github.com/ryancinsight/ritk/pull/1444), a 512 × 512 plane of four-byte samples requires 1,048,576 bytes before allocator overhead. Moving the native decode into the final plane removes that temporary allocation. Signed five-bit test fields at bit positions 2 through 6 verify extraction, rescale and stored padding across all four supported byte widths.
+
+For the 94-instance MRI, Chrome at 1440 × 761 and scale 2 grew by 17 WebAssembly pages on load three before direct reconstruction. It holds at 319,422,464 bytes from the end of load two through load four after the change. At scale 1 the same invariant holds at 1440 × 900 and 1440 × 813. Compare before, decoded and navigated capacities separately. These measurements cover the saved study, not arbitrary selections.
+
+## Safari study setup [patch]
+
+The [Intel study run](https://github.com/ryancinsight/ritk/actions/runs/48934857906/job/150508597520)
+spent about 402 seconds building XcodeGen before XCTest. Patient position
+passed. The 15-minute limit expired during the public reference study.
+Use the [2.49.0 release](https://github.com/yonaskolb/XcodeGen/releases/tag/2.49.0)
+and check its SHA-256 before extraction, then require both executable slices.
+Local download, verification and project generation took 1.41 seconds.
+Test bundles compiled for arm64 and x86_64. [Xcode 16.4 on Intel](https://github.com/ryancinsight/ritk/actions/runs/48937725720/job/150516258178)
+requires the input before `-verify_arch`. With that order both slices
+pass and an ARM-only executable fails the Intel check. The [Intel job](https://github.com/ryancinsight/ritk/actions/runs/48938398676/job/150518566597)
+now generates the project in two seconds and finishes in 479 seconds.
+Both architectures passed the picker and display comparison in the
+[nine-case browser run](https://github.com/ryancinsight/ritk/actions/runs/48938398676).
+The 15-minute job limit is unchanged.
+
+## AsterSlice 0.4.0 shared session [patch]
+
+The [native captures](https://github.com/ryancinsight/ritk/actions/runs/48934857839)
+cover slice selection, length edits, calibration and annotations. Each of
+the eight decoded comparisons to Linux has zero differing pixels. The
+four contact sheets match the reviewed images from the preceding run.
+
+The [default-feature suite](https://github.com/ryancinsight/ritk/actions/runs/48933487356/job/150501386764) exposed a stale editor assumption. Six grid tests required an editor before the first edit. This fails in the default reading session, while the compatibility shell creates labels on load. Place a radius-zero brush at the centre of voxel [0, 2, 4] and check its label, population and undo state before each import. All 1,040 default-feature library tests pass after the change, with four skipped.
+
+The [#1414](https://github.com/ryancinsight/ritk/issues/1414) echo regression used Secondary Capture. Its MR modality string alone cannot identify a classic MR stack. Exercise the actual MR Image Storage class and verify both selected signals (10 and 200) through the catalog and direct path. A same-echo duplicate remains ambiguous.
+
 ## AsterSlice 0.4.0 initial contrast [patch]
 
 Four [#1283](https://github.com/ryancinsight/ritk/issues/1283) regressions failed on `892ac32cb` ([#1448](https://github.com/ryancinsight/ritk/pull/1448)). A reverse-order three-file DX study exposed an axial window of 210.5/141 instead of coronal 250.5/381. The primary and secondary ranges are 140–280 and 60–440.

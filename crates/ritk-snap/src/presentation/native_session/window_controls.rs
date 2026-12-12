@@ -44,9 +44,9 @@ pub(super) enum WindowAction {
     Anonymize(AnonymizationScope, Deidentification),
 
     OpenExportedCopy,
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     RepairStudy,
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     RigidRegistration,
     OpenSeriesPicker,
     LoadSelectedSeries,
@@ -193,7 +193,7 @@ impl WindowChrome {
         self.modifiers = Self::updated_modifiers(self.modifiers, event);
     }
 
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn attach_cursor_chord(&self, events: &mut [PresentationEvent]) {
         let mut keys = self.modifiers;
         for event in events {

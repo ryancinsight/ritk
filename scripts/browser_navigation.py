@@ -11,9 +11,15 @@ def chord(client, modifier, key):
 
 
 def select_grid_plane(client, plane):
-    # View menu in a populated, non-PET comparison grid.
-    row = 8 + ("Axial", "Coronal", "Sagittal").index(plane)
-    for x, y in [(88, 15), (120, 44 + 28 * row)]:
+    # Populated, non-PET comparison grid: eight view commands, four
+    # image-sort commands, then three anatomical-plane commands. Match the
+    # same height-limited menu rows used by the native compositor.
+    plane_count = 3
+    first_plane = 8 + 4
+    row = first_plane + ("Axial", "Coronal", "Sagittal").index(plane)
+    height = client.execute("return innerHeight")
+    row_height = min(28, (height - 30) // (first_plane + plane_count))
+    for x, y in [(88, 15), (120, 30 + row_height * row + row_height // 2)]:
         client.perform_actions([{"type": "pointer", "id": "plane-menu", "parameters": {"pointerType": "mouse"},
             "actions": [{"type": "pointerMove", "origin": "viewport", "x": x, "y": y},
                         {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}]}])

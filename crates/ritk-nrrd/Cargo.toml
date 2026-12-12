@@ -15,7 +15,7 @@ readme.workspace = true
 [dependencies]
 ritk-image = { path = "../ritk-image", version = "0.6.0" }
 ritk-spatial = { workspace = true }
-ritk-codecs = { path = "../ritk-codecs", version = "0.8.0" }
+ritk-codecs = { workspace = true }
 ritk-image-io = { workspace = true }
 ritk-diffusion-scheme = { workspace = true }
 coeus-core = { workspace = true }

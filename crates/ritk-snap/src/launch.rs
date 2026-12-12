@@ -61,7 +61,6 @@ pub(crate) enum NativePresentationSelection {
     Responsive,
 }
 
-#[cfg(any(windows, target_arch = "wasm32"))]
 impl NativePresentationSelection {
     pub(crate) const fn projection_kind(self) -> Option<ProjectionKind> {
         match self {
@@ -107,8 +106,9 @@ pub struct AppLaunchOptions {
     /// decorations are outside the framebuffer contract.
     #[serde(default)]
     pub capture_application: bool,
-    /// Use the Métis native host instead of the eframe shell. On Windows this
-    /// defaults to `true`; callers can select the eframe compatibility shell
+    /// Use the Métis native session instead of the eframe shell. On Windows this
+    /// defaults to `true`; other native targets require a capture destination.
+    /// Callers can select the eframe compatibility shell
     /// explicitly. An omitted path opens an empty workspace.
     #[serde(default)]
     pub metis_native: bool,
@@ -216,6 +216,8 @@ pub fn run_eframe_app() -> anyhow::Result<()> {
 /// series. With the eframe compatibility shell, `initial_path` is queued for loading
 /// on the first UI update. On Windows, the default launch uses the Métis host;
 /// pass `metis_native: false` to select the eframe compatibility shell.
+/// On Linux and macOS, `metis_native` requires `capture` and uses the same
+/// retained-frame lifecycle without creating a window.
 /// Directory paths are also scanned for the DICOM
 /// series browser before the first frame; a requested capture waits for that
 /// load to publish before taking its frame.
@@ -271,26 +273,15 @@ fn run_app_with_compatibility_selection(
             compatibility_presentation == CompatibilityPresentation::FullApplication,
             "compatibility presentation requires the eframe shell"
         );
-        #[cfg(windows)]
-        {
-            crate::presentation::run_native_session(
-                options.initial_path.as_deref(),
-                options.initial_series_uid.as_deref(),
-                options.capture.as_deref(),
-                presentation_selection,
-                options.capture_application,
-                comparison_series_uid.as_deref(),
-            )?;
-            return Ok(());
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = options.capture;
-            let _ = options.capture_application;
-            let _ = presentation_selection;
-            let _ = comparison_series_uid;
-            anyhow::bail!("--metis-native requires a Windows Métis native host");
-        }
+        crate::presentation::run_native_session(
+            options.initial_path.as_deref(),
+            options.initial_series_uid.as_deref(),
+            options.capture.as_deref(),
+            presentation_selection,
+            options.capture_application,
+            comparison_series_uid.as_deref(),
+        )?;
+        return Ok(());
     }
     #[cfg(feature = "eframe-shell")]
     {

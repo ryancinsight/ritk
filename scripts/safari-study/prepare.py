@@ -41,5 +41,5 @@ for page in (bundle / "index.html", bundle / "gallery.html", embedded / "embed.h
 for directory in (bundle, embedded):
     shutil.copy(HERE / "qualification.js", directory)
     shutil.copy(HERE.parent / "workstation_pixels.js", directory)
-views = json.loads((root / "docs/manual/images/dicom-metis-real-browser-mri-edge.json").read_text())["views"]
+views = json.loads((HERE.parent / "fixtures/mri-dir-authored-window.json").read_text())["views"]
 (embedded / "oracle.json").write_text(json.dumps({name: view["rgba_sha256"] for name, view in views.items()}))

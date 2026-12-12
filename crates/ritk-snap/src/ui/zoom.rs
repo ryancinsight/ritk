@@ -108,7 +108,6 @@ pub fn one_to_one_zoom(panel: [u32; 2], frame: [u32; 2], display_spacing: [f64; 
 /// result onto the interactive range extended to include each explicit 1:1
 /// endpoint and the target's current scale (which may predate a resize).
 /// Since the interval contains `current`, saturation preserves direction.
-#[cfg(any(windows, target_arch = "wasm32", test))]
 pub(crate) fn linked_zoom(current: f32, before: f32, after: f32, pixel_zoom: Option<f32>) -> f32 {
     let next = if current == before {
         after

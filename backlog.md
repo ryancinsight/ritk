@@ -12,6 +12,11 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 
 - [minor] RITK I/O 0.10.0. [Native dataset recovery](gap_audit.md#native-dataset-recovery-minor) qualifies three encodings. Continue [#1432](https://github.com/ryancinsight/ritk/issues/1432) with opt-in study repair, source preservation and rollback on unrecoverable instances.
 
+- [minor] Coordinate ritk-codecs 0.9.0 and ritk-dicom 0.7.0 before releasing the RITK I/O consumer. Both versions need release-cohort review and fresh registry checks.
+- [patch] Extend the stable Chrome MRI replay to hosted Firefox and check the replacement failure path retains the last accepted frame.
+- [patch] Keep default-feature segmentation import in the shared-session checks. All six grid tests start with a real single-voxel brush stroke.
+- [x] [patch] Restore the Intel and Apple Silicon Safari MRI runs after [the Intel setup timeout](gap_audit.md#safari-study-setup-patch). Both retain the native Open panel and full pixel comparison.
+- [patch] Qualify the [shared native session](https://github.com/ryancinsight/ritk/issues/1414) against four decoded captures per platform and repeated saved-study loads. Interactive host support remains separate.
 - [patch] After the [Chrome MR replay](scripts/browser_window.py) of [per-image windows](https://github.com/ryancinsight/ritk/issues/1308), verify installed Windows controls and PET presets on both hosts. Track the opening plane’s [initial contrast](https://github.com/ryancinsight/ritk/issues/1283), [fractional display windows](https://github.com/ryancinsight/ritk/issues/1424) and [window controls](https://github.com/ryancinsight/ritk/issues/1233) for AsterSlice 0.4.0.
 
 - [patch] Verify [stored padding](https://github.com/ryancinsight/ritk/issues/1305) through the remaining encapsulated codecs. The session histogram and rectangle tool now use the decoded mask for classic CT.

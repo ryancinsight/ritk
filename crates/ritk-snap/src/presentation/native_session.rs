@@ -1,30 +1,32 @@
-//! AsterSlice workstation, shared by the Windows and browser hosts.
-//! Both hosts submit the same client-coordinate events and present the same
+//! AsterSlice workstation, shared by native, offscreen, and browser hosts.
+//! All hosts submit the same client-coordinate events and present the same
 //! composed framebuffer. File access and window lifecycle belong to the host.
 
-#[cfg(all(windows, test))]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 use crate::app::SnapApp;
 #[cfg(windows)]
 use crate::app::PRODUCT_NAME;
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 use crate::launch::{NativePresentationMode, NativePresentationSelection};
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 use anyhow::{anyhow, Result};
 #[cfg(windows)]
 use metis_platform::native::{run_native_application, WindowConfig, WindowVisibility};
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::Ordering;
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
 #[cfg(windows)]
 use std::time::Duration;
 
 mod compare;
 mod composition;
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 mod deidentify;
+#[cfg(not(target_arch = "wasm32"))]
+mod dialog;
 mod display_link;
 mod events;
 mod export_profile;
@@ -34,28 +36,28 @@ mod layout;
 mod pressed_buttons;
 mod projection;
 mod reference_lines;
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 mod registration;
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 mod repair;
 mod routing;
 mod series;
 mod series_browser;
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 mod series_loads;
 mod slice_scrollbar;
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 mod startup;
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 mod study_open;
 #[cfg(target_arch = "wasm32")]
 mod web_export;
 mod window_actions;
 mod window_controls;
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 use super::capture::save_capture;
 use series_browser::SeriesBrowser;
-#[cfg(all(windows, test))]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 use startup::prepare_initial_study;
 use window_controls::{WindowAction, WindowChrome};
 
@@ -74,19 +76,21 @@ const INITIAL_HEIGHT: u32 = 800;
 const EVENT_WAIT: Duration = Duration::from_millis(16);
 const VIRTUAL_KEY_OPEN_STUDY: u32 = 0x4f;
 
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 mod outcome;
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 pub use outcome::NativeViewerOutcome;
 
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 mod desktop;
-#[cfg(windows)]
+#[cfg(all(not(windows), not(target_arch = "wasm32")))]
+mod headless;
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use desktop::run_native_session;
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 pub use desktop::{run_native_comparison_viewer, run_native_responsive_viewer, run_native_viewer};
 
 #[cfg(target_arch = "wasm32")]
 mod browser;
-#[cfg(all(test, windows))]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
