@@ -6,4 +6,5 @@
 - next: Rebuild the overlay from `draw_label_overlay` in `414da7491:crates/ritk-snap/src/app/rt_overlay.rs`, and bind the existing `undo_label_edit_shortcut` and `redo_label_edit_shortcut`.
 - basis: 60878d06e
 - [patch] [#1236](https://github.com/ryancinsight/ritk/issues/1236) verifies NIfTI and SEG file admission against the patient grid. Repeat the rejection and undo checks through installed native controls.
+- [patch] [#1480](https://github.com/ryancinsight/ritk/issues/1480) covers sparse IDs in the importer and editor. Exercise the same ID 2 and 7 mask through native label selection, visibility and brush controls.
 - priority: feature; milestone: M-viewer-advanced

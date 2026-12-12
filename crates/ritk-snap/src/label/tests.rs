@@ -201,7 +201,7 @@ fn from_label_map_preserves_voxel_data() {
 
     let editor = LabelEditor::from_label_map(map);
 
-    // Active label must be the first entry in the table (1).
+    // The smallest foreground ID in the table is 1.
     assert_eq!(editor.active_label_id(), LabelId(1));
 
     // Every voxel must match the analytical expectation.
@@ -223,18 +223,60 @@ fn from_label_map_preserves_voxel_data() {
     }
 }
 
-/// from_label_map with an empty table falls back to DEFAULT_LABEL_ID (1).
+#[test]
+fn imported_table_preserves_metadata_and_selects_the_smallest_foreground_id() {
+    let _trace = crate::tests::trace();
+    let map = tracing::info_span!("arrange").in_scope(|| {
+        let mut table = LabelTable::new();
+        for (id, name) in [(0, "background"), (9, "outer"), (3, "inner")] {
+            table
+                .add_label(id, name, RgbaBytes([1, 2, 3, 4]))
+                .expect("unique IDs");
+        }
+        assert!(table.set_visibility(9, Visibility::Hidden));
+        LabelMap::from_data([1, 1, 4], vec![0, 9, 7, 7], table).expect("valid shape")
+    });
+    let editor = tracing::info_span!("act").in_scope(|| LabelEditor::from_label_map(map));
+    let _assert = tracing::info_span!("assert").entered();
+    assert_eq!(editor.active_label_id(), 3);
+    let entries = editor.current_map().table.entries();
+    assert_eq!(
+        entries.iter().map(|e| e.id.0).collect::<Vec<_>>(),
+        [0, 9, 3, 7]
+    );
+    assert_eq!(entries[1].visible, Visibility::Hidden);
+    assert_eq!(entries[1].name, "outer");
+    assert_eq!(entries[1].color.0, [1, 2, 3, 4]);
+    assert_eq!(entries[3].name, "Label 7");
+}
+
+/// A background-only map must have an editable default label.
 #[test]
 fn from_label_map_empty_table_uses_default_label_id() {
-    use ritk_annotation::{LabelMap, LabelTable};
-
-    let map = LabelMap::new([1, 1, 1], LabelTable::new());
-    let editor = LabelEditor::from_label_map(map);
-    assert_eq!(
-        editor.active_label_id(),
-        DEFAULT_LABEL_ID,
-        "empty table falls back to DEFAULT_LABEL_ID"
-    );
+    let _trace = crate::tests::trace();
+    for background in [false, true] {
+        let map = tracing::info_span!("arrange", background).in_scope(|| {
+            let mut table = LabelTable::new();
+            if background {
+                table
+                    .add_label(0, "empty", RgbaBytes([5, 4, 3, 2]))
+                    .expect("empty table");
+            }
+            LabelMap::new([1, 1, 1], table)
+        });
+        let mut editor = tracing::info_span!("act").in_scope(|| LabelEditor::from_label_map(map));
+        let _assert = tracing::info_span!("assert", background).entered();
+        assert_eq!(editor.active_label_id(), DEFAULT_LABEL_ID);
+        assert_eq!(
+            editor.current_map().table.get_label(1),
+            default_label_table().get_label(1)
+        );
+        assert_eq!(
+            editor.current_map().table.get_label(0).is_some(),
+            background
+        );
+        assert_eq!(editor.paint_voxel([0, 0, 0]), Ok(1));
+    }
 }
 
 /// from_label_map preserves undo history: initial state is depth 0.

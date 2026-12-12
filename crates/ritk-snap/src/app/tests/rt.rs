@@ -3,6 +3,47 @@
 use super::*;
 use arrayvec::ArrayString;
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn sparse_nifti_labels_draw_two_colored_cells() -> anyhow::Result<()> {
+    let _trace = crate::tests::trace();
+    let (app, _) = super::seg_grid::load_sparse_nifti()?;
+    // Axial slice 0 maps offsets 1 and 10 to columns 1 and 2, rows 0 and 1.
+    // An 80 by 40 point pane gives each sample a 10 by 10 point cell.
+    let context = egui::Context::default();
+    let frame = tracing::info_span!("act").in_scope(|| {
+        context.run(egui::RawInput::default(), |ctx| {
+            let painter = ctx.layer_painter(egui::LayerId::background());
+            let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(80., 40.));
+            app.draw_label_overlay(&painter, rect, 0, crate::ui::ViewTransform::default());
+        })
+    });
+    let _assert = tracing::info_span!("assert").entered();
+    let cells: Vec<_> = frame
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Rect(rect) => Some((rect.rect, rect.fill)),
+            _ => None,
+        })
+        .collect();
+    let cell = |x, y| egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(10., 10.));
+    assert_eq!(
+        cells,
+        [
+            (
+                cell(10., 0.),
+                egui::Color32::from_rgba_unmultiplied(55, 124, 44, 180)
+            ),
+            (
+                cell(20., 10.),
+                egui::Color32::from_rgba_unmultiplied(154, 155, 150, 180)
+            ),
+        ]
+    );
+    Ok(())
+}
+
 #[test]
 fn load_rt_plan_file_sets_plan_summary_state() {
     let mut app = SnapApp::default();
