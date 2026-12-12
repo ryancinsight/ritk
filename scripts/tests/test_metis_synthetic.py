@@ -41,6 +41,24 @@ class Verification(unittest.TestCase):
             with self.assertRaises(ValueError):
                 compare(wrong, expected, "changed channel")
 
+    def test_windows_client(self):
+        from metis_pixels import native_reference
+        from metis_synthetic import check_native_frame
+        # Independently recompose all three panes using the original reference.
+        full = native_reference()
+        client = Image.new("RGBA", (1028, 749), "black")
+        for source, target in [(0, 0), (428, 344), (856, 688)]:
+            pane = full.crop((source, 0, source+424, 800))
+            client.paste(pane.resize((340, 642), Image.Resampling.NEAREST), (target, 54))
+        check_native_frame(client, windows=True)
+        with self.assertRaises(ValueError):
+            check_native_frame(client, windows=False)
+        with self.assertRaises(ValueError):
+            check_native_frame(client.crop((0, 0, 1027, 749)), windows=True)
+        client.putpixel((42, 500), (0, 0, 0, 255))
+        with self.assertRaises(ValueError):
+            check_native_frame(client, windows=True)
+
     def test_oriented_planes(self):
         from metis_pixels import check_frame, native_reference
         rects = [(0, 82, 424, 636), (428, 400-212/3, 424, 424/3), (856, 294, 424, 212)]

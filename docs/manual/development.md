@@ -291,9 +291,11 @@ python scripts/metis_synthetic.py --native target/debug/asterslice.exe
 ```
 
 The first command checks both loader paths and all nine decoded grids.
-The native command also checks all 26 voxel interiors in the 1280 × 800 framebuffer
+The native command checks all 26 voxel interiors in the decoded framebuffer
 and requires a missing input to fail without producing a capture.
-Windows uses a hidden window. Linux and macOS need the offscreen session
+The requested viewport is 1280 × 800. Windows can constrain the hidden window
+to a 1028 × 749 client area on the hosted runner. Both sizes have independent
+panel geometry checks. Other sizes fail. Linux and macOS need the offscreen session
 from #1414 and use the binary without the .exe suffix.
 
 For the browser, install `playwright==1.62.0` and run `playwright install chromium`

@@ -75,6 +75,20 @@ def planes(root):
         compare(grid, decode(GOLDEN / f"dicom-{name}.png"), name)
 
 
+def check_native_frame(image, windows):
+    # The hidden Win32 window can be clamped by the desktop work area.
+    # Only accept independently qualified client sizes, never scale a PNG.
+    if image.size == (1280, 800):
+        panel, center = 424, 400
+    elif windows and image.size == (1028, 749):
+        panel, center = 340, 374.5
+    else:
+        raise ValueError(f"unqualified native viewport {image.size}")
+    print("native viewport", image.size)
+    check_frame(image, [((panel+4)*i, center-panel/(2*a), panel, panel/a)
+                        for i, a in enumerate(ASPECTS)])
+
+
 def native(binary, root):
     def capture(source, name):
         output = root / name
@@ -88,10 +102,7 @@ def native(binary, root):
     if result.returncode:
         raise RuntimeError(result.stderr)
     image = decode(frame)
-    if image.size != (1280, 800):
-        raise ValueError("wrong native viewport")
-    # Three 424-pixel panels with 4-pixel separators, centred vertically.
-    check_frame(image, [(428*i, 400-212/a, 424, 424/a) for i, a in enumerate(ASPECTS)])
+    check_native_frame(image, windows=os.name == "nt")
     print("native RGBA sha256", hashlib.sha256(image.tobytes()).hexdigest())
     bad, rejected = capture(root / "absent.dcm", "invalid.png")
     if bad.returncode == 0 or rejected.exists() or "open initial RITK study" not in bad.stderr:
