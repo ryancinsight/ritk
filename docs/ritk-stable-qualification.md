@@ -18,7 +18,8 @@ The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.
 - [x] [patch] Native [Apple-silicon](https://github.com/ryancinsight/ritk/actions/runs/45125986365/job/137531685370) and [Intel Safari](https://github.com/ryancinsight/ritk/actions/runs/45125986365/job/137531685361) each verified all three raw and displayed MRI planes on main `407de02a7`. [Nine browser scenarios](https://github.com/ryancinsight/ritk/actions/runs/45125986365), [Rust CI](https://github.com/ryancinsight/ritk/actions/runs/45125985185) and [Python CI](https://github.com/ryancinsight/ritk/actions/runs/45125984845) passed.
 - [ ] [patch] Attach exact-revision evidence for the local exits and this member’s [Atlas qualification criteria](https://github.com/ryancinsight/atlas/blob/17b0124a7548ad81e817284afc5cb115c1d1bc78/docs/parity/repositories.json).
 
-[major] DICOM release remains blocked on the [proposed migration](adr/0072-dicom-frame-migration.md), provider coordination and downstream qualification.
+- [x] [major] Accept the [DICOM frame migration](adr/0072-dicom-frame-migration.md).
+- [ ] [major] Verify downstream consumers and coordinate provider release approval before publishing ritk-codecs 0.9.0 or ritk-dicom 0.7.0.
 
 ## Patch sprint checklist
 
@@ -54,6 +55,8 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 - [ ] **0.5.0 — Assign contract ownership.** Trace stored/physical values, grid/space, affine, feature and re-export rules from the format owners through the viewer, CLI and Python. Identify public compatibility effects.
 - [x] [patch] Check all axes of `Spacing<3>` at the finite positive boundary on main. Verify that failed `try_set` calls preserve the original bits. [Tests](../crates/ritk-spatial/src/tests_spacing.rs)
 - [x] [major] Accept [ADR 0070](adr/0070-checked-voxel-spacing.md) and remove both unchecked spacing writes under [#1170](https://github.com/ryancinsight/ritk/issues/1170). Verify typed rejection and finite stride boundaries.
+- [x] [patch] Exclude the stale VTK 0.5.0 entry from the automatic release plan. Check that all other entries still match their publishable manifests.
+- [ ] [major] After Spatial 0.7.0 reaches the registry, run `cargo package --locked -p ritk-vtk`, qualify the [0.6.0 migration](adr/0071-flat-mesh-cell-storage.md) with downstream consumers and approve the new cohort before publication.
 - [ ] [major] Before publishing ritk-spatial 0.7.0, coordinate versions of dependents sharing spatial types and verify the normalized cohort from a clean registry consumer.
 - [ ] **0.5.1 — Verify index/world geometry.** Round-trip landmarks with nonzero origin, anisotropy, obliquity and reflection. Pin ZYX order and the LPS/RAS boundary. [Coordinate mapping tests](../crates/ritk-core/tests/coordinate_mapping.rs)
 - [ ] **0.5.2 — Verify series and frame geometry.** Assert mixed-orientation rejection, gantry/irregular spacing behavior, pixel aspect, and acquired versus interpolated frame positions. [Series geometry](../crates/ritk-io/src/format/dicom/reader/tests/geometry.rs)

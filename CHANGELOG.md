@@ -21,13 +21,11 @@
 
 ### Breaking
 
-- [major] [ADR 0071](docs/adr/0071-flat-mesh-cell-storage.md) stores `VtkPolyData` and `VtkUnstructuredGrid` cells in the new `CellArray` (flat offsets plus connectivity, VTK 9's `vtkCellArray` layout) instead of `Vec<Vec<u32>>`, for [#1358](https://github.com/ryancinsight/ritk/issues/1358).
-  Indexing and `for cell in &cells` still yield `&[u32]`. Build fields with `CellArray::from(...)` or `.into()`, and append with `push` or `push_iter`.
 - [major] `Block::Leaf` boxes its dataset. Build leaves with `Block::leaf(data)`.
 
 ### Changed
 
-- [patch] Legacy, VTK 5.1 and XML readers fill the flat layout directly; the 5.1 and XML readers keep the file's own offsets and connectivity. Parsing is 8 to 47 times faster in `benches/cell_layout_comparison.rs`.
+- [patch] Hold automatic publication of ritk-vtk 0.6.0 until its ritk-spatial 0.7.0 dependency is available. Remove the obsolete 0.5.0 entry so the remaining packages can be checked.
 
 ## AsterSlice 0.4.0 (private viewer, unreleased)
 
@@ -89,7 +87,7 @@
   unreachable path or a diagnostic infinity. The typed whole-graph report
   retains SI lengths which can be represented in metres but not millimetres.
 
-## ritk-dicom 0.7.0 (proposed)
+## ritk-dicom 0.7.0 (unreleased)
 
 ### Breaking
 

@@ -7,6 +7,7 @@ use aequitas::systems::si::{
     quantities::{Length, Time},
     units::Millimeter,
 };
+use eunomia::FloatElement;
 use horae::time::Instant;
 use std::cmp::Ordering;
 
@@ -80,7 +81,7 @@ pub fn parse_dicom_time_of_day(text: &str) -> Option<DicomClockTime> {
     let minute_of_day = clock.hour * 60 + clock.minute.unwrap_or(0);
     let seconds = i64::from(minute_of_day) * 60 + i64::from(clock.second.unwrap_or(0));
     let micros = seconds * 1_000_000 + clock.micros;
-    let nominal = micros as f64 / 1_000_000.0 + clock.submicroseconds;
+    let nominal = f64::from_integer(micros) / 1_000_000.0 + clock.submicroseconds;
     let instant = Instant::new(Time::from_base(nominal)).ok()?;
     Some(DicomClockTime {
         minute_of_day,
