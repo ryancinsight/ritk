@@ -124,6 +124,8 @@
 
 ### Added
 
+- [minor] `StoredBitField::canonical` rewrites a pixel cell so only its stored field carries data: unused low bits zero, high bits zero or sign extension (#1367).
+
 - [minor] `decode_native_pixel_bytes_into` decodes native integer pixels into a caller-owned plane.
 
 - [minor] Read DICOM RGB JPEG-LS lossless and near-lossless frames with separate component scans, line interleave, or sample interleave. Decode into pixel-interleaved RGB without a color-plane staging buffer. RGB encoding, color transforms, and restart intervals remain unsupported.
@@ -176,6 +178,8 @@
 - [patch] Enforce the DICOM instance limit before series filtering and member parsing for file, directory, DICOMDIR, Part 10 byte and C-STORE scans.
 - [patch] Preserve Original Attributes Sequence history and copy instances with digital signatures or MAC information byte for byte, including any missing framing. Dataset repair rejects protected input before mutation. This does not validate signatures.
 - [patch] Refuse source aliases, verify temporary DICOM copies before replacing the destination and report any failed rollback by output number (#1319, #1320, #1378).
+- [patch] De-identification removes every element of overlay groups 6000–601E (even) in every profile, not four of them, so no Overlay Plane Module is left without its Type 1 Overlay Data (PS3.3 C.9.2). `format::overlay::{OVERLAY_GROUPS, overlay_groups, is_overlay_group}` is the shared range (#1366).
+- [patch] De-identification clears bits of native Pixel Data outside Bits Stored and High Bit, where retired objects embed overlays; stored values and signed sign extension are kept. Encapsulated Pixel Data with an embedded overlay group is refused with `PixelCleaningError::EncapsulatedOverlayBits` (#1367).
 - [patch] Clear application-specific Part 10 preambles during anonymization on both hosts.
 - [patch] Ignore Planar Configuration for encapsulated colour transfer syntaxes. Order Enhanced multi-frame frames along the slice normal before spacing analysis.
 - [patch] Require one stored precision in each decoded integer RGB instance, including cached bytes. A previous scan no longer supplies missing `BitsStored`.
