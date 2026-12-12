@@ -8,7 +8,7 @@ For the 94-instance MRI, Chrome at 1440 × 761 and scale 2 grew by 17 WebAssembl
 
 ## AsterSlice 0.4.0 shared session [patch]
 
-At `57c9fd559`, six grid tests required an editor before the first edit. This fails in the default reading session, while the compatibility shell creates labels on load. Place a radius-zero brush at the centre of voxel [0, 2, 4] and check its label, population and undo state before each import. All 1,040 default-feature library tests pass after the change, with four skipped.
+The [default-feature suite](https://github.com/ryancinsight/ritk/actions/runs/48933487356/job/150501386764) exposed a stale editor assumption. Six grid tests required an editor before the first edit. This fails in the default reading session, while the compatibility shell creates labels on load. Place a radius-zero brush at the centre of voxel [0, 2, 4] and check its label, population and undo state before each import. All 1,040 default-feature library tests pass after the change, with four skipped.
 
 The [#1414](https://github.com/ryancinsight/ritk/issues/1414) echo regression used Secondary Capture. Its MR modality string alone cannot identify a classic MR stack. Exercise the actual MR Image Storage class and verify both selected signals (10 and 200) through the catalog and direct path. A same-echo duplicate remains ambiguous.
 
