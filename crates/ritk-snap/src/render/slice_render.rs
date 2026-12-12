@@ -179,19 +179,9 @@ impl RgbaImage {
 pub struct SliceRenderer;
 
 impl SliceRenderer {
-    /// Extracts and renders one slice into reusable caller-owned storage.
-    ///
-    /// The returned dimensions are `[width, height]`. The RGBA bytes in
-    /// `scratch.rgba` are valid for exactly that extent. The method preserves
-    /// the same invalid-channel and malformed-grayscale sentinel images as
-    /// [`Self::render_rgba`], while reusing both extraction and pixel buffers.
-    ///
-    /// When `invert` is set, the presented RGB channels of successfully
-    /// rendered pixels map `c` to `255 - c` (negative display); alpha and all
-    /// sentinel images are left untouched.
+    #[cfg(test)]
     /// Extracts and renders one slice into the neutral RGBA carrier used by
     /// Métis and other hosts.
-    #[cfg(any(windows, target_arch = "wasm32", test))]
     pub(crate) fn render_rgba(
         volume: &LoadedVolume,
         axis: usize,
@@ -204,6 +194,16 @@ impl SliceRenderer {
         RgbaImage::new(size, scratch.rgba)
     }
 
+    /// Extracts and renders one slice into reusable caller-owned storage.
+    ///
+    /// The returned dimensions are `[width, height]`. The RGBA bytes in
+    /// `scratch.rgba` are valid for exactly that extent. The method preserves
+    /// the same invalid-channel and malformed-grayscale sentinel images as
+    /// the test wrapper, while reusing both extraction and pixel buffers.
+    ///
+    /// When `invert` is set, the presented RGB channels of successfully
+    /// rendered pixels map `c` to `255 - c` (negative display); alpha and all
+    /// sentinel images are left untouched.
     pub(crate) fn render_rgba_into(
         scratch: &mut FrameRenderScratch,
         volume: &LoadedVolume,

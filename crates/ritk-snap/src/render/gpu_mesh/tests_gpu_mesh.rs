@@ -161,9 +161,9 @@ fn gpu_mesh_async_yields_image_after_poll() {
         .expect("second call after blocking poll must return the completed frame");
     assert_eq!(img.size(), [64, 64], "image dimensions must match viewport");
     assert_eq!(
-        img.pixels().len() / 4,
-        64 * 64,
-        "pixel count must be width × height"
+        img.pixels().len(),
+        64 * 64 * 4,
+        "expected four RGBA bytes per pixel"
     );
 }
 
@@ -217,7 +217,11 @@ fn gpu_mesh_output_dimensions_match_viewport() {
 
     assert_eq!(img.size()[0], 80, "width must be 80");
     assert_eq!(img.size()[1], 60, "height must be 60");
-    assert_eq!(img.pixels().len(), 80 * 60, "pixel count must be 80 × 60");
+    assert_eq!(
+        img.pixels().len(),
+        80 * 60 * 4,
+        "expected 80 × 60 RGBA pixels"
+    );
 }
 
 /// GPU output buffer must contain the correct byte length (4 bytes per pixel).
@@ -237,7 +241,7 @@ fn gpu_mesh_pixel_count_is_width_times_height() {
         .render_sync(&mesh, &camera, &mat, &lights, 32, 32, &cfg)
         .expect("render_sync must return Some");
 
-    assert_eq!(img.pixels().len(), 32 * 32);
+    assert_eq!(img.pixels().len(), 32 * 32 * 4);
 }
 
 /// Viewport resize: after resize, dimensions must update correctly.
