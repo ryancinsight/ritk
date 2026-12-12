@@ -63,6 +63,7 @@
 
 - [patch] Reject NIfTI masks on a different patient grid before replacing the segmentation or undo history (#1236).
 - [patch] Place SEG frames on the matching image planes, keep omitted planes empty and reject ambiguous geometry (#1236).
+- [patch] Resume cine playback at its selected rate after a long stall ([#1483](https://github.com/ryancinsight/ritk/issues/1483)). At most one 64-frame jump occurs. Shorter pauses keep their fractional frame phase.
 - [patch] Keep all four anatomical edge labels on rotated single-row or single-column views.
 
 - [patch] Orient positioned DICOM reading panes consistently and apply manual rotation and flips to that display. The comparison cursor follows the selected patient plane in both panes.
@@ -75,6 +76,12 @@
 - [patch] Read RGB pointer intensity, ROI rectangle and ellipse statistics, and DVH contour masks at the addressed voxel centres. Report exact ROI dose means for large regions.
 - [patch] Place RT Dose overlays, DICOM RT Structure Set exports and SEG exports in patient space for axial volumes. Query PACS studies by Modalities in Study.
 - [patch] Keep premultiplied volume-rendering colours, scale 16-bit RGB to 8-bit display, apply SUV window presets in stored units, use pixel spacing for live angle previews, and make vertical histogram drags reversible.
+
+## ritk-segmentation 0.6.1 (unreleased)
+
+### Fixed
+
+- [patch] [#1478](https://github.com/ryancinsight/ritk/issues/1478) Marker-controlled watershed now assigns both signs of zero the same flood priority. A negative zero in a valley could move the dividing line off the ridge. Positive subnormals retain their distinct priority.
 
 ## RITK Connectome (workspace-only, unreleased)
 

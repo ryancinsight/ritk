@@ -64,6 +64,17 @@ failures. Both tests now require a DICOM reason with neither identifier.
 Signature validity, ordinary import and installed third-party viewers
 require independent qualification.
 
+## Cine playback after a pause [patch]
+
+On `8bc871725`, replaying a timestamp after a ten-second stall at 60 fps
+advanced another 64 slices ([#1483](https://github.com/ryancinsight/ritk/issues/1483)).
+Consume at most 64 steps and reset the clock only when another complete
+frame is outstanding. At 16 fps the 64.5-frame case retains its half frame
+and the 65.5-frame case starts a fresh period. Both cases check the
+representable instants on either side of the next deadline. At 60 fps the
+seven-slice study advances from 0 to 1, holds at 1 and advances to 2 with
+the linked cursor. Host timestamps drive these tests without sleeping.
+
 ## Classic RGB display range [patch]
 
 On `f1abb0742` the second instance still decoded as 12-bit when its `BitsStored` disappeared after inspection. The Part 10 file and cached-byte decoders now require the scalar precision from each instance. [#1390](https://github.com/ryancinsight/ritk/pull/1390) retains the series depth check and the exact stored codes. This check does not qualify the separate PNG reader.
@@ -151,6 +162,20 @@ The [#1305](https://github.com/ryancinsight/ritk/issues/1305) file replay on `64
 ## Manual alignment and cross-reference lines
 
 At `7a2343c7e`, two series in different frames stayed at independent slice indices after the reader selected anatomical anchors. The shared workstation now preserves the selected positions and propagates signed physical travel in either direction. The paired-study browser test anchors 6 mm to 104 mm, then verifies both series after scrolling each one. On the same baseline an intersecting image sample was gray. The framebuffer test checks the yellow line at the computed patient position, its movement after scrolling, visibility after toggling, the reciprocal line after switching panes and its location after a quarter turn. At `247bc001b`, both native Windows input tests and all eight hosted browser scenarios passed. The native Safari file chooser opened the separate anchor and intersection fixtures. Safari verified bidirectional slice positions and sampled the displayed line after scrolling, toggling, switching source and rotating. [Windows tests](https://github.com/ryancinsight/ritk/actions/runs/45123805890/job/137523992803) · [browser matrix](https://github.com/ryancinsight/ritk/actions/runs/45123808988). The [comparison checklist](docs/manual/comparison-checklist.md) records linked display and cursor qualification.
+
+## Watershed level order [patch]
+
+The public marker flood on `8bc871725` placed the boundary at index 6 for
+a mixed-sign zero valley. In [#1478](https://github.com/ryancinsight/ritk/issues/1478)
+the only ridge is at index 4. Canonicalizing zero before unsigned key
+construction preserves every strictly positive finite level. The 36 valley cases
+and one asymmetric subnormal ridge in `watershed_order` check 74 complete label arrays. SimpleITK 2.5.8 gives
+the same marked boundary and assigns the unmarked ridge to basin 2.
+
+SimpleITK 2.5.8 also reproduces #1474 and #1475. Translating a line with
+three isolated peaks from [0, 10] to [100, 110] selects every voxel. Three
+disjoint single-label inputs return [1, 3, 4]. Both modules promise parity,
+so corrections need a separate compatibility decision.
 
 ## Segmentation patient grids [patch]
 
