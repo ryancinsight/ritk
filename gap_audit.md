@@ -23,7 +23,7 @@ With the same locked Métis revision and release WebAssembly bundles, the [#1233
 
 ## DICOM provider migration [major]
 
-Comparing [#1444](https://github.com/ryancinsight/ritk/pull/1444) at `57c9fd559` to published ritk-dicom 0.6.0 under an explicit minor compatibility check flags fields added to constructible structs and variants added to an exhaustive enum. Both definitions are unchanged from main `64c9986bf`. Comparing the same candidate to that source passes 196 checks with 57 skipped. The default pre-1.0 version comparison runs no checks. See [ADR 0071](docs/adr/0071-dicom-frame-migration.md).
+Comparing the [#1444 decoder update](https://github.com/ryancinsight/ritk/pull/1444) to published ritk-dicom 0.6.0 under an explicit minor compatibility check flags fields added to constructible structs and variants added to an exhaustive enum. Both definitions are unchanged from main `64c9986bf`. Comparing the same candidate to that source passes 196 checks with 57 skipped. The default pre-1.0 version comparison runs no checks. See [ADR 0071](docs/adr/0071-dicom-frame-migration.md).
 
 ## Spatial validation [major]
 
