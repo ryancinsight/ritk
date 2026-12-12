@@ -1,6 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "ratchet RITK-UNWRAP-1")]
 use super::*;
-use crate::format::dicom::rle_fixture::build_rle_fragment_from_planes;
+use ritk_codecs::encode_rle_lossless_frame;
 use ritk_dicom::dataset::Dataset;
 use ritk_dicom::dataset::FileMetaBuilder;
 use ritk_dicom::dataset::{DataElement, PixelFragments, PrimitiveValue, SmallVec, VR};
@@ -276,10 +276,7 @@ fn read_dicom_color_multiframe_rle_ignores_planar_configuration() {
     let expected: Vec<f32> = samples.iter().copied().map(f32::from).collect();
     let fragments: Vec<Vec<u8>> = samples
         .chunks_exact(18)
-        .map(|frame| {
-            let [red, green, blue] = frame_planes(frame);
-            build_rle_fragment_from_planes(&[&red, &green, &blue], 3)
-        })
+        .map(|frame| encode_rle_lossless_frame(frame, 3, 3).expect("RLE encode"))
         .collect();
     for planar in [1, 0] {
         let path = dir.path().join(format!("rle_planar_{planar}.dcm"));

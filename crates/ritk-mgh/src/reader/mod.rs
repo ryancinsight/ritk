@@ -6,9 +6,9 @@
 //! of `nx * ny * nz` voxels; the `nframes` header field counts consecutive
 //! volumes of identical geometry.
 
-use crate::spatial::{ImageGeometry, MghRasBlock, RasValidity};
+use crate::spatial::{ImageGeometry, MghRasBlock};
 use crate::types::VoxelType;
-use crate::{is_gzip_path, MghError, GOOD_RAS_VALID, PADDING_LEN, VERSION};
+use crate::{is_gzip_path, MghError, PADDING_LEN, VERSION};
 use coeus_core::ComputeBackend;
 use consus_core::{read_from, ByteOrder, EndianScalar};
 use ritk_image::Image;
@@ -251,15 +251,8 @@ fn read_mgh_header<R: Read>(reader: &mut R) -> Result<MghHeader, MghError> {
         spacing,
         direction,
         origin,
-    } = MghRasBlock::new(spacing_xyz, direction_columns, c_ras)
-        .into_image_geometry(
-            if good_ras_flag == GOOD_RAS_VALID {
-                RasValidity::Valid
-            } else {
-                RasValidity::Synthetic
-            },
-            [nx, ny, nz],
-        )
+    } = MghRasBlock::from_header(good_ras_flag, spacing_xyz, direction_columns, c_ras)
+        .into_image_geometry([nx, ny, nz])
         .map_err(|source| MghError::InvalidSpacing { source })?;
 
     let n_voxels = nx

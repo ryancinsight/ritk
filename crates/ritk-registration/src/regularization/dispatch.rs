@@ -8,11 +8,14 @@
 //! and fuse the finite-difference stencil with the reduction, so no
 //! intermediate gradient/Laplacian tensor is materialized. Boundary voxels use
 //! forward differences padded with zero (gradient operators) or a zero border
-//! (Laplacian operators), matching the reference AirLab formulation. All
-//! arithmetic executes in the field's native precision `T` (no widen/narrow).
+//! (Laplacian operators), matching the reference AirLab formulation. The
+//! stencils run in the field's precision `T`; each whole-field mean widens its
+//! terms to `f64` ([`WideSum`]) and narrows once, since a sequential `f32` sum
+//! under-reported the penalty by 12–25% at 256³–320³ (ritk#1176).
 
 use coeus_core::{ComputeBackend, CpuAddressableStorage, Scalar};
 use coeus_tensor::Tensor;
+use ritk_tensor_ops::WideSum;
 
 /// Run `f` over the field's contiguous host slice and shape.
 ///
@@ -235,18 +238,18 @@ fn laplacian_squared_mean_planar<
     w: usize,
 ) -> T {
     let four = <T as eunomia::FloatElement>::from_f64(4.0);
-    let mut acc = <T as eunomia::NumericElement>::ZERO;
+    let mut acc = WideSum::new();
     for plane in 0..bc {
         let base = plane * h * w;
         for i in 1..h.saturating_sub(1) {
             for j in 1..w.saturating_sub(1) {
                 let o = base + i * w + j;
                 let lap = data[o - 1] + data[o + 1] + data[o - w] + data[o + w] - four * data[o];
-                acc += lap * lap;
+                acc.add(lap * lap);
             }
         }
     }
-    acc / <T as eunomia::FloatElement>::from_count(bc * h * w)
+    acc.mean(bc * h * w)
 }
 
 /// Mean over all voxels of `|∇u|²` via forward differences (zero-padded edges).
@@ -256,7 +259,7 @@ fn gradient_squared_mean_planar<T: eunomia::FloatElement + Scalar + eunomia::Flo
     h: usize,
     w: usize,
 ) -> T {
-    let mut acc = <T as eunomia::NumericElement>::ZERO;
+    let mut acc = WideSum::new();
     for plane in 0..bc {
         let base = plane * h * w;
         for i in 0..h {
@@ -264,11 +267,11 @@ fn gradient_squared_mean_planar<T: eunomia::FloatElement + Scalar + eunomia::Flo
                 let o = base + i * w + j;
                 let gh = fwd_diff(data, o, i, h, w);
                 let gw = fwd_diff(data, o, j, w, 1);
-                acc += gh * gh + gw * gw;
+                acc.add(gh * gh + gw * gw);
             }
         }
     }
-    acc / <T as eunomia::FloatElement>::from_count(bc * h * w)
+    acc.mean(bc * h * w)
 }
 
 /// Mean over all voxels of `|∇u| = √(g_h² + g_w²)` (isotropic total variation).
@@ -278,7 +281,7 @@ fn gradient_magnitude_mean_planar<T: eunomia::FloatElement + Scalar + eunomia::F
     h: usize,
     w: usize,
 ) -> T {
-    let mut acc = <T as eunomia::NumericElement>::ZERO;
+    let mut acc = WideSum::new();
     for plane in 0..bc {
         let base = plane * h * w;
         for i in 0..h {
@@ -286,11 +289,11 @@ fn gradient_magnitude_mean_planar<T: eunomia::FloatElement + Scalar + eunomia::F
                 let o = base + i * w + j;
                 let gh = fwd_diff(data, o, i, h, w);
                 let gw = fwd_diff(data, o, j, w, 1);
-                acc += (gh * gh + gw * gw).sqrt();
+                acc.add((gh * gh + gw * gw).sqrt());
             }
         }
     }
-    acc / <T as eunomia::FloatElement>::from_count(bc * h * w)
+    acc.mean(bc * h * w)
 }
 
 /// Elastic loss: `α·mean(|∇u|²) + β·mean((div u)²)`.
@@ -314,7 +317,7 @@ fn elastic_planar<T: eunomia::FloatElement + Scalar + eunomia::FloatElement>(
     );
     let membrane_mean = gradient_squared_mean_planar(data, b * c, h, w);
 
-    let mut div_acc = <T as eunomia::NumericElement>::ZERO;
+    let mut div_acc = WideSum::new();
     let plane = h * w;
     for bb in 0..b {
         let ch0 = (bb * c) * plane;
@@ -325,11 +328,11 @@ fn elastic_planar<T: eunomia::FloatElement + Scalar + eunomia::FloatElement>(
                 let gh0 = fwd_diff(data, ch0 + off, i, h, w);
                 let gw1 = fwd_diff(data, ch1 + off, j, w, 1);
                 let div = gh0 + gw1;
-                div_acc += div * div;
+                div_acc.add(div * div);
             }
         }
     }
-    let divergence_mean = div_acc / <T as eunomia::FloatElement>::from_count(b * h * w);
+    let divergence_mean = div_acc.mean::<T>(b * h * w);
     membrane_mean * alpha + divergence_mean * beta
 }
 
@@ -347,7 +350,7 @@ fn laplacian_squared_mean_volumetric<
     let six = <T as eunomia::FloatElement>::from_f64(6.0);
     let hw = h * w;
     let dhw = d * hw;
-    let mut acc = <T as eunomia::NumericElement>::ZERO;
+    let mut acc = WideSum::new();
     for vol in 0..bc {
         let base = vol * dhw;
         for k in 1..d.saturating_sub(1) {
@@ -361,12 +364,12 @@ fn laplacian_squared_mean_volumetric<
                         + data[o - hw]
                         + data[o + hw]
                         - six * data[o];
-                    acc += lap * lap;
+                    acc.add(lap * lap);
                 }
             }
         }
     }
-    acc / <T as eunomia::FloatElement>::from_count(bc * dhw)
+    acc.mean(bc * dhw)
 }
 
 fn gradient_squared_mean_volumetric<T: eunomia::FloatElement + Scalar + eunomia::FloatElement>(
@@ -378,7 +381,7 @@ fn gradient_squared_mean_volumetric<T: eunomia::FloatElement + Scalar + eunomia:
 ) -> T {
     let hw = h * w;
     let dhw = d * hw;
-    let mut acc = <T as eunomia::NumericElement>::ZERO;
+    let mut acc = WideSum::new();
     for vol in 0..bc {
         let base = vol * dhw;
         for k in 0..d {
@@ -388,12 +391,12 @@ fn gradient_squared_mean_volumetric<T: eunomia::FloatElement + Scalar + eunomia:
                     let gd = fwd_diff(data, o, k, d, hw);
                     let gh = fwd_diff(data, o, i, h, w);
                     let gw = fwd_diff(data, o, j, w, 1);
-                    acc += gd * gd + gh * gh + gw * gw;
+                    acc.add(gd * gd + gh * gh + gw * gw);
                 }
             }
         }
     }
-    acc / <T as eunomia::FloatElement>::from_count(bc * dhw)
+    acc.mean(bc * dhw)
 }
 
 fn gradient_magnitude_mean_volumetric<T: eunomia::FloatElement + Scalar + eunomia::FloatElement>(
@@ -405,7 +408,7 @@ fn gradient_magnitude_mean_volumetric<T: eunomia::FloatElement + Scalar + eunomi
 ) -> T {
     let hw = h * w;
     let dhw = d * hw;
-    let mut acc = <T as eunomia::NumericElement>::ZERO;
+    let mut acc = WideSum::new();
     for vol in 0..bc {
         let base = vol * dhw;
         for k in 0..d {
@@ -415,12 +418,12 @@ fn gradient_magnitude_mean_volumetric<T: eunomia::FloatElement + Scalar + eunomi
                     let gd = fwd_diff(data, o, k, d, hw);
                     let gh = fwd_diff(data, o, i, h, w);
                     let gw = fwd_diff(data, o, j, w, 1);
-                    acc += (gd * gd + gh * gh + gw * gw).sqrt();
+                    acc.add((gd * gd + gh * gh + gw * gw).sqrt());
                 }
             }
         }
     }
-    acc / <T as eunomia::FloatElement>::from_count(bc * dhw)
+    acc.mean(bc * dhw)
 }
 
 fn elastic_volumetric<T: eunomia::FloatElement + Scalar + eunomia::FloatElement>(
@@ -441,7 +444,7 @@ fn elastic_volumetric<T: eunomia::FloatElement + Scalar + eunomia::FloatElement>
 
     let hw = h * w;
     let dhw = d * hw;
-    let mut div_acc = <T as eunomia::NumericElement>::ZERO;
+    let mut div_acc = WideSum::new();
     for bb in 0..b {
         let ch0 = (bb * c) * dhw;
         let ch1 = (bb * c + 1) * dhw;
@@ -454,12 +457,12 @@ fn elastic_volumetric<T: eunomia::FloatElement + Scalar + eunomia::FloatElement>
                     let gh1 = fwd_diff(data, ch1 + off, i, h, w);
                     let gw2 = fwd_diff(data, ch2 + off, j, w, 1);
                     let div = gd0 + gh1 + gw2;
-                    div_acc += div * div;
+                    div_acc.add(div * div);
                 }
             }
         }
     }
-    let divergence_mean = div_acc / <T as eunomia::FloatElement>::from_count(b * dhw);
+    let divergence_mean = div_acc.mean::<T>(b * dhw);
     membrane_mean * alpha + divergence_mean * beta
 }
 

@@ -61,7 +61,8 @@
 //!
 //! # Data Type Handling
 //!
-//! The reader converts contiguous MINC2 voxel data types (u8, i8, u16, i16,
+//! The reader converts contiguous and chunked (optionally deflate-compressed)
+//! MINC2 voxel data types (u8, i8, u16, i16,
 //! u32, i32, f32, f64) to `f32` for the RITK tensor. Integer images are mapped
 //! from their `valid_range` to scalar or per-slice `image-min` / `image-max`
 //! real ranges. Values outside `valid_range` are rejected because the public
