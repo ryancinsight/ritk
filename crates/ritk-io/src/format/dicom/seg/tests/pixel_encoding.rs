@@ -127,4 +127,36 @@ fn invalid_segmentation_preserves_output() {
         std::fs::read(&path).expect("invariant: prepared fixture is valid"),
         b"existing segmentation"
     );
+
+    // PS3.3 C.8.20.2: FRACTIONAL requires its coding and BINARY admits none.
+    seg.image_position_per_frame[0] = None;
+    seg.fractional = FractionalCoding::new(FractionalType::Occupancy, 100);
+    let error = write_dicom_seg(&path, &seg).expect_err("invariant: malformed fixture is rejected");
+    assert_eq!(
+        error.downcast_ref::<DicomWriteError>(),
+        Some(&DicomWriteError::FractionalCodingMismatch)
+    );
+    let mut fractional = segmentation(SegmentationType::Fractional, 8, vec![vec![0, 100, 101]]);
+    fractional.fractional = None;
+    let error =
+        write_dicom_seg(&path, &fractional).expect_err("invariant: malformed fixture is rejected");
+    assert_eq!(
+        error.downcast_ref::<DicomWriteError>(),
+        Some(&DicomWriteError::FractionalCodingMismatch)
+    );
+    // A stored value above Maximum Fractional Value would code a fraction > 1.
+    fractional.fractional = FractionalCoding::new(FractionalType::Occupancy, 100);
+    let error =
+        write_dicom_seg(&path, &fractional).expect_err("invariant: malformed fixture is rejected");
+    assert_eq!(
+        error.downcast_ref::<DicomWriteError>(),
+        Some(&DicomWriteError::InvalidFractionalPixel {
+            index: 2,
+            maximum: 100
+        })
+    );
+    assert_eq!(
+        std::fs::read(&path).expect("invariant: prepared fixture is valid"),
+        b"existing segmentation"
+    );
 }
