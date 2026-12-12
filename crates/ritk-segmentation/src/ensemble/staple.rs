@@ -33,15 +33,42 @@
 //! p_k   = clamp( Σ_i(D_k[i] · W_i)          / W_sum,       ε, 1−ε )
 //! q_k   = clamp( Σ_i((1−D_k[i]) · (1−W_i))  / (N−W_sum),   ε, 1−ε )
 //! ```
-//! where ε = 1e-10 prevents log-domain underflow at parameter boundaries.
+//! where ε = `EPS` = 1e-6 keeps `log p_k`, `log(1 − p_k)`, `log q_k` and
+//! `log(1 − q_k)` finite, and keeps `1 − ε` below 1 after the cast to `f32`.
+//! The two denominators are also floored at ε. (ITK's `1e-10` is its
+//! foreground-match tolerance, not an EM clamp.)
 //!
 //! ## Convergence
 //!
 //! ```text
 //! max_k( |p_k_new − p_k_old| + |q_k_new − q_k_old| ) < tol
 //! ```
+//!
+//! # Relation to ITK / SimpleITK `STAPLEImageFilter`
+//!
+//! This is the EM of Warfield et al. (2004) with the prior `f` re-estimated
+//! in every M-step, which the paper allows. `itk::STAPLEImageFilter`
+//! (`Modules/Filtering/ImageCompare/include/itkSTAPLEImageFilter.hxx`,
+//! `GenerateData`) and `sitk.STAPLE` implement a different variant, so the two
+//! do not give identical results (#1479):
+//!
+//! | | ritk `staple` | ITK `STAPLEImageFilter` |
+//! |---|---|---|
+//! | prior | `f = ΣW / N`, updated every iteration | `g_t` = mean vote fraction × `ConfidenceWeight` (default 1), fixed |
+//! | start | `p = q = 0.99`, `f = 0.5`; E-step first | `W` = per-voxel vote fraction; M-step first (`p`, `q` stay 1.0 if a denominator is 0) |
+//! | clamp | `p`, `q` ∈ `[1e-6, 1 − 1e-6]` | none; `p` or `q` may reach 0 or 1 |
+//! | convergence | `max_k(|Δp_k| + |Δq_k|) < tol` | every `(Δp_k)²` and `(Δq_k)²` ≤ 1e-14, not checked on the first iteration |
+//! | foreground | value `> 0.5` | `|value − ForegroundValue| < 1e-10` (default `ForegroundValue` 1) |
+//!
+//! On balanced data the results are close: the SimpleITK parity test
+//! (`test_staple_matches_sitk`, a sphere with four noisy raters) holds mean
+//! `|ΔW|` below 5e-3 and each `p_k`, `q_k` within 1e-2. When the foreground is
+//! a small fraction of the image, the fixed ITK prior (the mean vote fraction)
+//! pulls `W` and the performance estimates away from the adaptive estimate,
+//! and the consensus masks can differ by many voxels.
 
-/// Guard against log(0): clamping boundary for p_k and q_k.
+/// Guard against log(0): clamping boundary for p_k and q_k (the ε of the
+/// module's M-step).
 ///
 /// Chosen as 1e-6 rather than a smaller value so that the clamped f64 value `1 − EPS`
 /// is below the rounding midpoint `1 − 2^-25 ≈ 0.9999999702` between 1.0 and the
@@ -94,6 +121,17 @@ fn sigmoid_log_domain(log_a: f64, log_b: f64) -> f64 {
 /// # Panics
 /// - If `raters` is empty.
 /// - If any two masks have different lengths.
+///
+/// # Differences from ITK / SimpleITK
+/// This is not `itk::STAPLEImageFilter` (`sitk.STAPLE`). ritk re-estimates the
+/// prior `f = ΣW / N` every iteration, where ITK fixes it to the mean vote
+/// fraction; starts from `p = q = 0.99`, `f = 0.5` instead of the vote
+/// fraction; clamps `p` and `q` to `[1e-6, 1 − 1e-6]`, where ITK does not
+/// clamp; treats values `> 0.5` as foreground, where ITK matches
+/// `ForegroundValue` within 1e-10; and stops when
+/// `max_k(|Δp_k| + |Δq_k|) < tol`, where ITK requires every squared change to
+/// be at most 1e-14. Results are close on balanced masks and can differ
+/// noticeably when the foreground is rare (#1479).
 ///
 /// # Reference
 /// Warfield, Zou, Wells (2004) IEEE TMI 23(7):903–921.

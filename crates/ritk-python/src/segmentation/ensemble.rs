@@ -17,6 +17,15 @@ use std::sync::Arc;
 /// Runs an EM algorithm to estimate the probabilistic ground truth W ∈ \[0,1\]^N and
 /// per-rater sensitivity p_k and specificity q_k.
 ///
+/// This is not SimpleITK's `STAPLEImageFilter`. ritk re-estimates the prior
+/// f = ΣW/N every iteration (SimpleITK fixes it to the mean vote fraction),
+/// starts from p = q = 0.99 and f = 0.5 (SimpleITK starts from the vote
+/// fraction), clamps p and q to \[1e-6, 1 − 1e-6\] (SimpleITK does not
+/// clamp), treats values > 0.5 as foreground (SimpleITK matches
+/// `ForegroundValue`), and stops when max_k(|Δp_k| + |Δq_k|) < `tol`
+/// (SimpleITK: every squared change ≤ 1e-14). Results are close on balanced
+/// masks and can differ noticeably when the foreground is rare.
+///
 /// Args:
 ///     raters:    list of PyImage, each a binary segmentation mask (0.0=negative, 1.0=positive).
 ///                All images must have the same shape.
