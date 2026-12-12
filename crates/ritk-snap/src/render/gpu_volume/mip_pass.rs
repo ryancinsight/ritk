@@ -10,7 +10,7 @@
 //!    bytes are ready to read.
 //!
 //! 2. [`crate::render::read_mapped_rgba`] — reads the already-mapped `staging_buf` and
-//!    returns a [`egui::ColorImage`].  Must only be called after the receiver from
+//!    returns an [`RgbaImage`](crate::render::RgbaImage).  Must only be called after the receiver from
 //!    `submit_mip_async` fires `Ok(Ok(()))`.
 //!
 //! # Non-blocking contract

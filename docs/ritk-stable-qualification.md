@@ -4,6 +4,7 @@ The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.
 
 ### Historical evidence and follow-ups
 
+- [x] [patch] RITK I/O 0.10.0. Decode two slices at the exact limit and reject the same study at one across six [DICOM scan routes](../gap_audit.md#dicom-candidate-count-patch).
 - [x] [patch] Resolve URL 2.5.9 and the [Metis provider update](https://github.com/ryancinsight/metis/pull/589) in the viewer lock. The all-feature audit clears RUSTSEC-2026-0592 and RUSTSEC-2023-0071.
 - [x] [patch] Triage all 13 unmaintained package versions and the yanked executor. Remove four maintenance findings, update the executor, and record the [owner and migration for every remaining dependency](../gap_audit.md#viewer-dependency-audit-patch).
 - [ ] [patch] Reconcile and retire the outstanding unmaintained dependency versions across the independent DICOM test peer, native accessibility and font stack, Metal backend and EXR codec. Replay the unwaived all-feature audit after each migration.
@@ -114,7 +115,9 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 
 - [ ] **0.8.0 — Confirm advanced scope.** Map accepted tools to native, CLI, Python or Rust entry points, dependencies, fixture IDs, reference outputs and explicit exclusions.
 - [ ] **0.8.1 — Qualify filtering and morphology.** Check spacing, boundaries and dtype against analytic/SimpleITK references, then verify native preview/reset and saved settings. [Filter work](../backlog/RITK-SNAP-NATIVE-FILTERS-001.md)
+- [x] [patch] Segmentation 0.6.1. Check the [binary STAPLE contract](../gap_audit.md#binary-staple-patch) in Rust and the installed Python wheel.
 - [x] [patch] Segmentation 0.6.1. Check both marker flood entry points with both connectivities, both line policies and all pairs of signed zeros and their positive neighbour ([#1478](https://github.com/ryancinsight/ritk/issues/1478)).
+- [x] [patch] Segmentation 0.6.1. Verify SLIC whole-boundary merge choices and convergence up to a minimum size exceeding the voxel count ([#1194](https://github.com/ryancinsight/ritk/issues/1194)).
 - [ ] [major] Decide the SimpleITK 2.5.8 compatibility target and qualify saved masks, label references and unrepresentable output IDs before adopting #1474 or #1475.
 - [x] [patch] Exercise the segmentation importer against matching, mirrored, displaced and sparse grids, including five external SEG files (#1236).
 - [ ] **0.8.2 — Qualify segmentation and RT.** Check label identity/geometry, supported SEG and RT structures, and RT Dose scaling, units and frame offsets. Document unsupported paths. [Segmentation](../backlog/RITK-SNAP-NATIVE-SEGMENTATION-001.md) · [RT](../backlog/RITK-SNAP-NATIVE-RT-001.md)

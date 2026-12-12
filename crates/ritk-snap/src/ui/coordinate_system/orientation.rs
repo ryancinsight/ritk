@@ -69,7 +69,7 @@ pub(crate) fn lps_label(v: [f64; 3], positive: bool) -> &'static str {
 
 /// Edge slot for a mapped source-edge point: 0 left, 1 right, 2 top, 3 bottom.
 ///
-/// Shared by the eframe and native shells so a transformed orientation label
+/// Shared by the browser and native shells so a transformed orientation label
 /// lands on the same edge in both. Callers transform exact edge midpoints
 /// using quarter turns and reflections. A half-pixel coordinate is interior
 /// even when the image has only one pixel along that dimension.

@@ -6,10 +6,11 @@ mod lossless_transfer;
 
 mod multiframe;
 mod owned_admission;
-#[cfg(feature = "eframe-shell")]
+#[cfg(test)]
 mod presentation;
-#[cfg(feature = "eframe-shell")]
+#[cfg(test)]
 mod rgb_precision;
+
 mod scalar_precision;
 mod selection;
 mod volumes;

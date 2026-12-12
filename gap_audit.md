@@ -1,5 +1,11 @@
 # RITK Gap Audit
 
+## DICOM candidate count [patch]
+
+During [study import](https://github.com/ryancinsight/ritk/issues/1432) review, explicit paths, directory, selected file, DICOMDIR, named Part 10 bytes and C-STORE all admitted two candidates at a limit of one. Count inputs before filtering by series. A reachable, active DICOMDIR IMAGE requires a separate identity check even when its path repeats. Count those records before opening any member.
+
+The first eight `candidate_ceiling` tests failed on the baseline. The six routes now decode the same ordered planes at two and reject at one. An over-limit count takes precedence over a missing indexed member or malformed selected file. Marking the missing reference inactive recovers the other two planes. Review exposed an additional failure when a malformed selection lay outside the admitted set. Explicit and indexed paths now reject nonmembers before parsing. Two more checks cover interleaved series and repeated references to a single plane. Keep the separate AsterSlice import and source preservation checks open.
+
 ## Native DICOM frame destinations [minor]
 
 In [#1444](https://github.com/ryancinsight/ritk/pull/1444), a 512 × 512 plane of four-byte samples requires 1,048,576 bytes before allocator overhead. Moving the native decode into the final plane removes that temporary allocation. Signed five-bit test fields at bit positions 2 through 6 verify extraction, rescale and stored padding across all four supported byte widths.
@@ -180,6 +186,10 @@ The [#1305](https://github.com/ryancinsight/ritk/issues/1305) file replay on `64
 
 At `7a2343c7e`, two series in different frames stayed at independent slice indices after the reader selected anatomical anchors. The shared workstation now preserves the selected positions and propagates signed physical travel in either direction. The paired-study browser test anchors 6 mm to 104 mm, then verifies both series after scrolling each one. On the same baseline an intersecting image sample was gray. The framebuffer test checks the yellow line at the computed patient position, its movement after scrolling, visibility after toggling, the reciprocal line after switching panes and its location after a quarter turn. At `247bc001b`, both native Windows input tests and all eight hosted browser scenarios passed. The native Safari file chooser opened the separate anchor and intersection fixtures. Safari verified bidirectional slice positions and sampled the displayed line after scrolling, toggling, switching source and rotating. [Windows tests](https://github.com/ryancinsight/ritk/actions/runs/45123805890/job/137523992803) · [browser matrix](https://github.com/ryancinsight/ritk/actions/runs/45123808988). The [comparison checklist](docs/manual/comparison-checklist.md) records linked display and cursor qualification.
 
+## Binary STAPLE [patch]
+
+The [binary STAPLE spec](https://github.com/ryancinsight/ritk/issues/1479) gave 1e-10 while the estimator clamps to 1e-6. The installed Python docstring omitted those bounds on the baseline. Three identical, balanced raters drive both estimates to the upper bound. Its distance from one in binary32 units below one is 2²⁴ / 10⁶, which rounds to 17. Check every rater and both output lengths. The four-noisy-rater fixture measures agreement on one sphere only.
+
 ## Watershed level order [patch]
 
 The public marker flood on `8bc871725` placed the boundary at index 6 for
@@ -208,6 +218,10 @@ half away from zero before translating the integer minimum to zero.
 Keep also assigns 2^24 + 1 after a collision at 2^24. The float image
 rounds both labels to 2^24. A checked failure or different representation
 requires an explicit API decision.
+
+## SLIC convergence [patch]
+
+At `fc5f2c7c0` the first boundary hid the closest neighbour. In the [earlier connectivity patch](https://github.com/ryancinsight/ritk/pull/1489/commits/b7a916f99b730f700e04b9f49bd959b83be83a23) ten passes still left two 1,024-voxel regions below a 1,025-voxel minimum. Each pass now at least doubles the smallest unresolved region. A single region retains its membership and takes consecutive label zero, including when its input label is seven. The [public regressions](crates/ritk-segmentation/tests/slic_connectivity.rs) cover both sides of this boundary and repeat application. One candidate per component replaces sorting directed boundary pairs. A locked nextest run of ritk-segmentation on macOS arm64 passed all 499 tests without skips. The merge choices agree with that earlier patch on 10,000 deterministic fixtures of at most 240 voxels.
 
 ## Segmentation patient grids [patch]
 

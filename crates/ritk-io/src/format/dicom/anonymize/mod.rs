@@ -17,7 +17,9 @@
 //! - Remove inherited de-identification assertions without adding new ones.
 //!   Scoped exports do not attest to identity removal or Annex E conformance.
 //! - Group 0002 elements are removed from data sets at every sequence depth.
-//! - `clean_pixel_data = CleaningPolicy::Skip` (default) never touches pixel data.
+//! - `clean_pixel_data = CleaningPolicy::Skip` (default) keeps every stored
+//!   pixel value; only bits outside Bits Stored / High Bit are rewritten.
+//! - Every element of overlay groups 6000–601E (even) is removed.
 //! - Same `(original_uid, salt)` always produces the same replacement UID.
 //! - Every count in [`AnonymizeResult`] is taken from the mutation that produced
 //!   it, never from a prior survey of candidates, so the report can only
@@ -46,6 +48,8 @@ mod tests_anonymize_stats;
 mod tests_export_method;
 #[cfg(test)]
 mod tests_file_meta;
+#[cfg(test)]
+mod tests_overlay;
 #[cfg(test)]
 #[path = "tests_recursion.rs"]
 mod tests_recursion;
@@ -107,7 +111,8 @@ pub struct AnonymizeOptions {
     /// Float and Double Float Pixel Data are unsupported and also fail
     /// before writing. An object without these pixel elements needs no
     /// clearing. This is not burned-in detection.
-    /// Defaults to `CleaningPolicy::Skip`.
+    /// Defaults to `CleaningPolicy::Skip`, which keeps stored values but
+    /// still clears bits outside Bits Stored and High Bit.
     pub clean_pixel_data: CleaningPolicy,
     /// When `CleaningPolicy::Clean`, remove all private DICOM elements (those
     /// with an odd group number, excluding the file meta-header group 0x0002).
@@ -253,6 +258,7 @@ fn anonymize_dataset(
     for (tag, action) in tag_actions {
         apply_action(dataset, *tag, *action, options, result, uid_map);
     }
+    action::remove_overlay_groups(dataset, result);
     file_meta::remove_misplaced(dataset);
 
     // Remove private tags at this level before descending, mirroring the
@@ -334,6 +340,11 @@ fn anonymize_dataset(
 /// `AnonymizeResult` with per-operation statistics and the UID
 /// cross-reference map.
 ///
+/// Every export rewrites the bits of native top-level Pixel Data outside
+/// Bits Stored and High Bit, where retired objects can keep an overlay, and
+/// refuses encapsulated Pixel Data that an overlay group says holds overlay
+/// bits ([`PixelCleaningError::EncapsulatedOverlayBits`]).
+///
 /// When `options.clean_pixel_data` is `CleaningPolicy::Clean`, the
 /// top-level Pixel Data `(7FE0,0010)` is overwritten with an equal-length
 /// zero buffer if present and readable as nonempty native bytes. Objects
@@ -357,6 +368,10 @@ pub fn anonymize_object(
     let mut tag_actions = options.profile.tag_actions();
     tag_actions.extend(REMOVE_DEIDENTIFICATION_ASSERTIONS);
     let mut uid_map: HashMap<String, String> = HashMap::with_capacity(tag_actions.len());
+
+    // Before the walk removes the overlay groups that say where embedded
+    // overlay bits are: native samples lose them, encapsulated ones refuse.
+    pixel::mask_unused_pixel_bits(&mut obj)?;
 
     // DicomTag actions and private-tag removal are applied to the top-level data set
     // and to every data set nested inside a sequence. Private tags are removed

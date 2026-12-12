@@ -11,8 +11,9 @@
 //! and time fields and removing descriptive text attributes.
 //!
 //! Enhanced extends Aggressive with additional removal of procedure-step
-//! attributes and content annotations. Private attributes are removed by
-//! every profile, Basic included (Table E.1-1 action X).
+//! attributes and content annotations. Private attributes and the whole of
+//! every overlay group 6000–601E are removed by every profile, Basic
+//! included (Table E.1-1 action X; PS3.3 C.9.2).
 
 use ritk_dicom::dataset::DicomTag;
 
@@ -102,7 +103,7 @@ impl AnonymizationProfile {
 // (remove), Z (empty or replace) and D (replace with a non-empty value).
 
 fn basic_actions() -> Vec<(DicomTag, TagAction)> {
-    let mut actions = vec![
+    vec![
         // ── D (Delete / Remove) — patient demographics ──────────────────
         (DicomTag::new(0x0010, 0x0010), TagAction::Dummy), // PatientName → configurable dummy
         (DicomTag::new(0x0010, 0x0020), TagAction::Dummy), // PatientID → configurable dummy
@@ -231,16 +232,9 @@ fn basic_actions() -> Vec<(DicomTag, TagAction)> {
         // ── Z/D — clinical trial identification ─────────────────────────
         (DicomTag::new(0x0012, 0x0031), TagAction::Empty), // ClinicalTrialSiteName (Z)
         (DicomTag::new(0x0012, 0x0040), TagAction::Dummy), // ClinicalTrialSubjectID (D)
-    ];
-    // ── X (Remove) — stored overlays, every group 6000–601E (even) ──────
-    // Overlay planes can carry burned-in-style annotations and free text;
-    // Table E.1-1 gives the overlay attributes action X.
-    for group in (0x6000..=0x601E).step_by(2) {
-        for element in [0x3000, 0x4000, 0x0022, 0x1500] {
-            actions.push((DicomTag::new(group, element), TagAction::Remove));
-        }
-    }
-    actions
+    ]
+    // Overlay groups 6000–601E are not listed here: every profile removes
+    // each of those groups whole (`action::remove_overlay_groups`).
 }
 
 /// UID replacement actions added by `BasicReplaceUids`.

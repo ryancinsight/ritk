@@ -6,6 +6,7 @@ use ritk_dicom::dataset::{Dataset, DicomTag, PrimitiveValue, SmallVec, VR};
 
 use super::uid::generate_uid_from_hash;
 use super::{AnonymizeOptions, AnonymizeResult, TagAction};
+use crate::format::overlay::is_overlay_group;
 
 const PATIENT_NAME: DicomTag = DicomTag::new(0x0010, 0x0010);
 const PATIENT_ID: DicomTag = DicomTag::new(0x0010, 0x0020);
@@ -64,6 +65,28 @@ pub(super) fn apply_action(
                 dataset.put_value(tag, VR::UI, PrimitiveValue::Strs(mapped));
                 result.uids_remapped += 1;
             }
+        }
+    }
+}
+
+/// Remove every element of the Overlay Plane Module's repeating groups.
+///
+/// PS3.15 Annex E Table E.1-1 gives Overlay Data (60xx,3000) and Overlay
+/// Comments (60xx,4000) action X. Removing only those would leave the rest of
+/// the module, whose Overlay Rows, Columns, Type, Origin, Bits Allocated, Bit
+/// Position and Data are Type 1 (PS3.3 C.9.2): the output would declare a
+/// plane without data, and descriptions, labels and ROI statistics can hold
+/// free text. So the whole of each even group 6000–601E goes, as a group
+/// wildcard like the private-group rule.
+pub(super) fn remove_overlay_groups(dataset: &mut Dataset, result: &mut AnonymizeResult) {
+    let overlay_tags: Vec<DicomTag> = dataset
+        .iter()
+        .map(|element| element.tag())
+        .filter(|tag| is_overlay_group(tag.group))
+        .collect();
+    for tag in overlay_tags {
+        if dataset.remove_element(tag).is_some() {
+            result.tags_deleted += 1;
         }
     }
 }
