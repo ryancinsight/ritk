@@ -1,0 +1,25 @@
+# 0071 — Migrate the DICOM frame and transfer syntax contracts
+
+Status: Proposed
+
+The [AsterSlice session work](https://github.com/ryancinsight/ritk/pull/1444) needs a release decision for ritk-dicom. This proposal covers changes already on main since the published 0.6.0. Adoption and publication are separate decisions.
+
+## Problem
+
+Consumers can construct `DecodeFrameRequest` and `DecodedFrame` with struct literals and match `TransferSyntaxKind` exhaustively. The registry version lacks the padding fields and five transfer syntax variants already present in the repository. A source-compatible update cannot require those members. Adding a deprecation warning to existing fields cannot supply a missing field or match arm.
+
+## Proposed decision
+
+Treat 0.7.0 as a breaking pre-1.0 release. Keep one frame contract for owned and destination-based decoding. Padding is a predicate of the stored integer before the modality transform. A mask has one logical bit per sample even when an all-valid mask has no allocated words. Classifying rescaled values loses information when distinct stored integers round to the same value.
+
+Callers must supply the source padding range when declared, propagate the mask through sampling, and explicitly handle every newly recognized transfer syntax or reject it. Unknown syntax handling must remain explicit. See the [migration guide](../../CHANGELOG.md#ritk-dicom-070-proposed).
+
+Keeping the 0.6.0 literal shape and discarding classifications would include padding in statistics. Maintaining duplicate frame and syntax types would separate validation from the decoder that uses it. Neither alternative preserves a single checked representation.
+
+## Verification and release order
+
+1. Compare the candidate against 0.6.0 with `cargo semver-checks check-release -p ritk-dicom --baseline-version 0.6.0 --release-type minor`. Confirm the two incompatible change classes in the migration guide. Repeat against the main source before the destination API to isolate any further changes.
+2. Verify signed and unsigned stored fields, inclusive ranges, calibrated values, transferred masks and unsupported syntax rejection. Compare owned and caller-provided outputs with the same inputs.
+3. Obtain owner approval of this migration. Coordinate the codec provider, DICOM, I/O and downstream bindings in dependency order. Verify each published version with a fresh registry-only consumer before releasing dependents.
+
+Neither this proposal nor a passing local build changes the automatic publication cohort.

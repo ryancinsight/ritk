@@ -79,3 +79,4 @@
 | [0068](0068-number-dicom-directory-exports.md) | Number DICOM directory exports | Accepted |
 | [0069](0069-preserve-dicom-export-structure.md) | Preserve DICOM export structure | Accepted |
 | [0070](0070-checked-voxel-spacing.md) | Keep voxel spacing finite and positive after construction | Accepted |
+| [0071](0071-dicom-frame-migration.md) | Migrate DICOM frame and transfer syntax contracts | Proposed |
