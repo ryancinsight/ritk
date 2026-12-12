@@ -1,8 +1,10 @@
 //! Study-level de-identification over a folder tree.
 
+mod diagnostics;
+
 use super::verify::{VerifyIssue, VerifyOptions};
 use super::{
-    anonymize_dicom_directory, anonymize_dicom_directory_verified, anonymize_dicom_selection,
+    anonymize_dicom_directory_verified, anonymize_dicom_selection,
     anonymize_dicom_study, AnonymizationProfile, AnonymizeOptions, StudyAnonymizeError,
 };
 use crate::format::dicom::export_tree::ExportTreeError;
@@ -438,91 +440,6 @@ fn a_truncated_instance_ends_the_study_and_selection_exports_and_is_named() -> T
             assert_eq!(listing(output.path())?, Vec::<String>::new());
         }
     }
-    Ok(())
-}
-
-#[test]
-fn flat_export_reports_an_ordinal_and_safe_reason_in_stats_and_warn_events() -> TestResult {
-    let source = tempfile::tempdir()?;
-    let output = tempfile::tempdir()?;
-    let captured = tempfile::NamedTempFile::new()?;
-    let subscriber = tracing_subscriber::fmt()
-        .without_time()
-        .with_ansi(false)
-        .with_writer(std::sync::Mutex::new(captured.reopen()?))
-        .finish();
-    let good = source.path().join("01-valid.dcm");
-    write(
-        &instance("1.2.3.10", "1.2.3.10.1", CT_IMAGE_STORAGE)?,
-        &good,
-    )?;
-    let truncated = source.path().join("Smith_John_MRN12345.dcm");
-    truncated_instance(&truncated, 0)?;
-    std::fs::write(source.path().join("00-skipped.txt"), "not DICOM")?;
-
-    let stats = tracing::subscriber::with_default(subscriber, || {
-        anonymize_dicom_directory(source.path(), output.path(), &options())
-    })?;
-    assert_eq!(
-        (stats.file_count, stats.success_count, stats.error_count),
-        (2, 1, 1)
-    );
-    assert_eq!(
-        stats.errors,
-        [(2, "DICOM file could not be read".to_owned())]
-    );
-    let events = std::fs::read_to_string(captured.path())?;
-    assert!(
-        events.contains("WARN") && events.contains("input_ordinal=2"),
-        "{events}"
-    );
-    assert!(events.contains("DICOM file could not be read"));
-    for diagnostic in [&events, &format!("{stats:?}")] {
-        for identifying in [
-            "Smith",
-            "John",
-            "MRN12345",
-            source.path().to_str().expect("temp path"),
-        ] {
-            assert!(!diagnostic.contains(identifying), "{diagnostic}");
-        }
-    }
-    assert_eq!(listing(output.path())?, ["000001.dcm"]);
-
-    let mut paths = Vec::new();
-    let mapped = super::anonymize_dicom_directory_with_source_paths(
-        source.path(),
-        output.path(),
-        &options(),
-        |ordinal, path| paths.push((ordinal, path.to_owned())),
-    )?;
-    assert_eq!(paths, [(2, truncated)]);
-    assert_eq!(stats.errors, mapped.errors);
-    Ok(())
-}
-
-#[test]
-fn verified_directory_reports_output_ordinal_and_leaking_tag() -> TestResult {
-    let source = tempfile::tempdir()?;
-    let destination = tempfile::tempdir()?;
-    let output = destination.path().join("Smith_John_MRN12345");
-    write(
-        &instance("1.2.3.10", "1.2.3.10.1", CT_IMAGE_STORAGE)?,
-        &source.path().join("a.dcm"),
-    )?;
-    let mut leaking = instance("1.2.3.10", "1.2.3.10.2", CT_IMAGE_STORAGE)?;
-    leaking.put(text(CONTRAST_AGENT, VR::LO, "given to MRN12345"));
-    write(&leaking, &source.path().join("z_Smith_John_MRN12345.dcm"))?;
-    let verify = VerifyOptions {
-        prohibited_values: vec!["MRN12345".to_owned()],
-        ..VerifyOptions::default()
-    };
-    let error = anonymize_dicom_directory_verified(source.path(), output, &options(), &verify)
-        .expect_err("a prohibited value survived in ContrastBolusAgent");
-    assert_eq!(
-        format!("{error:#}"),
-        "directory export verification failed for output file 2: PatientLeak at (0018,0010)"
-    );
     Ok(())
 }
 
