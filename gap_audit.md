@@ -1,5 +1,9 @@
 # RITK Gap Audit
 
+## ritk-nifti 0.6.1 [patch]
+
+Decode unsigned 16-bit intensities with calibration and labels without scaling (#1536). Keep these versions outside the automatic publication cohort pending registry qualification.
+
 ## Physical distance transform [patch]
 
 On `9a7a74775`, four of six [public regressions](crates/ritk-filter/tests/distance_envelope.rs) fail. The three sites in [#1535](https://github.com/ryancinsight/ritk/issues/1535) give squared distances 15.21, 25.29 and 26.01 mm² at the origin. Two equal start indices leave the second site active, moving the voxel outside a 5 mm expansion. Compare competing costs at the nearest sample and keep strictly increasing winning indices. The result is 3.9 mm.

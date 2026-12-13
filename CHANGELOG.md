@@ -8,6 +8,10 @@
 
 # CHANGELOG
 
+## ritk-nifti 0.6.1 [patch] (unreleased)
+
+Decode unsigned 16-bit intensities with calibration and labels without scaling (#1536).
+
 ## ritk-filter 0.7.1 (unreleased)
 
 ### Fixed
