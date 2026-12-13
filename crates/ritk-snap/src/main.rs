@@ -57,6 +57,12 @@ impl CliNativeLayout {
 #[derive(Debug, Parser)]
 #[command(name = "asterslice", bin_name = "asterslice", author, version, about)]
 struct Args {
+    /// Set a review point, display window and optional NIfTI labels from JSON.
+    #[arg(long, requires="initial_path", conflicts_with_all=["study_plan","native_presentation_mode","comparison_series_uid","validate_browser_trace","capture_application"])]
+    review: Option<PathBuf>,
+    /// Execute an explicit local study plan using the AsterSlice viewer pipeline.
+    #[arg(long, requires="initial_path", conflicts_with_all=["initial_series_uid","capture","comparison_series_uid","validate_browser_trace","native_presentation_mode"])]
+    study_plan: Option<PathBuf>,
     /// Optional DICOM folder or medical image file loaded at startup.
     #[arg(value_name = "PATH")]
     initial_path: Option<PathBuf>,
@@ -80,7 +86,7 @@ struct Args {
     /// Include the bounded RITK application overlay in a Métis capture.
     #[arg(long, requires = "capture")]
     capture_application: bool,
-    /// Use the Métis native host (default on Windows). Without PATH, open an
+    /// Use the Métis native host (default on Windows and macOS). Without PATH, open an
     /// empty viewer. Choose File > Open Study or press Ctrl+O to add images.
     #[arg(long)]
     metis_native: bool,
@@ -128,6 +134,24 @@ struct Args {
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
+    if let Some(settings) = args.review {
+        return ritk_snap::presentation::run_review(
+            args.initial_path
+                .as_deref()
+                .ok_or_else(|| anyhow::anyhow!("image required"))?,
+            args.initial_series_uid.as_deref(),
+            &settings,
+            args.capture.as_deref(),
+        );
+    }
+    if let Some(plan) = args.study_plan {
+        return ritk_snap::presentation::run_study_plan(
+            args.initial_path
+                .as_deref()
+                .ok_or_else(|| anyhow::anyhow!("study directory required"))?,
+            &plan,
+        );
+    }
     if let Some(path) = args.validate_browser_trace {
         let input_mode = if args.require_keyboard {
             browser_trace::TraceInputMode::PointerWheelKeyboard(
@@ -146,7 +170,7 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
-    let metis_native = args.metis_native || cfg!(windows);
+    let metis_native = args.metis_native || cfg!(any(windows, target_os = "macos"));
     if args.capture_application && !metis_native {
         anyhow::bail!("--capture-application requires the Métis native shell");
     }

@@ -93,5 +93,15 @@ pub use desktop::{run_native_comparison_viewer, run_native_responsive_viewer, ru
 
 #[cfg(target_arch = "wasm32")]
 mod browser;
+#[cfg(not(target_arch = "wasm32"))]
+mod plan;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
+#[cfg(not(target_arch = "wasm32"))]
+pub use plan::run_study_plan;
+#[cfg(not(target_arch = "wasm32"))]
+mod review;
+#[cfg(not(target_arch = "wasm32"))]
+pub use review::run_review;
+#[cfg(target_os = "macos")]
+mod macos;
