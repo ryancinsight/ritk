@@ -78,7 +78,7 @@ fn test_known_sequence() {
 #[test]
 fn test_slice_input_preserves_input_order() {
     // Host-slice input: verify the input is not reordered by
-    // `compute_from_values` (which allocates-and-sorts internally; the
+    // `compute_from_values` (which copies and partially selects internally; the
     // user's slice must remain untouched).
     let data = vec![4.0, 1.0, 3.0, 2.0];
 

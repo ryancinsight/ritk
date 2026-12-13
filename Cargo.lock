@@ -5228,6 +5228,7 @@ dependencies = [
  "ritk-tractography",
  "tempfile",
  "thiserror 2.0.21",
+ "tyche-core",
 ]
 
 [[package]]
@@ -6771,9 +6772,9 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
 name = "tyche-core"
-version = "0.6.1"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fca802874b45e9eafe9992b410b22bbf5a5761b53ad64cef183bacb3f2eb2d39"
+checksum = "fdca4e27e8c720946ef5108db97e6da763f3bd0a6f270e697c329425b5d024ec"
 dependencies = [
  "eunomia",
 ]
