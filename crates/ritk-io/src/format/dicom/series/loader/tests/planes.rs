@@ -173,7 +173,7 @@ fn mapped_cycle_matches_batch_clahe_and_honors_stop_and_failure() {
                 anyhow::bail!("mapper failed")
             });
         assert_eq!(
-            failure.err().expect("failure").root_cause().to_string(),
+            failure.expect_err("failure").root_cause().to_string(),
             "mapper failed"
         );
         assert!(token.is_cancelled());
