@@ -3,7 +3,9 @@
 use anyhow::{bail, Context, Result};
 use eunomia::convert::IntegerTarget;
 
-use super::{PixelLayout, PixelSignedness};
+use std::ops::RangeInclusive;
+
+use super::{PixelLayout, PixelSignedness, StoredPaddingMask};
 
 /// Encode one value from the modality domain back to its stored sample.
 ///
@@ -52,11 +54,17 @@ where
         .collect()
 }
 
+/// Convert decoded codec words to calibrated samples and classify padding.
+///
+/// Padding is tested on the signed or unsigned stored integer before the
+/// modality transform, through the same [`StoredPaddingMask::mark_stored`]
+/// test as native pixel data. For lossy codecs it is the decoded integer.
 pub(crate) fn decode_compressed_samples<I>(
     samples: I,
     sample_precision: u8,
     layout: PixelLayout,
-) -> Result<Vec<f32>>
+    padding: Option<&RangeInclusive<i64>>,
+) -> Result<(Vec<f32>, StoredPaddingMask)>
 where
     I: ExactSizeIterator<Item = u16>,
 {
@@ -88,8 +96,10 @@ where
     };
     let sign_bit = 1_u16 << (sample_precision - 1);
     let modulus = 1_i32 << sample_precision;
-    samples
-        .map(|raw| {
+    let mut mask = StoredPaddingMask::new(expected_samples);
+    let pixels = samples
+        .enumerate()
+        .map(|(index, raw)| {
             if raw > maximum {
                 bail!(
                     "compressed sample {} exceeds {}-bit maximum {}",
@@ -98,17 +108,19 @@ where
                     maximum
                 );
             }
-            let value = match layout.pixel_representation {
+            let (stored, value) = match layout.pixel_representation {
                 PixelSignedness::Signed if raw & sign_bit != 0 => {
-                    let signed = i32::from(raw) - modulus;
-                    f32::from(
-                        i16::try_from(signed)
-                            .context("signed sample must fit the 16-bit precision domain")?,
-                    )
+                    let signed = i16::try_from(i32::from(raw) - modulus)
+                        .context("signed sample must fit the 16-bit precision domain")?;
+                    (i64::from(signed), f32::from(signed))
                 }
-                PixelSignedness::Signed | PixelSignedness::Unsigned => f32::from(raw),
+                PixelSignedness::Signed | PixelSignedness::Unsigned => {
+                    (i64::from(raw), f32::from(raw))
+                }
             };
+            mask.mark_stored(index, stored, padding)?;
             Ok(value * layout.rescale_slope + layout.rescale_intercept)
         })
-        .collect()
+        .collect::<Result<Vec<f32>>>()?;
+    Ok((pixels, mask))
 }

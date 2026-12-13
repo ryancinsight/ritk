@@ -9,7 +9,10 @@ use anyhow::{bail, Context, Result};
 use consus_core::{read_integer, ByteOrder, EndianScalar};
 
 use crate::packbits_decode;
-use crate::{decode_native_pixel_bytes_checked, PixelLayout};
+use std::ops::RangeInclusive;
+
+use crate::pixel_layout::{decode_native_pixel_bytes_with_padding, StoredPaddingMask};
+use crate::PixelLayout;
 
 mod encode;
 
@@ -23,6 +26,22 @@ const HEADER_BYTES: usize = 64;
 const MAX_SEGMENTS: usize = 15;
 
 pub fn decode_rle_lossless_fragment(fragment: &[u8], layout: PixelLayout) -> Result<Vec<f32>> {
+    Ok(decode_rle_lossless_fragment_with_padding(fragment, layout, None)?.0)
+}
+
+/// Decode an RLE Lossless frame and mark samples whose stored integer lies in `padding`.
+///
+/// The reassembled native words are classified by the native pixel decoder,
+/// before the modality transform.
+///
+/// # Errors
+/// Returns the errors of [`decode_rle_lossless_fragment`], or an allocation
+/// error while marking the first padding sample.
+pub fn decode_rle_lossless_fragment_with_padding(
+    fragment: &[u8],
+    layout: PixelLayout,
+    padding: Option<RangeInclusive<i64>>,
+) -> Result<(Vec<f32>, StoredPaddingMask)> {
     let pixels_per_frame = layout.pixels_per_frame()?;
     // Annex G.2 expands each binary composite pixel to a full byte before
     // forming the RLE byte plane. Native RLE output is therefore unpacked.
@@ -102,7 +121,7 @@ pub fn decode_rle_lossless_fragment(fragment: &[u8], layout: PixelLayout) -> Res
             plane.iter().all(|&v| v <= 1),
             "nonzero padding bits in binary RLE sample"
         );
-        return decode_native_pixel_bytes_checked(plane, layout);
+        return decode_native_pixel_bytes_with_padding(plane, layout, None, padding);
     }
 
     // Precompute the segment access order: for each output byte position (sample, le_byte),
@@ -121,7 +140,7 @@ pub fn decode_rle_lossless_fragment(fragment: &[u8], layout: PixelLayout) -> Res
         (0..pixels_per_frame).flat_map(|pi| segment_order.iter().map(move |&si| segs[si][pi])),
     );
 
-    decode_native_pixel_bytes_checked(&raw, layout)
+    decode_native_pixel_bytes_with_padding(&raw, layout, None, padding)
 }
 
 fn read_le<T: EndianScalar>(bytes: &[u8], offset: usize, field: &str) -> Result<T> {
