@@ -269,7 +269,7 @@ pub struct DicomReadMetadata {
     pub bits_stored: Option<u16>,
     pub high_bit: Option<u16>,
     pub photometric_interpretation: Option<ArrayString<16>>,
-    /// Output-plane mapping into `slices` when classic instances were resampled.
+    /// Output-plane mapping into classic instances or spatially ordered Enhanced CT frames.
     /// In an unresampled classic series the output order is the acquired order.
     pub slice_sources: Option<Vec<crate::SliceSource>>,
     pub slices: Vec<DicomSliceMetadata>,

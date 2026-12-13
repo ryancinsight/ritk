@@ -12,7 +12,7 @@ use super::super::types::{DicomSeriesInfo, DicomSliceMetadata, SeriesFirstSeen, 
 use super::build_series_object;
 use super::geometry::{
     assemble_direction, assemble_origin, check_pixel_spacing_consistency, compute_slice_normal,
-    compute_spacing_z, has_common_orientation, sort_slices_spatially, synthesize_gantry_tilt,
+    compute_spacing_z, has_common_orientation, sort_slices_spatially,
 };
 
 /// Shared post-processing logic for both directory and instance scans.
@@ -23,7 +23,6 @@ use super::geometry::{
 /// - Input is one validated series with consistent image dimensions
 /// - Slice normal computation
 /// - Slice sorting
-/// - GantryDetectorTilt synthesis
 /// - Cross-slice IOP consistency guard
 /// - Cross-slice PixelSpacing consistency guard
 /// - Z-spacing computation
@@ -48,7 +47,15 @@ pub(super) fn finalize_scanned_series(
 
     let maybe_normal = compute_slice_normal(&slices);
     sort_slices_spatially(&mut slices, maybe_normal, sort_tiebreaker);
-    synthesize_gantry_tilt(&mut slices);
+    // PS3.3 C.8.2.1 defines GantryDetectorTilt as nominal equipment
+    // information. A reconstruction can already be tilt-corrected. Keep
+    // source orientations (including missing values) intact.
+    if slices
+        .iter()
+        .any(|s| s.gantry_tilt_degrees().is_some_and(|t| t != 0.0))
+    {
+        tracing::warn!("DICOM gantry tilt reported; using image plane geometry");
+    }
 
     check_pixel_spacing_consistency(&slices);
 
