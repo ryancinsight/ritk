@@ -333,7 +333,12 @@ rewrites and unresolved values. Open the repaired folder to view its images.
 Repair keeps existing Original Attributes Sequence history. It copies instances
 with signature or MAC information byte for byte, including any missing framing,
 and counts them separately. It does not validate signatures or IOD conformance.
-Ordinary import and anonymization retain their existing input policies.
+
+Ordinary image import supports recoverable native datasets with valid SOP
+identities without writing a copy. The viewer identifies reconstructed file
+metadata and restored preambles. Encoded dataset bytes remain unchanged.
+Use explicit repair for repairable invalid identities. File anonymization
+still requires Part 10 input.
 
 On any native platform, the same recovery provider is available through
 `cargo run --locked --release -p ritk-io --example repair_dicom_study --

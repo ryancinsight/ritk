@@ -20,6 +20,18 @@
 
 - [minor] `DicomReadMetadata::read_segmentation` checks the SEG frame against every retained source instance before decoding its pixels. Standalone reads still support files without an image reference (#1512).
 
+### Breaking
+
+- [major] Native DICOM import, [#1443](https://github.com/ryancinsight/ritk/pull/1443), per [ADR 0073](docs/adr/0073-dicom-input-framing.md). Ordinary file import accepts unambiguous native datasets with valid SOP identities. Keep using `scan_dicom_part10_bytes` for strict named inputs.
+  Add `source_framing: DicomSourceFraming::Unspecified` to `DicomPreservationSet` literals built without an encoded source. Carry forward the admitted value when transforming an imported instance. Bind the field or use `..` in patterns.
+
+### Fixed
+
+- [patch] Keep the failing DICOM acquisition attribute in catalog and AsterSlice open diagnostics while omitting clinical source paths.
+- [patch] Record in-memory C-STORE file meta as reconstructed. AsterSlice browser exports now require original file meta on every selected instance and clear a previous copy after rejection.
+- [patch] Strict and compatible named DICOM scans preserve the parser error context, declared size and limit when rejecting oversized input before copying it (#1443).
+- [patch] Repair the Windows registration workflow and require all five native DICOM import tests before building AsterSlice (#1443).
+
 ## ritk-dicom 0.7.1 (unreleased)
 
 ### Fixed

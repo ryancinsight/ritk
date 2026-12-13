@@ -1,5 +1,13 @@
 # RITK Gap Audit
 
+## Import source framing [patch]
+
+In [#1443](https://github.com/ryancinsight/ritk/pull/1443) C-STORE synthesized file meta but reported it as original both before and after decoding. The direct Part 10 and C-STORE routes now keep identical pixels and distinct origins through decode.
+
+In Chrome, the packaged viewer offered a ZIP in all four negative cases. Basic and Strict exports of mixed studies, and Strict exports of mixed or native series now produce zero downloads and no reusable copy. Valid originals and restored preambles retain pixel bytes, remap the SOP instance and anonymize the patient ID. These checks do not qualify other browsers or the installed viewer.
+
+Startup and Study Open previously included a source path in the error for a malformed acquisition. Framed and bare fixtures now reject a nonfinite b-value. A direction with one component instead of three reports the malformed attribute without identifying the synthetic folder or file. The live viewer remains unloaded. Explicit unknown-series lookup retains its caller-supplied identifier.
+
 ## Clean registry consumer [patch]
 
 On December 13, 2026 the coordinated cohort reached crates.io: `ritk-spatial` 0.7.0, `ritk-codecs` 0.9.0, `ritk-dicom` 0.7.0, `ritk-io` 0.10.0, `ritk-vtk` 0.6.0 and their dependents. A clean consumer that depends only on those five registry versions resolves one version of each of the 27 RITK crates in its graph, so 0.6 and 0.7 spatial types never mix.
@@ -343,6 +351,14 @@ RGBA digest. Raster and WebGPU produce byte-identical desktop screenshots.
 The transformed embedding check selects voxel (47, 340, 173) and steps to
 (46, 340, 173). All 1,139 macOS viewer and I/O library tests pass. The original
 root failed the single-workstation acceptance test.
+
+## Named DICOM admission
+
+[patch] The pre-copy check in [#1443](https://github.com/ryancinsight/ritk/pull/1443) dropped parser context. Strict and compatible named scans now preserve the SOP instance and 370 bytes at the exact limit. At a 369-byte limit both reject the same input before copying it and report the declared size and ceiling.
+
+[patch] [Run 48940848954](https://github.com/ryancinsight/ritk/actions/runs/48940848954) created no Windows job. A duplicate build and upload step split the import assertion and broke YAML parsing at line 129. The repaired workflow requires five exact Rust test results and retains the original registration, build and artifact steps.
+
+[#1432](https://github.com/ryancinsight/ritk/issues/1432) remains open. The [repair change](https://github.com/ryancinsight/ritk/pull/1440) incorporates the signature and history safeguards from [#1445](https://github.com/ryancinsight/ritk/pull/1445). The ordinary import candidate shares its detector and retains the path-free repair errors. The new per-instance field breaks exhaustive struct construction in the published 0.10.0, so it ships in 0.11.0. [ADR 0073](docs/adr/0073-dicom-input-framing.md) records the proposed migration. Check the installed wheel and Windows import results on the integrated revision.
 
 ## Shared fixture inventory
 
