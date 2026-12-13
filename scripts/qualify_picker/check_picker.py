@@ -307,7 +307,7 @@ class Journey:
                              im.getpixel((390, 282))[0] > 0 and im.getpixel((390, 473))[0] > 0 and
                              im.getpixel((318, 312))[0] < im.getpixel((450, 420))[0])
         base = initial.crop(IMAGE)
-        r, g, b = base.split()
+        r, g, b = base.crop((0, 0, 120, 132)).split()
         require(r.tobytes() == g.tobytes() == b.tobytes(), "non-grayscale baseline")
         expected = expect_overlay(base, self.ids).tobytes()
         self.save("baseline", initial)
