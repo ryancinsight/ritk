@@ -4,8 +4,8 @@
 use anyhow::{bail, Context, Result};
 use ritk_dicom::dataset::{DicomFile, VR};
 use ritk_dicom::{
-    parse_bytes_with_budget, scan_native_dataset_attributes, tags, validate_part10, NativeBackend,
-    ParseBudget, TransferSyntaxKind,
+    parse_bytes_with_budget, scan_native_dataset_attributes, scan_part10_attributes, tags,
+    validate_part10, DatasetAttributes, DicomTag, NativeBackend, ParseBudget, TransferSyntaxKind,
 };
 
 use crate::format::dicom::export_source::has_part10_prefix_bytes;
@@ -34,6 +34,19 @@ fn native_syntax(bytes: &[u8], budget: &ParseBudget) -> Result<TransferSyntaxKin
         }
     }
     Ok(syntax)
+}
+
+/// Borrow selected attributes without allocating or decoding pixel payloads.
+pub(in crate::format::dicom) fn scan_import_attributes<'a, const N: usize>(
+    bytes: &'a [u8],
+    budget: &ParseBudget,
+    wanted: [DicomTag; N],
+) -> Result<DatasetAttributes<'a, N>> {
+    if has_part10_prefix_bytes(bytes) {
+        return scan_part10_attributes(bytes, budget, wanted);
+    }
+    let syntax = native_syntax(bytes, budget)?;
+    scan_native_dataset_attributes(bytes, &syntax, budget, wanted)
 }
 
 /// Admit bytes for viewing. Never retry corrupt framed inputs as bare data.
