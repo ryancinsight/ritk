@@ -1,5 +1,7 @@
 # RITK execution backlog
 
+[patch] ritk-filter 0.7.1 and ritk-nifti 0.6.1 — Keep these versions outside the automatic publication cohort pending registry qualification.
+
 [Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
 
 Target: AsterSlice and RITK 1.0.0. The [sprint plan](docs/ritk-v1-sprint-plan.md) assigns repository and crate versions, dependencies and acceptance criteria. The [stable qualification record](docs/ritk-stable-qualification.md) tracks the release gates. [Executed verification](gap_audit.md#10-candidate-verification) records completed checks.

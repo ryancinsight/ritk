@@ -224,7 +224,6 @@ fn newly_mapped_sample_types_reject_image_and_label_conversion() {
     };
     let datatypes = [
         NiftiDatatype::Int8,
-        NiftiDatatype::Uint16,
         NiftiDatatype::Uint64,
         NiftiDatatype::Int64,
         NiftiDatatype::Float64,
@@ -271,4 +270,48 @@ fn newly_mapped_sample_types_reject_image_and_label_conversion() {
             );
         }
     }
+}
+
+fn workflow_trace() -> tracing::subscriber::DefaultGuard {
+    tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
+            .with_test_writer()
+            .finish(),
+    )
+}
+
+#[test]
+fn workflow_unsigned_short_calibration() -> anyhow::Result<()> {
+    let _trace = workflow_trace();
+    let arrange = tracing::info_span!("arrange").entered();
+    let header = NiftiHeader::new_volume(
+        HeaderDims {
+            nx: 3,
+            ny: 1,
+            nz: 1,
+        },
+        NiftiDatatype::Uint16,
+        HeaderSpatial {
+            pixdim: [1.; 8],
+            srow_x: [1., 0., 0., 0.],
+            srow_y: [0., 1., 0., 0.],
+            srow_z: [0., 0., 1., 0.],
+        },
+    )?;
+    let mut bytes = header.encode().to_vec();
+    bytes.resize(352, 0);
+    bytes[112..116].copy_from_slice(&0.5f32.to_le_bytes());
+    bytes[116..120].copy_from_slice(&(-2.0f32).to_le_bytes());
+    for lane in [0_u16, 32768, 65535] {
+        bytes.extend_from_slice(&lane.to_le_bytes());
+    }
+    drop(arrange);
+    let act = tracing::info_span!("act").entered();
+    let image = crate::read_nifti_from_bytes(&bytes, &coeus_core::SequentialBackend)?;
+    drop(act);
+    let _assert = tracing::info_span!("assert").entered();
+    assert_eq!(header.read_label_voxel(&65535_u16.to_le_bytes())?, 65535);
+    assert_eq!(image.data_slice()?, &[-2., 16382., 32765.5]);
+    Ok(())
 }

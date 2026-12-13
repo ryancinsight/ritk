@@ -5246,7 +5246,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-filter"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "anyhow",
  "apollo-fft",
@@ -5506,7 +5506,7 @@ version = "0.2.1"
 
 [[package]]
 name = "ritk-nifti"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "anyhow",
  "coeus-core",
@@ -5519,6 +5519,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

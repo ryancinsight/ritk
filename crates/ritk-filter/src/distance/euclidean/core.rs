@@ -83,69 +83,39 @@ pub(super) fn meijster_row(
         return;
     }
 
-    let mut q: usize = 0;
-
-    // Seed the stack with the first finite entry.
-    // INF parabolas (no foreground in upstream pass) are skipped — they never
-    // contribute a finite minimum so they can never become dominant.
-    let mut initialized = false;
-    for u0 in 0..n {
-        if g[u0] < INF {
-            s_stack[0] = u0 as isize;
-            t_stack[0] = 0;
-            q = 0;
-            initialized = true;
-            // Process remaining voxels
-            for u in (u0 + 1)..n {
-                let gu = g[u];
-                if gu >= INF {
-                    continue; // skip all-background parabolas
-                }
-                loop {
-                    if q == 0 {
-                        if f_dt(t_stack[0], s_stack[0], g[s_stack[0] as usize], s)
-                            >= f_dt(t_stack[0], u as isize, gu, s)
-                        {
-                            s_stack[0] = u as isize;
-                            t_stack[0] = 0;
-                        } else {
-                            let w = sep(s_stack[0], u as isize, g[s_stack[0] as usize], gu, s)
-                                .saturating_add(1);
-                            if w < n as isize {
-                                q += 1;
-                                s_stack[q] = u as isize;
-                                t_stack[q] = w;
-                            }
-                        }
-                        break;
-                    }
-                    if f_dt(t_stack[q], s_stack[q], g[s_stack[q] as usize], s)
-                        >= f_dt(t_stack[q], u as isize, gu, s)
-                    {
-                        q -= 1;
-                    } else {
-                        let w = sep(s_stack[q], u as isize, g[s_stack[q] as usize], gu, s)
-                            .saturating_add(1);
-                        if w < n as isize {
-                            q += 1;
-                            s_stack[q] = u as isize;
-                            t_stack[q] = w;
-                        }
-                        break;
-                    }
-                }
+    // Each candidate owns a nonempty integer interval. At a retained
+    // start the incumbent is strictly better, so a rounded intersection
+    // can never admit the challenger at or before that start. The two
+    // parabolas have equal curvature, hence their difference is linear.
+    let mut count = 0;
+    for (u, &gu) in g.iter().enumerate().take(n) {
+        if gu >= INF {
+            continue;
+        }
+        let u = u as isize;
+        let mut start = 0;
+        while count > 0 {
+            let i = s_stack[count - 1];
+            let left = t_stack[count - 1];
+            let gi = g[i as usize];
+            if f_dt(left, i, gi, s) >= f_dt(left, u, gu, s) {
+                count -= 1;
+                continue;
             }
+            start = sep(i, u, gi, gu, s).saturating_add(1).max(left + 1);
             break;
         }
-    }
-    // If no foreground found in this row, all distances remain INF.
-    if !initialized {
-        for v in dt.iter_mut().take(n) {
-            *v = INF;
+        if start < n as isize {
+            s_stack[count] = u;
+            t_stack[count] = start;
+            count += 1;
         }
+    }
+    if count == 0 {
+        dt[..n].fill(INF);
         return;
     }
-
+    let mut q = count - 1;
     // Backward pass: assign distances
     for u in (0..n).rev() {
         dt[u] = f_dt(u as isize, s_stack[q], g[s_stack[q] as usize], s);

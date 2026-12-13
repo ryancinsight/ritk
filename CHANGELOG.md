@@ -8,6 +8,10 @@
 
 # CHANGELOG
 
+## [patch] ritk-filter 0.7.1 and ritk-nifti 0.6.1 (unreleased)
+
+Preserve strictly increasing distance envelope starts (#1535). Decode unsigned 16-bit intensities with calibration and labels without scaling (#1536). The distance regression compares every sample against direct nearest-point distances.
+
 ## ritk-annotation 0.6.1 (unreleased)
 
 ### Fixed

@@ -1,5 +1,9 @@
 # RITK Gap Audit
 
+## [patch] ritk-filter 0.7.1 and ritk-nifti 0.6.1
+
+Preserve strictly increasing distance envelope starts (#1535). Decode unsigned 16-bit intensities with calibration and labels without scaling (#1536). The distance regression compares every sample against direct nearest-point distances. Keep these versions outside the automatic publication cohort pending registry qualification.
+
 ## Clean registry consumer [patch]
 
 On December 13, 2026 the coordinated cohort reached crates.io: `ritk-spatial` 0.7.0, `ritk-codecs` 0.9.0, `ritk-dicom` 0.7.0, `ritk-io` 0.10.0, `ritk-vtk` 0.6.0 and their dependents. A clean consumer that depends only on those five registry versions resolves one version of each of the 27 RITK crates in its graph, so 0.6 and 0.7 spatial types never mix.

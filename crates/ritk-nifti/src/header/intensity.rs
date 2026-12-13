@@ -21,6 +21,8 @@ impl NiftiHeader {
     ) -> Result<Vec<f32>> {
         let values = match self.datatype {
             NiftiDatatype::Uint8 => self.convert_lanes::<u8, 1>(bytes, calibration, f32::from),
+            // Every 16-bit unsigned sample is exactly representable in binary32.
+            NiftiDatatype::Uint16 => self.convert_lanes::<u16, 2>(bytes, calibration, f32::from),
             NiftiDatatype::Int16 => self.convert_lanes::<i16, 2>(bytes, calibration, f32::from),
             NiftiDatatype::Int32 => self.convert_lanes::<i32, 4>(bytes, calibration, |v| v as f32),
             NiftiDatatype::Uint32 => self.convert_lanes::<u32, 4>(bytes, calibration, |v| v as f32),
