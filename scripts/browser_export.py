@@ -1,0 +1,84 @@
+"""Exercise the packaged browser's Part 10 export boundary on synthetic MR studies."""
+
+from io import BytesIO
+from zipfile import ZipFile
+
+from pydicom import dcmread
+from pydicom.filebase import DicomBytesIO
+from pydicom.filewriter import write_dataset
+
+
+def native_dataset(dataset):
+    wire = DicomBytesIO()
+    wire.is_little_endian = True
+    wire.is_implicit_VR = False
+    write_dataset(wire, dataset)
+    return wire.getvalue()
+
+
+def verify_export_framing(case, page, url, root, study):
+    original, second = root / "original", root / "second"
+    original.mkdir()
+    second.mkdir()
+    files = study(original, 1, None)
+    sources = [dcmread(path) for path in files]
+    downloads = []
+    record = downloads.append
+    page.on("download", record)
+
+    def menu(row):
+        page.mouse.click(300, 15)  # Anonymize
+        page.mouse.click(320, 44 + 28 * row)
+
+    def success(profile, series):
+        with page.expect_download() as event:
+            menu((2 if series else 0) + int(profile == "Strict"))
+        case.assertTrue(case.after_paint(page)["exportAvailable"])
+        case.assertEqual(event.value.suggested_filename, f"AsterSlice-{profile}.zip")
+        with ZipFile(event.value.path()) as archive:
+            case.assertEqual(archive.namelist(), [f"{i:06}.dcm" for i in range(1, 4)])
+            for source, name in zip(sources, archive.namelist(), strict=True):
+                copy = dcmread(BytesIO(archive.read(name)))
+                case.assertEqual(copy.preamble, bytes(128))
+                case.assertEqual(copy.PatientID, "ANON001")
+                case.assertNotEqual(copy.SOPInstanceUID, source.SOPInstanceUID)
+                case.assertEqual(copy.PixelData, source.PixelData)
+
+    def rejected(row):
+        before = len(downloads)
+        menu(row)
+        state = case.after_paint(page)
+        case.assertEqual((state["exportAvailable"], len(downloads) - before), (False, 0))
+
+    try:
+        # DICM at offset zero already passes the strict parser. Both forms
+        # retain the source file meta required for a verified export.
+        case.load_study(page, url, files)
+        success("Strict", series=False)
+        for path in files:
+            path.write_bytes(path.read_bytes()[128:])
+        case.load_study(page, url, files)
+        success("Strict", series=False)
+
+        # The active series is exportable on its own. A native member of a
+        # different series blocks the study and invalidates the prior copy.
+        others = [path.rename(second / f"other-{path.name}") for path in study(second, 2, None)]
+        for path in others:
+            path.write_bytes(native_dataset(dcmread(path)))
+        state = case.load_study(page, url, files + others)
+        case.assertEqual((state["series"], state["activeSeries"]), (2, 0))
+        for row, profile in enumerate(("Basic", "Strict")):
+            with case.subTest(mixed_study=profile):
+                success(profile, series=True)
+                rejected(row)
+                menu(4)  # Open exported copy must not resurrect the single-series ZIP.
+                case.assertEqual(case.after_paint(page)["series"], 2)
+
+        # The first spatial slice is still framed. Every member must qualify.
+        files[1].write_bytes(native_dataset(sources[1]))
+        for kind, selected in (("mixed", files), ("native", others)):
+            with case.subTest(series=kind):
+                case.load_study(page, url, selected)
+                rejected(3)  # Active series, Strict
+    finally:
+        page.remove_listener("download", record)
