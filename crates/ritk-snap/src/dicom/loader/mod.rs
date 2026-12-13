@@ -22,7 +22,7 @@
 //! Spacing is `[dz, dy, dx]` mm/voxel; origin and direction follow the
 //! physical coordinate system of the source format.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::LoadedVolume;
 use anyhow::{Context, Result};
@@ -156,10 +156,10 @@ pub fn load_volume_from_bytes(name_hint: &str, bytes: &[u8]) -> Result<LoadedVol
     }
 
     if name.ends_with(".nii") || name.ends_with(".nii.gz") {
-        let backend = coeus_core::SequentialBackend;
-        let image = ritk_io::read_nifti_from_bytes_native(bytes, &backend)
-            .with_context(|| format!("failed to read dropped NIfTI bytes '{}'", name_hint))?;
-        return convert::volume_from_image_no_meta(image, PathBuf::from(name_hint));
+        return nifti_load::decode(
+            ritk_nifti::NiftiDocument::from_bytes(bytes)?,
+            Path::new(name_hint),
+        );
     }
 
     anyhow::bail!(

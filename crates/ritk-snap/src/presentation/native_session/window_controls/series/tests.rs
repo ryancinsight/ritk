@@ -56,16 +56,8 @@ fn first_series_card_shows_separate_patient_and_study_header_boxes() {
     let area = Rect::new(0, 0, 300, 400);
     let mut framebuffer = Framebuffer::new(300, 400).expect("series rail framebuffer");
 
-    cards::render(
-        &mut framebuffer,
-        area,
-        Some(&browser),
-        &SnapApp::default(),
-        &[],
-        0,
-        &[],
-    )
-    .expect("render grouped series card");
+    cards::render(&mut framebuffer, area, Some(&browser), &[], 0, &[])
+        .expect("render grouped series card");
 
     assert_eq!(
         framebuffer.get_pixel(24, 62),
@@ -160,4 +152,44 @@ fn thumbnail_count_badge_renders_the_series_image_count() {
         .collect::<Vec<_>>();
 
     assert_ne!(first_pixels, second_pixels);
+}
+
+#[test]
+fn standalone_series_tracks_the_rendered_frame_and_clears_on_close() -> Result<()> {
+    let _trace = crate::tests::trace();
+    let arrange = tracing::info_span!("arrange").entered();
+    let frame = PresentationFrame::from_rgba(2, 1, &[250, 0, 0, 255, 0, 222, 0, 255])?;
+    let next = PresentationFrame::from_rgba(1, 1, &[1, 2, 233, 255])?;
+    let mut physical = frame.clone();
+    physical.replace_rgba_storage(
+        2,
+        1,
+        crate::presentation::PresentationSpacing::try_new(2., 1.)?,
+        &mut frame.rgba().to_vec(),
+    )?;
+    let area = Rect::new(0, 0, 276, 400);
+    let mut surface = Framebuffer::new(276, 400)?;
+    drop(arrange);
+    let act = tracing::info_span!("act").entered();
+    let mut sample = |view: Option<&PresentationFrame>| -> Result<_> {
+        cards::render(&mut surface, area, None, &[view, None], 1, &[None, None])?;
+        Ok([
+            surface.get_pixel(92, 160),
+            surface.get_pixel(180, 160),
+            surface.get_pixel(92, 75),
+        ])
+    };
+    let first = sample(Some(&frame))?;
+    let second = sample(Some(&next))?;
+    let scaled = sample(Some(&physical))?;
+    let empty = sample(None)?;
+    drop(act);
+    let _assert = tracing::info_span!("assert").entered();
+    let red = Color::rgb(250, 0, 0);
+    let green = Color::rgb(0, 222, 0);
+    assert_eq!(first, [red, green, Color::BLACK]);
+    assert_eq!(second, [Color::rgb(1, 2, 233); 3]);
+    assert_eq!(scaled, [red, green, red]);
+    assert_eq!(empty, [Color::rgb(31, 37, 45); 3]);
+    Ok(())
 }

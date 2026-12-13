@@ -75,7 +75,6 @@ pub(super) fn render(
             framebuffer,
             layout.geometry.series_preview,
             browser,
-            app,
             series_previews,
             active_panel,
             displayed_series,

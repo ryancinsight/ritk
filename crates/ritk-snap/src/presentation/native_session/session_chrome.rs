@@ -62,7 +62,14 @@ impl NativeViewerSession {
             }
             let mut overlay = OverlayCommands::with_capacity(384 + app.annotations.len())?;
             let (center, width) = app.browser_window_level_values();
-            append_colorbar_overlay(&mut overlay, viewport, app.colormap, center, width)?;
+            append_colorbar_overlay(
+                &mut overlay,
+                viewport,
+                app.colormap,
+                self.dpi,
+                center,
+                width,
+            )?;
             let histogram = if index == self.active_panel {
                 app.cached_histogram.as_ref()
             } else {
@@ -172,14 +179,14 @@ impl NativeViewerSession {
         > = ArrayVec::new();
         let mut displayed_series: ArrayVec<Option<usize>, MAX_GRID_PANELS> = ArrayVec::new();
         series_previews
-            .try_push(Some(
+            .try_push(primary_app.loaded.as_ref().map(|_| {
                 views[if workspace_layout.is_grid() {
                     primary_app.axis
                 } else {
                     0
                 }]
-                .frame(),
-            ))
+                .frame()
+            }))
             .map_err(|_| anyhow::anyhow!("native series preview capacity exceeded"))?;
         displayed_series
             .try_push(primary_series_index)

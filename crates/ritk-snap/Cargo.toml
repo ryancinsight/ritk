@@ -1,6 +1,6 @@
 [package]
 name = "ritk-snap"
-version = "0.4.0"
+version = "0.5.0"
 authors.workspace = true
 repository.workspace = true
 publish = false
@@ -22,6 +22,7 @@ name = "atlas_resample"
 harness = false
 
 [dependencies]
+ritk-nifti.workspace = true
 ritk-statistics = { workspace = true }
 aequitas.workspace = true
 num-traits.workspace = true
@@ -59,7 +60,7 @@ metis-ui-lang = { workspace = true }
 metis-web = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-ritk-nifti.workspace = true
+ritk-dicom.workspace = true
 ritk-codecs.workspace = true
 wgpu = { workspace = true }
 pollster = { workspace = true }
@@ -97,3 +98,7 @@ windows = { workspace = true }
 
 [lints]
 workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+winit.workspace = true
+softbuffer.workspace = true

@@ -3,7 +3,6 @@
 use super::super::super::layout::text_style;
 use super::super::super::series_browser::{SeriesBrowser, SeriesChoice};
 use super::super::series::{draw_fit, offset};
-use super::super::SnapApp;
 use super::metadata::render_study_metadata;
 use super::navigator::{
     card_at, card_bounds, displayed_preview, visible_count, visible_start, HEADER_HEIGHT,
@@ -41,7 +40,6 @@ pub(super) fn render(
     framebuffer: &mut Framebuffer,
     area: Rect,
     browser: Option<&SeriesBrowser>,
-    app: &SnapApp,
     series_previews: &[Option<&PresentationFrame>],
     active_panel: usize,
     displayed_series: &[Option<usize>],
@@ -67,6 +65,7 @@ pub(super) fn render(
         heading_style,
         area.width.saturating_sub(130),
     );
+    let primary = series_previews.first().copied().flatten();
     let mut summary = ArrayString::<64>::new();
     if let Some(browser) = browser {
         write!(
@@ -76,7 +75,7 @@ pub(super) fn render(
             browser.len()
         )
         .map_err(|_| anyhow!("series preview summary exceeds its display buffer"))?;
-    } else if app.loaded.is_some() {
+    } else if primary.is_some() {
         summary
             .try_push_str("1 study  |  1 series")
             .map_err(|_| anyhow!("series preview summary exceeds its display buffer"))?;
@@ -93,25 +92,27 @@ pub(super) fn render(
         detail_style,
         area.width.saturating_sub(20),
     );
-    let mut target = ArrayString::<24>::new();
-    write!(&mut target, "Load to P{}", active_panel + 1)
-        .map_err(|_| anyhow!("series target label exceeds its display buffer"))?;
-    let target_width = detail_style
-        .extent(0, 0, target.as_str())
-        .map_or(0, |bounds| bounds.width);
-    let target_x = area
-        .x
-        .saturating_add(area.width)
-        .saturating_sub(target_width)
-        .saturating_sub(12);
-    draw_fit(
-        framebuffer,
-        target_x,
-        offset(area.y, 8)?,
-        target.as_str(),
-        detail_style,
-        target_width,
-    );
+    if browser.is_some() {
+        let mut target = ArrayString::<24>::new();
+        write!(&mut target, "Load to P{}", active_panel + 1)
+            .map_err(|_| anyhow!("series target label exceeds its display buffer"))?;
+        let target_width = detail_style
+            .extent(0, 0, target.as_str())
+            .map_or(0, |bounds| bounds.width);
+        let target_x = area
+            .x
+            .saturating_add(area.width)
+            .saturating_sub(target_width)
+            .saturating_sub(12);
+        draw_fit(
+            framebuffer,
+            target_x,
+            offset(area.y, 8)?,
+            target.as_str(),
+            detail_style,
+            target_width,
+        );
+    }
     fill_rect(
         framebuffer,
         Rect::new(area.x, area.y.saturating_add(HEADER_HEIGHT), area.width, 1),
@@ -139,6 +140,15 @@ pub(super) fn render(
             displayed_series,
             active_panel,
         )?;
+    } else if let Some(frame) = primary {
+        // A standalone volume has no DICOM catalog. Its rendered primary
+        // plane already includes the current slice, orientation and labels.
+        let mut preview = card_bounds(area);
+        preview.height = preview.height.min(preview.width);
+        if preview.width > 0 && preview.height > 0 {
+            fill_rect(framebuffer, preview, CornerRadius::SQUARE, Color::BLACK);
+            draw_thumbnail(framebuffer, preview, frame)?;
+        }
     }
     Ok(())
 }

@@ -114,9 +114,10 @@ impl NativeViewerSession {
         let report = anonymize_dicom_selection(source, &instances, output, &options)?;
         self.exported_copy = Some(output.to_owned());
         self.active_app_mut().status_message = format!(
-            "{label} ({}): {} DICOM instance(s) exported. Burned-in text remains. Destination {}",
+            "{label} ({}): {} DICOM instance(s) exported. {} presentations omitted. Review pixels for embedded text. Destination {}",
             level.label(),
             report.instances_written,
+            report.presentations_omitted,
             output.display(),
         );
         Ok(())

@@ -1,7 +1,7 @@
 # AsterSlice
 
 AsterSlice is the RITK medical-image viewer. The `ritk-snap` package provides
-the `asterslice` executable. On Windows the Métis host is the default desktop shell. The
+the `asterslice` executable. On Windows and macOS the Métis host is the default desktop shell. The
 dependency graph has no eframe, egui, or rfd dependency; the legacy eframe
 shell and its `eframe-shell` feature were removed. The shell migration is described in
 [ADR 0026](../../docs/adr/0026-viewer-presentation-migration.md);
@@ -135,7 +135,7 @@ can reach adjacent slices. Millimetres require qualified spacing and
 orthogonal axes. A rejected choice preserves the previous brush. Each new
 study starts with a radius of one voxel.
 
-Drag the scrollbar on the right edge of an image pane to browse its slices.
+Drag the cyan handle to the right of the grayscale strip to browse slices.
 Click the track to jump within the stack. Single-slice images and projection
 panes have no slice scrollbar.
 
@@ -158,10 +158,10 @@ node and drag it immediately.
 The [Windows shortcuts](../../docs/manual/dicom-workflow.md#windows-tool-shortcuts)
 list the current measurement and drawing keys.
 
-On Windows the same command works without `--metis-native`; the flag remains an
+On Windows and macOS the same command works without `--metis-native`; the flag remains an
 explicit spelling for scripts and existing workflows.
 
-The Métis session owns the HWND, bounded event wait, framebuffer presentation,
+On Windows the Métis session owns the HWND, bounded event wait, framebuffer presentation,
 resize/minimize and terminal cleanup. RITK owns DICOM opening, decoded volume
 state, slice rendering, window/level and viewer actions. A deterministic hidden
 host capture closes after its first idle event batch:
@@ -529,3 +529,11 @@ wasm-bindgen target/wasm32-unknown-unknown/release/ritk_snap.wasm `
 
 The generated web module exports the RITK-owned launch functions; DICOM bytes
 and viewer state remain inside RITK.
+
+### Local study registration and review
+
+Use `asterslice study --study-plan plan.json` for rigid registration, strict study
+export and reviewed contours. Use `asterslice image.nii.gz --review review.json` to
+open a location with optional labels. See the [plan format and verification rules](src/presentation/native_session/plan/design.md).
+The macOS desktop uses a native AppKit window. A macOS capture writes the
+shared RITK framebuffer offscreen. Inspect the interactive surface separately.

@@ -126,6 +126,13 @@ pub(super) fn render_view_into(
         .and_then(|m| m.slices.first())
         .and_then(|slice| slice.image_orientation_patient)
         .is_some()
+        || volume.is_registration_preview()
+        || (volume.metadata.is_none()
+            && volume
+                .source
+                .as_deref()
+                .and_then(crate::dicom::input_path::scalar_volume_format)
+                == Some(ritk_io::ImageFormat::NIfTI))
     {
         crate::ui::coordinate_system::reading_orientation(
             axis,
