@@ -205,10 +205,25 @@ construction preserves every strictly positive finite level. The 36 valley cases
 and one asymmetric subnormal ridge in `watershed_order` check 74 complete label arrays. SimpleITK 2.5.8 gives
 the same marked boundary and assigns the unmarked ridge to basin 2.
 
-SimpleITK 2.5.8 also reproduces #1474 and #1475. Translating a line with
-three isolated peaks from [0, 10] to [100, 110] selects every voxel. Three
-disjoint single-label inputs return [1, 3, 4]. Both modules promise parity,
-so corrections need a separate compatibility decision.
+## Segmentation compatibility [major]
+
+SimpleITK 2.5.8 reproduces [#1474](https://github.com/ryancinsight/ritk/issues/1474)
+and [#1475](https://github.com/ryancinsight/ritk/issues/1475). Translating
+a line with three isolated peaks from [0, 10] to [100, 110] selects every
+voxel. Three disjoint single-label inputs return [1, 3, 4]. The candidate
+follows [the upstream ITK revision](https://github.com/InsightSoftwareConsortium/ITK/commit/20e3f9ce) for the initial midpoint and per-input
+collision queue. Both changes remain outside the patch target pending
+a decision on migrating callers that rely on the documented behaviour.
+
+In [#1489](https://github.com/ryancinsight/ritk/pull/1489) subtracting endpoints −2^62 and 2^62 panicked. Unsigned
+half-spans preserve the lower and upper integer midpoint conventions.
+The [Python comparator](crates/ritk-python/tests/test_sitk_cmake_corpus_extended.py)
+retains the rounded integer control and exercises the original fractional inputs.
+Compare both signed and shifted inputs exactly by rounding the reference
+half away from zero before translating the integer minimum to zero.
+Keep also assigns 2^24 + 1 after a collision at 2^24. The float image
+rounds both labels to 2^24. A checked failure or different representation
+requires an explicit API decision.
 
 ## Label strokes [patch]
 

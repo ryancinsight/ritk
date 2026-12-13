@@ -21,7 +21,7 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 - [x] [patch] RITK I/O 0.10.0. Enforce the [instance limit](gap_audit.md#dicom-candidate-count-patch) before member parsing across all six scan routes.
 - [x] [patch] RITK Segmentation 0.6.1. Keep signed zero at a single [flood level](gap_audit.md#watershed-level-order-patch) in both public marker paths ([#1478](https://github.com/ryancinsight/ritk/issues/1478)).
 - [ ] [patch] Verify the packaged Segmentation 0.6.1 consumer with the [SLIC convergence fix](gap_audit.md#slic-convergence-patch) (#1194) and check compatibility with 0.6.0 before automatic enrollment.
-- [ ] [major] Decide whether to revise the documented SimpleITK behavior for offset thresholding (#1474) and three-way label collisions (#1475).
+- [ ] [major] Keep offset thresholding (#1474) and three-way label collisions (#1475) outside the patch release pending [compatibility review](gap_audit.md#segmentation-compatibility-major).
 
 | Target | Backlog work and disposition |
 | --- | --- |

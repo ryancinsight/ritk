@@ -110,6 +110,13 @@
 - [patch] [#1478](https://github.com/ryancinsight/ritk/issues/1478) Marker-controlled watershed now assigns both signs of zero the same flood priority. A negative zero in a valley could move the dividing line off the ridge. Positive subnormals retain their distinct priority.
 - [patch] [#1479](https://github.com/ryancinsight/ritk/issues/1479) Document the binary STAPLE probability clamp of 1e-6 and the differences from SimpleITK in Rust and Python. The estimator is unchanged.
 
+## Proposed segmentation changes awaiting compatibility review
+
+### Breaking
+
+- [major] [#1474](https://github.com/ryancinsight/ritk/issues/1474) Starting at the bracket midpoint can change masks on images with a nonzero rounded minimum. The candidate uses unsigned spans to cover the full signed threshold range. Compare previously saved masks before migrating.
+- [major] [#1475](https://github.com/ryancinsight/ritk/issues/1475) Keep assigns colliding objects once per input. With three or more inputs this can change object IDs and overlap winners. Rebuild label-indexed metadata from the resulting objects before migrating.
+
 ## RITK Connectome (workspace-only, unreleased)
 
 ### Changed
