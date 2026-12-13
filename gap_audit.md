@@ -1,5 +1,11 @@
 # RITK Gap Audit
 
+## Clean registry consumer [patch]
+
+On December 13, 2026 the coordinated cohort reached crates.io: `ritk-spatial` 0.7.0, `ritk-codecs` 0.9.0, `ritk-dicom` 0.7.0, `ritk-io` 0.10.0, `ritk-vtk` 0.6.0 and their dependents. A clean consumer that depends only on those five registry versions resolves one version of each of the 27 RITK crates in its graph, so 0.6 and 0.7 spatial types never mix.
+
+`cargo check --locked` on Rust 1.97.0 still fails, outside RITK. A fresh resolution takes `eunomia` 0.12.2 (December 9), which narrows `impl NumericElement for Complex<T>` from `T: NumericElement` to `T: RealElement`. `leto-ops` 0.52.0 then stops compiling at `impl<T> Scalar for Complex<T> where T: Scalar + Neg<Output = T>` (E0277). Pinning `eunomia` 0.12.1, as the workspace lock does, makes the same graph check cleanly. The break is a semver violation in an Eunomia patch release, so the fix belongs in Eunomia or Leto, not in a RITK pin. Until then, any new project that adds a RITK crate from the registry fails to build unless it pins `eunomia` 0.12.1.
+
 ## Windows installer identity [patch]
 
 On `f1f837b1`, the package declares 0.3.0 while the executable reports 0.4.0. [The installer test](scripts/tests/test_aster_package.py) fails before packaging. Use the same 0.4.0 manifest as [#1157](https://github.com/ryancinsight/ritk/pull/1157). Keep signing and launch policy separate. The [0.4.0 package](https://github.com/ryancinsight/ritk/actions/runs/49098911121) on `76c6a134` matches the tree merged in [#1521](https://github.com/ryancinsight/ritk/pull/1521).
