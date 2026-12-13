@@ -132,8 +132,8 @@ pub(crate) fn application_overlay(
         };
         let title_style = text_style(OVERLAY_TEXT, PANEL_TITLE_SIZE)?;
         let detail_style = text_style(OVERLAY_TEXT, PANEL_DETAIL_SIZE)?;
-        let text_width =
-            panel_width - 2 * OVERLAY_MARGIN - super::super::slice_scrollbar::RIGHT_GUTTER;
+        // The slice track lies between these bars, outside both text rows.
+        let text_width = panel_width - 2 * OVERLAY_MARGIN;
         let title = fit_text(&title, text_width, title_style);
         let footer = format!(
             "Slice {}/{}  {}x{}  W:{:.0} C:{:.0}",
@@ -221,8 +221,7 @@ fn append_edge_letters(
     }
     let labels = clinical_labels_for_view(view.axis, direction, view.source_size, view.transform);
     let left = panel_x + OVERLAY_MARGIN;
-    let right =
-        panel_x + panel_width - OVERLAY_MARGIN - super::super::slice_scrollbar::RIGHT_GUTTER;
+    let right = panel_x + panel_width - OVERLAY_MARGIN - super::overlay_display::DISPLAY_GUTTER;
     let center_x = left + (right - left) / 2;
     let center_y = panel_y + panel_height / 2;
     for letter in [labels.top, labels.bottom, labels.left, labels.right]
@@ -364,10 +363,7 @@ impl OverlayCommands {
         Rect::new(
             panel.x + margin,
             panel.y + OVERLAY_BAR_HEIGHT,
-            panel.width
-                - super::super::slice_scrollbar::RIGHT_GUTTER
-                - super::overlay_display::COLORBAR_WIDTH
-                - 2 * margin,
+            panel.width - super::overlay_display::DISPLAY_GUTTER - 2 * margin,
             panel.height - 2 * OVERLAY_BAR_HEIGHT,
         )
     }

@@ -94,7 +94,10 @@ fn histogram_strip_shows_window_mark_and_bars() {
         .expect("histogram cached on study load");
     let (center, width_value) = session.app.browser_window_level_values();
     let canvas_left = panel.x + 8;
-    let canvas_right = panel.x + panel.width - 8;
+    let canvas_right = panel.x + panel.width
+        - super::super::slice_scrollbar::RIGHT_GUTTER
+        - super::super::layout::overlay_display::COLORBAR_WIDTH
+        - 8;
     let center_x = super::super::layout::screen_coordinate(
         f64::from(crate::render::histogram::wl_to_x(
             center,
@@ -246,7 +249,14 @@ fn colorbar_labels_clear_orientation_and_scale_ruler_lanes() {
     assert!(ruler_text.x < bar.x + bar.width && bar.x < ruler_text.x + ruler_text.width);
     assert!(ruler_text.y + ruler_text.height <= bar.y);
 
-    for label in labels {
+    let ramp = colorbar
+        .commands()
+        .iter()
+        .filter_map(|command| match command {
+            DisplayCommand::FillRect { rect, .. } => Some(*rect),
+            _ => None,
+        });
+    for label in labels.into_iter().chain(ramp) {
         for occupied in clinical_commands
             .commands()
             .iter()
@@ -300,14 +310,128 @@ fn histogram_scale_native_endpoint_labels_and_line() -> anyhow::Result<()> {
             .collect();
         assert_eq!(labels, [Ok(lo), Ok(hi)]);
         if lo == 0.0 {
-            // Equal insets on both sides put the centre at the panel midpoint.
+            // Equal insets on both sides put the centre at the histogram midpoint.
             let expected = screen_coordinate(
-                f64::from(panel.x) + f64::from(panel.width) / 2.0,
+                f64::from(panel.x)
+                    + f64::from(
+                        panel.width
+                            - super::super::slice_scrollbar::RIGHT_GUTTER
+                            - super::super::layout::overlay_display::COLORBAR_WIDTH,
+                    ) / 2.0,
                 "midpoint",
             )?;
             assert!(list.commands().iter().any(|command| matches!(command,
                 DisplayCommand::DrawLine { start, end, .. } if start.0 == expected && end.0 == expected
             )));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn histogram_maximum_marker_clears_slice_track() -> anyhow::Result<()> {
+    let _trace = crate::tests::trace();
+    let (mut viewer, _root) = tracing::info_span!("arrange").in_scope(session);
+    let peak = viewer
+        .app
+        .cached_histogram
+        .as_ref()
+        .expect("loaded histogram")
+        .max();
+    let act = tracing::info_span!("act").entered();
+    viewer
+        .app
+        .assign_user_window(crate::render::FileWindow::try_new(peak, 2.).expect("window"));
+    viewer.refresh_frame()?;
+    drop(act);
+    let _check = tracing::info_span!("assert").entered();
+    let viewport = &viewer.viewports[0];
+    let track = viewport.scrollbar.expect("stack").geometry.track();
+    let widget = histogram_bounds(
+        viewport,
+        viewer
+            .app
+            .cached_histogram
+            .as_ref()
+            .expect("loaded histogram"),
+    )?
+    .expect("histogram");
+    assert!(widget.x + widget.width <= track.x);
+    let x = widget.x + widget.width - 8;
+    assert_eq!(
+        viewer.framebuffer.get_pixel(x, widget.y + 5),
+        metis_platform::Color::rgb(255, 190, 60)
+    );
+    Ok(())
+}
+
+#[test]
+fn full_height_ramp_preserves_title_and_footer() -> anyhow::Result<()> {
+    let _trace = crate::tests::trace();
+    let (host, _root) = tracing::info_span!("arrange").in_scope(session);
+    let mut viewport = host.viewports[0];
+    let panel = viewport.panel_rect()?;
+    viewport.image.y = f64::from(panel.y);
+    viewport.image.height = f64::from(panel.height);
+    let mut overlay = OverlayCommands::with_capacity(70)?;
+    tracing::info_span!("act")
+        .in_scope(|| append_colorbar_overlay(&mut overlay, &viewport, host.app.colormap, 0., 1.))?;
+    let _check = tracing::info_span!("assert").entered();
+    let list = overlay.into_display_list();
+    let border = list
+        .commands()
+        .iter()
+        .find_map(|c| match c {
+            DisplayCommand::DrawBorder { rect, .. } => Some(rect),
+            _ => None,
+        })
+        .expect("ramp outline");
+    let bar = super::super::layout::OVERLAY_BAR_HEIGHT;
+    assert_eq!(border.y, panel.y + bar);
+    assert_eq!(border.y + border.height, panel.y + panel.height - bar);
+    Ok(())
+}
+
+#[test]
+fn compact_ramp_draws_both_endpoints_without_overpainting() -> anyhow::Result<()> {
+    let _trace = crate::tests::trace();
+    let (host, _root) = tracing::info_span!("arrange").in_scope(session);
+    let mut viewport = host.viewports[0];
+    let bar = super::super::layout::OVERLAY_BAR_HEIGHT;
+    for rows in [1, 2, 31, 32, 63, 64, 65] {
+        viewport.panel_height = u32::try_from(2 * (bar + 1) + rows)?;
+        let panel = viewport.panel_rect()?;
+        viewport.image.y = f64::from(panel.y);
+        viewport.image.height = f64::from(panel.height);
+        let mut overlay = OverlayCommands::with_capacity(70)?;
+        let map = host.app.colormap;
+        tracing::info_span!("act", rows)
+            .in_scope(|| append_colorbar_overlay(&mut overlay, &viewport, map, 0., 1.))?;
+        let _check = tracing::info_span!("assert", rows).entered();
+        let list = overlay.into_display_list();
+        let fills = list
+            .commands()
+            .iter()
+            .filter_map(|c| match c {
+                DisplayCommand::FillRect { rect, color, .. } => Some((*rect, *color)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        if rows < 2 {
+            assert!(fills.is_empty());
+            continue;
+        }
+        assert_eq!(fills.len(), usize::try_from(rows.min(64))?);
+        let mut y = panel.y + bar + 1;
+        for (rect, _) in &fills {
+            assert_eq!(rect.y, y);
+            assert!(rect.height > 0);
+            y += rect.height;
+        }
+        assert_eq!(y, panel.y + panel.height - bar - 1);
+        for (index, t) in [(0, 255), (fills.len() - 1, 0)] {
+            let [r, g, b, _] = map.sample(Normalized::from_u8(t)).to_rgba8();
+            assert_eq!(fills[index].1, metis_platform::Color::rgb(r, g, b));
         }
     }
     Ok(())

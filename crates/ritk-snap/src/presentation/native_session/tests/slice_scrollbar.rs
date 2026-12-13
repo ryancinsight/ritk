@@ -104,3 +104,40 @@ fn slice_scrollbar_remains_draggable_in_four_row_grid() {
     );
     assert_eq!(session.app.axis_slice_info(0), (2, 3));
 }
+
+#[test]
+fn high_density_slice_handle_is_visible_and_draggable_from_its_outer_edge() -> anyhow::Result<()> {
+    let _trace = crate::tests::trace();
+    let arrange = tracing::info_span!("arrange").entered();
+    let volume = crate::app::tests::test_volume([128, 16, 16]);
+    let (mut viewer, _dir) = super::support::session_with_volume(volume);
+    send(&mut viewer, &[WindowEvent::DpiChanged { dpi: 192 }]);
+    let control = bar(&viewer, 0);
+    let track = control.track();
+    let thumb = control.thumb();
+    let x = track.x;
+    let y = thumb.y + thumb.height / 2;
+    let shown = viewer.framebuffer.get_pixel(x, y);
+    drop(arrange);
+    let act = tracing::info_span!("act").entered();
+    send(&mut viewer, &[down(x, y, Left)]);
+    send(
+        &mut viewer,
+        &[WindowEvent::PointerMove {
+            x,
+            y: track.y + track.height - 1,
+        }],
+    );
+    let end = viewer.app.axis_slice_info(0);
+    send(&mut viewer, &[up(x, track.y, Left)]);
+    drop(act);
+    let _assert = tracing::info_span!("assert").entered();
+    assert!(
+        track.width >= 24 && thumb.height >= 32,
+        "track {track:?}, handle {thumb:?}"
+    );
+    assert_ne!(shown, viewer.framebuffer.get_pixel(x, y));
+    assert_eq!(end, (127, 128));
+    assert_eq!(viewer.app.axis_slice_info(0), (0, 128));
+    Ok(())
+}

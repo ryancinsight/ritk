@@ -8,12 +8,16 @@ use metis_ui_lang::{ScrollbarAxis, ScrollbarGeometry};
 use super::layout::NativeViewport;
 use super::NativeViewerSession;
 
-const TRACK_WIDTH: i32 = 8;
+// The native framebuffer is in physical pixels. At 2x this gives a 12 pt
+// target, separated from the grayscale ramp by a 2 pt gap.
+const TRACK_WIDTH: i32 = 24;
+const MIN_PANEL_WIDTH: i32 = 24;
+const RAMP_GAP: i32 = 4;
 const EDGE_INSET: i32 = 2;
-pub(super) const RIGHT_GUTTER: i32 = TRACK_WIDTH + EDGE_INSET;
+pub(super) const RIGHT_GUTTER: i32 = TRACK_WIDTH + EDGE_INSET + RAMP_GAP;
 const VERTICAL_INSET: i32 = 28;
 const TRACK_COLOR: Color = Color::rgb(47, 55, 64);
-const THUMB_COLOR: Color = Color::rgb(138, 152, 168);
+const THUMB_COLOR: Color = Color::rgb(77, 207, 255);
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct SliceScrollbar {
@@ -59,21 +63,31 @@ fn geometry(
 ) -> Result<Option<SliceScrollbar>> {
     let width = i32::try_from(viewport.panel_width)?;
     let height = i32::try_from(viewport.panel_height)?;
-    if width < 3 * TRACK_WIDTH || height <= 2 * VERTICAL_INSET {
+    if width < MIN_PANEL_WIDTH || total <= 1 || height <= 2 * VERTICAL_INSET {
         return Ok(None);
     }
+    let track_width = TRACK_WIDTH.min(width / 3);
     let track = Rect::new(
-        i32::try_from(viewport.panel_x)? + width - RIGHT_GUTTER,
+        i32::try_from(viewport.panel_x)? + width - EDGE_INSET - track_width,
         i32::try_from(viewport.panel_y)? + VERTICAL_INSET,
-        TRACK_WIDTH,
+        track_width,
         height - 2 * VERTICAL_INSET,
     );
     let offset = u64::try_from(slice)?;
+    // Keep the Métis offset range exactly 0..=last. For track height H,
+    // choose the smallest span s with floor(H*s/(last+s)) >= target.
+    // Bound the target to half the track so compact grids keep drag travel.
+    let last = u64::try_from(total - 1)?;
+    let target = (2 * ScrollbarGeometry::MIN_THUMB_EXTENT).min(track.height / 2);
+    let span = (u128::from(last) * u128::try_from(target)?)
+        .div_ceil(u128::try_from(track.height - target)?);
+    let span = u32::try_from(span.max(1))?;
     Ok(ScrollbarGeometry::new(
         ScrollbarAxis::Vertical,
         track,
-        u64::try_from(total)?,
-        1,
+        last.checked_add(u64::from(span))
+            .ok_or_else(|| anyhow!("slice scrollbar extent overflow"))?,
+        span,
         offset,
     )
     .map(|geometry| SliceScrollbar { geometry, offset }))

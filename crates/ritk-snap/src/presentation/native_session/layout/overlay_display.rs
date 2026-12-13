@@ -33,6 +33,8 @@ const HISTOGRAM_LABEL_ROOM: i32 = 20;
 const HISTOGRAM_PAD: i32 = 8;
 /// Width of the per-pane colorbar strip.
 pub(crate) const COLORBAR_WIDTH: i32 = 14;
+/// Right-hand space taken by the intensity ramp and the slice track.
+pub(super) const DISPLAY_GUTTER: i32 = super::super::slice_scrollbar::RIGHT_GUTTER + COLORBAR_WIDTH;
 /// Colormap ramp samples; `u8` indices convert to `f32` exactly.
 const COLORBAR_SEGMENTS: u8 = 64;
 
@@ -59,10 +61,14 @@ pub(crate) fn histogram_bounds(
         return Ok(None);
     }
     let panel = viewport.panel_rect()?;
+    let width = panel.width - DISPLAY_GUTTER;
+    if width <= 2 * HISTOGRAM_PAD || panel.height < HISTOGRAM_STRIP_HEIGHT {
+        return Ok(None);
+    }
     Ok(Some(Rect::new(
         panel.x,
         panel.y + panel.height - HISTOGRAM_STRIP_HEIGHT,
-        panel.width,
+        width,
         HISTOGRAM_STRIP_HEIGHT,
     )))
 }
@@ -94,7 +100,7 @@ pub(crate) fn window_band_x(
     )
 }
 
-/// Append one pane's colorbar: a 64-sample ramp of `map` with the window
+/// Append one pane's colorbar: a ramp of up to 64 samples of `map` with the window
 /// `[center - width / 2, center + width / 2]` labelled beside it.
 ///
 /// The top segment samples the colormap maximum, the bottom its minimum.
@@ -106,39 +112,47 @@ pub(crate) fn append_colorbar_overlay(
     width: f32,
 ) -> Result<()> {
     let panel = viewport.panel_rect()?;
+    if panel.width <= DISPLAY_GUTTER || panel.height <= 2 * (OVERLAY_BAR_HEIGHT + 1) {
+        return Ok(());
+    }
     let image = &viewport.image;
     // The strip sits left of the slice-scrollbar gutter so the scrollbar
     // rendered later never covers the ramp.
     let strip_x = screen_coordinate(
-        f64::from(panel.x + panel.width)
-            - f64::from(super::super::slice_scrollbar::RIGHT_GUTTER + COLORBAR_WIDTH),
+        f64::from(panel.x + panel.width) - f64::from(DISPLAY_GUTTER),
         "colorbar x",
     )?;
-    let strip_y = screen_coordinate(image.y, "colorbar top")?;
-    let strip_height = screen_coordinate(image.height, "colorbar height")?;
-    if strip_height <= 0 {
+    // Keep the one-pixel outline inside the space between the text rows,
+    // even for zoomed or vertically fitted images.
+    let image_top = screen_coordinate(image.y, "colorbar top")?;
+    let image_height = screen_coordinate(image.height, "colorbar height")?;
+    let strip_y = image_top.max(panel.y + OVERLAY_BAR_HEIGHT + 1);
+    let strip_bottom = image_top
+        .saturating_add(image_height)
+        .min(panel.y + panel.height - OVERLAY_BAR_HEIGHT - 1);
+    if strip_bottom <= strip_y {
         return Ok(());
     }
-    let segments = usize::from(COLORBAR_SEGMENTS);
-    for index in 0..segments {
-        let sample = u8::try_from(index)
-            .map_err(|_| anyhow!("colorbar segment {index} exceeds the ramp table"))?;
-        let top = strip_y
-            + (i32::try_from(index)
-                .map_err(|_| anyhow!("colorbar segment {index} exceeds the pane extent"))?
-                * strip_height)
-                / i32::from(COLORBAR_SEGMENTS);
-        let bottom = strip_y
-            + (i32::try_from(index + 1)
-                .map_err(|_| anyhow!("colorbar segment {index} exceeds the pane extent"))?
-                * strip_height)
-                / i32::from(COLORBAR_SEGMENTS);
-        let t = 1.0 - f32::from(sample) / f32::from(COLORBAR_SEGMENTS - 1);
+    let strip_height = strip_bottom - strip_y;
+    // Two distinct rows are necessary for the endpoints. With n <= height,
+    // consecutive floor(i * height / n) boundaries are strictly increasing.
+    if strip_height < 2 {
+        return Ok(());
+    }
+    let segments = u8::try_from(strip_height.min(i32::from(COLORBAR_SEGMENTS)))?;
+    let boundary = |index: u8| -> Result<i32> {
+        let row = i64::from(index) * i64::from(strip_height) / i64::from(segments);
+        Ok(strip_y + i32::try_from(row)?)
+    };
+    for sample in 0..segments {
+        let top = boundary(sample)?;
+        let bottom = boundary(sample + 1)?;
+        let t = 1.0 - f32::from(sample) / f32::from(segments - 1);
         let value = Normalized::new(t)
             .map_err(|_| anyhow!("colorbar sample {t} leaves the unit interval"))?;
         let [red, green, blue, _] = map.sample(value).to_rgba8();
         overlay.push(DisplayCommand::FillRect {
-            rect: Rect::new(strip_x, top, COLORBAR_WIDTH, (bottom - top).max(1)),
+            rect: Rect::new(strip_x, top, COLORBAR_WIDTH, bottom - top),
             radius: CornerRadius::SQUARE,
             color: Color::rgba(red, green, blue, 255),
         });
@@ -216,16 +230,15 @@ pub(crate) fn append_histogram_overlay(
     let Some(widget) = histogram_bounds(viewport, histogram)? else {
         return Ok(());
     };
-    let panel = viewport.panel_rect()?;
     let strip_y = widget.y;
     overlay.push(DisplayCommand::FillRect {
         rect: widget,
         radius: CornerRadius::SQUARE,
         color: HISTOGRAM_BACKGROUND,
     });
-    let canvas_left = screen_coordinate(f64::from(panel.x + HISTOGRAM_PAD), "histogram left")?;
+    let canvas_left = screen_coordinate(f64::from(widget.x + HISTOGRAM_PAD), "histogram left")?;
     let canvas_right = screen_coordinate(
-        f64::from(panel.x + panel.width - HISTOGRAM_PAD),
+        f64::from(widget.x + widget.width - HISTOGRAM_PAD),
         "histogram right",
     )?;
     let bars_bottom = strip_y + HISTOGRAM_STRIP_HEIGHT - HISTOGRAM_LABEL_ROOM;

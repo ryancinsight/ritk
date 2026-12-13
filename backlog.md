@@ -1,5 +1,7 @@
 # RITK execution backlog
 
+[minor] AsterSlice 0.5.0 — Verify standalone previews (#1544) and slice navigation (#1546) on each desktop. Require case-specific registration, contour and pixel privacy review. The local macOS run covers 1,222 viewer tests. Eight external-fixture tests remain unrun.
+
 [minor] ritk-io 0.11.0 — Manual inspection is still required for embedded text. Track wider confidentiality work in #1338 and #1363.
 
 [Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
@@ -53,8 +55,6 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 - exit: `cargo nextest run -p ritk-snap -E 'test(native_open) or test(native_tags) or test(native_export) or test(native_session_round_trip) or test(native_pacs) or test(native_archive)'`
 - exit: `cargo nextest run -p ritk-snap -E 'test(=presentation::native_session::tests::anonymize::native_anonymize_basic_replaces_identifiers_and_instance_uids)'` (export a de-identified study copy)
 - exit: `cargo nextest run -p ritk-snap -E 'test(=presentation::native_session::tests::repair::native_repair_writes_a_corrected_copy_and_leaves_the_source)'` (write a repaired study copy)
-- [x] [patch] Verify per-instance RGB precision from files and cached Part 10 bytes after an earlier valid scan ([#1390](https://github.com/ryancinsight/ritk/pull/1390)).
-- [x] [patch] Protect source aliases and prior exports on failed [verification](https://github.com/ryancinsight/ritk/issues/1319).
 - [x] [major] Use counted ordinals and safe verification diagnostics in flat exports ([#1334](https://github.com/ryancinsight/ritk/issues/1334), [ADR 0068](docs/adr/0068-number-dicom-directory-exports.md)). Keep identifying path callbacks private.
 - [minor] Open a verified export from the Anonymize menu. The [qualification checklist](docs/ritk-stable-qualification.md) covers folder opening in the browser, the downloaded MRI and stable initial selection on the five-series CT for both export profiles.
 - [minor] Web Basic and Strict ZIP export and immediate reopen pass the retained five-series CT check. Repeat download delivery on Safari with the shared phantom.
