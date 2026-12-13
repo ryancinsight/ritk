@@ -258,6 +258,59 @@ fn spatial_ingress_does_not_treat_a_cine_frame_axis_as_depth() {
     }
 }
 
+/// PS3.3 C.8.4.8: an NM Frame Increment Pointer may index frames by time,
+/// gate, angle, energy window or detector; only Slice Vector is depth.
+#[test]
+fn spatial_ingress_opens_nm_frames_as_depth_only_along_the_slice_vector() {
+    use ritk_dicom::dataset::{DataElement, DicomFile, DicomTag, PrimitiveValue, VR};
+
+    const NM: &str = "1.2.840.10008.5.1.4.1.1.20";
+    let slice = DicomTag::new(0x0054, 0x0080);
+    let energy_window = DicomTag::new(0x0054, 0x0010);
+    let time_slot = DicomTag::new(0x0054, 0x0070);
+    for (axis, values, refuse) in [
+        (energy_window, [1_u16, 1], false),
+        (energy_window, [1, 2], true),
+        (time_slot, [1, 2], true),
+    ] {
+        let dir = tempdir().expect("create isolated NM fixture");
+        let (filename, _) =
+            fixtures::write_multiframe(dir.path(), 2, None).expect("write a valid spatial control");
+        let path = dir.path().join(&filename);
+        let mut object = DicomFile::open(&path).expect("open spatial control");
+        object.update_meta(|meta| meta.media_storage_sop_class_uid = NM.to_owned());
+        object.put_value(ritk_dicom::tags::SOP_CLASS_UID, VR::UI, NM);
+        object.put(DataElement::new(
+            DicomTag::new(0x0028, 0x0009),
+            VR::AT,
+            PrimitiveValue::Tags([axis, slice].into_iter().collect()),
+        ));
+        object.put(DataElement::new(
+            axis,
+            VR::US,
+            PrimitiveValue::U16(values.into()),
+        ));
+        object.put(DataElement::new(
+            slice,
+            VR::US,
+            PrimitiveValue::U16([1, 2].into()),
+        ));
+        object.write_to_file(&path).expect("encode NM frame axes");
+        let bytes = std::fs::read(&path).expect("read modified DICOM");
+        for result in [
+            load_dicom_volume(&path),
+            load_volume_from_bytes(&filename, &bytes),
+        ] {
+            if refuse {
+                let diagnostic = format!("{:#}", result.expect_err("not a spatial volume"));
+                assert!(diagnostic.contains("varies across frames"), "{diagnostic}");
+            } else {
+                assert_eq!(result.expect("NM slice stack must load").shape[0], 2);
+            }
+        }
+    }
+}
+
 #[test]
 fn legacy_ultrasound_without_a_timing_pointer_does_not_fabricate_depth() {
     const COLOR_SC: &[u8] = b"1.2.840.10008.5.1.4.1.1.7.4";

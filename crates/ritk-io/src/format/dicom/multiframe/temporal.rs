@@ -5,6 +5,8 @@ use anyhow::{bail, Context, Result};
 use ritk_dicom::dataset::{Dataset, DicomFile, DicomTag, PrimitiveValue, Value};
 use std::path::Path;
 
+const FRAME_INCREMENT_POINTER: DicomTag = DicomTag::new(0x0028, 0x0009);
+
 /// Agree on the legacy US SOP before choosing a spatial decoder. This is
 /// scoped to legacy US; it does not impose a new policy on other IODs.
 pub(in crate::format::dicom) fn legacy_us_spatial_identity(
@@ -26,28 +28,43 @@ pub(in crate::format::dicom) fn legacy_us_spatial_identity(
     Ok(file_meta)
 }
 
-/// A scalar or vector Frame Increment Pointer identifies time, not depth.
-pub(in crate::format::dicom) fn reject_cine_frame_axis(
+/// Decide whether a multi-frame object's frame axis may be read as depth.
+/// The spatial readers call only this; it reads the Frame Increment Pointer
+/// once and applies the cine, legacy ultrasound and NM rules in turn.
+pub(in crate::format::dicom) fn reject_non_spatial_frame_axes(
     path: &Path,
-    obj: &Dataset,
+    obj: &DicomFile,
     frames: usize,
     legacy_us: bool,
 ) -> Result<()> {
-    const FRAME_INCREMENT_POINTER: DicomTag = DicomTag::new(0x0028, 0x0009);
-    const FRAME_TIME: DicomTag = DicomTag::new(0x0018, 0x1063);
-    const FRAME_TIME_VECTOR: DicomTag = DicomTag::new(0x0018, 0x1065);
     if frames <= 1 {
         return Ok(());
     }
-    if let Some(pointer) = obj.get(FRAME_INCREMENT_POINTER) {
-        let Value::Primitive(PrimitiveValue::Tags(tags)) = pointer.value() else {
-            bail!("DICOM multiframe: invalid Frame Increment Pointer in {path:?}");
-        };
-        if tags.contains(&FRAME_TIME) || tags.contains(&FRAME_TIME_VECTOR) {
-            bail!(
-                "DICOM multiframe: Frame Increment Pointer declares temporal cine in {path:?}; this spatial volume reader cannot interpret time as depth"
-            );
+    let pointer = match obj.get(FRAME_INCREMENT_POINTER) {
+        None => None,
+        Some(element) => {
+            let Value::Primitive(PrimitiveValue::Tags(tags)) = element.value() else {
+                bail!("DICOM multiframe: invalid Frame Increment Pointer in {path:?}");
+            };
+            Some(&tags[..])
         }
+    };
+    reject_cine_frame_axis(path, pointer, legacy_us)?;
+    reject_nm_frame_axes(path, obj, pointer)
+}
+
+/// A scalar or vector Frame Increment Pointer identifies time, not depth.
+fn reject_cine_frame_axis(
+    path: &Path,
+    pointer: Option<&[DicomTag]>,
+    legacy_us: bool,
+) -> Result<()> {
+    const FRAME_TIME: DicomTag = DicomTag::new(0x0018, 0x1063);
+    const FRAME_TIME_VECTOR: DicomTag = DicomTag::new(0x0018, 0x1065);
+    if pointer.is_some_and(|tags| tags.contains(&FRAME_TIME) || tags.contains(&FRAME_TIME_VECTOR)) {
+        bail!(
+            "DICOM multiframe: Frame Increment Pointer declares temporal cine in {path:?}; this spatial volume reader cannot interpret time as depth"
+        );
     }
     // PS3.3 C.8.5.6.1.4 defines temporal sequencing for this legacy SOP.
     // A missing or nonstandard pointer cannot establish a spatial frame axis.
@@ -57,6 +74,70 @@ pub(in crate::format::dicom) fn reject_cine_frame_axis(
         );
     }
     Ok(())
+}
+
+/// PS3.3 C.8.4.8 indexes NM frames by every vector the Frame Increment Pointer
+/// names; only Slice Vector (0054,0080) is spatial. Fail closed: the pointer
+/// is Type 1 and each vector it names is Type 1C, so a missing pointer or a
+/// missing named vector leaves the frame axis unknown. Allow-list: every other
+/// named axis must hold one distinct value, so energy windows, detectors,
+/// phases, rotations, gates, angles, time slices and any future axis are
+/// refused instead of becoming depth.
+fn reject_nm_frame_axes(path: &Path, obj: &DicomFile, pointer: Option<&[DicomTag]>) -> Result<()> {
+    const SLICE_VECTOR: DicomTag = DicomTag::new(0x0054, 0x0080);
+    let is_nm = |uid: &str| {
+        classify_sop_class(uid.trim_end_matches('\0')) == SopClassKind::NuclearMedicineImageStorage
+    };
+    let dataset_nm = obj
+        .get(ritk_dicom::tags::SOP_CLASS_UID)
+        .and_then(|element| element.to_str().ok())
+        .is_some_and(|uid| is_nm(&uid));
+    if !(dataset_nm || is_nm(obj.meta().media_storage_sop_class_uid())) {
+        return Ok(());
+    }
+    let Some(tags) = pointer.filter(|tags| !tags.is_empty()) else {
+        bail!(
+            "DICOM multiframe: multi-frame NM in {path:?} has no Frame Increment Pointer (0028,0009); PS3.3 C.8.4.8 requires it, so the frame axis is unknown and cannot be read as depth"
+        );
+    };
+    for &axis in tags {
+        let Some(element) = obj.get(axis) else {
+            bail!(
+                "DICOM multiframe: NM Frame Increment Pointer names {} {axis} but that vector is missing in {path:?}; PS3.3 C.8.4.8 requires it, so the frame axis is unknown",
+                nm_axis_name(axis)
+            );
+        };
+        if axis == SLICE_VECTOR {
+            continue;
+        }
+        let values = element.to_str().with_context(|| {
+            format!("DICOM multiframe: NM frame axis {axis} is not a value vector in {path:?}")
+        })?;
+        let mut values = values.split('\\').map(str::trim);
+        let first = values.next();
+        if values.any(|value| Some(value) != first) {
+            bail!(
+                "DICOM multiframe: NM Frame Increment Pointer axis {} {axis} varies across frames in {path:?}; this spatial volume reader opens only Slice Vector (0054,0080) as depth",
+                nm_axis_name(axis)
+            );
+        }
+    }
+    Ok(())
+}
+
+fn nm_axis_name(tag: DicomTag) -> &'static str {
+    match (tag.group, tag.element) {
+        (0x0054, 0x0010) => "Energy Window Vector",
+        (0x0054, 0x0020) => "Detector Vector",
+        (0x0054, 0x0030) => "Phase Vector",
+        (0x0054, 0x0050) => "Rotation Vector",
+        (0x0054, 0x0060) => "R-R Interval Vector",
+        (0x0054, 0x0070) => "Time Slot Vector",
+        (0x0054, 0x0080) => "Slice Vector",
+        (0x0054, 0x0090) => "Angular View Vector",
+        (0x0054, 0x0100) => "Time Slice Vector",
+        _ => "unrecognized",
+    }
 }
 
 /// Reject a multi-frame object whose frame dimension is temporal rather than
@@ -204,8 +285,9 @@ mod tests {
             PrimitiveValue::Tags([other, frame_time].into_iter().collect()),
         ));
         dataset.put_value(frame_time, VR::DS, "0");
-        assert!(reject_cine_frame_axis(path, &dataset, 1, true).is_ok());
-        assert!(reject_cine_frame_axis(path, &dataset, 2, false).is_err());
+        let file = DicomFile::new(ritk_dicom::dataset::FileMeta::default(), dataset);
+        assert!(reject_non_spatial_frame_axes(path, &file, 1, true).is_ok());
+        assert!(reject_non_spatial_frame_axes(path, &file, 2, false).is_err());
     }
     #[test]
     fn legacy_guard_does_not_claim_enhanced_ultrasound_axis() {
@@ -219,6 +301,133 @@ mod tests {
         let file = DicomFile::new(ritk_dicom::dataset::FileMeta::default(), dataset);
         let legacy_us = legacy_us_spatial_identity(path, &file).expect("distinct SOP");
         assert!(!legacy_us);
-        assert!(reject_cine_frame_axis(path, &file, 2, legacy_us).is_ok());
+        assert!(reject_non_spatial_frame_axes(path, &file, 2, legacy_us).is_ok());
+    }
+
+    const NM: &str = "1.2.840.10008.5.1.4.1.1.20";
+    const ENERGY_WINDOW: DicomTag = DicomTag::new(0x0054, 0x0010);
+    const DETECTOR: DicomTag = DicomTag::new(0x0054, 0x0020);
+    const ROTATION: DicomTag = DicomTag::new(0x0054, 0x0050);
+    const TIME_SLOT: DicomTag = DicomTag::new(0x0054, 0x0070);
+    const SLICE: DicomTag = DicomTag::new(0x0054, 0x0080);
+
+    /// Four-frame NM object whose Frame Increment Pointer names `axes` in
+    /// order, each carrying its own frame-index vector.
+    fn nm_file(sop: &str, axes: &[(DicomTag, &[u16])]) -> DicomFile {
+        let mut dataset = Dataset::new();
+        dataset.put_value(ritk_dicom::tags::SOP_CLASS_UID, VR::UI, sop);
+        dataset.put(DataElement::new(
+            FRAME_INCREMENT_POINTER,
+            VR::AT,
+            PrimitiveValue::Tags(axes.iter().map(|(tag, _)| *tag).collect()),
+        ));
+        for (tag, values) in axes {
+            dataset.put(DataElement::new(
+                *tag,
+                VR::US,
+                PrimitiveValue::U16(values.iter().copied().collect()),
+            ));
+        }
+        let mut meta = ritk_dicom::dataset::FileMeta::default();
+        meta.media_storage_sop_class_uid = sop.to_owned();
+        DicomFile::new(meta, dataset)
+    }
+
+    #[test]
+    fn nm_opens_as_depth_only_when_slice_vector_is_the_sole_varying_axis() {
+        let path = Path::new("synthetic-nm.dcm");
+        let slices: &[u16] = &[1, 2, 3, 4];
+        for axes in [
+            vec![(SLICE, slices)],
+            vec![
+                (ENERGY_WINDOW, &[1, 1, 1, 1][..]),
+                (DETECTOR, &[1, 1, 1, 1][..]),
+                (SLICE, slices),
+            ],
+            vec![
+                (ENERGY_WINDOW, &[1][..]),
+                (DETECTOR, &[2][..]),
+                (SLICE, slices),
+            ],
+        ] {
+            let file = nm_file(NM, &axes);
+            assert!(
+                reject_non_spatial_frame_axes(path, &file, 4, false).is_ok(),
+                "{axes:?}"
+            );
+        }
+    }
+
+    /// PS3.3 C.8.4.8: the pointer is Type 1 and each vector it names is
+    /// Type 1C, so a missing one leaves the frame axis unknown.
+    #[test]
+    fn nm_without_its_frame_axis_attributes_is_refused() {
+        let path = Path::new("synthetic-nm.dcm");
+        let slices: &[u16] = &[1, 2, 3, 4];
+        for (pointer, missing) in [
+            (vec![TIME_SLOT, SLICE], "Time Slot Vector (0054,0070)"),
+            (
+                vec![ENERGY_WINDOW, SLICE],
+                "Energy Window Vector (0054,0010)",
+            ),
+            (vec![SLICE, DETECTOR], "Detector Vector (0054,0020)"),
+        ] {
+            let mut file = nm_file(NM, &[(SLICE, slices)]);
+            file.put(DataElement::new(
+                FRAME_INCREMENT_POINTER,
+                VR::AT,
+                PrimitiveValue::Tags(pointer.into_iter().collect()),
+            ));
+            let diagnostic = format!(
+                "{:#}",
+                reject_non_spatial_frame_axes(path, &file, 4, false).expect_err("unknown axis")
+            );
+            assert!(diagnostic.contains(missing), "{diagnostic}");
+            assert!(diagnostic.contains("vector is missing"), "{diagnostic}");
+        }
+        let mut no_slices = nm_file(NM, &[(SLICE, slices)]);
+        no_slices.remove_element(SLICE);
+        assert!(reject_non_spatial_frame_axes(path, &no_slices, 4, false).is_err());
+
+        let mut no_pointer = nm_file(NM, &[(SLICE, slices)]);
+        no_pointer.remove_element(FRAME_INCREMENT_POINTER);
+        let diagnostic = format!(
+            "{:#}",
+            reject_non_spatial_frame_axes(path, &no_pointer, 4, false).expect_err("Type 1")
+        );
+        assert!(
+            diagnostic.contains("no Frame Increment Pointer"),
+            "{diagnostic}"
+        );
+        // One frame needs no axis, and other IODs keep their own rules.
+        assert!(reject_non_spatial_frame_axes(path, &no_pointer, 1, false).is_ok());
+        let mut other = nm_file("1.2.840.10008.5.1.4.1.1.7.3", &[(SLICE, slices)]);
+        other.remove_element(FRAME_INCREMENT_POINTER);
+        assert!(reject_non_spatial_frame_axes(path, &other, 4, false).is_ok());
+    }
+
+    #[test]
+    fn nm_time_angle_and_energy_axes_are_not_depth() {
+        let path = Path::new("synthetic-nm.dcm");
+        let unlisted = DicomTag::new(0x0009, 0x1010);
+        for (axis, name) in [
+            (TIME_SLOT, "Time Slot Vector"),
+            (ROTATION, "Rotation Vector"),
+            (ENERGY_WINDOW, "Energy Window Vector"),
+            (unlisted, "unrecognized"),
+        ] {
+            let file = nm_file(NM, &[(axis, &[1, 2, 1, 2]), (SLICE, &[1, 1, 2, 2])]);
+            let diagnostic = format!(
+                "{:#}",
+                reject_non_spatial_frame_axes(path, &file, 4, false)
+                    .expect_err("non-spatial NM axis")
+            );
+            assert!(diagnostic.contains(name), "{diagnostic}");
+            assert!(diagnostic.contains(&axis.to_string()), "{diagnostic}");
+            // A single frame, or a non-NM object, is outside this decision.
+            assert!(reject_non_spatial_frame_axes(path, &file, 1, false).is_ok());
+            let other = nm_file("1.2.840.10008.5.1.4.1.1.7.3", &[(axis, &[1, 2, 1, 2])]);
+            assert!(reject_non_spatial_frame_axes(path, &other, 4, false).is_ok());
+        }
     }
 }

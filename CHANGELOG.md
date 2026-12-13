@@ -34,6 +34,10 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 
 - [minor] `DicomReadMetadata::read_segmentation` checks the SEG frame against every retained source instance before decoding its pixels. Standalone reads still support files without an image reference (#1512).
 
+### Fixed
+
+- [patch] Multi-frame NM objects open as depth only when the frame axis is known to be spatial, and fail closed otherwise. A file is refused when its Frame Increment Pointer (0028,0009) is missing, when a vector the pointer names is missing (PS3.3 C.8.4.8 makes the pointer Type 1 and each named vector Type 1C), or when any named axis other than Slice Vector (0054,0080), such as time slot, time slice, rotation, angular view, energy window or detector, varies across frames. The file and byte readers share one check, and the error names the axis (#1274).
+
 ## ritk-dicom 0.7.1 (unreleased)
 
 ### Fixed
