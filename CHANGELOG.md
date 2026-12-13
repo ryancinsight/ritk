@@ -22,7 +22,7 @@
 
 ### Fixed
 
-- [patch] Refuse multi-frame NM objects whose Frame Increment Pointer varies any axis other than Slice Vector (0054,0080), such as time slot, time slice, rotation, angular view, energy window or detector, instead of stacking those frames as depth. The file and byte readers share the check, and the error names the axis (#1274).
+- [patch] Multi-frame NM objects open as depth only when the frame axis is known to be spatial, and fail closed otherwise. A file is refused when its Frame Increment Pointer (0028,0009) is missing, when a vector the pointer names is missing (PS3.3 C.8.4.8 makes the pointer Type 1 and each named vector Type 1C), or when any named axis other than Slice Vector (0054,0080), such as time slot, time slice, rotation, angular view, energy window or detector, varies across frames. The file and byte readers share one check, and the error names the axis (#1274).
 
 ## ritk-dicom 0.7.1 (unreleased)
 

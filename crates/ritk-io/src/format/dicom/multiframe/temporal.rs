@@ -61,12 +61,10 @@ fn reject_cine_frame_axis(
 ) -> Result<()> {
     const FRAME_TIME: DicomTag = DicomTag::new(0x0018, 0x1063);
     const FRAME_TIME_VECTOR: DicomTag = DicomTag::new(0x0018, 0x1065);
-    if let Some(tags) = pointer {
-        if tags.contains(&FRAME_TIME) || tags.contains(&FRAME_TIME_VECTOR) {
-            bail!(
-                "DICOM multiframe: Frame Increment Pointer declares temporal cine in {path:?}; this spatial volume reader cannot interpret time as depth"
-            );
-        }
+    if pointer.is_some_and(|tags| tags.contains(&FRAME_TIME) || tags.contains(&FRAME_TIME_VECTOR)) {
+        bail!(
+            "DICOM multiframe: Frame Increment Pointer declares temporal cine in {path:?}; this spatial volume reader cannot interpret time as depth"
+        );
     }
     // PS3.3 C.8.5.6.1.4 defines temporal sequencing for this legacy SOP.
     // A missing or nonstandard pointer cannot establish a spatial frame axis.
@@ -79,10 +77,12 @@ fn reject_cine_frame_axis(
 }
 
 /// PS3.3 C.8.4.8 indexes NM frames by every vector the Frame Increment Pointer
-/// names; only Slice Vector (0054,0080) is spatial. Allow-list: every other
-/// named axis must be absent or hold one distinct value, so energy windows,
-/// detectors, phases, rotations, gates, angles, time slices and any future
-/// axis fail closed instead of becoming depth.
+/// names; only Slice Vector (0054,0080) is spatial. Fail closed: the pointer
+/// is Type 1 and each vector it names is Type 1C, so a missing pointer or a
+/// missing named vector leaves the frame axis unknown. Allow-list: every other
+/// named axis must hold one distinct value, so energy windows, detectors,
+/// phases, rotations, gates, angles, time slices and any future axis are
+/// refused instead of becoming depth.
 fn reject_nm_frame_axes(path: &Path, obj: &DicomFile, pointer: Option<&[DicomTag]>) -> Result<()> {
     const SLICE_VECTOR: DicomTag = DicomTag::new(0x0054, 0x0080);
     let is_nm = |uid: &str| {
@@ -95,13 +95,21 @@ fn reject_nm_frame_axes(path: &Path, obj: &DicomFile, pointer: Option<&[DicomTag
     if !(dataset_nm || is_nm(obj.meta().media_storage_sop_class_uid())) {
         return Ok(());
     }
-    let Some(tags) = pointer else {
-        return Ok(());
+    let Some(tags) = pointer.filter(|tags| !tags.is_empty()) else {
+        bail!(
+            "DICOM multiframe: multi-frame NM in {path:?} has no Frame Increment Pointer (0028,0009); PS3.3 C.8.4.8 requires it, so the frame axis is unknown and cannot be read as depth"
+        );
     };
-    for &axis in tags.iter().filter(|&&tag| tag != SLICE_VECTOR) {
+    for &axis in tags {
         let Some(element) = obj.get(axis) else {
-            continue;
+            bail!(
+                "DICOM multiframe: NM Frame Increment Pointer names {} {axis} but that vector is missing in {path:?}; PS3.3 C.8.4.8 requires it, so the frame axis is unknown",
+                nm_axis_name(axis)
+            );
         };
+        if axis == SLICE_VECTOR {
+            continue;
+        }
         let values = element.to_str().with_context(|| {
             format!("DICOM multiframe: NM frame axis {axis} is not a value vector in {path:?}")
         })?;
@@ -125,6 +133,7 @@ fn nm_axis_name(tag: DicomTag) -> &'static str {
         (0x0054, 0x0050) => "Rotation Vector",
         (0x0054, 0x0060) => "R-R Interval Vector",
         (0x0054, 0x0070) => "Time Slot Vector",
+        (0x0054, 0x0080) => "Slice Vector",
         (0x0054, 0x0090) => "Angular View Vector",
         (0x0054, 0x0100) => "Time Slice Vector",
         _ => "unrecognized",
@@ -347,13 +356,54 @@ mod tests {
                 "{axes:?}"
             );
         }
-        let mut absent = nm_file(NM, &[(SLICE, slices)]);
-        absent.put(DataElement::new(
-            FRAME_INCREMENT_POINTER,
-            VR::AT,
-            PrimitiveValue::Tags([TIME_SLOT, SLICE].into_iter().collect()),
-        ));
-        assert!(reject_non_spatial_frame_axes(path, &absent, 4, false).is_ok());
+    }
+
+    /// PS3.3 C.8.4.8: the pointer is Type 1 and each vector it names is
+    /// Type 1C, so a missing one leaves the frame axis unknown.
+    #[test]
+    fn nm_without_its_frame_axis_attributes_is_refused() {
+        let path = Path::new("synthetic-nm.dcm");
+        let slices: &[u16] = &[1, 2, 3, 4];
+        for (pointer, missing) in [
+            (vec![TIME_SLOT, SLICE], "Time Slot Vector (0054,0070)"),
+            (
+                vec![ENERGY_WINDOW, SLICE],
+                "Energy Window Vector (0054,0010)",
+            ),
+            (vec![SLICE, DETECTOR], "Detector Vector (0054,0020)"),
+        ] {
+            let mut file = nm_file(NM, &[(SLICE, slices)]);
+            file.put(DataElement::new(
+                FRAME_INCREMENT_POINTER,
+                VR::AT,
+                PrimitiveValue::Tags(pointer.into_iter().collect()),
+            ));
+            let diagnostic = format!(
+                "{:#}",
+                reject_non_spatial_frame_axes(path, &file, 4, false).expect_err("unknown axis")
+            );
+            assert!(diagnostic.contains(missing), "{diagnostic}");
+            assert!(diagnostic.contains("vector is missing"), "{diagnostic}");
+        }
+        let mut no_slices = nm_file(NM, &[(SLICE, slices)]);
+        no_slices.remove_element(SLICE);
+        assert!(reject_non_spatial_frame_axes(path, &no_slices, 4, false).is_err());
+
+        let mut no_pointer = nm_file(NM, &[(SLICE, slices)]);
+        no_pointer.remove_element(FRAME_INCREMENT_POINTER);
+        let diagnostic = format!(
+            "{:#}",
+            reject_non_spatial_frame_axes(path, &no_pointer, 4, false).expect_err("Type 1")
+        );
+        assert!(
+            diagnostic.contains("no Frame Increment Pointer"),
+            "{diagnostic}"
+        );
+        // One frame needs no axis, and other IODs keep their own rules.
+        assert!(reject_non_spatial_frame_axes(path, &no_pointer, 1, false).is_ok());
+        let mut other = nm_file("1.2.840.10008.5.1.4.1.1.7.3", &[(SLICE, slices)]);
+        other.remove_element(FRAME_INCREMENT_POINTER);
+        assert!(reject_non_spatial_frame_axes(path, &other, 4, false).is_ok());
     }
 
     #[test]
