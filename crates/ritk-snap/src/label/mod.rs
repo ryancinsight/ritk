@@ -21,6 +21,8 @@
 use ritk_annotation::{AnnotationError, LabelId, LabelMap, LabelTable, UndoRedoStack};
 use ritk_annotation::{RgbaBytes, Visibility};
 
+pub(crate) mod brush;
+use brush::Brush;
 mod history;
 use history::{Edit, VoxelChange};
 
@@ -176,13 +178,12 @@ impl LabelEditor {
 
     /// Paint a closed integer ball with the active label.
     pub fn paint_sphere(&mut self, center: [usize; 3], radius: usize) -> Result<usize, String> {
-        validate_label_exists(&self.current_map().table, self.active_label_id)?;
-        self.apply_sphere(center, radius, self.active_label_id)
+        self.apply_brush(center, Brush::Voxels(radius), self.active_label_id)
     }
 
     /// Erase a closed integer ball to background label `0`.
     pub fn erase_sphere(&mut self, center: [usize; 3], radius: usize) -> Result<usize, String> {
-        self.apply_sphere(center, radius, LabelId::BACKGROUND)
+        self.apply_brush(center, Brush::Voxels(radius), LabelId::BACKGROUND)
     }
 
     /// Undo a stroke, standalone dab or table edit.
@@ -228,26 +229,21 @@ impl LabelEditor {
             .collect()
     }
 
-    fn apply_sphere(
+    pub(crate) fn apply_brush(
         &mut self,
         center: [usize; 3],
-        radius: usize,
+        brush: Brush,
         label_id: LabelId,
     ) -> Result<usize, String> {
-        validate_index(self.current_map().shape.0, center)?;
-
+        if label_id != LabelId::BACKGROUND {
+            validate_label_exists(&self.map.table, label_id)?;
+        }
         let shape = self.map.shape.0;
-        let [z_min, y_min, x_min] = [
-            center[0].saturating_sub(radius),
-            center[1].saturating_sub(radius),
-            center[2].saturating_sub(radius),
-        ];
-        let [z_max, y_max, x_max] = [
-            center[0].saturating_add(radius).min(shape[0] - 1),
-            center[1].saturating_add(radius).min(shape[1] - 1),
-            center[2].saturating_add(radius).min(shape[2] - 1),
-        ];
-        let radius_squared = radius.saturating_mul(radius);
+        validate_index(shape, center)?;
+        let range = brush.extents(shape);
+        let [z_min, y_min, x_min] = std::array::from_fn(|i| center[i].saturating_sub(range[i]));
+        let [z_max, y_max, x_max] =
+            std::array::from_fn(|i| center[i].saturating_add(range[i]).min(shape[i] - 1));
         let mut standalone = Vec::new();
         let changes = self.stroke.as_mut().unwrap_or(&mut standalone);
         let start = changes.len();
@@ -258,11 +254,7 @@ impl LabelEditor {
                 let dy = y.abs_diff(center[1]);
                 for x in x_min..=x_max {
                     let dx = x.abs_diff(center[2]);
-                    let distance_squared = dz
-                        .saturating_mul(dz)
-                        .saturating_add(dy.saturating_mul(dy))
-                        .saturating_add(dx.saturating_mul(dx));
-                    if distance_squared <= radius_squared {
+                    if brush.contains([dz, dy, dx]) {
                         let idx = [z, y, x];
                         let old = self.map.label_at(idx);
                         if old != label_id {

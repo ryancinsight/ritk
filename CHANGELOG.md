@@ -95,6 +95,7 @@ One cohort publishes every library crate that has unreleased changes. `ritk-spat
 
 ### Added
 
+- [minor] Choose a single voxel or a brush radius of one or two voxels or millimetres for label painting and erasing in AsterSlice.
 - [minor] Add a foreground label from the File menu and undo its creation separately from paint strokes (#1480).
 - [minor] Import DICOM SEG into the active panel only after verifying a common coordinate frame and matching geometry (#1512).
 

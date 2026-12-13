@@ -12,7 +12,7 @@ fn sparse_history_coalesces_drag_and_ends_on_focus_loss() {
         app.loaded = Some(test_volume([1, 1, 12]));
         app.assign_pointer_tool(PointerButton::Right, ToolKind::LabelPaint)
             .expect("right button can be remapped");
-        app.label_brush_radius = 0;
+        app.label_brush_radius = crate::label::brush::BrushRadius::Voxels(0);
         app
     });
     let viewport = viewport([12, 1]);
