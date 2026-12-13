@@ -13,6 +13,7 @@ use ritk_dicom::{
 };
 
 use super::dicomdir::{discover_files_with_budget, is_dicomdir};
+use super::import::import_instance;
 use super::parse::extract_dicom_metadata;
 use super::types::{DicomSeriesInfo, DicomSliceMetadata, SeriesFirstSeen};
 use super::DicomReadBudget;
@@ -20,7 +21,13 @@ use crate::format::dicom::identity::{image_series_uid, optional_uid, CONCATENATI
 use crate::format::dicom::networking::scp::StoredInstance;
 use crate::format::dicom::object_model::{DicomObjectModel, DicomObjectNode, DicomSourceFraming};
 
+mod byte_inputs;
 pub(super) mod catalog;
+
+pub use byte_inputs::{
+    scan_dicom_import_bytes, scan_dicom_import_bytes_with_budget, scan_dicom_part10_bytes,
+    scan_dicom_part10_bytes_with_budget,
+};
 mod finalize;
 mod geometry;
 mod metadata;
@@ -307,43 +314,6 @@ pub fn scan_dicom_instances_with_budget(
         )?;
     }
     accumulator.finish(PathBuf::from("scp://series"))
-}
-
-/// Scan named Part 10 payloads as one image series without writing files.
-///
-/// Names are diagnostic identities, never filesystem paths to open.
-///
-/// # Errors
-/// Rejects empty, malformed, unidentified, or mixed-series inputs. A pathless
-/// DICOMDIR cannot resolve filesystem references and is rejected.
-pub fn scan_dicom_part10_bytes(files: &[(&str, &[u8])]) -> Result<DicomSeriesInfo> {
-    scan_dicom_part10_bytes_with_budget(files, &DicomReadBudget::DEFAULT)
-}
-
-/// Scan named Part 10 payloads using an explicit parser resource budget.
-pub fn scan_dicom_part10_bytes_with_budget(
-    files: &[(&str, &[u8])],
-    budget: &DicomReadBudget,
-) -> Result<DicomSeriesInfo> {
-    budget.checked_instances(files.len())?;
-    let mut accumulator = SeriesScan::default();
-    let parser_budget = budget.parser();
-    for (name, bytes) in files {
-        if is_dicomdir(Path::new(name)) {
-            bail!("pathless DICOMDIR references cannot be resolved");
-        }
-        let object = parse_bytes_with_budget::<NativeBackend>(bytes, &parser_budget)
-            .context("failed to parse DICOM byte payload")?;
-        accumulator.push(
-            &object,
-            PathBuf::from(format!("dropped://{name}")),
-            bytes.to_vec(),
-            None,
-            budget,
-            DicomSourceFraming::OriginalPart10,
-        )?;
-    }
-    accumulator.finish(PathBuf::from("dropped://series"))
 }
 
 #[derive(Default)]

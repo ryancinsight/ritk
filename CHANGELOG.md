@@ -45,6 +45,7 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 - [patch] Multi-frame NM objects open as depth only when the frame axis is known to be spatial, and fail closed otherwise. A file is refused when its Frame Increment Pointer (0028,0009) is missing, when a vector the pointer names is missing (PS3.3 C.8.4.8 makes the pointer Type 1 and each named vector Type 1C), or when a named vector does not hold exactly one value per frame (PS3.3 C.8.4.8), or when any named axis other than Slice Vector (0054,0080), such as time slot, time slice, rotation, angular view, energy window or detector, varies across frames. The file and byte readers share one check, and the error names the axis (#1274).
 - [patch] Keep the failing DICOM acquisition attribute in catalog and AsterSlice open diagnostics while omitting clinical source paths.
 - [patch] Record in-memory C-STORE file meta as reconstructed. AsterSlice browser exports now require original file meta on every selected instance and clear a previous copy after rejection.
+- [patch] Strict and compatible named DICOM scans preserve the parser error context, declared size and limit when rejecting oversized input before copying it (#1443).
 
 ## ritk-dicom 0.7.1 (unreleased)
 

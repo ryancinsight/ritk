@@ -177,7 +177,10 @@ fn probe(
     check_identities(&selected)
 }
 
-fn detect(data: &[u8], budget: &ParseBudget) -> Result<TransferSyntaxKind, NativeRecoveryError> {
+pub(crate) fn detect_native_syntax(
+    data: &[u8],
+    budget: &ParseBudget,
+) -> Result<TransferSyntaxKind, NativeRecoveryError> {
     let mut found = None;
     let mut identity_failure = None;
     let mut duplicate = None;
@@ -247,7 +250,7 @@ pub(super) fn recover_native_dataset_bytes(
         probe(&input, syntax, budget, false)?;
         syntax.clone()
     } else {
-        detect(&input, budget)?
+        detect_native_syntax(&input, budget)?
     };
     let dataset = Dataset::parse_native(input, &syntax, budget).map_err(map_parse)?;
     Ok(NativeDatasetRecovery { dataset, syntax })

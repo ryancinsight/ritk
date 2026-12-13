@@ -22,6 +22,7 @@ pub use data_set::{
     RepairSummary, RepairValueReport, UnresolvedRepairCounts,
 };
 pub use location::{RepairLocation, RepairSequenceItem};
+pub(crate) use native::detect_native_syntax;
 use native::recover_native_dataset_bytes;
 pub use native::{recover_native_dataset, NativeDatasetRecovery, NativeRecoveryError};
 pub use study::{
