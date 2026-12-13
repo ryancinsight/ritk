@@ -50,7 +50,7 @@ pub(in crate::format::dicom) fn reject_non_spatial_frame_axes(
         }
     };
     reject_cine_frame_axis(path, pointer, legacy_us)?;
-    reject_nm_frame_axes(path, obj, pointer)
+    reject_nm_frame_axes(path, obj, pointer, frames)
 }
 
 /// A scalar or vector Frame Increment Pointer identifies time, not depth.
@@ -82,8 +82,15 @@ fn reject_cine_frame_axis(
 /// missing named vector leaves the frame axis unknown. Allow-list: every other
 /// named axis must hold one distinct value, so energy windows, detectors,
 /// phases, rotations, gates, angles, time slices and any future axis are
-/// refused instead of becoming depth.
-fn reject_nm_frame_axes(path: &Path, obj: &DicomFile, pointer: Option<&[DicomTag]>) -> Result<()> {
+/// refused instead of becoming depth. Each named vector holds one value per
+/// frame (C.8.4.8.1.2), so a vector of any other length leaves some frames
+/// with an unknown axis value and is refused too.
+fn reject_nm_frame_axes(
+    path: &Path,
+    obj: &DicomFile,
+    pointer: Option<&[DicomTag]>,
+    frames: usize,
+) -> Result<()> {
     const SLICE_VECTOR: DicomTag = DicomTag::new(0x0054, 0x0080);
     let is_nm = |uid: &str| {
         classify_sop_class(uid.trim_end_matches('\0')) == SopClassKind::NuclearMedicineImageStorage
@@ -107,15 +114,21 @@ fn reject_nm_frame_axes(path: &Path, obj: &DicomFile, pointer: Option<&[DicomTag
                 nm_axis_name(axis)
             );
         };
-        if axis == SLICE_VECTOR {
-            continue;
-        }
         let values = element.to_str().with_context(|| {
             format!("DICOM multiframe: NM frame axis {axis} is not a value vector in {path:?}")
         })?;
-        let mut values = values.split('\\').map(str::trim);
-        let first = values.next();
-        if values.any(|value| Some(value) != first) {
+        let values: Vec<&str> = values.split('\\').map(str::trim).collect();
+        if values.len() != frames {
+            bail!(
+                "DICOM multiframe: NM {} {axis} holds {} values for {frames} frames in {path:?}; PS3.3 C.8.4.8 requires one value per frame",
+                nm_axis_name(axis),
+                values.len()
+            );
+        }
+        if axis == SLICE_VECTOR {
+            continue;
+        }
+        if values.iter().any(|value| *value != values[0]) {
             bail!(
                 "DICOM multiframe: NM Frame Increment Pointer axis {} {axis} varies across frames in {path:?}; this spatial volume reader opens only Slice Vector (0054,0080) as depth",
                 nm_axis_name(axis)
@@ -344,17 +357,40 @@ mod tests {
                 (DETECTOR, &[1, 1, 1, 1][..]),
                 (SLICE, slices),
             ],
-            vec![
-                (ENERGY_WINDOW, &[1][..]),
-                (DETECTOR, &[2][..]),
-                (SLICE, slices),
-            ],
         ] {
             let file = nm_file(NM, &axes);
             assert!(
                 reject_non_spatial_frame_axes(path, &file, 4, false).is_ok(),
                 "{axes:?}"
             );
+        }
+    }
+
+    /// C.8.4.8.1.2: each named vector holds one value per frame, so a short
+    /// or long vector leaves some frames with an unknown axis value.
+    #[test]
+    fn nm_vector_with_a_value_count_other_than_the_frame_count_is_refused() {
+        let path = Path::new("synthetic-nm.dcm");
+        let slices: &[u16] = &[1, 2, 3, 4];
+        for (axes, short) in [
+            (
+                vec![
+                    (ENERGY_WINDOW, &[1][..]),
+                    (DETECTOR, &[2][..]),
+                    (SLICE, slices),
+                ],
+                "Energy Window Vector",
+            ),
+            (vec![(SLICE, &[1, 2, 3][..])], "Slice Vector"),
+            (vec![(SLICE, &[1, 2, 3, 4, 5][..])], "Slice Vector"),
+        ] {
+            let file = nm_file(NM, &axes);
+            let diagnostic = format!(
+                "{:#}",
+                reject_non_spatial_frame_axes(path, &file, 4, false).expect_err("length")
+            );
+            assert!(diagnostic.contains(short), "{diagnostic}");
+            assert!(diagnostic.contains("values for 4 frames"), "{diagnostic}");
         }
     }
 
