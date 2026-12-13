@@ -8,9 +8,15 @@
 
 # CHANGELOG
 
-## [patch] ritk-filter 0.7.1 and ritk-nifti 0.6.1 (unreleased)
+## ritk-nifti 0.6.1 [patch] (unreleased)
 
-Preserve strictly increasing distance envelope starts (#1535). Decode unsigned 16-bit intensities with calibration and labels without scaling (#1536). The distance regression compares every sample against direct nearest-point distances.
+Decode unsigned 16-bit intensities with calibration and labels without scaling (#1536).
+
+## ritk-filter 0.7.1 (unreleased)
+
+### Fixed
+
+- [patch] Correct physical Euclidean distance near coincident crossings and remove the finite cap on squared distances ([#1535](https://github.com/ryancinsight/ritk/issues/1535)). Uniform masks now follow the finite ITK convention for a missing Maurer border.
 
 ## ritk-annotation 0.6.1 (unreleased)
 

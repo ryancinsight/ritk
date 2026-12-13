@@ -16,7 +16,9 @@
 //!    `−d`, background voxels `+d`; with `true`, the signs are swapped.
 //!
 //! `squared_distance` returns `d²` (signed); `use_image_spacing = false` ignores
-//! the image spacing (unit voxels).
+//! the image spacing (unit voxels). Without a border the ITK squared
+//! map retains the maximum finite pixel value. Only the square-root
+//! pass applies the inside/outside sign in that case.
 //!
 //! Validated bit-exact (max-err 0.0) against `sitk.SignedMaurerDistanceMap` across
 //! circle, L-shape, random-blob and signed-distance-threshold inputs.
@@ -176,6 +178,18 @@ pub(crate) fn signed_maurer_core(
         }
     }
 
+    // With a connected rectangular grid, no in-image border means a
+    // uniform mask. ITK leaves the squared map at its initial maximum.
+    if !border.iter().any(|&b| b) {
+        let value = if squared {
+            f32::MAX
+        } else if fg.first().copied() == Some(inside_is_positive) {
+            f32::MAX.sqrt()
+        } else {
+            -f32::MAX.sqrt()
+        };
+        return vec![value; fg.len()];
+    }
     let d = euclidean_dt(&border, dims, spacing);
     let inside_sign = if inside_is_positive { 1.0f32 } else { -1.0f32 };
     fg.iter()

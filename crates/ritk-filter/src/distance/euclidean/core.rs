@@ -3,125 +3,112 @@
 //! Pure mathematical functions: no image I/O, no coeus dependency.
 #![forbid(unsafe_code)]
 
-pub(super) const INF: f64 = 1e30_f64;
+/// Index differences are exact for addressable image rows up to 2^53.
+/// Form the physical displacement before squaring, so even a spacing
+/// whose square overflows contributes zero at its own site.
+#[inline]
+fn squared_offset(x: usize, site: usize, spacing: f64) -> f64 {
+    let d = x.abs_diff(site) as f64 * spacing;
+    d * d
+}
 
-/// 1-D first pass: squared 1-D distance to nearest foreground along one axis.
-/// `fg_row[i] = true` iff voxel i is foreground. `s` is the voxel spacing in mm.
-/// Writes squared distances `(dist_mm)²` into `out[0..n]`.
-pub(super) fn phase1_row(fg_row: &[bool], n: usize, s: f64, out: &mut [f64]) {
-    // Forward scan: accumulate distance from left-most foreground
-    if fg_row[0] {
-        out[0] = 0.0;
-    } else {
-        out[0] = INF;
-    }
-    for i in 1..n {
-        if fg_row[i] {
-            out[i] = 0.0;
-        } else if out[i - 1] < INF {
-            out[i] = out[i - 1] + s;
-        } else {
-            out[i] = INF;
+/// The nearest seed on each side is sufficient. Convert its integer
+/// distance once, avoiding accumulated rounding of repeated spacing steps.
+fn phase1_row(foreground: &[bool], spacing: f64, out: &mut [f64]) {
+    let mut left = None;
+    for (x, &seed) in foreground.iter().enumerate() {
+        if seed {
+            left = Some(x);
         }
+        out[x] = left.map_or(f64::INFINITY, |i| squared_offset(x, i, spacing));
     }
-    // Backward scan: correct for foreground to the right
-    for i in (0..n - 1).rev() {
-        let d = out[i + 1] + s;
-        if d < out[i] {
-            out[i] = d;
+    let mut right = None;
+    for (x, &seed) in foreground.iter().enumerate().rev() {
+        if seed {
+            right = Some(x);
+        } else if let Some(i) = right {
+            out[x] = out[x].min(squared_offset(x, i, spacing));
         }
-    }
-    // Square to get squared distances
-    for v in out.iter_mut() {
-        *v = *v * *v;
     }
 }
 
-/// Meijster separability function: voxel index `x` at which parabola centered at `u`
-/// overtakes the one centered at `i`, given accumulated squared distances `gi` and `gu`
-/// and spacing `s` in mm.
+struct Segment {
+    site: usize,
+    start: usize,
+}
+
+/// For i < u, the cost at i minus the cost at u increases linearly
+/// with slope 2(u−i)s². Its unique root is
+/// (i+u)/2 + (g[u]−g[i])/(2(u−i)s²). Equal heights give an exact
+/// integer bisector test. For extreme scales, use staged division
+/// if the slope would lose its normal representation.
 ///
-/// Derivation: solve `(x−i)²s² + gi = (x−u)²s² + gu` for x:
-/// `x = (s²(u²−i²) + gu − gi) / (2s²(u−i))`
+/// At the nearest integer sample k the first strict win is k or k+1.
+/// Compare the actual costs there: rounding the root to an integer
+/// alone cannot distinguish opposite sides of a storage rounding tie.
+/// Saturation projects out-of-row roots onto the nearest endpoint,
+/// including ±∞ when the spacing is smaller than a normal number.
 #[inline]
-pub(super) fn sep(i: isize, u: isize, gi: f64, gu: f64, s: f64) -> isize {
-    let s2 = s * s;
-    let num = s2 * (u * u - i * i) as f64 + gu - gi;
-    let den = 2.0 * s2 * (u - i) as f64;
-    (num / den).floor() as isize
+fn first_win(i: usize, u: usize, costs: &[f64], spacing: f64) -> usize {
+    let gap = u - i;
+    let delta = costs[u] - costs[i];
+    if delta == 0.0 {
+        return i + gap / 2 + 1;
+    }
+    let span = 2.0 * gap as f64;
+    let slope = span * spacing * spacing;
+    let shift = if slope.is_normal() {
+        delta / slope
+    } else {
+        (delta / spacing) / span / spacing
+    };
+    let root = (i as f64 + u as f64) * 0.5 + shift;
+    let sample = (root.round() as usize).min(costs.len() - 1);
+    let earlier = squared_offset(sample, i, spacing) + costs[i];
+    let later = squared_offset(sample, u, spacing) + costs[u];
+    sample + usize::from(earlier <= later)
 }
 
-/// Distance contribution of parabola centered at index `i` evaluated at `x`.
-/// `gi` = accumulated squared distance from previous axis.
-#[inline]
-pub(super) fn f_dt(x: isize, i: isize, gi: f64, s: f64) -> f64 {
-    let d = (x - i) as f64 * s;
-    d * d + gi
-}
-
-/// Meijster parabolic lower-envelope pass for one row.
-/// Input: `g[i]` = accumulated squared distance from all previous axes at position i.
-/// Writes updated squared distances into `dt[0..n]`.
-/// `s_stack[0..n]` and `t_stack[0..n]` are scratch buffers for the envelope stack.
-pub(super) fn meijster_row(
-    g: &[f64],
-    n: usize,
-    s: f64,
-    s_stack: &mut [isize],
-    t_stack: &mut [isize],
-    dt: &mut [f64],
-) {
-    debug_assert!(s_stack.len() >= n);
-    debug_assert!(t_stack.len() >= n);
-    debug_assert!(dt.len() >= n);
-
-    if n == 0 {
+/// Keep strictly increasing first winning samples. If the new site
+/// overtakes the last one by its start, the last site has no interval
+/// left. Use the same discrete boundary to pop and to insert, so a
+/// duplicate start cannot hide a previous minimum. Each site is pushed
+/// and popped at most once. The output intervals partition the row.
+fn meijster_row(costs: &[f64], spacing: f64, envelope: &mut Vec<Segment>, out: &mut [f64]) {
+    if costs.len() == 1 {
+        out[0] = costs[0];
         return;
     }
-    if n == 1 {
-        dt[0] = g[0];
-        return;
-    }
-
-    // Each candidate owns a nonempty integer interval. At a retained
-    // start the incumbent is strictly better, so a rounded intersection
-    // can never admit the challenger at or before that start. The two
-    // parabolas have equal curvature, hence their difference is linear.
-    let mut count = 0;
-    for (u, &gu) in g.iter().enumerate().take(n) {
-        if gu >= INF {
+    envelope.clear();
+    for (site, cost) in costs.iter().enumerate() {
+        if !cost.is_finite() {
             continue;
         }
-        let u = u as isize;
-        let mut start = 0;
-        while count > 0 {
-            let i = s_stack[count - 1];
-            let left = t_stack[count - 1];
-            let gi = g[i as usize];
-            if f_dt(left, i, gi, s) >= f_dt(left, u, gu, s) {
-                count -= 1;
-                continue;
+        let start = loop {
+            let Some(last) = envelope.last() else {
+                break 0;
+            };
+            let x = first_win(last.site, site, costs, spacing);
+            if x > last.start {
+                break x;
             }
-            start = sep(i, u, gi, gu, s).saturating_add(1).max(left + 1);
-            break;
-        }
-        if start < n as isize {
-            s_stack[count] = u;
-            t_stack[count] = start;
-            count += 1;
+            envelope.pop();
+        };
+        if start < costs.len() {
+            envelope.push(Segment { site, start });
         }
     }
-    if count == 0 {
-        dt[..n].fill(INF);
+    if envelope.is_empty() {
+        out.fill(f64::INFINITY);
         return;
     }
-    let mut q = count - 1;
-    // Backward pass: assign distances
-    for u in (0..n).rev() {
-        dt[u] = f_dt(u as isize, s_stack[q], g[s_stack[q] as usize], s);
-        if q > 0 && u as isize == t_stack[q] {
-            q -= 1;
+    let mut end = out.len();
+    for segment in envelope.iter().rev() {
+        let site = segment.site;
+        for (x, value) in (segment.start..end).zip(&mut out[segment.start..end]) {
+            *value = squared_offset(x, site, spacing) + costs[site];
         }
+        end = segment.start;
     }
 }
 
@@ -155,7 +142,7 @@ pub(crate) fn euclidean_dt_with_measure(
     //
     // Safety: `fg` is `&[bool]` (Sync); each closure writes to a disjoint
     // nx-element chunk of g1 — no aliasing across threads.
-    let mut g1 = vec![INF; n_total];
+    let mut g1 = vec![f64::INFINITY; n_total];
     moirai::for_each_chunk_mut_enumerated_with::<moirai::Adaptive, _, _>(
         &mut g1,
         nx,
@@ -164,9 +151,7 @@ pub(crate) fn euclidean_dt_with_measure(
             let iy = chunk_idx % ny;
             let base = iz * ny * nx + iy * nx;
             let row = &fg[base..(base + nx)];
-            let mut phase1_buf = vec![0.0f64; nx];
-            phase1_row(row, nx, sx, &mut phase1_buf);
-            out_chunk.copy_from_slice(&phase1_buf[..nx]);
+            phase1_row(row, sx, out_chunk);
         },
     );
 
@@ -177,28 +162,20 @@ pub(crate) fn euclidean_dt_with_measure(
     //
     // Safety: `g1` is `&[f64]` (Sync); each closure writes to a disjoint
     // ny*nx-element chunk of g2 — no aliasing across threads.
-    let mut g2 = vec![INF; n_total];
+    let mut g2 = vec![f64::INFINITY; n_total];
     moirai::for_each_chunk_mut_enumerated_with::<moirai::Adaptive, _, _>(
         &mut g2,
         ny * nx,
         |iz, out_slice| {
             let mut col_buf = vec![0.0f64; ny];
             let mut dt_buf = vec![0.0f64; ny];
-            let mut s_stack = vec![0isize; ny];
-            let mut t_stack = vec![0isize; ny];
+            let mut envelope = Vec::with_capacity(ny);
             for ix in 0..nx {
                 // Gather Y-column from g1 for this (iz, ix)
                 for iy in 0..ny {
                     col_buf[iy] = g1[iz * ny * nx + iy * nx + ix];
                 }
-                meijster_row(
-                    &col_buf[..ny],
-                    ny,
-                    sy,
-                    &mut s_stack,
-                    &mut t_stack,
-                    &mut dt_buf,
-                );
+                meijster_row(&col_buf, sy, &mut envelope, &mut dt_buf);
                 // Scatter results into this z-slice's output chunk
                 for iy in 0..ny {
                     out_slice[iy * nx + ix] = dt_buf[iy];
@@ -207,48 +184,44 @@ pub(crate) fn euclidean_dt_with_measure(
         },
     );
 
-    // Phase 3: parabolic envelope along Z for each (iy, ix) column — parallel.
-    //
-    // Strategy: transpose g2 from [nz, ny, nx] to [ny*nx, nz] layout so that
-    // each Z-column is a contiguous nz-element chunk in g2_t. moirai then
-    // processes ny*nx independent columns in parallel. The result is stored in
-    // edt2_t (same layout), then scattered back to z-major order.
-    //
-    // Safety: each closure receives a disjoint nz-element chunk of edt2_t
-    // (assigned by moirai's chunk logic); g2_t is captured immutably.
-    let n_cols = ny * nx;
-    // Forward transpose: g2_t[col*nz + iz] = g2[iz*n_cols + col]
-    let mut g2_t = vec![INF; n_cols * nz];
-    for iz in 0..nz {
-        for col in 0..n_cols {
-            g2_t[col * nz + iz] = g2[iz * n_cols + col];
-        }
+    // Apply the requested measure once, after all nontrivial axes.
+    let finish = |squared: f64| match measure {
+        crate::distance::DistanceMeasure::Euclidean => squared.sqrt() as f32,
+        crate::distance::DistanceMeasure::Squared => squared as f32,
+    };
+    // A one-slice image has no Z displacement or transpose to perform.
+    if nz == 1 {
+        return g2.into_iter().map(finish).collect();
     }
-    // Parallel Z-column processing: output in the same transposed layout (edt2_t)
-    let mut edt2_t = vec![0.0f64; n_cols * nz];
-    moirai::for_each_chunk_mut_enumerated_with::<moirai::Adaptive, _, _>(
-        &mut edt2_t,
+
+    // Reuse the first-pass volume as transposed Z output. Each worker
+    // gathers one column directly, eliminating the full input transpose.
+    let n_cols = ny * nx;
+    // One task reuses a gather buffer and an envelope across whole
+    // columns. Each unit reads nz costs and writes nz squared distances.
+    moirai::for_each_unit_task_mut_with::<moirai::Adaptive, _, _, _, _>(
+        &mut g1,
         nz,
-        |col, out_chunk| {
-            let col_data = &g2_t[col * nz..(col + 1) * nz];
-            let mut dt_buf = vec![0.0f64; nz];
-            let mut s_stack = vec![0isize; nz];
-            let mut t_stack = vec![0isize; nz];
-            meijster_row(col_data, nz, sz, &mut s_stack, &mut t_stack, &mut dt_buf);
-            out_chunk.copy_from_slice(&dt_buf[..nz]);
+        nz.saturating_mul(2 * size_of::<f64>()),
+        || (vec![0.0; nz], Vec::with_capacity(nz)),
+        |(costs, envelope), first, columns| {
+            for (col, out) in (first..).zip(columns.chunks_exact_mut(nz)) {
+                for (cost, &value) in costs.iter_mut().zip(g2[col..].iter().step_by(n_cols)) {
+                    *cost = value;
+                }
+                meijster_row(costs, sz, envelope, out);
+            }
         },
     );
-    // Scatter into z-major order, applying the selected measure once at the
-    // operation boundary.
-    (0..n_total)
-        .map(|flat| {
-            let iz = flat / n_cols;
-            let col = flat % n_cols;
-            let squared = edt2_t[col * nz + iz];
-            match measure {
-                crate::distance::DistanceMeasure::Euclidean => squared.sqrt() as f32,
-                crate::distance::DistanceMeasure::Squared => squared as f32,
+    let mut result = vec![0.0; n_total];
+    moirai::for_each_chunk_mut_enumerated_with::<moirai::Adaptive, _, _>(
+        &mut result,
+        n_cols,
+        |iz, plane| {
+            for (pixel, &squared) in plane.iter_mut().zip(g1[iz..].iter().step_by(nz)) {
+                *pixel = finish(squared);
             }
-        })
-        .collect()
+        },
+    );
+    result
 }
