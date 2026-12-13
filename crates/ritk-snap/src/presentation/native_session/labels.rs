@@ -8,6 +8,8 @@ use ritk_annotation::{LabelId, Visibility};
 pub(super) enum LabelAction {
     #[cfg(not(target_arch = "wasm32"))]
     Nifti,
+    #[cfg(not(target_arch = "wasm32"))]
+    Seg,
     Next,
     Visibility,
     Undo,
@@ -21,8 +23,8 @@ impl LabelAction {
             return false;
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if self == Self::Nifti {
-            return Self::import(app);
+        if matches!(self, Self::Nifti | Self::Seg) {
+            return self.import(app);
         }
         let Some(editor) = app.label_editor.as_mut() else {
             app.status_message = "Paint or import labels first.".into();
@@ -81,12 +83,12 @@ impl LabelAction {
                 .then_some(())
                 .ok_or_else(|| "No label edit to redo.".into()),
             #[cfg(not(target_arch = "wasm32"))]
-            Self::Nifti => unreachable!("file commands precede editor access"),
+            Self::Nifti | Self::Seg => unreachable!("file commands precede editor access"),
         }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn import(app: &mut SnapApp) -> bool {
+    fn import(self, app: &mut SnapApp) -> bool {
         // A redo branch also contains edits. Never discard either direction
         // of history as a side effect of choosing another mask.
         if app
@@ -99,7 +101,8 @@ impl LabelAction {
             return true;
         }
         match super::dialog::pick_file() {
-            Ok(Some(path)) => app.load_segmentation_nifti_file(&path),
+            Ok(Some(path)) if self == Self::Nifti => app.load_segmentation_nifti_file(&path),
+            Ok(Some(path)) => app.load_segmentation_dicom_seg_file(&path),
             Ok(None) => return false,
             Err(error) => app.status_message = format!("Label file selection failed: {error}"),
         }

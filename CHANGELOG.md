@@ -50,6 +50,8 @@
 
 ### Added
 
+- [minor] Import DICOM SEG into the active panel only after verifying a common coordinate frame and matching geometry (#1512).
+
 - [minor] List each echo, phase, or acquisition stack inside one DICOM series as its own study entry, so a dual-echo or multi-phase series opens as separate volumes (#1299).
 
 - [minor] Keep parallel comparison panes synchronized after switching to sagittal or coronal. Intersecting panes show the selected plane’s cross-reference line on web and Windows.
@@ -137,6 +139,10 @@
 
 ## ritk-dicom 0.7.0 (unreleased)
 
+### Fixed
+
+- [patch] Reject duplicate Frame of Reference UIDs within a Part 10 dataset before one can replace another (#1512).
+
 ### Added
 
 - [minor] `NativeBackend::decode_frame_into` writes native integer data into an exact caller-owned plane with the same stored-field extraction, padding and calibration as the owned frame API.
@@ -192,6 +198,8 @@
 - [major] DICOM-SEG: `SegEncoding::Fractional` carries a `FractionalCoding` (Segmentation Fractional Type and Maximum Fractional Value). `DicomSegmentation` gains `fractional`, `DicomSegmentInfo` gains `label_id`, and `SegmentationType::from_dicom_str` returns `Option` ([#1472](https://github.com/ryancinsight/ritk/issues/1472), [#1482](https://github.com/ryancinsight/ritk/issues/1482)).
 
 ### Added
+
+- [minor] `DicomReadMetadata::read_segmentation` checks the SEG frame against every retained source instance before decoding its pixels. Standalone reads still support files without an image reference (#1512).
 
 - [minor] [#1432](https://github.com/ryancinsight/ritk/issues/1432) Add opt-in `StudyRepairInput::RecoverNative` to `repair_dicom_study_with_input`. Use `--recover-native` in the repair example. AsterSlice can select an unopened source for Repair Study Copy. Ordinary imports and the existing Part 10 repair entry point keep their admission policies.
 - [minor] Report preserved signature-bearing files separately. Use `StudyRepairError::diagnostic` for path-free failure messages. Keep the underlying error and optional file locations private.
