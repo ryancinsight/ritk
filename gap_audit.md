@@ -1,5 +1,9 @@
 # RITK Gap Audit
 
+## [minor] AsterSlice 0.5.0
+
+Add a macOS Métis surface, local study plans and reproducible review. Validate rectified CT geometry, correct superior orientation for NIfTI and previews, and check physical margins against the distance field. Both directions of the RIRE fixture pass all eight fiducial corners within one CT slice. Require case-specific registration, contour and pixel privacy review. The local macOS run covers 1,214 viewer tests. Eight external-fixture tests remain unrun.
+
 ## [minor] ritk-io 0.11.0
 
 Remove Scheduled Procedure Step ID and verify its original value across files and buffers. Enhanced selection exports count and skip known protocol images, secondary captures and documents. They reject positive or unreadable burned-in flags. All 754 I/O library tests pass. Manual inspection is still required for embedded text. Track wider confidentiality work in #1338 and #1363.

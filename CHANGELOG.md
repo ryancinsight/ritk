@@ -8,6 +8,10 @@
 
 # CHANGELOG
 
+## [minor] AsterSlice 0.5.0 (unreleased)
+
+Add a macOS Métis surface, local study plans and reproducible review. Validate rectified CT geometry, correct superior orientation for NIfTI and previews, and check physical margins against the distance field. Both directions of the RIRE fixture pass all eight fiducial corners within one CT slice.
+
 ## [minor] ritk-io 0.11.0 (unreleased)
 
 Remove Scheduled Procedure Step ID and verify its original value across files and buffers. Enhanced selection exports count and skip known protocol images, secondary captures and documents. They reject positive or unreadable burned-in flags. All 754 I/O library tests pass.

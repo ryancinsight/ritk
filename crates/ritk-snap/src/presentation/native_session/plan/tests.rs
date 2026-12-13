@@ -1,0 +1,55 @@
+use super::*;
+use crate::dicom::loader::tests::fixtures::{write_study, SAMPLES, SERIES_UID};
+use serde_json::json;
+
+#[test]
+fn workflow_plan_requires_an_independent_review_and_disjoint_sources() -> Result<()> {
+    let _trace = crate::tests::trace();
+    let arrange = tracing::info_span!("arrange").entered();
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("plan.json");
+    let root = temp.path().join("inputs");
+    let dir = temp.path().join("output");
+    write_study(&root.join("series"), "MR", SERIES_UID, &SAMPLES)?;
+    let base = json!({"reference":{"folder":"series","name":"fixed"},"output":dir});
+    let run = |v| -> Result<()> {
+        fs::write(&path, serde_json::to_vec(&v)?)?;
+        run_study_plan(&root, &path)
+    };
+    drop(arrange);
+    let act = tracing::info_span!("act").entered();
+    let mut invalid = base.clone();
+    invalid["segmentation"] = json!({"reviewed_reference":dir.join("fixed.nii.gz"),"margin_mm":0.1,"outlines":[{"z":1,"xy":[[0,0],[1,0],[0,1]]}]});
+    let attempted = run(invalid);
+    let mut dry = base.clone();
+    dry["check_only"] = json!(true);
+    let mut duplicate = dry.clone();
+    duplicate["moving"] = json!([{"folder":".","name":"second"}]);
+    let overlap = run(duplicate);
+    let mut reserved = dry.clone();
+    reserved["reference"]["name"] = json!("OverLay");
+    let collision = run(reserved);
+    dry["ct_window"] = json!([10., -1.]);
+    let window = run(dry);
+    drop(act);
+    let _assert = tracing::info_span!("assert").entered();
+    ensure!(
+        attempted.is_err() && !dir.exists(),
+        "a plan reviewed its own output"
+    );
+    ensure!(overlap.is_err() && collision.is_err() && window.is_err());
+    run(base)?;
+    ensure!(dir.join("COMPLETE").is_file());
+    let mut reviewed = json!({"reference":{"folder":"series","name":"fixed"},"output":temp.path().join("second"),
+       "segmentation":{"reviewed_reference":dir.join("fixed.nii.gz"),"margin_mm":0.1,"outlines":[{"z":1,"xy":[[0,0],[1,0],[0,1]]}]}});
+    run(reviewed.clone())?;
+    let mask = temp.path().join("second/overlay.nii.gz");
+    let volume = crate::dicom::loader::load_nifti_volume(dir.join("fixed.nii.gz"))?;
+    let (values, shape) = ritk_nifti::read_nifti_labels(&mask)?;
+    assert_eq!(shape, volume.shape);
+    assert_eq!(values.iter().sum::<u32>(), 3);
+    reviewed["check_only"] = json!(true);
+    reviewed["segmentation"]["reviewed_reference"] = json!(mask);
+    ensure!(run(reviewed).is_err());
+    Ok(())
+}

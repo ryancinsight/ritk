@@ -77,6 +77,7 @@ fn headless_capture_uses_one_retained_frame_and_idle_batch() {
 
 #[cfg(not(windows))]
 #[test]
+#[cfg(not(target_os = "macos"))]
 fn headless_host_rejects_interactive_launch_without_capture_destination() {
     let root = tempfile::tempdir().expect("empty study root");
     let result = run_native_viewer(
@@ -120,5 +121,41 @@ fn gdcm_standalone_ct_startup_and_thumbnail() -> anyhow::Result<()> {
         indices.push(index);
     }
     assert_ne!(indices[0], indices[1]);
+    Ok(())
+}
+
+#[test]
+fn workflow_nifti_superior_at_top_preserves_storage() -> anyhow::Result<()> {
+    let _trace = crate::tests::trace();
+    let _arrange = tracing::info_span!("arrange").entered();
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("ramp.nii.gz");
+    let image = ritk_image::Image::<f32, coeus_core::SequentialBackend, 3>::from_flat(
+        (0..60).map(|i| if i >= 40 { 255. } else { 0. }).collect(),
+        [3, 4, 5],
+        ritk_spatial::Point::new([0.; 3]),
+        ritk_spatial::Spacing::new([2., 1., 1.]),
+        ritk_spatial::Direction::from_row_major([0., 0., 1., 0., 1., 0., 1., 0., 0.]),
+    )?;
+    ritk_nifti::write_nifti(&path, &image, &coeus_core::SequentialBackend)?;
+    drop(_arrange);
+    let _act = tracing::info_span!("act").entered();
+    let volume = load_volume_from_path(&path)?;
+    let (mut session, _dir) = super::support::session_with_volume(volume);
+    session
+        .app
+        .assign_user_window(crate::render::FileWindow::try_new(128., 256.).expect("window"));
+    session.refresh_frame()?;
+    drop(_act);
+    let _assert = tracing::info_span!("assert").entered();
+    let data = session.app.loaded.as_ref().expect("loaded");
+    assert_eq!(data.data.as_slice(), image.data_slice()?);
+    assert_eq!(data.spacing, [2., 1., 1.]);
+    assert_eq!(data.direction[6], 1.);
+    for axis in [1, 2] {
+        let frame = session.views[axis].frame();
+        assert_eq!(frame.rgba()[0], 255, "superior edge on axis {axis}");
+        assert_eq!(frame.rgba()[frame.rgba().len() - 4], 0);
+    }
     Ok(())
 }

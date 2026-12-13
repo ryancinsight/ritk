@@ -8,7 +8,7 @@ use ritk_codecs::SampleType;
 use ritk_nifti::{NiftiDocument, SpatialFormRelation};
 use std::path::Path;
 
-pub(super) fn read(path: &Path, volume: &LoadedVolume) -> Result<LabelMap> {
+pub(crate) fn read(path: &Path, volume: &LoadedVolume) -> Result<LabelMap> {
     let grid = Grid::new(volume)?;
     let document = NiftiDocument::read(path).context("cannot decode NIfTI labels")?;
     let header = document.header();
@@ -50,7 +50,12 @@ pub(super) fn read(path: &Path, volume: &LoadedVolume) -> Result<LabelMap> {
     ensure!(
         matches!(
             samples.sample_type(),
-            SampleType::U8 | SampleType::I16 | SampleType::I32 | SampleType::U32 | SampleType::F32
+            SampleType::U8
+                | SampleType::U16
+                | SampleType::I16
+                | SampleType::I32
+                | SampleType::U32
+                | SampleType::F32
         ),
         "unsupported NIfTI label type"
     );

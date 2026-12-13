@@ -6,5 +6,6 @@ mod resample;
 mod tests;
 mod volume;
 
-pub(crate) use resample::run;
+pub(crate) use estimate::estimate;
+pub(crate) use resample::{resample, run};
 pub(crate) use volume::scalar_input;

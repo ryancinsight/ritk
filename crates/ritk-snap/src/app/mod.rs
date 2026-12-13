@@ -52,7 +52,7 @@ mod presentation_snapshot;
 mod screen_image_geometry;
 
 #[cfg(not(target_arch = "wasm32"))]
-mod segmentation;
+pub(crate) mod segmentation;
 mod slice_ops;
 pub(crate) mod state;
 mod state_default;

@@ -67,7 +67,7 @@ impl NativePresentationSelection {
 
 /// Startup configuration for the native `ritk-snap` application.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(not(windows), derive(Default))]
+
 pub struct AppLaunchOptions {
     /// Optional DICOM folder or medical image file to load at startup.
     pub initial_path: Option<PathBuf>,
@@ -89,17 +89,19 @@ pub struct AppLaunchOptions {
     /// decorations are outside the framebuffer contract.
     #[serde(default)]
     pub capture_application: bool,
-    /// Use the Métis native session. On Windows this defaults to `true`;
+    /// Use the Métis native session. On Windows and macOS this defaults to `true`;
     /// other native targets require a capture destination. An omitted path
     /// opens an empty workspace.
-    #[serde(default)]
+    #[serde(default = "default_host")]
     pub metis_native: bool,
     /// Native Métis layout. Non-default values require `metis_native`.
     #[serde(default)]
     pub native_presentation_mode: NativePresentationMode,
 }
 
-#[cfg(windows)]
+const fn default_host() -> bool {
+    cfg!(any(windows, target_os = "macos"))
+}
 impl Default for AppLaunchOptions {
     fn default() -> Self {
         Self {
@@ -107,7 +109,7 @@ impl Default for AppLaunchOptions {
             initial_series_uid: None,
             capture: None,
             capture_application: false,
-            metis_native: cfg!(windows),
+            metis_native: default_host(),
             native_presentation_mode: NativePresentationMode::default(),
         }
     }
@@ -116,7 +118,7 @@ impl Default for AppLaunchOptions {
 /// Launch the `ritk-snap` native GUI application.
 ///
 /// Initialises the default desktop shell with a 1280×800 viewport, constructs
-/// the default viewer state, and enters the platform event loop. Windows uses
+/// the default viewer state, and enters the platform event loop. Windows and macOS use
 /// the Métis native host by default; it is the only native shell. This
 /// function blocks until the window is closed.
 ///
@@ -134,8 +136,8 @@ pub fn run_app() -> anyhow::Result<()> {
 /// Métis host starts. Without a path the viewer starts empty. The user can
 /// open a study from the File menu or with Ctrl+O. `initial_series_uid`
 /// selects one acquisition after RITK discovery when the path contains several
-/// series. On Windows, the default launch uses the Métis host. On Linux and
-/// macOS, `metis_native` requires `capture` and uses the same retained-frame
+/// series. On Windows and macOS, the default launch uses the Métis host. On Linux,
+/// `metis_native` requires `capture` and uses the same retained-frame
 /// lifecycle without creating a window.
 /// Directory paths are also scanned for the DICOM
 /// series browser before the first frame; a requested capture waits for that
@@ -173,7 +175,7 @@ fn run_native_app_with_selection(
     let _ = options;
     let _ = comparison_series_uid;
     anyhow::bail!(
-        "the Métis native host is the only native shell; Linux and macOS also need a capture destination"
+        "the Métis native host is the only native shell; Linux also needs a capture destination"
     )
 }
 
