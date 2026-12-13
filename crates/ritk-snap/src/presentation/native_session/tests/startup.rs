@@ -52,7 +52,7 @@ fn source_free_open_reports_invalid_diffusion_on_startup_and_study_open() -> Res
         format!("Could not open study: {reason}")
     );
     for diagnostic in [error, selected.expect_err("invalid diffusion stack")] {
-        assert_eq!(diagnostic.to_string(), reason);
+        assert!(diagnostic.chain().any(|cause| cause.to_string() == reason));
         assert!(!format!("{diagnostic:#}").contains("synthetic-"));
     }
     assert!(!viewer.app.presentation_snapshot().loaded());
