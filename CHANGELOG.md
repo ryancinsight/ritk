@@ -46,6 +46,7 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 - [patch] Keep the failing DICOM acquisition attribute in catalog and AsterSlice open diagnostics while omitting clinical source paths.
 - [patch] Record in-memory C-STORE file meta as reconstructed. AsterSlice browser exports now require original file meta on every selected instance and clear a previous copy after rejection.
 - [patch] Strict and compatible named DICOM scans preserve the parser error context, declared size and limit when rejecting oversized input before copying it (#1443).
+- [patch] Repair the Windows registration workflow and require all five native DICOM import tests before building AsterSlice (#1443).
 
 ## ritk-dicom 0.7.1 (unreleased)
 
