@@ -2064,8 +2064,9 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "helios-analysis"
-version = "0.2.0"
-source = "git+https://github.com/ryancinsight/helios?rev=5e82326bf229f23463fd9572b97b30507463e4d2#5e82326bf229f23463fd9572b97b30507463e4d2"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1def70b390c81a82d74c4284be6fa338cf1420ab9260124300a3b9186a639a11"
 dependencies = [
  "aequitas",
  "asclepius",
@@ -2079,11 +2080,11 @@ dependencies = [
 [[package]]
 name = "helios-domain"
 version = "0.2.1"
-source = "git+https://github.com/ryancinsight/helios?rev=5e82326bf229f23463fd9572b97b30507463e4d2#5e82326bf229f23463fd9572b97b30507463e4d2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "da6a7ddd24c3a5f23fc2753c0a8b07ecb8a4cd9a822cbeb7f058e2899bc9fc56"
 dependencies = [
  "aequitas",
  "eunomia",
- "gaia-cartesian",
  "helios-math",
  "helios-quantities",
  "horae-time",
@@ -2093,7 +2094,8 @@ dependencies = [
 [[package]]
 name = "helios-math"
 version = "0.2.0"
-source = "git+https://github.com/ryancinsight/helios?rev=5e82326bf229f23463fd9572b97b30507463e4d2#5e82326bf229f23463fd9572b97b30507463e4d2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "657cdbda31eaa87ab9702ecb6f4b894a8a0bb48834dcd2845763fe1b81a1d532"
 dependencies = [
  "eunomia",
  "gaia-mesh",
@@ -2104,7 +2106,8 @@ dependencies = [
 [[package]]
 name = "helios-quantities"
 version = "0.2.0"
-source = "git+https://github.com/ryancinsight/helios?rev=5e82326bf229f23463fd9572b97b30507463e4d2#5e82326bf229f23463fd9572b97b30507463e4d2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "22742127320657a4fe08742c12bfa44303b59a679cdfd63106064301aa9141ee"
 dependencies = [
  "aequitas",
  "thiserror 2.0.21",
@@ -6768,8 +6771,9 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
 name = "tyche-core"
-version = "0.6.0"
-source = "git+https://github.com/ryancinsight/tyche?rev=25dfd816441f05c259e37e5d698a6d9f18b01c8b#25dfd816441f05c259e37e5d698a6d9f18b01c8b"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fca802874b45e9eafe9992b410b22bbf5a5761b53ad64cef183bacb3f2eb2d39"
 dependencies = [
  "eunomia",
 ]
