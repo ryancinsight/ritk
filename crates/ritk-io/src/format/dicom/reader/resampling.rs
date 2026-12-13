@@ -43,6 +43,8 @@ pub(in crate::format::dicom) fn resampled_frame_count(
 pub enum SliceProvenance {
     /// Samples come from an acquired frame at this position.
     Acquired,
+    /// In-plane CT alignment changed the sampling grid.
+    Rectified,
     /// Samples are linearly interpolated between two acquired frames.
     Interpolated,
     /// Samples are copied from a nearby frame at a different position.
@@ -54,6 +56,8 @@ pub enum SliceProvenance {
 pub enum SliceSource {
     /// The plane is at the position of this acquired source.
     Acquired(usize),
+    /// Source plane aligned to the common in-plane CT grid.
+    Rectified(usize),
     /// Samples were blended from these two neighbouring source planes.
     Interpolated { lower: usize, upper: usize },
     /// Samples were copied from this source at another position.
@@ -64,6 +68,7 @@ impl SliceSource {
     /// Classify the reconstruction independently of source numbering.
     pub const fn provenance(self) -> SliceProvenance {
         match self {
+            Self::Rectified(_) => SliceProvenance::Rectified,
             Self::Acquired(_) => SliceProvenance::Acquired,
             Self::Interpolated { .. } => SliceProvenance::Interpolated,
             Self::Copied(_) => SliceProvenance::Copied,

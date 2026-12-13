@@ -1,11 +1,11 @@
 //! Scalar DICOM reconstruction, spatial resampling and decoded-buffer accounting.
 
+pub(super) mod tilt;
+
 use aequitas::systems::si::quantities::Length;
 use aequitas::systems::si::units::Millimeter;
 use anyhow::{anyhow, bail, Context, Result};
 use std::borrow::Cow;
-#[cfg(not(target_arch = "wasm32"))]
-use std::sync::Mutex;
 
 use ritk_codecs::pixel_layout::StoredPaddingMask;
 use ritk_dicom::{ParseBudget, TransferSyntaxKind};
@@ -119,7 +119,7 @@ fn reconstruct(
     }
 
     // Geometry analysis: detect nonuniform or missing slices and resample when required.
-    let iop = slices.first().and_then(|s| s.image_orientation_patient);
+    let iop = slices.iter().find_map(|s| s.image_orientation_patient);
     let maybe_normal = iop.and_then(slice_normal_from_iop);
 
     let (needs_resample, final_spacing_z, resample_positions) = if let Some(normal) = maybe_normal {
@@ -182,7 +182,10 @@ fn reconstruct(
         (false, metadata.spacing[0].in_unit::<Millimeter>(), None)
     };
 
-    let frame_len = dicom_frame_pixel_count(rows, cols)?;
+    let plan = tilt::Rectification::plan(metadata);
+    let input_frame = dicom_frame_pixel_count(rows, cols)?;
+    let [height, width] = plan.as_ref().map_or([rows, cols], |p| p.size);
+    let frame_len = dicom_frame_pixel_count(height, width)?;
     let target_depth = if needs_resample {
         reconcile_interpolation_units(
             slices
@@ -198,25 +201,48 @@ fn reconstruct(
         depth
     };
     let volume_len = dicom_volume_pixel_count(frame_len, target_depth)?;
-    let source_workspace = decoded_source_workspace_bytes(frame_len, slices.len())?;
+    if slices.len() != depth {
+        bail!(
+            "DICOM series slice count {} does not match metadata depth {}",
+            slices.len(),
+            depth
+        );
+    }
+    let source_workspace = decoded_source_workspace_bytes(input_frame, depth)?;
     let resampled_workspace = if needs_resample {
         decoded_frame_set_workspace_bytes(frame_len, target_depth)?
     } else {
         0
     };
     let volume_bytes = decoded_buffer_bytes(volume_len)?;
-    let padding_bytes = if slices.iter().any(|slice| slice.stored_padding.is_some()) {
-        let source_samples = frame_len
-            .checked_mul(slices.len())
-            .context("DICOM padding mask sample count overflow")?;
-        StoredPaddingMask::new(source_samples)
-            .capacity_bytes()
-            .checked_add(StoredPaddingMask::new(volume_len).capacity_bytes())
-            .context("DICOM padding mask byte count overflow")?
+    let padding_bytes =
+        if plan.is_some() || slices.iter().any(|slice| slice.stored_padding.is_some()) {
+            let source_samples = frame_len
+                .checked_mul(slices.len())
+                .context("DICOM padding mask sample count overflow")?;
+            StoredPaddingMask::new(source_samples)
+                .capacity_bytes()
+                .checked_add(StoredPaddingMask::new(volume_len).capacity_bytes())
+                .context("DICOM padding mask byte count overflow")?
+        } else {
+            0
+        };
+    let alignment_bytes = if plan.is_some() {
+        let source_len = dicom_volume_pixel_count(input_frame, depth)?;
+        let aligned = if needs_resample {
+            decoded_frame_set_workspace_bytes(frame_len, depth)?
+        } else {
+            0
+        };
+        aligned
+            .checked_add(StoredPaddingMask::new(source_len).capacity_bytes())
+            .context("CT alignment workspace overflow")?
     } else {
         0
     };
     let peak_workspace = source_workspace
+        .checked_add(alignment_bytes)
+        .context("CT decoded workspace overflow")?
         .checked_add(resampled_workspace)
         .and_then(|bytes| bytes.checked_add(volume_bytes))
         .and_then(|bytes| bytes.checked_add(padding_bytes))
@@ -224,18 +250,22 @@ fn reconstruct(
     budget
         .checked_decoded_bytes(peak_workspace)
         .context("DICOM peak decoded workspace exceeds budget")?;
+    let mut decoded = allocate_decoded_buffer(
+        dicom_volume_pixel_count(input_frame, depth)?,
+        budget,
+        "DICOM decoded volume",
+    )?;
+    let mut source_padding = decode_slices_into(&mut decoded, slices, &parser_budget, input_frame)?;
+    if let Some(plan) = &plan {
+        tracing::warn!(
+            height,
+            width,
+            "Rectifying CT in-plane displacement from image positions"
+        );
+        (decoded, source_padding) = plan.apply(&decoded, &source_padding, [rows, cols], budget)?;
+    }
     let mut slice_sources = None;
     let (volume, final_depth, padding) = if needs_resample {
-        // Irregular z-spacing: decode every slice into one contiguous,
-        // fixed-stride buffer (never a per-slice `Vec<f32>`) and resample
-        // that flat source directly into the flat output volume.
-        let decoded_len = frame_len
-            .checked_mul(slices.len())
-            .context("DICOM decoded source frame count overflow")?;
-        let mut decoded =
-            allocate_decoded_buffer(decoded_len, budget, "DICOM decoded source frames")?;
-        let source_padding = decode_slices_into(&mut decoded, slices, &parser_budget, frame_len)?;
-
         let positions = resample_positions.as_ref().ok_or_else(|| {
             anyhow!("resample positions missing despite resample-required series")
         })?;
@@ -252,17 +282,7 @@ fn reconstruct(
         debug_assert_eq!(volume.len(), volume_len);
         (volume, target_depth, padding)
     } else {
-        // Uniform z-spacing: decode directly into a preallocated contiguous volume.
-        if slices.len() != depth {
-            bail!(
-                "DICOM series slice count {} does not match metadata depth {}",
-                slices.len(),
-                depth
-            );
-        }
-        let mut volume = allocate_decoded_buffer(volume_len, budget, "DICOM decoded volume")?;
-        let padding = decode_slices_into(&mut volume, slices, &parser_budget, frame_len)?;
-        (volume, depth, padding)
+        (decoded, depth, source_padding)
     };
 
     let mut metadata = match source {
@@ -274,11 +294,23 @@ fn reconstruct(
             metadata
         }
     };
+    if let Some(plan) = plan {
+        metadata.origin = plan.origin.map(Length::from_unit::<Millimeter>);
+        if let Some(sources) = &mut slice_sources {
+            for source in sources {
+                if let crate::SliceSource::Acquired(i) = *source {
+                    *source = crate::SliceSource::Rectified(i);
+                }
+            }
+        } else {
+            slice_sources = Some((0..depth).map(crate::SliceSource::Rectified).collect());
+        }
+    }
     metadata.slice_sources = slice_sources;
-    metadata.dimensions[2] = final_depth;
+    metadata.dimensions = [height, width, final_depth];
     metadata.spacing[0] = Length::from_unit::<Millimeter>(final_spacing_z.abs().max(1e-6));
 
-    let shape = [final_depth, rows, cols];
+    let shape = [final_depth, height, width];
     let origin = Point::new(metadata.origin_mm());
     let spacing = Spacing::new(metadata.spacing_mm());
     let direction = Direction::from_column_major(metadata.direction);
@@ -288,8 +320,8 @@ fn reconstruct(
         origin,
         spacing,
         direction,
+        resampled_slice_grid: metadata.slice_sources.is_some(),
         metadata,
-        resampled_slice_grid: needs_resample,
         padding,
     })
 }
@@ -308,58 +340,14 @@ fn decode_slices_into(
         read_slice_pixels(slice, parser_budget, dest)
             .with_context(|| format!("failed to decode DICOM slice {:?}", slice.path))
     };
-    let mut frame_masks = vec![StoredPaddingMask::new(frame_len); slices.len()];
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let failures = Mutex::new(Vec::<(usize, anyhow::Error)>::new());
-        let masks = Mutex::new(frame_masks);
-        moirai::for_each_chunk_mut_enumerated_with::<moirai::Adaptive, _, _>(
-            destination,
-            frame_len,
-            |z, dest| match decode(z, dest) {
-                Ok(padding) => {
-                    if let Some(slot) = masks
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .get_mut(z)
-                    {
-                        *slot = padding;
-                    }
-                }
-                Err(error) => {
-                    failures
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .push((z, error));
-                }
-            },
-        );
-        let mut failures = failures
-            .into_inner()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let earliest_failure = failures.drain(..).min_by_key(|(z, _)| *z);
-        if let Some((_, error)) = earliest_failure {
-            return Err(error);
-        }
-        frame_masks = masks
-            .into_inner()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    {
-        for (z, dest) in destination.chunks_exact_mut(frame_len).enumerate() {
-            frame_masks[z] = decode(z, dest)?;
-        }
-    }
-
+    let frame_masks = crate::format::dicom::series::decode_planes(destination, frame_len, decode);
     let mut padding = StoredPaddingMask::new(destination.len());
-    for (z, mask) in frame_masks.iter().enumerate() {
+    for (z, mask) in frame_masks.into_iter().enumerate() {
         let offset = z
             .checked_mul(frame_len)
             .context("DICOM padding mask frame offset overflow")?;
         padding
-            .or_from(mask, offset)
+            .or_from(&mask?, offset)
             .context("DICOM padding mask merge failed")?;
     }
     Ok(padding)
@@ -383,10 +371,10 @@ fn decoded_source_workspace_bytes(frame_len: usize, frame_count: usize) -> Resul
             .context("DICOM decoded frame count overflow")?,
     )?;
     let frame_handles = frame_count
-        .checked_mul(std::mem::size_of::<Vec<f32>>())
+        .checked_mul(std::mem::size_of::<&mut [f32]>())
         .context("DICOM decoded frame handle count overflow")?;
     let result_handles = frame_count
-        .checked_mul(std::mem::size_of::<Result<Vec<f32>>>())
+        .checked_mul(std::mem::size_of::<Result<StoredPaddingMask>>())
         .context("DICOM decoded result handle count overflow")?;
     pixel_bytes
         .checked_add(frame_handles)
