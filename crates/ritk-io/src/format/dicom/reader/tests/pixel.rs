@@ -73,6 +73,14 @@ fn test_is_likely_dicom_file_accepts_canonical_extensions() {
 }
 
 #[test]
+fn test_is_likely_dicom_file_and_an_unnamed_native_prefix() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join("notes");
+    std::fs::write(&path, [8, 0, 5, 0, b'C', b'S', 10, 0]).expect("write native prefix");
+    assert!(!is_likely_dicom_file(&path));
+}
+
+#[test]
 fn test_is_likely_dicom_file_rejects_analyze_and_raw_extensions() {
     assert!(!is_likely_dicom_file(std::path::Path::new("brain.hdr")));
     assert!(!is_likely_dicom_file(std::path::Path::new("brain.img")));
