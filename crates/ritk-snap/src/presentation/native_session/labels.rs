@@ -10,6 +10,7 @@ pub(super) enum LabelAction {
     Nifti,
     #[cfg(not(target_arch = "wasm32"))]
     Seg,
+    Add,
     Next,
     Visibility,
     Undo,
@@ -26,7 +27,11 @@ impl LabelAction {
         if matches!(self, Self::Nifti | Self::Seg) {
             return self.import(app);
         }
-        let Some(editor) = app.label_editor.as_mut() else {
+        let editor = match self {
+            Self::Add => app.ensure_label_editor(),
+            _ => app.label_editor.as_mut(),
+        };
+        let Some(editor) = editor else {
             app.status_message = "Paint or import labels first.".into();
             return true;
         };
@@ -54,6 +59,10 @@ impl LabelAction {
         let active = editor.active_label_id();
         let table = &editor.current_map().table;
         match self {
+            Self::Add => editor
+                .add_palette_label()
+                .map(|_| ())
+                .map_err(|e| e.to_string()),
             Self::Next => {
                 // The lexicographic minimum is the smallest ID above the
                 // current one, wrapping to the first foreground ID.

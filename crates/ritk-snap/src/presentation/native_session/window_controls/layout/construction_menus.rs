@@ -56,6 +56,7 @@ const LABEL_ITEMS: &[(&str, WindowAction)] = &[
         "Redo label edit  Ctrl+Y",
         WindowAction::Labels(LabelAction::Redo),
     ),
+    ("Add label", WindowAction::Labels(LabelAction::Add)),
 ];
 
 const IMAGE_SORTS: &[(&str, ImageSortMode)] = &[

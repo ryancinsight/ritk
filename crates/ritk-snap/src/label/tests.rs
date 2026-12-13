@@ -370,3 +370,23 @@ fn sparse_history_restores_selection_visibility_and_branches() {
     assert!(editor.undo());
     assert_eq!(editor.current_map().as_slice(), [7, 2, 0]);
 }
+
+#[test]
+fn next_label_is_the_first_gap_for_every_small_table_and_sparse_outlier() {
+    let _trace = crate::tests::trace();
+    for mask in u8::MIN..=u8::MAX {
+        let table = tracing::info_span!("arrange", mask).in_scope(|| {
+            let mut table = LabelTable::new();
+            // Include background, a sparse outlier and all subsets of 1..=8
+            // in descending order to distinguish first gap from largest ID.
+            let ids = (1..=8).rev().filter(|id| mask & (1 << (id - 1)) != 0);
+            table.fill_missing([u32::MAX].into_iter().chain(ids).map(LabelId));
+            table
+                .add_label(0, "Background", DEFAULT_LABEL_COLOR)
+                .expect("background");
+            table
+        });
+        let id = tracing::info_span!("act").in_scope(|| table.next_free_id());
+        tracing::info_span!("assert").in_scope(|| assert_eq!(id.0, 1 + mask.trailing_ones()));
+    }
+}
