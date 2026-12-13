@@ -109,21 +109,36 @@ fn optimizer_recovers_an_internal_rigid_displacement_in_a_shared_frame() {
 
 #[test]
 fn register_public_rire_ct_mr_against_the_independent_fiducial_transform() {
+    rire_corners(false);
+}
+#[test]
+fn workflow_ct_moving_sweep_against_rire_fiducials() {
+    rire_corners(true);
+}
+fn rire_corners(ct_moving: bool) {
+    let _trace = workflow_trace();
+    let arrange = tracing::info_span!("arrange").entered();
     use crate::dicom::loader::load_volume_from_path;
     let root =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test_data/registration/rire");
     let mut ct = load_volume_from_path(root.join("training_001_ct.mha")).expect("RIRE CT");
-    let mr = load_volume_from_path(root.join("training_001_mr_T1.mha")).expect("RIRE MR");
+    let mut mr = load_volume_from_path(root.join("training_001_mr_T1.mha")).expect("RIRE MR");
     ct.modality = Some(arrayvec::ArrayString::from("CT").expect("modality"));
+    mr.modality = Some(arrayvec::ArrayString::from("MR").expect("modality"));
+    let (fixed, moving) = if ct_moving { (&mr, &ct) } else { (&ct, &mr) };
+    drop(arrange);
+    let act = tracing::info_span!("act").entered();
     let pose = estimate(
-        &ct,
-        &mr,
-        validate_volume(&ct).expect("CT geometry"),
-        validate_volume(&mr).expect("MR geometry"),
+        fixed,
+        moving,
+        validate_volume(fixed).expect("fixed geometry"),
+        validate_volume(moving).expect("moving geometry"),
         false,
         &AtomicBool::new(false),
     )
     .expect("estimate RIRE rigid pose");
+    drop(act);
+    let _assert = tracing::info_span!("assert").entered();
     let reference =
         std::fs::read_to_string(root.join("ct_T1.standard")).expect("RIRE independent reference");
     let mut errors = Vec::new();
@@ -133,6 +148,11 @@ fn register_public_rire_ct_mr_against_the_independent_fiducial_transform() {
             .filter_map(|s| s.parse().ok())
             .collect();
         if let [_, x, y, z, u, v, w] = row.as_slice() {
+            let (x, y, z, u, v, w) = if ct_moving {
+                (u, v, w, x, y, z)
+            } else {
+                (x, y, z, u, v, w)
+            };
             let actual = transform_point(&[*x, *y, *z], &pose);
             errors.push(
                 ((actual[0] - u).powi(2) + (actual[1] - v).powi(2) + (actual[2] - w).powi(2))
@@ -146,4 +166,74 @@ fn register_public_rire_ct_mr_against_the_independent_fiducial_transform() {
         errors.iter().all(|&error| error < 4.),
         "RIRE corner errors in mm: {errors:?}, pose {pose:?}"
     );
+}
+
+fn workflow_trace() -> tracing::subscriber::DefaultGuard {
+    tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
+            .with_test_writer()
+            .finish(),
+    )
+}
+
+#[test]
+fn workflow_admits_only_qualified_rectified_grid() -> anyhow::Result<()> {
+    use crate::dicom::loader::{load_volume_from_path, tests::fixtures::*};
+    let _trace = workflow_trace();
+    let arrange = tracing::info_span!("arrange").entered();
+    let temp = tempfile::tempdir()?;
+    write_oriented_study(
+        temp.path(),
+        "CT",
+        SERIES_UID,
+        &SAMPLES,
+        (Some([1., 1.]), true),
+        PositionedSlices {
+            origins: [[0, 0, 0], [0, 1, 2], [0, 2, 4]],
+            orientation: r"1\0\0\0\1\0",
+            frame: None,
+        },
+    )?;
+    drop(arrange);
+    let act = tracing::info_span!("act").entered();
+    let mut ct = load_volume_from_path(temp.path())?;
+    let grid = scalar_input(&ct)?;
+    drop(act);
+    let _assert = tracing::info_span!("assert").entered();
+    assert_eq!(grid.shape, [3, 4, 4]);
+    assert_eq!(
+        validate_volume(&grid)?.voxel_to_patient([2., 2., 1.]),
+        [1., 2., 4.]
+    );
+    assert_eq!(grid.pixel_at(2, 2, 1), displayed_samples(&SAMPLES)[17]);
+    ct.origin[1] += 1.;
+    assert!(scalar_input(&ct).is_err());
+    Ok(())
+}
+
+#[test]
+fn workflow_resampled_support_excludes_only_outside_and_moving_padding() -> anyhow::Result<()> {
+    let _trace = workflow_trace();
+    let arrange = tracing::info_span!("arrange").entered();
+    let mut fixed = test_volume([4; 3]);
+    let mut moving = test_volume([3; 3]);
+    fixed.padding = ritk_io::StoredPaddingMask::new(64);
+    fixed.padding.try_mark(0)?;
+    moving.padding = ritk_io::StoredPaddingMask::new(27);
+    moving.padding.try_mark(1)?;
+    let pose = ritk_registration::AffineTransform::IDENTITY;
+    let cancel = AtomicBool::new(false);
+    drop(arrange);
+    let act = tracing::info_span!("act").entered();
+    let result = super::resample(&fixed, &moving, &pose, &cancel)?;
+    moving.origin = [100.; 3];
+    let missing = super::resample(&fixed, &moving, &pose, &cancel);
+    drop(act);
+    let _assert = tracing::info_span!("assert").entered();
+    assert_eq!(result.padding.is_padding(0), Some(false));
+    assert_eq!(result.padding.is_padding(1), Some(true));
+    assert_eq!(result.padding.is_padding(3), Some(true));
+    assert!(missing.is_err());
+    Ok(())
 }
