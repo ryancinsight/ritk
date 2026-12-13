@@ -201,7 +201,7 @@ fn from_label_map_preserves_voxel_data() {
 
     let editor = LabelEditor::from_label_map(map);
 
-    // Active label must be the first entry in the table (1).
+    // The smallest foreground ID in the table is 1.
     assert_eq!(editor.active_label_id(), LabelId(1));
 
     // Every voxel must match the analytical expectation.
@@ -223,23 +223,65 @@ fn from_label_map_preserves_voxel_data() {
     }
 }
 
-/// from_label_map with an empty table falls back to DEFAULT_LABEL_ID (1).
 #[test]
-fn from_label_map_empty_table_uses_default_label_id() {
-    use ritk_annotation::{LabelMap, LabelTable};
-
-    let map = LabelMap::new([1, 1, 1], LabelTable::new());
-    let editor = LabelEditor::from_label_map(map);
+fn imported_table_preserves_metadata_and_selects_the_smallest_foreground_id() {
+    let _trace = crate::tests::trace();
+    let map = tracing::info_span!("arrange").in_scope(|| {
+        let mut table = LabelTable::new();
+        for (id, name) in [(0, "background"), (9, "outer"), (3, "inner")] {
+            table
+                .add_label(id, name, RgbaBytes([1, 2, 3, 4]))
+                .expect("unique IDs");
+        }
+        assert!(table.set_visibility(9, Visibility::Hidden));
+        LabelMap::from_data([1, 1, 4], vec![0, 9, 7, 7], table).expect("valid shape")
+    });
+    let editor = tracing::info_span!("act").in_scope(|| LabelEditor::from_label_map(map));
+    let _assert = tracing::info_span!("assert").entered();
+    assert_eq!(editor.active_label_id(), 3);
+    let entries = editor.current_map().table.entries();
     assert_eq!(
-        editor.active_label_id(),
-        DEFAULT_LABEL_ID,
-        "empty table falls back to DEFAULT_LABEL_ID"
+        entries.iter().map(|e| e.id.0).collect::<Vec<_>>(),
+        [0, 9, 3, 7]
     );
+    assert_eq!(entries[1].visible, Visibility::Hidden);
+    assert_eq!(entries[1].name, "outer");
+    assert_eq!(entries[1].color.0, [1, 2, 3, 4]);
+    assert_eq!(entries[3].name, "Label 7");
 }
 
-/// from_label_map preserves undo history: initial state is depth 0.
+/// A background-only map must have an editable default label.
 #[test]
-fn from_label_map_starts_with_zero_history_depth() {
+fn from_label_map_empty_table_uses_default_label_id() {
+    let _trace = crate::tests::trace();
+    for background in [false, true] {
+        let map = tracing::info_span!("arrange", background).in_scope(|| {
+            let mut table = LabelTable::new();
+            if background {
+                table
+                    .add_label(0, "empty", RgbaBytes([5, 4, 3, 2]))
+                    .expect("empty table");
+            }
+            LabelMap::new([1, 1, 1], table)
+        });
+        let mut editor = tracing::info_span!("act").in_scope(|| LabelEditor::from_label_map(map));
+        let _assert = tracing::info_span!("assert", background).entered();
+        assert_eq!(editor.active_label_id(), DEFAULT_LABEL_ID);
+        assert_eq!(
+            editor.current_map().table.get_label(1),
+            default_label_table().get_label(1)
+        );
+        assert_eq!(
+            editor.current_map().table.get_label(0).is_some(),
+            background
+        );
+        assert_eq!(editor.paint_voxel([0, 0, 0]), Ok(1));
+    }
+}
+
+/// The initial map counts once and cannot be undone.
+#[test]
+fn from_label_map_starts_with_one_initial_state() {
     use ritk_annotation::{LabelMap, LabelTable};
 
     let mut table = LabelTable::new();
@@ -256,4 +298,95 @@ fn from_label_map_starts_with_zero_history_depth() {
     );
     assert!(!editor.can_undo());
     assert!(!editor.can_redo());
+}
+
+#[test]
+fn sparse_history_keeps_one_volume_for_a_thousand_independent_dabs() {
+    let _trace = crate::tests::trace();
+    let mut editor = tracing::info_span!("arrange").in_scope(|| LabelEditor::new([256; 3]));
+    let storage = editor.current_map().as_slice().as_ptr();
+    let act = tracing::info_span!("act").entered();
+    for i in 0..1000 {
+        let voxel = [i / 100, i / 10 % 10, i % 10];
+        assert_eq!(editor.paint_voxel(voxel).expect("in bounds"), 1);
+        assert_eq!(editor.current_map().as_slice().as_ptr(), storage);
+    }
+    drop(act);
+    let _assert = tracing::info_span!("assert").entered();
+    assert_eq!(editor.history_depth(), 1 + 1000);
+    assert_eq!(editor.current_map().count_label(1), 1000);
+    for _ in 0..1000 {
+        assert!(editor.undo());
+    }
+    assert!(!editor.undo());
+    assert_eq!(editor.current_map().count_label(1), 0);
+    for _ in 0..1000 {
+        assert!(editor.redo());
+    }
+    assert_eq!(editor.current_map().as_slice().as_ptr(), storage);
+    assert_eq!(editor.current_map().count_label(1), 1000);
+}
+
+#[test]
+fn sparse_history_restores_selection_visibility_and_branches() {
+    let _trace = crate::tests::trace();
+    let mut editor = tracing::info_span!("arrange").in_scope(|| {
+        let map =
+            LabelMap::from_data([1, 1, 3], vec![7, 2, 0], LabelTable::new()).expect("three labels");
+        LabelEditor::from_label_map(map)
+    });
+    let act = tracing::info_span!("act").entered();
+    editor.set_active_label(7).expect("imported ID");
+    let id = editor
+        .add_label("core", DEFAULT_LABEL_COLOR)
+        .expect("new ID");
+    editor
+        .set_label_visibility(id, Visibility::Hidden)
+        .expect("added ID");
+    let visibility = |editor: &LabelEditor| {
+        editor
+            .current_map()
+            .table
+            .get_label(id)
+            .expect("added ID")
+            .visible
+    };
+    assert!(editor.undo());
+    assert_eq!(visibility(&editor), Visibility::Visible);
+    assert!(editor.undo());
+    drop(act);
+    let _assert = tracing::info_span!("assert").entered();
+    assert_eq!(editor.active_label_id(), 7);
+    assert!(editor.current_map().table.get_label(id).is_none());
+    assert_eq!(editor.paint_voxel([0, 0, 0]).expect("in bounds"), 0);
+    assert!(editor.redo());
+    assert_eq!(editor.active_label_id(), id);
+    assert!(editor.redo());
+    assert_eq!(visibility(&editor), Visibility::Hidden);
+    assert!(editor.undo() && editor.undo());
+    assert_eq!(editor.paint_voxel([0, 0, 1]).expect("in bounds"), 1);
+    assert_eq!(editor.current_map().as_slice(), [7, 7, 0]);
+    assert!(!editor.redo());
+    assert!(editor.undo());
+    assert_eq!(editor.current_map().as_slice(), [7, 2, 0]);
+}
+
+#[test]
+fn next_label_is_the_first_gap_for_every_small_table_and_sparse_outlier() {
+    let _trace = crate::tests::trace();
+    for mask in u8::MIN..=u8::MAX {
+        let table = tracing::info_span!("arrange", mask).in_scope(|| {
+            let mut table = LabelTable::new();
+            // Include background, a sparse outlier and all subsets of 1..=8
+            // in descending order to distinguish first gap from largest ID.
+            let ids = (1..=8).rev().filter(|id| mask & (1 << (id - 1)) != 0);
+            table.fill_missing([u32::MAX].into_iter().chain(ids).map(LabelId));
+            table
+                .add_label(0, "Background", DEFAULT_LABEL_COLOR)
+                .expect("background");
+            table
+        });
+        let id = tracing::info_span!("act").in_scope(|| table.next_free_id());
+        tracing::info_span!("assert").in_scope(|| assert_eq!(id.0, 1 + mask.trailing_ones()));
+    }
 }

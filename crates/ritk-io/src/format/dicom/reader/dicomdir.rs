@@ -23,7 +23,7 @@ pub(in crate::format::dicom) fn discover_files_with_budget(
     path: &Path,
     budget: &DicomReadBudget,
 ) -> Result<Vec<PathBuf>> {
-    discover_files_including_selected(path, budget, None)
+    discover_candidates(path, budget, false, None)
 }
 
 /// The explicit selection must pass the candidate limit before parsing.
@@ -32,6 +32,16 @@ pub(in crate::format::dicom) fn discover_files_with_budget(
 pub(super) fn discover_files_including_selected(
     path: &Path,
     budget: &DicomReadBudget,
+    selected: Option<&Path>,
+) -> Result<Vec<PathBuf>> {
+    discover_candidates(path, budget, false, selected)
+}
+
+/// `include_acr` admits ACR-NEMA `.acr` members for the viewer catalog.
+pub(in crate::format::dicom) fn discover_candidates(
+    path: &Path,
+    budget: &DicomReadBudget,
+    include_acr: bool,
     selected: Option<&Path>,
 ) -> Result<Vec<PathBuf>> {
     if is_dicomdir(path) && !path.is_dir() {
@@ -69,7 +79,12 @@ pub(super) fn discover_files_including_selected(
                 .into_iter()
                 .filter(|entry| {
                     entry.is_file()
-                        && (selected == Some(entry.as_path()) || is_likely_dicom_file(entry))
+                        && (selected == Some(entry.as_path())
+                            || is_likely_dicom_file(entry)
+                            || (include_acr
+                                && entry
+                                    .extension()
+                                    .is_some_and(|e| e.eq_ignore_ascii_case("acr"))))
                 })
                 .collect();
             paths.sort();

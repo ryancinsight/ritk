@@ -34,12 +34,15 @@ impl SnapApp {
         };
         match read(path, volume) {
             Ok(map) => {
-                self.label_editor = Some(LabelEditor::from_label_map(map));
-                self.status_message = format!("Loaded {kind} from {}", path.display());
+                let editor = LabelEditor::from_label_map(map);
+                let active = editor.active_label_id();
+                self.label_editor = Some(editor);
+                self.bump_visual_revision();
+                self.status_message = format!("Loaded {kind}. Active label {active}.");
                 tracing::info!(kind, "loaded segmentation on the study grid");
             }
             Err(error) => {
-                self.status_message = format!("{kind} load failed: {error:#}");
+                self.status_message = format!("{kind} load failed: {error}");
                 tracing::error!(kind, %error, "rejected segmentation");
             }
         }

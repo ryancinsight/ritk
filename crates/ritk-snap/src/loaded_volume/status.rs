@@ -1,0 +1,83 @@
+//! Compatibility messages for loaded DICOM images.
+use super::{AcquiredPlanes, LoadedVolume};
+
+impl LoadedVolume {
+    pub(crate) fn jpeg2000_sign_conflict(&self) -> bool {
+        self.metadata
+            .as_ref()
+            .is_some_and(|meta| meta.slices.iter().any(|s| s.jpeg2000_sign_conflict))
+    }
+
+    pub(crate) fn load_status(&self, mut message: String) -> String {
+        if self.jpeg2000_sign_conflict() {
+            message.push_str(" — JPEG 2000 signedness conflicts with DICOM Pixel Representation. Using codestream signedness. Review quantitative measurements.");
+        }
+        if let Some(meta) = &self.metadata {
+            if meta.series_instance_uid.is_none()
+                && meta.modality.as_deref() == Some("CT")
+                && meta.slices.len() == 1
+            {
+                if meta.slices[0].sop_class_uid.is_none() {
+                    message.push_str(" — Standalone ACR-NEMA 2.0 CT. No DICOM identity. Grayscale display assumed.");
+                } else {
+                    message.push_str(" — Invalid series UID. Opened as standalone CT.");
+                }
+            }
+            let corrected = meta.slice_sources.as_ref().is_some_and(|v| {
+                v.iter()
+                    .any(|s| matches!(s, ritk_io::SliceSource::Rectified(_)))
+            });
+            if corrected {
+                message.push_str(" — CT tilt corrected from image positions.");
+            } else if meta
+                .slices
+                .iter()
+                .any(|s| s.gantry_tilt_degrees().is_some_and(|t| t != 0.0))
+            {
+                message.push_str(" — Gantry tilt reported. No extra rotation applied.");
+            }
+            if meta.slice_sources.is_some() {
+                message.push_str(" — Resampled DICOM stack. Reconstructed planes are labelled.");
+            }
+            if meta.modality.as_deref() == Some("CT")
+                && self.acquired_planes == AcquiredPlanes::SourceInstances
+            {
+                if meta.slices.iter().any(|s| {
+                    s.image_position_patient.is_none() || s.image_orientation_patient.is_none()
+                }) {
+                    message
+                        .push_str(" — Incomplete CT geometry. Check slice order and orientation.");
+                }
+                if self.measurement_pixel_spacing().is_none() {
+                    message.push_str(
+                        " — Missing or inconsistent CT pixel spacing. Measurements unavailable.",
+                    );
+                }
+            }
+            use ritk_io::format::dicom::DicomSourceFraming;
+            let framed = |framing: DicomSourceFraming| {
+                meta.slices
+                    .iter()
+                    .filter(|slice| slice.preservation.source_framing == framing)
+                    .count()
+            };
+            let recovered = framed(DicomSourceFraming::ReconstructedPart10);
+            if recovered != 0 {
+                use std::fmt::Write;
+                let _ = write!(
+                    message,
+                    " — Reconstructed DICOM file metadata for {recovered} source instance(s); source unchanged."
+                );
+            }
+            let restored = framed(DicomSourceFraming::RestoredPreamble);
+            if restored != 0 {
+                use std::fmt::Write;
+                let _ = write!(
+                    message,
+                    " — Restored missing DICOM preamble for {restored} source instance(s); source unchanged."
+                );
+            }
+        }
+        message
+    }
+}

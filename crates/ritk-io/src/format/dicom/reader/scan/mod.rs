@@ -34,7 +34,7 @@ mod metadata;
 mod mr;
 mod thresholds;
 
-use finalize::finalize_scanned_series;
+pub(super) use finalize::finalize_scanned_series;
 
 /// Scan a directory containing exactly one image series.
 ///
@@ -340,10 +340,11 @@ impl SeriesScan {
         framing: DicomSourceFraming,
     ) -> Result<()> {
         let Some(uid) = image_series_uid(object)? else {
-            let sop = object
-                .element(DicomTag::new(0x0008, 0x0016))?
-                .to_str()?
-                .into_owned();
+            let sop = if let Some(element) = object.get(ritk_dicom::tags::SOP_CLASS_UID) {
+                element.to_str()?.into_owned()
+            } else {
+                object.meta().media_storage_sop_class_uid().to_owned()
+            };
             self.rejected_sop_classes.push(sop);
             return Ok(());
         };

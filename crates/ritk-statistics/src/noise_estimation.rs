@@ -22,8 +22,9 @@
 //!
 //! ## Complexity
 //!
-//! O(n log n) dominated by sorting the voxel values and the absolute deviations.
-//! The implementation reuses one mutable work buffer for both sorts.
+//! O(n log n) for one sort of the voxel values, followed by Tyche's
+//! O(n) median absolute deviation over the sorted sample. The provider
+//! merges the two distance runs without a second sort or work buffer.
 //!
 //! ## References
 //!
@@ -37,6 +38,7 @@ use ritk_image::tensor::Backend;
 use ritk_image::Image as NativeImage;
 use ritk_image::Image;
 use ritk_tensor_ops::extract_vec_infallible;
+use tyche_core::statistics::{OrderError, SortedSample};
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -46,24 +48,6 @@ use ritk_tensor_ops::extract_vec_infallible;
 const MAD_CONSISTENCY_CONSTANT: f32 = 1.4826;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-/// Compute the median of a sorted, non-empty slice.
-///
-/// For even-length slices, returns the average of the two middle elements.
-/// For odd-length slices, returns the middle element.
-///
-/// # Precondition
-/// `sorted` must be sorted in non-decreasing order and non-empty.
-#[inline]
-fn median_sorted(sorted: &[f32]) -> f32 {
-    let n = sorted.len();
-    debug_assert!(n > 0, "median_sorted requires non-empty input");
-    if n % 2 == 1 {
-        sorted[n / 2]
-    } else {
-        (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0
-    }
-}
 
 /// Compute σ̂ = 1.4826 · median(|Xᵢ − median(X)|) from a mutable slice of values.
 ///
@@ -75,15 +59,13 @@ fn mad_sigma(values: &mut [f32]) -> f32 {
     }
 
     crate::sort_floats(values);
-    let med = median_sorted(values);
-
-    for value in values.iter_mut() {
-        *value = (*value - med).abs();
-    }
-    crate::sort_floats(values);
-
-    let mad = median_sorted(values);
-
+    let mad = match SortedSample::new(values).and_then(SortedSample::median_absolute_deviation) {
+        Ok(mad) => mad,
+        // The legacy scalar API has no error channel. Nonfinite observations
+        // cannot produce a meaningful estimate; mark it with IEEE NaN.
+        Err(OrderError::Unrepresentable) => f32::INFINITY,
+        Err(_) => f32::NAN,
+    };
     MAD_CONSISTENCY_CONSTANT * mad
 }
 
@@ -193,7 +175,9 @@ where
 ///
 /// # Returns
 /// Estimated noise standard deviation. Returns 0.0 for empty, single-element,
-/// or constant inputs.
+/// or constant inputs. Inputs of at least two values containing NaN or
+/// infinity return NaN; a finite estimate outside f32 range returns infinity.
+/// The historical empty/single-element zero convention is preserved.
 pub fn estimate_noise_mad_from_slice(slice: &[f32]) -> f32 {
     let mut values: Vec<f32> = slice.to_vec();
     mad_sigma(&mut values)

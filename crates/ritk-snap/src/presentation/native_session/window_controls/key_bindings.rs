@@ -5,6 +5,7 @@
 //! `events` past the file budget; series-navigation keys stay in `events`
 //! next to the browser state they read.
 
+use super::super::labels::LabelAction;
 use super::WindowAction;
 use crate::app::action_adapter::{
     VIRTUAL_KEY_COLORMAP_CYCLE, VIRTUAL_KEY_FLIP_HORIZONTAL, VIRTUAL_KEY_FLIP_VERTICAL,
@@ -49,6 +50,10 @@ pub(super) fn global_key_action(
         return Some(WindowAction::SaveCustomPreset { index: Some(index) });
     }
     match (virtual_key, ctrl, shift) {
+        (0x5a, true, false) if !alt => Some(WindowAction::Labels(LabelAction::Undo)),
+        (0x59, true, false) | (0x5a, true, true) if !alt => {
+            Some(WindowAction::Labels(LabelAction::Redo))
+        }
         (0x30, false, false) if !alt => Some(WindowAction::RestoreFileWindow),
         (0x51, false, false) if !alt => Some(WindowAction::SelectTool(ToolKind::Crosshair)),
         (0x4d, false, false) => Some(WindowAction::SelectTool(ToolKind::Pan)),

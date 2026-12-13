@@ -80,7 +80,6 @@ pub use object_model::{
     DicomValue,
 };
 pub use reader::geometry::{SliceProvenance, SliceSource, SliceSpacingError, COLLINEAR_TOLERANCE};
-pub use reader::ClassicPetCalibration;
 pub use reader::{
     decode_dicom_series, decode_dicom_series_borrowed, literal_arraystring, load_dicom_from_series,
     load_dicom_from_series_with_budget, load_dicom_series_stored, load_dicom_series_with_metadata,
@@ -99,6 +98,7 @@ pub use reader::{
     image_sort_permutation, parse_dicom_time_of_day, DicomClockTime, ImageSortMode, ImageSortRecord,
 };
 pub use reader::{is_likely_dicom_input_bytes, is_likely_dicom_input_file};
+pub use reader::{ClassicPetCalibration, StandaloneCt};
 pub use reader::{DicomPixelAspect, DicomPixelAspectError, DicomPixelAspectSource};
 pub use rt_dose::{
     read_rt_dose, write_rt_dose, RtDoseGrid, RtDoseSummationType, RtDoseType, RT_DOSE_SOP_CLASS_UID,

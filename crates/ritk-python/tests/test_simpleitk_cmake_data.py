@@ -1721,8 +1721,13 @@ def test_cmake_relabel_label_map():
 def test_cmake_merge_label_map(method):
     """MergeLabelMap: fold several label images into one. ritk
     `segmentation.merge_label_map` vs `sitk.LabelMapToLabel(MergeLabelMap([…]))`.
-    Bit-exact for Keep(0)/Aggregate(1)/Pack(2) over three label inputs with both
-    label collisions and pixel overlap (exercises the persistent deferred queue)."""
+    Bit-exact for Aggregate(1)/Pack(2) over three label inputs with both label
+    collisions and pixel overlap.
+
+    Keep(0) follows ITK master, which gives each input its own deferred queue
+    (#1475). ITK 5.4, and so SimpleITK 2.5, never clears the queue and pushes
+    the second input's collisions again under new labels, so for Keep the
+    expected array is the ITK master result, derived by hand below."""
     import numpy as _np
 
     a = _np.zeros((5, 5), _np.uint16)
@@ -1740,9 +1745,22 @@ def test_cmake_merge_label_map(method):
     c[4, 0] = 9
     c[1, 1] = 3
     lms = [sitk.LabelImageToLabelMap(sitk.GetImageFromArray(x)) for x in (a, b, c)]
-    ref = sitk.GetArrayFromImage(
-        sitk.LabelMapToLabel(sitk.MergeLabelMap(lms, method))
-    ).astype(_np.float32)
+    if method == 0:
+        # ITK master Keep: a = {1, 3, 5}; b adds 2 and 7 and pushes its
+        # colliding 1 -> 8 and 3 -> 9; c's colliding 1, 3 and 9 become
+        # 10, 11 and 12. Rasterised in label order, later labels win.
+        ref = _np.zeros((5, 5), _np.float32)
+        ref[0, 0] = 10
+        ref[0, 1] = 8
+        ref[1, 1] = 11
+        ref[2, 2] = 5
+        ref[2, 4] = 7
+        ref[3, 3] = 2
+        ref[4, 0] = 12
+    else:
+        ref = sitk.GetArrayFromImage(
+            sitk.LabelMapToLabel(sitk.MergeLabelMap(lms, method))
+        ).astype(_np.float32)
     rimgs = [
         ritk.Image(_np.ascontiguousarray(x[None].astype(_np.float32)))
         for x in (a, b, c)

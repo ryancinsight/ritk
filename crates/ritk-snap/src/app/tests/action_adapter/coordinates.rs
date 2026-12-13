@@ -422,7 +422,7 @@ fn large_client_coordinates_feed_image_space_consumers() {
     let mut label_app = SnapApp::default();
     label_app.loaded = Some(test_volume([2, 3, 5]));
     label_app.label_editor = Some(LabelEditor::new([2, 3, 5]));
-    label_app.label_brush_radius = 0;
+    label_app.label_brush_radius = crate::label::brush::BrushRadius::Voxels(0);
     label_app.active_tool = ToolKind::LabelPaint;
     apply_app_event(
         &mut label_app,

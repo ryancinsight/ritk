@@ -9,6 +9,7 @@ use crate::tools::kind::ToolKind;
 use anyhow::{anyhow, Result};
 use arrayvec::ArrayVec;
 use metis_platform::Rect;
+mod label_list;
 const MENU_ROW_HEIGHT: u32 = 28;
 const CONTROL_GAP: u32 = 6;
 const GRID_CELL_WIDTH: u32 = 50;
@@ -97,6 +98,13 @@ impl ChromeLayout {
         let mut separators = ArrayVec::new();
         let mut tab_x = 8_u32;
         for (menu, label, requested_width) in MENU_TABS.iter().copied() {
+            if matches!(menu, Menu::Labels(_)) && app.loaded.is_none() {
+                continue;
+            }
+            let menu = match (menu, open_menu) {
+                (Menu::Labels(_), Some(current @ Menu::Labels(_))) => current,
+                _ => menu,
+            };
             let tab_width = requested_width.min(width.saturating_sub(tab_x));
             if tab_width > 0 && geometry.menu_height > 0 {
                 push_control(
@@ -222,6 +230,8 @@ impl ChromeLayout {
                     }
                 }
             }
+        } else if let Some(Menu::Labels(page)) = open_menu {
+            label_list::populate(&mut controls, app, page, width, &geometry)?;
         } else if let Some(menu) = open_menu {
             let popup_width = 210_u32.min(width);
             let menu_x = menu_tab_geometry(menu).min(width.saturating_sub(popup_width));

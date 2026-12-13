@@ -3,14 +3,14 @@ use super::grid::Grid;
 use crate::{geometry::affine::AffineTransform, LoadedVolume};
 use anyhow::{ensure, Context, Result};
 use num_traits::ToPrimitive;
-use ritk_annotation::LabelMap;
+use ritk_annotation::{LabelMap, LabelTable};
 use ritk_codecs::SampleType;
 use ritk_nifti::{NiftiDocument, SpatialFormRelation};
 use std::path::Path;
 
 pub(super) fn read(path: &Path, volume: &LoadedVolume) -> Result<LabelMap> {
     let grid = Grid::new(volume)?;
-    let document = NiftiDocument::read(path)?;
+    let document = NiftiDocument::read(path).context("cannot decode NIfTI labels")?;
     let header = document.header();
     ensure!(
         (header.sform_code > 0 || header.qform_code > 0)
@@ -81,6 +81,7 @@ pub(super) fn read(path: &Path, volume: &LoadedVolume) -> Result<LabelMap> {
             })
             .collect::<Result<Vec<_>>>()?
     };
-    LabelMap::from_data(volume.shape, data, crate::label::default_label_table())
-        .map_err(anyhow::Error::msg)
+    // No label metadata accompanies the stored codes. The editor fills
+    // the table from the actual IDs before creating its first snapshot.
+    LabelMap::from_data(volume.shape, data, LabelTable::new()).map_err(anyhow::Error::msg)
 }

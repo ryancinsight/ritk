@@ -39,7 +39,7 @@ jobs:
     with:
       release-gate: true
       baseline-source: locked-registry
-      package: ritk-analyze,ritk-annotation,ritk-codecs,ritk-core,ritk-dicom,ritk-diffusion-scheme,ritk-filter,ritk-image,ritk-interpolation,ritk-io,ritk-jpeg,ritk-metaimage,ritk-mgh,ritk-mif,ritk-minc,ritk-model,ritk-morphology,ritk-nifti,ritk-nrrd,ritk-png,ritk-registration,ritk-segmentation,ritk-spatial,ritk-statistics,ritk-tensor-ops,ritk-tiff,ritk-transform,ritk-vtk,ritk-wgpu-compat
+      package: ritk-analyze,ritk-annotation,ritk-block-matching,ritk-codecs,ritk-core,ritk-dicom,ritk-diffusion-scheme,ritk-filter,ritk-image,ritk-image-io,ritk-interpolation,ritk-io,ritk-jpeg,ritk-metaimage,ritk-mgh,ritk-mif,ritk-minc,ritk-model,ritk-morphology,ritk-nifti,ritk-nrrd,ritk-parcellation,ritk-png,ritk-registration,ritk-segmentation,ritk-spatial,ritk-statistics,ritk-tensor-ops,ritk-tiff,ritk-transform,ritk-vtk,ritk-wgpu-compat
       rust-toolchain: 1.97.0
     permissions:
       contents: read
@@ -74,41 +74,41 @@ jobs:
     with:
       rust-toolchain: "1.97.0"
       semver-baseline-source: locked-registry
-      # ritk-io 0.9.1 is released explicitly after the merged wheel passes the
-      # retained skull CT matrix. Re-enroll ritk-io for a later automatic release.
-      # Keep ritk-segmentation 0.6.1 out of automatic publication until
-      # the registry consumer and package compatibility checks pass.
-      # ADR 0070 holds ritk-spatial 0.7.0 for a coordinated downstream release.
-      # ritk-vtk 0.6.0 requires that same spatial release. Re-enroll it after
-      # the published dependency resolves and the VTK package verifies.
-      # ADR 0072 holds ritk-codecs 0.9.0 and ritk-dicom 0.7.0 until the
-      # coordinated provider release and downstream consumers are approved.
+      # Coordinated release: ritk-spatial 0.7.0 (ADR 0070) and ritk-codecs 0.9.0
+      # with ritk-dicom 0.7.0 (ADR 0072) are breaking, so every crate built on
+      # them takes a minor bump and publishes in the same cohort.
       cohort-json: >-
         {
-          "ritk-analyze": "0.5.1",
-          "ritk-annotation": "0.5.0",
-          "ritk-block-matching": "0.2.0",
-          "ritk-core": "0.12.0",
-          "ritk-diffusion-scheme": "0.5.0",
-          "ritk-filter": "0.6.1",
-          "ritk-image": "0.6.0",
-          "ritk-image-io": "0.2.0",
-          "ritk-interpolation": "0.7.0",
-          "ritk-jpeg": "0.5.0",
-          "ritk-metaimage": "0.4.1",
-          "ritk-mgh": "0.7.0",
-          "ritk-mif": "0.4.0",
-          "ritk-minc": "0.5.0",
-          "ritk-model": "0.5.0",
+          "ritk-analyze": "0.6.0",
+          "ritk-annotation": "0.6.0",
+          "ritk-block-matching": "0.2.1",
+          "ritk-codecs": "0.9.0",
+          "ritk-core": "0.13.0",
+          "ritk-dicom": "0.7.0",
+          "ritk-diffusion-scheme": "0.6.0",
+          "ritk-filter": "0.7.0",
+          "ritk-image": "0.7.0",
+          "ritk-image-io": "0.3.0",
+          "ritk-interpolation": "0.8.0",
+          "ritk-io": "0.10.0",
+          "ritk-jpeg": "0.6.0",
+          "ritk-metaimage": "0.5.0",
+          "ritk-mgh": "0.8.0",
+          "ritk-mif": "0.5.0",
+          "ritk-minc": "0.6.0",
+          "ritk-model": "0.5.1",
           "ritk-morphology": "0.2.1",
-          "ritk-nifti": "0.5.1",
-          "ritk-nrrd": "0.4.0",
-          "ritk-parcellation": "0.3.0",
-          "ritk-png": "0.4.0",
-          "ritk-registration": "0.57.0",
-          "ritk-statistics": "0.7.0",
-          "ritk-tensor-ops": "0.4.0",
-          "ritk-tiff": "0.4.0",
-          "ritk-transform": "0.4.0",
+          "ritk-nifti": "0.6.0",
+          "ritk-nrrd": "0.5.0",
+          "ritk-parcellation": "0.4.0",
+          "ritk-png": "0.5.0",
+          "ritk-registration": "0.58.0",
+          "ritk-segmentation": "0.7.0",
+          "ritk-spatial": "0.7.0",
+          "ritk-statistics": "0.8.0",
+          "ritk-tensor-ops": "0.5.0",
+          "ritk-tiff": "0.5.0",
+          "ritk-transform": "0.5.0",
+          "ritk-vtk": "0.6.0",
           "ritk-wgpu-compat": "0.2.1"
         }

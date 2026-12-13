@@ -378,6 +378,7 @@ fn native_color_from_series_preserves_values_and_metadata() {
         part10_bytes: Some(bytes),
         stored_padding: None,
         exact_pixels: None,
+        jpeg2000_sign_conflict: false,
     };
 
     let metadata = DicomReadMetadata {

@@ -48,8 +48,12 @@ pub fn try_rt_roi_to_polydata(roi: &RtRoiInfo) -> Result<VtkPolyData> {
         );
         let indices = (start..end).map(|i| i as u32);
         match contour.geometric_type {
-            ContourGeometricType::ClosedPlanar => polygons.try_push_row(indices)?,
-            ContourGeometricType::OpenPlanar => lines.try_push_row(indices)?,
+            ContourGeometricType::ClosedPlanar | ContourGeometricType::ClosedPlanarXor => {
+                polygons.try_push_row(indices)?
+            }
+            ContourGeometricType::OpenPlanar | ContourGeometricType::OpenNonPlanar => {
+                lines.try_push_row(indices)?
+            }
             ContourGeometricType::Point => vertices.try_push_row(indices)?,
         }
     }

@@ -18,5 +18,5 @@ All algorithms are generic over the Coeus backend and image dimension.
 
 ```toml
 [dependencies]
-ritk-segmentation = "0.3.0"
+ritk-segmentation = "0.7.0"
 ```

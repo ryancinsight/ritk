@@ -83,7 +83,11 @@ fn is_dicomdir_file(path: &Path) -> bool {
 }
 
 fn is_single_dicom_file(path: &Path) -> bool {
-    path.is_file() && ritk_io::format::dicom::is_likely_dicom_input_file(path)
+    path.is_file()
+        && (ritk_io::format::dicom::is_likely_dicom_input_file(path)
+            || path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("acr")))
 }
 
 #[cfg(test)]

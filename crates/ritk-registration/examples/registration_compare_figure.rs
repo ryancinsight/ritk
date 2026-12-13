@@ -13,8 +13,10 @@
     reason = "RITK-LINT-1: example/test diagnostic output"
 )]
 
+use core::num::NonZeroU64;
 use std::ffi::OsString;
 use std::path::PathBuf;
+use tyche_core::statistics::{EmpiricalProbability, SelectionSample};
 
 use anyhow::{bail, Context, Result};
 use coeus_core::SequentialBackend;
@@ -98,13 +100,11 @@ fn slice_norm(volume: &[f32], shape: [usize; 3], z0: usize) -> Result<Vec<f32>> 
     if sorted.is_empty() {
         bail!("cannot normalise an axial slice without finite voxels");
     }
-    sorted.sort_by(f32::total_cmp);
-    let percentile = |hundredths| {
-        let index = sorted.len().saturating_mul(hundredths) / 100;
-        sorted[index.min(sorted.len() - 1)]
-    };
-    let lower = percentile(2);
-    let upper = percentile(98);
+    let hundred = NonZeroU64::MIN.saturating_add(99);
+    let [lower, upper] = SelectionSample::new(&mut sorted)?.floor_rank_quantiles([
+        EmpiricalProbability::new(2, hundred)?,
+        EmpiricalProbability::new(98, hundred)?,
+    ]);
     let range = (upper - lower).max(f32::EPSILON);
     Ok(slice
         .iter()

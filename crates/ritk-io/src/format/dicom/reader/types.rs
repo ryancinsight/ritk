@@ -41,6 +41,9 @@ pub struct DicomSliceMetadata {
     pub private_tags: HashMap<String, String>,
     /// PixelRepresentation (0028,0103): unsigned or signed two's complement.
     pub pixel_representation: PixelSignedness,
+    /// At least one monochrome JPEG 2000 frame contradicts Pixel Representation.
+    /// The decoder follows each codestream. The source declaration is unchanged.
+    pub jpeg2000_sign_conflict: bool,
     /// BitsAllocated (0028,0100). Defaults to 16 when absent.
     pub bits_allocated: u16,
     /// Required BitsStored (0028,0101) value from the source instance.
@@ -123,6 +126,7 @@ impl Default for DicomSliceMetadata {
             part10_bytes: None,
             stored_padding: None,
             exact_pixels: None,
+            jpeg2000_sign_conflict: false,
         }
     }
 }
@@ -271,7 +275,7 @@ pub struct DicomReadMetadata {
     pub bits_stored: Option<u16>,
     pub high_bit: Option<u16>,
     pub photometric_interpretation: Option<ArrayString<16>>,
-    /// Output-plane mapping into `slices` when classic instances were resampled.
+    /// Output-plane mapping into classic instances or spatially ordered Enhanced CT frames.
     /// In an unresampled classic series the output order is the acquired order.
     pub slice_sources: Option<Vec<crate::SliceSource>>,
     pub slices: Vec<DicomSliceMetadata>,

@@ -12,38 +12,67 @@ fn get_values(image: &Image<f32, TestBackend, 1>) -> Vec<f32> {
     ritk_tensor_ops::extract_vec_infallible(image).0
 }
 
-// ── Percentile helper tests ───────────────────────────────────────────────
+// ── Type 7 landmark integration witnesses ─────────────────────────────────
 
 #[test]
-fn test_percentile_min_and_max() {
-    let sorted = vec![1.0, 2.0, 3.0, 4.0, 5.0];
-    let p0 = compute_percentile(&sorted, 0.0);
-    let p100 = compute_percentile(&sorted, 100.0);
-    assert!((p0 - 1.0).abs() < 1e-6, "p0 = min = 1.0, got {}", p0);
-    assert!((p100 - 5.0).abs() < 1e-6, "p100 = max = 5.0, got {}", p100);
+fn training_landmarks_use_type7_not_floor_or_empirical_ranks() {
+    let mut normalizer = NyulUdupaNormalizer::with_percentiles(vec![0.0, 25.0, 50.0, 75.0, 100.0]);
+    normalizer
+        .learn_from_value_sets([vec![4.0, 1.0, 3.0, 2.0]])
+        .unwrap();
+    // Independently tabulated R type=7 / NumPy method="linear" quartiles.
+    assert_eq!(
+        normalizer.standard_landmarks,
+        Some(vec![1.0, 1.75, 2.5, 3.25, 4.0])
+    );
+    let mut target = [10.0, 20.0, 30.0, 40.0];
+    normalizer.transform_values(&mut target).unwrap();
+    assert_eq!(target, [1.0, 2.0, 3.0, 4.0]);
 }
 
 #[test]
-fn test_percentile_median() {
-    // Odd length: [1, 2, 3, 4, 5] → p50 = 3.0.
-    let sorted = vec![1.0, 2.0, 3.0, 4.0, 5.0];
-    let p50 = compute_percentile(&sorted, 50.0);
-    assert!((p50 - 3.0).abs() < 1e-6, "p50 = 3.0, got {}", p50);
+fn configured_fractional_percentiles_are_not_rounded_to_hundredths() {
+    let mut normalizer = NyulUdupaNormalizer::with_percentiles(vec![0.0, 12.3456789, 100.0]);
+    normalizer
+        .learn_from_value_sets([vec![1.0, 2.0, 3.0, 4.0]])
+        .unwrap();
+    let landmarks = normalizer.standard_landmarks.as_ref().unwrap();
+    assert!((landmarks[1] - 1.370_370_4).abs() <= f32::EPSILON);
 }
 
 #[test]
-fn test_percentile_interpolation() {
-    // [0, 10, 20, 30] (n=4). p50: rank = 0.5 * 3 = 1.5 → lerp(10, 20, 0.5) = 15.
-    let sorted = vec![0.0, 10.0, 20.0, 30.0];
-    let p50 = compute_percentile(&sorted, 50.0);
-    assert!((p50 - 15.0).abs() < 1e-4, "p50 = 15.0, got {}", p50);
+fn floating_landmarks_use_binary64_rank_rounding() {
+    let mut normalizer = NyulUdupaNormalizer::with_percentiles(vec![0.0, 100.0 / 3.0, 100.0]);
+    normalizer
+        .learn_from_value_sets([vec![0.0, 0.0, f32::MAX, f32::MAX]])
+        .unwrap();
+    // Binary64 (100/3)/100 is just above one third, but multiplying by
+    // n-1=3 rounds to rank 1. The original RITK floating type-7 convention
+    // therefore returns zero. Treating the input bits as an exact rational
+    // instead would interpolate a small positive fraction of f32::MAX.
+    assert_eq!(
+        normalizer.standard_landmarks,
+        Some(vec![0.0, 0.0, f32::MAX])
+    );
 }
 
 #[test]
-fn test_percentile_single_element() {
-    let sorted = vec![42.0];
-    let p = compute_percentile(&sorted, 50.0);
-    assert!((p - 42.0).abs() < 1e-6, "single element → 42.0, got {}", p);
+fn single_value_training_preserves_all_landmarks() {
+    let mut normalizer = NyulUdupaNormalizer::with_percentiles(vec![0.0, 50.0, 100.0]);
+    normalizer.learn_from_value_sets([vec![42.0]]).unwrap();
+    assert_eq!(normalizer.standard_landmarks, Some(vec![42.0; 3]));
+}
+
+#[test]
+fn failed_training_does_not_replace_previous_standard() {
+    let mut normalizer = NyulUdupaNormalizer::with_percentiles(vec![0.0, 50.0, 100.0]);
+    normalizer
+        .learn_from_value_sets([vec![1.0, 2.0, 3.0]])
+        .unwrap();
+    assert!(normalizer.learn_from_value_sets([vec![f32::NAN]]).is_err());
+    assert_eq!(normalizer.standard_landmarks, Some(vec![1.0, 2.0, 3.0]));
+    normalizer.percentiles[2] = 101.0;
+    assert!(normalizer.transform_values(&mut [1.0, 2.0]).is_err());
 }
 
 // ── Piecewise-linear mapping tests ────────────────────────────────────────

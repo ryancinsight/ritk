@@ -8,7 +8,64 @@
 
 # CHANGELOG
 
-## ritk-spatial 0.7.0 (unreleased)
+## ritk-annotation 0.6.1 (unreleased)
+
+### Fixed
+
+- [patch] Find the smallest free label ID in linear time even for a dense prefix followed by a large sparse ID (#1480).
+
+## RITK I/O 0.11.0 (unreleased, after [#1505](https://github.com/ryancinsight/ritk/pull/1505))
+
+### Added
+
+- [minor] `DicomReadMetadata::read_segmentation` checks the SEG frame against every retained source instance before decoding its pixels. Standalone reads still support files without an image reference (#1512).
+
+### Breaking
+
+- [major] Native DICOM import, [#1443](https://github.com/ryancinsight/ritk/pull/1443), per [ADR 0073](docs/adr/0073-dicom-input-framing.md). Ordinary file import accepts unambiguous native datasets with valid SOP identities. Keep using `scan_dicom_part10_bytes` for strict named inputs.
+  Add `source_framing: DicomSourceFraming::Unspecified` to `DicomPreservationSet` literals built without an encoded source. Carry forward the admitted value when transforming an imported instance. Bind the field or use `..` in patterns.
+
+### Fixed
+
+- [patch] Keep the failing DICOM acquisition attribute in catalog and AsterSlice open diagnostics while omitting clinical source paths.
+- [patch] Record in-memory C-STORE file meta as reconstructed. AsterSlice browser exports now require original file meta on every selected instance and clear a previous copy after rejection.
+- [patch] Strict and compatible named DICOM scans preserve the parser error context, declared size and limit when rejecting oversized input before copying it (#1443).
+- [patch] Repair the Windows registration workflow and require all five native DICOM import tests before building AsterSlice (#1443).
+
+## ritk-dicom 0.7.1 (unreleased)
+
+### Fixed
+
+- [patch] Reject duplicate Frame of Reference UIDs within a Part 10 dataset before one can replace another (#1512).
+
+## RT structure masks and dose analysis (unreleased)
+
+### Breaking
+
+- [major] `ContourGeometricType` gains `ClosedPlanarXor` and `OpenNonPlanar`.
+  The reader reports missing or unknown geometric types and mixed XOR ROIs.
+  Use `is_closed()` when drawing the closing segment for either closed type.
+- [major] AsterSlice volume origin and spacing use Aequitas lengths.
+  Helios returns typed dose and coverage fields. Check `missing_voxels`
+  before interpreting results for a partially sampled ROI.
+
+### Fixed
+
+- [patch] Apply XOR on the final per-plane mask and preserve strictly
+  nested legacy holes. Geometry uses Gaia. See #1476 and #1515.
+- [patch] Use Tyche for image moments, in-place floor ranks, midpoint
+  medians and interpolated normalization landmarks.
+
+## Coordinated registry release — 2026-12-13
+
+One cohort publishes every library crate that has unreleased changes. `ritk-spatial` 0.7.0 ([ADR 0070](docs/adr/0070-checked-voxel-spacing.md)) and `ritk-codecs` 0.9.0 with `ritk-dicom` 0.7.0 ([ADR 0072](docs/adr/0072-dicom-frame-migration.md)) are breaking. Every crate that depends on them, directly or through `ritk-image`, takes a minor bump so a downstream build never mixes the 0.6 and 0.7 spatial types. Update dependents to the versions below together.
+
+- [minor] Dependency bump only, plus the unreleased fixes listed in the sections below: `ritk-analyze` 0.6.0, `ritk-annotation` 0.6.0, `ritk-core` 0.13.0, `ritk-diffusion-scheme` 0.6.0, `ritk-filter` 0.7.0, `ritk-image` 0.7.0, `ritk-image-io` 0.3.0, `ritk-interpolation` 0.8.0, `ritk-jpeg` 0.6.0, `ritk-metaimage` 0.5.0, `ritk-mgh` 0.8.0, `ritk-mif` 0.5.0, `ritk-minc` 0.6.0, `ritk-nifti` 0.6.0, `ritk-nrrd` 0.5.0, `ritk-parcellation` 0.4.0, `ritk-png` 0.5.0, `ritk-registration` 0.58.0, `ritk-statistics` 0.8.0, `ritk-tensor-ops` 0.5.0, `ritk-tiff` 0.5.0, `ritk-transform` 0.5.0.
+- [major] Breaking releases with their own sections below: `ritk-spatial` 0.7.0, `ritk-codecs` 0.9.0, `ritk-dicom` 0.7.0, `ritk-io` 0.10.0, `ritk-segmentation` 0.7.0, `ritk-vtk` 0.6.0.
+- [patch] `ritk-model` 0.5.1: S6 blocks add the D skip path and gate with SiLU ([#1241](https://github.com/ryancinsight/ritk/issues/1241)), MONAI multipart bodies keep trailing CR/LF bytes ([#1244](https://github.com/ryancinsight/ritk/issues/1244)), and `OnnxGraph::validate` skips omitted optional outputs ([#1243](https://github.com/ryancinsight/ritk/issues/1243)). No public item changes, but S6 layers now compute `y + D·x` with a SiLU gate, so the same weights give different outputs than 0.5.0.
+- [patch] `ritk-block-matching` 0.2.1: FFT correlation through Apollo's planned 3-D transform ([#1499](https://github.com/ryancinsight/ritk/pull/1499)).
+
+## ritk-spatial 0.7.0 — 2026-12-13
 
 ### Breaking
 
@@ -16,8 +73,25 @@
   Replace indexed assignment with `spacing.try_set(axis, next)?`. For batch changes, edit a `to_array()` copy and assign `Spacing::try_new(copy)?` on success.
   Shared indexing remains. Deserialization rejects non-positive or non-finite steps.
 - [major] Downsampling, bin averaging and pyramids check the scaled step. Fallible paths report the offending axis. Infallible paths panic on overflow before returning an invalid image.
+- [major] `rotation_from_linear` returns the correct rotation when two singular values coincide (e.g. `diag(2, 2, 1)` gave a rank-one matrix), and checks `‖RᵀR − I‖` and `det R` before returning; a failed check is the new `RotationExtractionError::NotARotation` instead of `Ok`; the enum is not `#[non_exhaustive]`, so exhaustive matches need the new arm ([#1464](https://github.com/ryancinsight/ritk/issues/1464)).
 
-## ritk-vtk 0.6.0 (unreleased)
+### Added
+
+- [minor] Add `symmetric_eigen::symmetric_eigen_3x3`, a closed-form symmetric 3×3 eigensolver, generic over the float type, that stays orthonormal on repeated eigenvalues; coherence-enhancing diffusion in ritk-filter now uses it ([#1465](https://github.com/ryancinsight/ritk/issues/1465)).
+
+## ritk-filter 0.7.0 — 2026-12-13
+
+### Changed
+
+- [minor] Coherence-enhancing diffusion builds its tensor from an orthonormal eigenbasis on repeated eigenvalues, and every direction's diffusivity now uses λ₃ − λₖ (α₂ used λ₂ − λ₁, which depended on the basis chosen inside a repeated eigenvalue). 3-D outputs change for every image: tubes no longer diffuse across the vessel, and sheets diffuse equally in both in-plane directions ([#1465](https://github.com/ryancinsight/ritk/issues/1465)).
+
+## ritk-annotation 0.6.0 — 2026-12-13
+
+### Added
+
+- [minor] `default_label_color` and `default_label_name` give one name and color to a label ID without a table entry, `LabelEntry::placeholder` builds that entry, and `LabelTable::fill_missing` appends placeholders for absent foreground IDs in expected linear time. DICOM-SEG reading and writing in ritk-io and the AsterSlice label editor use them, so colors are unchanged ([#1480](https://github.com/ryancinsight/ritk/issues/1480)).
+
+## ritk-vtk 0.6.0 — 2026-12-13
 
 ### Breaking
 
@@ -27,11 +101,16 @@
 
 ### Changed
 
-- [patch] Hold automatic publication of ritk-vtk 0.6.0 until its ritk-spatial 0.7.0 dependency is available. Remove the obsolete 0.5.0 entry so the remaining packages can be checked.
+- [patch] ritk-vtk 0.6.0 publishes in the coordinated cohort with its ritk-spatial 0.7.0 dependency ([#1505](https://github.com/ryancinsight/ritk/pull/1505)).
 
 ## AsterSlice 0.4.0 (private viewer, unreleased)
 
 ### Added
+
+- [minor] Select a label by name and color in the Labels menu. Show or hide any label without changing the paint target (#1480).
+- [minor] Choose a single voxel or a brush radius of one or two voxels or millimetres for label painting and erasing in AsterSlice.
+- [minor] Add a foreground label from the File menu and undo its creation separately from paint strokes (#1480).
+- [minor] Import DICOM SEG into the active panel only after verifying a common coordinate frame and matching geometry (#1512).
 
 - [minor] List each echo, phase, or acquisition stack inside one DICOM series as its own study entry, so a dual-echo or multi-phase series opens as separate volumes (#1299).
 
@@ -46,9 +125,18 @@
 
 ### Fixed
 
+- [patch] Match the Windows installer manifest to the AsterSlice 0.4.0 executable. Check the entry, package and version before distributing an installer.
+- [patch] Verify [installed Windows label import](gap_audit.md#installed-label-import-patch) for sparse NIfTI and binary SEG, including cancellation, displaced masks and frame mismatch.
 - [patch] Generate the Safari test project with verified XcodeGen 2.49.0 on Intel and Apple Silicon. Keep the 15-minute study gate and the full display comparison.
 - [patch] Reconstruct native integer MRI slices directly into the volume in ritk-io 0.10.0. The 94-slice browser replay preserves three-plane samples and stabilizes after the second load (#1414).
 - [patch] Exercise segmentation import and rejected-grid undo history after the first brush stroke in both lazy and preallocated editor sessions.
+- [patch] Sample the displayed CT plane and keep annotations and calibration on their source image across sorts. Cancel measurements interrupted by a slice change (#1462).
+- [patch] Follow sorted DICOM planes in comparison cursors, reference lines, automatic and manual position links and registration previews (#1462).
+- [patch] Import grid-matched NIfTI masks in the Windows workstation. Select and show labels and undo or redo brush edits in the active panel (#1480, #1481).
+- [patch] Draw visible segmentation labels on the acquired plane in native and browser slice views. Keep labels aligned through sorting, flips, rotation and zoom. Route single-canvas input to its displayed axis (#1480).
+- [patch] Paint and erase on the displayed physical slice after DICOM image sorting (#1462).
+- [patch] Give each imported NIfTI foreground ID a visible label and select the smallest foreground ID across stored voxels and supplied labels. Keep existing names, colors and visibility (#1480).
+- [patch] Retain only changed voxels for label strokes, group pointer dabs through release or interruption, and restore the previous active label when undoing label creation (#1481, #1480).
 - [patch] Enable standalone AsterSlice session capture on macOS and Linux. Verify selection by echo with classic MR instances and reject coincident planes within one echo (#1414).
 - [patch] Verify per-image window following, manual pinning and restoration with key `0` in the packaged viewer (#1308).
 - [patch] Verify fractional MR windows and drag sensitivity in the packaged browser workstation (#1233).
@@ -78,12 +166,21 @@
 - [patch] Place RT Dose overlays, DICOM RT Structure Set exports and SEG exports in patient space for axial volumes. Query PACS studies by Modalities in Study.
 - [patch] Keep premultiplied volume-rendering colours, scale 16-bit RGB to 8-bit display, apply SUV window presets in stored units, use pixel spacing for live angle previews, and make vertical histogram drags reversible.
 
-## ritk-segmentation 0.6.1 (unreleased)
+## ritk-segmentation 0.7.0 — 2026-12-13
+
+### Breaking
+
+The cohort release publishes these with the 0.7.0 bump; see [compatibility notes](gap_audit.md#segmentation-compatibility-major).
+
+- [major] [#1474](https://github.com/ryancinsight/ritk/issues/1474) Starting at the bracket midpoint can change masks on images with a nonzero rounded minimum. The candidate uses unsigned spans to cover the full signed threshold range. Compare previously saved masks before migrating.
+- [major] [#1475](https://github.com/ryancinsight/ritk/issues/1475) Keep assigns colliding objects once per input. With three or more inputs this can change object IDs and overlap winners. Rebuild label-indexed metadata from the resulting objects before migrating.
 
 ### Fixed
 
 - [patch] [#1176](https://github.com/ryancinsight/ritk/issues/1176) K-means counts cluster members as integers and sums their intensities in `f64`. An `f32` count stopped at 2²⁴, so a cluster larger than that (e.g. the background of a 512×512×128 volume) got a centroid pulled toward its first voxel.
+- [patch] [#1194](https://github.com/ryancinsight/ritk/issues/1194) SLIC evaluates all neighbours of a small fragment, preferring an eligible large neighbour with the closest mean intensity. A single face scan per pass selects targets. Passes continue until the size target holds or the entire image is one component, including cases that need more than ten passes.
 - [patch] [#1478](https://github.com/ryancinsight/ritk/issues/1478) Marker-controlled watershed now assigns both signs of zero the same flood priority. A negative zero in a valley could move the dividing line off the ridge. Positive subnormals retain their distinct priority.
+- [patch] [#1479](https://github.com/ryancinsight/ritk/issues/1479) Document the binary STAPLE probability clamp of 1e-6 and the differences from SimpleITK in Rust and Python. The estimator is unchanged.
 
 ## RITK Connectome (workspace-only, unreleased)
 
@@ -102,7 +199,7 @@
   unreachable path or a diagnostic infinity. The typed whole-graph report
   retains SI lengths which can be represented in metres but not millimetres.
 
-## ritk-dicom 0.7.0 (unreleased)
+## ritk-dicom 0.7.0 — 2026-12-13
 
 ### Added
 
@@ -115,13 +212,15 @@
 - [major] When constructing `DecodeFrameRequest`, set `stored_padding` from the declared stored integer range. Use `None` when absent. When constructing `DecodedFrame`, return the corresponding `padding` mask. Callers destructuring a frame must retain the mask alongside `pixels` for measurements and display.
 - [major] Extend exhaustive `TransferSyntaxKind` matches for `EncapsulatedUncompressed`, `DeflatedImageFrame`, `HtJ2kLossless`, `HtJ2kLosslessRpcl` and `HtJ2k`. Route by declared syntax and decoder support. Reject unsupported inputs explicitly.
 
-## ritk-codecs 0.9.0 (unreleased)
+## ritk-codecs 0.9.0 — 2026-12-13
 
 ### Breaking
 
 - [minor] `encode_rle_lossless_frame(samples, samples_per_pixel, cols)` replaces `encode_rle_lossless_fragment_u16_grayscale` and the public `packbits_encode`; it is generic over the sample type (#1469).
 
 ### Added
+
+- [minor] `StoredBitField::canonical` rewrites a pixel cell so only its stored field carries data: unused low bits zero, high bits zero or sign extension (#1367).
 
 - [minor] `decode_native_pixel_bytes_into` decodes native integer pixels into a caller-owned plane.
 
@@ -143,12 +242,10 @@
   `[input_ordinal, reason]`. The first element changes from a source path to
   a one-based integer among counted inputs. Skipped sidecars consume no positions.
 
-## RITK I/O 0.10.0 (unreleased)
+## RITK I/O 0.10.0 — 2026-12-13
 
 ### Breaking
 
-- [major] Proposed in [ADR 0073](docs/adr/0073-dicom-input-framing.md). Ordinary file import accepts unambiguous native datasets with valid SOP identities. Keep using `scan_dicom_part10_bytes` for strict named inputs.
-  Add `source_framing: DicomSourceFraming::Unspecified` to `DicomPreservationSet` literals built without an encoded source. Carry forward the admitted value when transforming an imported instance. Bind the field or use `..` in patterns.
 - [major] [ADR 0068](docs/adr/0068-number-dicom-directory-exports.md) changes
   `AnonymizeStats.errors` to `Vec<(usize, String)>` for [#1334](https://github.com/ryancinsight/ritk/issues/1334).
   Use the counted input position for diagnostics. To associate failures with
@@ -177,18 +274,14 @@
 - [patch] Enforce the DICOM instance limit before series filtering and member parsing for file, directory, DICOMDIR, Part 10 byte and C-STORE scans.
 - [patch] Preserve Original Attributes Sequence history and copy instances with digital signatures or MAC information byte for byte, including any missing framing. Dataset repair rejects protected input before mutation. This does not validate signatures.
 - [patch] Refuse source aliases, verify temporary DICOM copies before replacing the destination and report any failed rollback by output number (#1319, #1320, #1378).
+- [patch] De-identification removes every element of overlay groups 6000–601E (even) in every profile, not four of them, so no Overlay Plane Module is left without its Type 1 Overlay Data (PS3.3 C.9.2). `format::overlay::{OVERLAY_GROUPS, overlay_groups, is_overlay_group}` is the shared range (#1366).
+- [patch] De-identification clears bits of native Pixel Data outside Bits Stored and High Bit, where retired objects embed overlays; stored values and signed sign extension are kept. Encapsulated Pixel Data with an embedded overlay group is refused with `PixelCleaningError::EncapsulatedOverlayBits` (#1367).
 - [patch] Clear application-specific Part 10 preambles during anonymization on both hosts.
 - [patch] Ignore Planar Configuration for encapsulated colour transfer syntaxes. Order Enhanced multi-frame frames along the slice normal before spacing analysis.
 - [patch] Require one stored precision in each decoded integer RGB instance, including cached bytes. A previous scan no longer supplies missing `BitsStored`.
 - [patch] Refuse a classic RGB series whose slices declare different BitsStored, naming the slice and both depths, instead of displaying later slices on the first slice's scale (#1311).
 - [patch] Require a present RGB Planar Configuration to hold one US value. An empty, multivalued or non-US value is refused instead of read as the absent default, for native and Encapsulated Uncompressed (.1.98) objects (#1373).
 - [patch] Tighten the RGB codec test fixtures: RLE rows are encoded separately with one segment pad (PS3.5 G.3), the JPEG baseline fixture carries explicit RGB components instead of YCbCr declared as RGB, and the JPEG 2000 fixture ships in the `ritk-io` package. Planar=1 codec tests check tolerant decode, not header conformance (#1374).
-
-- [patch] Keep the failing DICOM acquisition attribute in catalog and AsterSlice open diagnostics while omitting clinical source paths.
-- [patch] Record in-memory C-STORE file meta as reconstructed. AsterSlice browser exports now require original file meta on every selected instance and clear a previous copy after rejection.
-- [patch] Strict and compatible named DICOM scans preserve the parser error context, declared size and limit when rejecting oversized input before copying it (#1443).
-
-- [patch] Repair the Windows registration workflow and require all five native DICOM import tests before building AsterSlice (#1443).
 
 - [patch] RT Dose reads Dose Summation Type from (3004,000A) and requires Dose Units (3004,0002) to be `GY`; relative, missing and legacy summation-in-units files are refused. 16-bit samples and signed ERROR dose decode correctly, and the writer emits `GY`, the summation type in its own tag, and signed samples for ERROR dose (#1248).
 

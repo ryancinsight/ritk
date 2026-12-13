@@ -103,3 +103,39 @@ fn no_inputs_errors() {
         MergeLabelError::NoInputs
     );
 }
+
+/// Build a z=1, 1×6 label image.
+fn strip(labels: [f32; 6]) -> ritk_image::Image<f32, B, 3> {
+    ts::make_image::<f32, B, 3>(labels.to_vec(), [1, 1, 6])
+}
+
+fn keep(images: &[&ritk_image::Image<f32, B, 3>]) -> Vec<f32> {
+    let out = merge_label_maps(images, MergeLabelMethod::Keep).expect("merge succeeds");
+    extract_vec_infallible(&out).0
+}
+
+/// Regression for #1475: each colliding object is relabelled once. ITK `main`
+/// `MergeWithKeep` declares the deferred deque inside the per-input loop
+/// (`itkMergeLabelMapFilter.hxx`). With the queue shared across inputs, the
+/// three-input merge gave `[1, 3, 4, 0, 0, 0]`: label 2 vanished.
+#[test]
+fn keep_relabels_each_colliding_object_once() {
+    let a = strip([1.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    let b = strip([0.0, 1.0, 0.0, 0.0, 0.0, 0.0]);
+    let c = strip([0.0, 0.0, 1.0, 0.0, 0.0, 0.0]);
+    let d = strip([0.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+    assert_eq!(keep(&[&a, &b, &c]), [1.0, 2.0, 3.0, 0.0, 0.0, 0.0]);
+    assert_eq!(keep(&[&a, &b, &c, &d]), [1.0, 2.0, 3.0, 4.0, 0.0, 0.0]);
+}
+
+/// Regression for #1475: an object deferred by an earlier input must not be
+/// re-inserted later, where its stale copy would be painted over a later
+/// input's object. Input 2 keeps label 3 on voxel 2, which input 1's object
+/// (relabelled 2) also covers; the higher label 3 wins there.
+#[test]
+fn keep_does_not_repaint_earlier_deferred_objects() {
+    let a = strip([1.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    let b = strip([0.0, 1.0, 1.0, 0.0, 0.0, 0.0]);
+    let c = strip([0.0, 0.0, 3.0, 0.0, 0.0, 1.0]);
+    assert_eq!(keep(&[&a, &b, &c]), [1.0, 2.0, 3.0, 0.0, 0.0, 4.0]);
+}

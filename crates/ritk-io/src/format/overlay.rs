@@ -6,9 +6,63 @@
 //! same flip-then-rotate orientation it applies to the image, then applying
 //! the overlay origin.
 
+use std::ops::RangeInclusive;
+
 use ritk_dicom::dataset::{DataElement, Dataset};
 use ritk_dicom::DicomTag;
 use thiserror::Error;
+
+/// Group numbers of the Overlay Plane Module's repeating groups.
+///
+/// PS3.5 7.6 and PS3.3 C.9.2: overlays repeat in the sixteen even groups
+/// 6000 through 601E. Use [`overlay_groups`] or [`is_overlay_group`]; the
+/// odd numbers inside this range are private groups.
+pub const OVERLAY_GROUPS: RangeInclusive<u16> = 0x6000..=0x601E;
+
+/// The sixteen even overlay groups, 0x6000 through 0x601E, in order.
+pub fn overlay_groups() -> impl Iterator<Item = u16> {
+    OVERLAY_GROUPS.step_by(2)
+}
+
+/// Whether `group` is one of the sixteen even overlay groups.
+#[must_use]
+pub fn is_overlay_group(group: u16) -> bool {
+    OVERLAY_GROUPS.contains(&group) && group.is_multiple_of(2)
+}
+
+/// An overlay group that does not describe a separate 1-bit Overlay Data plane.
+///
+/// In the retired usage of PS3.5 8.1.2 and PS3.3 C.9.2.1.1, an overlay lives
+/// in unused bits of each Pixel Data cell: (60xx,0100) Overlay Bits Allocated
+/// equal to Bits Allocated, (60xx,0102) Overlay Bit Position naming the bit,
+/// and no (60xx,3000). A current plane has Bits Allocated 1 and Bit Position 0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EmbeddedOverlay {
+    /// Even group number, 0x6000 through 0x601E.
+    pub group: u16,
+    /// Overlay Bit Position (60xx,0102), 0 when absent.
+    pub bit_position: u16,
+}
+
+/// Every overlay group whose bits may be stored inside Pixel Data.
+///
+/// A group qualifies when its Overlay Bits Allocated is present and not 1,
+/// or its Overlay Bit Position is present and not 0.
+#[must_use]
+pub fn embedded_overlays(dataset: &Dataset) -> Vec<EmbeddedOverlay> {
+    overlay_groups()
+        .filter_map(|group| {
+            let bits = number(dataset, group, 0x0100);
+            let bit_position = number(dataset, group, 0x0102);
+            (bits.is_some_and(|bits| bits != 1) || bit_position.is_some_and(|bit| bit != 0)).then(
+                || EmbeddedOverlay {
+                    group,
+                    bit_position: bit_position.unwrap_or(0),
+                },
+            )
+        })
+        .collect()
+}
 
 /// Why an overlay group cannot become a bit plane.
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -133,12 +187,10 @@ pub struct ImageOrientation {
 /// Returns the first malformed overlay group.
 pub fn decode_overlay_planes(dataset: &Dataset) -> Result<Vec<OverlayPlane>, OverlayDecodeError> {
     let mut planes = Vec::new();
-    let mut group = 0x6000_u16;
-    while group <= 0x601E {
+    for group in overlay_groups() {
         if dataset.get(tag(group, 0x0010)).is_some() || dataset.get(tag(group, 0x3000)).is_some() {
             planes.push(decode_group(dataset, group)?);
         }
-        group = group.saturating_add(2);
     }
     Ok(planes)
 }
@@ -271,7 +323,10 @@ fn stored_pixel(
 
 #[cfg(test)]
 mod tests {
-    use super::{decode_overlay_planes, ImageOrientation, OverlayDecodeError};
+    use super::{
+        decode_overlay_planes, embedded_overlays, overlay_groups, EmbeddedOverlay,
+        ImageOrientation, OverlayDecodeError,
+    };
     use ritk_dicom::dataset::{Dataset, VR};
 
     fn plane(words: &[u16], rows: u16, columns: u16, origin: Option<(i16, i16)>) -> Dataset {
@@ -355,5 +410,23 @@ mod tests {
             decode_overlay_planes(&embedded),
             Err(OverlayDecodeError::BitsAllocated { group: 0x6000 })
         ));
+    }
+
+    #[test]
+    fn overlay_groups_are_the_sixteen_even_groups_and_embedded_ones_are_found() {
+        let groups: Vec<u16> = overlay_groups().collect();
+        assert_eq!(groups.len(), 16);
+        assert_eq!((groups[0], groups[15]), (0x6000, 0x601E));
+        let mut dataset = plane(&[1], 1, 1, None);
+        assert!(embedded_overlays(&dataset).is_empty());
+        dataset.put_value(ritk_dicom::DicomTag::new(0x6002, 0x0100), VR::US, 16_u16);
+        dataset.put_value(ritk_dicom::DicomTag::new(0x6002, 0x0102), VR::US, 12_u16);
+        assert_eq!(
+            embedded_overlays(&dataset),
+            [EmbeddedOverlay {
+                group: 0x6002,
+                bit_position: 12
+            }]
+        );
     }
 }

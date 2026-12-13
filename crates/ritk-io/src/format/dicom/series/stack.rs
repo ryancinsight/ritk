@@ -29,6 +29,7 @@ use diffusion::{diffusion_scalar, parse_diffusion_direction};
 const COINCIDENT_POSITION_MM: f64 = 0.01;
 
 pub(super) struct CatalogInstance {
+    pub(super) secondary_capture: bool,
     pub(super) uid: ArrayString<64>,
     pub(super) description: String,
     pub(super) modality: ArrayString<16>,
@@ -84,14 +85,22 @@ pub(super) fn partition_catalog_instances(
     relax_acquisition_without_coincident_positions(&mut instances);
     let mut groups: Vec<Group> = Vec::new();
     for instance in instances {
-        if let Some(group) = groups
-            .iter_mut()
-            .find(|group| group.uid == instance.uid && group.stack == instance.stack)
-        {
+        if let Some(group) = groups.iter_mut().find(|group| {
+            group.uid == instance.uid
+                && group.stack == instance.stack
+                && group.secondary_capture == instance.secondary_capture
+        }) {
+            group.missing_position |= instance.position.is_none();
+            if group.common_position != instance.position {
+                group.common_position = None;
+            }
             group.paths.push(instance.path);
             continue;
         }
         groups.push(Group {
+            secondary_capture: instance.secondary_capture,
+            common_position: instance.position,
+            missing_position: instance.position.is_none(),
             uid: instance.uid,
             description: instance.description,
             modality: instance.modality,
@@ -117,23 +126,56 @@ pub(super) fn partition_catalog_instances(
         }
     }
 
-    groups
-        .into_iter()
-        .zip(qualifiers)
-        .map(|(mut group, qualifier)| {
-            group.paths.sort();
-            DicomSeriesInfo {
-                series_instance_uid: group.uid,
-                series_description: group.description,
-                modality: group.modality,
-                patient_id: group.patient_id,
-                file_paths: group.paths,
-                series_number: group.series_number,
-                stack_key: group.stack,
-                stack_qualifier: qualifier,
+    let mut output = Vec::with_capacity(groups.len());
+    for (mut group, qualifier) in groups.into_iter().zip(qualifiers) {
+        group.paths.sort();
+        // A CT surview can contain multiple exposures at exactly one IPP.
+        // Secondary captures can mix dose sheets and screenshots of arbitrary
+        // sizes. Expose each image independently without inventing spacing.
+        let split = group.paths.len() > 1
+            && group.modality.as_str() == "CT"
+            && ((group.secondary_capture && group.missing_position)
+                || group.common_position.is_some());
+        let mut entry = DicomSeriesInfo {
+            series_instance_uid: group.uid,
+            series_description: group.description,
+            modality: group.modality,
+            patient_id: group.patient_id,
+            file_paths: group.paths,
+            series_number: group.series_number,
+            stack_key: group.stack,
+            stack_qualifier: qualifier,
+        };
+        if split {
+            let kind = if group.secondary_capture {
+                "secondary capture"
+            } else {
+                "same-position image"
+            };
+            tracing::warn!(
+                count = entry.file_paths.len(),
+                kind,
+                "Opening CT images as separate catalog entries"
+            );
+            for (i, path) in std::mem::take(&mut entry.file_paths)
+                .into_iter()
+                .enumerate()
+            {
+                let label = format!("{kind} {}", i + 1);
+                output.push(DicomSeriesInfo {
+                    file_paths: vec![path],
+                    stack_qualifier: Some(match &entry.stack_qualifier {
+                        Some(prefix) => format!("{prefix} · {label}"),
+                        None => label,
+                    }),
+                    ..entry.clone()
+                });
             }
-        })
-        .collect()
+        } else {
+            output.push(entry);
+        }
+    }
+    output
 }
 
 fn stack_qualifiers(keys: &[AcquisitionStackKey]) -> Vec<Option<String>> {
@@ -339,6 +381,9 @@ fn positions_coincide(left: [Length; 3], right: [Length; 3]) -> bool {
 }
 
 struct Group {
+    secondary_capture: bool,
+    common_position: Option<[Length; 3]>,
+    missing_position: bool,
     uid: ArrayString<64>,
     description: String,
     modality: ArrayString<16>,
@@ -349,77 +394,4 @@ struct Group {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{acquisition_stack_key, stack_qualifiers, DiffusionAttribute};
-    use crate::format::dicom::series::types::AcquisitionStackKey;
-    use ritk_dicom::dataset::VR;
-    use ritk_dicom::TransferSyntaxKind;
-
-    fn key(echoes: &[i32], temporal: Option<i32>, acquisition: Option<i32>) -> AcquisitionStackKey {
-        AcquisitionStackKey {
-            echoes: echoes.to_vec(),
-            temporal_position: temporal,
-            acquisition_number: acquisition,
-            ..AcquisitionStackKey::default()
-        }
-    }
-
-    #[test]
-    fn uniform_keys_have_no_qualifier() {
-        let keys = [key(&[1], None, Some(1)), key(&[1], None, Some(1))];
-        assert_eq!(stack_qualifiers(&keys), [None, None]);
-    }
-
-    #[test]
-    fn qualifiers_name_only_the_component_that_splits_the_series() {
-        assert_eq!(
-            stack_qualifiers(&[key(&[1], None, Some(4)), key(&[2], None, Some(4))]),
-            [Some("echo 1".to_owned()), Some("echo 2".to_owned())]
-        );
-        assert_eq!(
-            stack_qualifiers(&[key(&[], Some(1), None), key(&[], Some(2), None)]),
-            [Some("phase 1".to_owned()), Some("phase 2".to_owned())]
-        );
-        assert_eq!(
-            stack_qualifiers(&[key(&[], None, Some(1)), key(&[], None, Some(2))]),
-            [
-                Some("acquisition 1".to_owned()),
-                Some("acquisition 2".to_owned())
-            ]
-        );
-    }
-
-    #[test]
-    fn malformed_optional_integers_are_absent_and_zero_stays_distinct() {
-        let parsed =
-            acquisition_stack_key(Some("1\\2"), Some(" 3 "), None, None, None).expect("stack key");
-        assert_eq!(parsed, key(&[1, 2], Some(3), None));
-        assert_eq!(
-            acquisition_stack_key(Some("  "), None, Some(""), None, None).expect("absent"),
-            key(&[], None, None)
-        );
-        assert_eq!(
-            acquisition_stack_key(Some("x"), None, None, None, None).expect("malformed echo"),
-            key(&[], None, None)
-        );
-        assert_eq!(
-            acquisition_stack_key(None, Some("1\\2"), None, None, None).expect("malformed phase"),
-            key(&[], None, None)
-        );
-        let b0 = acquisition_stack_key(
-            None,
-            None,
-            None,
-            Some(DiffusionAttribute::new(
-                b"0",
-                VR::DS,
-                &TransferSyntaxKind::ExplicitVrLittleEndian,
-            )),
-            None,
-        )
-        .expect("b 0");
-        let absent = acquisition_stack_key(None, None, None, None, None).expect("no b");
-        assert_ne!(b0.diffusion_b_value, absent.diffusion_b_value);
-        assert_eq!(b0.diffusion_b_value, Some(0));
-    }
-}
+mod tests;

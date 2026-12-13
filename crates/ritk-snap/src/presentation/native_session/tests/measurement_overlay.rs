@@ -107,7 +107,7 @@ pub(super) fn composed(
         .pending_annotation_move
         .as_ref()
         .map(|pending| (pending.annotation_index, &pending.candidate));
-    let preview_location = app.cobb_location().or(pointer.drag_measurement_location);
+    let preview_location = app.cobb_location().or(pointer.measurement_press);
     append_measurement_overlay(
         &mut overlay,
         &session.views,

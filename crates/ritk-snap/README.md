@@ -1,10 +1,9 @@
 # AsterSlice
 
 AsterSlice is the RITK medical-image viewer. The `ritk-snap` package provides
-the `asterslice` executable. On Windows the Métis host is the default desktop shell. The default
-dependency graph has no eframe, egui, or rfd dependency. Enable the optional
-`eframe-shell` feature to build the compatibility shell from the same package.
-The shell migration is described in
+the `asterslice` executable. On Windows the Métis host is the default desktop shell. The
+dependency graph has no eframe, egui, or rfd dependency; the legacy eframe
+shell and its `eframe-shell` feature were removed. The shell migration is described in
 [ADR 0026](../../docs/adr/0026-viewer-presentation-migration.md);
 [ADR 0061](../../docs/adr/0061-asterslice-executable.md) records the executable name.
 
@@ -13,8 +12,7 @@ The `presentation` module exposes a validated format-neutral RGBA frame for a
 Métis host and translates native input into format-neutral events; the host
 does not parse DICOM or retain viewer state.
 The Métis-facing path renders through RITK's neutral RGBA carrier and applies
-orientation before the host boundary; `egui::ColorImage` remains only the
-legacy eframe slice adapter.
+orientation before the host boundary.
 Each `PresentationFrame` also carries a validated `PresentationSpacing` value,
 so native placement and browser aspect semantics consume one axis-ordered
 geometry value while Metis remains format-neutral.
@@ -69,17 +67,16 @@ cargo run --locked -p ritk-snap -- path/to/study \
   --series-instance-uid 2.25.20260905001 --metis-native
 ```
 
-To capture the rendered eframe compatibility window and exit, enable the
-optional shell and select it explicitly:
+To capture the rendered Métis window and exit, select the native host
+explicitly:
 
 ```console
-cargo run --locked -p ritk-snap --features eframe-shell -- \
-  path/to/study --eframe --capture window.png
+cargo run --locked -p ritk-snap -- \
+  path/to/study --metis-native --capture window.png
 ```
 
-The eframe shell uses a `1280x800` logical-point viewport. Physical PNG
-dimensions remain display-scale dependent and belong in the capture
-provenance.
+The Métis capture is the complete `1280x800` RITK content framebuffer, so
+PNG dimensions are fixed and belong in the capture provenance.
 
 For a mixed folder, keep `--series-instance-uid` on the same command so the
 capture waits for that selected RITK acquisition to load. A supplied study must
@@ -112,6 +109,32 @@ workspace remains the three-plane MPR view. Comparison panels display the image
 number and count, window width and centre, and source pixel dimensions in
 the RadiAnt-clone image corners.
 
+On Windows, choose **File → Import NIfTI labels** or **Import DICOM SEG**
+on a loaded panel. SEG import requires a shared Frame of Reference UID
+across the source images and the segmentation. Check
+that the mask belongs to this study. The viewer checks the voxel grid and
+refuses to replace edits or redo history.
+
+Open **Labels** on a loaded panel. Click a colour swatch or name to select
+the paint target. The highlighted row is active. **Hide** and **Show** change
+visibility without changing the selection. Use **Next labels** and
+**Previous labels** for longer lists. Background has no row.
+
+Choose **Labels → Add label** or **File → Add label** to select a new foreground ID without painting.
+A fresh study starts with label 1, so the first addition creates label 2.
+Imported tables use the smallest unused positive ID, even when their labels
+have gaps. Creation and painting undo separately. Use **File → Next label** to cycle
+through foreground IDs and **Toggle label visibility** to hide or show the
+active ID. Show it before painting. **Tools → Label Paint** and **Label Erase**
+edit the map in memory. Undo a completed edit with Ctrl+Z and redo with
+Ctrl+Y or Ctrl+Shift+Z. Switching studies discards the panel's label map.
+
+Under **File**, choose **Single voxel** or a radius of **1** or **2** voxels
+or millimetres. Paint and erase include voxel centres on the boundary and
+can reach adjacent slices. Millimetres require qualified spacing and
+orthogonal axes. A rejected choice preserves the previous brush. Each new
+study starts with a radius of one voxel.
+
 Drag the scrollbar on the right edge of an image pane to browse its slices.
 Click the track to jump within the stack. Single-slice images and projection
 panes have no slice scrollbar.
@@ -136,9 +159,7 @@ The [Windows shortcuts](../../docs/manual/dicom-workflow.md#windows-tool-shortcu
 list the current measurement and drawing keys.
 
 On Windows the same command works without `--metis-native`; the flag remains an
-explicit spelling for scripts and existing workflows. The `asterslice` binary
-selects the compatibility shell with `--eframe` when built with the
-`eframe-shell` feature.
+explicit spelling for scripts and existing workflows.
 
 The Métis session owns the HWND, bounded event wait, framebuffer presentation,
 resize/minimize and terminal cleanup. RITK owns DICOM opening, decoded volume
@@ -206,6 +227,58 @@ duplicating voxel indexing. Oblique resampling and GPU slab dispatch are not
 implied by this contract.
 
 API reference: `cargo doc --locked -p ritk-snap --no-deps`.
+
+### Opening downloaded CT studies
+
+Open the folder containing the image files, or select a series in the study
+browser. The browser lists CT images at a single repeated position separately.
+It also separates CT secondary captures with missing positions, such as dose
+sheets and screenshots. A single-volume import still requires a spatial stack.
+An explicit DICOMDIR remains authoritative. Embedded directory records named
+`DIRFILE` are recognized by their storage class and skipped during image scans.
+
+A single monochrome CT with a malformed Series Instance UID or a supported
+ACR-NEMA 2.0 CT file (`.acr`) opens with a warning. Each image gets its own
+browser entry. AsterSlice leaves the source untouched and never combines
+images using a malformed UID. This display fallback does not repair files
+for export.
+
+For monochrome JPEG 2000, a sign conflict means that the encoded samples
+disagree with DICOM Pixel Representation. AsterSlice uses each frame’s
+codestream signedness and keeps the original metadata. Check quantitative
+measurements against a trusted reference before using the displayed values.
+The regression test uses pydicom 3.0.2’s `J2K_pixelrep_mismatch.dcm`.
+Set `RITK_PYDICOM_TEST_FILES` to its containing directory and run
+`cargo test -p ritk-snap --lib jpeg2000_pydicom_pixelrep_mismatch -- --ignored`.
+
+Classic and Enhanced CT use Image Orientation (Patient), Image Position
+(Patient) and Pixel Spacing to place each plane. The viewer reports the
+nominal gantry tilt and avoids rotating an already corrected series. When
+parallel planes with common pixel spacing shift in-plane, the reader expands
+the field of view, applies bilinear interpolation and marks the uncovered
+margins as padding. It then handles uneven depth intervals. The viewer labels
+reconstructed slices and withholds exact stored samples for those pixels.
+Missing geometry can limit measurement and linking. Check the load message
+before interpreting physical distances.
+
+To reproduce the public [CT regression test](src/dicom/loader/tests/ct_compatibility.rs)
+from the RITK root, run the following commands with Git and Cargo available.
+
+```sh
+git clone https://github.com/neurolabusc/dcm_qa_ct.git ../dcm_qa_ct
+git -C ../dcm_qa_ct checkout 8209e86f0374cd651cedba1bfc179ccf3451eba9
+DCM_QA_CT=../dcm_qa_ct
+export DCM_QA_CT="$(cd "$DCM_QA_CT" && pwd)"
+cargo test --locked -p ritk-snap --lib downloadable_ct_geometry -- --ignored
+```
+
+For manual checks use `In/GE` and `In/Philips/S21610/S2010` in this
+dataset. Its top-level DICOMDIR refers to a different directory layout.
+
+To test standalone viewing, set `GDCM_DATA` to the absolute directory
+containing `CT-MONO2-8-abdo.dcm` and `CT-MONO2-12-lomb-an2.acr` from
+GDCMData revision `9b38ac7`. Run
+`cargo test --locked -p ritk-snap --lib gdcm_standalone_ct -- --ignored`.
 
 ### De-identified export
 
@@ -335,7 +408,7 @@ load/frame state, axis, slice bounds and pixel dimensions without patient
 identifiers, DICOM metadata or pixels.
 
 The direct canvas migration slice uses the same host and byte handoff without
-starting eframe. It renders one selected RITK slice through the borrowed Métis
+starting a desktop shell. It renders one selected RITK slice through the borrowed Métis
 canvas seam:
 
 ```javascript

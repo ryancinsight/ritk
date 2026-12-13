@@ -63,6 +63,7 @@ impl NativeViewerSession {
                 let opened = self.open_study_from_dialog();
                 self.report_catalog_result(opened, "Could not open study")
             }
+            WindowAction::Labels(action) => Ok(action.apply(self.active_app_mut())),
             WindowAction::AddStudy => {
                 let added = self.add_study_from_dialog();
                 self.report_catalog_result(added, "Could not add study")
@@ -487,6 +488,7 @@ impl NativeViewerSession {
                 app.zoom = 1.0;
                 app.pan_offset = ViewportOffset::new(0.0, 0.0);
                 app.tool_state = ToolState::Idle;
+                app.finish_label_stroke();
                 app.pointer.abandon();
                 Ok(true)
             }

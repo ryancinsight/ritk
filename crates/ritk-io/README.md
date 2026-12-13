@@ -31,7 +31,7 @@ reader; no second decoder or browser-specific volume model is introduced.
 
 ```toml
 [dependencies]
-ritk-io = "0.3.0"
+ritk-io = "0.10.0"
 ```
 
 DICOM writers derive pixel bit attributes from their encoded sample type:

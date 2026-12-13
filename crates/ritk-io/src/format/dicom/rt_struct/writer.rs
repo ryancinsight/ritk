@@ -25,6 +25,13 @@ use crate::format::dicom::writer::pixel_encoding::generate_series_uid;
 /// # Errors
 /// - File cannot be created or written at `path`.
 pub fn write_rt_struct<P: AsRef<Path>>(path: P, ss: &RtStructureSet) -> Result<()> {
+    for roi in &ss.rois {
+        anyhow::ensure!(
+            !roi.has_mixed_xor(),
+            "mixed CLOSEDPLANAR_XOR types in ROI {}",
+            roi.roi_number
+        );
+    }
     let path = path.as_ref();
 
     let sop_instance_uid = generate_series_uid();

@@ -27,7 +27,39 @@ pub fn read_dicom_seg<P: AsRef<Path>>(path: P) -> Result<DicomSegmentation> {
 
     let obj = parse_file_with::<NativeBackend, _>(path)
         .with_context(|| format!("open DICOM file: {}", path.display()))?;
+    decode(&obj)
+}
 
+impl crate::DicomReadMetadata {
+    /// Read a SEG sharing the coordinate frame of this image stack (PS3.3 A.51.1).
+    /// The stack must have a common study and frame. Only the frame must
+    /// match the SEG. Callers still need to validate spatial sampling.
+    ///
+    /// # Errors
+    /// Reject absent, invalid or inconsistent identities and any
+    /// [SEG decoding error](read_dicom_seg). Use [read_dicom_seg] for
+    /// standalone files without an established image reference.
+    pub fn read_segmentation(&self, path: impl AsRef<Path>) -> Result<DicomSegmentation> {
+        let (_, frame) = self
+            .common_spatial_reference()
+            .context("missing or inconsistent image frame of reference")?;
+        // Check the same object whose pixels will be decoded. Equality to
+        // the validated stack UID proves scalar UID syntax and length.
+        let obj = parse_file_with::<NativeBackend, _>(path).context("cannot parse DICOM SEG")?;
+        let matched = obj
+            .get(DicomTag::new(0x0020, 0x0052))
+            .filter(|entry| entry.vr() == ritk_dicom::dataset::VR::UI)
+            .and_then(|entry| entry.to_str().ok())
+            .is_some_and(|value| value == frame);
+        if !matched {
+            bail!("missing, invalid or mismatched SEG frame of reference");
+        }
+        // Keep file-controlled values out of the workstation status line.
+        decode(&obj).context("invalid or unsupported DICOM SEG")
+    }
+}
+
+fn decode(obj: &ritk_dicom::dataset::DicomFile) -> Result<DicomSegmentation> {
     let sop = obj.meta().media_storage_sop_class_uid();
     let sop = sop.trim_end_matches('\0').trim();
     if sop != SEG_SOP_CLASS_UID {
@@ -59,13 +91,13 @@ pub fn read_dicom_seg<P: AsRef<Path>>(path: P) -> Result<DicomSegmentation> {
         .and_then(|e| e.to_str().ok().and_then(|s| s.trim().parse().ok()))
         .unwrap_or(1);
 
-    let segmentation_type = match read_trimmed(&obj, DicomTag::new(0x0062, 0x0001)) {
+    let segmentation_type = match read_trimmed(obj, DicomTag::new(0x0062, 0x0001)) {
         None => SegmentationType::Binary,
         Some(value) => SegmentationType::from_dicom_str(&value).with_context(|| {
             format!("Segmentation Type (0062,0001) {value} is not supported; ritk reads BINARY and FRACTIONAL")
         })?,
     };
-    let fractional = parse_fractional_coding(&obj, &segmentation_type)?;
+    let fractional = parse_fractional_coding(obj, &segmentation_type)?;
 
     tracing::debug!(
         "read_dicom_seg: header rows={} cols={} n_frames={} bits_allocated={} seg_type={}",
@@ -76,10 +108,10 @@ pub fn read_dicom_seg<P: AsRef<Path>>(path: P) -> Result<DicomSegmentation> {
         segmentation_type.as_dicom_str()
     );
 
-    let segments = parse_segment_sequence(&obj);
+    let segments = parse_segment_sequence(obj);
     let (frame_segment_numbers, image_position_per_frame) =
-        parse_per_frame_functional_groups(&obj, n_frames);
-    let (image_orientation, pixel_spacing, slice_thickness) = parse_shared_functional_groups(&obj);
+        parse_per_frame_functional_groups(obj, n_frames);
+    let (image_orientation, pixel_spacing, slice_thickness) = parse_shared_functional_groups(obj);
 
     let px_bytes = obj
         .element(DicomTag::new(0x7FE0, 0x0010))

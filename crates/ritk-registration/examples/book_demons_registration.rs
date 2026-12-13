@@ -12,14 +12,18 @@
 use anyhow::{bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use coeus_core::SequentialBackend;
+use core::num::NonZeroU64;
 use eunomia::convert::IntegerTarget;
 use image::{codecs::png::PngEncoder, ColorType, ImageEncoder, Rgb, RgbImage};
 use ritk_io::{format::metaimage::native::MetaImageReader, ImageReader};
 use ritk_registration::{DemonsConfig, ThirionDemonsRegistration};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use tyche_core::statistics::{EmpiricalProbability, SelectionSample};
 
 type Backend = SequentialBackend;
+
+const HUNDRED: NonZeroU64 = NonZeroU64::MIN.saturating_add(99);
 
 const MR_PATH: &str = "test_data/registration/rire/training_001_mr_T1.mha";
 // Six 48×48 slices preserve the anatomical registration signal while keeping
@@ -32,7 +36,7 @@ const PANEL_WIDTH: u32 = 260;
 const PANEL_HEIGHT: u32 = 300;
 const PANEL_GAP: u32 = 12;
 
-fn percentile(values: &[f32], hundredths: usize) -> Result<f32> {
+fn floor_quantile(values: &[f32], probability: EmpiricalProbability) -> Result<f32> {
     let mut finite = values
         .iter()
         .copied()
@@ -41,12 +45,7 @@ fn percentile(values: &[f32], hundredths: usize) -> Result<f32> {
     if finite.is_empty() {
         bail!("cannot compute a percentile from an empty finite sample");
     }
-    finite.sort_by(f32::total_cmp);
-    let index = finite.len().saturating_mul(hundredths) / 100;
-    finite
-        .get(index.min(finite.len() - 1))
-        .copied()
-        .context("percentile index is outside the sorted sample")
+    Ok(SelectionSample::new(&mut finite)?.floor_rank_quantile(probability))
 }
 
 fn extract_crop(values: &[f32], source_shape: [usize; 3]) -> Result<Vec<f32>> {
@@ -108,8 +107,8 @@ fn extract_crop(values: &[f32], source_shape: [usize; 3]) -> Result<Vec<f32>> {
         }
     }
 
-    let lower = percentile(&crop, 2)?;
-    let upper = percentile(&crop, 98)?;
+    let lower = floor_quantile(&crop, EmpiricalProbability::new(2, HUNDRED)?)?;
+    let upper = floor_quantile(&crop, EmpiricalProbability::new(98, HUNDRED)?)?;
     if !matches!(lower.partial_cmp(&upper), Some(std::cmp::Ordering::Less)) {
         bail!("RIRE MR crop has no usable finite intensity range");
     }

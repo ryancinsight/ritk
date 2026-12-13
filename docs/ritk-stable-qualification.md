@@ -34,6 +34,9 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 
 - [x] [patch] AsterSlice 0.4.0. Check the histogram midpoint, inverse click, band and endpoint labels at fractional and subnormal scales ([#1484](https://github.com/ryancinsight/ritk/issues/1484)).
 - [x] [patch] AsterSlice 0.4.0. Verify the cine cap, retained fractional timing and linked cursor through a repeated timestamp and the next scheduled frame ([#1483](https://github.com/ryancinsight/ritk/issues/1483)).
+- [x] [patch] Check [sorted annotations](../gap_audit.md#sorted-annotations-patch) through CT sampling, session round-trip, overlay pixels, calibration, polygon deletion and interrupted gestures (#1462).
+- [x] [patch] Verify [sorted comparisons](../gap_audit.md#sorted-comparisons-patch) across a reversed source and cyclic target, with physical anchors, cursor and reference pixels and a registered preview (#1462).
+- [x] [patch] Check sorted paint, erase, undo and redo on the three [brush planes](../crates/ritk-snap/src/volume/image_order_tests.rs) (#1462).
 - [x] [patch] Verify initial contrast against sorted pixel ranks, rescaled DICOM bytes and the selected comparison plane (#1283).
 - [x] [patch] Compare measured counts, min, max, mean and population deviation with the displayed histogram for signed and unsigned 4 × 4 CT objects, with and without a padding range, including wholly padded slices.
 - [ ] [patch] Open a windowless 12-bit radiograph and a coronal MR study on installed hosts. Verify the opening plane, contrast, and persistence of a manual adjustment.
@@ -49,6 +52,9 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 - [ ] [patch] Repeat the fractional PET preset and drag on installed Windows and browser hosts.
 
 - [ ] **0.4.0 — Baseline the release graph.** Reconcile viewer 0.4.0, I/O 0.10.0, the crates.io inventory and installed PyPI wheel. Record a first-open trace on retained CT and redistributable MRI.
+- [x] [patch] The PR and release SemVer gates list all 32 published library crates, and both call the Atlas gate at `1bf5e745`.
+- [x] [patch] The CHANGELOG dates the December 13 cohort that crates.io now carries.
+- [ ] [patch] A clean registry consumer of the cohort resolves one version of every RITK crate but fails to build through `eunomia` 0.12.2 and `leto-ops` 0.52.0. Re-run once Eunomia or Leto ships the fix. [Receipt](../gap_audit.md#clean-registry-consumer-patch)
 - [ ] **0.4.1 — Verify study admission.** Open a single file, nested extensionless folder and DICOMDIR file set. Compare SOP/series inventory and the expected 34-slice selection on the retained five-series CT when applicable. [Series check](../scripts/verify_ct_series_selection.py)
   - [x] [patch] **I/O 0.10.0** — Both named scanners preserve the SOP instance and original bytes at the exact limit, then report the declared size and ceiling one byte below it. See [the admission check](../gap_audit.md#named-dicom-admission).
   - [x] [patch] Check malformed diffusion diagnostics at catalog, native startup, series lookup and Study Open without disclosing the file or folder.
@@ -119,8 +125,23 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 
 - [ ] **0.8.0 — Confirm advanced scope.** Map accepted tools to native, CLI, Python or Rust entry points, dependencies, fixture IDs, reference outputs and explicit exclusions.
 - [ ] **0.8.1 — Qualify filtering and morphology.** Check spacing, boundaries and dtype against analytic/SimpleITK references, then verify native preview/reset and saved settings. [Filter work](../backlog/RITK-SNAP-NATIVE-FILTERS-001.md)
+- [x] [patch] Segmentation 0.6.1. Check the [binary STAPLE contract](../gap_audit.md#binary-staple-patch) in Rust and the installed Python wheel.
 - [x] [patch] Segmentation 0.6.1. Check both marker flood entry points with both connectivities, both line policies and all pairs of signed zeros and their positive neighbour ([#1478](https://github.com/ryancinsight/ritk/issues/1478)).
+- [x] [patch] Segmentation 0.6.1. Verify SLIC whole-boundary merge choices and convergence up to a minimum size exceeding the voxel count ([#1194](https://github.com/ryancinsight/ritk/issues/1194)).
+- [ ] [major] Decide the SimpleITK 2.5.8 compatibility target and qualify saved masks, label references and unrepresentable output IDs before adopting #1474 or #1475.
 - [x] [patch] Exercise the segmentation importer against matching, mirrored, displaced and sparse grids, including five external SEG files (#1236).
+- [x] [patch] Exercise [sparse label history](../gap_audit.md#label-strokes-patch) with 1,000 separate edits and remapped drag, release and interruption events (#1481).
+- [x] [patch] Exercise [label controls](../gap_audit.md#workstation-label-controls-patch) with sparse IDs, hidden paint rejection, both redo chords and a held brush.
+- [x] [minor] Verify the [Labels menu](../gap_audit.md#labels-menu-minor) with sparse IDs, independent visibility, paging and a panel change in the same event batch.
+- [x] [minor] [Create labels](../gap_audit.md#adding-labels-minor) in fresh and imported maps. Verify selection, paint, undo and redo through the File menu and keyboard.
+- [x] [minor] Check [brush size](../gap_audit.md#brush-size-minor) for paint, erase and history on anisotropic acquisitions. Reject physical units on unqualified grids.
+- [x] [minor] Reject absent, mixed, duplicated or conflicting [SEG references](../gap_audit.md#seg-frame-identity-minor) without mutating label history.
+- [x] [patch] Check the [installer version and binary identity](../gap_audit.md#windows-installer-identity-patch) against the viewer manifest.
+- [x] [patch] Exercise the [installed Windows NIfTI and SEG pickers](../gap_audit.md#installed-label-import-patch) with cancellation, matching and displaced masks and missing or mismatched SEG frames.
+- [x] [patch] Verify [installed visibility and brush history](../gap_audit.md#installed-label-import-patch) on three acquired planes in both formats. Distinguish the 2-voxel and 1 mm footprints.
+- [ ] [minor] For the next release after [#1505](https://github.com/ryancinsight/ritk/pull/1505), require ritk-dicom ≥0.7.1 for ritk-io 0.11.0 and repeat the duplicate-frame rejection test from a clean registry consumer.
+- [x] [patch] Verify AsterSlice 0.4.0 [segmentation pixels](../gap_audit.md#segmentation-slice-overlays-patch) under 16 transforms on all axes. Check the framebuffer after brush input and reject a mismatched grid.
+- [x] [patch] Check colors, activation, paint and undo after importing sparse NIfTI IDs, preserve supplied metadata and require an editable default for empty masks ([#1480](https://github.com/ryancinsight/ritk/issues/1480)).
 - [ ] **0.8.2 — Qualify segmentation and RT.** Check label identity/geometry, supported SEG and RT structures, and RT Dose scaling, units and frame offsets. Document unsupported paths. [Segmentation](../backlog/RITK-SNAP-NATIVE-SEGMENTATION-001.md) · [RT](../backlog/RITK-SNAP-NATIVE-RT-001.md)
 - [ ] **0.8.3 — Qualify projections and 3D.** Compare supported MIP/minIP/mean/volume rendering against named phantom readback and replay cancel and navigation. [Projection](../backlog/RITK-SNAP-NATIVE-PROJECTION-001.md) · [Volume rendering](../backlog/RITK-SNAP-NATIVE-VR-001.md)
 - [ ] **0.8.4 — Qualify PET and fusion.** Verify classic timing, Enhanced PET per-frame and concatenation calibration, SUV and gate/time selection. Record fused readback and measured/interpolated provenance. [Fusion](../backlog/RITK-SNAP-NATIVE-FUSION-001.md)
