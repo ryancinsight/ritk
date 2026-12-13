@@ -1,6 +1,7 @@
 //! Packed row-major stored-sample exclusions, separate from numeric validity.
 
 use std::collections::TryReserveError;
+use std::ops::RangeInclusive;
 
 const WORD_BITS: usize = 64; // Fixed width of a u64 packing word.
 
@@ -70,6 +71,25 @@ impl StoredPaddingMask {
             self.words.resize(words, 0);
         }
         self.words[index / WORD_BITS] |= 1 << (index % WORD_BITS);
+        Ok(())
+    }
+
+    /// Mark `index` when its decoded stored integer lies in `range`.
+    ///
+    /// Every integer decoder classifies padding here, on the extracted SS/US
+    /// value before the modality transform; `None` marks nothing.
+    ///
+    /// # Errors
+    /// Returns the errors of [`Self::try_mark`] for a matching sample.
+    pub fn mark_stored(
+        &mut self,
+        index: usize,
+        stored: i64,
+        range: Option<&RangeInclusive<i64>>,
+    ) -> Result<(), PaddingMarkError> {
+        if range.is_some_and(|range| range.contains(&stored)) {
+            self.try_mark(index)?;
+        }
         Ok(())
     }
 

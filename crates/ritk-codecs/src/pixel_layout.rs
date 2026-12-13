@@ -173,9 +173,7 @@ fn decode_native_pixel_bytes_unchecked(
 
     let mut push = |index: usize, raw: u32| -> Result<(), PaddingMarkError> {
         let stored = bits.extract(i64::from(raw), layout.pixel_representation);
-        if padding.is_some_and(|range| range.contains(&stored)) {
-            mask.try_mark(index)?;
-        }
+        mask.mark_stored(index, stored, padding)?;
         write(index, apply_rescale(f32::from_integer(stored), &layout));
         Ok(())
     };

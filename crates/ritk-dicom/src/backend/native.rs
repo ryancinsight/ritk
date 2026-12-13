@@ -9,7 +9,6 @@ use ritk_codecs::ImageReadBudget;
 use crate::backend::{
     DecodeFrameRequest, DecodedFrame, EncapsulatedFrameSource, PixelDecodeBackend,
 };
-use crate::codec::{decode_jpeg_fragment, decode_jpeg_ls_fragment, decode_rle_lossless_fragment};
 use crate::syntax::Codec;
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -32,55 +31,47 @@ where
             reject_shifted_codestream(request.layout, high_bit)?;
         }
         let fragment = object.encapsulated_frame(request.frame_index)?;
-        let padding_range = request.stored_padding.map(|range| range.as_stored_i64());
-        if let Codec::Jpeg2000(profile) = codec
-            && let Some(range) = padding_range.clone()
-        {
-            let (pixels, padding) = ritk_codecs::jpeg_2000::decode_jpeg2000_with_padding(
-                &fragment,
-                request.layout,
-                ImageReadBudget::DEFAULT,
-                profile,
-                range,
-            )?;
-            return Ok(DecodedFrame { pixels, padding });
-        }
+        let range = request.stored_padding.map(|range| range.as_stored_i64());
+        let layout = request.layout;
+        // Every integer codec classifies the decoded stored value against the
+        // padding range before rescale. Lossy codecs test decoded integers.
         let (pixels, padding) = match codec {
-            Codec::Jpeg => (decode_jpeg_fragment(&fragment, request.layout)?, None),
-            Codec::JpegLs if syntax == &crate::TransferSyntaxKind::JpegLsLossless => (
-                ritk_codecs::jpeg_ls::decode_jpeg_ls_lossless_fragment(&fragment, request.layout)?,
-                None,
-            ),
-            Codec::JpegLs => (decode_jpeg_ls_fragment(&fragment, request.layout)?, None),
-            Codec::Jpeg2000(profile) => (
-                ritk_codecs::jpeg_2000::decode_jpeg2000_with_profile(
+            Codec::Jpeg => {
+                ritk_codecs::decode_jpeg_fragment_with_padding(&fragment, layout, range)?
+            }
+            Codec::JpegLs => ritk_codecs::decode_jpeg_ls_with_padding(
+                &fragment,
+                layout,
+                syntax == &crate::TransferSyntaxKind::JpegLsLossless,
+                range,
+            )?,
+            Codec::Jpeg2000(profile) => match range {
+                Some(range) => ritk_codecs::jpeg_2000::decode_jpeg2000_with_padding(
                     &fragment,
-                    request.layout,
+                    layout,
                     ImageReadBudget::DEFAULT,
                     profile,
+                    range,
                 )?,
-                None,
-            ),
-            Codec::NativeFrame => {
-                let (pixels, padding) = crate::NativeScalarPixels::decode_encapsulated(
-                    &fragment,
-                    syntax,
-                    request.layout,
-                    high_bit,
-                    padding_range,
-                )?;
-                (pixels, Some(padding))
+                None => {
+                    let pixels = ritk_codecs::jpeg_2000::decode_jpeg2000_with_profile(
+                        &fragment,
+                        layout,
+                        ImageReadBudget::DEFAULT,
+                        profile,
+                    )?;
+                    let padding = StoredPaddingMask::new(pixels.len());
+                    (pixels, padding)
+                }
+            },
+            Codec::NativeFrame => crate::NativeScalarPixels::decode_encapsulated(
+                &fragment, syntax, layout, high_bit, range,
+            )?,
+            Codec::Rle => {
+                ritk_codecs::decode_rle_lossless_fragment_with_padding(&fragment, layout, range)?
             }
-            Codec::Rle => (
-                decode_rle_lossless_fragment(&fragment, request.layout)?,
-                None,
-            ),
-            Codec::JpegXl => (
-                crate::codec::jpeg_xl::decode(&fragment, request.layout)?,
-                None,
-            ),
+            Codec::JpegXl => crate::codec::jpeg_xl::decode(&fragment, layout, range)?,
         };
-        let padding = padding.unwrap_or_else(|| StoredPaddingMask::new(pixels.len()));
         Ok(DecodedFrame { pixels, padding })
     }
 }
@@ -281,5 +272,54 @@ mod tests {
             err.to_string().contains("NativeCodecBackend"),
             "expected NativeCodecBackend rejection, got {err:#}"
         );
+    }
+
+    #[test]
+    fn native_backend_marks_stored_padding_for_every_integer_codec() {
+        use crate::dataset::{Dataset, VR};
+        use crate::pixel::{PixelSignedness, StoredPaddingRange};
+        let mut dataset = Dataset::new();
+        dataset.put_value(crate::DicomTag::new(0x28, 0x120), VR::US, 3_u16);
+        let range = StoredPaddingRange::from_dataset(&dataset, PixelSignedness::Unsigned, 8)
+            .unwrap()
+            .expect("declared padding");
+        let stored = [1_u16, 3, 2, 3];
+        let bytes = stored.map(|v| u8::try_from(v).unwrap());
+        let lossless = ritk_codecs::jpeg::encode_grayscale_jpeg_lossless(
+            &stored,
+            2,
+            2,
+            8,
+            ritk_codecs::jpeg::JpegLosslessPrediction::Left,
+        )
+        .unwrap();
+        for (syntax, fragment) in [
+            (TransferSyntaxKind::RleLossless, rle_fragment_8bit(&bytes)),
+            (
+                TransferSyntaxKind::JpegLosslessFirstOrderPrediction,
+                lossless,
+            ),
+            (
+                TransferSyntaxKind::JpegLsLossless,
+                ritk_codecs::encode_grayscale_jpeg_ls(&stored, 2, 2, 8, 0).unwrap(),
+            ),
+        ] {
+            let decoded = NativeCodecBackend::decode_frame(
+                &SingleFragment(fragment),
+                DecodeFrameRequest {
+                    stored_padding: Some(range),
+                    frame_index: 0,
+                    transfer_syntax: syntax.clone(),
+                    layout: PixelLayout {
+                        rescale_slope: 2.0,
+                        ..layout(2, 2)
+                    },
+                },
+            )
+            .unwrap();
+            assert_eq!(decoded.pixels, [2.0, 6.0, 4.0, 6.0], "{}", syntax.uid());
+            let marks = (0..4).map(|i| decoded.padding.is_padding(i).unwrap());
+            assert!(marks.eq([false, true, false, true]), "{}", syntax.uid());
+        }
     }
 }

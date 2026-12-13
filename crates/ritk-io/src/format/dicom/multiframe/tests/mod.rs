@@ -1,4 +1,6 @@
 #[cfg(test)]
+mod padding;
+#[cfg(test)]
 mod per_frame;
 mod pixel_encoding;
 #[cfg(test)]

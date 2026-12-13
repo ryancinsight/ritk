@@ -4,7 +4,9 @@ use anyhow::{bail, Context, Result};
 
 use super::decoder::JpegLsDecoder;
 use super::parser::parse_jpeg_ls_headers;
-use crate::pixel_layout::decode_compressed_samples;
+use std::ops::RangeInclusive;
+
+use crate::pixel_layout::{decode_compressed_samples, StoredPaddingMask};
 use crate::PixelLayout;
 
 /// Decode a JPEG-LS encapsulated DICOM frame.
@@ -13,15 +15,29 @@ use crate::PixelLayout;
 /// `layout` is the DICOM pixel layout contract used for final native-byte
 /// conversion and modality LUT application.
 pub fn decode_jpeg_ls_fragment(fragment: &[u8], layout: PixelLayout) -> Result<Vec<f32>> {
-    decode_jpeg_ls(fragment, layout, false)
+    Ok(decode_jpeg_ls_with_padding(fragment, layout, false, None)?.0)
 }
 
 /// Decode a lossless (.80) DICOM frame, rejecting nonzero JPEG-LS NEAR.
 pub fn decode_jpeg_ls_lossless_fragment(fragment: &[u8], layout: PixelLayout) -> Result<Vec<f32>> {
-    decode_jpeg_ls(fragment, layout, true)
+    Ok(decode_jpeg_ls_with_padding(fragment, layout, true, None)?.0)
 }
 
-fn decode_jpeg_ls(fragment: &[u8], layout: PixelLayout, lossless: bool) -> Result<Vec<f32>> {
+/// Decode a JPEG-LS frame and mark samples whose stored integer lies in `padding`.
+///
+/// `lossless` rejects nonzero NEAR. The range is compared before the modality
+/// transform; near-lossless frames are tested on the decoded integer, as for
+/// lossy JPEG 2000. Like JPEG 2000, a range requires a monochrome layout.
+///
+/// # Errors
+/// Returns the decode errors of [`decode_jpeg_ls_fragment`], an error for a
+/// range with RGB samples, or an allocation error while marking padding.
+pub fn decode_jpeg_ls_with_padding(
+    fragment: &[u8],
+    layout: PixelLayout,
+    lossless: bool,
+    padding: Option<RangeInclusive<i64>>,
+) -> Result<(Vec<f32>, StoredPaddingMask)> {
     let mut decoder = JpegLsDecoder::new();
     let scan_data =
         parse_jpeg_ls_headers(&mut decoder, fragment).context("Failed to parse JPEG-LS headers")?;
@@ -54,7 +70,13 @@ fn decode_jpeg_ls(fragment: &[u8], layout: PixelLayout, lossless: bool) -> Resul
         );
         layout.bytes_per_frame()?;
         layout.validate_rescale_parameters()?;
-        return super::rgb::decode_rgb(&mut decoder, scan_data, layout, lossless);
+        anyhow::ensure!(
+            padding.is_none(),
+            "JPEG-LS padding requires a monochrome layout"
+        );
+        let pixels = super::rgb::decode_rgb(&mut decoder, scan_data, layout, lossless)?;
+        let samples = pixels.len();
+        return Ok((pixels, StoredPaddingMask::new(samples)));
     }
     anyhow::ensure!(
         !lossless || decoder.near == 0,
@@ -75,5 +97,5 @@ fn decode_jpeg_ls(fragment: &[u8], layout: PixelLayout, lossless: bool) -> Resul
             u16::from_le_bytes([sample[0], sample[1]])
         }
     });
-    decode_compressed_samples(samples, sample_precision, layout)
+    decode_compressed_samples(samples, sample_precision, layout, padding.as_ref())
 }

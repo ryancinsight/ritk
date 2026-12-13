@@ -6,7 +6,10 @@ use super::super::DicomReadBudget;
 use super::support::*;
 use crate::format::dicom::reader::{decode_dicom_series, scan_dicom_files};
 use ritk_codecs::pixel_layout::{PaddingMarkError, StoredPaddingMask};
-use ritk_codecs::{encode_grayscale_j2k, Jpeg2000Encoding, PixelSignedness};
+use ritk_codecs::{
+    encode_grayscale_j2k, encode_grayscale_jpeg_ls, encode_rle_lossless_frame, Jpeg2000Encoding,
+    PixelSignedness,
+};
 use ritk_dicom::dataset::{Dataset, FileMetaBuilder, PixelFragments};
 use ritk_dicom::TransferSyntaxKind;
 
@@ -14,14 +17,9 @@ fn write_slice(
     path: &std::path::Path,
     signed: bool,
     values: &[i32],
-    jpeg2000: bool,
+    syntax: &TransferSyntaxKind,
     range_limit: Option<i32>,
 ) {
-    let syntax = if jpeg2000 {
-        TransferSyntaxKind::Jpeg2000Lossless.uid()
-    } else {
-        TransferSyntaxKind::ExplicitVrLittleEndian.uid()
-    };
     let mut obj = Dataset::new();
     let uid = "2.25.1368.1";
     obj.put(DataElement::new(
@@ -138,50 +136,61 @@ fn write_slice(
         }
     }
     let pixels = DicomTag::new(0x7FE0, 0x0010);
-    if jpeg2000 {
-        let fragment = encode_grayscale_j2k(
-            values,
-            4,
-            4,
-            12,
-            if signed {
-                PixelSignedness::Signed
-            } else {
-                PixelSignedness::Unsigned
-            },
-            Jpeg2000Encoding::Lossless {
-                decomposition_levels: 0,
-            },
-        )
-        .expect("lossless 4x4 JPEG 2000");
+    let words: Vec<i16> = values.iter().map(|&v| i16::try_from(v).unwrap()).collect();
+    // JPEG-LS codes the 12-bit two's-complement field; the decoder sign-extends it.
+    let codes: Vec<u16> = words.iter().map(|&v| v.cast_unsigned() & 0x0fff).collect();
+    let fragment = match syntax {
+        TransferSyntaxKind::ExplicitVrLittleEndian => {
+            let bytes: Vec<u8> = words.iter().flat_map(|v| v.to_le_bytes()).collect();
+            obj.put(DataElement::new(
+                pixels,
+                VR::OW,
+                PrimitiveValue::from(bytes),
+            ));
+            None
+        }
+        TransferSyntaxKind::Jpeg2000Lossless => Some(
+            encode_grayscale_j2k(
+                values,
+                4,
+                4,
+                12,
+                if signed {
+                    PixelSignedness::Signed
+                } else {
+                    PixelSignedness::Unsigned
+                },
+                Jpeg2000Encoding::Lossless {
+                    decomposition_levels: 0,
+                },
+            )
+            .expect("lossless 4x4 JPEG 2000"),
+        ),
+        TransferSyntaxKind::RleLossless => Some(encode_rle_lossless_frame(&words, 1, 4).unwrap()),
+        TransferSyntaxKind::JpegLsLossless => {
+            Some(encode_grayscale_jpeg_ls(&codes, 4, 4, 12, 0).unwrap())
+        }
+        other => unreachable!("fixture syntax {}", other.uid()),
+    };
+    if let Some(fragment) = fragment {
         obj.put(DataElement::new(
             pixels,
             VR::OB,
             PixelFragments::from_fragments([fragment]),
-        ));
-    } else {
-        let bytes: Vec<u8> = values
-            .iter()
-            .flat_map(|value| i16::try_from(*value).unwrap().to_le_bytes())
-            .collect();
-        obj.put(DataElement::new(
-            pixels,
-            VR::OW,
-            PrimitiveValue::from(bytes),
         ));
     }
     obj.with_meta(
         FileMetaBuilder::new()
             .media_storage_sop_class_uid("1.2.840.10008.5.1.4.1.1.2")
             .media_storage_sop_instance_uid(uid)
-            .transfer_syntax(syntax),
+            .transfer_syntax(syntax.uid()),
     )
     .expect("file meta")
     .write_to_file(path)
     .expect("write slice");
 }
 
-fn assert_marks(signed: bool, jpeg2000: bool) {
+fn assert_marks(signed: bool, syntax: &TransferSyntaxKind) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("slice.dcm");
     let values: Vec<i32> = if signed {
@@ -210,7 +219,7 @@ fn assert_marks(signed: bool, jpeg2000: bool) {
             .map(|value| (100..=110).contains(value))
             .collect()
     };
-    write_slice(&path, signed, &values, jpeg2000, (!signed).then_some(110));
+    write_slice(&path, signed, &values, syntax, (!signed).then_some(110));
     let series = scan_dicom_files(&[path]).expect("scan");
     let decoded = decode_dicom_series(series, &DicomReadBudget::DEFAULT).expect("decode");
     assert_eq!(decoded.shape, [1, 4, 4]);
@@ -222,17 +231,23 @@ fn assert_marks(signed: bool, jpeg2000: bool) {
         assert_eq!(
             decoded.padding.is_padding(index),
             Some(pad),
-            "pixel {index} jpeg2000={jpeg2000} signed={signed}"
+            "pixel {index} {} signed={signed}",
+            syntax.uid()
         );
     }
     assert_eq!(decoded.padding.is_padding(16), None);
 }
 
 #[test]
-fn classic_decode_marks_signed_and_unsigned_padding_for_native_and_jpeg2000() {
+fn classic_decode_marks_signed_and_unsigned_padding_for_native_and_compressed() {
     for signed in [true, false] {
-        for jpeg2000 in [true, false] {
-            assert_marks(signed, jpeg2000);
+        for syntax in [
+            TransferSyntaxKind::ExplicitVrLittleEndian,
+            TransferSyntaxKind::Jpeg2000Lossless,
+            TransferSyntaxKind::RleLossless,
+            TransferSyntaxKind::JpegLsLossless,
+        ] {
+            assert_marks(signed, &syntax);
         }
     }
 }
