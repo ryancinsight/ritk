@@ -4,9 +4,15 @@
 
 Remove Scheduled Procedure Step ID and verify its original value across files and buffers. Enhanced selection exports count and skip known protocol images, secondary captures and documents. They reject positive or unreadable burned-in flags. All 754 I/O library tests pass. Manual inspection is still required for embedded text. Track wider confidentiality work in #1338 and #1363.
 
-## [patch] ritk-filter 0.7.1 and ritk-nifti 0.6.1
+## ritk-nifti 0.6.1 [patch]
 
-Preserve strictly increasing distance envelope starts (#1535). Decode unsigned 16-bit intensities with calibration and labels without scaling (#1536). The distance regression compares every sample against direct nearest-point distances. Keep these versions outside the automatic publication cohort pending registry qualification.
+Decode unsigned 16-bit intensities with calibration and labels without scaling (#1536). Keep these versions outside the automatic publication cohort pending registry qualification.
+
+## Physical distance transform [patch]
+
+On `9a7a74775`, four of six [public regressions](crates/ritk-filter/tests/distance_envelope.rs) fail. The three sites in [#1535](https://github.com/ryancinsight/ritk/issues/1535) give squared distances 15.21, 25.29 and 26.01 mm² at the origin. Two equal start indices leave the second site active, moving the voxel outside a 5 mm expansion. Compare competing costs at the nearest sample and keep strictly increasing winning indices. The result is 3.9 mm.
+
+Both measures now agree with direct enumeration across six permutations, adjacent spacings, storage ties, all 255 nonempty cube masks and a partial task group. For uniform masks SimpleITK 2.5.8 returns the maximum finite pixel value in squared mode and its signed square root otherwise. All 1,239 package tests and four executed doctests pass. Eleven doctests are ignored. The fresh registry consumer of 0.7.0 stops at the Leto bound below. Stage 0.7.1 separately from the published cohort.
 
 ## Clean registry consumer [patch]
 

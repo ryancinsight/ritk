@@ -219,3 +219,26 @@ fn invalid_requests_and_payloads_return_typed_errors() {
         Err(SlabProjectionError::MalformedPayload { .. })
     ));
 }
+
+#[test]
+fn padded_voxel_is_left_out_of_cpu_mip_and_volume_render() {
+    use crate::render::{render_mip_axial_rgba, render_vr_axial_rgba, NamedColorMap, WindowLevel};
+    // One ray of two planes: plane 0 is bright padding, plane 1 is tissue.
+    let mut padded = scalar_volume([2, 1, 1]);
+    Arc::make_mut(&mut padded.data).copy_from_slice(&[3000.0, 0.0]);
+    let unmasked = padded.clone();
+    padded.padding = ritk_io::StoredPaddingMask::new(2);
+    padded.padding.try_mark(0).expect("mark padding");
+    // Reference: the same ray with tissue alone.
+    let mut tissue = scalar_volume([1, 1, 1]);
+    Arc::make_mut(&mut tissue.data)[0] = 0.0;
+
+    let (wl, map) = (WindowLevel::new(1000.0, 500.0), NamedColorMap::Grayscale);
+    let mip = |v: &LoadedVolume| render_mip_axial_rgba(v, wl, map).pixels().to_vec();
+    let vr = |v: &LoadedVolume| render_vr_axial_rgba(v, wl, map, 1.0).pixels().to_vec();
+    assert_eq!(mip(&padded), mip(&tissue));
+    assert_eq!(vr(&padded), vr(&tissue));
+    // Without the mask the padding wins the MIP and saturates the ray.
+    assert_ne!(mip(&unmasked), mip(&tissue));
+    assert_ne!(vr(&unmasked), vr(&tissue));
+}

@@ -147,3 +147,41 @@ fn full_slice_roi_excludes_a_padded_border_and_an_interior_roi_is_unchanged() {
         (unchanged.0, unchanged.1, unchanged.2, unchanged.3)
     );
 }
+
+#[test]
+fn ellipse_roi_excludes_a_padded_border_from_n_mean_and_min() {
+    let side = 8;
+    let (pixels, is_padding) = bordered(side, 1);
+    let corners = ([0.0, 0.0], [side as f32, side as f32]);
+    let (_, _, all) = Annotation::compute_roi_ellipse_population(
+        corners.0,
+        corners.1,
+        &pixels,
+        side,
+        side,
+        [1.0, 1.0],
+        |_| false,
+    );
+    let (_, _, measured) = Annotation::compute_roi_ellipse_population(
+        corners.0,
+        corners.1,
+        &pixels,
+        side,
+        side,
+        [1.0, 1.0],
+        &is_padding,
+    );
+    // The inscribed ellipse reaches the border, so unmasked stats see padding.
+    assert_eq!(all.min, -3024.0);
+    assert!(measured.excluded > 0);
+    assert_eq!(measured.count + measured.excluded, all.count);
+    assert_eq!(
+        (
+            measured.mean,
+            measured.standard_deviation,
+            measured.min,
+            measured.max
+        ),
+        (40.0, 0.0, 40.0, 40.0)
+    );
+}
