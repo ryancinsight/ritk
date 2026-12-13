@@ -6,3 +6,4 @@ mod file_sets;
 mod fixtures;
 mod index;
 mod mr;
+mod standalone;

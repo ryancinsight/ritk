@@ -1,6 +1,6 @@
 //! Directory scanning and series discovery.
 
-use crate::format::dicom::reader::dicomdir::discover_files_with_budget;
+use crate::format::dicom::reader::dicomdir::discover_candidates;
 use anyhow::{Context, Result};
 use ritk_dicom::{scan_part10_attributes, tags};
 use std::path::Path;
@@ -45,9 +45,21 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
     path: P,
     budget: &DicomReadBudget,
 ) -> Result<Vec<DicomSeriesInfo>> {
-    let path = path.as_ref();
+    scan_candidates(path.as_ref(), budget, false)
+}
+
+enum Member {
+    Series(CatalogInstance),
+    Standalone(DicomSeriesInfo),
+}
+
+pub(super) fn scan_candidates(
+    path: &Path,
+    budget: &DicomReadBudget,
+    viewer: bool,
+) -> Result<Vec<DicomSeriesInfo>> {
     let parser_budget = budget.parser();
-    let entries = discover_files_with_budget(path, budget)?;
+    let entries = discover_candidates(path, budget, viewer)?;
 
     if entries.is_empty() {
         return Ok(Vec::new());
@@ -71,6 +83,32 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
         .context("DICOM catalog encoded bytes exceed budget")?;
 
     let raw = super::members::parse_members(entries, budget, |file_path, bytes| {
+        let standalone = |path: &Path, data: Vec<u8>| -> Result<Option<Member>> {
+            let meta =
+                crate::format::dicom::StandaloneCt::parse(path, data, *budget)?.into_metadata();
+            let label = if meta.slices[0].sop_class_uid.is_none() {
+                "ACR-NEMA 2.0"
+            } else {
+                "Invalid series UID"
+            };
+            let row = DicomSeriesInfo::new(
+                "",
+                format!("{label} · standalone CT"),
+                "CT",
+                meta.patient_id.unwrap_or_default(),
+                vec![path.to_owned()],
+            );
+            Ok(Some(Member::Standalone(row)))
+        };
+        if viewer
+            && file_path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("acr"))
+            && !bytes.starts_with(b"DICM")
+            && bytes.get(128..132) != Some(b"DICM")
+        {
+            return standalone(file_path, bytes);
+        }
         let attributes = scan_part10_attributes(
             &bytes,
             &parser_budget,
@@ -102,7 +140,11 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
             )?;
             crate::format::dicom::identity::image_series_uid(&object)?
         } else {
-            image_series_uid_from(|tag| text.default_text(tag))?
+            match image_series_uid_from(|tag| text.default_text(tag)) {
+                Ok(uid) => uid,
+                Err(error) if viewer => return standalone(file_path, bytes).map_err(|_| error),
+                Err(error) => return Err(error),
+            }
         };
         let Some(uid) = identity else {
             return Ok(None);
@@ -146,7 +188,7 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
                 crate::format::dicom::sop_class::SopClassKind::SecondaryCaptureImageStorage
             )
         });
-        Ok(Some(CatalogInstance {
+        Ok(Some(Member::Series(CatalogInstance {
             secondary_capture,
             uid,
             description,
@@ -156,10 +198,22 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
             stack: stack_key,
             position,
             path: std::mem::take(file_path),
-        }))
+        })))
     })?;
 
-    let mut series_list = partition_catalog_instances(raw);
+    let mut singles = Vec::new();
+    let regular = raw
+        .into_iter()
+        .filter_map(|member| match member {
+            Member::Series(instance) => Some(instance),
+            Member::Standalone(single) => {
+                singles.push(single);
+                None
+            }
+        })
+        .collect();
+    let mut series_list = partition_catalog_instances(regular);
+    series_list.extend(singles);
     sort_discovered_series(&mut series_list);
 
     Ok(series_list)
