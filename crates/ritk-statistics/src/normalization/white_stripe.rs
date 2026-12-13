@@ -53,6 +53,7 @@ use ritk_image::Image as NativeImage;
 use ritk_image::Image;
 use ritk_tensor_ops::native as tensor_ops;
 use ritk_tensor_ops::{extract_vec_infallible, rebuild};
+use tyche_core::statistics::{EmpiricalProbability, SortedSample, UnitProbability};
 
 /// Selects which extreme of the local-maxima set to return.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -203,8 +204,7 @@ fn compute_white_stripe(
     let n = sorted_fg.len();
     let fg_min = sorted_fg[0];
     let fg_max = sorted_fg[n - 1];
-    let sample =
-        tyche_core::statistics::SortedSample::new(&sorted_fg).expect("finite sorted foreground");
+    let sample = SortedSample::new(&sorted_fg).expect("finite sorted foreground");
     let fg_median = sample.median();
 
     let bandwidth = match config.bandwidth {
@@ -231,8 +231,12 @@ fn compute_white_stripe(
     let p_lo = (p_wm - config.width).clamp(0.0, 1.0);
     let p_hi = (p_wm + config.width).clamp(0.0, 1.0);
 
-    let intensity_lo = sample.linear_fraction(p_lo).expect("clamped lower bound");
-    let intensity_hi = sample.linear_fraction(p_hi).expect("clamped upper bound");
+    let intensity_lo = sample.linear_quantile_f64(
+        UnitProbability::new(p_lo).expect("clamped finite lower stripe probability"),
+    );
+    let intensity_hi = sample.linear_quantile_f64(
+        UnitProbability::new(p_hi).expect("clamped finite upper stripe probability"),
+    );
 
     let start = sorted_fg.partition_point(|&v| v < intensity_lo);
     let end = sorted_fg.partition_point(|&v| v <= intensity_hi);
@@ -344,19 +348,6 @@ impl WhiteStripeNormalizer {
 
 // ─── Internal helpers ──────────────────────────────────────────────────────
 
-/// Compute the quantile of a sorted slice using linear interpolation.
-///
-/// `p` ∈ [0, 1]. Uses the "linear interpolation between closest ranks" method (type 7 in R).
-#[cfg(test)]
-fn quantile_sorted(sorted: &[f64], p: f64) -> f64 {
-    if sorted.is_empty() {
-        return 0.;
-    }
-    tyche_core::statistics::SortedSample::new(sorted)
-        .and_then(|sample| sample.linear_fraction(p))
-        .unwrap_or(f64::NAN)
-}
-
 /// Compute the empirical CDF rank of a value in a sorted array.
 ///
 /// Returns the fraction of values ≤ `value`, in [0, 1].
@@ -383,10 +374,10 @@ fn silverman_bandwidth(sorted: &[f64]) -> f64 {
     }
 
     let (_, sigma) = population_summary(sorted);
-    let sample =
-        tyche_core::statistics::SortedSample::new(sorted).expect("finite sorted foreground");
-    let q1 = sample.linear_fraction(0.25).expect("lower quartile");
-    let q3 = sample.linear_fraction(0.75).expect("upper quartile");
+    let sample = SortedSample::new(sorted).expect("finite sorted foreground");
+    let four = core::num::NonZeroU64::new(4).expect("nonzero denominator");
+    let q1 = sample.linear_quantile(EmpiricalProbability::new(1, four).expect("quarter"));
+    let q3 = sample.linear_quantile(EmpiricalProbability::new(3, four).expect("three quarters"));
     let iqr = q3 - q1;
 
     let spread = if iqr > 0.0 {

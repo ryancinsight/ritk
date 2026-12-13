@@ -12,7 +12,8 @@
 //!      Lₖ = [ Q(Iₖ, p₁), Q(Iₖ, p₂), …, Q(Iₖ, p_M) ]
 //!
 //!    where Q(I, p) is the p-th percentile of the image intensities, computed
-//!    via linear interpolation on the sorted value array.
+//!    by Tyche's Hyndman–Fan type 7 linear quantile. Configured floating
+//!    percentages are converted explicitly to checked unit probabilities.
 //!
 //! 2. Compute the standard (average) landmark vector:
 //!
@@ -49,28 +50,7 @@ use ritk_image::Image as NativeImage;
 use ritk_image::Image;
 use ritk_tensor_ops::native as tensor_ops;
 use ritk_tensor_ops::{extract_vec_infallible, rebuild};
-
-// ── Percentile Helper ─────────────────────────────────────────────────────────
-
-/// Compute the p-th percentile of a sorted slice via linear interpolation.
-///
-/// # Arguments
-/// * `sorted` – Non-empty slice sorted in non-decreasing order.
-/// * `p`      – Percentile rank in \[0, 100\].
-///
-/// # Formula
-/// ```text
-/// rank = p / 100 · (n − 1)
-/// Q    = sorted[⌊rank⌋] + (rank − ⌊rank⌋) · (sorted[⌈rank⌉] − sorted[⌊rank⌋])
-/// ```
-///
-/// Returns NaN for invalid or empty observations.
-#[cfg(test)]
-fn compute_percentile(sorted: &[f32], p: f64) -> f32 {
-    tyche_core::statistics::SortedSample::new(sorted)
-        .and_then(|sample| sample.linear_fraction(p / 100.))
-        .unwrap_or(f32::NAN)
-}
+use tyche_core::statistics::{CheckedMean, OrderError, SortedSample, UnitProbability};
 
 // ── Piecewise-Linear Mapping ──────────────────────────────────────────────────
 
@@ -150,7 +130,9 @@ impl NyulUdupaNormalizer {
     ///
     /// # Arguments
     /// * `percentiles` – Percentile ranks in \[0, 100\], must be sorted in
-    ///   strictly ascending order with at least 2 entries.
+    ///   strictly ascending order with at least 2 entries. Range and finite-value
+    ///   validation is performed when learning or applying landmarks; percentages
+    ///   outside the documented range are not clipped to endpoint observations.
     ///
     /// # Panics
     /// Panics if `percentiles` has fewer than 2 entries or is not strictly ascending.
@@ -187,21 +169,24 @@ impl NyulUdupaNormalizer {
     /// Standard landmarks: Sⱼ = (1/K) · Σₖ Lₖⱼ.
     ///
     /// # Panics
-    /// Panics if `images` is empty.
+    /// Panics if `images` is empty, a training image is empty or nonfinite,
+    /// or a configured percentile is outside the finite range `[0, 100]`.
     pub fn learn_standard<B, const D: usize>(&mut self, images: &[&Image<f32, B, D>])
     where
         B: Backend + Default,
         B::DeviceBuffer<f32>: CpuAddressableStorage<f32>,
     {
         assert!(!images.is_empty(), "at least one training image required");
-        self.learn_from_value_sets(images.iter().map(|image| extract_vec_infallible(*image).0));
+        self.learn_from_value_sets(images.iter().map(|image| extract_vec_infallible(*image).0))
+            .expect("Nyul-Udupa training requires finite nonempty data and valid percentiles");
     }
 
     /// Coeus-native sister of [`NyulUdupaNormalizer::learn_standard`].
     ///
     /// # Errors
     /// Returns an error when any training tensor is not host-addressable or
-    /// contiguous.
+    /// contiguous, a training image is empty/nonfinite, or a percentile
+    /// is outside the finite range `[0, 100]`.
     ///
     /// # Panics
     /// Panics if `images` is empty.
@@ -219,37 +204,40 @@ impl NyulUdupaNormalizer {
             let (vals, _) = tensor_ops::extract_image_vec(image)?;
             value_sets.push(vals);
         }
-        self.learn_from_value_sets(value_sets);
-        Ok(())
+        self.learn_from_value_sets(value_sets)
     }
 
     /// Learn standard landmarks from per-image voxel buffers (shared host core).
     ///
     /// `Sⱼ = (1/K) · Σₖ Q(Iₖ, pⱼ)` over the training set. Each buffer is sorted
     /// in place before percentile extraction.
-    fn learn_from_value_sets<I>(&mut self, value_sets: I)
+    fn learn_from_value_sets<I>(&mut self, value_sets: I) -> anyhow::Result<()>
     where
         I: IntoIterator<Item = Vec<f32>>,
     {
-        use tyche_core::statistics::{CheckedMean, SortedSample};
-        let mut means = vec![CheckedMean::<f64>::new(); self.percentiles.len()];
+        let probabilities = self
+            .percentiles
+            .iter()
+            .map(|&percent| UnitProbability::from_percent(percent))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut means = vec![CheckedMean::<f64>::new(); probabilities.len()];
+        let mut saw_image = false;
         for mut values in value_sets {
             crate::sort_floats(&mut values);
-            let sample = SortedSample::new(&values).expect("finite nonempty training image");
-            for (mean, &percent) in means.iter_mut().zip(&self.percentiles) {
-                let landmark = sample
-                    .linear_fraction(percent / 100.)
-                    .expect("valid landmark percentage");
-                mean.update(f64::from(landmark))
-                    .expect("finite f32 landmark");
+            let sample = SortedSample::new(&values)?;
+            for (mean, &probability) in means.iter_mut().zip(&probabilities) {
+                mean.update(f64::from(sample.linear_quantile_f64(probability)))?;
             }
+            saw_image = true;
         }
-        self.standard_landmarks = Some(
-            means
-                .iter()
-                .map(|m| m.mean().expect("at least one training image required") as f32)
-                .collect(),
-        );
+
+        assert!(saw_image, "at least one training image required");
+        let landmarks = means
+            .iter()
+            .map(|mean| mean.mean().map(|value| value as f32))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.standard_landmarks = Some(landmarks);
+        Ok(())
     }
 
     /// Apply the learned piecewise-linear mapping to a new image.
@@ -260,7 +248,8 @@ impl NyulUdupaNormalizer {
     ///
     /// # Errors
     /// Returns `Err` if `learn_standard` has not been called (i.e.
-    /// `standard_landmarks` is `None`).
+    /// `standard_landmarks` is `None`), the input is empty/nonfinite, or a
+    /// configured percentile is outside the finite range `[0, 100]`.
     ///
     /// # Spatial metadata
     /// The output image preserves origin, spacing, and direction from the input.
@@ -281,8 +270,8 @@ impl NyulUdupaNormalizer {
     ///
     /// # Errors
     /// Returns an error when `learn_standard`/`learn_standard_native` has not
-    /// run, the image tensor is not host-addressable/contiguous, or rebuild
-    /// validation fails.
+    /// run, input is empty/nonfinite, a percentile is invalid, the tensor
+    /// is not host-addressable/contiguous, or rebuild validation fails.
     pub fn apply_native<B, const D: usize>(
         &self,
         image: &NativeImage<f32, B, D>,
@@ -300,7 +289,8 @@ impl NyulUdupaNormalizer {
     /// (shared host core).
     ///
     /// # Errors
-    /// Returns an error when the standard landmarks have not been learned.
+    /// Returns an error when the standard landmarks have not been learned,
+    /// input data is empty/nonfinite, or a configured percentile is invalid.
     fn transform_values(&self, values: &mut [f32]) -> anyhow::Result<()> {
         let standard = self.standard_landmarks.as_ref().ok_or_else(|| {
             anyhow::anyhow!("standard landmarks not learned; call learn_standard before apply")
@@ -309,12 +299,12 @@ impl NyulUdupaNormalizer {
         let mut sorted = values.to_vec();
         crate::sort_floats(&mut sorted);
 
-        let sample = tyche_core::statistics::SortedSample::new(&sorted)?;
-        let source_landmarks = self
+        let sample = SortedSample::new(&sorted)?;
+        let source_landmarks: Vec<f32> = self
             .percentiles
             .iter()
-            .map(|&p| sample.linear_fraction(p / 100.))
-            .collect::<Result<Vec<_>, _>>()?;
+            .map(|&percent| Ok(sample.linear_quantile_f64(UnitProbability::from_percent(percent)?)))
+            .collect::<Result<_, OrderError>>()?;
 
         for value in values.iter_mut() {
             *value = piecewise_linear_map(*value, &source_landmarks, standard);
