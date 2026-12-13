@@ -122,8 +122,19 @@ impl LabelEditor {
         name: impl Into<String>,
         color: RgbaBytes,
     ) -> Result<LabelId, AnnotationError> {
+        self.add_with(|id| ritk_annotation::LabelEntry::new(id, name, color))
+    }
+
+    pub(crate) fn add_palette_label(&mut self) -> Result<LabelId, AnnotationError> {
+        self.add_with(ritk_annotation::LabelEntry::placeholder)
+    }
+
+    fn add_with(
+        &mut self,
+        make_entry: impl FnOnce(LabelId) -> ritk_annotation::LabelEntry,
+    ) -> Result<LabelId, AnnotationError> {
         let id = self.map.table.next_free_id();
-        let entry = ritk_annotation::LabelEntry::new(id, name, color);
+        let entry = make_entry(id);
         self.finish_stroke();
         self.map.table.add_label(id, &entry.name, entry.color)?;
         let previous = std::mem::replace(&mut self.active_label_id, id);

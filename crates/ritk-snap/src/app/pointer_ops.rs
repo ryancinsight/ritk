@@ -338,17 +338,13 @@ impl SnapApp {
         };
         let owner = self.pointer.owner;
         let tool = owner.map_or(self.active_tool, |owner| owner.tool);
-        let editor = match tool {
-            ToolKind::LabelPaint => self
-                .label_editor
-                .get_or_insert_with(|| crate::label::LabelEditor::new(volume.shape)),
-            ToolKind::LabelErase => {
-                let Some(editor) = self.label_editor.as_mut() else {
-                    return;
-                };
-                editor
-            }
-            _ => return,
+        let radius = self.label_brush_radius;
+        let Some(editor) = (match tool {
+            ToolKind::LabelPaint => self.ensure_label_editor(),
+            ToolKind::LabelErase => self.label_editor.as_mut(),
+            _ => None,
+        }) else {
+            return;
         };
         if tool == ToolKind::LabelPaint
             && let Some(active) = editor
@@ -364,9 +360,9 @@ impl SnapApp {
             editor.begin_stroke();
         }
         let result = if tool == ToolKind::LabelPaint {
-            editor.paint_sphere(voxel, self.label_brush_radius)
+            editor.paint_sphere(voxel, radius)
         } else {
-            editor.erase_sphere(voxel, self.label_brush_radius)
+            editor.erase_sphere(voxel, radius)
         };
         match result {
             Ok(changed) if changed > 0 => {

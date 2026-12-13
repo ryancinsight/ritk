@@ -125,6 +125,8 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 - [x] [patch] Exercise the segmentation importer against matching, mirrored, displaced and sparse grids, including five external SEG files (#1236).
 - [x] [patch] Exercise [sparse label history](../gap_audit.md#label-strokes-patch) with 1,000 separate edits and remapped drag, release and interruption events (#1481).
 - [x] [patch] Exercise [label controls](../gap_audit.md#workstation-label-controls-patch) with sparse IDs, hidden paint rejection, both redo chords and a held brush.
+- [x] [minor] [Create labels](../gap_audit.md#adding-labels-minor) in fresh and imported maps. Verify selection, paint, undo and redo through the File menu and keyboard.
+- [ ] [minor] Check paint and erase coverage on anisotropic and uncalibrated volumes when changing the brush radius.
 - [x] [minor] Reject absent, mixed, duplicated or conflicting [SEG references](../gap_audit.md#seg-frame-identity-minor) without mutating label history.
 - [ ] [patch] Check the Windows NIfTI and SEG pickers with cancellation, a matching mask and a displaced mask on the installed viewer.
 - [ ] [minor] For the next release after [#1505](https://github.com/ryancinsight/ritk/pull/1505), require ritk-dicom ≥0.7.1 for ritk-io 0.11.0 and repeat the duplicate-frame rejection test from a clean registry consumer.

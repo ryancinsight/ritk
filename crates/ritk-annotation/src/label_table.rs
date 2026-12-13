@@ -150,15 +150,23 @@ impl LabelTable {
     ///
     /// Guarantees: result >= 1, result not in { e.id | e in entries }.
     ///
-    /// Algorithm: linear scan from 1, O(n) per call.
+    /// Among 1..=n+1 at least one ID is absent from n entries. Mark only
+    /// 1..=n and use n+1 when all are occupied. This costs O(n) time and
+    /// space even if the largest imported ID is the maximum identifier.
+    ///
+    /// # Panics
+    /// Panics if every positive label identifier is already present.
     pub fn next_free_id(&self) -> LabelId {
-        let mut candidate = 1u32;
-        loop {
-            if !self.entries.iter().any(|e| e.id == candidate) {
-                return LabelId(candidate);
+        let mut taken = vec![false; self.entries.len()];
+        for entry in &self.entries {
+            if let Ok(id) = usize::try_from(entry.id.0)
+                && let Some(slot) = id.checked_sub(1).and_then(|i| taken.get_mut(i))
+            {
+                *slot = true;
             }
-            candidate += 1;
         }
+        let gap = taken.iter().position(|&used| !used).unwrap_or(taken.len());
+        LabelId(u32::try_from(gap + 1).expect("all positive label identifiers are taken"))
     }
 }
 

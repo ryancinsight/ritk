@@ -9,6 +9,7 @@ use tracing::info;
 use super::state::{MeasurementSpacingState, SnapApp};
 
 use crate::dicom::select_hanging_protocol;
+use crate::label::LabelEditor;
 
 use crate::tools::interaction::{ToolState, ViewportOffset};
 #[cfg(target_arch = "wasm32")]
@@ -18,6 +19,15 @@ use crate::LoadedVolume;
 use crate::ViewerState;
 
 impl SnapApp {
+    /// Materialize the panel's default map only for a paint or creation request.
+    pub(crate) fn ensure_label_editor(&mut self) -> Option<&mut LabelEditor> {
+        let shape = self.loaded.as_ref()?.shape;
+        Some(
+            self.label_editor
+                .get_or_insert_with(|| LabelEditor::new(shape)),
+        )
+    }
+
     /// Apply a newly loaded [`LoadedVolume`] to the viewer state.
     ///
     /// Sets up the viewer state (slice index, W/L, axis selection, multi-planar),

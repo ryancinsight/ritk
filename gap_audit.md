@@ -1,5 +1,11 @@
 # RITK Gap Audit
 
+## Adding labels [minor]
+
+At `5a1a7f506`, the [File menu tests](crates/ritk-snap/src/presentation/native_session/tests/label_controls.rs) find no editor on a fresh study and leave label 7 selected on a sparse import. [Issue 1480](https://github.com/ryancinsight/ritk/issues/1480) also covers brush control.
+
+Create the active panel's map on demand, allocate the first unused positive ID and use the annotation palette. The tests check the unchanged image before painting, two independent undo and redo steps, and preservation of imported entries and voxels. The [ID tests](crates/ritk-snap/src/label/tests.rs) cover all 256 subsets of IDs 1 through 8 with background and the largest ID present.
+
 ## SEG frame identity [minor]
 
 [Issue 1512](https://github.com/ryancinsight/ritk/issues/1512) reproduced with equal grids and either a conflicting UID or a second UID shadowing the first. Both advanced the visual revision from three to four. Require a coherent source stack and a matching top-level SEG frame on the same parsed object used for pixels. Apply the existing grid checks separately. The workstation requires explicit frame evidence even when standalone decoding is possible.

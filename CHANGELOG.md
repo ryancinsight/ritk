@@ -8,6 +8,12 @@
 
 # CHANGELOG
 
+## ritk-annotation 0.6.1 (unreleased)
+
+### Fixed
+
+- [patch] Find the smallest free label ID in linear time even for a dense prefix followed by a large sparse ID (#1480).
+
 ## RITK I/O 0.11.0 (unreleased, after [#1505](https://github.com/ryancinsight/ritk/pull/1505))
 
 ### Added
@@ -89,6 +95,7 @@ One cohort publishes every library crate that has unreleased changes. `ritk-spat
 
 ### Added
 
+- [minor] Add a foreground label from the File menu and undo its creation separately from paint strokes (#1480).
 - [minor] Import DICOM SEG into the active panel only after verifying a common coordinate frame and matching geometry (#1512).
 
 - [minor] List each echo, phase, or acquisition stack inside one DICOM series as its own study entry, so a dual-echo or multi-phase series opens as separate volumes (#1299).

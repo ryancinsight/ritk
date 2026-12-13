@@ -68,10 +68,6 @@ fn label_controls_cycle_foreground_and_undo_visibility_in_the_display() {
     let mut viewer = tracing::info_span!("arrange").in_scope(imported);
     viewer.refresh_frame().expect("before hiding");
     let visible = viewer.views[0].frame.clone();
-    let menu = |v: &mut NativeViewerSession, row| {
-        click(v, 20, 15);
-        click(v, 20, 44 + row * 28);
-    };
     let active = |v: &NativeViewerSession| {
         v.app
             .label_editor
@@ -79,9 +75,9 @@ fn label_controls_cycle_foreground_and_undo_visibility_in_the_display() {
             .expect("editor")
             .active_label_id()
     };
-    tracing::info_span!("act").in_scope(|| menu(&mut viewer, 5));
+    tracing::info_span!("act").in_scope(|| file_command(&mut viewer, 5));
     tracing::info_span!("assert").in_scope(|| assert_eq!(active(&viewer), 7));
-    menu(&mut viewer, 6);
+    file_command(&mut viewer, 6);
     let hidden = viewer.views[0].frame.clone();
     assert_ne!(visible, hidden);
     viewer
@@ -101,7 +97,7 @@ fn label_controls_cycle_foreground_and_undo_visibility_in_the_display() {
     assert_eq!(visible, viewer.views[0].frame);
     history(&mut viewer, 0x59, ModifierState::CONTROL);
     assert_eq!(hidden, viewer.views[0].frame);
-    menu(&mut viewer, 5);
+    file_command(&mut viewer, 5);
     assert_eq!(active(&viewer), 2);
 }
 
@@ -156,4 +152,104 @@ fn label_controls_reject_mid_stroke_undo_without_losing_pointer_capture() {
     }
     history(&mut viewer, 0x59, ModifierState::CONTROL);
     assert_eq!(pair(&viewer), [2, 2]);
+}
+
+fn file_command(viewer: &mut NativeViewerSession, row: i32) {
+    click(viewer, 20, 15);
+    click(viewer, 20, 44 + row * 28);
+}
+
+#[test]
+fn label_controls_create_and_paint_on_a_fresh_study_as_separate_edits() {
+    let _trace = crate::tests::trace();
+    let (mut viewer, _root) = tracing::info_span!("arrange").in_scope(|| {
+        super::support::session_with_volume(crate::app::tests::test_volume([3, 4, 8]))
+    });
+    viewer.app.set_slice_for_axis(0, 2);
+    viewer.app.label_brush_radius = 0;
+    viewer.refresh_frame().expect("before creation");
+    assert!(viewer.app.label_editor.is_none());
+    let (x, y) = background(&viewer, 1.5);
+    let before = viewer.framebuffer.get_pixel(x, y);
+    tracing::info_span!("act").in_scope(|| file_command(&mut viewer, 9));
+    tracing::info_span!("assert").in_scope(|| {
+        let editor = viewer.app.label_editor.as_ref().expect("created editor");
+        assert_eq!(editor.active_label_id(), 2);
+        let entry = editor.current_map().table.get_label(2).expect("label 2");
+        assert_eq!(entry.name, "Label 2");
+        assert_eq!(entry.color.0, [154, 155, 150, 180]);
+        assert_eq!(editor.current_map().count_label(0), 96);
+        assert_eq!(viewer.framebuffer.get_pixel(x, y), before);
+    });
+    viewer
+        .apply_window_action(WindowAction::SelectTool(ToolKind::LabelPaint))
+        .expect("paint");
+    click(&mut viewer, x, y);
+    let painted = viewer.framebuffer.get_pixel(x, y);
+    assert_ne!(painted, before);
+    let state = |v: &NativeViewerSession| {
+        let editor = v.app.label_editor.as_ref().expect("editor");
+        let map = editor.current_map();
+        (
+            editor.active_label_id().0,
+            map.table.len(),
+            map.label_at([2, 2, 1]).0,
+        )
+    };
+    assert_eq!(state(&viewer), (2, 2, 2));
+    for (key, expected) in [
+        (0x5a, (2, 2, 0)),
+        (0x5a, (1, 1, 0)),
+        (0x59, (2, 2, 0)),
+        (0x59, (2, 2, 2)),
+    ] {
+        history(&mut viewer, key, ModifierState::CONTROL);
+        assert_eq!(state(&viewer), expected);
+    }
+    assert_eq!(viewer.framebuffer.get_pixel(x, y), painted);
+}
+
+#[test]
+fn label_controls_fill_sparse_gaps_and_preserve_imported_metadata() {
+    let _trace = crate::tests::trace();
+    let mut viewer = tracing::info_span!("arrange").in_scope(imported);
+    viewer.refresh_frame().expect("layout");
+    let original = viewer
+        .app
+        .label_editor
+        .as_ref()
+        .expect("editor")
+        .current_map()
+        .clone();
+    file_command(&mut viewer, 5);
+    for id in [1, 3] {
+        tracing::info_span!("act").in_scope(|| file_command(&mut viewer, 9));
+        let _assert = tracing::info_span!("assert").entered();
+        let editor = viewer.app.label_editor.as_ref().expect("editor");
+        assert_eq!(editor.active_label_id(), id);
+        assert_eq!(editor.current_map().as_slice(), original.as_slice());
+        for entry in original.table.entries() {
+            assert_eq!(editor.current_map().table.get_label(entry.id), Some(entry));
+        }
+    }
+    for id in [1, 7] {
+        history(&mut viewer, 0x5a, ModifierState::CONTROL);
+        assert_eq!(
+            viewer
+                .app
+                .label_editor
+                .as_ref()
+                .expect("editor")
+                .active_label_id(),
+            id
+        );
+    }
+    let restored = viewer
+        .app
+        .label_editor
+        .as_ref()
+        .expect("editor")
+        .current_map();
+    assert_eq!(restored.table, original.table);
+    assert_eq!(restored.as_slice(), original.as_slice());
 }
