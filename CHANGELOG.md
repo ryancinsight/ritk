@@ -8,6 +8,12 @@
 
 # CHANGELOG
 
+## ritk-filter 0.7.1 (unreleased)
+
+### Fixed
+
+- [patch] Correct physical Euclidean distance near coincident crossings and remove the finite cap on squared distances ([#1535](https://github.com/ryancinsight/ritk/issues/1535)). Uniform masks now follow the finite ITK convention for a missing Maurer border.
+
 ## ritk-annotation 0.6.1 (unreleased)
 
 ### Fixed
