@@ -107,3 +107,47 @@ fn owned_catalog_moves_exact_size_buffers_without_retaining_spare_capacity() -> 
     });
     Ok(())
 }
+
+#[test]
+fn position_drift_without_tilt_tag_aligns_before_gap_interpolation() -> Result<()> {
+    use super::fixtures::image_instance;
+    use crate::SliceSource::{Interpolated, Rectified};
+    let make = |n, value, y, z| {
+        image_instance(
+            Some(SERIES),
+            n,
+            value,
+            "1.2.840.10008.5.1.4.1.1.2",
+            "CT",
+            [10, y, z],
+            None,
+        )
+    };
+    let (a, b, c) = (make(1, 10, 21, 0), make(2, 20, 20, 2), make(3, 40, 20, 6));
+    let scan = scan_dicom_part10_bytes(&[("b", &b), ("c", &c), ("a", &a)])?;
+    let aligned = decode_dicom_series_borrowed(&scan, &DicomReadBudget::DEFAULT)?;
+    assert_eq!(aligned.shape, [3, 4, 2]);
+    assert_eq!(aligned.origin.to_array(), [10., 20., 0.]);
+    assert_eq!(aligned.spacing.to_array(), [3., 0.5, 0.5]);
+    assert_eq!(aligned.volume[4], 10.);
+    assert_eq!(aligned.volume[8], 25.);
+    assert_eq!(aligned.padding.is_padding(0), Some(true));
+    assert_eq!(aligned.padding.is_padding(4), Some(false));
+    assert_eq!(aligned.padding.is_padding(12), Some(true));
+    assert_eq!(
+        aligned.metadata.slice_sources,
+        Some(vec![
+            Rectified(0),
+            Interpolated { lower: 1, upper: 2 },
+            Rectified(2)
+        ])
+    );
+    assert_eq!(
+        aligned.metadata.slices[0].image_position_mm(),
+        Some([10., 21., 0.])
+    );
+    let owned = decode_dicom_series(scan, &DicomReadBudget::DEFAULT)?;
+    assert_eq!(aligned.volume, owned.volume);
+    assert_eq!(aligned.padding, owned.padding);
+    Ok(())
+}

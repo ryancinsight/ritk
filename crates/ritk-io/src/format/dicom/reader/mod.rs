@@ -28,6 +28,7 @@ pub(super) mod pixel;
 mod pixel_aspect;
 mod preservation;
 mod reconstruction;
+pub(super) use reconstruction::tilt::{Plane, Rectification};
 mod resampling;
 mod retained;
 pub(super) mod scan;
