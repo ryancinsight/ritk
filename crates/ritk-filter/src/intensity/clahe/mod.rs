@@ -151,6 +151,9 @@ impl ClaheScratch {
     }
 }
 
+// Each item runs the complete tile histogram and interpolation kernel.
+type SlicePolicy = moirai::AdaptiveWithThreshold<2>;
+
 impl ClaheFilter {
     /// Create a new CLAHE filter with explicit parameters.
     ///
@@ -353,6 +356,3 @@ mod tests_native {
         }
     }
 }
-
-// Each item runs the complete tile histogram and interpolation kernel.
-type SlicePolicy = moirai::AdaptiveWithThreshold<2>;

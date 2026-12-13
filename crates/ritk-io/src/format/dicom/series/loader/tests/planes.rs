@@ -67,7 +67,7 @@ fn plane(z: usize, rows: u16, cols: u16) -> Vec<u8> {
         &mut out,
         (40, 0x1053),
         b"DS",
-        if z % 2 == 0 { b"0.5" } else { b"2" },
+        if z.is_multiple_of(2) { b"0.5" } else { b"2" },
     );
     let bytes: Vec<_> = (0..usize::from(rows) * usize::from(cols))
         .flat_map(|i| raw(z, i).to_le_bytes())
@@ -99,7 +99,8 @@ fn reversed_files_preserve_pixels_and_patient_axes() {
     assert_eq!(v.voxels.len(), 64 * 15);
     for (n, x) in v.voxels.iter().enumerate() {
         let z = n / 15;
-        let expected = f32::from(raw(z, n % 15)) * if z % 2 == 0 { 0.5 } else { 2.0 } - 17.0;
+        let expected =
+            f32::from(raw(z, n % 15)) * if z.is_multiple_of(2) { 0.5 } else { 2.0 } - 17.0;
         assert_eq!(x.to_bits(), expected.to_bits(), "voxel {n}");
     }
 }
@@ -220,7 +221,7 @@ fn rle_signed_planes_keep_bit_patterns_and_calibration() {
     assert_eq!(v.voxels.len(), 8 * 15);
     for (n, x) in v.voxels.iter().enumerate() {
         let z = n / 15;
-        let slope = if z % 2 == 0 { 0.5 } else { 2.0 };
+        let slope = if z.is_multiple_of(2) { 0.5 } else { 2.0 };
         assert_eq!(
             x.to_bits(),
             (f32::from(raw(z, n % 15)) * slope - 17.).to_bits()
