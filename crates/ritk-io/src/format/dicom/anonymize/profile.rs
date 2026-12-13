@@ -176,6 +176,7 @@ fn basic_actions() -> Vec<(DicomTag, TagAction)> {
         (DicomTag::new(0x0040, 0x0003), TagAction::Remove), // ScheduledProcedureStepStartTime
         (DicomTag::new(0x0040, 0x0004), TagAction::Remove), // ScheduledProcedureStepEndDate
         (DicomTag::new(0x0040, 0x0005), TagAction::Remove), // ScheduledProcedureStepEndTime
+        (DicomTag::new(0x0040, 0x0009), TagAction::Remove), // ScheduledProcedureStepID
         (DicomTag::new(0x0040, 0x0006), TagAction::Remove), // ScheduledPerformingPhysicianName
         (DicomTag::new(0x0040, 0x000B), TagAction::Remove), // ScheduledPerformingPhysicianIdentificationSequence
         (DicomTag::new(0x0040, 0x0010), TagAction::Remove), // ScheduledStationName

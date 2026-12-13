@@ -20,7 +20,10 @@
 //!   prefix (at byte 0 or 128) and does not open, ends the run. A file that
 //!   is read and carries no prefix is counted and left out of a study
 //!   export, and ends a selection export that names it.
-//! - Text burned into the pixel data is not detected.
+//! - Enhanced study and buffer exports omit secondary captures, protocol
+//!   images and encapsulated or structured documents. Positive or invalid
+//!   burned-in flags on retained images abort the export. Unflagged embedded
+//!   text still requires pixel review.
 
 use super::verify::{verify_dicom_instances, VerifyIssue, VerifyOptions};
 use super::{anonymize_object, AnonymizeOptions};
@@ -46,6 +49,8 @@ pub struct StudyAnonymizeReport {
     pub non_dicom_skipped: usize,
     /// DICOMDIR indexes left out of the export.
     pub indexes_omitted: usize,
+    /// Presentation captures and protocol documents excluded before rewriting.
+    pub presentations_omitted: usize,
     /// Elements removed across all instances.
     pub tags_deleted: usize,
     /// Elements emptied across all instances.
@@ -60,6 +65,9 @@ pub struct StudyAnonymizeReport {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum StudyAnonymizeError {
+    /// Metadata warns that identifying text may be embedded in the pixels.
+    #[error("Burned-in annotation flagged. Review and clean pixels before export.")]
+    BurnedAnnotation,
     /// The output folder cannot receive the export.
     #[error(transparent)]
     Tree(#[from] ExportTreeError),
@@ -110,6 +118,51 @@ fn identifier(object: &DicomFile, tag: DicomTag) -> Option<String> {
     let text = element.to_str().ok()?;
     let value = text.trim_matches(|c: char| c.is_whitespace() || c == '\0');
     (!value.is_empty()).then(|| value.to_owned())
+}
+
+/// Classify original metadata before removal. Absence of a flag is no
+/// guarantee that the pixels are safe to distribute.
+pub(super) fn exportable(
+    object: &DicomFile,
+    options: &AnonymizeOptions,
+) -> Result<bool, StudyAnonymizeError> {
+    if !matches!(options.profile, super::AnonymizationProfile::Enhanced) {
+        return Ok(true);
+    }
+    let sop = identifier(object, DicomTag::new(8, 0x16)).unwrap_or_default();
+    let kind = identifier(object, DicomTag::new(8, 8))
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    let excluded = |uid: &str| {
+        let class = uid
+            .trim()
+            .strip_prefix("1.2.840.10008.5.1.4.1.1.")
+            .unwrap_or("");
+        class == "7" || ["7.", "88.", "104."].iter().any(|p| class.starts_with(p))
+    };
+    if excluded(&sop)
+        || excluded(object.meta().media_storage_sop_class_uid())
+        || kind.split('\\').map(str::trim).any(|v| {
+            matches!(
+                v,
+                "CT_SOM5 PROT"
+                    | "SCREEN SAVE"
+                    | "SCREEN_SAVE"
+                    | "DOSE_INFO"
+                    | "DOSE REPORT"
+                    | "PROTOCOL"
+            )
+        })
+    {
+        return Ok(false);
+    }
+    let burned = DicomTag::new(0x28, 0x301);
+    if object.element(burned).is_ok()
+        && !identifier(object, burned).is_some_and(|v| v.eq_ignore_ascii_case("NO"))
+    {
+        return Err(StudyAnonymizeError::BurnedAnnotation);
+    }
+    Ok(true)
 }
 
 const OTHER_PATIENT_IDS: DicomTag = DicomTag::new(0x0010, 0x1000);
@@ -171,6 +224,9 @@ pub(super) fn source_identifiers(
     }
     if let Some(other_names) = identifier(object, OTHER_PATIENT_NAMES) {
         add_identifier(prohibited, &other_names, options, true);
+    }
+    if let Some(step) = identifier(object, DicomTag::new(0x0040, 0x0009)) {
+        add_identifier(prohibited, &step, options, false);
     }
     if let Some(accession) = identifier(object, ACCESSION_NUMBER) {
         add_identifier(prohibited, &accession, options, false);
@@ -316,6 +372,10 @@ fn export(
             }
         };
         source_identifiers(&object, options, &mut prohibited);
+        if !exportable(&object, options).map_err(|cause| failed(cause, &written))? {
+            report.presentations_omitted += 1;
+            continue;
+        }
         // The target joins the removal list before the write so a truncated
         // file left by a failed write is removed with the rest.
         let target = numbered_instance_path(tree.destination(), written.len() + 1);

@@ -1,5 +1,7 @@
 # RITK execution backlog
 
+[minor] ritk-io 0.11.0 — Manual inspection is still required for embedded text. Track wider confidentiality work in #1338 and #1363.
+
 [patch] ritk-filter 0.7.1 and ritk-nifti 0.6.1 — Keep these versions outside the automatic publication cohort pending registry qualification.
 
 [Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
