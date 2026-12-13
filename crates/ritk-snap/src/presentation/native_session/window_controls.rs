@@ -29,7 +29,7 @@ pub(super) enum Menu {
     Tools,
     Window,
     Display,
-
+    Labels(usize),
     Anonymize,
     GridPicker,
 }

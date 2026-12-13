@@ -1,5 +1,11 @@
 # RITK Gap Audit
 
+## Labels menu [minor]
+
+At `ff5dc3482`, [three native menu regressions](crates/ritk-snap/src/presentation/native_session/tests/label_controls/list.rs) fail without direct label controls. For [#1480](https://github.com/ryancinsight/ritk/issues/1480) the menu pages through foreground entries in table order. It shows the palette RGB separately from overlay opacity. A row selects by ID and a separate button toggles visibility with undo.
+
+A queued Tab or close followed by Hide initially changed label 7 in another study. [Panel routing](crates/ritk-snap/src/presentation/native_session/tests/series_browser/panel_routing/keyboard_sequence/focus.rs) now rejects a menu action when its original owner is no longer active. Installed Windows file selection remains unverified.
+
 ## Brush size [minor]
 
 At `e7a58c67e` the [native brush tests](crates/ritk-snap/src/presentation/native_session/tests/label_controls/brush.rs) paint seven voxels across three planes with a fixed brush. A 1 mm radius on a 5 × 0.5 × 0.5 mm acquisition includes exactly 13 centres on the acquired plane, even after display sorting.

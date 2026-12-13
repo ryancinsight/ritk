@@ -13,6 +13,8 @@ pub(super) enum LabelAction {
     Radius(crate::label::brush::BrushRadius),
     Add,
     Next,
+    Select(LabelId),
+    SetVisibility(LabelId, Visibility),
     Visibility,
     Undo,
     Redo,
@@ -47,15 +49,18 @@ impl LabelAction {
         };
         match self.edit(editor) {
             Ok(()) => {
-                let id = editor.active_label_id();
+                let (subject, id) = match self {
+                    Self::SetVisibility(id, _) => ("Label", id),
+                    _ => ("Active label", editor.active_label_id()),
+                };
                 let visible = editor
                     .current_map()
                     .table
                     .get_label(id)
                     .map(|entry| entry.visible);
                 app.status_message = match visible {
-                    Some(Visibility::Visible) => format!("Active label {id} is visible."),
-                    Some(Visibility::Hidden) => format!("Active label {id} is hidden."),
+                    Some(Visibility::Visible) => format!("{subject} {id} is visible."),
+                    Some(Visibility::Hidden) => format!("{subject} {id} is hidden."),
                     None => format!("Missing active label {id}."),
                 };
                 app.bump_visual_revision();
@@ -86,6 +91,8 @@ impl LabelAction {
                     .ok_or("No foreground labels.")?;
                 editor.set_active_label(next)
             }
+            Self::Select(id) => editor.set_active_label(id),
+            Self::SetVisibility(id, visible) => editor.set_label_visibility(id, visible),
             Self::Visibility => {
                 let entry = table.get_label(active).ok_or("Missing active label.")?;
                 let visible = match entry.visible {

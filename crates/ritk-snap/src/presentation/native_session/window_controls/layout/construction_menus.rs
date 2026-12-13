@@ -101,6 +101,7 @@ pub(super) const MENU_TABS: &[(Menu, &str, u32)] = &[
     (Menu::Window, "Window", 78),
     (Menu::Anonymize, "Anonymize", 102),
     (Menu::Display, "Display", 76),
+    (Menu::Labels(0), "Labels", 72),
 ];
 
 pub(super) const ANONYMIZE_ITEMS: [(&str, WindowAction); 5] = {
@@ -165,7 +166,7 @@ pub(super) fn menu_item_count(
             .saturating_add(crate::render::NamedColorMap::ALL.len())
             .saturating_add(DISPLAY_CONTROLS.len())
             .saturating_add(crate::app::state::MAX_CUSTOM_PRESETS),
-        Menu::GridPicker => 0,
+        Menu::GridPicker | Menu::Labels(_) => 0,
     }
 }
 
@@ -446,6 +447,6 @@ pub(super) fn menu_item(
                 app.custom_preset_index() == Some(custom),
             ))
         }
-        Menu::GridPicker => Err(anyhow!("panel grid picker has no menu rows")),
+        Menu::GridPicker | Menu::Labels(_) => Err(anyhow!("custom popup has no static menu rows")),
     }
 }
