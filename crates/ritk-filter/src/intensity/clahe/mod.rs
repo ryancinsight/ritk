@@ -231,7 +231,7 @@ impl ClaheFilter {
         };
         let slice_size = rows * cols;
 
-        moirai::map_collect_index_with::<moirai::Adaptive, _, _>(depth, |depth_index| {
+        moirai::map_collect_index_with::<SlicePolicy, _, _>(depth, |depth_index| {
             let mut scratch = ClaheScratch::new(rows, cols, n_tiles_y, n_tiles_x, bins);
             let slice = &vals[depth_index * slice_size..(depth_index + 1) * slice_size];
             clahe_2d_with_scratch(slice, parameters, &mut scratch)
@@ -282,7 +282,7 @@ impl ClaheFilter {
         };
         let slice_size = rows * cols;
 
-        let out: Vec<f32> = moirai::map_collect_index_with::<moirai::Adaptive, _, _>(depth, |d| {
+        let out: Vec<f32> = moirai::map_collect_index_with::<SlicePolicy, _, _>(depth, |d| {
             let mut thread_scratch = ClaheScratch::new(rows, cols, nty, ntx, bins);
             let slice = &vals[d * slice_size..(d + 1) * slice_size];
             clahe_2d_with_scratch(slice, parameters, &mut thread_scratch)
@@ -338,3 +338,6 @@ mod tests_native {
         }
     }
 }
+
+// Each item runs the complete tile histogram and interpolation kernel.
+type SlicePolicy = moirai::AdaptiveWithThreshold<2>;

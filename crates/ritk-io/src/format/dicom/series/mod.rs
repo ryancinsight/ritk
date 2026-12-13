@@ -13,3 +13,14 @@ pub use loader::{
 };
 pub use scan::scan_dicom_directory;
 pub use types::DicomSeriesInfo;
+
+// A single instance can require file I/O and a full frame decode.
+type InstancePolicy = moirai::AdaptiveWithThreshold<2>;
+
+#[test]
+fn instance_dispatch_boundary() {
+    use moirai::ExecutionPolicy;
+    for n in [0, 1, 2, 64, 300, 700, 1023, 1024] {
+        assert_eq!(InstancePolicy::parallelize(n), n >= 2);
+    }
+}

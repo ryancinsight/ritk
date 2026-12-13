@@ -20,6 +20,7 @@ use crate::format::dicom::transfer_syntax::TransferSyntaxKind;
 use super::catalog::DicomStudyCatalog;
 use super::scan::scan_dicom_directory;
 use super::types::DicomSeriesInfo;
+use super::InstancePolicy;
 
 /// Load a specific DICOM series into a 3D Image.
 ///
@@ -69,7 +70,7 @@ fn decode_series(series: &DicomSeriesInfo) -> Result<DecodedDicomSeries> {
 
     // 1. Read all headers to sort spatially
     let mut slices: Vec<(PathBuf, DicomFile)> =
-        moirai::map_collect_index_with::<moirai::Adaptive, _, _>(series.file_paths.len(), |i| {
+        moirai::map_collect_index_with::<InstancePolicy, _, _>(series.file_paths.len(), |i| {
             let p = &series.file_paths[i];
             let obj =
                 parse_file_with::<NativeBackend, _>(p).context("Failed to open DICOM file")?;
@@ -204,7 +205,7 @@ fn decode_series(series: &DicomSeriesInfo) -> Result<DecodedDicomSeries> {
 
     // 6. Load Pixel Data in Parallel
     let slice_pixels: Vec<Vec<f32>> =
-        moirai::map_collect_index_with::<moirai::Adaptive, _, _>(slices.len(), |i| {
+        moirai::map_collect_index_with::<InstancePolicy, _, _>(slices.len(), |i| {
             let obj = &slices[i].1;
             let slope = get_scalar(obj, tags::RESCALE_SLOPE).unwrap_or(1.0);
             let intercept = get_scalar(obj, tags::RESCALE_INTERCEPT).unwrap_or(0.0);

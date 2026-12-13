@@ -141,3 +141,22 @@ fn clahe_2d_contrast_enhanced_range_preserved() {
         );
     }
 }
+
+#[test]
+fn coarse_slices_match_serial_interpolation_bit_for_bit() {
+    use moirai::ExecutionPolicy;
+    for n in [0, 1, 2, 64, 300, 700, 1023, 1024] {
+        assert_eq!(super::SlicePolicy::parallelize(n), n >= 2);
+    }
+    let pixels: Vec<_> = (0..64 * 11 * 17)
+        .map(|i| ((i * 71 + i / 17) % 257) as f32 - 80.0)
+        .collect();
+    let expected = pixels
+        .chunks_exact(187)
+        .flat_map(|s| clahe_2d(s, 11, 17, 2, 3, 4.0, 32));
+    let actual = super::ClaheFilter::new([2, 3], 4.0, 32).clahe_flat(&pixels, [64, 11, 17]);
+    assert!(actual
+        .into_iter()
+        .map(f32::to_bits)
+        .eq(expected.map(f32::to_bits)));
+}

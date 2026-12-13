@@ -88,7 +88,7 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
     }
 
     // 1. Parallel-collect per-file data (no Mutex during parallel phase).
-    let raw: Vec<CatalogInstance> = moirai::map_collect_index_with::<moirai::Adaptive, _, _>(
+    let raw: Vec<CatalogInstance> = moirai::map_collect_index_with::<super::InstancePolicy, _, _>(
         encoded.len(),
         |i| -> anyhow::Result<Option<CatalogInstance>> {
             let (file_path, bytes) = &encoded[i];
