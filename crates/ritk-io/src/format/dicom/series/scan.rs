@@ -5,10 +5,10 @@ use anyhow::{Context, Result};
 use ritk_dicom::tags;
 use std::path::Path;
 
-use crate::format::dicom::identity::image_series_uid_from;
-use crate::format::dicom::reader::types::{literal_arraystring, truncate_arraystring};
 use crate::format::dicom::export_source::has_part10_prefix_bytes;
+use crate::format::dicom::identity::image_series_uid_from;
 use crate::format::dicom::reader::import::scan_import_attributes;
+use crate::format::dicom::reader::types::{literal_arraystring, truncate_arraystring};
 use crate::format::dicom::reader::DicomReadBudget;
 
 use super::stack::{
