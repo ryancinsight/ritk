@@ -1,5 +1,7 @@
-use super::{acquisition_stack_key, stack_qualifiers};
+use super::{acquisition_stack_key, stack_qualifiers, DiffusionAttribute};
 use crate::format::dicom::series::types::AcquisitionStackKey;
+use ritk_dicom::dataset::VR;
+use ritk_dicom::TransferSyntaxKind;
 
 fn key(echoes: &[i32], temporal: Option<i32>, acquisition: Option<i32>) -> AcquisitionStackKey {
     AcquisitionStackKey {
@@ -52,7 +54,18 @@ fn malformed_optional_integers_are_absent_and_zero_stays_distinct() {
         acquisition_stack_key(None, Some("1\\2"), None, None, None).expect("malformed phase"),
         key(&[], None, None)
     );
-    let b0 = acquisition_stack_key(None, None, None, Some(b"0"), None).expect("b 0");
+    let b0 = acquisition_stack_key(
+        None,
+        None,
+        None,
+        Some(DiffusionAttribute::new(
+            b"0",
+            VR::DS,
+            &TransferSyntaxKind::ExplicitVrLittleEndian,
+        )),
+        None,
+    )
+    .expect("b 0");
     let absent = acquisition_stack_key(None, None, None, None, None).expect("no b");
     assert_ne!(b0.diffusion_b_value, absent.diffusion_b_value);
     assert_eq!(b0.diffusion_b_value, Some(0));
