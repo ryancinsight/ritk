@@ -79,9 +79,9 @@ fn label_controls_cycle_foreground_and_undo_visibility_in_the_display() {
             .expect("editor")
             .active_label_id()
     };
-    tracing::info_span!("act").in_scope(|| menu(&mut viewer, 4));
+    tracing::info_span!("act").in_scope(|| menu(&mut viewer, 5));
     tracing::info_span!("assert").in_scope(|| assert_eq!(active(&viewer), 7));
-    menu(&mut viewer, 5);
+    menu(&mut viewer, 6);
     let hidden = viewer.views[0].frame.clone();
     assert_ne!(visible, hidden);
     viewer
@@ -101,7 +101,7 @@ fn label_controls_cycle_foreground_and_undo_visibility_in_the_display() {
     assert_eq!(visible, viewer.views[0].frame);
     history(&mut viewer, 0x59, ModifierState::CONTROL);
     assert_eq!(hidden, viewer.views[0].frame);
-    menu(&mut viewer, 4);
+    menu(&mut viewer, 5);
     assert_eq!(active(&viewer), 2);
 }
 
@@ -145,13 +145,15 @@ fn label_controls_reject_mid_stroke_undo_without_losing_pointer_capture() {
     history(&mut viewer, 0x5a, ModifierState::CONTROL);
     assert_eq!(pair(&viewer), [0, 0]);
     // A redo branch still owns edits. Reject before opening the picker.
-    click(&mut viewer, 20, 15);
-    click(&mut viewer, 20, 44 + 3 * 28);
-    assert!(viewer
-        .app
-        .status_message
-        .starts_with("Label edits retained"));
-    assert_eq!(pair(&viewer), [0, 0]);
+    for row in [3, 4] {
+        click(&mut viewer, 20, 15);
+        click(&mut viewer, 20, 44 + row * 28);
+        assert!(viewer
+            .app
+            .status_message
+            .starts_with("Label edits retained"));
+        assert_eq!(pair(&viewer), [0, 0]);
+    }
     history(&mut viewer, 0x59, ModifierState::CONTROL);
     assert_eq!(pair(&viewer), [2, 2]);
 }

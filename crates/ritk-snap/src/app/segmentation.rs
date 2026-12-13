@@ -4,8 +4,6 @@
 //! used for painting. Failure changes only the status text, so a rejected
 //! load preserves labels, undo/redo, the active label and the current study.
 
-// Interactive SEG selection still requires frame of reference identity.
-#[cfg(test)]
 mod dicom;
 mod grid;
 mod nifti;
@@ -20,7 +18,6 @@ impl SnapApp {
         self.import_labels(path, "segmentation", nifti::read);
     }
 
-    #[cfg(test)]
     pub(crate) fn load_segmentation_dicom_seg_file(&mut self, path: &Path) {
         self.import_labels(path, "DICOM-SEG", dicom::read);
     }

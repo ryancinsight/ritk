@@ -8,6 +8,18 @@
 
 # CHANGELOG
 
+## RITK I/O 0.11.0 (unreleased, after [#1505](https://github.com/ryancinsight/ritk/pull/1505))
+
+### Added
+
+- [minor] `DicomReadMetadata::read_segmentation` checks the SEG frame against every retained source instance before decoding its pixels. Standalone reads still support files without an image reference (#1512).
+
+## ritk-dicom 0.7.1 (unreleased)
+
+### Fixed
+
+- [patch] Reject duplicate Frame of Reference UIDs within a Part 10 dataset before one can replace another (#1512).
+
 ## RT structure masks and dose analysis (unreleased)
 
 ### Breaking
@@ -76,6 +88,8 @@ One cohort publishes every library crate that has unreleased changes. `ritk-spat
 ## AsterSlice 0.4.0 (private viewer, unreleased)
 
 ### Added
+
+- [minor] Import DICOM SEG into the active panel only after verifying a common coordinate frame and matching geometry (#1512).
 
 - [minor] List each echo, phase, or acquisition stack inside one DICOM series as its own study entry, so a dual-echo or multi-phase series opens as separate volumes (#1299).
 

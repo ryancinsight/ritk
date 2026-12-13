@@ -38,6 +38,11 @@ const LABEL_ITEMS: &[(&str, WindowAction)] = &[
         "Import NIfTI labels...",
         WindowAction::Labels(LabelAction::Nifti),
     ),
+    #[cfg(not(target_arch = "wasm32"))]
+    (
+        "Import DICOM SEG...",
+        WindowAction::Labels(LabelAction::Seg),
+    ),
     ("Next label", WindowAction::Labels(LabelAction::Next)),
     (
         "Toggle label visibility",
