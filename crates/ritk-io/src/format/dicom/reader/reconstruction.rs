@@ -402,7 +402,7 @@ fn decoded_buffer_bytes(elements: usize) -> Result<usize> {
         .context("DICOM decoded buffer byte count overflow")
 }
 
-fn allocate_decoded_buffer(
+pub(super) fn allocate_decoded_buffer(
     elements: usize,
     budget: &DicomReadBudget,
     what: &'static str,

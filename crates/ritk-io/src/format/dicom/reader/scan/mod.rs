@@ -27,7 +27,7 @@ mod metadata;
 mod mr;
 mod thresholds;
 
-use finalize::finalize_scanned_series;
+pub(super) use finalize::finalize_scanned_series;
 
 /// Scan a directory containing exactly one image series.
 ///

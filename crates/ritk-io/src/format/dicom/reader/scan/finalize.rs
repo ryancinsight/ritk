@@ -36,7 +36,7 @@ use super::geometry::{
 /// - `first`: accumulated `SeriesFirstSeen` from the parse phase
 /// - `series_path`: path to use in the returned `DicomSeriesInfo`
 /// - `sort_tiebreaker`: final comparator for slice sorting (filename vs SOP UID)
-pub(super) fn finalize_scanned_series(
+pub(in crate::format::dicom::reader) fn finalize_scanned_series(
     mut slices: Vec<DicomSliceMetadata>,
 
     first: SeriesFirstSeen,
