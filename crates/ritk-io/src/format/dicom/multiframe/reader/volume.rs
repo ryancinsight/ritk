@@ -216,10 +216,14 @@ pub(super) fn decode_spatial_frames(
     let decoded_bytes = decoded_elements
         .checked_mul(std::mem::size_of::<f32>())
         .context("DICOM multiframe decoded byte count overflows usize")?;
+    // Stored-value Pixel Padding (0028,0120/0121), classified per frame by the
+    // same decoder as classic slices, then carried through rectification and
+    // resampling below. It allocates only on the first marked sample.
+    let mut padding = StoredPaddingMask::new(decoded_elements);
     budget
         .checked_decoded_bytes(
             decoded_bytes
-                .checked_add(StoredPaddingMask::new(decoded_elements).capacity_bytes())
+                .checked_add(padding.capacity_bytes())
                 .context("DICOM multiframe decoded byte count overflows usize")?,
         )
         .context("DICOM multiframe decoded volume exceeds budget")?;
@@ -246,10 +250,6 @@ pub(super) fn decode_spatial_frames(
             .context("DICOM PET quantitative volume exceeds budget")?;
     }
     let mut suv = quantitative.then(Vec::new);
-    // Stored-value Pixel Padding (0028,0120/0121), classified per frame by the
-    // same decoder as classic slices, then carried through rectification and
-    // resampling below.
-    let mut padding = StoredPaddingMask::new(decoded_elements);
     let selected_frames = || (0..actual_n).map(address);
     for frame in selected_frames() {
         sources[frame.source].append_frame(

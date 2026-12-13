@@ -1,6 +1,7 @@
 //! Enhanced multiframe Pixel Padding is marked on stored values, as for classic slices (#1305).
 
 use super::*;
+use ritk_dicom::TransferSyntaxKind;
 
 const ENHANCED_CT_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.2.1";
 
@@ -124,4 +125,98 @@ fn enhanced_ct_without_padding_attributes_marks_nothing() {
     let volume = load_dicom_multiframe_flat(&path).expect("load");
     assert!(volume.padding.is_empty());
     assert_eq!(volume.padding.is_padding(15), Some(false));
+}
+
+/// Write a one-frame 2x2 Enhanced PET, LUT-mapped to SUVbw, in `syntax`.
+fn write_compressed_enhanced_pet(path: &std::path::Path, syntax: &TransferSyntaxKind) {
+    use super::super::test_fixture::{item_with_items, mapping};
+    const ENHANCED_PET_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.130";
+    let mut obj = Dataset::new();
+    for (tag, vr, value) in [
+        (DicomTag::new(8, 0x0016), VR::UI, ENHANCED_PET_IMAGE_STORAGE),
+        (DicomTag::new(8, 0x0018), VR::UI, "2.25.1541.1"),
+        (DicomTag::new(8, 0x0060), VR::CS, "PT"),
+        (DicomTag::new(0x28, 0x0004), VR::CS, "MONOCHROME2"),
+        (DicomTag::new(0x28, 8), VR::IS, "1"),
+        (DicomTag::new(0x28, 0x1052), VR::DS, "11"),
+        (DicomTag::new(0x28, 0x1053), VR::DS, "7"),
+    ] {
+        obj.put(DataElement::new(tag, vr, PrimitiveValue::from(value)));
+    }
+    for (element, value) in [
+        (2, 1_u16),
+        (0x10, 2),
+        (0x11, 2),
+        (0x0100, 16),
+        (0x0101, 12),
+        (0x0102, 11),
+        (0x0103, 0),
+        (0x0120, 3),
+    ] {
+        obj.put(DataElement::new(
+            DicomTag::new(0x28, element),
+            VR::US,
+            PrimitiveValue::from(value),
+        ));
+    }
+    let stored = [1_u16, 2, 3, 4];
+    let fragment = match syntax {
+        TransferSyntaxKind::RleLossless => ritk_codecs::encode_rle_lossless_frame(&stored, 1, 2),
+        TransferSyntaxKind::JpegLsLossless => {
+            ritk_codecs::encode_grayscale_jpeg_ls(&stored, 2, 2, 12, 0).map_err(Into::into)
+        }
+        other => unreachable!("fixture syntax {}", other.uid()),
+    }
+    .expect("encode Enhanced PET frame");
+    obj.put(DataElement::new(
+        DicomTag::new(0x7FE0, 0x0010),
+        VR::OB,
+        ritk_dicom::dataset::PixelFragments::from_fragments([fragment]),
+    ));
+    let mut frame = Dataset::new();
+    item_with_items(
+        &mut frame,
+        DicomTag::new(0x40, 0x9096),
+        vec![mapping("{SUVbw}g/ml", Some(vec![0.5, 1.5, 2.5, 3.5]))],
+    );
+    item_with_items(&mut obj, DicomTag::new(0x5200, 0x9230), vec![frame]);
+    obj.with_meta(
+        FileMetaBuilder::new()
+            .media_storage_sop_class_uid(ENHANCED_PET_IMAGE_STORAGE)
+            .media_storage_sop_instance_uid("2.25.1541.1")
+            .transfer_syntax(syntax.uid()),
+    )
+    .expect("file meta")
+    .write_to_file(path)
+    .expect("write Enhanced PET");
+}
+
+#[test]
+fn compressed_enhanced_pet_padding_is_marked_and_withholds_suv() {
+    use aequitas::systems::si::units::GramPerCubicCentimeter;
+    for syntax in [
+        TransferSyntaxKind::RleLossless,
+        TransferSyntaxKind::JpegLsLossless,
+    ] {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("enhanced-pet.dcm");
+        write_compressed_enhanced_pet(&path, &syntax);
+        let volume = load_dicom_multiframe_flat(&path).expect("load Enhanced PET");
+        let case = syntax.uid();
+        // Stored 1..=4 calibrate to 7 * stored + 11; stored 3 is padding.
+        assert_eq!(volume.data, [18.0, 25.0, 32.0, 39.0], "{case}");
+        let marks: Vec<_> = (0..4).map(|i| volume.padding.is_padding(i)).collect();
+        assert_eq!(
+            marks,
+            [Some(false), Some(false), Some(true), Some(false)],
+            "{case}"
+        );
+        let suv = volume.suv_bw.expect("quantitative samples");
+        let value = |i| suv.at(i).map(|v| v.in_unit::<GramPerCubicCentimeter>());
+        assert_eq!(
+            [value(0), value(1), value(2), value(3)],
+            [Some(0.5), Some(1.5), None, Some(3.5)],
+            "{case}"
+        );
+    }
 }
