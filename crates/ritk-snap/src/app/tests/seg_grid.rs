@@ -29,7 +29,7 @@ fn with_stroke(volume: crate::LoadedVolume) -> SnapApp {
     // at the centre of column 4, row 2 on the first physical plane.
     app.set_slice_for_axis(0, 0);
     app.active_tool = ToolKind::LabelPaint;
-    app.label_brush_radius = 0;
+    app.label_brush_radius = crate::label::brush::BrushRadius::Voxels(0);
     app.apply_label_at_pointer(0, Some(ImagePoint::new(4.5, 2.5)));
     let editor = app
         .label_editor

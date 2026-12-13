@@ -9,7 +9,11 @@ use tracing::info;
 use super::state::{MeasurementSpacingState, SnapApp};
 
 use crate::dicom::select_hanging_protocol;
-use crate::label::LabelEditor;
+use crate::label::{
+    brush::{Brush, BrushRadius},
+    LabelEditor,
+};
+use aequitas::systems::si::{quantities::Length, units::Millimeter};
 
 use crate::tools::interaction::{ToolState, ViewportOffset};
 #[cfg(target_arch = "wasm32")]
@@ -19,6 +23,45 @@ use crate::LoadedVolume;
 use crate::ViewerState;
 
 impl SnapApp {
+    /// Recheck the acquisition on selection and each dab. Display fallback
+    /// geometry and single-plane ruler calibration cannot qualify a volume.
+    pub(crate) fn label_brush(&self, radius: BrushRadius) -> Option<Brush> {
+        let volume = self.loaded.as_ref()?;
+        let mm = match radius {
+            BrushRadius::Voxels(r) => return Some(Brush::Voxels(r)),
+            BrushRadius::Millimeters(mm) => mm,
+        };
+        let MeasurementSpacingState::Qualified { in_plane, slice } = self.measurement_pixel_spacing
+        else {
+            return None;
+        };
+        if !ritk_spatial::Direction::from_row_major(volume.direction).is_orthogonal()
+            || volume
+                .shape
+                .iter()
+                .any(|&n| n == 0 || u32::try_from(n - 1).is_err())
+        {
+            return None;
+        }
+        // No depth displacement exists on a single-plane grid.
+        let depth = if volume.shape[0] == 1 {
+            Length::from_unit::<Millimeter>(0.0)
+        } else {
+            slice?
+        };
+        let pitch = [depth, in_plane.row, in_plane.column];
+        for (n, step) in volume.shape.into_iter().zip(pitch) {
+            let value = crate::geometry::length_mm(step);
+            if !value.is_finite() || (n > 1 && value <= 0.0) {
+                return None;
+            }
+        }
+        Some(Brush::Physical {
+            radius: Length::from_unit::<Millimeter>(f64::from(mm)),
+            pitch,
+        })
+    }
+
     /// Materialize the panel's default map only for a paint or creation request.
     pub(crate) fn ensure_label_editor(&mut self) -> Option<&mut LabelEditor> {
         let shape = self.loaded.as_ref()?.shape;
@@ -82,8 +125,9 @@ impl SnapApp {
         self.length_calibrations.clear();
         self.pointer.selected_annotation = None;
         // A reading-only Métis session does not need a dense u32 volume
-        // of background labels. Allocate on the first valid paint instead.
+        // of background labels. Allocate on the first paint or label creation.
         self.label_editor = None;
+        self.label_brush_radius = BrushRadius::default();
         self.tool_state = ToolState::Idle;
         self.pointer.abandon();
         self.pan_offset = ViewportOffset::new(0.0, 0.0);

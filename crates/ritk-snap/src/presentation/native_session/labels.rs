@@ -10,6 +10,7 @@ pub(super) enum LabelAction {
     Nifti,
     #[cfg(not(target_arch = "wasm32"))]
     Seg,
+    Radius(crate::label::brush::BrushRadius),
     Add,
     Next,
     Visibility,
@@ -26,6 +27,15 @@ impl LabelAction {
         #[cfg(not(target_arch = "wasm32"))]
         if matches!(self, Self::Nifti | Self::Seg) {
             return self.import(app);
+        }
+        if let Self::Radius(radius) = self {
+            if app.label_brush(radius).is_none() {
+                app.status_message = crate::label::brush::SPACING_REQUIRED.into();
+            } else {
+                app.label_brush_radius = radius;
+                app.status_message = "Brush radius updated.".into();
+            }
+            return true;
         }
         let editor = match self {
             Self::Add => app.ensure_label_editor(),
@@ -59,6 +69,7 @@ impl LabelAction {
         let active = editor.active_label_id();
         let table = &editor.current_map().table;
         match self {
+            Self::Radius(_) => unreachable!("radius precedes editor access"),
             Self::Add => editor
                 .add_palette_label()
                 .map(|_| ())

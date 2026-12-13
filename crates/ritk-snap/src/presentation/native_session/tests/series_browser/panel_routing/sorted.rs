@@ -81,7 +81,7 @@ fn sorted_comparison_paint_and_sync_agree_in_patient_space() {
     select(&mut viewer, 0);
     let app = &mut viewer.app;
     app.active_tool = ToolKind::LabelPaint;
-    app.label_brush_radius = 0;
+    app.label_brush_radius = crate::label::brush::BrushRadius::Voxels(0);
     app.apply_label_at_pointer(0, Some(ImagePoint::new(0.5, 0.5)));
     drop(act);
     let _assert = tracing::info_span!("assert").entered();

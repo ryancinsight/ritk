@@ -338,7 +338,10 @@ impl SnapApp {
         };
         let owner = self.pointer.owner;
         let tool = owner.map_or(self.active_tool, |owner| owner.tool);
-        let radius = self.label_brush_radius;
+        let Some(brush) = self.label_brush(self.label_brush_radius) else {
+            self.status_message = crate::label::brush::SPACING_REQUIRED.into();
+            return;
+        };
         let Some(editor) = (match tool {
             ToolKind::LabelPaint => self.ensure_label_editor(),
             ToolKind::LabelErase => self.label_editor.as_mut(),
@@ -359,12 +362,12 @@ impl SnapApp {
         if owner.is_some() {
             editor.begin_stroke();
         }
-        let result = if tool == ToolKind::LabelPaint {
-            editor.paint_sphere(voxel, radius)
+        let id = if tool == ToolKind::LabelPaint {
+            editor.active_label_id()
         } else {
-            editor.erase_sphere(voxel, radius)
+            ritk_annotation::LabelId::BACKGROUND
         };
-        match result {
+        match editor.apply_brush(voxel, brush, id) {
             Ok(changed) if changed > 0 => {
                 self.bump_visual_revision();
                 self.status_message = format!(

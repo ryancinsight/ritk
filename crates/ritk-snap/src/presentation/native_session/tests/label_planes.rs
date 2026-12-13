@@ -132,7 +132,7 @@ fn native_paint_and_erase_change_the_presented_pixel() {
     let _trace = crate::tests::trace();
     let (mut viewer, _root) =
         tracing::info_span!("arrange").in_scope(|| session_with_volume(test_volume(SHAPE)));
-    viewer.app.label_brush_radius = 0;
+    viewer.app.label_brush_radius = crate::label::brush::BrushRadius::Voxels(0);
     let (x, y) = viewer.viewports[0].center();
     let original = viewer.framebuffer.get_pixel(x, y);
     let mut click = |tool| {

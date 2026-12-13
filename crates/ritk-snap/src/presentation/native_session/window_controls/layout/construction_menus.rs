@@ -7,6 +7,7 @@ use super::super::super::labels::LabelAction;
 use super::super::super::layout::WorkspaceLayout;
 use super::super::{Menu, WindowAction};
 use crate::app::SnapApp;
+use crate::label::brush::BrushRadius::{self, Millimeters, Voxels};
 
 use crate::presentation::native_session::export_profile::{AnonymizationScope, Deidentification};
 use crate::presentation::PointerButton;
@@ -31,6 +32,10 @@ const FILE_ITEMS: &[(&str, WindowAction)] = &[
     #[cfg(not(target_arch = "wasm32"))]
     ("Repair Study Copy...", WindowAction::RepairStudy),
 ];
+
+const fn radius(value: BrushRadius) -> WindowAction {
+    WindowAction::Labels(LabelAction::Radius(value))
+}
 
 const LABEL_ITEMS: &[(&str, WindowAction)] = &[
     #[cfg(not(target_arch = "wasm32"))]
@@ -57,6 +62,11 @@ const LABEL_ITEMS: &[(&str, WindowAction)] = &[
         WindowAction::Labels(LabelAction::Redo),
     ),
     ("Add label", WindowAction::Labels(LabelAction::Add)),
+    ("Single voxel", radius(Voxels(0))),
+    ("Radius 1 voxel", radius(Voxels(1))),
+    ("Radius 2 voxels", radius(Voxels(2))),
+    ("Radius 1 mm", radius(Millimeters(1))),
+    ("Radius 2 mm", radius(Millimeters(2))),
 ];
 
 const IMAGE_SORTS: &[(&str, ImageSortMode)] = &[
@@ -221,7 +231,10 @@ pub(super) fn menu_item(
             .iter()
             .chain(LABEL_ITEMS)
             .nth(index)
-            .map(|&(label, action)| (label, action, false))
+            .map(|&(label, action)| {
+                let selected = action == radius(app.label_brush_radius);
+                (label, action, selected)
+            })
             .ok_or_else(|| anyhow!("native File menu row is outside its items")),
 
         Menu::Anonymize => {

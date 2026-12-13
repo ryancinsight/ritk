@@ -124,6 +124,12 @@ active ID. Show it before painting. **Tools → Label Paint** and **Label Erase*
 edit the map in memory. Undo a completed edit with Ctrl+Z and redo with
 Ctrl+Y or Ctrl+Shift+Z. Switching studies discards the panel's label map.
 
+Under **File**, choose **Single voxel** or a radius of **1** or **2** voxels
+or millimetres. Paint and erase include voxel centres on the boundary and
+can reach adjacent slices. Millimetres require qualified spacing and
+orthogonal axes. A rejected choice preserves the previous brush. Each new
+study starts with a radius of one voxel.
+
 Drag the scrollbar on the right edge of an image pane to browse its slices.
 Click the track to jump within the stack. Single-slice images and projection
 panes have no slice scrollbar.

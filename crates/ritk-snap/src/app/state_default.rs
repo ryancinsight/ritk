@@ -35,7 +35,7 @@ impl Default for SnapApp {
             annotations: Vec::new(),
             length_calibrations: Vec::new(),
             label_editor: None,
-            label_brush_radius: 1,
+            label_brush_radius: crate::label::brush::BrushRadius::default(),
 
             coronal_slice: 0,
             sagittal_slice: 0,

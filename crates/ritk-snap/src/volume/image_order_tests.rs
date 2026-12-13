@@ -306,7 +306,7 @@ fn sorted_brush_writes_the_displayed_physical_plane() {
         app.load_volume(volume, String::new());
         app.install_image_order(order);
         app.set_slice_for_axis(0, 0);
-        app.label_brush_radius = 0;
+        app.label_brush_radius = crate::label::brush::BrushRadius::Voxels(0);
         app
     });
     // Slice instances [2, 3, 1] put physical plane 2 first. A second

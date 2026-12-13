@@ -1,8 +1,14 @@
 # RITK Gap Audit
 
+## Brush size [minor]
+
+At `e7a58c67e` the [native brush tests](crates/ritk-snap/src/presentation/native_session/tests/label_controls/brush.rs) paint seven voxels across three planes with a fixed brush. A 1 mm radius on a 5 × 0.5 × 0.5 mm acquisition includes exactly 13 centres on the acquired plane, even after display sorting.
+
+Use the same closed ball for paint and erase. On orthogonal grids use the viewer's qualified measurement spacing, including its median slice pitch for admitted DICOM stacks. Reject missing or invalid pitch on moving axes and shear. A new volume resets the choice. Interactive Windows file selection remains open.
+
 ## Adding labels [minor]
 
-At `5a1a7f506`, the [File menu tests](crates/ritk-snap/src/presentation/native_session/tests/label_controls.rs) find no editor on a fresh study and leave label 7 selected on a sparse import. [Issue 1480](https://github.com/ryancinsight/ritk/issues/1480) also covers brush control.
+At `5a1a7f506`, the [File menu tests](crates/ritk-snap/src/presentation/native_session/tests/label_controls.rs) find no editor on a fresh study and leave label 7 selected on a sparse import. See [issue 1480](https://github.com/ryancinsight/ritk/issues/1480) for sparse label selection.
 
 Create the active panel's map on demand, allocate the first unused positive ID and use the annotation palette. The tests check the unchanged image before painting, two independent undo and redo steps, and preservation of imported entries and voxels. The [ID tests](crates/ritk-snap/src/label/tests.rs) cover all 256 subsets of IDs 1 through 8 with background and the largest ID present.
 

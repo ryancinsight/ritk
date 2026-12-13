@@ -26,7 +26,7 @@ fn click(viewer: &mut NativeViewerSession, x: i32, y: i32) {
 fn label_controls_restore_edited_voxels_and_pixels_using_both_redo_chords() {
     let _trace = crate::tests::trace();
     let mut viewer = tracing::info_span!("arrange").in_scope(imported);
-    viewer.app.label_brush_radius = 0;
+    viewer.app.label_brush_radius = crate::label::brush::BrushRadius::Voxels(0);
     viewer
         .apply_window_action(WindowAction::SelectTool(ToolKind::LabelPaint))
         .expect("paint");
@@ -115,7 +115,7 @@ fn background(viewer: &NativeViewerSession, column: f64) -> (i32, i32) {
 fn label_controls_reject_mid_stroke_undo_without_losing_pointer_capture() {
     let _trace = crate::tests::trace();
     let mut viewer = tracing::info_span!("arrange").in_scope(imported);
-    viewer.app.label_brush_radius = 0;
+    viewer.app.label_brush_radius = crate::label::brush::BrushRadius::Voxels(0);
     viewer
         .apply_window_action(WindowAction::SelectTool(ToolKind::LabelPaint))
         .expect("paint");
@@ -166,7 +166,7 @@ fn label_controls_create_and_paint_on_a_fresh_study_as_separate_edits() {
         super::support::session_with_volume(crate::app::tests::test_volume([3, 4, 8]))
     });
     viewer.app.set_slice_for_axis(0, 2);
-    viewer.app.label_brush_radius = 0;
+    viewer.app.label_brush_radius = crate::label::brush::BrushRadius::Voxels(0);
     viewer.refresh_frame().expect("before creation");
     assert!(viewer.app.label_editor.is_none());
     let (x, y) = background(&viewer, 1.5);
@@ -253,3 +253,5 @@ fn label_controls_fill_sparse_gaps_and_preserve_imported_metadata() {
     assert_eq!(restored.table, original.table);
     assert_eq!(restored.as_slice(), original.as_slice());
 }
+
+mod brush;

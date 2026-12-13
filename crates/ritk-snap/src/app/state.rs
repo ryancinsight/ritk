@@ -80,8 +80,8 @@ pub(crate) struct SnapApp {
 
     /// Segmentation label editor for the currently loaded volume.
     pub(crate) label_editor: Option<LabelEditor>,
-    /// Brush radius in voxels for paint/erase tools.
-    pub(crate) label_brush_radius: usize,
+    /// Brush radius with explicit units for paint/erase tools.
+    pub(crate) label_brush_radius: crate::label::brush::BrushRadius,
 
     // ── Texture cache — coronal / sagittal ────────────────────────────────────
     /// Current coronal slice index (fixed row `r`).

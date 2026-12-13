@@ -27,7 +27,7 @@ pub(super) fn encode(
     file.write_to_file(path)
 }
 
-pub(super) fn stack<'a>(
+pub(crate) fn stack<'a>(
     [depth, rows, cols]: [usize; 3],
     [x, y, z]: [f64; 3],
     [dz, dy, dx]: [f64; 3],
