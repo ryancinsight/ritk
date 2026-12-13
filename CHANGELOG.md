@@ -20,6 +20,10 @@
 
 - [minor] `DicomReadMetadata::read_segmentation` checks the SEG frame against every retained source instance before decoding its pixels. Standalone reads still support files without an image reference (#1512).
 
+### Fixed
+
+- [patch] Refuse multi-frame NM objects whose Frame Increment Pointer varies any axis other than Slice Vector (0054,0080), such as time slot, time slice, rotation, angular view, energy window or detector, instead of stacking those frames as depth. The file and byte readers share the check, and the error names the axis (#1274).
+
 ## ritk-dicom 0.7.1 (unreleased)
 
 ### Fixed
