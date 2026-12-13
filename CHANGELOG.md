@@ -20,6 +20,10 @@
 
 - [minor] `DicomReadMetadata::read_segmentation` checks the SEG frame against every retained source instance before decoding its pixels. Standalone reads still support files without an image reference (#1512).
 
+### Fixed
+
+- [patch] Enhanced CT/MR multiframe reads mark Pixel Padding Value and Pixel Padding Range Limit in `MultiFrameVolume::padding`, classified on the stored value before rescale by the same decoder as classic slices. AsterSlice ROI statistics, slabs and MIP now exclude Enhanced padding (#1305).
+
 ## ritk-dicom 0.7.1 (unreleased)
 
 ### Fixed

@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
+use ritk_codecs::pixel_layout::StoredPaddingMask;
 use ritk_dicom::{dataset::DicomFile, pixel::StoredPaddingRange};
 use ritk_dicom::{
     decode_frame_with, DecodeFrameRequest, NativeBackend, PixelLayout, TransferSyntaxKind,
@@ -98,11 +99,16 @@ impl<'a> FrameSource<'a> {
         })
     }
 
+    /// Append one calibrated frame and OR its stored-value padding into `mask`.
+    ///
+    /// Padding is classified by the shared decoder on the extracted stored
+    /// integer, before modality rescale, exactly as for classic slices.
     pub(super) fn append_frame(
         &self,
         frame_idx: usize,
         frame_pixels: usize,
         floats: &mut Vec<f32>,
+        mask: &mut StoredPaddingMask,
         suv: Option<&mut Vec<f32>>,
     ) -> Result<()> {
         let Self {
@@ -125,7 +131,7 @@ impl<'a> FrameSource<'a> {
         let frame = decode_frame_with::<NativeBackend>(
             obj,
             DecodeFrameRequest {
-                stored_padding: None,
+                stored_padding: *padding,
                 frame_index: u32::try_from(frame_idx)
                     .context("DICOM multiframe frame index exceeds u32")?,
                 transfer_syntax: ts.clone(),
@@ -141,8 +147,8 @@ impl<'a> FrameSource<'a> {
                 },
             },
         )
-        .with_context(|| format!("DICOM backend failed for frame {frame_idx} in {:?}", path))?
-        .pixels;
+        .with_context(|| format!("DICOM backend failed for frame {frame_idx} in {:?}", path))?;
+        let (frame, frame_padding) = (frame.pixels, frame.padding);
 
         if frame.len() != frame_pixels {
             bail!(
@@ -154,10 +160,12 @@ impl<'a> FrameSource<'a> {
             );
         }
 
+        mask.or_from(&frame_padding, floats.len())
+            .with_context(|| format!("DICOM multiframe padding mask merge failed in {path:?}"))?;
         if let Some(suv) = suv {
             let mapping = FrameMapping::read(obj, frame_idx);
-            suv.extend(frame.iter().map(|&stored| {
-                if padding.is_some_and(|range| range.contains_decoded(stored)) {
+            suv.extend(frame.iter().enumerate().map(|(index, &stored)| {
+                if frame_padding.is_padding(index) == Some(true) {
                     return f32::NAN;
                 }
                 mapping

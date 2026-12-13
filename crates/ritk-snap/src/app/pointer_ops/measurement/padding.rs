@@ -1,14 +1,32 @@
-//! Classic CT files through the viewer loader, ROI tool and session histogram.
+//! Classic and Enhanced CT files through the viewer loader, ROI tool and session histogram.
 
 use super::{Annotation, ImagePoint, SnapApp};
 use anyhow::Result;
 use ritk_io::{DicomObjectModel, DicomObjectNode, DicomTag};
 use std::path::Path;
 
-fn write_ct(path: &Path, signed: bool, range: bool, all_padding: bool) -> Result<()> {
+fn write_ct(
+    path: &Path,
+    signed: bool,
+    range: bool,
+    all_padding: bool,
+    enhanced: bool,
+) -> Result<()> {
     let mut model = DicomObjectModel::new();
+    if enhanced {
+        model.insert(DicomObjectNode::text(
+            DicomTag::new(0x0028, 0x0008),
+            "IS",
+            "2",
+        ));
+    }
+    let sop_class = if enhanced {
+        "1.2.840.10008.5.1.4.1.1.2.1"
+    } else {
+        "1.2.840.10008.5.1.4.1.1.2"
+    };
     for (group, element, vr, value) in [
-        (0x0008, 0x0016, "UI", "1.2.840.10008.5.1.4.1.1.2"),
+        (0x0008, 0x0016, "UI", sop_class),
         (0x0008, 0x0018, "UI", "2.25.1305.1.1.1"),
         (0x0008, 0x0060, "CS", "CT"),
         (0x0020, 0x000D, "UI", "2.25.1305.1"),
@@ -66,17 +84,19 @@ fn write_ct(path: &Path, signed: bool, range: bool, all_padding: bool) -> Result
             pair.copy_from_slice(&[10_u16.to_le_bytes(), 30_u16.to_le_bytes()]);
         }
     }
+    // Two identical frames, so the Enhanced object is a multiframe volume.
+    let frames = if enhanced { 2 } else { 1 };
     model.insert(DicomObjectNode::bytes(
         DicomTag::new(0x7fe0, 0x0010),
         "OW",
-        pixels.into_flattened(),
+        pixels.into_flattened().repeat(frames),
     ));
     ritk_io::write_dicom_object(&model, path)?;
     Ok(())
 }
 
 #[test]
-fn classic_ct_histogram_and_roi_admit_the_same_measured_samples() -> Result<()> {
+fn classic_and_enhanced_ct_histogram_and_roi_admit_the_same_measured_samples() -> Result<()> {
     let _trace = tracing::subscriber::set_default(
         tracing_subscriber::fmt()
             .with_test_writer()
@@ -85,11 +105,16 @@ fn classic_ct_histogram_and_roi_admit_the_same_measured_samples() -> Result<()> 
     );
     for signed in [false, true] {
         for range in [false, true] {
-            for all_padding in [false, true] {
-                let arrange = tracing::info_span!("arrange", signed, range, all_padding).entered();
+            // Enhanced CT routes through the multiframe reader (#1305).
+            for (all_padding, enhanced) in [false, true]
+                .into_iter()
+                .flat_map(|all| [(all, false), (all, true)])
+            {
+                let arrange =
+                    tracing::info_span!("arrange", signed, range, all_padding, enhanced).entered();
                 let dir = tempfile::tempdir()?;
                 let path = dir.path().join("CT.dcm");
-                write_ct(&path, signed, range, all_padding)?;
+                write_ct(&path, signed, range, all_padding, enhanced)?;
                 let mut app = SnapApp::default();
                 drop(arrange);
 
@@ -101,9 +126,11 @@ fn classic_ct_histogram_and_roi_admit_the_same_measured_samples() -> Result<()> 
 
                 let _assert = tracing::info_span!("assert").entered();
                 let volume = app.loaded.as_ref().expect("loaded volume");
-                assert_eq!(volume.shape, [1, 4, 4]);
-                for i in 0..16 {
-                    assert_eq!(volume.padding.is_padding(i), Some(all_padding || i < 2));
+                let depth = 1 + usize::from(enhanced);
+                assert_eq!(volume.shape, [depth, 4, 4]);
+                for i in 0..16 * depth {
+                    let padded = all_padding || i % 16 < 2;
+                    assert_eq!(volume.padding.is_padding(i), Some(padded), "{i}");
                 }
                 if all_padding {
                     assert!(app.annotations.is_empty());
@@ -132,8 +159,10 @@ fn classic_ct_histogram_and_roi_admit_the_same_measured_samples() -> Result<()> 
                     .as_ref()
                     .expect("two measured intensities");
                 assert_eq!((histogram.min(), histogram.max()), (0.0, 40.0));
-                assert_eq!(histogram.counts.iter().sum::<u64>(), 14);
-                assert_eq!((histogram.counts[0], histogram.counts[255]), (7, 7));
+                // The session histogram spans every frame of the volume.
+                let pairs = 7 * (1 + u64::from(enhanced));
+                assert_eq!(histogram.counts.iter().sum::<u64>(), 2 * pairs);
+                assert_eq!((histogram.counts[0], histogram.counts[255]), (pairs, pairs));
             }
         }
     }
