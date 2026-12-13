@@ -56,13 +56,7 @@ const MAD_CONSISTENCY_CONSTANT: f32 = 1.4826;
 /// `sorted` must be sorted in non-decreasing order and non-empty.
 #[inline]
 fn median_sorted(sorted: &[f32]) -> f32 {
-    let n = sorted.len();
-    debug_assert!(n > 0, "median_sorted requires non-empty input");
-    if n % 2 == 1 {
-        sorted[n / 2]
-    } else {
-        (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0
-    }
+    tyche_core::statistics::SortedSample::new(sorted).map_or(f32::NAN, |sample| sample.median())
 }
 
 /// Compute σ̂ = 1.4826 · median(|Xᵢ − median(X)|) from a mutable slice of values.

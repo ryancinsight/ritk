@@ -64,25 +64,12 @@ use ritk_tensor_ops::{extract_vec_infallible, rebuild};
 /// Q    = sorted[⌊rank⌋] + (rank − ⌊rank⌋) · (sorted[⌈rank⌉] − sorted[⌊rank⌋])
 /// ```
 ///
-/// # Panics
-/// Panics if `sorted` is empty.
+/// Returns NaN for invalid or empty observations.
+#[cfg(test)]
 fn compute_percentile(sorted: &[f32], p: f64) -> f32 {
-    assert!(
-        !sorted.is_empty(),
-        "compute_percentile requires non-empty input"
-    );
-    let n = sorted.len();
-    if n == 1 {
-        return sorted[0];
-    }
-    let rank = p / 100.0 * (n - 1) as f64;
-    let lo = rank.floor() as usize;
-    let hi = rank.ceil().min((n - 1) as f64) as usize;
-    if lo == hi {
-        return sorted[lo];
-    }
-    let frac = (rank - lo as f64) as f32;
-    sorted[lo] + frac * (sorted[hi] - sorted[lo])
+    tyche_core::statistics::SortedSample::new(sorted)
+        .and_then(|sample| sample.linear_fraction(p / 100.))
+        .unwrap_or(f32::NAN)
 }
 
 // ── Piecewise-Linear Mapping ──────────────────────────────────────────────────
@@ -244,23 +231,23 @@ impl NyulUdupaNormalizer {
     where
         I: IntoIterator<Item = Vec<f32>>,
     {
-        let m = self.percentiles.len();
-        let mut sum_landmarks = vec![0.0f64; m];
-        let mut k = 0usize;
-
+        use tyche_core::statistics::{CheckedMean, SortedSample};
+        let mut means = vec![CheckedMean::<f64>::new(); self.percentiles.len()];
         for mut values in value_sets {
             crate::sort_floats(&mut values);
-            for (j, &p) in self.percentiles.iter().enumerate() {
-                sum_landmarks[j] += compute_percentile(&values, p) as f64;
+            let sample = SortedSample::new(&values).expect("finite nonempty training image");
+            for (mean, &percent) in means.iter_mut().zip(&self.percentiles) {
+                let landmark = sample
+                    .linear_fraction(percent / 100.)
+                    .expect("valid landmark percentage");
+                mean.update(f64::from(landmark))
+                    .expect("finite f32 landmark");
             }
-            k += 1;
         }
-
-        assert!(k > 0, "at least one training image required");
         self.standard_landmarks = Some(
-            sum_landmarks
+            means
                 .iter()
-                .map(|&s| (s / k as f64) as f32)
+                .map(|m| m.mean().expect("at least one training image required") as f32)
                 .collect(),
         );
     }
@@ -322,11 +309,12 @@ impl NyulUdupaNormalizer {
         let mut sorted = values.to_vec();
         crate::sort_floats(&mut sorted);
 
-        let source_landmarks: Vec<f32> = self
+        let sample = tyche_core::statistics::SortedSample::new(&sorted)?;
+        let source_landmarks = self
             .percentiles
             .iter()
-            .map(|&p| compute_percentile(&sorted, p))
-            .collect();
+            .map(|&p| sample.linear_fraction(p / 100.))
+            .collect::<Result<Vec<_>, _>>()?;
 
         for value in values.iter_mut() {
             *value = piecewise_linear_map(*value, &source_landmarks, standard);

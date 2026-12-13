@@ -92,20 +92,13 @@ fn image_from_grid(
 }
 
 fn percentile(values: &[f32], hundredths: usize) -> Result<f32> {
-    let mut finite: Vec<f32> = values
-        .iter()
-        .copied()
-        .filter(|value| value.is_finite())
-        .collect();
-    if finite.is_empty() {
-        bail!("cannot compute an intensity percentile from an empty image");
-    }
-    finite.sort_by(f32::total_cmp);
-    let index = finite.len().saturating_mul(hundredths) / 100;
-    finite
-        .get(index.min(finite.len() - 1))
-        .copied()
-        .context("percentile index is outside the sorted intensity range")
+    use tyche_core::statistics::{floor_quantiles_in_place, EmpiricalProbability};
+    let mut finite: Vec<_> = values.iter().copied().filter(|v| v.is_finite()).collect();
+    let p = EmpiricalProbability::new(
+        u64::try_from(hundredths)?,
+        core::num::NonZeroU64::new(100).context("positive denominator")?,
+    )?;
+    Ok(floor_quantiles_in_place(&mut finite, [p])?[0])
 }
 
 fn window(values: &[f32], lower: f32, upper: f32) -> Result<Vec<f32>> {

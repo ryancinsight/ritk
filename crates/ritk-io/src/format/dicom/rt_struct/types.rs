@@ -95,14 +95,26 @@ pub enum ContourGeometricType {
     OpenPlanar,
     /// Closed polygon lying on a plane; the last point implicitly connects to the first.
     ClosedPlanar,
+    /// Closed coplanar contours combined by exclusive disjunction (PS3.3 C.8.8.6).
+    ClosedPlanarXor,
+    /// Open contour without a coplanarity requirement.
+    OpenNonPlanar,
 }
 
 impl ContourGeometricType {
+    /// Whether the final vertex connects to the first.
+    #[must_use]
+    pub fn is_closed(self) -> bool {
+        matches!(self, Self::ClosedPlanar | Self::ClosedPlanarXor)
+    }
+
     /// Parse from the DICOM string representation.
     pub fn from_dicom_str(s: &str) -> Option<Self> {
         match s.trim() {
             "POINT" => Some(Self::Point),
             "OPEN_PLANAR" => Some(Self::OpenPlanar),
+            "CLOSEDPLANAR_XOR" => Some(Self::ClosedPlanarXor),
+            "OPEN_NONPLANAR" => Some(Self::OpenNonPlanar),
             "CLOSED_PLANAR" => Some(Self::ClosedPlanar),
             _ => None,
         }
@@ -113,6 +125,8 @@ impl ContourGeometricType {
         match self {
             Self::Point => "POINT",
             Self::OpenPlanar => "OPEN_PLANAR",
+            Self::ClosedPlanarXor => "CLOSEDPLANAR_XOR",
+            Self::OpenNonPlanar => "OPEN_NONPLANAR",
             Self::ClosedPlanar => "CLOSED_PLANAR",
         }
     }
@@ -162,4 +176,13 @@ pub struct RtStructureSet {
     pub structure_set_name: Option<String>,
     /// ROIs sorted ascending by `roi_number`.
     pub rois: Vec<RtRoiInfo>,
+}
+
+impl RtRoiInfo {
+    /// DICOM PS3.3 C.8.8.6.1 requires XOR typing across the entire ROI.
+    #[must_use]
+    pub fn has_mixed_xor(&self) -> bool {
+        let xor = |c: &RtContour| c.geometric_type == ContourGeometricType::ClosedPlanarXor;
+        self.contours.iter().any(xor) && !self.contours.iter().all(xor)
+    }
 }

@@ -20,6 +20,24 @@
 
 - [patch] Reject duplicate Frame of Reference UIDs within a Part 10 dataset before one can replace another (#1512).
 
+## RT structure masks and dose analysis (unreleased)
+
+### Breaking
+
+- [major] `ContourGeometricType` gains `ClosedPlanarXor` and `OpenNonPlanar`.
+  The reader reports missing or unknown geometric types and mixed XOR ROIs.
+  Use `is_closed()` when drawing the closing segment for either closed type.
+- [major] AsterSlice volume origin and spacing use Aequitas lengths.
+  Helios returns typed dose and coverage fields. Check `missing_voxels`
+  before interpreting results for a partially sampled ROI.
+
+### Fixed
+
+- [patch] Apply XOR on the final per-plane mask and preserve strictly
+  nested legacy holes. Geometry uses Gaia. See #1476 and #1515.
+- [patch] Use Tyche for image moments, in-place floor ranks, midpoint
+  medians and interpolated normalization landmarks.
+
 ## Coordinated registry release (unreleased)
 
 One cohort publishes every library crate that has unreleased changes. `ritk-spatial` 0.7.0 ([ADR 0070](docs/adr/0070-checked-voxel-spacing.md)) and `ritk-codecs` 0.9.0 with `ritk-dicom` 0.7.0 ([ADR 0072](docs/adr/0072-dicom-frame-migration.md)) are breaking. Every crate that depends on them, directly or through `ritk-image`, takes a minor bump so a downstream build never mixes the 0.6 and 0.7 spatial types. Update dependents to the versions below together.
