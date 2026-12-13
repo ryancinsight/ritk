@@ -54,6 +54,29 @@ impl LoadedVolume {
                     );
                 }
             }
+            use ritk_io::format::dicom::DicomSourceFraming;
+            let framed = |framing: DicomSourceFraming| {
+                meta.slices
+                    .iter()
+                    .filter(|slice| slice.preservation.source_framing == framing)
+                    .count()
+            };
+            let recovered = framed(DicomSourceFraming::ReconstructedPart10);
+            if recovered != 0 {
+                use std::fmt::Write;
+                let _ = write!(
+                    message,
+                    " — Reconstructed DICOM file metadata for {recovered} source instance(s); source unchanged."
+                );
+            }
+            let restored = framed(DicomSourceFraming::RestoredPreamble);
+            if restored != 0 {
+                use std::fmt::Write;
+                let _ = write!(
+                    message,
+                    " — Restored missing DICOM preamble for {restored} source instance(s); source unchanged."
+                );
+            }
         }
         message
     }

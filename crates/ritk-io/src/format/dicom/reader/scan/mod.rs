@@ -18,7 +18,7 @@ use super::types::{DicomSeriesInfo, DicomSliceMetadata, SeriesFirstSeen};
 use super::DicomReadBudget;
 use crate::format::dicom::identity::{image_series_uid, optional_uid, CONCATENATION_UID};
 use crate::format::dicom::networking::scp::StoredInstance;
-use crate::format::dicom::object_model::{DicomObjectModel, DicomObjectNode};
+use crate::format::dicom::object_model::{DicomObjectModel, DicomObjectNode, DicomSourceFraming};
 
 pub(super) mod catalog;
 mod finalize;
@@ -263,6 +263,7 @@ fn scan_files(
             bytes,
             selected_uid.as_ref().map(ArrayString::as_str),
             budget,
+            DicomSourceFraming::OriginalPart10,
         )?;
     }
     accumulator.finish(
@@ -301,6 +302,8 @@ pub fn scan_dicom_instances_with_budget(
             bytes,
             None,
             budget,
+            // C-STORE carries the dataset. make_part10_bytes synthesized file meta.
+            DicomSourceFraming::ReconstructedPart10,
         )?;
     }
     accumulator.finish(PathBuf::from("scp://series"))
@@ -337,6 +340,7 @@ pub fn scan_dicom_part10_bytes_with_budget(
             bytes.to_vec(),
             None,
             budget,
+            DicomSourceFraming::OriginalPart10,
         )?;
     }
     accumulator.finish(PathBuf::from("dropped://series"))
@@ -360,6 +364,7 @@ impl SeriesScan {
         bytes: Vec<u8>,
         selected_uid: Option<&str>,
         budget: &DicomReadBudget,
+        framing: DicomSourceFraming,
     ) -> Result<()> {
         let Some(uid) = image_series_uid(object)? else {
             let sop = if let Some(element) = object.get(ritk_dicom::tags::SOP_CLASS_UID) {
@@ -392,6 +397,7 @@ impl SeriesScan {
         budget.checked_retained_bytes(retained_bytes)?;
         self.retained_bytes = retained_bytes;
         slice.part10_bytes = Some(bytes);
+        slice.preservation.source_framing = framing;
         self.slices.push(slice);
         Ok(())
     }

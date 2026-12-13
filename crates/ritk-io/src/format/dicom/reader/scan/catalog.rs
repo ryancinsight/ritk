@@ -2,7 +2,7 @@
 
 use super::{
     image_series_uid, is_dicomdir, parse_bytes_with_budget, DicomReadBudget, DicomSeriesInfo,
-    NativeBackend, SeriesScan,
+    DicomSourceFraming, NativeBackend, SeriesScan,
 };
 use anyhow::{bail, Context, Result};
 use std::borrow::Cow;
@@ -64,6 +64,7 @@ fn scan_catalog<'a, N: AsRef<str>>(
                 bytes.into_owned(),
                 None,
                 budget,
+                DicomSourceFraming::OriginalPart10,
             )?;
         }
     }
