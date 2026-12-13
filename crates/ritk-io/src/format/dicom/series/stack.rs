@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use aequitas::systems::si::{quantities::Length, units::Millimeter};
-use anyhow::{bail, Context, Result};
+use anyhow::Result;
 use arrayvec::ArrayString;
 use ritk_dicom::DicomTag;
 
@@ -22,7 +22,9 @@ pub(super) const ACQUISITION_NUMBER: DicomTag = DicomTag::new(0x0020, 0x0012);
 pub(super) const DIFFUSION_B_VALUE: DicomTag = DicomTag::new(0x0018, 0x9087);
 pub(super) const DIFFUSION_GRADIENT_ORIENTATION: DicomTag = DicomTag::new(0x0018, 0x9089);
 pub(super) const IMAGE_POSITION_PATIENT: DicomTag = DicomTag::new(0x0020, 0x0032);
-const DIFFUSION_MICRO: f64 = 1_000_000.0;
+mod diffusion;
+pub(super) use diffusion::DiffusionAttribute;
+use diffusion::{diffusion_scalar, parse_diffusion_direction};
 /// Two patient positions closer than this are the same plane.
 const COINCIDENT_POSITION_MM: f64 = 0.01;
 
@@ -43,8 +45,8 @@ pub(super) fn acquisition_stack_key(
     echo_numbers: Option<&str>,
     temporal_position: Option<&str>,
     acquisition_number: Option<&str>,
-    diffusion_b_value: Option<&[u8]>,
-    diffusion_direction: Option<&[u8]>,
+    diffusion_b_value: Option<DiffusionAttribute<'_>>,
+    diffusion_direction: Option<DiffusionAttribute<'_>>,
 ) -> Result<AcquisitionStackKey> {
     Ok(AcquisitionStackKey {
         echoes: integer_list(echo_numbers, "EchoNumbers")?,
@@ -263,84 +265,6 @@ fn qualifier_text(
         });
     }
     parts.join(" · ")
-}
-
-fn diffusion_scalar(bytes: Option<&[u8]>, name: &str) -> Result<Option<i64>> {
-    let Some(components) = diffusion_components(bytes, name)? else {
-        return Ok(None);
-    };
-    if components.len() != 1 {
-        bail!("DICOM {name} must contain one number");
-    }
-    Ok(Some(components[0]))
-}
-
-fn parse_diffusion_direction(bytes: Option<&[u8]>) -> Result<Option<[i64; 3]>> {
-    let Some(components) = diffusion_components(bytes, "Diffusion Gradient Orientation")? else {
-        return Ok(None);
-    };
-    let [x, y, z] = components.as_slice() else {
-        bail!("DICOM Diffusion Gradient Orientation must contain three numbers");
-    };
-    Ok(Some([*x, *y, *z]))
-}
-
-fn diffusion_components(bytes: Option<&[u8]>, name: &str) -> Result<Option<Vec<i64>>> {
-    let Some(bytes) = bytes.filter(|bytes| !bytes.is_empty()) else {
-        return Ok(None);
-    };
-    if bytes_are_decimal_text(bytes) {
-        let text = std::str::from_utf8(bytes).context("invalid DICOM decimal")?;
-        let text = text.trim_end_matches([' ', '\0']);
-        if text.is_empty() {
-            return Ok(None);
-        }
-        let mut values = Vec::new();
-        for component in text.split('\\') {
-            let component = component.trim();
-            if !component.is_empty() {
-                values.push(scale_decimal(component, name)?);
-            }
-        }
-        return Ok(Some(values));
-    }
-    if !bytes.len().is_multiple_of(8) {
-        bail!("DICOM {name} is not a decimal or a binary float");
-    }
-    let mut values = Vec::new();
-    for chunk in bytes.chunks_exact(8) {
-        let mut bits = [0_u8; 8];
-        bits.copy_from_slice(chunk);
-        values.push(scale_finite(f64::from_le_bytes(bits), name)?);
-    }
-    Ok(Some(values))
-}
-
-fn bytes_are_decimal_text(bytes: &[u8]) -> bool {
-    let Some(end) = bytes.iter().rposition(|byte| *byte != 0 && *byte != b' ') else {
-        return false;
-    };
-    bytes[..=end]
-        .iter()
-        .all(|byte| matches!(byte, b'0'..=b'9' | b'.' | b'-' | b'+' | b'\\' | b'e' | b'E'))
-}
-
-fn scale_decimal(text: &str, name: &str) -> Result<i64> {
-    let value = text
-        .parse::<f64>()
-        .with_context(|| format!("invalid DICOM {name}"))?;
-    scale_finite(value, name)
-}
-
-fn scale_finite(value: f64, name: &str) -> Result<i64> {
-    if !value.is_finite() {
-        bail!("DICOM {name} is not finite");
-    }
-    let scaled = (value * DIFFUSION_MICRO).round();
-    if !scaled.is_finite() || scaled > i64::MAX as f64 || scaled < i64::MIN as f64 {
-        bail!("DICOM {name} is out of range");
-    }
-    Ok(scaled as i64)
 }
 
 fn format_micro(value: i64) -> String {

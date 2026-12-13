@@ -6,7 +6,8 @@ use arrayvec::ArrayString;
 use ritk_core::rejection::assert_rejects;
 
 use super::super::scan::{
-    scan_dicom_instances, scan_dicom_part10_bytes, scan_dicom_part10_bytes_with_budget,
+    scan_dicom_import_bytes_with_budget, scan_dicom_instances, scan_dicom_part10_bytes,
+    scan_dicom_part10_bytes_with_budget,
 };
 use crate::format::dicom::networking::scp::StoredInstance;
 use crate::format::dicom::reader::DicomReadBudget;
@@ -170,4 +171,56 @@ fn test_dicom_read_budget_rejects_zero_workflow_ceiling() {
         instance_error.to_string().contains("instance-count"),
         "unexpected instance ceiling error: {instance_error}"
     );
+}
+
+/// Both scanners admit n bytes at limit n and reject them at n - 1,
+/// independent of the retained-study and decoded-image ceilings.
+#[test]
+fn named_scans_preserve_the_parser_byte_boundary() {
+    let _trace = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_test_writer()
+            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
+            .finish(),
+    );
+    let arrange = tracing::info_span!("arrange").entered();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("slice.dcm");
+    let uid = "2.25.72001.1";
+    super::support::write_stub_dicom(&path, "1.2.840.10008.5.1.4.1.1.2", uid);
+    let bytes = std::fs::read(path).unwrap();
+    let files = [("slice.dcm", bytes.as_slice())];
+    let n = bytes.len();
+    let [exact, short] = [n, n - 1].map(|limit| {
+        DicomReadBudget::try_new(ParseBudget::new(limit, 100, 8), n, n)
+            .expect("nonempty Part 10 file")
+    });
+    drop(arrange);
+
+    let act = tracing::info_span!("act").entered();
+    let results = [
+        scan_dicom_part10_bytes_with_budget,
+        scan_dicom_import_bytes_with_budget,
+    ]
+    .map(|scan| (scan(&files, &exact), scan(&files, &short)));
+    drop(act);
+
+    let _assert = tracing::info_span!("assert").entered();
+    for (accepted, rejected) in results {
+        let series = accepted.expect("the byte limit is inclusive");
+        assert_eq!(series.num_slices, 1);
+        let slice = &series.metadata.slices[0];
+        assert_eq!(slice.sop_instance_uid.as_deref(), Some(uid));
+        assert_eq!(slice.part10_bytes.as_deref(), Some(bytes.as_slice()));
+
+        let error = rejected.expect_err("one excess byte must prevent admission");
+        assert_eq!(error.to_string(), "DICOM input exceeds parse budget");
+        assert_eq!(
+            error.root_cause().to_string(),
+            format!(
+                "parse budget exceeded: DICOM encoded input declared {n}, limit {}",
+                n - 1
+            )
+        );
+    }
 }

@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["playwright==1.66.0", "pydicom==3.0.2"]
 # ///
-"""Verify fractional and per-image display windows through a packaged AsterSlice in Chrome."""
+"""Verify display windows and export framing through a packaged AsterSlice in Chrome."""
 
 import functools
 import http.server
@@ -18,6 +18,8 @@ import unittest
 from playwright.sync_api import sync_playwright
 from pydicom.dataset import FileDataset, FileMetaDataset
 from pydicom.uid import ExplicitVRLittleEndian, MRImageStorage
+
+from browser_export import verify_export_framing
 
 
 def study(root, index, function, windows=None):
@@ -179,6 +181,8 @@ class WindowTest(unittest.TestCase):
                             self.verify(page, url, study(Path(root), i, function), function)
                     with self.subTest(case="per-image windows"), tempfile.TemporaryDirectory() as root:
                         self.verify_follow(page, url, Path(root))
+                    with self.subTest(case="export framing"), tempfile.TemporaryDirectory() as root:
+                        verify_export_framing(self, page, url, Path(root), study)
                 finally:
                     browser.close()
             finally:

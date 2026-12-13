@@ -76,7 +76,8 @@ pub use networking::{
 };
 pub use object_model::{
     is_private_tag, DicomObjectModel, DicomObjectNode, DicomPreservationSet, DicomPreservedElement,
-    DicomRetentionLoss, DicomRetentionReason, DicomSequenceItem, DicomTag, DicomValue,
+    DicomRetentionLoss, DicomRetentionReason, DicomSequenceItem, DicomSourceFraming, DicomTag,
+    DicomValue,
 };
 pub use reader::geometry::{SliceProvenance, SliceSource, SliceSpacingError, COLLINEAR_TOLERANCE};
 pub use reader::{
@@ -85,6 +86,7 @@ pub use reader::{
     load_dicom_series_with_metadata_with_budget, read_dicom_series_stored,
     read_dicom_series_with_metadata, read_dicom_series_with_metadata_with_budget,
     scan_dicom_directory_with_budget, scan_dicom_files, scan_dicom_files_with_budget,
+    scan_dicom_import_bytes, scan_dicom_import_bytes_with_budget, scan_dicom_import_catalog_owned,
     scan_dicom_instances, scan_dicom_instances_with_budget, scan_dicom_part10_bytes,
     scan_dicom_part10_bytes_with_budget, scan_dicom_part10_catalog,
     scan_dicom_part10_catalog_owned, scan_dicom_path, scan_dicom_path_with_budget,
@@ -95,6 +97,7 @@ pub use reader::{
 pub use reader::{
     image_sort_permutation, parse_dicom_time_of_day, DicomClockTime, ImageSortMode, ImageSortRecord,
 };
+pub use reader::{is_likely_dicom_input_bytes, is_likely_dicom_input_file};
 pub use reader::{ClassicPetCalibration, StandaloneCt};
 pub use reader::{DicomPixelAspect, DicomPixelAspectError, DicomPixelAspectSource};
 pub use rt_dose::{
