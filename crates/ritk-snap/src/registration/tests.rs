@@ -231,9 +231,24 @@ fn workflow_resampled_support_excludes_only_outside_and_moving_padding() -> anyh
     let missing = super::resample(&fixed, &moving, &pose, &cancel);
     drop(act);
     let _assert = tracing::info_span!("assert").entered();
-    assert_eq!(result.padding.is_padding(0), Some(false));
-    assert_eq!(result.padding.is_padding(1), Some(true));
-    assert_eq!(result.padding.is_padding(3), Some(true));
-    assert!(missing.is_err());
+    // Identity on equal unit grids maps each of the 27 moving centres
+    // exactly. Only moving index 1 is padding inside that cube.
+    for i in 0..64 {
+        let [z, y, x] = [i / 16, (i / 4) % 4, i % 4];
+        let outside = z == 3 || y == 3 || x == 3;
+        let padded = [z, y, x] == [0, 0, 1];
+        assert_eq!(
+            result.padding.is_padding(i),
+            Some(outside || padded),
+            "voxel {i}"
+        );
+    }
+    let Err(error) = missing else {
+        anyhow::bail!("disjoint grids were accepted");
+    };
+    assert_eq!(
+        error.to_string(),
+        "transformed volumes have no overlapping voxel centres"
+    );
     Ok(())
 }
