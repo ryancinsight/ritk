@@ -52,6 +52,9 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 - [ ] [patch] Repeat the fractional PET preset and drag on installed Windows and browser hosts.
 
 - [ ] **0.4.0 — Baseline the release graph.** Reconcile viewer 0.4.0, I/O 0.10.0, the crates.io inventory and installed PyPI wheel. Record a first-open trace on retained CT and redistributable MRI.
+- [x] [patch] The PR and release SemVer gates list all 32 published library crates, and both call the Atlas gate at `1bf5e745`.
+- [x] [patch] The CHANGELOG dates the December 13 cohort that crates.io now carries.
+- [ ] [patch] A clean registry consumer of the cohort resolves one version of every RITK crate but fails to build through `eunomia` 0.12.2 and `leto-ops` 0.52.0. Re-run once Eunomia or Leto ships the fix. [Receipt](../gap_audit.md#clean-registry-consumer-patch)
 - [ ] **0.4.1 — Verify study admission.** Open a single file, nested extensionless folder and DICOMDIR file set. Compare SOP/series inventory and the expected 34-slice selection on the retained five-series CT when applicable. [Series check](../scripts/verify_ct_series_selection.py)
 - [ ] **0.4.2 — Verify stored scalar values.** Check packed 1-bit, signed/unsigned 16-bit words, high-bit alignment and supported integer/IEEE paths against independent stored samples. Verify cursor and window readback. [Scalar tests](../crates/ritk-snap/src/dicom/loader/tests/scalar_precision.rs)
 - [ ] **0.4.3 — Verify lossless encodings.** Compare reference samples for native/DEFLATE, RLE, classic lossless JPEG and JPEG-LS across file and byte imports, the installed Python wheel and the native viewer. [Syntax coverage](../backlog/RITK-SNAP-FORMAT-VIEWER-001.md)

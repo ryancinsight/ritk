@@ -44,7 +44,7 @@
 - [patch] Use Tyche for image moments, in-place floor ranks, midpoint
   medians and interpolated normalization landmarks.
 
-## Coordinated registry release (unreleased)
+## Coordinated registry release — 2026-12-13
 
 One cohort publishes every library crate that has unreleased changes. `ritk-spatial` 0.7.0 ([ADR 0070](docs/adr/0070-checked-voxel-spacing.md)) and `ritk-codecs` 0.9.0 with `ritk-dicom` 0.7.0 ([ADR 0072](docs/adr/0072-dicom-frame-migration.md)) are breaking. Every crate that depends on them, directly or through `ritk-image`, takes a minor bump so a downstream build never mixes the 0.6 and 0.7 spatial types. Update dependents to the versions below together.
 
@@ -53,7 +53,7 @@ One cohort publishes every library crate that has unreleased changes. `ritk-spat
 - [patch] `ritk-model` 0.5.1: S6 blocks add the D skip path and gate with SiLU ([#1241](https://github.com/ryancinsight/ritk/issues/1241)), MONAI multipart bodies keep trailing CR/LF bytes ([#1244](https://github.com/ryancinsight/ritk/issues/1244)), and `OnnxGraph::validate` skips omitted optional outputs ([#1243](https://github.com/ryancinsight/ritk/issues/1243)). No public item changes, but S6 layers now compute `y + D·x` with a SiLU gate, so the same weights give different outputs than 0.5.0.
 - [patch] `ritk-block-matching` 0.2.1: FFT correlation through Apollo's planned 3-D transform ([#1499](https://github.com/ryancinsight/ritk/pull/1499)).
 
-## ritk-spatial 0.7.0 (unreleased)
+## ritk-spatial 0.7.0 — 2026-12-13
 
 ### Breaking
 
@@ -67,19 +67,19 @@ One cohort publishes every library crate that has unreleased changes. `ritk-spat
 
 - [minor] Add `symmetric_eigen::symmetric_eigen_3x3`, a closed-form symmetric 3×3 eigensolver, generic over the float type, that stays orthonormal on repeated eigenvalues; coherence-enhancing diffusion in ritk-filter now uses it ([#1465](https://github.com/ryancinsight/ritk/issues/1465)).
 
-## ritk-filter 0.7.0 (unreleased)
+## ritk-filter 0.7.0 — 2026-12-13
 
 ### Changed
 
 - [minor] Coherence-enhancing diffusion builds its tensor from an orthonormal eigenbasis on repeated eigenvalues, and every direction's diffusivity now uses λ₃ − λₖ (α₂ used λ₂ − λ₁, which depended on the basis chosen inside a repeated eigenvalue). 3-D outputs change for every image: tubes no longer diffuse across the vessel, and sheets diffuse equally in both in-plane directions ([#1465](https://github.com/ryancinsight/ritk/issues/1465)).
 
-## ritk-annotation 0.6.0 (unreleased)
+## ritk-annotation 0.6.0 — 2026-12-13
 
 ### Added
 
 - [minor] `default_label_color` and `default_label_name` give one name and color to a label ID without a table entry, `LabelEntry::placeholder` builds that entry, and `LabelTable::fill_missing` appends placeholders for absent foreground IDs in expected linear time. DICOM-SEG reading and writing in ritk-io and the AsterSlice label editor use them, so colors are unchanged ([#1480](https://github.com/ryancinsight/ritk/issues/1480)).
 
-## ritk-vtk 0.6.0 (unreleased)
+## ritk-vtk 0.6.0 — 2026-12-13
 
 ### Breaking
 
@@ -154,7 +154,7 @@ One cohort publishes every library crate that has unreleased changes. `ritk-spat
 - [patch] Place RT Dose overlays, DICOM RT Structure Set exports and SEG exports in patient space for axial volumes. Query PACS studies by Modalities in Study.
 - [patch] Keep premultiplied volume-rendering colours, scale 16-bit RGB to 8-bit display, apply SUV window presets in stored units, use pixel spacing for live angle previews, and make vertical histogram drags reversible.
 
-## ritk-segmentation 0.7.0 (unreleased)
+## ritk-segmentation 0.7.0 — 2026-12-13
 
 ### Breaking
 
@@ -187,7 +187,7 @@ The cohort release publishes these with the 0.7.0 bump; see [compatibility notes
   unreachable path or a diagnostic infinity. The typed whole-graph report
   retains SI lengths which can be represented in metres but not millimetres.
 
-## ritk-dicom 0.7.0 (unreleased)
+## ritk-dicom 0.7.0 — 2026-12-13
 
 ### Added
 
@@ -200,7 +200,7 @@ The cohort release publishes these with the 0.7.0 bump; see [compatibility notes
 - [major] When constructing `DecodeFrameRequest`, set `stored_padding` from the declared stored integer range. Use `None` when absent. When constructing `DecodedFrame`, return the corresponding `padding` mask. Callers destructuring a frame must retain the mask alongside `pixels` for measurements and display.
 - [major] Extend exhaustive `TransferSyntaxKind` matches for `EncapsulatedUncompressed`, `DeflatedImageFrame`, `HtJ2kLossless`, `HtJ2kLosslessRpcl` and `HtJ2k`. Route by declared syntax and decoder support. Reject unsupported inputs explicitly.
 
-## ritk-codecs 0.9.0 (unreleased)
+## ritk-codecs 0.9.0 — 2026-12-13
 
 ### Breaking
 
@@ -230,7 +230,7 @@ The cohort release publishes these with the 0.7.0 bump; see [compatibility notes
   `[input_ordinal, reason]`. The first element changes from a source path to
   a one-based integer among counted inputs. Skipped sidecars consume no positions.
 
-## RITK I/O 0.10.0 (unreleased)
+## RITK I/O 0.10.0 — 2026-12-13
 
 ### Breaking
 
