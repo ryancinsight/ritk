@@ -148,23 +148,14 @@ pub fn masked_statistics_from_slices(
 /// Copies validated finite `values` and partially reorders the copy in place.
 ///
 /// # Algorithm
-/// The three percentiles are the order statistics at floor-division ranks
-/// `n/4`, `n/2`, `3n/4`. Computing them with a full sort is `O(n log n)` and
-/// dominates the cost; instead each rank is isolated with `select_nth_unstable`
-/// (quickselect, `O(n)` average). The selections run on progressively smaller
-/// suffixes — after rank `k` is placed, every element before `k` is `≤` it, so
-/// the next (larger) rank is sought only in `values[k+1..]` — giving `≈2.25n`
-/// comparisons total versus `n log n` for the sort. Min, max, and the f64 sum
-/// are gathered in a single fused pass before any reordering.
+/// Tyche selects zero-based floor ranks n/4, n/2 and 3n/4 in the
+/// existing buffer. In particular the middle statistic is the upper
+/// middle observation for an even sample. The noise estimator separately
+/// uses Tyche's midpoint median and normalization uses type 7.
 ///
 /// # Precision
-/// Mean and variance accumulate in f64 to avoid catastrophic f32 cancellation
-/// for large arrays (n > ~10^7).  Sequential f32 summation of n ≈ 10^8 values
-/// with mean ≈ −789 produces a running sum of ~−85 billion; at that scale the
-/// f32 ULP (≈8192) exceeds individual element magnitudes, so additions are
-/// rounded to zero and the sum saturates.  Two-pass f64 accumulation is the
-/// algorithm's numerical contract requirement, not a convenience cast.
-///
+/// Moirai merges Tyche's checked f64 moments from each partition before
+/// selection reorders the sample. The final denominator is n minus ddof.
 /// # Errors
 ///
 /// Returns a typed error for empty or non-finite input, or when `ddof` is
@@ -217,55 +208,33 @@ fn compute_from_validated_owned(mut buffer: Vec<f32>, ddof: usize) -> ImageStati
     debug_assert!(n > 0, "validated statistics input is non-empty");
     debug_assert!(ddof < n, "validated ddof is less than sample count");
 
-    // Fused pass: min, max, and the f64 sum in parallel.
-    let (min, max, sum_wide) = moirai::fold_reduce_with::<moirai::Adaptive, _, _, _, _>(
+    use tyche_core::statistics::{floor_quantiles_in_place, CheckedMoments, EmpiricalProbability};
+    // Finite f32 observations and their centered products fit in f64 for
+    // every addressable slice. Merge Tyche states on Moirai partitions.
+    let (min, max, moments) = moirai::fold_reduce_with::<moirai::Adaptive, _, _, _, _>(
         n,
-        || (values[0], values[0], 0.0_f64),
-        |(min_acc, max_acc, sum_acc), i| {
+        || (values[0], values[0], CheckedMoments::<f64>::new()),
+        |(lo, hi, mut state), i| {
             let v = values[i];
-            let new_min = if v < min_acc { v } else { min_acc };
-            let new_max = if v > max_acc { v } else { max_acc };
-            (new_min, new_max, sum_acc + v as f64)
+            state.update(f64::from(v)).expect("validated f32 sample");
+            (lo.min(v), hi.max(v), state)
         },
-        |(amin, amax, asum), (bmin, bmax, bsum)| {
-            let rmin = if bmin < amin { bmin } else { amin };
-            let rmax = if bmax > amax { bmax } else { amax };
-            (rmin, rmax, asum + bsum)
+        |(lo, hi, mut state), (other_lo, other_hi, other)| {
+            state.merge(other).expect("representable f32 moments");
+            (lo.min(other_lo), hi.max(other_hi), state)
         },
     );
-
-    let mean_wide: f64 = sum_wide / n as f64;
-    let mean: f32 = mean_wide as f32;
-
-    // Two-pass f64 variance in parallel.
-    let sum_sq_dev: f64 = moirai::fold_reduce_with::<moirai::Adaptive, _, _, _, _>(
-        n,
-        || 0.0_f64,
-        |acc, i| {
-            let d = values[i] as f64 - mean_wide;
-            acc + d * d
-        },
-        |a, b| a + b,
-    );
-    let denom = n - ddof;
-    let std = (sum_sq_dev / denom as f64).sqrt() as f32;
-
-    // Floor-division percentile ranks (module contract). Quickselect each rank
-    // on the suffix left of the previous one — O(n) average, exact order
-    // statistic, no full sort.
-    let ranks = [n / 4, n / 2, (n / 4) * 3 + ((n % 4) * 3) / 4];
-    let mut percentiles = [0.0_f32; 3];
-    let mut lo = 0usize;
-    for (slot, &rank) in percentiles.iter_mut().zip(ranks.iter()) {
-        if rank >= lo {
-            // Elements in `values[..lo]` are already ≤ everything in
-            // `values[lo..]`, so the (rank − lo)-th smallest of the suffix is
-            // the rank-th smallest overall.
-            values[lo..].select_nth_unstable_by(rank - lo, f32::total_cmp);
-            lo = rank + 1;
-        }
-        *slot = values[rank];
-    }
+    let mean = moments.mean().expect("nonempty sample") as f32;
+    let std = (moments.centered_sum() / (n - ddof) as f64).sqrt() as f32;
+    let quarters = [1, 2, 3].map(|k| {
+        EmpiricalProbability::new(
+            k,
+            core::num::NonZeroU64::new(4).expect("positive denominator"),
+        )
+        .expect("valid quartile")
+    });
+    let percentiles =
+        floor_quantiles_in_place(values, quarters).expect("validated finite observations");
 
     ImageStatistics {
         min,

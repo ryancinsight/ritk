@@ -33,20 +33,13 @@ const PANEL_HEIGHT: u32 = 300;
 const PANEL_GAP: u32 = 12;
 
 fn percentile(values: &[f32], hundredths: usize) -> Result<f32> {
-    let mut finite = values
-        .iter()
-        .copied()
-        .filter(|value| value.is_finite())
-        .collect::<Vec<_>>();
-    if finite.is_empty() {
-        bail!("cannot compute a percentile from an empty finite sample");
-    }
-    finite.sort_by(f32::total_cmp);
-    let index = finite.len().saturating_mul(hundredths) / 100;
-    finite
-        .get(index.min(finite.len() - 1))
-        .copied()
-        .context("percentile index is outside the sorted sample")
+    use tyche_core::statistics::{floor_quantiles_in_place, EmpiricalProbability};
+    let mut finite: Vec<_> = values.iter().copied().filter(|v| v.is_finite()).collect();
+    let p = EmpiricalProbability::new(
+        u64::try_from(hundredths)?,
+        core::num::NonZeroU64::new(100).context("positive denominator")?,
+    )?;
+    Ok(floor_quantiles_in_place(&mut finite, [p])?[0])
 }
 
 fn extract_crop(values: &[f32], source_shape: [usize; 3]) -> Result<Vec<f32>> {
