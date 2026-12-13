@@ -129,6 +129,7 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 - [x] [minor] [Create labels](../gap_audit.md#adding-labels-minor) in fresh and imported maps. Verify selection, paint, undo and redo through the File menu and keyboard.
 - [x] [minor] Check [brush size](../gap_audit.md#brush-size-minor) for paint, erase and history on anisotropic acquisitions. Reject physical units on unqualified grids.
 - [x] [minor] Reject absent, mixed, duplicated or conflicting [SEG references](../gap_audit.md#seg-frame-identity-minor) without mutating label history.
+- [x] [patch] Check the [installer version and binary identity](../gap_audit.md#windows-installer-identity-patch) against the viewer manifest.
 - [ ] [patch] Check the Windows NIfTI and SEG pickers with cancellation, a matching mask and a displaced mask on the installed viewer.
 - [ ] [minor] For the next release after [#1505](https://github.com/ryancinsight/ritk/pull/1505), require ritk-dicom ≥0.7.1 for ritk-io 0.11.0 and repeat the duplicate-frame rejection test from a clean registry consumer.
 - [x] [patch] Verify AsterSlice 0.4.0 [segmentation pixels](../gap_audit.md#segmentation-slice-overlays-patch) under 16 transforms on all axes. Check the framebuffer after brush input and reject a mismatched grid.

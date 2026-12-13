@@ -113,6 +113,7 @@ One cohort publishes every library crate that has unreleased changes. `ritk-spat
 
 ### Fixed
 
+- [patch] Match the Windows installer manifest to the AsterSlice 0.4.0 executable. Check the entry, package and version before distributing an installer.
 - [patch] Generate the Safari test project with verified XcodeGen 2.49.0 on Intel and Apple Silicon. Keep the 15-minute study gate and the full display comparison.
 - [patch] Reconstruct native integer MRI slices directly into the volume in ritk-io 0.10.0. The 94-slice browser replay preserves three-plane samples and stabilizes after the second load (#1414).
 - [patch] Exercise segmentation import and rejected-grid undo history after the first brush stroke in both lazy and preallocated editor sessions.

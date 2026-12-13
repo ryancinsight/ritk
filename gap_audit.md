@@ -1,5 +1,9 @@
 # RITK Gap Audit
 
+## Windows installer identity [patch]
+
+On `f1f837b1`, the package declares 0.3.0 while the executable reports 0.4.0. [The installer test](scripts/tests/test_aster_package.py) fails before packaging. Use the same 0.4.0 manifest as [#1157](https://github.com/ryancinsight/ritk/pull/1157). Keep signing and launch policy separate. [#1480](https://github.com/ryancinsight/ritk/issues/1480) still needs the interactive picker check after installation.
+
 ## Labels menu [minor]
 
 At `ff5dc3482`, [three native menu regressions](crates/ritk-snap/src/presentation/native_session/tests/label_controls/list.rs) fail without direct label controls. For [#1480](https://github.com/ryancinsight/ritk/issues/1480) the menu pages through foreground entries in table order. It shows the palette RGB separately from overlay opacity. A row selects by ID and a separate button toggles visibility with undo.
