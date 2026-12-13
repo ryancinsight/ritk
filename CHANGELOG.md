@@ -12,8 +12,8 @@
 
 One cohort publishes every library crate that has unreleased changes. `ritk-spatial` 0.7.0 ([ADR 0070](docs/adr/0070-checked-voxel-spacing.md)) and `ritk-codecs` 0.9.0 with `ritk-dicom` 0.7.0 ([ADR 0072](docs/adr/0072-dicom-frame-migration.md)) are breaking. Every crate that depends on them, directly or through `ritk-image`, takes a minor bump so a downstream build never mixes the 0.6 and 0.7 spatial types. Update dependents to the versions below together.
 
-- [minor] Dependency bump only, plus the unreleased fixes listed in the sections below: `ritk-analyze` 0.6.0, `ritk-annotation` 0.6.0, `ritk-core` 0.13.0, `ritk-diffusion-scheme` 0.6.0, `ritk-filter` 0.7.0, `ritk-image` 0.7.0, `ritk-image-io` 0.3.0, `ritk-interpolation` 0.8.0, `ritk-jpeg` 0.6.0, `ritk-metaimage` 0.5.0, `ritk-mgh` 0.8.0, `ritk-mif` 0.5.0, `ritk-minc` 0.6.0, `ritk-nifti` 0.6.0, `ritk-nrrd` 0.5.0, `ritk-parcellation` 0.4.0, `ritk-png` 0.5.0, `ritk-registration` 0.58.0, `ritk-segmentation` 0.7.0, `ritk-statistics` 0.8.0, `ritk-tensor-ops` 0.5.0, `ritk-tiff` 0.5.0, `ritk-transform` 0.5.0.
-- [major] Breaking releases with their own sections below: `ritk-spatial` 0.7.0, `ritk-codecs` 0.9.0, `ritk-dicom` 0.7.0, `ritk-io` 0.10.0, `ritk-vtk` 0.6.0.
+- [minor] Dependency bump only, plus the unreleased fixes listed in the sections below: `ritk-analyze` 0.6.0, `ritk-annotation` 0.6.0, `ritk-core` 0.13.0, `ritk-diffusion-scheme` 0.6.0, `ritk-filter` 0.7.0, `ritk-image` 0.7.0, `ritk-image-io` 0.3.0, `ritk-interpolation` 0.8.0, `ritk-jpeg` 0.6.0, `ritk-metaimage` 0.5.0, `ritk-mgh` 0.8.0, `ritk-mif` 0.5.0, `ritk-minc` 0.6.0, `ritk-nifti` 0.6.0, `ritk-nrrd` 0.5.0, `ritk-parcellation` 0.4.0, `ritk-png` 0.5.0, `ritk-registration` 0.58.0, `ritk-statistics` 0.8.0, `ritk-tensor-ops` 0.5.0, `ritk-tiff` 0.5.0, `ritk-transform` 0.5.0.
+- [major] Breaking releases with their own sections below: `ritk-spatial` 0.7.0, `ritk-codecs` 0.9.0, `ritk-dicom` 0.7.0, `ritk-io` 0.10.0, `ritk-segmentation` 0.7.0, `ritk-vtk` 0.6.0.
 - [patch] `ritk-model` 0.5.1: S6 blocks add the D skip path and gate with SiLU ([#1241](https://github.com/ryancinsight/ritk/issues/1241)), MONAI multipart bodies keep trailing CR/LF bytes ([#1244](https://github.com/ryancinsight/ritk/issues/1244)), and `OnnxGraph::validate` skips omitted optional outputs ([#1243](https://github.com/ryancinsight/ritk/issues/1243)). No public item changes, but S6 layers now compute `y + D·x` with a SiLU gate, so the same weights give different outputs than 0.5.0.
 - [patch] `ritk-block-matching` 0.2.1: FFT correlation through Apollo's planned 3-D transform ([#1499](https://github.com/ryancinsight/ritk/pull/1499)).
 
@@ -112,19 +112,19 @@ One cohort publishes every library crate that has unreleased changes. `ritk-spat
 
 ## ritk-segmentation 0.7.0 (unreleased)
 
+### Breaking
+
+The cohort release publishes these with the 0.7.0 bump; see [compatibility notes](gap_audit.md#segmentation-compatibility-major).
+
+- [major] [#1474](https://github.com/ryancinsight/ritk/issues/1474) Starting at the bracket midpoint can change masks on images with a nonzero rounded minimum. The candidate uses unsigned spans to cover the full signed threshold range. Compare previously saved masks before migrating.
+- [major] [#1475](https://github.com/ryancinsight/ritk/issues/1475) Keep assigns colliding objects once per input. With three or more inputs this can change object IDs and overlap winners. Rebuild label-indexed metadata from the resulting objects before migrating.
+
 ### Fixed
 
 - [patch] [#1176](https://github.com/ryancinsight/ritk/issues/1176) K-means counts cluster members as integers and sums their intensities in `f64`. An `f32` count stopped at 2²⁴, so a cluster larger than that (e.g. the background of a 512×512×128 volume) got a centroid pulled toward its first voxel.
 - [patch] [#1194](https://github.com/ryancinsight/ritk/issues/1194) SLIC evaluates all neighbours of a small fragment, preferring an eligible large neighbour with the closest mean intensity. A single face scan per pass selects targets. Passes continue until the size target holds or the entire image is one component, including cases that need more than ten passes.
 - [patch] [#1478](https://github.com/ryancinsight/ritk/issues/1478) Marker-controlled watershed now assigns both signs of zero the same flood priority. A negative zero in a valley could move the dividing line off the ridge. Positive subnormals retain their distinct priority.
 - [patch] [#1479](https://github.com/ryancinsight/ritk/issues/1479) Document the binary STAPLE probability clamp of 1e-6 and the differences from SimpleITK in Rust and Python. The estimator is unchanged.
-
-## Proposed segmentation changes awaiting compatibility review
-
-### Breaking
-
-- [major] [#1474](https://github.com/ryancinsight/ritk/issues/1474) Starting at the bracket midpoint can change masks on images with a nonzero rounded minimum. The candidate uses unsigned spans to cover the full signed threshold range. Compare previously saved masks before migrating.
-- [major] [#1475](https://github.com/ryancinsight/ritk/issues/1475) Keep assigns colliding objects once per input. With three or more inputs this can change object IDs and overlap winners. Rebuild label-indexed metadata from the resulting objects before migrating.
 
 ## RITK Connectome (workspace-only, unreleased)
 
