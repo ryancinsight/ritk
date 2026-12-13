@@ -83,7 +83,7 @@ fn reject_cine_frame_axis(
 /// named axis must hold one distinct value, so energy windows, detectors,
 /// phases, rotations, gates, angles, time slices and any future axis are
 /// refused instead of becoming depth. Each named vector holds one value per
-/// frame (C.8.4.8.1.2), so a vector of any other length leaves some frames
+/// frame (C.8.4.8), so a vector of any other length leaves some frames
 /// with an unknown axis value and is refused too.
 fn reject_nm_frame_axes(
     path: &Path,
@@ -117,7 +117,11 @@ fn reject_nm_frame_axes(
         let values = element.to_str().with_context(|| {
             format!("DICOM multiframe: NM frame axis {axis} is not a value vector in {path:?}")
         })?;
-        let values: Vec<&str> = values.split('\\').map(str::trim).collect();
+        let values: Vec<&str> = if values.trim().is_empty() {
+            Vec::new()
+        } else {
+            values.split('\\').map(str::trim).collect()
+        };
         if values.len() != frames {
             bail!(
                 "DICOM multiframe: NM {} {axis} holds {} values for {frames} frames in {path:?}; PS3.3 C.8.4.8 requires one value per frame",
@@ -366,7 +370,7 @@ mod tests {
         }
     }
 
-    /// C.8.4.8.1.2: each named vector holds one value per frame, so a short
+    /// C.8.4.8: each named vector holds one value per frame, so a short
     /// or long vector leaves some frames with an unknown axis value.
     #[test]
     fn nm_vector_with_a_value_count_other_than_the_frame_count_is_refused() {
