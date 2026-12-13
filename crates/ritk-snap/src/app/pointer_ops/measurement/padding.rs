@@ -139,3 +139,36 @@ fn classic_ct_histogram_and_roi_admit_the_same_measured_samples() -> Result<()> 
     }
     Ok(())
 }
+
+#[test]
+fn classic_ct_ellipse_roi_excludes_a_padded_corner() -> Result<()> {
+    for signed in [false, true] {
+        for range in [false, true] {
+            let dir = tempfile::tempdir()?;
+            let path = dir.path().join("CT.dcm");
+            write_ct(&path, signed, range, false)?;
+            let mut app = SnapApp::default();
+            app.load_volume(
+                crate::dicom::loader::load_volume_from_path(&path)?,
+                "CT".into(),
+            );
+            app.finalise_roi_ellipse(ImagePoint::new(0.0, 0.0), ImagePoint::new(4.0, 4.0));
+            // The inscribed ellipse covers 12 pixels: rows 0 and 3 keep
+            // columns 1..=2, rows 1 and 2 keep all four. Pixel 1 is padding,
+            // pixel 0 lies outside. Six admitted samples are 0 HU, five 40 HU.
+            let [Annotation::RoiEllipse {
+                mean,
+                min,
+                max,
+                excluded,
+                ..
+            }] = app.annotations.as_slice()
+            else {
+                anyhow::bail!("expected one ellipse, got {:?}", app.annotations);
+            };
+            assert_eq!((*min, *max, *excluded), (0.0, 40.0, 1));
+            assert!((*mean - 200.0 / 11.0).abs() < 1e-4, "mean {mean}");
+        }
+    }
+    Ok(())
+}
