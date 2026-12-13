@@ -147,7 +147,7 @@ pub fn read_rt_struct<P: AsRef<Path>>(path: P) -> Result<RtStructureSet> {
                         .ok()
                         .and_then(|e| e.to_str().ok())
                         .and_then(|s| ContourGeometricType::from_dicom_str(s.trim()))
-                        .unwrap_or(ContourGeometricType::ClosedPlanar);
+                        .context("missing or unsupported Contour Geometric Type (3006,0042)")?;
 
                     let points = match ci.element(DicomTag::new(0x3006, 0x0050)) {
                         Ok(element) => {
@@ -172,7 +172,11 @@ pub fn read_rt_struct<P: AsRef<Path>>(path: P) -> Result<RtStructureSet> {
                 if display_color.is_some() {
                     roi.display_color = display_color;
                 }
-                roi.contours = contours;
+                roi.contours.extend(contours);
+                anyhow::ensure!(
+                    !roi.has_mixed_xor(),
+                    "mixed CLOSEDPLANAR_XOR types in ROI {ref_roi}"
+                );
             }
         }
     }

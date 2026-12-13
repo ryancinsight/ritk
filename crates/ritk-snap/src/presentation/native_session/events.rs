@@ -371,6 +371,11 @@ impl NativeViewerSession {
                         series_index,
                         panel_index: self.active_panel,
                     }),
+                // A menu row belongs to the displayed acquisition, even if
+                // Tab or a panel close precedes its click in this batch.
+                (false, WindowAction::Labels(_)) => (panel_routes.current_panel(active_panel)
+                    == Some(self.active_panel))
+                .then_some(action),
                 (false, action) => panel_routes.route_action(action),
                 (true, action) => Some(action),
             };

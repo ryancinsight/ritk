@@ -52,6 +52,7 @@ pub(super) struct NativeViewerObservation {
     pub(super) event_batches: AtomicUsize,
     pub(super) translated_events: AtomicUsize,
     pub(super) frame_generations: AtomicUsize,
+    /// Browse slot shown in the navigation controls.
     pub(super) last_slice: AtomicUsize,
     pub(super) zoom_bits: AtomicU32,
     pub(super) dpi: AtomicU32,

@@ -13,7 +13,11 @@ pub(super) struct RenderedView {
     pub(super) axis: usize,
     pub(super) plane_name: &'static str,
     pub(super) slice_label: Option<&'static str>,
+    pub(super) jpeg2000_sign_conflict: bool,
+    /// Navigation slot for the visible image counter.
     pub(super) slice_index: usize,
+    /// Canonical source sampled into this frame, also used for annotation ownership.
+    pub(super) physical_plane: usize,
     pub(super) slice_count: usize,
     pub(super) window_level: WindowLevel,
     pub(super) frame: PresentationFrame,
@@ -76,7 +80,9 @@ fn empty_view(frame: PresentationFrame, axis: usize, plane_name: &'static str) -
         axis,
         plane_name,
         slice_label: None,
+        jpeg2000_sign_conflict: false,
         slice_index: 0,
+        physical_plane: 0,
         slice_count: 1,
         window_level: WindowLevel::new(
             f64::from(DEFAULT_WINDOW_CENTER),
@@ -99,7 +105,7 @@ pub(super) fn render_view_into(
         .as_ref()
         .ok_or_else(|| anyhow!("native viewer has no loaded RITK volume"))?;
     let (index, _) = app.axis_slice_info(axis);
-    let sampled = crate::volume::physical_plane(&app.image_browse, axis, index);
+    let sampled = app.displayed_plane(axis);
     let window_level = window_level_for_app(app);
     view.frame
         .render_slice_into(
@@ -112,6 +118,8 @@ pub(super) fn render_view_into(
             scratch,
         )
         .context("render RITK slice into a bounded presentation frame")?;
+    view.frame
+        .overlay_labels(app.label_editor.as_ref(), volume.shape, axis, sampled)?;
     let transform = if volume
         .metadata
         .as_ref()
@@ -153,8 +161,10 @@ pub(super) fn render_view_into(
     }
     view.axis = axis;
     view.plane_name = crate::ui::anatomical_label_for_axis(Some(volume), axis);
+    view.jpeg2000_sign_conflict = app.jpeg2000_sign_conflict;
     view.slice_label = volume.reconstructed_slice_label(axis, sampled);
     view.slice_index = index;
+    view.physical_plane = sampled;
     view.slice_count = app.axis_slice_info(axis).1;
     view.window_level = window_level;
     view.source_size = source_size;

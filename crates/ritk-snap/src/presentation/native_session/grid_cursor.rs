@@ -85,7 +85,7 @@ impl NativeViewerSession {
             return Ok(true);
         };
         let source = self.app_for_panel_mut(panel)?;
-        let index = source.axis_slice_info(source.axis).0;
+        let index = source.displayed_plane(source.axis);
         let pixel = [f64::from(pixel.x()), f64::from(pixel.y())];
         let Some(point) = source.patient_stacks[source.axis]
             .as_ref()
@@ -108,7 +108,7 @@ impl NativeViewerSession {
                 .zip(target.patient_stacks[target.axis].as_ref())
                 .and_then(|(s, t)| s.project_cursor(point, t))
             {
-                target.set_slice_for_axis(target.axis, mark.index);
+                target.set_displayed_plane(target.axis, mark.index);
                 marks[i] = Some(mark);
             }
         });

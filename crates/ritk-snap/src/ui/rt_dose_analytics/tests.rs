@@ -1,4 +1,5 @@
 use super::*;
+use aequitas::systems::si::units::Millimeter;
 use ritk_io::{
     ContourGeometricType, RtContour, RtDoseGrid, RtDoseSummationType, RtDoseType, RtRoiInfo,
     RtRoiInterpretedType, RtStructureSet,
@@ -45,13 +46,6 @@ fn uniform_dose_3x3() -> RtDoseGrid {
 }
 
 #[test]
-fn point_in_polygon_square() {
-    let poly = vec![[0.0, 0.0], [0.0, 3.0], [3.0, 3.0], [3.0, 0.0]];
-    assert!(point_in_polygon(1.5, 1.5, &poly));
-    assert!(!point_in_polygon(4.0, 4.0, &poly));
-}
-
-#[test]
 fn compute_roi_dvh_uniform_dose_is_step_like() {
     let analytics = compute_roi_dose_analytics(
         &square_roi(),
@@ -59,9 +53,9 @@ fn compute_roi_dvh_uniform_dose_is_step_like() {
         1,
         VolumeGeometry {
             shape: [1, 3, 3],
-            origin: [0.0, 0.0, 0.0],
+            origin: [Length::from_unit::<Millimeter>(0.); 3],
             direction: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
-            spacing: [1.0, 1.0, 1.0],
+            spacing: [Length::from_unit::<Millimeter>(1.); 3],
         },
         10,
         &ritk_io::StoredPaddingMask::new(0),
@@ -69,15 +63,21 @@ fn compute_roi_dvh_uniform_dose_is_step_like() {
     .expect("analytics");
 
     assert!(analytics.voxel_count > 0);
-    assert!((analytics.mean_dose_gy - 2.0).abs() < 1e-6);
-    assert!((analytics.max_dose_gy - 2.0).abs() < 1e-6);
-    assert!((analytics.min_dose_gy - 2.0).abs() < 1e-6);
+    assert!((analytics.mean_dose.into_base() - 2.0).abs() < 1e-6);
+    assert!((analytics.max_dose.into_base() - 2.0).abs() < 1e-6);
+    assert!((analytics.min_dose.into_base() - 2.0).abs() < 1e-6);
     assert_eq!(
-        analytics.curve.first().map(|p| p.volume_fraction_ge),
+        analytics
+            .curve
+            .first()
+            .map(|p| p.volume_fraction_ge.into_base()),
         Some(1.0)
     );
     assert_eq!(
-        analytics.curve.last().map(|p| p.volume_fraction_ge),
+        analytics
+            .curve
+            .last()
+            .map(|p| p.volume_fraction_ge.into_base()),
         Some(1.0)
     );
 }
@@ -90,9 +90,9 @@ fn compute_roi_dvh_missing_roi_returns_none() {
         99,
         VolumeGeometry {
             shape: [1, 3, 3],
-            origin: [0.0, 0.0, 0.0],
+            origin: [Length::from_unit::<Millimeter>(0.); 3],
             direction: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
-            spacing: [1.0, 1.0, 1.0],
+            spacing: [Length::from_unit::<Millimeter>(1.); 3],
         },
         10,
         &ritk_io::StoredPaddingMask::new(0),
@@ -101,46 +101,13 @@ fn compute_roi_dvh_missing_roi_returns_none() {
 }
 
 #[test]
-fn select_nth_smallest_returns_expected_rank_value() {
-    let mut data = vec![9.0_f32, 1.0, 5.0, 7.0, 3.0];
-    let value = select_nth_smallest(&mut data, 1).expect("rank value");
-    assert_eq!(value, 3.0);
-}
-
-#[test]
-fn build_dvh_curve_histogram_monotonic_volume_fraction() {
-    let samples = vec![1.0_f32, 2.0, 2.0, 4.0];
-    let curve = build_dvh_curve_histogram(&samples, 4.0, 4);
-    assert_eq!(curve.len(), 5);
-    for pair in curve.windows(2) {
-        assert!(pair[0].volume_fraction_ge >= pair[1].volume_fraction_ge);
-    }
-    assert_eq!(curve[0].volume_fraction_ge, 1.0);
-}
-
-/// Regression for #1324: the ROI mean dose must not drift once the running
-/// sum exceeds 2^24. 3M samples alternating 70.0 / 70.5 Gy sum to ~2.1e8,
-/// where a sequential f32 fold rounds each add to a 16 Gy ulp; the exact
-/// mean is 70.25 Gy.
-#[test]
-fn summarize_dose_samples_mean_is_exact_for_large_roi() {
-    let mut samples: Vec<f32> = (0..3_000_000)
-        .map(|i| if i % 2 == 0 { 70.0 } else { 70.5 })
+fn large_mixed_roi_preserves_mean() {
+    let samples = (0..3_000_000)
+        .map(|i| AbsorbedDose::from_base(if i % 2 == 0 { 70. } else { 70.5 }))
         .collect();
-    let summary = summarize_dose_samples(&mut samples).expect("non-empty ROI");
-    assert_eq!(summary.mean_dose, 70.25);
-    assert_eq!(summary.min_dose, 70.0);
-    assert_eq!(summary.max_dose, 70.5);
-    assert_eq!(summary.d95, 70.0);
-}
-
-/// D95 rank uses integer arithmetic: floor((n - 1) / 20).
-#[test]
-fn summarize_dose_samples_d95_rank() {
-    let mut samples: Vec<f32> = (0..41).rev().map(|v| v as f32).collect();
-    let summary = summarize_dose_samples(&mut samples).expect("non-empty ROI");
-    assert_eq!(summary.d95, 2.0);
-    assert_eq!(summary.mean_dose, 20.0);
+    let dvh = Dvh::from_samples(samples).expect("finite sample");
+    assert!((dvh.mean().into_base() - 70.25_f64).abs() < 1e-10);
+    assert_eq!(dvh.d95().into_base(), 70.);
 }
 
 /// The DVH rasteriser tests voxel centres in the continuous-index frame of
@@ -170,16 +137,83 @@ fn compute_roi_dvh_mask_follows_contour_voxel_centres() {
         1,
         VolumeGeometry {
             shape: [1, 6, 6],
-            origin: [0.0, 0.0, 0.0],
+            origin: [Length::from_unit::<Millimeter>(0.); 3],
             direction: [0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0],
-            spacing: [1.0, 1.0, 1.0],
+            spacing: [Length::from_unit::<Millimeter>(1.); 3],
         },
         10,
         &ritk_io::StoredPaddingMask::new(0),
     )
     .expect("analytics");
     assert_eq!(analytics.voxel_count, 9);
-    assert_eq!(analytics.mean_dose_gy, 6.0);
-    assert_eq!(analytics.min_dose_gy, 4.0);
-    assert_eq!(analytics.max_dose_gy, 8.0);
+    assert_eq!(analytics.mean_dose.into_base(), 6.0);
+    assert_eq!(analytics.min_dose.into_base(), 4.0);
+    assert_eq!(analytics.max_dose.into_base(), 8.0);
+}
+
+fn square(lo: f64, hi: f64) -> Vec<[f64; 2]> {
+    vec![[lo, lo], [lo, hi], [hi, hi], [hi, lo]]
+}
+
+#[test]
+fn ring_mask_and_independent_dose_oracle() {
+    let outer = square(-0.5, 3.5);
+    let inner = square(0.5, 2.5);
+    let expected = [
+        true, true, true, true, true, false, false, true, true, false, false, true, true, true,
+        true, true,
+    ];
+    for kind in [
+        ContourGeometricType::ClosedPlanar,
+        ContourGeometricType::ClosedPlanarXor,
+    ] {
+        let mut structures = square_roi();
+        structures.rois[0].contours = [&inner, &outer]
+            .map(|points| RtContour {
+                geometric_type: kind,
+                points: points.iter().map(|&[r, c]| [c, r, 0.]).collect(),
+            })
+            .to_vec();
+        let mut dose = uniform_dose_3x3();
+        dose.rows = 4;
+        dose.cols = 4;
+        dose.dose_gy = expected
+            .map(|in_ring| if in_ring { 60. } else { 10. })
+            .to_vec();
+        let grid = VolumeGeometry {
+            shape: [1, 4, 4],
+            origin: [Length::from_unit::<Millimeter>(0.); 3],
+            direction: [0., 0., 1., 0., 1., 0., 1., 0., 0.],
+            spacing: [Length::from_unit::<Millimeter>(1.); 3],
+        };
+        let (_, mask) = structures.rois[0]
+            .rasterized_planes(grid.shape, grid.origin, grid.direction, grid.spacing)
+            .expect("valid planes")
+            .next()
+            .expect("one slice");
+        assert_eq!(mask, expected);
+        let analyze = |dose: &RtDoseGrid| {
+            compute_roi_dose_analytics(
+                &structures,
+                dose,
+                1,
+                grid,
+                60,
+                &ritk_io::StoredPaddingMask::new(0),
+            )
+        };
+        let result = analyze(&dose).expect("ring");
+        assert_eq!((result.voxel_count, result.missing_voxels), (12, 0));
+        assert_eq!(result.mean_dose.into_base(), 60.);
+        assert_eq!(result.d95.into_base(), 60.);
+        assert_eq!(result.curve[60].volume_fraction_ge.into_base(), 1.);
+        assert!(result
+            .curve
+            .windows(2)
+            .all(|w| w[0].volume_fraction_ge >= w[1].volume_fraction_ge));
+        dose.dose_gy[0] = f64::NAN;
+        assert_eq!(analyze(&dose).expect("partial").missing_voxels, 1);
+        dose.dose_type = RtDoseType::Error;
+        assert!(analyze(&dose).is_none());
+    }
 }

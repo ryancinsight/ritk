@@ -157,8 +157,7 @@ pub enum VoiLutFunction {
 
 impl VoiLutFunction {
     /// Return the compact discriminant used by the GPU presentation uniform.
-    #[cfg(not(target_arch = "wasm32"))]
-    #[cfg(feature = "eframe-shell")]
+    #[cfg(any(windows, test))]
     pub(crate) const fn gpu_code(self) -> u32 {
         match self {
             Self::Linear => 0,
@@ -406,7 +405,7 @@ impl GrayscalePresentation {
 
     /// Resolve the width and function together before uploading either
     /// uniform. The shaders already implement the exact transfer function.
-    #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
+    #[cfg(any(windows, test))]
     pub(crate) fn gpu_mapping(self, window: WindowLevel) -> (f32, u32) {
         let (voi_function, width) = window.display_mapping(self.voi_function);
         let mapped = Self {
@@ -420,8 +419,7 @@ impl GrayscalePresentation {
     }
 
     /// Return the compact presentation bitfield used by the GPU uniform.
-    #[cfg(not(target_arch = "wasm32"))]
-    #[cfg(feature = "eframe-shell")]
+    #[cfg(any(windows, test))]
     pub(crate) const fn gpu_code(self) -> u32 {
         self.voi_function.gpu_code() | if self.invert { 4 } else { 0 }
     }

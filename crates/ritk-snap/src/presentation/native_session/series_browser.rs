@@ -186,6 +186,11 @@ impl SeriesBrowser {
             .choices
             .get_mut(index)
             .ok_or_else(|| anyhow!("selected series is outside the study catalog"))?;
+        if choice.acquisition.series_instance_uid().is_empty() {
+            let volume = crate::dicom::loader::load_volume_from_series_info(&choice.acquisition)?;
+            self.set_active(index);
+            return Ok((volume, "Loaded standalone CT.".into()));
+        }
         let scan = ritk_io::scan_dicom_stack_from_files(&choice.acquisition.file_paths, instance)?;
         anyhow::ensure!(
             scan.metadata.series_instance_uid.as_deref()
@@ -317,6 +322,9 @@ impl SeriesBrowser {
     }
 
     pub(crate) fn index_for_uid(&self, uid: &str) -> Option<usize> {
+        if uid.is_empty() {
+            return None;
+        }
         self.choices
             .iter()
             .position(|choice| choice.acquisition.series_instance_uid() == uid)
@@ -449,6 +457,7 @@ fn selected_acquisition(
             .ok_or_else(|| anyhow!("selected acquisition is absent from study"));
     }
     match uid {
+        Some("") => anyhow::bail!("empty SeriesInstanceUID cannot select an acquisition"),
         Some(uid) => choices
             .iter()
             .position(|choice| choice.acquisition.series_instance_uid() == uid)

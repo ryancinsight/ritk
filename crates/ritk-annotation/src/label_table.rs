@@ -15,6 +15,7 @@
 use super::color::RgbaBytes;
 use super::error::AnnotationError;
 use super::overlay::Visibility;
+use super::palette::{default_label_color, default_label_name};
 use super::types::LabelId;
 use serde::{Deserialize, Serialize};
 
@@ -40,6 +41,11 @@ impl LabelEntry {
             color,
             visible: Visibility::Visible,
         }
+    }
+
+    /// Visible entry with the default name and color for `id`.
+    pub fn placeholder(id: LabelId) -> Self {
+        Self::new(id, default_label_name(id), default_label_color(id))
     }
 }
 
@@ -74,6 +80,23 @@ impl LabelTable {
         }
         self.entries.push(LabelEntry::new(id, name, color));
         Ok(())
+    }
+
+    /// Append a placeholder entry for every foreground ID in `ids` that the
+    /// table lacks, in the order given. Supplied entries and background are
+    /// left alone, and repeated IDs are added once. Returns the number added.
+    ///
+    /// Runs in expected O(n + m) time for n entries and m IDs.
+    pub fn fill_missing(&mut self, ids: impl IntoIterator<Item = LabelId>) -> usize {
+        let mut known: std::collections::HashSet<LabelId> =
+            self.entries.iter().map(|e| e.id).collect();
+        let before = self.entries.len();
+        for id in ids {
+            if id != LabelId::BACKGROUND && known.insert(id) {
+                self.entries.push(LabelEntry::placeholder(id));
+            }
+        }
+        self.entries.len() - before
     }
 
     /// Remove the label with the given ID. Returns true if the label was present.
@@ -127,15 +150,23 @@ impl LabelTable {
     ///
     /// Guarantees: result >= 1, result not in { e.id | e in entries }.
     ///
-    /// Algorithm: linear scan from 1, O(n) per call.
+    /// Among 1..=n+1 at least one ID is absent from n entries. Mark only
+    /// 1..=n and use n+1 when all are occupied. This costs O(n) time and
+    /// space even if the largest imported ID is the maximum identifier.
+    ///
+    /// # Panics
+    /// Panics if every positive label identifier is already present.
     pub fn next_free_id(&self) -> LabelId {
-        let mut candidate = 1u32;
-        loop {
-            if !self.entries.iter().any(|e| e.id == candidate) {
-                return LabelId(candidate);
+        let mut taken = vec![false; self.entries.len()];
+        for entry in &self.entries {
+            if let Ok(id) = usize::try_from(entry.id.0)
+                && let Some(slot) = id.checked_sub(1).and_then(|i| taken.get_mut(i))
+            {
+                *slot = true;
             }
-            candidate += 1;
         }
+        let gap = taken.iter().position(|&used| !used).unwrap_or(taken.len());
+        LabelId(u32::try_from(gap + 1).expect("all positive label identifiers are taken"))
     }
 }
 

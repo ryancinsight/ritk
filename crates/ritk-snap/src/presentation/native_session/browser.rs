@@ -87,12 +87,23 @@ impl NativeViewerSession {
             self.primary_series_index = None;
             return Ok(());
         }
+        if let [file] = batch.files()
+            && ritk_io::format::dicom::StandaloneCt::is_candidate(file.bytes())
+        {
+            let volume = crate::dicom::loader::load_volume_from_bytes(file.name(), file.bytes())?;
+            self.reset_comparison();
+            self.app.load_volume(volume, "Loaded standalone CT.".into());
+            self.web_export = None;
+            self.series_browser = None;
+            self.primary_series_index = None;
+            return Ok(());
+        }
         let files = batch.into_files().into_iter().map(|file| {
             let (name, _, bytes) = file.into_parts();
             (name, bytes)
         });
         self.open_catalog(SeriesBrowser::from_scans(
-            ritk_io::scan_dicom_import_catalog_owned(files)?,
+            ritk_io::scan_dicom_part10_catalog_owned(files)?,
         )?)
     }
 }

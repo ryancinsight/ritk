@@ -26,6 +26,8 @@ mod enhanced_pet;
 #[cfg(windows)]
 mod host_capture;
 mod interaction;
+mod label_controls;
+mod label_planes;
 mod length_edit;
 mod manual_capture;
 mod measurement_overlay;
@@ -34,8 +36,8 @@ mod pencil_overlay;
 mod pointer_capture;
 mod polygon_double_click;
 mod polygon_edge_insert;
-#[cfg(feature = "eframe-shell")]
 mod polygon_edit_session;
+
 mod registration;
 mod repair;
 mod series_browser;

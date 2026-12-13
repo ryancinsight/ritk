@@ -22,6 +22,19 @@ pub(super) fn uid_is_valid(uid: &str) -> bool {
 
 /// Non-image storage objects do not participate in image-series selection.
 pub(super) fn image_series_uid(obj: &DicomFile) -> Result<Option<ArrayString<64>>> {
+    // PS3.10 directory objects carry the class in File Meta Information
+    // only. Some scanners also write subordinate indexes named DIRFILE.
+    if obj
+        .meta()
+        .media_storage_sop_class_uid()
+        .trim_end_matches(['\0', ' '])
+        == super::export_source::MEDIA_STORAGE_DIRECTORY
+        && obj.get(tags::SOP_CLASS_UID).is_none()
+        && obj.get(DicomTag::new(0x0004, 0x1220)).is_some()
+    {
+        tracing::warn!("Skipping embedded DICOM media directory index");
+        return Ok(None);
+    }
     image_series_uid_from(|tag| {
         obj.element(tag)
             .ok()

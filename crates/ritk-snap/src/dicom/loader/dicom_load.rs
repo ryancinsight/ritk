@@ -6,7 +6,10 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 #[cfg(not(target_arch = "wasm32"))]
-use ritk_io::scan_dicom_files_with_budget;
+pub(crate) use preview::load_volume_from_dicom_instance;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use preview::load_volume_from_preview_bytes;
+use ritk_io::format::dicom::StandaloneCt;
 use ritk_io::{
     decode_dicom_series, load_color_multiframe_flat, load_color_multiframe_flat_from_bytes,
     load_dicom_multiframe_flat, load_dicom_multiframe_flat_from_bytes,
@@ -20,7 +23,7 @@ use crate::{AcquiredPlanes, LoadedVolume};
 mod admission;
 use admission::{is_enhanced_pet, multiframe_count_for_series};
 
-const SERIES_PREVIEW_DECODED_BYTE_BUDGET: usize = 64 * 1024 * 1024;
+mod preview;
 
 /// Load a DICOM series from a pre-scanned series descriptor into a [`LoadedVolume`].
 ///
@@ -88,28 +91,8 @@ fn load_scanned_series(series: Cow<'_, ritk_io::ScannedDicomSeries>) -> Result<L
     loaded_volume_from_decoded_series(decoded)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn load_volume_from_dicom_instance(path: &Path) -> Result<LoadedVolume> {
-    let paths = [path.to_path_buf()];
-    load_preview(|budget| scan_dicom_files_with_budget(&paths, budget))
-}
-
-#[cfg(target_arch = "wasm32")]
-pub(crate) fn load_volume_from_preview_bytes(name: &str, bytes: &[u8]) -> Result<LoadedVolume> {
-    load_preview(|budget| ritk_io::scan_dicom_import_bytes_with_budget(&[(name, bytes)], budget))
-}
-
-fn load_preview(
-    scan: impl FnOnce(&ritk_io::DicomReadBudget) -> Result<ritk_io::ScannedDicomSeries>,
-) -> Result<LoadedVolume> {
-    let budget = ritk_io::DicomReadBudget::try_new(
-        ritk_io::DicomReadBudget::DEFAULT.parser(),
-        SERIES_PREVIEW_DECODED_BYTE_BUDGET,
-        SERIES_PREVIEW_DECODED_BYTE_BUDGET,
-    )?;
-    let series = scan(&budget).context("scan DICOM preview instance")?;
-    let decoded = decode_dicom_series(series, &budget).context("decode DICOM preview instance")?;
-    loaded_volume_from_decoded_series(decoded)
+pub(super) fn load_standalone(image: StandaloneCt) -> Result<LoadedVolume> {
+    loaded_volume_from_decoded_series(image.decode()?)
 }
 
 fn loaded_volume_from_decoded_series(decoded: ritk_io::DecodedDicomSeries) -> Result<LoadedVolume> {
@@ -256,16 +239,24 @@ fn load_dicom_multiframe_volume_from_scanned_series(
         .slices
         .first()
         .context("DICOM multi-frame series has no member")?;
-    let info_samples = match slice.part10_bytes.as_deref() {
-        Some(bytes) => read_multiframe_info_from_bytes(&slice.path, bytes)?,
-        None => read_multiframe_info(&slice.path)?,
+    let (info_samples, info_path) = match slice.part10_bytes.as_deref() {
+        Some(bytes) => (
+            read_multiframe_info_from_bytes(&slice.path, bytes)?,
+            slice.path.clone(),
+        ),
+        None => (read_multiframe_info(&slice.path)?, slice.path.clone()),
     };
     if info_samples.samples_per_pixel == 3 {
         let color = match slice.part10_bytes.as_deref() {
             Some(bytes) => load_color_multiframe_flat_from_bytes(&slice.path, bytes),
             None => load_color_multiframe_flat(&slice.path),
         }
-        .context("failed to load DICOM RGB multi-frame object")?;
+        .with_context(|| {
+            format!(
+                "failed to load DICOM RGB multi-frame object {:?}",
+                slice.path
+            )
+        })?;
         let mut metadata = volume_metadata(series);
         metadata.dimensions = [color.shape[1], color.shape[2], color.shape[0]];
         metadata.spacing = color.spacing.to_array().map(
@@ -287,14 +278,18 @@ fn load_dicom_multiframe_volume_from_scanned_series(
         ));
     }
     if info_samples.samples_per_pixel != 1 {
-        anyhow::bail!("DICOM multi-frame viewer requires scalar or RGB SamplesPerPixel");
+        anyhow::bail!(
+            "DICOM multi-frame viewer loading currently accepts scalar SamplesPerPixel=1; {} declares SamplesPerPixel={}",
+            info_path.display(),
+            info_samples.samples_per_pixel
+        );
     }
 
     let flat = match slice.part10_bytes.as_deref() {
         Some(bytes) => load_dicom_multiframe_flat_from_bytes(&slice.path, bytes),
         None => load_dicom_multiframe_flat(&slice.path),
     }
-    .context("failed to load DICOM multi-frame object")?;
+    .with_context(|| format!("failed to load DICOM multi-frame object {:?}", slice.path))?;
 
     let mut metadata = volume_metadata(series);
     // Resampled frames have no one-to-one source frame; acquired frames
@@ -328,6 +323,7 @@ fn load_dicom_multiframe_volume_from_scanned_series(
                 .collect(),
         );
     }
+    metadata.slice_sources = flat.rectified_sources;
     metadata.enhanced_pet_suv = flat.suv_bw;
     metadata.dimensions = [flat.shape[1], flat.shape[2], flat.shape[0]];
     metadata.spacing = flat.spacing.to_array().map(
@@ -342,7 +338,7 @@ fn load_dicom_multiframe_volume_from_scanned_series(
     );
     let direction = flat.direction.to_row_major();
     metadata.direction = flat.direction.to_column_major();
-    loaded_volume_from_scalar_data(
+    let mut volume = loaded_volume_from_scalar_data(
         Arc::new(flat.data),
         flat.shape,
         metadata.spacing_mm(),
@@ -350,7 +346,9 @@ fn load_dicom_multiframe_volume_from_scanned_series(
         direction,
         metadata,
         acquired_planes,
-    )
+    )?;
+    volume.padding = flat.padding;
+    Ok(volume)
 }
 
 /// Build a colour [`LoadedVolume`] from the substrate-free flat RGB core.
@@ -420,11 +418,44 @@ fn loaded_volume_from_color_flat(
 /// Returns scan, decode, or geometry errors from the DICOM provider.
 pub fn load_dicom_volume<P: AsRef<Path>>(path: P) -> Result<LoadedVolume> {
     let path = path.as_ref();
-    info!("loading DICOM volume");
-    let series = ritk_io::scan_dicom_path(path).context("failed to scan DICOM input")?;
-    let mut volume = load_volume_from_scanned_series(series)?;
+    info!(path = %path.display(), "loading DICOM volume");
+    let mut volume = match ritk_io::scan_dicom_path(path) {
+        Ok(series) => load_volume_from_scanned_series(series)?,
+        Err(error) => standalone_selection(path)
+            .ok_or(error)
+            .with_context(|| format!("failed to scan DICOM input '{}'", path.display()))??,
+    };
     volume.source = Some(path.to_path_buf());
     Ok(volume)
+}
+
+/// Only fall back for an explicit file or an unambiguous directory. An
+/// authoritative index must never be bypassed by a direct file read.
+fn standalone_selection(path: &Path) -> Option<Result<LoadedVolume>> {
+    if path.is_dir() {
+        let entries = ritk_io::DicomStudyCatalog::display_entries(path).ok()?;
+        let [entry] = entries.as_slice() else {
+            return None;
+        };
+        return entry
+            .series_instance_uid()
+            .is_empty()
+            .then(|| load_volume_from_series_info(entry));
+    }
+    if !path.is_file() || path.is_symlink() || super::scan::is_index(path) {
+        return None;
+    }
+    let root = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    for entry in std::fs::read_dir(root).ok()? {
+        if super::scan::is_index(&entry.ok()?.path()) {
+            return None;
+        }
+    }
+    let image = StandaloneCt::open(path, ritk_io::DicomReadBudget::DEFAULT).ok()?;
+    Some(load_standalone(image))
 }
 
 /// Load one acquisition from a previously discovered series descriptor.
@@ -438,6 +469,15 @@ pub(crate) fn load_volume_from_series_info(
 ) -> Result<LoadedVolume> {
     if info.file_paths.is_empty() {
         anyhow::bail!("selected DICOM series has no files");
+    }
+    if info.series_instance_uid().is_empty() {
+        let [path] = info.file_paths.as_slice() else {
+            anyhow::bail!("standalone CT requires one file")
+        };
+        let mut volume =
+            load_standalone(StandaloneCt::open(path, ritk_io::DicomReadBudget::DEFAULT)?)?;
+        volume.source = Some(path.clone());
+        return Ok(volume);
     }
     let scanned = ritk_io::scan_dicom_files(&info.file_paths)
         .with_context(|| "failed to re-scan selected DICOM series members")?;

@@ -41,9 +41,9 @@ pub fn scan_folder_for_series<P: AsRef<Path>>(folder: P) -> Result<SeriesTree<'s
                 .map(|child| child.map(|child| child.path()))
                 .collect::<std::io::Result<_>>()?;
             let indexed = children.iter().any(|child| is_index(child));
-            entries.extend(entries_with_metadata(
-                DicomStudyCatalog::scan(entry.path())?.into_series(),
-            )?);
+            entries.extend(entries_with_metadata(DicomStudyCatalog::display_entries(
+                entry.path(),
+            )?)?);
             if indexed {
                 directories.skip_current_dir();
             }
@@ -67,12 +67,19 @@ fn first_instance_metadata(info: &DicomSeriesInfo) -> Result<DicomReadMetadata> 
         .file_paths
         .first()
         .context("discovered DICOM series has no instances")?;
+    if info.series_instance_uid().is_empty() {
+        return Ok(ritk_io::format::dicom::StandaloneCt::open(
+            first,
+            ritk_io::DicomReadBudget::DEFAULT,
+        )?
+        .into_metadata());
+    }
     scan_dicom_files(std::slice::from_ref(first))
-        .context("failed to read DICOM display metadata")
+        .with_context(|| format!("read DICOM display metadata from '{}'", first.display()))
         .map(|series| series.metadata)
 }
 
-fn is_index(path: &Path) -> bool {
+pub(super) fn is_index(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| name.eq_ignore_ascii_case("DICOMDIR"))

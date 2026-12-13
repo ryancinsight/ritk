@@ -1,6 +1,6 @@
 [package]
 name = "ritk-block-matching"
-version = "0.2.0"
+version = "0.2.1"
 description = "Block-matching displacement estimation for speckle tracking"
 keywords.workspace = true
 categories.workspace = true
@@ -22,3 +22,4 @@ license.workspace = true
 anyhow = { workspace = true }
 apollo-fft = { workspace = true }
 eunomia = { workspace = true }
+leto = { workspace = true }

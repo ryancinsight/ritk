@@ -60,7 +60,7 @@ fn native_arrow_preserves_direction_location_and_input_ownership() {
         view,
         &session.viewports[pane],
         &session.app.tool_state,
-        session.app.pointer.drag_measurement_location,
+        session.app.pointer.measurement_press,
     )
     .expect("draw preview");
     let preview = draw_lines(overlay.into_display_list().commands());

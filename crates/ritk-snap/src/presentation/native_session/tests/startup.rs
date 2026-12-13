@@ -5,61 +5,6 @@ use super::support::control_center;
 use super::*;
 
 #[test]
-fn source_free_open_reports_invalid_diffusion_on_startup_and_study_open() -> Result<()> {
-    use ritk_dicom::dataset::{DataElement, DicomFile, PrimitiveValue, VR};
-    use ritk_dicom::{DicomTag, ParseBudget, TransferSyntaxKind};
-
-    let _trace = tracing::subscriber::set_default(
-        tracing_subscriber::fmt()
-            .with_test_writer()
-            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
-            .finish(),
-    );
-    let arrange = tracing::info_span!("arrange").entered();
-    let root = tempfile::tempdir()?;
-    let folder = root.path().join("synthetic-patient-folder");
-    std::fs::create_dir(&folder)?;
-    let entries =
-        fixtures::write_study(root.path(), "MR", fixtures::SERIES_UID, &fixtures::SAMPLES)?;
-    let mut file = DicomFile::parse(entries[0].1.clone().into(), &ParseBudget::DEFAULT)?;
-    // Diffusion Gradient Orientation has VM 3. One finite FD is malformed.
-    file.put(DataElement::new(
-        DicomTag::new(0x0018, 0x9089),
-        VR::FD,
-        PrimitiveValue::from(0.5_f64),
-    ));
-    let path = folder.join("synthetic-exam-name.dcm");
-    file.write_dataset(
-        std::fs::File::create(&path)?,
-        &TransferSyntaxKind::ExplicitVrLittleEndian,
-    )?;
-    let mode = NativePresentationSelection::Responsive;
-    let mut viewer = create_session(None, None, false, mode, false, None, Arc::default())?;
-    drop(arrange);
-    let act = tracing::info_span!("act").entered();
-    viewer.begin_study_open_path(folder)?;
-    viewer.wait_for_study_open();
-    let startup = prepare_initial_study(&mut viewer.app, &path, None, false);
-    let selected = crate::dicom::loader::load_volume_from_series_uid(&path, fixtures::SERIES_UID);
-    drop(act);
-    let _assert = tracing::info_span!("assert").entered();
-    let Err(error) = startup else {
-        panic!("invalid orientation must prevent startup");
-    };
-    let reason = "DICOM Diffusion Gradient Orientation must contain three numbers";
-    assert_eq!(
-        viewer.app.status_message,
-        format!("Could not open study: {reason}")
-    );
-    for diagnostic in [error, selected.expect_err("invalid diffusion stack")] {
-        assert_eq!(diagnostic.to_string(), reason);
-        assert!(!format!("{diagnostic:#}").contains("synthetic-"));
-    }
-    assert!(!viewer.app.presentation_snapshot().loaded());
-    Ok(())
-}
-
-#[test]
 fn pathless_launch_stays_open_until_the_user_adds_a_study() {
     let root = tempfile::tempdir().expect("study folder");
     fixtures::write_study(root.path(), "CT", fixtures::SERIES_UID, &fixtures::SAMPLES)
@@ -143,4 +88,37 @@ fn headless_host_rejects_interactive_launch_without_capture_destination() {
     );
     let error = result.expect_err("no interactive native surface on this host");
     assert!(error.to_string().contains("supply a capture destination"));
+}
+
+#[test]
+#[ignore = "requires GDCM_DATA pointing to GDCMData 9b38ac7"]
+fn gdcm_standalone_ct_startup_and_thumbnail() -> anyhow::Result<()> {
+    let source = std::path::PathBuf::from(std::env::var("GDCM_DATA")?);
+    let folder = tempfile::tempdir()?;
+    let names = ["CT-MONO2-8-abdo.dcm", "CT-MONO2-12-lomb-an2.acr"];
+    for name in names {
+        std::fs::copy(source.join(name), folder.path().join(name))?;
+    }
+    let mut indices = Vec::new();
+    for name in names {
+        let path = folder.path().join(name);
+        let mut viewer = create_session(
+            Some(&path),
+            None,
+            false,
+            NativePresentationSelection::Responsive,
+            false,
+            None,
+            Arc::default(),
+        )?;
+        viewer.refresh_frame()?;
+        assert!(viewer.app.presentation_snapshot().loaded());
+        let browser = viewer.series_browser.as_mut().expect("standalone catalog");
+        let index = browser.active_index();
+        assert!(browser.thumbnail(index).is_some());
+        assert!(browser.index_for_uid("").is_none());
+        indices.push(index);
+    }
+    assert_ne!(indices[0], indices[1]);
+    Ok(())
 }

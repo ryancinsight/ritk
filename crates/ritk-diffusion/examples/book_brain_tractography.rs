@@ -31,7 +31,9 @@
 #![expect(clippy::print_stderr, reason = "ratchet RITK-LINT-1")]
 #![expect(clippy::print_stdout, reason = "ratchet RITK-LINT-1")]
 
+use core::num::{NonZeroU64, NonZeroUsize};
 use std::path::{Path, PathBuf};
+use tyche_core::statistics::EmpiricalProbability;
 
 #[path = "book_brain_tractography/data.rs"]
 mod data;
@@ -152,13 +154,14 @@ fn main() -> Result<()> {
         .iter()
         .map(|streamline| streamline.geometry().arc_length())
         .collect::<Vec<_>>();
-    lengths.sort_by(f64::total_cmp);
-    // A non-empty seed list does not guarantee a streamline: every seed can
-    // terminate on its first step at the anisotropy floor. Indexing the median
-    // would then panic where the neighbouring checks return a contextual error.
-    let median_length_mm = *lengths
-        .get(lengths.len() / 2)
+    // Retain the historical upper median for reported track length, using
+    // Tyche's exact floor-rank definition and a single in-place selection.
+    let count = NonZeroUsize::new(lengths.len())
         .context("tracking produced no streamline, so there is no median length")?;
+    let half = EmpiricalProbability::new(1, NonZeroU64::MIN.saturating_add(1))?;
+    let (_, middle, _) =
+        lengths.select_nth_unstable_by(half.floor_rank_index(count), f64::total_cmp);
+    let median_length_mm = *middle;
 
     let top_edge = connectome
         .edges()
@@ -211,7 +214,7 @@ fn main() -> Result<()> {
         .with_context(|| format!("writing {}", matrix_path.display()))?;
 
     println!(
-        "wrote {} and {}: {} streamlines, {} assigned to regions, {} regions, {} edges, median length {:.1} mm",
+        "wrote {} and {}: {} streamlines, {} assigned to regions, {} regions, {} edges, upper-median length {:.1} mm",
         figure_path.display(),
         matrix_path.display(),
         metrics.streamlines,

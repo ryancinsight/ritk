@@ -1,4 +1,13 @@
 use super::*;
+use aequitas::systems::si::{quantities::Length, units::Millimeter};
+fn grid(shape: [usize; 3], direction: [f64; 9], spacing: [f64; 3]) -> VolumeGeometry {
+    VolumeGeometry {
+        shape,
+        origin: [Length::from_unit::<Millimeter>(0.); 3],
+        direction,
+        spacing: spacing.map(Length::from_unit::<Millimeter>),
+    }
+}
 use ritk_io::{RtDoseGrid, RtDoseSummationType, RtDoseType};
 
 // Helper to build a minimal RtDoseGrid for testing.
@@ -28,6 +37,13 @@ fn make_dose_grid(
     }
 }
 
+fn invert3x3(m: [f64; 9]) -> Option<[f64; 9]> {
+    let inv = gaia_cartesian::invert_direction::<f64, 3>(
+        core::array::from_fn(|i| core::array::from_fn(|j| m[3 * i + j])),
+        1e-12,
+    )?;
+    Some(core::array::from_fn(|i| inv[i / 3][i % 3]))
+}
 #[test]
 fn invert3x3_identity_returns_identity() {
     // Analytical: inv(I) = I.
@@ -136,15 +152,7 @@ fn extract_dose_axial_identity_grid() {
         vec![0.0, 1.0, 2.0, 3.0],
     );
     let vol_dir = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
-    let result = extract_dose_slice_for_volume(
-        &dose,
-        0,
-        0,
-        [n, n, n],
-        [0.0, 0.0, 0.0],
-        vol_dir,
-        [1.0, 1.0, 1.0],
-    );
+    let result = extract_dose_slice_for_volume(&dose, 0, 0, grid([n, n, n], vol_dir, [1.; 3]));
     let map = result.expect("should produce a dose map");
     assert_eq!(map.len(), n * n);
     let valid: Vec<f32> = map.iter().cloned().filter(|v| v.is_finite()).collect();
@@ -177,9 +185,8 @@ fn extract_dose_axial_ct_direction_maps_columns_to_patient_x() {
     );
     let vol_dir = [0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0];
     let spacing = [5.0, 1.0, 2.0]; // [dz, dy, dx]
-    let map =
-        extract_dose_slice_for_volume(&dose, 0, 1, [3, 6, 4], [0.0, 0.0, 0.0], vol_dir, spacing)
-            .expect("dose map");
+    let map = extract_dose_slice_for_volume(&dose, 0, 1, grid([3, 6, 4], vol_dir, spacing))
+        .expect("dose map");
     assert_eq!(map.len(), 6 * 4);
     for r in 0..6 {
         for c in 0..4 {
@@ -209,10 +216,7 @@ fn extract_dose_no_spatial_metadata_returns_none() {
         &dose,
         0,
         0,
-        [4, 4, 4],
-        [0.0, 0.0, 0.0],
-        [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
-        [1.0, 1.0, 1.0],
+        grid([4; 3], [1., 0., 0., 0., 1., 0., 0., 0., 1.], [1.; 3]),
     );
     assert!(result.is_none(), "missing origin must return None");
 }

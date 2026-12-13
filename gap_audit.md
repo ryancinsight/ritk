@@ -1,12 +1,72 @@
 # RITK Gap Audit
 
-## Import source framing [patch]
+## Clean registry consumer [patch]
 
-In [#1443](https://github.com/ryancinsight/ritk/pull/1443) C-STORE synthesized file meta but reported it as original both before and after decoding. The direct Part 10 and C-STORE routes now keep identical pixels and distinct origins through decode.
+On December 13, 2026 the coordinated cohort reached crates.io: `ritk-spatial` 0.7.0, `ritk-codecs` 0.9.0, `ritk-dicom` 0.7.0, `ritk-io` 0.10.0, `ritk-vtk` 0.6.0 and their dependents. A clean consumer that depends only on those five registry versions resolves one version of each of the 27 RITK crates in its graph, so 0.6 and 0.7 spatial types never mix.
 
-In Chrome, the packaged viewer offered a ZIP in all four negative cases. Basic and Strict exports of mixed studies, and Strict exports of mixed or native series now produce zero downloads and no reusable copy. Valid originals and restored preambles retain pixel bytes, remap the SOP instance and anonymize the patient ID. These checks do not qualify other browsers or the installed viewer.
+`cargo check --locked` on Rust 1.97.0 still fails, outside RITK. A fresh resolution takes `eunomia` 0.12.2 (December 9), which narrows `impl NumericElement for Complex<T>` from `T: NumericElement` to `T: RealElement`. `leto-ops` 0.52.0 then stops compiling at `impl<T> Scalar for Complex<T> where T: Scalar + Neg<Output = T>` (E0277). Pinning `eunomia` 0.12.1, as the workspace lock does, makes the same graph check cleanly. The break is a semver violation in an Eunomia patch release, so the fix belongs in Eunomia or Leto, not in a RITK pin. Until then, any new project that adds a RITK crate from the registry fails to build unless it pins `eunomia` 0.12.1.
 
-Startup and Study Open previously included a source path in the error for a malformed acquisition. Framed and bare fixtures now reject a nonfinite b-value. A direction with one component instead of three reports the malformed attribute without identifying the synthetic folder or file. The live viewer remains unloaded. Explicit unknown-series lookup retains its caller-supplied identifier.
+## Windows installer identity [patch]
+
+On `f1f837b1`, the package declares 0.3.0 while the executable reports 0.4.0. [The installer test](scripts/tests/test_aster_package.py) fails before packaging. Use the same 0.4.0 manifest as [#1157](https://github.com/ryancinsight/ritk/pull/1157). Keep signing and launch policy separate. The [0.4.0 package](https://github.com/ryancinsight/ritk/actions/runs/49098911121) on `76c6a134` matches the tree merged in [#1521](https://github.com/ryancinsight/ritk/pull/1521).
+
+## Installed label import [patch]
+
+For [#1480](https://github.com/ryancinsight/ritk/issues/1480), the [Windows Server 2025 run](https://github.com/ryancinsight/ritk/actions/runs/49101273635) installs the unsigned MSI on build 26100 at 96 DPI. It verifies registration and the installed executable SHA-256 `8948cea5167bae99337cddc76e86b8d4e06c39faf8258898921dd9461d71bfff` and removes the product. The [driver and generator](https://github.com/ryancinsight/ritk/tree/aa2bc50adf4e46edb8cb3b256525353bd49542f3/scripts/qualify_picker) use process-scoped window messages, native common dialogs and synthetic data.
+
+- NIfTI displays IDs 2 and 7 with 2 active. Binary SEG displays IDs 1 and 2 with 1 active. Select the second entry by row in each viewer.
+- Cancel before and after import. A one-column (0.5 mm) shift in either format fails the geometry check. A missing or unrelated SEG frame fails the identity check. Every rejection retains the second selection and identical bytes in the middle axial crop.
+- Each 168 × 132 crop checks 22,176 RGB values. The 18 foreground voxels occupy 2,592 pixels. The label blend is (12 × label + 5 × CT) / 17 before rounding. Where the window annotation covers it, at least one 8-bit coverage value must explain both screenshots across all channels. Rounding can admit more than one value. The cancelled frame fails the import comparison.
+
+The [installed editing run](https://github.com/ryancinsight/ritk/actions/runs/49102288458) repeats both imports on the same executable. The [brush driver](https://github.com/ryancinsight/ritk/blob/2ca59aa978b28c15b6e72a5a861c6e9882f112f2/scripts/qualify_picker/check_brush.py) checks hide/show, hidden paint rejection and refusal to replace pending edits. For each stroke compare all three axial crops after paint, undo, redo and the final undo.
+
+With spacing 0.5 × 0.5 × 5 mm, squared distance in half-millimetre units is Δx² + Δy² + 100Δz². Include equality at the selected radius. On this fixture the 2-voxel and 1 mm sections agree only in the middle plane.
+
+| Radius | First | Middle | Last |
+| --- | ---: | ---: | ---: |
+| Single centre | 0 | 1 | 0 |
+| 1 voxel | 1 | 5 | 1 |
+| 2 voxels | 9 | 13 | 9 |
+| 1 mm | 0 | 13 | 0 |
+| 2 mm | 0 | 49 | 0 |
+
+Physical input delivery, signing and other display scales remain separate.
+
+## Labels menu [minor]
+
+At `ff5dc3482`, [three native menu regressions](crates/ritk-snap/src/presentation/native_session/tests/label_controls/list.rs) fail without direct label controls. For [#1480](https://github.com/ryancinsight/ritk/issues/1480) the menu pages through foreground entries in table order. It shows the palette RGB separately from overlay opacity. A row selects by ID and a separate button toggles visibility with undo.
+
+A queued Tab or close followed by Hide initially changed label 7 in another study. [Panel routing](crates/ritk-snap/src/presentation/native_session/tests/series_browser/panel_routing/keyboard_sequence/focus.rs) now rejects a menu action when its original owner is no longer active.
+
+## Brush size [minor]
+
+At `e7a58c67e` the [native brush tests](crates/ritk-snap/src/presentation/native_session/tests/label_controls/brush.rs) paint seven voxels across three planes with a fixed brush. A 1 mm radius on a 5 × 0.5 × 0.5 mm acquisition includes exactly 13 centres on the acquired plane, even after display sorting.
+
+Use the same closed ball for paint and erase. On orthogonal grids use the viewer's qualified measurement spacing, including its median slice pitch for admitted DICOM stacks. Reject missing or invalid pitch on moving axes and shear. A new volume resets the choice.
+
+## Adding labels [minor]
+
+At `5a1a7f506`, the [File menu tests](crates/ritk-snap/src/presentation/native_session/tests/label_controls.rs) find no editor on a fresh study and leave label 7 selected on a sparse import. See [issue 1480](https://github.com/ryancinsight/ritk/issues/1480) for sparse label selection.
+
+Create the active panel's map on demand, allocate the first unused positive ID and use the annotation palette. The tests check the unchanged image before painting, two independent undo and redo steps, and preservation of imported entries and voxels. The [ID tests](crates/ritk-snap/src/label/tests.rs) cover all 256 subsets of IDs 1 through 8 with background and the largest ID present.
+
+## SEG frame identity [minor]
+
+[Issue 1512](https://github.com/ryancinsight/ritk/issues/1512) reproduced with equal grids and either a conflicting UID or a second UID shadowing the first. Both advanced the visual revision from three to four. Require a coherent source stack and a matching top-level SEG frame on the same parsed object used for pixels. Apply the existing grid checks separately. The workstation requires explicit frame evidence even when standalone decoding is possible.
+
+The [admission tests](crates/ritk-snap/src/app/tests/seg_grid.rs) preserve prior edits on failure. Five external masks use generated Part 10 reference images and independently counted labels.
+
+## Workstation label controls [patch]
+
+With [slice rendering alone](https://github.com/ryancinsight/ritk/pull/1511), Ctrl+Z leaves the painted voxel in place and File cannot select label 7. The [workstation tests](crates/ritk-snap/src/presentation/native_session/tests/label_controls.rs) verify the menu, displayed pixels, undo, both redo shortcuts and rejection of replacement with pending redo. A mid-stroke undo previously lost the second voxel. Reject the shortcut without releasing capture. Hidden paint leaves the map unchanged.
+
+The [installed picker](#installed-label-import-patch) feeds the grid-checked NIfTI and SEG readers.
+
+## Segmentation slice overlays [patch]
+
+At `d91abdf16`, a [sparse mask](https://github.com/ryancinsight/ritk/issues/1480) leaves a gray pixel at [89, 89, 89] instead of [135, 136, 132]. Painting also leaves the framebuffer unchanged. Compose visible labels on the same acquired plane as the intensity samples before applying the display transform. Exclude background, hidden labels and depth projections. Route single-canvas events to the rendered axis even when the initial view is coronal.
+
+The [session tests](crates/ritk-snap/src/presentation/native_session/tests/label_planes.rs) compare every pixel across three axes, 16 transforms and both visibility states of label 7. They use a non-self-inverse axial permutation and the independent palette ratio 12/17. They also verify paint and erase and reject a different lattice of equal voxel count. File admission runs through the native test path. Installed import and label management remain open.
 
 ## DICOM candidate count [patch]
 
@@ -194,6 +254,10 @@ The [#1305](https://github.com/ryancinsight/ritk/issues/1305) file replay on `64
 
 At `7a2343c7e`, two series in different frames stayed at independent slice indices after the reader selected anatomical anchors. The shared workstation now preserves the selected positions and propagates signed physical travel in either direction. The paired-study browser test anchors 6 mm to 104 mm, then verifies both series after scrolling each one. On the same baseline an intersecting image sample was gray. The framebuffer test checks the yellow line at the computed patient position, its movement after scrolling, visibility after toggling, the reciprocal line after switching panes and its location after a quarter turn. At `247bc001b`, both native Windows input tests and all eight hosted browser scenarios passed. The native Safari file chooser opened the separate anchor and intersection fixtures. Safari verified bidirectional slice positions and sampled the displayed line after scrolling, toggling, switching source and rotating. [Windows tests](https://github.com/ryancinsight/ritk/actions/runs/45123805890/job/137523992803) · [browser matrix](https://github.com/ryancinsight/ritk/actions/runs/45123808988). The [comparison checklist](docs/manual/comparison-checklist.md) records linked display and cursor qualification.
 
+## Binary STAPLE [patch]
+
+The [binary STAPLE spec](https://github.com/ryancinsight/ritk/issues/1479) gave 1e-10 while the estimator clamps to 1e-6. The installed Python docstring omitted those bounds on the baseline. Three identical, balanced raters drive both estimates to the upper bound. Its distance from one in binary32 units below one is 2²⁴ / 10⁶, which rounds to 17. Check every rater and both output lengths. The four-noisy-rater fixture measures agreement on one sphere only.
+
 ## Watershed level order [patch]
 
 The public marker flood on `8bc871725` placed the boundary at index 6 for
@@ -203,12 +267,59 @@ construction preserves every strictly positive finite level. The 36 valley cases
 and one asymmetric subnormal ridge in `watershed_order` check 74 complete label arrays. SimpleITK 2.5.8 gives
 the same marked boundary and assigns the unmarked ridge to basin 2.
 
-SimpleITK 2.5.8 also reproduces #1474 and #1475. Translating a line with
-three isolated peaks from [0, 10] to [100, 110] selects every voxel. Three
-disjoint single-label inputs return [1, 3, 4]. Both modules promise parity,
-so corrections need a separate compatibility decision.
+## Segmentation compatibility [major]
+
+SimpleITK 2.5.8 reproduces [#1474](https://github.com/ryancinsight/ritk/issues/1474)
+and [#1475](https://github.com/ryancinsight/ritk/issues/1475). Translating
+a line with three isolated peaks from [0, 10] to [100, 110] selects every
+voxel. Three disjoint single-label inputs return [1, 3, 4]. The candidate
+follows [the upstream ITK revision](https://github.com/InsightSoftwareConsortium/ITK/commit/20e3f9ce) for the initial midpoint and per-input
+collision queue. Both changes remain outside the patch target pending
+a decision on migrating callers that rely on the documented behaviour.
+
+In [#1489](https://github.com/ryancinsight/ritk/pull/1489) subtracting endpoints −2^62 and 2^62 panicked. Unsigned
+half-spans preserve the lower and upper integer midpoint conventions.
+The [Python comparator](crates/ritk-python/tests/test_sitk_cmake_corpus_extended.py)
+retains the rounded integer control and exercises the original fractional inputs.
+Compare both signed and shifted inputs exactly by rounding the reference
+half away from zero before translating the integer minimum to zero.
+Keep also assigns 2^24 + 1 after a collision at 2^24. The float image
+rounds both labels to 2^24. A checked failure or different representation
+requires an explicit API decision.
+
+## Label strokes [patch]
+
+At `42ab1a2db` one dab changed the backing allocation of a 256³ map. Undoing label creation selected a missing ID. The shared editor now retains one live volume and reversible edits in the existing undo stack. Each stroke records the previous and new ID at each changed coordinate. Reverse order inverts the assignment sequence. With a fixed brush ID, overlapping dabs skip already painted cells. Retained history scales with changes, has no depth cap, and keeps redo until a real edit. External snapshots can still incur copy-on-write.
+
+The [editor regression](crates/ritk-snap/src/label/tests.rs) checks the same allocation through 1,000 independent dabs, undo and redo. A 256³ buffer occupies 64 MiB. On macOS arm64 the isolated test process peaked at 79,396,864 resident bytes under `/usr/bin/time -l`, below the [128 MiB target](https://github.com/ryancinsight/ritk/issues/1481). The remapped pointer test checks release, focus loss and cancellation. They preserve applied dabs and end the stroke. Installed controls remain on the native segmentation board.
+
+## SLIC convergence [patch]
+
+At `fc5f2c7c0` the first boundary hid the closest neighbour. In the [earlier connectivity patch](https://github.com/ryancinsight/ritk/pull/1489/commits/b7a916f99b730f700e04b9f49bd959b83be83a23) ten passes still left two 1,024-voxel regions below a 1,025-voxel minimum. Each pass now at least doubles the smallest unresolved region. A single region retains its membership and takes consecutive label zero, including when its input label is seven. The [public regressions](crates/ritk-segmentation/tests/slic_connectivity.rs) cover both sides of this boundary and repeat application. One candidate per component replaces sorting directed boundary pairs. A locked nextest run of ritk-segmentation on macOS arm64 passed all 499 tests without skips. The merge choices agree with that earlier patch on 10,000 deterministic fixtures of at most 240 voxels.
+
+## Sorted brush planes [patch]
+
+At `42ab1a2db` the [label brush](https://github.com/ryancinsight/ritk/issues/1462) painted plane 0 when Instance Number order displayed plane 2. For physical instances [2, 3, 1], the permutation [2, 0, 1] maps axial index 0 to 2. Applying it twice would give 1. The shared brush now maps once before indexing the canonical volume. Coronal and sagittal positions remain physical. The three-axis regression verifies the complete buffers after paint, erase, undo and redo. The comparison checks below cover the other reported consumers.
+
+## Sorted comparisons [patch]
+
+At `89d861b22` a reversed source and a cyclic target exposed five failures in [#1462](https://github.com/ryancinsight/ritk/issues/1462). Source x = 14 mm maps to target slot 1, while the original sync selected slot 0. The [native regressions](crates/ritk-snap/src/presentation/native_session/tests/series_browser/panel_routing/sorted.rs) also check signed travel, the brush voxel, two overlay colors and a stationary scrollbar. The registration worker must open a reversed eight-plane preview at physical 3 for fixed slot 4.
+
+Use one mapping boundary on SnapApp (option B). Navigation, counters and snapshots retain browse slots. The image and patient stack stay in canonical order. For each panel, P maps slot to plane in constant time. The existing inverse search maps a physical target to its unique slot in O(depth) time with no extra storage. Orthogonal views use identity. Per-site conversions risk omissions, index newtypes would change more interfaces, and copying patient stacks on sort would break ordered distance search.
+
+## Sorted annotations [patch]
+
+Seven [native regressions](crates/ritk-snap/src/presentation/native_session/tests/series_browser/panel_routing/sorted/annotations.rs) fail on the [comparison fix](https://github.com/ryancinsight/ritk/pull/1509) before annotation ownership changes. In reversed order, slot 0 shows plane 2. At row 0, column 1 the stored sample is 170 and the rescaled value is 2 × 170 − 20 = 320. The point tool returned 0 from plane 0. A polygon could be removed from another file at the same slot.
+
+The rendered frame carries the sampled plane alongside its navigation slot. A completed annotation and its calibration retain physical image identity. Navigation cancels displaced clicks, previews and pending anchors while preserving display adjustments. The session round-trip preserves the physical index without a format change. Older sessions contain no browse permutation, so an ambiguous saved index cannot be remapped automatically. Compare legacy marks against their source images before reuse.
 
 ## Segmentation patient grids [patch]
+
+At `fc5f2c7c0` the [#1480](https://github.com/ryancinsight/ritk/issues/1480) mask with IDs 2 and 7 loads with only label 1 in its table. The editor now retains supplied entries, adds every missing foreground ID and selects the minimum positive ID. A background-only mask with no foreground entries gets an editable label 1.
+
+For N voxels and K distinct IDs, `present_labels` takes expected O(N + K log K) time to collect and sort the IDs. With T supplied entries, `LabelTable::fill_missing` hashes the known IDs once, so completing the table takes expected O(T + K). Selecting the active ID takes O(T + K).
+
+The [file tests](crates/ritk-snap/src/app/tests/seg_grid.rs) verify the sparse compressed mask, selection, painting, undo and the exact unsigned 32-bit ID 16,777,217. Before [#1492](https://github.com/ryancinsight/ritk/pull/1492) removed the compatibility renderer, its [overlay test](https://github.com/ryancinsight/ritk/blob/f7ce463a4db346c5a4969c65d5f2df59e912b6c8/crates/ritk-snap/src/app/tests/rt.rs) verified both rectangle positions, sizes and colors on axial slice 0. Installed native controls and pixel readback remain [open](backlog/RITK-SNAP-NATIVE-SEGMENTATION-001.md).
 
 On `783eb71c0`, [#1236](https://github.com/ryancinsight/ritk/issues/1236) loses undo history for an equal-size reflected NIfTI and a displaced SEG. The NIfTI regression extracts the dialog's unchanged file operation to pass an actual path. Both readers now validate the decoded object before replacing the editor. No interpolation or implicit reorientation is performed.
 
@@ -232,14 +343,6 @@ RGBA digest. Raster and WebGPU produce byte-identical desktop screenshots.
 The transformed embedding check selects voxel (47, 340, 173) and steps to
 (46, 340, 173). All 1,139 macOS viewer and I/O library tests pass. The original
 root failed the single-workstation acceptance test.
-
-## Named DICOM admission
-
-[patch] The pre-copy check in [#1443](https://github.com/ryancinsight/ritk/pull/1443) dropped parser context. Strict and compatible named scans now preserve the SOP instance and 370 bytes at the exact limit. At a 369-byte limit both reject the same input before copying it and report the declared size and ceiling.
-
-[patch] [Run 48940848954](https://github.com/ryancinsight/ritk/actions/runs/48940848954) created no Windows job. A duplicate build and upload step split the import assertion and broke YAML parsing at line 129. The repaired workflow requires five exact Rust test results and retains the original registration, build and artifact steps.
-
-[#1432](https://github.com/ryancinsight/ritk/issues/1432) remains open. The [repair change](https://github.com/ryancinsight/ritk/pull/1440) incorporates the signature and history safeguards from [#1445](https://github.com/ryancinsight/ritk/pull/1445). The ordinary import candidate shares its detector and retains the path-free repair errors. The new per-instance field breaks exhaustive struct construction in 0.9.1. [ADR 0073](docs/adr/0073-dicom-input-framing.md) records the proposed migration. Check the installed wheel and Windows import results on the integrated revision.
 
 ## Shared fixture inventory
 

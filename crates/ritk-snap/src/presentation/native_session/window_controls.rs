@@ -29,7 +29,7 @@ pub(super) enum Menu {
     Tools,
     Window,
     Display,
-
+    Labels(usize),
     Anonymize,
     GridPicker,
 }
@@ -39,6 +39,7 @@ pub(super) enum WindowAction {
     OpenMenu(Menu),
     OpenStudy,
     AddStudy,
+    Labels(super::labels::LabelAction),
     SetImageSort(ritk_io::format::dicom::ImageSortMode),
 
     Anonymize(AnonymizationScope, Deidentification),

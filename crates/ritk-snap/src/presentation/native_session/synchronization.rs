@@ -45,7 +45,7 @@ impl NativeViewerSession {
             .chain(self.compare_panels.iter_mut().map(|p| &mut p.app))
             .enumerate()
         {
-            let index = app.axis_slice_info(app.axis).0;
+            let index = app.displayed_plane(app.axis);
             for stack in app.patient_stacks.iter_mut().flatten() {
                 stack.anchor = None;
             }
@@ -63,7 +63,7 @@ impl NativeViewerSession {
         }
         let mode = self.position_sync;
         self.for_each_comparison(source, |_, source, target| {
-            let index = source.axis_slice_info(source.axis).0;
+            let index = source.displayed_plane(source.axis);
             if let Some(next) = source.patient_stacks[source.axis]
                 .as_ref()
                 .zip(target.patient_stacks[target.axis].as_ref())
@@ -73,7 +73,7 @@ impl NativeViewerSession {
                     PositionSync::Off => None,
                 })
             {
-                target.set_slice_for_axis(target.axis, next);
+                target.set_displayed_plane(target.axis, next);
             }
         });
     }

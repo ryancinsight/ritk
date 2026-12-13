@@ -5,8 +5,7 @@ mod pencil;
 
 use super::state::SnapApp;
 use crate::render::NamedColorMap;
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-use crate::tools::atlas_overlay::register_secondary_to_primary;
+
 use crate::tools::interaction::{Annotation, ImagePoint, PolygonKind, RoiKind, ToolState};
 use crate::tools::kind::ToolKind;
 use crate::ui::{axis_for_plane_in_volume, AnatomicalPlane};
@@ -75,6 +74,15 @@ impl SnapApp {
                 start: pos,
                 current: pos,
             },
+            ToolKind::PointHu
+            | ToolKind::MeasureAngle
+            | ToolKind::RoiClosedPolygon
+            | ToolKind::RoiOpenPolygon => {
+                // A keyboard step between press and release must cancel a
+                // click on the old image, even when no drag follows.
+                self.pointer.measurement_press = Some(self.annotation_location());
+                return;
+            }
             ToolKind::Pencil => self.pencil_start(pos),
             ToolKind::MeasureCobb => ToolState::CobbDrag {
                 first: match self.tool_state {
@@ -93,7 +101,7 @@ impl SnapApp {
         if self.tool_state.is_pending_measurement() {
             self.pointer.suspended_measurement = Some(self.tool_state.clone());
         }
-        self.pointer.drag_measurement_location = matches!(
+        self.pointer.measurement_press = matches!(
             gesture,
             ToolState::LengthDrag { .. }
                 | ToolState::DeviationDrag { .. }
@@ -115,7 +123,7 @@ impl SnapApp {
                 self.tool_state = ToolState::Idle;
             }
         }
-        let recorded = self.pointer.drag_measurement_location.take();
+        let recorded = self.pointer.measurement_press.take();
         if pos.is_some() && recorded.is_none_or(|location| location == self.annotation_location()) {
             // Only a measurement consumes a mapped image point on release.
             // Display gestures have already consumed the host coordinates.
@@ -174,6 +182,7 @@ impl SnapApp {
     ///
     /// State that no drag owns, such as a waiting measurement anchor, stays.
     fn finish_gesture(&mut self) {
+        self.finish_label_stroke();
         self.pointer.owner = None;
         self.pointer.display_drag = None;
         if self.tool_state.is_drag_gesture() {
@@ -185,6 +194,12 @@ impl SnapApp {
         }
     }
 
+    pub(crate) fn finish_label_stroke(&mut self) {
+        if let Some(editor) = &mut self.label_editor {
+            editor.finish_stroke();
+        }
+    }
+
     /// End a click without discarding a multi-click measurement anchor.
     ///
     /// A click is also the release of a press that may have initialized a
@@ -192,9 +207,11 @@ impl SnapApp {
     /// advance their anchors, so they must be allowed to observe their prior
     /// state before the transient gesture is cleared.
     pub(crate) fn on_click_end(&mut self) {
+        self.pointer.measurement_press = None;
         if self.tool_state.is_drag_gesture() {
             self.finish_gesture();
         } else {
+            self.finish_label_stroke();
             self.pointer.owner = None;
             self.pointer.display_drag = None;
             self.pointer.suspended_measurement = None;
@@ -304,36 +321,7 @@ impl SnapApp {
                 }
             }
             ToolKind::LabelPaint | ToolKind::LabelErase => {}
-            #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-            ToolKind::AtlasOverlay => {
-                match (&self.loaded, &self.loaded_secondary) {
-                    (Some(primary), Some(secondary)) => {
-                        // Coarse-grid budget keeps the click responsive; the
-                        // same routine backs the atlas_overlay example.
-                        match register_secondary_to_primary(primary, secondary, 8) {
-                            Ok(outcome) => {
-                                self.loaded_secondary = Some(outcome.resampled);
-                                self.compare_fused_overlay = true;
-                                self.status_message = format!(
-                                    "Atlas overlay registered: MI {:.4} -> {:.4} ({} iterations). Compare slot replaced; reload the file to restore it.",
-                                    outcome.mi_before,
-                                    outcome.mi_after,
-                                    outcome.iterations
-                                );
-                            }
-                            Err(error) => {
-                                self.status_message = format!("Atlas overlay failed: {error:#}");
-                            }
-                        }
-                    }
-                    _ => {
-                        self.status_message =
-                            "Atlas overlay needs a primary volume and a loaded compare volume."
-                                .to_owned();
-                    }
-                }
-                self.tool_state = ToolState::Idle;
-            }
+
             _ => {}
         }
         self.pointer.pending_measurement_location =
@@ -343,27 +331,45 @@ impl SnapApp {
     pub(crate) fn apply_label_at_pointer(&mut self, axis: usize, pos: Option<ImagePoint>) {
         let Some(point) = pos else { return };
         let Some(volume) = &self.loaded else { return };
-        let Some(voxel) =
-            image_point_to_voxel(volume.shape, axis, self.axis_slice_info(axis).0, point)
-        else {
+        // The label buffer stays in acquired order when the axial browser is sorted.
+        let plane = self.displayed_plane(axis);
+        let Some(voxel) = image_point_to_voxel(volume.shape, axis, plane, point) else {
             return;
         };
-        let result = match self.active_tool {
-            ToolKind::LabelPaint => self
-                .label_editor
-                .get_or_insert_with(|| crate::label::LabelEditor::new(volume.shape))
-                .paint_sphere(voxel, self.label_brush_radius),
-            ToolKind::LabelErase => {
-                let Some(editor) = self.label_editor.as_mut() else {
-                    // An unmaterialized label map is entirely background.
-                    return;
-                };
-                editor.erase_sphere(voxel, self.label_brush_radius)
-            }
-            _ => return,
+        let owner = self.pointer.owner;
+        let tool = owner.map_or(self.active_tool, |owner| owner.tool);
+        let Some(brush) = self.label_brush(self.label_brush_radius) else {
+            self.status_message = crate::label::brush::SPACING_REQUIRED.into();
+            return;
         };
-        match result {
+        let Some(editor) = (match tool {
+            ToolKind::LabelPaint => self.ensure_label_editor(),
+            ToolKind::LabelErase => self.label_editor.as_mut(),
+            _ => None,
+        }) else {
+            return;
+        };
+        if tool == ToolKind::LabelPaint
+            && let Some(active) = editor
+                .current_map()
+                .table
+                .get_label(editor.active_label_id())
+            && active.visible == ritk_annotation::Visibility::Hidden
+        {
+            self.status_message = format!("Show label {} before painting.", active.id);
+            return;
+        }
+        if owner.is_some() {
+            editor.begin_stroke();
+        }
+        let id = if tool == ToolKind::LabelPaint {
+            editor.active_label_id()
+        } else {
+            ritk_annotation::LabelId::BACKGROUND
+        };
+        match editor.apply_brush(voxel, brush, id) {
             Ok(changed) if changed > 0 => {
+                self.bump_visual_revision();
                 self.status_message = format!(
                     "Label edit axis={} voxel=[{},{},{}] changed {} voxels",
                     axis, voxel[0], voxel[1], voxel[2], changed
@@ -382,8 +388,7 @@ impl SnapApp {
         pos: Option<ImagePoint>,
     ) {
         let Some(point) = pos else { return };
-        let slice_index =
-            crate::volume::physical_plane(&self.image_browse, axis, self.axis_slice_info(axis).0);
+        let slice_index = self.displayed_plane(axis);
         let Some(volume) = &self.loaded else { return };
         let Some(cursor) = self.linked_cursor.as_mut() else {
             return;
@@ -419,8 +424,7 @@ impl SnapApp {
             self.pointer_suv = None;
             return;
         };
-        let slice_index =
-            crate::volume::physical_plane(&self.image_browse, axis, self.axis_slice_info(axis).0);
+        let slice_index = self.displayed_plane(axis);
         let Some(voxel) = image_point_to_voxel(volume.shape, axis, slice_index, point) else {
             self.pointer_intensity = 0.0;
             self.pointer_suv = None;
@@ -461,30 +465,11 @@ impl SnapApp {
     /// Compute SUVbw at the linked-cursor voxel position, if available.
     ///
     /// Consumed by the overlay renderer for PET/CT SUV workflow (GAP-176-RAD-02).
-    #[cfg(not(target_arch = "wasm32"))]
-    #[cfg(feature = "eframe-shell")]
-    pub(crate) fn current_cursor_suv(&self) -> Option<f32> {
-        let volume = self.loaded.as_ref()?;
-        let cursor = self.linked_cursor?;
-        let [z, y, x] = cursor.voxel();
-        let pixel = volume.pixel_at(z, y, x) as f64;
-        Self::suv_at_voxel(volume, [z, y, x], pixel)
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    #[cfg(feature = "eframe-shell")]
-    pub(crate) fn current_cursor_value(&self) -> Option<f32> {
-        let volume = self.loaded.as_ref()?;
-        let cursor = self.linked_cursor?;
-        let [z, y, x] = cursor.voxel();
-        Some(volume.pixel_at(z, y, x))
-    }
-
     pub(crate) fn axis_for_plane(&self, plane: AnatomicalPlane) -> usize {
         axis_for_plane_in_volume(self.loaded.as_ref(), plane)
     }
 
-    #[cfg(any(target_arch = "wasm32", feature = "eframe-shell"))]
+    #[cfg(target_arch = "wasm32")]
     pub(crate) fn axis_label(&self, axis: usize) -> &'static str {
         crate::ui::anatomical_label_for_axis(self.loaded.as_ref(), axis)
     }

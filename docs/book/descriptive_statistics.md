@@ -35,10 +35,11 @@ sample standard deviation. This is the same divisor convention documented by
 RITK rejects `ddof >= N`; returning zero, infinity, or NaN would hide that no
 valid divisor remains.
 
-Mean and variance use two `f64` accumulation passes even though image samples
-are `f32`. The wider accumulator prevents a long CT-scale sum from losing
-individual voxel contributions once the running total's `f32` spacing exceeds
-their magnitude. Results remain `f32` at the public image boundary.
+Mean and variance use Tyche's checked `f64` moments even though image samples
+are `f32`. Moirai merges the per-partition states before quantile selection
+reorders the sample. The wider accumulator prevents a long CT-scale sum from
+losing individual voxel contributions once the running total's `f32` spacing
+exceeds their magnitude. Results remain `f32` at the public image boundary.
 
 ## Quartile convention
 
@@ -143,3 +144,26 @@ contract.
 The [worked example](examples/descriptive_statistics.md) renders a source
 field, foreground mask, normalized histogram comparison, and numeric
 cross-checks from the same computed arrays.
+
+## Quantile conventions
+
+Image statistics retain the historical **floor-rank** convention: zero-based
+rank `floor(n*p)`, capped at the final observation. For `[1,2,3,4]`, the
+25th, 50th and 75th percentiles are `[2,3,4]`. In particular, the 50th
+percentile is the upper middle observation, not the midpoint sample median.
+Tyche owns the exact rational ranks and allocation-free partial selection.
+
+Nyúl-Udupa landmarks and WhiteStripe bounds use **Hyndman–Fan type 7**,
+so the same quartiles are `[1.75,2.5,3.25]`. Configurable floating percentages
+and probabilities cross the shared checked `UnitProbability` boundary; they
+are not rounded to integer percentages or a fixed rational grid. The noise
+estimator uses Tyche's conventional midpoint median/MAD, so its center for
+this sample is `2.5`; its existing Gaussian scaling factor remains `1.4826`.
+Tyche's **type 1 inverse empirical CDF** remains a distinct estimator, with
+quartiles `[1,2,3]`. None is silently substituted for another.
+
+The rank/percentile/median image filters have a separate neighborhood
+contract: they retain integer/IEEE total-order voxel selection and the
+SciPy/ITK upper-median convention. Histogram matching uses weighted histogram
+CDF interpolation inside bins rather than an unweighted observation sample.
+These algorithms are not aliases for a statistical midpoint median or type 7.

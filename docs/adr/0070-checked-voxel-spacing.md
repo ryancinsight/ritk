@@ -50,4 +50,4 @@ For stride two, compare `f64::MAX / 2` with its successor 2^1023. Only the
 first doubles to a finite value. Verify retained samples and complete-bin means.
 
 A release requires a coordinated version update for downstream crates.
-Keep 0.7.0 out of automatic publication until the registry cohort is approved.
+Keep 0.7.0 out of automatic publication until the registry cohort is approved. [#1505](https://github.com/ryancinsight/ritk/pull/1505) enrolls the coordinated cohort; merging it is that approval.

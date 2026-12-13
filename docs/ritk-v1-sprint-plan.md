@@ -1,6 +1,6 @@
 # RITK v1.0.0 sprint plan
 
-Baseline reviewed December 2, 2026 at [RITK main `fa8bd2e7`](https://github.com/ryancinsight/ritk/commit/fa8bd2e7dc0af31161e5042c83ea55902585f71c). The [execution backlog](../backlog.md) owns issue status, the [qualification checklist](ritk-stable-qualification.md) owns release sign-off, and the [gap audit](../gap_audit.md) holds dated receipts. [ADR 0059](adr/0059-release-scope-1-0.md) governs the four frozen surfaces and release authority.
+Baseline reviewed December 2, 2026 at [RITK main `fa8bd2e7`](https://github.com/ryancinsight/ritk/commit/fa8bd2e7dc0af31161e5042c83ea55902585f71c). The [execution backlog](../backlog.md) owns issue status, the [qualification checklist](ritk-stable-qualification.md) owns release sign-off, and the [gap audit](../gap_audit.md) holds dated receipts. [ADR 0059](adr/0059-release-scope-1-0.md) governs the four frozen surfaces and release authority. The [v1.0.0 readiness audit and roadmap](ritk-v1-roadmap.md) places every open issue and pull request on a numbered patch from 0.4.0 to 1.0.0.
 
 ## Baseline and priorities
 

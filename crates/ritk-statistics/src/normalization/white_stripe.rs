@@ -53,6 +53,7 @@ use ritk_image::Image as NativeImage;
 use ritk_image::Image;
 use ritk_tensor_ops::native as tensor_ops;
 use ritk_tensor_ops::{extract_vec_infallible, rebuild};
+use tyche_core::statistics::{EmpiricalProbability, SortedSample, UnitProbability};
 
 /// Selects which extreme of the local-maxima set to return.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -203,7 +204,8 @@ fn compute_white_stripe(
     let n = sorted_fg.len();
     let fg_min = sorted_fg[0];
     let fg_max = sorted_fg[n - 1];
-    let fg_median = quantile_sorted(&sorted_fg, 0.5);
+    let sample = SortedSample::new(&sorted_fg).expect("finite sorted foreground");
+    let fg_median = sample.median();
 
     let bandwidth = match config.bandwidth {
         Some(bw) => bw,
@@ -229,29 +231,21 @@ fn compute_white_stripe(
     let p_lo = (p_wm - config.width).clamp(0.0, 1.0);
     let p_hi = (p_wm + config.width).clamp(0.0, 1.0);
 
-    let intensity_lo = quantile_sorted(&sorted_fg, p_lo);
-    let intensity_hi = quantile_sorted(&sorted_fg, p_hi);
-
-    let stripe: Vec<f64> = sorted_fg
-        .iter()
-        .copied()
-        .filter(|&v| v >= intensity_lo && v <= intensity_hi)
-        .collect();
-
-    assert!(
-        !stripe.is_empty(),
-        "white stripe contains zero voxels; adjust width or inspect the input"
+    let intensity_lo = sample.linear_quantile_f64(
+        UnitProbability::new(p_lo).expect("clamped finite lower stripe probability"),
+    );
+    let intensity_hi = sample.linear_quantile_f64(
+        UnitProbability::new(p_hi).expect("clamped finite upper stripe probability"),
     );
 
-    let stripe_size = stripe.len();
-
-    let mu_ws: f64 = stripe.iter().sum::<f64>() / stripe_size as f64;
-    let var_ws: f64 = stripe
-        .iter()
-        .map(|&v| (v - mu_ws) * (v - mu_ws))
-        .sum::<f64>()
-        / stripe_size as f64;
-    let sigma_ws = var_ws.sqrt();
+    let start = sorted_fg.partition_point(|&v| v < intensity_lo);
+    let end = sorted_fg.partition_point(|&v| v <= intensity_hi);
+    assert!(
+        start < end,
+        "white stripe contains zero voxels; adjust width or inspect the input"
+    );
+    let stripe_size = end - start;
+    let (mu_ws, sigma_ws) = population_summary(&sorted_fg[start..end]);
 
     let eps = 1e-10_f64;
     let denom = sigma_ws + eps;
@@ -354,30 +348,6 @@ impl WhiteStripeNormalizer {
 
 // ─── Internal helpers ──────────────────────────────────────────────────────
 
-/// Compute the quantile of a sorted slice using linear interpolation.
-///
-/// `p` ∈ [0, 1]. Uses the "linear interpolation between closest ranks" method (type 7 in R).
-fn quantile_sorted(sorted: &[f64], p: f64) -> f64 {
-    let n = sorted.len();
-    if n == 0 {
-        return 0.0;
-    }
-    if n == 1 {
-        return sorted[0];
-    }
-
-    let idx = p * (n - 1) as f64;
-    let lo = idx.floor() as usize;
-    let hi = lo + 1;
-    let frac = idx - lo as f64;
-
-    if hi >= n {
-        sorted[n - 1]
-    } else {
-        sorted[lo] * (1.0 - frac) + sorted[hi] * frac
-    }
-}
-
 /// Compute the empirical CDF rank of a value in a sorted array.
 ///
 /// Returns the fraction of values ≤ `value`, in [0, 1].
@@ -396,19 +366,18 @@ fn empirical_cdf_rank(sorted: &[f64], value: f64) -> f64 {
 ///
 /// h = 0.9 · min(σ̂, IQR / 1.34) · n^(−1/5)
 ///
-/// σ̂ is the sample standard deviation, IQR = Q3 − Q1.
+/// σ̂ is the population standard deviation, IQR = Q3 − Q1.
 fn silverman_bandwidth(sorted: &[f64]) -> f64 {
     let n = sorted.len();
     if n < 2 {
         return 1.0;
     }
 
-    let mean: f64 = sorted.iter().sum::<f64>() / n as f64;
-    let var: f64 = sorted.iter().map(|&v| (v - mean) * (v - mean)).sum::<f64>() / n as f64;
-    let sigma = var.sqrt();
-
-    let q1 = quantile_sorted(sorted, 0.25);
-    let q3 = quantile_sorted(sorted, 0.75);
+    let (_, sigma) = population_summary(sorted);
+    let sample = SortedSample::new(sorted).expect("finite sorted foreground");
+    let four = core::num::NonZeroU64::new(4).expect("nonzero denominator");
+    let q1 = sample.linear_quantile(EmpiricalProbability::new(1, four).expect("quarter"));
+    let q3 = sample.linear_quantile(EmpiricalProbability::new(3, four).expect("three quarters"));
     let iqr = q3 - q1;
 
     let spread = if iqr > 0.0 {
@@ -561,6 +530,21 @@ fn find_extreme_local_mode(
             .map(|&(x, _)| x)
             .expect("at least one local maximum must exist after non-empty check")
     }
+}
+
+/// Finite foreground values originate in f32, so their centered products fit in f64.
+fn population_summary(values: &[f64]) -> (f64, f64) {
+    use tyche_core::statistics::{CheckedMoments, PopulationVariance};
+    let mut moments = CheckedMoments::new();
+    for &value in values {
+        moments.update(value).expect("finite foreground");
+    }
+    (
+        moments.mean().expect("nonempty foreground"),
+        moments
+            .standard_deviation::<PopulationVariance>()
+            .expect("population deviation"),
+    )
 }
 
 #[cfg(test)]
