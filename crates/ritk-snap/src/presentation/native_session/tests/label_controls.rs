@@ -255,3 +255,4 @@ fn label_controls_fill_sparse_gaps_and_preserve_imported_metadata() {
 }
 
 mod brush;
+mod list;

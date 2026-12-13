@@ -115,7 +115,12 @@ across the source images and the segmentation. Check
 that the mask belongs to this study. The viewer checks the voxel grid and
 refuses to replace edits or redo history.
 
-Choose **File → Add label** to select a new foreground ID without painting.
+Open **Labels** on a loaded panel. Click a colour swatch or name to select
+the paint target. The highlighted row is active. **Hide** and **Show** change
+visibility without changing the selection. Use **Next labels** and
+**Previous labels** for longer lists. Background has no row.
+
+Choose **Labels → Add label** or **File → Add label** to select a new foreground ID without painting.
 A fresh study starts with label 1, so the first addition creates label 2.
 Imported tables use the smallest unused positive ID, even when their labels
 have gaps. Creation and painting undo separately. Use **File → Next label** to cycle

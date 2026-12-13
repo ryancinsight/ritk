@@ -1,7 +1,8 @@
 //! Drawing for the native viewer workspace.
 
-use super::super::super::layout::WorkspaceLayout;
+use super::super::super::labels::LabelAction;
 use super::super::super::layout::{draw_text, text_style};
+use super::super::super::layout::{text::fit_text, WorkspaceLayout};
 use super::super::series;
 use super::*;
 use crate::app::SnapApp;
@@ -192,7 +193,23 @@ pub(super) fn render(
         } else {
             control_style
         };
-        draw_text(framebuffer, x, y, control.label, style);
+        if let WindowAction::Labels(LabelAction::Select(id)) = control.action
+            && let Some(editor) = app.label_editor.as_ref()
+            && let Some(entry) = editor.current_map().table.get_label(id)
+        {
+            let [r, g, b, _] = entry.color.0;
+            fill_rect(
+                framebuffer,
+                Rect::new(x, y, 14, 14),
+                CornerRadius::SQUARE,
+                Color::rgb(r, g, b),
+            );
+            let caption = format!("{id}  {}", entry.name);
+            let title = fit_text(&caption, control.rect.width - 42, style);
+            draw_text(framebuffer, x + 22, y, &title, style);
+        } else {
+            draw_text(framebuffer, x, y, control.label, style);
+        }
     }
 
     let study_status = app.status_message.as_str();

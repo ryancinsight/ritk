@@ -125,6 +125,7 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 - [x] [patch] Exercise the segmentation importer against matching, mirrored, displaced and sparse grids, including five external SEG files (#1236).
 - [x] [patch] Exercise [sparse label history](../gap_audit.md#label-strokes-patch) with 1,000 separate edits and remapped drag, release and interruption events (#1481).
 - [x] [patch] Exercise [label controls](../gap_audit.md#workstation-label-controls-patch) with sparse IDs, hidden paint rejection, both redo chords and a held brush.
+- [x] [minor] Verify the [Labels menu](../gap_audit.md#labels-menu-minor) with sparse IDs, independent visibility, paging and a panel change in the same event batch.
 - [x] [minor] [Create labels](../gap_audit.md#adding-labels-minor) in fresh and imported maps. Verify selection, paint, undo and redo through the File menu and keyboard.
 - [x] [minor] Check [brush size](../gap_audit.md#brush-size-minor) for paint, erase and history on anisotropic acquisitions. Reject physical units on unqualified grids.
 - [x] [minor] Reject absent, mixed, duplicated or conflicting [SEG references](../gap_audit.md#seg-frame-identity-minor) without mutating label history.
