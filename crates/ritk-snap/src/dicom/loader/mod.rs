@@ -178,6 +178,8 @@ pub fn load_volume_from_bytes(name_hint: &str, bytes: &[u8]) -> Result<LoadedVol
 
 /// Load a DICOM series from a pathless dropped in-memory byte batch.
 ///
+/// A single ungroupable CT can open in standalone mode. Multiple files
+/// still require a valid common series identity.
 /// Zero-disk implementation: the batch is scanned in-memory via
 /// [`ritk_io::scan_dicom_part10_bytes`] and loaded via the RITK DICOM loader
 /// boundary. Conventional series use `ritk_io::load_dicom_from_series`; a
@@ -197,8 +199,18 @@ pub fn load_dicom_series_from_named_bytes(files: &[(String, &[u8])]) -> Result<L
     if dicom_files.is_empty() {
         anyhow::bail!("no DICOM Part 10 payloads found in the dropped byte batch")
     }
-    let series = ritk_io::scan_dicom_part10_bytes(&dicom_files)
-        .with_context(|| "failed to scan dropped DICOM byte batch")?;
+    let series = match ritk_io::scan_dicom_part10_bytes(&dicom_files) {
+        Ok(series) => series,
+        Err(e) => {
+            if let [(name, bytes)] = dicom_files.as_slice()
+                && !name.eq_ignore_ascii_case("DICOMDIR")
+                && let Ok(image) = standalone_bytes(name, bytes, ritk_io::DicomReadBudget::DEFAULT)
+            {
+                return dicom_load::load_standalone(image);
+            }
+            return Err(e).context("failed to scan dropped DICOM byte batch");
+        }
+    };
     dicom_load::load_volume_from_scanned_series(series)
 }
 
@@ -227,4 +239,17 @@ pub fn load_dicom_series_from_stored_instances(
     let series = ritk_io::scan_dicom_instances(instances)
         .with_context(|| "failed to scan SCP-received DICOM instances")?;
     dicom_load::load_volume_from_scanned_series(series)
+}
+
+fn standalone_bytes(
+    name: &str,
+    bytes: &[u8],
+    budget: ritk_io::DicomReadBudget,
+) -> Result<ritk_io::format::dicom::StandaloneCt> {
+    budget.checked_retained_bytes(bytes.len())?;
+    anyhow::ensure!(
+        ritk_io::format::dicom::StandaloneCt::is_candidate(bytes),
+        "not a standalone CT candidate"
+    );
+    ritk_io::format::dicom::StandaloneCt::parse(Path::new(name), bytes.to_vec(), budget)
 }

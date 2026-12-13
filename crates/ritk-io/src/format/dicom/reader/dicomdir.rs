@@ -22,6 +22,14 @@ pub(in crate::format::dicom) fn discover_files_with_budget(
     path: &Path,
     budget: &DicomReadBudget,
 ) -> Result<Vec<PathBuf>> {
+    discover_candidates(path, budget, false)
+}
+
+pub(in crate::format::dicom) fn discover_candidates(
+    path: &Path,
+    budget: &DicomReadBudget,
+    include_acr: bool,
+) -> Result<Vec<PathBuf>> {
     if is_dicomdir(path) && !path.is_dir() {
         return read_dicomdir(path, budget);
     }
@@ -55,7 +63,14 @@ pub(in crate::format::dicom) fn discover_files_with_budget(
         [] => {
             let mut paths: Vec<_> = entries
                 .into_iter()
-                .filter(|entry| entry.is_file() && is_likely_dicom_file(entry))
+                .filter(|entry| {
+                    entry.is_file()
+                        && (is_likely_dicom_file(entry)
+                            || (include_acr
+                                && entry
+                                    .extension()
+                                    .is_some_and(|e| e.eq_ignore_ascii_case("acr"))))
+                })
                 .collect();
             paths.sort();
             Ok(paths)

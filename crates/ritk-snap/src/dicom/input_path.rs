@@ -91,7 +91,11 @@ fn is_single_dicom_file(path: &Path) -> bool {
     let has_dicom_ext = path
         .extension()
         .and_then(|ext| ext.to_str())
-        .map(|ext| ext.eq_ignore_ascii_case("dcm") || ext.eq_ignore_ascii_case("dicom"))
+        .map(|ext| {
+            ext.eq_ignore_ascii_case("acr")
+                || ext.eq_ignore_ascii_case("dcm")
+                || ext.eq_ignore_ascii_case("dicom")
+        })
         .unwrap_or(false);
 
     has_dicom_ext || has_dicom_preamble(path)

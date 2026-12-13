@@ -20,6 +20,14 @@ pub struct DicomStudyCatalog {
 }
 
 impl DicomStudyCatalog {
+    /// Discover displayable stacks and isolated CT frames. An empty series UID
+    /// denotes a single file that must be reopened through StandaloneCt.
+    /// # Errors
+    /// Returns discovery failures for unsupported or malformed inputs.
+    pub fn display_entries(path: impl AsRef<Path>) -> Result<Vec<DicomSeriesInfo>> {
+        super::scan::scan_candidates(path.as_ref(), &DicomReadBudget::DEFAULT, true)
+    }
+
     /// Scan a directory or DICOMDIR and group every image series by UID.
     ///
     /// # Errors

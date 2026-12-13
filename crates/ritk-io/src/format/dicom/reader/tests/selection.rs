@@ -5,4 +5,6 @@ mod candidate_ceiling;
 mod file_sets;
 mod fixtures;
 mod index;
+mod media;
 mod mr;
+mod standalone;

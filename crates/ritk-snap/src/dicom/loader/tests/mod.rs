@@ -1,5 +1,6 @@
 //! Tests for the loader module.
 
+mod ct_compatibility;
 pub(crate) mod fixtures;
 mod initial_ct;
 mod lossless_transfer;

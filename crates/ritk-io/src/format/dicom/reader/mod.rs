@@ -28,10 +28,13 @@ pub(super) mod pixel;
 mod pixel_aspect;
 mod preservation;
 mod reconstruction;
+pub(super) use reconstruction::tilt::{Plane, Rectification};
 mod resampling;
 mod retained;
 pub(super) mod scan;
 mod spatial_reference;
+mod standalone;
+pub use standalone::StandaloneCt;
 pub(super) mod stored;
 pub(crate) mod types;
 

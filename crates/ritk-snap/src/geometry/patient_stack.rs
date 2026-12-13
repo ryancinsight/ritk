@@ -76,11 +76,7 @@ impl PatientStack {
         let mut pixel_spacing = Vec::with_capacity(depth);
         let mut centers = Vec::with_capacity(depth);
         for slice in &meta.slices {
-            if slice.image_orientation_patient? != orientation
-                || slice
-                    .gantry_tilt
-                    .is_some_and(|tilt| tilt != Angle::from_base(0.0))
-            {
+            if slice.image_orientation_patient? != orientation {
                 return None;
             }
             let [row_spacing, column_spacing] = slice.pixel_spacing?;

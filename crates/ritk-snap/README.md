@@ -228,6 +228,50 @@ implied by this contract.
 
 API reference: `cargo doc --locked -p ritk-snap --no-deps`.
 
+### Opening downloaded CT studies
+
+Open the folder containing the image files, or select a series in the study
+browser. The browser lists CT images at a single repeated position separately.
+It also separates CT secondary captures with missing positions, such as dose
+sheets and screenshots. A single-volume import still requires a spatial stack.
+An explicit DICOMDIR remains authoritative. Embedded directory records named
+`DIRFILE` are recognized by their storage class and skipped during image scans.
+
+A single monochrome CT with a malformed Series Instance UID or a supported
+ACR-NEMA 2.0 CT file (`.acr`) opens with a warning. Each image gets its own
+browser entry. AsterSlice leaves the source untouched and never combines
+images using a malformed UID. This display fallback does not repair files
+for export.
+
+Classic and Enhanced CT use Image Orientation (Patient), Image Position
+(Patient) and Pixel Spacing to place each plane. The viewer reports the
+nominal gantry tilt and avoids rotating an already corrected series. When
+parallel planes with common pixel spacing shift in-plane, the reader expands
+the field of view, applies bilinear interpolation and marks the uncovered
+margins as padding. It then handles uneven depth intervals. The viewer labels
+reconstructed slices and withholds exact stored samples for those pixels.
+Missing geometry can limit measurement and linking. Check the load message
+before interpreting physical distances.
+
+To reproduce the public [CT regression test](src/dicom/loader/tests/ct_compatibility.rs)
+from the RITK root, run the following commands with Git and Cargo available.
+
+```sh
+git clone https://github.com/neurolabusc/dcm_qa_ct.git ../dcm_qa_ct
+git -C ../dcm_qa_ct checkout 8209e86f0374cd651cedba1bfc179ccf3451eba9
+DCM_QA_CT=../dcm_qa_ct
+export DCM_QA_CT="$(cd "$DCM_QA_CT" && pwd)"
+cargo test --locked -p ritk-snap --lib downloadable_ct_geometry -- --ignored
+```
+
+For manual checks use `In/GE` and `In/Philips/S21610/S2010` in this
+dataset. Its top-level DICOMDIR refers to a different directory layout.
+
+To test standalone viewing, set `GDCM_DATA` to the absolute directory
+containing `CT-MONO2-8-abdo.dcm` and `CT-MONO2-12-lomb-an2.acr` from
+GDCMData revision `9b38ac7`. Run
+`cargo test --locked -p ritk-snap --lib gdcm_standalone_ct -- --ignored`.
+
 ### De-identified export
 
 In the native viewer, select a series in the Series Browser or click a populated

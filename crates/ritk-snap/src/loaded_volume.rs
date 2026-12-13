@@ -74,18 +74,9 @@ pub struct LoadedVolume {
     pub padding: ritk_io::StoredPaddingMask,
 }
 
-impl LoadedVolume {
-    pub(crate) fn load_status(&self, mut message: String) -> String {
-        if self
-            .metadata
-            .as_ref()
-            .is_some_and(|m| m.slice_sources.is_some())
-        {
-            message.push_str(" — Resampled DICOM stack. Reconstructed planes are labelled.");
-        }
-        message
-    }
+mod status;
 
+impl LoadedVolume {
     /// Exact native stored sample at an acquired voxel, before modality calibration.
     /// Reconstructed images without a one-to-one source mapping have no stored sample.
     pub fn exact_stored_value(&self, [z, y, x]: [usize; 3]) -> Option<ritk_io::StoredScalar> {
@@ -166,6 +157,7 @@ impl LoadedVolume {
         {
             return match sources.get(slice)? {
                 ritk_io::SliceSource::Acquired(_) => None,
+                ritk_io::SliceSource::Rectified(_) => Some("Tilt-corrected slice"),
                 ritk_io::SliceSource::Interpolated { .. } => Some("Interpolated slice"),
                 ritk_io::SliceSource::Copied(_) => Some("Copied slice"),
             };
@@ -185,6 +177,7 @@ impl LoadedVolume {
         let volume = selection.volumes().get(selection.selected_index())?;
         match volume.slice_provenance.as_ref()?.get(slice)? {
             SliceProvenance::Acquired => None,
+            SliceProvenance::Rectified => Some("Rectified slice"),
             SliceProvenance::Interpolated => Some("Interpolated PET slice"),
             SliceProvenance::Copied => Some("Copied PET slice"),
         }
