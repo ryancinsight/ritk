@@ -127,6 +127,7 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 - [x] [patch] Exercise [label controls](../gap_audit.md#workstation-label-controls-patch) with sparse IDs, hidden paint rejection, both redo chords and a held brush.
 - [x] [minor] Reject absent, mixed, duplicated or conflicting [SEG references](../gap_audit.md#seg-frame-identity-minor) without mutating label history.
 - [ ] [patch] Check the Windows NIfTI and SEG pickers with cancellation, a matching mask and a displaced mask on the installed viewer.
+- [ ] [minor] For the next release after [#1505](https://github.com/ryancinsight/ritk/pull/1505), require ritk-dicom ≥0.7.1 for ritk-io 0.11.0 and repeat the duplicate-frame rejection test from a clean registry consumer.
 - [x] [patch] Verify AsterSlice 0.4.0 [segmentation pixels](../gap_audit.md#segmentation-slice-overlays-patch) under 16 transforms on all axes. Check the framebuffer after brush input and reject a mismatched grid.
 - [x] [patch] Check colors, activation, paint and undo after importing sparse NIfTI IDs, preserve supplied metadata and require an editable default for empty masks ([#1480](https://github.com/ryancinsight/ritk/issues/1480)).
 - [ ] **0.8.2 — Qualify segmentation and RT.** Check label identity/geometry, supported SEG and RT structures, and RT Dose scaling, units and frame offsets. Document unsupported paths. [Segmentation](../backlog/RITK-SNAP-NATIVE-SEGMENTATION-001.md) · [RT](../backlog/RITK-SNAP-NATIVE-RT-001.md)
