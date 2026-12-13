@@ -36,7 +36,7 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 
 ### Breaking
 
-- [major] `DicomPreservationSet` records how each source was framed, per [ADR 0073](docs/adr/0073-dicom-input-framing.md) ([#1443](https://github.com/ryancinsight/ritk/pull/1443)).
+- [major] Native DICOM import, [#1443](https://github.com/ryancinsight/ritk/pull/1443), per [ADR 0073](docs/adr/0073-dicom-input-framing.md). Ordinary file import accepts unambiguous native datasets with valid SOP identities. Keep using `scan_dicom_part10_bytes` for strict named inputs.
   Add `source_framing: DicomSourceFraming::Unspecified` to `DicomPreservationSet` literals built without an encoded source. Carry forward the admitted value when transforming an imported instance. Bind the field or use `..` in patterns.
 
 ### Fixed

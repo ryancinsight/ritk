@@ -2,10 +2,12 @@
 
 use crate::format::dicom::reader::dicomdir::discover_candidates;
 use anyhow::{Context, Result};
-use ritk_dicom::{scan_part10_attributes, tags};
+use ritk_dicom::tags;
 use std::path::Path;
 
+use crate::format::dicom::export_source::has_part10_prefix_bytes;
 use crate::format::dicom::identity::image_series_uid_from;
+use crate::format::dicom::reader::import::scan_import_attributes;
 use crate::format::dicom::reader::types::{literal_arraystring, truncate_arraystring};
 use crate::format::dicom::reader::DicomReadBudget;
 
@@ -53,13 +55,24 @@ enum Member {
     Standalone(DicomSeriesInfo),
 }
 
+/// Whether the name alone, not a content hint, marks the file as DICOM.
+fn named_dicom(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ["dcm", "dicom", "ima"]
+                .iter()
+                .any(|known| ext.eq_ignore_ascii_case(known))
+        })
+}
+
 pub(super) fn scan_candidates(
     path: &Path,
     budget: &DicomReadBudget,
     viewer: bool,
 ) -> Result<Vec<DicomSeriesInfo>> {
     let parser_budget = budget.parser();
-    let entries = discover_candidates(path, budget, viewer)?;
+    let entries = discover_candidates(path, budget, viewer, None)?;
 
     if entries.is_empty() {
         return Ok(Vec::new());
@@ -104,12 +117,11 @@ pub(super) fn scan_candidates(
             && file_path
                 .extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case("acr"))
-            && !bytes.starts_with(b"DICM")
-            && bytes.get(128..132) != Some(b"DICM")
+            && !has_part10_prefix_bytes(&bytes)
         {
             return standalone(file_path, bytes);
         }
-        let attributes = scan_part10_attributes(
+        let scanned = scan_import_attributes(
             &bytes,
             &parser_budget,
             [
@@ -127,10 +139,25 @@ pub(super) fn scan_candidates(
                 stack::DIFFUSION_B_VALUE,
                 stack::DIFFUSION_GRADIENT_ORIENTATION,
             ],
-        )
-        .context("failed to parse discovered DICOM member")?;
+        );
+        let attributes = match scanned {
+            Ok(attributes) => attributes,
+            // The viewer admits unnamed files by a cheap native prefix hint.
+            // One that is neither importable nor a standalone CT is not a
+            // DICOM member, so it must not hide the rest of the folder.
+            Err(error) if viewer && !has_part10_prefix_bytes(&bytes) => {
+                let named = named_dicom(file_path);
+                return match standalone(file_path, bytes) {
+                    Ok(member) => Ok(member),
+                    Err(_) if !named => Ok(None),
+                    Err(_) => Err(error.context("failed to parse discovered DICOM member")),
+                };
+            }
+            Err(error) => return Err(error.context("failed to parse discovered DICOM member")),
+        };
         let text = AttributeText::new(&attributes)?;
-        let identity = if attributes.primitive(tags::SOP_CLASS_UID)?.is_none()
+        let identity = if has_part10_prefix_bytes(&bytes)
+            && attributes.primitive(tags::SOP_CLASS_UID)?.is_none()
             && attributes.primitive(tags::SERIES_INSTANCE_UID)?.is_none()
         {
             // The lightweight dataset scan omits the File Meta SOP class.

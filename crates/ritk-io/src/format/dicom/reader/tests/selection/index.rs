@@ -281,3 +281,78 @@ fn explicit_index_and_flat_members_agree_on_geometry_and_values() {
         &[11.0, 11.0, 11.0, 11.0, 13.0, 13.0, 13.0, 13.0, 17.0, 17.0, 17.0, 17.0]
     );
 }
+
+#[test]
+fn indexed_native_members_recover_without_overriding_record_identity() -> anyhow::Result<()> {
+    use ritk_dicom::{dataset::DicomFile, TransferSyntaxKind};
+
+    let directory = fixtures::indexed_study();
+    let target = directory.path().join("IMAGES").join("ONE");
+    let framed = std::fs::read(&target)?;
+    let file = DicomFile::parse(framed.into(), &ParseBudget::DEFAULT)?;
+    let mut raw = Vec::new();
+    file.write_dataset(&mut raw, &TransferSyntaxKind::ExplicitVrLittleEndian)?;
+    std::fs::write(&target, &raw)?;
+    std::fs::write(
+        directory.path().join("unrelated.dcm"),
+        instance(Some(OTHER), 4, 99),
+    )?;
+
+    let index_path = directory.path().join("DICOMDIR");
+    let discovered = crate::scan_dicom_directory(&index_path)?;
+    assert_eq!(discovered.len(), 1);
+    assert_eq!(discovered[0].file_paths.len(), 3);
+    let series = scan_dicom_path(&index_path)?;
+    let (image, metadata) = load_dicom_from_series(series, &coeus_core::SequentialBackend)?;
+    assert_eq!(image.shape(), [3, 2, 2]);
+    assert_eq!(metadata.origin_mm(), [10.0, 20.0, 2.0]);
+    assert_eq!(
+        metadata.slices[0].preservation.source_framing,
+        crate::format::dicom::DicomSourceFraming::ReconstructedPart10
+    );
+    assert_eq!(std::fs::read(&target)?, raw);
+
+    // Neither a mismatched SOP UID nor a mismatched transfer syntax can
+    // turn the index into a permissive directory scan.
+    set_record_sop_instance(&index_path, 3, "2.25.74001.2");
+    let error = scan_dicom_path(&index_path).expect_err("index identity mismatch");
+    assert!(format!("{error:#}").contains("ReferencedSOPInstanceUID"));
+
+    let directory = fixtures::indexed_study();
+    let target = directory.path().join("IMAGES").join("ONE");
+    let file = DicomFile::open(&target)?;
+    let mut raw = Vec::new();
+    file.write_dataset(&mut raw, &TransferSyntaxKind::ImplicitVrLittleEndian)?;
+    std::fs::write(&target, &raw)?;
+    let error = scan_dicom_path(directory.path()).expect_err("index syntax mismatch");
+    assert!(format!("{error:#}").contains("ReferencedTransferSyntaxUID"));
+    Ok(())
+}
+
+#[test]
+fn extensionless_selected_native_file_is_not_dropped_by_discovery() -> anyhow::Result<()> {
+    use ritk_dicom::{dataset::DicomFile, TransferSyntaxKind};
+
+    let directory = tempfile::tempdir()?;
+    let framed = instance(Some(SERIES), 1, 41);
+    let file = DicomFile::parse(framed.into(), &ParseBudget::DEFAULT)?;
+    let mut raw = Vec::new();
+    file.write_dataset(&mut raw, &TransferSyntaxKind::ExplicitVrLittleEndian)?;
+    // A legacy nonordered dataset starts with a retired private-group
+    // element. It is a structurally valid input, but not a positive
+    // match for the deliberately cheap discovery hint.
+    let mut wire = vec![9, 0, 0x10, 0, b'L', b'O', 4, 0];
+    wire.extend_from_slice(b"TEST");
+    wire.extend_from_slice(&raw);
+    let path = directory.path().join("IMAGE");
+    std::fs::write(&path, &wire)?;
+    assert!(!crate::format::dicom::is_likely_dicom_input_file(&path));
+    let scanned = scan_dicom_path(&path)?;
+    assert_eq!(scanned.num_slices, 1);
+    assert_eq!(
+        scanned.metadata.series_instance_uid.as_deref(),
+        Some(SERIES)
+    );
+    assert_eq!(std::fs::read(&path)?, wire);
+    Ok(())
+}

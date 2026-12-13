@@ -78,10 +78,4 @@ pub fn is_likely_dicom_input_file(path: &Path) -> bool {
     has_part10_prefix_bytes(&header[..used]) || native_prefix_hint(&header[..used])
 }
 
-/// Folder discovery admits native candidates only once import can skip them.
-pub(super) fn is_likely_dicom_file(path: &Path) -> bool {
-    let mut header = [0_u8; 132];
-    dicom_name(path)
-        || std::fs::File::open(path).is_ok_and(|mut file| file.read_exact(&mut header).is_ok())
-            && has_part10_prefix_bytes(&header)
-}
+pub(super) use is_likely_dicom_input_file as is_likely_dicom_file;
