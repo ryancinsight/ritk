@@ -340,6 +340,7 @@ fn load_dicom_multiframe_volume_from_scanned_series(
                 .collect(),
         );
     }
+    metadata.slice_sources = flat.rectified_sources;
     metadata.enhanced_pet_suv = flat.suv_bw;
     metadata.dimensions = [flat.shape[1], flat.shape[2], flat.shape[0]];
     metadata.spacing = flat.spacing.to_array().map(
@@ -354,7 +355,7 @@ fn load_dicom_multiframe_volume_from_scanned_series(
     );
     let direction = flat.direction.to_row_major();
     metadata.direction = flat.direction.to_column_major();
-    loaded_volume_from_scalar_data(
+    let mut volume = loaded_volume_from_scalar_data(
         Arc::new(flat.data),
         flat.shape,
         metadata.spacing_mm(),
@@ -362,7 +363,9 @@ fn load_dicom_multiframe_volume_from_scanned_series(
         direction,
         metadata,
         acquired_planes,
-    )
+    )?;
+    volume.padding = flat.padding;
+    Ok(volume)
 }
 
 /// Build a colour [`LoadedVolume`] from the substrate-free flat RGB core.
