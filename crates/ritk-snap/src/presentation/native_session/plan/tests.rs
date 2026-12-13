@@ -41,13 +41,22 @@ fn workflow_plan_requires_an_independent_review_and_disjoint_sources() -> Result
     run(base)?;
     ensure!(dir.join("COMPLETE").is_file());
     let mut reviewed = json!({"reference":{"folder":"series","name":"fixed"},"output":temp.path().join("second"),
-       "segmentation":{"reviewed_reference":dir.join("fixed.nii.gz"),"margin_mm":0.1,"outlines":[{"z":1,"xy":[[0,0],[1,0],[0,1]]}]}});
+       "segmentation":{"reviewed_reference":dir.join("fixed.nii.gz"),"margin_mm":0.5,"outlines":[{"z":1,"xy":[[1,0],[2,0],[1,1]]}]}});
     run(reviewed.clone())?;
     let mask = temp.path().join("second/overlay.nii.gz");
     let volume = crate::dicom::loader::load_nifti_volume(dir.join("fixed.nii.gz"))?;
     let (values, shape) = ritk_nifti::read_nifti_labels(&mask)?;
     assert_eq!(shape, volume.shape);
-    assert_eq!(values.iter().sum::<u32>(), 3);
+    assert_eq!(values.iter().filter(|&&n| n == 1).count(), 3);
+    assert_eq!(values.iter().filter(|&&n| n == 2).count(), 4);
+    let report: serde_json::Value =
+        serde_json::from_slice(&fs::read(temp.path().join("second/measurements.json"))?)?;
+    // Three voxels at 2 × 1.5 × 0.5 mm. Only ±1 column is within 0.5 mm.
+    // The two triangle rows grow from lengths 2 and 1 to 4 and 3.
+    assert_eq!(
+        report["volume_cm3"],
+        json!({"lesion":0.0045,"expanded":0.0105})
+    );
     reviewed["check_only"] = json!(true);
     reviewed["segmentation"]["reviewed_reference"] = json!(mask);
     ensure!(run(reviewed).is_err());

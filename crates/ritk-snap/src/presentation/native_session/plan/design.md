@@ -67,6 +67,8 @@ within the specified Euclidean distance of any foreground center in patient
 space. A physical ball union checks the separable distance field including
 rounding and direction uncertainty. Reject shear or clipped margins. Reopen
 each mask through the viewer and compare geometry and codes. The overlay
-uses 1 for the original contour and 2 for the additional shell. Volumes use
-the absolute determinant of the voxel-to-patient linear map. These are
+uses 1 for the original contour and 2 for the additional shell. The `volume_cm3`
+object in `measurements.json` reports lesion and expanded volumes in cm³.
+Multiply each voxel count by the absolute determinant of the linear
+voxel-to-patient map in mm³ and divide by 1,000. These are
 discrete draft labels and require qualified review.

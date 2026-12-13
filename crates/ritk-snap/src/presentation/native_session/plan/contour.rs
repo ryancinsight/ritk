@@ -246,7 +246,17 @@ pub(super) fn segment(dir: Option<&Path>, v: &LoadedVolume, s: &Segmentation) ->
     save("overlay", &target)?;
     let [a, b, c, d, e, f, g, h, i] = v.direction;
     let determinant = (a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)).abs();
-    let report = serde_json::json!({"draft":true,"margin_mm":s.margin_mm,"voxels":counts,"ml":counts.map(|n|f64::from(n)*determinant*v.spacing.iter().product::<f64>()/1000.),"overlay":["background","lesion","margin only"],"distance_check":"patient-space ball union with voxelwise EDT bounds"});
+    // |det(D diag(spacing))| is in mm³. One cm³ contains 10³ mm³.
+    let [lesion, expanded] =
+        counts.map(|n| f64::from(n) * determinant * v.spacing.iter().product::<f64>() / 1000.);
+    let report = serde_json::json!({
+        "draft":true,
+        "margin_mm":s.margin_mm,
+        "voxels":counts,
+        "volume_cm3":{"lesion":lesion,"expanded":expanded},
+        "overlay":["background","lesion","margin only"],
+        "distance_check":"patient-space ball union with voxelwise EDT bounds"
+    });
     fs::write(
         dir.join("measurements.json"),
         serde_json::to_vec_pretty(&report)?,

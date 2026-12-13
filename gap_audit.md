@@ -2,7 +2,7 @@
 
 ## [minor] AsterSlice 0.5.0
 
-Add a macOS Métis surface, local study plans and reproducible review. Render standalone images in the series bar at their physical aspect ratio (#1544). Validate rectified CT geometry, correct superior orientation for NIfTI and previews, and check physical margins against the distance field. Both directions of the RIRE fixture pass all eight fiducial corners within one CT slice. Require case-specific registration, contour and pixel privacy review. The local macOS run covers 1,218 viewer tests. Eight external-fixture tests remain unrun.
+Add a macOS Métis surface, local study plans and reproducible review. Render standalone images in the series bar at their physical aspect ratio (#1544). Report both contour volumes in cm³. Validate rectified CT geometry, correct superior orientation for NIfTI and previews, and check physical margins against the distance field. Both directions of the RIRE fixture pass all eight fiducial corners within one CT slice. Require case-specific registration, contour and pixel privacy review. The local macOS run covers 1,218 viewer tests. Eight external-fixture tests remain unrun.
 
 ## [minor] ritk-io 0.11.0
 
