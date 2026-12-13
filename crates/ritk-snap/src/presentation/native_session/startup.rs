@@ -60,7 +60,8 @@ pub(super) fn prepare_initial_study(
             }
             _ => path,
         };
-        let tree = scan_folder_for_series(discovery_path)?;
+        let tree =
+            scan_folder_for_series(discovery_path).context("discover initial DICOM input")?;
         let series_count = tree.total_series();
         if series_count == 0 {
             if selected_uid.is_some() {
@@ -68,7 +69,7 @@ pub(super) fn prepare_initial_study(
                     "requested SeriesInstanceUID is absent from the selected folder"
                 ));
             }
-            let volume = load_volume_from_path(path)?;
+            let volume = load_volume_from_path(path).context("open initial RITK study")?;
             app.load_volume(volume, "Loaded DICOM study.".to_owned());
             return Ok(None);
         }
@@ -93,7 +94,7 @@ pub(super) fn prepare_initial_study(
         app.load_volume(volume, status);
         Ok(Some(browser))
     } else {
-        let volume = load_volume_from_path(path)?;
+        let volume = load_volume_from_path(path).context("open initial RITK study")?;
         app.load_volume(volume, "Loaded DICOM study.".to_owned());
         Ok(None)
     }
