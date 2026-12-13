@@ -417,6 +417,8 @@ class Journey:
             errors[name] = status
         check_diagnostics(errors)
         self.select_second()
+        from check_brush import check_brushes
+        check_brushes(self, base, accepted)
         self.record("verified")
         gui.PostMessage(self.hwnd, wc.WM_CLOSE, 0, 0)
 
