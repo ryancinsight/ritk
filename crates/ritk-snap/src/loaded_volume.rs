@@ -77,6 +77,16 @@ pub struct LoadedVolume {
 impl LoadedVolume {
     pub(crate) fn load_status(&self, mut message: String) -> String {
         if let Some(meta) = &self.metadata {
+            if meta.series_instance_uid.is_none()
+                && meta.modality.as_deref() == Some("CT")
+                && meta.slices.len() == 1
+            {
+                if meta.slices[0].sop_class_uid.is_none() {
+                    message.push_str(" — Standalone ACR-NEMA 2.0 CT. No DICOM identity. Grayscale display assumed.");
+                } else {
+                    message.push_str(" — Invalid series UID. Opened as standalone CT.");
+                }
+            }
             let corrected = meta.slice_sources.as_ref().is_some_and(|v| {
                 v.iter()
                     .any(|s| matches!(s, ritk_io::SliceSource::Rectified(_)))

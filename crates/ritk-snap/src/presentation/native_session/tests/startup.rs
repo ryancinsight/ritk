@@ -89,3 +89,36 @@ fn headless_host_rejects_interactive_launch_without_capture_destination() {
     let error = result.expect_err("no interactive native surface on this host");
     assert!(error.to_string().contains("supply a capture destination"));
 }
+
+#[test]
+#[ignore = "requires GDCM_DATA pointing to GDCMData 9b38ac7"]
+fn gdcm_standalone_ct_startup_and_thumbnail() -> anyhow::Result<()> {
+    let source = std::path::PathBuf::from(std::env::var("GDCM_DATA")?);
+    let folder = tempfile::tempdir()?;
+    let names = ["CT-MONO2-8-abdo.dcm", "CT-MONO2-12-lomb-an2.acr"];
+    for name in names {
+        std::fs::copy(source.join(name), folder.path().join(name))?;
+    }
+    let mut indices = Vec::new();
+    for name in names {
+        let path = folder.path().join(name);
+        let mut viewer = create_session(
+            Some(&path),
+            None,
+            false,
+            NativePresentationSelection::Responsive,
+            false,
+            None,
+            Arc::default(),
+        )?;
+        viewer.refresh_frame()?;
+        assert!(viewer.app.presentation_snapshot().loaded());
+        let browser = viewer.series_browser.as_mut().expect("standalone catalog");
+        let index = browser.active_index();
+        assert!(browser.thumbnail(index).is_some());
+        assert!(browser.index_for_uid("").is_none());
+        indices.push(index);
+    }
+    assert_ne!(indices[0], indices[1]);
+    Ok(())
+}

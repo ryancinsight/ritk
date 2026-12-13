@@ -3,6 +3,7 @@
 
 use super::super::{load_volume_from_path, load_volume_from_series_info, scan_folder_for_series};
 use anyhow::{Context, Result};
+use ritk_io::format::dicom::StandaloneCt;
 use std::path::PathBuf;
 
 #[test]
@@ -100,5 +101,101 @@ fn downloadable_ct_geometry() -> Result<()> {
             }
         }
     }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires GDCM_DATA pointing to GDCMData 9b38ac7"]
+fn gdcm_standalone_ct() -> Result<()> {
+    let root = PathBuf::from(std::env::var_os("GDCM_DATA").context("set GDCM_DATA")?);
+    let folder = tempfile::tempdir()?;
+    for (name, warning, sum) in [
+        ("CT-MONO2-8-abdo.dcm", "Invalid series UID", 13856308.),
+        ("CT-MONO2-12-lomb-an2.acr", "ACR-NEMA 2.0", -805697.),
+    ] {
+        let bytes = std::fs::read(root.join(name))?;
+        assert!(StandaloneCt::is_candidate(&bytes), "{name}");
+        let path = folder.path().join(name);
+        std::fs::write(&path, &bytes)?;
+        let dropped = super::super::load_volume_from_bytes(name, &bytes)?;
+        assert_eq!(dropped.shape, [1, 512, 512]);
+        assert_eq!(
+            dropped.data.iter().copied().map(f64::from).sum::<f64>(),
+            sum
+        );
+        assert!(dropped.load_status(String::new()).contains(warning));
+        assert_eq!(load_volume_from_path(&path)?.data, dropped.data);
+        assert_eq!(
+            super::super::load_volume_from_dicom_instance(&path)?.data,
+            dropped.data
+        );
+        assert_eq!(std::fs::read(&path)?, bytes);
+    }
+    let tree = scan_folder_for_series(folder.path())?;
+    assert_eq!(tree.total_series(), 2);
+    for entry in tree.iter_series() {
+        let volume = load_volume_from_series_info(&entry.acquisition)?;
+        assert_eq!(volume.shape, [1, 512, 512]);
+        assert!(volume
+            .metadata
+            .context("CT metadata")?
+            .series_instance_uid
+            .is_none());
+    }
+    Ok(())
+}
+
+#[test]
+fn standalone_ct_does_not_group_invalid_series_ids() -> Result<()> {
+    use super::fixtures::{write_study, SAMPLES, SERIES_UID};
+    let root = tempfile::tempdir()?;
+    let original = write_study(root.path(), "CT", SERIES_UID, &SAMPLES)?;
+    let single = tempfile::tempdir()?;
+    let mut files = Vec::new();
+    for (name, mut bytes) in original {
+        let expected = super::super::load_volume_from_bytes(&name, &bytes)?;
+        assert!(!StandaloneCt::is_candidate(&bytes));
+        let start = bytes
+            .windows(4)
+            .position(|w| w == [0x20, 0, 0x0e, 0])
+            .context("series UID tag")?
+            + 8;
+        assert_eq!(
+            &bytes[start..start + SERIES_UID.len()],
+            SERIES_UID.as_bytes()
+        );
+        bytes[start] = b'X';
+        assert!(StandaloneCt::is_candidate(&bytes));
+        assert!(ritk_io::scan_dicom_part10_bytes(&[(&name, &bytes)]).is_err());
+        let path = single.path().join(&name);
+        std::fs::write(&path, &bytes)?;
+        let v = load_volume_from_path(&path)?;
+        assert_eq!(v.data, expected.data);
+        assert!(v.load_status(String::new()).contains("Invalid series UID"));
+        assert!(v
+            .metadata
+            .context("CT metadata")?
+            .series_instance_uid
+            .is_none());
+        files.push((name, bytes));
+    }
+    let borrowed = files
+        .iter()
+        .map(|(name, data)| (name.clone(), data.as_slice()))
+        .collect::<Vec<_>>();
+    assert!(super::super::load_dicom_series_from_named_bytes(&borrowed).is_err());
+    assert!(load_volume_from_path(single.path()).is_err());
+    let tree = scan_folder_for_series(single.path())?;
+    assert_eq!(tree.total_series(), 3);
+    for entry in tree.iter_series() {
+        assert_eq!(entry.acquisition.instance_count(), 1);
+        assert_eq!(
+            load_volume_from_series_info(&entry.acquisition)?.shape[0],
+            1
+        );
+    }
+    assert!(tree.find_by_uid("").is_none());
+    std::fs::write(single.path().join("DICOMDIR"), b"invalid index")?;
+    assert!(load_volume_from_path(single.path().join(&files[0].0)).is_err());
     Ok(())
 }

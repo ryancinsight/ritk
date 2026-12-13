@@ -237,6 +237,12 @@ sheets and screenshots. A single-volume import still requires a spatial stack.
 An explicit DICOMDIR remains authoritative. Embedded directory records named
 `DIRFILE` are recognized by their storage class and skipped during image scans.
 
+A single monochrome CT with a malformed Series Instance UID or a supported
+ACR-NEMA 2.0 CT file (`.acr`) opens with a warning. Each image gets its own
+browser entry. AsterSlice leaves the source untouched and never combines
+images using a malformed UID. This display fallback does not repair files
+for export.
+
 Classic and Enhanced CT use Image Orientation (Patient), Image Position
 (Patient) and Pixel Spacing to place each plane. The viewer reports the
 nominal gantry tilt and avoids rotating an already corrected series. When
@@ -260,6 +266,11 @@ cargo test --locked -p ritk-snap --lib downloadable_ct_geometry -- --ignored
 
 For manual checks use `In/GE` and `In/Philips/S21610/S2010` in this
 dataset. Its top-level DICOMDIR refers to a different directory layout.
+
+To test standalone viewing, set `GDCM_DATA` to the absolute directory
+containing `CT-MONO2-8-abdo.dcm` and `CT-MONO2-12-lomb-an2.acr` from
+GDCMData revision `9b38ac7`. Run
+`cargo test --locked -p ritk-snap --lib gdcm_standalone_ct -- --ignored`.
 
 ### De-identified export
 
