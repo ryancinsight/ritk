@@ -1706,21 +1706,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "42703706b716c37f96a77aea830392ad231f44c9e9a67872fa5548707e11b11c"
 
 [[package]]
-name = "futures"
-version = "0.3.34"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9a31d2a3fbaaeb2af2368bbdd904aa8e812d3c04a1ee10d3171f52d556e5d0a3"
-dependencies = [
- "futures-channel",
- "futures-core",
- "futures-executor",
- "futures-io",
- "futures-sink",
- "futures-task",
- "futures-util",
-]
-
-[[package]]
 name = "futures-channel"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1735,17 +1720,6 @@ name = "futures-core"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "92d699e522242e69e3003b94ecc1f960f3a5e015aa7c5d7486e65ad01dd94f5e"
-
-[[package]]
-name = "futures-executor"
-version = "0.3.34"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "031b47cf1a3c6cc8bc2fc76cd437f521619387907d469316e7c0bc278f1f5432"
-dependencies = [
- "futures-core",
- "futures-task",
- "futures-util",
-]
 
 [[package]]
 name = "futures-io"
@@ -1793,7 +1767,6 @@ version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0d50a92467f8ba5dd6e3ee5d4bd04d73ab2e4e1c44474a0674821dfce14b79bc"
 dependencies = [
- "futures-channel",
  "futures-core",
  "futures-io",
  "futures-macro",
@@ -3134,11 +3107,11 @@ version = "0.5.0"
 source = "git+https://github.com/ryancinsight/metis.git#f4dd03925f794a048f7b9c0049c5f01712379222"
 dependencies = [
  "metis-core",
- "moirai-async 0.12.1",
- "moirai-executor 0.12.0 (git+https://github.com/ryancinsight/Moirai.git)",
+ "moirai-async",
+ "moirai-executor",
  "moirai-http",
  "moirai-pal 0.12.1",
- "moirai-quic 0.12.0 (git+https://github.com/ryancinsight/Moirai.git)",
+ "moirai-quic",
 ]
 
 [[package]]
@@ -3149,10 +3122,10 @@ dependencies = [
  "eunomia",
  "hermes-simd 0.10.0 (git+https://github.com/ryancinsight/hermes.git)",
  "metis-core",
- "moirai-async 0.12.1",
+ "moirai-async",
  "moirai-http",
  "moirai-pal 0.12.1",
- "moirai-transport 0.12.0 (git+https://github.com/ryancinsight/Moirai.git)",
+ "moirai-transport",
 ]
 
 [[package]]
@@ -3425,33 +3398,16 @@ dependencies = [
 
 [[package]]
 name = "moirai-async"
-version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8077a1d356796a65736a67bf618d43caaa52dcaf37afb754ecfa408f5f90cc9a"
-dependencies = [
- "futures",
- "libc",
- "moirai-async-macros 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "moirai-core 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "moirai-executor 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "moirai-pal 0.12.0",
- "moirai-transport 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "moirai-utils 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "tracing",
-]
-
-[[package]]
-name = "moirai-async"
 version = "0.12.1"
-source = "git+https://github.com/ryancinsight/Moirai.git#2bb509c30f803ed660b62a037b128c62ecf1a515"
+source = "git+https://github.com/ryancinsight/Moirai.git#c910832b124547ab21d396ab7e37227abca6439a"
 dependencies = [
  "futures-io",
  "libc",
- "moirai-async-macros 0.12.0 (git+https://github.com/ryancinsight/Moirai.git)",
+ "moirai-async-macros",
  "moirai-core 0.12.0 (git+https://github.com/ryancinsight/Moirai.git)",
- "moirai-executor 0.12.0 (git+https://github.com/ryancinsight/Moirai.git)",
+ "moirai-executor",
  "moirai-pal 0.12.1",
- "moirai-transport 0.12.0 (git+https://github.com/ryancinsight/Moirai.git)",
+ "moirai-transport",
  "moirai-utils 0.12.0 (git+https://github.com/ryancinsight/Moirai.git)",
  "tracing",
 ]
@@ -3459,18 +3415,7 @@ dependencies = [
 [[package]]
 name = "moirai-async-macros"
 version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1b1dbd5d88309fc4fad5ca251f46da3c83d62a561f48c91231d225c7481be298"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "moirai-async-macros"
-version = "0.12.0"
-source = "git+https://github.com/ryancinsight/Moirai.git#2bb509c30f803ed660b62a037b128c62ecf1a515"
+source = "git+https://github.com/ryancinsight/Moirai.git#c910832b124547ab21d396ab7e37227abca6439a"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3493,7 +3438,7 @@ dependencies = [
 [[package]]
 name = "moirai-core"
 version = "0.12.0"
-source = "git+https://github.com/ryancinsight/Moirai.git#2bb509c30f803ed660b62a037b128c62ecf1a515"
+source = "git+https://github.com/ryancinsight/Moirai.git#c910832b124547ab21d396ab7e37227abca6439a"
 dependencies = [
  "bytemuck",
  "libc",
@@ -3505,7 +3450,7 @@ dependencies = [
 [[package]]
 name = "moirai-crypto"
 version = "0.12.2"
-source = "git+https://github.com/ryancinsight/Moirai.git#2bb509c30f803ed660b62a037b128c62ecf1a515"
+source = "git+https://github.com/ryancinsight/Moirai.git#c910832b124547ab21d396ab7e37227abca6439a"
 dependencies = [
  "aes-gcm",
  "chacha20poly1305",
@@ -3526,28 +3471,13 @@ dependencies = [
 [[package]]
 name = "moirai-executor"
 version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cf9fb6d6ef9fc6d497a5e414e8b02a12c37c18579f1b8bbe57233a8d4d7506c0"
-dependencies = [
- "melinoe 0.10.2 (registry+https://github.com/rust-lang/crates.io-index)",
- "mnemosyne-memory 0.10.2 (registry+https://github.com/rust-lang/crates.io-index)",
- "moirai-core 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "moirai-pal 0.12.0",
- "moirai-scheduler 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "moirai-utils 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "themis-topology 0.11.5",
-]
-
-[[package]]
-name = "moirai-executor"
-version = "0.12.0"
-source = "git+https://github.com/ryancinsight/Moirai.git#2bb509c30f803ed660b62a037b128c62ecf1a515"
+source = "git+https://github.com/ryancinsight/Moirai.git#c910832b124547ab21d396ab7e37227abca6439a"
 dependencies = [
  "melinoe 0.10.2 (git+https://github.com/ryancinsight/melinoe.git)",
  "mnemosyne-memory 0.10.2 (git+https://github.com/ryancinsight/Mnemosyne.git)",
  "moirai-core 0.12.0 (git+https://github.com/ryancinsight/Moirai.git)",
  "moirai-pal 0.12.1",
- "moirai-scheduler 0.12.0 (git+https://github.com/ryancinsight/Moirai.git)",
+ "moirai-scheduler",
  "moirai-utils 0.12.0 (git+https://github.com/ryancinsight/Moirai.git)",
  "themis-topology 0.11.6",
 ]
@@ -3555,11 +3485,11 @@ dependencies = [
 [[package]]
 name = "moirai-http"
 version = "0.12.6"
-source = "git+https://github.com/ryancinsight/Moirai.git#2bb509c30f803ed660b62a037b128c62ecf1a515"
+source = "git+https://github.com/ryancinsight/Moirai.git#c910832b124547ab21d396ab7e37227abca6439a"
 dependencies = [
  "http",
  "httparse",
- "moirai-async 0.12.1",
+ "moirai-async",
  "moirai-crypto",
  "moirai-tls",
 ]
@@ -3567,18 +3497,19 @@ dependencies = [
 [[package]]
 name = "moirai-iter"
 version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c6cfb1057ec07d71fc7be1ff4bacb8c887b342896ea421c0233282be866fcc37"
+source = "git+https://github.com/ryancinsight/Moirai.git#c910832b124547ab21d396ab7e37227abca6439a"
 dependencies = [
- "futures",
+ "futures-core",
+ "futures-util",
  "libc",
- "moirai-core 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "moirai-executor 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "moirai-scheduler 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "moirai-utils 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "moirai-core 0.12.0 (git+https://github.com/ryancinsight/Moirai.git)",
+ "moirai-executor",
+ "moirai-scheduler",
+ "moirai-stream",
+ "moirai-utils 0.12.0 (git+https://github.com/ryancinsight/Moirai.git)",
  "num_cpus",
- "themis-topology 0.11.5",
- "thiserror 1.0.69",
+ "pin-project-lite",
+ "themis-topology 0.11.6",
 ]
 
 [[package]]
@@ -3605,7 +3536,7 @@ dependencies = [
 [[package]]
 name = "moirai-pal"
 version = "0.12.1"
-source = "git+https://github.com/ryancinsight/Moirai.git#2bb509c30f803ed660b62a037b128c62ecf1a515"
+source = "git+https://github.com/ryancinsight/Moirai.git#c910832b124547ab21d396ab7e37227abca6439a"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -3630,35 +3561,20 @@ dependencies = [
 [[package]]
 name = "moirai-parallel"
 version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aeca2e366ce19012893114385ca26f4868e22c07d1f5b5143938c4d83ba37d38"
+source = "git+https://github.com/ryancinsight/Moirai.git#c910832b124547ab21d396ab7e37227abca6439a"
 dependencies = [
- "melinoe 0.10.2 (registry+https://github.com/rust-lang/crates.io-index)",
- "moirai-core 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "moirai-executor 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "themis-topology 0.11.5",
+ "melinoe 0.10.2 (git+https://github.com/ryancinsight/melinoe.git)",
+ "moirai-core 0.12.0 (git+https://github.com/ryancinsight/Moirai.git)",
+ "moirai-executor",
+ "themis-topology 0.11.6",
 ]
 
 [[package]]
 name = "moirai-quic"
 version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "788faea9fd254cfcff0108920b6ac7ba603dca7de4f5a850df119300c785f71d"
+source = "git+https://github.com/ryancinsight/Moirai.git#c910832b124547ab21d396ab7e37227abca6439a"
 dependencies = [
- "moirai-async 0.12.0",
- "moirai-core 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "moirai-pal 0.12.0",
- "quinn",
- "rustls",
- "tracing",
-]
-
-[[package]]
-name = "moirai-quic"
-version = "0.12.0"
-source = "git+https://github.com/ryancinsight/Moirai.git#2bb509c30f803ed660b62a037b128c62ecf1a515"
-dependencies = [
- "moirai-async 0.12.1",
+ "moirai-async",
  "moirai-core 0.12.0 (git+https://github.com/ryancinsight/Moirai.git)",
  "moirai-pal 0.12.1",
  "quinn",
@@ -3669,40 +3585,26 @@ dependencies = [
 [[package]]
 name = "moirai-runtime"
 version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "11422482b4f815c310c20807bd9b95a9c2f7bf18b9007a2ff510092baa2fc58e"
+source = "git+https://github.com/ryancinsight/Moirai.git#c910832b124547ab21d396ab7e37227abca6439a"
 dependencies = [
- "melinoe 0.10.2 (registry+https://github.com/rust-lang/crates.io-index)",
- "mnemosyne-memory 0.10.2 (registry+https://github.com/rust-lang/crates.io-index)",
- "moirai-async 0.12.0",
- "moirai-core 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "moirai-executor 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "melinoe 0.10.2 (git+https://github.com/ryancinsight/melinoe.git)",
+ "mnemosyne-memory 0.10.2 (git+https://github.com/ryancinsight/Mnemosyne.git)",
+ "moirai-async",
+ "moirai-core 0.12.0 (git+https://github.com/ryancinsight/Moirai.git)",
+ "moirai-executor",
  "moirai-iter",
  "moirai-parallel",
- "moirai-quic 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "moirai-scheduler 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "moirai-quic",
+ "moirai-scheduler",
  "moirai-sync",
- "moirai-transport 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "moirai-utils 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "moirai-transport",
+ "moirai-utils 0.12.0 (git+https://github.com/ryancinsight/Moirai.git)",
 ]
 
 [[package]]
 name = "moirai-scheduler"
 version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "afa0cab53c6ac9c0057d473420e2bced220fc3469d492b95a0b67490f1ebe1fa"
-dependencies = [
- "loom",
- "mnemosyne-memory 0.10.2 (registry+https://github.com/rust-lang/crates.io-index)",
- "moirai-core 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "moirai-utils 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "num_cpus",
-]
-
-[[package]]
-name = "moirai-scheduler"
-version = "0.12.0"
-source = "git+https://github.com/ryancinsight/Moirai.git#2bb509c30f803ed660b62a037b128c62ecf1a515"
+source = "git+https://github.com/ryancinsight/Moirai.git#c910832b124547ab21d396ab7e37227abca6439a"
 dependencies = [
  "loom",
  "mnemosyne-memory 0.10.2 (git+https://github.com/ryancinsight/Mnemosyne.git)",
@@ -3712,23 +3614,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "moirai-stream"
+version = "0.12.0"
+source = "git+https://github.com/ryancinsight/Moirai.git#c910832b124547ab21d396ab7e37227abca6439a"
+dependencies = [
+ "futures-core",
+]
+
+[[package]]
 name = "moirai-sync"
 version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b26fb8d638408ca2a000aa9d265d46a4ce739c85bc70bdfcb540771ffe392fb8"
+source = "git+https://github.com/ryancinsight/Moirai.git#c910832b124547ab21d396ab7e37227abca6439a"
 dependencies = [
  "libc",
- "moirai-core 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "moirai-utils 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "moirai-core 0.12.0 (git+https://github.com/ryancinsight/Moirai.git)",
+ "moirai-utils 0.12.0 (git+https://github.com/ryancinsight/Moirai.git)",
 ]
 
 [[package]]
 name = "moirai-tls"
 version = "0.12.2"
-source = "git+https://github.com/ryancinsight/Moirai.git#2bb509c30f803ed660b62a037b128c62ecf1a515"
+source = "git+https://github.com/ryancinsight/Moirai.git#c910832b124547ab21d396ab7e37227abca6439a"
 dependencies = [
  "futures-rustls",
- "moirai-async 0.12.1",
+ "moirai-async",
  "moirai-crypto",
  "rustls-pki-types",
  "webpki-roots",
@@ -3737,25 +3646,12 @@ dependencies = [
 [[package]]
 name = "moirai-transport"
 version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9f52a6919845900dea470730922cd730984f220daedf0f78121acba26379728e"
-dependencies = [
- "bytemuck",
- "libc",
- "moirai-core 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "moirai-scheduler 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "moirai-utils 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
-]
-
-[[package]]
-name = "moirai-transport"
-version = "0.12.0"
-source = "git+https://github.com/ryancinsight/Moirai.git#2bb509c30f803ed660b62a037b128c62ecf1a515"
+source = "git+https://github.com/ryancinsight/Moirai.git#c910832b124547ab21d396ab7e37227abca6439a"
 dependencies = [
  "bytemuck",
  "libc",
  "moirai-core 0.12.0 (git+https://github.com/ryancinsight/Moirai.git)",
- "moirai-scheduler 0.12.0 (git+https://github.com/ryancinsight/Moirai.git)",
+ "moirai-scheduler",
  "moirai-utils 0.12.0 (git+https://github.com/ryancinsight/Moirai.git)",
 ]
 
@@ -3768,7 +3664,7 @@ checksum = "169dbabce30dffaa19e5d190408d6fbfa2145822646e64c683bfd45d2d564682"
 [[package]]
 name = "moirai-utils"
 version = "0.12.0"
-source = "git+https://github.com/ryancinsight/Moirai.git#2bb509c30f803ed660b62a037b128c62ecf1a515"
+source = "git+https://github.com/ryancinsight/Moirai.git#c910832b124547ab21d396ab7e37227abca6439a"
 
 [[package]]
 name = "moxcms"

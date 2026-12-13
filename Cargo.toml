@@ -312,3 +312,6 @@ unwrap_used = "deny"
 print_stdout = "deny"
 print_stderr = "deny"
 dbg_macro = "deny"
+
+[patch.crates-io]
+moirai-runtime = { git = "https://github.com/ryancinsight/Moirai.git" }
