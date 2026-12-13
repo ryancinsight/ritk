@@ -26,6 +26,7 @@ mod enhanced_pet;
 #[cfg(windows)]
 mod host_capture;
 mod interaction;
+mod label_planes;
 mod length_edit;
 mod manual_capture;
 mod measurement_overlay;
