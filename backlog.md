@@ -2,13 +2,11 @@
 
 [minor] ritk-io 0.11.0 — Manual inspection is still required for embedded text. Track wider confidentiality work in #1338 and #1363.
 
-[patch] ritk-filter 0.7.1 and ritk-nifti 0.6.1 — Keep these versions outside the automatic publication cohort pending registry qualification.
-
 [Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
 
 Target: AsterSlice and RITK 1.0.0. The [sprint plan](docs/ritk-v1-sprint-plan.md) assigns repository and crate versions, dependencies and acceptance criteria. The [stable qualification record](docs/ritk-stable-qualification.md) tracks the release gates. [Executed verification](gap_audit.md#10-candidate-verification) records completed checks.
 
-[major] Hold ritk-codecs 0.9.0 and ritk-dicom 0.7.0 out of automatic publication after [#1444](https://github.com/ryancinsight/ritk/pull/1444). Verify the registry graph and obtain coordinated approval before the RITK I/O consumer release ([ADR 0072](docs/adr/0072-dicom-frame-migration.md)).
+[major] Hold ritk-codecs 0.9.0 and ritk-dicom 0.7.0 out of automatic publication after [#1444](https://github.com/ryancinsight/ritk/pull/1444). Verify the registry graph and obtain coordinated approval before the RITK I/O consumer release ([ADR 0072](docs/adr/0072-dicom-frame-migration.md)). Keep ritk-filter 0.7.1 and ritk-nifti 0.6.1 outside automatic publication pending registry qualification.
 
 ## Active release sequence
 
