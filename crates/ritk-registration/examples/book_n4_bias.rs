@@ -12,6 +12,7 @@
 use anyhow::{bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use coeus_core::SequentialBackend;
+use core::num::NonZeroU64;
 use eunomia::convert::IntegerTarget;
 use image::{codecs::png::PngEncoder, ColorType, ImageEncoder, Rgb, RgbImage};
 use ritk_filter::{bias::N4Config, N4BiasFieldCorrectionFilter};
@@ -19,8 +20,11 @@ use ritk_io::{format::metaimage::native::MetaImageReader, ImageReader};
 use ritk_spatial::VolumeDims;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use tyche_core::statistics::{EmpiricalProbability, SelectionSample};
 
 type Backend = SequentialBackend;
+
+const HUNDRED: NonZeroU64 = NonZeroU64::MIN.saturating_add(99);
 
 const MR_PATH: &str = "test_data/registration/rire/training_001_mr_T1.mha";
 const DISPLAY_WIDTH: u32 = 256;
@@ -35,14 +39,16 @@ fn read_input() -> Result<ritk_image::Image<f32, Backend, 3>> {
         .with_context(|| format!("read RIRE MR volume {MR_PATH}"))
 }
 
-fn percentile(values: &[f32], hundredths: usize) -> Result<f32> {
-    use tyche_core::statistics::{floor_quantiles_in_place, EmpiricalProbability};
-    let mut finite: Vec<_> = values.iter().copied().filter(|v| v.is_finite()).collect();
-    let p = EmpiricalProbability::new(
-        u64::try_from(hundredths)?,
-        core::num::NonZeroU64::new(100).context("positive denominator")?,
-    )?;
-    Ok(floor_quantiles_in_place(&mut finite, [p])?[0])
+fn floor_quantile(values: &[f32], probability: EmpiricalProbability) -> Result<f32> {
+    let mut finite: Vec<f32> = values
+        .iter()
+        .copied()
+        .filter(|value| value.is_finite())
+        .collect();
+    if finite.is_empty() {
+        bail!("cannot compute a percentile from an empty finite sample");
+    }
+    Ok(SelectionSample::new(&mut finite)?.floor_rank_quantile(probability))
 }
 
 fn slice(values: &[f32], shape: [usize; 3], z: usize) -> Result<&[f32]> {
@@ -78,13 +84,13 @@ fn grayscale(values: &[f32], lower: f32, upper: f32) -> Result<Vec<Rgb<u8>>> {
         .collect())
 }
 
-fn absolute_percentile(values: &[f32], hundredths: usize) -> Result<f32> {
+fn absolute_floor_quantile(values: &[f32], probability: EmpiricalProbability) -> Result<f32> {
     let magnitudes: Vec<f32> = values
         .iter()
         .filter(|value| value.is_finite())
         .map(|value| value.abs())
         .collect();
-    percentile(&magnitudes, hundredths)
+    floor_quantile(&magnitudes, probability)
 }
 
 fn diverging(values: &[f32], extent: f32) -> Result<Vec<Rgb<u8>>> {
@@ -194,10 +200,10 @@ fn write_figure(
     let axial_slice = shape[0] / 2;
     let input_slice = slice(input, shape, axial_slice)?;
     let corrected_slice = slice(corrected, shape, axial_slice)?;
-    let input_lower = percentile(input_slice, 2)?;
-    let input_upper = percentile(input_slice, 98)?;
-    let corrected_lower = percentile(corrected_slice, 2)?;
-    let corrected_upper = percentile(corrected_slice, 98)?;
+    let input_lower = floor_quantile(input_slice, EmpiricalProbability::new(2, HUNDRED)?)?;
+    let input_upper = floor_quantile(input_slice, EmpiricalProbability::new(98, HUNDRED)?)?;
+    let corrected_lower = floor_quantile(corrected_slice, EmpiricalProbability::new(2, HUNDRED)?)?;
+    let corrected_upper = floor_quantile(corrected_slice, EmpiricalProbability::new(98, HUNDRED)?)?;
     let display_lower = input_lower.min(corrected_lower);
     let display_upper = input_upper.max(corrected_upper);
     let field: Vec<f32> = input_slice
@@ -216,7 +222,7 @@ fn write_figure(
             }
         })
         .collect();
-    let field_median = percentile(&field, 50)?;
+    let field_median = floor_quantile(&field, EmpiricalProbability::new(50, HUNDRED)?)?;
     let field_deviation: Vec<f32> = field
         .iter()
         .map(|value| {
@@ -227,9 +233,11 @@ fn write_figure(
             }
         })
         .collect();
-    let relative_extent = absolute_percentile(&field_deviation, 98)?.max(1.0);
-    let field_lower = percentile(&field, 2)?;
-    let field_upper = percentile(&field, 98)?;
+    let relative_extent =
+        absolute_floor_quantile(&field_deviation, EmpiricalProbability::new(98, HUNDRED)?)?
+            .max(1.0);
+    let field_lower = floor_quantile(&field, EmpiricalProbability::new(2, HUNDRED)?)?;
+    let field_upper = floor_quantile(&field, EmpiricalProbability::new(98, HUNDRED)?)?;
     let panel_shape = [1, shape[1], shape[2]];
     let input_panel = render_panel(
         &grayscale(input_slice, display_lower, display_upper)?,

@@ -35,7 +35,9 @@ pub struct ImageStatistics {
     pub mean: f32,
     /// Standard deviation with the requested `ddof` (0 = population, 1 = sample).
     pub std: f32,
-    /// Percentiles: \[p25, p50, p75\].
+    /// Percentiles: \[p25, p50, p75\], selected at zero-based floor ranks
+    /// `floor(n * p)`. For even `n`, p50 is the upper middle observation,
+    /// not the interpolated sample median used by the noise estimator.
     pub percentiles: [f32; 3],
 }
 
@@ -156,6 +158,7 @@ pub fn masked_statistics_from_slices(
 /// # Precision
 /// Moirai merges Tyche's checked f64 moments from each partition before
 /// selection reorders the sample. The final denominator is n minus ddof.
+///
 /// # Errors
 ///
 /// Returns a typed error for empty or non-finite input, or when `ddof` is
@@ -208,7 +211,7 @@ fn compute_from_validated_owned(mut buffer: Vec<f32>, ddof: usize) -> ImageStati
     debug_assert!(n > 0, "validated statistics input is non-empty");
     debug_assert!(ddof < n, "validated ddof is less than sample count");
 
-    use tyche_core::statistics::{floor_quantiles_in_place, CheckedMoments, EmpiricalProbability};
+    use tyche_core::statistics::{CheckedMoments, EmpiricalProbability, SelectionSample};
     // Finite f32 observations and their centered products fit in f64 for
     // every addressable slice. Merge Tyche states on Moirai partitions.
     let (min, max, moments) = moirai::fold_reduce_with::<moirai::Adaptive, _, _, _, _>(
@@ -233,8 +236,9 @@ fn compute_from_validated_owned(mut buffer: Vec<f32>, ddof: usize) -> ImageStati
         )
         .expect("valid quartile")
     });
-    let percentiles =
-        floor_quantiles_in_place(values, quarters).expect("validated finite observations");
+    let percentiles = SelectionSample::new(values)
+        .expect("validated finite observations")
+        .floor_rank_quantiles(quarters);
 
     ImageStatistics {
         min,
