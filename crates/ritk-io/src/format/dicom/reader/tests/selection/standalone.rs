@@ -43,3 +43,21 @@ fn standalone_ct_is_budgeted_and_never_groups_malformed_uids() {
     assert_eq!(result.shape, [1, 2, 2]);
     assert_eq!(result.volume.as_slice(), &[17.0; 4]);
 }
+
+#[test]
+fn viewer_skips_unnamed_prefix_matches_that_are_not_dicom() {
+    let directory = tempfile::tempdir().expect("test directory");
+    let root = directory.path();
+    std::fs::write(root.join("good.dcm"), instance(Some(SERIES), 1, 17)).expect("good frame");
+    // (0008,0005) "ISO_IR 100", implicit little endian, with no SOP identity.
+    let mut stray = vec![0x08, 0x00, 0x05, 0x00, 10, 0, 0, 0];
+    stray.extend_from_slice(b"ISO_IR 100");
+    std::fs::write(root.join("notes"), &stray).expect("stray file");
+
+    let rows = DicomStudyCatalog::display_entries(root).expect("viewer catalog");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].series_instance_uid.as_str(), SERIES);
+
+    std::fs::rename(root.join("notes"), root.join("notes.dcm")).expect("rename");
+    assert!(DicomStudyCatalog::display_entries(root).is_err());
+}

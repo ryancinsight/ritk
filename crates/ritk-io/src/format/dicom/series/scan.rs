@@ -2,10 +2,12 @@
 
 use crate::format::dicom::reader::dicomdir::discover_candidates;
 use anyhow::{Context, Result};
-use ritk_dicom::{scan_part10_attributes, tags};
+use ritk_dicom::tags;
 use std::path::Path;
 
+use crate::format::dicom::export_source::has_part10_prefix_bytes;
 use crate::format::dicom::identity::image_series_uid_from;
+use crate::format::dicom::reader::import::scan_import_attributes;
 use crate::format::dicom::reader::types::{literal_arraystring, truncate_arraystring};
 use crate::format::dicom::reader::DicomReadBudget;
 
@@ -53,13 +55,24 @@ enum Member {
     Standalone(DicomSeriesInfo),
 }
 
+/// Whether the name alone, not a content hint, marks the file as DICOM.
+fn named_dicom(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ["dcm", "dicom", "ima"]
+                .iter()
+                .any(|known| ext.eq_ignore_ascii_case(known))
+        })
+}
+
 pub(super) fn scan_candidates(
     path: &Path,
     budget: &DicomReadBudget,
     viewer: bool,
 ) -> Result<Vec<DicomSeriesInfo>> {
     let parser_budget = budget.parser();
-    let entries = discover_candidates(path, budget, viewer)?;
+    let entries = discover_candidates(path, budget, viewer, None)?;
 
     if entries.is_empty() {
         return Ok(Vec::new());
@@ -69,7 +82,7 @@ pub(super) fn scan_candidates(
         .context("DICOM catalog candidate count exceeds budget")?;
     let declared_bytes = entries.iter().try_fold(0_usize, |total, entry| {
         let declared = std::fs::metadata(entry)
-            .with_context(|| format!("failed to inspect discovered DICOM member {entry:?}"))?
+            .context("failed to inspect discovered DICOM member")?
             .len();
         let member_bytes = parser_budget
             .checked_bytes(declared, "DICOM catalog member")
@@ -104,12 +117,11 @@ pub(super) fn scan_candidates(
             && file_path
                 .extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case("acr"))
-            && !bytes.starts_with(b"DICM")
-            && bytes.get(128..132) != Some(b"DICM")
+            && !has_part10_prefix_bytes(&bytes)
         {
             return standalone(file_path, bytes);
         }
-        let attributes = scan_part10_attributes(
+        let scanned = scan_import_attributes(
             &bytes,
             &parser_budget,
             [
@@ -127,10 +139,25 @@ pub(super) fn scan_candidates(
                 stack::DIFFUSION_B_VALUE,
                 stack::DIFFUSION_GRADIENT_ORIENTATION,
             ],
-        )
-        .context("failed to parse discovered DICOM member")?;
+        );
+        let attributes = match scanned {
+            Ok(attributes) => attributes,
+            // The viewer admits unnamed files by a cheap native prefix hint.
+            // One that is neither importable nor a standalone CT is not a
+            // DICOM member, so it must not hide the rest of the folder.
+            Err(error) if viewer && !has_part10_prefix_bytes(&bytes) => {
+                let named = named_dicom(file_path);
+                return match standalone(file_path, bytes) {
+                    Ok(member) => Ok(member),
+                    Err(_) if !named => Ok(None),
+                    Err(_) => Err(error.context("failed to parse discovered DICOM member")),
+                };
+            }
+            Err(error) => return Err(error.context("failed to parse discovered DICOM member")),
+        };
         let text = AttributeText::new(&attributes)?;
-        let identity = if attributes.primitive(tags::SOP_CLASS_UID)?.is_none()
+        let identity = if has_part10_prefix_bytes(&bytes)
+            && attributes.primitive(tags::SOP_CLASS_UID)?.is_none()
             && attributes.primitive(tags::SERIES_INSTANCE_UID)?.is_none()
         {
             // The lightweight dataset scan omits the File Meta SOP class.
@@ -164,18 +191,31 @@ pub(super) fn scan_candidates(
         let temporal = text.default_text(stack::TEMPORAL_POSITION_IDENTIFIER)?;
         let acquisition = text.default_text(stack::ACQUISITION_NUMBER)?;
         let series_number = text.default_text(stack::SERIES_NUMBER)?;
-        let b_value = attributes.primitive(stack::DIFFUSION_B_VALUE)?;
-        let direction = attributes.primitive(stack::DIFFUSION_GRADIENT_ORIENTATION)?;
+        let diffusion = |tag| -> Result<Option<stack::DiffusionAttribute<'_>>> {
+            let Some(bytes) = attributes.primitive(tag)? else {
+                return Ok(None);
+            };
+            let vr = attributes
+                .primitive_vr(tag)
+                .context("missing diffusion VR")?;
+            Ok(Some(stack::DiffusionAttribute::new(
+                bytes,
+                vr,
+                attributes.transfer_syntax(),
+            )))
+        };
+        let b_value = diffusion(stack::DIFFUSION_B_VALUE)?;
+        let direction = diffusion(stack::DIFFUSION_GRADIENT_ORIENTATION)?;
+        // Study Open displays the outer error. Preserve the attribute-specific
+        // reason without including potentially identifying file or directory names.
         let stack_key = acquisition_stack_key(
             echo.as_deref(),
             temporal.as_deref(),
             acquisition.as_deref(),
             b_value,
             direction,
-        )
-        .with_context(|| format!("invalid acquisition stack key in {}", file_path.display()))?;
-        let series_number = parse_series_number(series_number.as_deref())
-            .with_context(|| format!("invalid SeriesNumber in {}", file_path.display()))?;
+        )?;
+        let series_number = parse_series_number(series_number.as_deref())?;
         let position = stack::parse_patient_position(
             text.default_text(stack::IMAGE_POSITION_PATIENT)?.as_deref(),
         );
