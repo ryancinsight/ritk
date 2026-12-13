@@ -75,7 +75,7 @@ fn native_anonymize_basic_replaces_identifiers_and_instance_uids() {
     assert_eq!(
         session.app.status_message,
         format!(
-            "Active study (Basic): 3 DICOM instance(s) exported. Burned-in text remains. Destination {}",
+            "Active study (Basic): 3 DICOM instance(s) exported. 0 presentations omitted. Review pixels for embedded text. Destination {}",
             output.display()
         )
     );
@@ -105,7 +105,7 @@ fn native_anonymize_strict_also_empties_the_study_date() {
     assert_eq!(
         session.app.status_message,
         format!(
-            "Active study (Strict): 3 DICOM instance(s) exported. Burned-in text remains. Destination {}",
+            "Active study (Strict): 3 DICOM instance(s) exported. 0 presentations omitted. Review pixels for embedded text. Destination {}",
             output.display()
         )
     );

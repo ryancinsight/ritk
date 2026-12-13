@@ -1,4 +1,4 @@
-//! Orient a DICOM reading pane from its patient-space edges, before user controls.
+//! Orient a patient-space reading pane from its patient-space edges, before user controls.
 use super::orientation::orientation_labels;
 use crate::ui::ViewTransform;
 

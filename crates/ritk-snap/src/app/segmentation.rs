@@ -5,8 +5,8 @@
 //! load preserves labels, undo/redo, the active label and the current study.
 
 mod dicom;
-mod grid;
-mod nifti;
+pub(crate) mod grid;
+pub(crate) mod nifti;
 
 use super::state::SnapApp;
 use crate::{label::LabelEditor, LoadedVolume};

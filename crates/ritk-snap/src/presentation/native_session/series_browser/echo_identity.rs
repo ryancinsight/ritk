@@ -194,3 +194,39 @@ fn duplicate_position_in_one_echo_is_ambiguous() {
     let _assert = tracing::info_span!("assert").entered();
     assert!(format!("{error:#}").contains("share a slice position"));
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn workflow_review_rejects_shared_echo_uid_before_applying_labels() -> anyhow::Result<()> {
+    use super::super::{
+        review::Review, startup::create_session, NativePresentationMode,
+        NativePresentationSelection,
+    };
+    let _trace = test_trace();
+    let arrange = tracing::info_span!("arrange").entered();
+    let dir = tempfile::tempdir()?;
+    let instance = write_echo(dir.path(), "a.dcm", "2.25.1393.1.1.1", "1", 10);
+    write_echo(dir.path(), "b.dcm", "2.25.1393.1.1.2", "2", 200);
+    let review: Review = serde_json::from_str(r#"{"voxel":[0,0,0],"window":[100,200]}"#)?;
+    let launch = |path: &Path, uid: Option<&str>| {
+        create_session(
+            Some(path),
+            uid,
+            false,
+            NativePresentationSelection::Fixed(NativePresentationMode::Orthogonal),
+            false,
+            None,
+            Arc::default(),
+        )
+    };
+    let uid = Some("2.25.1393.1.1");
+    drop(arrange);
+    let act = tracing::info_span!("act").entered();
+    let shared = review.apply(&mut launch(dir.path(), uid)?, uid);
+    let unselected = review.apply(&mut launch(dir.path(), None)?, None);
+    let explicit = review.apply(&mut launch(&instance, None)?, None);
+    drop(act);
+    let _assert = tracing::info_span!("assert").entered();
+    assert!(shared.is_err() && unselected.is_err());
+    explicit
+}
