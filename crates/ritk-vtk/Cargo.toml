@@ -15,7 +15,7 @@ license.workspace = true
 [dependencies]
 consus-core = { workspace = true }
 iris = { workspace = true }
-ritk-image = { path = "../ritk-image", version = "0.6.0" }
+ritk-image = { path = "../ritk-image", version = "0.7.0" }
 ritk-spatial = { workspace = true }
 coeus-core = { workspace = true }
 consus-io = { workspace = true }
