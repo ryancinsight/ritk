@@ -1,6 +1,6 @@
 # RITK execution backlog
 
-[minor] AsterSlice 0.5.0 — Require case-specific registration, contour and pixel privacy review. The local macOS run covers 1,214 viewer tests. Eight external-fixture tests remain unrun.
+[minor] AsterSlice 0.5.0 — Verify standalone preview updates (#1544) on each desktop. Require case-specific registration, contour and pixel privacy review. The local macOS run covers 1,214 viewer tests. Eight external-fixture tests remain unrun.
 
 [minor] ritk-io 0.11.0 — Manual inspection is still required for embedded text. Track wider confidentiality work in #1338 and #1363.
 
