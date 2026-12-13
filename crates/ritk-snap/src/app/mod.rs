@@ -51,9 +51,7 @@ mod presentation_snapshot;
 
 mod screen_image_geometry;
 
-// Label-file admission against the loaded lattice. No host opens label files
-// yet, so the shared logic ships with its tests for a future Métis importer.
-#[cfg(all(not(target_arch = "wasm32"), test))]
+#[cfg(not(target_arch = "wasm32"))]
 mod segmentation;
 mod slice_ops;
 pub(crate) mod state;

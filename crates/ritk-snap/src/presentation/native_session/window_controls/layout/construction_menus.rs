@@ -3,6 +3,7 @@
 //! The menu tables live beside the panel constructor without growing it past
 //! the file budget; `construction` reimports what `ChromeLayout::new` needs.
 
+use super::super::super::labels::LabelAction;
 use super::super::super::layout::WorkspaceLayout;
 use super::super::{Menu, WindowAction};
 use crate::app::SnapApp;
@@ -29,7 +30,27 @@ const FILE_ITEMS: &[(&str, WindowAction)] = &[
     ("Add Study...", WindowAction::AddStudy),
     #[cfg(not(target_arch = "wasm32"))]
     ("Repair Study Copy...", WindowAction::RepairStudy),
-    ("Exit", WindowAction::Exit),
+];
+
+const LABEL_ITEMS: &[(&str, WindowAction)] = &[
+    #[cfg(not(target_arch = "wasm32"))]
+    (
+        "Import NIfTI labels...",
+        WindowAction::Labels(LabelAction::Nifti),
+    ),
+    ("Next label", WindowAction::Labels(LabelAction::Next)),
+    (
+        "Toggle label visibility",
+        WindowAction::Labels(LabelAction::Visibility),
+    ),
+    (
+        "Undo label edit  Ctrl+Z",
+        WindowAction::Labels(LabelAction::Undo),
+    ),
+    (
+        "Redo label edit  Ctrl+Y",
+        WindowAction::Labels(LabelAction::Redo),
+    ),
 ];
 
 const IMAGE_SORTS: &[(&str, ImageSortMode)] = &[
@@ -107,7 +128,7 @@ pub(super) fn menu_item_count(
     workspace_layout: WorkspaceLayout,
 ) -> usize {
     match menu {
-        Menu::File => FILE_ITEMS.len(),
+        Menu::File => FILE_ITEMS.len() + usize::from(app.loaded.is_some()) * LABEL_ITEMS.len() + 1,
 
         Menu::Anonymize => ANONYMIZE_ITEMS.len(),
         Menu::View => {
@@ -187,8 +208,13 @@ pub(super) fn menu_item(
         }
     }
     match menu {
+        Menu::File if index == menu_item_count(menu, app, workspace_layout) - 1 => {
+            Ok(("Exit", WindowAction::Exit, false))
+        }
         Menu::File => FILE_ITEMS
-            .get(index)
+            .iter()
+            .chain(LABEL_ITEMS)
+            .nth(index)
             .map(|&(label, action)| (label, action, false))
             .ok_or_else(|| anyhow!("native File menu row is outside its items")),
 

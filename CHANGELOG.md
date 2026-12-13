@@ -68,6 +68,7 @@
 - [patch] Exercise segmentation import and rejected-grid undo history after the first brush stroke in both lazy and preallocated editor sessions.
 - [patch] Sample the displayed CT plane and keep annotations and calibration on their source image across sorts. Cancel measurements interrupted by a slice change (#1462).
 - [patch] Follow sorted DICOM planes in comparison cursors, reference lines, automatic and manual position links and registration previews (#1462).
+- [patch] Import grid-matched NIfTI masks in the Windows workstation. Select and show labels and undo or redo brush edits in the active panel (#1480, #1481).
 - [patch] Draw visible segmentation labels on the acquired plane in native and browser slice views. Keep labels aligned through sorting, flips, rotation and zoom. Route single-canvas input to its displayed axis (#1480).
 - [patch] Paint and erase on the displayed physical slice after DICOM image sorting (#1462).
 - [patch] Give each imported NIfTI foreground ID a visible label and select the smallest foreground ID across stored voxels and supplied labels. Keep existing names, colors and visibility (#1480).

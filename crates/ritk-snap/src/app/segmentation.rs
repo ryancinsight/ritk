@@ -4,6 +4,8 @@
 //! used for painting. Failure changes only the status text, so a rejected
 //! load preserves labels, undo/redo, the active label and the current study.
 
+// Interactive SEG selection still requires frame of reference identity.
+#[cfg(test)]
 mod dicom;
 mod grid;
 mod nifti;
@@ -18,6 +20,7 @@ impl SnapApp {
         self.import_labels(path, "segmentation", nifti::read);
     }
 
+    #[cfg(test)]
     pub(crate) fn load_segmentation_dicom_seg_file(&mut self, path: &Path) {
         self.import_labels(path, "DICOM-SEG", dicom::read);
     }
@@ -34,13 +37,15 @@ impl SnapApp {
         };
         match read(path, volume) {
             Ok(map) => {
-                self.label_editor = Some(LabelEditor::from_label_map(map));
+                let editor = LabelEditor::from_label_map(map);
+                let active = editor.active_label_id();
+                self.label_editor = Some(editor);
                 self.bump_visual_revision();
-                self.status_message = format!("Loaded {kind} from {}", path.display());
+                self.status_message = format!("Loaded {kind}. Active label {active}.");
                 tracing::info!(kind, "loaded segmentation on the study grid");
             }
             Err(error) => {
-                self.status_message = format!("{kind} load failed: {error:#}");
+                self.status_message = format!("{kind} load failed: {error}");
                 tracing::error!(kind, %error, "rejected segmentation");
             }
         }

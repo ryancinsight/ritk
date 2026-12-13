@@ -350,6 +350,16 @@ impl SnapApp {
             }
             _ => return,
         };
+        if tool == ToolKind::LabelPaint
+            && let Some(active) = editor
+                .current_map()
+                .table
+                .get_label(editor.active_label_id())
+            && active.visible == ritk_annotation::Visibility::Hidden
+        {
+            self.status_message = format!("Show label {} before painting.", active.id);
+            return;
+        }
         if owner.is_some() {
             editor.begin_stroke();
         }
