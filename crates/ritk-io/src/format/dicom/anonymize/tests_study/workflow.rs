@@ -75,6 +75,7 @@ fn workflow_excludes_protocol_and_blocks_burned_in_pixels() -> TestResult {
     drop(act);
     let _assert = tracing::info_span!("assert").entered();
     assert_eq!(report.instances_written, 1);
+    assert_eq!(report.presentations_omitted, 1);
     assert!(result.is_err());
     assert!(listing(blocked.path())?.is_empty());
     Ok(())
@@ -109,5 +110,24 @@ fn workflow_step_repeated_in_another_object_blocks_both_outputs() -> TestResult 
     assert!(matches!(disk, Err(StudyAnonymizeError::Verification(_))));
     assert!(memory.is_err());
     assert!(listing(output.path())?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn workflow_capture_class_in_file_meta_is_excluded() -> TestResult {
+    let _trace = workflow_trace();
+    let arrange = tracing::info_span!("arrange").entered();
+    let mut file = instance("1.2.3.10", "1.2.3.10.1", "1.2.840.10008.5.1.4.1.1.7")?;
+    file.remove_element(DicomTag::new(8, 0x16));
+    let strict = AnonymizeOptions {
+        profile: AnonymizationProfile::Enhanced,
+        ..options()
+    };
+    drop(arrange);
+    let act = tracing::info_span!("act").entered();
+    let allowed = super::super::study::exportable(&file, &strict)?;
+    drop(act);
+    let _assert = tracing::info_span!("assert").entered();
+    assert!(!allowed);
     Ok(())
 }

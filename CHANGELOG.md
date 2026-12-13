@@ -10,7 +10,7 @@
 
 ## [minor] ritk-io 0.11.0 (unreleased)
 
-Remove Scheduled Procedure Step ID and verify its original value across files and buffers. Enhanced selection exports count and skip known protocol images, secondary captures and documents. They reject positive or unreadable burned-in flags. All 753 I/O library tests pass.
+Remove Scheduled Procedure Step ID and verify its original value across files and buffers. Enhanced selection exports count and skip known protocol images, secondary captures and documents. They reject positive or unreadable burned-in flags. All 754 I/O library tests pass.
 
 ## [patch] ritk-filter 0.7.1 and ritk-nifti 0.6.1 (unreleased)
 

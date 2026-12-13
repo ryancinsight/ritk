@@ -37,8 +37,6 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 # Milestones
 <a id="M-viewer-reading"></a>
 ## M-viewer-reading — 0.2.0 — read a single study on the native shell
-- [x] [patch] Preserve [histogram positions and labels](gap_audit.md#histogram-intensity-scale-patch) across intensity units ([#1484](https://github.com/ryancinsight/ritk/issues/1484)).
-- [x] [patch] Resume [cine playback](gap_audit.md#cine-playback-after-a-pause-patch) without repeated jumps after a long pause ([#1483](https://github.com/ryancinsight/ritk/issues/1483)). Verify the active slice and linked cursor.
 - exit: `cargo nextest run -p ritk-snap -E 'test(pointer_bindings) or test(modifier_gesture) or test(native_annotation) or test(native_display) or test(native_view_transform) or test(native_overlay_text) or test(measure_set)'`
 - [patch] One workstation serves Windows and the web. Chromium verifies real MR and CT comparison, measurements and the three MRI planes. The [reading checklist](backlog/RITK-SNAP-RADIANT-UI-001.md) records host verification and display-coordinate navigation against the [manual comparison](docs/manual/features.md#reading-workstation-parity).
 - needs: none
