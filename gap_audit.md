@@ -2,19 +2,41 @@
 
 ## Windows installer identity [patch]
 
-On `f1f837b1`, the package declares 0.3.0 while the executable reports 0.4.0. [The installer test](scripts/tests/test_aster_package.py) fails before packaging. Use the same 0.4.0 manifest as [#1157](https://github.com/ryancinsight/ritk/pull/1157). Keep signing and launch policy separate. [#1480](https://github.com/ryancinsight/ritk/issues/1480) still needs the interactive picker check after installation.
+On `f1f837b1`, the package declares 0.3.0 while the executable reports 0.4.0. [The installer test](scripts/tests/test_aster_package.py) fails before packaging. Use the same 0.4.0 manifest as [#1157](https://github.com/ryancinsight/ritk/pull/1157). Keep signing and launch policy separate. The [0.4.0 package](https://github.com/ryancinsight/ritk/actions/runs/49098911121) on `76c6a134` matches the tree merged in [#1521](https://github.com/ryancinsight/ritk/pull/1521).
+
+## Installed label import [patch]
+
+For [#1480](https://github.com/ryancinsight/ritk/issues/1480), the [Windows Server 2025 run](https://github.com/ryancinsight/ritk/actions/runs/49101273635) installs the unsigned MSI on build 26100 at 96 DPI. It verifies registration and the installed executable SHA-256 `8948cea5167bae99337cddc76e86b8d4e06c39faf8258898921dd9461d71bfff` and removes the product. The [driver and generator](https://github.com/ryancinsight/ritk/tree/aa2bc50adf4e46edb8cb3b256525353bd49542f3/scripts/qualify_picker) use process-scoped window messages, native common dialogs and synthetic data.
+
+- NIfTI displays IDs 2 and 7 with 2 active. Binary SEG displays IDs 1 and 2 with 1 active. Select the second entry by row in each viewer.
+- Cancel before and after import. A one-column (0.5 mm) shift in either format fails the geometry check. A missing or unrelated SEG frame fails the identity check. Every rejection retains the second selection and identical image bytes.
+- Each 168 × 132 crop checks 22,176 RGB values. The 18 foreground voxels occupy 2,592 pixels. The label blend is (12 × label + 5 × CT) / 17 before rounding. Where the window annotation covers it, a single byte of text coverage must explain both screenshots across all channels. The cancelled frame fails the import comparison.
+
+The [installed editing run](https://github.com/ryancinsight/ritk/actions/runs/49102288458) repeats both imports on the same executable. The [brush driver](https://github.com/ryancinsight/ritk/blob/2ca59aa978b28c15b6e72a5a861c6e9882f112f2/scripts/qualify_picker/check_brush.py) checks hide/show, hidden paint rejection and refusal to replace pending edits. For each stroke compare all three axial crops after paint, undo, redo and the final undo.
+
+With spacing 0.5 × 0.5 × 5 mm, squared distance in half-millimetre units is Δx² + Δy² + 100Δz². Include equality at the selected radius. On this fixture the 2-voxel and 1 mm sections agree only in the middle plane.
+
+| Radius | First | Middle | Last |
+| --- | ---: | ---: | ---: |
+| Single centre | 0 | 1 | 0 |
+| 1 voxel | 1 | 5 | 1 |
+| 2 voxels | 9 | 13 | 9 |
+| 1 mm | 0 | 13 | 0 |
+| 2 mm | 0 | 49 | 0 |
+
+Physical input delivery, signing and other display scales remain separate.
 
 ## Labels menu [minor]
 
 At `ff5dc3482`, [three native menu regressions](crates/ritk-snap/src/presentation/native_session/tests/label_controls/list.rs) fail without direct label controls. For [#1480](https://github.com/ryancinsight/ritk/issues/1480) the menu pages through foreground entries in table order. It shows the palette RGB separately from overlay opacity. A row selects by ID and a separate button toggles visibility with undo.
 
-A queued Tab or close followed by Hide initially changed label 7 in another study. [Panel routing](crates/ritk-snap/src/presentation/native_session/tests/series_browser/panel_routing/keyboard_sequence/focus.rs) now rejects a menu action when its original owner is no longer active. Installed Windows file selection remains unverified.
+A queued Tab or close followed by Hide initially changed label 7 in another study. [Panel routing](crates/ritk-snap/src/presentation/native_session/tests/series_browser/panel_routing/keyboard_sequence/focus.rs) now rejects a menu action when its original owner is no longer active.
 
 ## Brush size [minor]
 
 At `e7a58c67e` the [native brush tests](crates/ritk-snap/src/presentation/native_session/tests/label_controls/brush.rs) paint seven voxels across three planes with a fixed brush. A 1 mm radius on a 5 × 0.5 × 0.5 mm acquisition includes exactly 13 centres on the acquired plane, even after display sorting.
 
-Use the same closed ball for paint and erase. On orthogonal grids use the viewer's qualified measurement spacing, including its median slice pitch for admitted DICOM stacks. Reject missing or invalid pitch on moving axes and shear. A new volume resets the choice. Interactive Windows file selection remains open.
+Use the same closed ball for paint and erase. On orthogonal grids use the viewer's qualified measurement spacing, including its median slice pitch for admitted DICOM stacks. Reject missing or invalid pitch on moving axes and shear. A new volume resets the choice.
 
 ## Adding labels [minor]
 
@@ -26,13 +48,13 @@ Create the active panel's map on demand, allocate the first unused positive ID a
 
 [Issue 1512](https://github.com/ryancinsight/ritk/issues/1512) reproduced with equal grids and either a conflicting UID or a second UID shadowing the first. Both advanced the visual revision from three to four. Require a coherent source stack and a matching top-level SEG frame on the same parsed object used for pixels. Apply the existing grid checks separately. The workstation requires explicit frame evidence even when standalone decoding is possible.
 
-The [admission tests](crates/ritk-snap/src/app/tests/seg_grid.rs) preserve prior edits on failure. Five external masks use generated Part 10 reference images and independently counted labels. Verify file selection and cancellation on Windows separately.
+The [admission tests](crates/ritk-snap/src/app/tests/seg_grid.rs) preserve prior edits on failure. Five external masks use generated Part 10 reference images and independently counted labels.
 
 ## Workstation label controls [patch]
 
 With [slice rendering alone](https://github.com/ryancinsight/ritk/pull/1511), Ctrl+Z leaves the painted voxel in place and File cannot select label 7. The [workstation tests](crates/ritk-snap/src/presentation/native_session/tests/label_controls.rs) verify the menu, displayed pixels, undo, both redo shortcuts and rejection of replacement with pending redo. A mid-stroke undo previously lost the second voxel. Reject the shortcut without releasing capture. Hidden paint leaves the map unchanged.
 
-The Windows picker feeds the grid-checked NIfTI reader. Verify interactive selection and cancellation separately. The SEG admission checks are recorded above.
+The [installed picker](#installed-label-import-patch) feeds the grid-checked NIfTI and SEG readers.
 
 ## Segmentation slice overlays [patch]
 
