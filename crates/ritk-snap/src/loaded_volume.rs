@@ -74,54 +74,9 @@ pub struct LoadedVolume {
     pub padding: ritk_io::StoredPaddingMask,
 }
 
-impl LoadedVolume {
-    pub(crate) fn load_status(&self, mut message: String) -> String {
-        if let Some(meta) = &self.metadata {
-            if meta.series_instance_uid.is_none()
-                && meta.modality.as_deref() == Some("CT")
-                && meta.slices.len() == 1
-            {
-                if meta.slices[0].sop_class_uid.is_none() {
-                    message.push_str(" — Standalone ACR-NEMA 2.0 CT. No DICOM identity. Grayscale display assumed.");
-                } else {
-                    message.push_str(" — Invalid series UID. Opened as standalone CT.");
-                }
-            }
-            let corrected = meta.slice_sources.as_ref().is_some_and(|v| {
-                v.iter()
-                    .any(|s| matches!(s, ritk_io::SliceSource::Rectified(_)))
-            });
-            if corrected {
-                message.push_str(" — CT tilt corrected from image positions.");
-            } else if meta
-                .slices
-                .iter()
-                .any(|s| s.gantry_tilt_degrees().is_some_and(|t| t != 0.0))
-            {
-                message.push_str(" — Gantry tilt reported. No extra rotation applied.");
-            }
-            if meta.slice_sources.is_some() {
-                message.push_str(" — Resampled DICOM stack. Reconstructed planes are labelled.");
-            }
-            if meta.modality.as_deref() == Some("CT")
-                && self.acquired_planes == AcquiredPlanes::SourceInstances
-            {
-                if meta.slices.iter().any(|s| {
-                    s.image_position_patient.is_none() || s.image_orientation_patient.is_none()
-                }) {
-                    message
-                        .push_str(" — Incomplete CT geometry. Check slice order and orientation.");
-                }
-                if self.measurement_pixel_spacing().is_none() {
-                    message.push_str(
-                        " — Missing or inconsistent CT pixel spacing. Measurements unavailable.",
-                    );
-                }
-            }
-        }
-        message
-    }
+mod status;
 
+impl LoadedVolume {
     /// Exact native stored sample at an acquired voxel, before modality calibration.
     /// Reconstructed images without a one-to-one source mapping have no stored sample.
     pub fn exact_stored_value(&self, [z, y, x]: [usize; 3]) -> Option<ritk_io::StoredScalar> {

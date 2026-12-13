@@ -5,9 +5,11 @@ use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use ritk_io::format::dicom::StandaloneCt;
 #[cfg(not(target_arch = "wasm32"))]
-use ritk_io::scan_dicom_files_with_budget;
+pub(crate) use preview::load_volume_from_dicom_instance;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use preview::load_volume_from_preview_bytes;
+use ritk_io::format::dicom::StandaloneCt;
 use ritk_io::{
     decode_dicom_series, load_color_multiframe_flat, load_color_multiframe_flat_from_bytes,
     load_dicom_multiframe_flat, load_dicom_multiframe_flat_from_bytes,
@@ -21,7 +23,7 @@ use crate::{AcquiredPlanes, LoadedVolume};
 mod admission;
 use admission::{is_enhanced_pet, multiframe_count_for_series};
 
-const SERIES_PREVIEW_DECODED_BYTE_BUDGET: usize = 64 * 1024 * 1024;
+mod preview;
 
 /// Load a DICOM series from a pre-scanned series descriptor into a [`LoadedVolume`].
 ///
@@ -86,46 +88,6 @@ fn load_scanned_series(series: Cow<'_, ritk_io::ScannedDicomSeries>) -> Result<L
         Cow::Borrowed(series) => ritk_io::decode_dicom_series_borrowed(series, budget),
     }
     .with_context(|| "failed to load DICOM series from scanned instances")?;
-    loaded_volume_from_decoded_series(decoded)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn load_volume_from_dicom_instance(path: &Path) -> Result<LoadedVolume> {
-    let paths = [path.to_path_buf()];
-    load_preview(
-        |budget| scan_dicom_files_with_budget(&paths, budget),
-        |budget| StandaloneCt::open(path, budget),
-    )
-}
-
-#[cfg(target_arch = "wasm32")]
-pub(crate) fn load_volume_from_preview_bytes(name: &str, bytes: &[u8]) -> Result<LoadedVolume> {
-    load_preview(
-        |budget| ritk_io::scan_dicom_part10_bytes_with_budget(&[(name, bytes)], budget),
-        |budget| super::standalone_bytes(name, bytes, budget),
-    )
-}
-
-fn load_preview(
-    scan: impl FnOnce(&ritk_io::DicomReadBudget) -> Result<ritk_io::ScannedDicomSeries>,
-    fallback: impl FnOnce(ritk_io::DicomReadBudget) -> Result<StandaloneCt>,
-) -> Result<LoadedVolume> {
-    let budget = ritk_io::DicomReadBudget::try_new(
-        ritk_io::DicomReadBudget::DEFAULT.parser(),
-        SERIES_PREVIEW_DECODED_BYTE_BUDGET,
-        SERIES_PREVIEW_DECODED_BYTE_BUDGET,
-    )?;
-    let series = match scan(&budget) {
-        Ok(series) => series,
-        Err(e) => {
-            return load_standalone(
-                fallback(budget)
-                    .map_err(|_| e)
-                    .context("scan DICOM preview instance")?,
-            )
-        }
-    };
-    let decoded = decode_dicom_series(series, &budget).context("decode DICOM preview instance")?;
     loaded_volume_from_decoded_series(decoded)
 }
 
