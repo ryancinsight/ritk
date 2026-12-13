@@ -43,14 +43,14 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 
 ### Fixed
 
-- [patch] `NativeCodecBackend` marks `DecodeFrameRequest::stored_padding` for JPEG, JPEG-LS, RLE and JPEG XL frames, not only native and JPEG 2000. Each codec tests the decoded stored integer before rescale; lossy JPEG and near-lossless JPEG-LS test the decoded integer, as lossy JPEG 2000 does. A padding range on an RGB JPEG-LS frame is rejected, as for JPEG 2000. Requires `ritk-codecs` 0.9.1 (#1305).
+- [patch] `NativeCodecBackend` marks `DecodeFrameRequest::stored_padding` for JPEG, JPEG-LS, RLE and JPEG XL frames, not only native and JPEG 2000. Each codec tests the decoded stored integer before rescale; lossy JPEG and near-lossless JPEG-LS test the decoded integer, as lossy JPEG 2000 does. A padding range on an RGB JPEG-LS frame is rejected, as for JPEG 2000. Requires `ritk-codecs` 0.10.0 (#1305).
 - [patch] Reject duplicate Frame of Reference UIDs within a Part 10 dataset before one can replace another (#1512).
 
-## ritk-codecs 0.9.1 (unreleased)
+## ritk-codecs 0.10.0 (unreleased)
 
-### Fixed
+### Added
 
-- [patch] `decode_jpeg_fragment_with_padding`, `decode_jpeg_ls_with_padding` and `decode_rle_lossless_fragment_with_padding` return a `StoredPaddingMask` with the calibrated frame. `StoredPaddingMask::mark_stored` is the shared stored-value test used by these decoders and native pixel data (#1305).
+- [minor] `decode_jpeg_fragment_with_padding`, `decode_jpeg_ls_with_padding` and `decode_rle_lossless_fragment_with_padding` return a `StoredPaddingMask` with the calibrated frame. `StoredPaddingMask::mark_stored` is the shared stored-value test used by these decoders and native pixel data (#1305).
 
 ## RT structure masks and dose analysis (unreleased)
 
