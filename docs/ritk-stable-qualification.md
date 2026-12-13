@@ -4,6 +4,8 @@ The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.
 
 ### Historical evidence and follow-ups
 
+- [x] [patch] ritk-filter 0.7.1 source. Verify [physical distance](../gap_audit.md#physical-distance-transform-patch) through both public filter paths.
+- [ ] [patch] Repeat the 0.7.1 consumer after the [registry compatibility fix](../gap_audit.md#clean-registry-consumer-patch) and coordinated publication.
 - [x] [patch] RITK I/O 0.10.0. Decode two slices at the exact limit and reject the same study at one across six [DICOM scan routes](../gap_audit.md#dicom-candidate-count-patch).
 - [x] [patch] Resolve URL 2.5.9 and the [Metis provider update](https://github.com/ryancinsight/metis/pull/589) in the viewer lock. The all-feature audit clears RUSTSEC-2026-0592 and RUSTSEC-2023-0071.
 - [x] [patch] Triage all 13 unmaintained package versions and the yanked executor. Remove four maintenance findings, update the executor, and record the [owner and migration for every remaining dependency](../gap_audit.md#viewer-dependency-audit-patch).
