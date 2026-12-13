@@ -30,7 +30,8 @@ if os.name == "nt":
 
 # 276 px preview, two 4 px gaps and three 240 px panels. The middle
 # axial slice fits at 12 px/voxel, x=276 and y=78+(704-104-192)/2=282.
-# Sample columns [3,17) and rows [2,13) to avoid edge letters and rulers.
+# Sample columns [3,17) and rows [2,13). This contains an orientation
+# marker and the window centre text, both painted after segmentation.
 SIZE = (1004, 704)
 IMAGE = (312, 306, 480, 438)
 STATUS = (0, 678, 425, 704)
@@ -52,15 +53,86 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def expect_overlay(underlay, ids):
-    """Pixel oracle from the two manufactured rectangles and opacity 180/255."""
-    result = underlay.copy()
-    for box, label in zip(((0, 0, 24, 36), (120, 96, 168, 132)), ids, strict=True):
-        # The odd denominator excludes half-way ties. 8 is floor(17/2).
-        lut = [(12 * front + 5 * gray + 8) // 17
-               for front in RGB[label] for gray in range(256)]
-        result.paste(underlay.crop(box).point(lut), box)
-    return result
+def ct_gray(x, y):
+    """Middle plane codes increase by 20 per row, one per column and 10 per plane."""
+    code = 10 + 20 * (y // 12 + 2) + (x // 12 + 3)
+    # DICOM LINEAR C=160, W=384 spans [-32,351], no half ties.
+    return (255 * (code + 32) + 191) // 383
+
+
+def compose_text(rgb, ink, alpha):
+    return tuple((a * alpha + d * (255 - alpha) + 127) // 255
+                 for a, d in zip(ink, rgb, strict=True))
+
+
+class LabelMismatch(RuntimeError):
+    """The input cannot produce the observed labelled pixel."""
+
+
+def check_overlay(base, observed, ids):
+    """Require one glyph opacity consistent with both captures at each pixel.
+
+    Source-over applies the label first (180/255 = 12/17), then the
+    foreground glyph with one byte of coverage shared by all channels.
+    Rounding can hide a coverage of 1 on gray yet reveal it on green.
+    Enumerate the exact feasible coverages, without an RGB tolerance.
+    """
+    require(base.mode == observed.mode == "RGB" and base.size == observed.size == (168, 132),
+            "unexpected axial image type or dimensions")
+    white, yellow = (255, 255, 255), (255, 255, 160)
+    # White centre text is on the right rail below the lateral marker.
+    # Determine its extent solely from the pre-import window, including
+    # interior points at which the text rounds to the same gray as the CT.
+    ink = [(x, y) for y in range(72, 132) for x in range(84, 168)
+           if base.getpixel((x, y))[0] == base.getpixel((x, y))[2] != ct_gray(x, y)]
+    require(ink, "missing window centre text")
+    xs, ys = zip(*ink)
+    left, right, top, bottom = min(xs), max(xs), min(ys), max(ys)
+    foreground = covered = multiple = 0
+    centres = {}
+    obscured = []
+    for y in range(132):
+        for x in range(168):
+            old, new = base.getpixel((x, y)), observed.getpixel((x, y))
+            gray = ct_gray(x, y)
+            raw = (gray,) * 3
+            label = ids[0] if x < 24 and y < 36 else ids[1] if x >= 120 and y >= 96 else None
+            if label is None:
+                require(old == new, f"changed background at {(x, y)}")
+                if old != raw:
+                    color = white if old[0] == old[2] else yellow
+                    require(any(compose_text(raw, color, a) == old for a in range(1, 256)),
+                            f"invalid CT or foreground annotation at {(x, y)}")
+                continue
+            foreground += 1
+            painted = tuple((12 * c + 5 * gray + 8) // 17 for c in RGB[label])
+            opacity = range(256) if left <= x <= right and top <= y <= bottom else (0,)
+            feasible = [a for a in opacity if compose_text(raw, white, a) == old
+                        and compose_text(painted, white, a) == new]
+            if not feasible:
+                raise LabelMismatch(f"incorrect label {label} RGB at {(x, y)}")
+            covered += 0 not in feasible
+            multiple += len(feasible) > 1
+            # At even scale all four nearest pixel centres are equidistant.
+            if x % 12 in (5, 6) and y % 12 in (5, 6):
+                cell = (x // 12, y // 12)
+                centres[cell] = centres.get(cell, 0) + 1
+                if 0 not in feasible:
+                    obscured.append({"pixel": [x, y], "alpha_bytes": feasible})
+    require(len(centres) == 18 and set(centres.values()) == {4} and foreground == 18 * 144,
+            "incomplete foreground")
+    return {"pixels": 168 * 132, "label_pixels": foreground, "overprinted": covered,
+            "ambiguous_coverage": multiple, "centre_samples": 4 * len(centres),
+            "overprinted_centres": obscured}
+
+
+def negative_control(base, cancelled, ids):
+    """The real cancelled picker frame must fail the positive import oracle."""
+    try:
+        check_overlay(base, cancelled, ids)
+    except LabelMismatch:
+        return
+    raise RuntimeError("cancelled picker frame passed as an imported mask")
 
 
 def check_rows(frame, ids, selected):
@@ -307,16 +379,17 @@ class Journey:
                              im.getpixel((390, 282))[0] > 0 and im.getpixel((390, 473))[0] > 0 and
                              im.getpixel((318, 312))[0] < im.getpixel((450, 420))[0])
         base = initial.crop(IMAGE)
-        r, g, b = base.crop((0, 0, 120, 132)).split()
-        require(r.tobytes() == g.tobytes() == b.tobytes(), "non-grayscale baseline")
-        expected = expect_overlay(base, self.ids).tobytes()
         self.save("baseline", initial)
         empty = self.pick(None, "cancel-empty")
         require(empty.crop(IMAGE).tobytes() == base.tobytes() and
                 empty.crop(STATUS).tobytes() == initial.crop(STATUS).tobytes(), "cancel changed study")
+        negative_control(base, empty.crop(IMAGE), self.ids)
+        self.report["cancel_rejected_as_match"] = True
         self.save("cancel-empty", empty)
         loaded = self.pick(masks / f"match.{self.ext}", "match")
-        require(loaded.crop(IMAGE).tobytes() == expected, "incorrect imported overlay")
+        accepted = loaded.crop(IMAGE)
+        self.report["overlay"] = check_overlay(base, accepted, self.ids)
+        expected = accepted.tobytes()
         self.save("match", loaded, self.rows(0))
         chosen = self.select_second()
         selected_status = chosen.crop(STATUS)
