@@ -13,7 +13,7 @@ const PREFIX_END: u64 = 132;
 
 /// Media Storage Directory Storage, the SOP class a DICOMDIR declares; the
 /// value the file-set index fixture writes.
-const MEDIA_STORAGE_DIRECTORY: &str = "1.2.840.10008.1.3.10";
+pub(super) const MEDIA_STORAGE_DIRECTORY: &str = "1.2.840.10008.1.3.10";
 
 /// What a file under the source folder turned out to be.
 pub(crate) enum Source {

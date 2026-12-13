@@ -27,6 +27,7 @@ const DIFFUSION_MICRO: f64 = 1_000_000.0;
 const COINCIDENT_POSITION_MM: f64 = 0.01;
 
 pub(super) struct CatalogInstance {
+    pub(super) secondary_capture: bool,
     pub(super) uid: ArrayString<64>,
     pub(super) description: String,
     pub(super) modality: ArrayString<16>,
@@ -82,14 +83,22 @@ pub(super) fn partition_catalog_instances(
     relax_acquisition_without_coincident_positions(&mut instances);
     let mut groups: Vec<Group> = Vec::new();
     for instance in instances {
-        if let Some(group) = groups
-            .iter_mut()
-            .find(|group| group.uid == instance.uid && group.stack == instance.stack)
-        {
+        if let Some(group) = groups.iter_mut().find(|group| {
+            group.uid == instance.uid
+                && group.stack == instance.stack
+                && group.secondary_capture == instance.secondary_capture
+        }) {
+            group.missing_position |= instance.position.is_none();
+            if group.common_position != instance.position {
+                group.common_position = None;
+            }
             group.paths.push(instance.path);
             continue;
         }
         groups.push(Group {
+            secondary_capture: instance.secondary_capture,
+            common_position: instance.position,
+            missing_position: instance.position.is_none(),
             uid: instance.uid,
             description: instance.description,
             modality: instance.modality,
@@ -115,23 +124,56 @@ pub(super) fn partition_catalog_instances(
         }
     }
 
-    groups
-        .into_iter()
-        .zip(qualifiers)
-        .map(|(mut group, qualifier)| {
-            group.paths.sort();
-            DicomSeriesInfo {
-                series_instance_uid: group.uid,
-                series_description: group.description,
-                modality: group.modality,
-                patient_id: group.patient_id,
-                file_paths: group.paths,
-                series_number: group.series_number,
-                stack_key: group.stack,
-                stack_qualifier: qualifier,
+    let mut output = Vec::with_capacity(groups.len());
+    for (mut group, qualifier) in groups.into_iter().zip(qualifiers) {
+        group.paths.sort();
+        // A CT surview can contain multiple exposures at exactly one IPP.
+        // Secondary captures can mix dose sheets and screenshots of arbitrary
+        // sizes. Expose each image independently without inventing spacing.
+        let split = group.paths.len() > 1
+            && group.modality.as_str() == "CT"
+            && ((group.secondary_capture && group.missing_position)
+                || group.common_position.is_some());
+        let mut entry = DicomSeriesInfo {
+            series_instance_uid: group.uid,
+            series_description: group.description,
+            modality: group.modality,
+            patient_id: group.patient_id,
+            file_paths: group.paths,
+            series_number: group.series_number,
+            stack_key: group.stack,
+            stack_qualifier: qualifier,
+        };
+        if split {
+            let kind = if group.secondary_capture {
+                "secondary capture"
+            } else {
+                "same-position image"
+            };
+            tracing::warn!(
+                count = entry.file_paths.len(),
+                kind,
+                "Opening CT images as separate catalog entries"
+            );
+            for (i, path) in std::mem::take(&mut entry.file_paths)
+                .into_iter()
+                .enumerate()
+            {
+                let label = format!("{kind} {}", i + 1);
+                output.push(DicomSeriesInfo {
+                    file_paths: vec![path],
+                    stack_qualifier: Some(match &entry.stack_qualifier {
+                        Some(prefix) => format!("{prefix} · {label}"),
+                        None => label,
+                    }),
+                    ..entry.clone()
+                });
             }
-        })
-        .collect()
+        } else {
+            output.push(entry);
+        }
+    }
+    output
 }
 
 fn stack_qualifiers(keys: &[AcquisitionStackKey]) -> Vec<Option<String>> {
@@ -415,6 +457,9 @@ fn positions_coincide(left: [Length; 3], right: [Length; 3]) -> bool {
 }
 
 struct Group {
+    secondary_capture: bool,
+    common_position: Option<[Length; 3]>,
+    missing_position: bool,
     uid: ArrayString<64>,
     description: String,
     modality: ArrayString<16>,

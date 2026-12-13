@@ -2,7 +2,7 @@
 
 use crate::format::dicom::reader::dicomdir::discover_files_with_budget;
 use anyhow::{Context, Result};
-use ritk_dicom::{read_file_with_budget, scan_part10_attributes, tags};
+use ritk_dicom::{scan_part10_attributes, tags};
 use std::path::Path;
 
 use crate::format::dicom::identity::image_series_uid_from;
@@ -70,100 +70,94 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
         .checked_retained_bytes(declared_bytes)
         .context("DICOM catalog encoded bytes exceed budget")?;
 
-    let mut encoded = Vec::new();
-    let mut encoded_bytes = 0_usize;
-    for entry in entries {
-        let bytes = read_file_with_budget(&entry, &parser_budget)
-            .context("failed to read discovered DICOM member")?;
-        encoded_bytes = encoded_bytes
-            .checked_add(bytes.len())
-            .context("DICOM catalog encoded byte total overflow")?;
-        budget
-            .checked_retained_bytes(encoded_bytes)
-            .context("DICOM catalog encoded bytes exceed budget")?;
-        encoded
-            .try_reserve(1)
-            .context("failed to reserve DICOM catalog storage")?;
-        encoded.push((entry, bytes));
-    }
-
-    // 1. Parallel-collect per-file data (no Mutex during parallel phase).
-    let raw: Vec<CatalogInstance> = moirai::map_collect_index_with::<moirai::Adaptive, _, _>(
-        encoded.len(),
-        |i| -> anyhow::Result<Option<CatalogInstance>> {
-            let (file_path, bytes) = &encoded[i];
-            let attributes = scan_part10_attributes(
-                bytes,
+    let raw = super::members::parse_members(entries, budget, |file_path, bytes| {
+        let attributes = scan_part10_attributes(
+            &bytes,
+            &parser_budget,
+            [
+                tags::SPECIFIC_CHARACTER_SET,
+                tags::SOP_CLASS_UID,
+                tags::SERIES_INSTANCE_UID,
+                tags::SERIES_DESCRIPTION,
+                tags::MODALITY,
+                tags::PATIENT_ID,
+                stack::SERIES_NUMBER,
+                stack::ECHO_NUMBERS,
+                stack::TEMPORAL_POSITION_IDENTIFIER,
+                stack::ACQUISITION_NUMBER,
+                stack::IMAGE_POSITION_PATIENT,
+                stack::DIFFUSION_B_VALUE,
+                stack::DIFFUSION_GRADIENT_ORIENTATION,
+            ],
+        )
+        .context("failed to parse discovered DICOM member")?;
+        let text = AttributeText::new(&attributes)?;
+        let identity = if attributes.primitive(tags::SOP_CLASS_UID)?.is_none()
+            && attributes.primitive(tags::SERIES_INSTANCE_UID)?.is_none()
+        {
+            // The lightweight dataset scan omits the File Meta SOP class.
+            let object = ritk_dicom::parse_bytes_with_budget::<ritk_dicom::NativeBackend>(
+                &bytes,
                 &parser_budget,
-                [
-                    tags::SPECIFIC_CHARACTER_SET,
-                    tags::SOP_CLASS_UID,
-                    tags::SERIES_INSTANCE_UID,
-                    tags::SERIES_DESCRIPTION,
-                    tags::MODALITY,
-                    tags::PATIENT_ID,
-                    stack::SERIES_NUMBER,
-                    stack::ECHO_NUMBERS,
-                    stack::TEMPORAL_POSITION_IDENTIFIER,
-                    stack::ACQUISITION_NUMBER,
-                    stack::IMAGE_POSITION_PATIENT,
-                    stack::DIFFUSION_B_VALUE,
-                    stack::DIFFUSION_GRADIENT_ORIENTATION,
-                ],
-            )
-            .context("failed to parse discovered DICOM member")?;
-            let text = AttributeText::new(&attributes)?;
-            let Some(uid) = image_series_uid_from(|tag| text.default_text(tag))? else {
-                return Ok(None);
-            };
+            )?;
+            crate::format::dicom::identity::image_series_uid(&object)?
+        } else {
+            image_series_uid_from(|tag| text.default_text(tag))?
+        };
+        let Some(uid) = identity else {
+            return Ok(None);
+        };
 
-            let description = text
-                .local_text(tags::SERIES_DESCRIPTION)?
-                .map_or_else(String::new, std::borrow::Cow::into_owned);
-            let modality = text
-                .default_text(tags::MODALITY)?
-                .map(|s| truncate_arraystring::<16>(s.trim()))
-                .unwrap_or_else(|| literal_arraystring("OT"));
-            let patient_id = text
-                .local_text(tags::PATIENT_ID)?
-                .map_or_else(String::new, std::borrow::Cow::into_owned);
-            let echo = text.default_text(stack::ECHO_NUMBERS)?;
-            let temporal = text.default_text(stack::TEMPORAL_POSITION_IDENTIFIER)?;
-            let acquisition = text.default_text(stack::ACQUISITION_NUMBER)?;
-            let series_number = text.default_text(stack::SERIES_NUMBER)?;
-            let b_value = attributes.primitive(stack::DIFFUSION_B_VALUE)?;
-            let direction = attributes.primitive(stack::DIFFUSION_GRADIENT_ORIENTATION)?;
-            let stack_key = acquisition_stack_key(
-                echo.as_deref(),
-                temporal.as_deref(),
-                acquisition.as_deref(),
-                b_value,
-                direction,
-            )
-            .with_context(|| format!("invalid acquisition stack key in {}", file_path.display()))?;
-            let series_number = parse_series_number(series_number.as_deref())
-                .with_context(|| format!("invalid SeriesNumber in {}", file_path.display()))?;
-            let position = stack::parse_patient_position(
-                text.default_text(stack::IMAGE_POSITION_PATIENT)?.as_deref(),
-            );
+        let description = text
+            .local_text(tags::SERIES_DESCRIPTION)?
+            .map_or_else(String::new, std::borrow::Cow::into_owned);
+        let modality = text
+            .default_text(tags::MODALITY)?
+            .map(|s| truncate_arraystring::<16>(s.trim()))
+            .unwrap_or_else(|| literal_arraystring("OT"));
+        let patient_id = text
+            .local_text(tags::PATIENT_ID)?
+            .map_or_else(String::new, std::borrow::Cow::into_owned);
+        let echo = text.default_text(stack::ECHO_NUMBERS)?;
+        let temporal = text.default_text(stack::TEMPORAL_POSITION_IDENTIFIER)?;
+        let acquisition = text.default_text(stack::ACQUISITION_NUMBER)?;
+        let series_number = text.default_text(stack::SERIES_NUMBER)?;
+        let b_value = attributes.primitive(stack::DIFFUSION_B_VALUE)?;
+        let direction = attributes.primitive(stack::DIFFUSION_GRADIENT_ORIENTATION)?;
+        let stack_key = acquisition_stack_key(
+            echo.as_deref(),
+            temporal.as_deref(),
+            acquisition.as_deref(),
+            b_value,
+            direction,
+        )
+        .with_context(|| format!("invalid acquisition stack key in {}", file_path.display()))?;
+        let series_number = parse_series_number(series_number.as_deref())
+            .with_context(|| format!("invalid SeriesNumber in {}", file_path.display()))?;
+        let position = stack::parse_patient_position(
+            text.default_text(stack::IMAGE_POSITION_PATIENT)?.as_deref(),
+        );
 
-            Ok(Some(CatalogInstance {
-                uid,
-                description,
-                modality,
-                patient_id,
-                series_number,
-                stack: stack_key,
-                position,
-                path: file_path.clone(),
-            }))
-        },
-    )
-    .into_iter()
-    .collect::<Result<Vec<_>>>()?
-    .into_iter()
-    .flatten()
-    .collect();
+        let secondary_capture = text.default_text(tags::SOP_CLASS_UID)?.is_some_and(|uid| {
+            matches!(
+                crate::format::dicom::sop_class::classify_sop_class(
+                    uid.trim_end_matches([' ', '\0'])
+                ),
+                crate::format::dicom::sop_class::SopClassKind::SecondaryCaptureImageStorage
+            )
+        });
+        Ok(Some(CatalogInstance {
+            secondary_capture,
+            uid,
+            description,
+            modality,
+            patient_id,
+            series_number,
+            stack: stack_key,
+            position,
+            path: std::mem::take(file_path),
+        }))
+    })?;
 
     let mut series_list = partition_catalog_instances(raw);
     sort_discovered_series(&mut series_list);
