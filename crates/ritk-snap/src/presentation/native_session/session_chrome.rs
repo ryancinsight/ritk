@@ -62,7 +62,14 @@ impl NativeViewerSession {
             }
             let mut overlay = OverlayCommands::with_capacity(384 + app.annotations.len())?;
             let (center, width) = app.browser_window_level_values();
-            append_colorbar_overlay(&mut overlay, viewport, app.colormap, center, width)?;
+            append_colorbar_overlay(
+                &mut overlay,
+                viewport,
+                app.colormap,
+                self.dpi,
+                center,
+                width,
+            )?;
             let histogram = if index == self.active_panel {
                 app.cached_histogram.as_ref()
             } else {

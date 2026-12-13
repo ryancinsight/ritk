@@ -33,7 +33,7 @@ fn colorbar_endpoints_show_exact_colormap_colors() {
     let viewport = session.viewports[0];
     let panel = viewport.panel_rect().expect("pane rect");
     let strip_x = panel.x + panel.width
-        - super::super::slice_scrollbar::RIGHT_GUTTER
+        - 15 // 12 logical pixels, a two-pixel gap and a one-pixel inset at 96 DPI
         - super::super::layout::overlay_display::COLORBAR_WIDTH;
     let image_top = super::super::layout::screen_coordinate(viewport.image.y, "colorbar top")
         .expect("colorbar top fits");
@@ -173,8 +173,15 @@ fn colorbar_labels_clear_orientation_and_scale_ruler_lanes() {
     let clinical_commands = clinical_overlay.into_display_list();
     let (center, width) = session.app.browser_window_level_values();
     let mut colorbar = OverlayCommands::with_capacity(70).expect("colorbar storage");
-    append_colorbar_overlay(&mut colorbar, viewport, session.app.colormap, center, width)
-        .expect("compose a separate colorbar overlay");
+    append_colorbar_overlay(
+        &mut colorbar,
+        viewport,
+        session.app.colormap,
+        session.dpi,
+        center,
+        width,
+    )
+    .expect("compose a separate colorbar overlay");
     let colorbar = colorbar.into_display_list();
 
     let text = |command: &DisplayCommand| match command {
@@ -374,8 +381,9 @@ fn full_height_ramp_preserves_title_and_footer() -> anyhow::Result<()> {
     viewport.image.y = f64::from(panel.y);
     viewport.image.height = f64::from(panel.height);
     let mut overlay = OverlayCommands::with_capacity(70)?;
-    tracing::info_span!("act")
-        .in_scope(|| append_colorbar_overlay(&mut overlay, &viewport, host.app.colormap, 0., 1.))?;
+    tracing::info_span!("act").in_scope(|| {
+        append_colorbar_overlay(&mut overlay, &viewport, host.app.colormap, host.dpi, 0., 1.)
+    })?;
     let _check = tracing::info_span!("assert").entered();
     let list = overlay.into_display_list();
     let border = list
@@ -406,7 +414,7 @@ fn compact_ramp_draws_both_endpoints_without_overpainting() -> anyhow::Result<()
         let mut overlay = OverlayCommands::with_capacity(70)?;
         let map = host.app.colormap;
         tracing::info_span!("act", rows)
-            .in_scope(|| append_colorbar_overlay(&mut overlay, &viewport, map, 0., 1.))?;
+            .in_scope(|| append_colorbar_overlay(&mut overlay, &viewport, map, host.dpi, 0., 1.))?;
         let _check = tracing::info_span!("assert", rows).entered();
         let list = overlay.into_display_list();
         let fills = list

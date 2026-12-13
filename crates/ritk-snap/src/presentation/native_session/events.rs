@@ -142,9 +142,11 @@ impl NativeViewerSession {
             return Err(NativeViewerError::new("native display DPI must be nonzero"));
         }
 
-        let resized = resize.is_some_and(|(width, height)| width > 0 && height > 0);
-        if let Some((width, height)) = resize {
+        let rescaled = dpi.is_some_and(|value| self.dpi != value);
+        if rescaled || resize.is_some() {
             self.window_chrome.cancel_slice_drag();
+        }
+        if let Some((width, height)) = resize {
             self.surface_width = width;
             self.surface_height = height;
             self.minimized = width == 0 || height == 0;
@@ -168,15 +170,11 @@ impl NativeViewerSession {
             self.observation.dpi.store(value, Ordering::Relaxed);
         }
 
-        // Establish the new viewport before reducing pointer events in the
-        // same provider batch. Métis can coalesce a resize with input, and
-        // those coordinates must use the new client rectangle.
-        let geometry_refreshed = if resized {
+        // Apply the new panel and track geometry before same-batch input.
+        let geometry_refreshed = !self.minimized && (rescaled || resize.is_some());
+        if geometry_refreshed {
             self.refresh_frame().map_err(NativeViewerError::from)?;
-            true
-        } else {
-            false
-        };
+        }
         let mut chrome_repaint = false;
         let mut chrome_actions = Vec::new();
         chrome_actions

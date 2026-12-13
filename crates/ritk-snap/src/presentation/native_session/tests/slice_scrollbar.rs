@@ -141,3 +141,41 @@ fn high_density_slice_handle_is_visible_and_draggable_from_its_outer_edge() -> a
     assert_eq!(viewer.app.axis_slice_info(0), (0, 128));
     Ok(())
 }
+
+#[test]
+fn slice_track_rescales_before_pointer_dispatch_and_releases_old_drag() {
+    let _trace = crate::tests::trace();
+    let (mut viewer, _root) = tracing::info_span!("arrange").in_scope(session);
+    let start = bar(&viewer, 0);
+    let thumb = start.thumb();
+    let act = tracing::info_span!("act").entered();
+    send(&mut viewer, &[down(thumb.x, thumb.y, Left)]);
+    send(
+        &mut viewer,
+        &[WindowEvent::DpiChanged { dpi: 192 }, up(thumb.x, 0, Left)],
+    );
+    let retina = bar(&viewer, 0);
+    let after = viewer.app.axis_slice_info(0);
+    send(&mut viewer, &[WindowEvent::DpiChanged { dpi: 144 }]);
+    let scaled = bar(&viewer, 0);
+    send(&mut viewer, &[WindowEvent::DpiChanged { dpi: 96 }]);
+    let restored = bar(&viewer, 0);
+    let edge = retina.thumb().x;
+    send(
+        &mut viewer,
+        &[
+            WindowEvent::DpiChanged { dpi: 192 },
+            down(edge, retina.thumb().y, Left),
+            up(edge, retina.track().y + retina.track().height, Left),
+        ],
+    );
+    drop(act);
+    let _check = tracing::info_span!("assert").entered();
+    assert_eq!(after, (1, 3));
+    assert_eq!(start.track().width, 12);
+    assert_eq!(retina.track().width, 24);
+    assert_eq!(scaled.track().width, 18);
+    assert_eq!(restored, start);
+    assert!(edge < start.track().x);
+    assert_eq!(viewer.app.axis_slice_info(0), (2, 3));
+}

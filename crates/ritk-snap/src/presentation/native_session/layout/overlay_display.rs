@@ -108,18 +108,20 @@ pub(crate) fn append_colorbar_overlay(
     overlay: &mut OverlayCommands,
     viewport: &NativeViewport,
     map: NamedColorMap,
+    dpi: u32,
     center: f32,
     width: f32,
 ) -> Result<()> {
     let panel = viewport.panel_rect()?;
-    if panel.width <= DISPLAY_GUTTER || panel.height <= 2 * (OVERLAY_BAR_HEIGHT + 1) {
+    let gutter = super::super::slice_scrollbar::SliceRail::for_dpi(dpi)?.gutter + COLORBAR_WIDTH;
+    if panel.width <= gutter || panel.height <= 2 * (OVERLAY_BAR_HEIGHT + 1) {
         return Ok(());
     }
     let image = &viewport.image;
     // The strip sits left of the slice-scrollbar gutter so the scrollbar
     // rendered later never covers the ramp.
     let strip_x = screen_coordinate(
-        f64::from(panel.x + panel.width) - f64::from(DISPLAY_GUTTER),
+        f64::from(panel.x + panel.width) - f64::from(gutter),
         "colorbar x",
     )?;
     // Keep the one-pixel outline inside the space between the text rows,

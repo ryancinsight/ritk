@@ -8,13 +8,38 @@ use metis_ui_lang::{ScrollbarAxis, ScrollbarGeometry};
 use super::layout::NativeViewport;
 use super::NativeViewerSession;
 
-// The native framebuffer is in physical pixels. At 2x this gives a 12 pt
-// target, separated from the grayscale ramp by a 2 pt gap.
-const TRACK_WIDTH: i32 = 24;
 const MIN_PANEL_WIDTH: i32 = 24;
-const RAMP_GAP: i32 = 4;
-const EDGE_INSET: i32 = 2;
-pub(super) const RIGHT_GUTTER: i32 = TRACK_WIDTH + EDGE_INSET + RAMP_GAP;
+const BASE_DPI: u32 = 96;
+const MAX_DPI: u32 = 2 * BASE_DPI;
+const TRACK_POINTS: u32 = 12;
+const EDGE_POINTS: u32 = 1;
+const GAP_POINTS: u32 = 2;
+
+// Keep label and histogram placement stable across scale changes, reserving
+// the maximum occupied width. Paint and hit testing use the current density.
+pub(super) const RIGHT_GUTTER: i32 = 2 * (TRACK_POINTS + EDGE_POINTS + GAP_POINTS) as i32;
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct SliceRail {
+    width: i32,
+    edge: i32,
+    pub(super) gutter: i32,
+}
+
+impl SliceRail {
+    pub(super) fn for_dpi(dpi: u32) -> Result<Self> {
+        let density = dpi.clamp(BASE_DPI, MAX_DPI);
+        let pixels = |points: u32| i32::try_from((points * density).div_ceil(BASE_DPI));
+        let width = pixels(TRACK_POINTS)?;
+        let edge = pixels(EDGE_POINTS)?;
+        Ok(Self {
+            width,
+            edge,
+            gutter: width + edge + pixels(GAP_POINTS)?,
+        })
+    }
+}
+
 const VERTICAL_INSET: i32 = 28;
 const TRACK_COLOR: Color = Color::rgb(47, 55, 64);
 const THUMB_COLOR: Color = Color::rgb(77, 207, 255);
@@ -27,6 +52,7 @@ pub(super) struct SliceScrollbar {
 
 impl NativeViewerSession {
     pub(super) fn render_slice_scrollbars(&mut self) -> Result<()> {
+        let rail = SliceRail::for_dpi(self.dpi)?;
         for (index, viewport) in self.viewports.iter_mut().enumerate() {
             let app = if self.workspace_layout.is_grid() && index > 0 {
                 &self
@@ -42,7 +68,7 @@ impl NativeViewerSession {
                 continue;
             }
             let (slice, total) = app.axis_slice_info(viewport.axis());
-            viewport.scrollbar = geometry(viewport, slice, total)?;
+            viewport.scrollbar = geometry(viewport, slice, total, rail)?;
             if let Some(scrollbar) = viewport.scrollbar {
                 for (rect, color) in [
                     (scrollbar.geometry.track(), TRACK_COLOR),
@@ -60,15 +86,16 @@ fn geometry(
     viewport: &NativeViewport,
     slice: usize,
     total: usize,
+    rail: SliceRail,
 ) -> Result<Option<SliceScrollbar>> {
     let width = i32::try_from(viewport.panel_width)?;
     let height = i32::try_from(viewport.panel_height)?;
     if width < MIN_PANEL_WIDTH || total <= 1 || height <= 2 * VERTICAL_INSET {
         return Ok(None);
     }
-    let track_width = TRACK_WIDTH.min(width / 3);
+    let track_width = rail.width.min(width / 3);
     let track = Rect::new(
-        i32::try_from(viewport.panel_x)? + width - EDGE_INSET - track_width,
+        i32::try_from(viewport.panel_x)? + width - rail.edge - track_width,
         i32::try_from(viewport.panel_y)? + VERTICAL_INSET,
         track_width,
         height - 2 * VERTICAL_INSET,
