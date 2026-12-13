@@ -60,8 +60,8 @@ pub(super) fn prepare_initial_study(
             }
             _ => path,
         };
-        let tree = scan_folder_for_series(discovery_path)
-            .with_context(|| format!("discover initial DICOM input at {}", path.display()))?;
+        let tree =
+            scan_folder_for_series(discovery_path).context("discover initial DICOM input")?;
         let series_count = tree.total_series();
         if series_count == 0 {
             if selected_uid.is_some() {
@@ -69,16 +69,14 @@ pub(super) fn prepare_initial_study(
                     "requested SeriesInstanceUID is absent from the selected folder"
                 ));
             }
-            let volume = load_volume_from_path(path)
-                .with_context(|| format!("open initial RITK study at {}", path.display()))?;
+            let volume = load_volume_from_path(path).context("open initial RITK study")?;
             app.load_volume(volume, "Loaded DICOM study.".to_owned());
             return Ok(None);
         }
 
         if capture_requested && series_count > 1 && selected_uid.is_none() && !single_instance {
             return Err(anyhow!(
-                "native capture requires --series-instance-uid when '{}' contains multiple DICOM series",
-                path.display()
+                "native capture requires --series-instance-uid for multiple DICOM series"
             ));
         }
         let mut browser = SeriesBrowser::from_tree(&tree, selected_uid)?;
@@ -96,8 +94,7 @@ pub(super) fn prepare_initial_study(
         app.load_volume(volume, status);
         Ok(Some(browser))
     } else {
-        let volume = load_volume_from_path(path)
-            .with_context(|| format!("open initial RITK study at {}", path.display()))?;
+        let volume = load_volume_from_path(path).context("open initial RITK study")?;
         app.load_volume(volume, "Loaded DICOM study.".to_owned());
         Ok(None)
     }
