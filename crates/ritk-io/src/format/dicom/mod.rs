@@ -76,7 +76,8 @@ pub use networking::{
 };
 pub use object_model::{
     is_private_tag, DicomObjectModel, DicomObjectNode, DicomPreservationSet, DicomPreservedElement,
-    DicomRetentionLoss, DicomRetentionReason, DicomSequenceItem, DicomTag, DicomValue,
+    DicomRetentionLoss, DicomRetentionReason, DicomSequenceItem, DicomSourceFraming, DicomTag,
+    DicomValue,
 };
 pub use reader::geometry::{SliceProvenance, SliceSource, SliceSpacingError, COLLINEAR_TOLERANCE};
 pub use reader::{

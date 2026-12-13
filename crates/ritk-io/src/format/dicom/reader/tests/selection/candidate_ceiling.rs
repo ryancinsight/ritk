@@ -235,3 +235,38 @@ fn series_filter_cannot_hide_a_candidate() -> Result<()> {
     assert_eq!(decode_dicom_series(accepted?, &exact)?.volume, [11.; 4]);
     Ok(())
 }
+
+#[test]
+fn file_meta_origin_survives_decode() -> Result<()> {
+    use crate::format::dicom::DicomSourceFraming::{OriginalPart10, ReconstructedPart10};
+    let _trace = trace();
+    let (stored, source, limit) = tracing::info_span!("arrange").in_scope(|| -> Result<_> {
+        Ok((
+            [received(1, 11)?],
+            instance(Some(SERIES), 1, 11),
+            budget(1)?,
+        ))
+    })?;
+    let cases = tracing::info_span!("act").in_scope(|| {
+        [
+            (
+                scan_dicom_part10_bytes_with_budget(&[("original", &source)], &limit),
+                OriginalPart10,
+            ),
+            (
+                scan_dicom_instances_with_budget(&stored, &limit),
+                ReconstructedPart10,
+            ),
+        ]
+    });
+    for (scan, expected) in cases {
+        let series = scan?;
+        let before = series.metadata.slices[0].preservation.source_framing;
+        let image = tracing::info_span!("act").in_scope(|| decode_dicom_series(series, &limit))?;
+        let _assert = tracing::info_span!("assert", ?expected).entered();
+        assert_eq!(image.volume, [11.; 4]);
+        let after = image.metadata.slices[0].preservation.source_framing;
+        assert_eq!((before, after), (expected, expected));
+    }
+    Ok(())
+}
