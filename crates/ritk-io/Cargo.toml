@@ -19,6 +19,7 @@ test-util = []
 
 [dependencies]
 aequitas.workspace = true
+gaia-cartesian.workspace = true
 bytes.workspace = true
 horae-civil-time.workspace = true
 horae-time.workspace = true
@@ -70,6 +71,7 @@ getrandom = { workspace = true }
 getrandom = { workspace = true, features = ["wasm_js"] }
 
 [dev-dependencies]
+tyche-core.workspace = true
 tracing-subscriber.workspace = true
 dicom-ul = { workspace = true }
 ritk-codecs = { path = "../ritk-codecs" }  # path-only: dev-deps form a publish cycle

@@ -313,6 +313,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "asclepius"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b33b6484801027b9316a0ee5f8864ec934d9847e235c2f78e1b8dac0f620594f"
+dependencies = [
+ "aequitas",
+ "eunomia",
+]
+
+[[package]]
 name = "ash"
 version = "0.38.0+1.3.281"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -956,7 +966,7 @@ version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34"
 dependencies = [
- "windows-sys 0.48.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2051,6 +2061,55 @@ name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
+
+[[package]]
+name = "helios-analysis"
+version = "0.2.0"
+source = "git+https://github.com/ryancinsight/helios?rev=5e82326bf229f23463fd9572b97b30507463e4d2#5e82326bf229f23463fd9572b97b30507463e4d2"
+dependencies = [
+ "aequitas",
+ "asclepius",
+ "eunomia",
+ "helios-domain",
+ "helios-math",
+ "helios-quantities",
+ "tyche-core",
+]
+
+[[package]]
+name = "helios-domain"
+version = "0.2.1"
+source = "git+https://github.com/ryancinsight/helios?rev=5e82326bf229f23463fd9572b97b30507463e4d2#5e82326bf229f23463fd9572b97b30507463e4d2"
+dependencies = [
+ "aequitas",
+ "eunomia",
+ "gaia-cartesian",
+ "helios-math",
+ "helios-quantities",
+ "horae-time",
+ "leto",
+]
+
+[[package]]
+name = "helios-math"
+version = "0.2.0"
+source = "git+https://github.com/ryancinsight/helios?rev=5e82326bf229f23463fd9572b97b30507463e4d2#5e82326bf229f23463fd9572b97b30507463e4d2"
+dependencies = [
+ "eunomia",
+ "gaia-mesh",
+ "helios-quantities",
+ "leto",
+]
+
+[[package]]
+name = "helios-quantities"
+version = "0.2.0"
+source = "git+https://github.com/ryancinsight/helios?rev=5e82326bf229f23463fd9572b97b30507463e4d2#5e82326bf229f23463fd9572b97b30507463e4d2"
+dependencies = [
+ "aequitas",
+ "thiserror 2.0.21",
+ "tracing",
+]
 
 [[package]]
 name = "hermes-simd"
@@ -5292,6 +5351,7 @@ dependencies = [
  "dicom-ul",
  "eunomia",
  "flate2",
+ "gaia-cartesian",
  "gaia-mesh",
  "getrandom 0.3.4",
  "horae-civil-time",
@@ -5326,6 +5386,7 @@ dependencies = [
  "tiff",
  "tracing",
  "tracing-subscriber",
+ "tyche-core",
  "zune-core 0.4.12",
  "zune-jpegxl",
 ]
@@ -5565,6 +5626,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
+ "tyche-core",
  "walkdir",
 ]
 
@@ -5606,6 +5668,7 @@ dependencies = [
  "gaia-mesh",
  "getrandom 0.2.17",
  "getrandom 0.3.4",
+ "helios-analysis",
  "image",
  "iris-viz",
  "js-sys",
@@ -6387,7 +6450,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -6706,8 +6769,7 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 [[package]]
 name = "tyche-core"
 version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "481e5499c71b60c8255eda9de74309fbb247066e4534d7b89067bec25c011d8e"
+source = "git+https://github.com/ryancinsight/tyche?rev=25dfd816441f05c259e37e5d698a6d9f18b01c8b#25dfd816441f05c259e37e5d698a6d9f18b01c8b"
 dependencies = [
  "eunomia",
 ]
@@ -7206,7 +7268,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.48.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -24,6 +24,7 @@ harness = false
 [dependencies]
 ritk-statistics = { workspace = true }
 aequitas.workspace = true
+helios-analysis.workspace = true
 iris = { workspace = true, features = ["serde"] }
 coeus-core = { workspace = true }
 anyhow = { workspace = true }
