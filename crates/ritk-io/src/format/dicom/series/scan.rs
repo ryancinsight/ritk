@@ -70,30 +70,27 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
         .checked_retained_bytes(declared_bytes)
         .context("DICOM catalog encoded bytes exceed budget")?;
 
-    let mut encoded = Vec::new();
-    let mut encoded_bytes = 0_usize;
-    for entry in entries {
-        let bytes = read_file_with_budget(&entry, &parser_budget)
-            .context("failed to read discovered DICOM member")?;
-        encoded_bytes = encoded_bytes
-            .checked_add(bytes.len())
-            .context("DICOM catalog encoded byte total overflow")?;
-        budget
-            .checked_retained_bytes(encoded_bytes)
-            .context("DICOM catalog encoded bytes exceed budget")?;
-        encoded
-            .try_reserve(1)
-            .context("failed to reserve DICOM catalog storage")?;
-        encoded.push((entry, bytes));
-    }
-
-    // 1. Parallel-collect per-file data (no Mutex during parallel phase).
-    let raw: Vec<CatalogInstance> = moirai::map_collect_index_with::<super::InstancePolicy, _, _>(
-        encoded.len(),
-        |i| -> anyhow::Result<Option<CatalogInstance>> {
-            let (file_path, bytes) = &encoded[i];
+    // Keep both preflight and actual byte ceilings even if a file grows.
+    let total = std::sync::atomic::AtomicUsize::new(0);
+    let mut raw = Vec::new();
+    super::stream::run(
+        &entries,
+        &super::SeriesCancellation::new(),
+        |entry| {
+            let bytes = read_file_with_budget(entry, &parser_budget)
+                .context("failed to read discovered DICOM member")?;
+            use std::sync::atomic::Ordering::Relaxed;
+            total
+                .fetch_update(Relaxed, Relaxed, |n| {
+                    n.checked_add(bytes.len())
+                        .filter(|&v| v <= budget.max_retained_bytes())
+                })
+                .map_err(|_| anyhow::anyhow!("DICOM catalog encoded bytes exceed budget"))?;
+            Ok((entry, bytes))
+        },
+        |(file_path, bytes)| {
             let attributes = scan_part10_attributes(
-                bytes,
+                &bytes,
                 &parser_budget,
                 [
                     tags::SPECIFIC_CHARACTER_SET,
@@ -155,15 +152,16 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
                 series_number,
                 stack: stack_key,
                 position,
-                path: file_path.clone(),
+                path: file_path.to_path_buf(),
             }))
         },
-    )
-    .into_iter()
-    .collect::<Result<Vec<_>>>()?
-    .into_iter()
-    .flatten()
-    .collect();
+        |_, instance| {
+            if let Some(instance) = instance {
+                raw.push(instance);
+            }
+            Ok(())
+        },
+    )?;
 
     let mut series_list = partition_catalog_instances(raw);
     sort_discovered_series(&mut series_list);

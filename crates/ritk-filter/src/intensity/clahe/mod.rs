@@ -173,6 +173,21 @@ impl ClaheFilter {
         Self::new([8, 8], 40.0, 256)
     }
 
+    /// Transform one decoded row-major plane without constructing an image.
+    /// This is suitable for a concurrent DICOM plane mapper.
+    ///
+    /// # Errors
+    /// Returns an error for an empty or inconsistent plane.
+    pub fn apply_plane(&self, [rows, cols]: [usize; 2], pixels: &mut [f32]) -> Result<()> {
+        anyhow::ensure!(
+            !pixels.is_empty() && rows.checked_mul(cols) == Some(pixels.len()),
+            "Invalid CLAHE plane dimensions"
+        );
+        let output = self.clahe_flat(pixels, [1, rows, cols]);
+        pixels.copy_from_slice(&output);
+        Ok(())
+    }
+
     /// Apply CLAHE to a 3-D image, creating a fresh scratch buffer internally.
     ///
     /// Processes each axial (Z=depth) slice independently. Returns a new image

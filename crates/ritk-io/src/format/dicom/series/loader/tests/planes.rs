@@ -104,6 +104,81 @@ fn reversed_files_preserve_pixels_and_patient_axes() {
     }
 }
 
+#[test]
+fn mapped_cycle_matches_batch_clahe_and_honors_stop_and_failure() {
+    use crate::format::dicom::{
+        load_native_dicom_series, load_native_dicom_series_mapped, SeriesCancellation,
+    };
+    use coeus_core::SequentialBackend;
+    use ritk_filter::intensity::ClaheFilter;
+    let dir = tempfile::tempdir().expect("fixture");
+    for z in 0..7 {
+        std::fs::write(dir.path().join(format!("{z}.dcm")), plane(z, 11, 17)).expect("write");
+    }
+    let mut series = scan_dicom_directory(dir.path())
+        .expect("scan")
+        .pop()
+        .expect("series");
+    series.file_paths.sort();
+    series.file_paths.rotate_left(3);
+    let plain = load_native_dicom_series(&series, &SequentialBackend).expect("plain");
+    let filter = ClaheFilter::new([2, 3], 4., 32);
+    let batch = filter
+        .apply_native(&plain, &SequentialBackend)
+        .expect("batch");
+    let fused = load_native_dicom_series_mapped(
+        &series,
+        &SequentialBackend,
+        &SeriesCancellation::new(),
+        |dims, p| filter.apply_plane(dims, p),
+    )
+    .expect("fused");
+    assert!(batch
+        .data_slice()
+        .expect("batch")
+        .iter()
+        .map(|x| x.to_bits())
+        .eq(fused
+            .data_slice()
+            .expect("fused")
+            .iter()
+            .map(|x| x.to_bits())));
+    for (rank, slice) in plain
+        .data_slice()
+        .expect("host")
+        .chunks_exact(187)
+        .enumerate()
+    {
+        assert_eq!(
+            slice[0],
+            f32::from(raw(rank, 0)) * if rank % 2 == 0 { 0.5 } else { 2. } - 17.
+        );
+    }
+    for size in [7, 1] {
+        series.file_paths.truncate(size);
+        let stop = SeriesCancellation::new();
+        let result = load_native_dicom_series_mapped(&series, &SequentialBackend, &stop, |_, _| {
+            stop.cancel();
+            Ok(())
+        });
+        assert!(result.is_err());
+        let result = load_native_dicom_series_mapped(&series, &SequentialBackend, &stop, |_, _| {
+            panic!("pre-cancelled")
+        });
+        assert!(result.is_err());
+        let token = SeriesCancellation::new();
+        let failure =
+            load_native_dicom_series_mapped(&series, &SequentialBackend, &token, |_, _| {
+                anyhow::bail!("mapper failed")
+            });
+        assert_eq!(
+            failure.err().expect("failure").root_cause().to_string(),
+            "mapper failed"
+        );
+        assert!(token.is_cancelled());
+    }
+}
+
 // PS3.5 Annex G. Encode one literal per row, most significant segment first.
 // The fixture is deliberately independent of the production RLE encoder.
 #[test]

@@ -1,26 +1,26 @@
 //! Series loading — `load_dicom_series`, `read_dicom_series`, and the `DicomReader` facade.
 
+use aequitas::systems::si::{quantities::Length, units::Millimeter};
 use anyhow::{bail, Context, Result};
 use coeus_core::ComputeBackend;
 use ritk_core::image::Image;
 use ritk_dicom::dataset::DicomFile;
 use ritk_dicom::tags;
 use ritk_dicom::{
-    decode_frame_with, parse_file_with, DecodeFrameRequest, NativeBackend, PixelLayout,
-    PixelSignedness,
+    decode_frame_with, read_file_with_budget, DecodeFrameRequest, NativeBackend, ParseBudget,
+    PixelLayout, PixelSignedness,
 };
 use ritk_image::tensor::Backend;
 use ritk_image::tensor::Tensor;
 use ritk_image::Image as NativeImage;
 use ritk_spatial::{Direction, Point, Spacing, Vector};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::format::dicom::transfer_syntax::TransferSyntaxKind;
 
 use super::catalog::DicomStudyCatalog;
 use super::scan::scan_dicom_directory;
 use super::types::DicomSeriesInfo;
-use super::InstancePolicy;
 
 /// Load a specific DICOM series into a 3D Image.
 ///
@@ -44,7 +44,28 @@ pub fn load_native_dicom_series<B: ComputeBackend>(
     series: &DicomSeriesInfo,
     backend: &B,
 ) -> Result<NativeImage<f32, B, 3>> {
-    let decoded = decode_series(series)?;
+    load_native_dicom_series_mapped(
+        series,
+        backend,
+        &super::SeriesCancellation::new(),
+        |_, _| Ok(()),
+    )
+}
+
+/// Apply an independent, in-place transform to each rescaled plane before assembly.
+/// The shape is [rows, columns]. Calls may overlap and run out of spatial order.
+/// Use a pure transform. Cancellation or failure discards the partial volume,
+/// but cannot roll back external side effects. Running callbacks must return.
+///
+/// # Errors
+/// Returns read, decode, mapping, geometry, cancellation and backend failures.
+pub fn load_native_dicom_series_mapped<B: ComputeBackend>(
+    series: &DicomSeriesInfo,
+    backend: &B,
+    token: &super::SeriesCancellation,
+    map: impl Fn([usize; 2], &mut [f32]) -> Result<()> + Sync,
+) -> Result<NativeImage<f32, B, 3>> {
+    let decoded = decode_mapped(series, token, map)?;
     NativeImage::from_flat_on(
         decoded.voxels,
         decoded.shape,
@@ -64,24 +85,128 @@ struct DecodedDicomSeries {
 }
 
 fn decode_series(series: &DicomSeriesInfo) -> Result<DecodedDicomSeries> {
-    if series.file_paths.is_empty() {
-        bail!("Series {} has no files", series.series_instance_uid);
+    decode_mapped(series, &super::SeriesCancellation::new(), |_, _| Ok(()))
+}
+
+// Retain only geometry and the original plane slot. No Bytes-backed elements.
+struct Plane {
+    slot: usize,
+    shape: [usize; 2],
+    position: Option<Point<3>>,
+    orientation: Option<Vec<f64>>,
+    spacing: Option<[Length; 2]>,
+    thickness: Option<Length>,
+}
+
+fn decode_plane(obj: &DicomFile) -> Result<(Plane, Vec<f32>)> {
+    let rows = element_as_u32(obj, tags::ROWS).context("Missing Rows")? as usize;
+    let cols = element_as_u32(obj, tags::COLUMNS).context("Missing Columns")? as usize;
+    let area = rows
+        .checked_mul(cols)
+        .filter(|&n| n > 0)
+        .context("Invalid plane size")?;
+    let slope = get_scalar(obj, tags::RESCALE_SLOPE).unwrap_or(1.0);
+    let intercept = get_scalar(obj, tags::RESCALE_INTERCEPT).unwrap_or(0.0);
+    let samples_per_pixel = element_as_u32(obj, tags::SAMPLES_PER_PIXEL).unwrap_or(1) as usize;
+    let bits_allocated = element_as_u32(obj, tags::BITS_ALLOCATED).unwrap_or(16) as u16;
+    let bits_stored = crate::format::dicom::color_common::sample_precision(obj)?;
+    let pixel_representation: PixelSignedness = PixelSignedness::try_from(
+        element_as_u32(obj, tags::PIXEL_REPRESENTATION).unwrap_or(0) as u16,
+    )
+    .unwrap_or(PixelSignedness::Unsigned);
+    let transfer_syntax = TransferSyntaxKind::from_uid(obj.meta().transfer_syntax());
+
+    let rescaled = decode_frame_with::<NativeBackend>(
+        obj,
+        DecodeFrameRequest {
+            stored_padding: None,
+            frame_index: 0,
+            transfer_syntax,
+            layout: PixelLayout {
+                rows,
+                cols,
+                samples_per_pixel,
+                bits_allocated,
+                bits_stored,
+                pixel_representation,
+                rescale_slope: slope as f32,
+                rescale_intercept: intercept as f32,
+            },
+        },
+    )
+    .context("Failed to decode pixel data")?
+    .pixels;
+
+    if rescaled.len() != area {
+        return Err(anyhow::anyhow!(
+            "Slice data size mismatch: expected {}, got {}",
+            area,
+            rescaled.len()
+        ));
     }
 
-    // 1. Read all headers to sort spatially
-    let mut slices: Vec<(PathBuf, DicomFile)> =
-        moirai::map_collect_index_with::<InstancePolicy, _, _>(series.file_paths.len(), |i| {
-            let p = &series.file_paths[i];
-            let obj =
-                parse_file_with::<NativeBackend, _>(p).context("Failed to open DICOM file")?;
-            Ok((p.clone(), obj))
-        })
-        .into_iter()
-        .collect::<Result<Vec<_>>>()?;
+    Ok((
+        Plane {
+            slot: 0,
+            shape: [rows, cols],
+            position: get_position(obj),
+            orientation: get_scalar_vec(obj, tags::IMAGE_ORIENTATION_PATIENT),
+            spacing: get_scalar_vec(obj, tags::PIXEL_SPACING)
+                .and_then(|v| Some([*v.first()?, *v.get(1)?].map(Length::from_unit::<Millimeter>))),
+            thickness: get_scalar(obj, tags::SLICE_THICKNESS).map(Length::from_unit::<Millimeter>),
+        },
+        rescaled,
+    ))
+}
 
+fn decode_mapped(
+    series: &DicomSeriesInfo,
+    token: &super::SeriesCancellation,
+    map: impl Fn([usize; 2], &mut [f32]) -> Result<()> + Sync,
+) -> Result<DecodedDicomSeries> {
+    let depth = series.file_paths.len();
+    if depth == 0 {
+        bail!("Series {} has no files", series.series_instance_uid);
+    }
+    let mut slices: Vec<Plane> = Vec::with_capacity(depth);
+    let mut flattened = Vec::new();
+    super::stream::run(
+        &series.file_paths,
+        token,
+        |path| {
+            read_file_with_budget(path, &ParseBudget::DEFAULT).context("Failed to open DICOM file")
+        },
+        |bytes| {
+            let (plane, mut pixels) =
+                decode_plane(&DicomFile::parse(bytes.into(), &ParseBudget::DEFAULT)?)?;
+            super::stream::check(token)?;
+            map(plane.shape, &mut pixels)?;
+            Ok((plane, pixels))
+        },
+        |index, (mut plane, pixels)| {
+            if let Some(first) = slices.first() {
+                anyhow::ensure!(
+                    first.shape == plane.shape,
+                    "Inconsistent DICOM plane dimensions"
+                );
+            } else {
+                flattened.try_reserve_exact(
+                    depth
+                        .checked_mul(pixels.len())
+                        .context("Volume size overflow")?,
+                )?;
+            }
+            plane.slot = index;
+            slices.push(plane);
+            flattened.extend_from_slice(&pixels);
+            Ok(())
+        },
+    )?;
     // 2. Determine Orientation from the first slice
-    let first_obj = &slices[0].1;
-    let orientation = get_scalar_vec(first_obj, tags::IMAGE_ORIENTATION_PATIENT)
+    let first_obj = &slices[0];
+    let orientation = first_obj
+        .orientation
+        .as_deref()
         .context("Missing ImageOrientationPatient in first slice")?;
 
     if orientation.len() != 6 {
@@ -114,8 +239,8 @@ fn decode_series(series: &DicomSeriesInfo) -> Result<DecodedDicomSeries> {
 
     // 3. Sort slices by projection onto normal vector
     slices.sort_by(|a, b| {
-        let pos_a = get_position(&a.1).unwrap_or(Point::origin());
-        let pos_b = get_position(&b.1).unwrap_or(Point::origin());
+        let pos_a = a.position.unwrap_or(Point::origin());
+        let pos_b = b.position.unwrap_or(Point::origin());
 
         let dist_a = Vector::new(pos_a.to_array()).dot(&slice_dir);
         let dist_b = Vector::new(pos_b.to_array()).dot(&slice_dir);
@@ -126,15 +251,14 @@ fn decode_series(series: &DicomSeriesInfo) -> Result<DecodedDicomSeries> {
     });
 
     // 4. Validate Spatial Consistency & Calculate Spacing
-    let first_obj = &slices[0].1;
-    let rows = element_as_u32(first_obj, tags::ROWS).context("Missing Rows")?;
-    let cols = element_as_u32(first_obj, tags::COLUMNS).context("Missing Columns")?;
-    let pixel_spacing =
-        get_scalar_vec(first_obj, tags::PIXEL_SPACING).context("Missing PixelSpacing")?;
-    let d_row = pixel_spacing[0]; // PixelSpacing[0] = spacing between rows
-    let d_col = pixel_spacing[1]; // PixelSpacing[1] = spacing between columns
+    let first_obj = &slices[0];
+    let rows = first_obj.shape[0];
+    let cols = first_obj.shape[1];
+    let pixel_spacing = first_obj.spacing.context("Missing PixelSpacing")?;
+    let d_row = pixel_spacing[0].in_unit::<Millimeter>(); // PixelSpacing[0] = spacing between rows
+    let d_col = pixel_spacing[1].in_unit::<Millimeter>(); // PixelSpacing[1] = spacing between columns
 
-    let origin_pos = get_position(first_obj).context("Missing ImagePositionPatient")?;
+    let origin_pos = first_obj.position.context("Missing ImagePositionPatient")?;
 
     let dz = if slices.len() > 1 {
         // Calculate average spacing and check variance
@@ -143,9 +267,12 @@ fn decode_series(series: &DicomSeriesInfo) -> Result<DecodedDicomSeries> {
         let mut max_spacing = f64::MIN;
 
         for i in 0..slices.len() - 1 {
-            let p1 = get_position(&slices[i].1)
+            super::stream::check(token)?;
+            let p1 = slices[i]
+                .position
                 .context("Missing ImagePositionPatient in DICOM series")?;
-            let p2 = get_position(&slices[i + 1].1)
+            let p2 = slices[i + 1]
+                .position
                 .context("Missing ImagePositionPatient in DICOM series")?;
             let diff = p2 - p1;
             let spacing = diff.dot(&slice_dir);
@@ -160,8 +287,7 @@ fn decode_series(series: &DicomSeriesInfo) -> Result<DecodedDicomSeries> {
             }
 
             // Validate orientation consistency
-            let current_orient = get_scalar_vec(&slices[i + 1].1, tags::IMAGE_ORIENTATION_PATIENT)
-                .unwrap_or_default();
+            let current_orient = slices[i + 1].orientation.as_deref().unwrap_or_default();
             if current_orient.len() == 6 {
                 let cx = Vector::new([current_orient[0], current_orient[1], current_orient[2]])
                     .normalized()
@@ -189,7 +315,9 @@ fn decode_series(series: &DicomSeriesInfo) -> Result<DecodedDicomSeries> {
 
         avg_spacing
     } else {
-        get_scalar(first_obj, tags::SLICE_THICKNESS).unwrap_or(1.0)
+        first_obj
+            .thickness
+            .map_or(1.0, |l| l.in_unit::<Millimeter>())
     };
 
     // 5. Build Spatial Metadata
@@ -199,71 +327,31 @@ fn decode_series(series: &DicomSeriesInfo) -> Result<DecodedDicomSeries> {
     // and the direction columns are `[slice_normal, row, col]` — matching every
     // other RITK codec and `reader::assemble_direction`. The depth axis carries
     // the slice spacing and `PixelSpacing` is `[Δrow, Δcol]`.
-    let spacing = Spacing::new([dz, d_row, d_col]);
+    let spacing = Spacing::try_new([dz, d_row, d_col]).context("Invalid DICOM spacing")?;
     let origin = Point::new(origin_pos.to_array());
     let direction = Direction::from_columns([slice_dir, row_dir, col_dir]);
 
-    // 6. Load Pixel Data in Parallel
-    let slice_pixels: Vec<Vec<f32>> =
-        moirai::map_collect_index_with::<InstancePolicy, _, _>(slices.len(), |i| {
-            let obj = &slices[i].1;
-            let slope = get_scalar(obj, tags::RESCALE_SLOPE).unwrap_or(1.0);
-            let intercept = get_scalar(obj, tags::RESCALE_INTERCEPT).unwrap_or(0.0);
-            let samples_per_pixel =
-                element_as_u32(obj, tags::SAMPLES_PER_PIXEL).unwrap_or(1) as usize;
-            let bits_allocated = element_as_u32(obj, tags::BITS_ALLOCATED).unwrap_or(16) as u16;
-            let bits_stored = crate::format::dicom::color_common::sample_precision(obj)?;
-            let pixel_representation: PixelSignedness = PixelSignedness::try_from(
-                element_as_u32(obj, tags::PIXEL_REPRESENTATION).unwrap_or(0) as u16,
-            )
-            .unwrap_or(PixelSignedness::Unsigned);
-            let transfer_syntax = TransferSyntaxKind::from_uid(obj.meta().transfer_syntax());
-
-            let rescaled = decode_frame_with::<NativeBackend>(
-                obj,
-                DecodeFrameRequest {
-                    stored_padding: None,
-                    frame_index: 0,
-                    transfer_syntax,
-                    layout: PixelLayout {
-                        rows: rows as usize,
-                        cols: cols as usize,
-                        samples_per_pixel,
-                        bits_allocated,
-                        bits_stored,
-                        pixel_representation,
-                        rescale_slope: slope as f32,
-                        rescale_intercept: intercept as f32,
-                    },
-                },
-            )
-            .context("Failed to decode pixel data")?
-            .pixels;
-
-            if rescaled.len() != (rows * cols) as usize {
-                return Err(anyhow::anyhow!(
-                    "Slice data size mismatch: expected {}, got {}",
-                    rows * cols,
-                    rescaled.len()
-                ));
-            }
-
-            Ok(rescaled)
-        })
-        .into_iter()
-        .collect::<Result<Vec<_>>>()?;
-
-    // Flatten
-    let depth = slices.len();
-    let volume_size = depth * rows as usize * cols as usize;
-    let mut flattened = Vec::with_capacity(volume_size);
-    for slice in slice_pixels {
-        flattened.extend(slice);
+    // Stable spatial sort above defines a permutation from input to output.
+    // Each swap puts at least one complete plane into its final slot.
+    let mut destination = vec![0; depth];
+    for (rank, plane) in slices.iter().enumerate() {
+        destination[plane.slot] = rank;
     }
-
+    let area = rows * cols;
+    for i in 0..depth {
+        while destination[i] != i {
+            super::stream::check(token)?;
+            let j = destination[i];
+            let (lo, hi) = (i.min(j) * area, i.max(j) * area);
+            let (left, right) = flattened.split_at_mut(hi);
+            left[lo..lo + area].swap_with_slice(&mut right[..area]);
+            destination.swap(i, j);
+        }
+    }
+    super::stream::check(token)?;
     Ok(DecodedDicomSeries {
         voxels: flattened,
-        shape: [depth, rows as usize, cols as usize],
+        shape: [depth, rows, cols],
         origin,
         spacing,
         direction,
