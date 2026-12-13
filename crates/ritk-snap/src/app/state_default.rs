@@ -17,6 +17,7 @@ impl Default for SnapApp {
     fn default() -> Self {
         Self {
             loaded: None,
+            jpeg2000_sign_conflict: false,
             patient_stacks: [None, None, None],
             measurement_pixel_spacing: MeasurementSpacingState::Uninitialized,
 

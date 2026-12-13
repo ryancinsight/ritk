@@ -12,6 +12,7 @@ fn view(axis: usize, color: [u8; 4]) -> RenderedView {
         axis,
         plane_name: ["Axial", "Coronal", "Sagittal"][axis],
         slice_label: None,
+        jpeg2000_sign_conflict: false,
         slice_index: 0,
         physical_plane: 0,
         slice_count: 1,

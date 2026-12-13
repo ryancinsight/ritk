@@ -2,7 +2,16 @@
 use super::{AcquiredPlanes, LoadedVolume};
 
 impl LoadedVolume {
+    pub(crate) fn jpeg2000_sign_conflict(&self) -> bool {
+        self.metadata
+            .as_ref()
+            .is_some_and(|meta| meta.slices.iter().any(|s| s.jpeg2000_sign_conflict))
+    }
+
     pub(crate) fn load_status(&self, mut message: String) -> String {
+        if self.jpeg2000_sign_conflict() {
+            message.push_str(" — JPEG 2000 signedness conflicts with DICOM Pixel Representation. Using codestream signedness. Review quantitative measurements.");
+        }
         if let Some(meta) = &self.metadata {
             if meta.series_instance_uid.is_none()
                 && meta.modality.as_deref() == Some("CT")

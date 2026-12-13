@@ -76,6 +76,7 @@ impl DicomSliceMetadata {
             part10_bytes: None,
             stored_padding: self.stored_padding,
             exact_pixels: self.exact_pixels.clone(),
+            jpeg2000_sign_conflict: self.jpeg2000_sign_conflict,
         }
     }
 }

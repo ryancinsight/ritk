@@ -121,9 +121,14 @@ pub(crate) fn application_overlay(
             radius: CornerRadius::SQUARE,
             color: OVERLAY_BACKGROUND,
         });
-        let title = match view.slice_label {
-            Some(label) => format!("{}  {label}", view.plane_name),
-            None => format!("{PRODUCT_NAME}  {}", view.plane_name),
+        let title = match (view.jpeg2000_sign_conflict, view.slice_label) {
+            (true, Some(label)) => format!("J2K sign conflict | {}  {label}", view.plane_name),
+            (true, None) => format!(
+                "J2K sign conflict | {} | Check measurements",
+                view.plane_name
+            ),
+            (false, Some(label)) => format!("{}  {label}", view.plane_name),
+            (false, None) => format!("{PRODUCT_NAME}  {}", view.plane_name),
         };
         let title_style = text_style(OVERLAY_TEXT, PANEL_TITLE_SIZE)?;
         let detail_style = text_style(OVERLAY_TEXT, PANEL_DETAIL_SIZE)?;

@@ -129,14 +129,21 @@ impl NativeViewerSession {
     }
 
     pub(super) fn series_panel_label(&self, panel: usize) -> Result<ArrayString<96>> {
-        let index = if panel == 0 {
-            self.primary_series_index
+        let (index, app) = if panel == 0 {
+            (self.primary_series_index, &self.app)
         } else {
-            self.compare_panels
+            let compare = self
+                .compare_panels
                 .get(panel - 1)
-                .and_then(|compare| compare.series_index)
+                .ok_or_else(|| anyhow!("missing comparison panel"))?;
+            (compare.series_index, &compare.app)
         };
         let mut label = ArrayString::<96>::new();
+        if app.jpeg2000_sign_conflict {
+            label
+                .try_push_str("J2K sign conflict | ")
+                .map_err(|_| anyhow!("panel warning exceeds its buffer"))?;
+        }
         if let (Some(browser), Some(index)) = (self.series_browser.as_ref(), index) {
             let choice = browser
                 .choice(index)
@@ -147,15 +154,7 @@ impl NativeViewerSession {
                 &choice.modality,
                 &choice.description,
             )?;
-        } else if let Some(volume) = (if panel == 0 {
-            self.app.loaded.as_ref()
-        } else {
-            self.compare_panels
-                .get(panel - 1)
-                .and_then(|p| p.app.loaded.as_ref())
-        })
-        .filter(|v| v.is_registration_preview())
-        {
+        } else if let Some(volume) = app.loaded.as_ref().filter(|v| v.is_registration_preview()) {
             append_series_panel_label(
                 &mut label,
                 panel + 1,

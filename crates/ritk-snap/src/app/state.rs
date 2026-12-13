@@ -39,6 +39,8 @@ pub(crate) struct SnapApp {
     // ── Volume ────────────────────────────────────────────────────────────────
     /// Currently loaded volume, if any.
     pub(crate) loaded: Option<LoadedVolume>,
+    /// Cache the series warning so redraws never rescan the source instances.
+    pub(crate) jpeg2000_sign_conflict: bool,
     pub(crate) patient_stacks: [Option<crate::geometry::patient_stack::PatientStack>; 3],
     /// Source-qualified in-plane spacing for the currently displayed grid.
     ///

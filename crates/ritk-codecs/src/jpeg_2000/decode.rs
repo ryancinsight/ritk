@@ -6,7 +6,9 @@ use super::{
     Jpeg2000DecodeError,
 };
 use crate::pixel_layout::{PaddingMarkError, StoredPaddingMask};
-use crate::{ImageReadBudget, ImageReadBudgetError, ImageReadResource, PixelLayout};
+use crate::{
+    ImageReadBudget, ImageReadBudgetError, ImageReadResource, PixelLayout, PixelSignedness,
+};
 use anyhow::anyhow;
 use eunomia::{FloatElement, NumericElement};
 use std::ops::RangeInclusive;
@@ -54,11 +56,24 @@ pub fn decode_jpeg2000_fragment(
 /// # Errors
 /// Returns an error on a malformed header or a non-monochrome component layout.
 pub fn grayscale_component_precision(fragment: &[u8]) -> anyhow::Result<u32> {
+    Ok(grayscale_component_format(fragment)?.0)
+}
+
+/// Read the stored precision and signedness from a monochrome SIZ marker.
+///
+/// # Errors
+/// Returns an error on a malformed header or a non-monochrome component layout.
+pub fn grayscale_component_format(fragment: &[u8]) -> anyhow::Result<(u32, PixelSignedness)> {
     let siz = super::organization::size_marker(fragment)?;
     let [component] = siz.components.as_slice() else {
         anyhow::bail!("expected one grayscale JPEG 2000 component")
     };
-    Ok(component.precision())
+    let sign = if component.is_signed() {
+        PixelSignedness::Signed
+    } else {
+        PixelSignedness::Unsigned
+    };
+    Ok((component.precision(), sign))
 }
 
 /// Decode stored integer samples before modality rescale, retaining all Part 1 component bits.
