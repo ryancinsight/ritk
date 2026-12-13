@@ -1,5 +1,7 @@
 //! Validated RGBA frame produced by the RITK presentation boundary.
 
+mod labels;
+
 use crate::render::{FrameRenderScratch, NamedColorMap, SliceRenderer, WindowLevel};
 #[cfg(target_arch = "wasm32")]
 use crate::tools::interaction::ViewportOffset;

@@ -360,6 +360,7 @@ impl SnapApp {
         };
         match result {
             Ok(changed) if changed > 0 => {
+                self.bump_visual_revision();
                 self.status_message = format!(
                     "Label edit axis={} voxel=[{},{},{}] changed {} voxels",
                     axis, voxel[0], voxel[1], voxel[2], changed

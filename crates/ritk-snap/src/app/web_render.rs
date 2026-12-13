@@ -26,6 +26,12 @@ impl SnapApp {
             false,
             scratch,
         )?;
+        frame.overlay_labels(
+            self.label_editor.as_ref(),
+            volume.shape,
+            self.axis,
+            slice_index,
+        )?;
         frame.apply_zoom_pan(self.zoom, self.pan_offset, &mut scratch.rgba)
     }
 
@@ -52,6 +58,12 @@ impl SnapApp {
                 self.colormap,
                 false,
                 scratch,
+            )?;
+            frame.overlay_labels(
+                self.label_editor.as_ref(),
+                volume.shape,
+                axis,
+                indices[axis],
             )?;
             frame.apply_zoom_pan(self.zoom, self.pan_offset, &mut scratch.rgba)?;
         }

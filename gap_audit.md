@@ -1,5 +1,11 @@
 # RITK Gap Audit
 
+## Segmentation slice overlays [patch]
+
+At `d91abdf16`, a [sparse mask](https://github.com/ryancinsight/ritk/issues/1480) leaves a gray pixel at [89, 89, 89] instead of [135, 136, 132]. Painting also leaves the framebuffer unchanged. Compose visible labels on the same acquired plane as the intensity samples before applying the display transform. Exclude background, hidden labels and depth projections. Route single-canvas events to the rendered axis even when the initial view is coronal.
+
+The [session tests](crates/ritk-snap/src/presentation/native_session/tests/label_planes.rs) compare every pixel across three axes, 16 transforms and both visibility states of label 7. They use a non-self-inverse axial permutation and the independent palette ratio 12/17. They also verify paint and erase and reject a different lattice of equal voxel count. File admission runs through the native test path. Installed import and label management remain open.
+
 ## DICOM candidate count [patch]
 
 During [study import](https://github.com/ryancinsight/ritk/issues/1432) review, explicit paths, directory, selected file, DICOMDIR, named Part 10 bytes and C-STORE all admitted two candidates at a limit of one. Count inputs before filtering by series. A reachable, active DICOMDIR IMAGE requires a separate identity check even when its path repeats. Count those records before opening any member.

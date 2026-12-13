@@ -116,6 +116,8 @@ pub(super) fn render_view_into(
             scratch,
         )
         .context("render RITK slice into a bounded presentation frame")?;
+    view.frame
+        .overlay_labels(app.label_editor.as_ref(), volume.shape, axis, sampled)?;
     let transform = if volume
         .metadata
         .as_ref()
