@@ -123,3 +123,53 @@ fn native_overlay_displays_the_pet_slice_provenance() {
         DisplayCommand::DrawText { text, .. } if text.ends_with(session.views[1].plane_name)
     ));
 }
+
+#[test]
+fn jpeg2000_warning_survives_status_changes_and_clears_on_next_load() {
+    let (mut session, _root) = session();
+    let mut volume = session.app.loaded.as_ref().expect("study").clone();
+    for conflict in [true, false] {
+        volume
+            .metadata
+            .as_mut()
+            .expect("metadata")
+            .slices
+            .last_mut()
+            .expect("slice")
+            .jpeg2000_sign_conflict = conflict;
+        session.app.load_volume(volume.clone(), String::new());
+        assert_eq!(
+            session
+                .series_panel_label(0)
+                .expect("label")
+                .starts_with("J2K sign conflict"),
+            conflict
+        );
+        session.app.status_message = "Window changed".into();
+        session.refresh_frame().expect("render study");
+        let list = application_overlay(&session.views, &session.viewports, false, 30.0, None)
+            .expect("overlay")
+            .into_display_list();
+        for title in list.commands().iter().skip(2).step_by(4).take(3) {
+            assert_eq!(
+                matches!(title,DisplayCommand::DrawText { text, .. } if text.starts_with("J2K sign conflict")),
+                conflict
+            );
+        }
+    }
+}
+
+#[test]
+fn jpeg2000_warning_is_scoped_to_the_affected_comparison_panel() -> anyhow::Result<()> {
+    use super::super::layout::{PanelGrid, WorkspaceLayout};
+    let (mut session, _root) = session();
+    let mut volume = session.app.loaded.as_ref().expect("study").clone();
+    volume.metadata.as_mut().expect("metadata").slices[0].jpeg2000_sign_conflict = true;
+    session.set_workspace_layout(WorkspaceLayout::Panels(PanelGrid::new(2, 1).expect("grid")))?;
+    session.compare_panels[0].replace(volume, 0, "compare".into())?;
+    assert!(!session.series_panel_label(0)?.contains("J2K sign conflict"));
+    assert!(session
+        .series_panel_label(1)?
+        .starts_with("J2K sign conflict"));
+    Ok(())
+}

@@ -132,6 +132,7 @@ pub(super) fn extract_dicom_metadata(
         part10_bytes: None,
         stored_padding: None,
         exact_pixels: None,
+        jpeg2000_sign_conflict: false,
     };
 
     // --- Per-slice fields ---
@@ -192,14 +193,12 @@ pub(super) fn extract_dicom_metadata(
     // Transfer syntax from file meta (0002,0010), not main dataset.
     slice_meta.transfer_syntax_uid = uid_to_arraystring(obj.meta().transfer_syntax());
 
-    if let Ok(elem) = obj.element(DicomTag::new(0x0028, 0x0103)) {
-        slice_meta.pixel_representation = elem
-            .to_str()
-            .ok()
-            .and_then(|s| s.trim().parse().ok()) // parse u16
-            .and_then(|v: u16| PixelSignedness::try_from(v).ok())
-            .unwrap_or(PixelSignedness::Unsigned);
-    }
+    let declared_sign = obj
+        .get(ritk_dicom::tags::PIXEL_REPRESENTATION)
+        .and_then(|elem| elem.to_str().ok())
+        .and_then(|s| s.trim().parse::<u16>().ok())
+        .and_then(|v| PixelSignedness::try_from(v).ok());
+    slice_meta.pixel_representation = declared_sign.unwrap_or(PixelSignedness::Unsigned);
     if let Ok(elem) = obj.element(DicomTag::new(0x0028, 0x0100)) {
         slice_meta.bits_allocated = elem
             .to_str()
@@ -221,7 +220,7 @@ pub(super) fn extract_dicom_metadata(
         )?;
     }
     if grayscale && syntax.is_jpeg2000_family() {
-        slice_meta.exact_pixels = ritk_dicom::NativeScalarPixels::from_wide_jpeg2000(
+        let (exact, conflict) = ritk_dicom::NativeScalarPixels::inspect_jpeg2000(
             obj,
             ritk_dicom::PixelLayout {
                 rows: obj.element(ritk_dicom::tags::ROWS)?.to_num::<usize>()?,
@@ -234,6 +233,8 @@ pub(super) fn extract_dicom_metadata(
                 rescale_intercept: 0.0,
             },
         )?;
+        slice_meta.exact_pixels = exact;
+        slice_meta.jpeg2000_sign_conflict = declared_sign.is_some() && conflict;
     } else if grayscale
         && (!syntax.is_encapsulated() || syntax.has_native_frame_layout())
         && (slice_meta.bits_stored > 24 || scalar_encoding != ritk_dicom::ScalarEncoding::Integer)

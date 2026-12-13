@@ -13,6 +13,7 @@ pub(super) struct RenderedView {
     pub(super) axis: usize,
     pub(super) plane_name: &'static str,
     pub(super) slice_label: Option<&'static str>,
+    pub(super) jpeg2000_sign_conflict: bool,
     /// Navigation slot for the visible image counter.
     pub(super) slice_index: usize,
     /// Canonical source sampled into this frame, also used for annotation ownership.
@@ -79,6 +80,7 @@ fn empty_view(frame: PresentationFrame, axis: usize, plane_name: &'static str) -
         axis,
         plane_name,
         slice_label: None,
+        jpeg2000_sign_conflict: false,
         slice_index: 0,
         physical_plane: 0,
         slice_count: 1,
@@ -159,6 +161,7 @@ pub(super) fn render_view_into(
     }
     view.axis = axis;
     view.plane_name = crate::ui::anatomical_label_for_axis(Some(volume), axis);
+    view.jpeg2000_sign_conflict = app.jpeg2000_sign_conflict;
     view.slice_label = volume.reconstructed_slice_label(axis, sampled);
     view.slice_index = index;
     view.physical_plane = sampled;

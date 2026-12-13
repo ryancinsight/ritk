@@ -243,6 +243,14 @@ browser entry. AsterSlice leaves the source untouched and never combines
 images using a malformed UID. This display fallback does not repair files
 for export.
 
+For monochrome JPEG 2000, a sign conflict means that the encoded samples
+disagree with DICOM Pixel Representation. AsterSlice uses each frame’s
+codestream signedness and keeps the original metadata. Check quantitative
+measurements against a trusted reference before using the displayed values.
+The regression test uses pydicom 3.0.2’s `J2K_pixelrep_mismatch.dcm`.
+Set `RITK_PYDICOM_TEST_FILES` to its containing directory and run
+`cargo test -p ritk-snap --lib jpeg2000_pydicom_pixelrep_mismatch -- --ignored`.
+
 Classic and Enhanced CT use Image Orientation (Patient), Image Position
 (Patient) and Pixel Spacing to place each plane. The viewer reports the
 nominal gantry tilt and avoids rotating an already corrected series. When

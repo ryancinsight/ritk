@@ -271,6 +271,18 @@ pub(super) fn render(
         layout_status.as_str(),
         status_style,
     );
+    if app.jpeg2000_sign_conflict {
+        let left = layout_x + layout_width + 12;
+        series::draw_fit(
+            framebuffer,
+            left,
+            status_y,
+            "J2K sign conflict | Using codestream sign | Check measurements",
+            status_style,
+            width.saturating_sub(left + 12),
+        );
+        return Ok(());
+    }
     let text_width = status_style
         .extent(0, status_y, right_status)
         .ok_or_else(|| anyhow!("native status text has no visible extent"))?

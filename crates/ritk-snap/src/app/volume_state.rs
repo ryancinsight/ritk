@@ -106,6 +106,7 @@ impl SnapApp {
                 crate::geometry::patient_stack::PatientStack::displayed_planes(&vol);
         }
         let status_msg = vol.load_status(status_msg);
+        self.jpeg2000_sign_conflict = vol.jpeg2000_sign_conflict();
         self.loaded = Some(vol);
         // Browse indices are tied to the volume that produced the permutation.
         self.image_browse = Vec::new();
