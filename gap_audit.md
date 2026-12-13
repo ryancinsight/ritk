@@ -358,7 +358,7 @@ root failed the single-workstation acceptance test.
 
 [patch] [Run 48940848954](https://github.com/ryancinsight/ritk/actions/runs/48940848954) created no Windows job. A duplicate build and upload step split the import assertion and broke YAML parsing at line 129. The repaired workflow requires five exact Rust test results and retains the original registration, build and artifact steps.
 
-[#1432](https://github.com/ryancinsight/ritk/issues/1432) remains open. The [repair change](https://github.com/ryancinsight/ritk/pull/1440) incorporates the signature and history safeguards from [#1445](https://github.com/ryancinsight/ritk/pull/1445). The ordinary import candidate shares its detector and retains the path-free repair errors. The new per-instance field breaks exhaustive struct construction in 0.9.1. [ADR 0073](docs/adr/0073-dicom-input-framing.md) records the proposed migration. Check the installed wheel and Windows import results on the integrated revision.
+[#1432](https://github.com/ryancinsight/ritk/issues/1432) remains open. The [repair change](https://github.com/ryancinsight/ritk/pull/1440) incorporates the signature and history safeguards from [#1445](https://github.com/ryancinsight/ritk/pull/1445). The ordinary import candidate shares its detector and retains the path-free repair errors. The new per-instance field breaks exhaustive struct construction in the published 0.10.0, so it ships in 0.11.0. [ADR 0073](docs/adr/0073-dicom-input-framing.md) records the proposed migration. Check the installed wheel and Windows import results on the integrated revision.
 
 ## Shared fixture inventory
 

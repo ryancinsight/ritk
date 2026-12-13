@@ -55,6 +55,17 @@ enum Member {
     Standalone(DicomSeriesInfo),
 }
 
+/// Whether the name alone, not a content hint, marks the file as DICOM.
+fn named_dicom(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ["dcm", "dicom", "ima"]
+                .iter()
+                .any(|known| ext.eq_ignore_ascii_case(known))
+        })
+}
+
 pub(super) fn scan_candidates(
     path: &Path,
     budget: &DicomReadBudget,
@@ -106,12 +117,11 @@ pub(super) fn scan_candidates(
             && file_path
                 .extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case("acr"))
-            && !bytes.starts_with(b"DICM")
-            && bytes.get(128..132) != Some(b"DICM")
+            && !has_part10_prefix_bytes(&bytes)
         {
             return standalone(file_path, bytes);
         }
-        let attributes = scan_import_attributes(
+        let scanned = scan_import_attributes(
             &bytes,
             &parser_budget,
             [
@@ -129,8 +139,22 @@ pub(super) fn scan_candidates(
                 stack::DIFFUSION_B_VALUE,
                 stack::DIFFUSION_GRADIENT_ORIENTATION,
             ],
-        )
-        .context("failed to parse discovered DICOM member")?;
+        );
+        let attributes = match scanned {
+            Ok(attributes) => attributes,
+            // The viewer admits unnamed files by a cheap native prefix hint.
+            // One that is neither importable nor a standalone CT is not a
+            // DICOM member, so it must not hide the rest of the folder.
+            Err(error) if viewer && !has_part10_prefix_bytes(&bytes) => {
+                let named = named_dicom(file_path);
+                return match standalone(file_path, bytes) {
+                    Ok(member) => Ok(member),
+                    Err(_) if !named => Ok(None),
+                    Err(_) => Err(error.context("failed to parse discovered DICOM member")),
+                };
+            }
+            Err(error) => return Err(error.context("failed to parse discovered DICOM member")),
+        };
         let text = AttributeText::new(&attributes)?;
         let identity = if has_part10_prefix_bytes(&bytes)
             && attributes.primitive(tags::SOP_CLASS_UID)?.is_none()

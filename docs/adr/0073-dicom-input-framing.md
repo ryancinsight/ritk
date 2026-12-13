@@ -14,7 +14,7 @@ from that envelope. The provenance must outlive the decode buffer.
 ## Proposed contract
 
 Store `DicomSourceFraming` on each slice's `DicomPreservationSet` in
-ritk-io 0.10.0. Use `OriginalPart10` for intact framing, `RestoredPreamble`
+ritk-io 0.11.0. Use `OriginalPart10` for intact framing, `RestoredPreamble`
 when only the preamble was restored, and `ReconstructedPart10` for a
 recovered native dataset or a received C-STORE dataset wrapped in memory.
 Reserve `Unspecified` for metadata built without
@@ -38,10 +38,10 @@ the encoded storage for that instance. A map keyed by path would fail for
 renamed and pathless inputs. A required field keeps the evidence with the
 metadata it describes.
 
-The public struct in 0.9.1 permits exhaustive construction. A warning
+The public struct in 0.10.0 permits exhaustive construction. A warning
 cannot supply a missing field. This is a breaking pre-1.0 migration.
 [Update struct literals and patterns](../../CHANGELOG.md) as part of the
-coordinated 0.10.0 change. Keep publication separate from this decision.
+0.11.0 change. Keep publication separate from this decision.
 
 ## Verification
 
