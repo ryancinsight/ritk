@@ -47,8 +47,10 @@ mod volume;
 
 pub use volume::{DirectionInterpolation, DtiVolume};
 
+use core::num::{NonZeroU64, NonZeroUsize};
 use ritk_diffusion_scheme::{GradientFrame, GradientScheme};
 use thiserror::Error;
+use tyche_core::statistics::EmpiricalProbability;
 
 use crate::dti::{estimate_dti, invariants, DtiConfig};
 
@@ -57,7 +59,7 @@ use crate::dti::{estimate_dti, invariants, DtiConfig};
 /// Referencing a high percentile rather than the maximum keeps a single hot
 /// voxel — a spike artefact, a vessel — from setting the scale and masking out
 /// the brain along with the background.
-const REFERENCE_PERCENTILE: usize = 98;
+const REFERENCE_PERCENTILE: u64 = 98;
 
 /// Fitting failed for a voxel, so it carries no orientation.
 const UNFITTED: [f64; 3] = [0.0; 3];
@@ -480,10 +482,18 @@ where
         *slot /= count;
     }
 
-    reference.sort_by(f64::total_cmp);
-    let rank = reference.len() * REFERENCE_PERCENTILE / 100;
-    let upper = reference[rank.min(reference.len().saturating_sub(1))];
-    upper * config.background_fraction
+    let Some(count) = NonZeroUsize::new(reference.len()) else {
+        // A zero-voxel series has no masking threshold and produces empty maps.
+        return 0.0;
+    };
+    let probability =
+        EmpiricalProbability::new(REFERENCE_PERCENTILE, NonZeroU64::MIN.saturating_add(99))
+            .expect("the reference percentile lies in [0, 100]");
+    let rank = probability.floor_rank_index(count);
+    // Shared ranks preserve IEEE ordering and per-voxel fitting failures.
+    // Selection avoids a full sort without imposing finite-sample validation.
+    let (_, upper, _) = reference.select_nth_unstable_by(rank, f64::total_cmp);
+    *upper * config.background_fraction
 }
 
 #[cfg(test)]
