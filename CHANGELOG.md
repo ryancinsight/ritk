@@ -8,6 +8,10 @@
 
 # CHANGELOG
 
+## [minor] ritk-io 0.11.0 (unreleased)
+
+Remove Scheduled Procedure Step ID and verify its original value across files and buffers. Enhanced selection exports count and skip known protocol images, secondary captures and documents. They reject positive or unreadable burned-in flags. All 754 I/O library tests pass.
+
 ## ritk-nifti 0.6.1 [patch] (unreleased)
 
 Decode unsigned 16-bit intensities with calibration and labels without scaling (#1536).
