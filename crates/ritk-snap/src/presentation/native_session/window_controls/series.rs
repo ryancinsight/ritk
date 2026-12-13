@@ -12,7 +12,6 @@ mod tests;
 
 use super::super::layout::{draw_text, TextStyle};
 use super::super::series_browser::SeriesBrowser;
-use crate::app::SnapApp;
 use crate::presentation::PresentationFrame;
 use anyhow::{anyhow, Result};
 use metis_platform::{Color, Framebuffer, Rect};
@@ -26,7 +25,6 @@ pub(super) fn render(
     framebuffer: &mut Framebuffer,
     area: Rect,
     browser: Option<&SeriesBrowser>,
-    app: &SnapApp,
     series_previews: &[Option<&PresentationFrame>],
     active_panel: usize,
     displayed_series: &[Option<usize>],
@@ -35,7 +33,6 @@ pub(super) fn render(
         framebuffer,
         area,
         browser,
-        app,
         series_previews,
         active_panel,
         displayed_series,
