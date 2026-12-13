@@ -38,6 +38,8 @@ mod seg_grid;
 #[cfg(test)]
 #[cfg(not(target_arch = "wasm32"))]
 mod seg_load;
+#[cfg(not(target_arch = "wasm32"))]
+mod seg_reference;
 
 /// Constructs a zero-filled `LoadedVolume` with the given shape and identity
 /// spatial metadata.  Used across all test modules as a minimal fixture.

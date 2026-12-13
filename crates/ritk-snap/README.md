@@ -109,7 +109,9 @@ workspace remains the three-plane MPR view. Comparison panels display the image
 number and count, window width and centre, and source pixel dimensions in
 the RadiAnt-clone image corners.
 
-On Windows, choose **File → Import NIfTI labels** on a loaded panel. Check
+On Windows, choose **File → Import NIfTI labels** or **Import DICOM SEG**
+on a loaded panel. SEG import requires a shared Frame of Reference UID
+across the source images and the segmentation. Check
 that the mask belongs to this study. The viewer checks the voxel grid and
 refuses to replace edits or redo history. Use **File → Next label** to cycle
 through foreground IDs and **Toggle label visibility** to hide or show the

@@ -1,10 +1,16 @@
 # RITK Gap Audit
 
+## SEG frame identity [minor]
+
+[Issue 1512](https://github.com/ryancinsight/ritk/issues/1512) reproduced with equal grids and either a conflicting UID or a second UID shadowing the first. Both advanced the visual revision from three to four. Require a coherent source stack and a matching top-level SEG frame on the same parsed object used for pixels. Apply the existing grid checks separately. The workstation requires explicit frame evidence even when standalone decoding is possible.
+
+The [admission tests](crates/ritk-snap/src/app/tests/seg_grid.rs) preserve prior edits on failure. Five external masks use generated Part 10 reference images and independently counted labels. Verify file selection and cancellation on Windows separately.
+
 ## Workstation label controls [patch]
 
 With [slice rendering alone](https://github.com/ryancinsight/ritk/pull/1511), Ctrl+Z leaves the painted voxel in place and File cannot select label 7. The [workstation tests](crates/ritk-snap/src/presentation/native_session/tests/label_controls.rs) verify the menu, displayed pixels, undo, both redo shortcuts and rejection of replacement with pending redo. A mid-stroke undo previously lost the second voxel. Reject the shortcut without releasing capture. Hidden paint leaves the map unchanged.
 
-The Windows picker feeds the grid-checked NIfTI reader. Verify interactive selection and cancellation separately. Keep DICOM SEG import in tests until frame identity is verified independently of geometry.
+The Windows picker feeds the grid-checked NIfTI reader. Verify interactive selection and cancellation separately. The SEG admission checks are recorded above.
 
 ## Segmentation slice overlays [patch]
 
