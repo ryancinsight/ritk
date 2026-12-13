@@ -1,18 +1,18 @@
-//! Threshold that maximizes the number of connected components.
+//! Threshold search by connected component count.
 //!
 //! # Mathematical Specification
 //!
-//! Ports `itk::ThresholdMaximumConnectedComponentsImageFilter`. It binary-
-//! searches the lower threshold `T` that maximizes the number of connected
-//! components (of size ≥ `minimum_object_size`) in the binary mask
-//! `T ≤ I ≤ upper_boundary`, then outputs that mask (`inside_value` /
-//! `outside_value`).
+//! The ITK search compares component counts at two trial thresholds
+//! and returns a mask for the final lower bound `T` and fixed upper bound.
+//! Counts can have several peaks. On the line `[3, 2, 3, 0]`, thresholds
+//! 0 and 2 each give one component. The tie selects 0 even though
+//! threshold 3 would give two. There is no global optimality guarantee.
 //!
-//! The search follows ITK exactly, in integer pixel arithmetic:
+//! For a nonempty bracket the integer search is
 //!
 //! ```text
 //! lo = min I,  hi = min(max I, upper_boundary)
-//! mid = (hi − lo) / 2
+//! mid = lo + (hi − lo) / 2
 //! while hi − lo > 2:
 //!   midL = lo + (mid − lo)/2,  midR = hi − (hi − mid)/2
 //!   if count(midR) > count(midL):  lo = mid; mid = midR
@@ -22,10 +22,17 @@
 //!
 //! where `count(t)` is the number of connected components (face connectivity,
 //! ITK default `FullyConnected = false`) of size ≥ `minimum_object_size` in the
-//! mask thresholded at `t`. Because ritk's
-//! [`connected_components`](crate::labeling::connected_components) is bit-exact
-//! to `sitk.ConnectedComponent`, the chosen threshold — and thus the binary
-//! output — is bit-exact to `sitk.ThresholdMaximumConnectedComponents`.
+//! mask thresholded at `t`. ITK revision `20e3f9ce` starts at the bracket
+//! midpoint (`itkThresholdMaximumConnectedComponentsImageFilter.hxx`,
+//! `GenerateData`). SimpleITK 2.5.8 (ITK 5.4) starts at half the range, which
+//! can fall below the image minimum (#1474). With minimum zero the initial
+//! values agree. Translating the rounded input and both bounds by an integer
+//! shifts each candidate threshold equally and preserves all counts here.
+//!
+//! Intensities are rounded to integers and the search stops once
+//! `hi − lo ≤ 2`, so an image whose rounded range spans at most 2 (for
+//! example a normalised `[0, 1]` float image) is thresholded at the initial
+//! midpoint without searching. Rescale such images to an integer range first.
 
 use std::collections::HashMap;
 
@@ -69,7 +76,7 @@ impl ThresholdMaximumConnectedComponentsFilter {
         }
     }
 
-    /// Find the component-maximizing threshold and return the binary mask.
+    /// Run the bounded search and return the binary mask.
     pub fn apply<B: Backend>(&self, image: &Image<f32, B, 3>) -> Image<f32, B, 3> {
         let (vals, dims) = extract_vec_infallible(image);
         rebuild(
@@ -86,7 +93,7 @@ impl ThresholdMaximumConnectedComponentsFilter {
         )
     }
 
-    /// Find the component-maximizing threshold and return a Coeus-native mask.
+    /// Run the bounded search and return a Coeus-native mask.
     ///
     /// # Errors
     ///
@@ -131,6 +138,10 @@ fn threshold_max_cc_values(
     }
     let mask_upper = upper_boundary.map_or(img_max, |ub| img_max.min(ub));
 
+    if mask_upper < img_min {
+        return vec![outside_value; vals.len()];
+    }
+
     let count = |t: i64| -> usize {
         let mask: Vec<f32> = vals
             .iter()
@@ -153,10 +164,15 @@ fn threshold_max_cc_values(
 
     let mut lo = img_min;
     let mut hi = mask_upper;
-    let mut mid = (hi - lo) / 2;
-    while hi - lo > 2 {
-        let midl = lo + (mid - lo) / 2;
-        let midr = hi - (hi - mid) / 2;
+    // hi − lo can reach 2^64 − 1. Its unsigned half fits i64 and
+    // adding it to lo or subtracting it from hi stays inside the bracket.
+    // This also preserves the distinct left/right rounding for odd spans.
+    let half =
+        |a: i64, b: i64| i64::try_from(a.abs_diff(b) / 2).expect("half an unsigned span fits i64");
+    let mut mid = lo + half(lo, hi);
+    while hi.abs_diff(lo) > 2 {
+        let midl = lo + half(lo, mid);
+        let midr = hi - half(mid, hi);
         if count(midr) > count(midl) {
             lo = mid;
             mid = midr;

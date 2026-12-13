@@ -106,7 +106,7 @@ fn release(app: &mut SnapApp, view: &ViewerViewport, [x, y]: [f64; 2]) {
 fn assert_pointer_released(app: &SnapApp) {
     assert!(app.tool_state.is_idle());
     assert!(app.pointer.owner.is_none());
-    assert_eq!(app.pointer.drag_measurement_location, None);
+    assert_eq!(app.pointer.measurement_press, None);
 }
 
 fn assert_rounding(actual: f32, expected: f64) {
@@ -261,7 +261,7 @@ fn cancelling_either_roi_never_reports_a_measurement() {
                     app.pointer.owner.map(|owner| owner.button),
                     Some(PointerButton::Left)
                 );
-                assert_eq!(app.pointer.drag_measurement_location, LOCATION);
+                assert_eq!(app.pointer.measurement_press, LOCATION);
                 assert!(
                     matches!(
                         &app.tool_state,

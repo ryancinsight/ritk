@@ -74,6 +74,15 @@ impl SnapApp {
                 start: pos,
                 current: pos,
             },
+            ToolKind::PointHu
+            | ToolKind::MeasureAngle
+            | ToolKind::RoiClosedPolygon
+            | ToolKind::RoiOpenPolygon => {
+                // A keyboard step between press and release must cancel a
+                // click on the old image, even when no drag follows.
+                self.pointer.measurement_press = Some(self.annotation_location());
+                return;
+            }
             ToolKind::Pencil => self.pencil_start(pos),
             ToolKind::MeasureCobb => ToolState::CobbDrag {
                 first: match self.tool_state {
@@ -92,7 +101,7 @@ impl SnapApp {
         if self.tool_state.is_pending_measurement() {
             self.pointer.suspended_measurement = Some(self.tool_state.clone());
         }
-        self.pointer.drag_measurement_location = matches!(
+        self.pointer.measurement_press = matches!(
             gesture,
             ToolState::LengthDrag { .. }
                 | ToolState::DeviationDrag { .. }
@@ -114,7 +123,7 @@ impl SnapApp {
                 self.tool_state = ToolState::Idle;
             }
         }
-        let recorded = self.pointer.drag_measurement_location.take();
+        let recorded = self.pointer.measurement_press.take();
         if pos.is_some() && recorded.is_none_or(|location| location == self.annotation_location()) {
             // Only a measurement consumes a mapped image point on release.
             // Display gestures have already consumed the host coordinates.
@@ -198,6 +207,7 @@ impl SnapApp {
     /// advance their anchors, so they must be allowed to observe their prior
     /// state before the transient gesture is cleared.
     pub(crate) fn on_click_end(&mut self) {
+        self.pointer.measurement_press = None;
         if self.tool_state.is_drag_gesture() {
             self.finish_gesture();
         } else {
@@ -322,8 +332,7 @@ impl SnapApp {
         let Some(point) = pos else { return };
         let Some(volume) = &self.loaded else { return };
         // The label buffer stays in acquired order when the axial browser is sorted.
-        let plane =
-            crate::volume::physical_plane(&self.image_browse, axis, self.axis_slice_info(axis).0);
+        let plane = self.displayed_plane(axis);
         let Some(voxel) = image_point_to_voxel(volume.shape, axis, plane, point) else {
             return;
         };
@@ -351,6 +360,7 @@ impl SnapApp {
         };
         match result {
             Ok(changed) if changed > 0 => {
+                self.bump_visual_revision();
                 self.status_message = format!(
                     "Label edit axis={} voxel=[{},{},{}] changed {} voxels",
                     axis, voxel[0], voxel[1], voxel[2], changed
@@ -369,8 +379,7 @@ impl SnapApp {
         pos: Option<ImagePoint>,
     ) {
         let Some(point) = pos else { return };
-        let slice_index =
-            crate::volume::physical_plane(&self.image_browse, axis, self.axis_slice_info(axis).0);
+        let slice_index = self.displayed_plane(axis);
         let Some(volume) = &self.loaded else { return };
         let Some(cursor) = self.linked_cursor.as_mut() else {
             return;
@@ -406,8 +415,7 @@ impl SnapApp {
             self.pointer_suv = None;
             return;
         };
-        let slice_index =
-            crate::volume::physical_plane(&self.image_browse, axis, self.axis_slice_info(axis).0);
+        let slice_index = self.displayed_plane(axis);
         let Some(voxel) = image_point_to_voxel(volume.shape, axis, slice_index, point) else {
             self.pointer_intensity = 0.0;
             self.pointer_suv = None;

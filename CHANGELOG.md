@@ -75,6 +75,9 @@ One cohort publishes every library crate that has unreleased changes. `ritk-spat
 - [patch] Generate the Safari test project with verified XcodeGen 2.49.0 on Intel and Apple Silicon. Keep the 15-minute study gate and the full display comparison.
 - [patch] Reconstruct native integer MRI slices directly into the volume in ritk-io 0.10.0. The 94-slice browser replay preserves three-plane samples and stabilizes after the second load (#1414).
 - [patch] Exercise segmentation import and rejected-grid undo history after the first brush stroke in both lazy and preallocated editor sessions.
+- [patch] Sample the displayed CT plane and keep annotations and calibration on their source image across sorts. Cancel measurements interrupted by a slice change (#1462).
+- [patch] Follow sorted DICOM planes in comparison cursors, reference lines, automatic and manual position links and registration previews (#1462).
+- [patch] Draw visible segmentation labels on the acquired plane in native and browser slice views. Keep labels aligned through sorting, flips, rotation and zoom. Route single-canvas input to its displayed axis (#1480).
 - [patch] Paint and erase on the displayed physical slice after DICOM image sorting (#1462).
 - [patch] Give each imported NIfTI foreground ID a visible label and select the smallest foreground ID across stored voxels and supplied labels. Keep existing names, colors and visibility (#1480).
 - [patch] Retain only changed voxels for label strokes, group pointer dabs through release or interruption, and restore the previous active label when undoing label creation (#1481, #1480).
@@ -115,6 +118,13 @@ One cohort publishes every library crate that has unreleased changes. `ritk-spat
 - [patch] [#1194](https://github.com/ryancinsight/ritk/issues/1194) SLIC evaluates all neighbours of a small fragment, preferring an eligible large neighbour with the closest mean intensity. A single face scan per pass selects targets. Passes continue until the size target holds or the entire image is one component, including cases that need more than ten passes.
 - [patch] [#1478](https://github.com/ryancinsight/ritk/issues/1478) Marker-controlled watershed now assigns both signs of zero the same flood priority. A negative zero in a valley could move the dividing line off the ridge. Positive subnormals retain their distinct priority.
 - [patch] [#1479](https://github.com/ryancinsight/ritk/issues/1479) Document the binary STAPLE probability clamp of 1e-6 and the differences from SimpleITK in Rust and Python. The estimator is unchanged.
+
+## Proposed segmentation changes awaiting compatibility review
+
+### Breaking
+
+- [major] [#1474](https://github.com/ryancinsight/ritk/issues/1474) Starting at the bracket midpoint can change masks on images with a nonzero rounded minimum. The candidate uses unsigned spans to cover the full signed threshold range. Compare previously saved masks before migrating.
+- [major] [#1475](https://github.com/ryancinsight/ritk/issues/1475) Keep assigns colliding objects once per input. With three or more inputs this can change object IDs and overlap winners. Rebuild label-indexed metadata from the resulting objects before migrating.
 
 ## RITK Connectome (workspace-only, unreleased)
 

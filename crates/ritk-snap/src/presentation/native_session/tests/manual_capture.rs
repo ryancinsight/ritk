@@ -254,7 +254,7 @@ fn native_manual_annotation_frames() {
         start: ImagePoint::new(col0, row0),
         current: ImagePoint::new(col1, row1),
     };
-    viewer.app.pointer.drag_measurement_location = Some(AnnotationLocation {
+    viewer.app.pointer.measurement_press = Some(AnnotationLocation {
         plane: viewer.views[pane].axis,
         slice: viewer.views[pane].slice_index,
     });

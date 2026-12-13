@@ -21,7 +21,7 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 - [x] [patch] RITK I/O 0.10.0. Enforce the [instance limit](gap_audit.md#dicom-candidate-count-patch) before member parsing across all six scan routes.
 - [x] [patch] RITK Segmentation 0.6.1. Keep signed zero at a single [flood level](gap_audit.md#watershed-level-order-patch) in both public marker paths ([#1478](https://github.com/ryancinsight/ritk/issues/1478)).
 - [ ] [patch] Verify the packaged Segmentation 0.6.1 consumer with the [SLIC convergence fix](gap_audit.md#slic-convergence-patch) (#1194) and check compatibility with 0.6.0 before automatic enrollment.
-- [ ] [major] Decide whether to revise the documented SimpleITK behavior for offset thresholding (#1474) and three-way label collisions (#1475).
+- [ ] [major] Keep offset thresholding (#1474) and three-way label collisions (#1475) outside the patch release pending [compatibility review](gap_audit.md#segmentation-compatibility-major).
 
 | Target | Backlog work and disposition |
 | --- | --- |
@@ -44,7 +44,7 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 <a id="M-viewer-compare"></a>
 ## M-viewer-compare — 0.4.0 — compare series by patient position
 - exit: `cargo nextest run -p ritk-snap -E 'test(native_linked_display) or test(native_grid_cursor) or test(native_manual_alignment) or test(native_cross_reference) or test(native_scroll_matches_physical) or test(patient_stack) or test(native_load) or test(native_projection) or test(oblique)'`; `metis-browser-dicom.yml` green on chromium jobs
-- [minor] In physical order, automatic slice linking, reference lines and the comparison cursor use the displayed planes, including qualified sagittal and coronal reformats. After [sorting](gap_audit.md#sorted-brush-planes-patch), label paint and erase follow the displayed plane. Verify reference lines, position sync, grid cursors and registration previews next (#1462). The [comparison checklist](docs/manual/comparison-checklist.md) records manual slice alignment, intersecting-plane overlays and per-pane 1:1 zoom limits. Linked display settings and the patient-space grid cursor share the desktop and browser implementation.
+- [minor] In physical order, automatic slice linking, reference lines and the comparison cursor use the displayed planes, including qualified sagittal and coronal reformats. After [sorting](gap_audit.md#sorted-comparisons-patch), the brush, position links, reference lines, grid cursor and registration preview follow the displayed plane (#1462). Point measurements, calibration and [annotation edits](gap_audit.md#sorted-annotations-patch) follow the owning image across re-sorts. The [comparison checklist](docs/manual/comparison-checklist.md) records manual slice alignment, intersecting-plane overlays and per-pane 1:1 zoom limits. Linked display settings and the patient-space grid cursor share the desktop and browser implementation.
 <a id="RITK-BROWSER-READ-001"></a><a id="RITK-BROWSER-WEBGPU-001"></a>
 - [minor] The scalar reader transfers its pixel allocation to the viewer. All nine [saved-study browser scenarios](gap_audit.md#saved-study-browser-qualification-patch) passed on main, including four consecutive Chromium loads and hosted WebGPU. The [viewer checklist](docs/ritk-stable-qualification.md) records exact three-plane readback on native Apple-silicon and Intel Safari.
 - needs: M-viewer-reading
@@ -143,7 +143,7 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 <a id="RITK-SNAP-NATIVE-SHELL-001"></a>- [RITK-SNAP-NATIVE-SHELL-001](backlog/RITK-SNAP-NATIVE-SHELL-001.md) — Finish native shell integration — todo
 <a id="RITK-SNAP-NATIVE-TAGS-001"></a>- [RITK-SNAP-NATIVE-TAGS-001](backlog/RITK-SNAP-NATIVE-TAGS-001.md) — Show searchable DICOM tags natively — todo
 <a id="RITK-SNAP-NATIVE-VR-001"></a>- [RITK-SNAP-NATIVE-VR-001](backlog/RITK-SNAP-NATIVE-VR-001.md) — Render volumes in the native shell — todo
-<a id="RITK-SNAP-NATIVE-SEGMENTATION-001"></a>- [RITK-SNAP-NATIVE-SEGMENTATION-001](backlog/RITK-SNAP-NATIVE-SEGMENTATION-001.md) — [patch] [Imported labels](gap_audit.md#segmentation-patient-grids-patch) and [stroke undo](gap_audit.md#label-strokes-patch) work in the shared editor. Qualify installed drawing and controls next.
+<a id="RITK-SNAP-NATIVE-SEGMENTATION-001"></a>- [RITK-SNAP-NATIVE-SEGMENTATION-001](backlog/RITK-SNAP-NATIVE-SEGMENTATION-001.md) — [patch] [Slice overlays](gap_audit.md#segmentation-slice-overlays-patch) draw visible labels on the displayed plane. Qualify installed import, selection, visibility and history controls next.
 <a id="SEC-MIF-DETACHED-DEVICE-NAME-001"></a>- [SEC-MIF-DETACHED-DEVICE-NAME-001](backlog/SEC-MIF-DETACHED-DEVICE-NAME-001.md) — Refuse device names as .mif detached data and pin the check's order — todo
 <a id="RITK-MGH-ERROR-TEST-PINS-001"></a>- [RITK-MGH-ERROR-TEST-PINS-001](backlog/RITK-MGH-ERROR-TEST-PINS-001.md) — Pin the MGH error fields and limits that mutants survive — todo
 <a id="RITK-SNAP-EFRAME-DELETE-001"></a>- [RITK-SNAP-EFRAME-DELETE-001](backlog/RITK-SNAP-EFRAME-DELETE-001.md) — Delete the eframe entry points — todo

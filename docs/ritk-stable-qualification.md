@@ -34,6 +34,8 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 
 - [x] [patch] AsterSlice 0.4.0. Check the histogram midpoint, inverse click, band and endpoint labels at fractional and subnormal scales ([#1484](https://github.com/ryancinsight/ritk/issues/1484)).
 - [x] [patch] AsterSlice 0.4.0. Verify the cine cap, retained fractional timing and linked cursor through a repeated timestamp and the next scheduled frame ([#1483](https://github.com/ryancinsight/ritk/issues/1483)).
+- [x] [patch] Check [sorted annotations](../gap_audit.md#sorted-annotations-patch) through CT sampling, session round-trip, overlay pixels, calibration, polygon deletion and interrupted gestures (#1462).
+- [x] [patch] Verify [sorted comparisons](../gap_audit.md#sorted-comparisons-patch) across a reversed source and cyclic target, with physical anchors, cursor and reference pixels and a registered preview (#1462).
 - [x] [patch] Check sorted paint, erase, undo and redo on the three [brush planes](../crates/ritk-snap/src/volume/image_order_tests.rs) (#1462).
 - [x] [patch] Verify initial contrast against sorted pixel ranks, rescaled DICOM bytes and the selected comparison plane (#1283).
 - [x] [patch] Compare measured counts, min, max, mean and population deviation with the displayed histogram for signed and unsigned 4 × 4 CT objects, with and without a padding range, including wholly padded slices.
@@ -119,8 +121,10 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 - [x] [patch] Segmentation 0.6.1. Check the [binary STAPLE contract](../gap_audit.md#binary-staple-patch) in Rust and the installed Python wheel.
 - [x] [patch] Segmentation 0.6.1. Check both marker flood entry points with both connectivities, both line policies and all pairs of signed zeros and their positive neighbour ([#1478](https://github.com/ryancinsight/ritk/issues/1478)).
 - [x] [patch] Segmentation 0.6.1. Verify SLIC whole-boundary merge choices and convergence up to a minimum size exceeding the voxel count ([#1194](https://github.com/ryancinsight/ritk/issues/1194)).
+- [ ] [major] Decide the SimpleITK 2.5.8 compatibility target and qualify saved masks, label references and unrepresentable output IDs before adopting #1474 or #1475.
 - [x] [patch] Exercise the segmentation importer against matching, mirrored, displaced and sparse grids, including five external SEG files (#1236).
 - [x] [patch] Exercise [sparse label history](../gap_audit.md#label-strokes-patch) with 1,000 separate edits and remapped drag, release and interruption events (#1481).
+- [x] [patch] Verify AsterSlice 0.4.0 [segmentation pixels](../gap_audit.md#segmentation-slice-overlays-patch) under 16 transforms on all axes. Check the framebuffer after brush input and reject a mismatched grid.
 - [x] [patch] Check colors, activation, paint and undo after importing sparse NIfTI IDs, preserve supplied metadata and require an editable default for empty masks ([#1480](https://github.com/ryancinsight/ritk/issues/1480)).
 - [ ] **0.8.2 — Qualify segmentation and RT.** Check label identity/geometry, supported SEG and RT structures, and RT Dose scaling, units and frame offsets. Document unsupported paths. [Segmentation](../backlog/RITK-SNAP-NATIVE-SEGMENTATION-001.md) · [RT](../backlog/RITK-SNAP-NATIVE-RT-001.md)
 - [ ] **0.8.3 — Qualify projections and 3D.** Compare supported MIP/minIP/mean/volume rendering against named phantom readback and replay cancel and navigation. [Projection](../backlog/RITK-SNAP-NATIVE-PROJECTION-001.md) · [Volume rendering](../backlog/RITK-SNAP-NATIVE-VR-001.md)

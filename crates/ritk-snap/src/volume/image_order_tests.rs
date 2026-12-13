@@ -238,11 +238,12 @@ fn replacing_sorted_series_does_not_reuse_the_previous_physical_order() {
         let old = canonical_stack();
         let mut app = crate::app::SnapApp::default();
         app.load_volume(old, "First study".to_owned());
-        app.image_browse = image_browse_order(
+        let order = image_browse_order(
             app.loaded.as_ref().expect("old volume"),
             ImageSortMode::InstanceNumber,
         )
         .expect("sort first study");
+        app.install_image_order(order);
 
         let mut next = canonical_stack();
         next.shape[0] = 2;
@@ -258,14 +259,14 @@ fn replacing_sorted_series_does_not_reuse_the_previous_physical_order() {
         ];
         (app, next)
     });
-    let original_order = app.image_browse.clone();
+    let original_order = app.image_order().to_vec();
     let (center, first, restored_center) = tracing::info_span!("act").in_scope(|| {
         app.load_volume(next, "Second study".to_owned());
         let visit = |app: &crate::app::SnapApp| {
             let (index, _) = app.axis_slice_info(0);
             visit_browse_plane(
                 app.loaded.as_ref().expect("replacement volume"),
-                &app.image_browse,
+                app.image_order(),
                 index,
             )
         };
@@ -303,7 +304,7 @@ fn sorted_brush_writes_the_displayed_physical_plane() {
         let order = image_browse_order(&volume, ImageSortMode::InstanceNumber)
             .expect("one instance per plane");
         app.load_volume(volume, String::new());
-        app.image_browse = order;
+        app.install_image_order(order);
         app.set_slice_for_axis(0, 0);
         app.label_brush_radius = 0;
         app

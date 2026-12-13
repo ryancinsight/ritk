@@ -1,5 +1,11 @@
 # RITK Gap Audit
 
+## Segmentation slice overlays [patch]
+
+At `d91abdf16`, a [sparse mask](https://github.com/ryancinsight/ritk/issues/1480) leaves a gray pixel at [89, 89, 89] instead of [135, 136, 132]. Painting also leaves the framebuffer unchanged. Compose visible labels on the same acquired plane as the intensity samples before applying the display transform. Exclude background, hidden labels and depth projections. Route single-canvas events to the rendered axis even when the initial view is coronal.
+
+The [session tests](crates/ritk-snap/src/presentation/native_session/tests/label_planes.rs) compare every pixel across three axes, 16 transforms and both visibility states of label 7. They use a non-self-inverse axial permutation and the independent palette ratio 12/17. They also verify paint and erase and reject a different lattice of equal voxel count. File admission runs through the native test path. Installed import and label management remain open.
+
 ## DICOM candidate count [patch]
 
 During [study import](https://github.com/ryancinsight/ritk/issues/1432) review, explicit paths, directory, selected file, DICOMDIR, named Part 10 bytes and C-STORE all admitted two candidates at a limit of one. Count inputs before filtering by series. A reachable, active DICOMDIR IMAGE requires a separate identity check even when its path repeats. Count those records before opening any member.
@@ -199,10 +205,25 @@ construction preserves every strictly positive finite level. The 36 valley cases
 and one asymmetric subnormal ridge in `watershed_order` check 74 complete label arrays. SimpleITK 2.5.8 gives
 the same marked boundary and assigns the unmarked ridge to basin 2.
 
-SimpleITK 2.5.8 also reproduces #1474 and #1475. Translating a line with
-three isolated peaks from [0, 10] to [100, 110] selects every voxel. Three
-disjoint single-label inputs return [1, 3, 4]. Both modules promise parity,
-so corrections need a separate compatibility decision.
+## Segmentation compatibility [major]
+
+SimpleITK 2.5.8 reproduces [#1474](https://github.com/ryancinsight/ritk/issues/1474)
+and [#1475](https://github.com/ryancinsight/ritk/issues/1475). Translating
+a line with three isolated peaks from [0, 10] to [100, 110] selects every
+voxel. Three disjoint single-label inputs return [1, 3, 4]. The candidate
+follows [the upstream ITK revision](https://github.com/InsightSoftwareConsortium/ITK/commit/20e3f9ce) for the initial midpoint and per-input
+collision queue. Both changes remain outside the patch target pending
+a decision on migrating callers that rely on the documented behaviour.
+
+In [#1489](https://github.com/ryancinsight/ritk/pull/1489) subtracting endpoints −2^62 and 2^62 panicked. Unsigned
+half-spans preserve the lower and upper integer midpoint conventions.
+The [Python comparator](crates/ritk-python/tests/test_sitk_cmake_corpus_extended.py)
+retains the rounded integer control and exercises the original fractional inputs.
+Compare both signed and shifted inputs exactly by rounding the reference
+half away from zero before translating the integer minimum to zero.
+Keep also assigns 2^24 + 1 after a collision at 2^24. The float image
+rounds both labels to 2^24. A checked failure or different representation
+requires an explicit API decision.
 
 ## Label strokes [patch]
 
@@ -216,7 +237,19 @@ At `fc5f2c7c0` the first boundary hid the closest neighbour. In the [earlier con
 
 ## Sorted brush planes [patch]
 
-At `42ab1a2db` the [label brush](https://github.com/ryancinsight/ritk/issues/1462) painted plane 0 when Instance Number order displayed plane 2. For physical instances [2, 3, 1], the permutation [2, 0, 1] maps axial index 0 to 2. Applying it twice would give 1. The shared brush now maps once before indexing the canonical volume. Coronal and sagittal positions remain physical. The three-axis regression verifies the complete buffers after paint, erase, undo and redo. Other geometry consumers remain open.
+At `42ab1a2db` the [label brush](https://github.com/ryancinsight/ritk/issues/1462) painted plane 0 when Instance Number order displayed plane 2. For physical instances [2, 3, 1], the permutation [2, 0, 1] maps axial index 0 to 2. Applying it twice would give 1. The shared brush now maps once before indexing the canonical volume. Coronal and sagittal positions remain physical. The three-axis regression verifies the complete buffers after paint, erase, undo and redo. The comparison checks below cover the other reported consumers.
+
+## Sorted comparisons [patch]
+
+At `89d861b22` a reversed source and a cyclic target exposed five failures in [#1462](https://github.com/ryancinsight/ritk/issues/1462). Source x = 14 mm maps to target slot 1, while the original sync selected slot 0. The [native regressions](crates/ritk-snap/src/presentation/native_session/tests/series_browser/panel_routing/sorted.rs) also check signed travel, the brush voxel, two overlay colors and a stationary scrollbar. The registration worker must open a reversed eight-plane preview at physical 3 for fixed slot 4.
+
+Use one mapping boundary on SnapApp (option B). Navigation, counters and snapshots retain browse slots. The image and patient stack stay in canonical order. For each panel, P maps slot to plane in constant time. The existing inverse search maps a physical target to its unique slot in O(depth) time with no extra storage. Orthogonal views use identity. Per-site conversions risk omissions, index newtypes would change more interfaces, and copying patient stacks on sort would break ordered distance search.
+
+## Sorted annotations [patch]
+
+Seven [native regressions](crates/ritk-snap/src/presentation/native_session/tests/series_browser/panel_routing/sorted/annotations.rs) fail on the [comparison fix](https://github.com/ryancinsight/ritk/pull/1509) before annotation ownership changes. In reversed order, slot 0 shows plane 2. At row 0, column 1 the stored sample is 170 and the rescaled value is 2 × 170 − 20 = 320. The point tool returned 0 from plane 0. A polygon could be removed from another file at the same slot.
+
+The rendered frame carries the sampled plane alongside its navigation slot. A completed annotation and its calibration retain physical image identity. Navigation cancels displaced clicks, previews and pending anchors while preserving display adjustments. The session round-trip preserves the physical index without a format change. Older sessions contain no browse permutation, so an ambiguous saved index cannot be remapped automatically. Compare legacy marks against their source images before reuse.
 
 ## Segmentation patient grids [patch]
 

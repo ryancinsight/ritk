@@ -50,7 +50,51 @@ impl SnapApp {
 
     // ── Slice navigation ──────────────────────────────────────────────────────
 
-    /// Return `(current_slice_index, total_slices)` for `axis`.
+    /// Geometry and pixels use canonical planes. Only the acquired axis has
+    /// a browse permutation P. Reformatted rows retain their physical order.
+    pub(crate) fn displayed_plane(&self, axis: usize) -> usize {
+        crate::volume::physical_plane(&self.image_browse, axis, self.axis_slice_info(axis).0)
+    }
+
+    /// Patient-space operations return a target plane p. Navigating to its
+    /// unique slot P⁻¹(p) displays P(P⁻¹(p)) = p, even for non-reversing sorts.
+    pub(crate) fn set_displayed_plane(&mut self, axis: usize, plane: usize) {
+        let slot = if axis == 0 {
+            crate::volume::browse_index(&self.image_browse, plane)
+        } else {
+            plane
+        };
+        self.set_slice_for_axis(axis, slot);
+    }
+
+    /// Inspect the installed permutation independently of the displayed pixels.
+    #[cfg(test)]
+    pub(crate) fn image_order(&self) -> &[usize] {
+        &self.image_browse
+    }
+
+    /// Install a validated permutation without moving the scrollbar. An
+    /// unchanged slot can now refer to a different file, voxel and window.
+    pub(crate) fn install_image_order(&mut self, order: Vec<usize>) {
+        let previous = self.displayed_plane(0);
+        self.image_browse = order;
+        if self.displayed_plane(0) != previous {
+            self.discard_displaced_measurements(0);
+            self.refresh_acquired_plane();
+        }
+    }
+
+    fn refresh_acquired_plane(&mut self) {
+        self.apply_followed_file_window();
+        self.bump_visual_revision();
+        let depth = self.displayed_plane(0);
+        if let (Some(vol), Some(cursor)) = (&self.loaded, self.linked_cursor.as_mut()) {
+            cursor.set_axis_slice(vol.shape, 0, depth);
+        }
+    }
+
+    /// Return the browse slot and count for navigation and UI counters.
+    /// Use `displayed_plane` to address voxels or patient geometry.
     pub(crate) fn axis_slice_info(&self, axis: usize) -> (usize, usize) {
         let total = self
             .loaded
@@ -64,7 +108,7 @@ impl SnapApp {
         }
     }
 
-    /// Step the slice for `axis` by `delta`, clamped to the valid range.
+    /// Select a browse slot, clamped to the valid range.
     ///
     /// Advances the visual revision when the index changes.
     pub(crate) fn set_slice_for_axis(&mut self, axis: usize, index: usize) {
@@ -74,25 +118,11 @@ impl SnapApp {
             .map(|v| axis_total(v.shape, axis))
             .unwrap_or(1);
         let next = clamp_index(index, total);
-        let source = self
-            .pointer
-            .pending_annotation_move
-            .as_ref()
-            .map(|edit| edit.source_location)
-            .or_else(|| self.cobb_location());
-        if source.is_some_and(|source| source.plane == axis && source.slice != next) {
-            self.on_drag_end(None);
-        }
         match axis {
             0 => {
                 if next != self.viewer_state.slice_index {
                     self.viewer_state.slice_index = next;
-                    self.apply_followed_file_window();
-                    self.bump_visual_revision();
-                    let depth = crate::volume::physical_plane(&self.image_browse, 0, next);
-                    if let (Some(vol), Some(cursor)) = (&self.loaded, self.linked_cursor.as_mut()) {
-                        cursor.set_axis_slice(vol.shape, 0, depth);
-                    }
+                    self.refresh_acquired_plane();
                 }
             }
             1 => {
@@ -114,6 +144,7 @@ impl SnapApp {
                 }
             }
         }
+        self.discard_displaced_measurements(axis);
     }
 
     /// Step the slice for `axis` by `delta`, clamped to the valid range.

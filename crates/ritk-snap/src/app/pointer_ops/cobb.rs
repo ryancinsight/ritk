@@ -4,7 +4,7 @@ use crate::tools::interaction::{Annotation, AnnotationLocation, ImagePoint, Tool
 impl SnapApp {
     pub(crate) fn cobb_location(&self) -> Option<AnnotationLocation> {
         match self.tool_state {
-            ToolState::CobbDrag { .. } => self.pointer.drag_measurement_location,
+            ToolState::CobbDrag { .. } => self.pointer.measurement_press,
             ToolState::CobbPending { .. } => self.pointer.pending_measurement_location,
             _ if matches!(
                 self.pointer.suspended_measurement,

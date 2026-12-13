@@ -13,7 +13,7 @@ impl SnapApp {
         let plane = viewport.axis();
         let location = AnnotationLocation {
             plane,
-            slice: self.axis_slice_info(plane).0,
+            slice: self.displayed_plane(plane),
         };
         self.pointer.selected_annotation = self
             .annotations
@@ -47,11 +47,7 @@ impl SnapApp {
         let Some(index) = self.pointer.selected_annotation.take() else {
             return false;
         };
-        let plane = self.axis;
-        let location = AnnotationLocation {
-            plane,
-            slice: self.axis_slice_info(plane).0,
-        };
+        let location = self.annotation_location();
         if !self.annotations.get(index).is_some_and(|annotation| {
             annotation.location() == Some(location) && polygon_path(annotation).is_some()
         }) {
