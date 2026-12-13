@@ -10,7 +10,7 @@ use std::path::Path;
 
 pub(super) fn read(path: &Path, volume: &LoadedVolume) -> Result<LabelMap> {
     let grid = Grid::new(volume)?;
-    let document = NiftiDocument::read(path)?;
+    let document = NiftiDocument::read(path).context("cannot decode NIfTI labels")?;
     let header = document.header();
     ensure!(
         (header.sform_code > 0 || header.qform_code > 0)

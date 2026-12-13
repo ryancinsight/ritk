@@ -1,5 +1,11 @@
 # RITK Gap Audit
 
+## Workstation label controls [patch]
+
+With [slice rendering alone](https://github.com/ryancinsight/ritk/pull/1511), Ctrl+Z leaves the painted voxel in place and File cannot select label 7. The [workstation tests](crates/ritk-snap/src/presentation/native_session/tests/label_controls.rs) verify the menu, displayed pixels, undo, both redo shortcuts and rejection of replacement with pending redo. A mid-stroke undo previously lost the second voxel. Reject the shortcut without releasing capture. Hidden paint leaves the map unchanged.
+
+The Windows picker feeds the grid-checked NIfTI reader. Verify interactive selection and cancellation separately. Keep DICOM SEG import in tests until frame identity is verified independently of geometry.
+
 ## Segmentation slice overlays [patch]
 
 At `d91abdf16`, a [sparse mask](https://github.com/ryancinsight/ritk/issues/1480) leaves a gray pixel at [89, 89, 89] instead of [135, 136, 132]. Painting also leaves the framebuffer unchanged. Compose visible labels on the same acquired plane as the intensity samples before applying the display transform. Exclude background, hidden labels and depth projections. Route single-canvas events to the rendered axis even when the initial view is coronal.

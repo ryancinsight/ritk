@@ -52,10 +52,7 @@ fn load_external_dcmqi_dicom_seg_into_snap_app() {
         map.table.get_label(1).map(|e| e.name.as_str()),
         Some("Liver")
     );
-    assert_eq!(
-        app.status_message,
-        format!("Loaded DICOM-SEG from {}", path.display())
-    );
+    assert_eq!(app.status_message, "Loaded DICOM-SEG. Active label 1.");
 }
 
 #[test]
@@ -94,10 +91,7 @@ fn load_external_dcmqi_partial_overlap_dicom_seg_into_snap_app() {
         );
         assert!(map.count_label(label) > 0, "label {label} must have voxels");
     }
-    assert_eq!(
-        app.status_message,
-        format!("Loaded DICOM-SEG from {}", path.display())
-    );
+    assert_eq!(app.status_message, "Loaded DICOM-SEG. Active label 1.");
 }
 
 #[test]
@@ -149,10 +143,7 @@ fn load_external_highdicom_overlap_dicom_seg_into_snap_app() {
         map.table.get_label(2).map(|e| e.name.as_str()),
         Some("second segment")
     );
-    assert_eq!(
-        app.status_message,
-        format!("Loaded DICOM-SEG from {}", path.display())
-    );
+    assert_eq!(app.status_message, "Loaded DICOM-SEG. Active label 1.");
 }
 
 #[test]
@@ -192,10 +183,7 @@ fn load_external_highdicom_binary_dicom_seg_into_snap_app() {
         map.table.get_label(1).map(|e| e.name.as_str()),
         Some("first segment")
     );
-    assert_eq!(
-        app.status_message,
-        format!("Loaded DICOM-SEG from {}", path.display())
-    );
+    assert_eq!(app.status_message, "Loaded DICOM-SEG. Active label 1.");
 }
 
 #[test]
@@ -235,8 +223,5 @@ fn load_external_rsna_dido_liver_dicom_seg_into_snap_app() {
         map.table.get_label(1).map(|e| e.name.as_str()),
         Some("liver")
     );
-    assert_eq!(
-        app.status_message,
-        format!("Loaded DICOM-SEG from {}", path.display())
-    );
+    assert_eq!(app.status_message, "Loaded DICOM-SEG. Active label 1.");
 }

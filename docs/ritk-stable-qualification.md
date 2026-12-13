@@ -124,6 +124,8 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 - [ ] [major] Decide the SimpleITK 2.5.8 compatibility target and qualify saved masks, label references and unrepresentable output IDs before adopting #1474 or #1475.
 - [x] [patch] Exercise the segmentation importer against matching, mirrored, displaced and sparse grids, including five external SEG files (#1236).
 - [x] [patch] Exercise [sparse label history](../gap_audit.md#label-strokes-patch) with 1,000 separate edits and remapped drag, release and interruption events (#1481).
+- [x] [patch] Exercise [label controls](../gap_audit.md#workstation-label-controls-patch) with sparse IDs, hidden paint rejection, both redo chords and a held brush.
+- [ ] [patch] Check the Windows NIfTI picker with cancellation, a matching mask and a displaced mask on the installed viewer.
 - [x] [patch] Verify AsterSlice 0.4.0 [segmentation pixels](../gap_audit.md#segmentation-slice-overlays-patch) under 16 transforms on all axes. Check the framebuffer after brush input and reject a mismatched grid.
 - [x] [patch] Check colors, activation, paint and undo after importing sparse NIfTI IDs, preserve supplied metadata and require an editable default for empty masks ([#1480](https://github.com/ryancinsight/ritk/issues/1480)).
 - [ ] **0.8.2 — Qualify segmentation and RT.** Check label identity/geometry, supported SEG and RT structures, and RT Dose scaling, units and frame offsets. Document unsupported paths. [Segmentation](../backlog/RITK-SNAP-NATIVE-SEGMENTATION-001.md) · [RT](../backlog/RITK-SNAP-NATIVE-RT-001.md)

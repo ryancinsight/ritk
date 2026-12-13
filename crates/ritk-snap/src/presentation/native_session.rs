@@ -32,6 +32,7 @@ mod events;
 mod export_profile;
 mod frame;
 mod grid_cursor;
+mod labels;
 mod layout;
 mod pressed_buttons;
 mod projection;

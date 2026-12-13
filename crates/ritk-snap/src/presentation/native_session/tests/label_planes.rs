@@ -9,7 +9,7 @@ use ritk_annotation::Visibility;
 const SHAPE: [usize; 3] = [3, 4, 8];
 const AXIAL: [f32; 9] = [0., 0., 1., 0., 1., 0., 1., 0., 0.];
 
-fn imported() -> NativeViewerSession {
+pub(super) fn imported() -> NativeViewerSession {
     let mut volume = test_volume(SHAPE);
     volume.direction = AXIAL.map(f64::from);
     let (mut viewer, root) = session_with_volume(volume);
