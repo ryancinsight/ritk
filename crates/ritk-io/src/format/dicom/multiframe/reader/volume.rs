@@ -21,7 +21,7 @@ use std::path::Path;
 
 use super::super::enhanced_pet::BodyWeightSuvVolume;
 use super::super::temporal::{
-    legacy_us_spatial_identity, reject_cine_frame_axis, reject_temporal_organization,
+    legacy_us_spatial_identity, reject_non_spatial_frame_axes, reject_temporal_organization,
 };
 use super::frame_source::{FrameAddress, FrameSource};
 use crate::format::dicom::reader::geometry::{
@@ -132,7 +132,7 @@ pub(crate) fn load_multiframe_flat_from_object(
     }
     reject_temporal_organization(path, obj)?;
     let instance = FrameSource::read(path, obj, budget)?;
-    reject_cine_frame_axis(path, obj, instance.info.n_frames, legacy_us)?;
+    reject_non_spatial_frame_axes(path, obj, instance.info.n_frames, legacy_us)?;
     let order = ascending_frame_order(&instance);
     decode_spatial_frames(&[instance], budget, order.as_deref())
 }

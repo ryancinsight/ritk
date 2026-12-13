@@ -19,15 +19,19 @@ pub fn anonymize_dicom_buffers(
     files.sort_by_key(|(path, _)| *path);
     let mut copies = Vec::with_capacity(files.len());
     let mut prohibited = BTreeSet::new();
-    for (index, (_, bytes)) in files.into_iter().enumerate() {
+    for (_, bytes) in files {
         let source = DicomFile::parse(bytes.to_vec().into(), &ParseBudget::DEFAULT)?;
         source_identifiers(&source, options, &mut prohibited);
+        if !super::study::exportable(&source, options)? {
+            continue;
+        }
         let (object, _) = anonymize_object(source, options)?;
         let mut output = Vec::new();
         object.write_all(&mut output)?;
-        let name = numbered_instance_path(Path::new(""), index + 1);
+        let name = numbered_instance_path(Path::new(""), copies.len() + 1);
         copies.push((name.to_string_lossy().into_owned(), output));
     }
+    ensure!(!copies.is_empty(), "no eligible images");
     let gate = verify::VerifyOptions {
         prohibited_values: prohibited.into_iter().collect(),
         ..Default::default()

@@ -352,8 +352,8 @@ impl NiftiHeader {
                 .max(0.0)
                 .round() as u32,
             NiftiDatatype::Uint32 => self.read_lane::<u32, 4>(checked_lane::<4>(raw)?),
+            NiftiDatatype::Uint16 => u32::from(self.read_lane::<u16, 2>(checked_lane::<2>(raw)?)),
             NiftiDatatype::Int8
-            | NiftiDatatype::Uint16
             | NiftiDatatype::Uint64
             | NiftiDatatype::Int64
             | NiftiDatatype::Float64 => {

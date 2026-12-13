@@ -8,6 +8,20 @@
 
 # CHANGELOG
 
+## [minor] ritk-io 0.11.0 (unreleased)
+
+Remove Scheduled Procedure Step ID and verify its original value across files and buffers. Enhanced selection exports count and skip known protocol images, secondary captures and documents. They reject positive or unreadable burned-in flags. All 754 I/O library tests pass.
+
+## ritk-nifti 0.6.1 [patch] (unreleased)
+
+Decode unsigned 16-bit intensities with calibration and labels without scaling (#1536).
+
+## ritk-filter 0.7.1 (unreleased)
+
+### Fixed
+
+- [patch] Correct physical Euclidean distance near coincident crossings and remove the finite cap on squared distances ([#1535](https://github.com/ryancinsight/ritk/issues/1535)). Uniform masks now follow the finite ITK convention for a missing Maurer border.
+
 ## ritk-annotation 0.6.1 (unreleased)
 
 ### Fixed
@@ -23,6 +37,7 @@
 ### Fixed
 
 - [patch] Enhanced CT/MR/PET multiframe reads mark Pixel Padding Value and Pixel Padding Range Limit in `MultiFrameVolume::padding`, classified on the stored value before rescale by the same decoder as classic slices. Enhanced PET SUVbw is withheld at padded samples. Classic and Enhanced JPEG, JPEG-LS, RLE and JPEG XL series now mark padding as well; previously only native and JPEG 2000 frames did. AsterSlice ROI statistics, slabs and MIP now exclude Enhanced padding (#1305).
+- [patch] Multi-frame NM objects open as depth only when the frame axis is known to be spatial, and fail closed otherwise. A file is refused when its Frame Increment Pointer (0028,0009) is missing, when a vector the pointer names is missing (PS3.3 C.8.4.8 makes the pointer Type 1 and each named vector Type 1C), or when any named axis other than Slice Vector (0054,0080), such as time slot, time slice, rotation, angular view, energy window or detector, varies across frames. The file and byte readers share one check, and the error names the axis (#1274).
 
 ## ritk-dicom 0.7.1 (unreleased)
 
@@ -33,9 +48,9 @@
 
 ## ritk-codecs 0.9.1 (unreleased)
 
-### Added
+### Fixed
 
-- [minor] `decode_jpeg_fragment_with_padding`, `decode_jpeg_ls_with_padding` and `decode_rle_lossless_fragment_with_padding` return a `StoredPaddingMask` with the calibrated frame. `StoredPaddingMask::mark_stored` is the shared stored-value test used by these decoders and native pixel data (#1305).
+- [patch] `decode_jpeg_fragment_with_padding`, `decode_jpeg_ls_with_padding` and `decode_rle_lossless_fragment_with_padding` return a `StoredPaddingMask` with the calibrated frame. `StoredPaddingMask::mark_stored` is the shared stored-value test used by these decoders and native pixel data (#1305).
 
 ## RT structure masks and dose analysis (unreleased)
 

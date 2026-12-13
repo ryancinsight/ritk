@@ -76,3 +76,45 @@ fn signed_matches_coeus() {
         |image, backend| SignedDistanceTransformImageFilter::new().apply_native(image, backend),
     );
 }
+
+fn workflow_trace() -> tracing::subscriber::DefaultGuard {
+    tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
+            .with_test_writer()
+            .finish(),
+    )
+}
+
+#[test]
+fn workflow_envelope_matches_direct_nearest_centres() -> anyhow::Result<()> {
+    let _trace = workflow_trace();
+    let arrange = tracing::info_span!("arrange").entered();
+    let samples = [(0, 13), (16, 5), (17, 0)];
+    let mut data = vec![0.; 18 * 14];
+    for (y, x) in samples {
+        data[y * 14 + x] = 1.;
+    }
+    let image = ritk_image::test_support::make_image_with_spacing::<
+        f32,
+        coeus_core::SequentialBackend,
+        3,
+    >(data, [1, 18, 14], [1., 0.3, 0.3]);
+    drop(arrange);
+    let act = tracing::info_span!("act").entered();
+    let dt =
+        DistanceTransformImageFilter::new().apply_native(&image, &coeus_core::SequentialBackend)?;
+    drop(act);
+    let _assert = tracing::info_span!("assert").entered();
+    for (i, &actual) in dt.data_slice()?.iter().enumerate() {
+        let squared = samples
+            .iter()
+            .map(|&(y, x)| (i / 14).abs_diff(y).pow(2) + (i % 14).abs_diff(x).pow(2))
+            .min()
+            .expect("three points");
+        let mm = (squared as f64).sqrt() * 0.3;
+        assert_eq!(actual, mm as f32, "index {i}");
+        assert_eq!(actual <= 5., mm <= 5.);
+    }
+    Ok(())
+}

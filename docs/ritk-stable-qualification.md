@@ -1,9 +1,15 @@
 # RITK stable-release qualification record
 
+- [x] [minor] ritk-io 0.11.0 — Remove Scheduled Procedure Step ID and verify its original value across files and buffers. Enhanced selection exports count and skip known protocol images, secondary captures and documents. They reject positive or unreadable burned-in flags. All 754 I/O library tests pass.
+
+- [x] [patch] ritk-filter 0.7.1 and ritk-nifti 0.6.1 — Preserve strictly increasing distance envelope starts (#1535). Decode unsigned 16-bit intensities with calibration and labels without scaling (#1536). The distance regression compares every sample against direct nearest-point distances.
+
 The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.md) owns status and next steps; this record carries its historical evidence and the patch-by-patch sprint checklist. Record new exit receipts in the [gap audit](../gap_audit.md).
 
 ### Historical evidence and follow-ups
 
+- [x] [patch] ritk-filter 0.7.1 source. Verify [physical distance](../gap_audit.md#physical-distance-transform-patch) through both public filter paths.
+- [ ] [patch] Repeat the 0.7.1 consumer after the [registry compatibility fix](../gap_audit.md#clean-registry-consumer-patch) and coordinated publication.
 - [x] [patch] RITK I/O 0.10.0. Decode two slices at the exact limit and reject the same study at one across six [DICOM scan routes](../gap_audit.md#dicom-candidate-count-patch).
 - [x] [patch] Resolve URL 2.5.9 and the [Metis provider update](https://github.com/ryancinsight/metis/pull/589) in the viewer lock. The all-feature audit clears RUSTSEC-2026-0592 and RUSTSEC-2023-0071.
 - [x] [patch] Triage all 13 unmaintained package versions and the yanked executor. Remove four maintenance findings, update the executor, and record the [owner and migration for every remaining dependency](../gap_audit.md#viewer-dependency-audit-patch).

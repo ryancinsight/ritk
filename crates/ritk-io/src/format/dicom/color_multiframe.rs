@@ -42,7 +42,7 @@ use super::color_common::{
     interleave_rgb_frame, planar_configuration, required_string, rgb_sample_order, RgbSampleOrder,
     RGB_CHANNELS,
 };
-use super::multiframe::temporal::{legacy_us_spatial_identity, reject_cine_frame_axis};
+use super::multiframe::temporal::{legacy_us_spatial_identity, reject_non_spatial_frame_axes};
 use super::multiframe::{read_multiframe_info, MultiFrameInfo};
 use super::reader::geometry::{SliceCoverage, SpacingUniformity};
 use super::reader::DicomReadBudget;
@@ -128,7 +128,7 @@ fn load_color_multiframe_flat_from_object(
     let transfer_syntax = TransferSyntaxKind::from_uid(ts_uid);
     let sample_order = validate_rgb_multiframe(path, obj, info, ts_uid, &transfer_syntax)?;
     let legacy_us = legacy_us_spatial_identity(path, obj)?;
-    reject_cine_frame_axis(path, obj, info.n_frames, legacy_us)?;
+    reject_non_spatial_frame_axes(path, obj, info.n_frames, legacy_us)?;
 
     let frame_pixels = info
         .rows
