@@ -242,7 +242,7 @@ After 1.0.0, 1.0.z patches carry fixes only, 1.y.0 minors add features, and anyt
 
 - **Can start now, no decision needed:** 0.4.0, 0.4.1 (then 0.4.2 and 0.4.6), 0.4.3, 0.4.4, 0.4.5, and the running lint and docs lane.
 - **Serialized by shared files:** the ritk-io DICOM reader lane (0.4.1 → 0.4.2), the Consus lane (0.6.1 → 0.6.2), de-identification (0.6.5 → 0.6.6 → 0.6.7), registration units (0.7.5 → 0.7.6), and tractography after diffusion models (0.8.6 → 0.8.7).
-- **Waits on decision 2 (unit rule):** 0.5.0, 0.5.4, 0.7.5, 0.8.1.
+- **Decision 2 (unit rule) is settled:** physical mm everywhere, so 0.5.4, 0.7.5 and 0.8.1 no longer wait on it.
 - **Waits on decision 3 (typing depth):** 0.5.0, 0.5.2.
 - **Waits on decision 4 (genericity):** 0.5.0, 0.7.0, 0.8.0.
 - **Waits on decisions 5 and 6:** 0.9.0, 0.8.6, 0.8.7. **Decision 1:** 0.9.1. **Decision 7:** 0.8.1, 0.8.2, 0.8.3, 0.8.6. **SUNRISE-II scope:** 0.6.6.
@@ -256,7 +256,7 @@ Seven decisions gate the roadmap; the first two block 0.5 and should come first.
 | # | Decision | Options | Blocks |
 | --- | --- | --- | --- |
 | 1 | What "ritk 1.0.0" means | (a) AsterSlice, CLI, Python and published crates at 1.0 together, per ADR 0059; (b) align every published crate to one workspace version at 1.0 (registration jumps from 0.58); (c) keep independent crate versions after 1.0. | 0.9 version policy |
-| 2 | One unit rule for sigmas, radii, steps and spacing | Physical mm everywhere with typed voxel opt-ins, or voxels with typed mm. Settles #1177 first, then #1207, #1215, #1224, #1237, #1326. | 0.5, 0.7, 0.8 |
+| 2 | One unit rule for sigmas, radii, steps and spacing | **Decided 2026-12-14: physical mm everywhere, with typed voxel opt-ins.** Settles #1177 first, then #1207, #1215, #1224, #1237, #1326. | 0.5, 0.7, 0.8 |
 | 3 | How far aequitas typing goes before freeze | All public APIs (#1173, #1174, #1284, #1326, #1347, #1523 to #1525), or boundary DTOs only. Needs the aequitas 0.5 to 0.9 upgrade either way. | 0.5 |
 | 4 | Scalar and dimension genericity | Make ritk-spatial and transform/interpolator traits generic over T (#1277) and drop `apply_native` twins before freeze, or freeze f32/f64 and defer genericity to 2.0. Gaia's `Grid<T, D>` is already generic over T, so the spatial half costs less than it looks. | 0.5, 0.8 |
 | 5 | 0.x providers in ritk's public API | Wait for Coeus and Aequitas to reach 1.0, or stop re-exporting `coeus_*` from ritk-image and wrap the types. `Image` holds a Coeus tensor, so this decides whether Coeus is part of ritk's 1.0 API or sits behind a ritk wrapper. | 0.9 |
