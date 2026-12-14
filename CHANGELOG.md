@@ -46,6 +46,10 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 
 ## ritk-annotation 0.6.1 (unreleased)
 
+### Added
+
+- [patch] `LabelTable::entry_or_placeholder` returns a label's entry, or its default name and colour when the table has none.
+
 ### Fixed
 
 - [patch] Find the smallest free label ID in linear time even for a dense prefix followed by a large sparse ID (#1480).
@@ -70,6 +74,7 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 - [patch] Record in-memory C-STORE file meta as reconstructed. AsterSlice browser exports now require original file meta on every selected instance and clear a previous copy after rejection.
 - [patch] Strict and compatible named DICOM scans preserve the parser error context, declared size and limit when rejecting oversized input before copying it (#1443).
 - [patch] Repair the Windows registration workflow and require all five native DICOM import tests before building AsterSlice (#1443).
+- [patch] RT Structure Set export names a label missing from the label table "Label N", as DICOM-SEG and AsterSlice do, instead of writing an empty ROI Name, and gives it the shared palette colour. `LabelTable::entry_or_placeholder` (`ritk-annotation`) is the one lookup both SEG and RT Struct export use.
 
 ## ritk-dicom 0.8.0 (unreleased)
 
@@ -114,6 +119,24 @@ One cohort publishes every library crate that has unreleased changes. `ritk-spat
 - [major] Breaking releases with their own sections below: `ritk-spatial` 0.7.0, `ritk-codecs` 0.9.0, `ritk-dicom` 0.7.0, `ritk-io` 0.10.0, `ritk-segmentation` 0.7.0, `ritk-vtk` 0.6.0.
 - [patch] `ritk-model` 0.5.1: S6 blocks add the D skip path and gate with SiLU ([#1241](https://github.com/ryancinsight/ritk/issues/1241)), MONAI multipart bodies keep trailing CR/LF bytes ([#1244](https://github.com/ryancinsight/ritk/issues/1244)), and `OnnxGraph::validate` skips omitted optional outputs ([#1243](https://github.com/ryancinsight/ritk/issues/1243)). No public item changes, but S6 layers now compute `y + D·x` with a SiLU gate, so the same weights give different outputs than 0.5.0.
 - [patch] `ritk-block-matching` 0.2.1: FFT correlation through Apollo's planned 3-D transform ([#1499](https://github.com/ryancinsight/ritk/pull/1499)).
+
+Fixes and additions in the dependency-bump crates that had no entry of their own when the cohort shipped:
+
+- `ritk-nifti` 0.6.0: metre and micron `xyzt_units` are scaled to millimetres on read, so spacing and origin change for those files (#1349).
+- `ritk-analyze` 0.6.0: the SPM originator is read as the 1-based voxel at world zero (#1190).
+- `ritk-minc` 0.6.0: the origin is built from direction-cosine-weighted starts (#1189), and chunked and deflate MINC2 files read (#1477).
+- `ritk-mgh` 0.8.0: a `goodRASflag` of 0 or less gives FreeSurfer's centred coronal LIA geometry, and a flag above 1 counts as valid (#1470).
+- `ritk-mif` 0.5.0: reads real MRtrix3 headers, datatypes, layout, transform and file offset, so geometry and voxel order change for MRtrix3 files (#1193).
+- `ritk-metaimage` 0.5.0: key separators, synonyms, defaults and `HeaderSize` (#1197).
+- `ritk-png` 0.5.0: 16-bit grey is kept instead of narrowed to 8 bits (#1219).
+- `ritk-tiff` 0.5.0: half-precision float samples decode.
+- `ritk-parcellation` 0.4.0: a FreeSurfer `.annot` vertex value missing from the colour table reads as unlabelled instead of rejecting the file (#1217). Voxel lookup and grid transforms go through Gaia's nearest-sample policy.
+- `ritk-image` 0.7.0: `world_to_index_native_on` returns an error for a singular direction instead of panicking (#1171). `VoxelRegion::subregion` shifts the origin with an axis-major start index (#1175). Curvilinear inverse mapping keeps the outer indices (#1258).
+- `ritk-interpolation` 0.8.0: B-spline ZeroPad mirrors support taps near the edge (#1168). Every kernel uses ITK's [-0.5, n-0.5) ZeroPad window (#1169). Lanczos rejects windows wider than its tap buffer instead of panicking (#1172). Nearest-neighbour ZeroPad returns background for a non-finite coordinate. The zero-extent and overflow fixes listed under Unreleased (#1463) also shipped in 0.8.0.
+- `ritk-registration` 0.58.0: B-spline FFD refinement places control points on the evaluator grid (#1187). The MultiResDemons warm start upsamples by the level factor (#1188). (L)NCC variances are clamped so `dl_losses` stay finite (#1199). LNCC local moments use the in-image window (#1467). NCC, MSE, LNCC and regulariser sums are reduced in `f64` (#1176). `register_series` reports the moving-to-reference rotation, so gradient reorientation turns the right way (#1208). `validate_tensor` rejects NaN and Inf with or without bounds (#1209). MIND-SSC pairs metadata axis m with data axis m (#1192).
+- `ritk-statistics` 0.8.0: `dice_coefficient` accumulates in `f64`, and `similarity_index` and `psnr` reject inputs of different lengths instead of truncating them (#1185). A new `population` module adds `IntensityPopulation`, whose `push_if` keeps refused (padding) samples out of the mean, standard deviation and extrema and counts them.
+- `ritk-tensor-ops` 0.5.0: `rebuild` and `native::rebuild_image` keep a non-Cartesian source `CoordinateMap` when the shape is unchanged, through the new `carry_coordinate_map` (#1179). A new `reduce` module adds the `f64` `WideSum` and `CoMoments` reductions (#1176).
+- `ritk-filter` 0.7.0: several outputs change to match ITK. SUVbw is decay-corrected for START images, so PET values change (#1222). The Frangi Hessian is scale-normalised by σ² (#1181). BinShrink and TileMeanShrink put the origin at the bin centroid (#1195). ExpandImageFilter rotates its origin shift through the direction (#1198). OrientImageFilter keeps the permuted direction (#1201). Frequency masks use fftfreq for odd sizes (#1205). The iterative back-projection is the exact adjoint (#1210). ChamferDistanceTransform uses 13-tap causal halves (#1218). MarchingCubes winds triangles outward (#1228). Binary erosion and closing use ITK's boundary defaults (#1232). ContourExtractor2D computes each shared-edge crossing once (#1234). PercentileFilter uses scipy's rank rule (#1238). UnsharpMask defaults to NoClamp (#1239). InvertDisplacementField samples through the direction (#1242). Canny pre-smooths with a replicate boundary (#1249). `grid_image_source` profiles are normalised like ITK's (#1250). SpatialConvolutionFilter flips the kernel (#1252). New: a normalised-convolution Gaussian smoother (#1467), inclusive voxel-slab projection and single-plane emboss.
 
 ## ritk-spatial 0.7.0 — 2026-12-13
 

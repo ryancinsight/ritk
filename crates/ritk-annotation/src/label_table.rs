@@ -18,6 +18,7 @@ use super::overlay::Visibility;
 use super::palette::{default_label_color, default_label_name};
 use super::types::LabelId;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 /// A single entry in a label table.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,6 +112,15 @@ impl LabelTable {
     pub fn get_label(&self, id: impl Into<LabelId>) -> Option<&LabelEntry> {
         let id = id.into();
         self.entries.iter().find(|e| e.id == id)
+    }
+
+    /// Return the entry for `id`, or its default placeholder ("Label N" with the
+    /// shared palette colour) when the table has none. Exporters use this so an
+    /// unlisted label is named and coloured the same way everywhere.
+    pub fn entry_or_placeholder(&self, id: impl Into<LabelId>) -> Cow<'_, LabelEntry> {
+        let id = id.into();
+        self.get_label(id)
+            .map_or_else(|| Cow::Owned(LabelEntry::placeholder(id)), Cow::Borrowed)
     }
 
     /// Return a mutable reference to the entry with the given ID, or None if absent.

@@ -27,7 +27,6 @@ mod history;
 use history::{Edit, VoxelChange};
 
 const DEFAULT_LABEL_ID: LabelId = LabelId(1);
-const DEFAULT_LABEL_NAME: &str = "Label 1";
 const DEFAULT_LABEL_COLOR: RgbaBytes = RgbaBytes([255, 0, 0, 180]);
 
 /// Application-level segmentation editor for a single 3-D label map.
@@ -288,7 +287,11 @@ pub fn default_label_table() -> LabelTable {
 
 fn add_default_label(table: &mut LabelTable) -> LabelId {
     table
-        .add_label(DEFAULT_LABEL_ID, DEFAULT_LABEL_NAME, DEFAULT_LABEL_COLOR)
+        .add_label(
+            DEFAULT_LABEL_ID,
+            ritk_annotation::default_label_name(DEFAULT_LABEL_ID),
+            DEFAULT_LABEL_COLOR,
+        )
         .expect("a table without foreground labels cannot contain label 1");
     DEFAULT_LABEL_ID
 }
