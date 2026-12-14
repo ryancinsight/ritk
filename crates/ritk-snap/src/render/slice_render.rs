@@ -29,6 +29,7 @@
 //! bypass scalar windowing. The canonical output is a bounded RGBA image;
 //! each host adapts it at its own boundary.
 
+use super::grayscale::SliceVoi;
 use super::{GrayscalePresentation, NamedColorMap, WindowLevel};
 use crate::LoadedVolume;
 use iris::color::{ColorMap, Normalized};
@@ -204,12 +205,33 @@ impl SliceRenderer {
     /// When `invert` is set, the presented RGB channels of successfully
     /// rendered pixels map `c` to `255 - c` (negative display); alpha and all
     /// sentinel images are left untouched.
+    #[cfg(test)]
     pub(crate) fn render_rgba_into(
         scratch: &mut FrameRenderScratch,
         volume: &LoadedVolume,
         axis: usize,
         index: usize,
         wl: WindowLevel,
+        colormap: NamedColorMap,
+        invert: bool,
+    ) -> [usize; 2] {
+        let plane = (axis, index);
+        Self::render_voi_rgba_into(
+            scratch,
+            volume,
+            plane,
+            SliceVoi::Window(wl),
+            colormap,
+            invert,
+        )
+    }
+
+    /// [`Self::render_rgba_into`] with the slice's window or authored table.
+    pub(crate) fn render_voi_rgba_into(
+        scratch: &mut FrameRenderScratch,
+        volume: &LoadedVolume,
+        (axis, index): (usize, usize),
+        voi: SliceVoi<'_>,
         colormap: NamedColorMap,
         invert: bool,
     ) -> [usize; 2] {
@@ -282,7 +304,7 @@ impl SliceRenderer {
             volume,
             (axis, index, width),
             presentation,
-            wl,
+            voi,
             colormap,
             &scratch.pixel_f32,
             &mut scratch.rgba,
@@ -299,16 +321,22 @@ fn write_scalar_rgba(
     volume: &LoadedVolume,
     plane: (usize, usize, usize),
     presentation: GrayscalePresentation,
-    wl: WindowLevel,
+    voi: SliceVoi<'_>,
     colormap: NamedColorMap,
     pixels: &[f32],
     rgba: &mut [u8],
 ) {
     let (axis, slice, width) = plane;
-    let precise = volume
-        .metadata
-        .as_deref()
-        .is_some_and(|m| m.slices.iter().any(|s| s.exact_pixels.is_some()));
+    // A table indexes the calibrated value, so exact offsets apply to windows only.
+    let window = match voi {
+        SliceVoi::Window(window) => Some(window),
+        SliceVoi::Table(_) => None,
+    };
+    let precise = window.is_some()
+        && volume
+            .metadata
+            .as_deref()
+            .is_some_and(|m| m.slices.iter().any(|s| s.exact_pixels.is_some()));
     let fixed = slice.min(volume.shape[axis].saturating_sub(1));
     for (index, (&value, output)) in pixels.iter().zip(rgba.chunks_exact_mut(4)).enumerate() {
         let offset = if precise {
@@ -319,7 +347,7 @@ fn write_scalar_rgba(
                 1 => [row, fixed, col],
                 _ => [row, col, fixed],
             };
-            volume.window_offset(voxel, wl.center)
+            window.and_then(|wl| volume.window_offset(voxel, wl.center))
         } else {
             None
         };
@@ -327,9 +355,9 @@ fn write_scalar_rgba(
             output.copy_from_slice(&[0, 0, 0, 255]);
             continue;
         }
-        let byte = match offset {
-            Some(delta) => presentation.apply(WindowLevel::new(0., wl.width), delta),
-            None => presentation.apply(wl, f64::from(value)),
+        let byte = match (offset, window) {
+            (Some(delta), Some(wl)) => presentation.apply(WindowLevel::new(0., wl.width), delta),
+            _ => presentation.apply_voi(voi, f64::from(value)),
         };
         output.copy_from_slice(&colormap.sample(Normalized::from_u8(byte)).to_rgba8());
     }

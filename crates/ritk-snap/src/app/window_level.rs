@@ -3,6 +3,7 @@
 use super::SnapApp;
 use crate::render::FileWindow;
 use crate::ui::window_presets::WindowPreset;
+use ritk_io::VoiLut;
 
 /// Who last chose the active window.
 ///
@@ -63,6 +64,15 @@ impl SnapApp {
         let _ = self.write_window(window);
     }
 
+    /// The authored VOI LUT of a displayed acquired plane while the window
+    /// follows the file. A user window replaces the table until it is reset.
+    pub(crate) fn followed_file_table(&self, axis: usize, index: usize) -> Option<VoiLut> {
+        if self.window_source != WindowSource::FileFollow {
+            return None;
+        }
+        crate::render::grayscale::file_voi_lut_for_plane(self.loaded.as_ref()?, axis, index)
+    }
+
     fn write_window(&mut self, window: FileWindow) -> bool {
         if self.viewer_state.window == Some(window) {
             return false;
@@ -82,7 +92,16 @@ impl SnapApp {
             crate::render::grayscale::file_window_for_plane(volume, self.axis, index)
         });
         let Some(window) = requested else {
-            return false;
+            // A plane presented by its table has no window to restore.
+            let table = self.loaded.as_ref().and_then(|volume| {
+                crate::render::grayscale::file_voi_lut_for_plane(volume, self.axis, index)
+            });
+            if table.is_none() || self.window_source == WindowSource::FileFollow {
+                return false;
+            }
+            self.window_source = WindowSource::FileFollow;
+            self.bump_visual_revision();
+            return true;
         };
         self.window_source = WindowSource::FileFollow;
         let _ = self.write_window(window);

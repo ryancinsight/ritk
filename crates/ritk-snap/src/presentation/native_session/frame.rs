@@ -2,6 +2,7 @@
 
 use crate::app::SnapApp;
 use crate::presentation::{PresentationFrame, PresentationSpacing};
+use crate::render::grayscale::SliceVoi;
 use crate::render::{FrameRenderScratch, WindowLevel};
 use crate::ui::{RotationSteps, ViewTransform};
 use crate::viewer::{DEFAULT_WINDOW_CENTER, DEFAULT_WINDOW_WIDTH};
@@ -107,12 +108,15 @@ pub(super) fn render_view_into(
     let (index, _) = app.axis_slice_info(axis);
     let sampled = app.displayed_plane(axis);
     let window_level = window_level_for_app(app);
+    let table = app.followed_file_table(axis, sampled);
+    let voi = table
+        .as_ref()
+        .map_or(SliceVoi::Window(window_level), SliceVoi::Table);
     view.frame
-        .render_slice_into(
+        .render_voi_slice_into(
             volume,
-            axis,
-            sampled,
-            window_level,
+            (axis, sampled),
+            voi,
             app.colormap,
             app.invert_display,
             scratch,

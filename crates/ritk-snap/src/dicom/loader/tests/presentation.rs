@@ -203,7 +203,7 @@ fn dicom_alternative_voi_lut_does_not_hide_the_authored_window() {
 }
 
 #[test]
-fn dicom_alternate_lut_respects_fractional_window_function() {
+fn dicom_fractional_window_function_selects_window_or_table() {
     use crate::render::{GrayscalePresentation, VoiLutFunction};
     use ritk_io::{DicomObjectNode, DicomTag};
 
@@ -239,15 +239,12 @@ fn dicom_alternate_lut_respects_fractional_window_function() {
                 assert_eq!(presentation.voi_function, expected);
                 assert_eq!(presentation.apply(window.window_level(), 0.0), 128);
             } else {
-                let diagnostic = result
-                    .expect_err(
-                        "LINEAR rejects subunit width with no supported alternate transform",
-                    )
-                    .to_string();
-                assert!(
-                    diagnostic.contains("requires a usable alternative Window Center and Width"),
-                    "{diagnostic}"
-                );
+                // LINEAR rejects the subunit window, so the table presents the plane.
+                let volume = result.expect("the VOI LUT replaces an unusable LINEAR window");
+                assert!(crate::render::grayscale::file_window_for_plane(&volume, 0, 0).is_none());
+                let table = crate::render::grayscale::file_voi_lut_for_plane(&volume, 0, 0)
+                    .expect("the acquired plane selects its table");
+                assert_eq!(table.entries(), &[65_535, 0]);
             }
         }
     }
@@ -397,4 +394,86 @@ fn gap_resampling_cannot_discard_the_only_supported_voi_transform() {
             }
         }
     }
+}
+
+/// A VOI LUT with no usable window presents the acquired plane until the
+/// user chooses a window, and a reset returns to the table (#1282).
+#[test]
+fn dicom_voi_lut_presents_a_plane_without_a_usable_window() {
+    use crate::render::grayscale::{file_voi_lut_for_plane, SliceVoi};
+    use crate::render::{FileWindow, NamedColorMap, SliceRenderer};
+    use ritk_io::{DicomObjectNode, DicomSequenceItem, DicomTag};
+
+    // Modality values are -30, -10, 10 and 30. The signed first mapped value
+    // -30 is encoded as US 65506; entries rise by 6 for 41 inputs.
+    let words: Vec<u16> = (0..41).map(|i| i * 6).collect();
+    let table = |data: &[u16]| {
+        DicomObjectNode::sequence(
+            DicomTag::new(0x0028, 0x3010),
+            "SQ",
+            vec![DicomSequenceItem {
+                elements: vec![
+                    DicomObjectNode::bytes(
+                        DicomTag::new(0x0028, 0x3002),
+                        "US",
+                        [41_u16, 65_506, 8]
+                            .iter()
+                            .flat_map(|v| v.to_le_bytes())
+                            .collect(),
+                    ),
+                    DicomObjectNode::bytes(
+                        DicomTag::new(0x0028, 0x3006),
+                        "OW",
+                        data.iter().flat_map(|v| v.to_le_bytes()).collect(),
+                    ),
+                ],
+            }],
+        )
+    };
+    let unusable_width = DicomObjectNode::text(DicomTag::new(0x0028, 0x1051), "DS", "0.5");
+    let dir = tempdir().expect("create table fixture directory");
+    let (name, bytes) = fixtures::grayscale::write_grayscale_presentation_with_extra(
+        dir.path(),
+        "MONOCHROME2",
+        None,
+        [unusable_width.clone(), table(&words)],
+    )
+    .expect("write VOI LUT image");
+    let volume = load_volume_from_bytes(&name, &bytes).expect("open table-only image");
+    let lut = file_voi_lut_for_plane(&volume, 0, 0).expect("table presents the plane");
+    let mut scratch = crate::render::FrameRenderScratch::default();
+    let voi = SliceVoi::Table(&lut);
+    SliceRenderer::render_voi_rgba_into(
+        &mut scratch,
+        &volume,
+        (0, 0),
+        voi,
+        NamedColorMap::Grayscale,
+        false,
+    );
+    let gray: Vec<u8> = scratch.rgba.chunks_exact(4).map(|p| p[0]).collect();
+    assert_eq!(gray, [0, 120, 240, 240]);
+
+    let mut app = crate::app::SnapApp::default();
+    app.load_volume(volume, String::new());
+    assert!(app.followed_file_table(0, 0).is_some());
+    let user = FileWindow::try_new(0.0, 40.0).expect("user window");
+    assert!(app.assign_user_window(user));
+    assert!(app.followed_file_table(0, 0).is_none());
+    assert!(app.reset_file_window());
+    assert!(app.followed_file_table(0, 0).is_some());
+
+    let short = table(&words[..40]);
+    let (name, bytes) = fixtures::grayscale::write_grayscale_presentation_with_extra(
+        dir.path(),
+        "MONOCHROME2",
+        None,
+        [unusable_width, short],
+    )
+    .expect("write short VOI LUT image");
+    let error = load_volume_from_bytes(&name, &bytes).expect_err("short table");
+    assert!(
+        format!("{error:#}").contains("LUT Data holds 40 entries"),
+        "{error:#}"
+    );
 }

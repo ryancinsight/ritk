@@ -2,6 +2,7 @@
 
 use super::SnapApp;
 use crate::presentation::PresentationFrame;
+use crate::render::grayscale::SliceVoi;
 use crate::render::{
     map_scalar_value, FrameRenderScratch, GrayscalePresentation, ProjectionStatistic,
     SlabProjection,
@@ -17,11 +18,14 @@ impl SnapApp {
         };
         let window_level = self.browser_window_level();
         let slice_index = self.displayed_plane(self.axis);
-        frame.render_slice_into(
+        let table = self.followed_file_table(self.axis, slice_index);
+        let voi = table
+            .as_ref()
+            .map_or(SliceVoi::Window(window_level), SliceVoi::Table);
+        frame.render_voi_slice_into(
             volume,
-            self.axis,
-            slice_index,
-            window_level,
+            (self.axis, slice_index),
+            voi,
             self.colormap,
             false,
             scratch,
@@ -50,11 +54,12 @@ impl SnapApp {
         }
         let indices = [0_usize, 1, 2].map(|axis| self.displayed_plane(axis));
         for (axis, frame) in frames.iter_mut().enumerate() {
-            frame.render_slice_into(
+            let table = self.followed_file_table(axis, indices[axis]);
+            let window = SliceVoi::Window(self.browser_window_level());
+            frame.render_voi_slice_into(
                 volume,
-                axis,
-                indices[axis],
-                self.browser_window_level(),
+                (axis, indices[axis]),
+                table.as_ref().map_or(window, SliceVoi::Table),
                 self.colormap,
                 false,
                 scratch,

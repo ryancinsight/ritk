@@ -2,6 +2,7 @@
 
 mod labels;
 
+use crate::render::grayscale::SliceVoi;
 use crate::render::{FrameRenderScratch, NamedColorMap, SliceRenderer, WindowLevel};
 #[cfg(target_arch = "wasm32")]
 use crate::tools::interaction::ViewportOffset;
@@ -197,13 +198,26 @@ impl PresentationFrame {
         invert: bool,
         scratch: &mut FrameRenderScratch,
     ) -> Result<()> {
+        let voi = SliceVoi::Window(window_level);
+        self.render_voi_slice_into(volume, (axis, index), voi, colormap, invert, scratch)
+    }
+
+    /// [`Self::render_slice_into`] with the slice's window or authored table.
+    pub(crate) fn render_voi_slice_into(
+        &mut self,
+        volume: &LoadedVolume,
+        (axis, index): (usize, usize),
+        voi: SliceVoi<'_>,
+        colormap: NamedColorMap,
+        invert: bool,
+        scratch: &mut FrameRenderScratch,
+    ) -> Result<()> {
         let display_spacing = slice_display_spacing(volume.spacing, axis)?;
-        let [width, height] = SliceRenderer::render_rgba_into(
+        let [width, height] = SliceRenderer::render_voi_rgba_into(
             scratch,
             volume,
-            axis,
-            index,
-            window_level,
+            (axis, index),
+            voi,
             colormap,
             invert,
         );
