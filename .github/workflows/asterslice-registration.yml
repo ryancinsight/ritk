@@ -20,6 +20,9 @@ on:
       - 'crates/ritk-snap/src/presentation/native_session/tests/repair.rs'
       - 'crates/ritk-snap/src/presentation/native_session/registration.rs'
       - 'crates/ritk-snap/src/presentation/native_session/tests/registration.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/deidentify.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/tests/anonymize/**'
+      - 'crates/ritk-snap/src/presentation/native_session/tests/anonymize.rs'
       - '.github/workflows/asterslice-registration.yml'
   workflow_dispatch:
 
@@ -121,8 +124,27 @@ jobs:
               throw "Native import regression did not execute and pass: $test"
             }
           }
-      - name: Test the Tools menu and CT/MR registration
-        run: cargo test --locked --release -p ritk-snap --lib registration
+      - name: Replay native Tools actions
+        shell: pwsh
+        run: |
+          # Roadmap patch 0.4.7: Basic and Strict copies reopen, and the CT/MR
+          # menu action previews separately and drops a fit when an input closes.
+          $result = & cargo test --locked --release -p ritk-snap --lib -- native_anonymize_ registration --color never
+          $status = $LASTEXITCODE
+          $result | Write-Output
+          if ($status -ne 0) { exit $status }
+          foreach ($test in @(
+            'native_anonymize_reopens_real_mri_with_identical_voxels_and_three_rendered_planes',
+            'native_anonymize_opens_same_acquisition_for_both_profiles_with_missing_series_numbers',
+            'native_anonymize_failed_export_or_new_study_clears_reopen_target',
+            'rigid_registration_from_tools_opens_a_separate_preview',
+            'sorted_comparison_registration_opens_at_the_fixed_plane',
+            'closing_an_input_discards_the_pending_fit'
+          )) {
+            if (-not ($result -match ($test + ' \.\.\. ok$'))) {
+              throw "Native Tools replay did not execute and pass: $test"
+            }
+          }
       - name: Build AsterSlice
         run: cargo build --locked --release -p ritk-snap --bin asterslice
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
