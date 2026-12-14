@@ -9,7 +9,7 @@ ritk is at the start of its own 1.0 ladder: none of the 63 numbered release gate
 - **Proposed path:** six 0.x minors (finish 0.4, then 0.5 to 0.9), each run as .0 to .9 patch sprints, then 1.0.0-beta.1, 1.0.0-rc.1 and 1.0.0. That is 65 numbered releases, 56 of them patches, each one reviewed and merged PR. Patches add and deprecate; only each minor's .0 breaks. This keeps the repo's existing ladder rather than inventing a new one.
 - **Work in flight:** 68 open issues (25 labelled bug, 25 enhancement, 7 typing) and 6 open PRs. Only #1443 has green checks; #1323 and #1443 edit six of the same ritk-io DICOM files.
 - **Pace:** in the last two weeks 150 issues closed and 141 PRs merged, but 218 issues were opened, so the open count is still growing.
-- **Biggest blockers:** about 19 correctness bugs from Dec 6 that waited on design calls (the unit rule is now decided as millimetres, so #1177 goes first), unit typing of every public API (decided; aequitas is pinned at 0.5.0 while 0.9.0 is out), and a public API that re-exports 0.x provider crates (Coeus), which caps how stable ritk 1.0 can honestly be.
+- **Biggest blockers:** about 19 correctness bugs from Dec 6 that wait on design calls (the unit rule is now decided as millimetres, so #1177 goes first; decisions 6 and 7 still gate the rest), unit typing of every public API (decided; aequitas is pinned at 0.5.0 while 0.9.0 is out), and a public API that re-exports 0.x provider crates (Coeus), which caps how stable ritk 1.0 can honestly be.
 - **Gaia:** grid, mesh and polyline work goes through Gaia. Meshes and streamlines are already on it; the gap is grid geometry, where gaia-cartesian 0.2's typed `Grid<T, D>` replaces work ritk-spatial would otherwise do itself (patches 0.5.0 to 0.5.2).
 - **Tyche and Consus:** statistics go through Tyche and HDF5, compression and ZIP through Consus. ritk already uses both; the gaps are hand-rolled means, quantiles and correlation (patch 0.8.2) and a hand-written HDF5 writer, gzip and zlib framed with flate2, and direct zip use (patches 0.6.1, 0.6.2 and 0.6.8).
 - **Coeus:** an image is a Coeus tensor plus Gaia geometry, which is how ritk already stores it. The gap is compute: about 370 calls copy voxels out of the tensor into CPU buffers and back. Patch 0.8.0 moves that compute onto coeus-ops once the upstream fixes land (Leto #553 for f32 sums; Coeus #756, #757 and #758 for 3-D resize, morphology, and distance maps with level sets), instead of keeping ritk workarounds.
@@ -21,7 +21,7 @@ Repo read at `main` on 2026-12-13; issue, PR and registry figures were read the 
 ADR 0059 already sets the 1.0 exit: SemVer checks, a clean publish dry-run, `cargo doc` with no new warnings, zero open correctness items, and four frozen surfaces (AsterSlice controls, the CLI, the Python API, and the public APIs of published Rust crates). The bar below keeps that and adds what a 42-crate scientific library needs before a freeze is safe.
 
 1. **Correct science.** No open correctness bug in a published crate; every algorithm either matches its cited paper or documents the deviation.
-2. **One unit convention.** Public spacing, radii, sigmas, steps and diffusivities carry types (aequitas) or one documented mm/voxel rule, so a 1.0 caller cannot pass voxels where mm are meant.
+2. **One unit convention.** Public spacing, radii, sigmas, steps and diffusivities carry aequitas types, in physical mm by default with typed voxel opt-ins, so a 1.0 caller cannot pass voxels where mm are meant.
 3. **One owner per concept.** Morphology and affine transforms each live in one ritk crate, and histogram binning lives in ritk-statistics. Voxel storage and tensor math live in Coeus; grid geometry, meshes and polylines in Gaia; descriptive statistics (moments, quantiles, correlation) in Tyche; HDF5, compression and ZIP in Consus. ritk calls them instead of keeping its own copy.
 4. **A deliberate generic shape.** Decide f32/f64 and 2-D/3-D genericity before freeze, because widening a frozen signature is a major change.
 5. **Stable dependencies in the public API.** No 0.x provider type is re-exported from a 1.0 crate unless that provider is also stable; no git-pinned dependency in the published graph.
@@ -242,7 +242,7 @@ After 1.0.0, 1.0.z patches carry fixes only, 1.y.0 minors add features, and anyt
 
 - **Can start now, no decision needed:** 0.4.0, 0.4.1 (then 0.4.2 and 0.4.6), 0.4.3, 0.4.4, 0.4.5, and the running lint and docs lane.
 - **Serialized by shared files:** the ritk-io DICOM reader lane (0.4.1 → 0.4.2), the Consus lane (0.6.1 → 0.6.2), de-identification (0.6.5 → 0.6.6 → 0.6.7), registration units (0.7.5 → 0.7.6), and tractography after diffusion models (0.8.6 → 0.8.7).
-- **Decision 2 (unit rule) is settled:** physical mm everywhere, so 0.5.4, 0.7.5 and 0.8.1 no longer wait on it.
+- **Decision 2 (unit rule) is settled:** physical mm everywhere, so 0.5.0, 0.5.4, 0.7.5 and 0.8.1 no longer wait on it.
 - **Decision 3 (typing depth) is settled:** all public APIs, so 0.5.0 and 0.5.2 no longer wait on it.
 - **Waits on decision 4 (genericity):** 0.5.0, 0.7.0, 0.8.0.
 - **Waits on decisions 5 and 6:** 0.9.0, 0.8.6, 0.8.7. **Decision 1:** 0.9.1. **Decision 7:** 0.8.1, 0.8.2, 0.8.3, 0.8.6. **SUNRISE-II scope:** 0.6.6.
