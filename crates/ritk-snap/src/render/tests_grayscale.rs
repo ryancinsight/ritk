@@ -151,3 +151,27 @@ fn tiny_linear_exact_window_centres_before_saturation() {
         [0, 0, 128, 255, 255, 0]
     );
 }
+
+#[test]
+fn voi_lut_table_without_a_window_is_admitted() {
+    use ritk_io::DicomSequenceItem;
+
+    let mut metadata = DicomReadMetadata {
+        slices: vec![DicomSliceMetadata::default()],
+        ..DicomReadMetadata::default()
+    };
+    let item = DicomSequenceItem::from_elements(vec![
+        DicomObjectNode::text(DicomTag::new(0x0028, 0x3002), "US", "2\\0\\8"),
+        DicomObjectNode::text(DicomTag::new(0x0028, 0x3006), "US", "0\\255"),
+    ]);
+    metadata
+        .preservation
+        .object
+        .insert(DicomObjectNode::sequence(
+            DicomTag::new(0x0028, 0x3010),
+            "SQ",
+            vec![item],
+        ));
+    let presentation = GrayscalePresentation::from_metadata(&metadata).expect("series table");
+    assert_eq!(presentation.voi_function, VoiLutFunction::Linear);
+}

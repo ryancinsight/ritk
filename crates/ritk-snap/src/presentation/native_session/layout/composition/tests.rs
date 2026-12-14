@@ -17,6 +17,7 @@ fn view(axis: usize, color: [u8; 4]) -> RenderedView {
         physical_plane: 0,
         slice_count: 1,
         window_level: WindowLevel::new(0.0, 1.0),
+        voi_table: false,
         frame: PresentationFrame::from_rgba(1, 1, &color).expect("one-pixel presentation frame"),
         source_size: [1, 1],
         transform: ViewTransform::default(),

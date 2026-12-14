@@ -12,7 +12,10 @@ use thiserror::Error;
 
 use crate::{AcquiredPlanes, LoadedVolume};
 use iris::color::{ColorMap, NamedColorMap, Normalized};
-use ritk_io::{DicomObjectModel, DicomReadMetadata, DicomSliceMetadata, DicomTag};
+use ritk_io::{
+    DicomObjectModel, DicomReadMetadata, DicomSliceMetadata, DicomTag, DicomValue, PixelSignedness,
+    VoiLut, VoiLutError,
+};
 
 /// Finite window width. Zero and negative widths make the display mapping undefined.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
@@ -143,6 +146,71 @@ fn slice_file_window(
 
 const VOI_LUT_FUNCTION_TAG: DicomTag = DicomTag::new(0x0028, 0x1056);
 const VOI_LUT_SEQUENCE_TAG: DicomTag = DicomTag::new(0x0028, 0x3010);
+const LUT_DESCRIPTOR_TAG: DicomTag = DicomTag::new(0x0028, 0x3002);
+const LUT_DATA_TAG: DicomTag = DicomTag::new(0x0028, 0x3006);
+
+/// A slice's VOI transform: a window, or an acquired plane's table (PS3.3 C.11.2).
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum SliceVoi<'a> {
+    /// Window centre and width with the presentation's VOI LUT Function.
+    Window(WindowLevel),
+    /// The first VOI LUT Sequence item of the displayed plane.
+    Table(&'a VoiLut),
+}
+
+/// Read the table that presents an acquired plane with no usable file window.
+/// A plane with a usable window, a reformat, or an unreadable table has none.
+pub(crate) fn file_voi_lut_for_plane(
+    volume: &LoadedVolume,
+    axis: usize,
+    index: usize,
+) -> Option<VoiLut> {
+    if file_window_for_plane(volume, axis, index).is_some() {
+        return None;
+    }
+    let (metadata, slice) = qualified_window_source(volume, axis, index)?;
+    plane_voi_lut(metadata, slice)?.ok()
+}
+
+/// At load, check that each acquired plane without a usable window has a readable table.
+pub(crate) fn validate_voi_luts(volume: &LoadedVolume) -> Result<(), VoiLutError> {
+    for index in 0..volume.shape[0] {
+        if file_window_for_plane(volume, 0, index).is_some() {
+            continue;
+        }
+        if let Some((metadata, slice)) = qualified_window_source(volume, 0, index) {
+            plane_voi_lut(metadata, slice).transpose()?;
+        }
+    }
+    Ok(())
+}
+
+fn plane_voi_lut(
+    metadata: &DicomReadMetadata,
+    slice: &DicomSliceMetadata,
+) -> Option<Result<VoiLut, VoiLutError>> {
+    let signed = slice.pixel_representation == PixelSignedness::Signed;
+    let read = |object: &DicomObjectModel| {
+        let node = object.get(VOI_LUT_SEQUENCE_TAG)?;
+        Some(match &node.value {
+            DicomValue::Sequence(items) => items
+                .first()
+                .ok_or(VoiLutError::Unreadable("VOI LUT Sequence"))
+                .and_then(|item| item.voi_lut(signed)),
+            _ => Err(VoiLutError::Unreadable("VOI LUT Sequence")),
+        })
+    };
+    read(&slice.preservation.object).or_else(|| read(&metadata.preservation.object))
+}
+
+/// Whether the first VOI LUT Sequence item carries a descriptor and data.
+fn has_voi_table(object: &DicomObjectModel) -> bool {
+    object.get(VOI_LUT_SEQUENCE_TAG).is_some_and(|node| {
+        matches!(&node.value, DicomValue::Sequence(items) if items.first().is_some_and(|item| {
+            item.get(LUT_DESCRIPTOR_TAG).is_some() && item.get(LUT_DATA_TAG).is_some()
+        }))
+    })
+}
 
 /// DICOM VOI LUT Function values admitted by the viewer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -199,9 +267,9 @@ pub enum GrayscalePresentationError {
         /// Declared DICOM VOI LUT Function value.
         value: String,
     },
-    /// The object declares the table-based VOI LUT Sequence, which has no
-    /// implementation in the current viewer presentation path, and supplies no usable alternate window.
-    #[error("DICOM VOI LUT Sequence requires a usable alternative Window Center and Width")]
+    /// A slice without a usable window declares a VOI LUT Sequence whose
+    /// first item has no LUT Descriptor or LUT Data.
+    #[error("DICOM VOI LUT Sequence has no usable window and no LUT Descriptor and LUT Data")]
     UnsupportedVoiLutSequence,
     /// Explicit VOI function values disagree across the loaded slices.
     #[error("DICOM VOI LUT Function differs across slices")]
@@ -352,7 +420,8 @@ impl GrayscalePresentation {
             }
         };
 
-        let series_has_lut = has_voi_lut(&metadata.preservation.object);
+        let series_object = &metadata.preservation.object;
+        let series_has_lut = has_voi_lut(series_object);
         if series_has_lut && metadata.slices.is_empty() {
             return Err(GrayscalePresentationError::UnsupportedVoiLutSequence);
         }
@@ -360,8 +429,11 @@ impl GrayscalePresentation {
         for slice in &metadata.slices {
             let object = &slice.preservation.object;
             let function = resolve_object_function(object)?.unwrap_or(VoiLutFunction::Linear);
+            let has_table = has_voi_table(object)
+                || (!has_voi_lut(object) && series_has_lut && has_voi_table(series_object));
             if (series_has_lut || has_voi_lut(object))
                 && slice_file_window(slice, || Some(function)).is_none()
+                && !has_table
             {
                 return Err(GrayscalePresentationError::UnsupportedVoiLutSequence);
             }
@@ -400,6 +472,28 @@ impl GrayscalePresentation {
             255_u8.saturating_sub(mapped)
         } else {
             mapped
+        }
+    }
+
+    /// Map a modality value through an authored VOI LUT and presentation.
+    #[inline]
+    pub(crate) fn apply_table(self, table: &VoiLut, value: f64) -> u8 {
+        let scaled = (table.normalized(value).clamp(0.0, 1.0) * 255.0).round();
+        #[expect(clippy::cast_possible_truncation, reason = "normalized display byte")]
+        let mapped = scaled as u8;
+        if self.invert {
+            255_u8.saturating_sub(mapped)
+        } else {
+            mapped
+        }
+    }
+
+    /// Map a modality value through the slice's window or table.
+    #[inline]
+    pub(crate) fn apply_voi(self, voi: SliceVoi<'_>, value: f64) -> u8 {
+        match voi {
+            SliceVoi::Window(window) => self.apply(window, value),
+            SliceVoi::Table(table) => self.apply_table(table, value),
         }
     }
 

@@ -173,9 +173,8 @@ fn loaded_volume_from_scalar_data(
                 "DICOM VOI LUT Sequence cannot be applied and authored windows have no qualified acquired-plane mapping"
             );
         }
-        tracing::warn!(
-            "DICOM VOI LUT Sequence not applied; authored Window Center and Width are available on source images"
-        );
+        crate::render::grayscale::validate_voi_luts(&volume)
+            .map_err(|error| anyhow::anyhow!("invalid DICOM VOI LUT: {error}"))?;
     }
     Ok(volume)
 }

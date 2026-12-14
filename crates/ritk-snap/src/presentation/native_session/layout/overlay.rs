@@ -135,14 +135,18 @@ pub(crate) fn application_overlay(
         // The slice track lies between these bars, outside both text rows.
         let text_width = panel_width - 2 * OVERLAY_MARGIN;
         let title = fit_text(&title, text_width, title_style);
+        let voi = if view.voi_table {
+            "VOI LUT".to_owned()
+        } else {
+            let wl = view.window_level;
+            format!("W:{:.0} C:{:.0}", wl.width, wl.center)
+        };
         let footer = format!(
-            "Slice {}/{}  {}x{}  W:{:.0} C:{:.0}",
+            "Slice {}/{}  {}x{}  {voi}",
             view.slice_index.saturating_add(1),
             view.slice_count,
             view.frame.width(),
             view.frame.height(),
-            view.window_level.width,
-            view.window_level.center
         );
         let footer = if cine_enabled {
             format!("{footer}  Cine:{cine_fps:.0}fps  Space/-/+")
