@@ -19,9 +19,7 @@ impl SnapApp {
         let window_level = self.browser_window_level();
         let slice_index = self.displayed_plane(self.axis);
         let table = self.followed_file_table(self.axis, slice_index);
-        let voi = table
-            .as_ref()
-            .map_or(SliceVoi::Window(window_level), SliceVoi::Table);
+        let voi = table.map_or(SliceVoi::Window(window_level), SliceVoi::Table);
         frame.render_voi_slice_into(
             volume,
             (self.axis, slice_index),
@@ -59,7 +57,7 @@ impl SnapApp {
             frame.render_voi_slice_into(
                 volume,
                 (axis, indices[axis]),
-                table.as_ref().map_or(window, SliceVoi::Table),
+                table.map_or(window, SliceVoi::Table),
                 self.colormap,
                 false,
                 scratch,

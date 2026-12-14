@@ -23,6 +23,7 @@ impl Default for SnapApp {
 
             viewer_state: ViewerState::new(),
             image_browse: Vec::new(),
+            voi_tables: Vec::new(),
             window_source: super::window_level::WindowSource::FileFollow,
             visual_revision: 0,
 

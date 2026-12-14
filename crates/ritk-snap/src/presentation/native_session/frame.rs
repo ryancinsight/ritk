@@ -112,9 +112,7 @@ pub(super) fn render_view_into(
     let sampled = app.displayed_plane(axis);
     let window_level = window_level_for_app(app);
     let table = app.followed_file_table(axis, sampled);
-    let voi = table
-        .as_ref()
-        .map_or(SliceVoi::Window(window_level), SliceVoi::Table);
+    let voi = table.map_or(SliceVoi::Window(window_level), SliceVoi::Table);
     view.frame
         .render_voi_slice_into(
             volume,

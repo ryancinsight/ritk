@@ -66,11 +66,11 @@ impl SnapApp {
 
     /// The authored VOI LUT of a displayed acquired plane while the window
     /// follows the file. A user window replaces the table until it is reset.
-    pub(crate) fn followed_file_table(&self, axis: usize, index: usize) -> Option<VoiLut> {
-        if self.window_source != WindowSource::FileFollow {
+    pub(crate) fn followed_file_table(&self, axis: usize, index: usize) -> Option<&VoiLut> {
+        if self.window_source != WindowSource::FileFollow || axis != 0 {
             return None;
         }
-        crate::render::grayscale::file_voi_lut_for_plane(self.loaded.as_ref()?, axis, index)
+        self.voi_tables.get(index)?.as_deref()
     }
 
     fn write_window(&mut self, window: FileWindow) -> bool {
@@ -93,10 +93,11 @@ impl SnapApp {
         });
         let Some(window) = requested else {
             // A plane presented by its table has no window to restore.
-            let table = self.loaded.as_ref().and_then(|volume| {
-                crate::render::grayscale::file_voi_lut_for_plane(volume, self.axis, index)
-            });
-            if table.is_none() || self.window_source == WindowSource::FileFollow {
+            let table = (self.axis == 0)
+                .then(|| self.voi_tables.get(index))
+                .flatten();
+            if !table.is_some_and(Option::is_some) || self.window_source == WindowSource::FileFollow
+            {
                 return false;
             }
             self.window_source = WindowSource::FileFollow;

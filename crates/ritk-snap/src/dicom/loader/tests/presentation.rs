@@ -457,9 +457,11 @@ fn dicom_voi_lut_presents_a_plane_without_a_usable_window() {
     let mut app = crate::app::SnapApp::default();
     app.load_volume(volume, String::new());
     assert!(app.followed_file_table(0, 0).is_some());
+    assert!(app.presentation_snapshot().voi_table());
     let user = FileWindow::try_new(0.0, 40.0).expect("user window");
     assert!(app.assign_user_window(user));
     assert!(app.followed_file_table(0, 0).is_none());
+    assert!(!app.presentation_snapshot().voi_table());
     assert!(app.reset_file_window());
     assert!(app.followed_file_table(0, 0).is_some());
 
@@ -476,4 +478,22 @@ fn dicom_voi_lut_presents_a_plane_without_a_usable_window() {
         format!("{error:#}").contains("LUT Data holds 40 entries"),
         "{error:#}"
     );
+
+    // Unsigned samples with a negative rescale still give signed modality
+    // values, so 65506 still means -30 and modality -10 maps to entry 20.
+    let unsigned = DicomObjectNode::with_value(DicomTag::new(0x0028, 0x0103), "US", 0_u16);
+    let (name, bytes) = fixtures::grayscale::write_grayscale_presentation_with_extra(
+        dir.path(),
+        "MONOCHROME2",
+        None,
+        [
+            DicomObjectNode::text(DicomTag::new(0x0028, 0x1051), "DS", "0.5"),
+            unsigned,
+            table(&words),
+        ],
+    )
+    .expect("write unsigned VOI LUT image");
+    let volume = load_volume_from_bytes(&name, &bytes).expect("open unsigned table image");
+    let lut = file_voi_lut_for_plane(&volume, 0, 0).expect("unsigned table");
+    assert_eq!(lut.first_mapped(), -30);
 }

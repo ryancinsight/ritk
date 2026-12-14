@@ -52,6 +52,8 @@ pub(crate) struct SnapApp {
     pub(crate) viewer_state: ViewerState,
     /// Browse index to physical axis-0 plane. Empty means the stored order.
     pub(super) image_browse: Vec<usize>,
+    /// Authored VOI LUT of each acquired axis-0 plane with no usable window.
+    pub(crate) voi_tables: Vec<Option<std::sync::Arc<ritk_io::VoiLut>>>,
     /// Whether axis-0 slice changes keep reading the displayed file window.
     pub(crate) window_source: super::window_level::WindowSource,
     /// Monotonic revision for transitions that invalidate retained render resources.

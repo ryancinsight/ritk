@@ -399,7 +399,7 @@ fn render_thumbnail(volume: crate::LoadedVolume) -> Result<PresentationFrame> {
         .ok_or_else(|| anyhow!("series preview requires a loaded volume"))?;
     let table = app.followed_file_table(0, 0);
     let window = SliceVoi::Window(super::frame::window_level_for_app(&app));
-    let voi = table.as_ref().map_or(window, SliceVoi::Table);
+    let voi = table.map_or(window, SliceVoi::Table);
     let mut frame = PresentationFrame::empty();
     let mut scratch = crate::render::FrameRenderScratch::default();
     frame.render_voi_slice_into(volume, (0, 0), voi, app.colormap, false, &mut scratch)?;
