@@ -432,9 +432,12 @@ mod tests {
         assert!(
             matches!(obstacles.as_slice(), [PlacementObstacle::Line(line)] if line.intersects(glyph))
         );
-        assert!(!RasterLine::clipped((0, 50), (200, 150), panel)
-            .expect("line crosses panel")
-            .intersects(glyph));
+        // metis keeps the unclipped Bresenham phase under any clip rect, so a
+        // narrower panel clip is a sub-path of the frame clip, not a re-phased line.
+        let panel_line =
+            RasterLine::clipped((0, 50), (200, 150), panel).expect("line crosses panel");
+        assert_eq!(panel_line.source_endpoints(), ((0, 50), (200, 150)));
+        assert!(panel_line.intersects(glyph));
     }
 
     #[test]
