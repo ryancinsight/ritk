@@ -81,3 +81,4 @@
 | [0070](0070-checked-voxel-spacing.md) | Keep voxel spacing finite and positive after construction | Accepted |
 | [0072](0072-dicom-frame-migration.md) | Migrate the DICOM frame and transfer syntax contracts | Accepted |
 | [0073](0073-dicom-input-framing.md) | Retain the source framing of imported DICOM images | Accepted |
+| [0074](0074-physical-length-units.md) | Public lengths are physical millimetres, voxel counts are typed opt-ins | Accepted |
