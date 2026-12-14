@@ -68,6 +68,7 @@ impl LabelDilation {
             *image.direction(),
             backend,
         )
+        .map(|out| out.with_coordinate_map_of(image))
     }
 }
 
@@ -205,6 +206,7 @@ impl LabelErosion {
             *image.direction(),
             backend,
         )
+        .map(|out| out.with_coordinate_map_of(image))
     }
 }
 

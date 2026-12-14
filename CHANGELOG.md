@@ -14,6 +14,18 @@ Move every `coeus-*` dependency from 0.14.0 to 0.15.0. No source changes were ne
 
 - [minor] Dependency bump only: `ritk-analyze` 0.7.0, `ritk-core` 0.14.0, `ritk-filter` 0.8.0, `ritk-image` 0.8.0, `ritk-image-io` 0.4.0, `ritk-interpolation` 0.9.0, `ritk-jpeg` 0.7.0, `ritk-metaimage` 0.6.0, `ritk-mgh` 0.9.0, `ritk-mif` 0.6.0, `ritk-minc` 0.7.0, `ritk-model` 0.6.0, `ritk-nifti` 0.7.0, `ritk-nrrd` 0.6.0, `ritk-png` 0.6.0, `ritk-registration` 0.59.0, `ritk-segmentation` 0.8.0, `ritk-statistics` 0.9.0, `ritk-tensor-ops` 0.6.0, `ritk-tiff` 0.6.0, `ritk-transform` 0.6.0, `ritk-vtk` 0.7.0.
 
+## Same-grid outputs keep a beam-space coordinate map (unreleased)
+
+A filter or segmentation on a curvilinear, phased-array or slice-series image returned its output with a Cartesian map, so every voxel's physical point moved by tens of millimetres ([#1179](https://github.com/ryancinsight/ritk/issues/1179)). The fix lives in `ritk-image`, and every same-grid output now goes through it.
+
+### Added
+
+- [minor] `ritk-image` 0.8.0: `Image::new_like` and `Image::from_flat_like_on` build an output on a source's grid, coordinate map included. `Image::with_coordinate_map_of` copies a source's map onto an output of the same shape and leaves a reshaped output Cartesian.
+
+### Fixed
+
+- [patch] `ritk-filter` 0.8.0, `ritk-segmentation` 0.8.0 and `ritk-registration` 0.59.0: thresholds, morphology, region growing, level sets, watershed, clustering, labelling, intensity and contour filters, N4, displacement fields, label transfer and preprocessing keep the source's map. Outputs on a new grid (padding, pyramids, permuted axes, resampling) stay Cartesian. `ritk-tensor-ops` 0.6.0 documents that `rebuild_with_origin` and `rebuild_with_metadata` build a new Cartesian grid.
+
 ## [minor] AsterSlice 0.5.0 (unreleased)
 
 Add a macOS Métis surface, local study plans and reproducible review. Render standalone images in the series bar at their physical aspect ratio (#1544). Scale the cyan slice handle with display density and separate it from the grayscale ramp, orientation letters and histogram (#1546). Report both contour volumes in cm³. Validate rectified CT geometry, correct superior orientation for NIfTI and previews, and check physical margins against the distance field. Both directions of the RIRE fixture pass all eight fiducial corners within one CT slice. Show an image's VOI LUT Sequence table when it has no usable window, as PS3.3 C.11.2 specifies, instead of refusing to open it. A window you choose replaces the table, and resetting the window returns to it. An unreadable table is refused at load. The overlay and browser state say "VOI LUT" while the table is shown, each plane's table is decoded once at load, and a negative rescale intercept makes the table's first value signed (#1282).

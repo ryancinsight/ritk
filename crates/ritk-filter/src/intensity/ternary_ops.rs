@@ -143,6 +143,7 @@ impl<Op: TernaryOp> TernaryOpFilter<Op> {
             *a.direction(),
             backend,
         )
+        .map(|out| out.with_coordinate_map_of(a))
     }
 }
 

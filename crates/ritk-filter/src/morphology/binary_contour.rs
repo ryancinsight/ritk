@@ -163,6 +163,7 @@ impl BinaryContourImageFilter {
             *image.direction(),
             backend,
         )
+        .map(|out| out.with_coordinate_map_of(image))
     }
 
     fn contour_values(&self, values: &[f32], [nz, ny, nx]: [usize; 3]) -> Vec<f32> {

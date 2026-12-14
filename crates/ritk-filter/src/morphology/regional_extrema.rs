@@ -189,6 +189,7 @@ where
         *image.direction(),
         backend,
     )
+    .map(|out| out.with_coordinate_map_of(image))
 }
 
 // ── Binary regional maxima / minima ───────────────────────────────────────────

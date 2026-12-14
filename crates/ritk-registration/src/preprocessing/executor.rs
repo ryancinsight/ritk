@@ -75,7 +75,7 @@ fn rebuild_image<B: Backend>(src: &Image<f32, B, 3>, vals: Vec<f32>) -> Result<I
     validate_value_count(vals.len(), shape, "preprocessing rebuild")?;
     let backend = B::default();
     let tensor = Tensor::<f32, B>::from_slice_on(shape, &vals, &backend)?;
-    Image::new(tensor, *src.origin(), *src.spacing(), *src.direction())
+    Image::new_like(tensor, src)
 }
 
 #[cfg(test)]

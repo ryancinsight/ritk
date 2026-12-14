@@ -395,14 +395,7 @@ impl<Op: BinaryOp> BinaryOpFilter<Op> {
             .zip(&right)
             .map(|(&left, &right)| Op::apply(left, right))
             .collect();
-        NativeImage::from_flat_on(
-            output,
-            a.shape(),
-            *a.origin(),
-            *a.spacing(),
-            *a.direction(),
-            backend,
-        )
+        NativeImage::from_flat_like_on(output, a, backend)
     }
 }
 

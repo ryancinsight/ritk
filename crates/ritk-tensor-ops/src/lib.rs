@@ -145,13 +145,13 @@ where
     T: coeus_core::Scalar,
     B: coeus_core::ComputeBackend,
 {
-    if src.coordinate_map().is_cartesian() || out.shape() != src.shape() {
-        return out;
-    }
-    out.with_coordinate_map(src.coordinate_map().clone())
-        .expect("the source map was already validated for rank D")
+    out.with_coordinate_map_of(src)
 }
 
+/// Rebuild on `src`'s spacing and direction with a new origin.
+///
+/// The output is a new grid, so it is always Cartesian: a beam map ignores
+/// the origin, so carrying it would drop the shift (#1179).
 #[inline]
 pub fn rebuild_with_origin<B: Backend, const D: usize>(
     vals: Vec<f32>,
@@ -171,6 +171,8 @@ pub fn rebuild_with_origin<B: Backend, const D: usize>(
     .expect("rebuild preserves the source rank and validated output shape")
 }
 
+/// Rebuild on explicit metadata. The output is a new, Cartesian grid; `src`
+/// is kept for call-site symmetry and its coordinate map is not carried.
 #[inline]
 pub fn rebuild_with_metadata<B: Backend, const D: usize>(
     vals: Vec<f32>,
