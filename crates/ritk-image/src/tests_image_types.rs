@@ -125,3 +125,24 @@ fn coordinate_map_of_a_reshaped_output_stays_cartesian() {
         .with_coordinate_map_of(&src);
     assert!(out.coordinate_map().is_cartesian());
 }
+
+#[test]
+fn new_like_keeps_the_map_and_rejects_another_shape() {
+    let src = crate::test_support::curvilinear_image();
+    let same = Tensor::<f32, SequentialBackend>::from_slice_on(
+        [33, 64],
+        &vec![0.0; 33 * 64],
+        &SequentialBackend,
+    )
+    .unwrap();
+    let out = TensorImage::<2>::new_like(same, &src).unwrap();
+    assert_eq!(out.coordinate_map(), src.coordinate_map());
+
+    let other = Tensor::<f32, SequentialBackend>::from_slice_on(
+        [64, 33],
+        &vec![0.0; 33 * 64],
+        &SequentialBackend,
+    )
+    .unwrap();
+    assert!(TensorImage::<2>::new_like(other, &src).is_err());
+}

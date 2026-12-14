@@ -16,7 +16,7 @@ Move every `coeus-*` dependency from 0.14.0 to 0.15.0. No source changes were ne
 
 ## Same-grid outputs keep a beam-space coordinate map (unreleased)
 
-A filter or segmentation on a curvilinear, phased-array or slice-series image returned its output with a Cartesian map, so every voxel's physical point moved by tens of millimetres ([#1179](https://github.com/ryancinsight/ritk/issues/1179)). The fix lives in `ritk-image`, and every same-grid scalar image output now goes through it. `ColorVolume` has no coordinate map yet, so colormap, overlay and gradient outputs are tracked in [#1575](https://github.com/ryancinsight/ritk/issues/1575).
+A filter or segmentation on a curvilinear, phased-array or slice-series image returned its output with a Cartesian map, so every voxel's physical point moved by tens of millimetres ([#1179](https://github.com/ryancinsight/ritk/issues/1179)). The fix lives in `ritk-image`, and every same-grid scalar output in `ritk-filter`, `ritk-segmentation` and `ritk-registration` now goes through it. The Python bindings and CLI conversions are tracked in [#1576](https://github.com/ryancinsight/ritk/issues/1576). `ColorVolume` has no coordinate map yet, so colormap, overlay and gradient outputs are tracked in [#1575](https://github.com/ryancinsight/ritk/issues/1575).
 
 ### Added
 
