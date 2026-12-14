@@ -26,6 +26,7 @@ impl SnapApp {
             && volume.origin == current.origin
             && volume.direction == current.direction
         {
+            self.voi_tables = crate::render::grayscale::acquired_voi_luts(&volume);
             self.loaded = Some(volume);
             self.pointer_suv = None;
             self.pointer_intensity = 0.0;

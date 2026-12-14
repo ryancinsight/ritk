@@ -8,6 +8,7 @@
 mod opening;
 pub(crate) use opening::opening_window;
 
+use std::sync::Arc;
 use thiserror::Error;
 
 use crate::{AcquiredPlanes, LoadedVolume};
@@ -172,6 +173,20 @@ pub(crate) fn file_voi_lut_for_plane(
     plane_voi_lut(metadata, slice)?.ok()
 }
 
+/// Decode each acquired axis-0 plane's table once. Neighbouring planes with
+/// equal tables share one allocation.
+pub(crate) fn acquired_voi_luts(volume: &LoadedVolume) -> Vec<Option<Arc<VoiLut>>> {
+    let mut tables: Vec<Option<Arc<VoiLut>>> = Vec::with_capacity(volume.shape[0]);
+    for index in 0..volume.shape[0] {
+        let table = file_voi_lut_for_plane(volume, 0, index).map(|table| match tables.last() {
+            Some(Some(previous)) if **previous == table => Arc::clone(previous),
+            _ => Arc::new(table),
+        });
+        tables.push(table);
+    }
+    tables
+}
+
 /// At load, check that each acquired plane without a usable window has a readable table.
 pub(crate) fn validate_voi_luts(volume: &LoadedVolume) -> Result<(), VoiLutError> {
     for index in 0..volume.shape[0] {
@@ -189,7 +204,10 @@ fn plane_voi_lut(
     metadata: &DicomReadMetadata,
     slice: &DicomSliceMetadata,
 ) -> Option<Result<VoiLut, VoiLutError>> {
-    let signed = slice.pixel_representation == PixelSignedness::Signed;
+    // Modality values are signed when stored samples are or rescale can go negative.
+    let signed = slice.pixel_representation == PixelSignedness::Signed
+        || slice.rescale_intercept < 0.0
+        || slice.rescale_slope < 0.0;
     let read = |object: &DicomObjectModel| {
         let node = object.get(VOI_LUT_SEQUENCE_TAG)?;
         Some(match &node.value {

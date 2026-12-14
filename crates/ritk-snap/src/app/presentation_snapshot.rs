@@ -74,5 +74,9 @@ impl SnapApp {
             self.annotations.len(),
             last_annotation,
         )
+        .with_voi_table(
+            self.followed_file_table(self.axis, self.displayed_plane(self.axis))
+                .is_some(),
+        )
     }
 }
