@@ -57,7 +57,7 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 
 ### Added
 
-- [minor] `VoiLut` decodes a VOI LUT from LUT Descriptor (0028,3002) and LUT Data (0028,3006), per PS3.3 C.11.2.1.1. An entry count of 0 means 65536. A first mapped value encoded as US is read as signed for signed pixels. Eight-bit entries may be packed or one per word. Input outside the table clamps to the first or last entry (#1282).
+- [minor] `VoiLut` decodes a VOI LUT from LUT Descriptor (0028,3002) and LUT Data (0028,3006), per PS3.3 C.11.2.1.1. An entry count of 0 means 65536, and a count decoded as SS is read as unsigned. A first mapped value encoded as US is read as signed for signed pixels. Eight-bit entries may be packed or one per word. Entries wider than the declared bits widen the output scale instead of being cut off. Input outside the table clamps to the first or last entry (#1282).
 
 ### Fixed
 

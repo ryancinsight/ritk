@@ -80,3 +80,31 @@ fn test_invalid_descriptors_and_short_data_are_rejected() {
         })
     );
 }
+
+#[test]
+fn test_ss_decoded_entry_count_is_unsigned() {
+    let data = vec![0_u16; 40_000];
+    let lut = VoiLut::new(&[-25_536, -1024, 16], true, VoiLutData::Words(&data))
+        .expect("SS-decoded descriptor");
+    assert_eq!(lut.entries().len(), 40_000);
+    assert_eq!(lut.first_mapped(), -1024);
+}
+
+#[test]
+fn test_entries_wider_than_declared_bits_widen_the_scale() {
+    let lut = VoiLut::new(&[2, 0, 12], false, VoiLutData::Words(&[0, 65_535]))
+        .expect("16-bit entries under a 12-bit descriptor");
+    assert_eq!(lut.bits(), 16);
+    assert_eq!(lut.normalized(1.0), 1.0);
+}
+
+#[test]
+fn test_short_eight_bit_words_are_not_read_as_packed_bytes() {
+    assert_eq!(
+        VoiLut::new(&[4, 0, 8], false, VoiLutData::Bytes(&[1, 0, 2, 0, 3, 0])),
+        Err(VoiLutError::ShortData {
+            expected: 4,
+            found: 3
+        })
+    );
+}

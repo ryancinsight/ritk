@@ -90,8 +90,11 @@ impl VoiLut {
         if !(8..=16).contains(&bits) {
             return Err(VoiLutError::BitsPerEntry(bits));
         }
+        // PS3.3 C.11.2.1.1: the entry count is unsigned even when the
+        // descriptor was decoded as SS.
         let count = match count {
             0 => 65_536,
+            -32_768..=-1 => (count + 65_536) as usize,
             1..=65_535 => count as usize,
             _ => return Err(VoiLutError::EntryCount(count)),
         };
@@ -100,17 +103,16 @@ impl VoiLut {
             -32_768..=65_535 => first,
             _ => return Err(VoiLutError::FirstMapped(first)),
         } as i32;
-        let bits = bits as u8;
-        let mask = u16::MAX >> (16 - bits);
         let entries: Vec<u16> = match data {
-            VoiLutData::Words(words) => words.iter().take(count).map(|v| v & mask).collect(),
-            VoiLutData::Bytes(bytes) if bits == 8 && bytes.len() < 2 * count => {
+            VoiLutData::Words(words) => words.iter().take(count).copied().collect(),
+            // Packed bytes fill `count` bytes, plus one byte of even padding.
+            VoiLutData::Bytes(bytes) if bits == 8 && bytes.len() <= count + 1 => {
                 bytes.iter().take(count).map(|&v| u16::from(v)).collect()
             }
             VoiLutData::Bytes(bytes) => bytes
                 .chunks_exact(2)
                 .take(count)
-                .map(|w| u16::from_le_bytes([w[0], w[1]]) & mask)
+                .map(|w| u16::from_le_bytes([w[0], w[1]]))
                 .collect(),
         };
         if entries.len() < count {
@@ -119,9 +121,12 @@ impl VoiLut {
                 found: entries.len(),
             });
         }
+        // Some tables declare fewer bits than their entries use; scale by
+        // the wider depth so those entries are not cut off.
+        let used = 16 - entries.iter().max().map_or(16, |v| v.leading_zeros());
         Ok(Self {
             first_mapped,
-            bits,
+            bits: (bits as u32).max(used) as u8,
             entries,
         })
     }
@@ -131,7 +136,7 @@ impl VoiLut {
         self.first_mapped
     }
 
-    /// Bits per entry from the descriptor.
+    /// Bits per entry: the declared depth, or wider when an entry needs it.
     pub fn bits(&self) -> u8 {
         self.bits
     }
