@@ -1,12 +1,11 @@
 """Exercise directory anonymization in the installed wheel on synthetic DICOM."""
 
 from concurrent.futures import ThreadPoolExecutor
-from inspect import signature
 from threading import Barrier
 
 import numpy as np
 import pytest
-from pydicom import dcmread, dcmwrite
+from pydicom import dcmread
 from pydicom.dataset import Dataset, FileDataset, FileMetaDataset
 from pydicom.uid import (
     BasicTextSRStorage,
@@ -17,6 +16,7 @@ from pydicom.uid import (
     UID,
 )
 
+from dicom_fixture_writer import write_part10_fixture
 from ritk.io import anonymize_dicom_dir
 
 UID_ROOT = "1.2.826.0.1.3680043.8.498.479"
@@ -27,18 +27,6 @@ SOP_UIDS = (f"{UID_ROOT}.4.1", f"{UID_ROOT}.4.2")
 PATIENT_NAME = "Synthetic^Filename"
 PATIENT_ID = "SYNTHETIC-479"
 PIXELS = b"\x03\x07\x12\x29"
-
-
-def _write_part10_fixture(path, ds):
-    # Python 3.9 resolves pydicom 2.4, whose Part 10 writer needs explicit
-    # encoding flags for constructed datasets. In both APIs require file meta.
-    if "enforce_file_format" in signature(dcmwrite).parameters:
-        dcmwrite(path, ds, enforce_file_format=True)
-    else:
-        syntax = ds.file_meta.TransferSyntaxUID
-        ds.is_implicit_VR = syntax.is_implicit_VR
-        ds.is_little_endian = syntax.is_little_endian
-        dcmwrite(path, ds, write_like_original=False)
 
 
 def _write_instance(path, number, sop_uid, referenced_uid=None):
@@ -315,7 +303,7 @@ def _write_rle_instance(path):
     _write_instance(path, 1, SOP_UIDS[0])
     ds = dcmread(path)
     ds.compress(RLELossless, encoding_plugin="pydicom", generate_instance_uid=False)
-    _write_part10_fixture(path, ds)
+    write_part10_fixture(path, ds)
     compressed = dcmread(path)
     assert compressed.file_meta.TransferSyntaxUID == RLELossless
     assert compressed["PixelData"].is_undefined_length
@@ -407,7 +395,7 @@ def test_explicit_pixel_cleaning_preserves_non_image_object_without_pixels(tmp_p
     ds.ContinuityOfContent = "SEPARATE"
     ds.CompletionFlag = "COMPLETE"
     ds.VerificationFlag = "UNVERIFIED"
-    _write_part10_fixture(report, ds)
+    write_part10_fixture(report, ds)
     output = tmp_path / "output"
 
     assert _export(source, output, cleaning="all") == _success_count(1)
@@ -447,7 +435,7 @@ def floating_pixel_source(request, tmp_path):
     expected = np.asarray([[1.25, -2.5], [0, 3.75]], dtype=dtype)
     ds.BitsAllocated = 8 * expected.dtype.itemsize
     setattr(ds, keyword, expected.tobytes())
-    _write_part10_fixture(path, ds)
+    write_part10_fixture(path, ds)
     original = dcmread(path)
     assert "PixelData" not in original
     np.testing.assert_array_equal(original.pixel_array, expected)
