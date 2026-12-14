@@ -9,7 +9,7 @@ ritk is at the start of its own 1.0 ladder: none of the 63 numbered release gate
 - **Proposed path:** six 0.x minors (finish 0.4, then 0.5 to 0.9), each run as .0 to .9 patch sprints, then 1.0.0-beta.1, 1.0.0-rc.1 and 1.0.0. That is 65 numbered releases, 56 of them patches, each one reviewed and merged PR. Patches add and deprecate; only each minor's .0 breaks. This keeps the repo's existing ladder rather than inventing a new one.
 - **Work in flight:** 68 open issues (25 labelled bug, 25 enhancement, 7 typing) and 6 open PRs. Only #1443 has green checks; #1323 and #1443 edit six of the same ritk-io DICOM files.
 - **Pace:** in the last two weeks 150 issues closed and 141 PRs merged, but 218 issues were opened, so the open count is still growing.
-- **Biggest blockers:** about 19 correctness bugs from Dec 6 that wait on design calls (first #1177), unit typing of the public API (aequitas is pinned at 0.5.0 while 0.9.0 is out), and a public API that re-exports 0.x provider crates (Coeus), which caps how stable ritk 1.0 can honestly be.
+- **Biggest blockers:** about 19 correctness bugs from Dec 6 that waited on design calls (the unit rule is now decided as millimetres, so #1177 goes first), unit typing of every public API (decided; aequitas is pinned at 0.5.0 while 0.9.0 is out), and a public API that re-exports 0.x provider crates (Coeus), which caps how stable ritk 1.0 can honestly be.
 - **Gaia:** grid, mesh and polyline work goes through Gaia. Meshes and streamlines are already on it; the gap is grid geometry, where gaia-cartesian 0.2's typed `Grid<T, D>` replaces work ritk-spatial would otherwise do itself (patches 0.5.0 to 0.5.2).
 - **Tyche and Consus:** statistics go through Tyche and HDF5, compression and ZIP through Consus. ritk already uses both; the gaps are hand-rolled means, quantiles and correlation (patch 0.8.2) and a hand-written HDF5 writer, gzip and zlib framed with flate2, and direct zip use (patches 0.6.1, 0.6.2 and 0.6.8).
 - **Coeus:** an image is a Coeus tensor plus Gaia geometry, which is how ritk already stores it. The gap is compute: about 370 calls copy voxels out of the tensor into CPU buffers and back. Patch 0.8.0 moves that compute onto coeus-ops once the upstream fixes land (Leto #553 for f32 sums; Coeus #756, #757 and #758 for 3-D resize, morphology, and distance maps with level sets), instead of keeping ritk workarounds.
@@ -155,11 +155,11 @@ The review focus column below names only what each patch adds to that loop. Evid
 
 | Patch | Lands | Review focus | Exit check | Order |
 | --- | --- | --- | --- | --- |
-| 0.5.0 | Breaking cohort: aequitas 0.9, coeus 0.15, gaia-cartesian 0.2 (it needs aequitas 0.8 or newer, so these two land together); units ADR; ritk-spatial generic over T with private fields (#1277), built on Gaia's `Grid<T, D>` and `OrthonormalGridFrame`; `CoordinateMap` typed by D | One PR per provider plus one for spatial; SemVer report reviewed for every dependent crate | Workspace builds on new providers; ADR merged; Atlas F01, F02, F10 adopted | Waits on decisions 2, 3, 4 |
+| 0.5.0 | Breaking cohort: aequitas 0.9, coeus 0.15, gaia-cartesian 0.2 (it needs aequitas 0.8 or newer, so these two land together); units ADR; ritk-spatial generic over T with private fields (#1277), built on Gaia's `Grid<T, D>` and `OrthonormalGridFrame`; `CoordinateMap` typed by D | One PR per provider plus one for spatial; SemVer report reviewed for every dependent crate | Workspace builds on new providers; ADR merged; Atlas F01, F02, F10 adopted | Waits on decision 4 |
 | 0.5.1 | #1179 (tensor-ops keeps `CoordinateMap`); #1276 (`ParcellationGrid` drops its own fields and inverse cache for `CartesianGridGeometry` over Gaia); index↔world in registration (MIND, classical native), filter (CPR) and displacement fields moved onto Gaia, old helpers deprecated; 2-D contours as Gaia polylines beside `ContourPoint` (no issue yet); the other grid structs the atlas redundancy lane counts fold onto Gaia's Grid, and private cross, normalize and 3×3 symmetric eigen code moves to Leto, old helpers deprecated | No index↔world or affine grid math left outside Gaia; no private grid struct, cross, normalize or 3×3 eigen copy left outside Gaia and Leto | Landmarks round-trip with origin, anisotropy, obliquity and reflection | After 0.5.0 |
-| 0.5.2 | #1173 (typed points and index orders); #1174 (aequitas spacing, origin, angles, transform DTOs; spacing and origin come typed from Gaia's `Grid`) | New typed APIs beside raw ones, raw ones deprecated | Series and frame geometry tests pass through typed paths | After 0.5.0; waits on 3 |
+| 0.5.2 | #1173 (typed points and index orders); #1174 (aequitas spacing, origin, angles, transform DTOs; spacing and origin come typed from Gaia's `Grid`) | New typed APIs beside raw ones, raw ones deprecated | Series and frame geometry tests pass through typed paths | After 0.5.0 |
 | 0.5.3 | PR #1167 rebased (typed HU); #1284 (AsterSlice measurement and calibration types) | Fix #1167's 11 failing checks first | Raw samples and units survive rescale and real-world mapping | Parallel with 0.5.2 |
-| 0.5.4 | #1326 (ritk-filter mm versus voxel sigmas, MarchingCubes axis order, SUV) | Every changed default documented with old and new value | Filter parameters follow the units ADR | After 0.5.2; waits on 2 |
+| 0.5.4 | #1326 (ritk-filter mm versus voxel sigmas, MarchingCubes axis order, SUV) | Every changed default documented with old and new value | Filter parameters follow the units ADR | After 0.5.2 |
 | 0.5.5 | #1347 (diffusion units); #1196 (dw_scheme frame, MRtrix syntax) | Gradient frame tests against MRtrix and FSL files | b-values and gradients survive exchange and reorientation | Parallel |
 | 0.5.6 | #1523 (block-matching bandwidth radius); #1525 (statistics spacing and perimeter) | Separate crates, one PR each, released together | Metres-versus-mm clamp gone; Hausdorff checks spacing against images | Parallel |
 | 0.5.7 | #1524 (parcellation and connectome units); #1221 (Python `Parcellation` direction) | Python stubs match getters | Python lookups match Rust in x, y and z order | After 0.5.1 |
@@ -191,7 +191,7 @@ The review focus column below names only what each patch adds to that loop. Evid
 | 0.7.2 | #1302 (configurable four-corner overlay, comparison panes) | Overlay text identical across panes | Linked panes keep overlay and 1:1 zoom limits | Parallel |
 | 0.7.3 | #1291 (interactive oblique MPR, linked axes) | Session save and restore of oblique planes | Oblique axes, gestures and out-of-volume behavior verified | After 0.7.1 |
 | 0.7.4 | #1301 (text annotations, arrows, copy and paste, ratios, ellipsoid volume, ultrasound calibration) | Units come from the 0.5 types | Length, angle, Cobb and ROI create, edit and replay | After 0.7.0 |
-| 0.7.5 | #1177 (Demons force and displacement in one unit) | Anisotropic-spacing test with known displacement | Demons step matches on 1 × 1 × 3 mm grids | After 0.7.0; waits on 2 |
+| 0.7.5 | #1177 (Demons force and displacement in one unit) | Anisotropic-spacing test with known displacement | Demons step matches on 1 × 1 × 3 mm grids | After 0.7.0 |
 | 0.7.6 | #1224 (CLI deformable spacing and `--sigma-fixed`); #1237 (Python registration geometry) | CLI and Python outputs compared with Rust | Known-motion and RIRE/MRI-DIR cases pass in all three front doors | After 0.7.5 |
 | 0.7.7 | Installed Windows CT/MR comparison (evidence) | None beyond the loop | Registered overlay and preview grid verified on the phantom pair | After 0.7.6 |
 | 0.7.8 | #1303 (study opening off the UI thread); #1473 (parallel loops that actually run in parallel) | Thresholds pinned before measuring | Load, cancel and reopen within the host budgets | Parallel |
@@ -202,7 +202,7 @@ The review focus column below names only what each patch adds to that loop. Evid
 | Patch | Lands | Review focus | Exit check | Order |
 | --- | --- | --- | --- | --- |
 | 0.8.0 | Remove APIs deprecated in 0.7; collapse `apply` and `apply_native` onto one Coeus path, with elementwise, convolution, pooling, reduction, resize, morphology, distance and level-set filters calling coeus-ops; the 25 trilinear samplers collapse onto the one sampler the atlas redundancy lane settles on; deprecate ritk-tensor-ops' widened reductions; one binary morphology owner (#1471) on Coeus ops | Judge subagent checks every collapsed pair for behavior changes | No twin entry points; fill-holes keeps 255-valued masks | First; waits on 4, Leto #553 and Coeus #756 to #758 |
-| 0.8.1 | #1215 (Perona–Malik and CurvatureFlow time step); #1246 (MinMaxCurvatureFlow); #1191 (level-set gradients and spacing) | Stability tests at 0.5 mm spacing | Fronts merge; no noise growth at sub-mm spacing | After 0.8.0; waits on 2, 7 |
+| 0.8.1 | #1215 (Perona–Malik and CurvatureFlow time step); #1246 (MinMaxCurvatureFlow); #1191 (level-set gradients and spacing) | Stability tests at 0.5 mm spacing | Fronts merge; no noise growth at sub-mm spacing | After 0.8.0; waits on 7 |
 | 0.8.2 | #1468 (histogram binning through ritk-statistics, its moments and quantiles from Tyche); connectome, tensor-ops reduction, temporal registration and the book examples call Tyche for mean, quantile and correlation, old helpers deprecated (no issue yet); #1180 (LiThreshold); #1245 (Sato) | Histogram callers listed in the PR | One binning function; no mean, quantile or correlation code outside Tyche; Sato and Li match references | After 0.8.0; waits on 7 |
 | 0.8.3 | #1178 (joint label fusion) | Compare against Wang 2013 on a published dataset | Weights no longer collapse to one atlas | Parallel; waits on 7 |
 | 0.8.4 | #1292 (volume rendering camera, presets, clipping); #1289 (cine and 3-D movie export) | Phantom readback for each projection | MIP, minIP, mean and VR match named phantoms | Parallel |
@@ -243,21 +243,21 @@ After 1.0.0, 1.0.z patches carry fixes only, 1.y.0 minors add features, and anyt
 - **Can start now, no decision needed:** 0.4.0, 0.4.1 (then 0.4.2 and 0.4.6), 0.4.3, 0.4.4, 0.4.5, and the running lint and docs lane.
 - **Serialized by shared files:** the ritk-io DICOM reader lane (0.4.1 → 0.4.2), the Consus lane (0.6.1 → 0.6.2), de-identification (0.6.5 → 0.6.6 → 0.6.7), registration units (0.7.5 → 0.7.6), and tractography after diffusion models (0.8.6 → 0.8.7).
 - **Decision 2 (unit rule) is settled:** physical mm everywhere, so 0.5.4, 0.7.5 and 0.8.1 no longer wait on it.
-- **Waits on decision 3 (typing depth):** 0.5.0, 0.5.2.
+- **Decision 3 (typing depth) is settled:** all public APIs, so 0.5.0 and 0.5.2 no longer wait on it.
 - **Waits on decision 4 (genericity):** 0.5.0, 0.7.0, 0.8.0.
 - **Waits on decisions 5 and 6:** 0.9.0, 0.8.6, 0.8.7. **Decision 1:** 0.9.1. **Decision 7:** 0.8.1, 0.8.2, 0.8.3, 0.8.6. **SUNRISE-II scope:** 0.6.6.
 
-Decisions 2, 3 and 4 gate the 0.5.0 opening, so they are the ones to settle before 0.4 finishes.
+Decision 4 is the last one gating the 0.5.0 opening, so it is the one to settle before 0.4 finishes.
 
 ## Decisions waiting on the owner
 
-Seven decisions gate the roadmap; the first two block 0.5 and should come first.
+Seven decisions gated the roadmap. Decisions 2 and 3 are settled; decision 4 still blocks 0.5 and should come next.
 
 | # | Decision | Options | Blocks |
 | --- | --- | --- | --- |
 | 1 | What "ritk 1.0.0" means | (a) AsterSlice, CLI, Python and published crates at 1.0 together, per ADR 0059; (b) align every published crate to one workspace version at 1.0 (registration jumps from 0.58); (c) keep independent crate versions after 1.0. | 0.9 version policy |
-| 2 | One unit rule for sigmas, radii, steps and spacing | **Decided 2026-12-14: physical mm everywhere, with typed voxel opt-ins.** Settles #1177 first, then #1207, #1215, #1224, #1237, #1326. | 0.5, 0.7, 0.8 |
-| 3 | How far aequitas typing goes before freeze | All public APIs (#1173, #1174, #1284, #1326, #1347, #1523 to #1525), or boundary DTOs only. Needs the aequitas 0.5 to 0.9 upgrade either way. | 0.5 |
+| 2 | One unit rule for sigmas, radii, steps and spacing | **Decided 2026-12-14: physical mm everywhere, with typed voxel opt-ins.** Settles #1177 first, then #1207, #1215, #1224, #1237, #1326. The units ADR in 0.5.0 records it. | None (decided) |
+| 3 | How far aequitas typing goes before freeze | **Decided 2026-12-14: all public APIs** (#1173, #1174, #1284, #1326, #1347, #1523 to #1525), not boundary DTOs only. Needs the aequitas 0.5 to 0.9 upgrade in 0.5.0. | None (decided) |
 | 4 | Scalar and dimension genericity | Make ritk-spatial and transform/interpolator traits generic over T (#1277) and drop `apply_native` twins before freeze, or freeze f32/f64 and defer genericity to 2.0. Gaia's `Grid<T, D>` is already generic over T, so the spatial half costs less than it looks. | 0.5, 0.8 |
 | 5 | 0.x providers in ritk's public API | Wait for Coeus and Aequitas to reach 1.0, or stop re-exporting `coeus_*` from ritk-image and wrap the types. `Image` holds a Coeus tensor, so this decides whether Coeus is part of ritk's 1.0 API or sits behind a ritk wrapper. | 0.9 |
 | 6 | Scope of the 10 unpublished crates | Bring diffusion, tractography, connectome and trk/tck/trx/gifti into the freeze, or mark them internal. Also: conform ritk-trx to the TRX spec (#1212) or drop it. | 0.8, 0.9 |
