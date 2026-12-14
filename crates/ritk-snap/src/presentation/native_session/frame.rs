@@ -21,6 +21,8 @@ pub(super) struct RenderedView {
     pub(super) physical_plane: usize,
     pub(super) slice_count: usize,
     pub(super) window_level: WindowLevel,
+    /// The plane shows its authored VOI LUT, so the window is not applied.
+    pub(super) voi_table: bool,
     pub(super) frame: PresentationFrame,
     pub(super) source_size: [usize; 2],
     pub(super) transform: ViewTransform,
@@ -89,6 +91,7 @@ fn empty_view(frame: PresentationFrame, axis: usize, plane_name: &'static str) -
             f64::from(DEFAULT_WINDOW_CENTER),
             f64::from(DEFAULT_WINDOW_WIDTH),
         ),
+        voi_table: false,
         frame,
         source_size: [1, 1],
         transform: ViewTransform::default(),
@@ -178,6 +181,7 @@ pub(super) fn render_view_into(
     view.physical_plane = sampled;
     view.slice_count = app.axis_slice_info(axis).1;
     view.window_level = window_level;
+    view.voi_table = table.is_some();
     view.source_size = source_size;
     view.transform = transform;
     Ok(())

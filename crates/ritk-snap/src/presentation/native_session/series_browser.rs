@@ -1,5 +1,6 @@
 //! Persistent study-series catalog for the native RITK viewer.
 
+use crate::render::grayscale::SliceVoi;
 use anyhow::{anyhow, Result};
 use arrayvec::ArrayVec;
 use ritk_io::DicomSeriesInfo;
@@ -396,13 +397,12 @@ fn render_thumbnail(volume: crate::LoadedVolume) -> Result<PresentationFrame> {
         .loaded
         .as_ref()
         .ok_or_else(|| anyhow!("series preview requires a loaded volume"))?;
-    let mut frame = PresentationFrame::from_slice(
-        volume,
-        0,
-        0,
-        super::frame::window_level_for_app(&app),
-        app.colormap,
-    )?;
+    let table = app.followed_file_table(0, 0);
+    let window = SliceVoi::Window(super::frame::window_level_for_app(&app));
+    let voi = table.as_ref().map_or(window, SliceVoi::Table);
+    let mut frame = PresentationFrame::empty();
+    let mut scratch = crate::render::FrameRenderScratch::default();
+    frame.render_voi_slice_into(volume, (0, 0), voi, app.colormap, false, &mut scratch)?;
     let longest = frame.width().max(frame.height());
     if longest <= THUMBNAIL_EDGE {
         return Ok(frame);

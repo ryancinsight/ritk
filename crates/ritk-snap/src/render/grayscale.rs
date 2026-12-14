@@ -149,8 +149,7 @@ const VOI_LUT_SEQUENCE_TAG: DicomTag = DicomTag::new(0x0028, 0x3010);
 const LUT_DESCRIPTOR_TAG: DicomTag = DicomTag::new(0x0028, 0x3002);
 const LUT_DATA_TAG: DicomTag = DicomTag::new(0x0028, 0x3006);
 
-/// The VOI transform for one rendered slice: a window, or the authored table
-/// of an acquired plane that has no usable window (PS3.3 C.11.2).
+/// A slice's VOI transform: a window, or an acquired plane's table (PS3.3 C.11.2).
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum SliceVoi<'a> {
     /// Window centre and width with the presentation's VOI LUT Function.
@@ -159,9 +158,8 @@ pub(crate) enum SliceVoi<'a> {
     Table(&'a VoiLut),
 }
 
-/// Read the table that presents an acquired plane with no usable file
-/// window. A plane with a usable window, a reformat, or an unreadable table
-/// has none; [`validate_voi_luts`] rejects unreadable tables at load.
+/// Read the table that presents an acquired plane with no usable file window.
+/// A plane with a usable window, a reformat, or an unreadable table has none.
 pub(crate) fn file_voi_lut_for_plane(
     volume: &LoadedVolume,
     axis: usize,
@@ -174,8 +172,7 @@ pub(crate) fn file_voi_lut_for_plane(
     plane_voi_lut(metadata, slice)?.ok()
 }
 
-/// Check once, at load, that every acquired plane without a usable window
-/// has a readable table.
+/// At load, check that each acquired plane without a usable window has a readable table.
 pub(crate) fn validate_voi_luts(volume: &LoadedVolume) -> Result<(), VoiLutError> {
     for index in 0..volume.shape[0] {
         if file_window_for_plane(volume, 0, index).is_some() {
@@ -207,7 +204,6 @@ fn plane_voi_lut(
 }
 
 /// Whether the first VOI LUT Sequence item carries a descriptor and data.
-/// The full decode happens once at load in [`validate_voi_luts`].
 fn has_voi_table(object: &DicomObjectModel) -> bool {
     object.get(VOI_LUT_SEQUENCE_TAG).is_some_and(|node| {
         matches!(&node.value, DicomValue::Sequence(items) if items.first().is_some_and(|item| {
