@@ -60,12 +60,9 @@ impl LabelDilation {
         B: ComputeBackend,
     {
         let values = image.data_cow_on(backend)?.into_owned();
-        ritk_image::Image::from_flat_on(
+        ritk_image::Image::from_flat_like_on(
             dilate_labels(&values, image.shape(), self.radius),
-            image.shape(),
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
+            image,
             backend,
         )
     }
@@ -197,12 +194,9 @@ impl LabelErosion {
         B: ComputeBackend,
     {
         let values = image.data_cow_on(backend)?.into_owned();
-        ritk_image::Image::from_flat_on(
+        ritk_image::Image::from_flat_like_on(
             erode_labels(&values, image.shape(), self.radius),
-            image.shape(),
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
+            image,
             backend,
         )
     }

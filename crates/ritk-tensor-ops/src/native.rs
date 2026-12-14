@@ -123,7 +123,7 @@ where
 
 /// Construct a Coeus image from a flat buffer, preserving source metadata,
 /// including a non-Cartesian coordinate map when the shape is unchanged
-/// (see [`crate::carry_coordinate_map`]).
+/// (see [`ritk_image::Image::with_coordinate_map_of`]).
 ///
 /// # Errors
 /// Returns an error when the checked product of `dims` overflows, does not
@@ -140,7 +140,7 @@ where
 {
     let tensor = rebuild(vals, dims, backend)?;
     let out = Image::new(tensor, *src.origin(), *src.spacing(), *src.direction())?;
-    Ok(crate::carry_coordinate_map(out, src))
+    Ok(out.with_coordinate_map_of(src))
 }
 
 fn checked_dims<const D: usize>(shape: &[usize]) -> anyhow::Result<[usize; D]> {

@@ -20,14 +20,7 @@ where
     let dims = image.shape();
     let vals = image.data_slice()?;
     let result = f(vals, dims);
-    Image::from_flat_on(
-        result,
-        dims,
-        *image.origin(),
-        *image.spacing(),
-        *image.direction(),
-        backend,
-    )
+    Image::from_flat_like_on(result, image, backend)
 }
 
 /// Apply a pure two-input flat-buffer transform to a pair of shape-matched
@@ -53,12 +46,5 @@ where
     let a = primary.data_slice()?;
     let b = secondary.data_slice()?;
     let result = f(a, b, dims);
-    Image::from_flat_on(
-        result,
-        dims,
-        *primary.origin(),
-        *primary.spacing(),
-        *primary.direction(),
-        backend,
-    )
+    Image::from_flat_like_on(result, primary, backend)
 }

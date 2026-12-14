@@ -178,15 +178,12 @@ where
     let values = image.data_slice()?;
     validate_samples(values)?;
     let mask = regional_extrema_mask(values, image.shape(), conn, kind);
-    ritk_image::Image::from_flat_on(
+    ritk_image::Image::from_flat_like_on(
         mask.iter()
             .zip(values)
             .map(|(&is_extremum, &sample)| value(is_extremum, sample))
             .collect(),
-        image.shape(),
-        *image.origin(),
-        *image.spacing(),
-        *image.direction(),
+        image,
         backend,
     )
 }

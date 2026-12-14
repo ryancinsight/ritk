@@ -121,13 +121,8 @@ pub trait AutoThreshold: sealed::Sealed {
         let tensor = Tensor::<f32, B>::from_slice_on(shape, &output, &device)
             .expect("invariant: segmentation output length matches shape");
 
-        Image::new(
-            tensor,
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
-        )
-        .expect("invariant: segmentation output tensor preserves the image rank")
+        Image::new_like(tensor, image)
+            .expect("invariant: segmentation output tensor preserves the image rank")
     }
 
     /// Compute the threshold directly from a Coeus-native image.
@@ -182,14 +177,7 @@ pub trait AutoThreshold: sealed::Sealed {
         B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
         let (threshold, output) = threshold_mask_from_slice(self, image.data_slice()?);
-        let mask = ritk_image::Image::from_flat_on(
-            output,
-            image.shape(),
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
-            backend,
-        )?;
+        let mask = ritk_image::Image::from_flat_like_on(output, image, backend)?;
         Ok((mask, threshold))
     }
 }

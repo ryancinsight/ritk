@@ -160,12 +160,7 @@ impl MarkerControlledWatershed {
 
         let tensor = Tensor::<f32, B>::from_slice_on(dims_g, &labels, &device)?;
 
-        Image::new(
-            tensor,
-            *gradient.origin(),
-            *gradient.spacing(),
-            *gradient.direction(),
-        )
+        Image::new_like(tensor, gradient)
     }
 
     /// Apply marker-controlled flooding to Coeus-native images.

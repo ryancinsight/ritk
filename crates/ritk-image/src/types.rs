@@ -87,6 +87,51 @@ where
         )
     }
 
+    /// Create an image on `src`'s grid: its shape, origin, spacing, direction
+    /// and coordinate map, with `data` as the voxels.
+    ///
+    /// Use this for every same-grid output (filters, masks, label maps), so a
+    /// beam-space input keeps its geometry instead of coming back Cartesian
+    /// ([#1179](https://github.com/ryancinsight/ritk/issues/1179)).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `data.len()` differs from the voxel count of `src`.
+    pub fn from_flat_like_on<U: Scalar>(
+        data: Vec<T>,
+        src: &Image<U, B, D>,
+        backend: &B,
+    ) -> anyhow::Result<Self> {
+        Ok(Self::from_flat_on(
+            data,
+            src.shape(),
+            src.origin,
+            src.spacing,
+            src.direction,
+            backend,
+        )?
+        .with_coordinate_map_of(src))
+    }
+
+    /// Create an image from tensor data on `src`'s grid, coordinate map included.
+    ///
+    /// Same-grid outputs (masks, filtered intensities, labels) must keep a
+    /// beam-space source's map, or they would be read as Cartesian (#1179).
+    ///
+    /// # Errors
+    /// Returns an error when `data`'s shape differs from `src`'s; an output on
+    /// another grid is built with [`Image::new`] instead.
+    pub fn new_like<U: Scalar>(data: Tensor<T, B>, src: &Image<U, B, D>) -> anyhow::Result<Self> {
+        let shape = src.shape();
+        if data.shape() != shape.as_slice() {
+            bail!(
+                "new_like: data shape {:?} differs from source shape {shape:?}",
+                data.shape()
+            );
+        }
+        Ok(Self::new(data, src.origin, src.spacing, src.direction)?.with_coordinate_map_of(src))
+    }
+
     /// Create an image from Coeus tensor data and physical metadata.
     ///
     /// # Errors
@@ -161,6 +206,20 @@ where
         map.validate_dimensionality(D)?;
         self.map = map;
         Ok(self)
+    }
+
+    /// Copy `src`'s coordinate map when the two images share a shape.
+    ///
+    /// A beam-space map indexes beams and samples by grid position, so it only
+    /// carries over to an output on the same grid; a reshaped output keeps its
+    /// own map ([#1179](https://github.com/ryancinsight/ritk/issues/1179)).
+    /// A Cartesian source's map is copied too, replacing whatever `self` held.
+    #[must_use]
+    pub fn with_coordinate_map_of<U: Scalar>(mut self, src: &Image<U, B, D>) -> Self {
+        if self.shape() == src.shape() {
+            self.map = src.map.clone();
+        }
+        self
     }
 
     /// Get the image shape as a fixed-rank array.

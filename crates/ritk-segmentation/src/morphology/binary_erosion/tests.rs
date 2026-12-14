@@ -247,3 +247,15 @@ fn test_double_erosion_subset_of_single_erosion() {
         }
     }
 }
+
+/// #1179: an eroded mask stays on a beam-space source's grid.
+#[test]
+fn erosion_keeps_a_beam_space_coordinate_map() {
+    let src = ritk_image::test_support::phased_array_image();
+    let erosion = super::BinaryErosion::new(1);
+    assert_eq!(erosion.apply(&src).coordinate_map(), src.coordinate_map());
+    let native = erosion
+        .apply_native(&src, &coeus_core::SequentialBackend)
+        .expect("same-shape mask");
+    assert_eq!(native.coordinate_map(), src.coordinate_map());
+}
