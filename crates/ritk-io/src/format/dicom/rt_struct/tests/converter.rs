@@ -219,4 +219,9 @@ fn label_map_to_rt_struct_names_an_unlisted_label() {
     )
     .expect("conversion");
     assert_eq!(rt.rois[0].roi_name, "Label 5");
+    let color = ritk_annotation::default_label_color(ritk_annotation::LabelId(5));
+    assert_eq!(
+        rt.rois[0].display_color,
+        Some([color.r(), color.g(), color.b()])
+    );
 }

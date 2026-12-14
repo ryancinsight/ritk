@@ -75,11 +75,7 @@ pub fn label_map_to_dicom_seg(
     let mut image_position_per_frame = Vec::with_capacity(n_frames);
 
     for &(segment_number, label_id) in &numbering {
-        let label_name = label_map
-            .table
-            .get_label(label_id)
-            .map(|e| e.name.clone())
-            .unwrap_or_else(|| ritk_annotation::default_label_name(label_id));
+        let label_name = label_map.table.entry_or_placeholder(label_id).name.clone();
 
         segments.push(DicomSegmentInfo {
             segment_number,
