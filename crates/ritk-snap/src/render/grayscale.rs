@@ -205,8 +205,9 @@ fn plane_voi_lut(
     slice: &DicomSliceMetadata,
 ) -> Option<Result<VoiLut, VoiLutError>> {
     // Modality values are signed when stored samples are or rescale can go negative.
-    let signed =
-        slice.pixel_representation == PixelSignedness::Signed || slice.rescale_intercept < 0.0;
+    let signed = slice.pixel_representation == PixelSignedness::Signed
+        || slice.rescale_intercept < 0.0
+        || slice.rescale_slope < 0.0;
     let read = |object: &DicomObjectModel| {
         let node = object.get(VOI_LUT_SEQUENCE_TAG)?;
         Some(match &node.value {

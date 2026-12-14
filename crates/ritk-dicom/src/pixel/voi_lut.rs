@@ -75,8 +75,9 @@ pub struct VoiLut {
 impl VoiLut {
     /// Build a table from LUT Descriptor values and LUT Data.
     ///
-    /// `signed_input` is true when Pixel Representation is 1. The first
-    /// mapped value is then read as signed even when it was encoded as US.
+    /// `signed_input` is true when modality values may be negative, as with
+    /// signed samples or a negative rescale. The first mapped value is then
+    /// read as signed even when it was encoded as US.
     /// Eight-bit entries may be stored one per 16-bit word or packed two per
     /// word; the data length decides which.
     pub fn new(
