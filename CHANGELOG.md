@@ -36,6 +36,7 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 
 ### Added
 
+- [minor] `DicomSequenceItem::voi_lut` reads a VOI LUT Sequence (0028,3010) item as a `VoiLut` table. It accepts a text or word LUT Descriptor and US or OW LUT Data (#1282).
 - [minor] `DicomReadMetadata::read_segmentation` checks the SEG frame against every retained source instance before decoding its pixels. Standalone reads still support files without an image reference (#1512).
 
 ### Breaking
@@ -52,7 +53,11 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 - [patch] Strict and compatible named DICOM scans preserve the parser error context, declared size and limit when rejecting oversized input before copying it (#1443).
 - [patch] Repair the Windows registration workflow and require all five native DICOM import tests before building AsterSlice (#1443).
 
-## ritk-dicom 0.7.1 (unreleased)
+## ritk-dicom 0.8.0 (unreleased)
+
+### Added
+
+- [minor] `VoiLut` decodes a VOI LUT from LUT Descriptor (0028,3002) and LUT Data (0028,3006), per PS3.3 C.11.2.1.1. An entry count of 0 means 65536. A first mapped value encoded as US is read as signed for signed pixels. Eight-bit entries may be packed or one per word. Input outside the table clamps to the first or last entry (#1282).
 
 ### Fixed
 
