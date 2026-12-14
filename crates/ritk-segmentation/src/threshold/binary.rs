@@ -140,7 +140,7 @@ impl BinaryThreshold {
         B: coeus_core::ComputeBackend,
         B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
-        ritk_image::Image::from_flat_on(
+        ritk_image::Image::from_flat_like_on(
             apply_binary_threshold_to_slice(
                 image.data_slice()?,
                 self.lower,
@@ -148,13 +148,9 @@ impl BinaryThreshold {
                 self.inside_value,
                 self.outside_value,
             ),
-            image.shape(),
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
+            image,
             backend,
         )
-        .map(|out| out.with_coordinate_map_of(image))
     }
 }
 

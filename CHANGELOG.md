@@ -16,15 +16,15 @@ Move every `coeus-*` dependency from 0.14.0 to 0.15.0. No source changes were ne
 
 ## Same-grid outputs keep a beam-space coordinate map (unreleased)
 
-A filter or segmentation on a curvilinear, phased-array or slice-series image returned its output with a Cartesian map, so every voxel's physical point moved by tens of millimetres ([#1179](https://github.com/ryancinsight/ritk/issues/1179)). The fix lives in `ritk-image`, and every same-grid output now goes through it.
+A filter or segmentation on a curvilinear, phased-array or slice-series image returned its output with a Cartesian map, so every voxel's physical point moved by tens of millimetres ([#1179](https://github.com/ryancinsight/ritk/issues/1179)). The fix lives in `ritk-image`, and every same-grid scalar image output now goes through it. `ColorVolume` has no coordinate map yet, so colormap, overlay and gradient outputs are tracked in [#1575](https://github.com/ryancinsight/ritk/issues/1575).
 
 ### Added
 
-- [minor] `ritk-image` 0.8.0: `Image::new_like` and `Image::from_flat_like_on` build an output on a source's grid, coordinate map included. `Image::with_coordinate_map_of` copies a source's map onto an output of the same shape and leaves a reshaped output Cartesian.
+- [minor] `ritk-image` 0.8.0: `Image::new_like` and `Image::from_flat_like_on` build an output on a source's grid, coordinate map included, and reject data of another shape. `Image::with_coordinate_map_of` copies a source's map onto an output of the same shape and leaves a reshaped output Cartesian.
 
 ### Fixed
 
-- [patch] `ritk-filter` 0.8.0, `ritk-segmentation` 0.8.0 and `ritk-registration` 0.59.0: thresholds, morphology, region growing, level sets, watershed, clustering, labelling, intensity and contour filters, N4, displacement fields, label transfer and preprocessing keep the source's map. Outputs on a new grid (padding, pyramids, permuted axes, resampling) stay Cartesian. `ritk-tensor-ops` 0.6.0 documents that `rebuild_with_origin` and `rebuild_with_metadata` build a new Cartesian grid.
+- [patch] `ritk-filter` 0.8.0, `ritk-segmentation` 0.8.0 and `ritk-registration` 0.59.0: thresholds, morphology, region growing, level sets, watershed, clustering, labelling, Gaussian, intensity and contour filters, N4, displacement fields, label transfer and preprocessing keep the source's map. Warping and resampling keep the reference grid's map, and `warp_image` rejects displacement components on different maps. Outputs on a new grid (padding, pyramids, permuted axes, shrinking, regions of interest) stay Cartesian. `ritk-tensor-ops` 0.6.0 documents that `rebuild_with_origin` and `rebuild_with_metadata` build a new Cartesian grid, and deprecates `carry_coordinate_map` in favour of `Image::with_coordinate_map_of`.
 
 ## [minor] AsterSlice 0.5.0 (unreleased)
 

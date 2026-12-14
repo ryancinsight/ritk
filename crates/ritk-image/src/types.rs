@@ -117,7 +117,18 @@ where
     ///
     /// Same-grid outputs (masks, filtered intensities, labels) must keep a
     /// beam-space source's map, or they would be read as Cartesian (#1179).
+    ///
+    /// # Errors
+    /// Returns an error when `data`'s shape differs from `src`'s; an output on
+    /// another grid is built with [`Image::new`] instead.
     pub fn new_like<U: Scalar>(data: Tensor<T, B>, src: &Image<U, B, D>) -> anyhow::Result<Self> {
+        let shape = src.shape();
+        if data.shape() != shape.as_slice() {
+            bail!(
+                "new_like: data shape {:?} differs from source shape {shape:?}",
+                data.shape()
+            );
+        }
         Ok(Self::new(data, src.origin, src.spacing, src.direction)?.with_coordinate_map_of(src))
     }
 
@@ -202,6 +213,7 @@ where
     /// A beam-space map indexes beams and samples by grid position, so it only
     /// carries over to an output on the same grid; a reshaped output keeps its
     /// own map ([#1179](https://github.com/ryancinsight/ritk/issues/1179)).
+    /// A Cartesian source's map is copied too, replacing whatever `self` held.
     #[must_use]
     pub fn with_coordinate_map_of<U: Scalar>(mut self, src: &Image<U, B, D>) -> Self {
         if self.shape() == src.shape() {

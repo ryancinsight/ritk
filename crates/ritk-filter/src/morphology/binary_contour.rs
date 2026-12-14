@@ -155,15 +155,11 @@ impl BinaryContourImageFilter {
         B: coeus_core::ComputeBackend,
         B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
-        ritk_image::Image::from_flat_on(
+        ritk_image::Image::from_flat_like_on(
             self.contour_values(image.data_slice()?, image.shape()),
-            image.shape(),
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
+            image,
             backend,
         )
-        .map(|out| out.with_coordinate_map_of(image))
     }
 
     fn contour_values(&self, values: &[f32], [nz, ny, nx]: [usize; 3]) -> Vec<f32> {

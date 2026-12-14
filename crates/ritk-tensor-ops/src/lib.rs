@@ -102,7 +102,7 @@ pub fn extract_vec_infallible<B: Backend, const D: usize>(
 /// - `dims`  — Output shape `[usize; D]`.
 /// - `src`   — Reference image from which origin, spacing, and direction are
 ///   copied, together with its coordinate map when `dims == src.shape()`
-///   (see [`carry_coordinate_map`]).
+///   (see [`Image::with_coordinate_map_of`]).
 ///
 /// # Panics
 /// Does not panic; the only possible failure is a Coeus backend OOM, which is
@@ -126,7 +126,7 @@ pub fn rebuild<B: Backend, const D: usize>(
         &backend,
     )
     .expect("rebuild preserves the source rank and validated output shape");
-    carry_coordinate_map(out, src)
+    out.with_coordinate_map_of(src)
 }
 
 /// Copy `src`'s [`ritk_spatial::CoordinateMap`] onto a rebuilt `out` of the
@@ -137,6 +137,7 @@ pub fn rebuild<B: Backend, const D: usize>(
 /// slice-series) silently returned Cartesian geometry. When the output shape
 /// differs, the beam/sample indexing of a non-Cartesian map no longer matches
 /// the grid, so the output stays Cartesian as before.
+#[deprecated(since = "0.6.0", note = "use `Image::with_coordinate_map_of`")]
 pub fn carry_coordinate_map<T, B, const D: usize>(
     out: Image<T, B, D>,
     src: &Image<T, B, D>,

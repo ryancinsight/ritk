@@ -112,7 +112,7 @@ fn pad_background<B: Backend, const D: usize>(
     let device = B::default();
     let tensor = Tensor::<f32, B>::from_slice_on(new_shape, &out, &device)
         .expect("invariant: segmentation output length matches shape");
-    Image::new_like(tensor, mask)
+    Image::new(tensor, *mask.origin(), *mask.spacing(), *mask.direction())
         .expect("invariant: segmentation output tensor preserves the image rank")
 }
 

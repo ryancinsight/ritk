@@ -76,15 +76,11 @@ impl BinaryDilation {
         B: coeus_core::ComputeBackend,
         B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
-        ritk_image::Image::from_flat_on(
+        ritk_image::Image::from_flat_like_on(
             dilate_nd(mask.data_slice()?, &mask.shape(), self.radius),
-            mask.shape(),
-            *mask.origin(),
-            *mask.spacing(),
-            *mask.direction(),
+            mask,
             backend,
         )
-        .map(|out| out.with_coordinate_map_of(mask))
     }
 }
 
