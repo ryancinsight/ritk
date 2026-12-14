@@ -22,11 +22,11 @@ Add a macOS Métis surface, local study plans and reproducible review. Render st
 
 Remove Scheduled Procedure Step ID and verify its original value across files and buffers. Enhanced selection exports count and skip known protocol images, secondary captures and documents. They reject positive or unreadable burned-in flags. All 754 I/O library tests pass.
 
-## ritk-nifti 0.6.1 [patch] (unreleased)
+## ritk-nifti 0.7.0 (unreleased; was 0.6.1 before the Coeus 0.15 cohort)
 
 Decode unsigned 16-bit intensities with calibration and labels without scaling (#1536).
 
-## ritk-filter 0.7.1 (unreleased)
+## ritk-filter 0.8.0 (unreleased; was 0.7.1 before the Coeus 0.15 cohort)
 
 ### Fixed
 
