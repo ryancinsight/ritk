@@ -70,6 +70,7 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 - [patch] Record in-memory C-STORE file meta as reconstructed. AsterSlice browser exports now require original file meta on every selected instance and clear a previous copy after rejection.
 - [patch] Strict and compatible named DICOM scans preserve the parser error context, declared size and limit when rejecting oversized input before copying it (#1443).
 - [patch] Repair the Windows registration workflow and require all five native DICOM import tests before building AsterSlice (#1443).
+- [patch] RT Structure Set export names a label missing from the label table "Label N", as DICOM-SEG and AsterSlice do, instead of writing an empty ROI Name.
 
 ## ritk-dicom 0.8.0 (unreleased)
 
@@ -114,6 +115,24 @@ One cohort publishes every library crate that has unreleased changes. `ritk-spat
 - [major] Breaking releases with their own sections below: `ritk-spatial` 0.7.0, `ritk-codecs` 0.9.0, `ritk-dicom` 0.7.0, `ritk-io` 0.10.0, `ritk-segmentation` 0.7.0, `ritk-vtk` 0.6.0.
 - [patch] `ritk-model` 0.5.1: S6 blocks add the D skip path and gate with SiLU ([#1241](https://github.com/ryancinsight/ritk/issues/1241)), MONAI multipart bodies keep trailing CR/LF bytes ([#1244](https://github.com/ryancinsight/ritk/issues/1244)), and `OnnxGraph::validate` skips omitted optional outputs ([#1243](https://github.com/ryancinsight/ritk/issues/1243)). No public item changes, but S6 layers now compute `y + D·x` with a SiLU gate, so the same weights give different outputs than 0.5.0.
 - [patch] `ritk-block-matching` 0.2.1: FFT correlation through Apollo's planned 3-D transform ([#1499](https://github.com/ryancinsight/ritk/pull/1499)).
+
+Fixes and additions in the dependency-bump crates that had no entry of their own when the cohort shipped:
+
+- `ritk-nifti` 0.6.0: metre and micron `xyzt_units` are scaled to millimetres on read, so spacing and origin change for those files (#1349).
+- `ritk-analyze` 0.6.0: the SPM originator is read as the 1-based voxel at world zero (#1190).
+- `ritk-minc` 0.6.0: the origin is built from direction-cosine-weighted starts (#1189), and chunked and deflate MINC2 files read (#1477).
+- `ritk-mgh` 0.8.0: `goodRASflag` handling (#1470).
+- `ritk-mif` 0.5.0: reworked five-part reader and writer (#1193).
+- `ritk-metaimage` 0.5.0: key separators, synonyms, defaults and `HeaderSize` (#1197).
+- `ritk-png` 0.5.0: 16-bit grey is kept instead of narrowed to 8 bits (#1219).
+- `ritk-tiff` 0.5.0: half-precision float samples decode.
+- `ritk-parcellation` 0.4.0: #1217.
+- `ritk-image` 0.7.0: #1171 and #1175.
+- `ritk-interpolation` 0.8.0: #1168, #1169 and #1172.
+- `ritk-registration` 0.58.0: #1187, #1188, #1199, #1467 and the #1176 reductions.
+- `ritk-statistics` 0.8.0: Dice is computed in `f64`, and the ROI padding predicate changed.
+- `ritk-tensor-ops` 0.5.0: new `reduce` module with `WideSum` and `CoMoments`, and `carry_coordinate_map` (#1179).
+- `ritk-filter` 0.7.0: SUVbw decay correction changes PET values (#1222), plus the normalised-convolution smoother (#1467) and the slab projection and emboss APIs.
 
 ## ritk-spatial 0.7.0 — 2026-12-13
 

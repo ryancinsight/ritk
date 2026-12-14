@@ -50,3 +50,18 @@ fn fill_missing_keeps_supplied_entries_and_skips_background() {
     assert_eq!(names, ["Liver", "Label 2", "Label 9"]);
     assert_eq!(table.fill_missing(ids), 0);
 }
+
+#[test]
+fn fill_missing_keeps_an_existing_background_entry() {
+    let mut table = LabelTable::new();
+    table
+        .add_label(
+            LabelId::BACKGROUND,
+            "Background",
+            RgbaBytes::new(0, 0, 0, 0),
+        )
+        .expect("empty table");
+    assert_eq!(table.fill_missing([0, 3].map(LabelId)), 1);
+    let names: Vec<_> = table.entries().iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["Background", "Label 3"]);
+}

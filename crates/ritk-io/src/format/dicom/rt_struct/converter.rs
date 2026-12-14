@@ -200,7 +200,12 @@ pub fn label_map_to_rt_struct(
 
     for &label_id in &foreground_ids {
         let entry = label_map.table.get_label(label_id);
-        let roi_name = entry.map(|e| e.name.clone()).unwrap_or_default();
+        // An unlisted label gets the shared placeholder name, as DICOM-SEG and
+        // AsterSlice use, instead of an empty ROI Name.
+        let roi_name = entry.map_or_else(
+            || ritk_annotation::default_label_name(label_id),
+            |e| e.name.clone(),
+        );
         let display_color = entry.map(|e| [e.color.r(), e.color.g(), e.color.b()]);
 
         let mut contours: Vec<RtContour> = Vec::new();
