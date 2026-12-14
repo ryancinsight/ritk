@@ -154,6 +154,7 @@ impl BinaryThreshold {
             *image.direction(),
             backend,
         )
+        .map(|out| out.with_coordinate_map_of(image))
     }
 }
 
@@ -208,13 +209,8 @@ pub fn binary_threshold<B: Backend, const D: usize>(
     let tensor = Tensor::<f32, B>::from_slice_on(shape, &output, &device)
         .expect("invariant: segmentation output length matches shape");
 
-    Image::new(
-        tensor,
-        *image.origin(),
-        *image.spacing(),
-        *image.direction(),
-    )
-    .expect("invariant: segmentation output tensor preserves the image rank")
+    Image::new_like(tensor, image)
+        .expect("invariant: segmentation output tensor preserves the image rank")
 }
 
 // ── Core implementation ───────────────────────────────────────────────────────

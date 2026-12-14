@@ -57,7 +57,7 @@ impl BinaryErosion {
         let output = erode(flat, &shape, self.radius);
         let tensor = Tensor::<f32, B>::from_slice_on(shape, &output, &device)
             .expect("invariant: segmentation output length matches shape");
-        Image::new(tensor, *mask.origin(), *mask.spacing(), *mask.direction())
+        Image::new_like(tensor, mask)
             .expect("invariant: segmentation output tensor preserves the image rank")
     }
 
@@ -84,6 +84,7 @@ impl BinaryErosion {
             *mask.direction(),
             backend,
         )
+        .map(|out| out.with_coordinate_map_of(mask))
     }
 }
 

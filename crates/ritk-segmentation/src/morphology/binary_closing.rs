@@ -61,13 +61,8 @@ impl<B: Backend, const D: usize> MorphologicalOperation<B, D> for BinaryClosing 
     /// SimpleITK's `BinaryMorphologicalClosing` (`SafeBorder = true`).
     fn apply(&self, mask: &Image<f32, B, D>) -> Image<f32, B, D> {
         if self.radius == 0 {
-            return Image::new(
-                mask.data().clone(),
-                *mask.origin(),
-                *mask.spacing(),
-                *mask.direction(),
-            )
-            .expect("invariant: segmentation output tensor preserves the image rank");
+            return Image::new_like(mask.data().clone(), mask)
+                .expect("invariant: segmentation output tensor preserves the image rank");
         }
         let padded = pad_background(mask, self.radius);
         let dilated = apply_morphological_op(&padded, self.radius, MorphOp::Dilation);
@@ -117,7 +112,7 @@ fn pad_background<B: Backend, const D: usize>(
     let device = B::default();
     let tensor = Tensor::<f32, B>::from_slice_on(new_shape, &out, &device)
         .expect("invariant: segmentation output length matches shape");
-    Image::new(tensor, *mask.origin(), *mask.spacing(), *mask.direction())
+    Image::new_like(tensor, mask)
         .expect("invariant: segmentation output tensor preserves the image rank")
 }
 
@@ -148,13 +143,8 @@ fn crop_border<B: Backend, const D: usize>(
     let device = B::default();
     let tensor = Tensor::<f32, B>::from_slice_on(o_shape, &out, &device)
         .expect("invariant: segmentation output length matches shape");
-    Image::new(
-        tensor,
-        *original.origin(),
-        *original.spacing(),
-        *original.direction(),
-    )
-    .expect("invariant: segmentation output tensor preserves the image rank")
+    Image::new_like(tensor, original)
+        .expect("invariant: segmentation output tensor preserves the image rank")
 }
 
 // ── Shared implementation ─────────────────────────────────────────────────────
@@ -199,7 +189,7 @@ pub(super) fn apply_morphological_op<B: Backend, const D: usize>(
     let tensor = Tensor::<f32, B>::from_slice_on(shape, &output, &device)
         .expect("invariant: segmentation output length matches shape");
 
-    Image::new(tensor, *mask.origin(), *mask.spacing(), *mask.direction())
+    Image::new_like(tensor, mask)
         .expect("invariant: segmentation output tensor preserves the image rank")
 }
 

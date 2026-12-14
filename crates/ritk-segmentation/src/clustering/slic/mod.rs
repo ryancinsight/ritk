@@ -208,12 +208,7 @@ impl SlicSuperpixelFilter {
         let ndim = D;
         let labels = slic_impl(&vals, &shape, ndim, &self.config);
         let tensor = Tensor::<f32, B>::from_slice_on(shape, &labels, &device)?;
-        Image::new(
-            tensor,
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
-        )
+        Image::new_like(tensor, image)
     }
 
     /// Apply standard SLIC to a Coeus-native image.

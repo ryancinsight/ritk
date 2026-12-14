@@ -155,12 +155,7 @@ impl ChanVeseSegmentation {
 
         let tensor = Tensor::<f32, B>::from_slice_on(dims, &mask, &device)?;
 
-        Image::new(
-            tensor,
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
-        )
+        Image::new_like(tensor, image)
     }
 
     /// Segment a Coeus-native image into a binary mask via Chan-Vese evolution.

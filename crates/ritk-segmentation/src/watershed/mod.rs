@@ -105,12 +105,7 @@ impl WatershedSegmentation {
 
         let tensor = Tensor::<f32, B>::from_slice_on(dims, &labels, &device)?;
 
-        Image::new(
-            tensor,
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
-        )
+        Image::new_like(tensor, image)
     }
 
     /// Apply Meyer flooding to a Coeus-native image.

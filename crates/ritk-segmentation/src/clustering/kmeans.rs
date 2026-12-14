@@ -225,12 +225,7 @@ impl KMeansSegmentation {
 
         let tensor = Tensor::<f32, B>::from_slice_on(shape, &labels, &device)?;
 
-        Image::new(
-            tensor,
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
-        )
+        Image::new_like(tensor, image)
     }
 
     /// Apply K-means clustering to a Coeus-native image.

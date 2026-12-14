@@ -10,12 +10,5 @@ where
     B: ComputeBackend,
     B::DeviceBuffer<f32>: CpuAddressableStorage<f32>,
 {
-    Image::from_flat_on(
-        values,
-        source.shape(),
-        *source.origin(),
-        *source.spacing(),
-        *source.direction(),
-        backend,
-    )
+    Image::from_flat_like_on(values, source, backend)
 }
