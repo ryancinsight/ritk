@@ -18,19 +18,21 @@
 //! object_model/
 //! ├── types.rs        — DicomValue, DicomSequenceItem, DicomObjectNode (co-located: mutual recursion)
 //! ├── model.rs        — DicomObjectModel
-//! └── preservation.rs — DicomPreservedElement, DicomRetentionLoss, DicomPreservationSet
+//! ├── preservation.rs — DicomPreservedElement, DicomRetentionLoss, DicomPreservationSet
+//! └── voi_lut.rs      — VOI LUT Sequence items as tables
 //! ```
 
 mod model;
 mod preservation;
 mod types;
+mod voi_lut;
 
 pub use model::DicomObjectModel;
 pub use preservation::{
     DicomPreservationSet, DicomPreservedElement, DicomRetentionLoss, DicomRetentionReason,
     DicomSourceFraming,
 };
-pub use ritk_dicom::{is_private_tag, DicomTag};
+pub use ritk_dicom::{is_private_tag, DicomTag, VoiLut, VoiLutError};
 pub use types::{DicomElementClass, DicomObjectNode, DicomSequenceItem, DicomValue};
 
 #[cfg(test)]

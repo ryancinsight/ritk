@@ -32,6 +32,7 @@ pub use diffusion::{
 };
 pub use pixel::{
     decode_native_pixel_bytes_checked, decode_stored_pixel_frame, NativeScalarPixels, PixelLayout,
-    PixelSignedness, ScalarEncoding, StoredPixelError, StoredScalar,
+    PixelSignedness, ScalarEncoding, StoredPixelError, StoredScalar, VoiLut, VoiLutData,
+    VoiLutError,
 };
 pub use syntax::TransferSyntaxKind;
