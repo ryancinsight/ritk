@@ -90,8 +90,7 @@ impl VoiLut {
         if !(8..=16).contains(&bits) {
             return Err(VoiLutError::BitsPerEntry(bits));
         }
-        // PS3.3 C.11.2.1.1: the entry count is unsigned even when the
-        // descriptor was decoded as SS.
+        // PS3.3 C.11.2.1.1: the entry count is unsigned even if decoded as SS.
         let count = match count {
             0 => 65_536,
             -32_768..=-1 => (count + 65_536) as usize,
@@ -121,8 +120,7 @@ impl VoiLut {
                 found: entries.len(),
             });
         }
-        // Some tables declare fewer bits than their entries use; scale by
-        // the wider depth so those entries are not cut off.
+        // Scale by the wider depth when entries exceed the declared bits.
         let used = 16 - entries.iter().max().map_or(16, |v| v.leading_zeros());
         Ok(Self {
             first_mapped,
