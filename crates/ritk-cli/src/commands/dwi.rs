@@ -220,14 +220,7 @@ fn write_vector_field(
                 reason = "unit-vector components are written at image precision, like every other RITK map"
             )]
             let data: Vec<f32> = field.iter().map(|vector| vector[component] as f32).collect();
-            Image::from_flat_on(
-                data,
-                reference.shape(),
-                *reference.origin(),
-                *reference.spacing(),
-                *reference.direction(),
-                &backend,
-            )
+            Image::from_flat_like_on(data, reference, &backend)
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
 
@@ -246,14 +239,7 @@ fn write_map(path: &Path, values: &[f64], reference: &Image<f32, Backend, 3>) ->
     )]
     let data: Vec<f32> = values.iter().map(|value| *value as f32).collect();
 
-    let image = Image::from_flat_on(
-        data,
-        reference.shape(),
-        *reference.origin(),
-        *reference.spacing(),
-        *reference.direction(),
-        &Backend::default(),
-    )?;
+    let image = Image::from_flat_like_on(data, reference, &Backend::default())?;
     write_image_inferred(path, &image)
 }
 
