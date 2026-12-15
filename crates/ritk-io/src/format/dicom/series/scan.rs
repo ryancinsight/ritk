@@ -121,25 +121,7 @@ pub(super) fn scan_candidates(
         {
             return standalone(file_path, bytes);
         }
-        let scanned = scan_import_attributes(
-            &bytes,
-            &parser_budget,
-            [
-                tags::SPECIFIC_CHARACTER_SET,
-                tags::SOP_CLASS_UID,
-                tags::SERIES_INSTANCE_UID,
-                tags::SERIES_DESCRIPTION,
-                tags::MODALITY,
-                tags::PATIENT_ID,
-                stack::SERIES_NUMBER,
-                stack::ECHO_NUMBERS,
-                stack::TEMPORAL_POSITION_IDENTIFIER,
-                stack::ACQUISITION_NUMBER,
-                stack::IMAGE_POSITION_PATIENT,
-                stack::DIFFUSION_B_VALUE,
-                stack::DIFFUSION_GRADIENT_ORIENTATION,
-            ],
-        );
+        let scanned = scan_import_attributes(&bytes, &parser_budget, CATALOG_TAGS);
         let attributes = match scanned {
             Ok(attributes) => attributes,
             // The viewer admits unnamed files by a cheap native prefix hint.
@@ -177,68 +159,12 @@ pub(super) fn scan_candidates(
             return Ok(None);
         };
 
-        let description = text
-            .local_text(tags::SERIES_DESCRIPTION)?
-            .map_or_else(String::new, std::borrow::Cow::into_owned);
-        let modality = text
-            .default_text(tags::MODALITY)?
-            .map(|s| truncate_arraystring::<16>(s.trim()))
-            .unwrap_or_else(|| literal_arraystring("OT"));
-        let patient_id = text
-            .local_text(tags::PATIENT_ID)?
-            .map_or_else(String::new, std::borrow::Cow::into_owned);
-        let echo = text.default_text(stack::ECHO_NUMBERS)?;
-        let temporal = text.default_text(stack::TEMPORAL_POSITION_IDENTIFIER)?;
-        let acquisition = text.default_text(stack::ACQUISITION_NUMBER)?;
-        let series_number = text.default_text(stack::SERIES_NUMBER)?;
-        let diffusion = |tag| -> Result<Option<stack::DiffusionAttribute<'_>>> {
-            let Some(bytes) = attributes.primitive(tag)? else {
-                return Ok(None);
-            };
-            let vr = attributes
-                .primitive_vr(tag)
-                .context("missing diffusion VR")?;
-            Ok(Some(stack::DiffusionAttribute::new(
-                bytes,
-                vr,
-                attributes.transfer_syntax(),
-            )))
-        };
-        let b_value = diffusion(stack::DIFFUSION_B_VALUE)?;
-        let direction = diffusion(stack::DIFFUSION_GRADIENT_ORIENTATION)?;
-        // Study Open displays the outer error. Preserve the attribute-specific
-        // reason without including potentially identifying file or directory names.
-        let stack_key = acquisition_stack_key(
-            echo.as_deref(),
-            temporal.as_deref(),
-            acquisition.as_deref(),
-            b_value,
-            direction,
-        )?;
-        let series_number = parse_series_number(series_number.as_deref())?;
-        let position = stack::parse_patient_position(
-            text.default_text(stack::IMAGE_POSITION_PATIENT)?.as_deref(),
-        );
-
-        let secondary_capture = text.default_text(tags::SOP_CLASS_UID)?.is_some_and(|uid| {
-            matches!(
-                crate::format::dicom::sop_class::classify_sop_class(
-                    uid.trim_end_matches([' ', '\0'])
-                ),
-                crate::format::dicom::sop_class::SopClassKind::SecondaryCaptureImageStorage
-            )
-        });
-        Ok(Some(Member::Series(CatalogInstance {
-            secondary_capture,
+        Ok(Some(Member::Series(member(
+            &attributes,
+            &text,
             uid,
-            description,
-            modality,
-            patient_id,
-            series_number,
-            stack: stack_key,
-            position,
-            path: std::mem::take(file_path),
-        })))
+            Some(std::mem::take(file_path)),
+        )?)))
     })?;
 
     let mut singles = Vec::new();
@@ -257,6 +183,109 @@ pub(super) fn scan_candidates(
     sort_discovered_series(&mut series_list);
 
     Ok(series_list)
+}
+
+const CATALOG_TAGS: [ritk_dicom::DicomTag; 16] = [
+    tags::SPECIFIC_CHARACTER_SET,
+    tags::SOP_CLASS_UID,
+    tags::SERIES_INSTANCE_UID,
+    tags::SERIES_DESCRIPTION,
+    tags::MODALITY,
+    tags::PATIENT_ID,
+    stack::SERIES_NUMBER,
+    stack::ECHO_NUMBERS,
+    stack::contrast::IMAGE_TYPE,
+    stack::contrast::ECHO_TIME,
+    stack::contrast::COMPLEX_COMPONENT,
+    stack::TEMPORAL_POSITION_IDENTIFIER,
+    stack::ACQUISITION_NUMBER,
+    stack::IMAGE_POSITION_PATIENT,
+    stack::DIFFUSION_B_VALUE,
+    stack::DIFFUSION_GRADIENT_ORIENTATION,
+];
+
+fn member(
+    attributes: &ritk_dicom::DatasetAttributes<'_, 16>,
+    text: &AttributeText<'_, '_, 16>,
+    uid: arrayvec::ArrayString<64>,
+    path: Option<std::path::PathBuf>,
+) -> Result<CatalogInstance> {
+    let description = if path.is_none() {
+        String::new()
+    } else {
+        text.local_text(tags::SERIES_DESCRIPTION)?
+            .map_or_else(String::new, std::borrow::Cow::into_owned)
+    };
+    let modality = text
+        .default_text(tags::MODALITY)?
+        .map(|s| truncate_arraystring::<16>(s.trim()))
+        .unwrap_or_else(|| literal_arraystring("OT"));
+    let patient_id = if path.is_none() {
+        String::new()
+    } else {
+        text.local_text(tags::PATIENT_ID)?
+            .map_or_else(String::new, std::borrow::Cow::into_owned)
+    };
+    let echo = text.default_text(stack::ECHO_NUMBERS)?;
+    let temporal = text.default_text(stack::TEMPORAL_POSITION_IDENTIFIER)?;
+    let acquisition = text.default_text(stack::ACQUISITION_NUMBER)?;
+    let series_number = text.default_text(stack::SERIES_NUMBER)?;
+    let diffusion = |tag| -> Result<Option<stack::DiffusionAttribute<'_>>> {
+        let Some(bytes) = attributes.primitive(tag)? else {
+            return Ok(None);
+        };
+        let vr = attributes
+            .primitive_vr(tag)
+            .context("missing diffusion VR")?;
+        Ok(Some(stack::DiffusionAttribute::new(
+            bytes,
+            vr,
+            attributes.transfer_syntax(),
+        )))
+    };
+    let b_value = diffusion(stack::DIFFUSION_B_VALUE)?;
+    let direction = diffusion(stack::DIFFUSION_GRADIENT_ORIENTATION)?;
+    // Study Open displays the outer error. Preserve the attribute-specific
+    // reason without including potentially identifying file or directory names.
+    let stack_key = acquisition_stack_key(
+        echo.as_deref(),
+        temporal.as_deref(),
+        acquisition.as_deref(),
+        b_value,
+        direction,
+    )?;
+    let series_number = parse_series_number(series_number.as_deref())?;
+    let position =
+        stack::parse_patient_position(text.default_text(stack::IMAGE_POSITION_PATIENT)?.as_deref());
+
+    let secondary_capture = text.default_text(tags::SOP_CLASS_UID)?.is_some_and(|uid| {
+        matches!(
+            crate::format::dicom::sop_class::classify_sop_class(uid.trim_end_matches([' ', '\0'])),
+            crate::format::dicom::sop_class::SopClassKind::SecondaryCaptureImageStorage
+        )
+    });
+    let contrast = if modality.as_str() == "MR" {
+        stack::contrast::Contrast::parse(
+            text.default_text(stack::contrast::ECHO_TIME)?.as_deref(),
+            text.default_text(stack::contrast::COMPLEX_COMPONENT)?
+                .as_deref(),
+            text.default_text(stack::contrast::IMAGE_TYPE)?.as_deref(),
+        )
+    } else {
+        Default::default()
+    };
+    Ok(CatalogInstance {
+        contrast,
+        secondary_capture,
+        uid,
+        description,
+        modality,
+        patient_id,
+        series_number,
+        stack: stack_key,
+        position,
+        path: path.unwrap_or_default(),
+    })
 }
 
 #[cfg(test)]
