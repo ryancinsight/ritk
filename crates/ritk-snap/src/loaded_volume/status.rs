@@ -23,6 +23,30 @@ impl LoadedVolume {
                     message.push_str(" — Invalid series UID. Opened as standalone CT.");
                 }
             }
+            if meta.modality.as_deref() == Some("MR")
+                && self.acquired_planes == AcquiredPlanes::SourceInstances
+            {
+                let missing = meta
+                    .slices
+                    .iter()
+                    .filter(|s| s.image_position_patient.is_none())
+                    .count();
+                if missing > 0 && missing < meta.slices.len() {
+                    message.push_str(" — MR position missing. Display order inferred from measured planes and instance numbers. Depth measurements and linking unavailable.");
+                } else if missing > 0
+                    || meta
+                        .slices
+                        .iter()
+                        .any(|s| s.image_orientation_patient.is_none())
+                {
+                    message.push_str(" — Incomplete MR geometry. Check order and orientation. Depth measurements and linking unavailable.");
+                }
+                if self.measurement_pixel_spacing().is_none() {
+                    message.push_str(
+                        " — Missing or inconsistent MR pixel spacing. Measurements unavailable.",
+                    );
+                }
+            }
             let corrected = meta.slice_sources.as_ref().is_some_and(|v| {
                 v.iter()
                     .any(|s| matches!(s, ritk_io::SliceSource::Rectified(_)))

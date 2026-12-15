@@ -15,6 +15,9 @@ use super::geometry::{
     compute_spacing_z, has_common_orientation, sort_slices_spatially,
 };
 
+#[path = "mr_order.rs"]
+mod mr_order;
+
 /// Shared post-processing logic for both directory and instance scans.
 ///
 /// After the caller has finished extracting per-slice metadata (the phase
@@ -46,7 +49,15 @@ pub(in crate::format::dicom::reader) fn finalize_scanned_series(
     // ── Geometry pipeline ──────────────────────────────────────────────
 
     let maybe_normal = compute_slice_normal(&slices);
-    sort_slices_spatially(&mut slices, maybe_normal, sort_tiebreaker);
+    let recovered = if first.modality.as_deref() == Some("MR") {
+        mr_order::recover(&mut slices, maybe_normal)
+            .map_err(|e| anyhow::anyhow!("MR images require individual display: {e}"))?
+    } else {
+        None
+    };
+    if recovered.is_none() {
+        sort_slices_spatially(&mut slices, maybe_normal, sort_tiebreaker);
+    }
     // PS3.3 C.8.2.1 defines GantryDetectorTilt as nominal equipment
     // information. A reconstruction can already be tilt-corrected. Keep
     // source orientations (including missing values) intact.
@@ -73,7 +84,10 @@ pub(in crate::format::dicom::reader) fn finalize_scanned_series(
     } else {
         slices.as_slice()
     };
-    let spacing_z = compute_spacing_z(spatial_slices, maybe_normal, first.slice_thickness)?;
+    let spacing_z = match recovered {
+        Some(step) => Length::from_unit::<Millimeter>(step),
+        None => compute_spacing_z(spatial_slices, maybe_normal, first.slice_thickness)?,
+    };
     let [row_spacing, col_spacing] = first
         .pixel_spacing
         .unwrap_or_else(|| [Length::from_unit::<Millimeter>(1.0); 2]);
