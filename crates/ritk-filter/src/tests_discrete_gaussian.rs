@@ -307,5 +307,7 @@ fn wide_physical_gaussian_preserves_short_constant_volume() {
     );
     assert!(flat.iter().all(|&x| (x - 7.0).abs() < 1e-4));
     let filter = DiscreteGaussianFilter::<B>::new(vec![GaussianSigma::new_unchecked(15.0)]);
-    assert!(vals(&filter.apply(&image)).iter().all(|&x| (x - 7.0).abs() < 1e-4));
+    assert!(vals(&filter.apply(&image))
+        .iter()
+        .all(|&x| (x - 7.0).abs() < 1e-4));
 }

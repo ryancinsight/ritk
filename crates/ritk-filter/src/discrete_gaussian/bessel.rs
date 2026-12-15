@@ -41,7 +41,7 @@ pub(super) fn scaled_orders(t: f64) -> [f64; MAX_ORDER + 1] {
     }
     a[0] = 1.0 / (1.0 + 2.0 * tail);
     for n in 1..=MAX_ORDER.min(start) {
-        a[n] = a[n - 1] * a[n];
+        a[n] *= a[n - 1];
     }
     a
 }
