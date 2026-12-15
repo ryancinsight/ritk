@@ -7,6 +7,11 @@
 mod concatenation;
 pub(super) mod frame_source;
 mod header;
+mod mr;
+pub use mr::{
+    load_initial_mr_stack, load_selected_mr_stack, load_selected_mr_stack_with_budget, mr_stacks,
+    MrStack,
+};
 mod pet;
 mod volume;
 

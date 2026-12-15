@@ -23,7 +23,9 @@ use crate::{AcquiredPlanes, LoadedVolume};
 mod admission;
 use admission::{is_enhanced_pet, multiframe_count_for_series};
 
-mod preview;
+pub(super) mod preview;
+mod selection;
+pub(crate) use selection::load_volume_from_series_info;
 
 /// Load a DICOM series from a pre-scanned series descriptor into a [`LoadedVolume`].
 ///
@@ -50,6 +52,11 @@ pub(crate) fn load_volume_from_borrowed_series(
 }
 
 fn load_scanned_series(series: Cow<'_, ritk_io::ScannedDicomSeries>) -> Result<LoadedVolume> {
+    if super::enhanced_mr::enhanced(&series.metadata)
+        && let Some(volume) = super::enhanced_mr::initial(&series)?
+    {
+        return Ok(volume);
+    }
     if is_enhanced_pet(&series) {
         return load_enhanced_pet_from_scanned_series(series);
     }
@@ -83,12 +90,13 @@ fn load_scanned_series(series: Cow<'_, ritk_io::ScannedDicomSeries>) -> Result<L
         ));
     }
     let budget = &ritk_io::DicomReadBudget::DEFAULT;
+    let mosaic = super::mosaic::inspect(&series);
     let decoded = match series {
         Cow::Owned(series) => decode_dicom_series(series, budget),
         Cow::Borrowed(series) => ritk_io::decode_dicom_series_borrowed(series, budget),
     }
     .with_context(|| "failed to load DICOM series from scanned instances")?;
-    loaded_volume_from_decoded_series(decoded)
+    mosaic.process(loaded_volume_from_decoded_series(decoded)?, budget)
 }
 
 pub(super) fn load_standalone(image: StandaloneCt) -> Result<LoadedVolume> {
@@ -117,7 +125,7 @@ fn loaded_volume_from_decoded_series(decoded: ritk_io::DecodedDicomSeries) -> Re
 /// Convert a substrate-free scalar buffer and resolved DICOM metadata into a
 /// viewer volume. This is shared by the conventional series reader and the
 /// single-object multi-frame reader.
-fn loaded_volume_from_scalar_data(
+pub(super) fn loaded_volume_from_scalar_data(
     pixels: Arc<Vec<f32>>,
     shape: [usize; 3],
     spacing: [f64; 3],
@@ -443,47 +451,4 @@ fn standalone_selection(path: &Path) -> Option<Result<LoadedVolume>> {
     }
     let image = StandaloneCt::open(path, ritk_io::DicomReadBudget::DEFAULT).ok()?;
     Some(load_standalone(image))
-}
-
-/// Load one acquisition from a previously discovered series descriptor.
-///
-/// The exact member list and SeriesInstanceUID are re-scanned before pixels
-/// are decoded. This keeps a user selection tied to the files and identity
-/// that discovery reported, even if the directory changes between the two
-/// operations.
-pub(crate) fn load_volume_from_series_info(
-    info: &ritk_io::DicomSeriesInfo,
-) -> Result<LoadedVolume> {
-    if info.file_paths.is_empty() {
-        anyhow::bail!("selected DICOM series has no files");
-    }
-    if info.series_instance_uid().is_empty() {
-        let [path] = info.file_paths.as_slice() else {
-            anyhow::bail!("standalone CT requires one file")
-        };
-        let mut volume =
-            load_standalone(StandaloneCt::open(path, ritk_io::DicomReadBudget::DEFAULT)?)?;
-        volume.source = Some(path.clone());
-        return Ok(volume);
-    }
-    let scanned = ritk_io::scan_dicom_files(&info.file_paths)
-        .with_context(|| "failed to re-scan selected DICOM series members")?;
-    if scanned.metadata.series_instance_uid.as_deref() != Some(info.series_instance_uid()) {
-        anyhow::bail!("selected DICOM SeriesInstanceUID changed since discovery");
-    }
-    let mut expected: Vec<_> = info.file_paths.iter().collect();
-    let mut actual: Vec<_> = scanned
-        .metadata
-        .slices
-        .iter()
-        .map(|slice| &slice.path)
-        .collect();
-    expected.sort();
-    actual.sort();
-    if actual != expected {
-        anyhow::bail!("selected DICOM acquisition membership changed since discovery");
-    }
-    let mut volume = load_volume_from_scanned_series(scanned)?;
-    volume.source = info.file_paths.first().cloned();
-    Ok(volume)
 }

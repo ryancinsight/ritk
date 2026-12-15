@@ -1,17 +1,15 @@
 //! Browser series retain their selected Part 10 payloads for later panel assignments.
 use super::*;
+use crate::dicom::loader::enhanced_mr;
 use crate::dicom::loader::{load_volume_from_borrowed_series, load_volume_from_preview_bytes};
-use crate::dicom::series_tree::DiscoveredSeries;
 use ritk_io::format::dicom::DicomSourceFraming;
-use std::collections::BTreeMap;
 
 impl SeriesBrowser {
     pub(in crate::presentation::native_session) fn from_scans(
         scans: Vec<ritk_io::ScannedDicomSeries>,
     ) -> Result<Self> {
         let mut entries = Vec::new();
-        let mut sources = BTreeMap::new();
-        for scan in scans {
+        for (index, scan) in scans.iter().enumerate() {
             let meta = &scan.metadata;
             let uid = meta
                 .series_instance_uid
@@ -24,11 +22,14 @@ impl SeriesBrowser {
                 meta.patient_id.clone().unwrap_or_default(),
                 meta.slices.iter().map(|slice| slice.path.clone()).collect(),
             );
-            entries.push(DiscoveredSeries::new(info, meta));
-            sources.insert(uid.to_owned(), scan);
+            enhanced_mr::append(
+                &mut entries,
+                info.with_classic_mr_group(meta).with_source_index(index),
+                meta,
+            )?;
         }
         let mut browser = Self::from_tree(&SeriesTree::from_discovery(entries), None)?;
-        browser.sources = sources;
+        browser.sources = scans;
         Ok(browser)
     }
 
@@ -41,8 +42,16 @@ impl SeriesBrowser {
             .ok_or_else(|| anyhow!("series outside catalog"))?;
         let scan = self
             .sources
-            .get(choice.acquisition.series_instance_uid())
+            .get(
+                choice
+                    .acquisition
+                    .source_index()
+                    .ok_or_else(|| anyhow!("missing source index"))?,
+            )
             .ok_or_else(|| anyhow!("missing selected series bytes"))?;
+        if let Some(stack) = choice.acquisition.mr_stack() {
+            return enhanced_mr::load(scan, stack);
+        }
         load_volume_from_borrowed_series(scan)
     }
 
@@ -52,7 +61,12 @@ impl SeriesBrowser {
     ) -> Result<impl Iterator<Item = Result<(&std::path::Path, &[u8])>>> {
         let scan = self
             .sources
-            .get(choice.acquisition.series_instance_uid())
+            .get(
+                choice
+                    .acquisition
+                    .source_index()
+                    .ok_or_else(|| anyhow!("missing source index"))?,
+            )
             .ok_or_else(|| anyhow!("missing selected series"))?;
         Ok(scan.metadata.slices.iter().map(|slice| {
             // A DICM marker at offset zero already passes the Part 10 parser.
@@ -73,10 +87,22 @@ impl SeriesBrowser {
     }
 
     pub(super) fn preview_volume(&self, choice: &SeriesChoice) -> Result<crate::LoadedVolume> {
-        let slice = self
+        let scan = self
             .sources
-            .get(choice.acquisition.series_instance_uid())
-            .and_then(|scan| scan.metadata.slices.first())
+            .get(
+                choice
+                    .acquisition
+                    .source_index()
+                    .ok_or_else(|| anyhow!("missing source index"))?,
+            )
+            .ok_or_else(|| anyhow!("missing preview source"))?;
+        if let Some(stack) = choice.acquisition.mr_stack() {
+            return enhanced_mr::preview(scan, stack);
+        }
+        let slice = scan
+            .metadata
+            .slices
+            .first()
             .ok_or_else(|| anyhow!("series preview requires an instance"))?;
         let bytes = slice
             .part10_bytes

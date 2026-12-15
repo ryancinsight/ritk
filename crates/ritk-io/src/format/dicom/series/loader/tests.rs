@@ -62,6 +62,7 @@ fn native_series_loader_matches_legacy_loader() {
         patient_weight_kg: None,
         enhanced_pet_suv: None,
         slice_sources: None,
+        classic_mr_group: None,
         enhanced_pet_selection: None,
         classic_pet_calibration: None,
         pet_pixels_in_bq_per_ml: false,

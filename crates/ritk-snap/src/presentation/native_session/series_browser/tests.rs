@@ -438,3 +438,6 @@ fn write_echo_plane(root: &Path, echo: u16, z: u16) {
     ritk_io::write_dicom_object(&model, &root.join(format!("echo{echo}-z{z}.dcm")))
         .expect("write echo plane");
 }
+
+#[path = "tests/mr.rs"]
+mod mr;

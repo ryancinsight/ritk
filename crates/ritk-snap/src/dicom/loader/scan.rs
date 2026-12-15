@@ -53,13 +53,31 @@ pub fn scan_folder_for_series<P: AsRef<Path>>(folder: P) -> Result<SeriesTree<'s
 }
 
 fn entries_with_metadata(series: Vec<DicomSeriesInfo>) -> Result<Vec<DiscoveredSeries>> {
-    series
-        .into_iter()
-        .map(|info| {
-            let metadata = first_instance_metadata(&info)?;
-            Ok(DiscoveredSeries::new(info, &metadata))
-        })
-        .collect()
+    let mut entries = Vec::new();
+    for mut info in series {
+        let metadata = first_instance_metadata(&info)?;
+        if super::enhanced_mr::enhanced(&metadata) && info.file_paths.len() > 1 {
+            for (index, path) in std::mem::take(&mut info.file_paths).into_iter().enumerate() {
+                let mut member = info.clone();
+                member.file_paths.push(path);
+                let other;
+                let meta = if index == 0 {
+                    &metadata
+                } else {
+                    other = first_instance_metadata(&member)?;
+                    &other
+                };
+                anyhow::ensure!(
+                    super::enhanced_mr::enhanced(meta),
+                    "mixed classic and Enhanced MR series"
+                );
+                super::enhanced_mr::append(&mut entries, member, meta)?;
+            }
+        } else {
+            super::enhanced_mr::append(&mut entries, info, &metadata)?;
+        }
+    }
+    Ok(entries)
 }
 
 fn first_instance_metadata(info: &DicomSeriesInfo) -> Result<DicomReadMetadata> {

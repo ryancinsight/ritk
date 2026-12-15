@@ -46,7 +46,15 @@ pub(in crate::format::dicom::reader) fn finalize_scanned_series(
     // ── Geometry pipeline ──────────────────────────────────────────────
 
     let maybe_normal = compute_slice_normal(&slices);
-    sort_slices_spatially(&mut slices, maybe_normal, sort_tiebreaker);
+    let recovered = if first.modality.as_deref() == Some("MR") {
+        super::mr_order::recover(&mut slices)
+            .map_err(|e| anyhow::anyhow!("MR images require individual display: {e}"))?
+    } else {
+        None
+    };
+    if recovered.is_none() {
+        sort_slices_spatially(&mut slices, maybe_normal, sort_tiebreaker);
+    }
     // PS3.3 C.8.2.1 defines GantryDetectorTilt as nominal equipment
     // information. A reconstruction can already be tilt-corrected. Keep
     // source orientations (including missing values) intact.
@@ -73,14 +81,20 @@ pub(in crate::format::dicom::reader) fn finalize_scanned_series(
     } else {
         slices.as_slice()
     };
-    let spacing_z = compute_spacing_z(spatial_slices, maybe_normal, first.slice_thickness)?;
+    let spacing_z = match &recovered {
+        Some(grid) => Length::from_unit::<Millimeter>(grid.pitch),
+        None => compute_spacing_z(spatial_slices, maybe_normal, first.slice_thickness)?,
+    };
     let [row_spacing, col_spacing] = first
         .pixel_spacing
         .unwrap_or_else(|| [Length::from_unit::<Millimeter>(1.0); 2]);
     let spacing = [spacing_z, row_spacing, col_spacing];
 
     let direction = assemble_direction(&slices);
-    let origin = assemble_origin(&slices);
+    let origin = recovered.map_or_else(
+        || assemble_origin(&slices),
+        |g| g.origin.map(Length::from_unit::<Millimeter>),
+    );
 
     let series_object = build_series_object(&series_path, &slices);
     let metadata = super::metadata::assemble_metadata(

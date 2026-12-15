@@ -65,6 +65,10 @@ pub use multiframe::{
     write_dicom_multiframe_with_options, MultiFrameInfo, MultiFrameSpatialMetadata,
     MultiFrameVolume, MultiFrameWriterConfig,
 };
+pub use multiframe::{
+    load_initial_mr_stack, load_selected_mr_stack, load_selected_mr_stack_with_budget, mr_stacks,
+    MrStack,
+};
 pub use networking::dimse::{CommandField, DimseMessage, DimseStatus};
 pub use networking::pdu::{AssociateAcPdu, AssociateRqPdu, Pdu};
 pub use networking::{

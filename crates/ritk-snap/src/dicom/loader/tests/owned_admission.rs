@@ -89,3 +89,62 @@ fn owned_admission_dispatches_enhanced_pet_concatenation_and_keeps_all_gates() -
     })?;
     Ok(())
 }
+
+#[test]
+fn owned_and_disk_echo_labels_follow_the_selected_mr_pixels() -> Result<()> {
+    use ritk_dicom::{
+        dataset::{DicomFile, VR},
+        DicomTag,
+    };
+    let root = tempfile::tempdir()?;
+    let mut files = Vec::new();
+    let mut second = fixtures::SAMPLES;
+    second.reverse();
+    for (echo, samples) in [(10, fixtures::SAMPLES), (20, second)] {
+        let scratch = tempfile::tempdir()?;
+        let dir = scratch.path();
+        let inputs = fixtures::write_study(
+            dir,
+            "MR",
+            &format!("{}.{echo}", fixtures::SERIES_UID),
+            &samples,
+        )?;
+        for (name, _) in inputs {
+            let path = dir.join(&name);
+            let mut obj = DicomFile::open(&path)?;
+            obj.put_value(
+                DicomTag::new(0x20, 0xe),
+                VR::UI,
+                fixtures::SERIES_UID.to_owned(),
+            );
+            obj.put_value(DicomTag::new(0x18, 0x81), VR::DS, echo.to_string());
+            let path = root.path().join(format!("{echo}-{name}"));
+            obj.write_to_file(&path)?;
+            files.push((name, std::fs::read(path)?.into_boxed_slice()));
+        }
+    }
+    let disk = ritk_io::DicomStudyCatalog::scan(root.path())?;
+    let owned = ritk_io::scan_dicom_import_catalog_owned(files)?;
+    assert_eq!(owned.len(), 2);
+    for (scan, (label, expected)) in owned
+        .iter()
+        .zip([("TE 10 ms", fixtures::SAMPLES), ("TE 20 ms", second)])
+    {
+        let entry = disk
+            .series()
+            .iter()
+            .find(|v| v.stack_qualifier() == Some(label))
+            .context("missing echo")?;
+        for volume in [
+            load_volume_from_borrowed_series(scan)?,
+            super::super::load_volume_from_series_info(entry)?,
+        ] {
+            assert_eq!(
+                volume.data.as_slice(),
+                fixtures::displayed_samples(&expected)
+            );
+            assert!(volume.load_status(String::new()).contains(label));
+        }
+    }
+    Ok(())
+}

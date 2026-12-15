@@ -133,6 +133,7 @@ pub(super) fn extract_dicom_metadata(
         stored_padding: None,
         exact_pixels: None,
         jpeg2000_sign_conflict: false,
+        mr_stack: None,
     };
 
     // --- Per-slice fields ---

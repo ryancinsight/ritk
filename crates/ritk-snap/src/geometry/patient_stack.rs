@@ -45,6 +45,12 @@ pub(crate) struct PatientStack {
 
 impl PatientStack {
     pub(crate) fn from_volume(volume: &LoadedVolume) -> Option<Self> {
+        if matches!(
+            volume.acquired_planes,
+            crate::AcquiredPlanes::MosaicPreview | crate::AcquiredPlanes::Mosaic
+        ) {
+            return None;
+        }
         let meta = volume.metadata.as_ref()?;
         let (study, frame) = meta.common_spatial_reference()?;
         let [depth, rows, cols] = volume.shape;

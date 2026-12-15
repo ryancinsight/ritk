@@ -44,6 +44,8 @@ pub struct DicomSliceMetadata {
     /// At least one monochrome JPEG 2000 frame contradicts Pixel Representation.
     /// The decoder follows each codestream. The source declaration is unchanged.
     pub jpeg2000_sign_conflict: bool,
+    /// Enhanced MR selection, preserving the original frame indices.
+    pub mr_stack: Option<std::sync::Arc<super::super::MrStack>>,
     /// BitsAllocated (0028,0100). Defaults to 16 when absent.
     pub bits_allocated: u16,
     /// Required BitsStored (0028,0101) value from the source instance.
@@ -127,6 +129,7 @@ impl Default for DicomSliceMetadata {
             stored_padding: None,
             exact_pixels: None,
             jpeg2000_sign_conflict: false,
+            mr_stack: None,
         }
     }
 }
@@ -278,6 +281,9 @@ pub struct DicomReadMetadata {
     /// Output-plane mapping into classic instances or spatially ordered Enhanced CT frames.
     /// In an unresampled classic series the output order is the acquired order.
     pub slice_sources: Option<Vec<crate::SliceSource>>,
+    /// Display label for one selected acquisition in a split classic MR series.
+    /// Derived from varying stack attributes and never written into source tags.
+    pub classic_mr_group: Option<String>,
     pub slices: Vec<DicomSliceMetadata>,
     pub private_tags: HashMap<String, String>,
     /// Quantity-mapped Enhanced PET samples aligned with the decoded viewer volume.

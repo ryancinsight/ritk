@@ -72,6 +72,7 @@ fn scan_catalog<'a, N: AsRef<str>>(
     budget.checked_instances(files.len())?;
     let mut series = std::collections::BTreeMap::<_, SeriesScan>::new();
     let mut retained = 0usize;
+    let mut admitted = Vec::new();
     for (index, (name, bytes)) in files.enumerate() {
         budget.checked_instances(index.saturating_add(1))?;
         let name = name.as_ref();
@@ -86,6 +87,12 @@ fn scan_catalog<'a, N: AsRef<str>>(
         if compatible && !is_likely_dicom_input_bytes(name, &bytes) {
             continue; // Unrelated sidecar in a browser folder selection.
         }
+        admitted.push((PathBuf::from(name), bytes));
+    }
+    let (groups, mut labels) =
+        crate::format::dicom::series::mr_groups(admitted.iter().map(|(_, b)| b.as_ref()), budget)?;
+    for ((name, bytes), group) in admitted.into_iter().zip(groups) {
+        let raw_len = bytes.len();
         let (object, encoded, framing) = if compatible {
             let imported = import_instance(bytes.into_owned(), &budget.parser())
                 .context("failed to admit DICOM byte payload")?;
@@ -104,22 +111,22 @@ fn scan_catalog<'a, N: AsRef<str>>(
             .context("reconstructed study size overflow")?;
         budget.checked_retained_bytes(retained)?;
         if let Some(uid) = image_series_uid(&object)? {
-            series.entry(uid).or_default().push(
-                &object,
-                PathBuf::from(name),
-                encoded,
-                None,
-                budget,
-                framing,
-            )?;
+            series
+                .entry((uid, group))
+                .or_default()
+                .push(&object, name, encoded, None, budget, framing)?;
         }
     }
     if series.is_empty() {
         bail!("select the DICOM image instances for this study");
     }
     series
-        .into_values()
-        .map(|scan| scan.finish(PathBuf::from("dropped://series")))
+        .into_iter()
+        .map(|((_, group), scan)| {
+            let mut selected = scan.finish(PathBuf::from("dropped://series"))?;
+            selected.metadata.classic_mr_group = labels.remove(&group);
+            Ok(selected)
+        })
         .collect()
 }
 

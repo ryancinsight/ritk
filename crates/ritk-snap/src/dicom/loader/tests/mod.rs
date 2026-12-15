@@ -4,6 +4,7 @@ mod ct_compatibility;
 pub(crate) mod fixtures;
 mod initial_ct;
 mod lossless_transfer;
+mod mr_compatibility;
 mod native_import;
 
 mod multiframe;

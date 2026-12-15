@@ -18,16 +18,16 @@ use super::reader::frame_source::{FrameAddress, FrameSource};
 use super::temporal::reject_temporal_organization;
 use crate::format::dicom::reader::slice_normal_from_iop;
 
-const DIMENSIONS: Tag = Tag::new(0x0020, 0x9222);
-const POINTER: Tag = Tag::new(0x0020, 0x9165);
+pub(super) const DIMENSIONS: Tag = Tag::new(0x0020, 0x9222);
+pub(super) const POINTER: Tag = Tag::new(0x0020, 0x9165);
 const GROUP: Tag = Tag::new(0x0020, 0x9167);
-const PER_FRAME: Tag = Tag::new(0x5200, 0x9230);
+pub(super) const PER_FRAME: Tag = Tag::new(0x5200, 0x9230);
 const SHARED: Tag = Tag::new(0x5200, 0x9229);
-const CONTENT: Tag = Tag::new(0x0020, 0x9111);
-const INDICES: Tag = Tag::new(0x0020, 0x9157);
-const IN_STACK: Tag = Tag::new(0x0020, 0x9057);
-const POSITION: Tag = Tag::new(0x0020, 0x0032);
-const TEMPORAL: Tag = Tag::new(0x0020, 0x9128);
+pub(super) const CONTENT: Tag = Tag::new(0x0020, 0x9111);
+pub(super) const INDICES: Tag = Tag::new(0x0020, 0x9157);
+pub(super) const IN_STACK: Tag = Tag::new(0x0020, 0x9057);
+pub(super) const POSITION: Tag = Tag::new(0x0020, 0x0032);
+pub(super) const TEMPORAL: Tag = Tag::new(0x0020, 0x9128);
 
 /// A nominal coordinate for a DICOM dimension, when the input supplies it.
 #[derive(Debug, Clone, PartialEq)]
@@ -64,23 +64,23 @@ pub(super) fn is_enhanced_pet(uid: &str) -> bool {
     classify_sop_class(uid.trim_end_matches([' ', '\0'])) == SopClassKind::EnhancedPetImageStorage
 }
 
-fn items(obj: &Dataset, tag: Tag) -> Option<&[Dataset]> {
+pub(super) fn items(obj: &Dataset, tag: Tag) -> Option<&[Dataset]> {
     obj.element(tag).ok()?.items()
 }
 
-fn one_item(obj: &Dataset, tag: Tag) -> Option<&Dataset> {
+pub(super) fn one_item(obj: &Dataset, tag: Tag) -> Option<&Dataset> {
     let [item] = items(obj, tag)? else {
         return None;
     };
     Some(item)
 }
 
-fn single_tag(obj: &Dataset, key: Tag) -> Result<Tag> {
+pub(super) fn single_tag(obj: &Dataset, key: Tag) -> Result<Tag> {
     let Value::Primitive(PrimitiveValue::Tags(tags)) = obj.element(key)?.value() else {
-        bail!("Enhanced PET dimension pointer {key:?} must contain an attribute tag");
+        bail!("Enhanced dimension pointer {key:?} must contain an attribute tag");
     };
     let [tag] = tags.as_slice() else {
-        bail!("Enhanced PET dimension pointer {key:?} must contain exactly one attribute tag");
+        bail!("Enhanced dimension pointer {key:?} must contain exactly one attribute tag");
     };
     Ok(*tag)
 }

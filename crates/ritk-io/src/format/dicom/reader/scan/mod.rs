@@ -32,6 +32,7 @@ mod finalize;
 mod geometry;
 mod metadata;
 mod mr;
+pub(in crate::format::dicom) mod mr_order;
 mod thresholds;
 
 pub(super) use finalize::finalize_scanned_series;
@@ -235,7 +236,11 @@ fn scan_files(
         .map(|instance| optional_uid(&instance.imported.object, CONCATENATION_UID))
         .transpose()?;
     let parser_budget = budget.parser();
+    let mut selected_mr_index = None;
     for (path, is_selected) in ordered {
+        if is_selected && selected_mr.is_some() {
+            selected_mr_index = Some(accumulator.slices.len());
+        }
         let imported = if is_selected {
             let instance = selected
                 .take()
@@ -276,12 +281,28 @@ fn scan_files(
             imported.framing,
         )?;
     }
-    accumulator.finish(
+    let mut label = None;
+    if let Some(index) = selected_mr_index {
+        let (groups, mut labels) = crate::format::dicom::series::mr_groups(
+            accumulator
+                .slices
+                .iter()
+                .map(|s| s.part10_bytes.as_deref().unwrap_or_default()),
+            budget,
+        )?;
+        let wanted = *groups.get(index).context("missing selected MR instance")?;
+        label = labels.remove(&wanted);
+        let mut group = groups.into_iter();
+        accumulator.slices.retain(|_| group.next() == Some(wanted));
+    }
+    let mut scan = accumulator.finish(
         source
             .parent()
             .unwrap_or_else(|| Path::new("."))
             .to_path_buf(),
-    )
+    )?;
+    scan.metadata.classic_mr_group = label;
+    Ok(scan)
 }
 
 /// Scan SCP-received instances as one image series without writing files.
