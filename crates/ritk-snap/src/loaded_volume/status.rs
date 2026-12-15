@@ -21,6 +21,15 @@ impl LoadedVolume {
                 message.push_str(". Incomplete or irregular geometry. Measurements limited.");
             }
         }
+        if self.modality.as_deref() == Some("PT")
+            && crate::dicom::pet::ClassicPetDisplay::for_volume(self).is_none()
+            && self
+                .metadata
+                .as_ref()
+                .is_none_or(|m| m.enhanced_pet_suv.is_none())
+        {
+            message.push_str(" — PET displayed in modality units. SUVbw calibration unavailable.");
+        }
         if self.jpeg2000_sign_conflict() {
             message.push_str(" — JPEG 2000 signedness conflicts with DICOM Pixel Representation. Using codestream signedness. Review quantitative measurements.");
         }

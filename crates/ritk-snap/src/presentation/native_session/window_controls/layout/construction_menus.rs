@@ -5,6 +5,8 @@
 
 use super::super::super::labels::LabelAction;
 use super::super::super::layout::WorkspaceLayout;
+#[cfg(not(target_arch = "wasm32"))]
+use super::super::super::overlays::Action;
 use super::super::{Menu, WindowAction};
 use crate::app::SnapApp;
 use crate::label::brush::BrushRadius::{self, Millimeters, Voxels};
@@ -67,6 +69,17 @@ const LABEL_ITEMS: &[(&str, WindowAction)] = &[
     ("Radius 2 voxels", radius(Voxels(2))),
     ("Radius 1 mm", radius(Millimeters(1))),
     ("Radius 2 mm", radius(Millimeters(2))),
+    #[cfg(not(target_arch = "wasm32"))]
+    (
+        "Overlay TRK or TCK...",
+        WindowAction::Overlay(Action::Tracts),
+    ),
+    #[cfg(not(target_arch = "wasm32"))]
+    ("Overlay PET folder...", WindowAction::Overlay(Action::Pet)),
+    #[cfg(not(target_arch = "wasm32"))]
+    ("Cycle PET opacity", WindowAction::Overlay(Action::Opacity)),
+    #[cfg(not(target_arch = "wasm32"))]
+    ("Clear PET and tracts", WindowAction::Overlay(Action::Clear)),
 ];
 
 const IMAGE_SORTS: &[(&str, ImageSortMode)] = &[

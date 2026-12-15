@@ -57,7 +57,7 @@ impl CliNativeLayout {
 #[derive(Debug, Parser)]
 #[command(name = "asterslice", bin_name = "asterslice", author, version, about)]
 struct Args {
-    /// Set a review point, display window and optional NIfTI labels from JSON.
+    /// Set a review point, display window and optional labels, tracts and PET overlays from JSON.
     #[arg(long, requires="initial_path", conflicts_with_all=["study_plan","native_presentation_mode","comparison_series_uid","validate_browser_trace","capture_application"])]
     review: Option<PathBuf>,
     /// Execute an explicit local study plan using the AsterSlice viewer pipeline.

@@ -21,6 +21,10 @@ use crate::LoadedVolume;
 
 mod errors;
 mod geometry;
+mod pet;
+pub use pet::overlay_pet_slice;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use pet::validate_pet_pair;
 mod validate;
 
 pub use errors::FusionError;

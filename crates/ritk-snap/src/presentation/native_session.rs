@@ -100,6 +100,8 @@ mod tests;
 #[cfg(not(target_arch = "wasm32"))]
 pub use plan::run_study_plan;
 #[cfg(not(target_arch = "wasm32"))]
+mod overlays;
+#[cfg(not(target_arch = "wasm32"))]
 mod review;
 #[cfg(not(target_arch = "wasm32"))]
 pub use review::run_review;

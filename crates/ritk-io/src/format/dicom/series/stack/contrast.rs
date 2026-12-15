@@ -16,8 +16,8 @@ pub(crate) struct Contrast {
 
 fn component(text: &str) -> Option<&'static str> {
     match text.trim() {
-        "M" | "MAGNITUDE" => Some("magnitude"),
-        "P" | "PHASE" => Some("phase"),
+        "M" | "MAGNITUDE" | "SW_M_FFE" => Some("magnitude"),
+        "P" | "PHASE" | "SW_P_FFE" => Some("phase"),
         "R" | "REAL" => Some("real"),
         "I" | "IMAGINARY" => Some("imaginary"),
         _ => None,

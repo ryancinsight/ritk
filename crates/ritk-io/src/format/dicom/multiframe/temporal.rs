@@ -171,7 +171,9 @@ pub(super) fn reject_temporal_organization(path: &Path, obj: &Dataset) -> Result
                 path
             );
         }
-        if temporal_positions > 1 {
+        // In a classic MR instance this count describes the series. The
+        // catalog has already partitioned its planes by temporal identifier.
+        if temporal_positions > 1 && !classic_timepoint(obj, temporal_positions) {
             bail!(
                 "DICOM multiframe: temporal organization with {} temporal positions is not supported in {:?}; open one temporal position as a spatial volume",
                 temporal_positions,
@@ -283,6 +285,9 @@ fn temporal_position_indices(obj: &Dataset, path: &Path) -> Result<Vec<u32>> {
     }
     Ok(indices)
 }
+
+mod classic;
+use classic::classic_timepoint;
 
 #[cfg(test)]
 mod tests {

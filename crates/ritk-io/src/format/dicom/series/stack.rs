@@ -24,6 +24,7 @@ pub(super) const DIFFUSION_GRADIENT_ORIENTATION: DicomTag = DicomTag::new(0x0018
 pub(super) const IMAGE_POSITION_PATIENT: DicomTag = DicomTag::new(0x0020, 0x0032);
 pub(super) mod contrast;
 mod diffusion;
+mod repeats;
 pub(super) use diffusion::DiffusionAttribute;
 use diffusion::{diffusion_scalar, parse_diffusion_direction};
 /// Two patient positions closer than this are the same plane.
@@ -55,6 +56,7 @@ pub(super) fn acquisition_stack_key(
 ) -> Result<AcquisitionStackKey> {
     Ok(AcquisitionStackKey {
         isolated: None,
+        repeat: None,
         contrast: Default::default(),
         echoes: integer_list(echo_numbers, "EchoNumbers")?,
         temporal_position: single_integer(temporal_position, "TemporalPositionIdentifier")?,
@@ -281,6 +283,9 @@ fn qualifier_text(
     if let Some(i) = key.isolated {
         parts.push(format!("uncertain MR position · individual image {i}"));
     }
+    if let Some(n) = key.repeat {
+        parts.push(format!("inferred repeat {n} · verify grouping"));
+    }
     key.contrast.append(&mut parts);
     parts.join(" · ")
 }
@@ -349,6 +354,7 @@ fn single_integer(text: Option<&str>, name: &str) -> Result<Option<i32>> {
 pub(super) fn resolve_stacks(instances: &mut [CatalogInstance]) {
     relax_acquisition_without_coincident_positions(instances);
     contrast::resolve(instances);
+    repeats::resolve(instances);
     isolate_ambiguous(instances);
 }
 

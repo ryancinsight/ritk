@@ -33,6 +33,8 @@ mod registration;
 pub mod render;
 pub mod session;
 pub mod tools;
+#[cfg(not(target_arch = "wasm32"))]
+mod tracts;
 pub mod ui;
 pub mod viewer;
 mod volume;
