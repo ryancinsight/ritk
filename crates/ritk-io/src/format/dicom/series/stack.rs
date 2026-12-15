@@ -183,7 +183,7 @@ pub(super) fn partition_catalog_instances(
     output
 }
 
-fn stack_qualifiers(keys: &[AcquisitionStackKey]) -> Vec<Option<String>> {
+pub(super) fn stack_qualifiers(keys: &[AcquisitionStackKey]) -> Vec<Option<String>> {
     let Some(first) = keys.first() else {
         return Vec::new();
     };

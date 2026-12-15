@@ -293,10 +293,11 @@ fn member(
 pub(in crate::format::dicom) fn mr_groups<'a>(
     payloads: impl ExactSizeIterator<Item = &'a [u8]>,
     budget: &DicomReadBudget,
-) -> Result<Vec<usize>> {
+) -> Result<(Vec<usize>, std::collections::HashMap<usize, String>)> {
+    use std::collections::HashMap;
     let mut groups = vec![0; payloads.len()];
     if groups.len() < 2 {
-        return Ok(groups);
+        return Ok((groups, HashMap::new()));
     }
     let mut indices = Vec::new();
     let mut classic = Vec::new();
@@ -320,11 +321,27 @@ pub(in crate::format::dicom) fn mr_groups<'a>(
         }
     }
     stack::resolve_stacks(&mut classic);
-    let mut identities = std::collections::HashMap::new();
+    let mut identities = HashMap::new();
     for (i, item) in indices.into_iter().zip(classic) {
         groups[i] = *identities.entry((item.uid, item.stack)).or_insert(i + 1);
     }
-    Ok(groups)
+    let mut by_uid = HashMap::new();
+    for ((uid, stack), id) in identities {
+        let (ids, keys) = by_uid
+            .entry(uid)
+            .or_insert_with(|| (Vec::new(), Vec::new()));
+        ids.push(id);
+        keys.push(stack);
+    }
+    let mut labels = HashMap::new();
+    for (ids, keys) in by_uid.into_values() {
+        for (id, qualifier) in ids.into_iter().zip(stack::stack_qualifiers(&keys)) {
+            if let Some(label) = qualifier {
+                labels.insert(id, label);
+            }
+        }
+    }
+    Ok((groups, labels))
 }
 
 #[cfg(test)]

@@ -281,7 +281,7 @@ fn scan_files(
         )?;
     }
     if let Some(index) = selected_mr_index {
-        let groups = crate::format::dicom::series::mr_groups(
+        let (groups, _labels) = crate::format::dicom::series::mr_groups(
             accumulator
                 .slices
                 .iter()

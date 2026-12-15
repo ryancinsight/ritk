@@ -89,7 +89,7 @@ fn scan_catalog<'a, N: AsRef<str>>(
         }
         admitted.push((PathBuf::from(name), bytes));
     }
-    let groups =
+    let (groups, _labels) =
         crate::format::dicom::series::mr_groups(admitted.iter().map(|(_, b)| b.as_ref()), budget)?;
     for ((name, bytes), group) in admitted.into_iter().zip(groups) {
         let raw_len = bytes.len();
