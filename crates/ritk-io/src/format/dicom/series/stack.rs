@@ -148,6 +148,7 @@ pub(super) fn partition_catalog_instances(
             series_number: group.series_number,
             stack_key: group.stack,
             stack_qualifier: qualifier,
+            mr_stack: None,
         };
         if split {
             let kind = if group.secondary_capture {

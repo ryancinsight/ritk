@@ -30,6 +30,7 @@ pub struct DicomSeriesInfo {
     pub file_paths: Vec<PathBuf>,
     pub(crate) series_number: Option<i32>,
     pub(crate) stack_key: AcquisitionStackKey,
+    pub(crate) mr_stack: Option<std::sync::Arc<super::super::MrStack>>,
     pub(crate) stack_qualifier: Option<String>,
 }
 
@@ -56,7 +57,22 @@ impl DicomSeriesInfo {
             series_number: None,
             stack_key: AcquisitionStackKey::default(),
             stack_qualifier: None,
+            mr_stack: None,
         }
+    }
+
+    /// Attach one validated Enhanced MR frame group without altering file membership.
+    #[must_use]
+    pub fn with_mr_stack(mut self, stack: super::super::MrStack) -> Self {
+        self.stack_qualifier = Some(stack.label.clone());
+        self.mr_stack = Some(std::sync::Arc::new(stack));
+        self
+    }
+
+    /// Selected frames within the single source SOP, in spatial order.
+    #[must_use]
+    pub fn mr_stack(&self) -> Option<&super::super::MrStack> {
+        self.mr_stack.as_deref()
     }
 
     /// Series Number (0020,0011) from the first catalogued instance.

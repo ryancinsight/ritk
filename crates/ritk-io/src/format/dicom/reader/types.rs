@@ -44,6 +44,8 @@ pub struct DicomSliceMetadata {
     /// At least one monochrome JPEG 2000 frame contradicts Pixel Representation.
     /// The decoder follows each codestream. The source declaration is unchanged.
     pub jpeg2000_sign_conflict: bool,
+    /// Enhanced MR selection, preserving the original frame indices.
+    pub mr_stack: Option<std::sync::Arc<super::super::MrStack>>,
     /// BitsAllocated (0028,0100). Defaults to 16 when absent.
     pub bits_allocated: u16,
     /// Required BitsStored (0028,0101) value from the source instance.
@@ -127,6 +129,7 @@ impl Default for DicomSliceMetadata {
             stored_padding: None,
             exact_pixels: None,
             jpeg2000_sign_conflict: false,
+            mr_stack: None,
         }
     }
 }
