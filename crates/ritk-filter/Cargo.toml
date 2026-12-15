@@ -37,9 +37,9 @@ coeus-tensor = { workspace = true }
 leto = { workspace = true }
 leto-ops = { workspace = true }
 thiserror = { workspace = true }
+tracing = { workspace = true }
 
 [dev-dependencies]
-tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 ritk-core = { path = "../ritk-core", features = ["test-helpers"], version = "0.14.0" }
 criterion = { workspace = true }
