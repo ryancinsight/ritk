@@ -13,5 +13,6 @@ pub use loader::{
     read_native_dicom_series_with_uid, DicomReader,
 };
 pub(super) use members::decode_planes;
+pub(super) use scan::mr_groups;
 pub use scan::scan_dicom_directory;
 pub use types::DicomSeriesInfo;

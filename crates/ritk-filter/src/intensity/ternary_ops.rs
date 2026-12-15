@@ -135,14 +135,7 @@ impl<Op: TernaryOp> TernaryOpFilter<Op> {
             .zip(&cv)
             .map(|((&x, &y), &z)| Op::apply(x, y, z))
             .collect();
-        Image::from_flat_on(
-            values,
-            sa,
-            *a.origin(),
-            *a.spacing(),
-            *a.direction(),
-            backend,
-        )
+        Image::from_flat_like_on(values, a, backend)
     }
 }
 

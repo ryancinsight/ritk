@@ -56,12 +56,7 @@ where
         .interpolate(labels.data(), label_idx)
         .reshape(shape);
 
-    Image::new(
-        warped,
-        *reference.origin(),
-        *reference.spacing(),
-        *reference.direction(),
-    )
+    Image::new_like(warped, reference)
 }
 
 /// World-space centroid of every non-zero label in `labels`, returned as

@@ -217,3 +217,16 @@ mod fill_holes {
         );
     }
 }
+
+/// #1179: `map_flat_image` outputs stay on a beam-space source's grid.
+#[test]
+fn native_wrappers_keep_a_beam_space_coordinate_map() {
+    let src = ritk_image::test_support::phased_array_image();
+    let backend = coeus_core::SequentialBackend;
+    let fg = crate::morphology::types::ForegroundValue::ONE;
+    let eroded = binary_erode(&src, 1, fg, &backend).expect("same-shape output");
+    let filled = binary_fill_holes(&src, fg, &backend).expect("same-shape output");
+    for out in [&eroded, &filled] {
+        assert_eq!(out.coordinate_map(), src.coordinate_map());
+    }
+}

@@ -27,6 +27,7 @@ from pydicom.dataset import FileDataset, FileMetaDataset
 from pydicom.encaps import encapsulate
 from pydicom.uid import UID, CTImageStorage
 
+from dicom_fixture_writer import write_part10_fixture
 from ritk.io import read_image
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -169,10 +170,7 @@ CASES = [
 
 def _read_both(folder, ds):
     path = folder / "instance.dcm"
-    try:
-        ds.save_as(path, enforce_file_format=True)
-    except TypeError:  # pydicom 2.x on the Python 3.9 cell
-        ds.save_as(path, write_like_original=False)
+    write_part10_fixture(path, ds)
     reader = sitk.ImageFileReader()
     reader.SetImageIO("GDCMImageIO")
     reader.SetFileName(str(path))

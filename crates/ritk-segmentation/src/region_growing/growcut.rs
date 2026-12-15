@@ -113,13 +113,8 @@ pub fn growcut<B: Backend>(
 
     let tensor = Tensor::<f32, B>::from_slice([nz, ny, nx], &result)
         .expect("invariant: segmentation output length matches shape");
-    Image::new(
-        tensor,
-        *image.origin(),
-        *image.spacing(),
-        *image.direction(),
-    )
-    .expect("invariant: segmentation output tensor preserves the image rank")
+    Image::new_like(tensor, image)
+        .expect("invariant: segmentation output tensor preserves the image rank")
 }
 
 // ── Core automaton ────────────────────────────────────────────────────────────

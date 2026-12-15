@@ -19,7 +19,9 @@ hermetic offline.
 Because SimpleITK computes the comparison output via the same ITK code path that
 produced each upstream md5 baseline, asserting ritk == SimpleITK here is a
 faithful re-implementation of the cmake regression — the same input bytes, the
-same parameters, the same oracle.
+same parameters, the same oracle. The broad discrete Gaussian case instead
+uses independently evaluated scaled-Bessel coefficients: ITK’s legacy
+approximation differs even when the selected radius is identical.
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ import pytest
 sitk = pytest.importorskip("SimpleITK")
 
 import ritk  # noqa: E402
+from _discrete_gaussian_reference import unit_spacing_gaussian  # noqa: E402
 from _sitk_data import fetch_sha512  # noqa: E402
 
 _HERE = os.path.dirname(__file__)
@@ -76,13 +79,6 @@ def _rel(r, s, m=3):
 
 # Each case: (id mirroring <Filter>.yaml::tag, input name, ritk fn, sitk fn, tol).
 _CASES = [
-    (
-        "DiscreteGaussian/bigG",
-        "WhiteDots.png",
-        lambda ri: ritk.filter.discrete_gaussian(ri, 100.0),
-        lambda si: _dg(si, 100.0, 64),
-        1e-6,
-    ),
     (
         "DiscreteGaussian/float",
         "RA-Float.nrrd",
@@ -759,11 +755,17 @@ _BINARY_CASES = [
 ]
 
 
-def _dg(si, variance, mkw):
-    f = sitk.DiscreteGaussianImageFilter()
-    f.SetVariance(variance)
-    f.SetMaximumKernelWidth(mkw)
-    return f.Execute(si)
+def test_discrete_gaussian_bigg_on_whitedots():
+    """Retain the upstream bigG fixture, but validate the stable discrete kernel."""
+    ri, si = _pair("WhiteDots.png")
+    assert all(spacing == 1.0 for spacing in si.GetSpacing())
+    expected = unit_spacing_gaussian(sitk.GetArrayFromImage(si), 100.0)
+    actual = ritk.filter.discrete_gaussian(ri, 100.0).to_numpy()
+    if expected.ndim == 2 and actual.ndim == 3:
+        assert actual.shape[0] == 1
+        actual = actual[0]
+    np.testing.assert_array_equal(actual.shape, expected.shape)
+    assert np.max(np.abs(actual - expected)) < 1e-6 * np.max(np.abs(expected))
 
 
 @pytest.mark.parametrize("tag,name,rfn,sfn,tol", _CASES, ids=[c[0] for c in _CASES])

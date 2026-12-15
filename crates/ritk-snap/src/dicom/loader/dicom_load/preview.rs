@@ -30,11 +30,7 @@ fn load_preview(
     scan: impl FnOnce(&ritk_io::DicomReadBudget) -> Result<ritk_io::ScannedDicomSeries>,
     fallback: impl FnOnce(ritk_io::DicomReadBudget) -> Result<StandaloneCt>,
 ) -> Result<LoadedVolume> {
-    let budget = ritk_io::DicomReadBudget::try_new(
-        ritk_io::DicomReadBudget::DEFAULT.parser(),
-        SERIES_PREVIEW_DECODED_BYTE_BUDGET,
-        SERIES_PREVIEW_DECODED_BYTE_BUDGET,
-    )?;
+    let budget = preview_budget()?;
     let series = match scan(&budget) {
         Ok(series) => series,
         Err(e) => {
@@ -45,6 +41,15 @@ fn load_preview(
             )
         }
     };
+    let mosaic = super::super::mosaic::inspect(&series);
     let decoded = decode_dicom_series(series, &budget).context("decode DICOM preview instance")?;
-    loaded_volume_from_decoded_series(decoded)
+    mosaic.process(loaded_volume_from_decoded_series(decoded)?, &budget)
+}
+
+pub(crate) fn preview_budget() -> Result<ritk_io::DicomReadBudget> {
+    ritk_io::DicomReadBudget::try_new(
+        ritk_io::DicomReadBudget::DEFAULT.parser(),
+        SERIES_PREVIEW_DECODED_BYTE_BUDGET,
+        SERIES_PREVIEW_DECODED_BYTE_BUDGET,
+    )
 }

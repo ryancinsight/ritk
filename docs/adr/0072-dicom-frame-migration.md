@@ -20,6 +20,6 @@ Keeping the 0.6.0 literal shape and discarding classifications would include pad
 
 1. Compare the candidate against 0.6.0 with `cargo semver-checks check-release -p ritk-dicom --baseline-version 0.6.0 --release-type minor`. Confirm the two incompatible change classes in the migration guide. Repeat against the main source before the destination API to isolate any further changes.
 2. Verify signed and unsigned stored fields, inclusive ranges, calibrated values, transferred masks and unsupported syntax rejection. Compare owned and caller-provided outputs with the same inputs.
-3. Coordinate the codec provider, DICOM, I/O and downstream bindings in dependency order. Verify each published version with a fresh registry-only consumer before releasing dependents.
+3. Coordinate the codec provider, DICOM, I/O and downstream bindings in dependency order. Verify each published version with a fresh registry-only consumer before releasing dependents. The 2026-12-13 cohort ([#1505](https://github.com/ryancinsight/ritk/pull/1505)) published in one dependency-ordered `cargo publish` instead, so one clean consumer of the whole cohort replaces the per-version check; the [qualification checklist](../ritk-stable-qualification.md) tracks it.
 
 Re-enroll providers only after release approval and verification of downstream dependencies.

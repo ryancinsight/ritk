@@ -9,10 +9,27 @@ impl LoadedVolume {
     }
 
     pub(crate) fn load_status(&self, mut message: String) -> String {
+        match self.acquired_planes {
+            AcquiredPlanes::Mosaic => message.push_str(" — MR mosaic reconstructed from spatial tiles."),
+            AcquiredPlanes::MosaicPreview => message.push_str(" — MR mosaic sheet only. Tile geometry unverified. Measurements and linking disabled."),
+            _ => {}
+        }
+        if let Some(group) = self.selected_mr_stack() {
+            message.push_str(" — Enhanced MR. Showing one spatial group: ");
+            message.push_str(&group.label);
+            if !group.spacing_valid || !group.depth_valid {
+                message.push_str(". Incomplete or irregular geometry. Measurements limited.");
+            }
+        }
         if self.jpeg2000_sign_conflict() {
             message.push_str(" — JPEG 2000 signedness conflicts with DICOM Pixel Representation. Using codestream signedness. Review quantitative measurements.");
         }
         if let Some(meta) = &self.metadata {
+            if let Some(label) = &meta.classic_mr_group {
+                message.push_str(" — Split MR series. Showing ");
+                message.push_str(label);
+                message.push('.');
+            }
             if meta.series_instance_uid.is_none()
                 && meta.modality.as_deref() == Some("CT")
                 && meta.slices.len() == 1
@@ -21,6 +38,30 @@ impl LoadedVolume {
                     message.push_str(" — Standalone ACR-NEMA 2.0 CT. No DICOM identity. Grayscale display assumed.");
                 } else {
                     message.push_str(" — Invalid series UID. Opened as standalone CT.");
+                }
+            }
+            if meta.modality.as_deref() == Some("MR")
+                && self.acquired_planes == AcquiredPlanes::SourceInstances
+            {
+                let missing = meta
+                    .slices
+                    .iter()
+                    .filter(|s| s.image_position_patient.is_none())
+                    .count();
+                if missing > 0 && missing < meta.slices.len() {
+                    message.push_str(" — MR position missing. Display order inferred from available geometry and slice identifiers. Depth measurements and linking unavailable.");
+                } else if missing > 0
+                    || meta
+                        .slices
+                        .iter()
+                        .any(|s| s.image_orientation_patient.is_none())
+                {
+                    message.push_str(" — Incomplete MR geometry. Check order and orientation. Depth measurements and linking unavailable.");
+                }
+                if self.measurement_pixel_spacing().is_none() {
+                    message.push_str(
+                        " — Missing or inconsistent MR pixel spacing. Measurements unavailable.",
+                    );
                 }
             }
             let corrected = meta.slice_sources.as_ref().is_some_and(|v| {

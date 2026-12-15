@@ -152,11 +152,9 @@ where
     B: coeus_core::Backend + ComputeBackend + Default,
     B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32> + CpuAddressableStorageMut<f32>,
 {
-    Image::from_flat(
+    Image::from_flat_like_on(
         resample_moving_at_world(&fixed_world_points(reference), moving, transform)?,
-        reference.shape(),
-        *reference.origin(),
-        *reference.spacing(),
-        *reference.direction(),
+        reference,
+        &B::default(),
     )
 }

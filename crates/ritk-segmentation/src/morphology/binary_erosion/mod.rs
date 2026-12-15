@@ -57,7 +57,7 @@ impl BinaryErosion {
         let output = erode(flat, &shape, self.radius);
         let tensor = Tensor::<f32, B>::from_slice_on(shape, &output, &device)
             .expect("invariant: segmentation output length matches shape");
-        Image::new(tensor, *mask.origin(), *mask.spacing(), *mask.direction())
+        Image::new_like(tensor, mask)
             .expect("invariant: segmentation output tensor preserves the image rank")
     }
 
@@ -76,12 +76,9 @@ impl BinaryErosion {
         B: coeus_core::ComputeBackend,
         B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
-        ritk_image::Image::from_flat_on(
+        ritk_image::Image::from_flat_like_on(
             erode(mask.data_slice()?, &mask.shape(), self.radius),
-            mask.shape(),
-            *mask.origin(),
-            *mask.spacing(),
-            *mask.direction(),
+            mask,
             backend,
         )
     }

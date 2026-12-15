@@ -408,3 +408,15 @@ fn test_3d_band_select_correct_voxel_count() {
         inside_count
     );
 }
+
+/// #1179: a threshold mask stays on a beam-space source's grid.
+#[test]
+fn binary_threshold_keeps_a_beam_space_coordinate_map() {
+    let src = ritk_image::test_support::curvilinear_image();
+    let filter = BinaryThreshold::new(-1.0, 1.0);
+    assert_eq!(filter.apply(&src).coordinate_map(), src.coordinate_map());
+    let native = filter
+        .apply_native(&src, &B::default())
+        .expect("same-shape mask");
+    assert_eq!(native.coordinate_map(), src.coordinate_map());
+}

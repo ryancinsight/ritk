@@ -368,12 +368,7 @@ impl IsolatedWatershed {
         let device = B::default();
         let tensor = Tensor::<f32, B>::from_slice_on(dims, &labels, &device)?;
 
-        Image::new(
-            tensor,
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
-        )
+        Image::new_like(tensor, image)
     }
 
     /// Apply isolated watershed to a Coeus-native image.

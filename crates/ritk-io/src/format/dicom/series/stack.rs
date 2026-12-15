@@ -22,6 +22,7 @@ pub(super) const ACQUISITION_NUMBER: DicomTag = DicomTag::new(0x0020, 0x0012);
 pub(super) const DIFFUSION_B_VALUE: DicomTag = DicomTag::new(0x0018, 0x9087);
 pub(super) const DIFFUSION_GRADIENT_ORIENTATION: DicomTag = DicomTag::new(0x0018, 0x9089);
 pub(super) const IMAGE_POSITION_PATIENT: DicomTag = DicomTag::new(0x0020, 0x0032);
+pub(super) mod contrast;
 mod diffusion;
 pub(super) use diffusion::DiffusionAttribute;
 use diffusion::{diffusion_scalar, parse_diffusion_direction};
@@ -29,6 +30,10 @@ use diffusion::{diffusion_scalar, parse_diffusion_direction};
 const COINCIDENT_POSITION_MM: f64 = 0.01;
 
 pub(super) struct CatalogInstance {
+    pub(super) number: Option<i32>,
+    pub(super) location: Option<f64>,
+    pub(super) orientation: Option<[f64; 6]>,
+    pub(super) contrast: contrast::Contrast,
     pub(super) secondary_capture: bool,
     pub(super) uid: ArrayString<64>,
     pub(super) description: String,
@@ -49,6 +54,8 @@ pub(super) fn acquisition_stack_key(
     diffusion_direction: Option<DiffusionAttribute<'_>>,
 ) -> Result<AcquisitionStackKey> {
     Ok(AcquisitionStackKey {
+        isolated: None,
+        contrast: Default::default(),
         echoes: integer_list(echo_numbers, "EchoNumbers")?,
         temporal_position: single_integer(temporal_position, "TemporalPositionIdentifier")?,
         acquisition_number: single_integer(acquisition_number, "AcquisitionNumber")?,
@@ -82,14 +89,18 @@ pub(super) fn parse_patient_position(text: Option<&str>) -> Option<[Length; 3]> 
 pub(super) fn partition_catalog_instances(
     mut instances: Vec<CatalogInstance>,
 ) -> Vec<DicomSeriesInfo> {
-    relax_acquisition_without_coincident_positions(&mut instances);
+    resolve_stacks(&mut instances);
     let mut groups: Vec<Group> = Vec::new();
+    // Ambiguous MR series can yield one group per image.
+    let mut indices = HashMap::new();
     for instance in instances {
-        if let Some(group) = groups.iter_mut().find(|group| {
-            group.uid == instance.uid
-                && group.stack == instance.stack
-                && group.secondary_capture == instance.secondary_capture
-        }) {
+        let key = (
+            instance.uid,
+            instance.stack.clone(),
+            instance.secondary_capture,
+        );
+        let index = *indices.entry(key).or_insert(groups.len());
+        if let Some(group) = groups.get_mut(index) {
             group.missing_position |= instance.position.is_none();
             if group.common_position != instance.position {
                 group.common_position = None;
@@ -111,6 +122,7 @@ pub(super) fn partition_catalog_instances(
         });
     }
 
+    drop(indices);
     let mut by_uid: HashMap<ArrayString<64>, Vec<usize>> = HashMap::new();
     for (index, group) in groups.iter().enumerate() {
         by_uid.entry(group.uid).or_default().push(index);
@@ -145,6 +157,8 @@ pub(super) fn partition_catalog_instances(
             series_number: group.series_number,
             stack_key: group.stack,
             stack_qualifier: qualifier,
+            mr_stack: None,
+            source_index: None,
         };
         if split {
             let kind = if group.secondary_capture {
@@ -178,7 +192,7 @@ pub(super) fn partition_catalog_instances(
     output
 }
 
-fn stack_qualifiers(keys: &[AcquisitionStackKey]) -> Vec<Option<String>> {
+pub(super) fn stack_qualifiers(keys: &[AcquisitionStackKey]) -> Vec<Option<String>> {
     let Some(first) = keys.first() else {
         return Vec::new();
     };
@@ -264,6 +278,10 @@ fn qualifier_text(
             None => "direction unspecified".to_owned(),
         });
     }
+    if let Some(i) = key.isolated {
+        parts.push(format!("uncertain MR position · individual image {i}"));
+    }
+    key.contrast.append(&mut parts);
     parts.join(" · ")
 }
 
@@ -328,6 +346,59 @@ fn single_integer(text: Option<&str>, name: &str) -> Result<Option<i32>> {
     }
 }
 
+pub(super) fn resolve_stacks(instances: &mut [CatalogInstance]) {
+    relax_acquisition_without_coincident_positions(instances);
+    contrast::resolve(instances);
+    isolate_ambiguous(instances);
+}
+
+// Run only on affected UIDs after separating contrasts. Both folder and
+// dropped-file catalogs must retain every image when a grid cannot be fit.
+fn isolate_ambiguous(instances: &mut [CatalogInstance]) {
+    use crate::format::dicom::reader::scan::mr_order::{plan, Plane};
+    if !instances
+        .iter()
+        .any(|i| i.modality.as_str() == "MR" && i.position.is_none())
+    {
+        return;
+    }
+    let mut groups = HashMap::new();
+    for (index, item) in instances
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| i.modality.as_str() == "MR")
+    {
+        groups
+            .entry((item.uid, item.stack.clone()))
+            .or_insert_with(Vec::new)
+            .push(index);
+    }
+    for indices in groups.into_values() {
+        if indices.iter().all(|&i| instances[i].position.is_none())
+            || indices.iter().all(|&i| instances[i].position.is_some())
+        {
+            continue;
+        }
+        let mut planes = indices
+            .iter()
+            .map(|&i| {
+                let item = &instances[i];
+                Plane {
+                    position: item.position.map(|p| p.map(|l| l.in_unit::<Millimeter>())),
+                    orientation: item.orientation,
+                    location: item.location,
+                    number: item.number,
+                }
+            })
+            .collect::<Vec<_>>();
+        if plan(&mut planes).is_none() {
+            for (number, i) in indices.into_iter().enumerate() {
+                instances[i].stack.isolated = Some(number + 1);
+            }
+        }
+    }
+}
+
 fn relax_acquisition_without_coincident_positions(instances: &mut [CatalogInstance]) {
     let mut buckets: HashMap<(ArrayString<64>, AcquisitionStackKey), Vec<usize>> = HashMap::new();
     for (index, instance) in instances.iter().enumerate() {
@@ -349,6 +420,11 @@ fn relax_acquisition_without_coincident_positions(instances: &mut [CatalogInstan
 }
 
 fn acquisitions_share_a_position(instances: &[CatalogInstance], indices: &[usize]) -> bool {
+    if indices.iter().all(|&i| {
+        instances[i].stack.acquisition_number == instances[indices[0]].stack.acquisition_number
+    }) {
+        return false;
+    }
     for (offset, left_index) in indices.iter().enumerate() {
         for right_index in indices.iter().skip(offset + 1) {
             let left = &instances[*left_index];

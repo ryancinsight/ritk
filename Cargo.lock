@@ -895,9 +895,9 @@ dependencies = [
 
 [[package]]
 name = "coeus-autograd"
-version = "0.14.0"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c5b044b0b9f46c1f802df0ca7a40f28f12c00cdae9c33267c59fd9aab68e315d"
+checksum = "c0846877604bc81b0b26279fc48eeb8ea3aae201388db6e88e50eab059c1a23e"
 dependencies = [
  "apollo-fft",
  "coeus-core",
@@ -912,9 +912,9 @@ dependencies = [
 
 [[package]]
 name = "coeus-core"
-version = "0.14.0"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc0e67a532c9f56ba56852c9733293574b93100bcc2ee8e37cff00e4fdb2b4ad"
+checksum = "4a4a6b60854d1e175acae149ee6b050767784ea73718d1a387e6be9e16ea6c8f"
 dependencies = [
  "bytemuck",
  "eunomia 0.12.3",
@@ -928,9 +928,9 @@ dependencies = [
 
 [[package]]
 name = "coeus-cpu"
-version = "0.14.0"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "44a9c725ae7340f94e54acf8d84ced0a6fb9ae486a3a5a4a4f5f8655c6ebe2fc"
+checksum = "2874af5659638693c67db3f637d392b0fb13b98b8e7530dafcced30c36f82b9d"
 dependencies = [
  "coeus-core",
  "leto",
@@ -939,9 +939,9 @@ dependencies = [
 
 [[package]]
 name = "coeus-nn"
-version = "0.14.0"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1b7264470d4553ac96b43548f3053e1af1e9fcff84f26c705c4afbb31ce9dad5"
+checksum = "fa954647ed6d853cb907944dc196c4d53e35bfb7eae97046a6d701002edb8962"
 dependencies = [
  "coeus-autograd",
  "coeus-core",
@@ -955,9 +955,9 @@ dependencies = [
 
 [[package]]
 name = "coeus-ops"
-version = "0.14.0"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c133a23161419123fc90ed908b0aa2291a23baa403af6cc39d94ea91a793abe0"
+checksum = "c15dffe83781389ed602c38a977c2f4c695705a5c9bb65a4a11a5d91cd19a54b"
 dependencies = [
  "bytemuck",
  "coeus-core",
@@ -973,9 +973,9 @@ dependencies = [
 
 [[package]]
 name = "coeus-optim"
-version = "0.14.0"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b4cc08e142e6c2bf5d5d08b5ec3f133476996dcf3c0843814586eee9d5aa671b"
+checksum = "6e43f696c8bb8f6dcc169a2e605638df8ad0242de23cd17a94c56e778ad077d8"
 dependencies = [
  "coeus-autograd",
  "coeus-core",
@@ -988,9 +988,9 @@ dependencies = [
 
 [[package]]
 name = "coeus-sparse"
-version = "0.14.0"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0c26c5f94e6f942603305f7d32a3471fb0ce45760bdc8606b28752f651046d7c"
+checksum = "960bcfa98d117c18753515f539c03d677c105e9569ed8774d2cf1d74d82bca38"
 dependencies = [
  "coeus-core",
  "coeus-tensor",
@@ -1000,9 +1000,9 @@ dependencies = [
 
 [[package]]
 name = "coeus-tensor"
-version = "0.14.0"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fbad2c88918f208c5e4a97818d0696247f640e22ce81b81c98cf45db1b5579d0"
+checksum = "3aa082dc4b663c38ed8f00d3817cbe8526e11c39bba96d60b50398837ede14e2"
 dependencies = [
  "bytemuck",
  "coeus-core",
@@ -5599,7 +5599,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-analyze"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -5618,7 +5618,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-annotation"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "ritk-spatial",
  "serde",
@@ -5710,7 +5710,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-core"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "coeus-core",
  "coeus-tensor",
@@ -5787,7 +5787,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-filter"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "apollo-fft",
@@ -5833,7 +5833,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-image"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "coeus-autograd",
@@ -5851,7 +5851,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-image-io"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ritk-codecs",
  "ritk-diffusion-scheme",
@@ -5862,7 +5862,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-interpolation"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "coeus-core",
@@ -5938,7 +5938,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-jpeg"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "coeus-core",
@@ -5953,7 +5953,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-metaimage"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -5969,7 +5969,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-mgh"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -5989,7 +5989,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-mif"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -6004,7 +6004,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-minc"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -6020,7 +6020,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-model"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "coeus-autograd",
  "coeus-core",
@@ -6047,7 +6047,7 @@ version = "0.2.1"
 
 [[package]]
 name = "ritk-nifti"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "coeus-core",
@@ -6065,7 +6065,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-nrrd"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -6099,7 +6099,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-png"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "coeus-core",
@@ -6138,7 +6138,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-registration"
-version = "0.58.0"
+version = "0.59.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -6178,7 +6178,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-segmentation"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -6273,7 +6273,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-statistics"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "coeus-core",
@@ -6298,7 +6298,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-tensor-ops"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "coeus-core",
@@ -6312,7 +6312,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-tiff"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -6343,7 +6343,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-transform"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "coeus-autograd",
  "coeus-core",
@@ -6386,7 +6386,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-vtk"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "base64",

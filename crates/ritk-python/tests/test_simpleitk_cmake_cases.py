@@ -7,7 +7,7 @@ parameter set, and an ``md5hash`` of the ITK-computed output (the cmake test
 downloads the baseline and compares the hash).
 
 This module mirrors those upstream test cases for the filters ritk implements:
-it drives ritk **and** live SimpleITK with the *exact same* parameter values the
+for the parity cases, it drives ritk **and** live SimpleITK with the *exact same* parameter values the
 upstream YAML pins, and asserts agreement. SimpleITK computing the output here is
 equivalent to the upstream baseline (same ITK code path that produced the md5),
 so this is a faithful re-implementation of the cmake cases that does not require
@@ -18,6 +18,7 @@ mirrors. Input images that ritk cannot represent (RGB / multi-component) are
 exercised on the scalar ``cthead1`` the suite also ships, with the upstream
 parameter values preserved.
 
+The large discrete Gaussian case uses an independent scaled-Bessel oracle.
 Skips cleanly when SimpleITK or the object store is unavailable.
 """
 
@@ -29,6 +30,7 @@ import pytest
 sitk = pytest.importorskip("SimpleITK")
 
 import ritk  # noqa: E402
+from _discrete_gaussian_reference import unit_spacing_gaussian  # noqa: E402
 
 from test_sitk_filter_corpus_parity import fetch, IMAGE  # noqa: E402
 
@@ -38,9 +40,7 @@ def cthead():
     """cthead1 as (ritk, sitk-float) at native spacing, plus a spacing-1.0 pair.
 
     Some upstream cases (e.g. DiscreteGaussian ``bigG``) use unit-spacing PNG
-    inputs; large physical variances on the native (0.35 mm) spacing overflow the
-    ITK Bessel kernel identically in ITK and ritk, so those cases are run on the
-    unit-spacing view to match the upstream input geometry.
+    inputs, so those cases run on a unit-spacing view to match their geometry.
     """
     path = fetch(IMAGE)
     si = sitk.Cast(sitk.ReadImage(path), sitk.sitkFloat32)
@@ -84,12 +84,26 @@ def test_smoothing_recursive_gaussian_sigma5(cthead):
 # unit-spacing PNG, so run on the spacing-1.0 view).
 def test_discrete_gaussian_bigG(cthead):
     _, _, ri1, si1 = cthead
-    r = ritk.filter.discrete_gaussian(ri1, 100.0)
-    f = sitk.DiscreteGaussianImageFilter()
-    f.SetVariance(100.0)
-    f.SetMaximumKernelWidth(64)
-    s = f.Execute(si1)
-    assert _rel(r, s) < 1e-6
+    # The legacy ITK Bessel approximation differs even at the same radius.
+    expected = unit_spacing_gaussian(sitk.GetArrayFromImage(si1), 100.0)
+    actual = ritk.filter.discrete_gaussian(ri1, 100.0).to_numpy()
+    np.testing.assert_array_equal(actual.shape, (1, *expected.shape))
+    assert np.max(np.abs(actual[0] - expected)) < 1e-6 * np.max(np.abs(expected))
+
+
+@pytest.mark.parametrize("variance,radius", [(100.0, 26), (900.0, 77)])
+def test_discrete_gaussian_impulse(variance, radius):
+    center = 160
+    samples = np.zeros((1, 3, 2 * center + 1), dtype=np.float32)
+    samples[:, :, center] = 1.0
+    image = ritk.Image(samples)
+    expected = unit_spacing_gaussian(samples, variance)
+    actual = ritk.filter.discrete_gaussian(image, variance).to_numpy()
+    np.testing.assert_array_equal(
+        np.flatnonzero(actual[0, 1]), np.arange(center - radius, center + radius + 1)
+    )
+    np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-8)
+    np.testing.assert_allclose(actual[0, 1].sum(dtype=np.float64), 1.0, rtol=0, atol=1e-6)
 
 
 # ── MedianImageFilter.yaml :: tag "defaults" (Radius=1) ────────────────────────

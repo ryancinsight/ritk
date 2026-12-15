@@ -28,6 +28,7 @@ impl DicomReadMetadata {
             high_bit: self.high_bit,
             photometric_interpretation: self.photometric_interpretation,
             slice_sources: self.slice_sources.clone(),
+            classic_mr_group: self.classic_mr_group.clone(),
             slices: self
                 .slices
                 .iter()
@@ -77,6 +78,7 @@ impl DicomSliceMetadata {
             stored_padding: self.stored_padding,
             exact_pixels: self.exact_pixels.clone(),
             jpeg2000_sign_conflict: self.jpeg2000_sign_conflict,
+            mr_stack: self.mr_stack.clone(),
         }
     }
 }

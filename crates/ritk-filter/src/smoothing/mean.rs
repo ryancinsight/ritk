@@ -86,14 +86,7 @@ impl MeanImageFilter {
         B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
         let values = self.mean_values(image.data_slice()?, image.shape());
-        ritk_image::Image::from_flat_on(
-            values,
-            image.shape(),
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
-            backend,
-        )
+        ritk_image::Image::from_flat_like_on(values, image, backend)
     }
 
     fn mean_values(&self, values: &[f32], dims: [usize; 3]) -> Vec<f32> {

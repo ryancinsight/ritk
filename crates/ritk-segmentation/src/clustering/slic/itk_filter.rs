@@ -138,12 +138,7 @@ impl ItkSlicFilter {
         let labels = self.labels(&values, shape, [spacing[0], spacing[1], spacing[2]]);
         let device = B::default();
         let tensor = Tensor::<f32, B>::from_slice_on(shape, &labels, &device)?;
-        Image::new(
-            tensor,
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
-        )
+        Image::new_like(tensor, image)
     }
 
     /// Apply fixed-grid SLIC to a Coeus-native 3-D image.
