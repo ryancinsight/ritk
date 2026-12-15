@@ -51,7 +51,6 @@ impl GradientImageFilter {
         let by = dy.data_slice()?;
         let bz = dz.data_slice()?;
         let n = bx.len();
-        let dims = image.shape();
         let mut interleaved = vec![0.0f32; n * 3];
         for i in 0..n {
             interleaved[3 * i] = bx[i];
@@ -59,14 +58,7 @@ impl GradientImageFilter {
             interleaved[3 * i + 2] = bz[i];
         }
 
-        ColorVolume::<f32, B, 3>::from_flat_on(
-            interleaved,
-            dims,
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
-            backend,
-        )
+        ColorVolume::<f32, B, 3>::from_flat_like_on(interleaved, image, backend)
     }
 }
 
@@ -104,7 +96,6 @@ impl GradientRecursiveGaussianImageFilter {
         let by = dy;
         let bz = dz;
         let n = bx.len();
-        let dims = image.shape();
         let mut interleaved = vec![0.0f32; n * 3];
         for i in 0..n {
             interleaved[3 * i] = bx[i];
@@ -113,13 +104,6 @@ impl GradientRecursiveGaussianImageFilter {
         }
 
         // sitk component order: 0 = ∂/∂x, 1 = ∂/∂y, 2 = ∂/∂z.
-        ColorVolume::<f32, B, 3>::from_flat_on(
-            interleaved,
-            dims,
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
-            backend,
-        )
+        ColorVolume::<f32, B, 3>::from_flat_like_on(interleaved, image, backend)
     }
 }

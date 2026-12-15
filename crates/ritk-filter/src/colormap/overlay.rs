@@ -66,7 +66,7 @@ impl LabelToRGBFilter {
         B: coeus_core::ComputeBackend,
         B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
-        let (vals, dims) = extract_image_vec(image)?;
+        let (vals, _) = extract_image_vec(image)?;
         let n = vals.len();
         let (mut r, mut g, mut b) = (vec![0.0f32; n], vec![0.0f32; n], vec![0.0f32; n]);
         for (i, &v) in vals.iter().enumerate() {
@@ -86,14 +86,7 @@ impl LabelToRGBFilter {
             interleaved[3 * i + 1] = g[i];
             interleaved[3 * i + 2] = b[i];
         }
-        ColorVolume::<f32, B, 3>::from_flat_on(
-            interleaved,
-            dims,
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
-            backend,
-        )
+        ColorVolume::<f32, B, 3>::from_flat_like_on(interleaved, image, backend)
     }
 }
 
@@ -138,6 +131,9 @@ impl LabelOverlayFilter {
         B: coeus_core::ComputeBackend,
         B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
+        if image.coordinate_map() != label.coordinate_map() {
+            bail!("LabelOverlay: image and label coordinate maps differ");
+        }
         let (gray, dims) = extract_image_vec(image)?;
         let (lab, ldims) = extract_image_vec(label)?;
         if dims != ldims {
@@ -168,14 +164,7 @@ impl LabelOverlayFilter {
             interleaved[3 * i + 1] = g[i];
             interleaved[3 * i + 2] = b[i];
         }
-        ColorVolume::<f32, B, 3>::from_flat_on(
-            interleaved,
-            dims,
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
-            backend,
-        )
+        ColorVolume::<f32, B, 3>::from_flat_like_on(interleaved, image, backend)
     }
 }
 
