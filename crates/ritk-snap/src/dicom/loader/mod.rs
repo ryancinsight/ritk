@@ -30,6 +30,7 @@ use anyhow::{Context, Result};
 mod bytes;
 mod convert;
 mod dicom_load;
+pub(crate) mod enhanced_mr;
 pub(crate) mod initial;
 mod mosaic;
 mod nifti_load;

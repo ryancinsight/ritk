@@ -8,7 +8,7 @@ use ritk_dicom::{dataset::DicomFile, DicomTag};
 fn missing_mr_position_keeps_source_identity_and_disables_depth() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let files = write_study(dir.path(), "MR", SERIES_UID, &SAMPLES)?;
-    let path = dir.path().join("b.dcm");
+    let path = dir.path().join(&files[1].0);
     let mut obj = DicomFile::open(&path)?;
     obj.remove_element(DicomTag::new(0x20, 0x32));
     obj.write_to_file(&path)?;
@@ -18,7 +18,7 @@ fn missing_mr_position_keeps_source_identity_and_disables_depth() -> Result<()> 
         .map(|(name, data)| {
             (
                 name.clone(),
-                if name == "b.dcm" {
+                if name == &files[1].0 {
                     bytes.as_slice()
                 } else {
                     data.as_slice()
