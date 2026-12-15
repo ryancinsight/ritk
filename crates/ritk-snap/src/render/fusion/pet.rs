@@ -158,18 +158,40 @@ fn sample(pet: &LoadedVolume, mut point: [f64; 3], enhanced: bool) -> Option<f64
     })
 }
 
-#[cfg(test)]
-mod tests;
-
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn validate_pet_pair(
     primary: &LoadedVolume,
     pet: &LoadedVolume,
 ) -> Result<(), FusionError> {
-    validate_volume(primary, "primary")?;
-    validate_volume(pet, "PET")?;
+    let a = validate_volume(primary, "primary")?;
+    let b = validate_volume(pet, "PET")?;
     if reference(primary)? != reference(pet)? {
         return Err(FusionError::IncompatibleFrameOfReference);
+    }
+    // Reject disjoint fields even when the scanner reused its frame UID.
+    for (source, target, shape, bounds) in [
+        (&a, &b, primary.shape, pet.shape),
+        (&b, &a, pet.shape, primary.shape),
+    ] {
+        let mut low = [f64::INFINITY; 3];
+        let mut high = [f64::NEG_INFINITY; 3];
+        for bits in 0..8 {
+            let corner = std::array::from_fn(|i| {
+                if bits & (1 << i) == 0 {
+                    0.
+                } else {
+                    (shape[i] - 1) as f64
+                }
+            });
+            let p = target.patient_to_voxel(source.voxel_to_patient(corner));
+            for i in 0..3 {
+                low[i] = low[i].min(p[i]);
+                high[i] = high[i].max(p[i]);
+            }
+        }
+        if (0..3).any(|i| high[i] < -1e-6 || low[i] > (bounds[i] - 1) as f64 + 1e-6) {
+            return Err(FusionError::NoPhysicalOverlap);
+        }
     }
     GrayscalePresentation::for_volume(pet).map_err(|source| FusionError::InvalidPresentation {
         volume: "PET",
@@ -177,3 +199,6 @@ pub(crate) fn validate_pet_pair(
     })?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

@@ -98,15 +98,9 @@ impl SnapApp {
             if ClassicPetDisplay::for_volume(&pet).is_some() || meta.enhanced_pet_suv.is_some() {
                 (10., "PET SUVbw")
             } else {
-                let max = pet
-                    .data
-                    .iter()
-                    .copied()
-                    .filter(|x| x.is_finite())
-                    .fold(0_f32, f32::max);
-                ensure!(max > 0., "No positive PET signal");
+                let high = activity_window(&pet)?;
                 (
-                    f64::from(max),
+                    high,
                     if meta.pet_pixels_in_bq_per_ml {
                         "PET Bq/mL"
                     } else {
@@ -129,4 +123,31 @@ impl SnapApp {
         }));
         Ok(status)
     }
+}
+
+// A few intense voxels can wash out most of a whole-body study. Use a
+// bounded histogram to window the positive, non-padding signal.
+fn activity_window(pet: &LoadedVolume) -> Result<f64> {
+    let samples = || {
+        pet.data.iter().copied().enumerate().filter_map(|(i, x)| {
+            (x.is_finite() && x > 0. && pet.padding.is_padding(i) != Some(true))
+                .then_some(f64::from(x))
+        })
+    };
+    let max = samples().fold(0_f64, f64::max);
+    ensure!(max > 0., "No positive PET signal");
+    let mut bins = [0_usize; 2048];
+    let mut count = 0;
+    for x in samples() {
+        bins[((x / max) * 2047.) as usize] += 1;
+        count += 1;
+    }
+    let mut tail = count / 200;
+    for (i, n) in bins.into_iter().enumerate().rev() {
+        if n > tail {
+            return Ok(max * (i + 1) as f64 / 2048.);
+        }
+        tail -= n;
+    }
+    Ok(max)
 }
