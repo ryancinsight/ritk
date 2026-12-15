@@ -31,6 +31,7 @@ mod bytes;
 mod convert;
 mod dicom_load;
 pub(crate) mod initial;
+mod mosaic;
 mod nifti_load;
 mod scan;
 #[cfg(test)]

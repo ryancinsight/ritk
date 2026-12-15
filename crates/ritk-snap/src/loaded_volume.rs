@@ -20,6 +20,10 @@ pub enum AcquiredPlanes {
     /// Every plane is an acquired frame of the single retained object, whose
     /// object-level attributes apply to each frame.
     ObjectFrames,
+    /// Spatial tiles from one validated Siemens MR mosaic.
+    Mosaic,
+    /// Unresolved mosaic sheet, unsuitable for physical measurements.
+    MosaicPreview,
 }
 
 /// Type-erased loaded volume for viewer use (avoids propagating `<B: Backend>` through UI).
@@ -209,6 +213,9 @@ impl LoadedVolume {
     /// conflict returns `None` instead of using display fallback geometry.
     /// Non-DICOM volumes use their format geometry.
     pub(crate) fn measurement_pixel_spacing(&self) -> Option<PixelSpacing> {
+        if self.acquired_planes == AcquiredPlanes::MosaicPreview {
+            return None;
+        }
         let Some(metadata) = self.metadata.as_deref() else {
             return Some(PixelSpacing {
                 row: Length::from_unit::<Millimeter>(self.spacing[1]),
@@ -239,6 +246,9 @@ impl LoadedVolume {
     /// maximum-relative-deviation policy; display spacing is never a fallback.
     pub(crate) fn measurement_slice_spacing(&self) -> Option<Length> {
         let metadata = self.metadata.as_deref()?;
+        if self.acquired_planes == AcquiredPlanes::Mosaic {
+            return Some(Length::from_unit::<Millimeter>(self.spacing[0]));
+        }
         let basis = |orientation: [f64; 6]| {
             let column =
                 Vector::new([orientation[0], orientation[1], orientation[2]]).normalized()?;

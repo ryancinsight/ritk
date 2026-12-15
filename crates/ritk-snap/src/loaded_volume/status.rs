@@ -9,6 +9,11 @@ impl LoadedVolume {
     }
 
     pub(crate) fn load_status(&self, mut message: String) -> String {
+        match self.acquired_planes {
+            AcquiredPlanes::Mosaic => message.push_str(" — MR mosaic reconstructed from spatial tiles."),
+            AcquiredPlanes::MosaicPreview => message.push_str(" — MR mosaic sheet only. Tile geometry unverified. Measurements and linking disabled."),
+            _ => {}
+        }
         if self.jpeg2000_sign_conflict() {
             message.push_str(" — JPEG 2000 signedness conflicts with DICOM Pixel Representation. Using codestream signedness. Review quantitative measurements.");
         }
