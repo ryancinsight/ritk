@@ -204,12 +204,12 @@ fn partition(source: &FrameSource<'_>) -> Result<Vec<MrStack>> {
             label.push_str(component.trim());
         }
         output.push(MrStack {
-            instance,
-            key,
             label,
             frames,
             spacing_valid,
             depth_valid,
+            instance,
+            key,
         });
     }
     Ok(output)
