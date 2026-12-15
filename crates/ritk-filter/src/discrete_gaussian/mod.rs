@@ -8,7 +8,7 @@
 //!   g\[k\] = e^{-t} · I_{|k|}(t)   for k in {-r,...,r}
 //! where I_n is the modified Bessel function of the first kind. One-sided
 //! coefficients are accumulated until the mass g\[0\] + 2·Sum_{i>=1} g\[i\]
-//! reaches 1 - maximum_error (radius capped at 128), then normalised by that sum.
+//! reaches 1 - maximum_error, then normalised by that sum.
 //! The discrete model matches ITK. Wider support and arithmetic can differ.
 //!
 //! # Boundary Conditions
@@ -156,12 +156,14 @@ impl<B: Backend> DiscreteGaussianFilter<B> {
     fn kernels_for_spacing<const D: usize>(
         &self,
         spacing: &ritk_spatial::Spacing<D>,
+        dims: [usize; D],
     ) -> [Option<Vec<f32>>; D] {
         discrete_gaussian_kernels::<D>(
             &self.variance,
             self.maximum_error,
             self.spacing_mode,
             spacing,
+            dims,
         )
     }
 
@@ -176,7 +178,7 @@ impl<B: Backend> DiscreteGaussianFilter<B> {
             .try_into()
             .expect("DiscreteGaussianFilter preserves the const-generic image rank");
 
-        let kernels = self.kernels_for_spacing::<D>(spacing);
+        let kernels = self.kernels_for_spacing::<D>(spacing, dims);
         if kernels.iter().all(|k| k.is_none()) {
             return data;
         }
@@ -210,7 +212,7 @@ impl<B: Backend> DiscreteGaussianFilter<B> {
         BC::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
         let (vals, dims) = ritk_tensor_ops::native::extract_image_vec(image)?;
-        let kernels = self.kernels_for_spacing::<3>(image.spacing());
+        let kernels = self.kernels_for_spacing::<3>(image.spacing(), dims);
         let result = if kernels.iter().all(|k| k.is_none()) {
             vals
         } else {
@@ -236,6 +238,7 @@ pub(crate) fn discrete_gaussian_kernels<const D: usize>(
     maximum_error: f64,
     spacing_mode: SpacingMode,
     spacing: &ritk_spatial::Spacing<D>,
+    dims: [usize; D],
 ) -> [Option<Vec<f32>>; D] {
     std::array::from_fn(|d| {
         let v = if d < variance.len() {
@@ -251,7 +254,7 @@ pub(crate) fn discrete_gaussian_kernels<const D: usize>(
         };
         let pixel_variance = sigma * sigma;
         if pixel_variance >= VARIANCE_MIN {
-            let kernel = gaussian_operator_1d(pixel_variance, maximum_error);
+            let kernel = gaussian_operator_1d(pixel_variance, maximum_error, dims[d], 0);
             if kernel.len() > 1 {
                 return Some(kernel);
             }
@@ -272,7 +275,8 @@ pub(crate) fn discrete_gaussian_smooth_flat(
     maximum_error: f64,
     spacing_mode: SpacingMode,
 ) -> Vec<f32> {
-    let kernels = discrete_gaussian_kernels::<3>(variance, maximum_error, spacing_mode, spacing);
+    let kernels =
+        discrete_gaussian_kernels::<3>(variance, maximum_error, spacing_mode, spacing, dims);
     if kernels.iter().all(|k| k.is_none()) {
         vals
     } else {
@@ -280,13 +284,21 @@ pub(crate) fn discrete_gaussian_smooth_flat(
     }
 }
 
-/// Retain the smallest symmetric support meeting the per-axis mass target,
-/// with at least one neighbor as in ITK. Warn on bounded truncation.
-pub(crate) fn gaussian_operator_1d(pixel_variance: f64, maximum_error: f64) -> Vec<f32> {
-    // Squaring an extreme finite sigma can overflow. The bounded kernel
-    // tends to uniform weights in this limit.
+/// Select support by retained mass. When sigma exceeds both the image
+/// extent and 1024 pixels, use the full infinite distribution instead.
+/// Every omitted sample then reads the same endpoint on its side. For a
+/// positive derivative order the omitted Gaussian tail has zero net effect
+/// after differencing, provided the entire stencil is outside the image.
+pub(crate) fn gaussian_operator_1d(
+    pixel_variance: f64,
+    maximum_error: f64,
+    axis_len: usize,
+    order: usize,
+) -> Vec<f32> {
     assert!(pixel_variance >= 0.0);
-    let orders = bessel::scaled_orders(pixel_variance.min(f64::MAX));
+    let t = pixel_variance.min(f64::MAX);
+    let extent = axis_len + order.div_ceil(2);
+    let mut orders = bessel::scaled_orders(t, extent);
     let mut sum = orders[0];
     let mut radius = 0;
     for (n, &value) in orders.iter().enumerate().skip(1) {
@@ -296,14 +308,13 @@ pub(crate) fn gaussian_operator_1d(pixel_variance: f64, maximum_error: f64) -> V
             break;
         }
     }
-    if 1.0 - sum > maximum_error {
-        tracing::warn!(
-            pixel_variance,
-            radius,
-            maximum_error,
-            retained_mass = sum,
-            "Discrete Gaussian did not meet the requested mass tolerance"
-        );
+    if bessel::use_central_interval(t, extent) && 1.0 - sum > maximum_error {
+        // A zero guard keeps clamped derivative padding outside the data.
+        let tail = if order == 0 { (1.0 - sum) * 0.5 } else { 0.0 };
+        orders.push(tail);
+        orders.push(0.0);
+        radius += 2;
+        sum = 1.0;
     }
     let coeff = &orders[..=radius];
     let inv = 1.0 / sum;
