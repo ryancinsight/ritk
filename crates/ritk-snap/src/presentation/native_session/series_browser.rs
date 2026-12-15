@@ -275,9 +275,16 @@ impl SeriesBrowser {
         &'a self,
         uid: &'a str,
     ) -> impl Iterator<Item = &'a SeriesChoice> {
-        self.choices
-            .iter()
-            .filter(move |choice| choice.study_uid.as_deref() == Some(uid))
+        // Multiple Enhanced MR selections share one source object. Study
+        // exports must include its original frames once, even on the web
+        // where distinct retained objects may have identical filenames.
+        let mut seen = std::collections::HashSet::new();
+        self.choices.iter().filter(move |choice| {
+            let info = &choice.acquisition;
+            choice.study_uid.as_deref() == Some(uid)
+                && (info.mr_stack().is_none()
+                    || seen.insert((info.source_index(), info.file_paths.as_slice())))
+        })
     }
 
     /// Decode a displayed row on first use, retaining only its bounded frame.
