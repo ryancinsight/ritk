@@ -34,11 +34,17 @@ fn rectangle(items: &[CatalogInstance], indices: &mut [usize]) -> Option<usize> 
     if indices.len() < 4 {
         return None;
     }
+    // Avoid overriding an unresolved echo/component conflict with a
+    // plausible numbering pattern. Grouping by contrast has already run.
+    let contrast = items[indices[0]].contrast;
     let iop = items[indices[0]].orientation?;
     let normal = slice_normal_from_iop(iop)?;
     if !indices.iter().all(|&i| {
         let v = &items[i];
-        v.number.is_some() && v.position.is_some() && v.orientation == Some(iop)
+        v.contrast == contrast
+            && v.number.is_some()
+            && v.position.is_some()
+            && v.orientation == Some(iop)
     }) {
         return None;
     }
@@ -66,14 +72,19 @@ fn rectangle(items: &[CatalogInstance], indices: &mut [usize]) -> Option<usize> 
     let repeat_step = number(indices[1]) - origin;
     let plane_step = number(indices[count]) - origin;
     let pitch = z(indices[count]) - z(indices[0]);
-    if pitch <= 0.01
+    if !pitch.is_finite()
+        || pitch <= 0.01
         || !(repeat_step == 1 && plane_step.unsigned_abs() >= count as u64
             || plane_step.abs() == 1 && repeat_step >= (indices.len() / count) as i64)
     {
         return None;
     }
     for (r, plane) in indices.chunks_exact(count).enumerate() {
-        if (z(plane[0]) - z(indices[0]) - pitch * r as f64).abs() > 0.01 {
+        let measured = pos(plane[0]);
+        if (0..3).any(|axis| {
+            let offset = (measured[axis] - first[axis]).in_unit::<Millimeter>();
+            (offset - normal[axis] * pitch * r as f64).abs() > 0.01
+        }) {
             return None;
         }
         for (c, &i) in plane.iter().enumerate() {

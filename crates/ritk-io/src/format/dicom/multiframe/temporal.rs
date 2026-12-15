@@ -286,6 +286,9 @@ fn temporal_position_indices(obj: &Dataset, path: &Path) -> Result<Vec<u32>> {
     Ok(indices)
 }
 
+mod classic;
+use classic::classic_timepoint;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -472,17 +475,4 @@ mod tests {
             assert!(reject_non_spatial_frame_axes(path, &other, 4, false).is_ok());
         }
     }
-}
-
-fn classic_timepoint(obj: &Dataset, count: u32) -> bool {
-    obj.get(DicomTag::new(8, 0x16))
-        .and_then(|e| e.to_str().ok())
-        .is_some_and(|s| s.trim_end_matches(['\0', ' ']) == "1.2.840.10008.5.1.4.1.1.4")
-        && obj
-            .get(DicomTag::new(0x28, 8))
-            .is_none_or(|e| e.to_num::<u32>().ok() == Some(1))
-        && obj
-            .get(DicomTag::new(0x20, 0x100))
-            .and_then(|e| e.to_num::<u32>().ok())
-            .is_some_and(|i| (1..=count).contains(&i))
 }

@@ -95,3 +95,36 @@ fn mr_contrast_requires_complete_repeated_coverage() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn infer_only_complete_mr_repeats_with_consistent_numbering() -> Result<()> {
+    for (ids, count) in [
+        ([1, 2, 76, 77], 2),
+        ([50, 250, 51, 251], 2),
+        ([1, 2, 76, 78], 1),
+    ] {
+        let dir = tempfile::tempdir()?;
+        for (id, z) in ids.into_iter().zip([0, 2, 0, 2]) {
+            std::fs::write(dir.path().join(format!("IM{id}")), frame(id, z, "10", "M")?)?;
+        }
+        let catalog = DicomStudyCatalog::scan(dir.path())?;
+        assert_eq!(catalog.series().len(), count);
+        if count == 2 {
+            for series in catalog.series() {
+                assert!(series
+                    .stack_qualifier()
+                    .is_some_and(|s| s.contains("verify grouping")));
+                let selected = scan_dicom_path(&series.file_paths[0])?;
+                let numbers = selected
+                    .metadata
+                    .slices
+                    .iter()
+                    .filter_map(|s| s.instance_number)
+                    .collect::<Vec<_>>();
+                let expected = ids.map(i32::from);
+                assert!(expected.chunks_exact(2).any(|pair| pair == numbers));
+            }
+        }
+    }
+    Ok(())
+}
