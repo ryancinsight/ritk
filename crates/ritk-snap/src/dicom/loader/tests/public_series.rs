@@ -39,6 +39,21 @@ fn repeated_grids_and_sw_phase() -> Result<()> {
                 "inferred repeat",
             )
         };
+        // These fixtures have distinct pixel payloads across encodings.
+        if suffix == "_implicit" {
+            run("ge/fmri", &[0xb2dd_08c5_c7af_7435, 0xdecd_7817_acfb_e5cb])?;
+            run("ge/dti", &[0x6ead_f0d2_f74b_8f5b, 0x6096_60de_ee5e_b96c])?;
+            run(
+                "philips/fmri",
+                &[
+                    0x67fc_f554_b2fd_dfc2,
+                    0x9e01_43e7_361d_487f,
+                    0x5e99_f00d_a74c_5e3c,
+                    0x4e83_6de4_3700_1c37,
+                ],
+            )?;
+            continue;
+        }
         run("ge/fmri", &[0x4481_575f_2530_88f0, 0x35a3_0cc9_8bb1_aef1])?;
         run("ge/dti", &[0x288e_090d_d869_517d, 0x92e0_0907_d90b_91e9])?;
         run(

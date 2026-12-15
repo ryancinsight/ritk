@@ -5,8 +5,8 @@ pub(crate) mod fixtures;
 mod initial_ct;
 mod lossless_transfer;
 mod mr_compatibility;
-mod public_series;
 mod native_import;
+mod public_series;
 
 mod multiframe;
 mod owned_admission;
