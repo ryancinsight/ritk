@@ -109,6 +109,10 @@ impl SnapApp {
         self.jpeg2000_sign_conflict = vol.jpeg2000_sign_conflict();
         self.voi_tables = crate::render::grayscale::acquired_voi_luts(&vol);
         self.loaded = Some(vol);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.overlays = super::overlays::Overlays::default();
+        }
         // Browse indices are tied to the volume that produced the permutation.
         self.image_browse = Vec::new();
         self.viewer_state = state;

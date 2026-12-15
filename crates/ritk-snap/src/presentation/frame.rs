@@ -346,6 +346,12 @@ impl PresentationFrame {
 
     /// Contiguous straight-alpha RGBA bytes in row-major order.
     #[must_use]
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn rgba_mut(&mut self) -> &mut [u8] {
+        &mut self.rgba
+    }
+
+    #[must_use]
     pub fn rgba(&self) -> &[u8] {
         &self.rgba
     }

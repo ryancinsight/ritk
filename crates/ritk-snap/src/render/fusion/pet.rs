@@ -160,3 +160,20 @@ fn sample(pet: &LoadedVolume, mut point: [f64; 3], enhanced: bool) -> Option<f64
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn validate_pet_pair(
+    primary: &LoadedVolume,
+    pet: &LoadedVolume,
+) -> Result<(), FusionError> {
+    validate_volume(primary, "primary")?;
+    validate_volume(pet, "PET")?;
+    if reference(primary)? != reference(pet)? {
+        return Err(FusionError::IncompatibleFrameOfReference);
+    }
+    GrayscalePresentation::for_volume(pet).map_err(|source| FusionError::InvalidPresentation {
+        volume: "PET",
+        source,
+    })?;
+    Ok(())
+}

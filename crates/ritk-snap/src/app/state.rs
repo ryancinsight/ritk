@@ -39,6 +39,8 @@ pub(crate) struct SnapApp {
     // ── Volume ────────────────────────────────────────────────────────────────
     /// Currently loaded volume, if any.
     pub(crate) loaded: Option<LoadedVolume>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) overlays: super::overlays::Overlays,
     /// Cache the series warning so redraws never rescan the source instances.
     pub(crate) jpeg2000_sign_conflict: bool,
     pub(crate) patient_stacks: [Option<crate::geometry::patient_stack::PatientStack>; 3],

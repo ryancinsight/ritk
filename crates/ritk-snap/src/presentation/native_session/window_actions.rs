@@ -64,6 +64,8 @@ impl NativeViewerSession {
                 self.report_catalog_result(opened, "Could not open study")
             }
             WindowAction::Labels(action) => Ok(action.apply(self.active_app_mut())),
+            #[cfg(not(target_arch = "wasm32"))]
+            WindowAction::Overlay(action) => Ok(action.apply(self.active_app_mut())),
             WindowAction::AddStudy => {
                 let added = self.add_study_from_dialog();
                 self.report_catalog_result(added, "Could not add study")

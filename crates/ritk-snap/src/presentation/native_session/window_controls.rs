@@ -40,6 +40,8 @@ pub(super) enum WindowAction {
     OpenStudy,
     AddStudy,
     Labels(super::labels::LabelAction),
+    #[cfg(not(target_arch = "wasm32"))]
+    Overlay(super::overlays::Action),
     SetImageSort(ritk_io::format::dicom::ImageSortMode),
 
     Anonymize(AnonymizationScope, Deidentification),
