@@ -62,7 +62,7 @@ impl ScalarToRGBColormapFilter {
         B: coeus_core::ComputeBackend,
         B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
-        let (vals, dims) = ritk_tensor_ops::native::extract_image_vec(image)?;
+        let (vals, _) = ritk_tensor_ops::native::extract_image_vec(image)?;
         let (min, max) = vals
             .iter()
             .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), &v| {
@@ -94,13 +94,6 @@ impl ScalarToRGBColormapFilter {
             interleaved[3 * i + 2] = b[i];
         }
 
-        ritk_image::ColorVolume::<f32, B, 3>::from_flat_on(
-            interleaved,
-            dims,
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
-            backend,
-        )
+        ritk_image::ColorVolume::<f32, B, 3>::from_flat_like_on(interleaved, image, backend)
     }
 }
