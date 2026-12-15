@@ -30,6 +30,7 @@ pub struct DicomSeriesInfo {
     pub file_paths: Vec<PathBuf>,
     pub(crate) series_number: Option<i32>,
     pub(crate) stack_key: AcquisitionStackKey,
+    pub(crate) source_index: Option<usize>,
     pub(crate) mr_stack: Option<std::sync::Arc<super::super::MrStack>>,
     pub(crate) stack_qualifier: Option<String>,
 }
@@ -58,7 +59,22 @@ impl DicomSeriesInfo {
             stack_key: AcquisitionStackKey::default(),
             stack_qualifier: None,
             mr_stack: None,
+            source_index: None,
         }
+    }
+
+    /// Bind an in-memory catalog entry to its source scan, even when UIDs
+    /// and display filenames repeat across acquisitions.
+    #[must_use]
+    pub fn with_source_index(mut self, index: usize) -> Self {
+        self.source_index = Some(index);
+        self
+    }
+
+    /// Index into the owned source catalog used at discovery.
+    #[must_use]
+    pub const fn source_index(&self) -> Option<usize> {
+        self.source_index
     }
 
     /// Attach one validated Enhanced MR frame group without altering file membership.

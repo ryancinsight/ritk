@@ -1,6 +1,7 @@
 //! Revalidate disk catalog selections before decoding.
 use super::super::enhanced_mr;
 use super::{load_standalone, load_volume_from_scanned_series, LoadedVolume, Result, StandaloneCt};
+use anyhow::Context;
 
 /// Load one acquisition from a previously discovered series descriptor.
 ///

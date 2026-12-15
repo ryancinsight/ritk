@@ -23,7 +23,7 @@ use crate::{AcquiredPlanes, LoadedVolume};
 mod admission;
 use admission::{is_enhanced_pet, multiframe_count_for_series};
 
-mod preview;
+pub(super) mod preview;
 mod selection;
 pub(crate) use selection::load_volume_from_series_info;
 

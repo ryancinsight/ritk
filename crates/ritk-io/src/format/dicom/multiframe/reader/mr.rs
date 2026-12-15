@@ -42,7 +42,7 @@ pub struct MrStack {
 /// # Errors
 /// Rejects invalid frame counts, dimensions, layouts or spatial geometry.
 pub fn mr_stacks(bytes: &[u8]) -> Result<Vec<MrStack>> {
-    inspect(bytes, |_, stacks| Ok(stacks))
+    inspect(bytes, &DicomReadBudget::DEFAULT, |_, stacks| Ok(stacks))
 }
 
 /// Open the first indexed MR stack without parsing the source twice.
@@ -51,11 +51,11 @@ pub fn mr_stacks(bytes: &[u8]) -> Result<Vec<MrStack>> {
 /// # Errors
 /// Rejects invalid objects and spatial geometry or failed frame decoding.
 pub fn load_initial_mr_stack(bytes: &[u8]) -> Result<Option<(MrStack, MultiFrameVolume)>> {
-    inspect(bytes, |source, stacks| {
+    inspect(bytes, &DicomReadBudget::DEFAULT, |source, stacks| {
         let Some(stack) = stacks.into_iter().next() else {
             return Ok(None);
         };
-        let volume = decode(source, &stack)?;
+        let volume = decode(source, &stack, &DicomReadBudget::DEFAULT)?;
         Ok(Some((stack, volume)))
     })
 }
@@ -65,29 +65,45 @@ pub fn load_initial_mr_stack(bytes: &[u8]) -> Result<Option<(MrStack, MultiFrame
 /// # Errors
 /// Rejects changed identity or frame grouping, malformed inputs and pixel decode errors.
 pub fn load_selected_mr_stack(bytes: &[u8], selection: &MrStack) -> Result<MultiFrameVolume> {
-    inspect(bytes, |source, stacks| {
+    load_selected_mr_stack_with_budget(bytes, selection, &DicomReadBudget::DEFAULT)
+}
+
+/// Validate and decode a spatial MR group within a caller-supplied preview budget.
+///
+/// # Errors
+/// Rejects changed selection, invalid frames or excessive memory requirements.
+pub fn load_selected_mr_stack_with_budget(
+    bytes: &[u8],
+    selection: &MrStack,
+    budget: &DicomReadBudget,
+) -> Result<MultiFrameVolume> {
+    inspect(bytes, budget, |source, stacks| {
         let stack = stacks
             .iter()
             .find(|&s| s == selection)
             .context("Enhanced MR selection no longer matches this object")?;
-        decode(source, stack)
+        decode(source, stack, budget)
     })
 }
 
-fn decode(source: FrameSource<'_>, stack: &MrStack) -> Result<MultiFrameVolume> {
+fn decode(
+    source: FrameSource<'_>,
+    stack: &MrStack,
+    budget: &DicomReadBudget,
+) -> Result<MultiFrameVolume> {
     let frames: Vec<_> = stack
         .frames
         .iter()
         .map(|&local| FrameAddress { source: 0, local })
         .collect();
-    decode_spatial_frames(&[source], &DicomReadBudget::DEFAULT, Some(&frames))
+    decode_spatial_frames(&[source], budget, Some(&frames))
 }
 
 fn inspect<T>(
     bytes: &[u8],
+    budget: &DicomReadBudget,
     consume: impl FnOnce(FrameSource<'_>, Vec<MrStack>) -> Result<T>,
 ) -> Result<T> {
-    let budget = &DicomReadBudget::DEFAULT;
     budget.checked_retained_bytes(bytes.len())?;
     let obj = parse_bytes_with_budget::<NativeBackend>(bytes, &budget.parser())?;
     ensure!(

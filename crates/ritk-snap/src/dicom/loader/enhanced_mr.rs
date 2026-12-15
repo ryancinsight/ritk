@@ -3,7 +3,9 @@ use crate::dicom::series_tree::DiscoveredSeries;
 use crate::{AcquiredPlanes, LoadedVolume};
 use aequitas::systems::si::{quantities::Length, units::Millimeter};
 use anyhow::{ensure, Context, Result};
-use ritk_io::format::dicom::{load_selected_mr_stack, mr_stacks, MrStack};
+use ritk_io::format::dicom::{
+    load_initial_mr_stack, load_selected_mr_stack, mr_stacks, MrStack, MultiFrameVolume,
+};
 use ritk_io::{DicomReadMetadata, DicomSeriesInfo, ScannedDicomSeries};
 use std::sync::Arc;
 
@@ -46,18 +48,24 @@ pub(crate) fn append(
 
 pub(super) fn initial(scan: &ScannedDicomSeries) -> Result<Option<LoadedVolume>> {
     let bytes = source(&scan.metadata)?;
-    mr_stacks(bytes)?
-        .into_iter()
-        .next()
-        .map(|stack| load(scan, &stack))
+    load_initial_mr_stack(bytes)?
+        .map(|(stack, flat)| present(scan, stack, flat))
         .transpose()
 }
 
 pub(crate) fn load(scan: &ScannedDicomSeries, stack: &MrStack) -> Result<LoadedVolume> {
     let flat = load_selected_mr_stack(source(&scan.metadata)?, stack)?;
+    present(scan, stack.clone(), flat)
+}
+
+fn present(
+    scan: &ScannedDicomSeries,
+    stack: MrStack,
+    flat: MultiFrameVolume,
+) -> Result<LoadedVolume> {
     let mut meta = scan.metadata.clone_without_part10_bytes();
     let slice = &mut meta.slices[0];
-    slice.mr_stack = Some(Arc::new(stack.clone()));
+    slice.mr_stack = Some(Arc::new(stack));
     // Exact samples use object-local frame indices. A resampled plane has none.
     slice.exact_pixels = None;
     meta.dimensions = [flat.shape[1], flat.shape[2], flat.shape[0]];
@@ -80,4 +88,23 @@ pub(crate) fn load(scan: &ScannedDicomSeries, stack: &MrStack) -> Result<LoadedV
     )?;
     volume.padding = flat.padding;
     Ok(volume)
+}
+
+pub(crate) fn preview(scan: &ScannedDicomSeries, stack: &MrStack) -> Result<LoadedVolume> {
+    let budget = super::dicom_load::preview::preview_budget()?;
+    let flat = ritk_io::format::dicom::load_selected_mr_stack_with_budget(
+        source(&scan.metadata)?,
+        stack,
+        &budget,
+    )?;
+    present(scan, stack.clone(), flat)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn preview_file(path: &std::path::Path, stack: &MrStack) -> Result<LoadedVolume> {
+    let scan = ritk_io::scan_dicom_files_with_budget(
+        &[path.to_owned()],
+        &super::dicom_load::preview::preview_budget()?,
+    )?;
+    preview(&scan, stack)
 }

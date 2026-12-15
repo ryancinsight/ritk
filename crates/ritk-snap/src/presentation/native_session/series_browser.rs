@@ -46,7 +46,7 @@ pub(crate) struct SeriesChoice {
 /// Discovered series retained while the user switches the active acquisition.
 pub(crate) struct SeriesBrowser {
     #[cfg(target_arch = "wasm32")]
-    sources: std::collections::BTreeMap<String, ritk_io::ScannedDicomSeries>,
+    sources: Vec<ritk_io::ScannedDicomSeries>,
     choices: Box<[SeriesChoice]>,
     active_index: usize,
     first_visible: usize,
@@ -70,11 +70,9 @@ impl SeriesBrowser {
         active: Option<&DicomSeriesInfo>,
     ) -> Result<Self> {
         match active {
-            Some(info) => Self::from_acquired_tree(
-                tree,
-                Some(info.series_instance_uid()),
-                Some(info.file_paths.as_slice()),
-            ),
+            Some(info) => {
+                Self::from_acquired_tree(tree, Some(info.series_instance_uid()), Some(info))
+            }
             None => Self::from_acquired_tree(tree, None, None),
         }
     }
@@ -82,7 +80,7 @@ impl SeriesBrowser {
     fn from_acquired_tree(
         tree: &SeriesTree<'_>,
         active_uid: Option<&str>,
-        active_files: Option<&[PathBuf]>,
+        active_files: Option<&DicomSeriesInfo>,
     ) -> Result<Self> {
         let total = tree.total_series();
         if total == 0 {
@@ -105,7 +103,9 @@ impl SeriesBrowser {
                     let acquisition = Arc::clone(&series.acquisition);
                     let description = acquisition.catalog_title(choices.len());
                     choices.push(SeriesChoice {
-                        image_count: acquisition.file_paths.len(),
+                        image_count: acquisition
+                            .mr_stack()
+                            .map_or(acquisition.file_paths.len(), |stack| stack.frames.len()),
                         modality: acquisition.modality().into(),
                         description: description.into_boxed_str(),
                         patient_name: patient.patient_name.as_ref().into(),
@@ -187,6 +187,11 @@ impl SeriesBrowser {
             .choices
             .get_mut(index)
             .ok_or_else(|| anyhow!("selected series is outside the study catalog"))?;
+        if choice.acquisition.mr_stack().is_some() {
+            let volume = crate::dicom::loader::load_volume_from_series_info(&choice.acquisition)?;
+            self.set_active(index);
+            return Ok((volume, "Loaded Enhanced MR.".into()));
+        }
         if choice.acquisition.series_instance_uid().is_empty() {
             let volume = crate::dicom::loader::load_volume_from_series_info(&choice.acquisition)?;
             self.set_active(index);
@@ -386,6 +391,9 @@ impl SeriesBrowser {
             .file_paths
             .first()
             .ok_or_else(|| anyhow!("series preview requires an instance"))?;
+        if let Some(stack) = choice.acquisition.mr_stack() {
+            return crate::dicom::loader::enhanced_mr::preview_file(path, stack);
+        }
         load_volume_from_dicom_instance(path)
     }
 }
@@ -440,37 +448,8 @@ fn render_thumbnail(volume: crate::LoadedVolume) -> Result<PresentationFrame> {
     Ok(frame)
 }
 
-fn selected_acquisition(
-    choices: &[SeriesChoice],
-    uid: Option<&str>,
-    files: Option<&[PathBuf]>,
-) -> Result<usize> {
-    if let (Some(uid), Some(files)) = (uid, files) {
-        let mut wanted: Vec<&std::ffi::OsStr> = files.iter().map(|path| path.as_os_str()).collect();
-        wanted.sort_unstable();
-        return choices
-            .iter()
-            .position(|choice| {
-                choice.acquisition.series_instance_uid() == uid
-                    && same_file_set(&choice.acquisition.file_paths, &wanted)
-            })
-            .ok_or_else(|| anyhow!("selected acquisition is absent from study"));
-    }
-    match uid {
-        Some("") => anyhow::bail!("empty SeriesInstanceUID cannot select an acquisition"),
-        Some(uid) => choices
-            .iter()
-            .position(|choice| choice.acquisition.series_instance_uid() == uid)
-            .ok_or_else(|| anyhow!("selected SeriesInstanceUID is absent from study")),
-        None => Ok(0),
-    }
-}
-
-fn same_file_set(paths: &[PathBuf], wanted: &[&std::ffi::OsStr]) -> bool {
-    let mut actual: Vec<&std::ffi::OsStr> = paths.iter().map(|path| path.as_os_str()).collect();
-    actual.sort_unstable();
-    actual == *wanted
-}
+mod selection;
+use selection::selected_acquisition;
 
 #[cfg(test)]
 #[path = "series_browser/tests.rs"]
