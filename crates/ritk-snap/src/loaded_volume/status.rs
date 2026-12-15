@@ -14,6 +14,13 @@ impl LoadedVolume {
             AcquiredPlanes::MosaicPreview => message.push_str(" — MR mosaic sheet only. Tile geometry unverified. Measurements and linking disabled."),
             _ => {}
         }
+        if let Some(group) = self.selected_mr_stack() {
+            message.push_str(" — Enhanced MR. Showing one spatial group: ");
+            message.push_str(&group.label);
+            if !group.spacing_valid || !group.depth_valid {
+                message.push_str(". Incomplete or irregular geometry. Measurements limited.");
+            }
+        }
         if self.jpeg2000_sign_conflict() {
             message.push_str(" — JPEG 2000 signedness conflicts with DICOM Pixel Representation. Using codestream signedness. Review quantitative measurements.");
         }
