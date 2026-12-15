@@ -253,13 +253,7 @@ pub(super) fn leto_volume_to_image(
     let tensor = Tensor::<f32, Backend>::from_slice_on([nz, ny, nx], &f32_vec, &backend)
         .expect("flat data matches the declared volume shape");
 
-    Image::new(
-        tensor,
-        *reference.origin(),
-        *reference.spacing(),
-        *reference.direction(),
-    )
-    .expect("image reconstruction from flat data must succeed")
+    Image::new_like(tensor, reference).expect("image reconstruction from flat data must succeed")
 }
 
 // ── Image ↔ flat Vec<f32> conversion (for demons / SyN) ──────────────────────
@@ -289,13 +283,7 @@ pub(super) fn flat_vec_to_image(
     let tensor = Tensor::<f32, Backend>::from_slice_on(shape, &data, &backend)
         .expect("flat data matches the declared image shape");
 
-    Image::new(
-        tensor,
-        *reference.origin(),
-        *reference.spacing(),
-        *reference.direction(),
-    )
-    .expect("image reconstruction from flat data must succeed")
+    Image::new_like(tensor, reference).expect("image reconstruction from flat data must succeed")
 }
 
 // ── Command handler ───────────────────────────────────────────────────────────
@@ -460,6 +448,30 @@ mod tests {
             assert_rejects(result, "resample the moving image onto the fixed grid");
             assert!(!output.exists());
         }
+    }
+
+    #[test]
+    fn beam_grid_registration_helpers() -> anyhow::Result<()> {
+        use ritk_spatial::{CoordinateMap, CurvilinearArray};
+        let map = CoordinateMap::CurvilinearArray(
+            CurvilinearArray::centred(0.0005, 0.06, 0.02, 4).expect("fan"),
+        );
+        let src = make_ramp_image().with_coordinate_map(map)?;
+        assert!(geometry_guard::ensure_same_grid(&src, &make_ramp_image()).is_err());
+        let (v, shape) = image_to_flat_vec(&src);
+        for out in [
+            flat_vec_to_image(v, shape, &src),
+            leto_volume_to_image(image_to_leto_volume(&src), &src),
+        ] {
+            assert_eq!(out.coordinate_map(), src.coordinate_map());
+            assert_eq!(image_to_flat_vec(&out), image_to_flat_vec(&src));
+            let i = Point::new([1.0, 2.0, 3.0]);
+            assert_eq!(
+                out.continuous_index_to_physical_point(&i),
+                src.continuous_index_to_physical_point(&i)
+            );
+        }
+        Ok(())
     }
 
     #[test]
