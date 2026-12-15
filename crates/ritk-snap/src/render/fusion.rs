@@ -21,6 +21,8 @@ use crate::LoadedVolume;
 
 mod errors;
 mod geometry;
+mod pet;
+pub use pet::overlay_pet_slice;
 mod validate;
 
 pub use errors::FusionError;

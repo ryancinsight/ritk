@@ -11,6 +11,12 @@ use crate::geometry::affine::AffineError;
 /// Failure while validating or rendering a fused compare slice.
 #[derive(Debug, Clone, PartialEq, Error)]
 pub enum FusionError {
+    /// The supplied display buffer does not match the primary slice.
+    #[error("RGBA buffer length does not match the primary slice")]
+    InvalidOverlaySize,
+    /// The source has only fallback display geometry.
+    #[error("PET fusion requires qualified DICOM patient geometry on both volumes")]
+    MissingPatientGeometry,
     /// A volume has a zero spatial dimension.
     #[error("{volume} volume has no voxels")]
     EmptyVolume {
