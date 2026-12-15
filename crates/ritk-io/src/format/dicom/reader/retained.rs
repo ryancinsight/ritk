@@ -28,6 +28,7 @@ impl DicomReadMetadata {
             high_bit: self.high_bit,
             photometric_interpretation: self.photometric_interpretation,
             slice_sources: self.slice_sources.clone(),
+            classic_mr_group: self.classic_mr_group.clone(),
             slices: self
                 .slices
                 .iter()

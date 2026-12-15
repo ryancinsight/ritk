@@ -22,7 +22,11 @@ impl SeriesBrowser {
                 meta.patient_id.clone().unwrap_or_default(),
                 meta.slices.iter().map(|slice| slice.path.clone()).collect(),
             );
-            enhanced_mr::append(&mut entries, info.with_source_index(index), meta)?;
+            enhanced_mr::append(
+                &mut entries,
+                info.with_classic_mr_group(meta).with_source_index(index),
+                meta,
+            )?;
         }
         let mut browser = Self::from_tree(&SeriesTree::from_discovery(entries), None)?;
         browser.sources = scans;

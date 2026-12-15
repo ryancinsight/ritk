@@ -63,6 +63,13 @@ impl DicomSeriesInfo {
         }
     }
 
+    /// Retain the acquisition label when rebuilding an owned browser entry.
+    #[must_use]
+    pub fn with_classic_mr_group(mut self, meta: &crate::DicomReadMetadata) -> Self {
+        self.stack_qualifier.clone_from(&meta.classic_mr_group);
+        self
+    }
+
     /// Bind an in-memory catalog entry to its source scan, even when UIDs
     /// and display filenames repeat across acquisitions.
     #[must_use]

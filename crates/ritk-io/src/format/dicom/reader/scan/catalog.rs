@@ -89,7 +89,7 @@ fn scan_catalog<'a, N: AsRef<str>>(
         }
         admitted.push((PathBuf::from(name), bytes));
     }
-    let (groups, _labels) =
+    let (groups, mut labels) =
         crate::format::dicom::series::mr_groups(admitted.iter().map(|(_, b)| b.as_ref()), budget)?;
     for ((name, bytes), group) in admitted.into_iter().zip(groups) {
         let raw_len = bytes.len();
@@ -121,8 +121,12 @@ fn scan_catalog<'a, N: AsRef<str>>(
         bail!("select the DICOM image instances for this study");
     }
     series
-        .into_values()
-        .map(|scan| scan.finish(PathBuf::from("dropped://series")))
+        .into_iter()
+        .map(|((_, group), scan)| {
+            let mut selected = scan.finish(PathBuf::from("dropped://series"))?;
+            selected.metadata.classic_mr_group = labels.remove(&group);
+            Ok(selected)
+        })
         .collect()
 }
 

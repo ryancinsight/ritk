@@ -197,12 +197,17 @@ impl SeriesBrowser {
             self.set_active(index);
             return Ok((volume, "Loaded standalone CT.".into()));
         }
-        let scan = ritk_io::scan_dicom_stack_from_files(&choice.acquisition.file_paths, instance)?;
+        let mut scan =
+            ritk_io::scan_dicom_stack_from_files(&choice.acquisition.file_paths, instance)?;
         anyhow::ensure!(
             scan.metadata.series_instance_uid.as_deref()
                 == Some(choice.acquisition.series_instance_uid()),
             "selected DICOM SeriesInstanceUID changed since discovery"
         );
+        if choice.acquisition.modality() == "MR" && scan.metadata.classic_mr_group.is_none() {
+            scan.metadata.classic_mr_group =
+                choice.acquisition.stack_qualifier().map(str::to_owned);
+        }
         let mut members: Vec<_> = scan
             .metadata
             .slices

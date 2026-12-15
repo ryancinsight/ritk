@@ -51,6 +51,7 @@ pub(super) fn assemble_metadata(
         },
         enhanced_pet_suv: None,
         slice_sources: None,
+        classic_mr_group: None,
         enhanced_pet_selection: None,
         classic_pet_calibration: first.classic_pet_calibration.common(),
         patient_weight_kg: first.patient_weight_kg,

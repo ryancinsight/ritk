@@ -57,6 +57,15 @@ fn matching_mr_contrasts_keep_their_planes_in_all_catalogs() -> Result<()> {
         assert_eq!(dropped.len(), 2);
         for (i, scan) in dropped.iter().enumerate() {
             let disk = scan_dicom_path(dir.path().join(format!("IM{}", i * 3 + 1)))?;
+            assert_eq!(scan.metadata.classic_mr_group.as_deref(), Some(labels[i]));
+            assert_eq!(
+                scan.metadata.classic_mr_group,
+                disk.metadata.classic_mr_group
+            );
+            assert_eq!(
+                scan.metadata.clone_without_part10_bytes().classic_mr_group,
+                scan.metadata.classic_mr_group
+            );
             assert_eq!(scan.num_slices, 3);
             assert_eq!(disk.num_slices, 3);
             for (j, (a, b)) in disk

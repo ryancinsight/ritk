@@ -25,6 +25,11 @@ impl LoadedVolume {
             message.push_str(" — JPEG 2000 signedness conflicts with DICOM Pixel Representation. Using codestream signedness. Review quantitative measurements.");
         }
         if let Some(meta) = &self.metadata {
+            if let Some(label) = &meta.classic_mr_group {
+                message.push_str(" — Split MR series. Showing ");
+                message.push_str(label);
+                message.push('.');
+            }
             if meta.series_instance_uid.is_none()
                 && meta.modality.as_deref() == Some("CT")
                 && meta.slices.len() == 1
@@ -44,7 +49,7 @@ impl LoadedVolume {
                     .filter(|s| s.image_position_patient.is_none())
                     .count();
                 if missing > 0 && missing < meta.slices.len() {
-                    message.push_str(" — MR position missing. Display order inferred from measured planes and instance numbers. Depth measurements and linking unavailable.");
+                    message.push_str(" — MR position missing. Display order inferred from available geometry and slice identifiers. Depth measurements and linking unavailable.");
                 } else if missing > 0
                     || meta
                         .slices

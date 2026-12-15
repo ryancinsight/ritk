@@ -24,7 +24,7 @@ pub(crate) fn load_volume_from_series_info(
         volume.source = Some(path.clone());
         return Ok(volume);
     }
-    let scanned = ritk_io::scan_dicom_files(&info.file_paths)
+    let mut scanned = ritk_io::scan_dicom_files(&info.file_paths)
         .with_context(|| "failed to re-scan selected DICOM series members")?;
     if scanned.metadata.series_instance_uid.as_deref() != Some(info.series_instance_uid()) {
         anyhow::bail!("selected DICOM SeriesInstanceUID changed since discovery");
@@ -44,6 +44,9 @@ pub(crate) fn load_volume_from_series_info(
     let mut volume = if let Some(stack) = info.mr_stack() {
         enhanced_mr::load(&scanned, stack)?
     } else {
+        if info.modality() == "MR" {
+            scanned.metadata.classic_mr_group = info.stack_qualifier().map(str::to_owned);
+        }
         load_volume_from_scanned_series(scanned)?
     };
     volume.source = info.file_paths.first().cloned();

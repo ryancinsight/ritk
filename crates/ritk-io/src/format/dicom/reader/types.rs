@@ -281,6 +281,9 @@ pub struct DicomReadMetadata {
     /// Output-plane mapping into classic instances or spatially ordered Enhanced CT frames.
     /// In an unresampled classic series the output order is the acquired order.
     pub slice_sources: Option<Vec<crate::SliceSource>>,
+    /// Display label for one selected acquisition in a split classic MR series.
+    /// Derived from varying stack attributes and never written into source tags.
+    pub classic_mr_group: Option<String>,
     pub slices: Vec<DicomSliceMetadata>,
     pub private_tags: HashMap<String, String>,
     /// Quantity-mapped Enhanced PET samples aligned with the decoded viewer volume.
