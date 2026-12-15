@@ -406,6 +406,9 @@ jobs:
         shell: bash
         run: echo 'C:/msys64/ucrt64/bin' >> $GITHUB_PATH
 
+      - name: Install Python test dependencies
+        run: python -m pip install -r crates/ritk-python/requirements-test.txt
+
       - name: Install cargo-nextest
         uses: taiki-e/install-action@f47c9687269207d6b374de4134cb8b1fa5b49649 # cargo-nextest
 
@@ -474,8 +477,8 @@ jobs:
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
           PR_DRAFT: ${{ github.event.pull_request.draft }}
-        FULL_MATRIX: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
-        WINDOWS_RUST_RESULT: ${{ needs.windows-rust-tests.result }}
+          FULL_MATRIX: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+          WINDOWS_RUST_RESULT: ${{ needs.windows-rust-tests.result }}
         run: |
           set -euo pipefail
           if [[ "$PR_DRAFT" == "true" ]]; then
