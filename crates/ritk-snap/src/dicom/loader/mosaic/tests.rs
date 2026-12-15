@@ -8,7 +8,15 @@ fn mosaic_unpacks_in_place_and_moves_padding_with_pixels() -> Result<()> {
     let mut mask = StoredPaddingMask::new(16);
     mask.try_mark(2)?;
     mask.try_mark(15)?;
-    let untiled = untile(&mut sheet, &mask, 2, 2, 2, 3)?;
+    let untiled = untile(
+        &mut sheet,
+        &mask,
+        2,
+        2,
+        2,
+        3,
+        &ritk_io::DicomReadBudget::DEFAULT,
+    )?;
     assert_eq!(sheet.as_ptr(), base);
     assert_eq!(sheet, [0., 1., 4., 5., 2., 3., 6., 7., 8., 9., 12., 13.]);
     for index in 0..12 {

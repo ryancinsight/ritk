@@ -103,7 +103,11 @@ impl Plan {
 }
 
 impl Mosaic {
-    pub(super) fn process(self, mut volume: LoadedVolume) -> Result<LoadedVolume> {
+    pub(super) fn process(
+        self,
+        mut volume: LoadedVolume,
+        budget: &ritk_io::DicomReadBudget,
+    ) -> Result<LoadedVolume> {
         if !self.marked {
             return Ok(volume);
         }
@@ -141,7 +145,7 @@ impl Mosaic {
         let Some(data) = Arc::get_mut(&mut volume.data) else {
             return Ok(volume);
         };
-        let padding = untile(data, &volume.padding, rows, cols, side, plan.count)?;
+        let padding = untile(data, &volume.padding, rows, cols, side, plan.count, budget)?;
         volume.padding = padding;
         volume.origin = origin;
         for (row, n) in volume.direction.chunks_exact_mut(3).zip(plan.normal) {
@@ -163,6 +167,7 @@ fn untile(
     cols: usize,
     side: usize,
     count: usize,
+    budget: &ritk_io::DicomReadBudget,
 ) -> Result<StoredPaddingMask> {
     let mut strip = Vec::new();
     let width = side * cols;
@@ -179,7 +184,7 @@ fn untile(
     } else {
         source.capacity_bytes() + mask.capacity_bytes()
     };
-    ritk_io::DicomReadBudget::DEFAULT.checked_decoded_bytes(
+    budget.checked_decoded_bytes(
         buffers
             .checked_add(masks)
             .context("MR mosaic padding size overflow")?,

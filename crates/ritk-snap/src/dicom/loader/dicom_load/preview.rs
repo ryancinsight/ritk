@@ -43,7 +43,7 @@ fn load_preview(
     };
     let mosaic = super::super::mosaic::inspect(&series);
     let decoded = decode_dicom_series(series, &budget).context("decode DICOM preview instance")?;
-    mosaic.process(loaded_volume_from_decoded_series(decoded)?)
+    mosaic.process(loaded_volume_from_decoded_series(decoded)?, &budget)
 }
 
 pub(crate) fn preview_budget() -> Result<ritk_io::DicomReadBudget> {

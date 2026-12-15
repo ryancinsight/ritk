@@ -96,7 +96,7 @@ fn load_scanned_series(series: Cow<'_, ritk_io::ScannedDicomSeries>) -> Result<L
         Cow::Borrowed(series) => ritk_io::decode_dicom_series_borrowed(series, budget),
     }
     .with_context(|| "failed to load DICOM series from scanned instances")?;
-    mosaic.process(loaded_volume_from_decoded_series(decoded)?)
+    mosaic.process(loaded_volume_from_decoded_series(decoded)?, budget)
 }
 
 pub(super) fn load_standalone(image: StandaloneCt) -> Result<LoadedVolume> {
