@@ -6210,6 +6210,8 @@ dependencies = [
  "ritk-segmentation",
  "ritk-spatial",
  "ritk-statistics",
+ "ritk-tck",
+ "ritk-trk",
  "ritk-vtk",
  "serde",
  "serde_json",

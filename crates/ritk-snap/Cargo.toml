@@ -61,6 +61,8 @@ metis-web = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 ritk-dicom.workspace = true
+ritk-trk.workspace = true
+ritk-tck.workspace = true
 ritk-codecs.workspace = true
 wgpu = { workspace = true }
 pollster = { workspace = true }
