@@ -90,6 +90,7 @@ where
     /// Create an image on `src`'s grid: its shape, origin, spacing, direction
     /// and coordinate map, with `data` as the voxels.
     ///
+    /// The source backend supplies metadata only. No source pixels are transferred.
     /// Use this for every same-grid output (filters, masks, label maps), so a
     /// beam-space input keeps its geometry instead of coming back Cartesian
     /// ([#1179](https://github.com/ryancinsight/ritk/issues/1179)).
@@ -99,7 +100,7 @@ where
     /// Returns an error when `data.len()` differs from the voxel count of `src`.
     pub fn from_flat_like_on<U: Scalar>(
         data: Vec<T>,
-        src: &Image<U, B, D>,
+        src: &Image<U, impl ComputeBackend, D>,
         backend: &B,
     ) -> anyhow::Result<Self> {
         Ok(Self::from_flat_on(
@@ -121,7 +122,10 @@ where
     /// # Errors
     /// Returns an error when `data`'s shape differs from `src`'s; an output on
     /// another grid is built with [`Image::new`] instead.
-    pub fn new_like<U: Scalar>(data: Tensor<T, B>, src: &Image<U, B, D>) -> anyhow::Result<Self> {
+    pub fn new_like<U: Scalar>(
+        data: Tensor<T, B>,
+        src: &Image<U, impl ComputeBackend, D>,
+    ) -> anyhow::Result<Self> {
         let shape = src.shape();
         if data.shape() != shape.as_slice() {
             bail!(
@@ -215,7 +219,10 @@ where
     /// own map ([#1179](https://github.com/ryancinsight/ritk/issues/1179)).
     /// A Cartesian source's map is copied too, replacing whatever `self` held.
     #[must_use]
-    pub fn with_coordinate_map_of<U: Scalar>(mut self, src: &Image<U, B, D>) -> Self {
+    pub fn with_coordinate_map_of<U: Scalar>(
+        mut self,
+        src: &Image<U, impl ComputeBackend, D>,
+    ) -> Self {
         if self.shape() == src.shape() {
             self.map = src.map.clone();
         }

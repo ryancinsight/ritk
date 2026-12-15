@@ -17,6 +17,15 @@ where
     T: Scalar,
     B: ComputeBackend,
 {
+    pub(super) fn grid_ref(&self) -> GridRef<'_, D> {
+        GridRef {
+            origin: self.origin,
+            spacing: self.spacing,
+            direction: self.direction,
+            map: &self.map,
+        }
+    }
+
     /// Convert a physical-space point to a continuous image index.
     ///
     /// For [`CoordinateMap::Cartesian`] the mapping is `S^-1 D^-1 (point -
@@ -25,7 +34,7 @@ where
     ///
     /// Point coordinates here are indexed by spatial axis, unlike the
     /// innermost-first columns of the batch
-    /// [`Self::world_to_index_native_on`]; both apply the same coordinate map.
+    /// [`Image::world_to_index_native_on`]; both apply the same coordinate map.
     ///
     /// # Errors
     ///
@@ -34,7 +43,32 @@ where
     /// (where it denotes no index at all — the batch form emits NaN there,
     /// which this single-point form reports as an error instead).
     pub fn physical_point_to_continuous_index(&self, point: &Point<D>) -> anyhow::Result<Point<D>> {
-        if let CoordinateMap::CurvilinearArray(geometry) = &self.map {
+        self.grid_ref().physical_point_to_continuous_index(point)
+    }
+
+    /// Convert a continuous image index to a physical-space point.
+    ///
+    /// For [`CoordinateMap::Cartesian`] the mapping is `origin + D S index`.
+    /// Index coordinates here are indexed by spatial axis, unlike the
+    /// innermost-first columns of [`Image::index_to_world_native_on`]; both
+    /// apply the same coordinate map.
+    #[must_use]
+    pub fn continuous_index_to_physical_point(&self, index: &Point<D>) -> Point<D> {
+        self.grid_ref().continuous_index_to_physical_point(index)
+    }
+}
+
+/// Spatial axes only. Both tensor layouts use the same point transforms.
+pub(crate) struct GridRef<'a, const D: usize> {
+    pub(crate) origin: Point<D>,
+    pub(crate) spacing: ritk_spatial::Spacing<D>,
+    pub(crate) direction: ritk_spatial::Direction<D>,
+    pub(crate) map: &'a CoordinateMap,
+}
+
+impl<const D: usize> GridRef<'_, D> {
+    pub fn physical_point_to_continuous_index(&self, point: &Point<D>) -> anyhow::Result<Point<D>> {
+        if let CoordinateMap::CurvilinearArray(geometry) = self.map {
             let (sample, beam) = geometry
                 .index_from_cartesian(point[D - 1], point[D - 2])
                 .ok_or_else(|| {
@@ -58,7 +92,7 @@ where
             }
             return Ok(Point::new(index));
         }
-        if let CoordinateMap::PhasedArray3D(geometry) = &self.map {
+        if let CoordinateMap::PhasedArray3D(geometry) = self.map {
             // World → probe frame: Direction^-1 · (world - origin).
             let inverse = self
                 .direction
@@ -82,7 +116,7 @@ where
             index[D - 3] = sample;
             return Ok(index);
         }
-        if let CoordinateMap::SliceSeries(sweep) = &self.map {
+        if let CoordinateMap::SliceSeries(sweep) = self.map {
             let world = [point[D - 1], point[D - 2], point[D - 3]];
             let idx = sweep.index_from_world(world).ok_or_else(|| {
                 anyhow!(
@@ -110,15 +144,8 @@ where
         )))
     }
 
-    /// Convert a continuous image index to a physical-space point.
-    ///
-    /// For [`CoordinateMap::Cartesian`] the mapping is `origin + D S index`.
-    /// Index coordinates here are indexed by spatial axis, unlike the
-    /// innermost-first columns of [`Self::index_to_world_native_on`]; both
-    /// apply the same coordinate map.
-    #[must_use]
     pub fn continuous_index_to_physical_point(&self, index: &Point<D>) -> Point<D> {
-        if let CoordinateMap::CurvilinearArray(geometry) = &self.map {
+        if let CoordinateMap::CurvilinearArray(geometry) = self.map {
             let (radius, angle) = geometry.polar_from_index(index[D - 1], index[D - 2]);
             let mut world = [0.0; D];
             world[D - 1] = radius * angle.sin();
@@ -130,7 +157,7 @@ where
             );
             return Point::new(world);
         }
-        if let CoordinateMap::PhasedArray3D(geometry) = &self.map {
+        if let CoordinateMap::PhasedArray3D(geometry) = self.map {
             // Probe frame → world: origin + Direction · probe_point.
             let mut point = Point::origin();
             if let Some((azimuth_axis, elevation_axis, depth)) =
@@ -153,7 +180,7 @@ where
             }
             return point;
         }
-        if let CoordinateMap::SliceSeries(sweep) = &self.map {
+        if let CoordinateMap::SliceSeries(sweep) = self.map {
             let world = sweep.world_from_index(index[D - 1], index[D - 2], index[D - 3]);
             let mut point = Point::origin();
             point[D - 1] = world[0];
