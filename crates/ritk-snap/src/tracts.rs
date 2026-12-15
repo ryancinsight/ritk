@@ -78,3 +78,6 @@ impl TractOverlay {
         self.count
     }
 }
+
+#[cfg(test)]
+mod tests;

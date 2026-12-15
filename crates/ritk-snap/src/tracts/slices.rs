@@ -35,7 +35,7 @@ pub(super) fn build(points: &[Point], edges: &[u32], shape: [usize; 3]) -> Resul
                 *slot += 1;
             }
         }
-        // Exclusive prefix sums, then fill backwards so each cursor
+        // Inclusive prefix sums, then fill backwards so each cursor
         // becomes the permanent start offset of its slice.
         let mut sum = 0;
         for value in &mut index.offsets {
