@@ -235,7 +235,11 @@ fn scan_files(
         .map(|instance| optional_uid(&instance.imported.object, CONCATENATION_UID))
         .transpose()?;
     let parser_budget = budget.parser();
+    let mut selected_mr_index = None;
     for (path, is_selected) in ordered {
+        if is_selected && selected_mr.is_some() {
+            selected_mr_index = Some(accumulator.slices.len());
+        }
         let imported = if is_selected {
             let instance = selected
                 .take()
@@ -275,6 +279,18 @@ fn scan_files(
             budget,
             imported.framing,
         )?;
+    }
+    if let Some(index) = selected_mr_index {
+        let groups = crate::format::dicom::series::mr_groups(
+            accumulator
+                .slices
+                .iter()
+                .map(|s| s.part10_bytes.as_deref().unwrap_or_default()),
+            budget,
+        )?;
+        let wanted = *groups.get(index).context("missing selected MR instance")?;
+        let mut group = groups.into_iter();
+        accumulator.slices.retain(|_| group.next() == Some(wanted));
     }
     accumulator.finish(
         source

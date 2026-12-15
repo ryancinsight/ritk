@@ -288,6 +288,45 @@ fn member(
     })
 }
 
+/// Resolve MR catalog membership using borrowed primitive attributes only.
+/// Group by input ordinal so even files with identical display names stay distinct.
+pub(in crate::format::dicom) fn mr_groups<'a>(
+    payloads: impl ExactSizeIterator<Item = &'a [u8]>,
+    budget: &DicomReadBudget,
+) -> Result<Vec<usize>> {
+    let mut groups = vec![0; payloads.len()];
+    if groups.len() < 2 {
+        return Ok(groups);
+    }
+    let mut indices = Vec::new();
+    let mut classic = Vec::new();
+    for (i, bytes) in payloads.enumerate() {
+        let Ok(attrs) = scan_import_attributes(bytes, &budget.parser(), CATALOG_TAGS) else {
+            continue;
+        };
+        let Some(sop) = attrs.primitive(tags::SOP_CLASS_UID)? else {
+            continue;
+        };
+        match std::str::from_utf8(sop)?.trim_end_matches([' ', '\0']) {
+            "1.2.840.10008.5.1.4.1.1.4.1" | "1.2.840.10008.5.1.4.1.1.4.4" => groups[i] = i + 1,
+            "1.2.840.10008.5.1.4.1.1.4" => {
+                let text = AttributeText::new(&attrs)?;
+                if let Some(uid) = image_series_uid_from(|tag| text.default_text(tag))? {
+                    classic.push(member(&attrs, &text, uid, None)?);
+                    indices.push(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    stack::resolve_stacks(&mut classic);
+    let mut identities = std::collections::HashMap::new();
+    for (i, item) in indices.into_iter().zip(classic) {
+        groups[i] = *identities.entry((item.uid, item.stack)).or_insert(i + 1);
+    }
+    Ok(groups)
+}
+
 #[cfg(test)]
 mod tests {
     #![expect(clippy::unwrap_used, reason = "ratchet RITK-UNWRAP-1")]

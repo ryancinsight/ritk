@@ -2,6 +2,7 @@
 
 mod borrowed;
 mod candidate_ceiling;
+mod contrast;
 mod diagnostics;
 mod file_sets;
 mod fixtures;
