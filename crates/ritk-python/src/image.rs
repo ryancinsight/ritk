@@ -160,31 +160,17 @@ pub fn native_into_py_image(image: ritk_io::NativeImage) -> PyImage {
         .data_cow_on(&SequentialBackend)
         .expect("native image is host-addressable")
         .into_owned();
-    let shape = image.shape();
     into_py_image(
-        NativeImage::from_flat_on(
-            values,
-            shape,
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
-            &MoiraiBackend,
-        )
-        .expect("native_into_py_image: known-valid shape"),
+        NativeImage::from_flat_like_on(values, &image, &MoiraiBackend)
+            .expect("native_into_py_image: known-valid shape"),
     )
 }
 
 /// Convert the current Python image container into the native image used by `ritk-io`.
 pub fn py_image_to_native(image: &PyImage) -> RitkResult<ritk_io::NativeImage> {
-    let (values, shape) = image_to_vec(image.inner.as_ref());
-    ritk_io::NativeImage::from_flat(
-        values,
-        shape,
-        *image.inner.origin(),
-        *image.inner.spacing(),
-        *image.inner.direction(),
-    )
-    .map_err(|e| RitkPyError::runtime(e.to_string()))
+    let (values, _) = image_to_vec(image.inner.as_ref());
+    ritk_io::NativeImage::from_flat_like_on(values, image.inner.as_ref(), &SequentialBackend)
+        .map_err(|e| RitkPyError::runtime(e.to_string()))
 }
 
 /// Clone the native image owned by the Python carrier.
@@ -228,6 +214,11 @@ pub fn vec_to_image_like(
     shape: [usize; 3],
     reference: &ScalarImage,
 ) -> ScalarImage {
+    if shape == reference.shape() {
+        return ScalarImage::from_flat_like_on(values, reference, &MoiraiBackend)
+            .expect("same-grid image buffer");
+    }
+    // Different extents cannot inherit the acquisition map.
     vec_to_image(
         values,
         shape,
@@ -261,6 +252,66 @@ pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn beam_grid_python_carrier_labels_and_components() {
+        use ritk_spatial::{CoordinateMap, CurvilinearArray};
+        let map = CoordinateMap::CurvilinearArray(
+            CurvilinearArray::centred(0.0005, 0.06, 0.02, 5).expect("fan"),
+        );
+        let src = ritk_io::NativeImage::from_flat(
+            vec![2.0; 80],
+            [2, 5, 8],
+            Point::origin(),
+            Spacing::uniform(0.0005),
+            Direction::identity(),
+        )
+        .expect("image")
+        .with_coordinate_map(map)
+        .expect("3-D map");
+        let py_image = native_into_py_image(src.clone());
+        assert_eq!(py_image.inner.coordinate_map(), src.coordinate_map());
+        let roundtrip = py_image_to_native(&py_image).expect("native conversion");
+        assert_eq!(roundtrip.coordinate_map(), src.coordinate_map());
+        assert_eq!(roundtrip.data().as_slice(), src.data().as_slice());
+        let reshaped = vec_to_image_like(vec![2.0; 80], [2, 8, 5], &py_image.inner);
+        assert!(reshaped.coordinate_map().is_cartesian());
+        Python::initialize();
+        let changed =
+            Python::attach(|py| crate::segmentation::change_label(py, &py_image, [(2, 7)].into()));
+        let rgb = crate::color::compose(&py_image, &changed, &py_image).expect("compose");
+        let green = crate::color::vector_index_selection_cast(&rgb, 1).expect("extract");
+        let loaded = Python::attach(|py| {
+            let dir = py
+                .import("tempfile")
+                .expect("stdlib")
+                .getattr("TemporaryDirectory")
+                .expect("temporary directory")
+                .call0()
+                .expect("create temporary directory");
+            let root: String = dir
+                .getattr("name")
+                .expect("directory name")
+                .extract()
+                .expect("path");
+            let file = std::path::Path::new(&root).join("labels.nrrd");
+            let path = file.to_str().expect("temporary path");
+            crate::io::write_image(py, &green, path).expect("write NRRD");
+            let loaded = crate::io::read_image(py, path, None).expect("read NRRD");
+            dir.call_method0("cleanup")
+                .expect("remove temporary directory");
+            loaded
+        });
+        let i = Point::new([1.0, 4.0, 7.0]);
+        for out in [changed, green, loaded] {
+            assert_eq!(out.inner.coordinate_map(), src.coordinate_map());
+            assert_eq!(
+                out.inner.continuous_index_to_physical_point(&i),
+                src.continuous_index_to_physical_point(&i)
+            );
+            assert_eq!(image_to_vec(&out.inner).0, vec![7.0; 80]);
+        }
+    }
 
     #[test]
     fn contiguous_image_pair_preserves_borrowed_storage() {

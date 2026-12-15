@@ -59,7 +59,8 @@ pub(crate) fn ensure_same_grid(
     };
     let reference_direction: Vec<f64> = reference.direction().iter().copied().collect();
     let other_direction: Vec<f64> = other.direction().iter().copied().collect();
-    if close(&reference_spacing, &other_spacing, tolerance)
+    if reference.coordinate_map() == other.coordinate_map()
+        && close(&reference_spacing, &other_spacing, tolerance)
         && close(
             reference.origin().as_slice(),
             other.origin().as_slice(),
@@ -75,7 +76,7 @@ pub(crate) fn ensure_same_grid(
     }
     Err(RitkPyError::runtime(format!(
         "{what} has the same shape but a different grid (origin {:?} vs {:?}, spacing {:?} \
-         vs {:?}, or direction); registration pairs voxels by index, so resample it onto the \
+         vs {:?}, direction or coordinate map); registration pairs voxels by index, so resample it onto the \
          reference grid first",
         other.origin().as_slice(),
         reference.origin().as_slice(),

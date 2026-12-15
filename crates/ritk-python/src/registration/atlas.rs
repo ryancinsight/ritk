@@ -1,7 +1,7 @@
 //! Atlas building and label fusion: population atlas, majority vote, and Joint Label Fusion.
 
 use crate::errors::{RitkPyError, RitkResult};
-use crate::image::{image_to_vec, into_py_image, vec_to_image, PyImage};
+use crate::image::{image_to_vec, into_py_image, vec_to_image_like, PyImage};
 use pyo3::prelude::*;
 use ritk_registration::atlas::label_fusion::{
     joint_label_fusion, majority_vote, LabelFusionConfig,
@@ -148,13 +148,8 @@ pub fn build_atlas(
     })
     .map_err(RitkPyError::runtime)
     .map(|result| {
-        let template_image = vec_to_image(
-            result.template,
-            first_shape,
-            *subjects[0].borrow(py).inner.origin(),
-            *subjects[0].borrow(py).inner.spacing(),
-            *subjects[0].borrow(py).inner.direction(),
-        );
+        let template_image =
+            vec_to_image_like(result.template, first_shape, &subjects[0].borrow(py).inner);
         (into_py_image(template_image), result.convergence_history)
     })
 }
@@ -210,19 +205,12 @@ pub fn majority_vote_fusion(
     .map_err(RitkPyError::runtime)
     .map(|result| {
         let labels_f32: Vec<f32> = result.labels.iter().map(|&l| l as f32).collect();
-        let labels_image = vec_to_image(
-            labels_f32,
-            first_shape,
-            *atlas_labels[0].borrow(py).inner.origin(),
-            *atlas_labels[0].borrow(py).inner.spacing(),
-            *atlas_labels[0].borrow(py).inner.direction(),
-        );
-        let confidence_image = vec_to_image(
+        let labels_image =
+            vec_to_image_like(labels_f32, first_shape, &atlas_labels[0].borrow(py).inner);
+        let confidence_image = vec_to_image_like(
             result.confidence,
             first_shape,
-            *atlas_labels[0].borrow(py).inner.origin(),
-            *atlas_labels[0].borrow(py).inner.spacing(),
-            *atlas_labels[0].borrow(py).inner.direction(),
+            &atlas_labels[0].borrow(py).inner,
         );
         (into_py_image(labels_image), into_py_image(confidence_image))
     })
@@ -310,20 +298,8 @@ pub fn joint_label_fusion_py(
     .map_err(RitkPyError::runtime)
     .map(|result| {
         let labels_f32: Vec<f32> = result.labels.iter().map(|&l| l as f32).collect();
-        let labels_image = vec_to_image(
-            labels_f32,
-            target_shape,
-            *target.inner.origin(),
-            *target.inner.spacing(),
-            *target.inner.direction(),
-        );
-        let confidence_image = vec_to_image(
-            result.confidence,
-            target_shape,
-            *target.inner.origin(),
-            *target.inner.spacing(),
-            *target.inner.direction(),
-        );
+        let labels_image = vec_to_image_like(labels_f32, target_shape, &target.inner);
+        let confidence_image = vec_to_image_like(result.confidence, target_shape, &target.inner);
         (into_py_image(labels_image), into_py_image(confidence_image))
     })
 }
