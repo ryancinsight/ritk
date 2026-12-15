@@ -26,6 +26,10 @@ fn main() {
         for (label, f) in [("old", old::gaussian_operator_1d as fn(f64,f64)->Vec<f32>),
                            ("new", new::gaussian_operator_1d)] {
             let k=f(t,0.01);
+            if label=="new" && t==900.0 {
+                assert_eq!(k.len(),155);
+                assert!((f64::from(k[77])-0.013431473866732825).abs()<1e-9);
+            }
             let sum=k.iter().copied().map(f64::from).sum::<f64>();
             if label=="new" { assert!((sum-1.).abs()<1e-7); }
             if sum.is_finite() {
