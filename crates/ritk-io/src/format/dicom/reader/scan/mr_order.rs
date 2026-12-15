@@ -1,5 +1,5 @@
 //! Infer display order only between measured MR planes. Never synthesize source tags.
-use super::super::{geometry::dot, types::DicomSliceMetadata};
+use super::super::super::{geometry::dot, types::DicomSliceMetadata};
 use anyhow::{ensure, Context, Result};
 
 /// An instance number by itself is not a coordinate. Require contiguous unique
