@@ -238,3 +238,52 @@ fn oblique_multiframe_requires_compatible_calibrated_units_for_interpolation() {
     });
     drop(fixture);
 }
+
+#[test]
+fn enhanced_mr_separates_echoes_before_sorting_frames() -> anyhow::Result<()> {
+    use ritk_dicom::{dataset::DicomFile, DicomTag as Tag};
+    let fixture = tempfile::tempdir()?;
+    let path = fixture.path().join("echoes.dcm");
+    write_x_stacked_multiframe(&path, Some(["US"; 4]), [25, 25, 21, 21], [2, 4, 1, 3]);
+    let mut obj = DicomFile::open(path)?;
+    let uid = "1.2.840.10008.5.1.4.1.1.4.1";
+    obj.put_value(Tag::new(8, 0x16), VR::UI, uid);
+    obj.update_meta(|m| m.media_storage_sop_class_uid = uid.into());
+    let axes = [Tag::new(0x20, 0x9057), Tag::new(0x18, 0x9082)].map(|tag| {
+        let mut axis = Dataset::new();
+        axis.put_value(
+            Tag::new(0x20, 0x9165),
+            VR::AT,
+            PrimitiveValue::Tags(vec![tag].into()),
+        );
+        axis
+    });
+    sequence(&mut obj, Tag::new(0x20, 0x9222), axes.into());
+    let groups = Tag::new(0x5200, 0x9230);
+    let mut frames = obj.element(groups)?.items().expect("frame groups").to_vec();
+    for (frame, index) in frames.iter_mut().zip([[2, 1], [2, 2], [1, 1], [1, 2]]) {
+        let mut content = Dataset::new();
+        content.put_value(
+            Tag::new(0x20, 0x9157),
+            VR::UL,
+            PrimitiveValue::U32(index.to_vec().into()),
+        );
+        sequence(frame, Tag::new(0x20, 0x9111), vec![content]);
+    }
+    sequence(&mut obj, groups, frames);
+    let mut bytes = Vec::new();
+    obj.write_all(&mut bytes)?;
+    let mut stacks = mr_stacks(&bytes)?;
+    let (initial, volume) = load_initial_mr_stack(&bytes)?.expect("indexed stack");
+    assert_eq!(initial, stacks[0]);
+    assert_eq!(volume.data, [1., 2.]);
+    assert_eq!(stacks.len(), 2);
+    for (stack, expected) in stacks.iter().zip([[1., 2.], [3., 8.]]) {
+        let v = load_selected_mr_stack(&bytes, stack)?;
+        assert_eq!(v.data, expected);
+        assert_eq!(v.spacing.to_array(), [4., 3., 5.]);
+    }
+    stacks[0].frames[0] = 3;
+    assert!(load_selected_mr_stack(&bytes, &stacks[0]).is_err());
+    Ok(())
+}
