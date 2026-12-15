@@ -8,8 +8,8 @@
 //!   g\[k\] = e^{-t} · I_{|k|}(t)   for k in {-r,...,r}
 //! where I_n is the modified Bessel function of the first kind. One-sided
 //! coefficients are accumulated until the mass g\[0\] + 2·Sum_{i>=1} g\[i\]
-//! reaches 1 - maximum_error (radius capped at 32), then normalised by that sum.
-//! This is NOT a sampled continuous Gaussian — it is float-exact to SimpleITK.
+//! reaches 1 - maximum_error (radius capped at 128), then normalised by that sum.
+//! The discrete model matches ITK. Wider support and arithmetic can differ.
 //!
 //! # Boundary Conditions
 //! Replicate (edge) padding is used for all convolutions. This preserves the
@@ -31,7 +31,6 @@ mod convolve;
 #[cfg(test)]
 mod tests_native;
 
-use bessel::{modified_bessel_i, modified_bessel_i0, modified_bessel_i1};
 pub(crate) use convolve::convolve_separable;
 
 use crate::edge::GaussianSigma;
@@ -281,43 +280,37 @@ pub(crate) fn discrete_gaussian_smooth_flat(
     }
 }
 
-/// Maximum one-sided kernel radius (ITK `GaussianOperator` default).
-const GAUSSIAN_MAX_KERNEL_RADIUS: usize = 32;
-
-/// Build ITK's discrete Gaussian operator (`GaussianOperator`): the symmetric,
-/// normalised coefficients `g[k] = e^{-t}·I_{|k|}(t)` where `t` is the pixel
-/// variance and `I_n` is the modified Bessel function. One-sided coefficients
-/// accumulate until the running mass reaches `1 − maximum_error`, capped at
-/// radius 32. Float-exact to SimpleITK `DiscreteGaussian`.
+/// Retain the smallest symmetric support meeting the per-axis mass target,
+/// with at least one neighbor as in ITK. Warn on bounded truncation.
 pub(crate) fn gaussian_operator_1d(pixel_variance: f64, maximum_error: f64) -> Vec<f32> {
-    let t = pixel_variance;
-    let et = (-t).exp();
-    let cap = 1.0 - maximum_error;
-
-    let mut coeff = vec![et * modified_bessel_i0(t)];
-    let mut sum = coeff[0];
-    let g1 = et * modified_bessel_i1(t);
-    coeff.push(g1);
-    sum += 2.0 * g1;
-    let mut i = 2;
-    while sum < cap {
-        let c = et * modified_bessel_i(i, t);
-        if c <= 0.0 {
+    // Squaring an extreme finite sigma can overflow. The bounded kernel
+    // tends to uniform weights in this limit.
+    assert!(pixel_variance >= 0.0);
+    let orders = bessel::scaled_orders(pixel_variance.min(f64::MAX));
+    let mut sum = orders[0];
+    let mut radius = 0;
+    for (n, &value) in orders.iter().enumerate().skip(1) {
+        sum += 2.0 * value;
+        radius = n;
+        if 1.0 - sum <= maximum_error || value == 0.0 {
             break;
         }
-        coeff.push(c);
-        sum += 2.0 * c;
-        if i >= GAUSSIAN_MAX_KERNEL_RADIUS {
-            break;
-        }
-        i += 1;
     }
-
-    let radius = coeff.len() - 1;
+    if 1.0 - sum > maximum_error {
+        tracing::warn!(
+            pixel_variance,
+            radius,
+            maximum_error,
+            retained_mass = sum,
+            "Discrete Gaussian did not meet the requested mass tolerance"
+        );
+    }
+    let coeff = &orders[..=radius];
     let inv = 1.0 / sum;
     let mut k = Vec::with_capacity(2 * radius + 1);
     k.extend(coeff[1..].iter().rev().map(|&c| (c * inv) as f32));
     k.extend(coeff.iter().map(|&c| (c * inv) as f32));
+    assert!(k.iter().all(|x| x.is_finite() && *x >= 0.0));
     k
 }
 
