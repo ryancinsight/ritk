@@ -91,12 +91,16 @@ pub(super) fn partition_catalog_instances(
 ) -> Vec<DicomSeriesInfo> {
     resolve_stacks(&mut instances);
     let mut groups: Vec<Group> = Vec::new();
+    // Ambiguous MR series can yield one group per image.
+    let mut indices = HashMap::new();
     for instance in instances {
-        if let Some(group) = groups.iter_mut().find(|group| {
-            group.uid == instance.uid
-                && group.stack == instance.stack
-                && group.secondary_capture == instance.secondary_capture
-        }) {
+        let key = (
+            instance.uid,
+            instance.stack.clone(),
+            instance.secondary_capture,
+        );
+        let index = *indices.entry(key).or_insert(groups.len());
+        if let Some(group) = groups.get_mut(index) {
             group.missing_position |= instance.position.is_none();
             if group.common_position != instance.position {
                 group.common_position = None;
@@ -118,6 +122,7 @@ pub(super) fn partition_catalog_instances(
         });
     }
 
+    drop(indices);
     let mut by_uid: HashMap<ArrayString<64>, Vec<usize>> = HashMap::new();
     for (index, group) in groups.iter().enumerate() {
         by_uid.entry(group.uid).or_default().push(index);
