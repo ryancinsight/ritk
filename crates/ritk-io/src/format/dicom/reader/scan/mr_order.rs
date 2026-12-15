@@ -1,55 +1,137 @@
-//! Infer display order only between measured MR planes. Never synthesize source tags.
-use super::super::super::{geometry::dot, types::DicomSliceMetadata};
-use anyhow::{ensure, Context, Result};
+//! Display geometry for classic MR. Never synthesize source tags.
+use super::super::{
+    geometry::{dot, slice_normal_from_iop},
+    types::DicomSliceMetadata,
+};
+use aequitas::systems::si::units::Millimeter;
+use anyhow::{Context, Result};
 
-/// An instance number by itself is not a coordinate. Require contiguous unique
-/// numbers, measured endpoints, and a common step consistent with every IPP.
-pub(super) fn recover(
-    slices: &mut [DicomSliceMetadata],
-    normal: Option<[f64; 3]>,
-) -> Result<Option<f64>> {
+#[derive(Clone, Copy)]
+pub(crate) struct Plane {
+    pub position: Option<[f64; 3]>,
+    pub orientation: Option<[f64; 6]>,
+    pub location: Option<f64>,
+    pub number: Option<i32>,
+}
+
+pub(crate) struct Grid {
+    pub origin: [f64; 3],
+    pub pitch: f64,
+    by_location: bool,
+    reverse: bool,
+}
+
+impl Plane {
+    fn key(self, location: bool) -> Option<f64> {
+        if location {
+            self.location.filter(|v| v.is_finite())
+        } else {
+            self.number.map(f64::from)
+        }
+    }
+}
+
+// DICOM PS3.3 C.7.6.2.1.2 leaves the reference point of Slice Location
+// unspecified. Fit both offset and sign to the measured planes. Timestamps
+// may describe interleaved acquisition and cannot establish spatial order.
+fn fit(planes: &mut [Plane], n: [f64; 3], by_location: bool) -> Option<Grid> {
+    if planes.iter().any(|p| p.key(by_location).is_none()) {
+        return None;
+    }
+    let key = |p: Plane| p.key(by_location).unwrap_or_default();
+    planes.sort_unstable_by(|a, b| key(*a).total_cmp(&key(*b)));
+    let (first, start) = planes
+        .iter()
+        .enumerate()
+        .find_map(|(i, p)| Some((i, p.position?)))?;
+    let (last, end) = planes
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(i, p)| Some((i, p.position?)))?;
+    // Only a calibrated length can place a missing endpoint. Require an
+    // additional measured plane to check that extrapolation.
+    if (first != 0 || last + 1 != planes.len())
+        && (!by_location
+            || first > 1
+            || last + 2 < planes.len()
+            || planes.iter().filter(|p| p.position.is_some()).count() < 3)
+    {
+        return None;
+    }
+    let step = (dot(end, n) - dot(start, n)) / (last - first) as f64;
+    let pitch = step.abs();
+    if !pitch.is_finite() || pitch <= 1e-3 {
+        return None;
+    }
+    let tolerance = (pitch * 0.01).min(0.01);
+    let stride = if by_location { pitch } else { 1.0 };
+    let key0 = key(planes[0]);
+    for (i, p) in planes.iter().enumerate() {
+        if (key(*p) - key0 - i as f64 * stride).abs() > tolerance {
+            return None;
+        }
+        if let Some(pos) = p.position {
+            let distance = (i as f64 - first as f64) * step;
+            if !(0..3).all(|axis| (pos[axis] - start[axis] - n[axis] * distance).abs() <= tolerance)
+            {
+                return None;
+            }
+        }
+    }
+    let reverse = step.is_sign_negative();
+    let offset = if reverse {
+        planes.len() - 1 - first
+    } else {
+        first
+    };
+    let origin = std::array::from_fn(|i| start[i] - n[i] * pitch * offset as f64);
+    Some(Grid {
+        origin,
+        pitch,
+        by_location,
+        reverse,
+    })
+}
+
+pub(crate) fn plan(planes: &mut [Plane]) -> Option<Grid> {
+    let iop = planes.first()?.orientation?;
+    let n = slice_normal_from_iop(iop)?;
+    if !planes.iter().all(|p| {
+        p.orientation
+            .is_some_and(|o| o.into_iter().zip(iop).all(|(a, b)| (a - b).abs() < 1e-5))
+    }) {
+        return None;
+    }
+    fit(planes, n, true).or_else(|| fit(planes, n, false))
+}
+
+pub(super) fn recover(slices: &mut [DicomSliceMetadata]) -> Result<Option<Grid>> {
     if slices.len() < 2
         || slices.iter().all(|s| s.image_position_patient.is_some())
         || slices.iter().all(|s| s.image_position_patient.is_none())
     {
         return Ok(None);
     }
-    let n = normal.context("partial MR positions without orientation")?;
-    slices.sort_by_key(|s| s.instance_number);
-    ensure!(
-        slices
-            .iter()
-            .all(|s| s.instance_number.is_some() && s.image_orientation_patient.is_some())
-            && slices.windows(2).all(
-                |w| w[0].instance_number.and_then(|i| i.checked_add(1)) == w[1].instance_number
-            ),
-        "partial MR positions require contiguous instance numbers"
-    );
-    let start = slices[0]
-        .image_position_mm()
-        .context("missing first MR position")?;
-    let end = slices
-        .last()
-        .and_then(|s| s.image_position_mm())
-        .context("missing last MR position")?;
-    let step = (dot(end, n) - dot(start, n)) / (slices.len() - 1) as f64;
-    ensure!(
-        step.is_finite() && step.abs() > 1e-3,
-        "ambiguous MR position step"
-    );
-    for (index, slice) in slices.iter().enumerate() {
-        if let Some(pos) = slice.image_position_mm() {
-            ensure!(
-                (0..3).all(
-                    |axis| (pos[axis] - start[axis] - n[axis] * step * index as f64).abs()
-                        <= (step.abs() * 0.01).min(0.01)
-                ),
-                "MR positions disagree with instance order"
-            );
-        }
+    let mut planes = slices
+        .iter()
+        .map(|s| Plane {
+            position: s.image_position_mm(),
+            orientation: s.image_orientation_patient,
+            location: s.slice_location.map(|l| l.in_unit::<Millimeter>()),
+            number: s.instance_number,
+        })
+        .collect::<Vec<_>>();
+    let grid = plan(&mut planes).context("no unambiguous MR plane sequence")?;
+    if grid.by_location {
+        let location =
+            |s: &DicomSliceMetadata| s.slice_location.map_or(0., |l| l.in_unit::<Millimeter>());
+        slices.sort_unstable_by(|a, b| location(a).total_cmp(&location(b)));
+    } else {
+        slices.sort_unstable_by_key(|s| s.instance_number);
     }
-    if step.is_sign_negative() {
+    if grid.reverse {
         slices.reverse();
     }
-    Ok(Some(step.abs()))
+    Ok(Some(grid))
 }

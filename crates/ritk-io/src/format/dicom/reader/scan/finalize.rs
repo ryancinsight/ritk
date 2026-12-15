@@ -15,9 +15,6 @@ use super::geometry::{
     compute_spacing_z, has_common_orientation, sort_slices_spatially,
 };
 
-#[path = "mr_order.rs"]
-mod mr_order;
-
 /// Shared post-processing logic for both directory and instance scans.
 ///
 /// After the caller has finished extracting per-slice metadata (the phase
@@ -50,7 +47,7 @@ pub(in crate::format::dicom::reader) fn finalize_scanned_series(
 
     let maybe_normal = compute_slice_normal(&slices);
     let recovered = if first.modality.as_deref() == Some("MR") {
-        mr_order::recover(&mut slices, maybe_normal)
+        super::mr_order::recover(&mut slices)
             .map_err(|e| anyhow::anyhow!("MR images require individual display: {e}"))?
     } else {
         None
@@ -84,8 +81,8 @@ pub(in crate::format::dicom::reader) fn finalize_scanned_series(
     } else {
         slices.as_slice()
     };
-    let spacing_z = match recovered {
-        Some(step) => Length::from_unit::<Millimeter>(step),
+    let spacing_z = match &recovered {
+        Some(grid) => Length::from_unit::<Millimeter>(grid.pitch),
         None => compute_spacing_z(spatial_slices, maybe_normal, first.slice_thickness)?,
     };
     let [row_spacing, col_spacing] = first
@@ -94,7 +91,10 @@ pub(in crate::format::dicom::reader) fn finalize_scanned_series(
     let spacing = [spacing_z, row_spacing, col_spacing];
 
     let direction = assemble_direction(&slices);
-    let origin = assemble_origin(&slices);
+    let origin = recovered.map_or_else(
+        || assemble_origin(&slices),
+        |g| g.origin.map(Length::from_unit::<Millimeter>),
+    );
 
     let series_object = build_series_object(&series_path, &slices);
     let metadata = super::metadata::assemble_metadata(

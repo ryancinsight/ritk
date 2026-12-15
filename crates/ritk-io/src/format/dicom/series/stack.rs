@@ -30,6 +30,9 @@ use diffusion::{diffusion_scalar, parse_diffusion_direction};
 const COINCIDENT_POSITION_MM: f64 = 0.01;
 
 pub(super) struct CatalogInstance {
+    pub(super) number: Option<i32>,
+    pub(super) location: Option<f64>,
+    pub(super) orientation: Option<[f64; 6]>,
     pub(super) contrast: contrast::Contrast,
     pub(super) secondary_capture: bool,
     pub(super) uid: ArrayString<64>,
@@ -51,6 +54,7 @@ pub(super) fn acquisition_stack_key(
     diffusion_direction: Option<DiffusionAttribute<'_>>,
 ) -> Result<AcquisitionStackKey> {
     Ok(AcquisitionStackKey {
+        isolated: None,
         contrast: Default::default(),
         echoes: integer_list(echo_numbers, "EchoNumbers")?,
         temporal_position: single_integer(temporal_position, "TemporalPositionIdentifier")?,
@@ -269,6 +273,9 @@ fn qualifier_text(
             None => "direction unspecified".to_owned(),
         });
     }
+    if let Some(i) = key.isolated {
+        parts.push(format!("uncertain MR position · individual image {i}"));
+    }
     key.contrast.append(&mut parts);
     parts.join(" · ")
 }
@@ -337,6 +344,54 @@ fn single_integer(text: Option<&str>, name: &str) -> Result<Option<i32>> {
 pub(super) fn resolve_stacks(instances: &mut [CatalogInstance]) {
     relax_acquisition_without_coincident_positions(instances);
     contrast::resolve(instances);
+    isolate_ambiguous(instances);
+}
+
+// Run only on affected UIDs after separating contrasts. Both folder and
+// dropped-file catalogs must retain every image when a grid cannot be fit.
+fn isolate_ambiguous(instances: &mut [CatalogInstance]) {
+    use crate::format::dicom::reader::scan::mr_order::{plan, Plane};
+    if !instances
+        .iter()
+        .any(|i| i.modality.as_str() == "MR" && i.position.is_none())
+    {
+        return;
+    }
+    let mut groups = HashMap::new();
+    for (index, item) in instances
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| i.modality.as_str() == "MR")
+    {
+        groups
+            .entry((item.uid, item.stack.clone()))
+            .or_insert_with(Vec::new)
+            .push(index);
+    }
+    for indices in groups.into_values() {
+        if indices.iter().all(|&i| instances[i].position.is_none())
+            || indices.iter().all(|&i| instances[i].position.is_some())
+        {
+            continue;
+        }
+        let mut planes = indices
+            .iter()
+            .map(|&i| {
+                let item = &instances[i];
+                Plane {
+                    position: item.position.map(|p| p.map(|l| l.in_unit::<Millimeter>())),
+                    orientation: item.orientation,
+                    location: item.location,
+                    number: item.number,
+                }
+            })
+            .collect::<Vec<_>>();
+        if plan(&mut planes).is_none() {
+            for (number, i) in indices.into_iter().enumerate() {
+                instances[i].stack.isolated = Some(number + 1);
+            }
+        }
+    }
 }
 
 fn relax_acquisition_without_coincident_positions(instances: &mut [CatalogInstance]) {

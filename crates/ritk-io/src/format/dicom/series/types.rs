@@ -10,6 +10,7 @@ use std::path::PathBuf;
 /// in s/mm² cannot be confused with a direction cosine.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct AcquisitionStackKey {
+    pub(crate) isolated: Option<usize>,
     pub(crate) contrast: super::stack::contrast::Contrast,
     pub(crate) echoes: Vec<i32>,
     pub(crate) temporal_position: Option<i32>,

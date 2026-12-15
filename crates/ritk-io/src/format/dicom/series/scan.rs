@@ -185,7 +185,23 @@ pub(super) fn scan_candidates(
     Ok(series_list)
 }
 
-const CATALOG_TAGS: [ritk_dicom::DicomTag; 16] = [
+const INSTANCE: ritk_dicom::DicomTag = ritk_dicom::DicomTag::new(0x20, 0x13);
+const LOCATION: ritk_dicom::DicomTag = ritk_dicom::DicomTag::new(0x20, 0x1041);
+const ORIENTATION: ritk_dicom::DicomTag = ritk_dicom::DicomTag::new(0x20, 0x37);
+
+fn orientation(text: &str) -> Option<[f64; 6]> {
+    let mut parts = text.split('\\');
+    let mut values = [0.; 6];
+    for v in &mut values {
+        *v = parts.next()?.trim().parse().ok()?;
+    }
+    parts.next().is_none().then_some(values)
+}
+
+const CATALOG_TAGS: [ritk_dicom::DicomTag; 19] = [
+    INSTANCE,
+    LOCATION,
+    ORIENTATION,
     tags::SPECIFIC_CHARACTER_SET,
     tags::SOP_CLASS_UID,
     tags::SERIES_INSTANCE_UID,
@@ -205,8 +221,8 @@ const CATALOG_TAGS: [ritk_dicom::DicomTag; 16] = [
 ];
 
 fn member(
-    attributes: &ritk_dicom::DatasetAttributes<'_, 16>,
-    text: &AttributeText<'_, '_, 16>,
+    attributes: &ritk_dicom::DatasetAttributes<'_, 19>,
+    text: &AttributeText<'_, '_, 19>,
     uid: arrayvec::ArrayString<64>,
     path: Option<std::path::PathBuf>,
 ) -> Result<CatalogInstance> {
@@ -274,7 +290,23 @@ fn member(
     } else {
         Default::default()
     };
+    let (number, location, orientation) = if modality.as_str() == "MR" {
+        (
+            text.default_text(INSTANCE)?
+                .and_then(|s| s.trim().parse().ok()),
+            text.default_text(LOCATION)?
+                .and_then(|s| s.trim().parse().ok()),
+            text.default_text(ORIENTATION)?
+                .as_deref()
+                .and_then(orientation),
+        )
+    } else {
+        (None, None, None)
+    };
     Ok(CatalogInstance {
+        number,
+        location,
+        orientation,
         contrast,
         secondary_capture,
         uid,
