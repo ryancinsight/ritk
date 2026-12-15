@@ -220,22 +220,17 @@ fn test_impulse_response_matches_discrete_gaussian() {
         .with_spacing_mode(SpacingMode::Voxel)
         .apply(&img),
     );
-    // Reference kernel from the ITK spec (independent of build_kernel's code):
-    // accumulate g[i] = e^{-t}·I_i(t) until the mass reaches 1 - max_error, then
-    // normalise by that truncated sum.
-    let et = (-t).exp();
-    let mut coeff = vec![et * super::modified_bessel_i(0, t)];
-    let mut s = coeff[0];
-    let mut i = 1usize;
-    loop {
-        let cval = et * super::modified_bessel_i(i, t);
-        coeff.push(cval);
-        s += 2.0 * cval;
-        if s >= 1.0 - 0.01 || i >= 32 {
-            break;
-        }
-        i += 1;
-    }
+    // Independent scipy.special.ive(arange(6), 4.0) reference.
+    // Radius five is the first support retaining at least 99% mass.
+    let coeff: [f64; 6] = [
+        0.20700192122398664,
+        0.1787508395024353,
+        0.11762650147276903,
+        0.061124338029666284,
+        0.025939994428269594,
+        0.009244349173127098,
+    ];
+    let s = coeff[0] + 2.0 * coeff[1..].iter().sum::<f64>();
     let radius = coeff.len() - 1;
 
     let mut total = 0.0f64;
