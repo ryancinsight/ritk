@@ -103,7 +103,30 @@ pub(crate) fn plan(planes: &mut [Plane]) -> Option<Grid> {
     }) {
         return None;
     }
-    fit(planes, n, true).or_else(|| fit(planes, n, false))
+    let Some(location) = fit(planes, n, true) else {
+        return fit(planes, n, false);
+    };
+    // With two or more missing positions the measured anchors can admit
+    // different permutations of the same gap. If both keys independently
+    // pass calibration, require the same ascending patient-plane order.
+    if planes
+        .iter()
+        .filter(|p| p.position.is_none())
+        .nth(1)
+        .is_some()
+        && let Some(number) = fit(planes, n, false)
+    {
+        // fit left the planes ordered by number. A scanner may number
+        // slices in the opposite direction to its location coordinate.
+        let descending = location.reverse != number.reverse;
+        if planes
+            .windows(2)
+            .any(|w| (w[0].location > w[1].location) != descending)
+        {
+            return None;
+        }
+    }
+    Some(location)
 }
 
 pub(super) fn recover(slices: &mut [DicomSliceMetadata]) -> Result<Option<Grid>> {
@@ -134,4 +157,28 @@ pub(super) fn recover(slices: &mut [DicomSliceMetadata]) -> Result<Option<Grid>>
         slices.reverse();
     }
     Ok(Some(grid))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{plan, Plane};
+
+    #[test]
+    fn repeated_gap_requires_agreement_between_calibrated_orders() {
+        let mut planes = [0, 1, 2, 3].map(|i| Plane {
+            position: matches!(i, 0 | 3).then_some([0., 0., 2. * f64::from(i)]),
+            orientation: Some([1., 0., 0., 0., 1., 0.]),
+            number: Some(i + 1),
+            location: Some(17. - 2. * f64::from(i)),
+        });
+        let grid = plan(&mut planes).expect("opposite directions agree");
+        assert!(grid.origin.iter().all(|x| x.abs() < f64::EPSILON));
+        assert!((grid.pitch - 2.).abs() < f64::EPSILON);
+        for plane in &mut planes {
+            if plane.position.is_none() {
+                plane.number = plane.number.map(|n| 5 - n);
+            }
+        }
+        assert!(plan(&mut planes).is_none());
+    }
 }
