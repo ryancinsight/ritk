@@ -276,13 +276,13 @@ fn wide_discrete_gaussian_matches_scaled_reference() {
         (720.0, 69, 0.01487028418550917, 0.015014510281528863),
         (900.0, 77, 0.013299924124068156, 0.013431473866732825),
     ] {
-        assert!((bessel::scaled_orders(t)[0] - raw).abs() < 1e-15);
-        let k = gaussian_operator_1d(t, 0.01);
+        assert!((bessel::scaled_orders(t, 257)[0] - raw).abs() < 1e-15);
+        let k = gaussian_operator_1d(t, 0.01, 257, 0);
         assert_eq!(k.len(), 2 * radius + 1);
         assert!((f64::from(k[radius]) - center).abs() < 1e-9);
     }
     for t in [0.0, 709.8, 745.2, 4096.0, 4096.1, 1e8, f64::MAX] {
-        let k = gaussian_operator_1d(t, 0.01);
+        let k = gaussian_operator_1d(t, 0.01, 257, 0);
         assert!(k.iter().eq(k.iter().rev()));
         assert!(k.iter().all(|&x| x.is_finite() && x >= 0.0));
         assert!((k.iter().copied().map(f64::from).sum::<f64>() - 1.0).abs() < 1e-7);
@@ -305,4 +305,56 @@ fn wide_physical_gaussian_preserves_short_constant_volume() {
     assert!(vals(&filter.apply(&image))
         .iter()
         .all(|&x| (x - 7.0).abs() < 1e-4));
+}
+
+#[test]
+fn support_follows_mass_beyond_128() {
+    // scipy.special.ive, renormalized at the first 99% crossing.
+    for (t, radius, center, edge) in [
+        (2500.0, 129, 0.008056594814644382, 0.0002889111194010044),
+        (4096.0, 165, 0.006294807657354892, 0.00022682070608429376),
+        (10000.0, 258, 0.004028707107594982, 0.00014446236044011695),
+        (1e6, 2576, 0.0004029641660001904, 1.459909901729494e-5),
+    ] {
+        let k = gaussian_operator_1d(t, 0.01, 64, 0);
+        assert_eq!(k.len(), 2 * radius + 1);
+        assert!((f64::from(k[radius]) - center).abs() < 5e-10);
+        assert!((f64::from(k[0]) - edge).abs() < 2e-11);
+    }
+}
+
+#[test]
+fn wide_volume_matches_direct_replicate_with_signed_taps() {
+    let dims = [3, 7, 41];
+    let src: Vec<f32> = (0..861).map(|i| (i % 13) as f32 / 13.0).collect();
+    let signed: Vec<f32> = (0..65).map(|i| (i % 9) as f32 * 0.01 - 0.04).collect();
+    for (dim, stride) in [287, 41, 1].into_iter().enumerate() {
+        let len = dims[dim];
+        for kernel in [signed.clone(), gaussian_operator_1d(10000.0, 0.01, len, 0)] {
+            let mut axes = [None, None, None];
+            axes[dim] = Some(kernel.clone());
+            let actual = convolve_separable(src.clone(), dims, &axes);
+            for (i, &value) in actual.iter().enumerate() {
+                let pos = i / stride % len;
+                let mut expected = 0.0;
+                for (j, &weight) in kernel.iter().enumerate() {
+                    let offset = (pos + j).saturating_sub(kernel.len() / 2).min(len - 1);
+                    let index = i - pos * stride + offset * stride;
+                    expected += f64::from(src[index]) * f64::from(weight);
+                }
+                assert!((f64::from(value) - expected).abs() < 2e-6);
+            }
+        }
+    }
+}
+
+#[test]
+fn extreme_smoothing_preserves_replicated_edge_mass() {
+    let k = gaussian_operator_1d(f64::MAX, 0.01, 5, 0);
+    let out = convolve_separable(
+        vec![2.0, 0.0, 1.0, 0.0, 6.0],
+        [1, 1, 5],
+        &[None, None, Some(k)],
+    );
+    assert!(out.iter().all(|&x| (x - 4.0).abs() < 1e-6));
 }

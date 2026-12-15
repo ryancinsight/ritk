@@ -79,6 +79,7 @@ impl DiscreteGaussianDerivativeFilter {
                 pixel_variance,
                 self.order[d],
                 self.maximum_error,
+                dims[d],
             ));
         }
 
@@ -123,6 +124,7 @@ impl DiscreteGaussianDerivativeFilter {
                 pixel_variance,
                 self.order[d],
                 self.maximum_error,
+                dims[d],
             ));
         }
 
@@ -167,8 +169,9 @@ fn gaussian_derivative_operator_1d(
     pixel_variance: f64,
     order: usize,
     maximum_error: f64,
+    axis_len: usize,
 ) -> Vec<f32> {
-    let gauss: Vec<f64> = gaussian_operator_1d(pixel_variance, maximum_error)
+    let gauss: Vec<f64> = gaussian_operator_1d(pixel_variance, maximum_error, axis_len, order)
         .into_iter()
         .map(f64::from)
         .collect();
@@ -207,7 +210,7 @@ mod tests_discrete_gaussian_derivative;
 #[test]
 fn wide_derivatives_are_finite_and_reject_dc() {
     for order in [1, 2] {
-        let k = gaussian_derivative_operator_1d(900.0, order, 0.01);
+        let k = gaussian_derivative_operator_1d(900.0, order, 0.01, 257);
         assert!(k.iter().all(|x| x.is_finite()));
         assert!(k.iter().any(|x| x.abs() > 1e-6));
         assert!(k.into_iter().map(f64::from).sum::<f64>().abs() < 1e-7);
