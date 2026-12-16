@@ -6,8 +6,9 @@ stack.
 
 ## Documentation
 
-- [DICOM viewer manual](docs/manual/dicom-workflow.md) for Windows controls,
-  measurements, annotation editing, and current screenshots.
+- [DICOM viewer manual](docs/manual/dicom-workflow.md) for viewer controls,
+  measurements, annotation editing, and DICOM export, with current
+  screenshots from the repository cranial CT.
 - [AsterSlice web viewer](crates/ritk-snap/README.md#browser-host) for opening the browser workspace and building its standalone web bundle.
 - [Viewer developer reference](docs/manual/development.md) for generated fixtures,
   browser procedures, and historical capture records.
@@ -16,6 +17,42 @@ stack.
   registration figure examples.
 - [Book source](docs/book/) — Markdown chapters, source-linked examples, and
   figure-generation commands.
+
+## Running AsterSlice
+
+AsterSlice, the DICOM viewer in `ritk-snap`, runs on Métis two ways:
+
+- **Windows native viewer**: the repository's `metis.json` describes the
+  application, so the Métis CLI builds it the way Tauri's CLI builds a
+  Tauri app — `metis build metis.json <output>` produces the portable
+  application and `metis dev` builds, runs, and reloads it during
+  development. From source without the CLI:
+
+  ```console
+  cargo run --locked -p ritk-snap -- path/to/study
+  ```
+
+  With no arguments it opens an empty viewer; choose **File → Open Study...**
+  or press **Ctrl+O** to load a study. The native viewer is Windows-only.
+
+- **Browser host** (any computer): build the WebAssembly bundle, package it
+  with a Métis checkout, serve the folder, and open it in a browser. A
+  browser-application manifest so `metis build`, `metis serve`, and
+  `metis dev` cover this host directly is tracked follow-up work; until it
+  lands, the manual recipe is:
+
+  ```console
+  cargo build --locked -p ritk-snap --lib --target wasm32-unknown-unknown --release
+  wasm-bindgen target/wasm32-unknown-unknown/release/ritk_snap.wasm \
+    --target web --no-typescript --out-dir target/wasm-bindgen/ritk-snap
+  python3 scripts/package_browser.py --metis-root path/to/metis \
+    target/wasm-bindgen/ritk-snap target/asterslice-web
+  python3 -m http.server --bind 127.0.0.1 --directory target/asterslice-web 8123
+  ```
+
+  Open `http://127.0.0.1:8123/` and choose **Open Study...**. The browser
+  host presents the same session, menus, and tools as the Windows viewer.
+  The [user manual](docs/manual/dicom-workflow.md) is written against it.
 
 ## Overview
 
@@ -79,14 +116,14 @@ a single DICOM file, a `DICOMDIR` file, or a NIfTI, MetaImage, NRRD, or FreeSurf
 I/O in `ritk-io` and presentation logic in `ritk-snap`, with a vertical module
 split for input path normalization, hanging-protocol selection, series
 discovery, metadata row construction, session snapshot persistence, rendering,
-and tools. On Windows the default shell is Métis. The `ritk-snap` graph has
-no eframe, egui, or rfd dependency; the legacy eframe shell and its
-`eframe-shell` feature were removed. Capture a deterministic frame from the
-Métis host with:
+and tools. On Windows the default shell is Métis. The default `ritk-snap`
+graph has no eframe, egui, or rfd dependency; the legacy eframe shell was
+removed with its `ritk-snap-eframe` package. The source-level compatibility
+feature remains available for the existing capture harness and tests:
 
 ```console
-cargo run --locked -p ritk-snap -- \
-  path/to/study --metis-native --capture window.png
+cargo run --locked -p ritk-snap --features eframe-shell -- \
+  path/to/study --eframe --capture window.png
 ```
 
 Launching AsterSlice from its Windows shortcut or running `asterslice` with no
@@ -102,11 +139,10 @@ The [user manual](docs/manual/dicom-workflow.md) describes the reachable
 controls. The [RadiAnt comparison](docs/manual/features.md) distinguishes
 implemented workflows, library computations, missing controls, and tests.
 
-Shell-only controls that were not ported — clinical distribution export,
-RT plan/dose overlay and DICOM SEG loading, and the image-filter panel —
-were removed with the shell; the
-[feature comparison](docs/manual/features.md) records them under release
-exclusions.
+The optional eframe shell exposes additional segmentation and session
+controls. Its presentation differs from the default Windows shell;
+the [developer reference](docs/manual/development.md) records its current
+limitations and reproduction commands.
 
 The rendering domain also exposes a validated `ReslicePlane` contract for
 anisotropic and oblique scalar planes. It carries patient-space basis vectors,
@@ -270,9 +306,8 @@ metadata from silently shipping to a destination PACS:
   `ritk.io.anonymize_dicom_dir`, scans immediate files and exports copies as
   `000001.dcm`, `000002.dcm`, and so on. It skips occupied names and rejects
   the input directory as a destination. A DICOMDIR counts as a per-file
-  error. Pass the folder containing the actual instances. Batch errors carry the one-based input
-  ordinal and a sanitized reason. Rust callers that need identifying paths can
-  opt into `anonymize_dicom_directory_with_source_paths`.
+  error. Pass the folder containing the actual instances. Source paths in
+  error reports can contain patient identifiers.
 - `anonymize::verify` — the export gate:
   - re-parse check (the exported file must open as a conformant Part 10 object),
   - Study/Series/SOP Instance UID presence, DICOM-conformant format (Frame
@@ -484,7 +519,7 @@ Third-party:
 |---|---|
 | `tiff` / `image` | Pixel codecs behind `ritk-tiff` and `ritk-png` |
 | `consus-raster` / `jxl-oxide` | Shared JPEG raster provider and JPEG XL pixel decode; JPEG migration follows [ADR 0048](docs/adr/0048-jpeg-provider.md) |
-| `wgpu` | Viewer rendering and graphics interop |
+| `wgpu` / `eframe` / `egui` | Viewer rendering and graphics interop |
 | `onnx-ir` | ONNX graph import for DL registration |
 | `pyo3` / `numpy` | Python bindings |
 | `clap` | CLI argument parsing |
