@@ -588,7 +588,9 @@ impl FodField {
     ///
     /// Samples the fODF on a dense equiangular `theta×phi` grid, then returns
     /// every sample that exceeds all eight neighbours and a configurable
-    /// relative-amplitude floor.  Peaks are sorted by descending amplitude.
+    /// relative-amplitude floor.  Peaks are sorted by descending amplitude,
+    /// with one peak per fibre axis: `d` and `−d` are the same orientation of
+    /// the antipodally symmetric fODF and are reported once, with arbitrary sign.
     ///
     /// `grid_theta` and `grid_phi` control the search resolution.
     /// `relative_threshold` discards peaks whose amplitude is below
@@ -662,16 +664,24 @@ impl FodField {
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
 
-        // Deduplicate: keep the highest-amplitude peak when multiple grid
-        // points represent the same physical direction (common at poles
-        // where the φ-periodic grid maps one direction to many φ values).
+        // Deduplicate axially: keep the highest-amplitude peak when several
+        // grid points represent the same fibre orientation. Two cases merge:
+        // pole samples, where the φ-periodic grid maps one direction to many
+        // φ values, and antipodal pairs. The basis holds only even degrees, so
+        // Y_lm(−d) = (−1)^l Y_lm(d) = Y_lm(d) and f(−d) = f(d): the sample
+        // nearest −d is a maximum whenever the one nearest d is, and a signed
+        // dot (−1 for that pair) would report every fibre twice (#1603). A
+        // fibre is an axis, so compare |d·e| as MRtrix `sh2peaks` and DIPY
+        // `peak_directions` do. The first (highest-amplitude, then grid-order)
+        // representative of each axis is kept, so its sign is arbitrary.
         const DEDUP_DOT: f64 = 0.996; // cos(≈5°)
         let mut kept: Vec<FodPeak> = Vec::with_capacity(peaks.len());
         for peak in peaks {
             if kept.iter().any(|existing| {
-                existing.direction[0] * peak.direction[0]
+                (existing.direction[0] * peak.direction[0]
                     + existing.direction[1] * peak.direction[1]
-                    + existing.direction[2] * peak.direction[2]
+                    + existing.direction[2] * peak.direction[2])
+                    .abs()
                     > DEDUP_DOT
             }) {
                 continue;
@@ -1141,3 +1151,5 @@ impl FodVolume {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_peaks;
