@@ -6,7 +6,12 @@ use super::{
 };
 use iris::color::{ColorMap, Normalized};
 
-fn reference(volume: &LoadedVolume) -> Result<(&str, &str), FusionError> {
+mod depth;
+
+fn reference<'a>(
+    volume: &'a LoadedVolume,
+    secondary: Option<&crate::geometry::affine::AffineTransform>,
+) -> Result<(&'a str, &'a str), FusionError> {
     let meta = volume
         .metadata
         .as_deref()
@@ -18,6 +23,9 @@ fn reference(volume: &LoadedVolume) -> Result<(&str, &str), FusionError> {
     // A classic stack must qualify both in-plane spacing and depth from source.
     if meta.enhanced_pet_selection.is_none()
         && !matches!(volume.measurement_spacing(), Some((_, Some(_))))
+        && secondary
+            .and_then(|grid| depth::reconstructed(volume, grid))
+            .is_none()
     {
         return Err(FusionError::MissingPatientGeometry);
     }
@@ -47,7 +55,7 @@ pub fn overlay_pet_slice(
     let source = validate_volume(primary, "primary")?;
     let target = validate_volume(pet, "PET")?;
     validate_selection(primary, "primary", axis, slice)?;
-    if reference(primary)? != reference(pet)? {
+    if reference(primary, None)? != reference(pet, Some(&target))? {
         return Err(FusionError::IncompatibleFrameOfReference);
     }
     let [d, r, c] = primary.shape;
@@ -167,7 +175,7 @@ pub(crate) fn validate_pet_pair(
 ) -> Result<(), FusionError> {
     let a = validate_volume(primary, "primary")?;
     let b = validate_volume(pet, "PET")?;
-    if reference(primary)? != reference(pet)? {
+    if reference(primary, None)? != reference(pet, Some(&b))? {
         return Err(FusionError::IncompatibleFrameOfReference);
     }
     // Reject disjoint fields even when the scanner reused its frame UID.
