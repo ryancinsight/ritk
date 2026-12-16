@@ -371,13 +371,7 @@ pub fn estimate_dti(
         });
     }
 
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "a diffusion series has far fewer volumes than f64's exact-integer range"
-    )]
-    let reference_count = b0_indices.len() as f64;
-    let baseline_signal =
-        b0_indices.iter().map(|index| signals[*index]).sum::<f64>() / reference_count;
+    let baseline_signal = baseline_mean(signals, &b0_indices);
     if !baseline_signal.is_finite() || baseline_signal <= 0.0 {
         return Err(DtiError::InvalidBaseline {
             value: baseline_signal,
@@ -487,3 +481,16 @@ pub(crate) fn diffusion_eigen(elements: [f64; 6]) -> Result<SymmetricEigen, (usi
 
 #[cfg(test)]
 mod tests;
+
+// Shared baseline reduction: mean-only (no unneeded variance failure), finite
+// input and representability checks from Tyche. Existing callers retain their
+// typed InvalidBaseline error and positivity requirement.
+pub(crate) fn baseline_mean(signals: &[f64], indices: &[usize]) -> f64 {
+    let mut mean = tyche_core::CheckedMean::<f64>::new();
+    for &index in indices {
+        if mean.update(signals[index]).is_err() {
+            return f64::NAN;
+        }
+    }
+    mean.mean().unwrap_or(f64::NAN)
+}

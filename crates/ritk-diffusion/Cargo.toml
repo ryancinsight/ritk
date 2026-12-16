@@ -18,6 +18,7 @@ leto-ops = { workspace = true }
 ritk-diffusion-scheme = { workspace = true }
 ritk-spatial.workspace = true
 thiserror.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 anyhow.workspace = true
