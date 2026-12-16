@@ -32,7 +32,7 @@ jobs:
           - platform: Windows-NVIDIA
             labels: '["self-hosted","Windows","X64"]'
           - platform: Mac
-            labels: '["self-hosted","macOS"]'
+            labels: ${{ github.event_name == 'workflow_dispatch' && '["self-hosted","macOS"]' || '["macos-26"]' }}
     name: Transform release (${{ matrix.platform }})
     runs-on: ${{ fromJSON(matrix.labels) }}
     timeout-minutes: 60
