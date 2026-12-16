@@ -43,6 +43,7 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 ### Fixed
 
 - [patch] Correct physical Euclidean distance near coincident crossings and remove the finite cap on squared distances ([#1535](https://github.com/ryancinsight/ritk/issues/1535)). Uniform masks now follow the finite ITK convention for a missing Maurer border.
+- [patch] `BinShrinkImageFilter` with every factor 1 returns the input grid, so a beam-space input keeps its coordinate map ([#1179](https://github.com/ryancinsight/ritk/issues/1179)). Binary closing with a radius above 0 is now tested to keep the map too.
 
 ## ritk-annotation 0.6.1 (unreleased)
 

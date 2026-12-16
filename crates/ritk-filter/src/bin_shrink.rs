@@ -121,14 +121,15 @@ impl BinShrinkImageFilter {
             current_shape[d] /= f;
         }
 
-        rebuild_with_metadata(
+        let out = rebuild_with_metadata(
             current_data,
             current_shape,
             bin_centre_origin(image, &factors),
             new_spacing,
             *image.direction(),
             image,
-        )
+        );
+        keep_map_on_unit_factors(out, image, &factors)
     }
     /// Coeus-native counterpart to the legacy application method.
     /// Returns an error if the output spacing overflows.
@@ -180,14 +181,34 @@ impl BinShrinkImageFilter {
             current_shape[d] /= f;
         }
 
-        ritk_image::Image::from_flat_on(
+        let out = ritk_image::Image::from_flat_on(
             current_data,
             current_shape,
             bin_centre_origin(image, &factors),
             new_spacing,
             *image.direction(),
             backend,
-        )
+        )?;
+        Ok(keep_map_on_unit_factors(out, image, &factors))
+    }
+}
+
+/// With every factor 1 each bin is one voxel, so the output is the input grid
+/// (ITK `BinShrinkImageFilter` with unit factors reproduces its input) and a
+/// beam-space source keeps its coordinate map (#1179). Any factor above 1 is a
+/// new, coarser grid, which stays Cartesian.
+fn keep_map_on_unit_factors<B, const D: usize>(
+    out: ritk_image::Image<f32, B, D>,
+    src: &ritk_image::Image<f32, B, D>,
+    factors: &[usize; D],
+) -> ritk_image::Image<f32, B, D>
+where
+    B: coeus_core::ComputeBackend,
+{
+    if factors.iter().all(|&f| f == 1) {
+        out.with_coordinate_map_of(src)
+    } else {
+        out
     }
 }
 
