@@ -58,18 +58,14 @@ jobs:
           packages = {p["id"]: p for p in metadata["packages"]}
           gaia = {key for key, p in packages.items() if p["name"] == "gaia-mesh"}
           assert gaia and all((packages[key]["source"] or "").startswith("registry+") for key in gaia)
-          # Published helios-math 0.2.0 privately requires Gaia 0.8.
-          # Every other consumer, including VTK, must resolve one shared provider.
-          shared = set()
-          for node in metadata["resolve"]["nodes"]:
-              consumer = packages[node["id"]]
-              for key in gaia.intersection(node["dependencies"]):
-                  if (consumer["name"], consumer["version"]) == ("helios-math", "0.2.0"):
-                      assert packages[key]["version"].startswith("0.8.")
-                  else:
-                      shared.add(key)
-          assert len(shared) == 1, shared
-          print("Shared Gaia", *shared)
+          # Helios now shares the workspace Gaia provider with VTK.
+          assert len(gaia) == 1, gaia
+          consumers = {
+              packages[node["id"]]["name"] for node in metadata["resolve"]["nodes"]
+              if gaia.intersection(node["dependencies"])
+          }
+          assert {"ritk-vtk", "helios-math"} <= consumers, consumers
+          print("Shared Gaia", *gaia)
           PY
       - name: VTK native unit and integration tests
         run: cargo test -p ritk-vtk --locked
