@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Literal, TypedDict
 
 import numpy as np
 import numpy.typing as npt
@@ -69,4 +70,23 @@ def fit_tensor_maps(
             volumes do not share a grid, the scheme has no ``b = 0`` reference,
             or ``background_fraction`` is not a usable number.
     """
+    ...
+
+class DkiSchemeDiagnostics(TypedDict):
+    baseline_count: int
+    weighted_count: int
+    rank: int
+    condition_number: float | None
+    relative_b_span: float
+    b0_threshold_s_per_mm2: float
+    rank_relative_tolerance: float
+    shell_relative_span_limit: float
+    condition_number_limit: float
+    eligibility: Literal["eligible", "single_shell", "rank_deficient", "ill_conditioned"]
+
+def diagnose_dki_scheme(
+    bvals: Sequence[float],
+    bvecs: Sequence[Sequence[float]],
+) -> DkiSchemeDiagnostics:
+    """Return protocol-only DKI eligibility; does not fit or reject image import."""
     ...

@@ -4,6 +4,7 @@
 //! arguments, reads the series and its gradient scheme, and writes the
 //! requested maps as images. It holds no estimation logic of its own.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -25,6 +26,19 @@ pub struct DwiArgs {
 pub enum DwiCommand {
     /// Fit a diffusion tensor per voxel and write its scalar maps.
     Tensor(TensorArgs),
+    /// Report DKI protocol rank and conditioning as JSON, without loading images.
+    DiagnoseDki(DiagnoseDkiArgs),
+}
+
+/// Parameters for acquisition-only DKI diagnostics.
+#[derive(clap::Args, Debug)]
+pub struct DiagnoseDkiArgs {
+    /// FSL b-values in s/mm².
+    #[arg(long)]
+    pub bval: PathBuf,
+    /// Three FSL rows of image-axis gradient components.
+    #[arg(long)]
+    pub bvec: PathBuf,
 }
 
 /// Fit diffusion tensors and write the requested scalar maps.
@@ -88,7 +102,21 @@ pub struct TensorArgs {
 pub fn run(args: DwiArgs) -> Result<()> {
     match args.command {
         DwiCommand::Tensor(args) => tensor(args),
+        DwiCommand::DiagnoseDki(args) => diagnose_dki(args),
     }
+}
+
+/// Execute the acquisition diagnostic without reading image data.
+fn diagnose_dki(args: DiagnoseDkiArgs) -> Result<()> {
+    let scheme = read_scheme(&args.bval, &args.bvec)?;
+    let report = ritk_diffusion::dki::diagnose_dki_scheme(
+        &scheme,
+        ritk_diffusion::dki::KtiConfig::default().b0_threshold(),
+    )?;
+    let mut out = std::io::stdout().lock();
+    serde_json::to_writer(&mut out, &report)?;
+    writeln!(out)?;
+    Ok(())
 }
 
 /// Execute `dwi tensor`.

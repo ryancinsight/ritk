@@ -164,3 +164,46 @@ def test_a_scheme_without_a_reference_volume_raises_value_error() -> None:
     weighted = [B_VALUE] * len(BVALS)
     with pytest.raises(ValueError):
         ritk.diffusion.fit_tensor_maps(_series(8.0e-4), weighted, DIRECTIONS)
+
+def test_dki_protocol_diagnosis_preserves_dti() -> None:
+    n = 30
+    i = np.arange(n)
+    z = 1 - (2*i + 1)/n
+    phi = np.pi * (3 - np.sqrt(5))*i
+    g = np.stack([np.sqrt(1-z*z)*np.cos(phi), np.sqrt(1-z*z)*np.sin(phi), z], axis=1)
+    directions = np.vstack([np.zeros((1, 3)), g])
+    single = ritk.diffusion.diagnose_dki_scheme([0.] + [2000.]*n, directions.tolist())
+    assert single["eligibility"] == "single_shell"
+    assert single["rank"] == 15
+    assert single["condition_number"] is None
+    both = ritk.diffusion.diagnose_dki_scheme(
+        [0.] + [1000.]*n + [2500.]*n, np.vstack([directions, g]).tolist())
+    assert both["eligibility"] == "eligible"
+    assert both["rank"] == 21
+    assert 1 < both["condition_number"] < 1e2
+    assert _fit().fitted_count == int(np.prod(SHAPE))
+
+@pytest.mark.parametrize("shells", [[2000.], [995.,1005.], [1000.,2500.]])
+def test_dki_diagnostics_cli_parity(tmp_path, shells) -> None:
+    import json
+    import os
+    import subprocess
+    binary = os.environ.get("RITK_CLI")
+    if not binary:
+        pytest.skip("set RITK_CLI to the native ritk executable to compare boundaries")
+    n = 30
+    i = np.arange(n)
+    z = 1 - (2*i + 1)/n
+    phi = np.pi * (3 - np.sqrt(5))*i
+    sphere = np.stack([np.sqrt(1-z*z)*np.cos(phi), np.sqrt(1-z*z)*np.sin(phi), z], axis=1)
+    g = np.vstack([np.zeros((1,3)), np.tile(sphere, (len(shells),1))])
+    # Rounded direction (within FSL tolerance, beyond strict unit tolerance).
+    g[4] *= 1.000005
+    bvals = [0.] + [b for b in shells for _ in range(n)]
+    pvals, pvecs = tmp_path / "test.bval", tmp_path / "test.bvec"
+    np.savetxt(pvals, np.array(bvals)[None], fmt="%.17g")
+    np.savetxt(pvecs, g.T, fmt="%.17g")
+    raw = subprocess.check_output([binary, "dwi", "diagnose-dki",
+        "--bval", str(pvals), "--bvec", str(pvecs)], text=True)
+    python = ritk.diffusion.diagnose_dki_scheme(bvals, g.tolist())
+    assert json.loads(raw) == python
