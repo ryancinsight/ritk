@@ -158,12 +158,15 @@ where
     }
 
     fn rotation_matrix_variables(&self) -> Var<f32, B> {
+        Self::rotation_from(&self.rotation)
+    }
+    pub(crate) fn rotation_from(rotation: &Var<f32, B>) -> Var<f32, B> {
         if D == 3 {
-            let x = slice(&self.rotation, &[(0, 1)])
+            let x = slice(rotation, &[(0, 1)])
                 .expect("rigid transform requires backend evaluation to succeed");
-            let y = slice(&self.rotation, &[(1, 2)])
+            let y = slice(rotation, &[(1, 2)])
                 .expect("rigid transform requires backend evaluation to succeed");
-            let z = slice(&self.rotation, &[(2, 3)])
+            let z = slice(rotation, &[(2, 3)])
                 .expect("rigid transform requires backend evaluation to succeed");
             let cx = cos(&x).expect("rigid transform requires backend evaluation to succeed");
             let sx = sin(&x).expect("rigid transform requires backend evaluation to succeed");
@@ -224,7 +227,7 @@ where
                 .expect("rigid transform requires backend evaluation to succeed");
             matrix_from_rows(&[[&r11, &r12, &r13], [&r21, &r22, &r23], [&r31, &r32, &r33]])
         } else if D == 2 {
-            let angle = slice(&self.rotation, &[(0, 1)])
+            let angle = slice(rotation, &[(0, 1)])
                 .expect("rigid transform requires backend evaluation to succeed");
             let cosine =
                 cos(&angle).expect("rigid transform requires backend evaluation to succeed");
