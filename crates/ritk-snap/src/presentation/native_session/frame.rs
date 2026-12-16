@@ -120,6 +120,7 @@ pub(super) fn render_view_into(
             voi,
             app.colormap,
             app.invert_display,
+            app.show_graphic_overlays,
             scratch,
         )
         .context("render RITK slice into a bounded presentation frame")?;

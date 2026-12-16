@@ -87,6 +87,34 @@ impl LoadedVolume {
         slice.exact_pixels.as_ref()?.get(index)
     }
 
+    /// Decoded stored graphic overlay planes (60xx) for one axis-0 plane.
+    ///
+    /// The plane resolution matches [`Self::acquired_sample`]: an acquired
+    /// source instance contributes its own planes, a single retained object
+    /// contributes its planes to every frame, and reformatted or interpolated
+    /// planes contribute none.
+    pub fn graphic_overlay_planes(&self, plane: usize) -> &[ritk_io::OverlayPlane] {
+        let Some(metadata) = self.metadata.as_deref() else {
+            return &[];
+        };
+        if self.channels != 1 || metadata.enhanced_pet_selection.is_some() {
+            return &[];
+        }
+        let slice = if let Some(sources) = &metadata.slice_sources {
+            let Some(ritk_io::SliceSource::Acquired(index)) = sources.get(plane).copied() else {
+                return &[];
+            };
+            metadata.slices.get(index)
+        } else if metadata.slices.len() == 1 {
+            metadata.slices.first()
+        } else if metadata.slices.len() == self.shape[0] {
+            metadata.slices.get(plane)
+        } else {
+            None
+        };
+        slice.map_or(&[], |slice| slice.overlay_planes.as_slice())
+    }
+
     pub(crate) fn window_offset(&self, voxel: [usize; 3], center: f64) -> Option<f64> {
         let (slice, frame, index) = self.acquired_sample(voxel)?;
         slice
