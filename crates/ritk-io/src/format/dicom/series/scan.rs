@@ -274,13 +274,13 @@ fn member(
     let position =
         stack::parse_patient_position(text.default_text(stack::IMAGE_POSITION_PATIENT)?.as_deref());
 
-    let secondary_capture = text.default_text(tags::SOP_CLASS_UID)?.is_some_and(|uid| {
-        matches!(
-            crate::format::dicom::sop_class::classify_sop_class(uid.trim_end_matches([' ', '\0'])),
-            crate::format::dicom::sop_class::SopClassKind::SecondaryCaptureImageStorage
-        )
-    });
-    let contrast = if modality.as_str() == "MR" {
+    use crate::format::dicom::sop_class::{classify_sop_class, SopClassKind};
+    let class = text
+        .default_text(tags::SOP_CLASS_UID)?
+        .map(|uid| classify_sop_class(uid.trim_end_matches([' ', '\0'])));
+    let secondary_capture = class == Some(SopClassKind::SecondaryCaptureImageStorage);
+    let classic_mr = class == Some(SopClassKind::MrImageStorage) && modality.as_str() == "MR";
+    let contrast = if classic_mr {
         stack::contrast::Contrast::parse(
             text.default_text(stack::contrast::ECHO_TIME)?.as_deref(),
             text.default_text(stack::contrast::COMPLEX_COMPONENT)?
@@ -290,7 +290,7 @@ fn member(
     } else {
         Default::default()
     };
-    let (number, location, orientation) = if modality.as_str() == "MR" {
+    let (number, location, orientation) = if classic_mr {
         (
             text.default_text(INSTANCE)?
                 .and_then(|s| s.trim().parse().ok()),

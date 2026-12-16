@@ -1,5 +1,5 @@
 use crate::errors::{RitkPyError, RitkResult};
-use crate::image::{image_to_vec, into_py_image, vec_to_image, PyImage};
+use crate::image::{image_to_vec, into_py_image, vec_to_image, vec_to_image_like, PyImage};
 use ritk_spatial::{Direction, Point, Spacing};
 
 #[derive(Clone)]
@@ -7,9 +7,7 @@ pub(crate) struct MatchingImageInputs {
     pub(crate) fixed_vals: Vec<f32>,
     pub(crate) moving_vals: Vec<f32>,
     pub(crate) fixed_shape: [usize; 3],
-    pub(crate) fixed_origin: Point<3>,
-    pub(crate) fixed_spacing: Spacing<3>,
-    pub(crate) fixed_direction: Direction<3>,
+    pub(crate) grid: std::sync::Arc<crate::image::ScalarImage>,
 }
 
 pub(crate) fn load_matching_inputs(
@@ -31,9 +29,7 @@ pub(crate) fn load_matching_inputs(
         fixed_vals,
         moving_vals,
         fixed_shape,
-        fixed_origin: *fixed.inner.origin(),
-        fixed_spacing: *fixed.inner.spacing(),
-        fixed_direction: *fixed.inner.direction(),
+        grid: fixed.inner.clone(),
     })
 }
 
@@ -53,12 +49,10 @@ pub(crate) fn to_py_pair(
 }
 
 pub(crate) fn to_py_moving(warped_moving: Vec<f32>, inputs: &MatchingImageInputs) -> PyImage {
-    into_py_image(vec_to_image(
+    into_py_image(vec_to_image_like(
         warped_moving,
         inputs.fixed_shape,
-        inputs.fixed_origin,
-        inputs.fixed_spacing,
-        inputs.fixed_direction,
+        &inputs.grid,
     ))
 }
 
@@ -67,13 +61,7 @@ pub(crate) fn to_py_warped_and_displacement(
     displacement_field: (Vec<f32>, Vec<f32>, Vec<f32>),
     inputs: &MatchingImageInputs,
 ) -> (PyImage, PyImage) {
-    let warped_image = vec_to_image(
-        warped_moving,
-        inputs.fixed_shape,
-        inputs.fixed_origin,
-        inputs.fixed_spacing,
-        inputs.fixed_direction,
-    );
+    let warped_image = vec_to_image_like(warped_moving, inputs.fixed_shape, &inputs.grid);
 
     let [nz, ny, nx] = inputs.fixed_shape;
     let n = nz * ny * nx;

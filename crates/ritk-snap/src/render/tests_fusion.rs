@@ -10,7 +10,7 @@ fn rgb8(map: NamedColorMap, value: f32) -> [u8; 3] {
     [red, green, blue]
 }
 
-fn test_volume(shape: [usize; 3], scale: f32) -> LoadedVolume {
+pub(super) fn test_volume(shape: [usize; 3], scale: f32) -> LoadedVolume {
     let [d, r, c] = shape;
     let mut data = Vec::with_capacity(d * r * c);
     for z in 0..d {

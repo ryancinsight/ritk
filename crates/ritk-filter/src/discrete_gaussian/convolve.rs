@@ -31,6 +31,93 @@ fn conv1d_replicate(input: &[f32], kernel: &[f32], output: &mut [f32]) {
     }
 }
 
+/// Aggregate replicated samples once per output coordinate. Each window
+/// holds the two outside weights and the exact interior tap interval.
+struct Window {
+    left: f32,
+    right: f32,
+    first: usize,
+    end: usize,
+    source: usize,
+}
+
+fn windows(kernel: &[f32], len: usize) -> Vec<Window> {
+    let radius = kernel.len() / 2;
+    let mut left = vec![0.0; radius + 1];
+    let mut right = vec![0.0; radius + 1];
+    let mut l = 0.0;
+    let mut r = 0.0;
+    for i in 0..radius {
+        l += f64::from(kernel[i]);
+        r += f64::from(kernel[kernel.len() - 1 - i]);
+        left[i + 1] = l as f32;
+        right[i + 1] = r as f32;
+    }
+    (0..len)
+        .map(|i| {
+            let first = radius.saturating_sub(i);
+            let outside = radius.saturating_sub(len - 1 - i);
+            Window {
+                left: left[first],
+                right: right[outside],
+                first,
+                end: kernel.len() - outside,
+                source: i.saturating_sub(radius),
+            }
+        })
+        .collect()
+}
+
+fn wide_rows(src: &[f32], dst: &mut [f32], kernel: &[f32], window: &Window) {
+    let width = dst.len();
+    let last = &src[src.len() - width..];
+    for ((out, &a), &b) in dst.iter_mut().zip(src).zip(last) {
+        *out = window.left * a + window.right * b;
+    }
+    let rows = src[window.source * width..].chunks_exact(width);
+    for (&weight, row) in kernel[window.first..window.end].iter().zip(rows) {
+        for (out, &value) in dst.iter_mut().zip(row) {
+            *out += weight * value;
+        }
+    }
+}
+
+fn wide_line(src: &[f32], dst: &mut [f32], kernel: &[f32], plan: &[Window]) {
+    let len = src.len();
+    for (out, w) in dst.iter_mut().zip(plan) {
+        *out = w.left * src[0] + w.right * src[len - 1];
+    }
+    let radius = kernel.len() / 2;
+    let reach = radius.min(len - 1);
+    for (j, &weight) in kernel[radius - reach..=radius + reach].iter().enumerate() {
+        let input = &src[j.saturating_sub(reach)..];
+        let output = &mut dst[reach.saturating_sub(j)..];
+        for (out, &value) in output.iter_mut().zip(input) {
+            *out += weight * value;
+        }
+    }
+}
+
+fn wide_volume(src: &[f32], dst: &mut [f32], shape: [usize; 3], dim: usize, kernel: &[f32]) {
+    let plan = windows(kernel, shape[dim]);
+    let nx = shape[2];
+    let plane = nx * shape[1];
+    let chunk = if dim == 2 { nx } else { plane };
+    moirai::for_each_chunk_mut_enumerated_with::<moirai::Adaptive, _, _>(dst, chunk, |i, out| {
+        let start = i * chunk;
+        let input = &src[start..start + chunk];
+        match dim {
+            0 => wide_rows(src, out, kernel, &plan[i]),
+            1 => {
+                for (row, w) in out.chunks_exact_mut(nx).zip(&plan) {
+                    wide_rows(input, row, kernel, w);
+                }
+            }
+            _ => wide_line(input, out, kernel, &plan),
+        }
+    });
+}
+
 /// Convolve flat C-order `[NZ, NY, NX]` array along one axis. Parallel via
 /// `moirai::for_each_chunk_mut_enumerated_with` on the `Adaptive` execution
 /// policy.
@@ -43,6 +130,14 @@ fn convolve3d_dim(
     dim: usize,
     kernel: &[f32],
 ) {
+    let shape = [nz, ny, nx];
+    if src.is_empty() {
+        return;
+    }
+    if kernel.len() >= 65 && kernel.len() >= shape[dim] / 2 {
+        wide_volume(src, dst, shape, dim, kernel);
+        return;
+    }
     let nyx = ny * nx;
     match dim {
         2 => {

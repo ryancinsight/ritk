@@ -8,7 +8,7 @@
 
 use crate::array_utils::copy_array4_to_vec;
 use crate::errors::{RitkPyError, RitkResult};
-use crate::image::{image_to_vec, into_py_image, source_geometry, vec_to_image, PyImage};
+use crate::image::{image_to_vec, into_py_image, source_geometry, PyImage};
 use coeus_core::MoiraiBackend;
 use numpy::{PyArray1, PyArray4, PyArrayMethods, PyReadonlyArray4, PyUntypedArrayMethods};
 use pyo3::prelude::*;
@@ -185,15 +185,15 @@ pub fn compose(c0: &PyImage, c1: &PyImage, c2: &PyImage) -> RitkResult<PyColorIm
             "compose: component shapes differ ({dims:?} / {d1:?} / {d2:?})"
         )));
     }
+    for component in [c1, c2] {
+        crate::registration::ensure_same_grid("color component", &c0.inner, &component.inner)?;
+    }
     let b0 = image_to_vec(c0.inner.as_ref()).0;
     let b1 = image_to_vec(c1.inner.as_ref()).0;
     let b2 = image_to_vec(c2.inner.as_ref()).0;
-    let vol = ColorVolume::<f32, MoiraiBackend, 3>::from_component_buffers(
+    let vol = ColorVolume::<f32, MoiraiBackend, 3>::from_component_buffers_like_on(
         &[b0, b1, b2],
-        dims,
-        *c0.inner.origin(),
-        *c0.inner.spacing(),
-        *c0.inner.direction(),
+        c0.inner.as_ref(),
         &MoiraiBackend,
     )
     .map_err(|e| RitkPyError::runtime(e.to_string()))?;
@@ -332,7 +332,7 @@ pub fn label_map_contour_overlay(
 /// ITK Parity: VectorIndexSelectionCastImageFilter (`sitk.VectorIndexSelectionCast`).
 #[pyfunction]
 pub fn vector_index_selection_cast(image: &PyColorImage, index: usize) -> RitkResult<PyImage> {
-    let [d, r, c, ch] = image.inner.shape();
+    let ch = image.inner.channels();
     if index >= ch {
         return Err(RitkPyError::value(format!(
             "vector_index_selection_cast: index {index} out of range for {ch} components"
@@ -343,13 +343,12 @@ pub fn vector_index_selection_cast(image: &PyColorImage, index: usize) -> RitkRe
         .into_component_buffers()
         .map_err(|e| RitkPyError::runtime(e.to_string()))?;
     let comp = comps.swap_remove(index);
-    Ok(into_py_image(vec_to_image(
-        comp,
-        [d, r, c],
-        *image.inner.origin(),
-        *image.inner.spacing(),
-        *image.inner.direction(),
-    )))
+    Ok(into_py_image(
+        image
+            .inner
+            .scalar_like_on(comp, &MoiraiBackend)
+            .expect("one value per color voxel"),
+    ))
 }
 
 /// Per-voxel Euclidean magnitude of a color image: `√(Σ_k component_k²)`.
@@ -363,13 +362,12 @@ pub fn vector_magnitude(image: &PyColorImage) -> PyImage {
         .into_component_buffers()
         .expect("color image components extract from host memory");
     let mag = vector_magnitude_buffer(&comps, d * r * c);
-    into_py_image(vec_to_image(
-        mag,
-        [d, r, c],
-        *image.inner.origin(),
-        *image.inner.spacing(),
-        *image.inner.direction(),
-    ))
+    into_py_image(
+        image
+            .inner
+            .scalar_like_on(mag, &MoiraiBackend)
+            .expect("one value per color voxel"),
+    )
 }
 
 /// Per-voxel Euclidean magnitude `sqrt(Σ_k c_k²)` of the channel buffers.
@@ -401,13 +399,12 @@ pub fn edge_potential(image: &PyColorImage) -> PyImage {
     for m in &mut mag {
         *m = (-*m).exp();
     }
-    into_py_image(vec_to_image(
-        mag,
-        [d, r, c],
-        *image.inner.origin(),
-        *image.inner.spacing(),
-        *image.inner.direction(),
-    ))
+    into_py_image(
+        image
+            .inner
+            .scalar_like_on(mag, &MoiraiBackend)
+            .expect("one value per color voxel"),
+    )
 }
 
 /// Per-component smoothing recursive (Deriche) Gaussian on a color image.

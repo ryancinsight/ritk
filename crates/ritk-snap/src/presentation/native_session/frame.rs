@@ -123,6 +123,8 @@ pub(super) fn render_view_into(
             scratch,
         )
         .context("render RITK slice into a bounded presentation frame")?;
+    #[cfg(not(target_arch = "wasm32"))]
+    app.overlays.paint(volume, axis, sampled, &mut view.frame)?;
     view.frame
         .overlay_labels(app.label_editor.as_ref(), volume.shape, axis, sampled)?;
     let transform = if volume
@@ -175,6 +177,10 @@ pub(super) fn render_view_into(
     view.plane_name = crate::ui::anatomical_label_for_axis(Some(volume), axis);
     view.jpeg2000_sign_conflict = app.jpeg2000_sign_conflict;
     view.slice_label = volume.reconstructed_slice_label(axis, sampled);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        view.slice_label = view.slice_label.or_else(|| app.overlays.label());
+    }
     view.slice_index = index;
     view.physical_plane = sampled;
     view.slice_count = app.axis_slice_info(axis).1;

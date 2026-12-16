@@ -64,10 +64,14 @@ pub(super) fn ensure_same_grid(
         .iter()
         .zip(moving.direction().iter())
         .all(|(f, m)| (f - m).abs() <= GRID_DIRECTION_TOLERANCE);
-    if !(spacing_matches && origin_matches && direction_matches) {
+    if !(spacing_matches
+        && origin_matches
+        && direction_matches
+        && fixed.coordinate_map() == moving.coordinate_map())
+    {
         anyhow::bail!(
             "moving image grid (origin {:?}, spacing {:?}) differs from the fixed image grid \
-             (origin {:?}, spacing {:?}) or its direction; deformable methods compare voxels \
+             (origin {:?}, spacing {:?}) or its direction or coordinate map; deformable methods compare voxels \
              index by index, so resample the moving image onto the fixed grid first",
             moving.origin().as_slice(),
             moving_spacing,

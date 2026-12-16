@@ -28,7 +28,10 @@ pub mod slice_render;
 /// Maximum value of a u8 pixel component as f32, used for normalizing to [0, 1].
 pub(crate) const U8_MAX_F32: f32 = 255.0;
 
-pub use fusion::{render_fused_slice, secondary_slice_for_primary, FusedSliceParams, FusionError};
+pub use fusion::{
+    overlay_pet_slice, render_fused_slice, secondary_slice_for_primary, FusedSliceParams,
+    FusionError,
+};
 #[cfg(any(windows, test))]
 pub use gpu_mesh::{GpuMeshRenderer, MeshRenderConfig, SsaoConfig};
 pub(crate) use grayscale::map_scalar_value;

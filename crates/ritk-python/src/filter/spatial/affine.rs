@@ -52,9 +52,6 @@ pub fn rotate_image(
     let inner = Arc::clone(&image.inner);
     py.detach(move || -> Result<_, String> {
         let shape = inner.shape();
-        let sp = *inner.spacing();
-        let orig = *inner.origin();
-        let dir = *inner.direction();
         let device = Backend::default();
 
         // The native image stores tensor axes as [Z, Y, X], while physical
@@ -91,23 +88,19 @@ pub fn rotate_image(
         let transform = AffineTransform::<Backend, 3>::new(matrix, translation, centre_t);
 
         match mode.as_str() {
-            "nearest" => Ok(ResampleImageFilter::new(
-                shape, orig, sp, dir, transform.clone(), NearestNeighborInterpolator::new(),
+            "nearest" => Ok(ResampleImageFilter::new_from_reference(inner.as_ref(), transform.clone(), NearestNeighborInterpolator::new(),
             )
             .with_default_pixel_value(default_pixel_value)
             .apply(inner.as_ref())),
-            "linear" => Ok(ResampleImageFilter::new(
-                shape, orig, sp, dir, transform.clone(), LinearInterpolator::new(),
+            "linear" => Ok(ResampleImageFilter::new_from_reference(inner.as_ref(), transform.clone(), LinearInterpolator::new(),
             )
             .with_default_pixel_value(default_pixel_value)
             .apply(inner.as_ref())),
-            "bspline" => Ok(ResampleImageFilter::new(
-                shape, orig, sp, dir, transform.clone(), BSplineInterpolator::new(),
+            "bspline" => Ok(ResampleImageFilter::new_from_reference(inner.as_ref(), transform.clone(), BSplineInterpolator::new(),
             )
             .with_default_pixel_value(default_pixel_value)
             .apply(inner.as_ref())),
-            "lanczos" => Ok(ResampleImageFilter::new(
-                shape, orig, sp, dir, transform, Lanczos5Interpolator::new(),
+            "lanczos" => Ok(ResampleImageFilter::new_from_reference(inner.as_ref(), transform, Lanczos5Interpolator::new(),
             )
             .with_default_pixel_value(default_pixel_value)
             .apply(inner.as_ref())),
@@ -155,10 +148,6 @@ pub fn shift_image(
     let mode = mode.to_string();
     let inner = Arc::clone(&image.inner);
     py.detach(move || -> Result<_, String> {
-        let shape = inner.shape();
-        let sp = *inner.spacing();
-        let orig = *inner.origin();
-        let dir = *inner.direction();
         let device = Backend::default();
 
         // TranslationTransform shifts the OUTPUT→INPUT mapping, so we negate.
@@ -177,41 +166,29 @@ pub fn shift_image(
         let transform = TranslationTransform::<Backend, 3>::new(translation);
 
         match mode.as_str() {
-            "nearest" => Ok(ResampleImageFilter::new(
-                shape,
-                orig,
-                sp,
-                dir,
+            "nearest" => Ok(ResampleImageFilter::new_from_reference(
+                inner.as_ref(),
                 transform.clone(),
                 NearestNeighborInterpolator::new(),
             )
             .with_default_pixel_value(default_pixel_value)
             .apply(inner.as_ref())),
-            "linear" => Ok(ResampleImageFilter::new(
-                shape,
-                orig,
-                sp,
-                dir,
+            "linear" => Ok(ResampleImageFilter::new_from_reference(
+                inner.as_ref(),
                 transform.clone(),
                 LinearInterpolator::new(),
             )
             .with_default_pixel_value(default_pixel_value)
             .apply(inner.as_ref())),
-            "bspline" => Ok(ResampleImageFilter::new(
-                shape,
-                orig,
-                sp,
-                dir,
+            "bspline" => Ok(ResampleImageFilter::new_from_reference(
+                inner.as_ref(),
                 transform.clone(),
                 BSplineInterpolator::new(),
             )
             .with_default_pixel_value(default_pixel_value)
             .apply(inner.as_ref())),
-            "lanczos" => Ok(ResampleImageFilter::new(
-                shape,
-                orig,
-                sp,
-                dir,
+            "lanczos" => Ok(ResampleImageFilter::new_from_reference(
+                inner.as_ref(),
                 transform,
                 Lanczos5Interpolator::new(),
             )
@@ -306,4 +283,66 @@ pub fn transform_geometry(
             .map_err(|e| RitkPyError::runtime(e.to_string()))
     })
     .map(into_py_image)
+}
+
+#[cfg(test)]
+mod grid_tests {
+    use super::*;
+    use ritk_spatial::{CoordinateMap, CurvilinearArray, Direction, Spacing};
+    #[test]
+    fn beam_grid_identity_and_subsample_shifts_sample_the_fan() {
+        let map = CoordinateMap::CurvilinearArray(
+            CurvilinearArray::centred(0.0005, 0.06, 0.02, 5).expect("fan"),
+        );
+        let src = crate::image::ScalarImage::from_flat_on(
+            (0u8..80).map(f32::from).collect(),
+            [2, 5, 8],
+            Point::origin(),
+            Spacing::uniform(0.0005),
+            Direction::identity(),
+            &Backend::default(),
+        )
+        .expect("fixture")
+        .with_coordinate_map(map)
+        .expect("fan");
+        let image = into_py_image(src);
+        Python::initialize();
+        let out = Python::attach(|py| shift_image(py, &image, 0.0, 0.0, 0.0, "nearest", -1.0))
+            .expect("identity");
+        assert_eq!(out.inner.coordinate_map(), image.inner.coordinate_map());
+        assert_eq!(
+            crate::image::image_to_vec(&out.inner),
+            crate::image::image_to_vec(&image.inner)
+        );
+
+        // A 0.625 mm axial shift on the centre beam moves the source by
+        // exactly 1.25 radial samples. Off-axis, invert the shifted fan
+        // independently. The input ramp makes trilinear values analytic.
+        let shifted =
+            Python::attach(|py| shift_image(py, &image, 0.0, 0.000625, 0.0, "linear", -1.0))
+                .expect("axial shift");
+        assert_eq!(shifted.inner.coordinate_map(), image.inner.coordinate_map());
+        let (values, shape) = crate::image::image_to_vec(&shifted.inner);
+        assert_eq!(shape, [2, 5, 8]);
+        for (i, &v) in values.iter().enumerate() {
+            let z = f64::from(u8::try_from(i / 40).expect("slice"));
+            let b = f64::from(u8::try_from((i / 8) % 5).expect("beam"));
+            let s = f64::from(u8::try_from(i % 8).expect("sample"));
+            let angle = (b - 2.0) * 0.02;
+            let radius = 60.0 + 0.5 * s;
+            let lateral = radius * angle.sin();
+            let axial = radius * angle.cos() - 0.625;
+            let source_sample = (lateral.hypot(axial) - 60.0) / 0.5;
+            let source_beam = (lateral.atan2(axial) / 0.02 + 2.0).clamp(0.0, 4.0);
+            let expected = if source_sample < -0.5 {
+                -1.0
+            } else {
+                40.0 * z + 8.0 * source_beam + source_sample.max(0.0)
+            };
+            assert!(
+                (f64::from(v) - expected).abs() < 5e-5,
+                "voxel {i}: {v} vs {expected}"
+            );
+        }
+    }
 }

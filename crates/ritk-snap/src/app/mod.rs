@@ -44,6 +44,8 @@ mod load_tasks;
 
 #[cfg(all(not(target_arch = "wasm32"), test))]
 mod oblique_viewport;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod overlays;
 mod pet_volume;
 pub(crate) mod pointer_bindings;
 mod pointer_ops;

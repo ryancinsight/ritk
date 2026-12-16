@@ -8,6 +8,9 @@ use std::path::PathBuf;
 #[serde(deny_unknown_fields)]
 pub(super) struct Review {
     labels: Option<PathBuf>,
+    tracts: Option<PathBuf>,
+    pet: Option<PathBuf>,
+    pet_opacity: Option<f32>,
     voxel: [usize; 3],
     window: Option<[f32; 2]>,
 }
@@ -63,6 +66,16 @@ impl Review {
         if let Some(path) = &self.labels {
             app.load_segmentation_nifti_file(path);
             ensure!(app.label_editor.is_some(), "{}", app.status_message);
+        }
+        ensure!(
+            self.pet.is_some() || self.pet_opacity.is_none(),
+            "PET opacity requires a PET source"
+        );
+        if let Some(path) = &self.pet {
+            app.status_message = app.attach_pet(path, self.pet_opacity.unwrap_or(0.5))?;
+        }
+        if let Some(path) = &self.tracts {
+            app.status_message = app.attach_tracts(path)?;
         }
         app.bump_visual_revision();
         session.refresh_frame()?;

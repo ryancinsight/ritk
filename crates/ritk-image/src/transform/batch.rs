@@ -238,7 +238,8 @@ where
         n: usize,
         backend: &B,
     ) -> anyhow::Result<Tensor<T, B>> {
-        let weights = self.curvilinear_outer_weights();
+        let grid = self.grid_ref();
+        let weights = grid.curvilinear_outer_weights();
         let src = indices.as_slice();
         let mut out = vec![<T as eunomia::NumericElement>::ZERO; n * D];
         for (idx, o) in src.chunks_exact(D).zip(out.chunks_exact_mut(D)) {
@@ -248,7 +249,7 @@ where
             let mut world = [0.0; D];
             world[D - 1] = radius * angle.sin();
             world[D - 2] = radius * angle.cos();
-            self.curvilinear_outer_forward(&weights, &index, &mut world);
+            grid.curvilinear_outer_forward(&weights, &index, &mut world);
             for (dst, value) in o.iter_mut().zip(world) {
                 *dst = <T as eunomia::FloatElement>::from_f64(value);
             }
@@ -273,11 +274,12 @@ where
         backend: &B,
     ) -> anyhow::Result<Tensor<T, B>> {
         let inverse = if D > 2 {
-            Some(self.curvilinear_outer_inverse()?)
+            Some(self.grid_ref().curvilinear_outer_inverse()?)
         } else {
             None
         };
-        let weights = self.curvilinear_outer_weights();
+        let grid = self.grid_ref();
+        let weights = grid.curvilinear_outer_weights();
         let src = points.as_slice();
         let mut out = vec![<T as eunomia::NumericElement>::ZERO; n * D];
         for (p, o) in src.chunks_exact(D).zip(out.chunks_exact_mut(D)) {
@@ -288,7 +290,7 @@ where
                 index[D - 1] = sample;
                 index[D - 2] = beam;
                 if let Some(inverse) = &inverse {
-                    self.curvilinear_outer_recover(&weights, inverse, &world, &mut index);
+                    grid.curvilinear_outer_recover(&weights, inverse, &world, &mut index);
                 }
             }
             for (dst, value) in o.iter_mut().zip(index.into_iter().rev()) {
