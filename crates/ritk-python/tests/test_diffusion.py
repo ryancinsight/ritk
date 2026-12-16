@@ -180,6 +180,14 @@ def test_dki_protocol_diagnosis_preserves_dti() -> None:
         [0.] + [1000.]*n + [2500.]*n, np.vstack([directions, g]).tolist())
     assert both["eligibility"] == "eligible"
     assert both["rank"] == 21
+    assert both["nonzero_baseline_count"] == 0
+    low_b = ritk.diffusion.diagnose_dki_scheme(
+        [0.0, 15.0] + [1000.0]*n + [2500.0]*n,
+        np.vstack([np.zeros((1, 3)), [1.0, 0.0, 0.0], g, g]).tolist(),
+    )
+    assert low_b["eligibility"] == "eligible"
+    assert low_b["baseline_count"] == 2
+    assert low_b["nonzero_baseline_count"] == 1
     assert 1 < both["condition_number"] < 1e2
     assert _fit().fitted_count == int(np.prod(SHAPE))
 

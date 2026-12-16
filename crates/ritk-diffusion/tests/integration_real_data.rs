@@ -369,24 +369,31 @@ fn edden_csd_high_b_shell_recovers_peak() {
 
 #[test]
 #[ignore = "requires downloaded dataset: bash test_data/diffusion/download.sh"]
-fn edden_dki_produces_physically_plausible_kurtosis() {
+fn edden_dki_distinguishes_reference_attenuation_from_rank_loss() {
     let scheme = load_edden_scheme().expect("EDDEN dataset not available — run download.sh first");
-
-    let signals = prolate_signals(&scheme, 0.0017, 0.0003, 0.0, 0.0, 1.0);
+    let mut signals = prolate_signals(&scheme, 0.0017, 0.0003, 0.0, 0.0, 1.0);
     let config = KtiConfig::default();
     let diagnostic = diagnose_dki_scheme(&scheme, config.b0_threshold()).unwrap();
-    let result = estimate_dki(&scheme, &signals, &config);
-    if diagnostic.eligibility == DkiEligibility::Eligible {
-        let fit = result.expect("qualified scheme with noise-free Gaussian signal");
-        assert!(fit.converged());
-        assert!(fit.mk().abs() < 0.1, "MK = {:.4}", fit.mk());
-        assert!(fit.fa() > 0.7);
-    } else {
-        assert!(
-            matches!(result, Err(KtiError::UnidentifiableScheme { diagnostics })
-            if diagnostics == diagnostic)
-        );
+    assert_eq!(diagnostic.eligibility, DkiEligibility::Eligible);
+    assert_eq!(diagnostic.nonzero_baseline_count, 14);
+    // The EDDEN references have b=15. Independent NumPy least squares on
+    // the 21 quadratic/quartic monomials using this attenuated reference
+    // gives the following apparent MD and residual for a Gaussian tensor.
+    let apparent = estimate_dki(&scheme, &signals, &config).unwrap();
+    assert!(apparent.converged());
+    assert!((apparent.md() - 0.000_746_179_796_214_279_2).abs() < 1e-10);
+    assert!((apparent.residual_norm() - 0.000_724_865_108_651).abs() < 1e-8);
+    assert!(apparent.mk() < -0.1);
+
+    // Hold all weighted samples fixed and supply the known unattenuated S0.
+    for i in scheme.b0_indices(config.b0_threshold()) {
+        signals[i] = 1000.0;
     }
+    let fit = estimate_dki(&scheme, &signals, &config).unwrap();
+    assert!(fit.converged());
+    assert!((fit.md() - 0.0023 / 3.0).abs() < 1e-10);
+    assert!(fit.mk().abs() < 1e-6);
+    assert!(fit.fa() > 0.7);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

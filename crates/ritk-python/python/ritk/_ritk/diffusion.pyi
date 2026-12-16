@@ -74,6 +74,7 @@ def fit_tensor_maps(
 
 class DkiSchemeDiagnostics(TypedDict):
     baseline_count: int
+    nonzero_baseline_count: int
     weighted_count: int
     rank: int
     condition_number: float | None

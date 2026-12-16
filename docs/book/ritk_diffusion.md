@@ -145,6 +145,12 @@ not an I/O failure. The fit APIs continue to return typed errors.
 
 ### Configuration
 
+Check `nonzero_baseline_count` before interpreting kurtosis. The mean signal
+of all volumes at or below the threshold serves as S₀. Positive reference
+weightings can attenuate that mean and bias diffusivity and kurtosis even
+when the design has full rank and the optimizer converges. The diagnostic
+preserves the original b-values and reports how many references are affected.
+
 `KtiConfig` carries a `b0_threshold` and a `LevenbergMarquardtConfig`.
 The default tolerances are appropriate for synthetic data; in-vivo fitting
 typically requires relaxed convergence criteria.

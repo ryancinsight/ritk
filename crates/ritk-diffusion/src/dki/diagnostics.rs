@@ -39,6 +39,8 @@ pub enum DkiEligibility {
 pub struct DkiSchemeDiagnostics {
     /// Number of baseline acquisitions at or below the supplied threshold.
     pub baseline_count: usize,
+    /// Reference volumes with positive weighting. Their attenuation can bias S0.
+    pub nonzero_baseline_count: usize,
     /// Number of DWI acquisitions above the supplied threshold.
     pub weighted_count: usize,
     /// Numerical rank of the normalized 21-column design.
@@ -67,7 +69,12 @@ pub fn diagnose_dki_scheme(
     scheme: &GradientScheme,
     b0_threshold: DiffusionWeighting,
 ) -> Result<DkiSchemeDiagnostics, KtiError> {
-    let baseline_count = scheme.b0_indices(b0_threshold).len();
+    let baseline = scheme.b0_indices(b0_threshold);
+    let baseline_count = baseline.len();
+    let nonzero_baseline_count = baseline
+        .iter()
+        .filter(|&&i| !scheme.directions()[i].weighting().is_unweighted())
+        .count();
     let dwi = scheme.dwi_indices(b0_threshold);
     if baseline_count == 0 {
         return Err(KtiError::NoB0Volumes);
@@ -126,6 +133,7 @@ pub fn diagnose_dki_scheme(
     };
     Ok(DkiSchemeDiagnostics {
         baseline_count,
+        nonzero_baseline_count,
         weighted_count: dwi.len(),
         rank: report.rank,
         condition_number: report.condition_number,
