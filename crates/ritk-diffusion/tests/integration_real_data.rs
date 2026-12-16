@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 
 use leto_ops::NnlsConfig;
 use ritk_diffusion::csd::{estimate_fod, CsdConfig, ResponseFunction};
-use ritk_diffusion::dki::{estimate_dki, KtiConfig};
+use ritk_diffusion::dki::{diagnose_dki_scheme, estimate_dki, DkiEligibility, KtiConfig, KtiError};
 use ritk_diffusion::dti::{estimate_dti, DtiConfig};
 use ritk_diffusion_scheme::{
     read_fsl_scheme, write_fsl_scheme, DiffusionWeighting, GradientFrame, GradientScheme,
@@ -228,14 +228,19 @@ fn dki_with_real_scheme_produces_physically_plausible_kurtosis() {
     let scheme = load_real_scheme().expect("dataset not available — run download.sh first");
 
     let signals = prolate_signals(&scheme, 0.0017, 0.0003, 0.0, 0.0, 1.0);
-    match estimate_dki(&scheme, &signals, &KtiConfig::default()) {
-        Ok(dki) => {
-            assert!(dki.mk().abs() < 0.1, "MK = {:.4}", dki.mk());
-            assert!(dki.fa() > 0.7);
-        }
-        Err(e) => {
-            eprintln!("DKI not applicable to this scheme (expected): {e}");
-        }
+    let config = KtiConfig::default();
+    let diagnostic = diagnose_dki_scheme(&scheme, config.b0_threshold()).unwrap();
+    let result = estimate_dki(&scheme, &signals, &config);
+    if diagnostic.eligibility == DkiEligibility::Eligible {
+        let fit = result.expect("qualified scheme with noise-free Gaussian signal");
+        assert!(fit.converged());
+        assert!(fit.mk().abs() < 0.1, "MK = {:.4}", fit.mk());
+        assert!(fit.fa() > 0.7);
+    } else {
+        assert!(
+            matches!(result, Err(KtiError::UnidentifiableScheme { diagnostics })
+            if diagnostics == diagnostic)
+        );
     }
 }
 
@@ -368,16 +373,19 @@ fn edden_dki_produces_physically_plausible_kurtosis() {
     let scheme = load_edden_scheme().expect("EDDEN dataset not available — run download.sh first");
 
     let signals = prolate_signals(&scheme, 0.0017, 0.0003, 0.0, 0.0, 1.0);
-    // DKI with 21 parameters on 199-volume multi-shell scheme is
-    // ill-conditioned; MK may not be near zero even for a Gaussian-DTI
-    // signal.  Verify the fit doesn't panic and produces plausible FA/MD.
-    match estimate_dki(&scheme, &signals, &KtiConfig::default()) {
-        Ok(dki) => {
-            assert!(dki.fa() > 0.7, "FA = {:.4}", dki.fa());
-        }
-        Err(e) => {
-            eprintln!("DKI not applicable to EDDEN scheme (expected): {e}");
-        }
+    let config = KtiConfig::default();
+    let diagnostic = diagnose_dki_scheme(&scheme, config.b0_threshold()).unwrap();
+    let result = estimate_dki(&scheme, &signals, &config);
+    if diagnostic.eligibility == DkiEligibility::Eligible {
+        let fit = result.expect("qualified scheme with noise-free Gaussian signal");
+        assert!(fit.converged());
+        assert!(fit.mk().abs() < 0.1, "MK = {:.4}", fit.mk());
+        assert!(fit.fa() > 0.7);
+    } else {
+        assert!(
+            matches!(result, Err(KtiError::UnidentifiableScheme { diagnostics })
+            if diagnostics == diagnostic)
+        );
     }
 }
 
