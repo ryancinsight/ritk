@@ -89,7 +89,7 @@ impl LoadedVolume {
 
     /// Decoded stored graphic overlay planes (60xx) for one axis-0 plane.
     ///
-    /// The plane resolution matches [`Self::acquired_sample`]: an acquired
+    /// The plane resolution matches acquired-sample lookup: an acquired
     /// source instance contributes its own planes, a single retained object
     /// contributes its planes to every frame, and reformatted or interpolated
     /// planes contribute none.
