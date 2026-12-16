@@ -5540,7 +5540,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-annotation"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "ritk-spatial",
  "serde",
@@ -5648,7 +5648,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-dicom"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "arrayvec",
@@ -5697,7 +5697,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-diffusion-scheme"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "aequitas",
  "anyhow",
@@ -6007,7 +6007,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-parcellation"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "aequitas",
  "consus-core",
@@ -6186,7 +6186,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-spatial"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "eunomia 0.13.5",
  "gaia-cartesian",

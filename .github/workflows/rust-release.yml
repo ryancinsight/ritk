@@ -3,7 +3,7 @@ name: Crates.io Release
 on:
   pull_request:
     branches: [main]
-    paths: ['.github/workflows/rust-release.yml']
+    paths: ['.github/workflows/rust-release.yml', 'scripts/check_packaged_geometry.py']
     types: [opened, synchronize, reopened, ready_for_review]
   release:
     types: [published]
@@ -82,11 +82,11 @@ jobs:
       cohort-json: &cohort >-
         {
           "ritk-analyze": "0.7.0",
-          "ritk-annotation": "0.6.1",
+          "ritk-annotation": "0.7.0",
           "ritk-codecs": "0.9.1",
           "ritk-core": "0.14.0",
-          "ritk-dicom": "0.7.1",
-          "ritk-diffusion-scheme": "0.6.1",
+          "ritk-dicom": "0.8.0",
+          "ritk-diffusion-scheme": "0.7.0",
           "ritk-filter": "0.8.0",
           "ritk-image": "0.8.0",
           "ritk-image-io": "0.4.0",
@@ -100,9 +100,11 @@ jobs:
           "ritk-model": "0.6.0",
           "ritk-nifti": "0.7.0",
           "ritk-nrrd": "0.6.0",
+          "ritk-parcellation": "0.5.0",
           "ritk-png": "0.6.0",
           "ritk-registration": "0.59.0",
           "ritk-segmentation": "0.8.0",
+          "ritk-spatial": "0.8.0",
           "ritk-statistics": "0.9.0",
           "ritk-tensor-ops": "0.6.0",
           "ritk-tiff": "0.6.0",
@@ -133,6 +135,11 @@ jobs:
         with:
           command: plan
           cohort-json: *cohort
+      - name: Check public geometry types from the packaged crates
+        env:
+          PENDING: ${{ steps.plan.outputs.packages }}
+          RUSTUP_TOOLCHAIN: "1.97.0"
+        run: python3 scripts/check_packaged_geometry.py
 
   check-release-api:
     needs: check-archives
