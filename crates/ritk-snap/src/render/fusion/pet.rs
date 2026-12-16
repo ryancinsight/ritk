@@ -1,8 +1,8 @@
 //! PET overlay on native scalar slices, including non-coincident PET planes.
 
 use super::{
-    index_tolerance, validate_selection, validate_volume, voxel_for_slice, DisplayValueTransform,
-    FusionError, GrayscalePresentation, LoadedVolume, NamedColorMap, WindowLevel,
+    validate_selection, validate_volume, voxel_for_slice, DisplayValueTransform, FusionError,
+    GrayscalePresentation, LoadedVolume, NamedColorMap, WindowLevel,
 };
 use iris::color::{ColorMap, Normalized};
 
@@ -133,8 +133,10 @@ fn lerp(t: f64, sample: impl Fn(usize) -> Option<f64>) -> Option<f64> {
 fn sample(pet: &LoadedVolume, mut point: [f64; 3], enhanced: bool) -> Option<f64> {
     for (x, n) in point.iter_mut().zip(pet.shape) {
         let end = (n - 1) as f64;
-        let tol = index_tolerance(*x, end);
-        if !x.is_finite() || *x < -tol || *x > end + tol {
+        // The field extends half a voxel past the outer centres. Small CT/PET
+        // origin offsets otherwise discard an entire plane. Clamp within the
+        // footprint only, excluding ties exactly on the outer faces.
+        if !x.is_finite() || *x <= -0.5 || *x >= end + 0.5 {
             return None;
         }
         *x = x.clamp(0., end);
@@ -169,18 +171,20 @@ pub(crate) fn validate_pet_pair(
         return Err(FusionError::IncompatibleFrameOfReference);
     }
     // Reject disjoint fields even when the scanner reused its frame UID.
-    for (source, target, shape, bounds) in [
-        (&a, &b, primary.shape, pet.shape),
-        (&b, &a, pet.shape, primary.shape),
+    // Test the primary sample centres against the full PET footprint in
+    // both coordinate systems, including singleton and oblique grids.
+    for (source, target, shape, bounds, margin, limit) in [
+        (&a, &b, primary.shape, pet.shape, 0., 0.5),
+        (&b, &a, pet.shape, primary.shape, 0.5, 0.),
     ] {
         let mut low = [f64::INFINITY; 3];
         let mut high = [f64::NEG_INFINITY; 3];
         for bits in 0..8 {
             let corner = std::array::from_fn(|i| {
                 if bits & (1 << i) == 0 {
-                    0.
+                    -margin
                 } else {
-                    (shape[i] - 1) as f64
+                    (shape[i] - 1) as f64 + margin
                 }
             });
             let p = target.patient_to_voxel(source.voxel_to_patient(corner));
@@ -189,7 +193,7 @@ pub(crate) fn validate_pet_pair(
                 high[i] = high[i].max(p[i]);
             }
         }
-        if (0..3).any(|i| high[i] < -1e-6 || low[i] > (bounds[i] - 1) as f64 + 1e-6) {
+        if (0..3).any(|i| high[i] <= -limit || low[i] >= (bounds[i] - 1) as f64 + limit) {
             return Err(FusionError::NoPhysicalOverlap);
         }
     }
