@@ -79,10 +79,10 @@ pub fn diagnose_dki_scheme(
     let (b_min, b_max) = weightings.fold((first, first), |(lo, hi), b| {
         (if b < lo { b } else { lo }, if b > hi { b } else { hi })
     });
-    let relative_b_span = 1.0
-        - b_min
-            .ratio_to(b_max)
-            .ok_or(KtiError::DesignFailed("invalid weighting ratio".into()))?;
+    let minimum_ratio = b_min
+        .ratio_to(b_max)
+        .ok_or(KtiError::DesignFailed("invalid weighting ratio".into()))?;
+    let relative_b_span = 1.0 - minimum_ratio;
     let size = dwi
         .len()
         .checked_mul(PARAMETER_COUNT)
@@ -111,7 +111,8 @@ pub fn diagnose_dki_scheme(
     }
     let report = diagnose_design(dwi.len(), PARAMETER_COUNT, design, RANK_RELATIVE_TOLERANCE)
         .map_err(|error| KtiError::DesignFailed(error.to_string()))?;
-    let eligibility = if relative_b_span <= SHELL_RELATIVE_SPAN {
+    // Compare ratios directly. Subtracting 0.98 from one rounds just above 0.02.
+    let eligibility = if minimum_ratio >= 1.0 - SHELL_RELATIVE_SPAN {
         DkiEligibility::SingleShell
     } else if report.rank != PARAMETER_COUNT {
         DkiEligibility::RankDeficient

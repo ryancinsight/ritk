@@ -335,6 +335,15 @@ fn shell_jitter_does_not_establish_dki_eligibility() {
 }
 
 #[test]
+fn effective_shell_boundary_is_inclusive() {
+    for (low, expected) in [(980.0, true), (979.99, false), (980.01, true)] {
+        let scheme = multi_shell_scheme(4, 30, &[low, 1000.0]);
+        let report = diagnose_dki_scheme(&scheme, default_config().b0_threshold()).unwrap();
+        assert_eq!(report.eligibility == DkiEligibility::SingleShell, expected);
+    }
+}
+
+#[test]
 fn deficient_and_ill_conditioned_multishell_are_distinct() {
     let make_scheme = |z_scale: f64| {
         let source = default_scheme();
