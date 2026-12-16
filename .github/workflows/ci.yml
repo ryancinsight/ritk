@@ -389,8 +389,21 @@ jobs:
         # A manually requested platform matrix should report every failing test.
         run: cargo nextest run --workspace --lib --tests ${{ github.event_name == 'workflow_dispatch' && '--no-fail-fast' || '' }}
 
+      # AsterSlice (ritk-snap) can be held out of the workspace while a
+      # provider it needs has not shipped; its steps skip until it returns.
+      - name: Detect AsterSlice in the workspace
+        id: asterslice
+        if: matrix.run
+        shell: bash
+        run: |
+          if cargo metadata --no-deps --format-version 1 | grep -q '"name":"ritk-snap"'; then
+            echo "member=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "member=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Verify GPU volume and mesh rendering on Vulkan
-        if: matrix.run && runner.os == 'Linux'
+        if: matrix.run && runner.os == 'Linux' && steps.asterslice.outputs.member == 'true'
         env:
           WGPU_BACKEND: vulkan
           XDG_RUNTIME_DIR: /tmp
@@ -405,7 +418,7 @@ jobs:
           python-version: "3.11"
 
       - name: Verify synthetic DICOM workflow images
-        if: matrix.run
+        if: matrix.run && steps.asterslice.outputs.member == 'true'
         shell: bash
         run: |
           set -euo pipefail

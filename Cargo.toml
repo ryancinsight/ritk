@@ -22,7 +22,6 @@ members = [
   "crates/ritk-registration",
   "crates/ritk-python",
   "crates/ritk-cli",
-  "crates/ritk-snap",
   "crates/ritk-transform",
   "crates/ritk-interpolation",
   "crates/ritk-spatial",
@@ -44,6 +43,10 @@ members = [
   "crates/ritk-trx",
   "xtask",
 ]
+# AsterSlice (ritk-snap) is held out until helios-analysis ships on
+# aequitas 0.11; restoring it is the next 0.5.0 patch.
+exclude = ["crates/ritk-snap"]
+
 resolver = "3"
 
 [workspace.metadata.atlas]
