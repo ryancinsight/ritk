@@ -1,5 +1,6 @@
 //! ITK optimizer layouts on RITK physical point batches.
 //! Centers and translations use the input point unit. No voxel or axis conversion.
+mod kernel;
 use super::{
     RigidTransform, ScaleTransform, Transform, TransformDescription as Desc, VersorRigid3DTransform,
 };
@@ -15,6 +16,7 @@ use ritk_image::tensor::Tensor;
 /// A single flat optimizer vector plus the fixed ITK parameters.
 #[derive(Clone)]
 pub struct ItkTransform<B: Backend + BackendOps<f32>, const D: usize> {
+    fit: Option<kernel::Fit<D>>,
     affine: Option<super::AffineTransform<B, D>>,
     layout: Desc,
     p: Var<f32, B>,
@@ -23,7 +25,22 @@ pub struct ItkTransform<B: Backend + BackendOps<f32>, const D: usize> {
 
 fn parts(desc: &mut Desc) -> Option<(&mut Vec<f64>, &mut Vec<f64>)> {
     match desc {
-        Desc::Scale {
+        Desc::ThinPlateSpline {
+            parameters,
+            fixed_parameters,
+            ..
+        }
+        | Desc::ElasticBodySpline {
+            parameters,
+            fixed_parameters,
+            ..
+        }
+        | Desc::VolumeSpline {
+            parameters,
+            fixed_parameters,
+            ..
+        }
+        | Desc::Scale {
             parameters,
             fixed_parameters,
         }
@@ -98,16 +115,20 @@ where
         {
             return Err("invalid logarithmic scale");
         }
+        let fit = kernel::Fit::new(&layout, p.tensor.as_slice(), fixed.tensor.as_slice())?;
         let mut out = Self {
             affine: None,
+            fit,
             layout,
             p,
             fixed,
         };
-        if !matches!(
-            out.layout,
-            Desc::Scale { .. } | Desc::ScaleLogarithmic { .. }
-        ) {
+        if out.fit.is_none()
+            && !matches!(
+                out.layout,
+                Desc::Scale { .. } | Desc::ScaleLogarithmic { .. }
+            )
+        {
             let (m, c, t) = out.linear();
             out.affine = Some(super::AffineTransform::new(m.tensor, t.tensor, c.tensor));
         }
@@ -235,6 +256,9 @@ where
     pub fn transform_variables(&self, x: &Var<f32, B>) -> Var<f32, B> {
         let n = x.tensor.shape()[0];
         assert_eq!(x.tensor.shape(), [n, D]);
+        if let Some(fit) = &self.fit {
+            return self.spline(fit, x, true);
+        }
         if matches!(
             self.layout,
             Desc::Scale { .. } | Desc::ScaleLogarithmic { .. }
@@ -255,6 +279,12 @@ where
     B::DeviceBuffer<f32>: CpuAddressableStorage<f32> + CpuAddressableStorageMut<f32>,
 {
     fn transform_points(&self, x: Tensor<f32, B>) -> Tensor<f32, B> {
+        if let Some(fit) = &self.fit {
+            assert_eq!(x.shape(), [x.shape()[0], D]);
+            return self
+                .spline(fit, &Var::new(x, false).expect("points"), false)
+                .tensor;
+        }
         if let Some(a) = &self.affine {
             return a.transform_points(x);
         }
@@ -262,6 +292,9 @@ where
             .tensor
     }
     fn inverse(&self) -> Option<Self> {
+        if self.fit.is_some() {
+            return None;
+        }
         let mut desc = self.description();
         match &mut desc {
             Desc::Scale { parameters, .. } => {
@@ -327,7 +360,6 @@ where
     fn load_parameters(&mut self, parameters: &[Var<f32, B>]) {
         assert_eq!(parameters.len(), 1);
         assert_eq!(parameters[0].tensor.shape(), self.p.tensor.shape());
-
         let mut layout = self.description();
         let (p, _) = parts(&mut layout).expect("layout");
         for (a, b) in p.iter_mut().zip(parameters[0].tensor.as_slice()) {
