@@ -76,6 +76,7 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 - [patch] Strict and compatible named DICOM scans preserve the parser error context, declared size and limit when rejecting oversized input before copying it (#1443).
 - [patch] Repair the Windows registration workflow and require all five native DICOM import tests before building AsterSlice (#1443).
 - [patch] RT Structure Set export names a label missing from the label table "Label N", as DICOM-SEG and AsterSlice do, instead of writing an empty ROI Name, and gives it the shared palette colour. `LabelTable::entry_or_placeholder` (`ritk-annotation`) is the one lookup both SEG and RT Struct export use.
+- [patch] CT gantry-tilt rectification runs when slices encode ImageOrientationPatient or PixelSpacing with different DS rounding (`0.939693` and `0.9396926`). It now compares them at the tolerance the series scan accepts, instead of requiring equal values and silently assembling the misplaced orthogonal grid ([#1569](https://github.com/ryancinsight/ritk/issues/1569)).
 
 ## ritk-dicom 0.8.0 (unreleased)
 
