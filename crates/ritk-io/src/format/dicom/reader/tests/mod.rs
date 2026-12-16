@@ -1,6 +1,7 @@
 mod gantry;
 mod geometry;
 mod load_transfer;
+mod overlay_planes;
 mod padding;
 mod patient;
 mod pet_metadata;

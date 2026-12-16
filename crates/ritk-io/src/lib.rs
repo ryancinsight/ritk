@@ -71,6 +71,7 @@ pub use format::nifti::{
 pub use format::nrrd::{
     read_nrrd, read_nrrd_series, write_nrrd, write_nrrd_with_data, NrrdReader, NrrdWriter,
 };
+pub use format::overlay::OverlayPlane;
 pub use format::png::{
     read_png_color_series, read_png_color_to_volume, PngColorReader, PngColorSeriesReader,
 };

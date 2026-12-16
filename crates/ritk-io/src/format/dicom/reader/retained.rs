@@ -79,6 +79,7 @@ impl DicomSliceMetadata {
             exact_pixels: self.exact_pixels.clone(),
             jpeg2000_sign_conflict: self.jpeg2000_sign_conflict,
             mr_stack: self.mr_stack.clone(),
+            overlay_planes: self.overlay_planes.clone(),
         }
     }
 }
