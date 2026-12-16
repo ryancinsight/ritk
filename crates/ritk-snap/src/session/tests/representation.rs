@@ -10,7 +10,7 @@ fn default_snapshot_retains_wire_field_names_order_and_values() {
         concat!(
             r#"{"format":3,"source":null,"viewer_state":{"slice_index":0,"window_center":null,"window_width":null},"#,
             r#""colormap":"Grayscale","axis":0,"active_tool":"WindowLevel","multi_planar":false,"show_overlay":true,"#,
-            r#""show_crosshair":false,"show_rt_struct_overlay":true,"show_rt_dose_overlay":false,"rt_dose_opacity":0.5,"#,
+            r#""show_crosshair":false,"show_rt_struct_overlay":true,"show_rt_dose_overlay":false,"rt_dose_opacity":0.5,"show_graphic_overlays":true,"#,
             r#""show_series_browser":true,"sidebar_tab":"Series","coronal_slice":0,"sagittal_slice":0,"pan_offset":[0.0,0.0],"#,
             r#""zoom":1.0,"cine_enabled":false,"cine_fps":12.0,"annotations":[]}"#,
         )

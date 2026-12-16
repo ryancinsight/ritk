@@ -60,6 +60,8 @@ pub struct ViewerSessionSnapshot {
     pub show_rt_dose_overlay: bool,
     /// RT-DOSE overlay opacity.
     pub rt_dose_opacity: f32,
+    /// Stored graphic overlay (60xx) visibility.
+    pub show_graphic_overlays: bool,
     /// Series browser visibility.
     pub show_series_browser: bool,
     /// Sidebar tab.
@@ -122,6 +124,7 @@ impl ViewerSessionSnapshot {
             show_rt_struct_overlay: true,
             show_rt_dose_overlay: false,
             rt_dose_opacity: 0.5,
+            show_graphic_overlays: true,
             show_series_browser: true,
             sidebar_tab: SidebarTab::Series,
             coronal_slice: 0,
