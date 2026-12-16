@@ -120,11 +120,36 @@ two stages:
 2. Levenberg-Marquardt refines D and W simultaneously, using the analytic
    Jacobian of the DKI residual.
 
-The solver requires at least 21 DWI directions distributed across multiple
-shells — a single-shell scheme cannot disambiguate the quadratic D term
-from the quartic W term.
+The acquisition must identify all 21 tensor coefficients. A one-time values-only
+SVD of the dimensionless undamped design uses the actual b-values and gradient
+directions and orthonormal symmetric-tensor coordinates, so rank and
+condition do not depend on a rotation of the coordinate frame. Weighting is
+divided by the maximum weighting through the typed
+Aequitas-backed scheme. A relative b-span of 2% or less is classified as an
+effective single shell; the numerical rank cutoff is 1e-9 and the maximum
+condition number is 1e2 in the documented scaling. These are conservative
+analysis policy thresholds, not universal clinical quality standards.
+
+`diagnose_dki_scheme` reports the eligibility reason independently of
+convergence. `PreparedDki::new` checks once and `fit` reuses the diagnostics
+across voxels. A rank-deficient or ill-conditioned scheme is not rejected at
+import: DTI remains available when its own assumptions are met (high-b
+single-shell DTI is apparent diffusivity, not kurtosis-corrected D).
+Q-ball and CSD remain available for suitably sampled data and configurations.
+Do not substitute zero kurtosis maps for an ineligible DKI fit.
+
+Inspect the protocol before fitting: `ritk dwi diagnose-dki --bval data.bval
+--bvec data.bvec`, or `ritk.diffusion.diagnose_dki_scheme(bvals, bvecs)`.
+Both return the same fields; a completed diagnostic with noneligible status is
+not an I/O failure. The fit APIs continue to return typed errors.
 
 ### Configuration
+
+Check `nonzero_baseline_count` before interpreting kurtosis. The mean signal
+of all volumes at or below the threshold serves as S₀. Positive reference
+weightings can attenuate that mean and bias diffusivity and kurtosis even
+when the design has full rank and the optimizer converges. The diagnostic
+preserves the original b-values and reports how many references are affected.
 
 `KtiConfig` carries a `b0_threshold` and a `LevenbergMarquardtConfig`.
 The default tolerances are appropriate for synthetic data; in-vivo fitting
@@ -153,7 +178,7 @@ The apparent kurtosis coefficient is \\(K(\\mathbf g) = (\\mathrm{MD}/D(\\mathbf
 `DiffusionKurtosisTensor` provides `elements_d()` (six D elements),
 `elements_w()` (fifteen W elements), `eigenvalues()`, `fa()`, `md()`,
 `mk()`, `ak()`, `rk()`, `principal_eigenvector()`, `baseline_signal()`,
-`residual_norm()`, `converged()`, `iterations()`, `gradient_norm()`,
+`residual_norm()`, `converged()`, `scheme_diagnostics()`, `iterations()`, `gradient_norm()`,
 `frame()`, `predict_signal()`, `quadratic_form()`, and
 `kurtosis_at_direction()`.
 
@@ -161,7 +186,8 @@ The apparent kurtosis coefficient is \\(K(\\mathbf g) = (\\mathrm{MD}/D(\\mathbf
 
 `KtiError` covers signal/scheme length mismatch, non-finite signals,
 missing b0/weighted volumes, invalid baseline or normalised signals, a
-failed DTI initial fit, and Levenberg-Marquardt solver failures.
+failed DTI initial fit, a failed shared design diagnostic, an unidentifiable
+scheme, and Levenberg-Marquardt solver failures.
 
 ## ODF — Analytical Q-ball {#odf-analytical-q-ball}
 

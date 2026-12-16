@@ -266,3 +266,10 @@ fn mrtrix_parser_rejects_malformed_headers() {
     // No data rows.
     assert!(read_mrtrix_scheme("DW_scheme: 0,4\n").is_err());
 }
+
+#[test]
+fn weighting_ratio_is_dimensionless_and_rejects_zero_reference() {
+    assert_eq!(weighting(1000.0).ratio_to(weighting(2500.0)), Some(0.4));
+    assert_eq!(weighting(0.0).ratio_to(weighting(2500.0)), Some(0.0));
+    assert!(weighting(1000.0).ratio_to(weighting(0.0)).is_none());
+}

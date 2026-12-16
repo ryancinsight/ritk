@@ -9,7 +9,7 @@ mod maps;
 
 use pyo3::prelude::*;
 
-pub use fit::fit_tensor_maps;
+pub use fit::{diagnose_dki_scheme, fit_tensor_maps};
 pub use maps::PyDiffusionMaps;
 
 /// Register the diffusion submodule into `parent`.
@@ -17,6 +17,7 @@ pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let module = PyModule::new(parent.py(), "diffusion")?;
     module.add_class::<PyDiffusionMaps>()?;
     module.add_function(wrap_pyfunction!(fit_tensor_maps, &module)?)?;
+    module.add_function(wrap_pyfunction!(diagnose_dki_scheme, &module)?)?;
     parent.add_submodule(&module)?;
     Ok(())
 }

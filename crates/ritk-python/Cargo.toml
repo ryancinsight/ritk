@@ -39,6 +39,7 @@ ritk-connectome = { path = "../ritk-connectome", version = "0.2.0" }
 gaia = { workspace = true }
 leto = { workspace = true }
 anyhow = { workspace = true }
+serde_json.workspace = true
 
 [lints]
 workspace = true

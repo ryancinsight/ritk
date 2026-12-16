@@ -1,7 +1,7 @@
 //! Physically typed diffusion weighting.
 
 use aequitas::dimension::DivideDimension;
-use aequitas::systems::si::dimensions::{Area, Time};
+use aequitas::systems::si::dimensions::{Area, Dimensionless, Time};
 use aequitas::Quantity;
 
 use crate::GradientSchemeError;
@@ -54,6 +54,19 @@ impl DiffusionWeighting {
     #[must_use]
     pub fn seconds_per_square_meter(self) -> f64 {
         *self.0.as_base()
+    }
+
+    /// Ratio of two equally dimensioned diffusion weightings.
+    ///
+    /// Returns `None` if the reference is zero or the ratio is not finite.
+    #[must_use]
+    pub fn ratio_to(self, reference: Self) -> Option<f64> {
+        if reference.is_unweighted() {
+            return None;
+        }
+        let quantity: Quantity<f64, Dimensionless> = self.0 / reference.0;
+        let ratio = *quantity.as_base();
+        ratio.is_finite().then_some(ratio)
     }
 
     /// Return whether this is an exact unweighted acquisition.

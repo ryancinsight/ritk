@@ -52,7 +52,7 @@ image = { workspace = true }
 gaia = { workspace = true }
 gaia-cartesian.workspace = true
 walkdir = { workspace = true }
-eunomia = { workspace = true }
+eunomia = { workspace = true, features = ["derive"] }
 moirai = { workspace = true }
 metis-core.workspace = true
 metis-platform = { workspace = true }
