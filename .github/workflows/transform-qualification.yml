@@ -1,0 +1,81 @@
+name: Transform release qualification
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'crates/ritk-transform/**'
+      - '.github/workflows/transform-qualification.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: transform-qualification-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.user.login == github.repository_owner &&
+       !github.event.pull_request.draft)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Linux
+            labels: '["ubuntu-24.04"]'
+          - platform: Windows-NVIDIA
+            labels: '["self-hosted","Windows","X64"]'
+          - platform: Mac
+            labels: '["self-hosted","macOS"]'
+    name: Transform release (${{ matrix.platform }})
+    runs-on: ${{ fromJSON(matrix.labels) }}
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_TERM_COLOR: never
+      RUST_BACKTRACE: 1
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify runner and toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          rustc -Vv
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            nvidia-smi --query-gpu=name,driver_version --format=csv
+          fi
+      - name: Check release accuracy and measure sequential CPU inference
+        shell: bash
+        run: |
+          set -euo pipefail
+          export RITK_METRICS="$PWD/transform-metrics.txt"
+          : > "$RITK_METRICS"
+          cargo test --release --locked -p ritk-transform -- --test-threads=1
+          for trial in 1 2 3 4 5; do
+            cargo test --release --locked -p ritk-transform --test itk timing_grid -- --ignored --exact
+          done
+          cat "$RITK_METRICS"
+          if [[ "$RUNNER_OS" == Windows ]]; then py=python; else py=python3; fi
+          "$py" - <<'PY'
+          from pathlib import Path
+          import re
+          from statistics import median
+          log = Path('transform-metrics.txt').read_text()
+          def samples(flag):
+              return [int(x) for x in re.findall(r'similarity=' + flag + r' ns_per_batch=(\d+)', log)]
+          sim, aff = samples('true'), samples('false')
+          if len(sim) != 60 or len(aff) != 60 or min(sim + aff) <= 0:
+              raise SystemExit('Expected 60 positive paired timings')
+          ratio = median(s / a for s, a in zip(sim, aff))
+          print(f'4225 points, median ns similarity={median(sim)} affine={median(aff)} paired_ratio={ratio:.4f}')
+          PY
