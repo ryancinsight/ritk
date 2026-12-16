@@ -94,3 +94,50 @@ fn only_nonzero_weight_padding_suppresses_overlay() {
     assert_eq!(sample(&pet, [0.5; 3], false), None);
     assert_eq!(sample(&pet, [0., 1., 1.], false), Some(3.));
 }
+
+#[test]
+fn offset_pet_preserves_the_first_plane_without_extending_beyond_the_field() {
+    let primary = stack(2, 3.27, "2.25.2");
+    let mut pet = primary.clone();
+    pet.origin[2] += 0.02;
+    let mut image = [0, 0, 0, 255].repeat(4);
+    overlay_pet_slice(
+        &mut image,
+        &primary,
+        0,
+        0,
+        &pet,
+        WindowLevel::new(4., 8.),
+        1.,
+    )
+    .expect("overlapping grids");
+    assert_eq!(
+        &image[12..],
+        &NamedColorMap::Hot
+            .sample(Normalized::from_u8(WindowLevel::new(4., 8.).apply(3.)))
+            .to_rgba8()
+    );
+    for axis in 0..3 {
+        let mut point = [1.; 3];
+        point[axis] = 1.49;
+        assert_eq!(sample(&pet, point, false), Some(7.));
+        for outside in [-0.51, -0.5, 1.5, 1.51] {
+            point[axis] = outside;
+            assert_eq!(sample(&pet, point, false), None);
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn pair_validation_uses_pet_footprint_at_the_last_primary_plane() {
+    let primary = stack(2, 1., "2.25.2");
+    let mut pet = stack(2, 2., "2.25.2");
+    pet.origin[2] = 1.9;
+    validate_pet_pair(&primary, &pet).expect("last CT plane inside first PET voxel");
+    pet.origin[2] = 2.;
+    assert_eq!(
+        validate_pet_pair(&primary, &pet),
+        Err(FusionError::NoPhysicalOverlap)
+    );
+}
