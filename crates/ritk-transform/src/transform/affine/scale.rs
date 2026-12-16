@@ -66,16 +66,26 @@ impl<B: Backend + BackendOps<f32>, const D: usize> ScaleTransform<B, D> {
     where
         B::DeviceBuffer<f32>: CpuAddressableStorage<f32> + CpuAddressableStorageMut<f32>,
     {
+        Self::apply(&self.scale, &self.center, points)
+    }
+    pub(crate) fn apply(
+        scale: &Var<f32, B>,
+        center: &Var<f32, B>,
+        points: &Var<f32, B>,
+    ) -> Var<f32, B>
+    where
+        B::DeviceBuffer<f32>: CpuAddressableStorage<f32> + CpuAddressableStorageMut<f32>,
+    {
         let shape = points.tensor.shape();
         assert!(
             shape.len() == 2 && shape[1] == D,
             "scale transform requires points shaped [N, {D}], got {shape:?}"
         );
         let target = vec![shape[0], D];
-        let center_row = reshape(&self.center, [1, D])
+        let center_row = reshape(center, [1, D])
             .expect("scale transform requires backend evaluation to succeed");
-        let scale_row = reshape(&self.scale, [1, D])
-            .expect("scale transform requires backend evaluation to succeed");
+        let scale_row =
+            reshape(scale, [1, D]).expect("scale transform requires backend evaluation to succeed");
         let center = broadcast_variable(&center_row, target.clone())
             .expect("scale transform requires backend evaluation to succeed");
         let scale = broadcast_variable(&scale_row, target)
