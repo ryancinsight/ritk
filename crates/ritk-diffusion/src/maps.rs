@@ -16,9 +16,6 @@
 //! 3. **The fit loop itself**, including which voxels were fitted at all, since
 //!    an unfitted voxel and a genuinely isotropic one are different claims.
 //!
-//! Those are properties of the estimator, not of any particular front end, so
-//! they live here rather than in each caller.
-//!
 //! # What is retained
 //!
 //! [`DiffusionMaps`] keeps the eigen-decomposition — eigenvalues and the
