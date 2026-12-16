@@ -157,13 +157,12 @@ impl BinShrinkImageFilter {
 
         if out_shape.iter().product::<usize>() == 0 {
             // Degenerate case: some dimension collapses to zero.
-            return crate::native_support::rebuild_with_metadata(
+            return ritk_image::Image::from_flat_on(
                 Vec::new(),
                 out_shape,
                 bin_centre_origin(image, &factors),
                 new_spacing,
                 *image.direction(),
-                image,
                 backend,
             );
         }
@@ -181,13 +180,12 @@ impl BinShrinkImageFilter {
             current_shape[d] /= f;
         }
 
-        crate::native_support::rebuild_with_metadata(
+        ritk_image::Image::from_flat_on(
             current_data,
             current_shape,
             bin_centre_origin(image, &factors),
             new_spacing,
             *image.direction(),
-            image,
             backend,
         )
     }
