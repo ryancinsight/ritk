@@ -106,9 +106,12 @@ impl AnonymizationProfile {
     ///
     /// Basic and BasicReplaceUids keep Study, Series, Acquisition and Content
     /// Date and Time and the Timezone Offset, as the Retain Longitudinal
-    /// Temporal Information with Full Dates Option does, so they keep every
-    /// date and time that option marks K. Aggressive and Enhanced empty those
-    /// dates and take the Basic codes.
+    /// Temporal Information with Full Dates Option does, so the table rows
+    /// that option marks K keep their value. The Basic hand list still removes
+    /// 13 dates and times the option would keep (instance creation, scheduled
+    /// and performed procedure step, (0040,A024), (0040,A120), (0018,A002)),
+    /// which is stricter than the option (#1365). Aggressive and Enhanced empty
+    /// those dates and take the Basic codes.
     pub(super) const fn row_options(&self) -> RowOptions {
         match self {
             AnonymizationProfile::Basic => RowOptions {
