@@ -170,6 +170,15 @@ const SUPERSEDED_BY_UID_REMAP: [DicomTag; 4] = [
     DicomTag::new(0x0400, 0x0100),
 ];
 
+/// Whether a UID-replacing profile remaps `tag` where Basic does not: the
+/// superseded removals above, and the U-coded Table E.1-1 rows Basic keeps
+/// (Retain UIDs Option).
+fn remapped_beyond_basic(tag: DicomTag) -> bool {
+    SUPERSEDED_BY_UID_REMAP.contains(&tag)
+        || super::profile::table::rows()
+            .any(|row| row.tag == tag && row.code == super::profile::table::BasicCode::U)
+}
+
 #[test]
 fn profile_basic_replace_uids_retains_basic_actions() {
     let basic = AnonymizationProfile::Basic.tag_actions();
@@ -177,7 +186,7 @@ fn profile_basic_replace_uids_retains_basic_actions() {
     // Every tag from Basic must appear in BasicReplaceUids with the same
     // action, except the superseded UID attributes, which remap.
     for (tag, expected_action) in basic {
-        let expected = if SUPERSEDED_BY_UID_REMAP.contains(&tag) {
+        let expected = if remapped_beyond_basic(tag) {
             TagAction::ReplaceUid
         } else {
             expected_action
@@ -256,13 +265,25 @@ fn profile_aggressive_includes_protocol_name_remove() {
 
 // ─── Profile: Enhanced ────────────────────────────────────────────────────────
 
+/// Whether Basic keeps `tag` only because it retains full dates, which
+/// Enhanced does not (PS3.15 E.3.6.1).
+fn kept_for_full_dates(tag: DicomTag) -> bool {
+    super::profile::table::rows().any(|row| row.tag == tag && row.keeps_full_dates)
+}
+
 #[test]
 fn profile_enhanced_includes_basic_actions() {
     let basic = AnonymizationProfile::Basic.tag_actions();
     let enhanced = AnonymizationProfile::Enhanced.tag_actions();
+    let enhanced_rows = AnonymizationProfile::Enhanced.row_options();
     for (tag, expected_action) in &basic {
-        let expected = if SUPERSEDED_BY_UID_REMAP.contains(tag) {
+        let expected = if remapped_beyond_basic(*tag) {
             TagAction::ReplaceUid
+        } else if kept_for_full_dates(*tag) {
+            // Enhanced retains no dates, so the row takes its Basic code.
+            super::profile::table::rows()
+                .find(|row| row.tag == *tag)
+                .map_or(*expected_action, |row| row.action(enhanced_rows))
         } else {
             *expected_action
         };
