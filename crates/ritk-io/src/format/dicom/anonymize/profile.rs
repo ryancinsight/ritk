@@ -255,7 +255,7 @@ fn basic_actions() -> Vec<(DicomTag, TagAction)> {
         (DicomTag::new(0x0040, 0x0275), TagAction::Remove), // RequestAttributeSequence
         (DicomTag::new(0x0040, 0x0280), TagAction::Remove), // CommentsOnThePerformedProcedureStep
         // ── D (Delete / Remove) — verification & content ────────────────
-        (DicomTag::new(0x0040, 0xA024), TagAction::Remove), // VerifyingOrganization
+        (DicomTag::new(0x0040, 0xA024), TagAction::Remove), // FindingsGroupRecordingTimeTrial (retired)
         (DicomTag::new(0x0040, 0xA120), TagAction::Remove), // DateTime
         (DicomTag::new(0x0040, 0xA123), TagAction::Remove), // PersonName
         // ── D (Delete / Remove) — annotations & graphic content ─────────
@@ -369,10 +369,10 @@ fn enhanced_actions() -> Vec<(DicomTag, TagAction)> {
         (DicomTag::new(0x0040, 0x0007), TagAction::Remove), // ScheduledProcedureStepDescription
         (DicomTag::new(0x0040, 0x000E), TagAction::Remove), // ScheduledProcedureStepReason
         // ── Content annotations ──────────────────────────────────────────
-        (DicomTag::new(0x0040, 0xA027), TagAction::Remove), // VerifyingObserverName
+        (DicomTag::new(0x0040, 0xA027), TagAction::Remove), // VerifyingOrganization
         (DicomTag::new(0x0040, 0xA030), TagAction::Remove), // VerificationDateTime
         (DicomTag::new(0x0040, 0xA032), TagAction::Remove), // ObservationDateTime
-        (DicomTag::new(0x0040, 0xA075), TagAction::Remove), // VerifyingObserverIdentificationCodeSequence
+        (DicomTag::new(0x0040, 0xA075), TagAction::Remove), // VerifyingObserverName
         // ── Additional content ───────────────────────────────────────────
         (DicomTag::new(0x0008, 0x2111), TagAction::Remove), // DerivationDescription
     ]
