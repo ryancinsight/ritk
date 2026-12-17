@@ -59,6 +59,13 @@ Remove Scheduled Procedure Step ID and verify its original value across files an
 - [patch] `ritk-io`: those rows come from one static, tag-sorted Table E.1-1 table with a per-row conformance test, combined codes resolve without the IOD to the private action most attribute types allow (X/Z and X/Z/D to Z, so Type 2 attributes such as Acquisition Context Sequence stay present but empty; X/D to X; Z/D to Z), D gives a dummy of the attribute's own VR, the walk looks each element up by binary search, and the new `format::overlay::is_curve_group` removes the sixteen even curve groups 5000–501E whole as `is_overlay_group` does the overlay groups ([#1365](https://github.com/ryancinsight/ritk/issues/1365), in part).
 - [patch] `ritk-io`: behaviour change for the 140 date and time rows among them that PS3.15 E.3.6.1 (Retain Longitudinal Temporal Information with Full Dates Option) keeps. Basic and BasicReplaceUids, which keep study, series and acquisition dates, keep these too, so PET copies keep the radiopharmaceutical start, decay-correction and frame times that SUV needs. Patient Weight, which SUV also needs, is still removed. Aggressive and Enhanced remove them or replace them with dummies ([#1365](https://github.com/ryancinsight/ritk/issues/1365)).
 
+## ritk-interpolation 0.9.0 (unreleased; already the Coeus 0.15 cohort minor)
+
+### Added
+
+- [minor] `ritk-interpolation` 0.9.0: `GaussianInterpolator<D, R>` ports ITK's `GaussianInterpolateImageFunction` and `LabelImageGaussianInterpolateImageFunction` as one type generic over the reduction of the weighted window: `WeightedMean` (the default) or `LabelVote`, with the `LabelGaussianInterpolator<D>` alias for the label vote. Write `GaussianInterpolator::<D>::new` so the default applies. Both take a physical sigma per axis as an aequitas `Length`, a cutoff `alpha` in sigmas and the image's spacing, and rejects a zero, negative or non-finite sigma or alpha. The label interpolator returns the label with the largest Gaussian-weighted vote, so label resampling no longer has to fall back to nearest neighbour ([#1612](https://github.com/ryancinsight/ritk/issues/1612)).
+- [minor] `ritk-interpolation` 0.9.0: `WindowedSincInterpolator<A, W>` takes ITK's window as a type parameter: `CosineWindow`, `HammingWindow`, `WelchWindow`, `LanczosWindow` and `BlackmanWindow`, with `*WindowedSincInterpolator` aliases. `LanczosInterpolator<A>` is now the Lanczos alias, so existing code compiles unchanged. Weights are summed in `f64` like ITK and a grid-point query returns the sample exactly ([#1612](https://github.com/ryancinsight/ritk/issues/1612)).
+
 ## ritk-nifti 0.7.0 (unreleased; was 0.6.1 before the Coeus 0.15 cohort)
 
 Decode unsigned 16-bit intensities with calibration and labels without scaling (#1536).
@@ -812,6 +819,11 @@ The cohort release publishes these with the 0.7.0 bump; see [compatibility notes
 - [patch] Python CI restores build caches on every ref and saves them only from
   main, matching native CI. Branch validation avoids optional gigabyte cache
   archives while preserving the full test matrix and 30-minute job bound.
+
+- [patch] The AsterSlice Windows registration workflow also runs on main and
+  saves its build cache only there. Pull requests restore main's cache and no
+  longer each write a ~1 GB archive that only their own reruns could read, so
+  a cold run no longer meets the 35-minute limit while saving (#1556).
 
 - [patch] Python script validation runs on supported Python 3.9/3.10 using a
   declared TOML 1.0 parser dependency and portable UTF-8/LF gallery writes.
