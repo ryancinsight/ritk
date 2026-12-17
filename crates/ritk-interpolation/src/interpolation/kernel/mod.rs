@@ -42,6 +42,7 @@ impl BoundsPolicy {
 }
 
 pub mod bspline;
+pub mod gaussian;
 pub mod linear;
 pub mod nearest;
 pub mod sinc;
