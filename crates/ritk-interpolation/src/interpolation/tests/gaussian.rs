@@ -35,7 +35,8 @@ fn run<I: Interpolator<TestBackend>, const D: usize>(
 #[test]
 fn gaussian_of_constant_image_is_the_constant() {
     let spacing = Spacing::new([3.0, 1.0, 0.5]);
-    let gaussian = GaussianInterpolator::new(mm([2.4, 0.8, 0.4]), 4.0, &spacing).expect("valid");
+    let gaussian =
+        GaussianInterpolator::<3>::new(mm([2.4, 0.8, 0.4]), 4.0, &spacing).expect("valid");
     let points = [0.0, 0.0, 0.0, 2.3, 1.7, 0.4, 5.0, 4.0, 3.0, -0.4, 2.0, 1.0];
     for value in run(&gaussian, [4, 5, 6], &[7.25; 120], &points) {
         assert!((value - 7.25).abs() < 1e-5, "got {value}");
@@ -50,7 +51,8 @@ fn gaussian_of_linear_ramp_at_voxel_centre_with_small_sigma_is_the_sample() {
         .map(|i| (2 * (i % 7) + 3 * ((i / 7) % 6) + 5 * (i / 42)) as f32)
         .collect();
     let spacing = Spacing::new([3.0, 1.0, 0.5]);
-    let gaussian = GaussianInterpolator::new(mm([0.9, 0.3, 0.15]), 3.0, &spacing).expect("valid");
+    let gaussian =
+        GaussianInterpolator::<3>::new(mm([0.9, 0.3, 0.15]), 3.0, &spacing).expect("valid");
     for (x, y, z) in [(3, 2, 2), (1, 1, 1), (5, 4, 3)] {
         let got = run(&gaussian, shape, &values, &[x as f32, y as f32, z as f32])[0];
         let want = (2 * x + 3 * y + 5 * z) as f32;
@@ -71,8 +73,8 @@ fn gaussian_matches_hand_evaluated_erf_weights() {
         0.591_287_801_300_442,
     ];
     let want = (w[1] * 10.0 + w[2] * 20.0) / (w[0] + w[1] + w[2]);
-    let gaussian =
-        GaussianInterpolator::new(mm([1.0, 1.0]), 1.0, &Spacing::new([1.0, 1.0])).expect("valid");
+    let gaussian = GaussianInterpolator::<2>::new(mm([1.0, 1.0]), 1.0, &Spacing::new([1.0, 1.0]))
+        .expect("valid");
     let got = run(&gaussian, [1, 4], &[0.0, 10.0, 20.0, 30.0], &[1.25, 0.0])[0];
     assert!(
         (f64::from(got) - want).abs() < 1e-5,
@@ -84,8 +86,8 @@ fn gaussian_matches_hand_evaluated_erf_weights() {
 fn gaussian_sigma_is_physical() {
     let values: Vec<f32> = (0..20).map(|i| ((i * 7) % 11) as f32).collect();
     let points = [1.3, 2.6, 2.5, 1.0];
-    let unit = GaussianInterpolator::new(mm([1.0, 1.0]), 2.0, &Spacing::new([1.0, 1.0]));
-    let wide = GaussianInterpolator::new(mm([2.0, 3.0]), 2.0, &Spacing::new([2.0, 3.0]));
+    let unit = GaussianInterpolator::<2>::new(mm([1.0, 1.0]), 2.0, &Spacing::new([1.0, 1.0]));
+    let wide = GaussianInterpolator::<2>::new(mm([2.0, 3.0]), 2.0, &Spacing::new([2.0, 3.0]));
     let unit = run(&unit.expect("valid"), [4, 5], &values, &points);
     let wide = run(&wide.expect("valid"), [4, 5], &values, &points);
     assert_eq!(unit, wide, "sigma/spacing is what matters");
@@ -93,8 +95,8 @@ fn gaussian_sigma_is_physical() {
 
 #[test]
 fn gaussian_without_voxels_in_window_returns_background() {
-    let gaussian =
-        GaussianInterpolator::new(mm([1.0, 1.0]), 1.0, &Spacing::new([1.0, 1.0])).expect("valid");
+    let gaussian = GaussianInterpolator::<2>::new(mm([1.0, 1.0]), 1.0, &Spacing::new([1.0, 1.0]))
+        .expect("valid");
     let got = run(
         &gaussian,
         [2, 2],
@@ -108,7 +110,7 @@ fn gaussian_without_voxels_in_window_returns_background() {
 fn gaussian_rejects_non_positive_or_non_finite_parameters() {
     let spacing = Spacing::new([1.0, 2.0]);
     for (sigma, axis) in [([0.0, 1.0], 0), ([1.0, -2.0], 1), ([f64::NAN, 1.0], 0)] {
-        let err = GaussianInterpolator::new(mm(sigma), 1.0, &spacing).expect_err("rejected");
+        let err = GaussianInterpolator::<2>::new(mm(sigma), 1.0, &spacing).expect_err("rejected");
         assert!(
             matches!(err, InvalidGaussianInterpolation::Sigma { axis: a, .. } if a == axis),
             "{err}"
@@ -137,7 +139,7 @@ fn label_gaussian_returns_majority_label_not_the_mean() {
     let spacing = Spacing::new([1.0, 1.0]);
     let label = LabelGaussianInterpolator::new(mm([10.0, 10.0]), 0.1, &spacing).expect("valid");
     assert_eq!(run(&label, [3, 3], &labels, &[1.0, 1.0]), vec![4.0]);
-    let mean = GaussianInterpolator::new(mm([10.0, 10.0]), 0.1, &spacing).expect("valid");
+    let mean = GaussianInterpolator::<2>::new(mm([10.0, 10.0]), 0.1, &spacing).expect("valid");
     let mean = run(&mean, [3, 3], &labels, &[1.0, 1.0])[0];
     assert!(mean > 4.5 && mean < 8.5, "the mean invents a label: {mean}");
 }

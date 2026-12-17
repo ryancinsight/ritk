@@ -128,8 +128,10 @@ impl<const D: usize> GaussianKernel<D> {
     }
 }
 
-/// Reduction of the weighted samples inside the Gaussian window.
-pub(crate) trait GaussianReduce {
+/// Accumulator of the weighted samples inside the Gaussian window. Nominally
+/// `pub` only so the sealed `GaussianReduce` can name it; the module
+/// is crate-private.
+pub trait GaussianAccumulate: Default {
     /// Forget the previous point's samples.
     fn reset(&mut self);
     /// Add sample `value` with weight `weight`, in ITK's raster order.
@@ -155,7 +157,7 @@ impl<const D: usize> GaussianTaps<D> {
     /// Feed every sample in the window around `index` (columns innermost
     /// first, `[x, y, z]`) to `reduce`, x fastest as ITK's
     /// `ImageRegionConstIteratorWithIndex` visits them.
-    pub(crate) fn reduce<R: GaussianReduce>(
+    pub(crate) fn reduce<R: GaussianAccumulate>(
         &mut self,
         kernel: &GaussianKernel<D>,
         data: &[f32],

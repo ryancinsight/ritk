@@ -20,7 +20,8 @@ pub use ritk_core::interpolation::Interpolator;
 pub use fused::{transform_and_interpolate, FusedInterpolationResult};
 pub use kernel::bspline::{bspline_decomposition_coefficients, BSplineInterpolator};
 pub use kernel::gaussian::{
-    GaussianInterpolator, InvalidGaussianInterpolation, LabelGaussianInterpolator,
+    GaussianInterpolator, GaussianReduce, InvalidGaussianInterpolation, LabelGaussianInterpolator,
+    LabelVote, WeightedMean,
 };
 pub use kernel::linear::LinearInterpolator;
 pub use kernel::nearest::NearestNeighborInterpolator;

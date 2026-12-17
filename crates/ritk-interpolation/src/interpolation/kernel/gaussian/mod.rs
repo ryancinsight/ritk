@@ -14,6 +14,7 @@
 //! sigma = 1 (physical) and alpha = 1.
 
 pub(crate) mod kernel;
+mod reduce;
 
 use aequitas::systems::si::quantities::Length;
 use coeus_core::{Backend, CpuAddressableStorage};
@@ -23,127 +24,68 @@ use ritk_spatial::Spacing;
 
 use crate::interpolation::shared::zero_extent_output;
 pub use kernel::InvalidGaussianInterpolation;
-use kernel::{GaussianKernel, GaussianReduce, GaussianTaps};
+use kernel::{GaussianAccumulate, GaussianKernel, GaussianTaps};
+pub use reduce::{GaussianReduce, LabelVote, WeightedMean};
 
-/// Gaussian interpolator for `D`-dimensional images (ITK
-/// `GaussianInterpolateImageFunction`).
+/// Gaussian interpolator for `D`-dimensional images, generic over the
+/// reduction `R` of the weighted window as ITK's two Gaussian image functions
+/// differ only in it (compare [`WindowedSincInterpolator<A, W>`] and its
+/// window).
 ///
-/// Returns `Σ w_i f_i / Σ w_i` over the voxels within `alpha · sigma` of the
-/// query. Voxels outside the image are not extended: the weights of the
-/// in-image voxels are renormalised, as in ITK. A query with no voxel inside
-/// its window, or with a non-finite coordinate, returns `0.0` (the
-/// `ResampleImageFilter` default pixel value).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct GaussianInterpolator<const D: usize> {
-    kernel: GaussianKernel<D>,
-}
-
-/// Label-image Gaussian interpolator for `D`-dimensional images (ITK
-/// `LabelImageGaussianInterpolateImageFunction`).
+/// * [`WeightedMean`] (default, ITK `GaussianInterpolateImageFunction`)
+///   returns `Σ w_i f_i / Σ w_i` over the voxels within `alpha · sigma` of the
+///   query.
+/// * [`LabelVote`] ([`LabelGaussianInterpolator`], ITK
+///   `LabelImageGaussianInterpolateImageFunction`) sums the weights of each
+///   label and returns the label with the largest sum.
 ///
-/// Sums the Gaussian weights of each label in the window and returns the label
-/// with the largest sum. Ties go to the label whose running sum first reached
-/// the maximum in raster order (x fastest), as ITK's strict `wtest > wmax`
-/// update does. A query with no voxel inside its window returns `0.0`.
+/// Voxels outside the image are not extended: only in-image voxels are
+/// weighted, as in ITK. A query with no voxel inside its window, or with a
+/// non-finite coordinate, returns `0.0` (the `ResampleImageFilter` default
+/// pixel value).
+///
+/// A bare `GaussianInterpolator::new(..)` leaves `R` to inference, which does
+/// not use the default; write `GaussianInterpolator::<D>::new(..)`.
+///
+/// [`WindowedSincInterpolator<A, W>`]: crate::interpolation::WindowedSincInterpolator
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct LabelGaussianInterpolator<const D: usize> {
+pub struct GaussianInterpolator<const D: usize, R: GaussianReduce = WeightedMean> {
     kernel: GaussianKernel<D>,
+    reduction: R,
 }
 
-macro_rules! gaussian_constructor {
-    ($ty:ident) => {
-        impl<const D: usize> $ty<D> {
-            /// Build the interpolator for an image with the given `spacing`.
-            ///
-            /// `sigma` is the physical standard deviation per tensor axis, in
-            /// the image's spacing order (`Image::spacing()`), and `alpha` is
-            /// the cutoff distance in sigmas. Both are converted to voxels
-            /// once here, so `spacing` must be the spacing of the image passed
-            /// to `interpolate`.
-            ///
-            /// # Errors
-            ///
-            /// Returns [`InvalidGaussianInterpolation`] unless every sigma and
-            /// `alpha` is finite and `> 0` (no silent disable, #1618).
-            pub fn new(
-                sigma: [Length; D],
-                alpha: f64,
-                spacing: &Spacing<D>,
-            ) -> Result<Self, InvalidGaussianInterpolation> {
-                Ok(Self {
-                    kernel: GaussianKernel::new(sigma, alpha, spacing)?,
-                })
-            }
-        }
-    };
-}
+/// Label-image Gaussian interpolator (ITK
+/// `LabelImageGaussianInterpolateImageFunction`): returns the label with the
+/// largest Gaussian-weighted vote, so it never invents a label that is not in
+/// the window.
+pub type LabelGaussianInterpolator<const D: usize> = GaussianInterpolator<D, LabelVote>;
 
-gaussian_constructor!(GaussianInterpolator);
-gaussian_constructor!(LabelGaussianInterpolator);
-
-/// Normalised weighted mean (ITK `sum_me / sum_m`).
-#[derive(Default)]
-struct WeightedMean {
-    sum_value: f64,
-    sum_weight: f64,
-}
-
-impl GaussianReduce for WeightedMean {
-    fn reset(&mut self) {
-        *self = Self::default();
+impl<const D: usize, R: GaussianReduce> GaussianInterpolator<D, R> {
+    /// Build the interpolator for an image with the given `spacing`.
+    ///
+    /// `sigma` is the physical standard deviation per tensor axis, in the
+    /// image's spacing order (`Image::spacing()`), and `alpha` is the cutoff
+    /// distance in sigmas. Both are converted to voxels once here, so
+    /// `spacing` must be the spacing of the image passed to `interpolate`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidGaussianInterpolation`] unless every sigma and `alpha`
+    /// is finite and `> 0` (no silent disable, #1618).
+    pub fn new(
+        sigma: [Length; D],
+        alpha: f64,
+        spacing: &Spacing<D>,
+    ) -> Result<Self, InvalidGaussianInterpolation> {
+        Ok(Self {
+            kernel: GaussianKernel::new(sigma, alpha, spacing)?,
+            reduction: R::default(),
+        })
     }
 
-    fn add(&mut self, value: f32, weight: f64) {
-        self.sum_value += f64::from(value) * weight;
-        self.sum_weight += weight;
-    }
-
-    fn finish(&self) -> f32 {
-        if self.sum_weight > 0.0 {
-            (self.sum_value / self.sum_weight) as f32
-        } else {
-            0.0
-        }
-    }
-}
-
-/// Per-label weight sums with ITK's running maximum.
-#[derive(Default)]
-struct LabelVote {
-    /// `(label bits, summed weight)`; `-0.0` is stored as `0.0`.
-    sums: Vec<(u32, f64)>,
-    best_weight: f64,
-    best_label: f32,
-}
-
-impl GaussianReduce for LabelVote {
-    fn reset(&mut self) {
-        self.sums.clear();
-        self.best_weight = 0.0;
-        self.best_label = 0.0;
-    }
-
-    fn add(&mut self, value: f32, weight: f64) {
-        let label = if value == 0.0 { 0.0f32 } else { value };
-        let bits = label.to_bits();
-        let sum = match self.sums.iter_mut().find(|(key, _)| *key == bits) {
-            Some((_, sum)) => {
-                *sum += weight;
-                *sum
-            }
-            None => {
-                self.sums.push((bits, weight));
-                weight
-            }
-        };
-        if sum > self.best_weight {
-            self.best_weight = sum;
-            self.best_label = label;
-        }
-    }
-
-    fn finish(&self) -> f32 {
-        self.best_label
+    /// The reduction of the weighted window.
+    pub fn reduction(&self) -> R {
+        self.reduction
     }
 }
 
@@ -156,7 +98,7 @@ fn interpolate_with<B, R, const D: usize>(
 where
     B: Backend,
     B::DeviceBuffer<f32>: CpuAddressableStorage<f32>,
-    R: GaussianReduce,
+    R: GaussianAccumulate,
 {
     let shape: [usize; D] = data.shape().try_into().unwrap_or_else(|_| {
         panic!(
@@ -191,22 +133,12 @@ where
         .expect("interpolation output length matches point count")
 }
 
-impl<B, const D: usize> Interpolator<B> for GaussianInterpolator<D>
+impl<B, const D: usize, R: GaussianReduce> Interpolator<B> for GaussianInterpolator<D, R>
 where
     B: Backend,
     B::DeviceBuffer<f32>: CpuAddressableStorage<f32>,
 {
     fn interpolate(&self, data: &Tensor<f32, B>, indices: Tensor<f32, B>) -> Tensor<f32, B> {
-        interpolate_with(&self.kernel, data, indices, WeightedMean::default())
-    }
-}
-
-impl<B, const D: usize> Interpolator<B> for LabelGaussianInterpolator<D>
-where
-    B: Backend,
-    B::DeviceBuffer<f32>: CpuAddressableStorage<f32>,
-{
-    fn interpolate(&self, data: &Tensor<f32, B>, indices: Tensor<f32, B>) -> Tensor<f32, B> {
-        interpolate_with(&self.kernel, data, indices, LabelVote::default())
+        interpolate_with(&self.kernel, data, indices, R::Accumulator::default())
     }
 }
