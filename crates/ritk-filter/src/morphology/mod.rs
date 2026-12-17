@@ -425,3 +425,7 @@ fn window_1d(
         out[i] = line[*deque.front().expect("window non-empty: lo <= i <= hi")];
     }
 }
+
+#[cfg(test)]
+#[path = "tests_foreground.rs"]
+mod tests_foreground;

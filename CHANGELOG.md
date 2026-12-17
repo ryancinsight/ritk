@@ -44,6 +44,7 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 
 - [patch] Correct physical Euclidean distance near coincident crossings and remove the finite cap on squared distances ([#1535](https://github.com/ryancinsight/ritk/issues/1535)). Uniform masks now follow the finite ITK convention for a missing Maurer border.
 - [patch] `BinShrinkImageFilter` with every factor 1 returns the input grid, so a beam-space input keeps its coordinate map ([#1179](https://github.com/ryancinsight/ritk/issues/1179)). Binary closing with a radius above 0 is now tested to keep the map too.
+- [patch] Binary erode, dilate, open, close and fill-hole share one typed `Foreground` predicate (`Exactly` for ITK equality, `Above(t)` for `v > t` masks) and always write binary output; `BinaryFillholeFilter` fills the in-plane holes of a `z = 1` volume like SimpleITK's 2-D filter, and `ritk-segmentation` morphology delegates to the same cores ([#1471](https://github.com/ryancinsight/ritk/issues/1471)).
 
 ## ritk-annotation 0.6.1 (unreleased)
 

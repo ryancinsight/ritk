@@ -38,7 +38,7 @@
 //! - Soille, P. (2003). *Morphological Image Analysis*, 2nd ed. Springer §5.6.
 //! - ITK Software Guide, Vol 2, §6.3.4 Binary Fillhole Image Filter.
 
-use super::types::ForegroundValue;
+use super::types::{Foreground, ForegroundValue};
 use ritk_image::tensor::Backend;
 use ritk_image::Image;
 use ritk_tensor_ops::{extract_vec_infallible, rebuild};
@@ -53,21 +53,22 @@ use std::collections::VecDeque;
 /// flood fill starting from all border voxels.
 #[derive(Debug, Clone)]
 pub struct BinaryFillholeFilter {
-    /// Voxel value treated as foreground. Default: 1.0.
-    foreground_value: ForegroundValue,
+    /// Foreground predicate. Default: `Exactly(1.0)` (ITK).
+    foreground: Foreground,
 }
 
 impl BinaryFillholeFilter {
     /// Create a hole-filling filter with default `foreground_value = 1.0`.
     pub fn new() -> Self {
         Self {
-            foreground_value: ForegroundValue::ONE,
+            foreground: Foreground::Exactly(ForegroundValue::ONE),
         }
     }
 
-    /// Set the foreground value (ITK `SetForegroundValue`).
-    pub fn with_foreground(mut self, v: impl Into<ForegroundValue>) -> Self {
-        self.foreground_value = v.into();
+    /// Set the foreground predicate. An `f32` or [`ForegroundValue`] selects
+    /// ITK `SetForegroundValue` equality; [`Foreground::Above`] a threshold.
+    pub fn with_foreground(mut self, v: impl Into<Foreground>) -> Self {
+        self.foreground = v.into();
         self
     }
 
@@ -78,7 +79,7 @@ impl BinaryFillholeFilter {
     pub fn apply<B: Backend>(&self, image: &Image<f32, B, 3>) -> anyhow::Result<Image<f32, B, 3>> {
         let (vals, dims) = extract_vec_infallible(image);
 
-        let result = fill_holes_3d(&vals, dims, self.foreground_value);
+        let result = fill_holes_3d(&vals, dims, self.foreground);
 
         Ok(rebuild(result, dims, image))
     }
@@ -102,7 +103,7 @@ impl BinaryFillholeFilter {
         B: coeus_core::ComputeBackend,
         B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
-        let fg = self.foreground_value;
+        let fg = self.foreground;
         crate::native_support::map_flat_image(image, backend, |vals, dims| {
             fill_holes_3d(vals, dims, fg)
         })
@@ -117,11 +118,17 @@ impl Default for BinaryFillholeFilter {
 
 // ── Core algorithm ────────────────────────────────────────────────────────────
 
-/// Binary hole filling on a flat Z×Y×X volume via 6-connected BFS.
+/// Binary hole filling on a flat Z×Y×X volume via 6-connected BFS: the single
+/// hole-fill core shared by [`BinaryFillholeFilter`], the native helper and
+/// `ritk-segmentation`'s `BinaryFillHoles` (#1471).
 ///
 /// # Algorithm
 ///
-/// 1. Seed the BFS queue with every background voxel on the 6 image faces.
+/// 1. Seed the BFS queue with every background voxel on the boundary of each
+///    non-degenerate axis (extent > 1). A `z = 1` volume is a promoted 2-D
+///    image, so its in-plane holes are filled as SimpleITK's 2-D
+///    `BinaryFillhole` does, instead of the whole slice counting as a z-face.
+///    A volume with no non-degenerate axis is entirely border.
 /// 2. BFS propagates through background voxels using 6-connected adjacency.
 /// 3. Any background voxel NOT reached by BFS is a hole → set to fg.
 /// 4. All foreground voxels are preserved as fg.
@@ -129,108 +136,69 @@ impl Default for BinaryFillholeFilter {
 /// # Invariants
 ///
 /// - `output.len() == nz * ny * nx`.
-/// - `output[i] ∈ {fg, 0.0}`.
-/// - `f(i) == fg ⇒ output[i] == fg` (extensivity).
+/// - `output[i] ∈ {fg.output_value(), 0.0}` (binary even for 255-valued input
+///   under [`Foreground::Above`]).
+/// - `fg.contains(f(i)) ⇒ output[i] == fg.output_value()` (extensivity).
 /// - `i ∈ E ⇒ output[i] == 0.0` (external bg preserved).
-pub(crate) fn fill_holes_3d(data: &[f32], dims: [usize; 3], fg: ForegroundValue) -> Vec<f32> {
+///
+/// # Panics
+///
+/// Panics when `data.len()` differs from the product of `dims`.
+pub fn fill_holes_3d(data: &[f32], dims: [usize; 3], fg: impl Into<Foreground>) -> Vec<f32> {
     let [nz, ny, nx] = dims;
     let n = nz * ny * nx;
-    let fg: f32 = fg.into();
+    assert_eq!(
+        data.len(),
+        n,
+        "binary fill-hole: data length must match dims"
+    );
+    let fg: Foreground = fg.into();
+    let mask = fg.classify(data);
+    let out = fg.output_value();
 
     // `reached[i]` = true if voxel i is external background (BFS-reachable from border).
     let mut reached = vec![false; n];
     let mut queue: VecDeque<usize> = VecDeque::new();
 
-    // ── Seed: all border background voxels ─────────────────────────────────
-    let seed = |iz: usize,
-                iy: usize,
-                ix: usize,
-                data: &[f32],
-                reached: &mut Vec<bool>,
-                queue: &mut VecDeque<usize>| {
-        let idx = iz * ny * nx + iy * nx + ix;
-        if data[idx] != fg && !reached[idx] {
+    // ── Seed: background voxels on a non-degenerate axis boundary ──────────
+    let on_edge = |i: usize, len: usize| len > 1 && (i == 0 || i == len - 1);
+    let all_degenerate = nz <= 1 && ny <= 1 && nx <= 1;
+    for idx in 0..n {
+        let (iz, iy, ix) = (idx / (ny * nx), (idx / nx) % ny, idx % nx);
+        let border = all_degenerate || on_edge(iz, nz) || on_edge(iy, ny) || on_edge(ix, nx);
+        if border && !mask[idx] {
             reached[idx] = true;
             queue.push_back(idx);
-        }
-    };
-
-    // Z faces
-    for iy in 0..ny {
-        for ix in 0..nx {
-            seed(0, iy, ix, data, &mut reached, &mut queue);
-            if nz > 1 {
-                seed(nz - 1, iy, ix, data, &mut reached, &mut queue);
-            }
-        }
-    }
-    // Y faces
-    for iz in 0..nz {
-        for ix in 0..nx {
-            seed(iz, 0, ix, data, &mut reached, &mut queue);
-            if ny > 1 {
-                seed(iz, ny - 1, ix, data, &mut reached, &mut queue);
-            }
-        }
-    }
-    // X faces
-    for iz in 0..nz {
-        for iy in 0..ny {
-            seed(iz, iy, 0, data, &mut reached, &mut queue);
-            if nx > 1 {
-                seed(iz, iy, nx - 1, data, &mut reached, &mut queue);
-            }
         }
     }
 
     // ── BFS through background using 6-connectivity ────────────────────────
     while let Some(idx) = queue.pop_front() {
         let iz = idx / (ny * nx);
-        let rem = idx % (ny * nx);
-        let iy = rem / nx;
-        let ix = rem % nx;
-
-        macro_rules! try_neighbor {
-            ($nz:expr_2021, $ny_:expr_2021, $nx_:expr_2021) => {
-                let nidx = $nz * ny * nx + $ny_ * nx + $nx_;
-                if data[nidx] != fg && !reached[nidx] {
-                    reached[nidx] = true;
-                    queue.push_back(nidx);
-                }
-            };
-        }
-
-        if iz > 0 {
-            try_neighbor!(iz - 1, iy, ix);
-        }
-        if iz + 1 < nz {
-            try_neighbor!(iz + 1, iy, ix);
-        }
-        if iy > 0 {
-            try_neighbor!(iz, iy - 1, ix);
-        }
-        if iy + 1 < ny {
-            try_neighbor!(iz, iy + 1, ix);
-        }
-        if ix > 0 {
-            try_neighbor!(iz, iy, ix - 1);
-        }
-        if ix + 1 < nx {
-            try_neighbor!(iz, iy, ix + 1);
+        let iy = (idx / nx) % ny;
+        let ix = idx % nx;
+        let plane = ny * nx;
+        let neighbours = [
+            (iz > 0).then(|| idx - plane),
+            (iz + 1 < nz).then(|| idx + plane),
+            (iy > 0).then(|| idx - nx),
+            (iy + 1 < ny).then(|| idx + nx),
+            (ix > 0).then(|| idx - 1),
+            (ix + 1 < nx).then(|| idx + 1),
+        ];
+        for nidx in neighbours.into_iter().flatten() {
+            if !mask[nidx] && !reached[nidx] {
+                reached[nidx] = true;
+                queue.push_back(nidx);
+            }
         }
     }
 
     // ── Build output ───────────────────────────────────────────────────────
-    // output[i] = fg if original fg OR unreached background (hole).
-    // output[i] = 0.0 if external background (reached).
-    (0..n)
-        .map(|i| {
-            if data[i] == fg || !reached[i] {
-                fg
-            } else {
-                0.0
-            }
-        })
+    // Foreground and unreached background (holes) → fg; external bg → 0.
+    reached
+        .into_iter()
+        .map(|external| if external { 0.0 } else { out })
         .collect()
 }
 
