@@ -135,60 +135,6 @@ impl TableRow {
     }
 }
 
-/// One Table E.1-1 row whose tag has `x` wildcards.
-#[derive(Debug, Clone, Copy)]
-struct PatternRow {
-    /// Fixed group bits.
-    group: u16,
-    /// Mask of the group bits the row fixes.
-    group_mask: u16,
-    /// Fixed element bits.
-    element: u16,
-    /// Mask of the element bits the row fixes.
-    element_mask: u16,
-    /// The Basic Profile action code.
-    code: BasicCode,
-}
-
-impl PatternRow {
-    const fn matches(&self, tag: DicomTag) -> bool {
-        tag.group & self.group_mask == self.group && tag.element & self.element_mask == self.element
-    }
-}
-
-/// The wildcard rows: Curve Data (50xx,xxxx), Overlay Data (60xx,3000) and
-/// Overlay Comments (60xx,4000), all X.
-const PATTERN_ROWS: [PatternRow; 3] = [
-    PatternRow {
-        group: 0x5000,
-        group_mask: 0xFF00,
-        element: 0x0000,
-        element_mask: 0x0000,
-        code: BasicCode::X,
-    },
-    PatternRow {
-        group: 0x6000,
-        group_mask: 0xFF00,
-        element: 0x3000,
-        element_mask: 0xFFFF,
-        code: BasicCode::X,
-    },
-    PatternRow {
-        group: 0x6000,
-        group_mask: 0xFF00,
-        element: 0x4000,
-        element_mask: 0xFFFF,
-        code: BasicCode::X,
-    },
-];
-
-/// Whether a wildcard row removes `tag` in every profile.
-pub(in crate::format::dicom::anonymize) fn pattern_removes(tag: DicomTag) -> bool {
-    PATTERN_ROWS
-        .iter()
-        .any(|row| row.matches(tag) && matches!(row.code.action(true), TagAction::Remove))
-}
-
 /// Build `&[TableRow]` from `(group, element, code, VR, name)` tuples, each
 /// ending in `, K` where the Retain Longitudinal Temporal Information with
 /// Full Dates Option keeps the attribute.

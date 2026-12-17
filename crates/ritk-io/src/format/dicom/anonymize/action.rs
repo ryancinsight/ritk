@@ -6,10 +6,9 @@ use ritk_dicom::dataset::{
     smallvec, DataElement, Dataset, DicomTag, Length, PrimitiveValue, Sequence, SmallVec, Value, VR,
 };
 
-use super::profile::table;
 use super::uid::generate_uid_from_hash;
 use super::{AnonymizeOptions, AnonymizeResult, TagAction};
-use crate::format::overlay::is_overlay_group;
+use crate::format::overlay::{is_curve_group, is_overlay_group};
 
 /// Text of every D-coded string attribute without a configured replacement.
 const DUMMY_TEXT: &str = "ANONYMIZED";
@@ -152,7 +151,7 @@ fn dummy_value(vr: VR) -> PrimitiveValue {
 }
 
 /// Remove every element of the Overlay Plane Module's repeating groups and
-/// every element a wildcard row of Table E.1-1 removes.
+/// of the retired Curve Module's.
 ///
 /// PS3.15 Annex E Table E.1-1 gives Overlay Data (60xx,3000) and Overlay
 /// Comments (60xx,4000) action X. Removing only those would leave the rest of
@@ -160,13 +159,13 @@ fn dummy_value(vr: VR) -> PrimitiveValue {
 /// Position and Data are Type 1 (PS3.3 C.9.2): the output would declare a
 /// plane without data, and descriptions, labels and ROI statistics can hold
 /// free text. So the whole of each even group 6000–601E goes, as a group
-/// wildcard like the private-group rule. The wildcard rows add the retired
-/// Curve groups (50xx,xxxx).
+/// wildcard like the private-group rule. The table's row (50xx,xxxx), also X,
+/// removes each even curve group 5000–501E whole.
 pub(super) fn remove_repeating_groups(dataset: &mut Dataset, result: &mut AnonymizeResult) {
     let repeating_tags: Vec<DicomTag> = dataset
         .iter()
         .map(|element| element.tag())
-        .filter(|tag| is_overlay_group(tag.group) || table::pattern_removes(*tag))
+        .filter(|tag| is_overlay_group(tag.group) || is_curve_group(tag.group))
         .collect();
     for tag in repeating_tags {
         if dataset.remove_element(tag).is_some() {

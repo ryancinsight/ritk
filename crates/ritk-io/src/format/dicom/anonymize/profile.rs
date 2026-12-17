@@ -72,9 +72,10 @@ impl AnonymizationProfile {
     /// Tags not present in the list are left unchanged. Every exact-tag row
     /// of the Table E.1-1 table (`profile::table`) contributes the action its
     /// Basic Profile code, or the K of an option the profile applies,
-    /// resolves to, and the hand-maintained lists follow in profile order. Later entries for the same tag supersede earlier
-    /// ones (last entry wins), so each tag is emitted once with its
-    /// effective action.
+    /// resolves to, and the hand-maintained lists follow in profile order,
+    /// then the removal of inherited de-identification assertions. Later
+    /// entries for the same tag supersede earlier ones (last entry wins), so
+    /// each tag is emitted once with its effective action.
     pub fn tag_actions(&self) -> Vec<(DicomTag, TagAction)> {
         let options = self.row_options();
         let mut actions: Vec<(DicomTag, TagAction)> = table::rows()
@@ -96,6 +97,8 @@ impl AnonymizationProfile {
                 actions.extend(enhanced_actions());
             }
         }
+        // Last, so no profile list can keep them.
+        actions.extend(REMOVE_DEIDENTIFICATION_ASSERTIONS);
         collapse(actions)
     }
 
@@ -132,12 +135,24 @@ impl AnonymizationProfile {
     }
 }
 
+/// Patient Identity Removed (0012,0062), De-identification Method
+/// (0012,0063) and its Code Sequence (0012,0064), removed by every profile.
+///
+/// A scoped export cannot carry forward someone else's assertions. Do not
+/// generate method prose that can also match input identifiers in
+/// verification.
+const REMOVE_DEIDENTIFICATION_ASSERTIONS: [(DicomTag, TagAction); 3] = [
+    (DicomTag::new(0x0012, 0x0062), TagAction::Remove),
+    (DicomTag::new(0x0012, 0x0063), TagAction::Remove),
+    (DicomTag::new(0x0012, 0x0064), TagAction::Remove),
+];
+
 /// Collapse `actions` to one entry per tag, the last entry for a tag
 /// winning, in ascending tag order.
 ///
 /// The walk looks each element of a data set up in the result by binary
 /// search, so the order is part of the contract.
-pub(super) fn collapse(
+fn collapse(
     actions: impl IntoIterator<Item = (DicomTag, TagAction)>,
 ) -> Vec<(DicomTag, TagAction)> {
     let effective: BTreeMap<DicomTag, TagAction> = actions.into_iter().collect();

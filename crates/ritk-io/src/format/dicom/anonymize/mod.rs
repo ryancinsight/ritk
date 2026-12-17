@@ -202,14 +202,6 @@ pub enum AnonymizeError {
     },
 }
 
-// A scoped export cannot carry forward someone else's assertions. Do not
-// generate method prose that can also match input identifiers in verification.
-const REMOVE_DEIDENTIFICATION_ASSERTIONS: [(DicomTag, TagAction); 3] = [
-    (DicomTag::new(0x0012, 0x0062), TagAction::Remove),
-    (DicomTag::new(0x0012, 0x0063), TagAction::Remove),
-    (DicomTag::new(0x0012, 0x0064), TagAction::Remove),
-];
-
 /// Maximum sequence nesting depth traversed by [`anonymize_dataset`].
 ///
 /// A DICOM data set is a tree, so traversal terminates without a depth limit;
@@ -238,7 +230,8 @@ const MAX_SEQUENCE_DEPTH: u32 = 64;
 /// # Invariants
 ///
 /// - `tag_actions` holds one entry per tag in ascending tag order
-///   (`profile::collapse`); each element is looked up by binary search.
+///   ([`AnonymizationProfile::tag_actions`]); each element is looked up by
+///   binary search.
 /// - The same `uid_map` is threaded through every level, so one source UID maps
 ///   to one replacement UID across the whole object regardless of the depth at
 ///   which it appears.
@@ -383,13 +376,7 @@ pub fn anonymize_object(
     options: &AnonymizeOptions,
 ) -> Result<(DicomFile, AnonymizeResult)> {
     let mut result = AnonymizeResult::default();
-    let tag_actions = profile::collapse(
-        options
-            .profile
-            .tag_actions()
-            .into_iter()
-            .chain(REMOVE_DEIDENTIFICATION_ASSERTIONS),
-    );
+    let tag_actions = options.profile.tag_actions();
     let mut uid_map: HashMap<String, String> = HashMap::with_capacity(tag_actions.len());
 
     // Before the walk removes the overlay groups that say where embedded

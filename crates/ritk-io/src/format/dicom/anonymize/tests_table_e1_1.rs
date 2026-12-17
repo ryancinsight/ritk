@@ -12,6 +12,7 @@ use super::profile::table::{self, BasicCode, RowOptions, TableRow};
 use super::tests_verify::build_object;
 use super::verify::{verify_dicom_file, VerifyOptions};
 use super::{anonymize_object, AnonymizationProfile, AnonymizeOptions, TagAction};
+use crate::format::overlay::{is_curve_group, is_overlay_group};
 use ritk_dicom::dataset::{
     DataElement, Dataset, DicomFile, DicomTag, PrimitiveValue, Sequence, Value, VR,
 };
@@ -111,27 +112,30 @@ fn image_comments_and_image_presentation_comments_are_both_removed() {
     }
 }
 
+/// The wildcard rows (50xx,xxxx), (60xx,3000) and (60xx,4000), all X, act
+/// through the whole-group removal of the even curve and overlay groups.
 #[test]
 fn wildcard_rows_remove_curve_groups_and_overlay_data_and_comments() {
-    for (group, element) in [
-        (0x5000, 0x3000),
-        (0x501E, 0x0010),
-        (0x6000, 0x3000),
-        (0x6002, 0x4000),
-    ] {
-        assert!(table::pattern_removes(DicomTag::new(group, element)));
+    for group in [0x5000, 0x501E, 0x6000, 0x6002] {
+        assert!(
+            is_curve_group(group) || is_overlay_group(group),
+            "{group:04X}"
+        );
     }
-    for (group, element) in [(0x6000, 0x0010), (0x0008, 0x0020), (0x4000, 0x0010)] {
-        assert!(!table::pattern_removes(DicomTag::new(group, element)));
+    // Odd groups are private, and 5020 lies past the sixteen curve groups.
+    for group in [0x5001, 0x5020, 0x50FE, 0x4000, 0x0008] {
+        assert!(!is_curve_group(group), "{group:04X}");
     }
     let mut object = build_object("2.25.50", "2.25.51", "2.25.52");
     object.put_value(DicomTag::new(0x5000, 0x0005), VR::US, 1_u16); // Curve Dimensions
     object.put_value(DicomTag::new(0x5002, 0x2500), VR::LO, "curve by Doe"); // Curve Label
+    object.put_value(DicomTag::new(0x6000, 0x4000), VR::LT, "overlay by Doe"); // Overlay Comments
     let (output, _) =
         anonymize_object(object, &AnonymizeOptions::default()).expect("anonymization succeeds");
-    assert!(output
-        .iter()
-        .all(|element| element.tag().group & 0xFF00 != 0x5000));
+    assert!(output.iter().all(|element| {
+        let group = element.tag().group;
+        !is_curve_group(group) && !is_overlay_group(group)
+    }));
 }
 
 /// A source value of `vr` that is unique to `tag`, and the text the leak

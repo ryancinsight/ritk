@@ -27,7 +27,25 @@ pub fn overlay_groups() -> impl Iterator<Item = u16> {
 /// Whether `group` is one of the sixteen even overlay groups.
 #[must_use]
 pub fn is_overlay_group(group: u16) -> bool {
-    OVERLAY_GROUPS.contains(&group) && group.is_multiple_of(2)
+    is_repeating_group(&OVERLAY_GROUPS, group)
+}
+
+/// Group numbers of the retired Curve Module's repeating groups.
+///
+/// PS3.5 7.6: curves repeated in the sixteen even groups 5000 through 501E,
+/// and PS3.15 Table E.1-1 still removes them (row (50xx,xxxx), action X). Use
+/// [`is_curve_group`]; the odd numbers inside this range are private groups.
+pub const CURVE_GROUPS: RangeInclusive<u16> = 0x5000..=0x501E;
+
+/// Whether `group` is one of the sixteen even curve groups.
+#[must_use]
+pub fn is_curve_group(group: u16) -> bool {
+    is_repeating_group(&CURVE_GROUPS, group)
+}
+
+/// Whether `group` is an even group of the repeating range `groups`.
+fn is_repeating_group(groups: &RangeInclusive<u16>, group: u16) -> bool {
+    groups.contains(&group) && group.is_multiple_of(2)
 }
 
 /// An overlay group that does not describe a separate 1-bit Overlay Data plane.
