@@ -115,6 +115,8 @@ impl NativeViewerSession {
                 Ok(true)
             }
             #[cfg(not(target_arch = "wasm32"))]
+            WindowAction::ExportCorrected => Ok(self.export_corrected_from_dialog()),
+            #[cfg(not(target_arch = "wasm32"))]
             WindowAction::RepairStudy => match self.repair_study_from_dialog() {
                 Ok(changed) => Ok(changed),
                 Err(error) => {

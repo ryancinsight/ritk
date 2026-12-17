@@ -56,6 +56,15 @@ impl Overlays {
             _ => None,
         }
     }
+    pub(crate) fn export_pet(&self, parent: &Path) -> Result<String> {
+        let pet = self.pet.as_ref().context("Load a PET overlay first")?;
+        let path = pet.volume.export_corrected_series(parent)?;
+        Ok(format!(
+            "Derived PET saved in {}. Patient identifiers retained.",
+            path.display()
+        ))
+    }
+
     pub(crate) fn cycle_alpha(&mut self) -> Result<String> {
         let pet = self.pet.as_mut().context("Load a PET overlay first")?;
         pet.alpha = if pet.alpha >= 0.75 {

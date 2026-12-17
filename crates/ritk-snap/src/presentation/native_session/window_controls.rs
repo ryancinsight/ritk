@@ -50,6 +50,8 @@ pub(super) enum WindowAction {
     #[cfg(not(target_arch = "wasm32"))]
     RepairStudy,
     #[cfg(not(target_arch = "wasm32"))]
+    ExportCorrected,
+    #[cfg(not(target_arch = "wasm32"))]
     RigidRegistration,
     OpenSeriesPicker,
     LoadSelectedSeries,

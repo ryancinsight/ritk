@@ -80,6 +80,13 @@ const LABEL_ITEMS: &[(&str, WindowAction)] = &[
     ("Cycle PET opacity", WindowAction::Overlay(Action::Opacity)),
     #[cfg(not(target_arch = "wasm32"))]
     ("Clear PET and tracts", WindowAction::Overlay(Action::Clear)),
+    #[cfg(not(target_arch = "wasm32"))]
+    ("Export Corrected Series...", WindowAction::ExportCorrected),
+    #[cfg(not(target_arch = "wasm32"))]
+    (
+        "Export Corrected PET...",
+        WindowAction::Overlay(Action::ExportPet),
+    ),
 ];
 
 const IMAGE_SORTS: &[(&str, ImageSortMode)] = &[

@@ -150,8 +150,17 @@ pub(super) fn declared_rescale_unit(obj: &Dataset) -> Option<DicomValueUnit> {
 /// An explicit modality transform unit takes precedence over default CT HU.
 pub(super) fn resolve_value_unit(obj: &Dataset, class: Option<&str>) -> DicomValueUnit {
     let kind = class.map(classify_sop_class);
-    if kind == Some(SopClassKind::PetImageStorage)
-        && let Some(units) = read_text(obj, 0x0054, 0x1001)
+    // Derived scalar secondary captures can preserve PET modality samples.
+    // Require an explicit, matching transform unit. A PT label alone cannot
+    // admit a screenshot or trigger radiopharmaceutical calibration.
+    let derived_pet = kind == Some(SopClassKind::SecondaryCaptureImageStorage)
+        && read_text(obj, 8, 0x60).is_some_and(|s| s.trim() == "PT")
+        && read_text(obj, 8, 8).is_some_and(|s| s.trim() == "DERIVED\\SECONDARY");
+    if let Some(units) = read_text(obj, 0x0054, 0x1001)
+        && (kind == Some(SopClassKind::PetImageStorage)
+            || (derived_pet
+                && matches!(units.trim(), "GML" | "BQML")
+                && read_text(obj, 0x28, 0x1054).is_some_and(|s| s.trim() == units.trim())))
     {
         return match units.trim() {
             "BQML" => DicomValueUnit::ActivityConcentration,

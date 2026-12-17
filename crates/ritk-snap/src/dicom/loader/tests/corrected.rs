@@ -1,0 +1,194 @@
+//! Export goes through both the DICOM serializer and the normal viewer loader.
+use super::fixtures;
+use crate::dicom::loader::load_volume_from_path;
+use anyhow::Result;
+
+#[test]
+fn corrected_export_preserves_grid_padding_and_identity_without_replacing_source() -> Result<()> {
+    let src = tempfile::tempdir()?;
+    let dest = tempfile::tempdir()?;
+    let original = fixtures::write_positioned_study(
+        src.path(),
+        "CT",
+        fixtures::SERIES_UID,
+        &fixtures::SAMPLES,
+        (Some([1.5, 0.5]), true),
+        [10, 12, 14],
+        Some("2.25.918"),
+    )?;
+    let mut v = load_volume_from_path(src.path())?;
+    v.padding.try_mark(1)?;
+    let out = v.export_corrected_series(dest.path())?;
+    let a = load_volume_from_path(&out)?;
+    assert_eq!(a.shape, v.shape);
+    assert_eq!(a.spacing, v.spacing);
+    assert_eq!(a.direction, v.direction);
+    assert_eq!(a.origin, v.origin);
+    assert_eq!(a.padding, v.padding);
+    for (i, (x, y)) in v.data.iter().zip(a.data.iter()).enumerate() {
+        if i != 1 {
+            assert_eq!(x, y);
+        }
+    }
+    let m = a.metadata.as_deref().expect("derived");
+    assert_eq!(
+        m.common_spatial_reference(),
+        Some(("2.25.20260905", "2.25.918"))
+    );
+    assert_ne!(m.series_instance_uid.as_deref(), Some(fixtures::SERIES_UID));
+    assert!(m.slice_sources.is_none());
+    assert!(m
+        .slices
+        .iter()
+        .all(|s| s.gantry_tilt.is_none() && s.image_position_patient.is_some()));
+    assert_ne!(out, v.export_corrected_series(dest.path())?);
+    for (name, data) in original {
+        assert_eq!(std::fs::read(src.path().join(name))?, data);
+    }
+    Ok(())
+}
+
+#[test]
+fn corrected_export_rejects_unplaced_mr_and_removes_partial_output() -> Result<()> {
+    let src = tempfile::tempdir()?;
+    let dest = tempfile::tempdir()?;
+    fixtures::write_positioned_study(
+        src.path(),
+        "MR",
+        fixtures::SERIES_UID,
+        &fixtures::SAMPLES,
+        (Some([1.5, 0.5]), true),
+        [10, 12, 14],
+        Some("2.25.918"),
+    )?;
+    let mut v = load_volume_from_path(src.path())?;
+    v.acquired_planes = crate::AcquiredPlanes::Unqualified;
+    assert!(v.export_corrected_series(dest.path()).is_err());
+    v.acquired_planes = crate::AcquiredPlanes::SourceInstances;
+    let samples = std::sync::Arc::make_mut(&mut v.data);
+    *samples.last_mut().expect("last frame") = f32::NAN;
+    assert!(v.export_corrected_series(dest.path()).is_err());
+    assert_eq!(dest.path().read_dir()?.count(), 0);
+    let mut v = load_volume_from_path(src.path())?;
+    for s in &mut v.metadata.as_mut().expect("metadata").slices {
+        s.image_position_patient = None;
+    }
+    assert!(v.export_corrected_series(dest.path()).is_err());
+    assert_eq!(dest.path().read_dir()?.count(), 0);
+    Ok(())
+}
+
+#[test]
+fn corrected_pet_keeps_modality_units_and_shared_reference() -> Result<()> {
+    use ritk_io::format::dicom::{DicomValueUnit, SuvNormalization};
+    let src = tempfile::tempdir()?;
+    let dest = tempfile::tempdir()?;
+    fixtures::write_positioned_study(
+        src.path(),
+        "PT",
+        fixtures::SERIES_UID,
+        &fixtures::SAMPLES,
+        (Some([1.5, 0.5]), true),
+        [10, 12, 14],
+        Some("2.25.918"),
+    )?;
+    let mut v = load_volume_from_path(src.path())?;
+    for unit in [
+        DicomValueUnit::ActivityConcentration,
+        DicomValueUnit::StandardizedUptake(SuvNormalization::BodyWeight),
+    ] {
+        let m = v.metadata.as_mut().expect("metadata");
+        m.pet_pixels_in_bq_per_ml = unit == DicomValueUnit::ActivityConcentration;
+        for s in &mut m.slices {
+            s.value_unit = unit.clone();
+        }
+        let a = load_volume_from_path(v.export_corrected_series(dest.path())?)?;
+        assert_eq!(a.data, v.data);
+        let meta = a.metadata.as_ref().expect("derived");
+        assert!(meta.slices.iter().all(|s| s.value_unit == unit));
+        assert_eq!(
+            meta.common_spatial_reference(),
+            Some(("2.25.20260905", "2.25.918"))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn missing_mr_position_is_corrected_only_in_the_derived_copy() -> Result<()> {
+    use ritk_dicom::{dataset::DicomFile, DicomTag};
+    let src = tempfile::tempdir()?;
+    let dest = tempfile::tempdir()?;
+    let files = fixtures::write_positioned_study(
+        src.path(),
+        "MR",
+        fixtures::SERIES_UID,
+        &fixtures::SAMPLES,
+        (Some([1.5, 0.5]), true),
+        [10, 12, 14],
+        Some("2.25.918"),
+    )?;
+    let middle = src.path().join(&files[1].0);
+    let mut obj = DicomFile::open(&middle)?;
+    obj.remove_element(DicomTag::new(0x20, 0x32));
+    obj.write_to_file(&middle)?;
+    let v = load_volume_from_path(src.path())?;
+    let out = v.export_corrected_series(dest.path())?;
+    let a = load_volume_from_path(&out)?;
+    assert_eq!(a.data, v.data);
+    assert_eq!(
+        a.metadata.as_ref().expect("copy").slices[1].image_position_mm(),
+        Some([12., 20., 30.])
+    );
+    assert!(v.metadata.as_ref().expect("source").slices[1]
+        .image_position_mm()
+        .is_none());
+    let derived = DicomFile::open(out.join("slice_00001.dcm"))?;
+    assert!(derived
+        .element(DicomTag::new(8, 0x2111))?
+        .to_str()?
+        .contains("inferred"));
+    assert!(derived.element(DicomTag::new(8, 0x2112)).is_ok());
+    assert!(DicomFile::open(middle)?
+        .element(DicomTag::new(0x20, 0x32))
+        .is_err());
+    Ok(())
+}
+
+#[test]
+fn corrected_ct_preserves_concentration_and_rejects_mixed_units() -> Result<()> {
+    use ritk_io::format::dicom::DicomValueUnit;
+    let src = tempfile::tempdir()?;
+    let dest = tempfile::tempdir()?;
+    fixtures::write_positioned_study(
+        src.path(),
+        "CT",
+        fixtures::SERIES_UID,
+        &fixtures::SAMPLES,
+        (Some([1.5, 0.5]), true),
+        [10, 12, 14],
+        Some("2.25.918"),
+    )?;
+    let mut v = load_volume_from_path(src.path())?;
+    for unit in [
+        DicomValueUnit::MassConcentration,
+        DicomValueUnit::Declared("EDW".into()),
+    ] {
+        for s in &mut v.metadata.as_mut().expect("metadata").slices {
+            s.value_unit = unit.clone();
+        }
+        let a = load_volume_from_path(v.export_corrected_series(dest.path())?)?;
+        assert_eq!(a.data, v.data);
+        assert!(a
+            .metadata
+            .as_ref()
+            .expect("copy")
+            .slices
+            .iter()
+            .all(|s| s.value_unit == unit));
+    }
+    v.metadata.as_mut().expect("metadata").slices[1].value_unit = DicomValueUnit::Hounsfield;
+    assert!(v.export_corrected_series(dest.path()).is_err());
+    assert_eq!(dest.path().read_dir()?.count(), 2);
+    Ok(())
+}

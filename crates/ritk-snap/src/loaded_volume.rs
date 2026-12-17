@@ -1,6 +1,8 @@
 use aequitas::systems::si::{quantities::Length, units::Millimeter};
 use arrayvec::ArrayString;
 
+#[cfg(not(target_arch = "wasm32"))]
+mod corrected;
 mod measurement;
 
 pub(crate) const READER_ORIENTATION_DIRECTION_TOLERANCE: f64 = 1e-3;
