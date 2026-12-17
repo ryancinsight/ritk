@@ -34,6 +34,13 @@ Add a macOS Métis surface, local study plans and reproducible review. Render st
 
 Remove Scheduled Procedure Step ID and verify its original value across files and buffers. Enhanced selection exports count and skip known protocol images, secondary captures and documents. They reject positive or unreadable burned-in flags. All 754 I/O library tests pass.
 
+### Fixed
+
+- [patch] `ritk-io`: every profile now acts on the 141 patient, study, visit, request, interpretation and clinical-trial rows of PS3.15 Table E.1-1 it left in exported copies ([#1362](https://github.com/ryancinsight/ritk/issues/1362)).
+- [patch] `ritk-io`: every profile now acts on the 265 equipment, acquisition, procedure-step, content, hanging-protocol, photographic and curve rows of Table E.1-1 it left in exported copies ([#1363](https://github.com/ryancinsight/ritk/issues/1363)).
+- [patch] `ritk-io`: every profile now acts on the 109 radiotherapy rows of Table E.1-1 it left in exported copies ([#1364](https://github.com/ryancinsight/ritk/issues/1364)).
+- [patch] `ritk-io`: those rows come from one static, tag-sorted Table E.1-1 table with a per-row conformance test, combined codes resolve to the strictest action, D gives a dummy of the attribute's own VR, and the walk looks each element up by binary search ([#1365](https://github.com/ryancinsight/ritk/issues/1365), in part).
+
 ## ritk-nifti 0.7.0 (unreleased; was 0.6.1 before the Coeus 0.15 cohort)
 
 Decode unsigned 16-bit intensities with calibration and labels without scaling (#1536).

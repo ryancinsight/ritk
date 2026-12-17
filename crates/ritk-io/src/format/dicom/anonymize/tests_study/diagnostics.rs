@@ -4,8 +4,8 @@ use super::super::{
     anonymize_dicom_directory_with_source_paths, verify::VerifyOptions,
 };
 use super::{
-    instance, listing, options, text, truncated_instance, write, TestResult, CONTRAST_AGENT,
-    CT_IMAGE_STORAGE, VR,
+    instance, listing, options, text, truncated_instance, write, TestResult, CT_IMAGE_STORAGE,
+    UNLISTED_TEXT, VR,
 };
 
 #[test]
@@ -78,17 +78,17 @@ fn verified_directory_reports_output_ordinal_and_leaking_tag() -> TestResult {
         &source.path().join("a.dcm"),
     )?;
     let mut leaking = instance("1.2.3.10", "1.2.3.10.2", CT_IMAGE_STORAGE)?;
-    leaking.put(text(CONTRAST_AGENT, VR::LO, "given to MRN12345"));
+    leaking.put(text(UNLISTED_TEXT, VR::LO, "given to MRN12345"));
     write(&leaking, &source.path().join("z_Smith_John_MRN12345.dcm"))?;
     let verify = VerifyOptions {
         prohibited_values: vec!["MRN12345".to_owned()],
         ..VerifyOptions::default()
     };
     let error = anonymize_dicom_directory_verified(source.path(), &output, &options(), &verify)
-        .expect_err("a prohibited value survived in ContrastBolusAgent");
+        .expect_err("a prohibited value survived in Manufacturer's Model Name");
     assert_eq!(
         format!("{error:#}"),
-        "directory export verification failed for output file 2: PatientLeak at (0018,0010)"
+        "directory export verification failed for output file 2: PatientLeak at (0008,1090)"
     );
     assert!(listing(&output)?.is_empty());
     Ok(())

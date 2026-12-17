@@ -233,6 +233,8 @@ const MAX_SEQUENCE_DEPTH: u32 = 64;
 ///
 /// # Invariants
 ///
+/// - `tag_actions` holds one entry per tag in ascending tag order
+///   (`profile::collapse`); each element is looked up by binary search.
 /// - The same `uid_map` is threaded through every level, so one source UID maps
 ///   to one replacement UID across the whole object regardless of the depth at
 ///   which it appears.
@@ -255,10 +257,22 @@ fn anonymize_dataset(
     uid_map: &mut HashMap<String, String>,
     depth: u32,
 ) -> Result<(), AnonymizeError> {
-    for (tag, action) in tag_actions {
-        apply_action(dataset, *tag, *action, options, result, uid_map);
+    // `tag_actions` holds one entry per tag in ascending order, so each
+    // element present is looked up once instead of probing the data set for
+    // every listed tag.
+    let acted: Vec<(DicomTag, TagAction)> = dataset
+        .iter()
+        .filter_map(|element| {
+            let index = tag_actions
+                .binary_search_by_key(&element.tag(), |(tag, _)| *tag)
+                .ok()?;
+            tag_actions.get(index).copied()
+        })
+        .collect();
+    for (tag, action) in acted {
+        apply_action(dataset, tag, action, options, result, uid_map);
     }
-    action::remove_overlay_groups(dataset, result);
+    action::remove_repeating_groups(dataset, result);
     file_meta::remove_misplaced(dataset);
 
     // Remove private tags at this level before descending, mirroring the
@@ -365,8 +379,13 @@ pub fn anonymize_object(
     options: &AnonymizeOptions,
 ) -> Result<(DicomFile, AnonymizeResult)> {
     let mut result = AnonymizeResult::default();
-    let mut tag_actions = options.profile.tag_actions();
-    tag_actions.extend(REMOVE_DEIDENTIFICATION_ASSERTIONS);
+    let tag_actions = profile::collapse(
+        options
+            .profile
+            .tag_actions()
+            .into_iter()
+            .chain(REMOVE_DEIDENTIFICATION_ASSERTIONS),
+    );
     let mut uid_map: HashMap<String, String> = HashMap::with_capacity(tag_actions.len());
 
     // Before the walk removes the overlay groups that say where embedded

@@ -34,32 +34,6 @@ fn basic_removes_annex_e_patient_history_identifiers_and_procedure_details() {
     }
 }
 
-#[test]
-fn enhanced_includes_basic_actions() {
-    // Supersession-aware: the four UID attributes Basic removes are
-    // remapped, not removed, once the UID actions join the profile.
-    const SUPERSEDED_BY_UID_REMAP: [DicomTag; 4] = [
-        DicomTag::new(0x0018, 0x1002),
-        DicomTag::new(0x0020, 0x0200),
-        DicomTag::new(0x0088, 0x0140),
-        DicomTag::new(0x0400, 0x0100),
-    ];
-    let basic = AnonymizationProfile::Basic.tag_actions();
-    let enhanced = AnonymizationProfile::Enhanced.tag_actions();
-    for (tag, expected_action) in &basic {
-        let expected = if SUPERSEDED_BY_UID_REMAP.contains(tag) {
-            TagAction::ReplaceUid
-        } else {
-            *expected_action
-        };
-        assert_eq!(
-            find_action(&enhanced, *tag),
-            Some(expected),
-            "Enhanced must contain all Basic actions; missing {tag:?}"
-        );
-    }
-}
-
 fn find_action(actions: &[(DicomTag, TagAction)], tag: DicomTag) -> Option<TagAction> {
     actions
         .iter()
