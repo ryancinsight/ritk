@@ -85,3 +85,7 @@ pub trait MorphologicalOperation<B: ritk_image::tensor::Backend, const D: usize>
 #[cfg(test)]
 #[path = "tests_native.rs"]
 mod tests_native;
+
+#[cfg(test)]
+#[path = "tests_predicate.rs"]
+mod tests_predicate;
