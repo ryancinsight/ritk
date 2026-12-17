@@ -249,6 +249,10 @@ references where available, and a derivation description. CT and PET keep
 separate grids. Export each and reopen the CT with the exported PET overlay.
 The original study and frame identifiers must be valid and consistent.
 
+Export normalizes small direction-cosine rounding errors. Mixed value units,
+unverified plane mappings and genuine shear are rejected. The derivation
+description identifies interpolated and copied planes on mapped grids.
+
 The writer preserves integer samples that fit in 16 bits and quantizes fractional
 values using a per-plane rescale. Padding has a separate stored code. This is a
 derived copy for viewing, not an archive of scanner acquisition metadata.

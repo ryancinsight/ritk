@@ -18,6 +18,7 @@ use aequitas::systems::si::{quantities::Length, units::Millimeter};
 use anyhow::{ensure, Context, Result};
 use ritk_dicom::dataset::{Dataset, DicomTag as Tag, FileMetaBuilder, VR};
 use std::path::{Path, PathBuf};
+mod axes;
 mod provenance;
 mod samples;
 
@@ -54,7 +55,7 @@ impl CorrectedSeries<'_> {
         let geometry = SeriesGeometry::new(
             self.origin.map(Length::from_unit::<Millimeter>),
             self.spacing.map(Length::from_unit::<Millimeter>),
-            std::array::from_fn(|i| std::array::from_fn(|j| self.direction[3 * j + i])),
+            axes::columns(self.direction)?,
         );
         geometry.validate(dims.depth)?;
         let m = self.source;
@@ -95,19 +96,32 @@ impl CorrectedSeries<'_> {
             self.derivation.len() <= 1024 && self.derivation.is_ascii(),
             "Invalid derivation description"
         );
-        let units = match modality {
-            "PT" if m.pixels_are_body_weight_suv() => "GML",
-            "PT" if m.pet_pixels_in_bq_per_ml => "BQML",
-            "PT" => anyhow::bail!("Cannot establish a common PET unit"),
-            "CT" if !m.slices.is_empty()
-                && m.slices
-                    .iter()
-                    .all(|s| s.value_unit == DicomValueUnit::Hounsfield) =>
+        let unit = &m
+            .slices
+            .first()
+            .context("Missing source instances")?
+            .value_unit;
+        ensure!(
+            m.slices.iter().all(|s| &s.value_unit == unit),
+            "Conflicting source value units"
+        );
+        let units = match (modality, unit) {
+            ("PT", DicomValueUnit::ActivityConcentration) if m.pet_pixels_in_bq_per_ml => "BQML",
+            ("PT", _) if m.pixels_are_body_weight_suv() => "GML",
+            ("PT", _) => anyhow::bail!("Cannot establish a common PET unit"),
+            (_, DicomValueUnit::Hounsfield) => "HU",
+            (_, DicomValueUnit::MassConcentration) => "MGML",
+            (_, DicomValueUnit::Unspecified) => "US",
+            (_, DicomValueUnit::Declared(code))
+                if !code.trim().is_empty()
+                    && code.len() <= 64
+                    && code.bytes().all(|b| matches!(b, b' '..=b'~') && b != b'\\') =>
             {
-                "HU"
+                code.as_ref()
             }
-            _ => "US",
+            _ => anyhow::bail!("Unsupported source value unit"),
         };
+        provenance::validate(m, dims.depth)?;
         let series = generate_series_uid();
         let output = tempfile::Builder::new()
             .prefix("Corrected-")

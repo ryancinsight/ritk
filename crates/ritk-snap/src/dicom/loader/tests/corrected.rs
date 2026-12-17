@@ -62,6 +62,9 @@ fn corrected_export_rejects_unplaced_mr_and_removes_partial_output() -> Result<(
         Some("2.25.918"),
     )?;
     let mut v = load_volume_from_path(src.path())?;
+    v.acquired_planes = crate::AcquiredPlanes::Unqualified;
+    assert!(v.export_corrected_series(dest.path()).is_err());
+    v.acquired_planes = crate::AcquiredPlanes::SourceInstances;
     let samples = std::sync::Arc::make_mut(&mut v.data);
     *samples.last_mut().expect("last frame") = f32::NAN;
     assert!(v.export_corrected_series(dest.path()).is_err());
@@ -149,5 +152,43 @@ fn missing_mr_position_is_corrected_only_in_the_derived_copy() -> Result<()> {
     assert!(DicomFile::open(middle)?
         .element(DicomTag::new(0x20, 0x32))
         .is_err());
+    Ok(())
+}
+
+#[test]
+fn corrected_ct_preserves_concentration_and_rejects_mixed_units() -> Result<()> {
+    use ritk_io::format::dicom::DicomValueUnit;
+    let src = tempfile::tempdir()?;
+    let dest = tempfile::tempdir()?;
+    fixtures::write_positioned_study(
+        src.path(),
+        "CT",
+        fixtures::SERIES_UID,
+        &fixtures::SAMPLES,
+        (Some([1.5, 0.5]), true),
+        [10, 12, 14],
+        Some("2.25.918"),
+    )?;
+    let mut v = load_volume_from_path(src.path())?;
+    for unit in [
+        DicomValueUnit::MassConcentration,
+        DicomValueUnit::Declared("EDW".into()),
+    ] {
+        for s in &mut v.metadata.as_mut().expect("metadata").slices {
+            s.value_unit = unit.clone();
+        }
+        let a = load_volume_from_path(v.export_corrected_series(dest.path())?)?;
+        assert_eq!(a.data, v.data);
+        assert!(a
+            .metadata
+            .as_ref()
+            .expect("copy")
+            .slices
+            .iter()
+            .all(|s| s.value_unit == unit));
+    }
+    v.metadata.as_mut().expect("metadata").slices[1].value_unit = DicomValueUnit::Hounsfield;
+    assert!(v.export_corrected_series(dest.path()).is_err());
+    assert_eq!(dest.path().read_dir()?.count(), 2);
     Ok(())
 }

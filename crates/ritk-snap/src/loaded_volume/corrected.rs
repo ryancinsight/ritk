@@ -29,6 +29,19 @@ impl LoadedVolume {
             m.enhanced_pet_selection.is_none(),
             "Enhanced PET needs frame-specific calibration"
         );
+        match self.acquired_planes {
+            AcquiredPlanes::Unqualified => ensure!(
+                m.slice_sources
+                    .as_ref()
+                    .is_some_and(|s| s.len() == self.shape[0]),
+                "No source map for the reconstructed grid"
+            ),
+            AcquiredPlanes::SourceInstances => ensure!(
+                m.slices.len() == self.shape[0],
+                "Source count does not match the export depth"
+            ),
+            _ => {}
+        }
         let grid = AffineTransform::from_parts(self.origin, self.direction, self.spacing)?;
         let derived = match self.acquired_planes {
             AcquiredPlanes::Mosaic => "MR mosaic reconstructed as spatial slices",

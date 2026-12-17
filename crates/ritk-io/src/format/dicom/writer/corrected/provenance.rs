@@ -5,11 +5,47 @@ use super::uid_is_valid;
 use crate::{DicomReadMetadata, SliceSource};
 use ritk_dicom::dataset::{DataElement, Dataset, DicomTag as Tag, Length, Sequence, Value, VR};
 
+pub(super) fn validate(m: &DicomReadMetadata, depth: usize) -> anyhow::Result<()> {
+    let n = m.slices.len();
+    if let Some(map) = &m.slice_sources {
+        anyhow::ensure!(map.len() == depth, "Incomplete reconstruction map");
+        // A multiframe source references the containing object, not the sorted frame.
+        if n > 1 {
+            for source in map.iter() {
+                let valid = match *source {
+                    SliceSource::Interpolated { lower, upper } => lower < upper && upper < n,
+                    SliceSource::Acquired(i)
+                    | SliceSource::Copied(i)
+                    | SliceSource::Rectified(i) => i < n,
+                };
+                anyhow::ensure!(valid, "Invalid reconstruction source index");
+            }
+        }
+    } else {
+        anyhow::ensure!(n == 1 || n == depth, "Source depth mismatch");
+    }
+    Ok(())
+}
+
 pub(super) fn emit(obj: &mut Dataset, m: &DicomReadMetadata, z: usize) {
+    let source = m.slice_sources.as_ref().and_then(|s| s.get(z));
+    let description = match source {
+        Some(SliceSource::Interpolated { .. }) => {
+            Some("Plane interpolated between two acquired positions")
+        }
+        Some(SliceSource::Copied(_)) => Some("Plane copied from a different acquired position"),
+        Some(SliceSource::Rectified(_)) => {
+            Some("Plane rectified to the common patient grid using measured positions")
+        }
+        _ => None,
+    };
+    if let Some(text) = description {
+        obj.put_value(Tag::new(8, 0x2111), VR::ST, text);
+    }
     let (first, other) = if m.slices.len() == 1 {
         (0, None)
     } else {
-        match m.slice_sources.as_ref().and_then(|s| s.get(z)) {
+        match source {
             Some(SliceSource::Interpolated { lower, upper }) => (*lower, Some(*upper)),
             Some(SliceSource::Rectified(i) | SliceSource::Acquired(i) | SliceSource::Copied(i)) => {
                 (*i, None)
