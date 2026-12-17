@@ -27,6 +27,8 @@ on:
       - 'crates/ritk-snap/src/presentation/native_session/tests/anonymize/**'
       - 'crates/ritk-snap/src/presentation/native_session/tests/anonymize.rs'
       - '.github/workflows/asterslice-registration.yml'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
   # Main writes the one cache that pull requests restore (#1556).
   push:
     branches: [main]
@@ -39,7 +41,9 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 35
+    # A cold main run takes 27-31 min with the cache save; give main room so
+    # the one cache pull requests restore is always written (#1556).
+    timeout-minutes: ${{ github.event_name == 'push' && 50 || 35 }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
