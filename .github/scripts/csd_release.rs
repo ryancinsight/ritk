@@ -1,12 +1,12 @@
 //! Run as a temporary example with the pre-change CSD module beside it.
-#[allow(dead_code)]
 #[path = "baseline/csd.rs"]
-mod baseline;
+pub mod baseline;
 
 use apollo_sht::RealSphericalHarmonicBasis;
 use ritk_diffusion::csd::FodField;
 use ritk_diffusion_scheme::GradientFrame;
 use std::hint::black_box;
+use std::io::{self, Write};
 use std::time::Instant;
 
 fn elapsed(mut search: impl FnMut()) -> u128 {
@@ -61,6 +61,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     previous();
     candidate();
+    let mut output = io::stdout().lock();
     let mut ratios = Vec::new();
     for i in 0..12 {
         let (a, b) = if i % 2 == 0 {
@@ -70,12 +71,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             (elapsed(previous), b)
         };
         assert!(a > 0 && b > 0);
-        println!("CSD_PAIR baseline_ns={a} candidate_ns={b}");
+        writeln!(output, "CSD_PAIR baseline_ns={a} candidate_ns={b}")?;
         ratios.push(b as f64 / a as f64);
     }
     ratios.sort_by(f64::total_cmp);
     let ratio = f64::midpoint(ratios[5], ratios[6]);
-    println!("CSD_RESULT median_candidate_over_baseline={ratio:.5}");
+    writeln!(output, "CSD_RESULT median_candidate_over_baseline={ratio:.5}")?;
     assert!(ratio < 1.0, "CSD peak search lost the expected speedup");
     Ok(())
 }
