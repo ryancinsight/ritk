@@ -20,8 +20,8 @@
 //!
 //! ## Relationship to CLAHE
 //!
-//! Global HE is equivalent to CLAHE with a single tile (`n_tiles = 1 × 1`) and
-//! no clipping (`clip_limit → ∞`): both bin through the same `BinGrid`,
+//! For a single-slice image, global HE equals CLAHE with a single tile (`n_tiles = 1 × 1`) and
+//! no clipping (`clip_limit → ∞`); CLAHE works per slice, so on a volume it equalizes each slice separately. Both bin through the same `BinGrid`,
 //! normalise by the finite count and pass non-finite pixels through (#1468;
 //! tested in `tests_clahe_apply.rs`, up to rounding of the bilinear blend).
 //! CLAHE generalises global HE by applying it locally per tile with

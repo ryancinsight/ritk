@@ -17,7 +17,7 @@ pub use canny::CannyEdgeDetector;
 pub use canny_edge_detection::CannyEdgeDetectionImageFilter;
 pub use derivative::DerivativeImageFilter;
 pub use emboss::{emboss_plane, EmbossError};
-pub use gaussian_sigma::GaussianSigma;
+pub use gaussian_sigma::{GaussianSigma, InvalidGaussianSigma};
 pub use gradient::{GradientImageFilter, GradientRecursiveGaussianImageFilter};
 pub use gradient_magnitude::GradientMagnitudeFilter;
 pub use laplacian::LaplacianFilter;

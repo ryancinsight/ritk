@@ -254,11 +254,12 @@ pub fn coherence_enhancing_diffusion(
     time_step: f64,
     iterations: usize,
 ) -> RitkResult<PyImage> {
+    let sigma = GaussianSigma::try_new(sigma).map_err(RitkPyError::value)?;
     let image = Arc::clone(&image.inner);
     let backend = MoiraiBackend;
     py.detach(|| {
         let config = CoherenceConfig {
-            sigma: GaussianSigma::new_unchecked(sigma),
+            sigma,
             contrast,
             alpha,
             time_step,

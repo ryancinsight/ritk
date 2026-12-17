@@ -222,9 +222,9 @@ fn test_stats_hausdorff_identical_masks_returns_zero() {
     result.expect("hausdorff must succeed");
 
     let img = read_image(&input).expect("read native Hausdorff fixture");
-    let sp = img.spacing();
-    let spacing = [sp[0], sp[1], sp[2]];
-    let value = hausdorff_distance_native(&img, &img, &spacing).expect("native Hausdorff succeeds");
+    let value = hausdorff_distance_native(&img, &img)
+        .expect("native Hausdorff succeeds")
+        .in_unit::<aequitas::systems::si::units::Millimeter>();
     assert!(
         value.abs() < 1e-5,
         "Hausdorff distance of identical masks must be 0.0, got {value}"

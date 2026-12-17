@@ -84,6 +84,7 @@ pub fn geodesic_active_contour_segment(
     opts: Option<PyGacOptions>,
 ) -> RitkResult<PyImage> {
     let opts = opts.unwrap_or_else(|| PyGacOptions::new(1.0, 1.0, 1.0, 1.0, 1.0, 0.05, 200));
+    let sigma = GaussianSigma::try_new(opts.sigma).map_err(RitkPyError::value)?;
     let image_arc = image_from_py(image);
     let phi_arc = image_from_py(initial_phi);
     py.detach(|| {
@@ -92,7 +93,7 @@ pub fn geodesic_active_contour_segment(
         seg.curvature_weight = opts.curvature_weight;
         seg.advection_weight = opts.advection_weight;
         seg.edge_k = opts.edge_k;
-        seg.sigma = GaussianSigma::new_unchecked(opts.sigma);
+        seg.sigma = sigma;
         seg.dt = opts.dt;
         seg.max_iterations = opts.max_iterations;
         seg.apply(&image_arc, &phi_arc).map_err(|e| e.to_string())
