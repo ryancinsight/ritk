@@ -21,6 +21,7 @@ thiserror.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
+aequitas.workspace = true
 anyhow.workspace = true
 rand.workspace = true
 ritk-image.workspace = true

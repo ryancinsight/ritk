@@ -176,3 +176,25 @@ fn symmetric_crossing_and_polar_cap_survive_grid_ties() -> Result<(), CsdError> 
     }
     Ok(())
 }
+
+#[test]
+fn oblique_peak_tracks_rotations_across_the_seam() -> Result<(), CsdError> {
+    use aequitas::systems::si::{
+        quantities::Angle,
+        units::{Degree, Radian},
+    };
+    let limit = Angle::from_unit::<Degree>(2.6);
+    for degrees in [-3.0, -1.0, 0.0, 1.0, 3.0, 91.0, 179.0] {
+        let phi = Angle::<f64>::from_unit::<Degree>(degrees).in_unit::<Radian>();
+        let axis = unit([phi.cos(), phi.sin(), 0.37]);
+        let peaks = truncated_delta(&[(1.0, axis)])?.find_peaks(50, 100, 0.5)?;
+        assert_eq!(peaks.len(), 1);
+        let error = Angle::from_unit::<Radian>(abs_dot(peaks[0].direction, axis).min(1.0).acos());
+        assert!(
+            error < limit,
+            "azimuth {degrees}, error {} degrees",
+            error.in_unit::<Degree>()
+        );
+    }
+    Ok(())
+}
