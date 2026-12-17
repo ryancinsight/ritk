@@ -35,8 +35,7 @@ pub(super) fn run_gaussian(args: &FilterArgs) -> Result<()> {
     // sigma ≤ 0 is documented as a no-op at the CLI level; skip the filter
     // and return the image unmodified rather than constructing a near-zero sigma.
     let filtered = if sigma > 0.0 {
-        let sigma = GaussianSigma::new(sigma)
-            .ok_or_else(|| anyhow::anyhow!("--sigma must be > 0, got {}", sigma))?;
+        let sigma = GaussianSigma::try_new(sigma).map_err(|e| anyhow::anyhow!("--sigma: {e}"))?;
         let filter = GaussianFilter::<Backend>::new(vec![sigma; 3]);
         filter.apply_native(&image, &backend)?
     } else {

@@ -44,6 +44,7 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 
 - [patch] Correct physical Euclidean distance near coincident crossings and remove the finite cap on squared distances ([#1535](https://github.com/ryancinsight/ritk/issues/1535)). Uniform masks now follow the finite ITK convention for a missing Maurer border.
 - [patch] `BinShrinkImageFilter` with every factor 1 returns the input grid, so a beam-space input keeps its coordinate map ([#1179](https://github.com/ryancinsight/ritk/issues/1179)). Binary closing with a radius above 0 is now tested to keep the map too.
+- [patch] `GaussianSigma::new` also rejects a non-finite sigma, and the new `GaussianSigma::try_new` returns an `InvalidGaussianSigma` error. The CLI level-set commands and the Python Gaussian, Canny, LoG, unsharp-mask, coherence-diffusion, level-set and LDDMM bindings validate user sigma with it instead of `new_unchecked`, so a zero, negative or NaN sigma is an error rather than silently skipped smoothing; Python `discrete_gaussian(variance=0)` returns the input (ITK's one-tap kernel) instead of panicking ([#1531](https://github.com/ryancinsight/ritk/issues/1531)).
 
 ## ritk-annotation 0.6.1 (unreleased)
 

@@ -26,6 +26,7 @@ use std::sync::Arc;
 ///     Binary edge PyImage (1.0 = edge, 0.0 = non-edge), same shape and metadata.
 ///
 /// Raises:
+///     ValueError: if sigma is not finite and > 0.
 ///     RuntimeError: on internal computation failure.
 #[pyfunction]
 #[pyo3(signature = (image, sigma=1.0, low_threshold=0.1, high_threshold=0.2))]
@@ -36,14 +37,11 @@ pub fn canny_edge_detect(
     low_threshold: f64,
     high_threshold: f64,
 ) -> RitkResult<PyImage> {
+    let sigma = GaussianSigma::try_new(sigma).map_err(RitkPyError::value)?;
     let native = Arc::clone(&image.inner);
     let backend = MoiraiBackend;
     py.detach(|| {
-        let filter = CannyEdgeDetector::new(
-            GaussianSigma::new_unchecked(sigma),
-            low_threshold,
-            high_threshold,
-        );
+        let filter = CannyEdgeDetector::new(sigma, low_threshold, high_threshold);
         filter
             .apply_native(native.as_ref(), &backend)
             .map_err(|e| RitkPyError::runtime(e.to_string()))
@@ -109,14 +107,16 @@ pub fn canny_edge_detection(
 ///     PyImage of LoG values, same shape and metadata as input.
 ///
 /// Raises:
+///     ValueError: if sigma is not finite and > 0.
 ///     RuntimeError: on internal computation failure.
 #[pyfunction]
 #[pyo3(signature = (image, sigma=1.0))]
 pub fn laplacian_of_gaussian(py: Python<'_>, image: &PyImage, sigma: f64) -> RitkResult<PyImage> {
+    let sigma = GaussianSigma::try_new(sigma).map_err(RitkPyError::value)?;
     let native = Arc::clone(&image.inner);
     let backend = MoiraiBackend;
     py.detach(|| {
-        let filter = LaplacianOfGaussianFilter::new(GaussianSigma::new_unchecked(sigma));
+        let filter = LaplacianOfGaussianFilter::new(sigma);
         filter
             .apply_native(native.as_ref(), &backend)
             .map_err(|e| RitkPyError::runtime(e.to_string()))
