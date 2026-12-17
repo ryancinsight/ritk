@@ -11,6 +11,12 @@ on:
       - '.github/scripts/csd_release.rs'
       - '.github/workflows/csd-qualification.yml'
   workflow_dispatch:
+    inputs:
+      backup:
+        description: 'Use a self-hosted backup for one platform'
+        type: choice
+        default: none
+        options: [none, windows, mac]
 
 permissions:
   contents: read
@@ -32,10 +38,10 @@ jobs:
         include:
           - platform: Linux
             labels: '["ubuntu-24.04"]'
-          - platform: Windows-NVIDIA
-            labels: '["self-hosted","Windows","X64"]'
+          - platform: Windows
+            labels: ${{ github.event_name == 'workflow_dispatch' && inputs.backup == 'windows' && '["self-hosted","Windows","X64"]' || '["windows-latest"]' }}
           - platform: Mac
-            labels: ${{ github.event_name == 'workflow_dispatch' && '["self-hosted","macOS"]' || '["macos-26"]' }}
+            labels: ${{ github.event_name == 'workflow_dispatch' && inputs.backup == 'mac' && '["self-hosted","macOS"]' || '["macos-26"]' }}
     name: CSD release (${{ matrix.platform }})
     runs-on: ${{ fromJSON(matrix.labels) }}
     timeout-minutes: 60
@@ -57,11 +63,14 @@ jobs:
           set -euo pipefail
           git rev-parse HEAD
           rustc -Vv
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            gpu=$(nvidia-smi --query-gpu=name,driver_version --format=csv,noheader)
-            [[ -n "$gpu" && "$gpu" != "No devices were found" ]]
-            echo "$gpu"
-          fi
+      - name: Verify NVIDIA device on the Windows backup
+        if: github.event_name == 'workflow_dispatch' && inputs.backup == 'windows' && matrix.platform == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          gpu=$(nvidia-smi --query-gpu=name,driver_version --format=csv,noheader)
+          [[ -n "$gpu" && "$gpu" != "No devices were found" ]]
+          echo "$gpu"
       - name: Run locked release suites
         shell: bash
         run: cargo test --release --locked -p ritk-diffusion -p ritk-tractography -- --test-threads=1
