@@ -5917,6 +5917,7 @@ dependencies = [
 name = "ritk-nrrd"
 version = "0.6.0"
 dependencies = [
+ "aequitas",
  "anyhow",
  "bytemuck",
  "coeus-core",

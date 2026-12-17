@@ -22,7 +22,7 @@ Downstream crates that pass a `Point` as a continuous index, or that read `Carte
 
 ## Beam geometry takes length and angle (unreleased)
 
-`CurvilinearArray` and `PhasedArray3D` constructors take aequitas `Length` and `Angle` ([#1174](https://github.com/ryancinsight/ritk/issues/1174), in part). The arithmetic still uses the SI base of those quantities, and `length_metres` / `angle_radians` rebuild the historical metre and radian literals bit for bit. A fan built from `0.1 mm` and `0.5 deg` matches the old `1e-4` m and `0.5_f64.to_radians()` call. NRRD still writes those base numbers. Spacing storage, Euler-angle tensors, and `TransformDescription` are not in this change.
+`CurvilinearArray` and `PhasedArray3D` constructors take aequitas `Length` and `Angle` ([#1174](https://github.com/ryancinsight/ritk/issues/1174), in part). Lengths are read in millimetres, the same unit as origin and spacing, and angles in radians. `length_millimetres` and `angle_radians` rebuild the historical raw literals. A `0.1 mm` sample size stays `0.1` in the polar formula, and NRRD still writes those millimetre and radian numbers. Spacing storage, Euler-angle tensors, and `TransformDescription` are not in this change.
 
 ## [minor] RITK 0.5.0 provider cohort, part 1: Coeus 0.15 (unreleased)
 

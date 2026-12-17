@@ -18,7 +18,9 @@ pub use coordinate_map::{
     CoordinateMap, CurvilinearArray, InvalidCoordinateMap, PhasedArray3D, SliceSeries,
     SliceTransform,
 };
-pub use coordinates::{angle_radians, length_metres, ContinuousIndex, InnermostFirst, TensorOrder};
+pub use coordinates::{
+    angle_radians, length_millimetres, ContinuousIndex, InnermostFirst, TensorOrder,
+};
 pub use direction::Direction;
 pub use grid_geometry::{CartesianGridGeometry, NonCartesianGrid};
 pub use point::Point;

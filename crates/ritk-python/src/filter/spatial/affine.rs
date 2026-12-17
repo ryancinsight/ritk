@@ -293,8 +293,8 @@ mod grid_tests {
     fn beam_grid_identity_and_subsample_shifts_sample_the_fan() {
         let map = CoordinateMap::CurvilinearArray(
             CurvilinearArray::centred(
-                ritk_spatial::length_metres(0.0005),
-                ritk_spatial::length_metres(0.06),
+                ritk_spatial::length_millimetres(0.0005),
+                ritk_spatial::length_millimetres(0.06),
                 ritk_spatial::angle_radians(0.02),
                 5,
             )

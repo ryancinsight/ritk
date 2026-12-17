@@ -26,11 +26,14 @@
 use std::sync::Arc;
 
 use aequitas::systems::si::quantities::{Angle, Length};
+use aequitas::systems::si::units::Millimeter;
 
 use crate::{Direction, Vector};
 
-fn metres(length: Length) -> f64 {
-    length.into_base()
+/// The image length unit (ADR 0074). A `Length` is read in millimetres so it
+/// sits next to origin and spacing, which are millimetres.
+fn millimetres(length: Length) -> f64 {
+    length.in_unit::<Millimeter>()
 }
 
 fn radians(angle: Angle) -> f64 {
@@ -154,8 +157,8 @@ impl CurvilinearArray {
         lateral_angular_separation: Angle,
         first_lateral_angle: Angle,
     ) -> Result<Self, InvalidCoordinateMap> {
-        let radius = metres(radius_sample_size);
-        let first = metres(first_sample_distance);
+        let radius = millimetres(radius_sample_size);
+        let first = millimetres(first_sample_distance);
         let separation = radians(lateral_angular_separation);
         let angle = radians(first_lateral_angle);
         finite("radius_sample_size", radius)?;
@@ -233,8 +236,8 @@ impl CurvilinearArray {
     #[must_use]
     pub fn polar_from_index(&self, sample: f64, beam: f64) -> (f64, f64) {
         let radius = sample.mul_add(
-            metres(self.radius_sample_size),
-            metres(self.first_sample_distance),
+            millimetres(self.radius_sample_size),
+            millimetres(self.first_sample_distance),
         );
         let angle = beam.mul_add(
             radians(self.lateral_angular_separation),
@@ -259,8 +262,8 @@ impl CurvilinearArray {
         }
         let radius = lateral.hypot(axial);
         let angle = (lateral / axial).atan();
-        let sample =
-            (radius - metres(self.first_sample_distance)) / metres(self.radius_sample_size);
+        let sample = (radius - millimetres(self.first_sample_distance))
+            / millimetres(self.radius_sample_size);
         let beam =
             (angle - radians(self.first_lateral_angle)) / radians(self.lateral_angular_separation);
         Some((sample, beam))
@@ -318,8 +321,8 @@ impl PhasedArray3D {
         first_azimuth_angle: Angle,
         first_elevation_angle: Angle,
     ) -> Result<Self, InvalidCoordinateMap> {
-        let radius = metres(radius_sample_size);
-        let first = metres(first_sample_distance);
+        let radius = millimetres(radius_sample_size);
+        let first = millimetres(first_sample_distance);
         let azimuth_step = radians(azimuth_angular_separation);
         let elevation_step = radians(elevation_angular_separation);
         let azimuth = radians(first_azimuth_angle);
@@ -439,8 +442,8 @@ impl PhasedArray3D {
             radians(self.first_elevation_angle),
         );
         let radius = sample.mul_add(
-            metres(self.radius_sample_size),
-            metres(self.first_sample_distance),
+            millimetres(self.radius_sample_size),
+            millimetres(self.first_sample_distance),
         );
 
         if !azimuth.is_finite()
@@ -491,7 +494,8 @@ impl PhasedArray3D {
                 / radians(self.azimuth_angular_separation),
             (elevation - radians(self.first_elevation_angle))
                 / radians(self.elevation_angular_separation),
-            (radius - metres(self.first_sample_distance)) / metres(self.radius_sample_size),
+            (radius - millimetres(self.first_sample_distance))
+                / millimetres(self.radius_sample_size),
         ))
     }
 }
@@ -899,12 +903,12 @@ fn dot(left: [f64; 3], right: [f64; 3]) -> f64 {
 #[cfg(test)]
 mod tests {
     #![expect(clippy::unwrap_used, reason = "ratchet RITK-UNWRAP-1")]
-    use aequitas::systems::si::units::{Meter, Radian};
+    use aequitas::systems::si::units::{Millimeter, Radian};
 
     use super::*;
 
-    fn len(metres: f64) -> Length {
-        Length::from_unit::<Meter>(metres)
+    fn len(millimetres: f64) -> Length {
+        Length::from_unit::<Millimeter>(millimetres)
     }
 
     fn ang(radians: f64) -> Angle {
@@ -912,31 +916,28 @@ mod tests {
     }
 
     #[test]
-    fn millimetre_and_degree_construction_match_the_historical_metre_radian_literals() {
-        use aequitas::systems::si::units::{Degree, Millimeter};
-        let historical = geometry();
+    fn millimetre_and_degree_construction_uses_the_millimetre_number() {
+        use aequitas::systems::si::units::Degree;
         let typed = CurvilinearArray::centred(
             Length::from_unit::<Millimeter>(0.1),
             Length::from_unit::<Millimeter>(60.0),
             Angle::from_unit::<Degree>(0.5),
             129,
         )
-        .expect("0.1 mm and 0.5 deg are the documented fan");
-        let (historical_radius, historical_angle) = historical.polar_from_index(100.0, 0.0);
-        let (typed_radius, typed_angle) = typed.polar_from_index(100.0, 0.0);
+        .expect("0.1 mm sample size and a 60 mm apex");
+        let (apex, _) = typed.polar_from_index(0.0, 0.0);
+        assert!((apex - 60.0).abs() <= 1.0e-12, "apex {apex}");
+        let (radius, _) = typed.polar_from_index(100.0, 0.0);
         assert!(
-            (historical_radius - typed_radius).abs() <= 1.0e-12,
-            "radius {historical_radius} vs {typed_radius}"
+            (radius - (60.0 + 100.0 * 0.1)).abs() <= 1.0e-12,
+            "radius {radius}"
         );
-        assert!(
-            (historical_angle - typed_angle).abs() <= 1.0e-12,
-            "angle {historical_angle} vs {typed_angle}"
-        );
+        let separation = 0.5_f64.to_radians();
+        assert!((radians(typed.first_lateral_angle()) - (-64.0 * separation)).abs() <= 1.0e-12);
     }
 
     fn geometry() -> CurvilinearArray {
-        // 0.1 mm range sampling, 60 mm apex offset, 0.5 degree beam pitch.
-        // The historical literals are metres and radians; `len`/`ang` keep those bits.
+        // Literals are millimetres, the image length unit. 0.5 degree beam pitch.
         CurvilinearArray::centred(len(1.0e-4), len(0.06), ang(0.5_f64.to_radians()), 129)
             .expect("valid geometry")
     }
@@ -1082,8 +1083,7 @@ mod tests {
     }
 
     fn phased_geometry() -> PhasedArray3D {
-        // 0.1 mm range sampling, 10 mm apex offset, 0.75 deg azimuth / 1.5 deg
-        // elevation beam pitch.
+        // Literals are millimetres. 0.75 deg azimuth / 1.5 deg elevation beam pitch.
         PhasedArray3D::centred(
             len(1.0e-4),
             len(0.01),

@@ -13,6 +13,7 @@ homepage.workspace = true
 readme.workspace = true
 
 [dependencies]
+aequitas = { workspace = true }
 ritk-image = { path = "../ritk-image", version = "0.8.0" }
 ritk-spatial = { workspace = true }
 ritk-codecs = { workspace = true }

@@ -31,6 +31,7 @@
 //! already means, so omitting it keeps those files byte-identical and makes
 //! "no key" and "Cartesian" the same statement rather than two.
 
+use aequitas::systems::si::units::Millimeter;
 use anyhow::{anyhow, bail, Result};
 use ritk_spatial::{
     CoordinateMap, CurvilinearArray, Direction, PhasedArray3D, SliceSeries, SliceTransform,
@@ -54,8 +55,8 @@ pub fn encode(map: &CoordinateMap) -> Option<String> {
         CoordinateMap::CurvilinearArray(g) => Some(format!(
             "curvilinear radius_sample_size={} first_sample_distance={} \
              lateral_angular_separation={} first_lateral_angle={}",
-            g.radius_sample_size().into_base(),
-            g.first_sample_distance().into_base(),
+            g.radius_sample_size().in_unit::<Millimeter>(),
+            g.first_sample_distance().in_unit::<Millimeter>(),
             g.lateral_angular_separation().into_base(),
             g.first_lateral_angle().into_base()
         )),
@@ -63,8 +64,8 @@ pub fn encode(map: &CoordinateMap) -> Option<String> {
             "phased_array_3d radius_sample_size={} first_sample_distance={} \
              azimuth_angular_separation={} elevation_angular_separation={} \
              first_azimuth_angle={} first_elevation_angle={}",
-            g.radius_sample_size().into_base(),
-            g.first_sample_distance().into_base(),
+            g.radius_sample_size().in_unit::<Millimeter>(),
+            g.first_sample_distance().in_unit::<Millimeter>(),
             g.azimuth_angular_separation().into_base(),
             g.elevation_angular_separation().into_base(),
             g.first_azimuth_angle().into_base(),
@@ -109,16 +110,16 @@ pub(crate) fn write_key_value(
         CoordinateMap::CurvilinearArray(geometry) => writeln!(
             writer,
             "{COORDINATE_MAP_KEY}:=curvilinear radius_sample_size={} first_sample_distance={} lateral_angular_separation={} first_lateral_angle={}",
-            geometry.radius_sample_size().into_base(),
-            geometry.first_sample_distance().into_base(),
+            geometry.radius_sample_size().in_unit::<Millimeter>(),
+            geometry.first_sample_distance().in_unit::<Millimeter>(),
             geometry.lateral_angular_separation().into_base(),
             geometry.first_lateral_angle().into_base()
         ),
         CoordinateMap::PhasedArray3D(geometry) => writeln!(
             writer,
             "{COORDINATE_MAP_KEY}:=phased_array_3d radius_sample_size={} first_sample_distance={} azimuth_angular_separation={} elevation_angular_separation={} first_azimuth_angle={} first_elevation_angle={}",
-            geometry.radius_sample_size().into_base(),
-            geometry.first_sample_distance().into_base(),
+            geometry.radius_sample_size().in_unit::<Millimeter>(),
+            geometry.first_sample_distance().in_unit::<Millimeter>(),
             geometry.azimuth_angular_separation().into_base(),
             geometry.elevation_angular_separation().into_base(),
             geometry.first_azimuth_angle().into_base(),
@@ -211,8 +212,8 @@ fn decode_with_depth(value: &str, expected_depth: Option<usize>) -> Result<Coord
                 ],
             )?;
             Ok(CoordinateMap::CurvilinearArray(CurvilinearArray::try_new(
-                ritk_spatial::length_metres(get("radius_sample_size")?),
-                ritk_spatial::length_metres(get("first_sample_distance")?),
+                ritk_spatial::length_millimetres(get("radius_sample_size")?),
+                ritk_spatial::length_millimetres(get("first_sample_distance")?),
                 ritk_spatial::angle_radians(get("lateral_angular_separation")?),
                 ritk_spatial::angle_radians(get("first_lateral_angle")?),
             )?))
@@ -231,8 +232,8 @@ fn decode_with_depth(value: &str, expected_depth: Option<usize>) -> Result<Coord
                 ],
             )?;
             Ok(CoordinateMap::PhasedArray3D(PhasedArray3D::try_new(
-                ritk_spatial::length_metres(get("radius_sample_size")?),
-                ritk_spatial::length_metres(get("first_sample_distance")?),
+                ritk_spatial::length_millimetres(get("radius_sample_size")?),
+                ritk_spatial::length_millimetres(get("first_sample_distance")?),
                 ritk_spatial::angle_radians(get("azimuth_angular_separation")?),
                 ritk_spatial::angle_radians(get("elevation_angular_separation")?),
                 ritk_spatial::angle_radians(get("first_azimuth_angle")?),

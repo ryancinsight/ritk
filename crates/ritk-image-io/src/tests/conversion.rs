@@ -111,8 +111,8 @@ fn unsupported_feature_report_identifies_each_volume_and_series_axis() {
     )
     .expect("one-frame volume");
     let phased = PhasedArray3D::try_new(
-        ritk_spatial::length_metres(1.0),
-        ritk_spatial::length_metres(0.0),
+        ritk_spatial::length_millimetres(1.0),
+        ritk_spatial::length_millimetres(0.0),
         ritk_spatial::angle_radians(0.1),
         ritk_spatial::angle_radians(0.1),
         ritk_spatial::angle_radians(0.0),

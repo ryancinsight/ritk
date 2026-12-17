@@ -14,16 +14,15 @@ use std::marker::PhantomData;
 use std::ops::{Index, IndexMut};
 
 use aequitas::systems::si::quantities::{Angle, Length};
-use aequitas::systems::si::units::{Meter, Radian};
+use aequitas::systems::si::units::{Millimeter, Radian};
 
-/// A length whose numeric value is already in metres.
+/// A length whose numeric value is already in millimetres.
 ///
-/// Beam-geometry files and the historical constructors stored metres. This is
-/// the one conversion from that number; `Length::from_unit::<Millimeter>` is
-/// the conversion from a millimetre.
+/// Image origin, spacing, and beam geometry share that unit (ADR 0074). File
+/// DTOs and the historical raw constructors stored this number.
 #[must_use]
-pub fn length_metres(metres: f64) -> Length {
-    Length::from_unit::<Meter>(metres)
+pub fn length_millimetres(millimetres: f64) -> Length {
+    Length::from_unit::<Millimeter>(millimetres)
 }
 
 /// An angle whose numeric value is already in radians.

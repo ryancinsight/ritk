@@ -43,8 +43,8 @@ fn public_curvilinear_paths() -> anyhow::Result<()> {
         )?
         .with_coordinate_map(CoordinateMap::CurvilinearArray(
             CurvilinearArray::try_new(
-                ritk_spatial::length_metres(0.5),
-                ritk_spatial::length_metres(40.),
+                ritk_spatial::length_millimetres(0.5),
+                ritk_spatial::length_millimetres(40.),
                 ritk_spatial::angle_radians(std::f64::consts::FRAC_PI_6),
                 ritk_spatial::angle_radians(0.),
             )?,
@@ -110,8 +110,8 @@ fn singular_outer_direction_rejected_without_panic() -> anyhow::Result<()> {
         Direction::from_row_major([0., -1., 0., 1., 0., 0., 0., 0., 1.]),
     )?
     .with_coordinate_map(CoordinateMap::CurvilinearArray(CurvilinearArray::try_new(
-        ritk_spatial::length_metres(0.5),
-        ritk_spatial::length_metres(40.),
+        ritk_spatial::length_millimetres(0.5),
+        ritk_spatial::length_millimetres(40.),
         ritk_spatial::angle_radians(std::f64::consts::FRAC_PI_6),
         ritk_spatial::angle_radians(0.),
     )?))?;

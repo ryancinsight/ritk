@@ -397,8 +397,8 @@ LOOKUP_TABLE default
     #[test]
     fn legacy_writer_rejects_non_cartesian_map_without_truncating_output() {
         let geometry = CurvilinearArray::centred(
-            ritk_spatial::length_metres(1.0e-4),
-            ritk_spatial::length_metres(0.06),
+            ritk_spatial::length_millimetres(1.0e-4),
+            ritk_spatial::length_millimetres(0.06),
             ritk_spatial::angle_radians(0.5_f64.to_radians()),
             129,
         )

@@ -88,8 +88,8 @@ fn curvilinear_geometry_survives_a_file_round_trip() -> Result<()> {
     use ritk_spatial::{CoordinateMap, CurvilinearArray};
 
     let geometry = CurvilinearArray::try_new(
-        ritk_spatial::length_metres(1.0e-4),
-        ritk_spatial::length_metres(0.06),
+        ritk_spatial::length_millimetres(1.0e-4),
+        ritk_spatial::length_millimetres(0.06),
         ritk_spatial::angle_radians(0.5_f64.to_radians()),
         ritk_spatial::angle_radians((-16.0_f64).to_radians()),
     )
