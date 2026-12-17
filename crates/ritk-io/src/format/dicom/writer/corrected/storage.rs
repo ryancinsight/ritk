@@ -4,9 +4,11 @@ use super::{CorrectedSeries, DICOM_SOP_CLASS_SECONDARY_CAPTURE};
 use crate::DicomSliceMetadata;
 use ritk_dicom::dataset::{Dataset, DicomTag as Tag, VR};
 
+mod pet;
 #[derive(Clone, Copy)]
 pub(super) enum Storage<'a> {
     Ct,
+    Pet(&'a [DicomSliceMetadata]),
     Mr { sequence: &'a str, variant: &'a str },
     Capture,
 }
@@ -28,6 +30,9 @@ impl<'a> Storage<'a> {
         }
         if modality == "CT" {
             return Self::Ct;
+        }
+        if modality == "PT" && pet::eligible(series) {
+            return Self::Pet(&series.source.slices);
         }
         if modality != "MR" || units != "US" {
             return Self::Capture;
@@ -66,14 +71,19 @@ impl<'a> Storage<'a> {
 
     pub(super) fn class(self) -> &'static str {
         match self {
+            Self::Pet(_) => pet::CLASS,
             Self::Ct => "1.2.840.10008.5.1.4.1.1.2",
             Self::Mr { .. } => "1.2.840.10008.5.1.4.1.1.4",
             Self::Capture => DICOM_SOP_CLASS_SECONDARY_CAPTURE,
         }
     }
 
-    pub(super) fn emit(self, obj: &mut Dataset) {
+    pub(super) fn emit(self, obj: &mut Dataset, z: usize) {
         let kind = match self {
+            Self::Pet(slices) => {
+                pet::emit(obj, slices, z);
+                r"DERIVED\PRIMARY"
+            }
             Self::Ct => {
                 obj.put_value(Tag::new(0x18, 0x60), VR::DS, "");
                 obj.put_value(Tag::new(0x20, 0x12), VR::IS, "");
@@ -101,7 +111,7 @@ impl<'a> Storage<'a> {
                 r"DERIVED\SECONDARY"
             }
         };
-        if !matches!(self, Self::Capture) {
+        if matches!(self, Self::Ct | Self::Mr { .. }) {
             obj.put_value(Tag::new(0x18, 0x5100), VR::CS, "");
         }
         obj.put_value(Tag::new(8, 8), VR::CS, kind);

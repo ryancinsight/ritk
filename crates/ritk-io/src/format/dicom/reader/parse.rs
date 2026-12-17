@@ -445,7 +445,12 @@ pub(super) fn extract_dicom_metadata(
         }
     }
 
-    preserve_unhandled_elements(obj, &mut slice_meta.preservation);
+    preserve_unhandled_elements(
+        obj,
+        &mut slice_meta.preservation,
+        slice_meta.sop_class_uid.as_deref().map(classify_sop_class)
+            == Some(SopClassKind::PetImageStorage),
+    );
     Ok((slice_meta, file_dim))
 }
 

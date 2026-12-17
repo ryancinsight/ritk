@@ -15,7 +15,7 @@ mod location;
 mod native;
 mod protection;
 mod study;
-mod value;
+pub(super) mod value;
 
 pub use data_set::{
     repair_values, repair_values_with_locations, repair_values_with_report, RepairError,

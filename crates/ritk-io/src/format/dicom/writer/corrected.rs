@@ -132,7 +132,7 @@ impl CorrectedSeries<'_> {
         for (z, data) in self.pixels.chunks_exact(dims.frame_samples).enumerate() {
             let instance = generate_instance_uid(&series, z);
             let mut obj = Dataset::new();
-            storage.emit(&mut obj);
+            storage.emit(&mut obj, z);
             for (group, element, vr, value) in [
                 (8, 5, VR::CS, "ISO_IR 192"),
                 (8, 0x16, VR::UI, class),
@@ -179,12 +179,17 @@ impl CorrectedSeries<'_> {
             if modality == "PT" {
                 obj.put_value(Tag::new(0x54, 0x1001), VR::CS, units);
             }
-            let direct = matches!(storage, storage::Storage::Mr { .. });
-            if !direct {
+            if matches!(storage, storage::Storage::Ct | storage::Storage::Capture) {
                 obj.put_value(Tag::new(0x28, 0x1054), VR::LO, units);
             }
             crate::format::dicom::repair::repair_values(&mut obj)?;
-            samples::encode(&mut obj, data, self.padding, z * dims.frame_samples, direct)?;
+            samples::encode(
+                &mut obj,
+                data,
+                self.padding,
+                z * dims.frame_samples,
+                storage,
+            )?;
             preflight_native_pixel_data(&obj)?;
             let file = obj.with_meta(
                 FileMetaBuilder::new()

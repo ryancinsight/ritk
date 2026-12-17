@@ -135,7 +135,11 @@ fn missing_mr_position_is_corrected_only_in_the_derived_copy() -> Result<()> {
     for (name, _) in &files {
         let path = src.path().join(name);
         let mut obj = DicomFile::open(&path)?;
-        obj.put_value(DicomTag::new(0x28, 0x1052), ritk_dicom::dataset::VR::DS, "0");
+        obj.put_value(
+            DicomTag::new(0x28, 0x1052),
+            ritk_dicom::dataset::VR::DS,
+            "0",
+        );
         obj.put_value(DicomTag::new(0x18, 0x20), ritk_dicom::dataset::VR::CS, "SE");
         obj.put_value(
             DicomTag::new(0x18, 0x21),
@@ -220,5 +224,78 @@ fn corrected_ct_preserves_concentration_and_rejects_mixed_units() -> Result<()> 
     v.metadata.as_mut().expect("metadata").slices[1].value_unit = DicomValueUnit::Hounsfield;
     assert!(v.export_corrected_series(dest.path()).is_err());
     assert_eq!(dest.path().read_dir()?.count(), 2);
+    Ok(())
+}
+
+#[test]
+fn static_pet_requires_consistent_timing_and_keeps_frame_references() -> Result<()> {
+    use ritk_io::format::dicom::DicomValueUnit;
+    use ritk_io::{DicomObjectNode, DicomTag};
+    const PET: &str = "1.2.840.10008.5.1.4.1.1.128";
+    let src = tempfile::tempdir()?;
+    let dest = tempfile::tempdir()?;
+    fixtures::write_positioned_study(
+        src.path(),
+        "PT",
+        fixtures::SERIES_UID,
+        &fixtures::SAMPLES,
+        (Some([1.5, 0.5]), true),
+        [10, 12, 14],
+        Some("2.25.918"),
+    )?;
+    let mut v = load_volume_from_path(src.path())?;
+    for x in std::sync::Arc::make_mut(&mut v.data) {
+        *x += 30.;
+    }
+    let m = v.metadata.as_mut().expect("metadata");
+    m.pet_pixels_in_bq_per_ml = true;
+    for (i, s) in m.slices.iter_mut().enumerate() {
+        s.sop_class_uid = Some(PET.try_into().expect("uid"));
+        s.value_unit = DicomValueUnit::ActivityConcentration;
+        for (g, e, vr, text) in [
+            (8, 0x21, "DA", "20250101"),
+            (8, 0x31, "TM", "130000"),
+            (8, 0x22, "DA", "20250101"),
+            (8, 0x32, "TM", "130000"),
+            (0x18, 0x1242, "IS", "120000"),
+            (0x54, 0x1000, "CS", r"STATIC\IMAGE"),
+            (0x54, 0x1002, "CS", "EMISSION"),
+            (0x54, 0x1102, "CS", "NONE"),
+            (0x54, 0x1300, "DS", ["0", "100", "200"][i]),
+        ] {
+            s.preservation
+                .object
+                .insert(DicomObjectNode::text(DicomTag::new(g, e), vr, text));
+        }
+    }
+    let mut copy = load_volume_from_path(v.export_corrected_series(dest.path())?)?;
+    assert_eq!(copy.data, v.data);
+    let meta = copy.metadata.as_mut().expect("copy");
+    assert_eq!(meta.slices[0].sop_class_uid.as_deref(), Some(PET));
+    assert_eq!(
+        meta.slices[1]
+            .preservation
+            .object
+            .get(DicomTag::new(0x54, 0x1300))
+            .expect("frame time")
+            .value
+            .as_text(),
+        Some("100")
+    );
+    meta.slices[1]
+        .preservation
+        .object
+        .insert(DicomObjectNode::text(
+            DicomTag::new(8, 0x31),
+            "TM",
+            "140000",
+        ));
+    let fallback = load_volume_from_path(copy.export_corrected_series(dest.path())?)?;
+    assert_eq!(
+        fallback.metadata.as_ref().expect("fallback").slices[0]
+            .sop_class_uid
+            .as_deref(),
+        Some("1.2.840.10008.5.1.4.1.1.7")
+    );
     Ok(())
 }

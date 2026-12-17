@@ -10,7 +10,7 @@ pub(super) fn encode(
     data: &[f32],
     padding: &StoredPaddingMask,
     start: usize,
-    direct: bool,
+    storage: super::storage::Storage<'_>,
 ) -> Result<()> {
     let padded = |i| padding.is_padding(start + i) == Some(true);
     let mut min = f64::INFINITY;
@@ -36,7 +36,8 @@ pub(super) fn encode(
         min = 0.;
         max = 0.;
     }
-    if direct {
+    let direct = matches!(storage, super::storage::Storage::Mr { .. });
+    if direct || matches!(storage, super::storage::Storage::Pet(_)) {
         min = 0.;
     }
     let limit = if has_padding { 65534. } else { 65535. };
