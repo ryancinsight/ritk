@@ -304,7 +304,10 @@ fn export_row(
         None => failures.push(format!("{} {}: carrier item lost", row.tag, row.name)),
     }
     let discards = !matches!(row.action(row_options), TagAction::Keep);
-    if let Some(value) = prohibited.filter(|_| discards || row.vr == VR::SQ) {
+    // A kept X/Z/U* sequence still hides its referenced UID where UIDs are
+    // replaced; under Retain UIDs the UID is meant to stay.
+    let remaps_nested = row.vr == VR::SQ && !row_options.retain_uids;
+    if let Some(value) = prohibited.filter(|_| discards || remaps_nested) {
         let verify = VerifyOptions {
             prohibited_values: vec![value],
             ..VerifyOptions::default()
@@ -320,18 +323,26 @@ fn export_row(
     Ok(failures)
 }
 
+/// Under Basic, U rows and the dates the full-dates option marks K keep
+/// their values, D on a UID still remaps it, and the referenced UIDs of an
+/// X/Z/U* sequence are retained; under BasicReplaceUids, U rows and those
+/// referenced UIDs remap.
 #[test]
 fn every_table_e11_row_is_acted_on_at_the_top_level_and_in_a_sequence_item() -> TestResult {
-    let actions = AnonymizationProfile::BasicReplaceUids.tag_actions();
-    assert!(actions.iter().all(|(tag, _)| *tag != CARRIER));
     let dir = tempfile::tempdir()?;
     let mut failures = Vec::new();
-    for row in table::rows() {
-        failures.extend(export_row(
-            &AnonymizationProfile::BasicReplaceUids,
-            row,
-            dir.path(),
-        )?);
+    for profile in [
+        AnonymizationProfile::Basic,
+        AnonymizationProfile::BasicReplaceUids,
+    ] {
+        assert!(profile.tag_actions().iter().all(|(tag, _)| *tag != CARRIER));
+        for row in table::rows() {
+            failures.extend(
+                export_row(&profile, row, dir.path())?
+                    .into_iter()
+                    .map(|failure| format!("{profile:?} {failure}")),
+            );
+        }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     Ok(())
