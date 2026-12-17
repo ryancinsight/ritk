@@ -21,14 +21,17 @@
 //! ## Relationship to CLAHE
 //!
 //! Global HE is equivalent to CLAHE with a single tile (`n_tiles = 1 × 1`) and
-//! no clipping (`clip_limit â— —™ ∞`). CLAHE generalises global HE by applying it
-//! locally per tile with clip-limiting to reduce over-enhancement of noise.
+//! no clipping (`clip_limit → ∞`): both bin through the same `BinGrid`,
+//! normalise by the finite count and pass non-finite pixels through (#1468;
+//! tested in `tests_clahe_apply.rs`, up to rounding of the bilinear blend).
+//! CLAHE generalises global HE by applying it locally per tile with
+//! clip-limiting to reduce over-enhancement of noise.
 //!
 //! # References
 //!
 //! - Gonzalez & Woods (2018). *Digital Image Processing*, 4th ed. Chapter 3.
 //! - ITK: `HistogramEqualizationImageFilter`.
-//! - ImageJ: Process â— —™ Enhance Contrast (Equalize Histogram).
+//! - ImageJ: Process → Enhance Contrast (Equalize Histogram).
 
 use anyhow::Result;
 use ritk_image::tensor::Backend;
@@ -59,7 +62,7 @@ impl HistogramEqualizationFilter {
     /// Create a new histogram equalization filter.
     ///
     /// # Arguments
-    /// * `bins` ‗ number of histogram bins (minimum 2).
+    /// * `bins` — number of histogram bins (minimum 2).
     pub fn new(bins: usize) -> Self {
         Self { bins: bins.max(2) }
     }
