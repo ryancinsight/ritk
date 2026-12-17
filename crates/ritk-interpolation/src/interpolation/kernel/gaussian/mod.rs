@@ -38,6 +38,18 @@ pub struct GaussianInterpolator<const D: usize> {
     kernel: GaussianKernel<D>,
 }
 
+/// Label-image Gaussian interpolator for `D`-dimensional images (ITK
+/// `LabelImageGaussianInterpolateImageFunction`).
+///
+/// Sums the Gaussian weights of each label in the window and returns the label
+/// with the largest sum. Ties go to the label whose running sum first reached
+/// the maximum in raster order (x fastest), as ITK's strict `wtest > wmax`
+/// update does. A query with no voxel inside its window returns `0.0`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LabelGaussianInterpolator<const D: usize> {
+    kernel: GaussianKernel<D>,
+}
+
 macro_rules! gaussian_constructor {
     ($ty:ident) => {
         impl<const D: usize> $ty<D> {
@@ -67,6 +79,7 @@ macro_rules! gaussian_constructor {
 }
 
 gaussian_constructor!(GaussianInterpolator);
+gaussian_constructor!(LabelGaussianInterpolator);
 
 /// Normalised weighted mean (ITK `sum_me / sum_m`).
 #[derive(Default)]
@@ -91,6 +104,46 @@ impl GaussianReduce for WeightedMean {
         } else {
             0.0
         }
+    }
+}
+
+/// Per-label weight sums with ITK's running maximum.
+#[derive(Default)]
+struct LabelVote {
+    /// `(label bits, summed weight)`; `-0.0` is stored as `0.0`.
+    sums: Vec<(u32, f64)>,
+    best_weight: f64,
+    best_label: f32,
+}
+
+impl GaussianReduce for LabelVote {
+    fn reset(&mut self) {
+        self.sums.clear();
+        self.best_weight = 0.0;
+        self.best_label = 0.0;
+    }
+
+    fn add(&mut self, value: f32, weight: f64) {
+        let label = if value == 0.0 { 0.0f32 } else { value };
+        let bits = label.to_bits();
+        let sum = match self.sums.iter_mut().find(|(key, _)| *key == bits) {
+            Some((_, sum)) => {
+                *sum += weight;
+                *sum
+            }
+            None => {
+                self.sums.push((bits, weight));
+                weight
+            }
+        };
+        if sum > self.best_weight {
+            self.best_weight = sum;
+            self.best_label = label;
+        }
+    }
+
+    fn finish(&self) -> f32 {
+        self.best_label
     }
 }
 
@@ -145,5 +198,15 @@ where
 {
     fn interpolate(&self, data: &Tensor<f32, B>, indices: Tensor<f32, B>) -> Tensor<f32, B> {
         interpolate_with(&self.kernel, data, indices, WeightedMean::default())
+    }
+}
+
+impl<B, const D: usize> Interpolator<B> for LabelGaussianInterpolator<D>
+where
+    B: Backend,
+    B::DeviceBuffer<f32>: CpuAddressableStorage<f32>,
+{
+    fn interpolate(&self, data: &Tensor<f32, B>, indices: Tensor<f32, B>) -> Tensor<f32, B> {
+        interpolate_with(&self.kernel, data, indices, LabelVote::default())
     }
 }

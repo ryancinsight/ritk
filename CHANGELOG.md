@@ -59,6 +59,13 @@ Remove Scheduled Procedure Step ID and verify its original value across files an
 - [patch] `ritk-io`: those rows come from one static, tag-sorted Table E.1-1 table with a per-row conformance test, combined codes resolve without the IOD to the private action most attribute types allow (X/Z and X/Z/D to Z, so Type 2 attributes such as Acquisition Context Sequence stay present but empty; X/D to X; Z/D to Z), D gives a dummy of the attribute's own VR, the walk looks each element up by binary search, and the new `format::overlay::is_curve_group` removes the sixteen even curve groups 5000–501E whole as `is_overlay_group` does the overlay groups ([#1365](https://github.com/ryancinsight/ritk/issues/1365), in part).
 - [patch] `ritk-io`: behaviour change for the 140 date and time rows among them that PS3.15 E.3.6.1 (Retain Longitudinal Temporal Information with Full Dates Option) keeps. Basic and BasicReplaceUids, which keep study, series and acquisition dates, keep these too, so PET copies keep the radiopharmaceutical start, decay-correction and frame times that SUV needs. Patient Weight, which SUV also needs, is still removed. Aggressive and Enhanced remove them or replace them with dummies ([#1365](https://github.com/ryancinsight/ritk/issues/1365)).
 
+## ritk-interpolation 0.9.0 (unreleased)
+
+### Added
+
+- [minor] `ritk-interpolation` 0.9.0: `GaussianInterpolator<D>` and `LabelGaussianInterpolator<D>` port ITK's `GaussianInterpolateImageFunction` and `LabelImageGaussianInterpolateImageFunction`. Each takes a physical sigma per axis as an aequitas `Length`, a cutoff `alpha` in sigmas and the image's spacing, and rejects a zero, negative or non-finite sigma or alpha. The label interpolator returns the label with the largest Gaussian-weighted vote, so label resampling no longer has to fall back to nearest neighbour ([#1612](https://github.com/ryancinsight/ritk/issues/1612)).
+- [minor] `ritk-interpolation` 0.9.0: `WindowedSincInterpolator<A, W>` takes ITK's window as a type parameter: `CosineWindow`, `HammingWindow`, `WelchWindow`, `LanczosWindow` and `BlackmanWindow`, with `*WindowedSincInterpolator` aliases. `LanczosInterpolator<A>` is now the Lanczos alias, so existing code compiles unchanged. Weights are summed in `f64` like ITK and a grid-point query returns the sample exactly ([#1612](https://github.com/ryancinsight/ritk/issues/1612)).
+
 ## ritk-nifti 0.7.0 (unreleased; was 0.6.1 before the Coeus 0.15 cohort)
 
 Decode unsigned 16-bit intensities with calibration and labels without scaling (#1536).

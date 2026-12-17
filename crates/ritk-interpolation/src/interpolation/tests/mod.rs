@@ -4,6 +4,7 @@
 //! included from here so `cargo test -p ritk-core --lib interpolation::tests`
 //! runs them all as a single suite.
 
+mod gaussian;
 mod linear;
 mod sinc;
 mod sinc_windows;
