@@ -6,5 +6,6 @@
 
 mod linear;
 mod sinc;
+mod sinc_windows;
 mod zero_extent;
 mod zero_pad_window;
