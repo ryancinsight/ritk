@@ -56,6 +56,8 @@ mod tests_recursion;
 #[cfg(test)]
 mod tests_study;
 #[cfg(test)]
+mod tests_table_e1_1;
+#[cfg(test)]
 mod tests_verify;
 #[cfg(test)]
 mod tests_verify_geometry;
