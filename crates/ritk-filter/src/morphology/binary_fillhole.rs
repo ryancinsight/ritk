@@ -147,6 +147,12 @@ impl Default for BinaryFillholeFilter {
 ///
 /// Panics when `data.len()` differs from the product of `dims`.
 pub fn fill_holes_3d(data: &[f32], dims: [usize; 3], fg: impl Into<Foreground>) -> Vec<f32> {
+    fill_holes_core(data, dims, fg.into())
+}
+
+/// Non-generic body of [`fill_holes_3d`], compiled once for every caller's
+/// foreground type.
+fn fill_holes_core(data: &[f32], dims: [usize; 3], fg: Foreground) -> Vec<f32> {
     let [nz, ny, nx] = dims;
     let n = nz * ny * nx;
     assert_eq!(
@@ -154,7 +160,6 @@ pub fn fill_holes_3d(data: &[f32], dims: [usize; 3], fg: impl Into<Foreground>) 
         n,
         "binary fill-hole: data length must match dims"
     );
-    let fg: Foreground = fg.into();
     let mask = fg.classify(data);
     let out = fg.output_value();
 

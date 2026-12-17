@@ -186,8 +186,19 @@ pub fn erode_binary_3d_with_radii(
     fg: impl Into<Foreground>,
     boundary_to_foreground: bool,
 ) -> Vec<f32> {
+    erode_core(data, dims, radii, fg.into(), boundary_to_foreground)
+}
+
+/// Non-generic body of [`erode_binary_3d_with_radii`], compiled once for
+/// every caller's foreground type.
+fn erode_core(
+    data: &[f32],
+    dims: [usize; 3],
+    radii: [usize; 3],
+    fg: Foreground,
+    boundary_to_foreground: bool,
+) -> Vec<f32> {
     let [nz, ny, nx] = dims;
-    let fg: Foreground = fg.into();
     let n = nz * ny * nx;
     assert_eq!(data.len(), n, "binary erosion: data length must match dims");
     let out = fg.output_value();

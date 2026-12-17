@@ -54,7 +54,12 @@ pub(crate) fn closing_safe_border(
     radius: usize,
     fg: impl Into<Foreground>,
 ) -> Vec<f32> {
-    let fg: Foreground = fg.into();
+    closing_core(data, dims, radius, fg.into())
+}
+
+/// Non-generic body of [`closing_safe_border`], compiled once for every
+/// caller's foreground type.
+fn closing_core(data: &[f32], dims: [usize; 3], radius: usize, fg: Foreground) -> Vec<f32> {
     let [nz, ny, nx] = dims;
     let padded_dims = dims.map(|n| n + 2 * radius);
     let [pz, py, px] = padded_dims;

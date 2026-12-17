@@ -158,6 +158,12 @@ pub fn dilate_binary_3d_with_radii(
     radii: [usize; 3],
     fg: impl Into<Foreground>,
 ) -> Vec<f32> {
+    dilate_core(data, dims, radii, fg.into())
+}
+
+/// Non-generic body of [`dilate_binary_3d_with_radii`], compiled once for
+/// every caller's foreground type.
+fn dilate_core(data: &[f32], dims: [usize; 3], radii: [usize; 3], fg: Foreground) -> Vec<f32> {
     let [nz, ny, nx] = dims;
     let n = nz * ny * nx;
     assert_eq!(
@@ -165,7 +171,6 @@ pub fn dilate_binary_3d_with_radii(
         n,
         "binary dilation: data length must match dims"
     );
-    let fg: Foreground = fg.into();
     if n == 0 {
         return Vec::new();
     }
