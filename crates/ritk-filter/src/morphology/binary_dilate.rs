@@ -24,6 +24,8 @@
 //! - `SetBackgroundValue(0.0)`
 //! - `SetBoundaryToForeground(false)` (default)
 //! - Flat rectangular structuring element with the configured axis radii.
+//! - Except the output: ritk writes binary `{0, fg}`, while ITK passes
+//!   non-foreground input values through (#1471; see `Foreground`).
 //!
 //! # Complexity
 //!

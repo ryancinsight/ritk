@@ -51,17 +51,24 @@ impl PartialEq<ForegroundValue> for f32 {
 /// (erode, dilate, open, close, fill-holes) in `ritk-filter` and
 /// `ritk-segmentation` (#1471).
 ///
-/// - [`Foreground::Exactly`]: ITK semantics. `itk::BinaryErodeImageFilter`,
-///   `itk::BinaryDilateImageFilter` and `itk::BinaryFillholeImageFilter` treat
-///   a pixel as foreground iff it equals `ForegroundValue`; every other value,
-///   including a different non-zero label, is background.
+/// - [`Foreground::Exactly`]: the ITK foreground *predicate*.
+///   `itk::BinaryErodeImageFilter`, `itk::BinaryDilateImageFilter` and
+///   `itk::BinaryFillholeImageFilter` treat a pixel as foreground iff it
+///   equals `ForegroundValue`; every other value, including a different
+///   non-zero label, is not foreground.
 /// - [`Foreground::Above`]: threshold semantics, `v > t`, for masks stored as
 ///   probabilities or resampled with linear interpolation, and for 8-bit
 ///   exports (`255`). [`Foreground::BINARY_MASK`] (`v > 0.5`) is the
 ///   `ritk-segmentation` and Python convention.
 ///
 /// Every operation writes binary output `{0, output_value()}`: `ForegroundValue`
-/// for `Exactly`, `1.0` for `Above`.
+/// for `Exactly`, `1.0` for `Above`. This differs from ITK by design (#1471).
+/// ITK passes non-foreground input values through: `BinaryFillholeImageFilter`
+/// masks the input with `LabelMapMaskImageFilter` (`SetFeatureImage(input)`,
+/// `SetNegated(true)`), so a `255` shell under `ForegroundValue = 1` comes back
+/// unchanged, and `BinaryErodeImageFilter` / `BinaryDilateImageFilter` leave
+/// voxels they do not change at their input value. ritk maps every voxel that
+/// is not foreground in the result to `0`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum Foreground {
     /// Foreground iff the voxel equals this value (ITK `SetForegroundValue`).

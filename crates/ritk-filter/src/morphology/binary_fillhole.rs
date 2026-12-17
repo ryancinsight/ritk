@@ -27,6 +27,8 @@
 //! Matches `itk::BinaryFillholeImageFilter` with:
 //! - `SetForegroundValue(foreground_value)` (default 1.0)
 //! - `SetFullyConnected(false)` (6-connectivity, ITK default)
+//! - Except the output: ritk writes binary `{0, fg}`, while ITK passes
+//!   non-foreground input values through (#1471; see `Foreground`).
 //!
 //! # Complexity
 //!

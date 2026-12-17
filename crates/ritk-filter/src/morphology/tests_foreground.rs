@@ -1,9 +1,12 @@
 //! #1471: one typed foreground predicate across every binary morphology core.
 //!
-//! Reference semantics: ITK `BinaryErodeImageFilter`, `BinaryDilateImageFilter`
+//! Reference predicate: ITK `BinaryErodeImageFilter`, `BinaryDilateImageFilter`
 //! and `BinaryFillholeImageFilter` count a pixel as foreground iff it equals
 //! `ForegroundValue` (`Foreground::Exactly`); `Foreground::Above(t)` is the
-//! `v > t` mask convention. Both write binary `{0, output_value()}` output.
+//! `v > t` mask convention. Both write binary `{0, output_value()}` output,
+//! which differs from ITK by design: ITK passes non-foreground input values
+//! through (`itkBinaryFillholeImageFilter.hxx` masks the input with
+//! `LabelMapMaskImageFilter`, `SetNegated(true)`).
 
 use super::binary_closing::closing_safe_border;
 use super::binary_dilate::dilate_binary_3d_with_radii;
@@ -53,9 +56,11 @@ fn above_half_treats_any_mask_value_like_one() {
 }
 
 #[test]
-fn exactly_keeps_itk_equality_semantics() {
-    // ITK BinaryFillhole with ForegroundValue = 1 sees a 255 shell as all
-    // background, so nothing is enclosed and the output is empty.
+fn exactly_uses_the_itk_predicate_with_binary_output() {
+    // Under ForegroundValue = 1 a 255 shell holds no foreground, so nothing is
+    // enclosed. ITK BinaryFillhole would return the shell unchanged (exterior
+    // voxels keep their input value); ritk writes binary output, so every
+    // voxel is 0 (#1471).
     let fill = fill_holes_3d(&shell(255.0), DIMS, ForegroundValue::ONE);
     assert_eq!(count(&fill), 0);
     let fill = fill_holes_3d(&shell(255.0), DIMS, 255.0);
