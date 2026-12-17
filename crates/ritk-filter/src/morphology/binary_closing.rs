@@ -35,7 +35,7 @@
 
 use super::binary_dilate::dilate_binary_3d;
 use super::binary_erode::erode_binary_3d;
-use super::types::ForegroundValue;
+use super::types::{Foreground, ForegroundValue};
 use ritk_image::tensor::Backend;
 use ritk_image::Image;
 use ritk_tensor_ops::{extract_vec, rebuild};
@@ -52,8 +52,9 @@ pub(crate) fn closing_safe_border(
     data: &[f32],
     dims: [usize; 3],
     radius: usize,
-    fg: ForegroundValue,
+    fg: impl Into<Foreground>,
 ) -> Vec<f32> {
+    let fg: Foreground = fg.into();
     let [nz, ny, nx] = dims;
     let padded_dims = dims.map(|n| n + 2 * radius);
     let [pz, py, px] = padded_dims;
@@ -66,7 +67,7 @@ pub(crate) fn closing_safe_border(
         }
     }
     let dilated = dilate_binary_3d(&padded, padded_dims, radius, fg);
-    let closed = erode_binary_3d(&dilated, padded_dims, radius, fg);
+    let closed = erode_binary_3d(&dilated, padded_dims, radius, fg.output_predicate());
     let mut out = Vec::with_capacity(nz * ny * nx);
     for z in 0..nz {
         for y in 0..ny {
@@ -88,8 +89,8 @@ pub(crate) fn closing_safe_border(
 pub struct BinaryMorphologicalClosing {
     /// Structuring element half-width in voxels.
     radius: usize,
-    /// Voxel value treated as foreground. Default: 1.0.
-    foreground_value: ForegroundValue,
+    /// Foreground predicate. Default: `Exactly(1.0)` (ITK).
+    foreground: Foreground,
 }
 
 impl BinaryMorphologicalClosing {
@@ -97,13 +98,14 @@ impl BinaryMorphologicalClosing {
     pub fn new(radius: usize) -> Self {
         Self {
             radius,
-            foreground_value: ForegroundValue::ONE,
+            foreground: Foreground::Exactly(ForegroundValue::ONE),
         }
     }
 
-    /// Set the foreground value (ITK `SetForegroundValue`).
-    pub fn with_foreground(mut self, v: impl Into<ForegroundValue>) -> Self {
-        self.foreground_value = v.into();
+    /// Set the foreground predicate. An `f32` or [`ForegroundValue`] selects
+    /// ITK `SetForegroundValue` equality; [`Foreground::Above`] a threshold.
+    pub fn with_foreground(mut self, v: impl Into<Foreground>) -> Self {
+        self.foreground = v.into();
         self
     }
 
@@ -115,7 +117,7 @@ impl BinaryMorphologicalClosing {
         let (vals, dims) = extract_vec(image)?;
 
         // Closing = erode(dilate(f)) on a safe-border-padded grid.
-        let result = closing_safe_border(&vals, dims, self.radius, self.foreground_value);
+        let result = closing_safe_border(&vals, dims, self.radius, self.foreground);
 
         Ok(rebuild(result, dims, image))
     }
@@ -132,7 +134,7 @@ impl BinaryMorphologicalClosing {
         let (vals, dims) = ritk_tensor_ops::native::extract_image_vec(image)?;
 
         // Closing = erode(dilate(f)) on a safe-border-padded grid.
-        let result = closing_safe_border(&vals, dims, self.radius, self.foreground_value);
+        let result = closing_safe_border(&vals, dims, self.radius, self.foreground);
 
         crate::native_support::rebuild_image(result, dims, image, backend)
     }

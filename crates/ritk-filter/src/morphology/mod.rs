@@ -110,7 +110,7 @@ pub mod iterate_structure;
 pub use iterate_structure::{iterate_structure, iterate_structure_with_origin, BoolStructure};
 
 pub mod types;
-pub use types::ForegroundValue;
+pub use types::{Foreground, ForegroundValue};
 
 /// Convert one physical radius to independent `[z, y, x]` voxel radii.
 ///

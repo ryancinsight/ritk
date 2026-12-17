@@ -37,7 +37,7 @@
 //!   using mathematical morphology. *IEEE TPAMI*, 9(4), 532–550.
 //! - Soille, P. (2003). *Morphological Image Analysis*, 2nd ed. Springer.
 
-use super::types::ForegroundValue;
+use super::types::{Foreground, ForegroundValue};
 use moirai;
 use ritk_image::tensor::Backend;
 use ritk_image::Image;
@@ -58,8 +58,8 @@ use ritk_tensor_ops::{extract_vec, rebuild};
 pub struct BinaryErodeFilter {
     /// Structuring-element half-width in `[z, y, x]` voxels.
     radii: [usize; 3],
-    /// Voxel value treated as foreground. Default: 1.0.
-    foreground_value: ForegroundValue,
+    /// Foreground predicate. Default: `Exactly(1.0)` (ITK).
+    foreground: Foreground,
     /// Whether out-of-image neighbours count as foreground. Default: `true`.
     boundary_to_foreground: bool,
 }
@@ -69,7 +69,7 @@ impl BinaryErodeFilter {
     pub fn new(radius: usize) -> Self {
         Self {
             radii: [radius; 3],
-            foreground_value: ForegroundValue::ONE,
+            foreground: Foreground::Exactly(ForegroundValue::ONE),
             boundary_to_foreground: true,
         }
     }
@@ -93,16 +93,17 @@ impl BinaryErodeFilter {
         self
     }
 
-    /// Set the foreground value (ITK `SetForegroundValue`).
-    pub fn with_foreground(mut self, v: impl Into<ForegroundValue>) -> Self {
-        self.foreground_value = v.into();
+    /// Set the foreground predicate. An `f32` or [`ForegroundValue`] selects
+    /// ITK `SetForegroundValue` equality; [`Foreground::Above`] a threshold.
+    pub fn with_foreground(mut self, v: impl Into<Foreground>) -> Self {
+        self.foreground = v.into();
         self
     }
 
     /// Apply binary erosion to a 3-D image.
     ///
     /// Returns a new image with identical shape and spatial metadata.
-    /// Output voxels are `foreground_value` (foreground) or `0.0` (background).
+    /// Output voxels are the predicate's `output_value()` or `0.0`.
     pub fn apply<B: Backend>(&self, image: &Image<f32, B, 3>) -> anyhow::Result<Image<f32, B, 3>> {
         let (vals, dims) = extract_vec(image)?;
 
@@ -110,7 +111,7 @@ impl BinaryErodeFilter {
             &vals,
             dims,
             self.radii,
-            self.foreground_value,
+            self.foreground,
             self.boundary_to_foreground,
         );
 
@@ -132,7 +133,7 @@ impl BinaryErodeFilter {
             &vals,
             dims,
             self.radii,
-            self.foreground_value,
+            self.foreground,
             self.boundary_to_foreground,
         );
 
@@ -153,35 +154,47 @@ impl Default for BinaryErodeFilter {
 /// # Invariants
 ///
 /// - Output length = `nz × ny × nx`.
-/// - `Output[i]` ∈ {foreground_value, 0.0}.
-/// - `Output[i]` = foreground_value iff all in-image (2r+1)³ neighbours = fg;
-///   out-of-image neighbours count as foreground (ITK default
+/// - `Output[i]` ∈ {`fg.output_value()`, 0.0}.
+/// - `Output[i]` is foreground iff all in-image (2r+1)³ neighbours satisfy
+///   the predicate; out-of-image neighbours count as foreground (ITK default
 ///   `BoundaryToForeground = true`).
 pub(crate) fn erode_binary_3d(
     data: &[f32],
     dims: [usize; 3],
     radius: usize,
-    fg: ForegroundValue,
+    fg: impl Into<Foreground>,
 ) -> Vec<f32> {
     erode_binary_3d_with_radii(data, dims, [radius; 3], fg, true)
 }
 
-/// Binary erosion with independent `[z, y, x]` voxel radii.
+/// Binary erosion with independent `[z, y, x]` voxel radii: the single
+/// binary-erosion core shared by [`BinaryErodeFilter`], the native helpers and
+/// `ritk-segmentation`'s `BinaryErosion` (#1471).
 ///
 /// `boundary_to_foreground` decides whether out-of-image neighbours count as
 /// foreground (`true`, ITK default) or background (`false`).
-pub(crate) fn erode_binary_3d_with_radii(
+///
+/// # Panics
+///
+/// Panics when `data.len()` differs from the product of `dims`.
+pub fn erode_binary_3d_with_radii(
     data: &[f32],
     dims: [usize; 3],
     radii: [usize; 3],
-    fg: ForegroundValue,
+    fg: impl Into<Foreground>,
     boundary_to_foreground: bool,
 ) -> Vec<f32> {
     let [nz, ny, nx] = dims;
-    let fg: f32 = fg.into();
+    let fg: Foreground = fg.into();
     let n = nz * ny * nx;
+    assert_eq!(data.len(), n, "binary erosion: data length must match dims");
+    let out = fg.output_value();
+    let mask = fg.classify(data);
 
     moirai::map_collect_index_with::<moirai::Adaptive, _, _>(n, |flat| {
+        if !mask[flat] {
+            return 0.0_f32;
+        }
         let iz = flat / (ny * nx);
         let iy = (flat / nx) % ny;
         let ix = flat % nx;
@@ -204,10 +217,10 @@ pub(crate) fn erode_binary_3d_with_radii(
                 {
                     return boundary_to_foreground;
                 }
-                data[zz as usize * ny * nx + yy as usize * nx + xx as usize] == fg
+                mask[zz as usize * ny * nx + yy as usize * nx + xx as usize]
             });
         if all_fg {
-            fg
+            out
         } else {
             0.0_f32
         }
