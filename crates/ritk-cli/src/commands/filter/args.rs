@@ -196,7 +196,7 @@ pub struct EdgeArgs {
 /// Discrete Gaussian parameters (variance-based smoothing).
 #[derive(Args, Debug, Default)]
 pub struct DiscreteArgs {
-    /// Gaussian variance σ² in physical units².
+    /// Gaussian variance σ² in physical units², finite and >= 0 (0 = identity).
     #[arg(long, default_value = "1.0", value_name = "FLOAT")]
     pub variance: f64,
     /// Kernel truncation tolerance in (0, 1).

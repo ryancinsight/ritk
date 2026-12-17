@@ -4,6 +4,7 @@
 )]
 // ── Metric implementations ───────────────────────────────────────────────────
 
+use aequitas::systems::si::units::Millimeter;
 use anyhow::Result;
 use ritk_statistics::image_statistics::native::compute_statistics as compute_native_statistics;
 use ritk_statistics::{
@@ -73,7 +74,7 @@ pub(super) fn run_dice(args: &StatsArgs) -> Result<()> {
 
 /// Compute the Hausdorff distance between two binary masks.
 ///
-/// Physical spacing from the input image is used for distance computation.
+/// Both masks must share one physical grid; the spacing is read from them.
 pub(super) fn run_hausdorff(args: &StatsArgs) -> Result<()> {
     let image = super::super::read_image(&args.input)?;
     let ref_path = args.reference.as_ref().ok_or_else(|| {
@@ -81,9 +82,7 @@ pub(super) fn run_hausdorff(args: &StatsArgs) -> Result<()> {
     })?;
     let reference = super::super::read_image(ref_path)?;
 
-    let sp = image.spacing();
-    let spacing: [f64; 3] = [sp[0], sp[1], sp[2]];
-    let value = hausdorff_distance_native(&image, &reference, &spacing)?;
+    let value = hausdorff_distance_native(&image, &reference)?.in_unit::<Millimeter>();
     println!(
         "Hausdorff distance: {:.6} mm (input={}, reference={})",
         value,
@@ -145,7 +144,7 @@ pub(super) fn run_ssim(args: &StatsArgs) -> Result<()> {
 
 /// Compute the symmetric mean surface distance between two binary masks.
 ///
-/// Physical spacing from the input image is used for distance computation.
+/// Both masks must share one physical grid; the spacing is read from them.
 pub(super) fn run_mean_surface_distance(args: &StatsArgs) -> Result<()> {
     let image = super::super::read_image(&args.input)?;
     let ref_path = args.reference.as_ref().ok_or_else(|| {
@@ -153,9 +152,7 @@ pub(super) fn run_mean_surface_distance(args: &StatsArgs) -> Result<()> {
     })?;
     let reference = super::super::read_image(ref_path)?;
 
-    let sp = image.spacing();
-    let spacing: [f64; 3] = [sp[0], sp[1], sp[2]];
-    let value = mean_surface_distance_native(&image, &reference, &spacing)?;
+    let value = mean_surface_distance_native(&image, &reference)?.in_unit::<Millimeter>();
     println!(
         "Mean surface distance: {:.6} mm (input={}, reference={})",
         value,

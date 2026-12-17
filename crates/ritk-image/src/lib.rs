@@ -8,6 +8,7 @@ pub mod axis_permutation;
 pub mod color;
 pub mod grid;
 pub mod metadata;
+pub mod physical_space;
 pub mod region;
 #[cfg(any(test, feature = "test-helpers"))]
 pub mod test_support;

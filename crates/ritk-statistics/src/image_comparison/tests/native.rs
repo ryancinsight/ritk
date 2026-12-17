@@ -13,7 +13,7 @@
 //!   4e-6`; `PARITY_DIFF = 1e-4` covers it with margin.
 #![expect(clippy::unwrap_used, reason = "ratchet RITK-UNWRAP-1")]
 
-use super::{make_image, F32_TOL};
+use super::{in_mm, make_image, F32_TOL, F64_TOL};
 use crate::image_comparison as coeus_metrics;
 use crate::image_comparison::native as native_metrics;
 use coeus_core::MoiraiBackend;
@@ -175,8 +175,8 @@ fn hausdorff_identical_is_zero() {
     let mut mask = vec![0.0f32; 27];
     mask[13] = 1.0; // single interior voxel: its own boundary
     let img = make_native(mask, [3, 3, 3]);
-    let hd = native_metrics::hausdorff_distance(&img, &img, &[1.0, 1.0, 1.0]).unwrap();
-    assert!(hd.abs() < F32_TOL, "identical masks -> HD = 0, got {hd}");
+    let hd = in_mm(native_metrics::hausdorff_distance(&img, &img));
+    assert!(hd.abs() < F64_TOL, "identical masks -> HD = 0, got {hd}");
 }
 
 #[test]
@@ -189,19 +189,18 @@ fn hausdorff_matches_coeus_exactly() {
     for v in gt.iter_mut().take(18).skip(9) {
         *v = 1.0; // second z-slice
     }
-    let spacing = [1.0, 1.0, 1.0];
-    let bh = coeus_metrics::hausdorff_distance(
+    let bh = in_mm(coeus_metrics::hausdorff_distance(
         &make_image(pred.clone(), [3, 3, 3]),
         &make_image(gt.clone(), [3, 3, 3]),
-        &spacing,
-    );
-    let nh = native_metrics::hausdorff_distance(
+    ));
+    let nh = in_mm(native_metrics::hausdorff_distance(
         &make_native(pred, [3, 3, 3]),
         &make_native(gt, [3, 3, 3]),
-        &spacing,
-    )
-    .unwrap();
-    assert!((bh - nh).abs() <= PARITY_EXACT, "HD coeus={bh} native={nh}");
+    ));
+    assert!(
+        (bh - nh).abs() <= f64::from(PARITY_EXACT),
+        "HD coeus={bh} native={nh}"
+    );
 }
 
 #[test]
@@ -214,20 +213,16 @@ fn mean_surface_distance_matches_coeus_exactly() {
     for v in gt.iter_mut().take(18).skip(9) {
         *v = 1.0;
     }
-    let spacing = [1.0, 1.0, 1.0];
-    let bm = coeus_metrics::mean_surface_distance(
+    let bm = in_mm(coeus_metrics::mean_surface_distance(
         &make_image(pred.clone(), [3, 3, 3]),
         &make_image(gt.clone(), [3, 3, 3]),
-        &spacing,
-    );
-    let nm = native_metrics::mean_surface_distance(
+    ));
+    let nm = in_mm(native_metrics::mean_surface_distance(
         &make_native(pred, [3, 3, 3]),
         &make_native(gt, [3, 3, 3]),
-        &spacing,
-    )
-    .unwrap();
+    ));
     assert!(
-        (bm - nm).abs() <= PARITY_EXACT,
+        (bm - nm).abs() <= f64::from(PARITY_EXACT),
         "MSD coeus={bm} native={nm}"
     );
 }

@@ -14,6 +14,23 @@ Move every `coeus-*` dependency from 0.14.0 to 0.15.0. No source changes were ne
 
 - [minor] Dependency bump only: `ritk-analyze` 0.7.0, `ritk-core` 0.14.0, `ritk-filter` 0.8.0, `ritk-image` 0.8.0, `ritk-image-io` 0.4.0, `ritk-interpolation` 0.9.0, `ritk-jpeg` 0.7.0, `ritk-metaimage` 0.6.0, `ritk-mgh` 0.9.0, `ritk-mif` 0.6.0, `ritk-minc` 0.7.0, `ritk-model` 0.6.0, `ritk-nifti` 0.7.0, `ritk-nrrd` 0.6.0, `ritk-png` 0.6.0, `ritk-registration` 0.59.0, `ritk-segmentation` 0.8.0, `ritk-statistics` 0.9.0, `ritk-tensor-ops` 0.6.0, `ritk-tiff` 0.6.0, `ritk-transform` 0.6.0, `ritk-vtk` 0.7.0.
 
+## Physical units at measurement boundaries (unreleased)
+
+Transducer and surface-distance inputs carry their units, and paired images must share one physical space ([#1523](https://github.com/ryancinsight/ritk/issues/1523), [#1525](https://github.com/ryancinsight/ritk/issues/1525)).
+
+### Breaking
+
+- [major] `ritk-block-matching` (0.2.1 is published, so the next release is 0.3.0): `radius_from_bandwidth` and `BlockMatchingConfig::from_transducer_bandwidth` take Aequitas `Velocity`, `Frequency` and `Length` and a validated `FractionalBandwidth` in (0, 1] instead of four raw `f64` with the spacing in metres, so a ritk millimetre spacing converts exactly. An axial spacing coarser than twice the resolution cell c / (2 f_c BW), which rounds the radius to zero samples, is now an error instead of being clamped to the minimum kernel (#1523).
+- [major] `ritk-statistics` 0.9.0: `hausdorff_distance`, `mean_surface_distance` and their `_native` forms drop the `spacing` argument, read the spacing from the masks, require both masks to share one physical space and return `anyhow::Result<Length>` instead of `f32`. `LabelShapeStatisticsExtended` types `perimeter`, `equivalent_spherical_perimeter` and `principal_moments` as `Area` and `feret_diameter` and `equivalent_spherical_radius` as `Length`, and `compute_label_shape_statistics_extended_from_slices` takes `&Spacing<3>` instead of `[f64; 3]` (#1525).
+
+### Added
+
+- [minor] `ritk-image` 0.8.0: `Image::ensure_same_physical_space` checks that two images share origin, spacing and direction within ITK's default 1e-6 tolerances and have the same coordinate map. Its coordinate tolerance scales with the smallest spacing, which is stricter than ITK's x spacing on anisotropic grids. The CLI registration guard and the Python registration bindings now use it instead of their own copies (#1525).
+
+### Fixed
+
+- [patch] `ritk stats hausdorff` and `ritk stats mean-surface-distance`, and Python `hausdorff_distance` and `mean_surface_distance`, error (Python `ValueError`) when the two masks are on different grids. Python used to take the spacing from `image1` and never checked `image2`. Python now returns the distance as a full-precision `float` without the old `f32` rounding (#1525).
+
 ## Same-grid outputs keep a beam-space coordinate map (unreleased)
 
 A filter or segmentation on a curvilinear, phased-array or slice-series image returned its output with a Cartesian map, so every voxel's physical point moved by tens of millimetres ([#1179](https://github.com/ryancinsight/ritk/issues/1179)). The fix lives in `ritk-image`, and every same-grid scalar output in `ritk-filter`, `ritk-segmentation` and `ritk-registration` now goes through it. The Python bindings and CLI conversions are tracked in [#1576](https://github.com/ryancinsight/ritk/issues/1576). `ColorVolume` has no coordinate map yet, so colormap, overlay and gradient outputs are tracked in [#1575](https://github.com/ryancinsight/ritk/issues/1575).
@@ -44,6 +61,7 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 
 - [patch] Correct physical Euclidean distance near coincident crossings and remove the finite cap on squared distances ([#1535](https://github.com/ryancinsight/ritk/issues/1535)). Uniform masks now follow the finite ITK convention for a missing Maurer border.
 - [patch] `BinShrinkImageFilter` with every factor 1 returns the input grid, so a beam-space input keeps its coordinate map ([#1179](https://github.com/ryancinsight/ritk/issues/1179)). Binary closing with a radius above 0 is now tested to keep the map too.
+- [patch] `GaussianSigma::new` also rejects a non-finite sigma, and the new `GaussianSigma::try_new` returns an `InvalidGaussianSigma` error. The CLI level-set commands and the Python Gaussian, Canny, LoG, unsharp-mask, coherence-diffusion, level-set and LDDMM bindings validate user sigma with it instead of `new_unchecked`, so a zero, negative or NaN sigma is an error rather than silently skipped smoothing; Python `discrete_gaussian(variance=0)` returns the input (ITK's one-tap kernel) instead of panicking, and `ritk filter discrete-gaussian --variance inf` or `nan` is an error instead of a panic ([#1531](https://github.com/ryancinsight/ritk/issues/1531)).
 
 ## ritk-annotation 0.6.1 (unreleased)
 

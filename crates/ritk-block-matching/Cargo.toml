@@ -13,12 +13,14 @@ edition.workspace = true
 license.workspace = true
 
 # The API is `&[f32]` buffers plus dimensions and returns plain `f64`
-# displacements, so it needs no image, tensor or registration crate. Consumers
+# displacements, so it needs no image, tensor or registration crate. Transducer
+# physics inputs are aequitas quantities (ADR 0074), a dependency-light crate. Consumers
 # that only track speckle, kwavers' elastography among them, take it without
 # inheriting that stack. The FFT metric uses Apollo's FFT provider, which brings
 # the leto, moirai, hermes and mnemosyne compute crates but no image or tensor
 # crate.
 [dependencies]
+aequitas = { workspace = true }
 anyhow = { workspace = true }
 apollo-fft = { workspace = true }
 eunomia = { workspace = true }

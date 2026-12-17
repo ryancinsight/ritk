@@ -5476,6 +5476,7 @@ dependencies = [
 name = "ritk-block-matching"
 version = "0.2.1"
 dependencies = [
+ "aequitas",
  "anyhow",
  "apollo-fft",
  "eunomia",
@@ -5486,6 +5487,7 @@ dependencies = [
 name = "ritk-cli"
 version = "0.3.0"
 dependencies = [
+ "aequitas",
  "anyhow",
  "clap",
  "coeus-core",
@@ -5961,6 +5963,7 @@ dependencies = [
 name = "ritk-python"
 version = "0.14.0"
 dependencies = [
+ "aequitas",
  "anyhow",
  "coeus-core",
  "coeus-tensor",
@@ -6126,6 +6129,7 @@ dependencies = [
 name = "ritk-statistics"
 version = "0.9.0"
 dependencies = [
+ "aequitas",
  "anyhow",
  "coeus-core",
  "coeus-tensor",

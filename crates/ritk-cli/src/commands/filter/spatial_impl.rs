@@ -189,8 +189,8 @@ pub(super) fn run_canny(args: &FilterArgs) -> Result<()> {
     use ritk_filter::CannyEdgeDetector;
 
     let image = read_image(&args.input)?;
-    let sigma = GaussianSigma::new(args.smoothing.sigma)
-        .ok_or_else(|| anyhow!("--sigma must be > 0, got {}", args.smoothing.sigma))?;
+    let sigma =
+        GaussianSigma::try_new(args.smoothing.sigma).map_err(|e| anyhow!("--sigma: {e}"))?;
     let backend = Backend::default();
     let detector = CannyEdgeDetector::new(sigma, args.edge.low as f64, args.edge.high as f64);
     let filtered = detector.apply_native(&image, &backend)?;
@@ -253,8 +253,8 @@ pub(super) fn run_log(args: &FilterArgs) -> Result<()> {
     use ritk_filter::LaplacianOfGaussianFilter;
 
     let image = read_image(&args.input)?;
-    let sigma = GaussianSigma::new(args.smoothing.sigma)
-        .ok_or_else(|| anyhow!("--sigma must be > 0, got {}", args.smoothing.sigma))?;
+    let sigma =
+        GaussianSigma::try_new(args.smoothing.sigma).map_err(|e| anyhow!("--sigma: {e}"))?;
     let backend = Backend::default();
     let filter = LaplacianOfGaussianFilter::new(sigma);
     let filtered = filter.apply_native(&image, &backend)?;

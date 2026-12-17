@@ -35,8 +35,7 @@ pub(super) fn run_gaussian(args: &FilterArgs) -> Result<()> {
     // sigma ≤ 0 is documented as a no-op at the CLI level; skip the filter
     // and return the image unmodified rather than constructing a near-zero sigma.
     let filtered = if sigma > 0.0 {
-        let sigma = GaussianSigma::new(sigma)
-            .ok_or_else(|| anyhow::anyhow!("--sigma must be > 0, got {}", sigma))?;
+        let sigma = GaussianSigma::try_new(sigma).map_err(|e| anyhow::anyhow!("--sigma: {e}"))?;
         let filter = GaussianFilter::<Backend>::new(vec![sigma; 3]);
         filter.apply_native(&image, &backend)?
     } else {
@@ -245,10 +244,14 @@ pub(super) fn run_discrete_gaussian(args: &FilterArgs) -> Result<()> {
         "discrete-gaussian requires native input/output formats"
     );
 
-    // variance < 0 is invalid; variance = 0 is identity (no smoothing applied).
-    if variance < 0.0 {
-        anyhow::bail!("--variance must be non-negative, got {}", variance);
-    }
+    // A negative or non-finite variance is invalid (NaN fails every
+    // comparison, so check finiteness explicitly); variance = 0 is the
+    // identity, matching ITK's one-tap `GaussianOperator` and the Python
+    // `discrete_gaussian` twin.
+    anyhow::ensure!(
+        variance.is_finite() && variance >= 0.0,
+        "--variance must be finite and >= 0, got {variance}"
+    );
     let image = read_image(&args.input)?;
     if variance == 0.0 {
         write_image(&args.output, &image, output_format)?;
@@ -261,8 +264,7 @@ pub(super) fn run_discrete_gaussian(args: &FilterArgs) -> Result<()> {
     }
 
     // CLI accepts variance (σ²); DiscreteGaussianFilter API takes sigma (σ).
-    let sigma = GaussianSigma::new(variance.sqrt())
-        .expect("invariant: sqrt of positive variance yields positive sigma");
+    let sigma = GaussianSigma::try_new(variance.sqrt()).map_err(|e| anyhow!("--variance: {e}"))?;
     let filter = DiscreteGaussianFilter::<Backend>::new(vec![sigma])
         .with_maximum_error(args.discrete.maximum_error)
         .with_spacing_mode(args.discrete.spacing_mode);
@@ -285,12 +287,15 @@ pub(super) fn run_discrete_gaussian(args: &FilterArgs) -> Result<()> {
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 #[cfg(test)]
+#[path = "tests_discrete_gaussian.rs"]
+mod tests_discrete_gaussian;
+
+#[cfg(test)]
 mod tests {
     #![expect(clippy::unwrap_used, reason = "ratchet RITK-UNWRAP-1")]
     use super::*;
     use crate::commands::filter::{default_args, make_test_image, FilterKind};
     use crate::commands::{read_image, write_image, Backend};
-    use ritk_filter::SpacingMode;
     use ritk_io::ImageFormat;
     use tempfile::tempdir;
 
@@ -424,56 +429,6 @@ mod tests {
         let out_img = crate::commands::read_image(&output)
             .expect("curvature output must be natively readable");
         assert_eq!(out_img.shape(), [5, 5, 5], "output shape must match input");
-    }
-
-    #[test]
-    fn test_filter_discrete_gaussian_creates_output() {
-        let dir = tempdir().unwrap();
-        let input = dir.path().join("input.nii");
-        let output = dir.path().join("out.nii");
-
-        ritk_io::write_nifti(&input, &make_test_image()).unwrap();
-
-        let mut args = default_args(input, output.clone(), FilterKind::DiscreteGaussian);
-        args.discrete.variance = 1.0;
-        args.discrete.maximum_error = 0.01;
-        args.discrete.spacing_mode = SpacingMode::Physical;
-        run_discrete_gaussian(&args).expect("discrete-gaussian must succeed");
-        let out_img = crate::commands::read_image(&output)
-            .expect("discrete Gaussian output must be natively readable");
-        assert_eq!(out_img.shape(), [5, 5, 5], "output shape must match input");
-    }
-
-    #[test]
-    fn test_filter_discrete_gaussian_sigma_zero_variance_is_noop_on_sum() {
-        let dir = tempdir().unwrap();
-        let input = dir.path().join("input.mha");
-        let output = dir.path().join("out.mha");
-
-        let image = make_test_image();
-        let input_sum: f32 = image
-            .data_slice()
-            .expect("invariant: fixture storage is contiguous")
-            .iter()
-            .copied()
-            .sum();
-        ritk_io::write_metaimage(&input, &image).unwrap();
-
-        let mut args = default_args(input, output.clone(), FilterKind::DiscreteGaussian);
-        args.discrete.variance = 0.0;
-        run_discrete_gaussian(&args).expect("zero-variance discrete Gaussian must succeed");
-        let out_img = crate::commands::read_image(&output)
-            .expect("identity output must be natively readable");
-        let output_sum: f32 = out_img
-            .data_slice()
-            .expect("contiguous native output")
-            .iter()
-            .copied()
-            .sum();
-        assert!(
-            (input_sum - output_sum).abs() < 1e-3 * input_sum.abs().max(1.0),
-            "discrete-gaussian zero variance must preserve voxel sum (input={input_sum}, output={output_sum})"
-        );
     }
 
     #[test]

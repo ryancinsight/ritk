@@ -1,4 +1,7 @@
-use coeus_core::CpuAddressableStorage;
+use aequitas::systems::si::quantities::Length;
+use aequitas::systems::si::units::Millimeter;
+use anyhow::Context;
+use coeus_core::{ComputeBackend, CpuAddressableStorage};
 use ritk_image::tensor::Backend;
 use ritk_image::Image;
 use ritk_tensor_ops::extract_vec_infallible;
@@ -143,7 +146,7 @@ pub(crate) fn hausdorff_from_flat<const D: usize>(
     gt_flat: &[f32],
     gt_shape: [usize; D],
     spacing: &[f64; D],
-) -> f32 {
+) -> f64 {
     let boundary_p = extract_boundary_physical(pred_flat, pred_shape, spacing);
     let boundary_g = extract_boundary_physical(gt_flat, gt_shape, spacing);
 
@@ -154,7 +157,7 @@ pub(crate) fn hausdorff_from_flat<const D: usize>(
     let hd_p_to_g = directed_hausdorff(&boundary_p, &boundary_g);
     let hd_g_to_p = directed_hausdorff(&boundary_g, &boundary_p);
 
-    hd_p_to_g.max(hd_g_to_p) as f32
+    hd_p_to_g.max(hd_g_to_p)
 }
 
 /// Symmetric mean surface distance over two flat binary masks (shared host core).
@@ -164,7 +167,7 @@ pub(crate) fn msd_from_flat<const D: usize>(
     gt_flat: &[f32],
     gt_shape: [usize; D],
     spacing: &[f64; D],
-) -> f32 {
+) -> f64 {
     let boundary_p = extract_boundary_physical(pred_flat, pred_shape, spacing);
     let boundary_g = extract_boundary_physical(gt_flat, gt_shape, spacing);
 
@@ -175,33 +178,77 @@ pub(crate) fn msd_from_flat<const D: usize>(
     let msd_p_to_g = directed_msd(&boundary_p, &boundary_g);
     let msd_g_to_p = directed_msd(&boundary_g, &boundary_p);
 
-    ((msd_p_to_g + msd_g_to_p) / 2.0) as f32
+    (msd_p_to_g + msd_g_to_p) / 2.0
+}
+
+/// Physical spacing shared by both masks, in tensor order `[s_0, .., s_{D-1}]`.
+///
+/// Both masks must occupy one physical space (ADR 0074 rule 4): the spacing is
+/// read from the images, never passed beside them, so a mask on another grid or
+/// a spacing in another axis order cannot reach the distance loop (#1525).
+pub(super) fn shared_spacing<B, const D: usize>(
+    prediction: &Image<f32, B, D>,
+    ground_truth: &Image<f32, B, D>,
+) -> anyhow::Result<[f64; D]>
+where
+    B: ComputeBackend,
+{
+    prediction
+        .ensure_same_physical_space(ground_truth)
+        .context("surface distance: prediction and ground truth must share one physical grid")?;
+    Ok(prediction.spacing().to_array())
+}
+
+/// Wrap a distance computed in the images' millimetre spacing as a `Length`.
+pub(super) fn millimetres(value: f64) -> Length {
+    Length::from_unit::<Millimeter>(value)
 }
 
 /// Compute the Hausdorff distance between two binary segmentation masks.
-pub fn hausdorff_distance<B: Backend, const D: usize>(
+///
+/// Distances are physical, from the masks' shared spacing (millimetres for
+/// every ritk reader). Returns zero when both boundaries are empty.
+///
+/// # Errors
+///
+/// Returns an error when the masks do not occupy the same physical space
+/// (origin, spacing, direction or coordinate map).
+pub fn hausdorff_distance<B, const D: usize>(
     prediction: &Image<f32, B, D>,
     ground_truth: &Image<f32, B, D>,
-    spacing: &[f64; D],
-) -> f32
+) -> anyhow::Result<Length>
 where
+    B: Backend,
     B::DeviceBuffer<f32>: CpuAddressableStorage<f32>,
 {
+    let spacing = shared_spacing(prediction, ground_truth)?;
     let (pred_flat, pred_shape) = extract_vec_infallible(prediction);
     let (gt_flat, gt_shape) = extract_vec_infallible(ground_truth);
-    hausdorff_from_flat(&pred_flat, pred_shape, &gt_flat, gt_shape, spacing)
+    Ok(millimetres(hausdorff_from_flat(
+        &pred_flat, pred_shape, &gt_flat, gt_shape, &spacing,
+    )))
 }
 
 /// Compute the symmetric mean surface distance between two binary masks.
-pub fn mean_surface_distance<B: Backend, const D: usize>(
+///
+/// Distances are physical, from the masks' shared spacing. Returns zero when
+/// both boundaries are empty.
+///
+/// # Errors
+///
+/// Returns an error when the masks do not occupy the same physical space.
+pub fn mean_surface_distance<B, const D: usize>(
     prediction: &Image<f32, B, D>,
     ground_truth: &Image<f32, B, D>,
-    spacing: &[f64; D],
-) -> f32
+) -> anyhow::Result<Length>
 where
+    B: Backend,
     B::DeviceBuffer<f32>: CpuAddressableStorage<f32>,
 {
+    let spacing = shared_spacing(prediction, ground_truth)?;
     let (pred_flat, pred_shape) = extract_vec_infallible(prediction);
     let (gt_flat, gt_shape) = extract_vec_infallible(ground_truth);
-    msd_from_flat(&pred_flat, pred_shape, &gt_flat, gt_shape, spacing)
+    Ok(millimetres(msd_from_flat(
+        &pred_flat, pred_shape, &gt_flat, gt_shape, &spacing,
+    )))
 }
