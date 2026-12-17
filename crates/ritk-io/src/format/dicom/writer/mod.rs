@@ -6,6 +6,8 @@
 //! - keep pixel-module ordering stable
 //! - verify private tag propagation for supported scalar tags
 
+mod corrected;
+pub use corrected::CorrectedSeries;
 pub(crate) mod decimal_string;
 pub(crate) mod elements;
 mod error;
