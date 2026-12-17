@@ -396,8 +396,13 @@ LOOKUP_TABLE default
 
     #[test]
     fn legacy_writer_rejects_non_cartesian_map_without_truncating_output() {
-        let geometry = CurvilinearArray::centred(1.0e-4, 0.06, 0.5_f64.to_radians(), 129)
-            .expect("valid curvilinear geometry");
+        let geometry = CurvilinearArray::centred(
+            ritk_spatial::length_metres(1.0e-4),
+            ritk_spatial::length_metres(0.06),
+            ritk_spatial::angle_radians(0.5_f64.to_radians()),
+            129,
+        )
+        .expect("valid curvilinear geometry");
         let image = native_image(
             file_axes_direction(),
             CoordinateMap::CurvilinearArray(geometry),

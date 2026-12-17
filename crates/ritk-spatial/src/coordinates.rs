@@ -13,6 +13,25 @@
 use std::marker::PhantomData;
 use std::ops::{Index, IndexMut};
 
+use aequitas::systems::si::quantities::{Angle, Length};
+use aequitas::systems::si::units::{Meter, Radian};
+
+/// A length whose numeric value is already in metres.
+///
+/// Beam-geometry files and the historical constructors stored metres. This is
+/// the one conversion from that number; `Length::from_unit::<Millimeter>` is
+/// the conversion from a millimetre.
+#[must_use]
+pub fn length_metres(metres: f64) -> Length {
+    Length::from_unit::<Meter>(metres)
+}
+
+/// An angle whose numeric value is already in radians.
+#[must_use]
+pub fn angle_radians(radians: f64) -> Angle {
+    Angle::from_unit::<Radian>(radians)
+}
+
 /// Component `d` is shape axis `d` (slowest axis first).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TensorOrder;

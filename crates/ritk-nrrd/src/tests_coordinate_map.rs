@@ -6,25 +6,31 @@
 
 use super::*;
 use ritk_spatial::{
-    CoordinateMap, CurvilinearArray, Direction, PhasedArray3D, SliceSeries, SliceTransform,
+    angle_radians, length_metres, CoordinateMap, CurvilinearArray, Direction, PhasedArray3D,
+    SliceSeries, SliceTransform,
 };
 
 fn curvilinear() -> CoordinateMap {
     CoordinateMap::CurvilinearArray(
-        CurvilinearArray::try_new(1.0e-4, 0.06, 0.5_f64.to_radians(), 5.0_f64.to_radians())
-            .expect("geometry"),
+        CurvilinearArray::try_new(
+            length_metres(1.0e-4),
+            length_metres(0.06),
+            angle_radians(0.5_f64.to_radians()),
+            angle_radians(5.0_f64.to_radians()),
+        )
+        .expect("geometry"),
     )
 }
 
 fn phased() -> CoordinateMap {
     CoordinateMap::PhasedArray3D(
         PhasedArray3D::try_new(
-            1.0e-4,
-            0.01,
-            0.75_f64.to_radians(),
-            1.5_f64.to_radians(),
-            -0.4,
-            -0.2,
+            length_metres(1.0e-4),
+            length_metres(0.01),
+            angle_radians(0.75_f64.to_radians()),
+            angle_radians(1.5_f64.to_radians()),
+            angle_radians(-0.4),
+            angle_radians(-0.2),
         )
         .expect("geometry"),
     )

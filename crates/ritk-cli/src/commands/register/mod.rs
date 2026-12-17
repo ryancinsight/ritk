@@ -454,7 +454,13 @@ mod tests {
     fn beam_grid_registration_helpers() -> anyhow::Result<()> {
         use ritk_spatial::{CoordinateMap, CurvilinearArray};
         let map = CoordinateMap::CurvilinearArray(
-            CurvilinearArray::centred(0.0005, 0.06, 0.02, 4).expect("fan"),
+            CurvilinearArray::centred(
+                ritk_spatial::length_metres(0.0005),
+                ritk_spatial::length_metres(0.06),
+                ritk_spatial::angle_radians(0.02),
+                4,
+            )
+            .expect("fan"),
         );
         let src = make_ramp_image().with_coordinate_map(map)?;
         assert!(geometry_guard::ensure_same_grid(&src, &make_ramp_image()).is_err());

@@ -25,7 +25,17 @@
 
 use std::sync::Arc;
 
+use aequitas::systems::si::quantities::{Angle, Length};
+
 use crate::{Direction, Vector};
+
+fn metres(length: Length) -> f64 {
+    length.into_base()
+}
+
+fn radians(angle: Angle) -> f64 {
+    angle.into_base()
+}
 
 /// Why a coordinate map or its geometry was rejected.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -118,19 +128,19 @@ pub enum InvalidCoordinateMap {
 /// ordinary affine row.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CurvilinearArray {
-    radius_sample_size: f64,
-    first_sample_distance: f64,
-    lateral_angular_separation: f64,
-    first_lateral_angle: f64,
+    radius_sample_size: Length,
+    first_sample_distance: Length,
+    lateral_angular_separation: Angle,
+    first_lateral_angle: Angle,
 }
 
 impl CurvilinearArray {
     /// Construct a curvilinear geometry.
     ///
     /// `radius_sample_size` is the range increment per sample along a beam and
-    /// `first_sample_distance` the apex-to-first-sample radius, both in the
-    /// image's physical length unit; `lateral_angular_separation` is the angle
-    /// between adjacent beams in radians.
+    /// `first_sample_distance` the apex-to-first-sample radius. Both are
+    /// lengths, so a metre and a millimetre cannot be confused with the raw
+    /// number. `lateral_angular_separation` is the angle between adjacent beams.
     ///
     /// # Errors
     ///
@@ -139,18 +149,22 @@ impl CurvilinearArray {
     /// positive (either would collapse the map and make it non-invertible), or
     /// when `first_sample_distance` is negative (the apex offset is a radius).
     pub fn try_new(
-        radius_sample_size: f64,
-        first_sample_distance: f64,
-        lateral_angular_separation: f64,
-        first_lateral_angle: f64,
+        radius_sample_size: Length,
+        first_sample_distance: Length,
+        lateral_angular_separation: Angle,
+        first_lateral_angle: Angle,
     ) -> Result<Self, InvalidCoordinateMap> {
-        finite("radius_sample_size", radius_sample_size)?;
-        finite("first_sample_distance", first_sample_distance)?;
-        finite("lateral_angular_separation", lateral_angular_separation)?;
-        finite("first_lateral_angle", first_lateral_angle)?;
-        positive("radius_sample_size", radius_sample_size)?;
-        positive("lateral_angular_separation", lateral_angular_separation)?;
-        non_negative("first_sample_distance", first_sample_distance)?;
+        let radius = metres(radius_sample_size);
+        let first = metres(first_sample_distance);
+        let separation = radians(lateral_angular_separation);
+        let angle = radians(first_lateral_angle);
+        finite("radius_sample_size", radius)?;
+        finite("first_sample_distance", first)?;
+        finite("lateral_angular_separation", separation)?;
+        finite("first_lateral_angle", angle)?;
+        positive("radius_sample_size", radius)?;
+        positive("lateral_angular_separation", separation)?;
+        non_negative("first_sample_distance", first)?;
         Ok(Self {
             radius_sample_size,
             first_sample_distance,
@@ -170,45 +184,47 @@ impl CurvilinearArray {
     ///
     /// As [`Self::try_new`].
     pub fn centred(
-        radius_sample_size: f64,
-        first_sample_distance: f64,
-        lateral_angular_separation: f64,
+        radius_sample_size: Length,
+        first_sample_distance: Length,
+        lateral_angular_separation: Angle,
         lateral_count: usize,
     ) -> Result<Self, InvalidCoordinateMap> {
         let max_lateral = lateral_count.saturating_sub(1) as f64;
+        let first_lateral_angle =
+            Angle::from_base(-max_lateral / 2.0 * radians(lateral_angular_separation));
         Self::try_new(
             radius_sample_size,
             first_sample_distance,
             lateral_angular_separation,
-            -max_lateral / 2.0 * lateral_angular_separation,
+            first_lateral_angle,
         )
     }
 
     /// Range increment per sample along a beam.
     #[inline]
     #[must_use]
-    pub fn radius_sample_size(&self) -> f64 {
+    pub fn radius_sample_size(&self) -> Length {
         self.radius_sample_size
     }
 
     /// Apex-to-first-sample radius.
     #[inline]
     #[must_use]
-    pub fn first_sample_distance(&self) -> f64 {
+    pub fn first_sample_distance(&self) -> Length {
         self.first_sample_distance
     }
 
-    /// Angle between adjacent beams, in radians.
+    /// Angle between adjacent beams.
     #[inline]
     #[must_use]
-    pub fn lateral_angular_separation(&self) -> f64 {
+    pub fn lateral_angular_separation(&self) -> Angle {
         self.lateral_angular_separation
     }
 
-    /// Angle of beam zero, in radians. Zero is the axial axis.
+    /// Angle of beam zero. Zero is the axial axis.
     #[inline]
     #[must_use]
-    pub fn first_lateral_angle(&self) -> f64 {
+    pub fn first_lateral_angle(&self) -> Angle {
         self.first_lateral_angle
     }
 
@@ -216,8 +232,14 @@ impl CurvilinearArray {
     #[inline]
     #[must_use]
     pub fn polar_from_index(&self, sample: f64, beam: f64) -> (f64, f64) {
-        let radius = sample.mul_add(self.radius_sample_size, self.first_sample_distance);
-        let angle = beam.mul_add(self.lateral_angular_separation, self.first_lateral_angle);
+        let radius = sample.mul_add(
+            metres(self.radius_sample_size),
+            metres(self.first_sample_distance),
+        );
+        let angle = beam.mul_add(
+            radians(self.lateral_angular_separation),
+            radians(self.first_lateral_angle),
+        );
         (radius, angle)
     }
 
@@ -237,8 +259,10 @@ impl CurvilinearArray {
         }
         let radius = lateral.hypot(axial);
         let angle = (lateral / axial).atan();
-        let sample = (radius - self.first_sample_distance) / self.radius_sample_size;
-        let beam = (angle - self.first_lateral_angle) / self.lateral_angular_separation;
+        let sample =
+            (radius - metres(self.first_sample_distance)) / metres(self.radius_sample_size);
+        let beam =
+            (angle - radians(self.first_lateral_angle)) / radians(self.lateral_angular_separation);
         Some((sample, beam))
     }
 }
@@ -270,12 +294,12 @@ impl CurvilinearArray {
 /// boresight-centred volume.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PhasedArray3D {
-    radius_sample_size: f64,
-    first_sample_distance: f64,
-    azimuth_angular_separation: f64,
-    elevation_angular_separation: f64,
-    first_azimuth_angle: f64,
-    first_elevation_angle: f64,
+    radius_sample_size: Length,
+    first_sample_distance: Length,
+    azimuth_angular_separation: Angle,
+    elevation_angular_separation: Angle,
+    first_azimuth_angle: Angle,
+    first_elevation_angle: Angle,
 }
 
 impl PhasedArray3D {
@@ -287,23 +311,29 @@ impl PhasedArray3D {
     /// `radius_sample_size` or either angular separation is not strictly
     /// positive, or when `first_sample_distance` is negative.
     pub fn try_new(
-        radius_sample_size: f64,
-        first_sample_distance: f64,
-        azimuth_angular_separation: f64,
-        elevation_angular_separation: f64,
-        first_azimuth_angle: f64,
-        first_elevation_angle: f64,
+        radius_sample_size: Length,
+        first_sample_distance: Length,
+        azimuth_angular_separation: Angle,
+        elevation_angular_separation: Angle,
+        first_azimuth_angle: Angle,
+        first_elevation_angle: Angle,
     ) -> Result<Self, InvalidCoordinateMap> {
-        finite("radius_sample_size", radius_sample_size)?;
-        finite("first_sample_distance", first_sample_distance)?;
-        finite("azimuth_angular_separation", azimuth_angular_separation)?;
-        finite("elevation_angular_separation", elevation_angular_separation)?;
-        finite("first_azimuth_angle", first_azimuth_angle)?;
-        finite("first_elevation_angle", first_elevation_angle)?;
-        positive("radius_sample_size", radius_sample_size)?;
-        positive("azimuth_angular_separation", azimuth_angular_separation)?;
-        positive("elevation_angular_separation", elevation_angular_separation)?;
-        non_negative("first_sample_distance", first_sample_distance)?;
+        let radius = metres(radius_sample_size);
+        let first = metres(first_sample_distance);
+        let azimuth_step = radians(azimuth_angular_separation);
+        let elevation_step = radians(elevation_angular_separation);
+        let azimuth = radians(first_azimuth_angle);
+        let elevation = radians(first_elevation_angle);
+        finite("radius_sample_size", radius)?;
+        finite("first_sample_distance", first)?;
+        finite("azimuth_angular_separation", azimuth_step)?;
+        finite("elevation_angular_separation", elevation_step)?;
+        finite("first_azimuth_angle", azimuth)?;
+        finite("first_elevation_angle", elevation)?;
+        positive("radius_sample_size", radius)?;
+        positive("azimuth_angular_separation", azimuth_step)?;
+        positive("elevation_angular_separation", elevation_step)?;
+        non_negative("first_sample_distance", first)?;
         Ok(Self {
             radius_sample_size,
             first_sample_distance,
@@ -321,10 +351,10 @@ impl PhasedArray3D {
     ///
     /// As [`Self::try_new`].
     pub fn centred(
-        radius_sample_size: f64,
-        first_sample_distance: f64,
-        azimuth_angular_separation: f64,
-        elevation_angular_separation: f64,
+        radius_sample_size: Length,
+        first_sample_distance: Length,
+        azimuth_angular_separation: Angle,
+        elevation_angular_separation: Angle,
         azimuth_count: usize,
         elevation_count: usize,
     ) -> Result<Self, InvalidCoordinateMap> {
@@ -335,50 +365,50 @@ impl PhasedArray3D {
             first_sample_distance,
             azimuth_angular_separation,
             elevation_angular_separation,
-            -max_azimuth / 2.0 * azimuth_angular_separation,
-            -max_elevation / 2.0 * elevation_angular_separation,
+            Angle::from_base(-max_azimuth / 2.0 * radians(azimuth_angular_separation)),
+            Angle::from_base(-max_elevation / 2.0 * radians(elevation_angular_separation)),
         )
     }
 
     /// Range increment per sample along a ray.
     #[inline]
     #[must_use]
-    pub fn radius_sample_size(&self) -> f64 {
+    pub fn radius_sample_size(&self) -> Length {
         self.radius_sample_size
     }
 
     /// Apex-to-first-sample radius.
     #[inline]
     #[must_use]
-    pub fn first_sample_distance(&self) -> f64 {
+    pub fn first_sample_distance(&self) -> Length {
         self.first_sample_distance
     }
 
-    /// Angle between adjacent azimuth beams, in radians.
+    /// Angle between adjacent azimuth beams.
     #[inline]
     #[must_use]
-    pub fn azimuth_angular_separation(&self) -> f64 {
+    pub fn azimuth_angular_separation(&self) -> Angle {
         self.azimuth_angular_separation
     }
 
-    /// Angle between adjacent elevation beams, in radians.
+    /// Angle between adjacent elevation beams.
     #[inline]
     #[must_use]
-    pub fn elevation_angular_separation(&self) -> f64 {
+    pub fn elevation_angular_separation(&self) -> Angle {
         self.elevation_angular_separation
     }
 
-    /// Angle of azimuth beam zero, in radians. Zero is the boresight.
+    /// Angle of azimuth beam zero. Zero is the boresight.
     #[inline]
     #[must_use]
-    pub fn first_azimuth_angle(&self) -> f64 {
+    pub fn first_azimuth_angle(&self) -> Angle {
         self.first_azimuth_angle
     }
 
-    /// Angle of elevation beam zero, in radians. Zero is the boresight.
+    /// Angle of elevation beam zero. Zero is the boresight.
     #[inline]
     #[must_use]
-    pub fn first_elevation_angle(&self) -> f64 {
+    pub fn first_elevation_angle(&self) -> Angle {
         self.first_elevation_angle
     }
 
@@ -400,13 +430,18 @@ impl PhasedArray3D {
         elevation_index: f64,
         sample: f64,
     ) -> Option<(f64, f64, f64)> {
-        let azimuth =
-            azimuth_index.mul_add(self.azimuth_angular_separation, self.first_azimuth_angle);
-        let elevation = elevation_index.mul_add(
-            self.elevation_angular_separation,
-            self.first_elevation_angle,
+        let azimuth = azimuth_index.mul_add(
+            radians(self.azimuth_angular_separation),
+            radians(self.first_azimuth_angle),
         );
-        let radius = sample.mul_add(self.radius_sample_size, self.first_sample_distance);
+        let elevation = elevation_index.mul_add(
+            radians(self.elevation_angular_separation),
+            radians(self.first_elevation_angle),
+        );
+        let radius = sample.mul_add(
+            metres(self.radius_sample_size),
+            metres(self.first_sample_distance),
+        );
 
         if !azimuth.is_finite()
             || !elevation.is_finite()
@@ -452,9 +487,11 @@ impl PhasedArray3D {
             (azimuth_axis * azimuth_axis + elevation_axis * elevation_axis + depth * depth).sqrt();
 
         Some((
-            (azimuth - self.first_azimuth_angle) / self.azimuth_angular_separation,
-            (elevation - self.first_elevation_angle) / self.elevation_angular_separation,
-            (radius - self.first_sample_distance) / self.radius_sample_size,
+            (azimuth - radians(self.first_azimuth_angle))
+                / radians(self.azimuth_angular_separation),
+            (elevation - radians(self.first_elevation_angle))
+                / radians(self.elevation_angular_separation),
+            (radius - metres(self.first_sample_distance)) / metres(self.radius_sample_size),
         ))
     }
 }
@@ -862,21 +899,59 @@ fn dot(left: [f64; 3], right: [f64; 3]) -> f64 {
 #[cfg(test)]
 mod tests {
     #![expect(clippy::unwrap_used, reason = "ratchet RITK-UNWRAP-1")]
+    use aequitas::systems::si::units::{Meter, Radian};
+
     use super::*;
+
+    fn len(metres: f64) -> Length {
+        Length::from_unit::<Meter>(metres)
+    }
+
+    fn ang(radians: f64) -> Angle {
+        Angle::from_unit::<Radian>(radians)
+    }
+
+    #[test]
+    fn millimetre_and_degree_construction_match_the_historical_metre_radian_literals() {
+        use aequitas::systems::si::units::{Degree, Millimeter};
+        let historical = geometry();
+        let typed = CurvilinearArray::centred(
+            Length::from_unit::<Millimeter>(0.1),
+            Length::from_unit::<Millimeter>(60.0),
+            Angle::from_unit::<Degree>(0.5),
+            129,
+        )
+        .expect("0.1 mm and 0.5 deg are the documented fan");
+        let (historical_radius, historical_angle) = historical.polar_from_index(100.0, 0.0);
+        let (typed_radius, typed_angle) = typed.polar_from_index(100.0, 0.0);
+        assert!(
+            (historical_radius - typed_radius).abs() <= 1.0e-12,
+            "radius {historical_radius} vs {typed_radius}"
+        );
+        assert!(
+            (historical_angle - typed_angle).abs() <= 1.0e-12,
+            "angle {historical_angle} vs {typed_angle}"
+        );
+    }
 
     fn geometry() -> CurvilinearArray {
         // 0.1 mm range sampling, 60 mm apex offset, 0.5 degree beam pitch.
-        CurvilinearArray::centred(1.0e-4, 0.06, 0.5_f64.to_radians(), 129).expect("valid geometry")
+        // The historical literals are metres and radians; `len`/`ang` keep those bits.
+        CurvilinearArray::centred(len(1.0e-4), len(0.06), ang(0.5_f64.to_radians()), 129)
+            .expect("valid geometry")
     }
 
     #[test]
     fn rejects_non_positive_and_non_finite_parameters() {
-        assert!(CurvilinearArray::try_new(0.0, 0.06, 0.01, 0.0).is_err());
-        assert!(CurvilinearArray::try_new(-1.0e-4, 0.06, 0.01, 0.0).is_err());
-        assert!(CurvilinearArray::try_new(1.0e-4, -0.01, 0.01, 0.0).is_err());
-        assert!(CurvilinearArray::try_new(1.0e-4, 0.06, 0.0, 0.0).is_err());
-        assert!(CurvilinearArray::try_new(f64::NAN, 0.06, 0.01, 0.0).is_err());
-        assert!(CurvilinearArray::try_new(1.0e-4, f64::INFINITY, 0.01, 0.0).is_err());
+        assert!(CurvilinearArray::try_new(len(0.0), len(0.06), ang(0.01), ang(0.0)).is_err());
+        assert!(CurvilinearArray::try_new(len(-1.0e-4), len(0.06), ang(0.01), ang(0.0)).is_err());
+        assert!(CurvilinearArray::try_new(len(1.0e-4), len(-0.01), ang(0.01), ang(0.0)).is_err());
+        assert!(CurvilinearArray::try_new(len(1.0e-4), len(0.06), ang(0.0), ang(0.0)).is_err());
+        assert!(CurvilinearArray::try_new(len(f64::NAN), len(0.06), ang(0.01), ang(0.0)).is_err());
+        assert!(
+            CurvilinearArray::try_new(len(1.0e-4), len(f64::INFINITY), ang(0.01), ang(0.0))
+                .is_err()
+        );
     }
 
     #[test]
@@ -946,8 +1021,13 @@ mod tests {
     #[test]
     fn asymmetric_fan_round_trips() {
         // Beams run from +5 deg to +25 deg: entirely off-axis, no symmetry.
-        let g = CurvilinearArray::try_new(1.0e-4, 0.06, 0.5_f64.to_radians(), 5.0_f64.to_radians())
-            .expect("valid geometry");
+        let g = CurvilinearArray::try_new(
+            len(1.0e-4),
+            len(0.06),
+            ang(0.5_f64.to_radians()),
+            ang(5.0_f64.to_radians()),
+        )
+        .expect("valid geometry");
         for beam_i in 0..41 {
             for sample_i in [0_usize, 63, 250] {
                 let (sample, beam) = (sample_i as f64, beam_i as f64);
@@ -971,18 +1051,26 @@ mod tests {
     #[test]
     fn centred_matches_the_itk_convention() {
         let separation = 0.5_f64.to_radians();
-        let g = CurvilinearArray::centred(1.0e-4, 0.06, separation, 129).expect("valid geometry");
-        assert!((g.first_lateral_angle() - (-64.0 * separation)).abs() < 1.0e-15);
+        let g = CurvilinearArray::centred(len(1.0e-4), len(0.06), ang(separation), 129)
+            .expect("valid geometry");
+        assert!((radians(g.first_lateral_angle()) - (-64.0 * separation)).abs() < 1.0e-15);
         let (_, centre) = g.polar_from_index(0.0, 64.0);
         assert!(
             centre.abs() < 1.0e-15,
             "centre beam must be axial, got {centre}"
         );
 
-        let p = PhasedArray3D::centred(1.0e-4, 0.01, separation, separation, 65, 33)
-            .expect("valid geometry");
-        assert!((p.first_azimuth_angle() - (-32.0 * separation)).abs() < 1.0e-15);
-        assert!((p.first_elevation_angle() - (-16.0 * separation)).abs() < 1.0e-15);
+        let p = PhasedArray3D::centred(
+            len(1.0e-4),
+            len(0.01),
+            ang(separation),
+            ang(separation),
+            65,
+            33,
+        )
+        .expect("valid geometry");
+        assert!((radians(p.first_azimuth_angle()) - (-32.0 * separation)).abs() < 1.0e-15);
+        assert!((radians(p.first_elevation_angle()) - (-16.0 * separation)).abs() < 1.0e-15);
     }
 
     #[test]
@@ -997,10 +1085,10 @@ mod tests {
         // 0.1 mm range sampling, 10 mm apex offset, 0.75 deg azimuth / 1.5 deg
         // elevation beam pitch.
         PhasedArray3D::centred(
-            1.0e-4,
-            0.01,
-            0.75_f64.to_radians(),
-            1.5_f64.to_radians(),
+            len(1.0e-4),
+            len(0.01),
+            ang(0.75_f64.to_radians()),
+            ang(1.5_f64.to_radians()),
             65,
             33,
         )
@@ -1009,11 +1097,51 @@ mod tests {
 
     #[test]
     fn phased_array_rejects_invalid_parameters() {
-        assert!(PhasedArray3D::try_new(0.0, 0.01, 0.01, 0.01, 0.0, 0.0).is_err());
-        assert!(PhasedArray3D::try_new(1.0e-4, -0.01, 0.01, 0.01, 0.0, 0.0).is_err());
-        assert!(PhasedArray3D::try_new(1.0e-4, 0.01, 0.0, 0.01, 0.0, 0.0).is_err());
-        assert!(PhasedArray3D::try_new(1.0e-4, 0.01, 0.01, 0.0, 0.0, 0.0).is_err());
-        assert!(PhasedArray3D::try_new(f64::NAN, 0.01, 0.01, 0.01, 0.0, 0.0).is_err());
+        assert!(PhasedArray3D::try_new(
+            len(0.0),
+            len(0.01),
+            ang(0.01),
+            ang(0.01),
+            ang(0.0),
+            ang(0.0)
+        )
+        .is_err());
+        assert!(PhasedArray3D::try_new(
+            len(1.0e-4),
+            len(-0.01),
+            ang(0.01),
+            ang(0.01),
+            ang(0.0),
+            ang(0.0)
+        )
+        .is_err());
+        assert!(PhasedArray3D::try_new(
+            len(1.0e-4),
+            len(0.01),
+            ang(0.0),
+            ang(0.01),
+            ang(0.0),
+            ang(0.0)
+        )
+        .is_err());
+        assert!(PhasedArray3D::try_new(
+            len(1.0e-4),
+            len(0.01),
+            ang(0.01),
+            ang(0.0),
+            ang(0.0),
+            ang(0.0)
+        )
+        .is_err());
+        assert!(PhasedArray3D::try_new(
+            len(f64::NAN),
+            len(0.01),
+            ang(0.01),
+            ang(0.01),
+            ang(0.0),
+            ang(0.0)
+        )
+        .is_err());
     }
 
     /// The boresight ray (centre azimuth and elevation beams) must run straight
@@ -1089,8 +1217,15 @@ mod tests {
     fn phased_array_rejects_degenerate_steering() {
         // 90 degrees per beam: 3 beams centre on index 1, so index 2 is exactly
         // +pi/2 and index 3 is past it (where tan turns negative).
-        let g = PhasedArray3D::centred(1.0e-4, 0.01, std::f64::consts::FRAC_PI_2, 0.01, 3, 1)
-            .expect("valid geometry");
+        let g = PhasedArray3D::centred(
+            len(1.0e-4),
+            len(0.01),
+            ang(std::f64::consts::FRAC_PI_2),
+            ang(0.01),
+            3,
+            1,
+        )
+        .expect("valid geometry");
         assert!(
             g.cartesian_from_index(2.0, 0.0, 10.0).is_none(),
             "a quarter-turn steer must be rejected"
@@ -1100,8 +1235,15 @@ mod tests {
             "steering past a quarter turn must be rejected, not sign-flipped"
         );
         // Just inside the limit remains representable.
-        let g = PhasedArray3D::centred(1.0e-4, 0.01, 89.0_f64.to_radians(), 0.01, 3, 1)
-            .expect("valid geometry");
+        let g = PhasedArray3D::centred(
+            len(1.0e-4),
+            len(0.01),
+            ang(89.0_f64.to_radians()),
+            ang(0.01),
+            3,
+            1,
+        )
+        .expect("valid geometry");
         assert!(g.cartesian_from_index(2.0, 0.0, 10.0).is_some());
     }
 

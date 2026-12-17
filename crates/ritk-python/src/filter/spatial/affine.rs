@@ -292,7 +292,13 @@ mod grid_tests {
     #[test]
     fn beam_grid_identity_and_subsample_shifts_sample_the_fan() {
         let map = CoordinateMap::CurvilinearArray(
-            CurvilinearArray::centred(0.0005, 0.06, 0.02, 5).expect("fan"),
+            CurvilinearArray::centred(
+                ritk_spatial::length_metres(0.0005),
+                ritk_spatial::length_metres(0.06),
+                ritk_spatial::angle_radians(0.02),
+                5,
+            )
+            .expect("fan"),
         );
         let src = crate::image::ScalarImage::from_flat_on(
             (0u8..80).map(f32::from).collect(),

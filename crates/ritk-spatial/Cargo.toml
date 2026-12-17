@@ -13,6 +13,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+aequitas = { workspace = true }
 eunomia = { workspace = true }
 gaia-cartesian = { workspace = true }
 leto = { workspace = true }

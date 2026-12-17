@@ -8,7 +8,7 @@
 #![expect(clippy::unwrap_used, reason = "ratchet RITK-UNWRAP-1")]
 use coeus_core::{FloatElement, SequentialBackend};
 use coeus_tensor::Tensor;
-use ritk_spatial::{CoordinateMap, Direction, Point, Spacing};
+use ritk_spatial::{angle_radians, length_metres, CoordinateMap, Direction, Point, Spacing};
 
 use crate::test_support::{curvilinear_image, metadata_only_image, phased_array_image};
 use crate::types::Image;
@@ -212,10 +212,10 @@ fn phased_array_points_behind_the_array_become_nan() {
 #[test]
 fn phased_array_world_to_index_rejects_singular_direction() {
     let geometry = ritk_spatial::PhasedArray3D::centred(
-        1.0e-4,
-        0.01,
-        0.75_f64.to_radians(),
-        1.5_f64.to_radians(),
+        length_metres(1.0e-4),
+        length_metres(0.01),
+        angle_radians(0.75_f64.to_radians()),
+        angle_radians(1.5_f64.to_radians()),
         9,
         5,
     )
@@ -237,10 +237,10 @@ fn phased_array_world_to_index_rejects_singular_direction() {
 #[test]
 fn phased_array_map_is_rejected_outside_three_dimensions() {
     let geometry = ritk_spatial::PhasedArray3D::centred(
-        1.0e-4,
-        0.01,
-        0.75_f64.to_radians(),
-        1.5_f64.to_radians(),
+        length_metres(1.0e-4),
+        length_metres(0.01),
+        angle_radians(0.75_f64.to_radians()),
+        angle_radians(1.5_f64.to_radians()),
         9,
         5,
     )
@@ -257,8 +257,13 @@ fn phased_array_map_is_rejected_outside_three_dimensions() {
 
 #[test]
 fn curvilinear_map_is_rejected_on_a_one_dimensional_image() {
-    let geometry = ritk_spatial::CurvilinearArray::centred(1.0e-4, 0.06, 0.5_f64.to_radians(), 33)
-        .expect("valid geometry");
+    let geometry = ritk_spatial::CurvilinearArray::centred(
+        length_metres(1.0e-4),
+        length_metres(0.06),
+        angle_radians(0.5_f64.to_radians()),
+        33,
+    )
+    .expect("valid geometry");
     let img = metadata_only_image::<f64, SequentialBackend, 1>(
         Point::new([0.0]),
         Spacing::new([1.0]),
@@ -277,10 +282,10 @@ fn curvilinear_map_is_rejected_on_a_one_dimensional_image() {
 #[test]
 fn phased_array_composes_with_non_zero_origin() {
     let geometry = ritk_spatial::PhasedArray3D::centred(
-        1.0e-4,
-        0.01,
-        0.75_f64.to_radians(),
-        1.5_f64.to_radians(),
+        length_metres(1.0e-4),
+        length_metres(0.01),
+        angle_radians(0.75_f64.to_radians()),
+        angle_radians(1.5_f64.to_radians()),
         9,
         5,
     )
@@ -320,10 +325,10 @@ fn phased_array_composes_with_non_zero_origin() {
 #[test]
 fn phased_array_with_origin_round_trips() {
     let geometry = ritk_spatial::PhasedArray3D::centred(
-        1.0e-4,
-        0.01,
-        0.75_f64.to_radians(),
-        1.5_f64.to_radians(),
+        length_metres(1.0e-4),
+        length_metres(0.01),
+        angle_radians(0.75_f64.to_radians()),
+        angle_radians(1.5_f64.to_radians()),
         9,
         5,
     )
@@ -367,10 +372,10 @@ fn phased_array_with_origin_round_trips() {
 #[test]
 fn phased_array_batch_matches_single_point_with_origin() {
     let geometry = ritk_spatial::PhasedArray3D::centred(
-        1.0e-4,
-        0.01,
-        0.75_f64.to_radians(),
-        1.5_f64.to_radians(),
+        length_metres(1.0e-4),
+        length_metres(0.01),
+        angle_radians(0.75_f64.to_radians()),
+        angle_radians(1.5_f64.to_radians()),
         9,
         5,
     )

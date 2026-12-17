@@ -75,8 +75,13 @@ mod grid_tests {
         let b = SequentialBackend;
         let shape = [8, 33, 64];
         let n = 8 * 33 * 64;
-        let geometry =
-            CurvilinearArray::centred(0.0005, 0.06, 1.5_f64.to_radians(), 33).expect("valid fan");
+        let geometry = CurvilinearArray::centred(
+            ritk_spatial::length_metres(0.0005),
+            ritk_spatial::length_metres(0.06),
+            ritk_spatial::angle_radians(1.5_f64.to_radians()),
+            33,
+        )
+        .expect("valid fan");
         let values: Vec<f32> = (0..n)
             .map(|i| f32::from(u8::try_from(i % 64).expect("sample")))
             .collect();

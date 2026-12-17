@@ -153,7 +153,21 @@ fn a_beam_space_acquisition_is_rejected_rather_than_mapped_affinely() {
     // The whole reason the constructor takes a map: a curvilinear index pair is
     // a beam and a sample, and the affine formula would answer with a point in
     // no physical space at all.
-    let beam = CurvilinearArray::try_new(1.0, 0.5, 0.01, -0.5).expect("valid curvilinear geometry");
+    let beam = CurvilinearArray::try_new(
+        aequitas::systems::si::quantities::Length::from_unit::<aequitas::systems::si::units::Meter>(
+            1.0,
+        ),
+        aequitas::systems::si::quantities::Length::from_unit::<aequitas::systems::si::units::Meter>(
+            0.5,
+        ),
+        aequitas::systems::si::quantities::Angle::from_unit::<aequitas::systems::si::units::Radian>(
+            0.01,
+        ),
+        aequitas::systems::si::quantities::Angle::from_unit::<aequitas::systems::si::units::Radian>(
+            -0.5,
+        ),
+    )
+    .expect("valid curvilinear geometry");
     let error = CartesianGridGeometry::<3>::new(
         &Point::origin(),
         &Spacing::try_new([1.0, 1.0, 1.0]).expect("invariant: unit spacing is positive"),

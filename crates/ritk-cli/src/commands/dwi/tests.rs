@@ -336,7 +336,13 @@ fn beam_grid_nrrd_scalar_and_vector_roundtrip() -> anyhow::Result<()> {
     let scalar = dir.path().join("map.nrrd");
     let vector = dir.path().join("vector.nrrd");
     let map = CoordinateMap::CurvilinearArray(
-        CurvilinearArray::centred(0.0005, 0.06, 0.02, 5).expect("fan"),
+        CurvilinearArray::centred(
+            ritk_spatial::length_metres(0.0005),
+            ritk_spatial::length_metres(0.06),
+            ritk_spatial::angle_radians(0.02),
+            5,
+        )
+        .expect("fan"),
     );
     let src = Image::from_flat_on(
         vec![0.0; 80],

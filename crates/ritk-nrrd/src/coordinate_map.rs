@@ -54,21 +54,21 @@ pub fn encode(map: &CoordinateMap) -> Option<String> {
         CoordinateMap::CurvilinearArray(g) => Some(format!(
             "curvilinear radius_sample_size={} first_sample_distance={} \
              lateral_angular_separation={} first_lateral_angle={}",
-            g.radius_sample_size(),
-            g.first_sample_distance(),
-            g.lateral_angular_separation(),
-            g.first_lateral_angle()
+            g.radius_sample_size().into_base(),
+            g.first_sample_distance().into_base(),
+            g.lateral_angular_separation().into_base(),
+            g.first_lateral_angle().into_base()
         )),
         CoordinateMap::PhasedArray3D(g) => Some(format!(
             "phased_array_3d radius_sample_size={} first_sample_distance={} \
              azimuth_angular_separation={} elevation_angular_separation={} \
              first_azimuth_angle={} first_elevation_angle={}",
-            g.radius_sample_size(),
-            g.first_sample_distance(),
-            g.azimuth_angular_separation(),
-            g.elevation_angular_separation(),
-            g.first_azimuth_angle(),
-            g.first_elevation_angle()
+            g.radius_sample_size().into_base(),
+            g.first_sample_distance().into_base(),
+            g.azimuth_angular_separation().into_base(),
+            g.elevation_angular_separation().into_base(),
+            g.first_azimuth_angle().into_base(),
+            g.first_elevation_angle().into_base()
         )),
         CoordinateMap::SliceSeries(series) => {
             let mut transforms = String::new();
@@ -109,20 +109,20 @@ pub(crate) fn write_key_value(
         CoordinateMap::CurvilinearArray(geometry) => writeln!(
             writer,
             "{COORDINATE_MAP_KEY}:=curvilinear radius_sample_size={} first_sample_distance={} lateral_angular_separation={} first_lateral_angle={}",
-            geometry.radius_sample_size(),
-            geometry.first_sample_distance(),
-            geometry.lateral_angular_separation(),
-            geometry.first_lateral_angle()
+            geometry.radius_sample_size().into_base(),
+            geometry.first_sample_distance().into_base(),
+            geometry.lateral_angular_separation().into_base(),
+            geometry.first_lateral_angle().into_base()
         ),
         CoordinateMap::PhasedArray3D(geometry) => writeln!(
             writer,
             "{COORDINATE_MAP_KEY}:=phased_array_3d radius_sample_size={} first_sample_distance={} azimuth_angular_separation={} elevation_angular_separation={} first_azimuth_angle={} first_elevation_angle={}",
-            geometry.radius_sample_size(),
-            geometry.first_sample_distance(),
-            geometry.azimuth_angular_separation(),
-            geometry.elevation_angular_separation(),
-            geometry.first_azimuth_angle(),
-            geometry.first_elevation_angle()
+            geometry.radius_sample_size().into_base(),
+            geometry.first_sample_distance().into_base(),
+            geometry.azimuth_angular_separation().into_base(),
+            geometry.elevation_angular_separation().into_base(),
+            geometry.first_azimuth_angle().into_base(),
+            geometry.first_elevation_angle().into_base()
         ),
         CoordinateMap::SliceSeries(series) => {
             write!(writer, "{COORDINATE_MAP_KEY}:=slice_series count={} transforms=", series.len())?;
@@ -211,10 +211,10 @@ fn decode_with_depth(value: &str, expected_depth: Option<usize>) -> Result<Coord
                 ],
             )?;
             Ok(CoordinateMap::CurvilinearArray(CurvilinearArray::try_new(
-                get("radius_sample_size")?,
-                get("first_sample_distance")?,
-                get("lateral_angular_separation")?,
-                get("first_lateral_angle")?,
+                ritk_spatial::length_metres(get("radius_sample_size")?),
+                ritk_spatial::length_metres(get("first_sample_distance")?),
+                ritk_spatial::angle_radians(get("lateral_angular_separation")?),
+                ritk_spatial::angle_radians(get("first_lateral_angle")?),
             )?))
         }
         "phased_array_3d" => {
@@ -231,12 +231,12 @@ fn decode_with_depth(value: &str, expected_depth: Option<usize>) -> Result<Coord
                 ],
             )?;
             Ok(CoordinateMap::PhasedArray3D(PhasedArray3D::try_new(
-                get("radius_sample_size")?,
-                get("first_sample_distance")?,
-                get("azimuth_angular_separation")?,
-                get("elevation_angular_separation")?,
-                get("first_azimuth_angle")?,
-                get("first_elevation_angle")?,
+                ritk_spatial::length_metres(get("radius_sample_size")?),
+                ritk_spatial::length_metres(get("first_sample_distance")?),
+                ritk_spatial::angle_radians(get("azimuth_angular_separation")?),
+                ritk_spatial::angle_radians(get("elevation_angular_separation")?),
+                ritk_spatial::angle_radians(get("first_azimuth_angle")?),
+                ritk_spatial::angle_radians(get("first_elevation_angle")?),
             )?))
         }
         "slice_series" => {

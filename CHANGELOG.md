@@ -20,6 +20,10 @@ A continuous image index and a physical point no longer share `Point` ([#1173](h
 
 Downstream crates that pass a `Point` as a continuous index, or that read `CartesianGridGeometry::point` as an array, need to construct a `ContinuousIndex` and call `Point::to_array` where they want the raw coordinates. `kwavers` consumes these geometry types.
 
+## Beam geometry takes length and angle (unreleased)
+
+`CurvilinearArray` and `PhasedArray3D` constructors take aequitas `Length` and `Angle` ([#1174](https://github.com/ryancinsight/ritk/issues/1174), in part). The arithmetic still uses the SI base of those quantities, and `length_metres` / `angle_radians` rebuild the historical metre and radian literals bit for bit. A fan built from `0.1 mm` and `0.5 deg` matches the old `1e-4` m and `0.5_f64.to_radians()` call. NRRD still writes those base numbers. Spacing storage, Euler-angle tensors, and `TransformDescription` are not in this change.
+
 ## [minor] RITK 0.5.0 provider cohort, part 1: Coeus 0.15 (unreleased)
 
 Move every `coeus-*` dependency from 0.14.0 to 0.15.0. No source changes were needed. `ritk-image` re-exports the Coeus crates and `Image` holds a Coeus tensor, so every library crate that reaches Coeus, directly or through `ritk-image`, takes a minor bump and a downstream build never mixes Coeus 0.14 and 0.15 types. `ritk-io` 0.11.0 is already an unreleased minor and keeps its version.

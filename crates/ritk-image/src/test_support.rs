@@ -207,8 +207,13 @@ where
 pub fn curvilinear_image() -> TensorImage<2> {
     // 64 samples along each of 33 beams: shape is [beam, sample] so that the
     // innermost axis (index column 0) is the sample along a beam.
-    let geometry = ritk_spatial::CurvilinearArray::centred(1.0e-4, 0.06, 0.5_f64.to_radians(), 33)
-        .expect("valid geometry");
+    let geometry = ritk_spatial::CurvilinearArray::centred(
+        ritk_spatial::length_metres(1.0e-4),
+        ritk_spatial::length_metres(0.06),
+        ritk_spatial::angle_radians(0.5_f64.to_radians()),
+        33,
+    )
+    .expect("valid geometry");
     Image::from_flat(
         vec![0.0_f32; 33 * 64],
         [33, 64],
@@ -225,10 +230,10 @@ pub fn phased_array_image() -> TensorImage<3> {
     // shape [sample, elevation, azimuth]: innermost axis (index column 0)
     // is the azimuth beam, matching the geometry's column contract.
     let geometry = ritk_spatial::PhasedArray3D::centred(
-        1.0e-4,
-        0.01,
-        0.75_f64.to_radians(),
-        1.5_f64.to_radians(),
+        ritk_spatial::length_metres(1.0e-4),
+        ritk_spatial::length_metres(0.01),
+        ritk_spatial::angle_radians(0.75_f64.to_radians()),
+        ritk_spatial::angle_radians(1.5_f64.to_radians()),
         9,
         5,
     )
