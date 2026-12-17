@@ -13,7 +13,9 @@
 //!
 //! Values below `min` are clamped into bin 0; values ≥ `max` are clamped into
 //! bin `bins − 1`. This ensures all finite voxel values are counted regardless
-//! of the chosen range.
+//! of the chosen range. Binning goes through `ritk_statistics::BinGrid` with
+//! `ClampOutOfRange` (f64 index arithmetic), the one bin index ritk-statistics,
+//! ritk-filter and ritk-segmentation share (#1468).
 //!
 //! # Degenerate inputs
 //!
@@ -27,6 +29,7 @@
 //! in < 20 ms on a single core.
 
 use eunomia::FloatElement;
+use ritk_statistics::{BinGrid, ClampOutOfRange};
 
 // ── Histogram ──────────────────────────────────────────────────────────────────
 
@@ -126,32 +129,12 @@ fn count(data: impl Iterator<Item = f32>, min: f32, max: f32, bins: usize) -> Hi
         return Histogram::empty(min, max);
     }
 
-    let mut counts = vec![0u64; bins];
-    let span = max - min;
-    let bins_f = bins as f32;
-    let w = span / bins_f;
-
-    for v in data {
-        if !v.is_finite() {
-            continue;
-        }
-        // A subnormal width loses significand bits and can round to zero.
-        // Divide by the whole span first in that regime so the midpoint
-        // stays at half the bin count. Keep normal-width rounding unchanged.
-        let raw_f = if w < f32::MIN_POSITIVE {
-            ((v - min) / span) * bins_f
-        } else {
-            (v - min) / w
-        };
-        let i = if raw_f < 0.0 {
-            0
-        } else if raw_f >= bins_f {
-            bins - 1
-        } else {
-            raw_f as usize
-        };
-        counts[i] += 1;
-    }
+    // The shared ritk-statistics bin index (#1468), f64 arithmetic, with the
+    // display's deliberate clamp of out-of-range samples into the end bins.
+    let Ok(grid) = BinGrid::<ClampOutOfRange>::uniform(min, max, bins) else {
+        return Histogram::empty(min, max);
+    };
+    let counts: Vec<u64> = grid.count(data);
 
     Histogram {
         counts,
