@@ -18,6 +18,7 @@ abi3 = ["pyo3/abi3-py39"]
 abi3t = ["pyo3/abi3t-py315"]
 
 [dependencies]
+aequitas = { workspace = true }
 pyo3 = { workspace = true }
 numpy = { workspace = true }
 coeus-core = { workspace = true }
