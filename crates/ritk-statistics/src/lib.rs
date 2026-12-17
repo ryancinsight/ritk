@@ -1,3 +1,4 @@
+pub mod binning;
 pub mod error;
 pub mod histogram;
 pub mod image_comparison;
@@ -12,6 +13,7 @@ pub mod normalization;
 pub mod population;
 pub mod position_extrema;
 pub mod value_indices;
+pub use binning::{BinGrid, ClampOutOfRange, DropOutOfRange, OutOfRange};
 pub use error::StatisticsError;
 pub use histogram::{histogram, histogram_from_slice, Histogram};
 pub use image_comparison::{
