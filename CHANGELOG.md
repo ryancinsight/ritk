@@ -57,11 +57,33 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 
 ## ritk-filter 0.8.0 (unreleased; was 0.7.1 before the Coeus 0.15 cohort)
 
+### Breaking
+
+- [major] Binary erode, dilate, open, close and fill-hole share one typed `Foreground` predicate (`Exactly` for ITK equality, `Above(t)` for `v > t` masks) ([#1471](https://github.com/ryancinsight/ritk/issues/1471)). `with_foreground` on `BinaryErodeFilter`, `BinaryDilateFilter`, `BinaryFillholeFilter`, `BinaryMorphologicalOpening` and `BinaryMorphologicalClosing`, and `morphology::native::binary_erode`, `binary_dilate`, `binary_opening`, `binary_closing` and `binary_fill_holes`, now take `impl Into<Foreground>` instead of `ForegroundValue`. An `f32` or `ForegroundValue` argument still compiles; `Default::default()` or another inferred argument does not, so pass `ForegroundValue::ONE` or `Foreground::default()`. Output is always binary `{0, fg}`, which differs from ITK by design: ITK passes non-foreground input values through. `BinaryFillholeFilter` fills the in-plane holes of a `z = 1` volume like SimpleITK's 2-D filter, where genuine 3-D ITK would treat the whole slice as border.
+
 ### Fixed
 
 - [patch] Correct physical Euclidean distance near coincident crossings and remove the finite cap on squared distances ([#1535](https://github.com/ryancinsight/ritk/issues/1535)). Uniform masks now follow the finite ITK convention for a missing Maurer border.
 - [patch] `BinShrinkImageFilter` with every factor 1 returns the input grid, so a beam-space input keeps its coordinate map ([#1179](https://github.com/ryancinsight/ritk/issues/1179)). Binary closing with a radius above 0 is now tested to keep the map too.
+- [patch] Global `HistogramEqualizationFilter` and `ClaheFilter` bin into `bins` equal intervals (was `bins − 1`, leaving a last bin that held only the maximum) and normalise each CDF by the finite voxel count, so NaN padding no longer compresses the output range; CLAHE passes NaN/Inf pixels through instead of mapping them, and single-tile unclipped CLAHE again equals global equalization. Both, `ritk-segmentation`'s automatic thresholds and AsterSlice's display histogram bin through `ritk_statistics::BinGrid` ([#1468](https://github.com/ryancinsight/ritk/issues/1468)). AsterSlice's histogram now indexes in `f64`, so a value such as `0.7_f32` (0.69999998) no longer rounds into the next bin.
 - [patch] `GaussianSigma::new` also rejects a non-finite sigma, and the new `GaussianSigma::try_new` returns an `InvalidGaussianSigma` error. The CLI level-set commands and the Python Gaussian, Canny, LoG, unsharp-mask, coherence-diffusion, level-set and LDDMM bindings validate user sigma with it instead of `new_unchecked`, so a zero, negative or NaN sigma is an error rather than silently skipped smoothing; Python `discrete_gaussian(variance=0)` returns the input (ITK's one-tap kernel) instead of panicking, and `ritk filter discrete-gaussian --variance inf` or `nan` is an error instead of a panic ([#1531](https://github.com/ryancinsight/ritk/issues/1531)).
+
+## ritk-segmentation 0.8.0 (unreleased)
+
+### Added
+
+- [minor] `LabelVoting` matches `itk::LabelVotingImageFilter`: each voxel takes the label most inputs assign, and a tie gives the undecided label (default: the largest input label plus one; `LabelVotingError::NoUndecidedLabel` when that overflows `u32`). `apply_labels` works on `u32` label buffers and `apply` on `f32` images, rounding values to labels (negative values and NaN become label 0). The Python binding is still to come. STAPLE seeding and `ritk-registration`'s atlas `majority_vote` count votes with the same counter ([#1613](https://github.com/ryancinsight/ritk/issues/1613)).
+
+### Fixed
+
+- [patch] Binary erosion, dilation, opening, closing, fill-holes and the morphological gradient run on `ritk-filter`'s cores with one `v > 0.5` predicate (`ritk_statistics::FOREGROUND_THRESHOLD`) ([#1471](https://github.com/ryancinsight/ritk/issues/1471)). Visible changes: closing treats a value of exactly `0.5` as background (it used `v >= 0.5`); closing with radius 0 returns the binarised mask instead of the input values; fill-holes writes binary `{0, 1}` (a `255` mask came back as `{0, 1, 255}`, and `0.5` counted as foreground); a `z = 1` mask fills its in-plane holes. The Python `binary_fill_holes` and `binary_closing` bindings and `ritk-cli segment` see the same changes.
+
+## ritk-statistics 0.9.0 (unreleased)
+
+### Added
+
+- [minor] `BinGrid<O: OutOfRange>` is the single histogram bin index: `bins` equal intervals in `f64` with a closed last bin, built by `uniform(min, max, bins)` or `with_width(min, width, bins)`, with the out-of-range policy chosen at the type (`DropOutOfRange`, `ClampOutOfRange`) and non-finite samples never binned. `histogram_from_slice` uses it with its error contract unchanged. `StatisticsError::InvalidBinWidth` reports a non-finite or non-positive width ([#1468](https://github.com/ryancinsight/ritk/issues/1468)).
+- [minor] `FOREGROUND_THRESHOLD` (`0.5`) is public, the one `v > 0.5` mask convention shared with `ritk-filter`'s `Foreground::BINARY_MASK` and `ritk-segmentation` ([#1471](https://github.com/ryancinsight/ritk/issues/1471)).
 
 ## ritk-annotation 0.6.1 (unreleased)
 

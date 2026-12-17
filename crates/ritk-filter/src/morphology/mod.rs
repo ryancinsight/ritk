@@ -110,7 +110,7 @@ pub mod iterate_structure;
 pub use iterate_structure::{iterate_structure, iterate_structure_with_origin, BoolStructure};
 
 pub mod types;
-pub use types::ForegroundValue;
+pub use types::{Foreground, ForegroundValue};
 
 /// Convert one physical radius to independent `[z, y, x]` voxel radii.
 ///
@@ -425,3 +425,7 @@ fn window_1d(
         out[i] = line[*deque.front().expect("window non-empty: lo <= i <= hi")];
     }
 }
+
+#[cfg(test)]
+#[path = "tests_foreground.rs"]
+mod tests_foreground;

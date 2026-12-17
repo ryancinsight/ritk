@@ -16,6 +16,9 @@
 //! `z = 1` (2-D promoted) volume erodes purely in-plane rather than vanishing.
 //! This is the dual of dilation, whose out-of-bounds neighbours are background.
 //!
+//! Foreground is `v > 0.5` ([`Foreground::BINARY_MASK`]), the same predicate
+//! as every other operation in this module; output is binary `{0, 1}`.
+//!
 //! # Complexity
 //! O(n · (2r+1)^D) where n is the total voxel count.
 //!
@@ -23,6 +26,8 @@
 //! D = 1, 2, 3.  For D outside this set the function panics with a clear message.
 
 use ritk_core::image::Image;
+use ritk_filter::morphology::binary_erode::erode_binary_3d_with_radii;
+use ritk_filter::morphology::Foreground;
 use ritk_image::tensor::{Backend, Tensor};
 use ritk_tensor_ops::extract_vec_infallible;
 
@@ -100,126 +105,17 @@ impl<B: Backend, const D: usize> super::MorphologicalOperation<B, D> for BinaryE
 
 /// Apply binary erosion on a flat row-major array for shapes of rank 1, 2, or 3.
 ///
+/// Delegates to `ritk_filter`'s single binary-erosion core with the
+/// [`Foreground::BINARY_MASK`] predicate (`v > 0.5`) and out-of-image
+/// neighbours as foreground (#1471).
+///
 /// # Panics
 ///
 /// Panics when `shape` is not rank 1, 2, or 3, or when its product does not
 /// match `flat.len()`.
 pub fn erode(flat: &[f32], shape: &[usize], radius: usize) -> Vec<f32> {
-    assert_eq!(
-        shape.iter().product::<usize>(),
-        flat.len(),
-        "binary erosion shape product must match input length"
-    );
-    match shape.len() {
-        1 => erode_line(flat, shape[0], radius),
-        2 => erode_plane(flat, shape[0], shape[1], radius),
-        3 => erode_volume(flat, shape[0], shape[1], shape[2], radius),
-        d => panic!("BinaryErosion: unsupported dimensionality D={d}; only D=1,2,3 are supported"),
-    }
-}
-
-// ── D = 1 ─────────────────────────────────────────────────────────────────────
-
-fn erode_line(flat: &[f32], nx: usize, radius: usize) -> Vec<f32> {
-    let r = radius as isize;
-    let mut output = vec![0.0_f32; nx];
-    for ix in 0..nx {
-        if flat[ix] <= super::FOREGROUND_THRESHOLD {
-            continue;
-        }
-        let all_fg = ((-r)..=r).all(|dx| {
-            let nb = ix as isize + dx;
-            if nb < 0 || nb >= nx as isize {
-                return true; // out-of-bounds → foreground (no boundary erosion)
-            }
-            flat[nb as usize] > super::FOREGROUND_THRESHOLD
-        });
-        if all_fg {
-            output[ix] = 1.0;
-        }
-    }
-    output
-}
-
-// ── D = 2 ─────────────────────────────────────────────────────────────────────
-
-fn erode_plane(flat: &[f32], ny: usize, nx: usize, radius: usize) -> Vec<f32> {
-    let r = radius as isize;
-    let mut output = vec![0.0_f32; ny * nx];
-    for iy in 0..ny {
-        for ix in 0..nx {
-            let center = iy * nx + ix;
-            if flat[center] <= super::FOREGROUND_THRESHOLD {
-                continue;
-            }
-            let all_fg = 'outer: {
-                for dy in (-r)..=r {
-                    for dx in (-r)..=r {
-                        let ny_i = iy as isize + dy;
-                        let nx_i = ix as isize + dx;
-                        if ny_i < 0 || ny_i >= ny as isize || nx_i < 0 || nx_i >= nx as isize {
-                            continue; // out-of-bounds → foreground (clip SE to image)
-                        }
-                        if flat[ny_i as usize * nx + nx_i as usize] <= super::FOREGROUND_THRESHOLD {
-                            break 'outer false;
-                        }
-                    }
-                }
-                true
-            };
-            if all_fg {
-                output[center] = 1.0;
-            }
-        }
-    }
-    output
-}
-
-// ── D = 3 ─────────────────────────────────────────────────────────────────────
-
-fn erode_volume(flat: &[f32], nz: usize, ny: usize, nx: usize, radius: usize) -> Vec<f32> {
-    let r = radius as isize;
-    let mut output = vec![0.0_f32; nz * ny * nx];
-    for iz in 0..nz {
-        for iy in 0..ny {
-            for ix in 0..nx {
-                let center = iz * ny * nx + iy * nx + ix;
-                if flat[center] <= super::FOREGROUND_THRESHOLD {
-                    continue;
-                }
-                let all_fg = 'outer: {
-                    for dz in (-r)..=r {
-                        for dy in (-r)..=r {
-                            for dx in (-r)..=r {
-                                let nz_i = iz as isize + dz;
-                                let ny_i = iy as isize + dy;
-                                let nx_i = ix as isize + dx;
-                                if nz_i < 0
-                                    || nz_i >= nz as isize
-                                    || ny_i < 0
-                                    || ny_i >= ny as isize
-                                    || nx_i < 0
-                                    || nx_i >= nx as isize
-                                {
-                                    continue; // out-of-bounds → foreground (clip SE to image)
-                                }
-                                let nb =
-                                    nz_i as usize * ny * nx + ny_i as usize * nx + nx_i as usize;
-                                if flat[nb] <= super::FOREGROUND_THRESHOLD {
-                                    break 'outer false;
-                                }
-                            }
-                        }
-                    }
-                    true
-                };
-                if all_fg {
-                    output[center] = 1.0;
-                }
-            }
-        }
-    }
-    output
+    let (dims, radii) = super::promote(shape, radius, "BinaryErosion");
+    erode_binary_3d_with_radii(flat, dims, radii, Foreground::BINARY_MASK, true)
 }
 
 #[cfg(test)]

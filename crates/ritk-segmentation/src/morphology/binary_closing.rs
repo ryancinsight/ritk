@@ -9,17 +9,10 @@
 //! # Complexity
 //! O(n · (2r+1)^D) where n = total voxels, r = radius, D = image dimension.
 
-use super::MorphologicalOperation;
+use super::{BinaryDilation, BinaryErosion, MorphologicalOperation};
 use ritk_image::tensor::{Backend, Tensor};
 use ritk_image::Image;
 use ritk_tensor_ops::extract_vec_infallible;
-
-/// Discriminates erosion from dilation in the shared morphological scan.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum MorphOp {
-    Erosion,
-    Dilation,
-}
 
 /// Binary morphological closing filter.
 ///
@@ -61,12 +54,12 @@ impl<B: Backend, const D: usize> MorphologicalOperation<B, D> for BinaryClosing 
     /// SimpleITK's `BinaryMorphologicalClosing` (`SafeBorder = true`).
     fn apply(&self, mask: &Image<f32, B, D>) -> Image<f32, B, D> {
         if self.radius == 0 {
-            return Image::new_like(mask.data().clone(), mask)
-                .expect("invariant: segmentation output tensor preserves the image rank");
+            // Radius 0 is the identity on the binarised mask.
+            return BinaryErosion::new(0).apply(mask);
         }
         let padded = pad_background(mask, self.radius);
-        let dilated = apply_morphological_op(&padded, self.radius, MorphOp::Dilation);
-        let eroded = apply_morphological_op(&dilated, self.radius, MorphOp::Erosion);
+        let dilated = BinaryDilation::new(self.radius).apply(&padded);
+        let eroded = BinaryErosion::new(self.radius).apply(&dilated);
         crop_border(&eroded, self.radius, mask)
     }
 }
@@ -145,112 +138,4 @@ fn crop_border<B: Backend, const D: usize>(
         .expect("invariant: segmentation output length matches shape");
     Image::new_like(tensor, original)
         .expect("invariant: segmentation output tensor preserves the image rank")
-}
-
-// ── Shared implementation ─────────────────────────────────────────────────────
-
-/// Apply a binary morphological operation (erosion or dilation) in D dimensions.
-///
-/// `op = MorphOp::Erosion`  → erosion  (output = 1 iff ALL neighbours are 1)
-/// `op = MorphOp::Dilation` → dilation (output = 1 iff ANY neighbour is 1)
-pub(super) fn apply_morphological_op<B: Backend, const D: usize>(
-    mask: &Image<f32, B, D>,
-    radius: usize,
-    op: MorphOp,
-) -> Image<f32, B, D> {
-    let shape: [usize; D] = mask.shape();
-    let total: usize = shape.iter().product();
-    // Compute row-major strides.
-    let mut strides = [0usize; D];
-    let mut s = 1usize;
-    for i in (0..D).rev() {
-        strides[i] = s;
-        s = s.saturating_mul(shape[i]);
-    }
-    let (input_vals, _shape) = extract_vec_infallible(mask);
-
-    let mut output = vec![0.0f32; total];
-    let r = radius as isize;
-
-    for (flat_idx, out) in output.iter_mut().enumerate().take(total) {
-        // Decompose flat_idx into D-dimensional coordinates.
-        let mut coords = [0isize; D];
-        let mut rem = flat_idx;
-        for i in 0..D {
-            coords[i] = (rem / strides[i]) as isize;
-            rem %= strides[i];
-        }
-
-        let result = scan_neighborhood::<D>(&input_vals, &coords, &shape, &strides, r, op);
-        *out = if result { 1.0 } else { 0.0 };
-    }
-
-    let device = B::default();
-    let tensor = Tensor::<f32, B>::from_slice_on(shape, &output, &device)
-        .expect("invariant: segmentation output length matches shape");
-
-    Image::new_like(tensor, mask)
-        .expect("invariant: segmentation output tensor preserves the image rank")
-}
-
-/// Scan the hypercube neighbourhood of `center` and return the erosion/dilation
-/// result.
-///
-/// Iterates all offsets in `[−r, r]^D` using a D-dimensional counter.
-/// Out-of-bounds neighbours are skipped (treated as absent).
-fn scan_neighborhood<const D: usize>(
-    data: &[f32],
-    center: &[isize; D],
-    shape: &[usize; D],
-    strides: &[usize; D],
-    r: isize,
-    op: MorphOp,
-) -> bool {
-    // D-dimensional counter, initialised to (−r, −r, …, −r).
-    let mut offsets = [-r; D];
-
-    loop {
-        // Compute neighbour flat index (skip if out of bounds).
-        let mut in_bounds = true;
-        let mut flat = 0usize;
-        for i in 0..D {
-            let c = center[i] + offsets[i];
-            if c < 0 || c >= shape[i] as isize {
-                in_bounds = false;
-                break;
-            }
-            flat += c as usize * strides[i];
-        }
-
-        if in_bounds {
-            let is_foreground = data[flat] >= super::FOREGROUND_THRESHOLD;
-            if op == MorphOp::Erosion && !is_foreground {
-                return false; // Found a background voxel → erosion output = 0.
-            }
-            if op == MorphOp::Dilation && is_foreground {
-                return true; // Found a foreground voxel → dilation output = 1.
-            }
-        }
-
-        // Increment the D-dimensional counter (odometer style).
-        let mut carry = true;
-        for i in (0..D).rev() {
-            if carry {
-                offsets[i] += 1;
-                if offsets[i] > r {
-                    offsets[i] = -r;
-                } else {
-                    carry = false;
-                }
-            }
-        }
-        if carry {
-            break; // All combinations exhausted.
-        }
-    }
-
-    // Exhausted all neighbours:
-    // Erosion → all foreground (would have returned false on first background).
-    // Dilation → all background (would have returned true on first foreground).
-    matches!(op, MorphOp::Erosion)
 }

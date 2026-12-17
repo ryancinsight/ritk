@@ -6046,6 +6046,7 @@ dependencies = [
  "ritk-filter",
  "ritk-image",
  "ritk-spatial",
+ "ritk-statistics",
  "ritk-tensor-ops",
  "tracing",
  "tracing-subscriber",
