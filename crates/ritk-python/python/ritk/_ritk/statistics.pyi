@@ -36,14 +36,24 @@ def similarity_index(image1: Image, image2: Image) -> float:
 def hausdorff_distance(image1: Image, image2: Image) -> float:
     """Symmetric Hausdorff distance (mm) between two binary masks.
 
-    Spacing is derived from ``image1``'s voxel spacing.
+    Spacing is read from the masks, which must share one physical grid
+    (origin, spacing, direction and coordinate map). Returns 0.0 when both
+    boundaries are empty.
+
+    Raises:
+        ValueError: if the masks are on different grids.
     """
     ...
 
 def mean_surface_distance(image1: Image, image2: Image) -> float:
     """Symmetric mean surface distance (mm) between two binary masks.
 
-    Spacing is derived from ``image1``'s voxel spacing.
+    Spacing is read from the masks, which must share one physical grid
+    (origin, spacing, direction and coordinate map). Returns 0.0 when both
+    boundaries are empty.
+
+    Raises:
+        ValueError: if the masks are on different grids.
     """
     ...
 

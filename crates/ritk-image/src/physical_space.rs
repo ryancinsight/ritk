@@ -1,10 +1,14 @@
 //! Same-physical-space check for images that are compared voxel by voxel.
 //!
-//! Mirrors ITK's `ImageToImageFilter::VerifyInputInformation`, which requires
-//! every input to share the first input's origin, spacing and direction within
-//! a global coordinate tolerance of `1e-6` times the spacing and a direction
-//! tolerance of `1e-6` (`itkImageToImageFilter.hxx`,
-//! `GlobalDefaultCoordinateTolerance` and `GlobalDefaultDirectionTolerance`).
+//! Follows ITK's `ImageToImageFilter::VerifyInputInformation` and
+//! `ImageBase::IsCongruentImageGeometry`, which require every input to share
+//! the first input's origin, spacing and direction within a coordinate
+//! tolerance of `1e-6` times a spacing and a direction tolerance of `1e-6`
+//! (`itkImageToImageFilter.hxx`, `GlobalDefaultCoordinateTolerance` and
+//! `GlobalDefaultDirectionTolerance`). ITK scales the coordinate tolerance by
+//! `GetSpacing()[0]`, the x spacing (ritk tensor axis `D - 1`); ritk scales it
+//! by the smallest spacing, so it is equal to ITK when x is the finest axis and
+//! stricter than ITK otherwise.
 //! ritk also compares the acquisition coordinate map, since two images on the
 //! same raster but different beam geometries do not share a physical space.
 //! Like ITK, the check does not compare shapes: callers that pair voxels by
@@ -15,7 +19,8 @@ use coeus_core::{ComputeBackend, Scalar};
 
 use crate::Image;
 
-/// ITK's default coordinate tolerance, as a fraction of the smallest spacing.
+/// ITK's default coordinate tolerance, applied here as a fraction of the
+/// smallest spacing (ITK uses the x spacing, so ritk is never looser).
 pub const COORDINATE_TOLERANCE: f64 = 1e-6;
 /// ITK's default direction-cosine tolerance.
 pub const DIRECTION_TOLERANCE: f64 = 1e-6;
@@ -100,6 +105,20 @@ mod tests {
         // 1e-7 mm is below 1e-6 · 0.7 mm.
         assert!(reference
             .ensure_same_physical_space(&image([1.0 + 1e-7, 2.0, 3.0], [0.7, 0.7, 3.0 + 1e-7]))
+            .is_ok());
+    }
+
+    #[test]
+    fn tolerance_scales_with_the_smallest_spacing_not_itk_x_spacing() {
+        // Tensor order [z, y, x]: x (ITK's `GetSpacing()[0]`) is 3.0 mm, the
+        // finest axis 0.7 mm. ITK accepts an offset up to 3e-6 mm here; ritk
+        // stops at 0.7e-6 mm, so a 2e-6 mm origin offset is rejected.
+        let reference = image([0.0; 3], [0.7, 0.7, 3.0]);
+        assert!(reference
+            .ensure_same_physical_space(&image([0.0, 0.0, 2e-6], [0.7, 0.7, 3.0]))
+            .is_err());
+        assert!(reference
+            .ensure_same_physical_space(&image([0.0, 0.0, 0.5e-6], [0.7, 0.7, 3.0]))
             .is_ok());
     }
 
