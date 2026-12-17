@@ -15,8 +15,28 @@
 //! MorphologicalGradient support D=3 only).
 
 /// Binary-mask foreground threshold: voxels with value strictly above this threshold
-/// are foreground; those at or below are background.
+/// are foreground; those at or below are background. Every operation in this
+/// module uses `ritk_filter::morphology::Foreground::BINARY_MASK`, this
+/// threshold (#1471).
 pub(crate) const FOREGROUND_THRESHOLD: f32 = 0.5;
+
+/// Promote a rank-1/2/3 shape to the shared `[z, y, x]` core of
+/// `ritk_filter::morphology`, with zero radius on the added axes.
+///
+/// # Panics
+///
+/// Panics for ranks other than 1, 2, 3.
+fn promote(shape: &[usize], radius: usize, op: &str) -> ([usize; 3], [usize; 3]) {
+    match *shape {
+        [nx] => ([1, 1, nx], [0, 0, radius]),
+        [ny, nx] => ([1, ny, nx], [0, radius, radius]),
+        [nz, ny, nx] => ([nz, ny, nx], [radius; 3]),
+        _ => panic!(
+            "{op}: unsupported dimensionality D={}; only D=1,2,3 are supported",
+            shape.len()
+        ),
+    }
+}
 
 fn ensure_finite_mask(values: &[f32]) -> anyhow::Result<()> {
     if let Some((index, value)) = values
