@@ -138,3 +138,41 @@ fn azimuth_wraps_on_the_grid_and_polar_rows_do_not_wrap() {
         }
     }
 }
+
+#[test]
+fn regional_maxima_reject_flat_fields_and_shelves() {
+    for (values, expected) in [
+        ([2., 2., 2., 2., 2., 2.], vec![]),
+        ([2., 2., 2., 3., 0., 0.], vec![3]),
+        ([2., 2., 0., 1., 0., 2.], vec![0, 3]),
+    ] {
+        let grid = SphericalFodGrid {
+            shape: [1, 6],
+            values: Box::new(values),
+        };
+        let mut seen = [false; 6];
+        let mut pending = Vec::new();
+        let actual: Vec<_> = (0..6)
+            .filter(|&i| grid.is_peak(i, &mut seen, &mut pending))
+            .collect();
+        assert_eq!(actual, expected);
+    }
+}
+
+#[test]
+fn symmetric_crossing_and_polar_cap_survive_grid_ties() -> Result<(), CsdError> {
+    let x = [1., 0., 0.];
+    let y = [0., 1., 0.];
+    let z = [0., 0., 1.];
+    let crossing = truncated_delta(&[(0.5, x), (0.5, y)])?;
+    let polar = truncated_delta(&[(1., z)])?;
+    for (rows, cols) in [(50, 100), (51, 99)] {
+        let peaks = crossing.find_peaks(rows, cols, 0.5)?;
+        assert_eq!(peaks.len(), 2);
+        assert_top_two_match(&peaks, x, y, 0.998);
+        let peaks = polar.find_peaks(rows, cols, 0.5)?;
+        assert_eq!(peaks.len(), 1);
+        assert!(abs_dot(peaks[0].direction, z) > 0.998);
+    }
+    Ok(())
+}

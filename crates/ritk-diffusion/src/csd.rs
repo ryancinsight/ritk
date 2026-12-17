@@ -420,6 +420,35 @@ impl SphericalFodGrid {
             .filter(move |&other| other != index)
     }
 
+    // Visit the entire equal-valued component before deciding. A local
+    // tie-break alone can accept a shelf that leads to a higher sample.
+    fn is_peak(&self, start: usize, seen: &mut [bool], pending: &mut Vec<usize>) -> bool {
+        if seen[start] {
+            return false;
+        }
+        let value = self.values[start];
+        let mut lower = false;
+        let mut higher = false;
+        pending.push(start);
+        seen[start] = true;
+        while let Some(i) = pending.pop() {
+            for j in self.neighbours(i) {
+                let other = self.values[j];
+                if other == value {
+                    if !seen[j] {
+                        seen[j] = true;
+                        pending.push(j);
+                    }
+                } else if other < value {
+                    lower = true;
+                } else {
+                    higher = true;
+                }
+            }
+        }
+        lower && !higher
+    }
+
     /// Grid shape `[theta_samples, phi_samples]`.
     #[must_use]
     pub const fn shape(&self) -> [usize; 2] {
@@ -600,8 +629,10 @@ impl FodField {
     /// Extract local maxima (peaks) from the fODF via a spherical grid search.
     ///
     /// Samples the fODF on a dense equiangular `theta×phi` grid, then returns
-    /// every sample that exceeds all eight neighbours and a configurable
-    /// relative-amplitude floor.  Peaks are sorted by descending amplitude,
+    /// one sample per connected maximum at or above the relative floor.
+    /// Equal neighbours share a peak only if the component has a lower
+    /// neighbour and no higher neighbour. A constant grid has no direction.
+    /// Peaks are sorted by descending amplitude,
     /// with one peak per fibre axis: `d` and `−d` are the same orientation of
     /// the antipodally symmetric fODF and are reported once, with arbitrary sign.
     ///
@@ -627,6 +658,8 @@ impl FodField {
 
         let index = |ti: usize, pi: usize| -> usize { ti * n_phi + pi };
         let mut peaks = Vec::new();
+        let mut seen = vec![false; values.len()];
+        let mut pending = Vec::new();
 
         for ti in 0..n_theta {
             for pi in 0..n_phi {
@@ -634,10 +667,7 @@ impl FodField {
                 if value < floor {
                     continue;
                 }
-                let is_maximum = grid
-                    .neighbours(index(ti, pi))
-                    .all(|other| value > values[other]);
-                if !is_maximum {
+                if !grid.is_peak(index(ti, pi), &mut seen, &mut pending) {
                     continue;
                 }
                 let theta = std::f64::consts::PI * (ti as f64 + 0.5) / n_theta as f64;
