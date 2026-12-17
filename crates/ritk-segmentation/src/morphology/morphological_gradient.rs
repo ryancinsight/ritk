@@ -82,13 +82,10 @@ fn gradient_values(values: &[f32], shape: [usize; 3], radius: usize) -> Vec<f32>
     dilated
         .into_iter()
         .zip(eroded)
-        .map(|(dilated, eroded)| {
-            if dilated >= super::FOREGROUND_THRESHOLD && eroded < super::FOREGROUND_THRESHOLD {
-                1.0
-            } else {
-                0.0
-            }
-        })
+        // Both inputs are binary {0, 1} outputs of the shared cores and the
+        // erosion is a subset of the dilation, so the boundary is where they
+        // differ.
+        .map(|(dilated, eroded)| if dilated != eroded { 1.0 } else { 0.0 })
         .collect()
 }
 

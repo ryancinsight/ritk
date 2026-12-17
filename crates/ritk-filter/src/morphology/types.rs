@@ -78,8 +78,9 @@ pub enum Foreground {
 }
 
 impl Foreground {
-    /// `v > 0.5`: the binary-mask convention of `ritk-segmentation`.
-    pub const BINARY_MASK: Self = Self::Above(0.5);
+    /// `v > 0.5` ([`ritk_statistics::FOREGROUND_THRESHOLD`]): the binary-mask
+    /// convention of `ritk-segmentation` and `ritk-statistics`.
+    pub const BINARY_MASK: Self = Self::Above(ritk_statistics::FOREGROUND_THRESHOLD);
 
     /// Whether `value` is foreground under this predicate.
     #[inline]

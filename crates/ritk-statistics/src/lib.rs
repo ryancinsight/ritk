@@ -55,7 +55,8 @@ pub use position_extrema::{maximum_position, minimum_position};
 pub use value_indices::{value_indices, ValueIndices};
 
 mod scalar;
-pub(crate) use scalar::{sort_floats, FOREGROUND_THRESHOLD};
+pub(crate) use scalar::sort_floats;
+pub use scalar::FOREGROUND_THRESHOLD;
 
 #[cfg(test)]
 mod tests_label_overlap;

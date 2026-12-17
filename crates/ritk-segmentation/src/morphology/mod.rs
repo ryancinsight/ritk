@@ -10,15 +10,10 @@
 //! - []:        fills all enclosed background holes via border flood-fill.
 //! - []:  boundary extraction = dilation AND NOT erosion.
 //!
-//! All operations are implemented CPU-side via  and manual neighborhood
-//! enumeration, supporting D=1, D=2, and D=3 images (BinaryFillHoles and
+//! Every operation delegates to the `ritk_filter::morphology` cores with the
+//! `Foreground::BINARY_MASK` predicate (`v > ritk_statistics::FOREGROUND_THRESHOLD`,
+//! #1471), supporting D=1, D=2, and D=3 images (BinaryFillHoles and
 //! MorphologicalGradient support D=3 only).
-
-/// Binary-mask foreground threshold: voxels with value strictly above this threshold
-/// are foreground; those at or below are background. Every operation in this
-/// module uses `ritk_filter::morphology::Foreground::BINARY_MASK`, this
-/// threshold (#1471).
-pub(crate) const FOREGROUND_THRESHOLD: f32 = 0.5;
 
 /// Promote a rank-1/2/3 shape to the shared `[z, y, x]` core of
 /// `ritk_filter::morphology`, with zero radius on the added axes.
