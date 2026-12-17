@@ -354,6 +354,11 @@ impl NativeViewerSession {
                 app.show_overlay = !app.show_overlay;
                 Ok(true)
             }
+            WindowAction::ToggleGraphicOverlays => {
+                let app = self.active_app_mut();
+                app.show_graphic_overlays = !app.show_graphic_overlays;
+                Ok(true)
+            }
             WindowAction::ToggleAnonymizedOverlay => {
                 self.anonymize_overlay = !self.anonymize_overlay;
                 Ok(true)

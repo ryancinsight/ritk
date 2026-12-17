@@ -162,7 +162,7 @@ pub(super) fn menu_item_count(
 
         Menu::Anonymize => ANONYMIZE_ITEMS.len(),
         Menu::View => {
-            let base = if workspace_layout.is_grid() { 8 } else { 6 };
+            let base = if workspace_layout.is_grid() { 8 } else { 7 };
             base + IMAGE_SORTS.len() + 2 * usize::from(has_enhanced_pet_volumes(app)) + 3
         }
         Menu::Tools => {
@@ -312,20 +312,25 @@ pub(super) fn menu_item(
                 WindowAction::ToggleOverlay,
                 app.show_overlay,
             )),
+            3 => Ok((
+                "Toggle graphic overlays",
+                WindowAction::ToggleGraphicOverlays,
+                app.show_graphic_overlays,
+            )),
             // Chrome-level state is invisible to the menu layout, so the row
             // never shows checked; see ToggleSeriesPreview above.
-            3 => Ok((
+            4 => Ok((
                 "Toggle anonymized overlay",
                 WindowAction::ToggleAnonymizedOverlay,
                 false,
             )),
-            4 => Ok((
+            5 => Ok((
                 "Toggle cine playback",
                 WindowAction::ToggleCine,
                 app.cine.enabled,
             )),
-            5 => Ok(("Reset view", WindowAction::ResetView, false)),
-            _ => image_sort_or_pet(index, 6, app),
+            6 => Ok(("Reset view", WindowAction::ResetView, false)),
+            _ => image_sort_or_pet(index, 7, app),
         },
         Menu::Tools => {
             let tool_rows = ToolKind::all().len();

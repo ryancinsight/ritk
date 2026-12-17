@@ -101,6 +101,7 @@ pub(super) enum WindowAction {
     AlignCurrentSlices,
     ToggleReferenceLines,
     ToggleOverlay,
+    ToggleGraphicOverlays,
     ToggleAnonymizedOverlay,
     ToggleCine,
     StepEnhancedPetVolume(isize),

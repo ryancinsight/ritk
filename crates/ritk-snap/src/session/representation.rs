@@ -25,6 +25,8 @@ pub(super) struct ViewerSessionRepresentation<S, A> {
     show_rt_dose_overlay: bool,
     #[serde(default = "default_rt_dose_opacity")]
     rt_dose_opacity: f32,
+    #[serde(default = "default_show_graphic_overlays")]
+    show_graphic_overlays: bool,
     show_series_browser: bool,
     sidebar_tab: SidebarTab,
     coronal_slice: usize,
@@ -54,6 +56,7 @@ impl<'a> From<&'a ViewerSessionSnapshot>
             show_rt_struct_overlay,
             show_rt_dose_overlay,
             rt_dose_opacity,
+            show_graphic_overlays,
             show_series_browser,
             sidebar_tab,
             coronal_slice,
@@ -77,6 +80,7 @@ impl<'a> From<&'a ViewerSessionSnapshot>
             show_rt_struct_overlay: *show_rt_struct_overlay,
             show_rt_dose_overlay: *show_rt_dose_overlay,
             rt_dose_opacity: *rt_dose_opacity,
+            show_graphic_overlays: *show_graphic_overlays,
             show_series_browser: *show_series_browser,
             sidebar_tab: *sidebar_tab,
             coronal_slice: *coronal_slice,
@@ -105,6 +109,7 @@ impl From<ViewerSessionRepresentation<StudySource, Vec<Annotation>>> for ViewerS
             show_rt_struct_overlay,
             show_rt_dose_overlay,
             rt_dose_opacity,
+            show_graphic_overlays,
             show_series_browser,
             sidebar_tab,
             coronal_slice,
@@ -128,6 +133,7 @@ impl From<ViewerSessionRepresentation<StudySource, Vec<Annotation>>> for ViewerS
             show_rt_struct_overlay,
             show_rt_dose_overlay,
             rt_dose_opacity,
+            show_graphic_overlays,
             show_series_browser,
             sidebar_tab,
             coronal_slice,
@@ -143,4 +149,8 @@ impl From<ViewerSessionRepresentation<StudySource, Vec<Annotation>>> for ViewerS
 
 fn default_rt_dose_opacity() -> f32 {
     0.5
+}
+
+fn default_show_graphic_overlays() -> bool {
+    true
 }

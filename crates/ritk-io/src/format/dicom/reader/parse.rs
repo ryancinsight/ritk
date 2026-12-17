@@ -134,7 +134,13 @@ pub(super) fn extract_dicom_metadata(
         exact_pixels: None,
         jpeg2000_sign_conflict: false,
         mr_stack: None,
+        overlay_planes: Vec::new(),
     };
+
+    // Stored graphic overlays (60xx) decode with the instance. A malformed
+    // group is the decoder's typed error and fails the read, matching the
+    // contract of `decode_overlay_planes`.
+    slice_meta.overlay_planes = crate::format::overlay::decode_overlay_planes(obj)?;
 
     // --- Per-slice fields ---
     if slice_meta.sop_instance_uid.is_none()

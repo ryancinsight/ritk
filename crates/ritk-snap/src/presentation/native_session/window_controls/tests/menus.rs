@@ -278,6 +278,35 @@ fn comparison_layout_exposes_the_cursor_and_orthogonal_layout_keeps_its_overlays
 }
 
 #[test]
+fn view_menu_graphic_overlays_row_sits_beside_the_clinical_overlay() {
+    let app = SnapApp::default();
+    let view_menu = ChromeLayout::new(
+        1_280,
+        800,
+        Some(Menu::View),
+        &app,
+        true,
+        WorkspaceLayout::Orthogonal,
+    )
+    .expect("orthogonal View menu layout");
+    let (x, y) = view_menu
+        .action_center(WindowAction::ToggleGraphicOverlays)
+        .expect("graphic overlays row has a visible hit target");
+    assert_eq!(
+        view_menu.action_at(f64::from(x), f64::from(y), None),
+        Some(WindowAction::ToggleGraphicOverlays)
+    );
+    let (overlay_x, overlay_y) = view_menu
+        .action_center(WindowAction::ToggleOverlay)
+        .expect("clinical overlay row has a visible hit target");
+    assert_eq!(x, overlay_x, "both overlay rows share the menu column");
+    assert!(
+        y > overlay_y,
+        "graphic overlays row renders below the clinical overlay row"
+    );
+}
+
+#[test]
 fn tools_popup_consumes_pointer_without_changing_series_selection() {
     let mut chrome = WindowChrome::new(true);
     chrome.open_menu = Some(Menu::Tools);
