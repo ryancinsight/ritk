@@ -8,6 +8,10 @@
 
 # CHANGELOG
 
+## Square millimetre is aequitas's unit (unreleased)
+
+`ritk-statistics` and the Python extended label-shape binding read areas through `aequitas::systems::si::units::SquareMillimeter` instead of a private `Product<Millimeter, Millimeter>` alias ([#1619](https://github.com/ryancinsight/ritk/issues/1619)). The two units share the scale `1e-6`, and the label-shape numbers are unchanged. The alias was never public, so the crate versions stay put.
+
 ## [minor] RITK 0.5.0 provider cohort, part 1: Coeus 0.15 (unreleased)
 
 Move every `coeus-*` dependency from 0.14.0 to 0.15.0. No source changes were needed. `ritk-image` re-exports the Coeus crates and `Image` holds a Coeus tensor, so every library crate that reaches Coeus, directly or through `ritk-image`, takes a minor bump and a downstream build never mixes Coeus 0.14 and 0.15 types. `ritk-io` 0.11.0 is already an unreleased minor and keeps its version.

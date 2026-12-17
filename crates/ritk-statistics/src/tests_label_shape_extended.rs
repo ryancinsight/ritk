@@ -9,8 +9,10 @@ use ritk_image::Image;
 use ritk_spatial::{Direction, Point, Spacing};
 
 use super::*;
+use aequitas::systems::si::dimensions::Area as AreaDimension;
 use aequitas::systems::si::quantities::{Area, Length};
-use aequitas::systems::si::units::Millimeter;
+use aequitas::systems::si::units::{Millimeter, SquareMillimeter};
+use aequitas::unit::{Product, Unit};
 
 type B = SequentialBackend;
 
@@ -31,7 +33,21 @@ fn mm(length: Length) -> f64 {
 }
 
 fn mm2(area: Area) -> f64 {
-    area.in_unit::<aequitas::unit::Product<Millimeter, Millimeter>>()
+    area.in_unit::<SquareMillimeter>()
+}
+
+/// `SquareMillimeter` is the millimetre product, so a value built in one unit
+/// reads back as the same number in the other.
+#[test]
+fn square_millimeter_matches_the_millimeter_product() {
+    type MillimeterProduct = Product<Millimeter, Millimeter>;
+    let area = Area::from_unit::<SquareMillimeter>(12.5);
+    assert_eq!(area.in_unit::<SquareMillimeter>(), 12.5);
+    assert_eq!(area.in_unit::<MillimeterProduct>(), 12.5);
+    assert_eq!(
+        <SquareMillimeter as Unit<AreaDimension>>::SCALE,
+        <MillimeterProduct as Unit<AreaDimension>>::SCALE
+    );
 }
 
 fn statistics(image: &Image<f32, B, 3>) -> Vec<LabelShapeStatisticsExtended> {
