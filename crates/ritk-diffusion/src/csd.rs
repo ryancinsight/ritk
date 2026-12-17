@@ -422,13 +422,19 @@ impl SphericalFodGrid {
 
     // Visit the entire equal-valued component before deciding. A local
     // tie-break alone can accept a shelf that leads to a higher sample.
-    fn is_peak(&self, start: usize, seen: &mut [bool], pending: &mut Vec<usize>) -> bool {
+    fn peak_sample(
+        &self,
+        start: usize,
+        seen: &mut [bool],
+        pending: &mut Vec<usize>,
+    ) -> Option<usize> {
         if seen[start] {
-            return false;
+            return None;
         }
         let value = self.values[start];
         let mut lower = false;
         let mut higher = false;
+        let mut best = start;
         pending.push(start);
         seen[start] = true;
         while let Some(i) = pending.pop() {
@@ -437,6 +443,11 @@ impl SphericalFodGrid {
                 if other == value {
                     if !seen[j] {
                         seen[j] = true;
+                        // Opposite plateaus should select the same axis, even when
+                        // a coarse cell exceeds the angular deduplication radius.
+                        if self.axis_key(j) < self.axis_key(best) {
+                            best = j;
+                        }
                         pending.push(j);
                     }
                 } else if other < value {
@@ -446,7 +457,19 @@ impl SphericalFodGrid {
                 }
             }
         }
-        lower && !higher
+        (lower && !higher).then_some(best)
+    }
+
+    // Give antipodal samples a shared key. Odd widths have no exact
+    // antipode, so use the nearest half-turn for the tie-break only.
+    fn axis_key(&self, i: usize) -> usize {
+        i.min(Self::opposite(self.shape, i))
+    }
+
+    fn opposite([height, width]: [usize; 2], i: usize) -> usize {
+        let opposite_row = height - 1 - i / width;
+        let opposite_col = (i % width + width / 2) % width;
+        opposite_row * width + opposite_col
     }
 
     /// Grid shape `[theta_samples, phi_samples]`.
@@ -579,6 +602,15 @@ impl FodField {
         theta_samples: usize,
         phi_samples: usize,
     ) -> Result<SphericalFodGrid, CsdError> {
+        self.sample_grid(theta_samples, phi_samples, false)
+    }
+
+    fn sample_grid(
+        &self,
+        theta_samples: usize,
+        phi_samples: usize,
+        mirror_axes: bool,
+    ) -> Result<SphericalFodGrid, CsdError> {
         if theta_samples == 0 || phi_samples == 0 {
             return Err(CsdError::InvalidGrid {
                 theta_samples,
@@ -601,11 +633,24 @@ impl FodField {
                 phi_samples,
                 reason: "allocation failed",
             })?;
-        for theta_index in 0..theta_samples {
+        // Even degrees give f(d) = f(-d). For even widths the first half
+        // of the flattened grid contains exactly one sample per axis,
+        // including half of the equator on odd-height grids. Mirroring
+        // prevents roundoff from breaking ties differently at opposite
+        // ends of a fibre. Preserve direct evaluation on the public grid.
+        let mirror = mirror_axes && phi_samples.is_multiple_of(2);
+        let samples = if mirror { count / 2 } else { count };
+        for theta_index in 0..samples.div_ceil(phi_samples) {
             let theta = std::f64::consts::PI * (theta_index as f64 + 0.5) / theta_samples as f64;
-            for phi_index in 0..phi_samples {
+            for phi_index in 0..phi_samples.min(samples - values.len()) {
                 let phi = std::f64::consts::TAU * phi_index as f64 / phi_samples as f64;
                 values.push(self.evaluate_unchecked(theta, phi));
+            }
+        }
+        if mirror {
+            for i in samples..count {
+                let other = SphericalFodGrid::opposite([theta_samples, phi_samples], i);
+                values.push(values[other]);
             }
         }
         Ok(SphericalFodGrid {
@@ -650,7 +695,7 @@ impl FodField {
         grid_phi: usize,
         relative_threshold: f64,
     ) -> Result<Vec<FodPeak>, CsdError> {
-        let grid = self.evaluate_on_grid(grid_theta, grid_phi)?;
+        let grid = self.sample_grid(grid_theta, grid_phi, true)?;
         let values = grid.values();
         let [n_theta, n_phi] = grid.shape();
         let max_value = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
@@ -667,11 +712,12 @@ impl FodField {
                 if value < floor {
                     continue;
                 }
-                if !grid.is_peak(index(ti, pi), &mut seen, &mut pending) {
+                let Some(sample) = grid.peak_sample(index(ti, pi), &mut seen, &mut pending) else {
                     continue;
-                }
-                let theta = std::f64::consts::PI * (ti as f64 + 0.5) / n_theta as f64;
-                let phi = std::f64::consts::TAU * pi as f64 / n_phi as f64;
+                };
+                let (row, col) = (sample / n_phi, sample % n_phi);
+                let theta = std::f64::consts::PI * (row as f64 + 0.5) / n_theta as f64;
+                let phi = std::f64::consts::TAU * col as f64 / n_phi as f64;
                 let sin_theta = theta.sin();
                 peaks.push(FodPeak {
                     direction: [sin_theta * phi.cos(), sin_theta * phi.sin(), theta.cos()],

@@ -153,7 +153,7 @@ fn regional_maxima_reject_flat_fields_and_shelves() {
         let mut seen = [false; 6];
         let mut pending = Vec::new();
         let actual: Vec<_> = (0..6)
-            .filter(|&i| grid.is_peak(i, &mut seen, &mut pending))
+            .filter_map(|i| grid.peak_sample(i, &mut seen, &mut pending))
             .collect();
         assert_eq!(actual, expected);
     }
@@ -166,13 +166,13 @@ fn symmetric_crossing_and_polar_cap_survive_grid_ties() -> Result<(), CsdError> 
     let z = [0., 0., 1.];
     let crossing = truncated_delta(&[(0.5, x), (0.5, y)])?;
     let polar = truncated_delta(&[(1., z)])?;
-    for (rows, cols) in [(50, 100), (51, 99)] {
+    for (rows, cols) in [(25, 50), (24, 48), (50, 100), (51, 99)] {
         let peaks = crossing.find_peaks(rows, cols, 0.5)?;
-        assert_eq!(peaks.len(), 2);
-        assert_top_two_match(&peaks, x, y, 0.998);
+        assert_eq!(peaks.len(), 2, "{rows} {cols} {peaks:?}");
+        assert_top_two_match(&peaks, x, y, 0.997);
         let peaks = polar.find_peaks(rows, cols, 0.5)?;
         assert_eq!(peaks.len(), 1);
-        assert!(abs_dot(peaks[0].direction, z) > 0.998);
+        assert!(abs_dot(peaks[0].direction, z) > 0.997);
     }
     Ok(())
 }
@@ -195,6 +195,24 @@ fn oblique_peak_tracks_rotations_across_the_seam() -> Result<(), CsdError> {
             "azimuth {degrees}, error {} degrees",
             error.in_unit::<Degree>()
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn mirrored_peak_grid_matches_direct_harmonics() -> Result<(), CsdError> {
+    let fod = truncated_delta(&[(0.6, unit([1., 2., 3.])), (0.4, unit([2., -1., 0.]))])?;
+    for (rows, cols) in [(1, 2), (24, 48), (25, 50), (50, 100), (51, 99)] {
+        let direct = fod.evaluate_on_grid(rows, cols)?;
+        let search = fod.sample_grid(rows, cols, true)?;
+        assert_eq!(direct.shape(), search.shape());
+        assert_eq!(search.values().len(), rows * cols);
+        for (&a, &b) in direct.values().iter().zip(search.values()) {
+            assert!((a - b).abs() < 1e-12);
+        }
+        if cols % 2 == 1 {
+            assert_eq!(direct, search);
+        }
     }
     Ok(())
 }
