@@ -813,6 +813,11 @@ The cohort release publishes these with the 0.7.0 bump; see [compatibility notes
   main, matching native CI. Branch validation avoids optional gigabyte cache
   archives while preserving the full test matrix and 30-minute job bound.
 
+- [patch] The AsterSlice Windows registration workflow also runs on main and
+  saves its build cache only there. Pull requests restore main's cache and no
+  longer each write a ~1 GB archive that only their own reruns could read, so
+  a cold run no longer meets the 35-minute limit while saving (#1556).
+
 - [patch] Python script validation runs on supported Python 3.9/3.10 using a
   declared TOML 1.0 parser dependency and portable UTF-8/LF gallery writes.
   Revision, malformed-input, interpreter-selection and raw-byte regressions
