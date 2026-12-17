@@ -37,6 +37,10 @@ fn corrected_export_preserves_grid_padding_and_identity_without_replacing_source
     );
     assert_ne!(m.series_instance_uid.as_deref(), Some(fixtures::SERIES_UID));
     assert!(m.slice_sources.is_none());
+    assert_eq!(
+        m.slices[0].sop_class_uid.as_deref(),
+        Some("1.2.840.10008.5.1.4.1.1.2")
+    );
     assert!(m
         .slices
         .iter()
@@ -128,6 +132,18 @@ fn missing_mr_position_is_corrected_only_in_the_derived_copy() -> Result<()> {
         [10, 12, 14],
         Some("2.25.918"),
     )?;
+    for (name, _) in &files {
+        let path = src.path().join(name);
+        let mut obj = DicomFile::open(&path)?;
+        obj.put_value(DicomTag::new(0x28, 0x1052), ritk_dicom::dataset::VR::DS, "0");
+        obj.put_value(DicomTag::new(0x18, 0x20), ritk_dicom::dataset::VR::CS, "SE");
+        obj.put_value(
+            DicomTag::new(0x18, 0x21),
+            ritk_dicom::dataset::VR::CS,
+            "NONE",
+        );
+        obj.write_to_file(path)?;
+    }
     let middle = src.path().join(&files[1].0);
     let mut obj = DicomFile::open(&middle)?;
     obj.remove_element(DicomTag::new(0x20, 0x32));
@@ -144,6 +160,20 @@ fn missing_mr_position_is_corrected_only_in_the_derived_copy() -> Result<()> {
         .image_position_mm()
         .is_none());
     let derived = DicomFile::open(out.join("slice_00001.dcm"))?;
+    assert_eq!(
+        derived.element(DicomTag::new(8, 0x16))?.to_str()?,
+        "1.2.840.10008.5.1.4.1.1.4"
+    );
+    assert!(derived.element(DicomTag::new(0x28, 0x1053)).is_err());
+    let mut fractional = v.clone();
+    std::sync::Arc::make_mut(&mut fractional.data)[0] = 0.25;
+    let fallback = load_volume_from_path(fractional.export_corrected_series(dest.path())?)?;
+    assert_eq!(
+        fallback.metadata.as_ref().expect("copy").slices[0]
+            .sop_class_uid
+            .as_deref(),
+        Some("1.2.840.10008.5.1.4.1.1.7")
+    );
     assert!(derived
         .element(DicomTag::new(8, 0x2111))?
         .to_str()?

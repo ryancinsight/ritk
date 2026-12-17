@@ -21,9 +21,10 @@ use std::path::{Path, PathBuf};
 mod axes;
 mod provenance;
 mod samples;
+mod storage;
 
 /// One spatially qualified scalar reconstruction in patient LPS coordinates.
-/// Export produces derived Secondary Capture instances, not original acquisitions.
+/// Export uses derived modality instances where supported, otherwise Secondary Capture.
 pub struct CorrectedSeries<'a> {
     /// Source identity, photometric interpretation and modality units.
     pub source: &'a DicomReadMetadata,
@@ -122,6 +123,8 @@ impl CorrectedSeries<'_> {
             _ => anyhow::bail!("Unsupported source value unit"),
         };
         provenance::validate(m, dims.depth)?;
+        let storage = storage::Storage::select(self, modality, photo, units);
+        let class = storage.class();
         let series = generate_series_uid();
         let output = tempfile::Builder::new()
             .prefix("Corrected-")
@@ -129,17 +132,15 @@ impl CorrectedSeries<'_> {
         for (z, data) in self.pixels.chunks_exact(dims.frame_samples).enumerate() {
             let instance = generate_instance_uid(&series, z);
             let mut obj = Dataset::new();
-            let class = DICOM_SOP_CLASS_SECONDARY_CAPTURE;
+            storage.emit(&mut obj);
             for (group, element, vr, value) in [
                 (8, 5, VR::CS, "ISO_IR 192"),
-                (8, 8, VR::CS, "DERIVED\\SECONDARY"),
                 (8, 0x16, VR::UI, class),
                 (8, 0x18, VR::UI, instance.as_str()),
                 (8, 0x20, VR::DA, m.study_date.as_deref().unwrap_or("")),
                 (8, 0x30, VR::TM, ""),
                 (8, 0x50, VR::SH, ""),
                 (8, 0x60, VR::CS, modality),
-                (8, 0x64, VR::CS, "WSD"),
                 (8, 0x70, VR::LO, "RITK"),
                 (8, 0x90, VR::PN, ""),
                 (8, 0x103e, VR::LO, "Corrected reconstruction"),
@@ -178,9 +179,12 @@ impl CorrectedSeries<'_> {
             if modality == "PT" {
                 obj.put_value(Tag::new(0x54, 0x1001), VR::CS, units);
             }
-            obj.put_value(Tag::new(0x28, 0x1054), VR::LO, units);
+            let direct = matches!(storage, storage::Storage::Mr { .. });
+            if !direct {
+                obj.put_value(Tag::new(0x28, 0x1054), VR::LO, units);
+            }
             crate::format::dicom::repair::repair_values(&mut obj)?;
-            samples::encode(&mut obj, data, self.padding, z * dims.frame_samples)?;
+            samples::encode(&mut obj, data, self.padding, z * dims.frame_samples, direct)?;
             preflight_native_pixel_data(&obj)?;
             let file = obj.with_meta(
                 FileMetaBuilder::new()
