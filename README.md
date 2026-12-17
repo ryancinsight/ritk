@@ -1,14 +1,27 @@
 # RITK — Rust Image Toolkit
 
+[![crates.io](https://img.shields.io/crates/v/ritk-io.svg)](https://crates.io/crates/ritk-io)
+[![docs.rs](https://docs.rs/ritk-io/badge.svg)](https://docs.rs/ritk-io)
+[![CI](https://github.com/ryancinsight/ritk/actions/workflows/ci.yml/badge.svg)](https://github.com/ryancinsight/ritk/actions/workflows/ci.yml)
+[![Book](https://img.shields.io/badge/book-mdBook-blue)](https://ryancinsight.github.io/ritk/)
+
 A high-performance medical image processing and registration toolkit built in
 Rust, inspired by ITK concepts and integrated with the Coeus and Leto compute
 stack.
 
+**SimpleITK parity, tested differentially.** RITK's Python bindings are
+checked against a live SimpleITK install in CI: 297 of SimpleITK's 298
+BasicFilters definitions have a differential parity test, alongside 7,634
+Rust tests. Coverage is broadest in filtering and segmentation; transforms,
+interpolation, and the registration framework are partial, and the known
+divergences are named, not hidden. See the book's
+[SimpleITK Parity](https://ryancinsight.github.io/ritk/simpleitk_parity.html)
+chapter for the category-by-category accounting and its caveats.
+
 ## Documentation
 
-- [DICOM viewer manual](docs/manual/dicom-workflow.md) for viewer controls,
-  measurements, annotation editing, and DICOM export, with current
-  screenshots from the repository cranial CT.
+- [DICOM viewer manual](docs/manual/dicom-workflow.md) for Windows controls,
+  measurements, annotation editing, and current screenshots.
 - [AsterSlice web viewer](crates/ritk-snap/README.md#browser-host) for opening the browser workspace and building its standalone web bundle.
 - [Viewer developer reference](docs/manual/development.md) for generated fixtures,
   browser procedures, and historical capture records.
@@ -17,42 +30,6 @@ stack.
   registration figure examples.
 - [Book source](docs/book/) — Markdown chapters, source-linked examples, and
   figure-generation commands.
-
-## Running AsterSlice
-
-AsterSlice, the DICOM viewer in `ritk-snap`, runs on Métis two ways:
-
-- **Windows native viewer**: the repository's `metis.json` describes the
-  application, so the Métis CLI builds it the way Tauri's CLI builds a
-  Tauri app — `metis build metis.json <output>` produces the portable
-  application and `metis dev` builds, runs, and reloads it during
-  development. From source without the CLI:
-
-  ```console
-  cargo run --locked -p ritk-snap -- path/to/study
-  ```
-
-  With no arguments it opens an empty viewer; choose **File → Open Study...**
-  or press **Ctrl+O** to load a study. The native viewer is Windows-only.
-
-- **Browser host** (any computer): build the WebAssembly bundle, package it
-  with a Métis checkout, serve the folder, and open it in a browser. A
-  browser-application manifest so `metis build`, `metis serve`, and
-  `metis dev` cover this host directly is tracked follow-up work; until it
-  lands, the manual recipe is:
-
-  ```console
-  cargo build --locked -p ritk-snap --lib --target wasm32-unknown-unknown --release
-  wasm-bindgen target/wasm32-unknown-unknown/release/ritk_snap.wasm \
-    --target web --no-typescript --out-dir target/wasm-bindgen/ritk-snap
-  python3 scripts/package_browser.py --metis-root path/to/metis \
-    target/wasm-bindgen/ritk-snap target/asterslice-web
-  python3 -m http.server --bind 127.0.0.1 --directory target/asterslice-web 8123
-  ```
-
-  Open `http://127.0.0.1:8123/` and choose **Open Study...**. The browser
-  host presents the same session, menus, and tools as the Windows viewer.
-  The [user manual](docs/manual/dicom-workflow.md) is written against it.
 
 ## Overview
 
@@ -116,14 +93,14 @@ a single DICOM file, a `DICOMDIR` file, or a NIfTI, MetaImage, NRRD, or FreeSurf
 I/O in `ritk-io` and presentation logic in `ritk-snap`, with a vertical module
 split for input path normalization, hanging-protocol selection, series
 discovery, metadata row construction, session snapshot persistence, rendering,
-and tools. On Windows the default shell is Métis. The default `ritk-snap`
-graph has no eframe, egui, or rfd dependency; the legacy eframe shell was
-removed with its `ritk-snap-eframe` package. The source-level compatibility
-feature remains available for the existing capture harness and tests:
+and tools. On Windows the default shell is Métis. The `ritk-snap` graph has
+no eframe, egui, or rfd dependency; the legacy eframe shell and its
+`eframe-shell` feature were removed. Capture a deterministic frame from the
+Métis host with:
 
 ```console
-cargo run --locked -p ritk-snap --features eframe-shell -- \
-  path/to/study --eframe --capture window.png
+cargo run --locked -p ritk-snap -- \
+  path/to/study --metis-native --capture window.png
 ```
 
 Launching AsterSlice from its Windows shortcut or running `asterslice` with no
@@ -139,10 +116,11 @@ The [user manual](docs/manual/dicom-workflow.md) describes the reachable
 controls. The [RadiAnt comparison](docs/manual/features.md) distinguishes
 implemented workflows, library computations, missing controls, and tests.
 
-The optional eframe shell exposes additional segmentation and session
-controls. Its presentation differs from the default Windows shell;
-the [developer reference](docs/manual/development.md) records its current
-limitations and reproduction commands.
+Shell-only controls that were not ported — clinical distribution export,
+RT plan/dose overlay and DICOM SEG loading, and the image-filter panel —
+were removed with the shell; the
+[feature comparison](docs/manual/features.md) records them under release
+exclusions.
 
 The rendering domain also exposes a validated `ReslicePlane` contract for
 anisotropic and oblique scalar planes. It carries patient-space basis vectors,
@@ -306,8 +284,9 @@ metadata from silently shipping to a destination PACS:
   `ritk.io.anonymize_dicom_dir`, scans immediate files and exports copies as
   `000001.dcm`, `000002.dcm`, and so on. It skips occupied names and rejects
   the input directory as a destination. A DICOMDIR counts as a per-file
-  error. Pass the folder containing the actual instances. Source paths in
-  error reports can contain patient identifiers.
+  error. Pass the folder containing the actual instances. Batch errors carry the one-based input
+  ordinal and a sanitized reason. Rust callers that need identifying paths can
+  opt into `anonymize_dicom_directory_with_source_paths`.
 - `anonymize::verify` — the export gate:
   - re-parse check (the exported file must open as a conformant Part 10 object),
   - Study/Series/SOP Instance UID presence, DICOM-conformant format (Frame
@@ -519,7 +498,7 @@ Third-party:
 |---|---|
 | `tiff` / `image` | Pixel codecs behind `ritk-tiff` and `ritk-png` |
 | `consus-raster` / `jxl-oxide` | Shared JPEG raster provider and JPEG XL pixel decode; JPEG migration follows [ADR 0048](docs/adr/0048-jpeg-provider.md) |
-| `wgpu` / `eframe` / `egui` | Viewer rendering and graphics interop |
+| `wgpu` | Viewer rendering and graphics interop |
 | `onnx-ir` | ONNX graph import for DL registration |
 | `pyo3` / `numpy` | Python bindings |
 | `clap` | CLI argument parsing |
@@ -614,10 +593,10 @@ and LF output on every supported version.
 
 ## Future Work
 
-- [ ] Sinc interpolation
+- [x] Sinc interpolation (Lanczos-windowed, in `ritk-interpolation`)
 - [x] MINC format reader/writer (via [consus](https://github.com/ryancinsight/consus) pure-Rust HDF5)
 - [x] Analyze format reader/writer
-- [ ] Diffeomorphic Demons exact inverse
+- [x] Diffeomorphic Demons exact inverse (`ritk-registration` `demons::inverse` and `demons::exact_inverse_diffeomorphic`)
 - [x] Curvature anisotropic diffusion (Alvarez et al. 1992)
 - [x] Sato line / Hessian blob detection (Sato 1998)
 - [x] Confidence / neighborhood connected region growing
@@ -627,7 +606,7 @@ and LF output on every supported version.
 
 - [x] ONNX model import for DL registration (RITK 0.20.1+, `onnx-ir` parsing, initializers, graph validation)
 - [ ] Expand Python bindings to cover model inference
-- [ ] Publish to crates.io and PyPI
+- [x] Publish to crates.io and PyPI (29 library packages on crates.io; `ritk-python` wheels on PyPI via Trusted Publishing)
 
 ## License
 
