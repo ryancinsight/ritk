@@ -4,13 +4,17 @@
 //! RITK implements attribute rules from PS3.15 Annex E Table E.1-1: the rows
 //! of the static table in `profile::table`, and the hand-maintained lists
 //! below for the rows that table does not yet carry. Its Basic profile
-//! retains entity UIDs.
+//! retains entity UIDs (the Retain UIDs Option, PS3.15 E.3.9) and full dates
+//! and times (the Retain Longitudinal Temporal Information with Full Dates
+//! Option, E.3.6.1).
 //!
 //! BasicReplaceUids extends Basic by deterministically replacing instance,
-//! series, study, frame-of-reference, and irradiation-event UIDs.
+//! series, study, frame-of-reference, and irradiation-event UIDs. It still
+//! retains full dates.
 //!
 //! Aggressive extends BasicReplaceUids by additionally emptying selected date
-//! and time fields and removing descriptive text attributes.
+//! and time fields and removing descriptive text attributes. It retains no
+//! dates, so the table rows take their Basic codes.
 //!
 //! Enhanced extends Aggressive with additional removal of procedure-step
 //! attributes and content annotations. Private attributes and the whole of
@@ -22,6 +26,8 @@ use std::collections::BTreeMap;
 use ritk_dicom::dataset::DicomTag;
 
 pub(super) mod table;
+
+use table::RowOptions;
 
 /// Action to apply to a DICOM attribute during anonymization.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,14 +71,14 @@ impl AnonymizationProfile {
     ///
     /// Tags not present in the list are left unchanged. Every exact-tag row
     /// of the Table E.1-1 table (`profile::table`) contributes the action its
-    /// Basic Profile code resolves to, and the hand-maintained lists follow
-    /// in profile order. Later entries for the same tag supersede earlier
+    /// Basic Profile code, or the K of an option the profile applies,
+    /// resolves to, and the hand-maintained lists follow in profile order. Later entries for the same tag supersede earlier
     /// ones (last entry wins), so each tag is emitted once with its
     /// effective action.
     pub fn tag_actions(&self) -> Vec<(DicomTag, TagAction)> {
-        let replaces_uids = !matches!(self, AnonymizationProfile::Basic);
+        let options = self.row_options();
         let mut actions: Vec<(DicomTag, TagAction)> = table::rows()
-            .map(|row| (row.tag, row.code.action(replaces_uids)))
+            .map(|row| (row.tag, row.action(options)))
             .collect();
         actions.extend(basic_actions());
         match self {
@@ -91,6 +97,30 @@ impl AnonymizationProfile {
             }
         }
         collapse(actions)
+    }
+
+    /// The Table E.1-1 options this profile applies to the table rows.
+    ///
+    /// Basic and BasicReplaceUids keep Study, Series, Acquisition and Content
+    /// Date and Time and the Timezone Offset, as the Retain Longitudinal
+    /// Temporal Information with Full Dates Option does, so they keep every
+    /// date and time that option marks K. Aggressive and Enhanced empty those
+    /// dates and take the Basic codes.
+    pub(super) const fn row_options(&self) -> RowOptions {
+        match self {
+            AnonymizationProfile::Basic => RowOptions {
+                retain_uids: true,
+                retain_full_dates: true,
+            },
+            AnonymizationProfile::BasicReplaceUids => RowOptions {
+                retain_uids: false,
+                retain_full_dates: true,
+            },
+            AnonymizationProfile::Aggressive | AnonymizationProfile::Enhanced => RowOptions {
+                retain_uids: false,
+                retain_full_dates: false,
+            },
+        }
     }
 
     /// Whether this profile mandates private tag removal by default.

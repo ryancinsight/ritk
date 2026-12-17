@@ -8,7 +8,7 @@
 
 use std::path::Path;
 
-use super::profile::table::{self, BasicCode, TableRow};
+use super::profile::table::{self, BasicCode, RowOptions, TableRow};
 use super::tests_verify::build_object;
 use super::verify::{verify_dicom_file, VerifyOptions};
 use super::{anonymize_object, AnonymizationProfile, AnonymizeOptions, TagAction};
@@ -42,7 +42,7 @@ fn table_rows_are_in_strictly_ascending_tag_order() {
 #[test]
 fn every_table_e11_row_has_an_action() {
     for profile in PROFILES {
-        let replaces_uids = !matches!(profile, AnonymizationProfile::Basic);
+        let options = profile.row_options();
         let actions = profile.tag_actions();
         for row in table::rows() {
             let effective: Vec<TagAction> = actions
@@ -52,7 +52,7 @@ fn every_table_e11_row_has_an_action() {
                 .collect();
             assert_eq!(
                 effective,
-                [row.code.action(replaces_uids)],
+                [row.action(options)],
                 "{profile:?} {} {}",
                 row.tag,
                 row.name
@@ -169,15 +169,17 @@ fn text_of(element: &DataElement) -> String {
         .unwrap_or_default()
 }
 
-/// Check the effective action of `row` on `dataset`, returning a failure.
+/// Check the effective action of `row` on `dataset` under a profile that
+/// applies `options`, returning a failure.
 fn check(
     dataset: &Dataset,
     row: &TableRow,
+    options: RowOptions,
     source: &Value,
     uid_map: &std::collections::HashMap<String, String>,
     place: &str,
 ) -> Option<String> {
-    let action = row.code.action(true);
+    let action = row.action(options);
     let fail = |what: &str| format!("{} {} {place}: {what}", row.tag, row.name);
     let element = dataset.get(row.tag);
     let Some(element) = element else {
@@ -211,27 +213,42 @@ fn check(
         },
         TagAction::ReplaceUid => (Some(text_of(element)) != mapped(&source_text))
             .then(|| fail("U value is not the shared uid_map replacement")),
-        TagAction::Keep => {
-            // X/Z/U*: the sequence stays and its contained UID is remapped.
-            let nested = items
-                .and_then(|items| items.first())
-                .and_then(|item| item.get(REFERENCED_SOP_INSTANCE_UID))
-                .map(text_of);
-            let expected = match source {
-                Value::Sequence(sequence) => sequence
+        TagAction::Keep => match source {
+            // X/Z/U*: the sequence stays, and its contained UID is remapped
+            // wherever the profile replaces UIDs.
+            Value::Sequence(sequence) => {
+                let nested = items
+                    .and_then(|items| items.first())
+                    .and_then(|item| item.get(REFERENCED_SOP_INSTANCE_UID))
+                    .map(text_of);
+                let expected = sequence
                     .items()
                     .first()
                     .and_then(|item| item.get(REFERENCED_SOP_INSTANCE_UID))
-                    .and_then(|uid| mapped(&text_of(uid))),
-                _ => None,
-            };
-            (nested.is_none() || nested != expected).then(|| fail("U* UID not remapped"))
-        }
+                    .map(text_of)
+                    .and_then(|uid| {
+                        if options.retain_uids {
+                            Some(uid)
+                        } else {
+                            mapped(&uid)
+                        }
+                    });
+                (nested.is_none() || nested != expected).then(|| fail("U* UID not as expected"))
+            }
+            // A retained UID or a date kept by the full-dates option.
+            _ => (text_of(element) != source_text.trim_end_matches(['\0', ' ']))
+                .then(|| fail("kept value changed")),
+        },
     }
 }
 
-/// Export one object carrying `row` at the top level and in a carrier item.
-fn export_row(row: &TableRow, dir: &Path) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+/// Export one object carrying `row` at the top level and in a carrier item
+/// under `profile`.
+fn export_row(
+    profile: &AnonymizationProfile,
+    row: &TableRow,
+    dir: &Path,
+) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let (source, prohibited) = source_value(row.tag, row.vr);
     let mut object: DicomFile = build_object("2.25.1362", "2.25.1363", "2.25.1364");
     object.put(DataElement::new(row.tag, row.vr, source.clone()));
@@ -241,22 +258,37 @@ fn export_row(row: &TableRow, dir: &Path) -> Result<Vec<String>, Box<dyn std::er
         VR::SQ,
         Value::Sequence(Sequence::from(vec![item])),
     ));
-    let options = AnonymizeOptions::with_fresh_salt(AnonymizationProfile::BasicReplaceUids)?;
+    let row_options = profile.row_options();
+    let options = AnonymizeOptions::with_fresh_salt(profile.clone())?;
     let (output, result) = anonymize_object(object, &options).map_err(|e| e.to_string())?;
     let path = dir.join(format!("{:04X}{:04X}.dcm", row.tag.group, row.tag.element));
     output.write_to_file(&path)?;
     let readback = DicomFile::open(&path)?;
     let mut failures = Vec::new();
-    failures.extend(check(&readback, row, &source, &result.uid_map, "top level"));
+    failures.extend(check(
+        &readback,
+        row,
+        row_options,
+        &source,
+        &result.uid_map,
+        "top level",
+    ));
     let carrier_item = readback
         .get(CARRIER)
         .and_then(|carrier| carrier.items())
         .and_then(|items| items.first());
     match carrier_item {
-        Some(item) => failures.extend(check(item, row, &source, &result.uid_map, "in an item")),
+        Some(item) => failures.extend(check(
+            item,
+            row,
+            row_options,
+            &source,
+            &result.uid_map,
+            "in an item",
+        )),
         None => failures.push(format!("{} {}: carrier item lost", row.tag, row.name)),
     }
-    let discards = !matches!(row.code.action(true), TagAction::Keep);
+    let discards = !matches!(row.action(row_options), TagAction::Keep);
     if let Some(value) = prohibited.filter(|_| discards || row.vr == VR::SQ) {
         let verify = VerifyOptions {
             prohibited_values: vec![value],
@@ -280,7 +312,11 @@ fn every_table_e11_row_is_acted_on_at_the_top_level_and_in_a_sequence_item() -> 
     let dir = tempfile::tempdir()?;
     let mut failures = Vec::new();
     for row in table::rows() {
-        failures.extend(export_row(row, dir.path())?);
+        failures.extend(export_row(
+            &AnonymizationProfile::BasicReplaceUids,
+            row,
+            dir.path(),
+        )?);
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     Ok(())

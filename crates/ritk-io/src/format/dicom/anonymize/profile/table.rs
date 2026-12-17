@@ -2,12 +2,17 @@
 //!
 //! # Source
 //! Each row carries the tag, the Basic Profile action code and the attribute
-//! name of a row of PS3.15 Table E.1-1 (current edition), and the value
-//! representation that PS3.6 Table 6-1 registers for the tag. The rows are
-//! those the hand-maintained lists in `profile.rs` did not act on (issues
-//! #1362, #1363 and #1364); the attributes those lists already cover stay
-//! there until the whole table, with its option columns, is generated from
-//! the standard (#1365).
+//! name of a row of PS3.15 Table E.1-1 (current edition), the value
+//! representation that PS3.6 Table 6-1 registers for the tag, and a trailing
+//! `K` where the Retain Longitudinal Temporal Information with Full Dates
+//! Option column (PS3.15 E.3.6.1) keeps the attribute. The option column is
+//! taken from the machine-readable Table E.1-1 of the innolitics
+//! dicom-standard project (`standard/confidentiality_profile_attributes.json`,
+//! key `rtnLongFullDatesOpt`, 657 rows), which also matches every Basic code
+//! here. The rows are those the hand-maintained lists in `profile.rs` did not
+//! act on (issues #1362, #1363 and #1364); the attributes those lists already
+//! cover stay there until the whole table, with all its option columns, is
+//! generated from the standard (#1365).
 //!
 //! # Action codes (PS3.15 E.1.1)
 //! X removes, Z empties or replaces with a dummy, D replaces with a non-empty
@@ -52,7 +57,7 @@ impl BasicCode {
     ///
     /// `replaces_uids` is false only for the UID-retaining Basic profile,
     /// which keeps U-coded UIDs as the Retain UIDs Option does (PS3.15
-    /// E.3.1).
+    /// E.3.9).
     pub(in crate::format::dicom::anonymize) const fn action(
         self,
         replaces_uids: bool,
@@ -65,6 +70,16 @@ impl BasicCode {
             Self::U | Self::XOrZOrUStar => TagAction::Keep,
         }
     }
+}
+
+/// The Table E.1-1 options a profile applies to the rows (PS3.15 E.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::format::dicom::anonymize) struct RowOptions {
+    /// Retain UIDs Option (PS3.15 E.3.9): U rows keep their UIDs.
+    pub(in crate::format::dicom::anonymize) retain_uids: bool,
+    /// Retain Longitudinal Temporal Information with Full Dates Option
+    /// (PS3.15 E.3.6.1): rows the option marks K keep their dates and times.
+    pub(in crate::format::dicom::anonymize) retain_full_dates: bool,
 }
 
 /// One Table E.1-1 row with an exact tag.
@@ -86,6 +101,28 @@ pub(in crate::format::dicom::anonymize) struct TableRow {
         expect(dead_code, reason = "the per-row conformance tests report rows by it")
     )]
     pub(in crate::format::dicom::anonymize) name: &'static str,
+    /// Whether the Retain Longitudinal Temporal Information with Full Dates
+    /// Option keeps the attribute (K in its Table E.1-1 column).
+    pub(in crate::format::dicom::anonymize) keeps_full_dates: bool,
+}
+
+impl TableRow {
+    /// The action a profile applying `options` takes for this row.
+    ///
+    /// An option's K replaces the Basic code (PS3.15 E.3): a profile that
+    /// retains full dates keeps the dates and times it marks, so that, for
+    /// example, Radiopharmaceutical Start DateTime (0018,1078) and Decay
+    /// Correction DateTime (0018,9701) still give a PET copy its SUV.
+    pub(in crate::format::dicom::anonymize) const fn action(
+        &self,
+        options: RowOptions,
+    ) -> TagAction {
+        if options.retain_full_dates && self.keeps_full_dates {
+            TagAction::Keep
+        } else {
+            self.code.action(!options.retain_uids)
+        }
+    }
 }
 
 /// One Table E.1-1 row whose tag has `x` wildcards.
@@ -142,14 +179,26 @@ pub(in crate::format::dicom::anonymize) fn pattern_removes(tag: DicomTag) -> boo
         .any(|row| row.matches(tag) && matches!(row.code.action(true), TagAction::Remove))
 }
 
-/// Build `&[TableRow]` from `(group, element, code, VR, name)` tuples.
+/// Build `&[TableRow]` from `(group, element, code, VR, name)` tuples, each
+/// ending in `, K` where the Retain Longitudinal Temporal Information with
+/// Full Dates Option keeps the attribute.
 macro_rules! table_rows {
-    ($(($group:literal, $element:literal, $code:ident, $vr:ident, $name:literal)),* $(,)?) => {
+    (@full_dates) => { false };
+    (@full_dates K) => { true };
+    ($((
+        $group:literal,
+        $element:literal,
+        $code:ident,
+        $vr:ident,
+        $name:literal
+        $(, $full_dates:ident)?
+    )),* $(,)?) => {
         &[$(super::TableRow {
             tag: ritk_dicom::dataset::DicomTag::new($group, $element),
             code: super::BasicCode::$code,
             vr: ritk_dicom::dataset::VR::$vr,
             name: $name,
+            keeps_full_dates: table_rows!(@full_dates $($full_dates)?),
         }),*]
     };
 }

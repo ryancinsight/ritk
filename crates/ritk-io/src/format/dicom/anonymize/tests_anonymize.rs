@@ -265,13 +265,25 @@ fn profile_aggressive_includes_protocol_name_remove() {
 
 // ─── Profile: Enhanced ────────────────────────────────────────────────────────
 
+/// Whether Basic keeps `tag` only because it retains full dates, which
+/// Enhanced does not (PS3.15 E.3.6.1).
+fn kept_for_full_dates(tag: DicomTag) -> bool {
+    super::profile::table::rows().any(|row| row.tag == tag && row.keeps_full_dates)
+}
+
 #[test]
 fn profile_enhanced_includes_basic_actions() {
     let basic = AnonymizationProfile::Basic.tag_actions();
     let enhanced = AnonymizationProfile::Enhanced.tag_actions();
+    let enhanced_rows = AnonymizationProfile::Enhanced.row_options();
     for (tag, expected_action) in &basic {
         let expected = if remapped_beyond_basic(*tag) {
             TagAction::ReplaceUid
+        } else if kept_for_full_dates(*tag) {
+            // Enhanced retains no dates, so the row takes its Basic code.
+            super::profile::table::rows()
+                .find(|row| row.tag == *tag)
+                .map_or(*expected_action, |row| row.action(enhanced_rows))
         } else {
             *expected_action
         };
