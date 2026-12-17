@@ -5600,6 +5600,7 @@ dependencies = [
 name = "ritk-diffusion"
 version = "0.1.0"
 dependencies = [
+ "aequitas",
  "anyhow",
  "apollo-sht",
  "coeus-optim",

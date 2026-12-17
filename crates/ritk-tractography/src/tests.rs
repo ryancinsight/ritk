@@ -1213,3 +1213,27 @@ fn dti_seed_configuration_rejects_non_fractional_thresholds() {
         ));
     }
 }
+
+#[test]
+fn alternating_axis_sign_keeps_each_half_oriented() -> Result<(), TractographyError> {
+    let field = |p: &Point<3>| {
+        let sign = if p[0].rem_euclid(2.0) == 0.0 {
+            1.0
+        } else {
+            -1.0
+        };
+        Some(Vector::new([sign, 0.0, 0.0]))
+    };
+    let config = TractographyConfig::new(1.0, 3, 5.0, TrackingDirection::Bidirectional)?;
+    let result = euler_tractography(&[Point::new([0.0; 3])], config, field)?;
+    let line = &result.streamlines()[0];
+    assert_eq!(line.geometry().arc_length(), 6.0);
+    let xs: Vec<_> = line
+        .geometry()
+        .points()
+        .iter()
+        .map(|point| point.x)
+        .collect();
+    assert_eq!(xs, [-3., -2., -1., 0., 1., 2., 3.]);
+    Ok(())
+}

@@ -407,6 +407,71 @@ pub struct SphericalFodGrid {
 }
 
 impl SphericalFodGrid {
+    // Only azimuth is periodic. Wrapping usize first gives usize::MAX % width
+    // at column zero, which is not the last column for general widths.
+    fn neighbours(&self, index: usize) -> impl Iterator<Item = usize> {
+        let [height, width] = self.shape;
+        let (row, col) = (index / width, index % width);
+        let left = if col == 0 { width - 1 } else { col - 1 };
+        let right = if col + 1 == width { 0 } else { col + 1 };
+        let columns = [col, left, right];
+        (row.saturating_sub(1)..=(row + 1).min(height - 1))
+            .flat_map(move |r| columns.into_iter().take(width).map(move |c| r * width + c))
+            .filter(move |&other| other != index)
+    }
+
+    // Visit the entire equal-valued component before deciding. A local
+    // tie-break alone can accept a shelf that leads to a higher sample.
+    fn peak_sample(
+        &self,
+        start: usize,
+        seen: &mut [bool],
+        pending: &mut Vec<usize>,
+    ) -> Option<usize> {
+        if seen[start] {
+            return None;
+        }
+        let value = self.values[start];
+        let mut lower = false;
+        let mut higher = false;
+        let mut best = start;
+        pending.push(start);
+        seen[start] = true;
+        while let Some(i) = pending.pop() {
+            for j in self.neighbours(i) {
+                let other = self.values[j];
+                if other == value {
+                    if !seen[j] {
+                        seen[j] = true;
+                        // Opposite plateaus should select the same axis, even when
+                        // a coarse cell exceeds the angular deduplication radius.
+                        if self.axis_key(j) < self.axis_key(best) {
+                            best = j;
+                        }
+                        pending.push(j);
+                    }
+                } else if other < value {
+                    lower = true;
+                } else {
+                    higher = true;
+                }
+            }
+        }
+        (lower && !higher).then_some(best)
+    }
+
+    // Give antipodal samples a shared key. Odd widths have no exact
+    // antipode, so use the nearest half-turn for the tie-break only.
+    fn axis_key(&self, i: usize) -> usize {
+        i.min(Self::opposite(self.shape, i))
+    }
+
+    fn opposite([height, width]: [usize; 2], i: usize) -> usize {
+        let opposite_row = height - 1 - i / width;
+        let opposite_col = (i % width + width / 2) % width;
+        opposite_row * width + opposite_col
+    }
+
     /// Grid shape `[theta_samples, phi_samples]`.
     #[must_use]
     pub const fn shape(&self) -> [usize; 2] {
@@ -537,6 +602,15 @@ impl FodField {
         theta_samples: usize,
         phi_samples: usize,
     ) -> Result<SphericalFodGrid, CsdError> {
+        self.sample_grid(theta_samples, phi_samples, false)
+    }
+
+    fn sample_grid(
+        &self,
+        theta_samples: usize,
+        phi_samples: usize,
+        mirror_axes: bool,
+    ) -> Result<SphericalFodGrid, CsdError> {
         if theta_samples == 0 || phi_samples == 0 {
             return Err(CsdError::InvalidGrid {
                 theta_samples,
@@ -559,11 +633,24 @@ impl FodField {
                 phi_samples,
                 reason: "allocation failed",
             })?;
-        for theta_index in 0..theta_samples {
+        // Even degrees give f(d) = f(-d). For even widths the first half
+        // of the flattened grid contains exactly one sample per axis,
+        // including half of the equator on odd-height grids. Mirroring
+        // prevents roundoff from breaking ties differently at opposite
+        // ends of a fibre. Preserve direct evaluation on the public grid.
+        let mirror = mirror_axes && phi_samples.is_multiple_of(2);
+        let samples = if mirror { count / 2 } else { count };
+        for theta_index in 0..samples.div_ceil(phi_samples) {
             let theta = std::f64::consts::PI * (theta_index as f64 + 0.5) / theta_samples as f64;
-            for phi_index in 0..phi_samples {
+            for phi_index in 0..phi_samples.min(samples - values.len()) {
                 let phi = std::f64::consts::TAU * phi_index as f64 / phi_samples as f64;
                 values.push(self.evaluate_unchecked(theta, phi));
+            }
+        }
+        if mirror {
+            for i in samples..count {
+                let other = SphericalFodGrid::opposite([theta_samples, phi_samples], i);
+                values.push(values[other]);
             }
         }
         Ok(SphericalFodGrid {
@@ -587,8 +674,10 @@ impl FodField {
     /// Extract local maxima (peaks) from the fODF via a spherical grid search.
     ///
     /// Samples the fODF on a dense equiangular `theta×phi` grid, then returns
-    /// every sample that exceeds all eight neighbours and a configurable
-    /// relative-amplitude floor.  Peaks are sorted by descending amplitude,
+    /// one sample per connected maximum at or above the relative floor.
+    /// Equal neighbours share a peak only if the component has a lower
+    /// neighbour and no higher neighbour. A constant grid has no direction.
+    /// Peaks are sorted by descending amplitude,
     /// with one peak per fibre axis: `d` and `−d` are the same orientation of
     /// the antipodally symmetric fODF and are reported once, with arbitrary sign.
     ///
@@ -606,7 +695,7 @@ impl FodField {
         grid_phi: usize,
         relative_threshold: f64,
     ) -> Result<Vec<FodPeak>, CsdError> {
-        let grid = self.evaluate_on_grid(grid_theta, grid_phi)?;
+        let grid = self.sample_grid(grid_theta, grid_phi, true)?;
         let values = grid.values();
         let [n_theta, n_phi] = grid.shape();
         let max_value = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
@@ -614,6 +703,8 @@ impl FodField {
 
         let index = |ti: usize, pi: usize| -> usize { ti * n_phi + pi };
         let mut peaks = Vec::new();
+        let mut seen = vec![false; values.len()];
+        let mut pending = Vec::new();
 
         for ti in 0..n_theta {
             for pi in 0..n_phi {
@@ -621,35 +712,12 @@ impl FodField {
                 if value < floor {
                     continue;
                 }
-                // Eight-neighbour check with toroidal wrap in phi.
-                // Pole rows (ti == 0 or ti == n_theta-1) are not excluded:
-                // the deduplication pass below merges physically identical
-                // pole peaks that the ϕ-periodic grid produces.
-                let is_maximum = [
-                    (0, -1),
-                    (0, 1),
-                    (-1, -1),
-                    (-1, 0),
-                    (-1, 1),
-                    (1, -1),
-                    (1, 0),
-                    (1, 1),
-                ]
-                .into_iter()
-                .filter_map(|(dt, dp)| {
-                    let nt = ti.wrapping_add_signed(dt);
-                    if nt >= n_theta {
-                        return None;
-                    }
-                    let np = (pi.wrapping_add_signed(dp)) % n_phi;
-                    Some(values[index(nt, np)])
-                })
-                .all(|neighbour| value > neighbour);
-                if !is_maximum {
+                let Some(sample) = grid.peak_sample(index(ti, pi), &mut seen, &mut pending) else {
                     continue;
-                }
-                let theta = std::f64::consts::PI * (ti as f64 + 0.5) / n_theta as f64;
-                let phi = std::f64::consts::TAU * pi as f64 / n_phi as f64;
+                };
+                let (row, col) = (sample / n_phi, sample % n_phi);
+                let theta = std::f64::consts::PI * (row as f64 + 0.5) / n_theta as f64;
+                let phi = std::f64::consts::TAU * col as f64 / n_phi as f64;
                 let sin_theta = theta.sin();
                 peaks.push(FodPeak {
                     direction: [sin_theta * phi.cos(), sin_theta * phi.sin(), theta.cos()],
