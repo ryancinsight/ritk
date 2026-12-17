@@ -132,7 +132,12 @@ mod grid_tests {
             for z in 0..8 {
                 for beam in 0..33 {
                     for sample in 0..64 {
-                        let index = Point::new([f64::from(z), f64::from(beam), f64::from(sample)]);
+                        let index =
+                            ritk_spatial::ContinuousIndex::<3, ritk_spatial::TensorOrder>::new([
+                                f64::from(z),
+                                f64::from(beam),
+                                f64::from(sample),
+                            ]);
                         let p = volume.continuous_index_to_physical_point(&index);
                         let theta = (f64::from(beam) - 16.0) * 1.5_f64.to_radians();
                         let r = 0.06 + 0.0005 * f64::from(sample);
@@ -148,7 +153,9 @@ mod grid_tests {
                     }
                 }
             }
-            let index = Point::new([3.0, 13.5, 31.25]);
+            let index = ritk_spatial::ContinuousIndex::<3, ritk_spatial::TensorOrder>::new([
+                3.0, 13.5, 31.25,
+            ]);
             let recovered = volume.physical_point_to_continuous_index(
                 &volume.continuous_index_to_physical_point(&index),
             )?;

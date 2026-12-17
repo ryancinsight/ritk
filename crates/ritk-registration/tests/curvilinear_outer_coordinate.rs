@@ -46,7 +46,8 @@ fn public_curvilinear_paths() -> anyhow::Result<()> {
         ))?;
         let world = image.index_to_world_native(&index)?;
         let roundtrip = image.world_to_index_native(&world)?;
-        let scalar = image.continuous_index_to_physical_point(&Point::new([3., 0., 2.]));
+        let scalar = image
+            .continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new([3., 0., 2.]));
         let inverse =
             image.physical_point_to_continuous_index(&Point::new(expected.map(f64::from)))?;
         let output = warp_label_map(&image, &identity, &image)?;

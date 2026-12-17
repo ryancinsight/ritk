@@ -6115,7 +6115,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-spatial"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "eunomia",
  "gaia-cartesian",

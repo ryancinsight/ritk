@@ -358,7 +358,7 @@ fn beam_grid_nrrd_scalar_and_vector_roundtrip() -> anyhow::Result<()> {
     let mut images = ritk_io::read_image_series_native(&vector)?;
     assert_eq!(images.len(), 3);
     images.push(ritk_io::read_image_native(&scalar)?);
-    let i = Point::new([1.0, 4.0, 7.0]);
+    let i = ritk_spatial::ContinuousIndex::<3, ritk_spatial::TensorOrder>::new([1.0, 4.0, 7.0]);
     for (out, value) in images.iter().zip([0.0, 1.0, 0.0, 0.25]) {
         assert_eq!(out.coordinate_map(), src.coordinate_map());
         assert_eq!(

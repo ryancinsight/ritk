@@ -41,7 +41,7 @@ fn test_index_to_physical_transform() {
     let image = Image::<f32, B, 3>::new(data, origin, spacing, direction)
         .expect("test tensor is rank three");
 
-    let index = Point3::new([5.0, 5.0, 5.0]);
+    let index = ritk_spatial::ContinuousIndex::<3, ritk_spatial::TensorOrder>::new([5.0, 5.0, 5.0]);
     let point = image.continuous_index_to_physical_point(&index);
 
     assert!((point[0] - 5.0).abs() < 1e-6);
@@ -128,7 +128,8 @@ fn physical_index_mapping_obeys_anisotropic_rotated_reference() {
         Direction::from_row_major([0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]),
     )
     .expect("fixture shape and data length agree");
-    let index = Point::new([3.0, -2.0, 0.0]);
+    let index =
+        ritk_spatial::ContinuousIndex::<3, ritk_spatial::TensorOrder>::new([3.0, -2.0, 0.0]);
     let physical = image.continuous_index_to_physical_point(&index);
     assert_eq!(physical, Point::new([18.0, 26.0, 0.0]));
     assert_eq!(
@@ -330,7 +331,11 @@ fn native_batch_agrees_with_single_point_methods() {
                 &Tensor::<f64, SequentialBackend>::from_slice([1, 3], batch_row).unwrap(),
             )
             .unwrap();
-        let idx_pt = Point::<3>::new([idx_axis[0], idx_axis[1], idx_axis[2]]);
+        let idx_pt = ritk_spatial::ContinuousIndex::<3, ritk_spatial::TensorOrder>::new([
+            idx_axis[0],
+            idx_axis[1],
+            idx_axis[2],
+        ]);
         let world_single = img.continuous_index_to_physical_point(&idx_pt);
         for a in 0..3 {
             assert!(

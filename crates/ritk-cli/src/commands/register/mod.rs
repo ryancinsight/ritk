@@ -465,7 +465,8 @@ mod tests {
         ] {
             assert_eq!(out.coordinate_map(), src.coordinate_map());
             assert_eq!(image_to_flat_vec(&out), image_to_flat_vec(&src));
-            let i = Point::new([1.0, 2.0, 3.0]);
+            let i =
+                ritk_spatial::ContinuousIndex::<3, ritk_spatial::TensorOrder>::new([1.0, 2.0, 3.0]);
             assert_eq!(
                 out.continuous_index_to_physical_point(&i),
                 src.continuous_index_to_physical_point(&i)

@@ -29,7 +29,7 @@ fn single_point_transform_honours_the_curvilinear_map() {
     let img = curvilinear_image();
     // Far sample on the centre beam: deep in the fan, where the polar
     // mapping is furthest from the raw index pair.
-    let index = Point::<2>::new([32.0, 63.0]);
+    let index = ritk_spatial::ContinuousIndex::<2, ritk_spatial::TensorOrder>::new([32.0, 63.0]);
     let point = img.continuous_index_to_physical_point(&index);
 
     // Batch column c corresponds to axis D-1-c on the index side.
@@ -303,7 +303,7 @@ fn phased_array_composes_with_non_zero_origin() {
     // index[D-1]=index[2]=azimuth=4(centre), index[D-2]=index[1]=elevation=2(centre),
     // index[D-3]=index[0]=sample=50. So Point = [sample=50, elev=2, azim=4].
     let depth = 0.01 + 50.0 * 1.0e-4_f64;
-    let idx = Point::new([50.0, 2.0, 4.0]);
+    let idx = ritk_spatial::ContinuousIndex::<3, ritk_spatial::TensorOrder>::new([50.0, 2.0, 4.0]);
     let world = img.continuous_index_to_physical_point(&idx);
     // With identity direction, world = origin + [depth, 0, 0].
     assert!(
@@ -395,7 +395,11 @@ fn phased_array_batch_matches_single_point_with_origin() {
     let batch_cases: &[[f32; 3]] = &[[4.0, 2.0, 50.0], [0.0, 0.0, 10.0], [6.0, 3.0, 80.0]];
     for case in batch_cases {
         // Convert to axis-major for single-point: [sample, elevation, azimuth]
-        let idx = Point::new([f64::from(case[2]), f64::from(case[1]), f64::from(case[0])]);
+        let idx = ritk_spatial::ContinuousIndex::<3, ritk_spatial::TensorOrder>::new([
+            f64::from(case[2]),
+            f64::from(case[1]),
+            f64::from(case[0]),
+        ]);
         let single = img.continuous_index_to_physical_point(&idx);
         let idx_t = Tensor::<f32, SequentialBackend>::from_slice([1, 3], case).unwrap();
         let batch = img.index_to_world_native(&idx_t).unwrap();

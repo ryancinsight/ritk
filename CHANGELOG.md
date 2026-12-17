@@ -8,6 +8,18 @@
 
 # CHANGELOG
 
+## Typed indices are not physical points (unreleased)
+
+A continuous image index and a physical point no longer share `Point` ([#1173](https://github.com/ryancinsight/ritk/issues/1173)).
+
+### Breaking
+
+- [major] `ritk-spatial` 0.8.0 (0.7.0 is published): `CartesianGridGeometry::point` takes a tensor-order `ContinuousIndex` and returns a `Point`. `CartesianGridGeometry::index` takes a `Point` and returns that index. `ContinuousIndex<D, TensorOrder>` and `ContinuousIndex<D, InnermostFirst>` are distinct; converting one reverses the components.
+- [major] `ritk-image` 0.8.0 (already the unreleased minor above 0.7.0): `continuous_index_to_physical_point` takes `&ContinuousIndex<D, TensorOrder>`. `physical_point_to_continuous_index` returns that index, not a `Point`. The batch transforms keep their column orders: `physical_points_to_continuous_indices` is tensor order and `world_to_index_native` is innermost-first. Their return values are still tensors; mixing those two tensors is still a caller convention and is not yet a distinct tensor type.
+- [major] `ritk-segmentation` 0.8.0 (already the unreleased minor above 0.7.0): `LabelStatistics::centroid` is a tensor-order `ContinuousIndex<3>`, the mean voxel index `[z, y, x]`. The numbers are unchanged.
+
+Downstream crates that pass a `Point` as a continuous index, or that read `CartesianGridGeometry::point` as an array, need to construct a `ContinuousIndex` and call `Point::to_array` where they want the raw coordinates. `kwavers` consumes these geometry types.
+
 ## [minor] RITK 0.5.0 provider cohort, part 1: Coeus 0.15 (unreleased)
 
 Move every `coeus-*` dependency from 0.14.0 to 0.15.0. No source changes were needed. `ritk-image` re-exports the Coeus crates and `Image` holds a Coeus tensor, so every library crate that reaches Coeus, directly or through `ritk-image`, takes a minor bump and a downstream build never mixes Coeus 0.14 and 0.15 types. `ritk-io` 0.11.0 is already an unreleased minor and keeps its version.

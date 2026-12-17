@@ -57,7 +57,7 @@ pub fn rotate_image(
         // The native image stores tensor axes as [Z, Y, X], while physical
         // points are [X, Y, Z]. Let the image direction map the tensor
         // midpoint instead of manually reversing the axes here.
-        let centre_point = inner.continuous_index_to_physical_point(&Point::new([
+        let centre_point = inner.continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new([
             (f64::from_count(shape[0]) - 1.0) / 2.0,
             (f64::from_count(shape[1]) - 1.0) / 2.0,
             (f64::from_count(shape[2]) - 1.0) / 2.0,

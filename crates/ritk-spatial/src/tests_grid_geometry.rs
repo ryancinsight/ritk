@@ -1,7 +1,18 @@
 //! Tests for the hoisted Cartesian index/world transform pair.
 
 use super::CartesianGridGeometry;
-use crate::{CoordinateMap, CurvilinearArray, Direction, NonCartesianGrid, Point, Spacing};
+use crate::{
+    ContinuousIndex, CoordinateMap, CurvilinearArray, Direction, NonCartesianGrid, Point, Spacing,
+    TensorOrder,
+};
+
+fn idx<const D: usize>(coords: [f64; D]) -> ContinuousIndex<D, TensorOrder> {
+    ContinuousIndex::new(coords)
+}
+
+fn pt<const D: usize>(coords: [f64; D]) -> Point<D> {
+    Point::new(coords)
+}
 
 /// A quarter-turn fixture keeps every transform operation exactly representable.
 ///
@@ -29,12 +40,18 @@ fn rotated_index_maps_to_the_hand_computed_point() {
     // index [1, 1, 1] -> scaled (4, 2, 8) -> direction (-2, 4, 8)
     // -> point (8, 24, 38). Without the direction the point would be
     // (14, 22, 38), so the rotation is value-observable.
-    assert_eq!(quarter_turn().point([1.0, 1.0, 1.0]), [8.0, 24.0, 38.0]);
+    assert_eq!(
+        quarter_turn().point(idx([1.0, 1.0, 1.0])).to_array(),
+        [8.0, 24.0, 38.0]
+    );
 }
 
 #[test]
 fn rotated_point_maps_back_to_the_hand_computed_index() {
-    assert_eq!(quarter_turn().index([8.0, 24.0, 38.0]), [1.0, 1.0, 1.0]);
+    assert_eq!(
+        quarter_turn().index(&pt([8.0, 24.0, 38.0])).to_array(),
+        [1.0, 1.0, 1.0]
+    );
 }
 
 #[test]
@@ -43,7 +60,10 @@ fn index_and_point_round_trip_on_a_non_lattice_coordinate() {
     // quarter-turn inverse, integer spacing, and origin leave the exact index.
     let geometry = quarter_turn();
     let index = [0.25, -1.5, 3.75];
-    assert_eq!(geometry.index(geometry.point(index)), index);
+    assert_eq!(
+        geometry.index(&geometry.point(idx(index))).to_array(),
+        index
+    );
 }
 
 #[test]
@@ -53,8 +73,8 @@ fn a_displacement_rotates_without_the_origin_translation() {
     let geometry = quarter_turn();
     let base = [3.0, -2.0, 11.0];
     let shifted = [base[0] - 2.0, base[1] + 4.0, base[2] + 8.0];
-    let a = geometry.index(shifted);
-    let b = geometry.index(base);
+    let a = geometry.index(&pt(shifted));
+    let b = geometry.index(&pt(base));
     let difference = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
     assert_eq!(difference, [1.0, 1.0, 1.0]);
 }
@@ -73,7 +93,7 @@ fn identity_direction_reduces_to_the_axis_aligned_affine() {
     .expect("invariant: identity direction is invertible");
     let index = [2.0, 3.0, 4.0];
     assert_eq!(
-        geometry.point(index),
+        geometry.point(idx(index)).to_array(),
         [10.0 + 2.0 * 4.0, 20.0 + 3.0 * 3.0, 30.0 + 4.0 * 2.0],
         "identity direction must be bit-identical to the direction-free affine"
     );
@@ -92,8 +112,8 @@ fn the_two_dimensional_instantiation_applies_the_same_formula() {
     )
     .expect("invariant: fixture is Cartesian with an orthonormal direction");
 
-    assert_eq!(geometry.point([1.0, 1.0]), [8.0, 24.0]);
-    assert_eq!(geometry.index([8.0, 24.0]), [1.0, 1.0]);
+    assert_eq!(geometry.point(idx([1.0, 1.0])).to_array(), [8.0, 24.0]);
+    assert_eq!(geometry.index(&pt([8.0, 24.0])).to_array(), [1.0, 1.0]);
 }
 
 #[test]
@@ -111,8 +131,14 @@ fn a_nonsingular_nonorthogonal_direction_uses_its_inverse() {
     // The scaled index [2, 8, 3] maps to [6, 8, 3]; adding the origin gives
     // [9, 13, 10]. Transposing the shear would produce a different point and
     // would not recover the original index.
-    assert_eq!(geometry.point([1.0, 2.0, 3.0]), [9.0, 13.0, 10.0]);
-    assert_eq!(geometry.index([9.0, 13.0, 10.0]), [1.0, 2.0, 3.0]);
+    assert_eq!(
+        geometry.point(idx([1.0, 2.0, 3.0])).to_array(),
+        [9.0, 13.0, 10.0]
+    );
+    assert_eq!(
+        geometry.index(&pt([9.0, 13.0, 10.0])).to_array(),
+        [1.0, 2.0, 3.0]
+    );
 }
 
 #[test]
@@ -188,6 +214,12 @@ fn unequal_tensor_spacing_maps_reflected_axes_to_lps() {
         &CoordinateMap::Cartesian,
     )
     .expect("reflected axes are invertible");
-    assert_eq!(geometry.point([1.5, -2.0, 0.25]), [9.0, -11.0, -3.0]);
-    assert_eq!(geometry.index([9.0, -11.0, -3.0]), [1.5, -2.0, 0.25]);
+    assert_eq!(
+        geometry.point(idx([1.5, -2.0, 0.25])).to_array(),
+        [9.0, -11.0, -3.0]
+    );
+    assert_eq!(
+        geometry.index(&pt([9.0, -11.0, -3.0])).to_array(),
+        [1.5, -2.0, 0.25]
+    );
 }
