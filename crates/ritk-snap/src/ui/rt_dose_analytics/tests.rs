@@ -213,7 +213,30 @@ fn ring_mask_and_independent_dose_oracle() {
             .all(|w| w[0].volume_fraction_ge >= w[1].volume_fraction_ge));
         dose.dose_gy[0] = f64::NAN;
         assert_eq!(analyze(&dose).expect("partial").missing_voxels, 1);
+        dose.dose_gy[1] = -1.0;
+        let partial = analyze(&dose).expect("partial");
+        assert_eq!((partial.voxel_count, partial.missing_voxels), (10, 2));
+        assert_eq!(partial.min_dose.into_base(), 60.0);
+        assert_eq!(partial.curve[60].volume_fraction_ge.into_base(), 1.0);
         dose.dose_type = RtDoseType::Error;
         assert!(analyze(&dose).is_none());
     }
+}
+
+#[test]
+fn exact_curve_includes_tied_maximum_and_excludes_invalid_physical_samples() {
+    let samples = [0.0, 0.25, 0.49, 1.0, 1.0, -0.5, f64::NAN, f64::INFINITY];
+    let eligible: Vec<_> = samples
+        .into_iter()
+        .map(AbsorbedDose::from_base)
+        .filter(|&dose| valid_physical_dose(dose))
+        .collect();
+    assert_eq!(eligible.len(), 5);
+    let dvh = Dvh::from_samples(eligible).expect("finite physical doses");
+    let curve = exact_dvh_curve(&dvh, 4);
+    for (point, expected) in curve.iter().zip([1.0, 0.8, 0.4, 0.4, 0.4]) {
+        assert!((point.volume_fraction_ge.into_base() - expected).abs() < 1e-12);
+    }
+    assert_eq!(curve[4].dose.into_base(), 1.0);
+    assert_eq!(dvh.count(), 5);
 }
