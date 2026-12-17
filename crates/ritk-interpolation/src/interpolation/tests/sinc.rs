@@ -1,4 +1,6 @@
-use crate::interpolation::kernel::sinc::{compute_lanczos_weights, lanczos_kernel};
+use crate::interpolation::kernel::sinc::{
+    compute_sinc_weights, windowed_sinc_kernel, LanczosWindow,
+};
 use crate::interpolation::{LanczosInterpolator, SincInterpolator};
 use coeus_core::MoiraiBackend;
 use coeus_tensor::Tensor;
@@ -9,17 +11,17 @@ type TestBackend = MoiraiBackend;
 #[test]
 fn test_lanczos_kernel_at_origin() {
     // At x=0, kernel should be exactly 1
-    let k = lanczos_kernel::<3>(0.0);
+    let k = windowed_sinc_kernel::<3, LanczosWindow>(0.0);
     assert!((k - 1.0).abs() < 1e-6, "Expected 1.0 at origin, got {}", k);
 }
 
 #[test]
 fn test_lanczos_kernel_outside_support() {
     // Outside window size, kernel should be 0
-    let k3 = lanczos_kernel::<3>(3.5);
+    let k3 = windowed_sinc_kernel::<3, LanczosWindow>(3.5);
     assert!(k3.abs() < 1e-6, "Expected 0 outside support, got {}", k3);
 
-    let k4 = lanczos_kernel::<4>(5.0);
+    let k4 = windowed_sinc_kernel::<4, LanczosWindow>(5.0);
     assert!(k4.abs() < 1e-6, "Expected 0 outside support, got {}", k4);
 }
 
@@ -27,8 +29,8 @@ fn test_lanczos_kernel_outside_support() {
 fn test_lanczos_kernel_symmetry() {
     // Kernel should be symmetric around origin
     for x in &[0.1, 0.5, 1.0, 1.5, 2.0] {
-        let k_pos = lanczos_kernel::<3>(*x);
-        let k_neg = lanczos_kernel::<3>(-*x);
+        let k_pos = windowed_sinc_kernel::<3, LanczosWindow>(*x);
+        let k_neg = windowed_sinc_kernel::<3, LanczosWindow>(-*x);
         assert!(
             (k_pos - k_neg).abs() < 1e-6,
             "Kernel not symmetric at x={}: {} vs {}",
@@ -43,14 +45,14 @@ fn test_lanczos_kernel_symmetry() {
 fn test_lanczos_kernel_zeros() {
     // Lanczos kernel should have zeros at integer positions (except origin)
     for n in 1..=2 {
-        let k = lanczos_kernel::<3>(n as f32);
+        let k = windowed_sinc_kernel::<3, LanczosWindow>(n as f64);
         assert!(k.abs() < 1e-6, "Expected zero at x={}, got {}", n, k);
     }
 }
 
 #[test]
 fn test_lanczos_weights_bounds() {
-    let weights = compute_lanczos_weights::<3>(5.5, 10);
+    let weights = compute_sinc_weights::<3, LanczosWindow>(5.5, 10);
     for &(idx, _w) in &weights.taps[..weights.len] {
         assert!(idx >= 0, "Negative index in weights");
         assert!((idx as usize) < 10, "Index out of bounds in weights");
@@ -157,7 +159,7 @@ fn test_sinc_interpolator_constant_image() {
     let slice = contiguous.as_slice();
 
     // The windowed-sinc kernel is not renormalized (ITK semantics — see
-    // `compute_lanczos_weights`), so a constant `C` reconstructs as
+    // `compute_sinc_weights`), so a constant `C` reconstructs as
     // `C · (Σ wx)(Σ wy)`, where the per-axis weight sum deviates from 1 by the
     // Lanczos-`A` partition-of-unity defect `δ = maxₓ |1 − Σ_k L_A(k − x)|`.
     // For `A = 3`, `δ ≈ 5.70e-3`, so the 2-D reconstruction error is bounded by
@@ -270,7 +272,7 @@ fn test_lanczos_interpolator_various_window_sizes() {
 }
 
 #[test]
-#[should_panic(expected = "Lanczos window size must be >= 2")]
+#[should_panic(expected = "windowed sinc radius must be >= 2")]
 fn test_lanczos_interpolator_invalid_window_size() {
     let _ = LanczosInterpolator::<1>::new();
 }
@@ -279,7 +281,7 @@ fn test_lanczos_interpolator_invalid_window_size() {
 /// window must be rejected at construction instead of panicking with an
 /// index-out-of-bounds on the first `interpolate` call.
 #[test]
-#[should_panic(expected = "Lanczos window size must be <= 8")]
+#[should_panic(expected = "windowed sinc radius must be <= 8")]
 fn test_lanczos_interpolator_rejects_window_wider_than_tap_buffer() {
     let _ = LanczosInterpolator::<9>::new();
 }

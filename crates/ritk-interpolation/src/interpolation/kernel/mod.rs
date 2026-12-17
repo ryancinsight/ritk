@@ -45,6 +45,7 @@ pub mod bspline;
 pub mod linear;
 pub mod nearest;
 pub mod sinc;
+pub mod sinc_window;
 
 #[cfg(test)]
 mod tests_sinc;
