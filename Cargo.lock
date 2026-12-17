@@ -5714,6 +5714,7 @@ dependencies = [
 name = "ritk-interpolation"
 version = "0.9.0"
 dependencies = [
+ "aequitas",
  "anyhow",
  "coeus-core",
  "coeus-ops",
