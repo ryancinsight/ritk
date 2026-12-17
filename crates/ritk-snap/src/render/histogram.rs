@@ -82,11 +82,10 @@ impl Histogram {
 ///
 /// # Mathematical specification
 ///
-/// `w = (max − min) / bins`.  For each value `v`:
-/// * `raw_f = (v − min) / w`
-/// * `i = 0`             if `raw_f < 0.0`
-/// * `i = bins − 1`      if `raw_f ≥ bins as f32`
-/// * `i = raw_f as usize` otherwise
+/// `w = (max − min) / bins` and, for each finite value `v`,
+/// `i = clamp(⌊(v − min) / w⌋, 0, bins − 1)`, both computed in `f64` by
+/// `ritk_statistics::BinGrid::<ClampOutOfRange>` (#1468). Values below `min`
+/// land in bin 0 and values at or above `max` in bin `bins − 1`.
 ///
 /// All finite values in `data` are counted. Non-finite values (`NaN`, ±∞)
 /// are silently skipped.

@@ -94,15 +94,19 @@ impl<O: OutOfRange> BinGrid<O> {
     ///
     /// # Errors
     ///
-    /// [`StatisticsError::ZeroBins`], or [`StatisticsError::NonFiniteRange`]
-    /// for a non-finite `min` or a non-finite or non-positive `width`.
+    /// [`StatisticsError::ZeroBins`]; [`StatisticsError::InvalidBinWidth`]
+    /// for a non-finite or non-positive `width`; or
+    /// [`StatisticsError::NonFiniteRange`] for a non-finite `min` or upper edge.
     pub fn with_width(min: f32, width: f64, bins: usize) -> Result<Self, StatisticsError> {
         if bins == 0 {
             return Err(StatisticsError::ZeroBins);
         }
+        if !width.is_finite() || width <= 0.0 {
+            return Err(StatisticsError::InvalidBinWidth { width });
+        }
         let min64 = f64::from(min);
         let upper = min64 + width * bins as f64;
-        if !min.is_finite() || !width.is_finite() || width <= 0.0 || !upper.is_finite() {
+        if !min.is_finite() || !upper.is_finite() {
             return Err(StatisticsError::NonFiniteRange {
                 min,
                 max: upper as f32,

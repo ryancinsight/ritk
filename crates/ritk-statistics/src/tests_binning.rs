@@ -1,6 +1,7 @@
 //! `BinGrid` policies (#1468): one bin index for every ritk histogram.
 
 use super::{BinGrid, ClampOutOfRange, DropOutOfRange};
+use crate::StatisticsError;
 
 #[test]
 fn uniform_edges_close_the_last_bin() {
@@ -55,5 +56,11 @@ fn invalid_grids_are_rejected() {
     assert!(BinGrid::<DropOutOfRange>::uniform(0.0, 1.0, 0).is_err());
     assert!(BinGrid::<DropOutOfRange>::uniform(1.0, 1.0, 4).is_err());
     assert!(BinGrid::<DropOutOfRange>::uniform(f32::NAN, 1.0, 4).is_err());
-    assert!(BinGrid::<DropOutOfRange>::with_width(0.0, 0.0, 4).is_err());
+    for width in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        let err = BinGrid::<DropOutOfRange>::with_width(0.0, width, 4).expect_err("bad width");
+        assert!(
+            matches!(err, StatisticsError::InvalidBinWidth { .. }),
+            "width {width}: {err:?}"
+        );
+    }
 }
