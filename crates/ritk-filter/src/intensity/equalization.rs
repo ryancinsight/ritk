@@ -4,12 +4,15 @@
 //!
 //! ## Global Histogram Equalization
 //!
-//! For an image with N pixels and intensity range [v_min, v_max]:
+//! For an image with N finite pixels and finite intensity range [v_min, v_max]:
 //!
-//! 1. **Binning**: `bin(p) = floor((p - v_min) / span * (B - 1))`, clamped to `[0, B-1]`.
+//! 1. **Binning**: `B` equal intervals, `bin(p) = floor((p - v_min) / span * B)`,
+//!    `p = v_max` in bin `B-1` (`ritk_statistics::BinGrid`, #1468; the edges of
+//!    skimage `equalize_hist` and ITK).
 //! 2. **Histogram**: `H[b] = |{p : bin(p) = b}|`, with `Σ H[b] = N`.
 //! 3. **CDF**: `F[b] = Σ_{i=0}^{b} H[i]` (cumulative histogram count).
-//! 4. **Normalised CDF**: `f[b] = F[b] / N`, with `f[B-1] = 1.0`.
+//! 4. **Normalised CDF**: `f[b] = F[b] / N`, with `f[B-1] = 1.0`. Non-finite
+//!    pixels are passed through and are not part of N.
 //! 5. **Mapping**: `output(p) = v_min + f[bin(p)] * span`.
 //!
 //! Output invariant: `output ∈ [v_min, v_max]`.
@@ -30,6 +33,7 @@
 use anyhow::Result;
 use ritk_image::tensor::Backend;
 use ritk_image::Image;
+use ritk_statistics::{BinGrid, ClampOutOfRange};
 use ritk_tensor_ops::{extract_vec_infallible, rebuild};
 
 /// Global histogram equalization filter.
@@ -132,33 +136,29 @@ pub(crate) fn histogram_equalize_global(vals: &[f32], bins: usize) -> Vec<f32> {
     };
 
     let span = v_max - v_min;
-    let mut hist = vec![0u64; bins];
-
-    for &v in vals {
-        if v.is_finite() {
-            let normalized = ((v - v_min) / span).clamp(0.0, 1.0);
-            let bin = ((normalized * (bins as f32 - 1.0)).floor() as usize).min(bins - 1);
-            hist[bin] += 1;
-        }
-    }
+    // `bins` equal intervals over the finite range, the shared ritk-statistics
+    // bin index (#1468), as skimage `exposure.equalize_hist` and ITK use.
+    let Ok(grid) = BinGrid::<ClampOutOfRange>::uniform(v_min, v_max, bins) else {
+        return vals.to_vec();
+    };
+    let hist: Vec<u64> = grid.count(vals.iter().copied());
+    // Normalise by the binned (finite) count: NaN/Inf voxels are passed
+    // through and must not shrink the CDF below 1.
+    let finite = hist.iter().sum::<u64>() as f32;
 
     // Build normalised CDF lookup table.
     let mut cdf_lut = Vec::with_capacity(bins);
     let mut cumsum = 0u64;
     for &h in &hist {
         cumsum += h;
-        cdf_lut.push(cumsum as f32 / n as f32);
+        cdf_lut.push(cumsum as f32 / finite);
     }
 
-    // Map each value through the CDF.
+    // Map each value through the CDF; non-finite voxels pass through.
     vals.iter()
-        .map(|&v| {
-            if !v.is_finite() {
-                return v;
-            }
-            let normalized = ((v - v_min) / span).clamp(0.0, 1.0);
-            let bin = ((normalized * (bins as f32 - 1.0)).floor() as usize).min(bins - 1);
-            v_min + cdf_lut[bin].clamp(0.0, 1.0) * span
+        .map(|&v| match grid.index(v) {
+            Some(bin) => v_min + cdf_lut[bin].clamp(0.0, 1.0) * span,
+            None => v,
         })
         .collect()
 }
