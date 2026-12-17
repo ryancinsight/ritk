@@ -407,6 +407,19 @@ pub struct SphericalFodGrid {
 }
 
 impl SphericalFodGrid {
+    // Only azimuth is periodic. Wrapping usize first gives usize::MAX % width
+    // at column zero, which is not the last column for general widths.
+    fn neighbours(&self, index: usize) -> impl Iterator<Item = usize> {
+        let [height, width] = self.shape;
+        let (row, col) = (index / width, index % width);
+        let left = if col == 0 { width - 1 } else { col - 1 };
+        let right = if col + 1 == width { 0 } else { col + 1 };
+        let columns = [col, left, right];
+        (row.saturating_sub(1)..=(row + 1).min(height - 1))
+            .flat_map(move |r| columns.into_iter().take(width).map(move |c| r * width + c))
+            .filter(move |&other| other != index)
+    }
+
     /// Grid shape `[theta_samples, phi_samples]`.
     #[must_use]
     pub const fn shape(&self) -> [usize; 2] {
@@ -621,30 +634,9 @@ impl FodField {
                 if value < floor {
                     continue;
                 }
-                // Eight-neighbour check with toroidal wrap in phi.
-                // Pole rows (ti == 0 or ti == n_theta-1) are not excluded:
-                // the deduplication pass below merges physically identical
-                // pole peaks that the ϕ-periodic grid produces.
-                let is_maximum = [
-                    (0, -1),
-                    (0, 1),
-                    (-1, -1),
-                    (-1, 0),
-                    (-1, 1),
-                    (1, -1),
-                    (1, 0),
-                    (1, 1),
-                ]
-                .into_iter()
-                .filter_map(|(dt, dp)| {
-                    let nt = ti.wrapping_add_signed(dt);
-                    if nt >= n_theta {
-                        return None;
-                    }
-                    let np = (pi.wrapping_add_signed(dp)) % n_phi;
-                    Some(values[index(nt, np)])
-                })
-                .all(|neighbour| value > neighbour);
+                let is_maximum = grid
+                    .neighbours(index(ti, pi))
+                    .all(|other| value > values[other]);
                 if !is_maximum {
                     continue;
                 }

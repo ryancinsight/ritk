@@ -117,3 +117,24 @@ fn two_fibre_fod_has_two_peaks() -> Result<(), CsdError> {
     assert_top_two_match(&peaks, axis_a, axis_b, 0.85);
     Ok(())
 }
+
+#[test]
+fn azimuth_wraps_on_the_grid_and_polar_rows_do_not_wrap() {
+    for width in [1, 2, 7, 64, 99, 100] {
+        let grid = SphericalFodGrid {
+            shape: [3, width],
+            values: vec![0.0; 3 * width].into_boxed_slice(),
+        };
+        for i in 0..3 * width {
+            let mut actual: Vec<_> = grid.neighbours(i).collect();
+            actual.sort_unstable();
+            let expected: Vec<_> = (0..3 * width)
+                .filter(|&j| {
+                    let delta = (i % width).abs_diff(j % width);
+                    i != j && (i / width).abs_diff(j / width) <= 1 && delta.min(width - delta) <= 1
+                })
+                .collect();
+            assert_eq!(actual, expected);
+        }
+    }
+}
