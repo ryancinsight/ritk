@@ -61,18 +61,21 @@ fn every_table_e11_row_has_an_action() {
     }
 }
 
+/// The note to PS3.15 Table E.1-1 picks among a combined code's actions by
+/// the attribute's type in the IOD. Without the IOD, Z serves X/Z and X/Z/D
+/// (private, and conformant for Type 2 and 3); X/D stays X.
 #[test]
-fn combined_codes_take_the_strictest_action_an_unknown_iod_allows() {
+fn combined_codes_take_the_private_action_most_iod_types_allow() {
     for replaces_uids in [false, true] {
-        for code in [
-            BasicCode::X,
-            BasicCode::XOrZ,
-            BasicCode::XOrD,
-            BasicCode::XOrZOrD,
-        ] {
+        for code in [BasicCode::X, BasicCode::XOrD] {
             assert_eq!(code.action(replaces_uids), TagAction::Remove, "{code:?}");
         }
-        for code in [BasicCode::Z, BasicCode::ZOrD] {
+        for code in [
+            BasicCode::Z,
+            BasicCode::XOrZ,
+            BasicCode::ZOrD,
+            BasicCode::XOrZOrD,
+        ] {
             assert_eq!(code.action(replaces_uids), TagAction::Empty, "{code:?}");
         }
         assert_eq!(BasicCode::D.action(replaces_uids), TagAction::Dummy);
@@ -84,6 +87,14 @@ fn combined_codes_take_the_strictest_action_an_unknown_iod_allows() {
     }
     assert_eq!(BasicCode::U.action(false), TagAction::Keep);
     assert_eq!(BasicCode::U.action(true), TagAction::ReplaceUid);
+    // X/Z: the Type 2 Acquisition Context Sequence of the enhanced IODs
+    // stays, without items, in every profile.
+    let acquisition_context = DicomTag::new(0x0040, 0x0555);
+    for profile in PROFILES {
+        assert!(profile
+            .tag_actions()
+            .contains(&(acquisition_context, TagAction::Empty)));
+    }
 }
 
 #[test]

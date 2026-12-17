@@ -17,10 +17,20 @@
 //! # Action codes (PS3.15 E.1.1)
 //! X removes, Z empties or replaces with a dummy, D replaces with a non-empty
 //! dummy of the same VR and U replaces a UID consistently. A combined code
-//! takes its first action unless the IOD needs a later one for conformance
-//! (X/Z, X/D, X/Z/D: Type 2 needs Z, Type 1 needs D; Z/D: Type 1 needs D).
-//! The profiles do not know the IOD, so they take the strictest: X, or Z for
-//! Z/D. X/Z/U* allows the contained instance UIDs to be replaced instead; the
+//! takes its first action unless the IOD needs a later one for conformance:
+//! the note to Table E.1-1 chooses by the attribute's type in the IOD (X/Z,
+//! X/D, X/Z/D: Type 2 needs Z, Type 1 needs D; Z/D: Type 1 needs D). The
+//! profiles do not know the IOD, so they take the action that discloses
+//! nothing and conforms for the most types:
+//! - X/Z and X/Z/D resolve to Z. A zero-length value is as private as a
+//!   removal and keeps a Type 2 attribute, such as Acquisition Context
+//!   Sequence (0040,0555) in the enhanced IODs, present as its module
+//!   requires.
+//! - X/D resolves to X. Z is not among its actions, and D would put an
+//!   invented value into every copy that carries the attribute.
+//! - Z/D resolves to Z.
+//!
+//! X/Z/U* allows the contained instance UIDs to be replaced instead; the
 //! profiles keep such a sequence, and the walk into its items remaps the
 //! Referenced SOP Instance UID (0008,1155) they hold wherever UIDs are
 //! replaced, so the references stay resolvable.
@@ -63,8 +73,8 @@ impl BasicCode {
         replaces_uids: bool,
     ) -> TagAction {
         match self {
-            Self::X | Self::XOrZ | Self::XOrD | Self::XOrZOrD => TagAction::Remove,
-            Self::Z | Self::ZOrD => TagAction::Empty,
+            Self::X | Self::XOrD => TagAction::Remove,
+            Self::Z | Self::XOrZ | Self::ZOrD | Self::XOrZOrD => TagAction::Empty,
             Self::D => TagAction::Dummy,
             Self::U if replaces_uids => TagAction::ReplaceUid,
             Self::U | Self::XOrZOrUStar => TagAction::Keep,
