@@ -1,6 +1,7 @@
 //! Block-matching oracles: every test recovers a *known* applied displacement.
 
 use super::*;
+use aequitas::systems::si::units::{Megahertz, MeterPerSecond, Millimeter};
 
 const DIMS: [usize; 3] = [1, 40, 40];
 
@@ -1683,10 +1684,10 @@ fn axial_radius_orients_the_transverse_pair_around_every_axis() {
 #[test]
 fn radius_sources_build_oriented_validated_geometry() {
     let bandwidth = BlockMatchingConfig::from_transducer_bandwidth(
-        1540.0,
-        5.0e6,
-        0.6,
-        1.0e-4,
+        Velocity::from_unit::<MeterPerSecond>(1540.0),
+        Frequency::from_unit::<Megahertz>(5.0),
+        FractionalBandwidth::new(0.6).expect("valid fraction"),
+        Length::from_unit::<Millimeter>(0.1),
         2,
         [0, 2],
         [0, 4, 4],
@@ -1716,10 +1717,10 @@ fn radius_geometry_rejects_invalid_axis_and_source_inputs() {
     )
     .is_err());
     assert!(BlockMatchingConfig::from_transducer_bandwidth(
-        1540.0,
-        5.0e6,
-        0.6,
-        1.0e-4,
+        Velocity::from_unit::<MeterPerSecond>(1540.0),
+        Frequency::from_unit::<Megahertz>(5.0),
+        FractionalBandwidth::new(0.6).expect("valid fraction"),
+        Length::from_unit::<Millimeter>(0.1),
         3,
         [1, 1],
         [1, 1, 1],
