@@ -231,6 +231,37 @@ exported copy** to inspect the result on either host. The [reader manual](../../
 works through the export on the five-series skull CT, including reopening
 the copy with **Open exported copy**.
 
+### Export corrected geometry
+
+Choose **File → Export Corrected Series** in the native viewer and select a
+destination folder. For an attached PET volume, use **File → Export Corrected PET**.
+Each export creates a new `Corrected-*` folder. Patient identifiers are retained.
+To run the same export from a terminal, supply an existing destination directory.
+
+```sh
+asterslice ./input-series --export-corrected ./exports
+```
+
+The files contain the selected scalar reconstruction before windowing, labels or
+overlay blending. AsterSlice writes derived single-frame DICOM Secondary Capture
+instances with patient-space geometry, new series and instance UIDs, source
+references where available, and a derivation description. CT and PET keep
+separate grids. Export each and reopen the CT with the exported PET overlay.
+The original study and frame identifiers must be valid and consistent.
+
+The writer preserves integer samples that fit in 16 bits and quantizes fractional
+values using a per-plane rescale. Padding has a separate stored code. This is a
+derived copy for viewing, not an archive of scanner acquisition metadata.
+Some readers ignore spatial or quantitative extensions to Secondary Capture.
+PET outputs preserve Bq/mL or body-weight SUV as applicable. The copy omits
+injection history and does not derive SUV from an exported activity series.
+
+AsterSlice can export a fitted MR position when the remaining measured planes
+support the fitted grid. The derivation description records the inference.
+Preview mosaics, unplaced stacks, and enhanced PET requiring per-frame
+calibration cannot be exported this way. Use **Repair Study Copy** for
+encoding-only repairs that retain the original instances.
+
 ### Repaired copy
 
 File > Repair Study Copy writes a copy of the open study to a folder you pick,
