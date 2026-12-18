@@ -65,7 +65,8 @@ fn world_map(image: &Image<f32, SequentialBackend, 3>) -> Result<Vec<([u64; 3], 
                 let index = [z, y, x].map(|i| {
                     f64::from(u32::try_from(i).expect("invariant: fixture index fits u32"))
                 });
-                let point = image.continuous_index_to_physical_point(&Point::new(index));
+                let point = image
+                    .continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new(index));
                 map.push((point.to_array().map(f64::to_bits), values[flat].to_bits()));
                 flat += 1;
             }
@@ -157,15 +158,21 @@ fn a_hand_built_analyze_axes_advance_their_world_axes() -> Result<()> {
 
     assert_eq!(loaded.shape(), [4, 3, 2], "shape is [depth, row, col]");
     assert_eq!(
-        loaded.continuous_index_to_physical_point(&Point::new([0.0, 0.0, 1.0])),
+        loaded.continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new([
+            0.0, 0.0, 1.0
+        ])),
         Point::new([1.0, 0.0, 0.0])
     );
     assert_eq!(
-        loaded.continuous_index_to_physical_point(&Point::new([0.0, 1.0, 0.0])),
+        loaded.continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new([
+            0.0, 1.0, 0.0
+        ])),
         Point::new([0.0, 10.0, 0.0])
     );
     assert_eq!(
-        loaded.continuous_index_to_physical_point(&Point::new([3.0, 0.0, 0.0])),
+        loaded.continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new([
+            3.0, 0.0, 0.0
+        ])),
         Point::new([0.0, 0.0, 300.0])
     );
     let ramp: Vec<f32> = (0..24u8).map(f32::from).collect();

@@ -5918,6 +5918,7 @@ dependencies = [
 name = "ritk-nrrd"
 version = "0.6.0"
 dependencies = [
+ "aequitas",
  "anyhow",
  "bytemuck",
  "coeus-core",
@@ -6116,8 +6117,9 @@ dependencies = [
 
 [[package]]
 name = "ritk-spatial"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
+ "aequitas",
  "eunomia",
  "gaia-cartesian",
  "leto",

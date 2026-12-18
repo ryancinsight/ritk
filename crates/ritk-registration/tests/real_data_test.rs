@@ -9,7 +9,6 @@
 )]
 
 use coeus_core::SequentialBackend;
-use ritk_core::spatial::Point3;
 use ritk_image::Image;
 use ritk_interpolation::trilinear_interpolation;
 use ritk_io::{format::nifti::native::NiftiReader, ImageReader};
@@ -156,7 +155,7 @@ fn native_nifti_metadata_round_trips_coordinates() {
     println!("Testing metadata consistency for: {}", file_path.display());
     let image = read_native_nifti(&file_path);
     let shape = image.shape();
-    let index = Point3::new([
+    let index = ritk_spatial::ContinuousIndex::<3, ritk_spatial::TensorOrder>::new([
         (shape[0] / 2) as f64,
         (shape[1] / 2) as f64,
         (shape[2] / 2) as f64,

@@ -25,7 +25,7 @@
 //! the *rows* of `direction`. The two orders differ; conflating them is the
 //! defect this type exists to make hard to write.
 
-use crate::{CoordinateMap, Direction, Point, Spacing};
+use crate::{ContinuousIndex, CoordinateMap, Direction, Point, Spacing, TensorOrder};
 
 /// Index/world transform pair for a Cartesian image grid, with the direction
 /// inverse hoisted for repeated use.
@@ -68,27 +68,29 @@ impl<const D: usize> CartesianGridGeometry<D> {
         })
     }
 
-    /// Physical LPS point of the continuous index, computing `origin + D S index`.
+    /// Physical point of a tensor-order continuous index, `origin + D S index`.
+    ///
+    /// The index is tensor-order (shape-axis order). A physical [`Point`] does
+    /// not satisfy this parameter, and the returned point is not an index.
     #[must_use]
-    pub fn point(&self, index: [f64; D]) -> [f64; D] {
-        gaia_cartesian::index_to_world(
-            index,
+    pub fn point(&self, index: ContinuousIndex<D, TensorOrder>) -> Point<D> {
+        Point::new(gaia_cartesian::index_to_world(
+            index.to_array(),
             self.origin.to_array(),
             self.spacing.to_array(),
             self.direction.inner().rows(),
-        )
+        ))
     }
 
-    /// Continuous index of the physical LPS point, computing
-    /// `S^-1 D^-1 (point - origin)`.
+    /// Tensor-order continuous index of a physical point, `S^-1 D^-1 (point - origin)`.
     #[must_use]
-    pub fn index(&self, point: [f64; D]) -> [f64; D] {
-        gaia_cartesian::world_to_index(
-            point,
+    pub fn index(&self, point: &Point<D>) -> ContinuousIndex<D, TensorOrder> {
+        ContinuousIndex::new(gaia_cartesian::world_to_index(
+            point.to_array(),
             self.origin.to_array(),
             self.spacing.to_array(),
             self.inverse_direction.inner().rows(),
-        )
+        ))
     }
 
     /// Physical direction along which index `axis` advances — column `axis` of

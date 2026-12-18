@@ -8,7 +8,7 @@
 
 use anyhow::anyhow;
 use coeus_core::{ComputeBackend, Scalar};
-use ritk_spatial::{CoordinateMap, Point};
+use ritk_spatial::{ContinuousIndex, CoordinateMap, Point, TensorOrder};
 
 use crate::types::Image;
 
@@ -42,7 +42,10 @@ where
     /// non-Cartesian map is set and the point lies outside the acquisition
     /// (where it denotes no index at all — the batch form emits NaN there,
     /// which this single-point form reports as an error instead).
-    pub fn physical_point_to_continuous_index(&self, point: &Point<D>) -> anyhow::Result<Point<D>> {
+    pub fn physical_point_to_continuous_index(
+        &self,
+        point: &Point<D>,
+    ) -> anyhow::Result<ContinuousIndex<D, TensorOrder>> {
         self.grid_ref().physical_point_to_continuous_index(point)
     }
 
@@ -53,7 +56,10 @@ where
     /// innermost-first columns of [`Image::index_to_world_native_on`]; both
     /// apply the same coordinate map.
     #[must_use]
-    pub fn continuous_index_to_physical_point(&self, index: &Point<D>) -> Point<D> {
+    pub fn continuous_index_to_physical_point(
+        &self,
+        index: &ContinuousIndex<D, TensorOrder>,
+    ) -> Point<D> {
         self.grid_ref().continuous_index_to_physical_point(index)
     }
 }
@@ -67,7 +73,10 @@ pub(crate) struct GridRef<'a, const D: usize> {
 }
 
 impl<const D: usize> GridRef<'_, D> {
-    pub fn physical_point_to_continuous_index(&self, point: &Point<D>) -> anyhow::Result<Point<D>> {
+    pub fn physical_point_to_continuous_index(
+        &self,
+        point: &Point<D>,
+    ) -> anyhow::Result<ContinuousIndex<D, TensorOrder>> {
         if let CoordinateMap::CurvilinearArray(geometry) = self.map {
             let (sample, beam) = geometry
                 .index_from_cartesian(point[D - 1], point[D - 2])
@@ -90,7 +99,7 @@ impl<const D: usize> GridRef<'_, D> {
                     &mut index,
                 );
             }
-            return Ok(Point::new(index));
+            return Ok(ContinuousIndex::new(index));
         }
         if let CoordinateMap::PhasedArray3D(geometry) = self.map {
             // World → probe frame: Direction^-1 · (world - origin).
@@ -110,7 +119,7 @@ impl<const D: usize> GridRef<'_, D> {
                         point[D - 3]
                     )
                 })?;
-            let mut index = Point::origin();
+            let mut index = ContinuousIndex::<D, TensorOrder>::new([0.0; D]);
             index[D - 1] = azimuth_index;
             index[D - 2] = elevation_index;
             index[D - 3] = sample;
@@ -126,7 +135,7 @@ impl<const D: usize> GridRef<'_, D> {
                     point[D - 3]
                 )
             })?;
-            let mut index = Point::origin();
+            let mut index = ContinuousIndex::<D, TensorOrder>::new([0.0; D]);
             index[D - 1] = idx[0];
             index[D - 2] = idx[1];
             index[D - 3] = idx[2];
@@ -136,7 +145,7 @@ impl<const D: usize> GridRef<'_, D> {
             .direction
             .try_inverse()
             .ok_or_else(|| anyhow!("image direction matrix is singular"))?;
-        Ok(Point::new(gaia_cartesian::world_to_index(
+        Ok(ContinuousIndex::new(gaia_cartesian::world_to_index(
             point.to_array(),
             self.origin.to_array(),
             self.spacing.to_array(),
@@ -144,7 +153,10 @@ impl<const D: usize> GridRef<'_, D> {
         )))
     }
 
-    pub fn continuous_index_to_physical_point(&self, index: &Point<D>) -> Point<D> {
+    pub fn continuous_index_to_physical_point(
+        &self,
+        index: &ContinuousIndex<D, TensorOrder>,
+    ) -> Point<D> {
         if let CoordinateMap::CurvilinearArray(geometry) = self.map {
             let (radius, angle) = geometry.polar_from_index(index[D - 1], index[D - 2]);
             let mut world = [0.0; D];

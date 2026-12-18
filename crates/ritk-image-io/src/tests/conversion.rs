@@ -110,8 +110,15 @@ fn unsupported_feature_report_identifies_each_volume_and_series_axis() {
         IntensityCalibration::Identity,
     )
     .expect("one-frame volume");
-    let phased = PhasedArray3D::try_new(1.0, 0.0, 0.1, 0.1, 0.0, 0.0)
-        .expect("finite three-dimensional steering geometry");
+    let phased = PhasedArray3D::try_new(
+        ritk_spatial::length_millimetres(1.0),
+        ritk_spatial::length_millimetres(0.0),
+        ritk_spatial::angle_radians(0.1),
+        ritk_spatial::angle_radians(0.1),
+        ritk_spatial::angle_radians(0.0),
+        ritk_spatial::angle_radians(0.0),
+    )
+    .expect("finite three-dimensional steering geometry");
     let second = StoredVolume::new(
         [1, 1, 1],
         SampleBuffer::from_samples(vec![23_u16]),

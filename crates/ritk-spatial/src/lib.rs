@@ -3,6 +3,7 @@
 //! Spatial primitives use Leto and delegate Cartesian transforms to Gaia.
 
 pub mod coordinate_map;
+pub mod coordinates;
 pub mod direction;
 pub mod grid_geometry;
 pub mod point;
@@ -16,6 +17,9 @@ pub mod voxel_index;
 pub use coordinate_map::{
     CoordinateMap, CurvilinearArray, InvalidCoordinateMap, PhasedArray3D, SliceSeries,
     SliceTransform,
+};
+pub use coordinates::{
+    angle_radians, length_millimetres, ContinuousIndex, InnermostFirst, TensorOrder,
 };
 pub use direction::Direction;
 pub use grid_geometry::{CartesianGridGeometry, NonCartesianGrid};

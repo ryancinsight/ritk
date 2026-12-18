@@ -57,7 +57,7 @@ pub fn rotate_image(
         // The native image stores tensor axes as [Z, Y, X], while physical
         // points are [X, Y, Z]. Let the image direction map the tensor
         // midpoint instead of manually reversing the axes here.
-        let centre_point = inner.continuous_index_to_physical_point(&Point::new([
+        let centre_point = inner.continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new([
             (f64::from_count(shape[0]) - 1.0) / 2.0,
             (f64::from_count(shape[1]) - 1.0) / 2.0,
             (f64::from_count(shape[2]) - 1.0) / 2.0,
@@ -292,7 +292,13 @@ mod grid_tests {
     #[test]
     fn beam_grid_identity_and_subsample_shifts_sample_the_fan() {
         let map = CoordinateMap::CurvilinearArray(
-            CurvilinearArray::centred(0.0005, 0.06, 0.02, 5).expect("fan"),
+            CurvilinearArray::centred(
+                ritk_spatial::length_millimetres(0.0005),
+                ritk_spatial::length_millimetres(0.06),
+                ritk_spatial::angle_radians(0.02),
+                5,
+            )
+            .expect("fan"),
         );
         let src = crate::image::ScalarImage::from_flat_on(
             (0u8..80).map(f32::from).collect(),

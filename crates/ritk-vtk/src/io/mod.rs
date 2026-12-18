@@ -215,15 +215,21 @@ LOOKUP_TABLE default
 
         assert_eq!(loaded.shape(), [4, 3, 2], "shape is [depth, row, col]");
         assert_eq!(
-            loaded.continuous_index_to_physical_point(&Point::new([0.0, 0.0, 1.0])),
+            loaded.continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new([
+                0.0, 0.0, 1.0
+            ])),
             Point::new([1.0, 0.0, 0.0])
         );
         assert_eq!(
-            loaded.continuous_index_to_physical_point(&Point::new([0.0, 1.0, 0.0])),
+            loaded.continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new([
+                0.0, 1.0, 0.0
+            ])),
             Point::new([0.0, 10.0, 0.0])
         );
         assert_eq!(
-            loaded.continuous_index_to_physical_point(&Point::new([3.0, 0.0, 0.0])),
+            loaded.continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new([
+                3.0, 0.0, 0.0
+            ])),
             Point::new([0.0, 0.0, 300.0])
         );
         assert_eq!(*loaded.direction(), file_axes_direction());
@@ -253,7 +259,10 @@ LOOKUP_TABLE default
         for depth in [0.0, 3.0] {
             for row in [0.0, 2.0] {
                 for col in [0.0, 1.0] {
-                    let index = Point::new([depth, row, col]);
+                    let index =
+                        ritk_spatial::ContinuousIndex::<3, ritk_spatial::TensorOrder>::new([
+                            depth, row, col,
+                        ]);
                     assert_eq!(
                         second.continuous_index_to_physical_point(&index),
                         first.continuous_index_to_physical_point(&index),
@@ -263,7 +272,9 @@ LOOKUP_TABLE default
             }
         }
         assert_eq!(
-            second.continuous_index_to_physical_point(&Point::new([3.0, 2.0, 1.0])),
+            second.continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new([
+                3.0, 2.0, 1.0
+            ])),
             Point::new([6.0, 13.0, 311.0]),
             "far corner is origin + (1, 20, 300)"
         );
@@ -385,8 +396,13 @@ LOOKUP_TABLE default
 
     #[test]
     fn legacy_writer_rejects_non_cartesian_map_without_truncating_output() {
-        let geometry = CurvilinearArray::centred(1.0e-4, 0.06, 0.5_f64.to_radians(), 129)
-            .expect("valid curvilinear geometry");
+        let geometry = CurvilinearArray::centred(
+            ritk_spatial::length_millimetres(1.0e-4),
+            ritk_spatial::length_millimetres(0.06),
+            ritk_spatial::angle_radians(0.5_f64.to_radians()),
+            129,
+        )
+        .expect("valid curvilinear geometry");
         let image = native_image(
             file_axes_direction(),
             CoordinateMap::CurvilinearArray(geometry),
