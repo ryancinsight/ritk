@@ -94,6 +94,7 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 ### Fixed
 
 - [patch] Binary erosion, dilation, opening, closing, fill-holes and the morphological gradient run on `ritk-filter`'s cores with one `v > 0.5` predicate (`ritk_statistics::FOREGROUND_THRESHOLD`) ([#1471](https://github.com/ryancinsight/ritk/issues/1471)). Visible changes: closing treats a value of exactly `0.5` as background (it used `v >= 0.5`); closing with radius 0 returns the binarised mask instead of the input values; fill-holes writes binary `{0, 1}` (a `255` mask came back as `{0, 1, 255}`, and `0.5` counted as foreground); a `z = 1` mask fills its in-plane holes. The Python `binary_fill_holes` and `binary_closing` bindings and `ritk-cli segment` see the same changes.
+- [patch] `MarkerControlledWatershed::apply` and `apply_native` pair the gradient and marker grids with `Image::ensure_same_physical_space` (ITK `VerifyInputInformation` tolerances plus the coordinate map) instead of exact equality, so a marker grid within 1e-6 of a spacing is accepted and one on another coordinate map is rejected, with the shared "image grids differ" error ([#1620](https://github.com/ryancinsight/ritk/issues/1620)).
 
 ## ritk-statistics 0.9.0 (unreleased)
 

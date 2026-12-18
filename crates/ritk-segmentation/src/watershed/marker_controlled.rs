@@ -128,7 +128,10 @@ impl MarkerControlledWatershed {
     ///
     /// # Errors
     ///
-    /// Returns an error for shape or geometry mismatch, zero dimensions,
+    /// Returns an error for a shape mismatch, markers outside the gradient's
+    /// physical space ([`Image::ensure_same_physical_space`]: ITK
+    /// `VerifyInputInformation` tolerances plus the coordinate map), zero
+    /// dimensions,
     /// non-finite/negative gradient samples, or marker labels that are
     /// non-finite, negative, fractional, or not exactly representable as f32.
     pub fn apply<B: Backend>(
@@ -138,15 +141,8 @@ impl MarkerControlledWatershed {
     ) -> anyhow::Result<Image<f32, B, 3>> {
         let (g_vals, dims_g) = extract_vec_infallible(gradient);
         let (m_vals, dims_m) = extract_vec_infallible(markers);
-        validate_inputs(
-            &g_vals,
-            &m_vals,
-            dims_g,
-            dims_m,
-            gradient.origin() == markers.origin(),
-            gradient.spacing() == markers.spacing(),
-            gradient.direction() == markers.direction(),
-        )?;
+        validate_inputs(&g_vals, &m_vals, dims_g, dims_m)?;
+        gradient.ensure_same_physical_space(markers)?;
 
         let device = B::default();
 
@@ -186,10 +182,8 @@ impl MarkerControlledWatershed {
             marker_values,
             gradient.shape(),
             markers.shape(),
-            gradient.origin() == markers.origin(),
-            gradient.spacing() == markers.spacing(),
-            gradient.direction() == markers.direction(),
         )?;
+        gradient.ensure_same_physical_space(markers)?;
         crate::native_output::from_values(
             gradient,
             marker_controlled_flooding(
@@ -219,9 +213,6 @@ fn validate_inputs(
     markers: &[f32],
     gradient_shape: [usize; 3],
     marker_shape: [usize; 3],
-    same_origin: bool,
-    same_spacing: bool,
-    same_direction: bool,
 ) -> anyhow::Result<()> {
     anyhow::ensure!(
         gradient_shape == marker_shape,
@@ -243,9 +234,6 @@ fn validate_inputs(
         gradient.len(),
         markers.len()
     );
-    anyhow::ensure!(same_origin, "gradient and marker origins must match");
-    anyhow::ensure!(same_spacing, "gradient and marker spacing must match");
-    anyhow::ensure!(same_direction, "gradient and marker directions must match");
     if let Some((index, value)) = gradient
         .iter()
         .copied()
@@ -491,3 +479,7 @@ fn marker_controlled_flooding(
 #[cfg(test)]
 #[path = "tests_marker_controlled.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tests_marker_grid.rs"]
+mod tests_grid;
