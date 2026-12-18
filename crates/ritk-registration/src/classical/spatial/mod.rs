@@ -6,7 +6,7 @@
 //! - `centroid`  — `compute_centroid`, `center_points`
 //! - `kabsch`    — Kabsch SVD algorithm, `compute_fre`
 //! - `rigid`     — 6-DOF perturbation generation and application
-//! - `affine`    — 9-DOF perturbation generation and application
+//! - `affine`    — 12-DOF perturbation generation and application
 //! - `volume`    — volume warping via 4×4 homogeneous transforms
 
 mod affine;
@@ -23,6 +23,7 @@ mod volume;
 pub(super) const EULER_STEP: f64 = 0.01;
 pub(super) const TRANSLATION_STEP: f64 = 1.0;
 pub(super) const SCALE_STEP: f64 = 0.02;
+pub(super) const SHEAR_STEP: f64 = 0.02;
 
 pub use error::SpatialError;
 pub use transform::{transform_point, SpatialTransform};
