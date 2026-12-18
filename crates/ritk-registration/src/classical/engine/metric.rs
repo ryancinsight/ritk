@@ -69,15 +69,101 @@ pub enum HistogramEstimator {
 /// objective piecewise continuous under moving-image interpolation. Fixed and
 /// moving modalities have independent ranges.
 ///
+/// [`Default`] derives each image's intensity interval from its selected finite
+/// samples so CT, normalized MR, and other non-8-bit modalities are not clamped
+/// to `[0, 255]`. Use [`Self::new`] or [`Self::with_ranges`] to fix explicit
+/// intervals.
+///
 /// The implementation streams borrowed samples into `O(bins²)` storage; it does
 /// not copy or retain image voxels.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MutualInformationMetric {
     bins: usize,
-    fixed_range: IntensityRange,
-    moving_range: IntensityRange,
+    fixed_range: Option<IntensityRange>,
+    moving_range: Option<IntensityRange>,
     normalization: NmiNormalization,
     estimator: HistogramEstimator,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) enum ResolvedAxisRange {
+    Range(IntensityRange),
+    Constant(f64),
+}
+
+impl ResolvedAxisRange {
+    pub(super) fn coordinate(self, value: f64, bins: usize) -> f64 {
+        match self {
+            Self::Range(range) => range.coordinate(value, bins),
+            Self::Constant(_) => 0.0,
+        }
+    }
+}
+
+pub(super) fn resolve_axis_ranges(
+    fixed_range: Option<IntensityRange>,
+    moving_range: Option<IntensityRange>,
+    fixed: &[f64],
+    moving: &[f64],
+    region_check: Option<(&[u8], usize)>,
+    mask: Option<&[bool]>,
+) -> Result<(ResolvedAxisRange, ResolvedAxisRange)> {
+    if let (Some(fixed_r), Some(moving_r)) = (fixed_range, moving_range) {
+        return Ok((
+            ResolvedAxisRange::Range(fixed_r),
+            ResolvedAxisRange::Range(moving_r),
+        ));
+    }
+
+    let mut fixed_min = f64::INFINITY;
+    let mut fixed_max = f64::NEG_INFINITY;
+    let mut moving_min = f64::INFINITY;
+    let mut moving_max = f64::NEG_INFINITY;
+    let mut selected = 0usize;
+
+    for (index, (&fixed_value, &moving_value)) in fixed.iter().zip(moving.iter()).enumerate() {
+        if mask.is_some_and(|selection| !selection[index]) {
+            continue;
+        }
+        if !fixed_value.is_finite() || !moving_value.is_finite() {
+            return Err(RegistrationError::InvalidInput(format!(
+                "mutual-information sample {index} is not finite: fixed={fixed_value}, moving={moving_value}"
+            )));
+        }
+        if let Some((regions, region_count)) = region_check {
+            let region = usize::from(regions[index]);
+            if region >= region_count {
+                return Err(RegistrationError::InvalidInput(format!(
+                    "spatial-region label {region} at sample {index} exceeds region count {region_count}"
+                )));
+            }
+        }
+        fixed_min = fixed_min.min(fixed_value);
+        fixed_max = fixed_max.max(fixed_value);
+        moving_min = moving_min.min(moving_value);
+        moving_max = moving_max.max(moving_value);
+        selected += 1;
+    }
+
+    if selected == 0 {
+        return Err(RegistrationError::InvalidInput(
+            "mutual-information mask selected no samples".to_owned(),
+        ));
+    }
+
+    let resolve = |configured: Option<IntensityRange>, min: f64, max: f64| match configured {
+        Some(range) => ResolvedAxisRange::Range(range),
+        None if max > min => ResolvedAxisRange::Range(IntensityRange {
+            minimum: min,
+            maximum: max,
+        }),
+        None => ResolvedAxisRange::Constant(min),
+    };
+
+    Ok((
+        resolve(fixed_range, fixed_min, fixed_max),
+        resolve(moving_range, moving_min, moving_max),
+    ))
 }
 
 impl MutualInformationMetric {
@@ -117,8 +203,8 @@ impl MutualInformationMetric {
         }
         Ok(Self {
             bins,
-            fixed_range,
-            moving_range,
+            fixed_range: Some(fixed_range),
+            moving_range: Some(moving_range),
             normalization,
             estimator,
         })
@@ -188,6 +274,15 @@ impl MutualInformationMetric {
             )));
         }
 
+        let (fixed_resolved, moving_resolved) = resolve_axis_ranges(
+            self.fixed_range,
+            self.moving_range,
+            fixed,
+            moving,
+            None,
+            mask,
+        )?;
+
         let mut joint = vec![0.0_f64; self.bins * self.bins];
         let mut fixed_marginal = vec![0.0_f64; self.bins];
         let mut moving_marginal = vec![0.0_f64; self.bins];
@@ -203,8 +298,8 @@ impl MutualInformationMetric {
                 )));
             }
 
-            let fixed_coordinate = self.fixed_range.coordinate(fixed_value, self.bins);
-            let moving_coordinate = self.moving_range.coordinate(moving_value, self.bins);
+            let fixed_coordinate = fixed_resolved.coordinate(fixed_value, self.bins);
+            let moving_coordinate = moving_resolved.coordinate(moving_value, self.bins);
             let fixed_weights = discrete_bin_weights(fixed_coordinate, self.bins);
             let moving_weights = match self.estimator {
                 HistogramEstimator::Discrete => discrete_bin_weights(moving_coordinate, self.bins),
@@ -237,12 +332,22 @@ impl MutualInformationMetric {
             NmiNormalization::MeanEntropy => {
                 let denominator = fixed_entropy + moving_entropy;
                 if denominator == 0.0 {
-                    let fixed_peak = peak_bin(&fixed_marginal);
-                    let moving_peak = peak_bin(&moving_marginal);
-                    if fixed_peak == moving_peak {
-                        1.0
-                    } else {
-                        0.0
+                    match (fixed_resolved, moving_resolved) {
+                        (ResolvedAxisRange::Range(_), ResolvedAxisRange::Range(_)) => {
+                            let fixed_peak = peak_bin(&fixed_marginal);
+                            let moving_peak = peak_bin(&moving_marginal);
+                            if fixed_peak == moving_peak {
+                                1.0
+                            } else {
+                                0.0
+                            }
+                        }
+                        (ResolvedAxisRange::Constant(f), ResolvedAxisRange::Constant(m))
+                            if f == m =>
+                        {
+                            1.0
+                        }
+                        _ => 0.0,
                     }
                 } else {
                     2.0 * (fixed_entropy + moving_entropy - joint_entropy) / denominator
@@ -263,14 +368,8 @@ impl Default for MutualInformationMetric {
     fn default() -> Self {
         Self {
             bins: 32,
-            fixed_range: IntensityRange {
-                minimum: 0.0,
-                maximum: 255.0,
-            },
-            moving_range: IntensityRange {
-                minimum: 0.0,
-                maximum: 255.0,
-            },
+            fixed_range: None,
+            moving_range: None,
             normalization: NmiNormalization::MeanEntropy,
             estimator: HistogramEstimator::Discrete,
         }
