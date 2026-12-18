@@ -254,7 +254,9 @@ impl TckTractogram {
             ) {
                 continue;
             }
-            writeln!(writer, "{key}: {value}")?;
+            for line in value.split('\n') {
+                writeln!(writer, "{key}: {line}")?;
+            }
         }
         Ok(())
     }

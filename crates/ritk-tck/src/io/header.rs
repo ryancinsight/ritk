@@ -120,7 +120,14 @@ pub(super) fn build_header(fields: &[(String, String)]) -> Result<TckHeader, Tck
     let mut map = HashMap::with_capacity(fields.len());
 
     for (key, value) in fields {
-        map.insert(key.clone(), value.clone());
+        // MRtrix3 writes a multi-line value as one `key: line` per line and
+        // joins repeated keys with '\n' on reading; keep every line.
+        map.entry(key.clone())
+            .and_modify(|lines: &mut String| {
+                lines.push('\n');
+                lines.push_str(value);
+            })
+            .or_insert_with(|| value.clone());
         match key.as_str() {
             "count" => {
                 header.count =
@@ -158,7 +165,7 @@ pub(super) fn build_header(fields: &[(String, String)]) -> Result<TckHeader, Tck
                 header.file_path = Some(value.clone());
             }
             "comments" => {
-                header.comments = Some(value.clone());
+                header.comments = map.get(key).cloned();
             }
             _ => {}
         }
