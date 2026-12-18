@@ -16,9 +16,14 @@ mod validate;
 #[cfg(test)]
 mod intensity_tests;
 #[cfg(test)]
+mod qform_tests;
+#[cfg(test)]
 mod tests;
 
 pub(crate) use datatype::NiftiDatatype;
 pub(crate) use lane::NiftiLane;
 pub(crate) use types::*;
-pub(crate) use validate::{checked_spatial_pixdim, qfac_from_pixdim, RANK_SERIES};
+pub(crate) use validate::{
+    checked_spatial_pixdim, lenient_qfac_from_pixdim, lenient_spatial_pixdim, qfac_from_pixdim,
+    RANK_SERIES,
+};
