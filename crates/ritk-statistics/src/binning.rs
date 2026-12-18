@@ -70,7 +70,8 @@ impl<O: OutOfRange> BinGrid<O> {
     where
         C: AddAssign + From<u8>,
     {
-        self.0.accumulate(samples.into_iter().map(f64::from), counts);
+        self.0
+            .accumulate(samples.into_iter().map(f64::from), counts);
     }
 
     /// Count samples according to the selected policy.
