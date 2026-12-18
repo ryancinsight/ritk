@@ -18,13 +18,12 @@
 
 pub mod config;
 pub mod model;
-/// Coeus-native selective state space block (native), added alongside the
-/// Coeus-typed [`model`] during the Coeus→Coeus migration.
-pub mod native;
-pub mod scan;
+mod scan;
 
 pub use config::{SelectiveStateSpaceConfig, StateSpaceParameters};
 pub use model::SelectiveStateSpace;
 
+#[cfg(test)]
+mod scan_tests;
 #[cfg(test)]
 mod tests;
