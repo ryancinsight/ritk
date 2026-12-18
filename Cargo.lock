@@ -7217,9 +7217,9 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
 name = "tyche-core"
-version = "0.7.1"
+version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8258689c294237788094f6adf08749ea0cbb7de7f9dd9950e4b82ebba24161dc"
+checksum = "3fdc84ad719b40ed473dd5a935895cfb1dc149313e28c118a44f7225090ffebd"
 dependencies = [
  "eunomia",
 ]
