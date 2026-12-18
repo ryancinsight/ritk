@@ -213,9 +213,10 @@ fn recursive_gradient_of_x_ramp_is_unit_along_x() {
         [depth, rows, columns],
         [1.0, 1.0, 1.0],
     );
-    let gradient = GradientRecursiveGaussianImageFilter::new(1.0)
-        .apply(&input, &B::default())
-        .expect("native recursive gradient succeeds");
+    let gradient =
+        GradientRecursiveGaussianImageFilter::new(ritk_filter::GaussianSigma::new_unchecked(1.0))
+            .apply(&input, &B::default())
+            .expect("native recursive gradient succeeds");
     let result = components(&gradient);
 
     for z in 1..depth - 1 {

@@ -1,8 +1,8 @@
 use std::num::NonZeroU8;
 
 use super::{
-    discrete_bin_weights, entropy, linear_bin_weights, HistogramEstimator, MutualInformationMetric,
-    NmiNormalization,
+    discrete_bin_weights, entropy, linear_bin_weights, resolve_axis_ranges, HistogramEstimator,
+    MutualInformationMetric, NmiNormalization,
 };
 use crate::classical::error::{RegistrationError, Result};
 
@@ -127,6 +127,14 @@ impl SpatiallyConditionedMutualInformationMetric {
         let bins = self.metric.bins;
         let joint_stride = bins * bins;
         let region_count = usize::from(self.region_count.get());
+        let (fixed_resolved, moving_resolved) = resolve_axis_ranges(
+            self.metric.fixed_range,
+            self.metric.moving_range,
+            fixed,
+            moving,
+            Some((regions, region_count)),
+            mask,
+        )?;
         let mut total_mass = 0.0_f64;
         for (index, ((&fixed_value, &moving_value), &region_label)) in fixed
             .iter()
@@ -149,8 +157,8 @@ impl SpatiallyConditionedMutualInformationMetric {
                 )));
             }
 
-            let fixed_coordinate = self.metric.fixed_range.coordinate(fixed_value, bins);
-            let moving_coordinate = self.metric.moving_range.coordinate(moving_value, bins);
+            let fixed_coordinate = fixed_resolved.coordinate(fixed_value, bins);
+            let moving_coordinate = moving_resolved.coordinate(moving_value, bins);
             let fixed_weights = discrete_bin_weights(fixed_coordinate, bins);
             let moving_weights = match self.metric.estimator {
                 HistogramEstimator::Discrete => discrete_bin_weights(moving_coordinate, bins),

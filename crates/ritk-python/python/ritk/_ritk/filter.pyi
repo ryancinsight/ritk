@@ -76,10 +76,25 @@ def canny_edge_detection(
     maximum_error: float = 0.01,
 ) -> Image: ...
 def laplacian_of_gaussian(image: Image, sigma: float = 1.0) -> Image: ...
-def recursive_gaussian(image: Image, sigma: float = 1.0, order: int = 0) -> Image: ...
+def recursive_gaussian(image: Image, sigma: float = 1.0, order: int = 0) -> Image:
+    """Recursive (Deriche) Gaussian of order 0, 1 or 2.
+
+    Raises:
+        ValueError: if order is not 0, 1 or 2, or sigma is not finite and > 0.
+    """
+    ...
+
 def recursive_gaussian_directional(
     image: Image, sigma: float = 1.0, order: int = 0, direction: int = 2
-) -> Image: ...
+) -> Image:
+    """Single-axis recursive Gaussian or its derivative along ``direction``.
+
+    Raises:
+        ValueError: if order or direction is not 0, 1 or 2, or sigma is not
+            finite and > 0.
+    """
+    ...
+
 def sobel_gradient(image: Image) -> Image: ...
 def unsharp_mask(
     image: Image,
@@ -409,7 +424,11 @@ def color_mean(image: ColorImage, radius: int = 1) -> ColorImage:
     ...
 
 def color_smoothing_recursive_gaussian(image: ColorImage, sigma: float) -> ColorImage:
-    """Per-component smoothing recursive Gaussian on an RGB/vector image. ITK Parity: SmoothingRecursiveGaussianImageFilter (vector)."""
+    """Per-component smoothing recursive Gaussian on an RGB/vector image. ITK Parity: SmoothingRecursiveGaussianImageFilter (vector).
+
+    Raises:
+        ValueError: if ``sigma`` is negative, NaN or infinite.
+    """
     ...
 
 def compose(c0: Image, c1: Image, c2: Image) -> ColorImage:
@@ -421,7 +440,11 @@ def gradient(image: Image, use_image_spacing: bool = True) -> ColorImage:
     ...
 
 def gradient_recursive_gaussian(image: Image, sigma: float = 1.0) -> ColorImage:
-    """Gaussian-smoothed gradient -> 3-component vector (dx,dy,dz). ITK Parity: GradientRecursiveGaussianImageFilter."""
+    """Gaussian-smoothed gradient -> 3-component vector (dx,dy,dz). ITK Parity: GradientRecursiveGaussianImageFilter.
+
+    Raises:
+        ValueError: if sigma is not finite and > 0.
+    """
     ...
 
 def scalar_to_rgb_colormap(image: Image, colormap: str = "grey") -> ColorImage:

@@ -5,7 +5,7 @@
 //! [`crate::stored_series`]. Both share [`crate::spatial`] for axis/affine
 //! mapping, so the file-axis permutation has exactly one definition.
 
-use crate::header::{NiftiHeader, RANK_SERIES};
+use crate::header::{checked_spatial_pixdim, qfac_from_pixdim, NiftiHeader, RANK_SERIES};
 use crate::spatial::metadata_from_nifti_ras_affine_precise;
 use crate::NiftiDocument;
 use consus_core::ByteOrder as ConsusByteOrder;
@@ -49,6 +49,14 @@ impl NiftiDocument {
         reject_non_millimeter_units(header.xyzt_units)?;
         let sample_type = SampleType::from(header.datatype);
         let byte_order = codec_byte_order(header.byte_order());
+        // Keep the stored-read contract strict even though affine_precise()
+        // follows nifti1_io.c leniency for the convenience image readers.
+        if header.sform_code <= 0 {
+            checked_spatial_pixdim(header.pixdim).map_err(NiftiStoredReadError::Spatial)?;
+            if header.qform_code > 0 {
+                qfac_from_pixdim(header.pixdim[0]).map_err(NiftiStoredReadError::Spatial)?;
+            }
+        }
         let affine = header
             .affine_precise()
             .map_err(NiftiStoredReadError::Spatial)?;

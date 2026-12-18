@@ -41,6 +41,31 @@ pub(crate) fn checked_spatial_pixdim(pixdim: [f64; 8]) -> Result<[f64; 3]> {
     Ok(spatial)
 }
 
+/// Lenient `qfac` matching `nifti1_io.c`: rejects non-finite values, maps
+/// negative values to `-1.0`, and maps zero or positive values to `1.0`.
+pub(crate) fn lenient_qfac_from_pixdim(value: f64) -> Result<f64> {
+    if !value.is_finite() {
+        bail!("NIfTI pixdim[0] qfac must be finite, got {value}");
+    }
+    Ok(if value < 0.0 { -1.0 } else { 1.0 })
+}
+
+/// Lenient spatial voxel sizes matching `nifti1_io.c`: rejects non-finite
+/// values and substitutes `1.0` for non-positive `pixdim[1..=3]`.
+pub(crate) fn lenient_spatial_pixdim(pixdim: [f64; 8]) -> Result<[f64; 3]> {
+    let mut spatial = [pixdim[1], pixdim[2], pixdim[3]];
+    for (offset, value) in spatial.iter_mut().enumerate() {
+        let index = offset + 1;
+        if !value.is_finite() {
+            bail!("NIfTI pixdim[{index}] must be finite, got {value}");
+        }
+        if *value <= 0.0 {
+            *value = 1.0;
+        }
+    }
+    Ok(spatial)
+}
+
 pub(super) fn qform_quaternion_scalar(b: f64, c: f64, d: f64) -> Result<f64> {
     for (name, value) in [("b", b), ("c", c), ("d", d)] {
         if !value.is_finite() {

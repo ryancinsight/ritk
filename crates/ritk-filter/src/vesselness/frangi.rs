@@ -457,9 +457,12 @@ mod tests {
             .map(|hessian| hessian[0] + hessian[3] + hessian[5])
             .collect();
         let input = image(values, shape);
-        let laplacian =
-            crate::recursive_gaussian::laplacian_recursive_gaussian(&input, 1.5, &B::default())
-                .expect("native Laplacian succeeds");
+        let laplacian = crate::recursive_gaussian::laplacian_recursive_gaussian(
+            &input,
+            crate::GaussianSigma::new_unchecked(1.5),
+            &B::default(),
+        )
+        .expect("native Laplacian succeeds");
         let centre = 4 * 8 * 8 + 4 * 8 + 4;
         let difference =
             (trace[centre] - laplacian.data_slice().expect("contiguous")[centre]).abs();

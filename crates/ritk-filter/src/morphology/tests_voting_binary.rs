@@ -92,3 +92,24 @@ fn preserves_metadata() {
     assert_eq!(out.shape(), [2, 2, 2]);
     assert_eq!(*out.origin(), *img.origin());
 }
+
+/// Under `Foreground::BINARY_MASK` a `255` mask votes: the background voxel
+/// next to two `255` voxels is born and written as `1`. With the former
+/// `ForegroundValue` equality a `255` voxel was never foreground, so the whole
+/// row became background (#1623).
+#[test]
+fn binary_mask_predicate_lets_a_255_mask_vote() {
+    let img = make_image(vec![255.0, 255.0, 0.0], [1, 1, 3]);
+    let equality = VotingBinaryImageFilter::new(1, 1, 1, 1.0, 0.0)
+        .apply(&img)
+        .expect("infallible: validated precondition");
+    assert_eq!(voxels(&equality), vec![0.0; 3]);
+
+    let filter = VotingBinaryImageFilter::new(1, 1, 1, Foreground::BINARY_MASK, 0.0);
+    let out = filter.apply(&img).expect("infallible");
+    assert_eq!(voxels(&out), vec![1.0; 3]);
+    let native = filter
+        .apply_native(&img, &B::default())
+        .expect("host-addressable image");
+    assert_eq!(voxels(&native), voxels(&out));
+}

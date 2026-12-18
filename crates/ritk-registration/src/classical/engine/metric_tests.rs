@@ -126,3 +126,69 @@ fn invalid_inputs_are_typed_errors() {
             if message == "mutual-information sample 0 is not finite: fixed=NaN, moving=-1"
     ));
 }
+
+#[test]
+fn default_metric_derives_ranges_for_ct_and_normalized_mr() {
+    let metric = MutualInformationMetric::default();
+    let ct: Vec<f64> = (-1000..=2500).step_by(50).map(f64::from).collect();
+    let mr: Vec<f64> = (0..ct.len())
+        .map(|index| index as f64 / (ct.len() - 1) as f64)
+        .collect();
+
+    let ct_self = metric
+        .compute_masked_samples(&ct, &ct, None)
+        .expect("finite CT samples");
+    let mr_self = metric
+        .compute_masked_samples(&mr, &mr, None)
+        .expect("finite MR samples");
+    let ct_mr = metric
+        .compute_masked_samples(&ct, &mr, None)
+        .expect("finite CT/MR samples");
+
+    assert!(
+        (ct_self - 1.0).abs() < 1e-11,
+        "CT self-NMI must be 1.0 without clamping to [0, 255], got {ct_self}"
+    );
+    assert!(
+        (mr_self - 1.0).abs() < 1e-11,
+        "MR [0, 1] self-NMI must be 1.0 without collapsing into one 8-bit bin, got {mr_self}"
+    );
+    assert!(
+        (ct_mr - 1.0).abs() < 1e-11,
+        "monotonically paired CT/MR must yield NMI = 1.0, got {ct_mr}"
+    );
+}
+
+#[test]
+fn default_metric_handles_constant_inputs_without_zero_span_division() {
+    let metric = MutualInformationMetric::default();
+    let equal = metric
+        .compute_masked_samples(&[1000.0; 8], &[1000.0; 8], None)
+        .expect("constant equal samples");
+    let unequal = metric
+        .compute_masked_samples(&[-500.0; 8], &[500.0; 8], None)
+        .expect("constant unequal samples");
+    let one_constant = metric
+        .compute_masked_samples(&[0.5; 8], &[0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7], None)
+        .expect("one constant axis");
+
+    assert_eq!(equal, 1.0);
+    assert_eq!(unequal, 0.0);
+    assert_eq!(one_constant, 0.0);
+}
+
+#[test]
+fn default_metric_derives_ranges_from_masked_samples_only() {
+    let metric = MutualInformationMetric::default();
+    let fixed = [0.0, 0.25, 0.5, 0.75, 1.0, 10_000.0];
+    let moving = [0.0, 0.25, 0.5, 0.75, 1.0, -10_000.0];
+    let mask = [true, true, true, true, true, false];
+
+    let masked = metric
+        .compute_masked_samples(&fixed, &moving, Some(&mask))
+        .expect("outlier masked out");
+    assert!(
+        (masked - 1.0).abs() < 1e-11,
+        "masked outlier must not distort auto-derived range, got {masked}"
+    );
+}

@@ -15,7 +15,7 @@ use std::time::Instant;
 use coeus_core::SequentialBackend;
 use ritk_filter::{
     gradient_recursive_gaussian_components, recursive_gaussian::recursive_gaussian_directional,
-    DerivativeOrder,
+    DerivativeOrder, GaussianSigma,
 };
 use ritk_image::Image;
 use ritk_spatial::{Direction, Point, Spacing};
@@ -35,7 +35,7 @@ fn make_image(n: usize) -> Image<f32, B, 3> {
 }
 
 /// Old structure: nine `recursive_gaussian_directional` calls (extract+rebuild each).
-fn old_path(image: &Image<f32, B, 3>, sigma: f64) -> [Vec<f32>; 3] {
+fn old_path(image: &Image<f32, B, 3>, sigma: GaussianSigma) -> [Vec<f32>; 3] {
     let comp = |axis_k: usize| -> Vec<f32> {
         let others: Vec<usize> = (0..3).filter(|&a| a != axis_k).collect();
         let mut cur = recursive_gaussian_directional(
@@ -77,7 +77,7 @@ fn old_path(image: &Image<f32, B, 3>, sigma: f64) -> [Vec<f32>; 3] {
 
 fn main() {
     let n = 128;
-    let sigma = 1.5;
+    let sigma = GaussianSigma::new_unchecked(1.5);
     let img = make_image(n);
 
     // Warm up + correctness cross-check (must be float-identical).
@@ -105,7 +105,7 @@ fn main() {
     }
     let new_ms = t1.elapsed().as_secs_f64() * 1e3 / iters as f64;
 
-    println!("{n}^3 volume, sigma {sigma}, {iters} iters:");
+    println!("{n}^3 volume, sigma {}, {iters} iters:", sigma.get());
     println!("  old (9× Image passes):  {old_ms:.2} ms/call");
     println!("  new (buffer-level):     {new_ms:.2} ms/call");
     println!("  speedup: {:.2}×", old_ms / new_ms);
