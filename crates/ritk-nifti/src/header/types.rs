@@ -1,11 +1,8 @@
 use super::convert::checked_f64_to_f32;
 use super::convert::{f64_affine_to_f32, f64_to_f32};
 use super::raw::{write_f32x4, write_f64x4, write_field};
-use super::validate::{
-    checked_lane, checked_spatial_pixdim, dims_for_version, qfac_from_pixdim,
-    qform_quaternion_scalar, volume_count,
-};
-use super::{NiftiDatatype, NiftiLane};
+use super::validate::{checked_lane, dims_for_version, qform_quaternion_scalar, volume_count};
+use super::{lenient_qfac_from_pixdim, lenient_spatial_pixdim, NiftiDatatype, NiftiLane};
 use anyhow::{anyhow, bail, Context, Result};
 use consus_core::ByteOrder;
 
@@ -385,8 +382,8 @@ impl NiftiHeader {
             let c = self.quatern_c;
             let d = self.quatern_d;
             let a = qform_quaternion_scalar(b, c, d)?;
-            let qfac = qfac_from_pixdim(self.pixdim[0])?;
-            let [dx, dy, dz_abs] = checked_spatial_pixdim(self.pixdim)?;
+            let qfac = lenient_qfac_from_pixdim(self.pixdim[0])?;
+            let [dx, dy, dz_abs] = lenient_spatial_pixdim(self.pixdim)?;
             let dz = dz_abs * qfac;
 
             let r11 = a * a + b * b - c * c - d * d;
@@ -406,7 +403,7 @@ impl NiftiHeader {
                 [0.0, 0.0, 0.0, 1.0],
             ])
         } else {
-            let [dx, dy, dz] = checked_spatial_pixdim(self.pixdim)?;
+            let [dx, dy, dz] = lenient_spatial_pixdim(self.pixdim)?;
             Ok([
                 [dx, 0.0, 0.0, 0.0],
                 [0.0, dy, 0.0, 0.0],

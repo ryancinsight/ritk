@@ -84,6 +84,8 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 
 ### Fixed
 
+- [patch] `ritk-nifti`: match `nifti1_io.c` leniency in `NiftiHeader::affine_precise` (`qfac` uses the sign of `pixdim[0]` and non-positive `pixdim[1..=3]` fall back to `1.0`) while keeping strict validation at the `NiftiDocument` and `to_stored_series` contract boundaries ([#1642](https://github.com/ryancinsight/ritk/issues/1642)).
+- [patch] `ritk-nifti`: support `Int8`, `Int64`, `Uint64` and `Float64` in `decode_intensities` and `read_nifti` via fused `f64` calibration before narrowing to `f32`, matching all ten standard scalar `NiftiDatatype` variants ([#1639](https://github.com/ryancinsight/ritk/issues/1639)).
 - [patch] `ritk-nifti`: treat non-finite (`NaN`/`Inf`) `scl_slope` header values as disabled scaling alongside `0.0` per the NIfTI data scaling rule while keeping `LinearCalibration::new` strict ([#1640](https://github.com/ryancinsight/ritk/issues/1640)).
 
 ## ritk-filter 0.8.0 (unreleased; was 0.7.1 before the Coeus 0.15 cohort)
