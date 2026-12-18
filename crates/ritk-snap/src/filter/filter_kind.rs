@@ -1,6 +1,7 @@
 use crate::filter::serde_helper::BedSeparationConfigSerde;
 use ritk_filter::{
-    BedSeparationConfig, BinarizationThreshold, ClampPolicy, Connectivity, ForegroundValue,
+    BedSeparationConfig, BinarizationThreshold, ClampPolicy, Connectivity, Foreground,
+    ForegroundValue,
 };
 use serde::{Deserialize, Serialize};
 
@@ -82,38 +83,38 @@ pub enum FilterKind {
     BinaryErode {
         /// Structuring element half-width in voxels.
         radius: usize,
-        /// Voxel intensity treated as foreground. Default: 1.0.
-        foreground_value: ForegroundValue,
+        /// Foreground predicate. Default: [`Foreground::BINARY_MASK`] (`v > 0.5`).
+        foreground: Foreground,
     },
 
     #[doc = include_str!("variant_docs/binary_dilate.md")]
     BinaryDilate {
         /// Structuring element half-width in voxels.
         radius: usize,
-        /// Voxel intensity treated as foreground. Default: 1.0.
-        foreground_value: ForegroundValue,
+        /// Foreground predicate. Default: [`Foreground::BINARY_MASK`] (`v > 0.5`).
+        foreground: Foreground,
     },
 
     #[doc = include_str!("variant_docs/binary_closing.md")]
     BinaryClosing {
         /// Structuring element half-width in voxels.
         radius: usize,
-        /// Voxel intensity treated as foreground. Default: 1.0.
-        foreground_value: ForegroundValue,
+        /// Foreground predicate. Default: [`Foreground::BINARY_MASK`] (`v > 0.5`).
+        foreground: Foreground,
     },
 
     #[doc = include_str!("variant_docs/binary_opening.md")]
     BinaryOpening {
         /// Structuring element half-width in voxels.
         radius: usize,
-        /// Voxel intensity treated as foreground. Default: 1.0.
-        foreground_value: ForegroundValue,
+        /// Foreground predicate. Default: [`Foreground::BINARY_MASK`] (`v > 0.5`).
+        foreground: Foreground,
     },
 
     #[doc = include_str!("variant_docs/binary_fillhole.md")]
     BinaryFillhole {
-        /// Voxel intensity treated as foreground. Default: 1.0.
-        foreground_value: ForegroundValue,
+        /// Foreground predicate. Default: [`Foreground::BINARY_MASK`] (`v > 0.5`).
+        foreground: Foreground,
     },
 
     #[doc = include_str!("variant_docs/grayscale_closing.md")]
@@ -440,3 +441,7 @@ pub enum FilterKind {
         num_cross_samples: u32,
     },
 }
+
+#[cfg(test)]
+#[path = "tests_filter_kind.rs"]
+mod tests;

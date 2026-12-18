@@ -47,6 +47,10 @@ A filter or segmentation on a curvilinear, phased-array or slice-series image re
 
 Add a macOS Métis surface, local study plans and reproducible review. Render standalone images in the series bar at their physical aspect ratio (#1544). Scale the cyan slice handle with display density and separate it from the grayscale ramp, orientation letters and histogram (#1546). Report both contour volumes in cm³. Validate rectified CT geometry, correct superior orientation for NIfTI and previews, and check physical margins against the distance field. Both directions of the RIRE fixture pass all eight fiducial corners within one CT slice. Show an image's VOI LUT Sequence table when it has no usable window, as PS3.3 C.11.2 specifies, instead of refusing to open it. A window you choose replaces the table, and resetting the window returns to it. An unreadable table is refused at load. The overlay and browser state say "VOI LUT" while the table is shown, each plane's table is decoded once at load, and a negative rescale intercept makes the table's first value signed (#1282). De-identified exports now act on every row listed in #1362–#1364. Basic exports keep the dates and times that PS3.15's full-dates option keeps, PET timing included. Strict exports remove those dates and times or replace them with dummies (#1365).
 
+### Breaking
+
+- [major] `FilterKind::BinaryErode`, `BinaryDilate`, `BinaryClosing`, `BinaryOpening` and `BinaryFillhole` carry `foreground: Foreground` (the shared `ritk-filter` predicate, `Foreground::BINARY_MASK` for `v > 0.5`) instead of `foreground_value: ForegroundValue`, whose equality made a `255`-valued mask erode to nothing ([#1623](https://github.com/ryancinsight/ritk/issues/1623)). No executor dispatches these variants yet (#1447).
+
 ## [minor] ritk-io 0.11.0 (unreleased)
 
 Remove Scheduled Procedure Step ID and verify its original value across files and buffers. Enhanced selection exports count and skip known protocol images, secondary captures and documents. They reject positive or unreadable burned-in flags. All 754 I/O library tests pass.
