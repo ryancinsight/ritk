@@ -69,7 +69,12 @@ def level_set_motion_register(
     intensity_difference_threshold: float = 0.001,
 ) -> tuple[Image, Image]:
     """Level-set motion registration (Thirion demons variant with fixed-image gradient).
-    ITK Parity: LevelSetMotionRegistrationFilter."""
+    ITK Parity: LevelSetMotionRegistrationFilter.
+
+    Raises:
+        ValueError: if smoothing_sigma is negative, NaN or infinite (0 disables
+            smoothing).
+    """
     ...
 
 def syn_register(
