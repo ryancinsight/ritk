@@ -226,6 +226,9 @@ pub fn gradient(
 /// in sitk axis order `(∂/∂x, ∂/∂y, ∂/∂z)`.
 ///
 /// ITK Parity: GradientRecursiveGaussianImageFilter (`sitk.GradientRecursiveGaussian`).
+///
+/// Raises:
+///     ValueError: if `sigma` is not finite and > 0 (#1618).
 #[pyfunction]
 #[pyo3(signature = (image, sigma=1.0))]
 pub fn gradient_recursive_gaussian(
@@ -233,6 +236,7 @@ pub fn gradient_recursive_gaussian(
     image: &PyImage,
     sigma: f64,
 ) -> RitkResult<PyColorImage> {
+    let sigma = ritk_filter::GaussianSigma::try_new(sigma).map_err(RitkPyError::value)?;
     let native = image.inner.clone();
     let out = py
         .detach(|| GradientRecursiveGaussianImageFilter::new(sigma).apply(&native, &MoiraiBackend))

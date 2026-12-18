@@ -210,7 +210,8 @@ pub fn recursive_gaussian(
 ///     Filtered PyImage with identical shape and spatial metadata.
 ///
 /// Raises:
-///     ValueError: if `order ∉ {0,1,2}` or `direction ∉ {0,1,2}`.
+///     ValueError: if `order ∉ {0,1,2}`, `direction ∉ {0,1,2}`, or `sigma`
+///         is not finite and > 0.
 ///     RuntimeError: on internal computation failure.
 #[pyfunction]
 #[pyo3(signature = (image, sigma=1.0, order=0, direction=2))]
@@ -236,6 +237,7 @@ pub fn recursive_gaussian_directional(
             "recursive_gaussian_directional: direction must be 0, 1, or 2, got {direction}"
         )));
     }
+    let sigma = GaussianSigma::try_new(sigma).map_err(RitkPyError::value)?;
     let native = Arc::clone(&image.inner);
     py.detach(|| {
         ritk_filter::recursive_gaussian::recursive_gaussian_directional(
@@ -249,3 +251,7 @@ pub fn recursive_gaussian_directional(
     })
     .map(into_py_image)
 }
+
+#[cfg(test)]
+#[path = "tests_gaussian_sigma.rs"]
+mod tests_gaussian_sigma;

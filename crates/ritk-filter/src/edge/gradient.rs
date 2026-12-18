@@ -16,6 +16,7 @@ use anyhow::Result;
 use ritk_image::{ColorVolume, Image};
 
 use super::derivative::DerivativeImageFilter;
+use crate::edge::GaussianSigma;
 use crate::recursive_gaussian::gradient_recursive_gaussian_components;
 
 /// Image gradient filter producing a 3-component covariant vector field.
@@ -71,13 +72,15 @@ impl GradientImageFilter {
 /// physical-unit gradient.
 #[derive(Debug, Clone, Copy)]
 pub struct GradientRecursiveGaussianImageFilter {
-    /// Gaussian standard deviation in physical units (mm).
-    pub sigma: f64,
+    /// Gaussian standard deviation in physical units (mm), validated finite
+    /// and `> 0` (#1618).
+    pub sigma: GaussianSigma,
 }
 
 impl GradientRecursiveGaussianImageFilter {
-    /// Construct with the given physical `sigma`.
-    pub fn new(sigma: f64) -> Self {
+    /// Construct with the given physical `sigma`; build it with
+    /// [`GaussianSigma::try_new`] where the value is read.
+    pub fn new(sigma: GaussianSigma) -> Self {
         Self { sigma }
     }
 

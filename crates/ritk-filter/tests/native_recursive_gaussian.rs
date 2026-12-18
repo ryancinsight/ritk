@@ -161,8 +161,9 @@ fn laplacian_of_physical_quadratic_is_two() {
             [1, 1, length],
             [1.0, 1.0, spacing_x],
         );
-        let output = laplacian_recursive_gaussian(&input, 3.0, &B::default())
-            .expect("native Laplacian recursive Gaussian succeeds");
+        let output =
+            laplacian_recursive_gaussian(&input, GaussianSigma::new_unchecked(3.0), &B::default())
+                .expect("native Laplacian recursive Gaussian succeeds");
         for (offset, &value) in values(&output)[margin..length - margin].iter().enumerate() {
             assert!(
                 (value as f64 - 2.0).abs() < 0.02,
@@ -188,8 +189,12 @@ fn gradient_magnitude_of_physical_ramp_is_slope() {
             [1, 1, length],
             [1.0, 1.0, spacing_x],
         );
-        let output = gradient_magnitude_recursive_gaussian(&input, 3.0, &B::default())
-            .expect("native gradient magnitude recursive Gaussian succeeds");
+        let output = gradient_magnitude_recursive_gaussian(
+            &input,
+            GaussianSigma::new_unchecked(3.0),
+            &B::default(),
+        )
+        .expect("native gradient magnitude recursive Gaussian succeeds");
         for (offset, &value) in values(&output)[margin..length - margin].iter().enumerate() {
             assert!(
                 (value as f64 - slope).abs() < 0.02,
@@ -211,9 +216,14 @@ fn directional_first_derivative_of_ramp_is_signed_slope() {
         [1, 1, length],
         [1.0, 1.0, 1.0],
     );
-    let output =
-        recursive_gaussian_directional(&input, 3.0, DerivativeOrder::First, 2, &B::default())
-            .expect("native directional recursive Gaussian succeeds");
+    let output = recursive_gaussian_directional(
+        &input,
+        GaussianSigma::new_unchecked(3.0),
+        DerivativeOrder::First,
+        2,
+        &B::default(),
+    )
+    .expect("native directional recursive Gaussian succeeds");
 
     let margin = 24;
     for (offset, &value) in values(&output)[margin..length - margin].iter().enumerate() {
