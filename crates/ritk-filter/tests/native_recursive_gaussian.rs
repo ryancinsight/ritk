@@ -5,7 +5,7 @@ use ritk_filter::recursive_gaussian::{
     gradient_magnitude_recursive_gaussian, laplacian_recursive_gaussian,
     recursive_gaussian_directional,
 };
-use ritk_filter::{DerivativeOrder, RecursiveGaussianFilter};
+use ritk_filter::{DerivativeOrder, GaussianSigma, RecursiveGaussianFilter};
 use ritk_image::Image;
 use ritk_spatial::{Direction, Point, Spacing};
 
@@ -40,7 +40,7 @@ fn smoothing_preserves_constant_and_metadata() {
         shape,
         [1.0, 1.0, 1.0],
     );
-    let output = RecursiveGaussianFilter::new(2.0)
+    let output = RecursiveGaussianFilter::new(GaussianSigma::new_unchecked(2.0))
         .apply_native(&input, &B::default())
         .expect("native recursive Gaussian smoothing succeeds");
 
@@ -65,7 +65,7 @@ fn smoothing_preserves_sum() {
         .collect();
     let input_sum: f64 = input_values.iter().map(|&value| value as f64).sum();
     let input = image(input_values, shape, [1.0, 1.0, 1.0]);
-    let output = RecursiveGaussianFilter::new(1.5)
+    let output = RecursiveGaussianFilter::new(GaussianSigma::new_unchecked(1.5))
         .apply_native(&input, &B::default())
         .expect("native recursive Gaussian smoothing succeeds");
     let output_sum: f64 = values(&output).iter().map(|&value| value as f64).sum();
@@ -87,7 +87,7 @@ fn first_derivative_of_linear_ramp_is_constant_interior() {
         [1, 1, length],
         [1.0, 1.0, 1.0],
     );
-    let output = RecursiveGaussianFilter::new(3.0)
+    let output = RecursiveGaussianFilter::new(GaussianSigma::new_unchecked(3.0))
         .with_derivative_order(DerivativeOrder::First)
         .apply_native(&input, &B::default())
         .expect("native first derivative succeeds");
@@ -124,7 +124,7 @@ fn second_derivative_of_quadratic_is_constant_interior() {
         [1, 1, length],
         [1.0, 1.0, 1.0],
     );
-    let output = RecursiveGaussianFilter::new(3.0)
+    let output = RecursiveGaussianFilter::new(GaussianSigma::new_unchecked(3.0))
         .with_derivative_order(DerivativeOrder::Second)
         .apply_native(&input, &B::default())
         .expect("native second derivative succeeds");
@@ -232,7 +232,7 @@ fn subpixel_sigma_is_identity() {
         .map(|index| (index % 13) as f32)
         .collect();
     let input = image(input_values.clone(), shape, [1.0, 1.0, 1.0]);
-    let output = RecursiveGaussianFilter::new(0.1)
+    let output = RecursiveGaussianFilter::new(GaussianSigma::new_unchecked(0.1))
         .apply_native(&input, &B::default())
         .expect("native subpixel recursive Gaussian succeeds");
 
@@ -256,7 +256,7 @@ fn derivative_orders_annihilate_constant_field() {
             shape,
             [1.0, 1.0, 1.0],
         );
-        let output = RecursiveGaussianFilter::new(1.5)
+        let output = RecursiveGaussianFilter::new(GaussianSigma::new_unchecked(1.5))
             .with_derivative_order(order)
             .apply_native(&input, &B::default())
             .expect("native recursive Gaussian derivative succeeds");

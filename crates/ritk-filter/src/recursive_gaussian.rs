@@ -111,10 +111,15 @@ impl RecursiveGaussianFilter {
     /// Create a new recursive Gaussian filter with the given sigma (physical
     /// units).
     ///
+    /// Takes a validated [`GaussianSigma`]: build it with
+    /// [`GaussianSigma::try_new`] at the boundary that reads the value, so a
+    /// `NaN`, infinite or non-positive sigma is rejected there instead of
+    /// silently skipping smoothing (#1618).
+    ///
     /// Defaults to smoothing (order 0), no scale normalization.
-    pub fn new(sigma: f64) -> Self {
+    pub fn new(sigma: GaussianSigma) -> Self {
         Self {
-            sigma: GaussianSigma::new_unchecked(sigma),
+            sigma,
             derivative_order: DerivativeOrder::Zero,
             scale_normalization: ScaleNormalization::Skip,
         }

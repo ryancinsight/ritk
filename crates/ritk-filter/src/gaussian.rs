@@ -1,4 +1,4 @@
-use crate::edge::GaussianSigma;
+use crate::edge::{GaussianSigma, InvalidSmoothingSigma};
 use ritk_core::image::Image;
 use ritk_image::tensor::Backend;
 use ritk_image::tensor::Tensor;
@@ -14,7 +14,8 @@ pub const DEFAULT_MAX_KERNEL_WIDTH: usize = 32;
 /// Applies a Gaussian smoothing filter to an image using separable 1D convolutions.
 /// This implementation respects the physical spacing of the image.
 pub struct GaussianFilter<B = ()> {
-    sigmas: Vec<GaussianSigma>,
+    /// Per-axis sigma; `None` leaves that axis unsmoothed.
+    sigmas: Vec<Option<GaussianSigma>>,
     max_kernel_width: usize,
     _b: std::marker::PhantomData<fn() -> B>,
 }
@@ -35,11 +36,51 @@ impl<B> GaussianFilter<B> {
     /// # Arguments
     /// * `sigmas` - Standard deviation for each dimension in physical units (mm).
     pub fn new(sigmas: Vec<GaussianSigma>) -> Self {
+        Self::from_axes(sigmas.into_iter().map(Some).collect())
+    }
+
+    /// Create a filter from an untrusted per-axis schedule in which `0` leaves
+    /// that axis unsmoothed, as in pyramid levels and preprocessing steps.
+    ///
+    /// Every sigma is checked once by [`GaussianSigma::try_optional`], so a
+    /// `NaN`, infinite or negative sigma is an error instead of a silent
+    /// identity (#1618).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidSmoothingSigma`] for the first sigma that is negative
+    /// or not finite.
+    pub fn try_from_schedule(sigmas: &[f64]) -> Result<Self, InvalidSmoothingSigma> {
+        sigmas
+            .iter()
+            .map(|&sigma| GaussianSigma::try_optional(sigma))
+            .collect::<Result<_, _>>()
+            .map(Self::from_axes)
+    }
+
+    fn from_axes(sigmas: Vec<Option<GaussianSigma>>) -> Self {
         Self {
             sigmas,
             max_kernel_width: DEFAULT_MAX_KERNEL_WIDTH,
             _b: std::marker::PhantomData,
         }
+    }
+
+    /// Whether no axis is smoothed (every scheduled sigma was `0`).
+    #[must_use]
+    pub fn is_identity(&self) -> bool {
+        self.sigmas.iter().all(Option::is_none)
+    }
+
+    /// Physical sigma of `axis` (`0.0` when unsmoothed); axes past the end of
+    /// the schedule reuse the first sigma.
+    fn axis_sigma(&self, axis: usize) -> f64 {
+        self.sigmas
+            .get(axis)
+            .or_else(|| self.sigmas.first())
+            .copied()
+            .flatten()
+            .map_or(0.0, GaussianSigma::get)
     }
 
     /// Set the maximum kernel width (radius * 2 + 1).
@@ -76,13 +117,7 @@ impl<B> GaussianFilter<B> {
         C::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
         let spacing = [image.spacing()[0], image.spacing()[1], image.spacing()[2]];
-        let sigmas: [f64; 3] = std::array::from_fn(|d| {
-            if d < self.sigmas.len() {
-                self.sigmas[d].get()
-            } else {
-                self.sigmas[0].get()
-            }
-        });
+        let sigmas: [f64; 3] = std::array::from_fn(|d| self.axis_sigma(d));
         let max_w = self.max_kernel_width;
         crate::native_support::map_flat_image(image, backend, move |vals, dims| {
             gaussian_smooth_native_flat(vals, dims, sigmas, spacing, max_w)
@@ -116,11 +151,7 @@ impl<B: Backend> GaussianFilter<B> {
             .try_into()
             .expect("GaussianFilter preserves the const-generic image rank");
         let kernels = std::array::from_fn(|axis| {
-            let sigma = self
-                .sigmas
-                .get(axis)
-                .unwrap_or_else(|| &self.sigmas[0])
-                .get();
+            let sigma = self.axis_sigma(axis);
             (sigma > 1e-6 && dims[axis] > 1)
                 .then(|| axis_kernel(sigma, spacing[axis], self.max_kernel_width))
         });

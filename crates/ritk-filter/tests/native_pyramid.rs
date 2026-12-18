@@ -1,5 +1,5 @@
 use coeus_core::SequentialBackend;
-use ritk_filter::NativeMultiResolutionPyramid;
+use ritk_filter::{MultiResolutionPyramid, NativeMultiResolutionPyramid};
 use ritk_image::Image;
 use ritk_spatial::{Direction, Point, Spacing};
 
@@ -111,6 +111,58 @@ fn native_pyramid_rejects_invalid_schedules() {
     };
     assert_eq!(
         negative.to_string(),
-        "pyramid smoothing sigma must be non-negative, got -1"
+        "pyramid smoothing sigma must be finite and >= 0 (0 disables smoothing), got -1"
     );
+}
+
+/// An infinite or NaN sigma used to become `GaussianSigma::new_unchecked(1e-9)`,
+/// which skips the axis, so the level came back unsmoothed with no error
+/// (#1618). Both pyramids now reject it through `GaussianFilter::try_from_schedule`.
+#[test]
+fn pyramids_reject_non_finite_and_negative_smoothing_sigmas() {
+    let input = image((0..24).map(|value| value as f32).collect(), [2, 3, 4]);
+    for sigma in [f64::INFINITY, f64::NAN, f64::NEG_INFINITY, -0.5] {
+        let schedule = [[1.0, sigma, 0.0]];
+        let native =
+            NativeMultiResolutionPyramid::new(&input, &[[1, 1, 1]], &schedule, &SequentialBackend);
+        let legacy = MultiResolutionPyramid::new(&input, &[[1, 1, 1]], &schedule);
+        let expected = format!(
+            "pyramid smoothing sigma must be finite and >= 0 (0 disables smoothing), got {sigma}"
+        );
+        assert_eq!(
+            native.err().map(|e| e.to_string()).as_deref(),
+            Some(expected.as_str())
+        );
+        assert_eq!(
+            legacy.err().map(|e| e.to_string()).as_deref(),
+            Some(expected.as_str())
+        );
+    }
+}
+
+/// `0` on one axis still means "do not smooth that axis": a `[0, 0, 0]` level
+/// is the input itself, and the two pyramids agree on a mixed schedule.
+#[test]
+fn pyramids_keep_zero_sigma_as_identity_axis() {
+    let values: Vec<f32> = (0..24).map(|value| (value * value) as f32).collect();
+    let input = image(values.clone(), [2, 3, 4]);
+    let identity = MultiResolutionPyramid::new(&input, &[[1, 1, 1]], &[[0.0; 3]])
+        .expect("zero sigma is a valid identity level");
+    assert_eq!(
+        identity.get_level(0).data_slice().expect("host data"),
+        values
+    );
+
+    let schedule = [[0.0, 1.0, 0.0]];
+    let native =
+        NativeMultiResolutionPyramid::new(&input, &[[1, 1, 1]], &schedule, &SequentialBackend)
+            .expect("mixed schedule is valid");
+    let legacy = MultiResolutionPyramid::new(&input, &[[1, 1, 1]], &schedule)
+        .expect("mixed schedule is valid");
+    let native = native.get_level(0).data_slice().expect("host data");
+    let legacy = legacy.get_level(0).data_slice().expect("host data");
+    assert_ne!(native, values.as_slice(), "the y axis is smoothed");
+    for (n, l) in native.iter().zip(legacy) {
+        assert!((n - l).abs() <= 1e-4 * n.abs().max(1.0), "{n} vs {l}");
+    }
 }

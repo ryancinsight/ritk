@@ -1,6 +1,5 @@
 use super::downsample::{decimated_spacing, DownsampleFilter};
 use super::gaussian::GaussianFilter;
-use crate::edge::GaussianSigma;
 use anyhow::bail;
 use coeus_core::{ComputeBackend, CpuAddressableStorage};
 use ritk_core::image::Image;
@@ -25,8 +24,13 @@ impl<B: Backend, const D: usize> MultiResolutionPyramid<B, D> {
     /// * `smoothing_sigmas` - Smoothing sigmas for each level `[level][dim]`,
     ///   as stack-allocated `[f64; D]` arrays.
     ///
+    /// # Errors
+    /// Returns an error when the schedules have different lengths or a
+    /// smoothing sigma is negative, `NaN` or infinite (`0` leaves an axis
+    /// unsmoothed).
+    ///
     /// # Panics
-    /// Panics if schedules have different lengths or downsampling overflows spacing.
+    /// Panics if downsampling overflows spacing.
     ///
     /// P1-01 (Sprint 350): API consumes `[T; D]` arrays directly, removing
     /// the `Vec<Vec<T>>` outer + inner heap allocations that the legacy shape
@@ -35,55 +39,27 @@ impl<B: Backend, const D: usize> MultiResolutionPyramid<B, D> {
         input: &Image<f32, B, D>,
         shrink_factors: &[[usize; D]],
         smoothing_sigmas: &[[f64; D]],
-    ) -> Self {
-        assert_eq!(
-            shrink_factors.len(),
-            smoothing_sigmas.len(),
-            "Schedule lengths must match"
-        );
+    ) -> anyhow::Result<Self> {
+        ensure_schedule_lengths(shrink_factors.len(), smoothing_sigmas.len())?;
 
         let mut images = Vec::with_capacity(shrink_factors.len());
 
         for (factors, sigmas) in shrink_factors.iter().zip(smoothing_sigmas.iter()) {
-            // Optimization: if identity transform, just clone
-            let is_identity_shrink = factors.iter().all(|&f| f == 1);
-            let is_identity_smooth = sigmas.iter().all(|&s| s <= 1e-6);
-
-            if is_identity_shrink && is_identity_smooth {
-                images.push(input.clone());
-                continue;
-            }
-
-            // 1. Smooth
-            // Only smooth if sigmas are significant. GaussianFilter::new takes
-            // a `Vec<GaussianSigma>`, so we materialise the per-axis sigmas into
-            // a small D-entry Vec here — one allocation per pyramid level, not a hot
-            // path.
-            let smoothed = if !is_identity_smooth {
-                let sigmas_val: Vec<GaussianSigma> = sigmas
-                    .iter()
-                    .map(|&s| {
-                        GaussianSigma::new(s).unwrap_or_else(|| GaussianSigma::new_unchecked(1e-9))
-                    })
-                    .collect();
-                let smoother = GaussianFilter::new(sigmas_val);
-                smoother.apply(input)
-            } else {
-                input.clone()
+            let smoothed = match level_smoother::<B>(sigmas)? {
+                Some(smoother) => smoother.apply(input),
+                None => input.clone(),
             };
 
-            // 2. Downsample
-            let result = if !is_identity_shrink {
-                let downsampler = DownsampleFilter::new(factors.to_vec());
-                downsampler.apply(&smoothed)
-            } else {
+            let result = if factors.iter().all(|&f| f == 1) {
                 smoothed
+            } else {
+                DownsampleFilter::new(factors.to_vec()).apply(&smoothed)
             };
 
             images.push(result);
         }
 
-        Self { images }
+        Ok(Self { images })
     }
 
     /// Get image at specific level.
@@ -105,6 +81,23 @@ impl<B: Backend, const D: usize> MultiResolutionPyramid<B, D> {
     pub fn default_schedule(levels: usize) -> (Vec<[usize; D]>, Vec<[f64; D]>) {
         default_pyramid_schedule(levels)
     }
+}
+
+fn ensure_schedule_lengths(shrink: usize, smoothing: usize) -> anyhow::Result<()> {
+    if shrink != smoothing {
+        bail!("pyramid schedule lengths differ: shrink={shrink} smoothing={smoothing}");
+    }
+    Ok(())
+}
+
+/// The Gaussian smoother for one pyramid level, or `None` when every sigma is
+/// `0`. Shared by both pyramids so each level's sigmas are validated once by
+/// [`GaussianFilter::try_from_schedule`]: a `NaN`, infinite or negative sigma
+/// is an error, not a silently skipped smoothing step (#1618).
+fn level_smoother<B>(sigmas: &[f64]) -> anyhow::Result<Option<GaussianFilter<B>>> {
+    let smoother = GaussianFilter::try_from_schedule(sigmas)
+        .map_err(|error| anyhow::anyhow!("pyramid {error}"))?;
+    Ok((!smoother.is_identity()).then_some(smoother))
 }
 
 fn default_pyramid_schedule<const D: usize>(levels: usize) -> (Vec<[usize; D]>, Vec<[f64; D]>) {
@@ -147,21 +140,15 @@ where
     /// # Errors
     ///
     /// Returns an error when schedule lengths differ, a shrink factor is zero,
-    /// a negative smoothing sigma is supplied, spacing overflows, or a native
-    /// image boundary fails.
+    /// a smoothing sigma is negative, `NaN` or infinite, spacing overflows, or
+    /// a native image boundary fails.
     pub fn new(
         input: &ritk_image::Image<f32, B, 3>,
         shrink_factors: &[[usize; 3]],
         smoothing_sigmas: &[[f64; 3]],
         backend: &B,
     ) -> anyhow::Result<Self> {
-        if shrink_factors.len() != smoothing_sigmas.len() {
-            bail!(
-                "pyramid schedule lengths differ: shrink={} smoothing={}",
-                shrink_factors.len(),
-                smoothing_sigmas.len()
-            );
-        }
+        ensure_schedule_lengths(shrink_factors.len(), smoothing_sigmas.len())?;
 
         let mut images = Vec::with_capacity(shrink_factors.len());
         for (&factors, &sigmas) in shrink_factors.iter().zip(smoothing_sigmas) {
@@ -169,17 +156,9 @@ where
                 bail!("pyramid shrink factors must be positive, got {factors:?}");
             }
 
-            if let Some(&sigma) = sigmas.iter().find(|&&sigma| sigma < 0.0) {
-                bail!("pyramid smoothing sigma must be non-negative, got {sigma}");
-            }
-            let smoothed = if sigmas.iter().any(|&sigma| sigma > 0.0) {
-                let sigmas = sigmas.map(|sigma| match GaussianSigma::new(sigma) {
-                    Some(sigma) => sigma,
-                    None => GaussianSigma::new_unchecked(1e-9),
-                });
-                GaussianFilter::<B>::new(sigmas.to_vec()).apply_native(input, backend)?
-            } else {
-                input.clone()
+            let smoothed = match level_smoother::<B>(&sigmas)? {
+                Some(smoother) => smoother.apply_native(input, backend)?,
+                None => input.clone(),
             };
 
             images.push(downsample_native(&smoothed, factors, backend)?);

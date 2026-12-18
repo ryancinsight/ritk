@@ -157,7 +157,8 @@ pub fn discrete_gaussian_derivative(
 ///     Filtered PyImage with identical shape and spatial metadata.
 ///
 /// Raises:
-///     ValueError: if `order` is not in {0, 1, 2}.
+///     ValueError: if `order` is not in {0, 1, 2}, or `sigma` is not finite
+///         and > 0.
 ///     RuntimeError: on internal computation failure.
 #[pyfunction]
 #[pyo3(signature = (image, sigma=1.0, order=0))]
@@ -177,6 +178,7 @@ pub fn recursive_gaussian(
             )));
         }
     };
+    let sigma = GaussianSigma::try_new(sigma).map_err(RitkPyError::value)?;
     let native = Arc::clone(&image.inner);
     py.detach(|| {
         let filter = RecursiveGaussianFilter::new(sigma).with_derivative_order(derivative_order);

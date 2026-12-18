@@ -415,6 +415,7 @@ pub fn color_smoothing_recursive_gaussian(
     image: &PyColorImage,
     sigma: f64,
 ) -> RitkResult<PyColorImage> {
+    let sigma = ritk_filter::GaussianSigma::try_new(sigma).map_err(RitkPyError::value)?;
     let arc = Arc::clone(&image.inner);
     let out = py
         .detach(|| {
