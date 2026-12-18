@@ -3,7 +3,6 @@
 use crate::errors::{RitkPyError, RitkResult};
 use crate::image::{image_to_vec, into_py_image, vec_to_image, vec_to_image_like, PyImage};
 use pyo3::prelude::*;
-use ritk_filter::GaussianSigma;
 use ritk_registration::demons::{
     DemonsConfig, DemonsVariant, InverseConsistentDemonsConfig,
     InverseConsistentDiffeomorphicDemonsRegistration, MultiResDemonsConfig,
@@ -85,6 +84,8 @@ impl PyMultiresDemonsOptions {
 /// Raises:
 ///     RuntimeError: if the images differ in shape, origin, spacing or
 ///         direction (resample onto the fixed grid first), or registration fails.
+///     ValueError: if sigma_diffusion is negative, NaN or infinite (0 disables
+///         diffusion smoothing).
 #[pyfunction]
 #[pyo3(signature = (fixed, moving, opts = None))]
 pub fn multires_demons_register(
@@ -98,7 +99,7 @@ pub fn multires_demons_register(
             .expect("infallible: validated precondition")
     });
     let max_iterations = opts.max_iterations;
-    let sigma_diffusion = opts.sigma_diffusion;
+    let sigma_diffusion = super::smoothing_sigma("sigma_diffusion", opts.sigma_diffusion)?;
     let levels = opts.levels;
     let n_squarings = opts.n_squarings;
     let (fixed_vals, fixed_shape) = image_to_vec(fixed.inner.as_ref());
@@ -120,7 +121,7 @@ pub fn multires_demons_register(
         let config = MultiResDemonsConfig {
             base_config: DemonsConfig {
                 max_iterations,
-                sigma_diffusion: GaussianSigma::new(sigma_diffusion),
+                sigma_diffusion,
                 sigma_fluid: None,
                 max_step_length: 2.0,
             },
@@ -177,6 +178,8 @@ pub fn multires_demons_register(
 /// Raises:
 ///     RuntimeError: if the images differ in shape, origin, spacing or
 ///         direction (resample onto the fixed grid first), or registration fails.
+///     ValueError: if sigma_diffusion is negative, NaN or infinite (0 disables
+///         diffusion smoothing).
 #[pyfunction]
 #[pyo3(signature = (fixed, moving, max_iterations=50, sigma_diffusion=1.5, inverse_consistency_weight=0.5, n_squarings=6))]
 pub fn inverse_consistent_demons_register(
@@ -188,6 +191,7 @@ pub fn inverse_consistent_demons_register(
     inverse_consistency_weight: f64,
     n_squarings: usize,
 ) -> RitkResult<(PyImage, PyImage)> {
+    let sigma_diffusion = super::smoothing_sigma("sigma_diffusion", sigma_diffusion)?;
     let (fixed_vals, fixed_shape) = image_to_vec(fixed.inner.as_ref());
     let (moving_vals, moving_shape) = image_to_vec(moving.inner.as_ref());
     if fixed_shape != moving_shape {
@@ -203,7 +207,7 @@ pub fn inverse_consistent_demons_register(
         let config = InverseConsistentDemonsConfig {
             demons: DemonsConfig {
                 max_iterations,
-                sigma_diffusion: GaussianSigma::new(sigma_diffusion),
+                sigma_diffusion,
                 sigma_fluid: None,
                 max_step_length: 2.0,
             },
