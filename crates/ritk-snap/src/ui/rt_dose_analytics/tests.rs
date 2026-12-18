@@ -213,7 +213,135 @@ fn ring_mask_and_independent_dose_oracle() {
             .all(|w| w[0].volume_fraction_ge >= w[1].volume_fraction_ge));
         dose.dose_gy[0] = f64::NAN;
         assert_eq!(analyze(&dose).expect("partial").missing_voxels, 1);
+        dose.dose_gy[1] = -1.0;
+        let partial = analyze(&dose).expect("partial");
+        assert_eq!((partial.voxel_count, partial.missing_voxels), (10, 2));
+        assert_eq!(partial.min_dose.into_base(), 60.0);
+        assert_eq!(partial.curve[60].volume_fraction_ge.into_base(), 1.0);
         dose.dose_type = RtDoseType::Error;
         assert!(analyze(&dose).is_none());
+    }
+}
+
+#[test]
+fn exact_curve_includes_tied_maximum_and_excludes_invalid_physical_samples() {
+    let samples = [0.0, 0.25, 0.49, 1.0, 1.0, -0.5, f64::NAN, f64::INFINITY];
+    let eligible: Vec<_> = samples
+        .into_iter()
+        .map(AbsorbedDose::from_base)
+        .filter(|&dose| valid_physical_dose(dose))
+        .collect();
+    assert_eq!(eligible.len(), 5);
+    let dvh = Dvh::from_samples(eligible).expect("finite physical doses");
+    let curve = exact_dvh_curve(&dvh, 4);
+    for (point, expected) in curve.iter().zip([1.0, 0.8, 0.4, 0.4, 0.4]) {
+        assert!((point.volume_fraction_ge.into_base() - expected).abs() < 1e-12);
+    }
+    assert_eq!(curve[4].dose.into_base(), 1.0);
+    assert_eq!(dvh.count(), 5);
+}
+
+#[test]
+#[ignore = "explicit native release qualification"]
+fn qualify_roi_dvh_release_throughput() {
+    use std::hint::black_box;
+    use std::time::Instant;
+
+    for (frames, partial) in [(1_usize, false), (2, true)] {
+        for side in [128_usize, 512, 1024] {
+            let mut structures = square_roi();
+            let hi = side as f64 - 0.5;
+            structures.rois[0].contours = (0..frames)
+                .map(|z| RtContour {
+                    geometric_type: ContourGeometricType::ClosedPlanar,
+                    points: vec![
+                        [-0.5, -0.5, z as f64],
+                        [hi, -0.5, z as f64],
+                        [hi, hi, z as f64],
+                        [-0.5, hi, z as f64],
+                    ],
+                })
+                .collect();
+            let mut dose = uniform_dose_3x3();
+            dose.rows = side;
+            dose.cols = side;
+            dose.n_frames = frames;
+            dose.frame_offsets = (0..frames).map(|z| z as f64).collect();
+            let n = frames * side * side;
+            let mut counts = [0_usize; 71];
+            let mut missing = 0;
+            dose.dose_gy = (0..n)
+                .map(|i| {
+                    if partial && i % 17 == 0 {
+                        missing += 1;
+                        -1.0
+                    } else {
+                        let value = (i * 37) % 71;
+                        counts[value] += 1;
+                        value as f64
+                    }
+                })
+                .collect();
+            let grid = VolumeGeometry {
+                shape: [frames, side, side],
+                origin: [Length::from_unit::<Millimeter>(0.0); 3],
+                direction: [0., 0., 1., 0., 1., 0., 1., 0., 0.],
+                spacing: [Length::from_unit::<Millimeter>(1.0); 3],
+            };
+            let padding = ritk_io::StoredPaddingMask::new(0);
+            for bins in [64_usize, 256, 1024] {
+                let run = || {
+                    compute_roi_dose_analytics(
+                        black_box(&structures),
+                        black_box(&dose),
+                        1,
+                        grid,
+                        bins,
+                        &padding,
+                    )
+                    .expect("valid ROI")
+                };
+                let result = run();
+                assert_eq!(
+                    (result.voxel_count, result.missing_voxels),
+                    (n - missing, missing)
+                );
+                assert_eq!(result.curve.len(), bins + 1);
+                let sum: usize = counts.iter().enumerate().map(|(v, c)| v * c).sum();
+                let valid = (n - missing) as f64;
+                assert!((result.mean_dose.into_base() - sum as f64 / valid).abs() < 1e-10);
+                for (i, p) in result.curve.iter().enumerate() {
+                    let threshold = 70.0 * (i as f64 / bins as f64);
+                    assert_eq!(p.dose.into_base(), threshold);
+                    let above: usize = counts
+                        .iter()
+                        .enumerate()
+                        .filter(|(v, _)| *v as f64 >= threshold)
+                        .map(|(_, c)| *c)
+                        .sum();
+                    assert!(
+                        (p.volume_fraction_ge.into_base() - above as f64 / valid).abs() < 1e-12
+                    );
+                }
+                for _ in 0..3 {
+                    black_box(run());
+                }
+                let mut times = [0_u128; 9];
+                for t in &mut times {
+                    let start = Instant::now();
+                    let output = black_box(run());
+                    *t = start.elapsed().as_nanos();
+                    drop(output);
+                }
+                times.sort_unstable();
+                use std::io::Write as _;
+                writeln!(
+                    std::io::stdout().lock(),
+                    "dvh_release,n={n},frames={frames},missing={missing},bins={bins},median_ns={},min_ns={},max_ns={}",
+                    times[4], times[0], times[8]
+                )
+                .expect("write benchmark receipt");
+            }
+        }
     }
 }
