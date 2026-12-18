@@ -28,7 +28,17 @@ pub enum PreprocessingStep {
         mask: Vec<u8>,
         dims: [usize; 3],
     },
+    /// Gaussian smoothing with an isotropic physical sigma (mm). `0` leaves
+    /// the image unchanged; a negative, `NaN` or infinite sigma is an error.
     Smoothing {
         sigma: f32,
     },
+}
+
+/// The validated sigma of a [`PreprocessingStep::Smoothing`] step, shared by
+/// both executors: `None` for `0`, an error for a negative, `NaN` or infinite
+/// sigma instead of a silently skipped smoothing step (#1618).
+pub(super) fn smoothing_sigma(sigma: f32) -> anyhow::Result<Option<ritk_filter::GaussianSigma>> {
+    ritk_filter::GaussianSigma::try_optional(f64::from(sigma))
+        .map_err(|error| anyhow::anyhow!("preprocessing {error}"))
 }

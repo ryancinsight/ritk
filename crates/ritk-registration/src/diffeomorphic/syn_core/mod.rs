@@ -31,9 +31,9 @@ use std::collections::VecDeque;
 
 use super::local_cc::bidirectional_cc_from_sats_into;
 use crate::deformable_field_ops::{
-    cc_converged, compute_gradient_into, normalize_forces_into, scaling_and_squaring_into,
-    validate_image_pair, warp_image_into, CpuFieldSmoother, FieldSmoother, VectorField,
-    VectorFieldMut, VelocityField,
+    cc_converged, checked_field_sigma, compute_gradient_into, normalize_forces_into,
+    scaling_and_squaring_into, validate_image_pair, warp_image_into, CpuFieldSmoother,
+    FieldSmoother, VectorField, VectorFieldMut, VelocityField,
 };
 use crate::error::RegistrationError;
 use buffers::SyNBuffers;
@@ -92,7 +92,9 @@ impl SyNRegistration {
         dims: [usize; 3],
         spacing: [f64; 3],
     ) -> Result<SyNResult, RegistrationError> {
-        let mut smoother = CpuFieldSmoother::new(dims, self.config.sigma_smooth);
+        let sigma = checked_field_sigma("SyN sigma_smooth", self.config.sigma_smooth)?
+            .map_or(0.0, |sigma| sigma.get());
+        let mut smoother = CpuFieldSmoother::new(dims, sigma);
         self.register_with(fixed, moving, dims, spacing, &mut smoother)
     }
 
@@ -105,7 +107,7 @@ impl SyNRegistration {
     ///
     /// # Errors
     /// Returns [`RegistrationError`] if image lengths are inconsistent with
-    /// `dims`.
+    /// `dims`, or `sigma_smooth` is negative, `NaN` or infinite.
     pub fn register_with(
         &self,
         fixed: &[f32],
@@ -114,6 +116,7 @@ impl SyNRegistration {
         spacing: [f64; 3],
         smoother: &mut impl FieldSmoother,
     ) -> Result<SyNResult, RegistrationError> {
+        let smooth = checked_field_sigma("SyN sigma_smooth", self.config.sigma_smooth)?.is_some();
         let [nz, ny, nx] = dims;
         let n = nz * ny * nx;
 
@@ -244,7 +247,7 @@ impl SyNRegistration {
             }
 
             // Gaussian smooth — dispatched via FieldSmoother trait
-            if self.config.sigma_smooth > 0.0 {
+            if smooth {
                 smoother.smooth_field(&mut buf.v1z, &mut buf.v1y, &mut buf.v1x);
                 smoother.smooth_field(&mut buf.v2z, &mut buf.v2y, &mut buf.v2x);
             }

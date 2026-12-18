@@ -31,6 +31,19 @@ use pyo3::prelude::*;
 use crate::errors::{RitkPyError, RitkResult};
 use crate::image::ScalarImage;
 
+/// Validate a registration smoothing sigma once, before any image work (#1618).
+///
+/// `0` disables smoothing (`None`); a negative, `NaN` or infinite sigma raises
+/// `ValueError` naming the argument. `GaussianSigma::new` used to map all of
+/// those to `None`, so the registration silently ran without smoothing.
+pub(crate) fn smoothing_sigma(
+    name: &str,
+    sigma: f64,
+) -> RitkResult<Option<ritk_filter::GaussianSigma>> {
+    ritk_filter::GaussianSigma::try_optional(sigma)
+        .map_err(|error| RitkPyError::value(format!("{name}: {error}")))
+}
+
 /// Require `other` to occupy the same physical grid as `reference`.
 ///
 /// The deformable engines pair voxel `i` of each input by index, so equal

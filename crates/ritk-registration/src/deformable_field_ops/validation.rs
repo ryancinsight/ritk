@@ -14,6 +14,24 @@ use std::collections::VecDeque;
 
 use crate::error::RegistrationError;
 
+/// Validate a field-regularisation Gaussian σ (voxels) for a deformable engine.
+///
+/// Routes through the shared [`ritk_filter::GaussianSigma::try_optional`]
+/// check: `±0` disables smoothing (`Ok(None)`), a negative, `NaN` or infinite
+/// σ is [`RegistrationError::InvalidConfiguration`] naming `what`. The engines
+/// used to gate smoothing with `sigma > 0.0`, which is false for `NaN`, so an
+/// unchecked `NaN` skipped regularisation silently and a negative σ was
+/// accepted (#1618). Reference: ANTs `SyN[gradientStep,
+/// updateFieldVarianceInVoxelSpace, totalFieldVarianceInVoxelSpace]`, where a
+/// variance of 0 means "no smoothing".
+pub(crate) fn checked_field_sigma(
+    what: &str,
+    sigma: f64,
+) -> Result<Option<ritk_filter::GaussianSigma>, RegistrationError> {
+    ritk_filter::GaussianSigma::try_optional(sigma)
+        .map_err(|error| RegistrationError::InvalidConfiguration(format!("{what}: {error}")))
+}
+
 /// Validate that a single image buffer has length `nz * ny * nx`.
 ///
 /// The single-image validator.  Used by [`crate::atlas`] to validate each
