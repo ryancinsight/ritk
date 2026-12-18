@@ -42,8 +42,8 @@
 //! - ITK: `itk::LevelSetMotionRegistrationFilter`.
 
 use crate::deformable_field_ops::{
-    compute_gradient, compute_mse_inplace, validate_image_pair, warp_image_into, CpuFieldSmoother,
-    FieldSmoother, VectorField, VectorFieldMut,
+    checked_field_sigma, compute_gradient, compute_mse_inplace, validate_image_pair,
+    warp_image_into, CpuFieldSmoother, FieldSmoother, VectorField, VectorFieldMut,
 };
 use crate::demons::config::DemonsResult;
 use crate::error::RegistrationError;
@@ -119,15 +119,14 @@ impl LevelSetMotionRegistration {
     }
 
     /// Validate `smoothing_sigma` through the shared
-    /// [`GaussianSigma::try_optional`] boundary check: `0` disables smoothing,
+    /// [`checked_field_sigma`] boundary check: `0` disables smoothing,
     /// anything negative or not finite is an error. `NaN > 0.0` is false, so an
     /// unchecked `NaN` used to skip regularisation silently (#1618).
     fn checked_smoothing_sigma(&self) -> Result<Option<GaussianSigma>, RegistrationError> {
-        GaussianSigma::try_optional(f64::from(self.smoothing_sigma)).map_err(|error| {
-            RegistrationError::InvalidConfiguration(format!(
-                "level-set motion smoothing_sigma: {error}"
-            ))
-        })
+        checked_field_sigma(
+            "level-set motion smoothing_sigma",
+            f64::from(self.smoothing_sigma),
+        )
     }
 
     /// Register `moving` to `fixed` with a pluggable [`FieldSmoother`].

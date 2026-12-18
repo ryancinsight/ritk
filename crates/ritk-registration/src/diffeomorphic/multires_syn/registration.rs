@@ -2,10 +2,10 @@ use std::borrow::Cow;
 use std::collections::VecDeque;
 
 use crate::deformable_field_ops::{
-    cc_converged, compose_fields_into, compute_gradient_into, normalize_forces_into,
-    scaling_and_squaring, scaling_and_squaring_into, validate_image_pair, warp_image,
-    warp_image_into, CpuFieldSmoother, FieldSmoother, VectorField, VectorFieldMut, VelocityField,
-    WarpInterpolation,
+    cc_converged, checked_field_sigma, compose_fields_into, compute_gradient_into,
+    normalize_forces_into, scaling_and_squaring, scaling_and_squaring_into, validate_image_pair,
+    warp_image, warp_image_into, CpuFieldSmoother, FieldSmoother, VectorField, VectorFieldMut,
+    VelocityField, WarpInterpolation,
 };
 use crate::diffeomorphic::SyNResult;
 use crate::error::RegistrationError;
@@ -47,7 +47,11 @@ impl super::MultiResSyNRegistration {
         dims: [usize; 3],
         spacing: [f64; 3],
     ) -> Result<SyNResult, RegistrationError> {
-        let sigma = self.config.sigma_smooth;
+        let sigma = checked_field_sigma(
+            "multi-resolution SyN sigma_smooth",
+            self.config.sigma_smooth,
+        )?
+        .map_or(0.0, |sigma| sigma.get());
         let mut factory = |ld: [usize; 3]| CpuFieldSmoother::new(ld, sigma);
         self.register_with(fixed, moving, dims, spacing, &mut factory)
     }
@@ -73,6 +77,11 @@ impl super::MultiResSyNRegistration {
     ) -> Result<SyNResult, RegistrationError> {
         let [nz, ny, nx] = dims;
         validate_image_pair(fixed, moving, dims)?;
+        let smooth = checked_field_sigma(
+            "multi-resolution SyN sigma_smooth",
+            self.config.sigma_smooth,
+        )?
+        .is_some();
         if self.config.iterations_per_level.len() != self.config.num_levels {
             return Err(RegistrationError::InvalidConfiguration(format!(
                 "iterations_per_level length {} != num_levels {}",
@@ -259,7 +268,7 @@ impl super::MultiResSyNRegistration {
                     v2y[i] += u2y[i];
                     v2x[i] += u2x[i];
                 }
-                if self.config.sigma_smooth > 0.0 {
+                if smooth {
                     smoother.smooth_field(&mut v1z, &mut v1y, &mut v1x);
                     smoother.smooth_field(&mut v2z, &mut v2y, &mut v2x);
                 }

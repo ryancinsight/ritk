@@ -38,3 +38,26 @@ def test_discrete_gaussian_zero_variance_is_identity() -> None:
     image = _image()
     result = ritk.filter.discrete_gaussian(image, 0.0)
     np.testing.assert_array_equal(result.to_numpy(), image.to_numpy())
+
+
+@pytest.mark.parametrize("sigma", [-1.0, math.nan, math.inf])
+def test_syn_family_rejects_invalid_sigma_smooth(sigma: float) -> None:
+    """SyN ``sigma_smooth`` goes through the shared check (#1618).
+
+    ``NaN > 0`` is false, so a NaN sigma used to disable smoothing silently and
+    a negative one was accepted. 0 still disables smoothing.
+    """
+    reg = ritk.registration
+    image = _image()
+    with pytest.raises(ValueError, match="sigma_smooth"):
+        reg.syn_register(image, image, reg.SynConfig(max_iterations=1, sigma_smooth=sigma))
+    with pytest.raises(ValueError, match="sigma_smooth"):
+        reg.multires_syn_register(
+            image, image, reg.MultiResSynOptions(num_levels=1, iterations=[1], sigma_smooth=sigma)
+        )
+    with pytest.raises(ValueError, match="sigma_smooth"):
+        reg.bspline_syn_register(
+            image, image, reg.BSplineSynOptions(max_iterations=1, sigma_smooth=sigma)
+        )
+    with pytest.raises(ValueError, match="sigma_smooth"):
+        reg.build_atlas([image, image], reg.AtlasBuildOptions(max_iterations=1, sigma_smooth=sigma))
