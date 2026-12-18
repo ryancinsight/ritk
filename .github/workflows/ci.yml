@@ -517,7 +517,7 @@ jobs:
             cargo test --release --locked -p ritk-snap --lib --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/dvh-build.json"
             exe="$(jq -r 'select(.reason == "compiler-artifact" and .target.name == "ritk_snap" and .profile.test and .executable != null) | .executable' "$RUNNER_TEMP/dvh-build.json" | tail -n 1)"
             test -x "$exe"
-            cp "$exe" "$RUNNER_TEMP/dvh-$1"
+            cp "$exe" "$RUNNER_TEMP/dvh-$1-bin"
           }
           (cd "$previous"; build_test predecessor)
           build_test candidate
@@ -526,7 +526,7 @@ jobs:
           echo "Candidate $(git rev-parse HEAD); predecessor $revision"
           for revision_label in predecessor candidate predecessor candidate; do
             echo "DVH $revision_label"
-            "$RUNNER_TEMP/dvh-$revision_label" qualify_roi_dvh_release_throughput --ignored --nocapture --test-threads=1
+            "$RUNNER_TEMP/dvh-$revision_label-bin" qualify_roi_dvh_release_throughput --ignored --nocapture --test-threads=1
           done
           git worktree remove --force "$previous"
 

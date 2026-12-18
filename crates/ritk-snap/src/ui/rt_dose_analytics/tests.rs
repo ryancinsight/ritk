@@ -334,10 +334,13 @@ fn qualify_roi_dvh_release_throughput() {
                     drop(output);
                 }
                 times.sort_unstable();
-                println!(
+                use std::io::Write as _;
+                writeln!(
+                    std::io::stdout().lock(),
                     "dvh_release,n={n},frames={frames},missing={missing},bins={bins},median_ns={},min_ns={},max_ns={}",
                     times[4], times[0], times[8]
-                );
+                )
+                .expect("write benchmark receipt");
             }
         }
     }
