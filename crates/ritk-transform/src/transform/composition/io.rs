@@ -22,6 +22,9 @@
 //! | `DisplacementField`  | grid dims, origin, spacing, per-component displacement   |
 //! | `BSpline`            | grid dims, origin, spacing, per-component ctrl-pt displ. |
 //!
+//! ITK layouts store flat optimizer and fixed parameters. The spline
+//! descriptions also record the landmark dimension. See the crate README.
+//!
 //! # Composition order
 //!
 //! Transforms are applied **left-to-right** (first-to-last):
@@ -48,6 +51,90 @@ use std::path::Path;
 /// so that no Coeus tensor types appear in the serialized representation.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum TransformDescription {
+    /// ITK Scale transform in native optimizer order.
+    Scale {
+        /// Trainable values.
+        parameters: Vec<f64>,
+        /// Fixed values in ITK order.
+        fixed_parameters: Vec<f64>,
+    },
+    /// ITK Similarity2D transform in native optimizer order.
+    Similarity2D {
+        /// Trainable values.
+        parameters: Vec<f64>,
+        /// Fixed values in ITK order.
+        fixed_parameters: Vec<f64>,
+    },
+    /// ITK Similarity3D transform in native optimizer order.
+    Similarity3D {
+        /// Trainable values.
+        parameters: Vec<f64>,
+        /// Fixed values in ITK order.
+        fixed_parameters: Vec<f64>,
+    },
+    /// ITK ScaleLogarithmic transform in native optimizer order.
+    ScaleLogarithmic {
+        /// Trainable values.
+        parameters: Vec<f64>,
+        /// Fixed values in ITK order.
+        fixed_parameters: Vec<f64>,
+    },
+    /// ITK CenteredRigid2D transform in native optimizer order.
+    CenteredRigid2D {
+        /// Trainable values.
+        parameters: Vec<f64>,
+        /// Fixed values in ITK order.
+        fixed_parameters: Vec<f64>,
+    },
+    /// ITK CenteredEuler3D transform in native optimizer order.
+    CenteredEuler3D {
+        /// Trainable values.
+        parameters: Vec<f64>,
+        /// Fixed values in ITK order.
+        fixed_parameters: Vec<f64>,
+    },
+    /// ITK CenteredAffine transform in native optimizer order.
+    CenteredAffine {
+        /// Trainable values.
+        parameters: Vec<f64>,
+        /// Fixed values in ITK order.
+        fixed_parameters: Vec<f64>,
+    },
+    /// ITK ScaleSkewVersor3D transform in native optimizer order.
+    ScaleSkewVersor3D {
+        /// Trainable values.
+        parameters: Vec<f64>,
+        /// Fixed values in ITK order.
+        fixed_parameters: Vec<f64>,
+    },
+    /// ITK ThinPlateSpline transform in native optimizer order.
+    ThinPlateSpline {
+        /// Physical dimension of each landmark.
+        dimension: usize,
+        /// Trainable values.
+        parameters: Vec<f64>,
+        /// Fixed values in ITK order.
+        fixed_parameters: Vec<f64>,
+    },
+    /// ITK ElasticBodySpline transform in native optimizer order.
+    ElasticBodySpline {
+        /// Physical dimension of each landmark.
+        dimension: usize,
+        /// Trainable values.
+        parameters: Vec<f64>,
+        /// Fixed values in ITK order.
+        fixed_parameters: Vec<f64>,
+    },
+    /// ITK VolumeSpline transform in native optimizer order.
+    VolumeSpline {
+        /// Physical dimension of each landmark.
+        dimension: usize,
+        /// Trainable values.
+        parameters: Vec<f64>,
+        /// Fixed values in ITK order.
+        fixed_parameters: Vec<f64>,
+    },
+
     /// Translation: offset vector of length D.
     Translation {
         /// Offset per spatial dimension.  Length must equal the composite's
@@ -106,6 +193,143 @@ impl TransformDescription {
     /// length).
     pub fn implied_dimensionality(&self) -> Option<usize> {
         match self {
+            Self::Scale {
+                parameters,
+                fixed_parameters: fixed,
+            } => {
+                let (p, f) = (parameters.len(), fixed.len());
+                let d = f;
+                (matches!(d, 2 | 3)
+                    && p == d
+                    && parameters.iter().chain(fixed).all(|x| x.is_finite()))
+                .then_some(d)
+            }
+            Self::Similarity2D {
+                parameters,
+                fixed_parameters: fixed,
+            } => {
+                let (p, f) = (parameters.len(), fixed.len());
+                let d = f;
+                (matches!(d, 2 | 3)
+                    && d == 2
+                    && p == 4
+                    && parameters.iter().chain(fixed).all(|x| x.is_finite()))
+                .then_some(d)
+            }
+            Self::Similarity3D {
+                parameters,
+                fixed_parameters: fixed,
+            } => {
+                let (p, f) = (parameters.len(), fixed.len());
+                let d = f;
+                (matches!(d, 2 | 3)
+                    && d == 3
+                    && p == 7
+                    && parameters.iter().chain(fixed).all(|x| x.is_finite()))
+                .then_some(d)
+            }
+            Self::ScaleLogarithmic {
+                parameters,
+                fixed_parameters: fixed,
+            } => {
+                let (p, f) = (parameters.len(), fixed.len());
+                let d = f;
+                (matches!(d, 2 | 3)
+                    && p == d
+                    && parameters.iter().chain(fixed).all(|x| x.is_finite()))
+                .then_some(d)
+            }
+            Self::CenteredRigid2D {
+                parameters,
+                fixed_parameters: fixed,
+            } => {
+                let (p, f) = (parameters.len(), fixed.len());
+                let d = f;
+                (matches!(d, 2 | 3)
+                    && d == 2
+                    && p == 5
+                    && parameters.iter().chain(fixed).all(|x| x.is_finite()))
+                .then_some(d)
+            }
+            Self::CenteredEuler3D {
+                parameters,
+                fixed_parameters: fixed,
+            } => {
+                let (p, f) = (parameters.len(), fixed.len());
+                let d = 3;
+                (matches!(d, 2 | 3)
+                    && f == 4
+                    && p == 9
+                    && matches!(fixed[3], 0.0 | 1.0)
+                    && parameters.iter().chain(fixed).all(|x| x.is_finite()))
+                .then_some(d)
+            }
+            Self::CenteredAffine {
+                parameters,
+                fixed_parameters: fixed,
+            } => {
+                let (p, f) = (parameters.len(), fixed.len());
+                let d = f;
+                (matches!(d, 2 | 3)
+                    && p == d * d + 2 * d
+                    && parameters.iter().chain(fixed).all(|x| x.is_finite()))
+                .then_some(d)
+            }
+            Self::ScaleSkewVersor3D {
+                parameters,
+                fixed_parameters: fixed,
+            } => {
+                let (p, f) = (parameters.len(), fixed.len());
+                let d = f;
+                (matches!(d, 2 | 3)
+                    && d == 3
+                    && p == 15
+                    && parameters.iter().chain(fixed).all(|x| x.is_finite()))
+                .then_some(d)
+            }
+            Self::ThinPlateSpline {
+                parameters,
+                fixed_parameters: fixed,
+                dimension,
+            } => {
+                let (p, f) = (parameters.len(), fixed.len());
+                let d = *dimension;
+                (matches!(d, 2 | 3)
+                    && p == f
+                    && p % d == 0
+                    && p / d > d
+                    && parameters.iter().chain(fixed).all(|x| x.is_finite()))
+                .then_some(d)
+            }
+            Self::ElasticBodySpline {
+                parameters,
+                fixed_parameters: fixed,
+                dimension,
+            } => {
+                let (p, f) = (parameters.len(), fixed.len());
+                let d = *dimension;
+                (matches!(d, 2 | 3)
+                    && p == f
+                    && p % d == 0
+                    && p / d > d
+                    && parameters.iter().chain(fixed).all(|x| x.is_finite()))
+                .then_some(d)
+            }
+            Self::VolumeSpline {
+                parameters,
+                fixed_parameters: fixed,
+                dimension,
+            } => {
+                let (p, f) = (parameters.len(), fixed.len());
+                let d = *dimension;
+                (matches!(d, 2 | 3)
+                    && p == f
+                    && p % d == 0
+                    && p / d > d
+                    && parameters.iter().chain(fixed).all(|x| x.is_finite()))
+                .then_some(d)
+            }
+
             Self::Translation { offset } => Some(offset.len()),
             Self::Rigid {
                 rotation,

@@ -115,7 +115,10 @@ where
     }
 
     fn rotation_matrix(&self) -> Var<f32, B> {
-        let rotation_sq = mul(&self.rotation, &self.rotation)
+        Self::rotation_from(&self.rotation)
+    }
+    pub(crate) fn rotation_from(rotation: &Var<f32, B>) -> Var<f32, B> {
+        let rotation_sq = mul(rotation, rotation)
             .expect("versor transform requires backend evaluation to succeed");
         let rotation_sum =
             sum(&rotation_sq).expect("versor transform requires backend evaluation to succeed");
@@ -123,7 +126,7 @@ where
             sqrt(&rotation_sum).expect("versor transform requires backend evaluation to succeed");
         let norm_wide = broadcast_to(&norm, vec![4])
             .expect("versor transform requires backend evaluation to succeed");
-        let quaternion = div(&self.rotation, &norm_wide)
+        let quaternion = div(rotation, &norm_wide)
             .expect("versor transform requires backend evaluation to succeed");
         let component = |index| {
             coeus_autograd::slice(&quaternion, &[(index, index + 1)])
