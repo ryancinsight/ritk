@@ -245,8 +245,9 @@ pub enum FilterKind {
     BinaryContour {
         /// Voxel neighborhood connectivity.
         connectivity: Connectivity,
-        /// Foreground voxel value. Default: 1.0.
-        foreground_value: ForegroundValue,
+        /// Foreground predicate; border voxels are written as its
+        /// `output_value()`. Default: [`Foreground::BINARY_MASK`] (`v > 0.5`).
+        foreground: Foreground,
     },
 
     /// Extract boundaries between label regions (ITK `LabelContourImageFilter`).
@@ -265,8 +266,9 @@ pub enum FilterKind {
         birth_threshold: usize,
         /// Min foreground neighbours needed for survival (foreground→foreground).
         survival_threshold: usize,
-        /// Foreground voxel value. Default: 1.0.
-        foreground_value: ForegroundValue,
+        /// Foreground predicate; born and surviving voxels are written as its
+        /// `output_value()`. Default: [`Foreground::BINARY_MASK`] (`v > 0.5`).
+        foreground: Foreground,
         /// Background voxel value. Default: 0.0.
         background_value: f32,
     },

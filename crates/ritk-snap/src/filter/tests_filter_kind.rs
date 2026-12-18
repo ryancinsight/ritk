@@ -1,11 +1,11 @@
-//! Binary-morphology `FilterKind` variants carry the shared `Foreground`
-//! predicate (#1623).
+//! Binary-morphology `FilterKind` variants, contour and voting included,
+//! carry the shared `Foreground` predicate (#1623).
 #![expect(clippy::unwrap_used, reason = "ratchet RITK-UNWRAP-1")]
 
 use super::FilterKind;
-use ritk_filter::{Foreground, ForegroundValue};
+use ritk_filter::{Connectivity, Foreground, ForegroundValue};
 
-fn binary_variants(foreground: Foreground) -> [FilterKind; 5] {
+fn binary_variants(foreground: Foreground) -> [FilterKind; 7] {
     [
         FilterKind::BinaryErode {
             radius: 1,
@@ -24,6 +24,17 @@ fn binary_variants(foreground: Foreground) -> [FilterKind; 5] {
             foreground,
         },
         FilterKind::BinaryFillhole { foreground },
+        FilterKind::BinaryContour {
+            connectivity: Connectivity::Face6,
+            foreground,
+        },
+        FilterKind::VotingBinary {
+            radius: 1,
+            birth_threshold: 1,
+            survival_threshold: 1,
+            foreground,
+            background_value: 0.0,
+        },
     ]
 }
 
@@ -33,7 +44,9 @@ fn foreground_of(kind: &FilterKind) -> Foreground {
         | FilterKind::BinaryDilate { foreground, .. }
         | FilterKind::BinaryClosing { foreground, .. }
         | FilterKind::BinaryOpening { foreground, .. }
-        | FilterKind::BinaryFillhole { foreground } => *foreground,
+        | FilterKind::BinaryFillhole { foreground }
+        | FilterKind::BinaryContour { foreground, .. }
+        | FilterKind::VotingBinary { foreground, .. } => *foreground,
         other => panic!("not a binary morphology variant: {other:?}"),
     }
 }
