@@ -44,14 +44,11 @@
 //! B ≪ N). One parallel fold groups voxel indices; one parallel map over labels.
 
 use aequitas::systems::si::quantities::{Area, Length};
-use aequitas::systems::si::units::Millimeter;
-use aequitas::unit::Product;
+use aequitas::systems::si::units::{Millimeter, SquareMillimeter};
 use coeus_core::{ComputeBackend, CpuAddressableStorage};
 use ritk_image::Image;
 use ritk_spatial::{Point, Spacing};
 
-/// Square millimetre, the area unit of a ritk spacing (ADR 0074).
-type SquareMillimeter = Product<Millimeter, Millimeter>;
 use std::collections::HashMap;
 use std::f64::consts::PI;
 
