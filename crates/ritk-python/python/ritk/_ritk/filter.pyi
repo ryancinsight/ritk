@@ -424,7 +424,11 @@ def color_mean(image: ColorImage, radius: int = 1) -> ColorImage:
     ...
 
 def color_smoothing_recursive_gaussian(image: ColorImage, sigma: float) -> ColorImage:
-    """Per-component smoothing recursive Gaussian on an RGB/vector image. ITK Parity: SmoothingRecursiveGaussianImageFilter (vector)."""
+    """Per-component smoothing recursive Gaussian on an RGB/vector image. ITK Parity: SmoothingRecursiveGaussianImageFilter (vector).
+
+    Raises:
+        ValueError: if ``sigma`` is negative, NaN or infinite.
+    """
     ...
 
 def compose(c0: Image, c1: Image, c2: Image) -> ColorImage:

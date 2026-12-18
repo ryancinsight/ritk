@@ -83,7 +83,7 @@ pub enum FilterKind {
     BinaryErode {
         /// Structuring element half-width in voxels.
         radius: usize,
-        /// Foreground predicate. Default: [`Foreground::BINARY_MASK`] (`v > 0.5`).
+        /// Foreground predicate; use [`Foreground::BINARY_MASK`] (`v > 0.5`) for a 0/1 mask.
         foreground: Foreground,
     },
 
@@ -91,7 +91,7 @@ pub enum FilterKind {
     BinaryDilate {
         /// Structuring element half-width in voxels.
         radius: usize,
-        /// Foreground predicate. Default: [`Foreground::BINARY_MASK`] (`v > 0.5`).
+        /// Foreground predicate; use [`Foreground::BINARY_MASK`] (`v > 0.5`) for a 0/1 mask.
         foreground: Foreground,
     },
 
@@ -99,7 +99,7 @@ pub enum FilterKind {
     BinaryClosing {
         /// Structuring element half-width in voxels.
         radius: usize,
-        /// Foreground predicate. Default: [`Foreground::BINARY_MASK`] (`v > 0.5`).
+        /// Foreground predicate; use [`Foreground::BINARY_MASK`] (`v > 0.5`) for a 0/1 mask.
         foreground: Foreground,
     },
 
@@ -107,13 +107,13 @@ pub enum FilterKind {
     BinaryOpening {
         /// Structuring element half-width in voxels.
         radius: usize,
-        /// Foreground predicate. Default: [`Foreground::BINARY_MASK`] (`v > 0.5`).
+        /// Foreground predicate; use [`Foreground::BINARY_MASK`] (`v > 0.5`) for a 0/1 mask.
         foreground: Foreground,
     },
 
     #[doc = include_str!("variant_docs/binary_fillhole.md")]
     BinaryFillhole {
-        /// Foreground predicate. Default: [`Foreground::BINARY_MASK`] (`v > 0.5`).
+        /// Foreground predicate; use [`Foreground::BINARY_MASK`] (`v > 0.5`) for a 0/1 mask.
         foreground: Foreground,
     },
 
@@ -246,7 +246,7 @@ pub enum FilterKind {
         /// Voxel neighborhood connectivity.
         connectivity: Connectivity,
         /// Foreground predicate; border voxels are written as its
-        /// `output_value()`. Default: [`Foreground::BINARY_MASK`] (`v > 0.5`).
+        /// `output_value()`; use [`Foreground::BINARY_MASK`] (`v > 0.5`) for a 0/1 mask.
         foreground: Foreground,
     },
 
@@ -267,7 +267,7 @@ pub enum FilterKind {
         /// Min foreground neighbours needed for survival (foreground→foreground).
         survival_threshold: usize,
         /// Foreground predicate; born and surviving voxels are written as its
-        /// `output_value()`. Default: [`Foreground::BINARY_MASK`] (`v > 0.5`).
+        /// `output_value()`; use [`Foreground::BINARY_MASK`] (`v > 0.5`) for a 0/1 mask.
         foreground: Foreground,
         /// Background voxel value. Default: 0.0.
         background_value: f32,
