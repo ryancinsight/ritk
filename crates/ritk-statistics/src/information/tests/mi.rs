@@ -336,3 +336,13 @@ fn ii_rejects_length_mismatch() {
 fn ii_rejects_empty() {
     assert!(interaction_information(&[], &[], &[], 4).is_err());
 }
+
+#[test]
+fn hard_mi_edges_and_nonfinite_population() {
+    let x = [0.0_f32, 0.24, 0.26, 0.49, 0.51, 0.74, 0.76, 1.0];
+    assert!((mutual_information(&x, &x, 4).unwrap() - 4.0_f64.ln()).abs() < 1e-12);
+    let y = [0.0, 1.0, f32::NAN, 0.0, 1.0, 0.0, 1.0, 0.0];
+    assert!(mutual_information(&x, &y, 4).is_err());
+    assert!(conditional_mutual_information(&x, &x, &y, 4).is_err());
+    assert!(mutual_information_mattes(&x, &y, 4).is_err());
+}
