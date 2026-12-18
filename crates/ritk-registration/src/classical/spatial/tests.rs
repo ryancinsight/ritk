@@ -39,3 +39,78 @@ fn test_transform_point() {
     assert!((result[1] - 20.).abs() < 1e-10);
     assert!((result[2] - 30.).abs() < 1e-10);
 }
+
+#[test]
+fn extract_spatial_transform_requires_proper_orthogonality() {
+    let angle = 0.7_f64;
+    let pure_rotation = AffineTransform([
+        angle.cos(),
+        -angle.sin(),
+        0.0,
+        2.0,
+        angle.sin(),
+        angle.cos(),
+        0.0,
+        -3.0,
+        0.0,
+        0.0,
+        1.0,
+        4.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+    ]);
+    assert!(matches!(
+        extract_spatial_transform(&pure_rotation).expect("valid"),
+        SpatialTransform::RigidBody { .. }
+    ));
+
+    // Row norms stay near 1.0 (sqrt(1 + 0.08^2) ≈ 1.0032 < 1.01), but rows are non-orthogonal.
+    let small_shear = AffineTransform([
+        1.0, 0.08, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ]);
+    assert!(matches!(
+        extract_spatial_transform(&small_shear).expect("valid"),
+        SpatialTransform::Affine { .. }
+    ));
+
+    // Unit-norm orthogonal rows with det = -1 (reflection).
+    let reflection = AffineTransform([
+        -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ]);
+    assert!(matches!(
+        extract_spatial_transform(&reflection).expect("valid"),
+        SpatialTransform::Affine { .. }
+    ));
+
+    // Rank-1 matrix whose rows all have norm 1.0.
+    let rank_one = AffineTransform([
+        1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ]);
+    assert!(matches!(
+        extract_spatial_transform(&rank_one).expect("valid"),
+        SpatialTransform::Affine { .. }
+    ));
+}
+
+#[test]
+fn affine_perturbations_span_all_twelve_dof() {
+    let perturbations = generate_affine_perturbations();
+    assert_eq!(perturbations.len(), 24);
+    for axis in 0..12 {
+        assert!(perturbations[axis * 2][axis] > 0.0);
+        assert_eq!(
+            perturbations[axis * 2][axis],
+            -perturbations[axis * 2 + 1][axis]
+        );
+    }
+
+    let sheared = apply_affine_perturbation(
+        &AffineTransform::IDENTITY,
+        &[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.1, -0.2, 0.3],
+    );
+    assert!((sheared.0[1] - 0.1).abs() < 1e-12);
+    assert!((sheared.0[2] - (-0.2)).abs() < 1e-12);
+    assert!((sheared.0[6] - 0.3).abs() < 1e-12);
+}
