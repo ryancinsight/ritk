@@ -5,10 +5,10 @@ use anyhow::{bail, Result};
 use ritk_image_io::{CalibrationError, LinearCalibration};
 
 impl NiftiHeader {
-    /// A zero slope disables both scaling fields under NIfTI's data scaling rule.
+    /// A zero or non-finite slope disables both scaling fields under NIfTI's data scaling rule.
     /// Otherwise the coefficients must represent a finite linear transform.
     pub(crate) fn linear_calibration(&self) -> Result<Option<LinearCalibration>, CalibrationError> {
-        if self.scl_slope == 0.0 {
+        if self.scl_slope == 0.0 || !self.scl_slope.is_finite() {
             return Ok(None);
         }
         LinearCalibration::new(self.scl_slope, self.scl_inter).map(Some)

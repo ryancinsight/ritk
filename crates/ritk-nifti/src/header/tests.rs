@@ -131,6 +131,39 @@ fn header_round_trip_preserves_versioned_precision_and_scaling() {
 }
 
 #[test]
+fn non_finite_scl_slope_disables_scaling_without_relaxing_linear_calibration() {
+    let spatial = HeaderSpatial {
+        pixdim: [1.0; 8],
+        srow_x: [1.0, 0.0, 0.0, 0.0],
+        srow_y: [0.0, 1.0, 0.0, 0.0],
+        srow_z: [0.0, 0.0, 1.0, 0.0],
+    };
+    let mut header = NiftiHeader::new_volume(
+        HeaderDims {
+            nx: 1,
+            ny: 1,
+            nz: 1,
+        },
+        NiftiDatatype::Uint8,
+        spatial,
+    )
+    .expect("valid header");
+    header.scl_inter = 42.0;
+
+    for slope in [0.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        header.scl_slope = slope;
+        assert_eq!(
+            header.linear_calibration().expect("disabled scaling"),
+            None,
+            "slope {slope:?} must disable scaling"
+        );
+    }
+
+    assert!(ritk_image_io::LinearCalibration::new(f64::NAN, 0.0).is_err());
+    assert!(ritk_image_io::LinearCalibration::new(f64::INFINITY, 0.0).is_err());
+}
+
+#[test]
 fn nifti1_rejects_dimensions_above_signed_i16() {
     let err = NiftiHeader::new_volume(
         HeaderDims {

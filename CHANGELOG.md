@@ -66,9 +66,21 @@ Remove Scheduled Procedure Step ID and verify its original value across files an
 - [minor] `ritk-interpolation` 0.9.0: `GaussianInterpolator<D, R>` ports ITK's `GaussianInterpolateImageFunction` and `LabelImageGaussianInterpolateImageFunction` as one type generic over the reduction of the weighted window: `WeightedMean` (the default) or `LabelVote`, with the `LabelGaussianInterpolator<D>` alias for the label vote. Write `GaussianInterpolator::<D>::new` so the default applies. Both take a physical sigma per axis as an aequitas `Length`, a cutoff `alpha` in sigmas and the image's spacing, and rejects a zero, negative or non-finite sigma or alpha. The label interpolator returns the label with the largest Gaussian-weighted vote, so label resampling no longer has to fall back to nearest neighbour ([#1612](https://github.com/ryancinsight/ritk/issues/1612)).
 - [minor] `ritk-interpolation` 0.9.0: `WindowedSincInterpolator<A, W>` takes ITK's window as a type parameter: `CosineWindow`, `HammingWindow`, `WelchWindow`, `LanczosWindow` and `BlackmanWindow`, with `*WindowedSincInterpolator` aliases. `LanczosInterpolator<A>` is now the Lanczos alias, so existing code compiles unchanged. Weights are summed in `f64` like ITK and a grid-point query returns the sample exactly ([#1612](https://github.com/ryancinsight/ritk/issues/1612)).
 
+## ritk-registration 0.59.0 (unreleased)
+
+### Fixed
+
+- [patch] `ritk-registration`: `ImageRegistration::{rigid,translation,affine}_registration_mutual_info` now pass `(reference, moving)` in the `(fixed, moving)` order expected by `MutualInformationMetric::compute` ([#1649](https://github.com/ryancinsight/ritk/issues/1649)).
+- [patch] `ritk-registration`: `MutualInformationMetric::default` now derives each image's intensity range from its selected finite samples instead of hardcoding `[0, 255]`, while preserving constant-volume NMI semantics and explicit ranges from `new`/`with_ranges` ([#1634](https://github.com/ryancinsight/ritk/issues/1634)).
+- [patch] `ritk-registration`: extend classical affine registration perturbations from 9 to 12 DOF by adding upper-triangular shear steps (`dsh_xy`, `dsh_xz`, `dsh_yz`), and require row orthonormality plus positive unit determinant in `extract_spatial_transform` before classifying a matrix as `RigidBody` ([#1633](https://github.com/ryancinsight/ritk/issues/1633)).
+
 ## ritk-nifti 0.7.0 (unreleased; was 0.6.1 before the Coeus 0.15 cohort)
 
 Decode unsigned 16-bit intensities with calibration and labels without scaling (#1536).
+
+### Fixed
+
+- [patch] `ritk-nifti`: treat non-finite (`NaN`/`Inf`) `scl_slope` header values as disabled scaling alongside `0.0` per the NIfTI data scaling rule while keeping `LinearCalibration::new` strict ([#1640](https://github.com/ryancinsight/ritk/issues/1640)).
 
 ## ritk-filter 0.8.0 (unreleased; was 0.7.1 before the Coeus 0.15 cohort)
 

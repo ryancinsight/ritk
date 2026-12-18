@@ -63,9 +63,9 @@ pub struct NiftiDocumentHeader {
     pub sform_code: i32,
     /// Packed spatial and temporal unit codes.
     pub xyzt_units: i32,
-    /// Multiplicative intensity scale; zero means that scaling is disabled.
+    /// Multiplicative intensity scale; zero or non-finite means that scaling is disabled.
     pub scl_slope: f64,
-    /// Additive intensity offset used when `scl_slope` is nonzero.
+    /// Additive intensity offset used when `scl_slope` is nonzero and finite.
     pub scl_inter: f64,
     /// Relationship between active spatial transforms.
     pub spatial_forms: SpatialFormRelation,
