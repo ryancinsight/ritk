@@ -66,7 +66,7 @@ What "covered" means here — and what it does not:
 |---|---|---|
 | Filtering | Covered | Strongest category: smoothing, anisotropic diffusion, edges, FFT and deconvolution, denoising, vesselness, distance maps, intensity, rank filters, image sources (`crates/ritk-filter`). Reservations under Known divergences. |
 | Segmentation | Covered, with a label-map reservation | All 15 automatic thresholds, region growing, level sets, watersheds, STAPLE/MultiLabelSTAPLE, SLIC (`crates/ritk-segmentation`). Label operations exist as image-level operations (`labeling/`) and Python-layer coverage, but ITK's LabelMap/LabelObject object model — per-object shape and statistics attributes with label-map algebra over objects — has no Rust type. (`ritk-annotation::LabelMap` is a dense label image for the viewer's label editor, a different thing.) |
-| Morphology | Covered | Binary and grayscale morphology, reconstruction, top-hats, H-minima/H-maxima, thinning — split across `ritk-filter/src/morphology/` and `ritk-segmentation/src/morphology/`. The crate named `ritk-morphology` itself holds only structuring elements. Duplication between the two homes is a known defect (#1471). |
+| Morphology | Covered | Binary morphology in `ritk-filter` and `ritk-segmentation` shares one core with a typed foreground predicate. Grayscale morphology, reconstruction, top-hats, H-minima/H-maxima, and thinning are also covered. `ritk-morphology` provides structuring elements. See Known Divergences for binary output and viewer limitations. |
 | Registration | Partial | Methods are broad — classical rigid/affine, B-spline FFD, the Demons family, SyN, LDDMM, groupwise atlas building, learned TransMorph/SSMMorph — but there is no SimpleITK-style `ImageRegistrationMethod` facade. The classical engine offers 4 optimizers (gradient descent, L-BFGS, Nelder–Mead, exhaustive) against SimpleITK's 12. A Mattes mutual-information estimator exists in `ritk-statistics::information` and is consumed by the classical engine; there is no ANTs-named neighbourhood-correlation metric (LNCC is the closest equivalent). |
 | Transforms | Partial | Translation, Rigid, Affine, Scale, Versor, BSpline, DisplacementField, and composition (`crates/ritk-transform`). Missing: Similarity2D/3D, the Centered transform family, ScaleVersor / ScaleSkewVersor, and kernel transforms (thin-plate spline, elastic body spline). Transform file IO is JSON only — no ITK `.tfm`, `.h5`, or `.mat`. |
 | Interpolation | Partial | Nearest, Linear, BSpline, and Lanczos-windowed Sinc (`crates/ritk-interpolation`). Missing: Gaussian and LabelGaussian interpolators; Lanczos is the only windowed-sinc window. |
@@ -83,9 +83,13 @@ read as equivalence:
 - **#1246** — MinMaxCurvatureFlow carries two ITK bugs that upstream ITK
   has since fixed (3-D threshold polar angle, and the `dt/R²` update
   understated 4× at R = 2).
-- **#1471** — binary morphology is duplicated between `ritk-segmentation`
-  and `ritk-filter` with divergent foreground predicates: the viewer's
-  fill-hole path erases 255-valued masks that the Python/CLI path keeps.
+- **Binary morphology output** — [#1616](https://github.com/ryancinsight/ritk/pull/1616)
+  resolved [#1471](https://github.com/ryancinsight/ritk/issues/1471) with a shared
+  core and a typed foreground predicate. RITK emits only the background and
+  foreground values; ITK can preserve nonforeground pixel values.
+  [#1623](https://github.com/ryancinsight/ritk/issues/1623) tracks AsterSlice's
+  legacy filter fields separately. With the previous filter dispatcher retired,
+  those viewer variants are not currently executed.
 - **#1472** — DICOM-SEG FRACTIONAL handling: the writer omits required
   attributes and the reader ignores `MaximumFractionalValue`, so soft
   probability maps read back roughly 3.7× too large; LABELMAP objects are
