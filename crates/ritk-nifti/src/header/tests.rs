@@ -248,7 +248,7 @@ fn nifti1_rejects_negative_header_dimensions() {
 }
 
 #[test]
-fn newly_mapped_sample_types_reject_image_and_label_conversion() {
+fn newly_mapped_sample_types_reject_label_conversion() {
     let spatial = HeaderSpatial {
         pixdim: [1.0; 8],
         srow_x: [1.0, 0.0, 0.0, 0.0],
@@ -279,17 +279,6 @@ fn newly_mapped_sample_types_reject_image_and_label_conversion() {
             .expect("one-voxel header is valid");
             let parsed = NiftiHeader::parse(&header.encode()).expect("encoded header parses");
             let sample = vec![0x5a; datatype.byte_width()];
-
-            let image_error = parsed
-                .decode_intensities(&sample, None)
-                .expect_err("unsupported stored type must not be converted to f32")
-                .to_string();
-            assert_eq!(
-                image_error,
-                format!(
-                    "NIfTI image convenience reader does not support stored datatype {datatype:?}"
-                )
-            );
 
             let label_error = parsed
                 .read_label_voxel(&sample)

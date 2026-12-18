@@ -29,4 +29,15 @@ macro_rules! nifti_lane {
 // bodies are the std constructors themselves; a declarative macro is the one
 // place this file needs to name each scalar, and it is generated once here
 // rather than written out four times.
-nifti_lane!(u8 => 1, u16 => 2, i16 => 2, i32 => 4, u32 => 4, f32 => 4);
+nifti_lane!(
+    u8 => 1,
+    i8 => 1,
+    u16 => 2,
+    i16 => 2,
+    i32 => 4,
+    u32 => 4,
+    i64 => 8,
+    u64 => 8,
+    f32 => 4,
+    f64 => 8,
+);

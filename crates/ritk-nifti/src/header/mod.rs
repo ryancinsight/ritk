@@ -14,6 +14,8 @@ mod types;
 mod validate;
 
 #[cfg(test)]
+mod intensity_tests;
+#[cfg(test)]
 mod tests;
 
 pub(crate) use datatype::NiftiDatatype;
