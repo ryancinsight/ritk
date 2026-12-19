@@ -10,11 +10,14 @@
 //!
 //! Analyze 7.5 has no direction field, one intensity scale factor with no
 //! additive term, and exactly one 3-D volume, so those limits are stated as
-//! typed rejections rather than applied silently.
+//! typed rejections rather than applied silently. The origin and spacing are
+//! written exactly to the SPM `.mat` sidecar beside the header, so an origin
+//! between voxels or a spacing outside binary32 round-trips; the header keeps
+//! the nearest whole-voxel approximation for readers without sidecar support.
 
 use anyhow::Context;
 use ritk_codecs::{ByteOrder, SampleBuffer, SampleError, SampleType};
-use ritk_image::{file_axes_direction, ImageMetadata};
+use ritk_image::{file_axes_direction, metadata_from_file_axes_affine, ImageMetadata};
 use ritk_image_io::{
     prepare_conversion, ConversionAdapter, ConversionFeature, ConversionLocation,
     ConversionPrepareError, ConversionRejection, ConversionTarget, FormatMetadataLoss,
@@ -30,6 +33,7 @@ use thiserror::Error;
 use crate::codec::HDR_SIZE;
 use crate::header::{self, AnalyzeDatatype, AnalyzeHeaderFields};
 use crate::reader::open_payload;
+use crate::spm_mat::{self, PairGeometry};
 
 /// Source identifier reported when an Analyze import runs a conversion preflight.
 pub const ANALYZE_STORED_SOURCE: &str = "analyze";
@@ -53,10 +57,12 @@ struct AnalyzeStoredSeriesTarget<'a> {
     description: &'a [u8],
 }
 
-/// The exact 348-byte header a validated series produces.
+/// The exact 348-byte header and SPM `.mat` sidecar a validated series
+/// produces.
 #[derive(Debug)]
 struct AnalyzeStoredSeriesPlan {
     header: [u8; HDR_SIZE],
+    sidecar: Vec<u8>,
 }
 
 impl ConversionTarget for AnalyzeStoredSeriesTarget<'_> {
@@ -95,32 +101,39 @@ impl ConversionAdapter for AnalyzeStoredSeriesTarget<'_> {
             return Err(AnalyzeStoredSeriesRejection::UnsupportedDirection { volume_index: 0 });
         }
         let scale = calibration_scale(volume.calibration(), 0)?;
+        let geometry = PairGeometry::new(volume.metadata())
+            .map_err(AnalyzeStoredSeriesRejection::HeaderEncoding)?;
         let header = header::encode(&AnalyzeHeaderFields {
             shape: volume.shape(),
-            spacing: volume.metadata().spacing(),
-            origin: volume.metadata().origin(),
+            spacing: &geometry.spacing,
+            origin: &geometry.header_origin,
             datatype,
             scale,
             description: self.description,
         })
         .map_err(AnalyzeStoredSeriesRejection::HeaderEncoding)?;
-        // The compute writer permits header rounding. A stored conversion
-        // succeeds only if the serialized fields reconstruct the source.
-        // The comparison is exact: an i16 originator times a binary32 spacing
-        // needs at most 40 significant bits and is representable in binary64.
-        let decoded =
-            header::decode(&header).map_err(AnalyzeStoredSeriesRejection::HeaderEncoding)?;
+        // The header rounds the origin to whole voxels and the spacing to
+        // binary32; the sidecar carries both exactly. A stored conversion
+        // succeeds only if the sidecar reconstructs the source bit for bit.
+        let sidecar = spm_mat::encode(&geometry.affine);
+        let decoded = spm_mat::decode(&sidecar)
+            .and_then(|affine| {
+                metadata_from_file_axes_affine(
+                    &affine.expect("invariant: an encoded sidecar is not empty"),
+                )
+            })
+            .map_err(AnalyzeStoredSeriesRejection::HeaderEncoding)?;
         for (field, matches) in [
-            ("spacing", &decoded.spacing == volume.metadata().spacing()),
-            ("origin", &decoded.origin == volume.metadata().origin()),
+            ("spacing", decoded.spacing() == volume.metadata().spacing()),
+            ("origin", decoded.origin() == volume.metadata().origin()),
         ] {
             if !matches {
                 return Err(AnalyzeStoredSeriesRejection::HeaderEncoding(
-                    anyhow::anyhow!("stored {field} changes in the Analyze header"),
+                    anyhow::anyhow!("stored {field} changes in the SPM .mat sidecar"),
                 ));
             }
         }
-        Ok(AnalyzeStoredSeriesPlan { header })
+        Ok(AnalyzeStoredSeriesPlan { header, sidecar })
     }
 }
 
@@ -189,18 +202,21 @@ impl AnalyzeStoredSeries {
         prepare_conversion(target, ANALYZE_STORED_SOURCE, &self.series, [])
     }
 
-    /// Re-runs the preflight and returns the header it produces.
+    /// Re-runs the preflight and returns the header and sidecar it produces.
     ///
     /// `AnalyzeStoredSeries`' fields are reachable from inside the crate, so a
     /// document can be mutated after construction. Validating here — and
     /// handing back a header only once every constraint holds — is what keeps a
     /// rejected write from creating either destination.
-    fn validate_for_write(&self) -> Result<[u8; HDR_SIZE], AnalyzeStoredSeriesError> {
+    fn validate_for_write(&self) -> Result<AnalyzeStoredSeriesPlan, AnalyzeStoredSeriesError> {
         let target = AnalyzeStoredSeriesTarget {
             description: &self.description,
         };
         prepare_conversion(&target, ANALYZE_STORED_SOURCE, &self.series, [])
-            .map(|prepared| prepared.plan().header)
+            .map(|prepared| AnalyzeStoredSeriesPlan {
+                header: prepared.plan().header,
+                sidecar: prepared.plan().sidecar.clone(),
+            })
             .map_err(AnalyzeStoredSeriesError::Preparation)
     }
 }
@@ -267,8 +283,8 @@ pub fn read_analyze_stored<P: AsRef<Path>>(
 
 /// Writes a validated Analyze `.hdr`/`.img` pair.
 ///
-/// The `.img` payload is flushed before the `.hdr` is published, so the header
-/// remains the commit marker: a failure between the two writes leaves an inert
+/// The `.img` payload is flushed and the `.mat` sidecar written before the
+/// `.hdr` is published, so the header remains the commit marker: a failure between the two writes leaves an inert
 /// payload rather than a header describing data that was never written.
 ///
 /// # Errors
@@ -280,7 +296,7 @@ pub fn write_analyze_stored<P: AsRef<Path>>(
     document: &AnalyzeStoredSeries,
 ) -> Result<(), AnalyzeStoredSeriesError> {
     let path = path.as_ref();
-    let header = document.validate_for_write()?;
+    let plan = document.validate_for_write()?;
     let volume = document
         .series
         .volumes()
@@ -296,8 +312,12 @@ pub fn write_analyze_stored<P: AsRef<Path>>(
         .map_err(AnalyzeStoredSeriesError::SampleEncoding)?;
     payload.flush().map_err(AnalyzeStoredSeriesError::Io)?;
 
-    // Publish the header only after the complete payload was written.
-    std::fs::write(path.with_extension("hdr"), header).map_err(AnalyzeStoredSeriesError::Io)?;
+    // The sidecar goes before the header, so a published header never sits
+    // beside a stale affine; the header is published last.
+    std::fs::write(path.with_extension("mat"), &plan.sidecar)
+        .map_err(AnalyzeStoredSeriesError::Io)?;
+    std::fs::write(path.with_extension("hdr"), plan.header)
+        .map_err(AnalyzeStoredSeriesError::Io)?;
 
     tracing::debug!(shape = ?volume.shape(), "write_analyze_stored: complete");
 
