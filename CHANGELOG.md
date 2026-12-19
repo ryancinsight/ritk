@@ -8,6 +8,15 @@
 
 # CHANGELOG
 
+## Analyze SPM .mat sidecar (unreleased)
+
+The Analyze header stores the origin only as whole voxels in `originator` and has no direction, so `write_analyze` rounded an origin between voxels by up to half a voxel without a word, while `write_analyze_stored` refused it. SPM99/SPM2 and nibabel's `Spm99AnalyzeImage`/`Spm2AnalyzeImage` keep the exact voxel-to-world affine in a `<name>.mat` sidecar; RITK now reads and writes it the same way ([#1670](https://github.com/ryancinsight/ritk/issues/1670)).
+
+- [patch] `ritk-codecs` 0.9.1: new `mat_file` module. `read_mat` returns the real numeric variables of a Level 4 or Level 5 (v6) MAT-file in either byte order, widening any storage type to `f64`, and skips text, sparse, logical, complex, cell and struct variables; `write_mat4` writes Level 4 `f64` matrices as `scipy.io.savemat(format='4')` does. Compressed (v7) elements, v7.3 HDF5 files and VAX/Cray number formats are reported as unsupported. Every size is checked against the input before allocation, so a truncated or oversized file is an error, never a panic. It is the shared root for `.mat` sidecars and ITK's `MatlabTransformIO` files (#1606) (#1670).
+- [patch] `ritk-image` 0.8.0: `file_axes_affine` and `metadata_from_file_axes_affine` convert between RITK geometry and a voxel-to-world affine over file axes `[x, y, z]`; `SignedAxisPermutation::nearest` relabels any direction onto the nearest signed axis permutation and `reexpress_direction` gives the relabeled grid's direction (#1670).
+- [minor] `ritk-analyze` 0.7.0: `write_analyze` and `write_analyze_stored` also write `<name>.mat` with nibabel's `M` and `mat` (1-based, `mat` including SPM's default x-flip) and `ritk_affine`, the 0-based affine that keeps an origin between voxels bit-exact. An origin between voxels, an origin beyond the `originator` range, and in the compute writer an oblique or sheared direction no longer error or lose precision; the stored writer also accepts a spacing outside binary32. The header keeps the nearest whole-voxel `originator`, saturated at the `i16` range and moved one voxel off the all-zero "unset" value, so FSL and ITK still read the best header approximation (#1670).
+- [minor] `ritk-analyze` 0.7.0: `read_analyze` and `read_analyze_stored` take origin, spacing and direction from a sibling `.mat` when one exists, preferring `mat` to `M` and replacing the header geometry as nibabel does; an empty `.mat` leaves the header in force. A `.mat` with neither variable, a non-affine matrix or an unreadable file is an error, reported by the stored reader as the new `AnalyzeStoredReadError::Sidecar`. Without a `.mat` nothing changes (#1670).
+
 ## MetaImage boolean fields and ASCII data (unreleased)
 
 MetaIO (`metaObject.cxx` `M_Read`) decides every boolean header field by its first character: `T`, `t` or `1` is true, anything else false ([#1667](https://github.com/ryancinsight/ritk/issues/1667), [#1668](https://github.com/ryancinsight/ritk/issues/1668)).

@@ -488,11 +488,11 @@ prepare_conversion(target, source_format, series, metadata_losses)
 
 **Reader behaviors**: little-endian only; big-endian and paired NIfTI-1 (`ni1\0`) rejected; `dim[0] ∈ {3,4}` with `dim[4] == 1`; datatype `2/4/8/16/64`; `bitpix` must match the datatype; `pixdim[1..=3] ≤ 0` falls back to unit spacing; `funused1` (`0 → 1`) is the scale; `vox_offset` must be a whole byte count; origin reconstructed from the `originator` voxel coordinates times spacing; the `.img` length must equal `vox_offset + voxel_count × width`.
 
-**Writer behaviors**: `f32` only (`DT_FLOAT`); dimensions at most `i16::MAX`; positive finite `f32` spacing; origin rounded to an `i16` voxel coordinate; file-axes direction implied, any other signed axis permutation relabeled onto it and an oblique direction refused before either file is created (the stored writer `write_analyze_stored` refuses every direction but the file-axes one); the header is published only after the full payload is written.
+**Writer behaviors**: `f32` only (`DT_FLOAT`); dimensions at most `i16::MAX`; positive finite `f32` spacing; the exact affine written to the SPM `.mat` sidecar (`M`, `mat`, `ritk_affine`, Level 4 through `ritk_codecs::mat_file`) and the nearest `i16` voxel coordinate to `originator`; the grid relabeled onto the signed axis permutation nearest its direction (the stored writer `write_analyze_stored` refuses every direction but the file-axes one); the header is published only after the payload and the sidecar are written.
 
 **Edge cases**:
-- Analyze has no direction field: its axes are the file axes, so the reader returns `ritk_image::file_axes_direction()`. A signed axis permutation is relabeled onto the file axes on write; an oblique direction is unrepresentable and is rejected rather than silently dropped.
-- The `originator` field is unreliable across writers and rounds the origin to voxel coordinates; a non-integer-representable origin is rejected or reported as loss.
+- Analyze has no direction field: its axes are the file axes, so without a sidecar the reader returns `ritk_image::file_axes_direction()`. With a `<name>.mat` sidecar both readers take its affine (`mat`, else `M`), as SPM and nibabel do; an oblique direction is written exactly there (#1670).
+- The `originator` field holds whole voxels, so it keeps only the nearest voxel of an origin between voxels; the sidecar carries it exactly (#1670).
 - Pair atomicity: a failure after the `.img` is written but before the `.hdr` leaves an orphan `.img`; the writer stages both or documents the recovery.
 - Datatype `2/4/8/16/64` only; `u16`, `u32`, `i64`, and `u64` are unrepresentable.
 - The `f32` reader decodes and applies `funused1`; the stored read (`read_analyze_stored`) keeps the source `SampleType` and carries `funused1` as `LinearCalibration`, and `write_analyze_stored` writes it back.
