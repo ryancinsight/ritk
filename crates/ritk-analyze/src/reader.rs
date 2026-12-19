@@ -46,12 +46,20 @@
 //! An all-zero `originator` means the writer left it unset; the origin is then
 //! zero (not nibabel's centre-of-volume fallback).
 //!
-//! Note: the file axes are read as RITK's [`file_axes_direction`]; Analyze's
-//! `orient` field is not interpreted.
+//! # SPM `.mat` sidecar
+//!
+//! When `<name>.mat` exists beside the pair, its affine replaces the header's
+//! origin, spacing and file-axes direction, as in SPM and nibabel: it takes
+//! `mat` when present, otherwise `M`, and an empty file leaves the header in
+//! force. A sidecar that cannot be decoded is an error rather than ignored.
+//! See the `spm_mat` module for the variables and the frame.
+//!
+//! Note: without a sidecar the file axes are read as RITK's
+//! [`file_axes_direction`]; Analyze's `orient` field is not interpreted.
 
 use anyhow::{anyhow, Context, Result};
 use coeus_core::ComputeBackend;
-use ritk_image::file_axes_direction;
+use ritk_image::{file_axes_direction, ImageMetadata};
 use ritk_spatial::{Direction, Point, Spacing};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -60,6 +68,7 @@ use std::path::Path;
 
 pub use crate::codec::{DT_DOUBLE, DT_FLOAT, DT_SIGNED_INT, DT_SIGNED_SHORT, DT_UNSIGNED_CHAR};
 use crate::header::{self, AnalyzeDatatype, AnalyzeHeader};
+use crate::spm_mat;
 
 const DECODE_CHUNK_BYTES: usize = 8 * 1024;
 
@@ -136,6 +145,8 @@ impl AnalyzeVoxel for f64 {
 /// - Spacing, scale, or offset metadata is non-finite, or the offset is not a
 ///   supported whole-byte position.
 /// - The `.img` file length differs from the exact declared payload size.
+/// - A sibling `.mat` sidecar exists but is unreadable, holds neither `mat`
+///   nor `M`, or does not hold a 4 × 4 affine with independent columns.
 /// - Output allocation, seeking, decoding, or image construction fails.
 pub fn read_analyze<B: ComputeBackend, P: AsRef<Path>>(
     path: P,
@@ -183,16 +194,28 @@ fn decode_analyze<P: AsRef<Path>>(path: P) -> Result<DecodedAnalyze> {
         "decode_analyze: complete"
     );
 
-    // Spacing reverses file `[sx, sy, sz]` into core tensor-axis order
-    // `[sz, sy, sx]`; origin stays a world-space `[x, y, z]` point. The
-    // file-axes direction makes tensor axis 2 (file X) advance world X.
+    let geometry = geometry(path, &header)?;
     Ok(DecodedAnalyze {
         data: vals,
         dims: header.shape,
-        origin: header.origin,
-        spacing: header.spacing,
-        direction: file_axes_direction(),
+        origin: *geometry.origin(),
+        spacing: *geometry.spacing(),
+        direction: *geometry.direction(),
     })
+}
+
+/// The pair's geometry: the SPM `.mat` sidecar's exact affine when one exists
+/// beside `path`, otherwise the header's.
+///
+/// Header spacing reverses file `[sx, sy, sz]` into core tensor-axis order
+/// `[sz, sy, sx]`; origin stays a world-space `[x, y, z]` point, and the
+/// file-axes direction makes tensor axis 2 (file X) advance world X.
+pub(crate) fn geometry(path: &Path, header: &AnalyzeHeader) -> Result<ImageMetadata<3>> {
+    Ok(
+        spm_mat::read(&path.with_extension("mat"))?.unwrap_or_else(|| {
+            ImageMetadata::new(header.origin, header.spacing, file_axes_direction())
+        }),
+    )
 }
 
 /// Opens the `.img` payload and validates it against the parsed header.

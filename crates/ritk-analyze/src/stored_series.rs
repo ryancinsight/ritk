@@ -249,10 +249,12 @@ pub fn read_analyze_stored<P: AsRef<Path>>(
                 .expect("invariant: a finite header scale is a valid slope"),
         )
     };
+    let geometry: ImageMetadata<3> =
+        crate::reader::geometry(path, &header).map_err(AnalyzeStoredReadError::Sidecar)?;
     let volume = StoredVolume::new(
         header.shape,
         samples,
-        ImageMetadata::new(header.origin, header.spacing, file_axes_direction()),
+        geometry,
         CoordinateMap::Cartesian,
         calibration,
     )?;
@@ -459,6 +461,9 @@ pub enum AnalyzeStoredReadError {
     /// The `.img` payload could not be opened or did not match the header.
     #[error("cannot read the Analyze payload: {0}")]
     Payload(#[source] anyhow::Error),
+    /// A sibling SPM `.mat` sidecar exists but does not hold a usable affine.
+    #[error("cannot read the SPM .mat sidecar: {0}")]
+    Sidecar(#[source] anyhow::Error),
     /// The payload bytes are not a valid sequence of the declared samples.
     #[error("cannot decode stored Analyze samples: {0}")]
     Samples(#[source] SampleError),

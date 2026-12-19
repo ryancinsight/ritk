@@ -13,6 +13,13 @@
 //! RITK stores tensors with shape `[nz, ny, nx]` (Z-major ZYX).
 //! Both produce the same flat byte sequence, so no in-memory permutation
 //! is required.
+//!
+//! # SPM `.mat` sidecar
+//!
+//! The header stores the origin only as whole voxels and has no direction, so
+//! both writers also emit `<name>.mat`, the exact voxel-to-world affine in the
+//! layout SPM99/SPM2 and nibabel use, and both readers prefer it to the header
+//! when it exists. See the `spm_mat` module for the variables and the frame.
 
 //! # Stored samples
 //!
@@ -24,6 +31,7 @@
 pub(crate) mod codec;
 pub(crate) mod header;
 pub mod reader;
+pub(crate) mod spm_mat;
 pub mod stored_series;
 pub mod writer;
 
