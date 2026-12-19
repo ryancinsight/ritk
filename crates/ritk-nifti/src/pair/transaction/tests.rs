@@ -83,6 +83,9 @@ fn incomplete_creation_is_removed() -> Result<()> {
     pair.recover()?;
     assert!(!pair.image.exists());
     assert!(!pair.header.exists());
+    let restored = fixture(&pair.header, 17)?;
+    assert_eq!(restored.sample_bytes(), &17_u32.to_le_bytes());
+    assert_eq!(NiftiDocument::read(&pair.image)?, restored);
     Ok(())
 }
 

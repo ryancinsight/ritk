@@ -5,16 +5,14 @@ on:
       - 'crates/ritk-nifti/**'
       - 'crates/ritk-analyze/**'
       - '.github/workflows/nifti.yml'
-  push:
-    branches: ['fix/nifti-pair-publication']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: nifti-${{ github.ref }}
-  cancel-in-progress: true
+  group: nifti-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   oracle:
@@ -55,7 +53,6 @@ jobs:
           toolchain: 1.97.0
       - run: 'cargo +1.97.0 test --locked -p ritk-nifti --lib pair::'
   performance:
-    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
