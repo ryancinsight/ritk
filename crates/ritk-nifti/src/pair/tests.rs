@@ -45,6 +45,11 @@ fn reject_invalid_pair_framing() -> Result<()> {
     assert!(read_nifti(&hdr, &SequentialBackend).is_err());
     fs::remove_file(&img)?;
     assert!(NiftiDocument::read(&hdr).is_err());
+    let missing = read_nifti(&hdr, &SequentialBackend)
+        .err()
+        .expect("missing payload");
+    assert_eq!(missing.chain().count(), 1);
+    assert_eq!(missing.to_string(), "Failed to read NIfTI file");
     Ok(())
 }
 
@@ -75,7 +80,10 @@ fn uppercase_pair_opens_from_either_member() -> Result<()> {
     let img = dir.path().join("multi.part.IMG.GZ");
     fixture(&hdr)?;
     let doc = NiftiDocument::read(&img)?;
-    assert_eq!(doc.sample_bytes(), NiftiDocument::read(&hdr)?.sample_bytes());
+    assert_eq!(
+        doc.sample_bytes(),
+        NiftiDocument::read(&hdr)?.sample_bytes()
+    );
     let mixed = dir.path().join("mixed.HDR.GZ");
     let raw = dir.path().join("mixed.IMG");
     doc.write_pair(&mixed, &raw)?;

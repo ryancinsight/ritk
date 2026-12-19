@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: nifti-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   oracle:
     runs-on: ubuntu-latest
@@ -59,7 +63,7 @@ jobs:
           mkdir -p predecessor/$tests
           cp "$tests/decode_time.rs" predecessor/$tests/
           for tree in predecessor .; do
-            (cd "$tree" && cargo test --locked --release -p ritk-nifti --test decode_time --no-run --message-format=json) |
+            (cd "$tree" && cargo +1.97.0 test --locked --release -p ritk-nifti --test decode_time --no-run --message-format=json) |
               jq -er 'select(.target.name == "decode_time" and .executable != null) | .executable' > "$tree/binary"
           done
           git rev-parse HEAD

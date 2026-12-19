@@ -27,7 +27,7 @@ pub fn read_nifti<B: ComputeBackend, P: AsRef<Path>>(
 ) -> Result<Image<f32, B, 3>> {
     let bytes = read_path(path.as_ref()).map_err(|e| {
         tracing::error!("Failed to read NIfTI file {:?}: {}", path.as_ref(), e);
-        e.context("Failed to read NIfTI file")
+        anyhow!("Failed to read NIfTI file")
     })?;
 
     read_nifti_from_bytes(&bytes, backend).map_err(|e| {
@@ -84,7 +84,7 @@ pub fn read_nifti_series<B: ComputeBackend, P: AsRef<Path>>(
             path.as_ref(),
             e
         );
-        e.context("Failed to read NIfTI series file")
+        anyhow!("Failed to read NIfTI series file")
     })?;
 
     read_nifti_series_from_bytes(&bytes, backend).map_err(|e| {
@@ -208,7 +208,7 @@ fn decode_single_file(bytes: &[u8]) -> Result<DecodedNifti> {
 pub fn read_nifti_labels<P: AsRef<Path>>(path: P) -> Result<(Vec<u32>, [usize; 3])> {
     let bytes = read_path(path.as_ref()).map_err(|e| {
         tracing::error!("Failed to read NIfTI label file: {}", e);
-        e.context("Failed to read NIfTI label file")
+        anyhow!("Failed to read NIfTI label file")
     })?;
     read_nifti_labels_from_bytes(&bytes).map_err(|e| {
         tracing::error!("Failed to decode NIfTI label file: {e:#}");
