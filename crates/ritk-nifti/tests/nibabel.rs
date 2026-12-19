@@ -28,6 +28,9 @@ fn nibabel_round_trip() -> Result<()> {
     for name in cases.lines() {
         check_case(&temp.path().join(name)).with_context(|| name.to_owned())?;
     }
+    let series =
+        ritk_nifti::read_nifti_series(temp.path().join("example.nii.gz"), &SequentialBackend)?;
+    ritk_nifti::write_nifti_series(temp.path().join("series.nii"), &series, &SequentialBackend)?;
     oracle("verify", temp.path())
 }
 

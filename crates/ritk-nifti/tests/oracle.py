@@ -32,6 +32,9 @@ def samples(kind):
 
 
 def generate(root):
+    # The pinned nibabel wheel includes this public multi-volume test image.
+    example = Path(nib.__file__).parent / "tests/data/example4d.nii.gz"
+    (root / "example.nii.gz").write_bytes(example.read_bytes())
     names = []
     for version, endian, kind, mode in itertools.product(
             (1, 2), "<>", TYPES, ("identity", "scaled")):
@@ -138,6 +141,12 @@ if __name__ == "__main__":
     if sys.argv[1] == "generate":
         generate(root)
     else:
+        src = nib.load(root / "example.nii.gz")
+        result = nib.load(root / "series.nii")
+        assert len(src.shape) == 4 and src.shape[-1] > 1
+        np.testing.assert_array_equal(result.get_fdata(), src.get_fdata().astype("f4"))
+        np.testing.assert_allclose(result.affine, src.affine, atol=1e-5)
+        print(f"example4d: {src.shape}, {np.prod(src.shape)} samples passed")
         cases = (root / "cases").read_text().splitlines()
         assert len(cases) == 104
         for case in cases:
