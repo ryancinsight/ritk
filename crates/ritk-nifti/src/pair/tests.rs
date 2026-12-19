@@ -35,6 +35,11 @@ fn reject_invalid_pair_framing() -> Result<()> {
         fs::write(&hdr, bytes)?;
         assert!(read_nifti(&img, &SequentialBackend).is_err());
     }
+    let mut padded = original.clone();
+    padded[108..112].copy_from_slice(&3_f32.to_le_bytes());
+    fs::write(&hdr, padded)?;
+    fs::write(&img, [1, 2, 3, 42, 0, 0, 0])?;
+    assert_eq!(NiftiDocument::read(&img)?.sample_bytes(), &[42, 0, 0, 0]);
     fs::write(&hdr, original)?;
     fs::write(&img, [0; 3])?;
     assert!(read_nifti(&hdr, &SequentialBackend).is_err());
@@ -60,5 +65,34 @@ fn pair_write_conflicts_and_gzip_integrity() -> Result<()> {
         fs::write(path, bytes)?;
     }
     NiftiDocument::read(&img)?;
+    Ok(())
+}
+
+#[test]
+fn uppercase_pair_opens_from_either_member() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let hdr = dir.path().join("multi.part.HDR.GZ");
+    let img = dir.path().join("multi.part.IMG.GZ");
+    fixture(&hdr)?;
+    let doc = NiftiDocument::read(&img)?;
+    assert_eq!(doc.sample_bytes(), NiftiDocument::read(&hdr)?.sample_bytes());
+    let mixed = dir.path().join("mixed.HDR.GZ");
+    let raw = dir.path().join("mixed.IMG");
+    doc.write_pair(&mixed, &raw)?;
+    assert_eq!(doc.sample_bytes(), NiftiDocument::read(raw)?.sample_bytes());
+    Ok(())
+}
+
+#[test]
+fn orphan_must_not_borrow_another_pairs_header() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let raw = dir.path().join("scan.HdR");
+    let compressed = dir.path().join("other.ImG.gz");
+    fixture(&raw)?;
+    fixture(&compressed)?;
+    let orphan = dir.path().join("scan.ImG.gz");
+    fs::rename(compressed, &orphan)?;
+    assert!(NiftiDocument::read(orphan).is_err());
+    NiftiDocument::read(raw)?;
     Ok(())
 }

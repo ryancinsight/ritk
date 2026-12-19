@@ -37,8 +37,7 @@ pub(crate) fn normalize_pair(bytes: &mut Vec<u8>) -> Result<u64> {
                 "NIfTI-1 extension area too large to address exactly"
             );
             bytes[344..348].copy_from_slice(&NIFTI1_MAGIC_SINGLE_FILE);
-            write_integer(&mut bytes[108..], start as f32, order)
-                .expect("validated header length");
+            write_integer(&mut bytes[108..], start as f32, order).expect("validated header length");
             value as u64
         }
         HeaderVersion::Two => {
@@ -50,7 +49,11 @@ pub(crate) fn normalize_pair(bytes: &mut Vec<u8>) -> Result<u64> {
             u64::try_from(value)?
         }
     };
-    NiftiHeader::parse(bytes)?.volume_byte_range(usize::MAX)?;
+    let range = NiftiHeader::parse(bytes)?.volume_byte_range(usize::MAX)?;
+    ensure!(
+        (range.end as u64).saturating_add(skip) <= crate::document::MAX_DOCUMENT_BYTES,
+        "paired NIfTI exceeds decoded size limit"
+    );
     Ok(skip)
 }
 

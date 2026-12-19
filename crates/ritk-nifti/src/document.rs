@@ -185,7 +185,7 @@ impl NiftiDocument {
     /// extensions are normalized to single-file framing with no image prefix.
     pub fn read(path: impl AsRef<Path>) -> Result<Self, NiftiDocumentError> {
         if let Some(pair) = crate::pair::Pair::at(path.as_ref()) {
-            let bytes = pair.read(path.as_ref()).map_err(NiftiDocumentError::Header)?;
+            let bytes = pair.read(path.as_ref()).map_err(pair_error)?;
             return Self::from_owned_bytes(bytes);
         }
         let mut file = fs::File::open(path).map_err(NiftiDocumentError::Io)?;
@@ -229,7 +229,11 @@ impl NiftiDocument {
 
     /// Write a new pair with independently selected compression and zero
     /// image offset. Existing members are never replaced.
-    pub fn write_pair(&self, header: impl AsRef<Path>, image: impl AsRef<Path>) -> anyhow::Result<()> {
+    pub fn write_pair(
+        &self,
+        header: impl AsRef<Path>,
+        image: impl AsRef<Path>,
+    ) -> anyhow::Result<()> {
         let pair = crate::pair::Pair::explicit(header.as_ref(), image.as_ref())?;
         self.emit_pair(&pair)
     }
@@ -252,7 +256,7 @@ impl NiftiDocument {
     pub fn write(&self, path: impl AsRef<Path>) -> Result<(), NiftiDocumentError> {
         let path = path.as_ref();
         if let Some(pair) = crate::pair::Pair::at(path) {
-            return self.emit_pair(&pair).map_err(NiftiDocumentError::Payload);
+            return self.emit_pair(&pair).map_err(pair_error);
         }
         let encoded = if is_gzip_path(path) {
             Cow::Owned(encode_gzip(&self.bytes)?)
@@ -260,6 +264,13 @@ impl NiftiDocument {
             Cow::Borrowed(self.bytes.as_slice())
         };
         fs::write(path, encoded.as_ref()).map_err(NiftiDocumentError::Io)
+    }
+}
+
+fn pair_error(error: anyhow::Error) -> NiftiDocumentError {
+    match error.downcast::<io::Error>() {
+        Ok(source) => NiftiDocumentError::Io(source),
+        Err(error) => NiftiDocumentError::Header(error),
     }
 }
 

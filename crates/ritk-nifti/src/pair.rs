@@ -24,25 +24,31 @@ fn plain(path: &Path) -> PathBuf {
     }
 }
 
-fn compressed(path: &Path) -> PathBuf {
-    let mut name = path.as_os_str().to_owned();
-    name.push(".gz");
-    name.into()
+fn variants(raw: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    std::iter::once(raw.to_owned()).chain(
+        ["gz", "GZ", "Gz", "gZ"]
+            .into_iter()
+            .map(|suffix| raw.with_added_extension(suffix)),
+    )
 }
 
 impl Pair {
     pub(crate) fn at(path: &Path) -> Option<Self> {
         let base = plain(path);
-        let (other, header) = match base.extension()?.to_str()? {
-            "hdr" => ("img", true),
-            "img" => ("hdr", false),
-            "HDR" => ("IMG", true),
-            "IMG" => ("HDR", false),
-            _ => return None,
-        };
-        let mut mate = base.with_extension(other);
+        let ext = base.extension()?.to_str()?;
+        let header = ext.eq_ignore_ascii_case("hdr");
+        if !header && !ext.eq_ignore_ascii_case("img") {
+            return None;
+        }
+        let mut other = if header { *b"img" } else { *b"hdr" };
+        for (letter, pattern) in other.iter_mut().zip(ext.bytes()) {
+            if pattern.is_ascii_uppercase() {
+                letter.make_ascii_uppercase();
+            }
+        }
+        let mut mate = base.with_extension(std::str::from_utf8(&other).ok()?);
         if is_gzip_path(path) {
-            mate = compressed(&mate);
+            mate = mate.with_added_extension(path.extension()?);
         }
         let (header, image) = if header {
             (path.to_owned(), mate)
@@ -69,11 +75,21 @@ impl Pair {
             &mut self.header
         };
         if !mate.try_exists()? {
-            *mate = if is_gzip_path(mate) {
-                plain(mate)
+            // Never attach an orphan compressed image to a complete raw
+            // dataset (or vice versa).
+            let alternate_exists = if is_gzip_path(requested) {
+                plain(requested).try_exists()?
             } else {
-                compressed(mate)
+                variants(requested).skip(1).any(|p| p.exists())
             };
+            ensure!(!alternate_exists, "ambiguous paired NIfTI companion");
+            let raw = plain(mate);
+            for candidate in variants(&raw) {
+                if candidate.try_exists()? {
+                    *mate = candidate;
+                    break;
+                }
+            }
         }
         let mut bytes = Vec::new();
         append_member(&self.header, 0, &mut bytes)?;
@@ -90,11 +106,13 @@ impl Pair {
         // A stale alternate member could be selected on a later mixed read.
         for path in [&self.header, &self.image] {
             let raw = plain(path);
-            ensure!(
-                !raw.try_exists()? && !compressed(&raw).try_exists()?,
-                "refusing to replace an existing pair member at {}",
-                path.display()
-            );
+            for candidate in variants(&raw) {
+                ensure!(
+                    !candidate.try_exists()?,
+                    "refusing to replace an existing pair member at {}",
+                    candidate.display()
+                );
+            }
         }
         write_new(&self.image, payload)?;
         if let Err(error) = write_new(&self.header, |out| Ok(out.write_all(header)?)) {

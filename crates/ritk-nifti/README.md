@@ -1,8 +1,8 @@
 # ritk-nifti
 
-NIfTI-1 and NIfTI-2 single-file image I/O for RITK. The crate reads `.nii` and
-`.nii.gz` documents and writes explicit NIfTI-1 or NIfTI-2 image volumes,
-series, and label maps.
+NIfTI-1 and NIfTI-2 image I/O for RITK. Read and write volumes, series and
+label maps as single files (`.nii`) or paired files (`.hdr` and `.img`),
+with optional gzip compression.
 
 ## Stored documents
 
@@ -82,8 +82,24 @@ their scalar type. A singleton ordered acquisition axis remains rank 4.
   typed samples, geometry, calibration, and acquisition-axis metadata.
 - [`write_nifti_labels`] and [`write_nifti2_labels`] write label maps.
 
-Analyze 7.5 `.hdr`/`.img` pairs belong to `ritk-analyze`; this crate handles
-single-file NIfTI magic only.
+## Paired files
+
+Pass either member to a path-based reader. It checks for the same compression
+first and falls back to the other compression for a missing companion. The
+`ni1` or `ni2` magic distinguishes these files from Analyze 7.5, which belongs
+to `ritk-analyze`. Byte-only readers require a complete single-file stream.
+
+A writer given `scan.hdr` or `scan.img` creates both files. Append `.gz` to
+compress both, or use `document.write_pair("scan.hdr.gz", "scan.img")` for
+mixed compression. Use a new stem. Pair writers refuse to overwrite existing
+members, flush the image first and remove it if header creation fails.
+Publishing two files is not atomic.
+
+`NiftiDocument` normalizes paired input to single-file framing in memory.
+Its voxel offset refers to that stream. The reader skips the pair's declared
+offset in the decompressed image. Pair output starts at zero and preserves
+stored bytes, byte order and header extensions. Image prefix padding and the
+absence of an optional four-byte extension indicator are not retained.
 
 ## Spatial conventions
 
@@ -102,8 +118,8 @@ Install `nibabel==5.3.2` and `numpy==2.2.6` for Python 3.12 and run
 `cargo test --locked -p ritk-nifti --test nibabel -- --ignored --nocapture`.
 The hosted NIfTI workflow runs this explicitly. It compares decoded grids and
 pixels, stored samples and calibration, document bytes including extensions,
-and independently loaded image and label outputs. Paired NIfTI files depend
-on [#1635](https://github.com/ryancinsight/ritk/issues/1635).
+and independently loaded image and label outputs. Both paired versions
+include a 4D voxel comparison.
 
 Malformed qforms have separate expectations. The image reader follows
 `nifti_clib` by taking the sign of finite qfac and replacing nonpositive

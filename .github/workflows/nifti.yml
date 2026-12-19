@@ -3,9 +3,8 @@ on:
   pull_request:
     paths:
       - 'crates/ritk-nifti/**'
+      - 'crates/ritk-analyze/**'
       - '.github/workflows/nifti.yml'
-  push:
-    branches: ['fix/nifti-1635-pairs']
   workflow_dispatch:
 
 permissions:
