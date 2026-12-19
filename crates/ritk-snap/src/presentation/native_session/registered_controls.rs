@@ -3,26 +3,28 @@
 
 mod input;
 mod painting;
+mod selection;
 
-use super::layout::text::{fit_text, text_command};
-use super::layout::{NativeViewport, OverlayCommands};
+pub(super) use painting::paint_row;
+pub(super) use selection::apply;
+use selection::{image_index, image_name};
+#[cfg(test)]
+use selection::step;
+
+use super::layout::NativeViewport;
 #[cfg(test)]
 use super::window_controls::WindowAction;
 use crate::presentation::PointerButton;
 #[cfg(test)]
 use crate::presentation::PresentationEvent;
-use crate::render::registered_slice::{RegisteredImage, RegisteredViewer, RegisteredViewport};
+#[cfg(test)]
+use crate::render::registered_slice::RegisteredImage;
+#[cfg(test)]
 use anyhow::{Context, Result};
-use metis_platform::rasterizer::CornerRadius;
-use metis_platform::{Color, Rect};
-use metis_ui_lang::DisplayCommand;
+use metis_platform::Rect;
 
 const HEIGHT: i32 = 24;
 const WIDTH: i32 = 246;
-const BG: Color = Color::rgb(35, 40, 47);
-const BTN: Color = Color::rgb(56, 63, 72);
-const ACTIVE: Color = Color::rgb(32, 105, 145);
-const FG: Color = Color::rgb(232, 239, 245);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Control {
@@ -143,166 +145,6 @@ fn surface_controls(viewports: &[NativeViewport]) -> Option<[Rect; 4]> {
             HEIGHT,
         )
     }))
-}
-
-fn image_index(image: RegisteredImage) -> usize {
-    match image {
-        RegisteredImage::Primary => 0,
-        RegisteredImage::Secondary(i) => i + 1,
-    }
-}
-
-fn from_index(index: usize) -> RegisteredImage {
-    if index == 0 {
-        RegisteredImage::Primary
-    } else {
-        RegisteredImage::Secondary(index - 1)
-    }
-}
-
-fn image_name(model: &RegisteredViewer, image: RegisteredImage, anonymize: bool) -> String {
-    if anonymize {
-        return format!("Image {}", image_index(image) + 1);
-    }
-    model
-        .image_name(image_index(image))
-        .unwrap_or_else(|| "Unavailable".to_owned())
-}
-
-fn step(index: usize, count: usize, direction: i8) -> usize {
-    if direction < 0 {
-        index.checked_sub(1).unwrap_or(count - 1)
-    } else {
-        (index + 1) % count
-    }
-}
-
-pub(super) fn apply(model: &mut RegisteredViewer, pane: usize, control: Control) -> Result<()> {
-    let mut state: RegisteredViewport = *model
-        .viewport(pane)
-        .context("missing registered viewport")?;
-    match control {
-        Control::StepBase(direction) => {
-            let next = from_index(step(
-                image_index(state.base),
-                model.image_count(),
-                direction,
-            ));
-            if state.overlay == Some(next) {
-                state.overlay = Some(state.base);
-            }
-            state.base = next;
-        }
-        Control::StepOverlay(direction) => {
-            // Slot 0 is no overlay; subsequent slots correspond to image IDs.
-            let count = model.image_count() + 1;
-            let mut index = state.overlay.map_or(0, |i| image_index(i) + 1);
-            loop {
-                index = step(index, count, direction);
-                if index == 0 || from_index(index - 1) != state.base {
-                    break;
-                }
-            }
-            state.overlay = index.checked_sub(1).map(from_index);
-        }
-        Control::ImageOpacity(value) => state.opacity = f32::from(value) / 100.,
-        Control::ToggleLabels => state.labels_visible = !state.labels_visible,
-        Control::LabelOpacity(value) => state.label_opacity = f32::from(value) / 100.,
-        Control::RotateSurface { .. } => {
-            anyhow::bail!("surface camera control is not a slice control")
-        }
-    }
-    model.set_viewport(pane, state)
-}
-
-fn fill(commands: &mut OverlayCommands, rect: Rect, color: Color) {
-    commands.push(DisplayCommand::FillRect {
-        rect,
-        radius: CornerRadius::SQUARE,
-        color,
-    });
-}
-
-pub(super) fn paint_row(
-    commands: &mut OverlayCommands,
-    rect: Rect,
-    label: &str,
-    color: Color,
-    style: super::layout::TextStyle,
-) {
-    fill(commands, rect, color);
-    let label = fit_text(label, rect.width - 10, style);
-    if let Some(bounds) = style.extent(0, 0, &label) {
-        commands.push(text_command(
-            label.into_owned(),
-            rect.x + 5 - bounds.x,
-            rect.y + (rect.height - bounds.height) / 2 - bounds.y,
-            style,
-        ));
-    }
-}
-
-fn paint_selector(
-    commands: &mut OverlayCommands,
-    rect: Rect,
-    label: &str,
-    style: super::layout::TextStyle,
-) {
-    paint_row(
-        commands,
-        Rect::new(rect.x, rect.y, HEIGHT, HEIGHT),
-        "<",
-        ACTIVE,
-        style,
-    );
-    paint_row(
-        commands,
-        Rect::new(rect.x + HEIGHT, rect.y, rect.width - 2 * HEIGHT, HEIGHT),
-        label,
-        BTN,
-        style,
-    );
-    paint_row(
-        commands,
-        Rect::new(rect.x + rect.width - HEIGHT, rect.y, HEIGHT, HEIGHT),
-        ">",
-        ACTIVE,
-        style,
-    );
-}
-
-fn paint_slider(
-    commands: &mut OverlayCommands,
-    layout: &Layout,
-    kind: DragKind,
-    value: f32,
-    style: super::layout::TextStyle,
-) {
-    let row = layout.rows[match kind {
-        DragKind::Image => 2,
-        DragKind::Label => 4,
-    }];
-    let prefix = match kind {
-        DragKind::Image => "Mix",
-        DragKind::Label => "Labels",
-    };
-    paint_row(
-        commands,
-        row,
-        &format!("{prefix} {:.0}%", value * 100.),
-        BG,
-        style,
-    );
-    let track = layout.slider(kind);
-    fill(commands, track, BTN);
-    let width = (f64::from(value) * f64::from(track.width)).round() as i32;
-    if width > 0 {
-        fill(
-            commands,
-            Rect::new(track.x, track.y, width, track.height),
-            ACTIVE,
-        );
-    }
 }
 
 #[cfg(test)]

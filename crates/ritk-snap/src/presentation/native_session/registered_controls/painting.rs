@@ -1,13 +1,18 @@
 //! Registered pane and camera presentation.
 
+use super::super::layout::text::{fit_text, text_command};
 use super::super::layout::{text_style, NativeViewport, OverlayCommands};
-use super::{
-    image_index, image_name, paint_row, paint_selector, paint_slider, surface_controls, DragKind,
-    Layout, RegisteredControls, ACTIVE, BG, BTN, FG, HEIGHT,
-};
+use super::{image_index, image_name, surface_controls, DragKind, Layout, RegisteredControls, HEIGHT};
 use crate::render::registered_slice::RegisteredViewer;
 use anyhow::Result;
-use metis_platform::{Framebuffer, Rect};
+use metis_platform::rasterizer::CornerRadius;
+use metis_platform::{Color, Framebuffer, Rect};
+use metis_ui_lang::DisplayCommand;
+
+const BG: Color = Color::rgb(35, 40, 47);
+const BTN: Color = Color::rgb(56, 63, 72);
+const ACTIVE: Color = Color::rgb(32, 105, 145);
+const FG: Color = Color::rgb(232, 239, 245);
 
 impl RegisteredControls {
     pub(in crate::presentation::native_session) fn render(
@@ -107,5 +112,95 @@ impl RegisteredControls {
             overlay.into_display_list().render_to(framebuffer);
         }
         Ok(())
+    }
+}
+
+fn fill(commands: &mut OverlayCommands, rect: Rect, color: Color) {
+    commands.push(DisplayCommand::FillRect {
+        rect,
+        radius: CornerRadius::SQUARE,
+        color,
+    });
+}
+
+pub(in crate::presentation::native_session) fn paint_row(
+    commands: &mut OverlayCommands,
+    rect: Rect,
+    label: &str,
+    color: Color,
+    style: super::super::layout::TextStyle,
+) {
+    fill(commands, rect, color);
+    let label = fit_text(label, rect.width - 10, style);
+    if let Some(bounds) = style.extent(0, 0, &label) {
+        commands.push(text_command(
+            label.into_owned(),
+            rect.x + 5 - bounds.x,
+            rect.y + (rect.height - bounds.height) / 2 - bounds.y,
+            style,
+        ));
+    }
+}
+
+fn paint_selector(
+    commands: &mut OverlayCommands,
+    rect: Rect,
+    label: &str,
+    style: super::super::layout::TextStyle,
+) {
+    paint_row(
+        commands,
+        Rect::new(rect.x, rect.y, HEIGHT, HEIGHT),
+        "<",
+        ACTIVE,
+        style,
+    );
+    paint_row(
+        commands,
+        Rect::new(rect.x + HEIGHT, rect.y, rect.width - 2 * HEIGHT, HEIGHT),
+        label,
+        BTN,
+        style,
+    );
+    paint_row(
+        commands,
+        Rect::new(rect.x + rect.width - HEIGHT, rect.y, HEIGHT, HEIGHT),
+        ">",
+        ACTIVE,
+        style,
+    );
+}
+
+fn paint_slider(
+    commands: &mut OverlayCommands,
+    layout: &Layout,
+    kind: DragKind,
+    value: f32,
+    style: super::super::layout::TextStyle,
+) {
+    let row = layout.rows[match kind {
+        DragKind::Image => 2,
+        DragKind::Label => 4,
+    }];
+    let prefix = match kind {
+        DragKind::Image => "Mix",
+        DragKind::Label => "Labels",
+    };
+    paint_row(
+        commands,
+        row,
+        &format!("{prefix} {:.0}%", value * 100.),
+        BG,
+        style,
+    );
+    let track = layout.slider(kind);
+    fill(commands, track, BTN);
+    let width = (f64::from(value) * f64::from(track.width)).round() as i32;
+    if width > 0 {
+        fill(
+            commands,
+            Rect::new(track.x, track.y, width, track.height),
+            ACTIVE,
+        );
     }
 }
