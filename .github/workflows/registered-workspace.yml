@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'crates/ritk-snap/src/session/**'
+      - 'crates/ritk-snap/src/render/**'
+      - 'crates/ritk-snap/src/presentation/**'
       - 'crates/ritk-snap/src/app/segmentation/**'
       - 'crates/ritk-vtk/src/io/**'
       - 'crates/ritk-snap/Cargo.toml'
@@ -73,3 +75,26 @@ jobs:
           grep -F 'registered_workspace_classic_dicom_exact_membership ... ok' session-results.txt
           grep -F 'registered_workspace_rejects_undefined_labels_and_invalid_mesh ... ok' session-results.txt
           grep -F 'registered_workspace_retains_binary64_geometry ... ok' session-results.txt
+          grep -F 'prepared_reference_mapping_preserves_inverse_chain_and_rejects_invalid_paths ... ok' session-results.txt
+      - name: Exercise registered viewer renderers and native session
+        shell: bash
+        env:
+          RITK_REGISTERED_CAPTURE_DIR: .qualification/registered
+        run: |
+          set -euo pipefail
+          cargo test --locked -p ritk-snap --lib registered_ --color never | tee registered-viewer-results.txt
+          grep -F 'registered_viewports_preserve_landmarks_and_independent_layers ... ok' registered-viewer-results.txt
+          grep -F 'registered_surface_landmarks_and_double_sided_camera ... ok' registered-viewer-results.txt
+          grep -F 'registered_surface_strips_and_separate_meshes_share_depth_buffer ... ok' registered-viewer-results.txt
+          grep -F 'registered_native_subject_controls ... ok' registered-viewer-results.txt
+      - name: Retain synthetic registered viewer evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: registered-viewer-${{ matrix.os }}
+          path: |
+            ritk/registered-viewer-results.txt
+            ritk/.qualification/registered/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 7

@@ -46,6 +46,14 @@ fn registered_viewports_preserve_landmarks_and_independent_layers() -> Result<()
         let offset = (row * image.size()[0] + col) * 4;
         assert_eq!(&image.pixels()[offset..offset + 4], &[255, 0, 0, 255]);
     }
+    let full_label_view = *viewer.viewport(1).context("pane")?;
+    viewer.set_viewport(1, RegisteredViewport { label_opacity: 0.5, ..full_label_view })?;
+    let half_label = viewer.render(1, 0, 1, window, map)?;
+    let expected_red = (u32::from(expect_mr[0]) * 127 + 255 * 128 + 127) / 255;
+    assert_eq!(u32::from(half_label.pixels()[target]), expected_red);
+    viewer.set_viewport(1, RegisteredViewport { label_opacity: 0.0, ..full_label_view })?;
+    assert_eq!(viewer.render(1, 0, 1, window, map)?, mr);
+    viewer.set_viewport(1, full_label_view)?;
     let avoid = viewer.render(1, 0, 0, window, map)?;
     assert_eq!(&avoid.pixels()[16..20], &[10, 20, 255, 255]);
     let (frame, transform) = viewer.render_frame(1, 1, 2, window, map, crate::ui::ViewTransform::default())?;

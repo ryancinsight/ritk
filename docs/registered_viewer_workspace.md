@@ -57,3 +57,36 @@ noncommuting surface-to-MR-to-CT chain, asymmetric UInt32 labels (including
 source tampering, missing mesh, source overwrite, unknown units, legacy
 migration, ambiguous/cyclic/missing edges and invalid matrices. Offline
 synthetic data only.
+
+## Registered native viewer adapter
+
+`ritk_snap::render::registered_slice::RegisteredViewer` admits a format-4
+manifest and owns the immutable, revision-verified `OpenedWorkspace`, a
+prepared sampling transform for every acquisition and independent settings
+for three MPR panes. OpenSDT and AsterSlice can instantiate the same adapter;
+failed subject admission does not replace the current subject. Use `render_frame`
+for the physically spaced and reading-oriented result (including its input
+coordinate transform), or `render` for acquisition-order pixels. Neither is
+an image writer or registration solver. Primary CT geometry remains the
+reference lattice regardless of which image is selected. Secondary volumes
+are sampled at mapped primary voxel centres using the prepared directed
+inverse chain, nearest-neighbour intensity sampling and their own display
+window. Samples outside the source centre domain or classified as padding
+are absent. Blending uses independent source windows and opacity; the canonical
+label map is drawn on that same grid from exact integer IDs and table colors.
+
+The native adapter restores navigation from the verified snapshot; panes
+expose independent image selection, overlay selection, opacity and canonical
+label visibility/opacity. Source data and labels remain read-only. A registered
+surface scene uses the same declared frames, a single physical coordinate
+system and shared CPU depth buffer. It is an orbitable surface preview, not
+volume raycasting. Triangle polygons and strips are supported; arbitrary
+polygons require a qualified triangulation pipeline. Nonlabelled meshes are
+not assigned segmentation identities. Secondary window controls, PET SUV
+ROI controls, advanced GPU volume presets/clipping and treatment delivery
+are outside this increment (#1292/#1293 remain open).
+
+The current pane mixing state is runtime state; manifest format 4 is unchanged
+and remains exactly compatible with the persistence-only API. No patient data
+are used in tests or captures. Native qualification is run by hosted Linux,
+Windows and macOS jobs in the registered workspace workflow.
