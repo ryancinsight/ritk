@@ -2,7 +2,10 @@
 
 use super::super::layout::NativeViewport;
 use super::super::window_controls::{WindowAction, WindowChromeEvent};
-use super::{contains, slider_action, surface_controls, Capture, Control, DragKind, Layout, RegisteredControls, HEIGHT};
+use super::{
+    contains, slider_action, surface_controls, Capture, Control, DragKind, Layout,
+    RegisteredControls, HEIGHT,
+};
 use crate::presentation::{PointerButton, PresentationEvent};
 
 impl RegisteredControls {

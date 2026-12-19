@@ -2,7 +2,9 @@
 
 use super::super::layout::text::{fit_text, text_command};
 use super::super::layout::{text_style, NativeViewport, OverlayCommands};
-use super::{image_index, image_name, surface_controls, DragKind, Layout, RegisteredControls, HEIGHT};
+use super::{
+    image_index, image_name, surface_controls, DragKind, Layout, RegisteredControls, HEIGHT,
+};
 use crate::render::registered_slice::RegisteredViewer;
 use anyhow::Result;
 use metis_platform::rasterizer::CornerRadius;

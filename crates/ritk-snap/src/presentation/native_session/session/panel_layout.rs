@@ -6,7 +6,10 @@ use super::NativeViewerSession;
 use anyhow::{anyhow, Result};
 
 impl NativeViewerSession {
-    pub(in crate::presentation::native_session) fn set_workspace_layout(&mut self, layout: WorkspaceLayout) -> Result<bool> {
+    pub(in crate::presentation::native_session) fn set_workspace_layout(
+        &mut self,
+        layout: WorkspaceLayout,
+    ) -> Result<bool> {
         #[cfg(not(target_arch = "wasm32"))]
         if self.registered.is_some() && layout.is_grid() {
             self.app.status_message =
