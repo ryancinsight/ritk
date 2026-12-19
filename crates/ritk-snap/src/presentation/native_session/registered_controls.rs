@@ -59,8 +59,9 @@ impl Layout {
         if panel.width < 148 || panel.height < HEIGHT * 7 + 4 {
             return None;
         }
-        let width = WIDTH.min(panel.width - 28);
-        let x = panel.x + panel.width - width - 22;
+        let inset = super::slice_scrollbar::RIGHT_GUTTER + 6;
+        let width = WIDTH.min(panel.width - inset - 6);
+        let x = panel.x + panel.width - width - inset;
         let y = panel.y + HEIGHT + 2;
         let header = Rect::new(x, y, width, HEIGHT);
         let rows = std::array::from_fn(|i| Rect::new(x, y + (i as i32 + 1) * HEIGHT, width, HEIGHT));
@@ -326,10 +327,10 @@ mod tests {
         point: (f64, f64),
     ) -> Result<()> {
         use crate::presentation::PresentationModifiers;
-        viewer.reduce_events(vec![
+        assert!(viewer.reduce_events(vec![
             PresentationEvent::PointerDown { x: point.0, y: point.1, button: PointerButton::Left, modifiers: PresentationModifiers::NONE },
             PresentationEvent::PointerUp { x: point.0, y: point.1, button: PointerButton::Left },
-        ].into_boxed_slice(), 0.0)?;
+        ].into_boxed_slice(), 0.0)?.is_some());
         Ok(())
     }
 
@@ -383,11 +384,11 @@ mod tests {
         let slider = first.slider(DragKind::Image);
         let start = center(slider);
         let end = f64::from(slider.x + slider.width + 40);
-        viewer.reduce_events(vec![
+        assert!(viewer.reduce_events(vec![
             PresentationEvent::PointerDown { x: start.0, y: start.1, button: PointerButton::Left, modifiers: PresentationModifiers::NONE },
             PresentationEvent::PointerMove { x: end, y: start.1 },
             PresentationEvent::PointerUp { x: end, y: start.1, button: PointerButton::Left },
-        ].into_boxed_slice(), 0.1)?;
+        ].into_boxed_slice(), 0.1)?.is_some());
         let registered = viewer.registered.as_ref().context("registered subject")?;
         let first_view = registered.model.viewport(0).context("first selection")?;
         assert_eq!(first_view.base, RegisteredImage::Primary);
@@ -405,6 +406,19 @@ mod tests {
         assert_eq!(registered.model.viewport(1).context("second selection")?.base, RegisteredImage::Secondary(0));
         assert!(registered.controls.open[0] && registered.controls.open[1]);
         assert_eq!(viewer.views.each_ref().map(|view| (view.source_size,view.frame.display_spacing(),view.transform)), initial_geometry);
+        // Canonical visibility and opacity are independent controls, and the
+        // registered viewer cannot activate a label-editing tool.
+        click(&mut viewer, center(second.rows[3]))?;
+        assert!(!viewer.registered.as_ref().context("registered subject")?.model.viewport(1).context("second pane")?.labels_visible);
+        click(&mut viewer, center(second.rows[3]))?;
+        let label_slider = second.slider(DragKind::Label);
+        click(&mut viewer, (f64::from(label_slider.x), center(label_slider).1))?;
+        assert_eq!(viewer.registered.as_ref().context("registered subject")?.model.viewport(1).context("second pane")?.label_opacity, 0.0);
+        click(&mut viewer, center(label_slider))?;
+        assert_eq!(viewer.registered.as_ref().context("registered subject")?.model.viewport(0).context("first pane")?.label_opacity, 0.5);
+        let active = viewer.app.active_tool;
+        assert!(viewer.apply_window_action(WindowAction::SelectTool(crate::tools::kind::ToolKind::LabelPaint))?);
+        assert_eq!(viewer.app.active_tool, active);
         // Independent camera control updates the surface image, not slice frames.
         let initial_surface = viewer.projection.as_ref().context("surface")?.frame.clone();
         let camera = surface_controls(&viewer.viewports).context("camera controls")?;
