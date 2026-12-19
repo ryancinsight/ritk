@@ -139,7 +139,7 @@ impl RegisteredViewer {
         let name = volume
             .series_description
             .as_deref()
-            .or_else(|| volume.modality.as_deref())
+            .or(volume.modality.as_deref())
             .or_else(|| reference.revisions.first()?.path.file_name()?.to_str())
             .unwrap_or(reference.frame.as_str());
         Some(format!("{}: {name}", index + 1))
