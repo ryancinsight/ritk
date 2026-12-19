@@ -383,6 +383,21 @@ fn registered_workspace_classic_dicom_exact_membership() -> Result<()> {
     let reopened = open_registered_workspace(&path)?;
     assert_eq!(reopened.secondary()[0].shape, [3, 2, 4]);
     assert_eq!(reopened.secondary()[0].spacing, [2., 1.5, 0.5]);
+    let db = crate::session::patients::PatientDatabase::open(&root.path().join("patients"))?;
+    db.append("dicom", 0, &path)?;
+    let subject = db.restore("dicom", 1)?;
+    let graph = subject
+        .snapshot()
+        .registered_workspace
+        .as_ref()
+        .context("graph")?;
+    assert_eq!(
+        graph.secondary[0].source,
+        StudySource::Dicom {
+            series_uid: fixtures::SERIES_UID.to_owned(),
+            files: members.iter().map(|(name, _)| dicom.join(name)).collect(),
+        }
+    );
     for (name, bytes) in &members {
         assert_eq!(fs::read(dicom.join(name))?, *bytes);
     }

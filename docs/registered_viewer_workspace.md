@@ -90,3 +90,22 @@ The current pane mixing state is runtime state; manifest format 4 is unchanged
 and remains exactly compatible with the persistence-only API. No patient data
 are used in tests or captures. Native qualification is run by hosted Linux,
 Windows and macOS jobs in the registered workspace workflow.
+
+## Local patient database
+
+OpenSDT and AsterSlice can use `session::patients::PatientDatabase::open` with
+a private application directory. Assign an opaque lowercase ASCII ID (letters,
+digits and hyphens, 1–64 bytes). Call `append(id, 0, source_manifest)` to
+create a record. Use `list()` for the latest revision per ID and pass the
+selected revision as the expected value when appending a new snapshot.
+A competing writer cannot overwrite an existing revision. Reopen a specific
+revision with `restore(id, version)` and pass it to
+`RegisteredViewer::from_workspace`, or select the JSON returned by
+`manifest(id, version)` in File → Open Registered Workspace.
+
+Each revision is a regular format-4 viewer session. Imports convert local
+references to absolute paths and verify the staged record before publication.
+Keep the corresponding asset files unchanged and accessible. This database
+does not copy image bytes or authenticate patient identity. Treat the entire
+directory as sensitive, including paths, labels and annotations. The host
+owns access controls, identity mapping, retention and backup.

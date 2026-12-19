@@ -622,6 +622,11 @@ mod tests {
         snapshot.show_crosshair = true;
         snapshot.active_tool = crate::tools::kind::ToolKind::Pan;
         save_to_file(&snapshot, &manifest)?;
+        let catalog = directory.path().join("patients");
+        let db = crate::session::patients::PatientDatabase::open(&catalog)?;
+        db.append("phantom", 0, &manifest)?;
+        let manifest = db.manifest("phantom", 1)?;
+        let snapshot = crate::session::load_from_file(&manifest)?;
         let assets = ["ct.nii", "mr.nii.gz", "labels.nii", "surface.obj"]
             .map(|file| directory.path().join(file));
         let before = assets
@@ -660,6 +665,10 @@ mod tests {
         );
         let extraction = viewer.registered.as_ref().context("registered subject")?;
         assert_eq!(extraction.model.workspace().snapshot(), &snapshot);
+        assert_eq!(
+            image_name(&extraction.model, RegisteredImage::Primary, true),
+            "Image 1"
+        );
         let initial_geometry = viewer.views.each_ref().map(|view| {
             (
                 view.source_size,
