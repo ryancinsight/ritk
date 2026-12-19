@@ -6,9 +6,11 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 
-use crate::header::{NiftiHeader, checked_spatial_pixdim, qfac_from_pixdim};
+use crate::header::{checked_spatial_pixdim, qfac_from_pixdim, NiftiHeader};
 use crate::shape::checked_voxel_count;
-use crate::spatial::{metadata_from_nifti_ras_affine, metadata_from_nifti_ras_affine_precise, InternalSpatialMetadata};
+use crate::spatial::{
+    metadata_from_nifti_ras_affine, metadata_from_nifti_ras_affine_precise, InternalSpatialMetadata,
+};
 use crate::{NiftiDocument, SpatialFormRelation};
 
 pub(crate) const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
@@ -179,8 +181,17 @@ impl NiftiDocument {
     /// and an active, non-conflicting patient orientation.
     pub fn to_image_precise<B: ComputeBackend>(&self, backend: &B) -> Result<Image<f32, B, 3>> {
         let header = NiftiHeader::parse(self.uncompressed_bytes())?;
-        anyhow::ensure!(header.xyzt_units & 7 == 2, "NIfTI spatial units must explicitly declare millimetres");
-        anyhow::ensure!(!matches!(self.header().spatial_forms, SpatialFormRelation::None | SpatialFormRelation::HandednessConflict), "missing or conflicting NIfTI patient orientation");
+        anyhow::ensure!(
+            header.xyzt_units & 7 == 2,
+            "NIfTI spatial units must explicitly declare millimetres"
+        );
+        anyhow::ensure!(
+            !matches!(
+                self.header().spatial_forms,
+                SpatialFormRelation::None | SpatialFormRelation::HandednessConflict
+            ),
+            "missing or conflicting NIfTI patient orientation"
+        );
         if header.sform_code <= 0 {
             checked_spatial_pixdim(header.pixdim)?;
             if header.qform_code > 0 {
@@ -188,12 +199,25 @@ impl NiftiDocument {
             }
         }
         let spatial = metadata_from_nifti_ras_affine_precise(header.affine_precise()?)?;
-        let (data, dims, spatial) = decode_with_spatial(self.uncompressed_bytes(), &header, spatial)?.into_single_volume()?;
-        Image::from_flat_on(data, dims, spatial.origin, spatial.spacing, spatial.direction, backend)
+        let (data, dims, spatial) =
+            decode_with_spatial(self.uncompressed_bytes(), &header, spatial)?
+                .into_single_volume()?;
+        Image::from_flat_on(
+            data,
+            dims,
+            spatial.origin,
+            spatial.spacing,
+            spatial.direction,
+            backend,
+        )
     }
 }
 
-fn decode_with_spatial(bytes: &[u8], header: &NiftiHeader, spatial: InternalSpatialMetadata) -> Result<DecodedNifti> {
+fn decode_with_spatial(
+    bytes: &[u8],
+    header: &NiftiHeader,
+    spatial: InternalSpatialMetadata,
+) -> Result<DecodedNifti> {
     let [nx, ny, nz] = dims_xyz(header)?;
     let voxel_count = checked_voxel_count(nx, ny, nz)?;
     let range = header.volume_byte_range(bytes.len())?;

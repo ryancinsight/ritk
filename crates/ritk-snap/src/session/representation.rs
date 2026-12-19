@@ -1,6 +1,6 @@
 use super::{
-    Annotation, NamedColorMap, RegisteredWorkspace, SessionFormat, SidebarTab, StudySource, ToolKind,
-    ViewerSessionSnapshot, ViewerState,
+    Annotation, NamedColorMap, RegisteredWorkspace, SessionFormat, SidebarTab, StudySource,
+    ToolKind, ViewerSessionSnapshot, ViewerState,
 };
 use serde::{Deserialize, Serialize};
 
@@ -101,7 +101,9 @@ impl<'a> From<&'a ViewerSessionSnapshot>
 impl TryFrom<ViewerSessionRepresentation<StudySource, Vec<Annotation>>> for ViewerSessionSnapshot {
     type Error = anyhow::Error;
 
-    fn try_from(representation: ViewerSessionRepresentation<StudySource, Vec<Annotation>>) -> anyhow::Result<Self> {
+    fn try_from(
+        representation: ViewerSessionRepresentation<StudySource, Vec<Annotation>>,
+    ) -> anyhow::Result<Self> {
         let ViewerSessionRepresentation {
             format,
             source,
@@ -128,8 +130,10 @@ impl TryFrom<ViewerSessionRepresentation<StudySource, Vec<Annotation>>> for View
             registered_workspace,
         } = representation;
         let version = SessionFormat::try_from(format).map_err(anyhow::Error::msg)?;
-        anyhow::ensure!((format == 4) == registered_workspace.is_some(),
-            "registered workspace requires format 4 and format 4 requires a workspace");
+        anyhow::ensure!(
+            (format == 4) == registered_workspace.is_some(),
+            "registered workspace requires format 4 and format 4 requires a workspace"
+        );
         let snapshot = Self {
             format: version,
             source,

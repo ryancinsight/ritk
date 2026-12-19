@@ -97,7 +97,8 @@ impl Serialize for ViewerSessionSnapshot {
     where
         S: Serializer,
     {
-        self.validate_workspace().map_err(serde::ser::Error::custom)?;
+        self.validate_workspace()
+            .map_err(serde::ser::Error::custom)?;
         representation::ViewerSessionRepresentation::from(self).serialize(serializer)
     }
 }
@@ -118,8 +119,10 @@ impl ViewerSessionSnapshot {
     fn validate_workspace(&self) -> Result<()> {
         if let Some(workspace) = &self.registered_workspace {
             workspace.validate()?;
-            anyhow::ensure!(self.source.as_ref() == Some(&workspace.primary.source),
-                "session primary source does not match registered workspace");
+            anyhow::ensure!(
+                self.source.as_ref() == Some(&workspace.primary.source),
+                "session primary source does not match registered workspace"
+            );
         }
         Ok(())
     }

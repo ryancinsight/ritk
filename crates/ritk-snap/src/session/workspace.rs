@@ -5,20 +5,23 @@
 //! No registration or resampling is performed by persistence.
 
 use super::StudySource;
-use anyhow::{Context, Result, ensure};
+use anyhow::{ensure, Context, Result};
 use ritk_annotation::LabelTable;
-use ritk_registration::{AffineTransform, classical::spatial::transform_point};
+use ritk_registration::{classical::spatial::transform_point, AffineTransform};
 use ritk_spatial::Direction;
 use serde::{Deserialize, Serialize};
-use std::{collections::{BTreeMap, BTreeSet}, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 mod revision;
-pub use revision::FileRevision;
 pub(super) use revision::write_manifest;
+pub use revision::FileRevision;
 #[cfg(not(target_arch = "wasm32"))]
 mod reopen;
 #[cfg(not(target_arch = "wasm32"))]
-pub use reopen::{OpenedWorkspace, open_registered_workspace};
+pub use reopen::{open_registered_workspace, OpenedWorkspace};
 
 /// Physical axis convention; other conventions require explicit conversion
 /// by the capture/import boundary before creating a registered workspace.
@@ -61,16 +64,29 @@ pub struct FrameTransform {
 impl FrameTransform {
     fn validate(&self) -> Result<()> {
         let m = &self.matrix;
-        ensure!(m.iter().all(|x| x.is_finite()) && m[12..] == [0., 0., 0., 1.],
-            "invalid homogeneous transform {} -> {}", self.from, self.to);
-        let linear = Direction::<3>::from_row_major([
-            m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10],
-        ]);
-        ensure!(linear.determinant().is_finite() && linear.determinant() > 0.0
-            && linear.try_inverse().is_some(),
-            "singular or reflected transform {} -> {}", self.from, self.to);
+        ensure!(
+            m.iter().all(|x| x.is_finite()) && m[12..] == [0., 0., 0., 1.],
+            "invalid homogeneous transform {} -> {}",
+            self.from,
+            self.to
+        );
+        let linear =
+            Direction::<3>::from_row_major([m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]]);
+        ensure!(
+            linear.determinant().is_finite()
+                && linear.determinant() > 0.0
+                && linear.try_inverse().is_some(),
+            "singular or reflected transform {} -> {}",
+            self.from,
+            self.to
+        );
         if self.kind == TransformKind::Rigid {
-            ensure!(linear.is_proper_rotation(), "non-rigid pose {} -> {}", self.from, self.to);
+            ensure!(
+                linear.is_proper_rotation(),
+                "non-rigid pose {} -> {}",
+                self.from,
+                self.to
+            );
         }
         Ok(())
     }
@@ -89,7 +105,10 @@ impl VolumeReference {
     fn validate(&self) -> Result<()> {
         let paths: &[std::path::PathBuf] = match &self.source {
             StudySource::Path(path) => {
-                ensure!(is_nifti(path), "registered single-file volumes must be NIfTI");
+                ensure!(
+                    is_nifti(path),
+                    "registered single-file volumes must be NIfTI"
+                );
                 std::slice::from_ref(path)
             }
             StudySource::Dicom { series_uid, files } => {
@@ -97,9 +116,15 @@ impl VolumeReference {
                 files
             }
         };
-        ensure!(!paths.is_empty() && paths.len() == self.revisions.len()
-            && paths.iter().zip(&self.revisions).all(|(path, revision)| path == &revision.path),
-            "revisions must match the exact ordered volume source membership");
+        ensure!(
+            !paths.is_empty()
+                && paths.len() == self.revisions.len()
+                && paths
+                    .iter()
+                    .zip(&self.revisions)
+                    .all(|(path, revision)| path == &revision.path),
+            "revisions must match the exact ordered volume source membership"
+        );
         Ok(())
     }
 }
@@ -148,12 +173,24 @@ pub struct RegisteredWorkspace {
 impl RegisteredWorkspace {
     /// Validate the graph and source closure without opening any file.
     pub fn validate(&self) -> Result<()> {
-        ensure!(!self.secondary.is_empty(), "registered workspace requires a secondary volume");
-        ensure!(self.labels.frame == self.primary.frame, "canonical labels must use primary frame");
-        ensure!(is_nifti(&self.labels.file.path), "canonical labels require single-file NIfTI");
+        ensure!(
+            !self.secondary.is_empty(),
+            "registered workspace requires a secondary volume"
+        );
+        ensure!(
+            self.labels.frame == self.primary.frame,
+            "canonical labels must use primary frame"
+        );
+        ensure!(
+            is_nifti(&self.labels.file.path),
+            "canonical labels require single-file NIfTI"
+        );
         let mut label_ids = BTreeSet::new();
         for entry in self.labels.table.entries() {
-            ensure!(label_ids.insert(u32::from(entry.id)), "duplicate canonical label ID");
+            ensure!(
+                label_ids.insert(u32::from(entry.id)),
+                "duplicate canonical label ID"
+            );
         }
         let root = self.primary.frame.as_str();
         let mut frames = BTreeSet::from([root]);
@@ -164,18 +201,30 @@ impl RegisteredWorkspace {
         }
         for mesh in &self.meshes {
             frames.insert(mesh.frame.as_str());
-            ensure!(mesh.file.path.extension().is_some_and(|ext| {
-                ext.eq_ignore_ascii_case("obj") || ext.eq_ignore_ascii_case("ply")
-                    || ext.eq_ignore_ascii_case("stl") || ext.eq_ignore_ascii_case("vtk")
-                    || ext.eq_ignore_ascii_case("vtp")
-            }), "unsupported single-file mesh format: {}", mesh.file.path.display());
+            ensure!(
+                mesh.file.path.extension().is_some_and(|ext| {
+                    ext.eq_ignore_ascii_case("obj")
+                        || ext.eq_ignore_ascii_case("ply")
+                        || ext.eq_ignore_ascii_case("stl")
+                        || ext.eq_ignore_ascii_case("vtk")
+                        || ext.eq_ignore_ascii_case("vtp")
+                }),
+                "unsupported single-file mesh format: {}",
+                mesh.file.path.display()
+            );
         }
         for edge in &self.transforms {
             edge.validate()?;
-            ensure!(edge.from != edge.to && edge.from != root,
-                "invalid transform direction from {}", edge.from);
-            ensure!(edges.insert(edge.from.as_str(), edge.to.as_str()).is_none(),
-                "ambiguous transform chain for {}", edge.from);
+            ensure!(
+                edge.from != edge.to && edge.from != root,
+                "invalid transform direction from {}",
+                edge.from
+            );
+            ensure!(
+                edges.insert(edge.from.as_str(), edge.to.as_str()).is_none(),
+                "ambiguous transform chain for {}",
+                edge.from
+            );
             frames.insert(edge.from.as_str());
             frames.insert(edge.to.as_str());
         }
@@ -185,20 +234,27 @@ impl RegisteredWorkspace {
             let mut visited = BTreeSet::new();
             while cursor != root {
                 ensure!(visited.insert(cursor), "cyclic transform chain for {frame}");
-                cursor = edges.get(cursor).copied()
+                cursor = edges
+                    .get(cursor)
+                    .copied()
                     .with_context(|| format!("missing directed transform for frame {cursor}"))?;
             }
         }
         let mut paths = BTreeSet::new();
         for asset in self.files() {
             asset.validate()?;
-            ensure!(paths.insert(&asset.path), "duplicate asset path {}", asset.path.display());
+            ensure!(
+                paths.insert(&asset.path),
+                "duplicate asset path {}",
+                asset.path.display()
+            );
         }
         Ok(())
     }
 
     pub(super) fn files(&self) -> impl Iterator<Item = &FileRevision> {
-        std::iter::once(&self.primary).chain(&self.secondary)
+        std::iter::once(&self.primary)
+            .chain(&self.secondary)
             .flat_map(|volume| &volume.revisions)
             .chain(std::iter::once(&self.labels.file))
             .chain(self.meshes.iter().map(|mesh| &mesh.file))
@@ -219,9 +275,15 @@ impl RegisteredWorkspace {
         self.validate()?;
         let mut paths = BTreeSet::new();
         for asset in self.files() {
-            let path = asset.resolved_path(session_path).canonicalize()
+            let path = asset
+                .resolved_path(session_path)
+                .canonicalize()
                 .with_context(|| format!("missing workspace asset {}", asset.path.display()))?;
-            ensure!(paths.insert(path), "aliased workspace asset {}", asset.path.display());
+            ensure!(
+                paths.insert(path),
+                "aliased workspace asset {}",
+                asset.path.display()
+            );
         }
         Ok(())
     }
@@ -237,11 +299,19 @@ impl RegisteredWorkspace {
                 return Ok(point);
             }
             let mut edges = self.transforms.iter().filter(|edge| edge.from == cursor);
-            let edge = edges.next().with_context(|| format!("missing directed transform for frame {cursor}"))?;
-            ensure!(edges.next().is_none(), "ambiguous transform chain for {cursor}");
+            let edge = edges
+                .next()
+                .with_context(|| format!("missing directed transform for frame {cursor}"))?;
+            ensure!(
+                edges.next().is_none(),
+                "ambiguous transform chain for {cursor}"
+            );
             edge.validate()?;
             point = transform_point(&point, &AffineTransform::new(edge.matrix));
-            ensure!(point.iter().all(|x| x.is_finite()), "non-finite transformed landmark");
+            ensure!(
+                point.iter().all(|x| x.is_finite()),
+                "non-finite transformed landmark"
+            );
             cursor = &edge.to;
         }
         anyhow::bail!("cyclic transform chain for {frame}")
@@ -254,10 +324,18 @@ impl RegisteredWorkspace {
         let mut chain = Vec::new();
         let mut cursor = frame;
         while cursor != self.primary.frame {
-            ensure!(chain.len() < self.transforms.len(), "cyclic or missing transform chain for {frame}");
+            ensure!(
+                chain.len() < self.transforms.len(),
+                "cyclic or missing transform chain for {frame}"
+            );
             let mut edges = self.transforms.iter().filter(|edge| edge.from == cursor);
-            let edge = edges.next().with_context(|| format!("missing directed transform for frame {cursor}"))?;
-            ensure!(edges.next().is_none(), "ambiguous transform chain for {cursor}");
+            let edge = edges
+                .next()
+                .with_context(|| format!("missing directed transform for frame {cursor}"))?;
+            ensure!(
+                edges.next().is_none(),
+                "ambiguous transform chain for {cursor}"
+            );
             edge.validate()?;
             chain.push(edge);
             cursor = &edge.to;
@@ -265,11 +343,17 @@ impl RegisteredWorkspace {
         let mut point = point;
         for edge in chain.into_iter().rev() {
             let m = &edge.matrix;
-            let linear = Direction::<3>::from_row_major([m[0],m[1],m[2],m[4],m[5],m[6],m[8],m[9],m[10]]);
+            let linear = Direction::<3>::from_row_major([
+                m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10],
+            ]);
             let inverse = linear.try_inverse().context("non-invertible transform")?;
-            let centered = ritk_spatial::Vector::new([point[0]-m[3], point[1]-m[7], point[2]-m[11]]);
+            let centered =
+                ritk_spatial::Vector::new([point[0] - m[3], point[1] - m[7], point[2] - m[11]]);
             point = (inverse * centered).to_array();
-            ensure!(point.iter().all(|x| x.is_finite()), "non-finite inverse landmark");
+            ensure!(
+                point.iter().all(|x| x.is_finite()),
+                "non-finite inverse landmark"
+            );
         }
         Ok(point)
     }
@@ -281,7 +365,8 @@ impl RegisteredWorkspace {
         point: [aequitas::systems::si::quantities::Length; 3],
     ) -> Result<[aequitas::systems::si::quantities::Length; 3]> {
         use aequitas::systems::si::{quantities::Length, units::Millimeter};
-        Ok(self.reference_point_mm(frame, point.map(|x| x.in_unit::<Millimeter>()))?
+        Ok(self
+            .reference_point_mm(frame, point.map(|x| x.in_unit::<Millimeter>()))?
             .map(Length::from_unit::<Millimeter>))
     }
 }

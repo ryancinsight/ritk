@@ -30,7 +30,10 @@ pub use gltf::write_gltf;
 
 /// Decode a single-file surface from already verified bytes using the
 /// same readers as path-based import. The extension has no leading dot.
-pub fn read_surface_from_bytes(extension: &str, bytes: &[u8]) -> anyhow::Result<crate::VtkPolyData> {
+pub fn read_surface_from_bytes(
+    extension: &str,
+    bytes: &[u8],
+) -> anyhow::Result<crate::VtkPolyData> {
     let surface = match extension.to_ascii_lowercase().as_str() {
         "obj" => obj::reader::parse_obj(bytes),
         "ply" => ply::reader::parse_ply(bytes),
@@ -39,9 +42,15 @@ pub fn read_surface_from_bytes(extension: &str, bytes: &[u8]) -> anyhow::Result<
         "vtp" => polydata_xml::reader::parse_vtp_bytes(bytes),
         _ => anyhow::bail!("unsupported surface extension {extension}"),
     }?;
-    surface.validate().map_err(|error| anyhow::anyhow!("{error}"))?;
+    surface
+        .validate()
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
     anyhow::ensure!(
-        surface.points.iter().flatten().all(|value| value.is_finite())
+        surface
+            .points
+            .iter()
+            .flatten()
+            .all(|value| value.is_finite())
             && (!surface.polygons.is_empty() || !surface.triangle_strips.is_empty())
             && surface.polygons.iter().all(|face| face.len() >= 3)
             && surface.triangle_strips.iter().all(|face| face.len() >= 3),
