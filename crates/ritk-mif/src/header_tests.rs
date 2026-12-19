@@ -18,7 +18,7 @@ file: . 0
 END
 ";
     let mut reader = Cursor::new(input.as_bytes());
-    let header = parse_mif_header(&mut reader).unwrap();
+    let header = parse_mif_header(&mut reader).expect("test header parses");
 
     assert_eq!(header.entries.get("dim").unwrap().as_line(), "128 128 60");
     assert_eq!(
@@ -44,7 +44,7 @@ file: . 0
 END
 ";
     let mut reader = Cursor::new(input.as_bytes());
-    let header = parse_mif_header(&mut reader).unwrap();
+    let header = parse_mif_header(&mut reader).expect("test header parses");
 
     let transform = header.entries.get("transform").unwrap();
     assert!(transform.is_block(), "transform should be a block");
@@ -68,7 +68,7 @@ file: . 0
 END
 ";
     let mut reader = Cursor::new(input.as_bytes());
-    let header = parse_mif_header(&mut reader).unwrap();
+    let header = parse_mif_header(&mut reader).expect("test header parses");
 
     assert_eq!(
         header.entries.get("dim").unwrap().as_line(),
@@ -94,7 +94,7 @@ file: . 0
 END
 ";
     let mut reader = Cursor::new(input.as_bytes());
-    let header = parse_mif_header(&mut reader).unwrap();
+    let header = parse_mif_header(&mut reader).expect("test header parses");
 
     let comments = header.entries.get("comments").unwrap().as_line();
     assert!(comments.contains("very long comment"));
@@ -259,21 +259,21 @@ file: data.dat 16 # detached
 END # end of header
 trailing bytes";
     let mut reader = Cursor::new(input.as_bytes());
-    let header = parse_mif_header(&mut reader).unwrap();
-    let entry = |key: &str| header.entries.get(key).unwrap();
+    let header = parse_mif_header(&mut reader).expect("test header parses");
+    let entry = |key: &str| header.entries.get(key).expect("test fixture is valid");
 
     assert_eq!(entry("dim").as_line(), "4,3,2");
     assert_eq!(
-        super::parse_dim(entry("dim").as_line(), 3).unwrap(),
+        super::parse_dim(entry("dim").as_line(), 3).expect("test fixture is valid"),
         vec![4, 3, 2]
     );
     assert_eq!(
-        parse_f64_vec(entry("vox").as_line()).unwrap(),
+        parse_f64_vec(entry("vox").as_line()).expect("test fixture is valid"),
         vec![2.0, 2.0, 2.0]
     );
     assert_eq!(entry("layout").as_line(), "+0,+1,+2");
     assert_eq!(entry("file").as_line(), "data.dat 16");
-    let transform = parse_transform(&entry("transform").as_block()).unwrap();
+    let transform = parse_transform(&entry("transform").as_block()).expect("test fixture is valid");
     assert_eq!(transform[0], [1.0, 0.0, 0.0, 0.0]);
     assert_eq!(transform[2], [0.0, 0.0, 1.0, 0.0]);
     // The comment-only line added no key, and nothing after END was read.

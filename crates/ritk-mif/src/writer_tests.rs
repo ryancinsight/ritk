@@ -90,9 +90,9 @@ fn write_mif_series_rejects_a_volume_with_another_direction() {
             direction,
             &backend,
         )
-        .unwrap()
+        .expect("test fixture is valid")
     };
-    // Rows and columns 1 and 2 swapped: a proper axis permutation, same
+    // Rows and columns 1 and 2 swapped: an improper axis permutation, same
     // origin and spacing.
     let swapped = Direction::from_row_major([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0]);
     let path = unique_temp_path("direction_series_test", "mif");
