@@ -16,6 +16,7 @@ license.workspace = true
 ritk-image = { path = "../ritk-image", version = "0.8.0" }
 ritk-image-io = { workspace = true }
 ritk-spatial = { workspace = true }
+aequitas = { workspace = true }
 anyhow = { workspace = true }
 consus-core = { workspace = true }
 tracing = { workspace = true }
