@@ -1,4 +1,4 @@
-"""Independent single-file oracle. Paired ni1/ni2 support tracks #1635."""
+"""Independent single-file and paired NIfTI-1/2 oracle."""
 import ast
 import gzip
 import itertools
@@ -9,6 +9,8 @@ import nibabel as nib
 import numpy as np
 
 TYPES = "u1 i1 u2 i2 u4 i4 u8 i8 f4 f8".split()
+PAIRS = {1: nib.Nifti1Pair, 2: nib.Nifti2Pair}
+CASE_COUNT = 2 * 2 * len(TYPES) * 2 * 2 + 24
 SHAPE = (4, 3, 2)
 EXT = b"ritk-independent-extension"
 Q = np.diag([1.25, 2.5, -4., 1.])
@@ -31,17 +33,36 @@ def samples(kind):
     return data.reshape(SHAPE, order="F")
 
 
+def member(path):
+    content = path.read_bytes()
+    return gzip.decompress(content) if path.suffix == ".gz" else content
+
+
+def pair_map(cls, header, image):
+    # NiBabel's filename inference assumes identical compression for both files.
+    return cls.make_file_map({"header": str(header), "image": str(image)})
+
+
 def generate(root):
     # The pinned nibabel wheel includes this public multi-volume test image.
     example = Path(nib.__file__).parent / "tests/data/example4d.nii.gz"
     (root / "example.nii.gz").write_bytes(example.read_bytes())
+    for version, cls in PAIRS.items():
+        series = cls.from_image(nib.load(example))
+        series.header.extensions.clear()
+        header_path = root / f"example{version}.hdr"
+        series.to_filename(header_path)
+        assert header_path.stat().st_size == cls.header_class.sizeof_hdr
     names = []
-    for version, endian, kind, mode in itertools.product(
-            (1, 2), "<>", TYPES, ("identity", "scaled")):
-        cls = nib.Nifti1Image if version == 1 else nib.Nifti2Image
+    for version, endian, kind, mode, paired in itertools.product(
+            (1, 2), "<>", TYPES, ("identity", "scaled"), (False, True)):
+        cls = PAIRS[version] if paired else (nib.Nifti1Image if version == 1 else nib.Nifti2Image)
         header = cls.header_class(endianness=endian)
         header.set_data_dtype(kind)
         data = samples(kind)
+        if paired and kind == "u1":
+            # A raw .img may begin with gzip magic.
+            data[0, 0, 0], data[1, 0, 0] = 0x1F, 0x8B
         img = cls(data, None, header=header)
         img.set_qform(Q, code=1)
         img.set_sform(S, code=2 if mode == "scaled" else 0)
@@ -50,14 +71,28 @@ def generate(root):
         img.header.extensions.append(nib.nifti1.Nifti1Extension(6, EXT))
         img.header.set_slope_inter(*((1., 0.) if mode == "identity" else (-0.5, 8.)))
         name = f"{version}-{'be' if endian == '>' else 'le'}-{kind}-{mode}"
+        if paired:
+            name += "-pair"
         folder = root / name
         folder.mkdir()
         names.append(name)
-        nib.save(img, folder / "in.nii.gz")
-        proxy = nib.load(folder / "in.nii.gz")
+        if paired:
+            header_ext = ".hdr.gz" if endian == ">" else ".hdr"
+            image_ext = ".img.gz" if mode == "scaled" else ".img"
+            files = pair_map(cls, folder / f"in{header_ext}", folder / f"in{image_ext}")
+            offset = 32 if kind.startswith("i") else 0
+            img.header.set_data_offset(offset)
+            img.to_file_map(files)
+            proxy = cls.from_file_map(files)
+            assert proxy.dataobj.offset == offset
+            # Alternate which member is passed to the RITK path APIs.
+            (folder / "pair").write_text(image_ext if kind.startswith("u") else header_ext)
+        else:
+            nib.save(img, folder / "in.nii.gz")
+            proxy = nib.load(folder / "in.nii.gz")
         assert proxy.header.endianness == endian
         exact(proxy.dataobj.get_unscaled(), data)
-        if kind != "i2" or mode != "identity":
+        if paired or kind != "i2" or mode != "identity":
             continue
         original = gzip.decompress((folder / "in.nii.gz").read_bytes())
         for case, slope, inter in [
@@ -74,7 +109,7 @@ def generate(root):
             if case in ("repair", "invalid"):
                 (variant / case).touch()
             (variant / "in.nii.gz").write_bytes(gzip.compress(raw))
-    assert len(names) == 104
+    assert len(names) == CASE_COUNT
     (root / "cases").write_text("\n".join(names))
 
 
@@ -91,9 +126,22 @@ def verify(folder):
         except nib.spatialimages.HeaderDataError:
             return
         raise AssertionError("accepted nonfinite active intercept")
-    src = nib.load(path)
+    marker = folder / "pair"
+    paired = marker.exists()
+    suffix = marker.read_text() if paired else ".nii"
+
+    def output(name):
+        return nib.load(folder / f"{name}{suffix}")
+
+    if paired:
+        cls = PAIRS[int(folder.name.split("-")[0])]
+        (path,) = folder.glob("in.hdr*")
+        (payload,) = folder.glob("in.img*")
+        src = cls.from_file_map(pair_map(cls, path, payload))
+    else:
+        src = nib.load(path)
     h, p = src.header, src.dataobj
-    image = nib.load(folder / "image.nii")
+    image = output("image")
     assert type(image) is type(src) and image.shape == SHAPE
     raw = p.get_unscaled()
     expected = raw if (p.slope, p.inter) == (1, 0) else src.get_fdata()
@@ -114,22 +162,39 @@ def verify(folder):
             np.testing.assert_allclose(obj.affine, affine, atol=1e-6)
         return
     np.testing.assert_allclose(image.affine, src.affine, atol=1e-6)
-    original = gzip.decompress(path.read_bytes())
-    assert (folder / "copy.nii").read_bytes() == original
-    assert nib.load(folder / "copy.nii").header.extensions[0].get_content() == EXT
+    original = member(path)
+    if paired:
+        # The in-memory document uses the equivalent single-file layout.
+        # Re-emission drops image padding and canonicalizes pair vox_offset to 0.
+        offset = len(original)
+        canonical = bytearray(original)
+        np.frombuffer(canonical, dtype=h.structarr.dtype, count=1)["vox_offset"] = 0
+        samples = member(payload)[p.offset:]
+        gz = ".gz" if suffix.endswith(".gz") else ""
+        assert member(folder / f"copy.hdr{gz}") == canonical
+        assert member(folder / f"copy.img{gz}") == samples
+        header, image_path = folder / "mixed.hdr.gz", folder / "mixed.img"
+        assert member(header) == canonical
+        assert member(image_path) == samples
+        mixed = cls.from_file_map(pair_map(cls, header, image_path))
+        exact(mixed.dataobj.get_unscaled(), raw)
+    else:
+        offset = p.offset
+        assert (folder / "copy.nii").read_bytes() == original
+    assert output("copy").header.extensions[0].get_content() == EXT
     fields = np.frombuffer(original, dtype=h.structarr.dtype, count=1)[0]
     parsed = (folder / "header").read_text().translate(str.maketrans("", "", "[],"))
     np.testing.assert_array_equal(np.fromstring(parsed, sep=" "), [
-        *h["dim"], *h["pixdim"], h["datatype"], h["bitpix"], p.offset,
+        *h["dim"], *h["pixdim"], h["datatype"], h["bitpix"], offset,
         h["qform_code"], h["sform_code"], h["xyzt_units"],
         fields["scl_slope"], fields["scl_inter"]])
-    stored = nib.load(folder / "stored.nii")
+    stored = output("stored")
     assert type(stored) is type(src)
     exact(stored.dataobj.get_unscaled(), raw)
     assert (stored.dataobj.slope, stored.dataobj.inter) == (p.slope, p.inter)
     np.testing.assert_allclose(stored.affine, src.affine, atol=1e-6)
     if h["datatype"] == 768:
-        labels = nib.load(folder / "labels.nii")
+        labels = output("labels")
         assert type(labels) is type(src)
         np.testing.assert_allclose(labels.affine, src.affine, atol=1e-6)
         exact(labels.dataobj.get_unscaled(), raw)
@@ -147,8 +212,15 @@ if __name__ == "__main__":
         np.testing.assert_array_equal(result.get_fdata(), src.get_fdata().astype("f4"))
         np.testing.assert_allclose(result.affine, src.affine, atol=1e-5)
         print(f"example4d: {src.shape}, {np.prod(src.shape)} samples passed")
+        for version, suffix in [(1, ".hdr"), (2, ".img.gz")]:
+            source = nib.load(root / f"example{version}.hdr")
+            result = nib.load(root / f"series{version}{suffix}")
+            assert type(result) is type(source) is PAIRS[version]
+            np.testing.assert_array_equal(result.get_fdata(), source.get_fdata().astype("f4"))
+            np.testing.assert_allclose(result.affine, source.affine, atol=1e-5)
+            print(f"NIfTI-{version} pair: {np.prod(source.shape)} samples passed")
         cases = (root / "cases").read_text().splitlines()
-        assert len(cases) == 104
+        assert len(cases) == CASE_COUNT
         for case in cases:
             try:
                 verify(root / case)
