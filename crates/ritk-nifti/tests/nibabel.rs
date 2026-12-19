@@ -3,7 +3,7 @@ use anyhow::{ensure, Context, Result};
 use coeus_core::SequentialBackend;
 use ritk_nifti::{
     read_nifti, read_nifti_labels, write_nifti, write_nifti2, write_nifti2_labels,
-    write_nifti_labels, NiftiDocument, NiftiVersion,
+    write_nifti_labels, NiftiDocument, NiftiStoredReadError, NiftiVersion,
 };
 use std::fs;
 use std::path::Path;
@@ -34,10 +34,35 @@ fn nibabel_round_trip() -> Result<()> {
 fn check_case(dir: &Path) -> Result<()> {
     let path = dir.join("in.nii.gz");
     if dir.join("invalid").exists() {
-        ensure!(read_nifti(&path, &SequentialBackend).is_err());
+        let error = read_nifti(&path, &SequentialBackend)
+            .err()
+            .context("accepted invalid calibration")?;
+        ensure!(error.is::<ritk_image_io::CalibrationError>());
+        ensure!(matches!(
+            NiftiDocument::read(&path)?.to_stored_series(),
+            Err(NiftiStoredReadError::Calibration(_))
+        ));
         return Ok(());
     }
     let image = read_nifti(&path, &SequentialBackend)?;
+    // Inspect the reader directly so inverse writer errors cannot cancel.
+    ensure!(image.shape() == [2, 3, 4]);
+    let mut grid = Vec::new();
+    for row in 0..3 {
+        grid.push(image.origin()[row]);
+        for col in 0..3 {
+            grid.push(image.direction()[(row, col)] * image.spacing()[col]);
+        }
+    }
+    fs::write(dir.join("grid"), format!("{grid:?}"))?;
+    let pixels = image.data_slice().context("expected contiguous image")?;
+    fs::write(
+        dir.join("pixels"),
+        pixels
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect::<Vec<_>>(),
+    )?;
     let doc = NiftiDocument::read(&path)?;
     let h = doc.header();
     let output = dir.join("image.nii");
@@ -46,7 +71,10 @@ fn check_case(dir: &Path) -> Result<()> {
         NiftiVersion::Two => write_nifti2(output, &image, &SequentialBackend)?,
     }
     if dir.join("repair").exists() {
-        ensure!(doc.to_stored_series().is_err());
+        ensure!(matches!(
+            doc.to_stored_series(),
+            Err(NiftiStoredReadError::Spatial(_))
+        ));
         return Ok(());
     }
     fs::write(
@@ -72,17 +100,21 @@ fn check_case(dir: &Path) -> Result<()> {
     if h.datatype_code == 768 {
         let (labels, shape) = read_nifti_labels(&path)?;
         let output = dir.join("labels.nii");
-        let identity = [1., 0., 0., 0., 1., 0., 0., 0., 1.];
+        ensure!(shape == [2, 3, 4]);
+        let origin = std::array::from_fn(|i| image.origin()[i] as f32);
+        let spacing = std::array::from_fn(|i| image.spacing()[i] as f32);
+        let direction = std::array::from_fn(|i| image.direction()[(i / 3, i % 3)] as f32);
         match h.version {
             NiftiVersion::One => {
-                write_nifti_labels(output, &labels, shape, [0.; 3], [1.; 3], identity)?;
+                write_nifti_labels(output, &labels, shape, origin, spacing, direction)?;
             }
             NiftiVersion::Two => {
-                write_nifti2_labels(output, &labels, shape, [0.; 3], [1.; 3], identity)?;
+                write_nifti2_labels(output, &labels, shape, origin, spacing, direction)?;
             }
         }
     } else if matches!(h.datatype_code, 256 | 1024 | 1280 | 64) {
-        ensure!(read_nifti_labels(&path).is_err());
+        let error = read_nifti_labels(&path).expect_err("unsupported label type");
+        ensure!(format!("{error:#}").contains("label convenience reader does not support"));
     }
     Ok(())
 }

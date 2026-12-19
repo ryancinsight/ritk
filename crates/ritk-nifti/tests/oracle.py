@@ -1,4 +1,5 @@
 """Independent single-file oracle. Paired ni1/ni2 support tracks #1635."""
+import ast
 import gzip
 import itertools
 from pathlib import Path
@@ -52,7 +53,7 @@ def generate(root):
         nib.save(img, folder / "in.nii.gz")
         proxy = nib.load(folder / "in.nii.gz")
         assert proxy.header.endianness == endian
-        np.testing.assert_array_equal(proxy.dataobj.get_unscaled(), data)
+        exact(proxy.dataobj.get_unscaled(), data)
         if kind != "i2" or mode != "identity":
             continue
         original = gzip.decompress((folder / "in.nii.gz").read_bytes())
@@ -93,7 +94,15 @@ def verify(folder):
     assert type(image) is type(src) and image.shape == SHAPE
     raw = p.get_unscaled()
     expected = raw if (p.slope, p.inter) == (1, 0) else src.get_fdata()
-    np.testing.assert_array_equal(np.asarray(image.dataobj), expected.astype("f4"))
+    expected = expected.astype("f4")
+    assert (image.dataobj.slope, image.dataobj.inter) == (1, 0)
+    exact(image.dataobj.get_unscaled(), expected)
+    exact(np.fromfile(folder / "pixels", dtype="<f4"), expected.ravel(order="F"))
+    grid = np.array(ast.literal_eval((folder / "grid").read_text())).reshape(3, 4)
+    ras = src.affine.copy()
+    if (folder / "repair").exists():
+        ras[:3, :3] = np.diag([1, 1, -4])
+    np.testing.assert_allclose(grid, np.diag([-1, -1, 1]) @ ras[:3, ::-1], atol=1e-6)
     if (folder / "repair").exists():
         # nifti_clib uses sign and unit fallback. nibabel uses +1 and abs.
         for obj, diag in [(src, [3, 1, 4]), (image, [1, 1, -4])]:
@@ -119,6 +128,7 @@ def verify(folder):
     if h["datatype"] == 768:
         labels = nib.load(folder / "labels.nii")
         assert type(labels) is type(src)
+        np.testing.assert_allclose(labels.affine, src.affine, atol=1e-6)
         exact(labels.dataobj.get_unscaled(), raw)
         np.testing.assert_array_equal(np.asarray(labels.dataobj), raw)
 
