@@ -45,9 +45,9 @@ fn reject_invalid_pair_framing() -> Result<()> {
     assert!(read_nifti(&hdr, &SequentialBackend).is_err());
     fs::remove_file(&img)?;
     assert!(NiftiDocument::read(&hdr).is_err());
-    let missing = read_nifti(&hdr, &SequentialBackend)
-        .err()
-        .expect("missing payload");
+    let Err(missing) = read_nifti(&hdr, &SequentialBackend) else {
+        anyhow::bail!("accepted missing payload");
+    };
     assert_eq!(missing.chain().count(), 1);
     assert_eq!(missing.to_string(), "Failed to read NIfTI file");
     Ok(())
