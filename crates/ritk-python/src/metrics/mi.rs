@@ -1,7 +1,7 @@
 //! Histogram-based Mutual Information variants plus entropy pyfunction wrappers.
 //!
 //! Delegates all variants to `ritk_statistics::information`:
-//! - "standard":   hard nearest-bin assignment — `mutual_information`
+//! - "standard":   hard equal-width interval assignment — `mutual_information`
 //! - "normalized": symmetric uncertainty 2·I/(H(A)+H(B)) ∈ `[0, 1]` — `symmetric_uncertainty`
 //! - "mattes":     bilinear soft-binning (Mattes 2003) — `mutual_information_mattes`
 //!
@@ -36,7 +36,8 @@ pub(super) fn mi_slices(a: &[f32], b: &[f32], num_bins: usize, variant: &str) ->
 /// Marginal Shannon entropy H(X) of a single image.
 ///
 /// # Formula
-/// H(X) = −Σₖ p(k) log p(k)
+/// H(X) = −Σₖ p(k) log p(k) in nats.
+/// Constant images have zero entropy. Nonfinite samples are rejected.
 ///
 /// # Arguments
 /// - `image`: 3D image.
@@ -56,7 +57,8 @@ pub fn compute_entropy(image: &PyImage, num_bins: usize) -> RitkResult<f64> {
 /// Both images must have identical shapes.
 ///
 /// # Formula
-/// H(X,Y) = −Σⱼₖ p(j,k) log p(j,k)
+/// H(X,Y) = −Σⱼₖ p(j,k) log p(j,k) in nats.
+/// Nonfinite samples in either image are rejected.
 ///
 /// # Arguments
 /// - `num_bins`: histogram bins per axis (default 64).
@@ -122,7 +124,9 @@ pub fn compute_symmetric_uncertainty(
 /// - `variant`: `"mattes"` (default), `"standard"`, or `"normalized"`.
 ///
 /// # Formula
-/// MI = H(A) + H(B) − H(A,B)
+/// MI = H(A) + H(B) − H(A,B) in nats (except normalized, dimensionless).
+/// Standard uses equal-width hard bins; Mattes uses separate bilinear weights.
+/// Nonfinite samples in either image are rejected.
 #[pyfunction]
 #[pyo3(signature = (fixed, moving, num_bins=64, variant="mattes"))]
 pub fn compute_mutual_information(

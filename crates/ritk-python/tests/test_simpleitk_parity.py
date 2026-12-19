@@ -3705,19 +3705,15 @@ def _min_max(values: np.ndarray) -> tuple[float, float]:
 
 
 def _hard_histogram(values: np.ndarray, bins: int) -> np.ndarray:
+    """Independent equal-width counts, with a closed last interval."""
     flat = np.asarray(values, dtype=np.float64).ravel()
     minimum, maximum = _min_max(flat)
-    scale = (
-        0.0
-        if abs(maximum - minimum) < np.finfo(np.float64).eps
-        else (bins - 1) / (maximum - minimum)
-    )
-    histogram = np.zeros(bins, dtype=np.float64)
-    for value in flat:
-        bin_index = int(np.clip((value - minimum) * scale, 0.0, bins - 1))
-        histogram[bin_index] += 1.0
-    histogram /= flat.size
-    return histogram
+    if minimum == maximum:
+        histogram = np.zeros(bins, dtype=np.float64)
+        histogram[0] = 1.0
+        return histogram
+    counts, _ = np.histogram(flat, bins=bins, range=(minimum, maximum))
+    return counts.astype(np.float64) / flat.size
 
 
 def _hard_joint_histogram(arrays: list[np.ndarray], bins: int) -> np.ndarray:
@@ -3727,25 +3723,19 @@ def _hard_joint_histogram(arrays: list[np.ndarray], bins: int) -> np.ndarray:
     if len(arrays) == 1:
         return _hard_histogram(arrays[0], bins)
     flat_arrays = [np.asarray(arr, dtype=np.float64).ravel() for arr in arrays]
-    ranges = [_min_max(arr) for arr in flat_arrays]
-    scales = [
-        0.0
-        if abs(maximum - minimum) < np.finfo(np.float64).eps
-        else (bins - 1) / (maximum - minimum)
-        for minimum, maximum in ranges
-    ]
-    joint_size = bins ** len(arrays)
-    joint = np.zeros(joint_size, dtype=np.float64)
-    for sample_index in range(flat_arrays[0].size):
-        joint_index = 0
-        for array, (minimum, _maximum), scale in zip(flat_arrays, ranges, scales):
-            bin_index = int(
-                np.clip((array[sample_index] - minimum) * scale, 0.0, bins - 1)
-            )
-            joint_index = joint_index * bins + bin_index
-        joint[joint_index] += 1.0
-    joint /= flat_arrays[0].size
-    return joint
+    ranges = []
+    for axis, arr in enumerate(flat_arrays):
+        minimum, maximum = _min_max(arr)
+        if minimum == maximum:
+            # A constant variable is a point mass in category zero.
+            flat_arrays[axis] = np.zeros_like(arr)
+            ranges.append((0.0, 1.0))
+        else:
+            ranges.append((minimum, maximum))
+    counts, _ = np.histogramdd(
+        np.column_stack(flat_arrays), bins=bins, range=ranges
+    )
+    return counts.ravel() / flat_arrays[0].size
 
 
 def _entropy_from_histogram(values: np.ndarray, bins: int) -> float:

@@ -15,7 +15,8 @@
 
 use anyhow::{bail, Result};
 
-use super::entropy::{joint_entropy, joint_entropy_n, marginal_entropy, min_max};
+use super::entropy::{joint_entropy_n, marginal_entropy, min_max};
+use tyche_core::statistics::information::hard_pair_entropies;
 
 /// Standard bivariate mutual information I(X;Y) = H(X) + H(Y) − H(X,Y).
 ///
@@ -23,7 +24,7 @@ use super::entropy::{joint_entropy, joint_entropy_n, marginal_entropy, min_max};
 /// error because it indicates inconsistent entropy terms.
 ///
 /// # Errors
-/// Propagates errors from [`joint_entropy`] and [`marginal_entropy`], and
+/// Propagates errors from [`super::entropy::joint_entropy`] and [`marginal_entropy`], and
 /// reports an estimate negative beyond the rounding budget.
 pub fn mutual_information(a: &[f32], b: &[f32], num_bins: usize) -> Result<f64> {
     if a.len() != b.len() {
@@ -32,9 +33,8 @@ pub fn mutual_information(a: &[f32], b: &[f32], num_bins: usize) -> Result<f64> 
     if a.is_empty() {
         bail!("inputs must not be empty");
     }
-    let h_a = marginal_entropy(a, num_bins)?;
-    let h_b = marginal_entropy(b, num_bins)?;
-    let h_ab = joint_entropy(a, b, num_bins)?;
+    let entropies = hard_pair_entropies(a, b, num_bins)?;
+    let (h_a, h_b, h_ab) = (entropies.first, entropies.second, entropies.joint);
     non_negative_information(h_a + h_b - h_ab, "mutual information")
 }
 
@@ -78,7 +78,7 @@ fn non_negative_information(value: f64, quantity: &str) -> Result<f64> {
 /// NMI ∈ [1.0, 2.0]: value 1 means independent; value 2 means identical.
 ///
 /// # Errors
-/// Propagates errors from [`joint_entropy`] and [`marginal_entropy`].
+/// Propagates errors from [`super::entropy::joint_entropy`] and [`marginal_entropy`].
 pub fn normalized_mutual_information(a: &[f32], b: &[f32], num_bins: usize) -> Result<f64> {
     if a.len() != b.len() {
         bail!("channel lengths differ: {} vs {}", a.len(), b.len());
@@ -86,9 +86,8 @@ pub fn normalized_mutual_information(a: &[f32], b: &[f32], num_bins: usize) -> R
     if a.is_empty() {
         bail!("inputs must not be empty");
     }
-    let h_a = marginal_entropy(a, num_bins)?;
-    let h_b = marginal_entropy(b, num_bins)?;
-    let h_ab = joint_entropy(a, b, num_bins)?;
+    let entropies = hard_pair_entropies(a, b, num_bins)?;
+    let (h_a, h_b, h_ab) = (entropies.first, entropies.second, entropies.joint);
     if h_ab < f64::EPSILON {
         return Ok(1.0);
     }
@@ -113,10 +112,9 @@ pub fn symmetric_uncertainty(a: &[f32], b: &[f32], num_bins: usize) -> Result<f6
     if a.is_empty() {
         bail!("inputs must not be empty");
     }
-    let mi = mutual_information(a, b, num_bins)?;
-    let h_a = marginal_entropy(a, num_bins)?;
-    let h_b = marginal_entropy(b, num_bins)?;
-    let denom = h_a + h_b;
+    let entropies = hard_pair_entropies(a, b, num_bins)?;
+    let denom = entropies.first + entropies.second;
+    let mi = non_negative_information(denom - entropies.joint, "mutual information")?;
     if denom < 1e-15 {
         return Ok(0.0);
     }
@@ -157,24 +155,31 @@ pub fn mutual_information_mattes(a: &[f32], b: &[f32], num_bins: usize) -> Resul
     if num_bins < 2 {
         bail!("num_bins must be >= 2, got {}", num_bins);
     }
+    if a.iter().chain(b).any(|v| !v.is_finite()) {
+        bail!("soft mutual information requires finite samples");
+    }
     let n = a.len();
     let (a_min, a_max) = min_max(a);
     let (b_min, b_max) = min_max(b);
-    let a_range = if (a_max - a_min).abs() < f32::EPSILON {
+    let a_range = if (f64::from(a_max) - f64::from(a_min)).abs() < f64::from(f32::EPSILON) {
         1.0_f64
     } else {
-        (a_max - a_min) as f64
+        f64::from(a_max) - f64::from(a_min)
     };
-    let b_range = if (b_max - b_min).abs() < f32::EPSILON {
+    let b_range = if (f64::from(b_max) - f64::from(b_min)).abs() < f64::from(f32::EPSILON) {
         1.0_f64
     } else {
-        (b_max - b_min) as f64
+        f64::from(b_max) - f64::from(b_min)
     };
     let scale_a = (num_bins - 1) as f64 / a_range;
     let scale_b = (num_bins - 1) as f64 / b_range;
     let total = n as f64;
 
-    let mut joint = vec![0.0_f64; num_bins * num_bins];
+    let cells = num_bins
+        .checked_mul(num_bins)
+        .filter(|&count| count <= tyche_core::statistics::information::MAX_HISTOGRAM_CELLS)
+        .ok_or_else(|| anyhow::anyhow!("soft joint histogram exceeds 4_194_304 cells"))?;
+    let mut joint = vec![0.0_f64; cells];
     let mut hist_a = vec![0.0_f64; num_bins];
     let mut hist_b = vec![0.0_f64; num_bins];
 
@@ -267,8 +272,8 @@ pub fn conditional_mutual_information(
 /// Interaction information (co-information) II(X;Y;Z) = I(X;Y) − I(X;Y|Z).
 ///
 /// Measures the net effect of Z on the shared information between X and Y.
-/// - II > 0: Z introduces synergy (knowing Z increases I(X;Y)).
-/// - II < 0: Z carries redundant information (knowing Z reduces apparent I(X;Y)).
+/// - II > 0: redundancy (conditioning on Z reduces I(X;Y)).
+/// - II < 0: synergy (conditioning on Z increases I(X;Y)).
 /// - II = 0: Z has no net effect on I(X;Y).
 ///
 /// Unlike I(X;Y) ≥ 0, interaction information can be negative.
