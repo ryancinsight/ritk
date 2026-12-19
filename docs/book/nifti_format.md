@@ -31,8 +31,10 @@ is a facade re-export. Analyze 7.5 `.hdr`/`.img` pairs belong to
 
 The image convenience APIs support:
 
-- three-dimensional `f32` scalar images;
-- four-dimensional `f32` acquisition series;
+- three-dimensional `f32` scalar images, including rank-1 and rank-2 files
+  read with unit extent on their missing axes;
+- four-dimensional `f32` acquisition series (and ranks 5–7 whose axes past
+  `dim[4]` have unit extent; others are refused with `NiftiRankError`);
 - three-dimensional `u32` label maps;
 - NIfTI sform and qform spatial metadata; and
 - NIfTI-1 and NIfTI-2 single-file and paired streams, compressed or uncompressed.
@@ -102,6 +104,37 @@ conversion. Diffusion axes are rejected because NIfTI's scalar fourth axis
 cannot preserve their gradient metadata through this adapter. DICOM/NIfTI
 adapter integration is a separate conversion step: the source reader must
 first create the shared stored series and report source metadata losses.
+
+## Header Fields, Extensions and Ranks
+
+One typed header model holds every field of `nifti1.h` and `nifti2.h`, and one
+generic parser and encoder read and write it through a per-version offsets
+table. `NiftiMetadata` carries what an image does not: the intent code,
+parameters and name, `descrip`, `aux_file`, `cal_min`/`cal_max`, `dim_info`,
+slice timing, `toffset`, `xyzt_units`, both transform codes, `pixdim[4..=7]`,
+the header extensions and the reserved ANALYZE bytes.
+`read_nifti_with_metadata` and `read_nifti_series_with_metadata` return it
+beside the voxels; `write_nifti_with_metadata`,
+`write_nifti_series_with_metadata` and
+`NiftiDocument::from_stored_series_with_metadata` write it back. With an
+unchanged grid and codes the qform, sform, `pixdim[0..=3]` and spatial unit
+are written exactly as read, as NiBabel keeps an unchanged affine's header, so
+a float32 file read and written through the image API, or any file through
+the stored-series API, is reproduced byte for byte. A changed grid rebuilds
+both forms in millimetres: the sform exactly and the qform through
+`nifti_mat44_to_quatern` when the grid is rigid. A new image gets both forms
+with code 1 (`NIFTI_XFORM_SCANNER_ANAT`), as ITK's `NiftiImageIO` writes them.
+
+Extensions are kept as `NiftiExtension` values (ecode and verbatim bytes,
+unknown codes included) and written after the header in 16-byte blocks with
+`vox_offset` recomputed. As in `nifti1_io.c`, reading stops at a block whose
+`esize` is shorter than its header or runs past `vox_offset`.
+
+Every rank the standard allows, `dim[0]` 1 to 7, parses. Axes past the rank
+have extent one. `to_stored_series` reads ranks 1–3 as one volume, rank 4 as a
+`List` and ranks 5–7 as `Unspecified` volumes in file order (`dim[4]` fastest);
+the metadata writers restore the original rank and extents when the layout
+still fits them.
 
 ## Spatial Contract
 
