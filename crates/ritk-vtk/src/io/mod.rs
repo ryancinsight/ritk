@@ -28,6 +28,26 @@ pub use ply::{read_ply_mesh, write_ply_ascii, write_ply_binary_le};
 pub mod gltf;
 pub use gltf::write_gltf;
 
+/// Decode a single-file surface from already verified bytes using the
+/// same readers as path-based import. The extension has no leading dot.
+pub fn read_surface_from_bytes(extension: &str, bytes: &[u8]) -> anyhow::Result<crate::VtkPolyData> {
+    let surface = match extension.to_ascii_lowercase().as_str() {
+        "obj" => obj::reader::parse_obj(bytes),
+        "ply" => ply::reader::parse_ply(bytes),
+        "stl" => stl::reader::parse_stl(bytes),
+        "vtk" => polydata::reader::parse_polydata(&mut std::io::Cursor::new(bytes)),
+        "vtp" => polydata_xml::reader::parse_vtp_bytes(bytes),
+        _ => anyhow::bail!("unsupported surface extension {extension}"),
+    }?;
+    surface.validate().map_err(|error| anyhow::anyhow!("{error}"))?;
+    anyhow::ensure!(
+        surface.points.iter().flatten().all(|value| value.is_finite())
+            && (!surface.polygons.is_empty() || !surface.triangle_strips.is_empty()),
+        "surface requires finite vertices and faces"
+    );
+    Ok(surface)
+}
+
 pub mod mesh_indexed;
 pub use mesh_indexed::{
     read_obj_indexed, read_ply_indexed, read_stl_indexed, write_indexed_glb, write_indexed_obj,
