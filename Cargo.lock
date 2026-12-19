@@ -5474,7 +5474,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-block-matching"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "aequitas",
  "anyhow",
@@ -6099,6 +6099,7 @@ dependencies = [
  "ritk-vtk",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "softbuffer",
  "tempfile",
  "thiserror 2.0.21",

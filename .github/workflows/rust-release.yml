@@ -77,7 +77,10 @@ jobs:
       # Stage #1547 independently. The scheme builds against published
       # ritk-spatial 0.7.0. Keep the image and codec updates out of the
       # pending set until their packaged dependencies have been verified.
+      # ritk-block-matching 0.3.0 carries the typed transducer inputs (#1523).
+      # It depends only on published providers, so it releases on its own.
       cohort-json: >-
         {
+          "ritk-block-matching": "0.3.0",
           "ritk-diffusion-scheme": "0.6.1"
         }
