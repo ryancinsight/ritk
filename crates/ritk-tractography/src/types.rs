@@ -1,3 +1,5 @@
+use aequitas::systems::si::quantities::{Angle, Length};
+use aequitas::systems::si::units::{Degree, Millimeter};
 use gaia::{Polyline, PolylineError};
 use ritk_spatial::Point;
 
@@ -24,9 +26,9 @@ pub enum TerminationReason {
 /// Validated deterministic Euler tracking configuration.
 #[derive(Debug, Clone, Copy)]
 pub struct TractographyConfig {
-    step_size: f64,
+    step: Length<f64>,
     max_steps: usize,
-    max_turn_degrees: f64,
+    max_turn: Angle<f64>,
     tracking_direction: TrackingDirection,
 }
 
@@ -87,7 +89,55 @@ impl DtiTractographyConfig {
 }
 
 impl TractographyConfig {
-    /// Construct a validated tracking configuration.
+    /// Construct a validated tracking configuration from typed quantities.
+    ///
+    /// Using physical [`Length`] and [`Angle`] types prevents swapping step
+    /// length and turning limit or mixing degrees and radians.
+    ///
+    /// ```compile_fail
+    /// use aequitas::systems::si::quantities::{Angle, Length};
+    /// use aequitas::systems::si::units::{Degree, Millimeter};
+    /// use ritk_tractography::{TrackingDirection, TractographyConfig};
+    ///
+    /// let step = Length::from_unit::<Millimeter>(0.5);
+    /// let turn = Angle::from_unit::<Degree>(60.0);
+    /// let _ = TractographyConfig::from_quantities(turn, 100, step, TrackingDirection::Forward);
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns a typed error unless `step` is finite and positive, `max_steps`
+    /// is nonzero and can represent the seed plus all steps, and `max_turn` is
+    /// finite in `[0°, 180°]`.
+    pub fn from_quantities(
+        step: Length<f64>,
+        max_steps: usize,
+        max_turn: Angle<f64>,
+        tracking_direction: TrackingDirection,
+    ) -> Result<Self, TractographyError> {
+        let step_mm = step.in_unit::<Millimeter>();
+        if !step_mm.is_finite() || step_mm <= 0.0 {
+            return Err(TractographyError::InvalidStepSize { value: step_mm });
+        }
+        if max_steps == 0 || max_steps.checked_add(1).is_none() {
+            return Err(TractographyError::InvalidMaxSteps { value: max_steps });
+        }
+        let turn_deg = max_turn.in_unit::<Degree>();
+        if !turn_deg.is_finite() || !(0.0..=180.0).contains(&turn_deg) {
+            return Err(TractographyError::InvalidTurnLimit { value: turn_deg });
+        }
+        Ok(Self {
+            step,
+            max_steps,
+            max_turn,
+            tracking_direction,
+        })
+    }
+
+    /// Construct a validated tracking configuration from millimeter step size
+    /// and degree turning limit.
+    ///
+    /// Prefer [`Self::from_quantities`] for new code.
     ///
     /// # Errors
     ///
@@ -100,29 +150,24 @@ impl TractographyConfig {
         max_turn_degrees: f64,
         tracking_direction: TrackingDirection,
     ) -> Result<Self, TractographyError> {
-        if !step_size.is_finite() || step_size <= 0.0 {
-            return Err(TractographyError::InvalidStepSize { value: step_size });
-        }
-        if max_steps == 0 || max_steps.checked_add(1).is_none() {
-            return Err(TractographyError::InvalidMaxSteps { value: max_steps });
-        }
-        if !max_turn_degrees.is_finite() || !(0.0..=180.0).contains(&max_turn_degrees) {
-            return Err(TractographyError::InvalidTurnLimit {
-                value: max_turn_degrees,
-            });
-        }
-        Ok(Self {
-            step_size,
+        Self::from_quantities(
+            Length::from_unit::<Millimeter>(step_size),
             max_steps,
-            max_turn_degrees,
+            Angle::from_unit::<Degree>(max_turn_degrees),
             tracking_direction,
-        })
+        )
     }
 
-    /// Integration step in physical image units.
+    /// Typed physical integration step length.
     #[must_use]
-    pub const fn step_size(self) -> f64 {
-        self.step_size
+    pub const fn step(self) -> Length<f64> {
+        self.step
+    }
+
+    /// Integration step in millimetres.
+    #[must_use]
+    pub fn step_size(self) -> f64 {
+        self.step.in_unit::<Millimeter>()
     }
 
     /// Maximum accepted steps for each integration half.
@@ -131,10 +176,16 @@ impl TractographyConfig {
         self.max_steps
     }
 
+    /// Typed maximum turn angle between consecutive orientations.
+    #[must_use]
+    pub const fn max_turn(self) -> Angle<f64> {
+        self.max_turn
+    }
+
     /// Maximum turn between consecutive orientations, in degrees.
     #[must_use]
-    pub const fn max_turn_degrees(self) -> f64 {
-        self.max_turn_degrees
+    pub fn max_turn_degrees(self) -> f64 {
+        self.max_turn.in_unit::<Degree>()
     }
 
     /// Forward-only or bidirectional tracking regime.
@@ -147,9 +198,9 @@ impl TractographyConfig {
 impl Default for TractographyConfig {
     fn default() -> Self {
         Self {
-            step_size: 0.5,
+            step: Length::from_unit::<Millimeter>(0.5),
             max_steps: 1_000,
-            max_turn_degrees: 60.0,
+            max_turn: Angle::from_unit::<Degree>(60.0),
             tracking_direction: TrackingDirection::Bidirectional,
         }
     }
