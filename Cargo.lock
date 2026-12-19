@@ -6099,6 +6099,7 @@ dependencies = [
  "ritk-vtk",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "softbuffer",
  "tempfile",
  "thiserror 2.0.21",
