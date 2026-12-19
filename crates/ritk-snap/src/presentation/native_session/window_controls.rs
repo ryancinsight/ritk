@@ -41,7 +41,10 @@ pub(super) enum WindowAction {
     #[cfg(not(target_arch = "wasm32"))]
     OpenRegisteredWorkspace,
     #[cfg(not(target_arch = "wasm32"))]
-    Registered { pane: usize, control: super::registered_controls::Control },
+    Registered {
+        pane: usize,
+        control: super::registered_controls::Control,
+    },
     AddStudy,
     Labels(super::labels::LabelAction),
     #[cfg(not(target_arch = "wasm32"))]
@@ -163,7 +166,9 @@ impl WindowAction {
             return true;
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if self == Self::OpenRegisteredWorkspace { return true; }
+        if self == Self::OpenRegisteredWorkspace {
+            return true;
+        }
         matches!(self, Self::OpenStudy | Self::AddStudy)
     }
 }

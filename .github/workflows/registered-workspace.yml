@@ -79,7 +79,7 @@ jobs:
       - name: Exercise registered viewer renderers and native session
         shell: bash
         env:
-          RITK_REGISTERED_CAPTURE_DIR: .qualification/registered
+          RITK_REGISTERED_CAPTURE_DIR: ${{ github.workspace }}/ritk/.qualification/registered
         run: |
           set -euo pipefail
           cargo test --locked -p ritk-snap --lib registered_ --color never | tee registered-viewer-results.txt
@@ -87,6 +87,7 @@ jobs:
           grep -F 'registered_surface_landmarks_and_double_sided_camera ... ok' registered-viewer-results.txt
           grep -F 'registered_surface_strips_and_separate_meshes_share_depth_buffer ... ok' registered-viewer-results.txt
           grep -F 'registered_native_subject_controls ... ok' registered-viewer-results.txt
+          test -s .qualification/registered/registered-native-controls.png
       - name: Retain synthetic registered viewer evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

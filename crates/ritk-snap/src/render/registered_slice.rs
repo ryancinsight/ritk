@@ -10,7 +10,9 @@ use super::reslice::sampling::{sample_volume, validate_volume};
 use super::{map_scalar_value, GrayscalePresentation, NamedColorMap, ResliceError};
 use super::{ResliceInterpolation, RgbaImage, WindowLevel};
 use crate::geometry::affine::AffineTransform;
-use crate::session::workspace::{open_registered_workspace, OpenedWorkspace, PreparedReferenceToFrame};
+use crate::session::workspace::{
+    open_registered_workspace, OpenedWorkspace, PreparedReferenceToFrame,
+};
 use crate::ui::{axis_slice_dimensions, map_view_row_col_to_voxel};
 use crate::LoadedVolume;
 use anyhow::{ensure, Context, Result};
@@ -170,10 +172,14 @@ impl RegisteredViewer {
             self.image_index(overlay)?;
         }
         ensure!(
-            (0.0..=1.0).contains(&viewport.opacity) && (0.0..=1.0).contains(&viewport.label_opacity),
+            (0.0..=1.0).contains(&viewport.opacity)
+                && (0.0..=1.0).contains(&viewport.label_opacity),
             "opacity must be finite and within [0, 1]"
         );
-        *self.viewports.get_mut(pane).context("unknown registered pane")? = viewport;
+        *self
+            .viewports
+            .get_mut(pane)
+            .context("unknown registered pane")? = viewport;
         Ok(())
     }
 
@@ -194,20 +200,35 @@ impl RegisteredViewer {
         let (width, height) = axis_slice_dimensions(shape, axis).context("invalid slice axis")?;
         ensure!(slice < shape[axis], "slice outside reference grid");
         let count = width.checked_mul(height).context("slice size overflow")?;
-        ensure!(count <= metis_platform::framebuffer::MAX_PIXELS, "slice too large");
-        ensure!(primary_window.center.is_finite() && primary_window.width.is_finite() && primary_window.width > 0.0, "invalid display window");
+        ensure!(
+            count <= metis_platform::framebuffer::MAX_PIXELS,
+            "slice too large"
+        );
+        ensure!(
+            primary_window.center.is_finite()
+                && primary_window.width.is_finite()
+                && primary_window.width > 0.0,
+            "invalid display window"
+        );
         let base = self.image_index(view.base)?;
-        let overlay = view.overlay.map(|image| self.image_index(image)).transpose()?;
+        let overlay = view
+            .overlay
+            .map(|image| self.image_index(image))
+            .transpose()?;
         let mut rgba = Vec::new();
         rgba.try_reserve_exact(count.checked_mul(4).context("RGBA size overflow")?)?;
         for row in 0..height {
             for col in 0..width {
                 let voxel = map_view_row_col_to_voxel(axis, slice, row, col);
-                let reference = self.images[0].affine.voxel_to_patient(voxel.map(|v| v as f64));
-                let mut pixel = self.pixel(base, voxel, reference, primary_window, primary_colormap)?
+                let reference = self.images[0]
+                    .affine
+                    .voxel_to_patient(voxel.map(|v| v as f64));
+                let mut pixel = self
+                    .pixel(base, voxel, reference, primary_window, primary_colormap)?
                     .unwrap_or([0, 0, 0, 255]);
                 if let Some(index) = overlay.filter(|_| view.opacity > 0.0)
-                    && let Some(mut color) = self.pixel(index, voxel, reference, primary_window, primary_colormap)?
+                    && let Some(mut color) =
+                        self.pixel(index, voxel, reference, primary_window, primary_colormap)?
                 {
                     color[3] = (view.opacity * 255.0).round() as u8;
                     crate::presentation::compose_label_pixel(&mut pixel, color);
@@ -230,7 +251,11 @@ impl RegisteredViewer {
     pub fn display_window(&self, pane: usize, primary: WindowLevel) -> Result<WindowLevel> {
         let view = self.viewport(pane).context("unknown registered pane")?;
         let index = self.image_index(view.base)?;
-        Ok(if index == 0 { primary } else { self.images[index].window })
+        Ok(if index == 0 {
+            primary
+        } else {
+            self.images[index].window
+        })
     }
 
     /// Return a physically spaced, reading-oriented frame and the exact
@@ -244,14 +269,22 @@ impl RegisteredViewer {
         primary_window: WindowLevel,
         primary_colormap: NamedColorMap,
         user_transform: crate::ui::ViewTransform,
-    ) -> Result<(crate::presentation::PresentationFrame, crate::ui::ViewTransform)> {
+    ) -> Result<(
+        crate::presentation::PresentationFrame,
+        crate::ui::ViewTransform,
+    )> {
         use crate::presentation::{PresentationFrame, PresentationSpacing};
         use crate::ui::RotationSteps;
         let image = self.render(pane, axis, slice, primary_window, primary_colormap)?;
         let [width, height] = image.size();
-        let mut frame = PresentationFrame::from_rgba(width.try_into()?, height.try_into()?, image.pixels())?;
+        let mut frame =
+            PresentationFrame::from_rgba(width.try_into()?, height.try_into()?, image.pixels())?;
         let primary = self.workspace.primary();
-        let transform = crate::ui::coordinate_system::reading_orientation(axis, &primary.direction, user_transform);
+        let transform = crate::ui::coordinate_system::reading_orientation(
+            axis,
+            &primary.direction,
+            user_transform,
+        );
         let [dz, dy, dx] = primary.spacing;
         let [row, column] = match axis {
             0 => [dy, dx],
@@ -264,7 +297,11 @@ impl RegisteredViewer {
             RotationSteps::Ninety | RotationSteps::TwoSeventy => spacing.swapped(),
             RotationSteps::Zero | RotationSteps::OneEighty => spacing,
         };
-        frame.apply_view_transform(transform, spacing, &mut super::FrameRenderScratch::default())?;
+        frame.apply_view_transform(
+            transform,
+            spacing,
+            &mut super::FrameRenderScratch::default(),
+        )?;
         Ok((frame, transform))
     }
 
@@ -282,8 +319,13 @@ impl RegisteredViewer {
             let [z, y, x] = primary_voxel;
             (primary_voxel, volume.pixel_at(z, y, x))
         } else {
-            let coordinate = image.affine.patient_to_voxel(image.pull.map_point(reference)?);
-            ensure!(coordinate.iter().all(|value| value.is_finite()), "non-finite registered voxel");
+            let coordinate = image
+                .affine
+                .patient_to_voxel(image.pull.map_point(reference)?);
+            ensure!(
+                coordinate.iter().all(|value| value.is_finite()),
+                "non-finite registered voxel"
+            );
             let value = match sample_volume(volume, coordinate, ResliceInterpolation::Nearest) {
                 Ok(value) => value,
                 Err(ResliceError::OutOfVolume { .. }) => return Ok(None),
@@ -299,7 +341,12 @@ impl RegisteredViewer {
         } else {
             (image.window, NamedColorMap::Grayscale)
         };
-        Ok(Some(map_scalar_value(value, image.presentation, window, colormap)))
+        Ok(Some(map_scalar_value(
+            value,
+            image.presentation,
+            window,
+            colormap,
+        )))
     }
 }
 

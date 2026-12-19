@@ -294,14 +294,25 @@ pub(crate) fn projection_overlay(
         color: OVERLAY_BACKGROUND,
     });
     overlay.push(text_command(
-        if projection.registered_surface { "Registered 3D surfaces".to_owned() } else { format!("{PRODUCT_NAME}  3D {}", projection.kind.label()) },
+        if projection.registered_surface {
+            "Registered 3D surfaces".to_owned()
+        } else {
+            format!("{PRODUCT_NAME}  3D {}", projection.kind.label())
+        },
         panel_x + OVERLAY_MARGIN,
         panel_y + 2,
         text_style(OVERLAY_TEXT, PANEL_TITLE_SIZE)?,
     ));
     overlay.push(text_command(
-        if projection.registered_surface { "Physical reference frame | LPS mm".to_owned() } else {
-            format!( "Axial {}  {}x{}", projection.kind.label(), projection.frame.width(), projection.frame.height() )
+        if projection.registered_surface {
+            "Physical reference frame | LPS mm".to_owned()
+        } else {
+            format!(
+                "Axial {}  {}x{}",
+                projection.kind.label(),
+                projection.frame.width(),
+                projection.frame.height()
+            )
         },
         panel_x + OVERLAY_MARGIN,
         panel_y + panel_height - OVERLAY_BAR_HEIGHT + 2,

@@ -63,7 +63,7 @@ fn graph() -> RegisteredWorkspace {
 fn triangle() -> VtkPolyData {
     VtkPolyData {
         points: vec![[41., 91.5, 25.], [43., 91.5, 25.], [41., 92.5, 25.]],
-        polygons: PackedRows::from_rows([[0, 1, 2]]),
+        polygons: PackedRows::from_rows(vec![[0, 1, 2]]),
         ..Default::default()
     }
 }
@@ -127,7 +127,9 @@ fn registered_surface_large_translation_preserves_local_display_precision() -> R
     graph.transforms[0].matrix[7] -= translation;
     let translated = RegisteredSurfaceScene::prepare(&graph, &[mesh])?;
     assert_eq!(
-        translated.reference_points_mm(0).context("surface points")?[0],
+        translated
+            .reference_points_mm(0)
+            .context("surface points")?[0],
         [translation + 11.5, 26.0 - translation, 32.]
     );
     assert_eq!(scene.display.points, translated.display.points);
@@ -148,12 +150,12 @@ fn registered_surface_strips_and_separate_meshes_share_depth_buffer() -> Result<
     });
     let front = VtkPolyData {
         points: vec![[-1., -1., 1.], [1., -1., 1.], [-1., 1., 1.], [1., 1., 1.]],
-        triangle_strips: PackedRows::from_rows([[0, 1, 2, 3]]),
+        triangle_strips: PackedRows::from_rows(vec![[0, 1, 2, 3]]),
         ..Default::default()
     };
     let back = VtkPolyData {
         points: vec![[-1., -1., -1.], [1., -1., 0.], [0., 1., -1.]],
-        polygons: PackedRows::from_rows([[0, 1, 2]]),
+        polygons: PackedRows::from_rows(vec![[0, 1, 2]]),
         ..Default::default()
     };
     let scene = RegisteredSurfaceScene::prepare(&graph, &[front.clone(), back.clone()])?;
@@ -175,7 +177,7 @@ fn registered_surface_strips_and_separate_meshes_share_depth_buffer() -> Result<
     assert!(visible_pixels(&image) > 100);
     let mut only_front = scene;
     only_front.display.polygons =
-        PackedRows::from_rows([[0, 1, 2], [0, 2, 1], [2, 1, 3], [2, 3, 1]]);
+        PackedRows::from_rows(vec![[0, 1, 2], [0, 2, 1], [2, 1, 3], [2, 3, 1]]);
     assert_eq!(image, only_front.render(128, 128, 0.0, 90.0)?);
     Ok(())
 }
@@ -192,7 +194,7 @@ fn registered_surface_reports_invalid_camera_topology_and_missing_chain() -> Res
     assert!(scene.render(64, 64, 0.0, 91.0).is_err());
     let mut bad_polygon = mesh.clone();
     bad_polygon.points.push([40., 93., 25.]);
-    bad_polygon.polygons = PackedRows::from_rows([[0, 1, 2, 3]]);
+    bad_polygon.polygons = PackedRows::from_rows(vec![[0, 1, 2, 3]]);
     assert!(RegisteredSurfaceScene::prepare(&graph, &[bad_polygon]).is_err());
     graph.transforms.truncate(1);
     assert!(RegisteredSurfaceScene::prepare(&graph, &[mesh]).is_err());

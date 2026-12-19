@@ -146,7 +146,9 @@ impl NativeViewerSession {
         if rescaled || resize.is_some() {
             self.window_chrome.cancel_slice_drag();
             #[cfg(not(target_arch = "wasm32"))]
-            if let Some(state) = self.registered.as_mut() { state.controls.cancel_capture(); }
+            if let Some(state) = self.registered.as_mut() {
+                state.controls.cancel_capture();
+            }
         }
         if let Some((width, height)) = resize {
             self.surface_width = width;
@@ -217,7 +219,10 @@ impl NativeViewerSession {
         #[cfg(not(target_arch = "wasm32"))]
         let controls_before = self.registered.as_ref().map(|state| state.controls.clone());
         #[cfg(not(target_arch = "wasm32"))]
-        let registered_surface = self.registered.as_ref().is_some_and(|state| state.surface.is_some());
+        let registered_surface = self
+            .registered
+            .as_ref()
+            .is_some_and(|state| state.surface.is_some());
         #[cfg(not(target_arch = "wasm32"))]
         let registered_controls = self.registered.as_mut().map(|state| &mut state.controls);
         #[cfg(not(target_arch = "wasm32"))]
@@ -337,7 +342,9 @@ impl NativeViewerSession {
         if let Some(error) = chrome_error {
             self.window_chrome = chrome_before;
             #[cfg(not(target_arch = "wasm32"))]
-            if let (Some(state), Some(controls)) = (self.registered.as_mut(), controls_before) { state.controls = controls; }
+            if let (Some(state), Some(controls)) = (self.registered.as_mut(), controls_before) {
+                state.controls = controls;
+            }
             if let (Some(index), Some(browser)) =
                 (series_scroll_before, self.series_browser.as_mut())
             {
@@ -349,8 +356,10 @@ impl NativeViewerSession {
             Ok(routed) => routed,
             Err(error) => {
                 self.window_chrome = chrome_before;
-            #[cfg(not(target_arch = "wasm32"))]
-            if let (Some(state), Some(controls)) = (self.registered.as_mut(), controls_before) { state.controls = controls; }
+                #[cfg(not(target_arch = "wasm32"))]
+                if let (Some(state), Some(controls)) = (self.registered.as_mut(), controls_before) {
+                    state.controls = controls;
+                }
                 if let (Some(index), Some(browser)) =
                     (series_scroll_before, self.series_browser.as_mut())
                 {
@@ -439,7 +448,10 @@ impl NativeViewerSession {
                 let registered_control = matches!(action, WindowAction::Registered { .. });
                 #[cfg(target_arch = "wasm32")]
                 let registered_control = false;
-                if changed && !registered_control && !matches!(action, WindowAction::SelectSlice { .. }) {
+                if changed
+                    && !registered_control
+                    && !matches!(action, WindowAction::SelectSlice { .. })
+                {
                     self.end_held_gestures();
                 }
                 let maximized_after = self.maximized_panel.map(|panel| panel.panel_index);

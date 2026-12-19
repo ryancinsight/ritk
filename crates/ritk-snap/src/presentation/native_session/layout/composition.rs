@@ -132,7 +132,10 @@ pub(crate) fn surface_frames_with_projection(
         viewport_area,
         PaneNavigation { zoom, pan_offset },
         if projection.registered_surface {
-            PaneNavigation { zoom: 1.0, pan_offset: ViewportOffset::new(0.0, 0.0) }
+            PaneNavigation {
+                zoom: 1.0,
+                pan_offset: ViewportOffset::new(0.0, 0.0),
+            }
         } else {
             PaneNavigation { zoom, pan_offset }
         },

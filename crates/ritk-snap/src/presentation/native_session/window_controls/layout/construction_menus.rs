@@ -31,7 +31,10 @@ pub(super) const POINTER_BUTTON_ROWS: [(&str, PointerButton); 4] = [
 const FILE_ITEMS: &[(&str, WindowAction)] = &[
     ("Open Study...", WindowAction::OpenStudy),
     #[cfg(not(target_arch = "wasm32"))]
-    ("Open Registered Workspace...", WindowAction::OpenRegisteredWorkspace),
+    (
+        "Open Registered Workspace...",
+        WindowAction::OpenRegisteredWorkspace,
+    ),
     ("Add Study...", WindowAction::AddStudy),
     #[cfg(not(target_arch = "wasm32"))]
     ("Repair Study Copy...", WindowAction::RepairStudy),

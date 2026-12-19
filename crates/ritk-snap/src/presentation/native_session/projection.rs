@@ -32,7 +32,11 @@ pub(super) struct ProjectionRenderScratch {
 pub(super) fn empty_projection(kind: ProjectionKind) -> Result<RenderedProjection> {
     let frame = PresentationFrame::from_rgba_storage(1, 1, vec![0, 0, 0, 255])
         .context("construct empty native projection selection frame")?;
-    Ok(RenderedProjection { frame, kind, registered_surface: false })
+    Ok(RenderedProjection {
+        frame,
+        kind,
+        registered_surface: false,
+    })
 }
 
 /// Render one axial projection for the native Métis layout.

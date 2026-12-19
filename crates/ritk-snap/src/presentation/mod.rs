@@ -36,9 +36,9 @@ pub use events::{
     PresentationEvent, PresentationModifiers, MAX_ACCESSIBILITY_VALUE_BYTES, MAX_COMPOSITION_UNITS,
     MAX_PRESENTATION_EVENTS,
 };
-pub use frame::{PresentationFrame, PresentationSpacing};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use frame::labels::compose as compose_label_pixel;
+pub use frame::{PresentationFrame, PresentationSpacing};
 pub(crate) use layout::{PaneLayout, PaneRole};
 pub use snapshot::{AnnotationKind, AnnotationSummary, PresentationSnapshot};
 

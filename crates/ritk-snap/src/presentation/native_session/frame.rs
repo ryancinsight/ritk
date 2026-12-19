@@ -195,7 +195,6 @@ pub(super) fn render_view_into(
     Ok(())
 }
 
-
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn render_registered_view_into(
     app: &SnapApp,
@@ -207,8 +206,16 @@ pub(super) fn render_registered_view_into(
     let volume = model.workspace().primary();
     let sampled = app.displayed_plane(axis);
     let window = window_level_for_app(app);
-    let (frame, transform) = model.render_frame(pane, axis, sampled, window, app.colormap, app.view_transform)?;
-    let (width, height) = crate::ui::axis_slice_dimensions(volume.shape, axis).context("invalid registered slice axis")?;
+    let (frame, transform) = model.render_frame(
+        pane,
+        axis,
+        sampled,
+        window,
+        app.colormap,
+        app.view_transform,
+    )?;
+    let (width, height) = crate::ui::axis_slice_dimensions(volume.shape, axis)
+        .context("invalid registered slice axis")?;
     view.frame = frame;
     view.axis = axis;
     view.plane_name = crate::ui::anatomical_label_for_axis(Some(volume), axis);

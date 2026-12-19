@@ -295,7 +295,8 @@ impl NativeViewerSession {
     pub(super) fn set_workspace_layout(&mut self, layout: WorkspaceLayout) -> Result<bool> {
         #[cfg(not(target_arch = "wasm32"))]
         if self.registered.is_some() && layout.is_grid() {
-            self.app.status_message = "Registered subjects use the reference-grid orthogonal layout.".into();
+            self.app.status_message =
+                "Registered subjects use the reference-grid orthogonal layout.".into();
             return Ok(false);
         }
         let restored = self.restore_maximized_panel()?;
@@ -350,7 +351,13 @@ impl NativeViewerSession {
             #[cfg(not(target_arch = "wasm32"))]
             if let Some(state) = self.registered.as_ref() {
                 for (pane, axis) in axes.into_iter().enumerate() {
-                    frame::render_registered_view_into(&self.app, &state.model, pane, axis, &mut self.views[pane])?;
+                    frame::render_registered_view_into(
+                        &self.app,
+                        &state.model,
+                        pane,
+                        axis,
+                        &mut self.views[pane],
+                    )?;
                 }
             }
             if !registered {
@@ -360,28 +367,28 @@ impl NativeViewerSession {
                     &mut self.views,
                     &mut self.render_scratch,
                 )?;
-            match self.presentation_mode.projection_kind() {
-                None => self.projection = None,
-                Some(kind) => {
-                    if let Some(projection) = self.projection.as_mut() {
-                        render_projection_into(
-                            &self.app,
-                            kind,
-                            projection,
-                            &mut self.projection_scratch,
-                        )?;
-                    } else {
-                        let mut projection = empty_projection(kind)?;
-                        render_projection_into(
-                            &self.app,
-                            kind,
-                            &mut projection,
-                            &mut self.projection_scratch,
-                        )?;
-                        self.projection = Some(projection);
+                match self.presentation_mode.projection_kind() {
+                    None => self.projection = None,
+                    Some(kind) => {
+                        if let Some(projection) = self.projection.as_mut() {
+                            render_projection_into(
+                                &self.app,
+                                kind,
+                                projection,
+                                &mut self.projection_scratch,
+                            )?;
+                        } else {
+                            let mut projection = empty_projection(kind)?;
+                            render_projection_into(
+                                &self.app,
+                                kind,
+                                &mut projection,
+                                &mut self.projection_scratch,
+                            )?;
+                            self.projection = Some(projection);
+                        }
                     }
                 }
-            }
             }
         }
         let visible_comparison_panels = self

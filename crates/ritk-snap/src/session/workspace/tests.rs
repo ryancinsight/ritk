@@ -189,7 +189,11 @@ fn registered_workspace_roundtrip_exact_labels_mesh_and_landmarks() -> Result<()
     assert_eq!(restored.label_at_frame_mm("mr", [1000.; 3])?, None);
     let scene = crate::render::RegisteredSurfaceScene::from_workspace(&restored)?;
     assert_eq!(scene.reference_points_mm(0).context("surface")?[0], ct);
-    assert!(scene.render(128, 96, 17., 90.)?.pixels().chunks_exact(4).any(|p| p[3] > 0));
+    assert!(scene
+        .render(128, 96, 17., 90.)?
+        .pixels()
+        .chunks_exact(4)
+        .any(|p| p[3] > 0));
     let mesh = &restored.meshes()[0];
     assert_eq!(mesh.points.len(), 3);
     assert_eq!(mesh.polygons.len(), 1);
