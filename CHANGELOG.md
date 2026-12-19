@@ -8,6 +8,13 @@
 
 # CHANGELOG
 
+## GIFTI signed label keys (unreleased)
+
+`ritk-gifti` 0.1.0 is not yet published, so these land in its first release without a version bump ([#1669](https://github.com/ryancinsight/ritk/issues/1669)).
+
+- [minor] `ritk-gifti`: `GiftiLabel::new` takes and `GiftiLabel::key` returns `i32` instead of `u32`. GIFTI 1.0 section 2.6 keys match `NIFTI_TYPE_INT32` label arrays, so a `Key="-1"` "unknown" or medial-wall entry now reads instead of making the whole document unreadable (#1669).
+- [patch] `ritk-gifti`: the writer escapes a carriage return in metadata names and values, label names and transform spaces as `&#13;`, so a `"\r\n"` value reads back unchanged instead of as `"\n"` (#1669).
+
 ## [minor] RITK 0.5.0 provider cohort, part 1: Coeus 0.15 (unreleased)
 
 Move every `coeus-*` dependency from 0.14.0 to 0.15.0. No source changes were needed. `ritk-image` re-exports the Coeus crates and `Image` holds a Coeus tensor, so every library crate that reaches Coeus, directly or through `ritk-image`, takes a minor bump and a downstream build never mixes Coeus 0.14 and 0.15 types. `ritk-io` 0.11.0 is already an unreleased minor and keeps its version.

@@ -20,6 +20,7 @@ fn document(order: IndexingOrder) -> GiftiImage {
             "a <tricky> & \"quoted\" 'value'".to_owned(),
         ),
         ("date".to_owned(), "2026-09-23".to_owned()),
+        ("Notes".to_owned(), "line one\r\nline two\r".to_owned()),
     ]);
     let points = DataArray::new(
         Intent::PointSet,
@@ -68,6 +69,7 @@ fn document(order: IndexingOrder) -> GiftiImage {
     let labels = vec![
         GiftiLabel::new(0, "???".to_owned(), Some([0.667, 0.667, 0.667, 0.0])).expect("valid"),
         GiftiLabel::new(7, "Left & right".to_owned(), None).expect("valid"),
+        GiftiLabel::new(-1, "Medial\r\nwall".to_owned(), None).expect("valid"),
     ];
     GiftiImage::new(metadata, labels, vec![points, triangles, matrix, bytes]).expect("valid")
 }
@@ -93,4 +95,25 @@ fn a_column_major_array_is_written_row_major() {
         .expect("writes");
     let read = GiftiImage::read(xml.as_slice()).expect("reads");
     assert_eq!(read, document(IndexingOrder::RowMajor));
+}
+
+/// A carriage return is written as `&#13;`, so XML end-of-line handling does
+/// not fold `"\r\n"` into `"\n"` on the way back in.
+#[test]
+fn a_carriage_return_in_text_round_trips() {
+    for encoding in ENCODINGS {
+        let mut xml = Vec::new();
+        document(IndexingOrder::RowMajor)
+            .write(&mut xml, encoding)
+            .expect("writes");
+        let text = String::from_utf8(xml).expect("UTF-8");
+        assert!(!text.contains('\r'), "{encoding:?}");
+        let read = GiftiImage::read(text.as_bytes()).expect("reads");
+        assert_eq!(
+            read.metadata().get("Notes"),
+            Some("line one\r\nline two\r"),
+            "{encoding:?}"
+        );
+        assert_eq!(read.labels()[2].name(), "Medial\r\nwall", "{encoding:?}");
+    }
 }
