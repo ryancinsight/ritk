@@ -1,10 +1,14 @@
 //! Exact-byte file revision handling, independently of image codecs.
 
 use super::RegisteredWorkspace;
-use anyhow::{Context, Result, ensure};
+use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{fs::File, io::Read, path::{Path, PathBuf}};
+use std::{
+    fs::File,
+    io::Read,
+    path::{Path, PathBuf},
+};
 
 /// Source path (relative to session file parent, or absolute) and lowercase
 /// hexadecimal SHA-256 of the entire encoded file, including headers.
@@ -16,7 +20,9 @@ pub struct FileRevision {
 }
 
 fn parent(path: &Path) -> &Path {
-    path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."))
+    path.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
 }
 
 impl FileRevision {
@@ -30,9 +36,15 @@ impl FileRevision {
     }
 
     pub(super) fn validate(&self) -> Result<()> {
-        ensure!(!self.path.as_os_str().is_empty() && self.sha256.len() == 64
-            && self.sha256.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
-            "invalid asset path or SHA-256 revision");
+        ensure!(
+            !self.path.as_os_str().is_empty()
+                && self.sha256.len() == 64
+                && self
+                    .sha256
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+            "invalid asset path or SHA-256 revision"
+        );
         Ok(())
     }
 
@@ -45,8 +57,11 @@ impl FileRevision {
     pub fn verify(&self, session_path: &Path) -> Result<()> {
         self.validate()?;
         let mut file = open(&self.resolved_path(session_path))?;
-        ensure!(digest(&mut file)? == self.sha256,
-            "changed workspace asset {}", self.path.display());
+        ensure!(
+            digest(&mut file)? == self.sha256,
+            "changed workspace asset {}",
+            self.path.display()
+        );
         Ok(())
     }
 
@@ -57,10 +72,18 @@ impl FileRevision {
         self.validate()?;
         let file = open(&self.resolved_path(session_path))?;
         let mut data = Vec::new();
-        file.take(max_bytes.saturating_add(1)).read_to_end(&mut data)?;
-        ensure!(data.len() as u64 <= max_bytes, "workspace asset exceeds byte budget: {}", self.path.display());
-        ensure!(format!("{:x}", Sha256::digest(&data)) == self.sha256,
-            "changed workspace asset {}", self.path.display());
+        file.take(max_bytes.saturating_add(1))
+            .read_to_end(&mut data)?;
+        ensure!(
+            data.len() as u64 <= max_bytes,
+            "workspace asset exceeds byte budget: {}",
+            self.path.display()
+        );
+        ensure!(
+            format!("{:x}", Sha256::digest(&data)) == self.sha256,
+            "changed workspace asset {}",
+            self.path.display()
+        );
         Ok(data)
     }
 }
@@ -68,7 +91,11 @@ impl FileRevision {
 fn open(path: &Path) -> Result<File> {
     let metadata = std::fs::metadata(path)
         .with_context(|| format!("missing or inaccessible workspace asset {}", path.display()))?;
-    ensure!(metadata.is_file(), "workspace asset is not a regular file: {}", path.display());
+    ensure!(
+        metadata.is_file(),
+        "workspace asset is not a regular file: {}",
+        path.display()
+    );
     File::open(path).with_context(|| format!("opening workspace asset {}", path.display()))
 }
 
@@ -86,11 +113,18 @@ fn digest(reader: &mut impl Read) -> Result<String> {
 }
 
 /// Atomically replace the manifest, never opening a source for writing.
-pub(in crate::session) fn write_manifest(path: &Path, json: &[u8], workspace: &RegisteredWorkspace) -> Result<()> {
+pub(in crate::session) fn write_manifest(
+    path: &Path,
+    json: &[u8],
+    workspace: &RegisteredWorkspace,
+) -> Result<()> {
     if let Ok(destination) = path.canonicalize() {
         for file in workspace.files() {
-            ensure!(file.resolved_path(path).canonicalize()? != destination,
-                "session destination aliases source asset {}", file.path.display());
+            ensure!(
+                file.resolved_path(path).canonicalize()? != destination,
+                "session destination aliases source asset {}",
+                file.path.display()
+            );
         }
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -99,7 +133,8 @@ pub(in crate::session) fn write_manifest(path: &Path, json: &[u8], workspace: &R
         let mut temp = tempfile::NamedTempFile::new_in(parent(path))?;
         temp.write_all(json)?;
         temp.as_file().sync_all()?;
-        temp.persist(path).with_context(|| format!("writing session file {}", path.display()))?;
+        temp.persist(path)
+            .with_context(|| format!("writing session file {}", path.display()))?;
         Ok(())
     }
     #[cfg(target_arch = "wasm32")]

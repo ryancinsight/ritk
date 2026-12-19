@@ -2,13 +2,19 @@
 //! filesystem read. A failed source leaves the caller's current state untouched.
 
 use super::{RegisteredWorkspace, VolumeReference};
-use crate::{LoadedVolume, session::{StudySource, ViewerSessionSnapshot}};
-use anyhow::{Context, Result, ensure};
+use crate::{
+    session::{StudySource, ViewerSessionSnapshot},
+    LoadedVolume,
+};
+use anyhow::{ensure, Context, Result};
 use ritk_annotation::{LabelId, LabelMap};
 use ritk_nifti::{NiftiDocument, SpatialFormRelation};
 use ritk_spatial::{CartesianGridGeometry, CoordinateMap, Direction, Point, Spacing};
 use ritk_vtk::VtkPolyData;
-use std::{collections::BTreeSet, path::{Path, PathBuf}};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+};
 
 const MAX_ENCODED_BYTES: u64 = 1 << 30;
 
@@ -24,22 +30,42 @@ pub struct OpenedWorkspace {
 }
 
 impl OpenedWorkspace {
-    pub fn snapshot(&self) -> &ViewerSessionSnapshot { &self.snapshot }
-    pub fn primary(&self) -> &LoadedVolume { &self.primary }
-    pub fn secondary(&self) -> &[LoadedVolume] { &self.secondary }
-    pub fn labels(&self) -> &LabelMap { &self.labels }
-    pub fn meshes(&self) -> &[VtkPolyData] { &self.meshes }
+    pub fn snapshot(&self) -> &ViewerSessionSnapshot {
+        &self.snapshot
+    }
+    pub fn primary(&self) -> &LoadedVolume {
+        &self.primary
+    }
+    pub fn secondary(&self) -> &[LoadedVolume] {
+        &self.secondary
+    }
+    pub fn labels(&self) -> &LabelMap {
+        &self.labels
+    }
+    pub fn meshes(&self) -> &[VtkPolyData] {
+        &self.meshes
+    }
 
     /// Query the canonical integer label at a physical point in any declared
     /// frame. Out-of-domain points are None, not a background label.
     pub fn label_at_frame_mm(&self, frame: &str, point: [f64; 3]) -> Result<Option<LabelId>> {
-        let workspace = self.snapshot.registered_workspace.as_ref()
+        let workspace = self
+            .snapshot
+            .registered_workspace
+            .as_ref()
             .context("missing registered workspace")?;
         let reference = workspace.reference_point_mm(frame, point)?;
         let voxel = self.grid.index(reference);
-        ensure!(voxel.iter().all(|value| value.is_finite()), "non-finite label index");
+        ensure!(
+            voxel.iter().all(|value| value.is_finite()),
+            "non-finite label index"
+        );
         let nearest = voxel.map(f64::round);
-        if nearest.iter().zip(self.primary.shape).any(|(&v, n)| v < 0.0 || v >= n as f64) {
+        if nearest
+            .iter()
+            .zip(self.primary.shape)
+            .any(|(&v, n)| v < 0.0 || v >= n as f64)
+        {
             return Ok(None);
         }
         Ok(Some(self.labels.label_at(nearest.map(|v| v as usize))))
@@ -51,38 +77,73 @@ impl OpenedWorkspace {
 /// admission fails. Native filesystem only.
 pub fn open_registered_workspace(path: &Path) -> Result<OpenedWorkspace> {
     let snapshot = crate::session::read_snapshot(path)?;
-    let workspace = snapshot.registered_workspace.as_ref().context("not a registered workspace")?;
+    let workspace = snapshot
+        .registered_workspace
+        .as_ref()
+        .context("not a registered workspace")?;
     workspace.verify_paths(path)?;
     let primary = open_volume(&workspace.primary, path).context("opening primary volume")?;
-    let secondary = workspace.secondary.iter()
-        .map(|reference| open_volume(reference, path).with_context(|| format!("opening secondary frame {}", reference.frame)))
+    let secondary = workspace
+        .secondary
+        .iter()
+        .map(|reference| {
+            open_volume(reference, path)
+                .with_context(|| format!("opening secondary frame {}", reference.frame))
+        })
         .collect::<Result<Vec<_>>>()?;
     verify_shared_dicom_frames(workspace, &primary, &secondary)?;
-    let label_bytes = workspace.labels.file.read_verified(path, MAX_ENCODED_BYTES)?;
+    let label_bytes = workspace
+        .labels
+        .file
+        .read_verified(path, MAX_ENCODED_BYTES)?;
     let label_doc = metric_nifti(&label_bytes)?;
     // Registered labels must be exact integer codes; no intensity scaling or
     // rounding of a floating label image is allowed at this boundary.
-    ensure!(matches!(label_doc.header().datatype_code, 2 | 4 | 8 | 512 | 768),
-        "registered label map requires integer stored labels");
+    ensure!(
+        matches!(label_doc.header().datatype_code, 2 | 4 | 8 | 512 | 768),
+        "registered label map requires integer stored labels"
+    );
     let mut labels = crate::app::segmentation::nifti::read_document(&label_doc, &primary)?;
     labels.table = workspace.labels.table.clone();
     for id in labels.present_labels() {
-        ensure!(id == LabelId::BACKGROUND || labels.table.get_label(id).is_some(),
-            "canonical label ID {} has no definition", u32::from(id));
+        ensure!(
+            id == LabelId::BACKGROUND || labels.table.get_label(id).is_some(),
+            "canonical label ID {} has no definition",
+            u32::from(id)
+        );
     }
     let meshes = open_meshes(workspace, path)?;
     let grid = grid(&primary)?;
-    Ok(OpenedWorkspace { snapshot, primary, secondary, labels, meshes, grid })
+    Ok(OpenedWorkspace {
+        snapshot,
+        primary,
+        secondary,
+        labels,
+        meshes,
+        grid,
+    })
 }
 
-fn verify_shared_dicom_frames(workspace: &RegisteredWorkspace, primary: &LoadedVolume, secondary: &[LoadedVolume]) -> Result<()> {
+fn verify_shared_dicom_frames(
+    workspace: &RegisteredWorkspace,
+    primary: &LoadedVolume,
+    secondary: &[LoadedVolume],
+) -> Result<()> {
     let mut frames = std::collections::BTreeMap::new();
-    for (reference, volume) in std::iter::once(&workspace.primary).chain(&workspace.secondary)
-        .zip(std::iter::once(primary).chain(secondary)) {
+    for (reference, volume) in std::iter::once(&workspace.primary)
+        .chain(&workspace.secondary)
+        .zip(std::iter::once(primary).chain(secondary))
+    {
         if let Some(metadata) = volume.metadata.as_deref() {
-            let (_, uid) = metadata.common_spatial_reference().context("missing or inconsistent DICOM patient frame identity")?;
+            let (_, uid) = metadata
+                .common_spatial_reference()
+                .context("missing or inconsistent DICOM patient frame identity")?;
             if let Some(previous) = frames.insert(reference.frame.as_str(), uid) {
-                ensure!(previous == uid, "distinct DICOM frames cannot share frame ID {}", reference.frame);
+                ensure!(
+                    previous == uid,
+                    "distinct DICOM frames cannot share frame ID {}",
+                    reference.frame
+                );
             }
         }
     }
@@ -92,10 +153,21 @@ fn verify_shared_dicom_frames(workspace: &RegisteredWorkspace, primary: &LoadedV
 fn metric_nifti(bytes: &[u8]) -> Result<NiftiDocument> {
     let document = NiftiDocument::from_bytes(bytes)?;
     let header = document.header();
-    ensure!(header.xyzt_units & 7 == 2, "NIfTI spatial units must explicitly declare millimetres");
-    ensure!(!matches!(header.spatial_forms, SpatialFormRelation::None | SpatialFormRelation::HandednessConflict),
-        "missing or conflicting NIfTI patient orientation");
-    ensure!(header.dimensions[0] == 3, "registered workspace needs one three-dimensional NIfTI volume");
+    ensure!(
+        header.xyzt_units & 7 == 2,
+        "NIfTI spatial units must explicitly declare millimetres"
+    );
+    ensure!(
+        !matches!(
+            header.spatial_forms,
+            SpatialFormRelation::None | SpatialFormRelation::HandednessConflict
+        ),
+        "missing or conflicting NIfTI patient orientation"
+    );
+    ensure!(
+        header.dimensions[0] == 3,
+        "registered workspace needs one three-dimensional NIfTI volume"
+    );
     Ok(document)
 }
 
@@ -125,21 +197,46 @@ fn open_dicom(reference: &VolumeReference, series_uid: &str, path: &Path) -> Res
         bytes.push(data);
     }
     let names: Vec<_> = (0..bytes.len()).map(|i| format!("{i}.dcm")).collect();
-    let input: Vec<_> = names.iter().zip(&bytes).map(|(name, data)| (name.as_str(), data.as_slice())).collect();
+    let input: Vec<_> = names
+        .iter()
+        .zip(&bytes)
+        .map(|(name, data)| (name.as_str(), data.as_slice()))
+        .collect();
     let scanned = ritk_io::scan_dicom_part10_bytes(&input)?;
-    ensure!(scanned.metadata.series_instance_uid.as_deref() == Some(series_uid),
-        "DICOM series UID changed");
-    let expected: BTreeSet<_> = names.iter().map(|name| PathBuf::from(format!("dropped://{name}"))).collect();
-    let actual: BTreeSet<_> = scanned.metadata.slices.iter().map(|slice| slice.path.clone()).collect();
-    ensure!(actual == expected && scanned.metadata.slices.len() == expected.len(),
-        "DICOM source membership does not match exact selected acquisition");
+    ensure!(
+        scanned.metadata.series_instance_uid.as_deref() == Some(series_uid),
+        "DICOM series UID changed"
+    );
+    let expected: BTreeSet<_> = names
+        .iter()
+        .map(|name| PathBuf::from(format!("dropped://{name}")))
+        .collect();
+    let actual: BTreeSet<_> = scanned
+        .metadata
+        .slices
+        .iter()
+        .map(|slice| slice.path.clone())
+        .collect();
+    ensure!(
+        actual == expected && scanned.metadata.slices.len() == expected.len(),
+        "DICOM source membership does not match exact selected acquisition"
+    );
     let mut sop = BTreeSet::new();
     for slice in &scanned.metadata.slices {
-        ensure!(slice.sop_instance_uid.as_ref().is_some_and(|uid| !uid.is_empty() && sop.insert(uid)),
-            "missing or duplicate DICOM SOP instance UID");
-        ensure!(matches!(slice.sop_class_uid.as_deref(),
-            Some("1.2.840.10008.5.1.4.1.1.2" | "1.2.840.10008.5.1.4.1.1.4")),
-            "registered DICOM requires classic scalar CT or MR single-frame instances");
+        ensure!(
+            slice
+                .sop_instance_uid
+                .as_ref()
+                .is_some_and(|uid| !uid.is_empty() && sop.insert(uid)),
+            "missing or duplicate DICOM SOP instance UID"
+        );
+        ensure!(
+            matches!(
+                slice.sop_class_uid.as_deref(),
+                Some("1.2.840.10008.5.1.4.1.1.2" | "1.2.840.10008.5.1.4.1.1.4")
+            ),
+            "registered DICOM requires classic scalar CT or MR single-frame instances"
+        );
     }
     let volume = crate::dicom::loader::load_volume_from_scanned_series(scanned)?;
     // Use existing qualified metric-grid admission rather than treating
@@ -149,16 +246,24 @@ fn open_dicom(reference: &VolumeReference, series_uid: &str, path: &Path) -> Res
 }
 
 fn grid(volume: &LoadedVolume) -> Result<CartesianGridGeometry<3>> {
-    ensure!(volume.origin.iter().all(|value| value.is_finite()), "non-finite volume origin");
+    ensure!(
+        volume.origin.iter().all(|value| value.is_finite()),
+        "non-finite volume origin"
+    );
     let geometry = CartesianGridGeometry::new(
-        &Point::new(volume.origin), &Spacing::try_new(volume.spacing)?,
-        &Direction::from_row_major(volume.direction), &CoordinateMap::Cartesian,
+        &Point::new(volume.origin),
+        &Spacing::try_new(volume.spacing)?,
+        &Direction::from_row_major(volume.direction),
+        &CoordinateMap::Cartesian,
     )?;
     for z in [0., (volume.shape[0] - 1) as f64] {
         for y in [0., (volume.shape[1] - 1) as f64] {
             for x in [0., (volume.shape[2] - 1) as f64] {
                 let point = geometry.point([z, y, x]);
-                ensure!(point.iter().all(|value| value.is_finite()), "non-finite physical grid corner");
+                ensure!(
+                    point.iter().all(|value| value.is_finite()),
+                    "non-finite physical grid corner"
+                );
             }
         }
     }
@@ -166,11 +271,19 @@ fn grid(volume: &LoadedVolume) -> Result<CartesianGridGeometry<3>> {
 }
 
 fn open_meshes(workspace: &RegisteredWorkspace, path: &Path) -> Result<Vec<VtkPolyData>> {
-    workspace.meshes.iter().map(|mesh| {
-        let bytes = mesh.file.read_verified(path, MAX_ENCODED_BYTES)?;
-        let extension = mesh.file.path.extension().and_then(|ext| ext.to_str())
-            .context("surface extension missing")?;
-        ritk_vtk::io::read_surface_from_bytes(extension, &bytes)
-            .with_context(|| format!("opening mesh {}", mesh.file.path.display()))
-    }).collect()
+    workspace
+        .meshes
+        .iter()
+        .map(|mesh| {
+            let bytes = mesh.file.read_verified(path, MAX_ENCODED_BYTES)?;
+            let extension = mesh
+                .file
+                .path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .context("surface extension missing")?;
+            ritk_vtk::io::read_surface_from_bytes(extension, &bytes)
+                .with_context(|| format!("opening mesh {}", mesh.file.path.display()))
+        })
+        .collect()
 }
