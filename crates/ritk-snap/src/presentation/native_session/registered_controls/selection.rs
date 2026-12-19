@@ -19,7 +19,11 @@ fn from_index(index: usize) -> RegisteredImage {
     }
 }
 
-pub(super) fn image_name(model: &RegisteredViewer, image: RegisteredImage, anonymize: bool) -> String {
+pub(super) fn image_name(
+    model: &RegisteredViewer,
+    image: RegisteredImage,
+    anonymize: bool,
+) -> String {
     if anonymize {
         return format!("Image {}", image_index(image) + 1);
     }
@@ -36,7 +40,11 @@ pub(super) fn step(index: usize, count: usize, direction: i8) -> usize {
     }
 }
 
-pub(in crate::presentation::native_session) fn apply(model: &mut RegisteredViewer, pane: usize, control: Control) -> Result<()> {
+pub(in crate::presentation::native_session) fn apply(
+    model: &mut RegisteredViewer,
+    pane: usize,
+    control: Control,
+) -> Result<()> {
     let mut state: RegisteredViewport = *model
         .viewport(pane)
         .context("missing registered viewport")?;

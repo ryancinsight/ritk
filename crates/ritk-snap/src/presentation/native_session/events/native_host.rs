@@ -1,9 +1,9 @@
 //! Native host adapter and gesture lifecycle shared with the browser session.
 
 use super::super::pressed_buttons::PressedButtons;
-use super::NativeViewerSession;
 #[cfg(not(target_arch = "wasm32"))]
 use super::NativeViewerError;
+use super::NativeViewerSession;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::presentation::translate_native_events;
 #[cfg(not(target_arch = "wasm32"))]

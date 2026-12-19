@@ -7,9 +7,9 @@ mod selection;
 
 pub(super) use painting::paint_row;
 pub(super) use selection::apply;
-use selection::{image_index, image_name};
 #[cfg(test)]
 use selection::step;
+use selection::{image_index, image_name};
 
 use super::layout::NativeViewport;
 #[cfg(test)]
