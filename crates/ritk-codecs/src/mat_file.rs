@@ -54,6 +54,7 @@ use crate::sample::consus_byte_order;
 use crate::ByteOrder;
 
 mod level4;
+mod level5;
 
 /// A named, real, column-major numeric array.
 #[derive(Clone, Debug, PartialEq)]
@@ -229,10 +230,7 @@ pub fn read_mat(bytes: &[u8]) -> Result<Vec<MatArray>, MatFileError> {
         None if bytes.is_empty() => Ok(Vec::new()),
         None => Err(truncated("file header", 0, 4)),
         Some(lead) if lead.contains(&0) => level4::read(bytes),
-        Some(_) => Err(MatFileError::Unsupported {
-            offset: 0,
-            reason: "a Level 5 file".to_owned(),
-        }),
+        Some(_) => level5::read(bytes),
     }
 }
 
