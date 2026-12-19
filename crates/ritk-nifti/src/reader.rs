@@ -6,12 +6,13 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 
-use crate::header::{checked_spatial_pixdim, qfac_from_pixdim, NiftiHeader};
+use crate::header::{checked_spatial_pixdim, qfac_from_pixdim, NiftiHeader, MAX_RANK, RANK_SERIES};
 use crate::shape::checked_voxel_count;
 use crate::spatial::{
     metadata_from_nifti_ras_affine, metadata_from_nifti_ras_affine_precise, InternalSpatialMetadata,
 };
-use crate::{NiftiDocument, SpatialFormRelation};
+use crate::{NiftiDocument, NiftiMetadata, SpatialFormRelation};
+use thiserror::Error;
 
 pub(crate) const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
 const MAX_HEADER_PREFIX_BYTES: u64 = 544;
@@ -51,15 +52,44 @@ pub fn read_nifti_from_bytes<B: ComputeBackend>(
     bytes: &[u8],
     backend: &B,
 ) -> Result<Image<f32, B, 3>> {
-    let (data, dims, spatial) = decode_nifti_bytes(bytes)?.into_single_volume()?;
-    Image::from_flat_on(
-        data,
-        dims,
-        spatial.origin,
-        spatial.spacing,
-        spatial.direction,
-        backend,
-    )
+    decode_nifti_bytes(bytes)?.into_single_image(backend)
+}
+
+/// Read one volume and the header fields it does not carry.
+///
+/// The image is the one [`read_nifti`] returns. The [`NiftiMetadata`] holds
+/// the intent, description, display range, slice timing, units, transform
+/// codes, non-spatial steps and extensions; pass it to
+/// [`crate::write_nifti_with_metadata`] to write them back.
+///
+/// # Errors
+///
+/// As [`read_nifti`].
+pub fn read_nifti_with_metadata<B: ComputeBackend, P: AsRef<Path>>(
+    path: P,
+    backend: &B,
+) -> Result<(Image<f32, B, 3>, NiftiMetadata)> {
+    let bytes = read_path(path.as_ref()).context("Failed to read NIfTI file")?;
+    let (header, decoded) = decode_with_header(&bytes).context("Failed to read NIfTI file")?;
+    Ok((decoded.into_single_image(backend)?, header.into_metadata()))
+}
+
+/// Read an acquisition series and the header fields it does not carry.
+///
+/// The series is the one [`read_nifti_series`] returns; see
+/// [`read_nifti_with_metadata`] for the metadata.
+///
+/// # Errors
+///
+/// As [`read_nifti_series`].
+pub fn read_nifti_series_with_metadata<B: ComputeBackend, P: AsRef<Path>>(
+    path: P,
+    backend: &B,
+) -> Result<(Vec<Image<f32, B, 3>>, NiftiMetadata)> {
+    let bytes = read_path(path.as_ref()).context("Failed to read NIfTI series file")?;
+    let (header, decoded) =
+        decode_with_header(&bytes).context("Failed to read NIfTI series file")?;
+    Ok((decoded.into_images(backend)?, header.into_metadata()))
 }
 
 /// Read a NIfTI acquisition series as one image per volume.
@@ -109,25 +139,7 @@ pub fn read_nifti_series_from_bytes<B: ComputeBackend>(
     bytes: &[u8],
     backend: &B,
 ) -> Result<Vec<Image<f32, B, 3>>> {
-    let DecodedNifti {
-        volumes,
-        dims,
-        spatial,
-    } = decode_nifti_bytes(bytes)?;
-
-    volumes
-        .into_iter()
-        .map(|data| {
-            Image::from_flat_on(
-                data,
-                dims,
-                spatial.origin,
-                spatial.spacing,
-                spatial.direction,
-                backend,
-            )
-        })
-        .collect()
+    decode_nifti_bytes(bytes)?.into_images(backend)
 }
 
 /// Decoded NIfTI payload: one entry per volume, each in `[nz, ny, nx]` order,
@@ -139,6 +151,23 @@ struct DecodedNifti {
 }
 
 impl DecodedNifti {
+    fn into_images<B: ComputeBackend>(self, backend: &B) -> Result<Vec<Image<f32, B, 3>>> {
+        let Self {
+            volumes,
+            dims,
+            spatial,
+        } = self;
+        volumes
+            .into_iter()
+            .map(|data| image_on(data, dims, &spatial, backend))
+            .collect()
+    }
+
+    fn into_single_image<B: ComputeBackend>(self, backend: &B) -> Result<Image<f32, B, 3>> {
+        let (data, dims, spatial) = self.into_single_volume()?;
+        image_on(data, dims, &spatial, backend)
+    }
+
     /// Take the sole volume, rejecting a series.
     ///
     /// The single-volume readers carry a `[nz, ny, nx]` contract, so a series
@@ -164,6 +193,11 @@ impl DecodedNifti {
 
 /// Decode NIfTI bytes (gzip-detected) into a backend-agnostic [`DecodedNifti`].
 fn decode_nifti_bytes(bytes: &[u8]) -> Result<DecodedNifti> {
+    decode_with_header(bytes).map(|(_, decoded)| decoded)
+}
+
+/// [`decode_nifti_bytes`], also returning the parsed header.
+fn decode_with_header(bytes: &[u8]) -> Result<(NiftiHeader, DecodedNifti)> {
     let decoded;
     let payload = if bytes.starts_with(&GZIP_MAGIC) {
         decoded = decode_gzip(bytes).context("Failed to decode gzipped NIfTI bytes")?;
@@ -175,11 +209,12 @@ fn decode_nifti_bytes(bytes: &[u8]) -> Result<DecodedNifti> {
     decode_single_file(payload)
 }
 
-fn decode_single_file(bytes: &[u8]) -> Result<DecodedNifti> {
+fn decode_single_file(bytes: &[u8]) -> Result<(NiftiHeader, DecodedNifti)> {
     let header = NiftiHeader::parse(bytes).context("Invalid NIfTI header")?;
     let spatial = metadata_from_nifti_ras_affine(header.affine()?)
         .context("Invalid NIfTI spatial metadata")?;
-    decode_with_spatial(bytes, &header, spatial)
+    let decoded = decode_with_spatial(bytes, &header, spatial)?;
+    Ok((header, decoded))
 }
 
 impl NiftiDocument {
@@ -207,18 +242,24 @@ impl NiftiDocument {
             }
         }
         let spatial = metadata_from_nifti_ras_affine_precise(header.affine_precise()?)?;
-        let (data, dims, spatial) =
-            decode_with_spatial(self.uncompressed_bytes(), &header, spatial)?
-                .into_single_volume()?;
-        Image::from_flat_on(
-            data,
-            dims,
-            spatial.origin,
-            spatial.spacing,
-            spatial.direction,
-            backend,
-        )
+        decode_with_spatial(self.uncompressed_bytes(), &header, spatial)?.into_single_image(backend)
     }
+}
+
+fn image_on<B: ComputeBackend>(
+    data: Vec<f32>,
+    dims: [usize; 3],
+    spatial: &InternalSpatialMetadata,
+    backend: &B,
+) -> Result<Image<f32, B, 3>> {
+    Image::from_flat_on(
+        data,
+        dims,
+        spatial.origin,
+        spatial.spacing,
+        spatial.direction,
+        backend,
+    )
 }
 
 fn decode_with_spatial(
@@ -226,7 +267,8 @@ fn decode_with_spatial(
     header: &NiftiHeader,
     spatial: InternalSpatialMetadata,
 ) -> Result<DecodedNifti> {
-    let [nx, ny, nz] = dims_xyz(header)?;
+    check_image_rank(header)?;
+    let [nx, ny, nz] = header.grid_xyz();
     let voxel_count = checked_voxel_count(nx, ny, nz)?;
     let range = header.volume_byte_range(bytes.len())?;
     let data_bytes = &bytes[range];
@@ -276,6 +318,7 @@ fn read_nifti_labels_from_bytes(bytes: &[u8]) -> Result<(Vec<u32>, [usize; 3])> 
     };
 
     let header = NiftiHeader::parse(payload).context("Invalid NIfTI label header")?;
+    check_image_rank(&header)?;
     if header.volume_count() != 1 {
         // The label contract is one `[nz, ny, nx]` map. Decoding only the first
         // volume of a series would report success over a discarded acquisition.
@@ -284,7 +327,7 @@ fn read_nifti_labels_from_bytes(bytes: &[u8]) -> Result<(Vec<u32>, [usize; 3])> 
             header.volume_count()
         );
     }
-    let [nx, ny, nz] = dims_xyz(&header)?;
+    let [nx, ny, nz] = header.grid_xyz();
     let voxel_count = checked_voxel_count(nx, ny, nz)?;
     let range = header.volume_byte_range(payload.len())?;
     let data_bytes = &payload[range];
@@ -305,8 +348,39 @@ fn read_nifti_labels_from_bytes(bytes: &[u8]) -> Result<(Vec<u32>, [usize; 3])> 
     Ok((labels, [nz, ny, nx]))
 }
 
-fn dims_xyz(header: &NiftiHeader) -> Result<[usize; 3]> {
-    Ok([header.dim[1], header.dim[2], header.dim[3]])
+/// The `f32` image readers return 3-D volumes along at most one acquisition
+/// axis; a rank 5–7 file with a non-unit extent past `dim[4]` has no such
+/// representation and is refused with [`NiftiRankError`] rather than flattened.
+/// Ranks one and two read as a 3-D volume with unit extent on the missing
+/// axes, as ITK reads a lower-dimensional NIfTI into a 3-D image.
+fn check_image_rank(header: &NiftiHeader) -> Result<()> {
+    let extents = header.extents();
+    if extents[RANK_SERIES..].iter().any(|&extent| extent > 1) {
+        return Err(NiftiRankError {
+            rank: header.dim[0],
+            extents,
+        }
+        .into());
+    }
+    Ok(())
+}
+
+/// A NIfTI file whose axes past `dim[4]` cannot be held by the `f32` image
+/// readers.
+///
+/// Read such a file through [`NiftiDocument::to_stored_series`], which keeps
+/// every volume and every extent.
+#[derive(Clone, Copy, Debug, Eq, Error, PartialEq)]
+#[error(
+    "NIfTI rank-{rank} file has extents {extents:?}; the f32 image readers hold 3-D volumes \
+     along at most one acquisition axis, so axes past dim[4] need NiftiDocument::to_stored_series"
+)]
+#[non_exhaustive]
+pub struct NiftiRankError {
+    /// `dim[0]`.
+    pub rank: usize,
+    /// Extents of the seven voxel axes, one past the rank.
+    pub extents: [usize; MAX_RANK],
 }
 
 fn decode_gzip(bytes: &[u8]) -> Result<Vec<u8>> {
@@ -316,7 +390,7 @@ fn decode_gzip(bytes: &[u8]) -> Result<Vec<u8>> {
         .take(MAX_HEADER_PREFIX_BYTES)
         .read_to_end(&mut decoded)?;
 
-    let header = NiftiHeader::parse(&decoded).context("Invalid compressed NIfTI header")?;
+    let header = NiftiHeader::parse_fixed(&decoded).context("Invalid compressed NIfTI header")?;
     let declared_end = header.volume_byte_range(usize::MAX)?.end;
     let read_limit = declared_end
         .checked_add(1)
