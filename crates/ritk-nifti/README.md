@@ -10,7 +10,11 @@ series, and label maps.
 width scalar datatypes: `u8`, `i8`, `u16`, `i16`, `u32`, `i32`, `u64`, `i64`,
 `f32`, and `f64`. It keeps integer values and IEEE 754 bit patterns unchanged
 when transcoding between `.nii` and `.nii.gz`. The image convenience readers
-convert only their supported input types to `f32`; label readers return `u32`.
+decode all ten types into `f32`. This can round large integers and binary64
+samples. Use `to_stored_series` for exact typed values. Image calibration uses
+a fused binary64 multiply-add before narrowing. Zero or nonfinite slope disables
+both coefficients. Label reads ignore scaling and retain the existing `u32`
+label contract, rejecting Int8, Int64, Uint64 and Float64 inputs.
 
 ```rust,no_run
 use ritk_nifti::{NiftiDocument, NiftiDocumentError};
@@ -91,3 +95,17 @@ series and single-volume readers reject multiple volumes.
 An internal affine maps `[depth, row, column]` to LPS. NIfTI affine columns map
 `[x, y, z]` to RAS, so the writer reorders the internal columns and changes
 the first two physical axes from LPS to RAS at the format boundary.
+
+## Differential tests
+
+Install `nibabel==5.3.2` and `numpy==2.2.6` for Python 3.12 and run
+`cargo test --locked -p ritk-nifti --test nibabel -- --ignored --nocapture`.
+The hosted NIfTI workflow runs this explicitly. It compares decoded grids and
+pixels, stored samples and calibration, document bytes including extensions,
+and independently loaded image and label outputs. Paired NIfTI files depend
+on [#1635](https://github.com/ryancinsight/ritk/issues/1635).
+
+Malformed qforms have separate expectations. The image reader follows
+`nifti_clib` by taking the sign of finite qfac and replacing nonpositive
+spacings with one. NiBabel repairs invalid qfac to positive one and takes
+absolute values of negative spacings. A valid active sform takes precedence.
