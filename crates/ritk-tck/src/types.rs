@@ -9,7 +9,9 @@ use gaia::Polyline;
 /// map.  Well-known keys are additionally parsed into typed fields.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TckHeader {
-    /// All raw key-value pairs from the header, in original order.
+    /// All raw key-value pairs from the header, in original order. A key that
+    /// appears on several lines holds every value, joined with `'\n'`, and
+    /// the writer emits one `key: line` per line, as MRtrix3 does.
     pub fields: HashMap<String, String>,
 
     /// Streamline count declared in the header (`count` key).
