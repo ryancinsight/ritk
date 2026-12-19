@@ -287,3 +287,6 @@ impl NumericElement {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
