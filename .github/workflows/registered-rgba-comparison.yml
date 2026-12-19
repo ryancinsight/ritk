@@ -26,10 +26,11 @@ jobs:
           grep -F 'registered_native_subject_controls ... ok' registered.txt
       - name: Compare copy and ownership transfer on one release runner
         env:
-          RITK_RGBA_COMPARISON: rgba-comparison.csv
+          RITK_RGBA_COMPARISON: ${{ github.workspace }}/rgba-comparison.csv
         run: |
           cargo test --locked --release -p ritk-snap --lib owned_rgba_transfer_release_comparison -- --ignored
-          cat rgba-comparison.csv
+          test -s "$RITK_RGBA_COMPARISON"
+          cat "$RITK_RGBA_COMPARISON"
       - name: Verify formatting
         run: cargo fmt -p ritk-snap -- --check
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
