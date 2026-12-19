@@ -154,7 +154,11 @@ fn an_off_grid_origin_round_trips_through_the_compute_writer() -> Result<()> {
     assert_eq!(originator(&path)?, [1, -4, -1]);
     std::fs::remove_file(path.with_extension("mat"))?;
     let header_only = read_analyze(&path, &SequentialBackend)?;
-    assert_eq!(header_only.origin().to_array(), [0.0, -10.0, 6.0]);
+    assert_eq!(
+        header_only.origin().to_array().map(f64::to_bits),
+        [0.0, -10.0, 6.0].map(f64::to_bits),
+        "originator 1 is +0.0, not -0.0"
+    );
     Ok(())
 }
 

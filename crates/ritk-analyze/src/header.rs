@@ -456,13 +456,15 @@ fn header_scale(scale: f32) -> Result<f32> {
 /// `get_origin_affine` puts voxel 0 at RAS `-(originator - 1) * zooms` with
 /// zooms `(-sx, sy, sz)`, which is LPS
 /// `(-(o1 - 1)·sx, +(o2 - 1)·sy, -(o3 - 1)·sz)` (#1675). An all-zero field
-/// means "unset" and yields a zero origin.
+/// means "unset" and yields a zero origin. No component is `-0.0`.
 fn origin_from_originator(originator: [i16; 3], spacing: [f64; 3]) -> Point<3> {
     if originator == [0; 3] {
         return Point::new([0.0; 3]);
     }
+    // `(1 - o) · step`, plus `+0.0` so a zero component is `+0.0` on every
+    // axis, as the sidecar path gives it.
     Point::new(std::array::from_fn(|axis| {
-        -(f64::from(originator[axis]) - 1.0) * spacing[axis] * FILE_AXIS_SIGN[axis]
+        (1.0 - f64::from(originator[axis])) * spacing[axis] * FILE_AXIS_SIGN[axis] + 0.0
     }))
 }
 

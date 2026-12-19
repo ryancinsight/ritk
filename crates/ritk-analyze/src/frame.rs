@@ -42,3 +42,48 @@ pub(crate) fn swap_lps_ras(affine: &FileAxesAffine) -> FileAxesAffine {
         affine[2].map(|value| value + 0.0),
     ]
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{swap_lps_ras, FILE_AXIS_SIGN};
+    use crate::analyze_direction;
+
+    /// Both zeros come out `+0.0` on every row, and every other value is
+    /// negated exactly on the first two rows and kept on the third.
+    #[test]
+    fn swapping_lps_and_ras_keeps_no_negative_zero() {
+        let affine = [
+            [0.0, -0.0, 1.5, -0.4],
+            [-0.0, 0.0, -2.0, 10.3],
+            [-0.0, 0.0, 3.0, -5.25],
+        ];
+        let swapped = swap_lps_ras(&affine);
+        let expected = [
+            [0.0, 0.0, -1.5, 0.4],
+            [0.0, 0.0, 2.0, -10.3],
+            [0.0, 0.0, 3.0, -5.25],
+        ];
+        assert_eq!(
+            swapped.map(|row| row.map(f64::to_bits)),
+            expected.map(|row| row.map(f64::to_bits))
+        );
+        assert_eq!(
+            swap_lps_ras(&swapped),
+            affine,
+            "an involution up to zero signs"
+        );
+    }
+
+    /// Tensor axis `2 - a` of the header direction is file axis `a`, along
+    /// the world axis `a` with sign `FILE_AXIS_SIGN[a]`.
+    #[test]
+    fn the_header_direction_is_the_file_axis_signs() {
+        let direction = analyze_direction();
+        for (file_axis, sign) in FILE_AXIS_SIGN.into_iter().enumerate() {
+            for row in 0..3 {
+                let expected = if row == file_axis { sign } else { 0.0 };
+                assert_eq!(direction[(row, 2 - file_axis)], expected);
+            }
+        }
+    }
+}
