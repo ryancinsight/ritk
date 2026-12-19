@@ -308,8 +308,10 @@ impl DiffusionTensor {
     /// Predicted signal at a unit gradient direction for a given b-value.
     #[must_use]
     pub fn predict_signal(&self, direction: [f64; 3], b_value: f64) -> f64 {
-        let q = self.quadratic_form(direction);
-        self.baseline_signal * (-b_value * q).exp()
+        DiffusionWeighting::from_seconds_per_square_millimeter(b_value).map_or_else(
+            |_| self.baseline_signal * (-b_value * self.quadratic_form(direction)).exp(),
+            |w| self.predict_signal_weighted(direction, w),
+        )
     }
 
     /// Quadratic form `gᵀ D g` for a unit direction `g`.
@@ -481,6 +483,7 @@ pub(crate) fn diffusion_eigen(elements: [f64; 6]) -> Result<SymmetricEigen, (usi
 
 #[cfg(test)]
 mod tests;
+mod typed;
 
 // Shared baseline reduction: mean-only (no unneeded variance failure), finite
 // input and representability checks from Tyche. Existing callers retain their
