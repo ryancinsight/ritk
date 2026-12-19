@@ -57,7 +57,7 @@ fn volume(session: &Path, file: &str, frame: &str) -> Result<VolumeReference> {
     })
 }
 
-fn fixture(session: &Path) -> Result<ViewerSessionSnapshot> {
+pub(crate) fn fixture(session: &Path) -> Result<ViewerSessionSnapshot> {
     let root = session.parent().context("fixture parent")?;
     write_volume(
         &root.join("ct.nii"),
@@ -200,6 +200,38 @@ fn registered_workspace_roundtrip_exact_labels_mesh_and_landmarks() -> Result<()
     for (source, bytes) in original {
         assert_eq!(fs::read(source)?, bytes);
     }
+    Ok(())
+}
+
+#[test]
+fn prepared_reference_mapping_preserves_inverse_chain_and_rejects_invalid_paths() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("workspace.json");
+    let mut graph = fixture(&path)?.registered_workspace.context("graph")?;
+    let ct = [11.5, 26., 32.];
+    let identity = graph.prepare_reference_to_frame("ct")?;
+    let mr = graph.prepare_reference_to_frame("mr")?;
+    let surface = graph.prepare_reference_to_frame("surface")?;
+    assert_eq!(identity.map_point(ct)?, ct);
+    assert_eq!(mr.map_point(ct)?, [46., 88.5, 27.]);
+    assert_eq!(surface.map_point(ct)?, [41., 91.5, 25.]);
+    // Translation and rotation do not commute. A second independent
+    // landmark detects accidental mapping in forward rather than inverse order.
+    assert_eq!(surface.map_point([12.5, 29., 34.])?, [44., 90.5, 27.]);
+    assert_eq!(
+        surface.map_point([12.5, 29., 34.])?,
+        graph.point_from_reference_mm("surface", [12.5, 29., 34.])?
+    );
+    assert!(mr.map_point([f64::INFINITY, 0., 0.]).is_err());
+    assert!(identity.map_point([f64::NAN, 0., 0.]).is_err());
+    assert!(graph.prepare_reference_to_frame("unknown").is_err());
+    graph.transforms.push(graph.transforms[0].clone());
+    assert!(graph.prepare_reference_to_frame("surface").is_err());
+    let _ = graph.transforms.pop();
+    // Prepared maps own their coefficients and remain valid after editing the source graph.
+    graph.transforms.remove(0);
+    assert!(graph.prepare_reference_to_frame("surface").is_err());
+    assert_eq!(surface.map_point(ct)?, [41., 91.5, 25.]);
     Ok(())
 }
 
