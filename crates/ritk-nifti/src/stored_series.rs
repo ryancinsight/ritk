@@ -1,11 +1,10 @@
 //! Preflighted NIfTI documents from shared stored samples.
 
 use crate::document::{NiftiDocumentError, MAX_DOCUMENT_BYTES};
-use crate::header::{
-    HeaderAxis, HeaderDims, HeaderSpatial, HeaderVersion, NiftiDatatype, NiftiHeader,
-};
-use crate::spatial::{sform_from_internal_lps_metadata, sform_handedness};
-use crate::{NiftiDocument, NiftiVersion};
+use crate::header::{HeaderAxis, HeaderDims, NiftiDatatype, NiftiHeader};
+use crate::metadata::{build_header, GeometryReading, GridGeometry, HeaderShape};
+use crate::spatial::{direction_row_major, sform_handedness};
+use crate::{NiftiDocument, NiftiMetadata, NiftiVersion};
 use ritk_codecs::{ByteOrder, SampleError, SampleType};
 use ritk_image_io::{
     prepare_conversion, ConversionAdapter, ConversionFeature, ConversionLocation,
@@ -36,21 +35,22 @@ const NIFTI_FEATURES: &[ConversionFeature] = &[
     ConversionFeature::UnspecifiedAxis,
 ];
 
-struct NiftiStoredSeriesTarget {
-    version: NiftiVersion,
+struct NiftiStoredSeriesTarget<'a> {
+    metadata: &'a NiftiMetadata,
 }
 
 struct NiftiStoredSeriesPlan {
-    header: NiftiHeader,
+    /// Header, extender and extensions: every byte before the payload.
+    prefix: Vec<u8>,
     document_bytes: usize,
 }
 
-impl ConversionTarget for NiftiStoredSeriesTarget {
+impl ConversionTarget for NiftiStoredSeriesTarget<'_> {
     const FORMAT: &'static str = "nifti";
     const FEATURES: &'static [ConversionFeature] = NIFTI_FEATURES;
 }
 
-impl ConversionAdapter for NiftiStoredSeriesTarget {
+impl ConversionAdapter for NiftiStoredSeriesTarget<'_> {
     type Plan = NiftiStoredSeriesPlan;
     type Rejection = NiftiStoredSeriesRejection;
 
@@ -104,51 +104,33 @@ impl ConversionAdapter for NiftiStoredSeriesTarget {
         };
         let metadata = first.metadata();
         let origin = metadata.origin().as_slice();
-        let spacing = metadata.spacing().to_array();
-        let direction = metadata.direction().0;
-        let direction_row_major = [
-            direction[(0, 0)],
-            direction[(0, 1)],
-            direction[(0, 2)],
-            direction[(1, 0)],
-            direction[(1, 1)],
-            direction[(1, 2)],
-            direction[(2, 0)],
-            direction[(2, 1)],
-            direction[(2, 2)],
-        ];
-        let sform = sform_from_internal_lps_metadata(
-            [origin[0], origin[1], origin[2]],
-            spacing,
-            direction_row_major,
-        );
-        let version = match self.version {
-            NiftiVersion::One => HeaderVersion::One,
-            NiftiVersion::Two => HeaderVersion::Two,
+        let geometry = GridGeometry {
+            origin: [origin[0], origin[1], origin[2]],
+            spacing: metadata.spacing().to_array(),
+            direction: direction_row_major(metadata.direction()),
         };
-        validate_volume_count(self.version, series.volumes().len())?;
-        let mut header = NiftiHeader::new_with_version(
-            version,
-            dimensions,
-            series.volumes().len(),
-            axis,
-            NiftiDatatype::try_from(sample_type)
-                .map_err(|_| NiftiStoredSeriesRejection::UnsupportedSampleType { sample_type })?,
-            HeaderSpatial {
-                pixdim: [1.0, spacing[2], spacing[1], spacing[0], 1.0, 1.0, 1.0, 1.0],
-                srow_x: sform.x,
-                srow_y: sform.y,
-                srow_z: sform.z,
+        validate_volume_count(self.metadata.version, series.volumes().len())?;
+        let datatype = NiftiDatatype::try_from(sample_type)
+            .map_err(|_| NiftiStoredSeriesRejection::UnsupportedSampleType { sample_type })?;
+        let mut header = build_header(
+            HeaderShape {
+                dims: dimensions,
+                volumes: series.volumes().len(),
+                axis,
+                datatype,
             },
+            &geometry,
+            self.metadata,
+            GeometryReading::Precise,
         )
         .map_err(NiftiStoredSeriesRejection::HeaderEncoding)?;
         header.scl_slope = scaling.slope();
         header.scl_inter = scaling.intercept();
-        header
-            .validate_for_encoding()
+        let prefix = header
+            .encode_prefix()
             .map_err(NiftiStoredSeriesRejection::HeaderEncoding)?;
         if header.sform_code > 0 {
-            let encoded_header = NiftiHeader::parse(&header.encode())
+            let encoded_header = NiftiHeader::parse_fixed(&prefix)
                 .map_err(NiftiStoredSeriesRejection::HeaderEncoding)?;
             if sform_handedness([
                 encoded_header.srow_x,
@@ -170,8 +152,8 @@ impl ConversionAdapter for NiftiStoredSeriesTarget {
             .and_then(|voxels| voxels.checked_mul(series.volumes().len()))
             .and_then(|voxels| voxels.checked_mul(sample_type.byte_width()))
             .ok_or(NiftiStoredSeriesRejection::DocumentSizeOverflow)?;
-        let document_bytes = header
-            .vox_offset
+        let document_bytes = prefix
+            .len()
             .checked_add(payload_bytes)
             .ok_or(NiftiStoredSeriesRejection::DocumentSizeOverflow)?;
         let document_bytes_u64 =
@@ -184,7 +166,7 @@ impl ConversionAdapter for NiftiStoredSeriesTarget {
         }
 
         Ok(NiftiStoredSeriesPlan {
-            header,
+            prefix,
             document_bytes,
         })
     }
@@ -210,7 +192,35 @@ impl NiftiDocument {
         version: NiftiVersion,
         metadata_losses: impl IntoIterator<Item = FormatMetadataLoss>,
     ) -> Result<Self, NiftiStoredSeriesError> {
-        let target = NiftiStoredSeriesTarget { version };
+        Self::from_stored_series_with_metadata(
+            source_format,
+            series,
+            &NiftiMetadata::for_version(version),
+            metadata_losses,
+        )
+    }
+
+    /// Construct a NIfTI document from stored series samples, writing the
+    /// header fields in `metadata` as `metadata.version`.
+    ///
+    /// The inverse of [`NiftiDocument::metadata`] beside
+    /// [`NiftiDocument::to_stored_series`]: a document read, converted and
+    /// rebuilt with its own metadata re-encodes to the same bytes when its
+    /// payload ends at `vox_offset`. Stored geometry that still matches the
+    /// source keeps its qform and sform exactly; a source of rank 1, 2 or
+    /// 5–7 keeps its rank and non-spatial extents when the series layout still
+    /// fits them.
+    ///
+    /// # Errors
+    ///
+    /// As [`NiftiDocument::from_stored_series`].
+    pub fn from_stored_series_with_metadata(
+        source_format: &'static str,
+        series: &StoredSeries,
+        metadata: &NiftiMetadata,
+        metadata_losses: impl IntoIterator<Item = FormatMetadataLoss>,
+    ) -> Result<Self, NiftiStoredSeriesError> {
+        let target = NiftiStoredSeriesTarget { metadata };
         let prepared = prepare_conversion(&target, source_format, series, metadata_losses)
             .map_err(NiftiStoredSeriesError::Preparation)?;
         let plan = prepared.plan();
@@ -218,8 +228,7 @@ impl NiftiDocument {
         bytes
             .try_reserve_exact(plan.document_bytes)
             .map_err(NiftiStoredSeriesError::Allocation)?;
-        bytes.extend_from_slice(&plan.header.encode());
-        bytes.resize(plan.header.vox_offset, 0);
+        bytes.extend_from_slice(&plan.prefix);
         for volume in prepared.series().volumes() {
             volume
                 .samples()
