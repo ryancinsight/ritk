@@ -37,8 +37,9 @@ pub fn file_axes_affine(metadata: &ImageMetadata<3>) -> FileAxesAffine {
 ///
 /// # Errors
 ///
-/// Returns an error when an entry is not finite or a voxel column has no
-/// positive finite norm.
+/// Returns an error when an entry is not finite, a voxel column has no
+/// positive finite norm, or the columns are linearly dependent (the
+/// direction has no finite inverse, the same test the writers apply).
 pub fn metadata_from_file_axes_affine(affine: &FileAxesAffine) -> Result<ImageMetadata<3>> {
     for (row, entries) in affine.iter().enumerate() {
         for (column, value) in entries.iter().enumerate() {
@@ -53,6 +54,9 @@ pub fn metadata_from_file_axes_affine(affine: &FileAxesAffine) -> Result<ImageMe
         .map_err(|error| anyhow!("affine voxel column has no usable length: {error}"))?;
     let direction =
         Direction::from_columns(std::array::from_fn(|axis| columns[axis] / spacing[axis]));
+    if direction.try_inverse().is_none() {
+        bail!("affine voxel columns are linearly dependent: the direction is singular");
+    }
     let origin = Point::new([affine[0][3], affine[1][3], affine[2][3]]);
     Ok(ImageMetadata::new(origin, spacing, direction))
 }

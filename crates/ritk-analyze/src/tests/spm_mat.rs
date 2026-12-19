@@ -270,6 +270,21 @@ fn empty_and_invalid_sidecars() -> Result<()> {
         (vec![0_u8; 7], "truncated"),
         (nibabel_mat(&[("other", [[0.0; 4]; 4])], false), "neither"),
         (nibabel_mat(&[("mat", [[0.0; 4]; 4])], false), "not affine"),
+        (
+            nibabel_mat(
+                &[(
+                    "mat",
+                    [
+                        [-2.0, -2.0, 0.0, 6.0],
+                        [0.0, 0.0, 4.0, -6.0],
+                        [0.0, 0.0, 0.0, -16.0],
+                        [0.0, 0.0, 0.0, 1.0],
+                    ],
+                )],
+                false,
+            ),
+            "singular",
+        ),
     ] {
         std::fs::write(path.with_extension("mat"), bytes)?;
         let error = read_analyze(&path, &SequentialBackend).expect_err("invalid sidecar");

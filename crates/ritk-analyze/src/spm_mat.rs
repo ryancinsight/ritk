@@ -150,7 +150,9 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Option<FileAxesAffine>> {
         return Ok(None);
     }
     let arrays = read_mat(bytes)?;
-    let find = |name: &str| arrays.iter().find(|array| array.name() == name);
+    // scipy's loadmat returns a dict, so a repeated name keeps its last
+    // value; nibabel and SPM read that one.
+    let find = |name: &str| arrays.iter().rev().find(|array| array.name() == name);
     let mat = if let Some(mat) = find("mat") {
         affine_rows(mat)?
     } else if let Some(m) = find("M") {

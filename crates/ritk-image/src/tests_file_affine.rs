@@ -60,6 +60,15 @@ fn degenerate_affines_are_errors() {
     not_finite[2][3] = f64::NAN;
     let error = metadata_from_file_axes_affine(&not_finite).expect_err("NaN origin");
     assert!(error.to_string().contains("[2, 3]"), "{error}");
+    // File X and file Y step the same way: every column has a length, but
+    // the direction cannot be inverted.
+    let dependent = [
+        [-2.0, -2.0, 0.0, 6.0],
+        [0.0, 0.0, 4.0, -6.0],
+        [0.0, 0.0, 0.0, -16.0],
+    ];
+    let error = metadata_from_file_axes_affine(&dependent).expect_err("dependent columns");
+    assert!(error.to_string().contains("singular"), "{error}");
 }
 
 #[test]
