@@ -1,8 +1,14 @@
 # NIfTI Format Boundary
 
-`ritk-nifti` is RITK's native single-source-of-truth implementation for the
-single-file NIfTI boundary. It reads NIfTI-1 and NIfTI-2 `.nii` files, detects
-gzip-wrapped `.nii.gz` input, and writes either header version explicitly.
+`ritk-nifti` reads and writes NIfTI-1 and NIfTI-2 in single-file and paired
+layouts. Path readers accept `.nii`, `.hdr` or `.img` with an optional `.gz`
+suffix. The header magic distinguishes NIfTI pairs from Analyze 7.5.
+
+For pairs, `vox_offset` counts bytes from the start of the decompressed image.
+The document API normalizes the header to single-file framing and removes
+the image prefix. Paired writes use offset zero and require a new file stem.
+Use `document.write_pair("volume.hdr", "volume.img.gz")` to select compression
+independently. Other path writers apply the supplied suffix to both files.
 
 A gzip-framed document may contain multiple consecutive members. The document
 reader joins their expanded bytes and validates each trailer, including members
@@ -10,7 +16,7 @@ after the last sample. The combined document has a 1 GiB limit.
 
 ## Intensity calibration
 
-The scalar and series image readers apply the global header transform before rounding to the binary32 image value. For a nonzero slope, the intensity is `scl_slope * stored + scl_inter`. A zero slope disables both fields. The exact document and stored-series APIs retain the encoded samples. The shared dataset checks compare calibrated MRI intensities with NiBabel and SimpleITK. [NIfTI data scaling specification](https://github.com/NIFTI-Imaging/nifti_clib/blob/master/niftilib/nifti1.h)
+The scalar and series image readers apply the global header transform before rounding to the binary32 image value. For a finite nonzero slope, the intensity is `scl_slope * stored + scl_inter`. A zero or nonfinite slope disables both fields. The exact document and stored-series APIs retain the encoded samples. The shared dataset checks compare calibrated MRI intensities with NiBabel and SimpleITK. [NIfTI data scaling specification](https://github.com/NIFTI-Imaging/nifti_clib/blob/master/niftilib/nifti1.h)
 
 ## Ownership
 
@@ -24,7 +30,7 @@ The image convenience APIs support:
 - four-dimensional `f32` acquisition series;
 - three-dimensional `u32` label maps;
 - NIfTI sform and qform spatial metadata; and
-- NIfTI-1 and NIfTI-2 single-file streams, compressed or uncompressed.
+- NIfTI-1 and NIfTI-2 single-file and paired streams, compressed or uncompressed.
 
 `NiftiDocument` is the lossless transport surface. It retains the complete uncompressed single-file
 stream, including unprojected header fields, the extension indicator and blocks, and exact sample bits.

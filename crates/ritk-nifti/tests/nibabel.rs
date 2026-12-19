@@ -23,19 +23,30 @@ fn oracle(stage: &str, root: &Path) -> Result<()> {
 #[ignore = "requires pinned numpy and nibabel in the interoperability job"]
 fn nibabel_round_trip() -> Result<()> {
     let temp = tempfile::tempdir()?;
-    oracle("generate", temp.path())?;
-    let cases = fs::read_to_string(temp.path().join("cases"))?;
+    let root = temp.path();
+    oracle("generate", root)?;
+    let cases = fs::read_to_string(root.join("cases"))?;
     for name in cases.lines() {
-        check_case(&temp.path().join(name)).with_context(|| name.to_owned())?;
+        check_case(&root.join(name)).with_context(|| name.to_owned())?;
     }
-    let series =
-        ritk_nifti::read_nifti_series(temp.path().join("example.nii.gz"), &SequentialBackend)?;
-    ritk_nifti::write_nifti_series(temp.path().join("series.nii"), &series, &SequentialBackend)?;
-    oracle("verify", temp.path())
+    let series = ritk_nifti::read_nifti_series(root.join("example.nii.gz"), &SequentialBackend)?;
+    ritk_nifti::write_nifti_series(root.join("series.nii"), &series, &SequentialBackend)?;
+    let v1 = ritk_nifti::read_nifti_series(root.join("example1.img"), &SequentialBackend)?;
+    ritk_nifti::write_nifti_series(root.join("series1.hdr"), &v1, &SequentialBackend)?;
+    let v2 = ritk_nifti::read_nifti_series(root.join("example2.hdr"), &SequentialBackend)?;
+    ritk_nifti::write_nifti2_series(root.join("series2.img.gz"), &v2, &SequentialBackend)?;
+    oracle("verify", root)
 }
 
 fn check_case(dir: &Path) -> Result<()> {
-    let path = dir.join("in.nii.gz");
+    let marker = dir.join("pair");
+    let (path, suffix) = if marker.exists() {
+        let suffix = fs::read_to_string(&marker)?;
+        (dir.join(format!("in{suffix}")), suffix)
+    } else {
+        (dir.join("in.nii.gz"), ".nii".to_owned())
+    };
+    let destination = |name: &str| dir.join(format!("{name}{suffix}"));
     if dir.join("invalid").exists() {
         let error = read_nifti(&path, &SequentialBackend)
             .err()
@@ -68,7 +79,7 @@ fn check_case(dir: &Path) -> Result<()> {
     )?;
     let doc = NiftiDocument::read(&path)?;
     let h = doc.header();
-    let output = dir.join("image.nii");
+    let output = destination("image");
     match h.version {
         NiftiVersion::One => write_nifti(output, &image, &SequentialBackend)?,
         NiftiVersion::Two => write_nifti2(output, &image, &SequentialBackend)?,
@@ -96,13 +107,16 @@ fn check_case(dir: &Path) -> Result<()> {
             h.scl_inter
         ),
     )?;
-    doc.write(dir.join("copy.nii"))?;
+    doc.write(destination("copy"))?;
+    if marker.exists() {
+        doc.write_pair(dir.join("mixed.hdr.gz"), dir.join("mixed.img"))?;
+    }
     let series = doc.to_stored_series()?;
-    NiftiDocument::from_stored_series("nifti", &series, h.version, [])?
-        .write(dir.join("stored.nii"))?;
+    let stored = NiftiDocument::from_stored_series("nifti", &series, h.version, [])?;
+    stored.write(destination("stored"))?;
     if h.datatype_code == 768 {
         let (labels, shape) = read_nifti_labels(&path)?;
-        let output = dir.join("labels.nii");
+        let output = destination("labels");
         ensure!(shape == [2, 3, 4]);
         let origin = std::array::from_fn(|i| image.origin()[i] as f32);
         let spacing = std::array::from_fn(|i| image.spacing()[i] as f32);

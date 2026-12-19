@@ -3,13 +3,16 @@ on:
   pull_request:
     paths:
       - 'crates/ritk-nifti/**'
+      - 'crates/ritk-analyze/**'
       - '.github/workflows/nifti.yml'
-  push:
-    branches: ['test/nifti-1641-nibabel']
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: nifti-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   oracle:
@@ -27,11 +30,12 @@ jobs:
         with:
           python-version: '3.12'
       - run: python3 -m pip install nibabel==5.3.2 numpy==2.2.6
+      - run: cargo fmt -p ritk-nifti -p ritk-analyze -- --check
       - run: cargo test --locked -p ritk-nifti --test nibabel -- --ignored --nocapture
-      - run: cargo test --locked -p ritk-nifti
-      - run: cargo fmt -p ritk-nifti -- --check
         if: always()
-      - run: cargo clippy --locked -p ritk-nifti --tests -- -D warnings
+      - run: cargo test --locked -p ritk-nifti -p ritk-analyze
+        if: always()
+      - run: cargo clippy --locked -p ritk-nifti -p ritk-analyze --tests -- -D warnings
         if: always()
   performance:
     runs-on: ubuntu-latest
@@ -59,7 +63,7 @@ jobs:
           mkdir -p predecessor/$tests
           cp "$tests/decode_time.rs" predecessor/$tests/
           for tree in predecessor .; do
-            (cd "$tree" && cargo test --locked --release -p ritk-nifti --test decode_time --no-run --message-format=json) |
+            (cd "$tree" && cargo +1.97.0 test --locked --release -p ritk-nifti --test decode_time --no-run --message-format=json) |
               jq -er 'select(.target.name == "decode_time" and .executable != null) | .executable' > "$tree/binary"
           done
           git rev-parse HEAD

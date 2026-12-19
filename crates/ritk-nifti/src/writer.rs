@@ -49,7 +49,7 @@ pub fn write_nifti_labels<P: AsRef<Path>>(
 
 /// Write a label map to a NIfTI-2 file with `DT_UINT32` data type.
 ///
-/// This emits the native single-file `.nii`/`.nii.gz` NIfTI-2 header (`n+2`)
+/// This emits a single-file (`n+2`) or paired (`ni2`) NIfTI-2 header
 /// and the same ZYX-to-XYZ voxel ordering and LPS-to-RAS sform convention as
 /// [`write_nifti_labels`].
 pub fn write_nifti2_labels<P: AsRef<Path>>(
@@ -109,7 +109,7 @@ fn write_nifti_labels_with_version<P: AsRef<Path>>(
         ],
     )?;
 
-    write_single_file_with(path, &header, |writer| {
+    write_dataset_with(path, &header, |writer| {
         for z in 0..nz {
             for y in 0..ny {
                 for x in 0..nx {
@@ -121,7 +121,7 @@ fn write_nifti_labels_with_version<P: AsRef<Path>>(
     })
 }
 
-/// Write an image to a NIfTI-1 single-file stream with full sform metadata.
+/// Write an image to a NIfTI-1 dataset with full sform metadata.
 ///
 /// # Spatial convention
 ///
@@ -138,7 +138,7 @@ where
     write_nifti_with_version(HeaderVersion::One, path, image, backend)
 }
 
-/// Write an image to a NIfTI-2 single-file stream with full sform metadata.
+/// Write an image to a NIfTI-2 dataset with full sform metadata.
 ///
 /// The reader auto-detects NIfTI-1 and NIfTI-2. This writer is explicit so
 /// callers do not silently change on-disk format when NIfTI-1 dimensions still
@@ -152,7 +152,7 @@ where
     write_nifti_with_version(HeaderVersion::Two, path, image, backend)
 }
 
-/// Write an acquisition series to a NIfTI-1 single-file stream.
+/// Write an acquisition series to a NIfTI-1 dataset.
 ///
 /// Every volume must share one spatial grid — shape, origin, spacing, and
 /// direction — because a NIfTI series has exactly one sform. The grid is taken
@@ -178,7 +178,7 @@ where
     write_series_with_version(HeaderVersion::One, path, volumes, backend)
 }
 
-/// Write an acquisition series to a NIfTI-2 single-file stream.
+/// Write an acquisition series to a NIfTI-2 dataset.
 ///
 /// The NIfTI-2 counterpart of [`write_nifti_series`], with the same grid
 /// agreement requirement and rank selection.
@@ -269,7 +269,7 @@ where
         direction,
     )?;
 
-    write_single_file_with(path, &header, |writer| {
+    write_dataset_with(path, &header, |writer| {
         // The acquisition axis is slowest, so volumes serialize back to back in
         // acquisition order, each in the same ZYX-to-XYZ voxel order as a
         // single-volume file.
@@ -353,7 +353,7 @@ fn write_flat_with_version(
         direction_row_major,
     )?;
 
-    write_single_file_with(path, &header, |writer| {
+    write_dataset_with(path, &header, |writer| {
         write_voxels_xyz(writer, voxels, shape)
     })
 }
@@ -422,13 +422,17 @@ fn header_from_spatial_with_volumes(
     )
 }
 
-fn write_single_file_with<P, F>(path: P, header: &NiftiHeader, write_payload: F) -> Result<()>
+fn write_dataset_with<P, F>(path: P, header: &NiftiHeader, write_payload: F) -> Result<()>
 where
     P: AsRef<Path>,
     F: FnOnce(&mut dyn Write) -> Result<()>,
 {
     header.validate_for_encoding()?;
     let path = path.as_ref();
+    if let Some(pair) = crate::pair::Pair::at(path) {
+        let bytes = crate::header::pair::split_header(header.encode(), header.version);
+        return pair.write(&bytes, write_payload);
+    }
     if is_gzip_path(path) {
         let file = File::create(path)?;
         let mut encoder = GzEncoder::new(BufWriter::new(file), Compression::fast());

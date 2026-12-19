@@ -13,7 +13,7 @@ use anyhow::{bail, Context, Result};
 use consus_core::ByteOrder;
 
 impl NiftiHeader {
-    pub(crate) fn parse(bytes: &[u8]) -> Result<Self> {
+    pub(super) fn layout(bytes: &[u8]) -> Result<(HeaderVersion, ByteOrder)> {
         if bytes.len() < 4 {
             bail!(
                 "NIfTI header requires at least 4 bytes, got {}",
@@ -24,11 +24,18 @@ impl NiftiHeader {
         let little = read_field::<i32>(bytes, 0, ByteOrder::LittleEndian)?;
         let big = read_field::<i32>(bytes, 0, ByteOrder::BigEndian)?;
         match (little, big) {
-            (348, _) => Self::parse_nifti1(bytes, ByteOrder::LittleEndian),
-            (_, 348) => Self::parse_nifti1(bytes, ByteOrder::BigEndian),
-            (540, _) => Self::parse_nifti2(bytes, ByteOrder::LittleEndian),
-            (_, 540) => Self::parse_nifti2(bytes, ByteOrder::BigEndian),
+            (348, _) => Ok((HeaderVersion::One, ByteOrder::LittleEndian)),
+            (_, 348) => Ok((HeaderVersion::One, ByteOrder::BigEndian)),
+            (540, _) => Ok((HeaderVersion::Two, ByteOrder::LittleEndian)),
+            (_, 540) => Ok((HeaderVersion::Two, ByteOrder::BigEndian)),
             _ => bail!("Invalid NIfTI sizeof_hdr; expected 348 or 540"),
+        }
+    }
+
+    pub(crate) fn parse(bytes: &[u8]) -> Result<Self> {
+        match Self::layout(bytes)? {
+            (HeaderVersion::One, order) => Self::parse_nifti1(bytes, order),
+            (HeaderVersion::Two, order) => Self::parse_nifti2(bytes, order),
         }
     }
 
