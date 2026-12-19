@@ -13,6 +13,7 @@ use crate::{
 };
 
 mod axes;
+mod frame;
 mod nifti;
 mod spm_mat;
 mod spm_originator;

@@ -54,7 +54,7 @@ fn level4_variables(bytes: &[u8]) -> Vec<(String, [[f64; 4]; 4])> {
 /// Level 4 bytes for `(name, rows)` 4 × 4 variables, laid out as
 /// `scipy.io.savemat(..., format='4')` writes them for nibabel, in either
 /// byte order.
-fn nibabel_mat(variables: &[(&str, [[f64; 4]; 4])], big_endian: bool) -> Vec<u8> {
+pub(super) fn nibabel_mat(variables: &[(&str, [[f64; 4]; 4])], big_endian: bool) -> Vec<u8> {
     let mut out = Vec::new();
     for (name, rows) in variables {
         let name_len = i32::try_from(name.len() + 1).expect("short name");

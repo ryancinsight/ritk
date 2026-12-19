@@ -104,9 +104,17 @@ the readers.
 
 The original header defines `originator` as ten history bytes, not a complete
 world-space transform. RITK's writer uses the common five-`i16` convention and
-stores the nearest voxel coordinates. The format has no direction matrix: its
-axes are the file axes, so without a sidecar the RITK reader returns
-`ritk_image::file_axes_direction()` (tensor axis 2, file X, advances world X).
+stores the nearest voxel coordinates. The format has no direction matrix.
+SPM, nibabel (`Spm99AnalyzeHeader`, `default_x_flip`), FSL and ITK's
+SPM-flavour Analyze IO read a pair in the RAS affine `diag(-sx, sy, sz)` with
+1-based voxel `originator` at world zero. RITK converts that to its LPS world
+with `diag(-1, -1, 1)`, exactly as ritk-nifti converts a sform, so without a
+sidecar the reader returns `ritk_analyze::analyze_direction()`: file X
+advances `+x`, file Y `-y` and file Z `+z`, and voxel 0 sits at
+`(-(o1 - 1)·sx, +(o2 - 1)·sy, -(o3 - 1)·sz)`. The MNI 2 mm template
+(`originator = 46 64 37`) therefore has voxel 0 at LPS `(-90, 126, -72)`,
+RAS `(90, -126, -72)`. Before ritk-analyze 0.7.0 file Y advanced `+y`, which
+mirrored such images front to back (#1675).
 
 SPM99/SPM2 and nibabel's `Spm99AnalyzeImage` solve both limits with a sidecar:
 `<name>.mat`, a MATLAB file holding the full 4 × 4 voxel-to-world affine as
@@ -117,11 +125,14 @@ between voxels bit-exact; both readers prefer it to the header, taking `mat`,
 else `M`, as nibabel does, and an empty `.mat` leaves the header in force. An
 origin between voxels, an origin beyond the `originator` range and an oblique
 or sheared direction therefore read back exactly through SPM, nibabel and
-RITK. The header still holds the nearest whole-voxel approximation for readers
+RITK. The sidecar is read and written in the same frame as the header, so a
+pair reads the same with or without its `.mat`, and the same as the image
+saved as NIfTI by nibabel; its matrices hold no `-0.0`, so they match
+nibabel's bit for bit. The header still holds the nearest whole-voxel approximation for readers
 without sidecar support (FSL, ITK): the compute writer relabels the grid onto
-the signed axis permutation nearest its direction, so every voxel keeps its
-world point and a signed permutation, identity included, lands exactly on the
-file axes.
+the signed axis permutation of `analyze_direction()` nearest its direction, so
+every voxel keeps its world point and a signed permutation, identity
+included, lands exactly on the header's axes.
 
 The [NIfTI-1 rationale](https://nifti.nimh.nih.gov/dfwg/presentations/nifti-1-rationale.html)
 explains why NIfTI retained the 348-byte pair layout while adding explicit
@@ -183,12 +194,13 @@ identified as `path::test` relative to `repos/ritk`; run them with
 | Byte order — write | Emits little-endian header fields and little-endian `f32` payload; output is byte-stable for a fixed logical image. | deterministic | `crates/ritk-analyze/src/tests.rs::analyze_writer_output_is_byte_stable_for_native_image` |
 | Spacing | File `pixdim[1..3] = [sx, sy, sz]` is reversed to RITK tensor-axis `[sz, sy, sx]`; the writer reverses the relabeled grid's spacing back. | exact through the `.mat` sidecar; header `pixdim` rounds to `f32` | `crates/ritk-analyze/src/tests.rs::analyze_writer_emits_pixdim_in_file_axis_order`, `...::analyze_roundtrip_preserves_shape_spacing_origin_and_values` |
 | Spacing — legacy zero/negative | Non-finite spacing is rejected; `pixdim ≤ 0` falls back to unit spacing. The fallback is load-bearing: without it a legacy file panics in `Spacing::new`. | normalized to 1.0 mm | `crates/ritk-analyze/src/tests.rs::analyze_reader_falls_back_to_unit_spacing_for_non_positive_pixdim` |
-| Origin | Read from the `.mat` sidecar when present, else as `-(originator[i] - 1) × spacing[i]`. The writer stores it exactly in the sidecar and as the nearest `i16` voxel in `originator`, saturated at the field range and moved one voxel off the all-zero "unset" value. | exact through the sidecar; header quantized to the nearest voxel | `crates/ritk-analyze/src/tests/spm_mat.rs::an_off_grid_origin_round_trips_through_the_compute_writer`, `...::an_origin_beyond_the_originator_range_saturates_the_header`, `crates/ritk-analyze/src/tests/spm_originator.rs::origin_rounding_to_an_unset_originator_moves_one_axis` |
+| Origin | Read from the `.mat` sidecar when present, else as `-(originator[i] - 1) × step[i]` with LPS steps `(sx, -sy, sz)`. The writer stores it exactly in the sidecar and as the nearest `i16` voxel in `originator`, saturated at the field range and moved one voxel off the all-zero "unset" value. | exact through the sidecar; header quantized to the nearest voxel | `crates/ritk-analyze/src/tests/spm_mat.rs::an_off_grid_origin_round_trips_through_the_compute_writer`, `...::an_origin_beyond_the_originator_range_saturates_the_header`, `crates/ritk-analyze/src/tests/spm_originator.rs::origin_rounding_to_an_unset_originator_moves_one_axis` |
 | SPM `.mat` sidecar | Read: `mat`, else `M` with the x-flip, Level 4 or Level 5, either byte order; empty means absent; neither variable, a non-affine matrix or an unreadable file is an error. Written: `M`, `mat` and `ritk_affine`, little-endian Level 4. | nibabel/SPM parity | `crates/ritk-analyze/src/tests/spm_mat.rs::a_nibabel_sidecar_overrides_the_header`, `...::empty_and_invalid_sidecars` |
-| Direction | The header has no direction field; its axes are the file axes. The reader returns the sidecar's direction, else `file_axes_direction()`; the writer relabels the grid onto the nearest signed axis permutation and writes the exact direction to the sidecar. | world points exact for every signed permutation in the header, and for oblique directions through the sidecar | `crates/ritk-analyze/src/tests/axes.rs::a_hand_built_analyze_axes_advance_their_world_axes`, `...::every_signed_permutation_round_trips_world_positions`, `...::an_identity_image_writes_its_depth_axis_as_file_x`, `crates/ritk-analyze/src/tests/spm_mat.rs::an_oblique_image_round_trips_through_the_sidecar` |
+| Direction | The header has no direction field; its axes are SPM's default frame. The reader returns the sidecar's direction, else `analyze_direction()`; the writer relabels the grid onto the nearest signed axis permutation of it and writes the exact direction to the sidecar. | world points exact for every signed permutation in the header, and for oblique directions through the sidecar | `crates/ritk-analyze/src/tests/axes.rs::a_hand_built_analyze_axes_advance_their_world_axes`, `...::every_signed_permutation_round_trips_world_positions`, `...::an_identity_image_writes_its_depth_axis_as_file_x`, `crates/ritk-analyze/src/tests/spm_mat.rs::an_oblique_image_round_trips_through_the_sidecar` |
+| Frame parity | One geometry as NIfTI (sform), as a header-only pair and as a pair with a nibabel `.mat` puts each voxel at the same LPS point. | nibabel/SPM/FSL/ITK parity | `crates/ritk-analyze/src/tests/frame.rs::nifti_and_analyze_with_and_without_a_sidecar_agree` |
 | Payload length and offset | `vox_offset` must be a finite non-negative whole byte count; the `.img` length must equal `vox_offset + voxel_count × width`. | exact | `crates/ritk-analyze/src/tests.rs::analyze_reader_requires_exact_payload_and_honors_offset`, `...::analyze_reader_rejects_non_finite_metadata_and_invalid_offsets` |
 | Format identification | A paired NIfTI-1 (`ni1\0`) header is reported as NIfTI rather than decoded as Analyze. | routed to the NIfTI reader | `crates/ritk-analyze/src/tests.rs::analyze_reader_identifies_paired_nifti_header` |
-| Dispatch contract | `ritk-io`'s `AnalyzeReader`/`AnalyzeWriter` round-trip a `[2, 3, 4]` volume under `SpatialFidelity::FileAxes`. | shared contract parity | `crates/ritk-io/src/format/tests_native_readers.rs::native_analyze_writer_reader_contract_round_trips` |
+| Dispatch contract | `ritk-io`'s `AnalyzeReader`/`AnalyzeWriter` round-trip a `[2, 3, 4]` volume under `SpatialFidelity::SpmAnalyze`. | shared contract parity | `crates/ritk-io/src/format/tests_native_readers.rs::native_analyze_writer_reader_contract_round_trips` |
 
 A round trip alone cannot prove the axis order, because a self-consistent
 transposition would pass it. `analyze_writer_emits_pixdim_in_file_axis_order`
@@ -200,7 +212,7 @@ therefore reads the raw header bytes at offsets 80, 84, and 88 and pins
 The stored-series writer checks that decoding the prepared `.mat` sidecar
 recovers the source spacing and origin exactly, so an origin between voxels or
 a spacing outside binary32 is written rather than refused. The direction must
-be the file-axes one, because stored samples are not relabeled, and the
+be `analyze_direction()`, because stored samples are not relabeled, and the
 intensity scale must be exactly representable as binary32. A rejected write
 leaves every destination file intact.
 [Header precision tests](../../crates/ritk-analyze/src/stored_series/tests/precision.rs)
