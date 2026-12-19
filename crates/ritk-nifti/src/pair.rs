@@ -11,6 +11,8 @@ use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 
+mod transaction;
+
 pub(crate) struct Pair {
     header: PathBuf,
     image: PathBuf,
@@ -96,11 +98,19 @@ impl Pair {
         Ok(pair)
     }
 
-    pub(crate) fn read(mut self, requested: &Path) -> Result<Vec<u8>> {
-        let mate = if self.header == requested {
-            &mut self.image
+    pub(crate) fn read(self, requested: &Path) -> Result<Vec<u8>> {
+        transaction::read(&self, requested)
+    }
+
+    fn read_members(&self, requested: &Path) -> Result<Vec<u8>> {
+        let mut paths = Self {
+            header: self.header.clone(),
+            image: self.image.clone(),
+        };
+        let mate = if paths.header == requested {
+            &mut paths.image
         } else {
-            &mut self.header
+            &mut paths.header
         };
         if !mate.try_exists()? {
             ensure!(requested.try_exists()?, "missing requested NIfTI member");
@@ -108,9 +118,9 @@ impl Pair {
             *mate = unique_member(mate)?;
         }
         let mut bytes = Vec::new();
-        append_member(&self.header, 0, &mut bytes)?;
+        append_member(&paths.header, 0, &mut bytes)?;
         let skip = normalize_pair(&mut bytes)?;
-        append_member(&self.image, skip, &mut bytes)?;
+        append_member(&paths.image, skip, &mut bytes)?;
         Ok(bytes)
     }
 
@@ -119,23 +129,7 @@ impl Pair {
         header: &[u8],
         payload: impl FnOnce(&mut dyn Write) -> Result<()>,
     ) -> Result<()> {
-        // A stale alternate member could be selected on a later mixed read.
-        for path in [&self.header, &self.image] {
-            let raw = plain(path);
-            for candidate in variants(&raw) {
-                ensure!(
-                    !candidate.try_exists()?,
-                    "refusing to replace an existing pair member at {}",
-                    candidate.display()
-                );
-            }
-        }
-        write_new(&self.image, payload)?;
-        if let Err(error) = write_new(&self.header, |out| Ok(out.write_all(header)?)) {
-            let _ = fs::remove_file(&self.image);
-            return Err(error);
-        }
-        Ok(())
+        self.publish(header, payload, false)
     }
 }
 
@@ -159,7 +153,14 @@ fn append_member(path: &Path, skip: u64, bytes: &mut Vec<u8>) -> Result<()> {
 }
 
 fn write_new(path: &Path, emit: impl FnOnce(&mut dyn Write) -> Result<()>) -> Result<()> {
-    let file = File::create_new(path)?;
+    let mut options = File::options();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file = options.open(path)?;
     let result = (|| {
         let mut writer = BufWriter::new(file);
         if is_gzip_path(path) {
@@ -170,6 +171,7 @@ fn write_new(path: &Path, emit: impl FnOnce(&mut dyn Write) -> Result<()>) -> Re
             emit(&mut writer)?;
         }
         writer.flush()?;
+        writer.get_ref().sync_all()?;
         Ok(())
     })();
     if result.is_err() {

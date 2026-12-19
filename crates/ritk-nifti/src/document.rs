@@ -235,17 +235,37 @@ impl NiftiDocument {
         image: impl AsRef<Path>,
     ) -> anyhow::Result<()> {
         let pair = crate::pair::Pair::explicit(header.as_ref(), image.as_ref())?;
-        self.emit_pair(&pair)
+        self.emit_pair(&pair, false)
     }
 
-    fn emit_pair(&self, pair: &crate::pair::Pair) -> anyhow::Result<()> {
+    /// Replace an existing valid pair, retaining its two names and compression.
+    /// Both members must be regular files and the only pair for this stem.
+    /// RITK readers synchronize with this operation. External readers must
+    /// finish before replacement begins. See [Self::recover_pair].
+    pub fn replace_pair(
+        &self,
+        header: impl AsRef<Path>,
+        image: impl AsRef<Path>,
+    ) -> anyhow::Result<()> {
+        let pair = crate::pair::Pair::explicit(header.as_ref(), image.as_ref())?;
+        self.emit_pair(&pair, true)
+    }
+
+    /// Recover an interrupted publication using the original destination paths.
+    /// An installed header commits the new pair. Otherwise restore the old
+    /// members or discard the incomplete creation. Safe to repeat.
+    pub fn recover_pair(header: impl AsRef<Path>, image: impl AsRef<Path>) -> anyhow::Result<()> {
+        crate::pair::Pair::explicit(header.as_ref(), image.as_ref())?.recover()
+    }
+
+    fn emit_pair(&self, pair: &crate::pair::Pair, replace: bool) -> anyhow::Result<()> {
         let version = match self.header.version {
             NiftiVersion::One => HeaderVersion::One,
             NiftiVersion::Two => HeaderVersion::Two,
         };
         let (prefix, payload) = self.bytes.split_at(self.samples.start);
         let header = crate::header::pair::split_header(prefix.to_vec(), version);
-        pair.write(&header, |writer| Ok(writer.write_all(payload)?))
+        pair.publish(&header, |writer| Ok(writer.write_all(payload)?), replace)
     }
 
     /// Preserve single-file bytes, or emit a new pair for .hdr and .img paths.
@@ -256,7 +276,7 @@ impl NiftiDocument {
     pub fn write(&self, path: impl AsRef<Path>) -> Result<(), NiftiDocumentError> {
         let path = path.as_ref();
         if let Some(pair) = crate::pair::Pair::at(path) {
-            return self.emit_pair(&pair).map_err(pair_error);
+            return self.emit_pair(&pair, false).map_err(pair_error);
         }
         let encoded = if is_gzip_path(path) {
             Cow::Owned(encode_gzip(&self.bytes)?)
