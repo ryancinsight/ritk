@@ -249,15 +249,20 @@ fn registered_primary_mapping_matches_predecessor() -> Result<()> {
 #[test]
 #[ignore = "explicit same-runner release comparison"]
 fn registered_primary_mapping_release_comparison() -> Result<()> {
-    use crate::session::workspace::tests::fixture_with_primary_shape;
+    use crate::session::workspace::tests::fixture_with_shapes;
     use std::{fmt::Write as _, hint::black_box, time::Instant};
 
     let root = tempfile::tempdir()?;
     let path = root.path().join("workspace.json");
-    save_to_file(&fixture_with_primary_shape(&path, [16, 512, 512])?, &path)?;
+    // The rotated secondary covers the full reference extent, including slice 1.
+    save_to_file(
+        &fixture_with_shapes(&path, [16, 512, 512], [32, 129, 385], [40., -166., 25.])?,
+        &path,
+    )?;
     let mut viewer = RegisteredViewer::open(&path)?;
     let window = WindowLevel::new(2_000_000., 4_000_000.);
     let map = NamedColorMap::Grayscale;
+    let primary = viewer.render(0, 0, 1, window, map)?;
     let mut report = String::from("case,baseline_ns,candidate_ns\n");
     for (name, overlay, opacity) in [
         ("primary", None, 0.5),
@@ -272,17 +277,22 @@ fn registered_primary_mapping_release_comparison() -> Result<()> {
                 ..RegisteredViewport::default()
             },
         )?;
-        let expected = viewer.render_predecessor(0, 0, 8, window, map)?;
-        assert_eq!(viewer.render(0, 0, 8, window, map)?, expected);
+        let expected = viewer.render_predecessor(0, 0, 1, window, map)?;
+        assert_eq!(viewer.render(0, 0, 1, window, map)?, expected);
+        if opacity > 0.0 && overlay.is_some() {
+            assert_ne!(expected, primary);
+        } else {
+            assert_eq!(expected, primary);
+        }
         let mut baseline = [0; 9];
         let mut candidate = [0; 9];
         for i in 0..9 {
             for optimized in [i % 2 == 0, i % 2 != 0] {
                 let start = Instant::now();
                 let result = if optimized {
-                    viewer.render(0, 0, 8, window, map)?
+                    viewer.render(0, 0, 1, window, map)?
                 } else {
-                    viewer.render_predecessor(0, 0, 8, window, map)?
+                    viewer.render_predecessor(0, 0, 1, window, map)?
                 };
                 let elapsed = start.elapsed().as_nanos();
                 assert_eq!(black_box(&result), &expected);
