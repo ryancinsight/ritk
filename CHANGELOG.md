@@ -8,6 +8,16 @@
 
 # CHANGELOG
 
+## TrackVis reader and writer fixes (unreleased)
+
+`ritk-trk` now follows three TrackVis header rules it ignored: an unstored streamline count, an unrecorded `vox_to_ras`, and the byte order `hdr_size` declares ([#1661](https://github.com/ryancinsight/ritk/issues/1661), [#1662](https://github.com/ryancinsight/ritk/issues/1662), [#1663](https://github.com/ryancinsight/ritk/issues/1663)). `ritk-trk` 0.2.0 is unreleased and keeps its version.
+
+### Fixed
+
+- [patch] `ritk-trk`: `n_count == 0` means the count was not stored, so `TrkTractogram::read` reads records until the input ends at a record boundary instead of returning no streamlines; a record cut short is still `UnexpectedEof`. `TrkTractogram::write` stores the number of streamlines as `n_count` and 1000 as `hdr_size` instead of copying the header, so the default header no longer writes a file that reads back empty, and it returns the new `TrkError::PerStreamlineCountMismatch` or `PerStreamlineLengthMismatch` instead of panicking or dropping data when `scalars` or `properties` disagree with the streamlines or the header counts. A streamline with more points than the reader accepts (100 000) is `InvalidPointCount` on write (#1661).
+- [patch] `ritk-trk`: a header with `vox_to_ras[3][3] == 0` (version 1, or a matrix that was not recorded) is read and written with the identity, as nibabel does, and the reader returns that identity in the header; points used to collapse to the origin. A recorded affine that is non-finite or singular is the new `TrkError::InvalidVoxToRas` on both read and write, where the writer used to substitute the identity silently (#1662).
+- [patch] `ritk-trk`: the reader takes the byte order from `hdr_size` and decodes a big-endian file's header and records byte-swapped instead of rejecting it with `InvalidHeaderSize`. Both orders share one decoder monomorphized per byte order. The writer still writes little-endian (#1663).
+
 ## [minor] RITK 0.5.0 provider cohort, part 1: Coeus 0.15 (unreleased)
 
 Move every `coeus-*` dependency from 0.14.0 to 0.15.0. No source changes were needed. `ritk-image` re-exports the Coeus crates and `Image` holds a Coeus tensor, so every library crate that reaches Coeus, directly or through `ritk-image`, takes a minor bump and a downstream build never mixes Coeus 0.14 and 0.15 types. `ritk-io` 0.11.0 is already an unreleased minor and keeps its version.
