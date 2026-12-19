@@ -8,6 +8,7 @@ mod convert;
 mod datatype;
 mod intensity;
 mod lane;
+pub(crate) mod pair;
 mod parse;
 mod raw;
 mod types;

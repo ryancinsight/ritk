@@ -26,7 +26,7 @@ fn invalid_header_does_not_truncate_an_existing_destination() -> Result<()> {
         },
     )?;
 
-    let error = write_single_file_with(&destination, &header, |writer| {
+    let error = write_dataset_with(&destination, &header, |writer| {
         writer.write_all(b"replacement")?;
         Ok(())
     })
