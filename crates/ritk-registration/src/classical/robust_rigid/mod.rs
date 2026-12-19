@@ -23,12 +23,12 @@ pub use estimate::fit_symmetric_trimmed_rigid;
 use super::error::RegistrationError;
 #[cfg(test)]
 use crate::types::AffineTransform;
-#[cfg(test)]
-use correspondence::RigidCorrespondence;
+pub(super) use correspondence::RigidCorrespondence;
 #[cfg(test)]
 use correspondence::{
     discard_conflicting_endpoint_pairs, forward_correspondences, reverse_correspondences,
 };
+pub(super) use transform::fit_indices;
 #[cfg(test)]
 use transform::squared_residual;
 
