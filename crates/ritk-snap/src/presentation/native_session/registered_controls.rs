@@ -807,6 +807,7 @@ mod tests {
         assert_eq!(viewer.app.active_tool, active);
         // Independent camera control updates the surface image, not slice frames.
         let initial_surface = viewer.projection.as_ref().context("surface")?.frame.clone();
+        assert_eq!(&initial_surface.rgba()[..4], &[0, 0, 0, 255]);
         let camera = surface_controls(&viewer.viewports).context("camera controls")?;
         click(&mut viewer, center(camera[1]))?;
         assert_eq!(

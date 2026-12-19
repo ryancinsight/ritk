@@ -105,7 +105,7 @@ impl PatientTab {
     }
 
     fn rect(row: usize) -> Rect {
-        Rect::new(8, 104 + ROW * row as i32, 258, ROW)
+        Rect::new(8, 80 + ROW * row as i32, 258, ROW)
     }
 
     pub(super) fn route(

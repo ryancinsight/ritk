@@ -120,8 +120,15 @@ pub(super) fn prepare(
 fn render_surface(scene: &RegisteredSurfaceScene, camera: [f64; 2]) -> Result<RenderedProjection> {
     let image = scene.render(512, 512, camera[0], camera[1])?;
     let [width, height] = image.size();
+    let mut frame =
+        PresentationFrame::from_rgba(width.try_into()?, height.try_into()?, image.pixels())?;
+    // The mesh renderer emits transparent black outside opaque triangles.
+    // Keep the native pane black even on hosts that composite over white.
+    for pixel in frame.rgba_mut().chunks_exact_mut(4) {
+        pixel[3] = 255;
+    }
     Ok(RenderedProjection {
-        frame: PresentationFrame::from_rgba(width.try_into()?, height.try_into()?, image.pixels())?,
+        frame,
         kind: ProjectionKind::VolumeRender,
         registered_surface: true,
     })
