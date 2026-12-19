@@ -61,6 +61,7 @@ use coeus_core::{ComputeBackend, CpuAddressableStorage};
 use ritk_image::{ImageMetadata, SignedAxisPermutation};
 use ritk_spatial::{Direction, Point, Spacing};
 
+use crate::codec::sibling;
 use crate::frame::analyze_direction;
 use crate::header::{self, AnalyzeDatatype, AnalyzeHeaderFields};
 use crate::spm_mat::{self, PairGeometry};
@@ -156,8 +157,8 @@ fn write_analyze_flat(
     vals: &[f32],
 ) -> Result<()> {
     // Derive sibling paths (<base>.hdr, <base>.img, <base>.mat).
-    let hdr_path = path.with_extension("hdr");
-    let img_path = path.with_extension("img");
+    let hdr_path = sibling(path, "hdr");
+    let img_path = sibling(path, "img");
 
     // RITK shape is [nz, ny, nx]; spacing and origin are already in the
     // tensor-axis and world-space orders the header encoder expects.
@@ -202,7 +203,7 @@ fn write_analyze_flat(
 
     // The sidecar goes before the header, so a published header never sits
     // beside a stale affine from an earlier pair.
-    std::fs::write(path.with_extension("mat"), sidecar)
+    std::fs::write(sibling(path, "mat"), sidecar)
         .context("Failed to write the SPM .mat sidecar")?;
     // Publish the header only after the payload and sidecar were written.
     std::fs::write(&hdr_path, hdr).context("Failed to write Analyze header")?;

@@ -30,7 +30,7 @@ use std::io::{BufWriter, Write};
 use std::path::Path;
 use thiserror::Error;
 
-use crate::codec::HDR_SIZE;
+use crate::codec::{sibling, HDR_SIZE};
 use crate::frame::analyze_direction;
 use crate::header::{self, AnalyzeDatatype, AnalyzeHeaderFields};
 use crate::reader::open_payload;
@@ -238,15 +238,14 @@ pub fn read_analyze_stored<P: AsRef<Path>>(
     path: P,
 ) -> Result<AnalyzeStoredSeries, AnalyzeStoredReadError> {
     let path = path.as_ref();
-    let header =
-        header::parse(&path.with_extension("hdr")).map_err(AnalyzeStoredReadError::Header)?;
+    let header = header::parse(&sibling(path, "hdr")).map_err(AnalyzeStoredReadError::Header)?;
     let [nz, ny, nx] = header.shape;
     let voxel_count = nx
         .checked_mul(ny)
         .and_then(|plane| plane.checked_mul(nz))
         .context("Analyze voxel count overflows usize")
         .map_err(AnalyzeStoredReadError::Header)?;
-    let mut img_file = open_payload(&path.with_extension("img"), &header, voxel_count)
+    let mut img_file = open_payload(&sibling(path, "img"), &header, voxel_count)
         .map_err(AnalyzeStoredReadError::Payload)?;
     let samples = SampleBuffer::read_from(
         header.datatype.sample_type(),
@@ -304,8 +303,7 @@ pub fn write_analyze_stored<P: AsRef<Path>>(
         .first()
         .expect("invariant: the preflight accepted exactly one volume");
 
-    let img_file =
-        File::create(path.with_extension("img")).map_err(AnalyzeStoredSeriesError::Io)?;
+    let img_file = File::create(sibling(path, "img")).map_err(AnalyzeStoredSeriesError::Io)?;
     let mut payload = BufWriter::with_capacity(8 * 1024, img_file);
     volume
         .samples()
@@ -315,10 +313,8 @@ pub fn write_analyze_stored<P: AsRef<Path>>(
 
     // The sidecar goes before the header, so a published header never sits
     // beside a stale affine; the header is published last.
-    std::fs::write(path.with_extension("mat"), &plan.sidecar)
-        .map_err(AnalyzeStoredSeriesError::Io)?;
-    std::fs::write(path.with_extension("hdr"), plan.header)
-        .map_err(AnalyzeStoredSeriesError::Io)?;
+    std::fs::write(sibling(path, "mat"), &plan.sidecar).map_err(AnalyzeStoredSeriesError::Io)?;
+    std::fs::write(sibling(path, "hdr"), plan.header).map_err(AnalyzeStoredSeriesError::Io)?;
 
     tracing::debug!(shape = ?volume.shape(), "write_analyze_stored: complete");
 
