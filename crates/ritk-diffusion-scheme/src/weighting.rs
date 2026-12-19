@@ -9,8 +9,10 @@ use aequitas::Quantity;
 
 use crate::GradientSchemeError;
 
-// TODO(aequitas#275): replace local TimePerArea/mm²·s conversion with
-// aequitas::TimePerArea and SquareMillimeterPerSecond.
+// Retained until upgrading past aequitas 0.11.0 to 0.13.0 (aequitas#276),
+// which provides `aequitas::systems::si::quantities::{TimePerArea, DiffusionWeighting}`
+// and `aequitas::systems::si::units::{SecondPerSquareMeter, SecondPerSquareMillimeter,
+// SquareMillimeterPerSecond}`.
 type TimePerArea = <Time as DivideDimension<Area>>::Output;
 
 const SQUARE_METERS_PER_SQUARE_MILLIMETER: f64 =
