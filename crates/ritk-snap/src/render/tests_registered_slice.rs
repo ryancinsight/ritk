@@ -267,7 +267,11 @@ fn registered_primary_mapping_release_comparison() -> Result<()> {
     for (name, overlay, opacity) in [
         ("primary", None, 0.5),
         ("hidden-secondary", Some(RegisteredImage::Secondary(0)), 0.),
-        ("visible-secondary", Some(RegisteredImage::Secondary(0)), 0.5),
+        (
+            "visible-secondary",
+            Some(RegisteredImage::Secondary(0)),
+            0.5,
+        ),
     ] {
         viewer.set_viewport(
             0,
