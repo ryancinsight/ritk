@@ -1,7 +1,7 @@
 //! Independent state for additional series in the native grid layout.
 
 use super::frame::{empty_axial_view, render_view_into, RenderedView};
-use super::layout::{PanelGrid, WorkspaceLayout};
+use super::layout::{PanelGrid, WorkspaceLayout, MAX_COMPARISON_PANELS};
 use super::session::NativeViewerSession;
 use crate::app::SnapApp;
 use crate::render::FrameRenderScratch;
@@ -15,6 +15,70 @@ pub(super) struct ComparePanel {
     pub(super) view: RenderedView,
     scratch: FrameRenderScratch,
     pub(super) series_index: Option<usize>,
+}
+
+/// Lazily allocated comparison state with the same logical panel limit as the grid.
+#[derive(Default)]
+pub(super) struct ComparisonPanels(Vec<ComparePanel>);
+
+impl ComparisonPanels {
+    pub(super) fn try_push(&mut self, panel: ComparePanel) -> Result<()> {
+        anyhow::ensure!(
+            self.0.len() < MAX_COMPARISON_PANELS,
+            "comparison panel capacity is full"
+        );
+        if self.0.len() == self.0.capacity() {
+            let next_capacity = self
+                .0
+                .capacity()
+                .saturating_mul(2)
+                .max(1)
+                .min(MAX_COMPARISON_PANELS);
+            self.0.try_reserve_exact(next_capacity - self.0.len())?;
+        }
+        self.0.push(panel);
+        Ok(())
+    }
+
+    pub(super) fn remove(&mut self, index: usize) -> ComparePanel {
+        self.0.remove(index)
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.0 = Vec::new();
+    }
+}
+
+impl std::ops::Deref for ComparisonPanels {
+    type Target = [ComparePanel];
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for ComparisonPanels {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl<'a> IntoIterator for &'a ComparisonPanels {
+    type Item = &'a ComparePanel;
+    type IntoIter = std::slice::Iter<'a, ComparePanel>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a mut ComparisonPanels {
+    type Item = &'a mut ComparePanel;
+    type IntoIter = std::slice::IterMut<'a, ComparePanel>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter_mut()
+    }
 }
 
 impl ComparePanel {
@@ -209,7 +273,37 @@ fn append_series_panel_label(
 
 #[cfg(test)]
 mod tests {
-    use super::append_series_panel_label;
+    use super::{append_series_panel_label, ComparePanel, ComparisonPanels, MAX_COMPARISON_PANELS};
+
+    #[test]
+    fn comparison_panels_allocate_lazily_and_preserve_capacity_limit() {
+        let mut panels = ComparisonPanels::default();
+        assert_eq!(panels.0.capacity(), 0);
+        assert_eq!(
+            std::mem::size_of::<ComparisonPanels>(),
+            std::mem::size_of::<Vec<ComparePanel>>()
+        );
+        let inline_bytes =
+            std::mem::size_of::<arrayvec::ArrayVec<ComparePanel, MAX_COMPARISON_PANELS>>();
+        println!(
+            "comparison storage: inline={inline_bytes} heap_handle={}",
+            std::mem::size_of::<ComparisonPanels>()
+        );
+        assert!(inline_bytes > std::mem::size_of::<ComparisonPanels>());
+        for index in 0..MAX_COMPARISON_PANELS {
+            let mut panel = ComparePanel::empty().expect("empty panel");
+            panel.series_index = Some(index);
+            panels.try_push(panel).expect("bounded panel");
+        }
+        assert!(panels
+            .try_push(ComparePanel::empty().expect("empty panel"))
+            .is_err());
+        assert_eq!(panels.remove(0).series_index, Some(0));
+        assert_eq!(panels[0].series_index, Some(1));
+        panels.clear();
+        assert!(panels.is_empty());
+        assert_eq!(panels.0.capacity(), 0);
+    }
     use arrayvec::ArrayString;
 
     #[test]

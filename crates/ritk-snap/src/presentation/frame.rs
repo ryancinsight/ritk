@@ -1,6 +1,6 @@
 //! Validated RGBA frame produced by the RITK presentation boundary.
 
-mod labels;
+pub(crate) mod labels;
 
 use crate::render::grayscale::SliceVoi;
 use crate::render::{FrameRenderScratch, NamedColorMap, SliceRenderer, WindowLevel};
