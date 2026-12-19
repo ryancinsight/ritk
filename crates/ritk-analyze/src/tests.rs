@@ -324,11 +324,20 @@ fn analyze_reader_identifies_paired_nifti_header() -> Result<()> {
             .expect_err("paired NIfTI must not be decoded as Analyze 7.5")
             .to_string();
         assert!(
-            error.contains("paired NIfTI-1") && error.contains(".nii"),
+            error.contains("paired NIfTI-1") && error.contains("ritk_nifti::read_nifti"),
             "unexpected error for {name} paired header: {error}"
         );
     }
 
+    let path = directory.path().join("paired-two.hdr");
+    let mut two = [0_u8; 540];
+    two[..4].copy_from_slice(&540_i32.to_be_bytes());
+    two[4..12].copy_from_slice(b"ni2\0\r\n\x1a\n");
+    std::fs::write(&path, two)?;
+    let error = read_analyze(&path, &SequentialBackend)
+        .expect_err("paired NIfTI-2 must be routed to the NIfTI reader")
+        .to_string();
+    assert!(error.contains("paired NIfTI-2") && error.contains("ritk_nifti::read_nifti"));
     Ok(())
 }
 

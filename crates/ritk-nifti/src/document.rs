@@ -181,8 +181,13 @@ impl NiftiDocument {
         })
     }
 
-    /// Read and validate one `.nii` or `.nii.gz` document.
+    /// Read a single file or either member of a pair. Paired headers and
+    /// extensions are normalized to single-file framing with no image prefix.
     pub fn read(path: impl AsRef<Path>) -> Result<Self, NiftiDocumentError> {
+        if let Some(pair) = crate::pair::Pair::at(path.as_ref()) {
+            let bytes = pair.read(path.as_ref()).map_err(NiftiDocumentError::Header)?;
+            return Self::from_owned_bytes(bytes);
+        }
         let mut file = fs::File::open(path).map_err(NiftiDocumentError::Io)?;
         let mut prefix = Vec::with_capacity(GZIP_MAGIC.len());
         Read::by_ref(&mut file)
@@ -222,13 +227,33 @@ impl NiftiDocument {
         &self.bytes
     }
 
-    /// Write the document without changing any uncompressed byte.
+    /// Write a new pair with independently selected compression and zero
+    /// image offset. Existing members are never replaced.
+    pub fn write_pair(&self, header: impl AsRef<Path>, image: impl AsRef<Path>) -> anyhow::Result<()> {
+        let pair = crate::pair::Pair::explicit(header.as_ref(), image.as_ref())?;
+        self.emit_pair(&pair)
+    }
+
+    fn emit_pair(&self, pair: &crate::pair::Pair) -> anyhow::Result<()> {
+        let version = match self.header.version {
+            NiftiVersion::One => HeaderVersion::One,
+            NiftiVersion::Two => HeaderVersion::Two,
+        };
+        let (prefix, payload) = self.bytes.split_at(self.samples.start);
+        let header = crate::header::pair::split_header(prefix.to_vec(), version);
+        pair.write(&header, |writer| Ok(writer.write_all(payload)?))
+    }
+
+    /// Preserve single-file bytes, or emit a new pair for .hdr and .img paths.
     ///
     /// The `.gz` suffix selects gzip framing. Compression completes before the
     /// destination is opened, so compression errors cannot alter an existing
     /// output.
     pub fn write(&self, path: impl AsRef<Path>) -> Result<(), NiftiDocumentError> {
         let path = path.as_ref();
+        if let Some(pair) = crate::pair::Pair::at(path) {
+            return self.emit_pair(&pair).map_err(NiftiDocumentError::Payload);
+        }
         let encoded = if is_gzip_path(path) {
             Cow::Owned(encode_gzip(&self.bytes)?)
         } else {

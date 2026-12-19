@@ -178,9 +178,14 @@ pub(crate) fn parse(hdr_path: &Path) -> Result<AnalyzeHeader> {
     hdr_file
         .read_exact(&mut hdr)
         .with_context(|| "Cannot read 348-byte header".to_string())?;
+    if hdr[4..12] == *b"ni2\0\r\n\x1a\n" && matches!(&hdr[..4], [28, 2, 0, 0] | [0, 0, 2, 28]) {
+        return Err(anyhow!(
+            "Unsupported paired NIfTI-2 header (ni2 magic); use ritk_nifti::read_nifti on the .hdr or .img member"
+        ));
+    }
     if hdr[344..348] == *b"ni1\0" {
         return Err(anyhow!(
-            "Unsupported paired NIfTI-1 header (ni1 magic); use the NIfTI reader with a single-file .nii dataset"
+            "Unsupported paired NIfTI-1 header (ni1 magic); use ritk_nifti::read_nifti on the .hdr or .img member"
         ));
     }
     if header_len != hdr_size {

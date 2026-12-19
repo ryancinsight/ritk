@@ -109,7 +109,7 @@ fn write_nifti_labels_with_version<P: AsRef<Path>>(
         ],
     )?;
 
-    write_single_file_with(path, &header, |writer| {
+    write_dataset_with(path, &header, |writer| {
         for z in 0..nz {
             for y in 0..ny {
                 for x in 0..nx {
@@ -269,7 +269,7 @@ where
         direction,
     )?;
 
-    write_single_file_with(path, &header, |writer| {
+    write_dataset_with(path, &header, |writer| {
         // The acquisition axis is slowest, so volumes serialize back to back in
         // acquisition order, each in the same ZYX-to-XYZ voxel order as a
         // single-volume file.
@@ -353,7 +353,7 @@ fn write_flat_with_version(
         direction_row_major,
     )?;
 
-    write_single_file_with(path, &header, |writer| {
+    write_dataset_with(path, &header, |writer| {
         write_voxels_xyz(writer, voxels, shape)
     })
 }
@@ -422,13 +422,17 @@ fn header_from_spatial_with_volumes(
     )
 }
 
-fn write_single_file_with<P, F>(path: P, header: &NiftiHeader, write_payload: F) -> Result<()>
+fn write_dataset_with<P, F>(path: P, header: &NiftiHeader, write_payload: F) -> Result<()>
 where
     P: AsRef<Path>,
     F: FnOnce(&mut dyn Write) -> Result<()>,
 {
     header.validate_for_encoding()?;
     let path = path.as_ref();
+    if let Some(pair) = crate::pair::Pair::at(path) {
+        let bytes = crate::header::pair::split_header(header.encode(), header.version);
+        return pair.write(&bytes, write_payload);
+    }
     if is_gzip_path(path) {
         let file = File::create(path)?;
         let mut encoder = GzEncoder::new(BufWriter::new(file), Compression::fast());

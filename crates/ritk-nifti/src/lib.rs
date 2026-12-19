@@ -2,6 +2,7 @@
 
 mod document;
 mod header;
+mod pair;
 mod reader;
 mod shape;
 mod spatial;

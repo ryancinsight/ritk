@@ -13,13 +13,21 @@ use crate::spatial::{metadata_from_nifti_ras_affine, InternalSpatialMetadata};
 pub(crate) const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
 const MAX_HEADER_PREFIX_BYTES: u64 = 544;
 
+fn read_path(path: &Path) -> Result<Vec<u8>> {
+    if let Some(pair) = crate::pair::Pair::at(path) {
+        return pair.read(path);
+    }
+    Ok(fs::read(path)?)
+}
+
+/// Read one single-file volume or either member of a paired NIfTI dataset.
 pub fn read_nifti<B: ComputeBackend, P: AsRef<Path>>(
     path: P,
     backend: &B,
 ) -> Result<Image<f32, B, 3>> {
-    let bytes = fs::read(path.as_ref()).map_err(|e| {
+    let bytes = read_path(path.as_ref()).map_err(|e| {
         tracing::error!("Failed to read NIfTI file {:?}: {}", path.as_ref(), e);
-        anyhow!("Failed to read NIfTI file")
+        e.context("Failed to read NIfTI file")
     })?;
 
     read_nifti_from_bytes(&bytes, backend).map_err(|e| {
@@ -70,13 +78,13 @@ pub fn read_nifti_series<B: ComputeBackend, P: AsRef<Path>>(
     path: P,
     backend: &B,
 ) -> Result<Vec<Image<f32, B, 3>>> {
-    let bytes = fs::read(path.as_ref()).map_err(|e| {
+    let bytes = read_path(path.as_ref()).map_err(|e| {
         tracing::error!(
             "Failed to read NIfTI series file {:?}: {}",
             path.as_ref(),
             e
         );
-        anyhow!("Failed to read NIfTI series file")
+        e.context("Failed to read NIfTI series file")
     })?;
 
     read_nifti_series_from_bytes(&bytes, backend).map_err(|e| {
@@ -198,9 +206,9 @@ fn decode_single_file(bytes: &[u8]) -> Result<DecodedNifti> {
 /// Float32 volumes convert with `max(0.0).round() as u32`; UInt32 volumes are
 /// copied exactly. The returned shape is `[nz, ny, nx]`.
 pub fn read_nifti_labels<P: AsRef<Path>>(path: P) -> Result<(Vec<u32>, [usize; 3])> {
-    let bytes = fs::read(path.as_ref()).map_err(|e| {
+    let bytes = read_path(path.as_ref()).map_err(|e| {
         tracing::error!("Failed to read NIfTI label file: {}", e);
-        anyhow!("Failed to read NIfTI label file")
+        e.context("Failed to read NIfTI label file")
     })?;
     read_nifti_labels_from_bytes(&bytes).map_err(|e| {
         tracing::error!("Failed to decode NIfTI label file: {e:#}");
