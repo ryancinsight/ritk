@@ -143,6 +143,9 @@ impl std::error::Error for NiftiDocumentError {
 #[derive(Clone, Debug, PartialEq)]
 pub struct NiftiDocument {
     header: NiftiDocumentHeader,
+    /// Every header field beside the samples and the grid, parsed once with
+    /// the header.
+    metadata: crate::NiftiMetadata,
     bytes: Vec<u8>,
     samples: Range<usize>,
 }
@@ -194,6 +197,7 @@ impl NiftiDocument {
         };
         Ok(Self {
             header,
+            metadata: parsed.into_metadata(),
             bytes,
             samples,
         })
@@ -235,11 +239,11 @@ impl NiftiDocument {
 
     /// Every header field beside the samples and the grid, extensions
     /// included, for [`NiftiDocument::from_stored_series_with_metadata`].
+    ///
+    /// Parsed once when the document is constructed; clone it to edit.
     #[must_use]
-    pub fn metadata(&self) -> crate::NiftiMetadata {
-        NiftiHeader::parse(&self.bytes)
-            .expect("invariant: the document header was validated at construction")
-            .into_metadata()
+    pub const fn metadata(&self) -> &crate::NiftiMetadata {
+        &self.metadata
     }
 
     /// Return the exact stored sample bytes in file byte order.

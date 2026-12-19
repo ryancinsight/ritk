@@ -32,7 +32,7 @@ fn scaled(version: u8, dim: [i64; 8]) -> Fixture {
 fn stored_round_trip(source: &[u8]) -> Vec<u8> {
     let document = NiftiDocument::from_bytes(source).expect("fixture document");
     let series = document.to_stored_series().expect("stored read");
-    NiftiDocument::from_stored_series_with_metadata("nifti", &series, &document.metadata(), [])
+    NiftiDocument::from_stored_series_with_metadata("nifti", &series, document.metadata(), [])
         .expect("stored write")
         .uncompressed_bytes()
         .to_vec()
