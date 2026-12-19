@@ -6,11 +6,11 @@
 //! [`NativeApplication`](metis_platform::native::NativeApplication) and the
 //! RITK presentation action reducer.
 
-use super::compare::ComparePanel;
+use super::compare::{ComparePanel, ComparisonPanels};
 use super::composition::compose_frames;
 use super::layout::{
     surface_frames_grid, ClinicalOverlay, GridPanel, NativeViewport, WorkspaceLayout,
-    MAX_COMPARISON_PANELS, MAX_GRID_PANELS,
+    MAX_GRID_PANELS,
 };
 use super::observation::{record_state, NativeViewerObservation};
 use super::panels::MaximizedPanel;
@@ -134,7 +134,7 @@ pub(super) struct NativeViewerSession {
     /// Last reported `(loaded, total)` progress; sentinel while unreported.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) series_load_reported: (usize, usize),
-    pub(super) compare_panels: ArrayVec<ComparePanel, MAX_COMPARISON_PANELS>,
+    pub(super) compare_panels: ComparisonPanels,
     pub(super) workspace_layout: WorkspaceLayout,
     pub(super) active_panel: usize,
     pub(super) maximized_panel: Option<MaximizedPanel>,
@@ -252,7 +252,7 @@ impl NativeViewerSession {
             series_load_total: 0,
             #[cfg(not(target_arch = "wasm32"))]
             series_load_reported: (usize::MAX, usize::MAX),
-            compare_panels: ArrayVec::new(),
+            compare_panels: ComparisonPanels::default(),
             workspace_layout: WorkspaceLayout::Orthogonal,
             active_panel: 0,
             maximized_panel: None,
