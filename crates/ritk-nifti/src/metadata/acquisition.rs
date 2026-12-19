@@ -251,3 +251,7 @@ fn check_slice_timing(annotations: &NiftiAnnotations, extents: [usize; 3]) -> Re
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "acquisition_tests.rs"]
+mod tests;
