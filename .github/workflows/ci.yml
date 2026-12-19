@@ -530,10 +530,52 @@ jobs:
           done
           git worktree remove --force "$previous"
 
+  hard-information-release-comparison:
+    name: Hard information native release comparison
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/1621-tyche-hard-information'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: 1.97.0
+      - name: Compare native consumer implementations on the same runner
+        env:
+          BASE_REVISION: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "$BASE_REVISION"
+          previous="$RUNNER_TEMP/information-predecessor"
+          git worktree add --detach "$previous" "$BASE_REVISION"
+          example=crates/ritk-statistics/examples/hard_information_throughput.rs
+          mkdir -p "$previous/$(dirname "$example")"
+          cp "$example" "$previous/$example"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/information-target"
+          export CARGO_PROFILE_RELEASE_DEBUG=0
+          build_example() {
+            cargo build --locked --release -p ritk-statistics --example hard_information_throughput
+            cp "$CARGO_TARGET_DIR/release/examples/hard_information_throughput" "$RUNNER_TEMP/information-$1-bin"
+          }
+          (cd "$previous"; build_example predecessor)
+          build_example candidate
+          rustc -Vv
+          lscpu
+          echo "Candidate $(git rev-parse HEAD); predecessor $BASE_REVISION"
+          for revision_label in predecessor candidate predecessor candidate; do
+            echo "INFORMATION $revision_label"
+            "$RUNNER_TEMP/information-$revision_label-bin"
+          done
+          git worktree remove --force "$previous"
+
   aggregate:
     name: RITK Required CI Gate
     if: always()
-    needs: [changes, semver, lockfile, fmt, clippy, rustdoc, dependency-alignment, test, python-wheel, dvh-release-comparison]
+    needs: [changes, semver, lockfile, fmt, clippy, rustdoc, dependency-alignment, test, python-wheel, dvh-release-comparison, hard-information-release-comparison]
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -542,8 +584,15 @@ jobs:
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
           PR_DRAFT: ${{ github.event.pull_request.draft }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          INFORMATION_COMPARISON: ${{ needs.hard-information-release-comparison.result }}
         run: |
           set -euo pipefail
+          if [[ "$PR_HEAD_REF" == "fix/1621-tyche-hard-information" \
+            && "$INFORMATION_COMPARISON" != "success" ]]; then
+            echo "Hard information native comparison did not pass."
+            exit 1
+          fi
           if [[ "$PR_DRAFT" == "true" ]]; then
             echo "Draft pull requests do not satisfy the required CI gate."
             exit 1

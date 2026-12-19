@@ -93,3 +93,24 @@ fn joint_entropy_n_rejects_excessive_size() {
     let refs: Vec<&[f32]> = (0..4).map(|_| a.as_slice()).collect();
     assert!(joint_entropy_n(&refs, 65).is_err());
 }
+
+#[test]
+fn corrected_uniform_interval_entropy() {
+    let data = [0.0_f32, 0.24, 0.26, 0.49, 0.51, 0.74, 0.76, 1.0];
+    let probabilities = super::super::entropy::build_joint_hist_n(&[&data], 4).unwrap();
+    assert_eq!(probabilities, vec![0.25; 4]);
+    assert!((marginal_entropy(&data, 4).unwrap() - 4.0_f64.ln()).abs() < 1e-12);
+    let constant = [3.0; 8];
+    assert!((joint_entropy(&data, &constant, 4).unwrap() - 4.0_f64.ln()).abs() < 1e-12);
+}
+
+#[test]
+fn hard_entropy_rejects_nonfinite_and_preserves_small_ranges() {
+    let tiny = [0.0_f32, f32::from_bits(1)];
+    assert!((marginal_entropy(&tiny, 2).unwrap() - 2.0_f64.ln()).abs() < 1e-12);
+    let good = [0.0, 1.0];
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        assert!(marginal_entropy(&[0.0, bad], 2).is_err());
+        assert!(joint_entropy(&good, &[0.0, bad], 2).is_err());
+    }
+}
