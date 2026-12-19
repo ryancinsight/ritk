@@ -31,7 +31,7 @@ impl PatientTab {
             selected: 0,
             expanded: true,
             pressed: None,
-            status: "Select a saved workspace or add a patient",
+            status: "Select or add a patient",
         })
     }
 
@@ -90,11 +90,13 @@ impl PatientTab {
             4 => self.selected = (self.selected + 1).min(self.records.len().saturating_sub(1)),
             5 => {
                 if viewer.registered.is_none() && viewer.app.loaded.is_some() {
-                    self.status = "Close the current study before switching patients.";
+                    self.status = "Close the editable study first.";
                     return Ok(());
                 }
                 let (id, version) = self.records.get(self.selected).context("no selection")?;
                 viewer.open_registered_path(&self.db.manifest(id, *version)?)?;
+                let state = viewer.registered.as_mut().context("missing workspace")?;
+                state.patient = Some((id.clone(), *version));
                 self.expanded = false;
             }
             _ => {}
@@ -103,8 +105,7 @@ impl PatientTab {
     }
 
     fn rect(row: usize) -> Rect {
-        let width = if row == 0 { 120 } else { 340 };
-        Rect::new(8, 104 + ROW * row as i32, width, ROW)
+        Rect::new(8, 104 + ROW * row as i32, 258, ROW)
     }
 
     pub(super) fn route(
@@ -147,7 +148,7 @@ impl PatientTab {
                     if let Some(row) = self.pressed.take() {
                         if contains(Self::rect(row), *x, *y) {
                             if self.activate(row, viewer).is_err() {
-                                self.status = "Action failed. Check record and source assets.";
+                                self.status = "Action failed. Check source files.";
                             }
                             changed = true;
                         }
@@ -175,16 +176,22 @@ impl PatientTab {
         changed
     }
 
-    pub(super) fn render(&self, frame: &mut Framebuffer, anonymize: bool) -> Result<()> {
+    pub(super) fn render(
+        &self,
+        frame: &mut Framebuffer,
+        anonymize: bool,
+        record: Option<&(String, u64)>,
+    ) -> Result<()> {
         let style = text_style(Color::rgb(241, 246, 249), 14)?;
         let mut overlay = OverlayCommands::with_capacity(16)?;
-        let title = if self.expanded {
-            "Patient  [-]"
-        } else {
-            "Patient  [+]"
+        let sign = if self.expanded { "[-]" } else { "[+]" };
+        let title = match record {
+            Some((id, version)) if !anonymize => format!("Patient {sign}  {id}  v{version}"),
+            Some(_) => format!("Patient {sign}  Active"),
+            None => format!("Patient {sign}"),
         };
         let active = Color::rgb(28, 104, 143);
-        paint_row(&mut overlay, Self::rect(0), title, active, style);
+        paint_row(&mut overlay, Self::rect(0), &title, active, style);
         if self.expanded {
             let selection = match self.records.get(self.selected) {
                 Some((id, version)) => {
@@ -196,7 +203,7 @@ impl PatientTab {
                 None => "No saved patients".to_owned(),
             };
             let rows = [
-                "Add patient from registered JSON...",
+                "Add patient from workspace...",
                 "Refresh database",
                 "Previous patient",
                 "Next patient",
@@ -239,7 +246,9 @@ mod tests {
             },
             PresentationEvent::PointerUp { x, y, button },
         ];
-        assert!(viewer.reduce_events(events.into_boxed_slice(), 0.)?.is_some());
+        assert!(viewer
+            .reduce_events(events.into_boxed_slice(), 0.)?
+            .is_some());
         Ok(())
     }
 
@@ -269,6 +278,7 @@ mod tests {
         viewer.refresh_frame()?;
         click(&mut viewer, 5)?;
         let first = viewer.registered.as_ref().context("first subject")?;
+        assert_eq!(first.patient, Some(("case-000001".into(), 1)));
         let data = Arc::clone(&first.model.workspace().primary().data);
         assert_eq!(first.model.workspace().labels().as_slice()[33], 16_777_217);
         click(&mut viewer, 0)?;
@@ -281,7 +291,10 @@ mod tests {
         std::fs::remove_file(root.path().join("second/mr.nii.gz"))?;
         click(&mut viewer, 5)?;
         let current = viewer.registered.as_ref().context("retained subject")?;
-        assert!(Arc::ptr_eq(&data, &current.model.workspace().primary().data));
+        assert!(Arc::ptr_eq(
+            &data,
+            &current.model.workspace().primary().data
+        ));
         let tab = viewer.patient_tab.as_ref().context("patient tab")?;
         assert!(tab.expanded && tab.status.starts_with("Action failed"));
         click(&mut viewer, 3)?;

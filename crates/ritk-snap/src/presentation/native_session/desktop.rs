@@ -149,7 +149,10 @@ pub fn run_native_patient_viewer(
     capture: Option<&Path>,
 ) -> Result<NativeViewerOutcome> {
     #[cfg(not(any(windows, target_os = "macos")))]
-    anyhow::ensure!(capture.is_some(), "this host requires a capture destination");
+    anyhow::ensure!(
+        capture.is_some(),
+        "this host requires a capture destination"
+    );
     let observation = Arc::new(NativeViewerObservation::default());
     let mut session = startup::create_session(
         None,

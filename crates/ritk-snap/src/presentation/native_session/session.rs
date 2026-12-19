@@ -485,7 +485,8 @@ impl NativeViewerSession {
         if let Some(tab) = &self.patient_tab
             && !self.window_chrome.blocks_patient_tab()
         {
-            tab.render(&mut self.framebuffer, self.anonymize_overlay)?;
+            let record = self.registered.as_ref().and_then(|s| s.patient.as_ref());
+            tab.render(&mut self.framebuffer, self.anonymize_overlay, record)?;
         }
         self.observation
             .frame_generations

@@ -14,6 +14,7 @@ use anyhow::{ensure, Result};
 use std::{path::Path, sync::Arc};
 
 pub(super) struct RegisteredState {
+    pub(super) patient: Option<(String, u64)>,
     pub(super) model: RegisteredViewer,
     pub(super) controls: RegisteredControls,
     prior_mode: NativePresentationSelection,
@@ -105,6 +106,7 @@ pub(super) fn prepare(
     Ok((
         app,
         RegisteredState {
+            patient: None,
             model,
             controls: RegisteredControls::default(),
             prior_mode,
