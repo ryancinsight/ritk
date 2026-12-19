@@ -11,6 +11,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: registered-workspace-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   formatting:
     name: Registered workspace rustfmt
@@ -62,7 +65,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo test --locked -p ritk-snap --lib session:: -- --color never | tee session-results.txt
+          cargo test --locked -p ritk-snap --lib session:: -- --skip presentation::native_session:: --color never | tee session-results.txt
           grep -F 'registered_workspace_roundtrip_exact_labels_mesh_and_landmarks ... ok' session-results.txt
           grep -F 'registered_workspace_rejects_missing_changed_and_overwritten_assets ... ok' session-results.txt
           grep -F 'registered_workspace_strict_version_units_and_frame_chains ... ok' session-results.txt

@@ -42,7 +42,9 @@ pub fn read_surface_from_bytes(extension: &str, bytes: &[u8]) -> anyhow::Result<
     surface.validate().map_err(|error| anyhow::anyhow!("{error}"))?;
     anyhow::ensure!(
         surface.points.iter().flatten().all(|value| value.is_finite())
-            && (!surface.polygons.is_empty() || !surface.triangle_strips.is_empty()),
+            && (!surface.polygons.is_empty() || !surface.triangle_strips.is_empty())
+            && surface.polygons.iter().all(|face| face.len() >= 3)
+            && surface.triangle_strips.iter().all(|face| face.len() >= 3),
         "surface requires finite vertices and faces"
     );
     Ok(surface)

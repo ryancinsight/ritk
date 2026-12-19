@@ -228,9 +228,15 @@ fn registered_workspace_classic_dicom_exact_membership() -> Result<()> {
     let reopened = open_registered_workspace(&path)?;
     assert_eq!(reopened.secondary()[0].shape, [3,2,4]);
     assert_eq!(reopened.secondary()[0].spacing, [2.,1.5,0.5]);
-    for (name, bytes) in members {
-        assert_eq!(fs::read(dicom.join(name))?, bytes);
+    for (name, bytes) in &members {
+        assert_eq!(fs::read(dicom.join(name))?, *bytes);
     }
+    let secondary = &mut snapshot.registered_workspace.as_mut().context("graph")?.secondary[0];
+    if let StudySource::Dicom { series_uid, .. } = &mut secondary.source {
+        *series_uid = "2.25.999".into();
+    }
+    save_to_file(&snapshot, &path)?;
+    assert!(open_registered_workspace(&path).is_err());
     Ok(())
 }
 
