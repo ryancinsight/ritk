@@ -1,6 +1,6 @@
 [package]
 name = "ritk-block-matching"
-version = "0.2.1"
+version = "0.3.0"
 description = "Block-matching displacement estimation for speckle tracking"
 keywords.workspace = true
 categories.workspace = true
