@@ -6,7 +6,12 @@ suffix. The header magic distinguishes NIfTI pairs from Analyze 7.5.
 
 For pairs, `vox_offset` counts bytes from the start of the decompressed image.
 The document API normalizes the header to single-file framing and removes
-the image prefix. Paired writes use offset zero and require a new file stem.
+the image prefix. Paired writes use offset zero. Ordinary writers create new datasets.
+Use `NiftiDocument::replace_pair` for coordinated replacement under the same
+two names. The header installation commits the replacement. If the process
+stops mid-write, use `NiftiDocument::recover_pair` with those names. Preserve
+the per-stem lock and transaction directory. External programs must close both
+members during replacement because the lock coordinates only RITK clients.
 Use `document.write_pair("volume.hdr", "volume.img.gz")` to select compression
 independently. Other path writers apply the supplied suffix to both files.
 

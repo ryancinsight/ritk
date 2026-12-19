@@ -109,7 +109,12 @@ fn check_case(dir: &Path) -> Result<()> {
     )?;
     doc.write(destination("copy"))?;
     if marker.exists() {
-        doc.write_pair(dir.join("mixed.hdr.gz"), dir.join("mixed.img"))?;
+        let seed = NiftiDocument::read(destination("image"))?;
+        let hdr = dir.join("mixed.hdr.gz");
+        let img = dir.join("mixed.img");
+        seed.write_pair(&hdr, &img)?;
+        doc.replace_pair(&hdr, &img)?;
+        ensure!(NiftiDocument::read(&img)? == doc);
     }
     let series = doc.to_stored_series()?;
     let stored = NiftiDocument::from_stored_series("nifti", &series, h.version, [])?;
