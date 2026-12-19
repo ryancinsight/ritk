@@ -1,6 +1,10 @@
 name: Crates.io Release
 
 on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/rust-release.yml', 'scripts/check_packaged_geometry.py']
+    types: [opened, synchronize, reopened, ready_for_review]
   release:
     types: [published]
   push:
@@ -22,8 +26,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: crates-release-${{ github.event.release.tag_name || inputs.package || github.event_name }}
-  cancel-in-progress: false
+  group: crates-release-${{ github.event.release.tag_name || inputs.package || github.event.pull_request.number || github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # A public-surface break the manifest version does not cover
@@ -74,10 +78,78 @@ jobs:
     with:
       rust-toolchain: "1.97.0"
       semver-baseline-source: locked-registry
-      # Stage #1547 independently. The scheme builds against published
-      # ritk-spatial 0.7.0. Keep the image and codec updates out of the
-      # pending set until their packaged dependencies have been verified.
-      cohort-json: >-
+      # Only these reviewed versions can enter automatic publication.
+      cohort-json: &cohort >-
         {
-          "ritk-diffusion-scheme": "0.6.1"
+          "ritk-analyze": "0.7.0",
+          "ritk-annotation": "0.7.0",
+          "ritk-codecs": "0.9.1",
+          "ritk-core": "0.14.0",
+          "ritk-dicom": "0.8.0",
+          "ritk-diffusion-scheme": "0.7.0",
+          "ritk-filter": "0.8.0",
+          "ritk-image": "0.8.0",
+          "ritk-image-io": "0.4.0",
+          "ritk-interpolation": "0.9.0",
+          "ritk-io": "0.11.0",
+          "ritk-jpeg": "0.7.0",
+          "ritk-metaimage": "0.6.0",
+          "ritk-mgh": "0.9.0",
+          "ritk-mif": "0.6.0",
+          "ritk-minc": "0.7.0",
+          "ritk-model": "0.6.0",
+          "ritk-nifti": "0.7.0",
+          "ritk-nrrd": "0.6.0",
+          "ritk-parcellation": "0.5.0",
+          "ritk-png": "0.6.0",
+          "ritk-registration": "0.59.0",
+          "ritk-segmentation": "0.8.0",
+          "ritk-spatial": "0.8.0",
+          "ritk-statistics": "0.9.0",
+          "ritk-tensor-ops": "0.6.0",
+          "ritk-tiff": "0.6.0",
+          "ritk-transform": "0.6.0",
+          "ritk-vtk": "0.7.0"
         }
+
+  # Exercise the same pinned Atlas planner on release-list changes.
+  # The PR jobs have no write or OIDC permissions.
+  check-archives:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      packages: ${{ steps.plan.outputs.packages }}
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        with:
+          toolchain: "1.97.0"
+      - id: plan
+        uses: ryancinsight/atlas/.github/actions/crates-pending@4afb6483587438cb41aba1aa11adde826da29bda
+        with:
+          command: plan
+          cohort-json: *cohort
+      - name: Check public geometry types from the packaged crates
+        env:
+          PENDING: ${{ steps.plan.outputs.packages }}
+          RUSTUP_TOOLCHAIN: "1.97.0"
+        run: python3 scripts/check_packaged_geometry.py
+
+  check-release-api:
+    needs: check-archives
+    if: github.event_name == 'pull_request' && needs.check-archives.outputs.count != '0'
+    uses: ryancinsight/atlas/.github/workflows/semver-gate.yml@4afb6483587438cb41aba1aa11adde826da29bda
+    permissions:
+      contents: read
+    with:
+      release-gate: true
+      package: ${{ needs.check-archives.outputs.packages }}
+      baseline-source: locked-registry
+      rust-toolchain: "1.97.0"
+      atlas-ref: 4afb6483587438cb41aba1aa11adde826da29bda
