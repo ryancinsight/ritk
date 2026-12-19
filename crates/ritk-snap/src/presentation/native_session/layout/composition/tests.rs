@@ -281,3 +281,181 @@ fn four_panel_composition_rejects_zero_and_unpartitionable_surfaces() {
         );
     }
 }
+
+
+// Frozen predecessor from the qualified 36e6854 / 29c2cc2 merge tree.
+// Test-only reference and same-process benchmark; never used in production.
+fn predecessor_blit(
+    framebuffer: &mut Framebuffer,
+    frame: &crate::presentation::PresentationFrame,
+    image: ScreenRect,
+    panel: ScreenRect,
+    surface_width: u32,
+    surface_height: u32,
+) -> Result<()> {
+    let frame_width = f64::from(frame.width());
+    let frame_height = f64::from(frame.height());
+    let texel_x = image.width / frame_width;
+    let texel_y = image.height / frame_height;
+    let frame_width_usize = usize::try_from(frame.width())?;
+    let frame_height_usize = usize::try_from(frame.height())?;
+    for y in 0..surface_height {
+        let screen_y = f64::from(y) + 0.5;
+        // The x coordinate is checked in the inner loop; this y-only guard
+        // avoids source calculations for rows outside a grid panel.
+        if screen_y < panel.y || screen_y >= panel.y + panel.height {
+            continue;
+        }
+        let source_y = ((screen_y - image.y) / texel_y).floor();
+        if source_y < 0.0 || source_y >= frame_height {
+            continue;
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "source coordinate is checked against the bounded frame height"
+        )]
+        let source_y = source_y as usize;
+        for x in 0..surface_width {
+            let screen_x = f64::from(x) + 0.5;
+            if !panel.contains(screen_x, screen_y) {
+                continue;
+            }
+            let source_x = ((screen_x - image.x) / texel_x).floor();
+            if source_x < 0.0 || source_x >= frame_width {
+                continue;
+            }
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "source coordinate is checked against the bounded frame width"
+            )]
+            let source_x = source_x as usize;
+            let offset = source_y
+                .checked_mul(frame_width_usize)
+                .and_then(|row| row.checked_add(source_x))
+                .and_then(|pixel| pixel.checked_mul(4))
+                .ok_or_else(|| anyhow!("native viewer frame offset overflows"))?;
+            let pixel = frame
+                .rgba()
+                .get(offset..offset + 4)
+                .ok_or_else(|| anyhow!("native viewer frame storage is truncated"))?;
+            let x = i32::try_from(x)?;
+            let y = i32::try_from(y)?;
+            framebuffer.set_pixel(x, y, Color::rgba(pixel[0], pixel[1], pixel[2], pixel[3]));
+        }
+    }
+    debug_assert_eq!(
+        frame_height_usize.checked_mul(frame_width_usize),
+        Some(frame.rgba().len() / 4)
+    );
+    Ok(())
+}
+
+fn patterned_frame() -> PresentationFrame {
+    let rgba: Vec<u8> = (0..=255u8)
+        .flat_map(|y| (0..=255u8).flat_map(move |x| [x, y, x ^ y, x.wrapping_add(y)]))
+        .collect();
+    PresentationFrame::from_rgba(256, 256, &rgba).expect("patterned source")
+}
+
+#[test]
+fn clipped_blit_matches_predecessor_at_fractional_and_offscreen_edges() -> Result<()> {
+    let frame = patterned_frame();
+    let size = [101, 79];
+    for (x, y, width, height) in [
+        (0., 0., 101., 79.),
+        (12.5, 3.5, 63., 42.),
+        (12.500000000000002, 3.4999999999999996, 63., 42.),
+        (-17.25, -19.5, 54., 67.),
+        (92.75, 70.25, 60., 55.),
+        (120., 100., 1., 1.),
+        (25., 30., 0., 0.),
+    ] {
+        let panel = ScreenRect {
+            x,
+            y,
+            width,
+            height,
+        };
+        for image in [
+            ScreenRect {
+                x,
+                y,
+                width: 36.25,
+                height: 63.5,
+            },
+            ScreenRect {
+                x: x - 18.5,
+                y: y + 7.25,
+                width: 129.5,
+                height: 99.25,
+            },
+        ] {
+            let mut before = Framebuffer::new(size[0], size[1]).expect("reference framebuffer");
+            let mut after = Framebuffer::new(size[0], size[1]).expect("candidate framebuffer");
+            before.clear(Color::BLACK);
+            after.clear(Color::BLACK);
+            predecessor_blit(&mut before, &frame, image, panel, size[0], size[1])?;
+            blit_rgba_frame(&mut after, &frame, image, panel, size[0], size[1])?;
+            assert_eq!(before.pixels(), after.pixels(), "panel {panel:?}, image {image:?}");
+        }
+    }
+    Ok(())
+}
+
+type Blitter = fn(&mut Framebuffer, &PresentationFrame, ScreenRect, ScreenRect, u32, u32) -> Result<()>;
+
+#[test]
+#[ignore = "release-only same-runner timing; run explicitly"]
+fn clipped_blit_release_comparison() -> Result<()> {
+    let frame = patterned_frame();
+    for (width, height, columns, rows) in [(1280, 800, 2, 2), (1920, 1080, 5, 4)] {
+        let mut before = Framebuffer::new(width, height).expect("reference framebuffer");
+        let mut after = Framebuffer::new(width, height).expect("candidate framebuffer");
+        let run = |blit: Blitter, target: &mut Framebuffer| -> Result<u128> {
+            target.clear(Color::BLACK);
+            let start = std::time::Instant::now();
+            for row in 0..rows {
+                for column in 0..columns {
+                    let panel = ScreenRect {
+                        x: f64::from(column * (width / columns)),
+                        y: f64::from(row * (height / rows)),
+                        width: f64::from(width / columns),
+                        height: f64::from(height / rows),
+                    };
+                    let image = ScreenRect {
+                        x: panel.x + 10.25,
+                        y: panel.y - 4.5,
+                        width: panel.width * 0.8,
+                        height: panel.height * 1.1,
+                    };
+                    blit(target, &frame, image, panel, width, height)?;
+                }
+            }
+            let elapsed = start.elapsed().as_nanos();
+            std::hint::black_box(target.pixels());
+            Ok(elapsed)
+        };
+        // Warm both paths, then alternate order to reduce cache/order bias.
+        run(predecessor_blit, &mut before)?;
+        run(blit_rgba_frame, &mut after)?;
+        let mut baseline = [0; 9];
+        let mut candidate = [0; 9];
+        for index in 0..baseline.len() {
+            if index % 2 == 0 {
+                baseline[index] = run(predecessor_blit, &mut before)?;
+                candidate[index] = run(blit_rgba_frame, &mut after)?;
+            } else {
+                candidate[index] = run(blit_rgba_frame, &mut after)?;
+                baseline[index] = run(predecessor_blit, &mut before)?;
+            }
+            assert_eq!(before.pixels(), after.pixels());
+        }
+        baseline.sort_unstable();
+        candidate.sort_unstable();
+        println!(
+            "clipped_blit {width}x{height} {columns}x{rows}: baseline_ns={} candidate_ns={} (median of 9; exact pixels)",
+            baseline[4], candidate[4]
+        );
+    }
+    Ok(())
+}
