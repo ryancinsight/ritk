@@ -128,7 +128,12 @@ fn a_moved_grid_rebuilds_both_forms_and_keeps_the_rest() -> Result<()> {
         [-1.0, -2.0, 3.0]
     );
     assert_eq!(header.xyzt_units, 10, "seconds kept, millimetres written");
-    assert_eq!(header.annotations, metadata.annotations);
+    // The move is 8.25 slices along k: no written slice is an acquired one.
+    let kept = crate::NiftiAnnotations {
+        slice_timing: crate::NiftiSliceTiming::default(),
+        ..metadata.annotations
+    };
+    assert_eq!(header.annotations, kept);
     assert_eq!(header.extensions, metadata.extensions);
     let document = NiftiDocument::read(&output)?;
     assert_eq!(

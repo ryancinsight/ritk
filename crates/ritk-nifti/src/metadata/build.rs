@@ -74,13 +74,18 @@ pub(crate) fn build_header(
             srow_z: sform.z,
         },
     )?;
-    header.annotations = metadata.annotations;
-
     let source = metadata.source();
     if let Some(source) = source {
         header.reserved = source.reserved;
         restore_rank(&mut header, source);
     }
+    header.annotations = super::acquisition::fit_annotations(
+        metadata.annotations,
+        source,
+        geometry,
+        reading,
+        header.grid_xyz(),
+    )?;
     let unchanged = source.filter(|source| {
         source.qform_code == metadata.qform_code
             && source.sform_code == metadata.sform_code
@@ -114,15 +119,22 @@ pub(crate) fn build_header(
     Ok(header)
 }
 
-/// True when reading `source` the way `reading` does yields `geometry`.
-fn describes(source: &NiftiHeader, geometry: &GridGeometry, reading: GeometryReading) -> bool {
-    let spatial = match reading {
+/// The grid reading `source` the way `reading` does yields.
+pub(super) fn source_grid(
+    source: &NiftiHeader,
+    reading: GeometryReading,
+) -> Result<InternalSpatialMetadata> {
+    match reading {
         GeometryReading::Convenience => source.affine().and_then(metadata_from_nifti_ras_affine),
         GeometryReading::Precise => source
             .affine_precise()
             .and_then(metadata_from_nifti_ras_affine_precise),
-    };
-    spatial.is_ok_and(|spatial| GridGeometry::from(&spatial) == *geometry)
+    }
+}
+
+/// True when reading `source` the way `reading` does yields `geometry`.
+fn describes(source: &NiftiHeader, geometry: &GridGeometry, reading: GeometryReading) -> bool {
+    source_grid(source, reading).is_ok_and(|spatial| GridGeometry::from(&spatial) == *geometry)
 }
 
 /// Writes the source's rank when the built layout holds the same voxels.

@@ -6,6 +6,7 @@
 //! the same field types for parsing and encoding, so read and write share one
 //! definition of each field.
 
+mod acquisition;
 mod annotations;
 mod build;
 mod extension;
