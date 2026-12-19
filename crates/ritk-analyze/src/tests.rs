@@ -16,6 +16,7 @@ mod axes;
 mod frame;
 mod nifti;
 mod spm_mat;
+mod spm_mat_guard;
 mod spm_originator;
 
 fn analyze_header(datatype: i16, bitpix: i16, shape_xyz: [i16; 3]) -> [u8; HDR_SIZE] {

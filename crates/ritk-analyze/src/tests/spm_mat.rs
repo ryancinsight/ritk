@@ -20,7 +20,7 @@ const SPACING: [f64; 3] = [3.0, 2.0, 1.5];
 /// Parses a little-endian Level 4 MAT-file by its documented layout, without
 /// the codec: per variable `type, mrows, ncols, imagf, namlen`, the name and
 /// its NUL, then column-major `f64` data.
-fn level4_variables(bytes: &[u8]) -> Vec<(String, [[f64; 4]; 4])> {
+pub(super) fn level4_variables(bytes: &[u8]) -> Vec<(String, [[f64; 4]; 4])> {
     let field = |offset: usize| {
         i32::from_le_bytes(bytes[offset..offset + 4].try_into().expect("four bytes"))
     };
