@@ -411,3 +411,23 @@ fn registered_workspace_retains_binary64_geometry() -> Result<()> {
     assert_eq!(reopened.secondary()[0].origin, origin);
     Ok(())
 }
+
+#[test]
+fn registered_workspace_secondary_voxel_lookup() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("workspace.json");
+    let snapshot = fixture(&path)?;
+    save_to_file(&snapshot, &path)?;
+    let opened = open_registered_workspace(&path)?;
+    let lookup = |voxel| opened.label_at_secondary_voxel(0, voxel);
+    // MR [2,1,1] maps to CT [1,2,3]. Moving two MR depth steps
+    // toward the origin lands on the corresponding background CT plane.
+    assert_eq!(lookup([2, 1, 1])?, Some(LabelId(LARGE_LABEL)));
+    assert_eq!(lookup([0, 1, 1])?, Some(LabelId::BACKGROUND));
+    assert_eq!(lookup([2, 0, 1])?, None);
+    for voxel in [[4, 1, 1], [2, 3, 1], [2, 1, 3]] {
+        assert!(lookup(voxel).is_err());
+    }
+    assert!(opened.label_at_secondary_voxel(1, [0; 3]).is_err());
+    Ok(())
+}

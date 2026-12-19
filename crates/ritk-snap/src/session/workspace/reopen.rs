@@ -27,6 +27,7 @@ pub struct OpenedWorkspace {
     labels: LabelMap,
     meshes: Vec<VtkPolyData>,
     grid: CartesianGridGeometry<3>,
+    secondary_grids: Vec<CartesianGridGeometry<3>>,
 }
 
 impl OpenedWorkspace {
@@ -44,6 +45,34 @@ impl OpenedWorkspace {
     }
     pub fn meshes(&self) -> &[VtkPolyData] {
         &self.meshes
+    }
+
+    /// Look up a canonical label at a secondary volume's voxel centre.
+    ///
+    /// The volume index follows [`Self::secondary`]. Voxel order is depth,
+    /// row, column. Invalid source indices are errors. A valid voxel outside
+    /// the primary label grid returns None, distinct from background ID zero.
+    pub fn label_at_secondary_voxel(
+        &self,
+        index: usize,
+        voxel: [usize; 3],
+    ) -> Result<Option<LabelId>> {
+        let volume = self
+            .secondary
+            .get(index)
+            .context("secondary volume index out of bounds")?;
+        ensure!(
+            voxel.iter().zip(volume.shape).all(|(&i, n)| i < n),
+            "secondary voxel outside source volume"
+        );
+        let reference = self
+            .snapshot
+            .registered_workspace
+            .as_ref()
+            .and_then(|graph| graph.secondary.get(index))
+            .context("missing secondary volume reference")?;
+        let point = self.secondary_grids[index].point(voxel.map(|i| i as f64));
+        self.label_at_frame_mm(&reference.frame, point)
     }
 
     /// Query the canonical integer label at a physical point in any declared
@@ -113,6 +142,7 @@ pub fn open_registered_workspace(path: &Path) -> Result<OpenedWorkspace> {
         );
     }
     let meshes = open_meshes(workspace, path)?;
+    let secondary_grids = secondary.iter().map(grid).collect::<Result<Vec<_>>>()?;
     let grid = grid(&primary)?;
     Ok(OpenedWorkspace {
         snapshot,
@@ -121,6 +151,7 @@ pub fn open_registered_workspace(path: &Path) -> Result<OpenedWorkspace> {
         labels,
         meshes,
         grid,
+        secondary_grids,
     })
 }
 
@@ -183,7 +214,6 @@ fn open_volume(reference: &VolumeReference, path: &Path) -> Result<LoadedVolume>
         StudySource::Dicom { series_uid, .. } => open_dicom(reference, series_uid, path)?,
     };
     crate::render::reslice::sampling::validate_volume(&volume)?;
-    grid(&volume)?;
     Ok(volume)
 }
 
