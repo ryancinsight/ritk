@@ -23,6 +23,10 @@ pub mod mip_vr;
 pub mod projection_kind;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod registered_slice;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod registered_surface;
+#[cfg(not(target_arch = "wasm32"))]
+pub use registered_surface::RegisteredSurfaceScene;
 pub mod reslice;
 pub mod slab;
 pub mod slice_render;
