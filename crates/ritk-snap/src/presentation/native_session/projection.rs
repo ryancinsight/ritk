@@ -19,6 +19,7 @@ use super::frame::window_level_for_app;
 pub(super) struct RenderedProjection {
     pub(super) frame: PresentationFrame,
     pub(super) kind: ProjectionKind,
+    pub(super) registered_surface: bool,
 }
 
 /// Caller-owned storage for scalar projection reduction and display mapping.
@@ -31,7 +32,11 @@ pub(super) struct ProjectionRenderScratch {
 pub(super) fn empty_projection(kind: ProjectionKind) -> Result<RenderedProjection> {
     let frame = PresentationFrame::from_rgba_storage(1, 1, vec![0, 0, 0, 255])
         .context("construct empty native projection selection frame")?;
-    Ok(RenderedProjection { frame, kind })
+    Ok(RenderedProjection {
+        frame,
+        kind,
+        registered_surface: false,
+    })
 }
 
 /// Render one axial projection for the native Métis layout.
@@ -84,6 +89,7 @@ pub(super) fn render_projection_into(
         .replace_rgba_storage(width, height, spacing, &mut scratch.rgba)
         .context("replace native projection presentation storage")?;
     projection.kind = kind;
+    projection.registered_surface = false;
     Ok(())
 }
 

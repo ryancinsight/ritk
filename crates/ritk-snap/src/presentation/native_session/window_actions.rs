@@ -31,6 +31,49 @@ impl NativeViewerSession {
         &mut self,
         action: WindowAction,
     ) -> std::result::Result<bool, NativeViewerError> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.registered.is_some() {
+            let allowed = match action {
+                WindowAction::SelectTool(tool) | WindowAction::AssignPointerTool { tool, .. } => {
+                    super::registered::navigation_tool(tool)
+                }
+                WindowAction::OpenMenu(_)
+                | WindowAction::OpenStudy
+                | WindowAction::OpenRegisteredWorkspace
+                | WindowAction::Registered { .. }
+                | WindowAction::Exit
+                | WindowAction::CloseActivePanel
+                | WindowAction::CloseAllPanels
+                | WindowAction::ClosePanel { .. }
+                | WindowAction::CancelInteraction
+                | WindowAction::SelectSlice { .. }
+                | WindowAction::SetPlane(_)
+                | WindowAction::ToggleSeriesPreview
+                | WindowAction::ToggleCrosshair
+                | WindowAction::ToggleAnonymizedOverlay
+                | WindowAction::ToggleOverlay
+                | WindowAction::ToggleCine
+                | WindowAction::ResetView
+                | WindowAction::RestoreFileWindow
+                | WindowAction::ApplyWindowPreset { .. }
+                | WindowAction::SetColormap(_)
+                | WindowAction::RotateCw
+                | WindowAction::RotateCcw
+                | WindowAction::RotateHalfTurn
+                | WindowAction::FlipHorizontal
+                | WindowAction::FlipVertical
+                | WindowAction::ResetOrientation
+                | WindowAction::ZoomFit
+                | WindowAction::ZoomOneToOne
+                | WindowAction::ApplyCustomPreset { .. }
+                | WindowAction::SaveCustomPreset { .. } => true,
+                _ => false,
+            };
+            if !allowed {
+                self.app.status_message = "Unavailable in registered review; canonical labels and quantitative source tools are read-only.".into();
+                return Ok(true);
+            }
+        }
         self.focus_menu_pane(action);
         let display_action = matches!(
             action,
@@ -59,6 +102,34 @@ impl NativeViewerSession {
     ) -> std::result::Result<bool, NativeViewerError> {
         match action {
             WindowAction::OpenMenu(_) => Ok(true),
+            #[cfg(not(target_arch = "wasm32"))]
+            WindowAction::OpenRegisteredWorkspace => {
+                let opened = (|| {
+                    let Some(path) = super::dialog::pick_file()? else {
+                        return Ok(false);
+                    };
+                    self.open_registered_path(&path)?;
+                    Ok(true)
+                })();
+                self.report_catalog_result(opened, "Could not open registered workspace")
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            WindowAction::Registered {
+                control: super::registered_controls::Control::RotateSurface { azimuth, elevation },
+                ..
+            } => self
+                .rotate_registered_surface(azimuth, elevation)
+                .map_err(NativeViewerError::from),
+            #[cfg(not(target_arch = "wasm32"))]
+            WindowAction::Registered { pane, control } => {
+                let Some(state) = self.registered.as_mut() else {
+                    return Ok(false);
+                };
+                super::registered_controls::apply(&mut state.model, pane, control)
+                    .map(|()| true)
+                    .map_err(NativeViewerError::from)
+            }
+
             WindowAction::OpenStudy => {
                 let opened = self.open_study_from_dialog();
                 self.report_catalog_result(opened, "Could not open study")

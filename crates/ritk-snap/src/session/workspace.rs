@@ -170,6 +170,64 @@ pub struct RegisteredWorkspace {
     pub transforms: Vec<FrameTransform>,
 }
 
+/// Prepared inverse mapping from the primary physical frame to a destination.
+///
+/// Retains the validated inverse steps in destination-to-reference order.
+/// Mapping a point traverses them in reverse, without walking or validating
+/// the graph or allocating storage. A prepared mapping is independent of
+/// subsequent graph mutations and should be rebuilt when the graph changes.
+#[derive(Debug, Clone)]
+pub struct PreparedReferenceToFrame {
+    steps: Vec<(Direction<3>, [f64; 3])>,
+}
+
+impl PreparedReferenceToFrame {
+    /// Transform a physical LPS/mm reference point into the destination frame.
+    pub fn map_point(&self, mut point: [f64; 3]) -> Result<[f64; 3]> {
+        ensure!(point.iter().all(|x| x.is_finite()), "non-finite landmark");
+        for (inverse, translation) in self.steps.iter().rev() {
+            let centered = ritk_spatial::Vector::new([
+                point[0] - translation[0],
+                point[1] - translation[1],
+                point[2] - translation[2],
+            ]);
+            point = (*inverse * centered).to_array();
+            ensure!(
+                point.iter().all(|x| x.is_finite()),
+                "non-finite inverse landmark"
+            );
+        }
+        Ok(point)
+    }
+}
+
+/// Prepared forward mapping from a destination physical frame to the primary.
+/// The immutable coefficients can be reused across all points in a surface.
+#[derive(Debug, Clone)]
+pub struct PreparedFrameToReference {
+    steps: Vec<AffineTransform>,
+}
+
+impl PreparedFrameToReference {
+    /// Transform a physical LPS/mm point into the reference frame.
+    pub fn map_point(&self, mut point: [f64; 3]) -> Result<[f64; 3]> {
+        ensure!(point.iter().all(|x| x.is_finite()), "non-finite landmark");
+        for transform in &self.steps {
+            point = checked_transform_point(point, transform)?;
+        }
+        Ok(point)
+    }
+}
+
+fn checked_transform_point(point: [f64; 3], transform: &AffineTransform) -> Result<[f64; 3]> {
+    let point = transform_point(&point, transform);
+    ensure!(
+        point.iter().all(|x| x.is_finite()),
+        "non-finite transformed landmark"
+    );
+    Ok(point)
+}
+
 impl RegisteredWorkspace {
     /// Validate the graph and source closure without opening any file.
     pub fn validate(&self) -> Result<()> {
@@ -292,11 +350,34 @@ impl RegisteredWorkspace {
     /// replaced with identity; an identity map is valid only for the same frame.
     pub fn reference_point_mm(&self, frame: &str, mut point: [f64; 3]) -> Result<[f64; 3]> {
         ensure!(point.iter().all(|x| x.is_finite()), "non-finite landmark");
+        self.visit_frame_chain(frame, |edge| {
+            point = checked_transform_point(point, &AffineTransform::new(edge.matrix))?;
+            Ok(())
+        })?;
+        Ok(point)
+    }
+
+    /// Prepare the validated forward mapping for repeated landmark or mesh
+    /// transformation, with no graph walk, inversion or allocation per point.
+    pub fn prepare_frame_to_reference(&self, frame: &str) -> Result<PreparedFrameToReference> {
+        let mut steps = Vec::new();
+        self.visit_frame_chain(frame, |edge| {
+            steps.push(AffineTransform::new(edge.matrix));
+            Ok(())
+        })?;
+        Ok(PreparedFrameToReference { steps })
+    }
+
+    fn visit_frame_chain(
+        &self,
+        frame: &str,
+        mut visit: impl FnMut(&FrameTransform) -> Result<()>,
+    ) -> Result<()> {
         let mut cursor = frame;
         let root = self.primary.frame.as_str();
         for _ in 0..=self.transforms.len() {
             if cursor == root {
-                return Ok(point);
+                return Ok(());
             }
             let mut edges = self.transforms.iter().filter(|edge| edge.from == cursor);
             let edge = edges
@@ -307,11 +388,7 @@ impl RegisteredWorkspace {
                 "ambiguous transform chain for {cursor}"
             );
             edge.validate()?;
-            point = transform_point(&point, &AffineTransform::new(edge.matrix));
-            ensure!(
-                point.iter().all(|x| x.is_finite()),
-                "non-finite transformed landmark"
-            );
+            visit(edge)?;
             cursor = &edge.to;
         }
         anyhow::bail!("cyclic transform chain for {frame}")
@@ -321,41 +398,24 @@ impl RegisteredWorkspace {
     /// Inversion reuses RITK/Gaia's direction inverse; no implicit identity.
     pub fn point_from_reference_mm(&self, frame: &str, point: [f64; 3]) -> Result<[f64; 3]> {
         ensure!(point.iter().all(|x| x.is_finite()), "non-finite landmark");
-        let mut chain = Vec::new();
-        let mut cursor = frame;
-        while cursor != self.primary.frame {
-            ensure!(
-                chain.len() < self.transforms.len(),
-                "cyclic or missing transform chain for {frame}"
-            );
-            let mut edges = self.transforms.iter().filter(|edge| edge.from == cursor);
-            let edge = edges
-                .next()
-                .with_context(|| format!("missing directed transform for frame {cursor}"))?;
-            ensure!(
-                edges.next().is_none(),
-                "ambiguous transform chain for {cursor}"
-            );
-            edge.validate()?;
-            chain.push(edge);
-            cursor = &edge.to;
-        }
-        let mut point = point;
-        for edge in chain.into_iter().rev() {
+        self.prepare_reference_to_frame(frame)?.map_point(point)
+    }
+
+    /// Prepare one validated inverse chain for repeated reference-to-frame
+    /// sampling (for example, all pixels in a registered overlay).
+    /// No missing edge is replaced with identity.
+    pub fn prepare_reference_to_frame(&self, frame: &str) -> Result<PreparedReferenceToFrame> {
+        let mut steps = Vec::new();
+        self.visit_frame_chain(frame, |edge| {
             let m = &edge.matrix;
             let linear = Direction::<3>::from_row_major([
                 m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10],
             ]);
             let inverse = linear.try_inverse().context("non-invertible transform")?;
-            let centered =
-                ritk_spatial::Vector::new([point[0] - m[3], point[1] - m[7], point[2] - m[11]]);
-            point = (inverse * centered).to_array();
-            ensure!(
-                point.iter().all(|x| x.is_finite()),
-                "non-finite inverse landmark"
-            );
-        }
-        Ok(point)
+            steps.push((inverse, [m[3], m[7], m[11]]));
+            Ok(())
+        })?;
+        Ok(PreparedReferenceToFrame { steps })
     }
 
     /// Map a typed Aequitas physical landmark into the primary frame.
@@ -372,4 +432,4 @@ impl RegisteredWorkspace {
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
-mod tests;
+pub(crate) mod tests;
