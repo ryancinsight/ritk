@@ -96,6 +96,16 @@ fn registered_workspace_roundtrip_exact_labels_mesh_and_landmarks() -> Result<()
     assert_eq!(restored.labels().table, graph.labels.table);
     let ct = [11.5,26.,32.];
     let mr = [46.,88.5,27.]; // MR voxel [2,1,1]
+    for (image, index, expected) in [(restored.primary(), [1.,2.,3.], ct), (&restored.secondary()[0], [2.,1.,1.], mr)] {
+        let geometry = ritk_spatial::CartesianGridGeometry::new(
+            &Point::new(image.origin), &Spacing::try_new(image.spacing)?,
+            &Direction::from_row_major(image.direction), &ritk_spatial::CoordinateMap::Cartesian,
+        )?;
+        assert_eq!(geometry.point(index), expected);
+        assert_eq!(geometry.index(expected), index);
+    }
+    use aequitas::systems::si::{quantities::Length, units::Millimeter};
+    assert_eq!(graph.reference_point("mr", mr.map(Length::from_unit::<Millimeter>))?.map(|v| v.in_unit::<Millimeter>()), ct);
     assert_eq!(graph.reference_point_mm("mr", mr)?, ct);
     assert_eq!(graph.point_from_reference_mm("mr", ct)?, mr);
     assert_eq!(restored.label_at_frame_mm("ct", ct)?, Some(LabelId(LARGE_LABEL)));
@@ -221,5 +231,39 @@ fn registered_workspace_classic_dicom_exact_membership() -> Result<()> {
     for (name, bytes) in members {
         assert_eq!(fs::read(dicom.join(name))?, bytes);
     }
+    Ok(())
+}
+
+#[test]
+fn registered_workspace_rejects_undefined_labels_and_invalid_mesh() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("workspace.json");
+    let mut snapshot = fixture(&path)?;
+    snapshot.registered_workspace.as_mut().context("graph")?.labels.table.remove_label(LARGE_LABEL);
+    save_to_file(&snapshot, &path)?;
+    let error = open_registered_workspace(&path).err().context("undefined label must fail")?;
+    assert!(format!("{error:#}").contains("has no definition"));
+
+    let mut snapshot = fixture(&path)?;
+    fs::write(root.path().join("surface.obj"), b"v 0 0 0\n")?;
+    snapshot.registered_workspace.as_mut().context("graph")?.meshes[0].file = revision(&path, "surface.obj")?;
+    save_to_file(&snapshot, &path)?;
+    assert!(open_registered_workspace(&path).is_err());
+    Ok(())
+}
+
+#[test]
+fn registered_workspace_retains_binary64_geometry() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("workspace.json");
+    let mut snapshot = fixture(&path)?;
+    // This origin is not representable as f32 (but has modest subvoxel
+    // error); NIfTI-2 must preserve it without the convenience-reader cast.
+    let origin = [42.000_000_125, 86.5, 25.];
+    write_volume(&root.path().join("mr.nii.gz"), MR_SHAPE, origin, [1.,2.,4.], 150.)?;
+    snapshot.registered_workspace.as_mut().context("graph")?.secondary[0].revisions[0] = revision(&path, "mr.nii.gz")?;
+    save_to_file(&snapshot, &path)?;
+    let reopened = open_registered_workspace(&path)?;
+    assert_eq!(reopened.secondary()[0].origin, origin);
     Ok(())
 }

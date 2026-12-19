@@ -26,7 +26,7 @@ viewport, registration solver, capture engine, or treatment planning API.
 - Registration preview pull transforms map fixed to moving. Export their
   inverse for a moving-to-reference edge; do not infer a pose from the preview.
 - NIfTI must explicitly declare millimetres and patient orientation. The
-  stored-series geometry stays precise and the calibrated f32 viewer buffer
+  single-document calibrated decode uses binary64 geometry and the calibrated f32 viewer buffer
   does not replace original stored source samples. The single canonical map
   uses the existing segmentation grid guard and stored integer decoding.
   A view's point is mapped to the canonical map, not a per-view mutable copy.

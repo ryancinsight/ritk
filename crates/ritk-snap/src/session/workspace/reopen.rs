@@ -66,6 +66,10 @@ pub fn open_registered_workspace(path: &Path) -> Result<OpenedWorkspace> {
         "registered label map requires integer stored labels");
     let mut labels = crate::app::segmentation::nifti::read_document(&label_doc, &primary)?;
     labels.table = workspace.labels.table.clone();
+    for id in labels.present_labels() {
+        ensure!(id == LabelId::BACKGROUND || labels.table.get_label(id).is_some(),
+            "canonical label ID {} has no definition", u32::from(id));
+    }
     let meshes = open_meshes(workspace, path)?;
     let grid = grid(&primary)?;
     Ok(OpenedWorkspace { snapshot, primary, secondary, labels, meshes, grid })
@@ -76,7 +80,7 @@ fn verify_shared_dicom_frames(workspace: &RegisteredWorkspace, primary: &LoadedV
     for (reference, volume) in std::iter::once(&workspace.primary).chain(&workspace.secondary)
         .zip(std::iter::once(primary).chain(secondary)) {
         if let Some(metadata) = volume.metadata.as_deref() {
-            let uid = metadata.frame_of_reference_uid.as_deref().context("missing DICOM FrameOfReferenceUID")?;
+            let (_, uid) = metadata.common_spatial_reference().context("missing or inconsistent DICOM patient frame identity")?;
             if let Some(previous) = frames.insert(reference.frame.as_str(), uid) {
                 ensure!(previous == uid, "distinct DICOM frames cannot share frame ID {}", reference.frame);
             }
@@ -100,20 +104,9 @@ fn open_volume(reference: &VolumeReference, path: &Path) -> Result<LoadedVolume>
         StudySource::Path(source) => {
             let bytes = reference.revisions[0].read_verified(path, MAX_ENCODED_BYTES)?;
             let document = metric_nifti(&bytes)?;
-            let series = document.to_stored_series()?;
-            let [stored] = series.volumes() else {
-                anyhow::bail!("expected one stored NIfTI volume")
-            };
-            let name = source.to_str().context("non-UTF-8 NIfTI name")?;
-            let mut volume = crate::dicom::loader::load_volume_from_bytes(name, &bytes)?;
-            ensure!(volume.shape == stored.shape(), "decoded NIfTI shape mismatch");
-            // Use the precise stored geometry, including NIfTI-2 binary64
-            // metadata. The viewer intensity buffer is presentation-only.
-            let metadata = stored.metadata();
-            volume.origin = metadata.origin().to_array();
-            volume.spacing = metadata.spacing().to_array();
-            volume.direction = metadata.direction().to_row_major();
-            volume
+            drop(bytes);
+            let image = document.to_image_precise(&coeus_core::SequentialBackend)?;
+            crate::dicom::loader::volume_from_image_no_meta(image, source.clone())?
         }
         StudySource::Dicom { series_uid, .. } => open_dicom(reference, series_uid, path)?,
     };
