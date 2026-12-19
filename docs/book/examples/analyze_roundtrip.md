@@ -38,10 +38,13 @@ The `.hdr` file is 348 bytes. For shape `[4, 64, 64]`, the `.img` payload is
 `4 × 64 × 64 × 4 = 65,536` bytes. The final panel reports those measured file
 sizes and the geometry that the format can reproduce under RITK's convention.
 
-Direction is `ritk_image::file_axes_direction()` because Analyze 7.5 has no
-direction matrix: its axes are the file axes, so file X advances world X. The
-chosen origin is an exact integer multiple of spacing on each physical axis;
-otherwise the `originator` convention would round it to the nearest voxel.
+Direction is `ritk_analyze::analyze_direction()` because Analyze 7.5 has no
+direction matrix: its axes are SPM's default frame, in which file X advances
+world `+x`, file Y `-y` and file Z `+z` in RITK's LPS world, as SPM, nibabel,
+FSL and ITK read the pair. The chosen origin is an exact integer multiple of
+spacing on each physical axis, so the header's `originator` holds it exactly;
+the SPM `.mat` sidecar the writer adds would keep any other origin exactly
+too.
 
 After producing the figure, the executable appends one byte to the temporary
 payload and confirms that the reader rejects the trailing data. The malformed
