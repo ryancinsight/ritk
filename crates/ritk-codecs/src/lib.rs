@@ -43,7 +43,7 @@ pub use jpeg_2000::encoder::{encode_grayscale_j2k, Jpeg2000Encoding};
 pub use jpeg_2000::{decode_jpeg2000_fragment, Jpeg2000DecodeError};
 pub use jpeg_ls::encoder::encode_grayscale_jpeg_ls;
 pub use jpeg_ls::{decode_jpeg_ls_fragment, decode_jpeg_ls_with_padding};
-pub use mat_file::{read_mat, MatArray, MatFileError};
+pub use mat_file::{read_mat, write_mat4, MatArray, MatFileError};
 pub use packbits::packbits_decode;
 pub use pixel_layout::{
     decode_native_pixel_bytes_checked, decode_stored_pixel_frame, PixelLayout, PixelSignedness,

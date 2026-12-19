@@ -47,8 +47,11 @@
 //! anything is allocated, so a malformed or hostile file is an error and never
 //! a panic or an oversized allocation.
 
-use consus_core::{read_integer, EndianScalar};
+use consus_core::{read_integer, write_integer, EndianScalar};
 use thiserror::Error;
+
+use crate::sample::consus_byte_order;
+use crate::ByteOrder;
 
 mod level4;
 
@@ -61,6 +64,30 @@ pub struct MatArray {
 }
 
 impl MatArray {
+    /// A two-dimensional `rows × cols` matrix of column-major `values`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MatFileError::InvalidArray`] when `name` is not a MATLAB
+    /// identifier (an ASCII letter, then ASCII letters, digits or `_`) or
+    /// `values` does not hold `rows · cols` elements.
+    pub fn matrix(
+        name: impl Into<String>,
+        rows: usize,
+        cols: usize,
+        values: Vec<f64>,
+    ) -> Result<Self, MatFileError> {
+        let name = name.into();
+        if !is_matlab_identifier(&name) {
+            return Err(MatFileError::InvalidArray {
+                reason: format!("{name:?} is not a MATLAB variable name"),
+            });
+        }
+        Self::from_parts(name, vec![rows, cols], values).ok_or_else(|| MatFileError::InvalidArray {
+            reason: format!("a {rows} x {cols} matrix needs {rows} x {cols} values"),
+        })
+    }
+
     /// Builds an array read from a file, whose name is taken as stored.
     fn from_parts(name: String, dims: Vec<usize>, values: Vec<f64>) -> Option<Self> {
         let count = element_count(&dims)?;
@@ -131,6 +158,60 @@ pub enum MatFileError {
     },
 }
 
+/// Encodes `arrays` as a Level 4 MAT-file in `byte_order`.
+///
+/// Each array is written as a full `f64` matrix (`P = 0`, `T = 0`), in the
+/// order given, exactly as `scipy.io.savemat(..., format='4')` does.
+///
+/// # Errors
+///
+/// Returns [`MatFileError::InvalidArray`] for an array that is not
+/// two-dimensional or whose row count, column count or name length exceeds
+/// the header's `i32` fields.
+pub fn write_mat4(arrays: &[MatArray], byte_order: ByteOrder) -> Result<Vec<u8>, MatFileError> {
+    let order = consus_byte_order(byte_order);
+    let machine = match byte_order {
+        ByteOrder::LeastSignificantByteFirst => 0,
+        ByteOrder::MostSignificantByteFirst => 1000,
+    };
+    let mut out = Vec::new();
+    for array in arrays {
+        let &[rows, cols] = array.dims() else {
+            return Err(MatFileError::InvalidArray {
+                reason: format!(
+                    "{} has {} dimensions; Level 4 stores matrices only",
+                    array.name,
+                    array.dims.len()
+                ),
+            });
+        };
+        let header_field = |value: usize, field: &str| {
+            i32::try_from(value).map_err(|_| MatFileError::InvalidArray {
+                reason: format!(
+                    "{} {field} {value} exceeds the Level 4 i32 field",
+                    array.name
+                ),
+            })
+        };
+        let header = [
+            machine,
+            header_field(rows, "row count")?,
+            header_field(cols, "column count")?,
+            0,
+            header_field(array.name.len() + 1, "name length")?,
+        ];
+        for field in header {
+            push_scalar(&mut out, field, order);
+        }
+        out.extend_from_slice(array.name.as_bytes());
+        out.push(0);
+        for &value in &array.values {
+            push_scalar(&mut out, value, order);
+        }
+    }
+    Ok(out)
+}
+
 /// Decodes every real, full, numeric variable of a Level 4 or Level 5
 /// MAT-file.
 ///
@@ -158,6 +239,12 @@ pub fn read_mat(bytes: &[u8]) -> Result<Vec<MatArray>, MatFileError> {
 /// Reads a scalar from a chunk already sized to its width.
 fn scalar<T: EndianScalar>(bytes: &[u8], order: consus_core::ByteOrder) -> T {
     read_integer(bytes, order).expect("invariant: chunks are sized to the scalar width")
+}
+
+fn push_scalar<T: EndianScalar>(out: &mut Vec<u8>, value: T, order: consus_core::ByteOrder) {
+    let start = out.len();
+    out.resize(start + T::BYTE_WIDTH, 0);
+    write_integer(&mut out[start..], value, order).expect("invariant: the buffer was extended");
 }
 
 /// The `len` bytes at `start`, or a truncation error naming `what`.
@@ -191,3 +278,14 @@ fn element_count(dims: &[usize]) -> Option<usize> {
 fn latin1(bytes: &[u8]) -> String {
     bytes.iter().map(|&byte| char::from(byte)).collect()
 }
+
+fn is_matlab_identifier(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic())
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+#[cfg(test)]
+mod tests;
