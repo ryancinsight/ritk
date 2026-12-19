@@ -96,3 +96,25 @@ fn orphan_must_not_borrow_another_pairs_header() -> Result<()> {
     NiftiDocument::read(raw)?;
     Ok(())
 }
+
+#[test]
+fn duplicate_gzip_spellings_cannot_supply_a_mixed_companion() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let first = dir.path().join("scan.img.gz");
+    let other = dir.path().join("scan.img.GZ");
+    fixture(&first)?;
+    if other.try_exists()? {
+        // Both spellings resolve to one file on a case-insensitive volume.
+        NiftiDocument::read(other)?;
+        return Ok(());
+    }
+    fs::copy(&first, &other)?;
+    assert!(NiftiDocument::read(&other).is_err());
+    NiftiDocument::read(&first)?;
+    let raw = dir.path().join("scan.hdr");
+    fs::remove_file(dir.path().join("scan.hdr.gz"))?;
+    fixture(&dir.path().join("new.hdr"))?;
+    fs::rename(dir.path().join("new.hdr"), &raw)?;
+    assert!(NiftiDocument::read(raw).is_err());
+    Ok(())
+}

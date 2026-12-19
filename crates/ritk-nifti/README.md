@@ -85,7 +85,7 @@ their scalar type. A singleton ordered acquisition axis remains rank 4.
 ## Paired files
 
 Pass either member to a path-based reader. It checks for the same compression
-first and falls back to the other compression for a missing companion. The
+first. A fallback requires one unambiguous header and image. The
 `ni1` or `ni2` magic distinguishes these files from Analyze 7.5, which belongs
 to `ritk-analyze`. Byte-only readers require a complete single-file stream.
 

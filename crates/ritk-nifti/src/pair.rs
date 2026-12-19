@@ -32,6 +32,34 @@ fn variants(raw: &Path) -> impl Iterator<Item = PathBuf> + '_ {
     )
 }
 
+/// Only use mixed compression when each role has a unique member. Multiple
+/// suffix spellings can be aliases on a case-insensitive filesystem, so
+/// count actual directory entries only when multiple probes succeed.
+fn unique_member(path: &Path) -> Result<PathBuf> {
+    let raw = plain(path);
+    let mut matches = Vec::new();
+    for candidate in variants(&raw) {
+        if candidate.try_exists()? {
+            matches.push(candidate);
+        }
+    }
+    if matches.len() > 1 {
+        let parent = path.parent().context("missing pair directory")?;
+        let mut count = 0;
+        for entry in fs::read_dir(parent.join("."))? {
+            let name = entry?.file_name();
+            if matches.iter().any(|p| {
+                p.file_name()
+                    .is_some_and(|file| file.eq_ignore_ascii_case(&name))
+            }) {
+                count += 1;
+            }
+        }
+        ensure!(count == 1, "ambiguous paired NIfTI companion");
+    }
+    matches.pop().context("missing paired NIfTI member")
+}
+
 impl Pair {
     pub(crate) fn at(path: &Path) -> Option<Self> {
         let base = plain(path);
@@ -75,21 +103,9 @@ impl Pair {
             &mut self.header
         };
         if !mate.try_exists()? {
-            // Never attach an orphan compressed image to a complete raw
-            // dataset (or vice versa).
-            let alternate_exists = if is_gzip_path(requested) {
-                plain(requested).try_exists()?
-            } else {
-                variants(requested).skip(1).any(|p| p.exists())
-            };
-            ensure!(!alternate_exists, "ambiguous paired NIfTI companion");
-            let raw = plain(mate);
-            for candidate in variants(&raw) {
-                if candidate.try_exists()? {
-                    *mate = candidate;
-                    break;
-                }
-            }
+            ensure!(requested.try_exists()?, "missing requested NIfTI member");
+            unique_member(requested)?;
+            *mate = unique_member(mate)?;
         }
         let mut bytes = Vec::new();
         append_member(&self.header, 0, &mut bytes)?;
