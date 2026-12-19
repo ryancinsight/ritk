@@ -5,7 +5,7 @@ on:
       - 'crates/ritk-nifti/**'
       - '.github/workflows/nifti.yml'
   push:
-    branches: ['test/nifti-1641-nibabel']
+    branches: ['fix/nifti-1635-pairs']
   workflow_dispatch:
 
 permissions:
@@ -27,11 +27,12 @@ jobs:
         with:
           python-version: '3.12'
       - run: python3 -m pip install nibabel==5.3.2 numpy==2.2.6
+      - run: cargo fmt -p ritk-nifti -p ritk-analyze -- --check
       - run: cargo test --locked -p ritk-nifti --test nibabel -- --ignored --nocapture
-      - run: cargo test --locked -p ritk-nifti
-      - run: cargo fmt -p ritk-nifti -- --check
         if: always()
-      - run: cargo clippy --locked -p ritk-nifti --tests -- -D warnings
+      - run: cargo test --locked -p ritk-nifti -p ritk-analyze
+        if: always()
+      - run: cargo clippy --locked -p ritk-nifti -p ritk-analyze --tests -- -D warnings
         if: always()
   performance:
     runs-on: ubuntu-latest
