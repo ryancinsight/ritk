@@ -282,7 +282,6 @@ fn four_panel_composition_rejects_zero_and_unpartitionable_surfaces() {
     }
 }
 
-
 // Frozen predecessor from the qualified 36e6854 / 29c2cc2 merge tree.
 // Test-only reference and same-process benchmark; never used in production.
 fn predecessor_blit(
@@ -396,13 +395,18 @@ fn clipped_blit_matches_predecessor_at_fractional_and_offscreen_edges() -> Resul
             after.clear(Color::BLACK);
             predecessor_blit(&mut before, &frame, image, panel, size[0], size[1])?;
             blit_rgba_frame(&mut after, &frame, image, panel, size[0], size[1])?;
-            assert_eq!(before.pixels(), after.pixels(), "panel {panel:?}, image {image:?}");
+            assert_eq!(
+                before.pixels(),
+                after.pixels(),
+                "panel {panel:?}, image {image:?}"
+            );
         }
     }
     Ok(())
 }
 
-type Blitter = fn(&mut Framebuffer, &PresentationFrame, ScreenRect, ScreenRect, u32, u32) -> Result<()>;
+type Blitter =
+    fn(&mut Framebuffer, &PresentationFrame, ScreenRect, ScreenRect, u32, u32) -> Result<()>;
 
 #[test]
 #[ignore = "release-only same-runner timing; run explicitly"]
