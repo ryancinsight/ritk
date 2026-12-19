@@ -326,3 +326,114 @@ fn a_recorded_singular_vox_to_ras_is_rejected_by_reader_and_writer() {
     );
 }
 
+// --- #1663: byte order ------------------------------------------------------
+
+/// Byte offset and width of every multi-byte numeric field in the header.
+///
+/// Written out from the TrackVis layout, independently of the decoder, so a
+/// wrong offset in the decoder cannot be mirrored here.
+fn header_numeric_fields() -> Vec<(usize, usize)> {
+    let mut fields = vec![(6, 2), (8, 2), (10, 2)]; // dim
+    fields.extend((12..36).step_by(4).map(|o| (o, 4))); // voxel_size, origin
+    fields.push((36, 2)); // n_scalars
+    fields.push((238, 2)); // n_properties
+    fields.extend((440..504).step_by(4).map(|o| (o, 4))); // vox_to_ras
+    fields.extend((956..980).step_by(4).map(|o| (o, 4))); // image_orientation_patient
+    fields.extend([(988, 4), (992, 4), (996, 4)]); // n_count, version, hdr_size
+    fields
+}
+
+/// One record word: a point count or an `f32` value, both four bytes.
+enum Word {
+    Count(i32),
+    Value(f32),
+}
+
+impl Word {
+    fn le(&self) -> [u8; 4] {
+        match self {
+            Word::Count(n) => n.to_le_bytes(),
+            Word::Value(v) => v.to_le_bytes(),
+        }
+    }
+}
+
+/// A big-endian file — header and records byte-swapped field by field — reads
+/// to the same values as its little-endian twin.
+#[test]
+fn a_big_endian_file_with_scalars_and_properties_is_byte_swapped() {
+    let header = TrkHeader {
+        dim: [20, 30, 40],
+        voxel_size: [2.0, 2.0, 2.0],
+        n_scalars: 2,
+        n_properties: 1,
+        vox_to_ras: [
+            [2.0, 0.0, 0.0, -10.0],
+            [0.0, 2.0, 0.0, -20.0],
+            [0.0, 0.0, 2.0, -30.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ],
+        image_orientation_patient: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+        n_count: 2,
+        ..default_header()
+    };
+    use Word::{Count, Value};
+    #[rustfmt::skip]
+    let records = [
+        Count(2),
+        Value(1.0), Value(1.0), Value(1.0), Value(0.25), Value(-1.0),
+        Value(5.0), Value(1.0), Value(1.0), Value(1.25), Value(-2.0),
+        Value(7.5),
+        Count(2),
+        Value(3.0), Value(3.0), Value(3.0), Value(2.25), Value(-3.0),
+        Value(3.0), Value(5.0), Value(3.0), Value(3.25), Value(-4.0),
+        Value(8.5),
+    ];
+
+    let mut little = encode_header(&header);
+    let mut big = little.clone();
+    for (offset, width) in header_numeric_fields() {
+        big[offset..offset + width].reverse();
+    }
+    for word in &records {
+        let le = word.le();
+        little.extend_from_slice(&le);
+        big.extend(le.iter().rev());
+    }
+    assert_eq!(&big[996..1000], &1000i32.to_be_bytes());
+
+    let from_big = TrkTractogram::read(&mut big.as_slice()).unwrap();
+    let from_little = TrkTractogram::read(&mut little.as_slice()).unwrap();
+
+    assert_eq!(from_big.header, from_little.header);
+    assert_eq!(from_big.header.hdr_size, 1000);
+    assert_eq!(from_big.header.dim, [20, 30, 40]);
+    assert_eq!(from_big.header.n_count, 2);
+    assert_eq!(from_big.header.version, 2);
+    assert_eq!(from_big.header.vox_to_ras, header.vox_to_ras);
+
+    assert_eq!(from_big.streamlines.len(), 2);
+    // 2 mm voxels: index = voxmm / 2 - 0.5, then the affine.
+    assert_point(&from_big.streamlines[0].points()[0], [-10.0, -20.0, -30.0]);
+    assert_point(&from_big.streamlines[0].points()[1], [-6.0, -20.0, -30.0]);
+    assert_point(&from_big.streamlines[1].points()[0], [-8.0, -18.0, -28.0]);
+    assert_point(&from_big.streamlines[1].points()[1], [-8.0, -16.0, -28.0]);
+    for (b, l) in from_big.streamlines.iter().zip(&from_little.streamlines) {
+        assert_eq!(b.points(), l.points());
+    }
+
+    assert_eq!(&*from_big.scalars[0], &[0.25, -1.0, 1.25, -2.0]);
+    assert_eq!(&*from_big.scalars[1], &[2.25, -3.0, 3.25, -4.0]);
+    assert_eq!(&*from_big.properties[0], &[7.5]);
+    assert_eq!(&*from_big.properties[1], &[8.5]);
+    assert_eq!(from_big.scalars, from_little.scalars);
+    assert_eq!(from_big.properties, from_little.properties);
+
+    // The writer stores little-endian; the re-written file is the twin.
+    let mut out = Vec::new();
+    from_big.write(&mut out).unwrap();
+    assert_eq!(&out[996..1000], &1000i32.to_le_bytes());
+    let reread = TrkTractogram::read(&mut out.as_slice()).unwrap();
+    assert_eq!(reread.properties, from_big.properties);
+    assert_eq!(reread.scalars, from_big.scalars);
+}
