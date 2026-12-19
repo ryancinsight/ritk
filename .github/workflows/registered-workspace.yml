@@ -1,0 +1,75 @@
+name: Registered workspace qualification
+on:
+  pull_request:
+    paths:
+      - 'crates/ritk-snap/src/session/**'
+      - 'crates/ritk-snap/src/app/segmentation/**'
+      - 'crates/ritk-vtk/src/io/**'
+      - 'crates/ritk-snap/Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/registered-workspace.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: registered-workspace-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  formatting:
+    name: Registered workspace rustfmt
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: 1.97.0
+          components: rustfmt
+      - name: Verify exact formatting (emit full diff on failure)
+        run: |
+          cargo fmt -p ritk-snap -p ritk-nifti -p ritk-vtk
+          git diff --exit-code
+  qualification:
+    name: Registered workspace (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ritk
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          path: ritk
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: 1.97.0
+          components: rustfmt, clippy
+      - name: Verify hosted Cargo lock resolution
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cargo metadata --format-version 1 > /dev/null
+          git diff --exit-code -- Cargo.lock
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+        with:
+          workspaces: ritk
+          shared-key: ritk-test
+          save-if: false
+      - name: Run offline workspace and legacy session qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p ritk-snap --lib session:: -- --skip presentation::native_session:: --color never | tee session-results.txt
+          grep -F 'registered_workspace_roundtrip_exact_labels_mesh_and_landmarks ... ok' session-results.txt
+          grep -F 'registered_workspace_rejects_missing_changed_and_overwritten_assets ... ok' session-results.txt
+          grep -F 'registered_workspace_strict_version_units_and_frame_chains ... ok' session-results.txt
+          grep -F 'registered_workspace_unknown_nifti_units_fail_closed ... ok' session-results.txt
+          grep -F 'registered_workspace_classic_dicom_exact_membership ... ok' session-results.txt
+          grep -F 'registered_workspace_rejects_undefined_labels_and_invalid_mesh ... ok' session-results.txt
+          grep -F 'registered_workspace_retains_binary64_geometry ... ok' session-results.txt
