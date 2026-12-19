@@ -240,3 +240,46 @@ fn parse_transform_identity() {
     assert_eq!(matrix[0], [1.0, 0.0, 0.0, -64.0]);
     assert_eq!(matrix[3], [0.0, 0.0, 0.0, 1.0]);
 }
+
+/// MRtrix3 `KeyValue::next` drops everything from the first `#`, so a
+/// trailing comment never reaches a value, a comment-only line is skipped,
+/// and `END` may carry a comment (#1666).
+#[test]
+fn trailing_comments_are_stripped_before_key_and_value_split() {
+    let input = "\
+mrtrix image # magic
+dim: 4,3,2 # x,y,z
+vox: 2,2,2 # millimetres
+   # indented comment-only line
+layout: +0,+1,+2#tight
+transform: 1,0,0,0 # row 0
+transform: 0,1,0,0
+transform: 0,0,1,0 # row 2
+file: data.dat 16 # detached
+END # end of header
+trailing bytes";
+    let mut reader = Cursor::new(input.as_bytes());
+    let header = parse_mif_header(&mut reader).unwrap();
+    let entry = |key: &str| header.entries.get(key).unwrap();
+
+    assert_eq!(entry("dim").as_line(), "4,3,2");
+    assert_eq!(
+        super::parse_dim(entry("dim").as_line(), 3).unwrap(),
+        vec![4, 3, 2]
+    );
+    assert_eq!(
+        parse_f64_vec(entry("vox").as_line()).unwrap(),
+        vec![2.0, 2.0, 2.0]
+    );
+    assert_eq!(entry("layout").as_line(), "+0,+1,+2");
+    assert_eq!(entry("file").as_line(), "data.dat 16");
+    let transform = parse_transform(&entry("transform").as_block()).unwrap();
+    assert_eq!(transform[0], [1.0, 0.0, 0.0, 0.0]);
+    assert_eq!(transform[2], [0.0, 0.0, 1.0, 0.0]);
+    // The comment-only line added no key, and nothing after END was read.
+    assert_eq!(header.entries.len(), 5);
+    assert_eq!(
+        reader.position() as usize,
+        input.len() - "trailing bytes".len()
+    );
+}
