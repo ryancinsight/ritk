@@ -1,8 +1,9 @@
 //! The SPM `.mat` sidecar: exact geometry beside the whole-voxel header (#1670).
 
+use crate::analyze_direction;
 use anyhow::Result;
 use coeus_core::SequentialBackend;
-use ritk_image::{file_axes_direction, Image};
+use ritk_image::Image;
 use ritk_spatial::{Direction, Point, Spacing};
 use std::path::Path;
 use tempfile::tempdir;
@@ -94,8 +95,12 @@ fn assert_close(actual: f64, expected: f64) {
 }
 
 /// The issue #1670 origin reads back bit for bit, and the sidecar holds
-/// nibabel's `M` and `mat`: `M` translates by `origin − Σ steps` =
-/// `(-0.4 − 1.5, -10.3 − 2, 5.25 − 3)`, and `mat` negates `M`'s first row.
+/// nibabel's `M` and `mat` bit for bit, `+0.0` included (#1675). By hand:
+/// LPS voxel 0 `(-0.4, -10.3, 5.25)` with steps `+1.5 x`, `-2 y`, `+3 z` is
+/// the RAS affine `ritk_affine` = `[[-1.5, 0, 0, 0.4], [0, 2, 0, 10.3],
+/// [0, 0, 3, 5.25]]`; `mat` subtracts each row's step sum from its
+/// translation, `(0.4 + 1.5, 10.3 - 2, 5.25 - 3)`, and `M` is `mat` with its
+/// first row negated, as nibabel's `np.dot` computes them.
 #[test]
 fn an_off_grid_origin_round_trips_through_the_compute_writer() -> Result<()> {
     let directory = tempdir()?;
@@ -111,38 +116,42 @@ fn an_off_grid_origin_round_trips_through_the_compute_writer() -> Result<()> {
     write_analyze(&path, &image, &SequentialBackend)?;
 
     let loaded = read_analyze(&path, &SequentialBackend)?;
-    assert_eq!(loaded.origin().to_array(), OFF_GRID);
+    assert_eq!(
+        loaded.origin().to_array().map(f64::to_bits),
+        OFF_GRID.map(f64::to_bits)
+    );
     assert_eq!(loaded.spacing().to_array(), SPACING);
-    assert_eq!(*loaded.direction(), file_axes_direction());
+    assert_eq!(*loaded.direction(), analyze_direction());
     assert_eq!(loaded.data_slice()?, values.as_slice());
 
     let variables = level4_variables(&std::fs::read(path.with_extension("mat"))?);
     let names: Vec<&str> = variables.iter().map(|(name, _)| name.as_str()).collect();
     assert_eq!(names, ["M", "mat", "ritk_affine"]);
-    let expected_m = [
-        [1.5, 0.0, 0.0, -1.9],
-        [0.0, 2.0, 0.0, -12.3],
-        [0.0, 0.0, 3.0, 2.25],
-        [0.0, 0.0, 0.0, 1.0],
-    ];
-    let mut expected_mat = expected_m;
-    expected_mat[0] = [-1.5, 0.0, 0.0, 1.9];
-    for ((_, actual), expected) in variables.iter().zip([expected_m, expected_mat]) {
-        for (actual_row, expected_row) in actual.iter().zip(expected) {
-            assert_eq!(actual_row[..3], expected_row[..3]);
-            assert_close(actual_row[3], expected_row[3]);
-        }
-    }
     let ras = [
         [-1.5, 0.0, 0.0, 0.4],
-        [0.0, 2.0, 0.0, -10.3],
+        [0.0, 2.0, 0.0, 10.3],
         [0.0, 0.0, 3.0, 5.25],
         [0.0, 0.0, 0.0, 1.0],
     ];
-    assert_eq!(variables[2].1, ras, "ritk_affine is nibabel's img.affine");
+    let mat = [
+        [-1.5, 0.0, 0.0, 0.4 + 1.5],
+        [0.0, 2.0, 0.0, 10.3 - 2.0],
+        [0.0, 0.0, 3.0, 5.25 - 3.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    let mut m = mat;
+    m[0] = [1.5, 0.0, 0.0, -0.4 - 1.5];
+    for ((name, actual), expected) in variables.iter().zip([m, mat, ras]) {
+        assert_eq!(
+            actual.map(|row| row.map(f64::to_bits)),
+            expected.map(|row| row.map(f64::to_bits)),
+            "{name} is nibabel's, bit for bit"
+        );
+    }
 
-    // The header keeps the nearest whole voxel: round(-origin / spacing) + 1.
-    assert_eq!(originator(&path)?, [1, 6, -1]);
+    // The header keeps the nearest whole voxel: round(-origin / step) + 1
+    // with steps (1.5, -2, 3).
+    assert_eq!(originator(&path)?, [1, -4, -1]);
     std::fs::remove_file(path.with_extension("mat"))?;
     let header_only = read_analyze(&path, &SequentialBackend)?;
     assert_eq!(header_only.origin().to_array(), [0.0, -10.0, 6.0]);
@@ -151,9 +160,9 @@ fn an_off_grid_origin_round_trips_through_the_compute_writer() -> Result<()> {
 
 /// A sidecar written by nibabel for the SPM MNI 2 mm template places voxel 0
 /// where the header-only reading of `originator = 46 64 37` does
-/// (`spm_originator.rs`), whichever variable the reader takes, so the frame
-/// agrees with the header path; the header's own 1 mm `pixdim` and zero
-/// originator are overridden.
+/// (`spm_originator.rs`), whichever variable the reader takes: RAS
+/// `(90, -126, -72)`, LPS `(-90, 126, -72)` (#1675). The header's own 1 mm
+/// `pixdim` and zero originator are overridden.
 #[test]
 fn a_nibabel_sidecar_overrides_the_header() -> Result<()> {
     // nibabel `img.affine` (RAS, 0-based) diag(-2, 2, 2) with translation
@@ -181,16 +190,16 @@ fn a_nibabel_sidecar_overrides_the_header() -> Result<()> {
             nibabel_mat(&variables, big_endian),
         )?;
         let image = read_analyze(&path, &SequentialBackend)?;
-        assert_eq!(image.origin().to_array(), [-90.0, -126.0, -72.0]);
+        assert_eq!(image.origin().to_array(), [-90.0, 126.0, -72.0]);
         assert_eq!(image.spacing().to_array(), [2.0; 3]);
-        assert_eq!(*image.direction(), file_axes_direction());
+        assert_eq!(*image.direction(), analyze_direction());
     }
     Ok(())
 }
 
 /// An oblique nibabel `mat` sets the direction: file X steps 2 mm along
-/// (0.6, 0.8, 0) and file Y 3 mm along (-0.8, 0.6, 0) in RITK's frame, which
-/// is RAS with X negated.
+/// (0.6, 0.8, 0) and file Y 3 mm along (-0.8, 0.6, 0) in RITK's LPS world,
+/// so `mat`, which is RAS, negates the first two rows.
 #[test]
 fn an_oblique_sidecar_sets_spacing_and_direction() -> Result<()> {
     let ritk = [
@@ -200,7 +209,7 @@ fn an_oblique_sidecar_sets_spacing_and_direction() -> Result<()> {
     ];
     let mut mat = [[0.0, 0.0, 0.0, 1.0]; 4];
     for (row, line) in ritk.iter().enumerate() {
-        let sign = if row == 0 { -1.0 } else { 1.0 };
+        let sign = if row < 2 { -1.0 } else { 1.0 };
         let shift = line[0] + line[1] + line[2];
         mat[row] = [line[0], line[1], line[2], line[3] - shift].map(|value| sign * value);
     }
@@ -271,7 +280,8 @@ fn empty_and_invalid_sidecars() -> Result<()> {
 #[test]
 fn an_oblique_image_round_trips_through_the_sidecar() -> Result<()> {
     let (sin, cos) = 20_f64.to_radians().sin_cos();
-    let direction = Direction::from_rows([[0.0, -sin, cos], [0.0, cos, sin], [1.0, 0.0, 0.0]]);
+    // 20 degrees from `analyze_direction` about z, so no voxel moves.
+    let direction = Direction::from_rows([[0.0, sin, cos], [0.0, -cos, sin], [1.0, 0.0, 0.0]]);
     let origin = Point::new([-7.0, 3.0, 12.0]);
     let image = Image::from_flat_on(
         (0..24u8).map(f32::from).collect(),
@@ -303,10 +313,11 @@ fn an_oblique_image_round_trips_through_the_sidecar() -> Result<()> {
         assert_close(*actual, *expected);
     }
 
-    // World zero sits at file index (x, y, z) = (3.70…, -2.61…, -4), so
-    // the header stores round(index) + 1.
+    // World zero sits at file index (x, y, z) = (3.70…, 2.61…, -4): file X
+    // steps 1.5 along (cos, sin) and file Y 2 along (sin, -cos) from (-7, 3),
+    // so the header stores round(index) + 1.
     let x = (7.0 * cos - 3.0 * sin) / 1.5;
-    let y = (-7.0 * sin - 3.0 * cos) / 2.0;
+    let y = (7.0 * sin + 3.0 * cos) / 2.0;
     assert_eq!(
         originator(&path)?,
         [x, y, -4.0].map(|index| index.round() as i16 + 1)
@@ -320,7 +331,8 @@ fn an_oblique_image_round_trips_through_the_sidecar() -> Result<()> {
 fn an_origin_beyond_the_originator_range_saturates_the_header() -> Result<()> {
     let directory = tempdir()?;
     let path = directory.path().join("far.hdr");
-    let origin = Point::new([0.0, -f64::from(i16::MAX) - 10.0, 1e6]);
+    // File Y steps -y, so a large +y origin puts world zero beyond +i16::MAX.
+    let origin = Point::new([0.0, f64::from(i16::MAX) + 10.0, 1e6]);
     let image = make_image(
         vec![1.0],
         [1, 1, 1],

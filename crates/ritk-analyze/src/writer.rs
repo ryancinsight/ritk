@@ -29,8 +29,8 @@
 //!
 //! # Direction
 //!
-//! Analyze 7.5 has no direction field: its axes are the file axes,
-//! [`file_axes_direction`]. An image is first relabeled by the
+//! Analyze 7.5 has no direction field: its axes are SPM's default frame,
+//! [`analyze_direction`]. An image is first relabeled by the
 //! [`SignedAxisPermutation`] nearest its direction (axis transpose, flip and
 //! origin move), so every voxel keeps its world point and a header-only reader
 //! sees the grid on the axes it runs closest to. A signed axis permutation,
@@ -45,8 +45,8 @@
 //! (`pixdim[1]=sx=spacing[2]`, `pixdim[2]=sy=spacing[1]`, `pixdim[3]=sz=spacing[0]`).
 //! The core `origin` is already a world-space `[x, y, z]` point and is written
 //! to the `originator` field as the nearest SPM 1-based voxel coordinate of
-//! world zero, `round(-o/s) + 1` per axis; see `header::originator` for the
-//! saturation and unset rules.
+//! world zero, `round(-o/step) + 1` per axis with `step = (sx, -sy, sz)`; see
+//! `header::originator` for the saturation and unset rules.
 //!
 //! # SPM `.mat` sidecar
 //!
@@ -58,9 +58,10 @@
 
 use anyhow::{Context, Result};
 use coeus_core::{ComputeBackend, CpuAddressableStorage};
-use ritk_image::{file_axes_direction, ImageMetadata, SignedAxisPermutation};
+use ritk_image::{ImageMetadata, SignedAxisPermutation};
 use ritk_spatial::{Direction, Point, Spacing};
 
+use crate::frame::analyze_direction;
 use crate::header::{self, AnalyzeDatatype, AnalyzeHeaderFields};
 use crate::spm_mat::{self, PairGeometry};
 use std::fs::File;
@@ -119,10 +120,11 @@ where
     B::DeviceBuffer<f32>: CpuAddressableStorage<f32>,
     P: AsRef<Path>,
 {
-    // Analyze 7.5 has no direction field: its axes are the file axes. Relabel
-    // onto the nearest signed permutation of them, so the header approximates
-    // the grid as closely as whole file axes can; the sidecar keeps the rest.
-    let permutation = SignedAxisPermutation::nearest(image.direction(), &file_axes_direction())
+    // Analyze 7.5 has no direction field: its axes are SPM's default frame.
+    // Relabel onto the nearest signed permutation of it, so the header
+    // approximates the grid as closely as whole file axes can; the sidecar
+    // keeps the rest.
+    let permutation = SignedAxisPermutation::nearest(image.direction(), &analyze_direction())
         .context("Analyze: the image direction has a zero-length or non-finite column")?;
     let vals = image.data_cow_on(backend)?;
     let grid = permutation.reexpress(
@@ -239,8 +241,8 @@ impl<B: ComputeBackend> AnalyzeWriter<B> {
 #[cfg(test)]
 mod tests {
     use super::write_analyze_flat;
+    use crate::analyze_direction;
     use anyhow::Result;
-    use ritk_image::file_axes_direction;
     use ritk_spatial::{Direction, Point, Spacing};
     use tempfile::tempdir;
 
@@ -254,7 +256,7 @@ mod tests {
             [1, 1, 2],
             &Spacing::new([1.0; 3]),
             &Point::new([0.0; 3]),
-            &file_axes_direction(),
+            &analyze_direction(),
             &[1.0],
         )
         .expect_err("storage shorter than shape must be rejected");
@@ -270,7 +272,7 @@ mod tests {
             [1, 0, 1],
             &Spacing::new([1.0; 3]),
             &Point::new([0.0; 3]),
-            &file_axes_direction(),
+            &analyze_direction(),
             &[],
         )
         .expect_err("zero dimensions must be rejected");
@@ -286,12 +288,12 @@ mod tests {
             [1, 1, 1],
             &Spacing::new([1.0; 3]),
             &Point::new([0.0, f64::INFINITY, 0.0]),
-            &file_axes_direction(),
+            &analyze_direction(),
             &[1.0],
         )
         .expect_err("non-finite origin must be rejected");
         assert!(
-            format!("{error:#}").contains("[1, 3]"),
+            format!("{error:#}").contains("origin[y] must be finite"),
             "unexpected error: {error:#}"
         );
         assert!(!path.exists());
@@ -302,7 +304,7 @@ mod tests {
             [1, 1, 1],
             &Spacing::new([1.0, f64::MAX, 1.0]),
             &Point::new([0.0; 3]),
-            &file_axes_direction(),
+            &analyze_direction(),
             &[1.0],
         )
         .expect_err("spacing outside the header f32 range must be rejected");

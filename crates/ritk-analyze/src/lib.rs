@@ -19,7 +19,14 @@
 //! The header stores the origin only as whole voxels and has no direction, so
 //! both writers also emit `<name>.mat`, the exact voxel-to-world affine in the
 //! layout SPM99/SPM2 and nibabel use, and both readers prefer it to the header
-//! when it exists. See the `spm_mat` module for the variables and the frame.
+//! when it exists. See the `spm_mat` module for the variables.
+//!
+//! # World frame
+//!
+//! Both the header and the sidecar are read in SPM's default frame, the one
+//! nibabel, FSL and ITK use, converted from RAS to RITK's LPS with
+//! `diag(-1, -1, 1)` as ritk-nifti does: file X advances `+x`, file Y `-y`
+//! and file Z `+z` ([`analyze_direction`]).
 
 //! # Stored samples
 //!
@@ -29,12 +36,14 @@
 //! intensity-calibration value.
 
 pub(crate) mod codec;
+pub(crate) mod frame;
 pub(crate) mod header;
 pub mod reader;
 pub(crate) mod spm_mat;
 pub mod stored_series;
 pub mod writer;
 
+pub use frame::analyze_direction;
 pub use reader::{read_analyze, AnalyzeReader};
 pub use stored_series::{
     read_analyze_stored, write_analyze_stored, AnalyzeStoredReadError, AnalyzeStoredSeries,

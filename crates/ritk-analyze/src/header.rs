@@ -29,8 +29,10 @@
 //! `pixdim[1..=3]` is file-axis `[sx, sy, sz]`, while RITK's `Spacing<3>` is
 //! tensor-axis `[sz, sy, sx]`; the components are reversed in both directions.
 //! `originator` holds the SPM 1-based voxel coordinate of world zero and is
-//! turned into the world-space `Point<3>` `[ox, oy, oz]` of voxel 0 as
-//! `-(originator - 1) * spacing`, without reversal; all zeros means unset.
+//! turned into the world-space `Point<3>` `[ox, oy, oz]` of voxel 0 in SPM's
+//! default frame (`crate::frame`): `-(originator - 1) * spacing` with the y
+//! component negated, since file Y advances LPS `-y`. It is not reversed;
+//! all zeros means unset.
 
 use anyhow::{anyhow, Context, Result};
 use consus_core::{read_integer, ByteOrder};
@@ -45,6 +47,7 @@ use crate::codec::{
     read_le, write_le, DT_DOUBLE, DT_FLOAT, DT_SIGNED_INT, DT_SIGNED_SHORT, DT_UNSIGNED_CHAR,
     EXTENTS, HDR_SIZE,
 };
+use crate::frame::FILE_AXIS_SIGN;
 
 /// Byte offset of the `descrip` provenance string inside the header block.
 pub(crate) const DESCRIP_OFFSET: usize = 148;
@@ -449,20 +452,23 @@ fn header_scale(scale: f32) -> Result<f32> {
 /// World origin of voxel 0 from the SPM `originator` field.
 ///
 /// SPM, FSL/MRIcron and nibabel's `Spm99AnalyzeHeader` store `originator` as
-/// the **1-based** voxel coordinate of world `(0, 0, 0)`, so voxel 0 sits at
-/// `-(originator - 1) * spacing` (nibabel `get_origin_affine`). An all-zero
-/// field means "unset" and yields a zero origin.
+/// the **1-based** voxel coordinate of world `(0, 0, 0)`. nibabel's
+/// `get_origin_affine` puts voxel 0 at RAS `-(originator - 1) * zooms` with
+/// zooms `(-sx, sy, sz)`, which is LPS
+/// `(-(o1 - 1)·sx, +(o2 - 1)·sy, -(o3 - 1)·sz)` (#1675). An all-zero field
+/// means "unset" and yields a zero origin.
 fn origin_from_originator(originator: [i16; 3], spacing: [f64; 3]) -> Point<3> {
     if originator == [0; 3] {
         return Point::new([0.0; 3]);
     }
     Point::new(std::array::from_fn(|axis| {
-        -(f64::from(originator[axis]) - 1.0) * spacing[axis]
+        -(f64::from(originator[axis]) - 1.0) * spacing[axis] * FILE_AXIS_SIGN[axis]
     }))
 }
 
 /// The SPM `originator` nearest a world-space `origin`: per file axis the
-/// 1-based voxel coordinate of world zero, `round(-origin / spacing) + 1`.
+/// 1-based voxel coordinate of world zero, `round(-origin / step) + 1`, where
+/// `step` is the axis's signed LPS step (`-sy` for file Y).
 ///
 /// The field holds whole voxels, so an origin between voxels or beyond the
 /// `i16` range is rounded or saturated here; the SPM `.mat` sidecar carries
@@ -470,7 +476,8 @@ fn origin_from_originator(originator: [i16; 3], spacing: [f64; 3]) -> Point<3> {
 /// zero the axis whose world zero lies furthest from voxel 0 moves one voxel
 /// toward it, the smallest change a header-only reader can see.
 fn originator(origin: [f64; 3], spacing: [f64; 3]) -> [i16; 3] {
-    let continuous: [f64; 3] = std::array::from_fn(|axis| -origin[axis] / spacing[axis]);
+    let continuous: [f64; 3] =
+        std::array::from_fn(|axis| -origin[axis] / (spacing[axis] * FILE_AXIS_SIGN[axis]));
     let mut voxel = continuous
         .map(|value| (value.round() + 1.0).clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16);
     if voxel == [0; 3] {

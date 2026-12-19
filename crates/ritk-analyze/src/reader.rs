@@ -33,13 +33,14 @@
 //! read — the same column reorder the MetaImage/NRRD readers apply. The core
 //! `origin` is a world-space point `[x, y, z]` and is **not** reversed.
 //!
-//! The physical origin is reconstructed from `originator`, which SPM, FSL and
-//! nibabel (`Spm99AnalyzeHeader`) store as the **1-based** voxel coordinate of
-//! world `(0, 0, 0)`:
+//! The geometry is SPM's default frame in LPS (`crate::frame`, #1675): file X
+//! advances `+x`, file Y `-y` and file Z `+z`, as SPM, nibabel, FSL and ITK
+//! read the pair. The physical origin is reconstructed from `originator`,
+//! which they store as the **1-based** voxel coordinate of world `(0, 0, 0)`:
 //!
 //! ```text
 //!   origin_x = -(originator[0] - 1) × sx
-//!   origin_y = -(originator[1] - 1) × sy
+//!   origin_y = +(originator[1] - 1) × sy
 //!   origin_z = -(originator[2] - 1) × sz
 //! ```
 //!
@@ -49,17 +50,18 @@
 //! # SPM `.mat` sidecar
 //!
 //! When `<name>.mat` exists beside the pair, its affine replaces the header's
-//! origin, spacing and file-axes direction, as in SPM and nibabel: it takes
+//! origin, spacing and direction, as in SPM and nibabel: it takes
 //! `mat` when present, otherwise `M`, and an empty file leaves the header in
 //! force. A sidecar that cannot be decoded is an error rather than ignored.
 //! See the `spm_mat` module for the variables and the frame.
 //!
-//! Note: without a sidecar the file axes are read as RITK's
-//! [`file_axes_direction`]; Analyze's `orient` field is not interpreted.
+//! Note: without a sidecar the file axes are read as
+//! [`crate::analyze_direction`]; Analyze's `orient` field is not
+//! interpreted, as nibabel and SPM ignore it.
 
 use anyhow::{anyhow, Context, Result};
 use coeus_core::ComputeBackend;
-use ritk_image::{file_axes_direction, ImageMetadata};
+use ritk_image::ImageMetadata;
 use ritk_spatial::{Direction, Point, Spacing};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -67,6 +69,7 @@ use std::mem::size_of;
 use std::path::Path;
 
 pub use crate::codec::{DT_DOUBLE, DT_FLOAT, DT_SIGNED_INT, DT_SIGNED_SHORT, DT_UNSIGNED_CHAR};
+use crate::frame::analyze_direction;
 use crate::header::{self, AnalyzeDatatype, AnalyzeHeader};
 use crate::spm_mat;
 
@@ -208,14 +211,11 @@ fn decode_analyze<P: AsRef<Path>>(path: P) -> Result<DecodedAnalyze> {
 /// beside `path`, otherwise the header's.
 ///
 /// Header spacing reverses file `[sx, sy, sz]` into core tensor-axis order
-/// `[sz, sy, sx]`; origin stays a world-space `[x, y, z]` point, and the
-/// file-axes direction makes tensor axis 2 (file X) advance world X.
+/// `[sz, sy, sx]`; origin stays a world-space `[x, y, z]` point, and
+/// [`analyze_direction`] puts the file axes on SPM's default frame.
 pub(crate) fn geometry(path: &Path, header: &AnalyzeHeader) -> Result<ImageMetadata<3>> {
-    Ok(
-        spm_mat::read(&path.with_extension("mat"))?.unwrap_or_else(|| {
-            ImageMetadata::new(header.origin, header.spacing, file_axes_direction())
-        }),
-    )
+    Ok(spm_mat::read(&path.with_extension("mat"))?
+        .unwrap_or_else(|| ImageMetadata::new(header.origin, header.spacing, analyze_direction())))
 }
 
 /// Opens the `.img` payload and validates it against the parsed header.

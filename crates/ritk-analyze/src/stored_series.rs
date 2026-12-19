@@ -17,7 +17,7 @@
 
 use anyhow::Context;
 use ritk_codecs::{ByteOrder, SampleBuffer, SampleError, SampleType};
-use ritk_image::{file_axes_direction, metadata_from_file_axes_affine, ImageMetadata};
+use ritk_image::{metadata_from_file_axes_affine, ImageMetadata};
 use ritk_image_io::{
     prepare_conversion, ConversionAdapter, ConversionFeature, ConversionLocation,
     ConversionPrepareError, ConversionRejection, ConversionTarget, FormatMetadataLoss,
@@ -31,6 +31,7 @@ use std::path::Path;
 use thiserror::Error;
 
 use crate::codec::HDR_SIZE;
+use crate::frame::analyze_direction;
 use crate::header::{self, AnalyzeDatatype, AnalyzeHeaderFields};
 use crate::reader::open_payload;
 use crate::spm_mat::{self, PairGeometry};
@@ -97,7 +98,7 @@ impl ConversionAdapter for AnalyzeStoredSeriesTarget<'_> {
                 reason: coordinate_map_name(volume.coordinate_map()),
             });
         }
-        if *volume.metadata().direction() != file_axes_direction() {
+        if *volume.metadata().direction() != analyze_direction() {
             return Err(AnalyzeStoredSeriesRejection::UnsupportedDirection { volume_index: 0 });
         }
         let scale = calibration_scale(volume.calibration(), 0)?;
@@ -401,10 +402,10 @@ pub enum AnalyzeStoredSeriesRejection {
         /// Human-readable name of the rejected coordinate map.
         reason: &'static str,
     },
-    /// Analyze has no direction field, so only the file-axes direction
-    /// (`ritk_image::file_axes_direction()`) round-trips.
+    /// Analyze has no direction field, so only SPM's default frame
+    /// ([`crate::analyze_direction`]) round-trips through every reader.
     #[error(
-        "volume {volume_index} has a direction other than the file-axes permutation, \
+        "volume {volume_index} has a direction other than SPM's default Analyze frame, \
          which Analyze 7.5 cannot encode"
     )]
     UnsupportedDirection {

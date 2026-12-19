@@ -8,7 +8,7 @@ fn series_with_header(spacing: [f64; 3], origin: [f64; 3], slope: f64) -> Stored
         ImageMetadata::new(
             Point::new(origin),
             Spacing::new(spacing),
-            file_axes_direction(),
+            analyze_direction(),
         ),
         IntensityCalibration::Linear(LinearCalibration::new(slope, 0.0).expect("finite slope")),
     ))
@@ -75,7 +75,7 @@ fn the_sidecar_carries_what_the_header_rounds() -> anyhow::Result<()> {
         let metadata = restored.series().volumes()[0].metadata();
         assert_eq!(metadata.spacing().to_array(), spacing);
         assert_eq!(metadata.origin().to_array(), origin);
-        assert_eq!(metadata.direction(), &file_axes_direction());
+        assert_eq!(metadata.direction(), &analyze_direction());
     }
 
     // The last header rounds [-0.4, -10.3, 5.25] mm at [1.5, 2, 3] mm file

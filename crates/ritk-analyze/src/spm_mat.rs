@@ -37,23 +37,22 @@
 //!
 //! # Frame
 //!
-//! Without a sidecar, this crate reads voxel 0 at `-(originator - 1) ·
-//! pixdim` with each file axis advancing its world axis. That is nibabel's
-//! header affine (`Spm99AnalyzeHeader.get_origin_affine`) with its default
-//! x-flip undone, which is SPM's unflipped `M` frame. The sidecar is read and
-//! written in the same frame so that a pair reads the same with or without its
-//! `.mat`: RITK's Analyze world is `diag(-1, 1, 1) · RAS`, `M` maps 1-based
-//! voxels into it directly, and `mat` is `M` with its first row negated.
+//! The sidecar's affines are RAS; RITK's world is LPS, so this module
+//! converts with `diag(-1, -1, 1)` exactly as ritk-nifti converts a sform
+//! (see `crate::frame`). A header-only pair reads in the same SPM default
+//! frame, so a pair reads the same with or without its `.mat`, and the same
+//! as that image saved as NIfTI by nibabel. The sidecar holds no `-0.0`: each
+//! negation keeps a zero `+0.0`, as nibabel's `np.dot` does, so the bytes
+//! match nibabel's for the same affine.
 
 use anyhow::{bail, ensure, Context, Result};
 use ritk_codecs::{read_mat, write_mat4, ByteOrder, MatArray};
-use ritk_image::{
-    file_axes_affine, file_axes_direction, metadata_from_file_axes_affine, FileAxesAffine,
-    ImageMetadata,
-};
+use ritk_image::{file_axes_affine, metadata_from_file_axes_affine, FileAxesAffine, ImageMetadata};
 use ritk_spatial::{Point, Spacing, Vector};
 use std::io::{ErrorKind, Read};
 use std::path::Path;
+
+use crate::frame::{analyze_direction, negate, swap_lps_ras, FILE_AXIS_SIGN};
 
 /// The largest sidecar read. A 4 × 4 × N `mat` for N volumes takes
 /// 128·N bytes, so this admits millions of volumes and rejects a stray file.
@@ -67,7 +66,7 @@ pub(crate) struct PairGeometry {
     /// point when the grid is not rotated, otherwise the point that puts world
     /// zero at the voxel the rotated grid puts it at.
     pub(crate) header_origin: Point<3>,
-    /// The sidecar's exact `0`-based affine in RITK's Analyze frame.
+    /// The sidecar's exact `0`-based affine in RITK's LPS world.
     pub(crate) affine: FileAxesAffine,
 }
 
@@ -79,10 +78,19 @@ impl PairGeometry {
     /// Returns an error when the geometry has a non-finite value, a voxel
     /// column of zero length, or a singular direction.
     pub(crate) fn new(metadata: &ImageMetadata<3>) -> Result<Self> {
+        for (axis, value) in ["x", "y", "z"]
+            .into_iter()
+            .zip(metadata.origin().to_array())
+        {
+            ensure!(
+                value.is_finite(),
+                "Analyze: origin[{axis}] must be finite, found {value}"
+            );
+        }
         let affine = file_axes_affine(metadata);
         let exact = metadata_from_file_axes_affine(&affine)
             .context("Analyze: the image geometry has no voxel-to-world affine")?;
-        if *metadata.direction() == file_axes_direction() {
+        if *metadata.direction() == analyze_direction() {
             return Ok(Self {
                 spacing: *metadata.spacing(),
                 header_origin: *metadata.origin(),
@@ -95,10 +103,12 @@ impl PairGeometry {
             .context("Analyze: the image direction is singular")?;
         let to_zero = inverse * Vector::new(exact.origin().to_array().map(|value| -value));
         let spacing = *exact.spacing();
-        // The continuous index of world zero, per file axis `[x, y, z]`.
+        // The continuous index of world zero, per file axis `[x, y, z]`, and
+        // the header-frame origin that puts world zero at the same index.
         let index = [2, 1, 0].map(|axis| to_zero[axis] / spacing[axis]);
-        let header_origin =
-            Point::new([0, 1, 2].map(|file_axis| -index[file_axis] * spacing[2 - file_axis]));
+        let header_origin = Point::new([0, 1, 2].map(|file_axis| {
+            -index[file_axis] * spacing[2 - file_axis] * FILE_AXIS_SIGN[file_axis]
+        }));
         Ok(Self {
             spacing,
             header_origin,
@@ -110,27 +120,26 @@ impl PairGeometry {
 /// Name of the exact 0-based RAS affine this crate adds beside `M` and `mat`.
 const EXACT_AFFINE: &str = "ritk_affine";
 
-/// Encodes the sidecar for a `0`-based affine in RITK's Analyze frame: `M`
-/// and `mat` as nibabel writes them, then `ritk_affine`, little-endian
-/// Level 4.
+/// Encodes the sidecar for a `0`-based affine in RITK's LPS world: `M` and
+/// `mat` as nibabel writes them, then `ritk_affine`, little-endian Level 4.
 pub(crate) fn encode(affine: &FileAxesAffine) -> Vec<u8> {
-    let m = one_based(affine);
+    let ras = swap_lps_ras(affine);
     let variable = |name: &str, rows: &FileAxesAffine| {
         MatArray::matrix(name, 4, 4, column_major(rows))
             .expect("invariant: a named 4 x 4 matrix has 16 values")
     };
     write_mat4(
         &[
-            variable("M", &m),
-            variable("mat", &flip_x(&m)),
-            variable(EXACT_AFFINE, &flip_x(affine)),
+            variable("M", &one_based(&flip_x(&ras))),
+            variable("mat", &one_based(&ras)),
+            variable(EXACT_AFFINE, &ras),
         ],
         ByteOrder::LeastSignificantByteFirst,
     )
     .expect("invariant: 4 x 4 matrices fit the Level 4 header")
 }
 
-/// Decodes a sidecar's affine, `None` when it is empty.
+/// Decodes a sidecar's affine in RITK's LPS world, `None` when it is empty.
 ///
 /// # Errors
 ///
@@ -142,18 +151,20 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Option<FileAxesAffine>> {
     }
     let arrays = read_mat(bytes)?;
     let find = |name: &str| arrays.iter().find(|array| array.name() == name);
-    let m = if let Some(mat) = find("mat") {
-        flip_x(&affine_rows(mat)?)
+    let mat = if let Some(mat) = find("mat") {
+        affine_rows(mat)?
     } else if let Some(m) = find("M") {
-        affine_rows(m)?
+        flip_x(&affine_rows(m)?)
     } else {
         bail!("the SPM .mat sidecar holds neither a real `mat` nor a real `M` variable");
     };
+    // `ritk_affine` counts only while it is the exact form of `mat`; a
+    // malformed one, or one another tool left beside a new `mat`, is ignored.
     let exact = find(EXACT_AFFINE)
         .and_then(|array| affine_rows(array).ok())
-        .map(|rows| flip_x(&rows))
-        .filter(|exact| one_based(exact) == m);
-    Ok(Some(exact.unwrap_or_else(|| zero_based(&m))))
+        .filter(|exact| one_based(exact) == mat);
+    let ras = exact.unwrap_or_else(|| zero_based(&mat));
+    Ok(Some(swap_lps_ras(&ras)))
 }
 
 /// Reads the sidecar at `path` into RITK geometry, `None` when the file does
@@ -224,11 +235,11 @@ fn zero_based(affine: &FileAxesAffine) -> FileAxesAffine {
     affine.map(|row| [row[0], row[1], row[2], row[3] + voxel_diagonal(&row)])
 }
 
-/// `diag(-1, 1, 1) · affine`: between RITK's Analyze frame and RAS, and
-/// between `M` and `mat`.
+/// `diag(-1, 1, 1) · affine`: between nibabel's `M` and `mat`, keeping
+/// `+0.0` as nibabel's `np.dot` does.
 fn flip_x(affine: &FileAxesAffine) -> FileAxesAffine {
     let mut flipped = *affine;
-    flipped[0] = affine[0].map(|value| -value);
+    flipped[0] = affine[0].map(negate);
     flipped
 }
 

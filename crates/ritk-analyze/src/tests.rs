@@ -1,7 +1,7 @@
 #![expect(clippy::unwrap_used, reason = "ratchet RITK-UNWRAP-1")]
+use crate::analyze_direction;
 use anyhow::Result;
 use coeus_core::SequentialBackend;
-use ritk_image::file_axes_direction;
 use ritk_spatial::{Point, Spacing};
 use std::path::Path;
 use tempfile::tempdir;
@@ -60,14 +60,7 @@ fn make_image(
     spacing: Spacing<3>,
     backend: &SequentialBackend,
 ) -> Result<ritk_image::Image<f32, SequentialBackend, 3>> {
-    ritk_image::Image::from_flat_on(
-        values,
-        shape,
-        origin,
-        spacing,
-        file_axes_direction(),
-        backend,
-    )
+    ritk_image::Image::from_flat_on(values, shape, origin, spacing, analyze_direction(), backend)
 }
 
 #[test]
@@ -95,7 +88,7 @@ fn analyze_roundtrip_preserves_shape_spacing_origin_and_values() -> Result<()> {
     assert_eq!(loaded.shape(), [2, 3, 4]);
     assert_eq!(*loaded.spacing(), Spacing::new([1.25, 2.5, 3.75]));
     assert_eq!(*loaded.origin(), Point::new([7.5, 5.0, 3.75]));
-    assert_eq!(*loaded.direction(), file_axes_direction());
+    assert_eq!(*loaded.direction(), analyze_direction());
     assert_eq!(loaded.data_slice()?, values.as_slice());
 
     Ok(())
