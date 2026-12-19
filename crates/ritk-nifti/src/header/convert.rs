@@ -1,20 +1,7 @@
-//! `f64` → `f32` narrowing helpers for NIfTI-1 header encoding and affine
+//! `f64` → `f32` narrowing for NIfTI-1 header encoding and affine
 //! derivation, with finiteness and range validation.
 
 use anyhow::{bail, Result};
-
-/// Narrow a `f64` to `f32`, asserting the value is finite and representable.
-///
-/// # Panics
-/// Panics if `value` is non-finite or outside the `f32` range. Used only on
-/// fields whose validity is established at header construction.
-pub(super) fn f64_to_f32(value: f64, field: &str) -> f32 {
-    assert!(
-        value.is_finite() && value >= f64::from(f32::MIN) && value <= f64::from(f32::MAX),
-        "invariant: {field} must be finite and f32-representable for NIfTI-1 encoding"
-    );
-    value as f32
-}
 
 pub(super) fn f64_affine_to_f32(values: [[f64; 4]; 4]) -> Result<[[f32; 4]; 4]> {
     let mut out = [[0.0_f32; 4]; 4];

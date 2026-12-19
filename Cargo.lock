@@ -5900,6 +5900,7 @@ version = "0.2.1"
 name = "ritk-nifti"
 version = "0.7.0"
 dependencies = [
+ "aequitas",
  "anyhow",
  "coeus-core",
  "consus-core",

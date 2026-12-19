@@ -16,6 +16,7 @@ use ritk_image_io::{
     StoredVolume, VolumeError,
 };
 use ritk_spatial::CoordinateMap;
+use std::cmp::Ordering;
 use std::collections::TryReserveError;
 use thiserror::Error;
 
@@ -32,9 +33,13 @@ impl NiftiDocument {
     /// reconstructed at `f64` precision from the active spatial transform, and
     /// the NIfTI scaling fields become the volume's [`IntensityCalibration`].
     ///
-    /// A rank-3 document yields one [`SeriesAxis::SingleVolume`]; a rank-4
-    /// document yields an ordered [`SeriesAxis::List`], including when it
-    /// declares a single volume.
+    /// A document of rank 1–3 yields one [`SeriesAxis::SingleVolume`], with
+    /// unit extent on any missing spatial axis. A rank-4 document yields an
+    /// ordered [`SeriesAxis::List`], including when it declares a single
+    /// volume. A rank 5–7 document yields its volumes in file order, `dim[4]`
+    /// varying fastest, as [`SeriesAxis::Unspecified`];
+    /// [`NiftiDocument::metadata`] keeps the extents, and
+    /// [`NiftiDocument::from_stored_series_with_metadata`] writes them back.
     ///
     /// # Errors
     ///
@@ -69,7 +74,8 @@ impl NiftiDocument {
             .map_or(IntensityCalibration::Identity, IntensityCalibration::Linear);
 
         // NIfTI `dim[1..=3]` is `[nx, ny, nz]`; the stored volume is `[nz, ny, nx]`.
-        let shape = [header.dim[3], header.dim[2], header.dim[1]];
+        let [nx, ny, nz] = header.grid_xyz();
+        let shape = [nz, ny, nx];
         let voxels = header
             .voxels_per_volume()
             .map_err(NiftiStoredReadError::Payload)?;
@@ -109,10 +115,12 @@ impl NiftiDocument {
             volumes.push(volume);
         }
 
-        let axis = if header.dim[0] == RANK_SERIES {
-            SeriesAxis::List
-        } else {
-            SeriesAxis::SingleVolume
+        let axis = match header.dim[0].cmp(&RANK_SERIES) {
+            Ordering::Less => SeriesAxis::SingleVolume,
+            Ordering::Equal => SeriesAxis::List,
+            // The meaning of dim[5..=7] is set by the intent code, not the
+            // rank, so the flattened volumes carry no stored axis meaning.
+            Ordering::Greater => SeriesAxis::Unspecified,
         };
         StoredSeries::new(volumes, axis).map_err(NiftiStoredReadError::Series)
     }
