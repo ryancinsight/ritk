@@ -145,6 +145,10 @@ impl NativeViewerSession {
         let rescaled = dpi.is_some_and(|value| self.dpi != value);
         if rescaled || resize.is_some() {
             self.window_chrome.cancel_slice_drag();
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(state) = self.registered.as_mut() {
+                state.controls.cancel_capture();
+            }
         }
         if let Some((width, height)) = resize {
             self.surface_width = width;
@@ -181,6 +185,11 @@ impl NativeViewerSession {
             .try_reserve(translated.len())
             .map_err(|_| NativeViewerError::new("reserve native control actions"))?;
         let mut viewer_events = Vec::from(translated);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(mut tab) = self.patient_tab.take() {
+            chrome_repaint |= tab.route(self, &mut viewer_events);
+            self.patient_tab = Some(tab);
+        }
         let mut retained_event_count = 0;
         let mut chrome_error = None;
         let width = self.surface_width;
@@ -212,6 +221,17 @@ impl NativeViewerSession {
             browser_active_index,
         )?;
         let chrome_before = self.window_chrome.clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        let controls_before = self.registered.as_ref().map(|state| state.controls.clone());
+        #[cfg(not(target_arch = "wasm32"))]
+        let registered_surface = self
+            .registered
+            .as_ref()
+            .is_some_and(|state| state.surface.is_some());
+        #[cfg(not(target_arch = "wasm32"))]
+        let registered_controls = self.registered.as_mut().map(|state| &mut state.controls);
+        #[cfg(not(target_arch = "wasm32"))]
+        let mut registered_controls = registered_controls;
         let series_scroll_before = self
             .series_browser
             .as_ref()
@@ -251,7 +271,7 @@ impl NativeViewerSession {
             } else {
                 &displayed_series
             };
-            match window_chrome.handle_event(
+            let chrome_event = window_chrome.handle_event(
                 event,
                 width,
                 height,
@@ -262,7 +282,35 @@ impl NativeViewerSession {
                 viewports,
                 event_series,
                 panel,
-            ) {
+            );
+            #[cfg(not(target_arch = "wasm32"))]
+            let chrome_event = chrome_event.map(|result| {
+                if let Some(controls) = registered_controls.as_mut() {
+                    if matches!(event, PresentationEvent::FocusLost | PresentationEvent::PointerCaptureLost) {
+                        controls.cancel_capture();
+                    }
+                    if !result.consumed || controls.owns_capture() {
+                        if let Some(registered_event) = controls.handle_event(event, viewports, registered_surface) {
+                            return registered_event;
+                        }
+                        // Raw keyboard tools can otherwise bypass the native menu's
+                        // navigation-only action guard. Keep navigation keys and
+                        // Ctrl+O; explicit accepted chrome shortcuts still work.
+                        if matches!(event, PresentationEvent::KeyDown { virtual_key: VIRTUAL_KEY_OPEN_STUDY, repeated: false, modifiers } if modifiers.ctrl()) {
+                            return super::window_controls::WindowChromeEvent { consumed: true, repaint: true, action: Some(WindowAction::OpenStudy) };
+                        }
+                        if matches!(event, PresentationEvent::KeyDown { virtual_key, .. }
+                            if !matches!(*virtual_key, 0x25..=0x28 | 0x21..=0x24 | 0x20 | 0x58 | 0x1b | 0xbb | 0xbd))
+                        {
+                            return super::window_controls::WindowChromeEvent {
+                                consumed: true, repaint: false, action: None,
+                            };
+                        }
+                    }
+                }
+                result
+            });
+            match chrome_event {
                 Ok(chrome_event) => {
                     chrome_repaint |= chrome_event.repaint;
                     if !chrome_event.consumed {
@@ -298,6 +346,10 @@ impl NativeViewerSession {
         });
         if let Some(error) = chrome_error {
             self.window_chrome = chrome_before;
+            #[cfg(not(target_arch = "wasm32"))]
+            if let (Some(state), Some(controls)) = (self.registered.as_mut(), controls_before) {
+                state.controls = controls;
+            }
             if let (Some(index), Some(browser)) =
                 (series_scroll_before, self.series_browser.as_mut())
             {
@@ -309,6 +361,10 @@ impl NativeViewerSession {
             Ok(routed) => routed,
             Err(error) => {
                 self.window_chrome = chrome_before;
+                #[cfg(not(target_arch = "wasm32"))]
+                if let (Some(state), Some(controls)) = (self.registered.as_mut(), controls_before) {
+                    state.controls = controls;
+                }
                 if let (Some(index), Some(browser)) =
                     (series_scroll_before, self.series_browser.as_mut())
                 {
@@ -393,7 +449,14 @@ impl NativeViewerSession {
                     .map_or(1, PanelGrid::panel_count);
                 let changed = self.apply_window_action(action)?;
                 chrome_repaint |= changed;
-                if changed && !matches!(action, WindowAction::SelectSlice { .. }) {
+                #[cfg(not(target_arch = "wasm32"))]
+                let registered_control = matches!(action, WindowAction::Registered { .. });
+                #[cfg(target_arch = "wasm32")]
+                let registered_control = false;
+                if changed
+                    && !registered_control
+                    && !matches!(action, WindowAction::SelectSlice { .. })
+                {
                     self.end_held_gestures();
                 }
                 let maximized_after = self.maximized_panel.map(|panel| panel.panel_index);
