@@ -1,5 +1,5 @@
 use super::{
-    Annotation, NamedColorMap, SessionFormat, SidebarTab, StudySource, ToolKind,
+    Annotation, NamedColorMap, RegisteredWorkspace, SessionFormat, SidebarTab, StudySource, ToolKind,
     ViewerSessionSnapshot, ViewerState,
 };
 use serde::{Deserialize, Serialize};
@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
     expecting = "struct ViewerSessionSnapshot"
 )]
 pub(super) struct ViewerSessionRepresentation<S, A> {
-    #[serde(default)]
-    format: SessionFormat,
+    #[serde(default = "legacy_format")]
+    format: u8,
     source: Option<S>,
     viewer_state: ViewerState,
     colormap: NamedColorMap,
@@ -37,6 +37,8 @@ pub(super) struct ViewerSessionRepresentation<S, A> {
     cine_fps: f32,
     #[serde(default)]
     annotations: A,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    registered_workspace: Option<RegisteredWorkspace>,
 }
 
 impl<'a> From<&'a ViewerSessionSnapshot>
@@ -44,8 +46,9 @@ impl<'a> From<&'a ViewerSessionSnapshot>
 {
     fn from(snapshot: &'a ViewerSessionSnapshot) -> Self {
         let ViewerSessionSnapshot {
-            format,
+            format: _,
             source,
+            registered_workspace,
             viewer_state,
             colormap,
             axis,
@@ -68,7 +71,8 @@ impl<'a> From<&'a ViewerSessionSnapshot>
             annotations,
         } = snapshot;
         Self {
-            format: *format,
+            format: if registered_workspace.is_some() { 4 } else { 3 },
+            registered_workspace: registered_workspace.clone(),
             source: source.as_ref(),
             viewer_state: *viewer_state,
             colormap: *colormap,
@@ -94,8 +98,10 @@ impl<'a> From<&'a ViewerSessionSnapshot>
     }
 }
 
-impl From<ViewerSessionRepresentation<StudySource, Vec<Annotation>>> for ViewerSessionSnapshot {
-    fn from(representation: ViewerSessionRepresentation<StudySource, Vec<Annotation>>) -> Self {
+impl TryFrom<ViewerSessionRepresentation<StudySource, Vec<Annotation>>> for ViewerSessionSnapshot {
+    type Error = anyhow::Error;
+
+    fn try_from(representation: ViewerSessionRepresentation<StudySource, Vec<Annotation>>) -> anyhow::Result<Self> {
         let ViewerSessionRepresentation {
             format,
             source,
@@ -119,10 +125,15 @@ impl From<ViewerSessionRepresentation<StudySource, Vec<Annotation>>> for ViewerS
             cine_enabled,
             cine_fps,
             annotations,
+            registered_workspace,
         } = representation;
-        Self {
-            format,
+        let version = SessionFormat::try_from(format).map_err(anyhow::Error::msg)?;
+        anyhow::ensure!((format == 4) == registered_workspace.is_some(),
+            "registered workspace requires format 4 and format 4 requires a workspace");
+        let snapshot = Self {
+            format: version,
             source,
+            registered_workspace,
             viewer_state,
             colormap,
             axis,
@@ -143,7 +154,9 @@ impl From<ViewerSessionRepresentation<StudySource, Vec<Annotation>>> for ViewerS
             cine_enabled,
             cine_fps,
             annotations,
-        }
+        };
+        snapshot.validate_workspace()?;
+        Ok(snapshot)
     }
 }
 
@@ -153,4 +166,8 @@ fn default_rt_dose_opacity() -> f32 {
 
 fn default_show_graphic_overlays() -> bool {
     true
+}
+
+fn legacy_format() -> u8 {
+    1
 }
