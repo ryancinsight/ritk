@@ -5531,6 +5531,7 @@ dependencies = [
  "consus-raster",
  "criterion",
  "eunomia",
+ "flate2",
  "htj2k",
  "image",
  "j2k-native",

@@ -48,6 +48,24 @@ fn level5_matrix(
     level5_element(14, &body, order)
 }
 
+/// An `miCOMPRESSED` element: tag, then `zlib` bytes without padding, as
+/// MATLAB v7 writes it.
+fn compressed_element(zlib: &[u8], order: ByteOrder) -> Vec<u8> {
+    let mut out = order_bytes(15_u32.to_le_bytes(), order).to_vec();
+    let len = u32::try_from(zlib.len()).expect("fixture element fits u32");
+    out.extend_from_slice(&order_bytes(len.to_le_bytes(), order));
+    out.extend_from_slice(zlib);
+    out
+}
+
+/// `elements` deflated into one `miCOMPRESSED` element.
+fn compress(elements: &[u8], order: ByteOrder) -> Vec<u8> {
+    use std::io::Write;
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(elements).expect("in-memory deflate");
+    compressed_element(&encoder.finish().expect("in-memory deflate"), order)
+}
+
 fn level5_double(name: &str, dims: &[i32], values: &[f64], order: ByteOrder) -> Vec<u8> {
     let data: Vec<u8> = values
         .iter()
@@ -101,11 +119,12 @@ fn level5_reads_numeric_arrays_in_both_byte_orders() -> Result<(), MatFileError>
 }
 
 #[test]
-fn level5_refuses_compression_hdf5_and_bad_headers() {
-    let compressed = level5_file(LE, &[level5_element(15, &[0x78, 0x9C], LE)]);
+fn level5_refuses_bad_compression_hdf5_and_bad_headers() {
+    // A zlib header with no stream after it.
+    let compressed = level5_file(LE, &[compressed_element(&[0x78, 0x9C], LE)]);
     assert!(matches!(
         read_mat(&compressed),
-        Err(MatFileError::Unsupported { offset: 128, .. })
+        Err(MatFileError::Malformed { offset: 128, .. })
     ));
 
     let mut hdf5 = level5_file(LE, &[]);
@@ -162,4 +181,53 @@ fn every_truncated_level5_prefix_is_an_error() -> Result<(), MatFileError> {
     }
     assert_eq!(read_mat(&bytes)?.len(), 1);
     Ok(())
+}
+
+/// MATLAB v7 compresses each variable into its own unpadded `miCOMPRESSED`
+/// element; each is inflated and read like an uncompressed one, in order
+/// with plain `miMATRIX` elements, in both byte orders.
+#[test]
+fn level5_inflates_compressed_variables() -> Result<(), MatFileError> {
+    for order in [LE, BE] {
+        let affine: Vec<f64> = (0..16).map(|v| f64::from(v) - 7.5).collect();
+        let first = compress(&level5_double("mat", &[4, 4], &affine, order), order);
+        assert_ne!(first.len() % 8, 0, "the next element starts unpadded");
+        let bytes = level5_file(
+            order,
+            &[
+                first,
+                level5_double("plain", &[1, 2], &[1.0, 2.0], order),
+                compress(&level5_double("M", &[1, 1], &[3.0], order), order),
+            ],
+        );
+        let arrays = read_mat(&bytes)?;
+        let names: Vec<&str> = arrays.iter().map(MatArray::name).collect();
+        assert_eq!(names, ["mat", "plain", "M"], "{order:?}");
+        assert_eq!(arrays[0].values(), affine.as_slice());
+        assert_eq!(arrays[2].values(), &[3.0]);
+    }
+    Ok(())
+}
+
+/// The compressed elements of one file share one inflate budget, and a
+/// malformed element inside a stream names the compressed element.
+#[test]
+fn level5_bounds_and_checks_inflated_data() {
+    let element = level5_double("mat", &[4, 4], &[0.0; 16], LE);
+    let bytes = level5_file(LE, &[compress(&element, LE), compress(&element, LE)]);
+    assert_eq!(
+        super::read_with_inflate_limit(&bytes, 2 * element.len()).map(|arrays| arrays.len()),
+        Ok(2)
+    );
+    assert!(matches!(
+        super::read_with_inflate_limit(&bytes, 2 * element.len() - 1),
+        Err(MatFileError::Unsupported { .. })
+    ));
+
+    let short = level5_matrix(6, "m", &[2, 2], (9, &[0; 16]), LE);
+    let error = read_mat(&level5_file(LE, &[compress(&short, LE)]));
+    assert!(
+        matches!(&error, Err(MatFileError::Malformed { offset: 128, reason }) if reason.contains("inside the compressed element")),
+        "{error:?}"
+    );
 }

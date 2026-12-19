@@ -4,6 +4,8 @@ use consus_core::{read_integer, ByteOrder};
 
 use super::{element_count, latin1, scalar, slice, MatArray, MatFileError};
 
+mod compressed;
+
 /// Bytes in the Level 5 file header.
 const HEADER_LEN: usize = 128;
 /// `miMATRIX`: an array with its flags, dimensions, name and data.
@@ -26,6 +28,15 @@ struct Element<'a> {
 
 /// Reads the numeric variables of a Level 5 file.
 pub(super) fn read(bytes: &[u8]) -> Result<Vec<MatArray>, MatFileError> {
+    read_with_inflate_limit(bytes, compressed::INFLATE_LIMIT)
+}
+
+/// [`read`] with at most `inflate_limit` bytes inflated from the file's
+/// compressed elements together.
+fn read_with_inflate_limit(
+    bytes: &[u8],
+    inflate_limit: usize,
+) -> Result<Vec<MatArray>, MatFileError> {
     let header = slice(bytes, 0, HEADER_LEN, "Level 5 file header")?;
     let order = match &header[126..] {
         b"IM" => ByteOrder::LittleEndian,
@@ -42,22 +53,25 @@ pub(super) fn read(bytes: &[u8]) -> Result<Vec<MatArray>, MatFileError> {
         return Err(MatFileError::Unsupported {
             offset: 124,
             reason: format!(
-                "version {version:#06x}; only Level 5 (0x0100) is read, not the v7.3 HDF5 container"
+                "version {version:#06x}; only Level 5 (0x0100, MATLAB v5 to v7) is read, \
+                 not a MATLAB v7.3 HDF5 container; save with -v7 or -v6"
             ),
         });
     }
 
     let mut arrays = Vec::new();
+    let mut budget = inflate_limit;
     let mut offset = HEADER_LEN;
     while offset < bytes.len() {
         let element = next_element(bytes, offset, order)?;
         match element.data_type {
             MI_MATRIX => arrays.extend(read_matrix(element.data, element.offset, order)?),
             MI_COMPRESSED => {
-                return Err(MatFileError::Unsupported {
-                    offset,
-                    reason: "a compressed (MATLAB v7) element; save with -v6 or -v4".to_owned(),
-                })
+                arrays.extend(compressed::read(element.data, offset, order, &mut budget)?);
+                // MATLAB does not pad compressed data, and scipy steps over
+                // exactly the declared bytes.
+                offset = element.offset + element.data.len();
+                continue;
             }
             _ => {}
         }

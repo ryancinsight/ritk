@@ -34,9 +34,11 @@
 //! (`0x0100`) and the endian indicator `IM` (little-endian) or `MI`
 //! (big-endian), followed by tagged data elements. [`read_mat`] reads each
 //! `miMATRIX` element of a numeric class into a [`MatArray`], whatever integer
-//! or floating storage type MATLAB chose for its values. Compressed
-//! (`miCOMPRESSED`, MATLAB v7) elements and v7.3 HDF5 files are reported as
-//! unsupported rather than skipped, because skipping them would hide the data.
+//! or floating storage type MATLAB chose for its values. A compressed
+//! (`miCOMPRESSED`, MATLAB v7's default) element is inflated as zlib and its
+//! elements read the same way, as scipy's `loadmat` does; all of a file's
+//! compressed elements together may inflate to at most 64 MiB. A v7.3 file is
+//! an HDF5 container and is reported as unsupported.
 //!
 //! # What is read
 //!
