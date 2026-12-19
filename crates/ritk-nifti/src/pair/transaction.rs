@@ -31,6 +31,7 @@ impl Journal {
     }
 
     fn exclusive(&self) -> Result<File> {
+        regular(&self.lock)?;
         let lock = File::options()
             .read(true)
             .write(true)
@@ -43,6 +44,7 @@ impl Journal {
 
     fn begin(&self) -> Result<()> {
         let mut builder = fs::DirBuilder::new();
+        builder.recursive(false);
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;
@@ -94,7 +96,20 @@ impl Journal {
                 "unexpected pair transaction member"
             );
         }
-        if replace.try_exists()? && !pair.header.try_exists()? {
+        let replacing = replace.try_exists()?;
+        let creating = create.try_exists()?;
+        ensure!(!(creating && replacing), "conflicting journal markers");
+        let visible = regular(&pair.header)?;
+        let image = regular(&pair.image)?;
+        if visible && (creating || replacing) {
+            ensure!(image, "published pair is missing its image");
+            ensure!(
+                !self.header.try_exists()? || (!creating && !self.old_header.try_exists()?),
+                "unexpected header during publication"
+            );
+        }
+        if replacing && !visible {
+            ensure!(self.old_header.is_file(), "missing previous header");
             // Moving the saved image back first also makes rollback restartable.
             if self.old_image.try_exists()? {
                 fs::rename(&self.old_image, &pair.image)?;
@@ -102,7 +117,7 @@ impl Journal {
             ensure!(pair.image.is_file(), "missing previous image");
             fs::rename(&self.old_header, &pair.header)?;
         }
-        if create.try_exists()? && !pair.header.try_exists()? && !self.image.try_exists()? {
+        if creating && !visible && !self.image.try_exists()? {
             remove(&pair.image)?;
         }
         for path in allowed {
@@ -110,6 +125,18 @@ impl Journal {
         }
         fs::remove_dir(&self.dir)?;
         Ok(())
+    }
+}
+
+/// Follow no links, including dangling links at a prospective destination.
+fn regular(path: &Path) -> Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => {
+            ensure!(meta.is_file(), "expected a regular pair member");
+            Ok(true)
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
     }
 }
 
@@ -124,9 +151,10 @@ pub(super) fn read(pair: &Pair, requested: &Path) -> Result<Vec<u8>> {
     let journal = Journal::new(pair);
     // Imported pairs need no writable directory. A first writer creates the
     // permanent lock before touching either member. Retry if it appeared.
-    if !journal.lock.try_exists()? {
+    if !regular(&journal.lock)? {
         let result = pair.read_members(requested);
-        if !journal.lock.try_exists()? {
+        if !regular(&journal.lock)? {
+            ensure!(!journal.dir.try_exists()?, "pair recovery required");
             return result;
         }
     }
@@ -157,7 +185,7 @@ impl Pair {
             } else {
                 for candidate in variants(&plain(path)) {
                     ensure!(
-                        !candidate.try_exists()?,
+                        !regular(&candidate)?,
                         "refusing to replace an existing pair member"
                     );
                 }
@@ -187,9 +215,9 @@ impl Pair {
                 fs::rename(&self.header, &journal.old_header)?;
                 fs::rename(&self.image, &journal.old_image)?;
             }
-            ensure!(!self.image.try_exists()?, "image destination occupied");
+            ensure!(!regular(&self.image)?, "image destination occupied");
             fs::rename(&journal.image, &self.image)?;
-            ensure!(!self.header.try_exists()?, "header destination occupied");
+            ensure!(!regular(&self.header)?, "header destination occupied");
             fs::rename(&journal.header, &self.header)?;
             Ok(())
         })();

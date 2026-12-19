@@ -113,3 +113,37 @@ fn readers_observe_only_complete_generations() -> Result<()> {
     assert_eq!(NiftiDocument::read(hdr)?, new);
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn create_never_replaces_dangling_links() -> Result<()> {
+    let dir = tempdir()?;
+    let path = dir.path().join("scan.img");
+    std::os::unix::fs::symlink("absent", &path)?;
+    assert!(fixture(&path, 1).is_err());
+    assert_eq!(fs::read_link(&path)?, Path::new("absent"));
+    assert!(!path.with_extension("hdr").exists());
+    Ok(())
+}
+
+#[test]
+fn inconsistent_publication_retains_backups() -> Result<()> {
+    let dir = tempdir()?;
+    let pair = Pair::at(&dir.path().join("scan.hdr")).expect("pair");
+    let old = fixture(&pair.header, 4)?;
+    let journal = Journal::new(&pair);
+    journal.begin()?;
+    File::create_new(journal.marker(true))?;
+    fs::rename(&pair.header, &journal.old_header)?;
+    fs::rename(&pair.image, &journal.old_image)?;
+    fs::write(&journal.header, [0])?;
+    fs::write(&pair.header, [1])?;
+    assert!(pair.recover().is_err());
+    fs::write(&pair.image, [2])?;
+    assert!(pair.recover().is_err());
+    assert!(journal.old_header.is_file() && journal.old_image.is_file());
+    fs::remove_file(&pair.header)?;
+    pair.recover()?;
+    assert_eq!(NiftiDocument::read(pair.image)?, old);
+    Ok(())
+}

@@ -91,9 +91,37 @@ to `ritk-analyze`. Byte-only readers require a complete single-file stream.
 
 A writer given `scan.hdr` or `scan.img` creates both files. Append `.gz` to
 compress both, or use `document.write_pair("scan.hdr.gz", "scan.img")` for
-mixed compression. Use a new stem. Pair writers refuse to overwrite existing
-members, flush the image first and remove it if header creation fails.
-Publishing two files is not atomic.
+mixed compression. Ordinary writes remain create-only. To replace an existing
+pair with a validated document, supply both existing filenames explicitly.
+
+```rust,no_run
+use ritk_nifti::NiftiDocument;
+# fn update() -> anyhow::Result<()> {
+let next = NiftiDocument::read("revised.nii.gz")?;
+next.replace_pair("scan.hdr.gz", "scan.img")?;
+# Ok(())
+# }
+```
+
+Replacement requires a valid pair of regular files with unambiguous names.
+Writers stage and sync both files, move the previous header out of view,
+save the old image and install the new image before publishing its header.
+RITK readers take a shared lock and writers take an exclusive lock. Keep the
+empty `scan.ritk-pair-lock` file in place. Imported pairs remain readable in
+read-only directories without a lock file.
+
+After a process interruption, call
+`NiftiDocument::recover_pair("scan.hdr.gz", "scan.img")` with the exact
+destination names. This restores the previous pair before the header commit,
+or keeps the new pair after it. Recovery may be repeated. Inconsistent files
+require inspection. Keep the `scan.ritk-pair-txn` directory and its backups
+intact until recovery succeeds.
+
+Use a trusted directory on a filesystem supporting file locks and local
+renames. Two independent filenames cannot change atomically for other
+software. Close external readers such as NiBabel and exclude external
+writers during publication and recovery. The recovery guarantee covers
+process interruption. It does not cover power loss or storage failure.
 
 `NiftiDocument` normalizes paired input to single-file framing in memory.
 Its voxel offset refers to that stream. The reader skips the pair's declared
