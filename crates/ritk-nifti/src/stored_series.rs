@@ -124,8 +124,7 @@ impl ConversionAdapter for NiftiStoredSeriesTarget<'_> {
             GeometryReading::Precise,
         )
         .map_err(NiftiStoredSeriesRejection::HeaderEncoding)?;
-        header.scl_slope = scaling.slope();
-        header.scl_inter = scaling.intercept();
+        (header.scl_slope, header.scl_inter) = scaling_fields(self.metadata, scaling);
         let prefix = header
             .encode_prefix()
             .map_err(NiftiStoredSeriesRejection::HeaderEncoding)?;
@@ -307,6 +306,28 @@ fn scaling_for_volume(
         return Err(NiftiStoredSeriesRejection::ZeroSlopeCalibration { volume_index });
     }
     Ok(scaling)
+}
+
+/// The `scl_slope` and `scl_inter` to write for `scaling`.
+///
+/// When the source header's own fields decode to `scaling` they are written
+/// back as read, so a file stored with `scl_slope = 0` — "no scaling" under
+/// `nifti1.h`'s data-scaling rule, as NiBabel and dcm2niix write unscaled
+/// data — keeps that slope instead of gaining the equivalent `1`.
+fn scaling_fields(metadata: &NiftiMetadata, scaling: LinearCalibration) -> (f64, f64) {
+    let identity = scaling.slope() == 1.0 && scaling.intercept() == 0.0;
+    let as_read = metadata.source().filter(|source| {
+        source.scl_slope.is_finite()
+            && source.scl_inter.is_finite()
+            && match source.linear_calibration() {
+                Ok(Some(read)) => read == scaling,
+                Ok(None) => identity,
+                Err(_) => false,
+            }
+    });
+    as_read.map_or((scaling.slope(), scaling.intercept()), |source| {
+        (source.scl_slope, source.scl_inter)
+    })
 }
 
 /// A stored-series value that the selected NIfTI version cannot encode.

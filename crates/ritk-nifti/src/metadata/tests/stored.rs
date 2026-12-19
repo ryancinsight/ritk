@@ -7,7 +7,7 @@ use coeus_core::SequentialBackend;
 use flate2::read::MultiGzDecoder;
 use ritk_image_io::SeriesAxis;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// An int16 document scaled by `2x - 1`, its samples `0, 1, 2, ...`.
 fn int16_document(fixture: &Fixture) -> Vec<u8> {
@@ -121,6 +121,55 @@ fn a_repository_afni_extension_is_parsed_and_re_encoded_bit_exact() {
     assert_eq!(header.extensions[0].data.len(), 2144 - 8);
     assert!(header.extensions[0].data.starts_with(b"<?xml"));
     assert_eq!(header.encode_prefix().expect("re-encodes"), prefix);
+}
+
+fn nifti_files(dir: &Path, files: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).expect("test_data directory") {
+        let path = entry.expect("directory entry").path();
+        let name = path.to_string_lossy();
+        if path.is_dir() {
+            nifti_files(&path, files);
+        } else if name.ends_with(".nii") || name.ends_with(".nii.gz") {
+            files.push(path);
+        }
+    }
+}
+
+/// Every repository NIfTI file the crate reads re-encodes byte for byte
+/// through `NiftiDocument::metadata`, `to_stored_series` and
+/// `from_stored_series_with_metadata`: header, reserved bytes, extensions,
+/// `scl_slope = 0` (dcm2niix's unscaled OpenNeuro T1w) and samples.
+#[test]
+fn every_repository_file_round_trips_byte_identical_through_stored_series() {
+    let mut files = Vec::new();
+    nifti_files(&repository(""), &mut files);
+    files.sort();
+    let mut unsupported = Vec::new();
+    let mut round_tripped = 0;
+    for path in &files {
+        let name = path.strip_prefix(repository("")).expect("under test_data");
+        let Ok(document) = NiftiDocument::read(path) else {
+            unsupported.push(name.to_string_lossy().into_owned());
+            continue;
+        };
+        let series = document.to_stored_series().expect("stored read");
+        let written = NiftiDocument::from_stored_series_with_metadata(
+            "nifti",
+            &series,
+            document.metadata(),
+            [],
+        )
+        .expect("stored write");
+        assert!(
+            written.uncompressed_bytes() == document.uncompressed_bytes(),
+            "{} differs after a stored round trip",
+            name.display()
+        );
+        round_tripped += 1;
+    }
+    // RGB24 (datatype 128) is not a scalar sample type.
+    assert_eq!(unsupported, ["ants_example/visiblehuman.nii.gz"]);
+    assert_eq!(round_tripped, 15);
 }
 
 /// ANTs atlas slice written as a rank-2 NIfTI-1 file (dim = 2, 256, 256).
