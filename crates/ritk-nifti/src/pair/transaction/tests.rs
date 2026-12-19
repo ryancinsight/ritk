@@ -29,7 +29,8 @@ fn publication_failure_preserves_existing_members() -> Result<()> {
         },
         true,
     );
-    assert!(result.is_err());
+    let error = result.expect_err("injected writer failure must abort publication");
+    assert_eq!(error.to_string(), "injected payload failure");
     assert_eq!(fs::read(&pair.header)?, header);
     assert_eq!(fs::read(&pair.image)?, image);
     assert!(!Journal::new(&pair).dir.exists());
