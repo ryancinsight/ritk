@@ -176,7 +176,13 @@ fn every_truncated_level5_prefix_is_an_error() -> Result<(), MatFileError> {
         if len == 128 {
             assert_eq!(prefix, Ok(Vec::new()));
         } else {
-            assert!(prefix.is_err(), "prefix of {len} bytes");
+            assert!(
+                matches!(
+                    prefix,
+                    Err(MatFileError::Truncated { .. } | MatFileError::Malformed { .. })
+                ),
+                "prefix of {len} bytes: {prefix:?}"
+            );
         }
     }
     assert_eq!(read_mat(&bytes)?.len(), 1);
