@@ -32,8 +32,7 @@ impl ComparisonPanels {
                 .0
                 .capacity()
                 .saturating_mul(2)
-                .max(1)
-                .min(MAX_COMPARISON_PANELS);
+                .clamp(1, MAX_COMPARISON_PANELS);
             self.0.try_reserve_exact(next_capacity - self.0.len())?;
         }
         self.0.push(panel);
@@ -285,10 +284,6 @@ mod tests {
         );
         let inline_bytes =
             std::mem::size_of::<arrayvec::ArrayVec<ComparePanel, MAX_COMPARISON_PANELS>>();
-        println!(
-            "comparison storage: inline={inline_bytes} heap_handle={}",
-            std::mem::size_of::<ComparisonPanels>()
-        );
         assert!(inline_bytes > std::mem::size_of::<ComparisonPanels>());
         for index in 0..MAX_COMPARISON_PANELS {
             let mut panel = ComparePanel::empty().expect("empty panel");
