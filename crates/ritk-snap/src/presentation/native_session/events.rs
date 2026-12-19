@@ -185,6 +185,11 @@ impl NativeViewerSession {
             .try_reserve(translated.len())
             .map_err(|_| NativeViewerError::new("reserve native control actions"))?;
         let mut viewer_events = Vec::from(translated);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(mut tab) = self.patient_tab.take() {
+            chrome_repaint |= tab.route(self, &mut viewer_events);
+            self.patient_tab = Some(tab);
+        }
         let mut retained_event_count = 0;
         let mut chrome_error = None;
         let width = self.surface_width;

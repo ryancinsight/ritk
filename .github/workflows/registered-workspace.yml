@@ -88,6 +88,9 @@ jobs:
           grep -F 'registered_surface_landmarks_and_double_sided_camera ... ok' registered-viewer-results.txt
           grep -F 'registered_surface_strips_and_separate_meshes_share_depth_buffer ... ok' registered-viewer-results.txt
           grep -F 'registered_native_subject_controls ... ok' registered-viewer-results.txt
+          grep -F "registered_patient_tab_reopens_and_retains_active_subject_on_error ... ok" registered-viewer-results.txt
+          test -s .qualification/registered/patient-tab.png
+          cargo check --locked -p ritk-snap --example opensdt_patient
           cargo test --locked -p ritk-snap --lib file_menu_routes_study_open_repair_and_exit_commands
           test -s .qualification/registered/registered-native-controls.png
       - name: Retain synthetic registered viewer evidence

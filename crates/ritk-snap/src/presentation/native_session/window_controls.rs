@@ -275,6 +275,11 @@ impl WindowChrome {
         self.multi_series_dialog.is_some()
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn blocks_patient_tab(&self) -> bool {
+        self.open_menu.is_some() || self.multi_series_dialog.is_some() || self.calibration.is_some()
+    }
+
     #[cfg(test)]
     pub(super) const fn open_menu(&self) -> Option<Menu> {
         self.open_menu

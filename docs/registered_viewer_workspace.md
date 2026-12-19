@@ -109,3 +109,15 @@ Keep the corresponding asset files unchanged and accessible. This database
 does not copy image bytes or authenticate patient identity. Treat the entire
 directory as sensitive, including paths, labels and annotations. The host
 owns access controls, identity mapping, retention and backup.
+
+### Native Patient tab
+
+On Windows or macOS run
+`cargo run -p ritk-snap --example opensdt_patient -- <private-directory>`
+or call `ritk_snap::presentation::run_native_patient_viewer`. Add a registered
+JSON workspace to create a numbered local record. Refresh discovers the
+latest revision of each record. Previous and Next change the selection only.
+Open verifies the selected revision before switching the viewer. Close an
+ordinary editable study before loading a patient. An import creates a new
+local ID even if the same manifest was imported previously. This entry point
+has no patient demographic matching, planning or device controls.

@@ -57,6 +57,6 @@ pub use native_session::run_review;
 pub use native_session::run_study_plan;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native_session::{
-    run_native_comparison_viewer, run_native_responsive_viewer, run_native_viewer,
-    NativeViewerOutcome,
+    run_native_comparison_viewer, run_native_patient_viewer, run_native_responsive_viewer,
+    run_native_viewer, NativeViewerOutcome,
 };

@@ -83,7 +83,7 @@ impl Layout {
     }
 }
 
-fn contains(rect: Rect, x: f64, y: f64) -> bool {
+pub(super) fn contains(rect: Rect, x: f64, y: f64) -> bool {
     x.is_finite()
         && y.is_finite()
         && x >= f64::from(rect.x)
@@ -488,7 +488,7 @@ fn fill(commands: &mut OverlayCommands, rect: Rect, color: Color) {
     });
 }
 
-fn paint_row(
+pub(super) fn paint_row(
     commands: &mut OverlayCommands,
     rect: Rect,
     label: &str,

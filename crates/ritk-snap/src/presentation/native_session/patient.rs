@@ -1,0 +1,292 @@
+//! Opt-in native Patient tab. The viewer remains the sole owner of active images.
+
+use super::layout::{text_style, OverlayCommands};
+use super::registered_controls::{contains, paint_row};
+use super::NativeViewerSession;
+use crate::presentation::{PointerButton, PresentationEvent};
+use crate::session::patients::PatientDatabase;
+use anyhow::{Context, Result};
+use metis_platform::{Color, Framebuffer, Rect};
+use std::path::Path;
+
+const ROW: i32 = 32;
+const LAST: usize = 6;
+
+pub(super) struct PatientTab {
+    db: PatientDatabase,
+    records: Vec<(String, u64)>,
+    selected: usize,
+    expanded: bool,
+    pressed: Option<usize>,
+    status: &'static str,
+}
+
+impl PatientTab {
+    pub(super) fn open(root: &Path) -> Result<Self> {
+        let db = PatientDatabase::open(root)?;
+        let records = db.list()?.into_iter().collect();
+        Ok(Self {
+            db,
+            records,
+            selected: 0,
+            expanded: true,
+            pressed: None,
+            status: "Select a saved workspace or add a patient",
+        })
+    }
+
+    fn refresh(&mut self) -> Result<()> {
+        let current = self.records.get(self.selected);
+        let records: Vec<_> = self.db.list()?.into_iter().collect();
+        self.selected = current
+            .and_then(|(id, _)| records.iter().position(|entry| entry.0 == *id))
+            .unwrap_or(0);
+        self.records = records;
+        self.status = "Catalog refreshed";
+        Ok(())
+    }
+
+    fn add(&mut self, path: &Path) -> Result<()> {
+        let next = self
+            .db
+            .list()?
+            .keys()
+            .filter_map(|id| id.strip_prefix("case-")?.parse::<u64>().ok())
+            .max()
+            .unwrap_or_default()
+            .checked_add(1)
+            .context("patient number overflow")?;
+        let id = format!("case-{next:06}");
+        self.db.append(&id, 0, path)?;
+        self.refresh()?;
+        self.selected = self
+            .records
+            .iter()
+            .position(|entry| entry.0 == id)
+            .context("patient no longer available")?;
+        self.status = "Patient added. Open to review.";
+        Ok(())
+    }
+
+    fn activate(&mut self, row: usize, viewer: &mut NativeViewerSession) -> Result<()> {
+        match row {
+            0 => {
+                self.expanded = !self.expanded;
+                if self.expanded {
+                    viewer.end_held_gestures();
+                    if let Some(state) = &mut viewer.registered {
+                        state.controls.cancel_capture();
+                    }
+                    self.refresh()?;
+                }
+            }
+            1 => {
+                if let Some(path) = super::dialog::pick_file()? {
+                    self.add(&path)?;
+                }
+            }
+            2 => self.refresh()?,
+            3 => self.selected = self.selected.saturating_sub(1),
+            4 => self.selected = (self.selected + 1).min(self.records.len().saturating_sub(1)),
+            5 => {
+                if viewer.registered.is_none() && viewer.app.loaded.is_some() {
+                    self.status = "Close the current study before switching patients.";
+                    return Ok(());
+                }
+                let (id, version) = self.records.get(self.selected).context("no selection")?;
+                viewer.open_registered_path(&self.db.manifest(id, *version)?)?;
+                self.expanded = false;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn rect(row: usize) -> Rect {
+        let width = if row == 0 { 120 } else { 340 };
+        Rect::new(8, 104 + ROW * row as i32, width, ROW)
+    }
+
+    pub(super) fn route(
+        &mut self,
+        viewer: &mut NativeViewerSession,
+        events: &mut Vec<PresentationEvent>,
+    ) -> bool {
+        if viewer.window_chrome.blocks_patient_tab() {
+            self.pressed = None;
+            return false;
+        }
+        let mut changed = false;
+        events.retain(|event| {
+            match event {
+                PresentationEvent::PointerCancel { .. }
+                | PresentationEvent::FocusLost
+                | PresentationEvent::PointerCaptureLost
+                | PresentationEvent::Resized { .. }
+                | PresentationEvent::DpiChanged { .. }
+                | PresentationEvent::Destroyed
+                | PresentationEvent::CloseRequested => {
+                    self.pressed = None;
+                    return true;
+                }
+                _ if changed => return false,
+                PresentationEvent::PointerDown {
+                    x,
+                    y,
+                    button: PointerButton::Left,
+                    ..
+                } => {
+                    let last = if self.expanded { LAST } else { 0 };
+                    self.pressed = (0..=last).find(|&row| contains(Self::rect(row), *x, *y));
+                }
+                PresentationEvent::PointerUp {
+                    x,
+                    y,
+                    button: PointerButton::Left,
+                } => {
+                    if let Some(row) = self.pressed.take() {
+                        if contains(Self::rect(row), *x, *y) {
+                            if self.activate(row, viewer).is_err() {
+                                self.status = "Action failed. Check record and source assets.";
+                            }
+                            changed = true;
+                        }
+                        return false;
+                    }
+                }
+                _ => {}
+            }
+            !self.expanded && self.pressed.is_none()
+        });
+        if changed {
+            // Do not replay gestures queued for an earlier subject.
+            events.retain(|event| {
+                matches!(
+                    event,
+                    PresentationEvent::FocusLost
+                        | PresentationEvent::PointerCaptureLost
+                        | PresentationEvent::Resized { .. }
+                        | PresentationEvent::DpiChanged { .. }
+                        | PresentationEvent::Destroyed
+                        | PresentationEvent::CloseRequested
+                )
+            });
+        }
+        changed
+    }
+
+    pub(super) fn render(&self, frame: &mut Framebuffer, anonymize: bool) -> Result<()> {
+        let style = text_style(Color::rgb(241, 246, 249), 14)?;
+        let mut overlay = OverlayCommands::with_capacity(16)?;
+        let title = if self.expanded {
+            "Patient  [-]"
+        } else {
+            "Patient  [+]"
+        };
+        let active = Color::rgb(28, 104, 143);
+        paint_row(&mut overlay, Self::rect(0), title, active, style);
+        if self.expanded {
+            let selection = match self.records.get(self.selected) {
+                Some((id, version)) => {
+                    let key = if anonymize { "Patient" } else { id.as_str() };
+                    let position = self.selected + 1;
+                    let count = self.records.len();
+                    format!("Open {position} / {count}   {key}   v{version}")
+                }
+                None => "No saved patients".to_owned(),
+            };
+            let rows = [
+                "Add patient from registered JSON...",
+                "Refresh database",
+                "Previous patient",
+                "Next patient",
+                &selection,
+                self.status,
+            ];
+            for (index, text) in rows.into_iter().enumerate() {
+                let color = if index == 4 {
+                    active
+                } else {
+                    Color::rgb(39, 50, 62)
+                };
+                paint_row(&mut overlay, Self::rect(index + 1), text, color, style);
+            }
+        }
+        overlay.into_display_list().render_to(frame);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::launch::NativePresentationSelection;
+    use crate::presentation::PresentationModifiers;
+    use crate::session::{save_to_file, workspace::tests::fixture};
+    use std::sync::Arc;
+
+    fn click(viewer: &mut NativeViewerSession, row: usize) -> Result<()> {
+        let rect = PatientTab::rect(row);
+        let x = f64::from(rect.x + 10);
+        let y = f64::from(rect.y + 10);
+        let button = PointerButton::Left;
+        let events = vec![
+            PresentationEvent::PointerDown {
+                x,
+                y,
+                button,
+                modifiers: PresentationModifiers::NONE,
+            },
+            PresentationEvent::PointerUp { x, y, button },
+        ];
+        assert!(viewer.reduce_events(events.into_boxed_slice(), 0.)?.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn registered_patient_tab_reopens_and_retains_active_subject_on_error() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let catalog = root.path().join("db");
+        let mut tab = PatientTab::open(&catalog)?;
+        for name in ["first", "second"] {
+            let folder = root.path().join(name);
+            std::fs::create_dir(&folder)?;
+            let source = folder.join("workspace.json");
+            save_to_file(&fixture(&source)?, &source)?;
+            tab.add(&source)?;
+            std::fs::remove_file(source)?;
+        }
+        let mut viewer = super::super::startup::create_session(
+            None,
+            None,
+            false,
+            NativePresentationSelection::Responsive,
+            false,
+            None,
+            Arc::default(),
+        )?;
+        viewer.patient_tab = Some(PatientTab::open(&catalog)?);
+        viewer.refresh_frame()?;
+        click(&mut viewer, 5)?;
+        let first = viewer.registered.as_ref().context("first subject")?;
+        let data = Arc::clone(&first.model.workspace().primary().data);
+        assert_eq!(first.model.workspace().labels().as_slice()[33], 16_777_217);
+        click(&mut viewer, 0)?;
+        click(&mut viewer, 4)?;
+        if let Some(output) = std::env::var_os("RITK_REGISTERED_CAPTURE_DIR") {
+            let output = std::path::PathBuf::from(output);
+            std::fs::create_dir_all(&output)?;
+            super::super::save_capture(&viewer.framebuffer, &output.join("patient-tab.png"))?;
+        }
+        std::fs::remove_file(root.path().join("second/mr.nii.gz"))?;
+        click(&mut viewer, 5)?;
+        let current = viewer.registered.as_ref().context("retained subject")?;
+        assert!(Arc::ptr_eq(&data, &current.model.workspace().primary().data));
+        let tab = viewer.patient_tab.as_ref().context("patient tab")?;
+        assert!(tab.expanded && tab.status.starts_with("Action failed"));
+        click(&mut viewer, 3)?;
+        click(&mut viewer, 5)?;
+        assert!(!viewer.patient_tab.as_ref().context("patient tab")?.expanded);
+        Ok(())
+    }
+}

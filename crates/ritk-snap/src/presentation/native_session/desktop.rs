@@ -137,6 +137,40 @@ pub(super) fn present(
     if let Some(settings) = review {
         settings.apply(&mut session, initial_series_uid)?;
     }
+    present_session(session, capture, &observation)
+}
+
+/// Start an OpenSDT Patient tab backed by a private local workspace catalog.
+///
+/// # Errors
+/// Returns an error if the database or native host is unavailable.
+pub fn run_native_patient_viewer(
+    database: &Path,
+    capture: Option<&Path>,
+) -> Result<NativeViewerOutcome> {
+    #[cfg(not(any(windows, target_os = "macos")))]
+    anyhow::ensure!(capture.is_some(), "this host requires a capture destination");
+    let observation = Arc::new(NativeViewerObservation::default());
+    let mut session = startup::create_session(
+        None,
+        None,
+        capture.is_some(),
+        NativePresentationSelection::Responsive,
+        capture.is_some(),
+        None,
+        Arc::clone(&observation),
+    )?;
+    session.anonymize_overlay = capture.is_some();
+    session.patient_tab = Some(super::patient::PatientTab::open(database)?);
+    session.refresh_frame()?;
+    present_session(session, capture, &observation)
+}
+
+fn present_session(
+    session: NativeViewerSession,
+    capture: Option<&Path>,
+    observation: &NativeViewerObservation,
+) -> Result<NativeViewerOutcome> {
     #[cfg(windows)]
     {
         let config = WindowConfig::with_visibility(

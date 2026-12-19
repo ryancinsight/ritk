@@ -125,6 +125,8 @@ pub(super) struct NativeViewerSession {
     pub(super) registration: Option<super::registration::RegistrationJob>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) registered: Option<super::registered::RegisteredState>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) patient_tab: Option<super::patient::PatientTab>,
     pub(super) primary_series_index: Option<usize>,
     /// Expected panel count for an in-flight multi-series load; zero idle.
     #[cfg(not(target_arch = "wasm32"))]
@@ -243,6 +245,8 @@ impl NativeViewerSession {
             registration: None,
             #[cfg(not(target_arch = "wasm32"))]
             registered: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            patient_tab: None,
             primary_series_index,
             #[cfg(not(target_arch = "wasm32"))]
             series_load_total: 0,
@@ -477,6 +481,12 @@ impl NativeViewerSession {
         self.render_pane_overlays()?;
         self.render_slice_scrollbars()?;
         self.render_chrome()?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(tab) = &self.patient_tab
+            && !self.window_chrome.blocks_patient_tab()
+        {
+            tab.render(&mut self.framebuffer, self.anonymize_overlay)?;
+        }
         self.observation
             .frame_generations
             .fetch_add(1, Ordering::Relaxed);
