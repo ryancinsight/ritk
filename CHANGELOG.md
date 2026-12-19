@@ -20,7 +20,7 @@ Transducer and surface-distance inputs carry their units, and paired images must
 
 ### Breaking
 
-- [major] `ritk-block-matching` (0.2.1 is published, so the next release is 0.3.0): `radius_from_bandwidth` and `BlockMatchingConfig::from_transducer_bandwidth` take Aequitas `Velocity`, `Frequency` and `Length` and a validated `FractionalBandwidth` in (0, 1] instead of four raw `f64` with the spacing in metres, so a ritk millimetre spacing converts exactly. An axial spacing coarser than twice the resolution cell c / (2 f_c BW), which rounds the radius to zero samples, is now an error instead of being clamped to the minimum kernel (#1523).
+- [major] `ritk-block-matching` 0.3.0: `radius_from_bandwidth` and `BlockMatchingConfig::from_transducer_bandwidth` take Aequitas `Velocity`, `Frequency` and `Length` and a validated `FractionalBandwidth` in (0, 1] instead of four raw `f64` with the spacing in metres, so a ritk millimetre spacing converts exactly. An axial spacing coarser than twice the resolution cell c / (2 f_c BW), which rounds the radius to zero samples, is now an error instead of being clamped to the minimum kernel (#1523).
 - [major] `ritk-statistics` 0.9.0: `hausdorff_distance`, `mean_surface_distance` and their `_native` forms drop the `spacing` argument, read the spacing from the masks, require both masks to share one physical space and return `anyhow::Result<Length>` instead of `f32`. `LabelShapeStatisticsExtended` types `perimeter`, `equivalent_spherical_perimeter` and `principal_moments` as `Area` and `feret_diameter` and `equivalent_spherical_radius` as `Length`, and `compute_label_shape_statistics_extended_from_slices` takes `&Spacing<3>` instead of `[f64; 3]` (#1525).
 
 ### Added
