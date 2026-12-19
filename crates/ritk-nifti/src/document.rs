@@ -71,6 +71,24 @@ pub struct NiftiDocumentHeader {
     pub spatial_forms: SpatialFormRelation,
 }
 
+impl NiftiDocumentHeader {
+    /// `dim[0]`, the number of voxel axes: `1..=7`.
+    #[must_use]
+    pub const fn rank(&self) -> usize {
+        self.dimensions[0]
+    }
+
+    /// Extents of the seven voxel axes `dim[1..=7]`, one past the rank.
+    ///
+    /// Axes 1–3 are the spatial grid and 4–7 the non-spatial axes whose
+    /// meaning the intent code gives (time in `dim[4]`, vector or matrix
+    /// components in `dim[5]`).
+    #[must_use]
+    pub fn extents(&self) -> [usize; 7] {
+        crate::header::extents(self.dimensions)
+    }
+}
+
 /// Typed failure while reading or writing a complete NIfTI document.
 #[derive(Debug)]
 #[non_exhaustive]
@@ -213,6 +231,15 @@ impl NiftiDocument {
     #[must_use]
     pub const fn header(&self) -> &NiftiDocumentHeader {
         &self.header
+    }
+
+    /// Every header field beside the samples and the grid, extensions
+    /// included, for [`NiftiDocument::from_stored_series_with_metadata`].
+    #[must_use]
+    pub fn metadata(&self) -> crate::NiftiMetadata {
+        NiftiHeader::parse(&self.bytes)
+            .expect("invariant: the document header was validated at construction")
+            .into_metadata()
     }
 
     /// Return the exact stored sample bytes in file byte order.
