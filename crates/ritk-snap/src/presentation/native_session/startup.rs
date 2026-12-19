@@ -22,6 +22,21 @@ pub(super) fn create_session(
         selected_uid.is_none() || path.is_some(),
         "--series-instance-uid requires a startup study folder"
     );
+    if let Some(path) = path.filter(|path| super::registered::manifest_path(path)) {
+        ensure!(selected_uid.is_none() && comparison_uid.is_none(), "registered workspaces specify exact source acquisitions");
+        let (app, state, projection) = super::registered::prepare(path, presentation_mode)?;
+        let mut session = NativeViewerSession::new_with_browser(
+            SnapApp::default(), observation, capture_requested,
+            NativePresentationSelection::Fixed(crate::launch::NativePresentationMode::Orthogonal),
+            capture_application, None, None,
+        )?;
+        session.app = app;
+        session.install_registered(state, projection);
+        session.refresh_frame()?;
+        session.observation.initial_frame_width.store(session.views[0].frame().width(), std::sync::atomic::Ordering::Relaxed);
+        session.observation.initial_frame_height.store(session.views[0].frame().height(), std::sync::atomic::Ordering::Relaxed);
+        return Ok(session);
+    }
     let mut app = SnapApp::default();
     let browser = match path {
         Some(path) => prepare_initial_study(&mut app, path, selected_uid, capture_requested)?,

@@ -131,7 +131,11 @@ pub(crate) fn surface_frames_with_projection(
         [surface_width, surface_height],
         viewport_area,
         PaneNavigation { zoom, pan_offset },
-        PaneNavigation { zoom, pan_offset },
+        if projection.registered_surface {
+            PaneNavigation { zoom: 1.0, pan_offset: ViewportOffset::new(0.0, 0.0) }
+        } else {
+            PaneNavigation { zoom, pan_offset }
+        },
     )?;
     if show_application_overlay {
         let mut overlay = application_overlay(

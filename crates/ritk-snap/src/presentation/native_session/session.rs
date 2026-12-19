@@ -123,6 +123,8 @@ pub(super) struct NativeViewerSession {
     pub(super) exported_copy: Option<PathBuf>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) registration: Option<super::registration::RegistrationJob>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) registered: Option<super::registered::RegisteredState>,
     pub(super) primary_series_index: Option<usize>,
     /// Expected panel count for an in-flight multi-series load; zero idle.
     #[cfg(not(target_arch = "wasm32"))]
@@ -239,6 +241,8 @@ impl NativeViewerSession {
             exported_copy: None,
             #[cfg(not(target_arch = "wasm32"))]
             registration: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            registered: None,
             primary_series_index,
             #[cfg(not(target_arch = "wasm32"))]
             series_load_total: 0,
@@ -289,6 +293,11 @@ impl NativeViewerSession {
     }
 
     pub(super) fn set_workspace_layout(&mut self, layout: WorkspaceLayout) -> Result<bool> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.registered.is_some() && layout.is_grid() {
+            self.app.status_message = "Registered subjects use the reference-grid orthogonal layout.".into();
+            return Ok(false);
+        }
         let restored = self.restore_maximized_panel()?;
         if self.workspace_layout == layout {
             return Ok(restored);
@@ -326,18 +335,31 @@ impl NativeViewerSession {
     pub(super) fn refresh_frame(&mut self) -> Result<()> {
         #[cfg(not(target_arch = "wasm32"))]
         self.pump_series_loads();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.guard_registered_source();
         if self.app.loaded.is_some() {
             let axes = if self.workspace_layout.is_grid() {
                 [0, 1, 2]
             } else {
                 self.mpr_axes
             };
-            render_orthogonal_views_into(
-                &self.app,
-                axes,
-                &mut self.views,
-                &mut self.render_scratch,
-            )?;
+            #[cfg(not(target_arch = "wasm32"))]
+            let registered = self.registered.is_some();
+            #[cfg(target_arch = "wasm32")]
+            let registered = false;
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(state) = self.registered.as_ref() {
+                for (pane, axis) in axes.into_iter().enumerate() {
+                    frame::render_registered_view_into(&self.app, &state.model, pane, axis, &mut self.views[pane])?;
+                }
+            }
+            if !registered {
+                render_orthogonal_views_into(
+                    &self.app,
+                    axes,
+                    &mut self.views,
+                    &mut self.render_scratch,
+                )?;
             match self.presentation_mode.projection_kind() {
                 None => self.projection = None,
                 Some(kind) => {
@@ -359,6 +381,7 @@ impl NativeViewerSession {
                         self.projection = Some(projection);
                     }
                 }
+            }
             }
         }
         let visible_comparison_panels = self

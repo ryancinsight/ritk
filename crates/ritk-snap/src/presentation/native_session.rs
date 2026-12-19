@@ -40,6 +40,10 @@ mod reference_lines;
 #[cfg(not(target_arch = "wasm32"))]
 mod registration;
 #[cfg(not(target_arch = "wasm32"))]
+mod registered;
+#[cfg(not(target_arch = "wasm32"))]
+mod registered_controls;
+#[cfg(not(target_arch = "wasm32"))]
 mod repair;
 mod routing;
 mod series;

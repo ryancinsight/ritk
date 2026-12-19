@@ -60,6 +60,7 @@ impl NativeViewerSession {
             if app.loaded.is_none() || viewport.panel_width == 0 || viewport.panel_height == 0 {
                 continue;
             }
+            if view.registered { continue; } // quantitative overlays describe the navigation-only primary, not registered display
             let mut overlay = OverlayCommands::with_capacity(384 + app.annotations.len())?;
             let (center, width) = app.browser_window_level_values();
             append_colorbar_overlay(
@@ -144,6 +145,10 @@ impl NativeViewerSession {
     }
 
     pub(super) fn render_chrome(&mut self) -> Result<()> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(state) = self.registered.as_ref() {
+            state.controls.render(&mut self.framebuffer, &self.viewports, &state.model, state.surface.as_ref().map(|_|state.camera))?;
+        }
         let (
             framebuffer,
             window_chrome,

@@ -38,6 +38,10 @@ pub(super) enum Menu {
 pub(super) enum WindowAction {
     OpenMenu(Menu),
     OpenStudy,
+    #[cfg(not(target_arch = "wasm32"))]
+    OpenRegisteredWorkspace,
+    #[cfg(not(target_arch = "wasm32"))]
+    Registered { pane: usize, control: super::registered_controls::Control },
     AddStudy,
     Labels(super::labels::LabelAction),
     #[cfg(not(target_arch = "wasm32"))]
@@ -158,6 +162,8 @@ impl WindowAction {
         if self == Self::OpenExportedCopy {
             return true;
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self == Self::OpenRegisteredWorkspace { return true; }
         matches!(self, Self::OpenStudy | Self::AddStudy)
     }
 }
