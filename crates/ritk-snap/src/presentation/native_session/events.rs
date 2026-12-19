@@ -1,62 +1,19 @@
 //! Native Métis event reduction and lifecycle for the RITK session.
 
 mod keyboard_series;
+mod native_host;
 mod panel_state;
 use self::panel_state::KeyboardPanelState;
 use super::layout::PanelGrid;
 use super::panels::PanelRouteMap;
-use super::pressed_buttons::PressedButtons;
 use super::routing::{EventRoute, RoutedBatch};
 use super::WindowAction;
 use super::{record_state, NativeViewerError, NativeViewerSession, VIRTUAL_KEY_OPEN_STUDY};
 use crate::app::action_adapter::ViewerActionDisposition;
-#[cfg(not(target_arch = "wasm32"))]
-use crate::presentation::translate_native_events;
 use crate::presentation::PresentationEvent;
-#[cfg(not(target_arch = "wasm32"))]
-use metis_platform::native::{NativeApplication, NativeFlow, WindowEvent};
-#[cfg(not(target_arch = "wasm32"))]
-use metis_platform::Framebuffer;
 use std::sync::atomic::Ordering;
 
 impl NativeViewerSession {
-    pub(super) fn tick_cine_at(&mut self, timestamp: f64) -> bool {
-        let primary_advanced = matches!(
-            self.app.tick_cine_at(timestamp),
-            crate::app::CineTick::Advanced(_)
-        );
-        let mut secondary_advanced = false;
-        if let Some(grid) = self.workspace_layout.grid() {
-            for panel in self
-                .compare_panels
-                .iter_mut()
-                .take(grid.panel_count().saturating_sub(1))
-            {
-                secondary_advanced |= matches!(
-                    panel.app.tick_cine_at(timestamp),
-                    crate::app::CineTick::Advanced(_)
-                );
-            }
-        }
-        primary_advanced || secondary_advanced
-    }
-
-    /// End every held pane gesture because what its pane shows, or where
-    /// pointer input goes, has changed.
-    pub(super) fn end_held_gestures(&mut self) {
-        self.grid_cursor = Default::default();
-        self.window_chrome.cancel_pointer_capture();
-        if self.captured_buttons.is_empty() {
-            return;
-        }
-        self.app.cancel_presentation_gesture();
-        for panel in &mut self.compare_panels {
-            panel.app.cancel_presentation_gesture();
-        }
-        self.active_view = None;
-        self.captured_buttons = PressedButtons::EMPTY;
-    }
-
     fn apply_viewer_event_segment(
         &mut self,
         events: &[PresentationEvent],
@@ -71,35 +28,6 @@ impl NativeViewerSession {
             routed.view_mappings(),
             routed.layout,
         )
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl NativeApplication for NativeViewerSession {
-    type Error = NativeViewerError;
-
-    fn framebuffer(&self) -> &Framebuffer {
-        self.observation
-            .presented_frames
-            .fetch_add(1, Ordering::Relaxed);
-        &self.framebuffer
-    }
-
-    fn handle_events(
-        &mut self,
-        events: &[WindowEvent],
-    ) -> std::result::Result<NativeFlow, NativeViewerError> {
-        let mut translated = translate_native_events(events).map_err(|error| {
-            NativeViewerError::new(format!("translate Métis native events: {error}"))
-        })?;
-        if self.workspace_layout.is_grid() {
-            self.window_chrome.attach_cursor_chord(&mut translated);
-        }
-        let now = self.elapsed_seconds();
-        Ok(match self.reduce_events(translated, now)? {
-            Some(repaint) => NativeFlow::Continue { repaint },
-            None => NativeFlow::Exit,
-        })
     }
 }
 
