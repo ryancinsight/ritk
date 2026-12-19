@@ -46,8 +46,12 @@
 //! voxels into it directly, and `mat` is `M` with its first row negated.
 
 use anyhow::{bail, ensure, Context, Result};
-use ritk_codecs::{read_mat, MatArray};
-use ritk_image::{metadata_from_file_axes_affine, FileAxesAffine, ImageMetadata};
+use ritk_codecs::{read_mat, write_mat4, ByteOrder, MatArray};
+use ritk_image::{
+    file_axes_affine, file_axes_direction, metadata_from_file_axes_affine, FileAxesAffine,
+    ImageMetadata,
+};
+use ritk_spatial::{Point, Spacing, Vector};
 use std::io::{ErrorKind, Read};
 use std::path::Path;
 
@@ -55,8 +59,76 @@ use std::path::Path;
 /// 128·N bytes, so this admits millions of volumes and rejects a stray file.
 const SIDECAR_READ_LIMIT: u64 = 64 << 20;
 
+/// What an Analyze pair stores for one grid on the file axes.
+pub(crate) struct PairGeometry {
+    /// Header `pixdim` source, per tensor axis: each voxel column's length.
+    pub(crate) spacing: Spacing<3>,
+    /// The origin a header-only reader should reconstruct: voxel 0's world
+    /// point when the grid is not rotated, otherwise the point that puts world
+    /// zero at the voxel the rotated grid puts it at.
+    pub(crate) header_origin: Point<3>,
+    /// The sidecar's exact `0`-based affine in RITK's Analyze frame.
+    pub(crate) affine: FileAxesAffine,
+}
+
+impl PairGeometry {
+    /// Derives the header approximation and the exact affine of `metadata`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the geometry has a non-finite value, a voxel
+    /// column of zero length, or a singular direction.
+    pub(crate) fn new(metadata: &ImageMetadata<3>) -> Result<Self> {
+        let affine = file_axes_affine(metadata);
+        let exact = metadata_from_file_axes_affine(&affine)
+            .context("Analyze: the image geometry has no voxel-to-world affine")?;
+        if *metadata.direction() == file_axes_direction() {
+            return Ok(Self {
+                spacing: *metadata.spacing(),
+                header_origin: *metadata.origin(),
+                affine,
+            });
+        }
+        let inverse = exact
+            .direction()
+            .try_inverse()
+            .context("Analyze: the image direction is singular")?;
+        let to_zero = inverse * Vector::new(exact.origin().to_array().map(|value| -value));
+        let spacing = *exact.spacing();
+        // The continuous index of world zero, per file axis `[x, y, z]`.
+        let index = [2, 1, 0].map(|axis| to_zero[axis] / spacing[axis]);
+        let header_origin =
+            Point::new([0, 1, 2].map(|file_axis| -index[file_axis] * spacing[2 - file_axis]));
+        Ok(Self {
+            spacing,
+            header_origin,
+            affine,
+        })
+    }
+}
+
 /// Name of the exact 0-based RAS affine this crate adds beside `M` and `mat`.
 const EXACT_AFFINE: &str = "ritk_affine";
+
+/// Encodes the sidecar for a `0`-based affine in RITK's Analyze frame: `M`
+/// and `mat` as nibabel writes them, then `ritk_affine`, little-endian
+/// Level 4.
+pub(crate) fn encode(affine: &FileAxesAffine) -> Vec<u8> {
+    let m = one_based(affine);
+    let variable = |name: &str, rows: &FileAxesAffine| {
+        MatArray::matrix(name, 4, 4, column_major(rows))
+            .expect("invariant: a named 4 x 4 matrix has 16 values")
+    };
+    write_mat4(
+        &[
+            variable("M", &m),
+            variable("mat", &flip_x(&m)),
+            variable(EXACT_AFFINE, &flip_x(affine)),
+        ],
+        ByteOrder::LeastSignificantByteFirst,
+    )
+    .expect("invariant: 4 x 4 matrices fit the Level 4 header")
+}
 
 /// Decodes a sidecar's affine, `None` when it is empty.
 ///
@@ -158,4 +230,18 @@ fn flip_x(affine: &FileAxesAffine) -> FileAxesAffine {
     let mut flipped = *affine;
     flipped[0] = affine[0].map(|value| -value);
     flipped
+}
+
+/// A 4 × 4 affine in MATLAB's column-major order, constant row included.
+fn column_major(rows: &FileAxesAffine) -> Vec<f64> {
+    (0..4)
+        .flat_map(|col| {
+            [
+                rows[0][col],
+                rows[1][col],
+                rows[2][col],
+                if col == 3 { 1.0 } else { 0.0 },
+            ]
+        })
+        .collect()
 }

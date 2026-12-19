@@ -42,21 +42,34 @@ fn spm_originator_is_the_one_based_voxel_of_world_zero() -> Result<()> {
     Ok(())
 }
 
-/// An origin whose SPM originator would be all zeros (unset) is refused
-/// rather than silently read back as a zero origin.
+/// An origin whose nearest SPM originator is all zeros, which readers take as
+/// unset, moves the one axis that costs least by a voxel; the `.mat` sidecar
+/// still reads back the exact origin.
 #[test]
-fn origin_encoding_as_unset_originator_is_refused() -> Result<()> {
+fn origin_rounding_to_an_unset_originator_moves_one_axis() -> Result<()> {
     let directory = tempdir()?;
     let path = directory.path().join("unset.hdr");
-    let spacing = Spacing::new([2.0, 2.0, 2.0]);
+    let origin = Point::new([2.0, 2.0, 2.6]);
     let image = make_image(
         vec![0.0; 8],
         [2, 2, 2],
-        Point::new([2.0, 2.0, 2.0]),
-        spacing,
+        origin,
+        Spacing::new([2.0, 2.0, 2.0]),
         &SequentialBackend,
     )?;
-    let error = write_analyze(&path, &image, &SequentialBackend).unwrap_err();
-    assert!(error.to_string().contains("unset"), "{error:#}");
+    write_analyze(&path, &image, &SequentialBackend)?;
+
+    // round(-origin / 2) + 1 = (0, 0, 0); z is furthest from its rounding
+    // (-1.3 against -1), so it moves to -1, voxel 0 at z = 4 mm.
+    let written = std::fs::read(&path)?;
+    let originator = [253, 255, 257].map(|offset| crate::codec::read_le::<i16>(&written, offset));
+    assert_eq!(originator, [0, 0, -1]);
+    assert_eq!(*read_analyze(&path, &SequentialBackend)?.origin(), origin);
+
+    std::fs::remove_file(path.with_extension("mat"))?;
+    assert_eq!(
+        *read_analyze(&path, &SequentialBackend)?.origin(),
+        Point::new([2.0, 2.0, 4.0])
+    );
     Ok(())
 }
