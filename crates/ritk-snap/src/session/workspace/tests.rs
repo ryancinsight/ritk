@@ -60,10 +60,17 @@ fn volume(session: &Path, file: &str, frame: &str) -> Result<VolumeReference> {
 }
 
 pub(crate) fn fixture(session: &Path) -> Result<ViewerSessionSnapshot> {
+    fixture_with_primary_shape(session, CT_SHAPE)
+}
+
+pub(crate) fn fixture_with_primary_shape(
+    session: &Path,
+    primary_shape: [usize; 3],
+) -> Result<ViewerSessionSnapshot> {
     let root = session.parent().context("fixture parent")?;
     write_volume(
         &root.join("ct.nii"),
-        CT_SHAPE,
+        primary_shape,
         CT_ORIGIN,
         CT_SPACING,
         -1000.,
@@ -75,13 +82,13 @@ pub(crate) fn fixture(session: &Path) -> Result<ViewerSessionSnapshot> {
         [1., 2., 4.],
         150.,
     )?;
-    let mut codes = vec![0; CT_SHAPE.iter().product::<usize>()];
+    let mut codes = vec![0; primary_shape.iter().product::<usize>()];
     codes[33] = LARGE_LABEL; // [1,2,3], LPS [11.5,26,32]
     codes[4] = 12; // asymmetric second structure
     ritk_nifti::write_nifti2_labels(
         root.join("labels.nii"),
         &codes,
-        CT_SHAPE,
+        primary_shape,
         CT_ORIGIN.map(|x| x as f32),
         CT_SPACING.map(|x| x as f32),
         AXIAL.map(|x| x as f32),
