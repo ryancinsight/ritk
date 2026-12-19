@@ -72,8 +72,9 @@ impl RegisteredSurfaceScene {
             }
             let mut points = Vec::new();
             points.try_reserve_exact(mesh.points.len())?;
+            let transform = graph.prepare_frame_to_reference(&reference.frame)?;
             for point in &mesh.points {
-                let point = graph.reference_point_mm(&reference.frame, point.map(f64::from))?;
+                let point = transform.map_point(point.map(f64::from))?;
                 for i in 0..3 {
                     low[i] = low[i].min(point[i]);
                     high[i] = high[i].max(point[i]);
