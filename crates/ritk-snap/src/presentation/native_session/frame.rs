@@ -23,6 +23,7 @@ pub(super) struct RenderedView {
     pub(super) window_level: WindowLevel,
     /// The plane shows its authored VOI LUT, so the window is not applied.
     pub(super) voi_table: bool,
+    pub(super) registered: bool,
     pub(super) frame: PresentationFrame,
     pub(super) source_size: [usize; 2],
     pub(super) transform: ViewTransform,
@@ -92,6 +93,7 @@ fn empty_view(frame: PresentationFrame, axis: usize, plane_name: &'static str) -
             f64::from(DEFAULT_WINDOW_WIDTH),
         ),
         voi_table: false,
+        registered: false,
         frame,
         source_size: [1, 1],
         transform: ViewTransform::default(),
@@ -187,7 +189,45 @@ pub(super) fn render_view_into(
     view.slice_count = app.axis_slice_info(axis).1;
     view.window_level = window_level;
     view.voi_table = table.is_some();
+    view.registered = false;
     view.source_size = source_size;
+    view.transform = transform;
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn render_registered_view_into(
+    app: &SnapApp,
+    model: &crate::render::registered_slice::RegisteredViewer,
+    pane: usize,
+    axis: usize,
+    view: &mut RenderedView,
+) -> Result<()> {
+    let volume = model.workspace().primary();
+    let sampled = app.displayed_plane(axis);
+    let window = window_level_for_app(app);
+    let (frame, transform) = model.render_frame(
+        pane,
+        axis,
+        sampled,
+        window,
+        app.colormap,
+        app.view_transform,
+    )?;
+    let (width, height) = crate::ui::axis_slice_dimensions(volume.shape, axis)
+        .context("invalid registered slice axis")?;
+    view.frame = frame;
+    view.axis = axis;
+    view.plane_name = crate::ui::anatomical_label_for_axis(Some(volume), axis);
+    view.jpeg2000_sign_conflict = false;
+    view.slice_label = Some("Registered | reference grid");
+    view.slice_index = app.axis_slice_info(axis).0;
+    view.physical_plane = sampled;
+    view.slice_count = app.axis_slice_info(axis).1;
+    view.window_level = model.display_window(pane, window)?;
+    view.voi_table = false;
+    view.registered = true;
+    view.source_size = [width, height];
     view.transform = transform;
     Ok(())
 }
