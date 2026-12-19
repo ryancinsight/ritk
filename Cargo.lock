@@ -6003,6 +6003,7 @@ dependencies = [
  "coeus-tensor",
  "criterion",
  "eunomia",
+ "gaia-mesh",
  "image",
  "leto",
  "leto-ops",
