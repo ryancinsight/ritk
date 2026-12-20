@@ -19,6 +19,13 @@ The Analyze header stores the origin only as whole voxels in `originator` and ha
 - [minor] `ritk-analyze` 0.7.0: Analyze pairs are read and written in SPM's default frame, as SPM, nibabel, FSL and ITK read them: RAS `diag(-sx, sy, sz)` converted to LPS with `diag(-1, -1, 1)` as ritk-nifti does, so file Y now advances `-y` and voxel 0 sits at `(-(o1-1)sx, +(o2-1)sy, -(o3-1)sz)`. A header-only pair was mirrored front to back before: the MNI 2 mm template's voxel 0 read at LPS `(-90, -126, -72)` instead of `(-90, 126, -72)`. The new `analyze_direction()` is the header frame; the compute writer relabels onto it, and the stored writer accepts only it, so a stored series in the old `file_axes_direction()` is now refused. The `.mat` sidecar uses the same frame and holds no `-0.0`, matching nibabel's bytes; a non-finite origin error names its axis again ([#1675](https://github.com/ryancinsight/ritk/issues/1675)).
 - [patch] `ritk-analyze` 0.7.0: every pair member follows the case of the given extension, as SPM's `read_extras` and nibabel name them: `NAME.HDR` reads and writes `NAME.IMG` and the sidecar `NAME.MAT`. An upper-case pair could not be read before on a case-sensitive file system (#1670).
 
+## GIFTI signed label keys (unreleased)
+
+`ritk-gifti` 0.1.0 is not yet published, so these land in its first release without a version bump ([#1669](https://github.com/ryancinsight/ritk/issues/1669)).
+
+- [minor] `ritk-gifti`: `GiftiLabel::new` takes and `GiftiLabel::key` returns `i32` instead of `u32`. GIFTI 1.0 section 2.6 keys match `NIFTI_TYPE_INT32` label arrays, so a `Key="-1"` "unknown" or medial-wall entry now reads instead of making the whole document unreadable (#1669).
+- [patch] `ritk-gifti`: the writer escapes a carriage return in metadata names and values, label names and transform spaces as `&#13;`, so a `"\r\n"` value reads back unchanged instead of as `"\n"` (#1669).
+
 ## MetaImage boolean fields and ASCII data (unreleased)
 
 MetaIO (`metaObject.cxx` `M_Read`) decides every boolean header field by its first character: `T`, `t` or `1` is true, anything else false ([#1667](https://github.com/ryancinsight/ritk/issues/1667), [#1668](https://github.com/ryancinsight/ritk/issues/1668)).
