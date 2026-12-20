@@ -285,14 +285,14 @@ pub(super) fn cross_product(first: [f64; 3], second: [f64; 3]) -> [f64; 3] {
 }
 
 #[cfg(test)]
-mod registered_nearest_qualification {
+pub(crate) mod registered_nearest_qualification {
     use super::*;
     use crate::session::save_to_file;
     use crate::session::workspace::{open_registered_workspace, tests::fixture_with_shapes};
 
     // Frozen predecessor: sample with the clamped coordinate, then round the
     // original coordinate again to select the voxel for the padding check.
-    fn predecessor(
+    pub(crate) fn predecessor(
         volume: &LoadedVolume,
         coordinate: [f64; 3],
     ) -> Result<([usize; 3], f32), ResliceError> {
