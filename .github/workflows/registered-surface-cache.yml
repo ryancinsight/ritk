@@ -3,6 +3,12 @@ on:
   push:
     branches:
       - 'perf/registered-surface-cache-dd67681'
+  pull_request:
+    paths:
+      - 'crates/ritk-snap/src/presentation/native_session/registered.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/tests_registered_surface_cache.rs'
+      - 'crates/ritk-snap/src/render/registered_surface.rs'
+      - '.github/workflows/registered-surface-cache.yml'
   workflow_dispatch:
 permissions:
   contents: read
