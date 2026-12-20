@@ -156,3 +156,83 @@ fn invalid_source_does_not_change_existing_destination() {
         b"keep me"
     );
 }
+
+#[test]
+fn document_extensions_share_storage_and_metadata_clones_detach() {
+    use crate::test_fixture::{fixture_extensions, float_document, Fixture};
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+
+    for version in [1, 2] {
+        for big_endian in [false, true] {
+            let fixture = Fixture {
+                big_endian,
+                ..Fixture::new(version)
+            };
+            let mut bytes = float_document(&fixture, 24);
+            bytes.extend_from_slice(b"opaque trailing bytes");
+            let pointer = bytes.as_ptr();
+            let original = bytes.clone();
+            let document = NiftiDocument::from_owned_bytes(bytes).expect("document");
+            assert_eq!(document.uncompressed_bytes().as_ptr(), pointer);
+            assert_eq!(
+                document.metadata().extensions.len(),
+                fixture_extensions().len()
+            );
+            let mut offset = if version == 1 { 352 } else { 544 };
+            for (extension, (code, payload)) in document
+                .metadata()
+                .extensions
+                .iter()
+                .zip(fixture_extensions())
+            {
+                assert_eq!(extension.code, code);
+                assert_eq!(extension.data(), payload);
+                assert_eq!(
+                    extension.data().as_ptr(),
+                    document.uncompressed_bytes()[offset + 8..].as_ptr(),
+                );
+                offset += (payload.len() + 8).next_multiple_of(16);
+                let detached = extension.clone();
+                assert_ne!(detached.data().as_ptr(), extension.data().as_ptr());
+                assert_eq!(&detached, extension);
+                let hash = |extension: &crate::NiftiExtension| {
+                    let mut state = DefaultHasher::new();
+                    extension.hash(&mut state);
+                    state.finish()
+                };
+                assert_eq!(hash(&detached), hash(extension));
+            }
+            let clone = document.clone();
+            assert_eq!(clone.uncompressed_bytes().as_ptr(), pointer);
+            assert_eq!(
+                clone.metadata().extensions[0].data().as_ptr(),
+                document.metadata().extensions[0].data().as_ptr(),
+            );
+            assert_eq!(clone, document);
+            let mut metadata = document.metadata().clone();
+            metadata.extensions[0].data_mut().push(17);
+            metadata.extensions[1].replace_data(vec![9; 20]);
+            assert_eq!(document.uncompressed_bytes(), original);
+            assert_eq!(clone.uncompressed_bytes(), original);
+            drop(document);
+            drop(clone);
+            assert_eq!(metadata.extensions[0].data().last(), Some(&17));
+            assert_eq!(metadata.extensions[1].data(), &[9; 20]);
+        }
+    }
+}
+
+#[test]
+fn malformed_extension_tail_remains_in_original_document() {
+    let fixture = crate::test_fixture::Fixture::new(1);
+    let mut bytes = crate::test_fixture::float_document(&fixture, 24);
+    bytes[416..420].copy_from_slice(&4096_i32.to_le_bytes());
+    let document = NiftiDocument::from_bytes(&bytes).expect("earlier blocks remain valid");
+    assert_eq!(document.metadata().extensions.len(), 2);
+    assert_eq!(document.uncompressed_bytes(), bytes);
+    assert_eq!(
+        document.metadata().extensions[1].data().as_ptr(),
+        document.uncompressed_bytes()[408..].as_ptr(),
+    );
+}
