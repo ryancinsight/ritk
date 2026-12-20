@@ -16,6 +16,13 @@
 - [patch] `ritk-mif`: `write_mif_series` rejects a volume whose direction or coordinate map differs from volume 0, as its documentation promised; it used to write every volume with volume 0's direction. The check is `Image::ensure_same_physical_space`, so origin and spacing are now compared with its ITK tolerances instead of exactly ([#1665](https://github.com/ryancinsight/ritk/issues/1665)).
 - [patch] `ritk-mif`: header lines drop everything from the first `#`, as MRtrix3 `KeyValue::next` does, so `vox: 2,2,2 # mm` and trailing comments on `dim`, `transform`, `layout`, `scaling`, `file` and `END` lines parse ([#1666](https://github.com/ryancinsight/ritk/issues/1666)).
 
+## GIFTI signed label keys (unreleased)
+
+`ritk-gifti` 0.1.0 is not yet published, so these land in its first release without a version bump ([#1669](https://github.com/ryancinsight/ritk/issues/1669)).
+
+- [minor] `ritk-gifti`: `GiftiLabel::new` takes and `GiftiLabel::key` returns `i32` instead of `u32`. GIFTI 1.0 section 2.6 keys match `NIFTI_TYPE_INT32` label arrays, so a `Key="-1"` "unknown" or medial-wall entry now reads instead of making the whole document unreadable (#1669).
+- [patch] `ritk-gifti`: the writer escapes a carriage return in metadata names and values, label names and transform spaces as `&#13;`, so a `"\r\n"` value reads back unchanged instead of as `"\n"` (#1669).
+
 ## MetaImage boolean fields and ASCII data (unreleased)
 
 MetaIO (`metaObject.cxx` `M_Read`) decides every boolean header field by its first character: `T`, `t` or `1` is true, anything else false ([#1667](https://github.com/ryancinsight/ritk/issues/1667), [#1668](https://github.com/ryancinsight/ritk/issues/1668)).
