@@ -330,6 +330,27 @@ pub(super) fn blit_frame(
     )
 }
 
+/// Find the first integer pixel whose center is on or beyond an edge.
+/// Binary search retains the exact half-open pixel-center convention without
+/// floating-point-to-integer casts or rounding at fractional boundaries.
+fn first_center_at_or_after(edge: f64, limit: u32) -> u32 {
+    let mut low = 0;
+    let mut high = limit;
+    while low < high {
+        let mid = low + (high - low) / 2;
+        if f64::from(mid) + 0.5 < edge {
+            low = mid + 1;
+        } else {
+            high = mid;
+        }
+    }
+    low
+}
+
+fn panel_pixel_range(origin: f64, extent: f64, limit: u32) -> std::ops::Range<u32> {
+    first_center_at_or_after(origin, limit)..first_center_at_or_after(origin + extent, limit)
+}
+
 pub(super) fn blit_rgba_frame(
     framebuffer: &mut Framebuffer,
     frame: &crate::presentation::PresentationFrame,
@@ -344,10 +365,10 @@ pub(super) fn blit_rgba_frame(
     let texel_y = image.height / frame_height;
     let frame_width_usize = usize::try_from(frame.width())?;
     let frame_height_usize = usize::try_from(frame.height())?;
-    for y in 0..surface_height {
+    let columns = panel_pixel_range(panel.x, panel.width, surface_width);
+    for y in panel_pixel_range(panel.y, panel.height, surface_height) {
         let screen_y = f64::from(y) + 0.5;
-        // The x coordinate is checked in the inner loop; this y-only guard
-        // avoids source calculations for rows outside a grid panel.
+        // Preserve the predecessor's bounds checks for malformed geometry.
         if screen_y < panel.y || screen_y >= panel.y + panel.height {
             continue;
         }
@@ -360,7 +381,7 @@ pub(super) fn blit_rgba_frame(
             reason = "source coordinate is checked against the bounded frame height"
         )]
         let source_y = source_y as usize;
-        for x in 0..surface_width {
+        for x in columns.clone() {
             let screen_x = f64::from(x) + 0.5;
             if !panel.contains(screen_x, screen_y) {
                 continue;

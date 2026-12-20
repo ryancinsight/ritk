@@ -442,3 +442,7 @@ fn graphic_overlay_stays_hidden_when_the_flag_is_off() {
         &[0, 0, 0, 255, 85, 85, 85, 255, 171, 171, 171, 255, 255, 255, 255, 255,]
     );
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "tests_owned_rgba.rs"]
+mod owned_rgba;
