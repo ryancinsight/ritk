@@ -390,11 +390,9 @@ mod tests {
             writeln!(report, "{mode},{},{}", baseline[4], candidate[4])?;
         }
         let clones: Vec<_> = (0..4).map(|_| shared.clone()).collect();
-        assert!(
-            clones
-                .iter()
-                .all(|copy| copy.words().as_ptr() == shared.words().as_ptr())
-        );
+        assert!(clones
+            .iter()
+            .all(|copy| copy.words().as_ptr() == shared.words().as_ptr()));
         std::fs::write(std::env::var("RITK_PADDING_SHARE_COMPARISON")?, report)?;
         Ok(())
     }
