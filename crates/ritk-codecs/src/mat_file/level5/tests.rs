@@ -60,8 +60,16 @@ fn compressed_element(zlib: &[u8], order: ByteOrder) -> Vec<u8> {
 
 /// `elements` deflated into one `miCOMPRESSED` element.
 fn compress(elements: &[u8], order: ByteOrder) -> Vec<u8> {
+    compress_at(elements, order, flate2::Compression::default())
+}
+
+/// `elements` in one `miCOMPRESSED` element at `level`. Level 0 writes stored
+/// deflate blocks, so the zlib stream is exactly 2 + 5 + len + 4 bytes
+/// whichever deflate backend the build links; other levels' lengths depend
+/// on the backend.
+fn compress_at(elements: &[u8], order: ByteOrder, level: flate2::Compression) -> Vec<u8> {
     use std::io::Write;
-    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), level);
     encoder.write_all(elements).expect("in-memory deflate");
     compressed_element(&encoder.finish().expect("in-memory deflate"), order)
 }
@@ -196,8 +204,13 @@ fn every_truncated_level5_prefix_is_an_error() -> Result<(), MatFileError> {
 fn level5_inflates_compressed_variables() -> Result<(), MatFileError> {
     for order in [LE, BE] {
         let affine: Vec<f64> = (0..16).map(|v| f64::from(v) - 7.5).collect();
-        let first = compress(&level5_double("mat", &[4, 4], &affine, order), order);
-        assert_ne!(first.len() % 8, 0, "the next element starts unpadded");
+        let matrix = level5_double("mat", &[4, 4], &affine, order);
+        // Stored blocks fix the length at tag + zlib = 8 + (len + 11), and a
+        // Level 5 element length is a multiple of 8, so the next element
+        // starts 3 bytes past an 8-byte boundary: unpadded.
+        let first = compress_at(&matrix, order, flate2::Compression::none());
+        assert_eq!(first.len(), 8 + matrix.len() + 11);
+        assert_eq!(first.len() % 8, 3, "the next element starts unpadded");
         let bytes = level5_file(
             order,
             &[
