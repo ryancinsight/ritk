@@ -1,0 +1,124 @@
+//! Native registered surface cache: exact frames, bounded ownership and revision lifecycle.
+
+use super::*;
+use crate::session::workspace::{FileRevision, tests::fixture};
+use crate::session::save_to_file;
+use anyhow::Context;
+use std::{fmt::Write as _, path::PathBuf};
+use super::super::{NativeViewerObservation, startup::create_session};
+
+fn viewer(side: usize) -> Result<(tempfile::TempDir, PathBuf, NativeViewerSession)> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("workspace.json");
+    let mut snapshot = fixture(&path)?;
+    if side > 1 {
+        let mut mesh = String::new();
+        for row in 0..side {
+            for col in 0..side {
+                let x = row as f64 / 8.;
+                let y = col as f64 / 8.;
+                let z = 0.25 * (x * 0.7).sin() * (y * 0.4).cos();
+                writeln!(mesh, "v {} {} {}", 41. + x, 91.5 + y, 25. + z)?;
+            }
+        }
+        for row in 0..side - 1 {
+            for col in 0..side - 1 {
+                let a = row * side + col + 1;
+                let b = a + 1;
+                let c = a + side;
+                let d = c + 1;
+                writeln!(mesh, "f {a} {b} {c}\nf {b} {d} {c}")?;
+            }
+        }
+        std::fs::write(directory.path().join("surface.obj"), mesh)?;
+        snapshot.registered_workspace.as_mut().context("graph")?.meshes[0].file =
+            FileRevision::capture(&path, "surface.obj".into())?;
+    }
+    save_to_file(&snapshot, &path)?;
+    let session = create_session(
+        Some(&path),
+        None,
+        false,
+        NativePresentationSelection::Fixed(NativePresentationMode::Orthogonal),
+        true,
+        None,
+        Arc::new(NativeViewerObservation::default()),
+    )?;
+    Ok((directory, path, session))
+}
+
+fn frame(session: &NativeViewerSession) -> Result<&PresentationFrame> {
+    Ok(&session.projection.as_ref().context("surface projection")?.frame)
+}
+
+#[test]
+fn registered_surface_cache_preserves_pixels_and_releases_on_restore() -> Result<()> {
+    let (_directory, path, mut session) = viewer(1)?;
+    let initial = frame(&session)?.clone();
+    let initial_ptr = frame(&session)?.rgba().as_ptr();
+    assert!(session.rotate_registered_surface(1, 0)?);
+    let changed = frame(&session)?.clone();
+    let changed_ptr = frame(&session)?.rgba().as_ptr();
+    assert_ne!(initial, changed);
+    assert!(session.rotate_registered_surface(-1, 0)?);
+    assert_eq!(frame(&session)?, &initial);
+    assert_eq!(frame(&session)?.rgba().as_ptr(), initial_ptr);
+    assert!(session.rotate_registered_surface(1, 0)?);
+    assert_eq!(frame(&session)?, &changed);
+    assert_eq!(frame(&session)?.rgba().as_ptr(), changed_ptr);
+
+    // Unchanged angle and clamped elevation must not allocate a new frame.
+    assert!(!session.rotate_registered_surface(0, 0)?);
+    assert_eq!(frame(&session)?.rgba().as_ptr(), changed_ptr);
+    assert!(session.rotate_registered_surface(0, 127)?);
+    let clamped_ptr = frame(&session)?.rgba().as_ptr();
+    assert!(!session.rotate_registered_surface(0, 1)?);
+    assert_eq!(frame(&session)?.rgba().as_ptr(), clamped_ptr);
+    {
+        let state = session.registered.as_ref().context("subject")?;
+        assert_eq!(state.camera, [50., 85.]);
+        let expected = render_surface(state.surface.as_ref().context("scene")?, state.camera)?;
+        assert_eq!(frame(&session)?, &expected.frame);
+        assert_eq!(state.previous_surface.as_ref().context("cache")?.1.frame.rgba().len(), 512 * 512 * 4);
+    }
+    // Restoring a revision replaces the state; no old subject frame survives.
+    session.open_registered_path(&path)?;
+    assert!(session.registered.as_ref().context("subject")?.previous_surface.is_none());
+    assert_eq!(frame(&session)?, &initial);
+    Ok(())
+}
+
+#[test]
+#[ignore = "explicit same-runner release comparison"]
+fn registered_surface_cache_release_comparison() -> Result<()> {
+    use std::{hint::black_box, time::Instant};
+    let (_directory, _, mut session) = viewer(96)?;
+    let mut baseline = [0; 11];
+    let mut candidate = [0; 11];
+    // Warm both camera frames. The same immutable 18,050-triangle input
+    // and 512×512 output are used for every timed comparison.
+    assert!(session.rotate_registered_surface(1, 0)?);
+    for i in 0..11 {
+        let direction = if i % 2 == 0 { -1 } else { 1 };
+        let angle = if direction == -1 { 35. } else { 50. };
+        let expected = {
+            let state = session.registered.as_ref().context("subject")?;
+            let start = Instant::now();
+            let expected = render_surface(state.surface.as_ref().context("scene")?, [angle, 25.])?;
+            baseline[i] = start.elapsed().as_nanos();
+            expected
+        };
+        let start = Instant::now();
+        assert!(session.rotate_registered_surface(direction, 0)?);
+        candidate[i] = start.elapsed().as_nanos();
+        assert_eq!(black_box(frame(&session)?), &expected.frame);
+    }
+    baseline.sort_unstable();
+    candidate.sort_unstable();
+    let report = format!(
+        "case,triangles,width,height,baseline_ns,candidate_ns,additional_rgba_bytes\nalternating,18050,512,512,{},{},1048576\n",
+        baseline[5], candidate[5]
+    );
+    std::fs::write(std::env::var("RITK_SURFACE_CACHE_COMPARISON")?, report)?;
+    Ok(())
+}
