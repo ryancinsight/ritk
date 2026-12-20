@@ -186,7 +186,10 @@ mod tests {
                         let mut expected = actual.clone();
                         reference_merge(&mut expected, &source, offset);
                         actual.or_from(&source, offset).unwrap();
-                        assert_eq!(actual, expected, "samples={samples} offset={offset} pattern={pattern}");
+                        assert_eq!(
+                            actual, expected,
+                            "samples={samples} offset={offset} pattern={pattern}"
+                        );
                     }
                 }
             }
