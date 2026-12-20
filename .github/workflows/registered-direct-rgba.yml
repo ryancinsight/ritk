@@ -34,7 +34,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: 7effaa31506885b4f22a07ddb162bc1761b1d5b2
+          ref: 6a616569593921bf6b217e38ab4da17f4620824e
           path: baseline
           persist-credentials: false
       - name: Record baseline for comparison
