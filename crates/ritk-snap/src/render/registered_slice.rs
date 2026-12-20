@@ -13,7 +13,7 @@ use crate::geometry::affine::AffineTransform;
 use crate::session::workspace::{
     open_registered_workspace, OpenedWorkspace, PreparedReferenceToFrame,
 };
-use crate::ui::{axis_slice_dimensions, map_view_row_col_to_voxel};
+use crate::ui::{axis_slice_dimensions, map_view_row_col_to_voxel, ViewTransform};
 use crate::LoadedVolume;
 use anyhow::{ensure, Context, Result};
 use ritk_annotation::{LabelId, Visibility};
@@ -195,6 +195,27 @@ impl RegisteredViewer {
         primary_window: WindowLevel,
         primary_colormap: NamedColorMap,
     ) -> Result<RgbaImage> {
+        let mut rgba = Vec::new();
+        let size = self.render_rgba_into(
+            [pane, axis, slice],
+            primary_window,
+            primary_colormap,
+            ViewTransform::default(),
+            &mut rgba,
+        )?;
+        Ok(RgbaImage::new(size, rgba))
+    }
+
+    // Sample in display order into caller-owned staging storage. The same
+    // source-coordinate, palette and blending kernel serves both hosts.
+    fn render_rgba_into(
+        &self,
+        [pane, axis, slice]: [usize; 3],
+        primary_window: WindowLevel,
+        primary_colormap: NamedColorMap,
+        transform: ViewTransform,
+        rgba: &mut Vec<u8>,
+    ) -> Result<[usize; 2]> {
         let view = self.viewport(pane).context("unknown registered pane")?;
         let shape = self.workspace.primary().shape;
         let (width, height) = axis_slice_dimensions(shape, axis).context("invalid slice axis")?;
@@ -215,11 +236,26 @@ impl RegisteredViewer {
             .overlay
             .map(|image| self.image_index(image))
             .transpose()?;
-        let mut rgba = Vec::new();
-        rgba.try_reserve_exact(count.checked_mul(4).context("RGBA size overflow")?)?;
-        for row in 0..height {
-            for col in 0..width {
-                let voxel = map_view_row_col_to_voxel(axis, slice, row, col);
+        let bytes = count.checked_mul(4).context("RGBA size overflow")?;
+        rgba.clear();
+        rgba.try_reserve_exact(bytes)?;
+        let source_size = [width, height];
+        let [out_width, out_height] = transform.output_size(source_size);
+        let identity = transform.is_identity();
+        for row in 0..out_height {
+            for col in 0..out_width {
+                // The existing edge-coordinate transform maps pixel centres
+                // exactly (integer dimensions and half-integer centres).
+                let [source_col, source_row] = if identity {
+                    [col, row]
+                } else {
+                    let [x, y] = transform.output_to_source_coordinates(
+                        [col as f64 + 0.5, row as f64 + 0.5],
+                        source_size,
+                    );
+                    [x as usize, y as usize]
+                };
+                let voxel = map_view_row_col_to_voxel(axis, slice, source_row, source_col);
                 let reference = self.images[0]
                     .affine
                     .voxel_to_patient(voxel.map(|v| v as f64));
@@ -244,7 +280,7 @@ impl RegisteredViewer {
                 rgba.extend_from_slice(&pixel);
             }
         }
-        Ok(RgbaImage::new([width, height], rgba))
+        Ok([out_width, out_height])
     }
 
     /// The actual window used by the selected base image, for host readouts.
@@ -295,11 +331,51 @@ impl RegisteredViewer {
         crate::presentation::PresentationFrame,
         crate::ui::ViewTransform,
     )> {
-        use crate::presentation::{PresentationFrame, PresentationSpacing};
-        use crate::ui::RotationSteps;
+        use crate::presentation::PresentationFrame;
         let [pane, axis, slice] = selection;
         let image = self.render(pane, axis, slice, primary_window, primary_colormap)?;
         let mut frame = PresentationFrame::from_rgba_image(image)?;
+        let (transform, spacing) = self.frame_orientation(axis, user_transform)?;
+        frame.apply_view_transform(transform, spacing, scratch)?;
+        Ok((frame, transform))
+    }
+
+    /// Render directly into the staging allocation and publish only after the
+    /// entire frame succeeds, preserving the previous frame on failure.
+    pub(crate) fn render_frame_into(
+        &self,
+        selection: [usize; 3],
+        primary_window: WindowLevel,
+        primary_colormap: NamedColorMap,
+        user_transform: ViewTransform,
+        frame: &mut crate::presentation::PresentationFrame,
+        scratch: &mut super::FrameRenderScratch,
+    ) -> Result<ViewTransform> {
+        let (transform, spacing) = self.frame_orientation(selection[1], user_transform)?;
+        let [width, height] = self.render_rgba_into(
+            selection,
+            primary_window,
+            primary_colormap,
+            transform,
+            &mut scratch.rgba,
+        )?;
+        frame.replace_rgba_storage(
+            width.try_into()?,
+            height.try_into()?,
+            spacing,
+            &mut scratch.rgba,
+        )?;
+        Ok(transform)
+    }
+
+    fn frame_orientation(
+        &self,
+        axis: usize,
+        user_transform: ViewTransform,
+    ) -> Result<(ViewTransform, crate::presentation::PresentationSpacing)> {
+        use crate::presentation::PresentationSpacing;
+        use crate::ui::RotationSteps;
+        ensure!(axis < 3, "unknown registered slice axis");
         let primary = self.workspace.primary();
         let transform = crate::ui::coordinate_system::reading_orientation(
             axis,
@@ -318,8 +394,7 @@ impl RegisteredViewer {
             RotationSteps::Ninety | RotationSteps::TwoSeventy => spacing.swapped(),
             RotationSteps::Zero | RotationSteps::OneEighty => spacing,
         };
-        frame.apply_view_transform(transform, spacing, scratch)?;
-        Ok((frame, transform))
+        Ok((transform, spacing))
     }
 
     fn pixel(
