@@ -6020,6 +6020,7 @@ dependencies = [
  "ritk-parcellation",
  "ritk-segmentation",
  "ritk-spatial",
+ "ritk-statistics",
  "ritk-tensor-ops",
  "ritk-transform",
  "serde",
