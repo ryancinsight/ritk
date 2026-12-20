@@ -3,12 +3,16 @@ name: Mesh format interoperability
 on:
   pull_request:
     branches: [main]
-    paths:
+    paths: &mesh-format-interop-paths
       - 'crates/ritk-vtk/**'
       - 'scripts/mesh_format_reference.py'
       - '.github/workflows/mesh-format-interop.yml'
       - 'Cargo.toml'
       - 'Cargo.lock'
+  # Main writes the one cache that pull requests restore (#1631).
+  push:
+    branches: [main]
+    paths: *mesh-format-interop-paths
   workflow_dispatch:
 
 permissions:
