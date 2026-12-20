@@ -140,7 +140,9 @@ mod stack_qualification {
     #[test]
     #[ignore = "isolated child of registered_startup_stack_matrix"]
     fn registered_startup_stack_child() -> Result<()> {
-        let path = std::path::PathBuf::from(std::env::var_os("RITK_STACK_FIXTURE").context("fixture path")?);
+        let path = std::path::PathBuf::from(
+            std::env::var_os("RITK_STACK_FIXTURE").context("fixture path")?,
+        );
         let bytes: usize = std::env::var("RITK_STACK_BYTES")?.parse()?;
         std::thread::Builder::new()
             .stack_size(bytes)
@@ -176,20 +178,32 @@ mod stack_qualification {
         for kib in [256, 512, 768, 1024, 1536, 2048, 4096] {
             let bytes = kib * 1024;
             let output = Command::new(&executable)
-                .args(["registered_startup_stack_child", "--ignored", "--test-threads=1", "--nocapture"])
+                .args([
+                    "registered_startup_stack_child",
+                    "--ignored",
+                    "--test-threads=1",
+                    "--nocapture",
+                ])
                 .env("RITK_STACK_FIXTURE", &path)
                 .env("RITK_STACK_BYTES", bytes.to_string())
                 .output()?;
             let stdout = String::from_utf8_lossy(&output.stdout);
             let stderr = String::from_utf8_lossy(&output.stderr);
             if output.status.success() {
-                ensure!(stdout.contains("1 passed"), "child test did not execute: {stdout}");
+                ensure!(
+                    stdout.contains("1 passed"),
+                    "child test did not execute: {stdout}"
+                );
                 first_pass.get_or_insert(bytes);
                 println!("{bytes},pass");
             } else {
                 let overflow = stderr.to_ascii_lowercase().contains("stack overflow")
                     || output.status.code() == Some(0xc00000fdu32 as i32);
-                ensure!(overflow, "unexpected child failure at {bytes}: {}\n{stdout}\n{stderr}", output.status);
+                ensure!(
+                    overflow,
+                    "unexpected child failure at {bytes}: {}\n{stdout}\n{stderr}",
+                    output.status
+                );
                 println!("{bytes},stack_overflow");
             }
         }
