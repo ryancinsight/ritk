@@ -273,8 +273,31 @@ impl RegisteredViewer {
         crate::presentation::PresentationFrame,
         crate::ui::ViewTransform,
     )> {
+        self.render_frame_with_scratch(
+            [pane, axis, slice],
+            primary_window,
+            primary_colormap,
+            user_transform,
+            &mut super::FrameRenderScratch::default(),
+        )
+    }
+
+    /// Native hosts retain orientation storage per pane, rather than allocating
+    /// a new transformed pixel buffer at every refresh.
+    pub(crate) fn render_frame_with_scratch(
+        &self,
+        selection: [usize; 3],
+        primary_window: WindowLevel,
+        primary_colormap: NamedColorMap,
+        user_transform: crate::ui::ViewTransform,
+        scratch: &mut super::FrameRenderScratch,
+    ) -> Result<(
+        crate::presentation::PresentationFrame,
+        crate::ui::ViewTransform,
+    )> {
         use crate::presentation::{PresentationFrame, PresentationSpacing};
         use crate::ui::RotationSteps;
+        let [pane, axis, slice] = selection;
         let image = self.render(pane, axis, slice, primary_window, primary_colormap)?;
         let mut frame = PresentationFrame::from_rgba_image(image)?;
         let primary = self.workspace.primary();
@@ -295,11 +318,7 @@ impl RegisteredViewer {
             RotationSteps::Ninety | RotationSteps::TwoSeventy => spacing.swapped(),
             RotationSteps::Zero | RotationSteps::OneEighty => spacing,
         };
-        frame.apply_view_transform(
-            transform,
-            spacing,
-            &mut super::FrameRenderScratch::default(),
-        )?;
+        frame.apply_view_transform(transform, spacing, scratch)?;
         Ok((frame, transform))
     }
 
@@ -351,3 +370,7 @@ impl RegisteredViewer {
 #[cfg(test)]
 #[path = "tests_registered_slice.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tests_registered_orientation_scratch.rs"]
+mod tests_orientation_scratch;
