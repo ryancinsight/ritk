@@ -233,7 +233,17 @@ mod tests {
                     actual.try_mark(0).unwrap();
                     let run_baseline = |destination: &mut StoredPaddingMask| {
                         let start = Instant::now();
-                        reference_merge(black_box(destination), black_box(&source), offset);
+                        let destination = black_box(destination);
+                        let source = black_box(&source);
+                        if offset.is_multiple_of(WORD_BITS) {
+                            destination.ensure_words().unwrap();
+                            let word = offset / WORD_BITS;
+                            for (index, bits) in source.words.iter().copied().enumerate() {
+                                destination.words[word + index] |= bits;
+                            }
+                        } else {
+                            reference_merge(destination, source, offset);
+                        }
                         start.elapsed().as_nanos()
                     };
                     let run_candidate = |destination: &mut StoredPaddingMask| {
