@@ -363,11 +363,22 @@ impl RegisteredViewer {
                     [0.0; 3] // Unused by primary-image sampling.
                 };
                 let mut pixel = self
-                    .pixel_nearest_predecessor(base, voxel, reference, primary_window, primary_colormap)?
+                    .pixel_nearest_predecessor(
+                        base,
+                        voxel,
+                        reference,
+                        primary_window,
+                        primary_colormap,
+                    )?
                     .unwrap_or([0, 0, 0, 255]);
                 if let Some(index) = overlay
-                    && let Some(mut color) =
-                        self.pixel_nearest_predecessor(index, voxel, reference, primary_window, primary_colormap)?
+                    && let Some(mut color) = self.pixel_nearest_predecessor(
+                        index,
+                        voxel,
+                        reference,
+                        primary_window,
+                        primary_colormap,
+                    )?
                 {
                     color[3] = (view.opacity * 255.0).round() as u8;
                     crate::presentation::compose_label_pixel(&mut pixel, color);
