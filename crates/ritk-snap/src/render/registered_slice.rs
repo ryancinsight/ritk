@@ -6,9 +6,9 @@
 //! through a floating-point image or cloned into editable per-pane maps.
 
 use super::grayscale::opening_window;
-use super::reslice::sampling::{sample_volume, validate_volume};
+use super::reslice::sampling::{sample_nearest_voxel, validate_volume};
 use super::{map_scalar_value, GrayscalePresentation, NamedColorMap, ResliceError};
-use super::{ResliceInterpolation, RgbaImage, WindowLevel};
+use super::{RgbaImage, WindowLevel};
 use crate::geometry::affine::AffineTransform;
 use crate::session::workspace::{
     open_registered_workspace, OpenedWorkspace, PreparedReferenceToFrame,
@@ -332,12 +332,11 @@ impl RegisteredViewer {
                 coordinate.iter().all(|value| value.is_finite()),
                 "non-finite registered voxel"
             );
-            let value = match sample_volume(volume, coordinate, ResliceInterpolation::Nearest) {
-                Ok(value) => value,
+            match sample_nearest_voxel(volume, coordinate) {
+                Ok(sample) => sample,
                 Err(ResliceError::OutOfVolume { .. }) => return Ok(None),
                 Err(error) => return Err(error.into()),
-            };
-            (coordinate.map(|v| v.round() as usize), value)
+            }
         };
         if !value.is_finite() || volume.is_padding_at(voxel) {
             return Ok(None);
