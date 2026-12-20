@@ -8,6 +8,12 @@
 
 # CHANGELOG
 
+## ritk-tck keeps repeated header keys (unreleased)
+
+### Fixed
+
+- [patch] `ritk-tck`: a header key given on several lines (MRtrix3 writes one `roi:` line per ROI and one line per line of a multi-line property) kept only its last value. The reader now joins them with `'\n'`, as MRtrix3 does, in `TckHeader::fields` and `TckHeader::comments`, and the writer emits a multi-line field value as one `key: line` per line instead of a bare line that made the written file unreadable.
+
 ## [minor] RITK 0.5.0 provider cohort, part 1: Coeus 0.15 (unreleased)
 
 Move every `coeus-*` dependency from 0.14.0 to 0.15.0. No source changes were needed. `ritk-image` re-exports the Coeus crates and `Image` holds a Coeus tensor, so every library crate that reaches Coeus, directly or through `ritk-image`, takes a minor bump and a downstream build never mixes Coeus 0.14 and 0.15 types. `ritk-io` 0.11.0 is already an unreleased minor and keeps its version.

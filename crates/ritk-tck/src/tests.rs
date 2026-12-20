@@ -326,6 +326,60 @@ fn parse_transform() {
 }
 
 #[test]
+fn repeated_header_keys_keep_every_line() {
+    // MRtrix3 writes a multi-line property as one `key: line` per line
+    // (e.g. one `roi:` per seed/include image) and joins them with '\n'
+    // when it reads the header back.
+    let mut buf = Vec::new();
+    writeln!(buf, "mrtrix tracks").unwrap();
+    writeln!(buf, "datatype: Float32LE").unwrap();
+    writeln!(buf, "roi: seed seeds.mif").unwrap();
+    writeln!(buf, "roi: include wm.mif").unwrap();
+    writeln!(buf, "comments: first").unwrap();
+    writeln!(buf, "comments: second").unwrap();
+    writeln!(buf, "END").unwrap();
+
+    let tractogram = TckTractogram::read(buf.as_slice()).expect("valid .tck");
+    assert_eq!(
+        tractogram.header.fields["roi"],
+        "seed seeds.mif\ninclude wm.mif"
+    );
+    assert_eq!(tractogram.header.comments.as_deref(), Some("first\nsecond"));
+}
+
+#[test]
+fn multi_line_header_values_round_trip() {
+    let mut fields = HashMap::new();
+    fields.insert(
+        "roi".to_owned(),
+        "seed seeds.mif\ninclude wm.mif".to_owned(),
+    );
+    let tractogram = TckTractogram {
+        header: TckHeader {
+            fields,
+            comments: Some("first\nsecond".to_owned()),
+            ..TckHeader::default()
+        },
+        streamlines: vec![Polyline::new(vec![
+            Point3::new(1.0, 2.0, 3.0),
+            Point3::new(4.0, 5.0, 6.0),
+        ])
+        .unwrap()],
+    };
+
+    let mut out = Vec::new();
+    tractogram.write(&mut out).expect("write");
+    let read_back = TckTractogram::read(out.as_slice()).expect("read back");
+
+    assert_eq!(
+        read_back.header.fields["roi"],
+        "seed seeds.mif\ninclude wm.mif"
+    );
+    assert_eq!(read_back.header.comments.as_deref(), Some("first\nsecond"));
+    assert_eq!(read_back.streamlines.len(), 1);
+}
+
+#[test]
 fn weights_sidecar_round_trips() {
     // Two streamlines with 3 and 2 points.
     let scalars: Vec<Box<[f32]>> = vec![
