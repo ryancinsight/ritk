@@ -106,6 +106,7 @@ impl RegisteredControls {
             if contains(layout.header, x, y) {
                 if down {
                     self.open[pane] = !self.open[pane];
+                    self.lists[pane] = None;
                 }
                 if let Some(button) = button {
                     self.capture = Some(Capture {
@@ -133,6 +134,31 @@ impl RegisteredControls {
                     }
                     return Some(Self::outcome(false, None));
                 }
+                if let Some(list) = self.lists[pane] {
+                    self.capture = Some(Capture {
+                        pane,
+                        slider: None,
+                        button: PointerButton::Left,
+                    });
+                    let choice = list.choice(index, self.image_count);
+                    if index == 4 && self.image_count > super::AcquisitionList::PAGE {
+                        self.lists[pane] = Some(super::AcquisitionList {
+                            start: list.next(self.image_count),
+                            ..list
+                        });
+                    } else if index == 0 || choice.is_some() {
+                        self.lists[pane] = None;
+                    }
+                    let action = choice.map(|slot| WindowAction::Registered {
+                        pane,
+                        control: if list.overlay {
+                            Control::ChooseOverlay(slot)
+                        } else {
+                            Control::ChooseBase(slot)
+                        },
+                    });
+                    return Some(Self::outcome(true, action));
+                }
                 let mut slider = None;
                 let control = match index {
                     0 | 1 => {
@@ -143,6 +169,12 @@ impl RegisteredControls {
                         } else {
                             None
                         };
+                        if direction.is_none() {
+                            self.lists[pane] = Some(super::AcquisitionList {
+                                overlay: index == 1,
+                                start: 0,
+                            });
+                        }
                         direction.map(|direction| {
                             if index == 0 {
                                 Control::StepBase(direction)
@@ -173,7 +205,7 @@ impl RegisteredControls {
                     button: PointerButton::Left,
                 });
                 return Some(Self::outcome(
-                    control.is_some(),
+                    control.is_some() || self.lists[pane].is_some(),
                     control.map(|control| WindowAction::Registered { pane, control }),
                 ));
             }

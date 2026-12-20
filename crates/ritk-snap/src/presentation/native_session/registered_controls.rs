@@ -28,6 +28,8 @@ const WIDTH: i32 = 246;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Control {
+    ChooseBase(usize),
+    ChooseOverlay(usize),
     StepBase(i8),
     StepOverlay(i8),
     ImageOpacity(u8),
@@ -53,7 +55,33 @@ struct Capture {
 pub(super) struct RegisteredControls {
     // Menus are explicitly pinned until toggled closed; each pane is independent.
     open: [bool; 3],
+    lists: [Option<AcquisitionList>; 3],
+    image_count: usize,
     capture: Option<Capture>,
+}
+
+#[derive(Clone, Copy)]
+struct AcquisitionList {
+    overlay: bool,
+    start: usize,
+}
+
+impl AcquisitionList {
+    const PAGE: usize = 3;
+
+    fn choice(self, row: usize, count: usize) -> Option<usize> {
+        let index = self.start + row.checked_sub(1)?;
+        (row <= Self::PAGE && index < count).then_some(index)
+    }
+
+    fn next(self, count: usize) -> usize {
+        let next = self.start + Self::PAGE;
+        if next < count {
+            next
+        } else {
+            0
+        }
+    }
 }
 
 struct Layout {
@@ -118,6 +146,13 @@ fn slider_action(kind: DragKind, rect: Rect, x: f64) -> Control {
 }
 
 impl RegisteredControls {
+    pub(super) fn new(image_count: usize) -> Self {
+        Self {
+            image_count,
+            ..Self::default()
+        }
+    }
+
     pub(super) fn owns_capture(&self) -> bool {
         self.capture.is_some()
     }
@@ -409,6 +444,24 @@ mod tests {
             )?;
         }
 
+        // Select by name, including the explicit no-overlay entry.
+        click(&mut viewer, center(first.rows[1]))?;
+        if let Some(output) = std::env::var_os("RITK_REGISTERED_CAPTURE_DIR") {
+            let path = std::path::PathBuf::from(output).join("registered-dropdown.png");
+            super::super::save_capture(&viewer.framebuffer, &path)?;
+        }
+        click(&mut viewer, center(first.rows[1]))?;
+        let state = viewer.registered.as_ref().context("subject")?;
+        assert_eq!(state.model.viewport(0).context("pane")?.overlay, None);
+        click(&mut viewer, center(first.rows[0]))?;
+        click(&mut viewer, center(first.rows[2]))?;
+        let state = viewer.registered.as_ref().context("subject")?;
+        assert_eq!(
+            state.model.viewport(0).context("pane")?.base,
+            RegisteredImage::Secondary(0)
+        );
+        assert!(state.controls.lists[0].is_none());
+
         let after = assets
             .iter()
             .map(fs::read)
@@ -445,6 +498,24 @@ mod tests {
         assert_eq!(percent(slider, 100.), 50);
         assert_eq!(percent(slider, 150.), 100);
         assert_eq!(percent(slider, 500.), 100);
+    }
+
+    #[test]
+    fn registered_list_pages_cover_all_acquisitions() {
+        let mut list = AcquisitionList {
+            overlay: true,
+            start: 0,
+        };
+        for start in [0, 3, 6] {
+            assert_eq!(list.start, start);
+            assert_eq!(list.choice(1, 7), Some(start));
+            assert_eq!(list.choice(4, 7), None);
+            if start == 6 {
+                assert_eq!(list.choice(2, 7), None);
+            }
+            list.start = list.next(7);
+        }
+        assert_eq!(list.start, 0);
     }
 
     #[test]
