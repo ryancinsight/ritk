@@ -115,6 +115,8 @@ fn registered_native_subject_controls() -> Result<()> {
     let initial_second = viewer.views[1].frame.clone();
 
     let first = Layout::for_pane(&viewer.viewports[0]).context("first menu")?;
+    let panel = viewer.viewports[0].panel_rect()?;
+    assert!(first.header.x >= panel.x + panel.width / 2 + HEIGHT);
     click(&mut viewer, center(first.header))?;
     assert!(
         viewer

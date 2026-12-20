@@ -96,9 +96,17 @@ impl Layout {
             return None;
         }
         let inset = super::slice_scrollbar::RIGHT_GUTTER + 6;
-        let width = WIDTH.min(panel.width - inset - 6);
+        // Leave the top anatomical direction visible even when the menu is
+        // pinned. Narrow panes can place the menu below the marker instead.
+        let beside = panel.width / 2 - inset - HEIGHT;
+        let below = beside < 180 && panel.height >= HEIGHT * 8 + 4;
+        let width = if below || beside < 120 {
+            WIDTH.min(panel.width - inset - 6)
+        } else {
+            WIDTH.min(beside)
+        };
         let x = panel.x + panel.width - width - inset;
-        let y = panel.y + HEIGHT + 2;
+        let y = panel.y + HEIGHT + 2 + if below { HEIGHT } else { 0 };
         let header = Rect::new(x, y, width, HEIGHT);
         let rows =
             std::array::from_fn(|i| Rect::new(x, y + (i as i32 + 1) * HEIGHT, width, HEIGHT));
