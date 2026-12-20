@@ -18,6 +18,14 @@
 - [patch] `ritk-trk`: a header with `vox_to_ras[3][3] == 0` (version 1, or a matrix that was not recorded) is read and written with the identity, as nibabel does, and the reader returns that identity in the header; points used to collapse to the origin. A recorded affine that is non-finite or singular is the new `TrkError::InvalidVoxToRas` on both read and write, where the writer used to substitute the identity silently (#1662).
 - [patch] `ritk-trk`: the reader takes the byte order from `hdr_size` and decodes a big-endian file's header and records byte-swapped instead of rejecting it with `InvalidHeaderSize`. Both orders share one decoder monomorphized per byte order. The writer still writes little-endian (#1663).
 
+## MRtrix .mif reader and writer fixes (unreleased)
+
+### Fixed
+
+- [patch] `ritk-mif`: a zero, negative or non-finite `vox` size makes `read_mif` and `read_mif_series` return `MifError::InvalidField { field: "vox", .. }` instead of panicking, with or without a `transform`. A `transform` with a non-finite entry, a zero or overflowing direction column, or linearly dependent columns is `InvalidField { field: "transform", .. }`; a zero column used to become a made-up unit axis with spacing 1 ([#1664](https://github.com/ryancinsight/ritk/issues/1664)).
+- [patch] `ritk-mif`: `write_mif_series` rejects a volume whose direction or coordinate map differs from volume 0, as its documentation promised; it used to write every volume with volume 0's direction. The check is `Image::ensure_same_physical_space`, so origin and spacing are now compared with its ITK tolerances instead of exactly ([#1665](https://github.com/ryancinsight/ritk/issues/1665)).
+- [patch] `ritk-mif`: header lines drop everything from the first `#`, as MRtrix3 `KeyValue::next` does, so `vox: 2,2,2 # mm` and trailing comments on `dim`, `transform`, `layout`, `scaling`, `file` and `END` lines parse ([#1666](https://github.com/ryancinsight/ritk/issues/1666)).
+
 ## GIFTI signed label keys (unreleased)
 
 `ritk-gifti` 0.1.0 is not yet published, so these land in its first release without a version bump ([#1669](https://github.com/ryancinsight/ritk/issues/1669)).
@@ -118,6 +126,8 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 - [minor] `ritk-nifti`: ranks 1–7 parse at every layer. `NiftiDocument` and `to_stored_series` read ranks 5–7 as flattened `Unspecified` volumes and the metadata writers restore their extents; the `f32` image readers read ranks 1 and 2 as 3-D volumes and refuse non-unit axes past `dim[4]` with the typed `NiftiRankError` ([#1638](https://github.com/ryancinsight/ritk/issues/1638)).
 - [patch] `ritk-nifti`: the stored-series writer keeps the source `scl_slope`/`scl_inter` bytes when they decode to the written calibration, so an unscaled file stored with `scl_slope = 0` (dcm2niix's OpenNeuro T1w) round-trips byte for byte; every readable `test_data` NIfTI file is now tested bit-exact, and `NiftiDocument::metadata` returns the metadata parsed once at construction ([#1636](https://github.com/ryancinsight/ritk/issues/1636)).
 - [patch] `ritk-nifti`: on a resampled, cropped or reoriented grid the metadata writers carry `dim_info` and slice timing through the source-to-written voxel correspondence instead of copying them: permuted or flipped axes are renamed, a crop shifts `slice_start`/`slice_end`, a flip reverses them and the slice order, and timing whose slices are no longer written (new slice spacing, sub-slice shift, dropped timed slice) is cleared; edited or new slice timing is checked against the written grid, and `cal_min`/`cal_max` stay as given ([#1636](https://github.com/ryancinsight/ritk/issues/1636)).
+
+- [minor] `ritk-nifti`: share one original document allocation with extension payload views and document clones; detached extension/metadata clones own only their payloads. Migrate the unreleased public `NiftiExtension.data` field to `data()`, `data_mut()`, and `replace_data(Vec<u8>)`; the constructor and editable extension order/code are retained. Avoid discarded extension allocations and bound extension descriptor storage independently of payload bytes. Correct inherited slice timing when an edited acquisition axis no longer maps to the source axis; add independent NiBabel fixtures. ([#1682](https://github.com/ryancinsight/ritk/issues/1682)).
 
 ## ritk-filter 0.8.0 (unreleased; was 0.7.1 before the Coeus 0.15 cohort)
 

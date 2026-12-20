@@ -13,6 +13,8 @@ PAIRS = {1: nib.Nifti1Pair, 2: nib.Nifti2Pair}
 CASE_COUNT = 2 * 2 * len(TYPES) * 2 * 2 + 24
 SHAPE = (4, 3, 2)
 EXT = b"ritk-independent-extension"
+OPAQUE = b"\x01\x00\xfeopaque\x00\x02"
+EDITED = b"edited by ritk, independent payload"
 Q = np.diag([1.25, 2.5, -4., 1.])
 Q[:3, 3] = [7, -11, 13]
 S = np.array([[0, -2.5, 0, -9], [1.25, 0, 0, 21],
@@ -68,7 +70,14 @@ def generate(root):
         img.set_sform(S, code=2 if mode == "scaled" else 0)
         img.header.set_xyzt_units("mm", "sec")
         img.header["descrip"] = b"independent oracle"
+        img.header["aux_file"] = b"oracle.lut"
+        img.header.set_dim_info(freq=0, phase=1, slice=2)
+        img.header.set_intent("t test", (17,), name="independent")
+        img.header["cal_min"], img.header["cal_max"] = -6., 7.
+        img.header["slice_code"], img.header["slice_start"], img.header["slice_end"] = 2, 0, 1
+        img.header["slice_duration"], img.header["toffset"] = 0.125, 1.5
         img.header.extensions.append(nib.nifti1.Nifti1Extension(6, EXT))
+        img.header.extensions.append(nib.nifti1.Nifti1Extension(4242, OPAQUE))
         img.header.set_slope_inter(*((1., 0.) if mode == "identity" else (-0.5, 8.)))
         name = f"{version}-{'be' if endian == '>' else 'le'}-{kind}-{mode}"
         if paired:
@@ -181,15 +190,25 @@ def verify(folder):
     else:
         offset = p.offset
         assert (folder / "copy.nii").read_bytes() == original
-    assert output("copy").header.extensions[0].get_content() == EXT
+    assert [(e.get_code(), e.content) for e in output("copy").header.extensions] == [
+        (6, EXT), (4242, OPAQUE)]
     # Header fields and extensions survive the image metadata round trip.
     meta = output("meta")
-    for key in ("descrip", "aux_file", "intent_code", "intent_name", "dim_info",
-                "qform_code", "sform_code", "xyzt_units", "slice_code",
+    for key in ("descrip", "aux_file", "intent_code", "intent_name", "intent_p1",
+                "intent_p2", "intent_p3", "dim_info", "qform_code", "sform_code",
+                "xyzt_units", "slice_code", "slice_start", "slice_end",
                 "slice_duration", "toffset", "cal_min", "cal_max"):
         np.testing.assert_array_equal(meta.header[key], h[key], err_msg=key)
-    assert [e.get_content() for e in meta.header.extensions] == [
-        e.get_content() for e in h.extensions]
+    assert [(e.get_code(), e.content) for e in meta.header.extensions] == [
+        (e.get_code(), e.content) for e in h.extensions]
+    # RITK writes an independently readable edit with an opaque block retained,
+    # a deleted/replaced comment, and recomputed prefix length.
+    edit = output("edited")
+    assert edit.header["descrip"] == b"edited by RITK"
+    assert [(e.get_code(), e.content) for e in edit.header.extensions] == [
+        (4242, OPAQUE), (6, EDITED)]
+    exact(edit.dataobj.get_unscaled(), expected)
+    np.testing.assert_allclose(edit.affine, src.affine, atol=1e-6)
     np.testing.assert_allclose(meta.affine, src.affine, atol=1e-6)
     fields = np.frombuffer(original, dtype=h.structarr.dtype, count=1)[0]
     parsed = (folder / "header").read_text().translate(str.maketrans("", "", "[],"))

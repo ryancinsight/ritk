@@ -49,7 +49,7 @@ pub(crate) fn normalize_pair(bytes: &mut Vec<u8>) -> Result<u64> {
             u64::try_from(value)?
         }
     };
-    let range = NiftiHeader::parse(bytes)?.volume_byte_range(usize::MAX)?;
+    let range = NiftiHeader::parse_without_extensions(bytes)?.volume_byte_range(usize::MAX)?;
     ensure!(
         (range.end as u64).saturating_add(skip) <= crate::document::MAX_DOCUMENT_BYTES,
         "paired NIfTI exceeds decoded size limit"

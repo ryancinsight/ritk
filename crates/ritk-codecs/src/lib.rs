@@ -17,6 +17,7 @@
 //! dependencies — all DICOM codec paths (decode and the JPEG 2000 / JPEG-LS
 //! encoders) are pure Rust with no C/C++ FFI.
 
+pub mod analyze_nifti1_layout;
 pub mod byte_decode;
 pub(crate) mod dimensions;
 pub mod jpeg;
