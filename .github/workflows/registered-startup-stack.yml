@@ -3,6 +3,10 @@ on:
   push:
     branches:
       - 'perf/registered-startup-stack-e731712'
+  pull_request:
+    paths:
+      - 'crates/ritk-snap/src/presentation/native_session/startup.rs'
+      - '.github/workflows/registered-startup-stack.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -31,6 +35,12 @@ jobs:
           cargo test --locked -p ritk-snap --lib registered_startup_stack_matrix -- --ignored --nocapture | tee stack-debug.txt
           grep -F 'minimum_tested_passing_stack_bytes=' stack-debug.txt
           grep -F '1 passed; 0 failed' stack-debug.txt
+      - name: Install Linux memory profiler
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y valgrind time
+          echo "RITK_PROFILE_STARTUP=1" >> "$GITHUB_ENV"
       - name: Release reservation matrix
         shell: bash
         run: |
@@ -38,6 +48,14 @@ jobs:
           cargo test --locked --release -p ritk-snap --lib registered_startup_stack_matrix -- --ignored --nocapture | tee stack-release.txt
           grep -F 'minimum_tested_passing_stack_bytes=' stack-release.txt
           grep -F '1 passed; 0 failed' stack-release.txt
+      - name: Check release process measurements
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Ex '[1-9][0-9]*' startup-rss.txt
+          echo "native_peak_rss_kib=$(cat startup-rss.txt)"
+          awk -F= '/^mem_stacks_B=/ { if ($2+0 > peak) peak=$2+0 } END { if (!peak) exit 1; print "massif_max_observed_stack_bytes=" peak }' startup.massif
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -45,5 +63,7 @@ jobs:
           path: |
             stack-debug.txt
             stack-release.txt
+            startup-rss.txt
+            startup.massif
           if-no-files-found: error
           retention-days: 7

@@ -27,7 +27,7 @@ pub(super) fn create_session(
             selected_uid.is_none() && comparison_uid.is_none(),
             "registered workspaces specify exact source acquisitions"
         );
-        let (app, state, projection) = super::registered::prepare(path, presentation_mode)?;
+        let (app, state, projection, views) = super::registered::prepare(path, presentation_mode)?;
         let mut session = NativeViewerSession::new_with_browser(
             SnapApp::default(),
             observation,
@@ -38,7 +38,7 @@ pub(super) fn create_session(
             None,
         )?;
         session.app = app;
-        session.install_registered(state, projection);
+        session.install_registered(state, projection, views);
         session.refresh_frame()?;
         session.observation.initial_frame_width.store(
             session.views[0].frame().width(),
@@ -205,6 +205,39 @@ mod stack_qualification {
                     output.status
                 );
                 println!("{bytes},stack_overflow");
+            }
+        }
+        if std::env::var_os("RITK_PROFILE_STARTUP").is_some() {
+            for (program, options) in [
+                ("/usr/bin/time", &["-o", "startup-rss.txt", "-f", "%M"][..]),
+                (
+                    "valgrind",
+                    &[
+                        "--tool=massif",
+                        "--stacks=yes",
+                        "--heap=no",
+                        "--time-unit=B",
+                        "--massif-out-file=startup.massif",
+                    ][..],
+                ),
+            ] {
+                let output = Command::new(program)
+                    .args(options)
+                    .arg(&executable)
+                    .args([
+                        "registered_startup_stack_child",
+                        "--ignored",
+                        "--test-threads=1",
+                    ])
+                    .env("RITK_STACK_FIXTURE", &path)
+                    .env("RITK_STACK_BYTES", "4194304")
+                    .output()?;
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                ensure!(
+                    output.status.success() && stdout.contains("1 passed"),
+                    "{program} failed: {stdout} {}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
             }
         }
         let minimum = first_pass.context("no stack reservation passed")?;
