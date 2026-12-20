@@ -203,7 +203,7 @@ impl GpuVolumeRenderer {
             vr_bgl,
             vol_buffer: None,
             vol_size: None,
-            vol_data_ptr: None,
+            vol_data: std::sync::Weak::new(),
             mip_cache: None,
             vr_cache: None,
             mip_pending: None,
@@ -234,7 +234,7 @@ impl GpuVolumeRenderer {
     /// readback fails. Callers use the CPU path only for those terminal states;
     /// [`GpuRenderResult::Pending`] keeps the projection dirty for a later
     /// frame.
-    pub(crate) fn render_mip(
+    pub fn render_mip(
         &mut self,
         volume: &LoadedVolume,
         wl: WindowLevel,
@@ -334,10 +334,9 @@ impl GpuVolumeRenderer {
             return GpuRenderResult::Failed;
         };
         let rx = {
-            let cache = self
-                .mip_cache
-                .as_ref()
-                .expect("infallible: validated precondition");
+            let Some(cache) = &self.mip_cache else {
+                return GpuRenderResult::Failed;
+            };
             submit_mip_async(
                 &self.ctx,
                 &self.mip_pipeline,
@@ -370,7 +369,7 @@ impl GpuVolumeRenderer {
     /// Returns [`GpuRenderResult::Unsupported`] for an unsupported input or
     /// device and [`GpuRenderResult::Failed`] after a GPU submission/readback
     /// error.
-    pub(crate) fn render_vr(
+    pub fn render_vr(
         &mut self,
         volume: &LoadedVolume,
         wl: WindowLevel,
@@ -463,10 +462,9 @@ impl GpuVolumeRenderer {
             return GpuRenderResult::Failed;
         };
         let rx = {
-            let cache = self
-                .vr_cache
-                .as_ref()
-                .expect("infallible: validated precondition");
+            let Some(cache) = &self.vr_cache else {
+                return GpuRenderResult::Failed;
+            };
             submit_vr_async(
                 &self.ctx,
                 &self.vr_pipeline,
