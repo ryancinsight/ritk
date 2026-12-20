@@ -1,11 +1,11 @@
 //! Native registered surface cache: exact frames, bounded ownership and revision lifecycle.
 
+use super::super::{startup::create_session, NativeViewerObservation};
 use super::*;
-use crate::session::workspace::{FileRevision, tests::fixture};
 use crate::session::save_to_file;
+use crate::session::workspace::{tests::fixture, FileRevision};
 use anyhow::Context;
 use std::{fmt::Write as _, path::PathBuf};
-use super::super::{NativeViewerObservation, startup::create_session};
 
 fn viewer(side: usize) -> Result<(tempfile::TempDir, PathBuf, NativeViewerSession)> {
     let directory = tempfile::tempdir()?;
@@ -31,8 +31,12 @@ fn viewer(side: usize) -> Result<(tempfile::TempDir, PathBuf, NativeViewerSessio
             }
         }
         std::fs::write(directory.path().join("surface.obj"), mesh)?;
-        snapshot.registered_workspace.as_mut().context("graph")?.meshes[0].file =
-            FileRevision::capture(&path, "surface.obj".into())?;
+        snapshot
+            .registered_workspace
+            .as_mut()
+            .context("graph")?
+            .meshes[0]
+            .file = FileRevision::capture(&path, "surface.obj".into())?;
     }
     save_to_file(&snapshot, &path)?;
     let session = create_session(
@@ -48,7 +52,11 @@ fn viewer(side: usize) -> Result<(tempfile::TempDir, PathBuf, NativeViewerSessio
 }
 
 fn frame(session: &NativeViewerSession) -> Result<&PresentationFrame> {
-    Ok(&session.projection.as_ref().context("surface projection")?.frame)
+    Ok(&session
+        .projection
+        .as_ref()
+        .context("surface projection")?
+        .frame)
 }
 
 #[test]
@@ -79,11 +87,26 @@ fn registered_surface_cache_preserves_pixels_and_releases_on_restore() -> Result
         assert_eq!(state.camera, [50., 85.]);
         let expected = render_surface(state.surface.as_ref().context("scene")?, state.camera)?;
         assert_eq!(frame(&session)?, &expected.frame);
-        assert_eq!(state.previous_surface.as_ref().context("cache")?.1.frame.rgba().len(), 512 * 512 * 4);
+        assert_eq!(
+            state
+                .previous_surface
+                .as_ref()
+                .context("cache")?
+                .1
+                .frame
+                .rgba()
+                .len(),
+            512 * 512 * 4
+        );
     }
     // Restoring a revision replaces the state; no old subject frame survives.
     session.open_registered_path(&path)?;
-    assert!(session.registered.as_ref().context("subject")?.previous_surface.is_none());
+    assert!(session
+        .registered
+        .as_ref()
+        .context("subject")?
+        .previous_surface
+        .is_none());
     assert_eq!(frame(&session)?, &initial);
     Ok(())
 }
