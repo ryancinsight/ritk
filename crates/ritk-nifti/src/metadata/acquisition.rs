@@ -219,7 +219,9 @@ fn carry_slice_timing(
     let first = transform(timing.start)?;
     let last = transform(source_end)?;
     let (start, end) = (first.min(last), first.max(last));
-    if start < 0 || end > written_last {
+    if start < 0 || end > written_last || (end == 0 && written_last != 0) {
+        // A lone timed slice at index zero cannot be encoded when other
+        // slices exist: the zero end sentinel denotes the last slice.
         return None;
     }
     let code = if sign < 0 {
