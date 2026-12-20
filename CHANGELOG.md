@@ -8,6 +8,51 @@
 
 # CHANGELOG
 
+## TrackVis reader and writer fixes (unreleased)
+
+`ritk-trk` now follows three TrackVis header rules it ignored: an unstored streamline count, an unrecorded `vox_to_ras`, and the byte order `hdr_size` declares ([#1661](https://github.com/ryancinsight/ritk/issues/1661), [#1662](https://github.com/ryancinsight/ritk/issues/1662), [#1663](https://github.com/ryancinsight/ritk/issues/1663)). `ritk-trk` 0.2.0 is unreleased and keeps its version.
+
+### Fixed
+
+- [patch] `ritk-trk`: `n_count == 0` means the count was not stored, so `TrkTractogram::read` reads records until the input ends at a record boundary instead of returning no streamlines; a record cut short is still `UnexpectedEof`. `TrkTractogram::write` stores the number of streamlines as `n_count` and 1000 as `hdr_size` instead of copying the header, so the default header no longer writes a file that reads back empty, and it returns the new `TrkError::PerStreamlineCountMismatch` or `PerStreamlineLengthMismatch` instead of panicking or dropping data when `scalars` or `properties` disagree with the streamlines or the header counts. A streamline with more points than the reader accepts (100 000) is `InvalidPointCount` on write (#1661).
+- [patch] `ritk-trk`: a header with `vox_to_ras[3][3] == 0` (version 1, or a matrix that was not recorded) is read and written with the identity, as nibabel does, and the reader returns that identity in the header; points used to collapse to the origin. A recorded affine that is non-finite or singular is the new `TrkError::InvalidVoxToRas` on both read and write, where the writer used to substitute the identity silently (#1662).
+- [patch] `ritk-trk`: the reader takes the byte order from `hdr_size` and decodes a big-endian file's header and records byte-swapped instead of rejecting it with `InvalidHeaderSize`. Both orders share one decoder monomorphized per byte order. The writer still writes little-endian (#1663).
+
+## Analyze SPM .mat sidecar (unreleased)
+
+The Analyze header stores the origin only as whole voxels in `originator` and has no direction, so `write_analyze` rounded an origin between voxels by up to half a voxel without a word, while `write_analyze_stored` refused it. SPM99/SPM2 and nibabel's `Spm99AnalyzeImage`/`Spm2AnalyzeImage` keep the exact voxel-to-world affine in a `<name>.mat` sidecar; RITK now reads and writes it the same way ([#1670](https://github.com/ryancinsight/ritk/issues/1670)).
+
+- [patch] `ritk-codecs` 0.9.1: new `mat_file` module. `read_mat` returns the real numeric variables of a Level 4 or Level 5 (v6 and v7) MAT-file in either byte order, widening any storage type to `f64`, and skips text, sparse, logical, complex, cell and struct variables; `write_mat4` writes Level 4 `f64` matrices as `scipy.io.savemat(format='4')` does. Compressed (v7) elements are inflated with `flate2` and read as scipy's `loadmat` reads them, bounded to 64 MiB inflated per file; v7.3 HDF5 files and VAX/Cray number formats are reported as unsupported. Every size is checked against the input before allocation, so a truncated or oversized file is an error, never a panic. It is the shared root for `.mat` sidecars and ITK's `MatlabTransformIO` files (#1606) (#1670).
+- [patch] `ritk-image` 0.8.0: `file_axes_affine` and `metadata_from_file_axes_affine` convert between RITK geometry and a voxel-to-world affine over file axes `[x, y, z]`; `SignedAxisPermutation::nearest` relabels any direction onto the nearest signed axis permutation and `reexpress_direction` gives the relabeled grid's direction (#1670).
+- [minor] `ritk-analyze` 0.7.0: `write_analyze` and `write_analyze_stored` also write `<name>.mat` with nibabel's `M` and `mat` (1-based, `mat` including SPM's default x-flip) and `ritk_affine`, the 0-based affine that keeps an origin between voxels bit-exact. An origin between voxels, an origin beyond the `originator` range, and in the compute writer an oblique or sheared direction no longer error or lose precision; the stored writer also accepts a spacing outside binary32. The header keeps the nearest whole-voxel `originator`, saturated at the `i16` range and moved one voxel off the all-zero "unset" value, so FSL and ITK still read the best header approximation (#1670).
+- [minor] `ritk-analyze` 0.7.0: `read_analyze` and `read_analyze_stored` take origin, spacing and direction from a sibling `.mat` when one exists, preferring `mat` to `M` and replacing the header geometry as nibabel does; an empty `.mat` leaves the header in force. A `.mat` with neither variable, a non-affine matrix or an unreadable file is an error, reported by the stored reader as the new `AnalyzeStoredReadError::Sidecar`. Without a `.mat` the header geometry is used, in the frame of the next entry (#1670).
+- [minor] `ritk-analyze` 0.7.0: Analyze pairs are read and written in SPM's default frame, as SPM, nibabel, FSL and ITK read them: RAS `diag(-sx, sy, sz)` converted to LPS with `diag(-1, -1, 1)` as ritk-nifti does, so file Y now advances `-y` and voxel 0 sits at `(-(o1-1)sx, +(o2-1)sy, -(o3-1)sz)`. A header-only pair was mirrored front to back before: the MNI 2 mm template's voxel 0 read at LPS `(-90, -126, -72)` instead of `(-90, 126, -72)`. The new `analyze_direction()` is the header frame; the compute writer relabels onto it, and the stored writer accepts only it, so a stored series in the old `file_axes_direction()` is now refused. The `.mat` sidecar uses the same frame and holds no `-0.0`, matching nibabel's bytes; a non-finite origin error names its axis again ([#1675](https://github.com/ryancinsight/ritk/issues/1675)).
+- [patch] `ritk-analyze` 0.7.0: every pair member follows the case of the given extension, as SPM's `read_extras` and nibabel name them: `NAME.HDR` reads and writes `NAME.IMG` and the sidecar `NAME.MAT`. An upper-case pair could not be read before on a case-sensitive file system (#1670).
+
+## MRtrix .mif reader and writer fixes (unreleased)
+
+### Fixed
+
+- [patch] `ritk-mif`: a zero, negative or non-finite `vox` size makes `read_mif` and `read_mif_series` return `MifError::InvalidField { field: "vox", .. }` instead of panicking, with or without a `transform`. A `transform` with a non-finite entry, a zero or overflowing direction column, or linearly dependent columns is `InvalidField { field: "transform", .. }`; a zero column used to become a made-up unit axis with spacing 1 ([#1664](https://github.com/ryancinsight/ritk/issues/1664)).
+- [patch] `ritk-mif`: `write_mif_series` rejects a volume whose direction or coordinate map differs from volume 0, as its documentation promised; it used to write every volume with volume 0's direction. The check is `Image::ensure_same_physical_space`, so origin and spacing are now compared with its ITK tolerances instead of exactly ([#1665](https://github.com/ryancinsight/ritk/issues/1665)).
+- [patch] `ritk-mif`: header lines drop everything from the first `#`, as MRtrix3 `KeyValue::next` does, so `vox: 2,2,2 # mm` and trailing comments on `dim`, `transform`, `layout`, `scaling`, `file` and `END` lines parse ([#1666](https://github.com/ryancinsight/ritk/issues/1666)).
+
+## GIFTI signed label keys (unreleased)
+
+`ritk-gifti` 0.1.0 is not yet published, so these land in its first release without a version bump ([#1669](https://github.com/ryancinsight/ritk/issues/1669)).
+
+- [minor] `ritk-gifti`: `GiftiLabel::new` takes and `GiftiLabel::key` returns `i32` instead of `u32`. GIFTI 1.0 section 2.6 keys match `NIFTI_TYPE_INT32` label arrays, so a `Key="-1"` "unknown" or medial-wall entry now reads instead of making the whole document unreadable (#1669).
+- [patch] `ritk-gifti`: the writer escapes a carriage return in metadata names and values, label names and transform spaces as `&#13;`, so a `"\r\n"` value reads back unchanged instead of as `"\n"` (#1669).
+
+## MetaImage boolean fields and ASCII data (unreleased)
+
+MetaIO (`metaObject.cxx` `M_Read`) decides every boolean header field by its first character: `T`, `t` or `1` is true, anything else false ([#1667](https://github.com/ryancinsight/ritk/issues/1667), [#1668](https://github.com/ryancinsight/ritk/issues/1668)).
+
+- [patch] `ritk-codecs` 0.9.1: `parse_metaio_bool` implements that rule once. Every change since the published 0.9.0, the #1305 padding decoders included, is additive, so the manifest now carries 0.9.1, the version the release cohort (#1558) already plans (#1667).
+- [patch] `ritk-codecs` 0.9.1: `ByteOrder::from_metaimage_msb` reads `1`, `T` and `t` as big-endian through `parse_metaio_bool`; it accepted only `TRUE` in any case, so `BinaryDataByteOrderMSB = 1` data read byte-swapped (#1667).
+- [patch] `ritk-metaimage` 0.6.0: `BinaryDataByteOrderMSB`, `ElementByteOrderMSB`, `CompressedData` and `BinaryData` all use `parse_metaio_bool`. `CompressedData = 1` or `T` inflates the payload instead of failing the length check (#1667).
+- [patch] `ritk-metaimage` 0.6.0: `BinaryData = False` reads whitespace-separated ASCII values, scientific notation included, instead of decoding the text as binary. The value count must equal the `DimSize` product; a malformed token, a fractional or out-of-range value for an integer type, `CompressedData = True` or `HeaderSize = -1` is an error, reported by the new `MetaImageError::AsciiSampleCount` and `InvalidAsciiSample` variants or `InvalidField`. The writer still writes binary (#1668).
+
 ## [minor] RITK 0.5.0 provider cohort, part 1: Coeus 0.15 (unreleased)
 
 Move every `coeus-*` dependency from 0.14.0 to 0.15.0. No source changes were needed. `ritk-image` re-exports the Coeus crates and `Image` holds a Coeus tensor, so every library crate that reaches Coeus, directly or through `ritk-image`, takes a minor bump and a downstream build never mixes Coeus 0.14 and 0.15 types. `ritk-io` 0.11.0 is already an unreleased minor and keeps its version.
@@ -93,6 +138,8 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 - [patch] `ritk-nifti`: the stored-series writer keeps the source `scl_slope`/`scl_inter` bytes when they decode to the written calibration, so an unscaled file stored with `scl_slope = 0` (dcm2niix's OpenNeuro T1w) round-trips byte for byte; every readable `test_data` NIfTI file is now tested bit-exact, and `NiftiDocument::metadata` returns the metadata parsed once at construction ([#1636](https://github.com/ryancinsight/ritk/issues/1636)).
 - [patch] `ritk-nifti`: on a resampled, cropped or reoriented grid the metadata writers carry `dim_info` and slice timing through the source-to-written voxel correspondence instead of copying them: permuted or flipped axes are renamed, a crop shifts `slice_start`/`slice_end`, a flip reverses them and the slice order, and timing whose slices are no longer written (new slice spacing, sub-slice shift, dropped timed slice) is cleared; edited or new slice timing is checked against the written grid, and `cal_min`/`cal_max` stay as given ([#1636](https://github.com/ryancinsight/ritk/issues/1636)).
 
+- [minor] `ritk-nifti`: share one original document allocation with extension payload views and document clones; detached extension/metadata clones own only their payloads. Migrate the unreleased public `NiftiExtension.data` field to `data()`, `data_mut()`, and `replace_data(Vec<u8>)`; the constructor and editable extension order/code are retained. Avoid discarded extension allocations and bound extension descriptor storage independently of payload bytes. Correct inherited slice timing when an edited acquisition axis no longer maps to the source axis; add independent NiBabel fixtures. ([#1682](https://github.com/ryancinsight/ritk/issues/1682)).
+
 ## ritk-filter 0.8.0 (unreleased; was 0.7.1 before the Coeus 0.15 cohort)
 
 ### Breaking
@@ -171,14 +218,14 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 
 ### Fixed
 
-- [patch] `NativeCodecBackend` marks `DecodeFrameRequest::stored_padding` for JPEG, JPEG-LS, RLE and JPEG XL frames, not only native and JPEG 2000. Each codec tests the decoded stored integer before rescale; lossy JPEG and near-lossless JPEG-LS test the decoded integer, as lossy JPEG 2000 does. A padding range on an RGB JPEG-LS frame is rejected, as for JPEG 2000. Requires `ritk-codecs` 0.10.0 (#1305).
+- [patch] `NativeCodecBackend` marks `DecodeFrameRequest::stored_padding` for JPEG, JPEG-LS, RLE and JPEG XL frames, not only native and JPEG 2000. Each codec tests the decoded stored integer before rescale; lossy JPEG and near-lossless JPEG-LS test the decoded integer, as lossy JPEG 2000 does. A padding range on an RGB JPEG-LS frame is rejected, as for JPEG 2000. Requires `ritk-codecs` 0.9.1 (#1305).
 - [patch] Reject duplicate Frame of Reference UIDs within a Part 10 dataset before one can replace another (#1512).
 
-## ritk-codecs 0.10.0 (unreleased)
+## ritk-codecs 0.9.1 (unreleased)
 
 ### Added
 
-- [minor] `decode_jpeg_fragment_with_padding`, `decode_jpeg_ls_with_padding` and `decode_rle_lossless_fragment_with_padding` return a `StoredPaddingMask` with the calibrated frame. `StoredPaddingMask::mark_stored` is the shared stored-value test used by these decoders and native pixel data (#1305).
+- [patch] `decode_jpeg_fragment_with_padding`, `decode_jpeg_ls_with_padding` and `decode_rle_lossless_fragment_with_padding` return a `StoredPaddingMask` with the calibrated frame. `StoredPaddingMask::mark_stored` is the shared stored-value test used by these decoders and native pixel data (#1305).
 
 ## RT structure masks and dose analysis (unreleased)
 

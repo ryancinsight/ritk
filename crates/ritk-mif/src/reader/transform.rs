@@ -1,7 +1,29 @@
 //! Decomposition of the MRtrix3 `transform` into RITK origin, spacing and
 //! direction.
 
+use anyhow::anyhow;
 use ritk_spatial::{Direction, Point, Spacing, Vector};
+
+use crate::MifError;
+
+/// Build RITK `[Δdepth, Δrow, Δcol]` spacing from the MRtrix3 `vox` sizes,
+/// which the header lists as X, Y, Z.
+///
+/// `vox` is header content, so a zero, negative or non-finite size is an
+/// [`MifError::InvalidField`] for `vox`, never a panic (#1664).
+pub(super) fn spacing_from_vox(vox_xyz: &[f64]) -> Result<Spacing<3>, MifError> {
+    Spacing::try_new([vox_xyz[2], vox_xyz[1], vox_xyz[0]]).map_err(|invalid| {
+        MifError::InvalidField {
+            field: "vox",
+            source: anyhow!(
+                "the {} voxel size is {}; it must be finite and positive",
+                // `invalid.index` is in RITK order; name the header's axis.
+                ["z", "y", "x"][invalid.index],
+                invalid.value
+            ),
+        }
+    })
+}
 
 /// Decompose an MRtrix3 `transform` into RITK `origin`, `spacing` and
 /// `direction`.
@@ -15,48 +37,68 @@ use ritk_spatial::{Direction, Point, Spacing, Vector};
 /// releases with spacing folded into the columns readable), and RAS is
 /// converted to RITK's LPS by negating the first two rows. Columns are
 /// reordered from file `[x, y, z]` to RITK `[depth, row, col]`.
+///
+/// # Errors
+///
+/// Returns [`MifError::InvalidField`] for `transform` when an entry is not
+/// finite, a direction column has zero or non-finite length, or the
+/// normalised columns are linearly dependent (a singular direction), and
+/// for `vox` when a voxel size is zero, negative or non-finite.
 pub(super) fn decompose_transform_affine(
     matrix: &[[f64; 4]; 4],
     vox_sizes: Option<&[f64]>,
-) -> (Point<3>, Spacing<3>, Direction<3>) {
+) -> Result<(Point<3>, Spacing<3>, Direction<3>), MifError> {
     const RAS_TO_LPS: [f64; 3] = [-1.0, -1.0, 1.0];
-    let column = |c: usize| -> ([f64; 3], f64) {
-        let v = [matrix[0][c], matrix[1][c], matrix[2][c]];
-        let norm = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-        let fallback = {
-            let mut e = [0.0; 3];
-            e[c] = 1.0;
-            e
-        };
-        let unit = if norm > 0.0 {
-            [v[0] / norm, v[1] / norm, v[2] / norm]
-        } else {
-            fallback
-        };
-        let lps = [
-            unit[0] * RAS_TO_LPS[0],
-            unit[1] * RAS_TO_LPS[1],
-            unit[2] * RAS_TO_LPS[2],
-        ];
-        (lps, norm)
+    let invalid_transform = |source| MifError::InvalidField {
+        field: "transform",
+        source,
     };
-    let (dx, nx) = column(0);
-    let (dy, ny) = column(1);
-    let (dz, nz) = column(2);
+    if let Some((row, col)) = (0..3)
+        .flat_map(|r| (0..4).map(move |c| (r, c)))
+        .find(|&(r, c)| !matrix[r][c].is_finite())
+    {
+        return Err(invalid_transform(anyhow!(
+            "row {row} entry {col} is {}; every entry must be finite",
+            matrix[row][col]
+        )));
+    }
 
-    let direction = Direction::from_columns([Vector::new(dz), Vector::new(dy), Vector::new(dx)]);
-    let origin = Point::new([
-        matrix[0][3] * RAS_TO_LPS[0],
-        matrix[1][3] * RAS_TO_LPS[1],
-        matrix[2][3] * RAS_TO_LPS[2],
-    ]);
-    // `vox` is authoritative; without it, fall back to the column norms
-    // (non-unit only in files that folded spacing into the transform).
-    let size = |axis: usize, norm: f64| match vox_sizes {
-        Some(v) => v[axis],
-        None if norm > 0.0 => norm,
-        None => 1.0,
+    // Each file column as its LPS unit vector and its length.
+    let column = |c: usize| -> Result<(Vector<3>, f64), MifError> {
+        let ras = Vector::new([matrix[0][c], matrix[1][c], matrix[2][c]]);
+        let unit = ras.normalized().ok_or_else(|| {
+            invalid_transform(anyhow!(
+                "column {c} has length {}; a direction column must have finite, \
+                 nonzero length",
+                ras.norm()
+            ))
+        })?;
+        let lps = Vector::new(std::array::from_fn(|r| unit[r] * RAS_TO_LPS[r]));
+        Ok((lps, ras.norm()))
     };
-    let spacing = Spacing::new([size(2, nz), size(1, ny), size(0, nx)]);
-    (origin, spacing, direction)
+    let (dx, nx) = column(0)?;
+    let (dy, ny) = column(1)?;
+    let (dz, nz) = column(2)?;
+
+    let direction = Direction::from_columns([dz, dy, dx]);
+    let determinant = direction.determinant();
+    if !determinant.is_finite() || determinant == 0.0 {
+        return Err(invalid_transform(anyhow!(
+            "the direction columns are linearly dependent (determinant {determinant})"
+        )));
+    }
+    let origin = Point::new(std::array::from_fn(|r| matrix[r][3] * RAS_TO_LPS[r]));
+    // `vox` is authoritative; without it, the column norms are the spacing
+    // (non-unit only in files that folded spacing into the transform).
+    // `normalized` accepted each column, so each norm is finite and positive.
+    let spacing = match vox_sizes {
+        Some(vox) => spacing_from_vox(vox)?,
+        None => Spacing::try_new([nz, ny, nx]).map_err(|invalid| {
+            invalid_transform(anyhow!(
+                "column length {} cannot be a voxel size",
+                invalid.value
+            ))
+        })?,
+    };
+    Ok((origin, spacing, direction))
 }

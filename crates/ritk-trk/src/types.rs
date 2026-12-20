@@ -5,7 +5,9 @@ use gaia::Polyline;
 
 /// The fixed 1000-byte header of a `.trk` file.
 ///
-/// All multi-byte integer fields are little-endian.
+/// Fields hold native values. [`TrkTractogram::read`] decodes them in the
+/// byte order `hdr_size` declares (little- or big-endian), and
+/// [`TrkTractogram::write`] stores them little-endian.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TrkHeader {
     /// Voxel grid dimensions `[nx, ny, nz]`.
@@ -36,6 +38,11 @@ pub struct TrkHeader {
     /// Stored points are not voxel indices but TrackVis *voxmm* coordinates,
     /// `(index + 0.5) * voxel_size`; the reader and writer convert between
     /// the two, so this affine is applied to `voxmm / voxel_size - 0.5`.
+    ///
+    /// `vox_to_ras[3][3] == 0` means the matrix was not recorded, as in
+    /// version-1 files; the reader and writer then use the identity,
+    /// and the reader returns the identity here. A recorded matrix must be
+    /// finite with an invertible upper-left `3×3`.
     pub vox_to_ras: [[f32; 4]; 4],
 
     /// Voxel ordering convention, e.g. `b"LPS\0"`.
@@ -58,13 +65,18 @@ pub struct TrkHeader {
     /// Axis swap flags (`0` or `1`).
     pub swap_zx: u8,
 
-    /// Total number of streamlines declared in the file.
+    /// Total number of streamlines declared in the file; `0` means the count
+    /// was not stored and the records run to the end of the file.
+    ///
+    /// The reader keeps the declared value; the writer stores the number of
+    /// streamlines it writes.
     pub n_count: i32,
 
     /// Format version (current: `2`).
     pub version: i32,
 
-    /// Header size in bytes (must be `1000`).
+    /// Header size in bytes (`1000`; the byte order in which it reads as
+    /// `1000` is the byte order of the file). The writer always stores `1000`.
     pub hdr_size: i32,
 }
 
@@ -114,12 +126,14 @@ pub struct TrkTractogram {
     /// Per-point scalar values stored inline with the streamline data.
     ///
     /// `scalars[i]` is a flat array of `n_points × n_scalars` f32 values
-    /// for streamline `i`. Empty when `header.n_scalars == 0`.
+    /// for streamline `i`. Empty when `header.n_scalars == 0`. The writer
+    /// rejects any other shape.
     pub scalars: Vec<Box<[f32]>>,
 
     /// Per-streamline properties stored after each streamline.
     ///
     /// `properties[i]` is a slice of `n_properties` f32 values for
-    /// streamline `i`. Empty when `header.n_properties == 0`.
+    /// streamline `i`. Empty when `header.n_properties == 0`. The writer
+    /// rejects any other shape.
     pub properties: Vec<Box<[f32]>>,
 }

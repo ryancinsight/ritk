@@ -51,6 +51,21 @@ fn relabel(input: &str, output: &str) -> anyhow::Result<()> {
 }
 ```
 
+### Extension payload access (0.7.0)
+
+`NiftiDocument` retains a single immutable byte stream. Extension payloads
+are views of that stream, and cloning a document shares the stream. Cloning
+its metadata or an extension makes a detached copy of only the payloads,
+so metadata can outlive the document without retaining its voxel buffer.
+
+The former public `NiftiExtension::data` vector is now accessed with
+`data()` for an exact byte slice, `data_mut()` to edit or resize, and
+`replace_data(Vec::new())` to replace without copying old bytes.
+`NiftiExtension::new(code, vec)` remains available. Metadata extension
+order and the public code are editable as before. A 64 MiB budget bounds
+extension **descriptors**, not payload bytes, for hostile streams with
+millions of empty blocks.
+
 ## Converting stored samples
 
 `NiftiDocument::from_stored_series` builds a NIfTI-1 or NIfTI-2 document from
