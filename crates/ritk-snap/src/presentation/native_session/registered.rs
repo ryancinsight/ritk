@@ -107,8 +107,8 @@ pub(super) fn prepare(
         app,
         RegisteredState {
             patient: None,
+            controls: RegisteredControls::new(model.image_count()),
             model,
-            controls: RegisteredControls::default(),
             prior_mode,
             surface,
             camera,
