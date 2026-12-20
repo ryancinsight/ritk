@@ -116,6 +116,32 @@ def sitk_mi_mattes(a: np.ndarray, b: np.ndarray, bins: int = 32) -> float:
     )
 
 
+# Relative tolerance for ritk vs SimpleITK Mattes MI (#1632).
+#
+# Derived from measurements against a NumPy transcription of ITK v5.4's
+# MattesMutualInformationImageToImageMetricv4 value path, not yet from a
+# SimpleITK run (SimpleITK was not installable where it was measured):
+#   * algorithm: ritk agrees with the transcription to 8e-15 relative on the
+#     seed-77 16^3 / 32-bin data and 3e-16 on a correlated 32^3 / 64-bin pair;
+#   * summation order: ITK sums per-work-unit joint PDFs, ritk sums samples
+#     sequentially; re-running the transcription with 2-16 work units or
+#     shuffled samples moves the value by at most 2.3e-15 (16^3 data) and
+#     2.3e-11 (the 902,629-voxel brain crop, 64 bins).
+# 1e-9 keeps a 40x margin over the largest of these. It still needs
+# confirmation from a SimpleITK run in CI: a failure message reports the
+# measured relative error and the SimpleITK version.
+MATTES_SITK_REL_TOL = 1e-9
+
+
+def assert_mattes_parity(result: float, expected: float, label: str) -> None:
+    """Assert ritk's Mattes MI matches SimpleITK within MATTES_SITK_REL_TOL."""
+    rel_err = abs(result - expected) / abs(expected)
+    assert rel_err <= MATTES_SITK_REL_TOL, (
+        f"{label}: ritk={result!r} sitk={expected!r} relative error {rel_err:.3e} "
+        f"> {MATTES_SITK_REL_TOL:.0e} (SimpleITK {getattr(sitk, '__version__', 'unknown')})"
+    )
+
+
 def sitk_mi_joint_histogram(a: np.ndarray, b: np.ndarray, bins: int = 32) -> float:
     """Joint-histogram MI via sitk.JointHistogramMutualInformation (returns −MI; negate)."""
     return -_sitk_metric_value(
@@ -329,8 +355,8 @@ def test_mi_mattes_matches_sitk_mattes():
     layout: padding 2, bin width (max − min)/(bins − 4), Parzen term
     v/Δ − (min/Δ − 2). At the identity transform on a shared grid the moving
     samples are the voxels themselves and both use every voxel, so the two
-    differ only by double-precision summation order and kernel rounding; 1e-6
-    relative leaves headroom above that.
+    differ only by double-precision summation order and kernel rounding; see
+    MATTES_SITK_REL_TOL for how the tolerance was derived.
     """
     rng = np.random.default_rng(77)
     a = (rng.standard_normal((16, 16, 16)) * 50 + 128).clip(0, 255).astype(np.float32)
@@ -339,9 +365,7 @@ def test_mi_mattes_matches_sitk_mattes():
     result = compute_mutual_information(make_image(a), make_image(b), num_bins=32, variant="mattes")
     assert result >= 0.0, f"Mattes MI must be non-negative, got {result}"
     assert expected >= 0.0, f"SimpleITK Mattes MI must be non-negative, got {expected}"
-    assert result == pytest.approx(expected, rel=1e-6), (
-        f"Mattes MI mismatch: ritk={result:.6f}, sitk_mattes={expected:.6f}"
-    )
+    assert_mattes_parity(result, expected, "Mattes MI, seed-77 16^3, 32 bins")
 
 
 def test_mi_self_exceeds_noise():
@@ -478,8 +502,7 @@ def test_mi_mattes_matches_sitk_on_brain_pair():
     """ritk Mattes MI(mni,subj) ≈ sitk.MattesMutualInformation on real brain crop.
 
     Both implement Mattes 2003 in ITK's bin layout over every voxel at the
-    identity transform; see test_mi_mattes_matches_sitk_mattes for the 1e-6
-    relative tolerance.
+    identity transform; see MATTES_SITK_REL_TOL for the tolerance.
     """
     mni_arr = ritk.io.read_image(str(MNI152)).to_numpy()
     subj_arr = ritk.io.read_image(str(SUBJ_T1)).to_numpy()
@@ -493,9 +516,7 @@ def test_mi_mattes_matches_sitk_on_brain_pair():
     sitk_val = sitk_mi_mattes(mni_crop, subj_f32, bins=64)
     assert ritk_val >= 0.0, f"ritk Mattes MI must be non-negative, got {ritk_val}"
     assert sitk_val >= 0.0, f"SimpleITK Mattes MI must be non-negative, got {sitk_val}"
-    assert ritk_val == pytest.approx(sitk_val, rel=1e-6), (
-        f"Mattes MI ritk={ritk_val:.6f} vs sitk={sitk_val:.6f}"
-    )
+    assert_mattes_parity(ritk_val, sitk_val, "Mattes MI, MNI152 crop vs subject T1, 64 bins")
 
 
 @pytest.mark.skipif(
