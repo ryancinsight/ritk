@@ -182,6 +182,15 @@ def verify(folder):
         offset = p.offset
         assert (folder / "copy.nii").read_bytes() == original
     assert output("copy").header.extensions[0].get_content() == EXT
+    # Header fields and extensions survive the image metadata round trip.
+    meta = output("meta")
+    for key in ("descrip", "aux_file", "intent_code", "intent_name", "dim_info",
+                "qform_code", "sform_code", "xyzt_units", "slice_code",
+                "slice_duration", "toffset", "cal_min", "cal_max"):
+        np.testing.assert_array_equal(meta.header[key], h[key], err_msg=key)
+    assert [e.get_content() for e in meta.header.extensions] == [
+        e.get_content() for e in h.extensions]
+    np.testing.assert_allclose(meta.affine, src.affine, atol=1e-6)
     fields = np.frombuffer(original, dtype=h.structarr.dtype, count=1)[0]
     parsed = (folder / "header").read_text().translate(str.maketrans("", "", "[],"))
     np.testing.assert_array_equal(np.fromstring(parsed, sep=" "), [

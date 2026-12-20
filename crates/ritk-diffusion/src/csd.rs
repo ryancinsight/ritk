@@ -41,10 +41,13 @@
 //! | Response | Implicit (Funk–Radon of signal SH) | Explicit (rotational harmonics `r_l`) |
 //! | Purpose | Orientation distribution | Fibre orientation density |
 
+use aequitas::systems::si::quantities::MassDiffusivity;
 use apollo_sht::{real_spherical_harmonic, RealShError, RealSphericalHarmonicBasis};
 use leto::{Array1, Array2};
 use leto_ops::{nnls, NnlsConfig, NnlsResult};
-use ritk_diffusion_scheme::{DiffusionWeighting, GradientFrame, GradientScheme};
+use ritk_diffusion_scheme::{
+    diffusivity_from_mm2_per_s, DiffusionWeighting, GradientFrame, GradientScheme,
+};
 
 // ── Error ─────────────────────────────────────────────────────────────────────
 
@@ -215,19 +218,31 @@ impl ResponseFunction {
         })
     }
 
-    /// Compute rotational harmonics from an axially symmetric diffusion tensor.
+    /// Compute rotational harmonics from a typed axially symmetric tensor.
     ///
-    /// Samples the signal profile `exp(-b · (ad cos²θ + rd sin²θ))` on a dense
-    /// polar grid and projects each even degree onto the Legendre polynomial
-    /// `P_l(cos θ)` via numerical quadrature.
+    /// Samples `exp(-b · (ad cos²θ + rd sin²θ))` through
+    /// [`DiffusionWeighting::attenuation_exponent`] in canonical SI units,
+    /// rejecting `b ↔ D` swaps at compile time.
     ///
-    /// `ad` and `rd` are the axial and radial diffusivities in mm²/s.
-    /// `b_value` is the shell b-value in s/mm².
-    /// `l_max` is the maximum even SH degree.
+    /// ```compile_fail
+    /// use ritk_diffusion::csd::ResponseFunction;
+    /// use ritk_diffusion_scheme::{diffusivity_from_mm2_per_s, DiffusionWeighting};
     ///
-    /// The response is normalised so that `r_0 = 1.0`.
-    pub fn from_tensor(b_value: f64, ad: f64, rd: f64, l_max: usize) -> Result<Self, CsdError> {
+    /// let b = DiffusionWeighting::from_seconds_per_square_millimeter(1_000.0).unwrap();
+    /// let ad = diffusivity_from_mm2_per_s(1.7e-3);
+    /// let rd = diffusivity_from_mm2_per_s(0.3e-3);
+    /// let _ = ResponseFunction::from_typed_tensor(ad, b, rd, 8);
+    /// ```
+    pub fn from_typed_tensor(
+        weighting: DiffusionWeighting,
+        ad: MassDiffusivity<f64>,
+        rd: MassDiffusivity<f64>,
+        l_max: usize,
+    ) -> Result<Self, CsdError> {
         RealSphericalHarmonicBasis::new(l_max)?;
+
+        let b_ad = *weighting.attenuation_exponent(ad).as_base();
+        let b_rd = *weighting.attenuation_exponent(rd).as_base();
 
         const N_THETA: usize = 512;
         let mut harmonics = Vec::with_capacity(l_max / 2 + 1);
@@ -239,9 +254,7 @@ impl ResponseFunction {
                 let theta = std::f64::consts::PI * (i as f64 + 0.5) / N_THETA as f64;
                 let cos_theta = theta.cos();
                 let sin_theta = theta.sin();
-                // Apparent diffusion coefficient for a tensor aligned with z.
-                let adc = ad * cos_theta * cos_theta + rd * sin_theta * sin_theta;
-                let signal = (-b_value * adc).exp();
+                let signal = (-(b_ad * cos_theta * cos_theta + b_rd * sin_theta * sin_theta)).exp();
                 let legendre = legendre_p(degree, cos_theta);
                 integral += signal * legendre * sin_theta;
             }
@@ -261,6 +274,28 @@ impl ResponseFunction {
         }
 
         Self::new(harmonics)
+    }
+
+    /// Compute rotational harmonics from an axially symmetric diffusion tensor.
+    ///
+    /// Samples the signal profile `exp(-b · (ad cos²θ + rd sin²θ))` on a dense
+    /// polar grid and projects each even degree onto the Legendre polynomial
+    /// `P_l(cos θ)` via numerical quadrature.
+    ///
+    /// `ad` and `rd` are the axial and radial diffusivities in mm²/s.
+    /// `b_value` is the shell b-value in s/mm².
+    /// `l_max` is the maximum even SH degree.
+    ///
+    /// The response is normalised so that `r_0 = 1.0`.
+    pub fn from_tensor(b_value: f64, ad: f64, rd: f64, l_max: usize) -> Result<Self, CsdError> {
+        let weighting = DiffusionWeighting::from_seconds_per_square_millimeter(b_value)
+            .map_err(|error| CsdError::InvalidEvaluation(error.to_string()))?;
+        Self::from_typed_tensor(
+            weighting,
+            diffusivity_from_mm2_per_s(ad),
+            diffusivity_from_mm2_per_s(rd),
+            l_max,
+        )
     }
 
     /// Rotational harmonics `r_0, r_2, r_4, …`.

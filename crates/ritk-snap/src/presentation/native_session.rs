@@ -38,6 +38,10 @@ mod pressed_buttons;
 mod projection;
 mod reference_lines;
 #[cfg(not(target_arch = "wasm32"))]
+mod registered;
+#[cfg(not(target_arch = "wasm32"))]
+mod registered_controls;
+#[cfg(not(target_arch = "wasm32"))]
 mod registration;
 #[cfg(not(target_arch = "wasm32"))]
 mod repair;
@@ -64,6 +68,8 @@ use window_controls::{WindowAction, WindowChrome};
 
 mod observation;
 mod panels;
+#[cfg(not(target_arch = "wasm32"))]
+mod patient;
 mod planes;
 mod session;
 mod session_chrome;
@@ -89,7 +95,10 @@ mod headless;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use desktop::run_native_session;
 #[cfg(not(target_arch = "wasm32"))]
-pub use desktop::{run_native_comparison_viewer, run_native_responsive_viewer, run_native_viewer};
+pub use desktop::{
+    run_native_comparison_viewer, run_native_patient_viewer, run_native_responsive_viewer,
+    run_native_viewer,
+};
 
 #[cfg(target_arch = "wasm32")]
 mod browser;

@@ -10,6 +10,7 @@ license.workspace = true
 description = "Streamline tractography using Gaia Polyline geometry"
 
 [dependencies]
+aequitas.workspace = true
 gaia = { workspace = true }
 leto = { workspace = true }
 ritk-diffusion = { workspace = true }
