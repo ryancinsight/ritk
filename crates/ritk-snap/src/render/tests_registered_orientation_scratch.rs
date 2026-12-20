@@ -135,9 +135,9 @@ fn registered_direct_rgba_matches_two_pass_frames() -> Result<()> {
                         for flip_h in [false, true] {
                             for flip_v in [false, true] {
                                 let user = ViewTransform {
-                                    rotation,
                                     flip_h,
                                     flip_v,
+                                    rotation,
                                 };
                                 let (expected, orientation) =
                                     viewer.render_frame(0, axis, slice, window, map, user)?;
@@ -261,5 +261,45 @@ fn registered_direct_rgba_release_comparison() -> Result<()> {
         )?;
     }
     std::fs::write(std::env::var("RITK_DIRECT_RGBA_COMPARISON")?, report)?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "separate processes for peak RSS including identical fixture setup"]
+fn registered_direct_rgba_process_memory() -> Result<()> {
+    use crate::session::workspace::tests::fixture_with_shapes;
+    use std::hint::black_box;
+
+    let direct = match std::env::var("RITK_RGBA_MODE")?.as_str() {
+        "baseline" => false,
+        "direct" => true,
+        _ => anyhow::bail!("unknown renderer"),
+    };
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("workspace.json");
+    save_to_file(
+        &fixture_with_shapes(&path, [3, 1024, 1024], [4, 8, 12], [42., 86.5, 25.])?,
+        &path,
+    )?;
+    let viewer = RegisteredViewer::open(&path)?;
+    let window = WindowLevel::new(2_000_000., 4_000_000.);
+    let map = NamedColorMap::Grayscale;
+    let user = ViewTransform {
+        rotation: RotationSteps::Ninety,
+        ..ViewTransform::default()
+    };
+    let mut frame = PresentationFrame::empty();
+    let mut scratch = FrameRenderScratch::default();
+    for i in 0..12 {
+        let selection = [0, 0, i % 3];
+        if direct {
+            viewer.render_frame_into(selection, window, map, user, &mut frame, &mut scratch)?;
+        } else {
+            frame = viewer
+                .render_frame_with_scratch(selection, window, map, user, &mut scratch)?
+                .0;
+        }
+        assert_eq!(black_box(frame.rgba()).len(), 4 * 1024 * 1024);
+    }
     Ok(())
 }

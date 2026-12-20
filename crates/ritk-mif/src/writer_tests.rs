@@ -72,3 +72,41 @@ fn write_mif_series_rejects_heterogeneous_shapes() {
         "error should mention shape difference"
     );
 }
+
+/// One `transform` describes every volume, so a volume whose direction
+/// differs from volume 0 cannot be written; it used to be written with
+/// volume 0's direction (#1665).
+#[test]
+fn write_mif_series_rejects_a_volume_with_another_direction() {
+    use ritk_image::Image;
+    use ritk_spatial::{Direction, Point, Spacing};
+    let backend = SequentialBackend;
+    let volume = |direction: Direction<3>| {
+        Image::from_flat_on(
+            vec![0.0f32; 24],
+            [2, 3, 4],
+            Point::new([1.0, 2.0, 3.0]),
+            Spacing::new([1.0, 1.5, 2.0]),
+            direction,
+            &backend,
+        )
+        .expect("test fixture is valid")
+    };
+    // Rows and columns 1 and 2 swapped: an improper axis permutation, same
+    // origin and spacing.
+    let swapped = Direction::from_row_major([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0]);
+    let path = unique_temp_path("direction_series_test", "mif");
+    let result = crate::write_mif_series(
+        &path,
+        &[volume(Direction::identity()), volume(swapped)],
+        &backend,
+    );
+    let written = path.exists();
+    let _ = std::fs::remove_file(&path);
+    let message = format!("{:#}", result.unwrap_err());
+    assert!(
+        message.contains("volume 1 differs from volume 0") && message.contains("direction"),
+        "unexpected error: {message}"
+    );
+    assert!(!written, "a rejected series must not create the file");
+}

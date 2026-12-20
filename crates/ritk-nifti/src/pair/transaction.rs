@@ -203,13 +203,28 @@ impl Pair {
         payload: impl FnOnce(&mut dyn Write) -> Result<()>,
         replace: bool,
     ) -> Result<()> {
+        self.publish_parts(header, &[], payload, replace)
+    }
+
+    /// Stage a fixed header and its original extension bytes without
+    /// concatenating them into another prefix allocation.
+    pub(crate) fn publish_parts(
+        &self,
+        header: &[u8],
+        extensions: &[u8],
+        payload: impl FnOnce(&mut dyn Write) -> Result<()>,
+        replace: bool,
+    ) -> Result<()> {
         let journal = Journal::new(self);
         let _lock = journal.exclusive()?;
         self.preflight(replace)?;
         journal.begin()?;
         let result = (|| -> Result<()> {
             write_new(&journal.image, payload)?;
-            write_new(&journal.header, |out| Ok(out.write_all(header)?))?;
+            write_new(&journal.header, |out| {
+                out.write_all(header)?;
+                Ok(out.write_all(extensions)?)
+            })?;
             File::create_new(journal.marker(replace))?.sync_all()?;
             if replace {
                 fs::rename(&self.header, &journal.old_header)?;

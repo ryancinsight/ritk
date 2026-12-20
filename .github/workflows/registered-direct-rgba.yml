@@ -30,6 +30,23 @@ jobs:
           cargo test --locked -p ritk-snap --lib registered_ -- --color never | tee registered.txt
           grep -F 'registered_direct_rgba_matches_two_pass_frames ... ok' registered.txt
           grep -F 'registered_viewports_preserve_landmarks_and_independent_layers ... ok' registered.txt
+      - name: Collect Windows baseline diagnostics
+        if: runner.os == 'Windows'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 7effaa31506885b4f22a07ddb162bc1761b1d5b2
+          path: baseline
+          persist-credentials: false
+      - name: Record baseline for comparison
+        if: runner.os == 'Windows'
+        working-directory: baseline
+        shell: bash
+        run: |
+          set -eu
+          cargo clippy --locked -p ritk-snap --lib --tests -- -W warnings
+      - name: Strict candidate lint
+        shell: bash
+        run: |
           cargo clippy --locked -p ritk-snap --lib --tests -- -D warnings
       - name: Same-runner release comparison
         if: runner.os == 'Linux'
@@ -42,6 +59,14 @@ jobs:
           grep -F 'registered_direct_rgba_release_comparison ... ok' benchmark.txt
           test "$(wc -l < direct-rgba.csv)" -eq 4
           cat direct-rgba.csv
+          cargo test --locked --release -p ritk-snap --lib --no-run --message-format=json > build.json
+          exe=$(jq -r 'select(.executable != null) | .executable' build.json)
+          test -x "$exe"
+          for mode in baseline direct direct baseline; do
+            RITK_RGBA_MODE=$mode /usr/bin/time -a -o rss.txt -f "$mode peak_kib=%M" "$exe" registered_direct_rgba_process_memory --ignored --color never | tee memory.txt
+            grep -F 'registered_direct_rgba_process_memory ... ok' memory.txt
+          done
+          cat rss.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -50,5 +75,6 @@ jobs:
             registered.txt
             benchmark.txt
             direct-rgba.csv
+            rss.txt
           if-no-files-found: warn
           retention-days: 7

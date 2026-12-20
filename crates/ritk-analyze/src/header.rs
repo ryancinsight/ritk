@@ -29,8 +29,10 @@
 //! `pixdim[1..=3]` is file-axis `[sx, sy, sz]`, while RITK's `Spacing<3>` is
 //! tensor-axis `[sz, sy, sx]`; the components are reversed in both directions.
 //! `originator` holds the SPM 1-based voxel coordinate of world zero and is
-//! turned into the world-space `Point<3>` `[ox, oy, oz]` of voxel 0 as
-//! `-(originator - 1) * spacing`, without reversal; all zeros means unset.
+//! turned into the world-space `Point<3>` `[ox, oy, oz]` of voxel 0 in SPM's
+//! default frame (`crate::frame`): `-(originator - 1) * spacing` with the y
+//! component negated, since file Y advances LPS `-y`. It is not reversed;
+//! all zeros means unset.
 
 use anyhow::{anyhow, Context, Result};
 use consus_core::{read_integer, ByteOrder};
@@ -45,6 +47,7 @@ use crate::codec::{
     read_le, write_le, DT_DOUBLE, DT_FLOAT, DT_SIGNED_INT, DT_SIGNED_SHORT, DT_UNSIGNED_CHAR,
     EXTENTS, HDR_SIZE,
 };
+use crate::frame::FILE_AXIS_SIGN;
 
 /// Byte offset of the `descrip` provenance string inside the header block.
 pub(crate) const DESCRIP_OFFSET: usize = 148;
@@ -298,16 +301,17 @@ pub(crate) struct AnalyzeHeaderFields<'a> {
 /// Builds the 348-byte header for `fields`.
 ///
 /// The complete logical input is validated before a byte is produced, so a
-/// caller can treat a returned header as proof that the geometry, the scale,
-/// and the description are representable.
+/// caller can treat a returned header as proof that the scale and the
+/// description are representable. The origin is stored as the nearest
+/// whole-voxel `originator` (see [`originator`]); the SPM `.mat` sidecar the
+/// writers emit beside the header carries it exactly.
 ///
 /// # Errors
 ///
 /// Returns an error when a dimension is zero or exceeds `i16::MAX`, a spacing
-/// or origin component is non-finite or unrepresentable as a positive `f32`, an
-/// origin coordinate falls outside the `originator` `i16` range, the scale is
-/// non-finite or the format's no-scaling sentinel, or the description is longer
-/// than the 80-byte `descrip` field.
+/// or origin component is non-finite or unrepresentable as a positive `f32`,
+/// the scale is non-finite or the format's no-scaling sentinel, or the
+/// description is longer than the 80-byte `descrip` field.
 pub(crate) fn encode(fields: &AnalyzeHeaderFields<'_>) -> Result<[u8; HDR_SIZE]> {
     let [nz, ny, nx] = fields.shape;
     for &(name, &val) in [("nx", &nx), ("ny", &ny), ("nz", &nz)].iter() {
@@ -371,15 +375,10 @@ pub(crate) fn encode(fields: &AnalyzeHeaderFields<'_>) -> Result<[u8; HDR_SIZE]>
     hdr[DESCRIP_OFFSET..DESCRIP_OFFSET + fields.description.len()]
         .copy_from_slice(fields.description);
 
-    let ox_vox = vox_coord("x", fields.origin[0], f64::from(sx_header))?;
-    let oy_vox = vox_coord("y", fields.origin[1], f64::from(sy_header))?;
-    let oz_vox = vox_coord("z", fields.origin[2], f64::from(sz_header))?;
-    if [ox_vox, oy_vox, oz_vox] == [0; 3] {
-        anyhow::bail!(
-            "Analyze: origin {:?} encodes as originator (0, 0, 0), which readers take to mean an unset origin",
-            [fields.origin[0], fields.origin[1], fields.origin[2]]
-        );
-    }
+    let [ox_vox, oy_vox, oz_vox] = originator(
+        [fields.origin[0], fields.origin[1], fields.origin[2]],
+        [sx_header, sy_header, sz_header].map(f64::from),
+    );
     write_le::<i16>(&mut hdr, 253, ox_vox); // originator[0] = x voxel
     write_le::<i16>(&mut hdr, 255, oy_vox); // originator[1] = y voxel
     write_le::<i16>(&mut hdr, 257, oz_vox); // originator[2] = z voxel
@@ -453,27 +452,45 @@ fn header_scale(scale: f32) -> Result<f32> {
 /// World origin of voxel 0 from the SPM `originator` field.
 ///
 /// SPM, FSL/MRIcron and nibabel's `Spm99AnalyzeHeader` store `originator` as
-/// the **1-based** voxel coordinate of world `(0, 0, 0)`, so voxel 0 sits at
-/// `-(originator - 1) * spacing` (nibabel `get_origin_affine`). An all-zero
-/// field means "unset" and yields a zero origin.
+/// the **1-based** voxel coordinate of world `(0, 0, 0)`. nibabel's
+/// `get_origin_affine` puts voxel 0 at RAS `-(originator - 1) * zooms` with
+/// zooms `(-sx, sy, sz)`, which is LPS
+/// `(-(o1 - 1)·sx, +(o2 - 1)·sy, -(o3 - 1)·sz)` (#1675). An all-zero field
+/// means "unset" and yields a zero origin. No component is `-0.0`.
 fn origin_from_originator(originator: [i16; 3], spacing: [f64; 3]) -> Point<3> {
     if originator == [0; 3] {
         return Point::new([0.0; 3]);
     }
+    // `(1 - o) · step`, plus `+0.0` so a zero component is `+0.0` on every
+    // axis, as the sidecar path gives it.
     Point::new(std::array::from_fn(|axis| {
-        -(f64::from(originator[axis]) - 1.0) * spacing[axis]
+        (1.0 - f64::from(originator[axis])) * spacing[axis] * FILE_AXIS_SIGN[axis] + 0.0
     }))
 }
 
-/// Converts a physical origin coordinate to the SPM `originator` value: the
-/// 1-based voxel coordinate of world zero, `round(-origin / spacing) + 1`.
-#[inline]
-fn vox_coord(axis: &str, origin_mm: f64, spacing_mm: f64) -> Result<i16> {
-    let voxel = (-origin_mm / spacing_mm).round() + 1.0;
-    if !voxel.is_finite() || voxel < f64::from(i16::MIN) || voxel > f64::from(i16::MAX) {
-        anyhow::bail!(
-            "Analyze: origin[{axis}]={origin_mm} maps to voxel coordinate {voxel}, outside the i16 header range"
-        );
+/// The SPM `originator` nearest a world-space `origin`: per file axis the
+/// 1-based voxel coordinate of world zero, `round(-origin / step) + 1`, where
+/// `step` is the axis's signed LPS step (`-sy` for file Y).
+///
+/// The field holds whole voxels, so an origin between voxels or beyond the
+/// `i16` range is rounded or saturated here; the SPM `.mat` sidecar carries
+/// the exact affine. All zeros reads as "unset", so when every axis rounds to
+/// zero the axis whose world zero lies furthest from voxel 0 moves one voxel
+/// toward it, the smallest change a header-only reader can see.
+fn originator(origin: [f64; 3], spacing: [f64; 3]) -> [i16; 3] {
+    let continuous: [f64; 3] =
+        std::array::from_fn(|axis| -origin[axis] / (spacing[axis] * FILE_AXIS_SIGN[axis]));
+    let mut voxel = continuous
+        .map(|value| (value.round() + 1.0).clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16);
+    if voxel == [0; 3] {
+        let axis = (0..3)
+            .max_by(|&a, &b| {
+                (continuous[a] + 1.0)
+                    .abs()
+                    .total_cmp(&(continuous[b] + 1.0).abs())
+            })
+            .expect("invariant: three axes");
+        voxel[axis] = if continuous[axis] + 1.0 < 0.0 { -1 } else { 1 };
     }
-    Ok(voxel as i16)
+    voxel
 }

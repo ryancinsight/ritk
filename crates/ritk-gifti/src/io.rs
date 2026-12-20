@@ -1,5 +1,6 @@
 //! Reading and writing whole documents.
 
+use std::borrow::Cow;
 use std::io::{Read, Write};
 
 use quick_xml::escape::escape;
@@ -52,7 +53,7 @@ impl GiftiImage {
                         r#" Red="{red}" Green="{green}" Blue="{blue}" Alpha="{alpha}""#
                     )?;
                 }
-                writeln!(writer, ">{}</Label>", escape(label.name()))?;
+                writeln!(writer, ">{}</Label>", escape_text(label.name()))?;
             }
             writeln!(writer, "</LabelTable>")?;
         }
@@ -61,6 +62,18 @@ impl GiftiImage {
         }
         writeln!(writer, "</GIFTI>")?;
         Ok(())
+    }
+}
+
+/// Character data for `raw`: the predefined entities, plus `&#13;` for each
+/// carriage return, which XML end-of-line handling (XML 1.0 section 2.11)
+/// would otherwise fold, with a following line feed, into one line feed.
+fn escape_text(raw: &str) -> Cow<'_, str> {
+    let escaped = escape(raw);
+    if escaped.contains('\r') {
+        Cow::Owned(escaped.replace('\r', "&#13;"))
+    } else {
+        escaped
     }
 }
 
@@ -73,8 +86,8 @@ fn write_metadata(writer: &mut impl Write, metadata: &MetaData) -> Result<(), Gi
         writeln!(
             writer,
             "<MD><Name>{}</Name><Value>{}</Value></MD>",
-            escape(name.as_str()),
-            escape(value.as_str())
+            escape_text(name.as_str()),
+            escape_text(value.as_str())
         )?;
     }
     writeln!(writer, "</MetaData>")?;
@@ -112,12 +125,12 @@ fn write_array(
         writeln!(
             writer,
             "<DataSpace>{}</DataSpace>",
-            escape(transform.data_space.as_str())
+            escape_text(transform.data_space.as_str())
         )?;
         writeln!(
             writer,
             "<TransformedSpace>{}</TransformedSpace>",
-            escape(transform.transformed_space.as_str())
+            escape_text(transform.transformed_space.as_str())
         )?;
         let values: Vec<String> = transform
             .matrix

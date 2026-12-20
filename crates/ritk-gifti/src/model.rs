@@ -362,7 +362,7 @@ pub(crate) fn element_count(dims: &[usize]) -> Result<usize, GiftiError> {
 /// One entry of the label table (section 2.6).
 #[derive(Debug, Clone, PartialEq)]
 pub struct GiftiLabel {
-    key: u32,
+    key: i32,
     name: String,
     rgba: Option<[f32; 4]>,
 }
@@ -370,10 +370,14 @@ pub struct GiftiLabel {
 impl GiftiLabel {
     /// A label; `rgba` components lie in `0.0..=1.0`.
     ///
+    /// `key` is signed: label arrays are `NIFTI_TYPE_INT32` (section 2.6), so a
+    /// negative key such as `-1` for an unassigned or medial-wall vertex is
+    /// legitimate.
+    ///
     /// # Errors
     ///
     /// [`GiftiError::Structure`] for a colour component outside `0.0..=1.0`.
-    pub fn new(key: u32, name: String, rgba: Option<[f32; 4]>) -> Result<Self, GiftiError> {
+    pub fn new(key: i32, name: String, rgba: Option<[f32; 4]>) -> Result<Self, GiftiError> {
         if let Some(component) = rgba
             .iter()
             .flatten()
@@ -389,7 +393,7 @@ impl GiftiLabel {
 
     /// The key data arrays of intent [`Intent::Label`] refer to.
     #[must_use]
-    pub const fn key(&self) -> u32 {
+    pub const fn key(&self) -> i32 {
         self.key
     }
 
@@ -425,7 +429,7 @@ impl GiftiImage {
         labels: Vec<GiftiLabel>,
         arrays: Vec<DataArray>,
     ) -> Result<Self, GiftiError> {
-        let mut keys: Vec<u32> = labels.iter().map(GiftiLabel::key).collect();
+        let mut keys: Vec<i32> = labels.iter().map(GiftiLabel::key).collect();
         keys.sort_unstable();
         if let Some(pair) = keys.windows(2).find(|pair| pair.first() == pair.last()) {
             return Err(GiftiError::structure(
