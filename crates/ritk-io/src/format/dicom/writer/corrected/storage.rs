@@ -1,6 +1,7 @@
 //! Select one storage class for the entire stack. Never manufacture required
 //! acquisition attributes from viewer defaults or from a neighbouring slice.
 use super::{CorrectedSeries, DICOM_SOP_CLASS_SECONDARY_CAPTURE};
+use crate::format::dicom::sop_class::{classify_sop_class, SopClassKind as Kind};
 use crate::DicomSliceMetadata;
 use ritk_dicom::dataset::{Dataset, DicomTag as Tag, VR};
 
@@ -25,7 +26,30 @@ impl<'a> Storage<'a> {
         photo: &str,
         units: &str,
     ) -> Self {
-        if photo != "MONOCHROME2" {
+        if photo != "MONOCHROME2" || series.source.photometric_interpretation.is_none() {
+            return Self::Capture;
+        }
+        let slices = &series.source.slices;
+        if !slices.iter().all(|s| {
+            matches!(
+                (modality, s.sop_class_uid.as_deref().map(classify_sop_class)),
+                (
+                    "CT",
+                    Some(
+                        Kind::CtImageStorage
+                            | Kind::EnhancedCtImageStorage
+                            | Kind::LegacyConvertedEnhancedCtImageStorage
+                    )
+                ) | (
+                    "MR",
+                    Some(
+                        Kind::MrImageStorage
+                            | Kind::EnhancedMrImageStorage
+                            | Kind::LegacyConvertedEnhancedMrImageStorage
+                    )
+                ) | ("PT", Some(Kind::PetImageStorage))
+            )
+        }) {
             return Self::Capture;
         }
         if modality == "CT" {
@@ -37,7 +61,6 @@ impl<'a> Storage<'a> {
         if modality != "MR" || units != "US" {
             return Self::Capture;
         }
-        let slices = &series.source.slices;
         let Some((sequence, variant)) = slices
             .first()
             .and_then(|s| code(s, 0x20).zip(code(s, 0x21)))
@@ -58,10 +81,24 @@ impl<'a> Storage<'a> {
             && slices
                 .iter()
                 .all(|s| code(s, 0x20) == Some(sequence) && code(s, 0x21) == Some(variant))
-            && series.pixels.iter().enumerate().all(|(i, &x)| {
-                (x.fract() == 0. && (0.0..=65534.0).contains(&x))
-                    || series.padding.is_padding(i) == Some(true)
-            })
+            && series
+                .pixels
+                .chunks_exact(series.shape[1] * series.shape[2])
+                .enumerate()
+                .all(|(z, plane)| {
+                    let mut padded = false;
+                    let mut saturated = false;
+                    for (i, &x) in plane.iter().enumerate() {
+                        if series.padding.is_padding(z * plane.len() + i) == Some(true) {
+                            padded = true;
+                        } else if x.fract() != 0. || !(0.0..=65535.0).contains(&x) {
+                            return false;
+                        } else {
+                            saturated |= x == 65535.;
+                        }
+                    }
+                    !(padded && saturated)
+                })
         {
             Self::Mr { sequence, variant }
         } else {

@@ -50,8 +50,11 @@ pub(super) fn eligible(v: &CorrectedSeries<'_>) -> bool {
                     .iter()
                     .all(|&(g, e)| text(s, g, e) == text(first, g, e))
                 && decimal(text(s, 0x54, 0x1300))
-                && (correction == "NONE"
-                    || (decimal(factor) && factor.parse::<f64>().is_ok_and(|f| f > 0.)))
+                && (if correction == "NONE" {
+                    factor.is_empty() || (decimal(factor) && factor.parse::<f64>() == Ok(1.0))
+                } else {
+                    decimal(factor) && factor.parse::<f64>().is_ok_and(|f| f > 0.)
+                })
                 && date_is_valid(text(s, 8, 0x22))
                 && time_is_valid(text(s, 8, 0x32))
                 && duration.len() <= 12
