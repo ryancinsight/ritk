@@ -108,8 +108,7 @@ fn registered_cache_release_comparison() -> Result<()> {
         &fixture_with_shapes(&path, [16, 512, 512], [32, 129, 385], [40., -166., 25.])?,
         &path,
     )?;
-    let (app, mut state, _, mut views) =
-        prepare(&path, NativePresentationSelection::Responsive)?;
+    let (app, mut state, _, mut views) = prepare(&path, NativePresentationSelection::Responsive)?;
     let axes = [0, 1, 2];
     let mut expected = frame::empty_orthogonal_views()?;
     let mut report = String::from("case,baseline_ns,candidate_ns,candidate_renders\n");
