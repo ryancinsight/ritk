@@ -10,8 +10,8 @@ use crate::launch::{NativePresentationMode, NativePresentationSelection};
 use crate::presentation::PresentationFrame;
 use crate::render::registered_slice::{RegisteredViewer, RegisteredViewport};
 use crate::render::{NamedColorMap, ProjectionKind, RegisteredSurfaceScene};
-use crate::ui::ViewTransform;
 use crate::tools::{interaction::ViewportOffset, kind::ToolKind};
+use crate::ui::ViewTransform;
 use anyhow::{ensure, Context, Result};
 use std::{path::Path, sync::Arc};
 
@@ -54,7 +54,10 @@ impl RegisteredState {
                 axis,
                 sampled: app.displayed_plane(axis),
                 slice_info: app.axis_slice_info(axis),
-                viewport: *self.model.viewport(pane).context("missing registered pane")?,
+                viewport: *self
+                    .model
+                    .viewport(pane)
+                    .context("missing registered pane")?,
                 window_bits: [window.center.to_bits(), window.width.to_bits()],
                 colormap: app.colormap,
                 transform: app.view_transform,

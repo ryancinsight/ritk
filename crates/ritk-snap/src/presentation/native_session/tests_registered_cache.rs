@@ -25,8 +25,14 @@ fn assert_views(actual: &[RenderedView; 3], expected: &[RenderedView; 3]) {
         assert_eq!(a.physical_plane, b.physical_plane);
         assert_eq!(a.source_size, b.source_size);
         assert_eq!(a.transform, b.transform);
-        assert_eq!(a.window_level.center.to_bits(), b.window_level.center.to_bits());
-        assert_eq!(a.window_level.width.to_bits(), b.window_level.width.to_bits());
+        assert_eq!(
+            a.window_level.center.to_bits(),
+            b.window_level.center.to_bits()
+        );
+        assert_eq!(
+            a.window_level.width.to_bits(),
+            b.window_level.width.to_bits()
+        );
         assert_eq!(a.registered, b.registered);
     }
 }
@@ -55,8 +61,19 @@ fn registered_cache_invalidates_only_changed_slice_inputs() -> Result<()> {
     assert_eq!(state.refresh_views(&app, axes, &mut views)?, 1);
     fresh_views(&state, &app, axes, &mut expected)?;
     assert_views(&views, &expected);
-    app.colormap = NamedColorMap::Hot;
+    app.colormap = if app.colormap == NamedColorMap::Hot {
+        NamedColorMap::Grayscale
+    } else {
+        NamedColorMap::Hot
+    };
     assert_eq!(state.refresh_views(&app, axes, &mut views)?, 3);
+    fresh_views(&state, &app, axes, &mut expected)?;
+    assert_views(&views, &expected);
+    let old_slice = app.axis_slice_info(0).0;
+    app.set_slice_for_axis(0, if old_slice == 0 { 1 } else { 0 });
+    assert!(state.refresh_views(&app, axes, &mut views)? > 0);
+    fresh_views(&state, &app, axes, &mut expected)?;
+    assert_views(&views, &expected);
     app.view_transform = app.view_transform.rotate_cw();
     assert_eq!(state.refresh_views(&app, axes, &mut views)?, 3);
     let axes = [1, 0, 2];
@@ -87,7 +104,11 @@ fn registered_cache_release_comparison() -> Result<()> {
     let mut views = frame::empty_orthogonal_views()?;
     let mut expected = frame::empty_orthogonal_views()?;
     let mut report = String::from("case,baseline_ns,candidate_ns,candidate_renders\n");
-    for (name, changed_pane) in [("unchanged", None), ("axial_mix", Some(0)), ("coronal_mix", Some(1))] {
+    for (name, changed_pane) in [
+        ("unchanged", None),
+        ("axial_mix", Some(0)),
+        ("coronal_mix", Some(1)),
+    ] {
         state.model.set_viewport(0, RegisteredViewport::default())?;
         state.model.set_viewport(1, RegisteredViewport::default())?;
         state.refresh_views(&app, axes, &mut views)?;
@@ -95,11 +116,14 @@ fn registered_cache_release_comparison() -> Result<()> {
         let mut candidate = [0; 9];
         for i in 0..9 {
             if let Some(pane) = changed_pane {
-                state.model.set_viewport(pane, RegisteredViewport {
-                    overlay: Some(RegisteredImage::Secondary(0)),
-                    opacity: if i % 2 == 0 { 0.25 } else { 0.75 },
-                    ..RegisteredViewport::default()
-                })?;
+                state.model.set_viewport(
+                    pane,
+                    RegisteredViewport {
+                        overlay: Some(RegisteredImage::Secondary(0)),
+                        opacity: if i % 2 == 0 { 0.25 } else { 0.75 },
+                        ..RegisteredViewport::default()
+                    },
+                )?;
             }
             for cached in [i % 2 == 0, i % 2 != 0] {
                 let start = Instant::now();
@@ -118,7 +142,13 @@ fn registered_cache_release_comparison() -> Result<()> {
         }
         baseline.sort_unstable();
         candidate.sort_unstable();
-        writeln!(report, "{name},{},{},{}", baseline[4], candidate[4], usize::from(changed_pane.is_some()))?;
+        writeln!(
+            report,
+            "{name},{},{},{}",
+            baseline[4],
+            candidate[4],
+            usize::from(changed_pane.is_some())
+        )?;
     }
     std::fs::write(std::env::var("RITK_PANE_CACHE_COMPARISON")?, report)?;
     Ok(())
