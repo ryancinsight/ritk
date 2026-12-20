@@ -21,7 +21,7 @@ mod payload;
 mod transform;
 
 use payload::{absolute_overrun, read_payload};
-use transform::decompose_transform_affine;
+use transform::{decompose_transform_affine, spacing_from_vox};
 
 /// Decoded `.mif` voxel data: one flat `[Z, Y, X]` volume per frame,
 /// sharing one spatial grid.
@@ -271,7 +271,7 @@ fn decode_mif(path: &Path) -> Result<DecodedMif, MifError> {
                     source,
                 }
             })?;
-            decompose_transform_affine(&matrix, vox_sizes.as_deref())
+            decompose_transform_affine(&matrix, vox_sizes.as_deref())?
         }
         None => {
             // No transform: axis-aligned identity direction, zero origin.
@@ -279,12 +279,11 @@ fn decode_mif(path: &Path) -> Result<DecodedMif, MifError> {
             // The `vox:` field is X, Y, Z (MRtrix3), so it arrives as
             // `[Δcol, Δrow, Δdepth]` and is reversed into RITK
             // `[Δdepth, Δrow, Δcol]`.
-            let v = vox_sizes.unwrap_or_else(|| vec![1.0, 1.0, 1.0]);
-            (
-                Point::new([0.0, 0.0, 0.0]),
-                Spacing::new([v[2], v[1], v[0]]),
-                Direction::identity(),
-            )
+            let spacing = match vox_sizes.as_deref() {
+                Some(vox) => spacing_from_vox(vox)?,
+                None => Spacing::uniform(1.0),
+            };
+            (Point::origin(), spacing, Direction::identity())
         }
     };
 

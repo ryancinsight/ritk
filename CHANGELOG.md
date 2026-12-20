@@ -8,6 +8,14 @@
 
 # CHANGELOG
 
+## MRtrix .mif reader and writer fixes (unreleased)
+
+### Fixed
+
+- [patch] `ritk-mif`: a zero, negative or non-finite `vox` size makes `read_mif` and `read_mif_series` return `MifError::InvalidField { field: "vox", .. }` instead of panicking, with or without a `transform`. A `transform` with a non-finite entry, a zero or overflowing direction column, or linearly dependent columns is `InvalidField { field: "transform", .. }`; a zero column used to become a made-up unit axis with spacing 1 ([#1664](https://github.com/ryancinsight/ritk/issues/1664)).
+- [patch] `ritk-mif`: `write_mif_series` rejects a volume whose direction or coordinate map differs from volume 0, as its documentation promised; it used to write every volume with volume 0's direction. The check is `Image::ensure_same_physical_space`, so origin and spacing are now compared with its ITK tolerances instead of exactly ([#1665](https://github.com/ryancinsight/ritk/issues/1665)).
+- [patch] `ritk-mif`: header lines drop everything from the first `#`, as MRtrix3 `KeyValue::next` does, so `vox: 2,2,2 # mm` and trailing comments on `dim`, `transform`, `layout`, `scaling`, `file` and `END` lines parse ([#1666](https://github.com/ryancinsight/ritk/issues/1666)).
+
 ## GIFTI signed label keys (unreleased)
 
 `ritk-gifti` 0.1.0 is not yet published, so these land in its first release without a version bump ([#1669](https://github.com/ryancinsight/ritk/issues/1669)).
