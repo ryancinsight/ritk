@@ -155,16 +155,17 @@ mod tests {
         destination: &mut StoredPaddingMask,
         source: &StoredPaddingMask,
         offset: usize,
-    ) {
+    ) -> Result<(), PaddingMarkError> {
         for index in 0..source.samples {
             if source.is_padding(index) == Some(true) {
-                destination.try_mark(offset + index).unwrap();
+                destination.try_mark(offset + index)?;
             }
         }
+        Ok(())
     }
 
     #[test]
-    fn packed_padding_merge_matches_sample_reference() {
+    fn packed_padding_merge_matches_sample_reference() -> Result<(), PaddingMarkError> {
         for samples in [1, 2, 63, 64, 65, 127, 128, 129, 257] {
             for offset in 0..=129 {
                 for pattern in 0..4 {
@@ -177,15 +178,15 @@ mod tests {
                             _ => true,
                         };
                         if marked {
-                            source.try_mark(index).unwrap();
+                            source.try_mark(index)?;
                         }
                     }
                     for extra in [0, 3] {
                         let mut actual = StoredPaddingMask::new(offset + samples + extra);
-                        actual.try_mark(0).unwrap();
+                        actual.try_mark(0)?;
                         let mut expected = actual.clone();
-                        reference_merge(&mut expected, &source, offset);
-                        actual.or_from(&source, offset).unwrap();
+                        reference_merge(&mut expected, &source, offset)?;
+                        actual.or_from(&source, offset)?;
                         assert_eq!(
                             actual, expected,
                             "samples={samples} offset={offset} pattern={pattern}"
@@ -194,14 +195,15 @@ mod tests {
                 }
             }
         }
+        Ok(())
     }
 
     #[test]
-    fn packed_padding_merge_is_transactional_on_invalid_range() {
+    fn packed_padding_merge_is_transactional_on_invalid_range() -> Result<(), PaddingMarkError> {
         let mut source = StoredPaddingMask::new(65);
-        source.try_mark(64).unwrap();
+        source.try_mark(64)?;
         let mut destination = StoredPaddingMask::new(128);
-        destination.try_mark(1).unwrap();
+        destination.try_mark(1)?;
         let before = destination.clone();
         assert!(destination.or_from(&source, 64).is_err());
         assert!(destination.or_from(&source, usize::MAX).is_err());
@@ -209,22 +211,27 @@ mod tests {
 
         let empty = StoredPaddingMask::new(65);
         let mut destination = StoredPaddingMask::new(128);
-        destination.or_from(&empty, usize::MAX).unwrap();
+        destination.or_from(&empty, usize::MAX)?;
         assert!(destination.is_empty());
+        Ok(())
     }
 
     #[test]
     #[ignore = "same-runner release comparison"]
-    fn packed_padding_merge_release_comparison() {
+    fn packed_padding_merge_release_comparison() -> anyhow::Result<()> {
         use std::hint::black_box;
+        use std::io::Write;
         use std::time::Instant;
 
         let samples = 513 * 513;
-        println!("pattern,offset,samples,baseline_ns,candidate_ns");
+        writeln!(
+            std::io::stdout().lock(),
+            "pattern,offset,samples,baseline_ns,candidate_ns"
+        )?;
         for (pattern, stride) in [("sparse", 127), ("dense", 1)] {
             let mut source = StoredPaddingMask::new(samples);
             for index in (0..samples).step_by(stride) {
-                source.try_mark(index).unwrap();
+                source.try_mark(index)?;
             }
             for offset in [1, 63, 64] {
                 let mut baseline = Vec::new();
@@ -232,35 +239,33 @@ mod tests {
                 for repetition in 0..11 {
                     let mut expected = StoredPaddingMask::new(samples + offset);
                     let mut actual = StoredPaddingMask::new(samples + offset);
-                    expected.try_mark(0).unwrap();
-                    actual.try_mark(0).unwrap();
+                    expected.try_mark(0)?;
+                    actual.try_mark(0)?;
                     let run_baseline = |destination: &mut StoredPaddingMask| {
                         let start = Instant::now();
                         let destination = black_box(destination);
                         let source = black_box(&source);
                         if offset.is_multiple_of(WORD_BITS) {
-                            destination.ensure_words().unwrap();
+                            destination.ensure_words()?;
                             let word = offset / WORD_BITS;
                             for (index, bits) in source.words.iter().copied().enumerate() {
                                 destination.words[word + index] |= bits;
                             }
                         } else {
-                            reference_merge(destination, source, offset);
+                            reference_merge(destination, source, offset)?;
                         }
-                        start.elapsed().as_nanos()
+                        Ok::<_, PaddingMarkError>(start.elapsed().as_nanos())
                     };
                     let run_candidate = |destination: &mut StoredPaddingMask| {
                         let start = Instant::now();
-                        black_box(destination)
-                            .or_from(black_box(&source), offset)
-                            .unwrap();
-                        start.elapsed().as_nanos()
+                        black_box(destination).or_from(black_box(&source), offset)?;
+                        Ok::<_, PaddingMarkError>(start.elapsed().as_nanos())
                     };
                     let (before, after) = if repetition % 2 == 0 {
-                        (run_baseline(&mut expected), run_candidate(&mut actual))
+                        (run_baseline(&mut expected)?, run_candidate(&mut actual)?)
                     } else {
-                        let after = run_candidate(&mut actual);
-                        (run_baseline(&mut expected), after)
+                        let after = run_candidate(&mut actual)?;
+                        (run_baseline(&mut expected)?, after)
                     };
                     assert_eq!(actual, expected);
                     baseline.push(before);
@@ -268,11 +273,13 @@ mod tests {
                 }
                 baseline.sort_unstable();
                 candidate.sort_unstable();
-                println!(
+                writeln!(
+                    std::io::stdout().lock(),
                     "{pattern},{offset},{samples},{},{}",
                     baseline[5], candidate[5]
-                );
+                )?;
             }
         }
+        Ok(())
     }
 }
