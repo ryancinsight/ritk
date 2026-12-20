@@ -53,6 +53,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Cargo runs unit tests with the package root as their working directory.
+          mv crates/ritk-snap/startup-rss.txt startup-rss.txt
+          mv crates/ritk-snap/startup.massif startup.massif
           grep -Ex '[1-9][0-9]*' startup-rss.txt
           echo "native_peak_rss_kib=$(cat startup-rss.txt)"
           awk -F= '/^mem_stacks_B=/ { if ($2+0 > peak) peak=$2+0 } END { if (!peak) exit 1; print "massif_max_observed_stack_bytes=" peak }' startup.massif
