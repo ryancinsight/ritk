@@ -108,8 +108,7 @@ fn check_fixture(
     let series = doc.to_stored_series()?;
     // Stored-series writers canonicalize to little endian. Exact transport
     // above preserves the original byte order even for big-endian input.
-    let rebuilt =
-        NiftiDocument::from_stored_series_with_metadata("nifti", &series, metadata, [])?;
+    let rebuilt = NiftiDocument::from_stored_series_with_metadata("nifti", &series, metadata, [])?;
     if !big_endian {
         assert_eq!(rebuilt.uncompressed_bytes(), doc.uncompressed_bytes());
     }
@@ -129,10 +128,12 @@ fn check_fixture(
     edited.extensions[1] = NiftiExtension::new(6, replacement.to_vec());
     edited.annotations.descrip = NiftiText::new("edited by RITK")?;
     assert_eq!(doc.metadata().annotations.descrip.text(), "nibabel fixture");
-    assert_eq!(doc.metadata().extensions[0].data(), padded(b"nibabel fixture"));
+    assert_eq!(
+        doc.metadata().extensions[0].data(),
+        padded(b"nibabel fixture")
+    );
     drop(doc);
-    let changed =
-        NiftiDocument::from_stored_series_with_metadata("nifti", &series, &edited, [])?;
+    let changed = NiftiDocument::from_stored_series_with_metadata("nifti", &series, &edited, [])?;
     assert_eq!(changed.sample_bytes(), sample_bytes(false));
     assert_eq!(changed.metadata().annotations, edited.annotations);
     assert_eq!(changed.metadata().extensions[0], edited.extensions[0]);

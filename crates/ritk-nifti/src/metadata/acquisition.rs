@@ -208,7 +208,9 @@ fn carry_slice_timing(
     // Source slice m = sign * n + offset for written slice n.
     let offset = rounded as i64;
     let source_last = i64::try_from(source_extents[axis]).ok()?.checked_sub(1)?;
-    let written_last = i64::try_from(written_extents[written_axis]).ok()?.checked_sub(1)?;
+    let written_last = i64::try_from(written_extents[written_axis])
+        .ok()?
+        .checked_sub(1)?;
     let source_end = effective_end(timing, source_last);
     if timing.start < 0 || timing.start > source_end || source_end > source_last {
         return None;

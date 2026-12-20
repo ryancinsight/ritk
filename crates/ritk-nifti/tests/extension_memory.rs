@@ -3,6 +3,7 @@ use anyhow::Result;
 use ritk_core::alloc_probe::{allocations_during, peak_bytes_during, PeakTrackingAllocator};
 use ritk_nifti::NiftiDocument;
 use std::hint::black_box;
+use std::io::Write;
 use std::time::Instant;
 
 #[global_allocator]
@@ -63,8 +64,7 @@ fn extension_memory() -> Result<()> {
     let (clone, clone_peak, clone_allocs) = measured(|| black_box(doc.clone()));
     assert_eq!(clone.uncompressed_bytes(), input);
     drop(clone);
-    let (metadata, metadata_peak, metadata_allocs) =
-        measured(|| black_box(doc.metadata().clone()));
+    let (metadata, metadata_peak, metadata_allocs) = measured(|| black_box(doc.metadata().clone()));
     assert_eq!(metadata.extensions.len(), blocks);
     drop(metadata);
 
@@ -87,12 +87,13 @@ fn extension_memory() -> Result<()> {
         *time = start.elapsed().as_nanos() / 8;
     }
     times.sort_unstable();
-    println!(
+    writeln!(
+        std::io::stdout().lock(),
         "EXTENSION_MEMORY {mode} {} {document_peak} {document_allocs} \
          {clone_peak} {clone_allocs} {metadata_peak} {metadata_allocs} \
          {pair_peak} {pair_allocs} {}",
         input.len(),
         times[2],
-    );
+    )?;
     Ok(())
 }

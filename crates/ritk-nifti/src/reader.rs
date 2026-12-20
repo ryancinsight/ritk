@@ -198,7 +198,10 @@ fn decode_nifti_bytes(bytes: &[u8]) -> Result<DecodedNifti> {
 }
 
 /// [`decode_nifti_bytes`], also returning the parsed header.
-fn decode_with_header(bytes: &[u8], retain_extensions: bool) -> Result<(NiftiHeader, DecodedNifti)> {
+fn decode_with_header(
+    bytes: &[u8],
+    retain_extensions: bool,
+) -> Result<(NiftiHeader, DecodedNifti)> {
     let decoded;
     let payload = if bytes.starts_with(&GZIP_MAGIC) {
         decoded = decode_gzip(bytes).context("Failed to decode gzipped NIfTI bytes")?;
