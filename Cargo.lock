@@ -5725,6 +5725,7 @@ dependencies = [
  "ritk-core",
  "ritk-image",
  "ritk-spatial",
+ "ritk-statistics",
  "ritk-tensor-ops",
  "ritk-wgpu-compat",
  "serde",
