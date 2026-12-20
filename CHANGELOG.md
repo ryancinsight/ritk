@@ -857,6 +857,12 @@ The cohort release publishes these with the 0.7.0 bump; see [compatibility notes
   longer each write a ~1 GB archive that only their own reruns could read, so
   a cold run no longer meets the 35-minute limit while saving (#1556).
 
+- [patch] The AsterSlice native capture, mesh format interoperability, VTK
+  connectivity and quantile consumer workflows also run on main when a merge
+  touches their paths, so the build caches they save only from main are
+  written and pull requests restore them instead of starting cold. Main runs
+  of the native capture are no longer cancelled by the next merge (#1631).
+
 - [patch] Python script validation runs on supported Python 3.9/3.10 using a
   declared TOML 1.0 parser dependency and portable UTF-8/LF gallery writes.
   Revision, malformed-input, interpreter-selection and raw-byte regressions
