@@ -6138,6 +6138,7 @@ dependencies = [
  "anyhow",
  "coeus-core",
  "coeus-tensor",
+ "eunomia",
  "moirai-runtime",
  "ritk-image",
  "ritk-spatial",
