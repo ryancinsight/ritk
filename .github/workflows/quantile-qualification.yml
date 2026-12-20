@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
-    paths:
+    paths: &quantile-qualification-paths
       - 'crates/ritk-statistics/**'
       - 'crates/ritk-diffusion/**'
       - 'crates/ritk-registration/examples/**'
@@ -15,6 +15,10 @@ on:
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
       - '.github/workflows/quantile-qualification.yml'
+  # Main writes the one cache that pull requests restore (#1631).
+  push:
+    branches: [main]
+    paths: *quantile-qualification-paths
   workflow_dispatch:
 
 permissions:
