@@ -322,6 +322,7 @@ impl NativeViewerSession {
                         pane,
                         axis,
                         &mut self.views[pane],
+                        &mut self.render_scratch[pane],
                     )?;
                 }
             }
