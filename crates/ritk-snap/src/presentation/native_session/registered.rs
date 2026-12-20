@@ -1,16 +1,18 @@
 //! Install a verified registered subject without reopening source files or
 //! publishing partial state. The primary app is the navigation reference only.
 
+use super::frame::{self, RenderedView};
 use super::projection::RenderedProjection;
 use super::registered_controls::RegisteredControls;
 use super::session::NativeViewerSession;
 use crate::app::SnapApp;
 use crate::launch::{NativePresentationMode, NativePresentationSelection};
 use crate::presentation::PresentationFrame;
-use crate::render::registered_slice::RegisteredViewer;
-use crate::render::{ProjectionKind, RegisteredSurfaceScene};
+use crate::render::registered_slice::{RegisteredViewer, RegisteredViewport};
+use crate::render::{NamedColorMap, ProjectionKind, RegisteredSurfaceScene};
+use crate::ui::ViewTransform;
 use crate::tools::{interaction::ViewportOffset, kind::ToolKind};
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use std::{path::Path, sync::Arc};
 
 pub(super) struct RegisteredState {
@@ -20,6 +22,54 @@ pub(super) struct RegisteredState {
     prior_mode: NativePresentationSelection,
     pub(super) surface: Option<RegisteredSurfaceScene>,
     pub(super) camera: [f64; 2],
+    pane_keys: [Option<PaneRenderKey>; 3],
+}
+
+/// A cache key is valid only within this admitted subject. Navigation that
+/// affects composition alone (pan, zoom, chrome, camera) is deliberately absent.
+#[derive(Clone, Copy, PartialEq)]
+struct PaneRenderKey {
+    axis: usize,
+    sampled: usize,
+    slice_info: (usize, usize),
+    viewport: RegisteredViewport,
+    window_bits: [u64; 2],
+    colormap: NamedColorMap,
+    transform: ViewTransform,
+}
+
+impl RegisteredState {
+    /// Retain the existing frame only if every registered slice-render input
+    /// still matches. Subject admission creates a fresh state and empty keys.
+    pub(super) fn refresh_views(
+        &mut self,
+        app: &SnapApp,
+        axes: [usize; 3],
+        views: &mut [RenderedView; 3],
+    ) -> Result<usize> {
+        let window = frame::window_level_for_app(app);
+        let mut rendered = 0;
+        for (pane, (axis, view)) in axes.into_iter().zip(views.iter_mut()).enumerate() {
+            let key = PaneRenderKey {
+                axis,
+                sampled: app.displayed_plane(axis),
+                slice_info: app.axis_slice_info(axis),
+                viewport: *self.model.viewport(pane).context("missing registered pane")?,
+                window_bits: [window.center.to_bits(), window.width.to_bits()],
+                colormap: app.colormap,
+                transform: app.view_transform,
+            };
+            if view.registered && self.pane_keys[pane] == Some(key) {
+                continue;
+            }
+            // A failed render never certifies either the old or new pixels.
+            self.pane_keys[pane] = None;
+            frame::render_registered_view_into(app, &self.model, pane, axis, view)?;
+            self.pane_keys[pane] = Some(key);
+            rendered += 1;
+        }
+        Ok(rendered)
+    }
 }
 
 pub(super) fn manifest_path(path: &Path) -> bool {
@@ -112,6 +162,7 @@ pub(super) fn prepare(
             prior_mode,
             surface,
             camera,
+            pane_keys: [None; 3],
         },
         projection,
     ))
@@ -217,3 +268,7 @@ impl NativeViewerSession {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests_registered_cache.rs"]
+mod tests_cache;

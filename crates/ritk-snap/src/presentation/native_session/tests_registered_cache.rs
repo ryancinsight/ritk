@@ -1,0 +1,125 @@
+//! Compare cached native slices with the unconditional native renderer.
+
+use super::*;
+use crate::render::registered_slice::RegisteredImage;
+use crate::session::{save_to_file, workspace::tests::fixture_with_shapes};
+
+fn fresh_views(
+    state: &RegisteredState,
+    app: &SnapApp,
+    axes: [usize; 3],
+    views: &mut [RenderedView; 3],
+) -> Result<()> {
+    for (pane, (axis, view)) in axes.into_iter().zip(views.iter_mut()).enumerate() {
+        frame::render_registered_view_into(app, &state.model, pane, axis, view)?;
+    }
+    Ok(())
+}
+
+fn assert_views(actual: &[RenderedView; 3], expected: &[RenderedView; 3]) {
+    for (a, b) in actual.iter().zip(expected) {
+        assert_eq!(a.frame, b.frame);
+        assert_eq!(a.axis, b.axis);
+        assert_eq!(a.slice_index, b.slice_index);
+        assert_eq!(a.slice_count, b.slice_count);
+        assert_eq!(a.physical_plane, b.physical_plane);
+        assert_eq!(a.source_size, b.source_size);
+        assert_eq!(a.transform, b.transform);
+        assert_eq!(a.window_level.center.to_bits(), b.window_level.center.to_bits());
+        assert_eq!(a.window_level.width.to_bits(), b.window_level.width.to_bits());
+        assert_eq!(a.registered, b.registered);
+    }
+}
+
+#[test]
+fn registered_cache_invalidates_only_changed_slice_inputs() -> Result<()> {
+    use crate::session::workspace::tests::fixture;
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("workspace.json");
+    save_to_file(&fixture(&path)?, &path)?;
+    let (mut app, mut state, _) = prepare(&path, NativePresentationSelection::Responsive)?;
+    let mut views = frame::empty_orthogonal_views()?;
+    let mut expected = frame::empty_orthogonal_views()?;
+    let axes = [0, 1, 2];
+    assert_eq!(state.refresh_views(&app, axes, &mut views)?, 3);
+    assert_eq!(state.refresh_views(&app, axes, &mut views)?, 0);
+    app.zoom = 1.25;
+    app.show_crosshair = !app.show_crosshair;
+    assert_eq!(state.refresh_views(&app, axes, &mut views)?, 0);
+    let viewport = RegisteredViewport {
+        overlay: Some(RegisteredImage::Secondary(0)),
+        opacity: 0.7,
+        ..RegisteredViewport::default()
+    };
+    state.model.set_viewport(1, viewport)?;
+    assert_eq!(state.refresh_views(&app, axes, &mut views)?, 1);
+    fresh_views(&state, &app, axes, &mut expected)?;
+    assert_views(&views, &expected);
+    app.colormap = NamedColorMap::Hot;
+    assert_eq!(state.refresh_views(&app, axes, &mut views)?, 3);
+    app.view_transform = app.view_transform.rotate_cw();
+    assert_eq!(state.refresh_views(&app, axes, &mut views)?, 3);
+    let axes = [1, 0, 2];
+    assert_eq!(state.refresh_views(&app, axes, &mut views)?, 2);
+    fresh_views(&state, &app, axes, &mut expected)?;
+    assert_views(&views, &expected);
+    views[0].registered = false;
+    assert_eq!(state.refresh_views(&app, axes, &mut views)?, 1);
+    let (app, mut replacement, _) = prepare(&path, NativePresentationSelection::Responsive)?;
+    assert_eq!(replacement.refresh_views(&app, axes, &mut views)?, 3);
+    fresh_views(&replacement, &app, axes, &mut expected)?;
+    assert_views(&views, &expected);
+    Ok(())
+}
+
+#[test]
+#[ignore = "explicit same-runner release comparison"]
+fn registered_cache_release_comparison() -> Result<()> {
+    use std::{fmt::Write as _, hint::black_box, time::Instant};
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("workspace.json");
+    save_to_file(
+        &fixture_with_shapes(&path, [16, 512, 512], [32, 129, 385], [40., -166., 25.])?,
+        &path,
+    )?;
+    let (app, mut state, _) = prepare(&path, NativePresentationSelection::Responsive)?;
+    let axes = [0, 1, 2];
+    let mut views = frame::empty_orthogonal_views()?;
+    let mut expected = frame::empty_orthogonal_views()?;
+    let mut report = String::from("case,baseline_ns,candidate_ns,candidate_renders\n");
+    for (name, changed_pane) in [("unchanged", None), ("axial_mix", Some(0)), ("coronal_mix", Some(1))] {
+        state.model.set_viewport(0, RegisteredViewport::default())?;
+        state.model.set_viewport(1, RegisteredViewport::default())?;
+        state.refresh_views(&app, axes, &mut views)?;
+        let mut baseline = [0; 9];
+        let mut candidate = [0; 9];
+        for i in 0..9 {
+            if let Some(pane) = changed_pane {
+                state.model.set_viewport(pane, RegisteredViewport {
+                    overlay: Some(RegisteredImage::Secondary(0)),
+                    opacity: if i % 2 == 0 { 0.25 } else { 0.75 },
+                    ..RegisteredViewport::default()
+                })?;
+            }
+            for cached in [i % 2 == 0, i % 2 != 0] {
+                let start = Instant::now();
+                if cached {
+                    let count = state.refresh_views(&app, axes, &mut views)?;
+                    candidate[i] = start.elapsed().as_nanos();
+                    assert_eq!(count, usize::from(changed_pane.is_some()));
+                    black_box(&views);
+                } else {
+                    fresh_views(&state, &app, axes, &mut expected)?;
+                    baseline[i] = start.elapsed().as_nanos();
+                    black_box(&expected);
+                }
+            }
+            assert_views(&views, &expected);
+        }
+        baseline.sort_unstable();
+        candidate.sort_unstable();
+        writeln!(report, "{name},{},{},{}", baseline[4], candidate[4], usize::from(changed_pane.is_some()))?;
+    }
+    std::fs::write(std::env::var("RITK_PANE_CACHE_COMPARISON")?, report)?;
+    Ok(())
+}

@@ -314,16 +314,8 @@ impl NativeViewerSession {
             #[cfg(target_arch = "wasm32")]
             let registered = false;
             #[cfg(not(target_arch = "wasm32"))]
-            if let Some(state) = self.registered.as_ref() {
-                for (pane, axis) in axes.into_iter().enumerate() {
-                    frame::render_registered_view_into(
-                        &self.app,
-                        &state.model,
-                        pane,
-                        axis,
-                        &mut self.views[pane],
-                    )?;
-                }
+            if let Some(state) = self.registered.as_mut() {
+                state.refresh_views(&self.app, axes, &mut self.views)?;
             }
             if !registered {
                 render_orthogonal_views_into(
