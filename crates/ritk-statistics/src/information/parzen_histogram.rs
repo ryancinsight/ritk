@@ -75,9 +75,12 @@ impl ParzenJointHistogram {
     }
 
     /// Add one `(fixed, moving)` sample with unit mass.
+    ///
+    /// Neither value may be NaN (see [`ParzenAxis::taps`]); callers validate
+    /// samples once up front rather than per accumulation.
     pub fn accumulate(&mut self, fixed: f64, moving: f64) {
-        let fixed_taps = self.fixed.taps(fixed);
-        let moving_taps = self.moving.taps(moving);
+        let fixed_taps = self.fixed.weights(fixed);
+        let moving_taps = self.moving.weights(moving);
         let stride = self.moving.bins();
         for (fixed_bin, fixed_weight, _) in fixed_taps.iter() {
             self.fixed_marginal[fixed_bin] += fixed_weight;

@@ -215,9 +215,31 @@ impl ParzenAxis {
     /// Bins, weights and value-derivatives for one sample.
     ///
     /// Values outside the interval are clamped to its ends, where their
-    /// derivative is zero.
+    /// derivative is zero; infinite values clamp the same way.
+    ///
+    /// `value` must not be NaN: it has no bin, and its weights would be NaN.
+    /// [`ParzenJointHistogram`]'s callers in this crate and in
+    /// `ritk-registration` reject non-finite samples before accumulating;
+    /// debug builds assert it here.
     #[must_use]
     pub fn taps(&self, value: f64) -> ParzenTaps {
+        self.locate::<true>(value)
+    }
+
+    /// Bins and weights for one sample, without the derivatives (left zero).
+    ///
+    /// The value-only path of [`Self::taps`] for histogram accumulation; the
+    /// same NaN precondition applies.
+    #[must_use]
+    pub fn weights(&self, value: f64) -> ParzenTaps {
+        self.locate::<false>(value)
+    }
+
+    /// Shared body of [`Self::taps`] and [`Self::weights`], monomorphized on
+    /// whether the cubic derivatives are evaluated.
+    #[inline]
+    fn locate<const DERIVATIVES: bool>(&self, value: f64) -> ParzenTaps {
+        debug_assert!(!value.is_nan(), "Parzen sample must not be NaN");
         let last = (self.bins - 1) as f64;
         if self.width <= 0.0 {
             // A constant axis has no bandwidth to spread over: a point mass.
@@ -242,7 +264,11 @@ impl ParzenAxis {
                 return ParzenTaps::single(index);
             }
             let u = term - index as f64;
-            let derivatives = cubic_bspline_weight_derivatives(u).map(|d| d * slope);
+            let derivatives = if DERIVATIVES {
+                cubic_bspline_weight_derivatives(u).map(|d| d * slope)
+            } else {
+                [0.0; 4]
+            };
             return ParzenTaps {
                 first: index - 1,
                 len: 4,
@@ -265,7 +291,11 @@ impl ParzenAxis {
             first: lower,
             len: 2,
             weights: [1.0 - upper_weight, upper_weight, 0.0, 0.0],
-            derivatives: [-slope, slope, 0.0, 0.0],
+            derivatives: if DERIVATIVES {
+                [-slope, slope, 0.0, 0.0]
+            } else {
+                [0.0; 4]
+            },
         }
     }
 }

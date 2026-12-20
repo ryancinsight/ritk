@@ -70,6 +70,41 @@ fn cubic_weight_derivatives_match_finite_differences() {
     }
 }
 
+/// The value-only path places the same bins and weights as `taps`, with the
+/// derivatives left zero, for every window and for clamped samples.
+#[test]
+fn weights_match_taps_without_derivatives() {
+    for window in [
+        ParzenWindow::NearestBin,
+        ParzenWindow::LinearBin,
+        ParzenWindow::BoxBSpline,
+        ParzenWindow::CubicBSpline,
+    ] {
+        let axis = ParzenAxis::new(window, 12, -3.0, 5.0).expect("valid Parzen input");
+        for value in [
+            -4.0,
+            -3.0,
+            -1.7,
+            0.0,
+            0.25,
+            2.5,
+            4.99,
+            5.0,
+            9.0,
+            f64::INFINITY,
+        ] {
+            let full = axis.taps(value);
+            let value_only = axis.weights(value);
+            assert_eq!(
+                (value_only.first, value_only.len, value_only.weights),
+                (full.first, full.len, full.weights),
+                "{window:?} at {value}"
+            );
+            assert_eq!(value_only.derivatives, [0.0; 4], "{window:?} at {value}");
+        }
+    }
+}
+
 #[test]
 fn mattes_axis_follows_the_itk_padded_layout() {
     // 10 bins over [0, 6]: Δ = 6/(10 − 4) = 1, term = v + 2.

@@ -159,8 +159,8 @@ impl SpatiallyConditionedMutualInformationMetric {
                 )));
             }
 
-            let fixed_taps = fixed_axis.taps(fixed_value);
-            let moving_taps = moving_axis.taps(moving_value);
+            let fixed_taps = fixed_axis.weights(fixed_value);
+            let moving_taps = moving_axis.weights(moving_value);
             let joint_offset = region * joint_stride;
             let marginal_offset = region * bins;
             for (fixed_bin, fixed_weight, _) in fixed_taps.iter() {
