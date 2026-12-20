@@ -41,10 +41,18 @@ jobs:
       - name: Same-runner release comparison
         if: runner.os == 'Linux'
         shell: bash
+        env:
+          RITK_PADDING_MERGE_COMPARISON: ${{ github.workspace }}/padding.csv
         run: |
           set -euo pipefail
-          cargo test --locked --release -p ritk-codecs --lib packed_padding_merge_release_comparison -- --ignored --nocapture --color never | tee padding.csv
-          grep -F 'packed_padding_merge_release_comparison ... ok' padding.csv
+          cargo test --locked --release -p ritk-codecs --lib packed_padding_merge_release_comparison -- --ignored --color never | tee padding-benchmark.txt
+          grep -F 'packed_padding_merge_release_comparison ... ok' padding-benchmark.txt
+          test "$(wc -l < padding.csv)" -eq 7
+          for pattern in sparse dense; do
+            for offset in 1 63 64; do
+              grep -E "^${pattern},${offset},263169,[0-9]+,[0-9]+$" padding.csv
+            done
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -53,5 +61,6 @@ jobs:
             codecs.txt
             registered.txt
             padding.csv
+            padding-benchmark.txt
           if-no-files-found: warn
           retention-days: 7

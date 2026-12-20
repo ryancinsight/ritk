@@ -219,15 +219,10 @@ mod tests {
     #[test]
     #[ignore = "same-runner release comparison"]
     fn packed_padding_merge_release_comparison() -> anyhow::Result<()> {
-        use std::hint::black_box;
-        use std::io::Write;
-        use std::time::Instant;
+        use std::{fmt::Write as _, hint::black_box, time::Instant};
 
         let samples = 513 * 513;
-        writeln!(
-            std::io::stdout().lock(),
-            "pattern,offset,samples,baseline_ns,candidate_ns"
-        )?;
+        let mut report = String::from("pattern,offset,samples,baseline_ns,candidate_ns\n");
         for (pattern, stride) in [("sparse", 127), ("dense", 1)] {
             let mut source = StoredPaddingMask::new(samples);
             for index in (0..samples).step_by(stride) {
@@ -273,13 +268,12 @@ mod tests {
                 }
                 baseline.sort_unstable();
                 candidate.sort_unstable();
-                writeln!(
-                    std::io::stdout().lock(),
-                    "{pattern},{offset},{samples},{},{}",
-                    baseline[5], candidate[5]
-                )?;
+                let before = baseline[5];
+                let after = candidate[5];
+                writeln!(report, "{pattern},{offset},{samples},{before},{after}")?;
             }
         }
+        std::fs::write(std::env::var("RITK_PADDING_MERGE_COMPARISON")?, report)?;
         Ok(())
     }
 }
