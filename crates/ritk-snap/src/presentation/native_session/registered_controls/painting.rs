@@ -180,23 +180,24 @@ fn paint_selector(
     label: &str,
     style: super::super::layout::TextStyle,
 ) {
+    let h = rect.height;
     paint_row(
         commands,
-        Rect::new(rect.x, rect.y, HEIGHT, HEIGHT),
+        Rect::new(rect.x, rect.y, HEIGHT, h),
         "<",
         ACTIVE,
         style,
     );
     paint_row(
         commands,
-        Rect::new(rect.x + HEIGHT, rect.y, rect.width - 2 * HEIGHT, HEIGHT),
+        Rect::new(rect.x + HEIGHT, rect.y, rect.width - 2 * HEIGHT, h),
         label,
         BTN,
         style,
     );
     paint_row(
         commands,
-        Rect::new(rect.x + rect.width - HEIGHT, rect.y, HEIGHT, HEIGHT),
+        Rect::new(rect.x + rect.width - HEIGHT, rect.y, HEIGHT, h),
         ">",
         ACTIVE,
         style,

@@ -91,25 +91,23 @@ struct Layout {
 
 impl Layout {
     fn for_pane(viewport: &NativeViewport) -> Option<Self> {
-        let panel = viewport.panel_rect().ok()?;
-        if panel.width < 148 || panel.height < HEIGHT * 7 + 4 {
+        Self::in_panel(viewport.panel_rect().ok()?)
+    }
+
+    fn in_panel(panel: Rect) -> Option<Self> {
+        // Reserve the title, footer and all four anatomical edge labels.
+        // The right edge also carries the slice rail and display color bar.
+        let inset = super::slice_scrollbar::RIGHT_GUTTER + 46;
+        let width = WIDTH.min(panel.width - inset - 32);
+        let height = HEIGHT.min((panel.height - 4 * HEIGHT) / 6);
+        if width < 120 || height < 15 {
             return None;
         }
-        let inset = super::slice_scrollbar::RIGHT_GUTTER + 6;
-        // Leave the top anatomical direction visible even when the menu is
-        // pinned. Narrow panes can place the menu below the marker instead.
-        let beside = panel.width / 2 - inset - HEIGHT;
-        let below = beside < 180 && panel.height >= HEIGHT * 8 + 4;
-        let width = if below || beside < 120 {
-            WIDTH.min(panel.width - inset - 6)
-        } else {
-            WIDTH.min(beside)
-        };
         let x = panel.x + panel.width - width - inset;
-        let y = panel.y + HEIGHT + 2 + if below { HEIGHT } else { 0 };
-        let header = Rect::new(x, y, width, HEIGHT);
+        let y = panel.y + 2 * HEIGHT;
+        let header = Rect::new(x, y, width, height);
         let rows =
-            std::array::from_fn(|i| Rect::new(x, y + (i as i32 + 1) * HEIGHT, width, HEIGHT));
+            std::array::from_fn(|i| Rect::new(x, y + (i as i32 + 1) * height, width, height));
         Some(Self { header, rows })
     }
 

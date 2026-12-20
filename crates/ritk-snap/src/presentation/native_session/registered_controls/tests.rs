@@ -63,8 +63,15 @@ fn registered_native_subject_controls() -> Result<()> {
     db.append("phantom", 0, &manifest)?;
     let manifest = db.manifest("phantom", 1)?;
     let snapshot = crate::session::load_from_file(&manifest)?;
-    let assets = ["ct.nii", "mr.nii.gz", "labels.nii", "surface.obj"]
-        .map(|file| directory.path().join(file));
+    let assets = [
+        "ct.nii",
+        "mr.nii.gz",
+        "repeat-a.nii.gz",
+        "repeat-b.nii.gz",
+        "labels.nii",
+        "surface.obj",
+    ]
+    .map(|file| directory.path().join(file));
     let before = assets
         .iter()
         .map(fs::read)
@@ -116,7 +123,7 @@ fn registered_native_subject_controls() -> Result<()> {
 
     let first = Layout::for_pane(&viewer.viewports[0]).context("first menu")?;
     let panel = viewer.viewports[0].panel_rect()?;
-    assert!(first.header.x >= panel.x + panel.width / 2 + HEIGHT);
+    assert!(first.header.y >= panel.y + 48);
     click(&mut viewer, center(first.header))?;
     assert!(
         viewer
@@ -365,4 +372,21 @@ fn selection_cycles_bidirectionally() {
     assert_eq!(step(2, 3, 1), 0);
     assert_eq!(step(1, 3, -1), 0);
     assert_eq!(step(0, 3, 1), 1);
+}
+
+#[test]
+fn menus_leave_anatomical_edges_clear() -> Result<()> {
+    for (width, height) in [(228, 186), (360, 212), (500, 300), (800, 600)] {
+        let panel = Rect::new(11, 13, width, height);
+        let layout = Layout::in_panel(panel).context("menu fits")?;
+        for rect in std::iter::once(layout.header).chain(layout.rows) {
+            assert!(rect.x >= panel.x + 32);
+            assert!(rect.x + rect.width <= panel.x + width - 76);
+            assert!(rect.y >= panel.y + 48);
+            assert!(rect.y + rect.height <= panel.y + height - 48);
+        }
+    }
+    assert!(Layout::in_panel(Rect::new(0, 0, 227, 300)).is_none());
+    assert!(Layout::in_panel(Rect::new(0, 0, 500, 185)).is_none());
+    Ok(())
 }
