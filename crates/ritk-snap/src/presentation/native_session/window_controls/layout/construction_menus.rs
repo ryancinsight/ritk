@@ -35,6 +35,14 @@ const FILE_ITEMS: &[(&str, WindowAction)] = &[
     ("Repair Study Copy...", WindowAction::RepairStudy),
 ];
 
+const WORKSPACE_ITEMS: &[(&str, WindowAction)] = &[
+    #[cfg(not(target_arch = "wasm32"))]
+    (
+        "Open Registered Workspace...",
+        WindowAction::OpenRegisteredWorkspace,
+    ),
+];
+
 const fn radius(value: BrushRadius) -> WindowAction {
     WindowAction::Labels(LabelAction::Radius(value))
 }
@@ -165,7 +173,12 @@ pub(super) fn menu_item_count(
     workspace_layout: WorkspaceLayout,
 ) -> usize {
     match menu {
-        Menu::File => FILE_ITEMS.len() + usize::from(app.loaded.is_some()) * LABEL_ITEMS.len() + 1,
+        Menu::File => {
+            FILE_ITEMS.len()
+                + usize::from(app.loaded.is_some()) * LABEL_ITEMS.len()
+                + WORKSPACE_ITEMS.len()
+                + 1
+        }
 
         Menu::Anonymize => ANONYMIZE_ITEMS.len(),
         Menu::View => {
@@ -250,7 +263,8 @@ pub(super) fn menu_item(
         }
         Menu::File => FILE_ITEMS
             .iter()
-            .chain(LABEL_ITEMS)
+            .chain(LABEL_ITEMS.iter().filter(|_| app.loaded.is_some()))
+            .chain(WORKSPACE_ITEMS)
             .nth(index)
             .map(|&(label, action)| {
                 let selected = action == radius(app.label_brush_radius);

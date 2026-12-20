@@ -25,7 +25,7 @@ fn digits(text: &str) -> bool {
 }
 
 /// `YYYYMMDD` naming a day of the Gregorian calendar.
-pub(super) fn date_is_valid(value: &str) -> bool {
+pub(in crate::format::dicom) fn date_is_valid(value: &str) -> bool {
     if value.len() != 8 || !digits(value) {
         return false;
     }
@@ -40,7 +40,7 @@ pub(super) fn date_is_valid(value: &str) -> bool {
 }
 
 /// Standard unpadded TM grammar; seconds reach 60 for a leap second.
-pub(super) fn time_is_valid(value: &str) -> bool {
+pub(in crate::format::dicom) fn time_is_valid(value: &str) -> bool {
     parse_tm(value).is_some_and(|clock| clock.canonical)
 }
 

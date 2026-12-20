@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'crates/ritk-snap/src/session/**'
+      - 'crates/ritk-snap/src/render/**'
+      - 'crates/ritk-snap/src/presentation/**'
       - 'crates/ritk-snap/src/app/segmentation/**'
       - 'crates/ritk-vtk/src/io/**'
       - 'crates/ritk-snap/Cargo.toml'
@@ -67,9 +69,39 @@ jobs:
           set -euo pipefail
           cargo test --locked -p ritk-snap --lib session:: -- --skip presentation::native_session:: --color never | tee session-results.txt
           grep -F 'registered_workspace_roundtrip_exact_labels_mesh_and_landmarks ... ok' session-results.txt
+          grep -F "registered_patient_database_restart_and_revision_conflicts ... ok" session-results.txt
           grep -F 'registered_workspace_rejects_missing_changed_and_overwritten_assets ... ok' session-results.txt
           grep -F 'registered_workspace_strict_version_units_and_frame_chains ... ok' session-results.txt
           grep -F 'registered_workspace_unknown_nifti_units_fail_closed ... ok' session-results.txt
           grep -F 'registered_workspace_classic_dicom_exact_membership ... ok' session-results.txt
           grep -F 'registered_workspace_rejects_undefined_labels_and_invalid_mesh ... ok' session-results.txt
           grep -F 'registered_workspace_retains_binary64_geometry ... ok' session-results.txt
+          grep -F 'prepared_reference_mapping_preserves_inverse_chain_and_rejects_invalid_paths ... ok' session-results.txt
+      - name: Exercise registered viewer renderers and native session
+        shell: bash
+        env:
+          RITK_REGISTERED_CAPTURE_DIR: ${{ github.workspace }}/ritk/.qualification/registered
+        run: |
+          set -euo pipefail
+          cargo test --locked -p ritk-snap --lib registered_ --color never | tee registered-viewer-results.txt
+          grep -F 'registered_viewports_preserve_landmarks_and_independent_layers ... ok' registered-viewer-results.txt
+          grep -F 'registered_surface_landmarks_and_double_sided_camera ... ok' registered-viewer-results.txt
+          grep -F 'registered_surface_strips_and_separate_meshes_share_depth_buffer ... ok' registered-viewer-results.txt
+          grep -F 'registered_native_subject_controls ... ok' registered-viewer-results.txt
+          grep -F "registered_patient_tab_reopens_and_retains_active_subject_on_error ... ok" registered-viewer-results.txt
+          test -s .qualification/registered/patient-tab.png
+          test -s .qualification/registered/registered-dropdown.png
+          cargo check --locked -p ritk-snap --example opensdt_patient
+          cargo test --locked -p ritk-snap --lib file_menu_routes_study_open_repair_and_exit_commands
+          test -s .qualification/registered/registered-native-controls.png
+      - name: Retain synthetic registered viewer evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: registered-viewer-${{ matrix.os }}
+          path: |
+            ritk/registered-viewer-results.txt
+            ritk/.qualification/registered/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 7

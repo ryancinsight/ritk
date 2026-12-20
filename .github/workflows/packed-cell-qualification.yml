@@ -1,12 +1,14 @@
 name: VTK connectivity qualification
 
-# Independent format checks on mesh changes. Native cross-platform and
-# performance qualification run for the migration and on explicit dispatch.
+# Independent format checks on mesh changes, on pull requests and again on
+# main after they merge, so main saves the cache pull requests restore
+# (#1631). Native cross-platform and performance qualification run for the
+# migration and on explicit dispatch, never on a main push.
 on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
-    paths:
+    paths: &packed-cell-qualification-paths
       - 'crates/ritk-vtk/**'
       - 'crates/ritk-io/src/format/dicom/rt_struct/**'
       - 'crates/ritk-snap/src/render/**'
@@ -14,6 +16,10 @@ on:
       - '.github/workflows/packed-cell-qualification.yml'
       - 'Cargo.toml'
       - 'Cargo.lock'
+  # Main writes the one cache that pull requests restore (#1631).
+  push:
+    branches: [main]
+    paths: *packed-cell-qualification-paths
   workflow_dispatch:
 
 permissions:

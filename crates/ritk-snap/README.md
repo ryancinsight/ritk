@@ -243,18 +243,27 @@ asterslice ./input-series --export-corrected ./exports
 ```
 
 The files contain the selected scalar reconstruction before windowing, labels or
-overlay blending. AsterSlice writes derived single-frame DICOM Secondary Capture
+overlay blending. AsterSlice writes derived single-frame DICOM
 instances with patient-space geometry, new series and instance UIDs, source
 references where available, and a derivation description. CT and PET keep
 separate grids. Export each and reopen the CT with the exported PET overlay.
 The original study and frame identifiers must be valid and consistent.
 
+AsterSlice selects one storage class for the entire series. MONOCHROME2 CT
+uses CT Image Storage. MR Image Storage requires consistent scanning sequence
+and variant codes and unsigned integral intensities that need no rescale.
+Static emission PET with one source per plane, consistent series timing,
+known frame timing and nonnegative samples can use PET Image Storage.
+The PET rescale intercept stays zero. Other supported reconstructions use
+Secondary Capture, including interpolated PET and fractional MR. Check
+SOP Class UID (0008,0016) to identify the class in another viewer.
+
 Export normalizes small direction-cosine rounding errors. Mixed value units,
 unverified plane mappings and genuine shear are rejected. The derivation
 description identifies interpolated and copied planes on mapped grids.
 
-The writer preserves integer samples that fit in 16 bits and quantizes fractional
-values using a per-plane rescale. Padding has a separate stored code. This is a
+The writer uses 16-bit stored samples and quantizes fractional values using
+a per-plane rescale. Padding has a separate stored code. This is a
 derived copy for viewing, not an archive of scanner acquisition metadata.
 Some readers ignore spatial or quantitative extensions to Secondary Capture.
 PET outputs preserve Bq/mL or body-weight SUV as applicable. The copy omits

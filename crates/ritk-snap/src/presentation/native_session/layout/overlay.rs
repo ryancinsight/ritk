@@ -135,7 +135,9 @@ pub(crate) fn application_overlay(
         // The slice track lies between these bars, outside both text rows.
         let text_width = panel_width - 2 * OVERLAY_MARGIN;
         let title = fit_text(&title, text_width, title_style);
-        let voi = if view.voi_table {
+        let voi = if view.registered {
+            "Registered display".to_owned()
+        } else if view.voi_table {
             "VOI LUT".to_owned()
         } else {
             let wl = view.window_level;
@@ -187,14 +189,16 @@ pub(crate) fn application_overlay(
                 panel_height,
                 &clinical.direction,
             )?;
-            append_clinical_corners(
-                &mut overlay,
-                panel_x,
-                panel_y,
-                panel_width,
-                panel_height,
-                clinical,
-            )?;
+            if !view.registered {
+                append_clinical_corners(
+                    &mut overlay,
+                    panel_x,
+                    panel_y,
+                    panel_width,
+                    panel_height,
+                    clinical,
+                )?;
+            }
             append_scale_bar(&mut overlay, view, viewport, panel_y, panel_height)?;
         }
     }
@@ -290,18 +294,26 @@ pub(crate) fn projection_overlay(
         color: OVERLAY_BACKGROUND,
     });
     overlay.push(text_command(
-        format!("{PRODUCT_NAME}  3D {}", projection.kind.label()),
+        if projection.registered_surface {
+            "Registered 3D surfaces".to_owned()
+        } else {
+            format!("{PRODUCT_NAME}  3D {}", projection.kind.label())
+        },
         panel_x + OVERLAY_MARGIN,
         panel_y + 2,
         text_style(OVERLAY_TEXT, PANEL_TITLE_SIZE)?,
     ));
     overlay.push(text_command(
-        format!(
-            "Axial {}  {}x{}",
-            projection.kind.label(),
-            projection.frame.width(),
-            projection.frame.height()
-        ),
+        if projection.registered_surface {
+            "Physical reference frame | LPS mm".to_owned()
+        } else {
+            format!(
+                "Axial {}  {}x{}",
+                projection.kind.label(),
+                projection.frame.width(),
+                projection.frame.height()
+            )
+        },
         panel_x + OVERLAY_MARGIN,
         panel_y + panel_height - OVERLAY_BAR_HEIGHT + 2,
         text_style(OVERLAY_TEXT, PANEL_DETAIL_SIZE)?,

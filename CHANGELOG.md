@@ -16,6 +16,15 @@
 - [patch] `ritk-mif`: `write_mif_series` rejects a volume whose direction or coordinate map differs from volume 0, as its documentation promised; it used to write every volume with volume 0's direction. The check is `Image::ensure_same_physical_space`, so origin and spacing are now compared with its ITK tolerances instead of exactly ([#1665](https://github.com/ryancinsight/ritk/issues/1665)).
 - [patch] `ritk-mif`: header lines drop everything from the first `#`, as MRtrix3 `KeyValue::next` does, so `vox: 2,2,2 # mm` and trailing comments on `dim`, `transform`, `layout`, `scaling`, `file` and `END` lines parse ([#1666](https://github.com/ryancinsight/ritk/issues/1666)).
 
+## MetaImage boolean fields and ASCII data (unreleased)
+
+MetaIO (`metaObject.cxx` `M_Read`) decides every boolean header field by its first character: `T`, `t` or `1` is true, anything else false ([#1667](https://github.com/ryancinsight/ritk/issues/1667), [#1668](https://github.com/ryancinsight/ritk/issues/1668)).
+
+- [patch] `ritk-codecs` 0.9.1: `parse_metaio_bool` implements that rule once. Every change since the published 0.9.0, the #1305 padding decoders included, is additive, so the manifest now carries 0.9.1, the version the release cohort (#1558) already plans (#1667).
+- [patch] `ritk-codecs` 0.9.1: `ByteOrder::from_metaimage_msb` reads `1`, `T` and `t` as big-endian through `parse_metaio_bool`; it accepted only `TRUE` in any case, so `BinaryDataByteOrderMSB = 1` data read byte-swapped (#1667).
+- [patch] `ritk-metaimage` 0.6.0: `BinaryDataByteOrderMSB`, `ElementByteOrderMSB`, `CompressedData` and `BinaryData` all use `parse_metaio_bool`. `CompressedData = 1` or `T` inflates the payload instead of failing the length check (#1667).
+- [patch] `ritk-metaimage` 0.6.0: `BinaryData = False` reads whitespace-separated ASCII values, scientific notation included, instead of decoding the text as binary. The value count must equal the `DimSize` product; a malformed token, a fractional or out-of-range value for an integer type, `CompressedData = True` or `HeaderSize = -1` is an error, reported by the new `MetaImageError::AsciiSampleCount` and `InvalidAsciiSample` variants or `InvalidField`. The writer still writes binary (#1668).
+
 ## [minor] RITK 0.5.0 provider cohort, part 1: Coeus 0.15 (unreleased)
 
 Move every `coeus-*` dependency from 0.14.0 to 0.15.0. No source changes were needed. `ritk-image` re-exports the Coeus crates and `Image` holds a Coeus tensor, so every library crate that reaches Coeus, directly or through `ritk-image`, takes a minor bump and a downstream build never mixes Coeus 0.14 and 0.15 types. `ritk-io` 0.11.0 is already an unreleased minor and keeps its version.
@@ -95,6 +104,11 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 - [patch] `ritk-nifti`: match `nifti1_io.c` leniency in `NiftiHeader::affine_precise` (`qfac` uses the sign of `pixdim[0]` and non-positive `pixdim[1..=3]` fall back to `1.0`) while keeping strict validation at the `NiftiDocument` and `to_stored_series` contract boundaries ([#1642](https://github.com/ryancinsight/ritk/issues/1642)).
 - [patch] `ritk-nifti`: support `Int8`, `Int64`, `Uint64` and `Float64` in `decode_intensities` and `read_nifti` via fused `f64` calibration before narrowing to `f32`, matching all ten standard scalar `NiftiDatatype` variants ([#1639](https://github.com/ryancinsight/ritk/issues/1639)).
 - [patch] `ritk-nifti`: treat non-finite (`NaN`/`Inf`) `scl_slope` header values as disabled scaling alongside `0.0` per the NIfTI data scaling rule while keeping `LinearCalibration::new` strict ([#1640](https://github.com/ryancinsight/ritk/issues/1640)).
+- [minor] `ritk-nifti`: one typed header model now parses and encodes every NIfTI-1/NIfTI-2 field (intent code, parameters and name, `descrip`, `aux_file`, `cal_min`/`cal_max`, `dim_info`, slice timing, `toffset`, the temporal unit bits and the reserved ANALYZE bytes) through one generic layout table. `read_nifti_with_metadata`, `read_nifti_series_with_metadata`, `write_nifti_with_metadata`, `write_nifti_series_with_metadata`, `NiftiDocument::metadata` and `NiftiDocument::from_stored_series_with_metadata` carry them through a load/save round trip, bit-exact when the grid is unchanged; `qform_code` and an unchanged qform are kept, and new images get an ITK-style qform (`nifti_mat44_to_quatern`, code 1) beside the sform instead of qform code 0 ([#1636](https://github.com/ryancinsight/ritk/issues/1636)).
+- [minor] `ritk-nifti`: header extensions are parsed into `NiftiExtension` (ecode plus verbatim bytes, unknown codes kept) and re-emitted after the header with `vox_offset` recomputed, on the image, series, stored-series and paired paths ([#1637](https://github.com/ryancinsight/ritk/issues/1637)).
+- [minor] `ritk-nifti`: ranks 1–7 parse at every layer. `NiftiDocument` and `to_stored_series` read ranks 5–7 as flattened `Unspecified` volumes and the metadata writers restore their extents; the `f32` image readers read ranks 1 and 2 as 3-D volumes and refuse non-unit axes past `dim[4]` with the typed `NiftiRankError` ([#1638](https://github.com/ryancinsight/ritk/issues/1638)).
+- [patch] `ritk-nifti`: the stored-series writer keeps the source `scl_slope`/`scl_inter` bytes when they decode to the written calibration, so an unscaled file stored with `scl_slope = 0` (dcm2niix's OpenNeuro T1w) round-trips byte for byte; every readable `test_data` NIfTI file is now tested bit-exact, and `NiftiDocument::metadata` returns the metadata parsed once at construction ([#1636](https://github.com/ryancinsight/ritk/issues/1636)).
+- [patch] `ritk-nifti`: on a resampled, cropped or reoriented grid the metadata writers carry `dim_info` and slice timing through the source-to-written voxel correspondence instead of copying them: permuted or flipped axes are renamed, a crop shifts `slice_start`/`slice_end`, a flip reverses them and the slice order, and timing whose slices are no longer written (new slice spacing, sub-slice shift, dropped timed slice) is cleared; edited or new slice timing is checked against the written grid, and `cal_min`/`cal_max` stay as given ([#1636](https://github.com/ryancinsight/ritk/issues/1636)).
 
 ## ritk-filter 0.8.0 (unreleased; was 0.7.1 before the Coeus 0.15 cohort)
 
@@ -174,14 +188,14 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 
 ### Fixed
 
-- [patch] `NativeCodecBackend` marks `DecodeFrameRequest::stored_padding` for JPEG, JPEG-LS, RLE and JPEG XL frames, not only native and JPEG 2000. Each codec tests the decoded stored integer before rescale; lossy JPEG and near-lossless JPEG-LS test the decoded integer, as lossy JPEG 2000 does. A padding range on an RGB JPEG-LS frame is rejected, as for JPEG 2000. Requires `ritk-codecs` 0.10.0 (#1305).
+- [patch] `NativeCodecBackend` marks `DecodeFrameRequest::stored_padding` for JPEG, JPEG-LS, RLE and JPEG XL frames, not only native and JPEG 2000. Each codec tests the decoded stored integer before rescale; lossy JPEG and near-lossless JPEG-LS test the decoded integer, as lossy JPEG 2000 does. A padding range on an RGB JPEG-LS frame is rejected, as for JPEG 2000. Requires `ritk-codecs` 0.9.1 (#1305).
 - [patch] Reject duplicate Frame of Reference UIDs within a Part 10 dataset before one can replace another (#1512).
 
-## ritk-codecs 0.10.0 (unreleased)
+## ritk-codecs 0.9.1 (unreleased)
 
 ### Added
 
-- [minor] `decode_jpeg_fragment_with_padding`, `decode_jpeg_ls_with_padding` and `decode_rle_lossless_fragment_with_padding` return a `StoredPaddingMask` with the calibrated frame. `StoredPaddingMask::mark_stored` is the shared stored-value test used by these decoders and native pixel data (#1305).
+- [patch] `decode_jpeg_fragment_with_padding`, `decode_jpeg_ls_with_padding` and `decode_rle_lossless_fragment_with_padding` return a `StoredPaddingMask` with the calibrated frame. `StoredPaddingMask::mark_stored` is the shared stored-value test used by these decoders and native pixel data (#1305).
 
 ## RT structure masks and dose analysis (unreleased)
 
@@ -857,6 +871,12 @@ The cohort release publishes these with the 0.7.0 bump; see [compatibility notes
   saves its build cache only there. Pull requests restore main's cache and no
   longer each write a ~1 GB archive that only their own reruns could read, so
   a cold run no longer meets the 35-minute limit while saving (#1556).
+
+- [patch] The AsterSlice native capture, mesh format interoperability, VTK
+  connectivity and quantile consumer workflows also run on main when a merge
+  touches their paths, so the build caches they save only from main are
+  written and pull requests restore them instead of starting cold. Main runs
+  of the native capture are no longer cancelled by the next merge (#1631).
 
 - [patch] Python script validation runs on supported Python 3.9/3.10 using a
   declared TOML 1.0 parser dependency and portable UTF-8/LF gallery writes.

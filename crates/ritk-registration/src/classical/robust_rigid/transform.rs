@@ -11,7 +11,7 @@ use crate::types::AffineTransform;
 type Matrix3 = FixedMatrix<f64, 3, 3>;
 type Vector3 = FixedVector<f64, 3>;
 
-pub(super) fn fit_indices(
+pub(in crate::classical) fn fit_indices(
     correspondences: &[RigidCorrespondence],
     indices: &[usize],
 ) -> Result<AffineTransform> {

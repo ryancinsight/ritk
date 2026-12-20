@@ -108,6 +108,14 @@ fn check_case(dir: &Path) -> Result<()> {
         ),
     )?;
     doc.write(destination("copy"))?;
+    let (image_with_fields, metadata) =
+        ritk_nifti::read_nifti_with_metadata(&path, &SequentialBackend)?;
+    ritk_nifti::write_nifti_with_metadata(
+        destination("meta"),
+        &image_with_fields,
+        &metadata,
+        &SequentialBackend,
+    )?;
     if marker.exists() {
         let seed = NiftiDocument::read(destination("image"))?;
         let hdr = dir.join("mixed.hdr.gz");

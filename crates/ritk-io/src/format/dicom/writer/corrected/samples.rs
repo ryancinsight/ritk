@@ -10,6 +10,7 @@ pub(super) fn encode(
     data: &[f32],
     padding: &StoredPaddingMask,
     start: usize,
+    storage: super::storage::Storage<'_>,
 ) -> Result<()> {
     let padded = |i| padding.is_padding(start + i) == Some(true);
     let mut min = f64::INFINITY;
@@ -35,6 +36,10 @@ pub(super) fn encode(
         min = 0.;
         max = 0.;
     }
+    let direct = matches!(storage, super::storage::Storage::Mr { .. });
+    if direct || matches!(storage, super::storage::Storage::Pet(_)) {
+        min = 0.;
+    }
     let limit = if has_padding { 65534. } else { 65535. };
     let range = max - min;
     let step = if range == 0. || (integral && range <= limit) {
@@ -57,16 +62,18 @@ pub(super) fn encode(
     if has_padding {
         obj.put_value(DicomTag::new(0x28, 0x120), VR::US, u16::MAX);
     }
-    obj.put_value(
-        DicomTag::new(0x28, 0x1052),
-        VR::DS,
-        format_dicom_decimal(min)?,
-    );
-    obj.put_value(
-        DicomTag::new(0x28, 0x1053),
-        VR::DS,
-        format_dicom_decimal(step)?,
-    );
+    if !direct {
+        obj.put_value(
+            DicomTag::new(0x28, 0x1052),
+            VR::DS,
+            format_dicom_decimal(min)?,
+        );
+        obj.put_value(
+            DicomTag::new(0x28, 0x1053),
+            VR::DS,
+            format_dicom_decimal(step)?,
+        );
+    }
     obj.put_value(
         DicomTag::new(0x7fe0, 0x10),
         VR::OW,
