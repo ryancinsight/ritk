@@ -45,14 +45,14 @@ fn noddi_signals(
         .directions()
         .iter()
         .map(|entry| {
-            let b = entry.weighting().seconds_per_square_millimeter();
-            if b == 0.0 {
+            let b = entry.weighting();
+            if b.is_unweighted() {
                 return s0;
             }
             let g = entry.direction().to_array();
             let a_ic = watson_stick(b, g, direction, kappa, quad);
-            let a_ec = (-b * D_EXTRA).exp();
-            let a_iso = (-b * D_ISO).exp();
+            let a_ec = (-*b.attenuation_exponent(d_extra()).as_base()).exp();
+            let a_iso = (-*b.attenuation_exponent(d_iso()).as_base()).exp();
             s0 * ((1.0 - f_iso) * (f_intra * a_ic + (1.0 - f_intra) * a_ec) + f_iso * a_iso)
         })
         .collect()
@@ -274,10 +274,11 @@ fn zero_odi_matches_single_stick_signal() {
     let quad = quadrature_sphere();
     let dir = [0.0, 0.0, 1.0];
     let g = [1.0_f64 / 2.0_f64.sqrt(), 0.0, 1.0 / 2.0_f64.sqrt()];
-    let b = 1500.0;
+    let b = DiffusionWeighting::from_seconds_per_square_millimeter(1500.0)
+        .expect("b=1500 must be valid");
 
     let watson = watson_stick(b, g, dir, odi_to_kappa(0.01), quad);
-    let single = (-b * D_PARALLEL * dot3(g, dir).powi(2)).exp();
+    let single = (-*b.attenuation_exponent(d_parallel()).as_base() * dot3(g, dir).powi(2)).exp();
 
     assert!(
         (watson - single).abs() < 0.02,

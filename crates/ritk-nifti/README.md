@@ -31,6 +31,26 @@ fn inspect(path: &str) -> Result<(), NiftiDocumentError> {
 See the [NIfTI format manual](https://github.com/ryancinsight/ritk/blob/main/docs/book/nifti_format.md)
 and [API reference](https://docs.rs/ritk-nifti/latest/ritk_nifti/).
 
+## Header fields and extensions
+
+`read_nifti_with_metadata` returns the image and a `NiftiMetadata` with every
+header field the image does not carry (intent, `descrip`, `aux_file`, display
+range, `dim_info`, slice timing, units, transform codes, `pixdim[4..=7]`) and
+the header extensions. `write_nifti_with_metadata` writes them back; an
+unchanged grid keeps its qform and sform exactly. Ranks 1–7 are read; the
+`f32` image readers refuse axes past `dim[4]` with `NiftiRankError`.
+
+```rust,no_run
+use coeus_core::SequentialBackend;
+use ritk_nifti::{read_nifti_with_metadata, write_nifti_with_metadata, NiftiText};
+
+fn relabel(input: &str, output: &str) -> anyhow::Result<()> {
+    let (image, mut metadata) = read_nifti_with_metadata(input, &SequentialBackend)?;
+    metadata.annotations.descrip = NiftiText::new("smoothed by ritk")?;
+    write_nifti_with_metadata(output, &image, &metadata, &SequentialBackend)
+}
+```
+
 ## Converting stored samples
 
 `NiftiDocument::from_stored_series` builds a NIfTI-1 or NIfTI-2 document from

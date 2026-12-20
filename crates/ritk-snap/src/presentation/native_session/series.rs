@@ -52,6 +52,7 @@ impl NativeViewerSession {
     pub(super) fn open_study_path(&mut self, path: &Path) -> Result<()> {
         self.cancel_study_open();
         self.load_study_path(path)?;
+        self.clear_registered();
         self.study_root = Some(path.to_path_buf());
         self.exported_copy = None;
         Ok(())
@@ -100,6 +101,7 @@ impl NativeViewerSession {
         {
             self.cancel_series_loads();
             self.registration = None;
+            self.clear_registered();
         }
         #[cfg(target_arch = "wasm32")]
         {

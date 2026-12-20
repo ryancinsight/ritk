@@ -1,6 +1,6 @@
 //! Validated RGBA frame produced by the RITK presentation boundary.
 
-mod labels;
+pub(crate) mod labels;
 
 use crate::render::grayscale::SliceVoi;
 use crate::render::{FrameRenderScratch, NamedColorMap, SliceRenderer, WindowLevel};
@@ -158,6 +158,13 @@ impl PresentationFrame {
             .map_err(|_| anyhow!("unable to reserve presentation frame bytes"))?;
         owned.extend_from_slice(rgba);
         Self::from_rgba_storage(width, height, owned)
+    }
+
+    /// Transfer an owned render image across the presentation boundary without copying pixels.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn from_rgba_image(image: crate::render::RgbaImage) -> Result<Self> {
+        let ([width, height], pixels) = image.into_parts();
+        Self::from_rgba_storage(width.try_into()?, height.try_into()?, pixels.into_vec())
     }
 
     pub(crate) fn from_rgba_storage(width: u32, height: u32, rgba: Vec<u8>) -> Result<Self> {

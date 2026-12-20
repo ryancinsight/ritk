@@ -1,6 +1,8 @@
 //! Offline, independently specified anisotropic phantom landmarks and exact
 //! integer label codes. No patient data, scanner, or therapy hardware.
 
+mod geometry;
+
 use super::*;
 use crate::session::{load_from_file, save_to_file, ViewerSessionSnapshot};
 use coeus_core::SequentialBackend;
@@ -57,7 +59,7 @@ fn volume(session: &Path, file: &str, frame: &str) -> Result<VolumeReference> {
     })
 }
 
-fn fixture(session: &Path) -> Result<ViewerSessionSnapshot> {
+pub(crate) fn fixture(session: &Path) -> Result<ViewerSessionSnapshot> {
     let root = session.parent().context("fixture parent")?;
     write_volume(
         &root.join("ct.nii"),
@@ -187,6 +189,13 @@ fn registered_workspace_roundtrip_exact_labels_mesh_and_landmarks() -> Result<()
         Some(LabelId(LARGE_LABEL))
     );
     assert_eq!(restored.label_at_frame_mm("mr", [1000.; 3])?, None);
+    let scene = crate::render::RegisteredSurfaceScene::from_workspace(&restored)?;
+    assert_eq!(scene.reference_points_mm(0).context("surface")?[0], ct);
+    assert!(scene
+        .render(128, 96, 17., 90.)?
+        .pixels()
+        .chunks_exact(4)
+        .any(|p| p[3] > 0));
     let mesh = &restored.meshes()[0];
     assert_eq!(mesh.points.len(), 3);
     assert_eq!(mesh.polygons.len(), 1);
@@ -200,6 +209,44 @@ fn registered_workspace_roundtrip_exact_labels_mesh_and_landmarks() -> Result<()
     for (source, bytes) in original {
         assert_eq!(fs::read(source)?, bytes);
     }
+    Ok(())
+}
+
+#[test]
+fn prepared_reference_mapping_preserves_inverse_chain_and_rejects_invalid_paths() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("workspace.json");
+    let mut graph = fixture(&path)?.registered_workspace.context("graph")?;
+    let ct = [11.5, 26., 32.];
+    let identity = graph.prepare_reference_to_frame("ct")?;
+    let mr = graph.prepare_reference_to_frame("mr")?;
+    let surface = graph.prepare_reference_to_frame("surface")?;
+    let forward = graph.prepare_frame_to_reference("surface")?;
+    assert_eq!(identity.map_point(ct)?, ct);
+    assert_eq!(mr.map_point(ct)?, [46., 88.5, 27.]);
+    assert_eq!(surface.map_point(ct)?, [41., 91.5, 25.]);
+    // Translation and rotation do not commute. A second independent
+    // landmark detects accidental mapping in forward rather than inverse order.
+    assert_eq!(surface.map_point([12.5, 29., 34.])?, [44., 90.5, 27.]);
+    assert_eq!(forward.map_point([41., 91.5, 25.])?, ct);
+    assert_eq!(forward.map_point([44., 90.5, 27.])?, [12.5, 29., 34.]);
+    assert_eq!(
+        surface.map_point([12.5, 29., 34.])?,
+        graph.point_from_reference_mm("surface", [12.5, 29., 34.])?
+    );
+    assert!(mr.map_point([f64::INFINITY, 0., 0.]).is_err());
+    assert!(identity.map_point([f64::NAN, 0., 0.]).is_err());
+    assert!(forward.map_point([f64::NAN, 0., 0.]).is_err());
+    assert!(graph.prepare_reference_to_frame("unknown").is_err());
+    graph.transforms.push(graph.transforms[0].clone());
+    assert!(graph.prepare_reference_to_frame("surface").is_err());
+    let _ = graph.transforms.pop();
+    // Prepared maps own their coefficients and remain valid after editing the source graph.
+    graph.transforms.remove(0);
+    assert!(graph.prepare_reference_to_frame("surface").is_err());
+    assert!(graph.prepare_frame_to_reference("surface").is_err());
+    assert_eq!(surface.map_point(ct)?, [41., 91.5, 25.]);
+    assert_eq!(forward.map_point([41., 91.5, 25.])?, ct);
     Ok(())
 }
 
@@ -338,6 +385,21 @@ fn registered_workspace_classic_dicom_exact_membership() -> Result<()> {
     let reopened = open_registered_workspace(&path)?;
     assert_eq!(reopened.secondary()[0].shape, [3, 2, 4]);
     assert_eq!(reopened.secondary()[0].spacing, [2., 1.5, 0.5]);
+    let db = crate::session::patients::PatientDatabase::open(&root.path().join("patients"))?;
+    db.append("dicom", 0, &path)?;
+    let subject = db.restore("dicom", 1)?;
+    let graph = subject
+        .snapshot()
+        .registered_workspace
+        .as_ref()
+        .context("graph")?;
+    assert_eq!(
+        graph.secondary[0].source,
+        StudySource::Dicom {
+            series_uid: fixtures::SERIES_UID.to_owned(),
+            files: members.iter().map(|(name, _)| dicom.join(name)).collect(),
+        }
+    );
     for (name, bytes) in &members {
         assert_eq!(fs::read(dicom.join(name))?, *bytes);
     }
@@ -382,69 +444,5 @@ fn registered_workspace_rejects_undefined_labels_and_invalid_mesh() -> Result<()
         .file = revision(&path, "surface.obj")?;
     save_to_file(&snapshot, &path)?;
     assert!(open_registered_workspace(&path).is_err());
-    Ok(())
-}
-
-#[test]
-fn registered_workspace_retains_binary64_geometry() -> Result<()> {
-    let root = tempfile::tempdir()?;
-    let path = root.path().join("workspace.json");
-    let mut snapshot = fixture(&path)?;
-    // This origin is not representable as f32 (but has modest subvoxel
-    // error); NIfTI-2 must preserve it without the convenience-reader cast.
-    let origin = [42.000_000_125, 86.5, 25.];
-    write_volume(
-        &root.path().join("mr.nii.gz"),
-        MR_SHAPE,
-        origin,
-        [1., 2., 4.],
-        150.,
-    )?;
-    snapshot
-        .registered_workspace
-        .as_mut()
-        .context("graph")?
-        .secondary[0]
-        .revisions[0] = revision(&path, "mr.nii.gz")?;
-    save_to_file(&snapshot, &path)?;
-    let reopened = open_registered_workspace(&path)?;
-    assert_eq!(reopened.secondary()[0].origin, origin);
-    Ok(())
-}
-
-#[test]
-fn registered_workspace_secondary_voxel_lookup() -> Result<()> {
-    let root = tempfile::tempdir()?;
-    let path = root.path().join("workspace.json");
-    let mut snapshot = fixture(&path)?;
-    // The second volume shares the mesh frame. Its origin reaches the
-    // target through surface -> MR -> CT, using a different grid and path.
-    write_volume(
-        &root.path().join("second.nii"),
-        [2, 2, 2],
-        [41., 91.5, 25.],
-        [3., 2., 1.],
-        50.,
-    )?;
-    let graph = snapshot.registered_workspace.as_mut().context("graph")?;
-    let second = volume(&path, "second.nii", "surface")?;
-    graph.secondary.push(second);
-    save_to_file(&snapshot, &path)?;
-    let opened = open_registered_workspace(&path)?;
-    let lookup = |voxel| opened.label_at_secondary_voxel(0, voxel);
-    // MR [2,1,1] maps to CT [1,2,3]. Moving two MR depth steps
-    // toward the origin lands on the corresponding background CT plane.
-    assert_eq!(lookup([2, 1, 1])?, Some(LabelId(LARGE_LABEL)));
-    assert_eq!(lookup([0, 1, 1])?, Some(LabelId::BACKGROUND));
-    assert_eq!(lookup([2, 0, 1])?, None);
-    for voxel in [[4, 1, 1], [2, 3, 1], [2, 1, 3]] {
-        assert!(lookup(voxel).is_err());
-    }
-    assert_eq!(
-        opened.label_at_secondary_voxel(1, [0; 3])?,
-        Some(LabelId(LARGE_LABEL))
-    );
-    assert!(opened.label_at_secondary_voxel(1, [2, 1, 1]).is_err());
-    assert!(opened.label_at_secondary_voxel(2, [0; 3]).is_err());
     Ok(())
 }
