@@ -68,7 +68,7 @@ fn partition_of_unity_larger_grid() {
 fn basis_sums_to_one_over_unit_interval() {
     for i in 0..=1000 {
         let u = i as f64 / 1000.0;
-        let b = cubic_bspline_basis(u);
+        let b = cubic_bspline_weights(u);
         let sum = b[0] + b[1] + b[2] + b[3];
         assert!(
             (sum - 1.0).abs() < 1e-12,
