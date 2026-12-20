@@ -57,3 +57,67 @@ noncommuting surface-to-MR-to-CT chain, asymmetric UInt32 labels (including
 source tampering, missing mesh, source overwrite, unknown units, legacy
 migration, ambiguous/cyclic/missing edges and invalid matrices. Offline
 synthetic data only.
+
+## Registered native viewer adapter
+
+`ritk_snap::render::registered_slice::RegisteredViewer` admits a format-4
+manifest and owns the immutable, revision-verified `OpenedWorkspace`, a
+prepared sampling transform for every acquisition and independent settings
+for three MPR panes. OpenSDT and AsterSlice can instantiate the same adapter;
+failed subject admission does not replace the current subject. Use `render_frame`
+for the physically spaced and reading-oriented result (including its input
+coordinate transform), or `render` for acquisition-order pixels. Neither is
+an image writer or registration solver. Primary CT geometry remains the
+reference lattice regardless of which image is selected. Secondary volumes
+are sampled at mapped primary voxel centres using the prepared directed
+inverse chain, nearest-neighbour intensity sampling and their own display
+window. Samples outside the source centre domain or classified as padding
+are absent. Blending uses independent source windows and opacity; the canonical
+label map is drawn on that same grid from exact integer IDs and table colors.
+
+The native adapter restores navigation from the verified snapshot; panes
+expose independent image selection, overlay selection, opacity and canonical
+label visibility/opacity. Source data and labels remain read-only. A registered
+surface scene uses the same declared frames, a single physical coordinate
+system and shared CPU depth buffer. It is an orbitable surface preview, not
+volume raycasting. Triangle polygons and strips are supported; arbitrary
+polygons require a qualified triangulation pipeline. Nonlabelled meshes are
+not assigned segmentation identities. Secondary window controls, PET SUV
+ROI controls, advanced GPU volume presets/clipping and treatment delivery
+are outside this increment (#1292/#1293 remain open).
+
+The current pane mixing state is runtime state; manifest format 4 is unchanged
+and remains exactly compatible with the persistence-only API. No patient data
+are used in tests or captures. Native qualification is run by hosted Linux,
+Windows and macOS jobs in the registered workspace workflow.
+
+## Local patient database
+
+OpenSDT and AsterSlice can use `session::patients::PatientDatabase::open` with
+a private application directory. Assign an opaque lowercase ASCII ID (letters,
+digits and hyphens, 1–64 bytes). Call `append(id, 0, source_manifest)` to
+create a record. Use `list()` for the latest revision per ID and pass the
+selected revision as the expected value when appending a new snapshot.
+A competing writer cannot overwrite an existing revision. Reopen a specific
+revision with `restore(id, version)` and pass it to
+`RegisteredViewer::from_workspace`, or select the JSON returned by
+`manifest(id, version)` in File → Open Registered Workspace.
+
+Each revision is a regular format-4 viewer session. Imports convert local
+references to absolute paths and verify the staged record before publication.
+Keep the corresponding asset files unchanged and accessible. This database
+does not copy image bytes or authenticate patient identity. Treat the entire
+directory as sensitive, including paths, labels and annotations. The host
+owns access controls, identity mapping, retention and backup.
+
+### Native Patient tab
+
+On Windows or macOS run
+`cargo run -p ritk-snap --example opensdt_patient -- <private-directory>`
+or call `ritk_snap::presentation::run_native_patient_viewer`. Add a registered
+JSON workspace to create a numbered local record. Refresh discovers the
+latest revision of each record. Previous and Next change the selection only.
+Open verifies the selected revision before switching the viewer. Close an
+ordinary editable study before loading a patient. An import creates a new
+local ID even if the same manifest was imported previously. This entry point
+has no patient demographic matching, planning or device controls.

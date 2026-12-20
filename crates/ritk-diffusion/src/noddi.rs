@@ -28,23 +28,35 @@
 //!
 //! [Zhang et al. (2012)](https://doi.org/10.1016/j.neuroimage.2012.03.072)
 
+use aequitas::systems::si::quantities::MassDiffusivity;
 use coeus_optim::{
     levenberg_marquardt, LeastSquaresProblem, LeastSquaresReport, LevenbergMarquardtConfig,
     ProblemError,
 };
-use ritk_diffusion_scheme::{DiffusionWeighting, GradientFrame, GradientScheme};
+use ritk_diffusion_scheme::{
+    diffusivity_from_mm2_per_s, DiffusionWeighting, GradientFrame, GradientScheme,
+};
 use std::sync::OnceLock;
 
 // ── Biophysical constants ─────────────────────────────────────────────────────
 
-/// Intrinsic intra-neurite parallel diffusivity (mm²/s).
-const D_PARALLEL: f64 = 1.7e-3;
+/// Intrinsic intra-neurite parallel diffusivity (`1.7e-3 mm²/s`).
+#[inline]
+fn d_parallel() -> MassDiffusivity<f64> {
+    diffusivity_from_mm2_per_s(1.7e-3)
+}
 
-/// Extra-cellular mean diffusivity (mm²/s).
-const D_EXTRA: f64 = 0.8e-3;
+/// Extra-cellular mean diffusivity (`0.8e-3 mm²/s`).
+#[inline]
+fn d_extra() -> MassDiffusivity<f64> {
+    diffusivity_from_mm2_per_s(0.8e-3)
+}
 
-/// CSF free-water isotropic diffusivity (mm²/s).
-const D_ISO: f64 = 3.0e-3;
+/// CSF free-water isotropic diffusivity (`3.0e-3 mm²/s`).
+#[inline]
+fn d_iso() -> MassDiffusivity<f64> {
+    diffusivity_from_mm2_per_s(3.0e-3)
+}
 
 /// Number of free parameters: `f_intra, f_iso, ODI, θ, φ`.
 const PARAM_COUNT: usize = 5;
@@ -241,23 +253,61 @@ impl NoddiFit {
         self.frame
     }
 
-    /// Predicted signal at a unit gradient direction for a given b-value
-    /// using the fitted Watson NODDI model.
+    /// Predicted signal at a unit gradient direction using a typed weighting.
+    ///
+    /// Computes compartment attenuations through
+    /// [`DiffusionWeighting::attenuation_exponent`] in canonical SI units.
+    ///
+    /// ```compile_fail
+    /// use ritk_diffusion::noddi::NoddiFit;
+    /// use ritk_diffusion_scheme::diffusivity_from_mm2_per_s;
+    ///
+    /// fn check(fit: &NoddiFit) {
+    ///     let d = diffusivity_from_mm2_per_s(3.0e-3);
+    ///     let _ = fit.predict_signal_weighted([1.0, 0.0, 0.0], d);
+    /// }
+    /// ```
     #[must_use]
-    pub fn predict_signal(&self, direction: [f64; 3], b_value: f64) -> f64 {
-        if b_value == 0.0 {
+    pub fn predict_signal_weighted(
+        &self,
+        direction: [f64; 3],
+        weighting: DiffusionWeighting,
+    ) -> f64 {
+        if weighting.is_unweighted() {
             return self.baseline_signal;
         }
         let kappa = odi_to_kappa(self.odi);
         let a_ic = watson_stick(
+            weighting,
+            direction,
+            self.principal_direction,
+            kappa,
+            quadrature_sphere(),
+        );
+        let a_ec = (-*weighting.attenuation_exponent(d_extra()).as_base()).exp();
+        let a_iso = (-*weighting.attenuation_exponent(d_iso()).as_base()).exp();
+        self.baseline_signal
+            * ((1.0 - self.f_iso) * (self.f_intra * a_ic + (1.0 - self.f_intra) * a_ec)
+                + self.f_iso * a_iso)
+    }
+
+    /// Predicted signal at a unit gradient direction for a given b-value
+    /// using the fitted Watson NODDI model.
+    #[must_use]
+    pub fn predict_signal(&self, direction: [f64; 3], b_value: f64) -> f64 {
+        if let Ok(weighting) = DiffusionWeighting::from_seconds_per_square_millimeter(b_value) {
+            return self.predict_signal_weighted(direction, weighting);
+        }
+        let kappa = odi_to_kappa(self.odi);
+        let a_ic = watson_stick_raw(
             b_value,
             direction,
             self.principal_direction,
             kappa,
             quadrature_sphere(),
         );
-        let a_ec = (-b_value * D_EXTRA).exp();
-        let a_iso = (-b_value * D_ISO).exp();
+        let a_ec = (-b_value * 0.8e-3).exp();
+        let a_iso = (-b_value * 3.0e-3).exp();
         self.baseline_signal
             * ((1.0 - self.f_iso) * (self.f_intra * a_ic + (1.0 - self.f_intra) * a_ec)
                 + self.f_iso * a_iso)
@@ -317,19 +367,46 @@ fn quadrature_sphere() -> &'static [[f64; 3]] {
 ///
 /// Returns `(1/Z) · Σᵢ exp(κ·(μ·vᵢ)²) · exp(−b·d_‖·(g·vᵢ)²)` where
 /// `Z = Σᵢ exp(κ·(μ·vᵢ)²)` is the empirical partition function.
-fn watson_stick(b: f64, g: [f64; 3], mu: [f64; 3], kappa: f64, quad_points: &[[f64; 3]]) -> f64 {
+fn watson_stick(
+    b: DiffusionWeighting,
+    g: [f64; 3],
+    mu: [f64; 3],
+    kappa: f64,
+    quad_points: &[[f64; 3]],
+) -> f64 {
+    let b_d_parallel = *b.attenuation_exponent(d_parallel()).as_base();
+    watson_stick_from_exponent(b_d_parallel, g, mu, kappa, quad_points)
+}
+
+fn watson_stick_raw(
+    b_value: f64,
+    g: [f64; 3],
+    mu: [f64; 3],
+    kappa: f64,
+    quad_points: &[[f64; 3]],
+) -> f64 {
+    watson_stick_from_exponent(b_value * 1.7e-3, g, mu, kappa, quad_points)
+}
+
+fn watson_stick_from_exponent(
+    b_d_parallel: f64,
+    g: [f64; 3],
+    mu: [f64; 3],
+    kappa: f64,
+    quad_points: &[[f64; 3]],
+) -> f64 {
     let mut num = 0.0f64;
     let mut den = 0.0f64;
 
     for &v in quad_points {
         let w = (kappa * dot3(mu, v).powi(2)).exp();
         den += w;
-        num += w * (-b * D_PARALLEL * dot3(g, v).powi(2)).exp();
+        num += w * (-b_d_parallel * dot3(g, v).powi(2)).exp();
     }
 
     if den < 1e-30 {
         // κ → ∞: all weight on v ≈ μ, so stick → exp(−b·d_‖·(g·μ)²).
-        return (-b * D_PARALLEL * dot3(g, mu).powi(2)).exp();
+        return (-b_d_parallel * dot3(g, mu).powi(2)).exp();
     }
     num / den
 }
@@ -348,7 +425,7 @@ fn fd_step(p: f64) -> f64 {
 /// Parameters: `[f_intra, f_iso, ODI, θ, φ]`.  Each residual is
 /// `S_i − S_model(b_i, g_i; p)`.
 struct WatsonNoddiProblem {
-    b_values: Vec<f64>,
+    weightings: Vec<DiffusionWeighting>,
     directions: Vec<[f64; 3]>,
     signals: Vec<f64>,
     baseline: f64,
@@ -372,10 +449,10 @@ impl LeastSquaresProblem<f64> for WatsonNoddiProblem {
         let quad = quadrature_sphere();
 
         for (i, slot) in residuals.iter_mut().enumerate() {
-            let b = self.b_values[i];
+            let b = self.weightings[i];
             let a_ic = watson_stick(b, self.directions[i], dir, kappa, quad);
-            let a_ec = (-b * D_EXTRA).exp();
-            let a_iso = (-b * D_ISO).exp();
+            let a_ec = (-*b.attenuation_exponent(d_extra()).as_base()).exp();
+            let a_iso = (-*b.attenuation_exponent(d_iso()).as_base()).exp();
 
             let predicted = self.baseline
                 * ((1.0 - f_iso) * (f_intra * a_ic + (1.0 - f_intra) * a_ec) + f_iso * a_iso);
@@ -395,10 +472,15 @@ impl LeastSquaresProblem<f64> for WatsonNoddiProblem {
         let quad = quadrature_sphere();
 
         // ── Analytic columns: f_intra, f_iso ──────────────────────────────
-        for (i, (&b, &g)) in self.b_values.iter().zip(self.directions.iter()).enumerate() {
+        for (i, (&b, &g)) in self
+            .weightings
+            .iter()
+            .zip(self.directions.iter())
+            .enumerate()
+        {
             let a_ic = watson_stick(b, g, dir, kappa, quad);
-            let a_ec = (-b * D_EXTRA).exp();
-            let a_iso = (-b * D_ISO).exp();
+            let a_ec = (-*b.attenuation_exponent(d_extra()).as_base()).exp();
+            let a_iso = (-*b.attenuation_exponent(d_iso()).as_base()).exp();
             let s0 = self.baseline;
             let base = i * PARAM_COUNT;
 
@@ -527,14 +609,13 @@ pub fn estimate_noddi(
 
     // ── Collect DWI acquisitions ──────────────────────────────────────────
     let n_dwi = dwi_indices.len();
-    let mut b_values = Vec::with_capacity(n_dwi);
+    let mut weightings = Vec::with_capacity(n_dwi);
     let mut directions = Vec::with_capacity(n_dwi);
     let mut dwi_signals = Vec::with_capacity(n_dwi);
 
     for &global_index in &dwi_indices {
         let entry = &scheme.directions()[global_index];
-        let b = entry.weighting().seconds_per_square_millimeter();
-        b_values.push(b);
+        weightings.push(entry.weighting());
         directions.push(entry.direction().to_array());
         dwi_signals.push(signals[global_index]);
     }
@@ -544,7 +625,7 @@ pub fn estimate_noddi(
     let initial = vec![0.5, 0.0, 0.03, theta_init, phi_init];
 
     let problem = WatsonNoddiProblem {
-        b_values,
+        weightings,
         directions,
         signals: dwi_signals,
         baseline: baseline_signal,

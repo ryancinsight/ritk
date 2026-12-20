@@ -1,5 +1,5 @@
 //! Browser host for the same retained framebuffer and event reducer as Windows.
-use super::compare::ComparePanel;
+use super::compare::{ComparePanel, ComparisonPanels};
 use super::layout::{PanelGrid, WorkspaceLayout, MAX_GRID_PANELS};
 use super::{NativeViewerObservation, NativeViewerSession, SeriesBrowser};
 use crate::app::SnapApp;
@@ -37,7 +37,7 @@ impl NativeViewerSession {
             .as_ref()
             .ok_or_else(|| anyhow!("no study catalog"))?;
         let primary = browser.load(first)?;
-        let mut panels = arrayvec::ArrayVec::new();
+        let mut panels = ComparisonPanels::default();
         for (position, &index) in others.iter().enumerate() {
             anyhow::ensure!(
                 !selected[..=position].contains(&index),

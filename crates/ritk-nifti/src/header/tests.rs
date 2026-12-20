@@ -244,7 +244,7 @@ fn nifti1_rejects_negative_header_dimensions() {
 
     assert!(error
         .to_string()
-        .contains("dim[1] must be non-negative, got -1"));
+        .contains("dim[1] must be positive, got -1"));
 }
 
 #[test]

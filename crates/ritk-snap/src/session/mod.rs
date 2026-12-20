@@ -20,6 +20,8 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::path::Path;
 mod annotation_wire;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod patients;
 mod representation;
 mod source;
 pub mod workspace;
