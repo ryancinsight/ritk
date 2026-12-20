@@ -96,6 +96,9 @@ fn registered_orientation_scratch_release_comparison() -> Result<()> {
             scratch.rgba.capacity()
         )?;
     }
-    std::fs::write(std::env::var("RITK_ORIENTATION_SCRATCH_COMPARISON")?, report)?;
+    std::fs::write(
+        std::env::var("RITK_ORIENTATION_SCRATCH_COMPARISON")?,
+        report,
+    )?;
     Ok(())
 }
