@@ -4861,7 +4861,8 @@ class TestMutualInformationVariantParity:
     """Mattes and normalized (symmetric-uncertainty) MI variant parity tests.
 
     Mathematical invariants:
-      Mattes MI: I_mattes(X,Y) >= 0 with bilinear soft-binning (Mattes 2003).
+      Mattes MI: I_mattes(X,Y) >= 0 with a box (fixed) x cubic B-spline (moving)
+        Parzen joint density (Mattes 2003).
         I_mattes(X,X) > 0 for non-constant X (self-information is positive).
         I_mattes(X, constant) ≈ 0 (no shared information with constant signal).
 

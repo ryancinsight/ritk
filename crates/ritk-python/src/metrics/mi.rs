@@ -3,7 +3,8 @@
 //! Delegates all variants to `ritk_statistics::information`:
 //! - "standard":   hard equal-width interval assignment — `mutual_information`
 //! - "normalized": symmetric uncertainty 2·I/(H(A)+H(B)) ∈ `[0, 1]` — `symmetric_uncertainty`
-//! - "mattes":     bilinear soft-binning (Mattes 2003) — `mutual_information_mattes`
+//! - "mattes":     box (fixed) × cubic B-spline (moving) Parzen windows (Mattes 2003)
+//!   — `mutual_information_mattes`
 //!
 //! New entrypoints:
 //! - `compute_entropy`: marginal entropy H(X).
@@ -125,7 +126,9 @@ pub fn compute_symmetric_uncertainty(
 ///
 /// # Formula
 /// MI = H(A) + H(B) − H(A,B) in nats (except normalized, dimensionless).
-/// Standard uses equal-width hard bins; Mattes uses separate bilinear weights.
+/// Standard uses equal-width hard bins; Mattes uses a zero-order B-spline
+/// window on `fixed` and a cubic B-spline window on `moving` (ITK layout; at
+/// least 5 bins).
 /// Nonfinite samples in either image are rejected.
 #[pyfunction]
 #[pyo3(signature = (fixed, moving, num_bins=64, variant="mattes"))]

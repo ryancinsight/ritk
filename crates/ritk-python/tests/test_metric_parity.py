@@ -324,8 +324,13 @@ def test_mi_standard_monotonicity_consistent_with_sitk_joint_histogram():
 def test_mi_mattes_matches_sitk_mattes():
     """compute_mutual_information(..., variant='mattes') ≈ sitk.MattesMutualInformation.
 
-    Both implement Mattes 2003 B-spline Parzen window MI; relative tolerance 15%
-    covers bin-count, sample-selection, and interpolation differences.
+    Both implement Mattes 2003 (zero-order B-spline fixed window, cubic B-spline
+    moving window) in ITK's MattesMutualInformationImageToImageMetricv4 bin
+    layout: padding 2, bin width (max − min)/(bins − 4), Parzen term
+    v/Δ − (min/Δ − 2). At the identity transform on a shared grid the moving
+    samples are the voxels themselves and both use every voxel, so the two
+    differ only by double-precision summation order and kernel rounding; 1e-6
+    relative leaves headroom above that.
     """
     rng = np.random.default_rng(77)
     a = (rng.standard_normal((16, 16, 16)) * 50 + 128).clip(0, 255).astype(np.float32)
@@ -334,8 +339,7 @@ def test_mi_mattes_matches_sitk_mattes():
     result = compute_mutual_information(make_image(a), make_image(b), num_bins=32, variant="mattes")
     assert result >= 0.0, f"Mattes MI must be non-negative, got {result}"
     assert expected >= 0.0, f"SimpleITK Mattes MI must be non-negative, got {expected}"
-    # Ordinal comparison: both should be in the same positive range.
-    assert result == pytest.approx(expected, rel=0.25), (
+    assert result == pytest.approx(expected, rel=1e-6), (
         f"Mattes MI mismatch: ritk={result:.6f}, sitk_mattes={expected:.6f}"
     )
 
@@ -473,8 +477,9 @@ def test_ncc_matches_sitk_on_brain_pair():
 def test_mi_mattes_matches_sitk_on_brain_pair():
     """ritk Mattes MI(mni,subj) ≈ sitk.MattesMutualInformation on real brain crop.
 
-    Both implement Mattes 2003; relative tolerance 15% covers sample-selection and
-    interpolation differences between ITK and ritk implementations.
+    Both implement Mattes 2003 in ITK's bin layout over every voxel at the
+    identity transform; see test_mi_mattes_matches_sitk_mattes for the 1e-6
+    relative tolerance.
     """
     mni_arr = ritk.io.read_image(str(MNI152)).to_numpy()
     subj_arr = ritk.io.read_image(str(SUBJ_T1)).to_numpy()
@@ -488,7 +493,7 @@ def test_mi_mattes_matches_sitk_on_brain_pair():
     sitk_val = sitk_mi_mattes(mni_crop, subj_f32, bins=64)
     assert ritk_val >= 0.0, f"ritk Mattes MI must be non-negative, got {ritk_val}"
     assert sitk_val >= 0.0, f"SimpleITK Mattes MI must be non-negative, got {sitk_val}"
-    assert ritk_val == pytest.approx(sitk_val, rel=0.15), (
+    assert ritk_val == pytest.approx(sitk_val, rel=1e-6), (
         f"Mattes MI ritk={ritk_val:.6f} vs sitk={sitk_val:.6f}"
     )
 

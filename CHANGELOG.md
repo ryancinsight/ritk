@@ -77,6 +77,7 @@ Remove Scheduled Procedure Step ID and verify its original value across files an
 - [patch] `ritk-registration`: `ImageRegistration::{rigid,translation,affine}_registration_mutual_info` now pass `(reference, moving)` in the `(fixed, moving)` order expected by `MutualInformationMetric::compute` ([#1649](https://github.com/ryancinsight/ritk/issues/1649)).
 - [patch] `ritk-registration`: `MutualInformationMetric::default` now derives each image's intensity range from its selected finite samples instead of hardcoding `[0, 255]`, while preserving constant-volume NMI semantics and explicit ranges from `new`/`with_ranges` ([#1634](https://github.com/ryancinsight/ritk/issues/1634)).
 - [patch] `ritk-registration`: extend classical affine registration perturbations from 9 to 12 DOF by adding upper-triangular shear steps (`dsh_xy`, `dsh_xz`, `dsh_yz`), and require row orthonormality plus positive unit determinant in `extract_spatial_transform` before classifying a matrix as `RigidBody` ([#1633](https://github.com/ryancinsight/ritk/issues/1633)).
+- [minor] `ritk-registration`: `HistogramEstimator::MattesCubicBSpline` adds the Mattes 2003 estimator (zero-order B-spline fixed window, cubic B-spline moving window, ITK bin layout) to `MutualInformationMetric` and its spatially conditioned form, and `MutualInformationMetric::value_and_moving_derivative` returns the metric's analytic derivative per moving sample for both normalizations. All estimators now share the `ritk-statistics` Parzen kernels, and the B-spline FFD basis uses the same cubic polynomials. `Discrete` stays the default ([#1632](https://github.com/ryancinsight/ritk/issues/1632)).
 
 ## ritk-nifti 0.7.0 (unreleased; was 0.6.1 before the Coeus 0.15 cohort)
 
@@ -129,6 +130,11 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 
 - [minor] `BinGrid<O: OutOfRange>` is the single histogram bin index: `bins` equal intervals in `f64` with a closed last bin, built by `uniform(min, max, bins)` or `with_width(min, width, bins)`, with the out-of-range policy chosen at the type (`DropOutOfRange`, `ClampOutOfRange`) and non-finite samples never binned. `histogram_from_slice` uses it with its error contract unchanged. `StatisticsError::InvalidBinWidth` reports a non-finite or non-positive width ([#1468](https://github.com/ryancinsight/ritk/issues/1468)).
 - [minor] `FOREGROUND_THRESHOLD` (`0.5`) is public, the one `v > 0.5` mask convention shared with `ritk-filter`'s `Foreground::BINARY_MASK` and `ritk-segmentation` ([#1471](https://github.com/ryancinsight/ritk/issues/1471)).
+- [minor] `information::parzen` adds the generic cubic B-spline Parzen weights and their derivatives, `ParzenWindow` (nearest, linear, Mattes box, Mattes cubic), `ParzenAxis` and `ParzenJointHistogram`, plus `mutual_information_parzen` and `mutual_information_mattes_with_derivative` ([#1632](https://github.com/ryancinsight/ritk/issues/1632)).
+
+### Fixed
+
+- [patch] `mutual_information_mattes` implements Mattes et al. 2003 as ITK's `MattesMutualInformationImageToImageMetricv4` does: a zero-order B-spline window on the fixed channel and a cubic B-spline window on the moving channel, with two padding bins at each end. It spread both channels bilinearly before, and that estimator stays available as `mutual_information_parzen(.., LinearBin, LinearBin)`. Values change, it takes any numeric sample type, and it needs at least 5 bins ([#1632](https://github.com/ryancinsight/ritk/issues/1632)).
 
 ## ritk-annotation 0.6.1 (unreleased)
 
