@@ -440,3 +440,7 @@ mod tests;
 #[cfg(test)]
 #[path = "conditioned_metric_tests.rs"]
 mod conditioned_tests;
+
+#[cfg(test)]
+#[path = "mattes_metric_tests.rs"]
+mod mattes_tests;
