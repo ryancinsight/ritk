@@ -315,8 +315,14 @@ impl NiftiDocument {
             NiftiVersion::Two => HeaderVersion::Two,
         };
         let (prefix, payload) = self.bytes.split_at(self.samples.start);
-        let header = crate::header::pair::split_header(prefix.to_vec(), version);
-        pair.publish(&header, |writer| Ok(writer.write_all(payload)?), replace)
+        let (fixed, extensions) = prefix.split_at(version.header_len());
+        let header = crate::header::pair::split_header(fixed.to_vec(), version);
+        pair.publish_parts(
+            &header,
+            extensions,
+            |writer| Ok(writer.write_all(payload)?),
+            replace,
+        )
     }
 
     /// Preserve single-file bytes, or emit a new pair for .hdr and .img paths.

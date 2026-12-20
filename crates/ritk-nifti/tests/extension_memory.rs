@@ -68,6 +68,16 @@ fn extension_memory() -> Result<()> {
     assert_eq!(metadata.extensions.len(), blocks);
     drop(metadata);
 
+    let dir = tempfile::tempdir()?;
+    let hdr = dir.path().join("extension.hdr");
+    let img = dir.path().join("extension.img");
+    let (written, pair_peak, pair_allocs) = measured(|| doc.write_pair(&hdr, &img));
+    written?;
+    // Verify exact normalized framing and sample bytes outside measurement.
+    let read_back = NiftiDocument::read(hdr)?;
+    assert_eq!(read_back.uncompressed_bytes(), input);
+    drop(read_back);
+
     let mut times = [0_u128; 5];
     for time in &mut times {
         let start = Instant::now();
@@ -79,7 +89,8 @@ fn extension_memory() -> Result<()> {
     times.sort_unstable();
     println!(
         "EXTENSION_MEMORY {mode} {} {document_peak} {document_allocs} \
-         {clone_peak} {clone_allocs} {metadata_peak} {metadata_allocs} {}",
+         {clone_peak} {clone_allocs} {metadata_peak} {metadata_allocs} \
+         {pair_peak} {pair_allocs} {}",
         input.len(),
         times[2],
     );

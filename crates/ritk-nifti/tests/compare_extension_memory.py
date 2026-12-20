@@ -6,7 +6,8 @@ import sys
 MIB = 1024 * 1024
 MODES = ("none", "large", "many")
 FIELDS = ("input", "document_peak", "document_allocs", "clone_peak",
-          "clone_allocs", "metadata_peak", "metadata_allocs", "median_ns")
+          "clone_allocs", "metadata_peak", "metadata_allocs", "pair_peak",
+          "pair_allocs", "median_ns")
 
 
 def run(binary, mode):
@@ -39,6 +40,10 @@ def main():
             assert new["clone_peak"] < MIB
             # Standalone metadata must own payloads but not clone the volume.
             assert new["metadata_peak"] <= 33 * MIB
+            # Pair publication changes only two fixed-header framing
+            # fields; stream extension bytes instead of copying the prefix.
+            assert old["pair_peak"] - new["pair_peak"] >= 31 * MIB
+            assert new["pair_peak"] < MIB
         elif mode == "many":
             # No per-extension payload allocation in the document parser.
             assert new["document_allocs"] * 10 < old["document_allocs"]

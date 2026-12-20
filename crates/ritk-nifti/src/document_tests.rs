@@ -236,3 +236,29 @@ fn malformed_extension_tail_remains_in_original_document() {
         document.uncompressed_bytes()[408..].as_ptr(),
     );
 }
+
+#[test]
+fn pair_publication_preserves_opaque_extension_and_trailer_bytes() -> anyhow::Result<()> {
+    for version in [1, 2] {
+        for big_endian in [false, true] {
+            let fixture = crate::test_fixture::Fixture {
+                big_endian,
+                ..crate::test_fixture::Fixture::new(version)
+            };
+            let mut bytes = crate::test_fixture::float_document(&fixture, 24);
+            bytes.extend_from_slice(b"opaque trailing bytes");
+            let document = NiftiDocument::from_bytes(&bytes)?;
+            let dir = tempdir()?;
+            let hdr = dir.path().join("opaque.hdr.gz");
+            let img = dir.path().join("opaque.img");
+            document.write_pair(&hdr, &img)?;
+            let reloaded = NiftiDocument::read(img)?;
+            assert_eq!(reloaded.uncompressed_bytes(), bytes);
+            assert_eq!(
+                reloaded.metadata().extensions,
+                document.metadata().extensions
+            );
+        }
+    }
+    Ok(())
+}
