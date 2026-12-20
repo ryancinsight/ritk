@@ -8,6 +8,16 @@
 
 # CHANGELOG
 
+## TrackVis reader and writer fixes (unreleased)
+
+`ritk-trk` now follows three TrackVis header rules it ignored: an unstored streamline count, an unrecorded `vox_to_ras`, and the byte order `hdr_size` declares ([#1661](https://github.com/ryancinsight/ritk/issues/1661), [#1662](https://github.com/ryancinsight/ritk/issues/1662), [#1663](https://github.com/ryancinsight/ritk/issues/1663)). `ritk-trk` 0.2.0 is unreleased and keeps its version.
+
+### Fixed
+
+- [patch] `ritk-trk`: `n_count == 0` means the count was not stored, so `TrkTractogram::read` reads records until the input ends at a record boundary instead of returning no streamlines; a record cut short is still `UnexpectedEof`. `TrkTractogram::write` stores the number of streamlines as `n_count` and 1000 as `hdr_size` instead of copying the header, so the default header no longer writes a file that reads back empty, and it returns the new `TrkError::PerStreamlineCountMismatch` or `PerStreamlineLengthMismatch` instead of panicking or dropping data when `scalars` or `properties` disagree with the streamlines or the header counts. A streamline with more points than the reader accepts (100 000) is `InvalidPointCount` on write (#1661).
+- [patch] `ritk-trk`: a header with `vox_to_ras[3][3] == 0` (version 1, or a matrix that was not recorded) is read and written with the identity, as nibabel does, and the reader returns that identity in the header; points used to collapse to the origin. A recorded affine that is non-finite or singular is the new `TrkError::InvalidVoxToRas` on both read and write, where the writer used to substitute the identity silently (#1662).
+- [patch] `ritk-trk`: the reader takes the byte order from `hdr_size` and decodes a big-endian file's header and records byte-swapped instead of rejecting it with `InvalidHeaderSize`. Both orders share one decoder monomorphized per byte order. The writer still writes little-endian (#1663).
+
 ## Analyze SPM .mat sidecar (unreleased)
 
 The Analyze header stores the origin only as whole voxels in `originator` and has no direction, so `write_analyze` rounded an origin between voxels by up to half a voxel without a word, while `write_analyze_stored` refused it. SPM99/SPM2 and nibabel's `Spm99AnalyzeImage`/`Spm2AnalyzeImage` keep the exact voxel-to-world affine in a `<name>.mat` sidecar; RITK now reads and writes it the same way ([#1670](https://github.com/ryancinsight/ritk/issues/1670)).
