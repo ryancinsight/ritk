@@ -130,6 +130,7 @@ pub(super) fn prepare_initial_study(
 
 #[cfg(test)]
 mod stack_qualification {
+    #![allow(clippy::print_stdout)] // Test output is the workflow's measurement contract.
     use super::*;
     use crate::launch::NativePresentationMode;
     use crate::session::{save_to_file, workspace::tests::fixture};
