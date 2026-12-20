@@ -145,3 +145,172 @@ fn registered_viewports_preserve_landmarks_and_independent_layers() -> Result<()
     );
     Ok(())
 }
+
+// Frozen predecessor: same acquisition, geometry and palette, but computes
+// patient coordinates for every reference voxel even for primary-only panes.
+impl RegisteredViewer {
+    fn render_predecessor(
+        &self,
+        pane: usize,
+        axis: usize,
+        slice: usize,
+        primary_window: WindowLevel,
+        primary_colormap: NamedColorMap,
+    ) -> Result<RgbaImage> {
+        let view = self.viewport(pane).context("unknown registered pane")?;
+        let shape = self.workspace.primary().shape;
+        let (width, height) = axis_slice_dimensions(shape, axis).context("invalid slice axis")?;
+        ensure!(slice < shape[axis], "slice outside reference grid");
+        let count = width.checked_mul(height).context("slice size overflow")?;
+        ensure!(
+            count <= metis_platform::framebuffer::MAX_PIXELS,
+            "slice too large"
+        );
+        ensure!(
+            primary_window.center.is_finite()
+                && primary_window.width.is_finite()
+                && primary_window.width > 0.0,
+            "invalid display window"
+        );
+        let base = self.image_index(view.base)?;
+        let overlay = view
+            .overlay
+            .map(|image| self.image_index(image))
+            .transpose()?;
+        let mut rgba = Vec::new();
+        rgba.try_reserve_exact(count.checked_mul(4).context("RGBA size overflow")?)?;
+        for row in 0..height {
+            for col in 0..width {
+                let voxel = map_view_row_col_to_voxel(axis, slice, row, col);
+                let reference = self.images[0]
+                    .affine
+                    .voxel_to_patient(voxel.map(|v| v as f64));
+                let mut pixel = self
+                    .pixel(base, voxel, reference, primary_window, primary_colormap)?
+                    .unwrap_or([0, 0, 0, 255]);
+                if let Some(index) = overlay.filter(|_| view.opacity > 0.0)
+                    && let Some(mut color) =
+                        self.pixel(index, voxel, reference, primary_window, primary_colormap)?
+                {
+                    color[3] = (view.opacity * 255.0).round() as u8;
+                    crate::presentation::compose_label_pixel(&mut pixel, color);
+                }
+                if view.labels_visible && view.label_opacity > 0.0 {
+                    let id = self.workspace.labels().label_at(voxel);
+                    if let Some(&color) = self.palette.get(&id) {
+                        let mut color = color;
+                        color[3] = (f32::from(color[3]) * view.label_opacity).round() as u8;
+                        crate::presentation::compose_label_pixel(&mut pixel, color);
+                    }
+                }
+                rgba.extend_from_slice(&pixel);
+            }
+        }
+        Ok(RgbaImage::new([width, height], rgba))
+    }
+}
+
+#[test]
+fn registered_primary_mapping_matches_predecessor() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("workspace.json");
+    save_to_file(&fixture(&path)?, &path)?;
+    let mut viewer = RegisteredViewer::open(&path)?;
+    let window = WindowLevel::new(-970., 60.);
+    let map = NamedColorMap::Grayscale;
+    for base in [RegisteredImage::Primary, RegisteredImage::Secondary(0)] {
+        for overlay in [
+            None,
+            Some(RegisteredImage::Primary),
+            Some(RegisteredImage::Secondary(0)),
+        ] {
+            for opacity in [0., 0.5, 1.] {
+                viewer.set_viewport(
+                    0,
+                    RegisteredViewport {
+                        base,
+                        overlay,
+                        opacity,
+                        ..RegisteredViewport::default()
+                    },
+                )?;
+                for (axis, slice) in [(0, 1), (1, 2), (2, 3)] {
+                    assert_eq!(
+                        viewer.render(0, axis, slice, window, map)?,
+                        viewer.render_predecessor(0, axis, slice, window, map)?
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "explicit same-runner release comparison"]
+fn registered_primary_mapping_release_comparison() -> Result<()> {
+    use crate::session::workspace::tests::fixture_with_shapes;
+    use std::{fmt::Write as _, hint::black_box, time::Instant};
+
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("workspace.json");
+    // The rotated secondary covers the full reference extent, including slice 1.
+    save_to_file(
+        &fixture_with_shapes(&path, [16, 512, 512], [32, 129, 385], [40., -166., 25.])?,
+        &path,
+    )?;
+    let mut viewer = RegisteredViewer::open(&path)?;
+    let window = WindowLevel::new(2_000_000., 4_000_000.);
+    let map = NamedColorMap::Grayscale;
+    let primary = viewer.render(0, 0, 1, window, map)?;
+    let mut report = String::from("case,baseline_ns,candidate_ns\n");
+    for (name, overlay, opacity) in [
+        ("primary", None, 0.5),
+        ("hidden-secondary", Some(RegisteredImage::Secondary(0)), 0.),
+        (
+            "visible-secondary",
+            Some(RegisteredImage::Secondary(0)),
+            0.5,
+        ),
+    ] {
+        viewer.set_viewport(
+            0,
+            RegisteredViewport {
+                overlay,
+                opacity,
+                ..RegisteredViewport::default()
+            },
+        )?;
+        let expected = viewer.render_predecessor(0, 0, 1, window, map)?;
+        assert_eq!(viewer.render(0, 0, 1, window, map)?, expected);
+        if opacity > 0.0 && overlay.is_some() {
+            assert_ne!(expected, primary);
+        } else {
+            assert_eq!(expected, primary);
+        }
+        let mut baseline = [0; 9];
+        let mut candidate = [0; 9];
+        for i in 0..9 {
+            for optimized in [i % 2 == 0, i % 2 != 0] {
+                let start = Instant::now();
+                let result = if optimized {
+                    viewer.render(0, 0, 1, window, map)?
+                } else {
+                    viewer.render_predecessor(0, 0, 1, window, map)?
+                };
+                let elapsed = start.elapsed().as_nanos();
+                assert_eq!(black_box(&result), &expected);
+                if optimized {
+                    candidate[i] = elapsed;
+                } else {
+                    baseline[i] = elapsed;
+                }
+            }
+        }
+        baseline.sort_unstable();
+        candidate.sort_unstable();
+        writeln!(report, "{name},{},{}", baseline[4], candidate[4])?;
+    }
+    std::fs::write(std::env::var("RITK_PRIMARY_MAPPING_COMPARISON")?, report)?;
+    Ok(())
+}
