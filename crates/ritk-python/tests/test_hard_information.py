@@ -26,3 +26,19 @@ def test_hard_information_equal_width_and_nonfinite():
         compute_entropy(bad, num_bins=4)
     with pytest.raises(RuntimeError, match="nonfinite"):
         compute_joint_entropy(image, bad, num_bins=4)
+
+
+def test_mutual_information_minimum_bins_per_variant():
+    """Mattes needs ITK's 2 + 2 padding bins plus one; hard bins need 2."""
+    arr = np.arange(64, dtype=np.float32).reshape(4, 4, 4)
+    image = ritk.Image(arr)
+    with pytest.raises(ValueError, match="num_bins must be >= 5"):
+        compute_mutual_information(image, image, num_bins=4, variant="mattes")
+    # Five bins leave one interior bin, so every fixed sample shares it: MI = 0.
+    assert compute_mutual_information(
+        image, image, num_bins=5, variant="mattes"
+    ) == pytest.approx(0.0, abs=1e-12)
+    for variant in ("standard", "normalized"):
+        with pytest.raises(ValueError, match="num_bins must be >= 2"):
+            compute_mutual_information(image, image, num_bins=1, variant=variant)
+        assert compute_mutual_information(image, image, num_bins=4, variant=variant) > 0.0
