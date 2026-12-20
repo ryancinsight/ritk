@@ -20,6 +20,8 @@ pub(super) struct RegisteredState {
     prior_mode: NativePresentationSelection,
     pub(super) surface: Option<RegisteredSurfaceScene>,
     pub(super) camera: [f64; 2],
+    // At most one additional 512×512 RGBA frame, owned by this subject.
+    previous_surface: Option<([f64; 2], RenderedProjection)>,
 }
 
 pub(super) fn manifest_path(path: &Path) -> bool {
@@ -112,6 +114,7 @@ pub(super) fn prepare(
             prior_mode,
             surface,
             camera,
+            previous_surface: None,
         },
         projection,
     ))
@@ -144,9 +147,29 @@ impl NativeViewerSession {
             (state.camera[0] + f64::from(azimuth) * 15.).rem_euclid(360.),
             (state.camera[1] + f64::from(elevation) * 15.).clamp(-85., 85.),
         ];
-        let projection = render_surface(scene, camera)?;
+        if camera == state.camera
+            && self
+                .projection
+                .as_ref()
+                .is_some_and(|projection| projection.registered_surface)
+        {
+            return Ok(false);
+        }
+        let projection = if let Some((_, projection)) = state
+            .previous_surface
+            .take_if(|(cached_camera, _)| *cached_camera == camera)
+        {
+            projection
+        } else {
+            // On failure the current camera, frame and prior cache stay intact.
+            render_surface(scene, camera)?
+        };
+        state.previous_surface = self
+            .projection
+            .replace(projection)
+            .filter(|previous| previous.registered_surface)
+            .map(|previous| (state.camera, previous));
         state.camera = camera;
-        self.projection = Some(projection);
         Ok(true)
     }
 
@@ -215,3 +238,7 @@ impl NativeViewerSession {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests_registered_surface_cache.rs"]
+mod tests_surface_cache;
