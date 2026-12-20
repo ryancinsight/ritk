@@ -49,32 +49,8 @@ jobs:
           cargo test --locked --release -p ritk-codecs --lib finalized_padding_release_comparison -- --ignored --color never | tee padding-benchmark.txt
           grep -F 'finalized_padding_release_comparison ... ok' padding-benchmark.txt
           test "$(wc -l < padding.csv)" -eq 3
-          grep -E '^clone4,[0-9]+,[0-9]+
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: registered-padding-sharing-${{ matrix.os }}
-          path: |
-            codecs.txt
-            registered.txt
-            padding.csv
-            padding-benchmark.txt
-          if-no-files-found: warn
-          retention-days: 7
- padding.csv
-          grep -E '^read,[0-9]+,[0-9]+
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: registered-padding-sharing-${{ matrix.os }}
-          path: |
-            codecs.txt
-            registered.txt
-            padding.csv
-            padding-benchmark.txt
-          if-no-files-found: warn
-          retention-days: 7
- padding.csv
+          grep -E '^clone4,[0-9]+,[0-9]+$' padding.csv
+          grep -E '^read,[0-9]+,[0-9]+$' padding.csv
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
