@@ -29,7 +29,7 @@ pub use mutual_information::{
 pub use o_information::{
     dual_total_correlation, o_information, o_information_direct, o_information_from_tc_dtc,
 };
-pub use parzen::{ParzenAxis, ParzenWindow};
+pub use parzen::{ParzenAxis, ParzenJointHistogram, ParzenWindow};
 pub use total_correlation::total_correlation;
 pub use variation_of_information::{
     multivariate_variation_of_information, variation_of_information,

@@ -281,3 +281,10 @@ fn clamp_with_slope(coordinate: f64, low: f64, high: f64, width: f64) -> (f64, f
         (coordinate, width.recip())
     }
 }
+
+#[path = "parzen_histogram.rs"]
+mod histogram;
+
+pub use histogram::{
+    shannon_entropy, EntropyDerivatives, ParzenEntropies, ParzenJointHistogram, ParzenLogDensity,
+};
