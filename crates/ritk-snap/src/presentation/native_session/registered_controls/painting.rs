@@ -57,7 +57,10 @@ impl RegisteredControls {
                                 settings.overlay,
                             )
                         } else {
-                            (Some(super::selection::from_index(slot)), Some(settings.base))
+                            (
+                                Some(super::selection::from_index(slot)),
+                                Some(settings.base),
+                            )
                         };
                         let label = image.map_or_else(|| "None".to_owned(), name);
                         let color = if image == current { ACTIVE } else { BTN };

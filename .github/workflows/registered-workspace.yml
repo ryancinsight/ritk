@@ -90,6 +90,7 @@ jobs:
           grep -F 'registered_native_subject_controls ... ok' registered-viewer-results.txt
           grep -F "registered_patient_tab_reopens_and_retains_active_subject_on_error ... ok" registered-viewer-results.txt
           test -s .qualification/registered/patient-tab.png
+          test -s .qualification/registered/registered-dropdown.png
           cargo check --locked -p ritk-snap --example opensdt_patient
           cargo test --locked -p ritk-snap --lib file_menu_routes_study_open_repair_and_exit_commands
           test -s .qualification/registered/registered-native-controls.png

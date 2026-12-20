@@ -228,6 +228,16 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let manifest = directory.path().join("workspace.json");
         let mut snapshot = fixture(&manifest)?;
+        // Distinct acquisitions can legitimately share the same physical frame.
+        let graph = snapshot.registered_workspace.as_mut().context("graph")?;
+        for name in ["repeat-a.nii.gz", "repeat-b.nii.gz"] {
+            let source = directory.path().join("mr.nii.gz");
+            fs::copy(source, directory.path().join(name))?;
+            let mut repeat = graph.secondary[0].clone();
+            repeat.source = crate::session::StudySource::Path(name.into());
+            repeat.revisions[0].path = name.into();
+            graph.secondary.push(repeat);
+        }
         snapshot.viewer_state.slice_index = 1;
         snapshot.coronal_slice = 2;
         snapshot.sagittal_slice = 3;
@@ -461,6 +471,21 @@ mod tests {
             RegisteredImage::Secondary(0)
         );
         assert!(state.controls.lists[0].is_none());
+        click(&mut viewer, center(first.rows[1]))?;
+        click(&mut viewer, center(first.rows[2]))?;
+        let state = viewer.registered.as_ref().context("subject")?;
+        assert_eq!(
+            state.model.viewport(0).context("pane")?.overlay,
+            Some(RegisteredImage::Primary)
+        );
+        click(&mut viewer, center(first.rows[0]))?;
+        click(&mut viewer, center(first.rows[4]))?;
+        click(&mut viewer, center(first.rows[1]))?;
+        let state = viewer.registered.as_ref().context("subject")?;
+        assert_eq!(
+            state.model.viewport(0).context("pane")?.base,
+            RegisteredImage::Secondary(2)
+        );
 
         let after = assets
             .iter()
