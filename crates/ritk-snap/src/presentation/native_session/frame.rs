@@ -202,21 +202,21 @@ pub(super) fn render_registered_view_into(
     pane: usize,
     axis: usize,
     view: &mut RenderedView,
+    scratch: (&mut Vec<u8>, &mut Vec<u8>),
 ) -> Result<()> {
     let volume = model.workspace().primary();
     let sampled = app.displayed_plane(axis);
     let window = window_level_for_app(app);
-    let (frame, transform) = model.render_frame(
-        pane,
-        axis,
-        sampled,
+    let (width, height) = crate::ui::axis_slice_dimensions(volume.shape, axis)
+        .context("invalid registered slice axis")?;
+    let transform = model.render_frame_into(
+        (pane, axis, sampled),
         window,
         app.colormap,
         app.view_transform,
+        &mut view.frame,
+        scratch,
     )?;
-    let (width, height) = crate::ui::axis_slice_dimensions(volume.shape, axis)
-        .context("invalid registered slice axis")?;
-    view.frame = frame;
     view.axis = axis;
     view.plane_name = crate::ui::anatomical_label_for_axis(Some(volume), axis);
     view.jpeg2000_sign_conflict = false;

@@ -1,0 +1,50 @@
+name: Registered RGBA scratch qualification
+on:
+  push:
+    branches: [perf/registered-rgba-scratch-5f3d273]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qualify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: 1.97.0
+          components: rustfmt, clippy
+      - name: Format and run registered regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          git log -1 --format=%H
+          cargo fmt -p ritk-snap -- --check
+          cargo test --locked -p ritk-snap --lib registered_ -- --color never | tee registered.txt
+          grep -F 'registered_reused_rgba_matches_fresh ... ok' registered.txt
+          grep -F 'registered_native_subject_controls ... ok' registered.txt
+      - name: Compare allocation reuse and exact oriented pixels
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          RITK_REGISTERED_RGBA_COMPARISON: ${{ github.workspace }}/registered-rgba.csv
+        run: |
+          set -euo pipefail
+          cargo test --locked --release -p ritk-snap --lib registered_reused_rgba_release_comparison -- --ignored
+          test -s "$RITK_REGISTERED_RGBA_COMPARISON"
+          cat "$RITK_REGISTERED_RGBA_COMPARISON"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: registered-rgba-scratch-${{ matrix.os }}
+          path: |
+            registered.txt
+            registered-rgba.csv
+          if-no-files-found: error
+          retention-days: 7

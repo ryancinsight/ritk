@@ -315,6 +315,9 @@ impl NativeViewerSession {
             let registered = false;
             #[cfg(not(target_arch = "wasm32"))]
             if let Some(state) = self.registered.as_ref() {
+                // Registered panes are rendered serially: reuse two existing
+                // scratch allocations across all panes rather than per pane.
+                let [raw, oriented, _] = &mut self.render_scratch;
                 for (pane, axis) in axes.into_iter().enumerate() {
                     frame::render_registered_view_into(
                         &self.app,
@@ -322,6 +325,7 @@ impl NativeViewerSession {
                         pane,
                         axis,
                         &mut self.views[pane],
+                        (&mut raw.rgba, &mut oriented.rgba),
                     )?;
                 }
             }

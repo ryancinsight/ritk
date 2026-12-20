@@ -314,3 +314,169 @@ fn registered_primary_mapping_release_comparison() -> Result<()> {
     std::fs::write(std::env::var("RITK_PRIMARY_MAPPING_COMPARISON")?, report)?;
     Ok(())
 }
+
+#[test]
+fn registered_reused_rgba_matches_fresh() -> Result<()> {
+    use crate::{presentation::PresentationFrame, ui::ViewTransform};
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("workspace.json");
+    save_to_file(&fixture(&path)?, &path)?;
+    let mut viewer = RegisteredViewer::open(&path)?;
+    viewer.set_viewport(
+        0,
+        RegisteredViewport {
+            overlay: Some(RegisteredImage::Secondary(0)),
+            opacity: 0.7,
+            ..RegisteredViewport::default()
+        },
+    )?;
+    let window = WindowLevel::new(-970., 60.);
+    let map = NamedColorMap::Grayscale;
+    let mut frame = PresentationFrame::empty();
+    let (mut raw, mut oriented) = (Vec::new(), Vec::new());
+    let mut transform = ViewTransform::default();
+    for _ in 0..4 {
+        for (axis, slice) in [(0, 1), (1, 2), (2, 3)] {
+            let expected = viewer.render_frame(0, axis, slice, window, map, transform)?;
+            let actual = viewer.render_frame_into(
+                (0, axis, slice),
+                window,
+                map,
+                transform,
+                &mut frame,
+                (&mut raw, &mut oriented),
+            )?;
+            assert_eq!(frame, expected.0);
+            assert_eq!(actual, expected.1);
+        }
+        transform = transform.rotate_cw();
+    }
+    // Two warm renders provide storage for both published and staged pixels.
+    for _ in 0..2 {
+        viewer.render_frame_into(
+            (0, 0, 1),
+            window,
+            map,
+            transform,
+            &mut frame,
+            (&mut raw, &mut oriented),
+        )?;
+    }
+    let first = frame.rgba().as_ptr();
+    viewer.render_frame_into(
+        (0, 0, 1),
+        window,
+        map,
+        transform,
+        &mut frame,
+        (&mut raw, &mut oriented),
+    )?;
+    assert_ne!(frame.rgba().as_ptr(), first);
+    viewer.render_frame_into(
+        (0, 0, 1),
+        window,
+        map,
+        transform,
+        &mut frame,
+        (&mut raw, &mut oriented),
+    )?;
+    assert_eq!(frame.rgba().as_ptr(), first);
+    let saved = frame.clone();
+    assert!(viewer
+        .render_frame_into(
+            (0, 0, 99),
+            window,
+            map,
+            transform,
+            &mut frame,
+            (&mut raw, &mut oriented),
+        )
+        .is_err());
+    assert_eq!(frame, saved);
+    assert_eq!(frame.rgba().as_ptr(), first);
+    Ok(())
+}
+
+#[test]
+#[ignore = "explicit same-runner release comparison"]
+fn registered_reused_rgba_release_comparison() -> Result<()> {
+    use crate::{
+        presentation::PresentationFrame, session::workspace::tests::fixture_with_shapes,
+        ui::ViewTransform,
+    };
+    use std::{fmt::Write as _, hint::black_box, time::Instant};
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("workspace.json");
+    save_to_file(
+        &fixture_with_shapes(&path, [16, 512, 512], [32, 129, 385], [40., -166., 25.])?,
+        &path,
+    )?;
+    let mut viewer = RegisteredViewer::open(&path)?;
+    let window = WindowLevel::new(2_000_000., 4_000_000.);
+    let map = NamedColorMap::Grayscale;
+    let transform = ViewTransform::default().rotate_cw();
+    let mut report = String::from("case,baseline_ns,candidate_ns,retained_scratch_capacity_bytes\n");
+    for (name, overlay) in [
+        ("primary", None),
+        ("fused", Some(RegisteredImage::Secondary(0))),
+    ] {
+        viewer.set_viewport(
+            0,
+            RegisteredViewport {
+                overlay,
+                ..RegisteredViewport::default()
+            },
+        )?;
+        let mut frame = PresentationFrame::empty();
+        let (mut raw, mut oriented) = (Vec::new(), Vec::new());
+        for _ in 0..2 {
+            viewer.render_frame_into(
+                (0, 0, 1),
+                window,
+                map,
+                transform,
+                &mut frame,
+                (&mut raw, &mut oriented),
+            )?;
+        }
+        let capacity = raw.capacity() + oriented.capacity();
+        let mut baseline = [0; 9];
+        let mut candidate = [0; 9];
+        for i in 0..9 {
+            let mut expected = None;
+            let mut actual = None;
+            for reuse in [i % 2 == 0, i % 2 != 0] {
+                let start = Instant::now();
+                if reuse {
+                    actual = Some(viewer.render_frame_into(
+                        (0, 0, 1),
+                        window,
+                        map,
+                        transform,
+                        &mut frame,
+                        (&mut raw, &mut oriented),
+                    )?);
+                    candidate[i] = start.elapsed().as_nanos();
+                    black_box(&frame);
+                } else {
+                    expected = Some(viewer.render_frame(0, 0, 1, window, map, transform)?);
+                    baseline[i] = start.elapsed().as_nanos();
+                    black_box(&expected);
+                }
+            }
+            let expected = expected.context("fresh frame")?;
+            assert_eq!(frame, expected.0);
+            assert_eq!(actual, Some(expected.1));
+            assert_eq!(raw.capacity() + oriented.capacity(), capacity);
+        }
+        baseline.sort_unstable();
+        candidate.sort_unstable();
+        writeln!(
+            report,
+            "{name},{},{},{capacity}",
+            baseline[4], candidate[4]
+        )?;
+    }
+    std::fs::write(std::env::var("RITK_REGISTERED_RGBA_COMPARISON")?, report)?;
+    Ok(())
+}
