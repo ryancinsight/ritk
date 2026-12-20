@@ -138,10 +138,68 @@ fn registered_surface_cache_release_comparison() -> Result<()> {
     }
     baseline.sort_unstable();
     candidate.sort_unstable();
-    let report = format!(
+    let mut report = format!(
         "case,triangles,width,height,baseline_ns,candidate_ns,additional_rgba_bytes\nalternating,18050,512,512,{},{},1048576\n",
         baseline[5], candidate[5]
     );
+    // A forward sweep has no previous-angle hits. A mixed sweep includes
+    // both newly rasterized angles and repeated A/B transitions.
+    for (name, directions) in [
+        ("miss", [1; 11]),
+        ("mixed", [1, 1, -1, 1, 1, -1, 1, 1, -1, 1, 1]),
+    ] {
+        for (i, direction) in directions.into_iter().enumerate() {
+            let state = session.registered.as_ref().context("subject")?;
+            let angle = (state.camera[0] + f64::from(direction) * 15.).rem_euclid(360.);
+            let expected = {
+                let start = Instant::now();
+                let expected =
+                    render_surface(state.surface.as_ref().context("scene")?, [angle, 25.])?;
+                baseline[i] = start.elapsed().as_nanos();
+                expected
+            };
+            let start = Instant::now();
+            assert!(session.rotate_registered_surface(direction, 0)?);
+            candidate[i] = start.elapsed().as_nanos();
+            assert_eq!(black_box(frame(&session)?), &expected.frame);
+        }
+        baseline.sort_unstable();
+        candidate.sort_unstable();
+        writeln!(
+            report,
+            "{name},18050,512,512,{},{},1048576",
+            baseline[5], candidate[5]
+        )?;
+    }
     std::fs::write(std::env::var("RITK_SURFACE_CACHE_COMPARISON")?, report)?;
+    Ok(())
+}
+
+#[test]
+fn registered_surface_cache_failed_restore_and_close() -> Result<()> {
+    let (_directory, path, mut session) = viewer(1)?;
+    assert!(session.rotate_registered_surface(1, 0)?);
+    let current = frame(&session)?.rgba().as_ptr();
+    let previous = session
+        .registered
+        .as_ref()
+        .context("subject")?
+        .previous_surface
+        .as_ref()
+        .context("cache")?
+        .1
+        .frame
+        .rgba()
+        .as_ptr();
+    assert!(session
+        .open_registered_path(&path.with_file_name("missing.json"))
+        .is_err());
+    assert_eq!(frame(&session)?.rgba().as_ptr(), current);
+    assert!(session.rotate_registered_surface(-1, 0)?);
+    assert_eq!(frame(&session)?.rgba().as_ptr(), previous);
+    session.clear_registered();
+    assert!(session.registered.is_none());
+    assert!(session.projection.is_none());
+    assert!(!session.rotate_registered_surface(1, 0)?);
     Ok(())
 }

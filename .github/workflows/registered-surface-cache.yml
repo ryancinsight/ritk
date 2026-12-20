@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - 'perf/registered-surface-cache-dd67681'
+      - 'perf/registered-surface-miss-b4af88b'
   pull_request:
     paths:
       - 'crates/ritk-snap/src/presentation/native_session/registered.rs'
@@ -36,6 +37,7 @@ jobs:
           git diff --exit-code
           cargo test --locked -p ritk-snap --lib registered_ --color never | tee registered.txt
           grep -F 'registered_surface_cache_preserves_pixels_and_releases_on_restore ... ok' registered.txt
+          grep -F 'registered_surface_cache_failed_restore_and_close ... ok' registered.txt
       - name: Same-runner release comparison
         if: runner.os == 'Linux'
         shell: bash
