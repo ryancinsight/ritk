@@ -22,7 +22,8 @@ pub use annotations::{
 pub(crate) use build::{build_header, GeometryReading, GridGeometry, HeaderShape};
 pub use extension::NiftiExtension;
 pub(crate) use extension::{
-    encode_extensions, extension_region_len, parse_extensions, EXTENDER_LEN,
+    encode_extensions, extension_region_len, parse_extensions, parse_shared_extensions,
+    EXTENDER_LEN,
 };
 pub use text::{NiftiText, NiftiTextError};
 pub use units::{NiftiSpatialUnit, NiftiTemporalUnit, NiftiUnits};
@@ -52,7 +53,7 @@ pub(crate) const UNITS_MM: i32 = 2;
 /// Otherwise both forms are rebuilt from the image in millimetres: the sform
 /// exactly, and the qform by `nifti_mat44_to_quatern` when the grid is rigid
 /// (code `0` when it is sheared).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug, PartialEq)]
 #[non_exhaustive]
 pub struct NiftiMetadata {
     /// Header version to write.
@@ -76,6 +77,12 @@ pub struct NiftiMetadata {
     source: Option<Box<NiftiHeader>>,
 }
 
+impl Clone for NiftiMetadata {
+    fn clone(&self) -> Self {
+        self.clone_with_extensions(self.extensions.clone())
+    }
+}
+
 impl Default for NiftiMetadata {
     /// Metadata for a new NIfTI-1 image: millimetres, both forms
     /// `NIFTI_XFORM_SCANNER_ANAT` as ITK writes them, unit non-spatial steps.
@@ -94,6 +101,28 @@ impl Default for NiftiMetadata {
 }
 
 impl NiftiMetadata {
+    fn clone_with_extensions(&self, extensions: Vec<NiftiExtension>) -> Self {
+        Self {
+            version: self.version,
+            annotations: self.annotations,
+            units: self.units,
+            qform_code: self.qform_code,
+            sform_code: self.sform_code,
+            non_spatial_pixdim: self.non_spatial_pixdim,
+            extensions,
+            source: self.source.clone(),
+        }
+    }
+
+    pub(crate) fn clone_shared(&self) -> Self {
+        self.clone_with_extensions(
+            self.extensions
+                .iter()
+                .map(NiftiExtension::clone_shared)
+                .collect(),
+        )
+    }
+
     /// Default metadata written as `version`.
     #[must_use]
     pub fn for_version(version: NiftiVersion) -> Self {

@@ -70,7 +70,8 @@ pub fn read_nifti_with_metadata<B: ComputeBackend, P: AsRef<Path>>(
     backend: &B,
 ) -> Result<(Image<f32, B, 3>, NiftiMetadata)> {
     let bytes = read_path(path.as_ref()).context("Failed to read NIfTI file")?;
-    let (header, decoded) = decode_with_header(&bytes).context("Failed to read NIfTI file")?;
+    let (header, decoded) =
+        decode_with_header(&bytes, true).context("Failed to read NIfTI file")?;
     Ok((decoded.into_single_image(backend)?, header.into_metadata()))
 }
 
@@ -88,7 +89,7 @@ pub fn read_nifti_series_with_metadata<B: ComputeBackend, P: AsRef<Path>>(
 ) -> Result<(Vec<Image<f32, B, 3>>, NiftiMetadata)> {
     let bytes = read_path(path.as_ref()).context("Failed to read NIfTI series file")?;
     let (header, decoded) =
-        decode_with_header(&bytes).context("Failed to read NIfTI series file")?;
+        decode_with_header(&bytes, true).context("Failed to read NIfTI series file")?;
     Ok((decoded.into_images(backend)?, header.into_metadata()))
 }
 
@@ -193,11 +194,11 @@ impl DecodedNifti {
 
 /// Decode NIfTI bytes (gzip-detected) into a backend-agnostic [`DecodedNifti`].
 fn decode_nifti_bytes(bytes: &[u8]) -> Result<DecodedNifti> {
-    decode_with_header(bytes).map(|(_, decoded)| decoded)
+    decode_with_header(bytes, false).map(|(_, decoded)| decoded)
 }
 
 /// [`decode_nifti_bytes`], also returning the parsed header.
-fn decode_with_header(bytes: &[u8]) -> Result<(NiftiHeader, DecodedNifti)> {
+fn decode_with_header(bytes: &[u8], retain_extensions: bool) -> Result<(NiftiHeader, DecodedNifti)> {
     let decoded;
     let payload = if bytes.starts_with(&GZIP_MAGIC) {
         decoded = decode_gzip(bytes).context("Failed to decode gzipped NIfTI bytes")?;
@@ -206,11 +207,19 @@ fn decode_with_header(bytes: &[u8]) -> Result<(NiftiHeader, DecodedNifti)> {
         bytes
     };
 
-    decode_single_file(payload)
+    decode_single_file(payload, retain_extensions)
 }
 
-fn decode_single_file(bytes: &[u8]) -> Result<(NiftiHeader, DecodedNifti)> {
-    let header = NiftiHeader::parse(bytes).context("Invalid NIfTI header")?;
+fn decode_single_file(
+    bytes: &[u8],
+    retain_extensions: bool,
+) -> Result<(NiftiHeader, DecodedNifti)> {
+    let header = if retain_extensions {
+        NiftiHeader::parse(bytes)
+    } else {
+        NiftiHeader::parse_without_extensions(bytes)
+    }
+    .context("Invalid NIfTI header")?;
     let spatial = metadata_from_nifti_ras_affine(header.affine()?)
         .context("Invalid NIfTI spatial metadata")?;
     let decoded = decode_with_spatial(bytes, &header, spatial)?;
@@ -223,7 +232,7 @@ impl NiftiDocument {
     /// and exact sample bytes remain unchanged. Requires explicit millimetres
     /// and an active, non-conflicting patient orientation.
     pub fn to_image_precise<B: ComputeBackend>(&self, backend: &B) -> Result<Image<f32, B, 3>> {
-        let header = NiftiHeader::parse(self.uncompressed_bytes())?;
+        let header = NiftiHeader::parse_without_extensions(self.uncompressed_bytes())?;
         anyhow::ensure!(
             header.xyzt_units & 7 == 2,
             "NIfTI spatial units must explicitly declare millimetres"
@@ -317,7 +326,8 @@ fn read_nifti_labels_from_bytes(bytes: &[u8]) -> Result<(Vec<u32>, [usize; 3])> 
         bytes
     };
 
-    let header = NiftiHeader::parse(payload).context("Invalid NIfTI label header")?;
+    let header =
+        NiftiHeader::parse_without_extensions(payload).context("Invalid NIfTI label header")?;
     check_image_rank(&header)?;
     if header.volume_count() != 1 {
         // The label contract is one `[nz, ny, nx]` map. Decoding only the first

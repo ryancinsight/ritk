@@ -13,6 +13,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::ops::Range;
 use std::path::Path;
+use std::sync::Arc;
 
 pub(crate) const MAX_DOCUMENT_BYTES: u64 = 1 << 30;
 
@@ -140,14 +141,25 @@ impl std::error::Error for NiftiDocumentError {
 }
 
 /// A validated, byte-preserving single-file NIfTI document.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub struct NiftiDocument {
     header: NiftiDocumentHeader,
     /// Every header field beside the samples and the grid, parsed once with
     /// the header.
     metadata: crate::NiftiMetadata,
-    bytes: Vec<u8>,
+    bytes: Arc<Vec<u8>>,
     samples: Range<usize>,
+}
+
+impl Clone for NiftiDocument {
+    fn clone(&self) -> Self {
+        Self {
+            header: self.header.clone(),
+            metadata: self.metadata.clone_shared(),
+            bytes: Arc::clone(&self.bytes),
+            samples: self.samples.clone(),
+        }
+    }
 }
 
 impl NiftiDocument {
@@ -170,7 +182,8 @@ impl NiftiDocument {
 
     pub(crate) fn from_owned_bytes(bytes: Vec<u8>) -> Result<Self, NiftiDocumentError> {
         ensure_document_size(bytes.len())?;
-        let parsed = NiftiHeader::parse(&bytes).map_err(NiftiDocumentError::Header)?;
+        let mut parsed =
+            NiftiHeader::parse_without_extensions(&bytes).map_err(NiftiDocumentError::Header)?;
         let samples = parsed
             .volume_byte_range(bytes.len())
             .map_err(NiftiDocumentError::Payload)?;
@@ -195,6 +208,12 @@ impl NiftiDocument {
             scl_inter: parsed.scl_inter,
             spatial_forms,
         };
+        // Arc<Vec<_>> moves the original allocation without copying it.
+        // Validate samples and geometry before allocating extension descriptors.
+        let bytes = Arc::new(bytes);
+        parsed
+            .load_shared_extensions(&bytes)
+            .map_err(NiftiDocumentError::Header)?;
         Ok(Self {
             header,
             metadata: parsed.into_metadata(),
@@ -240,7 +259,8 @@ impl NiftiDocument {
     /// Every header field beside the samples and the grid, extensions
     /// included, for [`NiftiDocument::from_stored_series_with_metadata`].
     ///
-    /// Parsed once when the document is constructed; clone it to edit.
+    /// Parsed once when the document is constructed; clone it to edit. A
+    /// metadata clone owns only the extension payloads, not the voxel stream.
     #[must_use]
     pub const fn metadata(&self) -> &crate::NiftiMetadata {
         &self.metadata

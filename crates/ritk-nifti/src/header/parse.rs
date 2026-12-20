@@ -7,10 +7,13 @@ use super::types::{HeaderVersion, NiftiHeader};
 use super::validate::{validate_bitpix, validate_dims};
 use super::NiftiDatatype;
 use crate::metadata::{
-    parse_extensions, NiftiAnnotations, NiftiDimInfo, NiftiIntent, NiftiSliceTiming, NiftiText,
+    parse_extensions, parse_shared_extensions, NiftiAnnotations, NiftiDimInfo, NiftiIntent,
+    NiftiSliceTiming, NiftiText,
 };
 use anyhow::{bail, Result};
 use consus_core::ByteOrder;
+use std::ops::Range;
+use std::sync::Arc;
 
 impl NiftiHeader {
     pub(super) fn layout(bytes: &[u8]) -> Result<(HeaderVersion, ByteOrder)> {
@@ -40,18 +43,42 @@ impl NiftiHeader {
     /// `bytes` ends before `vox_offset`, so the extensions cannot be read.
     pub(crate) fn parse(bytes: &[u8]) -> Result<Self> {
         let mut header = Self::parse_fixed(bytes)?;
-        let start = header.version.header_len();
-        if bytes.get(start).is_some_and(|&flag| flag != 0) {
-            let Some(region) = bytes.get(start..header.vox_offset) else {
-                bail!(
-                    "NIfTI extensions end at vox_offset {}, beyond the {} bytes read",
-                    header.vox_offset,
-                    bytes.len()
-                );
-            };
-            header.extensions = parse_extensions(region, header.endian);
+        if let Some(region) = header.extension_region(bytes)? {
+            header.extensions = parse_extensions(&bytes[region], header.endian)?;
         }
         Ok(header)
+    }
+
+    /// Materialize extension views after a document's fixed header and
+    /// sample range have been validated.
+    pub(crate) fn load_shared_extensions(&mut self, bytes: &Arc<Vec<u8>>) -> Result<()> {
+        if let Some(region) = self.extension_region(bytes)? {
+            self.extensions = parse_shared_extensions(bytes, region, self.endian)?;
+        }
+        Ok(())
+    }
+
+    /// Validate the same extension region bounds without allocating payloads.
+    pub(crate) fn parse_without_extensions(bytes: &[u8]) -> Result<Self> {
+        let header = Self::parse_fixed(bytes)?;
+        let _ = header.extension_region(bytes)?;
+        Ok(header)
+    }
+
+    fn extension_region(&self, bytes: &[u8]) -> Result<Option<Range<usize>>> {
+        let start = self.version.header_len();
+        if bytes.get(start).is_some_and(|&flag| flag != 0) {
+            let region = start..self.vox_offset;
+            if bytes.get(region.clone()).is_none() {
+                bail!(
+                    "NIfTI extensions end at vox_offset {}, beyond the {} bytes read",
+                    self.vox_offset,
+                    bytes.len()
+                );
+            }
+            return Ok(Some(region));
+        }
+        Ok(None)
     }
 
     /// Parses the fixed header alone, for callers holding only its prefix.
