@@ -18,7 +18,9 @@
 //!   integral index offset. A crop or pad shifts `slice_start`/`slice_end`, a
 //!   flip reverses them and swaps the increasing and decreasing slice codes,
 //!   and a timed slice that is no longer written, a changed spacing, or a
-//!   sub-slice translation clears all four slice-timing fields.
+//!   sub-slice translation clears all four slice-timing fields. An edited
+//!   `dim_info` naming a different written slice axis also clears unedited
+//!   timing, because it no longer describes the indicated slices.
 //! - A grid that equals the source grid keeps both fields exactly as read.
 //! - Fields the caller changed from what was read, and the fields of new
 //!   metadata, describe the written grid: they are checked against it, not
@@ -49,18 +51,27 @@ pub(crate) fn fit_annotations(
         return Ok(annotations);
     };
     let read = source.annotations;
-    let edited =
-        annotations.dim_info != read.dim_info || annotations.slice_timing != read.slice_timing;
+    let timing_edited = !same_timing(annotations.slice_timing, read.slice_timing);
+    let edited = annotations.dim_info != read.dim_info || timing_edited;
     let map = super::build::source_grid(source, reading)
         .ok()
         .and_then(|grid| IndexMap::new(&grid, geometry));
     let unchanged = source.grid_xyz() == extents && map.as_ref().is_some_and(IndexMap::is_identity);
     let mut fitted = annotations;
-    if !unchanged {
-        if annotations.dim_info == read.dim_info {
-            fitted.dim_info = carry_dim_info(read.dim_info, map.as_ref());
-        }
-        if annotations.slice_timing == read.slice_timing {
+    let carried_info = if unchanged {
+        read.dim_info
+    } else {
+        carry_dim_info(read.dim_info, map.as_ref())
+    };
+    if annotations.dim_info == read.dim_info {
+        fitted.dim_info = carried_info;
+    }
+    if !timing_edited {
+        if fitted.dim_info.slice() != carried_info.slice() {
+            // The caller selected another axis, so acquisition timing from
+            // the original slice planes cannot describe the new slice axis.
+            fitted.slice_timing = NiftiSliceTiming::default();
+        } else if !unchanged {
             fitted.slice_timing = map
                 .as_ref()
                 .and_then(|map| carry_slice_timing(&read, map, source.grid_xyz(), extents))
@@ -71,6 +82,15 @@ pub(crate) fn fit_annotations(
         check_slice_timing(&fitted, extents)?;
     }
     Ok(fitted)
+}
+
+// Float PartialEq cannot distinguish an unchanged NaN from an edit. Use
+// exact bits so untouched source timing is still carried or cleared.
+fn same_timing(a: NiftiSliceTiming, b: NiftiSliceTiming) -> bool {
+    a.code == b.code
+        && a.start == b.start
+        && a.end == b.end
+        && a.duration.to_bits() == b.duration.to_bits()
 }
 
 /// The affine map from written NIfTI voxel indices `[i, j, k]` to continuous
@@ -177,15 +197,25 @@ fn carry_slice_timing(
         return None;
     };
     let offset = map.offset[axis];
-    if (offset - offset.round()).abs() > TOLERANCE {
+    let rounded = offset.round();
+    if !offset.is_finite()
+        || (offset - rounded).abs() > TOLERANCE
+        || rounded < i64::MIN as f64
+        || rounded >= -(i64::MIN as f64)
+    {
         return None;
     }
     // Source slice m = sign * n + offset for written slice n.
-    let offset = offset.round() as i64;
-    let source_last = i64::try_from(source_extents[axis]).ok()? - 1;
-    let written_last = i64::try_from(written_extents[written_axis]).ok()? - 1;
-    let [first, last] =
-        [timing.start, effective_end(timing, source_last)].map(|source| sign * (source - offset));
+    let offset = rounded as i64;
+    let source_last = i64::try_from(source_extents[axis]).ok()?.checked_sub(1)?;
+    let written_last = i64::try_from(written_extents[written_axis]).ok()?.checked_sub(1)?;
+    let source_end = effective_end(timing, source_last);
+    if timing.start < 0 || timing.start > source_end || source_end > source_last {
+        return None;
+    }
+    let transform = |source: i64| source.checked_sub(offset)?.checked_mul(sign);
+    let first = transform(timing.start)?;
+    let last = transform(source_end)?;
     let (start, end) = (first.min(last), first.max(last));
     if start < 0 || end > written_last {
         return None;
