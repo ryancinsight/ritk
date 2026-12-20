@@ -118,8 +118,8 @@ fn a_repository_afni_extension_is_parsed_and_re_encoded_bit_exact() {
     assert_eq!(header.vox_offset, 2496);
     assert_eq!(header.extensions.len(), 1);
     assert_eq!(header.extensions[0].code, NiftiExtension::AFNI);
-    assert_eq!(header.extensions[0].data.len(), 2144 - 8);
-    assert!(header.extensions[0].data.starts_with(b"<?xml"));
+    assert_eq!(header.extensions[0].data().len(), 2144 - 8);
+    assert!(header.extensions[0].data().starts_with(b"<?xml"));
     assert_eq!(header.encode_prefix().expect("re-encodes"), prefix);
 }
 

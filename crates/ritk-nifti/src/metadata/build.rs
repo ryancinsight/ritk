@@ -115,7 +115,13 @@ pub(crate) fn build_header(
         UNITS_MM
     };
     header.xyzt_units = metadata.units.with_spatial_code(spatial_units).0;
-    header.set_extensions(metadata.extensions.clone())?;
+    header.set_extensions(
+        metadata
+            .extensions
+            .iter()
+            .map(super::NiftiExtension::clone_shared)
+            .collect(),
+    )?;
     Ok(header)
 }
 

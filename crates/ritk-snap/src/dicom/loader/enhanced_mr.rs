@@ -86,7 +86,7 @@ fn present(
         meta,
         acquired,
     )?;
-    volume.padding = flat.padding;
+    volume.padding = flat.padding.into_shared();
     Ok(volume)
 }
 

@@ -5,6 +5,7 @@
 //! [`ritk-vtk`], and [`ritk-minc`]:
 //!
 //! - [`ByteOrder`] — multi-byte element byte-order discriminant.
+//! - [`parse_metaio_bool`] — MetaIO's first-character boolean header rule.
 //! - [`decode_bytes_to_f32`] — convert a raw byte buffer to `Vec<f32>` given
 //!   element size, signedness, and float-or-integer flavour. Used by every
 //!   format reader that targets RITK's `f32` tensor contract.
@@ -31,10 +32,11 @@ pub enum ByteOrder {
 }
 
 impl ByteOrder {
-    /// Parse the textual byte-order markers used by MetaImage (`"True"` /
-    /// `"False"`) and NRRD (`"big"` / `"little"`).
+    /// Parse a MetaImage `BinaryDataByteOrderMSB` / `ElementByteOrderMSB`
+    /// value: true per [`parse_metaio_bool`] is big-endian, anything else
+    /// little-endian. NRRD markers go through [`ByteOrder::from_nrrd`].
     pub fn from_metaimage_msb(value: &str) -> Self {
-        if value.eq_ignore_ascii_case("TRUE") {
+        if parse_metaio_bool(value) {
             Self::MostSignificantByteFirst
         } else {
             Self::LeastSignificantByteFirst
@@ -58,6 +60,27 @@ impl ByteOrder {
             })
         }
     }
+}
+
+/// Parse a MetaIO boolean header value (`BinaryData`, `CompressedData`,
+/// `ElementByteOrderMSB`, `BinaryDataByteOrderMSB`, ...).
+///
+/// MetaIO (`metaObject.cxx` `M_Read`) looks only at the first character of
+/// the value after the separator's whitespace: `T`, `t` or `1` is true and
+/// anything else, including an empty value, is false. So `True`, `true`,
+/// `T` and `1` are true; `False`, `F`, `0`, `yes` and `` are false.
+///
+/// ```
+/// use ritk_codecs::parse_metaio_bool;
+///
+/// assert!(parse_metaio_bool("True") && parse_metaio_bool("1") && parse_metaio_bool("t"));
+/// assert!(!parse_metaio_bool("False") && !parse_metaio_bool("0") && !parse_metaio_bool(""));
+/// ```
+pub fn parse_metaio_bool(value: &str) -> bool {
+    matches!(
+        value.trim_start().as_bytes().first(),
+        Some(b'T' | b't' | b'1')
+    )
 }
 
 /// An explicit NRRD byte-order marker is not recognized.

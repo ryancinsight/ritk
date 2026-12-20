@@ -12,6 +12,7 @@ use super::validate::{validate_i64_vox_offset, validate_vox_offset};
 use super::HeaderVersion;
 use anyhow::{bail, Context, Result};
 use consus_core::{ByteOrder, EndianScalar};
+use ritk_codecs::analyze_nifti1_layout as wire;
 
 /// A header scalar stored at one width and held at a wider one in the model.
 pub(super) trait Stored<W>: EndianScalar + Copy {
@@ -164,20 +165,20 @@ pub(super) const NIFTI2_MAGIC_SINGLE_FILE: [u8; 8] = *b"n+2\0\r\n\x1a\n";
 
 impl Layout for Nifti1 {
     const VERSION: HeaderVersion = HeaderVersion::One;
-    const LEN: usize = 348;
+    const LEN: usize = wire::LEN;
     type Int = i16;
     type Code = i16;
     type Small = u8;
     type Float = f32;
-    const DIM: usize = 40;
+    const DIM: usize = wire::DIM;
     const INTENT_P1: usize = 56;
     const INTENT_CODE: usize = 68;
-    const DATATYPE: usize = 70;
-    const BITPIX: usize = 72;
+    const DATATYPE: usize = wire::DATATYPE;
+    const BITPIX: usize = wire::BITPIX;
     const SLICE_START: usize = 74;
-    const PIXDIM: usize = 76;
-    const VOX_OFFSET: usize = 108;
-    const SCL_SLOPE: usize = 112;
+    const PIXDIM: usize = wire::PIXDIM;
+    const VOX_OFFSET: usize = wire::VOX_OFFSET;
+    const SCL_SLOPE: usize = wire::SCALE;
     const SCL_INTER: usize = 116;
     const SLICE_END: usize = 120;
     const SLICE_CODE: usize = 122;
@@ -186,7 +187,7 @@ impl Layout for Nifti1 {
     const CAL_MIN: usize = 128;
     const SLICE_DURATION: usize = 132;
     const TOFFSET: usize = 136;
-    const DESCRIP: usize = 148;
+    const DESCRIP: usize = wire::DESCRIP;
     const AUX_FILE: usize = 228;
     const QFORM_CODE: usize = 252;
     const SFORM_CODE: usize = 254;
@@ -196,14 +197,14 @@ impl Layout for Nifti1 {
     const DIM_INFO: usize = 39;
 
     fn check_magic(bytes: &[u8]) -> Result<()> {
-        if read_array::<4>(bytes, 344)? != NIFTI1_MAGIC_SINGLE_FILE {
+        if read_array::<4>(bytes, wire::NIFTI_MAGIC)? != NIFTI1_MAGIC_SINGLE_FILE {
             bail!("Unsupported NIfTI-1 magic; expected single-file n+1");
         }
         Ok(())
     }
 
     fn write_magic(out: &mut [u8]) {
-        out[344..348].copy_from_slice(&NIFTI1_MAGIC_SINGLE_FILE);
+        out[wire::NIFTI_MAGIC..wire::LEN].copy_from_slice(&NIFTI1_MAGIC_SINGLE_FILE);
     }
 
     fn read_vox_offset(bytes: &[u8], order: ByteOrder) -> Result<usize> {
@@ -228,9 +229,9 @@ impl Layout for Nifti1 {
         Ok(NiftiReserved {
             data_type: read_array::<10>(bytes, 4)?,
             db_name: read_array::<18>(bytes, 14)?,
-            extents: read_field::<i32>(bytes, 32, order)?,
+            extents: read_field::<i32>(bytes, wire::EXTENTS, order)?,
             session_error: read_field::<i16>(bytes, 36, order)?,
-            regular: bytes[38],
+            regular: bytes[wire::REGULAR],
             glmax: read_field::<i32>(bytes, 140, order)?,
             glmin: read_field::<i32>(bytes, 144, order)?,
             unused: [0; 15],
@@ -240,9 +241,9 @@ impl Layout for Nifti1 {
     fn write_reserved(out: &mut [u8], reserved: &NiftiReserved) {
         out[4..14].copy_from_slice(&reserved.data_type);
         out[14..32].copy_from_slice(&reserved.db_name);
-        write_field::<i32>(out, 32, reserved.extents);
+        write_field::<i32>(out, wire::EXTENTS, reserved.extents);
         write_field::<i16>(out, 36, reserved.session_error);
-        out[38] = reserved.regular;
+        out[wire::REGULAR] = reserved.regular;
         write_field::<i32>(out, 140, reserved.glmax);
         write_field::<i32>(out, 144, reserved.glmin);
     }

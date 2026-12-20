@@ -30,4 +30,6 @@ mod tests;
 #[cfg(test)]
 mod tests_allocation;
 #[cfg(test)]
+mod tests_format;
+#[cfg(test)]
 mod tests_voxmm;
