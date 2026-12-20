@@ -38,13 +38,13 @@ impl Attributes {
 }
 
 /// `Key` (or the pre-1.0 `Index`, section 2.6.3.1) and the colour.
-pub(super) fn parse_label(attributes: &Attributes) -> Result<(u32, Option<[f32; 4]>), GiftiError> {
+pub(super) fn parse_label(attributes: &Attributes) -> Result<(i32, Option<[f32; 4]>), GiftiError> {
     let key = attributes
         .optional("Key")
         .or_else(|| attributes.optional("Index"))
         .ok_or_else(|| GiftiError::structure("Label", "missing Key"))?;
     let key = key
-        .parse::<u32>()
+        .parse::<i32>()
         .map_err(|_| GiftiError::structure("Label", format!("Key {key:?}")))?;
     let components = ["Red", "Green", "Blue", "Alpha"].map(|name| attributes.optional(name));
     if components.iter().all(Option::is_none) {
