@@ -138,19 +138,28 @@ fn registered_surface_cache_release_comparison() -> Result<()> {
     }
     baseline.sort_unstable();
     candidate.sort_unstable();
-    let mut report = format!(
-        "case,triangles,width,height,baseline_ns,candidate_ns,additional_rgba_bytes\nalternating,18050,512,512,{},{},1048576\n",
-        baseline[5], candidate[5]
+    let mut report = String::from(
+        "case,triangles,width,height,baseline_ns,candidate_ns,additional_rgba_bytes,\
+         samples,hits,baseline_total_ns,candidate_total_ns,baseline_max_ns,candidate_max_ns\n",
     );
-    // A forward sweep has no previous-angle hits. A mixed sweep includes
-    // both newly rasterized angles and repeated A/B transitions.
-    for (name, directions) in [
-        ("miss", [1; 11]),
-        ("mixed", [1, 1, -1, 1, 1, -1, 1, 1, -1, 1, 1]),
+    append_measurements(&mut report, "alternating", 11, &baseline, &candidate)?;
+    // Start each workload from a newly restored subject. Otherwise the
+    // preceding alternating sequence leaves its next angle cached and
+    // the supposedly all-miss sweep starts with a cache hit.
+    for (name, directions, expected_hits) in [
+        ("miss", [1; 11], 0),
+        ("mixed", [1, 1, -1, 1, 1, -1, 1, 1, -1, 1, 1], 6),
     ] {
+        let (_directory, _, mut session) = viewer(96)?;
+        let mut hits = 0;
         for (i, direction) in directions.into_iter().enumerate() {
             let state = session.registered.as_ref().context("subject")?;
             let angle = (state.camera[0] + f64::from(direction) * 15.).rem_euclid(360.);
+            let cached = state
+                .previous_surface
+                .as_ref()
+                .filter(|(camera, _)| *camera == [angle, 25.])
+                .map(|(_, projection)| projection.frame.rgba().as_ptr());
             let expected = {
                 let start = Instant::now();
                 let expected =
@@ -162,16 +171,39 @@ fn registered_surface_cache_release_comparison() -> Result<()> {
             assert!(session.rotate_registered_surface(direction, 0)?);
             candidate[i] = start.elapsed().as_nanos();
             assert_eq!(black_box(frame(&session)?), &expected.frame);
+            if let Some(pointer) = cached {
+                assert_eq!(frame(&session)?.rgba().as_ptr(), pointer);
+                hits += 1;
+            }
         }
+        assert_eq!(hits, expected_hits);
         baseline.sort_unstable();
         candidate.sort_unstable();
-        writeln!(
-            report,
-            "{name},18050,512,512,{},{},1048576",
-            baseline[5], candidate[5]
-        )?;
+        append_measurements(&mut report, name, hits, &baseline, &candidate)?;
     }
     std::fs::write(std::env::var("RITK_SURFACE_CACHE_COMPARISON")?, report)?;
+    Ok(())
+}
+
+// Totals expose the cost of the whole interaction sequence: a median
+// alone can hide every miss when a majority of operations are hits.
+fn append_measurements(
+    report: &mut String,
+    name: &str,
+    hits: usize,
+    baseline: &[u128; 11],
+    candidate: &[u128; 11],
+) -> Result<()> {
+    writeln!(
+        report,
+        "{name},18050,512,512,{},{},1048576,11,{hits},{},{},{},{}",
+        baseline[5],
+        candidate[5],
+        baseline.iter().sum::<u128>(),
+        candidate.iter().sum::<u128>(),
+        baseline[10],
+        candidate[10]
+    )?;
     Ok(())
 }
 
