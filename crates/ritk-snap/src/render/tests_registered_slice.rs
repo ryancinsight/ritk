@@ -415,7 +415,8 @@ fn registered_reused_rgba_release_comparison() -> Result<()> {
     let window = WindowLevel::new(2_000_000., 4_000_000.);
     let map = NamedColorMap::Grayscale;
     let transform = ViewTransform::default().rotate_cw();
-    let mut report = String::from("case,baseline_ns,candidate_ns,retained_scratch_capacity_bytes\n");
+    let mut report =
+        String::from("case,baseline_ns,candidate_ns,retained_scratch_capacity_bytes\n");
     for (name, overlay) in [
         ("primary", None),
         ("fused", Some(RegisteredImage::Secondary(0))),
@@ -471,11 +472,7 @@ fn registered_reused_rgba_release_comparison() -> Result<()> {
         }
         baseline.sort_unstable();
         candidate.sort_unstable();
-        writeln!(
-            report,
-            "{name},{},{},{capacity}",
-            baseline[4], candidate[4]
-        )?;
+        writeln!(report, "{name},{},{},{capacity}", baseline[4], candidate[4])?;
     }
     std::fs::write(std::env::var("RITK_REGISTERED_RGBA_COMPARISON")?, report)?;
     Ok(())

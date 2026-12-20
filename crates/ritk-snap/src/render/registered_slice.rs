@@ -325,14 +325,8 @@ impl RegisteredViewer {
         frame: &mut crate::presentation::PresentationFrame,
         (raw, oriented): (&mut Vec<u8>, &mut Vec<u8>),
     ) -> Result<crate::ui::ViewTransform> {
-        let size = self.render_rgba_into(
-            pane,
-            axis,
-            slice,
-            primary_window,
-            primary_colormap,
-            raw,
-        )?;
+        let size =
+            self.render_rgba_into(pane, axis, slice, primary_window, primary_colormap, raw)?;
         let (transform, spacing) = self.frame_geometry(axis, user_transform)?;
         let (size, storage) = if transform.is_identity() {
             (size, raw)
@@ -350,7 +344,10 @@ impl RegisteredViewer {
         &self,
         axis: usize,
         user_transform: crate::ui::ViewTransform,
-    ) -> Result<(crate::ui::ViewTransform, crate::presentation::PresentationSpacing)> {
+    ) -> Result<(
+        crate::ui::ViewTransform,
+        crate::presentation::PresentationSpacing,
+    )> {
         use crate::presentation::PresentationSpacing;
         use crate::ui::RotationSteps;
         let primary = self.workspace.primary();
