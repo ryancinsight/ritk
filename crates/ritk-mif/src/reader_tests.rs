@@ -426,3 +426,6 @@ mod detached_path;
 
 #[path = "reader_tests/mrtrix3_format.rs"]
 mod mrtrix3_format;
+
+#[path = "reader_tests/header_geometry.rs"]
+mod header_geometry;

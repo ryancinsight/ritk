@@ -22,6 +22,7 @@
 //! [`mat_file`] reads Level 4 and Level 5 MATLAB MAT-files and writes Level 4,
 //! for format sidecars such as SPM's Analyze `.mat` affine.
 
+pub mod analyze_nifti1_layout;
 pub mod byte_decode;
 pub(crate) mod dimensions;
 pub mod jpeg;

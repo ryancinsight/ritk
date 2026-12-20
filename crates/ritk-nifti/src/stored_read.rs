@@ -49,8 +49,8 @@ impl NiftiDocument {
     /// linear calibration, the payload is truncated, a decoded volume violates
     /// the stored-volume contract, or a sample cannot be decoded.
     pub fn to_stored_series(&self) -> Result<StoredSeries, NiftiStoredReadError> {
-        let header =
-            NiftiHeader::parse(self.uncompressed_bytes()).map_err(NiftiStoredReadError::Header)?;
+        let header = NiftiHeader::parse_without_extensions(self.uncompressed_bytes())
+            .map_err(NiftiStoredReadError::Header)?;
         reject_non_millimeter_units(header.xyzt_units)?;
         let sample_type = SampleType::from(header.datatype);
         let byte_order = codec_byte_order(header.byte_order());
