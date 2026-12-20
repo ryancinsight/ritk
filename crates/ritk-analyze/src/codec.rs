@@ -41,7 +41,7 @@ pub const DT_DOUBLE: i16 = 64;
 // ── Header constants ──────────────────────────────────────────────────────────
 
 /// Size of the Analyze 7.5 header block in bytes (§3.1: `sizeof_hdr` must equal this).
-pub(crate) const HDR_SIZE: usize = 348;
+pub(crate) const HDR_SIZE: usize = ritk_codecs::analyze_nifti1_layout::LEN;
 
 /// Required value of the Analyze 7.5 `extents` field for valid files.
 pub(crate) const EXTENTS: i32 = 16_384;
