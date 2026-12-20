@@ -158,6 +158,46 @@ fn registered_cache_release_comparison() -> Result<()> {
             usize::from(changed_pane.is_some())
         )?;
     }
+    // Reproduce the predecessor's discarded admission renders, then its
+    // first native refresh. Both paths use the same already admitted model;
+    // this measures the startup rendering stage, not asset decoding or I/O.
+    for pane in 0..3 {
+        state.model.set_viewport(pane, RegisteredViewport::default())?;
+    }
+    let mut baseline = [0; 9];
+    let mut candidate = [0; 9];
+    for i in 0..9 {
+        let mut old_views = frame::empty_orthogonal_views()?;
+        let mut new_views = frame::empty_orthogonal_views()?;
+        for retained in [i % 2 == 0, i % 2 != 0] {
+            state.pane_keys = [None; 3];
+            let start = Instant::now();
+            if retained {
+                assert_eq!(state.refresh_views(&app, axes, &mut new_views)?, 3);
+                assert_eq!(state.refresh_views(&app, axes, &mut new_views)?, 0);
+                candidate[i] = start.elapsed().as_nanos();
+                black_box(&new_views);
+            } else {
+                for axis in 0..3 {
+                    black_box(state.model.render_frame(
+                        axis,
+                        axis,
+                        app.displayed_plane(axis),
+                        app.viewer_state.window_level(),
+                        app.colormap,
+                        app.view_transform,
+                    )?);
+                }
+                assert_eq!(state.refresh_views(&app, axes, &mut old_views)?, 3);
+                baseline[i] = start.elapsed().as_nanos();
+                black_box(&old_views);
+            }
+        }
+        assert_views(&new_views, &old_views);
+    }
+    baseline.sort_unstable();
+    candidate.sort_unstable();
+    writeln!(report, "startup_render,{},{},3", baseline[4], candidate[4])?;
     std::fs::write(std::env::var("RITK_PANE_CACHE_COMPARISON")?, report)?;
     Ok(())
 }
