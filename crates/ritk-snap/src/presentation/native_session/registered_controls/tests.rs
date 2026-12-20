@@ -124,6 +124,11 @@ fn registered_native_subject_controls() -> Result<()> {
     let first = Layout::for_pane(&viewer.viewports[0]).context("first menu")?;
     let panel = viewer.viewports[0].panel_rect()?;
     assert!(first.header.y >= panel.y + 48);
+    if let Some(output) = std::env::var_os("RITK_REGISTERED_CAPTURE_DIR") {
+        let output = std::path::PathBuf::from(output);
+        fs::create_dir_all(&output)?;
+        super::super::save_capture(&viewer.framebuffer, &output.join("registered-closed.png"))?;
+    }
     click(&mut viewer, center(first.header))?;
     assert!(
         viewer
@@ -375,18 +380,18 @@ fn selection_cycles_bidirectionally() {
 }
 
 #[test]
-fn menus_leave_anatomical_edges_clear() -> Result<()> {
-    for (width, height) in [(228, 186), (360, 212), (500, 300), (800, 600)] {
+fn registered_menus_leave_anatomical_edges_clear() -> Result<()> {
+    for (width, height) in [(252, 186), (360, 212), (500, 300), (800, 600)] {
         let panel = Rect::new(11, 13, width, height);
         let layout = Layout::in_panel(panel).context("menu fits")?;
         for rect in std::iter::once(layout.header).chain(layout.rows) {
             assert!(rect.x >= panel.x + 32);
-            assert!(rect.x + rect.width <= panel.x + width - 76);
+            assert!(rect.x + rect.width <= panel.x + width - 100);
             assert!(rect.y >= panel.y + 48);
             assert!(rect.y + rect.height <= panel.y + height - 48);
         }
     }
-    assert!(Layout::in_panel(Rect::new(0, 0, 227, 300)).is_none());
+    assert!(Layout::in_panel(Rect::new(0, 0, 251, 300)).is_none());
     assert!(Layout::in_panel(Rect::new(0, 0, 500, 185)).is_none());
     Ok(())
 }

@@ -97,7 +97,7 @@ impl Layout {
     fn in_panel(panel: Rect) -> Option<Self> {
         // Reserve the title, footer and all four anatomical edge labels.
         // The right edge also carries the slice rail and display color bar.
-        let inset = super::slice_scrollbar::RIGHT_GUTTER + 46;
+        let inset = super::slice_scrollbar::RIGHT_GUTTER + 70;
         let width = WIDTH.min(panel.width - inset - 32);
         let height = HEIGHT.min((panel.height - 4 * HEIGHT) / 6);
         if width < 120 || height < 15 {
