@@ -32,6 +32,9 @@ enum SpatialFidelity {
     /// Spacing, origin, and the file-axes permutation round-trip; the format
     /// stores no other direction.
     FileAxes,
+    /// Spacing, origin, and SPM's default Analyze frame round-trip: file Y
+    /// advances `-y` (`ritk_analyze::analyze_direction`, #1675).
+    SpmAnalyze,
     /// Spacing, origin, and direction all round-trip.
     Full,
 }
@@ -41,6 +44,7 @@ fn fixture_direction(fidelity: SpatialFidelity) -> Direction<3> {
     match fidelity {
         SpatialFidelity::Full => full_fidelity_direction(),
         SpatialFidelity::FileAxes => file_axes_direction(),
+        SpatialFidelity::SpmAnalyze => ritk_analyze::analyze_direction(),
         SpatialFidelity::None => Direction::identity(),
     }
 }
@@ -174,7 +178,7 @@ fn native_analyze_writer_reader_contract_round_trips() {
         &dir.path().join("contract.hdr"),
         &super::analyze::AnalyzeWriter::new(SequentialBackend),
         &super::analyze::AnalyzeReader::new(SequentialBackend),
-        SpatialFidelity::FileAxes,
+        SpatialFidelity::SpmAnalyze,
     );
 }
 

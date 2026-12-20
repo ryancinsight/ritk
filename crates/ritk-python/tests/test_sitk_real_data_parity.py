@@ -368,13 +368,14 @@ def test_io_metadata_axis_order_matches_sitk(ext, tmp_path):
 
 
 def test_write_image_analyze_round_trips_file_axes_geometry(tmp_path):
-    """A Python image reaches Analyze 7.5 and reads back with its geometry.
+    """A Python image reaches Analyze 7.5 and reads back at its world points.
 
-    Every Python image carries `ritk_image::file_axes_direction()`, the one
-    direction Analyze's file axes represent. Distinct extents and spacings
-    per axis make an X/Z swap change the shape, the spacing and the
-    direction; the header's `pixdim` order is pinned on the Rust side by
-    `analyze_writer_emits_pixdim_in_file_axis_order`.
+    Every Python image carries `ritk_image::file_axes_direction()`. Analyze's
+    axes are SPM's default frame, in which file Y advances -y (#1675), so the
+    writer reverses the rows: voxel 0 moves to y = (ny - 1) * sy and every
+    voxel keeps its world point. Distinct extents and spacings per axis make
+    an X/Z swap change the shape and the spacing; the header's `pixdim` order
+    is pinned on the Rust side by `analyze_writer_emits_pixdim_in_file_axis_order`.
     """
     nz, ny, nx = 4, 5, 6
     vol = np.arange(nz * ny * nx, dtype=np.float32).reshape(nz, ny, nx)
@@ -385,11 +386,13 @@ def test_write_image_analyze_round_trips_file_axes_geometry(tmp_path):
     ritk.io.write_image(ri, str(analyze_path))
     back = ritk.io.read_image(str(analyze_path))
 
-    np.testing.assert_array_equal(back.to_numpy(), vol)
+    np.testing.assert_array_equal(back.to_numpy(), vol[:, ::-1, :])
     assert back.shape == ri.shape
     assert back.spacing == ri.spacing
-    assert back.origin == ri.origin
-    assert back.direction == ri.direction
+    assert tuple(back.origin) == (0.0, (ny - 1) * spacing_xyz[1], 0.0)
+    np.testing.assert_array_equal(
+        np.reshape(back.direction, (3, 3)), np.diag([1.0, -1.0, 1.0])
+    )
 
 
 def test_analyze_reader_rejects_a_paired_nifti_file(tmp_path):
@@ -448,11 +451,15 @@ def test_permuted_image_preserves_voxel_world_pairs(extension, tmp_path):
         point = source.TransformIndexToPhysicalPoint((x, y, z))
         expected[point] = values[z, y, x]
 
-    np.testing.assert_array_equal(np.reshape(loaded.direction, (3, 3)), np.eye(3))
+    # VTK's file axes are the world axes; Analyze's are SPM's default frame,
+    # in which file Y advances -y (#1675). The signs read the same in
+    # [z, y, x] and [x, y, z] order.
+    signs = np.array([1.0, -1.0, 1.0] if extension == ".hdr" else [1.0, 1.0, 1.0])
+    np.testing.assert_array_equal(np.reshape(loaded.direction, (3, 3)), np.diag(signs))
     actual = {}
     samples = loaded.to_numpy()
     for index in np.ndindex(samples.shape):
-        point = (np.array(loaded.origin) + np.array(loaded.spacing) * index)[::-1]
+        point = (np.array(loaded.origin) + signs * np.array(loaded.spacing) * index)[::-1]
         actual[tuple(point)] = samples[index]
     assert actual == expected
     if extension == ".vtk":
