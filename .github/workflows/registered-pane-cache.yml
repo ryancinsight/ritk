@@ -1,7 +1,7 @@
 name: Registered pane cache qualification
 on:
   push:
-    branches: [perf/registered-pane-cache-3523785]
+    branches: [perf/registered-startup-dfba12c]
   workflow_dispatch:
 permissions:
   contents: read

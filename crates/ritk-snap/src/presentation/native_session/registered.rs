@@ -87,10 +87,17 @@ pub(super) fn navigation_tool(tool: ToolKind) -> bool {
     )
 }
 
+pub(super) type PreparedRegistered = (
+    SnapApp,
+    RegisteredState,
+    Option<RenderedProjection>,
+    [RenderedView; 3],
+);
+
 pub(super) fn prepare(
     path: &Path,
     prior_mode: NativePresentationSelection,
-) -> Result<(SnapApp, RegisteredState, Option<RenderedProjection>)> {
+) -> Result<PreparedRegistered> {
     let model = RegisteredViewer::open(path)?;
     let workspace = model.workspace();
     let snapshot = workspace.snapshot();
@@ -144,31 +151,20 @@ pub(super) fn prepare(
         .as_ref()
         .map(|scene| render_surface(scene, camera))
         .transpose()?;
-    // Reject non-renderable dimensions before publishing a subject, not on its
-    // first frame refresh after the old subject has been discarded.
-    for axis in 0..3 {
-        model.render_frame(
-            axis,
-            axis,
-            app.displayed_plane(axis),
-            app.viewer_state.window_level(),
-            app.colormap,
-            app.view_transform,
-        )?;
-    }
-    Ok((
-        app,
-        RegisteredState {
-            patient: None,
-            model,
-            controls: RegisteredControls::default(),
-            prior_mode,
-            surface,
-            camera,
-            pane_keys: [None; 3],
-        },
-        projection,
-    ))
+    // Stage the actual native views before publishing the subject. Their keys
+    // travel with the frames, so the first refresh need not render them twice.
+    let mut state = RegisteredState {
+        patient: None,
+        model,
+        controls: RegisteredControls::default(),
+        prior_mode,
+        surface,
+        camera,
+        pane_keys: [None; 3],
+    };
+    let mut views = frame::empty_orthogonal_views()?;
+    state.refresh_views(&app, [0, 1, 2], &mut views)?;
+    Ok((app, state, projection, views))
 }
 
 fn render_surface(scene: &RegisteredSurfaceScene, camera: [f64; 2]) -> Result<RenderedProjection> {
@@ -217,7 +213,7 @@ impl NativeViewerSession {
             .map_or(self.presentation_mode, |s| s.prior_mode);
         // Finish every admission and surface preparation before replacing the
         // displayed subject or cancelling its background work.
-        let (app, state, projection) = prepare(path, prior_mode)?;
+        let (app, state, projection, views) = prepare(path, prior_mode)?;
         self.cancel_study_open();
         self.cancel_series_loads();
         self.registration = None;
@@ -228,7 +224,7 @@ impl NativeViewerSession {
         self.study_root = None;
         self.exported_copy = None;
         self.reset_comparison();
-        self.install_registered(state, projection);
+        self.install_registered(state, projection, views);
         Ok(())
     }
 
@@ -236,6 +232,7 @@ impl NativeViewerSession {
         &mut self,
         state: RegisteredState,
         projection: Option<RenderedProjection>,
+        views: [RenderedView; 3],
     ) {
         self.presentation_mode = NativePresentationSelection::Fixed(if projection.is_some() {
             NativePresentationMode::OrthogonalWithVr
@@ -243,6 +240,7 @@ impl NativeViewerSession {
             NativePresentationMode::Orthogonal
         });
         self.projection = projection;
+        self.views = views;
         self.registered = Some(state);
     }
 

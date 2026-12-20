@@ -43,12 +43,13 @@ fn registered_cache_invalidates_only_changed_slice_inputs() -> Result<()> {
     let root = tempfile::tempdir()?;
     let path = root.path().join("workspace.json");
     save_to_file(&fixture(&path)?, &path)?;
-    let (mut app, mut state, _) = prepare(&path, NativePresentationSelection::Responsive)?;
-    let mut views = frame::empty_orthogonal_views()?;
+    let (mut app, mut state, _, mut views) =
+        prepare(&path, NativePresentationSelection::Responsive)?;
     let mut expected = frame::empty_orthogonal_views()?;
     let axes = [0, 1, 2];
-    assert_eq!(state.refresh_views(&app, axes, &mut views)?, 3);
     assert_eq!(state.refresh_views(&app, axes, &mut views)?, 0);
+    fresh_views(&state, &app, axes, &mut expected)?;
+    assert_views(&views, &expected);
     app.zoom = 1.25;
     app.show_crosshair = !app.show_crosshair;
     assert_eq!(state.refresh_views(&app, axes, &mut views)?, 0);
@@ -82,10 +83,18 @@ fn registered_cache_invalidates_only_changed_slice_inputs() -> Result<()> {
     assert_views(&views, &expected);
     views[0].registered = false;
     assert_eq!(state.refresh_views(&app, axes, &mut views)?, 1);
-    let (app, mut replacement, _) = prepare(&path, NativePresentationSelection::Responsive)?;
-    assert_eq!(replacement.refresh_views(&app, axes, &mut views)?, 3);
+    let (app, mut replacement, _, mut replacement_views) =
+        prepare(&path, NativePresentationSelection::Responsive)?;
+    assert_eq!(
+        replacement.refresh_views(&app, [0, 1, 2], &mut replacement_views)?,
+        0
+    );
+    assert_eq!(
+        replacement.refresh_views(&app, axes, &mut replacement_views)?,
+        2
+    );
     fresh_views(&replacement, &app, axes, &mut expected)?;
-    assert_views(&views, &expected);
+    assert_views(&replacement_views, &expected);
     Ok(())
 }
 
@@ -99,9 +108,9 @@ fn registered_cache_release_comparison() -> Result<()> {
         &fixture_with_shapes(&path, [16, 512, 512], [32, 129, 385], [40., -166., 25.])?,
         &path,
     )?;
-    let (app, mut state, _) = prepare(&path, NativePresentationSelection::Responsive)?;
+    let (app, mut state, _, mut views) =
+        prepare(&path, NativePresentationSelection::Responsive)?;
     let axes = [0, 1, 2];
-    let mut views = frame::empty_orthogonal_views()?;
     let mut expected = frame::empty_orthogonal_views()?;
     let mut report = String::from("case,baseline_ns,candidate_ns,candidate_renders\n");
     for (name, changed_pane) in [

@@ -27,7 +27,8 @@ pub(super) fn create_session(
             selected_uid.is_none() && comparison_uid.is_none(),
             "registered workspaces specify exact source acquisitions"
         );
-        let (app, state, projection) = super::registered::prepare(path, presentation_mode)?;
+        let (app, state, projection, views) =
+            super::registered::prepare(path, presentation_mode)?;
         let mut session = NativeViewerSession::new_with_browser(
             SnapApp::default(),
             observation,
@@ -38,7 +39,7 @@ pub(super) fn create_session(
             None,
         )?;
         session.app = app;
-        session.install_registered(state, projection);
+        session.install_registered(state, projection, views);
         session.refresh_frame()?;
         session.observation.initial_frame_width.store(
             session.views[0].frame().width(),
