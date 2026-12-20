@@ -160,6 +160,13 @@ impl PresentationFrame {
         Self::from_rgba_storage(width, height, owned)
     }
 
+    /// Transfer an owned render image across the presentation boundary without copying pixels.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn from_rgba_image(image: crate::render::RgbaImage) -> Result<Self> {
+        let ([width, height], pixels) = image.into_parts();
+        Self::from_rgba_storage(width.try_into()?, height.try_into()?, pixels.into_vec())
+    }
+
     pub(crate) fn from_rgba_storage(width: u32, height: u32, rgba: Vec<u8>) -> Result<Self> {
         let pixel_count = Self::validate_dimensions(width, height)?;
         let byte_count = pixel_count

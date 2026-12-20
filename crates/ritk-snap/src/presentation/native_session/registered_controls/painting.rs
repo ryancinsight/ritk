@@ -47,18 +47,48 @@ impl RegisteredControls {
                 _ => format!("{} | {}", if self.open[pane] { "[-]" } else { "[+]" }, base),
             };
             paint_row(&mut overlay, layout.header, &caption, ACTIVE, style);
-            if self.open[pane] {
+            if let Some(list) = self.lists[pane] {
+                let count = model.image_count();
+                for (row, rect) in layout.rows.into_iter().enumerate() {
+                    let (label, color) = if let Some(slot) = list.choice(row, count) {
+                        let (image, current) = if list.overlay {
+                            (
+                                super::selection::overlay_at(slot, settings.base),
+                                settings.overlay,
+                            )
+                        } else {
+                            (
+                                Some(super::selection::from_index(slot)),
+                                Some(settings.base),
+                            )
+                        };
+                        let label = image.map_or_else(|| "None".to_owned(), name);
+                        let color = if image == current { ACTIVE } else { BTN };
+                        (label, color)
+                    } else if row == 0 {
+                        let title = if list.overlay { "< Overlay" } else { "< Image" };
+                        (title.to_owned(), BG)
+                    } else if row == 4 && count > super::AcquisitionList::PAGE {
+                        let first = list.start + 1;
+                        let last = count.min(list.start + super::AcquisitionList::PAGE);
+                        (format!("Next page >  {first}-{last} / {count}"), BG)
+                    } else {
+                        (String::new(), BG)
+                    };
+                    paint_row(&mut overlay, rect, &label, color, style);
+                }
+            } else if self.open[pane] {
                 let secondary = settings.overlay.map_or_else(|| "None".to_owned(), name);
                 paint_selector(
                     &mut overlay,
                     layout.rows[0],
-                    &format!("Image: {base}"),
+                    &format!("v Image: {base}"),
                     style,
                 );
                 paint_selector(
                     &mut overlay,
                     layout.rows[1],
-                    &format!("Overlay: {secondary}"),
+                    &format!("v Overlay: {secondary}"),
                     style,
                 );
                 paint_slider(
@@ -150,23 +180,24 @@ fn paint_selector(
     label: &str,
     style: super::super::layout::TextStyle,
 ) {
+    let h = rect.height;
     paint_row(
         commands,
-        Rect::new(rect.x, rect.y, HEIGHT, HEIGHT),
+        Rect::new(rect.x, rect.y, HEIGHT, h),
         "<",
         ACTIVE,
         style,
     );
     paint_row(
         commands,
-        Rect::new(rect.x + HEIGHT, rect.y, rect.width - 2 * HEIGHT, HEIGHT),
+        Rect::new(rect.x + HEIGHT, rect.y, rect.width - 2 * HEIGHT, h),
         label,
         BTN,
         style,
     );
     paint_row(
         commands,
-        Rect::new(rect.x + rect.width - HEIGHT, rect.y, HEIGHT, HEIGHT),
+        Rect::new(rect.x + rect.width - HEIGHT, rect.y, HEIGHT, h),
         ">",
         ACTIVE,
         style,

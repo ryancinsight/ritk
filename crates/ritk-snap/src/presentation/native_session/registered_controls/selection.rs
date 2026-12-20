@@ -11,12 +11,18 @@ pub(super) fn image_index(image: RegisteredImage) -> usize {
     }
 }
 
-fn from_index(index: usize) -> RegisteredImage {
+pub(super) fn from_index(index: usize) -> RegisteredImage {
     if index == 0 {
         RegisteredImage::Primary
     } else {
         RegisteredImage::Secondary(index - 1)
     }
+}
+
+// Slot zero clears the overlay. Remaining slots skip the base acquisition.
+pub(super) fn overlay_at(slot: usize, base: RegisteredImage) -> Option<RegisteredImage> {
+    let index = slot.checked_sub(1)?;
+    Some(from_index(index + usize::from(index >= image_index(base))))
 }
 
 pub(super) fn image_name(
@@ -40,6 +46,13 @@ pub(super) fn step(index: usize, count: usize, direction: i8) -> usize {
     }
 }
 
+fn select_base(state: &mut RegisteredViewport, next: RegisteredImage) {
+    if state.overlay == Some(next) {
+        state.overlay = Some(state.base);
+    }
+    state.base = next;
+}
+
 pub(in crate::presentation::native_session) fn apply(
     model: &mut RegisteredViewer,
     pane: usize,
@@ -49,16 +62,17 @@ pub(in crate::presentation::native_session) fn apply(
         .viewport(pane)
         .context("missing registered viewport")?;
     match control {
+        Control::ChooseOverlay(slot) => {
+            anyhow::ensure!(slot < model.image_count(), "unknown overlay");
+            state.overlay = overlay_at(slot, state.base);
+        }
+        Control::ChooseBase(index) => {
+            anyhow::ensure!(index < model.image_count(), "unknown image");
+            select_base(&mut state, from_index(index));
+        }
         Control::StepBase(direction) => {
-            let next = from_index(step(
-                image_index(state.base),
-                model.image_count(),
-                direction,
-            ));
-            if state.overlay == Some(next) {
-                state.overlay = Some(state.base);
-            }
-            state.base = next;
+            let index = step(image_index(state.base), model.image_count(), direction);
+            select_base(&mut state, from_index(index));
         }
         Control::StepOverlay(direction) => {
             // Slot 0 is no overlay; subsequent slots correspond to image IDs.

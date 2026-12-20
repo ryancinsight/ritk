@@ -284,9 +284,7 @@ impl RegisteredViewer {
         use crate::presentation::{PresentationFrame, PresentationSpacing};
         use crate::ui::RotationSteps;
         let image = self.render(pane, axis, slice, primary_window, primary_colormap)?;
-        let [width, height] = image.size();
-        let mut frame =
-            PresentationFrame::from_rgba(width.try_into()?, height.try_into()?, image.pixels())?;
+        let mut frame = PresentationFrame::from_rgba_image(image)?;
         let primary = self.workspace.primary();
         let transform = crate::ui::coordinate_system::reading_orientation(
             axis,
