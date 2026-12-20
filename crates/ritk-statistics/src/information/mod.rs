@@ -24,7 +24,8 @@ pub mod variation_of_information;
 pub use entropy::{joint_entropy, joint_entropy_n, marginal_entropy};
 pub use mutual_information::{
     conditional_mutual_information, interaction_information, mutual_information,
-    mutual_information_mattes, normalized_mutual_information, symmetric_uncertainty,
+    mutual_information_mattes, mutual_information_mattes_with_derivative,
+    mutual_information_parzen, normalized_mutual_information, symmetric_uncertainty,
 };
 pub use o_information::{
     dual_total_correlation, o_information, o_information_direct, o_information_from_tc_dtc,
