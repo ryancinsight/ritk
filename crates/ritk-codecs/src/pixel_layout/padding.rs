@@ -160,7 +160,10 @@ impl StoredPaddingMask {
     }
 
     fn ensure_words(&mut self) -> Result<(), PaddingMarkError> {
-        if let Some(shared) = &self.shared_words {
+        if let Some(words) = self.shared_words.as_mut().and_then(Arc::get_mut) {
+            self.words = std::mem::take(words);
+            self.shared_words = None;
+        } else if let Some(shared) = &self.shared_words {
             self.words.try_reserve_exact(shared.len())?;
             self.words.extend_from_slice(shared);
             self.shared_words = None;
@@ -335,6 +338,34 @@ mod tests {
         assert_eq!(destination.is_padding(65), Some(true));
         assert_eq!(shared.is_padding(65), Some(false));
         assert_eq!(clone.clone().into_shared(), clone);
+        let mut sole_owner = shared;
+        sole_owner.try_mark(2)?;
+        assert_eq!(sole_owner.words().as_ptr(), ptr);
+        assert_eq!(sole_owner.is_padding(128), Some(true));
+        assert_eq!(sole_owner.is_padding(2), Some(true));
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "isolated process memory comparison"]
+    fn finalized_padding_process_memory() -> anyhow::Result<()> {
+        let mut mask = StoredPaddingMask::new(512 * 512 * 300);
+        for index in (0..mask.samples).step_by(127) {
+            mask.try_mark(index)?;
+        }
+        let shared = match std::env::var("RITK_MASK_STORAGE")?.as_str() {
+            "owned" => false,
+            "shared" => true,
+            _ => anyhow::bail!("unknown mask storage"),
+        };
+        if shared {
+            mask = mask.into_shared();
+        }
+        let copies = std::array::from_fn::<_, 4, _>(|_| mask.clone());
+        for copy in std::hint::black_box(&copies) {
+            assert_eq!(copy.words().as_ptr() == mask.words().as_ptr(), shared);
+            assert_eq!(copy, &mask);
+        }
         Ok(())
     }
 
