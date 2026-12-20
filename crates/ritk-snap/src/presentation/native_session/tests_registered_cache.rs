@@ -162,7 +162,9 @@ fn registered_cache_release_comparison() -> Result<()> {
     // first native refresh. Both paths use the same already admitted model;
     // this measures the startup rendering stage, not asset decoding or I/O.
     for pane in 0..3 {
-        state.model.set_viewport(pane, RegisteredViewport::default())?;
+        state
+            .model
+            .set_viewport(pane, RegisteredViewport::default())?;
     }
     let mut baseline = [0; 9];
     let mut candidate = [0; 9];
