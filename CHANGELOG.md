@@ -8,6 +8,15 @@
 
 # CHANGELOG
 
+## MetaImage boolean fields and ASCII data (unreleased)
+
+MetaIO (`metaObject.cxx` `M_Read`) decides every boolean header field by its first character: `T`, `t` or `1` is true, anything else false ([#1667](https://github.com/ryancinsight/ritk/issues/1667), [#1668](https://github.com/ryancinsight/ritk/issues/1668)).
+
+- [patch] `ritk-codecs` 0.9.1: `parse_metaio_bool` implements that rule once. Every change since the published 0.9.0, the #1305 padding decoders included, is additive, so the manifest now carries 0.9.1, the version the release cohort (#1558) already plans (#1667).
+- [patch] `ritk-codecs` 0.9.1: `ByteOrder::from_metaimage_msb` reads `1`, `T` and `t` as big-endian through `parse_metaio_bool`; it accepted only `TRUE` in any case, so `BinaryDataByteOrderMSB = 1` data read byte-swapped (#1667).
+- [patch] `ritk-metaimage` 0.6.0: `BinaryDataByteOrderMSB`, `ElementByteOrderMSB`, `CompressedData` and `BinaryData` all use `parse_metaio_bool`. `CompressedData = 1` or `T` inflates the payload instead of failing the length check (#1667).
+- [patch] `ritk-metaimage` 0.6.0: `BinaryData = False` reads whitespace-separated ASCII values, scientific notation included, instead of decoding the text as binary. The value count must equal the `DimSize` product; a malformed token, a fractional or out-of-range value for an integer type, `CompressedData = True` or `HeaderSize = -1` is an error, reported by the new `MetaImageError::AsciiSampleCount` and `InvalidAsciiSample` variants or `InvalidField`. The writer still writes binary (#1668).
+
 ## [minor] RITK 0.5.0 provider cohort, part 1: Coeus 0.15 (unreleased)
 
 Move every `coeus-*` dependency from 0.14.0 to 0.15.0. No source changes were needed. `ritk-image` re-exports the Coeus crates and `Image` holds a Coeus tensor, so every library crate that reaches Coeus, directly or through `ritk-image`, takes a minor bump and a downstream build never mixes Coeus 0.14 and 0.15 types. `ritk-io` 0.11.0 is already an unreleased minor and keeps its version.
@@ -173,14 +182,14 @@ Decode unsigned 16-bit intensities with calibration and labels without scaling (
 
 ### Fixed
 
-- [patch] `NativeCodecBackend` marks `DecodeFrameRequest::stored_padding` for JPEG, JPEG-LS, RLE and JPEG XL frames, not only native and JPEG 2000. Each codec tests the decoded stored integer before rescale; lossy JPEG and near-lossless JPEG-LS test the decoded integer, as lossy JPEG 2000 does. A padding range on an RGB JPEG-LS frame is rejected, as for JPEG 2000. Requires `ritk-codecs` 0.10.0 (#1305).
+- [patch] `NativeCodecBackend` marks `DecodeFrameRequest::stored_padding` for JPEG, JPEG-LS, RLE and JPEG XL frames, not only native and JPEG 2000. Each codec tests the decoded stored integer before rescale; lossy JPEG and near-lossless JPEG-LS test the decoded integer, as lossy JPEG 2000 does. A padding range on an RGB JPEG-LS frame is rejected, as for JPEG 2000. Requires `ritk-codecs` 0.9.1 (#1305).
 - [patch] Reject duplicate Frame of Reference UIDs within a Part 10 dataset before one can replace another (#1512).
 
-## ritk-codecs 0.10.0 (unreleased)
+## ritk-codecs 0.9.1 (unreleased)
 
 ### Added
 
-- [minor] `decode_jpeg_fragment_with_padding`, `decode_jpeg_ls_with_padding` and `decode_rle_lossless_fragment_with_padding` return a `StoredPaddingMask` with the calibrated frame. `StoredPaddingMask::mark_stored` is the shared stored-value test used by these decoders and native pixel data (#1305).
+- [patch] `decode_jpeg_fragment_with_padding`, `decode_jpeg_ls_with_padding` and `decode_rle_lossless_fragment_with_padding` return a `StoredPaddingMask` with the calibrated frame. `StoredPaddingMask::mark_stored` is the shared stored-value test used by these decoders and native pixel data (#1305).
 
 ## RT structure masks and dose analysis (unreleased)
 

@@ -120,6 +120,26 @@ pub enum MetaImageError {
         /// Declared element type.
         element_type: String,
     },
+    /// `BinaryData = False` text holds a different number of values than
+    /// `DimSize` implies.
+    #[error("ASCII MetaImage data holds {actual} values, DimSize implies {expected}")]
+    AsciiSampleCount {
+        /// Values implied by the header.
+        expected: usize,
+        /// Values present.
+        actual: usize,
+    },
+    /// A `BinaryData = False` value is not a number representable in the
+    /// element type.
+    #[error("invalid ASCII MetaImage value {token:?} at index {index} for {element_type}")]
+    InvalidAsciiSample {
+        /// Zero-based position of the value in the payload.
+        index: usize,
+        /// The offending token.
+        token: String,
+        /// Declared element type.
+        element_type: String,
+    },
     /// The payload bytes could not be converted to `f32` samples.
     #[error("cannot decode MetaImage samples: {source:#}")]
     Decode {

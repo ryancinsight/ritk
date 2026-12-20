@@ -30,7 +30,8 @@ pub mod rle;
 pub mod sample;
 
 pub use byte_decode::{
-    decode_bytes_to_f32, parse_f64_vec, parse_floats, parse_usize_vec, require_bytes, ByteOrder,
+    decode_bytes_to_f32, parse_f64_vec, parse_floats, parse_metaio_bool, parse_usize_vec,
+    require_bytes, ByteOrder,
 };
 pub use jpeg::{decode_jpeg_fragment, decode_jpeg_fragment_with_padding, encode_jpeg_fragment};
 pub use jpeg_2000::encoder::{encode_grayscale_j2k, Jpeg2000Encoding};
