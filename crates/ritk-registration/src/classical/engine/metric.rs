@@ -1,10 +1,14 @@
 //! Configurable histogram mutual information for classical registration.
 
 use leto::Array3;
+use ritk_statistics::information::parzen::{
+    ParzenAxis, ParzenEntropies, ParzenJointHistogram, ParzenWindow,
+};
 
 use super::super::error::{RegistrationError, Result};
 
 mod conditioned;
+mod derivative;
 
 pub use conditioned::SpatiallyConditionedMutualInformationMetric;
 
@@ -30,11 +34,6 @@ impl IntensityRange {
         }
         Ok(Self { minimum, maximum })
     }
-
-    fn coordinate(self, value: f64, bins: usize) -> f64 {
-        let span = self.maximum - self.minimum;
-        (((value - self.minimum) / span) * (bins - 1) as f64).clamp(0.0, (bins - 1) as f64)
-    }
 }
 
 /// Normalization applied to mutual information.
@@ -48,6 +47,9 @@ pub enum NmiNormalization {
 }
 
 /// Histogram density estimator used by mutual information.
+///
+/// Every estimator is a pair of `ritk_statistics` [`ParzenWindow`]s, so the
+/// kernels are shared with `ritk_statistics::mutual_information_mattes`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum HistogramEstimator {
@@ -59,15 +61,44 @@ pub enum HistogramEstimator {
     /// estimator makes the objective piecewise continuous as a moving image is
     /// resampled without blurring the fixed-image marginal.
     MovingLinearPartialVolume,
+    /// Mattes et al. 2003 (IEEE TMI 22(1) §II-B): a zero-order B-spline
+    /// window on the fixed image and a cubic B-spline window on the moving
+    /// image, in ITK's `MattesMutualInformationImageToImageMetricv4` bin
+    /// layout. The objective is twice continuously differentiable in each
+    /// moving sample (see
+    /// [`MutualInformationMetric::value_and_moving_derivative`]). Needs at
+    /// least five bins, four of them padding.
+    MattesCubicBSpline,
+}
+
+impl HistogramEstimator {
+    /// Fixed and moving Parzen windows of this estimator.
+    #[must_use]
+    pub fn windows(self) -> (ParzenWindow, ParzenWindow) {
+        match self {
+            Self::Discrete => (ParzenWindow::NearestBin, ParzenWindow::NearestBin),
+            Self::MovingLinearPartialVolume => (ParzenWindow::NearestBin, ParzenWindow::LinearBin),
+            Self::MattesCubicBSpline => (ParzenWindow::BoxBSpline, ParzenWindow::CubicBSpline),
+        }
+    }
+
+    fn minimum_bins(self) -> usize {
+        let (fixed, moving) = self.windows();
+        fixed.minimum_bins().max(moving.minimum_bins())
+    }
 }
 
 /// Mutual information using a selected histogram density estimator.
 ///
-/// [`HistogramEstimator::Discrete`] retains exact discrete-information
-/// identities. [`HistogramEstimator::MovingLinearPartialVolume`] distributes
-/// moving-image intensity through a first-order B-spline kernel, making the
-/// objective piecewise continuous under moving-image interpolation. Fixed and
-/// moving modalities have independent ranges.
+/// [`HistogramEstimator::MattesCubicBSpline`] is the Mattes 2003 estimator.
+/// [`HistogramEstimator::Discrete`], the default, retains exact
+/// discrete-information identities: this engine resamples the moving volume
+/// by nearest neighbour with zero fill, under which exact voxel matches make
+/// the discrete estimator the one its hill-climbing search recovers affine
+/// shear with (the smooth estimators favour shrinking the volume there). [`HistogramEstimator::MovingLinearPartialVolume`]
+/// distributes moving-image intensity through a first-order B-spline kernel,
+/// making the objective piecewise continuous under moving-image interpolation.
+/// Fixed and moving modalities have independent ranges.
 ///
 /// [`Default`] derives each image's intensity interval from its selected finite
 /// samples so CT, normalized MR, and other non-8-bit modalities are not clamped
@@ -92,11 +123,13 @@ pub(super) enum ResolvedAxisRange {
 }
 
 impl ResolvedAxisRange {
-    pub(super) fn coordinate(self, value: f64, bins: usize) -> f64 {
-        match self {
-            Self::Range(range) => range.coordinate(value, bins),
-            Self::Constant(_) => 0.0,
-        }
+    pub(super) fn axis(self, window: ParzenWindow, bins: usize) -> Result<ParzenAxis> {
+        let (minimum, maximum) = match self {
+            Self::Range(range) => (range.minimum, range.maximum),
+            Self::Constant(value) => (value, value),
+        };
+        ParzenAxis::new(window, bins, minimum, maximum)
+            .map_err(|error| RegistrationError::InvalidInput(error.to_string()))
     }
 }
 
@@ -167,7 +200,8 @@ pub(super) fn resolve_axis_ranges(
 }
 
 impl MutualInformationMetric {
-    /// Create a metric using one intensity interval for both images.
+    /// Create a [`HistogramEstimator::Discrete`] metric using one intensity
+    /// interval for both images.
     ///
     /// # Errors
     ///
@@ -188,7 +222,8 @@ impl MutualInformationMetric {
     ///
     /// # Errors
     ///
-    /// Returns [`RegistrationError::InvalidInput`] for fewer than two bins.
+    /// Returns [`RegistrationError::InvalidInput`] for fewer than two bins, or
+    /// fewer than the estimator needs.
     pub fn with_ranges(
         bins: usize,
         fixed_range: IntensityRange,
@@ -199,6 +234,12 @@ impl MutualInformationMetric {
         if bins < 2 {
             return Err(RegistrationError::InvalidInput(format!(
                 "mutual-information histogram requires at least two bins, got {bins}"
+            )));
+        }
+        if bins < estimator.minimum_bins() {
+            return Err(RegistrationError::InvalidInput(format!(
+                "{estimator:?} mutual information requires at least {} bins, got {bins}",
+                estimator.minimum_bins()
             )));
         }
         Ok(Self {
@@ -257,6 +298,23 @@ impl MutualInformationMetric {
         moving: &[f64],
         mask: Option<&[bool]>,
     ) -> Result<f64> {
+        let (histogram, fixed_resolved, moving_resolved) = self.histogram(fixed, moving, mask)?;
+        Ok(self.normalize(
+            &histogram,
+            histogram.entropies(),
+            fixed_resolved,
+            moving_resolved,
+        ))
+    }
+
+    /// Validate lengths, resolve the axis intervals and accumulate the
+    /// selected samples.
+    fn histogram(
+        &self,
+        fixed: &[f64],
+        moving: &[f64],
+        mask: Option<&[bool]>,
+    ) -> Result<(ParzenJointHistogram, ResolvedAxisRange, ResolvedAxisRange)> {
         if fixed.len() != moving.len() {
             return Err(RegistrationError::InvalidInput(format!(
                 "mutual-information sample lengths differ: {} versus {}",
@@ -273,7 +331,6 @@ impl MutualInformationMetric {
                 fixed.len()
             )));
         }
-
         let (fixed_resolved, moving_resolved) = resolve_axis_ranges(
             self.fixed_range,
             self.moving_range,
@@ -282,12 +339,12 @@ impl MutualInformationMetric {
             None,
             mask,
         )?;
-
-        let mut joint = vec![0.0_f64; self.bins * self.bins];
-        let mut fixed_marginal = vec![0.0_f64; self.bins];
-        let mut moving_marginal = vec![0.0_f64; self.bins];
-        let mut mass = 0.0_f64;
-
+        let (fixed_window, moving_window) = self.estimator.windows();
+        let mut histogram = ParzenJointHistogram::new(
+            fixed_resolved.axis(fixed_window, self.bins)?,
+            moving_resolved.axis(moving_window, self.bins)?,
+        )
+        .map_err(|error| RegistrationError::InvalidInput(error.to_string()))?;
         for (index, (&fixed_value, &moving_value)) in fixed.iter().zip(moving.iter()).enumerate() {
             if mask.is_some_and(|selection| !selection[index]) {
                 continue;
@@ -297,45 +354,37 @@ impl MutualInformationMetric {
                     "mutual-information sample {index} is not finite: fixed={fixed_value}, moving={moving_value}"
                 )));
             }
-
-            let fixed_coordinate = fixed_resolved.coordinate(fixed_value, self.bins);
-            let moving_coordinate = moving_resolved.coordinate(moving_value, self.bins);
-            let fixed_weights = discrete_bin_weights(fixed_coordinate, self.bins);
-            let moving_weights = match self.estimator {
-                HistogramEstimator::Discrete => discrete_bin_weights(moving_coordinate, self.bins),
-                HistogramEstimator::MovingLinearPartialVolume => {
-                    linear_bin_weights(moving_coordinate, self.bins)
-                }
-            };
-            for &(fixed_bin, fixed_weight) in &fixed_weights {
-                fixed_marginal[fixed_bin] += fixed_weight;
-                for &(moving_bin, moving_weight) in &moving_weights {
-                    joint[fixed_bin * self.bins + moving_bin] += fixed_weight * moving_weight;
-                }
-            }
-            for &(moving_bin, moving_weight) in &moving_weights {
-                moving_marginal[moving_bin] += moving_weight;
-            }
-            mass += 1.0;
+            histogram.accumulate(fixed_value, moving_value);
         }
-
-        if mass == 0.0 {
+        if histogram.mass() == 0.0 {
             return Err(RegistrationError::InvalidInput(
                 "mutual-information mask selected no samples".to_owned(),
             ));
         }
+        Ok((histogram, fixed_resolved, moving_resolved))
+    }
 
-        let fixed_entropy = entropy(&fixed_marginal, mass);
-        let moving_entropy = entropy(&moving_marginal, mass);
-        let joint_entropy = entropy(&joint, mass);
-        Ok(match self.normalization {
+    /// Apply the configured normalization to the histogram's entropies.
+    fn normalize(
+        &self,
+        histogram: &ParzenJointHistogram,
+        entropies: ParzenEntropies,
+        fixed_resolved: ResolvedAxisRange,
+        moving_resolved: ResolvedAxisRange,
+    ) -> f64 {
+        let ParzenEntropies {
+            fixed: fixed_entropy,
+            moving: moving_entropy,
+            joint: joint_entropy,
+        } = entropies;
+        match self.normalization {
             NmiNormalization::MeanEntropy => {
                 let denominator = fixed_entropy + moving_entropy;
                 if denominator == 0.0 {
                     match (fixed_resolved, moving_resolved) {
                         (ResolvedAxisRange::Range(_), ResolvedAxisRange::Range(_)) => {
-                            let fixed_peak = peak_bin(&fixed_marginal);
-                            let moving_peak = peak_bin(&moving_marginal);
+                            let fixed_peak = peak_bin(histogram.fixed_marginal());
+                            let moving_peak = peak_bin(histogram.moving_marginal());
                             if fixed_peak == moving_peak {
                                 1.0
                             } else {
@@ -360,7 +409,7 @@ impl MutualInformationMetric {
                     (fixed_entropy + moving_entropy) / joint_entropy
                 }
             }
-        })
+        }
     }
 }
 
@@ -374,30 +423,6 @@ impl Default for MutualInformationMetric {
             estimator: HistogramEstimator::Discrete,
         }
     }
-}
-
-fn discrete_bin_weights(coordinate: f64, bins: usize) -> [(usize, f64); 2] {
-    let bin = (coordinate.round() as usize).min(bins - 1);
-    [(bin, 1.0), (bin, 0.0)]
-}
-
-fn linear_bin_weights(coordinate: f64, bins: usize) -> [(usize, f64); 2] {
-    let lower = coordinate.floor() as usize;
-    let upper = (lower + 1).min(bins - 1);
-    let upper_weight = coordinate - lower as f64;
-    [(lower, 1.0 - upper_weight), (upper, upper_weight)]
-}
-
-fn entropy(histogram: &[f64], mass: f64) -> f64 {
-    histogram
-        .iter()
-        .copied()
-        .filter(|&count| count > 0.0)
-        .map(|count| {
-            let probability = count / mass;
-            -probability * probability.ln()
-        })
-        .sum()
 }
 
 fn peak_bin(histogram: &[f64]) -> usize {
@@ -415,3 +440,7 @@ mod tests;
 #[cfg(test)]
 #[path = "conditioned_metric_tests.rs"]
 mod conditioned_tests;
+
+#[cfg(test)]
+#[path = "mattes_metric_tests.rs"]
+mod mattes_tests;

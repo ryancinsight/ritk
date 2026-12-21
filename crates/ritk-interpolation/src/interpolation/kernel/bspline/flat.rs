@@ -13,8 +13,8 @@
 //! `coords[0]` with `d0` instead silently transposed x↔z, which was invisible on
 //! cubes but collapsed degenerate `z = 1` grids to zero.)
 
-use super::cubic_bspline;
 use crate::interpolation::shared::{in_zero_pad_window, OutOfBoundsMode};
+use ritk_statistics::information::parzen::cubic_bspline_weights;
 
 /// Whole-sample mirror reflection of index `i` into `[0, n)` (period `2n − 2`).
 /// A degenerate axis (`n == 1`) always maps to `0`.
@@ -48,21 +48,32 @@ fn mirror(i: isize, n: isize) -> usize {
 ///
 /// Computed once per axis and point, so the separable reconstruction loops
 /// below only multiply and add (`4 + 4 + 4` mirror evaluations per 3-D point
-/// instead of `4 + 16 + 64`). The first tap is `floor(c) − 1`; saturating
-/// arithmetic keeps `c = ±inf` or `|c| ≥ 2^63` (whose `as isize` cast
-/// saturates) from overflowing, and the mirror still maps every tap into
-/// `[0, n)` (#1463).
+/// instead of `4 + 16 + 64`). The first tap is `floor(c) − 1`, so with
+/// `u = c − floor(c)` the taps sit at distances `1 + u, u, 1 − u, 2 − u` from
+/// `c` and their weights `β³(1 + u) … β³(2 − u)` are exactly the shared
+/// kernel `ritk_statistics::information::parzen::cubic_bspline_weights(u)`
+/// (Unser 1999; ITK `BSplineInterpolateImageFunction` at order 3).
+///
+/// Saturating arithmetic keeps `c = ±inf` or `|c| ≥ 2^63` (whose `as isize`
+/// cast saturates) from overflowing, and the mirror still maps every tap into
+/// `[0, n)` (#1463). Those coordinates, and NaN, have no representable tap,
+/// so their weights are zero.
 #[inline(always)]
-fn axis_taps(c: f32, n: usize, stride: usize) -> ([usize; 4], [f32; 4]) {
+pub(super) fn axis_taps(c: f32, n: usize, stride: usize) -> ([usize; 4], [f32; 4]) {
     let n = n as isize;
-    let first = (c.floor() as isize).saturating_sub(1);
+    let base = c.floor();
+    let first = (base as isize).saturating_sub(1);
     let mut offsets = [0usize; 4];
-    let mut weights = [0.0f32; 4];
-    for (k, (offset, weight)) in offsets.iter_mut().zip(weights.iter_mut()).enumerate() {
-        let tap = first.saturating_add(k as isize);
-        *offset = mirror(tap, n) * stride;
-        *weight = cubic_bspline(c - tap as f32);
+    for (k, offset) in offsets.iter_mut().enumerate() {
+        *offset = mirror(first.saturating_add(k as isize), n) * stride;
     }
+    // `isize::MAX as f32` rounds up to 2^63, the first magnitude whose cast
+    // saturates; NaN fails the comparison too.
+    let weights = if base.abs() < isize::MAX as f32 {
+        cubic_bspline_weights(c - base)
+    } else {
+        [0.0; 4]
+    };
     (offsets, weights)
 }
 
