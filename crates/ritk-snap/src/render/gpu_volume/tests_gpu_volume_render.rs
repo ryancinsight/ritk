@@ -403,3 +403,6 @@ fn gpu_vr_async_first_call_pending_then_yields_result() {
         r1.pixels().len() / 4
     );
 }
+
+#[path = "tests_gpu_volume_render/projection_reuse.rs"]
+mod projection_reuse;

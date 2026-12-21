@@ -20,9 +20,6 @@
 //! (no GPU available — typical on headless CI), the test logs a skip and
 //! returns successfully. Tests never fail due to missing GPU hardware.
 
-#[path = "tests_gpu_volume/padding.rs"]
-mod padding;
-
 use std::sync::Arc;
 
 use crate::render::mip_vr::render_mip_axial_rgba;
@@ -487,3 +484,9 @@ fn gpu_mip_storage_mutation_invalidates_pending_frame() {
         .zip(after.pixels())
         .all(|(&cpu, &gpu)| cpu.abs_diff(gpu) <= 2));
 }
+
+#[path = "tests_gpu_volume/padding.rs"]
+mod padding;
+
+#[path = "tests_gpu_volume/lifecycle.rs"]
+mod lifecycle;

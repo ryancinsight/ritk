@@ -1,4 +1,5 @@
 use super::*;
+use crate::render::gpu_volume::GpuRenderResultRef;
 
 #[test]
 fn gpu_mip_and_vr_reject_masked_padding() {
@@ -24,6 +25,17 @@ fn gpu_mip_and_vr_reject_masked_padding() {
     volume.padding.try_mark(0).expect("mark stored padding");
     let masked = render_mip_axial_rgba(&volume, wl, cm);
     assert_ne!(unmasked.pixels(), masked.pixels());
+    assert!(matches!(
+        renderer.render_mip_ref(&volume, wl, cm),
+        GpuRenderResultRef::Unsupported
+    ));
+    assert!(renderer.vol_buffer.is_none());
+    assert!(renderer.mip_cache.is_none() && renderer.vr_cache.is_none());
+    assert!(renderer.mip_pending.is_none() && renderer.vr_pending.is_none());
+    assert!(matches!(
+        renderer.render_vr_ref(&volume, wl, cm, 0.06),
+        GpuRenderResultRef::Unsupported
+    ));
     assert!(matches!(
         renderer.render_mip(&volume, wl, cm),
         GpuRenderResult::Unsupported
