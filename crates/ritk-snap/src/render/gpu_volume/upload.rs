@@ -7,7 +7,7 @@ use wgpu::util::DeviceExt as _;
 use crate::LoadedVolume;
 
 use super::volume_limits::{volume_fits_device, volume_storage_size};
-use super::GpuVolumeRenderer;
+use super::{GpuRenderResultRef, GpuVolumeRenderer};
 
 // The weak handle reserves only the Arc allocation after the last owner
 // drops. It also forces Arc::make_mut to detach before modifying voxels.
@@ -33,6 +33,13 @@ impl GpuVolumeRenderer {
         self.vol_buffer = None;
         self.vol_size = None;
         self.vol_data = Weak::new();
+    }
+
+    // An unsupported request cannot use cached subject resources. Drop them
+    // before falling back, including when only presentation metadata changed.
+    pub(super) fn reject_volume(&mut self) -> GpuRenderResultRef<'static> {
+        self.clear_volume();
+        GpuRenderResultRef::Unsupported
     }
 
     /// Upload `volume` to a GPU storage buffer if the volume has changed since

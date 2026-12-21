@@ -241,21 +241,21 @@ impl GpuVolumeRenderer {
                 channels = volume.channels,
                 "GPU MIP requires a scalar volume"
             );
-            return GpuRenderResultRef::Unsupported;
+            return self.reject_volume();
         }
         if !volume.padding.is_empty() {
-            return GpuRenderResultRef::Unsupported;
+            return self.reject_volume();
         }
         let presentation = match GrayscalePresentation::for_volume(volume) {
             Ok(presentation) => presentation,
             Err(error) => {
                 tracing::error!(%error, "invalid DICOM grayscale presentation metadata");
-                return GpuRenderResultRef::Unsupported;
+                return self.reject_volume();
             }
         };
         let request = ProjectionRequest::new(volume, wl, presentation, colormap, 0.0);
         if !self.ensure_volume_uploaded(volume) {
-            return GpuRenderResultRef::Unsupported;
+            return self.reject_volume();
         }
 
         if self
@@ -388,21 +388,21 @@ impl GpuVolumeRenderer {
                 channels = volume.channels,
                 "GPU VR requires a scalar volume"
             );
-            return GpuRenderResultRef::Unsupported;
+            return self.reject_volume();
         }
         if !volume.padding.is_empty() {
-            return GpuRenderResultRef::Unsupported;
+            return self.reject_volume();
         }
         let presentation = match GrayscalePresentation::for_volume(volume) {
             Ok(presentation) => presentation,
             Err(error) => {
                 tracing::error!(%error, "invalid DICOM grayscale presentation metadata");
-                return GpuRenderResultRef::Unsupported;
+                return self.reject_volume();
             }
         };
         let request = ProjectionRequest::new(volume, wl, presentation, colormap, alpha_scale);
         if !self.ensure_volume_uploaded(volume) {
-            return GpuRenderResultRef::Unsupported;
+            return self.reject_volume();
         }
 
         if self

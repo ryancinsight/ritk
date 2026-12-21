@@ -29,6 +29,9 @@ fn gpu_mip_and_vr_reject_masked_padding() {
         renderer.render_mip_ref(&volume, wl, cm),
         GpuRenderResultRef::Unsupported
     ));
+    assert!(renderer.vol_buffer.is_none());
+    assert!(renderer.mip_cache.is_none() && renderer.vr_cache.is_none());
+    assert!(renderer.mip_pending.is_none() && renderer.vr_pending.is_none());
     assert!(matches!(
         renderer.render_vr_ref(&volume, wl, cm, 0.06),
         GpuRenderResultRef::Unsupported

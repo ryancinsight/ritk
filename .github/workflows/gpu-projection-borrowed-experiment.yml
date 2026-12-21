@@ -1,7 +1,7 @@
 name: GPU borrowed projection experiment
 on:
   push:
-    branches: [perf/gpu-projection-release-ed93b24]
+    branches: [perf/gpu-projection-reject-e7ed123]
   workflow_dispatch:
 permissions:
   contents: read
