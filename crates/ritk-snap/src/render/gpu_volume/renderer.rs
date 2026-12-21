@@ -310,7 +310,7 @@ impl GpuVolumeRenderer {
                     };
                     self.mip_last = Some(img);
                     self.mip_last_request = Some(pending.request);
-                    // mip_pending remains None; new work submitted below.
+                    // The completed request can be reused until its identity changes.
                 }
                 Ok(Err(e)) => {
                     // A failed readback cannot produce a trustworthy frame.
@@ -327,6 +327,11 @@ impl GpuVolumeRenderer {
                     return ready_or_pending(self.mip_last.as_ref());
                 }
             }
+        }
+
+        // A completed projection for this exact request needs no new dispatch.
+        if self.mip_last_request == Some(request) && self.mip_last.is_some() {
+            return ready_or_pending(self.mip_last.as_ref());
         }
 
         // Submit new GPU work (only when no readback is in-flight).
@@ -455,6 +460,11 @@ impl GpuVolumeRenderer {
                     return ready_or_pending(self.vr_last.as_ref());
                 }
             }
+        }
+
+        // A completed projection for this exact request needs no new dispatch.
+        if self.vr_last_request == Some(request) && self.vr_last.is_some() {
+            return ready_or_pending(self.vr_last.as_ref());
         }
 
         // Submit new GPU work.
