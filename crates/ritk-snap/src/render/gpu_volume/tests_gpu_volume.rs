@@ -487,3 +487,6 @@ fn gpu_mip_storage_mutation_invalidates_pending_frame() {
 
 #[path = "tests_gpu_volume/padding.rs"]
 mod padding;
+
+#[path = "tests_gpu_volume/lifecycle.rs"]
+mod lifecycle;
