@@ -28,9 +28,8 @@
 //!   previously); staging buffer 4× smaller; zero CPU conversion.
 //! - **Buffer caching**: output and staging buffers are reused across frames
 //!   while dimensions are constant (typical medical imaging: fixed viewport).
-//! - **Volume upload**: single-channel volumes bypass extraction with a
-//!   zero-copy `Arc<Vec<f32>>` slice reference. Multi-channel volumes use
-//!   Moirai-parallel extraction of the first channel.
+//! - **Volume upload**: complete scalar volumes upload directly from the
+//!   existing slice. Multichannel and padded volumes require CPU rendering.
 //!
 //! # Fallback contract
 //!

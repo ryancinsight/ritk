@@ -227,7 +227,7 @@ impl GpuVolumeRenderer {
         if volume.channels != 1 || !volume.padding.is_empty() {
             return None;
         }
-        GrayscalePresentation::for_volume(volume).ok()
+        crate::render::mip_vr::valid_presentation(volume)
     }
 
     /// Render a maximum intensity projection with GPU windowing and colormap.

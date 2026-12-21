@@ -54,12 +54,6 @@ impl GpuVolumeRenderer {
     /// When `volume.channels == 1` the raw `Arc<Vec<f32>>` slice is cast
     /// directly to bytes without any CPU extraction loop.
     ///
-    /// # Multi-channel path
-    ///
-    /// When `volume.channels > 1` the first channel is extracted in parallel
-    /// using moirai's `map_collect_index_with` (Adaptive policy) before
-    /// uploading.
-    ///
     /// Returns `false` when the device cannot bind the complete scalar volume;
     /// callers then use the CPU renderer rather than reaching a wgpu validation
     /// panic during buffer creation.
@@ -72,7 +66,6 @@ impl GpuVolumeRenderer {
         self.clear_volume();
 
         let [depth, rows, cols] = volume.shape;
-        let ch = volume.channels as usize;
         let Some((n_voxels, byte_count)) = volume_storage_size(volume.shape) else {
             tracing::error!(?volume.shape, "volume dimensions overflow GPU buffer size");
             return false;
@@ -88,25 +81,8 @@ impl GpuVolumeRenderer {
             );
             return false;
         }
-        let raw = &*volume.data;
-
-        // Zero-copy path for single-channel volumes: the data is already in
-        // [depth, rows, cols] row-major order — no extraction needed.
-        let extracted: Option<Vec<f32>> = if ch == 1 && raw.len() >= n_voxels {
-            None
-        } else {
-            // Multi-channel: extract first channel in parallel with moirai
-            // (`map_collect_index_with`, Adaptive policy).
-            // Voxel at linear index `lin` has first-channel value at raw[lin * ch].
-            Some(moirai::map_collect_index_with::<moirai::Adaptive, _, _>(
-                n_voxels,
-                |lin| *raw.get(lin * ch).unwrap_or(&0.0),
-            ))
-        };
-
-        let slice: &[f32] = match extracted.as_deref() {
-            Some(s) => s,
-            None => &raw[..n_voxels],
+        let Some(slice) = volume.data.get(..n_voxels) else {
+            return false;
         };
 
         let buf = self
@@ -126,7 +102,6 @@ impl GpuVolumeRenderer {
             depth,
             rows,
             cols,
-            ch,
             bytes = byte_count,
             "Volume uploaded to GPU"
         );

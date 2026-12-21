@@ -84,6 +84,9 @@ fn gpu_projection_eligibility_preserves_cached_volume() {
     let cm = NamedColorMap::Grayscale;
     assert!(renderer.supports_volume(&volume));
     let expected = render_mip_sync(&mut renderer, &volume, wl, cm).expect("initial frame");
+    let mut short = make_uniform_volume(2, 1, 2, 25.0);
+    Arc::make_mut(&mut short.data).truncate(3);
+    assert!(!renderer.supports_volume(&short));
     let mut unsupported = volume.clone();
     unsupported.channels = 3;
     assert!(!renderer.supports_volume(&unsupported));
@@ -105,6 +108,15 @@ fn gpu_projection_eligibility_preserves_cached_volume() {
         panic!("eligibility queries must preserve the completed projection");
     };
     assert_eq!(expected.pixels(), image.pixels());
+    assert!(matches!(
+        renderer.render_mip(&short, wl, cm),
+        GpuRenderResult::Unsupported
+    ));
+    assert!(matches!(
+        renderer.render_vr(&short, wl, cm, 0.06),
+        GpuRenderResult::Unsupported
+    ));
+    assert!(renderer.vol_buffer.is_none());
     renderer.clear_volume();
     assert!(renderer.vol_buffer.is_none());
 }
@@ -185,4 +197,28 @@ fn gpu_projection_fallback_release_comparison() {
         report,
     )
     .expect("write fallback comparison report");
+}
+
+#[test]
+fn registered_projection_rejects_invalid_scalar_storage() {
+    use crate::render::mip_vr::{render_mip_axial_rgba_into, render_vr_axial_rgba_into};
+
+    let mut volume = make_uniform_volume(2, 1, 2, 25.0);
+    Arc::make_mut(&mut volume.data).truncate(3);
+    let wl = WindowLevel::new(50.0, 100.0);
+    let cm = NamedColorMap::Grayscale;
+    let mut pixels = vec![0; 8];
+    for shape in [[2, 1, 2], [0, 1, 2], [usize::MAX, 2, 2]] {
+        volume.shape = shape;
+        let mip = render_mip_axial_rgba_into(&mut pixels, &volume, wl, cm);
+        assert_eq!(mip, [1, 1]);
+        assert_eq!(pixels, [255, 0, 255, 255]);
+        pixels.fill(0);
+        let vr = render_vr_axial_rgba_into(&mut pixels, &volume, wl, cm, 0.06);
+        assert_eq!(vr, [1, 1]);
+        assert_eq!(pixels, [255, 0, 255, 255]);
+    }
+    volume.shape = [1, 1, 2];
+    let mip = render_mip_axial_rgba_into(&mut pixels, &volume, wl, cm);
+    assert_eq!(mip, [2, 1]);
 }
