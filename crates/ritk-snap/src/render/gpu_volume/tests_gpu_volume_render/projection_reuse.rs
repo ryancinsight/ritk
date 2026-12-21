@@ -99,8 +99,12 @@ fn gpu_projection_reuse_release_comparison() {
             assert_eq!(expected.pixels(), image.pixels());
         }
         samples.sort_unstable();
-        writeln!(report, "projection_reuse,{mode},{}", samples[samples.len() / 2])
-            .expect("write comparison row");
+        writeln!(
+            report,
+            "projection_reuse,{mode},{}",
+            samples[samples.len() / 2]
+        )
+        .expect("write comparison row");
     }
     std::fs::write(
         std::env::var("RITK_GPU_PROJECTION_COMPARISON").expect("comparison output path"),
