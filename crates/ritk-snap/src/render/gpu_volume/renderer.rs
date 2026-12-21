@@ -247,6 +247,11 @@ impl GpuVolumeRenderer {
             );
             return GpuRenderResult::Unsupported;
         }
+        // Stored padding is not represented in the GPU shaders. Preserve the CPU
+        // exclusion semantics rather than displaying padding as tissue.
+        if !volume.padding.is_empty() {
+            return GpuRenderResult::Unsupported;
+        }
         let presentation = match GrayscalePresentation::for_volume(volume) {
             Ok(presentation) => presentation,
             Err(error) => {
@@ -381,6 +386,11 @@ impl GpuVolumeRenderer {
                 channels = volume.channels,
                 "GPU VR requires a scalar volume"
             );
+            return GpuRenderResult::Unsupported;
+        }
+        // Stored padding is not represented in the GPU shaders. Preserve the CPU
+        // exclusion semantics rather than displaying padding as tissue.
+        if !volume.padding.is_empty() {
             return GpuRenderResult::Unsupported;
         }
         let presentation = match GrayscalePresentation::for_volume(volume) {
