@@ -43,9 +43,7 @@ jobs:
           cargo test --locked -p ritk-snap --lib gpu_mip_ -- --color never --test-threads=1 | tee gpu.txt
           grep -F 'gpu_mip_storage_mutation_invalidates_pending_frame ... ok' gpu.txt
           grep -F 'gpu_mip_matches_cpu_mip_grayscale ... ok' gpu.txt
-          if [ "$GITHUB_REF_NAME" = fix/gpu-padding-fallback-ec26e46 ]; then
-            grep -F 'gpu_mip_and_vr_reject_masked_padding ... ok' gpu.txt
-          fi
+          grep -F 'gpu_mip_and_vr_reject_masked_padding ... ok' gpu.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
