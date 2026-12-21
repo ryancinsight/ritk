@@ -35,7 +35,8 @@ jobs:
           export RITK_GPU_BORROWED_COMPARISON="$GITHUB_WORKSPACE/borrowed.txt"
           cargo test --locked --release -p ritk-snap --lib gpu_projection_ -- --include-ignored --test-threads=1 --nocapture --color never | tee projection.txt
           grep -F 'projection_adapter=' projection.txt
-          grep -F 'gpu_projection_reuses_completed_mip_and_vr ... ok' projection.txt
+          grep -F 'gpu_projection_reuses_completed_mip_and_vr ...' projection.txt
+          grep -F 'test result: ok.' projection.txt
           test "$(wc -c < owned.rgba)" -eq 4194304
           sha256sum owned.rgba
           for mode in mip vr; do
