@@ -213,25 +213,12 @@ impl GpuVolumeRenderer {
         }
     }
 
-    /// Render a Maximum Intensity Projection (MIP) of `volume` on the GPU.
+    /// Render a maximum intensity projection with GPU windowing and colormap.
     ///
-    /// WL normalisation and colormap are applied entirely on the GPU.
-    /// Buffers are reused from `mip_cache` when dimensions are unchanged.
-    ///
-    /// # Async readback behaviour
-    ///
-    /// - Returns [`GpuRenderResult::Pending`] on the first call (work
-    ///   submitted, no result yet).
-    /// - Subsequent calls return [`GpuRenderResult::Ready`] with the last
-    ///   completed frame while the GPU works on the current one (1-frame
-    ///   display latency).
-    /// - The calling thread is never blocked waiting for the GPU.
-    ///
-    /// Returns [`GpuRenderResult::Unsupported`] when the input or device cannot
-    /// use this path and [`GpuRenderResult::Failed`] when GPU submission or
-    /// readback fails. Callers use the CPU path only for those terminal states;
-    /// [`GpuRenderResult::Pending`] keeps the projection dirty for a later
-    /// frame.
+    /// Returns an owned copy of the frame matching the current request, or
+    /// `Pending` while readback is in flight. Completed requests are reused.
+    /// The caller may fall back to CPU rendering on `Unsupported` or `Failed`.
+    /// For synchronous pixel access without a copy, use [Self::render_mip_ref].
     pub fn render_mip(
         &mut self,
         volume: &LoadedVolume,
@@ -368,21 +355,11 @@ impl GpuVolumeRenderer {
         ready_or_pending(self.mip_last.as_ref())
     }
 
-    /// Render a Volume Rendering (VR) projection via front-to-back alpha
-    /// compositing on the GPU.
+    /// Render a front-to-back alpha-composited projection.
     ///
-    /// `alpha_scale` controls per-voxel opacity contribution. The canonical
-    /// value used by the application is `0.06`.
-    ///
-    /// # Async readback behaviour
-    ///
-    /// Same 1-frame latency model as `render_mip`. Returns
-    /// [`GpuRenderResult::Pending`] on the first call; subsequent calls return
-    /// the last completed frame as [`GpuRenderResult::Ready`].
-    ///
-    /// Returns [`GpuRenderResult::Unsupported`] for an unsupported input or
-    /// device and [`GpuRenderResult::Failed`] after a GPU submission/readback
-    /// error.
+    /// The canonical opacity scale is 0.06. As with [Self::render_mip],
+    /// only a frame matching the request is returned. For synchronous pixel
+    /// access without a copy, use [Self::render_vr_ref].
     pub fn render_vr(
         &mut self,
         volume: &LoadedVolume,

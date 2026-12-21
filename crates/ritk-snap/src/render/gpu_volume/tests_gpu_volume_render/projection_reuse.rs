@@ -244,9 +244,8 @@ fn gpu_projection_borrowed_release_comparison() {
             for kind in [index % 2, 1 - index % 2] {
                 let start = std::time::Instant::now();
                 if kind == 0 {
-                    let GpuRenderResult::Ready(image) =
-                        std::hint::black_box(owned(&mut renderer))
-                    else {
+                    let result = std::hint::black_box(owned(&mut renderer));
+                    let GpuRenderResult::Ready(image) = result else {
                         panic!("owned hit must be ready");
                     };
                     samples[kind][index] = start.elapsed().as_nanos();
