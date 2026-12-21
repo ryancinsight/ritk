@@ -14,12 +14,10 @@ use super::frame_cache::GpuFrameCache;
 use super::mip_pass::submit_mip_async;
 use super::vr_pass::submit_vr_async;
 use super::PendingReadback;
-use super::{GpuRenderResult, GpuVolumeRenderer, ProjectionRequest};
+use super::{GpuRenderResult, GpuRenderResultRef, GpuVolumeRenderer, ProjectionRequest};
 
-fn ready_or_pending(last: Option<&RgbaImage>) -> GpuRenderResult {
-    last.map_or(GpuRenderResult::Pending, |image| {
-        GpuRenderResult::Ready(image.clone())
-    })
+fn ready_or_pending(last: Option<&RgbaImage>) -> GpuRenderResultRef<'_> {
+    last.map_or(GpuRenderResultRef::Pending, GpuRenderResultRef::Ready)
 }
 
 impl GpuVolumeRenderer {
@@ -240,23 +238,34 @@ impl GpuVolumeRenderer {
         wl: WindowLevel,
         colormap: NamedColorMap,
     ) -> GpuRenderResult {
+        self.render_mip_ref(volume, wl, colormap).into_owned()
+    }
+
+    /// Borrow the completed MIP framebuffer without copying its pixels.
+    /// Pending, unsupported and failed states match the owned API.
+    pub fn render_mip_ref(
+        &mut self,
+        volume: &LoadedVolume,
+        wl: WindowLevel,
+        colormap: NamedColorMap,
+    ) -> GpuRenderResultRef<'_> {
         if volume.channels != 1 {
             tracing::error!(
                 channels = volume.channels,
                 "GPU MIP requires a scalar volume"
             );
-            return GpuRenderResult::Unsupported;
+            return GpuRenderResultRef::Unsupported;
         }
         let presentation = match GrayscalePresentation::for_volume(volume) {
             Ok(presentation) => presentation,
             Err(error) => {
                 tracing::error!(%error, "invalid DICOM grayscale presentation metadata");
-                return GpuRenderResult::Unsupported;
+                return GpuRenderResultRef::Unsupported;
             }
         };
         let request = ProjectionRequest::new(volume, wl, presentation, colormap, 0.0);
         if !self.ensure_volume_uploaded(volume) {
-            return GpuRenderResult::Unsupported;
+            return GpuRenderResultRef::Unsupported;
         }
 
         if self
@@ -295,7 +304,7 @@ impl GpuVolumeRenderer {
 
         // Non-blocking GPU poll: drives map_async callbacks for any completed work.
         if self.ctx.device.poll(wgpu::PollType::Poll).is_err() {
-            return GpuRenderResult::Failed;
+            return GpuRenderResultRef::Failed;
         }
 
         // Collect any completed readback.
@@ -306,7 +315,7 @@ impl GpuVolumeRenderer {
                     let Some(img) = self.mip_cache.as_ref().and_then(GpuFrameCache::read_image)
                     else {
                         self.mip_cache = None;
-                        return GpuRenderResult::Failed;
+                        return GpuRenderResultRef::Failed;
                     };
                     self.mip_last = Some(img);
                     self.mip_last_request = Some(pending.request);
@@ -315,11 +324,11 @@ impl GpuVolumeRenderer {
                 Ok(Err(e)) => {
                     // A failed readback cannot produce a trustworthy frame.
                     tracing::warn!(?e, "MIP map_async failed; caller must use CPU rendering");
-                    return GpuRenderResult::Failed;
+                    return GpuRenderResultRef::Failed;
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     tracing::warn!("MIP readback channel disconnected unexpectedly");
-                    return GpuRenderResult::Failed;
+                    return GpuRenderResultRef::Failed;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
                     // GPU still executing — restore pending, return cached frame.
@@ -336,11 +345,11 @@ impl GpuVolumeRenderer {
 
         // Submit new GPU work (only when no readback is in-flight).
         let Some(vol_buf) = &self.vol_buffer else {
-            return GpuRenderResult::Failed;
+            return GpuRenderResultRef::Failed;
         };
         let rx = {
             let Some(cache) = &self.mip_cache else {
-                return GpuRenderResult::Failed;
+                return GpuRenderResultRef::Failed;
             };
             submit_mip_async(
                 &self.ctx,
@@ -381,23 +390,36 @@ impl GpuVolumeRenderer {
         colormap: NamedColorMap,
         alpha_scale: f32,
     ) -> GpuRenderResult {
+        self.render_vr_ref(volume, wl, colormap, alpha_scale)
+            .into_owned()
+    }
+
+    /// Borrow the completed VR framebuffer without copying its pixels.
+    /// Pending, unsupported and failed states match the owned API.
+    pub fn render_vr_ref(
+        &mut self,
+        volume: &LoadedVolume,
+        wl: WindowLevel,
+        colormap: NamedColorMap,
+        alpha_scale: f32,
+    ) -> GpuRenderResultRef<'_> {
         if volume.channels != 1 {
             tracing::error!(
                 channels = volume.channels,
                 "GPU VR requires a scalar volume"
             );
-            return GpuRenderResult::Unsupported;
+            return GpuRenderResultRef::Unsupported;
         }
         let presentation = match GrayscalePresentation::for_volume(volume) {
             Ok(presentation) => presentation,
             Err(error) => {
                 tracing::error!(%error, "invalid DICOM grayscale presentation metadata");
-                return GpuRenderResult::Unsupported;
+                return GpuRenderResultRef::Unsupported;
             }
         };
         let request = ProjectionRequest::new(volume, wl, presentation, colormap, alpha_scale);
         if !self.ensure_volume_uploaded(volume) {
-            return GpuRenderResult::Unsupported;
+            return GpuRenderResultRef::Unsupported;
         }
 
         if self
@@ -432,7 +454,7 @@ impl GpuVolumeRenderer {
 
         // Non-blocking GPU poll.
         if self.ctx.device.poll(wgpu::PollType::Poll).is_err() {
-            return GpuRenderResult::Failed;
+            return GpuRenderResultRef::Failed;
         }
 
         // Collect any completed readback.
@@ -442,18 +464,18 @@ impl GpuVolumeRenderer {
                     let Some(img) = self.vr_cache.as_ref().and_then(GpuFrameCache::read_image)
                     else {
                         self.vr_cache = None;
-                        return GpuRenderResult::Failed;
+                        return GpuRenderResultRef::Failed;
                     };
                     self.vr_last = Some(img);
                     self.vr_last_request = Some(pending.request);
                 }
                 Ok(Err(e)) => {
                     tracing::warn!(?e, "VR map_async failed; caller must use CPU rendering");
-                    return GpuRenderResult::Failed;
+                    return GpuRenderResultRef::Failed;
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     tracing::warn!("VR readback channel disconnected unexpectedly");
-                    return GpuRenderResult::Failed;
+                    return GpuRenderResultRef::Failed;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
                     self.vr_pending = Some(pending);
@@ -469,11 +491,11 @@ impl GpuVolumeRenderer {
 
         // Submit new GPU work.
         let Some(vol_buf) = &self.vol_buffer else {
-            return GpuRenderResult::Failed;
+            return GpuRenderResultRef::Failed;
         };
         let rx = {
             let Some(cache) = &self.vr_cache else {
-                return GpuRenderResult::Failed;
+                return GpuRenderResultRef::Failed;
             };
             submit_vr_async(
                 &self.ctx,

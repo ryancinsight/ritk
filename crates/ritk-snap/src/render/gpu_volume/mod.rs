@@ -96,6 +96,34 @@ pub enum GpuRenderResult {
     Failed,
 }
 
+/// A non-blocking projection result borrowing the renderer's completed image.
+///
+/// Unlike [`GpuRenderResult`], this result does not copy the framebuffer.
+/// The borrow ends before the renderer can process another request; callers
+/// requiring an independently owned frame can use the existing owned API.
+#[must_use]
+pub enum GpuRenderResultRef<'a> {
+    /// Completed image matching the request.
+    Ready(&'a RgbaImage),
+    /// Work is in flight; retry on a later frame.
+    Pending,
+    /// The request or device is unsupported.
+    Unsupported,
+    /// Submission or readback failed.
+    Failed,
+}
+
+impl GpuRenderResultRef<'_> {
+    fn into_owned(self) -> GpuRenderResult {
+        match self {
+            Self::Ready(image) => GpuRenderResult::Ready(image.clone()),
+            Self::Pending => GpuRenderResult::Pending,
+            Self::Unsupported => GpuRenderResult::Unsupported,
+            Self::Failed => GpuRenderResult::Failed,
+        }
+    }
+}
+
 /// Identity of one GPU projection request.
 ///
 /// The renderer may retain a completed image while another request is in
