@@ -43,6 +43,14 @@ pub(crate) fn get_shared_device_queue() -> Option<(Device, Queue)> {
                     })
                     .await
                     .ok()?;
+                #[cfg(test)]
+                if std::env::var_os("RITK_REQUIRE_NVIDIA").is_some() {
+                    let info = adapter.get_info();
+                    println!("projection_adapter={info:?}");
+                    assert_eq!(info.vendor, 0x10de);
+                    assert_eq!(info.device_type, wgpu::DeviceType::DiscreteGpu);
+                    assert_eq!(info.backend, wgpu::Backend::Vulkan);
+                }
                 let (device, queue) = adapter
                     .request_device(&wgpu::DeviceDescriptor::default())
                     .await
