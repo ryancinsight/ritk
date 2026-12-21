@@ -351,7 +351,7 @@ fn registered_application_fixture() -> Result<()> {
             assert_eq!(frame, expected);
         }
         samples.sort_unstable();
-        println!("registered_render_ns,{name},{}", samples[7]);
+        std::fs::write(root.join(format!("{name}.ns")), samples[7].to_string())?;
     }
     Ok(())
 }

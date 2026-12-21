@@ -51,6 +51,9 @@ jobs:
           done
           for view in primary fused; do
             test "$(wc -c < "$RUNNER_TEMP/study-reference/$view.rgba")" -eq 1048576
+            for version in reference candidate; do
+              echo "$version,$view,$(cat "$RUNNER_TEMP/study-$version/$view.ns")" | tee -a evidence/median-ns.csv
+            done
             cmp "$RUNNER_TEMP/study-reference/$view.rgba" "$RUNNER_TEMP/study-candidate/$view.rgba"
           done
       - name: Measure process peak RSS through workspace open, native capture and exit
