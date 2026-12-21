@@ -82,6 +82,7 @@ jobs:
         run: |
           set -euo pipefail
           tests=crates/ritk-nifti/tests
+          python3 "$tests/test_decode_policy.py"
           mkdir -p predecessor/$tests
           cp "$tests/decode_time.rs" predecessor/$tests/
           for tree in predecessor .; do
