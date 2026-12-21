@@ -1,7 +1,7 @@
 name: GPU borrowed projection experiment
 on:
   push:
-    branches: [perf/gpu-projection-reject-e7ed123]
+    branches: [perf/gpu-projection-combined-b296e04]
   workflow_dispatch:
 permissions:
   contents: read
@@ -31,6 +31,8 @@ jobs:
           cargo clippy --locked -p ritk-snap --lib --tests -- -D warnings
           cargo test --locked -p ritk-snap --lib registered_ -- --color never | tee registered.txt
           grep -F 'registered_native_subject_controls ... ok' registered.txt
+          cargo test --locked -p ritk-snap --lib volume_limits:: -- --color never | tee limits.txt
+          grep -F 'volume_fits_device_rejects_empty_and_excessive_dispatch ... ok' limits.txt
       - name: Vulkan correctness and same-runner release comparison
         if: runner.os == 'Linux'
         env:
@@ -59,6 +61,7 @@ jobs:
           name: gpu-projection-borrowed-${{ matrix.os }}
           path: |
             registered.txt
+            limits.txt
             gpu.txt
             borrowed.txt
             borrowed-test.txt
