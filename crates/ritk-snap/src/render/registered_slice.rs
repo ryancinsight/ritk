@@ -243,7 +243,10 @@ impl RegisteredViewer {
                 }
                 if view.labels_visible && view.label_opacity > 0.0 {
                     let id = self.workspace.labels().label_at(voxel);
-                    if let Some(&color) = self.palette.get(&id) {
+                    // Background is excluded when constructing the palette.
+                    if id != LabelId::BACKGROUND
+                        && let Some(&color) = self.palette.get(&id)
+                    {
                         let mut color = color;
                         color[3] = (f32::from(color[3]) * view.label_opacity).round() as u8;
                         crate::presentation::compose_label_pixel(&mut pixel, color);
