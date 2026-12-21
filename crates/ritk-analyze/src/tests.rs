@@ -19,6 +19,7 @@ mod spm_mat;
 mod spm_mat_guard;
 mod spm_originator;
 mod upper_case;
+mod wire_fixture;
 
 fn analyze_header(datatype: i16, bitpix: i16, shape_xyz: [i16; 3]) -> [u8; HDR_SIZE] {
     let mut header = [0u8; HDR_SIZE];

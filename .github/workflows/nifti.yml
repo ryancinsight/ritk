@@ -31,6 +31,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: python3 -m pip install nibabel==5.3.2 numpy==2.2.6
+      - name: Check independent Analyze wire layout and slice timing sentinel
+        run: python3 crates/ritk-analyze/tests/check_wire_offsets.py crates/ritk-codecs/src/analyze_nifti1_layout.rs
       - name: Check independent NiBabel fixtures
         run: python3 crates/ritk-nifti/tests/fixtures/nibabel/generate.py --check
       - run: cargo fmt -p ritk-nifti -p ritk-analyze -p ritk-codecs -- --check

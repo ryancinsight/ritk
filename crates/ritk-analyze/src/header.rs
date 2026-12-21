@@ -36,7 +36,7 @@
 
 use anyhow::{anyhow, Context, Result};
 use consus_core::{read_integer, ByteOrder};
-use ritk_codecs::SampleType;
+use ritk_codecs::{analyze_nifti1_layout as wire, SampleType};
 use ritk_spatial::{Point, Spacing};
 use std::fs::File;
 use std::io::Read;
@@ -47,13 +47,25 @@ use crate::codec::{
     read_le, write_le, DT_DOUBLE, DT_FLOAT, DT_SIGNED_INT, DT_SIGNED_SHORT, DT_UNSIGNED_CHAR,
     EXTENTS, HDR_SIZE,
 };
-use crate::frame::FILE_AXIS_SIGN;
+mod origin;
+
+use self::origin::{origin_from_originator, originator};
 
 /// Byte offset of the `descrip` provenance string inside the header block.
-pub(crate) const DESCRIP_OFFSET: usize = 148;
+pub(crate) const DESCRIP_OFFSET: usize = wire::DESCRIP;
 
 /// Capacity of the `descrip` field in bytes.
-pub(crate) const DESCRIP_LEN: usize = 80;
+pub(crate) const DESCRIP_LEN: usize = wire::DESCRIP_LEN;
+
+/// Dimension offset within the shared fixed header.
+const fn dim_offset(axis: usize) -> usize {
+    wire::DIM + axis * wire::DIM_WIDTH
+}
+
+/// Pixel dimension offset within the shared fixed header.
+const fn pixdim_offset(axis: usize) -> usize {
+    wire::PIXDIM + axis * wire::PIXDIM_WIDTH
+}
 
 /// The stored voxel representation a header's `datatype` field declares.
 ///
@@ -186,7 +198,7 @@ pub(crate) fn parse(hdr_path: &Path) -> Result<AnalyzeHeader> {
             "Unsupported paired NIfTI-2 header (ni2 magic); use ritk_nifti::read_nifti on the .hdr or .img member"
         ));
     }
-    if hdr[344..348] == *b"ni1\0" {
+    if hdr[wire::NIFTI_MAGIC..wire::LEN] == *b"ni1\0" {
         return Err(anyhow!(
             "Unsupported paired NIfTI-1 header (ni1 magic); use ritk_nifti::read_nifti on the .hdr or .img member"
         ));
@@ -205,7 +217,7 @@ pub(crate) fn parse(hdr_path: &Path) -> Result<AnalyzeHeader> {
 pub(crate) fn decode(hdr: &[u8; HDR_SIZE]) -> Result<AnalyzeHeader> {
     // sizeof_hdr must be exactly 348. Identify the unsupported byte order so a
     // big-endian file is not reported as arbitrary header corruption.
-    let sizeof_hdr = read_le::<i32>(hdr, 0);
+    let sizeof_hdr = read_le::<i32>(hdr, wire::SIZEOF_HDR);
     let hdr_size_i32 = i32::try_from(HDR_SIZE).expect("Analyze header size fits i32");
     if sizeof_hdr != hdr_size_i32 {
         if read_integer::<i32>(hdr, ByteOrder::BigEndian) == Some(hdr_size_i32) {
@@ -219,17 +231,17 @@ pub(crate) fn decode(hdr: &[u8; HDR_SIZE]) -> Result<AnalyzeHeader> {
         ));
     }
 
-    let dimension_count = read_le::<i16>(hdr, 40);
+    let dimension_count = read_le::<i16>(hdr, wire::DIM);
     if !(3..=4).contains(&dimension_count) {
         return Err(anyhow!(
             "Unsupported Analyze dimension count {dimension_count}; the RITK reader accepts one 3-D volume"
         ));
     }
-    let nx = positive_dimension(read_le::<i16>(hdr, 42), "nx")?;
-    let ny = positive_dimension(read_le::<i16>(hdr, 44), "ny")?;
-    let nz = positive_dimension(read_le::<i16>(hdr, 46), "nz")?;
+    let nx = positive_dimension(read_le::<i16>(hdr, dim_offset(1)), "nx")?;
+    let ny = positive_dimension(read_le::<i16>(hdr, dim_offset(2)), "ny")?;
+    let nz = positive_dimension(read_le::<i16>(hdr, dim_offset(3)), "nz")?;
     if dimension_count == 4 {
-        let volume_count = read_le::<i16>(hdr, 48);
+        let volume_count = read_le::<i16>(hdr, dim_offset(4));
         if volume_count != 1 {
             return Err(anyhow!(
                 "Unsupported Analyze volume count {volume_count}; the RITK reader accepts exactly one 3-D volume"
@@ -237,10 +249,10 @@ pub(crate) fn decode(hdr: &[u8; HDR_SIZE]) -> Result<AnalyzeHeader> {
         }
     }
 
-    let datatype_code = read_le::<i16>(hdr, 70);
+    let datatype_code = read_le::<i16>(hdr, wire::DATATYPE);
     let datatype = AnalyzeDatatype::parse(datatype_code)?;
     let bytes_per_voxel = datatype.width();
-    let bitpix = read_le::<i16>(hdr, 72);
+    let bitpix = read_le::<i16>(hdr, wire::BITPIX);
     let expected_bitpix = i16::try_from(bytes_per_voxel * 8)
         .expect("invariant: supported Analyze voxel widths fit in i16 bits");
     if bitpix != expected_bitpix {
@@ -249,18 +261,30 @@ pub(crate) fn decode(hdr: &[u8; HDR_SIZE]) -> Result<AnalyzeHeader> {
         ));
     }
 
-    let sx_raw = f64::from(finite_header_value(read_le::<f32>(hdr, 80), "pixdim[1]")?);
-    let sy_raw = f64::from(finite_header_value(read_le::<f32>(hdr, 84), "pixdim[2]")?);
-    let sz_raw = f64::from(finite_header_value(read_le::<f32>(hdr, 88), "pixdim[3]")?);
+    let sx_raw = f64::from(finite_header_value(
+        read_le::<f32>(hdr, pixdim_offset(1)),
+        "pixdim[1]",
+    )?);
+    let sy_raw = f64::from(finite_header_value(
+        read_le::<f32>(hdr, pixdim_offset(2)),
+        "pixdim[2]",
+    )?);
+    let sz_raw = f64::from(finite_header_value(
+        read_le::<f32>(hdr, pixdim_offset(3)),
+        "pixdim[3]",
+    )?);
     // Fall back to unit spacing when the stored value is zero or negative.
     let sx = if sx_raw > 0.0 { sx_raw } else { 1.0 };
     let sy = if sy_raw > 0.0 { sy_raw } else { 1.0 };
     let sz = if sz_raw > 0.0 { sz_raw } else { 1.0 };
 
-    let scale_raw = finite_header_value(read_le::<f32>(hdr, 112), "funused1 scale")?;
+    let scale_raw = finite_header_value(read_le::<f32>(hdr, wire::SCALE), "funused1 scale")?;
     let scale = if scale_raw == 0.0 { 1.0_f32 } else { scale_raw };
 
-    let vox_offset_raw = f64::from(finite_header_value(read_le::<f32>(hdr, 108), "vox_offset")?);
+    let vox_offset_raw = f64::from(finite_header_value(
+        read_le::<f32>(hdr, wire::VOX_OFFSET),
+        "vox_offset",
+    )?);
     if vox_offset_raw < 0.0 || vox_offset_raw.fract() != 0.0 || vox_offset_raw > u64::MAX as f64 {
         return Err(anyhow!(
             "Unsupported Analyze vox_offset {vox_offset_raw}; expected a non-negative whole-byte offset"
@@ -350,27 +374,27 @@ pub(crate) fn encode(fields: &AnalyzeHeaderFields<'_>) -> Result<[u8; HDR_SIZE]>
 
     let mut hdr = [0u8; HDR_SIZE];
     let hdr_size_i32 = i32::try_from(HDR_SIZE).context("Analyze header size fits i32")?;
-    write_le::<i32>(&mut hdr, 0, hdr_size_i32); // sizeof_hdr
-    write_le::<i32>(&mut hdr, 32, EXTENTS); // extents
-    hdr[38] = b'r'; // regular
+    write_le::<i32>(&mut hdr, wire::SIZEOF_HDR, hdr_size_i32); // sizeof_hdr
+    write_le::<i32>(&mut hdr, wire::EXTENTS, EXTENTS); // extents
+    hdr[wire::REGULAR] = b'r'; // regular
 
-    write_le::<i16>(&mut hdr, 40, 4); // dim[0] = num dimensions
-    write_le::<i16>(&mut hdr, 42, nx as i16); // dim[1] = X
-    write_le::<i16>(&mut hdr, 44, ny as i16); // dim[2] = Y
-    write_le::<i16>(&mut hdr, 46, nz as i16); // dim[3] = Z
-    write_le::<i16>(&mut hdr, 48, 1); // dim[4] = time (1 volume)
+    write_le::<i16>(&mut hdr, wire::DIM, 4); // dim[0] = num dimensions
+    write_le::<i16>(&mut hdr, dim_offset(1), nx as i16); // dim[1] = X
+    write_le::<i16>(&mut hdr, dim_offset(2), ny as i16); // dim[2] = Y
+    write_le::<i16>(&mut hdr, dim_offset(3), nz as i16); // dim[3] = Z
+    write_le::<i16>(&mut hdr, dim_offset(4), 1); // dim[4] = time (1 volume)
 
-    write_le::<i16>(&mut hdr, 70, fields.datatype.code());
-    write_le::<i16>(&mut hdr, 72, bitpix(fields.datatype));
+    write_le::<i16>(&mut hdr, wire::DATATYPE, fields.datatype.code());
+    write_le::<i16>(&mut hdr, wire::BITPIX, bitpix(fields.datatype));
 
-    write_le::<f32>(&mut hdr, 76, 4.0_f32); // pixdim[0] = number of dims
-    write_le::<f32>(&mut hdr, 80, sx_header); // pixdim[1] = sx
-    write_le::<f32>(&mut hdr, 84, sy_header); // pixdim[2] = sy
-    write_le::<f32>(&mut hdr, 88, sz_header); // pixdim[3] = sz
-    write_le::<f32>(&mut hdr, 92, 1.0_f32); // pixdim[4] = TR (unused)
+    write_le::<f32>(&mut hdr, wire::PIXDIM, 4.0_f32); // pixdim[0] = number of dims
+    write_le::<f32>(&mut hdr, pixdim_offset(1), sx_header); // pixdim[1] = sx
+    write_le::<f32>(&mut hdr, pixdim_offset(2), sy_header); // pixdim[2] = sy
+    write_le::<f32>(&mut hdr, pixdim_offset(3), sz_header); // pixdim[3] = sz
+    write_le::<f32>(&mut hdr, pixdim_offset(4), 1.0_f32); // pixdim[4] = TR (unused)
 
-    write_le::<f32>(&mut hdr, 108, 0.0_f32); // vox_offset
-    write_le::<f32>(&mut hdr, 112, scale); // funused1 = scale factor
+    write_le::<f32>(&mut hdr, wire::VOX_OFFSET, 0.0_f32); // vox_offset
+    write_le::<f32>(&mut hdr, wire::SCALE, scale); // funused1 = scale factor
 
     hdr[DESCRIP_OFFSET..DESCRIP_OFFSET + fields.description.len()]
         .copy_from_slice(fields.description);
@@ -447,50 +471,4 @@ fn header_scale(scale: f32) -> Result<f32> {
         anyhow::bail!("Analyze: scale 0 is the header's no-scaling sentinel and cannot round-trip");
     }
     Ok(scale)
-}
-
-/// World origin of voxel 0 from the SPM `originator` field.
-///
-/// SPM, FSL/MRIcron and nibabel's `Spm99AnalyzeHeader` store `originator` as
-/// the **1-based** voxel coordinate of world `(0, 0, 0)`. nibabel's
-/// `get_origin_affine` puts voxel 0 at RAS `-(originator - 1) * zooms` with
-/// zooms `(-sx, sy, sz)`, which is LPS
-/// `(-(o1 - 1)·sx, +(o2 - 1)·sy, -(o3 - 1)·sz)` (#1675). An all-zero field
-/// means "unset" and yields a zero origin. No component is `-0.0`.
-fn origin_from_originator(originator: [i16; 3], spacing: [f64; 3]) -> Point<3> {
-    if originator == [0; 3] {
-        return Point::new([0.0; 3]);
-    }
-    // `(1 - o) · step`, plus `+0.0` so a zero component is `+0.0` on every
-    // axis, as the sidecar path gives it.
-    Point::new(std::array::from_fn(|axis| {
-        (1.0 - f64::from(originator[axis])) * spacing[axis] * FILE_AXIS_SIGN[axis] + 0.0
-    }))
-}
-
-/// The SPM `originator` nearest a world-space `origin`: per file axis the
-/// 1-based voxel coordinate of world zero, `round(-origin / step) + 1`, where
-/// `step` is the axis's signed LPS step (`-sy` for file Y).
-///
-/// The field holds whole voxels, so an origin between voxels or beyond the
-/// `i16` range is rounded or saturated here; the SPM `.mat` sidecar carries
-/// the exact affine. All zeros reads as "unset", so when every axis rounds to
-/// zero the axis whose world zero lies furthest from voxel 0 moves one voxel
-/// toward it, the smallest change a header-only reader can see.
-fn originator(origin: [f64; 3], spacing: [f64; 3]) -> [i16; 3] {
-    let continuous: [f64; 3] =
-        std::array::from_fn(|axis| -origin[axis] / (spacing[axis] * FILE_AXIS_SIGN[axis]));
-    let mut voxel = continuous
-        .map(|value| (value.round() + 1.0).clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16);
-    if voxel == [0; 3] {
-        let axis = (0..3)
-            .max_by(|&a, &b| {
-                (continuous[a] + 1.0)
-                    .abs()
-                    .total_cmp(&(continuous[b] + 1.0).abs())
-            })
-            .expect("invariant: three axes");
-        voxel[axis] = if continuous[axis] + 1.0 < 0.0 { -1 } else { 1 };
-    }
-    voxel
 }

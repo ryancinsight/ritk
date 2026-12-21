@@ -120,6 +120,24 @@ fn a_last_slice_end_of_zero_survives_a_crop_that_keeps_it() -> Result<()> {
 }
 
 #[test]
+fn a_single_timed_slice_at_zero_is_only_kept_on_a_single_slice_grid() -> Result<()> {
+    let metadata = source(1, 1);
+    let mut grid = source_geometry(&metadata);
+    advance(&mut grid, 0, 1.0);
+
+    // The source's sole timed slice becomes index zero of three. Encoding
+    // slice_end = 0 would incorrectly time all three slices in NiBabel.
+    let header = write(&metadata, &grid, [2, 3, 3])?;
+    assert_eq!(header.annotations.slice_timing, NiftiSliceTiming::default());
+    assert_eq!(header.annotations.dim_info, NiftiDimInfo(0x39));
+
+    // On a one-slice grid the zero sentinel denotes precisely that slice.
+    let header = write(&metadata, &grid, [2, 3, 1])?;
+    assert_eq!(header.annotations.slice_timing, timing(ALT_INC, 0, 0));
+    Ok(())
+}
+
+#[test]
 fn a_permutation_renames_every_axis() -> Result<()> {
     let metadata = source(1, 2);
     let source_grid = source_geometry(&metadata);
