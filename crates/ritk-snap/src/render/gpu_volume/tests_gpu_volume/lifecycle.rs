@@ -69,6 +69,43 @@ fn gpu_projection_releases_subject_storage() {
     assert_eq!(original.pixels(), restored.pixels());
 }
 
+#[test]
+fn gpu_projection_eligibility_preserves_cached_volume() {
+    let Some(mut renderer) = GpuVolumeRenderer::try_create() else {
+        assert_ne!(
+            std::env::var("WGPU_BACKEND").as_deref(),
+            Ok("vulkan"),
+            "the explicitly requested Vulkan adapter must be available"
+        );
+        return;
+    };
+    let volume = make_uniform_volume(2, 4, 4, 25.0);
+    let wl = WindowLevel::new(50.0, 100.0);
+    let cm = NamedColorMap::Grayscale;
+    assert!(renderer.supports_volume(&volume));
+    let expected = render_mip_sync(&mut renderer, &volume, wl, cm).expect("initial frame");
+    let mut unsupported = volume.clone();
+    unsupported.channels = 3;
+    assert!(!renderer.supports_volume(&unsupported));
+    unsupported.channels = 1;
+    unsupported.padding = ritk_io::StoredPaddingMask::new(volume.data.len());
+    unsupported.padding.try_mark(0).expect("mark stored padding");
+    assert!(!renderer.supports_volume(&unsupported));
+    unsupported.padding = ritk_io::StoredPaddingMask::new(volume.data.len());
+    unsupported.shape = [usize::MAX, 2, 2];
+    assert!(!renderer.supports_volume(&unsupported));
+    assert!(renderer.vol_buffer.is_some());
+    assert_eq!(renderer.vol_size, Some(volume.shape));
+    assert!(renderer.supports_volume(&volume));
+    let super::super::GpuRenderResultRef::Ready(image) = renderer.render_mip_ref(&volume, wl, cm)
+    else {
+        panic!("eligibility queries must preserve the completed projection");
+    };
+    assert_eq!(expected.pixels(), image.pixels());
+    renderer.clear_volume();
+    assert!(renderer.vol_buffer.is_none());
+}
+
 /// Quantify the cost of sending a CPU-only pane to the shared GPU renderer.
 /// Compare a caller that routes it away before submission with one that
 /// triggers the existing conservative release policy. CPU rendering is
@@ -106,6 +143,8 @@ fn gpu_projection_fallback_release_comparison() {
                         GpuRenderResultRef::Unsupported
                     ));
                     assert!(renderer.vol_buffer.is_none());
+                } else {
+                    assert!(!renderer.supports_volume(&unsupported));
                 }
                 let pending = matches!(
                     renderer.render_mip_ref(&volume, wl, cm),
