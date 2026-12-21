@@ -1,7 +1,7 @@
 name: GPU volume identity experiment
 on:
   push:
-    branches: [perf/gpu-volume-identity-2014e2a]
+    branches: [perf/gpu-volume-identity-2014e2a, perf/native-image-span-gpu-2014e2a]
   workflow_dispatch:
 permissions:
   contents: read
