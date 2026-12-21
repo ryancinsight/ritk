@@ -25,7 +25,8 @@
 //! whitespace also separates list values, and a bare `transform:` (or
 //! `DW_scheme:`) line may be followed by colon-free continuation rows.
 //! Line continuation with a trailing backslash `\` is also accepted.
-//! Comment lines start with `#` and are ignored.
+//! As in MRtrix3, everything from the first `#` on a line is a comment and
+//! is ignored, whether it fills the line or follows a value.
 
 use std::collections::HashMap;
 use std::io::BufRead;
@@ -113,9 +114,17 @@ fn collect_logical_lines<R: BufRead>(reader: &mut R) -> Result<Vec<String>> {
             return Err(anyhow!(".mif header truncated: EOF before END marker"));
         }
 
+        // Everything from the first `#` is a comment, as in MRtrix3
+        // `KeyValue::next` (`sbuf.substr (0, sbuf.find_first_of ('#'))`), so
+        // `vox: 2,2,2 # mm` carries the value `2,2,2` (#1666).
+        let (content, comment) = match physical.split_once('#') {
+            Some((content, _)) => (content, true),
+            None => (physical.as_str(), false),
+        };
+
         // Detect END marker — case-insensitive, must be alone on its line
-        // (possibly with trailing whitespace).
-        if physical.trim().eq_ignore_ascii_case("END") {
+        // apart from whitespace and a comment.
+        if content.trim().eq_ignore_ascii_case("END") {
             // Flush any pending logical line.
             if !current.is_empty() {
                 logical.push(current);
@@ -123,23 +132,23 @@ fn collect_logical_lines<R: BufRead>(reader: &mut R) -> Result<Vec<String>> {
             return Ok(logical);
         }
 
-        // Skip comment lines.
-        let trimmed_start = physical.trim_start();
-        if trimmed_start.starts_with('#') {
+        // A line that holds only a comment contributes nothing; skipping it
+        // also leaves a pending continuation open.
+        if comment && content.trim().is_empty() {
             continue;
         }
 
         // Handle backslash continuation.
-        let ends_with_continuation = physical.trim_end().ends_with('\\');
+        let ends_with_continuation = content.trim_end().ends_with('\\');
         if ends_with_continuation {
             // Strip the trailing backslash (and any whitespace before it)
             // and append to current logical line without a newline separator.
-            let stripped = physical.trim_end_matches(|c: char| c == '\\' || c.is_whitespace());
+            let stripped = content.trim_end_matches(|c: char| c == '\\' || c.is_whitespace());
             current.push_str(stripped);
             // Next physical line continues this logical line.
         } else {
             // Complete logical line.
-            current.push_str(physical.trim_end());
+            current.push_str(content.trim_end());
             logical.push(std::mem::take(&mut current));
         }
     }

@@ -249,6 +249,6 @@ fn paired_files_carry_extensions_in_the_header_member() -> Result<()> {
     let (_, read_back) = read_nifti_with_metadata(dir.path().join("pair.img"), &SequentialBackend)?;
     assert_eq!(read_back.annotations, metadata.annotations);
     assert_eq!(read_back.extensions.len(), 4);
-    assert_eq!(&read_back.extensions[3].data[..5], b"added");
+    assert_eq!(&read_back.extensions[3].data()[..5], b"added");
     Ok(())
 }

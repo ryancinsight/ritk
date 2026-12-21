@@ -118,8 +118,8 @@ fn a_repository_afni_extension_is_parsed_and_re_encoded_bit_exact() {
     assert_eq!(header.vox_offset, 2496);
     assert_eq!(header.extensions.len(), 1);
     assert_eq!(header.extensions[0].code, NiftiExtension::AFNI);
-    assert_eq!(header.extensions[0].data.len(), 2144 - 8);
-    assert!(header.extensions[0].data.starts_with(b"<?xml"));
+    assert_eq!(header.extensions[0].data().len(), 2144 - 8);
+    assert!(header.extensions[0].data().starts_with(b"<?xml"));
     assert_eq!(header.encode_prefix().expect("re-encodes"), prefix);
 }
 
@@ -149,7 +149,7 @@ fn every_repository_file_round_trips_byte_identical_through_stored_series() {
     for path in &files {
         let name = path.strip_prefix(repository("")).expect("under test_data");
         let Ok(document) = NiftiDocument::read(path) else {
-            unsupported.push(name.to_string_lossy().into_owned());
+            unsupported.push(name.to_path_buf());
             continue;
         };
         let series = document.to_stored_series().expect("stored read");
@@ -168,7 +168,10 @@ fn every_repository_file_round_trips_byte_identical_through_stored_series() {
         round_tripped += 1;
     }
     // RGB24 (datatype 128) is not a scalar sample type.
-    assert_eq!(unsupported, ["ants_example/visiblehuman.nii.gz"]);
+    assert_eq!(
+        unsupported,
+        [PathBuf::from("ants_example").join("visiblehuman.nii.gz")]
+    );
     assert_eq!(round_tripped, 15);
 }
 

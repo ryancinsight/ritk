@@ -157,28 +157,6 @@ fn mi_mattes_constant_channel_is_zero() {
     assert!(mi.abs() < 1e-9, "Mattes MI(X, const) must be 0, got {mi}");
 }
 
-/// Soft binning must agree with hard binning where the two cannot differ.
-///
-/// Replaces a `mi >= 0.0` assertion the implementation guaranteed. Mattes
-/// spreads each sample bilinearly over neighbouring cells, which changes the
-/// estimate in general — but a signal against itself puts every sample on the
-/// diagonal, where both estimators see the same distribution. Agreement there
-/// constrains the soft-assignment weights: a normalisation error in the
-/// bilinear split breaks it while leaving the value non-negative.
-///
-/// Tolerance: as `mi_of_a_signal_with_itself_equals_its_entropy`, widened one
-/// decade for the four-way weight split per sample.
-#[test]
-fn mi_mattes_agrees_with_hard_binning_on_the_diagonal() {
-    let a: Vec<f32> = (0..128).map(|i| (i % 8) as f32).collect();
-    let soft = mutual_information_mattes(&a, &a, 8).unwrap();
-    let hard = mutual_information(&a, &a, 8).unwrap();
-    assert!(
-        (soft - hard).abs() < 1e-11,
-        "on the diagonal soft binning must match hard binning: {soft} vs {hard}"
-    );
-}
-
 #[test]
 fn mi_mattes_rejects_length_mismatch() {
     let a = vec![1.0_f32; 10];

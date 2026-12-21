@@ -215,18 +215,26 @@ impl RegisteredViewer {
             .overlay
             .map(|image| self.image_index(image))
             .transpose()?;
+        // Primary samples and canonical labels are already indexed on the reference
+        // lattice. Only a visible secondary acquisition needs patient coordinates.
+        let overlay = overlay.filter(|_| view.opacity > 0.0);
+        let needs_reference = base != 0 || overlay.is_some_and(|index| index != 0);
         let mut rgba = Vec::new();
         rgba.try_reserve_exact(count.checked_mul(4).context("RGBA size overflow")?)?;
         for row in 0..height {
             for col in 0..width {
                 let voxel = map_view_row_col_to_voxel(axis, slice, row, col);
-                let reference = self.images[0]
-                    .affine
-                    .voxel_to_patient(voxel.map(|v| v as f64));
+                let reference = if needs_reference {
+                    self.images[0]
+                        .affine
+                        .voxel_to_patient(voxel.map(|v| v as f64))
+                } else {
+                    [0.0; 3] // Unused by primary-image sampling.
+                };
                 let mut pixel = self
                     .pixel(base, voxel, reference, primary_window, primary_colormap)?
                     .unwrap_or([0, 0, 0, 255]);
-                if let Some(index) = overlay.filter(|_| view.opacity > 0.0)
+                if let Some(index) = overlay
                     && let Some(mut color) =
                         self.pixel(index, voxel, reference, primary_window, primary_colormap)?
                 {

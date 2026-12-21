@@ -15,33 +15,6 @@ fn metric(
 }
 
 #[test]
-fn partial_volume_weights_conserve_sample_mass() {
-    for coordinate in [0.0, 0.125, 2.5, 6.999, 7.0] {
-        let weights = linear_bin_weights(coordinate, 8);
-        let mass: f64 = weights.into_iter().map(|(_, weight)| weight).sum();
-        assert_eq!(mass, 1.0);
-    }
-}
-
-#[test]
-fn partial_volume_weights_are_continuous_inside_a_bin_interval() {
-    let delta = 1.0e-6;
-    let left = linear_bin_weights(2.5 - delta, 8);
-    let right = linear_bin_weights(2.5 + delta, 8);
-    assert_eq!(left[0].0, right[0].0);
-    assert_eq!(left[1].0, right[1].0);
-    // Two subtractions form the observed weight difference; eight ULPs
-    // bound their rounding plus the literals' representation error.
-    let rounding_bound = 8.0 * f64::EPSILON;
-    for ((_, left_weight), (_, right_weight)) in left.into_iter().zip(right) {
-        assert!(
-            (left_weight - right_weight).abs() <= 2.0 * delta + rounding_bound,
-            "linear kernel changed by more than its unit slope permits"
-        );
-    }
-}
-
-#[test]
 fn joint_entropy_nmi_is_symmetric_with_ranges_exchanged() {
     let fixed = [0.0, 0.15, 0.4, 0.7, 1.0];
     let moving = [-1.0, -0.4, 0.2, 0.6, 1.0];

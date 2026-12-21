@@ -79,7 +79,7 @@ pub(crate) fn resample(
         "transformed volumes have no overlapping voxel centres"
     );
     let mut result = scalar_input(fixed)?;
-    result.padding = padding;
+    result.padding = padding.into_shared();
     result.data = Arc::new(pixels);
     result.modality = moving.modality;
     result.series_description = Some(LoadedVolume::REGISTRATION_PREVIEW.into());

@@ -116,6 +116,19 @@ fn check_case(dir: &Path) -> Result<()> {
         &metadata,
         &SequentialBackend,
     )?;
+    let mut edited = metadata;
+    edited.annotations.descrip = ritk_nifti::NiftiText::new("edited by RITK")?;
+    edited.extensions.remove(0);
+    edited.extensions.push(ritk_nifti::NiftiExtension::new(
+        6,
+        b"edited by ritk, independent payload".to_vec(),
+    ));
+    ritk_nifti::write_nifti_with_metadata(
+        destination("edited"),
+        &image_with_fields,
+        &edited,
+        &SequentialBackend,
+    )?;
     if marker.exists() {
         let seed = NiftiDocument::read(destination("image"))?;
         let hdr = dir.join("mixed.hdr.gz");

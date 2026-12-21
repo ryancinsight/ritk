@@ -237,7 +237,7 @@ fn encode_sample<'a, T: Sample>(
     Ok(encoded)
 }
 
-const fn consus_byte_order(byte_order: ByteOrder) -> ConsusByteOrder {
+pub(crate) const fn consus_byte_order(byte_order: ByteOrder) -> ConsusByteOrder {
     match byte_order {
         ByteOrder::MostSignificantByteFirst => ConsusByteOrder::BigEndian,
         ByteOrder::LeastSignificantByteFirst => ConsusByteOrder::LittleEndian,

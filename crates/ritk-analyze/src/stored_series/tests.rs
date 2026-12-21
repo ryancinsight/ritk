@@ -22,7 +22,7 @@ fn metadata() -> ImageMetadata<3> {
     ImageMetadata::new(
         Point::new([0.0; 3]),
         Spacing::new([1.0; 3]),
-        file_axes_direction(),
+        analyze_direction(),
     )
 }
 
@@ -147,6 +147,8 @@ fn prepare_rejects_every_direction_but_the_file_axes_one() {
     for direction in [
         Direction::from_rows([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]),
         Direction::identity(),
+        // The y-mirrored frame header-only pairs read in before #1675.
+        ritk_image::file_axes_direction(),
     ] {
         let series = single_volume(volume(
             SHAPE,
@@ -278,7 +280,7 @@ fn an_i16_pair_round_trips_exact_stored_samples() {
         IntensityCalibration::Identity
     ));
     assert!(matches!(stored.coordinate_map(), CoordinateMap::Cartesian));
-    assert_eq!(stored.metadata().direction(), &file_axes_direction());
+    assert_eq!(stored.metadata().direction(), &analyze_direction());
     assert_eq!(stored.metadata().spacing().to_array(), [1.0; 3]);
     assert_eq!(stored.metadata().origin().as_slice(), [0.0; 3]);
     assert_eq!(

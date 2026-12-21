@@ -84,7 +84,7 @@ use frame_cache::GpuFrameCache;
 /// pending request must not be replaced by a CPU frame before the GPU result
 /// is available.
 #[must_use]
-pub(crate) enum GpuRenderResult {
+pub enum GpuRenderResult {
     /// A completed projection image, possibly the previous frame while a new
     /// request is in flight.
     Ready(RgbaImage),
@@ -211,8 +211,8 @@ pub struct GpuVolumeRenderer {
     pub(in crate::render::gpu_volume) vol_buffer: Option<wgpu::Buffer>,
     /// Shape `[depth, rows, cols]` of the currently cached volume.
     pub(in crate::render::gpu_volume) vol_size: Option<[usize; 3]>,
-    /// `Arc` raw pointer of the volume's `data` field for change detection.
-    pub(in crate::render::gpu_volume) vol_data_ptr: Option<usize>,
+    /// Weak identity prevents address reuse without keeping voxel data alive.
+    pub(in crate::render::gpu_volume) vol_data: std::sync::Weak<Vec<f32>>,
     /// Cached output, staging, params, and LUT buffers for the MIP pass.
     pub(in crate::render::gpu_volume) mip_cache: Option<GpuFrameCache>,
     /// Cached output, staging, params, and LUT buffers for the VR pass.

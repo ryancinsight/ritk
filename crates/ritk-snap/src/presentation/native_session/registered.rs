@@ -1,16 +1,18 @@
 //! Install a verified registered subject without reopening source files or
 //! publishing partial state. The primary app is the navigation reference only.
 
+use super::frame::{self, RenderedView};
 use super::projection::RenderedProjection;
 use super::registered_controls::RegisteredControls;
 use super::session::NativeViewerSession;
 use crate::app::SnapApp;
 use crate::launch::{NativePresentationMode, NativePresentationSelection};
 use crate::presentation::PresentationFrame;
-use crate::render::registered_slice::RegisteredViewer;
-use crate::render::{ProjectionKind, RegisteredSurfaceScene};
+use crate::render::registered_slice::{RegisteredViewer, RegisteredViewport};
+use crate::render::{FrameRenderScratch, NamedColorMap, ProjectionKind, RegisteredSurfaceScene};
 use crate::tools::{interaction::ViewportOffset, kind::ToolKind};
-use anyhow::{ensure, Result};
+use crate::ui::ViewTransform;
+use anyhow::{ensure, Context, Result};
 use std::{path::Path, sync::Arc};
 
 pub(super) struct RegisteredState {
@@ -20,6 +22,68 @@ pub(super) struct RegisteredState {
     prior_mode: NativePresentationSelection,
     pub(super) surface: Option<RegisteredSurfaceScene>,
     pub(super) camera: [f64; 2],
+    // At most one additional 512×512 RGBA frame, owned by this subject.
+    previous_surface: Option<([f64; 2], RenderedProjection)>,
+    // Drop all retained orientation buffers with the admitted subject.
+    orientation: [FrameRenderScratch; 3],
+    pane_keys: [Option<PaneRenderKey>; 3],
+}
+
+/// A cache key is valid only within this admitted subject. Navigation that
+/// affects composition alone (pan, zoom, chrome, camera) is deliberately absent.
+#[derive(Clone, Copy, PartialEq)]
+struct PaneRenderKey {
+    axis: usize,
+    sampled: usize,
+    slice_info: (usize, usize),
+    viewport: RegisteredViewport,
+    window_bits: [u64; 2],
+    colormap: NamedColorMap,
+    transform: ViewTransform,
+}
+
+impl RegisteredState {
+    /// Retain the existing frame only if every registered slice-render input
+    /// still matches. Subject admission creates a fresh state and empty keys.
+    pub(super) fn refresh_views(
+        &mut self,
+        app: &SnapApp,
+        axes: [usize; 3],
+        views: &mut [RenderedView; 3],
+    ) -> Result<usize> {
+        let window = frame::window_level_for_app(app);
+        let mut rendered = 0;
+        for (pane, (axis, view)) in axes.into_iter().zip(views.iter_mut()).enumerate() {
+            let key = PaneRenderKey {
+                axis,
+                sampled: app.displayed_plane(axis),
+                slice_info: app.axis_slice_info(axis),
+                viewport: *self
+                    .model
+                    .viewport(pane)
+                    .context("missing registered pane")?,
+                window_bits: [window.center.to_bits(), window.width.to_bits()],
+                colormap: app.colormap,
+                transform: app.view_transform,
+            };
+            if view.registered && self.pane_keys[pane] == Some(key) {
+                continue;
+            }
+            // A failed render never certifies either the old or new pixels.
+            self.pane_keys[pane] = None;
+            frame::render_registered_view_into(
+                app,
+                &self.model,
+                pane,
+                axis,
+                view,
+                &mut self.orientation[pane],
+            )?;
+            self.pane_keys[pane] = Some(key);
+            rendered += 1;
+        }
+        Ok(rendered)
+    }
 }
 
 pub(super) fn manifest_path(path: &Path) -> bool {
@@ -34,10 +98,17 @@ pub(super) fn navigation_tool(tool: ToolKind) -> bool {
     )
 }
 
+pub(super) type PreparedRegistered = (
+    SnapApp,
+    RegisteredState,
+    Option<RenderedProjection>,
+    [RenderedView; 3],
+);
+
 pub(super) fn prepare(
     path: &Path,
     prior_mode: NativePresentationSelection,
-) -> Result<(SnapApp, RegisteredState, Option<RenderedProjection>)> {
+) -> Result<PreparedRegistered> {
     let model = RegisteredViewer::open(path)?;
     let workspace = model.workspace();
     let snapshot = workspace.snapshot();
@@ -91,30 +162,22 @@ pub(super) fn prepare(
         .as_ref()
         .map(|scene| render_surface(scene, camera))
         .transpose()?;
-    // Reject non-renderable dimensions before publishing a subject, not on its
-    // first frame refresh after the old subject has been discarded.
-    for axis in 0..3 {
-        model.render_frame(
-            axis,
-            axis,
-            app.displayed_plane(axis),
-            app.viewer_state.window_level(),
-            app.colormap,
-            app.view_transform,
-        )?;
-    }
-    Ok((
-        app,
-        RegisteredState {
-            patient: None,
-            controls: RegisteredControls::new(model.image_count()),
-            model,
-            prior_mode,
-            surface,
-            camera,
-        },
-        projection,
-    ))
+    // Stage the actual native views before publishing the subject. Their keys
+    // travel with the frames, so the first refresh need not render them twice.
+    let mut state = RegisteredState {
+        patient: None,
+        controls: RegisteredControls::new(model.image_count()),
+        model,
+        prior_mode,
+        surface,
+        camera,
+        previous_surface: None,
+        orientation: std::array::from_fn(|_| FrameRenderScratch::default()),
+        pane_keys: [None; 3],
+    };
+    let mut views = frame::empty_orthogonal_views()?;
+    state.refresh_views(&app, [0, 1, 2], &mut views)?;
+    Ok((app, state, projection, views))
 }
 
 fn render_surface(scene: &RegisteredSurfaceScene, camera: [f64; 2]) -> Result<RenderedProjection> {
@@ -144,9 +207,29 @@ impl NativeViewerSession {
             (state.camera[0] + f64::from(azimuth) * 15.).rem_euclid(360.),
             (state.camera[1] + f64::from(elevation) * 15.).clamp(-85., 85.),
         ];
-        let projection = render_surface(scene, camera)?;
+        if camera == state.camera
+            && self
+                .projection
+                .as_ref()
+                .is_some_and(|projection| projection.registered_surface)
+        {
+            return Ok(false);
+        }
+        let projection = if let Some((_, projection)) = state
+            .previous_surface
+            .take_if(|(cached_camera, _)| *cached_camera == camera)
+        {
+            projection
+        } else {
+            // On failure the current camera, frame and prior cache stay intact.
+            render_surface(scene, camera)?
+        };
+        state.previous_surface = self
+            .projection
+            .replace(projection)
+            .filter(|previous| previous.registered_surface)
+            .map(|previous| (state.camera, previous));
         state.camera = camera;
-        self.projection = Some(projection);
         Ok(true)
     }
 
@@ -161,7 +244,7 @@ impl NativeViewerSession {
             .map_or(self.presentation_mode, |s| s.prior_mode);
         // Finish every admission and surface preparation before replacing the
         // displayed subject or cancelling its background work.
-        let (app, state, projection) = prepare(path, prior_mode)?;
+        let (app, state, projection, views) = prepare(path, prior_mode)?;
         self.cancel_study_open();
         self.cancel_series_loads();
         self.registration = None;
@@ -172,7 +255,7 @@ impl NativeViewerSession {
         self.study_root = None;
         self.exported_copy = None;
         self.reset_comparison();
-        self.install_registered(state, projection);
+        self.install_registered(state, projection, views);
         Ok(())
     }
 
@@ -180,6 +263,7 @@ impl NativeViewerSession {
         &mut self,
         state: RegisteredState,
         projection: Option<RenderedProjection>,
+        views: [RenderedView; 3],
     ) {
         self.presentation_mode = NativePresentationSelection::Fixed(if projection.is_some() {
             NativePresentationMode::OrthogonalWithVr
@@ -187,6 +271,7 @@ impl NativeViewerSession {
             NativePresentationMode::Orthogonal
         });
         self.projection = projection;
+        self.views = views;
         self.registered = Some(state);
     }
 
@@ -215,3 +300,11 @@ impl NativeViewerSession {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests_registered_cache.rs"]
+mod tests_cache;
+
+#[cfg(test)]
+#[path = "tests_registered_surface_cache.rs"]
+mod tests_surface_cache;

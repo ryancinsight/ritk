@@ -137,11 +137,13 @@ fn native_capability_matrix_matches_dispatch() {
         let path = dir
             .path()
             .join(format!("capability.{}", canonical_extension(fmt)));
-        // Analyze and legacy VTK store only the file axes: they relabel any
+        // Analyze and legacy VTK store only their file axes: they relabel any
         // other signed permutation on write, so it reads back with a permuted
-        // shape. Every other writer stores either direction.
+        // shape. Analyze's axes are SPM's default frame, with file Y along
+        // -y (#1675). Every other writer stores either direction.
         let direction = match fmt {
-            ImageFormat::Vtk | ImageFormat::Analyze => file_axes_direction(),
+            ImageFormat::Vtk => file_axes_direction(),
+            ImageFormat::Analyze => ritk_analyze::analyze_direction(),
             _ => Direction::identity(),
         };
         let image = slice_volume(direction);

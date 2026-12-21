@@ -1,6 +1,6 @@
 //! Scalar-volume upload and device-limit handling.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use wgpu::util::DeviceExt as _;
 
@@ -9,11 +9,17 @@ use crate::LoadedVolume;
 use super::volume_limits::{volume_fits_device, volume_storage_size};
 use super::GpuVolumeRenderer;
 
+// The weak handle reserves only the Arc allocation after the last owner
+// drops. It also forces Arc::make_mut to detach before modifying voxels.
+fn same_storage(cached: &Weak<Vec<f32>>, data: &Arc<Vec<f32>>) -> bool {
+    std::ptr::eq(cached.as_ptr(), Arc::as_ptr(data))
+}
+
 impl GpuVolumeRenderer {
     /// Upload `volume` to a GPU storage buffer if the volume has changed since
     /// the last call.
     ///
-    /// Change detection uses the `Arc` raw pointer of `volume.data` and the
+    /// Change detection uses the weak `Arc` identity of `volume.data` and the
     /// shape dimensions. If both are identical to the cached values, the
     /// upload is skipped.
     ///
@@ -32,8 +38,7 @@ impl GpuVolumeRenderer {
     /// callers then use the CPU renderer rather than reaching a wgpu validation
     /// panic during buffer creation.
     pub(super) fn ensure_volume_uploaded(&mut self, volume: &LoadedVolume) -> bool {
-        let ptr = Arc::as_ptr(&volume.data) as usize;
-        if self.vol_data_ptr == Some(ptr) && self.vol_size == Some(volume.shape) {
+        if same_storage(&self.vol_data, &volume.data) && self.vol_size == Some(volume.shape) {
             return true;
         }
 
@@ -100,7 +105,7 @@ impl GpuVolumeRenderer {
 
         self.vol_buffer = Some(buf);
         self.vol_size = Some(volume.shape);
-        self.vol_data_ptr = Some(ptr);
+        self.vol_data = Arc::downgrade(&volume.data);
 
         tracing::debug!(
             depth,
@@ -111,5 +116,25 @@ impl GpuVolumeRenderer {
             "Volume uploaded to GPU"
         );
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn registered_gpu_storage_identity_tracks_replacement_and_mutation() {
+        let mut data = Arc::new(vec![1.0]);
+        let cached = Arc::downgrade(&data);
+        assert!(same_storage(&cached, &data));
+        assert!(same_storage(&cached, &Arc::clone(&data)));
+        assert!(!same_storage(&cached, &Arc::new(vec![1.0])));
+        Arc::make_mut(&mut data)[0] = 2.0;
+        assert!(!same_storage(&cached, &data));
+        assert!(cached.upgrade().is_none());
+        let current = Arc::downgrade(&data);
+        drop(data);
+        assert!(current.upgrade().is_none());
     }
 }
