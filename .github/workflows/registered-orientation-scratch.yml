@@ -2,6 +2,10 @@ name: Registered orientation scratch comparison
 on:
   pull_request:
     paths:
+      - 'crates/ritk-snap/src/presentation/native_session/frame.rs'
+      - 'crates/ritk-snap/src/render/registered_slice.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/registered.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/tests_registered_cache.rs'
       - 'crates/ritk-snap/src/render/tests_registered_orientation_scratch.rs'
       - '.github/workflows/registered-orientation-scratch.yml'
   workflow_dispatch:
@@ -30,6 +34,8 @@ jobs:
           git log -1 --format=%H
           cargo test --locked --release -p ritk-snap --lib registered_orientation_scratch_matches_fresh_frames -- --color never | tee orientation.txt
           grep -F 'registered_orientation_scratch_matches_fresh_frames ... ok' orientation.txt
+          cargo test --locked --release -p ritk-snap --lib registered_dirty_pane_reuses_subject_orientation -- --color never | tee -a orientation.txt
+          grep -F 'registered_dirty_pane_reuses_subject_orientation ... ok' orientation.txt
           cargo test --locked --release -p ritk-snap --lib registered_orientation_scratch_release_comparison -- --ignored
           test -s "$RITK_ORIENTATION_SCRATCH_COMPARISON"
           cat "$RITK_ORIENTATION_SCRATCH_COMPARISON"
