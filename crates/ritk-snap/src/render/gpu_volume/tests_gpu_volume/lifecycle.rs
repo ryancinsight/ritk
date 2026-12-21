@@ -68,3 +68,81 @@ fn gpu_projection_releases_subject_storage() {
     let restored = render_mip_sync(&mut renderer, &volume, wl, cm).expect("final frame");
     assert_eq!(original.pixels(), restored.pixels());
 }
+
+
+/// Quantify the cost of sending a CPU-only pane to the shared GPU renderer.
+/// Compare a caller that routes it away before submission with one that
+/// triggers the existing conservative release policy. CPU rendering is
+/// excluded from both timings; this is not an application frame benchmark.
+#[test]
+#[ignore = "release comparison requires a Vulkan adapter"]
+fn gpu_projection_fallback_release_comparison() {
+    use super::super::GpuRenderResultRef;
+    use std::fmt::Write as _;
+
+    let mut renderer = GpuVolumeRenderer::try_create().expect("GPU adapter required");
+    let mut unsupported = make_uniform_volume(1, 1, 1, 0.0);
+    unsupported.channels = 3;
+    unsupported.data = Arc::new(vec![0.0; 3]);
+    let wl = WindowLevel::new(50.0, 100.0);
+    let cm = NamedColorMap::Grayscale;
+    let mut report = String::new();
+
+    for depth in [16, 64] {
+        let volume = make_uniform_volume(depth, 512, 512, 25.0);
+        let expected = render_mip_sync(&mut renderer, &volume, wl, cm).expect("initial frame");
+        let volume_bytes = renderer
+            .vol_buffer
+            .as_ref()
+            .expect("uploaded volume")
+            .size();
+        assert_eq!(volume_bytes, (depth * 512 * 512 * 4) as u64);
+        let mut samples = [[0u128; 11]; 2];
+        for index in 0..11 {
+            for kind in [index % 2, 1 - index % 2] {
+                let start = std::time::Instant::now();
+                if kind == 1 {
+                    assert!(matches!(
+                        renderer.render_mip_ref(&unsupported, wl, cm),
+                        GpuRenderResultRef::Unsupported
+                    ));
+                    assert!(renderer.vol_buffer.is_none());
+                }
+                let pending = matches!(
+                    renderer.render_mip_ref(&volume, wl, cm),
+                    GpuRenderResultRef::Pending
+                );
+                assert_eq!(pending, kind == 1);
+                if pending {
+                    renderer.poll_blocking();
+                }
+                let GpuRenderResultRef::Ready(image) =
+                    renderer.render_mip_ref(&volume, wl, cm)
+                else {
+                    panic!("supported projection must complete");
+                };
+                samples[kind][index] = start.elapsed().as_nanos();
+                assert_eq!(expected.pixels(), image.pixels());
+            }
+        }
+        for (kind, timings) in ["route_away", "reject_and_restore"]
+            .into_iter()
+            .zip(&mut samples)
+        {
+            timings.sort_unstable();
+            writeln!(
+                report,
+                "fallback_cost,{depth},{kind},{},{}",
+                timings[timings.len() / 2],
+                volume_bytes
+            )
+            .expect("write comparison row");
+        }
+        renderer.clear_volume();
+    }
+    std::fs::write(
+        std::env::var("RITK_GPU_FALLBACK_COMPARISON").expect("comparison output path"),
+        report,
+    )
+    .expect("write fallback comparison report");
+}

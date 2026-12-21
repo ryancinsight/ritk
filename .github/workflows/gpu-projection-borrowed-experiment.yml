@@ -1,7 +1,7 @@
-name: GPU borrowed projection experiment
+name: GPU fallback cost experiment
 on:
   push:
-    branches: [perf/gpu-projection-combined-b296e04]
+    branches: [perf/gpu-fallback-cost-042c781]
   workflow_dispatch:
 permissions:
   contents: read
@@ -55,6 +55,13 @@ jobs:
               grep -E "projection_borrowed,$mode,$kind,[0-9]+" borrowed.txt
             done
           done
+          RITK_GPU_FALLBACK_COMPARISON="$GITHUB_WORKSPACE/fallback.txt" cargo test --locked --release -p ritk-snap --lib gpu_projection_fallback_release_comparison -- --ignored --nocapture --test-threads=1 --color never | tee fallback-test.txt
+          grep -F 'gpu_projection_fallback_release_comparison ... ok' fallback-test.txt
+          for depth in 16 64; do
+            for kind in route_away reject_and_restore; do
+              grep -E "fallback_cost,$depth,$kind,[0-9]+,[0-9]+" fallback.txt
+            done
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -65,5 +72,7 @@ jobs:
             gpu.txt
             borrowed.txt
             borrowed-test.txt
+            fallback.txt
+            fallback-test.txt
           if-no-files-found: warn
           retention-days: 7
