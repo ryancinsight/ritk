@@ -12,7 +12,6 @@ jobs:
     timeout-minutes: 90
     env:
       WGPU_BACKEND: vulkan
-      RITK_REQUIRE_NVIDIA: '1'
       CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -31,10 +30,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          export RITK_REQUIRE_NVIDIA="$GITHUB_WORKSPACE/adapter.txt"
           export RITK_GPU_PROJECTION_COMPARISON="$GITHUB_WORKSPACE/owned.txt"
           export RITK_GPU_BORROWED_COMPARISON="$GITHUB_WORKSPACE/borrowed.txt"
           cargo test --locked --release -p ritk-snap --lib gpu_projection_ -- --include-ignored --test-threads=1 --nocapture --color never | tee projection.txt
-          grep -F 'projection_adapter=' projection.txt
+          grep -F 'projection_adapter=' adapter.txt
           grep -F 'gpu_projection_reuses_completed_mip_and_vr ...' projection.txt
           grep -F 'test result: ok.' projection.txt
           test "$(wc -c < owned.rgba)" -eq 4194304
@@ -51,6 +51,7 @@ jobs:
         with:
           name: nvidia-projections
           path: |
+            adapter.txt
             driver.txt
             projection.txt
             owned.txt
