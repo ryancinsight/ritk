@@ -469,7 +469,6 @@ fn clipped_blit_release_comparison() -> Result<()> {
     Ok(())
 }
 
-
 // Frozen panel-clipped baseline from main 931c590, rather than the older
 // full-surface predecessor. This isolates the incremental optimization.
 fn panel_clipped_blit(
@@ -561,7 +560,16 @@ fn image_span_blit_matches_panel_clipped_baseline() -> Result<()> {
             height: 90.,
         },
     ] {
-        for x in [-150., -20.25, 0.5, 12.5, 12.500000000000002, 80.5, 101.5, 200.] {
+        for x in [
+            -150.,
+            -20.25,
+            0.5,
+            12.5,
+            12.500000000000002,
+            80.5,
+            101.5,
+            200.,
+        ] {
             for image_width in [0., -2., 0.125, 1., 15.5, 36.25, 63., 512., f64::NAN] {
                 let image = ScreenRect {
                     x,
