@@ -468,3 +468,6 @@ fn clipped_blit_release_comparison() -> Result<()> {
     std::fs::write(std::env::var("RITK_BLIT_COMPARISON")?, report)?;
     Ok(())
 }
+
+#[path = "tests/image_span.rs"]
+mod image_span;
