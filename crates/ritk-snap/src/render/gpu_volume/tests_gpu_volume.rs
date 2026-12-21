@@ -20,6 +20,7 @@
 //! (no GPU available — typical on headless CI), the test logs a skip and
 //! returns successfully. Tests never fail due to missing GPU hardware.
 
+#[path = "tests_gpu_volume/padding.rs"]
 mod padding;
 
 use std::sync::Arc;
