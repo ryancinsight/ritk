@@ -57,6 +57,8 @@ jobs:
         with:
           toolchain: 1.97.0
       - run: 'cargo +1.97.0 test --locked -p ritk-nifti --lib pair::'
+      - name: Verify stored repository fixtures on native paths
+        run: cargo +1.97.0 test --locked -p ritk-nifti --lib metadata::tests::stored::every_repository_file_round_trips_byte_identical_through_stored_series
   performance:
     runs-on: ubuntu-latest
     timeout-minutes: 40
