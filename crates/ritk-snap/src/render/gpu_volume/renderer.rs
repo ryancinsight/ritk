@@ -213,6 +213,23 @@ impl GpuVolumeRenderer {
         }
     }
 
+    /// Check projection eligibility without changing cached subject resources.
+    ///
+    /// Multipane callers can route unsupported acquisitions to the CPU without
+    /// evicting a supported pane's GPU buffers. This does not guarantee GPU
+    /// execution success. Call [Self::clear_volume] on subject closure.
+    pub fn supports_volume(&self, volume: &LoadedVolume) -> bool {
+        Self::projection_presentation(volume).is_some()
+            && super::volume_limits::volume_fits_device(volume.shape, &self.ctx.device.limits())
+    }
+
+    fn projection_presentation(volume: &LoadedVolume) -> Option<GrayscalePresentation> {
+        if volume.channels != 1 || !volume.padding.is_empty() {
+            return None;
+        }
+        GrayscalePresentation::for_volume(volume).ok()
+    }
+
     /// Render a maximum intensity projection with GPU windowing and colormap.
     ///
     /// Returns an owned copy of the frame matching the current request, or
@@ -236,22 +253,8 @@ impl GpuVolumeRenderer {
         wl: WindowLevel,
         colormap: NamedColorMap,
     ) -> GpuRenderResultRef<'_> {
-        if volume.channels != 1 {
-            tracing::error!(
-                channels = volume.channels,
-                "GPU MIP requires a scalar volume"
-            );
+        let Some(presentation) = Self::projection_presentation(volume) else {
             return self.reject_volume();
-        }
-        if !volume.padding.is_empty() {
-            return self.reject_volume();
-        }
-        let presentation = match GrayscalePresentation::for_volume(volume) {
-            Ok(presentation) => presentation,
-            Err(error) => {
-                tracing::error!(%error, "invalid DICOM grayscale presentation metadata");
-                return self.reject_volume();
-            }
         };
         let request = ProjectionRequest::new(volume, wl, presentation, colormap, 0.0);
         if !self.ensure_volume_uploaded(volume) {
@@ -383,22 +386,8 @@ impl GpuVolumeRenderer {
         colormap: NamedColorMap,
         alpha_scale: f32,
     ) -> GpuRenderResultRef<'_> {
-        if volume.channels != 1 {
-            tracing::error!(
-                channels = volume.channels,
-                "GPU VR requires a scalar volume"
-            );
+        let Some(presentation) = Self::projection_presentation(volume) else {
             return self.reject_volume();
-        }
-        if !volume.padding.is_empty() {
-            return self.reject_volume();
-        }
-        let presentation = match GrayscalePresentation::for_volume(volume) {
-            Ok(presentation) => presentation,
-            Err(error) => {
-                tracing::error!(%error, "invalid DICOM grayscale presentation metadata");
-                return self.reject_volume();
-            }
         };
         let request = ProjectionRequest::new(volume, wl, presentation, colormap, alpha_scale);
         if !self.ensure_volume_uploaded(volume) {
