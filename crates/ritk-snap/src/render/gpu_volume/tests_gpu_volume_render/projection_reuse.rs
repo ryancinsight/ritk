@@ -85,8 +85,8 @@ fn gpu_projection_reuse_release_comparison() {
     let path = std::path::PathBuf::from(
         std::env::var("RITK_GPU_PROJECTION_COMPARISON").expect("comparison output path"),
     );
-    let mut frames = std::fs::File::create(path.with_extension("rgba"))
-        .expect("create reference frame report");
+    let mut frames =
+        std::fs::File::create(path.with_extension("rgba")).expect("create reference frame report");
     let mut report = String::new();
     for mode in ["mip", "vr"] {
         let render = |renderer: &mut GpuVolumeRenderer, state: usize| match mode {
