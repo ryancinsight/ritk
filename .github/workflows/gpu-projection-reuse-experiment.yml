@@ -1,7 +1,7 @@
-name: GPU projection reuse experiment
+name: GPU projection workload experiment
 on:
   push:
-    branches: [perf/gpu-projection-reuse-5599002]
+    branches: [perf/gpu-projection-workloads-151dfbe]
   workflow_dispatch:
 permissions:
   contents: read
@@ -52,9 +52,14 @@ jobs:
           git diff --exit-code
           RITK_GPU_PROJECTION_COMPARISON="$GITHUB_WORKSPACE/candidate.txt" cargo test --locked --release -p ritk-snap --lib gpu_projection_reuse_release_comparison -- --ignored --nocapture --test-threads=1 --color never | tee candidate-test.txt
           for file in baseline.txt candidate.txt; do
-            grep -E 'projection_reuse,mip,[0-9]+' "$file"
-            grep -E 'projection_reuse,vr,[0-9]+' "$file"
+            for mode in mip vr; do
+              for workload in cached alternating; do
+                grep -E "projection_reuse,$mode,$workload,[0-9]+" "$file"
+              done
+            done
           done
+          cmp baseline.rgba candidate.rgba
+          sha256sum baseline.rgba candidate.rgba
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
