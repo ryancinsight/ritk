@@ -15,7 +15,11 @@ fn gpu_projection_releases_subject_storage() {
     let cm = NamedColorMap::Grayscale;
     let original = render_mip_sync(&mut renderer, &volume, wl, cm).expect("initial frame");
     assert_eq!(
-        renderer.vol_buffer.as_ref().expect("uploaded volume").size(),
+        renderer
+            .vol_buffer
+            .as_ref()
+            .expect("uploaded volume")
+            .size(),
         16 * 512 * 512 * 4
     );
     let _ = renderer.render_vr(&volume, wl, cm, 0.06);
