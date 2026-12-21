@@ -1,7 +1,7 @@
 name: GPU borrowed projection experiment
 on:
   push:
-    branches: [perf/gpu-projection-borrowed-padding-cade897]
+    branches: [perf/gpu-projection-release-ed93b24]
   workflow_dispatch:
 permissions:
   contents: read
@@ -46,6 +46,7 @@ jobs:
           grep -F 'gpu_vr_matches_cpu_vr_grayscale ... ok' gpu.txt
           grep -F 'gpu_projection_borrowed_cache_identity ... ok' gpu.txt
           grep -F 'gpu_mip_and_vr_reject_masked_padding ... ok' gpu.txt
+          grep -F 'gpu_projection_releases_subject_storage ... ok' gpu.txt
           RITK_GPU_BORROWED_COMPARISON="$GITHUB_WORKSPACE/borrowed.txt" cargo test --locked --release -p ritk-snap --lib gpu_projection_borrowed_release_comparison -- --ignored --nocapture --test-threads=1 --color never | tee borrowed-test.txt
           for mode in mip vr; do
             for kind in owned borrowed; do
