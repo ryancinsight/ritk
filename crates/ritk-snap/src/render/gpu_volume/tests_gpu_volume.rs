@@ -447,3 +447,40 @@ fn check_narrow_window(function: Option<ritk_io::DicomObjectNode>) {
     assert!(alpha[1].abs_diff(128) <= 1, "{alpha:?}");
     assert_eq!(alpha[2], 255);
 }
+
+/// The same volume object may change its voxel storage through Arc::make_mut.
+/// A pending GPU request must not return the pre-mutation frame as current.
+#[test]
+fn gpu_mip_storage_mutation_invalidates_pending_frame() {
+    let Some(mut renderer) = GpuVolumeRenderer::try_create() else {
+        assert!(
+            !matches!(
+                std::env::var("WGPU_BACKEND").as_deref(),
+                Ok("metal" | "vulkan")
+            ),
+            "the explicitly requested GPU test adapter must be available"
+        );
+        return;
+    };
+    let mut volume = make_uniform_volume(4, 8, 8, 0.0);
+    let wl = WindowLevel::new(50.0, 100.0);
+    let colormap = NamedColorMap::Grayscale;
+    let before = render_mip_sync(&mut renderer, &volume, wl, colormap)
+        .expect("initial GPU frame must complete");
+
+    Arc::make_mut(&mut volume.data).fill(100.0);
+    assert!(matches!(
+        renderer.render_mip(&volume, wl, colormap),
+        GpuRenderResult::Pending
+    ));
+    let after = render_mip_sync(&mut renderer, &volume, wl, colormap)
+        .expect("mutated GPU frame must complete");
+    let expected = render_mip_axial_rgba(&volume, wl, colormap);
+    assert_ne!(before.pixels(), after.pixels());
+    assert_eq!(expected.size(), after.size());
+    assert!(expected
+        .pixels()
+        .iter()
+        .zip(after.pixels())
+        .all(|(&cpu, &gpu)| cpu.abs_diff(gpu) <= 2));
+}
