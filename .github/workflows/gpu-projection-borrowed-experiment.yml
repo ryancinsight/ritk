@@ -2,6 +2,11 @@ name: GPU fallback routing experiment
 on:
   push:
     branches: [perf/gpu-fallback-routing-6bb3385]
+  pull_request:
+    paths:
+      - 'crates/ritk-snap/src/render/gpu_volume/**'
+      - 'crates/ritk-snap/src/render/mip_vr.rs'
+      - '.github/workflows/gpu-projection-borrowed-experiment.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,6 +35,7 @@ jobs:
           cargo fmt -p ritk-snap -- --check
           cargo clippy --locked -p ritk-snap --lib --tests -- -D warnings
           cargo test --locked -p ritk-snap --lib registered_ -- --color never | tee registered.txt
+          grep -F 'registered_projection_rejects_invalid_scalar_storage ... ok' registered.txt
           grep -F 'registered_native_subject_controls ... ok' registered.txt
           cargo test --locked -p ritk-snap --lib volume_limits:: -- --color never | tee limits.txt
           grep -F 'volume_fits_device_rejects_empty_and_excessive_dispatch ... ok' limits.txt
@@ -63,6 +69,27 @@ jobs:
               grep -E "fallback_cost,$depth,$kind,[0-9]+,[0-9]+" fallback.txt
             done
           done
+          cat borrowed.txt fallback.txt
+          # Compile the same owned-frame workload against the pre-change renderer.
+          baseline="$RUNNER_TEMP/ritk-baseline"
+          gpu=crates/ritk-snap/src/render/gpu_volume
+          git worktree add --detach "$baseline" 1e62cb1d85d91bd7b4971e82f65277bc824cc901
+          sed -n '/^\/\/\/ Compare cache hits/,/^}/p' "$gpu/tests_gpu_volume_render/projection_reuse.rs" >> "$baseline/$gpu/tests_gpu_volume_render.rs"
+          (
+            cd "$baseline"
+            RITK_GPU_PROJECTION_COMPARISON="$GITHUB_WORKSPACE/baseline.txt" cargo test --locked --release -p ritk-snap --lib gpu_projection_reuse_release_comparison -- --ignored --test-threads=1 --color never
+          )
+          RITK_GPU_PROJECTION_COMPARISON="$GITHUB_WORKSPACE/candidate.txt" cargo test --locked --release -p ritk-snap --lib gpu_projection_reuse_release_comparison -- --ignored --test-threads=1 --color never
+          for file in baseline.txt candidate.txt; do
+            for mode in mip vr; do
+              for workload in cached alternating; do
+                grep -E "^projection_reuse,$mode,$workload,[0-9]+$" "$file"
+              done
+            done
+          done
+          test "$(wc -c < baseline.rgba)" -eq 4194304
+          cmp baseline.rgba candidate.rgba
+          sha256sum baseline.rgba candidate.rgba
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -71,6 +98,8 @@ jobs:
             registered.txt
             limits.txt
             gpu.txt
+            baseline.txt
+            candidate.txt
             borrowed.txt
             borrowed-test.txt
             fallback.txt
