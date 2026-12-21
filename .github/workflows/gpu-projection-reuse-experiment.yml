@@ -47,10 +47,10 @@ jobs:
           renderer=crates/ritk-snap/src/render/gpu_volume/renderer.rs
           cp "$renderer" "$RUNNER_TEMP/renderer-candidate.rs"
           git show 559900233e09194a7dcb2a523bf4643efd750654:"$renderer" > "$renderer"
-          cargo test --locked --release -p ritk-snap --lib gpu_projection_reuse_release_comparison -- --ignored --nocapture --test-threads=1 --color never | tee baseline.txt
+          RITK_GPU_PROJECTION_COMPARISON=baseline.txt cargo test --locked --release -p ritk-snap --lib gpu_projection_reuse_release_comparison -- --ignored --nocapture --test-threads=1 --color never | tee baseline-test.txt
           cp "$RUNNER_TEMP/renderer-candidate.rs" "$renderer"
           git diff --exit-code
-          cargo test --locked --release -p ritk-snap --lib gpu_projection_reuse_release_comparison -- --ignored --nocapture --test-threads=1 --color never | tee candidate.txt
+          RITK_GPU_PROJECTION_COMPARISON=candidate.txt cargo test --locked --release -p ritk-snap --lib gpu_projection_reuse_release_comparison -- --ignored --nocapture --test-threads=1 --color never | tee candidate-test.txt
           for file in baseline.txt candidate.txt; do
             grep -E 'projection_reuse,mip,[0-9]+' "$file"
             grep -E 'projection_reuse,vr,[0-9]+' "$file"
@@ -64,5 +64,7 @@ jobs:
             gpu.txt
             baseline.txt
             candidate.txt
+            baseline-test.txt
+            candidate-test.txt
           if-no-files-found: warn
           retention-days: 7
