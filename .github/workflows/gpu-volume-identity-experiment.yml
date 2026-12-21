@@ -31,6 +31,8 @@ jobs:
           cargo test --locked -p ritk-snap --lib registered_ -- --color never | tee registered.txt
           grep -F 'registered_gpu_storage_identity_tracks_replacement_and_mutation ... ok' registered.txt
           grep -F 'registered_native_subject_controls ... ok' registered.txt
+          cargo test --locked -p ritk-snap --lib volume_limits:: -- --color never | tee limits.txt
+          grep -F 'volume_fits_device_rejects_empty_and_excessive_dispatch ... ok' limits.txt
       - name: Require a Vulkan adapter and verify GPU readback
         if: runner.os == 'Linux'
         env:
@@ -50,6 +52,7 @@ jobs:
           name: gpu-volume-identity-${{ matrix.os }}
           path: |
             registered.txt
+            limits.txt
             gpu.txt
           if-no-files-found: warn
           retention-days: 7
