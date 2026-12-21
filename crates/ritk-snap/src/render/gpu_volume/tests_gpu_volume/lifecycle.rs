@@ -69,7 +69,6 @@ fn gpu_projection_releases_subject_storage() {
     assert_eq!(original.pixels(), restored.pixels());
 }
 
-
 /// Quantify the cost of sending a CPU-only pane to the shared GPU renderer.
 /// Compare a caller that routes it away before submission with one that
 /// triggers the existing conservative release policy. CPU rendering is
@@ -116,8 +115,7 @@ fn gpu_projection_fallback_release_comparison() {
                 if pending {
                     renderer.poll_blocking();
                 }
-                let GpuRenderResultRef::Ready(image) =
-                    renderer.render_mip_ref(&volume, wl, cm)
+                let GpuRenderResultRef::Ready(image) = renderer.render_mip_ref(&volume, wl, cm)
                 else {
                     panic!("supported projection must complete");
                 };
