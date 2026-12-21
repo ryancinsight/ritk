@@ -351,6 +351,41 @@ fn panel_pixel_range(origin: f64, extent: f64, limit: u32) -> std::ops::Range<u3
     first_center_at_or_after(origin, limit)..first_center_at_or_after(origin + extent, limit)
 }
 
+/// Restrict panel columns to samples accepted by the existing pixel-centre rule.
+/// Search the actual floating-point sampling expression, not a reconstructed
+/// geometric right edge: rounding at a fractional boundary must not lose a pixel.
+fn image_column_range(
+    columns: std::ops::Range<u32>,
+    origin: f64,
+    texel: f64,
+    samples: f64,
+) -> std::ops::Range<u32> {
+    if columns.is_empty() || !origin.is_finite() || !texel.is_finite() || texel <= 0.0 {
+        return columns;
+    }
+    let sample = |x| ((f64::from(x) + 0.5 - origin) / texel).floor();
+    let first = |threshold| {
+        if sample(columns.start) >= threshold {
+            return columns.start;
+        }
+        if sample(columns.end - 1) < threshold {
+            return columns.end;
+        }
+        let mut low = columns.start;
+        let mut high = columns.end;
+        while low < high {
+            let mid = low + (high - low) / 2;
+            if sample(mid) < threshold {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+        low
+    };
+    first(0.0)..first(samples)
+}
+
 pub(super) fn blit_rgba_frame(
     framebuffer: &mut Framebuffer,
     frame: &crate::presentation::PresentationFrame,
@@ -365,7 +400,12 @@ pub(super) fn blit_rgba_frame(
     let texel_y = image.height / frame_height;
     let frame_width_usize = usize::try_from(frame.width())?;
     let frame_height_usize = usize::try_from(frame.height())?;
-    let columns = panel_pixel_range(panel.x, panel.width, surface_width);
+    let columns = image_column_range(
+        panel_pixel_range(panel.x, panel.width, surface_width),
+        image.x,
+        texel_x,
+        frame_width,
+    );
     for y in panel_pixel_range(panel.y, panel.height, surface_height) {
         let screen_y = f64::from(y) + 0.5;
         // Preserve the predecessor's bounds checks for malformed geometry.
