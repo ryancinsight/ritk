@@ -16,6 +16,25 @@ fn same_storage(cached: &Weak<Vec<f32>>, data: &Arc<Vec<f32>>) -> bool {
 }
 
 impl GpuVolumeRenderer {
+    /// Release cached voxel and projection buffers while retaining the GPU pipelines.
+    ///
+    /// Call on subject closure or when GPU projection is no longer needed.
+    /// In-flight work is abandoned without waiting; submitted resources may
+    /// remain alive in the driver until the queue finishes.
+    pub fn clear_volume(&mut self) {
+        self.mip_pending = None;
+        self.mip_last = None;
+        self.mip_last_request = None;
+        self.mip_cache = None;
+        self.vr_pending = None;
+        self.vr_last = None;
+        self.vr_last_request = None;
+        self.vr_cache = None;
+        self.vol_buffer = None;
+        self.vol_size = None;
+        self.vol_data = Weak::new();
+    }
+
     /// Upload `volume` to a GPU storage buffer if the volume has changed since
     /// the last call.
     ///
@@ -42,19 +61,8 @@ impl GpuVolumeRenderer {
             return true;
         }
 
-        // A new volume invalidates both projection readbacks. Collecting a
-        // frame queued for the previous volume would publish stale pixels
-        // after the new study becomes visible. Drop the frame caches too: a
-        // discarded map callback can leave the old staging buffer mapped, and
-        // reusing that buffer would make the next queue submission invalid.
-        self.mip_pending = None;
-        self.mip_last = None;
-        self.mip_last_request = None;
-        self.mip_cache = None;
-        self.vr_pending = None;
-        self.vr_last = None;
-        self.vr_last_request = None;
-        self.vr_cache = None;
+        // Drop the previous study before allocating or rejecting its replacement.
+        self.clear_volume();
 
         let [depth, rows, cols] = volume.shape;
         let ch = volume.channels as usize;
