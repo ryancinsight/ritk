@@ -11,7 +11,14 @@ fn fresh_views(
     views: &mut [RenderedView; 3],
 ) -> Result<()> {
     for (pane, (axis, view)) in axes.into_iter().zip(views.iter_mut()).enumerate() {
-        frame::render_registered_view_into(app, &state.model, pane, axis, view)?;
+        frame::render_registered_view_into(
+            app,
+            &state.model,
+            pane,
+            axis,
+            view,
+            &mut FrameRenderScratch::default(),
+        )?;
     }
     Ok(())
 }
@@ -95,6 +102,50 @@ fn registered_cache_invalidates_only_changed_slice_inputs() -> Result<()> {
     );
     fresh_views(&replacement, &app, axes, &mut expected)?;
     assert_views(&replacement_views, &expected);
+    Ok(())
+}
+
+#[test]
+fn registered_dirty_pane_reuses_subject_orientation() -> Result<()> {
+    use super::super::{startup::create_session, NativeViewerObservation};
+    use crate::session::workspace::tests::fixture;
+
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("workspace.json");
+    save_to_file(&fixture(&path)?, &path)?;
+    let mut session = create_session(
+        Some(&path),
+        None,
+        false,
+        NativePresentationSelection::Fixed(NativePresentationMode::Orthogonal),
+        true,
+        None,
+        Arc::new(NativeViewerObservation::default()),
+    )?;
+    let state = session.registered.as_mut().context("registered subject")?;
+    let axes = [0, 1, 2];
+    let app = &session.app;
+    let views = &mut session.views;
+    let mut expected = frame::empty_orthogonal_views()?;
+    for opacity in [0.25, 0.75] {
+        let storage = state.orientation[1].rgba.as_ptr();
+        assert!(state.orientation[1].rgba.capacity() > 0);
+        state.model.set_viewport(
+            1,
+            RegisteredViewport {
+                overlay: Some(RegisteredImage::Secondary(0)),
+                opacity,
+                ..RegisteredViewport::default()
+            },
+        )?;
+        assert_eq!(state.refresh_views(app, axes, views)?, 1);
+        assert_eq!(views[1].frame.rgba().as_ptr(), storage);
+        fresh_views(state, app, axes, &mut expected)?;
+        assert_views(views, &expected);
+        assert_eq!(state.refresh_views(app, axes, views)?, 0);
+    }
+    session.clear_registered();
+    assert!(session.registered.is_none());
     Ok(())
 }
 

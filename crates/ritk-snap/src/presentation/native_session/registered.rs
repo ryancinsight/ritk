@@ -9,7 +9,7 @@ use crate::app::SnapApp;
 use crate::launch::{NativePresentationMode, NativePresentationSelection};
 use crate::presentation::PresentationFrame;
 use crate::render::registered_slice::{RegisteredViewer, RegisteredViewport};
-use crate::render::{NamedColorMap, ProjectionKind, RegisteredSurfaceScene};
+use crate::render::{FrameRenderScratch, NamedColorMap, ProjectionKind, RegisteredSurfaceScene};
 use crate::tools::{interaction::ViewportOffset, kind::ToolKind};
 use crate::ui::ViewTransform;
 use anyhow::{ensure, Context, Result};
@@ -24,6 +24,8 @@ pub(super) struct RegisteredState {
     pub(super) camera: [f64; 2],
     // At most one additional 512×512 RGBA frame, owned by this subject.
     previous_surface: Option<([f64; 2], RenderedProjection)>,
+    // Drop all retained orientation buffers with the admitted subject.
+    orientation: [FrameRenderScratch; 3],
     pane_keys: [Option<PaneRenderKey>; 3],
 }
 
@@ -69,7 +71,14 @@ impl RegisteredState {
             }
             // A failed render never certifies either the old or new pixels.
             self.pane_keys[pane] = None;
-            frame::render_registered_view_into(app, &self.model, pane, axis, view)?;
+            frame::render_registered_view_into(
+                app,
+                &self.model,
+                pane,
+                axis,
+                view,
+                &mut self.orientation[pane],
+            )?;
             self.pane_keys[pane] = Some(key);
             rendered += 1;
         }
@@ -163,6 +172,7 @@ pub(super) fn prepare(
         surface,
         camera,
         previous_surface: None,
+        orientation: std::array::from_fn(|_| FrameRenderScratch::default()),
         pane_keys: [None; 3],
     };
     let mut views = frame::empty_orthogonal_views()?;
