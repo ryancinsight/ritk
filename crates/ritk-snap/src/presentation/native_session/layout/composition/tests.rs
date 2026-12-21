@@ -469,4 +469,5 @@ fn clipped_blit_release_comparison() -> Result<()> {
     Ok(())
 }
 
+#[path = "tests/image_span.rs"]
 mod image_span;
