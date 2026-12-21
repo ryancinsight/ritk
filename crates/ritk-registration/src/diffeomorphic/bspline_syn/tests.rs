@@ -1,6 +1,8 @@
 #![expect(clippy::unwrap_used, reason = "ratchet RITK-UNWRAP-1")]
 use super::super::local_cc::mean_local_cc;
-use super::primitives::{accumulate_to_cp, bspline_basis, cp_count, cp_laplacian, evaluate_dense};
+use super::primitives::{
+    accumulate_to_cp, bspline_weights, cp_count, cp_laplacian, evaluate_dense,
+};
 use super::{BSplineSyNConfig, BSplineSyNRegistration};
 use crate::deformable_field_ops::flat;
 
@@ -57,7 +59,7 @@ fn translate_x(data: &[f32], dims: [usize; 3], shift: usize) -> Vec<f32> {
 fn bspline_basis_partition_of_unity() {
     for i in 0..=100 {
         let u = i as f64 / 100.0;
-        let sum: f64 = (0..4).map(|k| bspline_basis(k, u)).sum();
+        let sum: f64 = bspline_weights(u).iter().sum();
         assert!(
             (sum - 1.0).abs() < 1e-12,
             "B-spline basis at u={u} sums to {sum}, expected 1.0"
@@ -69,15 +71,15 @@ fn bspline_basis_partition_of_unity() {
 #[test]
 fn bspline_basis_boundary_values() {
     let tol = 1e-14;
-    assert!((bspline_basis(0, 0.0) - 1.0 / 6.0).abs() < tol);
-    assert!((bspline_basis(1, 0.0) - 4.0 / 6.0).abs() < tol);
-    assert!((bspline_basis(2, 0.0) - 1.0 / 6.0).abs() < tol);
-    assert!(bspline_basis(3, 0.0).abs() < tol);
+    assert!((bspline_weights(0.0_f64)[0] - 1.0 / 6.0).abs() < tol);
+    assert!((bspline_weights(0.0_f64)[1] - 4.0 / 6.0).abs() < tol);
+    assert!((bspline_weights(0.0_f64)[2] - 1.0 / 6.0).abs() < tol);
+    assert!(bspline_weights(0.0_f64)[3].abs() < tol);
 
-    assert!(bspline_basis(0, 1.0).abs() < tol);
-    assert!((bspline_basis(1, 1.0) - 1.0 / 6.0).abs() < tol);
-    assert!((bspline_basis(2, 1.0) - 4.0 / 6.0).abs() < tol);
-    assert!((bspline_basis(3, 1.0) - 1.0 / 6.0).abs() < tol);
+    assert!(bspline_weights(1.0_f64)[0].abs() < tol);
+    assert!((bspline_weights(1.0_f64)[1] - 1.0 / 6.0).abs() < tol);
+    assert!((bspline_weights(1.0_f64)[2] - 4.0 / 6.0).abs() < tol);
+    assert!((bspline_weights(1.0_f64)[3] - 1.0 / 6.0).abs() < tol);
 }
 
 /// All basis values are non-negative for `u ∈ [0, 1]`.
@@ -86,7 +88,7 @@ fn bspline_basis_non_negative() {
     for i in 0..=1000 {
         let u = i as f64 / 1000.0;
         for k in 0..4 {
-            let v = bspline_basis(k, u);
+            let v = bspline_weights(u)[k];
             assert!(v >= -1e-15, "B_{k}({u}) = {v} is negative");
         }
     }

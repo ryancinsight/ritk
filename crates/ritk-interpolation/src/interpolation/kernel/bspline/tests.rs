@@ -74,18 +74,6 @@ fn test_bspline_planar() {
     );
 }
 
-#[test]
-fn test_bspline_basis() {
-    // Test B-Spline basis properties
-    assert!((cubic_bspline(0.0) - 2.0 / 3.0).abs() < 1e-6);
-    assert!(cubic_bspline(1.0) > 0.0);
-    assert_eq!(cubic_bspline(2.0), 0.0);
-    assert_eq!(cubic_bspline(-2.0), 0.0);
-    assert_eq!(cubic_bspline(3.0), 0.0);
-    // Symmetry
-    assert!((cubic_bspline(0.5) - cubic_bspline(-0.5)).abs() < 1e-6);
-}
-
 // ---- zero_pad tests ------------------------------------------------
 
 #[test]

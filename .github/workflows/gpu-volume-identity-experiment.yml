@@ -1,7 +1,7 @@
 name: GPU volume identity experiment
 on:
   push:
-    branches: [perf/gpu-volume-identity-2014e2a, perf/native-image-span-gpu-2014e2a]
+    branches: [perf/gpu-volume-identity-2014e2a, perf/native-image-span-gpu-2014e2a, fix/gpu-padding-fallback-ec26e46]
   workflow_dispatch:
 permissions:
   contents: read
@@ -31,6 +31,8 @@ jobs:
           cargo test --locked -p ritk-snap --lib registered_ -- --color never | tee registered.txt
           grep -F 'registered_gpu_storage_identity_tracks_replacement_and_mutation ... ok' registered.txt
           grep -F 'registered_native_subject_controls ... ok' registered.txt
+          cargo test --locked -p ritk-snap --lib volume_limits:: -- --color never | tee limits.txt
+          grep -F 'volume_fits_device_rejects_empty_and_excessive_dispatch ... ok' limits.txt
       - name: Require a Vulkan adapter and verify GPU readback
         if: runner.os == 'Linux'
         env:
@@ -43,12 +45,14 @@ jobs:
           cargo test --locked -p ritk-snap --lib gpu_mip_ -- --color never --test-threads=1 | tee gpu.txt
           grep -F 'gpu_mip_storage_mutation_invalidates_pending_frame ... ok' gpu.txt
           grep -F 'gpu_mip_matches_cpu_mip_grayscale ... ok' gpu.txt
+          grep -F 'gpu_mip_and_vr_reject_masked_padding ... ok' gpu.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: gpu-volume-identity-${{ matrix.os }}
           path: |
             registered.txt
+            limits.txt
             gpu.txt
           if-no-files-found: warn
           retention-days: 7

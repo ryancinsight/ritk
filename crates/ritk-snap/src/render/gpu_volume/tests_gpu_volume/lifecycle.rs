@@ -89,7 +89,10 @@ fn gpu_projection_eligibility_preserves_cached_volume() {
     assert!(!renderer.supports_volume(&unsupported));
     unsupported.channels = 1;
     unsupported.padding = ritk_io::StoredPaddingMask::new(volume.data.len());
-    unsupported.padding.try_mark(0).expect("mark stored padding");
+    unsupported
+        .padding
+        .try_mark(0)
+        .expect("mark stored padding");
     assert!(!renderer.supports_volume(&unsupported));
     unsupported.padding = ritk_io::StoredPaddingMask::new(volume.data.len());
     unsupported.shape = [usize::MAX, 2, 2];

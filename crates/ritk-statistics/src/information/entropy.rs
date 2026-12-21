@@ -1,23 +1,12 @@
 //! Shannon entropy estimators with shared Tyche hard-assignment binning.
 //!
 //! Hard estimators reject nonfinite data; a constant channel is a point
-//! mass. All estimates use nats. Soft MI retains its separate binning law.
+//! mass. All estimates use nats. Parzen-window MI uses [`super::parzen`].
 
 use anyhow::Result;
 use tyche_core::statistics::information::{
     entropy_from_probabilities, hard_entropy, hard_histogram,
 };
-
-/// Return `(min, max)` of a non-empty `f32` slice.
-///
-/// Both values equal 0.0 when `data` is empty (caller must validate length).
-#[inline]
-pub(super) fn min_max(data: &[f32]) -> (f32, f32) {
-    data.iter()
-        .fold((f32::INFINITY, f32::NEG_INFINITY), |(mn, mx), &v| {
-            (mn.min(v), mx.max(v))
-        })
-}
 
 /// Entropy of a normalized histogram.
 pub(crate) fn entropy_from_hist(hist: &[f64]) -> Result<f64> {
