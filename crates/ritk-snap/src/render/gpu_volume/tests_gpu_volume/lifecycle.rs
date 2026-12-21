@@ -49,8 +49,7 @@ fn gpu_projection_releases_subject_storage() {
     let mut multichannel = make_uniform_volume(1, 1, 1, 0.0);
     multichannel.channels = 3;
     for vr in [false, true] {
-        let restored =
-            render_mip_sync(&mut renderer, &volume, wl, cm).expect("reuploaded frame");
+        let restored = render_mip_sync(&mut renderer, &volume, wl, cm).expect("reuploaded frame");
         assert_eq!(original.pixels(), restored.pixels());
         let _ = renderer.render_vr(&volume, wl, cm, 0.06);
         let result = if vr {
