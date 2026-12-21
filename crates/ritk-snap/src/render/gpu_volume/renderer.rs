@@ -243,6 +243,9 @@ impl GpuVolumeRenderer {
             );
             return GpuRenderResultRef::Unsupported;
         }
+        if !volume.padding.is_empty() {
+            return GpuRenderResultRef::Unsupported;
+        }
         let presentation = match GrayscalePresentation::for_volume(volume) {
             Ok(presentation) => presentation,
             Err(error) => {
@@ -385,6 +388,9 @@ impl GpuVolumeRenderer {
                 channels = volume.channels,
                 "GPU VR requires a scalar volume"
             );
+            return GpuRenderResultRef::Unsupported;
+        }
+        if !volume.padding.is_empty() {
             return GpuRenderResultRef::Unsupported;
         }
         let presentation = match GrayscalePresentation::for_volume(volume) {

@@ -484,3 +484,6 @@ fn gpu_mip_storage_mutation_invalidates_pending_frame() {
         .zip(after.pixels())
         .all(|(&cpu, &gpu)| cpu.abs_diff(gpu) <= 2));
 }
+
+#[path = "tests_gpu_volume/padding.rs"]
+mod padding;
