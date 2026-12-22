@@ -1,6 +1,6 @@
 //! Acceptance for off-thread study loading.
 //!
-//! Study discovery stays synchronous, but every selected series decodes on a
+//! Once a catalog is available, every selected series decodes on a
 //! worker while the UI thread stays free. Panels publish independently as
 //! their workers finish, cancellation drops every in-flight decode through
 //! the generation guard, and the final pixels match a synchronous decode.
@@ -16,6 +16,10 @@ fn open_two_series(viewer: &mut NativeViewerSession) -> (tempfile::TempDir, Vec<
     viewer
         .open_study_path(study.path())
         .expect("open four-series study");
+    // Both requested cards must be new to exercise two independent decodes.
+    viewer
+        .assign_series_to_panel(3, 0)
+        .expect("start on an unrelated card");
     let uids = [0, 1]
         .iter()
         .map(|&index| {
