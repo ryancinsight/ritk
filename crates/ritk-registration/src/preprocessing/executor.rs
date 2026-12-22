@@ -2,12 +2,12 @@
 
 use anyhow::Result;
 use ritk_filter::bias::N4Config;
-use ritk_filter::{GaussianFilter, GaussianSigma, N4BiasFieldCorrectionFilter};
+use ritk_filter::{GaussianFilter, N4BiasFieldCorrectionFilter};
 use ritk_image::tensor::{Backend, Tensor};
 use ritk_image::Image;
 
 use super::pipeline::PreprocessingPipeline;
-use super::step::PreprocessingStep;
+use super::step::{smoothing_sigma, PreprocessingStep};
 use super::value_ops::{
     apply_mask_values, clamp_values, normalize_values, validate_mask, validate_value_count,
 };
@@ -57,12 +57,10 @@ impl PreprocessingPipeline {
                     rebuild_image(&image, result)?
                 }
 
-                PreprocessingStep::Smoothing { sigma } => {
-                    let s_val = *sigma as f64;
-                    let g_sigma = GaussianSigma::new(s_val)
-                        .unwrap_or_else(|| GaussianSigma::new_unchecked(1e-9));
-                    GaussianFilter::new(vec![g_sigma; 3]).apply(&image)
-                }
+                PreprocessingStep::Smoothing { sigma } => match smoothing_sigma(*sigma)? {
+                    Some(sigma) => GaussianFilter::new(vec![sigma; 3]).apply(&image),
+                    None => image,
+                },
             };
         }
         Ok(image)
@@ -75,7 +73,7 @@ fn rebuild_image<B: Backend>(src: &Image<f32, B, 3>, vals: Vec<f32>) -> Result<I
     validate_value_count(vals.len(), shape, "preprocessing rebuild")?;
     let backend = B::default();
     let tensor = Tensor::<f32, B>::from_slice_on(shape, &vals, &backend)?;
-    Image::new(tensor, *src.origin(), *src.spacing(), *src.direction())
+    Image::new_like(tensor, src)
 }
 
 #[cfg(test)]

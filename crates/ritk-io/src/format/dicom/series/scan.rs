@@ -1,11 +1,13 @@
 //! Directory scanning and series discovery.
 
-use crate::format::dicom::reader::dicomdir::discover_files_with_budget;
+use crate::format::dicom::reader::dicomdir::discover_candidates;
 use anyhow::{Context, Result};
-use ritk_dicom::{read_file_with_budget, scan_part10_attributes, tags};
+use ritk_dicom::tags;
 use std::path::Path;
 
+use crate::format::dicom::export_source::has_part10_prefix_bytes;
 use crate::format::dicom::identity::image_series_uid_from;
+use crate::format::dicom::reader::import::scan_import_attributes;
 use crate::format::dicom::reader::types::{literal_arraystring, truncate_arraystring};
 use crate::format::dicom::reader::DicomReadBudget;
 
@@ -45,9 +47,32 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
     path: P,
     budget: &DicomReadBudget,
 ) -> Result<Vec<DicomSeriesInfo>> {
-    let path = path.as_ref();
+    scan_candidates(path.as_ref(), budget, false)
+}
+
+enum Member {
+    Series(CatalogInstance),
+    Standalone(DicomSeriesInfo),
+}
+
+/// Whether the name alone, not a content hint, marks the file as DICOM.
+fn named_dicom(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ["dcm", "dicom", "ima"]
+                .iter()
+                .any(|known| ext.eq_ignore_ascii_case(known))
+        })
+}
+
+pub(super) fn scan_candidates(
+    path: &Path,
+    budget: &DicomReadBudget,
+    viewer: bool,
+) -> Result<Vec<DicomSeriesInfo>> {
     let parser_budget = budget.parser();
-    let entries = discover_files_with_budget(path, &parser_budget)?;
+    let entries = discover_candidates(path, budget, viewer, None)?;
 
     if entries.is_empty() {
         return Ok(Vec::new());
@@ -57,7 +82,7 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
         .context("DICOM catalog candidate count exceeds budget")?;
     let declared_bytes = entries.iter().try_fold(0_usize, |total, entry| {
         let declared = std::fs::metadata(entry)
-            .with_context(|| format!("failed to inspect discovered DICOM member {entry:?}"))?
+            .context("failed to inspect discovered DICOM member")?
             .len();
         let member_bytes = parser_budget
             .checked_bytes(declared, "DICOM catalog member")
@@ -70,105 +95,285 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
         .checked_retained_bytes(declared_bytes)
         .context("DICOM catalog encoded bytes exceed budget")?;
 
-    let mut encoded = Vec::new();
-    let mut encoded_bytes = 0_usize;
-    for entry in entries {
-        let bytes = read_file_with_budget(&entry, &parser_budget)
-            .context("failed to read discovered DICOM member")?;
-        encoded_bytes = encoded_bytes
-            .checked_add(bytes.len())
-            .context("DICOM catalog encoded byte total overflow")?;
-        budget
-            .checked_retained_bytes(encoded_bytes)
-            .context("DICOM catalog encoded bytes exceed budget")?;
-        encoded
-            .try_reserve(1)
-            .context("failed to reserve DICOM catalog storage")?;
-        encoded.push((entry, bytes));
-    }
-
-    // 1. Parallel-collect per-file data (no Mutex during parallel phase).
-    let raw: Vec<CatalogInstance> = moirai::map_collect_index_with::<moirai::Adaptive, _, _>(
-        encoded.len(),
-        |i| -> anyhow::Result<Option<CatalogInstance>> {
-            let (file_path, bytes) = &encoded[i];
-            let attributes = scan_part10_attributes(
-                bytes,
-                &parser_budget,
-                [
-                    tags::SPECIFIC_CHARACTER_SET,
-                    tags::SOP_CLASS_UID,
-                    tags::SERIES_INSTANCE_UID,
-                    tags::SERIES_DESCRIPTION,
-                    tags::MODALITY,
-                    tags::PATIENT_ID,
-                    stack::SERIES_NUMBER,
-                    stack::ECHO_NUMBERS,
-                    stack::TEMPORAL_POSITION_IDENTIFIER,
-                    stack::ACQUISITION_NUMBER,
-                    stack::IMAGE_POSITION_PATIENT,
-                    stack::DIFFUSION_B_VALUE,
-                    stack::DIFFUSION_GRADIENT_ORIENTATION,
-                ],
-            )
-            .context("failed to parse discovered DICOM member")?;
-            let text = AttributeText::new(&attributes)?;
-            let Some(uid) = image_series_uid_from(|tag| text.default_text(tag))? else {
-                return Ok(None);
+    let raw = super::members::parse_members(entries, budget, |file_path, bytes| {
+        let standalone = |path: &Path, data: Vec<u8>| -> Result<Option<Member>> {
+            let meta =
+                crate::format::dicom::StandaloneCt::parse(path, data, *budget)?.into_metadata();
+            let label = if meta.slices[0].sop_class_uid.is_none() {
+                "ACR-NEMA 2.0"
+            } else {
+                "Invalid series UID"
             };
-
-            let description = text
-                .local_text(tags::SERIES_DESCRIPTION)?
-                .map_or_else(String::new, std::borrow::Cow::into_owned);
-            let modality = text
-                .default_text(tags::MODALITY)?
-                .map(|s| truncate_arraystring::<16>(s.trim()))
-                .unwrap_or_else(|| literal_arraystring("OT"));
-            let patient_id = text
-                .local_text(tags::PATIENT_ID)?
-                .map_or_else(String::new, std::borrow::Cow::into_owned);
-            let echo = text.default_text(stack::ECHO_NUMBERS)?;
-            let temporal = text.default_text(stack::TEMPORAL_POSITION_IDENTIFIER)?;
-            let acquisition = text.default_text(stack::ACQUISITION_NUMBER)?;
-            let series_number = text.default_text(stack::SERIES_NUMBER)?;
-            let b_value = attributes.primitive(stack::DIFFUSION_B_VALUE)?;
-            let direction = attributes.primitive(stack::DIFFUSION_GRADIENT_ORIENTATION)?;
-            let stack_key = acquisition_stack_key(
-                echo.as_deref(),
-                temporal.as_deref(),
-                acquisition.as_deref(),
-                b_value,
-                direction,
-            )
-            .with_context(|| format!("invalid acquisition stack key in {}", file_path.display()))?;
-            let series_number = parse_series_number(series_number.as_deref())
-                .with_context(|| format!("invalid SeriesNumber in {}", file_path.display()))?;
-            let position = stack::parse_patient_position(
-                text.default_text(stack::IMAGE_POSITION_PATIENT)?.as_deref(),
+            let row = DicomSeriesInfo::new(
+                "",
+                format!("{label} · standalone CT"),
+                "CT",
+                meta.patient_id.unwrap_or_default(),
+                vec![path.to_owned()],
             );
+            Ok(Some(Member::Standalone(row)))
+        };
+        if viewer
+            && file_path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("acr"))
+            && !has_part10_prefix_bytes(&bytes)
+        {
+            return standalone(file_path, bytes);
+        }
+        let scanned = scan_import_attributes(&bytes, &parser_budget, CATALOG_TAGS);
+        let attributes = match scanned {
+            Ok(attributes) => attributes,
+            // The viewer admits unnamed files by a cheap native prefix hint.
+            // One that is neither importable nor a standalone CT is not a
+            // DICOM member, so it must not hide the rest of the folder.
+            Err(error) if viewer && !has_part10_prefix_bytes(&bytes) => {
+                let named = named_dicom(file_path);
+                return match standalone(file_path, bytes) {
+                    Ok(member) => Ok(member),
+                    Err(_) if !named => Ok(None),
+                    Err(_) => Err(error.context("failed to parse discovered DICOM member")),
+                };
+            }
+            Err(error) => return Err(error.context("failed to parse discovered DICOM member")),
+        };
+        let text = AttributeText::new(&attributes)?;
+        let identity = if has_part10_prefix_bytes(&bytes)
+            && attributes.primitive(tags::SOP_CLASS_UID)?.is_none()
+            && attributes.primitive(tags::SERIES_INSTANCE_UID)?.is_none()
+        {
+            // The lightweight dataset scan omits the File Meta SOP class.
+            let object = ritk_dicom::parse_bytes_with_budget::<ritk_dicom::NativeBackend>(
+                &bytes,
+                &parser_budget,
+            )?;
+            crate::format::dicom::identity::image_series_uid(&object)?
+        } else {
+            match image_series_uid_from(|tag| text.default_text(tag)) {
+                Ok(uid) => uid,
+                Err(error) if viewer => return standalone(file_path, bytes).map_err(|_| error),
+                Err(error) => return Err(error),
+            }
+        };
+        let Some(uid) = identity else {
+            return Ok(None);
+        };
 
-            Ok(Some(CatalogInstance {
-                uid,
-                description,
-                modality,
-                patient_id,
-                series_number,
-                stack: stack_key,
-                position,
-                path: file_path.clone(),
-            }))
-        },
-    )
-    .into_iter()
-    .collect::<Result<Vec<_>>>()?
-    .into_iter()
-    .flatten()
-    .collect();
+        Ok(Some(Member::Series(member(
+            &attributes,
+            &text,
+            uid,
+            Some(std::mem::take(file_path)),
+        )?)))
+    })?;
 
-    let mut series_list = partition_catalog_instances(raw);
+    let mut singles = Vec::new();
+    let regular = raw
+        .into_iter()
+        .filter_map(|member| match member {
+            Member::Series(instance) => Some(instance),
+            Member::Standalone(single) => {
+                singles.push(single);
+                None
+            }
+        })
+        .collect();
+    let mut series_list = partition_catalog_instances(regular);
+    series_list.extend(singles);
     sort_discovered_series(&mut series_list);
 
     Ok(series_list)
+}
+
+const INSTANCE: ritk_dicom::DicomTag = ritk_dicom::DicomTag::new(0x20, 0x13);
+const LOCATION: ritk_dicom::DicomTag = ritk_dicom::DicomTag::new(0x20, 0x1041);
+const ORIENTATION: ritk_dicom::DicomTag = ritk_dicom::DicomTag::new(0x20, 0x37);
+
+fn orientation(text: &str) -> Option<[f64; 6]> {
+    let mut parts = text.split('\\');
+    let mut values = [0.; 6];
+    for v in &mut values {
+        *v = parts.next()?.trim().parse().ok()?;
+    }
+    parts.next().is_none().then_some(values)
+}
+
+const CATALOG_TAGS: [ritk_dicom::DicomTag; 19] = [
+    INSTANCE,
+    LOCATION,
+    ORIENTATION,
+    tags::SPECIFIC_CHARACTER_SET,
+    tags::SOP_CLASS_UID,
+    tags::SERIES_INSTANCE_UID,
+    tags::SERIES_DESCRIPTION,
+    tags::MODALITY,
+    tags::PATIENT_ID,
+    stack::SERIES_NUMBER,
+    stack::ECHO_NUMBERS,
+    stack::contrast::IMAGE_TYPE,
+    stack::contrast::ECHO_TIME,
+    stack::contrast::COMPLEX_COMPONENT,
+    stack::TEMPORAL_POSITION_IDENTIFIER,
+    stack::ACQUISITION_NUMBER,
+    stack::IMAGE_POSITION_PATIENT,
+    stack::DIFFUSION_B_VALUE,
+    stack::DIFFUSION_GRADIENT_ORIENTATION,
+];
+
+fn member(
+    attributes: &ritk_dicom::DatasetAttributes<'_, 19>,
+    text: &AttributeText<'_, '_, 19>,
+    uid: arrayvec::ArrayString<64>,
+    path: Option<std::path::PathBuf>,
+) -> Result<CatalogInstance> {
+    let description = if path.is_none() {
+        String::new()
+    } else {
+        text.local_text(tags::SERIES_DESCRIPTION)?
+            .map_or_else(String::new, std::borrow::Cow::into_owned)
+    };
+    let modality = text
+        .default_text(tags::MODALITY)?
+        .map(|s| truncate_arraystring::<16>(s.trim()))
+        .unwrap_or_else(|| literal_arraystring("OT"));
+    let patient_id = if path.is_none() {
+        String::new()
+    } else {
+        text.local_text(tags::PATIENT_ID)?
+            .map_or_else(String::new, std::borrow::Cow::into_owned)
+    };
+    let echo = text.default_text(stack::ECHO_NUMBERS)?;
+    let temporal = text.default_text(stack::TEMPORAL_POSITION_IDENTIFIER)?;
+    let acquisition = text.default_text(stack::ACQUISITION_NUMBER)?;
+    let series_number = text.default_text(stack::SERIES_NUMBER)?;
+    let diffusion = |tag| -> Result<Option<stack::DiffusionAttribute<'_>>> {
+        let Some(bytes) = attributes.primitive(tag)? else {
+            return Ok(None);
+        };
+        let vr = attributes
+            .primitive_vr(tag)
+            .context("missing diffusion VR")?;
+        Ok(Some(stack::DiffusionAttribute::new(
+            bytes,
+            vr,
+            attributes.transfer_syntax(),
+        )))
+    };
+    let b_value = diffusion(stack::DIFFUSION_B_VALUE)?;
+    let direction = diffusion(stack::DIFFUSION_GRADIENT_ORIENTATION)?;
+    // Study Open displays the outer error. Preserve the attribute-specific
+    // reason without including potentially identifying file or directory names.
+    let stack_key = acquisition_stack_key(
+        echo.as_deref(),
+        temporal.as_deref(),
+        acquisition.as_deref(),
+        b_value,
+        direction,
+    )?;
+    let series_number = parse_series_number(series_number.as_deref())?;
+    let position =
+        stack::parse_patient_position(text.default_text(stack::IMAGE_POSITION_PATIENT)?.as_deref());
+
+    use crate::format::dicom::sop_class::{classify_sop_class, SopClassKind};
+    let class = text
+        .default_text(tags::SOP_CLASS_UID)?
+        .map(|uid| classify_sop_class(uid.trim_end_matches([' ', '\0'])));
+    let secondary_capture = class == Some(SopClassKind::SecondaryCaptureImageStorage);
+    let classic_mr = class == Some(SopClassKind::MrImageStorage) && modality.as_str() == "MR";
+    let contrast = if classic_mr {
+        stack::contrast::Contrast::parse(
+            text.default_text(stack::contrast::ECHO_TIME)?.as_deref(),
+            text.default_text(stack::contrast::COMPLEX_COMPONENT)?
+                .as_deref(),
+            text.default_text(stack::contrast::IMAGE_TYPE)?.as_deref(),
+        )
+    } else {
+        Default::default()
+    };
+    let (number, location, orientation) = if classic_mr {
+        (
+            text.default_text(INSTANCE)?
+                .and_then(|s| s.trim().parse().ok()),
+            text.default_text(LOCATION)?
+                .and_then(|s| s.trim().parse().ok()),
+            text.default_text(ORIENTATION)?
+                .as_deref()
+                .and_then(orientation),
+        )
+    } else {
+        (None, None, None)
+    };
+    Ok(CatalogInstance {
+        number,
+        location,
+        orientation,
+        contrast,
+        secondary_capture,
+        uid,
+        description,
+        modality,
+        patient_id,
+        series_number,
+        stack: stack_key,
+        position,
+        path: path.unwrap_or_default(),
+    })
+}
+
+/// Resolve MR catalog membership using borrowed primitive attributes only.
+/// Group by input ordinal so even files with identical display names stay distinct.
+pub(in crate::format::dicom) fn mr_groups<'a>(
+    payloads: impl ExactSizeIterator<Item = &'a [u8]>,
+    budget: &DicomReadBudget,
+) -> Result<(Vec<usize>, std::collections::HashMap<usize, String>)> {
+    use std::collections::HashMap;
+    let mut groups = vec![0; payloads.len()];
+    if groups.len() < 2 {
+        return Ok((groups, HashMap::new()));
+    }
+    let mut indices = Vec::new();
+    let mut classic = Vec::new();
+    for (i, bytes) in payloads.enumerate() {
+        let Ok(attrs) = scan_import_attributes(bytes, &budget.parser(), CATALOG_TAGS) else {
+            continue;
+        };
+        let Some(sop) = attrs.primitive(tags::SOP_CLASS_UID)? else {
+            continue;
+        };
+        match std::str::from_utf8(sop)?.trim_end_matches([' ', '\0']) {
+            "1.2.840.10008.5.1.4.1.1.4.1" | "1.2.840.10008.5.1.4.1.1.4.4" => groups[i] = i + 1,
+            "1.2.840.10008.5.1.4.1.1.4" => {
+                let text = AttributeText::new(&attrs)?;
+                if let Some(uid) = image_series_uid_from(|tag| text.default_text(tag))? {
+                    classic.push(member(&attrs, &text, uid, None)?);
+                    indices.push(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    stack::resolve_stacks(&mut classic);
+    let mut identities = HashMap::new();
+    for (i, item) in indices.into_iter().zip(classic) {
+        groups[i] = *identities.entry((item.uid, item.stack)).or_insert(i + 1);
+    }
+    let mut by_uid = HashMap::new();
+    for ((uid, stack), id) in identities {
+        let (ids, keys) = by_uid
+            .entry(uid)
+            .or_insert_with(|| (Vec::new(), Vec::new()));
+        ids.push(id);
+        keys.push(stack);
+    }
+    let mut labels = HashMap::new();
+    for (ids, keys) in by_uid.into_values() {
+        for (id, qualifier) in ids.into_iter().zip(stack::stack_qualifiers(&keys)) {
+            if let Some(label) = qualifier {
+                labels.insert(id, label);
+            }
+        }
+    }
+    Ok((groups, labels))
 }
 
 #[cfg(test)]

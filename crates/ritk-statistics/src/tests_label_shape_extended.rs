@@ -9,6 +9,10 @@ use ritk_image::Image;
 use ritk_spatial::{Direction, Point, Spacing};
 
 use super::*;
+use aequitas::systems::si::dimensions::Area as AreaDimension;
+use aequitas::systems::si::quantities::{Area, Length};
+use aequitas::systems::si::units::{Millimeter, SquareMillimeter};
+use aequitas::unit::{Product, Unit};
 
 type B = SequentialBackend;
 
@@ -22,6 +26,28 @@ fn make_label_image(data: Vec<f32>, dims: [usize; 3], spacing: [f64; 3]) -> Imag
         &SequentialBackend,
     )
     .expect("invariant: test image shape matches flat data length")
+}
+
+fn mm(length: Length) -> f64 {
+    length.in_unit::<Millimeter>()
+}
+
+fn mm2(area: Area) -> f64 {
+    area.in_unit::<SquareMillimeter>()
+}
+
+/// `SquareMillimeter` is the millimetre product, so a value built in one unit
+/// reads back as the same number in the other.
+#[test]
+fn square_millimeter_matches_the_millimeter_product() {
+    type MillimeterProduct = Product<Millimeter, Millimeter>;
+    let area = Area::from_unit::<SquareMillimeter>(12.5);
+    assert_eq!(area.in_unit::<SquareMillimeter>(), 12.5);
+    assert_eq!(area.in_unit::<MillimeterProduct>(), 12.5);
+    assert_eq!(
+        <SquareMillimeter as Unit<AreaDimension>>::SCALE,
+        <MillimeterProduct as Unit<AreaDimension>>::SCALE
+    );
 }
 
 fn statistics(image: &Image<f32, B, 3>) -> Vec<LabelShapeStatisticsExtended> {
@@ -104,9 +130,9 @@ fn single_voxel_perimeter_matches_itk() {
     let img = make_label_image(data, [3, 3, 3], [1.0, 1.0, 1.0]);
     let stats = statistics(&img);
     assert!(
-        (stats[0].perimeter - 3.0040803078963907).abs() < 1e-9,
+        (mm2(stats[0].perimeter) - 3.0040803078963907).abs() < 1e-9,
         "single-voxel perimeter {} ≠ ITK 3.00408",
-        stats[0].perimeter
+        mm2(stats[0].perimeter)
     );
 }
 
@@ -119,9 +145,9 @@ fn solid_block_perimeter_matches_itk() {
     let stats = statistics(&img);
     assert_eq!(stats[0].count, 27);
     assert!(
-        (stats[0].perimeter - 41.070175434096235).abs() < 1e-9,
+        (mm2(stats[0].perimeter) - 41.070175434096235).abs() < 1e-9,
         "3×3×3 perimeter {} ≠ ITK 41.07018",
-        stats[0].perimeter
+        mm2(stats[0].perimeter)
     );
 }
 
@@ -182,7 +208,10 @@ fn solid_block_roundness_matches_itk() {
         (stats[0].roundness - 1.0597418272119552).abs() < 1e-9,
         "3×3×3 roundness {} ≠ ITK 1.05974",
         stats[0].roundness
-    );
+    ); // #1525: roundness is area / area, so the typed ratio is dimensionless.
+    let ratio: aequitas::systems::si::quantities::Dimensionless =
+        stats[0].equivalent_spherical_perimeter / stats[0].perimeter;
+    assert!((ratio.into_base() - stats[0].roundness).abs() < 1e-12);
 }
 
 /// Single voxel: roundness matches ITK `GetRoundness` (1.60980...). Feret is 0
@@ -195,7 +224,7 @@ fn single_voxel_roundness_matches_itk() {
     let img = make_label_image(data, [3, 3, 3], [1.0, 1.0, 1.0]);
     let stats = statistics(&img);
     assert!(
-        (stats[0].feret_diameter).abs() < 1e-9,
+        mm(stats[0].feret_diameter).abs() < 1e-9,
         "feret must be 0 for single voxel"
     );
     assert!(
@@ -213,7 +242,7 @@ fn line_feret_diameter() {
     let data = vec![1.0_f32; 5];
     let img = make_label_image(data, [1, 1, 5], [1.0, 1.0, 1.0]);
     let stats = statistics(&img);
-    assert!((stats[0].feret_diameter - 4.0).abs() < 1e-9);
+    assert!((mm(stats[0].feret_diameter) - 4.0).abs() < 1e-9);
 }
 
 /// Single voxel: Feret ≈ 0 (point).
@@ -223,7 +252,7 @@ fn single_voxel_feret_is_zero() {
     data[0] = 1.0;
     let img = make_label_image(data, [3, 3, 3], [1.0, 1.0, 1.0]);
     let stats = statistics(&img);
-    assert!((stats[0].feret_diameter - 0.0).abs() < 1e-6);
+    assert!((mm(stats[0].feret_diameter) - 0.0).abs() < 1e-6);
 }
 
 // ── Multiple labels ─────────────────────────────────────────────────────────
@@ -266,8 +295,8 @@ fn anisotropic_spacing_affects_moments() {
     // Counts are identical (voxel-space)
     assert_eq!(iso_stats[0].count, aniso_stats[0].count);
     // Physical surface area differs under anisotropic spacing.
-    assert!((iso_stats[0].perimeter - aniso_stats[0].perimeter).abs() > 0.01);
+    assert!((mm2(iso_stats[0].perimeter) - mm2(aniso_stats[0].perimeter)).abs() > 0.01);
     // Physical moments differ
     assert!(iso_stats[0].principal_moments != aniso_stats[0].principal_moments);
-    assert!((iso_stats[0].feret_diameter - aniso_stats[0].feret_diameter).abs() > 0.01);
+    assert!((mm(iso_stats[0].feret_diameter) - mm(aniso_stats[0].feret_diameter)).abs() > 0.01);
 }

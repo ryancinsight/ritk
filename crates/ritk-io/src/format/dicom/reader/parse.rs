@@ -132,7 +132,15 @@ pub(super) fn extract_dicom_metadata(
         part10_bytes: None,
         stored_padding: None,
         exact_pixels: None,
+        jpeg2000_sign_conflict: false,
+        mr_stack: None,
+        overlay_planes: Vec::new(),
     };
+
+    // Stored graphic overlays (60xx) decode with the instance. A malformed
+    // group is the decoder's typed error and fails the read, matching the
+    // contract of `decode_overlay_planes`.
+    slice_meta.overlay_planes = crate::format::overlay::decode_overlay_planes(obj)?;
 
     // --- Per-slice fields ---
     if slice_meta.sop_instance_uid.is_none()
@@ -192,14 +200,12 @@ pub(super) fn extract_dicom_metadata(
     // Transfer syntax from file meta (0002,0010), not main dataset.
     slice_meta.transfer_syntax_uid = uid_to_arraystring(obj.meta().transfer_syntax());
 
-    if let Ok(elem) = obj.element(DicomTag::new(0x0028, 0x0103)) {
-        slice_meta.pixel_representation = elem
-            .to_str()
-            .ok()
-            .and_then(|s| s.trim().parse().ok()) // parse u16
-            .and_then(|v: u16| PixelSignedness::try_from(v).ok())
-            .unwrap_or(PixelSignedness::Unsigned);
-    }
+    let declared_sign = obj
+        .get(ritk_dicom::tags::PIXEL_REPRESENTATION)
+        .and_then(|elem| elem.to_str().ok())
+        .and_then(|s| s.trim().parse::<u16>().ok())
+        .and_then(|v| PixelSignedness::try_from(v).ok());
+    slice_meta.pixel_representation = declared_sign.unwrap_or(PixelSignedness::Unsigned);
     if let Ok(elem) = obj.element(DicomTag::new(0x0028, 0x0100)) {
         slice_meta.bits_allocated = elem
             .to_str()
@@ -221,7 +227,7 @@ pub(super) fn extract_dicom_metadata(
         )?;
     }
     if grayscale && syntax.is_jpeg2000_family() {
-        slice_meta.exact_pixels = ritk_dicom::NativeScalarPixels::from_wide_jpeg2000(
+        let (exact, conflict) = ritk_dicom::NativeScalarPixels::inspect_jpeg2000(
             obj,
             ritk_dicom::PixelLayout {
                 rows: obj.element(ritk_dicom::tags::ROWS)?.to_num::<usize>()?,
@@ -234,6 +240,8 @@ pub(super) fn extract_dicom_metadata(
                 rescale_intercept: 0.0,
             },
         )?;
+        slice_meta.exact_pixels = exact;
+        slice_meta.jpeg2000_sign_conflict = declared_sign.is_some() && conflict;
     } else if grayscale
         && (!syntax.is_encapsulated() || syntax.has_native_frame_layout())
         && (slice_meta.bits_stored > 24 || scalar_encoding != ritk_dicom::ScalarEncoding::Integer)
@@ -257,7 +265,7 @@ pub(super) fn extract_dicom_metadata(
         .map(|value| slice_meta.value_unit.sample(value));
     slice_meta.window_width = first_voi_value(DicomTag::new(0x0028, 0x1051))
         .filter(|width| *width > 0.0)
-        .map(|value| slice_meta.value_unit.sample(value));
+        .map(|value| slice_meta.value_unit.interval(value));
     if let Ok(elem) = obj.element(DicomTag::new(0x0018, 0x1120)) {
         slice_meta.gantry_tilt = elem
             .to_str()
@@ -437,7 +445,12 @@ pub(super) fn extract_dicom_metadata(
         }
     }
 
-    preserve_unhandled_elements(obj, &mut slice_meta.preservation);
+    preserve_unhandled_elements(
+        obj,
+        &mut slice_meta.preservation,
+        slice_meta.sop_class_uid.as_deref().map(classify_sop_class)
+            == Some(SopClassKind::PetImageStorage),
+    );
     Ok((slice_meta, file_dim))
 }
 

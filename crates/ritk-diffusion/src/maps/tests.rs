@@ -162,7 +162,7 @@ fn a_supraphysical_fit_is_rejected() {
     assert_eq!(maps.mask(), [false], "above the free-water ceiling");
 
     let permissive = DiffusionMapsConfig {
-        diffusivity_ceiling: 1.0,
+        diffusivity_ceiling: diffusivity_from_mm2_per_s(1.0),
         ..unmasked()
     };
     let maps = fit(&scheme, &volumes, &permissive);
@@ -187,7 +187,7 @@ fn a_collapsed_rank_one_fit_is_rejected() {
 
     // Confirm it would otherwise have produced the impossible anisotropy.
     let permissive = DiffusionMapsConfig {
-        diffusivity_floor: 0.0,
+        diffusivity_floor: diffusivity_from_mm2_per_s(0.0),
         ..unmasked()
     };
     let maps = fit(&scheme, &volumes, &permissive);
@@ -291,4 +291,36 @@ fn a_nonsensical_bound_is_rejected_before_fitting() {
             ..
         }
     ));
+}
+
+#[test]
+fn reference_mask_retains_floor_rank_at_exact_jump() {
+    let reference: Vec<f64> = (1_u32..=100).rev().map(f64::from).collect();
+    let config = DiffusionMapsConfig {
+        background_fraction: 0.5,
+        ..Default::default()
+    };
+    // floor(100 * .98) is zero-based rank 98 => 99, not type 1's 98.
+    assert_eq!(mask_floor(&[reference.as_slice()], &[0], &config), 49.5);
+}
+
+#[test]
+fn reference_mask_keeps_nonfinite_voxels_under_total_order_policy() {
+    let config = DiffusionMapsConfig {
+        background_fraction: 0.5,
+        ..Default::default()
+    };
+    let reference = [1.0_f64, 2.0, f64::INFINITY];
+    assert_eq!(mask_floor(&[&reference], &[0], &config), f64::INFINITY);
+    let reference = [1.0_f64, 2.0, f64::NAN];
+    assert!(mask_floor(&[&reference], &[0], &config).is_nan());
+}
+
+#[test]
+fn empty_reference_series_produces_empty_maps() {
+    let scheme = scheme(30);
+    let volumes = vec![Vec::<f64>::new(); scheme.len()];
+    let result = fit(&scheme, &volumes, &DiffusionMapsConfig::default());
+    assert!(result.mask.is_empty());
+    assert!(result.eigenvalues.is_empty());
 }

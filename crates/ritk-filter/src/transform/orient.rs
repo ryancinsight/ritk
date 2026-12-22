@@ -171,13 +171,12 @@ impl OrientImageFilter {
             geometry.spacing(),
             geometry.direction(),
         );
-        crate::native_support::rebuild_with_metadata(
+        Image::from_flat_on(
             grid.values.into_owned(),
             grid.dims,
             grid.origin,
             grid.spacing,
             out_dir,
-            image,
             backend,
         )
     }

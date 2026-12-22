@@ -1,6 +1,10 @@
 name: Crates.io Release
 
 on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/rust-release.yml', 'scripts/check_packaged_geometry.py']
+    types: [opened, synchronize, reopened, ready_for_review]
   release:
     types: [published]
   push:
@@ -22,8 +26,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: crates-release-${{ github.event.release.tag_name || inputs.package || github.event_name }}
-  cancel-in-progress: false
+  group: crates-release-${{ github.event.release.tag_name || inputs.package || github.event.pull_request.number || github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # A public-surface break the manifest version does not cover
@@ -39,7 +43,7 @@ jobs:
     with:
       release-gate: true
       baseline-source: locked-registry
-      package: ritk-analyze,ritk-annotation,ritk-codecs,ritk-core,ritk-dicom,ritk-diffusion-scheme,ritk-filter,ritk-image,ritk-interpolation,ritk-io,ritk-jpeg,ritk-metaimage,ritk-mgh,ritk-mif,ritk-minc,ritk-model,ritk-morphology,ritk-nifti,ritk-nrrd,ritk-png,ritk-registration,ritk-segmentation,ritk-spatial,ritk-statistics,ritk-tensor-ops,ritk-tiff,ritk-transform,ritk-vtk,ritk-wgpu-compat
+      package: ritk-analyze,ritk-annotation,ritk-block-matching,ritk-codecs,ritk-core,ritk-dicom,ritk-diffusion-scheme,ritk-filter,ritk-image,ritk-image-io,ritk-interpolation,ritk-io,ritk-jpeg,ritk-metaimage,ritk-mgh,ritk-mif,ritk-minc,ritk-model,ritk-morphology,ritk-nifti,ritk-nrrd,ritk-parcellation,ritk-png,ritk-registration,ritk-segmentation,ritk-spatial,ritk-statistics,ritk-tensor-ops,ritk-tiff,ritk-transform,ritk-vtk,ritk-wgpu-compat
       rust-toolchain: 1.97.0
     permissions:
       contents: read
@@ -74,41 +78,77 @@ jobs:
     with:
       rust-toolchain: "1.97.0"
       semver-baseline-source: locked-registry
-      # ritk-io 0.9.1 is released explicitly after the merged wheel passes the
-      # retained skull CT matrix. Re-enroll ritk-io for a later automatic release.
-      # Keep ritk-segmentation 0.6.1 out of automatic publication until
-      # the registry consumer and package compatibility checks pass.
-      # ADR 0070 holds ritk-spatial 0.7.0 for a coordinated downstream release.
-      # ritk-vtk 0.6.0 requires that same spatial release. Re-enroll it after
-      # the published dependency resolves and the VTK package verifies.
-      # ADR 0072 holds ritk-codecs 0.9.0 and ritk-dicom 0.7.0 until the
-      # coordinated provider release and downstream consumers are approved.
-      cohort-json: >-
+      # Only these reviewed versions can enter automatic publication.
+      cohort-json: &cohort >-
         {
-          "ritk-analyze": "0.5.1",
-          "ritk-annotation": "0.5.0",
-          "ritk-block-matching": "0.2.0",
-          "ritk-core": "0.12.0",
-          "ritk-diffusion-scheme": "0.5.0",
-          "ritk-filter": "0.6.1",
-          "ritk-image": "0.6.0",
-          "ritk-image-io": "0.2.0",
-          "ritk-interpolation": "0.7.0",
-          "ritk-jpeg": "0.5.0",
-          "ritk-metaimage": "0.4.1",
-          "ritk-mgh": "0.7.0",
-          "ritk-mif": "0.4.0",
-          "ritk-minc": "0.5.0",
-          "ritk-model": "0.5.0",
-          "ritk-morphology": "0.2.1",
-          "ritk-nifti": "0.5.1",
-          "ritk-nrrd": "0.4.0",
-          "ritk-parcellation": "0.3.0",
-          "ritk-png": "0.4.0",
-          "ritk-registration": "0.57.0",
-          "ritk-statistics": "0.7.0",
-          "ritk-tensor-ops": "0.4.0",
-          "ritk-tiff": "0.4.0",
-          "ritk-transform": "0.4.0",
-          "ritk-wgpu-compat": "0.2.1"
+          "ritk-analyze": "0.8.0",
+          "ritk-annotation": "0.8.0",
+          "ritk-codecs": "0.10.0",
+          "ritk-core": "0.15.0",
+          "ritk-dicom": "0.8.0",
+          "ritk-diffusion-scheme": "0.8.0",
+          "ritk-filter": "0.8.0",
+          "ritk-image": "0.9.0",
+          "ritk-image-io": "0.5.0",
+          "ritk-interpolation": "0.9.0",
+          "ritk-io": "0.11.0",
+          "ritk-jpeg": "0.7.0",
+          "ritk-metaimage": "0.6.0",
+          "ritk-mgh": "0.9.0",
+          "ritk-mif": "0.6.0",
+          "ritk-minc": "0.7.0",
+          "ritk-model": "0.6.0",
+          "ritk-nifti": "0.8.0",
+          "ritk-nrrd": "0.6.0",
+          "ritk-parcellation": "0.6.0",
+          "ritk-registration": "0.59.0",
+          "ritk-segmentation": "0.8.0",
+          "ritk-spatial": "0.9.0",
+          "ritk-statistics": "0.10.0",
+          "ritk-tensor-ops": "0.7.0",
+          "ritk-tiff": "0.6.0",
+          "ritk-transform": "0.6.0",
+          "ritk-vtk": "0.7.0"
         }
+
+  # Exercise the same pinned Atlas planner on release-list changes.
+  # The PR jobs have no write or OIDC permissions.
+  check-archives:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      packages: ${{ steps.plan.outputs.packages }}
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        with:
+          toolchain: "1.97.0"
+      - id: plan
+        uses: ryancinsight/atlas/.github/actions/crates-pending@4afb6483587438cb41aba1aa11adde826da29bda
+        with:
+          command: plan
+          cohort-json: *cohort
+      - name: Check public geometry types from the packaged crates
+        env:
+          PENDING: ${{ steps.plan.outputs.packages }}
+          RUSTUP_TOOLCHAIN: "1.97.0"
+        run: python3 scripts/check_packaged_geometry.py
+
+  check-release-api:
+    needs: check-archives
+    if: github.event_name == 'pull_request' && needs.check-archives.outputs.count != '0'
+    uses: ryancinsight/atlas/.github/workflows/semver-gate.yml@4afb6483587438cb41aba1aa11adde826da29bda
+    permissions:
+      contents: read
+    with:
+      release-gate: true
+      package: ${{ needs.check-archives.outputs.packages }}
+      baseline-source: locked-registry
+      rust-toolchain: "1.97.0"
+      atlas-ref: 4afb6483587438cb41aba1aa11adde826da29bda

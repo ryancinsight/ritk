@@ -3,7 +3,7 @@
 use pyo3::prelude::*;
 
 use ritk_diffusion::maps::{fit_diffusion_maps, DiffusionMapsConfig};
-use ritk_diffusion_scheme::{DiffusionWeighting, GradientDirection, GradientFrame, GradientScheme};
+use ritk_diffusion_scheme::{from_fsl_parts, DiffusionWeighting, GradientScheme};
 
 use crate::diffusion::maps::PyDiffusionMaps;
 use crate::errors::{RitkPyError, RitkResult};
@@ -96,22 +96,50 @@ pub fn fit_tensor_maps(
 
 /// Build a gradient scheme from paired b-values and directions.
 fn scheme_from(bvals: &[f64], bvecs: &[[f64; 3]]) -> RitkResult<GradientScheme> {
-    let mut entries = Vec::with_capacity(bvals.len());
-    for (index, (bval, bvec)) in bvals.iter().zip(bvecs).enumerate() {
+    if bvals.len() != bvecs.len() {
+        return Err(RitkPyError::value(
+            "b-values and b-vectors have different counts",
+        ));
+    }
+    let mut weightings = Vec::with_capacity(bvals.len());
+    for (index, bval) in bvals.iter().enumerate() {
         let weighting =
             DiffusionWeighting::from_seconds_per_square_millimeter(*bval).map_err(|error| {
                 RitkPyError::value(format!("b-value {index} ({bval}) is not usable: {error}"))
             })?;
-        entries.push(
-            GradientDirection::new(weighting, ritk_spatial::Vector::new(*bvec)).map_err(
-                |error| {
-                    RitkPyError::value(format!(
-                        "direction {index} ({bvec:?}) is not usable: {error}"
-                    ))
-                },
-            )?,
-        );
+        weightings.push(weighting);
     }
-    GradientScheme::new(entries, GradientFrame::ImageAxis)
-        .map_err(|error| RitkPyError::value(format!("building the gradient scheme: {error}")))
+    from_fsl_parts(
+        weightings,
+        bvecs
+            .iter()
+            .copied()
+            .map(ritk_spatial::Vector::new)
+            .collect(),
+    )
+    .map_err(|error| RitkPyError::value(format!("building the gradient scheme: {error}")))
+}
+
+/// Diagnose DKI acquisition eligibility without loading or modifying images.
+///
+/// Returns the same JSON-compatible fields as `ritk dwi diagnose-dki`.
+/// Noneligible schemes are represented by an eligibility status, not an
+/// import failure. Invalid or missing acquisition metadata raises ValueError.
+#[pyfunction]
+pub fn diagnose_dki_scheme(
+    py: Python<'_>,
+    bvals: Vec<f64>,
+    bvecs: Vec<[f64; 3]>,
+) -> RitkResult<Py<PyAny>> {
+    let scheme = scheme_from(&bvals, &bvecs)?;
+    let report = py
+        .detach(|| {
+            ritk_diffusion::dki::diagnose_dki_scheme(
+                &scheme,
+                ritk_diffusion::dki::KtiConfig::default().b0_threshold(),
+            )
+        })
+        .map_err(RitkPyError::value)?;
+    let json = serde_json::to_string(&report).map_err(RitkPyError::runtime)?;
+    Ok(py.import("json")?.call_method1("loads", (json,))?.unbind())
 }

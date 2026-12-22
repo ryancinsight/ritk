@@ -94,6 +94,7 @@ pub struct PresentationSnapshot {
     slice_indices: [usize; 3],
     slice_counts: [usize; 3],
     window_level: WindowLevel,
+    voi_table: bool,
     cine_enabled: bool,
     cine_fps: f32,
     zoom: f32,
@@ -161,6 +162,12 @@ impl PresentationSnapshot {
     #[must_use]
     pub const fn window_level(self) -> WindowLevel {
         self.window_level
+    }
+
+    /// Returns whether the slice shows the file's VOI LUT instead of the window.
+    #[must_use]
+    pub const fn voi_table(self) -> bool {
+        self.voi_table
     }
 
     /// Returns whether cine playback is enabled.
@@ -251,6 +258,11 @@ impl PresentationSnapshot {
         self
     }
 
+    pub(crate) const fn with_voi_table(mut self, voi_table: bool) -> Self {
+        self.voi_table = voi_table;
+        self
+    }
+
     pub(crate) fn from_parts(
         revision: u64,
         loaded: bool,
@@ -287,6 +299,7 @@ impl PresentationSnapshot {
             slice_indices,
             slice_counts,
             window_level,
+            voi_table: false,
             cine_enabled,
             cine_fps,
             zoom,

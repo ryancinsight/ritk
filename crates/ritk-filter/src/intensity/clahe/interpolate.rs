@@ -11,7 +11,7 @@
 
 #[cfg(test)]
 use super::tile_cdf::build_tile_cdf;
-use super::tile_cdf::build_tile_cdf_into;
+use super::tile_cdf::{build_tile_cdf_into, ClaheGrid};
 
 #[derive(Clone, Copy)]
 pub(super) struct SliceParameters {
@@ -34,7 +34,8 @@ pub(super) struct SliceParameters {
 /// # Invariant
 /// Output values lie in `[v_min, v_max]` where `v_min/v_max` are the
 /// minimum and maximum finite values of `pixels`. When all values are
-/// identical (span = 0), output equals input.
+/// identical (span = 0), output equals input. Non-finite pixels are passed
+/// through and are not counted in any tile histogram.
 pub(super) fn clahe_2d_with_scratch(
     pixels: &[f32],
     parameters: SliceParameters,
@@ -66,6 +67,9 @@ pub(super) fn clahe_2d_with_scratch(
         }
         (mn, mx)
     };
+    let Ok(grid) = ClaheGrid::uniform(v_min, v_max, bins) else {
+        return pixels.to_vec();
+    };
 
     // Clamp tile counts to valid range.
     let n_ty = n_tiles_y.max(1).min(rows);
@@ -93,7 +97,7 @@ pub(super) fn clahe_2d_with_scratch(
             let tile_hist = &mut scratch.histograms[tile_offset..tile_offset + bins];
             let tile_cdf = &mut scratch.cdfs[tile_offset..tile_offset + bins];
             build_tile_cdf_into(
-                pixels, y0, y1, x0, x1, cols, v_min, v_max, bins, clip_limit, tile_hist, tile_cdf,
+                pixels, y0, y1, x0, x1, cols, &grid, clip_limit, tile_hist, tile_cdf,
             );
         }
     }
@@ -105,8 +109,10 @@ pub(super) fn clahe_2d_with_scratch(
     for y in 0..rows {
         for x in 0..cols {
             let v = pixels[y * cols + x];
-            let normalized = ((v - v_min) / span).clamp(0.0, 1.0);
-            let bin = ((normalized * (bins as f32 - 1.0)).floor() as usize).min(bins - 1);
+            let Some(bin) = grid.index(v) else {
+                scratch.output[y * cols + x] = v;
+                continue;
+            };
 
             // Fractional tile coordinates centered on tile midpoints.
             let ty_f = (y as f32 - tile_h * 0.5) / tile_h;
@@ -169,6 +175,9 @@ pub(super) fn clahe_2d(
         }
         (mn, mx)
     };
+    let Ok(grid) = ClaheGrid::uniform(v_min, v_max, bins) else {
+        return pixels.to_vec();
+    };
 
     let n_ty = n_tiles_y.max(1).min(rows);
     let n_tx = n_tiles_x.max(1).min(cols);
@@ -199,8 +208,10 @@ pub(super) fn clahe_2d(
     for y in 0..rows {
         for x in 0..cols {
             let v = pixels[y * cols + x];
-            let normalized = ((v - v_min) / span).clamp(0.0, 1.0);
-            let bin = ((normalized * (bins as f32 - 1.0)).floor() as usize).min(bins - 1);
+            let Some(bin) = grid.index(v) else {
+                output[y * cols + x] = v;
+                continue;
+            };
 
             let ty_f = (y as f32 - tile_h * 0.5) / tile_h;
             let tx_f = (x as f32 - tile_w * 0.5) / tile_w;

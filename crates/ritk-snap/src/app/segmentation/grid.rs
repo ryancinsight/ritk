@@ -2,7 +2,7 @@
 use crate::{geometry::affine::AffineTransform, LoadedVolume};
 use anyhow::{ensure, Result};
 
-pub(super) struct Grid<'a> {
+pub(crate) struct Grid<'a> {
     pub volume: &'a LoadedVolume,
     pub affine: AffineTransform,
 }

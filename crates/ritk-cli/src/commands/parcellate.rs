@@ -272,12 +272,7 @@ fn write_agreement(
         agreement,
         &device,
     )?;
-    let image = ritk_image::Image::new(
-        tensor,
-        *subject.origin(),
-        *subject.spacing(),
-        *subject.direction(),
-    )?;
+    let image = ritk_image::Image::new_like(tensor, subject)?;
     let format = super::infer_format(path)
         .with_context(|| format!("cannot infer an image format from {}", path.display()))?;
     write_image(path, &image, format)

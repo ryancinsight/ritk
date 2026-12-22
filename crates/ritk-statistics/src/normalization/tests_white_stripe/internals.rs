@@ -1,23 +1,37 @@
-use super::super::{empirical_cdf_rank, find_mode_in_range, quantile_sorted, silverman_bandwidth};
-
-// ── Internal: quantile_sorted ─────────────────────────────────────────
+use super::super::{
+    compute_white_stripe, empirical_cdf_rank, find_mode_in_range, silverman_bandwidth, MriContrast,
+    WhiteStripeConfig,
+};
 
 #[test]
-fn test_quantile_sorted_basic() {
-    let sorted = vec![1.0, 2.0, 3.0, 4.0, 5.0];
-    assert!((quantile_sorted(&sorted, 0.0) - 1.0).abs() < 1e-10);
-    assert!((quantile_sorted(&sorted, 1.0) - 5.0).abs() < 1e-10);
-    assert!((quantile_sorted(&sorted, 0.5) - 3.0).abs() < 1e-10);
-    assert!((quantile_sorted(&sorted, 0.25) - 2.0).abs() < 1e-10);
-    assert!((quantile_sorted(&sorted, 0.75) - 4.0).abs() < 1e-10);
+fn stripe_selection_uses_type7_boundaries() {
+    let result = compute_white_stripe(
+        &[1.0, 2.0, 3.0, 4.0],
+        None,
+        &WhiteStripeConfig {
+            contrast: MriContrast::T1,
+            width: 0.475,
+            num_bins: 31,
+            bandwidth: Some(0.02),
+        },
+    );
+    // The rightmost KDE mode is 4; continuity-corrected p_wm is 7/8.
+    // p_lo = .4 gives the type 7 bound 2.2, so only 3 and 4 form the stripe.
+    // A floor-rank or type 1 bound would be 2 and incorrectly admit voxel 2.
+    assert_eq!(result.wm_peak, 4.0);
+    assert_eq!(result.stripe_size, 2);
+    assert_eq!(result.mu, 3.5);
+    assert_eq!(result.sigma, 0.5);
+    assert!((result.normalized[2] + 1.0).abs() < 1e-6);
+    assert!((result.normalized[3] - 1.0).abs() < 1e-6);
 }
 
 #[test]
-fn test_quantile_sorted_single() {
-    let sorted = vec![42.0];
-    assert!((quantile_sorted(&sorted, 0.0) - 42.0).abs() < 1e-10);
-    assert!((quantile_sorted(&sorted, 0.5) - 42.0).abs() < 1e-10);
-    assert!((quantile_sorted(&sorted, 1.0) - 42.0).abs() < 1e-10);
+fn silverman_bandwidth_uses_type7_iqr() {
+    // R/NumPy type 7: Q1=.75, Q3=26.5; this IQR controls bandwidth.
+    // Type 1 IQR=2 and floor-rank IQR=99 would both produce different h.
+    let expected = 0.9 * (25.75 / 1.34) * 4.0_f64.powf(-0.2);
+    assert!((silverman_bandwidth(&[0.0, 1.0, 2.0, 100.0]) - expected).abs() < 1e-12);
 }
 
 // ── Internal: silverman_bandwidth ─────────────────────────────────────

@@ -38,13 +38,23 @@
 //!
 //! [Jensen et al. (2005)](https://doi.org/10.1002/mrm.20508)
 
+use std::sync::Arc;
+
 use coeus_optim::{
     levenberg_marquardt, LeastSquaresProblem, LeastSquaresReport, LevenbergMarquardtConfig,
     ProblemError,
 };
-use ritk_diffusion_scheme::{DiffusionWeighting, GradientFrame, GradientScheme};
+use ritk_diffusion_scheme::{
+    diffusivity_from_mm2_per_s, DiffusionWeighting, GradientFrame, GradientScheme,
+};
 
 use crate::dti::{self, DtiConfig, DtiError};
+
+mod diagnostics;
+pub use diagnostics::{
+    diagnose_dki_scheme, DkiEligibility, DkiSchemeDiagnostics, MAX_CONDITION_NUMBER,
+    RANK_RELATIVE_TOLERANCE, SHELL_RELATIVE_SPAN,
+};
 
 // ── Error ─────────────────────────────────────────────────────────────────────
 
@@ -74,6 +84,15 @@ pub enum KtiError {
     /// No samples exceed the configured b0 threshold.
     #[error("gradient scheme has no diffusion-weighted volumes")]
     NoDwiDirections,
+    /// The acquisition cannot identify an unrestricted DKI tensor.
+    #[error("DKI not eligible: {diagnostics:?}; use a qualified alternative analysis")]
+    UnidentifiableScheme {
+        /// Acquisition-level rank, conditioning and reason.
+        diagnostics: DkiSchemeDiagnostics,
+    },
+    /// The shared numerical diagnostic could not be evaluated.
+    #[error("DKI design diagnostics failed: {0}")]
+    DesignFailed(String),
     /// Mean b0 signal is not finite and strictly positive.
     #[error("baseline signal S0 must be finite and positive, got {value}")]
     InvalidBaseline {
@@ -280,6 +299,7 @@ pub struct DiffusionKurtosisTensor {
     iterations: usize,
     gradient_norm: f64,
     frame: GradientFrame,
+    diagnostics: Arc<DkiSchemeDiagnostics>,
 }
 
 impl DiffusionKurtosisTensor {
@@ -357,14 +377,20 @@ impl DiffusionKurtosisTensor {
         self.baseline_signal
     }
 
-    /// `0.5‖r‖²` after the Levenberg-Marquardt solve.
+    /// `‖r‖₂` after the Levenberg-Marquardt solve.
     #[must_use]
     pub const fn residual_norm(&self) -> f64 {
         self.residual_norm
     }
 
+    /// Acquisition-only identifiability diagnostics from the prepared scheme.
+    #[must_use]
+    pub fn scheme_diagnostics(&self) -> DkiSchemeDiagnostics {
+        *self.diagnostics
+    }
+
     /// Whether a derived convergence criterion (gradient, step, or cost)
-    /// was met.
+    /// was met. This is not a guarantee of data quality or parameter accuracy.
     #[must_use]
     pub const fn converged(&self) -> bool {
         self.converged
@@ -388,10 +414,43 @@ impl DiffusionKurtosisTensor {
         self.frame
     }
 
+    /// Predicted signal at a unit gradient direction using a typed weighting.
+    ///
+    /// Computes both `b · D(g)` and `b · MD` through
+    /// [`DiffusionWeighting::attenuation_exponent`] in canonical SI units.
+    ///
+    /// ```compile_fail
+    /// use ritk_diffusion::dki::DiffusionKurtosisTensor;
+    /// use ritk_diffusion_scheme::diffusivity_from_mm2_per_s;
+    ///
+    /// fn check(tensor: &DiffusionKurtosisTensor) {
+    ///     let d = diffusivity_from_mm2_per_s(1.0e-3);
+    ///     let _ = tensor.predict_signal_weighted([1.0, 0.0, 0.0], d);
+    /// }
+    /// ```
+    #[must_use]
+    pub fn predict_signal_weighted(
+        &self,
+        direction: [f64; 3],
+        weighting: DiffusionWeighting,
+    ) -> f64 {
+        let b_d = *weighting
+            .attenuation_exponent(diffusivity_from_mm2_per_s(self.quadratic_form(direction)))
+            .as_base();
+        let b_md = *weighting
+            .attenuation_exponent(diffusivity_from_mm2_per_s(self.md()))
+            .as_base();
+        let w_app = compute_w_contraction(&self.elements_w, direction);
+        self.baseline_signal * (-b_d + (b_md.powi(2) / 6.0) * w_app).exp()
+    }
+
     /// Predicted signal at a unit gradient direction for a given b-value
     /// using the full DKI model.
     #[must_use]
     pub fn predict_signal(&self, direction: [f64; 3], b_value: f64) -> f64 {
+        if let Ok(weighting) = DiffusionWeighting::from_seconds_per_square_millimeter(b_value) {
+            return self.predict_signal_weighted(direction, weighting);
+        }
         let d_app = self.quadratic_form(direction);
         let md = self.md();
         let w_app = compute_w_contraction(&self.elements_w, direction);
@@ -447,16 +506,16 @@ fn compute_w_contraction(w: &[f64; 15], g: [f64; 3]) -> f64 {
 ///
 /// Parameters are `[Dxx, ..., Dyz, W_xxxx, ..., W_xyxz]` (21 elements).
 /// Each residual is `ln(S_i/S₀) + b_i·D(g_i) − (b_i²/6)·MD²·W(g_i)`.
-struct DkiProblem {
-    /// Cached b-values for each DWI acquisition.
-    b_values: Vec<f64>,
+struct DkiProblem<'a> {
+    /// Cached typed diffusion weightings for each DWI acquisition.
+    weightings: &'a [DiffusionWeighting],
     /// Cached gradient directions [gx, gy, gz] for each DWI acquisition.
-    directions: Vec<[f64; 3]>,
+    directions: &'a [[f64; 3]],
     /// Normalised log-signals `ln(S_i/S₀)` for each DWI acquisition.
     log_signals: Vec<f64>,
 }
 
-impl LeastSquaresProblem<f64> for DkiProblem {
+impl LeastSquaresProblem<f64> for DkiProblem<'_> {
     fn residual_count(&self) -> usize {
         self.log_signals.len()
     }
@@ -468,22 +527,26 @@ impl LeastSquaresProblem<f64> for DkiProblem {
     fn residuals(&self, parameters: &[f64], residuals: &mut [f64]) -> Result<(), ProblemError> {
         let d = &parameters[D_OFFSET..D_OFFSET + 6];
         let w = &parameters[W_OFFSET..W_OFFSET + 15];
-        let md = (d[0] + d[1] + d[2]) / 3.0;
+        let md = diffusivity_from_mm2_per_s((d[0] + d[1] + d[2]) / 3.0);
 
         for (i, slot) in residuals.iter_mut().enumerate() {
-            let b = self.b_values[i];
+            let b = self.weightings[i];
             let [gx, gy, gz] = self.directions[i];
 
-            let d_app = d[0] * gx * gx
-                + d[1] * gy * gy
-                + d[2] * gz * gz
-                + 2.0 * d[3] * gx * gy
-                + 2.0 * d[4] * gx * gz
-                + 2.0 * d[5] * gy * gz;
+            let d_app = diffusivity_from_mm2_per_s(
+                d[0] * gx * gx
+                    + d[1] * gy * gy
+                    + d[2] * gz * gz
+                    + 2.0 * d[3] * gx * gy
+                    + 2.0 * d[4] * gx * gz
+                    + 2.0 * d[5] * gy * gz,
+            );
 
             let w_app = compute_w_contraction_slice(w, gx, gy, gz);
+            let b_d = *b.attenuation_exponent(d_app).as_base();
+            let b_md = *b.attenuation_exponent(md).as_base();
 
-            let predicted = -b * d_app + (b.powi(2) / 6.0) * md.powi(2) * w_app;
+            let predicted = -b_d + (b_md.powi(2) / 6.0) * w_app;
             *slot = self.log_signals[i] - predicted;
         }
         Ok(())
@@ -492,35 +555,36 @@ impl LeastSquaresProblem<f64> for DkiProblem {
     fn jacobian(&self, parameters: &[f64], jacobian: &mut [f64]) -> Result<(), ProblemError> {
         let d = &parameters[D_OFFSET..D_OFFSET + 6];
         let w = &parameters[W_OFFSET..W_OFFSET + 15];
-        let md = (d[0] + d[1] + d[2]) / 3.0;
-        let md_sq = md * md;
+        let md = diffusivity_from_mm2_per_s((d[0] + d[1] + d[2]) / 3.0);
 
         for (i, (b, [gx, gy, gz])) in self
-            .b_values
+            .weightings
             .iter()
             .copied()
             .zip(self.directions.iter().copied())
             .enumerate()
         {
             let w_app = compute_w_contraction_slice(w, gx, gy, gz);
+            let b_val = b.seconds_per_square_millimeter();
+            let b_md = *b.attenuation_exponent(md).as_base();
 
             let base = i * PARAMETER_COUNT;
 
             // ── D derivatives ──────────────────────────────────────────────
             // ∂r/∂Dkk = b·g_k² − (b²/9)·MD·W(g)   (MD derivative via chain rule)
             // ∂r/∂Dkl = 2·b·g_k·g_l                (no MD dependence for off-diag)
-            let md_term = -(b.powi(2) / 9.0) * md * w_app;
+            let md_term = -(b_val * b_md / 9.0) * w_app;
 
-            jacobian[base] = b * gx * gx + md_term; // Dxx
-            jacobian[base + 1] = b * gy * gy + md_term; // Dyy
-            jacobian[base + 2] = b * gz * gz + md_term; // Dzz
-            jacobian[base + 3] = 2.0 * b * gx * gy; // Dxy
-            jacobian[base + 4] = 2.0 * b * gx * gz; // Dxz
-            jacobian[base + 5] = 2.0 * b * gy * gz; // Dyz
+            jacobian[base] = b_val * gx * gx + md_term; // Dxx
+            jacobian[base + 1] = b_val * gy * gy + md_term; // Dyy
+            jacobian[base + 2] = b_val * gz * gz + md_term; // Dzz
+            jacobian[base + 3] = 2.0 * b_val * gx * gy; // Dxy
+            jacobian[base + 4] = 2.0 * b_val * gx * gz; // Dxz
+            jacobian[base + 5] = 2.0 * b_val * gy * gz; // Dyz
 
             // ── W derivatives ──────────────────────────────────────────────
             // ∂r/∂W_j = −(b²/6)·MD²·m_j·(g-power monomial)
-            let factor = -(b.powi(2) / 6.0) * md_sq;
+            let factor = -(b_md.powi(2) / 6.0);
             for (j, element) in W_ELEMENTS.iter().enumerate() {
                 jacobian[base + W_OFFSET + j] = factor * element.monomial(gx, gy, gz);
             }
@@ -550,9 +614,10 @@ fn compute_w_contraction_slice(w: &[f64], gx: f64, gy: f64, gz: f64) -> f64 {
 /// 2. Levenberg-Marquardt refines D and fits the kurtosis tensor W
 ///    simultaneously.
 ///
-/// The solver requires at least 21 DWI directions with non-zero b-values
-/// distributed across shells (a single-shell scheme cannot disambiguate
-/// the quadratic D term from the quartic W term).
+/// Before fitting, a dimensionless undamped design must pass
+/// [`diagnose_dki_scheme`]. A single shell, deficient rank or unacceptable
+/// conditioning is a DKI-specific error; the image remains importable.
+/// For repeated voxel fits use [`PreparedDki`] to diagnose only once.
 ///
 /// # Errors
 ///
@@ -565,7 +630,71 @@ pub fn estimate_dki(
     signals: &[f64],
     config: &KtiConfig,
 ) -> Result<DiffusionKurtosisTensor, KtiError> {
-    // ── Validation ────────────────────────────────────────────────────────
+    validate_signal_shape(scheme, signals)?;
+    fit_prepared(&PreparedDki::new(scheme, config)?, signals)
+}
+
+/// A checked DKI scheme to reuse across independent voxel fits.
+///
+/// Borrowing the scheme and config prevents diagnostics being reused for a
+/// different b0 threshold, frame, gradient order or protocol.
+#[derive(Debug)]
+pub struct PreparedDki<'a> {
+    scheme: &'a GradientScheme,
+    config: &'a KtiConfig,
+    diagnostics: Arc<DkiSchemeDiagnostics>,
+    b0_indices: Vec<usize>,
+    dwi_indices: Vec<usize>,
+    weightings: Vec<DiffusionWeighting>,
+    directions: Vec<[f64; 3]>,
+}
+
+impl<'a> PreparedDki<'a> {
+    /// Validate the acquisition design once.
+    ///
+    /// # Errors
+    /// Returns typed errors for non-identifiable or invalid designs.
+    pub fn new(scheme: &'a GradientScheme, config: &'a KtiConfig) -> Result<Self, KtiError> {
+        let diagnostics = diagnose_dki_scheme(scheme, config.b0_threshold())?;
+        if diagnostics.eligibility != DkiEligibility::Eligible {
+            return Err(KtiError::UnidentifiableScheme { diagnostics });
+        }
+        let dwi_indices = scheme.dwi_indices(config.b0_threshold());
+        let (weightings, directions) = dwi_indices
+            .iter()
+            .map(|&i| {
+                let entry = &scheme.directions()[i];
+                (entry.weighting(), entry.direction().to_array())
+            })
+            .unzip();
+        Ok(Self {
+            scheme,
+            config,
+            diagnostics: Arc::new(diagnostics),
+            b0_indices: scheme.b0_indices(config.b0_threshold()),
+            dwi_indices,
+            weightings,
+            directions,
+        })
+    }
+
+    /// Scheme-level rank and conditioning.
+    #[must_use]
+    pub fn diagnostics(&self) -> DkiSchemeDiagnostics {
+        *self.diagnostics
+    }
+
+    /// Estimate one voxel without repeating the design decomposition.
+    ///
+    /// # Errors
+    /// Invalid signal, baseline, initial fit or nonlinear fit.
+    pub fn fit(&self, signals: &[f64]) -> Result<DiffusionKurtosisTensor, KtiError> {
+        validate_signal_shape(self.scheme, signals)?;
+        fit_prepared(self, signals)
+    }
+}
+
+fn validate_signal_shape(scheme: &GradientScheme, signals: &[f64]) -> Result<(), KtiError> {
     if signals.len() != scheme.len() {
         return Err(KtiError::SignalLengthMismatch {
             signal_count: signals.len(),
@@ -581,17 +710,19 @@ pub fn estimate_dki(
         return Err(KtiError::NonFiniteSignal { index, value });
     }
 
-    let b0_indices = scheme.b0_indices(config.b0_threshold());
-    let dwi_indices = scheme.dwi_indices(config.b0_threshold());
-    if b0_indices.is_empty() {
-        return Err(KtiError::NoB0Volumes);
-    }
-    if dwi_indices.is_empty() {
-        return Err(KtiError::NoDwiDirections);
-    }
+    Ok(())
+}
 
-    let baseline_signal =
-        b0_indices.iter().map(|index| signals[*index]).sum::<f64>() / b0_indices.len() as f64;
+fn fit_prepared(
+    prepared: &PreparedDki<'_>,
+    signals: &[f64],
+) -> Result<DiffusionKurtosisTensor, KtiError> {
+    let scheme = prepared.scheme;
+    let config = prepared.config;
+    let b0_indices = &prepared.b0_indices;
+    let dwi_indices = &prepared.dwi_indices;
+
+    let baseline_signal = dti::baseline_mean(signals, b0_indices);
     if !baseline_signal.is_finite() || baseline_signal <= 0.0 {
         return Err(KtiError::InvalidBaseline {
             value: baseline_signal,
@@ -602,15 +733,11 @@ pub fn estimate_dki(
     let dti_tensor = dti::estimate_dti(scheme, signals, DtiConfig::new(config.b0_threshold()))?;
 
     // ── Stage 2: Levenberg-Marquardt ──────────────────────────────────────
-    // Collect DWI acquisitions: b-values, directions, and log-normalised signals.
-    let n_dwi = dwi_indices.len();
-    let mut b_values = Vec::with_capacity(n_dwi);
-    let mut directions = Vec::with_capacity(n_dwi);
-    let mut log_signals = Vec::with_capacity(n_dwi);
+    // Only voxel-dependent log signals are allocated here; the immutable
+    // acquisition order, b-values and directions are shared by all fits.
+    let mut log_signals = Vec::with_capacity(dwi_indices.len());
 
-    for &global_index in &dwi_indices {
-        let entry = &scheme.directions()[global_index];
-        let b = entry.weighting().seconds_per_square_millimeter();
+    for &global_index in dwi_indices {
         let signal = signals[global_index];
         let normalised = signal / baseline_signal;
         if !normalised.is_finite() || normalised <= 0.0 {
@@ -619,8 +746,6 @@ pub fn estimate_dki(
                 value: normalised,
             });
         }
-        b_values.push(b);
-        directions.push(entry.direction().to_array());
         log_signals.push(normalised.ln());
     }
 
@@ -629,8 +754,8 @@ pub fn estimate_dki(
     initial[..6].copy_from_slice(dti_tensor.elements());
 
     let problem = DkiProblem {
-        b_values,
-        directions,
+        weightings: &prepared.weightings,
+        directions: &prepared.directions,
         log_signals,
     };
 
@@ -695,6 +820,7 @@ pub fn estimate_dki(
         iterations: report.iterations,
         gradient_norm: report.gradient_norm,
         frame: scheme.frame(),
+        diagnostics: Arc::clone(&prepared.diagnostics),
     })
 }
 

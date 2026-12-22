@@ -1,0 +1,45 @@
+name: Registered primary mapping comparison
+on:
+  pull_request:
+    paths:
+      - 'crates/ritk-snap/src/render/registered_slice.rs'
+      - 'crates/ritk-snap/src/render/tests_registered_slice.rs'
+      - 'crates/ritk-snap/src/session/workspace/tests.rs'
+      - '.github/workflows/registered-primary-mapping.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: 1.97.0
+          components: rustfmt
+      - name: Verify formatting
+        run: cargo fmt -p ritk-snap -- --check
+      - name: Compare exact pixels and measure release latency
+        shell: bash
+        env:
+          RITK_PRIMARY_MAPPING_COMPARISON: ${{ github.workspace }}/primary-mapping.csv
+        run: |
+          set -euo pipefail
+          git log -1 --format=%H
+          cargo test --locked --release -p ritk-snap --lib registered_primary_mapping_matches_predecessor -- --color never | tee mapping.txt
+          grep -F 'registered_primary_mapping_matches_predecessor ... ok' mapping.txt
+          cargo test --locked --release -p ritk-snap --lib registered_primary_mapping_release_comparison -- --ignored
+          test -s "$RITK_PRIMARY_MAPPING_COMPARISON"
+          cat "$RITK_PRIMARY_MAPPING_COMPARISON"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: registered-primary-mapping-comparison
+          path: |
+            mapping.txt
+            primary-mapping.csv
+          if-no-files-found: error
+          retention-days: 7

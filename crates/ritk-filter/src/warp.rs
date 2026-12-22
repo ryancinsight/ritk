@@ -63,7 +63,8 @@ where
         anyhow::ensure!(
             field.origin() == disp_z.origin()
                 && field.spacing() == disp_z.spacing()
-                && field.direction() == disp_z.direction(),
+                && field.direction() == disp_z.direction()
+                && field.coordinate_map() == disp_z.coordinate_map(),
             "warp: displacement {axis} component geometry differs from z component geometry"
         );
     }
@@ -81,11 +82,9 @@ where
         point[2] += z;
     }
 
-    ritk_image::Image::from_flat(
+    ritk_image::Image::from_flat_like_on(
         sample_moving_at_world(moving, &moving_world)?,
-        shape,
-        *disp_z.origin(),
-        *disp_z.spacing(),
-        *disp_z.direction(),
+        disp_z,
+        &B::default(),
     )
 }

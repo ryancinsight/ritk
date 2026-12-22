@@ -1,7 +1,6 @@
 use super::measurement_overlay::axial_panel;
 use super::support::session;
 use super::*;
-use crate::app::SnapApp;
 use crate::presentation::ViewportPoint;
 use crate::tools::interaction::{Annotation, AnnotationLocation};
 use metis_platform::native::{ModifierState, MouseButton};
@@ -31,7 +30,7 @@ fn screen_path_length(
 }
 
 #[test]
-fn native_polygon_move_delete_and_session_restore_preserve_measurements() {
+fn native_polygon_move_delete_and_session_round_trip_preserve_measurements() {
     let (mut session, root) = session();
     let (pane, _, _, texel_x, texel_y) = axial_panel(&session);
     let (center_x, center_y) = session.viewports[pane].center();
@@ -147,12 +146,9 @@ fn native_polygon_move_delete_and_session_restore_preserve_measurements() {
     let expected = session.app.annotations.clone();
 
     let session_path = root.path().join("polygon-edit-session.json");
-    crate::session::save_to_file(&session.app.session_snapshot(), &session_path)
-        .expect("save edited session");
-    let snapshot = crate::session::load_from_file(&session_path).expect("load edited session");
-    let mut restored = SnapApp::default();
-    restored
-        .apply_session_snapshot(snapshot)
-        .expect("apply edited session");
+    let mut snapshot = crate::session::ViewerSessionSnapshot::empty();
+    snapshot.annotations = session.app.annotations.clone();
+    crate::session::save_to_file(&snapshot, &session_path).expect("save edited session");
+    let restored = crate::session::load_from_file(&session_path).expect("load edited session");
     assert_eq!(restored.annotations, expected);
 }

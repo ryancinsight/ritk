@@ -19,8 +19,7 @@
 //! (`pixel_variance = variance / spacing²`); SimpleITK applies no extra derivative
 //! norm. An order-0 axis is the plain Gaussian operator. The per-axis operators
 //! are applied separably with zero-flux Neumann image boundaries (the same path as
-//! `DiscreteGaussian`), float-exact to SimpleITK for voxel-unit (no-spacing)
-//! variance across all derivative orders.
+//! `DiscreteGaussian`). Wider Gaussian support can change derivative values.
 
 use super::discrete_gaussian::{convolve_separable, gaussian_operator_1d};
 use ritk_image::tensor::Backend;
@@ -59,7 +58,7 @@ impl DiscreteGaussianDerivativeFilter {
 
     /// Apply the filter to a 3-D image.
     pub fn apply<B: Backend>(&self, image: &Image<f32, B, 3>) -> Image<f32, B, 3> {
-        let (tensor, origin, spacing, direction, map) = image.clone().into_parts();
+        let (tensor, _, spacing, _, _) = image.clone().into_parts();
         let dims: [usize; 3] = tensor
             .shape()
             .try_into()
@@ -80,13 +79,13 @@ impl DiscreteGaussianDerivativeFilter {
                 pixel_variance,
                 self.order[d],
                 self.maximum_error,
+                dims[d],
             ));
         }
 
         if kernels.iter().all(|k| k.is_none()) {
             // Intensity-only filter: geometry unchanged, so the map carries through.
-            return Image::new(tensor, origin, spacing, direction)
-                .and_then(|image| image.with_coordinate_map(map))
+            return Image::new_like(tensor, image)
                 .expect("filter preserves the statically validated image rank and map");
         }
 
@@ -125,6 +124,7 @@ impl DiscreteGaussianDerivativeFilter {
                 pixel_variance,
                 self.order[d],
                 self.maximum_error,
+                dims[d],
             ));
         }
 
@@ -169,8 +169,9 @@ fn gaussian_derivative_operator_1d(
     pixel_variance: f64,
     order: usize,
     maximum_error: f64,
+    axis_len: usize,
 ) -> Vec<f32> {
-    let gauss: Vec<f64> = gaussian_operator_1d(pixel_variance, maximum_error)
+    let gauss: Vec<f64> = gaussian_operator_1d(pixel_variance, maximum_error, axis_len, order)
         .into_iter()
         .map(f64::from)
         .collect();
@@ -205,3 +206,13 @@ fn gaussian_derivative_operator_1d(
 #[cfg(test)]
 #[path = "tests_discrete_gaussian_derivative.rs"]
 mod tests_discrete_gaussian_derivative;
+
+#[test]
+fn wide_derivatives_are_finite_and_reject_dc() {
+    for order in [1, 2] {
+        let k = gaussian_derivative_operator_1d(900.0, order, 0.01, 257);
+        assert!(k.iter().all(|x| x.is_finite()));
+        assert!(k.iter().any(|x| x.abs() > 1e-6));
+        assert!(k.into_iter().map(f64::from).sum::<f64>().abs() < 1e-7);
+    }
+}

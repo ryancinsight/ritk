@@ -1947,6 +1947,61 @@ class TestAdvancedSegmentationParity:
         dice = 2.0 * inter / max(denom, 1.0)
         assert dice >= 0.98, f"MorphologicalWatershed Dice vs sitk {dice:.3f} < 0.98"
 
+    @pytest.mark.parametrize("zero_origin", [False, True], ids=["signed", "shifted"])
+    def test_threshold_maximum_connected_components_fractional_inputs(self, zero_origin):
+        """Compare the exact mask on both the signed and shifted float fixtures."""
+        sphere = _sphere_volume()
+        noisy = (
+            sphere * 10.0
+            + np.random.default_rng(42).standard_normal(sphere.shape) * 2.0
+        ).astype(np.float32)
+        if zero_origin:
+            noisy = noisy - noisy.min()
+
+        actual = _ritk_np(
+            ritk.segmentation.threshold_maximum_connected_components(
+                _ritk(noisy), minimum_object_size=10, upper_boundary=None
+            )
+        )
+
+        # Cast truncates. The filter rounds half away from zero. Widen only
+        # the oracle so adding 0.5 preserves the float32 just below a tie.
+        magnitude = np.abs(noisy.astype(np.float64))
+        rounded = np.copysign(np.floor(magnitude + 0.5), noisy)
+        # ITK 5.4 starts at half the range. Translate *integer* values to
+        # minimum zero to recover ITK main's bracket midpoint (#1474).
+        # Every subsequent threshold translates by the same amount, so
+        # the masks, component counts and branch decisions are unchanged.
+        normalized = rounded - rounded.min()
+        assert 0 < normalized.max() <= np.iinfo(np.int16).max
+        image = sitk.GetImageFromArray(normalized.astype(np.int16))
+        sitk_filter = sitk.ThresholdMaximumConnectedComponentsImageFilter()
+        sitk_filter.SetMinimumObjectSizeInPixels(10)
+        sitk_filter.SetInsideValue(1)
+        sitk_filter.SetOutsideValue(0)
+        expected = _np(sitk_filter.Execute(image))
+        np.testing.assert_array_equal(actual, expected)
+
+    @pytest.mark.parametrize("tie", [-0.5, 0.5])
+    def test_threshold_maximum_connected_components_rounds_half_away(self, tie):
+        """A rounded span of two selects the middle integer without a search."""
+        center = np.float32(tie)
+        below = np.nextafter(center, np.float32(-np.inf))
+        above = np.nextafter(center, np.float32(np.inf))
+        line = np.array([[[below, center, above, tie + 1.5]]], dtype=np.float32)
+        actual = _ritk_np(
+            ritk.segmentation.threshold_maximum_connected_components(_ritk(line))
+        )
+        np.testing.assert_array_equal(actual, [[[0, int(tie > 0), 1, 1]]])
+
+    def test_threshold_maximum_connected_components_left_tie(self):
+        """The equal counts at 0 and 2 select 0. The two peaks at 3 remain joined."""
+        line = np.array([[[3, 2, 3, 0]]], dtype=np.float32)
+        actual = _ritk_np(
+            ritk.segmentation.threshold_maximum_connected_components(_ritk(line))
+        )
+        np.testing.assert_array_equal(actual, [[[1, 1, 1, 1]]])
+
     def test_threshold_maximum_connected_components_matches_sitk(self):
         """threshold_maximum_connected_components matches sitk.ThresholdMaximumConnectedComponents."""
         sphere = _sphere_volume()
@@ -1954,6 +2009,11 @@ class TestAdvancedSegmentationParity:
             sphere * 10.0
             + np.random.default_rng(42).standard_normal(sphere.shape) * 2.0
         ).astype(np.float32)
+        # Shift the minimum to 0. ITK 5.4 (SimpleITK 2.5) starts the search
+        # at (max - min) / 2 and ITK master at min + (max - min) / 2 (#1474);
+        # the two agree only when the minimum is 0. Round to integers too:
+        # ritk rounds float intensities while the Int16 cast below truncates.
+        noisy = np.rint(noisy - noisy.min()).astype(np.float32)
 
         actual = _ritk_np(
             ritk.segmentation.threshold_maximum_connected_components(

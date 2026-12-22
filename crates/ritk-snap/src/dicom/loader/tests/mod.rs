@@ -1,15 +1,22 @@
 //! Tests for the loader module.
 
+#[cfg(not(target_arch = "wasm32"))]
+mod corrected;
+mod ct_compatibility;
 pub(crate) mod fixtures;
 mod initial_ct;
 mod lossless_transfer;
+mod mr_compatibility;
+mod native_import;
+mod public_series;
 
 mod multiframe;
 mod owned_admission;
-#[cfg(feature = "eframe-shell")]
+#[cfg(test)]
 mod presentation;
-#[cfg(feature = "eframe-shell")]
+#[cfg(test)]
 mod rgb_precision;
+
 mod scalar_precision;
 mod selection;
 mod volumes;

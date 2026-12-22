@@ -1,9 +1,10 @@
 //! Histogram-based Mutual Information variants plus entropy pyfunction wrappers.
 //!
 //! Delegates all variants to `ritk_statistics::information`:
-//! - "standard":   hard nearest-bin assignment — `mutual_information`
+//! - "standard":   hard equal-width interval assignment — `mutual_information`
 //! - "normalized": symmetric uncertainty 2·I/(H(A)+H(B)) ∈ `[0, 1]` — `symmetric_uncertainty`
-//! - "mattes":     bilinear soft-binning (Mattes 2003) — `mutual_information_mattes`
+//! - "mattes":     box (fixed) × cubic B-spline (moving) Parzen windows (Mattes 2003)
+//!   — `mutual_information_mattes`
 //!
 //! New entrypoints:
 //! - `compute_entropy`: marginal entropy H(X).
@@ -15,7 +16,7 @@ use pyo3::prelude::*;
 use ritk_statistics::information::{
     joint_entropy as core_joint_entropy, marginal_entropy as core_marginal_entropy,
     mutual_information as core_mi, mutual_information_mattes as core_mi_mattes,
-    symmetric_uncertainty as core_su,
+    symmetric_uncertainty as core_su, ParzenWindow,
 };
 
 use crate::errors::{RitkPyError, RitkResult};
@@ -33,10 +34,24 @@ pub(super) fn mi_slices(a: &[f32], b: &[f32], num_bins: usize, variant: &str) ->
     }
 }
 
+/// Smallest `num_bins` each MI variant accepts, or `None` for an unknown variant.
+///
+/// Mattes needs the cubic window's minimum, `ParzenWindow::minimum_bins` (5:
+/// ITK's two padding bins at each end plus one interior bin); the hard-binned
+/// variants need 2.
+fn variant_minimum_bins(variant: &str) -> Option<usize> {
+    match variant {
+        "mattes" => Some(ParzenWindow::CubicBSpline.minimum_bins()),
+        "standard" | "normalized" => Some(2),
+        _ => None,
+    }
+}
+
 /// Marginal Shannon entropy H(X) of a single image.
 ///
 /// # Formula
-/// H(X) = −Σₖ p(k) log p(k)
+/// H(X) = −Σₖ p(k) log p(k) in nats.
+/// Constant images have zero entropy. Nonfinite samples are rejected.
 ///
 /// # Arguments
 /// - `image`: 3D image.
@@ -56,7 +71,8 @@ pub fn compute_entropy(image: &PyImage, num_bins: usize) -> RitkResult<f64> {
 /// Both images must have identical shapes.
 ///
 /// # Formula
-/// H(X,Y) = −Σⱼₖ p(j,k) log p(j,k)
+/// H(X,Y) = −Σⱼₖ p(j,k) log p(j,k) in nats.
+/// Nonfinite samples in either image are rejected.
 ///
 /// # Arguments
 /// - `num_bins`: histogram bins per axis (default 64).
@@ -122,7 +138,14 @@ pub fn compute_symmetric_uncertainty(
 /// - `variant`: `"mattes"` (default), `"standard"`, or `"normalized"`.
 ///
 /// # Formula
-/// MI = H(A) + H(B) − H(A,B)
+/// MI = H(A) + H(B) − H(A,B) in nats (except normalized, dimensionless).
+/// Standard uses equal-width hard bins; Mattes uses a zero-order B-spline
+/// window on `fixed` and a cubic B-spline window on `moving` (ITK layout).
+///
+/// # Errors
+/// `ValueError` for an unknown variant, a shape mismatch, or fewer than 5
+/// bins for `"mattes"` (2 for the other variants).
+/// Nonfinite samples in either image are rejected.
 #[pyfunction]
 #[pyo3(signature = (fixed, moving, num_bins=64, variant="mattes"))]
 pub fn compute_mutual_information(
@@ -139,17 +162,15 @@ pub fn compute_mutual_information(
             shape_a, shape_b
         )));
     }
-    if num_bins < 2 {
-        return Err(RitkPyError::value("num_bins must be >= 2"));
-    }
-    match variant {
-        "mattes" | "standard" | "normalized" => {}
-        other => {
-            return Err(RitkPyError::value(format!(
-                "unknown variant '{}'; expected one of: mattes, standard, normalized",
-                other
-            )));
-        }
+    let Some(minimum_bins) = variant_minimum_bins(variant) else {
+        return Err(RitkPyError::value(format!(
+            "unknown variant '{variant}'; expected one of: mattes, standard, normalized"
+        )));
+    };
+    if num_bins < minimum_bins {
+        return Err(RitkPyError::value(format!(
+            "num_bins must be >= {minimum_bins} for variant '{variant}'"
+        )));
     }
     mi_slices(&a, &b, num_bins, variant).map_err(|e| RitkPyError::runtime(e.to_string()))
 }
@@ -195,6 +216,19 @@ mod tests {
         let a: Vec<f32> = (0..64).map(|x| (x % 8) as f32).collect();
         let su = mi_slices(&a, &a, 16, "normalized").unwrap();
         assert!((su - 1.0).abs() < 1e-9, "SU(X,X) must equal 1.0, got {su}");
+    }
+
+    #[test]
+    fn variant_minimum_bins_follow_the_window_layout() {
+        // Mattes: 2 padding bins at each end + 1 interior bin (ITK v4 metric).
+        assert_eq!(variant_minimum_bins("mattes"), Some(5));
+        assert_eq!(variant_minimum_bins("standard"), Some(2));
+        assert_eq!(variant_minimum_bins("normalized"), Some(2));
+        assert_eq!(variant_minimum_bins("cosine"), None);
+        // The bound is the core's: 4 bins fail there and 5 succeed.
+        let a: Vec<f32> = (0..64).map(|x| (x % 8) as f32).collect();
+        assert!(mi_slices(&a, &a, 4, "mattes").is_err());
+        assert!(mi_slices(&a, &a, 5, "mattes").is_ok());
     }
 
     #[test]

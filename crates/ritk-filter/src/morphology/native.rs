@@ -15,7 +15,7 @@ use super::binary_closing::closing_safe_border;
 use super::binary_dilate::dilate_binary_3d;
 use super::binary_erode::erode_binary_3d;
 use super::binary_fillhole::fill_holes_3d;
-use super::types::ForegroundValue;
+use super::types::Foreground;
 
 /// Binary erosion on a Coeus-backed image.
 ///
@@ -26,14 +26,15 @@ use super::types::ForegroundValue;
 pub fn binary_erode<B>(
     image: &Image<f32, B, 3>,
     radius: usize,
-    foreground_value: ForegroundValue,
+    foreground: impl Into<Foreground>,
     backend: &B,
 ) -> Result<Image<f32, B, 3>>
 where
     B: ComputeBackend,
 {
+    let foreground: Foreground = foreground.into();
     map_flat_image(image, backend, |vals, dims| {
-        erode_binary_3d(vals, dims, radius, foreground_value)
+        erode_binary_3d(vals, dims, radius, foreground)
     })
 }
 
@@ -46,14 +47,15 @@ where
 pub fn binary_dilate<B>(
     image: &Image<f32, B, 3>,
     radius: usize,
-    foreground_value: ForegroundValue,
+    foreground: impl Into<Foreground>,
     backend: &B,
 ) -> Result<Image<f32, B, 3>>
 where
     B: ComputeBackend,
 {
+    let foreground: Foreground = foreground.into();
     map_flat_image(image, backend, |vals, dims| {
-        dilate_binary_3d(vals, dims, radius, foreground_value)
+        dilate_binary_3d(vals, dims, radius, foreground)
     })
 }
 
@@ -66,14 +68,15 @@ where
 pub fn binary_closing<B>(
     image: &Image<f32, B, 3>,
     radius: usize,
-    foreground_value: ForegroundValue,
+    foreground: impl Into<Foreground>,
     backend: &B,
 ) -> Result<Image<f32, B, 3>>
 where
     B: ComputeBackend,
 {
+    let foreground: Foreground = foreground.into();
     map_flat_image(image, backend, |vals, dims| {
-        closing_safe_border(vals, dims, radius, foreground_value)
+        closing_safe_border(vals, dims, radius, foreground)
     })
 }
 
@@ -86,15 +89,16 @@ where
 pub fn binary_opening<B>(
     image: &Image<f32, B, 3>,
     radius: usize,
-    foreground_value: ForegroundValue,
+    foreground: impl Into<Foreground>,
     backend: &B,
 ) -> Result<Image<f32, B, 3>>
 where
     B: ComputeBackend,
 {
+    let foreground: Foreground = foreground.into();
     map_flat_image(image, backend, |vals, dims| {
-        let eroded = erode_binary_3d(vals, dims, radius, foreground_value);
-        dilate_binary_3d(&eroded, dims, radius, foreground_value)
+        let eroded = erode_binary_3d(vals, dims, radius, foreground);
+        dilate_binary_3d(&eroded, dims, radius, foreground.output_predicate())
     })
 }
 
@@ -105,14 +109,15 @@ where
 /// flood-fill core as the Coeus image implementation.
 pub fn binary_fill_holes<B>(
     image: &Image<f32, B, 3>,
-    foreground_value: ForegroundValue,
+    foreground: impl Into<Foreground>,
     backend: &B,
 ) -> Result<Image<f32, B, 3>>
 where
     B: ComputeBackend,
 {
+    let foreground: Foreground = foreground.into();
     map_flat_image(image, backend, |vals, dims| {
-        fill_holes_3d(vals, dims, foreground_value)
+        fill_holes_3d(vals, dims, foreground)
     })
 }
 

@@ -60,8 +60,10 @@ where
 ///
 /// # Errors
 ///
-/// Returns an error when `volumes` is empty, when any volume's grid differs
-/// from the first, or when writing fails.
+/// Returns an error when `volumes` is empty, when any volume's shape differs
+/// from the first, when any volume's origin, spacing, direction or coordinate
+/// map differs from the first beyond
+/// [`Image::ensure_same_physical_space`]'s tolerances, or when writing fails.
 pub fn write_mif_series<B, P>(path: P, volumes: &[Image<f32, B, 3>], backend: &B) -> Result<()>
 where
     B: ComputeBackend + Default,
@@ -84,12 +86,14 @@ where
                 volume.shape()
             ));
         }
-        if volume.origin() != first.origin() || volume.spacing() != first.spacing() {
-            return Err(anyhow!(
-                "write_mif_series: volume {position} origin or spacing differs from \
-                 volume 0; a .mif series has one spatial grid"
-            ));
-        }
+        // One `transform`, `vox` and Cartesian grid describe every volume, so
+        // origin, spacing, direction and coordinate map must all match (#1665).
+        first.ensure_same_physical_space(volume).with_context(|| {
+            format!(
+                "write_mif_series: volume {position} differs from volume 0; \
+                 a .mif series has one spatial grid"
+            )
+        })?;
     }
 
     let payloads: Vec<_> = volumes

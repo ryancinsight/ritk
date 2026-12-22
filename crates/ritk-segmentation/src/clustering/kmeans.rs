@@ -44,7 +44,7 @@
 
 use ritk_image::tensor::{Backend, Tensor};
 use ritk_image::Image;
-use ritk_tensor_ops::extract_vec_infallible;
+use ritk_tensor_ops::{extract_vec_infallible, WideSum};
 
 const MAX_EXACT_LABELS: usize = 1 << f32::MANTISSA_DIGITS;
 
@@ -225,12 +225,7 @@ impl KMeansSegmentation {
 
         let tensor = Tensor::<f32, B>::from_slice_on(shape, &labels, &device)?;
 
-        Image::new(
-            tensor,
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
-        )
+        Image::new_like(tensor, image)
     }
 
     /// Apply K-means clustering to a Coeus-native image.
@@ -285,6 +280,26 @@ pub fn kmeans_segment<B: Backend, const D: usize>(
 
 // ── Core implementation ────────────────────────────────────────────────────────
 
+/// Mean intensity of each of the `k` clusters over `(value, label)` samples,
+/// `None` for an empty cluster.
+///
+/// Counts are integers and sums are widened to `f64` (#1176): an `f32` count
+/// stops at 2²⁴ (`2²⁴ + 1 = 2²⁴`), so any cluster larger than that — e.g. the
+/// background of a 512×512×128 volume — got a centroid pulled toward an
+/// arbitrary anchor voxel, on top of the drift of the sequential `f32` sum.
+fn cluster_means(samples: impl Iterator<Item = (f32, usize)>, k: usize) -> Vec<Option<f32>> {
+    let mut sums = vec![WideSum::new(); k];
+    let mut counts = vec![0usize; k];
+    for (value, label) in samples {
+        sums[label].add(value);
+        counts[label] += 1;
+    }
+    sums.into_iter()
+        .zip(counts)
+        .map(|(sum, count)| (count > 0).then(|| sum.mean(count)))
+        .collect()
+}
+
 /// Core K-Means implementation operating on a flat f32 slice.
 ///
 /// Returns a `Vec<f32>` of cluster labels (0..K−1).
@@ -337,21 +352,20 @@ fn kmeans_impl(
             centroids.push(last_centroid);
             continue;
         }
-        let total: f32 = distances
-            .iter()
-            .map(|&distance| {
-                let normalized = distance / scale;
-                normalized * normalized
-            })
-            .sum();
+        // Widened (#1176): an `f32` running total stops absorbing terms ~2²⁴
+        // times smaller than itself, biasing the draw on large volumes.
+        let weight = |distance: f32| {
+            let normalized = distance / scale;
+            normalized * normalized
+        };
+        let total = distances.iter().map(|&d| weight(d)).collect::<WideSum>();
 
-        let target = rng.sample_unit() * total;
-        let mut cumulative = 0.0_f32;
+        let target = f64::from(rng.sample_unit()) * total.total();
+        let mut cumulative = WideSum::new();
         let mut chosen = n - 1;
         for (i, &distance) in distances.iter().enumerate() {
-            let normalized = distance / scale;
-            cumulative += normalized * normalized;
-            if cumulative >= target {
+            cumulative.add(weight(distance));
+            if cumulative.total() >= target {
                 chosen = i;
                 break;
             }
@@ -361,11 +375,6 @@ fn kmeans_impl(
 
     // ── Lloyd's iterations ─────────────────────────────────────────────────
     let mut labels = vec![0usize; n];
-    // Pre-allocate accumulator buffers once; reset at the top of each iteration
-    // to avoid effective_k × 2 per-iteration heap allocations.
-    let mut means = vec![0.0_f32; effective_k];
-    let mut counts = vec![0.0_f32; effective_k];
-    let mut anchors = vec![None; effective_k];
 
     for _iter in 0..max_iterations {
         // ── Assignment step ─────────────────────────────────────────────────
@@ -384,26 +393,14 @@ fn kmeans_impl(
         }
 
         // ── Update step ────────────────────────────────────────────────────
-        means.iter_mut().for_each(|value| *value = 0.0);
-        counts.iter_mut().for_each(|value| *value = 0.0);
-        anchors.iter_mut().for_each(|anchor| *anchor = None);
-
-        for &label in &labels {
-            counts[label] += 1.0;
-        }
-        for (&value, &label) in data.iter().zip(&labels) {
-            anchors[label].get_or_insert(value);
-        }
-        for (&value, &label) in data.iter().zip(&labels) {
-            let cluster = label;
-            let anchor = anchors[cluster].expect("nonempty cluster has an anchor");
-            means[cluster] += (value - anchor) / counts[cluster];
-        }
+        let means = cluster_means(
+            data.iter().copied().zip(labels.iter().copied()),
+            effective_k,
+        );
 
         let mut max_shift = 0.0_f32;
         for ci in 0..effective_k {
-            if counts[ci] > 0.0 {
-                let new_centroid = anchors[ci].expect("nonempty cluster has an anchor") + means[ci];
+            if let Some(new_centroid) = means[ci] {
                 let shift = (new_centroid - centroids[ci]).abs();
                 if shift > max_shift {
                     max_shift = shift;

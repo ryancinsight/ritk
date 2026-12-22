@@ -12,7 +12,7 @@ fn make_rt() -> RtStructureSet {
             roi_interpreted_type: Some(RtRoiInterpretedType::from_dicom_str("PTV")),
             display_color: Some([255, 0, 0]),
             contours: vec![RtContour {
-                geometric_type: ContourGeometricType::ClosedPlanar,
+                geometric_type: ritk_io::ContourGeometricType::ClosedPlanar,
                 points: vec![
                     [2.0, 3.0, 4.0],
                     [2.0, 5.0, 4.0],
@@ -86,4 +86,24 @@ fn returns_empty_when_transform_is_singular() {
         [1.0, 1.0, 1.0],
     );
     assert!(projected.is_empty());
+}
+
+#[test]
+fn xor_contours_are_closed_and_nonplanar_lines_remain_open() {
+    use ritk_io::ContourGeometricType::{ClosedPlanarXor, OpenNonPlanar};
+    for (kind, closed) in [(ClosedPlanarXor, true), (OpenNonPlanar, false)] {
+        let mut rt = make_rt();
+        rt.rois[0].contours[0].geometric_type = kind;
+        let projection = project_rt_struct_contours_for_slice(
+            &rt,
+            0,
+            2,
+            [10; 3],
+            [0.; 3],
+            [1., 0., 0., 0., 1., 0., 0., 0., 1.],
+            [1.; 3],
+        );
+        assert_eq!(projection.len(), 1);
+        assert_eq!(projection[0].closed, closed);
+    }
 }

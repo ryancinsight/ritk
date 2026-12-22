@@ -15,6 +15,7 @@
 use anyhow::{bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use coeus_core::SequentialBackend;
+use core::num::NonZeroU64;
 use eunomia::convert::IntegerTarget;
 use eunomia::FloatElement;
 use image::{codecs::png::PngEncoder, ColorType, ImageEncoder};
@@ -31,8 +32,11 @@ use ritk_spatial::{Direction, Point, Spacing};
 use ritk_transform::transform::affine::AtlasAffineTransform;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use tyche_core::statistics::{EmpiricalProbability, SelectionSample};
 
 type Backend = SequentialBackend;
+
+const HUNDRED: NonZeroU64 = NonZeroU64::MIN.saturating_add(99);
 
 const CT_PATH: &str = "test_data/registration/rire/training_001_ct.mha";
 const MR_PATH: &str = "test_data/registration/rire/training_001_mr_T1.mha";
@@ -91,7 +95,7 @@ fn image_from_grid(
     .map_err(|error| anyhow::anyhow!("construct resampled registration image: {error}"))
 }
 
-fn percentile(values: &[f32], hundredths: usize) -> Result<f32> {
+fn floor_quantile(values: &[f32], probability: EmpiricalProbability) -> Result<f32> {
     let mut finite: Vec<f32> = values
         .iter()
         .copied()
@@ -100,12 +104,7 @@ fn percentile(values: &[f32], hundredths: usize) -> Result<f32> {
     if finite.is_empty() {
         bail!("cannot compute an intensity percentile from an empty image");
     }
-    finite.sort_by(f32::total_cmp);
-    let index = finite.len().saturating_mul(hundredths) / 100;
-    finite
-        .get(index.min(finite.len() - 1))
-        .copied()
-        .context("percentile index is outside the sorted intensity range")
+    Ok(SelectionSample::new(&mut finite)?.floor_rank_quantile(probability))
 }
 
 fn window(values: &[f32], lower: f32, upper: f32) -> Result<Vec<f32>> {
@@ -446,8 +445,14 @@ fn main() -> Result<()> {
         &coarse,
     )?;
     let coarse_ct = image_from_grid(window(coarse_ct.data_slice()?, -1000.0, 1000.0)?, &coarse)?;
-    let mr_lower = percentile(coarse_mr.data_slice()?, 2)?;
-    let mr_upper = percentile(coarse_mr.data_slice()?, 98)?;
+    let mr_lower = floor_quantile(
+        coarse_mr.data_slice()?,
+        EmpiricalProbability::new(2, HUNDRED)?,
+    )?;
+    let mr_upper = floor_quantile(
+        coarse_mr.data_slice()?,
+        EmpiricalProbability::new(98, HUNDRED)?,
+    )?;
     let coarse_mr = image_from_grid(
         window(coarse_mr.data_slice()?, mr_lower, mr_upper)?,
         &coarse,

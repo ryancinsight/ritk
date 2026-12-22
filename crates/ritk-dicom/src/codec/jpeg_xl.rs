@@ -2,11 +2,18 @@
 
 use anyhow::{bail, Context, Result};
 use jxl_oxide::{AllocTracker, JxlImage};
+use ritk_codecs::pixel_layout::{decode_native_pixel_bytes_with_padding, StoredPaddingMask};
 use ritk_codecs::ImageReadBudget;
+use std::ops::RangeInclusive;
 
-use crate::{decode_native_pixel_bytes_checked, PixelLayout};
+use crate::PixelLayout;
 
-pub(crate) fn decode(data: &[u8], layout: PixelLayout) -> Result<Vec<f32>> {
+/// Decode one frame; `padding` is tested on the recovered stored integers.
+pub(crate) fn decode(
+    data: &[u8],
+    layout: PixelLayout,
+    padding: Option<RangeInclusive<i64>>,
+) -> Result<(Vec<f32>, StoredPaddingMask)> {
     let budget = ImageReadBudget::DEFAULT;
     budget.check(
         ritk_codecs::ImageReadResource::EncodedBytes,
@@ -70,5 +77,5 @@ pub(crate) fn decode(data: &[u8], layout: PixelLayout) -> Result<Vec<f32>> {
     if stream.write_to_buffer(&mut extra) != 0 {
         bail!("DICOM JPEG XL decoded more samples than declared");
     }
-    decode_native_pixel_bytes_checked(&raw, layout)
+    decode_native_pixel_bytes_with_padding(&raw, layout, None, padding)
 }

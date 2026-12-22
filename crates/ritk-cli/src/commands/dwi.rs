@@ -4,6 +4,7 @@
 //! arguments, reads the series and its gradient scheme, and writes the
 //! requested maps as images. It holds no estimation logic of its own.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -25,6 +26,19 @@ pub struct DwiArgs {
 pub enum DwiCommand {
     /// Fit a diffusion tensor per voxel and write its scalar maps.
     Tensor(TensorArgs),
+    /// Report DKI protocol rank and conditioning as JSON, without loading images.
+    DiagnoseDki(DiagnoseDkiArgs),
+}
+
+/// Parameters for acquisition-only DKI diagnostics.
+#[derive(clap::Args, Debug)]
+pub struct DiagnoseDkiArgs {
+    /// FSL b-values in s/mm².
+    #[arg(long)]
+    pub bval: PathBuf,
+    /// Three FSL rows of image-axis gradient components.
+    #[arg(long)]
+    pub bvec: PathBuf,
 }
 
 /// Fit diffusion tensors and write the requested scalar maps.
@@ -88,7 +102,21 @@ pub struct TensorArgs {
 pub fn run(args: DwiArgs) -> Result<()> {
     match args.command {
         DwiCommand::Tensor(args) => tensor(args),
+        DwiCommand::DiagnoseDki(args) => diagnose_dki(args),
     }
+}
+
+/// Execute the acquisition diagnostic without reading image data.
+fn diagnose_dki(args: DiagnoseDkiArgs) -> Result<()> {
+    let scheme = read_scheme(&args.bval, &args.bvec)?;
+    let report = ritk_diffusion::dki::diagnose_dki_scheme(
+        &scheme,
+        ritk_diffusion::dki::KtiConfig::default().b0_threshold(),
+    )?;
+    let mut out = std::io::stdout().lock();
+    serde_json::to_writer(&mut out, &report)?;
+    writeln!(out)?;
+    Ok(())
 }
 
 /// Execute `dwi tensor`.
@@ -220,14 +248,7 @@ fn write_vector_field(
                 reason = "unit-vector components are written at image precision, like every other RITK map"
             )]
             let data: Vec<f32> = field.iter().map(|vector| vector[component] as f32).collect();
-            Image::from_flat_on(
-                data,
-                reference.shape(),
-                *reference.origin(),
-                *reference.spacing(),
-                *reference.direction(),
-                &backend,
-            )
+            Image::from_flat_like_on(data, reference, &backend)
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
 
@@ -246,14 +267,7 @@ fn write_map(path: &Path, values: &[f64], reference: &Image<f32, Backend, 3>) ->
     )]
     let data: Vec<f32> = values.iter().map(|value| *value as f32).collect();
 
-    let image = Image::from_flat_on(
-        data,
-        reference.shape(),
-        *reference.origin(),
-        *reference.spacing(),
-        *reference.direction(),
-        &Backend::default(),
-    )?;
+    let image = Image::from_flat_like_on(data, reference, &Backend::default())?;
     write_image_inferred(path, &image)
 }
 

@@ -311,7 +311,16 @@ pub(crate) fn write_oriented_study_with_windows(
         let [x, y, z] = planes.origins[usize::from(depth)];
         let position = format!("{x}\\{y}\\{z}");
         for (group, element, vr, value) in [
-            (0x0008, 0x0016, "UI", "1.2.840.10008.5.1.4.1.1.7"),
+            (
+                0x0008,
+                0x0016,
+                "UI",
+                match modality {
+                    "MR" => "1.2.840.10008.5.1.4.1.1.4",
+                    "CT" => "1.2.840.10008.5.1.4.1.1.2",
+                    _ => "1.2.840.10008.5.1.4.1.1.7",
+                },
+            ),
             (0x0008, 0x0018, "UI", sop_uid.as_str()),
             (0x0008, 0x0060, "CS", modality),
             (0x0008, 0x0064, "CS", "WSD"),

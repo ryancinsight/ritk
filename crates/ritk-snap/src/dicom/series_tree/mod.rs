@@ -414,6 +414,9 @@ impl<'a> SeriesTree<'a> {
 
     /// Find the first [`SeriesNode`] with the requested Series Instance UID.
     pub fn find_by_uid(&self, uid: &str) -> Option<&SeriesNode> {
+        if uid.is_empty() {
+            return None;
+        }
         self.patients
             .iter()
             .flat_map(|p| p.studies.iter())

@@ -217,3 +217,57 @@ fn test_write_rt_struct_point_contour_round_trip() {
         "z preserved"
     );
 }
+
+#[test]
+fn xor_round_trip_and_mixed_type_validation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("xor.dcm");
+    let square = |a, b| RtContour {
+        geometric_type: ContourGeometricType::ClosedPlanarXor,
+        points: vec![[a, a, 0.], [a, b, 0.], [b, b, 0.], [b, a, 0.]],
+    };
+    let mut ss = RtStructureSet {
+        structure_set_label: "ring".into(),
+        structure_set_name: None,
+        rois: vec![RtRoiInfo {
+            roi_number: 1,
+            roi_name: "ring".into(),
+            roi_description: None,
+            roi_interpreted_type: None,
+            display_color: None,
+            contours: vec![square(0., 4.), square(1., 3.)],
+        }],
+    };
+    write_rt_struct(&path, &ss).unwrap();
+    let decoded = read_rt_struct(&path).unwrap();
+    assert_eq!(decoded.rois[0].contours.len(), 2);
+    assert!(decoded.rois[0]
+        .contours
+        .iter()
+        .all(|c| c.geometric_type.as_dicom_str() == "CLOSEDPLANAR_XOR"));
+    // Change only the second CS value in the wire representation. Keeping
+    // its padded length constant preserves the sequence and element lengths.
+    let mut wire = std::fs::read(&path).unwrap();
+    let tag = b"CLOSEDPLANAR_XOR";
+    let offsets = wire
+        .windows(tag.len())
+        .enumerate()
+        .filter_map(|(i, bytes)| (bytes == tag).then_some(i))
+        .collect::<Vec<_>>();
+    assert_eq!(offsets.len(), 2);
+    let second = offsets[1];
+    wire[second..second + tag.len()].copy_from_slice(b"CLOSED_PLANAR   ");
+    std::fs::write(&path, &wire).unwrap();
+    assert!(read_rt_struct(&path)
+        .unwrap_err()
+        .to_string()
+        .contains("mixed CLOSEDPLANAR_XOR"));
+    wire[second..second + tag.len()].copy_from_slice(b"UNKNOWN         ");
+    std::fs::write(&path, &wire).unwrap();
+    assert!(read_rt_struct(&path)
+        .unwrap_err()
+        .to_string()
+        .contains("Contour Geometric Type"));
+    ss.rois[0].contours[1].geometric_type = ContourGeometricType::ClosedPlanar;
+    assert!(write_rt_struct(&path, &ss).is_err());
+}

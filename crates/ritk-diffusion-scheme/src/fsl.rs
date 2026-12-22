@@ -122,6 +122,18 @@ pub fn read_fsl_scheme(
 ) -> Result<GradientScheme, GradientSchemeError> {
     let weightings = parse_fsl_bval(bval_contents)?;
     let directions = parse_fsl_bvec(bvec_contents)?;
+    from_fsl_parts(weightings, directions)
+}
+
+/// Construct an image-axis scheme from typed FSL-style weightings and vectors.
+///
+/// Applies the same representable rounding correction as the text codec.
+/// # Errors
+/// Count mismatch or an invalid acquisition entry.
+pub fn from_fsl_parts(
+    weightings: Vec<DiffusionWeighting>,
+    directions: Vec<Vector<3>>,
+) -> Result<GradientScheme, GradientSchemeError> {
     if weightings.len() != directions.len() {
         return Err(GradientSchemeError::LengthMismatch {
             weightings: weightings.len(),

@@ -6,8 +6,10 @@
 pub mod access;
 pub mod axis_permutation;
 pub mod color;
+pub mod file_affine;
 pub mod grid;
 pub mod metadata;
+pub mod physical_space;
 pub mod region;
 #[cfg(any(test, feature = "test-helpers"))]
 pub mod test_support;
@@ -16,6 +18,7 @@ pub mod types;
 
 pub use axis_permutation::{PermutedGrid, SignedAxisPermutation};
 pub use color::{ColorVolume, RgbVolume};
+pub use file_affine::{file_axes_affine, metadata_from_file_axes_affine, FileAxesAffine};
 // The coordinate map is pure geometry and lives with the rest of the spatial
 // vocabulary in `ritk-spatial`; it is re-exported here because it appears in
 // this crate's own public signatures (`Image::coordinate_map`).

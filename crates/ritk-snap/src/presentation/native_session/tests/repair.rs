@@ -39,6 +39,8 @@ fn session_on_study() -> (NativeViewerSession, tempfile::TempDir) {
 #[test]
 fn native_repair_writes_a_corrected_copy_and_leaves_the_source() {
     let (mut session, root) = session_on_study();
+    let source = session.app.loaded.as_ref().expect("decoded source");
+    let (shape, values) = (source.shape, std::sync::Arc::clone(&source.data));
     let defective = first_instance(root.path());
     let (conformant, acr_nema) = (
         study_date_element("20260905"),
@@ -73,6 +75,19 @@ fn native_repair_writes_a_corrected_copy_and_leaves_the_source() {
         "Wrote 3 instance(s). 1 changed: 1 date(s), 0 time(s) and 0 UID(s) rewritten, \
          file meta UIDs aligned in 0 instance(s)."
     );
+
+    // The repaired copy reopens as the same image.
+    session
+        .open_study_path(&output)
+        .expect("reopen the repaired copy");
+    assert_eq!(session.study_root.as_deref(), Some(output.as_path()));
+    let reopened = session.app.loaded.as_ref().expect("decoded copy");
+    assert_eq!(reopened.shape, shape);
+    assert_eq!(values.len(), reopened.data.len());
+    assert!(values
+        .iter()
+        .zip(reopened.data.iter())
+        .all(|(a, b)| a.to_bits() == b.to_bits()));
 }
 
 #[test]
@@ -196,4 +211,19 @@ fn native_repair_can_recover_a_bare_study_before_opening_it() {
         .app
         .status_message
         .contains("Reconstructed Part 10 metadata for 1 native instance(s)."));
+}
+
+#[test]
+fn file_menu_exposes_corrected_series_and_pet_as_separate_actions() {
+    use super::support::control_center;
+    use crate::presentation::native_session::overlays::Action;
+    use crate::presentation::native_session::window_controls::Menu;
+    let (viewer, _root) = session();
+    let series = control_center(&viewer, Some(Menu::File), WindowAction::ExportCorrected);
+    let pet = control_center(
+        &viewer,
+        Some(Menu::File),
+        WindowAction::Overlay(Action::ExportPet),
+    );
+    assert_ne!(series, pet);
 }

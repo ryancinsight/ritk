@@ -5,6 +5,7 @@ import pytest
 from pydicom.dataset import FileDataset, FileMetaDataset
 from pydicom.uid import CTImageStorage, ExplicitVRLittleEndian
 
+from dicom_fixture_writer import write_part10_fixture
 from ritk.io import read_image
 
 
@@ -37,7 +38,7 @@ def write_slice(path, index, orientation, samples):
     ds.HighBit = 7
     ds.PixelRepresentation = 0
     ds.PixelData = bytes(samples)
-    ds.save_as(path, enforce_file_format=True)
+    write_part10_fixture(path, ds)
 
 
 @pytest.mark.parametrize("uid", (None, SERIES_UID), ids=("implicit", "explicit"))

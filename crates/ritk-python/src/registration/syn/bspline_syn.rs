@@ -80,6 +80,12 @@ impl PyBSplineSynOptions {
 }
 
 /// Register a moving image to a fixed image using BSpline SyN.
+///
+/// Raises:
+///     ValueError: if sigma_smooth is negative, NaN or infinite (0 disables
+///         smoothing).
+///     RuntimeError: if the images differ in shape, origin, spacing or
+///         direction, or registration fails.
 #[pyfunction]
 #[pyo3(signature = (fixed, moving, opts = None))]
 pub fn bspline_syn_register(
@@ -89,6 +95,7 @@ pub fn bspline_syn_register(
     opts: Option<PyBSplineSynOptions>,
 ) -> RitkResult<(PyImage, PyImage)> {
     let opts = opts.unwrap_or_default();
+    super::super::smoothing_sigma("sigma_smooth", opts.sigma_smooth)?;
     let inputs = load_matching_inputs(fixed, moving)?;
 
     py.detach(|| {

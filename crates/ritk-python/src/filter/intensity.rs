@@ -344,6 +344,7 @@ pub fn unsharp_mask(
     threshold: f64,
     clamp: bool,
 ) -> RitkResult<PyImage> {
+    let sigma = GaussianSigma::try_new(sigma).map_err(RitkPyError::value)?;
     let native = Arc::clone(&image.inner);
     let backend = MoiraiBackend;
     py.detach(|| {
@@ -352,12 +353,7 @@ pub fn unsharp_mask(
         } else {
             ClampPolicy::NoClamp
         };
-        let filter = UnsharpMaskFilter::new(
-            vec![GaussianSigma::new_unchecked(sigma); 3],
-            amount,
-            threshold,
-            clamp_policy,
-        );
+        let filter = UnsharpMaskFilter::new(vec![sigma; 3], amount, threshold, clamp_policy);
         filter
             .apply_native(native.as_ref(), &backend)
             .map_err(|e| RitkPyError::runtime(e.to_string()))

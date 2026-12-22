@@ -28,7 +28,8 @@ pub use format::dicom::{
     read_multiframe_info_from_bytes, read_multiframe_info_from_bytes_with_budget,
     read_native_dicom_series, read_native_dicom_series_with_uid, read_rt_dose, read_rt_plan,
     read_rt_struct, rt_roi_to_polydata, scan_dicom_directory, scan_dicom_directory_with_budget,
-    scan_dicom_files, scan_dicom_files_with_budget, scan_dicom_instances,
+    scan_dicom_files, scan_dicom_files_with_budget, scan_dicom_import_bytes,
+    scan_dicom_import_bytes_with_budget, scan_dicom_import_catalog_owned, scan_dicom_instances,
     scan_dicom_instances_with_budget, scan_dicom_part10_bytes, scan_dicom_part10_bytes_with_budget,
     scan_dicom_part10_catalog, scan_dicom_part10_catalog_owned, scan_dicom_path,
     scan_dicom_path_with_budget, scan_dicom_stack_from_files, try_rt_roi_to_polydata,
@@ -43,12 +44,13 @@ pub use format::dicom::{
     DicomPreservedElement, DicomReadBudget, DicomReadMetadata, DicomSegmentInfo, DicomSegmentation,
     DicomSequenceItem, DicomSeriesInfo, DicomSliceMetadata, DicomStudyCatalog, DicomTag,
     DicomValue, DicomWriteError, DicomWriter, EchoResponse, FindLevel, FindQuery, FindResult,
-    MoveDestination, MoveResponse, MultiFrameInfo, MultiFrameSpatialMetadata, MultiFrameVolume,
-    MultiFrameWriterConfig, NetworkingError, PatientPosition, PixelSignedness, RtBeamInfo,
-    RtContour, RtDoseGrid, RtDoseSummationType, RtDoseType, RtFractionGroup, RtPlanInfo, RtRoiInfo,
-    RtRoiInterpretedType, RtStructureSet, ScannedDicomSeries, ScpConfig, SegEncoding,
-    SegmentAlgorithmType, SegmentationType, StoreResponse, StoreScp, StoreScpHandle,
-    StoredInstance, TagAction, TransferSyntaxKind, RT_DOSE_SOP_CLASS_UID, RT_PLAN_SOP_CLASS_UID,
+    FractionalCoding, FractionalType, MoveDestination, MoveResponse, MultiFrameInfo,
+    MultiFrameSpatialMetadata, MultiFrameVolume, MultiFrameWriterConfig, NetworkingError,
+    PatientPosition, PixelSignedness, RtBeamInfo, RtContour, RtDoseGrid, RtDoseSummationType,
+    RtDoseType, RtFractionGroup, RtPlanInfo, RtRoiInfo, RtRoiInterpretedType, RtStructureSet,
+    ScannedDicomSeries, ScpConfig, SegEncoding, SegmentAlgorithmType, SegmentationType,
+    StoreResponse, StoreScp, StoreScpHandle, StoredInstance, TagAction, TransferSyntaxKind, VoiLut,
+    VoiLutError, RT_DOSE_SOP_CLASS_UID, RT_PLAN_SOP_CLASS_UID,
 };
 /// Conformant Part 10 file-set index construction for consumers' tests.
 #[cfg(feature = "test-util")]
@@ -69,6 +71,7 @@ pub use format::nifti::{
 pub use format::nrrd::{
     read_nrrd, read_nrrd_series, write_nrrd, write_nrrd_with_data, NrrdReader, NrrdWriter,
 };
+pub use format::overlay::OverlayPlane;
 pub use format::png::{
     read_png_color_series, read_png_color_to_volume, PngColorReader, PngColorSeriesReader,
 };

@@ -170,6 +170,20 @@ fn native_overlay_text_toggle_flips_show_overlay() {
 }
 
 #[test]
+fn native_graphic_overlay_toggle_flips_show_graphic_overlays() {
+    let (mut session, _root) = session();
+    assert!(session.app.show_graphic_overlays);
+    session
+        .apply_window_action(WindowAction::ToggleGraphicOverlays)
+        .expect("toggle the graphic overlays");
+    assert!(!session.app.show_graphic_overlays);
+    session
+        .apply_window_action(WindowAction::ToggleGraphicOverlays)
+        .expect("restore the graphic overlays");
+    assert!(session.app.show_graphic_overlays);
+}
+
+#[test]
 fn native_overlay_text_toggle_changes_composed_chrome() {
     let (mut session, _root) = session();
     session.refresh_frame().expect("compose with overlay");

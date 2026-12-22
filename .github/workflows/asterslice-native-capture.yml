@@ -4,13 +4,20 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
-    paths:
+    paths: &asterslice-native-capture-paths
       - 'crates/ritk-snap/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
       - 'scripts/*capture*.py'
+      - 'scripts/metis_synthetic.py'
+      - 'scripts/metis_pixels.py'
+      - 'scripts/tests/test_metis_synthetic.py'
       - '.github/workflows/asterslice-native-capture.yml'
+  # Main writes the one cache that pull requests restore (#1631).
+  push:
+    branches: [main]
+    paths: *asterslice-native-capture-paths
   workflow_dispatch:
 
 permissions:
@@ -18,7 +25,7 @@ permissions:
 
 concurrency:
   group: asterslice-native-capture-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_INCREMENTAL: 0
@@ -59,14 +66,22 @@ jobs:
           shared-key: asterslice-native-capture
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build the session test binary once
-        run: cargo test --locked -p ritk-snap --features eframe-shell --lib --no-run
+        run: cargo test --locked -p ritk-snap --lib --no-run
+      - name: Verify synthetic study through the native executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked -p ritk-snap --bin asterslice
+          suffix=""
+          if [[ "$RUNNER_OS" == Windows ]]; then suffix=".exe"; fi
+          python scripts/metis_synthetic.py --native "target/debug/asterslice${suffix}" --output .qualification/synthetic
       - name: Generate and validate exactly four real manual frames
         run: >-
           python scripts/capture_manual_images.py --source-root . --repository .
           --capture-root .qualification/frames --capture-record .qualification/record.json
       - name: Exercise the remaining native session regressions
         run: >-
-          cargo test --locked -p ritk-snap --features eframe-shell --lib
+          cargo test --locked -p ritk-snap --lib
           presentation::native_session::tests:: -- --skip native_manual_annotation_frames
       - name: Compile the existing browser session
         if: matrix.platform == 'linux'

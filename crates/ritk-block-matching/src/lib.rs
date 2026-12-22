@@ -75,6 +75,7 @@
 //!   *Ultrason. Imaging* 17(2), 142–171 — the parabolic and cosine sub-sample
 //!   estimators and their bias behaviour.
 
+use aequitas::systems::si::quantities::{Frequency, Length, Velocity};
 use anyhow::{bail, Result};
 
 /// A sample type the matcher can correlate.
@@ -143,7 +144,7 @@ mod tests_missing_data;
 pub use fft::{match_block_fft, metric_image_fft, FftPadding};
 pub use input::MovingSamples;
 pub use metric::{metric_image, BlockMetric, MetricImage};
-pub use radius::{radius_from_axial_autocorrelation, radius_from_bandwidth};
+pub use radius::{radius_from_axial_autocorrelation, radius_from_bandwidth, FractionalBandwidth};
 pub use refine::SubpixelRefinement;
 pub use regularization::{BayesianDisplacementPrior, LeastSquaresDisplacementPrior};
 pub use regularize::{strain_window_filter, StrainWindowParams, StrainWindowReport};
@@ -223,20 +224,26 @@ impl BlockMatchingConfig {
     ///
     /// The axial radius is derived from the pulse-echo resolution estimate
     /// `c / (2 · f_c · BW)` and then mapped through [`Self::with_axial_radius`].
+    /// The inputs are typed quantities; see [`radius_from_bandwidth`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when [`radius_from_bandwidth`] or
+    /// [`Self::with_axial_radius`] rejects its inputs.
     pub fn from_transducer_bandwidth(
-        speed_of_sound_m_s: f64,
-        centre_frequency_hz: f64,
-        fractional_bandwidth: f64,
-        axial_sample_spacing_m: f64,
+        speed_of_sound: Velocity,
+        centre_frequency: Frequency,
+        fractional_bandwidth: FractionalBandwidth,
+        axial_sample_spacing: Length,
         axial_axis: usize,
         transverse_radius: [usize; 2],
         search_radius: [usize; 3],
     ) -> Result<Self> {
         let axial_radius = radius_from_bandwidth(
-            speed_of_sound_m_s,
-            centre_frequency_hz,
+            speed_of_sound,
+            centre_frequency,
             fractional_bandwidth,
-            axial_sample_spacing_m,
+            axial_sample_spacing,
         )?;
         Self::with_axial_radius(axial_axis, axial_radius, transverse_radius, search_radius)
     }

@@ -9,7 +9,8 @@ use anyhow::{bail, Context, Result};
 use coeus_core::{ComputeBackend, Scalar};
 use coeus_tensor::Tensor;
 
-use ritk_spatial::{Direction, Point, Spacing};
+use crate::{transform::point::GridRef, Image};
+use ritk_spatial::{CoordinateMap, Direction, Point, Spacing};
 
 /// 3-D multi-component image volume.
 ///
@@ -26,6 +27,7 @@ where
     origin: Point<3>,
     spacing: Spacing<3>,
     direction: Direction<3>,
+    map: CoordinateMap,
 }
 
 impl<T, B, const C: usize> fmt::Debug for ColorVolume<T, B, C>
@@ -39,6 +41,7 @@ where
             .field("origin", &self.origin)
             .field("spacing", &self.spacing)
             .field("direction", &self.direction)
+            .field("map", &self.map)
             .finish()
     }
 }
@@ -117,7 +120,86 @@ where
             origin,
             spacing,
             direction,
+            map: CoordinateMap::Cartesian,
         })
+    }
+
+    /// Build interleaved channels on a scalar grid, independent of its storage backend.
+    pub fn from_flat_like_on<U: Scalar>(
+        data: Vec<T>,
+        src: &Image<U, impl ComputeBackend, 3>,
+        backend: &B,
+    ) -> Result<Self> {
+        Self::from_flat_on(
+            data,
+            src.shape(),
+            *src.origin(),
+            *src.spacing(),
+            *src.direction(),
+            backend,
+        )?
+        .with_coordinate_map(src.coordinate_map().clone())
+    }
+
+    /// Attach a tensor only when its three spatial axes and channel count match.
+    pub fn new_like<U: Scalar>(
+        data: Tensor<T, B>,
+        src: &Image<U, impl ComputeBackend, 3>,
+    ) -> Result<Self> {
+        let out = Self::try_new(data, *src.origin(), *src.spacing(), *src.direction())?;
+        if out.spatial_shape() != src.shape() {
+            bail!("color tensor spatial shape differs from source");
+        }
+        out.with_coordinate_map(src.coordinate_map().clone())
+    }
+
+    /// The channel axis is never part of the spatial map.
+    pub fn coordinate_map(&self) -> &CoordinateMap {
+        &self.map
+    }
+
+    /// Set a map valid for three spatial axes.
+    pub fn with_coordinate_map(mut self, map: CoordinateMap) -> Result<Self> {
+        map.validate_dimensionality(3)?;
+        self.map = map;
+        Ok(self)
+    }
+
+    fn grid_ref(&self) -> GridRef<'_, 3> {
+        GridRef {
+            origin: self.origin,
+            spacing: self.spacing,
+            direction: self.direction,
+            map: &self.map,
+        }
+    }
+
+    /// Map a spatial index without treating channels as coordinates.
+    #[must_use]
+    pub fn continuous_index_to_physical_point(&self, index: &Point<3>) -> Point<3> {
+        self.grid_ref().continuous_index_to_physical_point(index)
+    }
+
+    /// Invert the spatial map for an in-domain point.
+    pub fn physical_point_to_continuous_index(&self, point: &Point<3>) -> Result<Point<3>> {
+        self.grid_ref().physical_point_to_continuous_index(point)
+    }
+
+    /// Build one scalar component or reduction on this volume's spatial grid.
+    pub fn scalar_like_on<U: Scalar, S: ComputeBackend>(
+        &self,
+        data: Vec<U>,
+        backend: &S,
+    ) -> Result<Image<U, S, 3>> {
+        Image::from_flat_on(
+            data,
+            self.spatial_shape(),
+            self.origin,
+            self.spacing,
+            self.direction,
+            backend,
+        )?
+        .with_coordinate_map(self.map.clone())
     }
 
     /// Get the image data tensor.
@@ -159,7 +241,26 @@ where
         &self.direction
     }
 
-    /// Consume the volume and return all components.
+    /// Decompose without losing the acquisition map.
+    pub fn into_parts_with_map(
+        self,
+    ) -> (
+        Tensor<T, B>,
+        Point<3>,
+        Spacing<3>,
+        Direction<3>,
+        CoordinateMap,
+    ) {
+        (
+            self.data,
+            self.origin,
+            self.spacing,
+            self.direction,
+            self.map,
+        )
+    }
+
+    /// Legacy decomposition omits the coordinate map. Prefer [Self::into_parts_with_map].
     pub fn into_parts(self) -> (Tensor<T, B>, Point<3>, Spacing<3>, Direction<3>) {
         (self.data, self.origin, self.spacing, self.direction)
     }
@@ -217,6 +318,26 @@ where
         Ok(comps)
     }
 
+    /// Interleave scalar components on a reference image's acquisition grid.
+    pub fn from_component_buffers_like_on<U: Scalar>(
+        channels: &[Vec<T>],
+        src: &Image<U, impl ComputeBackend, 3>,
+        backend: &B,
+    ) -> Result<Self>
+    where
+        T: Clone + Default,
+    {
+        Self::from_component_buffers(
+            channels,
+            src.shape(),
+            *src.origin(),
+            *src.spacing(),
+            *src.direction(),
+            backend,
+        )?
+        .with_coordinate_map(src.coordinate_map().clone())
+    }
+
     /// Rebuild a color volume from `C` scalar component buffers (each in
     /// `[depth, rows, cols]` row-major order) and the spatial shape + metadata.
     ///
@@ -240,8 +361,17 @@ where
                 channels.len()
             );
         }
+        if C == 0 {
+            bail!("color volume channel count must be positive");
+        }
         let [d, r, c] = spatial;
-        let n = d * r * c;
+        let n = d
+            .checked_mul(r)
+            .and_then(|v| v.checked_mul(c))
+            .context("color volume spatial shape overflows usize")?;
+        let len = n
+            .checked_mul(C)
+            .context("color volume channel product overflows usize")?;
         for (k, buf) in channels.iter().enumerate() {
             if buf.len() != n {
                 bail!(
@@ -250,7 +380,7 @@ where
                 );
             }
         }
-        let mut interleaved = vec![T::default(); n * C];
+        let mut interleaved = vec![T::default(); len];
         for (comp, buf) in channels.iter().enumerate() {
             for (i, v) in buf.iter().enumerate() {
                 interleaved[i * C + comp] = *v;
@@ -368,5 +498,83 @@ mod tests {
             &backend,
         )
         .is_err());
+    }
+}
+
+#[cfg(test)]
+mod grid_tests {
+    use super::*;
+    use coeus_core::{MoiraiBackend, SequentialBackend};
+    use ritk_spatial::{SliceSeries, SliceTransform};
+
+    #[test]
+    fn beam_grid_rejects_overflow_before_interleaving() {
+        for shape in [[usize::MAX, 2, 1], [usize::MAX, 1, 1]] {
+            let result = RgbVolume::<f32, SequentialBackend>::from_component_buffers(
+                &[vec![], vec![], vec![]],
+                shape,
+                Point::origin(),
+                Spacing::uniform(1.0),
+                Direction::identity(),
+                &SequentialBackend,
+            );
+            assert!(result
+                .expect_err("shape overflow")
+                .to_string()
+                .contains("overflows"));
+        }
+    }
+
+    #[test]
+    fn beam_grid_cross_backend_and_channel_validation() -> Result<()> {
+        let src = crate::test_support::phased_array_image();
+        let n = 8 * 5 * 9;
+        let scalar = Image::from_flat_like_on(vec![1u8; n], &src, &MoiraiBackend)?;
+        let back = Image::new_like(src.data().clone(), &scalar)?;
+        assert_eq!(back.coordinate_map(), src.coordinate_map());
+        type V = ColorVolume<f32, MoiraiBackend, 2>;
+        let vol = V::from_flat_like_on(vec![1.0; 2 * n], &src, &MoiraiBackend)?;
+        let i = Point::new([3.0, 2.0, 4.0]);
+        let p = vol.continuous_index_to_physical_point(&i);
+        assert_eq!(p, src.continuous_index_to_physical_point(&i));
+        assert!((p[0] - 0.0103).abs() < 1e-12);
+        let component = vol.scalar_like_on(vec![2.0f32; n], &SequentialBackend)?;
+        assert_eq!(component.coordinate_map(), src.coordinate_map());
+        let (tensor, _, _, _, map) = vol.into_parts_with_map();
+        assert_eq!(&map, src.coordinate_map());
+        assert!(V::new_like(tensor, &src).is_ok());
+        let swapped = Tensor::from_slice_on([5, 8, 9, 2], &vec![1.0; 2 * n], &MoiraiBackend)?;
+        assert!(V::new_like(swapped, &src).is_err());
+        assert!(V::from_flat_like_on(vec![0.0; n], &src, &MoiraiBackend).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn beam_grid_slice_series_keeps_world_points() -> Result<()> {
+        let slices =
+            [3.0, 5.5].map(|z| SliceTransform::new(Direction::identity(), [-12.5, 6.0, z]));
+        let map =
+            CoordinateMap::SliceSeries(SliceSeries::try_new(slices.to_vec()).expect("valid sweep"));
+        let src = Image::from_flat_on(
+            vec![1.0f32; 12],
+            [2, 2, 3],
+            Point::origin(),
+            Spacing::uniform(1.0),
+            Direction::identity(),
+            &SequentialBackend,
+        )?
+        .with_coordinate_map(map)?;
+        let rgb = RgbVolume::from_component_buffers_like_on(
+            &[vec![1.0f32; 12], vec![2.0; 12], vec![3.0; 12]],
+            &src,
+            &SequentialBackend,
+        )?;
+        let p = Point::new([1.0, 0.0, 0.0]);
+        assert_eq!(
+            rgb.continuous_index_to_physical_point(&p),
+            Point::new([5.5, 6.0, -12.5])
+        );
+        assert_eq!(&rgb.data().as_slice()[..3], &[1.0, 2.0, 3.0]);
+        Ok(())
     }
 }

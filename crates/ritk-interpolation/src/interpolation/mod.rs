@@ -19,11 +19,17 @@ pub use ritk_core::interpolation::Interpolator;
 // ── Concrete types defined in this crate ───────────────────────────────────
 pub use fused::{transform_and_interpolate, FusedInterpolationResult};
 pub use kernel::bspline::{bspline_decomposition_coefficients, BSplineInterpolator};
+pub use kernel::gaussian::{
+    GaussianInterpolator, GaussianReduce, InvalidGaussianInterpolation, LabelGaussianInterpolator,
+    LabelVote, WeightedMean,
+};
 pub use kernel::linear::LinearInterpolator;
 pub use kernel::nearest::NearestNeighborInterpolator;
 pub use kernel::sinc::{
-    Lanczos4Interpolator, Lanczos5Interpolator, LanczosInterpolator, SincInterpolator,
-    MAX_LANCZOS_WINDOW,
+    BlackmanWindow, BlackmanWindowedSincInterpolator, CosineWindow, CosineWindowedSincInterpolator,
+    HammingWindow, HammingWindowedSincInterpolator, Lanczos4Interpolator, Lanczos5Interpolator,
+    LanczosInterpolator, LanczosWindow, SincInterpolator, SincWindow, WelchWindow,
+    WelchWindowedSincInterpolator, WindowedSincInterpolator, MAX_LANCZOS_WINDOW,
 };
 pub use kernel::BoundsPolicy;
 pub use shared::OutOfBoundsMode;

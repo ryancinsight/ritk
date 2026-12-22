@@ -202,3 +202,26 @@ fn label_map_to_rt_struct_contour_physical_positions() {
         .expect("an isolated voxel still yields a structure set");
     assert_eq!(structure_set.rois.len(), 1);
 }
+
+#[test]
+fn label_map_to_rt_struct_names_an_unlisted_label() {
+    let mut lm = ritk_annotation::LabelMap::new([1, 4, 4], ritk_annotation::LabelTable::new());
+    for y in 1..3 {
+        for x in 1..3 {
+            lm.set_label_at([0, y, x], 5);
+        }
+    }
+    let rt = label_map_to_rt_struct(
+        &lm,
+        [0.0; 3],
+        [1.0; 3],
+        [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+    )
+    .expect("conversion");
+    assert_eq!(rt.rois[0].roi_name, "Label 5");
+    let color = ritk_annotation::default_label_color(ritk_annotation::LabelId(5));
+    assert_eq!(
+        rt.rois[0].display_color,
+        Some([color.r(), color.g(), color.b()])
+    );
+}

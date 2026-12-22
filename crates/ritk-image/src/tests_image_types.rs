@@ -96,3 +96,53 @@ fn into_parts_returns_exact_tensor_and_metadata() {
     assert_eq!(returned_spacing, spacing);
     assert_eq!(returned_direction, direction);
 }
+
+#[test]
+fn from_flat_like_keeps_the_beam_space_grid() {
+    let src = crate::test_support::curvilinear_image();
+    let mask: Image<u8, SequentialBackend, 2> =
+        Image::from_flat_like_on(vec![1_u8; 33 * 64], &src, &SequentialBackend).unwrap();
+    assert_eq!(mask.shape(), src.shape());
+    assert_eq!(mask.origin(), src.origin());
+    assert_eq!(mask.spacing(), src.spacing());
+    assert_eq!(mask.direction(), src.direction());
+    assert_eq!(mask.coordinate_map(), src.coordinate_map());
+    assert!(!mask.coordinate_map().is_cartesian());
+}
+
+#[test]
+fn from_flat_like_rejects_a_buffer_of_another_length() {
+    let src = crate::test_support::curvilinear_image();
+    assert!(TensorImage::<2>::from_flat_like_on(vec![0.0; 3], &src, &SequentialBackend).is_err());
+}
+
+#[test]
+fn coordinate_map_of_a_reshaped_output_stays_cartesian() {
+    let src = crate::test_support::curvilinear_image();
+    let (origin, spacing, direction) = metadata_2d();
+    let out = TensorImage::<2>::from_flat(vec![0.0; 4], [2, 2], origin, spacing, direction)
+        .unwrap()
+        .with_coordinate_map_of(&src);
+    assert!(out.coordinate_map().is_cartesian());
+}
+
+#[test]
+fn new_like_keeps_the_map_and_rejects_another_shape() {
+    let src = crate::test_support::curvilinear_image();
+    let same = Tensor::<f32, SequentialBackend>::from_slice_on(
+        [33, 64],
+        &vec![0.0; 33 * 64],
+        &SequentialBackend,
+    )
+    .unwrap();
+    let out = TensorImage::<2>::new_like(same, &src).unwrap();
+    assert_eq!(out.coordinate_map(), src.coordinate_map());
+
+    let other = Tensor::<f32, SequentialBackend>::from_slice_on(
+        [64, 33],
+        &vec![0.0; 33 * 64],
+        &SequentialBackend,
+    )
+    .unwrap();
+    assert!(TensorImage::<2>::new_like(other, &src).is_err());
+}

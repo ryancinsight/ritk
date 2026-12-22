@@ -1,7 +1,7 @@
 name: AsterSlice Windows registration
 on:
   pull_request:
-    paths:
+    paths: &asterslice-registration-paths
       - 'crates/ritk-codecs/src/**'
       - 'crates/ritk-dicom/src/**'
       - 'crates/ritk-io/src/format/dicom/**'
@@ -11,6 +11,7 @@ on:
       - 'crates/ritk-snap/src/render/slice_render.rs'
       - 'crates/ritk-snap/src/loaded_volume.rs'
       - 'crates/ritk-snap/src/registration/**'
+      - 'crates/ritk-registration/src/physical/**'
       - 'crates/ritk-snap/src/presentation/native_session/series_browser.rs'
       - 'crates/ritk-snap/src/presentation/native_session/study_open.rs'
       - 'crates/ritk-snap/src/presentation/native_session/tests/series_loads.rs'
@@ -20,7 +21,19 @@ on:
       - 'crates/ritk-snap/src/presentation/native_session/tests/repair.rs'
       - 'crates/ritk-snap/src/presentation/native_session/registration.rs'
       - 'crates/ritk-snap/src/presentation/native_session/tests/registration.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/deidentify.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/export_profile.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/window_actions.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/window_controls/**'
+      - 'crates/ritk-snap/src/presentation/native_session/tests/anonymize/**'
+      - 'crates/ritk-snap/src/presentation/native_session/tests/anonymize.rs'
       - '.github/workflows/asterslice-registration.yml'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+  # Main writes the one cache that pull requests restore (#1556).
+  push:
+    branches: [main]
+    paths: *asterslice-registration-paths
   workflow_dispatch:
 
 permissions:
@@ -29,7 +42,9 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 30
+    # A cold main run takes 27-31 min with the cache save; give main room so
+    # the one cache pull requests restore is always written (#1556).
+    timeout-minutes: ${{ github.event_name == 'push' && 50 || 35 }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -37,9 +52,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
         with:
           toolchain: 1.97.0
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+      # A pull request can read caches from main but not from another pull
+      # request. When only pull requests ran, 34 of 40 runs started cold
+      # (16-29 min compile) and each saved a ~1 GB target archive that only a
+      # rerun of the same pull request could read. Eight runs hit the job
+      # limit, five of them during that save (#1556). Pull requests now restore
+      # main's cache and skip the save, as in ci.yml and python_ci.yml.
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           shared-key: asterslice-windows-registration
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Test physical registration without viewer dependencies
+        run: cargo test --locked --release -p ritk-registration --lib physical::tests
       - name: Test DICOM pixel codecs
         run: cargo test --locked --release -p ritk-codecs --lib
       - name: Test scalar pixel import and windowing
@@ -96,6 +120,7 @@ jobs:
           $result | Write-Output
           if ($status -ne 0) { exit $status }
           foreach ($test in @(
+            'native_repair_writes_a_corrected_copy_and_leaves_the_source',
             'native_repair_can_recover_a_bare_study_before_opening_it',
             'native_repair_without_open_study_asks_for_source_and_respects_cancellation'
           )) {
@@ -103,8 +128,45 @@ jobs:
               throw "Native repair regression did not execute and pass: $test"
             }
           }
-      - name: Test the Tools menu and CT/MR registration
-        run: cargo test --locked --release -p ritk-snap --lib registration
+      - name: Test ordinary DICOM import across native and framed inputs
+        shell: pwsh
+        run: |
+          $result = & cargo test --locked --release -p ritk-snap --lib native_import:: -- --color never
+          $status = $LASTEXITCODE
+          $result | Write-Output
+          if ($status -ne 0) { exit $status }
+          foreach ($test in @(
+            'native_import_preserves_geometry_and_source_framing_in_every_host',
+            'native_import_keeps_all_scalar_and_rgb_multiframe_samples',
+            'native_import_does_not_retry_a_corrupt_part10_or_exceed_the_retained_budget',
+            'native_import_catalog_accepts_mixed_framing_and_ignores_only_sidecars',
+            'native_import_restores_only_missing_preamble_and_marks_provenance'
+          )) {
+            if ($result -cnotcontains "test dicom::loader::tests::native_import::$test ... ok") {
+              throw "Native import regression did not execute and pass: $test"
+            }
+          }
+      - name: Replay native Tools actions
+        shell: pwsh
+        run: |
+          # Roadmap patch 0.4.7: Basic and Strict copies reopen, and the CT/MR
+          # menu action previews separately and drops a fit when an input closes.
+          $result = & cargo test --locked --release -p ritk-snap --lib -- native_anonymize_ registration --color never
+          $status = $LASTEXITCODE
+          $result | Write-Output
+          if ($status -ne 0) { exit $status }
+          foreach ($test in @(
+            'native_anonymize_reopens_real_mri_with_identical_voxels_and_three_rendered_planes',
+            'native_anonymize_opens_same_acquisition_for_both_profiles_with_missing_series_numbers',
+            'native_anonymize_failed_export_or_new_study_clears_reopen_target',
+            'rigid_registration_from_tools_opens_a_separate_preview',
+            'sorted_comparison_registration_opens_at_the_fixed_plane',
+            'closing_an_input_discards_the_pending_fit'
+          )) {
+            if (-not ($result -match ($test + ' \.\.\. ok$'))) {
+              throw "Native Tools replay did not execute and pass: $test"
+            }
+          }
       - name: Build AsterSlice
         run: cargo build --locked --release -p ritk-snap --bin asterslice
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -173,12 +173,7 @@ impl LaplacianLevelSet {
         let mask = helpers::binary_mask(&phi);
         let tensor = Tensor::<f32, B>::from_slice_on(dims, &mask, &device)?;
 
-        Image::new(
-            tensor,
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
-        )
+        Image::new_like(tensor, image)
     }
 
     /// Apply Laplacian level set segmentation to Coeus-native images.

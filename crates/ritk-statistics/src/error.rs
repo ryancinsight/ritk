@@ -54,6 +54,12 @@ pub enum StatisticsError {
         /// Upper range bound.
         max: f32,
     },
+    /// A histogram bin width is non-finite or not strictly positive.
+    #[error("histogram bin width must be finite and positive, got {width}")]
+    InvalidBinWidth {
+        /// Requested bin width.
+        width: f64,
+    },
     /// Histogram bounds are finite but not strictly increasing.
     #[error("histogram min {min} must be strictly less than max {max}")]
     InvalidRange {

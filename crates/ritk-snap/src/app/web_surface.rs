@@ -290,7 +290,7 @@ impl BrowserSurface {
     ) -> std::io::Result<ViewerActionDisposition> {
         match self {
             Self::Single { canvas, frame, .. } => {
-                apply_canvas_events(app, 0, canvas, frame.as_ref())
+                apply_canvas_events(app, app.axis, canvas, frame.as_ref())
             }
             Self::Orthogonal {
                 canvases, frames, ..

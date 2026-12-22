@@ -22,15 +22,18 @@
 //! Spacing is `[dz, dy, dx]` mm/voxel; origin and direction follow the
 //! physical coordinate system of the source format.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::LoadedVolume;
 use anyhow::{Context, Result};
 
 mod bytes;
 mod convert;
+pub(crate) use convert::volume_from_image_no_meta;
 mod dicom_load;
+pub(crate) mod enhanced_mr;
 pub(crate) mod initial;
+mod mosaic;
 mod nifti_load;
 mod scan;
 #[cfg(test)]
@@ -73,25 +76,17 @@ pub fn load_volume_from_series_uid<P: AsRef<Path>>(
 ) -> Result<LoadedVolume> {
     validate_series_uid(series_uid)?;
     let path = path.as_ref();
-    let tree = scan_folder_for_series(path)
-        .with_context(|| format!("discover DICOM series beneath '{}'", path.display()))?;
+    let tree = scan_folder_for_series(path)?;
     let mut matched = tree
         .iter_series()
         .filter(|entry| entry.acquisition.series_instance_uid() == series_uid);
     let info = matched
         .next()
         .map(|entry| std::sync::Arc::clone(&entry.acquisition))
-        .ok_or_else(|| {
-            anyhow::anyhow!(
-                "SeriesInstanceUID was not found in '{}': {}",
-                path.display(),
-                series_uid
-            )
-        })?;
+        .with_context(|| format!("requested SeriesInstanceUID {series_uid} was not found"))?;
     if matched.next().is_some() {
         anyhow::bail!(
-            "SeriesInstanceUID {series_uid} identifies more than one echo, phase, or acquisition stack in '{}'",
-            path.display()
+            "SeriesInstanceUID identifies more than one echo, phase, or acquisition stack"
         );
     }
     load_volume_from_series_info(&info)
@@ -152,7 +147,7 @@ pub fn load_volume_from_path<P: AsRef<Path>>(path: P) -> Result<LoadedVolume> {
 
 /// Load a pathless in-memory medical payload.
 ///
-/// Supports DICOM Part 10 payloads and NIfTI byte payloads identified by
+/// Supports framed and recoverable native DICOM payloads and NIfTI identified by
 /// `name_hint` (`.nii` / `.nii.gz`). DICOM payloads are scanned and then
 /// dispatched through the RITK scalar or RGB multi-frame reader when the
 /// object declares more than one frame.
@@ -164,10 +159,10 @@ pub fn load_volume_from_bytes(name_hint: &str, bytes: &[u8]) -> Result<LoadedVol
     }
 
     if name.ends_with(".nii") || name.ends_with(".nii.gz") {
-        let backend = coeus_core::SequentialBackend;
-        let image = ritk_io::read_nifti_from_bytes_native(bytes, &backend)
-            .with_context(|| format!("failed to read dropped NIfTI bytes '{}'", name_hint))?;
-        return convert::volume_from_image_no_meta(image, PathBuf::from(name_hint));
+        return nifti_load::decode(
+            ritk_nifti::NiftiDocument::from_bytes(bytes)?,
+            Path::new(name_hint),
+        );
     }
 
     anyhow::bail!(
@@ -178,8 +173,10 @@ pub fn load_volume_from_bytes(name_hint: &str, bytes: &[u8]) -> Result<LoadedVol
 
 /// Load a DICOM series from a pathless dropped in-memory byte batch.
 ///
+/// A single ungroupable CT can open in standalone mode. Multiple files
+/// still require a valid common series identity.
 /// Zero-disk implementation: the batch is scanned in-memory via
-/// [`ritk_io::scan_dicom_part10_bytes`] and loaded via the RITK DICOM loader
+/// [`ritk_io::scan_dicom_import_bytes`] and loaded via the RITK DICOM loader
 /// boundary. Conventional series use `ritk_io::load_dicom_from_series`; a
 /// single multi-frame object uses the RITK multi-frame reader so no frame is
 /// silently reduced to frame zero. Pixel data is decoded from `part10_bytes`
@@ -195,10 +192,20 @@ pub fn load_dicom_series_from_named_bytes(files: &[(String, &[u8])]) -> Result<L
         .map(|(name, bytes)| (name.as_str(), *bytes))
         .collect();
     if dicom_files.is_empty() {
-        anyhow::bail!("no DICOM Part 10 payloads found in the dropped byte batch")
+        anyhow::bail!("no DICOM import candidates found in the dropped byte batch")
     }
-    let series = ritk_io::scan_dicom_part10_bytes(&dicom_files)
-        .with_context(|| "failed to scan dropped DICOM byte batch")?;
+    let series = match ritk_io::scan_dicom_import_bytes(&dicom_files) {
+        Ok(series) => series,
+        Err(e) => {
+            if let [(name, bytes)] = dicom_files.as_slice()
+                && !name.eq_ignore_ascii_case("DICOMDIR")
+                && let Ok(image) = standalone_bytes(name, bytes, ritk_io::DicomReadBudget::DEFAULT)
+            {
+                return dicom_load::load_standalone(image);
+            }
+            return Err(e).context("failed to scan dropped DICOM byte batch");
+        }
+    };
     dicom_load::load_volume_from_scanned_series(series)
 }
 
@@ -227,4 +234,17 @@ pub fn load_dicom_series_from_stored_instances(
     let series = ritk_io::scan_dicom_instances(instances)
         .with_context(|| "failed to scan SCP-received DICOM instances")?;
     dicom_load::load_volume_from_scanned_series(series)
+}
+
+fn standalone_bytes(
+    name: &str,
+    bytes: &[u8],
+    budget: ritk_io::DicomReadBudget,
+) -> Result<ritk_io::format::dicom::StandaloneCt> {
+    budget.checked_retained_bytes(bytes.len())?;
+    anyhow::ensure!(
+        ritk_io::format::dicom::StandaloneCt::is_candidate(bytes),
+        "not a standalone CT candidate"
+    );
+    ritk_io::format::dicom::StandaloneCt::parse(Path::new(name), bytes.to_vec(), budget)
 }

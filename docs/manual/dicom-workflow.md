@@ -1,11 +1,19 @@
 # AsterSlice user manual
 
 Use AsterSlice to browse a study and measure or mark an image on Windows or in your browser.
-The executable is `asterslice`; its Cargo package is `ritk-snap`. The
+The executable is `asterslice`; its Cargo package is `ritk-snap`. This manual
+describes AsterSlice 0.4.0. The
 [feature comparison](features.md) covers the supplied RadiAnt 2021.2 manual,
 the current Windows controls, the tests, and the work needed for parity.
 The [developer reference](development.md) contains reproduction procedures
 and historical captures.
+
+The worked examples use two CT datasets. The cranial CT in the repository at
+`test_data/3_head_ct_mridir/DICOM` has 409 axial slices of the MRI-DIR porcine
+head phantom (512 × 512, 0.625 mm slice thickness) and needs no download.
+The downloaded five-series skull CT (folder `2_skull_ct`, 303 instances)
+shows series selection and study export. Both are phantom data, not patient
+data. [MRI-DIR, The Cancer Imaging Archive](https://doi.org/10.7937/K9/TCIA.2018.3f08iejt) · [Ger et al., Medical Physics (2018)](https://doi.org/10.1002/mp.13090) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Launch and open a study
 
@@ -43,11 +51,15 @@ Compressed-image compatibility depends on the transfer syntax and codec precisio
 
 The reference rules are in [DICOM PS3.5 §8.1](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/chapter_8.html), [§8.2](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_8.2.html), [A.4.11](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_A.4.11.html) and [A.4.13](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_A.4.13.html).
 
-For a known example, use the public MRI phantom included in the repository.
+For a known example, use the public cranial CT included in the repository.
 
 ```powershell
-cargo run --locked -p ritk-snap -- test_data/2_head_mri_t2/DICOM
+cargo run --locked -p ritk-snap -- test_data/3_head_ct_mridir/DICOM
 ```
+
+![The repository cranial CT open in the web viewer, showing the axial plane of the 409-slice MRI-DIR phantom](images/dicom-metis-real-browser-ct-axial-initial.png)
+
+AsterSlice rendering of the repository cranial CT. [Capture provenance](images/dicom-metis-real-browser-ct-slice.json) · MRI-DIR, The Cancer Imaging Archive · CC BY 4.0.
 
 A startup path can also name a DICOM instance or DICOMDIR. To select a series
 explicitly from a study folder, add `--series-instance-uid UID`. The [launch reference](../../crates/ritk-snap/README.md)
@@ -110,17 +122,7 @@ In three-plane MPR, **View → Toggle clinical overlay** shows or hides the
 corner text. **View → Toggle anonymized overlay** hides the identity text in
 those corners without changing the DICOM files. To write a separate
 de-identified copy, follow the [Strict export steps](#export-and-verify-a-strict-dicom-copy).
-**File → Repair Study Copy...** is a separate Windows action that corrects
-metadata and can recover bare uncompressed DICOM datasets. If a missing
-Part 10 header prevents opening a study, start this action with no study
-open. Select the source folder and an empty output folder, then open the
-repaired copy. Originals and existing correction histories remain unchanged.
-The report identifies missing identities and ambiguous encodings. Sources
-with signatures or MAC information are copied byte for byte, even when a
-header is missing. Repair does not verify signatures.
-The status shows counts and omits folder names. The command-line example
-also omits paths on failure. Its optional `--locations` report includes
-relative paths that may identify patients.
+**File → Repair Study Copy...** is a separate action that corrects metadata.
 
 ## Compare series
 
@@ -201,9 +203,14 @@ To review de-identified scans, reopen the Strict copies before registration.
 2. Choose **Anonymize → Active study (Basic)...** or **Active study (Strict)...**.
    Both include all five series. Choose **Active series** to export only the
    acquisition in the selected pane. The table below lists what each profile keeps.
+
+![The Anonymize menu over the cranial CT: Active study and Active series in Basic and Strict, and Open exported copy](images/dicom-browser-ct-anonymize-menu.png)
 3. In the browser, save **AsterSlice-Basic.zip** or **AsterSlice-Strict.zip**.
-   The ZIP contains 303 numbered DICOM files for the complete CT. In Windows,
-   choose an empty destination folder outside the source. Both viewers keep
+   The ZIP contains 303 numbered DICOM files for the complete CT, named
+   `000001.dcm`, `000002.dcm`, and so on in source path order, so no source
+   folder or file name reaches the copy. In Windows, choose an empty
+   destination folder outside the source; AsterSlice refuses a destination
+   that overlaps the source or already holds files. Both viewers keep
    the source files in place.
 4. Choose **Anonymize → Open exported copy** to inspect the copy immediately.
    The browser opens the verified DICOM bytes from the download. Windows
@@ -212,6 +219,16 @@ To review de-identified scans, reopen the Strict copies before registration.
 5. To return to the saved browser copy later, extract the ZIP and choose its
    folder with **Open Study**. To compare profiles, reopen the original
    **2_skull_ct** folder before exporting the other profile.
+
+Before a copy is delivered, AsterSlice re-reads every exported instance and
+scans it for the source identifiers: the patient name and ID, the name
+components of three characters or more, the other patient IDs and names, and
+the accession number. The scan covers free-text fields and byte payloads
+(OB, OW, OF, UN) as well as nested sequence items; it does not scan the pixel
+data itself. If the scan or any earlier step fails, the export fails as a
+whole: Windows removes the files the run wrote and the status line shows the
+error, and the browser delivers no ZIP. A file the viewer could not remove
+stays in place and is counted in the error it reports.
 
 When you open a whole study, AsterSlice tries acquisitions in **DICOM Series
 Number** order, lowest first. A series with an empty or invalid number follows
@@ -226,18 +243,36 @@ source, Basic and Strict copies. Series 1 contains two differently oriented
 images. They cannot form one volume. You can still use the series list to
 choose another acquisition.
 
-![Strict MRI export reopened in the web viewer. The series list shows ANONYMOUS and 94 images alongside the three anatomical planes.](images/dicom-strict-mri-reopened.webp)
-
-AsterSlice rendering of the downloaded MRI-DIR T2 porcine phantom after Strict
-export. [MRI-DIR, The Cancer Imaging Archive](https://doi.org/10.7937/K9/TCIA.2018.3f08iejt) · [Ger et al., Medical Physics (2018)](https://doi.org/10.1002/mp.13090) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-
 | What to check | Basic copy | Strict copy |
 | --- | --- | --- |
-| Patient name and ID | Replaced | Replaced |
+| Patient name and ID | Replaced with ANONYMOUS and ANON001 | Replaced with ANONYMOUS and ANON001 |
 | Study, series and instance UIDs | Remapped for this export | Remapped for this export |
 | Study, series, acquisition and content dates and times | Retained | Cleared |
 | Study and series descriptions | Retained | Removed |
+| Private tags | Removed | Removed |
+| Stored overlay planes (groups 6000–601E) | Removed | Removed |
+| File meta information | Fresh envelope with RITK identifiers | Fresh envelope with RITK identifiers |
 | Stored pixels | Preserved | Preserved |
+
+The viewer's two profiles are the middle and top of the four profiles the
+RITK library applies. **Basic** in the viewer is the library's
+BasicReplaceUids profile, and **Strict** is its Enhanced profile. Every
+library profile, Basic included, removes private tags and the stored overlay
+planes, and acts on the identifying attributes listed in DICOM PS 3.15
+Annex E, Table E.1-1. The library's own Basic profile additionally retains
+the study, series and instance UIDs; an Aggressive level between
+BasicReplaceUids and Enhanced empties the dates and times and removes the
+descriptions without the Enhanced level's further removals. The
+[developer reference](development.md#export-a-de-identified-study-or-series)
+lists the profiles in full.
+
+**A copy makes no de-identification claim of its own.** If a source file
+carries Patient Identity Removed (0012,0062), De-identification Method
+(0012,0063) or De-identification Method Code Sequence (0012,0064), the copy
+removes them and writes none of its own: a scoped export does not attest to
+identity removal or to PS 3.15 Annex E conformance. The source file's
+Implementation Class UID and Implementation Version Name never reach the
+copy either; the fresh file meta envelope carries RITK's own identifiers.
 
 **Review the pixels before sharing.** Both profiles retain burned-in text and
 recognizable anatomy. Hiding viewer overlays only changes what appears on screen.
@@ -247,7 +282,7 @@ for this phantom. [Export verification](development.md#export-a-de-identified-st
 
 ## Try the Windows slice and annotation tools
 
-Open the public T2 phantom at `test_data/2_head_mri_t2/DICOM` in the default
+Open the public cranial CT at `test_data/3_head_ct_mridir/DICOM` in the default
 Windows viewer. The steps below also work on another multi-slice DICOM
 series with image spacing. Use **Window → Three-plane MPR** to show axial,
 coronal, and sagittal views together.
@@ -270,7 +305,7 @@ have their own rows. Measurement labels stay inside the pane and move clear
 of clinical text, colorbars, histogram controls, completed marks, edit
 handles, other labels, and the mark currently following the pointer.
 
-![AsterSlice Windows viewer with independent slice scrollbars at the right edge of each MPR pane](images/dicom-native-slices.webp)
+![The repository cranial CT in the AsterSlice web viewer: axial, coronal and sagittal panes, each with its own slice scrollbar at the right edge](images/dicom-browser-ct-mpr.png)
 
 ### Measure a length and a deviation
 
@@ -294,7 +329,7 @@ handles, other labels, and the mark currently following the pointer.
 5. Scroll to another slice and back. The measurements appear on the slice
    where you drew them.
 
-![A selected length after endpoint editing and whole-line translation, with its unchanged 100 mm calibration reference](images/dicom-native-length-edit.webp)
+![A length drawn on the cranial CT axial pane, labelled 86.6 mm, with the Length tool active in the toolbar](images/dicom-browser-ct-length.png)
 
 ### Calibrate measurements on one image
 
@@ -312,7 +347,7 @@ handles, other labels, and the mark currently following the pointer.
 4. Scroll to another slice and back. Choose **Tools → Reset length
    calibration** on the reference image to restore image-spacing readings.
 
-![AsterSlice Tools calibration dialog over the current DICOM slice with a 100 mm reference entered](images/dicom-native-calibration.webp)
+![The Calibrate last distance dialog over the cranial CT, with the known distance 100 entered and mm selected](images/dicom-browser-ct-calibration.png)
 
 Calibration lasts for the loaded study and applies only to the source image.
 It rescales image-plane Length, Deviation, Open Polygon, Closed Polygon,
@@ -407,10 +442,13 @@ the drag to discard the unfinished stroke.
 | **P** | Pencil |
 | **Shift+C** | Cycle the display colormap |
 
-![AsterSlice viewer with calibrated lengths, Cobb angle, a selected edited polygon, an arrow and a pencil mark on a public MRI phantom](images/dicom-native-annotations.webp)
+![The cranial CT after calibration: the length now reads 100.0 mm, with a polygon annotation measured on the same axial slice](images/dicom-browser-ct-annotations.png)
 
-The figures show the native Windows viewer's client area with the public T2
-phantom loaded. See the [capture inputs and image digests](images/dicom-native-annotations.json).
+The steps above and the figures use the repository cranial CT in the web
+viewer; the native Windows viewer presents the same session and menus. The
+capture submitted the first 48 of the study's 409 files, so the reconstructed
+coronal and sagittal planes are coarser than a full-study load. See the
+[capture record](images/dicom-browser-ct-capture.json).
 
 ## Feature and test coverage
 

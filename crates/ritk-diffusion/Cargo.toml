@@ -10,6 +10,8 @@ license.workspace = true
 description = "DTI, DKI, Q-ball, and CSD diffusion MRI models"
 
 [dependencies]
+aequitas.workspace = true
+tyche-core = { workspace = true }
 apollo-sht = { workspace = true }
 coeus-optim = { workspace = true }
 leto = { workspace = true }
@@ -17,6 +19,7 @@ leto-ops = { workspace = true }
 ritk-diffusion-scheme = { workspace = true }
 ritk-spatial.workspace = true
 thiserror.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 anyhow.workspace = true

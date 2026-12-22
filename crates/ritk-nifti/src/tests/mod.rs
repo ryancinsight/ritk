@@ -351,7 +351,18 @@ fn test_write_nifti_sets_sform_header_fields() -> Result<()> {
     let header = NiftiHeader::parse(&bytes)?;
 
     assert_eq!(header.sform_code, 1, "writer must set sform_code=1");
-    assert_eq!(header.qform_code, 0, "writer must disable qform");
+    // ITK NiftiImageIO writes the same rigid grid as a qform too (#1636).
+    assert_eq!(header.qform_code, 1, "writer must set qform_code=1");
+    assert_eq!(header.pixdim[0], 1.0, "a proper rotation has qfac 1");
+    // diag(-1, -1, 1) in file axes is a 180° turn about z.
+    assert_eq!(
+        [header.quatern_b, header.quatern_c, header.quatern_d],
+        [0.0, 0.0, 1.0]
+    );
+    assert_eq!(
+        [header.quatern_x, header.quatern_y, header.quatern_z],
+        [header.srow_x[3], header.srow_y[3], header.srow_z[3]]
+    );
     assert!((header.pixdim[1] - 2.5).abs() < 1e-6);
     assert!((header.pixdim[2] - 1.2).abs() < 1e-6);
     assert!((header.pixdim[3] - 0.8).abs() < 1e-6);

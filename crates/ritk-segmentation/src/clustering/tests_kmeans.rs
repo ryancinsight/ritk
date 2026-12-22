@@ -444,3 +444,35 @@ fn large_same_sign_samples_compute_without_overflow() {
         &[1.0, 1.0, 0.0, 0.0]
     );
 }
+
+// ── Widened cluster means (#1176) ──────────────────────────────────────────
+
+/// 2²⁴ + 2²² voxels in one cluster (mean ≈ 50, spread 50), streamed so the
+/// test allocates nothing. The previous update kept an `f32` count, which
+/// stops at 2²⁴, and an anchored `f32` running mean `Σ (v − anchor)/count`, so
+/// the centroid was pulled toward the anchor voxel; the integer count with an
+/// `f64` sum matches the `f64` mean.
+#[test]
+fn cluster_mean_matches_f64_oracle_beyond_two_to_the_24_voxels() {
+    let n = (1usize << 24) + (1 << 22);
+    // The first voxel (the old anchor) sits near 97, far from the mean.
+    let value = |i: usize| (50.0 + 50.0 * (i as f64 * 0.37 + 1.2).sin()) as f32;
+    let oracle = (0..n).map(|i| f64::from(value(i))).sum::<f64>() / n as f64;
+
+    let anchor = value(0);
+    let count = (0..n).fold(0.0f32, |c, _| c + 1.0);
+    assert_eq!(
+        count, 16_777_216.0,
+        "precondition: an f32 count stops at 2^24"
+    );
+    let previous = anchor + (0..n).fold(0.0f32, |m, i| m + (value(i) - anchor) / count);
+    assert!(
+        (f64::from(previous) - oracle).abs() > 1e-3 * oracle,
+        "precondition: the f32 update is biased ({previous} vs {oracle})"
+    );
+
+    let means = cluster_means((0..n).map(|i| (value(i), 0)), 2);
+    let mean = f64::from(means[0].expect("cluster 0 is populated"));
+    assert!((mean - oracle).abs() <= 1e-6 * oracle, "{mean} vs {oracle}");
+    assert_eq!(means[1], None, "an empty cluster has no mean");
+}

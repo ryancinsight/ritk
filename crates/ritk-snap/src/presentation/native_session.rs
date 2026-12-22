@@ -32,10 +32,15 @@ mod events;
 mod export_profile;
 mod frame;
 mod grid_cursor;
+mod labels;
 mod layout;
 mod pressed_buttons;
 mod projection;
 mod reference_lines;
+#[cfg(not(target_arch = "wasm32"))]
+mod registered;
+#[cfg(not(target_arch = "wasm32"))]
+mod registered_controls;
 #[cfg(not(target_arch = "wasm32"))]
 mod registration;
 #[cfg(not(target_arch = "wasm32"))]
@@ -63,6 +68,8 @@ use window_controls::{WindowAction, WindowChrome};
 
 mod observation;
 mod panels;
+#[cfg(not(target_arch = "wasm32"))]
+mod patient;
 mod planes;
 mod session;
 mod session_chrome;
@@ -88,9 +95,24 @@ mod headless;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use desktop::run_native_session;
 #[cfg(not(target_arch = "wasm32"))]
-pub use desktop::{run_native_comparison_viewer, run_native_responsive_viewer, run_native_viewer};
+pub use desktop::{
+    run_native_comparison_viewer, run_native_patient_viewer, run_native_responsive_viewer,
+    run_native_viewer,
+};
 
 #[cfg(target_arch = "wasm32")]
 mod browser;
+#[cfg(not(target_arch = "wasm32"))]
+mod plan;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
+#[cfg(not(target_arch = "wasm32"))]
+pub use plan::run_study_plan;
+#[cfg(not(target_arch = "wasm32"))]
+mod overlays;
+#[cfg(not(target_arch = "wasm32"))]
+mod review;
+#[cfg(not(target_arch = "wasm32"))]
+pub use review::run_review;
+#[cfg(target_os = "macos")]
+mod macos;

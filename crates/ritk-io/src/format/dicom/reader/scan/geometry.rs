@@ -1,6 +1,6 @@
 //! Geometry helpers for DICOM series post-processing.
 //!
-//! IOP/spacing consistency checks, gantry tilt synthesis, slice normal
+//! IOP/spacing consistency checks, slice normal
 //! computation, spatial sorting, and direction/origin/spacing assembly.
 
 use aequitas::systems::si::{quantities::Length, units::Millimeter};
@@ -9,9 +9,7 @@ use super::super::geometry::{
     analyze_slice_spacing, cross, dot, first_orientation_mismatch, normalize, slice_normal_from_iop,
 };
 use super::super::types::DicomSliceMetadata;
-use super::thresholds::{
-    AXIAL_IOP_THRESHOLD, GANTRY_TILT_MIN_DEGREES, PIXEL_SPACING_CONSISTENCY_THRESHOLD,
-};
+use super::thresholds::PIXEL_SPACING_CONSISTENCY_THRESHOLD;
 
 /// Compute the slice normal from the first available IOP in the slice list.
 pub(super) fn compute_slice_normal(slices: &[DicomSliceMetadata]) -> Option<[f64; 3]> {
@@ -49,47 +47,6 @@ pub(super) fn sort_slices_spatially(
             })
             .then_with(|| tiebreaker(a, b))
     });
-}
-
-/// GantryDetectorTilt synthesis (GAP-R62-01):
-///
-/// When IOP is absent or effectively axial and `|tilt| > 0.01°`, synthesize
-/// an oblique IOP from the tilt angle.
-pub(super) fn synthesize_gantry_tilt(slices: &mut [DicomSliceMetadata]) {
-    let ref_iop = slices.first().and_then(|s| s.image_orientation_patient);
-    let is_effectively_axial = ref_iop.is_none_or(|iop| {
-        let axial = [1.0_f64, 0.0, 0.0, 0.0, 1.0, 0.0];
-        iop.iter()
-            .zip(axial.iter())
-            .all(|(a, e)| (a - e).abs() < AXIAL_IOP_THRESHOLD)
-    });
-    if is_effectively_axial
-        && let Some(tilt_deg) = slices.first().and_then(|s| s.gantry_tilt_degrees())
-        && tilt_deg.abs() > GANTRY_TILT_MIN_DEGREES
-    {
-        let theta = tilt_deg.to_radians();
-        let cos_t = theta.cos();
-        let sin_t = theta.sin();
-        let synthesized_iop = [1.0_f64, 0.0, 0.0, 0.0, cos_t, -sin_t];
-        tracing::info!(
-            tilt_deg,
-            cos_t,
-            sin_t,
-            "GantryDetectorTilt: synthesizing oblique IOP from tilt angle"
-        );
-        for slice in slices {
-            if slice.image_orientation_patient.is_none()
-                || slice.image_orientation_patient.is_some_and(|iop| {
-                    let axial = [1.0_f64, 0.0, 0.0, 0.0, 1.0, 0.0];
-                    iop.iter()
-                        .zip(axial.iter())
-                        .all(|(a, e)| (a - e).abs() < AXIAL_IOP_THRESHOLD)
-                })
-            {
-                slice.image_orientation_patient = Some(synthesized_iop);
-            }
-        }
-    }
 }
 
 /// Report mixed orientation during discovery. Volume loaders reject it.
@@ -167,7 +124,7 @@ pub(super) fn compute_spacing_z(
 /// every other RITK codec and the series-module loader; it is consumed by
 /// `Direction::from_column_major`.
 pub(super) fn assemble_direction(slices: &[DicomSliceMetadata]) -> [f64; 9] {
-    if let Some(ori) = slices.first().and_then(|s| s.image_orientation_patient) {
+    if let Some(ori) = slices.iter().find_map(|s| s.image_orientation_patient) {
         let r = [ori[0], ori[1], ori[2]];
         let c = [ori[3], ori[4], ori[5]];
         let n = normalize(cross(r, c)).unwrap_or([0.0, 0.0, 1.0]);

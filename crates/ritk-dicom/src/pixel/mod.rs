@@ -5,8 +5,10 @@
 //! `crate::pixel::PixelLayout` without modification.
 mod native;
 mod padding;
+mod voi_lut;
 pub use native::{declared_high_bit, NativeScalarPixels, ScalarEncoding, StoredScalar};
 pub use padding::StoredPaddingRange;
+pub use voi_lut::{VoiLut, VoiLutData, VoiLutError, LUT_DATA_TAG, LUT_DESCRIPTOR_TAG};
 
 pub use ritk_codecs::pixel_layout::{
     decode_native_pixel_bytes_checked, decode_stored_pixel_frame, PixelLayout, PixelSignedness,

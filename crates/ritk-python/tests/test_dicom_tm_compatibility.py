@@ -20,6 +20,7 @@ from pydicom.filewriter import write_dataset
 from pydicom.uid import CTImageStorage, ExplicitVRBigEndian, ExplicitVRLittleEndian, ImplicitVRLittleEndian
 from pydicom.valuerep import validate_value
 
+from dicom_fixture_writer import write_part10_fixture
 from ritk.io import read_image
 
 
@@ -60,7 +61,7 @@ def _write_slice(path, index, samples):
     ds.RescaleSlope = 1
     ds.RescaleIntercept = 0
     ds.PixelData = samples.astype("<u2").tobytes()
-    ds.save_as(path, enforce_file_format=True)
+    write_part10_fixture(path, ds)
 
 
 def _tm_element(element, text):
@@ -212,6 +213,7 @@ def test_headerless_study_recovery_preserves_signed_pixels_and_geometry(
 
     (source / "notes.txt").write_bytes(b"not DICOM")
     (source / "empty.txt").write_bytes(b"")
+    _read_ritk(source, samples)
     result = _run_repair(source, repaired, "--recover-native")
     assert "instances=3 repaired=3 rewritten_times=3 unresolved_times=0" in result.stdout
     assert "native_headers_recovered=3 non_dicom_skipped=2" in result.stdout
@@ -266,7 +268,7 @@ def test_repair_cli_preserves_history_and_protected_bytes(tmp_path):
             write_dataset(stream, ds)
             path.write_bytes(stream.getvalue())
         else:
-            ds.save_as(path, enforce_file_format=True)
+            write_part10_fixture(path, ds)
         _replace_tm(path, 0x0030, "102030", "10:20:30")
         if i == 0:
             _replace_tm(path, 0x0030, "072900", "07:29")

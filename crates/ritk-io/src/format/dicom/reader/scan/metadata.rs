@@ -47,9 +47,11 @@ pub(super) fn assemble_metadata(
             // Per-slice retention losses stay on their own slice so each one
             // keeps an exact frame scope; see `inventory::dicom_metadata_losses`.
             losses: Vec::new(),
+            source_framing: Default::default(),
         },
         enhanced_pet_suv: None,
         slice_sources: None,
+        classic_mr_group: None,
         enhanced_pet_selection: None,
         classic_pet_calibration: first.classic_pet_calibration.common(),
         patient_weight_kg: first.patient_weight_kg,

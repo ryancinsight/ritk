@@ -1,4 +1,4 @@
-//! DICOM RLE Lossless frame decoding.
+//! DICOM RLE Lossless frame decoding and encoding (PS3.5 Annex G).
 //!
 //! # Correctness
 //! PackBits is lossless and byte-plane reassembly is a permutation from DICOM
@@ -9,10 +9,39 @@ use anyhow::{bail, Context, Result};
 use consus_core::{read_integer, ByteOrder, EndianScalar};
 
 use crate::packbits_decode;
-use crate::{decode_native_pixel_bytes_checked, PixelLayout};
+use std::ops::RangeInclusive;
+
+use crate::pixel_layout::{decode_native_pixel_bytes_with_padding, StoredPaddingMask};
+use crate::PixelLayout;
+
+mod encode;
+
+pub use encode::encode_rle_lossless_frame;
+
+/// Size of the RLE header: a segment count and 15 segment offsets, each a
+/// little-endian `u32` (PS3.5 G.5).
+const HEADER_BYTES: usize = 64;
+
+/// Most segments the RLE header can address (PS3.5 G.5).
+const MAX_SEGMENTS: usize = 15;
 
 pub fn decode_rle_lossless_fragment(fragment: &[u8], layout: PixelLayout) -> Result<Vec<f32>> {
-    const HEADER_BYTES: usize = 64;
+    Ok(decode_rle_lossless_fragment_with_padding(fragment, layout, None)?.0)
+}
+
+/// Decode an RLE Lossless frame and mark samples whose stored integer lies in `padding`.
+///
+/// The reassembled native words are classified by the native pixel decoder,
+/// before the modality transform.
+///
+/// # Errors
+/// Returns the errors of [`decode_rle_lossless_fragment`], or an allocation
+/// error while marking the first padding sample.
+pub fn decode_rle_lossless_fragment_with_padding(
+    fragment: &[u8],
+    layout: PixelLayout,
+    padding: Option<RangeInclusive<i64>>,
+) -> Result<(Vec<f32>, StoredPaddingMask)> {
     let pixels_per_frame = layout.pixels_per_frame()?;
     // Annex G.2 expands each binary composite pixel to a full byte before
     // forming the RLE byte plane. Native RLE output is therefore unpacked.
@@ -31,7 +60,7 @@ pub fn decode_rle_lossless_fragment(fragment: &[u8], layout: PixelLayout) -> Res
     };
     let bytes_per_sample = layout.bytes_per_sample()?;
     let expected_segments = layout.samples_per_pixel * bytes_per_sample;
-    if expected_segments == 0 || expected_segments > 15 {
+    if expected_segments == 0 || expected_segments > MAX_SEGMENTS {
         bail!(
             "RLE segment count {} is outside DICOM header capacity 1..=15",
             expected_segments
@@ -92,7 +121,7 @@ pub fn decode_rle_lossless_fragment(fragment: &[u8], layout: PixelLayout) -> Res
             plane.iter().all(|&v| v <= 1),
             "nonzero padding bits in binary RLE sample"
         );
-        return decode_native_pixel_bytes_checked(plane, layout);
+        return decode_native_pixel_bytes_with_padding(plane, layout, None, padding);
     }
 
     // Precompute the segment access order: for each output byte position (sample, le_byte),
@@ -111,71 +140,7 @@ pub fn decode_rle_lossless_fragment(fragment: &[u8], layout: PixelLayout) -> Res
         (0..pixels_per_frame).flat_map(|pi| segment_order.iter().map(move |&si| segs[si][pi])),
     );
 
-    decode_native_pixel_bytes_checked(&raw, layout)
-}
-
-/// Encode 16-bit single-channel pixels into one DICOM RLE Lossless fragment.
-///
-/// The returned bytes are a complete encapsulated fragment payload:
-/// 64-byte RLE header + PackBits-compressed segments.
-/// Segment ordering follows DICOM PS3.5 Annex G byte-plane order:
-/// segment 0 = high byte plane, segment 1 = low byte plane.
-pub fn encode_rle_lossless_fragment_u16_grayscale(pixels: &[u16]) -> Vec<u8> {
-    let mut high = Vec::with_capacity(pixels.len());
-    let mut low = Vec::with_capacity(pixels.len());
-    for &p in pixels {
-        high.push((p >> 8) as u8);
-        low.push((p & 0x00FF) as u8);
-    }
-
-    let high_encoded = packbits_encode(&high);
-    let low_encoded = packbits_encode(&low);
-    const HEADER_BYTES: usize = 64;
-    let mut header = [0u32; 16];
-    header[0] = 2;
-    header[1] = HEADER_BYTES as u32;
-    header[2] = (HEADER_BYTES + high_encoded.len()) as u32;
-
-    let mut out = Vec::with_capacity(HEADER_BYTES + high_encoded.len() + low_encoded.len());
-    for &w in &header {
-        out.extend_from_slice(&w.to_le_bytes());
-    }
-    out.extend_from_slice(&high_encoded);
-    out.extend_from_slice(&low_encoded);
-    out
-}
-
-fn packbits_encode(data: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(data.len() + data.len() / 128 + 2);
-    let mut i = 0usize;
-    while i < data.len() {
-        let mut repeat = 1usize;
-        while i + repeat < data.len() && data[i + repeat] == data[i] && repeat < 128 {
-            repeat += 1;
-        }
-        if repeat >= 2 {
-            out.push((257 - repeat) as u8);
-            out.push(data[i]);
-            i += repeat;
-            continue;
-        }
-        let lit_start = i;
-        let mut lit = 1usize;
-        while i + lit < data.len() && lit < 128 {
-            if i + lit + 1 < data.len() && data[i + lit] == data[i + lit + 1] {
-                break;
-            }
-            lit += 1;
-        }
-        out.push((lit - 1) as u8);
-        out.extend_from_slice(&data[lit_start..lit_start + lit]);
-        i += lit;
-    }
-    // DICOM RLE segments are even-length padded.
-    if out.len() % 2 != 0 {
-        out.push(0x00);
-    }
-    out
+    decode_native_pixel_bytes_with_padding(&raw, layout, None, padding)
 }
 
 fn read_le<T: EndianScalar>(bytes: &[u8], offset: usize, field: &str) -> Result<T> {
@@ -217,27 +182,5 @@ mod tests {
         )
         .unwrap();
         assert_eq!(decoded, vec![42.0, 7.0, 128.0, 255.0]);
-    }
-
-    #[test]
-    fn rle_16bit_grayscale_encode_decode_roundtrip_is_exact() {
-        let original: Vec<u16> = vec![0, 1, 255, 256, 1024, 4095, 65535, 42];
-        let fragment = encode_rle_lossless_fragment_u16_grayscale(&original);
-        let decoded = decode_rle_lossless_fragment(
-            &fragment,
-            PixelLayout {
-                rows: 2,
-                cols: 4,
-                samples_per_pixel: 1,
-                bits_allocated: 16,
-                bits_stored: 16,
-                pixel_representation: crate::PixelSignedness::Unsigned,
-                rescale_slope: 1.0,
-                rescale_intercept: 0.0,
-            },
-        )
-        .expect("RLE decode must succeed");
-        let expected: Vec<f32> = original.iter().map(|&v| f32::from(v)).collect();
-        assert_eq!(decoded, expected);
     }
 }

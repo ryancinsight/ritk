@@ -1,6 +1,7 @@
 //! Physical deviation measurements for one image-space segment.
 
-use super::{Annotation, MeasurementError};
+use super::Annotation;
+use super::MeasurementError;
 
 impl Annotation {
     /// Return the baseline, physical offset, and acute angle for a segment.

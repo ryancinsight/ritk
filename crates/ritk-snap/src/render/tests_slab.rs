@@ -219,3 +219,133 @@ fn invalid_requests_and_payloads_return_typed_errors() {
         Err(SlabProjectionError::MalformedPayload { .. })
     ));
 }
+
+#[test]
+fn padded_voxel_is_left_out_of_cpu_mip_and_volume_render() {
+    use crate::render::{render_mip_axial_rgba, render_vr_axial_rgba, NamedColorMap, WindowLevel};
+    // One ray of two planes: plane 0 is bright padding, plane 1 is tissue.
+    let mut padded = scalar_volume([2, 1, 1]);
+    Arc::make_mut(&mut padded.data).copy_from_slice(&[3000.0, 0.0]);
+    let unmasked = padded.clone();
+    padded.padding = ritk_io::StoredPaddingMask::new(2);
+    padded.padding.try_mark(0).expect("mark padding");
+    // Reference: the same ray with tissue alone.
+    let mut tissue = scalar_volume([1, 1, 1]);
+    Arc::make_mut(&mut tissue.data)[0] = 0.0;
+
+    let (wl, map) = (WindowLevel::new(1000.0, 500.0), NamedColorMap::Grayscale);
+    let mip = |v: &LoadedVolume| render_mip_axial_rgba(v, wl, map).pixels().to_vec();
+    let vr = |v: &LoadedVolume| render_vr_axial_rgba(v, wl, map, 1.0).pixels().to_vec();
+    assert_eq!(mip(&padded), mip(&tissue));
+    assert_eq!(vr(&padded), vr(&tissue));
+    // Without the mask the padding wins the MIP and saturates the ray.
+    assert_ne!(mip(&unmasked), mip(&tissue));
+    assert_ne!(vr(&unmasked), vr(&tissue));
+}
+
+#[test]
+fn registered_full_axis_projection_reuses_storage_across_axes() {
+    let volume = scalar_volume([2, 3, 4]);
+    let mut pixels = Vec::with_capacity(12);
+    let pointer = pixels.as_ptr();
+    let capacity = pixels.capacity();
+    for (axis, dimensions, expected) in [
+        (
+            0,
+            [4, 3],
+            &[
+                50.0, 51.0, 52.0, 53.0, 60.0, 61.0, 62.0, 63.0, 70.0, 71.0, 72.0, 73.0,
+            ][..],
+        ),
+        (
+            1,
+            [4, 2],
+            &[10.0, 11.0, 12.0, 13.0, 110.0, 111.0, 112.0, 113.0][..],
+        ),
+        (2, [3, 2], &[1.5, 11.5, 21.5, 101.5, 111.5, 121.5][..]),
+    ] {
+        let actual = SlabProjection::compute_full_axis_into(
+            &volume,
+            axis,
+            ProjectionStatistic::Average,
+            &mut pixels,
+        )
+        .expect("full-axis projection");
+        assert_eq!(actual, dimensions);
+        assert_eq!(pixels.as_slice(), expected);
+        assert_eq!(pixels.as_ptr(), pointer);
+        assert_eq!(pixels.capacity(), capacity);
+    }
+    let previous = pixels.clone();
+    assert!(SlabProjection::compute_full_axis_into(
+        &volume,
+        3,
+        ProjectionStatistic::Average,
+        &mut pixels,
+    )
+    .is_err());
+    assert_eq!(pixels, previous);
+    assert_eq!(pixels.as_ptr(), pointer);
+}
+
+#[test]
+#[ignore = "explicit same-runner native slab output comparison"]
+fn native_slab_output_release_comparison() {
+    use std::hint::black_box;
+    use std::time::Instant;
+
+    let volume = scalar_volume([32, 512, 512]);
+    let range = ritk_filter::InclusiveRange::new(0, 0, 31).expect("valid range");
+    let mut reference = Vec::with_capacity(512 * 512);
+    let mut candidate = Vec::with_capacity(512 * 512);
+    let ptr = candidate.as_ptr();
+    let mut reference_times = Vec::new();
+    let mut candidate_times = Vec::new();
+    for pair in 0..12 {
+        for direct in [pair % 2 == 1, pair % 2 == 0] {
+            let start = Instant::now();
+            if direct {
+                assert_eq!(
+                    SlabProjection::compute_full_axis_into(
+                        black_box(&volume),
+                        0,
+                        ProjectionStatistic::Average,
+                        &mut candidate,
+                    )
+                    .expect("direct projection"),
+                    [512, 512]
+                );
+            } else {
+                let source = black_box(&volume);
+                let temporary = ritk_filter::project_inclusive_slab(
+                    &source.data,
+                    source.shape,
+                    range,
+                    |voxel| source.is_padding_at(voxel),
+                    ritk_filter::SlabReduction::Average,
+                )
+                .expect("owned projection");
+                reference.clear();
+                reference.extend_from_slice(&temporary);
+            }
+            let elapsed = start.elapsed().as_nanos();
+            if pair > 0 {
+                if direct {
+                    candidate_times.push(elapsed);
+                } else {
+                    reference_times.push(elapsed);
+                }
+            }
+        }
+        assert_eq!(reference, candidate);
+        assert_eq!(candidate.as_ptr(), ptr);
+    }
+    reference_times.sort_unstable();
+    candidate_times.sort_unstable();
+    let report = format!(
+        "native_slab,512x512,owned_copy_ns={},direct_ns={}\n",
+        reference_times[5], candidate_times[5]
+    );
+    let path = std::env::var_os("RITK_NATIVE_SLAB_REPORT").expect("report path");
+    std::fs::write(path, report).expect("write report");
+}

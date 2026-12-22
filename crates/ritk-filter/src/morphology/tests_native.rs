@@ -5,7 +5,7 @@
 use super::{binary_closing, binary_dilate, binary_erode, binary_fill_holes, binary_opening};
 use crate::morphology::{
     BinaryDilateFilter, BinaryErodeFilter, BinaryFillholeFilter, BinaryMorphologicalClosing,
-    BinaryMorphologicalOpening,
+    BinaryMorphologicalOpening, Foreground,
 };
 use crate::native_support::assert_coeus_matches_coeus;
 
@@ -21,7 +21,7 @@ mod erode {
                     .apply(img)
                     .expect("coeus erode")
             },
-            |img, backend| binary_erode(img, radius, Default::default(), backend),
+            |img, backend| binary_erode(img, radius, Foreground::default(), backend),
         );
     }
 
@@ -61,7 +61,7 @@ mod dilate {
                     .apply(img)
                     .expect("coeus dilate")
             },
-            |img, backend| binary_dilate(img, radius, Default::default(), backend),
+            |img, backend| binary_dilate(img, radius, Foreground::default(), backend),
         );
     }
 
@@ -104,7 +104,7 @@ mod closing {
                     .apply(img)
                     .expect("coeus closing")
             },
-            |img, backend| binary_closing(img, radius, Default::default(), backend),
+            |img, backend| binary_closing(img, radius, Foreground::default(), backend),
         );
     }
 
@@ -146,7 +146,7 @@ mod opening {
                     .apply(img)
                     .expect("coeus opening")
             },
-            |img, backend| binary_opening(img, radius, Default::default(), backend),
+            |img, backend| binary_opening(img, radius, Foreground::default(), backend),
         );
     }
 
@@ -195,7 +195,7 @@ mod fill_holes {
                     .apply(image)
                     .expect("coeus fill holes")
             },
-            |image, backend| binary_fill_holes(image, Default::default(), backend),
+            |image, backend| binary_fill_holes(image, Foreground::default(), backend),
         );
     }
 
@@ -213,7 +213,20 @@ mod fill_holes {
                     .apply(image)
                     .expect("coeus fill holes")
             },
-            |image, backend| binary_fill_holes(image, Default::default(), backend),
+            |image, backend| binary_fill_holes(image, Foreground::default(), backend),
         );
+    }
+}
+
+/// #1179: `map_flat_image` outputs stay on a beam-space source's grid.
+#[test]
+fn native_wrappers_keep_a_beam_space_coordinate_map() {
+    let src = ritk_image::test_support::phased_array_image();
+    let backend = coeus_core::SequentialBackend;
+    let fg = crate::morphology::types::ForegroundValue::ONE;
+    let eroded = binary_erode(&src, 1, fg, &backend).expect("same-shape output");
+    let filled = binary_fill_holes(&src, fg, &backend).expect("same-shape output");
+    for out in [&eroded, &filled] {
+        assert_eq!(out.coordinate_map(), src.coordinate_map());
     }
 }

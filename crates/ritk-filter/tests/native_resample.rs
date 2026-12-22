@@ -104,3 +104,16 @@ fn native_resample_fixed_grid_world_points_follow_image_geometry() {
         ]
     );
 }
+
+/// #1179: an output on a beam-space reference keeps the reference's map.
+#[test]
+fn native_resample_keeps_a_beam_space_reference_map() {
+    let reference = ritk_image::test_support::phased_array_image();
+    let output = resample_image_native(
+        &reference,
+        &reference,
+        &AtlasAffineTransform::<SequentialBackend, 3>::identity(None),
+    )
+    .expect("identity resample is valid");
+    assert_eq!(output.coordinate_map(), reference.coordinate_map());
+}

@@ -216,8 +216,10 @@ impl WindowChrome {
                             action: Some(action),
                         });
                     }
-                }
-                if self.pointer_owner == PointerOwner::None && *button == PointerButton::Left {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if let Some(event) = self.press_opacity(*x, *y) {
+                        return Ok(event);
+                    }
                     if layout.popup_contains(*x, *y) {
                         self.pointer_owner = PointerOwner::Chrome;
                         self.press(*button);

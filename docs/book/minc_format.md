@@ -29,13 +29,16 @@ A full MINC2 namespace can contain:
 The standard's
 [minimal-file rule](https://www.bic.mni.mcgill.ca/software/minc/minc2_format/node26.html)
 requires the image and its dimensions; the three principal groups form the
-recommended framework. RITK currently reads one three-dimensional contiguous
-`image` dataset and writes one contiguous little-endian `f32` dataset. The
-reader supports global and first-spatial-axis per-slice integer scaling. It does
-the same for boolean storage, treating false and true as stored codes 0 and 1.
-It does not yet read chunked/compressed datasets, expose arbitrary metadata
-under `info`, or write multiresolution levels. Those cases return an error where
-they are detectable.
+recommended framework. RITK reads one three-dimensional `image` dataset,
+contiguous or chunked with the deflate filter (the layout libminc uses for
+compressed volumes), and writes one contiguous little-endian `f32` dataset.
+consus-hdf5 decodes the storage layout. With consus-hdf5 0.5.0, a chunked
+dataset whose extents are not multiples of its chunk size is rejected, because
+that release mis-sizes libhdf5's full-size edge chunks. The reader supports
+global and first-spatial-axis per-slice integer scaling. It does the same for
+boolean storage, treating false and true as stored codes 0 and 1. It does not
+yet expose arbitrary metadata under `info` or write multiresolution levels.
+Those cases return an error where they are detectable.
 
 This restricted profile is useful for exact RITK round trips. It is not a claim
 that every MINC2 variant is supported. Validate representative foreign files

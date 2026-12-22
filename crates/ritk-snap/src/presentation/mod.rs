@@ -36,6 +36,8 @@ pub use events::{
     PresentationEvent, PresentationModifiers, MAX_ACCESSIBILITY_VALUE_BYTES, MAX_COMPOSITION_UNITS,
     MAX_PRESENTATION_EVENTS,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use frame::labels::compose as compose_label_pixel;
 pub use frame::{PresentationFrame, PresentationSpacing};
 pub(crate) use layout::{PaneLayout, PaneRole};
 pub use snapshot::{AnnotationKind, AnnotationSummary, PresentationSnapshot};
@@ -50,7 +52,11 @@ pub use native::{run_native_frame, NativeFrameOutcome};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use native_session::run_native_session;
 #[cfg(not(target_arch = "wasm32"))]
+pub use native_session::run_review;
+#[cfg(not(target_arch = "wasm32"))]
+pub use native_session::run_study_plan;
+#[cfg(not(target_arch = "wasm32"))]
 pub use native_session::{
-    run_native_comparison_viewer, run_native_responsive_viewer, run_native_viewer,
-    NativeViewerOutcome,
+    run_native_comparison_viewer, run_native_patient_viewer, run_native_responsive_viewer,
+    run_native_viewer, NativeViewerOutcome,
 };

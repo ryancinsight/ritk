@@ -14,6 +14,7 @@ pub mod native;
 pub mod rigid_search;
 mod robust_rigid;
 pub mod spatial;
+pub mod surface_registration;
 pub mod temporal;
 pub mod translation;
 

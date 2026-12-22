@@ -8,9 +8,10 @@
 //! are folded in according to one of four methods (ITK `ChoiceMethodEnum`):
 //!
 //! - **Keep** (0): a later object retains its label if that label is unused in
-//!   the accumulated output; otherwise it is deferred and re-added with the next
-//!   free label (`max_label + 1`).  Faithful to ITK, the deferred queue persists
-//!   across inputs.
+//!   the accumulated output; otherwise it is deferred and, once that input has
+//!   been scanned, re-added with the next free label (`max_label + 1`). Each
+//!   input has its own deferred queue, so every colliding object is relabelled
+//!   exactly once.
 //! - **Aggregate** (1): objects sharing a label are unioned; new labels are kept.
 //! - **Pack** (2): every object from every input is appended and relabeled
 //!   `1, 2, 3, …` in (input order, ascending-label) sequence.
@@ -22,8 +23,20 @@
 //! `itk::LabelMapToLabelImageFilter`).
 //!
 //! # ITK / SimpleITK parity
-//! Bit-exact to `sitk.LabelMapToLabel(sitk.MergeLabelMap([…], method))` for all
-//! four methods, including the persistent-deferred-queue behavior with ≥3 inputs.
+//! Follows `itk::MergeLabelMapFilter` at ITK `20e3f9ce`, whose `MergeWithKeep`
+//! declares the deferred `labelObjects` deque inside the per-input loop
+//! (`Modules/Filtering/LabelMap/include/itkMergeLabelMapFilter.hxx`).
+//! Exact label identity requires input and assigned labels to fit `u32`
+//! and be representable in the `f32` image. In particular, Keep assigning
+//! 2^24 + 1 after a collision at 2^24 produces indistinguishable pixels.
+//!
+//! ITK 5.4 (SimpleITK 2.5.8) declares that deque once, before the loop.
+//! With three or more inputs every later
+//! input re-pushes the objects deferred by earlier inputs. Those objects then
+//! take a second, higher label, the first label stops appearing in the output,
+//! and later labels skip values (inputs `{A:1}`, `{B:1}`, `{C:1}` give
+//! `A=1, B=3, C=4` there, `A=1, B=2, C=3` here). ritk follows ITK `main`
+//! (#1475).
 
 use ritk_image::tensor::Backend;
 use ritk_image::Image;
@@ -115,7 +128,8 @@ fn rasterize(objects: &[(u32, Vec<usize>)], n: usize) -> Vec<f32> {
 /// - Voxel values are non-negative integer labels (0 = background).
 ///
 /// # Postcondition
-/// - Output equals `sitk.LabelMapToLabel(sitk.MergeLabelMap(images, method))`.
+/// - Output uses the ITK label object rules described above. The `f32`
+///   raster cannot distinguish all integer labels above 2^24.
 /// - Spatial metadata is inherited from `images[0]`.
 pub fn merge_label_maps<B: Backend>(
     images: &[&Image<f32, B, 3>],
@@ -162,9 +176,9 @@ pub fn merge_label_maps<B: Backend>(
         MergeLabelMethod::Keep | MergeLabelMethod::Strict => {
             let strict = method == MergeLabelMethod::Strict;
             let mut map: BTreeMap<u32, Vec<usize>> = distinct_objects(&flats[0]);
-            // Deferred queue persists across inputs, exactly as in ITK.
-            let mut deferred: Vec<Vec<usize>> = Vec::new();
             for (i, flat) in flats[1..].iter().enumerate() {
+                // One queue per input, as in ITK `main` `MergeWithKeep` (#1475).
+                let mut deferred: Vec<Vec<usize>> = Vec::new();
                 for (label, px) in distinct_objects(flat) {
                     match map.entry(label) {
                         std::collections::btree_map::Entry::Vacant(e) => {
@@ -180,9 +194,9 @@ pub fn merge_label_maps<B: Backend>(
                     }
                 }
                 // Re-add the deferred objects with fresh labels (max + 1 each).
-                for px in &deferred {
+                for px in deferred {
                     let new_label = map.keys().next_back().copied().unwrap_or(0) + 1;
-                    map.insert(new_label, px.clone());
+                    map.insert(new_label, px);
                 }
             }
             let objects: Vec<(u32, Vec<usize>)> = map.into_iter().collect();

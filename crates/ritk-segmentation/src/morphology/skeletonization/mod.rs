@@ -158,7 +158,7 @@ impl Skeletonization {
         let output = skeleton_nd(flat, &shape);
         let tensor = Tensor::<f32, B>::from_slice_on(shape, &output, &device)
             .expect("invariant: segmentation output length matches shape");
-        Image::new(tensor, *mask.origin(), *mask.spacing(), *mask.direction())
+        Image::new_like(tensor, mask)
             .expect("invariant: segmentation output tensor preserves the image rank")
     }
 }

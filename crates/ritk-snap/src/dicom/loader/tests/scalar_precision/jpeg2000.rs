@@ -133,3 +133,80 @@ fn wide_htj2k_survives_header_anonymization_and_extensionless_import() -> Result
     check(&v);
     Ok(())
 }
+
+#[test]
+fn jpeg2000_signed_frames_keep_negative_values_and_warn_only_on_conflict() -> Result<()> {
+    use ritk_codecs::jpeg_2000::encoder::{encode_grayscale_j2k, Jpeg2000Encoding};
+    use ritk_dicom::{dataset::PixelFragments, PixelSignedness, TransferSyntaxKind};
+    let frame = encode_grayscale_j2k(
+        &[-1024, -1, 1023],
+        1,
+        3,
+        12,
+        PixelSignedness::Signed,
+        Jpeg2000Encoding::Lossless {
+            decomposition_levels: 0,
+        },
+    )?;
+    for declared in [PixelSignedness::Unsigned, PixelSignedness::Signed] {
+        let mut src = object(16, Some((12, declared.into())), 0x10, VR::OB, vec![])?;
+        src.update_meta(|m| m.transfer_syntax = TransferSyntaxKind::Jpeg2000Lossless.uid().into());
+        src.put(DataElement::new(
+            DicomTag::new(0x7fe0, 0x10),
+            VR::OB,
+            PixelFragments::from_fragments([frame.clone(), frame.clone()]),
+        ));
+        check_both(&src, |v| {
+            assert_eq!(v.data.as_slice(), [-1024., -1., 1023., -1024., -1., 1023.]);
+            let conflict = declared == PixelSignedness::Unsigned;
+            let meta = v.metadata.as_ref().expect("source metadata");
+            assert_eq!(meta.slices[0].pixel_representation, declared);
+            assert_eq!(v.jpeg2000_sign_conflict(), conflict);
+            assert_eq!(
+                v.load_status(String::new())
+                    .contains("codestream signedness"),
+                conflict
+            );
+        })?;
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires RITK_PYDICOM_TEST_FILES pointing to pydicom/data/test_files"]
+fn jpeg2000_pydicom_pixelrep_mismatch() -> Result<()> {
+    let name = "J2K_pixelrep_mismatch.dcm";
+    let root = std::path::PathBuf::from(std::env::var("RITK_PYDICOM_TEST_FILES")?);
+    let bytes = std::fs::read(root.join(name))?;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join(name);
+    std::fs::write(&path, &bytes)?;
+    for volume in [
+        crate::dicom::loader::load_volume_from_path(dir.path())?,
+        load_volume_from_bytes(name, &bytes)?,
+    ] {
+        assert_eq!(volume.shape, [1, 512, 512]);
+        assert_eq!(volume.data[0], 6192.);
+        // FNV-1a over pydicom 3.0.2's little-endian float32 output with
+        // apply_j2k_sign_correction=False (the PS3.5 codestream interpretation).
+        let hash = volume
+            .data
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .fold(0xcbf29ce484222325u64, |h, b| {
+                (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
+            });
+        assert_eq!(hash, 0x25ab9ea93e3e1e1f);
+        let status = volume.load_status(String::new());
+        assert!(status.contains("Using codestream signedness"));
+        assert!(status.contains("Review quantitative measurements"));
+        assert!(status.contains("Gantry tilt"));
+        assert!(!status.contains("6192"));
+        assert_eq!(
+            volume.metadata.as_ref().expect("metadata").slices[0].pixel_representation,
+            ritk_io::PixelSignedness::Signed
+        );
+    }
+    assert_eq!(std::fs::read(path)?, bytes);
+    Ok(())
+}

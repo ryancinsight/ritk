@@ -1,8 +1,8 @@
 use std::collections::VecDeque;
 
 use crate::deformable_field_ops::{
-    compute_gradient_into, normalize_forces_into, scaling_and_squaring_into, warp_image_into,
-    CpuFieldSmoother, FieldSmoother, VectorField, VectorFieldMut, VelocityField,
+    checked_field_sigma, compute_gradient_into, normalize_forces_into, scaling_and_squaring_into,
+    warp_image_into, CpuFieldSmoother, FieldSmoother, VectorField, VectorFieldMut, VelocityField,
 };
 use crate::error::RegistrationError;
 
@@ -72,14 +72,15 @@ impl BSplineSyNRegistration {
 
         let r = self.config.cc_window_radius;
         let mut buf = BSplineSyNBuffers::new(n, cp_n, dims, r);
-        let mut force_smoother = CpuFieldSmoother::new(dims, self.config.sigma_smooth);
+        let sigma = checked_field_sigma("BSpline SyN sigma_smooth", self.config.sigma_smooth)?;
+        let mut force_smoother =
+            CpuFieldSmoother::new(dims, sigma.map_or(0.0, |sigma| sigma.get()));
 
         let mut cc_history: VecDeque<f64> = VecDeque::new();
         let mut final_cc = 0.0_f64;
         let mut iter = 0usize;
 
         let rw = self.config.regularization_weight as f32;
-        let sigma = self.config.sigma_smooth;
 
         for it in 0..self.config.max_iterations {
             iter = it + 1;
@@ -198,7 +199,7 @@ impl BSplineSyNRegistration {
             );
 
             // Gaussian smooth forces with cached weights and field scratch.
-            if sigma > 0.0 {
+            if sigma.is_some() {
                 force_smoother.smooth_field(&mut buf.u1z, &mut buf.u1y, &mut buf.u1x);
                 force_smoother.smooth_field(&mut buf.u2z, &mut buf.u2y, &mut buf.u2x);
             }

@@ -113,3 +113,62 @@ fn queued_image_navigation_uses_pointer_moved_panel_after_tab() {
         secondary_slice
     );
 }
+
+#[test]
+fn label_list_click_does_not_follow_focus_or_replace_the_closed_owner() {
+    use super::held_gestures::{down, show_two_panels, up};
+    use ritk_annotation::{LabelTable, Visibility};
+    let _trace = crate::tests::trace();
+    let left = MouseButton::Left;
+    for (key, modifiers) in [(0x09, ModifierState::NONE), (0x73, ModifierState::CONTROL)] {
+        let (mut viewer, _root) = tracing::info_span!("arrange").in_scope(session);
+        let study = four_series_study();
+        show_two_panels(&mut viewer, study.path());
+        viewer.active_panel = 0;
+        for (app, ids) in [
+            (&mut viewer.app, [2, 7]),
+            (&mut viewer.compare_panels[0].app, [7, 9]),
+        ] {
+            let mut table = LabelTable::new();
+            table.fill_missing(ids.map(ritk_annotation::LabelId));
+            let shape = app.loaded.as_ref().expect("series").shape;
+            app.label_editor =
+                Some(crate::label::LabelEditor::with_table(shape, table, ids[0]).expect("map"));
+        }
+        viewer.refresh_frame().expect("both studies");
+        viewer
+            .handle_events(&[down(460, 15, left), up(460, 15, left)])
+            .expect("labels");
+        tracing::info_span!("act", key).in_scope(|| {
+            viewer
+                .handle_events(&[
+                    WindowEvent::KeyDown {
+                        virtual_key: key,
+                        modifiers,
+                        repeated: false,
+                    },
+                    down(705, 100, left),
+                    up(705, 100, left),
+                ])
+                .expect("panel change and stale Hide");
+        });
+        tracing::info_span!("assert", key).in_scope(|| {
+            let editor = viewer
+                .active_app()
+                .label_editor
+                .as_ref()
+                .expect("second editor");
+            assert_eq!(editor.active_label_id(), 7);
+            assert_eq!(
+                editor
+                    .current_map()
+                    .table
+                    .get_label(7)
+                    .expect("seven")
+                    .visible,
+                Visibility::Visible
+            );
+            assert!(!editor.can_undo());
+        });
+    }
+}

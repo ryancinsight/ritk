@@ -127,3 +127,29 @@ impl NativeViewerSession {
         Ok(())
     }
 }
+
+impl NativeViewerSession {
+    pub(super) fn export_corrected_from_dialog(&mut self) -> bool {
+        self.end_held_gestures();
+        let result = (|| -> Result<_> {
+            let volume = self
+                .active_app()
+                .loaded
+                .as_ref()
+                .context("Open a DICOM series first")?;
+            let Some(parent) = pick_folder()? else {
+                return Ok(None);
+            };
+            volume.export_corrected_series(&parent).map(Some)
+        })();
+        self.active_app_mut().status_message = match result {
+            Ok(None) => return false,
+            Ok(Some(output)) => format!(
+                "Derived series saved in {}. Patient identifiers retained.",
+                output.display()
+            ),
+            Err(error) => format!("Corrected export failed. {error:#}"),
+        };
+        true
+    }
+}

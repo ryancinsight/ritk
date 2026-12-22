@@ -6,7 +6,7 @@ use image::{DynamicImage, GenericImageView};
 use ritk_image::RgbVolume;
 use ritk_spatial::{Direction, Point, Spacing};
 
-use crate::{open_png, sorted_png_files};
+use crate::{append_samples, open_png, sorted_png_files};
 
 const RGB_CHANNELS: usize = 3;
 
@@ -102,16 +102,6 @@ fn append_rgb_pixels(output: &mut Vec<f32>, image: &DynamicImage) -> Result<()> 
             image.color()
         ),
     }
-}
-
-/// The native image stores binary32. All integers through 2^16-1 fit
-/// its 24-bit significand, so each channel conversion is exact.
-fn append_samples<T: Copy + Into<f32>>(output: &mut Vec<f32>, samples: &[T]) -> Result<()> {
-    output
-        .try_reserve(samples.len())
-        .context("PNG RGB volume allocation failed")?;
-    output.extend(samples.iter().copied().map(Into::into));
-    Ok(())
 }
 
 fn rgb_volume_from_flat_pixels<B: ComputeBackend>(

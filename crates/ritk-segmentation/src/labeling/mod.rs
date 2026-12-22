@@ -31,11 +31,14 @@ use ritk_image::tensor::{Backend, Tensor};
 use ritk_image::Image;
 use ritk_tensor_ops::extract_vec_infallible;
 
-mod union_find;
+pub(crate) mod union_find;
 use union_find::UnionFind;
 
 pub mod relabel;
 pub use relabel::{relabel_consecutive, RelabelComponentFilter, RelabelStatistics};
+
+pub mod label_voting;
+pub use label_voting::{LabelVoting, LabelVotingError, Vote, VoteCounter, VoteTie};
 
 pub mod merge_label_map;
 pub use merge_label_map::{merge_label_maps, MergeLabelError, MergeLabelMethod};
@@ -193,7 +196,7 @@ impl ConnectedComponentsFilter {
         let tensor = Tensor::<f32, B>::from_slice(shape, &label_vec)
             .expect("invariant: segmentation output length matches shape");
 
-        let label_image = Image::new(tensor, *mask.origin(), *mask.spacing(), *mask.direction())
+        let label_image = Image::new_like(tensor, mask)
             .expect("invariant: segmentation output tensor preserves the image rank");
 
         (label_image, stats)

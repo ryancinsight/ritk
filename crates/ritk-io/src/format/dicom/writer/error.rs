@@ -84,6 +84,20 @@ pub enum DicomWriteError {
         /// Linear sample index.
         index: usize,
     },
+    /// FRACTIONAL lacks its coding, or BINARY carries one (PS3.3 C.8.20.2).
+    #[error(
+        "DICOM FRACTIONAL segmentation requires Segmentation Fractional Type and Maximum \
+         Fractional Value; BINARY segmentation admits neither"
+    )]
+    FractionalCodingMismatch,
+    /// A FRACTIONAL sample codes a fraction above 1.0.
+    #[error("DICOM FRACTIONAL sample at linear index {index} exceeds Maximum Fractional Value {maximum}")]
+    InvalidFractionalPixel {
+        /// Linear sample index.
+        index: usize,
+        /// Maximum Fractional Value (0062,000E).
+        maximum: u8,
+    },
     /// Only some source BitsAllocated, BitsStored, and HighBit values were set.
     #[error("source DICOM pixel description must provide all three bit attributes or none")]
     IncompleteSourcePixelDescription,

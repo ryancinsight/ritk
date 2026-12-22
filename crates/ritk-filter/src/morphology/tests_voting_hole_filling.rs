@@ -98,3 +98,52 @@ fn iterative_converges_and_zero_iters_is_identity() {
         .to_vec();
     assert_eq!(zero, v, "zero iterations is the identity");
 }
+
+fn host_vals(img: &Image<f32, B, 3>) -> Vec<f32> {
+    img.data_slice()
+        .expect("invariant: contiguous host storage")
+        .to_vec()
+}
+
+/// Under `Foreground::BINARY_MASK` a `255` mask votes: its enclosed hole fills
+/// and the output is the binary `1`. The raw `== fg` comparison never counted a
+/// `255` voxel, so the default `Exactly(1.0)` (ITK / SimpleITK parity) still
+/// maps the whole mask to background (#1623).
+#[test]
+fn binary_mask_predicate_lets_a_255_mask_fill() {
+    let mut v = vec![255.0f32; 25];
+    v[2 * 5 + 2] = 0.0;
+    let img = ts::make_image::<f32, B, 3>(v, [1, 5, 5]);
+    assert_eq!(host_vals(&filt().apply(&img)), vec![0.0; 25]);
+
+    let filter =
+        VotingBinaryHoleFillingImageFilter::new([1, 1, 1], 1, Foreground::BINARY_MASK, 0.0);
+    let out = host_vals(&filter.apply(&img));
+    assert_eq!(out, vec![1.0; 25]);
+    let native = filter
+        .apply_native(&img, &B::default())
+        .expect("host-addressable image");
+    assert_eq!(host_vals(&native), out);
+    let native_iter = filter
+        .apply_iterative_native(&img, 3, &B::default())
+        .expect("host-addressable image");
+    assert_eq!(host_vals(&native_iter), out);
+}
+
+/// Passes after the first recognise the first pass's binary output
+/// (`Foreground::output_predicate`): with `Above(2.0)` the first pass writes
+/// `1`, which `Above(2.0)` itself would read as background on pass two.
+#[test]
+fn iterative_passes_recognise_their_own_output() {
+    let mut v = vec![5.0f32; 25];
+    v[2 * 5 + 2] = 0.0;
+    let img = ts::make_image::<f32, B, 3>(v, [1, 5, 5]);
+    let filter = VotingBinaryHoleFillingImageFilter::new([1, 1, 1], 1, Foreground::Above(2.0), 0.0);
+    let once = host_vals(&filter.apply(&img));
+    assert_eq!(once, vec![1.0; 25]);
+    assert_eq!(host_vals(&filter.apply_iterative(&img, 3)), once);
+    let native = filter
+        .apply_iterative_native(&img, 3, &B::default())
+        .expect("host-addressable image");
+    assert_eq!(host_vals(&native), once);
+}

@@ -1,6 +1,6 @@
 [package]
 name = "ritk-metaimage"
-version = "0.4.1"
+version = "0.6.0"
 authors.workspace = true
 repository.workspace = true
 publish = true
@@ -12,7 +12,7 @@ categories.workspace = true
 homepage.workspace = true
 
 [dependencies]
-ritk-image = { path = "../ritk-image", version = "0.6.0" }
+ritk-image = { path = "../ritk-image", version = "0.9.0" }
 ritk-spatial = { workspace = true }
 ritk-codecs = { workspace = true }
 anyhow = { workspace = true }

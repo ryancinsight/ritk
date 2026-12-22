@@ -6,17 +6,19 @@
 //! # Mathematical definition
 //! Given binary mask M, let E = set of background voxels reachable from
 //! any border voxel via 6-connected background paths.
-//! Output(x) = M(x) if M(x)=1 OR x in E, else 1 (hole -> foreground).
+//! Output(x) = 0 if x in E, else 1 (foreground and holes), where foreground is
+//! `v > 0.5`, the predicate shared with erosion and dilation (#1471).
 //!
 //! Only the boundary of a non-degenerate axis seeds the exterior set, so a z=1
 //! (2-D promoted) volume fills its in-plane holes exactly like a 2-D image
 //! rather than treating every voxel as a z-face border.
 
 use super::MorphologicalOperation;
+use ritk_filter::morphology::binary_fillhole::fill_holes_3d;
+use ritk_filter::morphology::Foreground;
 use ritk_image::tensor::{Backend, Tensor};
 use ritk_image::Image;
 use ritk_tensor_ops::extract_vec_infallible;
-use std::collections::VecDeque;
 
 /// Fills enclosed background holes in a 3-D binary mask.
 ///
@@ -54,66 +56,15 @@ impl<B: Backend> MorphologicalOperation<B, 3> for BinaryFillHoles {
         let out = fill_holes_values(&vals_vec, shape);
         let tensor = Tensor::<f32, B>::from_slice_on(shape, &out, &device)
             .expect("invariant: segmentation output length matches shape");
-        Image::new(tensor, *mask.origin(), *mask.spacing(), *mask.direction())
+        Image::new_like(tensor, mask)
             .expect("invariant: segmentation output tensor preserves the image rank")
     }
 }
 
-pub(crate) fn fill_holes_values(vals: &[f32], [nz, ny, nx]: [usize; 3]) -> Vec<f32> {
-    let n = nz * ny * nx;
-    let idx = |iz: usize, iy: usize, ix: usize| iz * ny * nx + iy * nx + ix;
-    let is_background = |v: f32| v < super::FOREGROUND_THRESHOLD;
-    let mut reachable = vec![false; n];
-    let mut queue = VecDeque::new();
-    for iz in 0..nz {
-        for iy in 0..ny {
-            for ix in 0..nx {
-                let border = (nz > 1 && (iz == 0 || iz == nz - 1))
-                    || (ny > 1 && (iy == 0 || iy == ny - 1))
-                    || (nx > 1 && (ix == 0 || ix == nx - 1));
-                let i = idx(iz, iy, ix);
-                if border && is_background(vals[i]) && !reachable[i] {
-                    reachable[i] = true;
-                    queue.push_back((iz, iy, ix));
-                }
-            }
-        }
-    }
-    const NEIGHBORS: [(isize, isize, isize); 6] = [
-        (-1, 0, 0),
-        (1, 0, 0),
-        (0, -1, 0),
-        (0, 1, 0),
-        (0, 0, -1),
-        (0, 0, 1),
-    ];
-    while let Some((iz, iy, ix)) = queue.pop_front() {
-        for (dz, dy, dx) in NEIGHBORS {
-            let (zz, yy, xx) = (iz as isize + dz, iy as isize + dy, ix as isize + dx);
-            if zz < 0 || yy < 0 || xx < 0 {
-                continue;
-            }
-            let voxel = [zz as usize, yy as usize, xx as usize];
-            if voxel[0] >= nz || voxel[1] >= ny || voxel[2] >= nx {
-                continue;
-            }
-            let i = idx(voxel[0], voxel[1], voxel[2]);
-            if !reachable[i] && is_background(vals[i]) {
-                reachable[i] = true;
-                queue.push_back((voxel[0], voxel[1], voxel[2]));
-            }
-        }
-    }
-    vals.iter()
-        .enumerate()
-        .map(|(i, &value)| {
-            if is_background(value) && !reachable[i] {
-                1.0
-            } else {
-                value
-            }
-        })
-        .collect()
+/// Delegates to `ritk_filter`'s single hole-fill core with the
+/// [`Foreground::BINARY_MASK`] predicate, so output is binary `{0, 1}` (#1471).
+pub(crate) fn fill_holes_values(vals: &[f32], dims: [usize; 3]) -> Vec<f32> {
+    fill_holes_3d(vals, dims, Foreground::BINARY_MASK)
 }
 
 #[cfg(test)]

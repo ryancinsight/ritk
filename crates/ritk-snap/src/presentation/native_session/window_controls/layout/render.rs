@@ -1,7 +1,8 @@
 //! Drawing for the native viewer workspace.
 
-use super::super::super::layout::WorkspaceLayout;
+use super::super::super::labels::LabelAction;
 use super::super::super::layout::{draw_text, text_style};
+use super::super::super::layout::{text::fit_text, WorkspaceLayout};
 use super::super::series;
 use super::*;
 use crate::app::SnapApp;
@@ -74,7 +75,6 @@ pub(super) fn render(
             framebuffer,
             layout.geometry.series_preview,
             browser,
-            app,
             series_previews,
             active_panel,
             displayed_series,
@@ -192,7 +192,23 @@ pub(super) fn render(
         } else {
             control_style
         };
-        draw_text(framebuffer, x, y, control.label, style);
+        if let WindowAction::Labels(LabelAction::Select(id)) = control.action
+            && let Some(editor) = app.label_editor.as_ref()
+            && let Some(entry) = editor.current_map().table.get_label(id)
+        {
+            let [r, g, b, _] = entry.color.0;
+            fill_rect(
+                framebuffer,
+                Rect::new(x, y, 14, 14),
+                CornerRadius::SQUARE,
+                Color::rgb(r, g, b),
+            );
+            let caption = format!("{id}  {}", entry.name);
+            let title = fit_text(&caption, control.rect.width - 42, style);
+            draw_text(framebuffer, x + 22, y, &title, style);
+        } else {
+            draw_text(framebuffer, x, y, control.label, style);
+        }
     }
 
     let study_status = app.status_message.as_str();
@@ -254,6 +270,18 @@ pub(super) fn render(
         layout_status.as_str(),
         status_style,
     );
+    if app.jpeg2000_sign_conflict {
+        let left = layout_x + layout_width + 12;
+        series::draw_fit(
+            framebuffer,
+            left,
+            status_y,
+            "J2K sign conflict | Using codestream sign | Check measurements",
+            status_style,
+            width.saturating_sub(left + 12),
+        );
+        return Ok(());
+    }
     let text_width = status_style
         .extent(0, status_y, right_status)
         .ok_or_else(|| anyhow!("native status text has no visible extent"))?

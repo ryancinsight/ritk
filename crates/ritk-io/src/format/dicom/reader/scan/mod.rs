@@ -12,22 +12,30 @@ use ritk_dicom::{
     NativeBackend,
 };
 
-use super::dicomdir::{discover_files_with_budget, is_dicomdir};
+use super::dicomdir::{discover_files_including_selected, discover_files_with_budget, is_dicomdir};
+use super::import::import_instance;
 use super::parse::extract_dicom_metadata;
 use super::types::{DicomSeriesInfo, DicomSliceMetadata, SeriesFirstSeen};
 use super::DicomReadBudget;
 use crate::format::dicom::identity::{image_series_uid, optional_uid, CONCATENATION_UID};
 use crate::format::dicom::networking::scp::StoredInstance;
-use crate::format::dicom::object_model::{DicomObjectModel, DicomObjectNode};
+use crate::format::dicom::object_model::{DicomObjectModel, DicomObjectNode, DicomSourceFraming};
 
+mod byte_inputs;
 pub(super) mod catalog;
+
+pub use byte_inputs::{
+    scan_dicom_import_bytes, scan_dicom_import_bytes_with_budget, scan_dicom_part10_bytes,
+    scan_dicom_part10_bytes_with_budget,
+};
 mod finalize;
 mod geometry;
 mod metadata;
 mod mr;
+pub(in crate::format::dicom) mod mr_order;
 mod thresholds;
 
-use finalize::finalize_scanned_series;
+pub(super) use finalize::finalize_scanned_series;
 
 /// Scan a directory containing exactly one image series.
 ///
@@ -47,10 +55,9 @@ pub fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
     if !path.is_dir() && !is_dicomdir(path) {
         bail!("DICOM input path is not a directory");
     }
-    let parser_budget = budget.parser();
     let root = file_set_root(path)?;
     let discovery_path = if path.is_dir() { root.as_path() } else { path };
-    let paths = discover_files_with_budget(discovery_path, &parser_budget)?;
+    let paths = discover_files_with_budget(discovery_path, budget)?;
     scan_files(&paths, None, budget, Some(&root))
 }
 
@@ -117,11 +124,12 @@ pub fn scan_dicom_path_with_budget(
     if path.is_dir() || is_dicomdir(path) {
         return scan_dicom_directory_with_budget(path, budget);
     }
-    let parser_budget = budget.parser();
     let root = file_set_root(path)?;
-    let selected = read_selected_instance(path, &root, budget)?;
-    let paths = discover_files_with_budget(&root, &parser_budget)?;
-    scan_files(&paths, Some(selected), budget, Some(&root))
+    let resolved = path
+        .canonicalize()
+        .context("failed to resolve selected DICOM instance")?;
+    let paths = discover_files_including_selected(&root, budget, Some(&resolved))?;
+    scan_files(&paths, Some((path, &root)), budget, Some(&root))
 }
 
 /// Select one instance's stack from an already discovered list of members.
@@ -132,9 +140,8 @@ pub fn scan_dicom_path_with_budget(
 /// Rejects missing or invalid members and ambiguous spatial geometry.
 pub fn scan_dicom_stack_from_files(paths: &[PathBuf], selected: &Path) -> Result<DicomSeriesInfo> {
     let budget = &DicomReadBudget::DEFAULT;
-    budget.checked_instances(paths.len())?;
-    let selected = read_selected_instance(selected, &file_set_root(selected)?, budget)?;
-    scan_files(paths, Some(selected), budget, None)
+    let root = file_set_root(selected)?;
+    scan_files(paths, Some((selected, &root)), budget, None)
 }
 
 fn read_selected_instance(
@@ -149,18 +156,11 @@ fn read_selected_instance(
     let selected_path = root.join(name);
     let bytes = read_file_within_root_with_budget(&selected_path, root, &parser_budget)
         .context("failed to read selected DICOM instance")?;
-    let object = parse_bytes_with_budget::<NativeBackend>(&bytes, &parser_budget)
+    let imported = import_instance(bytes, &parser_budget)
         .context("failed to parse selected DICOM instance")?;
-    let uid = image_series_uid(&object)?.context("selected DICOM instance is not image-bearing")?;
-    let resolved = selected_path
-        .canonicalize()
-        .context("failed to resolve selected DICOM instance")?;
-    Ok(SelectedInstance {
-        resolved,
-        uid,
-        object,
-        bytes,
-    })
+    let uid = image_series_uid(&imported.object)?
+        .context("selected DICOM instance is not image-bearing")?;
+    Ok(SelectedInstance { uid, imported })
 }
 
 fn file_set_root(path: &Path) -> Result<PathBuf> {
@@ -177,80 +177,95 @@ fn file_set_root(path: &Path) -> Result<PathBuf> {
 }
 
 struct SelectedInstance {
-    resolved: PathBuf,
     uid: ArrayString<64>,
-    object: DicomFile,
-    bytes: Vec<u8>,
+    imported: super::import::ImportedInstance,
 }
 
 fn scan_files(
     paths: &[PathBuf],
-    mut selected: Option<SelectedInstance>,
+    selection: Option<(&Path, &Path)>,
     budget: &DicomReadBudget,
     confined_root: Option<&Path>,
 ) -> Result<DicomSeriesInfo> {
+    // Count candidates before filtering by acquisition or allocating per-member storage.
+    budget.checked_instances(paths.len())?;
+    let selected_path = selection
+        .map(|(path, _)| path.canonicalize())
+        .transpose()
+        .context("failed to resolve selected DICOM instance")?;
+    let mut seen = std::collections::HashSet::with_capacity(paths.len());
+    let mut ordered = Vec::with_capacity(paths.len());
+    for path in paths {
+        let resolved = path
+            .canonicalize()
+            .context("DICOM member is missing or inaccessible")?;
+        ordered.push((path, selected_path.as_ref() == Some(&resolved)));
+        if !seen.insert(resolved) {
+            bail!("duplicate DICOM file in selected member set");
+        }
+    }
+    if selected_path.is_some_and(|path| !seen.contains(&path)) {
+        bail!("selected DICOM instance is not a member of the containing file set");
+    }
+    drop(seen);
+    ordered.sort_unstable();
+    let mut selected = selection
+        .map(|(path, root)| read_selected_instance(path, root, budget))
+        .transpose()?;
     let source = paths
         .first()
         .context("no DICOM files provided for scanning")?;
     let mut accumulator = SeriesScan::default();
-    let mut seen = std::collections::HashSet::with_capacity(paths.len());
     let selected_uid = selected.as_ref().map(|instance| instance.uid);
     let selected_mr = selected
         .as_ref()
-        .map(|s| mr::MrStack::from_instance(&s.object))
+        .map(|s| mr::MrStack::from_instance(&s.imported.object))
         .transpose()?
         .flatten();
     let selected_pet = selected
         .as_ref()
         .filter(|instance| {
             instance
+                .imported
                 .object
                 .meta()
                 .media_storage_sop_class_uid
                 .trim_end_matches([' ', '\0'])
                 == "1.2.840.10008.5.1.4.1.1.130"
         })
-        .map(|instance| optional_uid(&instance.object, CONCATENATION_UID))
+        .map(|instance| optional_uid(&instance.imported.object, CONCATENATION_UID))
         .transpose()?;
     let parser_budget = budget.parser();
-    let mut ordered: Vec<_> = paths.iter().collect();
-    ordered.sort();
-    for path in ordered {
-        let resolved = path
-            .canonicalize()
-            .context("DICOM member is missing or inaccessible")?;
-        let is_selected = selected
-            .as_ref()
-            .is_some_and(|instance| instance.resolved == resolved);
-        if !seen.insert(resolved) {
-            bail!("duplicate DICOM file in selected member set");
+    let mut selected_mr_index = None;
+    for (path, is_selected) in ordered {
+        if is_selected && selected_mr.is_some() {
+            selected_mr_index = Some(accumulator.slices.len());
         }
-        let (object, bytes) = if is_selected {
+        let imported = if is_selected {
             let instance = selected
                 .take()
                 .expect("invariant: selected instance matches this member");
-            (instance.object, instance.bytes)
+            instance.imported
         } else {
             let bytes = match confined_root {
                 Some(root) => read_file_within_root_with_budget(path, root, &parser_budget),
                 None => read_file_with_budget(path, &parser_budget),
             }
             .context("failed to read DICOM member")?;
-            let object = parse_bytes_with_budget::<NativeBackend>(&bytes, &parser_budget)
-                .context("failed to parse DICOM member")?;
-            (object, bytes)
+            import_instance(bytes, &parser_budget).context("failed to parse DICOM member")?
         };
+        let object = &imported.object;
         if !is_selected {
             if let Some(stack) = &selected_mr
-                && (image_series_uid(&object)? != selected_uid
-                    || mr::MrStack::from_instance(&object)?.as_ref() != Some(stack))
+                && (image_series_uid(object)? != selected_uid
+                    || mr::MrStack::from_instance(object)?.as_ref() != Some(stack))
             {
                 continue;
             }
             match &selected_pet {
                 Some(None) => continue,
                 Some(Some(uid))
-                    if optional_uid(&object, CONCATENATION_UID)?.as_ref() != Some(uid) =>
+                    if optional_uid(object, CONCATENATION_UID)?.as_ref() != Some(uid) =>
                 {
                     continue
                 }
@@ -258,22 +273,36 @@ fn scan_files(
             }
         }
         accumulator.push(
-            &object,
+            object,
             path.clone(),
-            bytes,
+            imported.bytes,
             selected_uid.as_ref().map(ArrayString::as_str),
             budget,
+            imported.framing,
         )?;
     }
-    if selected.is_some() {
-        bail!("selected DICOM instance is not a member of the containing file set");
+    let mut label = None;
+    if let Some(index) = selected_mr_index {
+        let (groups, mut labels) = crate::format::dicom::series::mr_groups(
+            accumulator
+                .slices
+                .iter()
+                .map(|s| s.part10_bytes.as_deref().unwrap_or_default()),
+            budget,
+        )?;
+        let wanted = *groups.get(index).context("missing selected MR instance")?;
+        label = labels.remove(&wanted);
+        let mut group = groups.into_iter();
+        accumulator.slices.retain(|_| group.next() == Some(wanted));
     }
-    accumulator.finish(
+    let mut scan = accumulator.finish(
         source
             .parent()
             .unwrap_or_else(|| Path::new("."))
             .to_path_buf(),
-    )
+    )?;
+    scan.metadata.classic_mr_group = label;
+    Ok(scan)
 }
 
 /// Scan SCP-received instances as one image series without writing files.
@@ -289,6 +318,7 @@ pub fn scan_dicom_instances_with_budget(
     instances: &[StoredInstance],
     budget: &DicomReadBudget,
 ) -> Result<DicomSeriesInfo> {
+    budget.checked_instances(instances.len())?;
     let mut accumulator = SeriesScan::default();
     let parser_budget = budget.parser();
     for instance in instances {
@@ -303,44 +333,11 @@ pub fn scan_dicom_instances_with_budget(
             bytes,
             None,
             budget,
+            // C-STORE carries the dataset. make_part10_bytes synthesized file meta.
+            DicomSourceFraming::ReconstructedPart10,
         )?;
     }
     accumulator.finish(PathBuf::from("scp://series"))
-}
-
-/// Scan named Part 10 payloads as one image series without writing files.
-///
-/// Names are diagnostic identities, never filesystem paths to open.
-///
-/// # Errors
-/// Rejects empty, malformed, unidentified, or mixed-series inputs. A pathless
-/// DICOMDIR cannot resolve filesystem references and is rejected.
-pub fn scan_dicom_part10_bytes(files: &[(&str, &[u8])]) -> Result<DicomSeriesInfo> {
-    scan_dicom_part10_bytes_with_budget(files, &DicomReadBudget::DEFAULT)
-}
-
-/// Scan named Part 10 payloads using an explicit parser resource budget.
-pub fn scan_dicom_part10_bytes_with_budget(
-    files: &[(&str, &[u8])],
-    budget: &DicomReadBudget,
-) -> Result<DicomSeriesInfo> {
-    let mut accumulator = SeriesScan::default();
-    let parser_budget = budget.parser();
-    for (name, bytes) in files {
-        if is_dicomdir(Path::new(name)) {
-            bail!("pathless DICOMDIR references cannot be resolved");
-        }
-        let object = parse_bytes_with_budget::<NativeBackend>(bytes, &parser_budget)
-            .context("failed to parse DICOM byte payload")?;
-        accumulator.push(
-            &object,
-            PathBuf::from(format!("dropped://{name}")),
-            bytes.to_vec(),
-            None,
-            budget,
-        )?;
-    }
-    accumulator.finish(PathBuf::from("dropped://series"))
 }
 
 #[derive(Default)]
@@ -361,12 +358,14 @@ impl SeriesScan {
         bytes: Vec<u8>,
         selected_uid: Option<&str>,
         budget: &DicomReadBudget,
+        framing: DicomSourceFraming,
     ) -> Result<()> {
         let Some(uid) = image_series_uid(object)? else {
-            let sop = object
-                .element(DicomTag::new(0x0008, 0x0016))?
-                .to_str()?
-                .into_owned();
+            let sop = if let Some(element) = object.get(ritk_dicom::tags::SOP_CLASS_UID) {
+                element.to_str()?.into_owned()
+            } else {
+                object.meta().media_storage_sop_class_uid().to_owned()
+            };
             self.rejected_sop_classes.push(sop);
             return Ok(());
         };
@@ -392,6 +391,7 @@ impl SeriesScan {
         budget.checked_retained_bytes(retained_bytes)?;
         self.retained_bytes = retained_bytes;
         slice.part10_bytes = Some(bytes);
+        slice.preservation.source_framing = framing;
         self.slices.push(slice);
         Ok(())
     }

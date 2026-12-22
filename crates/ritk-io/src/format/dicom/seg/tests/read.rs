@@ -1,4 +1,4 @@
-use super::super::read_dicom_seg;
+use super::super::{dicom_seg_to_label_map, read_dicom_seg};
 use super::fixtures::{build_seg_obj, make_per_frame_item, make_segment_item, write_seg_file};
 use ritk_dicom::dataset::Dataset;
 use ritk_dicom::dataset::FileMetaBuilder;
@@ -220,4 +220,45 @@ fn test_read_seg_per_frame_image_position() {
         Some([0.0, 0.0, 5.0]),
         "frame 1 position"
     );
+}
+
+/// Segment Identification may be shared by every frame in (5200,9229)
+/// (PS3.3 C.7.6.16, C.8.20.3); frames then reference that segment, not 0.
+#[test]
+fn test_read_seg_segment_identification_in_shared_functional_groups() {
+    let sequence = |items: Vec<Dataset>, tag: DicomTag| {
+        DataElement::new(
+            tag,
+            VR::SQ,
+            Value::from(Sequence::new(items, Length::Undefined)),
+        )
+    };
+    let mut reference = Dataset::new();
+    reference.put(DataElement::new(
+        DicomTag::new(0x0062, 0x000B),
+        VR::US,
+        PrimitiveValue::from(1u16),
+    ));
+    let mut shared = Dataset::new();
+    shared.put(sequence(vec![reference], DicomTag::new(0x0062, 0x000A)));
+
+    let mut obj = build_seg_obj(
+        1,
+        8,
+        2,
+        1,
+        "BINARY",
+        vec![make_segment_item(1, "Only")],
+        Vec::new(),
+        vec![0xFF, 0x00],
+    );
+    obj.put(sequence(vec![shared], DicomTag::new(0x5200, 0x9229)));
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join("shared_segment.dcm");
+    write_seg_file(obj, &path);
+
+    let seg = read_dicom_seg(&path).expect("read_dicom_seg shared segment identification");
+    assert_eq!(seg.frame_segment_numbers, vec![1u16, 1u16]);
+    let map = dicom_seg_to_label_map(&seg).expect("frames reference the shared segment");
+    assert_eq!(map.present_labels(), [0, 1].map(ritk_annotation::LabelId));
 }

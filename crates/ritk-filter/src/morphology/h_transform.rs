@@ -87,14 +87,8 @@ where
         ReconstructionMode::Dilation => -height,
         ReconstructionMode::Erosion => height,
     };
-    let marker = ritk_image::Image::from_flat_on(
-        shifted_marker(values, shift)?,
-        image.shape(),
-        *image.origin(),
-        *image.spacing(),
-        *image.direction(),
-        backend,
-    )?;
+    let marker =
+        ritk_image::Image::from_flat_like_on(shifted_marker(values, shift)?, image, backend)?;
     MorphologicalReconstruction::new(mode)
         .with_connectivity(connectivity)
         .apply_native(&marker, image, backend)

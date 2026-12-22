@@ -1,62 +1,19 @@
 //! Native Métis event reduction and lifecycle for the RITK session.
 
 mod keyboard_series;
+mod native_host;
 mod panel_state;
 use self::panel_state::KeyboardPanelState;
 use super::layout::PanelGrid;
 use super::panels::PanelRouteMap;
-use super::pressed_buttons::PressedButtons;
 use super::routing::{EventRoute, RoutedBatch};
 use super::WindowAction;
 use super::{record_state, NativeViewerError, NativeViewerSession, VIRTUAL_KEY_OPEN_STUDY};
 use crate::app::action_adapter::ViewerActionDisposition;
-#[cfg(not(target_arch = "wasm32"))]
-use crate::presentation::translate_native_events;
 use crate::presentation::PresentationEvent;
-#[cfg(not(target_arch = "wasm32"))]
-use metis_platform::native::{NativeApplication, NativeFlow, WindowEvent};
-#[cfg(not(target_arch = "wasm32"))]
-use metis_platform::Framebuffer;
 use std::sync::atomic::Ordering;
 
 impl NativeViewerSession {
-    pub(super) fn tick_cine_at(&mut self, timestamp: f64) -> bool {
-        let primary_advanced = matches!(
-            self.app.tick_cine_at(timestamp),
-            crate::app::CineTick::Advanced(_)
-        );
-        let mut secondary_advanced = false;
-        if let Some(grid) = self.workspace_layout.grid() {
-            for panel in self
-                .compare_panels
-                .iter_mut()
-                .take(grid.panel_count().saturating_sub(1))
-            {
-                secondary_advanced |= matches!(
-                    panel.app.tick_cine_at(timestamp),
-                    crate::app::CineTick::Advanced(_)
-                );
-            }
-        }
-        primary_advanced || secondary_advanced
-    }
-
-    /// End every held pane gesture because what its pane shows, or where
-    /// pointer input goes, has changed.
-    pub(super) fn end_held_gestures(&mut self) {
-        self.grid_cursor = Default::default();
-        self.window_chrome.cancel_pointer_capture();
-        if self.captured_buttons.is_empty() {
-            return;
-        }
-        self.app.cancel_presentation_gesture();
-        for panel in &mut self.compare_panels {
-            panel.app.cancel_presentation_gesture();
-        }
-        self.active_view = None;
-        self.captured_buttons = PressedButtons::EMPTY;
-    }
-
     fn apply_viewer_event_segment(
         &mut self,
         events: &[PresentationEvent],
@@ -71,35 +28,6 @@ impl NativeViewerSession {
             routed.view_mappings(),
             routed.layout,
         )
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl NativeApplication for NativeViewerSession {
-    type Error = NativeViewerError;
-
-    fn framebuffer(&self) -> &Framebuffer {
-        self.observation
-            .presented_frames
-            .fetch_add(1, Ordering::Relaxed);
-        &self.framebuffer
-    }
-
-    fn handle_events(
-        &mut self,
-        events: &[WindowEvent],
-    ) -> std::result::Result<NativeFlow, NativeViewerError> {
-        let mut translated = translate_native_events(events).map_err(|error| {
-            NativeViewerError::new(format!("translate Métis native events: {error}"))
-        })?;
-        if self.workspace_layout.is_grid() {
-            self.window_chrome.attach_cursor_chord(&mut translated);
-        }
-        let now = self.elapsed_seconds();
-        Ok(match self.reduce_events(translated, now)? {
-            Some(repaint) => NativeFlow::Continue { repaint },
-            None => NativeFlow::Exit,
-        })
     }
 }
 
@@ -142,9 +70,15 @@ impl NativeViewerSession {
             return Err(NativeViewerError::new("native display DPI must be nonzero"));
         }
 
-        let resized = resize.is_some_and(|(width, height)| width > 0 && height > 0);
-        if let Some((width, height)) = resize {
+        let rescaled = dpi.is_some_and(|value| self.dpi != value);
+        if rescaled || resize.is_some() {
             self.window_chrome.cancel_slice_drag();
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(state) = self.registered.as_mut() {
+                state.controls.cancel_capture();
+            }
+        }
+        if let Some((width, height)) = resize {
             self.surface_width = width;
             self.surface_height = height;
             self.minimized = width == 0 || height == 0;
@@ -168,21 +102,22 @@ impl NativeViewerSession {
             self.observation.dpi.store(value, Ordering::Relaxed);
         }
 
-        // Establish the new viewport before reducing pointer events in the
-        // same provider batch. Métis can coalesce a resize with input, and
-        // those coordinates must use the new client rectangle.
-        let geometry_refreshed = if resized {
+        // Apply the new panel and track geometry before same-batch input.
+        let geometry_refreshed = !self.minimized && (rescaled || resize.is_some());
+        if geometry_refreshed {
             self.refresh_frame().map_err(NativeViewerError::from)?;
-            true
-        } else {
-            false
-        };
+        }
         let mut chrome_repaint = false;
         let mut chrome_actions = Vec::new();
         chrome_actions
             .try_reserve(translated.len())
             .map_err(|_| NativeViewerError::new("reserve native control actions"))?;
         let mut viewer_events = Vec::from(translated);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(mut tab) = self.patient_tab.take() {
+            chrome_repaint |= tab.route(self, &mut viewer_events);
+            self.patient_tab = Some(tab);
+        }
         let mut retained_event_count = 0;
         let mut chrome_error = None;
         let width = self.surface_width;
@@ -214,6 +149,17 @@ impl NativeViewerSession {
             browser_active_index,
         )?;
         let chrome_before = self.window_chrome.clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        let controls_before = self.registered.as_ref().map(|state| state.controls.clone());
+        #[cfg(not(target_arch = "wasm32"))]
+        let registered_surface = self
+            .registered
+            .as_ref()
+            .is_some_and(|state| state.surface.is_some());
+        #[cfg(not(target_arch = "wasm32"))]
+        let registered_controls = self.registered.as_mut().map(|state| &mut state.controls);
+        #[cfg(not(target_arch = "wasm32"))]
+        let mut registered_controls = registered_controls;
         let series_scroll_before = self
             .series_browser
             .as_ref()
@@ -253,7 +199,7 @@ impl NativeViewerSession {
             } else {
                 &displayed_series
             };
-            match window_chrome.handle_event(
+            let chrome_event = window_chrome.handle_event(
                 event,
                 width,
                 height,
@@ -264,7 +210,35 @@ impl NativeViewerSession {
                 viewports,
                 event_series,
                 panel,
-            ) {
+            );
+            #[cfg(not(target_arch = "wasm32"))]
+            let chrome_event = chrome_event.map(|result| {
+                if let Some(controls) = registered_controls.as_mut() {
+                    if matches!(event, PresentationEvent::FocusLost | PresentationEvent::PointerCaptureLost) {
+                        controls.cancel_capture();
+                    }
+                    if !result.consumed || controls.owns_capture() {
+                        if let Some(registered_event) = controls.handle_event(event, viewports, registered_surface) {
+                            return registered_event;
+                        }
+                        // Raw keyboard tools can otherwise bypass the native menu's
+                        // navigation-only action guard. Keep navigation keys and
+                        // Ctrl+O; explicit accepted chrome shortcuts still work.
+                        if matches!(event, PresentationEvent::KeyDown { virtual_key: VIRTUAL_KEY_OPEN_STUDY, repeated: false, modifiers } if modifiers.ctrl()) {
+                            return super::window_controls::WindowChromeEvent { consumed: true, repaint: true, action: Some(WindowAction::OpenStudy) };
+                        }
+                        if matches!(event, PresentationEvent::KeyDown { virtual_key, .. }
+                            if !matches!(*virtual_key, 0x25..=0x28 | 0x21..=0x24 | 0x20 | 0x58 | 0x1b | 0xbb | 0xbd))
+                        {
+                            return super::window_controls::WindowChromeEvent {
+                                consumed: true, repaint: false, action: None,
+                            };
+                        }
+                    }
+                }
+                result
+            });
+            match chrome_event {
                 Ok(chrome_event) => {
                     chrome_repaint |= chrome_event.repaint;
                     if !chrome_event.consumed {
@@ -300,6 +274,10 @@ impl NativeViewerSession {
         });
         if let Some(error) = chrome_error {
             self.window_chrome = chrome_before;
+            #[cfg(not(target_arch = "wasm32"))]
+            if let (Some(state), Some(controls)) = (self.registered.as_mut(), controls_before) {
+                state.controls = controls;
+            }
             if let (Some(index), Some(browser)) =
                 (series_scroll_before, self.series_browser.as_mut())
             {
@@ -311,6 +289,10 @@ impl NativeViewerSession {
             Ok(routed) => routed,
             Err(error) => {
                 self.window_chrome = chrome_before;
+                #[cfg(not(target_arch = "wasm32"))]
+                if let (Some(state), Some(controls)) = (self.registered.as_mut(), controls_before) {
+                    state.controls = controls;
+                }
                 if let (Some(index), Some(browser)) =
                     (series_scroll_before, self.series_browser.as_mut())
                 {
@@ -371,6 +353,11 @@ impl NativeViewerSession {
                         series_index,
                         panel_index: self.active_panel,
                     }),
+                // A menu row belongs to the displayed acquisition, even if
+                // Tab or a panel close precedes its click in this batch.
+                (false, WindowAction::Labels(_)) => (panel_routes.current_panel(active_panel)
+                    == Some(self.active_panel))
+                .then_some(action),
                 (false, action) => panel_routes.route_action(action),
                 (true, action) => Some(action),
             };
@@ -390,7 +377,14 @@ impl NativeViewerSession {
                     .map_or(1, PanelGrid::panel_count);
                 let changed = self.apply_window_action(action)?;
                 chrome_repaint |= changed;
-                if changed && !matches!(action, WindowAction::SelectSlice { .. }) {
+                #[cfg(not(target_arch = "wasm32"))]
+                let registered_control = matches!(action, WindowAction::Registered { .. });
+                #[cfg(target_arch = "wasm32")]
+                let registered_control = false;
+                if changed
+                    && !registered_control
+                    && !matches!(action, WindowAction::SelectSlice { .. })
+                {
                     self.end_held_gestures();
                 }
                 let maximized_after = self.maximized_panel.map(|panel| panel.panel_index);

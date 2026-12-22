@@ -3,9 +3,13 @@
 //! The menu tables live beside the panel constructor without growing it past
 //! the file budget; `construction` reimports what `ChromeLayout::new` needs.
 
+use super::super::super::labels::LabelAction;
 use super::super::super::layout::WorkspaceLayout;
+#[cfg(not(target_arch = "wasm32"))]
+use super::super::super::overlays::Action;
 use super::super::{Menu, WindowAction};
 use crate::app::SnapApp;
+use crate::label::brush::BrushRadius::{self, Millimeters, Voxels};
 
 use crate::presentation::native_session::export_profile::{AnonymizationScope, Deidentification};
 use crate::presentation::PointerButton;
@@ -29,7 +33,68 @@ const FILE_ITEMS: &[(&str, WindowAction)] = &[
     ("Add Study...", WindowAction::AddStudy),
     #[cfg(not(target_arch = "wasm32"))]
     ("Repair Study Copy...", WindowAction::RepairStudy),
-    ("Exit", WindowAction::Exit),
+];
+
+const WORKSPACE_ITEMS: &[(&str, WindowAction)] = &[
+    #[cfg(not(target_arch = "wasm32"))]
+    (
+        "Open Registered Workspace...",
+        WindowAction::OpenRegisteredWorkspace,
+    ),
+];
+
+const fn radius(value: BrushRadius) -> WindowAction {
+    WindowAction::Labels(LabelAction::Radius(value))
+}
+
+const LABEL_ITEMS: &[(&str, WindowAction)] = &[
+    #[cfg(not(target_arch = "wasm32"))]
+    (
+        "Import NIfTI labels...",
+        WindowAction::Labels(LabelAction::Nifti),
+    ),
+    #[cfg(not(target_arch = "wasm32"))]
+    (
+        "Import DICOM SEG...",
+        WindowAction::Labels(LabelAction::Seg),
+    ),
+    ("Next label", WindowAction::Labels(LabelAction::Next)),
+    (
+        "Toggle label visibility",
+        WindowAction::Labels(LabelAction::Visibility),
+    ),
+    (
+        "Undo label edit  Ctrl+Z",
+        WindowAction::Labels(LabelAction::Undo),
+    ),
+    (
+        "Redo label edit  Ctrl+Y",
+        WindowAction::Labels(LabelAction::Redo),
+    ),
+    ("Add label", WindowAction::Labels(LabelAction::Add)),
+    ("Single voxel", radius(Voxels(0))),
+    ("Radius 1 voxel", radius(Voxels(1))),
+    ("Radius 2 voxels", radius(Voxels(2))),
+    ("Radius 1 mm", radius(Millimeters(1))),
+    ("Radius 2 mm", radius(Millimeters(2))),
+    #[cfg(not(target_arch = "wasm32"))]
+    (
+        "Overlay TRK or TCK...",
+        WindowAction::Overlay(Action::Tracts),
+    ),
+    #[cfg(not(target_arch = "wasm32"))]
+    ("Overlay PET folder...", WindowAction::Overlay(Action::Pet)),
+    #[cfg(not(target_arch = "wasm32"))]
+    ("Cycle PET opacity", WindowAction::Overlay(Action::Opacity)),
+    #[cfg(not(target_arch = "wasm32"))]
+    ("Clear PET and tracts", WindowAction::Overlay(Action::Clear)),
+    #[cfg(not(target_arch = "wasm32"))]
+    ("Export Corrected Series...", WindowAction::ExportCorrected),
+    #[cfg(not(target_arch = "wasm32"))]
+    (
+        "Export Corrected PET...",
+        WindowAction::Overlay(Action::ExportPet),
+    ),
 ];
 
 const IMAGE_SORTS: &[(&str, ImageSortMode)] = &[
@@ -64,6 +129,7 @@ pub(super) const MENU_TABS: &[(Menu, &str, u32)] = &[
     (Menu::Window, "Window", 78),
     (Menu::Anonymize, "Anonymize", 102),
     (Menu::Display, "Display", 76),
+    (Menu::Labels(0), "Labels", 72),
 ];
 
 pub(super) const ANONYMIZE_ITEMS: [(&str, WindowAction); 5] = {
@@ -107,11 +173,16 @@ pub(super) fn menu_item_count(
     workspace_layout: WorkspaceLayout,
 ) -> usize {
     match menu {
-        Menu::File => FILE_ITEMS.len(),
+        Menu::File => {
+            FILE_ITEMS.len()
+                + usize::from(app.loaded.is_some()) * LABEL_ITEMS.len()
+                + WORKSPACE_ITEMS.len()
+                + 1
+        }
 
         Menu::Anonymize => ANONYMIZE_ITEMS.len(),
         Menu::View => {
-            let base = if workspace_layout.is_grid() { 8 } else { 6 };
+            let base = if workspace_layout.is_grid() { 8 } else { 7 };
             base + IMAGE_SORTS.len() + 2 * usize::from(has_enhanced_pet_volumes(app)) + 3
         }
         Menu::Tools => {
@@ -128,7 +199,7 @@ pub(super) fn menu_item_count(
             .saturating_add(crate::render::NamedColorMap::ALL.len())
             .saturating_add(DISPLAY_CONTROLS.len())
             .saturating_add(crate::app::state::MAX_CUSTOM_PRESETS),
-        Menu::GridPicker => 0,
+        Menu::GridPicker | Menu::Labels(_) => 0,
     }
 }
 
@@ -187,9 +258,18 @@ pub(super) fn menu_item(
         }
     }
     match menu {
+        Menu::File if index == menu_item_count(menu, app, workspace_layout) - 1 => {
+            Ok(("Exit", WindowAction::Exit, false))
+        }
         Menu::File => FILE_ITEMS
-            .get(index)
-            .map(|&(label, action)| (label, action, false))
+            .iter()
+            .chain(LABEL_ITEMS.iter().filter(|_| app.loaded.is_some()))
+            .chain(WORKSPACE_ITEMS)
+            .nth(index)
+            .map(|&(label, action)| {
+                let selected = action == radius(app.label_brush_radius);
+                (label, action, selected)
+            })
             .ok_or_else(|| anyhow!("native File menu row is outside its items")),
 
         Menu::Anonymize => {
@@ -253,20 +333,25 @@ pub(super) fn menu_item(
                 WindowAction::ToggleOverlay,
                 app.show_overlay,
             )),
+            3 => Ok((
+                "Toggle graphic overlays",
+                WindowAction::ToggleGraphicOverlays,
+                app.show_graphic_overlays,
+            )),
             // Chrome-level state is invisible to the menu layout, so the row
             // never shows checked; see ToggleSeriesPreview above.
-            3 => Ok((
+            4 => Ok((
                 "Toggle anonymized overlay",
                 WindowAction::ToggleAnonymizedOverlay,
                 false,
             )),
-            4 => Ok((
+            5 => Ok((
                 "Toggle cine playback",
                 WindowAction::ToggleCine,
                 app.cine.enabled,
             )),
-            5 => Ok(("Reset view", WindowAction::ResetView, false)),
-            _ => image_sort_or_pet(index, 6, app),
+            6 => Ok(("Reset view", WindowAction::ResetView, false)),
+            _ => image_sort_or_pet(index, 7, app),
         },
         Menu::Tools => {
             let tool_rows = ToolKind::all().len();
@@ -401,6 +486,6 @@ pub(super) fn menu_item(
                 app.custom_preset_index() == Some(custom),
             ))
         }
-        Menu::GridPicker => Err(anyhow!("panel grid picker has no menu rows")),
+        Menu::GridPicker | Menu::Labels(_) => Err(anyhow!("custom popup has no static menu rows")),
     }
 }

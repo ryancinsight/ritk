@@ -387,3 +387,6 @@ fn writer_axes_invert_the_reader_geometry() {
         assert_eq!(column, dimension.direction_cosines, "axis {axis}");
     }
 }
+
+#[path = "tests_storage.rs"]
+mod storage;

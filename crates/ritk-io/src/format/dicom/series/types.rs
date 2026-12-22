@@ -10,6 +10,9 @@ use std::path::PathBuf;
 /// in s/mm² cannot be confused with a direction cosine.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct AcquisitionStackKey {
+    pub(crate) isolated: Option<usize>,
+    pub(crate) repeat: Option<usize>,
+    pub(crate) contrast: super::stack::contrast::Contrast,
     pub(crate) echoes: Vec<i32>,
     pub(crate) temporal_position: Option<i32>,
     pub(crate) acquisition_number: Option<i32>,
@@ -29,6 +32,8 @@ pub struct DicomSeriesInfo {
     pub file_paths: Vec<PathBuf>,
     pub(crate) series_number: Option<i32>,
     pub(crate) stack_key: AcquisitionStackKey,
+    pub(crate) source_index: Option<usize>,
+    pub(crate) mr_stack: Option<std::sync::Arc<super::super::MrStack>>,
     pub(crate) stack_qualifier: Option<String>,
 }
 
@@ -55,7 +60,44 @@ impl DicomSeriesInfo {
             series_number: None,
             stack_key: AcquisitionStackKey::default(),
             stack_qualifier: None,
+            mr_stack: None,
+            source_index: None,
         }
+    }
+
+    /// Retain the acquisition label when rebuilding an owned browser entry.
+    #[must_use]
+    pub fn with_classic_mr_group(mut self, meta: &crate::DicomReadMetadata) -> Self {
+        self.stack_qualifier.clone_from(&meta.classic_mr_group);
+        self
+    }
+
+    /// Bind an in-memory catalog entry to its source scan, even when UIDs
+    /// and display filenames repeat across acquisitions.
+    #[must_use]
+    pub fn with_source_index(mut self, index: usize) -> Self {
+        self.source_index = Some(index);
+        self
+    }
+
+    /// Index into the owned source catalog used at discovery.
+    #[must_use]
+    pub const fn source_index(&self) -> Option<usize> {
+        self.source_index
+    }
+
+    /// Attach one validated Enhanced MR frame group without altering file membership.
+    #[must_use]
+    pub fn with_mr_stack(mut self, stack: super::super::MrStack) -> Self {
+        self.stack_qualifier = Some(stack.label.clone());
+        self.mr_stack = Some(std::sync::Arc::new(stack));
+        self
+    }
+
+    /// Selected frames within the single source SOP, in spatial order.
+    #[must_use]
+    pub fn mr_stack(&self) -> Option<&super::super::MrStack> {
+        self.mr_stack.as_deref()
     }
 
     /// Series Number (0020,0011) from the first catalogued instance.

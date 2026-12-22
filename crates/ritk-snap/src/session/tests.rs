@@ -9,6 +9,7 @@ use std::path::PathBuf;
 fn canonical_snapshot_no_annotations() -> ViewerSessionSnapshot {
     ViewerSessionSnapshot {
         format: SessionFormat,
+        registered_workspace: None,
         source: Some(StudySource::Path(PathBuf::from("C:/studies/DICOMDIR"))),
         viewer_state: ViewerState {
             slice_index: 12,
@@ -23,6 +24,10 @@ fn canonical_snapshot_no_annotations() -> ViewerSessionSnapshot {
         show_rt_struct_overlay: false,
         show_rt_dose_overlay: false,
         rt_dose_opacity: 0.5,
+        // The legacy format fixtures predate this field, so the canonical
+        // snapshot carries its serde default (visible), as with
+        // `show_rt_dose_overlay` and `rt_dose_opacity` above.
+        show_graphic_overlays: true,
         show_series_browser: false,
         sidebar_tab: SidebarTab::Metadata,
         coronal_slice: 7,
@@ -144,6 +149,7 @@ fn session_snapshot_default_matches_viewer_defaults() {
     assert!(snapshot.show_overlay);
     assert!(!snapshot.show_crosshair);
     assert!(snapshot.show_rt_struct_overlay);
+    assert!(snapshot.show_graphic_overlays);
     assert!(snapshot.show_series_browser);
     assert_eq!(snapshot.sidebar_tab, SidebarTab::Series);
     assert_eq!(snapshot.coronal_slice, 0);
@@ -274,6 +280,10 @@ fn session_snapshot_json_omitted_fields_retain_defaults() {
     assert_eq!(recovered.source, None);
     assert!(!recovered.show_rt_dose_overlay);
     assert_eq!(recovered.rt_dose_opacity, 0.5);
+    assert!(
+        recovered.show_graphic_overlays,
+        "graphic overlays default to visible for legacy JSON"
+    );
     assert!(
         recovered.annotations.is_empty(),
         "annotations must default to empty for legacy JSON; got {:?}",
@@ -433,7 +443,7 @@ fn session_formats_preserve_values_and_reject_unknown_versions() {
         3
     );
 
-    version_two["format"] = serde_json::json!(4);
+    version_two["format"] = serde_json::json!(5);
     let error = serde_json::from_value::<ViewerSessionSnapshot>(version_two)
         .expect_err("unknown version rejects");
     assert!(error

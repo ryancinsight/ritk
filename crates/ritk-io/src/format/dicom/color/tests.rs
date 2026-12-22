@@ -378,6 +378,9 @@ fn native_color_from_series_preserves_values_and_metadata() {
         part10_bytes: Some(bytes),
         stored_padding: None,
         exact_pixels: None,
+        jpeg2000_sign_conflict: false,
+        mr_stack: None,
+        overlay_planes: Vec::new(),
     };
 
     let metadata = DicomReadMetadata {
@@ -419,6 +422,7 @@ fn native_color_from_series_preserves_values_and_metadata() {
         patient_weight_kg: None,
         enhanced_pet_suv: None,
         slice_sources: None,
+        classic_mr_group: None,
         enhanced_pet_selection: None,
         classic_pet_calibration: None,
         pet_pixels_in_bq_per_ml: false,

@@ -8,7 +8,7 @@
 //!
 //! The resample path is the shared `ritk_filter::resample::native` substrate;
 //! only the reduction differs — ZNCC (Lewis 1995) evaluated on the resampled
-//! host values, accumulated in `f64` in the centred two-pass form so it stays
+//! host values, accumulated in `f64` about a shift so it stays
 //! accurate on large, offset volumes (#1176).
 //!
 //! 3-D only: the register engine operates on volumes, and the native trilinear
@@ -17,6 +17,7 @@
 use coeus_core::{ComputeBackend, CpuAddressableStorage};
 use ritk_filter::resample::native::{fixed_world_points, resample_moving_at_world};
 use ritk_image::Image;
+use ritk_tensor_ops::CoMoments;
 use ritk_transform::transform::affine::AtlasAffineTransform;
 
 /// Variance clamp guaranteeing a finite denominator for constant/identical
@@ -28,7 +29,7 @@ const NCC_EPS: f32 = 1e-10;
 /// sister of `NormalizedCrossCorrelation::forward`.
 ///
 /// `NCC = Σ(F − μ_F)(M − μ_M) / √(Σ(F − μ_F)² · Σ(M − μ_M)²)` (Lewis 1995),
-/// reduced in `f64` with the centred two-pass form (see `ncc_of_samples`),
+/// reduced from shifted `f64` moments (see `ncc_of_samples`),
 /// with each variance clamped to `NCC_EPS`. Returns `−NCC ∈ [−1, 1]`.
 pub fn ncc_loss_native<B>(
     fixed: &Image<f32, B, 3>,
@@ -57,33 +58,15 @@ where
 
 /// Zero-normalized cross correlation of two equal-length sample vectors.
 ///
-/// Reduced in `f64` with the two-pass (centred) form: the first pass takes the
-/// means, the second sums `(F − μ_F)(M − μ_M)`, `(F − μ_F)²`, `(M − μ_M)²`.
-/// A sequential `f32` single-pass `ΣF² − (ΣF)²/N` loses most of its digits on
+/// Reduced by the shared widened [`CoMoments`] (shifted-data `f64` moments):
+/// a sequential `f32` single-pass `ΣF² − (ΣF)²/N` loses most of its digits on
 /// clinical volumes with a large mean-to-spread ratio and could even return
-/// `|NCC| > 1` (#1176); this matches the `f64` accumulation of the native NGF
-/// engine. Each variance is clamped to `NCC_EPS`; the result narrows to `f32`.
+/// `|NCC| > 1` (#1176). Each centred variance is floored at `NCC_EPS`; the
+/// result narrows to `f32` once.
 fn ncc_of_samples(f: &[f32], m: &[f32]) -> f32 {
-    let n = f.len() as f64;
-    let (mut s_f, mut s_m) = (0.0f64, 0.0f64);
-    for (&fv, &mv) in f.iter().zip(m.iter()) {
-        s_f += f64::from(fv);
-        s_m += f64::from(mv);
-    }
-    let (mu_f, mu_m) = (s_f / n, s_m / n);
-
-    let (mut s_ff, mut s_mm, mut s_fm) = (0.0f64, 0.0f64, 0.0f64);
-    for (&fv, &mv) in f.iter().zip(m.iter()) {
-        let df = f64::from(fv) - mu_f;
-        let dm = f64::from(mv) - mu_m;
-        s_ff += df * df;
-        s_mm += dm * dm;
-        s_fm += df * dm;
-    }
-
-    let eps = f64::from(NCC_EPS);
-    let ncc = s_fm / (s_ff.max(eps) * s_mm.max(eps)).sqrt();
-    ncc as f32
+    CoMoments::of_pairs(f, m)
+        .correlation(f64::from(NCC_EPS))
+        .unwrap_or(0.0) as f32
 }
 
 #[cfg(test)]

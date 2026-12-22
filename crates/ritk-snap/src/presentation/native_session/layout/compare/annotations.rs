@@ -48,12 +48,13 @@ pub(super) fn draw_dicom_corner_values(
     draw_shadowed_text(framebuffer, left_x, top_y, &image, style, shadow)?;
 
     let mut window = ArrayString::<48>::new();
-    write!(
-        &mut window,
-        "W {:.0}  C {:.0}",
-        view.window_level.width, view.window_level.center
-    )
-    .map_err(|_| anyhow!("DICOM window annotation exceeds its buffer"))?;
+    let written = if view.voi_table {
+        window.try_push_str("VOI LUT").map_err(|_| std::fmt::Error)
+    } else {
+        let wl = view.window_level;
+        write!(&mut window, "W {:.0}  C {:.0}", wl.width, wl.center)
+    };
+    written.map_err(|_| anyhow!("DICOM window annotation exceeds its buffer"))?;
     let bottom_y = panel_y
         .checked_add(panel_height)
         .and_then(|bottom| bottom.checked_sub(18))

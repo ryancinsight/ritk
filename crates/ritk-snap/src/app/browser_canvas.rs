@@ -179,6 +179,8 @@ impl BrowserCanvas {
         self.element
             .set_attribute("data-ritk-window-preset-index", &window_preset_index)?;
         self.element
+            .set_attribute("data-ritk-voi", semantics.voi_value())?;
+        self.element
             .set_attribute("data-ritk-active-tool-index", &active_tool_index)?;
         self.element
             .set_attribute("data-ritk-active-tool", semantics.active_tool_name())?;

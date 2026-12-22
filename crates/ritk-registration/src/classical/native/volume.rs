@@ -65,6 +65,7 @@ where
         *reference.direction(),
         backend,
     )
+    .map(|out| out.with_coordinate_map_of(reference))
     .map_err(|error| NativeConversionError::ImageConstruction(error.into_boxed_dyn_error()))
 }
 

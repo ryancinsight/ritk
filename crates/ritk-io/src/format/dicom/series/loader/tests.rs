@@ -13,7 +13,8 @@ fn native_series_loader_matches_legacy_loader() {
     let dir = tempfile::tempdir().expect("tempdir");
     let series_path = dir.path().join("series_native_parity");
 
-    let (depth, rows, cols) = (3usize, 3usize, 4usize);
+    // Exercise multiple batches below the default 1024-element threshold.
+    let (depth, rows, cols) = (67usize, 3usize, 4usize);
     let values: Vec<f32> = (0..(depth * rows * cols))
         .map(|i| i as f32 * 0.25 + 2.0)
         .collect();
@@ -61,6 +62,7 @@ fn native_series_loader_matches_legacy_loader() {
         patient_weight_kg: None,
         enhanced_pet_suv: None,
         slice_sources: None,
+        classic_mr_group: None,
         enhanced_pet_selection: None,
         classic_pet_calibration: None,
         pet_pixels_in_bq_per_ml: false,
@@ -75,10 +77,13 @@ fn native_series_loader_matches_legacy_loader() {
         Some(&meta),
     )
     .expect("write_dicom_series_with_metadata");
-    let series = crate::format::dicom::scan_dicom_directory(&series_path)
+    let mut series = crate::format::dicom::scan_dicom_directory(&series_path)
         .expect("scan series")
         .pop()
         .expect("one series");
+
+    assert_eq!(series.file_paths.len(), depth);
+    series.file_paths.reverse();
 
     // Two *independent* read paths over the same files: the `series`-module
     // loader here, and the `reader`-module loader (which assembles the

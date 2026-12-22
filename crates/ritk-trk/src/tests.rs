@@ -2,7 +2,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use super::parse::{encode_header, parse_header, TRK_MAGIC};
+use super::parse::{encode_header, parse_header, LittleEndian, TRK_MAGIC};
 use super::*;
 
 /// Live heap bytes across the test binary.
@@ -82,7 +82,7 @@ pub(super) fn write_trk_bytes(header: &TrkHeader, streamlines: &[Vec<[f32; 3]>])
 fn parse_default_header_round_trips() {
     let original = default_header();
     let bytes = encode_header(&original);
-    let parsed = parse_header(&bytes.try_into().unwrap());
+    let parsed = parse_header::<LittleEndian>(&bytes.try_into().unwrap());
     assert_eq!(parsed.dim, original.dim);
     assert_eq!(parsed.voxel_size, original.voxel_size);
     assert_eq!(parsed.origin, original.origin);

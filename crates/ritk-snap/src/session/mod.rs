@@ -2,7 +2,8 @@
 //!
 //! A session snapshot captures the primary study reference and presentation
 //! state including navigation, window/level, colormap, annotations, and tools.
-//! Secondary studies, pixel data, DICOM metadata, and caches are not persisted.
+//! Registered workspaces additionally retain verified image, label and mesh
+//! references and directed frame relations, never pixel data or render caches.
 //!
 //! # SSOT file I/O
 //!
@@ -19,10 +20,14 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::path::Path;
 mod annotation_wire;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod patients;
 mod representation;
 mod source;
+pub mod workspace;
 pub(crate) use annotation_wire::{deserialize_annotation, serialize_annotation};
 pub use source::{SessionFormat, StudySource};
+pub use workspace::RegisteredWorkspace;
 
 /// Serializable viewer state used for save/load session workflows.
 ///
@@ -40,6 +45,8 @@ pub struct ViewerSessionSnapshot {
     pub format: SessionFormat,
     /// Primary study reference, revalidated before session restoration.
     pub source: Option<StudySource>,
+    /// Version 4 registered workspace; absent for legacy single-study sessions.
+    pub registered_workspace: Option<RegisteredWorkspace>,
     /// Primary viewer navigation and window/level state.
     pub viewer_state: ViewerState,
     /// Active colormap.
@@ -60,6 +67,8 @@ pub struct ViewerSessionSnapshot {
     pub show_rt_dose_overlay: bool,
     /// RT-DOSE overlay opacity.
     pub rt_dose_opacity: f32,
+    /// Stored graphic overlay (60xx) visibility.
+    pub show_graphic_overlays: bool,
     /// Series browser visibility.
     pub show_series_browser: bool,
     /// Sidebar tab.
@@ -90,6 +99,8 @@ impl Serialize for ViewerSessionSnapshot {
     where
         S: Serializer,
     {
+        self.validate_workspace()
+            .map_err(serde::ser::Error::custom)?;
         representation::ViewerSessionRepresentation::from(self).serialize(serializer)
     }
 }
@@ -102,16 +113,28 @@ impl<'de> Deserialize<'de> for ViewerSessionSnapshot {
         representation::ViewerSessionRepresentation::<StudySource, Vec<Annotation>>::deserialize(
             deserializer,
         )
-        .map(Into::into)
+        .and_then(|wire| wire.try_into().map_err(serde::de::Error::custom))
     }
 }
 
 impl ViewerSessionSnapshot {
+    fn validate_workspace(&self) -> Result<()> {
+        if let Some(workspace) = &self.registered_workspace {
+            workspace.validate()?;
+            anyhow::ensure!(
+                self.source.as_ref() == Some(&workspace.primary.source),
+                "session primary source does not match registered workspace"
+            );
+        }
+        Ok(())
+    }
+
     /// Construct an empty default snapshot.
     pub fn empty() -> Self {
         Self {
             format: SessionFormat,
             source: None,
+            registered_workspace: None,
             viewer_state: ViewerState::new(),
             colormap: NamedColorMap::Grayscale,
             axis: 0,
@@ -122,6 +145,7 @@ impl ViewerSessionSnapshot {
             show_rt_struct_overlay: true,
             show_rt_dose_overlay: false,
             rt_dose_opacity: 0.5,
+            show_graphic_overlays: true,
             show_series_browser: true,
             sidebar_tab: SidebarTab::Series,
             coronal_slice: 0,
@@ -148,6 +172,10 @@ impl Default for ViewerSessionSnapshot {
 pub fn save_to_file(snapshot: &ViewerSessionSnapshot, path: &Path) -> Result<()> {
     let json = serde_json::to_string_pretty(snapshot)
         .context("JSON serialization of ViewerSessionSnapshot failed")?;
+    if let Some(workspace) = &snapshot.registered_workspace {
+        workspace.verify_revisions(path)?;
+        return workspace::write_manifest(path, json.as_bytes(), workspace);
+    }
     std::fs::write(path, json).with_context(|| format!("writing session file {}", path.display()))
 }
 
@@ -159,9 +187,17 @@ pub fn save_to_file(snapshot: &ViewerSessionSnapshot, path: &Path) -> Result<()>
 /// and cached results must remain finite in their stored representation;
 /// deserialization rejects numbers that overflow that representation.
 pub fn load_from_file(path: &Path) -> Result<ViewerSessionSnapshot> {
+    let snapshot = read_snapshot(path)?;
+    if let Some(workspace) = &snapshot.registered_workspace {
+        workspace.verify_revisions(path)?;
+    }
+    Ok(snapshot)
+}
+
+fn read_snapshot(path: &Path) -> Result<ViewerSessionSnapshot> {
     let json = std::fs::read_to_string(path)
         .with_context(|| format!("reading session file {}", path.display()))?;
-    serde_json::from_str::<ViewerSessionSnapshot>(&json)
+    serde_json::from_str(&json)
         .with_context(|| format!("deserializing session from {}", path.display()))
 }
 

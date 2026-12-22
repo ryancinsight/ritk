@@ -16,8 +16,20 @@ pub(in crate::presentation::native_session::window_controls) fn draw_thumbnail(
         u32::try_from(bounds.width).map_err(|_| anyhow!("preview width is negative"))?;
     let target_height =
         u32::try_from(bounds.height).map_err(|_| anyhow!("preview height is negative"))?;
-    let (draw_width, draw_height) =
-        fit_dimensions(frame.width(), frame.height(), target_width, target_height)?;
+    let [row, column] = frame.display_spacing().values();
+    let (draw_width, draw_height) = if row == column {
+        fit_dimensions(frame.width(), frame.height(), target_width, target_height)?
+    } else {
+        // Scale both physical extents by the larger pitch first. This
+        // preserves their ratio without overflowing at large finite pitch.
+        let extent = row.max(column);
+        let width = f64::from(frame.width()) * (column / extent);
+        let height = f64::from(frame.height()) * (row / extent);
+        let scale = (f64::from(target_width) / width).min(f64::from(target_height) / height);
+        let fit =
+            |value: f64, limit: u32| (value * scale).floor().clamp(1., f64::from(limit)) as u32;
+        (fit(width, target_width), fit(height, target_height))
+    };
     let left = u32::try_from(bounds.x)
         .map_err(|_| anyhow!("preview x is negative"))?
         .checked_add(target_width.saturating_sub(draw_width) / 2)
