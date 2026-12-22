@@ -330,3 +330,94 @@ pub(super) fn solve_internal(
         trim_outliers(&cameras, &mut points, &mut clean_tracks, intr, 3.5, 1.5);
     }
 
+    // Final global BA, tight outlier trimming, re-triangulation, and polish.
+    progress("Finalizing global bundle adjustment");
+    let reg_views = registered_indices(&cameras);
+    let final_cfg1 = BaConfig {
+        refine_intrinsics: seed.is_none() && reg_views.len() >= 6,
+        max_iters: 20,
+        huber_px: 2.0,
+        initial_focal,
+        anchor_a,
+        anchor_b,
+    };
+    run_bundle_adjustment(
+        &mut cameras,
+        &mut points,
+        &clean_tracks,
+        &variable(&reg_views),
+        &mut intr,
+        &final_cfg1,
+        cancel,
+    )?;
+    trim_outliers(&cameras, &mut points, &mut clean_tracks, intr, 2.5, 1.5);
+    triangulate_for_views(
+        &reg_views,
+        &view_to_tracks,
+        &clean_tracks,
+        &cameras,
+        &mut points,
+        intr,
+        1.5,
+        2.5,
+    );
+    let final_cfg2 = BaConfig {
+        refine_intrinsics: seed.is_none() && reg_views.len() >= 6,
+        max_iters: 15,
+        huber_px: 2.0,
+        initial_focal,
+        anchor_a,
+        anchor_b,
+    };
+    run_bundle_adjustment(
+        &mut cameras,
+        &mut points,
+        &clean_tracks,
+        &variable(&reg_views),
+        &mut intr,
+        &final_cfg2,
+        cancel,
+    )?;
+
+    // Drop cameras with insufficient valid inlier observations after trimming.
+    let mut cam_obs_counts = vec![0usize; views];
+    for (ti, obs_list) in clean_tracks.iter().enumerate() {
+        let Some(pt) = points[ti] else { continue };
+        for &(vi, px) in obs_list {
+            if let Some(cam) = cameras[vi].as_ref()
+                && intr.reproj_error_px(cam, pt, px).is_some_and(|e| e <= 2.5)
+            {
+                cam_obs_counts[vi] += 1;
+            }
+        }
+    }
+    for vi in 0..views {
+        if cameras[vi].is_some()
+            && cam_obs_counts[vi] < 6
+            && seed.is_none_or(|(a, _)| a[vi].is_none())
+        {
+            cameras[vi] = None;
+        }
+    }
+
+    let n_cams = cameras.iter().filter(|c| c.is_some()).count();
+    let n_pts = points.iter().filter(|p| p.is_some()).count();
+    if n_cams < 2 || n_pts < 6 {
+        return Err(format!(
+            "SfM converged with insufficient support ({n_cams} cameras, {n_pts} points)"
+        ));
+    }
+
+    let median_px = compute_median_reproj_px(&cameras, &points, &clean_tracks, intr);
+    if !median_px.is_finite() {
+        return Err("SfM produced non-finite reprojection error".into());
+    }
+
+    Ok(Solution {
+        cameras,
+        points,
+        focal: intr.focal,
+        k1: intr.k1,
+        median_px,
+    })
+}
