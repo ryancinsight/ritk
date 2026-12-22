@@ -5,6 +5,8 @@ mod events;
 mod key_bindings;
 mod layout;
 mod multi_series;
+#[cfg(not(target_arch = "wasm32"))]
+mod opacity;
 mod series;
 mod slice_drag;
 use self::layout::{ChromeGeometry, ChromeLayout};
@@ -194,6 +196,10 @@ impl WindowChromeEvent {
 #[derive(Clone)]
 pub(super) struct WindowChrome {
     visible: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    opacity: opacity::VolumeOpacity,
+    #[cfg(not(target_arch = "wasm32"))]
+    opacity_strip: Option<metis_platform::Rect>,
     open_menu: Option<Menu>,
     multi_series_dialog: Option<MultiSeriesDialog>,
     calibration: Option<calibration::CalibrationDialog>,
@@ -258,6 +264,10 @@ impl WindowChrome {
     pub(super) const fn new(visible: bool) -> Self {
         Self {
             visible,
+            #[cfg(not(target_arch = "wasm32"))]
+            opacity: opacity::VolumeOpacity::Default,
+            #[cfg(not(target_arch = "wasm32"))]
+            opacity_strip: None,
             open_menu: None,
             multi_series_dialog: None,
             calibration: None,
@@ -385,6 +395,17 @@ impl WindowChrome {
             dialog.render(framebuffer)?;
         }
         Ok(())
+    }
+
+    pub(super) fn volume_opacity(&self) -> f32 {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.opacity.alpha()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            crate::render::mip_vr::DEFAULT_VR_ALPHA
+        }
     }
 
     pub(super) fn toggle_series_preview(&mut self) {

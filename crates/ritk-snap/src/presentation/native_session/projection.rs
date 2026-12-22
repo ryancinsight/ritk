@@ -55,6 +55,16 @@ pub(super) fn render_projection_into(
     projection: &mut RenderedProjection,
     scratch: &mut ProjectionRenderScratch,
 ) -> Result<()> {
+    render_projection_with_opacity(app, kind, projection, scratch, DEFAULT_VR_ALPHA)
+}
+
+pub(super) fn render_projection_with_opacity(
+    app: &SnapApp,
+    kind: ProjectionKind,
+    projection: &mut RenderedProjection,
+    scratch: &mut ProjectionRenderScratch,
+    opacity: f32,
+) -> Result<()> {
     let volume = app
         .loaded
         .as_ref()
@@ -75,7 +85,7 @@ pub(super) fn render_projection_into(
             volume,
             window_level,
             app.colormap,
-            DEFAULT_VR_ALPHA,
+            opacity,
         ),
     };
     let width = u32::try_from(width).map_err(|_| anyhow!("native projection width exceeds u32"))?;
@@ -178,6 +188,71 @@ mod tests {
         );
         assert_eq!(actual.frame.rgba(), expected_rgba.as_ref());
         assert_eq!(actual.frame.display_spacing().values(), [1.5, 0.75]);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn registered_native_volume_opacity_changes_only_the_fourth_frame() -> Result<()> {
+        use super::super::NativeViewerSession;
+        use crate::launch::{NativePresentationMode, NativePresentationSelection};
+        use crate::presentation::{PointerButton, PresentationEvent, PresentationModifiers};
+
+        let mut app = SnapApp::default();
+        let volume = scalar_volume();
+        app.load_volume(volume.clone(), "opacity fixture".to_owned());
+        let mut viewer = NativeViewerSession::new_with_browser(
+            app,
+            Arc::default(),
+            false,
+            NativePresentationSelection::Fixed(NativePresentationMode::OrthogonalWithVr),
+            false,
+            None,
+            None,
+        )?;
+        let panes = viewer.views.each_ref().map(|view| view.frame.clone());
+        let right = viewer.viewports[1].panel_rect()?;
+        let bottom = viewer.viewports[2].panel_rect()?;
+        let initial = viewer
+            .projection
+            .as_ref()
+            .context("volume pane")?
+            .frame
+            .clone();
+        for (column, alpha) in [(0, 0.03), (2, 0.12), (1, 0.06)] {
+            let x = f64::from(right.x + right.width - 171 + 66 * column);
+            let y = f64::from(bottom.y + 60);
+            let button = PointerButton::Left;
+            let events = vec![
+                PresentationEvent::PointerDown {
+                    x,
+                    y,
+                    button,
+                    modifiers: PresentationModifiers::NONE,
+                },
+                PresentationEvent::PointerUp { x, y, button },
+            ];
+            viewer.reduce_events(events.into_boxed_slice(), 0.)?;
+            let expected = render_vr_axial_rgba(
+                &volume,
+                window_level_for_app(&viewer.app),
+                viewer.app.colormap,
+                alpha,
+            );
+            let frame = &viewer.projection.as_ref().context("volume pane")?.frame;
+            assert_eq!(frame.rgba(), expected.pixels());
+            assert_eq!(frame == &initial, column == 1);
+            let capture = std::env::var_os("RITK_REGISTERED_CAPTURE_DIR");
+            if let (2, Some(folder)) = (column, capture) {
+                let folder = std::path::PathBuf::from(folder);
+                std::fs::create_dir_all(&folder)?;
+                let output = folder.join("volume-opacity.png");
+                super::super::save_capture(&viewer.framebuffer, &output)?;
+            }
+            for (view, before) in viewer.views.iter().zip(&panes) {
+                assert_eq!(&view.frame, before);
+            }
+        }
+        Ok(())
     }
 
     #[test]
