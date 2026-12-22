@@ -16,6 +16,10 @@ fn registered_secondary_suv_uses_qualified_units_and_preserves_geometry() -> Res
     let mut pet = viewer.volume(1).context("secondary")?.clone();
     pet.modality = Some(ritk_io::literal_arraystring::<16>("PT"));
     assert!(secondary_suv(&pet).is_none());
+    assert_eq!(
+        viewer.sample_suvbw(RegisteredImage::Secondary(0), [1, 2, 3])?,
+        None
+    );
     let mut metadata = DicomReadMetadata::default();
     metadata.slices.push(DicomSliceMetadata {
         value_unit: DicomValueUnit::StandardizedUptake(SuvNormalization::BodyWeight),
@@ -33,6 +37,14 @@ fn registered_secondary_suv_uses_qualified_units_and_preserves_geometry() -> Res
     viewer.images[1].window = suv_window();
     assert!(viewer.image_uses_suv(1));
     assert!(!viewer.image_uses_suv(0));
+    assert_eq!(
+        viewer.sample_suvbw(RegisteredImage::Secondary(0), [1, 2, 3])?,
+        Some(172.)
+    );
+    assert_eq!(
+        viewer.sample_suvbw(RegisteredImage::Secondary(0), [1, 0, 0])?,
+        None
+    );
     assert!(viewer.image_name(1).context("name")?.contains("SUVbw"));
     let primary = RegisteredViewport {
         labels_visible: false,
@@ -158,6 +170,18 @@ fn registered_secondary_suv_admits_classic_pet_from_part10() -> Result<()> {
     let mut viewer = RegisteredViewer::open(&path)?;
     assert!(viewer.image_uses_suv(1));
     assert_eq!(viewer.workspace().secondary()[0].pixel_at(1, 0, 2), 2.5);
+    let pt = RegisteredImage::Secondary(0);
+    assert_eq!(viewer.sample_suvbw(pt, [1, 0, 1])?, Some(2.25));
+    assert_eq!(viewer.sample_suvbw(pt, [1, 0, 2])?, Some(2.5));
+    assert_eq!(viewer.sample_suvbw(pt, [1, 0, 4])?, None);
+    assert_eq!(
+        viewer.sample_suvbw(RegisteredImage::Primary, [1, 0, 2])?,
+        None
+    );
+    assert!(viewer.sample_suvbw(pt, [usize::MAX, 0, 0]).is_err());
+    assert!(viewer
+        .sample_suvbw(RegisteredImage::Secondary(usize::MAX), [1, 0, 2])
+        .is_err());
     viewer.set_viewport(
         0,
         RegisteredViewport {
@@ -184,6 +208,7 @@ fn registered_secondary_suv_admits_classic_pet_from_part10() -> Result<()> {
         assert_eq!(&image.pixels()[column * 4..column * 4 + 4], &expected);
     }
     assert_ne!(&image.pixels()[4..8], &image.pixels()[8..12]);
+    assert_eq!(viewer.sample_suvbw(pt, [1, 0, 2])?, Some(2.5));
     assert_eq!(&image.pixels()[4 * 4..5 * 4], &[0, 0, 0, 255]);
     assert_eq!(
         viewer.workspace().labels().label_at([1, 2, 3]),
