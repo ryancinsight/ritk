@@ -180,6 +180,40 @@ fn render_vr_pixels(
     alpha: f32,
     rgba: &mut [u8],
 ) {
+    // Presentation already quantizes each sample to a byte. Reuse the exact
+    // Iris transfer values for realistic frames instead of interpolating the
+    // palette on every visited voxel. Tiny frames avoid table setup entirely.
+    let [_, rows, cols] = volume.shape;
+    if rows * cols < 256 {
+        render_vr_pixels_with(volume, presentation, wl, rgba, |value| {
+            vr_sample(colormap, alpha, value)
+        });
+    } else {
+        let mut table = [([0.0; 3], 0.0); 256];
+        for value in 0_u8..=255 {
+            table[usize::from(value)] = vr_sample(colormap, alpha, value);
+        }
+        render_vr_pixels_with(volume, presentation, wl, rgba, |value| {
+            table[usize::from(value)]
+        });
+    }
+}
+
+#[inline]
+fn vr_sample(colormap: NamedColorMap, alpha: f32, value: u8) -> ([f32; 3], f32) {
+    let norm = Normalized::from_u8(value);
+    let [red, green, blue, _] = colormap.sample(norm).to_rgba8();
+    let rgb = [red, green, blue].map(|channel| f32::from(channel) / super::U8_MAX_F32);
+    (rgb, alpha * norm.get())
+}
+
+fn render_vr_pixels_with(
+    volume: &LoadedVolume,
+    presentation: GrayscalePresentation,
+    wl: WindowLevel,
+    rgba: &mut [u8],
+    sample: impl Fn(u8) -> ([f32; 3], f32),
+) {
     let [depth, rows, cols] = volume.shape;
     for row in 0..rows {
         for col in 0..cols {
@@ -190,13 +224,12 @@ fn render_vr_pixels(
                     continue;
                 }
                 let value = volume.pixel_at(z, row, col);
-                let norm = Normalized::from_u8(presentation.apply(wl, f64::from(value)));
-                let [red, green, blue, _] = colormap.sample(norm).to_rgba8();
-                let sample_alpha = alpha * norm.get();
+                let ([red, green, blue], sample_alpha) =
+                    sample(presentation.apply(wl, f64::from(value)));
                 let visibility = 1.0 - accum_alpha;
-                accum[0] += visibility * (f32::from(red) / super::U8_MAX_F32) * sample_alpha;
-                accum[1] += visibility * (f32::from(green) / super::U8_MAX_F32) * sample_alpha;
-                accum[2] += visibility * (f32::from(blue) / super::U8_MAX_F32) * sample_alpha;
+                accum[0] += visibility * red * sample_alpha;
+                accum[1] += visibility * green * sample_alpha;
+                accum[2] += visibility * blue * sample_alpha;
                 accum_alpha += visibility * sample_alpha;
                 if accum_alpha >= 0.99 {
                     break;
@@ -245,3 +278,7 @@ fn unsupported_projection_image(channels: u8) -> RgbaImage {
 fn invalid_image() -> RgbaImage {
     RgbaImage::new([1, 1], vec![255_u8, 0, 255, 255])
 }
+
+#[cfg(test)]
+#[path = "tests_vr_transfer.rs"]
+mod tests_vr_transfer;
