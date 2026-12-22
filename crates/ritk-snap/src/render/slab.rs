@@ -226,7 +226,7 @@ fn project_range_into(
     statistic: ProjectionStatistic,
     pixels: &mut Vec<f32>,
 ) -> Result<(), SlabProjectionError> {
-    ritk_filter::project_inclusive_slab_into(
+    ritk_filter::projection::project_inclusive_slab_into(
         &volume.data,
         volume.shape,
         range,
