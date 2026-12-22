@@ -146,6 +146,55 @@ fn registered_viewports_preserve_landmarks_and_independent_layers() -> Result<()
     Ok(())
 }
 
+#[test]
+fn registered_primary_fast_path_matches_source_pixels() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("workspace.json");
+    save_to_file(&fixture(&path)?, &path)?;
+    let mut viewer = RegisteredViewer::open(&path)?;
+    let window = WindowLevel::new(-970., 60.);
+    let volume_shape = viewer.workspace().primary().shape;
+    for map in [NamedColorMap::Grayscale, NamedColorMap::Viridis] {
+        for (overlay, opacity) in [
+            (None, 0.5),
+            (Some(RegisteredImage::Secondary(0)), 0.0),
+        ] {
+            viewer.set_viewport(
+                0,
+                RegisteredViewport {
+                    overlay,
+                    opacity,
+                    labels_visible: false,
+                    ..RegisteredViewport::default()
+                },
+            )?;
+            let volume = viewer.workspace().primary();
+            let presentation = GrayscalePresentation::for_volume(volume)?;
+            for (axis, extent) in volume_shape.into_iter().enumerate() {
+                for slice in 0..extent {
+                    let frame = viewer.render(0, axis, slice, window, map)?;
+                    let [width, height] = frame.size();
+                    for row in 0..height {
+                        for col in 0..width {
+                            let voxel = map_view_row_col_to_voxel(axis, slice, row, col);
+                            let [z, y, x] = voxel;
+                            let value = volume.pixel_at(z, y, x);
+                            let expected = if !value.is_finite() || volume.is_padding_at(voxel) {
+                                [0, 0, 0, 255]
+                            } else {
+                                map_scalar_value(value, presentation, window, map)
+                            };
+                            let offset = (row * width + col) * 4;
+                            assert_eq!(&frame.pixels()[offset..offset + 4], &expected);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 // Frozen predecessor: same acquisition, geometry and palette, but computes
 // patient coordinates for every reference voxel even for primary-only panes.
 impl RegisteredViewer {
