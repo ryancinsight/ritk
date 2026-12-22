@@ -196,3 +196,61 @@ fn registered_secondary_suv_admits_classic_pet_from_part10() -> Result<()> {
     assert!(viewer.image_uses_suv(1));
     Ok(())
 }
+
+#[test]
+fn registered_reference_suv_box_counts_native_centers_in_lps() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("workspace.json");
+    let mut snapshot = crate::session::workspace::tests::pet::classic_pet(&path)?;
+    save_to_file(&snapshot, &path)?;
+    let viewer = RegisteredViewer::open(&path)?;
+    let pt = RegisteredImage::Secondary(0);
+
+    // Classic fixture: x = 10 + 0.5*x_index, y = 20 + 3*y_index,
+    // z = 30 + 2*z_index; stored SUVbw is 0.25*(8*z + 4*y + x).
+    let summary = viewer
+        .reference_suvbw_box_summary(pt, [10.5, 20., 32.], [11.5, 24., 34.])?
+        .context("four native centers")?;
+    assert_eq!((summary.count, summary.excluded), (4, 0));
+    assert_eq!((summary.min, summary.max, summary.mean), (2.25, 3.5, 2.875));
+    assert!((summary.standard_deviation - 0.265625_f64.sqrt()).abs() < 1e-12);
+
+    let padding = viewer
+        .reference_suvbw_box_summary(pt, [10., 20., 30.], [10.5, 21., 31.])?
+        .context("one padding center")?;
+    assert_eq!((padding.count, padding.excluded), (0, 1));
+    assert!(padding.mean.is_nan());
+    assert!(viewer
+        .reference_suvbw_box_summary(pt, [0.; 3], [1.; 3])?
+        .is_none());
+    assert!(viewer
+        .reference_suvbw_box_summary(pt, [0.; 3], [0.; 3])
+        .is_err());
+    assert!(viewer
+        .reference_suvbw_box_summary(pt, [f64::NAN, 0., 0.], [1.; 3])
+        .is_err());
+    assert!(viewer
+        .reference_suvbw_box_summary(RegisteredImage::Primary, [0.; 3], [1.; 3])
+        .is_err());
+
+    // A 90-degree physical rotation and translation map the same centers
+    // to x' = 100-y, y' = x-5, z' = z+7. The reference box has different
+    // physical axes; source voxel counts and values must not change.
+    snapshot
+        .registered_workspace
+        .as_mut()
+        .context("registered graph")?
+        .transforms[0]
+        .matrix = [
+        0., -1., 0., 100., 1., 0., 0., -5., 0., 0., 1., 7., 0., 0., 0., 1.,
+    ];
+    save_to_file(&snapshot, &path)?;
+    let rotated = RegisteredViewer::open(&path)?;
+    let summary = rotated
+        .reference_suvbw_box_summary(pt, [76.5, 5.5, 39.], [80.5, 6.5, 41.])?
+        .context("four transformed centers")?;
+    assert_eq!((summary.count, summary.excluded), (4, 0));
+    assert_eq!((summary.min, summary.max, summary.mean), (2.25, 3.5, 2.875));
+    assert!((summary.standard_deviation - 0.265625_f64.sqrt()).abs() < 1e-12);
+    Ok(())
+}
