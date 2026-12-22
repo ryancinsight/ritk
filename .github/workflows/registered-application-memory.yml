@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'crates/ritk-snap/src/render/registered_slice.rs'
+      - 'crates/ritk-snap/src/render/registered_slice/**'
+      - 'crates/ritk-snap/src/render/reslice/sampling.rs'
       - 'crates/ritk-snap/src/render/tests_registered_slice.rs'
       - '.github/workflows/registered-application-memory.yml'
   workflow_dispatch:
@@ -41,21 +43,56 @@ jobs:
             (
               if [[ "$version" == reference ]]; then cd "$RUNNER_TEMP/reference"; fi
               export CARGO_TARGET_DIR="$RUNNER_TEMP/build-$version"
-              export RITK_APPLICATION_FIXTURE="$RUNNER_TEMP/study-$version"
-              mkdir "$RITK_APPLICATION_FIXTURE"
-              git rev-parse HEAD
+              git rev-parse HEAD | tee "$GITHUB_WORKSPACE/evidence/$version.sha"
               cargo build --locked --release -p ritk-snap --bin asterslice
-              cargo test --locked --release -p ritk-snap --lib registered_application_fixture -- --ignored --nocapture --color never | tee "$GITHUB_WORKSPACE/evidence/$version.txt"
-              grep -F 'registered_application_fixture ... ok' "$GITHUB_WORKSPACE/evidence/$version.txt"
+              cargo test --locked --release -p ritk-snap --lib --no-run --message-format=json > "$RUNNER_TEMP/$version.jsonl"
+              python - "$RUNNER_TEMP/$version.jsonl" > "$RUNNER_TEMP/$version.binary" <<'PY'
+          import json, sys
+          rows = [json.loads(line) for line in open(sys.argv[1])]
+          bins = [row["executable"] for row in rows if row.get("reason") == "compiler-artifact"
+                  and row.get("target", {}).get("name") == "ritk_snap"
+                  and row.get("profile", {}).get("test") and row.get("executable")]
+          assert len(bins) == 1, bins
+          print(bins[0])
+          PY
             )
           done
-          for view in primary fused; do
-            test "$(wc -c < "$RUNNER_TEMP/study-reference/$view.rgba")" -eq 1048576
-            for version in reference candidate; do
-              echo "$version,$view,$(cat "$RUNNER_TEMP/study-$version/$view.ns")" | tee -a evidence/median-ns.csv
+      - name: Alternate matched release render trials after both builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
+          echo "Pinned CPU $cpu" | tee evidence/cpu.txt
+          lscpu >> evidence/cpu.txt
+          echo 'trial,version,view,median_ns' > evidence/median-ns.csv
+          trial=0
+          for version in reference candidate candidate reference candidate reference reference candidate; do
+            trial=$((trial+1))
+            export RITK_APPLICATION_FIXTURE="$RUNNER_TEMP/study-$trial"
+            mkdir "$RITK_APPLICATION_FIXTURE"
+            taskset -c "$cpu" "$(cat "$RUNNER_TEMP/$version.binary")" registered_application_fixture --ignored --nocapture --test-threads=1 | tee "evidence/trial-$trial.txt"
+            grep -F 'registered_application_fixture ... ok' "evidence/trial-$trial.txt"
+            for view in primary fused; do
+              rgba="$RITK_APPLICATION_FIXTURE/$view.rgba"
+              test "$(wc -c < "$rgba")" -eq 1048576
+              if [[ "$trial" == 1 ]]; then cp "$rgba" "evidence/$view.rgba"; fi
+              cmp "$rgba" "evidence/$view.rgba"
+              elapsed=$(cat "$RITK_APPLICATION_FIXTURE/$view.ns")
+              [[ "$elapsed" =~ ^[1-9][0-9]*$ ]]
+              echo "$trial,$version,$view,$elapsed" | tee -a evidence/median-ns.csv
             done
-            cmp "$RUNNER_TEMP/study-reference/$view.rgba" "$RUNNER_TEMP/study-candidate/$view.rgba"
+            # Retain one candidate workspace for the identical native RSS trials.
+            if [[ "$trial" != 2 ]]; then rm -rf "$RITK_APPLICATION_FIXTURE"; fi
           done
+          python - <<'PY'
+          import csv, statistics
+          rows = list(csv.DictReader(open("evidence/median-ns.csv")))
+          for view in ("primary", "fused"):
+              data = {v: [int(r["median_ns"]) for r in rows if r["view"] == view and r["version"] == v] for v in ("reference", "candidate")}
+              assert all(len(x) == 4 for x in data.values())
+              a, b = (statistics.median(data[v]) for v in ("reference", "candidate"))
+              print(f"{view}: reference={a} ns candidate={b} ns ratio={b/a:.6f} samples={data}")
+          PY
       - name: Measure process peak RSS through workspace open, native capture and exit
         shell: bash
         run: |
@@ -66,7 +103,7 @@ jobs:
             rm -f "$output"
             /usr/bin/time -a -o evidence/rss.csv -f "$version,%M" \
               "$RUNNER_TEMP/build-$version/release/asterslice" \
-              "$RUNNER_TEMP/study-candidate/workspace.json" --metis-native --capture "$output"
+              "$RUNNER_TEMP/study-2/workspace.json" --metis-native --capture "$output"
             test -s "$output"
             if [[ ! -e evidence/first.png ]]; then cp "$output" evidence/first.png; fi
             cmp evidence/first.png "$output"

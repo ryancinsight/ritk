@@ -7,8 +7,8 @@
 
 use super::fusion::DisplayValueTransform;
 use super::grayscale::{map_display_value, opening_window};
-use super::reslice::sampling::{nearest_voxel, validate_volume};
-use super::{map_scalar_value, GrayscalePresentation, NamedColorMap, ResliceError};
+use super::reslice::sampling::validate_volume;
+use super::{map_scalar_value, GrayscalePresentation, NamedColorMap};
 use super::{RgbaImage, WindowLevel};
 use crate::geometry::affine::AffineTransform;
 use crate::session::workspace::{
@@ -19,6 +19,8 @@ use crate::LoadedVolume;
 use anyhow::{ensure, Context, Result};
 use ritk_annotation::{LabelId, Visibility};
 use std::{collections::HashMap, path::Path};
+
+mod quantitative;
 
 /// Asset selection by position in this admitted workspace, not by frame ID
 /// (different acquisitions may share a physical frame).
@@ -372,6 +374,9 @@ impl RegisteredViewer {
         Ok((frame, transform))
     }
 
+    // Keep the primary-only hot path independent of fallible registration and
+    // PET calibration. A nearest-index change must not inflate its code path.
+    #[inline]
     fn pixel(
         &self,
         index: usize,
@@ -380,48 +385,56 @@ impl RegisteredViewer {
         primary_window: WindowLevel,
         primary_colormap: NamedColorMap,
     ) -> Result<Option<[u8; 4]>> {
+        if index == 0 {
+            return Ok(self.primary_pixel(primary_voxel, primary_window, primary_colormap));
+        }
+        self.secondary_pixel(index, reference)
+    }
+
+    #[inline]
+    fn primary_pixel(
+        &self,
+        voxel: [usize; 3],
+        window: WindowLevel,
+        colormap: NamedColorMap,
+    ) -> Option<[u8; 4]> {
+        let volume = self.workspace.primary();
+        let [z, y, x] = voxel;
+        let value = volume.pixel_at(z, y, x);
+        if !value.is_finite() || volume.is_padding_at(voxel) {
+            return None;
+        }
+        Some(map_scalar_value(
+            value,
+            self.images[0].presentation,
+            window,
+            colormap,
+        ))
+    }
+
+    #[inline(never)]
+    fn secondary_pixel(&self, index: usize, reference: [f64; 3]) -> Result<Option<[u8; 4]>> {
         let volume = self.volume(index).context("unknown registered image")?;
         let image = &self.images[index];
-        let (voxel, value) = if index == 0 {
-            let [z, y, x] = primary_voxel;
-            (primary_voxel, volume.pixel_at(z, y, x))
-        } else {
-            let coordinate = image
-                .affine
-                .patient_to_voxel(image.pull.map_point(reference)?);
-            ensure!(
-                coordinate.iter().all(|value| value.is_finite()),
-                "non-finite registered voxel"
-            );
-            let voxel = match nearest_voxel(coordinate, volume.shape) {
-                Ok(voxel) => voxel,
-                Err(ResliceError::OutOfVolume { .. }) => return Ok(None),
-                Err(error) => return Err(error.into()),
-            };
-            let [z, y, x] = voxel;
-            (voxel, volume.pixel_at(z, y, x))
+        let Some(voxel @ [z, y, x]) = image.nearest_source_voxel(volume, reference)? else {
+            return Ok(None);
         };
+        let value = volume.pixel_at(z, y, x);
         if !value.is_finite() || volume.is_padding_at(voxel) {
             return Ok(None);
         }
         if let Some(suv) = image.suv {
-            return Ok(suv
-                .apply(volume, voxel, value)
-                .filter(|v| v.is_finite())
-                .map(|v| {
+            return Ok(
+                quantitative::finite_suv(suv, volume, voxel, value).map(|v| {
                     map_display_value(v, image.presentation, image.window, NamedColorMap::Hot)
-                }));
+                }),
+            );
         }
-        let (window, colormap) = if index == 0 {
-            (primary_window, primary_colormap)
-        } else {
-            (image.window, NamedColorMap::Grayscale)
-        };
         Ok(Some(map_scalar_value(
             value,
             image.presentation,
-            window,
-            colormap,
+            image.window,
+            NamedColorMap::Grayscale,
         )))
     }
 }

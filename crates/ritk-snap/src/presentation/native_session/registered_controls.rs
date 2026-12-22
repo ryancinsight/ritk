@@ -238,4 +238,6 @@ fn surface_presets(rects: &[Rect; 4]) -> [(Rect, &'static str, Control); 7] {
 }
 
 #[cfg(test)]
+mod pet_tests;
+#[cfg(test)]
 mod tests;
