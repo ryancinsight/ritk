@@ -129,24 +129,35 @@ pub(crate) fn sample_volume(
     coordinate: [f64; 3],
     interpolation: ResliceInterpolation,
 ) -> Result<f32, ResliceError> {
-    validate_coordinate(coordinate, volume.shape)?;
-    let coordinate = clamp_coordinate(coordinate, volume.shape);
     match interpolation {
         ResliceInterpolation::Nearest => {
-            let index = coordinate.map(f64::round);
-            let index = index.map(|value| {
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    reason = "validated voxel coordinate is finite and within usize extent"
-                )]
-                {
-                    value as usize
-                }
-            });
-            Ok(volume.pixel_at(index[0], index[1], index[2]))
+            let [z, y, x] = nearest_voxel(coordinate, volume.shape)?;
+            Ok(volume.pixel_at(z, y, x))
         }
-        ResliceInterpolation::Linear => sample_trilinear(volume, coordinate),
+        ResliceInterpolation::Linear => {
+            validate_coordinate(coordinate, volume.shape)?;
+            sample_trilinear(volume, clamp_coordinate(coordinate, volume.shape))
+        }
     }
+}
+
+/// Resolve the exact source voxel used by nearest sampling. Callers that also
+/// need per-voxel padding or quantitative metadata must reuse this index.
+pub(crate) fn nearest_voxel(
+    coordinate: [f64; 3],
+    shape: [usize; 3],
+) -> Result<[usize; 3], ResliceError> {
+    validate_coordinate(coordinate, shape)?;
+    let coordinate = clamp_coordinate(coordinate, shape);
+    Ok(coordinate.map(|value| {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "validated voxel coordinate is finite and within usize extent"
+        )]
+        {
+            value.round() as usize
+        }
+    }))
 }
 
 fn sample_trilinear(volume: &LoadedVolume, coordinate: [f64; 3]) -> Result<f32, ResliceError> {
@@ -271,4 +282,31 @@ pub(super) fn cross_product(first: [f64; 3], second: [f64; 3]) -> [f64; 3] {
         first[2] * second[0] - first[0] * second[2],
         first[0] * second[1] - first[1] * second[0],
     ]
+}
+
+#[cfg(test)]
+mod nearest_tests {
+    use super::*;
+
+    #[test]
+    fn nearest_voxel_preserves_ties_and_tolerated_edges() {
+        let shape = [3, 4, 1];
+        assert_eq!(nearest_voxel([0.5, 1.5, 0.0], shape), Ok([1, 2, 0]));
+        assert_eq!(
+            nearest_voxel([-f64::EPSILON, 3.0 + f64::EPSILON * 4.0, 0.0], shape),
+            Ok([0, 3, 0])
+        );
+        for coordinate in [
+            [-0.01, 1.0, 0.0],
+            [2.01, 1.0, 0.0],
+            [0.0, 1.0, 0.01],
+            [f64::NAN, 1.0, 0.0],
+            [0.0, f64::INFINITY, 0.0],
+        ] {
+            assert!(matches!(
+                nearest_voxel(coordinate, shape),
+                Err(ResliceError::OutOfVolume { .. })
+            ));
+        }
+    }
 }

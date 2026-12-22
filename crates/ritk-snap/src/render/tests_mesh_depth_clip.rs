@@ -98,11 +98,7 @@ fn mesh_eye_plane_clip_matches_analytic_ray_intersection() {
     // The triangle lies on z = 1.75*y - 1.25. Its upper vertex
     // is behind the eye, but the lower part intersects the visible frustum.
     let mesh = VtkPolyData {
-        points: vec![
-            [-2.0, -1.0, -3.0],
-            [2.0, -1.0, -3.0],
-            [0.0, 1.0, 0.5],
-        ],
+        points: vec![[-2.0, -1.0, -3.0], [2.0, -1.0, -3.0], [0.0, 1.0, 0.5]],
         polygons: PackedRows::from_rows(vec![[0, 1, 2]]),
         ..Default::default()
     };

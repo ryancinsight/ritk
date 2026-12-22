@@ -100,7 +100,10 @@ pub(super) fn rasterize_triangle(
     }
 }
 
-#[expect(clippy::too_many_arguments, reason = "shared triangle rasterization contract")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "shared triangle rasterization contract"
+)]
 fn rasterize_projected(
     [p0, mut p1, mut p2]: [[f32; 3]; 3],
     projected: [(f32, f32, f32, f32); 3],
