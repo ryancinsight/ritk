@@ -45,3 +45,6 @@ fn validate(grid: &impl ScalarGrid) -> anyhow::Result<()> {
 fn center(grid: &impl ScalarGrid) -> [f64; 3] {
     grid.voxel_to_patient(grid.shape().map(|n| (n - 1) as f64 * 0.5))
 }
+
+#[cfg(test)]
+mod tests;

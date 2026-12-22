@@ -15,6 +15,14 @@ pub fn estimate<G: ScalarGrid>(
     // Partial-volume histogramming interpolates only the moving signal.
     // Canonicalize CT/MR sampling so reversing the requested output grid
     // inverts the same rigid transform instead of changing the objective.
+    ensure!(
+        fixed
+            .shape()
+            .into_iter()
+            .chain(moving.shape())
+            .all(|n| n > 1),
+        "Registration requires two 3D series."
+    );
     let inverse = moving.modality() == Some("CT") && fixed.modality() == Some("MR");
     let (fixed, moving) = if inverse {
         (moving, fixed)
@@ -118,7 +126,7 @@ pub fn estimate<G: ScalarGrid>(
         ),
         score,
         refine,
-   )?;
+    )?;
     ensure!(
         !fit.capture_saturated,
         "The rigid fit reached its search limit. Check the selected anatomy and field of view."

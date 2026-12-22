@@ -62,6 +62,8 @@ jobs:
         with:
           shared-key: asterslice-windows-registration
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Test physical registration without viewer dependencies
+        run: cargo test --locked --release -p ritk-registration --lib physical::tests
       - name: Test DICOM pixel codecs
         run: cargo test --locked --release -p ritk-codecs --lib
       - name: Test scalar pixel import and windowing
