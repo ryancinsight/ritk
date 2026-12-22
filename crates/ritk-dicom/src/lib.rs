@@ -10,6 +10,7 @@ pub mod dataset;
 pub use dataset::wire::charset::CharacterSet;
 pub mod diffusion;
 pub mod pixel;
+pub mod series;
 pub mod syntax;
 
 pub use attribute::{is_private_tag, tags, DicomAttributeRead, DicomTag};

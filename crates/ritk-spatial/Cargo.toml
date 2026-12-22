@@ -17,6 +17,8 @@ aequitas = { workspace = true }
 eunomia = { workspace = true }
 gaia-cartesian = { workspace = true }
 leto = { workspace = true }
+leto-ops = { workspace = true }
+moirai-parallel = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 
