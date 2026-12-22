@@ -133,7 +133,22 @@ impl RegisteredControls {
                     super::Control::SurfacePreset(preset) if preset.angles() == camera
                 );
                 let color = if selected { ACTIVE } else { BTN };
-                paint_row(&mut overlay, rect, label, color, style);
+                // These fixed labels fit even the minimum layout. Generic
+                // ellipsis measurement can discard single glyphs entirely.
+                fill(&mut overlay, rect, color);
+                if let Some(bounds) = style.extent(0, 0, label) {
+                    let inset = if label.len() == 1 {
+                        (rect.width - 10) / 2
+                    } else {
+                        5
+                    };
+                    overlay.push(text_command(
+                        label,
+                        rect.x + inset - bounds.x,
+                        rect.y + (rect.height - bounds.height) / 2 - bounds.y,
+                        style,
+                    ));
+                }
             }
             let first = rects[0];
             let last = rects[3];

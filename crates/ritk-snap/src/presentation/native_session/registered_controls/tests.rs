@@ -283,6 +283,14 @@ fn registered_native_subject_controls() -> Result<()> {
     }
 
     let presets = super::surface_presets(&camera);
+    for (rect, label, _) in presets {
+        let background = viewer.framebuffer.get_pixel(rect.x + 1, rect.y + 1);
+        let has_ink = (rect.y + 2..rect.y + rect.height - 2).any(|y| {
+            (rect.x + 2..rect.x + rect.width - 2)
+                .any(|x| viewer.framebuffer.get_pixel(x, y) != background)
+        });
+        assert!(has_ink, "missing surface button label {label}");
+    }
     let slices = viewer.views.each_ref().map(|view| view.frame.clone());
     for (index, label, expected) in [
         (1, "L", [0., 0.]),
