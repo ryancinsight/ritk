@@ -3,7 +3,7 @@
 use anyhow::{anyhow, Result};
 use tyche_core::statistics::information::MAX_HISTOGRAM_CELLS;
 
-use super::ParzenAxis;
+use super::{cubic_bspline_weights, ParzenAxis, ParzenWindow};
 
 /// Marginal and joint Shannon entropies (nats) of a Parzen joint histogram.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -16,19 +16,7 @@ pub struct ParzenEntropies {
     pub joint: f64,
 }
 
-/// Shannon entropy `−Σ (c/mass) ln(c/mass)` of unnormalised bin masses.
-#[must_use]
-pub fn shannon_entropy(counts: &[f64], mass: f64) -> f64 {
-    counts
-        .iter()
-        .copied()
-        .filter(|&count| count > 0.0)
-        .map(|count| {
-            let probability = count / mass;
-            -probability * probability.ln()
-        })
-        .sum()
-}
+pub use tyche_core::statistics::information::shannon_entropy;
 
 /// Fixed × moving joint histogram built with a Parzen window per axis.
 ///
@@ -48,22 +36,68 @@ impl ParzenJointHistogram {
     /// Allocate an empty histogram for the two axes.
     ///
     /// # Errors
-    /// Returns an error when `fixed.bins() × moving.bins()` exceeds the
-    /// 4 194 304-cell histogram budget shared with the hard-binned estimators.
+    /// Returns an error if the joint grid exceeds the shared 4 194 304-cell
+    /// histogram budget or the storage cannot be reserved.
     pub fn new(fixed: ParzenAxis, moving: ParzenAxis) -> Result<Self> {
-        let cells = fixed
+        let cells = Self::checked_cells(fixed, moving, 1)?;
+        Self::allocate(fixed, moving, cells)
+    }
+
+    /// Allocate independent histograms under one shared joint-cell budget.
+    ///
+    /// # Errors
+    /// Returns an error if the aggregate grid exceeds the budget of
+    /// [`Self::new`] or the storage cannot be reserved.
+    pub fn new_batch(fixed: ParzenAxis, moving: ParzenAxis, count: usize) -> Result<Vec<Self>> {
+        let cells = Self::checked_cells(fixed, moving, count)?;
+        let mut batch = Vec::new();
+        batch.try_reserve_exact(count)?;
+        for _ in 0..count {
+            batch.push(Self::allocate(fixed, moving, cells)?);
+        }
+        Ok(batch)
+    }
+
+    fn checked_cells(fixed: ParzenAxis, moving: ParzenAxis, count: usize) -> Result<usize> {
+        fixed
             .bins()
             .checked_mul(moving.bins())
-            .filter(|&count| count <= MAX_HISTOGRAM_CELLS)
-            .ok_or_else(|| anyhow!("Parzen joint histogram exceeds {MAX_HISTOGRAM_CELLS} cells"))?;
+            .filter(|&cells| cells <= MAX_HISTOGRAM_CELLS / count.max(1))
+            .ok_or_else(|| anyhow!("Parzen joint histogram exceeds {MAX_HISTOGRAM_CELLS} cells"))
+    }
+
+    fn allocate(fixed: ParzenAxis, moving: ParzenAxis, cells: usize) -> Result<Self> {
+        fn zeroed(len: usize) -> Result<Vec<f64>> {
+            let mut values = Vec::new();
+            values.try_reserve_exact(len)?;
+            values.resize(len, 0.0);
+            Ok(values)
+        }
         Ok(Self {
             fixed,
             moving,
-            joint: vec![0.0; cells],
-            fixed_marginal: vec![0.0; fixed.bins()],
-            moving_marginal: vec![0.0; moving.bins()],
+            joint: zeroed(cells)?,
+            fixed_marginal: zeroed(fixed.bins())?,
+            moving_marginal: zeroed(moving.bins())?,
             mass: 0.0,
         })
+    }
+
+    /// Clear the histogram and replace its axis ranges and windows in place.
+    ///
+    /// # Errors
+    /// A change in either bin count leaves the histogram untouched and
+    /// returns an error.
+    pub fn reset_axes(&mut self, fixed: ParzenAxis, moving: ParzenAxis) -> Result<()> {
+        if fixed.bins() != self.fixed.bins() || moving.bins() != self.moving.bins() {
+            return Err(anyhow!(
+                "cannot change the bin counts of a Parzen histogram"
+            ));
+        }
+        self.fixed = fixed;
+        self.moving = moving;
+        self.clear();
+        Ok(())
     }
 
     /// Reset every bin to zero, keeping the storage.
@@ -78,7 +112,29 @@ impl ParzenJointHistogram {
     ///
     /// Neither value may be NaN (see [`ParzenAxis::taps`]); callers validate
     /// samples once up front rather than per accumulation.
+    #[inline]
     pub fn accumulate(&mut self, fixed: f64, moving: f64) {
+        debug_assert!(!fixed.is_nan() && !moving.is_nan());
+        if self.fixed.window == ParzenWindow::BoxBSpline
+            && self.moving.window == ParzenWindow::CubicBSpline
+            && self.fixed.width > 0.0
+            && self.moving.width > 0.0
+        {
+            // One row and four consecutive columns. Use the same coordinate
+            // and kernel as taps(), without constructing two dynamic stencils.
+            let (row, _, _) = self.fixed.mattes_position(fixed);
+            let (column, u, _) = self.moving.mattes_position(moving);
+            let start = row * self.moving.bins() + column - 1;
+            let joint = &mut self.joint[start..start + 4];
+            let marginal = &mut self.moving_marginal[column - 1..column + 3];
+            for (i, weight) in cubic_bspline_weights(u).into_iter().enumerate() {
+                joint[i] += weight;
+                marginal[i] += weight;
+            }
+            self.fixed_marginal[row] += 1.0;
+            self.mass += 1.0;
+            return;
+        }
         let fixed_taps = self.fixed.weights(fixed);
         let moving_taps = self.moving.weights(moving);
         let stride = self.moving.bins();
@@ -162,6 +218,7 @@ impl ParzenJointHistogram {
         ParzenLogDensity {
             fixed: self.fixed,
             moving: self.moving,
+            fixed_marginal: self.fixed_marginal,
             ln_joint: self.joint,
             ln_moving: self.moving_marginal,
             mass,
@@ -193,12 +250,29 @@ impl EntropyDerivatives {
 pub struct ParzenLogDensity {
     fixed: ParzenAxis,
     moving: ParzenAxis,
+    fixed_marginal: Vec<f64>,
     ln_joint: Vec<f64>,
     ln_moving: Vec<f64>,
     mass: f64,
 }
 
 impl ParzenLogDensity {
+    /// Reuse the joint and both marginal buffers for a new accumulation.
+    /// Clears the log probabilities and resets the sample mass to zero.
+    #[must_use]
+    pub fn into_empty_histogram(self) -> ParzenJointHistogram {
+        let mut histogram = ParzenJointHistogram {
+            fixed: self.fixed,
+            moving: self.moving,
+            joint: self.ln_joint,
+            fixed_marginal: self.fixed_marginal,
+            moving_marginal: self.ln_moving,
+            mass: self.mass,
+        };
+        histogram.clear();
+        histogram
+    }
+
     /// Entropy derivatives with respect to the moving value of sample
     /// `(fixed, moving)`, holding the axis intervals fixed.
     ///
@@ -229,5 +303,36 @@ impl ParzenLogDensity {
             moving: scale * d_moving,
             joint: scale * d_joint,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ParzenAxis, ParzenJointHistogram};
+    use crate::information::ParzenWindow;
+
+    #[test]
+    fn derivative_round_trip_reuses_and_clears_all_buffers() {
+        let fixed = ParzenAxis::new(ParzenWindow::BoxBSpline, 8, 0.0, 1.0).expect("fixed");
+        let moving = ParzenAxis::new(ParzenWindow::CubicBSpline, 9, 0.0, 1.0).expect("moving");
+        let mut histogram = ParzenJointHistogram::new(fixed, moving).expect("histogram");
+        histogram.accumulate(0.1, 0.2);
+        histogram.accumulate(0.8, 0.9);
+        let buffers = |h: &ParzenJointHistogram| {
+            [
+                h.joint.as_ptr(),
+                h.fixed_marginal.as_ptr(),
+                h.moving_marginal.as_ptr(),
+            ]
+        };
+        let before = buffers(&histogram);
+        assert!(histogram.reset_axes(moving, fixed).is_err());
+        assert_eq!(histogram.mass(), 2.0);
+        let recycled = histogram.into_log_density().into_empty_histogram();
+        assert_eq!(buffers(&recycled), before);
+        assert_eq!(recycled.mass(), 0.0);
+        assert!(recycled.joint.iter().all(|&x| x == 0.0));
+        assert!(recycled.fixed_marginal().iter().all(|&x| x == 0.0));
+        assert!(recycled.moving_marginal().iter().all(|&x| x == 0.0));
     }
 }
