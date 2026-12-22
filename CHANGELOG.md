@@ -8,6 +8,12 @@
 
 # CHANGELOG
 
+## Overlap-aware Mattes registration (unreleased)
+
+- [major] `ritk-registration` now defaults to 32-bin Mattes MI in nats. Scores are maximized and the reported cost is their negative. Use `MutualInformationMetric::discrete()` for the previous mean-normalized hard-bin metric. The single-range `new` constructor retains its discrete semantics. The rigid, translation and affine drivers sample fixed-to-moving xyz index maps linearly over the moving image's half-open voxel support. They derive each intensity range once per input image. Use `excluding_out_of_range()` to discard pairs outside explicit intervals. Translation also refines the pose using the analytic derivative ([#1699](https://github.com/ryancinsight/ritk/issues/1699)).
+- [minor] `ritk-statistics` re-exports Tyche's fractional-count entropy and reuses Parzen storage for region conditioning and derivative evaluation. The shared cell budget now applies across all regions.
+- [patch] `ritk-cli` writes linearly resampled intensities on the fixed grid. AsterSlice propagates coarse atlas validity into optimization. The shared physical rigid search keeps its qualified partial-volume estimator for CT/MR pairs and uses Mattes for other pairs.
+
 ## Square millimetre is aequitas's unit (unreleased)
 
 `ritk-statistics` and the Python extended label-shape binding read areas through `aequitas::systems::si::units::SquareMillimeter` instead of a private `Product<Millimeter, Millimeter>` alias ([#1619](https://github.com/ryancinsight/ritk/issues/1619)). The two units share the scale `1e-6`, and the label-shape numbers are unchanged. The alias was never public, so the crate versions stay put.
@@ -130,7 +136,7 @@ Remove Scheduled Procedure Step ID and verify its original value across files an
 - [patch] `ritk-registration`: `ImageRegistration::{rigid,translation,affine}_registration_mutual_info` now pass `(reference, moving)` in the `(fixed, moving)` order expected by `MutualInformationMetric::compute` ([#1649](https://github.com/ryancinsight/ritk/issues/1649)).
 - [patch] `ritk-registration`: `MutualInformationMetric::default` now derives each image's intensity range from its selected finite samples instead of hardcoding `[0, 255]`, while preserving constant-volume NMI semantics and explicit ranges from `new`/`with_ranges` ([#1634](https://github.com/ryancinsight/ritk/issues/1634)).
 - [patch] `ritk-registration`: extend classical affine registration perturbations from 9 to 12 DOF by adding upper-triangular shear steps (`dsh_xy`, `dsh_xz`, `dsh_yz`), and require row orthonormality plus positive unit determinant in `extract_spatial_transform` before classifying a matrix as `RigidBody` ([#1633](https://github.com/ryancinsight/ritk/issues/1633)).
-- [minor] `ritk-registration`: `HistogramEstimator::MattesCubicBSpline` adds the Mattes 2003 estimator (zero-order B-spline fixed window, cubic B-spline moving window, ITK bin layout) to `MutualInformationMetric` and its spatially conditioned form, and `MutualInformationMetric::value_and_moving_derivative` returns the metric's analytic derivative per moving sample for both normalizations. All estimators now share the `ritk-statistics` Parzen kernels, and the B-spline FFD basis and the BSpline SyN control-point lattice use the same cubic polynomials. `Discrete` stays the default ([#1632](https://github.com/ryancinsight/ritk/issues/1632)).
+- [minor] `ritk-registration`: `HistogramEstimator::MattesCubicBSpline` adds the Mattes 2003 estimator (zero-order B-spline fixed window, cubic B-spline moving window, ITK bin layout) to `MutualInformationMetric` and its spatially conditioned form, and `MutualInformationMetric::value_and_moving_derivative` returns the metric's analytic derivative per moving sample for both normalizations. All estimators now share the `ritk-statistics` Parzen kernels, and the B-spline FFD basis and the BSpline SyN control-point lattice use the same cubic polynomials. `Discrete` was retained as the initial default ([#1632](https://github.com/ryancinsight/ritk/issues/1632)).
 
 ## ritk-nifti 0.7.0 (unreleased; was 0.6.1 before the Coeus 0.15 cohort)
 

@@ -37,7 +37,7 @@ pub fn resample(
                 let source = moving.patient_to_voxel(transform_point(&point, transform));
                 let value = match moving.sample(source, true)? {
                     Some(v) => {
-                        if moving.has_padding() && touches_padding(moving, source) {
+                        if touches_padding(moving, source) {
                             mark_padding(pixels.len())?;
                         } else {
                             overlap = true;
@@ -62,7 +62,10 @@ pub fn resample(
 
 // Valid trilinear support includes only nonzero-weight neighbours.
 // At integer coordinates the floor and ceil coincide.
-fn touches_padding(volume: &impl ScalarGrid, source: [f64; 3]) -> bool {
+pub(super) fn touches_padding(volume: &impl ScalarGrid, source: [f64; 3]) -> bool {
+    if !volume.has_padding() {
+        return false;
+    }
     let [depth, rows, cols] = volume.shape();
     let support = |v: f64, n: usize| {
         let v = v.clamp(0., (n - 1) as f64);
