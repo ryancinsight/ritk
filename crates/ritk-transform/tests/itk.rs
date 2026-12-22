@@ -100,7 +100,9 @@ fn pair() -> (ItkTransform<Cpu, 2>, ItkTransform<Cpu, 2>) {
 #[test]
 fn composition_and_geometry() {
     use aequitas::systems::si::{quantities::Length, units::Millimeter};
-    use ritk_spatial::{CartesianGridGeometry, CoordinateMap, Direction, Point, Spacing};
+    use ritk_spatial::{
+        CartesianGridGeometry, ContinuousIndex, CoordinateMap, Direction, Point, Spacing,
+    };
     let g = CartesianGridGeometry::new(
         &Point::new([2., -1.]),
         &Spacing::new([0.5, 2.]),
@@ -109,7 +111,8 @@ fn composition_and_geometry() {
     )
     .expect("geometry");
     let (a, b) = pair();
-    let q = g.point([2., 1.]);
+    // R(2 × 0.5, 1 × 2) + (2, -1) = (-2, 1) + (2, -1) = (0, 0) mm.
+    let q = g.point(ContinuousIndex::new([2., 1.])).to_array();
     assert_eq!(q, [0., 0.]);
     let y = a.map_lps_mm(&[q.map(Length::from_unit::<Millimeter>)])[0]
         .map(|v| v.in_unit::<Millimeter>());
