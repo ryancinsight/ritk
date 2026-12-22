@@ -114,7 +114,6 @@ impl RegisteredViewer {
             .map(move |voxel| (voxel, native_suv_sample(transform, volume, voxel))))
     }
 
-
     /// Summarize source PET voxel centers inside a half-open, axis-aligned
     /// box in the primary physical LPS/mm frame. Each native source voxel
     /// contributes at most once; no intensity interpolation, resampling,
