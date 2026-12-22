@@ -144,7 +144,14 @@ fn registered_frame_reuses_two_rgba_buffers_and_preserves_failed_frame() -> Resu
             let raw = scratch.rgba.as_ptr();
             let published = frame.rgba().as_ptr();
             assert_ne!(raw, published);
-            viewer.render_frame_into([0, axis, slice], window, map, user, &mut frame, &mut scratch)?;
+            viewer.render_frame_into(
+                [0, axis, slice],
+                window,
+                map,
+                user,
+                &mut frame,
+                &mut scratch,
+            )?;
             assert_eq!(frame, expected);
             if orientation.is_identity() {
                 assert_eq!(frame.rgba().as_ptr(), raw);
@@ -156,18 +163,16 @@ fn registered_frame_reuses_two_rgba_buffers_and_preserves_failed_frame() -> Resu
         }
     }
     let before = frame.clone();
-    assert!(
-        viewer
-            .render_frame_into(
-                [0, 0, usize::MAX],
-                window,
-                map,
-                ViewTransform::default(),
-                &mut frame,
-                &mut scratch,
-            )
-            .is_err()
-    );
+    assert!(viewer
+        .render_frame_into(
+            [0, 0, usize::MAX],
+            window,
+            map,
+            ViewTransform::default(),
+            &mut frame,
+            &mut scratch,
+        )
+        .is_err());
     assert_eq!(frame, before);
     Ok(())
 }
