@@ -70,9 +70,10 @@ fn direct(
                 }
             }
             let index = (row * cols + col) * 4;
-            for (dst, value) in rgba[index..index + 4]
-                .iter_mut()
-                .zip([accum[0], accum[1], accum[2], accum_alpha])
+            for (dst, value) in
+                rgba[index..index + 4]
+                    .iter_mut()
+                    .zip([accum[0], accum[1], accum[2], accum_alpha])
             {
                 *dst = channel_to_byte(value);
             }
@@ -102,7 +103,10 @@ fn registered_vr_transfer_table_matches_direct_compositing() {
                     for alpha in [0.03, 0.06, 0.12] {
                         direct(&volume, presentation, wl, map, alpha, &mut expected);
                         render_vr_pixels(&volume, presentation, wl, map, alpha, &mut actual);
-                        assert_eq!(actual, expected, "{shape:?} {map:?} {alpha} {voi_function:?} {invert}");
+                        assert_eq!(
+                            actual, expected,
+                            "{shape:?} {map:?} {alpha} {voi_function:?} {invert}"
+                        );
                     }
                 }
             }
