@@ -134,7 +134,7 @@ fn smooth_volume(dims: [usize; 3], shift: [f64; 3]) -> Array3<f64> {
 /// the joint-histogram, marginalisation and entropy code paths in full.
 #[test]
 fn nmi_of_a_non_constant_volume_with_itself_is_one() {
-    let metric = MutualInformationMetric::default();
+    let metric = MutualInformationMetric::discrete();
     let volume = smooth_volume([12, 12, 12], [0.0; 3]);
     let nmi = metric.compute(&volume, &volume).expect("equal shapes");
 
@@ -153,7 +153,7 @@ fn nmi_of_a_non_constant_volume_with_itself_is_one() {
 /// in another, breaks this identity.
 #[test]
 fn nmi_is_symmetric_in_its_arguments() {
-    let metric = MutualInformationMetric::default();
+    let metric = MutualInformationMetric::discrete();
     let dims = [12, 12, 12];
     let a = smooth_volume(dims, [0.0; 3]);
     let b = smooth_volume(dims, [1.3, -0.7, 2.1]);
@@ -185,7 +185,7 @@ fn nmi_is_symmetric_in_its_arguments() {
 /// and MSE would be maximal).
 #[test]
 fn nmi_is_invariant_under_a_bijective_intensity_remapping() {
-    let metric = MutualInformationMetric::default();
+    let metric = MutualInformationMetric::discrete();
     let dims = [10, 10, 10];
     // Deterministic pattern occupying 8 of the 32 bins with unequal counts, so
     // H(X) > 0 and the marginal is non-uniform.
@@ -216,7 +216,7 @@ fn nmi_is_invariant_under_a_bijective_intensity_remapping() {
 /// usual `(Bₓ−1)(B_y−1)/2N` positive bias of a randomly sampled independent pair.
 #[test]
 fn nmi_of_exactly_independent_fields_is_zero() {
-    let metric = MutualInformationMetric::default();
+    let metric = MutualInformationMetric::discrete();
     let dims = [6usize, 8, 10];
     let [nz, ny, nx] = dims;
     // 5 x-bins × 2 voxels each, and 4 y-bins × 2 voxels each, so both marginals
@@ -261,7 +261,7 @@ fn nmi_of_exactly_independent_fields_is_zero() {
 /// are separated by more than the histogram's quantisation.
 #[test]
 fn nmi_decreases_as_misalignment_grows() {
-    let metric = MutualInformationMetric::default();
+    let metric = MutualInformationMetric::discrete();
     let dims = [12, 12, 12];
     let reference = smooth_volume(dims, [0.0; 3]);
 
@@ -301,7 +301,7 @@ fn nmi_decreases_as_misalignment_grows() {
 /// never reaches.
 #[test]
 fn nmi_of_constant_volumes_takes_the_documented_degenerate_branch() {
-    let metric = MutualInformationMetric::default();
+    let metric = MutualInformationMetric::discrete();
     let low = Array3::from_elem([10, 10, 10], 100.0);
     let high = Array3::from_elem([10, 10, 10], 200.0);
 
@@ -330,8 +330,23 @@ fn intensity_registration_reports_final_transform_metric() {
     };
     let metric = MutualInformationMetric::default();
     let registration = ImageRegistration::with_config(config, metric.clone());
-    let transformed = crate::classical::spatial::apply_transform(&volume, &initial);
-    let expected = metric.compute(&volume, &transformed).expect("equal shapes");
+    let range = IntensityRange::try_new(0.0, 208.0).expect("range");
+    let frozen = MutualInformationMetric::with_ranges(
+        32,
+        range,
+        range,
+        NmiNormalization::Unnormalized,
+        HistogramEstimator::MattesCubicBSpline,
+    )
+    .expect("metric");
+    let fixed: Vec<_> = (0..27)
+        .filter(|i| i % 3 != 2)
+        .map(|i| f64::from(i * 8))
+        .collect();
+    let moving: Vec<_> = fixed.iter().map(|v| v + 8.0).collect();
+    let expected = frozen
+        .compute_masked_samples(&fixed, &moving, None)
+        .expect("overlap");
     let untransformed = metric.compute(&volume, &volume).expect("equal shapes");
 
     let rigid = registration

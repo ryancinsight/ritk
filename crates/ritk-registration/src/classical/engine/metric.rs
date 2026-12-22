@@ -11,6 +11,7 @@ mod conditioned;
 mod derivative;
 mod overlap;
 
+pub(super) use overlap::Objective;
 pub use overlap::OverlapScore;
 
 pub use conditioned::SpatiallyConditionedMutualInformationMetric;
@@ -271,6 +272,10 @@ impl MutualInformationMetric {
         self
     }
 
+    pub(super) fn is_smooth(&self) -> bool {
+        self.estimator != HistogramEstimator::Discrete
+    }
+
     fn accepts(&self, fixed: f64, moving: f64) -> bool {
         !self.exclude_outside
             || (self
@@ -452,8 +457,8 @@ impl Default for MutualInformationMetric {
             bins: 32,
             fixed_range: None,
             moving_range: None,
-            normalization: NmiNormalization::MeanEntropy,
-            estimator: HistogramEstimator::Discrete,
+            normalization: NmiNormalization::Unnormalized,
+            estimator: HistogramEstimator::MattesCubicBSpline,
             exclude_outside: false,
         }
     }
