@@ -2,6 +2,7 @@
 //! integer label codes. No patient data, scanner, or therapy hardware.
 
 mod geometry;
+pub(crate) mod pet;
 
 use super::*;
 use crate::session::{load_from_file, save_to_file, ViewerSessionSnapshot};
