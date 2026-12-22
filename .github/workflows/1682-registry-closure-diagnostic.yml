@@ -1,0 +1,82 @@
+name: NIfTI registry closure diagnostic (not for merge)
+on:
+  push:
+    branches: [ci/1682-resolve-registry-closure-0a1ac429]
+permissions:
+  contents: read
+jobs:
+  closure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        with:
+          toolchain: "1.97.0"
+      - name: Read public sparse index and exact package dependencies
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, tomllib
+          from pathlib import Path
+          versions = {p["name"]: p["version"] for p in tomllib.loads(Path("Cargo.lock").read_text())["package"] if "source" not in p}
+          names = ["ritk-nifti","ritk-analyze","ritk-codecs","ritk-core","ritk-annotation","ritk-spatial","ritk-image","ritk-wgpu-compat","ritk-morphology","ritk-statistics","ritk-tensor-ops","ritk-image-io","ritk-diffusion-scheme","ritk-dicom","ritk-nrrd"]
+          versions = {n: versions[n] for n in names}
+          versions.update({"consus-raster":"0.6.0","apollo-dctdst-core":"0.18.0","iris-plot-wire":"0.3.0"})
+          for name, version in versions.items():
+              url = f"https://index.crates.io/{name[:2]}/{name[2:4]}/{name}"
+              try:
+                  with urllib.request.urlopen(url, timeout=30) as response:
+                      rows = [json.loads(line) for line in response]
+              except urllib.error.HTTPError as exc:
+                  if exc.code != 404:
+                      raise
+                  print(name, version, "NOT INDEXED")
+                  continue
+              row = next((x for x in rows if x["vers"] == version and not x["yanked"]), None)
+              print(name, version, "INDEXED" if row else "NOT INDEXED", "checksum", row["cksum"] if row else None)
+              if row:
+                  print(" dependencies", [(x["name"], x["req"], x["kind"]) for x in row["deps"] if x["name"].startswith(("ritk-","aequitas","apollo-","consus-"))])
+          PY
+      - name: Resolve published raster candidate without patches
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("Cargo.toml")
+          text = p.read_text()
+          old = 'consus-raster = { version = "0.5.1", git = "https://github.com/ryancinsight/consus.git" }'
+          assert text.count(old) == 1
+          p.write_text(text.replace(old, 'consus-raster = { version = "0.6.0" }'))
+          PY
+          cargo metadata --format-version 1 > /tmp/metadata.json
+          cargo metadata --locked --format-version 1 > /tmp/metadata-locked.json
+          sha256sum Cargo.lock
+          python3 - <<'PY'
+          import json
+          m = json.load(open("/tmp/metadata-locked.json"))
+          packages = {p["id"]: p for p in m["packages"]}
+          nodes = {n["id"]: n for n in m["resolve"]["nodes"]}
+          seen = set()
+          todo = [p["id"] for p in m["packages"] if p["name"] in ("ritk-nifti", "ritk-analyze") and p["source"] is None]
+          while todo:
+              x = todo.pop()
+              if x in seen: continue
+              seen.add(x)
+              todo.extend(nodes[x]["dependencies"])
+          print("Closure packages:", len(seen))
+          for x in sorted(seen):
+              p = packages[x]
+              if p["name"] in ("aequitas","consus-raster","apollo-dctdst-core") or (p["source"] and not p["source"].startswith("registry+")):
+                  print(p["name"], p["version"], p["source"])
+          assert not [x for x in seen if packages[x]["source"] and packages[x]["source"].startswith("git+")], "non-registry provider still reachable"
+          PY
+      - name: Archive hosted lock and manifest (diagnostic only)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: registry-closure-diagnostic
+          path: |
+            Cargo.lock
+            Cargo.toml
+      - name: Test codec and format libraries with resolved lock
+        run: cargo test --locked -p ritk-codecs -p ritk-nifti -p ritk-analyze -p ritk-jpeg --lib
