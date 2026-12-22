@@ -167,3 +167,97 @@ those corners without changing the DICOM files. To write a separate
 de-identified copy, follow the [Strict export steps](dicom-workflow.md#export-and-verify-a-strict-dicom-copy).
 **File → Repair Study Copy...** is a separate action that corrects metadata.
 
+## Compare series
+
+1. Open **Window → Open multiple series...** or press **F4**. Hold **Fn**
+   with the function key if macOS uses it for a system control.
+2. Move through the list with the arrow keys. Mark each series with **Space**
+   and press **Enter**. Include the one you are reading to keep your place.
+   Use **Compare...** to choose another group. A new group clears manual anchors.
+3. Choose **Window → Panel layout...** to arrange the panes. Click a pane
+   or use **Tab** and **Shift+Tab** to change focus. Scroll over any image or
+   drag its slice rail, even while another pane loads.
+4. Look for **Linked** on the other panes. The label means that the pane is
+   displaying the matching plane for the current reference. A compatible
+   series that finishes later joins at your current position. If a panel
+   fails, check the listed panel number and the source files, then retry.
+   The other panes remain available.
+
+With multiple series available, **Left/Right** select the previous or next
+series in the active pane. **Home/End** select the first or last series.
+If that series is already displayed, its current image stays in place.
+With just one series, **Home/End** take you to its first or last image.
+
+Use **Ctrl+M** to maximize or restore the active pane, **Ctrl+F4** to close
+it, or **Shift+F4** to close all panes. Choose **Window → Three-plane MPR**
+to return to the axial, coronal, and sagittal views.
+
+Choose **Tools → Crosshair**, then click an image to place a visible linked
+cursor in all three MPR panes. Choose **Pan** to move without hiding the cursor.
+
+When you scroll a comparison pane or move its slice rail, AsterSlice shows the
+nearest slice in other visible classic DICOM stacks from the same study and
+Frame of Reference. Each stack needs consistent geometry and the planes must
+be within 5° of parallel. Click **Auto link** to turn linking off. Click
+**Link slices** to match the other panes to the active one immediately.
+**View → Toggle position sync** and **F5** perform the same toggle.
+Cine playback remains independent.
+
+To try this with the downloaded five-series CT, press **F4**, mark the 34-
+and 67-image reconstructions with **Space**, and press **Enter**. Click each
+pane in turn and choose **View → Sagittal**. Scroll either pane to follow the
+same patient position in the other. Repeat with **Coronal**. With automatic
+sync enabled, changing a pane to a matching plane also aligns the other pane
+to the one you just changed.
+
+AsterSlice compares the patient coordinates of the source image center with the
+target planes. At equal distances it chooses the lower physical plane index.
+Beyond the outer half-slice interval, the other pane keeps its reading position.
+
+**To align two series manually**, turn off automatic synchronization with **F5**
+if needed. Scroll each pane to the same anatomical landmark. Click **Align here**,
+choose **View → Align current slices** or press **Shift+F5**. Both images stay at their chosen
+slices. Scrolling either series transfers the distance travelled in millimetres
+to the other. Each series needs consistent DICOM geometry and identifiers.
+The studies and Frames of Reference can differ, and the planes can be up to
+30° apart. Repeat **Shift+F5** to capture new landmarks after positioning the
+panes independently. Replacing a series or switching its plane clears that pane’s anchor.
+Select the landmarks again to resume manual linking. **F5** turns manual
+linking off. Pressing **F5** again restores automatic linking.
+
+**To compare a reconstruction with its localizer**, press **F4**, mark the
+stack and its **localizer** card with **Space**, then press **Enter**.
+Click the stack and scroll. The scout stays in place while the yellow line
+tracks each intersecting slice. If the line is missing, check **View →
+Cross-reference lines**, the Frame of Reference and the image orientations.
+A scout can share a series number with its stack.
+
+**Cross-reference lines** are on by default. A yellow line in an inactive pane
+shows where the active image plane intersects its visible image. Select another
+pane to change the source. For example, leave one CT pane sagittal and switch
+the other to axial. Scroll the axial pane and watch its yellow line move across
+the sagittal image. Perpendicular panes keep their own slice positions. This
+requires a shared, verified Frame of Reference and intersecting planes.
+Manually aligned series in different frames can scroll together but have no
+shared plane intersection. **View → Cross-reference lines** or **Ctrl+F12**
+toggles the overlay independently of slice synchronization.
+
+### Register two series on macOS or Windows
+
+Manual alignment links scrolling without moving image pixels. Use registration
+when you need an image resampled into the reference coordinates.
+
+Open the fixed reference in **P1** and the moving series in **P2** using **F4**.
+For CT–MR comparison, put the CT in P1 and the MR in P2. Choose **Tools →
+Rigid registration (P2 to P1)**. Both inputs must be scalar 3D volumes with
+usable geometry. You can continue viewing or press **Esc** to cancel the fit.
+
+AsterSlice estimates rotation and translation with normalized mutual information
+in physical coordinates, then resamples the moving image on the reference grid.
+A separate pane labeled **Rigid registration preview** opens when the fit
+finishes. A manual anchor in P1 also applies to the preview. Scroll the
+preview to compare it with P1. Inspect corresponding landmarks throughout the overlap in the axial,
+coronal and sagittal planes. The preview exists in this session. For
+de-identified DICOM files, use **Anonymize** on the original series or study.
+To review de-identified scans, reopen the Strict copies before registration.
+
