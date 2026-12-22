@@ -16,6 +16,9 @@
 //!   B₂(u) = (−3u³ + 3u² + 3u + 1) / 6
 //!   B₃(u) = u³ / 6
 //!
+//! The polynomials are the workspace's single generic cubic B-spline kernel,
+//! `ritk_statistics::information::parzen::cubic_bspline_weights`.
+//!
 //! Partition of unity proof (B₀+B₁+B₂+B₃ = 1 for all u ∈ \[0,1\]):
 //!     Sum = [(1−u)³ + 3u³−6u²+4 − 3u³+3u²+3u+1 + u³] / 6
 //!         = [1 − 3u + 3u² − u³ + 3u³ − 6u² + 4 − 3u³ + 3u² + 3u + 1 + u³] / 6
@@ -28,6 +31,8 @@
 //! approximation — a single O(N·4³) pass distributing each data value to its 64
 //! surrounding control points, with no global linear solve (the kernel ITK's
 //! `BSplineScatteredDataPointSetToImageFilter` uses for N4). See [`bspline_fit`].
+
+use ritk_statistics::information::parzen::cubic_bspline_weights;
 
 // ── Public API ─────────────────────────────────────────────────────────────────
 
@@ -200,22 +205,7 @@ fn basis_and_span(i: usize, n: usize, c: usize) -> (usize, [f64; 4]) {
     let t = i as f64 * (c as f64 - 3.0) / denom;
     let k = (t.floor() as i64).clamp(0, (c as i64) - 4) as usize;
     let u = (t - k as f64).clamp(0.0, 1.0);
-    (k, cubic_bspline_basis(u))
-}
-
-/// Cubic B-spline basis values at local parameter u ∈ [0, 1].
-///
-/// Partition of unity: B₀(u) + B₁(u) + B₂(u) + B₃(u) = 1 for all u.
-#[inline]
-fn cubic_bspline_basis(u: f64) -> [f64; 4] {
-    let u2 = u * u;
-    let u3 = u2 * u;
-    [
-        (1.0 - u).powi(3) / 6.0,
-        (3.0 * u3 - 6.0 * u2 + 4.0) / 6.0,
-        (-3.0 * u3 + 3.0 * u2 + 3.0 * u + 1.0) / 6.0,
-        u3 / 6.0,
-    ]
+    (k, cubic_bspline_weights(u))
 }
 
 // ── Tests ──────────────────────────────────────────────────────────────────────

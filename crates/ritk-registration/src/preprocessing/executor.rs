@@ -2,12 +2,12 @@
 
 use anyhow::Result;
 use ritk_filter::bias::N4Config;
-use ritk_filter::{GaussianFilter, GaussianSigma, N4BiasFieldCorrectionFilter};
+use ritk_filter::{GaussianFilter, N4BiasFieldCorrectionFilter};
 use ritk_image::tensor::{Backend, Tensor};
 use ritk_image::Image;
 
 use super::pipeline::PreprocessingPipeline;
-use super::step::PreprocessingStep;
+use super::step::{smoothing_sigma, PreprocessingStep};
 use super::value_ops::{
     apply_mask_values, clamp_values, normalize_values, validate_mask, validate_value_count,
 };
@@ -57,12 +57,10 @@ impl PreprocessingPipeline {
                     rebuild_image(&image, result)?
                 }
 
-                PreprocessingStep::Smoothing { sigma } => {
-                    let s_val = *sigma as f64;
-                    let g_sigma = GaussianSigma::new(s_val)
-                        .unwrap_or_else(|| GaussianSigma::new_unchecked(1e-9));
-                    GaussianFilter::new(vec![g_sigma; 3]).apply(&image)
-                }
+                PreprocessingStep::Smoothing { sigma } => match smoothing_sigma(*sigma)? {
+                    Some(sigma) => GaussianFilter::new(vec![sigma; 3]).apply(&image),
+                    None => image,
+                },
             };
         }
         Ok(image)

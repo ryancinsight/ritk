@@ -14,13 +14,15 @@ use super::{
 /// Apply a Gaussian smoothing filter to the input image and write the result.
 ///
 /// The sigma value from `args.smoothing.sigma` is applied uniformly along all
-/// three spatial dimensions. The `GaussianFilter` implementation skips any
-/// dimension whose sigma is ≤ 1e-6, so `--sigma 0.0` is a valid no-op.
+/// three spatial dimensions. `--sigma 0.0` is a documented no-op; a negative,
+/// `NaN` or infinite sigma is rejected before any I/O (#1618).
 pub(super) fn run_gaussian(args: &FilterArgs) -> Result<()> {
     use ritk_filter::GaussianFilter;
     use ritk_filter::GaussianSigma;
 
     let sigma = args.smoothing.sigma;
+    let checked =
+        GaussianSigma::try_optional(sigma).map_err(|e| anyhow::anyhow!("--sigma: {e}"))?;
     let input_format = infer_format(&args.input)
         .ok_or_else(|| anyhow!("Cannot infer input format: {}", args.input.display()))?;
     let output_format = infer_format(&args.output)
@@ -32,14 +34,11 @@ pub(super) fn run_gaussian(args: &FilterArgs) -> Result<()> {
     let image = read_image(&args.input)?;
     let backend = Backend::default();
 
-    // sigma ≤ 0 is documented as a no-op at the CLI level; skip the filter
-    // and return the image unmodified rather than constructing a near-zero sigma.
-    let filtered = if sigma > 0.0 {
-        let sigma = GaussianSigma::try_new(sigma).map_err(|e| anyhow::anyhow!("--sigma: {e}"))?;
-        let filter = GaussianFilter::<Backend>::new(vec![sigma; 3]);
-        filter.apply_native(&image, &backend)?
-    } else {
-        image
+    let filtered = match checked {
+        Some(sigma) => {
+            GaussianFilter::<Backend>::new(vec![sigma; 3]).apply_native(&image, &backend)?
+        }
+        None => image,
     };
 
     write_image(&args.output, &filtered, output_format)?;
@@ -289,6 +288,10 @@ pub(super) fn run_discrete_gaussian(args: &FilterArgs) -> Result<()> {
 #[cfg(test)]
 #[path = "tests_discrete_gaussian.rs"]
 mod tests_discrete_gaussian;
+
+#[cfg(test)]
+#[path = "tests_gaussian_sigma.rs"]
+mod tests_gaussian_sigma;
 
 #[cfg(test)]
 mod tests {

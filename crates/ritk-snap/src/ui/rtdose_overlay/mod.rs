@@ -69,7 +69,7 @@ pub(super) fn project_dose<T: Copy>(
 ) -> Option<Vec<T>> {
     let vol_shape = vol.shape;
     let vol_direction = vol.direction;
-    let vol_origin = vol.origin.map(length_mm);
+    let vol_origin = vol.origin.map(gaia_cartesian::WorldPosition::from_length);
     let vol_spacing = vol.spacing.map(length_mm);
     if vol_shape.contains(&0)
         || vol_spacing.iter().any(|&s| !s.is_finite() || s <= 0.)
@@ -78,7 +78,12 @@ pub(super) fn project_dose<T: Copy>(
         return None;
     }
     let direction = core::array::from_fn(|i| core::array::from_fn(|j| vol_direction[3 * i + j]));
-    let dose_origin = rt_dose.image_position?;
+    use aequitas::systems::si::{quantities::Length, units::Millimeter};
+    let dose_origin = rt_dose
+        .image_position?
+        .map(|mm| gaia_cartesian::WorldPosition::from_length(Length::from_unit::<Millimeter>(mm)));
+    let grid_spacing = vol.spacing.map(gaia_cartesian::AxisSpacing::from_length);
+    let mm_step = gaia_cartesian::AxisSpacing::from_length(Length::from_unit::<Millimeter>(1.0));
     let dose_orient = rt_dose.image_orientation?;
     let dose_spacing = rt_dose.pixel_spacing?;
 
@@ -169,11 +174,11 @@ pub(super) fn project_dose<T: Copy>(
             let patient = gaia_cartesian::index_to_world(
                 [vd as f64, vr as f64, vc as f64],
                 vol_origin,
-                vol_spacing,
+                grid_spacing,
                 &direction,
             );
             let [dose_col_f, dose_row_f, dose_z_mm] =
-                gaia_cartesian::world_to_index(patient, dose_origin, [1.; 3], &inv_a);
+                gaia_cartesian::world_to_index(patient, dose_origin, [mm_step; 3], &inv_a);
             if ![dose_col_f, dose_row_f, dose_z_mm]
                 .iter()
                 .all(|x| x.is_finite())

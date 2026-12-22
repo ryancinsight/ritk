@@ -9,6 +9,7 @@ use std::path::PathBuf;
 fn canonical_snapshot_no_annotations() -> ViewerSessionSnapshot {
     ViewerSessionSnapshot {
         format: SessionFormat,
+        registered_workspace: None,
         source: Some(StudySource::Path(PathBuf::from("C:/studies/DICOMDIR"))),
         viewer_state: ViewerState {
             slice_index: 12,
@@ -442,7 +443,7 @@ fn session_formats_preserve_values_and_reject_unknown_versions() {
         3
     );
 
-    version_two["format"] = serde_json::json!(4);
+    version_two["format"] = serde_json::json!(5);
     let error = serde_json::from_value::<ViewerSessionSnapshot>(version_two)
         .expect_err("unknown version rejects");
     assert!(error

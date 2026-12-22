@@ -35,7 +35,6 @@ use std::collections::BinaryHeap;
 
 use aequitas::systems::si::quantities::{Length, ReciprocalLength};
 use aequitas::systems::si::units::{Meter, Millimeter, PerMeter};
-use aequitas::unit::LinearUnit;
 use eunomia::FloatElement;
 
 use crate::{ConnectivityMatrix, ConnectomeError, EdgeWeighting};
@@ -202,7 +201,7 @@ pub fn mean_length_path_measures(
         }
     }
     let pair_count = count_value(pairs);
-    let metres_per_scaled_unit = Millimeter::SCALE / scale;
+    let metres_per_scaled_unit = Length::from_unit::<Millimeter>(1.0).in_unit::<Meter>() / scale;
     let mean_metres = stats.mean * metres_per_scaled_unit;
     let efficiency_per_metre = stats.inverse.value(pairs, metres_per_scaled_unit.recip());
     if !mean_metres.is_finite()

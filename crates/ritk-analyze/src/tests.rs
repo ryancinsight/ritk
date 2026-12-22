@@ -1,7 +1,7 @@
 #![expect(clippy::unwrap_used, reason = "ratchet RITK-UNWRAP-1")]
+use crate::analyze_direction;
 use anyhow::Result;
 use coeus_core::SequentialBackend;
-use ritk_image::file_axes_direction;
 use ritk_spatial::{Point, Spacing};
 use std::path::Path;
 use tempfile::tempdir;
@@ -13,7 +13,13 @@ use crate::{
 };
 
 mod axes;
+mod frame;
+mod nifti;
+mod spm_mat;
+mod spm_mat_guard;
 mod spm_originator;
+mod upper_case;
+mod wire_fixture;
 
 fn analyze_header(datatype: i16, bitpix: i16, shape_xyz: [i16; 3]) -> [u8; HDR_SIZE] {
     let mut header = [0u8; HDR_SIZE];
@@ -58,14 +64,7 @@ fn make_image(
     spacing: Spacing<3>,
     backend: &SequentialBackend,
 ) -> Result<ritk_image::Image<f32, SequentialBackend, 3>> {
-    ritk_image::Image::from_flat_on(
-        values,
-        shape,
-        origin,
-        spacing,
-        file_axes_direction(),
-        backend,
-    )
+    ritk_image::Image::from_flat_on(values, shape, origin, spacing, analyze_direction(), backend)
 }
 
 #[test]
@@ -93,7 +92,7 @@ fn analyze_roundtrip_preserves_shape_spacing_origin_and_values() -> Result<()> {
     assert_eq!(loaded.shape(), [2, 3, 4]);
     assert_eq!(*loaded.spacing(), Spacing::new([1.25, 2.5, 3.75]));
     assert_eq!(*loaded.origin(), Point::new([7.5, 5.0, 3.75]));
-    assert_eq!(*loaded.direction(), file_axes_direction());
+    assert_eq!(*loaded.direction(), analyze_direction());
     assert_eq!(loaded.data_slice()?, values.as_slice());
 
     Ok(())
@@ -301,33 +300,6 @@ fn analyze_reader_requires_exact_header_length() -> Result<()> {
         .expect_err("extended Analyze header must be rejected")
         .to_string();
     assert!(error.contains("found 349"), "unexpected error: {error}");
-
-    Ok(())
-}
-
-#[test]
-fn analyze_reader_identifies_paired_nifti_header() -> Result<()> {
-    let directory = tempdir()?;
-    let mut header = analyze_header(DT_FLOAT, 32, [1, 1, 1]);
-    header[344..348].copy_from_slice(b"ni1\0");
-
-    for (name, extension_indicator) in [("exact", false), ("extended", true)] {
-        let path = directory.path().join(format!("paired-nifti-{name}.hdr"));
-        let mut paired_header = header.to_vec();
-        if extension_indicator {
-            paired_header.extend_from_slice(&[0; 4]);
-        }
-        std::fs::write(&path, paired_header)?;
-        std::fs::write(path.with_extension("img"), 1.0_f32.to_le_bytes())?;
-
-        let error = read_analyze(&path, &SequentialBackend)
-            .expect_err("paired NIfTI must not be decoded as Analyze 7.5")
-            .to_string();
-        assert!(
-            error.contains("paired NIfTI-1") && error.contains(".nii"),
-            "unexpected error for {name} paired header: {error}"
-        );
-    }
 
     Ok(())
 }

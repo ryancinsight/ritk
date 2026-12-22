@@ -41,6 +41,31 @@ pub(crate) fn checked_spatial_pixdim(pixdim: [f64; 8]) -> Result<[f64; 3]> {
     Ok(spatial)
 }
 
+/// Lenient `qfac` matching `nifti1_io.c`: rejects non-finite values, maps
+/// negative values to `-1.0`, and maps zero or positive values to `1.0`.
+pub(crate) fn lenient_qfac_from_pixdim(value: f64) -> Result<f64> {
+    if !value.is_finite() {
+        bail!("NIfTI pixdim[0] qfac must be finite, got {value}");
+    }
+    Ok(if value < 0.0 { -1.0 } else { 1.0 })
+}
+
+/// Lenient spatial voxel sizes matching `nifti1_io.c`: rejects non-finite
+/// values and substitutes `1.0` for non-positive `pixdim[1..=3]`.
+pub(crate) fn lenient_spatial_pixdim(pixdim: [f64; 8]) -> Result<[f64; 3]> {
+    let mut spatial = [pixdim[1], pixdim[2], pixdim[3]];
+    for (offset, value) in spatial.iter_mut().enumerate() {
+        let index = offset + 1;
+        if !value.is_finite() {
+            bail!("NIfTI pixdim[{index}] must be finite, got {value}");
+        }
+        if *value <= 0.0 {
+            *value = 1.0;
+        }
+    }
+    Ok(spatial)
+}
+
 pub(super) fn qform_quaternion_scalar(b: f64, c: f64, d: f64) -> Result<f64> {
     for (name, value) in [("b", b), ("c", c), ("d", d)] {
         if !value.is_finite() {
@@ -99,37 +124,63 @@ pub(super) fn dims_for_version(
     Ok([rank, dims.nx, dims.ny, dims.nz, volumes, 1, 1, 1])
 }
 
-/// Volumes declared by a parsed `dim` array.
+/// Largest NIfTI rank: `dim[0]` counts at most seven axes (`nifti1.h`).
+pub(crate) const MAX_RANK: usize = 7;
+
+/// Extent of each voxel axis `dim[1..=7]`.
 ///
-/// `dim[4]` is only meaningful at [`RANK_SERIES`] or above. Writers commonly
-/// leave it zero or uninitialized on a rank-3 header, so a volume header reports
-/// one volume without reading it.
-pub(super) fn volume_count(dim: [usize; 8]) -> usize {
-    if dim[0] >= RANK_SERIES {
-        dim[4]
-    } else {
-        1
-    }
+/// `nifti1.h` defines `dim[i]` only for `i <= dim[0]`; axes past the rank have
+/// extent one whatever the field holds, as in `nifti1_io.c`.
+pub(crate) fn extents(dim: [usize; 8]) -> [usize; MAX_RANK] {
+    std::array::from_fn(|index| if index < dim[0] { dim[index + 1] } else { 1 })
 }
 
-/// Validate the spatial axes and the supported rank of a parsed `dim` array.
-pub(super) fn validate_dims(dim: [usize; 8]) -> Result<()> {
-    if dim[0] != RANK_VOLUME && dim[0] != RANK_SERIES {
-        bail!(
-            "NIfTI rank {} is unsupported; expected {RANK_VOLUME} (volume) or \
-             {RANK_SERIES} (acquisition series)",
-            dim[0]
-        );
+/// Volumes on the spatial grid: the product of the non-spatial extents
+/// `dim[4..=7]`, one for a rank of three or less.
+///
+/// Saturates instead of overflowing; parsed and constructed headers have a
+/// voxel count that fits `usize`, checked by [`validate_dims`].
+pub(super) fn volume_count(dim: [usize; 8]) -> usize {
+    extents(dim)[RANK_SERIES - 1..]
+        .iter()
+        .fold(1_usize, |count, &extent| count.saturating_mul(extent))
+}
+
+/// Validate a parsed `dim` array and convert it to the model.
+///
+/// Accepts every rank the standard allows, `1..=7`, with a positive extent on
+/// each declared axis (`nifti_hdr_looks_good` in `nifti1_io.c`). A field past
+/// the rank is unused; a negative one there is read as one, the extent it has.
+/// The total voxel count must fit `usize`.
+pub(super) fn validate_dims(version: HeaderVersion, raw: [i64; 8]) -> Result<[usize; 8]> {
+    let rank = usize::try_from(raw[0])
+        .ok()
+        .filter(|rank| (1..=MAX_RANK).contains(rank))
+        .ok_or_else(|| {
+            anyhow!(
+                "NIfTI-{} rank dim[0]={} is outside 1..={MAX_RANK}",
+                version.number(),
+                raw[0]
+            )
+        })?;
+    let mut dim = [0_usize; 8];
+    dim[0] = rank;
+    for (axis, slot) in dim.iter_mut().enumerate().skip(1) {
+        let value = raw[axis];
+        *slot = if axis <= rank {
+            usize::try_from(value)
+                .ok()
+                .filter(|&extent| extent > 0)
+                .ok_or_else(|| anyhow!("NIfTI dim[{axis}] must be positive, got {value}"))?
+        } else {
+            usize::try_from(value).unwrap_or(1)
+        };
     }
-    for (axis, value) in dim.iter().enumerate().take(4).skip(1) {
-        if *value == 0 {
-            bail!("NIfTI dim[{axis}] must be positive");
-        }
-    }
-    if dim[0] == RANK_SERIES && dim[4] == 0 {
-        bail!("NIfTI dim[4] must be positive on a rank-{RANK_SERIES} series");
-    }
-    Ok(())
+    extents(dim)
+        .iter()
+        .try_fold(1_usize, |count, &extent| count.checked_mul(extent))
+        .ok_or_else(|| anyhow!("NIfTI voxel count overflows usize: dim={dim:?}"))?;
+    Ok(dim)
 }
 
 pub(super) fn validate_bitpix(datatype: NiftiDatatype, bitpix: i16) -> Result<()> {

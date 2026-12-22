@@ -75,6 +75,8 @@ pub struct MultiResSyNConfig {
     /// Maximum iterations at each level. Length must equal `num_levels`.
     pub iterations_per_level: Vec<usize>,
     /// Gaussian regularisation σ (voxels) applied to velocity fields.
+    /// `0` disables smoothing; a negative, `NaN` or infinite σ is rejected
+    /// with `InvalidConfiguration` when registration starts (#1618).
     pub sigma_smooth: f64,
     /// Stop when CC variance over the convergence window falls below this.
     pub convergence_threshold: f64,

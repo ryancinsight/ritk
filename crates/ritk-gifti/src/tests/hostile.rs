@@ -91,8 +91,14 @@ fn invalid_label_tables_are_rejected() {
     assert!(structure_error(&partial).1.contains("without Green"));
     let repeated = label(r#"<Label Key="3">a</Label><Label Key="3">b</Label>"#);
     assert_eq!(structure_error(&repeated).0, "LabelTable");
-    let negative = label(r#"<Label Key="-1">a</Label>"#);
-    assert_eq!(structure_error(&negative).0, "Label");
+    // Keys are INT32 (section 2.6): one past `i32::MAX`, or a fraction, is no key.
+    let too_large = label(r#"<Label Key="2147483648">a</Label>"#);
+    assert_eq!(
+        structure_error(&too_large),
+        ("Label", r#"Key "2147483648""#.to_owned())
+    );
+    let fractional = label(r#"<Label Key="1.5">a</Label>"#);
+    assert_eq!(structure_error(&fractional).0, "Label");
 }
 
 #[test]

@@ -1,12 +1,15 @@
 use crate::error::MetaImageError;
 use crate::spatial::metadata_from_file_transform;
 use coeus_core::ComputeBackend;
-use ritk_codecs::{decode_bytes_to_f32, parse_f64_vec, parse_usize_vec, ByteOrder};
+use ritk_codecs::{parse_f64_vec, parse_metaio_bool, parse_usize_vec, ByteOrder};
 use ritk_image::Image;
 use ritk_spatial::Point;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
+
+mod payload;
+use payload::{decode_ascii_payload, decode_binary_payload, AsciiSample, BinarySpec};
 
 /// Read a MetaImage (.mha or .mhd) file into a 3-D `Image`.
 ///
@@ -36,6 +39,16 @@ use std::path::Path;
 /// * `.mha` — single file; header followed immediately by binary data
 ///   (`ElementDataFile = LOCAL`).
 /// * `.mhd` / `.raw` — ASCII header references a separate raw file.
+///
+/// # Boolean fields and ASCII data
+/// `BinaryData`, `CompressedData`, `ElementByteOrderMSB` and
+/// `BinaryDataByteOrderMSB` follow MetaIO's first-character rule
+/// ([`parse_metaio_bool`]): `T`, `t` or `1` is true, anything else false.
+/// `BinaryData` defaults to true. With `BinaryData = False` the payload is
+/// whitespace-separated text: each token is a decimal number (scientific
+/// notation allowed), integer element types require an integral value in the
+/// type's range, and the token count must equal the `DimSize` product.
+/// ASCII data cannot be compressed or located with `HeaderSize = -1`.
 ///
 /// # Errors
 /// Each [`MetaImageError`] variant names the malformed header field or failed
@@ -188,20 +201,31 @@ fn decode_metaimage<P: AsRef<Path>>(path: P) -> Result<DecodedMetaImage, MetaIma
     let element_type = require_field(&headers, "ElementType")?.clone();
     let (elem_size, signed, is_float) = element_type_spec(&element_type)?;
 
-    // BinaryDataByteOrderMSB = True → big-endian; default is little-endian.
+    // MetaIO (`metaObject.cxx` `M_Read`) decides every boolean field by its
+    // first character; `parse_metaio_bool` is that rule. An absent field keeps
+    // MetaIO's default: little-endian, uncompressed, binary.
+    let flag = |field: &str, default: bool| {
+        headers
+            .get(field)
+            .map_or(default, |value| parse_metaio_bool(value))
+    };
+    // `BinaryDataByteOrderMSB` takes precedence over `ElementByteOrderMSB`.
     let byte_order = ByteOrder::from_metaimage_msb(
         headers
             .get("BinaryDataByteOrderMSB")
             .or_else(|| headers.get("ElementByteOrderMSB"))
-            .map(|s| s.as_str())
-            .unwrap_or("FALSE"),
+            .map_or("", String::as_str),
     );
-
-    // CompressedData = True → the payload is zlib-deflated; default is raw.
-    let compressed = headers
-        .get("CompressedData")
-        .map(|s| s.to_uppercase() == "TRUE")
-        .unwrap_or(false);
+    let compressed = flag("CompressedData", false);
+    let binary = flag("BinaryData", true);
+    if !binary && compressed {
+        return Err(MetaImageError::InvalidField {
+            field: "CompressedData",
+            source: anyhow::anyhow!(
+                "CompressedData = True requires binary data, but BinaryData is false"
+            ),
+        });
+    }
 
     let element_data_file = require_field(&headers, "ElementDataFile")?.clone();
 
@@ -219,6 +243,14 @@ fn decode_metaimage<P: AsRef<Path>>(path: P) -> Result<DecodedMetaImage, MetaIma
             })?,
             None => 0,
         };
+    if header_size == -1 && !binary {
+        return Err(MetaImageError::InvalidField {
+            field: "HeaderSize",
+            source: anyhow::anyhow!(
+                "HeaderSize = -1 locates raw data from the end of the file; it cannot locate ASCII data"
+            ),
+        });
+    }
     if header_size == -1 && compressed {
         return Err(MetaImageError::InvalidField {
             field: "HeaderSize",
@@ -228,7 +260,7 @@ fn decode_metaimage<P: AsRef<Path>>(path: P) -> Result<DecodedMetaImage, MetaIma
         });
     }
 
-    // ── Binary data ───────────────────────────────────────────────────────
+    // ── Voxel data ────────────────────────────────────────────────────────
     let total_voxels = checked_voxel_count(nx, ny, nz)?;
     let expected_payload_bytes =
         total_voxels
@@ -238,8 +270,8 @@ fn decode_metaimage<P: AsRef<Path>>(path: P) -> Result<DecodedMetaImage, MetaIma
                 elem_size,
             })?;
 
-    // Read the payload bytes (still zlib-deflated when `compressed`) from the
-    // inline LOCAL stream or the detached raw file, then inflate if needed.
+    // Read the payload bytes (still zlib-deflated when `compressed`, text when
+    // not `binary`) from the inline LOCAL stream or the detached data file.
     let payload: Vec<u8> = if element_data_file.to_uppercase() == "LOCAL" {
         // Seek the BufReader to the exact position after the last header line.
         // BufReader<File> implements Seek; this discards any internal buffer
@@ -282,42 +314,28 @@ fn decode_metaimage<P: AsRef<Path>>(path: P) -> Result<DecodedMetaImage, MetaIma
         }
     };
 
-    let raw_bytes: Vec<u8> = if compressed {
-        // `read_to_end` grows the buffer to the true inflated size; `take`
-        // stops it one byte past the header-declared size, which the length
-        // check below reports as a mismatch.
-        let output_limit = u64::try_from(expected_payload_bytes)
-            .unwrap_or(u64::MAX)
-            .saturating_add(1);
-        let mut out = Vec::new();
-        flate2::read::ZlibDecoder::new(&payload[..])
-            .take(output_limit)
-            .read_to_end(&mut out)
-            .map_err(|source| MetaImageError::Inflate { source })?;
-        out
-    } else {
-        payload
-    };
-    if raw_bytes.len() != expected_payload_bytes {
-        return Err(MetaImageError::PayloadLengthMismatch {
-            expected: expected_payload_bytes,
-            actual: raw_bytes.len(),
-            voxels: total_voxels,
-            elem_size,
+    let f32_data = if binary {
+        decode_binary_payload(
+            payload,
+            compressed,
+            byte_order,
+            BinarySpec {
+                elem_size,
+                signed,
+                is_float,
+                total_voxels,
+                expected_payload_bytes,
+            },
             element_type,
-        });
-    }
-
-    let f32_data: Vec<f32> = decode_bytes_to_f32(
-        &raw_bytes,
-        elem_size,
-        signed,
-        is_float,
-        byte_order,
-        total_voxels,
-        &element_type,
-    )
-    .map_err(|source| MetaImageError::Decode { source })?;
+        )?
+    } else {
+        decode_ascii_payload(
+            &payload,
+            AsciiSample::new(elem_size, signed, is_float),
+            total_voxels,
+            &element_type,
+        )?
+    };
 
     // ── Spatial metadata ──────────────────────────────────────────────────
     // MetaImage X-fastest flat order equals row-major order for RITK [Z,Y,X].

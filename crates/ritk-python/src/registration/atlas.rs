@@ -83,6 +83,8 @@ impl PyAtlasBuildOptions {
 ///     - `convergence_history`: per-iteration RMS change values.
 ///
 /// Raises:
+///     ValueError: if sigma_smooth is negative, NaN or infinite (0 disables
+///         smoothing).
 ///     RuntimeError: if subjects is empty, shapes mismatch, or registration fails.
 #[pyfunction]
 #[pyo3(signature = (subjects, opts = None))]
@@ -96,6 +98,7 @@ pub fn build_atlas(
     let convergence_threshold = opts.convergence_threshold;
     let syn_iterations = opts.syn_iterations;
     let sigma_smooth = opts.sigma_smooth;
+    super::smoothing_sigma("sigma_smooth", sigma_smooth)?;
     let cc_radius = opts.cc_radius;
     let gradient_step = opts.gradient_step;
     if subjects.is_empty() {

@@ -110,7 +110,9 @@ mod grid_tests {
         let grey = ScalarToRGBColormapFilter::new(Colormap::Grey).apply(&src, &b)?;
         let overlay = LabelOverlayFilter::new(0.5, 0).apply(&src, &labels, &b)?;
         let gradient = GradientImageFilter::new(false).apply(&src, &b)?;
-        let smoothed = GradientRecursiveGaussianImageFilter::new(0.001).apply(&src, &b)?;
+        let smoothed =
+            GradientRecursiveGaussianImageFilter::new(crate::GaussianSigma::new_unchecked(0.001))
+                .apply(&src, &b)?;
         let identity = map_color_components(&overlay, Clone::clone, &b)?;
         assert_eq!(identity.data().as_slice(), overlay.data().as_slice());
         assert_eq!(&grey.data().as_slice()[189..192], &[255.0; 3]);

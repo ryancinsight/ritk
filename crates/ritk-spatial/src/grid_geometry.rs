@@ -74,21 +74,34 @@ impl<const D: usize> CartesianGridGeometry<D> {
     /// not satisfy this parameter, and the returned point is not an index.
     #[must_use]
     pub fn point(&self, index: ContinuousIndex<D, TensorOrder>) -> Point<D> {
-        Point::new(gaia_cartesian::index_to_world(
-            index.to_array(),
-            self.origin.to_array(),
-            self.spacing.to_array(),
-            self.direction.inner().rows(),
-        ))
+        Point::new(
+            gaia_cartesian::index_to_world(
+                index.to_array(),
+                self.origin
+                    .to_array()
+                    .map(gaia_cartesian::WorldPosition::from_base),
+                self.spacing
+                    .to_array()
+                    .map(gaia_cartesian::AxisSpacing::from_base),
+                self.direction.inner().rows(),
+            )
+            .map(gaia_cartesian::WorldPosition::base),
+        )
     }
 
     /// Tensor-order continuous index of a physical point, `S^-1 D^-1 (point - origin)`.
     #[must_use]
     pub fn index(&self, point: &Point<D>) -> ContinuousIndex<D, TensorOrder> {
         ContinuousIndex::new(gaia_cartesian::world_to_index(
-            point.to_array(),
-            self.origin.to_array(),
-            self.spacing.to_array(),
+            point
+                .to_array()
+                .map(gaia_cartesian::WorldPosition::from_base),
+            self.origin
+                .to_array()
+                .map(gaia_cartesian::WorldPosition::from_base),
+            self.spacing
+                .to_array()
+                .map(gaia_cartesian::AxisSpacing::from_base),
             self.inverse_direction.inner().rows(),
         ))
     }

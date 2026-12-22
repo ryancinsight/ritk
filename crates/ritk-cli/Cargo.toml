@@ -14,10 +14,10 @@ path = "src/main.rs"
 
 [dependencies]
 aequitas = { workspace = true }
-ritk-core = { path = "../ritk-core", version = "0.14.0" }
-ritk-image = { path = "../ritk-image", version = "0.8.0" }
+ritk-core = { path = "../ritk-core", version = "0.15.0" }
+ritk-image = { path = "../ritk-image", version = "0.9.0" }
 ritk-spatial = { workspace = true }
-ritk-statistics = { path = "../ritk-statistics", version = "0.9.0" }
+ritk-statistics = { path = "../ritk-statistics", version = "0.10.0" }
 ritk-interpolation = { path = "../ritk-interpolation", version = "0.9.0" }
 serde_json = { workspace = true }
 ritk-transform = { path = "../ritk-transform", version = "0.6.0" }
@@ -29,9 +29,9 @@ ritk-diffusion = { path = "../ritk-diffusion", version = "0.1.0" }
 ritk-diffusion-scheme = { workspace = true }
 ritk-tractography = { path = "../ritk-tractography", version = "0.2.0" }
 ritk-connectome = { path = "../ritk-connectome", version = "0.2.0" }
-ritk-parcellation = { path = "../ritk-parcellation", version = "0.4.0" }
+ritk-parcellation.workspace = true
 ritk-mgh = { workspace = true }
-ritk-nifti = { path = "../ritk-nifti", version = "0.7.0" }
+ritk-nifti = { path = "../ritk-nifti", version = "0.8.0" }
 ritk-tck = { path = "../ritk-tck", version = "0.2.0" }
 ritk-trk = { path = "../ritk-trk", version = "0.2.0" }
 ritk-trx = { path = "../ritk-trx", version = "0.2.0" }
@@ -47,7 +47,7 @@ mnemosyne = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
-ritk-core = { path = "../ritk-core", features = ["test-helpers"], version = "0.14.0" }
+ritk-core = { path = "../ritk-core", features = ["test-helpers"], version = "0.15.0" }
 
 [lints]
 workspace = true

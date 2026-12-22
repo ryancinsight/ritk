@@ -112,6 +112,12 @@ impl PyMultiresSynOptions {
 }
 
 /// Register a moving image to a fixed image using Multi-Resolution SyN.
+///
+/// Raises:
+///     ValueError: if sigma_smooth is negative, NaN or infinite (0 disables
+///         smoothing).
+///     RuntimeError: if the images differ in shape, origin, spacing or
+///         direction, or registration fails.
 #[pyfunction]
 #[pyo3(signature = (fixed, moving, opts = None))]
 pub fn multires_syn_register(
@@ -123,6 +129,7 @@ pub fn multires_syn_register(
     let opts = opts.unwrap_or_else(|| {
         PyMultiresSynOptions::new(3, None, 3.0, 2, PyInverseConsistency::Enforced, 0.25, 1e-8)
     });
+    super::super::smoothing_sigma("sigma_smooth", opts.sigma_smooth)?;
     let inputs = load_matching_inputs(fixed, moving)?;
 
     py.detach(|| {

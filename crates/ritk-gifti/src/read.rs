@@ -57,7 +57,7 @@ struct Parser {
     arrays: Vec<DataArray>,
     array: Option<OpenArray>,
     entry: (Option<String>, Option<String>),
-    label: Option<(u32, Option<[f32; 4]>)>,
+    label: Option<(i32, Option<[f32; 4]>)>,
     transform: Option<OpenTransform>,
 }
 

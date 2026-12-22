@@ -109,8 +109,8 @@ pub mod vesselness;
 pub use edge::{
     emboss_plane, CannyEdgeDetectionImageFilter, CannyEdgeDetector, DerivativeImageFilter,
     EmbossError, GaussianSigma, GradientImageFilter, GradientMagnitudeFilter,
-    GradientRecursiveGaussianImageFilter, InvalidGaussianSigma, LaplacianFilter,
-    LaplacianOfGaussianFilter, LaplacianSharpeningFilter, SobelFilter,
+    GradientRecursiveGaussianImageFilter, InvalidGaussianSigma, InvalidSmoothingSigma,
+    LaplacianFilter, LaplacianOfGaussianFilter, LaplacianSharpeningFilter, SobelFilter,
     ZeroCrossingBasedEdgeDetectionFilter,
 };
 pub use vesselness::{

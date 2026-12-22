@@ -1,5 +1,4 @@
 //! Prepare a scalar registration input in its calibrated patient coordinates.
-use crate::geometry::affine::AffineTransform as Grid;
 use crate::render::reslice::sampling::validate_volume;
 use crate::LoadedVolume;
 use anyhow::{ensure, Result};
@@ -75,8 +74,4 @@ pub(crate) fn scalar_input(source: &LoadedVolume) -> Result<LoadedVolume> {
         decay_correction: None,
         padding: source.padding.clone(),
     })
-}
-
-pub(super) fn center(volume: &LoadedVolume, grid: Grid) -> [f64; 3] {
-    grid.voxel_to_patient(volume.shape.map(|n| (n - 1) as f64 * 0.5))
 }

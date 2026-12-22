@@ -15,23 +15,13 @@ use crate::deformable_field_ops::flat;
 
 // ── Basis evaluation ──────────────────────────────────────────────────────────
 
-/// Evaluate the `k`-th uniform cubic B-spline basis function at parameter
-/// `u ∈ [0, 1]`.
+/// The four uniform cubic B-spline basis values `[B₀(u), B₁(u), B₂(u), B₃(u)]`
+/// at parameter `u ∈ [0, 1]`.
 ///
-/// # Partition of unity
-/// `Σ_{k=0}^{3} Bₖ(u) = 1` for all `u ∈ [0, 1]`.
-#[inline]
-pub(crate) fn bspline_basis(k: usize, u: f64) -> f64 {
-    let u2 = u * u;
-    let u3 = u2 * u;
-    match k {
-        0 => (1.0 - 3.0 * u + 3.0 * u2 - u3) / 6.0,
-        1 => (4.0 - 6.0 * u2 + 3.0 * u3) / 6.0,
-        2 => (1.0 + 3.0 * u + 3.0 * u2 - 3.0 * u3) / 6.0,
-        3 => u3 / 6.0,
-        _ => 0.0,
-    }
-}
+/// The polynomials are the single generic kernel
+/// (`ritk_statistics::information::parzen::cubic_bspline_weights`) shared
+/// with the B-spline FFD basis and the Mattes Parzen window.
+pub(crate) use ritk_statistics::information::parzen::cubic_bspline_weights as bspline_weights;
 
 // ── Control-point layout ──────────────────────────────────────────────────────
 
@@ -63,22 +53,21 @@ pub(crate) fn evaluate_dense_into(
     for iz in 0..nz {
         let tz = iz as f64 / control_spacing[0] as f64;
         let sz = (tz.floor() as usize).min(cp_dims[0].saturating_sub(4));
-        let uz = tz - sz as f64;
+        let wz = bspline_weights(tz - sz as f64);
         for iy in 0..ny {
             let ty = iy as f64 / control_spacing[1] as f64;
             let sy = (ty.floor() as usize).min(cp_dims[1].saturating_sub(4));
-            let uy = ty - sy as f64;
+            let wy = bspline_weights(ty - sy as f64);
             for ix in 0..nx {
                 let tx = ix as f64 / control_spacing[2] as f64;
                 let sx = (tx.floor() as usize).min(cp_dims[2].saturating_sub(4));
-                let ux = tx - sx as f64;
+                let wx = bspline_weights(tx - sx as f64);
                 let mut val = 0.0_f64;
-                for kz in 0..4 {
-                    let bz = bspline_basis(kz, uz);
-                    for ky in 0..4 {
-                        let bzy = bz * bspline_basis(ky, uy);
-                        for kx in 0..4 {
-                            let w = bzy * bspline_basis(kx, ux);
+                for (kz, &bz) in wz.iter().enumerate() {
+                    for (ky, &by) in wy.iter().enumerate() {
+                        let bzy = bz * by;
+                        for (kx, &bx) in wx.iter().enumerate() {
+                            let w = bzy * bx;
                             let ci = flat(sz + kz, sy + ky, sx + kx, cp_dims[1], cp_dims[2]);
                             val += w * cp[ci] as f64;
                         }
@@ -127,22 +116,21 @@ pub(crate) fn accumulate_to_cp_into(
     for iz in 0..nz {
         let tz = iz as f64 / control_spacing[0] as f64;
         let sz = (tz.floor() as usize).min(cp_dims[0].saturating_sub(4));
-        let uz = tz - sz as f64;
+        let wz = bspline_weights(tz - sz as f64);
         for iy in 0..ny {
             let ty = iy as f64 / control_spacing[1] as f64;
             let sy = (ty.floor() as usize).min(cp_dims[1].saturating_sub(4));
-            let uy = ty - sy as f64;
+            let wy = bspline_weights(ty - sy as f64);
             for ix in 0..nx {
                 let tx = ix as f64 / control_spacing[2] as f64;
                 let sx = (tx.floor() as usize).min(cp_dims[2].saturating_sub(4));
-                let ux = tx - sx as f64;
+                let wx = bspline_weights(tx - sx as f64);
                 let fv = force[flat(iz, iy, ix, ny, nx)] as f64;
-                for kz in 0..4 {
-                    let bz = bspline_basis(kz, uz);
-                    for ky in 0..4 {
-                        let bzy = bz * bspline_basis(ky, uy);
-                        for kx in 0..4 {
-                            let w = bzy * bspline_basis(kx, ux);
+                for (kz, &bz) in wz.iter().enumerate() {
+                    for (ky, &by) in wy.iter().enumerate() {
+                        let bzy = bz * by;
+                        for (kx, &bx) in wx.iter().enumerate() {
+                            let w = bzy * bx;
                             let ci = flat(sz + kz, sy + ky, sx + kx, cp_dims[1], cp_dims[2]);
                             accum[ci] += w * fv;
                             weight[ci] += w;

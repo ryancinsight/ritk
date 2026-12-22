@@ -364,3 +364,117 @@ fn test_slice_render_rgb_without_bits_stored_is_rejected() {
     assert_eq!(image.size(), [2, 2]);
     assert_eq!(image.pixels()[0..4], [255, 0, 0, 255]);
 }
+
+// ── Per-plane VOI LUT Function (#1282) ──────────────────────────────────
+
+/// A two-plane acquired volume whose planes declare different VOI LUT
+/// Functions: plane 0 LINEAR, plane 1 SIGMOID. Both planes carry the same
+/// samples, 6 and 14, so any output difference is the function alone.
+fn mixed_function_volume() -> LoadedVolume {
+    let mut volume = make_volume(2, 1, 2);
+    volume.data = std::sync::Arc::new(vec![6.0, 14.0, 6.0, 14.0]);
+    volume.acquired_planes = crate::AcquiredPlanes::SourceInstances;
+    let declared = |value: &str| {
+        let mut slice = ritk_io::DicomSliceMetadata::default();
+        slice
+            .preservation
+            .object
+            .insert(ritk_io::DicomObjectNode::text(
+                ritk_io::DicomTag::new(0x0028, 0x1056),
+                "CS",
+                value,
+            ));
+        slice
+    };
+    volume.metadata = Some(Box::new(ritk_io::DicomReadMetadata {
+        dimensions: [2, 1, 2],
+        slices: vec![declared("LINEAR"), declared("SIGMOID")],
+        ..ritk_io::DicomReadMetadata::default()
+    }));
+    volume
+}
+
+#[test]
+fn test_voi_function_for_plane_resolves_each_acquired_plane() {
+    use crate::render::grayscale::voi_function_for_plane;
+    use crate::render::VoiLutFunction;
+
+    let volume = mixed_function_volume();
+    assert_eq!(
+        voi_function_for_plane(&volume, 0, 0),
+        Some(VoiLutFunction::Linear)
+    );
+    assert_eq!(
+        voi_function_for_plane(&volume, 0, 1),
+        Some(VoiLutFunction::Sigmoid)
+    );
+    // A reformat has no qualified source plane, so no per-plane function.
+    assert_eq!(voi_function_for_plane(&volume, 1, 0), None);
+}
+
+#[test]
+fn test_voi_function_for_plane_falls_back_to_the_series_declaration() {
+    use crate::render::grayscale::voi_function_for_plane;
+    use crate::render::VoiLutFunction;
+
+    let mut volume = mixed_function_volume();
+    let metadata = volume.metadata.as_deref_mut().expect("metadata");
+    for slice in &mut metadata.slices {
+        slice.preservation.object = ritk_io::DicomObjectModel::default();
+    }
+    metadata
+        .preservation
+        .object
+        .insert(ritk_io::DicomObjectNode::text(
+            ritk_io::DicomTag::new(0x0028, 0x1056),
+            "CS",
+            "SIGMOID",
+        ));
+    assert_eq!(
+        voi_function_for_plane(&volume, 0, 1),
+        Some(VoiLutFunction::Sigmoid)
+    );
+
+    // With no declaration anywhere there is nothing to resolve.
+    let metadata = volume.metadata.as_deref_mut().expect("metadata");
+    metadata.preservation.object = ritk_io::DicomObjectModel::default();
+    assert_eq!(voi_function_for_plane(&volume, 0, 1), None);
+}
+
+/// Each plane of a mixed-function series renders through its own declared
+/// function instead of the load failing on the disagreement (#1282).
+#[test]
+fn test_mixed_voi_functions_render_each_plane_with_its_own_function() {
+    use crate::render::grayscale::SliceVoi;
+
+    let volume = mixed_function_volume();
+    let wl = WindowLevel::new(10.0, 4.0);
+    let mut scratch = FrameRenderScratch::default();
+
+    // Plane 0 declares LINEAR: 6 is below the window, 14 above it.
+    let size = SliceRenderer::render_voi_rgba_into(
+        &mut scratch,
+        &volume,
+        (0, 0),
+        SliceVoi::Window(wl),
+        NamedColorMap::Grayscale,
+        false,
+    );
+    assert_eq!(size, [2, 1]);
+    let gray: Vec<u8> = scratch.rgba.chunks_exact(4).map(|p| p[0]).collect();
+    assert_eq!(gray, [0, 255]);
+
+    // Plane 1 declares SIGMOID: the same samples land inside the logistic
+    // transition instead of saturating.
+    let size = SliceRenderer::render_voi_rgba_into(
+        &mut scratch,
+        &volume,
+        (0, 1),
+        SliceVoi::Window(wl),
+        NamedColorMap::Grayscale,
+        false,
+    );
+    assert_eq!(size, [2, 1]);
+    let gray: Vec<u8> = scratch.rgba.chunks_exact(4).map(|p| p[0]).collect();
+    assert_eq!(gray, [5, 250]);
+}
