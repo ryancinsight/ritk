@@ -1,0 +1,114 @@
+name: Registration provider release diagnosis
+on:
+  push:
+    branches: ['ci/1682-resolve-registration']
+permissions:
+  contents: read
+jobs:
+  closure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      packages: ${{ steps.plan.outputs.packages }}
+      count: ${{ steps.plan.outputs.count }}
+      candidate_is_head: ${{ steps.candidate.outputs.candidate_is_head }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        with:
+          toolchain: "1.97.0"
+      - name: Verify committed hosted candidate lock (diagnostic only)
+        id: candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          echo "c5a7aeb86dff2fe81d99cb8214c2bc78bfd7443ff1e579db061cdb8d1db7a9be  Cargo.lock" | sha256sum -c -
+          cargo metadata --locked --no-deps --format-version 1 > /dev/null
+          git diff --exit-code
+          echo "candidate_is_head=true" >> "$GITHUB_OUTPUT"
+      - name: Identify exact unpublished workspace dependency closure
+        id: closure
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo metadata --locked --no-deps --format-version 1 > /tmp/ritk-metadata.json
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          from pathlib import Path
+          metadata = json.loads(Path('/tmp/ritk-metadata.json').read_text())
+          members = {p['name']: p for p in metadata['packages'] if p['id'] in metadata['workspace_members']}
+          pending = {}
+          seen = set()
+          def visit(name):
+              if name in seen:
+                  return
+              seen.add(name)
+              p = members[name]
+              version = p['version']
+              if len(name) == 1:
+                  key = '1/' + name
+              elif len(name) == 2:
+                  key = '2/' + name
+              elif len(name) == 3:
+                  key = '3/' + name[0] + '/' + name
+              else:
+                  key = name[:2] + '/' + name[2:4] + '/' + name
+              url = 'https://index.crates.io/' + key
+              try:
+                  req = urllib.request.Request(url, headers={'User-Agent': 'ritk-read-only-release-diagnostic'})
+                  with urllib.request.urlopen(req, timeout=30) as response:
+                      versions = [json.loads(line) for line in response.read().splitlines()]
+              except urllib.error.HTTPError as e:
+                  if e.code != 404:
+                      raise
+                  versions = []
+              exact = [v for v in versions if v['vers'] == version]
+              if exact:
+                  if exact[0].get('yanked'):
+                      raise SystemExit(f'Exact release {name}@{version} is yanked; review needed')
+                  print(f'INDEXED {name}@{version}')
+                  return
+              if p['publish'] == []:
+                  raise SystemExit(f'Unpublishable workspace dependency {name}@{version}')
+              pending[name] = version
+              print(f'PENDING {name}@{version}')
+              for d in p['dependencies']:
+                  # Versionless path/git dev dependencies are stripped by cargo package.
+                  if d['kind'] == 'dev' and d['req'] == '*' and (d.get('path') or d.get('source', '') and d['source'].startswith('git+')):
+                      continue
+                  if d.get('path') and d['name'] in members:
+                      print(f'EDGE {name} -> {d["name"]} {d["req"]} ({d["kind"] or "normal"})')
+                      visit(d['name'])
+          visit('ritk-registration')
+          cohort = json.dumps(pending, sort_keys=True, separators=(',', ':'))
+          print('CLOSURE ' + cohort)
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write('cohort=' + cohort + '\n')
+          PY
+      - name: Confirm earlier registry provider translation API
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo info --registry crates-io ritk-registration@0.58.0
+          find "$CARGO_HOME/registry/src" -path '*/ritk-registration-0.58.0/src/classical*' -print
+      - id: plan
+        uses: ryancinsight/atlas/.github/actions/crates-pending@1bf5e7456114e89c4f53eee3d26bb11cb045e6df
+        with:
+          command: plan
+          cohort-json: ${{ steps.closure.outputs.cohort }}
+  semver:
+    needs: closure
+    # The reusable gate checks the remote head, not the local diagnostic candidate.
+    # Run it on the actual release PR once the hosted lock is committed.
+    if: needs.closure.outputs.count != '0' && needs.closure.outputs.candidate_is_head == 'true'
+    uses: ryancinsight/atlas/.github/workflows/semver-gate.yml@1bf5e7456114e89c4f53eee3d26bb11cb045e6df
+    permissions:
+      contents: read
+    with:
+      release-gate: true
+      baseline-source: locked-registry
+      package: ${{ needs.closure.outputs.packages }}
+      rust-toolchain: "1.97.0"
