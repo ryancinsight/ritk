@@ -1,0 +1,37 @@
+name: Reusable slab output qualification
+on:
+  pull_request:
+    paths:
+      - 'crates/ritk-filter/src/projection/**'
+      - '.github/workflows/reusable-slab-output.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: 1.97.0
+          components: rustfmt, clippy
+      - name: Verify formatting and release reduction tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo fmt -p ritk-filter -- --check
+          cargo test --locked --release -p ritk-filter --lib bounded_slab -- --include-ignored --nocapture --color never | tee slab-results.txt
+          grep -F 'reusable_slab_output_matches_owned_and_retains_capacity ... ok' slab-results.txt
+          grep -F 'reusable_slab_output_release_comparison ... ok' slab-results.txt
+          grep -E '^slab_output,512x512,owned_copy_ns=[1-9][0-9]*,reused_ns=[1-9][0-9]*,temporary_bytes=1048576$' slab-results.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: reusable-slab-output
+          path: slab-results.txt
+          if-no-files-found: error
+          retention-days: 7
