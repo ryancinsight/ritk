@@ -214,14 +214,22 @@ fn reconstruct(
     } else {
         0
     };
-    let volume_bytes = decoded_buffer_bytes(volume_len)?;
+    // A direct stack moves the decoded Vec into the result. Counting it
+    // again would reject every unpadded series larger than half the budget.
+    // Transform paths retain their separate output allocation bound.
+    let volume_bytes = if plan.is_some() || needs_resample {
+        decoded_buffer_bytes(volume_len)?
+    } else {
+        0
+    };
     let padding_bytes =
         if plan.is_some() || slices.iter().any(|slice| slice.stored_padding.is_some()) {
-            let source_samples = frame_len
-                .checked_mul(slices.len())
-                .context("DICOM padding mask sample count overflow")?;
-            StoredPaddingMask::new(source_samples)
+            // Each decoded frame rounds independently to a whole mask
+            // word. The merged mask is live alongside all frame masks.
+            StoredPaddingMask::new(frame_len)
                 .capacity_bytes()
+                .checked_mul(slices.len())
+                .context("DICOM padding mask sample count overflow")?
                 .checked_add(StoredPaddingMask::new(volume_len).capacity_bytes())
                 .context("DICOM padding mask byte count overflow")?
         } else {
