@@ -236,6 +236,23 @@ impl RegisteredViewer {
         primary_window: WindowLevel,
         primary_colormap: NamedColorMap,
     ) -> Result<RgbaImage> {
+        let mut rgba = Vec::new();
+        let size = self.render_rgba_into(
+            [pane, axis, slice],
+            primary_window,
+            primary_colormap,
+            &mut rgba,
+        )?;
+        Ok(RgbaImage::new(size, rgba))
+    }
+
+    fn render_rgba_into(
+        &self,
+        [pane, axis, slice]: [usize; 3],
+        primary_window: WindowLevel,
+        primary_colormap: NamedColorMap,
+        rgba: &mut Vec<u8>,
+    ) -> Result<[usize; 2]> {
         let view = self.viewport(pane).context("unknown registered pane")?;
         let shape = self.workspace.primary().shape;
         let (width, height) = axis_slice_dimensions(shape, axis).context("invalid slice axis")?;
@@ -260,7 +277,7 @@ impl RegisteredViewer {
         // lattice. Only a visible secondary acquisition needs patient coordinates.
         let overlay = overlay.filter(|_| view.opacity > 0.0);
         let needs_reference = base != 0 || overlay.is_some_and(|index| index != 0);
-        let mut rgba = Vec::new();
+        rgba.clear();
         rgba.try_reserve_exact(count.checked_mul(4).context("RGBA size overflow")?)?;
         for row in 0..height {
             for col in 0..width {
@@ -296,7 +313,7 @@ impl RegisteredViewer {
                 rgba.extend_from_slice(&pixel);
             }
         }
-        Ok(RgbaImage::new([width, height], rgba))
+        Ok([width, height])
     }
 
     /// The actual window used by the selected base image, for host readouts.
@@ -347,11 +364,47 @@ impl RegisteredViewer {
         crate::presentation::PresentationFrame,
         crate::ui::ViewTransform,
     )> {
-        use crate::presentation::{PresentationFrame, PresentationSpacing};
-        use crate::ui::RotationSteps;
+        use crate::presentation::PresentationFrame;
         let [pane, axis, slice] = selection;
         let image = self.render(pane, axis, slice, primary_window, primary_colormap)?;
         let mut frame = PresentationFrame::from_rgba_image(image)?;
+        let (transform, spacing) = self.frame_geometry(axis, user_transform)?;
+        frame.apply_view_transform(transform, spacing, scratch)?;
+        Ok((frame, transform))
+    }
+
+    /// Native refresh stages sampling in the existing scratch allocation,
+    /// then publishes into the retained frame without a third RGBA buffer.
+    pub(crate) fn render_frame_into(
+        &self,
+        selection: [usize; 3],
+        primary_window: WindowLevel,
+        primary_colormap: NamedColorMap,
+        user_transform: crate::ui::ViewTransform,
+        frame: &mut crate::presentation::PresentationFrame,
+        scratch: &mut super::FrameRenderScratch,
+    ) -> Result<crate::ui::ViewTransform> {
+        let size = self.render_rgba_into(
+            selection,
+            primary_window,
+            primary_colormap,
+            &mut scratch.rgba,
+        )?;
+        let (transform, spacing) = self.frame_geometry(selection[1], user_transform)?;
+        frame.replace_oriented_rgba_storage(size, transform, spacing, &mut scratch.rgba)?;
+        Ok(transform)
+    }
+
+    fn frame_geometry(
+        &self,
+        axis: usize,
+        user_transform: crate::ui::ViewTransform,
+    ) -> Result<(
+        crate::ui::ViewTransform,
+        crate::presentation::PresentationSpacing,
+    )> {
+        use crate::presentation::PresentationSpacing;
+        use crate::ui::RotationSteps;
         let primary = self.workspace.primary();
         let transform = crate::ui::coordinate_system::reading_orientation(
             axis,
@@ -370,8 +423,7 @@ impl RegisteredViewer {
             RotationSteps::Ninety | RotationSteps::TwoSeventy => spacing.swapped(),
             RotationSteps::Zero | RotationSteps::OneEighty => spacing,
         };
-        frame.apply_view_transform(transform, spacing, scratch)?;
-        Ok((frame, transform))
+        Ok((transform, spacing))
     }
 
     // Keep the primary-only hot path independent of fallible registration and
