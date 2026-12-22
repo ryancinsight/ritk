@@ -93,6 +93,15 @@ slow-timeout = { period = "120s", terminate-after = 2 }
 filter = 'test(dispatch_routes_1024_to_typed_path) | test(nearest_dispatch_routes_1024_to_typed_path) | test(dispatch_4d_routes_128) | test(type_narrowing_wrapper_4d_routes_through_sealed_trait)'
 slow-timeout = { period = "120s", terminate-after = 2 }
 
+# Dense multi-view stereo + TSDF fusion test (~110 CPU-s in unoptimized debug build).
+[[profile.default.overrides]]
+filter = 'package(ritk-photogrammetry) & test(reconstructs_textured_sphere_with_moving_background_and_hand_clutter)'
+slow-timeout = { period = "180s", terminate-after = 2 }
+
+[[profile.ci.overrides]]
+filter = 'package(ritk-photogrammetry) & test(reconstructs_textured_sphere_with_moving_background_and_hand_clutter)'
+slow-timeout = { period = "180s", terminate-after = 2 }
+
 # wgpu/GPU rendering and layout tests in ritk-snap.
 # TRACK 1: commented out with the snap exclusion; restore in RITK-SNAP-RETURN-001.
 # [[profile.default.overrides]]
