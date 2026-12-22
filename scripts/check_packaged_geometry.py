@@ -35,7 +35,7 @@ def main():
     versions = {p["name"]: p["version"] for p in metadata["packages"]}
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        deps = ['aequitas = "0.11"', 'eunomia = "0.13.5"']
+        deps = ['aequitas = "0.12"', 'eunomia = "0.13.5"']
         patches = []
         for name in ("ritk-spatial", "ritk-annotation", "ritk-parcellation",
                      "ritk-diffusion-scheme"):
