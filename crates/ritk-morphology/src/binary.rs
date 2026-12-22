@@ -1,0 +1,341 @@
+//! Binary volume operations on dense [x, y, z] arrays with contiguous z.
+//! Radii are in native voxels, independent of physical voxel spacing.
+
+fn count(d: [usize; 3]) -> Option<usize> {
+    d.into_iter()
+        .try_fold(1usize, usize::checked_mul)
+        .filter(|&n| n > 0)
+}
+
+/// Keep the largest 26-connected component of the requested label. The return
+/// mask uses one for members. Equal sizes resolve to the earliest flat index.
+/// Scan whole runs along z, avoiding a work item per voxel on solid objects.
+pub fn largest_26(input: &[u8], dims: [usize; 3], label: u8) -> Option<Vec<u8>> {
+    if count(dims)? != input.len() {
+        return None;
+    }
+    let [nx, ny, nz] = dims;
+    let mut seen = vec![false; input.len()];
+    let mut best = Vec::new();
+    let mut largest = 0;
+    let mut runs = Vec::new();
+    for i in 0..input.len() {
+        if seen[i] || input[i] != label {
+            continue;
+        }
+        runs.clear();
+        let grow = |p: usize, seen: &mut [bool]| {
+            let row = p / nz * nz;
+            let mut start = p;
+            while start > row && input[start - 1] == label {
+                start -= 1;
+            }
+            let mut end = p + 1;
+            while end < row + nz && input[end] == label {
+                end += 1;
+            }
+            seen[start..end].fill(true);
+            (start, end)
+        };
+        runs.push(grow(i, &mut seen));
+        let mut size = 0;
+        let mut cursor = 0;
+        while cursor < runs.len() {
+            let (a, b) = runs[cursor];
+            cursor += 1;
+            size += b - a;
+            let x = a / nz / ny;
+            let y = a / nz % ny;
+            let left = (a % nz).saturating_sub(1);
+            let right = (b - a / nz * nz + 1).min(nz);
+            for u in x.saturating_sub(1)..=(x + 1).min(nx - 1) {
+                for v in y.saturating_sub(1)..=(y + 1).min(ny - 1) {
+                    if (u, v) == (x, y) {
+                        continue;
+                    }
+                    let row = (u * ny + v) * nz;
+                    let mut p = row + left;
+                    while p < row + right {
+                        if !seen[p] && input[p] == label {
+                            let run = grow(p, &mut seen);
+                            runs.push(run);
+                            p = run.1;
+                        } else {
+                            p += 1;
+                        }
+                    }
+                }
+            }
+        }
+        if size > largest {
+            largest = size;
+            core::mem::swap(&mut runs, &mut best);
+        }
+    }
+    let mut out = vec![0; input.len()];
+    for (a, b) in best {
+        out[a..b].fill(1);
+    }
+    Some(out)
+}
+
+// In-place separable 1D squared Euclidean distance transform (Felzenszwalb &
+// Huttenlocher parabolic lower envelope). Exact for all values < 255; values
+// saturated at 255 stay >= 255 because `square <= 225 < 255` for radius <= 15.
+fn edt_1d_sat(f: &[u8], out: &mut [u8], v: &mut [usize], z: &mut [f64]) {
+    let n = f.len();
+    if n == 0 {
+        return;
+    }
+    let mut k = 0usize;
+    let mut have = false;
+    for q in 0..n {
+        let fq = f[q];
+        if fq == u8::MAX {
+            continue;
+        }
+        if !have {
+            v[0] = q;
+            z[0] = f64::NEG_INFINITY;
+            z[1] = f64::INFINITY;
+            k = 0;
+            have = true;
+            continue;
+        }
+        let fq64 = fq as f64;
+        let q64 = q as f64;
+        let mut s;
+        loop {
+            let p = v[k];
+            let fp64 = f[p] as f64;
+            let p64 = p as f64;
+            s = ((fq64 + q64 * q64) - (fp64 + p64 * p64)) / (2.0 * (q64 - p64));
+            if s > z[k] || k == 0 {
+                break;
+            }
+            k -= 1;
+        }
+        if s > z[k] {
+            k += 1;
+            v[k] = q;
+            z[k] = s;
+            z[k + 1] = f64::INFINITY;
+        } else {
+            v[0] = q;
+            z[0] = f64::NEG_INFINITY;
+            z[1] = f64::INFINITY;
+        }
+    }
+    if !have {
+        out.fill(u8::MAX);
+        return;
+    }
+    let mut idx = 0usize;
+    for (q, dst) in out.iter_mut().enumerate() {
+        let q64 = q as f64;
+        while z[idx + 1] < q64 {
+            idx += 1;
+        }
+        let p = v[idx];
+        let diff = q as i64 - p as i64;
+        let val = f[p] as i64 + diff * diff;
+        *dst = val.min(u8::MAX as i64) as u8;
+    }
+}
+
+fn within(mut d: Vec<u8>, dims: [usize; 3], _radius: usize, square: u8) -> Vec<u8> {
+    let [nx, ny, nz] = dims;
+    let stride_x = ny * nz;
+    let max_n = nx.max(ny).max(nz);
+    let n_workers = if d.len() >= 131_072 {
+        std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1)
+            .min(nx.max(1))
+    } else {
+        1
+    };
+
+    // Z and Y passes are completely independent per X-plane: parallelize across
+    // disjoint X-plane chunks with per-worker reusable scratch buffers.
+    let process_plane = |plane: &mut [u8],
+                         line_in: &mut [u8],
+                         line_out: &mut [u8],
+                         v: &mut [usize],
+                         z: &mut [f64]| {
+        // Z axis (contiguous rows)
+        for row in plane.chunks_exact_mut(nz) {
+            if row.iter().all(|&x| x == u8::MAX) {
+                continue;
+            }
+            line_in[..nz].copy_from_slice(row);
+            edt_1d_sat(&line_in[..nz], &mut line_out[..nz], v, z);
+            row.copy_from_slice(&line_out[..nz]);
+        }
+        // Y axis (stride nz)
+        for k in 0..nz {
+            let mut any = false;
+            for j in 0..ny {
+                let val = plane[j * nz + k];
+                line_in[j] = val;
+                if val != u8::MAX {
+                    any = true;
+                }
+            }
+            if !any {
+                continue;
+            }
+            edt_1d_sat(&line_in[..ny], &mut line_out[..ny], v, z);
+            for j in 0..ny {
+                plane[j * nz + k] = line_out[j];
+            }
+        }
+    };
+
+    if n_workers <= 1 {
+        let mut line_in = vec![0u8; max_n];
+        let mut line_out = vec![0u8; max_n];
+        let mut v = vec![0usize; max_n];
+        let mut z = vec![0.0f64; max_n + 1];
+        for plane in d.chunks_exact_mut(stride_x) {
+            process_plane(plane, &mut line_in, &mut line_out, &mut v, &mut z);
+        }
+    } else {
+        let planes_per_worker = nx.div_ceil(n_workers);
+        std::thread::scope(|scope| {
+            for chunk in d.chunks_mut(planes_per_worker * stride_x) {
+                scope.spawn(move || {
+                    let mut line_in = vec![0u8; ny.max(nz)];
+                    let mut line_out = vec![0u8; ny.max(nz)];
+                    let mut v = vec![0usize; ny.max(nz)];
+                    let mut z = vec![0.0f64; ny.max(nz) + 1];
+                    for plane in chunk.chunks_exact_mut(stride_x) {
+                        process_plane(plane, &mut line_in, &mut line_out, &mut v, &mut z);
+                    }
+                });
+            }
+        });
+    }
+
+    let mut line_in = vec![0u8; nx];
+    let mut line_out = vec![0u8; nx];
+    let mut v = vec![0usize; nx];
+    let mut z = vec![0.0f64; nx + 1];
+
+    // X axis (stride ny * nz) in cache-friendly strips
+    const STRIP: usize = 32;
+    let mut strip_in = vec![0u8; nx * STRIP];
+    let mut strip_out = vec![0u8; nx * STRIP];
+    let mut yz = 0usize;
+    while yz < stride_x {
+        let w = (stride_x - yz).min(STRIP);
+        for i in 0..nx {
+            let src = &d[i * stride_x + yz..][..w];
+            strip_in[i * w..(i + 1) * w].copy_from_slice(src);
+        }
+        for c in 0..w {
+            let mut any = false;
+            for i in 0..nx {
+                let val = strip_in[i * w + c];
+                line_in[i] = val;
+                if val != u8::MAX {
+                    any = true;
+                }
+            }
+            if !any {
+                for i in 0..nx {
+                    strip_out[i * w + c] = u8::MAX;
+                }
+                continue;
+            }
+            edt_1d_sat(&line_in[..nx], &mut line_out[..nx], &mut v, &mut z);
+            for i in 0..nx {
+                strip_out[i * w + c] = line_out[i];
+            }
+        }
+        for i in 0..nx {
+            let dst = &mut d[i * stride_x + yz..][..w];
+            dst.copy_from_slice(&strip_out[i * w..(i + 1) * w]);
+        }
+        yz += w;
+    }
+
+    for x in &mut d {
+        *x = u8::from(*x <= square);
+    }
+    d
+}
+
+/// Padded spherical closing. An open erosion ball excludes points *exactly*
+/// on the radius, as in the Registered 1.13 labelmap convention. A closed
+/// erosion ball gives the usual symmetric closing. Valid radii are 1..=15.
+pub fn close_ball(
+    input: &[u8],
+    dims: [usize; 3],
+    radius: usize,
+    open_erosion: bool,
+) -> Option<Vec<u8>> {
+    if !(1..=15).contains(&radius) || count(dims)? != input.len() {
+        return None;
+    }
+    let [x, y, z] = dims;
+    let padded = [
+        x.checked_add(2 * radius)?,
+        y.checked_add(2 * radius)?,
+        z.checked_add(2 * radius)?,
+    ];
+    let mut d = vec![255; count(padded)?];
+    let row = |i: usize| ((i / y + radius) * padded[1] + (i % y + radius)) * padded[2] + radius;
+    for (i, line) in input.chunks_exact(z).enumerate() {
+        for (&val, dist) in line.iter().zip(&mut d[row(i)..][..z]) {
+            if val != 0 {
+                *dist = 0;
+            }
+        }
+    }
+    let sq = (radius * radius) as u8;
+    let mut expanded = within(d, padded, radius, sq);
+    for v in &mut expanded {
+        *v = if *v == 0 { 0 } else { 255 };
+    }
+    let border = within(expanded, padded, radius, sq - u8::from(open_erosion));
+    let mut output = Vec::with_capacity(input.len());
+    for i in 0..x * y {
+        output.extend(border[row(i)..][..z].iter().map(|v| 1 - v));
+    }
+    Some(output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn runs_connect_diagonals_but_do_not_wrap() {
+        let mut input = vec![0; 64];
+        for i in [0, 21, 42, 43, 15] {
+            input[i] = 1;
+        }
+        let out = largest_26(&input, [4, 4, 4], 1).expect("valid dimensions");
+        assert_eq!(out.iter().sum::<u8>(), 4);
+        assert_eq!(out[15], 0);
+        assert!(largest_26(&input, [4, 4, 5], 1).is_none());
+    }
+    #[test]
+    fn ball_closes_holes_without_losing_cropped_planes() {
+        let mut m = vec![1; 7 * 7 * 7];
+        m[171] = 0;
+        let out = close_ball(&m, [7; 3], 2, false).expect("valid radius");
+        assert!(out.iter().all(|&v| v == 1));
+        m.fill(0);
+        m[171] = 1;
+        assert_eq!(close_ball(&m, [7; 3], 2, false).expect("valid radius"), m);
+        assert!(close_ball(&m, [7; 3], 16, true).is_none());
+        assert_eq!(
+            close_ball(&m, [7; 3], 1, true)
+                .expect("valid radius")
+                .iter()
+                .sum::<u8>(),
+            7
+        );
+    }
+
