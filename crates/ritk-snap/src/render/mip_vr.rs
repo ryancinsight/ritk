@@ -211,7 +211,12 @@ fn render_vr_pixels(
     }
 }
 
-fn valid_presentation(volume: &LoadedVolume) -> Option<GrayscalePresentation> {
+pub(super) fn valid_presentation(volume: &LoadedVolume) -> Option<GrayscalePresentation> {
+    let [depth, rows, cols] = volume.shape;
+    let count = depth.checked_mul(rows)?.checked_mul(cols)?;
+    if count == 0 || count > volume.data.len() {
+        return None;
+    }
     match GrayscalePresentation::for_volume(volume) {
         Ok(presentation) => Some(presentation),
         Err(error) => {

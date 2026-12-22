@@ -1,9 +1,8 @@
 use std::num::NonZeroU8;
 
-use super::{
-    discrete_bin_weights, entropy, linear_bin_weights, HistogramEstimator, MutualInformationMetric,
-    NmiNormalization,
-};
+use ritk_statistics::information::parzen::shannon_entropy as entropy;
+
+use super::{resolve_axis_ranges, MutualInformationMetric, NmiNormalization};
 use crate::classical::error::{RegistrationError, Result};
 
 /// Reusable location-conditioned mutual-information metric.
@@ -127,6 +126,17 @@ impl SpatiallyConditionedMutualInformationMetric {
         let bins = self.metric.bins;
         let joint_stride = bins * bins;
         let region_count = usize::from(self.region_count.get());
+        let (fixed_resolved, moving_resolved) = resolve_axis_ranges(
+            self.metric.fixed_range,
+            self.metric.moving_range,
+            fixed,
+            moving,
+            Some((regions, region_count)),
+            mask,
+        )?;
+        let (fixed_window, moving_window) = self.metric.estimator.windows();
+        let fixed_axis = fixed_resolved.axis(fixed_window, bins)?;
+        let moving_axis = moving_resolved.axis(moving_window, bins)?;
         let mut total_mass = 0.0_f64;
         for (index, ((&fixed_value, &moving_value), &region_label)) in fixed
             .iter()
@@ -149,25 +159,18 @@ impl SpatiallyConditionedMutualInformationMetric {
                 )));
             }
 
-            let fixed_coordinate = self.metric.fixed_range.coordinate(fixed_value, bins);
-            let moving_coordinate = self.metric.moving_range.coordinate(moving_value, bins);
-            let fixed_weights = discrete_bin_weights(fixed_coordinate, bins);
-            let moving_weights = match self.metric.estimator {
-                HistogramEstimator::Discrete => discrete_bin_weights(moving_coordinate, bins),
-                HistogramEstimator::MovingLinearPartialVolume => {
-                    linear_bin_weights(moving_coordinate, bins)
-                }
-            };
+            let fixed_taps = fixed_axis.weights(fixed_value);
+            let moving_taps = moving_axis.weights(moving_value);
             let joint_offset = region * joint_stride;
             let marginal_offset = region * bins;
-            for &(fixed_bin, fixed_weight) in &fixed_weights {
+            for (fixed_bin, fixed_weight, _) in fixed_taps.iter() {
                 self.fixed_marginal[marginal_offset + fixed_bin] += fixed_weight;
-                for &(moving_bin, moving_weight) in &moving_weights {
+                for (moving_bin, moving_weight, _) in moving_taps.iter() {
                     self.joint[joint_offset + fixed_bin * bins + moving_bin] +=
                         fixed_weight * moving_weight;
                 }
             }
-            for &(moving_bin, moving_weight) in &moving_weights {
+            for (moving_bin, moving_weight, _) in moving_taps.iter() {
                 self.moving_marginal[marginal_offset + moving_bin] += moving_weight;
             }
             self.mass[region] += 1.0;

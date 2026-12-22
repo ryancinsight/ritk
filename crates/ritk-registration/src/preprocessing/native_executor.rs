@@ -3,13 +3,14 @@
 use anyhow::{Context, Result};
 use coeus_core::{ComputeBackend, CpuAddressableStorage};
 use ritk_filter::bias::{apply_n4_bias_correction_values, N4Config};
+use ritk_filter::GaussianSigma;
 use ritk_image::Image;
 use ritk_spatial::{Spacing, VolumeDims};
 
 use crate::deformable_field_ops::gaussian_smooth_with_scratch_per_axis;
 
 use super::pipeline::PreprocessingPipeline;
-use super::step::PreprocessingStep;
+use super::step::{smoothing_sigma, PreprocessingStep};
 use super::value_ops::{
     apply_mask_values, clamp_values, normalize_values, validate_mask, validate_value_count,
 };
@@ -59,20 +60,23 @@ impl PreprocessingPipeline {
                     let result = apply_mask_values(&vals, mask)?;
                     ritk_tensor_ops::native::rebuild_image(result, dims, &image, backend)?
                 }
-                PreprocessingStep::Smoothing { sigma } => {
-                    let (mut vals, dims) = ritk_tensor_ops::native::extract_image_vec(&image)
-                        .context(
+                PreprocessingStep::Smoothing { sigma } => match smoothing_sigma(*sigma)? {
+                    Some(sigma) => {
+                        let (mut vals, dims) = ritk_tensor_ops::native::extract_image_vec(&image)
+                            .context(
                             "coeus preprocessing smoothing requires contiguous f32 image data",
                         )?;
-                    smooth_values(
-                        &mut vals,
-                        dims,
-                        image.spacing(),
-                        *sigma,
-                        &mut smoothing_scratch,
-                    )?;
-                    ritk_tensor_ops::native::rebuild_image(vals, dims, &image, backend)?
-                }
+                        smooth_values(
+                            &mut vals,
+                            dims,
+                            image.spacing(),
+                            sigma,
+                            &mut smoothing_scratch,
+                        )?;
+                        ritk_tensor_ops::native::rebuild_image(vals, dims, &image, backend)?
+                    }
+                    None => image,
+                },
                 PreprocessingStep::N4BiasCorrection {
                     n_iterations,
                     n_fitting_levels,
@@ -97,19 +101,12 @@ fn smooth_values(
     vals: &mut [f32],
     dims: [usize; 3],
     spacing: &Spacing<3>,
-    sigma: f32,
+    sigma: GaussianSigma,
     scratch: &mut Vec<f32>,
 ) -> Result<()> {
     validate_value_count(vals.len(), dims, "coeus smoothing")?;
 
-    if !sigma.is_finite() {
-        anyhow::bail!("coeus smoothing sigma must be finite, got {sigma}");
-    }
-    if sigma <= 0.0 {
-        return Ok(());
-    }
-
-    let physical_sigma = f64::from(sigma);
+    let physical_sigma = sigma.get();
     let voxel_sigmas = [
         physical_sigma / spacing[0],
         physical_sigma / spacing[1],
@@ -246,19 +243,44 @@ mod tests {
         assert_close(data[26], 0.001_382_269_9, "corner voxel");
     }
 
+    /// Both executors share `smoothing_sigma` (#1618): the native one used
+    /// to skip a negative sigma and the legacy one turned `NaN`, `inf` and
+    /// negatives into `new_unchecked(1e-9)`, returning the input unsmoothed.
     #[test]
-    fn execute_native_rejects_nonfinite_smoothing_sigma() {
+    fn both_executors_reject_invalid_smoothing_sigma() {
         let backend = B::new();
-        let image = make_image(vec![1.0; 4], [1, 2, 2]);
+        for sigma in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.0] {
+            let pipeline =
+                PreprocessingPipeline::new().add_step(PreprocessingStep::Smoothing { sigma });
+            let expected = format!(
+                "preprocessing smoothing sigma must be finite and >= 0 (0 disables smoothing), got {}",
+                f64::from(sigma)
+            );
+            let native = pipeline
+                .execute_native(make_image(vec![1.0; 4], [1, 2, 2]), &backend)
+                .unwrap_err();
+            let legacy = pipeline
+                .execute(make_image(vec![1.0; 4], [1, 2, 2]))
+                .unwrap_err();
+            assert_eq!(native.to_string(), expected);
+            assert_eq!(legacy.to_string(), expected);
+        }
+    }
+
+    #[test]
+    fn both_executors_keep_zero_sigma_as_identity() {
+        let backend = B::new();
+        let values: Vec<f32> = (0..8).map(|v| v as f32).collect();
         let pipeline =
-            PreprocessingPipeline::new().add_step(PreprocessingStep::Smoothing { sigma: f32::NAN });
-
-        let err = pipeline.execute_native(image, &backend).unwrap_err();
-
-        assert_eq!(
-            err.to_string(),
-            "coeus smoothing sigma must be finite, got NaN"
-        );
+            PreprocessingPipeline::new().add_step(PreprocessingStep::Smoothing { sigma: 0.0 });
+        let native = pipeline
+            .execute_native(make_image(values.clone(), [2, 2, 2]), &backend)
+            .unwrap();
+        let legacy = pipeline
+            .execute(make_image(values.clone(), [2, 2, 2]))
+            .unwrap();
+        assert_eq!(native.data_slice().unwrap(), values.as_slice());
+        assert_eq!(legacy.data_slice().unwrap(), values.as_slice());
     }
 
     #[test]

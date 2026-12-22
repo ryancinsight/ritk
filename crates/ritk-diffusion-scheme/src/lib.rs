@@ -27,7 +27,7 @@ pub use fsl::{
 pub use gradient::{GradientDirection, GradientFrame};
 pub use mrtrix::{read_mrtrix_scheme, write_mrtrix_scheme};
 pub use scheme::GradientScheme;
-pub use weighting::DiffusionWeighting;
+pub use weighting::{diffusivity_from_mm2_per_s, diffusivity_in_mm2_per_s, DiffusionWeighting};
 
 /// Default scanner-facing threshold separating baseline and weighted volumes,
 /// in seconds per square millimeter.
@@ -39,3 +39,5 @@ pub const DEFAULT_B0_THRESHOLD_SECONDS_PER_SQUARE_MILLIMETER: f64 = 50.0;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_units;

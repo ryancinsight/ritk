@@ -42,11 +42,12 @@
 //! - ITK: `itk::LevelSetMotionRegistrationFilter`.
 
 use crate::deformable_field_ops::{
-    compute_gradient, compute_mse_inplace, validate_image_pair, warp_image_into, CpuFieldSmoother,
-    FieldSmoother, VectorField, VectorFieldMut,
+    checked_field_sigma, compute_gradient, compute_mse_inplace, validate_image_pair,
+    warp_image_into, CpuFieldSmoother, FieldSmoother, VectorField, VectorFieldMut,
 };
 use crate::demons::config::DemonsResult;
 use crate::error::RegistrationError;
+use ritk_filter::GaussianSigma;
 use ritk_spatial::VolumeDims;
 
 /// Level-set motion registration filter.
@@ -66,7 +67,9 @@ pub struct LevelSetMotionRegistration {
     /// Number of outer PDE iterations.
     pub number_of_iterations: usize,
     /// Gaussian regularisation σ applied to the displacement field after each
-    /// iteration (voxels). Set to 0.0 to disable smoothing.
+    /// iteration (voxels). Set to 0.0 to disable smoothing; a negative, `NaN`
+    /// or infinite σ is rejected by [`register`](Self::register) and
+    /// [`register_with`](Self::register_with) (#1618).
     pub smoothing_sigma: f32,
     /// α² in the force denominator: `|∇F|² + α²`.
     ///
@@ -108,9 +111,22 @@ impl LevelSetMotionRegistration {
         dims: [usize; 3],
         spacing: [f64; 3],
     ) -> Result<DemonsResult, RegistrationError> {
-        let sigma = self.smoothing_sigma as f64;
+        let sigma = self
+            .checked_smoothing_sigma()?
+            .map_or(0.0, GaussianSigma::get);
         let mut smoother = CpuFieldSmoother::new(dims, sigma);
         self.register_with(fixed, moving, dims, spacing, &mut smoother)
+    }
+
+    /// Validate `smoothing_sigma` through the shared
+    /// [`checked_field_sigma`] boundary check: `0` disables smoothing,
+    /// anything negative or not finite is an error. `NaN > 0.0` is false, so an
+    /// unchecked `NaN` used to skip regularisation silently (#1618).
+    fn checked_smoothing_sigma(&self) -> Result<Option<GaussianSigma>, RegistrationError> {
+        checked_field_sigma(
+            "level-set motion smoothing_sigma",
+            f64::from(self.smoothing_sigma),
+        )
     }
 
     /// Register `moving` to `fixed` with a pluggable [`FieldSmoother`].
@@ -119,7 +135,8 @@ impl LevelSetMotionRegistration {
     /// implementation — so the smoother is chosen at the call site.
     ///
     /// # Errors
-    /// Returns [`RegistrationError`] if lengths or dims are inconsistent.
+    /// Returns [`RegistrationError`] if lengths or dims are inconsistent, or
+    /// `smoothing_sigma` is negative, `NaN` or infinite.
     pub fn register_with(
         &self,
         fixed: &[f32],
@@ -128,6 +145,7 @@ impl LevelSetMotionRegistration {
         spacing: [f64; 3],
         smoother: &mut impl FieldSmoother,
     ) -> Result<DemonsResult, RegistrationError> {
+        let smooth = self.checked_smoothing_sigma()?.is_some();
         let [nz, ny, nx] = dims;
         let n = nz * ny * nx;
         validate_image_pair(fixed, moving, dims)?;
@@ -175,8 +193,7 @@ impl LevelSetMotionRegistration {
             }
 
             // Gaussian regularisation of the accumulated displacement field.
-            // A sigma of 0.0 is a no-op in CpuFieldSmoother.
-            if self.smoothing_sigma > 0.0 {
+            if smooth {
                 smoother.smooth_field(&mut disp_z, &mut disp_y, &mut disp_x);
             }
 

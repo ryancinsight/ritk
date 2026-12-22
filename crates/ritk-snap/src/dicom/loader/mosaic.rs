@@ -146,7 +146,7 @@ impl Mosaic {
             return Ok(volume);
         };
         let padding = untile(data, &volume.padding, rows, cols, side, plan.count, budget)?;
-        volume.padding = padding;
+        volume.padding = padding.into_shared();
         volume.origin = origin;
         for (row, n) in volume.direction.chunks_exact_mut(3).zip(plan.normal) {
             row[0] = n;

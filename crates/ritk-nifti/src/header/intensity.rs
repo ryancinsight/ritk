@@ -1,43 +1,79 @@
 //! Scalar sample conversion from the stored representation to compute intensities.
 
 use super::{NiftiDatatype, NiftiHeader, NiftiLane};
-use anyhow::{bail, Result};
+use anyhow::Result;
 use ritk_image_io::{CalibrationError, LinearCalibration};
 
 impl NiftiHeader {
-    /// A zero slope disables both scaling fields under NIfTI's data scaling rule.
+    /// A zero or non-finite slope disables both scaling fields under NIfTI's data scaling rule.
     /// Otherwise the coefficients must represent a finite linear transform.
     pub(crate) fn linear_calibration(&self) -> Result<Option<LinearCalibration>, CalibrationError> {
-        if self.scl_slope == 0.0 {
+        if self.scl_slope == 0.0 || !self.scl_slope.is_finite() {
             return Ok(None);
         }
         LinearCalibration::new(self.scl_slope, self.scl_inter).map(Some)
     }
 
+    /// Decode stored voxel lanes into compute `f32` intensities.
+    ///
+    /// All ten standard scalar NIfTI datatypes are supported.
+    ///
+    /// When `calibration` is present, scaling runs in `f64` via fused
+    /// multiply-add (`slope.mul_add(value, intercept)`) and narrows to `f32`
+    /// only once at the end, so a large integer minus an offset retains its
+    /// low bits. Narrowing `i64`/`u64`/`f64` to `f32` (and `i64`/`u64` above
+    /// `2^53` to `f64` during calibration) rounds with Rust's IEEE `as`
+    /// conversion; unscaled `f32` is returned bit-identically (preserving
+    /// signed zero and NaN payload bits).
     pub(crate) fn decode_intensities(
         &self,
         bytes: &[u8],
         calibration: Option<LinearCalibration>,
     ) -> Result<Vec<f32>> {
         let values = match self.datatype {
-            NiftiDatatype::Uint8 => self.convert_lanes::<u8, 1>(bytes, calibration, f32::from),
-            // Every 16-bit unsigned sample is exactly representable in binary32.
-            NiftiDatatype::Uint16 => self.convert_lanes::<u16, 2>(bytes, calibration, f32::from),
-            NiftiDatatype::Int16 => self.convert_lanes::<i16, 2>(bytes, calibration, f32::from),
-            NiftiDatatype::Int32 => self.convert_lanes::<i32, 4>(bytes, calibration, |v| v as f32),
-            NiftiDatatype::Uint32 => self.convert_lanes::<u32, 4>(bytes, calibration, |v| v as f32),
-            NiftiDatatype::Float32 => self.convert_lanes::<f32, 4>(bytes, calibration, |v| v),
-            datatype => bail!(
-                "NIfTI image convenience reader does not support stored datatype {datatype:?}"
-            ),
+            NiftiDatatype::Uint8 => {
+                self.convert_lanes::<u8, 1>(bytes, calibration, f64::from, f32::from)
+            }
+            NiftiDatatype::Int8 => {
+                self.convert_lanes::<i8, 1>(bytes, calibration, f64::from, f32::from)
+            }
+            // Every 16-bit unsigned or signed sample is exactly representable in binary32.
+            NiftiDatatype::Uint16 => {
+                self.convert_lanes::<u16, 2>(bytes, calibration, f64::from, f32::from)
+            }
+            NiftiDatatype::Int16 => {
+                self.convert_lanes::<i16, 2>(bytes, calibration, f64::from, f32::from)
+            }
+            NiftiDatatype::Int32 => {
+                self.convert_lanes::<i32, 4>(bytes, calibration, f64::from, |v| v as f32)
+            }
+            NiftiDatatype::Uint32 => {
+                self.convert_lanes::<u32, 4>(bytes, calibration, f64::from, |v| v as f32)
+            }
+            // 64-bit integers narrow to f32 (and to f64 above 2^53 when calibrated);
+            // unscaled casts round once directly to f32.
+            NiftiDatatype::Int64 => {
+                self.convert_lanes::<i64, 8>(bytes, calibration, |v| v as f64, |v| v as f32)
+            }
+            NiftiDatatype::Uint64 => {
+                self.convert_lanes::<u64, 8>(bytes, calibration, |v| v as f64, |v| v as f32)
+            }
+            NiftiDatatype::Float32 => {
+                self.convert_lanes::<f32, 4>(bytes, calibration, f64::from, |v| v)
+            }
+            // f64 samples narrow to f32 after any fused f64 calibration.
+            NiftiDatatype::Float64 => {
+                self.convert_lanes::<f64, 8>(bytes, calibration, |v| v, |v| v as f32)
+            }
         };
         Ok(values)
     }
 
-    fn convert_lanes<T: NiftiLane<N> + Into<f64>, const N: usize>(
+    fn convert_lanes<T: NiftiLane<N>, const N: usize>(
         &self,
         bytes: &[u8],
         calibration: Option<LinearCalibration>,
+        to_f64: impl Fn(T) -> f64,
         unscaled: impl Fn(T) -> f32,
     ) -> Vec<f32> {
         // Header and payload validation has already established exactly N bytes per lane.
@@ -45,12 +81,13 @@ impl NiftiHeader {
         debug_assert!(remainder.is_empty());
         let stored = lanes.iter().map(|lane| self.read_lane::<T, N>(*lane));
         if let Some(scale) = calibration {
-            // All supported integer and binary32 lanes are exact in binary64.
+            // 8/16/32-bit integers and binary32 lanes are exact in binary64;
+            // 64-bit integers above 2^53 round once on entry to binary64.
             // NIfTI-2 coefficients are binary64. Narrow only after applying
             // both coefficients, so a large integer minus an offset retains
             // its low bits. The fused operation rounds the affine sum once.
             return stored
-                .map(|v| scale.slope().mul_add(v.into(), scale.intercept()) as f32)
+                .map(|v| scale.slope().mul_add(to_f64(v), scale.intercept()) as f32)
                 .collect();
         }
         // In particular, a binary32 identity decode retains signed zero and NaN bits.

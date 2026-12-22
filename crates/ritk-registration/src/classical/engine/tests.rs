@@ -331,7 +331,7 @@ fn intensity_registration_reports_final_transform_metric() {
     let metric = MutualInformationMetric::default();
     let registration = ImageRegistration::with_config(config, metric.clone());
     let transformed = crate::classical::spatial::apply_transform(&volume, &initial);
-    let expected = metric.compute(&transformed, &volume).expect("equal shapes");
+    let expected = metric.compute(&volume, &transformed).expect("equal shapes");
     let untransformed = metric.compute(&volume, &volume).expect("equal shapes");
 
     let rigid = registration
@@ -401,7 +401,7 @@ fn translation_mutual_information_recovers_known_shift() {
     ]);
     let moving = crate::classical::spatial::apply_transform(&fixed, &generating_transform);
     let metric = MutualInformationMetric::new(16, 0.0, 60.0).expect("valid metric");
-    let initial_similarity = metric.compute(&moving, &fixed).expect("equal shapes");
+    let initial_similarity = metric.compute(&fixed, &moving).expect("equal shapes");
     let registration = ImageRegistration::with_config(
         ClassicalConfig {
             max_iterations: 4,
@@ -424,3 +424,6 @@ fn translation_mutual_information_recovers_known_shift() {
     assert_eq!(result.transform.0[11], 0.0);
     assert!(result.quality.mutual_information > initial_similarity);
 }
+
+#[path = "mi_shear_tests.rs"]
+mod mi_shear_tests;

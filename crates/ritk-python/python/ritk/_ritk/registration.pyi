@@ -69,7 +69,12 @@ def level_set_motion_register(
     intensity_difference_threshold: float = 0.001,
 ) -> tuple[Image, Image]:
     """Level-set motion registration (Thirion demons variant with fixed-image gradient).
-    ITK Parity: LevelSetMotionRegistrationFilter."""
+    ITK Parity: LevelSetMotionRegistrationFilter.
+
+    Raises:
+        ValueError: if smoothing_sigma is negative, NaN or infinite (0 disables
+            smoothing).
+    """
     ...
 
 def syn_register(
@@ -80,7 +85,15 @@ def syn_register(
     cc_radius: int = 2,
     gradient_step: float = 0.25,
     convergence_threshold: float = 1e-8,
-) -> tuple[Image, Image]: ...
+) -> tuple[Image, Image]:
+    """Greedy SyN registration with local cross-correlation.
+
+    Raises:
+        ValueError: if sigma_smooth is negative, NaN or infinite (0 disables
+            smoothing).
+    """
+    ...
+
 def bspline_ffd_register(
     fixed: Image,
     moving: Image,
@@ -100,7 +113,15 @@ def multires_syn_register(
     inverse_consistency: bool = True,
     gradient_step: float = 0.25,
     convergence_threshold: float = 1e-8,
-) -> tuple[Image, Image]: ...
+) -> tuple[Image, Image]:
+    """Multi-resolution SyN registration.
+
+    Raises:
+        ValueError: if sigma_smooth is negative, NaN or infinite (0 disables
+            smoothing).
+    """
+    ...
+
 def bspline_syn_register(
     fixed: Image,
     moving: Image,
@@ -112,7 +133,15 @@ def bspline_syn_register(
     cc_radius: int = 2,
     regularization_weight: float = 0.001,
     gradient_step: float = 0.25,
-) -> tuple[Image, Image]: ...
+) -> tuple[Image, Image]:
+    """BSpline SyN registration.
+
+    Raises:
+        ValueError: if sigma_smooth is negative, NaN or infinite (0 disables
+            smoothing).
+    """
+    ...
+
 def lddmm_register(
     fixed: Image,
     moving: Image,
@@ -130,7 +159,15 @@ def build_atlas(
     sigma_smooth: float = 3.0,
     cc_radius: int = 2,
     gradient_step: float = 0.25,
-) -> tuple[Image, list[float]]: ...
+) -> tuple[Image, list[float]]:
+    """Groupwise atlas construction with multi-resolution SyN.
+
+    Raises:
+        ValueError: if sigma_smooth is negative, NaN or infinite (0 disables
+            smoothing).
+    """
+    ...
+
 def majority_vote_fusion(
     atlas_labels: list[Image],
 ) -> tuple[Image, Image]: ...

@@ -55,7 +55,7 @@ impl PresentationFrame {
 /// Straight RGBA source-over. Both weights have denominator 255² and
 /// sum to at most 255². Divide by the unrounded sum to recover straight
 /// channels. Each numerator including rounding is below 2²⁴.
-fn compose(pixel: &mut [u8], color: [u8; 4]) {
+pub(crate) fn compose(pixel: &mut [u8], color: [u8; 4]) {
     let opacity = u32::from(color[3]);
     if opacity == 0 {
         return;

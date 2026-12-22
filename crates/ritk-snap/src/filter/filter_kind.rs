@@ -1,6 +1,7 @@
 use crate::filter::serde_helper::BedSeparationConfigSerde;
 use ritk_filter::{
-    BedSeparationConfig, BinarizationThreshold, ClampPolicy, Connectivity, ForegroundValue,
+    BedSeparationConfig, BinarizationThreshold, ClampPolicy, Connectivity, Foreground,
+    ForegroundValue,
 };
 use serde::{Deserialize, Serialize};
 
@@ -82,38 +83,38 @@ pub enum FilterKind {
     BinaryErode {
         /// Structuring element half-width in voxels.
         radius: usize,
-        /// Voxel intensity treated as foreground. Default: 1.0.
-        foreground_value: ForegroundValue,
+        /// Foreground predicate; use [`Foreground::BINARY_MASK`] (`v > 0.5`) for a 0/1 mask.
+        foreground: Foreground,
     },
 
     #[doc = include_str!("variant_docs/binary_dilate.md")]
     BinaryDilate {
         /// Structuring element half-width in voxels.
         radius: usize,
-        /// Voxel intensity treated as foreground. Default: 1.0.
-        foreground_value: ForegroundValue,
+        /// Foreground predicate; use [`Foreground::BINARY_MASK`] (`v > 0.5`) for a 0/1 mask.
+        foreground: Foreground,
     },
 
     #[doc = include_str!("variant_docs/binary_closing.md")]
     BinaryClosing {
         /// Structuring element half-width in voxels.
         radius: usize,
-        /// Voxel intensity treated as foreground. Default: 1.0.
-        foreground_value: ForegroundValue,
+        /// Foreground predicate; use [`Foreground::BINARY_MASK`] (`v > 0.5`) for a 0/1 mask.
+        foreground: Foreground,
     },
 
     #[doc = include_str!("variant_docs/binary_opening.md")]
     BinaryOpening {
         /// Structuring element half-width in voxels.
         radius: usize,
-        /// Voxel intensity treated as foreground. Default: 1.0.
-        foreground_value: ForegroundValue,
+        /// Foreground predicate; use [`Foreground::BINARY_MASK`] (`v > 0.5`) for a 0/1 mask.
+        foreground: Foreground,
     },
 
     #[doc = include_str!("variant_docs/binary_fillhole.md")]
     BinaryFillhole {
-        /// Voxel intensity treated as foreground. Default: 1.0.
-        foreground_value: ForegroundValue,
+        /// Foreground predicate; use [`Foreground::BINARY_MASK`] (`v > 0.5`) for a 0/1 mask.
+        foreground: Foreground,
     },
 
     #[doc = include_str!("variant_docs/grayscale_closing.md")]
@@ -244,8 +245,9 @@ pub enum FilterKind {
     BinaryContour {
         /// Voxel neighborhood connectivity.
         connectivity: Connectivity,
-        /// Foreground voxel value. Default: 1.0.
-        foreground_value: ForegroundValue,
+        /// Foreground predicate; border voxels are written as its
+        /// `output_value()`; use [`Foreground::BINARY_MASK`] (`v > 0.5`) for a 0/1 mask.
+        foreground: Foreground,
     },
 
     /// Extract boundaries between label regions (ITK `LabelContourImageFilter`).
@@ -264,8 +266,9 @@ pub enum FilterKind {
         birth_threshold: usize,
         /// Min foreground neighbours needed for survival (foreground→foreground).
         survival_threshold: usize,
-        /// Foreground voxel value. Default: 1.0.
-        foreground_value: ForegroundValue,
+        /// Foreground predicate; born and surviving voxels are written as its
+        /// `output_value()`; use [`Foreground::BINARY_MASK`] (`v > 0.5`) for a 0/1 mask.
+        foreground: Foreground,
         /// Background voxel value. Default: 0.0.
         background_value: f32,
     },
@@ -440,3 +443,7 @@ pub enum FilterKind {
         num_cross_samples: u32,
     },
 }
+
+#[cfg(test)]
+#[path = "tests_filter_kind.rs"]
+mod tests;
