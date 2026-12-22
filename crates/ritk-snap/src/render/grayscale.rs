@@ -305,6 +305,10 @@ pub enum GrayscalePresentationError {
     /// first item has no LUT Descriptor or LUT Data.
     #[error("DICOM VOI LUT Sequence has no usable window and no LUT Descriptor and LUT Data")]
     UnsupportedVoiLutSequence,
+    /// Retained for source compatibility with callers matching this error.
+    /// Mixed valid functions are now resolved per acquired plane.
+    #[error("DICOM VOI LUT Function differs across slices")]
+    InconsistentVoiFunction,
 }
 
 /// Window centre and width used for display mapping.
