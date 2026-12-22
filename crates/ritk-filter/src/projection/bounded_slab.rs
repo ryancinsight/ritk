@@ -309,8 +309,15 @@ mod tests {
                 let padding = |voxel: [usize; 3]| voxel[1] == 1;
                 let expected = project_inclusive_slab(&samples, shape, range, padding, statistic)
                     .expect("owned");
-                project_inclusive_slab_into(&samples, shape, range, padding, statistic, &mut output)
-                    .expect("reused");
+                project_inclusive_slab_into(
+                    &samples,
+                    shape,
+                    range,
+                    padding,
+                    statistic,
+                    &mut output,
+                )
+                .expect("reused");
                 assert_eq!(output.len(), expected.len());
                 assert!(output
                     .iter()
@@ -394,11 +401,13 @@ mod tests {
         }
         old_times.sort_unstable();
         new_times.sort_unstable();
-        println!(
-            "slab_output,512x512,owned_copy_ns={},reused_ns={},temporary_bytes={}",
+        let report = format!(
+            "slab_output,512x512,owned_copy_ns={},reused_ns={},temporary_bytes={}\n",
             old_times[5],
             new_times[5],
             512 * 512 * std::mem::size_of::<f32>()
         );
+        let report_path = std::env::var_os("RITK_SLAB_OUTPUT_REPORT").expect("report path");
+        std::fs::write(report_path, report).expect("write timing report");
     }
 }
