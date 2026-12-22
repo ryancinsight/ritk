@@ -77,6 +77,51 @@ fn render_mip_pixels(
     rgba: &mut [u8],
 ) {
     let [depth, rows, cols] = volume.shape;
+    let plane = rows * cols;
+    if depth < 2 || plane < MIP_TILE || !volume.padding.is_empty() {
+        render_mip_pixels_strided(volume, presentation, wl, colormap, rgba);
+        return;
+    }
+
+    // Callers have already validated a nonempty scalar volume and its
+    // checked sample count. Process adjacent rays in small tiles so each
+    // source-plane access is contiguous, with no heap scratch or volume copy.
+    let mut maxima = [0.0_f32; MIP_TILE];
+    for start in (0..plane).step_by(MIP_TILE) {
+        let end = (start + MIP_TILE).min(plane);
+        let tile = &mut maxima[..end - start];
+        // Seed from the first plane, not a finite sentinel: retain the old
+        // f32::max handling of all-NaN, infinite and signed-zero rays.
+        tile.copy_from_slice(&volume.data[start..end]);
+        for z in 1..depth {
+            let offset = z * plane;
+            for (maximum, &sample) in tile
+                .iter_mut()
+                .zip(&volume.data[offset + start..offset + end])
+            {
+                *maximum = maximum.max(sample);
+            }
+        }
+        for (pixel, &value) in rgba[start * 4..end * 4]
+            .chunks_exact_mut(4)
+            .zip(tile.iter())
+        {
+            pixel.copy_from_slice(&map_scalar_value(value, presentation, wl, colormap));
+        }
+    }
+}
+
+const MIP_TILE: usize = 256;
+
+// Preserve the padding-aware reduction and tiny-frame path exactly.
+fn render_mip_pixels_strided(
+    volume: &LoadedVolume,
+    presentation: GrayscalePresentation,
+    wl: WindowLevel,
+    colormap: NamedColorMap,
+    rgba: &mut [u8],
+) {
+    let [depth, rows, cols] = volume.shape;
     for row in 0..rows {
         for col in 0..cols {
             let mut max_val = None;
@@ -282,3 +327,7 @@ fn invalid_image() -> RgbaImage {
 #[cfg(test)]
 #[path = "tests_vr_transfer.rs"]
 mod tests_vr_transfer;
+
+#[cfg(test)]
+#[path = "tests_mip_tile.rs"]
+mod tests_mip_tile;
