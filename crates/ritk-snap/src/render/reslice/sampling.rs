@@ -291,10 +291,10 @@ mod nearest_tests {
     #[test]
     fn nearest_voxel_preserves_ties_and_tolerated_edges() {
         let shape = [3, 4, 1];
-        assert_eq!(nearest_voxel([0.5, 1.5, 0.0], shape).unwrap(), [1, 2, 0]);
+        assert_eq!(nearest_voxel([0.5, 1.5, 0.0], shape), Ok([1, 2, 0]));
         assert_eq!(
-            nearest_voxel([-f64::EPSILON, 3.0 + f64::EPSILON * 4.0, 0.0], shape).unwrap(),
-            [0, 3, 0]
+            nearest_voxel([-f64::EPSILON, 3.0 + f64::EPSILON * 4.0, 0.0], shape),
+            Ok([0, 3, 0])
         );
         for coordinate in [
             [-0.01, 1.0, 0.0],
