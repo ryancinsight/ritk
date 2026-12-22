@@ -48,6 +48,8 @@ impl RtRoiInfo {
             return None;
         }
 
+        let grid_origin = origin.map(gaia_cartesian::WorldPosition::from_length);
+        let grid_spacing = spacing.map(gaia_cartesian::AxisSpacing::from_length);
         let mut polygons_by_slice: BTreeMap<usize, Vec<RasterPolygon>> = BTreeMap::new();
         for contour in &roi.contours {
             if !contour.geometric_type.is_closed() {
@@ -60,7 +62,12 @@ impl RtRoiInfo {
             let voxels: Vec<[f64; 3]> = contour
                 .points
                 .iter()
-                .map(|p| gaia_cartesian::world_to_index(*p, vol_origin, vol_spacing, &inverse))
+                .map(|p| {
+                    let point = p.map(|mm| {
+                        gaia_cartesian::WorldPosition::from_length(Length::from_unit::<Millimeter>(mm))
+                    });
+                    gaia_cartesian::world_to_index(point, grid_origin, grid_spacing, &inverse)
+                })
                 .collect();
 
             if voxels.iter().flatten().any(|v| !v.is_finite()) {

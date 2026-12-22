@@ -18,16 +18,22 @@ jobs:
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
         with:
           toolchain: '1.97.0'
+          components: rustfmt
       - name: Resolve coordinated versions in the runner workspace only
         run: |
           cargo metadata --filter-platform x86_64-unknown-linux-gnu --format-version 1 > /dev/null
           git diff --stat
           cargo tree --locked -p ritk-nifti --edges normal | grep -E 'aequitas|gaia-|leto v' | sort -u
+      - name: Format touched Rust files and retain the candidate patch
+        run: |
+          git diff --name-only b85c184d39716d19ee08236e9e81a01507a92464 -- '*.rs' | xargs -r rustfmt --edition 2024 --config skip_children=true
+          git diff b85c184d39716d19ee08236e9e81a01507a92464 -- Cargo.toml Cargo.lock crates > candidate.patch
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: resolved-provider-manifest
           path: |
             Cargo.lock
             Cargo.toml
+            candidate.patch
       - run: cargo check --locked -p ritk-nifti -p ritk-analyze -p ritk-registration --all-targets --keep-going
       - run: cargo check --locked --workspace --lib --keep-going
