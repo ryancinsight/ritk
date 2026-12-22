@@ -10,12 +10,13 @@ use metis_platform::{Color, Framebuffer, Rect};
 use std::path::Path;
 
 const ROW: i32 = 32;
-const LAST: usize = 6;
+const LAST: usize = 7;
 
 pub(super) struct PatientTab {
     db: PatientDatabase,
-    records: Vec<(String, u64)>,
-    selected: usize,
+    records: Vec<(String, Vec<u64>)>,
+    revision: usize,
+    selected: Option<usize>,
     expanded: bool,
     pressed: Option<usize>,
     status: &'static str,
@@ -24,26 +25,48 @@ pub(super) struct PatientTab {
 impl PatientTab {
     pub(super) fn open(root: &Path) -> Result<Self> {
         let db = PatientDatabase::open(root)?;
-        let records = db.list()?.into_iter().collect();
+        let records = db.history()?.into_iter().collect();
         Ok(Self {
             db,
             records,
-            selected: 0,
+            selected: Some(0),
+            revision: 0,
             expanded: true,
             pressed: None,
             status: "Select or add a patient",
         })
     }
 
+    fn selection(&self) -> Option<(&str, u64)> {
+        let (id, versions) = self.records.get(self.selected?)?;
+        Some((id, *versions.get(self.revision)?))
+    }
+
     fn refresh(&mut self) -> Result<()> {
-        let current = self.records.get(self.selected);
-        let records: Vec<_> = self.db.list()?.into_iter().collect();
-        self.selected = current
-            .and_then(|(id, _)| records.iter().position(|entry| entry.0 == *id))
-            .unwrap_or(0);
+        let records: Vec<_> = self.db.history()?.into_iter().collect();
+        let current = self.selection();
+        let restored = current.and_then(|(id, version)| {
+            let index = records.iter().position(|entry| entry.0 == id)?;
+            let revision = records[index].1.iter().position(|&v| v == version)?;
+            Some((index, revision))
+        });
+        self.status = if restored.is_none() && !records.is_empty() {
+            "Select a patient with Next"
+        } else {
+            "Catalog refreshed"
+        };
+        self.selected = restored.map(|pair| pair.0);
+        self.revision = restored.map_or(0, |pair| pair.1);
         self.records = records;
-        self.status = "Catalog refreshed";
         Ok(())
+    }
+
+    fn select_patient(&mut self, index: usize) {
+        if Some(index) != self.selected && index < self.records.len() {
+            self.selected = Some(index);
+            self.revision = 0;
+            self.status = "Latest saved revision";
+        }
     }
 
     fn add(&mut self, path: &Path) -> Result<()> {
@@ -59,11 +82,13 @@ impl PatientTab {
         let id = format!("case-{next:06}");
         self.db.append(&id, 0, path)?;
         self.refresh()?;
-        self.selected = self
+        let index = self
             .records
             .iter()
             .position(|entry| entry.0 == id)
             .context("patient no longer available")?;
+        self.selected = Some(index);
+        self.revision = 0;
         self.status = "Patient added. Open to review.";
         Ok(())
     }
@@ -86,18 +111,41 @@ impl PatientTab {
                 }
             }
             2 => self.refresh()?,
-            3 => self.selected = self.selected.saturating_sub(1),
-            4 => self.selected = (self.selected + 1).min(self.records.len().saturating_sub(1)),
+            3 => {
+                let index = self.selected.unwrap_or(self.records.len());
+                self.select_patient(index.saturating_sub(1));
+            }
+            4 => {
+                let last = self.records.len().saturating_sub(1);
+                self.select_patient(self.selected.map_or(0, |i| (i + 1).min(last)));
+            }
             5 => {
                 if viewer.registered.is_none() && viewer.app.loaded.is_some() {
                     self.status = "Close the editable study first.";
                     return Ok(());
                 }
-                let (id, version) = self.records.get(self.selected).context("no selection")?;
-                viewer.open_registered_path(&self.db.manifest(id, *version)?)?;
+                let Some((id, version)) = self.selection() else {
+                    self.status = "Add or select a patient first";
+                    return Ok(());
+                };
+                viewer.open_registered_path(&self.db.manifest(id, version)?)?;
                 let state = viewer.registered.as_mut().context("missing workspace")?;
-                state.patient = Some((id.clone(), *version));
+                state.patient = Some((id.to_owned(), version));
                 self.expanded = false;
+            }
+            6 | 7 => {
+                if let Some((_, versions)) = self.selected.and_then(|i| self.records.get(i)) {
+                    self.revision = if row == 6 {
+                        (self.revision + 1).min(versions.len().saturating_sub(1))
+                    } else {
+                        self.revision.saturating_sub(1)
+                    };
+                    self.status = if self.revision == 0 {
+                        "Latest saved revision"
+                    } else {
+                        "Earlier revision selected"
+                    };
+                }
             }
             _ => {}
         }
@@ -193,14 +241,15 @@ impl PatientTab {
         let active = Color::rgb(28, 104, 143);
         paint_row(&mut overlay, Self::rect(0), &title, active, style);
         if self.expanded {
-            let selection = match self.records.get(self.selected) {
+            let selection = match self.selection() {
                 Some((id, version)) => {
-                    let key = if anonymize { "Patient" } else { id.as_str() };
-                    let position = self.selected + 1;
+                    let key = if anonymize { "Patient" } else { id };
+                    let position = self.selected.unwrap_or_default() + 1;
                     let count = self.records.len();
-                    format!("Open {position} / {count}   {key}   v{version}")
+                    format!("Open v{version}   {position}/{count}   {key}")
                 }
-                None => "No saved patients".to_owned(),
+                None if self.records.is_empty() => "No saved patients".to_owned(),
+                None => "No patient selected".to_owned(),
             };
             let rows = [
                 "Add patient from workspace...",
@@ -208,6 +257,8 @@ impl PatientTab {
                 "Previous patient",
                 "Next patient",
                 &selection,
+                "Older revision",
+                "Newer revision",
                 self.status,
             ];
             for (index, text) in rows.into_iter().enumerate() {
@@ -249,6 +300,63 @@ mod tests {
         assert!(viewer
             .reduce_events(events.into_boxed_slice(), 0.)?
             .is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn registered_patient_tab_browses_and_pins_revisions() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let source = root.path().join("workspace.json");
+        save_to_file(&fixture(&source)?, &source)?;
+        let catalog = root.path().join("db");
+        let writer = PatientDatabase::open(&catalog)?;
+        writer.append("case-a", 0, &source)?;
+        writer.append("case-a", 1, &source)?;
+        writer.append("case-b", 0, &source)?;
+        let mut viewer = super::super::startup::create_session(
+            None,
+            None,
+            false,
+            NativePresentationSelection::Responsive,
+            false,
+            None,
+            Arc::default(),
+        )?;
+        viewer.patient_tab = Some(PatientTab::open(&catalog)?);
+        viewer.refresh_frame()?;
+        let selected = |viewer: &NativeViewerSession| {
+            viewer
+                .patient_tab
+                .as_ref()
+                .and_then(PatientTab::selection)
+                .map(|(id, version)| (id.to_owned(), version))
+        };
+        assert_eq!(selected(&viewer), Some(("case-a".into(), 2)));
+        click(&mut viewer, 6)?;
+        click(&mut viewer, 6)?;
+        writer.append("case-a", 2, &source)?;
+        click(&mut viewer, 2)?;
+        assert_eq!(selected(&viewer), Some(("case-a".into(), 1)));
+        click(&mut viewer, 5)?;
+        let active = viewer.registered.as_ref().context("historical subject")?;
+        assert_eq!(active.patient, Some(("case-a".into(), 1)));
+        click(&mut viewer, 0)?;
+        click(&mut viewer, 7)?;
+        assert_eq!(selected(&viewer), Some(("case-a".into(), 2)));
+        click(&mut viewer, 4)?;
+        assert_eq!(selected(&viewer), Some(("case-b".into(), 1)));
+        click(&mut viewer, 3)?;
+        click(&mut viewer, 7)?;
+        assert_eq!(selected(&viewer), Some(("case-a".into(), 3)));
+        std::fs::remove_file(writer.manifest("case-a", 3)?)?;
+        click(&mut viewer, 2)?;
+        assert_eq!(selected(&viewer), None);
+        click(&mut viewer, 5)?;
+        assert_eq!(selected(&viewer), None);
+        click(&mut viewer, 4)?;
+        assert_eq!(selected(&viewer), Some(("case-a".into(), 2)));
+        let active = viewer.registered.as_ref().context("unchanged subject")?;
+        assert_eq!(active.patient, Some(("case-a".into(), 1)));
         Ok(())
     }
 
