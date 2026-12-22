@@ -140,6 +140,7 @@ fn registered_secondary_suv_admits_classic_pet_from_part10() -> Result<()> {
             (0x0101, 8),
             (0x0102, 7),
             (0x0103, 0),
+            (0x0120, 0), // Pixel Padding Value
         ] {
             model.insert(DicomObjectNode::with_value(
                 DicomTag::new(0x0028, element),
@@ -171,6 +172,25 @@ fn registered_secondary_suv_admits_classic_pet_from_part10() -> Result<()> {
     assert!(viewer.image_uses_suv(1));
     assert_eq!(viewer.workspace().secondary()[0].pixel_at(1, 0, 2), 2.5);
     let pt = RegisteredImage::Secondary(0);
+    let native: Vec<_> = viewer.native_suvbw_box(pt, [1, 0, 1], [2, 2, 3])?.collect();
+    assert_eq!(
+        native,
+        vec![
+            ([1, 0, 1], Some(2.25)),
+            ([1, 0, 2], Some(2.5)),
+            ([1, 1, 1], Some(3.25)),
+            ([1, 1, 2], Some(3.5)),
+        ]
+    );
+    assert_eq!(
+        viewer.native_suvbw_box(pt, [0, 0, 0], [1, 1, 2])?.collect::<Vec<_>>(),
+        vec![([0, 0, 0], None), ([0, 0, 1], Some(0.25))]
+    );
+    assert_eq!(viewer.native_suvbw_box(pt, [0; 3], [3, 2, 4])?.count(), 24);
+    assert!(viewer.native_suvbw_box(pt, [0; 3], [0, 1, 1]).is_err());
+    assert!(viewer.native_suvbw_box(pt, [0; 3], [4, 2, 4]).is_err());
+    assert!(viewer.native_suvbw_box(pt, [usize::MAX, 0, 0], [3, 2, 4]).is_err());
+    assert!(viewer.native_suvbw_box(RegisteredImage::Primary, [0; 3], [1; 3]).is_err());
     assert_eq!(viewer.sample_suvbw(pt, [1, 0, 1])?, Some(2.25));
     assert_eq!(viewer.sample_suvbw(pt, [1, 0, 2])?, Some(2.5));
     assert_eq!(viewer.sample_suvbw(pt, [1, 0, 4])?, None);
