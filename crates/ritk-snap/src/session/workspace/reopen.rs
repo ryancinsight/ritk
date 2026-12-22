@@ -111,12 +111,12 @@ pub fn open_registered_workspace(path: &Path) -> Result<OpenedWorkspace> {
         .as_ref()
         .context("not a registered workspace")?;
     workspace.verify_paths(path)?;
-    let primary = open_volume(&workspace.primary, path).context("opening primary volume")?;
+    let primary = open_volume(&workspace.primary, path, false).context("opening primary volume")?;
     let secondary = workspace
         .secondary
         .iter()
         .map(|reference| {
-            open_volume(reference, path)
+            open_volume(reference, path, true)
                 .with_context(|| format!("opening secondary frame {}", reference.frame))
         })
         .collect::<Result<Vec<_>>>()?;
@@ -202,7 +202,11 @@ fn metric_nifti(bytes: &[u8]) -> Result<NiftiDocument> {
     Ok(document)
 }
 
-fn open_volume(reference: &VolumeReference, path: &Path) -> Result<LoadedVolume> {
+fn open_volume(
+    reference: &VolumeReference,
+    path: &Path,
+    allow_classic_pet: bool,
+) -> Result<LoadedVolume> {
     let volume = match &reference.source {
         StudySource::Path(source) => {
             let bytes = reference.revisions[0].read_verified(path, MAX_ENCODED_BYTES)?;
@@ -211,13 +215,18 @@ fn open_volume(reference: &VolumeReference, path: &Path) -> Result<LoadedVolume>
             let image = document.to_image_precise(&coeus_core::SequentialBackend)?;
             crate::dicom::loader::volume_from_image_no_meta(image, source.clone())?
         }
-        StudySource::Dicom { series_uid, .. } => open_dicom(reference, series_uid, path)?,
+        StudySource::Dicom { series_uid, .. } => open_dicom(reference, series_uid, path, allow_classic_pet)?,
     };
     crate::render::reslice::sampling::validate_volume(&volume)?;
     Ok(volume)
 }
 
-fn open_dicom(reference: &VolumeReference, series_uid: &str, path: &Path) -> Result<LoadedVolume> {
+fn open_dicom(
+    reference: &VolumeReference,
+    series_uid: &str,
+    path: &Path,
+    allow_classic_pet: bool,
+) -> Result<LoadedVolume> {
     crate::dicom::loader::validate_series_uid(series_uid)?;
     let mut bytes = Vec::new();
     let mut remaining = MAX_ENCODED_BYTES;
@@ -251,6 +260,7 @@ fn open_dicom(reference: &VolumeReference, series_uid: &str, path: &Path) -> Res
         actual == expected && scanned.metadata.slices.len() == expected.len(),
         "DICOM source membership does not match exact selected acquisition"
     );
+    let classic_pet = allow_classic_pet && scanned.metadata.modality.as_deref() == Some("PT");
     let mut sop = BTreeSet::new();
     for slice in &scanned.metadata.slices {
         ensure!(
@@ -261,11 +271,15 @@ fn open_dicom(reference: &VolumeReference, series_uid: &str, path: &Path) -> Res
             "missing or duplicate DICOM SOP instance UID"
         );
         ensure!(
-            matches!(
-                slice.sop_class_uid.as_deref(),
-                Some("1.2.840.10008.5.1.4.1.1.2" | "1.2.840.10008.5.1.4.1.1.4")
-            ),
-            "registered DICOM requires classic scalar CT or MR single-frame instances"
+            if classic_pet {
+                slice.sop_class_uid.as_deref() == Some("1.2.840.10008.5.1.4.1.1.128")
+            } else {
+                matches!(
+                    slice.sop_class_uid.as_deref(),
+                    Some("1.2.840.10008.5.1.4.1.1.2" | "1.2.840.10008.5.1.4.1.1.4")
+                )
+            },
+            "registered DICOM requires classic scalar CT/MR or secondary PET single-frame instances"
         );
     }
     let volume = crate::dicom::loader::load_volume_from_scanned_series(scanned)?;
