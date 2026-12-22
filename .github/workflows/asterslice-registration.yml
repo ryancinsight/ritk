@@ -6,6 +6,10 @@ on:
       - 'crates/ritk-dicom/src/**'
       - 'crates/ritk-io/src/format/dicom/**'
       - 'crates/ritk-snap/src/dicom/**'
+      - 'crates/ritk-snap/src/main.rs'
+      - 'crates/ritk-snap/src/windows_console.rs'
+      - 'crates/ritk-snap/Cargo.toml'
+      - 'scripts/windows/check_aster_launch.py'
       - 'crates/ritk-snap/src/app/volume_state.rs'
       - 'crates/ritk-snap/src/volume/image_order_tests.rs'
       - 'crates/ritk-snap/src/render/slice_render.rs'
@@ -199,6 +203,8 @@ jobs:
           }
       - name: Build AsterSlice
         run: cargo build --locked --release -p ritk-snap --bin asterslice
+      - name: Test desktop launch and opt-in console
+        run: python scripts/windows/check_aster_launch.py target/release/asterslice.exe
       - name: Verify the executable against the desktop manifest
         shell: pwsh
         run: |

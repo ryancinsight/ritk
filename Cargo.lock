@@ -6308,7 +6308,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-snap"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",

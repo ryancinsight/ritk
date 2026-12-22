@@ -1,5 +1,9 @@
 # RITK stable-release qualification record
 
+### AsterSlice 0.7.1 Windows launch (unreleased)
+
+- [ ] [patch] Exercise [detached and terminal launches](../scripts/windows/check_aster_launch.py), error dialogs, opt-in consoles and redirected output with the built Windows binary.
+
 ### AsterSlice 0.7.0 desktop preview and ritk-io 0.13.0 (crate unreleased)
 
 - [ ] [minor] Qualify the registry consumer and obtain separate approval before including ritk-io 0.13.0 in the automatic release list.

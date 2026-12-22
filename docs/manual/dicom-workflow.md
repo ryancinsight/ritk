@@ -32,6 +32,10 @@ The Windows icon is part of the EXE. If the system reports a missing
 `VCRUNTIME140.dll`, use the [Microsoft Visual C++ x64 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170).
 On macOS open the complete app bundle so Finder can read the icon.
 
+In Windows builds from 0.7.1, opening the viewer leaves the command window
+closed. To collect diagnostics, run `./asterslice.exe --console` in PowerShell.
+The 0.7.0 download predates this option.
+
 The viewer opens with empty image panes. When you are ready to add images,
 choose **File → Open Study...** or press **Ctrl+O** and select a DICOM folder.
 Select the folder containing the slices even when their names have no extension

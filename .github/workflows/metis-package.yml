@@ -107,7 +107,7 @@ jobs:
           if ($msiHash -ne $inventory.installer.sha256) {
             throw "installer hash differs from inventory"
           }
-          & $exe --help
+          & $exe --help | Out-Null
           if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
           }

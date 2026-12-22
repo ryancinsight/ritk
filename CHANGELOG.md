@@ -8,6 +8,12 @@
 
 # CHANGELOG
 
+## AsterSlice 0.7.1 (unreleased)
+
+### Fixed
+
+- [patch] Open the Windows desktop without a console window. Use `--console` for diagnostics. Detached launches display startup errors and redirected command output remains available.
+
 ## AsterSlice 0.7.0 desktop preview and ritk-io 0.13.0 (crate unreleased)
 
 ### Added

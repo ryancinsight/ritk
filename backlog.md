@@ -1,5 +1,7 @@
 # RITK execution backlog
 
+[patch] AsterSlice 0.7.1 — Check Windows GUI startup, redirected output and opt-in diagnostics independently from publisher enrollment.
+
 [minor] AsterSlice 0.7.0 — Qualify the [desktop import workflow](backlog/RITK-SNAP-NATIVE-LOAD-001.md) on Windows 10 and 11. Hold ritk-io 0.13.0 outside automatic publication until its registry graph and release are approved.
 
 [minor] AsterSlice 0.5.0 — Verify standalone previews (#1544) and slice navigation (#1546) on each desktop. Require case-specific registration, contour and pixel privacy review. The local macOS run covers 1,224 viewer tests. Eight external-fixture tests remain unrun.
