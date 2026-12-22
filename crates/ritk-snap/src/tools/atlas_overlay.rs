@@ -107,11 +107,15 @@ pub fn register_secondary_to_primary(
             tolerance: 1e-6,
             step_multiplier: 1.0,
         },
-        // The classical engine passes the warped moving image first.
-        mi_metric(moving_range, fixed_range)?,
+        metric.clone(),
     );
     let result = engine
-        .affine_registration_mutual_info(&moving_coarse, &fixed_coarse, &AffineTransform::IDENTITY)
+        .affine_registration_mutual_info_masked(
+            &moving_coarse,
+            &fixed_coarse,
+            &AffineTransform::IDENTITY,
+            &common,
+        )
         .map_err(|error| anyhow::anyhow!("affine MI registration: {error}"))?;
     drop(moving_coarse);
 
@@ -233,7 +237,7 @@ fn mi_metric(fixed: IntensityRange, moving: IntensityRange) -> Result<MutualInfo
         fixed,
         moving,
         NmiNormalization::JointEntropy,
-        HistogramEstimator::Discrete,
+        HistogramEstimator::MattesCubicBSpline,
     )
     .map_err(|error| anyhow::anyhow!("{error}"))
 }

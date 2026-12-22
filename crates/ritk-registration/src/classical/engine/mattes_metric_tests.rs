@@ -53,6 +53,7 @@ fn moving_derivative_matches_finite_differences() {
     let mut mask = vec![true; fixed.len()];
     mask[3] = false;
     for normalization in [
+        NmiNormalization::Unnormalized,
         NmiNormalization::MeanEntropy,
         NmiNormalization::JointEntropy,
     ] {

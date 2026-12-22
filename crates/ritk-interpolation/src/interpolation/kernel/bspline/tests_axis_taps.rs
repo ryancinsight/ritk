@@ -55,3 +55,15 @@ fn test_bspline_axis_taps_unrepresentable_coordinates_have_zero_weight() {
         );
     }
 }
+
+/// Beyond 2^24 the adjacent integer taps no longer all have distinct f32
+/// representations. Computing their distances in f32 used to lose 1/3 mass.
+#[test]
+fn large_representable_coordinates_preserve_partition_of_unity() {
+    for c in [16_777_218.0_f32, -16_777_218.0] {
+        let (offsets, weights) = super::flat::axis_taps(c, 8, 1);
+        assert!(offsets.iter().all(|&offset| offset < 8));
+        assert_eq!(weights, [1.0 / 6.0, 2.0 / 3.0, 1.0 / 6.0, 0.0]);
+        assert_eq!(weights.iter().sum::<f32>(), 1.0);
+    }
+}

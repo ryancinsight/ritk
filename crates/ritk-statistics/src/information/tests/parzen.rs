@@ -319,3 +319,29 @@ fn constant_axis_is_a_point_mass_for_every_window() {
         0.0
     );
 }
+
+#[test]
+fn legacy_centres_use_one_fewer_grid_intervals_and_round_ties_up() {
+    let linear = ParzenAxis::new(ParzenWindow::LinearBin, 5, -2.0, 2.0).expect("linear");
+    let nearest = ParzenAxis::new(ParzenWindow::NearestBin, 5, -2.0, 2.0).expect("nearest");
+    for (value, lower, upper, rounded) in [
+        (-3.0, 0, 0.0, 0),
+        (-1.5, 0, 0.5, 1),
+        (0.0, 2, 0.0, 2),
+        (0.25, 2, 0.25, 2),
+        (2.0, 3, 1.0, 4),
+        (3.0, 3, 1.0, 4),
+    ] {
+        let taps = linear.taps(value);
+        assert_eq!((taps.first, taps.weights[1]), (lower, upper));
+        assert_eq!(nearest.taps(value).first, rounded);
+    }
+}
+
+#[test]
+fn rounded_interval_width_does_not_change_half_bin_ties() {
+    for (n, lo, hi, value, bin) in [(16, -1000., 1000., 0., 8), (6, 0., 1., 0.3, 2)] {
+        let axis = ParzenAxis::new(ParzenWindow::NearestBin, n, lo, hi).expect("nearest");
+        assert_eq!(axis.weights(value).first, bin);
+    }
+}
