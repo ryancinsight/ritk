@@ -341,12 +341,17 @@ fn native_strict_export_removes_previous_records_and_direct_identifiers() {
 #[test]
 fn native_coded_study_reopens_every_ct_and_mri_voxel() -> anyhow::Result<()> {
     for (study, slices) in [("3_head_ct_mridir", 409), ("2_head_mri_t2", 94)] {
-        verify_coded_copy(study, slices)?;
+        verify_coded_copy(study, slices, false)?;
     }
     Ok(())
 }
 
-fn verify_coded_copy(study: &str, slices: usize) -> anyhow::Result<()> {
+#[test]
+fn burned_in_study_dialog_reopens_all_unmarked_ct_voxels() -> anyhow::Result<()> {
+    verify_coded_copy("3_head_ct_mridir", 409, true)
+}
+
+fn verify_coded_copy(study: &str, slices: usize, masking: bool) -> anyhow::Result<()> {
     let _trace = tracing::subscriber::set_default(
         tracing_subscriber::fmt()
             .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
@@ -364,11 +369,41 @@ fn verify_coded_copy(study: &str, slices: usize) -> anyhow::Result<()> {
     let code = ritk_io::format::dicom::anonymize::CodedStudyProfile::new("S2-99-017")?;
     drop(arrange);
     let act = tracing::info_span!("act").entered();
+    if masking {
+        menu_click(&mut viewer, None, WindowAction::OpenMenu(Menu::Anonymize));
+        menu_click(
+            &mut viewer,
+            Some(Menu::Anonymize),
+            WindowAction::ReviewStudy,
+        );
+        let x = i32::try_from(viewer.surface_width / 2)?;
+        let y = i32::try_from(viewer.surface_height / 2)? + 56;
+        let button = MouseButton::Left;
+        viewer.handle_events(&[
+            WindowEvent::PointerDown { x, y, button },
+            WindowEvent::PointerUp { x, y, button },
+        ])?;
+        assert!(viewer.window_chrome.mask_burned_text);
+        viewer.handle_events(&[WindowEvent::KeyDown {
+            virtual_key: 0x1b,
+            repeated: false,
+            modifiers: Default::default(),
+        }])?;
+    }
     viewer.anonymize_to(
         &output,
         AnonymizationScope::Study,
         Deidentification::Coded(code),
     )?;
+    if masking {
+        assert!(viewer.mask_job.is_some());
+        super::burned::wait_for_export(&mut viewer)?;
+        assert!(
+            viewer.exported_copy.is_some(),
+            "{}",
+            viewer.app.status_message
+        );
+    }
     viewer.handle_events(&[WindowEvent::KeyDown {
         virtual_key: 0x1b,
         repeated: false,

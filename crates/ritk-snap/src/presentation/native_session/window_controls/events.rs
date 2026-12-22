@@ -46,6 +46,7 @@ impl WindowChrome {
         }
         if let Some(result) = self.edit_subject(
             event,
+            (width, height),
             workspace_layout,
             active_panel,
             displayed_series,

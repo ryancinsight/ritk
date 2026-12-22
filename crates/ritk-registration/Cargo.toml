@@ -48,7 +48,7 @@ serde = { workspace = true, optional = true }
 [dev-dependencies]
 tyche-core.workspace = true
 ritk-model = { path = "../ritk-model", version = "0.6.0" }
-ritk-io = { path = "../ritk-io", version = "0.16.0" }
+ritk-io = { path = "../ritk-io", version = "0.17.0" }
 tracing-subscriber = { workspace = true }
 walkdir = { workspace = true }
 image = { workspace = true }

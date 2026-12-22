@@ -128,6 +128,8 @@ pub(super) struct NativeViewerSession {
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) exported_copy: Option<PathBuf>,
     #[cfg(not(target_arch = "wasm32"))]
+    pub(super) mask_job: Option<super::deidentify::MaskJob>,
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) registration: Option<super::registration::RegistrationJob>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) registered: Option<super::registered::RegisteredState>,
@@ -246,6 +248,8 @@ impl NativeViewerSession {
             study_root: None,
             #[cfg(not(target_arch = "wasm32"))]
             exported_copy: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            mask_job: None,
             #[cfg(not(target_arch = "wasm32"))]
             registration: None,
             #[cfg(not(target_arch = "wasm32"))]

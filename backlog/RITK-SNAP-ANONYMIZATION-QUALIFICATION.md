@@ -1,5 +1,7 @@
-# AsterSlice 0.10.0 and ritk-io 0.16.0 · DICOM export qualification
+# AsterSlice 0.11.0 and ritk-io 0.17.0 · DICOM export qualification
 
+- [x] [minor] Mask detected text in the coded study dialog and Advanced exports. Check cancellation, clock warnings, reopen and pixel preservation outside selected regions.
+- [ ] [minor] Extend [sample evaluation](../docs/manual/development.md#test-burned-in-text-masking) to MIDI-B and report both missed text and loss of useful content.
 - [ ] [minor] Test the Windows picker. Keep trial qualification CT-specific. Verify CT values, MRI signal, geometry, temporal ordering and study membership with separate nonclinical imports on the receiving system.
 - [ ] [patch] Confirm site authorization and independent pixel and header review before using any coded copy. Verify locally with the [anonymization manual](../docs/manual/dicom-workflow.md).
 - [ ] [patch] Repeat the browser download and extracted-folder reopen on Safari with a redistributable DICOM study.

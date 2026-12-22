@@ -17,7 +17,7 @@
 //! - Remove inherited de-identification assertions without adding new ones.
 //!   Scoped exports do not attest to identity removal or Annex E conformance.
 //! - Group 0002 elements are removed from data sets at every sequence depth.
-//! - `clean_pixel_data = CleaningPolicy::Skip` (default) keeps every stored
+//! - Outside the opt-in text masking exports, the default keeps every stored
 //!   pixel value; only bits outside Bits Stored / High Bit are rewritten.
 //! - Every element of overlay groups 6000–601E (even) is removed.
 //! - Same `(original_uid, salt)` always produces the same replacement UID.
@@ -29,7 +29,9 @@
 
 mod action;
 mod buffers;
-pub use buffers::anonymize_dicom_buffers;
+pub use buffers::{anonymize_dicom_buffers, anonymize_dicom_buffers_with_text_masking};
+mod text_masking;
+pub use text_masking::TextMaskReport;
 mod coded_study;
 mod directory;
 pub(in crate::format::dicom) mod file_meta;
@@ -78,7 +80,8 @@ pub use pixel::PixelCleaningError;
 pub use profile::{AnonymizationProfile, TagAction};
 pub use salt::SaltError;
 pub use study::{
-    anonymize_dicom_selection, anonymize_dicom_study, StudyAnonymizeError, StudyAnonymizeReport,
+    anonymize_dicom_selection, anonymize_dicom_selection_with_text_masking, anonymize_dicom_study,
+    StudyAnonymizeError, StudyAnonymizeReport,
 };
 
 /// Controls whether an anonymization step is applied.

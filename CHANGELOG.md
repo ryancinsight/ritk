@@ -8,6 +8,17 @@
 
 # CHANGELOG
 
+## AsterSlice 0.11.0 and ritk-io 0.17.0 (unreleased)
+
+### Added
+
+- The study dialog and Advanced menu share an opt-in **Mask burned-in text**
+  switch. Desktop shows progress and supports cancellation. The browser marks
+  the ZIP for review. Clock warnings and existing flag checks still apply.
+- Added selected-file and buffer masking for general and coded study exports.
+  Native grayscale and RGB frames are scanned locally. Review every modified
+  copy for missed identifiers and obscured anatomy. The default keeps pixels.
+
 ## AsterSlice 0.10.0 and ritk-io 0.16.0 (unreleased)
 
 ### Added

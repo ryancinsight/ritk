@@ -1,13 +1,12 @@
 # AsterSlice DICOM anonymization manual
 
-**0.10.0 preview · CT and MRI · Authorized local use**
+**0.11.0 preview · CT and MRI · Authorized local use**
 
 Use **Anonymize → Anonymize study...** to make a separate coded copy of one
 CT or MRI study. AsterSlice detects the image type and applies one assigned
 code to every image. The originals stay untouched.
 
-**Check permission first.** The copy retains known study dates and times and all
-original pixels. Missing study fields can trigger a warning. Keep it restricted. The SUNRISE-II trial instructions specify CT.
+**Check permission first.** The copy retains known study dates and times. By default it preserves the original pixels. Missing study fields can trigger a warning. Keep it restricted. The SUNRISE-II trial instructions specify CT.
 MRI support here is for preparation and planning review. Confirm the receiving
 system and intended use separately. A successful export cannot authorize a transfer.
 
@@ -18,7 +17,7 @@ system and intended use separately. A successful export cannot authorize a trans
    key separate. Never upload identifiable files to a demonstration site.
 2. Wait for loading to finish. Compare the series and image counts with the
    source inventory. Inspect every slice and scout for identifying text or
-   recognizable features. Stop if anything is missing or needs pixel cleaning.
+   recognizable features. Stop if anything is missing. Withhold images that need cleaning until reviewed.
 3. Select a populated pane. Choose **Anonymize → Anonymize study...**.
    Check the detected modality and series count. Include one modality per
    study. Stop if they disagree with the source.
@@ -29,6 +28,28 @@ system and intended use separately. A successful export cannot authorize a trans
 has 409 images. The [T2 MRI example](../../test_data/2_head_mri_t2/DICOM)
 has 94. Each contains one series. Three viewing panes show different planes
 through the same volume. Read the image count in the series list.
+
+## Mask burned-in text
+
+In **Anonymize → Anonymize study...**, click **Mask burned-in text** or press
+**F2**. The switch starts **Off** and also controls **Advanced...** exports in
+this session. Changing it keeps the typed code and resets confirmation.
+
+- **Off** preserves the image values, including any text inside the image.
+- **On** scans every retained frame locally for high-contrast horizontal
+  lettering. AsterSlice overwrites detected rectangles in the copy and reports
+  frame and region counts. Desktop shows progress and **Esc** cancels the scan.
+  The browser adds **Masked-Review** to the ZIP name and keeps any clock warning.
+- **Inspect every exported image**, even when the count is zero. Short,
+  rotated or faint text can remain. The detector masks likely text without
+  reading it or deciding whether it identifies a patient. It can erase
+  measurements, laterality markers or anatomy. Do not send a masked copy to
+  a recipient requiring original image values.
+
+Coded studies with masking require uncompressed native pixels. A positive or
+invalid Burned In Annotation flag (0028,0301) still blocks coded and Strict
+exports. An absent flag or **NO** does not skip scanning. Hiding the viewer
+overlay never changes the export.
 
 ## Enter and check the assigned code
 
@@ -41,7 +62,7 @@ through the same volume. Read the image count in the series list.
 
 ![The MRI review shows the code that will fill both fields](images/study-anonymization-mri-review.png)
 
-![The same review with CT detected](images/study-anonymization-review.png)
+![A CT study with masking enabled for a review copy](images/study-anonymization-review.png)
 
 3. Confirm the code, image review and permission to retain dates. Press
    **Enter** again. On desktop choose an empty folder outside the source
@@ -57,9 +78,9 @@ through the same volume. Read the image count in the series list.
 | Create if missing and leave empty | Birth Date (0010,0030), Sex (0010,0040), Referring Physician (0008,0090), Accession Number (0008,0050) and Study ID (0020,0010). |
 | Remove | Age (0010,1010), private tags, contact details, institution and operator details, study and series descriptions, optional procedure and scheduling codes, image comments and separate overlay planes. Review remaining text and nested sequences. |
 | Remap | Study, Series and SOP Instance UIDs change consistently. The media storage instance UID matches each new SOP Instance UID. |
-| Preserve | Known Study Date (0008,0020), Study Time (0008,0030), modality, geometry, pixel spacing, encoding, bit layout, image numbers and pixels. CT retains rescale values. MRI keeps existing window and rescale pairs when present. Missing pairs stay absent. |
+| Preserve | Known Study Date (0008,0020), Study Time (0008,0030), modality, geometry, pixel spacing, encoding, bit layout, image numbers and pixels outside any requested masks. CT retains rescale values. MRI keeps existing window and rescale pairs when present. Missing pairs stay absent. |
 
-Only the code is editable. The software can discard an unreadable four-byte
+Only the code is editable as text. The software can discard an unreadable four-byte
 Patient Age value when the element is safely identifiable. It never guesses
 an age or repairs an unrelated parsing error.
 
@@ -85,7 +106,7 @@ it fills a field. That flag covers the instance as a whole. The export report
 identifies which field AsterSlice filled. A prior MODIFIED or REMOVED flag
 also triggers a warning. A genuine midnight alone cannot identify a substitute.
 
-The browser names a flagged download **AsterSlice-Coded-Check-Clock.zip**
+With masking off, the browser names a flagged download **AsterSlice-Coded-Check-Clock.zip**
 and an unflagged download **AsterSlice-Coded.zip**. Desktop shows the same
 warning in its report. **Keep flagged copies local** until the site confirms
 the intended use and the receiver accepts the time limitation. Do not
@@ -131,7 +152,7 @@ This command supports classic single-frame CT and MR Image Storage, 16 bits
 allocated, 12–16 stored, MONOCHROME2. Accepted encodings are Implicit or
 Explicit VR Little Endian, RLE Lossless, JPEG Lossless Process 14 selection 1
 and JPEG-LS Lossless. Enhanced multiframe, lossy and JPEG 2000 inputs fall
-outside this workflow.
+outside this workflow. Compressed inputs require masking to be off.
 
 ## Standards and guidelines behind the checks
 
@@ -141,9 +162,10 @@ guide removal, emptying, replacement and consistent UID remapping. The
 [temporal options](https://dicom.nema.org/medical/dicom/current/output/chtml/part15/sect_E.3.6.html)
 explain the risk of retaining dates. AsterSlice applies a selected set of
 actions, preserves known study fields and makes no claim of full Annex E
-conformance. It removes inherited de-identification assertions. It does
-not perform [pixel cleaning](https://dicom.nema.org/medical/dicom/current/output/chtml/part15/sect_E.3.html)
-or [recognizable feature removal](https://dicom.nema.org/medical/dicom/current/output/chtml/part15/sect_E.3.2.html).
+conformance. It removes inherited de-identification assertions. Optional
+masking modifies stored pixels as described in [Clean Pixel Data](https://dicom.nema.org/medical/dicom/current/output/chtml/part15/sect_e.3.html).
+Detection alone cannot establish that every identifier has been removed.
+AsterSlice does not perform [recognizable feature removal](https://dicom.nema.org/medical/dicom/current/output/chtml/part15/sect_E.3.2.html).
 Check text, anatomy and all pixels under the site's privacy procedure.
 
 **Required elements.** [PS3.5 §7.4](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_7.4.html)
@@ -189,6 +211,14 @@ Basic and Strict for the active study or series. Basic retains dates and
 descriptions. Strict clears dates and times and removes descriptions.
 Neither supplies the assigned code. Start the coded workflow from the
 authorized original. A prior Strict copy has lost the study clock.
+
+**Advanced... → Mask burned-in text** changes the same setting. Reopen
+**Advanced...** to choose a profile. Masking here accepts native 8- or 16-bit
+monochrome and 8-bit RGB. With masking on, Basic blocks invalid annotation
+flags and positive flags with no detections. A positive flag still requires
+review even if a region was masked.
+
+![The Advanced menu shows the current mask setting](images/study-anonymization-advanced.png)
 
 ## Export and verify a Strict DICOM copy
 

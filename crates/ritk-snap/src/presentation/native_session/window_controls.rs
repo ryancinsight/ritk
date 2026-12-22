@@ -69,6 +69,7 @@ pub(super) enum WindowAction {
     Anonymize(AnonymizationScope, Deidentification),
 
     ReviewStudy,
+    ToggleBurnedText,
     OpenExportedCopy,
     #[cfg(not(target_arch = "wasm32"))]
     RepairStudy,
@@ -219,6 +220,7 @@ pub(super) struct WindowChrome {
     open_menu: Option<Menu>,
     multi_series_dialog: Option<MultiSeriesDialog>,
     subject: Option<subject::SubjectDialog>,
+    pub(super) mask_burned_text: bool,
     calibration: Option<calibration::CalibrationDialog>,
     pub(super) position_sync: super::synchronization::PositionSync,
     pub(super) link_navigation: bool,
@@ -303,6 +305,7 @@ impl WindowChrome {
             progress: None,
             multi_series_dialog: None,
             subject: None,
+            mask_burned_text: false,
             calibration: None,
             position_sync: super::synchronization::PositionSync::Automatic,
             link_navigation: true,
@@ -364,7 +367,7 @@ impl WindowChrome {
         {
             layout.progress = self.progress;
         }
-        layout.mark_display_links(self.position_sync, self.link_navigation, self.link_window);
+        layout.mark_settings(self);
         if let Some(series_browser) = browser.as_deref_mut() {
             series::prepare_thumbnails(
                 series_browser,
@@ -385,7 +388,7 @@ impl WindowChrome {
             dialog.render(framebuffer, browser)?;
         }
         if let Some(dialog) = &self.subject {
-            dialog.render(framebuffer)?;
+            dialog.render(framebuffer, self.mask_burned_text)?;
         }
         if let Some(dialog) = &self.calibration {
             dialog.render(framebuffer)?;

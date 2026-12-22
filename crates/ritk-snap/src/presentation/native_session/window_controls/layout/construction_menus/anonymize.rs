@@ -11,7 +11,7 @@ pub(super) const ANONYMIZE_ITEMS: [(&str, WindowAction); 3] = [
     ),
 ];
 
-pub(super) const ADVANCED_ITEMS: [(&str, WindowAction); 5] = {
+pub(super) const ADVANCED_ITEMS: [(&str, WindowAction); 6] = {
     use AnonymizationScope::{Series, Study};
     use Deidentification::{Basic, Strict};
     [
@@ -32,5 +32,6 @@ pub(super) const ADVANCED_ITEMS: [(&str, WindowAction); 5] = {
             WindowAction::Anonymize(Series, Strict),
         ),
         ("Back to Anonymize", WindowAction::OpenMenu(Menu::Anonymize)),
+        ("Mask burned-in text: Off", WindowAction::ToggleBurnedText),
     ]
 };

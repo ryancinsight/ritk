@@ -4,7 +4,9 @@ use super::{
     NativeViewerSession, SeriesBrowser,
 };
 use anyhow::{Context, Result};
-use ritk_io::format::dicom::anonymize::{anonymize_dicom_buffers, AnonymizeOptions};
+use ritk_io::format::dicom::anonymize::{
+    anonymize_dicom_buffers, anonymize_dicom_buffers_with_text_masking, AnonymizeOptions,
+};
 use std::io::{Cursor, Write};
 use zip::{write::SimpleFileOptions, ZipWriter};
 
@@ -44,14 +46,26 @@ impl NativeViewerSession {
             }
         }
         let selected = files.len();
-        let (files, clock) = match level.profile() {
-            ExportPolicy::General(profile) => (
-                anonymize_dicom_buffers(files, &AnonymizeOptions::with_fresh_salt(profile)?)?,
-                None,
-            ),
+        let mask = self.window_chrome.mask_burned_text;
+        let (files, clock, counts) = match level.profile() {
+            ExportPolicy::General(profile) => {
+                let options = AnonymizeOptions::with_fresh_salt(profile)?;
+                if mask {
+                    let (copies, counts) =
+                        anonymize_dicom_buffers_with_text_masking(files, &options)?;
+                    (copies, None, Some(counts))
+                } else {
+                    (anonymize_dicom_buffers(files, &options)?, None, None)
+                }
+            }
             ExportPolicy::Coded(profile) => {
-                let coded = profile.export_buffers(files)?;
-                (coded.output, Some(coded.clock))
+                let (coded, counts) = if mask {
+                    let (coded, counts) = profile.export_buffers_with_text_masking(files)?;
+                    (coded, Some(counts))
+                } else {
+                    (profile.export_buffers(files)?, None)
+                };
+                (coded.output, Some(coded.clock), counts)
             }
         };
         let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
@@ -62,36 +76,37 @@ impl NativeViewerSession {
             zip.write_all(payload)?;
         }
         let download = Some(zip.finish()?.into_inner());
-        let filename = match level {
-            Deidentification::Basic => "AsterSlice-Basic.zip",
-            Deidentification::Strict => "AsterSlice-Strict.zip",
-            Deidentification::Coded(_) => {
-                self.window_chrome.subject_report(
-                    clock,
-                    format!(
-                        "{} images prepared. {} presentations omitted.",
-                        files.len(),
-                        selected - files.len()
-                    ),
-                );
-                if clock
-                    .and_then(super::export_profile::clock_warning)
-                    .is_some()
-                {
-                    "AsterSlice-Coded-Check-Clock.zip"
-                } else {
-                    "AsterSlice-Coded.zip"
-                }
-            }
-        };
-        self.active_app_mut().status_message = format!(
-            "{} copy prepared for download ({} DICOM instances). Burned-in text remains.",
-            level.label(),
-            files.len()
-        );
-        if let Some(warning) = clock.and_then(super::export_profile::clock_warning) {
-            self.active_app_mut().status_message = warning.into();
+        let summary = counts.map(|counts| super::export_profile::masked_status(level, counts));
+        let warning = clock.and_then(super::export_profile::clock_warning);
+        if let Some(clock) = clock {
+            let detail = format!(
+                "{} images prepared. {} presentations omitted.",
+                files.len(),
+                selected - files.len()
+            );
+            self.window_chrome
+                .subject_report(Some(clock), detail, counts);
         }
+        let filename = match level {
+            Deidentification::Basic if mask => "AsterSlice-Basic-Masked-Review.zip",
+            Deidentification::Basic => "AsterSlice-Basic.zip",
+            Deidentification::Strict if mask => "AsterSlice-Strict-Masked-Review.zip",
+            Deidentification::Strict => "AsterSlice-Strict.zip",
+            Deidentification::Coded(_) => match (mask, warning.is_some()) {
+                (true, true) => "AsterSlice-Coded-Masked-Review-Check-Clock.zip",
+                (true, false) => "AsterSlice-Coded-Masked-Review.zip",
+                (false, true) => "AsterSlice-Coded-Check-Clock.zip",
+                (false, false) => "AsterSlice-Coded.zip",
+            },
+        };
+        self.active_app_mut().status_message =
+            warning.map(str::to_owned).or(summary).unwrap_or_else(|| {
+                format!(
+                    "{} copy prepared for download ({} DICOM instances). Burned-in text remains.",
+                    level.label(),
+                    files.len()
+                )
+            });
         self.web_export = Some(WebExport {
             files,
             download,

@@ -55,7 +55,7 @@ impl NativeViewerSession {
         self.load_study_path(path)?;
         self.clear_registered();
         self.study_root = Some(path.to_path_buf());
-        self.exported_copy = None;
+        self.invalidate_export();
         Ok(())
     }
 

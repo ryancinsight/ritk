@@ -1,5 +1,42 @@
 # RITK Gap Audit
 
+## Opt-in masking of burned-in text
+
+[minor] AsterSlice 0.11.0 and ritk-io 0.17.0 build on the simplified study
+workflow at `a695fc174`. See the [operator steps](docs/manual/dicom-workflow.md#mask-burned-in-text)
+and [detector contract](crates/ritk-io/src/format/dicom/anonymize/text_masking.md).
+
+- On the unchanged 0.10.0 application, the menu regression retained test ink
+  at pixel 727 (241 instead of 0). The same test passes through off, on and
+  off with the new setting. The original three menu actions remain in place.
+- Chrome exercises the coded CT and MRI switch after code review. A new review
+  is required. The ZIP retains the clock warning. Independent comparisons check
+  every pixel in three-image studies with a known stamp and in Basic and Strict
+  exports. The native tests cover idle progress, cancellation, rollback and reopening.
+- [Presidio evaluation](docs/manual/development.md#test-burned-in-text-masking)
+  covers 19 of 19 labeled rectangles across four instances. Of 14,703,552 pixels,
+  157,497 changed and 86,003 of those fall outside labeled boxes. Those include
+  margins and other candidate text. This count cannot distinguish benign labels
+  from damaged anatomy. The central half of each axis is unchanged in these fixtures.
+  A separate pydicom readback confirms the counts and checks all 409 CT and 94
+  MRI-DIR T2 images from the masked coded export for exact Pixel Data and image
+  position, assigned ID and changed SOP Instance UID. No phantom image changed.
+- Local macOS checks pass with `cargo fmt --all -- --check`, `cargo run --locked -p xtask -- dependency-alignment`,
+  `cargo clippy --locked -p ritk-io -p ritk-snap --all-targets -- -D warnings`,
+  `cargo nextest run --locked -p ritk-io -p ritk-snap --lib --tests --no-fail-fast`
+  (2,231 passed, 36 skipped), and `cargo test --locked -p ritk-io -p ritk-snap --doc`
+  (30 passed, four ignored). Native and wasm release builds pass. The packaged
+  browser passes `scripts/browser_window.py` in Chrome. The local app reports
+  0.11.0, verifies with codesign and captures a 1280 × 800 MRI frame.
+- Against the above revision, `cargo semver-checks check-release --release-type minor`
+  reports 196 passed and 57 skipped per crate. The viewer comparison uses rustdoc
+  JSON generated from both locked source trees. An independent unpatched consumer
+  cannot resolve unpublished ritk-io 0.17.0 on crates.io.
+- [minor] Qualify on MIDI-B and independent site examples. Measure missed labels
+  and unintended changes separately. Check Windows, Safari and receiver compatibility.
+  Masked images are unsuitable wherever original image values are mandatory.
+  No clinical clearance, registry release or distribution is implied.
+
 ## Study date and time provenance
 
 [minor] AsterSlice 0.10.0 and ritk-io 0.16.0 on the 0.9.0 preview. [Decision](crates/ritk-io/src/format/dicom/anonymize/coded_study/design.md) · [Standards and operator steps](docs/manual/dicom-workflow.md#standards-and-guidelines-behind-the-checks).

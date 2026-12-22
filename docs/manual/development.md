@@ -491,7 +491,42 @@ decoded sample. To also compare the three visible image regions in Chromium,
 supply `--bundle` pointing to the packaged raster workstation under the Métis
 browser output directory and `--driver-url` pointing to a local ChromeDriver.
 Set `PYTHONPATH` to the Métis scripts directory for its browser driver helper.
-Both profiles retain the original pixel data, including burned-in text.
+This comparison uses the default **Mask burned-in text** setting of **Off**.
+
+### Test burned-in text masking
+
+The [Presidio evaluation samples](https://github.com/microsoft/presidio/tree/0fab7d8fcddf1de11a48ce4e0b7b2a5f6e3a0b5f/docs/samples/python/sample_data)
+contain four CR, DX and CT instances with 19 labeled regions. Download the
+original fixtures locally. The example verifies the SHA-256 digest of each
+input and the key before using them. No dataset files belong in the commit.
+
+```sh
+root=target/presidio-samples
+mkdir -p "$root"
+url=https://raw.githubusercontent.com/microsoft/presidio/0fab7d8fcddf1de11a48ce4e0b7b2a5f6e3a0b5f/docs/samples/python/sample_data
+for file in ground_truth.json 0_ORIGINAL.dcm 1_ORIGINAL.dcm 2_ORIGINAL.dcm 3_ORIGINAL.dcm
+do
+    curl --fail --location --max-time 60 "$url/$file" --output "$root/$file" || exit 1
+done
+cargo run --locked -p ritk-io --example verify_burned_in_text -- "$root"
+```
+
+The key uses [25-pixel OCR padding](https://github.com/microsoft/presidio/blob/0fab7d8fcddf1de11a48ce4e0b7b2a5f6e3a0b5f/presidio-image-redactor/presidio_image_redactor/dicom_image_redactor_engine.py).
+Subtract 25 from both coordinates before comparing against the source raster.
+For example, case 1 starts at (1552, 1850) in the stored image. The example
+requires the appropriate stored black value throughout each labeled box, checks
+the central half of each axis for exact preservation and counts changes outside
+the boxes. A padded line can include spaces and additional non-identifying text.
+Those extra changes need inspection. Coverage here measures the annotated
+rectangles in this small set, without estimating clinical sensitivity or specificity.
+
+Run the menu, rollback and frame checks with
+`cargo nextest run --locked -p ritk-io -p ritk-snap --lib --tests -E 'test(masking_) | test(burned_in_)'`.
+The [coded CT and MR](../../scripts/browser_anonymization.py) and [Advanced](../../scripts/browser_export.py)
+Chrome tests open the actual ZIPs and compare all samples with independent raster masks. The broader
+[TCIA MIDI-B benchmark](https://www.cancerimagingarchive.net/collection/midi-b-test-midi-b-validation/)
+offers synthetic burned-in identifiers, curated comparators and answer keys.
+Measure residual text and loss of nontext regions separately by modality.
 
 ### Profile ladder and export contract
 
