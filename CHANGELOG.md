@@ -18,6 +18,12 @@
 
 `ritk-statistics` and the Python extended label-shape binding read areas through `aequitas::systems::si::units::SquareMillimeter` instead of a private `Product<Millimeter, Millimeter>` alias ([#1619](https://github.com/ryancinsight/ritk/issues/1619)). The two units share the scale `1e-6`, and the label-shape numbers are unchanged. The alias was never public, so the crate versions stay put.
 
+## ritk-transform 0.7.0 (unreleased)
+
+### Breaking
+
+- [major] Handle the new ITK variants in exhaustive matches on `TransformDescription`. Follow the [parameter layouts](crates/ritk-transform/README.md) for centers, scale, rotation, skew and landmark splines. Python JSON reads reject inconsistent dimensions. Use a single dimension throughout a composite.
+
 ## TrackVis reader and writer fixes (unreleased)
 
 `ritk-trk` now follows three TrackVis header rules it ignored: an unstored streamline count, an unrecorded `vox_to_ras`, and the byte order `hdr_size` declares ([#1661](https://github.com/ryancinsight/ritk/issues/1661), [#1662](https://github.com/ryancinsight/ritk/issues/1662), [#1663](https://github.com/ryancinsight/ritk/issues/1663)). `ritk-trk` 0.2.0 is unreleased and keeps its version.

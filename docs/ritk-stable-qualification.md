@@ -8,6 +8,8 @@
 
 The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.md) owns status and next steps; this record carries its historical evidence and the patch-by-patch sprint checklist. Record new exit receipts in the [gap audit](../gap_audit.md).
 
+- [ ] [major] ritk-transform 0.7.0 — Check the [ITK golden cases](../crates/ritk-transform/tests/itk.rs) and paired CPU timings on Linux, Windows NVIDIA and macOS before merging #1607.
+
 ### Historical evidence and follow-ups
 
 - [x] [patch] ritk-filter 0.7.1 source. Verify [physical distance](../gap_audit.md#physical-distance-transform-patch) through both public filter paths.
