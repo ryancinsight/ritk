@@ -261,3 +261,186 @@ coronal and sagittal planes. The preview exists in this session. For
 de-identified DICOM files, use **Anonymize** on the original series or study.
 To review de-identified scans, reopen the Strict copies before registration.
 
+## Try the Windows slice and annotation tools
+
+Open the public cranial CT at `test_data/3_head_ct_mridir/DICOM` in the default
+Windows viewer. The steps below also work on another multi-slice DICOM
+series with image spacing. Use **Window → Three-plane MPR** to show axial,
+coronal, and sagittal views together.
+
+### Scroll through a slice stack
+
+1. Grab the scrollbar thumb at the right edge of an image pane and drag it
+   toward the bottom. Watch the pane's image number and the anatomy change.
+2. Drag above the track and release. The pane stops at its first slice.
+   Drag below the track to reach the last slice.
+3. Click the track away from the thumb to jump to that position. In the
+   three-plane layout, repeat in another pane and compare the slice readouts.
+   The scrollbar changes the slice of its own pane without panning the image.
+
+The image corners show the image count, window width and centre, and
+displayed frame dimensions. When clinical text runs out of room, the viewer shortens long
+corner labels with an ellipsis. Resize the window to compare the corner
+readouts and orientation letters in wide and narrow panes. Colorbar values
+have their own rows. Measurement labels stay inside the pane and move clear
+of clinical text, colorbars, histogram controls, completed marks, edit
+handles, other labels, and the mark currently following the pointer.
+
+![Native slice navigation](images/dicom-native-slices.webp)
+
+### Measure a length and a deviation
+
+1. Choose **Tools → Length** or press **L**. Hold the left button on a
+   landmark, then drag toward another landmark in the same image. The line follows the
+   pointer while the button is down. Release to show the length in millimetres
+   beside the line.
+2. Try the same length as two left clicks. You can make a display adjustment
+   with a button assigned to **W/L**, **Zoom**, or **Pan** between the clicks.
+   The first endpoint stays in place. You can also drag after placing the
+   first endpoint to complete the measurement.
+3. Choose **Tools → Pan** or press **M**. Drag either endpoint of a completed
+   length to change the measurement. Drag the line away from its endpoint
+   handles to move the complete mark without changing its measured value or
+   image calibration. The preview follows the pointer; release to keep it or
+   press **Esc** to retain the last committed position.
+4. Choose **Tools → Deviation** or press **D**. Drag a slanted segment
+   in the image and release. The overlay shows the segment and its reference along the closer
+   image axis. Its label gives the perpendicular offset in millimetres and
+   the angle from that axis in degrees.
+5. Scroll to another slice and back. The measurements appear on the slice
+   where you drew them.
+
+![Native length editing](images/dicom-native-length-edit.webp)
+
+### Calibrate measurements on one image
+
+1. Measure a reference of known length with **Tools → Length**.
+2. Choose **Tools → Calibrate last distance…**. Enter the known distance,
+   then click **mm**, **inches**, or **French**. **Tab** cycles units;
+   **Shift+Tab** cycles backwards. Press **Enter** to apply or **Esc** to cancel.
+   [French sizes](https://nurses.uroweb.org/guidelines/indwelling-catheterisation-in-adults-urethral-and-suprapubic/chapter/equipment-and-products) describe outer diameter: 3 French equals 1 mm.
+   One [inch](https://www.nist.gov/pml/owm/si-units-length) equals 25.4 mm.
+   Applied measurement labels use millimetres.
+3. Check the labels on that image. If a 5 mm reading is calibrated to
+   10 mm, image-plane lengths, deviations, and perimeters double while
+   rectangular, elliptical, and closed-polygon areas become four times as
+   large. Angles and intensity statistics do not change.
+4. Scroll to another slice and back. Choose **Tools → Reset length
+   calibration** on the reference image to restore image-spacing readings.
+
+![Native calibration dialog](images/dicom-native-calibration.webp)
+
+Calibration lasts for the loaded study and applies only to the source image.
+It rescales image-plane Length, Deviation, Open Polygon, Closed Polygon,
+ROI Rect, and ROI Ellipse labels without changing the saved annotations.
+Patient-space lengths remain the Euclidean distance between their validated
+DICOM patient-coordinate endpoints and are never rescaled by this control.
+Reopen the study or use **Reset length calibration** to restore image-spacing
+readings. Source-specific calibration colors remain
+[calibration work](features.md#reading-and-annotations).
+
+Axial measurements require reliable
+[DICOM `(0028,0030) Pixel Spacing`](https://dicom.nema.org/Medical/dicom/current/output/chtml/part03/sect_10.7.html)
+on every retained source slice. Reconstructed planes additionally require
+complete, consistent Image Position and Image Orientation values, adjacent
+centre steps aligned with the slice normal under the reader's 1e-3 Euclidean
+direction policy, and uniform projected gaps. This inherited direction limit
+is an admission approximation, not a floating-point error bound. Missing,
+conflicting, or laterally sheared source geometry and grid-changing filters
+leave display geometry available but reject new physical measurements with an
+explicit status. Existing session records retain stored values, and
+patient-space lengths retain validated endpoints.
+
+### Measure an angle or a region of interest
+
+1. Choose **Tools → Angle** or press **A**. Click a point on the first arm,
+   the vertex, and a point on the second arm. Read the included angle in degrees.
+2. Choose **Tools → ROI Rect** or **ROI Ellipse**. **E** also selects ROI
+   Ellipse. Drag between opposite corners of the bounding box and release. The
+   overlay shows mean intensity, standard deviation, and area in square millimetres.
+3. Choose **Tools → HU Point** and click a voxel to mark its numeric intensity.
+
+### Measure a Cobb angle
+
+Choose **Tools → Cobb Angle** or press **C**. Drag the first line and release.
+Drag a second line on the same slice. The viewer draws both lines and reports
+the smaller angle between their physical directions in degrees. Press **Esc**
+to cancel an unfinished measurement. **Shift+C** cycles the display colormap.
+
+### Trace an open path and a closed outline
+
+1. Press **O** or choose **Tools → Open Polygon**. Click at least two
+   landmarks along a path, then press **Enter**. The label gives the sum of
+   the segment lengths in millimetres. **Shift+O** resets image orientation.
+2. Choose **Tools → Closed Polygon** or press **G**. Place at least three
+   vertices around an outline and press **Enter**, or click near the
+   starting vertex to close it. The overlay reports area in square
+   millimetres and perimeter in millimetres.
+
+Double-click the final vertex to finish either path after placing its minimum
+number of vertices. Choose another tool to discard an unfinished path.
+
+### Select, move, and delete a polygon
+
+1. Choose **Tools → Pan** or press **M**, then left-click the edge of a completed polygon
+   without holding a modifier key. Cross-shaped handles appear at its
+   vertices. You can select a closed polygon by its closing edge.
+2. Press and drag one handle. The outline previews the new shape. Release
+   within the image to keep the new shape and update the length or the
+   area and perimeter. Press **Esc** during the drag to keep the
+   original shape. The same happens if pointer capture is lost.
+3. Press an already-selected segment away from its handles to insert a node
+   on the projected segment. Keep holding the button to drag that new node;
+   release commits the updated measurement. Pressing a handle takes priority,
+   and endpoint clicks do not add duplicate nodes.
+4. Scroll off the source slice and return to it to see that the mark stays
+   with its image. Select its edge again and press **Delete** to remove it.
+   Marks on other slices stay in place.
+
+### Draw an arrow
+
+Choose **Tools → Arrow** or press **Y**. Drag from the tail to the tip and
+release. Press **Esc** during the drag to cancel. Scroll off the image and
+back to see that the completed arrow belongs to the image where you drew it.
+
+### Draw a freehand mark
+
+Choose **Tools → Pencil** or press **P**. Hold the left button and trace
+a feature. Release to keep the mark on that slice. Press **Esc** during
+the drag to discard the unfinished stroke.
+
+### Windows tool shortcuts
+
+| Key | Tool |
+| --- | --- |
+| **M** | Pan |
+| **L** | Length |
+| **D** | Deviation |
+| **A** / **C** | Angle / Cobb Angle |
+| **E** | ROI Ellipse |
+| **O** / **G** | Open Polygon / Closed Polygon |
+| **Y** | Arrow |
+| **P** | Pencil |
+| **Shift+C** | Cycle the display colormap |
+
+![Native annotation tools](images/dicom-native-annotations.webp)
+
+See the [native capture record](images/dicom-native-annotations.json) and
+the [earlier browser exercise](images/dicom-browser-ct-capture.json).
+The [anonymization example](dicom-workflow.md#reopen-and-check-the-copy) uses all 409 CT images.
+
+## Feature and test coverage
+
+The [feature comparison](features.md) records current native workflows,
+processing-only capabilities, missing controls, and required tests against
+RadiAnt 2021.2. Use it when checking a capability before relying on the
+viewer for a particular workflow. Capture and test commands are in the
+[developer reference](development.md#run-the-reference-checks).
+
+### Compare a patient location across series
+
+In a comparison grid, pan and zoom follow the active pane when automatic or manual synchronization links the series. Pan moves by the same screen displacement. Zoom applies the same magnification ratio, preserving each pane’s starting fit. Use **View → Link pan and zoom** (F6) to adjust the panes independently. **View → Link window settings** (Shift+F6) copies the next window center and width adjustment or preset. Window linking starts off. Changing either option preserves the current displays.
+
+Each pane fits its oriented image into its own viewport using the DICOM row and column spacing. Each receiving pane applies the source zoom ratio up to its own limits. The receiving range includes its own **Zoom 1:1** scale, even when that scale falls outside the usual drag range. At the limit, further motion in that direction holds the scale. Reversing direction moves away from the limit.
+
+Select **Tools → 3D cursor** (Q), then press and drag in the image. Holding Ctrl+Shift while pressing the left button also works with another tool selected. Panes with the same DICOM Frame of Reference show the nearest slice and mark the projected point in cyan. Red indicates that the nearest plane is beyond its recorded half-thickness, or beyond the sampled stack when thickness is unavailable. Points outside a target image leave that pane alone. The cursor is unavailable during cine in the source pane. Releasing restores the previous cross-reference line setting. [RadiAnt 3D Cursor](https://www.radiantviewer.com/dicom-viewer-manual/3d-cursor.html)
