@@ -345,3 +345,72 @@ mod tests {
         let mut support = vec![0u16; total];
         let radius = 10.0;
 
+        for iz in 0..dims[2] {
+            for iy in 0..dims[1] {
+                for ix in 0..dims[0] {
+                    let i = (iz * dims[1] + iy) * dims[0] + ix;
+                    let x = origin[0] + (ix as f64 + 0.5) * voxel_mm;
+                    let y = origin[1] + (iy as f64 + 0.5) * voxel_mm;
+                    let z = origin[2] + (iz as f64 + 0.5) * voxel_mm;
+                    let r = (x * x + y * y + z * z).sqrt();
+                    tsdf[i] = ((r - radius) / 6.0).clamp(-1.0, 1.0) as f32;
+                    if z >= 0.0 {
+                        support[i] = 4;
+                    } else {
+                        support[i] = 0;
+                        weight[i] = 0.0;
+                    }
+                }
+            }
+        }
+        let vol = TsdfVolume {
+            origin,
+            voxel_mm,
+            dims,
+            tsdf,
+            weight,
+            support,
+        };
+        let (v, f, s) = vol.extract_supported_mesh(3);
+        assert!(!v.is_empty() && !f.is_empty());
+        assert!(s.iter().all(|&c| c >= 3));
+        assert!(v.iter().all(|p| p[2] >= -voxel_mm));
+        for tri in &f {
+            let pa = Vector3::<f64>::from(v[tri[0]]);
+            let pb = Vector3::<f64>::from(v[tri[1]]);
+            let pc = Vector3::<f64>::from(v[tri[2]]);
+            let n = (pb - pa).cross(pc - pa);
+            let mid = (pa + pb + pc) / 3.0;
+            assert!(n.dot(mid) > 0.0);
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_inputs_and_respects_cancellation() {
+        let img = RgbImage::new(32, 32);
+        let sol = Solution {
+            cameras: vec![None, None],
+            points: Vec::new(),
+            focal: 100.0,
+            k1: 0.0,
+            median_px: 0.0,
+        };
+        assert!(fuse(
+            &[img.clone(), img.clone()],
+            &sol,
+            [16.0, 16.0],
+            &|| true,
+            &|_| {}
+        )
+        .is_err());
+        assert!(fuse(
+            std::slice::from_ref(&img),
+            &sol,
+            [16.0, 16.0],
+            &|| false,
+            &|_| {}
+        )
+        .is_err());
+        assert!(fuse(&[img.clone(), img], &sol, [16.0, 16.0], &|| false, &|_| {}).is_err());
+    }
+}
