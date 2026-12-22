@@ -2,6 +2,7 @@
 
 ### AsterSlice 0.7.0 desktop preview and ritk-io 0.13.0 (crate unreleased)
 
+- [ ] [minor] Qualify the registry consumer and obtain separate approval before including ritk-io 0.13.0 in the automatic release list.
 - [x] [minor] Open a verified indexed acquisition while the rest import. Compare side by side in the [native session](../crates/ritk-snap/src/presentation/native_session/tests/streaming/linked.rs).
 - [x] [patch] Check rectified CT and lower-plane ties, registration preview scrolling, failed decodes and cancellation. See the [Mac checks](../gap_audit.md#linked-comparisons).
 - [x] [patch] Run [Windows viewer and I/O tests](https://github.com/ryancinsight/ritk/actions/runs/51158961369), [registration and import](https://github.com/ryancinsight/ritk/actions/runs/51157229485) and the [three-platform frame comparison](https://github.com/ryancinsight/ritk/actions/runs/51157236161) against application source `161500e7ac87`.
