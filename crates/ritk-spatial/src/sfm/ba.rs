@@ -345,3 +345,104 @@ pub(super) fn run_bundle_adjustment(
             s_total[idx] += lambda * s_total[idx].max(1.0) + 1e-9;
         }
 
+        let Ok(s_arr) = Array2::from_shape_vec([n_vars, n_vars], s_total) else {
+            lambda = (lambda * 5.0).min(1e6);
+            continue;
+        };
+        let Ok(rhs_arr) = Array1::from_vec(rhs_total.len(), rhs_total) else {
+            lambda = (lambda * 5.0).min(1e6);
+            continue;
+        };
+        let Ok(delta_c) = cholesky_solve(&s_arr.view(), &rhs_arr.view()) else {
+            lambda = (lambda * 5.0).min(1e6);
+            continue;
+        };
+        if !delta_c.iter().all(|v| v.is_finite()) {
+            lambda = (lambda * 5.0).min(1e6);
+            continue;
+        }
+
+        // Build candidate cameras and intrinsics.
+        let mut cand_cams = cameras.to_vec();
+        for (v_idx, &vi) in var_views.iter().enumerate() {
+            if let Some(old_cam) = cameras[vi].as_ref() {
+                let off = 6 * v_idx;
+                let w = Vector3::new(delta_c[off], delta_c[off + 1], delta_c[off + 2]);
+                let dc = Vector3::new(delta_c[off + 3], delta_c[off + 4], delta_c[off + 5]);
+                let r_new = so3_exp(w) * old_cam.r;
+                let c_new = camera_center(old_cam) + dc;
+                cand_cams[vi] = Some(camera_from_center(r_new, c_new));
+            }
+        }
+        let cand_intr = if refine_intr {
+            SimpleRadial {
+                focal: (intr.focal + delta_c[f_off]).clamp(min_focal, max_focal),
+                k1: (intr.k1 + delta_c[f_off + 1]).clamp(-0.35, 0.35),
+                cx: intr.cx,
+                cy: intr.cy,
+            }
+        } else {
+            *intr
+        };
+
+        // Back-substitute 3D point updates in parallel across cached partitions.
+        let point_updates: Vec<(usize, [f64; 3])> =
+            map_collect_with::<Parallel, _, _, _>(&parts, |p| {
+                p.caches
+                    .iter()
+                    .filter_map(|tc| {
+                        let old_p = pts_ref[tc.track_idx]?;
+                        let mut rhs_p = tc.b_p;
+                        for &(off, w_i) in &tc.blocks {
+                            let d_cam = FixedVector::new(std::array::from_fn(|k| delta_c[off + k]));
+                            rhs_p -= w_i.transpose() * d_cam;
+                        }
+                        if refine_intr {
+                            let d_i = FixedVector::new([delta_c[f_off], delta_c[f_off + 1]]);
+                            rhs_p -= tc.h_ip.transpose() * d_i;
+                        }
+                        let dp = tc.h_pp_inv * rhs_p;
+                        if !dp.as_array().iter().all(|v| v.is_finite()) {
+                            return None;
+                        }
+                        let next = [old_p[0] + dp[0], old_p[1] + dp[1], old_p[2] + dp[2]];
+                        next.iter()
+                            .all(|v| v.is_finite())
+                            .then_some((tc.track_idx, next))
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .into_iter()
+            .flatten()
+            .collect();
+
+        let mut cand_pts = points.to_vec();
+        for (ti, next) in point_updates {
+            cand_pts[ti] = Some(next);
+        }
+
+        let cand_cost = eval_total_cost(
+            &cand_cams,
+            &cand_pts,
+            obs_by_track,
+            &active_tracks,
+            cand_intr,
+            config,
+        );
+        if cand_cost.is_finite() && cand_cost < cur_cost {
+            let rel = (cur_cost - cand_cost) / cur_cost.max(1.0);
+            cameras.clone_from_slice(&cand_cams);
+            points.clone_from_slice(&cand_pts);
+            *intr = cand_intr;
+            cur_cost = cand_cost;
+            lambda = (lambda * 0.35).max(1e-7);
+            if rel < 1e-6 {
+                break;
+            }
+        } else {
+            lambda = (lambda * 4.0).min(1e6);
+        }
+    }
+
+    Ok(())
+}
