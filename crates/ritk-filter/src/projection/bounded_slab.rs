@@ -187,7 +187,7 @@ pub fn project_inclusive_slab_into(
         .checked_mul(dimensions[1])
         .ok_or(InclusiveSlabError::OutputTooLarge { dimensions })?;
     output.clear();
-    output.reserve(output_len);
+    output.reserve_exact(output_len);
     let [width, height] = dimensions;
     for row in 0..height {
         for column in 0..width {
@@ -245,7 +245,9 @@ fn finish(population: IntensityPopulation, statistic: SlabReduction) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{project_inclusive_slab, project_inclusive_slab_into, InclusiveRange, SlabReduction};
+    use super::{
+        project_inclusive_slab, project_inclusive_slab_into, InclusiveRange, SlabReduction,
+    };
 
     fn volume() -> Vec<f32> {
         vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
@@ -329,7 +331,10 @@ mod tests {
             &mut output,
         )
         .is_err());
-        assert_eq!(output.iter().map(|x| x.to_bits()).collect::<Vec<_>>(), before);
+        assert_eq!(
+            output.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+            before
+        );
         assert_eq!(output.as_ptr(), ptr);
     }
 
