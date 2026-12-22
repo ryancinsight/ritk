@@ -282,6 +282,19 @@ fn registered_native_subject_controls() -> Result<()> {
         )?;
     }
 
+    let presets = super::surface_presets(&camera);
+    let slice = viewer.views[1].frame.clone();
+    for (index, expected) in [(2, [90., 0.]), (1, [0., 0.]), (0, [35., 25.])] {
+        click(&mut viewer, center(presets[index].0))?;
+        let state = viewer.registered.as_ref().context("registered subject")?;
+        assert_eq!(state.camera, expected);
+        assert_eq!(viewer.views[1].frame, slice);
+    }
+    assert_eq!(
+        viewer.projection.as_ref().context("surface")?.frame,
+        initial_surface
+    );
+
     // Select by name, including the explicit no-overlay entry.
     click(&mut viewer, center(first.rows[1]))?;
     if let Some(output) = std::env::var_os("RITK_REGISTERED_CAPTURE_DIR") {

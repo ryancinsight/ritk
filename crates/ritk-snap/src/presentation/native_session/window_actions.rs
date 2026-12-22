@@ -115,6 +115,13 @@ impl NativeViewerSession {
             }
             #[cfg(not(target_arch = "wasm32"))]
             WindowAction::Registered {
+                control: super::registered_controls::Control::SurfacePreset(preset),
+                ..
+            } => self
+                .set_registered_camera(preset.angles())
+                .map_err(NativeViewerError::from),
+            #[cfg(not(target_arch = "wasm32"))]
+            WindowAction::Registered {
                 control: super::registered_controls::Control::RotateSurface { azimuth, elevation },
                 ..
             } => self

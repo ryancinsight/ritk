@@ -148,7 +148,7 @@ pub(super) fn prepare(
     // belonging to a different displayed modality.
     // Playback is intentionally paused after restoring a subject.
     app.cine.restore(false, snapshot.cine_fps);
-    let camera = [35., 25.];
+    let camera = super::registered_controls::SurfacePreset::Home.angles();
     let surface = match RegisteredSurfaceScene::from_workspace(workspace) {
         Ok(scene) if !scene.is_empty() => Some(scene),
         Ok(_) => None,
@@ -197,16 +197,23 @@ fn render_surface(scene: &RegisteredSurfaceScene, camera: [f64; 2]) -> Result<Re
 
 impl NativeViewerSession {
     pub(super) fn rotate_registered_surface(&mut self, azimuth: i8, elevation: i8) -> Result<bool> {
-        let Some(state) = self.registered.as_mut() else {
-            return Ok(false);
-        };
-        let Some(scene) = state.surface.as_ref() else {
+        let Some(state) = self.registered.as_ref() else {
             return Ok(false);
         };
         let camera = [
             (state.camera[0] + f64::from(azimuth) * 15.).rem_euclid(360.),
             (state.camera[1] + f64::from(elevation) * 15.).clamp(-85., 85.),
         ];
+        self.set_registered_camera(camera)
+    }
+
+    pub(super) fn set_registered_camera(&mut self, camera: [f64; 2]) -> Result<bool> {
+        let Some(state) = self.registered.as_mut() else {
+            return Ok(false);
+        };
+        let Some(scene) = state.surface.as_ref() else {
+            return Ok(false);
+        };
         if camera == state.camera
             && self
                 .projection
