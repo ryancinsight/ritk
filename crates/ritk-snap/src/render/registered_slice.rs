@@ -7,9 +7,9 @@
 
 use super::fusion::DisplayValueTransform;
 use super::grayscale::{map_display_value, opening_window};
-use super::reslice::sampling::{sample_volume, validate_volume};
+use super::reslice::sampling::{nearest_voxel, validate_volume};
 use super::{map_scalar_value, GrayscalePresentation, NamedColorMap, ResliceError};
-use super::{ResliceInterpolation, RgbaImage, WindowLevel};
+use super::{RgbaImage, WindowLevel};
 use crate::geometry::affine::AffineTransform;
 use crate::session::workspace::{
     open_registered_workspace, OpenedWorkspace, PreparedReferenceToFrame,
@@ -393,12 +393,13 @@ impl RegisteredViewer {
                 coordinate.iter().all(|value| value.is_finite()),
                 "non-finite registered voxel"
             );
-            let value = match sample_volume(volume, coordinate, ResliceInterpolation::Nearest) {
-                Ok(value) => value,
+            let voxel = match nearest_voxel(coordinate, volume.shape) {
+                Ok(voxel) => voxel,
                 Err(ResliceError::OutOfVolume { .. }) => return Ok(None),
                 Err(error) => return Err(error.into()),
             };
-            (coordinate.map(|v| v.round() as usize), value)
+            let [z, y, x] = voxel;
+            (voxel, volume.pixel_at(z, y, x))
         };
         if !value.is_finite() || volume.is_padding_at(voxel) {
             return Ok(None);
