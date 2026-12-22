@@ -331,3 +331,32 @@ pub fn intersect_rays(
         }
     }
 
+    let mut best: Option<([f64; 3], Vec<usize>, f64)> = None;
+    for cand in candidates {
+        let Some((point, inliers, err_sq_sum)) = refit_consensus(
+            &unit_rays,
+            cand.point,
+            min_angle_rad,
+            max_error,
+            required_inliers,
+        ) else {
+            continue;
+        };
+        let is_better = match &best {
+            None => true,
+            Some((_, best_inliers, best_err_sq)) => match inliers.len().cmp(&best_inliers.len()) {
+                Ordering::Greater => true,
+                Ordering::Less => false,
+                Ordering::Equal => err_sq_sum.total_cmp(best_err_sq) == Ordering::Less,
+            },
+        };
+        if is_better {
+            best = Some((point, inliers, err_sq_sum));
+        }
+    }
+
+    best.map(|(point, inliers, _)| (point, inliers))
+}
+
+#[cfg(test)]
+mod tests;
