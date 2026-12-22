@@ -344,3 +344,115 @@ impl GrayImage {
         self.data[y as usize * self.width as usize + x as usize] = pixel;
     }
 
+    /// Resize to `(new_w, new_h)` using a two-pass separable triangle/tent filter.
+    pub fn resize_triangle(&self, new_w: u32, new_h: u32) -> Self {
+        if new_w == self.width && new_h == self.height {
+            return self.clone();
+        }
+        if self.width == 0 || self.height == 0 || new_w == 0 || new_h == 0 {
+            return Self::new(new_w, new_h);
+        }
+        let data = resize_triangle_channels(&self.data, self.width, self.height, new_w, new_h, 1);
+        Self {
+            width: new_w,
+            height: new_h,
+            data,
+        }
+    }
+}
+
+fn build_triangle_taps(src_len: usize, dst_len: usize) -> (Vec<(usize, Vec<f32>)>, Vec<f32>) {
+    let scale = src_len as f32 / dst_len as f32;
+    let kscale = scale.max(1.0);
+    let support = kscale;
+    let mut table = Vec::with_capacity(dst_len);
+    let mut scratch = Vec::new();
+    for i in 0..dst_len {
+        let center = (i as f32 + 0.5) * scale - 0.5;
+        let lo = (center - support).floor().max(0.0) as isize;
+        let hi = (center + support).ceil().min((src_len - 1) as f32) as isize;
+        let mut weights = Vec::with_capacity((hi - lo + 1).max(1) as usize);
+        let mut sum = 0.0_f32;
+        for s in lo..=hi {
+            let x = (s as f32 - center).abs() / kscale;
+            let w = (1.0 - x).max(0.0);
+            weights.push(w);
+            sum += w;
+        }
+        if sum > 0.0 {
+            let inv = 1.0 / sum;
+            for w in &mut weights {
+                *w *= inv;
+            }
+        } else {
+            weights.clear();
+            weights.push(1.0);
+            table.push((
+                center.round().clamp(0.0, (src_len - 1) as f32) as usize,
+                weights,
+            ));
+            continue;
+        }
+        table.push((lo as usize, weights));
+    }
+    scratch.clear();
+    (table, scratch)
+}
+
+fn resize_triangle_channels(
+    src: &[u8],
+    src_w: u32,
+    src_h: u32,
+    dst_w: u32,
+    dst_h: u32,
+    channels: usize,
+) -> Vec<u8> {
+    let sw = src_w as usize;
+    let sh = src_h as usize;
+    let dw = dst_w as usize;
+    let dh = dst_h as usize;
+
+    let (x_taps, _) = build_triangle_taps(sw, dw);
+    let (y_taps, _) = build_triangle_taps(sh, dh);
+
+    // Horizontal pass into f32 scratch buffer.
+    let mut horiz = vec![0.0_f32; sh * dw * channels];
+    for y in 0..sh {
+        let srow = y * sw * channels;
+        let hrow = y * dw * channels;
+        for (x, (start, weights)) in x_taps.iter().enumerate() {
+            let mut acc = [0.0_f32; 3];
+            for (k, &w) in weights.iter().enumerate() {
+                let off = srow + (start + k) * channels;
+                for c in 0..channels {
+                    acc[c] += f32::from(src[off + c]) * w;
+                }
+            }
+            let out_off = hrow + x * channels;
+            horiz[out_off..(channels + out_off)].copy_from_slice(&acc[..channels]);
+        }
+    }
+
+    // Vertical pass directly into u8 destination.
+    let mut out = vec![0_u8; dh * dw * channels];
+    for (y, (start, weights)) in y_taps.iter().enumerate() {
+        let orow = y * dw * channels;
+        for x in 0..dw {
+            let mut acc = [0.0_f32; 3];
+            for (k, &w) in weights.iter().enumerate() {
+                let off = ((start + k) * dw + x) * channels;
+                for c in 0..channels {
+                    acc[c] += horiz[off + c] * w;
+                }
+            }
+            let out_off = orow + x * channels;
+            for c in 0..channels {
+                out[out_off + c] = acc[c].round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests;
