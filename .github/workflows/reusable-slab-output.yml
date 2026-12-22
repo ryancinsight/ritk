@@ -26,8 +26,9 @@ jobs:
           cargo fmt -p ritk-filter -- --check
           cargo test --locked --release -p ritk-filter --lib bounded_slab -- --include-ignored --nocapture --color never | tee slab-results.txt
           grep -F 'reusable_slab_output_matches_owned_and_retains_capacity ... ok' slab-results.txt
-          grep -F 'reusable_slab_output_release_comparison ... ok' slab-results.txt
-          grep -E '^slab_output,512x512,owned_copy_ns=[1-9][0-9]*,reused_ns=[1-9][0-9]*,temporary_bytes=1048576$' slab-results.txt
+          grep -F 'reusable_slab_output_release_comparison' slab-results.txt
+          grep -F 'test result: ok. 4 passed; 0 failed; 0 ignored' slab-results.txt
+          grep -E 'slab_output,512x512,owned_copy_ns=[1-9][0-9]*,reused_ns=[1-9][0-9]*,temporary_bytes=1048576$' slab-results.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
