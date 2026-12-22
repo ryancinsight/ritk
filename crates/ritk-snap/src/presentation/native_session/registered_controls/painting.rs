@@ -133,7 +133,9 @@ impl RegisteredControls {
                 ];
                 let mut rows = layout.rows.into_iter();
                 for (role, image) in layers {
-                    let Some(image) = image else { continue };
+                    let Some(image) = image else {
+                        continue;
+                    };
                     let index = image_index(image);
                     if !model.image_uses_suv(index) {
                         continue;
@@ -204,7 +206,7 @@ impl RegisteredControls {
 pub(super) fn uptake_label(role: &str, index: usize, value: Option<f64>) -> String {
     let number = match value {
         None => "N/A".to_owned(),
-        Some(v) if v != 0. && !(0.001..10000.).contains(&v.abs()) => format!("{v:.2e}"),
+        Some(v) if v != 0. && !(0.001..10_000.0).contains(&v.abs()) => format!("{v:.2e}"),
         Some(v) => format!("{v:.3}"),
     };
     format!("{role} {} SUVbw {number}", index + 1)

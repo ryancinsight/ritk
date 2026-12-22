@@ -55,16 +55,35 @@ fn registered_pet_cursor_uses_source_units_and_visible_layers() -> Result<()> {
         Ok(frame)
     };
     let hidden = draw(pane, None)?;
-    assert_eq!(draw(pane, Some(point))?.pixels(), hidden.pixels());
+    assert!(draw(pane, Some(point))?.pixels() == hidden.pixels());
     pane.opacity = 0.5;
     let fused = draw(pane, Some(point))?;
     assert!(fused.pixels() != draw(pane, None)?.pixels());
     let padding = draw(pane, Some([0; 3]))?;
     assert!(padding.pixels() != fused.pixels());
-    assert_eq!(padding.pixels(), draw(pane, Some([1, 0, 4]))?.pixels());
+    assert!(padding.pixels() == draw(pane, Some([1, 0, 4]))?.pixels());
     assert!(draw(pane, Some([1, 0, 1]))?.pixels() != fused.pixels());
     pane.base = pt;
     pane.overlay = None;
     assert!(draw(pane, Some(point))?.pixels() != draw(pane, None)?.pixels());
+
+    // Compose through the real session so the capture includes cursor routing,
+    // primary-plane selection, image composition and window chrome together.
+    state.model.set_viewport(1, pane)?;
+    state.model.set_viewport(
+        0,
+        RegisteredViewport {
+            overlay: Some(pt),
+            ..RegisteredViewport::default()
+        },
+    )?;
+    viewer.refresh_frame()?;
+    let cursor = viewer.app.linked_cursor.context("linked cursor")?;
+    assert_eq!(cursor.voxel(), point);
+    if let Some(output) = std::env::var_os("RITK_REGISTERED_CAPTURE_DIR") {
+        let output = std::path::PathBuf::from(output);
+        std::fs::create_dir_all(&output)?;
+        super::super::save_capture(&viewer.framebuffer, &output.join("registered-pet.png"))?;
+    }
     Ok(())
 }
