@@ -150,7 +150,10 @@ mod tests {
         let root = tempfile::tempdir()?;
         let db = PatientDatabase::open(root.path())?;
         for suffix in ["2", "10", "0", "01", "+3", "bad", "18446744073709551615"] {
-            fs::write(root.path().join(format!("patient-case-a-{suffix}.json")), [])?;
+            fs::write(
+                root.path().join(format!("patient-case-a-{suffix}.json")),
+                [],
+            )?;
         }
         let history = db.history()?;
         assert_eq!(history.len(), 1);
