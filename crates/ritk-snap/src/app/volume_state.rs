@@ -22,6 +22,8 @@ use crate::ui::LinkedCursor;
 use crate::LoadedVolume;
 use crate::ViewerState;
 
+pub(super) mod histogram;
+
 impl SnapApp {
     /// Recheck the acquisition on selection and each dab. Display fallback
     /// geometry and single-plane ruler calibration cannot qualify a volume.
@@ -77,6 +79,17 @@ impl SnapApp {
     /// clears annotations, advances the visual revision, and updates the
     /// status message.
     pub(crate) fn load_volume(&mut self, vol: LoadedVolume, status_msg: String) {
+        let histogram = histogram::measure(vol.data.iter().copied(), &vol.padding);
+        self.install_volume(vol, status_msg);
+        self.cached_histogram = histogram;
+    }
+
+    fn install_volume(&mut self, vol: LoadedVolume, status_msg: String) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.histogram_job = None;
+        }
+        self.cached_histogram = None;
         let shape = vol.shape;
         let protocol = select_hanging_protocol(
             vol.modality.as_deref(),
@@ -145,7 +158,6 @@ impl SnapApp {
         self.bump_visual_revision();
 
         self.status_message = status_msg;
-        self.refresh_cached_histogram();
         info!("{}", self.status_message);
     }
 
@@ -240,20 +252,5 @@ impl SnapApp {
             }
             DroppedInputAction::None => {}
         }
-    }
-
-    pub(crate) fn refresh_cached_histogram(&mut self) {
-        use crate::render::histogram::measured_histogram;
-
-        self.cached_histogram = self.loaded.as_ref().and_then(|volume| {
-            let samples = volume.data.iter().copied();
-            if volume.padding.is_empty() {
-                return measured_histogram(samples, 256);
-            }
-            let measured = samples.enumerate().filter_map(|(index, sample)| {
-                (volume.padding.is_padding(index) != Some(true)).then_some(sample)
-            });
-            measured_histogram(measured, 256)
-        });
     }
 }

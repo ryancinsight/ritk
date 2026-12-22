@@ -7,6 +7,25 @@ use crate::geometry::{length_mm, PixelSpacing};
 use ritk_spatial::Vector;
 
 impl LoadedVolume {
+    /// Rectified CT display and registration must refer to the exact grid
+    /// produced by the decoder. Original IPPs include the discarded shear.
+    pub(crate) fn matches_rectified_grid(&self) -> bool {
+        let Some(meta) = self.metadata.as_deref() else {
+            return false;
+        };
+        let [depth, rows, cols] = self.shape;
+        meta.modality.as_deref() == Some("CT")
+            && meta.dimensions == [rows, cols, depth]
+            && meta.origin_mm() == self.origin
+            && meta.spacing_mm() == self.spacing
+            && ritk_spatial::Direction::<3>::from_column_major(meta.direction).to_row_major()
+                == self.direction
+            && self.measurement_pixel_spacing().is_some()
+            && meta.slices.iter().all(|s| {
+                s.image_position_patient.is_some() && s.image_orientation_patient.is_some()
+            })
+    }
+
     pub(crate) fn selected_mr_stack(&self) -> Option<&ritk_io::format::dicom::MrStack> {
         self.metadata.as_ref()?.slices.first()?.mr_stack.as_deref()
     }

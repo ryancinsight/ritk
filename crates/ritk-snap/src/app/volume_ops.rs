@@ -112,7 +112,7 @@ impl SnapApp {
         match target {
             super::load_tasks::LoadTarget::Primary => {
                 let message = format!("Loaded volume — shape {:?}", volume.shape);
-                self.load_volume(volume, message);
+                self.load_interactive(volume, message);
             }
         }
     }
