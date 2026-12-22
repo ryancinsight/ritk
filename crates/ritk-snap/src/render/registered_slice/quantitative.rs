@@ -114,6 +114,67 @@ impl RegisteredViewer {
             .map(move |voxel| (voxel, native_suv_sample(transform, volume, voxel))))
     }
 
+
+    /// Summarize source PET voxel centers inside a half-open, axis-aligned
+    /// box in the primary physical LPS/mm frame. Each native source voxel
+    /// contributes at most once; no intensity interpolation, resampling,
+    /// temporary ROI or volume copy is used.
+    ///
+    /// Returns `None` if no source center intersects the box. If centers
+    /// intersect but all are padding or unavailable, the summary reports
+    /// zero admitted samples and the corresponding excluded count.
+    /// This exact streaming reference implementation scans the source grid;
+    /// it is not yet a latency-qualified interactive ROI implementation.
+    pub fn reference_suvbw_box_summary(
+        &self,
+        image: RegisteredImage,
+        min_mm: [f64; 3],
+        max_mm: [f64; 3],
+    ) -> Result<Option<IntensitySummary64>> {
+        ensure!(
+            min_mm
+                .into_iter()
+                .zip(max_mm)
+                .all(|(lo, hi)| lo.is_finite() && hi.is_finite() && lo < hi),
+            "invalid reference LPS SUVbw box"
+        );
+        let index = self.image_index(image)?;
+        let prepared = &self.images[index];
+        let transform = prepared.suv.context("image has no qualified SUVbw")?;
+        let volume = self.volume(index).context("unknown registered image")?;
+        let graph = self
+            .workspace
+            .snapshot()
+            .registered_workspace
+            .as_ref()
+            .context("missing registered workspace")?;
+        let source = if index == 0 {
+            &graph.primary
+        } else {
+            &graph.secondary[index - 1]
+        };
+        let forward = graph.prepare_frame_to_reference(&source.frame)?;
+        let mut population = IntensityPopulation64::default();
+        for z in 0..volume.shape[0] {
+            for y in 0..volume.shape[1] {
+                for x in 0..volume.shape[2] {
+                    let voxel = [z, y, x];
+                    let source_mm = prepared.affine.voxel_to_patient(voxel.map(|v| v as f64));
+                    let point = forward.map_point(source_mm)?;
+                    if point
+                        .into_iter()
+                        .zip(min_mm.into_iter().zip(max_mm))
+                        .all(|(v, (lo, hi))| lo <= v && v < hi)
+                    {
+                        let sample = native_suv_sample(transform, volume, voxel);
+                        population.push_if(sample.unwrap_or_default(), sample.is_some());
+                    }
+                }
+            }
+        }
+        Ok(population.summary())
+    }
+
     /// Summarize a nonempty native PET box using each admitted source voxel
     /// exactly once. All quantities retain calibrated f64 precision.
     ///
