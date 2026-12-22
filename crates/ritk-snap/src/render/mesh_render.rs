@@ -22,6 +22,8 @@
 //!   counter-clockwise when viewed from the front.
 //! - Only `polygons` cells are rendered; `lines`, `vertices`, and
 //!   `triangle_strips` are currently skipped.
+//! - Triangles crossing the eye plane are discarded; positive-clip-w triangles
+//!   are clipped against near/far depth at rasterization.
 //!
 //! # Complexity
 //!
@@ -212,120 +214,9 @@ impl MeshRenderer {
 
 // ── Triangle rasterization ────────────────────────────────────────────────────
 
-/// Project a world-space point through the MVP matrix and perform perspective
-/// divide to obtain NDC coordinates.
-///
-/// Returns `(x_ndc, y_ndc, z_ndc, w_clip)`. If `w_clip <= 0`, the point is
-/// behind the camera.
-fn project(p: [f32; 3], mvp: &[f32; 16]) -> (f32, f32, f32, f32) {
-    let x = mvp[0] * p[0] + mvp[4] * p[1] + mvp[8] * p[2] + mvp[12];
-    let y = mvp[1] * p[0] + mvp[5] * p[1] + mvp[9] * p[2] + mvp[13];
-    let z = mvp[2] * p[0] + mvp[6] * p[1] + mvp[10] * p[2] + mvp[14];
-    let w = mvp[3] * p[0] + mvp[7] * p[1] + mvp[11] * p[2] + mvp[15];
-    if w.abs() < 1e-10 {
-        return (x, y, z, w);
-    }
-    (x / w, y / w, z / w, w)
-}
-
-/// Rasterize one triangle into the color/z buffers.
-#[expect(clippy::too_many_arguments, reason = "ratchet RITK-LINT-1")]
-fn rasterize_triangle(
-    p0: [f32; 3],
-    mut p1: [f32; 3],
-    mut p2: [f32; 3],
-    mvp: &[f32; 16],
-    camera: &MeshCamera,
-    material: &PhongMaterial,
-    lights: &[DirectionalLight],
-    w: usize,
-    h: usize,
-    color_buf: &mut [u8],
-    z_buf: &mut [f32],
-    double_sided: bool,
-) {
-    let (x0, y0, z0, w0) = project(p0, mvp);
-    let (mut x1, mut y1, mut z1, w1) = project(p1, mvp);
-    let (mut x2, mut y2, mut z2, w2) = project(p2, mvp);
-
-    // Discard if any vertex is behind the camera
-    if w0 <= 0.0 || w1 <= 0.0 || w2 <= 0.0 {
-        return;
-    }
-
-    // Back-face culling in NDC (y-up): CCW triangles (cross_z > 0) are front-facing.
-    // Cull when cross_z <= 0 (CW = back-facing).
-    let cross_z = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
-    if cross_z <= 0.0 {
-        if !double_sided || cross_z == 0.0 {
-            return;
-        }
-        // The old double-winding preview would cull this triangle and
-        // render (p0, p2, p1) instead. Preserve that winding and arithmetic,
-        // including the face normal and barycentric evaluation order.
-        std::mem::swap(&mut p1, &mut p2);
-        std::mem::swap(&mut x1, &mut x2);
-        std::mem::swap(&mut y1, &mut y2);
-        std::mem::swap(&mut z1, &mut z2);
-    }
-
-    // NDC → screen coordinates (integer pixel centers)
-    let to_screen = |xn: f32, yn: f32| -> (f32, f32) {
-        ((xn * 0.5 + 0.5) * w as f32, (0.5 - yn * 0.5) * h as f32)
-    };
-
-    let (sx0, sy0) = to_screen(x0, y0);
-    let (sx1, sy1) = to_screen(x1, y1);
-    let (sx2, sy2) = to_screen(x2, y2);
-
-    // Compute face normal in world space for Phong lighting
-    let face_normal = compute_face_normal(p0, p1, p2);
-    let phong_color = phong_shade(face_normal, camera.eye, p0, material, lights);
-
-    let alpha = (material.opacity * super::U8_MAX_F32).clamp(0.0, super::U8_MAX_F32) as u8;
-
-    // Bounding box scan-line rasterization with Z-buffer
-    let min_x = (sx0.min(sx1).min(sx2).floor() as i32).max(0);
-    let max_x = (sx0.max(sx1).max(sx2).ceil() as i32).min(w as i32 - 1);
-    let min_y = (sy0.min(sy1).min(sy2).floor() as i32).max(0);
-    let max_y = (sy0.max(sy1).max(sy2).ceil() as i32).min(h as i32 - 1);
-
-    for py in min_y..=max_y {
-        for px in min_x..=max_x {
-            let fx = px as f32 + 0.5;
-            let fy = py as f32 + 0.5;
-
-            // Barycentric coordinates
-            let denom = (sy1 - sy2) * (sx0 - sx2) + (sx2 - sx1) * (sy0 - sy2);
-            if denom.abs() < 1e-10 {
-                continue;
-            }
-            let b0 = ((sy1 - sy2) * (fx - sx2) + (sx2 - sx1) * (fy - sy2)) / denom;
-            let b1 = ((sy2 - sy0) * (fx - sx2) + (sx0 - sx2) * (fy - sy2)) / denom;
-            let b2 = 1.0 - b0 - b1;
-
-            if b0 < 0.0 || b1 < 0.0 || b2 < 0.0 {
-                continue;
-            }
-
-            // Interpolated z depth (NDC z)
-            let z = b0 * z0 + b1 * z1 + b2 * z2;
-
-            let idx = py as usize * w + px as usize;
-            if z < z_buf[idx] {
-                z_buf[idx] = z;
-                let base = idx * 4;
-                color_buf[base] =
-                    (phong_color[0] * super::U8_MAX_F32).clamp(0.0, super::U8_MAX_F32) as u8;
-                color_buf[base + 1] =
-                    (phong_color[1] * super::U8_MAX_F32).clamp(0.0, super::U8_MAX_F32) as u8;
-                color_buf[base + 2] =
-                    (phong_color[2] * super::U8_MAX_F32).clamp(0.0, super::U8_MAX_F32) as u8;
-                color_buf[base + 3] = alpha;
-            }
-        }
-    }
-}
+#[path = "mesh_render/raster.rs"]
+mod raster;
+use raster::rasterize_triangle;
 
 // ── Phong lighting ────────────────────────────────────────────────────────────
 
@@ -496,3 +387,7 @@ pub(crate) fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
 #[cfg(test)]
 #[path = "tests_mesh_render.rs"]
 mod tests_mesh_render;
+
+#[cfg(test)]
+#[path = "tests_mesh_depth_clip.rs"]
+mod tests_mesh_depth_clip;
