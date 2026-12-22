@@ -207,16 +207,17 @@ pub(super) fn render_registered_view_into(
     let volume = model.workspace().primary();
     let sampled = app.displayed_plane(axis);
     let window = window_level_for_app(app);
-    let (frame, transform) = model.render_frame_with_scratch(
+    let (width, height) = crate::ui::axis_slice_dimensions(volume.shape, axis)
+        .context("invalid registered slice axis")?;
+    let display_window = model.display_window(pane, window)?;
+    let transform = model.render_frame_into(
         [pane, axis, sampled],
         window,
         app.colormap,
         app.view_transform,
+        &mut view.frame,
         scratch,
     )?;
-    let (width, height) = crate::ui::axis_slice_dimensions(volume.shape, axis)
-        .context("invalid registered slice axis")?;
-    view.frame = frame;
     view.axis = axis;
     view.plane_name = crate::ui::anatomical_label_for_axis(Some(volume), axis);
     view.jpeg2000_sign_conflict = false;
@@ -224,7 +225,7 @@ pub(super) fn render_registered_view_into(
     view.slice_index = app.axis_slice_info(axis).0;
     view.physical_plane = sampled;
     view.slice_count = app.axis_slice_info(axis).1;
-    view.window_level = model.display_window(pane, window)?;
+    view.window_level = display_window;
     view.voi_table = false;
     view.registered = true;
     view.source_size = [width, height];
