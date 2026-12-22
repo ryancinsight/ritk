@@ -22,8 +22,8 @@
 //!   counter-clockwise when viewed from the front.
 //! - Only `polygons` cells are rendered; `lines`, `vertices`, and
 //!   `triangle_strips` are currently skipped.
-//! - Triangles crossing the eye plane are discarded; positive-clip-w triangles
-//!   are clipped against near/far depth at rasterization.
+//! - Triangles crossing the eye plane are clipped in homogeneous space before
+//!   perspective division; near/far depth is also enforced at rasterization.
 //!
 //! # Complexity
 //!
