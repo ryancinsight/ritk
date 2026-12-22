@@ -1,6 +1,6 @@
 //! Asynchronous multi-series loading for the native session.
 //!
-//! Study discovery stays synchronous, but volume decoding runs on Moirai
+//! After catalog discovery, volume decoding runs on Moirai
 //! blocking workers. Each panel owns its decode through its own [`SnapApp`]
 //! load slot, so panels publish independently as their workers finish: images
 //! already read can be browsed while the remaining series still decode.
@@ -115,6 +115,27 @@ impl NativeViewerSession {
         Ok(true)
     }
 
+    /// Poll every pane, even when another pane has already changed.
+    pub(super) fn poll_histograms(&mut self) -> bool {
+        let mut changed = self.app.poll_histogram();
+        for panel in &mut self.compare_panels {
+            changed |= panel.app.poll_histogram();
+        }
+        changed
+    }
+
+    /// A completed panel must wake an otherwise idle viewer as well.
+    pub(super) fn series_ready(&self) -> bool {
+        std::iter::once(&self.app)
+            .chain(self.compare_panels.iter().map(|panel| &panel.app))
+            .any(|app| {
+                app.load_tasks
+                    .iter()
+                    .flatten()
+                    .any(|task| task.handle.is_finished())
+            })
+    }
+
     /// Poll every panel's decode task and maintain the progress line.
     ///
     /// Publication itself happens inside each panel's generation-guarded
@@ -123,7 +144,6 @@ impl NativeViewerSession {
     /// session with a finished first series and pending later series is a
     /// normal observable state, not a transient.
     pub(super) fn pump_series_loads(&mut self) {
-        self.publish_study_open();
         let primary_was_loaded = self.app.loaded.is_some();
         let mut panels_were_loaded = ArrayVec::<bool, MAX_COMPARISON_PANELS>::new();
         for panel in &self.compare_panels {
@@ -176,7 +196,7 @@ impl NativeViewerSession {
     /// Returns whether any load was active. Late workers are discarded by
     /// the bumped generations, so nothing publishes after this returns.
     pub(super) fn cancel_series_loads(&mut self) -> bool {
-        let mut active = self.app.primary_load_active();
+        let mut active = self.cancel_card() || self.app.primary_load_active();
         self.app.cancel_load_tasks();
         for panel in &mut self.compare_panels {
             active |= panel.app.primary_load_active();

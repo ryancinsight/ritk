@@ -8,6 +8,12 @@ The shell migration is described in
 [ADR 0026](../../docs/adr/0026-viewer-presentation-migration.md);
 [ADR 0061](../../docs/adr/0061-asterslice-executable.md) records the executable name.
 
+The [native import workflow](../../docs/manual/dicom-workflow.md#launch-and-open-a-study)
+shows the slice, series and patient counts as DICOM headers arrive.
+Select a complete series while other folders scan. The
+[import design](src/dicom/study_open.md) describes membership, cancellation
+and presentation on idle ticks.
+
 RITK owns DICOM opening, decoding, geometry, and medical display semantics.
 The `presentation` module exposes a validated format-neutral RGBA frame for a
 Métis host and translates native input into format-neutral events; the host

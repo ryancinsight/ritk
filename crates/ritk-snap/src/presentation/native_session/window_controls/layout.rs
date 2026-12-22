@@ -44,6 +44,8 @@ struct ToolbarSeparator {
 }
 
 pub(super) struct ChromeLayout {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) progress: Option<crate::dicom::study_open::stream::Progress>,
     geometry: ChromeGeometry,
     controls: ArrayVec<ChromeControl, CONTROL_CAPACITY>,
     separators: ArrayVec<ToolbarSeparator, 8>,
@@ -81,6 +83,19 @@ impl ChromeLayout {
             active_panel,
             displayed_series,
         )
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn refresh_status(
+        &self,
+        framebuffer: &mut Framebuffer,
+        app: &SnapApp,
+        workspace_layout: super::super::layout::WorkspaceLayout,
+        active_panel: usize,
+    ) -> Result<Rect> {
+        render::clear_status(self, framebuffer);
+        render::status(self, framebuffer, app, workspace_layout, active_panel)?;
+        Ok(self.geometry.status_bar)
     }
 
     pub(super) fn action_at(

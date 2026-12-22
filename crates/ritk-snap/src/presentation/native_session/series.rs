@@ -50,6 +50,7 @@ impl NativeViewerSession {
     /// it came from. A study that cannot be opened leaves both as they were.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn open_study_path(&mut self, path: &Path) -> Result<()> {
+        self.cancel_card();
         self.cancel_study_open();
         self.load_study_path(path)?;
         self.clear_registered();
@@ -87,16 +88,12 @@ impl NativeViewerSession {
 
     pub(super) fn open_catalog(&mut self, mut browser: SeriesBrowser) -> Result<()> {
         let (volume, status) = browser.load_initial(None)?;
-        self.install_loaded_catalog(browser, volume, status);
+        self.install_catalog(browser);
+        self.app.load_volume(volume, status);
         Ok(())
     }
 
-    pub(super) fn install_loaded_catalog(
-        &mut self,
-        browser: SeriesBrowser,
-        volume: crate::LoadedVolume,
-        status: String,
-    ) {
+    pub(super) fn install_catalog(&mut self, browser: SeriesBrowser) {
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.cancel_series_loads();
@@ -107,13 +104,16 @@ impl NativeViewerSession {
         {
             self.web_export = None;
         }
-        self.app.load_volume(volume, status);
         self.primary_series_index = Some(browser.active_index());
         self.series_browser = Some(browser);
         self.reset_comparison();
     }
 
     pub(super) fn select_series(&mut self, index: usize) -> Result<bool> {
+        #[cfg(not(target_arch = "wasm32"))]
+        let cancelled = self.cancel_card();
+        #[cfg(target_arch = "wasm32")]
+        let cancelled = false;
         let Some(browser) = self.series_browser.as_ref() else {
             return Ok(false);
         };
@@ -129,7 +129,7 @@ impl NativeViewerSession {
             .ok_or_else(|| anyhow!("selected series lost its study catalog"))?;
         let browser_active_index = browser.active_index();
         if self.primary_series_index == Some(index) {
-            let changed = self.active_panel != 0 || browser_active_index != index;
+            let changed = cancelled || self.active_panel != 0 || browser_active_index != index;
             self.active_panel = 0;
             self.series_browser
                 .as_mut()
@@ -162,6 +162,10 @@ impl NativeViewerSession {
                 .expect("invariant: selected series retains its study browser")
                 .set_active(index);
             return Ok(changed);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if !self.workspace_layout.is_grid() && !self.app.primary_load_active() {
+            return self.request_card(index);
         }
         self.assign_series_to_panel(index, self.active_panel)
     }
@@ -311,42 +315,6 @@ impl NativeViewerSession {
         Ok(())
     }
 
-    /// Keep the open catalog and append another study's series after it.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn add_study_path(&mut self, path: &Path) -> Result<()> {
-        if self.series_browser.is_none() {
-            return self.open_study_path(path);
-        }
-        let added = scan_folder_for_series(path).context("discover the study to add")?;
-        let browser = self
-            .series_browser
-            .as_ref()
-            .ok_or_else(|| anyhow!("the open catalog disappeared while adding a study"))?;
-        let mut current =
-            crate::dicom::series_tree::SeriesTree::from_entries(entries_from_browser(browser)?);
-        let active = self.primary_series_index.and_then(|index| {
-            browser
-                .choice(index)
-                .map(|choice| std::sync::Arc::clone(&choice.acquisition))
-        });
-        current.append_study(added);
-        let browser = SeriesBrowser::from_tree_keeping(&current, active.as_deref())?;
-        let added_count = browser.len().saturating_sub(
-            self.series_browser
-                .as_ref()
-                .map(SeriesBrowser::len)
-                .unwrap_or(0),
-        );
-        self.primary_series_index = Some(browser.active_index());
-        self.series_browser = Some(browser);
-        self.active_app_mut().status_message = if added_count == 0 {
-            "That study is already in the catalog.".to_owned()
-        } else {
-            format!("Added {added_count} series.")
-        };
-        Ok(())
-    }
-
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn add_study_from_dialog(&mut self) -> Result<bool> {
         self.end_held_gestures();
@@ -354,7 +322,7 @@ impl NativeViewerSession {
         let Some(path) = selected else {
             return Ok(false);
         };
-        self.add_study_path(&path)?;
+        self.begin_add_study_path(path)?;
         Ok(true)
     }
 
@@ -414,33 +382,4 @@ fn sort_mode_label(mode: ritk_io::format::dicom::ImageSortMode) -> &'static str 
         ImageSortMode::AcquisitionTime => "time",
         ImageSortMode::FileName => "file name",
     }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn entries_from_browser(
-    browser: &SeriesBrowser,
-) -> Result<Vec<crate::dicom::series_tree::SeriesEntry<'static>>> {
-    let mut entries = Vec::new();
-    for index in 0..browser.len() {
-        let choice = browser
-            .choice(index)
-            .ok_or_else(|| anyhow!("catalog row disappeared while adding a study"))?;
-        entries.push(crate::dicom::series_tree::SeriesEntry {
-            acquisition: std::sync::Arc::clone(&choice.acquisition),
-            patient_name: std::borrow::Cow::Owned(choice.patient_name.to_string()),
-            study_date: choice
-                .study_date
-                .as_deref()
-                .map(|value| std::borrow::Cow::Owned(value.to_owned())),
-            study_uid: choice
-                .study_uid
-                .as_deref()
-                .map(|value| std::borrow::Cow::Owned(value.to_owned())),
-            series_time: choice
-                .series_time
-                .as_deref()
-                .map(|value| std::borrow::Cow::Owned(value.to_owned())),
-        });
-    }
-    Ok(entries)
 }

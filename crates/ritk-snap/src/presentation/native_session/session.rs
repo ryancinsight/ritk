@@ -111,6 +111,10 @@ pub(super) struct NativeViewerSession {
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) clock_start: Instant,
     pub(super) series_browser: Option<SeriesBrowser>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) import: Option<Box<super::study_open::Job>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) status_damage: Option<metis_platform::Rect>,
     /// Order applied to acquired planes. Position matches the reader's spatial stack.
     pub(super) image_sort: ritk_io::format::dicom::ImageSortMode,
     /// Open the chooser before the current trusted input event returns.
@@ -250,6 +254,10 @@ impl NativeViewerSession {
             registered: None,
             #[cfg(not(target_arch = "wasm32"))]
             patient_tab: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            import: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            status_damage: None,
             primary_series_index,
             #[cfg(not(target_arch = "wasm32"))]
             series_load_total: 0,

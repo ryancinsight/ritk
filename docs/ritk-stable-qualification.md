@@ -1,5 +1,13 @@
 # RITK stable-release qualification record
 
+### AsterSlice 0.6.0 and ritk-io 0.12.0 (unreleased)
+
+- [x] [minor] Stream native DICOM progress and make complete series available during import. Preserve selection through appends and cancellation. See the [test record](../gap_audit.md#streaming-desktop-import).
+- [ ] [patch] Verify both desktop folder pickers, including an early series switch while importing on Windows and macOS. Follow [the import checklist](../backlog/RITK-SNAP-NATIVE-LOAD-001.md).
+- [ ] [minor] Recheck unlocked dependency resolution and verify the exact registry consumer after coordinated publication.
+
+### Previous candidates
+
 - [x] [minor] AsterSlice 0.5.0 — Add a macOS Métis surface, local study plans and reproducible review. Render standalone images in the series bar at their physical aspect ratio (#1544). Scale the cyan slice handle with display density and separate it from the grayscale ramp, orientation letters and histogram (#1546). Report both contour volumes in cm³. Validate rectified CT geometry, correct superior orientation for NIfTI and previews, and check physical margins against the distance field. Both directions of the RIRE fixture pass all eight fiducial corners within one CT slice.
 
 - [x] [minor] ritk-io 0.11.0 — Remove Scheduled Procedure Step ID and verify its original value across files and buffers. Enhanced selection exports count and skip known protocol images, secondary captures and documents. They reject positive or unreadable burned-in flags. All 754 I/O library tests pass.

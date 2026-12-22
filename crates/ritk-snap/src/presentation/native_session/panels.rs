@@ -366,6 +366,8 @@ impl NativeViewerSession {
                 crate::launch::NativePresentationMode::Orthogonal,
             );
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.cancel_card();
         self.app = SnapApp::default();
         self.views = frame::empty_orthogonal_views()?;
         self.render_scratch = std::array::from_fn(|_| Default::default());

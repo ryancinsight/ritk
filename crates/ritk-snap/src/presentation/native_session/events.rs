@@ -3,33 +3,15 @@
 mod keyboard_series;
 mod native_host;
 mod panel_state;
+mod segment;
 use self::panel_state::KeyboardPanelState;
 use super::layout::PanelGrid;
 use super::panels::PanelRouteMap;
-use super::routing::{EventRoute, RoutedBatch};
 use super::WindowAction;
 use super::{record_state, NativeViewerError, NativeViewerSession, VIRTUAL_KEY_OPEN_STUDY};
 use crate::app::action_adapter::ViewerActionDisposition;
 use crate::presentation::PresentationEvent;
 use std::sync::atomic::Ordering;
-
-impl NativeViewerSession {
-    fn apply_viewer_event_segment(
-        &mut self,
-        events: &[PresentationEvent],
-        routes: &[EventRoute],
-        panel_routes: &PanelRouteMap,
-        routed: &RoutedBatch,
-    ) -> std::result::Result<ViewerActionDisposition, NativeViewerError> {
-        self.apply_events(
-            events,
-            routes,
-            panel_routes,
-            routed.view_mappings(),
-            routed.layout,
-        )
-    }
-}
 
 impl NativeViewerSession {
     /// Reduce a translated host batch in order. None requests session closure.
@@ -446,7 +428,28 @@ impl NativeViewerSession {
         };
         let frame_changed = repaint || cine_repaint || chrome_repaint || study_reopened;
         #[cfg(not(target_arch = "wasm32"))]
-        let frame_changed = self.poll_registration() || frame_changed;
+        let frame_changed = self.poll_histograms() || frame_changed;
+        #[cfg(not(target_arch = "wasm32"))]
+        let card_changed =
+            !terminal && !chrome_exit && !viewer_exit && !self.minimized && self.poll_card();
+        #[cfg(not(target_arch = "wasm32"))]
+        let frame_changed =
+            self.poll_registration() || card_changed || self.series_ready() || frame_changed;
+        // Consume after input so Escape and replacement win over queued work.
+        #[cfg(not(target_arch = "wasm32"))]
+        let frame_changed = if !terminal && !self.minimized && !chrome_exit && !viewer_exit {
+            match self.publish_study_open() {
+                super::study_open::Change::None => frame_changed,
+                super::study_open::Change::Counts
+                    if !frame_changed && !geometry_refreshed && self.refresh_import_status()? =>
+                {
+                    return Ok(Some(true))
+                }
+                _ => true,
+            }
+        } else {
+            frame_changed
+        };
         if terminal
             || matches!(
                 disposition,

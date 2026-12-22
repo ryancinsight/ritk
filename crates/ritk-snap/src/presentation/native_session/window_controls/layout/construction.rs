@@ -271,6 +271,8 @@ impl ChromeLayout {
             controls,
             separators,
             grid_popup,
+            #[cfg(not(target_arch = "wasm32"))]
+            progress: None,
         })
     }
 }

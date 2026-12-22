@@ -101,6 +101,10 @@ impl NativeViewerSession {
         };
         let (label, instances) = match scope {
             AnonymizationScope::Study => {
+                anyhow::ensure!(
+                    !browser.incomplete,
+                    "Incomplete import. Reopen the complete folder before exporting a study."
+                );
                 let uid = choice
                     .study_uid
                     .as_deref()

@@ -8,6 +8,18 @@
 
 # CHANGELOG
 
+## AsterSlice 0.6.0 and ritk-io 0.12.0 (unreleased)
+
+### Added
+
+- Native folder imports show the total and current series image counts, discovered series and patients. Open a completed acquisition while other folders scan. See [#1303](https://github.com/ryancinsight/ritk/issues/1303).
+- `DicomStudyCatalog::display_entries_with_progress` reports each admitted image before reading the next candidate. The observer can stop discovery by returning an error.
+
+### Changed
+
+- Interactive folder startup chooses the first readable acquisition in deterministic directory order, retaining the usual ranking within each set. Explicit selections and captures retain full discovery.
+- Single-pane series card switches keep the current image until the chosen acquisition decodes. The histogram appears independently of the image. Cancelled or failed imports retain completed series and prevent whole-study export from an incomplete catalog.
+
 ## Overlap-aware Mattes registration (unreleased)
 
 - [major] `ritk-registration` now defaults to 32-bin Mattes MI in nats. Scores are maximized and the reported cost is their negative. Use `MutualInformationMetric::discrete()` for the previous mean-normalized hard-bin metric. The single-range `new` constructor retains its discrete semantics. The rigid, translation and affine drivers sample fixed-to-moving xyz index maps linearly over the moving image's half-open voxel support. They derive each intensity range once per input image. Use `excluding_out_of_range()` to discard pairs outside explicit intervals. Translation also refines the pose using the analytic derivative ([#1699](https://github.com/ryancinsight/ritk/issues/1699)).

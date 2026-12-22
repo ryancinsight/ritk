@@ -47,10 +47,15 @@ pub(crate) struct SeriesChoice {
 pub(crate) struct SeriesBrowser {
     #[cfg(target_arch = "wasm32")]
     sources: Vec<ritk_io::ScannedDicomSeries>,
-    choices: Box<[SeriesChoice]>,
+    choices: Vec<SeriesChoice>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) incomplete: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) pending: Option<card::Card>,
     active_index: usize,
     first_visible: usize,
     study_count: usize,
+    patient_count: usize,
     thumbnails: ArrayVec<SeriesThumbnail, THUMBNAIL_CAPACITY>,
 }
 
@@ -133,10 +138,15 @@ impl SeriesBrowser {
         Ok(Self {
             #[cfg(target_arch = "wasm32")]
             sources: Default::default(),
-            choices: choices.into_boxed_slice(),
+            choices,
+            #[cfg(not(target_arch = "wasm32"))]
+            incomplete: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            pending: None,
             active_index,
             first_visible,
             study_count,
+            patient_count: tree.patients.len(),
             thumbnails: ArrayVec::new(),
         })
     }
@@ -254,6 +264,10 @@ impl SeriesBrowser {
         }
     }
 
+    pub(crate) const fn patient_count(&self) -> usize {
+        self.patient_count
+    }
+
     pub(crate) const fn study_count(&self) -> usize {
         self.study_count
     }
@@ -366,6 +380,8 @@ impl SeriesBrowser {
         if index >= self.choices.len() {
             return false;
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.pending.take();
         self.active_index = index;
         self.first_visible = index;
         true
@@ -468,6 +484,10 @@ fn render_thumbnail(volume: crate::LoadedVolume) -> Result<PresentationFrame> {
     Ok(frame)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+mod append;
+#[cfg(not(target_arch = "wasm32"))]
+mod card;
 mod selection;
 use selection::selected_acquisition;
 

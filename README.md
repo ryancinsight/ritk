@@ -106,7 +106,9 @@ cargo run --locked -p ritk-snap -- \
 Launching AsterSlice from its Windows shortcut or running `asterslice` with no
 arguments opens an empty viewer. Choose **File → Open Study...** or press
 **Ctrl+O** when you are ready to select a study folder. Use the series browser to choose another acquisition
-interactively. An unattended `--capture` of a multi-series folder requires
+interactively. The native viewer shows live slice, series and patient counts.
+You can open a completed series while the remaining folders scan.
+An unattended `--capture` of a multi-series folder requires
 `PATH` and `--series-instance-uid` to select its acquisition explicitly.
 
 The default Windows viewer provides series selection, orthogonal MPR,

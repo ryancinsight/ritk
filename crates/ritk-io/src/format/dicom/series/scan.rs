@@ -51,7 +51,7 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
 }
 
 enum Member {
-    Series(CatalogInstance),
+    Series(CatalogInstance, Option<usize>),
     Standalone(DicomSeriesInfo),
 }
 
@@ -70,6 +70,16 @@ pub(super) fn scan_candidates(
     path: &Path,
     budget: &DicomReadBudget,
     viewer: bool,
+) -> Result<Vec<DicomSeriesInfo>> {
+    type Observer = fn(&str, &str, Option<usize>) -> Result<()>;
+    discover(path, budget, viewer, None::<Observer>)
+}
+
+pub(super) fn discover(
+    path: &Path,
+    budget: &DicomReadBudget,
+    viewer: bool,
+    observer: Option<impl FnMut(&str, &str, Option<usize>) -> Result<()>>,
 ) -> Result<Vec<DicomSeriesInfo>> {
     let parser_budget = budget.parser();
     let entries = discover_candidates(path, budget, viewer, None)?;
@@ -95,7 +105,7 @@ pub(super) fn scan_candidates(
         .checked_retained_bytes(declared_bytes)
         .context("DICOM catalog encoded bytes exceed budget")?;
 
-    let raw = super::members::parse_members(entries, budget, |file_path, bytes| {
+    let parse = |file_path: &mut std::path::PathBuf, bytes: Vec<u8>| {
         let standalone = |path: &Path, data: Vec<u8>| -> Result<Option<Member>> {
             let meta =
                 crate::format::dicom::StandaloneCt::parse(path, data, *budget)?.into_metadata();
@@ -159,19 +169,37 @@ pub(super) fn scan_candidates(
             return Ok(None);
         };
 
-        Ok(Some(Member::Series(member(
-            &attributes,
-            &text,
-            uid,
-            Some(std::mem::take(file_path)),
-        )?)))
-    })?;
+        let frames = match text.default_text(FRAMES) {
+            Ok(None) => Some(1),
+            Ok(Some(value)) => value
+                .trim()
+                .parse::<u32>()
+                .ok()
+                .filter(|&n| n > 0)
+                .and_then(|n| usize::try_from(n).ok()),
+            Err(_) => None,
+        };
+        Ok(Some(Member::Series(
+            member(&attributes, &text, uid, Some(std::mem::take(file_path)))?,
+            frames,
+        )))
+    };
+    let raw = if let Some(mut report) = observer {
+        super::members::stream_members(entries, budget, parse, |item| match item {
+            Member::Series(instance, frames) => {
+                report(&instance.patient_id, &instance.uid, *frames)
+            }
+            Member::Standalone(single) => report(&single.patient_id, "", Some(1)),
+        })?
+    } else {
+        super::members::parse_members(entries, budget, parse)?
+    };
 
     let mut singles = Vec::new();
     let regular = raw
         .into_iter()
         .filter_map(|member| match member {
-            Member::Series(instance) => Some(instance),
+            Member::Series(instance, _) => Some(instance),
             Member::Standalone(single) => {
                 singles.push(single);
                 None
@@ -198,7 +226,9 @@ fn orientation(text: &str) -> Option<[f64; 6]> {
     parts.next().is_none().then_some(values)
 }
 
-const CATALOG_TAGS: [ritk_dicom::DicomTag; 19] = [
+const FRAMES: ritk_dicom::DicomTag = ritk_dicom::DicomTag::new(0x28, 0x08);
+const CATALOG_TAGS: [ritk_dicom::DicomTag; 20] = [
+    FRAMES,
     INSTANCE,
     LOCATION,
     ORIENTATION,
@@ -221,8 +251,8 @@ const CATALOG_TAGS: [ritk_dicom::DicomTag; 19] = [
 ];
 
 fn member(
-    attributes: &ritk_dicom::DatasetAttributes<'_, 19>,
-    text: &AttributeText<'_, '_, 19>,
+    attributes: &ritk_dicom::DatasetAttributes<'_, { CATALOG_TAGS.len() }>,
+    text: &AttributeText<'_, '_, { CATALOG_TAGS.len() }>,
     uid: arrayvec::ArrayString<64>,
     path: Option<std::path::PathBuf>,
 ) -> Result<CatalogInstance> {

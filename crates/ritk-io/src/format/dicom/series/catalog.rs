@@ -28,6 +28,27 @@ impl DicomStudyCatalog {
         super::scan::scan_candidates(path.as_ref(), &DicomReadBudget::DEFAULT, true)
     }
 
+    /// Report each admitted image before reading the next candidate. The
+    /// callback receives borrowed Patient ID, Series Instance UID and declared
+    /// frame count (one when absent, unknown when malformed). Identifiers are
+    /// sensitive and should only be used locally for grouping. Standalone CT
+    /// has an empty series UID. Notifications are provisional: only the return
+    /// value contains partitioned stacks suitable for selection.
+    ///
+    /// # Errors
+    /// Stops on observer, discovery or budget failure without returning a partial catalog.
+    pub fn display_entries_with_progress(
+        path: impl AsRef<Path>,
+        observe: impl FnMut(&str, &str, Option<usize>) -> Result<()>,
+    ) -> Result<Vec<DicomSeriesInfo>> {
+        super::scan::discover(
+            path.as_ref(),
+            &DicomReadBudget::DEFAULT,
+            true,
+            Some(observe),
+        )
+    }
+
     /// Scan a directory or DICOMDIR and group every image series by UID.
     ///
     /// # Errors

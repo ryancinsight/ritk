@@ -1,6 +1,6 @@
 //! Acceptance for off-thread study loading.
 //!
-//! Study discovery stays synchronous, but every selected series decodes on a
+//! Once a catalog is available, every selected series decodes on a
 //! worker while the UI thread stays free. Panels publish independently as
 //! their workers finish, cancellation drops every in-flight decode through
 //! the generation guard, and the final pixels match a synchronous decode.

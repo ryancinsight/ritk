@@ -63,10 +63,17 @@ impl NativeApplication for NativeViewerSession {
         &self.framebuffer
     }
 
+    fn take_damage(&mut self) -> metis_platform::Damage {
+        self.status_damage
+            .take()
+            .map_or(metis_platform::Damage::Full, metis_platform::Damage::Region)
+    }
+
     fn handle_events(
         &mut self,
         events: &[WindowEvent],
     ) -> std::result::Result<NativeFlow, NativeViewerError> {
+        self.status_damage = None;
         let mut translated = translate_native_events(events).map_err(|error| {
             NativeViewerError::new(format!("translate Métis native events: {error}"))
         })?;

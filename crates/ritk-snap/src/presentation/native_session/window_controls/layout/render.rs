@@ -80,12 +80,7 @@ pub(super) fn render(
             displayed_series,
         )?;
     }
-    fill_rect(
-        framebuffer,
-        layout.geometry.status_bar,
-        CornerRadius::SQUARE,
-        STATUS_BACKGROUND,
-    );
+    clear_status(layout, framebuffer);
     if let Some(popup) = layout.grid_popup {
         fill_rect(framebuffer, popup, CornerRadius::SQUARE, POPUP_BACKGROUND);
         let border = DIVIDER;
@@ -211,6 +206,30 @@ pub(super) fn render(
         }
     }
 
+    status(layout, framebuffer, app, workspace_layout, active_panel)
+}
+
+pub(super) fn clear_status(layout: &ChromeLayout, framebuffer: &mut Framebuffer) {
+    fill_rect(
+        framebuffer,
+        layout.geometry.status_bar,
+        CornerRadius::SQUARE,
+        STATUS_BACKGROUND,
+    );
+}
+
+pub(super) fn status(
+    layout: &ChromeLayout,
+    framebuffer: &mut Framebuffer,
+    app: &SnapApp,
+    workspace_layout: WorkspaceLayout,
+    active_panel: usize,
+) -> Result<()> {
+    #[cfg(not(target_arch = "wasm32"))]
+    let progress = layout.progress.map(|counts| counts.scanning());
+    #[cfg(not(target_arch = "wasm32"))]
+    let study_status = progress.as_deref().unwrap_or(&app.status_message);
+    #[cfg(target_arch = "wasm32")]
     let study_status = app.status_message.as_str();
     let right_status = match (
         workspace_layout.is_grid(),

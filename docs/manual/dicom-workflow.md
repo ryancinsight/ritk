@@ -1,8 +1,8 @@
 # AsterSlice user manual
 
-Use AsterSlice to browse a study and measure or mark an image on Windows or in your browser.
+Use AsterSlice to browse a study and measure or mark an image on Windows, macOS or in your browser.
 The executable is `asterslice`; its Cargo package is `ritk-snap`. This manual
-describes AsterSlice 0.4.0. The
+includes the desktop import changes in AsterSlice 0.6.0. The
 [feature comparison](features.md) covers the supplied RadiAnt 2021.2 manual,
 the current Windows controls, the tests, and the work needed for parity.
 The [developer reference](development.md) contains reproduction procedures
@@ -23,6 +23,23 @@ choose **File → Open Study...** or press **Ctrl+O** and select a DICOM folder.
 Select the folder containing the slices even when their names have no extension
 (for example, `IM000001`). AsterSlice recognizes DICOM Part 10 files from their
 headers. Cancel returns to the viewer. Use the same command to open another study.
+
+On the desktop, watch the status bar as a folder opens. It counts slices,
+series and patients in the current import. For multiple series it also shows
+the count for the series being read. Multiframe files contribute frames.
+When the frame count is unknown, the status counts objects.
+
+Select a series in **Series preview** as soon as its card appears. You can
+browse it while other folders scan. AsterSlice checks all files in one folder
+or all references in a DICOMDIR before offering that set. This keeps interleaved
+slices and separate echoes together with the correct acquisition. Switching
+cards in the single-pane workspace keeps the previous image visible until
+the next one opens. You can browse the image while its histogram is calculated.
+
+Choose **File → Add Study...** to keep the current study and add series.
+Press **Escape** to stop the import. Completed series remain available.
+If the status reports an incomplete import, reopen the entire folder with
+**Open Study...** before exporting the whole study.
 
 Use the series browser to select an acquisition from a study containing several series. For
 the downloaded five-series CT on Windows, select **2_skull_ct/DICOM**.

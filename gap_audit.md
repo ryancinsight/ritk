@@ -1,5 +1,29 @@
 # RITK Gap Audit
 
+## Streaming desktop import
+
+[minor] AsterSlice 0.6.0 and ritk-io 0.12.0, based on `39e4e499da31`.
+[Issue #1303](https://github.com/ryancinsight/ritk/issues/1303) and
+[design](crates/ritk-snap/src/dicom/study_open.md).
+
+On the unchanged base, idle Métis ticks failed to present two acquired series
+within three seconds. A malformed later directory also lost the first valid
+acquisition. Both regressions now pass through the native session. Further
+tests caught a synchronous card switch and a full-volume histogram that
+blocked image publication. These now run off the UI thread.
+
+- Each of nine controlled header reads changes visible status pixels. Totals reach three series and two patients. A count-only redraw matches full composition byte for byte. Selecting the second series while the third scans preserves the exact voxel buffer through completion.
+- The observed reader reports 94 MR and 409 CT images. Both catalogs equal parallel discovery, including membership and stack identity. Interleaved files produce per-series counts of 1, 1, 2, 2, 3, 3. No partial volume is selectable.
+- Replacing a selection discards obsolete work. The new histogram matches all 256 integer-reference bins after rescaling. Cancellation and malformed input retain completed rows. Incomplete catalogs reject whole-study export.
+- The local macOS debug build shows 503 slices, two series, two studies and one phantom patient. With CT first, slice 205 of 409 appears before the histogram. The histogram appears on idle without changing the image. The intermediate scan counts are verified in native framebuffer tests. No display-latency bound is claimed.
+
+### Local verification
+
+- `cargo nextest run --locked -p ritk-io -p ritk-snap --lib --tests --no-fail-fast` passes 2,168 tests with 31 skipped. `cargo test --locked -p ritk-io -p ritk-snap --doc` passes 30 with four ignored.
+- Workspace formatting and `cargo clippy --locked -p ritk-snap -p ritk-io --lib --tests -- -D warnings` pass. The native binary builds, and `cargo check --locked -p ritk-snap --lib --target wasm32-unknown-unknown` passes. This change targets desktop folder import.
+- `cargo semver-checks check-release` on locked base and candidate rustdoc JSON for ritk-io passes 196 checks with 57 skipped for the minor comparison. Unlocked resolution selects Consus Git 0.6.0 where ritk-codecs requires consus-raster ^0.5.1. A separate registry consumer cannot resolve unpublished ritk-io 0.12.0.
+- The macOS picker did not expose its system dialog to automation. Windows cross-compilation stops at missing MSVC C headers in ring and aws-lc-sys. Repeat the [desktop checks](backlog/RITK-SNAP-NATIVE-LOAD-001.md) on each host. Hosted CI and publication remain outside this local verification.
+
 ## [minor] AsterSlice 0.5.0
 
 Add a macOS Métis surface, local study plans and reproducible review. Render standalone images in the series bar at their physical aspect ratio (#1544). Scale the cyan slice handle with display density and separate it from the grayscale ramp, orientation letters and histogram (#1546). Report both contour volumes in cm³. Validate rectified CT geometry, correct superior orientation for NIfTI and previews, and check physical margins against the distance field. Both directions of the RIRE fixture pass all eight fiducial corners within one CT slice. Require case-specific registration, contour and pixel privacy review. The local macOS run covers 1,224 viewer tests. Eight external-fixture tests remain unrun. Release planning is held at #1547.
