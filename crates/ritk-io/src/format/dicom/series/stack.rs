@@ -25,6 +25,7 @@ pub(super) const IMAGE_POSITION_PATIENT: DicomTag = DicomTag::new(0x0020, 0x0032
 pub(super) mod contrast;
 mod diffusion;
 mod repeats;
+pub(super) mod views;
 pub(super) use diffusion::DiffusionAttribute;
 use diffusion::{diffusion_scalar, parse_diffusion_direction};
 /// Two patient positions closer than this are the same plane.
@@ -55,6 +56,7 @@ pub(super) fn acquisition_stack_key(
     diffusion_direction: Option<DiffusionAttribute<'_>>,
 ) -> Result<AcquisitionStackKey> {
     Ok(AcquisitionStackKey {
+        view: views::View::default(),
         isolated: None,
         repeat: None,
         contrast: Default::default(),
@@ -201,6 +203,7 @@ pub(super) fn stack_qualifiers(keys: &[AcquisitionStackKey]) -> Vec<Option<Strin
     if keys.iter().all(|key| key == first) {
         return vec![None; keys.len()];
     }
+    let view_varies = keys.iter().any(|key| key.view != first.view);
     let echo_varies = keys.iter().any(|key| key.echoes != first.echoes);
     let temporal_varies = keys
         .iter()
@@ -218,6 +221,7 @@ pub(super) fn stack_qualifiers(keys: &[AcquisitionStackKey]) -> Vec<Option<Strin
         .map(|key| {
             Some(qualifier_text(
                 key,
+                view_varies,
                 echo_varies,
                 temporal_varies,
                 acquisition_varies,
@@ -230,6 +234,7 @@ pub(super) fn stack_qualifiers(keys: &[AcquisitionStackKey]) -> Vec<Option<Strin
 
 fn qualifier_text(
     key: &AcquisitionStackKey,
+    view_varies: bool,
     echo_varies: bool,
     temporal_varies: bool,
     acquisition_varies: bool,
@@ -237,6 +242,9 @@ fn qualifier_text(
     direction_varies: bool,
 ) -> String {
     let mut parts = Vec::new();
+    if view_varies {
+        parts.push(key.view.label());
+    }
     if echo_varies {
         parts.push(if key.echoes.is_empty() {
             "echo unspecified".to_owned()
@@ -352,6 +360,7 @@ fn single_integer(text: Option<&str>, name: &str) -> Result<Option<i32>> {
 }
 
 pub(super) fn resolve_stacks(instances: &mut [CatalogInstance]) {
+    views::resolve(instances);
     relax_acquisition_without_coincident_positions(instances);
     contrast::resolve(instances);
     repeats::resolve(instances);

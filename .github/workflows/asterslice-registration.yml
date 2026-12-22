@@ -82,6 +82,8 @@ jobs:
           if ($status -ne 0) { exit $status }
           foreach ($test in @(
             'frames_show_growing_counts_and_early_selection_survives_append',
+            'ct_localizer_does_not_block_the_reconstruction',
+            'mr_reformats_with_distinct_axes_open_independently',
             'phantom_catalog_matches_parallel_discovery_for_all_503_slices',
             'pixels_publish_before_the_histogram_and_a_replacement_owns_its_bins'
           )) {

@@ -8,10 +8,11 @@
 
 # CHANGELOG
 
-## AsterSlice 0.6.0 and ritk-io 0.12.0 (unreleased)
+## AsterSlice 0.6.0 desktop preview and ritk-io 0.12.0 (crate unreleased)
 
 ### Added
 
+- The [desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.6.0) includes an Apple silicon app and Windows x64 portable executable with the Métis icon. The [desktop manual](docs/manual/dicom-workflow.md) demonstrates Basic and Strict export and verification.
 - Native folder imports show the total and current series image counts, discovered series and patients. Open a completed acquisition while other folders scan. See [#1303](https://github.com/ryancinsight/ritk/issues/1303).
 - `DicomStudyCatalog::display_entries_with_progress` reports each admitted image before reading the next candidate. The observer can stop discovery by returning an error.
 
@@ -19,6 +20,10 @@
 
 - Interactive folder startup chooses the first readable acquisition in deterministic directory order, retaining the usual ranking within each set. Explicit selections and captures retain full discovery.
 - Single-pane series card switches keep the current image until the chosen acquisition decodes. The histogram appears independently of the image. Cancelled or failed imports retain completed series and prevent whole-study export from an incomplete catalog.
+
+### Fixed
+
+- Display separate cards for labelled classic CT and MR localizers and for incompatible orientations in derived MPR views. Reopening the selected acquisition validates its exact files and preserves every other view for study export.
 
 ## Overlap-aware Mattes registration (unreleased)
 

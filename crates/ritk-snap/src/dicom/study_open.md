@@ -42,3 +42,20 @@ Verify through native idle ticks, rendered pixels, intermediate counters,
 selection and cancellation during discovery, malformed later files, duplicate
 additions and exact synthetic pixel comparisons. Compare the observed reader
 with ordinary discovery on the same inputs.
+
+## Mixed views under one Series Instance UID
+
+A preview can decode one image even when the series includes an incompatible
+localizer. Filtering it out would lose images on study export. Relaxing the
+full-volume checks would silently combine different pixel grids. Instead
+partition explicitly labelled classic CT and MR localizers and derived MPR
+views in the existing catalog before repeat detection. Retain each member
+exactly once. Use both direction vectors and the reconstruction reader's
+orientation tolerance. Incomplete or contradictory geometry still goes
+through exact member validation. A shared UID alone cannot select one view.
+
+The mixed-view regressions exercise real Part 10 objects. Given an axial
+pair and an interleaved localizer with a different width, both cards open.
+Given two differently oriented MR reformats, the parallel planes stay together.
+Switching away and back restores the original pixels in each case. Forcing
+the mixed-width files into one exact scan must still fail.

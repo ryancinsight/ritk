@@ -293,7 +293,7 @@ fn member(
     let direction = diffusion(stack::DIFFUSION_GRADIENT_ORIENTATION)?;
     // Study Open displays the outer error. Preserve the attribute-specific
     // reason without including potentially identifying file or directory names.
-    let stack_key = acquisition_stack_key(
+    let mut stack_key = acquisition_stack_key(
         echo.as_deref(),
         temporal.as_deref(),
         acquisition.as_deref(),
@@ -310,29 +310,39 @@ fn member(
         .map(|uid| classify_sop_class(uid.trim_end_matches([' ', '\0'])));
     let secondary_capture = class == Some(SopClassKind::SecondaryCaptureImageStorage);
     let classic_mr = class == Some(SopClassKind::MrImageStorage) && modality.as_str() == "MR";
+    let classic_ct = class == Some(SopClassKind::CtImageStorage) && modality.as_str() == "CT";
+    let image_type = if classic_ct || classic_mr {
+        text.default_text(stack::contrast::IMAGE_TYPE)?
+    } else {
+        None
+    };
+    if let Some(value) = image_type.as_deref() {
+        stack_key.view = stack::views::View::parse(value);
+    }
     let contrast = if classic_mr {
         stack::contrast::Contrast::parse(
             text.default_text(stack::contrast::ECHO_TIME)?.as_deref(),
             text.default_text(stack::contrast::COMPLEX_COMPONENT)?
                 .as_deref(),
-            text.default_text(stack::contrast::IMAGE_TYPE)?.as_deref(),
+            image_type.as_deref(),
         )
     } else {
         Default::default()
     };
-    let (number, location, orientation) = if classic_mr {
-        (
-            text.default_text(INSTANCE)?
-                .and_then(|s| s.trim().parse().ok()),
-            text.default_text(LOCATION)?
-                .and_then(|s| s.trim().parse().ok()),
-            text.default_text(ORIENTATION)?
-                .as_deref()
-                .and_then(orientation),
-        )
-    } else {
-        (None, None, None)
-    };
+    let (number, location, orientation) =
+        if classic_mr || stack_key.view != stack::views::View::Ordinary {
+            (
+                text.default_text(INSTANCE)?
+                    .and_then(|s| s.trim().parse().ok()),
+                text.default_text(LOCATION)?
+                    .and_then(|s| s.trim().parse().ok()),
+                text.default_text(ORIENTATION)?
+                    .as_deref()
+                    .and_then(orientation),
+            )
+        } else {
+            (None, None, None)
+        };
     Ok(CatalogInstance {
         number,
         location,

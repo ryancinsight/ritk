@@ -1,12 +1,17 @@
 # AsterSlice
 
 AsterSlice is the RITK medical-image viewer. The `ritk-snap` package provides
-the `asterslice` executable. On Windows the Métis host is the default desktop shell. The default
+the `asterslice` executable. On Windows and macOS the Métis host is the default desktop shell. The default
 dependency graph has no eframe, egui, or rfd dependency. Enable the optional
 `eframe-shell` feature to build the compatibility shell from the same package.
 The shell migration is described in
 [ADR 0026](../../docs/adr/0026-viewer-presentation-migration.md);
 [ADR 0061](../../docs/adr/0061-asterslice-executable.md) records the executable name.
+
+[Download AsterSlice 0.6.0 for Apple silicon or Windows x64](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.6.0).
+The [desktop manual](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.6.0/AsterSlice-0.6.0-User-Manual.pdf)
+shows [anonymization and verification](../../docs/manual/dicom-workflow.md#desktop-anonymization-exercise)
+on pages 6–7.
 
 The [native import workflow](../../docs/manual/dicom-workflow.md#launch-and-open-a-study)
 shows the slice, series and patient counts as DICOM headers arrive.

@@ -1,5 +1,9 @@
 # AsterSlice user manual
 
+[Download the desktop manual (PDF)](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.6.0/AsterSlice-0.6.0-User-Manual.pdf) · [Apple silicon and Windows x64 downloads](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.6.0)
+
+Pages 6–7 demonstrate **Anonymize** with the public CT phantom, from the menu to the reopened Basic and Strict copies. [Follow the exercise below](#desktop-anonymization-exercise).
+
 Use AsterSlice to browse a study and measure or mark an image on Windows, macOS or in your browser.
 The executable is `asterslice`; its Cargo package is `ritk-snap`. This manual
 includes the desktop import changes in AsterSlice 0.6.0. The
@@ -17,7 +21,13 @@ data. [MRI-DIR, The Cancer Imaging Archive](https://doi.org/10.7937/K9/TCIA.2018
 
 ## Launch and open a study
 
-Launch AsterSlice from its Windows shortcut or double-click `asterslice.exe`.
+On an Apple silicon Mac, expand `AsterSlice-0.6.0-macOS-arm64.zip`, move
+`AsterSlice.app` to Applications and open it. On Windows x64, double-click
+`AsterSlice-0.6.0-Windows-x64.exe`. Use the release's `SHA256SUMS` to check
+your download. This preview has an ad hoc Mac signature without notarization
+and an unsigned Windows executable. Follow your organization's software policy
+if your system blocks the app.
+
 The viewer opens with empty image panes. When you are ready to add images,
 choose **File → Open Study...** or press **Ctrl+O** and select a DICOM folder.
 Select the folder containing the slices even when their names have no extension
@@ -27,7 +37,18 @@ headers. Cancel returns to the viewer. Use the same command to open another stud
 On the desktop, watch the status bar as a folder opens. It counts slices,
 series and patients in the current import. For multiple series it also shows
 the count for the series being read. Multiframe files contribute frames.
-When the frame count is unknown, the status counts objects.
+When the frame count is unknown, the status counts objects. Preview cards
+count the stacks available for browsing. A single series ID can produce
+several cards, for example when an MR acquisition repeats the same planes.
+A **localizer** is a reference image that may have different dimensions from
+the main stack. Select its own card to view it. For reconstructed images
+marked **MPR view**, each card contains a separate orientation group.
+If a selection fails, check the active image label before measuring. A
+thumbnail can come from a single file even when the full stack is invalid.
+
+Page 3 of the desktop manual shows the public 409-slice CT ready to browse
+while 36 of 94 MR slices have arrived. The status shows 445 slices and two
+series. The scan finishes with 503 slices. The preview keeps the selected CT.
 
 Select a series in **Series preview** as soon as its card appears. You can
 browse it while other folders scan. AsterSlice checks all files in one folder
@@ -212,6 +233,40 @@ finishes. Inspect corresponding landmarks throughout the overlap in the axial,
 coronal and sagittal planes. The preview exists in this session. For
 de-identified DICOM files, use **Anonymize** on the original series or study.
 To review de-identified scans, reopen the Strict copies before registration.
+
+## Desktop anonymization exercise
+
+Use the public CT in [the MRI-DIR folder](../../test_data/3_head_ct_mridir/DICOM).
+The desktop manual shows the actual menu and the reopened copies on pages 6–7.
+
+1. Choose **File → Open Study...**, select the CT folder, and wait for all
+   409 slices. Click the CT image. **Active study** covers the selected
+   study's cataloged series. **Active series** exports the current acquisition.
+   A partially imported study must be reopened in full for study export.
+2. Choose **Anonymize → Active study (Strict)...**. Select a new empty
+   destination outside the source tree. Keep it separate from the original.
+3. Check the status for 409 exported instances and zero omitted presentations
+   in this example. Review errors and omissions before using any copy.
+4. Choose **Anonymize → Open exported copy**. Check for **ANONYMOUS**,
+   **ID: ANON001**, and **Date N/A**. To return later, use **Open Study...**
+   on the destination. Reopen the original before trying **Active study (Basic)...**
+   in a second empty folder.
+5. Check the copied files in a local DICOM header reader. Inspect all the
+   pixels for identifying text and recognizable features before sharing.
+   **View → Toggle anonymized overlay** only hides text in the viewer.
+   Both exports preserve the stored pixels, including any burned-in labels.
+
+| Observed on the 409-image phantom | Original | Basic | Strict |
+| --- | --- | --- | --- |
+| Patient ID | MRI-DIR-zzmeatphantom | ANON001 | ANON001 |
+| Study date | 19900202 | 19900202 | Empty |
+| Study description | Porcine Phantom | Porcine Phantom | Removed |
+| Private tags across all images | 42,945 | 0 | 0 |
+| Images with matching pixel bytes | 409 source images | 409 of 409 | 409 of 409 |
+
+The comparison pairs files by Instance Number, unique in this phantom.
+Both copies replace all study, series and image UIDs. These results describe
+this exercise. A successful export alone cannot establish anonymity.
 
 ## Export and verify a Strict DICOM copy
 
