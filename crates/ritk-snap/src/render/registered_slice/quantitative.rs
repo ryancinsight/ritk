@@ -108,9 +108,7 @@ impl RegisteredViewer {
         );
         Ok((start[0]..end[0])
             .flat_map(move |z| {
-                (start[1]..end[1]).flat_map(move |y| {
-                    (start[2]..end[2]).map(move |x| [z, y, x])
-                })
+                (start[1]..end[1]).flat_map(move |y| (start[2]..end[2]).map(move |x| [z, y, x]))
             })
             .map(move |voxel| (voxel, native_suv_sample(transform, volume, voxel))))
     }

@@ -183,14 +183,20 @@ fn registered_secondary_suv_admits_classic_pet_from_part10() -> Result<()> {
         ]
     );
     assert_eq!(
-        viewer.native_suvbw_box(pt, [0, 0, 0], [1, 1, 2])?.collect::<Vec<_>>(),
+        viewer
+            .native_suvbw_box(pt, [0, 0, 0], [1, 1, 2])?
+            .collect::<Vec<_>>(),
         vec![([0, 0, 0], None), ([0, 0, 1], Some(0.25))]
     );
     assert_eq!(viewer.native_suvbw_box(pt, [0; 3], [3, 2, 4])?.count(), 24);
     assert!(viewer.native_suvbw_box(pt, [0; 3], [0, 1, 1]).is_err());
     assert!(viewer.native_suvbw_box(pt, [0; 3], [4, 2, 4]).is_err());
-    assert!(viewer.native_suvbw_box(pt, [usize::MAX, 0, 0], [3, 2, 4]).is_err());
-    assert!(viewer.native_suvbw_box(RegisteredImage::Primary, [0; 3], [1; 3]).is_err());
+    assert!(viewer
+        .native_suvbw_box(pt, [usize::MAX, 0, 0], [3, 2, 4])
+        .is_err());
+    assert!(viewer
+        .native_suvbw_box(RegisteredImage::Primary, [0; 3], [1; 3])
+        .is_err());
     assert_eq!(viewer.sample_suvbw(pt, [1, 0, 1])?, Some(2.25));
     assert_eq!(viewer.sample_suvbw(pt, [1, 0, 2])?, Some(2.5));
     assert_eq!(viewer.sample_suvbw(pt, [1, 0, 4])?, None);
