@@ -20,6 +20,7 @@ from viewer import Viewer, launch, require
 REGIONS = ((362, 310, 394, 342), (766, 310, 798, 342))
 INACTIVE = (38, 45, 54)
 STATUS = (12, 678, 410, 704)
+PREFIX = (12, 678, 52, 704)
 MID = DEPTH // 2
 
 
@@ -73,6 +74,18 @@ class Study(Viewer):
         self.expect("switch-to-second", lambda f: level(f, 0, 1, MID), scanning=True)
         self.key(key.VK_DOWN)
         self.expect("scroll-second", lambda f: level(f, 0, 1, MID + 1), scanning=True)
+        # A card can publish before directory enumeration reaches the next
+        # header. Synchronize on the first visible advance after selecting
+        # and scrolling B, without assuming a disk or key-delivery rate.
+        self.expect(
+            "next-headers",
+            lambda f: (
+                level(f, 0, 1, MID + 1)
+                and f.crop(STATUS).tobytes() != initial.crop(STATUS).tobytes()
+                and f.crop(PREFIX).tobytes() == initial.crop(PREFIX).tobytes()
+            ),
+            scanning=True,
+        )
         self.key(key.VK_F4)
         # Wait for the modal to take focus before sending list input.
         self.expect(
@@ -123,11 +136,10 @@ class Study(Viewer):
         # Start over via Open Study. Escape after the first publication
         # must keep B usable and retire the previous comparison.
         self.pick(cases / "Add B and C", "replace")
-        prefix = (12, 678, 52, 704)
-        scanning = moved.crop(prefix).tobytes()
+        scanning = moved.crop(PREFIX).tobytes()
         self.expect(
             "replacement",
-            lambda f: level(f, 0, 1, MID) and f.crop(prefix).tobytes() == scanning,
+            lambda f: level(f, 0, 1, MID) and f.crop(PREFIX).tobytes() == scanning,
         )
         self.key(key.VK_ESCAPE)
         self.expect(
@@ -135,7 +147,7 @@ class Study(Viewer):
             lambda f: (
                 level(f, 0, 1, MID)
                 and not unassigned(f, 1)
-                and f.crop(prefix).tobytes() != scanning
+                and f.crop(PREFIX).tobytes() != scanning
             ),
         )
         self.key(key.VK_DOWN)
