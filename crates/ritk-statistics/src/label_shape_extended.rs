@@ -43,9 +43,12 @@
 //! perimeter pass (O(N·13)), and the Feret pass over the boundary set (O(B²),
 //! B ≪ N). One parallel fold groups voxel indices; one parallel map over labels.
 
+use aequitas::systems::si::quantities::{Area, Length};
+use aequitas::systems::si::units::{Millimeter, SquareMillimeter};
 use coeus_core::{ComputeBackend, CpuAddressableStorage};
 use ritk_image::Image;
-use ritk_spatial::Point;
+use ritk_spatial::{Point, Spacing};
+
 use std::collections::HashMap;
 use std::f64::consts::PI;
 
@@ -58,9 +61,10 @@ pub struct LabelShapeStatisticsExtended {
     pub label: u32,
     /// Voxel count.
     pub count: usize,
-    /// Physical surface area via the 13-direction Crofton estimator (ITK
-    /// `GetPerimeter`).
-    pub perimeter: f64,
+    /// Physical surface area via the 13-direction Crofton estimator. The
+    /// field keeps ITK's name (`GetPerimeter`), but in 3-D it is an area, and
+    /// its type says so.
+    pub perimeter: Area,
     /// equivalent_spherical_perimeter / perimeter (ITK `GetRoundness`); 1.0 for a
     /// perfect sphere, < 1 otherwise. 0.0 when perimeter = 0.
     pub roundness: f64,
@@ -72,14 +76,15 @@ pub struct LabelShapeStatisticsExtended {
     pub elongation: f64,
     /// Feret diameter: max physical distance between two surface voxels (ITK
     /// `GetFeretDiameter`).
-    pub feret_diameter: f64,
+    pub feret_diameter: Length,
     /// Radius of the sphere with the same physical volume: (3·V/4π)^(1/3).
-    pub equivalent_spherical_radius: f64,
+    pub equivalent_spherical_radius: Length,
     /// Surface area of the equivalent-volume sphere: 4π·r_eq² (ITK
-    /// `GetEquivalentSphericalPerimeter`).
-    pub equivalent_spherical_perimeter: f64,
-    /// Principal moments of inertia [λ_0, λ_1, λ_2] ascending, physical units².
-    pub principal_moments: [f64; 3],
+    /// `GetEquivalentSphericalPerimeter`, an area despite the name).
+    pub equivalent_spherical_perimeter: Area,
+    /// Principal second moments [λ_0, λ_1, λ_2] ascending, each an area
+    /// (length²).
+    pub principal_moments: [Area; 3],
     /// Centroid in voxel coordinates.
     pub centroid: Point<3>,
 }
@@ -294,26 +299,25 @@ where
 {
     let label_values = label_image.data_slice()?;
     let dims = label_image.shape();
-    let sp = label_image.spacing();
-    let spacing = [sp[0], sp[1], sp[2]];
     Ok(compute_label_shape_statistics_extended_from_slices(
         label_values,
         dims,
-        spacing,
+        label_image.spacing(),
     ))
 }
 
 /// Compute extended label shape statistics from pre-extracted flat slices.
 ///
 /// `dims`:    `[Z, Y, X]` voxel dimensions (row-major: z outermost).
-/// `spacing`: `[sz, sy, sx]` physical voxel size in any consistent unit.
+/// `spacing`: `[sz, sy, sx]` physical voxel size in millimetres, tensor order.
 ///
 /// Returns a `Vec<LabelShapeStatisticsExtended>` sorted ascending by label.
 pub fn compute_label_shape_statistics_extended_from_slices(
     label_slice: &[f32],
     dims: [usize; 3],
-    spacing: [f64; 3],
+    spacing: &Spacing<3>,
 ) -> Vec<LabelShapeStatisticsExtended> {
+    let spacing = spacing.to_array();
     let yx = dims[1] * dims[2];
     let [spc_z, spc_y, spc_x] = spacing;
 
@@ -438,14 +442,18 @@ pub fn compute_label_shape_statistics_extended_from_slices(
             LabelShapeStatisticsExtended {
                 label,
                 count: n,
-                perimeter,
+                perimeter: Area::from_unit::<SquareMillimeter>(perimeter),
                 roundness,
                 flatness,
                 elongation,
-                feret_diameter: feret,
-                equivalent_spherical_radius,
-                equivalent_spherical_perimeter,
-                principal_moments: eigs,
+                feret_diameter: Length::from_unit::<Millimeter>(feret),
+                equivalent_spherical_radius: Length::from_unit::<Millimeter>(
+                    equivalent_spherical_radius,
+                ),
+                equivalent_spherical_perimeter: Area::from_unit::<SquareMillimeter>(
+                    equivalent_spherical_perimeter,
+                ),
+                principal_moments: eigs.map(Area::from_unit::<SquareMillimeter>),
                 centroid: Point::new([cz, cy, cx]),
             }
         })

@@ -143,3 +143,41 @@ fn mismatched_lengths_returns_error() {
         "must return an error when fixed and moving lengths differ"
     );
 }
+
+/// A negative, `NaN` or infinite `smoothing_sigma` is a configuration error
+/// from both entry points; `NaN > 0.0` used to skip regularisation silently
+/// and return success (#1618). `0` still disables smoothing.
+#[test]
+fn invalid_smoothing_sigma_is_rejected() {
+    use crate::deformable_field_ops::CpuFieldSmoother;
+    use crate::error::RegistrationError;
+
+    let dims = [2usize, 4, 4];
+    let image = make_test_image(dims);
+    for sigma in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.0] {
+        let reg = LevelSetMotionRegistration {
+            number_of_iterations: 1,
+            smoothing_sigma: sigma,
+            ..Default::default()
+        };
+        let err = reg
+            .register(&image, &image, dims, [1.0; 3])
+            .expect_err("invalid sigma must be rejected");
+        assert!(
+            matches!(err, RegistrationError::InvalidConfiguration(ref m) if m.contains("smoothing_sigma")),
+            "{sigma}: {err}"
+        );
+        let mut smoother = CpuFieldSmoother::new(dims, 1.0);
+        assert!(
+            reg.register_with(&image, &image, dims, [1.0; 3], &mut smoother)
+                .is_err(),
+            "register_with must reject sigma {sigma}"
+        );
+    }
+    let reg = LevelSetMotionRegistration {
+        number_of_iterations: 1,
+        smoothing_sigma: 0.0,
+        ..Default::default()
+    };
+    assert!(reg.register(&image, &image, dims, [1.0; 3]).is_ok());
+}

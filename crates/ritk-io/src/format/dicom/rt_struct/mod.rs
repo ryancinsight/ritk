@@ -10,11 +10,12 @@
 //! 3. Contour data length is always a multiple of 3 (X, Y, Z per point).
 //! 4. `display_color` is `Some([r,g,b])` when present and parseable as three u8 values.
 //! 5. `rt_roi_to_polydata` maps geometric type to the correct VTK cell bucket;
-//!    unknown types fall back to `lines`.
+//!    open contours become lines and both closed types become polygons.
 //! 6. `write_rt_struct` followed by `read_rt_struct` preserves all fields invariantly.
 
 mod contour_parse;
 mod converter;
+mod raster;
 mod reader;
 mod types;
 mod writer;

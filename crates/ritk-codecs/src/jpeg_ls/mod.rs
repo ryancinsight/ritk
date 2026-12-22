@@ -22,7 +22,9 @@ mod sample_limits;
 mod scan;
 
 pub(crate) use decoder::{ComponentInfo, InterleaveMode, JpegLsDecoder};
-pub use image::{decode_jpeg_ls_fragment, decode_jpeg_ls_lossless_fragment};
+pub use image::{
+    decode_jpeg_ls_fragment, decode_jpeg_ls_lossless_fragment, decode_jpeg_ls_with_padding,
+};
 pub(crate) use marker::{DNL, DRI, EOI, LSE, SOF55, SOI, SOS};
 
 #[cfg(test)]

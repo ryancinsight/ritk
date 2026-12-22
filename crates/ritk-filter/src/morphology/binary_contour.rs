@@ -2,9 +2,9 @@
 //!
 //! # Mathematical Specification
 //!
-//! Given a binary image `I ∈ {0, fg}`, a voxel `p` is a **border voxel** if:
-//! - `I(p) = fg` (is foreground), AND
-//! - at least one neighbour `q ∈ N(p)` satisfies `I(q) ≠ fg`.
+//! Given a [`Foreground`] predicate `F`, a voxel `p` is a **border voxel** if:
+//! - `F(I(p))` holds (is foreground), AND
+//! - at least one in-bounds neighbour `q ∈ N(p)` fails `F(I(q))`.
 //!
 //! The connectivity topology `N(p)` is determined by [`Connectivity`]:
 //! - [`Connectivity::Face6`] (default): 6-connected — 6 face-neighbours in ℤ³ (ITK default).
@@ -15,14 +15,18 @@
 //! Corresponds to `itk::BinaryContourImageFilter<TInputImage, TOutputImage>`.
 //! ITK defaults: `FullyConnected = false`, `ForegroundValue = 1`, `BackgroundValue = 0`.
 //!
-//! Output: foreground border voxels set to `foreground_value`; all others 0.
+//! Output: border voxels set to [`Foreground::output_value`]; all others 0.
+//! [`Foreground::Exactly`] is ITK's `ForegroundValue` equality; the shared
+//! predicate also offers [`Foreground::BINARY_MASK`] (`v > 0.5`), so a `255`
+//! mask has a contour (#1623). ITK compares with `==`; ritk used a `1e-5`
+//! tolerance before taking the shared predicate.
 //!
 //! # Reference
 //!
 //! - Malandain, G. & Bertrand, G. (1992). Fast characterization of 3D simple points.
 //!   *ICPR 1992*.
 
-use super::types::ForegroundValue;
+use super::types::{Foreground, ForegroundValue};
 use super::Connectivity;
 use ritk_image::tensor::Backend;
 use ritk_image::Image;
@@ -36,16 +40,16 @@ use ritk_tensor_ops::{extract_vec, rebuild};
 pub struct BinaryContourImageFilter {
     /// Neighbourhood connectivity topology (ITK default: `Face6`).
     pub connectivity: Connectivity,
-    /// Foreground intensity value. Default 1.0.
-    pub foreground_value: ForegroundValue,
+    /// Foreground predicate. Default `Exactly(1.0)` (ITK `ForegroundValue = 1`).
+    pub foreground: Foreground,
 }
 
 impl BinaryContourImageFilter {
     /// Construct with explicit parameters.
-    pub fn new(connectivity: Connectivity, foreground_value: impl Into<ForegroundValue>) -> Self {
+    pub fn new(connectivity: Connectivity, foreground: impl Into<Foreground>) -> Self {
         Self {
             connectivity,
-            foreground_value: foreground_value.into(),
+            foreground: foreground.into(),
         }
     }
 
@@ -96,53 +100,7 @@ impl BinaryContourImageFilter {
     /// Apply the binary contour filter to a 3-D image.
     pub fn apply<B: Backend>(&self, image: &Image<f32, B, 3>) -> anyhow::Result<Image<f32, B, 3>> {
         let (vals, dims) = extract_vec(image)?;
-        let [nz, ny, nx] = dims;
-
-        let fg = f32::from(self.foreground_value);
-        let n26 = n26();
-
-        let slab = ny * nx;
-        let connectivity = self.connectivity; // Copy type - can be moved into closure
-                                              // PERF-378-01: parallelise over flat voxel index
-        let out = moirai::map_collect_index_with::<moirai::Adaptive, _, _>(nz * ny * nx, |flat| {
-            let v = vals[flat];
-            if (v - fg).abs() > 1e-5 {
-                return 0.0f32;
-            }
-            let iz = flat / slab;
-            let rem = flat - iz * slab;
-            let iy = rem / nx;
-            let ix = rem - iy * nx;
-            let neighbour_is_bg = |dz: i32, dy: i32, dx: i32| -> bool {
-                let qz = iz as i32 + dz;
-                let qy = iy as i32 + dy;
-                let qx = ix as i32 + dx;
-                if qz < 0
-                    || qy < 0
-                    || qx < 0
-                    || qz >= nz as i32
-                    || qy >= ny as i32
-                    || qx >= nx as i32
-                {
-                    return false;
-                }
-                let nv = vals[qz as usize * slab + qy as usize * nx + qx as usize];
-                (nv - fg).abs() > 1e-5
-            };
-            let is_border = match connectivity {
-                Connectivity::Vertex26 => {
-                    n26.iter().any(|&(dz, dy, dx)| neighbour_is_bg(dz, dy, dx))
-                }
-                Connectivity::Face6 => N6.iter().any(|&(dz, dy, dx)| neighbour_is_bg(dz, dy, dx)),
-            };
-            if is_border {
-                fg
-            } else {
-                0.0f32
-            }
-        });
-
-        Ok(rebuild(out, dims, image))
+        Ok(rebuild(self.contour_values(&vals, dims), dims, image))
     }
 
     /// Apply binary contour extraction to a Coeus-native image.
@@ -155,23 +113,26 @@ impl BinaryContourImageFilter {
         B: coeus_core::ComputeBackend,
         B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
-        ritk_image::Image::from_flat_on(
+        ritk_image::Image::from_flat_like_on(
             self.contour_values(image.data_slice()?, image.shape()),
-            image.shape(),
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
+            image,
             backend,
         )
     }
 
+    /// Shared host core of [`Self::apply`] and [`Self::apply_native`]: every
+    /// voxel is classified once by [`Foreground::classify`], then a foreground
+    /// voxel with an in-bounds non-foreground neighbour is written as
+    /// [`Foreground::output_value`].
     fn contour_values(&self, values: &[f32], [nz, ny, nx]: [usize; 3]) -> Vec<f32> {
-        let fg = f32::from(self.foreground_value);
+        let inside = self.foreground.classify(values);
+        let fg = self.foreground.output_value();
         let n26 = n26();
         let slab = ny * nx;
         let connectivity = self.connectivity;
+        // PERF-378-01: parallelise over flat voxel index.
         moirai::map_collect_index_with::<moirai::Adaptive, _, _>(values.len(), |flat| {
-            if (values[flat] - fg).abs() > 1e-5 {
+            if !inside[flat] {
                 return 0.0;
             }
             let iz = flat / slab;
@@ -186,7 +147,7 @@ impl BinaryContourImageFilter {
                     && z < nz as i32
                     && y < ny as i32
                     && x < nx as i32
-                    && (values[z as usize * slab + y as usize * nx + x as usize] - fg).abs() > 1e-5
+                    && !inside[z as usize * slab + y as usize * nx + x as usize]
             };
             let border = match connectivity {
                 Connectivity::Vertex26 => n26.iter().any(|&(z, y, x)| is_background(z, y, x)),

@@ -4,25 +4,35 @@
 //! The second intensity-metric reduction (after [`super::mse`]);
 //! together they justify the `Metric` seam (ADR 0001, deferred to its own
 //! increment). Computed via the single-pass algebraic-moments form (Lewis 1995)
-//! that the Coeus `NormalizedCrossCorrelation` also uses, but entirely on the
-//! autograd tape so the reverse pass reaches the sampled-intensity leaf (hence
-//! the transform parameters upstream).
+//! on inputs shifted by their detached means (the shifted-data form of Chan,
+//! Golub & LeVeque 1983), entirely on the autograd tape so the reverse pass
+//! reaches the sampled-intensity leaf (hence the transform parameters upstream).
 //!
 //! Returns **negative** NCC as a minimization loss: range `[-1, 1]`, `-1` at
 //! perfect correlation.
 
-use coeus_autograd::{div, mul, neg, scalar_add, scalar_div, sqrt, sub, sum, Var};
+use coeus_autograd::{div, mul, neg, scalar_add, scalar_div, scalar_sub, sqrt, sub, sum, Var};
 use coeus_core::{
     ComputeBackend, CpuAddressableStorage, CpuAddressableStorageMut, Float, FloatElement,
 };
 use coeus_ops::BackendOps;
+use ritk_tensor_ops::WideSum;
 
 use super::traits::Metric;
 
 /// Differentiable negative normalized cross-correlation between two equal-length
 /// intensity vectors, `loss = −NCC(moving, fixed)`.
 ///
-/// Using raw moments `S_F, S_M, S_FF, S_MM, S_FM` over the `N` elements:
+/// Both inputs are first shifted by their own means, computed on the host in
+/// `f64` and held as tape constants. NCC is invariant to a constant shift, so
+/// the value and its gradient are unchanged mathematically; numerically the
+/// raw moments below then cancel only the spread, not the intensity offset.
+/// Unshifted, `S_FF − S_F²/N` in `f32` lost most of its digits on CT-like
+/// offsets (0.88 vs 0.98 at 64³, mean 1000, s.d. 5; ritk#1176). The tape sums
+/// still accumulate in `T` in the backend's order (ryancinsight/leto#478).
+///
+/// Using raw moments `S_F, S_M, S_FF, S_MM, S_FM` of the shifted inputs over
+/// the `N` elements:
 ///
 /// ```text
 /// num = S_FM − S_F·S_M / N
@@ -49,6 +59,15 @@ where
     let n = moving.tensor.shape().first().copied().unwrap_or(0);
     // `scalar_div` divides by this count, converted in `T`'s own precision.
     let n_val = <T as FloatElement>::from_count(n);
+    let centre = |x: &Var<T, B>| -> Var<T, B> {
+        let values = x
+            .tensor
+            .host_cow_on(&B::default())
+            .expect("normalized_cross_correlation: host read failed");
+        let mean: T = values.iter().copied().collect::<WideSum>().mean(n.max(1));
+        scalar_sub(x, mean).expect("normalized_cross_correlation: backend scalar_sub failed")
+    };
+    let (fixed, moving) = (&centre(fixed), &centre(moving));
 
     let s_f = sum(fixed).expect("normalized_cross_correlation: backend sum failed");
     let s_m = sum(moving).expect("normalized_cross_correlation: backend sum failed");

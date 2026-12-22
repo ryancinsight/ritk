@@ -20,11 +20,11 @@ pub enum StudySource {
     },
 }
 
-/// Current session format, accepting versions 1 and 2 as legacy inputs.
+/// Supported session formats, accepting versions 1 and 2 as legacy inputs.
 ///
-/// Legacy unversioned sessions default to version 1. Both accepted inputs
-/// normalize to version 3, which adds patient-space annotations while retaining
-/// exact DICOM acquisition membership from version 2.
+/// The snapshot wire selects version 3 for single-study sessions and version 4
+/// for registered workspaces. The marker alone serializes as version 3.
+/// Legacy unversioned sessions default to version 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(try_from = "u8", into = "u8")]
 pub struct SessionFormat;
@@ -33,7 +33,7 @@ impl TryFrom<u8> for SessionFormat {
     type Error = &'static str;
     fn try_from(version: u8) -> Result<Self, Self::Error> {
         match version {
-            1..=3 => Ok(Self),
+            1..=4 => Ok(Self),
             _ => Err("unsupported viewer session format version"),
         }
     }

@@ -9,7 +9,7 @@
 //! in-flight task through the existing generation guard, so a late worker
 //! can never replace newer state.
 
-use super::compare::ComparePanel;
+use super::compare::{ComparePanel, ComparisonPanels};
 use super::frame::empty_orthogonal_views;
 use super::layout::{PanelGrid, WorkspaceLayout, MAX_COMPARISON_PANELS, MAX_GRID_PANELS};
 use super::projection::ProjectionRenderScratch;
@@ -77,7 +77,7 @@ impl NativeViewerSession {
         self.projection_scratch = ProjectionRenderScratch::default();
         self.projection = None;
 
-        let mut compare_panels = ArrayVec::<ComparePanel, MAX_COMPARISON_PANELS>::new();
+        let mut compare_panels = ComparisonPanels::default();
         for (index, acquisition, _, _) in acquisitions {
             let mut panel = ComparePanel::empty()?;
             panel.series_index = Some(index);

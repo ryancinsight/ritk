@@ -90,15 +90,16 @@ pub use morphology::{
     voxel_radii_for_physical_radius, BinaryContourImageFilter, BinaryDilateFilter,
     BinaryErodeFilter, BinaryFillholeFilter, BinaryMorphologicalClosing,
     BinaryMorphologicalOpening, BinaryPruningFilter, BinaryThinningFilter, BlackTopHatFilter,
-    ClosingByReconstructionFilter, Connectivity, ErodeObjectMorphologyFilter, ForegroundValue,
-    GrayscaleClosingFilter, GrayscaleDilation, GrayscaleErosion, GrayscaleFillholeFilter,
-    GrayscaleGeodesicDilationFilter, GrayscaleGeodesicErosionFilter, GrayscaleGrindPeakFilter,
-    GrayscaleMorphologicalGradientFilter, GrayscaleOpeningFilter, HConcaveFilter, HConvexFilter,
-    HMaximaFilter, HMinimaFilter, HitOrMissTransform, LabelClosing, LabelContourImageFilter,
-    LabelDilation, LabelErosion, LabelOpening, MorphologicalReconstruction,
-    OpeningByReconstructionFilter, ReconstructionMode, RegionalMaximaFilter, RegionalMinimaFilter,
-    ValuedRegionalMaximaFilter, ValuedRegionalMinimaFilter, VotingBinaryHoleFillingImageFilter,
-    VotingBinaryImageFilter, WhiteTopHatFilter,
+    ClosingByReconstructionFilter, Connectivity, ErodeObjectMorphologyFilter, Foreground,
+    ForegroundValue, GrayscaleClosingFilter, GrayscaleDilation, GrayscaleErosion,
+    GrayscaleFillholeFilter, GrayscaleGeodesicDilationFilter, GrayscaleGeodesicErosionFilter,
+    GrayscaleGrindPeakFilter, GrayscaleMorphologicalGradientFilter, GrayscaleOpeningFilter,
+    HConcaveFilter, HConvexFilter, HMaximaFilter, HMinimaFilter, HitOrMissTransform, LabelClosing,
+    LabelContourImageFilter, LabelDilation, LabelErosion, LabelOpening,
+    MorphologicalReconstruction, OpeningByReconstructionFilter, ReconstructionMode,
+    RegionalMaximaFilter, RegionalMinimaFilter, ValuedRegionalMaximaFilter,
+    ValuedRegionalMinimaFilter, VotingBinaryHoleFillingImageFilter, VotingBinaryImageFilter,
+    WhiteTopHatFilter,
 };
 
 // ── Edge detection & vesselness ──────────────────────────────────────────────
@@ -108,8 +109,9 @@ pub mod vesselness;
 pub use edge::{
     emboss_plane, CannyEdgeDetectionImageFilter, CannyEdgeDetector, DerivativeImageFilter,
     EmbossError, GaussianSigma, GradientImageFilter, GradientMagnitudeFilter,
-    GradientRecursiveGaussianImageFilter, LaplacianFilter, LaplacianOfGaussianFilter,
-    LaplacianSharpeningFilter, SobelFilter, ZeroCrossingBasedEdgeDetectionFilter,
+    GradientRecursiveGaussianImageFilter, InvalidGaussianSigma, InvalidSmoothingSigma,
+    LaplacianFilter, LaplacianOfGaussianFilter, LaplacianSharpeningFilter, SobelFilter,
+    ZeroCrossingBasedEdgeDetectionFilter,
 };
 pub use vesselness::{
     FrangiConfig, FrangiVesselnessFilter, SatoConfig, SatoLineFilter, VesselPolarity,

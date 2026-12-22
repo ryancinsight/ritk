@@ -4,6 +4,7 @@
 //! of image values at continuous coordinates.
 
 use super::BoundsPolicy;
+use crate::interpolation::shared::zero_extent_output;
 use coeus_core::{Backend, CpuAddressableStorage};
 use coeus_tensor::Tensor;
 use ritk_core::interpolation::Interpolator;
@@ -14,6 +15,8 @@ mod prefilter;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_axis_taps;
+#[cfg(test)]
 mod tests_zero_pad;
 
 /// Recover the separable **cubic** B-spline interpolation coefficients of a flat
@@ -23,28 +26,6 @@ mod tests_zero_pad;
 /// (size-1) axis is skipped (its coefficients equal the samples).
 pub fn bspline_decomposition_coefficients(volume: &[f32], dims: &[usize]) -> Vec<f32> {
     prefilter::compute_coefficients(volume, dims)
-}
-
-/// Cubic B-Spline basis function.
-///
-/// The cubic B-Spline kernel is defined as:
-/// - (2/3) - |x|^2 + (1/2)|x|^3 for |x| < 1
-/// - (1/6)(2 - |x|)^3 for 1 <= |x| < 2
-/// - 0 otherwise
-///
-/// Inlined version of cubic B-spline basis function for performance.
-/// Uses multiplication instead of powi for better optimization.
-#[inline(always)]
-pub(crate) fn cubic_bspline(x: f32) -> f32 {
-    let abs_x = x.abs();
-    if abs_x < 1.0 {
-        (2.0 / 3.0) - abs_x * abs_x + 0.5 * abs_x * abs_x * abs_x
-    } else if abs_x < 2.0 {
-        let two_minus_x = 2.0 - abs_x;
-        (1.0 / 6.0) * two_minus_x * two_minus_x * two_minus_x
-    } else {
-        0.0
-    }
 }
 
 /// Cubic B-Spline interpolator.
@@ -64,6 +45,10 @@ pub(crate) fn cubic_bspline(x: f32) -> f32 {
 /// [`crate::NearestNeighborInterpolator`] and the fused out-of-bounds mask, and
 /// ITK's `IsInsideBuffer`. In-bounds queries still mirror their support taps,
 /// so they match `Extend` mode exactly.
+///
+/// An image with a zero extent on any axis returns `0.0` for every query in
+/// both modes (see [`BoundsPolicy`]); the coefficient buffer is read with
+/// checked indexing only.
 #[derive(Debug, Clone, Copy)]
 pub struct BSplineInterpolator {
     /// Boundary handling policy. Default: `Extend`.
@@ -115,6 +100,9 @@ where
         let n_points = idx_shape[0];
         let idx_rank = idx_shape[1];
         assert_eq!(idx_rank, rank, "indices rank must match data rank");
+        if let Some(background) = zero_extent_output(&shape, n_points) {
+            return background;
+        }
 
         let data_contig = data
             .to_contiguous()

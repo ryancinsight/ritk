@@ -3,7 +3,7 @@
 //! This module is the SSOT for converting RT-STRUCT contour points (patient mm)
 //! into 2-D row/column coordinates for a selected MPR slice.
 
-use ritk_io::{ContourGeometricType, RtStructureSet};
+use ritk_io::RtStructureSet;
 
 use crate::geometry::affine::AffineTransform;
 
@@ -80,7 +80,7 @@ pub fn project_rt_struct_contours_for_slice(
                 continue;
             }
 
-            let closed = contour.geometric_type == ContourGeometricType::ClosedPlanar;
+            let closed = contour.geometric_type.is_closed();
             out.push(ProjectedRtContour {
                 color,
                 closed,

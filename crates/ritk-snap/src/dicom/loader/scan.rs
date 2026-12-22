@@ -41,9 +41,9 @@ pub fn scan_folder_for_series<P: AsRef<Path>>(folder: P) -> Result<SeriesTree<'s
                 .map(|child| child.map(|child| child.path()))
                 .collect::<std::io::Result<_>>()?;
             let indexed = children.iter().any(|child| is_index(child));
-            entries.extend(entries_with_metadata(
-                DicomStudyCatalog::scan(entry.path())?.into_series(),
-            )?);
+            entries.extend(entries_with_metadata(DicomStudyCatalog::display_entries(
+                entry.path(),
+            )?)?);
             if indexed {
                 directories.skip_current_dir();
             }
@@ -53,13 +53,31 @@ pub fn scan_folder_for_series<P: AsRef<Path>>(folder: P) -> Result<SeriesTree<'s
 }
 
 fn entries_with_metadata(series: Vec<DicomSeriesInfo>) -> Result<Vec<DiscoveredSeries>> {
-    series
-        .into_iter()
-        .map(|info| {
-            let metadata = first_instance_metadata(&info)?;
-            Ok(DiscoveredSeries::new(info, &metadata))
-        })
-        .collect()
+    let mut entries = Vec::new();
+    for mut info in series {
+        let metadata = first_instance_metadata(&info)?;
+        if super::enhanced_mr::enhanced(&metadata) && info.file_paths.len() > 1 {
+            for (index, path) in std::mem::take(&mut info.file_paths).into_iter().enumerate() {
+                let mut member = info.clone();
+                member.file_paths.push(path);
+                let other;
+                let meta = if index == 0 {
+                    &metadata
+                } else {
+                    other = first_instance_metadata(&member)?;
+                    &other
+                };
+                anyhow::ensure!(
+                    super::enhanced_mr::enhanced(meta),
+                    "mixed classic and Enhanced MR series"
+                );
+                super::enhanced_mr::append(&mut entries, member, meta)?;
+            }
+        } else {
+            super::enhanced_mr::append(&mut entries, info, &metadata)?;
+        }
+    }
+    Ok(entries)
 }
 
 fn first_instance_metadata(info: &DicomSeriesInfo) -> Result<DicomReadMetadata> {
@@ -67,12 +85,19 @@ fn first_instance_metadata(info: &DicomSeriesInfo) -> Result<DicomReadMetadata> 
         .file_paths
         .first()
         .context("discovered DICOM series has no instances")?;
+    if info.series_instance_uid().is_empty() {
+        return Ok(ritk_io::format::dicom::StandaloneCt::open(
+            first,
+            ritk_io::DicomReadBudget::DEFAULT,
+        )?
+        .into_metadata());
+    }
     scan_dicom_files(std::slice::from_ref(first))
-        .with_context(|| format!("read DICOM display metadata from '{}'", first.display()))
+        .context("failed to read DICOM display metadata")
         .map(|series| series.metadata)
 }
 
-fn is_index(path: &Path) -> bool {
+pub(super) fn is_index(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| name.eq_ignore_ascii_case("DICOMDIR"))

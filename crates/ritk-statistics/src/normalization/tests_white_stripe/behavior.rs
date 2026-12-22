@@ -1,12 +1,21 @@
-use super::super::{
-    empirical_cdf_rank, quantile_sorted, MriContrast, WhiteStripeConfig, WhiteStripeNormalizer,
-};
+use super::super::{empirical_cdf_rank, MriContrast, WhiteStripeConfig, WhiteStripeNormalizer};
 use super::*;
 use coeus_core::SequentialBackend;
 use ritk_image::tensor::Tensor;
 use ritk_image::test_support::make_image;
 use ritk_image::Image as NativeImage;
 use ritk_image::Image;
+
+// Independent test-only transcription of the R/NumPy type 7 definition.
+// Keeping this oracle outside the provider prevents a shared bug from making
+// the normalization membership assertion self-confirming.
+fn reference_type7(sorted: &[f64], probability: f64) -> f64 {
+    let rank = probability * (sorted.len() - 1) as f64;
+    let lower = rank.floor() as usize;
+    let upper = rank.ceil() as usize;
+    let fraction = rank - lower as f64;
+    sorted[lower] * (1.0 - fraction) + sorted[upper] * fraction
+}
 
 // ── Test 1: Synthetic tri-modal T1 → WM peak detection ────────────────
 
@@ -100,8 +109,8 @@ fn test_normalized_white_stripe_mean_zero_std_one() {
     let p_wm = empirical_cdf_rank(&sorted_fg, result.wm_peak);
     let p_lo = (p_wm - 0.05).clamp(0.0, 1.0);
     let p_hi = (p_wm + 0.05).clamp(0.0, 1.0);
-    let lo_int = quantile_sorted(&sorted_fg, p_lo);
-    let hi_int = quantile_sorted(&sorted_fg, p_hi);
+    let lo_int = reference_type7(&sorted_fg, p_lo);
+    let hi_int = reference_type7(&sorted_fg, p_hi);
 
     let stripe_norm: Vec<f64> = data
         .iter()

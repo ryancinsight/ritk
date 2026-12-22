@@ -14,7 +14,11 @@ use std::{
 
 pub(super) fn read(path: &Path, volume: &LoadedVolume) -> Result<LabelMap> {
     let grid = Grid::new(volume)?;
-    let seg = ritk_io::read_dicom_seg(path)?;
+    let seg = volume
+        .metadata
+        .as_ref()
+        .context("missing image frame of reference")?
+        .read_segmentation(path)?;
     let [depth, rows, cols] = volume.shape;
     ensure!(
         [seg.rows, seg.cols] == [rows, cols],

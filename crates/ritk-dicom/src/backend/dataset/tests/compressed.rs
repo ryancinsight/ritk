@@ -11,7 +11,7 @@ use crate::dataset::SmallVec;
 use crate::dataset::{DataElement, PrimitiveValue, VR};
 use crate::dataset::{Dataset, FileMetaBuilder};
 use crate::pixel::{PixelLayout, PixelSignedness};
-use ritk_codecs::encode_rle_lossless_fragment_u16_grayscale;
+use ritk_codecs::encode_rle_lossless_frame;
 use ritk_codecs::jpeg_2000::encoder::{encode_grayscale_j2k, Jpeg2000Encoding};
 use ritk_codecs::jpeg_ls::encoder::encode_grayscale_jpeg_ls;
 
@@ -248,7 +248,8 @@ fn native_backend_round_trips_rle_pixeldata_via_write_bytes() {
     let height = 2u16;
 
     let original_u16: Vec<u16> = vec![1, 2, 1024, 2048, 4096, 65535];
-    let fragment = encode_rle_lossless_fragment_u16_grayscale(&original_u16);
+    let fragment =
+        encode_rle_lossless_frame(&original_u16, 1, usize::from(width)).expect("RLE encode");
     write_single_frame_compressed_fixture(
         &src,
         width,
@@ -342,6 +343,76 @@ fn encapsulated_native_uses_cell_alignment_and_compressed_codes_reject_it() -> a
                     .contains("HighBit=15"));
             } else {
                 assert_eq!(decoded?.pixels, [2748.]);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn jpeg2000_sign_conflict_in_later_frame_preserves_codestream_values() -> Result<()> {
+    use crate::{NativeScalarPixels, StoredScalar};
+
+    // A single coefficient of -1 stores the same bits for every precision.
+    // Only Ssiz controls signed interpretation and the unsigned DC level shift.
+    let template = encode_grayscale_j2k(
+        &[-1],
+        1,
+        1,
+        8,
+        PixelSignedness::Signed,
+        Jpeg2000Encoding::Lossless {
+            decomposition_levels: 0,
+        },
+    )?;
+    let ssiz = template
+        .windows(2)
+        .position(|w| w == [0xff, 0x51])
+        .expect("SIZ")
+        + 40;
+    for bits in [8u8, 26] {
+        let layout = PixelLayout {
+            rows: 1,
+            cols: 1,
+            samples_per_pixel: 1,
+            bits_allocated: if bits == 8 { 8 } else { 32 },
+            bits_stored: u16::from(bits),
+            pixel_representation: PixelSignedness::Signed,
+            rescale_slope: 1.0,
+            rescale_intercept: 0.0,
+        };
+        for mismatch in [false, true] {
+            let mut signed = template.clone();
+            signed[ssiz] = 0x80 | (bits - 1);
+            let mut second = signed.clone();
+            if mismatch {
+                second[ssiz] &= 0x7f;
+            }
+            let mut dataset = Dataset::new();
+            dataset.put_value(FRAMES, VR::IS, "2");
+            dataset.put_value(tags::PIXEL_REPRESENTATION, VR::US, 1u16);
+            dataset.put(DataElement::new(
+                PIXELS,
+                VR::OB,
+                PixelFragments::from_fragments([signed, second]),
+            ));
+            let obj = dataset.with_meta(
+                FileMetaBuilder::new()
+                    .media_storage_sop_class_uid("1.2.840.10008.5.1.4.1.1.7.3")
+                    .media_storage_sop_instance_uid("2.25.900007")
+                    .transfer_syntax("1.2.840.10008.1.2.4.90"),
+            )?;
+            let (exact, conflict) = NativeScalarPixels::inspect_jpeg2000(&obj, layout)?;
+            assert_eq!(conflict, mismatch);
+            assert_eq!(exact.is_some(), bits > 24);
+            if let Some(samples) = exact {
+                assert_eq!(samples.get(0), Some(StoredScalar::Signed(-1)));
+                let expected = if mismatch {
+                    (1i64 << (bits - 1)) - 1
+                } else {
+                    -1
+                };
+                assert_eq!(samples.get(1), Some(StoredScalar::Signed(expected)));
             }
         }
     }

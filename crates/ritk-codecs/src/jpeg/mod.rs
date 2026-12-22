@@ -11,8 +11,10 @@
 use anyhow::{bail, Context, Result};
 use consus_raster::{jpeg, Compression, DecodeLimits, DecodedImage, PixelFormat};
 
+use std::ops::RangeInclusive;
+
 use crate::pixel_layout::{
-    decode_compressed_samples, encode_grayscale_stored_bytes, PixelSignedness,
+    decode_compressed_samples, encode_grayscale_stored_bytes, PixelSignedness, StoredPaddingMask,
 };
 use crate::PixelLayout;
 
@@ -35,6 +37,22 @@ pub use lossless::{encode_grayscale_jpeg_lossless, JpegLosslessPrediction};
 /// Returns an error for malformed, unsupported, truncated, or over-limit JPEG
 /// data, for a mismatch with `layout`, or for invalid rescale parameters.
 pub fn decode_jpeg_fragment(fragment: &[u8], layout: PixelLayout) -> Result<Vec<f32>> {
+    Ok(decode_jpeg_fragment_with_padding(fragment, layout, None)?.0)
+}
+
+/// Decode one JPEG fragment and mark samples whose stored integer lies in `padding`.
+///
+/// The range is compared before the modality transform. Lossy (DCT) frames
+/// are tested on the decoded integer, as for lossy JPEG 2000.
+///
+/// # Errors
+/// Returns the errors of [`decode_jpeg_fragment`], or an allocation error
+/// while marking the first padding sample.
+pub fn decode_jpeg_fragment_with_padding(
+    fragment: &[u8],
+    layout: PixelLayout,
+    padding: Option<RangeInclusive<i64>>,
+) -> Result<(Vec<f32>, StoredPaddingMask)> {
     let limits = decode_limits(fragment, layout)?;
     let codestream = strip_dicom_padding(fragment);
     let decoded =
@@ -46,7 +64,13 @@ pub fn decode_jpeg_fragment(fragment: &[u8], layout: PixelLayout) -> Result<Vec<
     }
     let bytes_per_sample = validate_jpeg_layout(&decoded, layout)?;
     let stored_precision = u8::try_from(layout.bits_stored).context("invalid JPEG BitsStored")?;
-    decode_jpeg_samples(&decoded, stored_precision, bytes_per_sample, layout)
+    decode_jpeg_samples(
+        &decoded,
+        stored_precision,
+        bytes_per_sample,
+        layout,
+        padding.as_ref(),
+    )
 }
 
 /// Encode one frame as a DICOM encapsulated baseline JPEG fragment.
@@ -209,7 +233,8 @@ fn decode_jpeg_samples(
     sample_precision: u8,
     bytes_per_sample: usize,
     layout: PixelLayout,
-) -> Result<Vec<f32>> {
+    padding: Option<&RangeInclusive<i64>>,
+) -> Result<(Vec<f32>, StoredPaddingMask)> {
     let bytes = decoded.pixels();
     if !matches!(bytes_per_sample, 1 | 2) {
         bail!(
@@ -245,9 +270,9 @@ fn decode_jpeg_samples(
                 raw
             }
         });
-        return decode_compressed_samples(normalized, sample_precision, layout);
+        return decode_compressed_samples(normalized, sample_precision, layout, padding);
     }
-    decode_compressed_samples(samples, sample_precision, layout)
+    decode_compressed_samples(samples, sample_precision, layout, padding)
 }
 
 #[cfg(test)]

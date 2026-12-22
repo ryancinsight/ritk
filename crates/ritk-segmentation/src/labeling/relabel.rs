@@ -138,13 +138,8 @@ impl RelabelComponentFilter {
         let (output_vec, stats) = relabel_values(flat, self.minimum_object_size)?;
 
         let tensor = Tensor::<f32, B>::from_slice(shape, &output_vec)?;
-        let out_image = Image::new(
-            tensor,
-            *label_image.origin(),
-            *label_image.spacing(),
-            *label_image.direction(),
-        )
-        .expect("invariant: segmentation output tensor preserves the image rank");
+        let out_image = Image::new_like(tensor, label_image)
+            .expect("invariant: segmentation output tensor preserves the image rank");
 
         Ok((out_image, stats))
     }

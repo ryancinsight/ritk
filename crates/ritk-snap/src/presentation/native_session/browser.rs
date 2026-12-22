@@ -1,5 +1,5 @@
 //! Browser host for the same retained framebuffer and event reducer as Windows.
-use super::compare::ComparePanel;
+use super::compare::{ComparePanel, ComparisonPanels};
 use super::layout::{PanelGrid, WorkspaceLayout, MAX_GRID_PANELS};
 use super::{NativeViewerObservation, NativeViewerSession, SeriesBrowser};
 use crate::app::SnapApp;
@@ -37,7 +37,7 @@ impl NativeViewerSession {
             .as_ref()
             .ok_or_else(|| anyhow!("no study catalog"))?;
         let primary = browser.load(first)?;
-        let mut panels = arrayvec::ArrayVec::new();
+        let mut panels = ComparisonPanels::default();
         for (position, &index) in others.iter().enumerate() {
             anyhow::ensure!(
                 !selected[..=position].contains(&index),
@@ -87,12 +87,23 @@ impl NativeViewerSession {
             self.primary_series_index = None;
             return Ok(());
         }
+        if let [file] = batch.files()
+            && ritk_io::format::dicom::StandaloneCt::is_candidate(file.bytes())
+        {
+            let volume = crate::dicom::loader::load_volume_from_bytes(file.name(), file.bytes())?;
+            self.reset_comparison();
+            self.app.load_volume(volume, "Loaded standalone CT.".into());
+            self.web_export = None;
+            self.series_browser = None;
+            self.primary_series_index = None;
+            return Ok(());
+        }
         let files = batch.into_files().into_iter().map(|file| {
             let (name, _, bytes) = file.into_parts();
             (name, bytes)
         });
         self.open_catalog(SeriesBrowser::from_scans(
-            ritk_io::scan_dicom_part10_catalog_owned(files)?,
+            ritk_io::scan_dicom_import_catalog_owned(files)?,
         )?)
     }
 }
@@ -307,7 +318,7 @@ impl AsterSliceWorkspace {
             "measurement":app.last_annotation().map(|a|a.primary_value()),
             "series":s.series_browser.as_ref().map_or(0,SeriesBrowser::len),"activeSeries":s.primary_series_index,
             "exportAvailable":s.web_export.is_some(), "positionSync": s.position_sync != super::synchronization::PositionSync::Off, "projection":s.projection.is_some(), "orientationIdentity":app.view_transform().is_identity(),
-            "window":[app.window_level().center, app.window_level().width], "crosshair":app.crosshair_visible(),
+            "window":[app.window_level().center, app.window_level().width], "voi":if app.voi_table() {"table"} else {"window"}, "crosshair":app.crosshair_visible(),
             "images":s.viewports.iter().map(|v|[v.image.x,v.image.y,v.image.width,v.image.height]).collect::<Vec<_>>(),
             "planes":s.viewports.iter().enumerate().filter(|(_,v)|v.panel_width>0).map(|(i,v)|{
                 let app = if s.workspace_layout.is_grid() && i>0 { &s.compare_panels[i-1].app } else { &s.app };

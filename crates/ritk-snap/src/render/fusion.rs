@@ -12,7 +12,7 @@
 //! The renderer uses this convex combination after each source has been
 //! windowed and colour-mapped.
 
-use egui::ColorImage;
+use crate::render::RgbaImage;
 use iris::color::{ColorMap, Normalized};
 
 use crate::dicom::pet::ClassicPetDisplay;
@@ -21,6 +21,10 @@ use crate::LoadedVolume;
 
 mod errors;
 mod geometry;
+mod pet;
+pub use pet::overlay_pet_slice;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use pet::validate_pet_pair;
 mod validate;
 
 pub use errors::FusionError;
@@ -61,7 +65,7 @@ pub fn render_fused_slice(
     primary: FusedSliceParams<'_>,
     secondary: FusedSliceParams<'_>,
     secondary_alpha: f32,
-) -> Result<ColorImage, FusionError> {
+) -> Result<RgbaImage, FusionError> {
     if !secondary_alpha.is_finite() {
         return Err(FusionError::InvalidBlendWeight);
     }
@@ -168,7 +172,7 @@ pub fn render_fused_slice(
         }
     }
 
-    Ok(ColorImage::from_rgb([width, height], &rgb))
+    Ok(RgbaImage::from_rgb([width, height], &rgb))
 }
 
 /// Map the centre of a primary slice into the secondary slice index.
@@ -218,13 +222,13 @@ pub fn secondary_slice_for_primary(
 }
 
 #[derive(Clone, Copy)]
-struct DisplayValueTransform {
+pub(super) struct DisplayValueTransform {
     enhanced: bool,
     classic: Option<ClassicPetDisplay>,
 }
 
 impl DisplayValueTransform {
-    fn for_volume(volume: &LoadedVolume) -> Self {
+    pub(super) fn for_volume(volume: &LoadedVolume) -> Self {
         Self {
             enhanced: volume
                 .metadata
@@ -234,8 +238,16 @@ impl DisplayValueTransform {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn is_suv(self) -> bool {
+        self.enhanced
+            || self
+                .classic
+                .is_some_and(|classic| classic.stored_per_suv().is_some())
+    }
+
     #[inline]
-    fn apply(self, volume: &LoadedVolume, voxel: [usize; 3], pixel: f32) -> Option<f64> {
+    pub(super) fn apply(self, volume: &LoadedVolume, voxel: [usize; 3], pixel: f32) -> Option<f64> {
         if self.enhanced {
             return volume.enhanced_pet_suv_at(voxel);
         }

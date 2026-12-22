@@ -36,7 +36,7 @@ pub(super) fn extract_spatial_metadata(
 ///
 /// This function is also used by `mod.rs` for MetaImage, NRRD, and MGH
 /// format loading paths, which produce an `Image` without DICOM metadata.
-pub(super) fn volume_from_image_no_meta(
+pub(crate) fn volume_from_image_no_meta(
     image: ritk_image::Image<f32, coeus_core::SequentialBackend, 3>,
     source_path: PathBuf,
 ) -> Result<LoadedVolume> {

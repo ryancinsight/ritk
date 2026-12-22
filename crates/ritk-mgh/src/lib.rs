@@ -25,7 +25,7 @@
 //!
 //! # Spatial metadata
 //!
-//! When `goodRASFlag == 1` in the header, the reader extracts direction
+//! When `goodRASFlag > 0` in the header, the reader extracts direction
 //! cosines, voxel spacing, and the RAS center of the volume, converting
 //! them to RITK's `origin` / `spacing` / `direction` representation via:
 //!
@@ -54,8 +54,12 @@
 //! the transpose of the direction-cosine matrix — so its three consecutive
 //! triples are the columns used above.
 //!
-//! When the flag is unset, default spatial metadata is used (identity
-//! direction, unit spacing, zero origin).
+//! When the flag is zero or negative, the stored block is ignored and the
+//! reader applies FreeSurfer's `mghRead` default instead: unit spacing, the
+//! coronal (LIA) direction cosines `x_ras = (-1, 0, 0)`, `y_ras = (0, 0, -1)`,
+//! `z_ras = (0, 1, 0)`, and `c_ras = 0`, centred by the same formula. The
+//! writer always emits flag 1 with the image's own geometry, so reading such a
+//! file and writing it back keeps every voxel at FreeSurfer's position.
 //!
 //! # Pixel types
 //!
@@ -100,9 +104,10 @@ const SPATIAL_BLOCK_END: usize = 90;
 /// Padding length in bytes: `HEADER_SIZE - SPATIAL_BLOCK_END`.
 const PADDING_LEN: usize = HEADER_SIZE - SPATIAL_BLOCK_END;
 
-/// `goodRASFlag` value marking the header's direction cosines, spacing, and
-/// `c_ras` center as authoritative. Any other value means the spatial block is
-/// unset and the geometry is synthesized.
+/// `goodRASFlag` value the writer emits: the header's direction cosines,
+/// spacing, and `c_ras` center are authoritative. The reader accepts any
+/// positive flag as valid and gives a zero or negative flag FreeSurfer's
+/// coronal default geometry (`spatial::MghRasBlock::CORONAL_DEFAULT`).
 const GOOD_RAS_VALID: i16 = 1;
 
 /// `dof` header value for volumes carrying no degrees-of-freedom annotation.

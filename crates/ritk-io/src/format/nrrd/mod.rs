@@ -1,45 +1,13 @@
 use crate::domain::ImageWriter;
 use anyhow::Result;
-use coeus_core::SequentialBackend;
 use ritk_core::image::Image;
 use ritk_image::tensor::Backend;
 
-use ritk_image::tensor::Tensor;
 use std::path::Path;
 
-fn native_to_legacy<B: Backend>(
-    native: ritk_image::Image<f32, SequentialBackend, 3>,
-    device: &B,
-) -> Result<Image<f32, B, 3>> {
-    let values = native.data_cow_on(&SequentialBackend)?;
-    let tensor = Tensor::<f32, B>::from_slice_on(native.shape(), values.as_ref(), device)?;
-    Ok(Image::new(
-        tensor,
-        *native.origin(),
-        *native.spacing(),
-        *native.direction(),
-    )
-    .expect("invariant: backend conversion preserves the validated image rank"))
-}
-
-fn legacy_metadata_to_native<B: Backend>(
-    image: &Image<f32, B, 3>,
-    values: Vec<f32>,
-) -> Result<ritk_image::Image<f32, SequentialBackend, 3>> {
-    ritk_image::Image::from_flat_on(
-        values,
-        image.shape(),
-        *image.origin(),
-        *image.spacing(),
-        *image.direction(),
-        &SequentialBackend,
-    )
-}
-
-/// Reads NRRD through the native provider and converts at this legacy boundary.
+/// Reads NRRD directly on the requested backend, including the acquisition map.
 pub fn read_nrrd<B: Backend, P: AsRef<Path>>(path: P, device: &B) -> Result<Image<f32, B, 3>> {
-    ritk_nrrd::read_nrrd(path, &SequentialBackend)
-        .and_then(|native| native_to_legacy(native, device))
+    ritk_nrrd::read_nrrd(path, device)
 }
 
 /// Reads a NRRD acquisition series through the native provider.
@@ -47,17 +15,13 @@ pub fn read_nrrd_series<B: Backend, P: AsRef<Path>>(
     path: P,
     device: &B,
 ) -> Result<Vec<Image<f32, B, 3>>> {
-    let natives = ritk_nrrd::read_nrrd_series(path, &SequentialBackend)?;
-    natives
-        .into_iter()
-        .map(|native| native_to_legacy(native, device))
-        .collect()
+    ritk_nrrd::read_nrrd_series(path, device)
 }
 
 /// Writes a legacy image through the native NRRD provider.
 pub fn write_nrrd<B: Backend, P: AsRef<Path>>(path: P, image: &Image<f32, B, 3>) -> Result<()> {
-    let native = legacy_metadata_to_native(image, image.data_cow_on(&B::default())?.into_owned())?;
-    ritk_nrrd::write_nrrd(path, &native, &SequentialBackend)
+    let values = image.data_cow_on(&B::default())?;
+    ritk_nrrd::write_nrrd_with_data(path, image, values.as_ref())
 }
 
 /// Writes caller-provided voxels with legacy image metadata through the native provider.
@@ -66,8 +30,7 @@ pub fn write_nrrd_with_data<B: Backend, P: AsRef<Path>>(
     image: &Image<f32, B, 3>,
     values: &[f32],
 ) -> Result<()> {
-    let native = legacy_metadata_to_native(image, values.to_vec())?;
-    ritk_nrrd::write_nrrd_with_data(path, &native, values)
+    ritk_nrrd::write_nrrd_with_data(path, image, values)
 }
 
 /// Stateless legacy NRRD reader.

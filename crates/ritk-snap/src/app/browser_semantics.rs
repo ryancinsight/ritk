@@ -99,6 +99,16 @@ impl BrowserCanvasSemantics {
         self.snapshot.window_level().width.to_string()
     }
 
+    /// Returns the stable DOM value for the slice's VOI transform.
+    #[must_use]
+    pub(crate) const fn voi_value(self) -> &'static str {
+        if self.snapshot.voi_table() {
+            "table"
+        } else {
+            "window"
+        }
+    }
+
     /// Returns the stable DOM value for the active preset index.
     #[must_use]
     pub(crate) fn window_preset_index_value(self) -> String {

@@ -183,3 +183,32 @@ fn closing_is_extensive_for_border_touching_objects() {
         .expect("closing succeeds");
     assert!(flat(&out).iter().all(|&v| v == 1.0));
 }
+
+/// #1179: radius > 0 closes on a padded `(n + 2r)`-per-axis buffer, but the
+/// cropped output is on the source grid, so it keeps a beam-space source's
+/// coordinate map on both the legacy and native paths.
+#[test]
+fn closing_with_radius_keeps_a_beam_space_coordinate_map() {
+    let src = ts::phased_array_image();
+    let count: usize = src.shape().iter().product();
+    let mut vals = vec![0.0_f32; count];
+    vals[count / 2] = 1.0;
+    let backend = B::default();
+    let img = Image::from_flat_like_on(vals, &src, &backend).expect("same-grid image");
+    for radius in [1, 2] {
+        let out = BinaryMorphologicalClosing::new(radius)
+            .apply(&img)
+            .expect("closing succeeds");
+        let native = BinaryMorphologicalClosing::new(radius)
+            .apply_native(&img, &backend)
+            .expect("native closing succeeds");
+        for closed in [&out, &native] {
+            assert_eq!(closed.shape(), src.shape(), "radius {radius}");
+            assert_eq!(
+                closed.coordinate_map(),
+                src.coordinate_map(),
+                "radius {radius}"
+            );
+        }
+    }
+}

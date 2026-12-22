@@ -131,6 +131,39 @@ fn header_round_trip_preserves_versioned_precision_and_scaling() {
 }
 
 #[test]
+fn non_finite_scl_slope_disables_scaling_without_relaxing_linear_calibration() {
+    let spatial = HeaderSpatial {
+        pixdim: [1.0; 8],
+        srow_x: [1.0, 0.0, 0.0, 0.0],
+        srow_y: [0.0, 1.0, 0.0, 0.0],
+        srow_z: [0.0, 0.0, 1.0, 0.0],
+    };
+    let mut header = NiftiHeader::new_volume(
+        HeaderDims {
+            nx: 1,
+            ny: 1,
+            nz: 1,
+        },
+        NiftiDatatype::Uint8,
+        spatial,
+    )
+    .expect("valid header");
+    header.scl_inter = 42.0;
+
+    for slope in [0.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        header.scl_slope = slope;
+        assert_eq!(
+            header.linear_calibration().expect("disabled scaling"),
+            None,
+            "slope {slope:?} must disable scaling"
+        );
+    }
+
+    assert!(ritk_image_io::LinearCalibration::new(f64::NAN, 0.0).is_err());
+    assert!(ritk_image_io::LinearCalibration::new(f64::INFINITY, 0.0).is_err());
+}
+
+#[test]
 fn nifti1_rejects_dimensions_above_signed_i16() {
     let err = NiftiHeader::new_volume(
         HeaderDims {
@@ -211,11 +244,11 @@ fn nifti1_rejects_negative_header_dimensions() {
 
     assert!(error
         .to_string()
-        .contains("dim[1] must be non-negative, got -1"));
+        .contains("dim[1] must be positive, got -1"));
 }
 
 #[test]
-fn newly_mapped_sample_types_reject_image_and_label_conversion() {
+fn newly_mapped_sample_types_reject_label_conversion() {
     let spatial = HeaderSpatial {
         pixdim: [1.0; 8],
         srow_x: [1.0, 0.0, 0.0, 0.0],
@@ -224,7 +257,6 @@ fn newly_mapped_sample_types_reject_image_and_label_conversion() {
     };
     let datatypes = [
         NiftiDatatype::Int8,
-        NiftiDatatype::Uint16,
         NiftiDatatype::Uint64,
         NiftiDatatype::Int64,
         NiftiDatatype::Float64,
@@ -248,17 +280,6 @@ fn newly_mapped_sample_types_reject_image_and_label_conversion() {
             let parsed = NiftiHeader::parse(&header.encode()).expect("encoded header parses");
             let sample = vec![0x5a; datatype.byte_width()];
 
-            let image_error = parsed
-                .decode_intensities(&sample, None)
-                .expect_err("unsupported stored type must not be converted to f32")
-                .to_string();
-            assert_eq!(
-                image_error,
-                format!(
-                    "NIfTI image convenience reader does not support stored datatype {datatype:?}"
-                )
-            );
-
             let label_error = parsed
                 .read_label_voxel(&sample)
                 .expect_err("unsupported stored type must not be converted to u32")
@@ -271,4 +292,48 @@ fn newly_mapped_sample_types_reject_image_and_label_conversion() {
             );
         }
     }
+}
+
+fn workflow_trace() -> tracing::subscriber::DefaultGuard {
+    tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
+            .with_test_writer()
+            .finish(),
+    )
+}
+
+#[test]
+fn workflow_unsigned_short_calibration() -> anyhow::Result<()> {
+    let _trace = workflow_trace();
+    let arrange = tracing::info_span!("arrange").entered();
+    let header = NiftiHeader::new_volume(
+        HeaderDims {
+            nx: 3,
+            ny: 1,
+            nz: 1,
+        },
+        NiftiDatatype::Uint16,
+        HeaderSpatial {
+            pixdim: [1.; 8],
+            srow_x: [1., 0., 0., 0.],
+            srow_y: [0., 1., 0., 0.],
+            srow_z: [0., 0., 1., 0.],
+        },
+    )?;
+    let mut bytes = header.encode().to_vec();
+    bytes.resize(352, 0);
+    bytes[112..116].copy_from_slice(&0.5f32.to_le_bytes());
+    bytes[116..120].copy_from_slice(&(-2.0f32).to_le_bytes());
+    for lane in [0_u16, 32768, 65535] {
+        bytes.extend_from_slice(&lane.to_le_bytes());
+    }
+    drop(arrange);
+    let act = tracing::info_span!("act").entered();
+    let image = crate::read_nifti_from_bytes(&bytes, &coeus_core::SequentialBackend)?;
+    drop(act);
+    let _assert = tracing::info_span!("assert").entered();
+    assert_eq!(header.read_label_voxel(&65535_u16.to_le_bytes())?, 65535);
+    assert_eq!(image.data_slice()?, &[-2., 16382., 32765.5]);
+    Ok(())
 }

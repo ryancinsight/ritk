@@ -1,9 +1,9 @@
 use super::super::error::{RegistrationError, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct RigidCorrespondence {
-    pub(super) source_mm: [f64; 3],
-    pub(super) target_mm: [f64; 3],
+pub(in crate::classical) struct RigidCorrespondence {
+    pub(in crate::classical) source_mm: [f64; 3],
+    pub(in crate::classical) target_mm: [f64; 3],
 }
 
 #[derive(Debug)]

@@ -138,13 +138,12 @@ impl ExpandImageFilter {
         }
         let orig_out = self.expanded_origin(image);
 
-        crate::native_support::rebuild_with_metadata(
+        Image::from_flat_on(
             out,
             [oz_n, oy_n, ox_n],
             orig_out,
             Spacing::new(sp_out),
             *image.direction(),
-            image,
             backend,
         )
     }

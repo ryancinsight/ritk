@@ -30,6 +30,8 @@ pub mod bspline_syn;
 pub mod local_cc;
 pub mod multires_syn;
 pub mod syn_core;
+#[cfg(test)]
+mod tests_sigma;
 
 pub use bspline_syn::{BSplineSyNConfig, BSplineSyNRegistration, BSplineSyNResult};
 pub use multires_syn::{InverseConsistency, MultiResSyNConfig, MultiResSyNRegistration};
@@ -44,6 +46,8 @@ pub struct SyNConfig {
     pub max_iterations: usize,
     /// Standard deviation (voxels) of Gaussian regularisation applied to each
     /// velocity field after every update step.
+    /// `0` disables smoothing; a negative, `NaN` or infinite σ is rejected
+    /// with `InvalidConfiguration` when registration starts (#1618).
     pub sigma_smooth: f64,
     /// Convergence criterion: stop when the variance of the last
     /// `convergence_window` CC values is below this threshold.

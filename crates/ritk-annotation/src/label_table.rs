@@ -15,8 +15,10 @@
 use super::color::RgbaBytes;
 use super::error::AnnotationError;
 use super::overlay::Visibility;
+use super::palette::{default_label_color, default_label_name};
 use super::types::LabelId;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 /// A single entry in a label table.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +42,11 @@ impl LabelEntry {
             color,
             visible: Visibility::Visible,
         }
+    }
+
+    /// Visible entry with the default name and color for `id`.
+    pub fn placeholder(id: LabelId) -> Self {
+        Self::new(id, default_label_name(id), default_label_color(id))
     }
 }
 
@@ -76,6 +83,23 @@ impl LabelTable {
         Ok(())
     }
 
+    /// Append a placeholder entry for every foreground ID in `ids` that the
+    /// table lacks, in the order given. Supplied entries and background are
+    /// left alone, and repeated IDs are added once. Returns the number added.
+    ///
+    /// Runs in expected O(n + m) time for n entries and m IDs.
+    pub fn fill_missing(&mut self, ids: impl IntoIterator<Item = LabelId>) -> usize {
+        let mut known: std::collections::HashSet<LabelId> =
+            self.entries.iter().map(|e| e.id).collect();
+        let before = self.entries.len();
+        for id in ids {
+            if id != LabelId::BACKGROUND && known.insert(id) {
+                self.entries.push(LabelEntry::placeholder(id));
+            }
+        }
+        self.entries.len() - before
+    }
+
     /// Remove the label with the given ID. Returns true if the label was present.
     pub fn remove_label(&mut self, id: impl Into<LabelId>) -> bool {
         let id = id.into();
@@ -88,6 +112,15 @@ impl LabelTable {
     pub fn get_label(&self, id: impl Into<LabelId>) -> Option<&LabelEntry> {
         let id = id.into();
         self.entries.iter().find(|e| e.id == id)
+    }
+
+    /// Return the entry for `id`, or its default placeholder ("Label N" with the
+    /// shared palette colour) when the table has none. Exporters use this so an
+    /// unlisted label is named and coloured the same way everywhere.
+    pub fn entry_or_placeholder(&self, id: impl Into<LabelId>) -> Cow<'_, LabelEntry> {
+        let id = id.into();
+        self.get_label(id)
+            .map_or_else(|| Cow::Owned(LabelEntry::placeholder(id)), Cow::Borrowed)
     }
 
     /// Return a mutable reference to the entry with the given ID, or None if absent.
@@ -127,15 +160,23 @@ impl LabelTable {
     ///
     /// Guarantees: result >= 1, result not in { e.id | e in entries }.
     ///
-    /// Algorithm: linear scan from 1, O(n) per call.
+    /// Among 1..=n+1 at least one ID is absent from n entries. Mark only
+    /// 1..=n and use n+1 when all are occupied. This costs O(n) time and
+    /// space even if the largest imported ID is the maximum identifier.
+    ///
+    /// # Panics
+    /// Panics if every positive label identifier is already present.
     pub fn next_free_id(&self) -> LabelId {
-        let mut candidate = 1u32;
-        loop {
-            if !self.entries.iter().any(|e| e.id == candidate) {
-                return LabelId(candidate);
+        let mut taken = vec![false; self.entries.len()];
+        for entry in &self.entries {
+            if let Ok(id) = usize::try_from(entry.id.0)
+                && let Some(slot) = id.checked_sub(1).and_then(|i| taken.get_mut(i))
+            {
+                *slot = true;
             }
-            candidate += 1;
         }
+        let gap = taken.iter().position(|&used| !used).unwrap_or(taken.len());
+        LabelId(u32::try_from(gap + 1).expect("all positive label identifiers are taken"))
     }
 }
 

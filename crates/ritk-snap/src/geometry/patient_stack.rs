@@ -1,4 +1,4 @@
-//! Physical planes of a classic DICOM acquisition in displayed slice order.
+//! Physical planes in canonical volume order, independent of the browse permutation.
 
 use aequitas::systems::si::{
     dimensions::Angle as AngleDimension,
@@ -45,6 +45,12 @@ pub(crate) struct PatientStack {
 
 impl PatientStack {
     pub(crate) fn from_volume(volume: &LoadedVolume) -> Option<Self> {
+        if matches!(
+            volume.acquired_planes,
+            crate::AcquiredPlanes::MosaicPreview | crate::AcquiredPlanes::Mosaic
+        ) {
+            return None;
+        }
         let meta = volume.metadata.as_ref()?;
         let (study, frame) = meta.common_spatial_reference()?;
         let [depth, rows, cols] = volume.shape;
@@ -76,11 +82,7 @@ impl PatientStack {
         let mut pixel_spacing = Vec::with_capacity(depth);
         let mut centers = Vec::with_capacity(depth);
         for slice in &meta.slices {
-            if slice.image_orientation_patient? != orientation
-                || slice
-                    .gantry_tilt
-                    .is_some_and(|tilt| tilt != Angle::from_base(0.0))
-            {
+            if slice.image_orientation_patient? != orientation {
                 return None;
             }
             let [row_spacing, column_spacing] = slice.pixel_spacing?;
@@ -102,7 +104,7 @@ impl PatientStack {
             centers.push(center);
             pixel_spacing.push(spacing);
         }
-        // Orient the search coordinate along displayed indices, including reversed stacks.
+        // Orient the search coordinate along physical indices, including reversed stacks.
         if centers
             .get(1)
             .is_some_and(|c| (*c - centers[0]).dot(&normal) < 0.0)
@@ -195,7 +197,7 @@ impl PatientStack {
     }
 
     /// Each slice owns the interval between adjacent midplanes. At equal
-    /// distance the lower displayed index wins. Do not extrapolate beyond
+    /// distance the lower physical index wins. Do not extrapolate beyond
     /// the outer half gap at either end of the acquisition.
     fn nearest(&self, position: Length) -> Option<usize> {
         let position_mm = length_mm(position);

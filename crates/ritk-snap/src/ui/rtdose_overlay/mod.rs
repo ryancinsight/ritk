@@ -32,38 +32,58 @@
 //! # Result layout
 //!
 //! The returned `Vec<f32>` is flat row-major with length `slice_rows * slice_cols`.
-//! Values are dose in Gy (`≥ 0.0`) or `f32::NAN` (outside dose extent).
+//! Values are dose in Gy (signed for ERROR grids) or `f32::NAN` (outside dose extent).
 
+use super::rt_dose_analytics::VolumeGeometry;
+use crate::geometry::length_mm;
 use ritk_io::RtDoseGrid;
 
 /// Project a dose grid onto one MPR slice of the reference volume.
 ///
 /// Returns a row-major flat dose map (`slice_rows × slice_cols`) with values in
-/// Gy (`≥ 0.0`) or `f32::NAN` for voxels outside the dose grid spatial extent.
+/// Gy (signed for ERROR grids) or `f32::NAN` for voxels outside the dose grid spatial extent.
 ///
 /// # Arguments
 /// - `rt_dose` — the loaded RT Dose grid.
 /// - `axis` — MPR axis: 0 = axial, 1 = coronal, 2 = sagittal.
 /// - `slice_index` — slice index along `axis`.
-/// - `vol_shape` — volume shape `[depth, rows, cols]`.
-/// - `vol_origin` — volume image origin `[x, y, z]` in mm (LPS patient space).
-/// - `vol_direction` — volume direction cosine matrix, row-major 3×3 whose
-///   columns are the patient-space directions of the tensor axes
-///   `[depth, row, col]` (the `LoadedVolume::direction` contract).
-/// - `vol_spacing` — volume voxel spacing `[dz, dy, dx]` in mm.
+/// - `vol` supplies patient-space origin, tensor-order spacing and direction.
 ///
-/// Returns `None` when the RT dose grid lacks spatial metadata (origin,
-/// orientation, or pixel spacing) required for the affine transform.
+/// Returns `None` when projection geometry is unavailable.
 pub fn extract_dose_slice_for_volume(
     rt_dose: &RtDoseGrid,
     axis: usize,
     slice_index: usize,
-    vol_shape: [usize; 3],
-    vol_origin: [f64; 3],
-    vol_direction: [f64; 9],
-    vol_spacing: [f64; 3],
+    vol: VolumeGeometry,
 ) -> Option<Vec<f32>> {
-    let dose_origin = rt_dose.image_position?;
+    project_dose(rt_dose, axis, slice_index, vol, |dose| dose as f32)
+}
+
+/// Preserve decoded precision for analysis. Only the display adapter narrows to f32.
+pub(super) fn project_dose<T: Copy>(
+    rt_dose: &RtDoseGrid,
+    axis: usize,
+    slice_index: usize,
+    vol: VolumeGeometry,
+    convert: impl Fn(f64) -> T,
+) -> Option<Vec<T>> {
+    let vol_shape = vol.shape;
+    let vol_direction = vol.direction;
+    let vol_origin = vol.origin.map(gaia_cartesian::WorldPosition::from_length);
+    let vol_spacing = vol.spacing.map(length_mm);
+    if vol_shape.contains(&0)
+        || vol_spacing.iter().any(|&s| !s.is_finite() || s <= 0.)
+        || rt_dose.frame_offsets.iter().any(|f| !f.is_finite())
+    {
+        return None;
+    }
+    let direction = core::array::from_fn(|i| core::array::from_fn(|j| vol_direction[3 * i + j]));
+    use aequitas::systems::si::{quantities::Length, units::Millimeter};
+    let dose_origin = rt_dose
+        .image_position?
+        .map(|mm| gaia_cartesian::WorldPosition::from_length(Length::from_unit::<Millimeter>(mm)));
+    let grid_spacing = vol.spacing.map(gaia_cartesian::AxisSpacing::from_length);
+    let mm_step = gaia_cartesian::AxisSpacing::from_length(Length::from_unit::<Millimeter>(1.0));
     let dose_orient = rt_dose.image_orientation?;
     let dose_spacing = rt_dose.pixel_spacing?;
 
@@ -116,7 +136,7 @@ pub fn extract_dose_slice_for_volume(
     //   P = dose_origin + col*step_col + row*step_row + frame_offsets[f]*dn
     // Inverse: given patient point P, solve for (frame, row, col).
     //
-    // Build 3×3 inverse of [step_col | step_row | dn*1mm] using analytic 3×3 inverse.
+    // Build 3×3 inverse of [step_col | step_row | dn*1mm] using Gaia.
     // Columns of A: [step_col, step_row, dn].
     let a = [
         step_col[0],
@@ -129,9 +149,12 @@ pub fn extract_dose_slice_for_volume(
         step_row[2],
         dn[2],
     ];
-    let inv_a = invert3x3(a)?;
+    let inv_a = gaia_cartesian::invert_direction(
+        core::array::from_fn(|i| core::array::from_fn(|j| a[3 * i + j])),
+        1e-12,
+    )?;
 
-    let mut dose_map = vec![f32::NAN; slice_rows * slice_cols];
+    let mut dose_map = vec![convert(f64::NAN); slice_rows.checked_mul(slice_cols)?];
 
     for sr in 0..slice_rows {
         for sc in 0..slice_cols {
@@ -148,28 +171,20 @@ pub fn extract_dose_slice_for_volume(
             //   P_i = origin_i + Σ_j direction[3i + j] · spacing_j · v_j
             // with v = [vd, vr, vc] (the same contract as
             // `geometry::affine::AffineTransform::from_parts`, #1235).
-            let voxel = [
-                vd as f64 * vol_spacing[0],
-                vr as f64 * vol_spacing[1],
-                vc as f64 * vol_spacing[2],
-            ];
-            let patient = |i: usize| {
-                vol_origin[i]
-                    + vol_direction[3 * i] * voxel[0]
-                    + vol_direction[3 * i + 1] * voxel[1]
-                    + vol_direction[3 * i + 2] * voxel[2]
-            };
-            let (px, py, pz) = (patient(0), patient(1), patient(2));
-
-            // Patient space → dose grid coordinates.
-            let dp = [
-                px - dose_origin[0],
-                py - dose_origin[1],
-                pz - dose_origin[2],
-            ];
-            let dose_col_f = inv_a[0] * dp[0] + inv_a[1] * dp[1] + inv_a[2] * dp[2];
-            let dose_row_f = inv_a[3] * dp[0] + inv_a[4] * dp[1] + inv_a[5] * dp[2];
-            let dose_z_mm = inv_a[6] * dp[0] + inv_a[7] * dp[1] + inv_a[8] * dp[2];
+            let patient = gaia_cartesian::index_to_world(
+                [vd as f64, vr as f64, vc as f64],
+                vol_origin,
+                grid_spacing,
+                &direction,
+            );
+            let [dose_col_f, dose_row_f, dose_z_mm] =
+                gaia_cartesian::world_to_index(patient, dose_origin, [mm_step; 3], &inv_a);
+            if ![dose_col_f, dose_row_f, dose_z_mm]
+                .iter()
+                .all(|x| x.is_finite())
+            {
+                return None;
+            }
 
             // Nearest-neighbor in the dose column and row dimensions.
             let dose_col = dose_col_f.round() as isize;
@@ -214,7 +229,7 @@ pub fn extract_dose_slice_for_volume(
 
             let idx = closest_frame * dose_rows * dose_cols + dose_row * dose_cols + dose_col;
             if idx < rt_dose.dose_gy.len() {
-                dose_map[sr * slice_cols + sc] = rt_dose.dose_gy[idx] as f32;
+                dose_map[sr * slice_cols + sc] = convert(rt_dose.dose_gy[idx]);
             }
         }
     }
@@ -277,31 +292,6 @@ fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
         a[0] * b[1] - a[1] * b[0],
     ]
 }
-
-/// Analytic 3×3 matrix inverse (row-major).
-///
-/// Returns `None` when the determinant is < 1e-12 (singular matrix).
-fn invert3x3(m: [f64; 9]) -> Option<[f64; 9]> {
-    let det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6])
-        + m[2] * (m[3] * m[7] - m[4] * m[6]);
-    if det.abs() < 1e-12 {
-        return None;
-    }
-    let inv_det = 1.0 / det;
-    Some([
-        (m[4] * m[8] - m[5] * m[7]) * inv_det,
-        (m[2] * m[7] - m[1] * m[8]) * inv_det,
-        (m[1] * m[5] - m[2] * m[4]) * inv_det,
-        (m[5] * m[6] - m[3] * m[8]) * inv_det,
-        (m[0] * m[8] - m[2] * m[6]) * inv_det,
-        (m[2] * m[3] - m[0] * m[5]) * inv_det,
-        (m[3] * m[7] - m[4] * m[6]) * inv_det,
-        (m[1] * m[6] - m[0] * m[7]) * inv_det,
-        (m[0] * m[4] - m[1] * m[3]) * inv_det,
-    ])
-}
-
-// ── Tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
 mod tests;

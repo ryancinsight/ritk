@@ -305,23 +305,7 @@ fn rejects_negative_signal_via_dti_fit() {
     assert!(matches!(err, KtiError::DtiFailed(_)));
 }
 
-// ── Multi-shell requirement ───────────────────────────────────────────────────
-
-#[test]
-fn single_shell_scheme_is_accepted_with_enough_directions() {
-    // Single shell at b=2000 with 30 directions gives 30 residuals > 21 params.
-    let scheme = multi_shell_scheme(4, 30, &[2000.0]);
-    let (d_true, w_true) = single_fibre_truth();
-    let s0 = 1000.0;
-    let signals = dki_signals(&scheme, s0, &d_true, &w_true);
-
-    let result = estimate_dki(&scheme, &signals, &default_config());
-    assert!(
-        result.is_ok(),
-        "single-shell with enough directions should solve, got {:?}",
-        result.err()
-    );
-}
+mod eligibility;
 
 // ── Rotational invariance ─────────────────────────────────────────────────────
 

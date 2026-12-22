@@ -1,8 +1,9 @@
 use aequitas::systems::si::{quantities::Length, units::Millimeter};
 use arrayvec::ArrayString;
-use ritk_spatial::Vector;
 
-use crate::geometry::{length_mm, PixelSpacing};
+#[cfg(not(target_arch = "wasm32"))]
+mod corrected;
+mod measurement;
 
 pub(crate) const READER_ORIENTATION_DIRECTION_TOLERANCE: f64 = 1e-3;
 pub(crate) const READER_NONUNIFORM_SPACING_THRESHOLD: f64 = 0.01;
@@ -20,6 +21,10 @@ pub enum AcquiredPlanes {
     /// Every plane is an acquired frame of the single retained object, whose
     /// object-level attributes apply to each frame.
     ObjectFrames,
+    /// Spatial tiles from one validated Siemens MR mosaic.
+    Mosaic,
+    /// Unresolved mosaic sheet, unsuitable for physical measurements.
+    MosaicPreview,
 }
 
 /// Type-erased loaded volume for viewer use (avoids propagating `<B: Backend>` through UI).
@@ -74,23 +79,42 @@ pub struct LoadedVolume {
     pub padding: ritk_io::StoredPaddingMask,
 }
 
-impl LoadedVolume {
-    pub(crate) fn load_status(&self, mut message: String) -> String {
-        if self
-            .metadata
-            .as_ref()
-            .is_some_and(|m| m.slice_sources.is_some())
-        {
-            message.push_str(" — Resampled DICOM stack. Reconstructed planes are labelled.");
-        }
-        message
-    }
+mod status;
 
+impl LoadedVolume {
     /// Exact native stored sample at an acquired voxel, before modality calibration.
     /// Reconstructed images without a one-to-one source mapping have no stored sample.
     pub fn exact_stored_value(&self, [z, y, x]: [usize; 3]) -> Option<ritk_io::StoredScalar> {
         let (slice, _, index) = self.acquired_sample([z, y, x])?;
         slice.exact_pixels.as_ref()?.get(index)
+    }
+
+    /// Decoded stored graphic overlay planes (60xx) for one axis-0 plane.
+    ///
+    /// The plane resolution matches acquired-sample lookup: an acquired
+    /// source instance contributes its own planes, a single retained object
+    /// contributes its planes to every frame, and reformatted or interpolated
+    /// planes contribute none.
+    pub fn graphic_overlay_planes(&self, plane: usize) -> &[ritk_io::OverlayPlane] {
+        let Some(metadata) = self.metadata.as_deref() else {
+            return &[];
+        };
+        if self.channels != 1 || metadata.enhanced_pet_selection.is_some() {
+            return &[];
+        }
+        let slice = if let Some(sources) = &metadata.slice_sources {
+            let Some(ritk_io::SliceSource::Acquired(index)) = sources.get(plane).copied() else {
+                return &[];
+            };
+            metadata.slices.get(index)
+        } else if metadata.slices.len() == 1 {
+            metadata.slices.first()
+        } else if metadata.slices.len() == self.shape[0] {
+            metadata.slices.get(plane)
+        } else {
+            None
+        };
+        slice.map_or(&[], |slice| slice.overlay_planes.as_slice())
     }
 
     pub(crate) fn window_offset(&self, voxel: [usize; 3], center: f64) -> Option<f64> {
@@ -166,6 +190,7 @@ impl LoadedVolume {
         {
             return match sources.get(slice)? {
                 ritk_io::SliceSource::Acquired(_) => None,
+                ritk_io::SliceSource::Rectified(_) => Some("Tilt-corrected slice"),
                 ritk_io::SliceSource::Interpolated { .. } => Some("Interpolated slice"),
                 ritk_io::SliceSource::Copied(_) => Some("Copied slice"),
             };
@@ -185,6 +210,7 @@ impl LoadedVolume {
         let volume = selection.volumes().get(selection.selected_index())?;
         match volume.slice_provenance.as_ref()?.get(slice)? {
             SliceProvenance::Acquired => None,
+            SliceProvenance::Rectified => Some("Rectified slice"),
             SliceProvenance::Interpolated => Some("Interpolated PET slice"),
             SliceProvenance::Copied => Some("Copied PET slice"),
         }
@@ -208,90 +234,6 @@ impl LoadedVolume {
             .as_ref()?
             .at(index)
             .map(|value| value.in_unit::<aequitas::systems::si::units::GramPerCubicCentimeter>())
-    }
-
-    /// Returns source-qualified DICOM in-plane spacing for measurement admission.
-    ///
-    /// Every retained DICOM slice must supply the same PixelSpacing; absence or
-    /// conflict returns `None` instead of using display fallback geometry.
-    /// Non-DICOM volumes use their format geometry.
-    pub(crate) fn measurement_pixel_spacing(&self) -> Option<PixelSpacing> {
-        let Some(metadata) = self.metadata.as_deref() else {
-            return Some(PixelSpacing {
-                row: Length::from_unit::<Millimeter>(self.spacing[1]),
-                column: Length::from_unit::<Millimeter>(self.spacing[2]),
-            });
-        };
-        let mut slices = metadata.slices.iter();
-        let [row, column] = slices.next()?.pixel_spacing?;
-        slices
-            .all(|slice| slice.pixel_spacing == Some([row, column]))
-            .then_some(PixelSpacing { row, column })
-    }
-
-    pub(crate) fn measurement_spacing(&self) -> Option<(PixelSpacing, Option<Length>)> {
-        let slice = self
-            .metadata
-            .is_none()
-            .then_some(Length::from_unit::<Millimeter>(self.spacing[0]))
-            .or_else(|| self.measurement_slice_spacing());
-        Some((self.measurement_pixel_spacing()?, slice))
-    }
-
-    /// Returns the source-qualified distance between adjacent slice centres.
-    ///
-    /// Slice bases and step directions follow the reader's 1e-3 Euclidean
-    /// direction-admission policy. This inherited approximation limit is not a
-    /// floating-point error bound. Projected gaps use the reader's median and 1%
-    /// maximum-relative-deviation policy; display spacing is never a fallback.
-    pub(crate) fn measurement_slice_spacing(&self) -> Option<Length> {
-        let metadata = self.metadata.as_deref()?;
-        let basis = |orientation: [f64; 6]| {
-            let column =
-                Vector::new([orientation[0], orientation[1], orientation[2]]).normalized()?;
-            let row = Vector::new([orientation[3], orientation[4], orientation[5]]).normalized()?;
-            Some((column, row, column.cross(&row).normalized()?))
-        };
-        let (column, row, normal) = basis(metadata.slices.first()?.image_orientation_patient?)?;
-        let positions = metadata
-            .slices
-            .iter()
-            .map(|slice| {
-                let (candidate_column, candidate_row, _) = basis(slice.image_orientation_patient?)?;
-                let position = Vector::new(slice.image_position_patient?.map(length_mm));
-                ((candidate_column - column).norm() <= READER_ORIENTATION_DIRECTION_TOLERANCE
-                    && (candidate_row - row).norm() <= READER_ORIENTATION_DIRECTION_TOLERANCE)
-                    .then_some(position)
-            })
-            .collect::<Option<Vec<_>>>()?;
-        let mut distances = positions
-            .windows(2)
-            .map(|pair| {
-                let step = pair[1] - pair[0];
-                let projection = normal.dot(&step);
-                let expected = if projection.is_sign_negative() {
-                    -normal
-                } else {
-                    normal
-                };
-                ((step.normalized()? - expected).norm() <= READER_ORIENTATION_DIRECTION_TOLERANCE)
-                    .then_some(projection.abs())
-            })
-            .collect::<Option<Vec<_>>>()?;
-        distances.sort_by(f64::total_cmp);
-        let middle = distances.len() / 2;
-        let (lower, upper) = distances.split_at(middle);
-        let spacing = if distances.len().is_multiple_of(2) {
-            lower.last()?.midpoint(*upper.first()?)
-        } else {
-            *upper.first()?
-        };
-        (spacing.is_finite()
-            && spacing > 0.0
-            && distances.iter().all(|distance| {
-                ((distance - spacing) / spacing).abs() <= READER_NONUNIFORM_SPACING_THRESHOLD
-            }))
-        .then_some(Length::from_unit::<Millimeter>(spacing))
     }
 
     /// Get the first channel value at voxel position (d, r, c).

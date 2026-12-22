@@ -7,7 +7,7 @@
 //!    a non-blocking `map_async`.
 //!
 //! 2. [`crate::render::read_mapped_rgba`] — reads the mapped staging buffer and returns a
-//!    [`egui::ColorImage`].  Must only be called after the receiver fires `Ok(Ok(()))`.
+//!    [`RgbaImage`](crate::render::RgbaImage).  Must only be called after the receiver fires `Ok(Ok(()))`.
 //!
 //! # Memory efficiency
 //!

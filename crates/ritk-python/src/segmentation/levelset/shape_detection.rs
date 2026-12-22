@@ -112,6 +112,7 @@ pub fn shape_detection_segment(
     opts: Option<PyShapeDetectionOptions>,
 ) -> RitkResult<PyImage> {
     let opts = opts.unwrap_or_default();
+    let sigma = GaussianSigma::try_new(opts.sigma).map_err(RitkPyError::value)?;
     let image_arc = image_from_py(image);
     let phi_arc = image_from_py(initial_phi);
     py.detach(|| {
@@ -120,7 +121,7 @@ pub fn shape_detection_segment(
         seg.propagation_weight = opts.propagation_weight;
         seg.advection_weight = opts.advection_weight;
         seg.edge_k = opts.edge_k;
-        seg.sigma = GaussianSigma::new_unchecked(opts.sigma);
+        seg.sigma = sigma;
         seg.dt = opts.dt;
         seg.max_iterations = opts.max_iterations;
         seg.tolerance = opts.tolerance;

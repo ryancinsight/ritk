@@ -15,13 +15,14 @@ mod location;
 mod native;
 mod protection;
 mod study;
-mod value;
+pub(super) mod value;
 
 pub use data_set::{
     repair_values, repair_values_with_locations, repair_values_with_report, RepairError,
     RepairSummary, RepairValueReport, UnresolvedRepairCounts,
 };
 pub use location::{RepairLocation, RepairSequenceItem};
+pub(crate) use native::detect_native_syntax;
 use native::recover_native_dataset_bytes;
 pub use native::{recover_native_dataset, NativeDatasetRecovery, NativeRecoveryError};
 pub use study::{

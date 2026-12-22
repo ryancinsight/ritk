@@ -238,11 +238,12 @@ fn replacing_sorted_series_does_not_reuse_the_previous_physical_order() {
         let old = canonical_stack();
         let mut app = crate::app::SnapApp::default();
         app.load_volume(old, "First study".to_owned());
-        app.image_browse = image_browse_order(
+        let order = image_browse_order(
             app.loaded.as_ref().expect("old volume"),
             ImageSortMode::InstanceNumber,
         )
         .expect("sort first study");
+        app.install_image_order(order);
 
         let mut next = canonical_stack();
         next.shape[0] = 2;
@@ -258,14 +259,14 @@ fn replacing_sorted_series_does_not_reuse_the_previous_physical_order() {
         ];
         (app, next)
     });
-    let original_order = app.image_browse.clone();
+    let original_order = app.image_order().to_vec();
     let (center, first, restored_center) = tracing::info_span!("act").in_scope(|| {
         app.load_volume(next, "Second study".to_owned());
         let visit = |app: &crate::app::SnapApp| {
             let (index, _) = app.axis_slice_info(0);
             visit_browse_plane(
                 app.loaded.as_ref().expect("replacement volume"),
-                &app.image_browse,
+                app.image_order(),
                 index,
             )
         };
@@ -291,4 +292,46 @@ fn replacing_sorted_series_does_not_reuse_the_previous_physical_order() {
         );
         assert_eq!(restored_center, Some(40.0));
     });
+}
+
+#[test]
+fn sorted_brush_writes_the_displayed_physical_plane() {
+    use crate::tools::{interaction::ImagePoint, kind::ToolKind};
+    let _trace = crate::tests::trace();
+    let mut app = tracing::info_span!("arrange").in_scope(|| {
+        let mut app = crate::app::SnapApp::default();
+        let volume = canonical_stack();
+        let order = image_browse_order(&volume, ImageSortMode::InstanceNumber)
+            .expect("one instance per plane");
+        app.load_volume(volume, String::new());
+        app.install_image_order(order);
+        app.set_slice_for_axis(0, 0);
+        app.label_brush_radius = crate::label::brush::BrushRadius::Voxels(0);
+        app
+    });
+    // Slice instances [2, 3, 1] put physical plane 2 first. A second
+    // application would select 1. The orthogonal views use row 0 directly.
+    for (axis, expected) in [(0, [0, 0, 1]), (1, [1, 0, 0]), (2, [1, 0, 0])] {
+        let act = tracing::info_span!("act", axis).entered();
+        let point = Some(ImagePoint::new(0.5, 0.5));
+        app.active_tool = ToolKind::LabelPaint;
+        app.apply_label_at_pointer(axis, point);
+        let painted = app
+            .label_editor
+            .as_ref()
+            .expect("paint creates a label editor")
+            .current_map()
+            .clone();
+        app.active_tool = ToolKind::LabelErase;
+        app.apply_label_at_pointer(axis, point);
+        drop(act);
+        let _assert = tracing::info_span!("assert", axis).entered();
+        assert_eq!(painted.as_slice(), expected);
+        let editor = app.label_editor.as_mut().expect("erase retains the editor");
+        assert_eq!(editor.current_map().as_slice(), [0; 3]);
+        assert!(editor.undo());
+        assert_eq!(editor.current_map().as_slice(), painted.as_slice());
+        assert!(editor.redo());
+        assert_eq!(editor.current_map().as_slice(), [0; 3]);
+    }
 }

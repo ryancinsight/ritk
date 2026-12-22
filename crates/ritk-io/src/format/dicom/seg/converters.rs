@@ -1,16 +1,18 @@
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use ritk_annotation::LabelId;
 use std::collections::HashMap;
 
+use super::fractional::FractionalCoding;
+use super::label_identity::number_segments;
 use super::types::{DicomSegmentInfo, DicomSegmentation, SegmentationType};
 
-/// Bit-depth encoding for a DICOM SEG pixel data frame.
+/// Pixel coding for a DICOM SEG written from a label map.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SegEncoding {
     /// 1 bit per pixel (binary: 0 or 1).
     Binary,
-    /// 8 bits per pixel (fractional: 0–255).
-    Fractional,
+    /// 8 bits per pixel; inside pixels store the coding's maximum (fraction 1.0).
+    Fractional(FractionalCoding),
 }
 
 /// Convert a `ritk_core` `LabelMap` with spatial metadata to a `DicomSegmentation`.
@@ -22,11 +24,17 @@ pub enum SegEncoding {
 /// (one per Z-slice), each with geometry rows=ny, cols=nx.
 ///
 /// Total frames = (number of foreground labels) × nz.
-/// Frame f for segment s and Z-index z contains pixel 1 where label equals s, else 0.
+/// Frame f for segment s and Z-index z holds the inside value where label
+/// equals s, else 0. The inside value is 1 for BINARY and the Maximum
+/// Fractional Value (fraction 1.0) for FRACTIONAL (PS3.3 C.8.20.2).
+///
+/// Segments are numbered 1, 2, … in ascending label order, as PS3.3 C.8.20.2
+/// requires, and each segment records its label ID so that
+/// [`dicom_seg_to_label_map`] restores the original IDs (#1482).
 ///
 /// # Errors
 /// - `label_map.shape` has zero dimension.
-/// - No foreground labels exist.
+/// - No foreground labels exist, or more than 65 535 do.
 pub fn label_map_to_dicom_seg(
     label_map: &ritk_annotation::LabelMap,
     origin: [f64; 3],
@@ -44,6 +52,7 @@ pub fn label_map_to_dicom_seg(
     if foreground_labels.is_empty() {
         bail!("no foreground labels found in label_map");
     }
+    let numbering = number_segments(&foreground_labels)?;
 
     let nz = label_map.shape.0[0];
     let ny = label_map.shape.0[1];
@@ -51,25 +60,26 @@ pub fn label_map_to_dicom_seg(
     let rows = ny;
     let cols = nx;
     let n_pixels_per_frame = rows * cols;
-    let n_frames = foreground_labels.len() * nz;
+    let n_frames = numbering
+        .len()
+        .checked_mul(nz)
+        .context("DICOM-SEG frame count overflows")?;
+    let (inside, fractional) = match encoding {
+        SegEncoding::Binary => (1u8, None),
+        SegEncoding::Fractional(coding) => (coding.maximum(), Some(coding)),
+    };
 
-    let n_segments = foreground_labels.len();
-    let mut segments = Vec::with_capacity(n_segments);
+    let mut segments = Vec::with_capacity(numbering.len());
     let mut frame_segment_numbers = Vec::with_capacity(n_frames);
     let mut pixel_data = Vec::with_capacity(n_frames);
     let mut image_position_per_frame = Vec::with_capacity(n_frames);
 
-    for (segment_idx, &label_id) in foreground_labels.iter().enumerate() {
-        let segment_number = (segment_idx + 1) as u16;
-
-        let label_name = label_map
-            .table
-            .get_label(label_id)
-            .map(|e| e.name.clone())
-            .unwrap_or_else(|| format!("Label {}", label_id));
+    for &(segment_number, label_id) in &numbering {
+        let label_name = label_map.table.entry_or_placeholder(label_id).name.clone();
 
         segments.push(DicomSegmentInfo {
             segment_number,
+            label_id: Some(label_id),
             segment_label: label_name,
             segment_description: None,
             algorithm_type: None,
@@ -82,7 +92,7 @@ pub fn label_map_to_dicom_seg(
             for y in 0..ny {
                 for x in 0..nx {
                     let at_label = label_map.label_at([z, y, x]);
-                    frame_pixels.push(if at_label == label_id { 1u8 } else { 0u8 });
+                    frame_pixels.push(if at_label == label_id { inside } else { 0u8 });
                 }
             }
             assert_eq!(
@@ -106,13 +116,9 @@ pub fn label_map_to_dicom_seg(
         }
     }
 
-    let bits_allocated = match encoding {
-        SegEncoding::Binary => 1u16,
-        SegEncoding::Fractional => 8u16,
-    };
-    let segmentation_type = match encoding {
-        SegEncoding::Binary => SegmentationType::Binary,
-        SegEncoding::Fractional => SegmentationType::Fractional,
+    let (bits_allocated, segmentation_type) = match encoding {
+        SegEncoding::Binary => (1u16, SegmentationType::Binary),
+        SegEncoding::Fractional(_) => (8u16, SegmentationType::Fractional),
     };
 
     // Convert 3×3 direction matrix to 6-element image orientation (row, then column direction)
@@ -131,6 +137,7 @@ pub fn label_map_to_dicom_seg(
         n_frames,
         bits_allocated,
         segmentation_type,
+        fractional,
         segments,
         frame_segment_numbers,
         pixel_data,
@@ -149,6 +156,11 @@ pub fn label_map_to_dicom_seg(
 /// Depth `nz` is inferred from unique per-frame physical slice positions (primary)
 /// or maximal frame count across segments (sparse fallback).
 ///
+/// Each segment restores the label ID it recorded, or its segment number when
+/// it recorded none ([`DicomSegmentInfo::restored_label_id`]). A pixel is
+/// inside its frame's segment per [`DicomSegmentation::sample_is_inside`]:
+/// value 1 for BINARY, fraction ≥ 0.5 for FRACTIONAL (PS3.3 C.8.20.2).
+///
 /// Overlap policy: later writes in frame order win.
 ///
 /// # Invariants checked
@@ -156,6 +168,7 @@ pub fn label_map_to_dicom_seg(
 /// - `frame_segment_numbers.len() == n_frames`.
 /// - `pixel_data.len() == n_frames` and each frame length is `rows * cols`.
 /// - Every frame must reference a defined segment.
+/// - Restored label IDs are nonzero and unique.
 pub fn dicom_seg_to_label_map(seg: &DicomSegmentation) -> Result<ritk_annotation::LabelMap> {
     if seg.rows == 0 || seg.cols == 0 {
         bail!(
@@ -203,8 +216,14 @@ pub fn dicom_seg_to_label_map(seg: &DicomSegmentation) -> Result<ritk_annotation
         if s.segment_number == 0 {
             bail!("segment_number 0 is invalid for DICOM-SEG");
         }
-        let label_id = LabelId::from(u32::from(s.segment_number));
-        let color = segment_color(label_id);
+        let label_id = s.restored_label_id();
+        if label_id == LabelId::BACKGROUND {
+            bail!(
+                "segment {} restores to the background label 0",
+                s.segment_number
+            );
+        }
+        let color = ritk_annotation::default_label_color(label_id);
         table
             .add_label(label_id, s.segment_label.clone(), color)
             .map_err(|e| {
@@ -350,7 +369,7 @@ pub fn dicom_seg_to_label_map(seg: &DicomSegmentation) -> Result<ritk_annotation
         };
 
         for (i, &v) in frame.iter().enumerate() {
-            if v != 0 {
+            if seg.sample_is_inside(v) {
                 let flat = z * n_pixels_per_frame + i;
                 data[flat] = u32::from(label_id);
             }
@@ -359,12 +378,4 @@ pub fn dicom_seg_to_label_map(seg: &DicomSegmentation) -> Result<ritk_annotation
 
     ritk_annotation::LabelMap::from_data([nz, seg.rows, seg.cols], data, table)
         .map_err(|e| anyhow::anyhow!("failed to build LabelMap from DICOM-SEG: {e}"))
-}
-
-pub(super) fn segment_color(label_id: LabelId) -> ritk_annotation::RgbaBytes {
-    let seed = u32::from(label_id).wrapping_mul(0x9E37_79B9);
-    let r = 40 + ((seed & 0x7F) as u8);
-    let g = 40 + (((seed >> 8) & 0x7F) as u8);
-    let b = 40 + (((seed >> 16) & 0x7F) as u8);
-    ritk_annotation::RgbaBytes::new(r, g, b, 180)
 }

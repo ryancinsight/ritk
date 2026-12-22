@@ -23,8 +23,6 @@ mod object_model;
 mod pet_datetime;
 mod reader;
 pub mod repair;
-#[cfg(test)]
-mod rle_fixture;
 mod rt_dose;
 mod rt_plan;
 mod rt_struct;
@@ -67,6 +65,10 @@ pub use multiframe::{
     write_dicom_multiframe_with_options, MultiFrameInfo, MultiFrameSpatialMetadata,
     MultiFrameVolume, MultiFrameWriterConfig,
 };
+pub use multiframe::{
+    load_initial_mr_stack, load_selected_mr_stack, load_selected_mr_stack_with_budget, mr_stacks,
+    MrStack,
+};
 pub use networking::dimse::{CommandField, DimseMessage, DimseStatus};
 pub use networking::pdu::{AssociateAcPdu, AssociateRqPdu, Pdu};
 pub use networking::{
@@ -78,16 +80,17 @@ pub use networking::{
 };
 pub use object_model::{
     is_private_tag, DicomObjectModel, DicomObjectNode, DicomPreservationSet, DicomPreservedElement,
-    DicomRetentionLoss, DicomRetentionReason, DicomSequenceItem, DicomTag, DicomValue,
+    DicomRetentionLoss, DicomRetentionReason, DicomSequenceItem, DicomSourceFraming, DicomTag,
+    DicomValue, VoiLut, VoiLutError,
 };
 pub use reader::geometry::{SliceProvenance, SliceSource, SliceSpacingError, COLLINEAR_TOLERANCE};
-pub use reader::ClassicPetCalibration;
 pub use reader::{
     decode_dicom_series, decode_dicom_series_borrowed, literal_arraystring, load_dicom_from_series,
     load_dicom_from_series_with_budget, load_dicom_series_stored, load_dicom_series_with_metadata,
     load_dicom_series_with_metadata_with_budget, read_dicom_series_stored,
     read_dicom_series_with_metadata, read_dicom_series_with_metadata_with_budget,
     scan_dicom_directory_with_budget, scan_dicom_files, scan_dicom_files_with_budget,
+    scan_dicom_import_bytes, scan_dicom_import_bytes_with_budget, scan_dicom_import_catalog_owned,
     scan_dicom_instances, scan_dicom_instances_with_budget, scan_dicom_part10_bytes,
     scan_dicom_part10_bytes_with_budget, scan_dicom_part10_catalog,
     scan_dicom_part10_catalog_owned, scan_dicom_path, scan_dicom_path_with_budget,
@@ -98,6 +101,8 @@ pub use reader::{
 pub use reader::{
     image_sort_permutation, parse_dicom_time_of_day, DicomClockTime, ImageSortMode, ImageSortRecord,
 };
+pub use reader::{is_likely_dicom_input_bytes, is_likely_dicom_input_file};
+pub use reader::{ClassicPetCalibration, StandaloneCt};
 pub use reader::{DicomPixelAspect, DicomPixelAspectError, DicomPixelAspectSource};
 pub use rt_dose::{
     read_rt_dose, write_rt_dose, RtDoseGrid, RtDoseSummationType, RtDoseType, RT_DOSE_SOP_CLASS_UID,
@@ -112,7 +117,8 @@ pub use rt_struct::{
 };
 pub use seg::{
     dicom_seg_to_label_map, label_map_to_dicom_seg, read_dicom_seg, write_dicom_seg,
-    DicomSegmentInfo, DicomSegmentation, SegEncoding, SegmentAlgorithmType, SegmentationType,
+    DicomSegmentInfo, DicomSegmentation, FractionalCoding, FractionalType, SegEncoding,
+    SegmentAlgorithmType, SegmentationType,
 };
 // Re-export series types and functions from the series submodule.
 pub use ritk_dicom::diffusion::{
@@ -127,7 +133,7 @@ pub use series::{
 pub use transfer_syntax::TransferSyntaxKind;
 pub use writer::{
     write_dicom_series, write_dicom_series_native, write_dicom_series_with_metadata,
-    DicomWriteError, DicomWriter,
+    CorrectedSeries, DicomWriteError, DicomWriter,
 };
 pub use writer_object::{model_to_in_mem, write_object as write_dicom_object};
 

@@ -1,0 +1,120 @@
+name: Registered AsterSlice application memory
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'crates/ritk-snap/src/render/registered_slice.rs'
+      - 'crates/ritk-snap/src/render/registered_slice/**'
+      - 'crates/ritk-snap/src/render/reslice/sampling.rs'
+      - 'crates/ritk-snap/src/render/tests_registered_slice.rs'
+      - '.github/workflows/registered-application-memory.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: 1.97.0
+      - name: Build isolated release binaries and compare registered RGBA
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="${{ github.event.pull_request.base.sha || '1a6be5f3e36258b03435af9fec2890cc3d1f3e6e' }}"
+          git worktree add --detach "$RUNNER_TEMP/reference" "$base"
+          file=crates/ritk-snap/src/render/tests_registered_slice.rs
+          if ! grep -q 'fn registered_application_fixture(' "$RUNNER_TEMP/reference/$file"; then
+            sed -n '/^#\[ignore = "release process measurement/,$p' "$file" > "$RUNNER_TEMP/fixture.rs"
+            echo '#[test]' >> "$RUNNER_TEMP/reference/$file"
+            cat "$RUNNER_TEMP/fixture.rs" >> "$RUNNER_TEMP/reference/$file"
+          fi
+          mkdir evidence
+          for version in reference candidate; do
+            (
+              if [[ "$version" == reference ]]; then cd "$RUNNER_TEMP/reference"; fi
+              export CARGO_TARGET_DIR="$RUNNER_TEMP/build-$version"
+              git rev-parse HEAD | tee "$GITHUB_WORKSPACE/evidence/$version.sha"
+              cargo build --locked --release -p ritk-snap --bin asterslice
+              cargo test --locked --release -p ritk-snap --lib --no-run --message-format=json > "$RUNNER_TEMP/$version.jsonl"
+              python - "$RUNNER_TEMP/$version.jsonl" > "$RUNNER_TEMP/$version.binary" <<'PY'
+          import json, sys
+          rows = [json.loads(line) for line in open(sys.argv[1])]
+          bins = [row["executable"] for row in rows if row.get("reason") == "compiler-artifact"
+                  and row.get("target", {}).get("name") == "ritk_snap"
+                  and row.get("profile", {}).get("test") and row.get("executable")]
+          assert len(bins) == 1, bins
+          print(bins[0])
+          PY
+            )
+          done
+      - name: Alternate matched release render trials after both builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
+          echo "Pinned CPU $cpu" | tee evidence/cpu.txt
+          lscpu >> evidence/cpu.txt
+          echo 'trial,version,view,median_ns' > evidence/median-ns.csv
+          trial=0
+          for version in reference candidate candidate reference candidate reference reference candidate; do
+            trial=$((trial+1))
+            export RITK_APPLICATION_FIXTURE="$RUNNER_TEMP/study-$trial"
+            mkdir "$RITK_APPLICATION_FIXTURE"
+            taskset -c "$cpu" "$(cat "$RUNNER_TEMP/$version.binary")" registered_application_fixture --ignored --nocapture --test-threads=1 | tee "evidence/trial-$trial.txt"
+            grep -F 'registered_application_fixture ... ok' "evidence/trial-$trial.txt"
+            for view in primary fused; do
+              rgba="$RITK_APPLICATION_FIXTURE/$view.rgba"
+              test "$(wc -c < "$rgba")" -eq 1048576
+              if [[ "$trial" == 1 ]]; then cp "$rgba" "evidence/$view.rgba"; fi
+              cmp "$rgba" "evidence/$view.rgba"
+              elapsed=$(cat "$RITK_APPLICATION_FIXTURE/$view.ns")
+              [[ "$elapsed" =~ ^[1-9][0-9]*$ ]]
+              echo "$trial,$version,$view,$elapsed" | tee -a evidence/median-ns.csv
+            done
+            # Retain one candidate workspace for the identical native RSS trials.
+            if [[ "$trial" != 2 ]]; then rm -rf "$RITK_APPLICATION_FIXTURE"; fi
+          done
+          python - <<'PY'
+          import csv, statistics
+          rows = list(csv.DictReader(open("evidence/median-ns.csv")))
+          for view in ("primary", "fused"):
+              data = {v: [int(r["median_ns"]) for r in rows if r["view"] == view and r["version"] == v] for v in ("reference", "candidate")}
+              assert all(len(x) == 4 for x in data.values())
+              a, b = (statistics.median(data[v]) for v in ("reference", "candidate"))
+              print(f"{view}: reference={a} ns candidate={b} ns ratio={b/a:.6f} samples={data}")
+          PY
+      - name: Measure process peak RSS through workspace open, native capture and exit
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo version,peak_rss_kib > evidence/rss.csv
+          for version in reference candidate candidate reference reference candidate; do
+            output="$RUNNER_TEMP/$version.png"
+            rm -f "$output"
+            /usr/bin/time -a -o evidence/rss.csv -f "$version,%M" \
+              "$RUNNER_TEMP/build-$version/release/asterslice" \
+              "$RUNNER_TEMP/study-2/workspace.json" --metis-native --capture "$output"
+            test -s "$output"
+            if [[ ! -e evidence/first.png ]]; then cp "$output" evidence/first.png; fi
+            cmp evidence/first.png "$output"
+          done
+          cat evidence/rss.csv
+          for version in reference candidate; do
+            test "$(grep -Ec "^$version,[1-9][0-9]*$" evidence/rss.csv)" -eq 3
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: registered-process
+          path: evidence
+          retention-days: 7

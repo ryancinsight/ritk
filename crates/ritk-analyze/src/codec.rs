@@ -5,6 +5,30 @@
 //! `writer.rs`.
 
 use consus_core::{read_integer, write_integer, ByteOrder, EndianScalar};
+use std::path::{Path, PathBuf};
+
+// ── Pair members ──────────────────────────────────────────────────────────────
+
+/// The pair member `extension` (`hdr`, `img` or `mat`) beside `path`.
+///
+/// It is upper case when `path`'s own extension is, as SPM's `read_extras`
+/// and nibabel's `types_filenames` name siblings: `NAME.HDR` pairs with
+/// `NAME.IMG` and `NAME.MAT`. Any other extension, or none, keeps the
+/// lower-case name.
+pub(crate) fn sibling(path: &Path, extension: &str) -> PathBuf {
+    let upper = path
+        .extension()
+        .and_then(|own| own.to_str())
+        .is_some_and(|own| {
+            own.bytes().any(|byte| byte.is_ascii_alphabetic())
+                && !own.bytes().any(|byte| byte.is_ascii_lowercase())
+        });
+    if upper {
+        path.with_extension(extension.to_ascii_uppercase())
+    } else {
+        path.with_extension(extension)
+    }
+}
 
 // ── Datatype constants ────────────────────────────────────────────────────────
 
@@ -17,7 +41,7 @@ pub const DT_DOUBLE: i16 = 64;
 // ── Header constants ──────────────────────────────────────────────────────────
 
 /// Size of the Analyze 7.5 header block in bytes (§3.1: `sizeof_hdr` must equal this).
-pub(crate) const HDR_SIZE: usize = 348;
+pub(crate) const HDR_SIZE: usize = ritk_codecs::analyze_nifti1_layout::LEN;
 
 /// Required value of the Analyze 7.5 `extents` field for valid files.
 pub(crate) const EXTENTS: i32 = 16_384;

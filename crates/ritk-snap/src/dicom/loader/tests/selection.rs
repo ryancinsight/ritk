@@ -42,6 +42,7 @@ fn explicit_file_selects_minority_series_while_mixed_batches_reject() {
             .expect_err("mixed byte batch must require explicit acquisition selection");
         for error in [directory_error, bytes_error] {
             let diagnostic = format!("{error:#}");
+            assert!(!diagnostic.contains(&*root.path().to_string_lossy()));
             assert!(
                 diagnostic.contains("SeriesInstanceUID"),
                 "ambiguity must identify the selection dimension: {diagnostic}"
@@ -119,6 +120,7 @@ fn series_uid_selection_rejects_an_unknown_acquisition_without_fallback() {
         "diagnostic: {message}"
     );
     assert!(message.contains("2.25.404"), "diagnostic: {message}");
+    assert!(!message.contains(&*root.path().to_string_lossy()));
 }
 
 #[test]

@@ -80,7 +80,7 @@ pub(super) fn read_slice_pixels(
     decode_pixels_from_object(&obj, slice, destination)
 }
 
-fn decode_pixels_from_object(
+pub(super) fn decode_pixels_from_object(
     obj: &DicomFile,
     slice: &DicomSliceMetadata,
     destination: &mut [f32],

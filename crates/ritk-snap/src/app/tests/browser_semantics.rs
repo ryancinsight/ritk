@@ -48,6 +48,12 @@ fn empty_canvas_publishes_bounded_empty_state() {
     assert_eq!(state.window_center_value(), "128");
     assert_eq!(state.window_width_value(), "256");
     assert_eq!(state.window_preset_index_value(), "");
+    assert_eq!(state.voi_value(), "window");
+    let table = BrowserCanvasSemantics::from_snapshot(
+        snapshot(true, 0, [0, 0, 0], [1, 1, 1], None).with_voi_table(true),
+        None,
+    );
+    assert_eq!(table.voi_value(), "table");
     assert_eq!(state.active_tool_index_value(), "2");
     assert_eq!(state.active_tool_name(), "W/L");
     assert_eq!(state.annotation_count_value(), "0");

@@ -45,7 +45,11 @@ pub(in crate::presentation::native_session) fn text_command(
     }
 }
 
-pub(super) fn fit_text(text: &str, width: i32, style: TextStyle) -> Cow<'_, str> {
+pub(in crate::presentation::native_session) fn fit_text(
+    text: &str,
+    width: i32,
+    style: TextStyle,
+) -> Cow<'_, str> {
     const ELLIPSIS: &str = "...";
     let fits = |value: &str| {
         style

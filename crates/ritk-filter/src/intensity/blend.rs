@@ -109,13 +109,6 @@ impl BlendImageFilter {
             .zip(&right)
             .map(|(&left, &right)| complement * left + alpha * right)
             .collect();
-        Image::from_flat_on(
-            values,
-            a.shape(),
-            *a.origin(),
-            *a.spacing(),
-            *a.direction(),
-            backend,
-        )
+        Image::from_flat_like_on(values, a, backend)
     }
 }

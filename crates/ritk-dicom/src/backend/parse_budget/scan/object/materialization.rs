@@ -83,6 +83,11 @@ impl Builder {
         let dataset = &mut self.level()?.dataset;
         let tag = element.tag();
         let previous = dataset.put(element);
+        // PS3.5 §7.1. A repeated frame UID must never shadow an earlier
+        // coordinate system. Each sequence item owns a separate dataset.
+        if !reject_duplicates && previous.is_some() && tag == crate::DicomTag::new(0x0020, 0x0052) {
+            bail!("duplicate FrameOfReferenceUID in DICOM dataset");
+        }
         if reject_duplicates && previous.is_some() {
             return Err(NativeDatasetError::DuplicateElement(tag).into());
         }

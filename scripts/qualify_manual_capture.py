@@ -41,7 +41,7 @@ def exactly_one_pass(stdout: str) -> bool:
 def capture_command(root: Path) -> list[str]:
     return [
         "cargo", "test", "--manifest-path", str(root / "Cargo.toml"), "--locked",
-        "-p", "ritk-snap", "--features", "eframe-shell", "--lib", TEST,
+        "-p", "ritk-snap", "--lib", TEST,
         "--", "--exact", "--test-threads=1",
     ]
 

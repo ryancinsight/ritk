@@ -35,14 +35,7 @@ where
     let dims = image.shape();
     let vals = image.data_cow_on(backend)?.into_owned();
     let result = f(&vals, dims);
-    Image::from_flat_on(
-        result,
-        dims,
-        *image.origin(),
-        *image.spacing(),
-        *image.direction(),
-        backend,
-    )
+    Image::from_flat_like_on(result, image, backend)
 }
 
 /// Apply a pure two-input flat-buffer transform to a pair of shape-matched
@@ -73,14 +66,7 @@ where
     let a = primary.data_cow_on(backend)?.into_owned();
     let b = secondary.data_cow_on(backend)?.into_owned();
     let result = f(&a, &b, dims);
-    Image::from_flat_on(
-        result,
-        dims,
-        *primary.origin(),
-        *primary.spacing(),
-        *primary.direction(),
-        backend,
-    )
+    Image::from_flat_like_on(result, primary, backend)
 }
 
 /// Rebuild a Coeus-native image from a flat buffer, preserving the source image's
@@ -95,22 +81,6 @@ where
     B: ComputeBackend,
 {
     ritk_tensor_ops::native::rebuild_image(vals, dims, src, backend)
-}
-
-/// Rebuild a Coeus-native image from a flat buffer and explicit spatial metadata.
-pub(crate) fn rebuild_with_metadata<B, const D: usize>(
-    vals: Vec<f32>,
-    dims: [usize; D],
-    origin: ritk_spatial::Point<D>,
-    spacing: ritk_spatial::Spacing<D>,
-    direction: ritk_spatial::Direction<D>,
-    _src: &Image<f32, B, D>,
-    backend: &B,
-) -> Result<Image<f32, B, D>>
-where
-    B: ComputeBackend,
-{
-    Image::from_flat_on(vals, dims, origin, spacing, direction, backend)
 }
 
 // ── Test infrastructure ───────────────────────────────────────────────────────

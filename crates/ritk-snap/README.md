@@ -24,12 +24,6 @@ viewport, interaction-tool and completed-annotation state without receiving
 DICOM identifiers or pixel storage. Annotation state is bounded to a count and
 the latest kind/value summary; RITK retains the measurement math and units.
 
-A calibrated display width between zero and one uses exact linear mapping
-when the default is LINEAR. A file declaring LINEAR must still have width
-at least one. At exactly one, LINEAR is a threshold. A window drag moves
-by 1% of the initial width per pixel, up to four units per pixel. A long
-left drag tapers below half the starting width so the range stays positive.
-
 For downstream VTK work, `LoadedVolume` implements
 `TryFrom<&LoadedVolume> for ritk_vtk::VtkImageVolume`. The conversion reorders
 the RITK `[depth, row, column]` geometry into VTK `[x, y, z]` order without
@@ -234,39 +228,70 @@ differs from its replacement; if that check or any earlier step fails, RITK remo
 Folders it created may remain, and a file it could not remove stays and is
 counted in that error. After a successful export, choose **Anonymize → Open
 exported copy** to inspect the result on either host. The [reader manual](../../docs/manual/dicom-workflow.md#export-and-verify-a-strict-dicom-copy)
-shows the same Strict MRI copy reopened in the web viewer.
+works through the export on the five-series skull CT, including reopening
+the copy with **Open exported copy**.
+
+### Export corrected geometry
+
+Choose **File → Export Corrected Series** in the native viewer and select a
+destination folder. For an attached PET volume, use **File → Export Corrected PET**.
+Each export creates a new `Corrected-*` folder. Patient identifiers are retained.
+To run the same export from a terminal, supply an existing destination directory.
+
+```sh
+asterslice ./input-series --export-corrected ./exports
+```
+
+The files contain the selected scalar reconstruction before windowing, labels or
+overlay blending. AsterSlice writes derived single-frame DICOM
+instances with patient-space geometry, new series and instance UIDs, source
+references where available, and a derivation description. CT and PET keep
+separate grids. Export each and reopen the CT with the exported PET overlay.
+The original study and frame identifiers must be valid and consistent.
+
+AsterSlice selects one storage class for the entire series. MONOCHROME2 CT
+uses CT Image Storage. MR Image Storage requires consistent scanning sequence
+and variant codes and unsigned integral intensities that need no rescale.
+Static emission PET with one source per plane, consistent series timing,
+known frame timing and nonnegative samples can use PET Image Storage.
+The PET rescale intercept stays zero. Other supported reconstructions use
+Secondary Capture, including interpolated PET and fractional MR. Check
+SOP Class UID (0008,0016) to identify the class in another viewer.
+
+Export normalizes small direction-cosine rounding errors. Mixed value units,
+unverified plane mappings and genuine shear are rejected. The derivation
+description identifies interpolated and copied planes on mapped grids.
+
+The writer uses 16-bit stored samples and quantizes fractional values using
+a per-plane rescale. Padding has a separate stored code. This is a
+derived copy for viewing, not an archive of scanner acquisition metadata.
+Some readers ignore spatial or quantitative extensions to Secondary Capture.
+PET outputs preserve Bq/mL or body-weight SUV as applicable. The copy omits
+injection history and does not derive SUV from an exported activity series.
+
+AsterSlice can export a fitted MR position when the remaining measured planes
+support the fitted grid. The derivation description records the inference.
+Preview mosaics, unplaced stacks, and enhanced PET requiring per-frame
+calibration cannot be exported this way. Use **Repair Study Copy** for
+encoding-only repairs that retain the original instances.
 
 ### Repaired copy
 
-On Windows, File > Repair Study Copy writes a copy of the open study to a
-folder you pick. If no study is open, choose the source folder first. It
-corrects these encoding defects in each recognized instance: ACR-NEMA dates
+File > Repair Study Copy writes a copy of the open study to a folder you pick,
+with these encoding defects corrected in every instance: ACR-NEMA dates
 (`YYYY.MM.DD`) and times (`HH:MM`, `HH:MM:SS`, `HH:MM:SS.frac`) rewritten to the
 DICOM forms, UIDs with
 surrounding spaces or leading zeros in a component rewritten, and the file meta
 Media Storage SOP Class UID and SOP Instance UID set to the data set's SOP Class
 UID and SOP Instance UID where those are conformant UIDs. A value with no known
 rewrite is copied as stored. The folder must be empty and outside
-the study, and the displayed study is not modified. The repair command also
-recovers bare native datasets without Part 10 file metadata when the encoding
-(Implicit VR Little Endian, Explicit VR Little Endian, or retired Explicit VR
-Big Endian) is uniquely supported and the SOP identities exist or can be
-repaired losslessly. It preserves the original encoding, does not guess a
-compressed codec or missing UID, and constructs Part 10 metadata in the copy.
-Unrecognized sidecars and DICOMDIR indexes are counted and left out; an
-unrecoverable intended instance or malformed framed file stops the export and
-rolls back its written files. The status line reports reconstructed headers,
-rewrites and unresolved values. Open the repaired folder to view its images.
-Repair keeps existing Original Attributes Sequence history. It copies instances
-with signature or MAC information byte for byte, including any missing framing,
-and counts them separately. It does not validate signatures or IOD conformance.
-Ordinary import and anonymization retain their existing input policies.
-
-On any native platform, the same recovery provider is available through
-`cargo run --locked --release -p ritk-io --example repair_dicom_study --
-INPUT OUTPUT --recover-native`. Add `--locations` only when detailed relative
-file and tag locations are needed; filenames may identify patients. The
-default programmatic and headless repair policy remains Part 10 only.
+the study, and the displayed study is not modified. Files read and found
+without the `DICM` prefix (at byte 0 or 128), a data set stored without the
+Part 10 header among them, and a DICOMDIR index are left out. A file that
+carries the prefix and does not open, such as a truncated instance, or that
+cannot be read at all, stops the copy, and the status line names it. The
+status line reports how many instances were written and
+how many values were rewritten.
 
 ## Browser host
 
@@ -301,15 +326,6 @@ python3 -m http.server --bind 127.0.0.1 --directory target/asterslice-web 8000
 
 Open [the local viewer](http://127.0.0.1:8000/). The browser CI build also
 produces the same standalone directory in the `asterslice-web` artifact.
-
-With Chrome installed, run `uv run scripts/browser_window.py target/asterslice-web`
-from the repository root. The script serves the packaged app on a temporary
-loopback port and loads four synthetic MR series. It verifies the opening
-window, five bands of Canvas2D pixels per series, and the result of a
-25-pixel drag for automatic, LINEAR_EXACT and SIGMOID windows. A fourth
-series has identical pixels and three distinct windows in reverse file
-order. Scrolling follows the displayed plane until a drag pins the window.
-Pressing `0` restores that plane’s window and resumes following.
 
 ### Embedding individual image views
 

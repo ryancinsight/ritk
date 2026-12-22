@@ -16,6 +16,7 @@ use anyhow::Result;
 use ritk_image::{ColorVolume, Image};
 
 use super::derivative::DerivativeImageFilter;
+use crate::edge::GaussianSigma;
 use crate::recursive_gaussian::gradient_recursive_gaussian_components;
 
 /// Image gradient filter producing a 3-component covariant vector field.
@@ -51,7 +52,6 @@ impl GradientImageFilter {
         let by = dy.data_slice()?;
         let bz = dz.data_slice()?;
         let n = bx.len();
-        let dims = image.shape();
         let mut interleaved = vec![0.0f32; n * 3];
         for i in 0..n {
             interleaved[3 * i] = bx[i];
@@ -59,14 +59,7 @@ impl GradientImageFilter {
             interleaved[3 * i + 2] = bz[i];
         }
 
-        ColorVolume::<f32, B, 3>::from_flat_on(
-            interleaved,
-            dims,
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
-            backend,
-        )
+        ColorVolume::<f32, B, 3>::from_flat_like_on(interleaved, image, backend)
     }
 }
 
@@ -79,13 +72,15 @@ impl GradientImageFilter {
 /// physical-unit gradient.
 #[derive(Debug, Clone, Copy)]
 pub struct GradientRecursiveGaussianImageFilter {
-    /// Gaussian standard deviation in physical units (mm).
-    pub sigma: f64,
+    /// Gaussian standard deviation in physical units (mm), validated finite
+    /// and `> 0` (#1618).
+    pub sigma: GaussianSigma,
 }
 
 impl GradientRecursiveGaussianImageFilter {
-    /// Construct with the given physical `sigma`.
-    pub fn new(sigma: f64) -> Self {
+    /// Construct with the given physical `sigma`; build it with
+    /// [`GaussianSigma::try_new`] where the value is read.
+    pub fn new(sigma: GaussianSigma) -> Self {
         Self { sigma }
     }
 
@@ -104,7 +99,6 @@ impl GradientRecursiveGaussianImageFilter {
         let by = dy;
         let bz = dz;
         let n = bx.len();
-        let dims = image.shape();
         let mut interleaved = vec![0.0f32; n * 3];
         for i in 0..n {
             interleaved[3 * i] = bx[i];
@@ -113,13 +107,6 @@ impl GradientRecursiveGaussianImageFilter {
         }
 
         // sitk component order: 0 = ∂/∂x, 1 = ∂/∂y, 2 = ∂/∂z.
-        ColorVolume::<f32, B, 3>::from_flat_on(
-            interleaved,
-            dims,
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
-            backend,
-        )
+        ColorVolume::<f32, B, 3>::from_flat_like_on(interleaved, image, backend)
     }
 }

@@ -132,13 +132,8 @@ impl MultiOtsuThreshold {
         let device = B::default();
         let tensor = Tensor::<f32, B>::from_slice_on(shape, &output, &device)
             .expect("invariant: segmentation output length matches shape");
-        Image::new(
-            tensor,
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
-        )
-        .expect("invariant: segmentation output tensor preserves the image rank")
+        Image::new_like(tensor, image)
+            .expect("invariant: segmentation output tensor preserves the image rank")
     }
 
     /// Compute thresholds directly from a Coeus-native image.
@@ -197,14 +192,7 @@ impl MultiOtsuThreshold {
     {
         let (thresholds, output) =
             multi_otsu_labels_from_slice(image.data_slice()?, self.num_classes, self.num_bins);
-        let labels = ritk_image::Image::from_flat_on(
-            output,
-            image.shape(),
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
-            backend,
-        )?;
+        let labels = ritk_image::Image::from_flat_like_on(output, image, backend)?;
         Ok((labels, thresholds))
     }
 }

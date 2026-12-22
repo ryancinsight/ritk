@@ -3,11 +3,11 @@ use super::*;
 use ritk_diffusion_scheme::{GradientDirection, GradientFrame, GradientScheme};
 use ritk_spatial::{Point, Vector};
 
-fn weighting(value: f64) -> DiffusionWeighting {
+pub(super) fn weighting(value: f64) -> DiffusionWeighting {
     DiffusionWeighting::from_seconds_per_square_millimeter(value).expect("finite weighting")
 }
 
-fn scheme(direction_count: usize) -> GradientScheme {
+pub(super) fn scheme(direction_count: usize) -> GradientScheme {
     let mut entries = vec![
         GradientDirection::new(weighting(0.0), Vector::new([0.0, 0.0, 0.0])).expect("valid b0"),
     ];
@@ -50,7 +50,7 @@ fn tensor_signal(scheme: &GradientScheme, axis: [f64; 3], b0: f64, ad: f64, rd: 
 }
 
 /// Multi-fibre signal: weighted sum of two single-fibre signals.
-fn two_fibre_signal(
+pub(super) fn two_fibre_signal(
     scheme: &GradientScheme,
     axis_a: [f64; 3],
     axis_b: [f64; 3],
@@ -276,38 +276,6 @@ fn single_fibre_peak_agrees_with_evaluation() -> Result<(), CsdError> {
     // The strongest peak direction should approximate (0,0,±1).
     let abs_z = peaks[0].direction[2].abs();
     assert!(abs_z > 0.8, "strongest peak z={abs_z} should be near ±1");
-    Ok(())
-}
-
-#[test]
-fn two_fibre_fod_has_two_peaks() -> Result<(), CsdError> {
-    let scheme = scheme(120);
-    let response = ResponseFunction::from_tensor(3_000.0, 0.0017, 0.0003, 8)?;
-    let config = CsdConfig::new(8, weighting(50.0), NnlsConfig::default())?;
-    let axis_a = [1.0_f64, 0.0, 0.0];
-    let axis_b = [0.0_f64, 1.0, 0.0];
-    let signals = two_fibre_signal(&scheme, axis_a, axis_b, 0.5);
-    let fod = estimate_fod(&scheme, &signals, &response, &config)?;
-
-    let peaks = fod.find_peaks(50, 100, 0.1)?;
-    assert!(
-        peaks.len() >= 2,
-        "expected at least 2 peaks, got {}",
-        peaks.len()
-    );
-    // The first two peaks should align with the two fibre axes.
-    let dots: Vec<f64> = peaks
-        .iter()
-        .take(2)
-        .map(|peak| {
-            let dx = peak.direction[0].abs();
-            let dy = peak.direction[1].abs();
-            f64::max(dx, dy)
-        })
-        .collect();
-    for &dot in &dots {
-        assert!(dot > 0.85, "peak should align with x or y axis, got {dot}");
-    }
     Ok(())
 }
 

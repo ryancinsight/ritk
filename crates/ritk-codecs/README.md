@@ -55,5 +55,5 @@ ceilings that format readers apply to header-declared sizes before allocating
 
 ```toml
 [dependencies]
-ritk-codecs = "0.6.0"
+ritk-codecs = "0.9.0"
 ```

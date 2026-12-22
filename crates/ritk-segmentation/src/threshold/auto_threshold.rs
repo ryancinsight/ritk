@@ -19,6 +19,7 @@
 
 use ritk_image::tensor::{Backend, Tensor};
 use ritk_image::Image;
+use ritk_statistics::{BinGrid, ClampOutOfRange};
 use ritk_tensor_ops::extract_vec_infallible;
 
 use super::kapur::KapurThreshold;
@@ -121,13 +122,8 @@ pub trait AutoThreshold: sealed::Sealed {
         let tensor = Tensor::<f32, B>::from_slice_on(shape, &output, &device)
             .expect("invariant: segmentation output length matches shape");
 
-        Image::new(
-            tensor,
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
-        )
-        .expect("invariant: segmentation output tensor preserves the image rank")
+        Image::new_like(tensor, image)
+            .expect("invariant: segmentation output tensor preserves the image rank")
     }
 
     /// Compute the threshold directly from a Coeus-native image.
@@ -182,14 +178,7 @@ pub trait AutoThreshold: sealed::Sealed {
         B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
         let (threshold, output) = threshold_mask_from_slice(self, image.data_slice()?);
-        let mask = ritk_image::Image::from_flat_on(
-            output,
-            image.shape(),
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
-            backend,
-        )?;
+        let mask = ritk_image::Image::from_flat_like_on(output, image, backend)?;
         Ok((mask, threshold))
     }
 }
@@ -245,7 +234,8 @@ pub(crate) fn bin_right_edge(x_min: f32, bin_width: f64, k: usize) -> f32 {
 
 /// Build the ITK-convention histogram with `num_bins` bins over `[x_min, x_max]`.
 ///
-/// Bin mapping uses [`itk_bin_width`]:
+/// Bin mapping uses [`itk_bin_width`] through the shared
+/// `ritk_statistics::BinGrid` bin index (#1468):
 ///   `bin(v) = clamp(⌊(v − x_min) / bin_width⌋, 0, num_bins − 1)`
 ///
 /// # Preconditions
@@ -256,16 +246,12 @@ pub(crate) fn build_histogram(slice: &[f32], num_bins: usize, x_min: f32, x_max:
     debug_assert!(x_max > x_min, "invariant: x_max > x_min");
 
     let bin_width = itk_bin_width(x_min, x_max, num_bins);
-    let lo = x_min as f64;
-    let mut counts = vec![0u32; num_bins];
-
-    for &v in slice.iter().filter(|value| value.is_finite()) {
-        let bin = ((v as f64 - lo) / bin_width).floor() as usize;
-        let bin = bin.min(num_bins - 1);
-        counts[bin] += 1;
+    // The range is the data's own finite bounds, so clamping only absorbs
+    // floating-point edge cases; non-finite samples are skipped.
+    match BinGrid::<ClampOutOfRange>::with_width(x_min, bin_width, num_bins) {
+        Ok(grid) => grid.count(slice.iter().copied()),
+        Err(_) => vec![0; num_bins],
     }
-
-    counts
 }
 
 /// Shared extract→histogram→threshold pipeline over a flat intensity slice.

@@ -1,12 +1,11 @@
 //! Resample the moving image onto the fixed image grid.
-use super::estimate::estimate;
+use super::estimate::{estimate, Image};
 use super::volume::scalar_input;
-use crate::render::reslice::sampling::{sample_volume, validate_volume};
-use crate::render::ResliceInterpolation;
+use crate::render::reslice::sampling::validate_volume;
 use crate::LoadedVolume;
-use anyhow::{ensure, Context, Result};
-use ritk_registration::classical::spatial::transform_point;
-use std::sync::atomic::{AtomicBool, Ordering};
+use anyhow::Result;
+use ritk_registration::physical;
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 pub(crate) fn run(
@@ -25,34 +24,29 @@ pub(crate) fn run(
         shared_frame,
         cancelled,
     )?;
-    let outside = if moving.modality.as_deref() == Some("CT") {
-        -1024.0
-    } else {
-        0.0
-    };
-    let mut pixels = Vec::new();
-    pixels
-        .try_reserve_exact(fixed.data.len())
-        .context("allocate registered volume")?;
-    for z in 0..fixed.shape[0] {
-        ensure!(
-            !cancelled.load(Ordering::Relaxed),
-            "Registration cancelled."
-        );
-        for y in 0..fixed.shape[1] {
-            for x in 0..fixed.shape[2] {
-                let point = fixed_grid.voxel_to_patient([z as f64, y as f64, x as f64]);
-                let source = moving_grid.patient_to_voxel(transform_point(&point, &transform));
-                let value = match sample_volume(moving, source, ResliceInterpolation::Linear) {
-                    Ok(v) => v,
-                    Err(crate::render::ResliceError::OutOfVolume { .. }) => outside,
-                    Err(e) => return Err(e.into()),
-                };
-                pixels.push(value);
-            }
-        }
-    }
+    resample(fixed, moving, &transform, cancelled)
+}
+pub(crate) fn resample(
+    fixed: &LoadedVolume,
+    moving: &LoadedVolume,
+    transform: &ritk_registration::AffineTransform,
+    cancelled: &AtomicBool,
+) -> Result<LoadedVolume> {
+    let fixed_grid = validate_volume(fixed)?;
+    let moving_grid = validate_volume(moving)?;
+    let mut padding = ritk_io::StoredPaddingMask::new(fixed.data.len());
+    let pixels = physical::resample(
+        &Image(fixed, fixed_grid),
+        &Image(moving, moving_grid),
+        transform,
+        cancelled,
+        |index| {
+            padding.try_mark(index)?;
+            Ok(())
+        },
+    )?;
     let mut result = scalar_input(fixed)?;
+    result.padding = padding.into_shared();
     result.data = Arc::new(pixels);
     result.modality = moving.modality;
     result.series_description = Some(LoadedVolume::REGISTRATION_PREVIEW.into());

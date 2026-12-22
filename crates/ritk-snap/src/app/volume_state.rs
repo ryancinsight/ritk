@@ -1,29 +1,76 @@
 //! Generic volume loading (file/bytes), study lifecycle, and histogram cache.
 
-#[cfg(any(target_arch = "wasm32", feature = "eframe-shell"))]
+#[cfg(target_arch = "wasm32")]
 use std::sync::Arc;
-#[cfg(any(target_arch = "wasm32", feature = "eframe-shell"))]
+#[cfg(target_arch = "wasm32")]
 use tracing::error;
 use tracing::info;
 
 use super::state::{MeasurementSpacingState, SnapApp};
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-use super::state::{ProjectionBackend, ProjectionMode, SeriesLoadTarget, DEFAULT_FUSION_ALPHA};
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-use super::volume_input::VolumeInput;
+
 use crate::dicom::select_hanging_protocol;
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-use crate::label::LabelEditor;
-#[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-use crate::render::NamedColorMap;
+use crate::label::{
+    brush::{Brush, BrushRadius},
+    LabelEditor,
+};
+use aequitas::systems::si::{quantities::Length, units::Millimeter};
+
 use crate::tools::interaction::{ToolState, ViewportOffset};
-#[cfg(any(target_arch = "wasm32", feature = "eframe-shell"))]
+#[cfg(target_arch = "wasm32")]
 use crate::ui::DroppedInputAction;
 use crate::ui::LinkedCursor;
 use crate::LoadedVolume;
 use crate::ViewerState;
 
 impl SnapApp {
+    /// Recheck the acquisition on selection and each dab. Display fallback
+    /// geometry and single-plane ruler calibration cannot qualify a volume.
+    pub(crate) fn label_brush(&self, radius: BrushRadius) -> Option<Brush> {
+        let volume = self.loaded.as_ref()?;
+        let mm = match radius {
+            BrushRadius::Voxels(r) => return Some(Brush::Voxels(r)),
+            BrushRadius::Millimeters(mm) => mm,
+        };
+        let MeasurementSpacingState::Qualified { in_plane, slice } = self.measurement_pixel_spacing
+        else {
+            return None;
+        };
+        if !ritk_spatial::Direction::from_row_major(volume.direction).is_orthogonal()
+            || volume
+                .shape
+                .iter()
+                .any(|&n| n == 0 || u32::try_from(n - 1).is_err())
+        {
+            return None;
+        }
+        // No depth displacement exists on a single-plane grid.
+        let depth = if volume.shape[0] == 1 {
+            Length::from_unit::<Millimeter>(0.0)
+        } else {
+            slice?
+        };
+        let pitch = [depth, in_plane.row, in_plane.column];
+        for (n, step) in volume.shape.into_iter().zip(pitch) {
+            let value = crate::geometry::length_mm(step);
+            if !value.is_finite() || (n > 1 && value <= 0.0) {
+                return None;
+            }
+        }
+        Some(Brush::Physical {
+            radius: Length::from_unit::<Millimeter>(f64::from(mm)),
+            pitch,
+        })
+    }
+
+    /// Materialize the panel's default map only for a paint or creation request.
+    pub(crate) fn ensure_label_editor(&mut self) -> Option<&mut LabelEditor> {
+        let shape = self.loaded.as_ref()?.shape;
+        Some(
+            self.label_editor
+                .get_or_insert_with(|| LabelEditor::new(shape)),
+        )
+    }
+
     /// Apply a newly loaded [`LoadedVolume`] to the viewer state.
     ///
     /// Sets up the viewer state (slice index, W/L, axis selection, multi-planar),
@@ -48,10 +95,7 @@ impl SnapApp {
         ));
 
         self.cine.stop();
-        #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-        {
-            self.selected_series = super::volume_input::VolumeInput::acquisition(&vol);
-        }
+
         self.measurement_pixel_spacing = vol
             .measurement_spacing()
             .map_or(MeasurementSpacingState::Unavailable, |(in_plane, slice)| {
@@ -62,7 +106,13 @@ impl SnapApp {
                 crate::geometry::patient_stack::PatientStack::displayed_planes(&vol);
         }
         let status_msg = vol.load_status(status_msg);
+        self.jpeg2000_sign_conflict = vol.jpeg2000_sign_conflict();
+        self.voi_tables = crate::render::grayscale::acquired_voi_luts(&vol);
         self.loaded = Some(vol);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.overlays = super::overlays::Overlays::default();
+        }
         // Browse indices are tied to the volume that produced the permutation.
         self.image_browse = Vec::new();
         self.viewer_state = state;
@@ -70,14 +120,7 @@ impl SnapApp {
         self.axis = axis;
         self.coronal_slice = shape[1] / 2;
         self.sagittal_slice = shape[2] / 2;
-        #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-        {
-            self.multi_planar = protocol.layout
-                == crate::dicom::hanging_protocol::LayoutSuggestion::MultiPlanarReformat;
-            self.dual_plane = false;
-            self.compare_side_by_side = false;
-            self.compare_fused_overlay = false;
-        }
+
         self.linked_cursor = Some(LinkedCursor::from_slices(
             shape,
             self.viewer_state.slice_index,
@@ -88,22 +131,9 @@ impl SnapApp {
         self.length_calibrations.clear();
         self.pointer.selected_annotation = None;
         // A reading-only Métis session does not need a dense u32 volume
-        // of background labels. Allocate on the first valid paint instead.
-        // Preserve the legacy compatibility shell's initial label-table UI.
+        // of background labels. Allocate on the first paint or label creation.
         self.label_editor = None;
-        #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-        {
-            self.label_editor = Some(LabelEditor::new(shape));
-        }
-        #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-        {
-            self.rt_struct = None;
-            self.rt_dose = None;
-            self.rt_dose_max_gy = None;
-            self.rt_plan = None;
-            self.rt_dvh_selected_roi = None;
-            self.rt_dvh_cache = None;
-        }
+        self.label_brush_radius = BrushRadius::default();
         self.tool_state = ToolState::Idle;
         self.pointer.abandon();
         self.pan_offset = ViewportOffset::new(0.0, 0.0);
@@ -113,41 +143,14 @@ impl SnapApp {
         self.colormap =
             Self::colormap_for_modality(self.loaded.as_ref().and_then(|v| v.modality.as_deref()));
         self.bump_visual_revision();
-        #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-        {
-            self.projection_backend = ProjectionBackend::Pending;
-        }
+
         self.status_message = status_msg;
         self.refresh_cached_histogram();
         info!("{}", self.status_message);
     }
 
-    #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-    pub(crate) fn load_volume_file(&mut self, path: std::path::PathBuf) {
-        match crate::dicom::loader::load_volume_from_path(&path) {
-            Ok(vol) => {
-                let msg = format!(
-                    "Loaded {} — shape {:?} — protocol {}",
-                    path.display(),
-                    vol.shape,
-                    select_hanging_protocol(
-                        vol.modality.as_deref(),
-                        vol.series_description.as_deref(),
-                        vol.shape,
-                    )
-                    .protocol_name
-                );
-                self.load_volume(vol, msg);
-            }
-            Err(e) => {
-                self.status_message = format!("Volume load failed for {}: {e:#}", path.display());
-                error!("{}", self.status_message);
-            }
-        }
-    }
-
     /// Load a medical image volume from pathless dropped bytes.
-    #[cfg(any(target_arch = "wasm32", feature = "eframe-shell"))]
+    #[cfg(target_arch = "wasm32")]
     pub(crate) fn load_volume_bytes(&mut self, name_hint: String, bytes: &[u8]) {
         match crate::dicom::loader::load_volume_from_bytes(&name_hint, bytes) {
             Ok(vol) => {
@@ -173,7 +176,7 @@ impl SnapApp {
     }
 
     /// Load a DICOM series from pathless dropped named byte payloads.
-    #[cfg(any(target_arch = "wasm32", feature = "eframe-shell"))]
+    #[cfg(target_arch = "wasm32")]
     pub(crate) fn load_dicom_series_bytes(&mut self, files: Vec<(String, Arc<[u8]>)>) {
         let borrowed: Vec<(String, &[u8])> = files
             .iter()
@@ -205,18 +208,12 @@ impl SnapApp {
 
     /// Applies one dropped-input decision to the RITK-owned load state.
     ///
-    /// Both the eframe shell and the Métis browser canvas use this reducer so
+    /// Both the native shell and the Métis browser canvas use this reducer so
     /// pathless browser bytes and native paths cannot diverge in DICOM
     /// classification or replacement semantics.
-    #[cfg(any(target_arch = "wasm32", feature = "eframe-shell"))]
+    #[cfg(target_arch = "wasm32")]
     pub(crate) fn apply_dropped_input_action(&mut self, action: DroppedInputAction) {
         match action {
-            #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-            DroppedInputAction::QueueDicom(path) => {
-                self.scan_for_series(path.clone());
-                self.pending_load = Some(VolumeInput::Path(path.clone()));
-                self.status_message = format!("Queued dropped DICOM input: {}", path.display());
-            }
             #[cfg(target_arch = "wasm32")]
             DroppedInputAction::QueueDicom(path) => {
                 self.status_message = format!(
@@ -224,10 +221,7 @@ impl SnapApp {
                     path.display()
                 );
             }
-            #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-            DroppedInputAction::LoadVolume(path) => {
-                self.load_volume_file(path);
-            }
+
             #[cfg(target_arch = "wasm32")]
             DroppedInputAction::LoadVolume(path) => {
                 self.status_message = format!(
@@ -246,52 +240,6 @@ impl SnapApp {
             }
             DroppedInputAction::None => {}
         }
-    }
-
-    /// Drop the currently loaded study and reset all study-owned state.
-    #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
-    pub(crate) fn close_study(&mut self) {
-        self.cancel_load_tasks();
-        self.loaded = None;
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            self.patient_stacks = [None, None, None];
-        }
-        self.loaded_secondary = None;
-        self.series_load_target = SeriesLoadTarget::Primary;
-        self.secondary_window = None;
-        self.secondary_colormap = NamedColorMap::Grayscale;
-        self.multi_planar = false;
-        self.dual_plane = false;
-        self.compare_side_by_side = false;
-        self.compare_fused_overlay = false;
-        self.compare_fusion_alpha = DEFAULT_FUSION_ALPHA;
-        self.compare_axes = [0, 0];
-        self.dual_axes = [0, 1];
-        self.annotations.clear();
-        self.length_calibrations.clear();
-        self.pointer.selected_annotation = None;
-        self.label_editor = None;
-        self.rt_struct = None;
-        self.rt_dose = None;
-        self.rt_dose_max_gy = None;
-        self.rt_plan = None;
-        self.rt_dvh_selected_roi = None;
-        self.rt_dvh_cache = None;
-        self.viewer_state = ViewerState::new();
-        self.window_source = super::window_level::WindowSource::FileFollow;
-        self.linked_cursor = None;
-        self.pointer_intensity = 0.0;
-        self.pointer_suv = None;
-        self.cached_histogram = None;
-        self.selected_series = None;
-        self.pan_offset = ViewportOffset::new(0.0, 0.0);
-        self.zoom = 1.0;
-        self.projection_mode = ProjectionMode::Mip;
-        self.projection_backend = ProjectionBackend::Cpu;
-        self.bump_visual_revision();
-        self.cine.stop();
-        self.status_message = "Study closed.".to_owned();
     }
 
     pub(crate) fn refresh_cached_histogram(&mut self) {

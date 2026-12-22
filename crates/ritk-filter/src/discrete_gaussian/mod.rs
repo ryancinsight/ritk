@@ -8,8 +8,8 @@
 //!   g\[k\] = e^{-t} · I_{|k|}(t)   for k in {-r,...,r}
 //! where I_n is the modified Bessel function of the first kind. One-sided
 //! coefficients are accumulated until the mass g\[0\] + 2·Sum_{i>=1} g\[i\]
-//! reaches 1 - maximum_error (radius capped at 32), then normalised by that sum.
-//! This is NOT a sampled continuous Gaussian — it is float-exact to SimpleITK.
+//! reaches 1 - maximum_error, then normalised by that sum.
+//! The discrete model matches ITK. Wider support and arithmetic can differ.
 //!
 //! # Boundary Conditions
 //! Replicate (edge) padding is used for all convolutions. This preserves the
@@ -31,7 +31,6 @@ mod convolve;
 #[cfg(test)]
 mod tests_native;
 
-use bessel::{modified_bessel_i, modified_bessel_i0, modified_bessel_i1};
 pub(crate) use convolve::convolve_separable;
 
 use crate::edge::GaussianSigma;
@@ -139,12 +138,11 @@ impl<B: Backend> DiscreteGaussianFilter<B> {
 
     /// Apply the filter; spatial metadata preserved.
     pub fn apply<const D: usize>(&self, image: &Image<f32, B, D>) -> Image<f32, B, D> {
-        let (tensor, origin, spacing, direction, map) = image.clone().into_parts();
+        let (tensor, _, spacing, _, _) = image.clone().into_parts();
         let smoothed = self.apply_inner(tensor, &spacing);
         // Intensity-only filter: the acquisition geometry is unchanged, so the
         // coordinate map carries through.
-        Image::new(smoothed, origin, spacing, direction)
-            .and_then(|image| image.with_coordinate_map(map))
+        Image::new_like(smoothed, image)
             .expect("filter preserves the statically validated image rank and map")
     }
 
@@ -158,12 +156,14 @@ impl<B: Backend> DiscreteGaussianFilter<B> {
     fn kernels_for_spacing<const D: usize>(
         &self,
         spacing: &ritk_spatial::Spacing<D>,
+        dims: [usize; D],
     ) -> [Option<Vec<f32>>; D] {
         discrete_gaussian_kernels::<D>(
             &self.variance,
             self.maximum_error,
             self.spacing_mode,
             spacing,
+            dims,
         )
     }
 
@@ -178,7 +178,7 @@ impl<B: Backend> DiscreteGaussianFilter<B> {
             .try_into()
             .expect("DiscreteGaussianFilter preserves the const-generic image rank");
 
-        let kernels = self.kernels_for_spacing::<D>(spacing);
+        let kernels = self.kernels_for_spacing::<D>(spacing, dims);
         if kernels.iter().all(|k| k.is_none()) {
             return data;
         }
@@ -212,7 +212,7 @@ impl<B: Backend> DiscreteGaussianFilter<B> {
         BC::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
         let (vals, dims) = ritk_tensor_ops::native::extract_image_vec(image)?;
-        let kernels = self.kernels_for_spacing::<3>(image.spacing());
+        let kernels = self.kernels_for_spacing::<3>(image.spacing(), dims);
         let result = if kernels.iter().all(|k| k.is_none()) {
             vals
         } else {
@@ -238,6 +238,7 @@ pub(crate) fn discrete_gaussian_kernels<const D: usize>(
     maximum_error: f64,
     spacing_mode: SpacingMode,
     spacing: &ritk_spatial::Spacing<D>,
+    dims: [usize; D],
 ) -> [Option<Vec<f32>>; D] {
     std::array::from_fn(|d| {
         let v = if d < variance.len() {
@@ -253,7 +254,7 @@ pub(crate) fn discrete_gaussian_kernels<const D: usize>(
         };
         let pixel_variance = sigma * sigma;
         if pixel_variance >= VARIANCE_MIN {
-            let kernel = gaussian_operator_1d(pixel_variance, maximum_error);
+            let kernel = gaussian_operator_1d(pixel_variance, maximum_error, dims[d], 0);
             if kernel.len() > 1 {
                 return Some(kernel);
             }
@@ -274,7 +275,8 @@ pub(crate) fn discrete_gaussian_smooth_flat(
     maximum_error: f64,
     spacing_mode: SpacingMode,
 ) -> Vec<f32> {
-    let kernels = discrete_gaussian_kernels::<3>(variance, maximum_error, spacing_mode, spacing);
+    let kernels =
+        discrete_gaussian_kernels::<3>(variance, maximum_error, spacing_mode, spacing, dims);
     if kernels.iter().all(|k| k.is_none()) {
         vals
     } else {
@@ -282,43 +284,44 @@ pub(crate) fn discrete_gaussian_smooth_flat(
     }
 }
 
-/// Maximum one-sided kernel radius (ITK `GaussianOperator` default).
-const GAUSSIAN_MAX_KERNEL_RADIUS: usize = 32;
-
-/// Build ITK's discrete Gaussian operator (`GaussianOperator`): the symmetric,
-/// normalised coefficients `g[k] = e^{-t}·I_{|k|}(t)` where `t` is the pixel
-/// variance and `I_n` is the modified Bessel function. One-sided coefficients
-/// accumulate until the running mass reaches `1 − maximum_error`, capped at
-/// radius 32. Float-exact to SimpleITK `DiscreteGaussian`.
-pub(crate) fn gaussian_operator_1d(pixel_variance: f64, maximum_error: f64) -> Vec<f32> {
-    let t = pixel_variance;
-    let et = (-t).exp();
-    let cap = 1.0 - maximum_error;
-
-    let mut coeff = vec![et * modified_bessel_i0(t)];
-    let mut sum = coeff[0];
-    let g1 = et * modified_bessel_i1(t);
-    coeff.push(g1);
-    sum += 2.0 * g1;
-    let mut i = 2;
-    while sum < cap {
-        let c = et * modified_bessel_i(i, t);
-        if c <= 0.0 {
+/// Select support by retained mass. When sigma exceeds both the image
+/// extent and 1024 pixels, use the full infinite distribution instead.
+/// Every omitted sample then reads the same endpoint on its side. For a
+/// positive derivative order the omitted Gaussian tail has zero net effect
+/// after differencing, provided the entire stencil is outside the image.
+pub(crate) fn gaussian_operator_1d(
+    pixel_variance: f64,
+    maximum_error: f64,
+    axis_len: usize,
+    order: usize,
+) -> Vec<f32> {
+    assert!(pixel_variance >= 0.0);
+    let t = pixel_variance.min(f64::MAX);
+    let extent = axis_len + order.div_ceil(2);
+    let mut orders = bessel::scaled_orders(t, extent);
+    let mut sum = orders[0];
+    let mut radius = 0;
+    for (n, &value) in orders.iter().enumerate().skip(1) {
+        sum += 2.0 * value;
+        radius = n;
+        if 1.0 - sum <= maximum_error || value == 0.0 {
             break;
         }
-        coeff.push(c);
-        sum += 2.0 * c;
-        if i >= GAUSSIAN_MAX_KERNEL_RADIUS {
-            break;
-        }
-        i += 1;
     }
-
-    let radius = coeff.len() - 1;
+    if bessel::use_central_interval(t, extent) && 1.0 - sum > maximum_error {
+        // A zero guard keeps clamped derivative padding outside the data.
+        let tail = if order == 0 { (1.0 - sum) * 0.5 } else { 0.0 };
+        orders.push(tail);
+        orders.push(0.0);
+        radius += 2;
+        sum = 1.0;
+    }
+    let coeff = &orders[..=radius];
     let inv = 1.0 / sum;
     let mut k = Vec::with_capacity(2 * radius + 1);
     k.extend(coeff[1..].iter().rev().map(|&c| (c * inv) as f32));
     k.extend(coeff.iter().map(|&c| (c * inv) as f32));
+    assert!(k.iter().all(|x| x.is_finite() && *x >= 0.0));
     k
 }
 

@@ -195,21 +195,30 @@ fn test_mad_masked_shape_mismatch_panics() {
     let _ = estimate_noise_mad_masked(&image, &mask);
 }
 
-// ── Helper unit tests ─────────────────────────────────────────────────────
+// ── Provider midpoint / MAD integration witnesses ─────────────────────────
 
 #[test]
-fn test_median_sorted_odd() {
-    // [1, 3, 5] → median = 3
-    assert!((median_sorted(&[1.0, 3.0, 5.0]) - 3.0).abs() < 1e-10);
+fn mad_uses_midpoint_median_for_even_samples() {
+    // median=2.5, deviations=.5,.5,1.5,1.5, MAD=1 (R mad constant=1).
+    assert_eq!(estimate_noise_mad_from_slice(&[1.0, 2.0, 3.0, 4.0]), 1.4826);
 }
 
 #[test]
-fn test_median_sorted_even() {
-    // [1, 3, 5, 7] → median = (3 + 5) / 2 = 4
-    assert!((median_sorted(&[1.0, 3.0, 5.0, 7.0]) - 4.0).abs() < 1e-10);
+fn mad_keeps_representable_extreme_results() {
+    for values in [vec![f32::MAX; 2], vec![-f32::MAX, f32::MAX, f32::MAX]] {
+        assert_eq!(estimate_noise_mad_from_slice(&values), 0.0);
+    }
+    assert_eq!(
+        estimate_noise_mad_from_slice(&[-f32::MAX, f32::MAX]),
+        f32::INFINITY
+    );
 }
 
 #[test]
-fn test_median_sorted_single() {
-    assert!((median_sorted(&[42.0]) - 42.0).abs() < 1e-10);
+fn mad_preserves_small_sample_policy_and_marks_invalid_estimates() {
+    assert_eq!(estimate_noise_mad_from_slice(&[]), 0.0);
+    assert_eq!(estimate_noise_mad_from_slice(&[42.0]), 0.0);
+    assert_eq!(estimate_noise_mad_from_slice(&[f32::NAN]), 0.0);
+    assert!(estimate_noise_mad_from_slice(&[1.0, f32::NAN]).is_nan());
+    assert!(estimate_noise_mad_from_slice(&[1.0, f32::INFINITY]).is_nan());
 }

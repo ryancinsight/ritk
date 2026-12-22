@@ -60,9 +60,19 @@ impl NativeViewerSession {
             if app.loaded.is_none() || viewport.panel_width == 0 || viewport.panel_height == 0 {
                 continue;
             }
+            if view.registered {
+                continue;
+            } // quantitative overlays describe the navigation-only primary, not registered display
             let mut overlay = OverlayCommands::with_capacity(384 + app.annotations.len())?;
             let (center, width) = app.browser_window_level_values();
-            append_colorbar_overlay(&mut overlay, viewport, app.colormap, center, width)?;
+            append_colorbar_overlay(
+                &mut overlay,
+                viewport,
+                app.colormap,
+                self.dpi,
+                center,
+                width,
+            )?;
             let histogram = if index == self.active_panel {
                 app.cached_histogram.as_ref()
             } else {
@@ -98,8 +108,7 @@ impl NativeViewerSession {
                 |location| app.length_scale(location),
                 preview.then_some((
                     &app.tool_state,
-                    app.cobb_location()
-                        .or(app.pointer.drag_measurement_location),
+                    app.cobb_location().or(app.pointer.measurement_press),
                 )),
                 frame,
                 &reserved,
@@ -138,6 +147,33 @@ impl NativeViewerSession {
     }
 
     pub(super) fn render_chrome(&mut self) -> Result<()> {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.render_volume_opacity()?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(state) = self.registered.as_ref() {
+            let cursor = self
+                .app
+                .linked_cursor
+                .filter(|_| self.app.show_crosshair && !self.workspace_layout.is_grid())
+                .map(|cursor| cursor.voxel());
+            let points = self.views.each_ref().map(|view| {
+                cursor.and_then(|mut point| {
+                    // Sample the displayed plane even during independent scrolling.
+                    point[view.axis] = self.app.displayed_plane(view.axis);
+                    let shape = self.app.loaded.as_ref()?.shape;
+                    let inside = point.into_iter().zip(shape).all(|(v, n)| v < n);
+                    inside.then_some(point)
+                })
+            });
+            state.controls.render(
+                &mut self.framebuffer,
+                &self.viewports,
+                &state.model,
+                points,
+                state.surface.as_ref().map(|_| state.camera),
+                self.anonymize_overlay,
+            )?;
+        }
         let (
             framebuffer,
             window_chrome,
@@ -173,14 +209,14 @@ impl NativeViewerSession {
         > = ArrayVec::new();
         let mut displayed_series: ArrayVec<Option<usize>, MAX_GRID_PANELS> = ArrayVec::new();
         series_previews
-            .try_push(Some(
+            .try_push(primary_app.loaded.as_ref().map(|_| {
                 views[if workspace_layout.is_grid() {
                     primary_app.axis
                 } else {
                     0
                 }]
-                .frame(),
-            ))
+                .frame()
+            }))
             .map_err(|_| anyhow::anyhow!("native series preview capacity exceeded"))?;
         displayed_series
             .try_push(primary_series_index)

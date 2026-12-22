@@ -121,23 +121,34 @@ pub(crate) fn application_overlay(
             radius: CornerRadius::SQUARE,
             color: OVERLAY_BACKGROUND,
         });
-        let title = match view.slice_label {
-            Some(label) => format!("{}  {label}", view.plane_name),
-            None => format!("{PRODUCT_NAME}  {}", view.plane_name),
+        let title = match (view.jpeg2000_sign_conflict, view.slice_label) {
+            (true, Some(label)) => format!("J2K sign conflict | {}  {label}", view.plane_name),
+            (true, None) => format!(
+                "J2K sign conflict | {} | Check measurements",
+                view.plane_name
+            ),
+            (false, Some(label)) => format!("{}  {label}", view.plane_name),
+            (false, None) => format!("{PRODUCT_NAME}  {}", view.plane_name),
         };
         let title_style = text_style(OVERLAY_TEXT, PANEL_TITLE_SIZE)?;
         let detail_style = text_style(OVERLAY_TEXT, PANEL_DETAIL_SIZE)?;
-        let text_width =
-            panel_width - 2 * OVERLAY_MARGIN - super::super::slice_scrollbar::RIGHT_GUTTER;
+        // The slice track lies between these bars, outside both text rows.
+        let text_width = panel_width - 2 * OVERLAY_MARGIN;
         let title = fit_text(&title, text_width, title_style);
+        let voi = if view.registered {
+            "Registered display".to_owned()
+        } else if view.voi_table {
+            "VOI LUT".to_owned()
+        } else {
+            let wl = view.window_level;
+            format!("W:{:.0} C:{:.0}", wl.width, wl.center)
+        };
         let footer = format!(
-            "Slice {}/{}  {}x{}  W:{:.0} C:{:.0}",
+            "Slice {}/{}  {}x{}  {voi}",
             view.slice_index.saturating_add(1),
             view.slice_count,
             view.frame.width(),
             view.frame.height(),
-            view.window_level.width,
-            view.window_level.center
         );
         let footer = if cine_enabled {
             format!("{footer}  Cine:{cine_fps:.0}fps  Space/-/+")
@@ -178,14 +189,16 @@ pub(crate) fn application_overlay(
                 panel_height,
                 &clinical.direction,
             )?;
-            append_clinical_corners(
-                &mut overlay,
-                panel_x,
-                panel_y,
-                panel_width,
-                panel_height,
-                clinical,
-            )?;
+            if !view.registered {
+                append_clinical_corners(
+                    &mut overlay,
+                    panel_x,
+                    panel_y,
+                    panel_width,
+                    panel_height,
+                    clinical,
+                )?;
+            }
             append_scale_bar(&mut overlay, view, viewport, panel_y, panel_height)?;
         }
     }
@@ -216,8 +229,7 @@ fn append_edge_letters(
     }
     let labels = clinical_labels_for_view(view.axis, direction, view.source_size, view.transform);
     let left = panel_x + OVERLAY_MARGIN;
-    let right =
-        panel_x + panel_width - OVERLAY_MARGIN - super::super::slice_scrollbar::RIGHT_GUTTER;
+    let right = panel_x + panel_width - OVERLAY_MARGIN - super::overlay_display::DISPLAY_GUTTER;
     let center_x = left + (right - left) / 2;
     let center_y = panel_y + panel_height / 2;
     for letter in [labels.top, labels.bottom, labels.left, labels.right]
@@ -282,18 +294,26 @@ pub(crate) fn projection_overlay(
         color: OVERLAY_BACKGROUND,
     });
     overlay.push(text_command(
-        format!("{PRODUCT_NAME}  3D {}", projection.kind.label()),
+        if projection.registered_surface {
+            "Registered 3D surfaces".to_owned()
+        } else {
+            format!("{PRODUCT_NAME}  3D {}", projection.kind.label())
+        },
         panel_x + OVERLAY_MARGIN,
         panel_y + 2,
         text_style(OVERLAY_TEXT, PANEL_TITLE_SIZE)?,
     ));
     overlay.push(text_command(
-        format!(
-            "Axial {}  {}x{}",
-            projection.kind.label(),
-            projection.frame.width(),
-            projection.frame.height()
-        ),
+        if projection.registered_surface {
+            "Physical reference frame | LPS mm".to_owned()
+        } else {
+            format!(
+                "Axial {}  {}x{}",
+                projection.kind.label(),
+                projection.frame.width(),
+                projection.frame.height()
+            )
+        },
         panel_x + OVERLAY_MARGIN,
         panel_y + panel_height - OVERLAY_BAR_HEIGHT + 2,
         text_style(OVERLAY_TEXT, PANEL_DETAIL_SIZE)?,
@@ -359,10 +379,7 @@ impl OverlayCommands {
         Rect::new(
             panel.x + margin,
             panel.y + OVERLAY_BAR_HEIGHT,
-            panel.width
-                - super::super::slice_scrollbar::RIGHT_GUTTER
-                - super::overlay_display::COLORBAR_WIDTH
-                - 2 * margin,
+            panel.width - super::overlay_display::DISPLAY_GUTTER - 2 * margin,
             panel.height - 2 * OVERLAY_BAR_HEIGHT,
         )
     }
@@ -427,9 +444,12 @@ mod tests {
         assert!(
             matches!(obstacles.as_slice(), [PlacementObstacle::Line(line)] if line.intersects(glyph))
         );
-        assert!(!RasterLine::clipped((0, 50), (200, 150), panel)
-            .expect("line crosses panel")
-            .intersects(glyph));
+        // metis keeps the unclipped Bresenham phase under any clip rect, so a
+        // narrower panel clip is a sub-path of the frame clip, not a re-phased line.
+        let panel_line =
+            RasterLine::clipped((0, 50), (200, 150), panel).expect("line crosses panel");
+        assert_eq!(panel_line.source_endpoints(), ((0, 50), (200, 150)));
+        assert!(panel_line.intersects(glyph));
     }
 
     #[test]

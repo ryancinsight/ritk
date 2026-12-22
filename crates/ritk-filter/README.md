@@ -26,5 +26,5 @@ equivalent exists.
 
 ```toml
 [dependencies]
-ritk-filter = "0.3.0"
+ritk-filter = "0.7.0"
 ```

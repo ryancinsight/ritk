@@ -3,6 +3,7 @@
 use super::SnapApp;
 use crate::render::FileWindow;
 use crate::ui::window_presets::WindowPreset;
+use ritk_io::VoiLut;
 
 /// Who last chose the active window.
 ///
@@ -56,12 +57,20 @@ impl SnapApp {
         let Some(volume) = self.loaded.as_ref() else {
             return;
         };
-        let plane =
-            crate::volume::physical_plane(&self.image_browse, 0, self.viewer_state.slice_index);
+        let plane = self.displayed_plane(0);
         let Some(window) = crate::render::grayscale::file_window_for_plane(volume, 0, plane) else {
             return;
         };
         let _ = self.write_window(window);
+    }
+
+    /// The authored VOI LUT of a displayed acquired plane while the window
+    /// follows the file. A user window replaces the table until it is reset.
+    pub(crate) fn followed_file_table(&self, axis: usize, index: usize) -> Option<&VoiLut> {
+        if self.window_source != WindowSource::FileFollow || axis != 0 {
+            return None;
+        }
+        self.voi_tables.get(index)?.as_deref()
     }
 
     fn write_window(&mut self, window: FileWindow) -> bool {
@@ -78,13 +87,22 @@ impl SnapApp {
     /// Leave the window and its source alone when no source instance owns the
     /// currently displayed plane.
     pub(crate) fn reset_file_window(&mut self) -> bool {
-        let (index, _) = self.axis_slice_info(self.axis);
-        let index = crate::volume::physical_plane(&self.image_browse, self.axis, index);
+        let index = self.displayed_plane(self.axis);
         let requested = self.loaded.as_ref().and_then(|volume| {
             crate::render::grayscale::file_window_for_plane(volume, self.axis, index)
         });
         let Some(window) = requested else {
-            return false;
+            // A plane presented by its table has no window to restore.
+            let table = (self.axis == 0)
+                .then(|| self.voi_tables.get(index))
+                .flatten();
+            if !table.is_some_and(Option::is_some) || self.window_source == WindowSource::FileFollow
+            {
+                return false;
+            }
+            self.window_source = WindowSource::FileFollow;
+            self.bump_visual_revision();
+            return true;
         };
         self.window_source = WindowSource::FileFollow;
         let _ = self.write_window(window);

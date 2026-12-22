@@ -25,7 +25,10 @@ mod bounded_slab;
 mod filters;
 mod ops;
 
-pub use bounded_slab::{project_inclusive_slab, InclusiveRange, InclusiveSlabError, SlabReduction};
+pub use bounded_slab::{
+    project_inclusive_slab, project_inclusive_slab_into, InclusiveRange, InclusiveSlabError,
+    SlabReduction,
+};
 pub use filters::{
     BinaryProjectionFilter, BinaryThresholdProjectionFilter, MaxIntensityProjectionFilter,
     MeanIntensityProjectionFilter, MedianIntensityProjectionFilter, MinIntensityProjectionFilter,

@@ -3,6 +3,17 @@ use eunomia::FloatElement;
 
 // ── compute_histogram tests ───────────────────────────────────────────────
 
+/// #1468: the bin index is computed in `f64`. `0.7_f32` is 0.69999998…, so it
+/// lies in `[0.6, 0.7)` (bin 6); the former f32 width and quotient rounded it
+/// up into bin 7. Likewise `0.9_f32` belongs to bin 8.
+#[test]
+fn bin_index_uses_f64_at_f32_edges() {
+    let h = compute_histogram(&[0.7, 0.9], 0.0, 1.0, 10);
+    assert_eq!(h.counts[6], 1, "0.7_f32 is below the 0.7 edge");
+    assert_eq!(h.counts[8], 1, "0.9_f32 is below the 0.9 edge");
+    assert_eq!(h.counts.iter().sum::<u64>(), 2);
+}
+
 /// Uniform data from 0.0 to 255.0 in 256 bins: each bin contains exactly 1.
 #[test]
 fn uniform_data_256_bins_each_count_one() {

@@ -35,7 +35,7 @@
 
 use super::binary_dilate::dilate_binary_3d;
 use super::binary_erode::erode_binary_3d;
-use super::types::ForegroundValue;
+use super::types::{Foreground, ForegroundValue};
 use ritk_image::tensor::Backend;
 use ritk_image::Image;
 use ritk_tensor_ops::{extract_vec, rebuild};
@@ -51,8 +51,8 @@ use ritk_tensor_ops::{extract_vec, rebuild};
 pub struct BinaryMorphologicalOpening {
     /// Structuring element half-width in voxels.
     radius: usize,
-    /// Voxel value treated as foreground. Default: 1.0.
-    foreground_value: ForegroundValue,
+    /// Foreground predicate. Default: `Exactly(1.0)` (ITK).
+    foreground: Foreground,
 }
 
 impl BinaryMorphologicalOpening {
@@ -60,13 +60,14 @@ impl BinaryMorphologicalOpening {
     pub fn new(radius: usize) -> Self {
         Self {
             radius,
-            foreground_value: ForegroundValue::ONE,
+            foreground: Foreground::Exactly(ForegroundValue::ONE),
         }
     }
 
-    /// Set the foreground value (ITK `SetForegroundValue`).
-    pub fn with_foreground(mut self, v: impl Into<ForegroundValue>) -> Self {
-        self.foreground_value = v.into();
+    /// Set the foreground predicate. An `f32` or [`ForegroundValue`] selects
+    /// ITK `SetForegroundValue` equality; [`Foreground::Above`] a threshold.
+    pub fn with_foreground(mut self, v: impl Into<Foreground>) -> Self {
+        self.foreground = v.into();
         self
     }
 
@@ -78,8 +79,13 @@ impl BinaryMorphologicalOpening {
         let (vals, dims) = extract_vec(image)?;
 
         // Opening = dilate(erode(f))
-        let eroded = erode_binary_3d(&vals, dims, self.radius, self.foreground_value);
-        let result = dilate_binary_3d(&eroded, dims, self.radius, self.foreground_value);
+        let eroded = erode_binary_3d(&vals, dims, self.radius, self.foreground);
+        let result = dilate_binary_3d(
+            &eroded,
+            dims,
+            self.radius,
+            self.foreground.output_predicate(),
+        );
 
         Ok(rebuild(result, dims, image))
     }
@@ -96,8 +102,13 @@ impl BinaryMorphologicalOpening {
         let (vals, dims) = ritk_tensor_ops::native::extract_image_vec(image)?;
 
         // Opening = dilate(erode(f))
-        let eroded = erode_binary_3d(&vals, dims, self.radius, self.foreground_value);
-        let result = dilate_binary_3d(&eroded, dims, self.radius, self.foreground_value);
+        let eroded = erode_binary_3d(&vals, dims, self.radius, self.foreground);
+        let result = dilate_binary_3d(
+            &eroded,
+            dims,
+            self.radius,
+            self.foreground.output_predicate(),
+        );
 
         crate::native_support::rebuild_image(result, dims, image, backend)
     }

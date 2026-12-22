@@ -44,7 +44,7 @@ fn native_pencil_records_bounded_mark_and_respects_source_slice() {
         &session.views[pane],
         &session.viewports[pane],
         &session.app.tool_state,
-        session.app.pointer.drag_measurement_location,
+        session.app.pointer.measurement_press,
     )
     .expect("draw pencil preview");
     assert_eq!(draw_lines(preview.into_display_list().commands()).len(), 1);

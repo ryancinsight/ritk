@@ -1,5 +1,6 @@
 //! Persistent study-series catalog for the native RITK viewer.
 
+use crate::render::grayscale::SliceVoi;
 use anyhow::{anyhow, Result};
 use arrayvec::ArrayVec;
 use ritk_io::DicomSeriesInfo;
@@ -45,7 +46,7 @@ pub(crate) struct SeriesChoice {
 /// Discovered series retained while the user switches the active acquisition.
 pub(crate) struct SeriesBrowser {
     #[cfg(target_arch = "wasm32")]
-    sources: std::collections::BTreeMap<String, ritk_io::ScannedDicomSeries>,
+    sources: Vec<ritk_io::ScannedDicomSeries>,
     choices: Box<[SeriesChoice]>,
     active_index: usize,
     first_visible: usize,
@@ -69,11 +70,9 @@ impl SeriesBrowser {
         active: Option<&DicomSeriesInfo>,
     ) -> Result<Self> {
         match active {
-            Some(info) => Self::from_acquired_tree(
-                tree,
-                Some(info.series_instance_uid()),
-                Some(info.file_paths.as_slice()),
-            ),
+            Some(info) => {
+                Self::from_acquired_tree(tree, Some(info.series_instance_uid()), Some(info))
+            }
             None => Self::from_acquired_tree(tree, None, None),
         }
     }
@@ -81,7 +80,7 @@ impl SeriesBrowser {
     fn from_acquired_tree(
         tree: &SeriesTree<'_>,
         active_uid: Option<&str>,
-        active_files: Option<&[PathBuf]>,
+        active_files: Option<&DicomSeriesInfo>,
     ) -> Result<Self> {
         let total = tree.total_series();
         if total == 0 {
@@ -104,7 +103,9 @@ impl SeriesBrowser {
                     let acquisition = Arc::clone(&series.acquisition);
                     let description = acquisition.catalog_title(choices.len());
                     choices.push(SeriesChoice {
-                        image_count: acquisition.file_paths.len(),
+                        image_count: acquisition
+                            .mr_stack()
+                            .map_or(acquisition.file_paths.len(), |stack| stack.frames.len()),
                         modality: acquisition.modality().into(),
                         description: description.into_boxed_str(),
                         patient_name: patient.patient_name.as_ref().into(),
@@ -186,12 +187,27 @@ impl SeriesBrowser {
             .choices
             .get_mut(index)
             .ok_or_else(|| anyhow!("selected series is outside the study catalog"))?;
-        let scan = ritk_io::scan_dicom_stack_from_files(&choice.acquisition.file_paths, instance)?;
+        if choice.acquisition.mr_stack().is_some() {
+            let volume = crate::dicom::loader::load_volume_from_series_info(&choice.acquisition)?;
+            self.set_active(index);
+            return Ok((volume, "Loaded Enhanced MR.".into()));
+        }
+        if choice.acquisition.series_instance_uid().is_empty() {
+            let volume = crate::dicom::loader::load_volume_from_series_info(&choice.acquisition)?;
+            self.set_active(index);
+            return Ok((volume, "Loaded standalone CT.".into()));
+        }
+        let mut scan =
+            ritk_io::scan_dicom_stack_from_files(&choice.acquisition.file_paths, instance)?;
         anyhow::ensure!(
             scan.metadata.series_instance_uid.as_deref()
                 == Some(choice.acquisition.series_instance_uid()),
             "selected DICOM SeriesInstanceUID changed since discovery"
         );
+        if choice.acquisition.modality() == "MR" && scan.metadata.classic_mr_group.is_none() {
+            scan.metadata.classic_mr_group =
+                choice.acquisition.stack_qualifier().map(str::to_owned);
+        }
         let mut members: Vec<_> = scan
             .metadata
             .slices
@@ -264,9 +280,16 @@ impl SeriesBrowser {
         &'a self,
         uid: &'a str,
     ) -> impl Iterator<Item = &'a SeriesChoice> {
-        self.choices
-            .iter()
-            .filter(move |choice| choice.study_uid.as_deref() == Some(uid))
+        // Multiple Enhanced MR selections share one source object. Study
+        // exports must include its original frames once, even on the web
+        // where distinct retained objects may have identical filenames.
+        let mut seen = std::collections::HashSet::new();
+        self.choices.iter().filter(move |choice| {
+            let info = &choice.acquisition;
+            choice.study_uid.as_deref() == Some(uid)
+                && (info.mr_stack().is_none()
+                    || seen.insert((info.source_index(), info.file_paths.as_slice())))
+        })
     }
 
     /// Decode a displayed row on first use, retaining only its bounded frame.
@@ -317,6 +340,9 @@ impl SeriesBrowser {
     }
 
     pub(crate) fn index_for_uid(&self, uid: &str) -> Option<usize> {
+        if uid.is_empty() {
+            return None;
+        }
         self.choices
             .iter()
             .position(|choice| choice.acquisition.series_instance_uid() == uid)
@@ -377,6 +403,9 @@ impl SeriesBrowser {
             .file_paths
             .first()
             .ok_or_else(|| anyhow!("series preview requires an instance"))?;
+        if let Some(stack) = choice.acquisition.mr_stack() {
+            return crate::dicom::loader::enhanced_mr::preview_file(path, stack);
+        }
         load_volume_from_dicom_instance(path)
     }
 }
@@ -388,12 +417,19 @@ fn render_thumbnail(volume: crate::LoadedVolume) -> Result<PresentationFrame> {
         .loaded
         .as_ref()
         .ok_or_else(|| anyhow!("series preview requires a loaded volume"))?;
-    let mut frame = PresentationFrame::from_slice(
+    let table = app.followed_file_table(0, 0);
+    let window = SliceVoi::Window(super::frame::window_level_for_app(&app));
+    let voi = table.map_or(window, SliceVoi::Table);
+    let mut frame = PresentationFrame::empty();
+    let mut scratch = crate::render::FrameRenderScratch::default();
+    frame.render_voi_slice_into(
         volume,
-        0,
-        0,
-        super::frame::window_level_for_app(&app),
+        (0, 0),
+        voi,
         app.colormap,
+        false,
+        app.show_graphic_overlays,
+        &mut scratch,
     )?;
     let longest = frame.width().max(frame.height());
     if longest <= THUMBNAIL_EDGE {
@@ -432,36 +468,8 @@ fn render_thumbnail(volume: crate::LoadedVolume) -> Result<PresentationFrame> {
     Ok(frame)
 }
 
-fn selected_acquisition(
-    choices: &[SeriesChoice],
-    uid: Option<&str>,
-    files: Option<&[PathBuf]>,
-) -> Result<usize> {
-    if let (Some(uid), Some(files)) = (uid, files) {
-        let mut wanted: Vec<&std::ffi::OsStr> = files.iter().map(|path| path.as_os_str()).collect();
-        wanted.sort_unstable();
-        return choices
-            .iter()
-            .position(|choice| {
-                choice.acquisition.series_instance_uid() == uid
-                    && same_file_set(&choice.acquisition.file_paths, &wanted)
-            })
-            .ok_or_else(|| anyhow!("selected acquisition is absent from study"));
-    }
-    match uid {
-        Some(uid) => choices
-            .iter()
-            .position(|choice| choice.acquisition.series_instance_uid() == uid)
-            .ok_or_else(|| anyhow!("selected SeriesInstanceUID is absent from study")),
-        None => Ok(0),
-    }
-}
-
-fn same_file_set(paths: &[PathBuf], wanted: &[&std::ffi::OsStr]) -> bool {
-    let mut actual: Vec<&std::ffi::OsStr> = paths.iter().map(|path| path.as_os_str()).collect();
-    actual.sort_unstable();
-    actual == *wanted
-}
+mod selection;
+use selection::selected_acquisition;
 
 #[cfg(test)]
 #[path = "series_browser/tests.rs"]

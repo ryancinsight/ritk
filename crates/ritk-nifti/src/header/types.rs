@@ -1,20 +1,16 @@
-use super::convert::checked_f64_to_f32;
-use super::convert::{f64_affine_to_f32, f64_to_f32};
-use super::raw::{write_f32x4, write_f64x4, write_field};
+use super::convert::f64_affine_to_f32;
+use super::layout::{Layout, Nifti1, Nifti2, NiftiReserved};
 use super::validate::{
-    checked_lane, checked_spatial_pixdim, dims_for_version, qfac_from_pixdim,
-    qform_quaternion_scalar, volume_count,
+    checked_lane, dims_for_version, extents, qform_quaternion_scalar, volume_count, MAX_RANK,
 };
-use super::{NiftiDatatype, NiftiLane};
+use super::{lenient_qfac_from_pixdim, lenient_spatial_pixdim, NiftiDatatype, NiftiLane};
+use crate::metadata::{NiftiAnnotations, NiftiExtension, EXTENDER_LEN};
 use anyhow::{anyhow, bail, Context, Result};
 use consus_core::ByteOrder;
 
-pub(super) const NIFTI1_HEADER_LEN: usize = 348;
-const NIFTI1_SINGLE_FILE_VOX_OFFSET: usize = 352;
-pub(super) const NIFTI2_HEADER_LEN: usize = 540;
-const NIFTI2_SINGLE_FILE_VOX_OFFSET: usize = 544;
-pub(super) const NIFTI1_MAGIC_SINGLE_FILE: [u8; 4] = *b"n+1\0";
-pub(super) const NIFTI2_MAGIC_SINGLE_FILE: [u8; 8] = *b"n+2\0\r\n\x1a\n";
+pub(super) use super::layout::{NIFTI1_MAGIC_SINGLE_FILE, NIFTI2_MAGIC_SINGLE_FILE};
+pub(super) const NIFTI1_HEADER_LEN: usize = Nifti1::LEN;
+pub(super) const NIFTI2_HEADER_LEN: usize = Nifti2::LEN;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum HeaderVersion {
@@ -29,10 +25,24 @@ pub(crate) enum HeaderAxis {
 }
 
 impl HeaderVersion {
-    pub(super) const fn single_file_vox_offset(self) -> usize {
+    /// `sizeof_hdr`: the fixed header length.
+    pub(crate) const fn header_len(self) -> usize {
         match self {
-            Self::One => NIFTI1_SINGLE_FILE_VOX_OFFSET,
-            Self::Two => NIFTI2_SINGLE_FILE_VOX_OFFSET,
+            Self::One => NIFTI1_HEADER_LEN,
+            Self::Two => NIFTI2_HEADER_LEN,
+        }
+    }
+
+    /// The smallest single-file `vox_offset`: the header and its extender.
+    pub(crate) const fn single_file_vox_offset(self) -> usize {
+        self.header_len() + EXTENDER_LEN
+    }
+
+    /// `1` or `2`, for messages.
+    pub(super) const fn number(self) -> u8 {
+        match self {
+            Self::One => 1,
+            Self::Two => 2,
         }
     }
 }
@@ -58,6 +68,12 @@ pub(crate) struct NiftiHeader {
     pub(crate) scl_slope: f64,
     pub(crate) scl_inter: f64,
     pub(crate) xyzt_units: i32,
+    /// Intent, text, display range, acquisition axes and slice timing.
+    pub(crate) annotations: NiftiAnnotations,
+    /// Reserved ANALYZE / NIfTI-2 bytes, kept for bit-exact re-encoding.
+    pub(crate) reserved: NiftiReserved,
+    /// Extension blocks between the header and `vox_offset`.
+    pub(crate) extensions: Vec<NiftiExtension>,
     pub(super) endian: ByteOrder,
 }
 
@@ -128,193 +144,26 @@ impl NiftiHeader {
             scl_slope: 1.0,
             scl_inter: 0.0,
             xyzt_units: 2,
+            annotations: NiftiAnnotations::default(),
+            reserved: NiftiReserved::default(),
+            extensions: Vec::new(),
             endian: ByteOrder::LittleEndian,
         })
     }
 
-    pub(crate) fn validate_for_encoding(&self) -> Result<()> {
-        match self.version {
-            HeaderVersion::One => {
-                for (index, value) in self.dim.iter().copied().enumerate() {
-                    i16::try_from(value)
-                        .with_context(|| format!("NIfTI-1 dim[{index}] exceeds i16 capacity"))?;
-                }
-                i16::try_from(self.qform_code).context("NIfTI-1 qform_code exceeds i16")?;
-                i16::try_from(self.sform_code).context("NIfTI-1 sform_code exceeds i16")?;
-                u8::try_from(self.xyzt_units).context("NIfTI-1 xyzt_units exceeds u8")?;
-
-                let offset =
-                    u32::try_from(self.vox_offset).context("NIfTI-1 vox_offset exceeds u32")?;
-                let encoded_offset = checked_f64_to_f32(f64::from(offset), "vox_offset")?;
-                if f64::from(encoded_offset) != f64::from(offset) {
-                    bail!("NIfTI-1 vox_offset cannot be represented as an exact f32 integer");
-                }
-
-                for (index, value) in self.pixdim.iter().copied().enumerate() {
-                    let narrowed = checked_f64_to_f32(value, "pixdim")?;
-                    if (1..=3).contains(&index) && narrowed <= 0.0 {
-                        bail!("NIfTI-1 pixdim[{index}] is not positive after f32 encoding");
-                    }
-                }
-                for value in [
-                    self.quatern_b,
-                    self.quatern_c,
-                    self.quatern_d,
-                    self.quatern_x,
-                    self.quatern_y,
-                    self.quatern_z,
-                    self.scl_slope,
-                    self.scl_inter,
-                ] {
-                    checked_f64_to_f32(value, "header field")?;
-                }
-                for row in [self.srow_x, self.srow_y, self.srow_z] {
-                    for value in row {
-                        checked_f64_to_f32(value, "srow")?;
-                    }
-                }
-                if self.scl_slope != 0.0 && checked_f64_to_f32(self.scl_slope, "scl_slope")? == 0.0
-                {
-                    bail!("NIfTI-1 scl_slope underflows to zero and disables scaling");
-                }
-            }
-            HeaderVersion::Two => {
-                for (index, value) in self.dim.iter().copied().enumerate() {
-                    i64::try_from(value)
-                        .with_context(|| format!("NIfTI-2 dim[{index}] exceeds i64 capacity"))?;
-                }
-                i64::try_from(self.vox_offset).context("NIfTI-2 vox_offset exceeds i64")?;
-                for (field, value) in self.float_fields() {
-                    if !value.is_finite() {
-                        bail!("NIfTI-2 {field} must be finite, got {value}");
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn float_fields(&self) -> impl Iterator<Item = (&'static str, f64)> + '_ {
-        self.pixdim
-            .iter()
-            .copied()
-            .map(|value| ("pixdim", value))
-            .chain(
-                [
-                    self.quatern_b,
-                    self.quatern_c,
-                    self.quatern_d,
-                    self.quatern_x,
-                    self.quatern_y,
-                    self.quatern_z,
-                    self.scl_slope,
-                    self.scl_inter,
-                ]
-                .into_iter()
-                .map(|value| ("header field", value)),
-            )
-            .chain(
-                [self.srow_x, self.srow_y, self.srow_z]
-                    .into_iter()
-                    .flatten()
-                    .map(|value| ("srow", value)),
-            )
-    }
-
-    pub(crate) fn encode(&self) -> Vec<u8> {
-        match self.version {
-            HeaderVersion::One => self.encode_nifti1().to_vec(),
-            HeaderVersion::Two => self.encode_nifti2().to_vec(),
-        }
-    }
-
-    fn encode_nifti1(&self) -> [u8; NIFTI1_HEADER_LEN] {
-        let mut out = [0_u8; NIFTI1_HEADER_LEN];
-        write_field::<i32>(&mut out, 0, 348);
-        for (index, value) in self.dim.iter().copied().enumerate() {
-            write_field::<i16>(
-                &mut out,
-                40 + index * 2,
-                i16::try_from(value)
-                    .expect("invariant: NIfTI-1 header dims are validated at construction"),
-            );
-        }
-        write_field::<i16>(&mut out, 70, self.datatype.code());
-        write_field::<i16>(&mut out, 72, self.datatype.bitpix());
-        for (index, value) in self.pixdim.iter().copied().enumerate() {
-            write_field::<f32>(&mut out, 76 + index * 4, f64_to_f32(value, "pixdim"));
-        }
-        let vox_offset = u32::try_from(self.vox_offset)
-            .expect("invariant: NIfTI-1 vox_offset fits u32 after validation");
-        write_field::<f32>(
-            &mut out,
-            108,
-            f64_to_f32(f64::from(vox_offset), "vox_offset"),
-        );
-        write_field::<f32>(&mut out, 112, f64_to_f32(self.scl_slope, "scl_slope"));
-        write_field::<f32>(&mut out, 116, f64_to_f32(self.scl_inter, "scl_inter"));
-        out[123] = u8::try_from(self.xyzt_units)
-            .expect("invariant: NIfTI-1 xyzt_units is set to a u8-compatible value");
-        write_field::<i16>(
-            &mut out,
-            252,
-            i16::try_from(self.qform_code).expect("invariant: NIfTI-1 qform_code fits i16"),
-        );
-        write_field::<i16>(
-            &mut out,
-            254,
-            i16::try_from(self.sform_code).expect("invariant: NIfTI-1 sform_code fits i16"),
-        );
-        write_field::<f32>(&mut out, 256, f64_to_f32(self.quatern_b, "quatern_b"));
-        write_field::<f32>(&mut out, 260, f64_to_f32(self.quatern_c, "quatern_c"));
-        write_field::<f32>(&mut out, 264, f64_to_f32(self.quatern_d, "quatern_d"));
-        write_field::<f32>(&mut out, 268, f64_to_f32(self.quatern_x, "quatern_x"));
-        write_field::<f32>(&mut out, 272, f64_to_f32(self.quatern_y, "quatern_y"));
-        write_field::<f32>(&mut out, 276, f64_to_f32(self.quatern_z, "quatern_z"));
-        write_f32x4(&mut out, 280, self.srow_x);
-        write_f32x4(&mut out, 296, self.srow_y);
-        write_f32x4(&mut out, 312, self.srow_z);
-        out[344..348].copy_from_slice(&NIFTI1_MAGIC_SINGLE_FILE);
-        out
-    }
-
-    fn encode_nifti2(&self) -> [u8; NIFTI2_HEADER_LEN] {
-        let mut out = [0_u8; NIFTI2_HEADER_LEN];
-        write_field::<i32>(&mut out, 0, 540);
-        out[4..12].copy_from_slice(&NIFTI2_MAGIC_SINGLE_FILE);
-        write_field::<i16>(&mut out, 12, self.datatype.code());
-        write_field::<i16>(&mut out, 14, self.datatype.bitpix());
-        for (index, value) in self.dim.iter().copied().enumerate() {
-            write_field::<i64>(
-                &mut out,
-                16 + index * 8,
-                i64::try_from(value)
-                    .expect("invariant: NIfTI-2 header dims are validated at construction"),
-            );
-        }
-        for (index, value) in self.pixdim.iter().copied().enumerate() {
-            write_field::<f64>(&mut out, 104 + index * 8, value);
-        }
-        write_field::<i64>(
-            &mut out,
-            168,
-            i64::try_from(self.vox_offset).expect("invariant: vox_offset fits i64"),
-        );
-        write_field::<f64>(&mut out, 176, self.scl_slope);
-        write_field::<f64>(&mut out, 184, self.scl_inter);
-        write_field::<i32>(&mut out, 344, self.qform_code);
-        write_field::<i32>(&mut out, 348, self.sform_code);
-        write_field::<f64>(&mut out, 352, self.quatern_b);
-        write_field::<f64>(&mut out, 360, self.quatern_c);
-        write_field::<f64>(&mut out, 368, self.quatern_d);
-        write_field::<f64>(&mut out, 376, self.quatern_x);
-        write_field::<f64>(&mut out, 384, self.quatern_y);
-        write_field::<f64>(&mut out, 392, self.quatern_z);
-        write_f64x4(&mut out, 400, self.srow_x);
-        write_f64x4(&mut out, 432, self.srow_y);
-        write_f64x4(&mut out, 464, self.srow_z);
-        write_field::<i32>(&mut out, 500, self.xyzt_units);
-        out
+    /// Copies the spatial forms of `source` exactly: `pixdim[0..=3]` (qfac
+    /// and voxel sizes), the qform quaternion and offset, and the sform rows.
+    pub(crate) fn adopt_forms(&mut self, source: &Self) {
+        self.pixdim[..4].copy_from_slice(&source.pixdim[..4]);
+        self.quatern_b = source.quatern_b;
+        self.quatern_c = source.quatern_c;
+        self.quatern_d = source.quatern_d;
+        self.quatern_x = source.quatern_x;
+        self.quatern_y = source.quatern_y;
+        self.quatern_z = source.quatern_z;
+        self.srow_x = source.srow_x;
+        self.srow_y = source.srow_y;
+        self.srow_z = source.srow_z;
     }
 
     /// Decodes one lane of `N` raw bytes in the header's byte order.
@@ -352,8 +201,8 @@ impl NiftiHeader {
                 .max(0.0)
                 .round() as u32,
             NiftiDatatype::Uint32 => self.read_lane::<u32, 4>(checked_lane::<4>(raw)?),
+            NiftiDatatype::Uint16 => u32::from(self.read_lane::<u16, 2>(checked_lane::<2>(raw)?)),
             NiftiDatatype::Int8
-            | NiftiDatatype::Uint16
             | NiftiDatatype::Uint64
             | NiftiDatatype::Int64
             | NiftiDatatype::Float64 => {
@@ -385,8 +234,8 @@ impl NiftiHeader {
             let c = self.quatern_c;
             let d = self.quatern_d;
             let a = qform_quaternion_scalar(b, c, d)?;
-            let qfac = qfac_from_pixdim(self.pixdim[0])?;
-            let [dx, dy, dz_abs] = checked_spatial_pixdim(self.pixdim)?;
+            let qfac = lenient_qfac_from_pixdim(self.pixdim[0])?;
+            let [dx, dy, dz_abs] = lenient_spatial_pixdim(self.pixdim)?;
             let dz = dz_abs * qfac;
 
             let r11 = a * a + b * b - c * c - d * d;
@@ -406,7 +255,7 @@ impl NiftiHeader {
                 [0.0, 0.0, 0.0, 1.0],
             ])
         } else {
-            let [dx, dy, dz] = checked_spatial_pixdim(self.pixdim)?;
+            let [dx, dy, dz] = lenient_spatial_pixdim(self.pixdim)?;
             Ok([
                 [dx, 0.0, 0.0, 0.0],
                 [0.0, dy, 0.0, 0.0],
@@ -449,14 +298,27 @@ impl NiftiHeader {
 
     /// Volumes this header declares on its spatial grid.
     ///
-    /// One for a rank-3 volume header; `dim[4]` for a rank-4 acquisition series.
+    /// One for a rank of three or less; the product of `dim[4..=rank]` above.
     pub(crate) fn volume_count(&self) -> usize {
         volume_count(self.dim)
     }
 
+    /// Extents of the voxel axes `dim[1..=7]`, one past the rank.
+    pub(crate) fn extents(&self) -> [usize; MAX_RANK] {
+        extents(self.dim)
+    }
+
+    /// The spatial grid `[nx, ny, nz]`; a rank-1 or rank-2 header has unit
+    /// extent on its missing spatial axes.
+    pub(crate) fn grid_xyz(&self) -> [usize; 3] {
+        let [nx, ny, nz, ..] = self.extents();
+        [nx, ny, nz]
+    }
+
     /// Voxels in one volume of this header's spatial grid.
     pub(crate) fn voxels_per_volume(&self) -> Result<usize> {
-        crate::shape::checked_voxel_count(self.dim[1], self.dim[2], self.dim[3])
+        let [nx, ny, nz] = self.grid_xyz();
+        crate::shape::checked_voxel_count(nx, ny, nz)
     }
 
     /// Byte range of the whole payload, spanning every declared volume.
@@ -481,9 +343,7 @@ impl NiftiHeader {
 
 #[cfg(test)]
 pub(crate) fn write_single_file_bytes(header: &NiftiHeader, data: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(header.vox_offset + data.len());
-    out.extend_from_slice(&header.encode());
-    out.extend_from_slice(&[0, 0, 0, 0]);
+    let mut out = header.encode_prefix().expect("test headers are encodable");
     out.extend_from_slice(data);
     out
 }

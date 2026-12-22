@@ -19,6 +19,7 @@ use super::frame::window_level_for_app;
 pub(super) struct RenderedProjection {
     pub(super) frame: PresentationFrame,
     pub(super) kind: ProjectionKind,
+    pub(super) registered_surface: bool,
 }
 
 /// Caller-owned storage for scalar projection reduction and display mapping.
@@ -31,7 +32,11 @@ pub(super) struct ProjectionRenderScratch {
 pub(super) fn empty_projection(kind: ProjectionKind) -> Result<RenderedProjection> {
     let frame = PresentationFrame::from_rgba_storage(1, 1, vec![0, 0, 0, 255])
         .context("construct empty native projection selection frame")?;
-    Ok(RenderedProjection { frame, kind })
+    Ok(RenderedProjection {
+        frame,
+        kind,
+        registered_surface: false,
+    })
 }
 
 /// Render one axial projection for the native Métis layout.
@@ -49,6 +54,16 @@ pub(super) fn render_projection_into(
     kind: ProjectionKind,
     projection: &mut RenderedProjection,
     scratch: &mut ProjectionRenderScratch,
+) -> Result<()> {
+    render_projection_with_opacity(app, kind, projection, scratch, DEFAULT_VR_ALPHA)
+}
+
+pub(super) fn render_projection_with_opacity(
+    app: &SnapApp,
+    kind: ProjectionKind,
+    projection: &mut RenderedProjection,
+    scratch: &mut ProjectionRenderScratch,
+    opacity: f32,
 ) -> Result<()> {
     let volume = app
         .loaded
@@ -70,7 +85,7 @@ pub(super) fn render_projection_into(
             volume,
             window_level,
             app.colormap,
-            DEFAULT_VR_ALPHA,
+            opacity,
         ),
     };
     let width = u32::try_from(width).map_err(|_| anyhow!("native projection width exceeds u32"))?;
@@ -84,6 +99,7 @@ pub(super) fn render_projection_into(
         .replace_rgba_storage(width, height, spacing, &mut scratch.rgba)
         .context("replace native projection presentation storage")?;
     projection.kind = kind;
+    projection.registered_surface = false;
     Ok(())
 }
 
@@ -94,16 +110,9 @@ fn render_slab_projection_into(
     statistic: ProjectionStatistic,
     scratch: &mut ProjectionRenderScratch,
 ) -> Result<[usize; 2]> {
-    let [depth, _, _] = volume.shape;
-    let center = depth
-        .checked_sub(1)
-        .ok_or_else(|| anyhow!("native projection volume has no depth samples"))?
-        / 2;
-    let request = SlabProjection::try_new(volume, 0, center, center)
-        .map_err(|error| anyhow!("validate native slab projection: {error}"))?;
-    let dimensions = request
-        .compute_into(volume, statistic, &mut scratch.pixels)
-        .map_err(|error| anyhow!("compute native slab projection: {error}"))?;
+    let dimensions =
+        SlabProjection::compute_full_axis_into(volume, 0, statistic, &mut scratch.pixels)
+            .map_err(|error| anyhow!("compute native slab projection: {error}"))?;
     let presentation = GrayscalePresentation::for_volume(volume)
         .map_err(|error| anyhow!("validate native projection grayscale metadata: {error}"))?;
     let byte_len = scratch
@@ -181,6 +190,71 @@ mod tests {
         assert_eq!(actual.frame.display_spacing().values(), [1.5, 0.75]);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn registered_native_volume_opacity_changes_only_the_fourth_frame() -> Result<()> {
+        use super::super::NativeViewerSession;
+        use crate::launch::{NativePresentationMode, NativePresentationSelection};
+        use crate::presentation::{PointerButton, PresentationEvent, PresentationModifiers};
+
+        let mut app = SnapApp::default();
+        let volume = scalar_volume();
+        app.load_volume(volume.clone(), "opacity fixture".to_owned());
+        let mut viewer = NativeViewerSession::new_with_browser(
+            app,
+            Arc::default(),
+            false,
+            NativePresentationSelection::Fixed(NativePresentationMode::OrthogonalWithVr),
+            false,
+            None,
+            None,
+        )?;
+        let panes = viewer.views.each_ref().map(|view| view.frame.clone());
+        let right = viewer.viewports[1].panel_rect()?;
+        let bottom = viewer.viewports[2].panel_rect()?;
+        let initial = viewer
+            .projection
+            .as_ref()
+            .context("volume pane")?
+            .frame
+            .clone();
+        for (column, alpha) in [(0, 0.03), (2, 0.12), (1, 0.06)] {
+            let x = f64::from(right.x + right.width - 171 + 66 * column);
+            let y = f64::from(bottom.y + 60);
+            let button = PointerButton::Left;
+            let events = vec![
+                PresentationEvent::PointerDown {
+                    x,
+                    y,
+                    button,
+                    modifiers: PresentationModifiers::NONE,
+                },
+                PresentationEvent::PointerUp { x, y, button },
+            ];
+            viewer.reduce_events(events.into_boxed_slice(), 0.)?;
+            let expected = render_vr_axial_rgba(
+                &volume,
+                window_level_for_app(&viewer.app),
+                viewer.app.colormap,
+                alpha,
+            );
+            let frame = &viewer.projection.as_ref().context("volume pane")?.frame;
+            assert_eq!(frame.rgba(), expected.pixels());
+            assert_eq!(frame == &initial, column == 1);
+            let capture = std::env::var_os("RITK_REGISTERED_CAPTURE_DIR");
+            if let (2, Some(folder)) = (column, capture) {
+                let folder = std::path::PathBuf::from(folder);
+                std::fs::create_dir_all(&folder)?;
+                let output = folder.join("volume-opacity.png");
+                super::super::save_capture(&viewer.framebuffer, &output)?;
+            }
+            for (view, before) in viewer.views.iter().zip(&panes) {
+                assert_eq!(&view.frame, before);
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn native_volume_render_matches_the_existing_ritk_vr_renderer() {
         let volume = scalar_volume();
@@ -247,6 +321,30 @@ mod tests {
             .compute(&volume, ProjectionStatistic::Average)
             .expect("average plane");
         assert_ne!(minimum_plane.pixels(), average_plane.pixels());
+    }
+
+    #[test]
+    fn native_projection_even_depth_includes_last_plane() -> Result<()> {
+        let mut volume = scalar_volume();
+        volume.shape = [4, 1, 2];
+        volume.data = Arc::new(vec![10., 1., 20., 2., 30., 3., 0., 9.]);
+        let mut app = SnapApp::default();
+        app.load_volume(volume, "even-depth projection fixture".to_owned());
+        let mut scratch = ProjectionRenderScratch::default();
+        let kind = ProjectionKind::Slab(ProjectionStatistic::Minimum);
+        let mut projection = empty_projection(kind)?;
+        render_projection_into(&app, kind, &mut projection, &mut scratch)?;
+        assert_eq!(scratch.pixels, [0., 1.]);
+
+        let kind = ProjectionKind::Slab(ProjectionStatistic::Average);
+        render_projection_into(&app, kind, &mut projection, &mut scratch)?;
+        assert_eq!(scratch.pixels, [15., 3.75]);
+        assert_eq!(
+            [projection.frame.width(), projection.frame.height()],
+            [2, 1]
+        );
+        assert_eq!(projection.frame.display_spacing().values(), [1.5, 0.75]);
+        Ok(())
     }
 
     #[test]

@@ -111,3 +111,49 @@ fn preservation_set_counts_recorded_losses_as_content() {
         "sequence nesting exceeded the retention limit"
     );
 }
+
+#[test]
+fn test_voi_lut_item_reads_text_descriptor_and_us_or_ow_data() {
+    use ritk_dicom::pixel::{LUT_DATA_TAG, LUT_DESCRIPTOR_TAG};
+    use ritk_dicom::VoiLutError;
+
+    let mut item = DicomSequenceItem::new();
+    item.insert(DicomObjectNode::text(
+        LUT_DESCRIPTOR_TAG,
+        "US",
+        "3\\64512\\12",
+    ));
+    item.insert(DicomObjectNode::text(LUT_DATA_TAG, "US", "0\\2048\\4095"));
+    let lut = item.voi_lut(true).expect("US table");
+    assert_eq!(lut.first_mapped(), -1024);
+    assert_eq!(lut.entries(), &[0, 2048, 4095]);
+
+    item.insert(DicomObjectNode::bytes(
+        LUT_DATA_TAG,
+        "OW",
+        vec![1, 0, 2, 0, 3, 0],
+    ));
+    assert_eq!(item.voi_lut(true).expect("OW table").entries(), &[1, 2, 3]);
+
+    item.insert(DicomObjectNode::bytes(
+        LUT_DESCRIPTOR_TAG,
+        "US",
+        vec![2, 0, 0, 0, 16, 0],
+    ));
+    item.insert(DicomObjectNode::bytes(
+        LUT_DATA_TAG,
+        "OW",
+        vec![255, 255, 0, 0],
+    ));
+    assert_eq!(
+        item.voi_lut(false).expect("byte descriptor").entries(),
+        &[65535, 0]
+    );
+
+    let mut missing = DicomSequenceItem::new();
+    missing.insert(DicomObjectNode::text(LUT_DESCRIPTOR_TAG, "US", "3\\0\\12"));
+    assert_eq!(
+        missing.voi_lut(false),
+        Err(VoiLutError::Unreadable("LUT Data"))
+    );
+}

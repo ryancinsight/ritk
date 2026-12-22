@@ -6,17 +6,20 @@
 //! [`NativeApplication`](metis_platform::native::NativeApplication) and the
 //! RITK presentation action reducer.
 
-use super::compare::ComparePanel;
+mod panel_layout;
+
+use super::compare::ComparisonPanels;
 use super::composition::compose_frames;
 use super::layout::{
     surface_frames_grid, ClinicalOverlay, GridPanel, NativeViewport, WorkspaceLayout,
-    MAX_COMPARISON_PANELS, MAX_GRID_PANELS,
+    MAX_GRID_PANELS,
 };
 use super::observation::{record_state, NativeViewerObservation};
 use super::panels::MaximizedPanel;
 use super::pressed_buttons::PressedButtons;
 use super::projection::{
-    empty_projection, render_projection_into, ProjectionRenderScratch, RenderedProjection,
+    empty_projection, render_projection_into, render_projection_with_opacity,
+    ProjectionRenderScratch, RenderedProjection,
 };
 use super::series_browser::SeriesBrowser;
 use super::{frame, WindowChrome, INITIAL_HEIGHT, INITIAL_WIDTH};
@@ -123,6 +126,10 @@ pub(super) struct NativeViewerSession {
     pub(super) exported_copy: Option<PathBuf>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) registration: Option<super::registration::RegistrationJob>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) registered: Option<super::registered::RegisteredState>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) patient_tab: Option<super::patient::PatientTab>,
     pub(super) primary_series_index: Option<usize>,
     /// Expected panel count for an in-flight multi-series load; zero idle.
     #[cfg(not(target_arch = "wasm32"))]
@@ -130,7 +137,7 @@ pub(super) struct NativeViewerSession {
     /// Last reported `(loaded, total)` progress; sentinel while unreported.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) series_load_reported: (usize, usize),
-    pub(super) compare_panels: ArrayVec<ComparePanel, MAX_COMPARISON_PANELS>,
+    pub(super) compare_panels: ComparisonPanels,
     pub(super) workspace_layout: WorkspaceLayout,
     pub(super) active_panel: usize,
     pub(super) maximized_panel: Option<MaximizedPanel>,
@@ -239,12 +246,16 @@ impl NativeViewerSession {
             exported_copy: None,
             #[cfg(not(target_arch = "wasm32"))]
             registration: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            registered: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            patient_tab: None,
             primary_series_index,
             #[cfg(not(target_arch = "wasm32"))]
             series_load_total: 0,
             #[cfg(not(target_arch = "wasm32"))]
             series_load_reported: (usize::MAX, usize::MAX),
-            compare_panels: ArrayVec::new(),
+            compare_panels: ComparisonPanels::default(),
             workspace_layout: WorkspaceLayout::Orthogonal,
             active_panel: 0,
             maximized_panel: None,
@@ -288,75 +299,54 @@ impl NativeViewerSession {
         &mut self.app
     }
 
-    pub(super) fn set_workspace_layout(&mut self, layout: WorkspaceLayout) -> Result<bool> {
-        let restored = self.restore_maximized_panel()?;
-        if self.workspace_layout == layout {
-            return Ok(restored);
-        }
-        let was_grid = self.workspace_layout.is_grid();
-        if let Some(grid) = layout.grid() {
-            if !was_grid {
-                // The persistent MPR voxel crosshair ends when leaving its
-                // layout. A cursor explicitly selected in a grid survives resizing.
-                self.app.show_crosshair = false;
-                if self.app.active_tool == crate::tools::kind::ToolKind::Crosshair {
-                    self.app.select_tool(crate::tools::kind::ToolKind::Pan);
-                }
-            }
-            let needed = grid.panel_count().saturating_sub(1);
-            while self.compare_panels.len() < needed {
-                self.compare_panels
-                    .try_push(ComparePanel::empty()?)
-                    .map_err(|_| anyhow!("native series layout exceeds its 20-panel limit"))?;
-            }
-            self.active_panel = if was_grid {
-                self.active_panel.min(grid.panel_count().saturating_sub(1))
-            } else {
-                1.min(grid.panel_count().saturating_sub(1))
-            };
-        } else {
-            self.active_panel = 0;
-        }
-        self.grid_cursor = Default::default();
-        self.workspace_layout = layout;
-        self.active_view = None;
-        Ok(true)
-    }
-
     pub(super) fn refresh_frame(&mut self) -> Result<()> {
         #[cfg(not(target_arch = "wasm32"))]
         self.pump_series_loads();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.guard_registered_source();
         if self.app.loaded.is_some() {
             let axes = if self.workspace_layout.is_grid() {
                 [0, 1, 2]
             } else {
                 self.mpr_axes
             };
-            render_orthogonal_views_into(
-                &self.app,
-                axes,
-                &mut self.views,
-                &mut self.render_scratch,
-            )?;
-            match self.presentation_mode.projection_kind() {
-                None => self.projection = None,
-                Some(kind) => {
-                    if let Some(projection) = self.projection.as_mut() {
-                        render_projection_into(
-                            &self.app,
-                            kind,
-                            projection,
-                            &mut self.projection_scratch,
-                        )?;
-                    } else {
-                        let mut projection = empty_projection(kind)?;
-                        render_projection_into(
-                            &self.app,
-                            kind,
-                            &mut projection,
-                            &mut self.projection_scratch,
-                        )?;
-                        self.projection = Some(projection);
+            #[cfg(not(target_arch = "wasm32"))]
+            let registered = self.registered.is_some();
+            #[cfg(target_arch = "wasm32")]
+            let registered = false;
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(state) = self.registered.as_mut() {
+                state.refresh_views(&self.app, axes, &mut self.views)?;
+            }
+            if !registered {
+                render_orthogonal_views_into(
+                    &self.app,
+                    axes,
+                    &mut self.views,
+                    &mut self.render_scratch,
+                )?;
+                match self.presentation_mode.projection_kind() {
+                    None => self.projection = None,
+                    Some(kind) => {
+                        if let Some(projection) = self.projection.as_mut() {
+                            render_projection_with_opacity(
+                                &self.app,
+                                kind,
+                                projection,
+                                &mut self.projection_scratch,
+                                self.window_chrome.volume_opacity(),
+                            )?;
+                        } else {
+                            let mut projection = empty_projection(kind)?;
+                            render_projection_with_opacity(
+                                &self.app,
+                                kind,
+                                &mut projection,
+                                &mut self.projection_scratch,
+                                self.window_chrome.volume_opacity(),
+                            )?;
+                            self.projection = Some(projection);
+                        }
                     }
                 }
             }
@@ -447,6 +437,13 @@ impl NativeViewerSession {
         self.render_pane_overlays()?;
         self.render_slice_scrollbars()?;
         self.render_chrome()?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(tab) = &self.patient_tab
+            && !self.window_chrome.blocks_patient_tab()
+        {
+            let record = self.registered.as_ref().and_then(|s| s.patient.as_ref());
+            tab.render(&mut self.framebuffer, self.anonymize_overlay, record)?;
+        }
         self.observation
             .frame_generations
             .fetch_add(1, Ordering::Relaxed);

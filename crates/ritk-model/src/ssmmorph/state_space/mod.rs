@@ -14,11 +14,15 @@
 //!   h_k = Āh_{k-1} + B̄x_k
 //!   y_k = Ch_k
 //!
-//! where Ā = exp(ΔA) and B̄ = (ΔA)^{-1}(exp(ΔA) - I)·ΔB
+//! where Ā = exp(ΔA) and B̄ = ΔB, matching Mamba’s selective scan.
 
 pub mod config;
 pub mod model;
-mod scan;
+/// Seeded construction retained for the 0.7 migration period.
+/// Migrate to [`SelectiveStateSpace`] and [`SelectiveStateSpaceConfig`] before 0.8.
+#[deprecated(since = "0.7.0", note = "Use state_space::SelectiveStateSpace before 0.8")]
+pub mod native;
+pub mod scan;
 
 pub use config::{SelectiveStateSpaceConfig, StateSpaceParameters};
 pub use model::SelectiveStateSpace;

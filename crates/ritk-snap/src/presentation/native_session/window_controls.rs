@@ -5,6 +5,8 @@ mod events;
 mod key_bindings;
 mod layout;
 mod multi_series;
+#[cfg(not(target_arch = "wasm32"))]
+mod opacity;
 mod series;
 mod slice_drag;
 use self::layout::{ChromeGeometry, ChromeLayout};
@@ -29,7 +31,7 @@ pub(super) enum Menu {
     Tools,
     Window,
     Display,
-
+    Labels(usize),
     Anonymize,
     GridPicker,
 }
@@ -38,7 +40,17 @@ pub(super) enum Menu {
 pub(super) enum WindowAction {
     OpenMenu(Menu),
     OpenStudy,
+    #[cfg(not(target_arch = "wasm32"))]
+    OpenRegisteredWorkspace,
+    #[cfg(not(target_arch = "wasm32"))]
+    Registered {
+        pane: usize,
+        control: super::registered_controls::Control,
+    },
     AddStudy,
+    Labels(super::labels::LabelAction),
+    #[cfg(not(target_arch = "wasm32"))]
+    Overlay(super::overlays::Action),
     SetImageSort(ritk_io::format::dicom::ImageSortMode),
 
     Anonymize(AnonymizationScope, Deidentification),
@@ -46,6 +58,8 @@ pub(super) enum WindowAction {
     OpenExportedCopy,
     #[cfg(not(target_arch = "wasm32"))]
     RepairStudy,
+    #[cfg(not(target_arch = "wasm32"))]
+    ExportCorrected,
     #[cfg(not(target_arch = "wasm32"))]
     RigidRegistration,
     OpenSeriesPicker,
@@ -98,6 +112,7 @@ pub(super) enum WindowAction {
     AlignCurrentSlices,
     ToggleReferenceLines,
     ToggleOverlay,
+    ToggleGraphicOverlays,
     ToggleAnonymizedOverlay,
     ToggleCine,
     StepEnhancedPetVolume(isize),
@@ -152,6 +167,10 @@ impl WindowAction {
         if self == Self::OpenExportedCopy {
             return true;
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self == Self::OpenRegisteredWorkspace {
+            return true;
+        }
         matches!(self, Self::OpenStudy | Self::AddStudy)
     }
 }
@@ -177,6 +196,10 @@ impl WindowChromeEvent {
 #[derive(Clone)]
 pub(super) struct WindowChrome {
     visible: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    opacity: opacity::VolumeOpacity,
+    #[cfg(not(target_arch = "wasm32"))]
+    opacity_strip: Option<metis_platform::Rect>,
     open_menu: Option<Menu>,
     multi_series_dialog: Option<MultiSeriesDialog>,
     calibration: Option<calibration::CalibrationDialog>,
@@ -241,6 +264,10 @@ impl WindowChrome {
     pub(super) const fn new(visible: bool) -> Self {
         Self {
             visible,
+            #[cfg(not(target_arch = "wasm32"))]
+            opacity: opacity::VolumeOpacity::Default,
+            #[cfg(not(target_arch = "wasm32"))]
+            opacity_strip: None,
             open_menu: None,
             multi_series_dialog: None,
             calibration: None,
@@ -256,6 +283,11 @@ impl WindowChrome {
     #[cfg(test)]
     pub(super) const fn multi_series_dialog_is_open(&self) -> bool {
         self.multi_series_dialog.is_some()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn blocks_patient_tab(&self) -> bool {
+        self.open_menu.is_some() || self.multi_series_dialog.is_some() || self.calibration.is_some()
     }
 
     #[cfg(test)]
@@ -363,6 +395,17 @@ impl WindowChrome {
             dialog.render(framebuffer)?;
         }
         Ok(())
+    }
+
+    pub(super) fn volume_opacity(&self) -> f32 {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.opacity.alpha()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            crate::render::mip_vr::DEFAULT_VR_ALPHA
+        }
     }
 
     pub(super) fn toggle_series_preview(&mut self) {

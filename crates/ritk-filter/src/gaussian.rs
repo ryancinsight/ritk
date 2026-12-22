@@ -1,4 +1,4 @@
-use crate::edge::GaussianSigma;
+use crate::edge::{GaussianSigma, InvalidSmoothingSigma};
 use ritk_core::image::Image;
 use ritk_image::tensor::Backend;
 use ritk_image::tensor::Tensor;
@@ -14,7 +14,8 @@ pub const DEFAULT_MAX_KERNEL_WIDTH: usize = 32;
 /// Applies a Gaussian smoothing filter to an image using separable 1D convolutions.
 /// This implementation respects the physical spacing of the image.
 pub struct GaussianFilter<B = ()> {
-    sigmas: Vec<GaussianSigma>,
+    /// Per-axis sigma; `None` leaves that axis unsmoothed.
+    sigmas: Vec<Option<GaussianSigma>>,
     max_kernel_width: usize,
     _b: std::marker::PhantomData<fn() -> B>,
 }
@@ -35,11 +36,51 @@ impl<B> GaussianFilter<B> {
     /// # Arguments
     /// * `sigmas` - Standard deviation for each dimension in physical units (mm).
     pub fn new(sigmas: Vec<GaussianSigma>) -> Self {
+        Self::from_axes(sigmas.into_iter().map(Some).collect())
+    }
+
+    /// Create a filter from an untrusted per-axis schedule in which `0` leaves
+    /// that axis unsmoothed, as in pyramid levels and preprocessing steps.
+    ///
+    /// Every sigma is checked once by [`GaussianSigma::try_optional`], so a
+    /// `NaN`, infinite or negative sigma is an error instead of a silent
+    /// identity (#1618).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidSmoothingSigma`] for the first sigma that is negative
+    /// or not finite.
+    pub fn try_from_schedule(sigmas: &[f64]) -> Result<Self, InvalidSmoothingSigma> {
+        sigmas
+            .iter()
+            .map(|&sigma| GaussianSigma::try_optional(sigma))
+            .collect::<Result<_, _>>()
+            .map(Self::from_axes)
+    }
+
+    fn from_axes(sigmas: Vec<Option<GaussianSigma>>) -> Self {
         Self {
             sigmas,
             max_kernel_width: DEFAULT_MAX_KERNEL_WIDTH,
             _b: std::marker::PhantomData,
         }
+    }
+
+    /// Whether no axis is smoothed (every scheduled sigma was `0`).
+    #[must_use]
+    pub fn is_identity(&self) -> bool {
+        self.sigmas.iter().all(Option::is_none)
+    }
+
+    /// Physical sigma of `axis` (`0.0` when unsmoothed); axes past the end of
+    /// the schedule reuse the first sigma.
+    fn axis_sigma(&self, axis: usize) -> f64 {
+        self.sigmas
+            .get(axis)
+            .or_else(|| self.sigmas.first())
+            .copied()
+            .flatten()
+            .map_or(0.0, GaussianSigma::get)
     }
 
     /// Set the maximum kernel width (radius * 2 + 1).
@@ -76,13 +117,7 @@ impl<B> GaussianFilter<B> {
         C::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
         let spacing = [image.spacing()[0], image.spacing()[1], image.spacing()[2]];
-        let sigmas: [f64; 3] = std::array::from_fn(|d| {
-            if d < self.sigmas.len() {
-                self.sigmas[d].get()
-            } else {
-                self.sigmas[0].get()
-            }
-        });
+        let sigmas: [f64; 3] = std::array::from_fn(|d| self.axis_sigma(d));
         let max_w = self.max_kernel_width;
         crate::native_support::map_flat_image(image, backend, move |vals, dims| {
             gaussian_smooth_native_flat(vals, dims, sigmas, spacing, max_w)
@@ -93,12 +128,11 @@ impl<B> GaussianFilter<B> {
 impl<B: Backend> GaussianFilter<B> {
     /// Apply the filter to an image.
     pub fn apply<const D: usize>(&self, image: &Image<f32, B, D>) -> Image<f32, B, D> {
-        let (tensor, origin, spacing, direction, map) = image.clone().into_parts();
+        let (tensor, _, spacing, _, _) = image.clone().into_parts();
         let data = self.apply_tensor(tensor, &spacing);
         // Intensity-only filter: the acquisition geometry is unchanged, so the
         // coordinate map carries through.
-        Image::new(data, origin, spacing, direction)
-            .and_then(|image| image.with_coordinate_map(map))
+        Image::new_like(data, image)
             .expect("filter preserves the statically validated image rank and map")
     }
 
@@ -117,11 +151,7 @@ impl<B: Backend> GaussianFilter<B> {
             .try_into()
             .expect("GaussianFilter preserves the const-generic image rank");
         let kernels = std::array::from_fn(|axis| {
-            let sigma = self
-                .sigmas
-                .get(axis)
-                .unwrap_or_else(|| &self.sigmas[0])
-                .get();
+            let sigma = self.axis_sigma(axis);
             (sigma > 1e-6 && dims[axis] > 1)
                 .then(|| axis_kernel(sigma, spacing[axis], self.max_kernel_width))
         });
@@ -268,6 +298,43 @@ pub(crate) fn gaussian_smooth_replicate_flat(
     data
 }
 
+/// Separable sampled-Gaussian **normalised convolution** of a flat z-major
+/// volume: each output is the Gaussian-weighted mean of the in-bounds voxels
+/// only, `(K∗I)/(K∗𝟙_Ω)` (Knutsson & Westin 1993, "Normalized and
+/// differential convolution", CVPR).
+///
+/// Same per-axis kernels as [`gaussian_smooth_flat_3d`], so interior voxels
+/// (kernel fully inside) match it up to the kernel's `Σw = 1` rounding; at the
+/// border the zero-padded sum is
+/// divided by the kernel mass that lies inside the image instead of being
+/// darkened by the missing taps. The indicator `K∗𝟙_Ω` of a box domain is the
+/// product of per-axis in-bounds masses, so dividing each axis pass by its own
+/// mass is exact and needs no extra volume pass or buffer. A constant field is
+/// preserved everywhere.
+///
+/// This is the local-moment estimator of neighbourhood cross-correlation:
+/// ITK's `ANTSNeighborhoodCorrelationImageToImageMetricv4` and ANTs' `CC`
+/// metric average only the neighbours inside the image, so their local
+/// means/variances at the border are proper weighted moments (ritk#1467).
+#[must_use]
+pub fn gaussian_smooth_normalized_flat_3d(
+    vals: &[f32],
+    dims: [usize; 3],
+    sigmas: [GaussianSigma; 3],
+    spacing: [f64; 3],
+) -> Vec<f32> {
+    let mut data = vals.to_vec();
+    for d in 0..3 {
+        let sigma = sigmas[d].get();
+        if sigma <= 1e-6 || dims[d] <= 1 {
+            continue;
+        }
+        let kernel = axis_kernel(sigma, spacing[d], DEFAULT_MAX_KERNEL_WIDTH);
+        data = convolve_axis_3d(&data, dims, d, &kernel, AxisBoundary::Normalized);
+    }
+    data
+}
+
 /// Out-of-range tap handling for [`convolve_axis_3d`].
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum AxisBoundary {
@@ -275,6 +342,9 @@ enum AxisBoundary {
     Zero,
     /// Out-of-range taps read the nearest in-range voxel (ZeroFluxNeumann).
     Replicate,
+    /// Out-of-range taps are dropped and the sum is divided by the in-range
+    /// kernel mass (normalised convolution).
+    Normalized,
 }
 
 /// Convolve a flat C-order `[nz, ny, nx]` volume along `dim` with `kernel`,
@@ -324,15 +394,22 @@ fn convolve_axis_3d(
         } as isize;
         let base = idx as isize - p * stride_i;
         let mut acc = 0.0f32;
+        let mut mass = 0.0f32;
         for (k, &w) in kernel.iter().enumerate() {
             let sp = p + k as isize - r;
             if sp >= 0 && sp < len_i {
                 acc += data[(base + sp * stride_i) as usize] * w;
+                mass += w;
             } else if boundary == AxisBoundary::Replicate {
                 let sp = sp.clamp(0, len_i - 1);
                 acc += data[(base + sp * stride_i) as usize] * w;
             }
         }
-        acc
+        if boundary == AxisBoundary::Normalized {
+            // The centre tap is always in range, so `mass > 0`.
+            acc / mass
+        } else {
+            acc
+        }
     })
 }

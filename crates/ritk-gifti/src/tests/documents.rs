@@ -2,7 +2,7 @@
 //! (sections 14.4 and 14.6), cut down to a few values.
 
 use super::read;
-use crate::{ArrayData, IndexingOrder, Intent};
+use crate::{ArrayData, DataEncoding, GiftiImage, IndexingOrder, Intent};
 
 /// The layout of section 14.4: a DOCTYPE, file metadata in CDATA, an empty
 /// label table, a point set with a transform, and a triangle array.
@@ -118,7 +118,7 @@ fn a_label_document_reads_its_table_and_keys() {
 "#;
     let image = read(document).expect("valid document");
 
-    let labels: Vec<(u32, &str, Option<[f32; 4]>)> = image
+    let labels: Vec<(i32, &str, Option<[f32; 4]>)> = image
         .labels()
         .iter()
         .map(|label| (label.key(), label.name(), label.rgba()))
@@ -136,6 +136,52 @@ fn a_label_document_reads_its_table_and_keys() {
         image.arrays()[0].data(),
         &ArrayData::Int32(vec![0, 2, 0, 1, 1, 0, 2, 0, 1, 0].into())
     );
+}
+
+/// Keys are signed INT32 like the label array (section 2.6), so a `-1`
+/// "unknown" entry reads, matches the array's `-1` values, and round-trips.
+#[test]
+fn a_negative_label_key_reads_and_round_trips() {
+    let document = r#"<?xml version="1.0" encoding="UTF-8"?>
+<GIFTI Version="1.0" NumberOfDataArrays="1">
+  <LabelTable>
+    <Label Key="-1" Red="0" Green="0" Blue="0" Alpha="0">unknown</Label>
+    <Label Key="1">cortex</Label>
+  </LabelTable>
+  <DataArray Intent="NIFTI_INTENT_LABEL" DataType="NIFTI_TYPE_INT32"
+      ArrayIndexingOrder="RowMajorOrder" Dimensionality="1" Dim0="2"
+      Encoding="ASCII" Endian="LittleEndian">
+    <Data>-1 1</Data>
+  </DataArray>
+</GIFTI>
+"#;
+    let image = read(document).expect("valid document");
+
+    let keys: Vec<(i32, &str)> = image
+        .labels()
+        .iter()
+        .map(|label| (label.key(), label.name()))
+        .collect();
+    assert_eq!(keys, vec![(-1, "unknown"), (1, "cortex")]);
+    assert_eq!(image.labels()[0].rgba(), Some([0.0; 4]));
+    assert_eq!(
+        image.arrays()[0].data(),
+        &ArrayData::Int32(vec![-1, 1].into())
+    );
+
+    for encoding in [
+        DataEncoding::Ascii,
+        DataEncoding::Base64Binary,
+        DataEncoding::GZipBase64Binary,
+    ] {
+        let mut xml = Vec::new();
+        image.write(&mut xml, encoding).expect("writes");
+        let text = String::from_utf8(xml).expect("UTF-8");
+        assert!(text.contains(r#"<Label Key="-1""#), "{encoding:?}");
+        let again = GiftiImage::read(text.as_bytes()).expect("reads");
+        assert_eq!(again, image, "{encoding:?}");
+        assert_eq!(again.labels()[0].key(), -1, "{encoding:?}");
+    }
 }
 
 /// Statistical intents outside the named set keep their name.

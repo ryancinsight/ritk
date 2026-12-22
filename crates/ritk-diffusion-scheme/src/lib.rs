@@ -21,12 +21,13 @@ mod weighting;
 
 pub use error::GradientSchemeError;
 pub use fsl::{
-    parse_fsl_bval, parse_fsl_bvec, read_fsl_scheme, write_fsl_scheme, FSL_UNIT_ROUNDING_TOLERANCE,
+    from_fsl_parts, parse_fsl_bval, parse_fsl_bvec, read_fsl_scheme, write_fsl_scheme,
+    FSL_UNIT_ROUNDING_TOLERANCE,
 };
 pub use gradient::{GradientDirection, GradientFrame};
 pub use mrtrix::{read_mrtrix_scheme, write_mrtrix_scheme};
 pub use scheme::GradientScheme;
-pub use weighting::DiffusionWeighting;
+pub use weighting::{diffusivity_from_mm2_per_s, diffusivity_in_mm2_per_s, DiffusionWeighting};
 
 /// Default scanner-facing threshold separating baseline and weighted volumes,
 /// in seconds per square millimeter.
@@ -38,3 +39,5 @@ pub const DEFAULT_B0_THRESHOLD_SECONDS_PER_SQUARE_MILLIMETER: f64 = 50.0;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_units;

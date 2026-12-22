@@ -8,20 +8,18 @@
 //! - **Zero-allocation** (`build_tile_cdf_into`): writes into pre-allocated
 //!   slices, used by the production `clahe_2d_with_scratch` path.
 
+use ritk_statistics::{BinGrid, ClampOutOfRange};
+
+/// The CLAHE bin grid of one slice: `bins` equal intervals over the slice's
+/// finite `[v_min, v_max]`, the shared `ritk_statistics::BinGrid` index that
+/// global histogram equalization uses (#1468). Non-finite pixels map to no bin.
+pub(super) type ClaheGrid = BinGrid<ClampOutOfRange>;
+
 /// Build a normalised CDF for a single tile, returning a freshly allocated `Vec<f32>`.
 ///
 /// This is the legacy allocating path, preserved for the 2-D unit tests in
 /// `tests_clahe.rs`. The production path uses [`build_tile_cdf_into`] instead.
-///
-/// # Algorithm
-/// 1. Compute histogram with `bins` buckets over `[v_min, v_max]`.
-/// 2. Clip each bucket at threshold `C = max(1, clip_limit * n / bins)`.
-/// 3. Redistribute excess `E` uniformly: each bin gets `floor(E/bins)`,
-///    the first `E mod bins` bins each receive one extra count.
-/// 4. Compute cumulative sum and normalise to `[0, 1]` by dividing by `n`.
-///
-/// # Edge case
-/// When the tile is empty (`n == 0`), returns identity ramp `b/(bins-1)`.
+/// With `v_min == v_max` every finite pixel counts in bin 0.
 #[cfg(test)]
 pub(super) fn build_tile_cdf(
     tile_vals: &[f32],
@@ -30,52 +28,33 @@ pub(super) fn build_tile_cdf(
     bins: usize,
     clip_limit: f32,
 ) -> Vec<f32> {
-    let n = tile_vals.len();
-    if n == 0 {
-        return (0..bins).map(|b| b as f32 / (bins - 1) as f32).collect();
-    }
-
-    let span = v_max - v_min;
     let mut hist = vec![0u64; bins];
-
-    if span <= 0.0 {
-        hist[0] = n as u64;
-    } else {
-        for &v in tile_vals {
-            let normalized = ((v - v_min) / span).clamp(0.0, 1.0);
-            let bin = ((normalized * (bins as f32 - 1.0)).floor() as usize).min(bins - 1);
-            hist[bin] += 1;
-        }
+    let mut cdf = vec![0.0_f32; bins];
+    match ClaheGrid::uniform(v_min, v_max, bins) {
+        Ok(grid) => grid.accumulate(tile_vals.iter().copied(), &mut hist),
+        Err(_) => hist[0] = tile_vals.iter().filter(|v| v.is_finite()).count() as u64,
     }
-
-    clip_and_redistribute(&mut hist, n, bins, clip_limit);
-
-    let mut cdf = Vec::with_capacity(bins);
-    let mut cumsum = 0u64;
-    for &h in &hist {
-        cumsum += h;
-        cdf.push(cumsum as f32 / n as f32);
-    }
+    clipped_cdf(&mut hist, clip_limit, &mut cdf);
     cdf
 }
 
 /// Build a normalised CDF for a single tile, writing into pre-allocated slices.
 ///
 /// Writes the clipped histogram into `hist_out` and the normalised CDF into
-/// `cdf_out`. Both must have length `bins`.
+/// `cdf_out`. Both must have length `grid.bins()`.
 ///
 /// This is the zero-allocation variant used by the production
 /// `clahe_2d_with_scratch` path.
 ///
 /// # Algorithm
-/// 1. Compute histogram with `bins` buckets over `[v_min, v_max]`.
+/// 1. Count the tile's finite pixels into `grid` (`n_T` = finite count).
 /// 2. Clip each bucket at threshold `C = max(1, clip_limit * n_T / bins)`.
 /// 3. Redistribute excess `E` uniformly: each bin gets `floor(E/bins)`,
 ///    the first `E mod bins` bins each receive one extra count.
 /// 4. Compute cumulative sum and normalise to `[0, 1]` by dividing by `n_T`.
 ///
 /// # Edge case
-/// When the tile region is empty or `n_T == 0`, writes identity ramp `b/(bins-1)`.
+/// When the tile has no finite pixel, writes identity ramp `b/(bins-1)`.
 #[expect(clippy::too_many_arguments, reason = "ratchet RITK-LINT-1")]
 pub(super) fn build_tile_cdf_into(
     pixels: &[f32],
@@ -84,48 +63,39 @@ pub(super) fn build_tile_cdf_into(
     x0: usize,
     x1: usize,
     cols: usize,
-    v_min: f32,
-    v_max: f32,
-    bins: usize,
+    grid: &ClaheGrid,
     clip_limit: f32,
     hist_out: &mut [u64],
     cdf_out: &mut [f32],
 ) {
-    debug_assert_eq!(hist_out.len(), bins);
-    debug_assert_eq!(cdf_out.len(), bins);
-    let tile_rows = y1 - y0;
-    let tile_cols = x1 - x0;
-    let n = tile_rows * tile_cols;
+    debug_assert_eq!(hist_out.len(), grid.bins());
+    debug_assert_eq!(cdf_out.len(), grid.bins());
+    hist_out.fill(0);
+    for y in y0..y1 {
+        let row = &pixels[y * cols + x0..y * cols + x1];
+        grid.accumulate(row.iter().copied(), hist_out);
+    }
+    clipped_cdf(hist_out, clip_limit, cdf_out);
+}
+
+/// Clip `hist`, then write its normalised cumulative sum into `cdf`. The
+/// normaliser is the binned (finite) count, so NaN padding cannot hold the
+/// CDF below 1; an empty histogram yields the identity ramp `b/(bins-1)`.
+fn clipped_cdf(hist: &mut [u64], clip_limit: f32, cdf: &mut [f32]) {
+    let bins = hist.len();
+    let n = hist.iter().sum::<u64>() as usize;
     if n == 0 {
-        // Identity ramp: uniform CDF.
-        for (b, out) in cdf_out.iter_mut().enumerate() {
-            *out = b as f32 / (bins - 1) as f32;
+        let last = bins.saturating_sub(1).max(1) as f32;
+        for (b, out) in cdf.iter_mut().enumerate() {
+            *out = b as f32 / last;
         }
         return;
     }
-    hist_out.fill(0);
-    let span = v_max - v_min;
-    if span <= 0.0 {
-        // Uniform slice: all pixels map to bin 0.
-        hist_out[0] = n as u64;
-    } else {
-        for y in y0..y1 {
-            for x in x0..x1 {
-                let v = pixels[y * cols + x];
-                let normalized = ((v - v_min) / span).clamp(0.0, 1.0);
-                let bin = ((normalized * (bins as f32 - 1.0)).floor() as usize).min(bins - 1);
-                hist_out[bin] += 1;
-            }
-        }
-    }
-
-    clip_and_redistribute(hist_out, n, bins, clip_limit);
-
-    // Compute normalised CDF.
+    clip_and_redistribute(hist, n, bins, clip_limit);
     let mut cumsum = 0u64;
-    for (i, &h) in hist_out.iter().enumerate() {
+    for (out, &h) in cdf.iter_mut().zip(hist.iter()) {
         cumsum += h;
-        cdf_out[i] = cumsum as f32 / n as f32;
+        *out = cumsum as f32 / n as f32;
     }
 }
 

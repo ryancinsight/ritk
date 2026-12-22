@@ -21,3 +21,6 @@ pub use result::RegistrationResult;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod overlap_tests;

@@ -67,12 +67,10 @@ pub fn transform_to_displacement_field<B: Backend>(
     }
 
     let extract_component = |values: Vec<f32>| -> Image<f32, B, 3> {
-        Image::new(
+        Image::new_like(
             Tensor::<f32, B>::from_slice(dims, &values)
                 .expect("filter requires host-accessible tensors"),
-            *reference.origin(),
-            *reference.spacing(),
-            *reference.direction(),
+            reference,
         )
         .expect("displacement component tensor has the reference image rank")
     };

@@ -10,9 +10,8 @@ visible movement.
 
 ## Run the reference checks
 
-The native regression fixtures exercise the shared session rendering and
-presentation action adapter on Linux, macOS, and Windows. Real Win32 window
-lifecycle tests remain Windows-only. The open-path fixture measures a two-point
+The Windows regression fixtures exercise native-session rendering and the
+presentation action adapter. The open-path fixture measures a two-point
 path with physical offsets of 3 mm and 4 mm and checks a length of 5 mm. The closed-path fixture checks a square with 20 mm
 sides for an area of 400 mm² and a perimeter of 80 mm. The edit fixture moves
 a vertex and checks that its path grows from 7 mm to 11 mm on release.
@@ -46,42 +45,7 @@ cargo nextest run --locked -p ritk-snap -E '
 '
 ```
 
-### Standalone capture qualification
-
-Use the same retained Métis framebuffer on Linux, macOS, or Windows without
-launching a window or checking out Atlas. Install the capture decoder with
-`python -m pip install -r scripts/requirements-test.txt`. From the repository
-root, warm the exact test binary and run the bounded standalone capture:
-
-```sh
-cargo test --locked -p ritk-snap --features eframe-shell --lib --no-run
-python scripts/capture_manual_images.py --source-root . --repository . --capture-root output/manual-native --capture-record output/manual-native.json
-```
-
-The command generates the synthetic CT fixture by default. Supply
-`--study /path/to/ct-series` for an explicit external study directory. The
-three pinned Atlas process-runtime modules are verified before import; use
-`--runtime-root /path/to/verified-runtime` for offline qualification. Their
-revision and hashes are recorded in the standalone result. The wrapper rejects
-zero tests, nonzero exits, changed inputs, and missing or undecodable frames.
-
-The AsterSlice native capture workflow retains each platform's four
-1280 × 800 PNGs, execution record and logs, then compares decoded RGBA
-pixels and retains contact sheets and full-resolution difference images.
-Differences must be investigated rather than hidden by a tolerance.
-The standalone record is explicitly **not** admissible for publishing
-manual figures.
-
-For command-line capture on Linux and macOS, select `--metis-native` and a
-`--capture` destination. This uses the shared retained-frame application
-loop without an OS window. Interactive native Métis windows and folder
-dialogs still require Windows; the browser continues to use its own host
-transport. The compatibility shell remains separate.
-
-### Publication-grade manual capture
-
-Use the Atlas-backed command to regenerate publication-admissible walkthrough
-frames from the repository root. The following example uses PowerShell:
+On Windows, regenerate the walkthrough frames from the repository root.
 
 ```powershell
 $atlas = (Resolve-Path '../..').Path
@@ -380,14 +344,8 @@ IO has decoded the stored samples and applied modality rescale. `MONOCHROME2`
 keeps the mapped value and `MONOCHROME1` inverts it once after the VOI mapping.
 When `VOI LUT Function (0028,1056)` is absent, the viewer uses DICOM's default
 `LINEAR` function. Explicit `LINEAR_EXACT` and `SIGMOID` values select their
-specified equations. When a table-based `VOI LUT Sequence` and a usable
-`Window Center` / `Window Width` are both present, the viewer admits the
-source image and logs that it did not apply the table. The authored window is
-eligible only for a qualified acquired view; reformats still follow the normal
-window policy. A LUT-only image, or a volume requiring interpolation that
-cannot retain the authored window mapping, still fails at load rather than
-silently drawing an unqualified substitute. Unsupported VOI
-functions and mixed per-slice functions also remain explicit load errors.
+specified equations; an unsupported value or table-based `VOI LUT Sequence`
+fails at load instead of being approximated as a window.
 
 The workflow fixture stores signed samples `−10, 0, 10, 20`, applies slope `2`
 and intercept `−10`, and declares `MONOCHROME1` with `LINEAR_EXACT`. The
@@ -534,6 +492,78 @@ supply `--bundle` pointing to the packaged raster workstation under the Métis
 browser output directory and `--driver-url` pointing to a local ChromeDriver.
 Set `PYTHONPATH` to the Métis scripts directory for its browser driver helper.
 Both profiles retain the original pixel data, including burned-in text.
+
+### Profile ladder and export contract
+
+The viewer's **Basic** is `AnonymizationProfile::BasicReplaceUids` and its
+**Strict** is `AnonymizationProfile::Enhanced`
+(`crates/ritk-snap/src/presentation/native_session/export_profile.rs`). The
+library ladder in `crates/ritk-io/src/format/dicom/anonymize/profile.rs` is
+additive. Library **Basic** acts on the Table E.1-1 attributes and retains
+entity UIDs. **BasicReplaceUids** adds deterministic UID replacement for the
+study, series, SOP instance, frame of reference and irradiation event UIDs,
+and remaps the referenced and identity-bearing UIDs with them: Referenced SOP
+Instance UID, Instance Creator UID, Dimension Organization UID, the
+frame-of-reference reference UIDs (3006,0024) and (3006,00C2), Synchronization
+Frame of Reference UID, Device UID, Digital Signature UID, Storage Media
+File-Set UID and the UIDREF value (0040,A124). **Aggressive** additionally
+empties the study, series, acquisition and content dates and times and
+removes the study and series descriptions and protocol name. **Enhanced**
+additionally removes procedure-step details, content annotations and
+signature material. Every profile removes private tags (Table E.1-1 action X
+at the Basic level) and the stored overlay attributes of groups 6000–601E.
+Where two profile levels list the same tag, `tag_actions()` collapses the
+entries and the last one wins, so a UID-replacing level remaps tags that
+Basic removes instead of leaving the references dangling.
+
+Every export through `anonymize_object` also applies the contract in
+`crates/ritk-io/src/format/dicom/anonymize/mod.rs`: inherited
+de-identification assertions — Patient Identity Removed (0012,0062),
+De-identification Method (0012,0063) and De-identification Method Code
+Sequence (0012,0064) — are removed at every nesting level and none are
+written, because a scoped export does not attest to identity removal or
+Annex E conformance. The output is rewrapped in a fresh Part 10 envelope
+that keeps only the transfer syntax, storage SOP class and instance UID and
+carries RITK's implementation identifiers, so the source Implementation
+Class UID and Implementation Version Name never persist. Group 0002
+elements are removed from data sets at every sequence depth.
+
+The verification gate (`verify.rs`, `study.rs`) collects the prohibited set
+from each source object — patient name and ID, name components of three or
+more characters from both name fields, other patient IDs and names, and the
+accession number — and scans free-text VRs and OB, OW, OF and UN payloads
+read as lossy UTF-8, nested sequence items included; the pixel data elements
+(7FE0,0008)–(7FE0,0010) are excluded. The in-memory selection export
+(`buffers.rs`) returns no bytes at all when verification fails. The
+folder export behind the Windows viewer (`anonymize_dicom_selection` in
+`study.rs`) refuses a destination that overlaps the source or is not empty,
+and a run that fails after its first write removes the files it wrote before
+returning the error; `StudyAnonymizeError::Retained` names any written file
+whose removal failed.
+
+### Directory export from the command line and Python
+
+The `anonymize_pacs_export` example runs the Enhanced profile over a flat
+directory of DICOM files, then applies the structural export gate. Point it
+at a CT directory, for example a folder of downloaded skull CT instances:
+
+```sh
+cargo run --locked -p ritk-io --example anonymize_pacs_export -- "raw/study_001" "anon/study_001"
+```
+
+The example opts into destructive zero-fill of native top-level Pixel Data
+(`CleaningPolicy::Clean`); encapsulated and floating-point payloads fail
+per file instead. Its checks do not establish de-identification for sharing
+or conformance with PS 3.15 Annex E. On this version the directory run
+reports per-file failures as `AnonymizeStats.errors` entries pairing the
+source path with the message, and the Python binding
+(`anonymize_dicom_dir` in `crates/ritk-python`) returns the same pairs as
+`[[path, error_msg], ...]`; treat those diagnostics as identifier-bearing
+and do not publish them. The binding's tests in
+`crates/ritk-python/tests/test_dicom_anonymization.py` build synthetic
+multi-file CT studies (CT Image Storage instances written by the
+`source_study` fixture) and assert the numbered export, UID relationships,
+occupied-name handling and in-place refusal against them.
 
 ### Five-series CT initial selection
 
@@ -1890,6 +1920,18 @@ Temporary styled galleries are removed when the run ends. This checks browser
 input and RITK voxel selection, not clinical interpretation or compositor
 timing. The [embedding contract](../adr/0032-browser-semantic-snapshot.md)
 states the supported geometry and inspectable-ancestry requirement.
+
+## Capture the manual's workflow figures in the browser
+
+The DICOM workflow chapter's figures come from the packaged browser host,
+so they can be recaptured on any computer; the native capture below covers
+the Windows viewer. Build and serve the host as described in the browser
+packaging section, then run `scripts/capture_browser_manual_images.mjs`
+with Node and Puppeteer. The script opens the repository cranial CT,
+measures and calibrates a length, draws a polygon, and saves the six
+figures the chapter uses. Record the run in
+`docs/manual/images/dicom-browser-ct-capture.json`, including how many of
+the study's files were submitted.
 
 ## Build the AsterSlice executable and installer
 

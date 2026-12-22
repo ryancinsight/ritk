@@ -8,11 +8,15 @@
 mod opening;
 pub(crate) use opening::opening_window;
 
+use std::sync::Arc;
 use thiserror::Error;
 
 use crate::{AcquiredPlanes, LoadedVolume};
 use iris::color::{ColorMap, NamedColorMap, Normalized};
-use ritk_io::{DicomObjectModel, DicomReadMetadata, DicomSliceMetadata, DicomTag};
+use ritk_io::{
+    DicomObjectModel, DicomReadMetadata, DicomSliceMetadata, DicomTag, DicomValue, PixelSignedness,
+    VoiLut, VoiLutError,
+};
 
 /// Finite window width. Zero and negative widths make the display mapping undefined.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
@@ -99,6 +103,22 @@ pub(crate) fn file_window_for_plane(
     })
 }
 
+/// Read the VOI LUT Function (0028,1056) declared for an acquired depth
+/// plane: the plane's own declaration, else the shared (series) object's.
+/// A reformat, interpolation or unknown association has no qualified
+/// declaration, so the caller keeps the volume function.
+pub(crate) fn voi_function_for_plane(
+    volume: &LoadedVolume,
+    axis: usize,
+    index: usize,
+) -> Option<VoiLutFunction> {
+    let (metadata, slice) = qualified_window_source(volume, axis, index)?;
+    match resolve_object_function(&slice.preservation.object).ok()? {
+        Some(function) => Some(function),
+        None => resolve_object_function(&metadata.preservation.object).ok()?,
+    }
+}
+
 /// Resolve the metadata carrying the authored window, without guessing a
 /// source for reformatted or interpolated planes.
 pub(crate) fn qualified_window_source(
@@ -143,6 +163,88 @@ fn slice_file_window(
 
 const VOI_LUT_FUNCTION_TAG: DicomTag = DicomTag::new(0x0028, 0x1056);
 const VOI_LUT_SEQUENCE_TAG: DicomTag = DicomTag::new(0x0028, 0x3010);
+const LUT_DESCRIPTOR_TAG: DicomTag = DicomTag::new(0x0028, 0x3002);
+const LUT_DATA_TAG: DicomTag = DicomTag::new(0x0028, 0x3006);
+
+/// A slice's VOI transform: a window, or an acquired plane's table (PS3.3 C.11.2).
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum SliceVoi<'a> {
+    /// Window centre and width with the presentation's VOI LUT Function.
+    Window(WindowLevel),
+    /// The first VOI LUT Sequence item of the displayed plane.
+    Table(&'a VoiLut),
+}
+
+/// Read the table that presents an acquired plane with no usable file window.
+/// A plane with a usable window, a reformat, or an unreadable table has none.
+pub(crate) fn file_voi_lut_for_plane(
+    volume: &LoadedVolume,
+    axis: usize,
+    index: usize,
+) -> Option<VoiLut> {
+    if file_window_for_plane(volume, axis, index).is_some() {
+        return None;
+    }
+    let (metadata, slice) = qualified_window_source(volume, axis, index)?;
+    plane_voi_lut(metadata, slice)?.ok()
+}
+
+/// Decode each acquired axis-0 plane's table once. Neighbouring planes with
+/// equal tables share one allocation.
+pub(crate) fn acquired_voi_luts(volume: &LoadedVolume) -> Vec<Option<Arc<VoiLut>>> {
+    let mut tables: Vec<Option<Arc<VoiLut>>> = Vec::with_capacity(volume.shape[0]);
+    for index in 0..volume.shape[0] {
+        let table = file_voi_lut_for_plane(volume, 0, index).map(|table| match tables.last() {
+            Some(Some(previous)) if **previous == table => Arc::clone(previous),
+            _ => Arc::new(table),
+        });
+        tables.push(table);
+    }
+    tables
+}
+
+/// At load, check that each acquired plane without a usable window has a readable table.
+pub(crate) fn validate_voi_luts(volume: &LoadedVolume) -> Result<(), VoiLutError> {
+    for index in 0..volume.shape[0] {
+        if file_window_for_plane(volume, 0, index).is_some() {
+            continue;
+        }
+        if let Some((metadata, slice)) = qualified_window_source(volume, 0, index) {
+            plane_voi_lut(metadata, slice).transpose()?;
+        }
+    }
+    Ok(())
+}
+
+fn plane_voi_lut(
+    metadata: &DicomReadMetadata,
+    slice: &DicomSliceMetadata,
+) -> Option<Result<VoiLut, VoiLutError>> {
+    // Modality values are signed when stored samples are or rescale can go negative.
+    let signed = slice.pixel_representation == PixelSignedness::Signed
+        || slice.rescale_intercept < 0.0
+        || slice.rescale_slope < 0.0;
+    let read = |object: &DicomObjectModel| {
+        let node = object.get(VOI_LUT_SEQUENCE_TAG)?;
+        Some(match &node.value {
+            DicomValue::Sequence(items) => items
+                .first()
+                .ok_or(VoiLutError::Unreadable("VOI LUT Sequence"))
+                .and_then(|item| item.voi_lut(signed)),
+            _ => Err(VoiLutError::Unreadable("VOI LUT Sequence")),
+        })
+    };
+    read(&slice.preservation.object).or_else(|| read(&metadata.preservation.object))
+}
+
+/// Whether the first VOI LUT Sequence item carries a descriptor and data.
+fn has_voi_table(object: &DicomObjectModel) -> bool {
+    object.get(VOI_LUT_SEQUENCE_TAG).is_some_and(|node| {
+        matches!(&node.value, DicomValue::Sequence(items) if items.first().is_some_and(|item| {
+            item.get(LUT_DESCRIPTOR_TAG).is_some() && item.get(LUT_DATA_TAG).is_some()
+        }))
+    })
+}
 
 /// DICOM VOI LUT Function values admitted by the viewer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,8 +259,7 @@ pub enum VoiLutFunction {
 
 impl VoiLutFunction {
     /// Return the compact discriminant used by the GPU presentation uniform.
-    #[cfg(not(target_arch = "wasm32"))]
-    #[cfg(feature = "eframe-shell")]
+    #[cfg(any(windows, test))]
     pub(crate) const fn gpu_code(self) -> u32 {
         match self {
             Self::Linear => 0,
@@ -200,11 +301,12 @@ pub enum GrayscalePresentationError {
         /// Declared DICOM VOI LUT Function value.
         value: String,
     },
-    /// The object declares the table-based VOI LUT Sequence, which has no
-    /// implementation in the current viewer presentation path, and supplies no usable alternate window.
-    #[error("DICOM VOI LUT Sequence requires a usable alternative Window Center and Width")]
+    /// A slice without a usable window declares a VOI LUT Sequence whose
+    /// first item has no LUT Descriptor or LUT Data.
+    #[error("DICOM VOI LUT Sequence has no usable window and no LUT Descriptor and LUT Data")]
     UnsupportedVoiLutSequence,
-    /// Explicit VOI function values disagree across the loaded slices.
+    /// Retained for source compatibility with callers matching this error.
+    /// Mixed valid functions are now resolved per acquired plane.
     #[error("DICOM VOI LUT Function differs across slices")]
     InconsistentVoiFunction,
 }
@@ -325,9 +427,10 @@ impl GrayscalePresentation {
     /// Resolve monochrome and VOI metadata from a loaded volume.
     ///
     /// A non-DICOM volume has no metadata and therefore uses the DICOM
-    /// defaults `MONOCHROME2` and `LINEAR`. DICOM metadata is validated across
-    /// every admitted slice so a later slice cannot silently change the
-    /// display function selected for the volume.
+    /// defaults `MONOCHROME2` and `LINEAR`. DICOM metadata is validated
+    /// across every admitted slice; the display function selected here is
+    /// the volume default, and an acquired plane with its own declaration
+    /// overrides it per plane (see `for_plane`).
     pub fn for_volume(volume: &LoadedVolume) -> Result<Self, GrayscalePresentationError> {
         let Some(metadata) = volume.metadata.as_deref() else {
             return Ok(Self::default());
@@ -353,44 +456,71 @@ impl GrayscalePresentation {
             }
         };
 
-        let series_has_lut = has_voi_lut(&metadata.preservation.object);
+        let series_object = &metadata.preservation.object;
+        let series_has_lut = has_voi_lut(series_object);
         if series_has_lut && metadata.slices.is_empty() {
             return Err(GrayscalePresentationError::UnsupportedVoiLutSequence);
         }
-        let mut resolved = None;
+        // Only explicit VOI LUT Function (0028,1056) declarations take part
+        // in resolution: a slice that declares nothing has made no
+        // declaration, so it cannot conflict with another slice's declared
+        // function (ritk #1282). Declarations are validated, but slices are
+        // no longer required to agree — each acquired plane is presented
+        // with its own declared function (see `for_plane`). The volume
+        // function resolved here is the default for planes that declare
+        // nothing and for whole-volume consumers: the shared (series)
+        // declaration when one exists, else the single distinct slice
+        // declaration, else the DICOM default Linear when the slice
+        // declarations genuinely disagree.
+        let mut slice_function = None;
+        let mut mixed = false;
         for slice in &metadata.slices {
             let object = &slice.preservation.object;
-            let function = resolve_object_function(object)?.unwrap_or(VoiLutFunction::Linear);
+            let declared = resolve_object_function(object)?;
+            let has_table = has_voi_table(object)
+                || (!has_voi_lut(object) && series_has_lut && has_voi_table(series_object));
             if (series_has_lut || has_voi_lut(object))
-                && slice_file_window(slice, || Some(function)).is_none()
+                && slice_file_window(slice, || declared).is_none()
+                && !has_table
             {
                 return Err(GrayscalePresentationError::UnsupportedVoiLutSequence);
             }
-            if let Some(previous) = resolved {
-                if previous != function {
-                    return Err(GrayscalePresentationError::InconsistentVoiFunction);
+            if let Some(function) = declared {
+                match slice_function {
+                    None => slice_function = Some(function),
+                    Some(previous) if previous != function => mixed = true,
+                    _ => {}
                 }
-            } else {
-                resolved = Some(function);
             }
         }
 
         // A manually assembled or multi-frame metadata record may carry the
         // transform on the series preservation object rather than a slice.
-        let series_function = resolve_object_function(&metadata.preservation.object)?;
-        if let Some(function) = series_function {
-            if let Some(previous) = resolved {
-                if previous != function {
-                    return Err(GrayscalePresentationError::InconsistentVoiFunction);
-                }
-            } else {
-                resolved = Some(function);
-            }
-        }
+        let series_function = resolve_object_function(series_object)?;
+        let voi_function = match series_function {
+            Some(function) => function,
+            None if mixed => VoiLutFunction::Linear,
+            None => slice_function.unwrap_or(VoiLutFunction::Linear),
+        };
         Ok(Self {
-            voi_function: resolved.unwrap_or(VoiLutFunction::Linear),
+            voi_function,
             invert,
         })
+    }
+
+    /// This presentation as applied to one acquired plane: the plane's own
+    /// declared VOI LUT Function (0028,1056) when it has a qualified
+    /// source, resolved exactly like its file window; the volume function
+    /// for reformats, other axes, and planes that declare nothing
+    /// (ritk #1282).
+    pub(crate) fn for_plane(self, volume: &LoadedVolume, axis: usize, index: usize) -> Self {
+        match voi_function_for_plane(volume, axis, index) {
+            Some(function) => Self {
+                voi_function: function,
+                ..self
+            },
+            None => self,
+        }
     }
 
     /// Map a modality value through the selected window and presentation.
@@ -404,9 +534,31 @@ impl GrayscalePresentation {
         }
     }
 
+    /// Map a modality value through an authored VOI LUT and presentation.
+    #[inline]
+    pub(crate) fn apply_table(self, table: &VoiLut, value: f64) -> u8 {
+        let scaled = (table.normalized(value).clamp(0.0, 1.0) * 255.0).round();
+        #[expect(clippy::cast_possible_truncation, reason = "normalized display byte")]
+        let mapped = scaled as u8;
+        if self.invert {
+            255_u8.saturating_sub(mapped)
+        } else {
+            mapped
+        }
+    }
+
+    /// Map a modality value through the slice's window or table.
+    #[inline]
+    pub(crate) fn apply_voi(self, voi: SliceVoi<'_>, value: f64) -> u8 {
+        match voi {
+            SliceVoi::Window(window) => self.apply(window, value),
+            SliceVoi::Table(table) => self.apply_table(table, value),
+        }
+    }
+
     /// Resolve the width and function together before uploading either
     /// uniform. The shaders already implement the exact transfer function.
-    #[cfg(all(not(target_arch = "wasm32"), feature = "eframe-shell"))]
+    #[cfg(any(windows, test))]
     pub(crate) fn gpu_mapping(self, window: WindowLevel) -> (f32, u32) {
         let (voi_function, width) = window.display_mapping(self.voi_function);
         let mapped = Self {
@@ -420,8 +572,7 @@ impl GrayscalePresentation {
     }
 
     /// Return the compact presentation bitfield used by the GPU uniform.
-    #[cfg(not(target_arch = "wasm32"))]
-    #[cfg(feature = "eframe-shell")]
+    #[cfg(any(windows, test))]
     pub(crate) const fn gpu_code(self) -> u32 {
         self.voi_function.gpu_code() | if self.invert { 4 } else { 0 }
     }
@@ -437,7 +588,16 @@ pub(crate) fn map_scalar_value(
     window_level: WindowLevel,
     colormap: NamedColorMap,
 ) -> [u8; 4] {
-    let norm = Normalized::from_u8(presentation.apply(window_level, f64::from(value)));
+    map_display_value(f64::from(value), presentation, window_level, colormap)
+}
+
+pub(crate) fn map_display_value(
+    value: f64,
+    presentation: GrayscalePresentation,
+    window_level: WindowLevel,
+    colormap: NamedColorMap,
+) -> [u8; 4] {
+    let norm = Normalized::from_u8(presentation.apply(window_level, value));
     let [red, green, blue, _] = colormap.sample(norm).to_rgba8();
     [red, green, blue, 255]
 }

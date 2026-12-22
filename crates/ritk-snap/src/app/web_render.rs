@@ -2,6 +2,7 @@
 
 use super::SnapApp;
 use crate::presentation::PresentationFrame;
+use crate::render::grayscale::SliceVoi;
 use crate::render::{
     map_scalar_value, FrameRenderScratch, GrayscalePresentation, ProjectionStatistic,
     SlabProjection,
@@ -16,20 +17,23 @@ impl SnapApp {
             return Ok(());
         };
         let window_level = self.browser_window_level();
-        let slice_index = match self.axis {
-            0 => self.viewer_state.slice_index,
-            1 => self.coronal_slice,
-            _ => self.sagittal_slice,
-        };
-        let slice_index = crate::volume::physical_plane(&self.image_browse, self.axis, slice_index);
-        frame.render_slice_into(
+        let slice_index = self.displayed_plane(self.axis);
+        let table = self.followed_file_table(self.axis, slice_index);
+        let voi = table.map_or(SliceVoi::Window(window_level), SliceVoi::Table);
+        frame.render_voi_slice_into(
             volume,
-            self.axis,
-            slice_index,
-            window_level,
+            (self.axis, slice_index),
+            voi,
             self.colormap,
             false,
+            self.show_graphic_overlays,
             scratch,
+        )?;
+        frame.overlay_labels(
+            self.label_editor.as_ref(),
+            volume.shape,
+            self.axis,
+            slice_index,
         )?;
         frame.apply_zoom_pan(self.zoom, self.pan_offset, &mut scratch.rgba)
     }
@@ -47,18 +51,24 @@ impl SnapApp {
                 "browser orthogonal presentation requires three frames"
             ));
         }
-        let indices = [0_usize, 1, 2].map(|axis| {
-            crate::volume::physical_plane(&self.image_browse, axis, self.axis_slice_info(axis).0)
-        });
+        let indices = [0_usize, 1, 2].map(|axis| self.displayed_plane(axis));
         for (axis, frame) in frames.iter_mut().enumerate() {
-            frame.render_slice_into(
+            let table = self.followed_file_table(axis, indices[axis]);
+            let window = SliceVoi::Window(self.browser_window_level());
+            frame.render_voi_slice_into(
                 volume,
-                axis,
-                indices[axis],
-                self.browser_window_level(),
+                (axis, indices[axis]),
+                table.map_or(window, SliceVoi::Table),
                 self.colormap,
                 false,
+                self.show_graphic_overlays,
                 scratch,
+            )?;
+            frame.overlay_labels(
+                self.label_editor.as_ref(),
+                volume.shape,
+                axis,
+                indices[axis],
             )?;
             frame.apply_zoom_pan(self.zoom, self.pan_offset, &mut scratch.rgba)?;
         }

@@ -61,6 +61,12 @@ impl PySynConfig {
 }
 
 /// Register a moving image to a fixed image using greedy SyN.
+///
+/// Raises:
+///     ValueError: if sigma_smooth is negative, NaN or infinite (0 disables
+///         smoothing).
+///     RuntimeError: if the images differ in shape, origin, spacing or
+///         direction, or registration fails.
 #[pyfunction]
 #[pyo3(signature = (fixed, moving, opts = None))]
 pub fn syn_register(
@@ -70,6 +76,7 @@ pub fn syn_register(
     opts: Option<PySynConfig>,
 ) -> RitkResult<(PyImage, PyImage)> {
     let opts = opts.unwrap_or_default();
+    super::super::smoothing_sigma("sigma_smooth", opts.sigma_smooth)?;
     let inputs = load_matching_inputs(fixed, moving)?;
 
     py.detach(|| {

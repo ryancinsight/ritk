@@ -195,13 +195,17 @@ where
         backend: &B,
     ) -> anyhow::Result<Tensor<T, B>> {
         let coefficients = gaia_cartesian::index_to_world_linear(
-            self.spacing().to_array(),
+            self.spacing()
+                .to_array()
+                .map(gaia_cartesian::AxisSpacing::from_base),
             self.direction().inner().rows(),
         );
         // The CPU path accepts innermost-first index columns.
         let m: [[T; D]; D] = from_fn(|column| {
             from_fn(|output_axis| {
-                <T as eunomia::FloatElement>::from_f64(coefficients[output_axis][D - 1 - column])
+                <T as eunomia::FloatElement>::from_f64(
+                    *coefficients[output_axis][D - 1 - column].as_base(),
+                )
             })
         });
         let origin_t = self.origin_narrowed();
@@ -238,7 +242,8 @@ where
         n: usize,
         backend: &B,
     ) -> anyhow::Result<Tensor<T, B>> {
-        let weights = self.curvilinear_outer_weights();
+        let grid = self.grid_ref();
+        let weights = grid.curvilinear_outer_weights();
         let src = indices.as_slice();
         let mut out = vec![<T as eunomia::NumericElement>::ZERO; n * D];
         for (idx, o) in src.chunks_exact(D).zip(out.chunks_exact_mut(D)) {
@@ -248,7 +253,7 @@ where
             let mut world = [0.0; D];
             world[D - 1] = radius * angle.sin();
             world[D - 2] = radius * angle.cos();
-            self.curvilinear_outer_forward(&weights, &index, &mut world);
+            grid.curvilinear_outer_forward(&weights, &index, &mut world);
             for (dst, value) in o.iter_mut().zip(world) {
                 *dst = <T as eunomia::FloatElement>::from_f64(value);
             }
@@ -273,11 +278,12 @@ where
         backend: &B,
     ) -> anyhow::Result<Tensor<T, B>> {
         let inverse = if D > 2 {
-            Some(self.curvilinear_outer_inverse()?)
+            Some(self.grid_ref().curvilinear_outer_inverse()?)
         } else {
             None
         };
-        let weights = self.curvilinear_outer_weights();
+        let grid = self.grid_ref();
+        let weights = grid.curvilinear_outer_weights();
         let src = points.as_slice();
         let mut out = vec![<T as eunomia::NumericElement>::ZERO; n * D];
         for (p, o) in src.chunks_exact(D).zip(out.chunks_exact_mut(D)) {
@@ -288,7 +294,7 @@ where
                 index[D - 1] = sample;
                 index[D - 2] = beam;
                 if let Some(inverse) = &inverse {
-                    self.curvilinear_outer_recover(&weights, inverse, &world, &mut index);
+                    grid.curvilinear_outer_recover(&weights, inverse, &world, &mut index);
                 }
             }
             for (dst, value) in o.iter_mut().zip(index.into_iter().rev()) {
@@ -498,10 +504,15 @@ where
 impl<T: Scalar, B: ComputeBackend, const D: usize> Image<T, B, D> {
     fn cartesian_world_to_index_coefficients(&self) -> Option<[[f64; D]; D]> {
         let inverse = self.direction().try_inverse()?;
-        Some(gaia_cartesian::world_to_index_linear(
-            self.spacing().to_array(),
-            inverse.inner().rows(),
-        ))
+        Some(
+            gaia_cartesian::world_to_index_linear(
+                self.spacing()
+                    .to_array()
+                    .map(gaia_cartesian::AxisSpacing::from_base),
+                inverse.inner().rows(),
+            )
+            .map(|row| row.map(|value| *value.as_base())),
+        )
     }
 }
 

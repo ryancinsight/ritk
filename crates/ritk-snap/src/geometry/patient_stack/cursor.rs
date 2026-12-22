@@ -34,7 +34,7 @@ impl PatientStack {
 
     /// Orthogonal projection solves the Gram system for the two stored IOP
     /// directions, which may be rounded and need not be exactly orthonormal.
-    /// Nearest-plane ties retain the lower displayed index. Outside a sampled
+    /// Nearest-plane ties retain the lower physical index. Outside a sampled
     /// slab we mark the nearest image red, including singleton acquisitions.
     pub(crate) fn project_cursor(&self, point: Vector3, target: &Self) -> Option<CursorProjection> {
         if self.frame != target.frame {

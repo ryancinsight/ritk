@@ -11,14 +11,12 @@ use super::*;
 /// The Métis host owns the visible window, finite event wait, framebuffer
 /// presentation and terminal cleanup. When `capture` is supplied, the window
 /// is hidden and the session closes after its first idle event batch, then
-/// writes the final composed RITK framebuffer. On other native targets capture
-/// uses a bounded offscreen surface; interactive launch without capture is not
-/// yet available.
+/// writes the final composed RITK framebuffer. macOS uses AppKit for interactive windows. Non-Windows captures use a bounded offscreen surface.
 ///
 /// # Errors
 /// Returns a DICOM load, frame conversion, native-host, or capture error. A
 /// missing path and a host destruction before a requested capture are errors.
-/// A non-Windows invocation without a capture destination also returns an error.
+/// A capture-only invocation without a capture destination also returns an error.
 #[must_use = "the session outcome records host and viewer transitions"]
 pub fn run_native_viewer(
     initial_path: impl AsRef<Path>,
@@ -42,7 +40,7 @@ pub fn run_native_viewer(
 /// RITK discovers the startup study, loads `initial_series_uid` into panel 1,
 /// and loads `comparison_series_uid` into panel 2. The two panels retain
 /// independent slice, zoom, pan and cine state. Both identifiers must name
-/// different series in the selected study directory. Non-Windows hosts require
+/// different series in the selected study directory. Hosts without an interactive adapter require
 /// a capture destination.
 ///
 /// # Errors
@@ -75,7 +73,7 @@ pub fn run_native_comparison_viewer(
 ///
 /// # Errors
 /// Returns the same DICOM load, frame conversion, native-host, and capture
-/// errors as [`run_native_viewer`]. Non-Windows hosts require a capture destination.
+/// errors as [`run_native_viewer`]. Hosts without an interactive adapter require a capture destination.
 #[must_use = "the session outcome records host and viewer transitions"]
 pub fn run_native_responsive_viewer(
     initial_path: impl AsRef<Path>,
@@ -101,13 +99,33 @@ pub(crate) fn run_native_session(
     capture_application: bool,
     comparison_series_uid: Option<&str>,
 ) -> Result<NativeViewerOutcome> {
-    #[cfg(not(windows))]
+    present(
+        initial_path,
+        initial_series_uid,
+        capture,
+        presentation_mode,
+        capture_application,
+        comparison_series_uid,
+        None,
+    )
+}
+
+pub(super) fn present(
+    initial_path: Option<&Path>,
+    initial_series_uid: Option<&str>,
+    capture: Option<&Path>,
+    presentation_mode: NativePresentationSelection,
+    capture_application: bool,
+    comparison_series_uid: Option<&str>,
+    review: Option<super::review::Review>,
+) -> Result<NativeViewerOutcome> {
+    #[cfg(not(any(windows, target_os = "macos")))]
     anyhow::ensure!(
         capture.is_some(),
-        "interactive Métis host requires Windows; supply a capture destination"
+        "interactive Métis host requires Windows or macOS; supply a capture destination"
     );
     let observation = Arc::new(NativeViewerObservation::default());
-    let session = startup::create_session(
+    let mut session = startup::create_session(
         initial_path,
         initial_series_uid,
         capture.is_some(),
@@ -116,6 +134,46 @@ pub(crate) fn run_native_session(
         comparison_series_uid,
         Arc::clone(&observation),
     )?;
+    if let Some(settings) = review {
+        settings.apply(&mut session, initial_series_uid)?;
+    }
+    present_session(session, capture, &observation)
+}
+
+/// Start an OpenSDT Patient tab backed by a private local workspace catalog.
+///
+/// # Errors
+/// Returns an error if the database or native host is unavailable.
+pub fn run_native_patient_viewer(
+    database: &Path,
+    capture: Option<&Path>,
+) -> Result<NativeViewerOutcome> {
+    #[cfg(not(any(windows, target_os = "macos")))]
+    anyhow::ensure!(
+        capture.is_some(),
+        "this host requires a capture destination"
+    );
+    let observation = Arc::new(NativeViewerObservation::default());
+    let mut session = startup::create_session(
+        None,
+        None,
+        capture.is_some(),
+        NativePresentationSelection::Responsive,
+        capture.is_some(),
+        None,
+        Arc::clone(&observation),
+    )?;
+    session.anonymize_overlay = capture.is_some();
+    session.patient_tab = Some(super::patient::PatientTab::open(database)?);
+    session.refresh_frame()?;
+    present_session(session, capture, &observation)
+}
+
+fn present_session(
+    session: NativeViewerSession,
+    capture: Option<&Path>,
+    observation: &NativeViewerObservation,
+) -> Result<NativeViewerOutcome> {
     #[cfg(windows)]
     {
         let config = WindowConfig::with_visibility(
@@ -132,8 +190,14 @@ pub(crate) fn run_native_session(
         run_native_application(&config, session, EVENT_WAIT)
             .map_err(|error| anyhow!("Métis native viewer host failed: {error}"))?;
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     super::headless::run(session)?;
+    #[cfg(target_os = "macos")]
+    if capture.is_some() {
+        super::headless::run(session)?;
+    } else {
+        super::macos::run(session)?;
+    }
 
     let final_frame = observation
         .final_frame

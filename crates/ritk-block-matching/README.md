@@ -83,7 +83,10 @@ For acquisition-aware geometry, use
 `BlockMatchingConfig::from_transducer_bandwidth`. Both derive an axial
 half-length, map it explicitly onto the selected `[z, y, x]` axis, assign the
 two transverse radii, and validate the resulting block/search geometry before
-matching begins.
+matching begins. The transducer inputs are aequitas `Velocity`, `Frequency` and
+`Length` quantities plus a validated `FractionalBandwidth`, so an image spacing
+in millimetres enters as `Length::from_unit::<Millimeter>` and cannot be read
+as metres.
 
 Use `DisplacementField::valid_mask(minimum_peak_similarity)` to validate the
 parallel field arrays and select finite, confidence-qualified blocks. Use

@@ -1,4 +1,4 @@
-use crate::errors::RitkResult;
+use crate::errors::{RitkPyError, RitkResult};
 use crate::image::PyImage;
 use pyo3::prelude::*;
 use ritk_filter::GaussianSigma;
@@ -71,13 +71,14 @@ pub fn lddmm_register(
     opts: Option<PyLddmmConfig>,
 ) -> RitkResult<(PyImage, PyImage)> {
     let opts = opts.unwrap_or_default();
+    let kernel_sigma = GaussianSigma::try_new(opts.kernel_sigma).map_err(RitkPyError::value)?;
     let inputs = load_matching_inputs(fixed, moving)?;
 
     py.detach(|| {
         let config = LddmmConfig {
             max_iterations: opts.max_iterations,
             num_time_steps: opts.num_time_steps,
-            kernel_sigma: GaussianSigma::new_unchecked(opts.kernel_sigma),
+            kernel_sigma,
             learning_rate: opts.learning_rate,
             regularization_weight: opts.regularization_weight,
             ..Default::default()

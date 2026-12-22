@@ -296,3 +296,16 @@ fn reformat_geometry_rejects_irregular_depth_and_uses_displayed_pixel_order() {
         [true, false, false]
     );
 }
+
+#[test]
+fn nominal_tilt_keeps_measured_patient_planes() {
+    let mut v = read([10, 12, 14], Some("2.25.259"));
+    for s in &mut v.metadata.as_mut().expect("metadata").slices {
+        s.gantry_tilt = Some(degrees(18.5));
+    }
+    assert!(v
+        .load_status(String::new())
+        .contains("Gantry tilt reported"));
+    let stack = PatientStack::from_volume(&v).expect("measured geometry remains usable");
+    assert_eq!(millimetres(&stack.distances), [0., 2., 4.]);
+}

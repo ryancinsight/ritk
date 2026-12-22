@@ -14,6 +14,10 @@ use crate::interpolation::shared::OutOfBoundsMode;
 ///   (or use weight renormalization for B-Spline). Default.
 /// - `ZeroPad`: out-of-bounds samples return `0.0`, preventing spurious
 ///   correlation peaks in MI-based registration metrics.
+///
+/// An image with a zero extent on any axis has no voxel to clamp to: every
+/// interpolator then returns `0.0` for every query under both policies,
+/// matching ITK's `ResampleImageFilter` `DefaultPixelValue` (#1463).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum BoundsPolicy {
     /// Clamp to the nearest edge voxel (or renormalize weights for B-Spline).
@@ -38,9 +42,11 @@ impl BoundsPolicy {
 }
 
 pub mod bspline;
+pub mod gaussian;
 pub mod linear;
 pub mod nearest;
 pub mod sinc;
+pub mod sinc_window;
 
 #[cfg(test)]
 mod tests_sinc;

@@ -97,9 +97,11 @@ fn every_signed_permutation_round_trips_world_positions() -> Result<()> {
 }
 
 /// An identity-tagged image advances world X along tensor axis 0, so the
-/// header lists that axis first: `dim = 2 3 4`, `pixdim = 0.5 2 4`,
-/// `originator = -7 5 -2` (SPM: `round(-origin / spacing) + 1`), and file X
-/// varies fastest through the depth index.
+/// header lists that axis first: `dim = 2 3 4`, `pixdim = 0.5 2 4`. File Y
+/// advances `-y` (#1675), so the row axis is reversed: voxel 0 moves to
+/// `(4, -8 + 2·2, 12)` and `originator = -7 -1 -2` (SPM:
+/// `round(-origin / step) + 1`, steps `(0.5, -2, 4)`). File X varies fastest
+/// through the depth index.
 #[test]
 fn an_identity_image_writes_its_depth_axis_as_file_x() -> Result<()> {
     let directory = tempdir()?;
@@ -117,29 +119,34 @@ fn an_identity_image_writes_its_depth_axis_as_file_x() -> Result<()> {
     let originator = [253, 255, 257].map(|offset| read_le::<i16>(&header, offset));
     assert_eq!(dims, [2, 3, 4], "dim[1..=3]");
     assert_eq!(pixdim, [0.5, 2.0, 4.0], "pixdim[1..=3]");
-    assert_eq!(originator, [-7, 5, -2], "originator[0..3]");
+    assert_eq!(originator, [-7, -1, -2], "originator[0..3]");
 
-    // File voxel (fx, fy, fz) is tensor voxel (fx, fy, fz) = fx·12 + fy·4 + fz.
+    // File voxel (fx, fy, fz) is tensor voxel (fx, 2 - fy, fz) = fx·12 +
+    // (2 - fy)·4 + fz.
     let payload = std::fs::read(path.with_extension("img"))?;
     let stored: Vec<f32> = payload
         .chunks_exact(4)
         .map(|bytes| read_le::<f32>(bytes, 0))
         .collect();
     let expected: Vec<f32> = (0..4u8)
-        .flat_map(|fz| (0..3u8).flat_map(move |fy| (0..2u8).map(move |fx| fx * 12 + fy * 4 + fz)))
+        .flat_map(|fz| {
+            (0..3u8).flat_map(move |fy| (0..2u8).map(move |fx| fx * 12 + (2 - fy) * 4 + fz))
+        })
         .map(f32::from)
         .collect();
     assert_eq!(stored, expected);
     Ok(())
 }
 
-/// File X advances world X and file Z advances world Z.
+/// File X advances world X, file Y world `-y` and file Z world Z: SPM's
+/// default frame, RAS `diag(-1, 1, 1)`, in LPS (#1675).
 ///
 /// The oracle is a header this crate did not write: `dim = 2 3 4`,
 /// `pixdim = 1 10 100`. Tensor index `(depth, row, col)` is `(z, y, x)`, so
-/// `(0, 0, 1)` is the second X sample at world `(1, 0, 0)` and `(3, 0, 0)` is
-/// the fourth Z slice at world `(0, 0, 300)`. An identity direction instead
-/// makes the depth index advance world X.
+/// `(0, 0, 1)` is the second X sample at world `(1, 0, 0)`, `(0, 1, 0)` the
+/// second Y row at `(0, -10, 0)` and `(3, 0, 0)` the fourth Z slice at world
+/// `(0, 0, 300)`. An identity direction instead makes the depth index advance
+/// world X.
 #[test]
 fn a_hand_built_analyze_axes_advance_their_world_axes() -> Result<()> {
     let directory = tempdir()?;
@@ -162,7 +169,7 @@ fn a_hand_built_analyze_axes_advance_their_world_axes() -> Result<()> {
     );
     assert_eq!(
         loaded.continuous_index_to_physical_point(&Point::new([0.0, 1.0, 0.0])),
-        Point::new([0.0, 10.0, 0.0])
+        Point::new([0.0, -10.0, 0.0])
     );
     assert_eq!(
         loaded.continuous_index_to_physical_point(&Point::new([3.0, 0.0, 0.0])),

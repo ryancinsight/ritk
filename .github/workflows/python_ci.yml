@@ -96,14 +96,58 @@ jobs:
           echo "scripts_tests=$scripts_tests" >> "$GITHUB_OUTPUT"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
+  windows-repair-tool:
+    name: Build Windows DICOM repair tool
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: 1.97.0
+
+      - name: Add MSYS2 UCRT64 runtime to PATH
+        shell: bash
+        run: echo 'C:/msys64/ucrt64/bin' >> $GITHUB_PATH
+
+      - name: Build and stage the locked release executable
+        shell: pwsh
+        run: |
+          cargo build --locked --release -p ritk-io --example repair_dicom_study
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = Join-Path $metadata.target_directory "release/examples/repair_dicom_study.exe"
+          $stage = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP "ritk-windows-repair")
+          Copy-Item -LiteralPath $exe -Destination $stage.FullName
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ritk-windows-repair-${{ github.sha }}
+          path: ${{ runner.temp }}/ritk-windows-repair/repair_dicom_study.exe
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
   build-and-smoke-test:
     name: Python ${{ matrix.python-version }} / ${{ matrix.os }}
     # The Python 3.9 toolcache has Noble builds, but not Ubuntu 26.04 builds.
     runs-on: ${{ matrix.runner || matrix.os }}
-    needs: changes
-    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && (needs.changes.outputs.python == 'true' || needs.changes.outputs.scripts_tests == 'true'))
-    # Windows is the binding matrix path at about 15 minutes; retain one full
-    # observed runtime for dependency and runner variance.
+    needs: [changes, windows-repair-tool]
+    # Non-matrix events skip the shared tool because their only cell is Linux.
+    # A full matrix must never proceed without its exact-run Windows artifact.
+    if: >-
+      ${{ always() && !cancelled() && needs.changes.result == 'success'
+          && ((github.event_name != 'schedule' && github.event_name != 'workflow_dispatch')
+              || needs.windows-repair-tool.result == 'success')
+          && (github.event_name != 'pull_request'
+              || (!github.event.pull_request.draft
+                  && (needs.changes.outputs.python == 'true'
+                      || needs.changes.outputs.scripts_tests == 'true'))) }}
     timeout-minutes: 30
     defaults:
       run:
@@ -257,16 +301,39 @@ jobs:
           python -m pip uninstall -y ritk || true
           python -m pip install --force-reinstall --no-deps --no-index --find-links dist ritk-python
 
+      - name: Download the shared Windows repair executable
+        if: runner.os == 'Windows'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: ritk-windows-repair-${{ github.sha }}
+          path: ${{ runner.temp }}/ritk-windows-repair
+
+      - name: Set the Windows repair executable path
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path -ErrorAction Stop (Join-Path $env:RUNNER_TEMP "ritk-windows-repair/repair_dicom_study.exe")).Path
+          "RITK_REPAIR_STUDY_BIN=$exe" >> $env:GITHUB_ENV
+
       - name: Build DICOM repair executable before timed Python tests
-        if: github.event_name != 'pull_request' || needs.changes.outputs.python == 'true'
+        if: runner.os != 'Windows' && (github.event_name != 'pull_request' || needs.changes.outputs.python == 'true')
         shell: bash
         run: |
           set -euo pipefail
           cargo build --locked --release -p ritk-io --example repair_dicom_study
           target="$(cargo metadata --locked --no-deps --format-version 1 | python -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')"
           exe="$target/release/examples/repair_dicom_study"
-          if [[ "$RUNNER_OS" == "Windows" ]]; then exe="$exe.exe"; fi
           printf 'RITK_REPAIR_STUDY_BIN=%s\n' "$exe" >> "$GITHUB_ENV"
+
+      - name: Compare the installed diffusion binding with the native CLI
+        if: runner.os == 'Linux' && matrix.python-version == '3.12' && (github.event_name != 'pull_request' || needs.changes.outputs.python == 'true')
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked --release -p ritk-cli --bin ritk
+          target="$(cargo metadata --locked --no-deps --format-version 1 | python -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')"
+          test -x "$target/release/ritk"
+          printf 'RITK_CLI=%s\n' "$target/release/ritk" >> "$GITHUB_ENV"
 
       - name: Run Python parity and smoke tests
         if: github.event_name != 'pull_request' || needs.changes.outputs.python == 'true'
@@ -274,6 +341,7 @@ jobs:
           pytest
           crates/ritk-python/tests/test_dicom_anonymization.py
           crates/ritk-python/tests/test_dicom_tm_compatibility.py
+          crates/ritk-python/tests/test_dicom_syntax_matrix.py
           crates/ritk-python/tests/test_diffusion.py
           crates/ritk-python/tests/test_python_api_parity.py
           crates/ritk-python/tests/test_segmentation_bindings.py
@@ -297,13 +365,67 @@ jobs:
         run: python crates/ritk-python/tests/python_api_drift_report.py
 
       - name: Install cargo-nextest
-        if: github.event_name != 'pull_request' || needs.changes.outputs.python == 'true'
+        if: runner.os != 'Windows' && (github.event_name != 'pull_request' || needs.changes.outputs.python == 'true')
         uses: taiki-e/install-action@f47c9687269207d6b374de4134cb8b1fa5b49649 # cargo-nextest
 
       - name: Run Rust unit tests
-        if: github.event_name != 'pull_request' || needs.changes.outputs.python == 'true'
+        if: runner.os != 'Windows' && (github.event_name != 'pull_request' || needs.changes.outputs.python == 'true')
         run: cargo nextest run -p ritk-python --lib
         timeout-minutes: 10
+
+  # Keep Rust unit coverage on every Windows interpreter, without putting
+  # its debug build behind the release wheel on the same timeout budget.
+  windows-rust-tests:
+    name: Windows Rust tests / Python ${{ matrix.python-version }}
+    runs-on: windows-latest
+    needs: changes
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ${{ fromJSON(needs.changes.outputs.matrix).python-version }}
+    defaults:
+      run:
+        working-directory: ritk
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          path: ritk
+          persist-credentials: false
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: 1.97.0
+
+      - name: Cache Rust unit-test artifacts
+        uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32
+        with:
+          workspaces: "ritk -> target"
+          key: python-${{ matrix.python-version }}-abi3-windows-unit
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Set up Rust test Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Add MSYS2 UCRT64 runtime to PATH
+        shell: bash
+        run: echo 'C:/msys64/ucrt64/bin' >> $GITHUB_PATH
+
+      - name: Install Python test dependencies
+        run: python -m pip install -r crates/ritk-python/requirements-test.txt
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@f47c9687269207d6b374de4134cb8b1fa5b49649 # cargo-nextest
+
+      - name: Run Rust unit tests
+        run: cargo nextest run -p ritk-python --lib
+        timeout-minutes: 10
+
 
   free-threaded-contract:
     name: CPython 3.15t free-threaded contract
@@ -356,7 +478,7 @@ jobs:
   aggregate:
     name: RITK Required Python Gate
     if: always()
-    needs: [changes, build-and-smoke-test, free-threaded-contract]
+    needs: [changes, windows-repair-tool, build-and-smoke-test, windows-rust-tests, free-threaded-contract]
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -365,10 +487,16 @@ jobs:
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
           PR_DRAFT: ${{ github.event.pull_request.draft }}
+          FULL_MATRIX: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+          WINDOWS_RUST_RESULT: ${{ needs.windows-rust-tests.result }}
         run: |
           set -euo pipefail
           if [[ "$PR_DRAFT" == "true" ]]; then
             echo "Draft pull requests do not satisfy the required Python gate."
+            exit 1
+          fi
+          if [[ "$FULL_MATRIX" == "true" && "$WINDOWS_RUST_RESULT" != "success" ]]; then
+            echo "The full matrix requires successful Windows Rust tests."
             exit 1
           fi
           failures="$(jq -r 'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | .key' <<< "$NEEDS_JSON")"

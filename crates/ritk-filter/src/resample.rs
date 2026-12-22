@@ -10,7 +10,6 @@ use ritk_image::tensor::Tensor;
 use ritk_interpolation::Interpolator;
 use ritk_spatial::{Direction, Point, Spacing};
 use ritk_transform::Transform;
-use std::marker::PhantomData;
 
 /// Coeus-native 3-D resampling operations.
 pub mod native;
@@ -43,7 +42,8 @@ where
     transform: T,
     interpolator: I,
     default_pixel_value: f64,
-    _phantom: PhantomData<fn() -> B>,
+    // Only beam/sweep grids need the reference for native batch transforms.
+    mapped_reference: Option<Image<f32, B, D>>,
 }
 
 impl<B, T, I, const D: usize> ResampleImageFilter<B, T, I, D>
@@ -79,7 +79,7 @@ where
             transform,
             interpolator,
             default_pixel_value: 0.0,
-            _phantom: PhantomData::<fn() -> B>,
+            mapped_reference: None,
         }
     }
 
@@ -91,16 +91,20 @@ where
 
     /// Create from a reference image.
     ///
-    /// Uses metadata (size, origin, spacing, direction) from the reference image.
+    /// Sample on the full reference grid. A non-Cartesian reference retains a shared tensor handle for batch coordinate conversion.
     pub fn new_from_reference(reference: &Image<f32, B, D>, transform: T, interpolator: I) -> Self {
-        Self::new(
+        let mut filter = Self::new(
             reference.shape(),
             *reference.origin(),
             *reference.spacing(),
             *reference.direction(),
             transform,
             interpolator,
-        )
+        );
+        if !reference.coordinate_map().is_cartesian() {
+            filter.mapped_reference = Some(reference.clone());
+        }
+        filter
     }
 
     /// Apply filter to an input image.
@@ -110,8 +114,11 @@ where
             .resample_indices(input, output_indices)
             .reshape(self.size);
 
+        if let Some(reference) = &self.mapped_reference {
+            return Image::new_like(output_data, reference).expect("output has reference shape");
+        }
         Image::new(output_data, self.origin, self.spacing, self.direction)
-            .expect("resampling constructss a tensor with the configured image rank")
+            .expect("resampling constructs a tensor with the configured image rank")
     }
 
     /// Resample the values for one block of output grid indices: map output
@@ -192,6 +199,11 @@ where
     }
 
     fn indices_to_physical(&self, indices: Tensor<f32, B>) -> Tensor<f32, B> {
+        if let Some(reference) = &self.mapped_reference {
+            return reference
+                .index_to_world_native(&indices)
+                .expect("valid reference grid indices");
+        }
         let indices = indices
             .to_vec()
             .expect("resampling requires backend evaluation to succeed");

@@ -125,3 +125,31 @@ fn gradient_is_zero_at_perfect_correlation_optimum() {
         );
     }
 }
+
+/// Regression for #1176: 64³ CT-like `f32` samples (mean 1000, spread 5) with
+/// a moving copy perturbed by spread 1. The unshifted single-pass moments in
+/// `f32` read 0.88 against the `f64` value 0.98; shifting by the detached means
+/// first keeps the loss at the `f64` reference.
+#[test]
+fn offset_f32_volume_matches_f64_reference() {
+    let n = 64usize * 64 * 64;
+    let fixed: Vec<f32> = (0..n)
+        .map(|i| (1000.0 + 5.0 * (i as f64 * 0.37).sin()) as f32)
+        .collect();
+    let moving: Vec<f32> = fixed
+        .iter()
+        .enumerate()
+        .map(|(i, &v)| (f64::from(v) + (i as f64 * 0.11).cos()) as f32)
+        .collect();
+    let var32 = |data: &[f32]| {
+        let tensor = Tensor::<f32, B>::from_slice_on([data.len()], data, &SequentialBackend)
+            .expect("test fixture tensor build failed");
+        Var::new(tensor, false).expect("test fixture Var build failed")
+    };
+    let loss = normalized_cross_correlation(&var32(&moving), &var32(&fixed));
+    let got = f64::from(loss.tensor.as_slice()[0]);
+    let widen = |x: &[f32]| x.iter().map(|&v| f64::from(v)).collect::<Vec<_>>();
+    let reference = neg_ncc_reference(&widen(&moving), &widen(&fixed));
+    assert!(got.abs() <= 1.0, "loss {got}");
+    assert!((got - reference).abs() < 1e-4, "loss {got} vs {reference}");
+}

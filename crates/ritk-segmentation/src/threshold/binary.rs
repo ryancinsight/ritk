@@ -140,7 +140,7 @@ impl BinaryThreshold {
         B: coeus_core::ComputeBackend,
         B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
-        ritk_image::Image::from_flat_on(
+        ritk_image::Image::from_flat_like_on(
             apply_binary_threshold_to_slice(
                 image.data_slice()?,
                 self.lower,
@@ -148,10 +148,7 @@ impl BinaryThreshold {
                 self.inside_value,
                 self.outside_value,
             ),
-            image.shape(),
-            *image.origin(),
-            *image.spacing(),
-            *image.direction(),
+            image,
             backend,
         )
     }
@@ -208,13 +205,8 @@ pub fn binary_threshold<B: Backend, const D: usize>(
     let tensor = Tensor::<f32, B>::from_slice_on(shape, &output, &device)
         .expect("invariant: segmentation output length matches shape");
 
-    Image::new(
-        tensor,
-        *image.origin(),
-        *image.spacing(),
-        *image.direction(),
-    )
-    .expect("invariant: segmentation output tensor preserves the image rank")
+    Image::new_like(tensor, image)
+        .expect("invariant: segmentation output tensor preserves the image rank")
 }
 
 // ── Core implementation ───────────────────────────────────────────────────────

@@ -1,9 +1,8 @@
 //! Demons-family registration algorithms: Thirion, Diffeomorphic, and Symmetric Demons.
 
 use crate::errors::{RitkPyError, RitkResult};
-use crate::image::{image_to_vec, into_py_image, vec_to_image, PyImage};
+use crate::image::{image_to_vec, into_py_image, vec_to_image, vec_to_image_like, PyImage};
 use pyo3::prelude::*;
-use ritk_filter::GaussianSigma;
 use ritk_registration::demons::{
     DemonsConfig, DiffeomorphicDemonsRegistration, LevelSetMotionRegistration,
     SymmetricDemonsRegistration, ThirionDemonsRegistration,
@@ -31,6 +30,8 @@ use ritk_spatial::{Direction, Point, Spacing};
 /// Raises:
 ///     RuntimeError: if the images differ in shape, origin, spacing or
 ///         direction (resample onto the fixed grid first), or registration fails.
+///     ValueError: if sigma_diffusion is negative, NaN or infinite (0 disables
+///         diffusion smoothing).
 #[pyfunction]
 #[pyo3(signature = (fixed, moving, max_iterations=50, sigma_diffusion=1.0))]
 pub fn demons_register(
@@ -40,6 +41,7 @@ pub fn demons_register(
     max_iterations: usize,
     sigma_diffusion: f64,
 ) -> RitkResult<(PyImage, PyImage)> {
+    let sigma_diffusion = super::smoothing_sigma("sigma_diffusion", sigma_diffusion)?;
     let (fixed_vals, fixed_shape) = image_to_vec(fixed.inner.as_ref());
     let (moving_vals, moving_shape) = image_to_vec(moving.inner.as_ref());
 
@@ -51,15 +53,13 @@ pub fn demons_register(
     }
     super::ensure_same_grid("moving image", &fixed.inner, &moving.inner)?;
 
-    let fixed_origin = *fixed.inner.origin();
-    let fixed_spacing = *fixed.inner.spacing();
-    let fixed_direction = *fixed.inner.direction();
+    let grid = fixed.inner.clone();
     let [nz, ny, nx] = fixed_shape;
 
     py.detach(|| {
         let config = DemonsConfig {
             max_iterations,
-            sigma_diffusion: GaussianSigma::new(sigma_diffusion),
+            sigma_diffusion,
             sigma_fluid: None,
             max_step_length: 2.0,
         };
@@ -69,13 +69,7 @@ pub fn demons_register(
     })
     .map_err(RitkPyError::runtime)
     .map(|result| {
-        let warped_image = vec_to_image(
-            result.warped,
-            fixed_shape,
-            fixed_origin,
-            fixed_spacing,
-            fixed_direction,
-        );
+        let warped_image = vec_to_image_like(result.warped, fixed_shape, &grid);
         let n = nz * ny * nx;
         let mut disp_packed = Vec::with_capacity(3 * n);
         disp_packed.extend_from_slice(&result.disp_z);
@@ -113,6 +107,8 @@ pub fn demons_register(
 /// Raises:
 ///     RuntimeError: if the images differ in shape, origin, spacing or
 ///         direction (resample onto the fixed grid first), or registration fails.
+///     ValueError: if sigma_diffusion is negative, NaN or infinite (0 disables
+///         diffusion smoothing).
 #[pyfunction]
 #[pyo3(signature = (fixed, moving, max_iterations=50, sigma_diffusion=1.5, n_squarings=6))]
 pub fn diffeomorphic_demons_register(
@@ -123,6 +119,7 @@ pub fn diffeomorphic_demons_register(
     sigma_diffusion: f64,
     n_squarings: usize,
 ) -> RitkResult<(PyImage, PyImage)> {
+    let sigma_diffusion = super::smoothing_sigma("sigma_diffusion", sigma_diffusion)?;
     let (fixed_vals, fixed_shape) = image_to_vec(fixed.inner.as_ref());
     let (moving_vals, moving_shape) = image_to_vec(moving.inner.as_ref());
 
@@ -134,15 +131,13 @@ pub fn diffeomorphic_demons_register(
     }
     super::ensure_same_grid("moving image", &fixed.inner, &moving.inner)?;
 
-    let fixed_origin = *fixed.inner.origin();
-    let fixed_spacing = *fixed.inner.spacing();
-    let fixed_direction = *fixed.inner.direction();
+    let grid = fixed.inner.clone();
     let [nz, ny, nx] = fixed_shape;
 
     py.detach(|| {
         let config = DemonsConfig {
             max_iterations,
-            sigma_diffusion: GaussianSigma::new(sigma_diffusion),
+            sigma_diffusion,
             sigma_fluid: None,
             max_step_length: 2.0,
         };
@@ -155,13 +150,7 @@ pub fn diffeomorphic_demons_register(
     })
     .map_err(RitkPyError::runtime)
     .map(|result| {
-        let warped_image = vec_to_image(
-            result.warped,
-            fixed_shape,
-            fixed_origin,
-            fixed_spacing,
-            fixed_direction,
-        );
+        let warped_image = vec_to_image_like(result.warped, fixed_shape, &grid);
         let n = nz * ny * nx;
         let mut disp_packed = Vec::with_capacity(3 * n);
         disp_packed.extend_from_slice(&result.disp_z);
@@ -203,6 +192,8 @@ pub fn diffeomorphic_demons_register(
 /// Raises:
 ///     RuntimeError: if the images differ in shape, origin, spacing or
 ///         direction (resample onto the fixed grid first), or registration fails.
+///     ValueError: if smoothing_sigma is negative, NaN or infinite (0 disables
+///         smoothing).
 #[pyfunction]
 #[pyo3(signature = (fixed, moving, number_of_iterations=20, smoothing_sigma=1.0, intensity_difference_threshold=0.001))]
 pub fn level_set_motion_register(
@@ -213,6 +204,7 @@ pub fn level_set_motion_register(
     smoothing_sigma: f32,
     intensity_difference_threshold: f32,
 ) -> RitkResult<(PyImage, PyImage)> {
+    super::smoothing_sigma("smoothing_sigma", f64::from(smoothing_sigma))?;
     let (fixed_vals, fixed_shape) = image_to_vec(fixed.inner.as_ref());
     let (moving_vals, moving_shape) = image_to_vec(moving.inner.as_ref());
 
@@ -224,9 +216,7 @@ pub fn level_set_motion_register(
     }
     super::ensure_same_grid("moving image", &fixed.inner, &moving.inner)?;
 
-    let fixed_origin = *fixed.inner.origin();
-    let fixed_spacing = *fixed.inner.spacing();
-    let fixed_direction = *fixed.inner.direction();
+    let grid = fixed.inner.clone();
     let [nz, ny, nx] = fixed_shape;
 
     py.detach(|| {
@@ -240,13 +230,7 @@ pub fn level_set_motion_register(
     })
     .map_err(RitkPyError::runtime)
     .map(|result| {
-        let warped_image = vec_to_image(
-            result.warped,
-            fixed_shape,
-            fixed_origin,
-            fixed_spacing,
-            fixed_direction,
-        );
+        let warped_image = vec_to_image_like(result.warped, fixed_shape, &grid);
         let n = nz * ny * nx;
         let mut disp_packed = Vec::with_capacity(3 * n);
         disp_packed.extend_from_slice(&result.disp_z);
@@ -282,6 +266,8 @@ pub fn level_set_motion_register(
 /// Raises:
 ///     RuntimeError: if the images differ in shape, origin, spacing or
 ///         direction (resample onto the fixed grid first), or registration fails.
+///     ValueError: if sigma_diffusion is negative, NaN or infinite (0 disables
+///         diffusion smoothing).
 #[pyfunction]
 #[pyo3(signature = (fixed, moving, max_iterations=50, sigma_diffusion=1.5))]
 pub fn symmetric_demons_register(
@@ -291,6 +277,7 @@ pub fn symmetric_demons_register(
     max_iterations: usize,
     sigma_diffusion: f64,
 ) -> RitkResult<(PyImage, PyImage)> {
+    let sigma_diffusion = super::smoothing_sigma("sigma_diffusion", sigma_diffusion)?;
     let (fixed_vals, fixed_shape) = image_to_vec(fixed.inner.as_ref());
     let (moving_vals, moving_shape) = image_to_vec(moving.inner.as_ref());
 
@@ -302,15 +289,13 @@ pub fn symmetric_demons_register(
     }
     super::ensure_same_grid("moving image", &fixed.inner, &moving.inner)?;
 
-    let fixed_origin = *fixed.inner.origin();
-    let fixed_spacing = *fixed.inner.spacing();
-    let fixed_direction = *fixed.inner.direction();
+    let grid = fixed.inner.clone();
     let [nz, ny, nx] = fixed_shape;
 
     py.detach(|| {
         let config = DemonsConfig {
             max_iterations,
-            sigma_diffusion: GaussianSigma::new(sigma_diffusion),
+            sigma_diffusion,
             sigma_fluid: None,
             max_step_length: 2.0,
         };
@@ -320,13 +305,7 @@ pub fn symmetric_demons_register(
     })
     .map_err(RitkPyError::runtime)
     .map(|result| {
-        let warped_image = vec_to_image(
-            result.warped,
-            fixed_shape,
-            fixed_origin,
-            fixed_spacing,
-            fixed_direction,
-        );
+        let warped_image = vec_to_image_like(result.warped, fixed_shape, &grid);
         let n = nz * ny * nx;
         let mut disp_packed = Vec::with_capacity(3 * n);
         disp_packed.extend_from_slice(&result.disp_z);

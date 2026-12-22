@@ -143,3 +143,25 @@ fn native_warp_rejects_mismatched_component_geometry() {
         "warp: displacement y component geometry differs from z component geometry"
     );
 }
+
+/// #1179: a warp through a beam-space displacement field keeps its map.
+#[test]
+fn native_warp_keeps_a_beam_space_field_map() {
+    let field = ritk_image::test_support::phased_array_image();
+    let output = warp_image(&field, &field, &field, &field).expect("zero field warp is valid");
+    assert_eq!(output.coordinate_map(), field.coordinate_map());
+
+    let cartesian = Image::from_flat_on(
+        vec![0.0; field.shape().iter().product()],
+        field.shape(),
+        *field.origin(),
+        *field.spacing(),
+        *field.direction(),
+        &SequentialBackend,
+    )
+    .expect("same grid without the beam map");
+    assert!(
+        warp_image(&field, &field, &field, &cartesian).is_err(),
+        "a component on another coordinate map is rejected"
+    );
+}

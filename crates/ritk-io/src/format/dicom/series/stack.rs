@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use aequitas::systems::si::{quantities::Length, units::Millimeter};
-use anyhow::{bail, Context, Result};
+use anyhow::Result;
 use arrayvec::ArrayString;
 use ritk_dicom::DicomTag;
 
@@ -22,11 +22,20 @@ pub(super) const ACQUISITION_NUMBER: DicomTag = DicomTag::new(0x0020, 0x0012);
 pub(super) const DIFFUSION_B_VALUE: DicomTag = DicomTag::new(0x0018, 0x9087);
 pub(super) const DIFFUSION_GRADIENT_ORIENTATION: DicomTag = DicomTag::new(0x0018, 0x9089);
 pub(super) const IMAGE_POSITION_PATIENT: DicomTag = DicomTag::new(0x0020, 0x0032);
-const DIFFUSION_MICRO: f64 = 1_000_000.0;
+pub(super) mod contrast;
+mod diffusion;
+mod repeats;
+pub(super) use diffusion::DiffusionAttribute;
+use diffusion::{diffusion_scalar, parse_diffusion_direction};
 /// Two patient positions closer than this are the same plane.
 const COINCIDENT_POSITION_MM: f64 = 0.01;
 
 pub(super) struct CatalogInstance {
+    pub(super) number: Option<i32>,
+    pub(super) location: Option<f64>,
+    pub(super) orientation: Option<[f64; 6]>,
+    pub(super) contrast: contrast::Contrast,
+    pub(super) secondary_capture: bool,
     pub(super) uid: ArrayString<64>,
     pub(super) description: String,
     pub(super) modality: ArrayString<16>,
@@ -42,10 +51,13 @@ pub(super) fn acquisition_stack_key(
     echo_numbers: Option<&str>,
     temporal_position: Option<&str>,
     acquisition_number: Option<&str>,
-    diffusion_b_value: Option<&[u8]>,
-    diffusion_direction: Option<&[u8]>,
+    diffusion_b_value: Option<DiffusionAttribute<'_>>,
+    diffusion_direction: Option<DiffusionAttribute<'_>>,
 ) -> Result<AcquisitionStackKey> {
     Ok(AcquisitionStackKey {
+        isolated: None,
+        repeat: None,
+        contrast: Default::default(),
         echoes: integer_list(echo_numbers, "EchoNumbers")?,
         temporal_position: single_integer(temporal_position, "TemporalPositionIdentifier")?,
         acquisition_number: single_integer(acquisition_number, "AcquisitionNumber")?,
@@ -79,17 +91,29 @@ pub(super) fn parse_patient_position(text: Option<&str>) -> Option<[Length; 3]> 
 pub(super) fn partition_catalog_instances(
     mut instances: Vec<CatalogInstance>,
 ) -> Vec<DicomSeriesInfo> {
-    relax_acquisition_without_coincident_positions(&mut instances);
+    resolve_stacks(&mut instances);
     let mut groups: Vec<Group> = Vec::new();
+    // Ambiguous MR series can yield one group per image.
+    let mut indices = HashMap::new();
     for instance in instances {
-        if let Some(group) = groups
-            .iter_mut()
-            .find(|group| group.uid == instance.uid && group.stack == instance.stack)
-        {
+        let key = (
+            instance.uid,
+            instance.stack.clone(),
+            instance.secondary_capture,
+        );
+        let index = *indices.entry(key).or_insert(groups.len());
+        if let Some(group) = groups.get_mut(index) {
+            group.missing_position |= instance.position.is_none();
+            if group.common_position != instance.position {
+                group.common_position = None;
+            }
             group.paths.push(instance.path);
             continue;
         }
         groups.push(Group {
+            secondary_capture: instance.secondary_capture,
+            common_position: instance.position,
+            missing_position: instance.position.is_none(),
             uid: instance.uid,
             description: instance.description,
             modality: instance.modality,
@@ -100,6 +124,7 @@ pub(super) fn partition_catalog_instances(
         });
     }
 
+    drop(indices);
     let mut by_uid: HashMap<ArrayString<64>, Vec<usize>> = HashMap::new();
     for (index, group) in groups.iter().enumerate() {
         by_uid.entry(group.uid).or_default().push(index);
@@ -115,26 +140,61 @@ pub(super) fn partition_catalog_instances(
         }
     }
 
-    groups
-        .into_iter()
-        .zip(qualifiers)
-        .map(|(mut group, qualifier)| {
-            group.paths.sort();
-            DicomSeriesInfo {
-                series_instance_uid: group.uid,
-                series_description: group.description,
-                modality: group.modality,
-                patient_id: group.patient_id,
-                file_paths: group.paths,
-                series_number: group.series_number,
-                stack_key: group.stack,
-                stack_qualifier: qualifier,
+    let mut output = Vec::with_capacity(groups.len());
+    for (mut group, qualifier) in groups.into_iter().zip(qualifiers) {
+        group.paths.sort();
+        // A CT surview can contain multiple exposures at exactly one IPP.
+        // Secondary captures can mix dose sheets and screenshots of arbitrary
+        // sizes. Expose each image independently without inventing spacing.
+        let split = group.paths.len() > 1
+            && group.modality.as_str() == "CT"
+            && ((group.secondary_capture && group.missing_position)
+                || group.common_position.is_some());
+        let mut entry = DicomSeriesInfo {
+            series_instance_uid: group.uid,
+            series_description: group.description,
+            modality: group.modality,
+            patient_id: group.patient_id,
+            file_paths: group.paths,
+            series_number: group.series_number,
+            stack_key: group.stack,
+            stack_qualifier: qualifier,
+            mr_stack: None,
+            source_index: None,
+        };
+        if split {
+            let kind = if group.secondary_capture {
+                "secondary capture"
+            } else {
+                "same-position image"
+            };
+            tracing::warn!(
+                count = entry.file_paths.len(),
+                kind,
+                "Opening CT images as separate catalog entries"
+            );
+            for (i, path) in std::mem::take(&mut entry.file_paths)
+                .into_iter()
+                .enumerate()
+            {
+                let label = format!("{kind} {}", i + 1);
+                output.push(DicomSeriesInfo {
+                    file_paths: vec![path],
+                    stack_qualifier: Some(match &entry.stack_qualifier {
+                        Some(prefix) => format!("{prefix} · {label}"),
+                        None => label,
+                    }),
+                    ..entry.clone()
+                });
             }
-        })
-        .collect()
+        } else {
+            output.push(entry);
+        }
+    }
+    output
 }
 
-fn stack_qualifiers(keys: &[AcquisitionStackKey]) -> Vec<Option<String>> {
+pub(super) fn stack_qualifiers(keys: &[AcquisitionStackKey]) -> Vec<Option<String>> {
     let Some(first) = keys.first() else {
         return Vec::new();
     };
@@ -220,85 +280,14 @@ fn qualifier_text(
             None => "direction unspecified".to_owned(),
         });
     }
+    if let Some(i) = key.isolated {
+        parts.push(format!("uncertain MR position · individual image {i}"));
+    }
+    if let Some(n) = key.repeat {
+        parts.push(format!("inferred repeat {n} · verify grouping"));
+    }
+    key.contrast.append(&mut parts);
     parts.join(" · ")
-}
-
-fn diffusion_scalar(bytes: Option<&[u8]>, name: &str) -> Result<Option<i64>> {
-    let Some(components) = diffusion_components(bytes, name)? else {
-        return Ok(None);
-    };
-    if components.len() != 1 {
-        bail!("DICOM {name} must contain one number");
-    }
-    Ok(Some(components[0]))
-}
-
-fn parse_diffusion_direction(bytes: Option<&[u8]>) -> Result<Option<[i64; 3]>> {
-    let Some(components) = diffusion_components(bytes, "Diffusion Gradient Orientation")? else {
-        return Ok(None);
-    };
-    let [x, y, z] = components.as_slice() else {
-        bail!("DICOM Diffusion Gradient Orientation must contain three numbers");
-    };
-    Ok(Some([*x, *y, *z]))
-}
-
-fn diffusion_components(bytes: Option<&[u8]>, name: &str) -> Result<Option<Vec<i64>>> {
-    let Some(bytes) = bytes.filter(|bytes| !bytes.is_empty()) else {
-        return Ok(None);
-    };
-    if bytes_are_decimal_text(bytes) {
-        let text = std::str::from_utf8(bytes).context("invalid DICOM decimal")?;
-        let text = text.trim_end_matches([' ', '\0']);
-        if text.is_empty() {
-            return Ok(None);
-        }
-        let mut values = Vec::new();
-        for component in text.split('\\') {
-            let component = component.trim();
-            if !component.is_empty() {
-                values.push(scale_decimal(component, name)?);
-            }
-        }
-        return Ok(Some(values));
-    }
-    if !bytes.len().is_multiple_of(8) {
-        bail!("DICOM {name} is not a decimal or a binary float");
-    }
-    let mut values = Vec::new();
-    for chunk in bytes.chunks_exact(8) {
-        let mut bits = [0_u8; 8];
-        bits.copy_from_slice(chunk);
-        values.push(scale_finite(f64::from_le_bytes(bits), name)?);
-    }
-    Ok(Some(values))
-}
-
-fn bytes_are_decimal_text(bytes: &[u8]) -> bool {
-    let Some(end) = bytes.iter().rposition(|byte| *byte != 0 && *byte != b' ') else {
-        return false;
-    };
-    bytes[..=end]
-        .iter()
-        .all(|byte| matches!(byte, b'0'..=b'9' | b'.' | b'-' | b'+' | b'\\' | b'e' | b'E'))
-}
-
-fn scale_decimal(text: &str, name: &str) -> Result<i64> {
-    let value = text
-        .parse::<f64>()
-        .with_context(|| format!("invalid DICOM {name}"))?;
-    scale_finite(value, name)
-}
-
-fn scale_finite(value: f64, name: &str) -> Result<i64> {
-    if !value.is_finite() {
-        bail!("DICOM {name} is not finite");
-    }
-    let scaled = (value * DIFFUSION_MICRO).round();
-    if !scaled.is_finite() || scaled > i64::MAX as f64 || scaled < i64::MIN as f64 {
-        bail!("DICOM {name} is out of range");
-    }
-    Ok(scaled as i64)
 }
 
 fn format_micro(value: i64) -> String {
@@ -362,6 +351,60 @@ fn single_integer(text: Option<&str>, name: &str) -> Result<Option<i32>> {
     }
 }
 
+pub(super) fn resolve_stacks(instances: &mut [CatalogInstance]) {
+    relax_acquisition_without_coincident_positions(instances);
+    contrast::resolve(instances);
+    repeats::resolve(instances);
+    isolate_ambiguous(instances);
+}
+
+// Run only on affected UIDs after separating contrasts. Both folder and
+// dropped-file catalogs must retain every image when a grid cannot be fit.
+fn isolate_ambiguous(instances: &mut [CatalogInstance]) {
+    use crate::format::dicom::reader::scan::mr_order::{plan, Plane};
+    if !instances
+        .iter()
+        .any(|i| i.modality.as_str() == "MR" && i.position.is_none())
+    {
+        return;
+    }
+    let mut groups = HashMap::new();
+    for (index, item) in instances
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| i.modality.as_str() == "MR")
+    {
+        groups
+            .entry((item.uid, item.stack.clone()))
+            .or_insert_with(Vec::new)
+            .push(index);
+    }
+    for indices in groups.into_values() {
+        if indices.iter().all(|&i| instances[i].position.is_none())
+            || indices.iter().all(|&i| instances[i].position.is_some())
+        {
+            continue;
+        }
+        let mut planes = indices
+            .iter()
+            .map(|&i| {
+                let item = &instances[i];
+                Plane {
+                    position: item.position.map(|p| p.map(|l| l.in_unit::<Millimeter>())),
+                    orientation: item.orientation,
+                    location: item.location,
+                    number: item.number,
+                }
+            })
+            .collect::<Vec<_>>();
+        if plan(&mut planes).is_none() {
+            for (number, i) in indices.into_iter().enumerate() {
+                instances[i].stack.isolated = Some(number + 1);
+            }
+        }
+    }
+}
+
 fn relax_acquisition_without_coincident_positions(instances: &mut [CatalogInstance]) {
     let mut buckets: HashMap<(ArrayString<64>, AcquisitionStackKey), Vec<usize>> = HashMap::new();
     for (index, instance) in instances.iter().enumerate() {
@@ -383,6 +426,11 @@ fn relax_acquisition_without_coincident_positions(instances: &mut [CatalogInstan
 }
 
 fn acquisitions_share_a_position(instances: &[CatalogInstance], indices: &[usize]) -> bool {
+    if indices.iter().all(|&i| {
+        instances[i].stack.acquisition_number == instances[indices[0]].stack.acquisition_number
+    }) {
+        return false;
+    }
     for (offset, left_index) in indices.iter().enumerate() {
         for right_index in indices.iter().skip(offset + 1) {
             let left = &instances[*left_index];
@@ -415,6 +463,9 @@ fn positions_coincide(left: [Length; 3], right: [Length; 3]) -> bool {
 }
 
 struct Group {
+    secondary_capture: bool,
+    common_position: Option<[Length; 3]>,
+    missing_position: bool,
     uid: ArrayString<64>,
     description: String,
     modality: ArrayString<16>,
@@ -425,64 +476,4 @@ struct Group {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{acquisition_stack_key, stack_qualifiers};
-    use crate::format::dicom::series::types::AcquisitionStackKey;
-
-    fn key(echoes: &[i32], temporal: Option<i32>, acquisition: Option<i32>) -> AcquisitionStackKey {
-        AcquisitionStackKey {
-            echoes: echoes.to_vec(),
-            temporal_position: temporal,
-            acquisition_number: acquisition,
-            ..AcquisitionStackKey::default()
-        }
-    }
-
-    #[test]
-    fn uniform_keys_have_no_qualifier() {
-        let keys = [key(&[1], None, Some(1)), key(&[1], None, Some(1))];
-        assert_eq!(stack_qualifiers(&keys), [None, None]);
-    }
-
-    #[test]
-    fn qualifiers_name_only_the_component_that_splits_the_series() {
-        assert_eq!(
-            stack_qualifiers(&[key(&[1], None, Some(4)), key(&[2], None, Some(4))]),
-            [Some("echo 1".to_owned()), Some("echo 2".to_owned())]
-        );
-        assert_eq!(
-            stack_qualifiers(&[key(&[], Some(1), None), key(&[], Some(2), None)]),
-            [Some("phase 1".to_owned()), Some("phase 2".to_owned())]
-        );
-        assert_eq!(
-            stack_qualifiers(&[key(&[], None, Some(1)), key(&[], None, Some(2))]),
-            [
-                Some("acquisition 1".to_owned()),
-                Some("acquisition 2".to_owned())
-            ]
-        );
-    }
-
-    #[test]
-    fn malformed_optional_integers_are_absent_and_zero_stays_distinct() {
-        let parsed =
-            acquisition_stack_key(Some("1\\2"), Some(" 3 "), None, None, None).expect("stack key");
-        assert_eq!(parsed, key(&[1, 2], Some(3), None));
-        assert_eq!(
-            acquisition_stack_key(Some("  "), None, Some(""), None, None).expect("absent"),
-            key(&[], None, None)
-        );
-        assert_eq!(
-            acquisition_stack_key(Some("x"), None, None, None, None).expect("malformed echo"),
-            key(&[], None, None)
-        );
-        assert_eq!(
-            acquisition_stack_key(None, Some("1\\2"), None, None, None).expect("malformed phase"),
-            key(&[], None, None)
-        );
-        let b0 = acquisition_stack_key(None, None, None, Some(b"0"), None).expect("b 0");
-        let absent = acquisition_stack_key(None, None, None, None, None).expect("no b");
-        assert_ne!(b0.diffusion_b_value, absent.diffusion_b_value);
-        assert_eq!(b0.diffusion_b_value, Some(0));
-    }
-}
+mod tests;

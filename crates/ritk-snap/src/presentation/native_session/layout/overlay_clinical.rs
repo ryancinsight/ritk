@@ -127,7 +127,7 @@ pub(crate) fn append_scale_bar(
 
 /// Demographic corners for one composed view.
 ///
-/// Mirrors the eframe four-corner layout without duplicating the title and
+/// Mirrors the viewer's four-corner layout without duplicating the title and
 /// footer bars: patient data top-left, series data top-right, spacing and
 /// zoom bottom-left, cursor readout bottom-right. Anonymized panes blank
 /// patient corners while keeping modality and measurements.
@@ -154,7 +154,7 @@ pub(crate) fn append_clinical_corners(
     let lower_height = bottom - middle - orientation_height / 2 - OVERLAY_MARGIN;
     let left_edge = panel_x + OVERLAY_MARGIN;
     let right_edge =
-        panel_x + panel_width - OVERLAY_MARGIN - super::super::slice_scrollbar::RIGHT_GUTTER;
+        panel_x + panel_width - OVERLAY_MARGIN - super::overlay_display::DISPLAY_GUTTER;
     let top_left: Vec<String> = if clinical.anonymize {
         vec!["Anonymous".to_owned()]
     } else {

@@ -5,4 +5,5 @@
 
 pub mod in_bounds;
 
+pub(crate) use in_bounds::zero_extent_output;
 pub use in_bounds::{compute_oob_mask, in_zero_pad_window, OutOfBoundsMode};

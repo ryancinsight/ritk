@@ -24,6 +24,8 @@
 //! - `SetBackgroundValue(0.0)`
 //! - `SetBoundaryToForeground(false)` (default)
 //! - Flat rectangular structuring element with the configured axis radii.
+//! - Except the output: ritk writes binary `{0, fg}`, while ITK passes
+//!   non-foreground input values through (#1471; see `Foreground`).
 //!
 //! # Complexity
 //!
@@ -40,7 +42,7 @@
 //!   using mathematical morphology. *IEEE TPAMI*, 9(4), 532–550.
 //! - Soille, P. (2003). *Morphological Image Analysis*, 2nd ed. Springer.
 
-use super::types::ForegroundValue;
+use super::types::{Foreground, ForegroundValue};
 use ritk_image::tensor::Backend;
 use ritk_image::Image;
 use ritk_tensor_ops::{extract_vec, rebuild};
@@ -59,8 +61,8 @@ use ritk_tensor_ops::{extract_vec, rebuild};
 pub struct BinaryDilateFilter {
     /// Structuring-element half-width in `[z, y, x]` voxels.
     radii: [usize; 3],
-    /// Voxel value treated as foreground. Default: 1.0.
-    foreground_value: ForegroundValue,
+    /// Foreground predicate. Default: `Exactly(1.0)` (ITK).
+    foreground: Foreground,
 }
 
 impl BinaryDilateFilter {
@@ -68,7 +70,7 @@ impl BinaryDilateFilter {
     pub fn new(radius: usize) -> Self {
         Self {
             radii: [radius; 3],
-            foreground_value: ForegroundValue::ONE,
+            foreground: Foreground::Exactly(ForegroundValue::ONE),
         }
     }
 
@@ -82,9 +84,10 @@ impl BinaryDilateFilter {
         self
     }
 
-    /// Set the foreground value (ITK `SetForegroundValue`).
-    pub fn with_foreground(mut self, v: impl Into<ForegroundValue>) -> Self {
-        self.foreground_value = v.into();
+    /// Set the foreground predicate. An `f32` or [`ForegroundValue`] selects
+    /// ITK `SetForegroundValue` equality; [`Foreground::Above`] a threshold.
+    pub fn with_foreground(mut self, v: impl Into<Foreground>) -> Self {
+        self.foreground = v.into();
         self
     }
 
@@ -95,7 +98,7 @@ impl BinaryDilateFilter {
     pub fn apply<B: Backend>(&self, image: &Image<f32, B, 3>) -> anyhow::Result<Image<f32, B, 3>> {
         let (vals, dims) = extract_vec(image)?;
 
-        let result = dilate_binary_3d_with_radii(&vals, dims, self.radii, self.foreground_value);
+        let result = dilate_binary_3d_with_radii(&vals, dims, self.radii, self.foreground);
 
         Ok(rebuild(result, dims, image))
     }
@@ -111,7 +114,7 @@ impl BinaryDilateFilter {
     {
         let (vals, dims) = ritk_tensor_ops::native::extract_image_vec(image)?;
 
-        let result = dilate_binary_3d_with_radii(&vals, dims, self.radii, self.foreground_value);
+        let result = dilate_binary_3d_with_radii(&vals, dims, self.radii, self.foreground);
 
         crate::native_support::rebuild_image(result, dims, image, backend)
     }
@@ -130,27 +133,44 @@ impl Default for BinaryDilateFilter {
 /// # Invariants
 ///
 /// - Output length = `nz × ny × nx`.
-/// - `Output[i]` ∈ {foreground_value, 0.0}.
-/// - `Output[i]` = foreground_value iff any (2r+1)³ in-bounds neighbour = fg.
+/// - `Output[i]` ∈ {`fg.output_value()`, 0.0}.
+/// - `Output[i]` is foreground iff any (2r+1)³ in-bounds neighbour satisfies
+///   the predicate.
 pub(crate) fn dilate_binary_3d(
     data: &[f32],
     dims: [usize; 3],
     radius: usize,
-    fg: ForegroundValue,
+    fg: impl Into<Foreground>,
 ) -> Vec<f32> {
     dilate_binary_3d_with_radii(data, dims, [radius; 3], fg)
 }
 
-/// Binary dilation with independent `[z, y, x]` voxel radii.
-pub(crate) fn dilate_binary_3d_with_radii(
+/// Binary dilation with independent `[z, y, x]` voxel radii: the single
+/// binary-dilation core shared by [`BinaryDilateFilter`], the native helpers
+/// and `ritk-segmentation`'s `BinaryDilation` (#1471).
+///
+/// # Panics
+///
+/// Panics when `data.len()` differs from the product of `dims`.
+pub fn dilate_binary_3d_with_radii(
     data: &[f32],
     dims: [usize; 3],
     radii: [usize; 3],
-    fg: ForegroundValue,
+    fg: impl Into<Foreground>,
 ) -> Vec<f32> {
+    dilate_core(data, dims, radii, fg.into())
+}
+
+/// Non-generic body of [`dilate_binary_3d_with_radii`], compiled once for
+/// every caller's foreground type.
+fn dilate_core(data: &[f32], dims: [usize; 3], radii: [usize; 3], fg: Foreground) -> Vec<f32> {
     let [nz, ny, nx] = dims;
     let n = nz * ny * nx;
-    let fg: f32 = fg.into();
+    assert_eq!(
+        data.len(),
+        n,
+        "binary dilation: data length must match dims"
+    );
     if n == 0 {
         return Vec::new();
     }
@@ -160,7 +180,7 @@ pub(crate) fn dilate_binary_3d_with_radii(
     // exactly: each pass marks a voxel foreground iff some in-bounds neighbour
     // within `radius` along that axis is foreground, and out-of-bounds positions
     // never contribute foreground — matching the cubic filter's boundary rule.
-    let mut buf: Vec<bool> = data.iter().map(|&v| v == fg).collect();
+    let mut buf: Vec<bool> = fg.classify(data);
     let mut scratch = vec![false; nx.max(ny).max(nz)];
 
     // X axis: contiguous runs of length nx, stride 1.
@@ -181,7 +201,8 @@ pub(crate) fn dilate_binary_3d_with_radii(
         }
     }
 
-    buf.into_iter().map(|b| if b { fg } else { 0.0 }).collect()
+    let out = fg.output_value();
+    buf.into_iter().map(|b| if b { out } else { 0.0 }).collect()
 }
 
 /// In-place 1-D binary dilation of one strided line by a flat segment of

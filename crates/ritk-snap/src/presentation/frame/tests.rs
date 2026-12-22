@@ -203,6 +203,7 @@ fn repeated_slice_updates_reuse_rgba_capacity() {
             window_level,
             NamedColorMap::Grayscale,
             false,
+            true,
             &mut scratch,
         )
         .expect("first reusable frame");
@@ -219,6 +220,7 @@ fn repeated_slice_updates_reuse_rgba_capacity() {
             window_level,
             NamedColorMap::Grayscale,
             false,
+            true,
             &mut scratch,
         )
         .expect("second reusable frame");
@@ -234,6 +236,7 @@ fn repeated_slice_updates_reuse_rgba_capacity() {
             window_level,
             NamedColorMap::Grayscale,
             false,
+            true,
             &mut scratch,
         )
         .expect("third reusable frame");
@@ -241,3 +244,205 @@ fn repeated_slice_updates_reuse_rgba_capacity() {
     assert_eq!(frame.rgba.capacity(), frame_capacity);
     assert_eq!(scratch.rgba.capacity(), scratch_capacity);
 }
+
+/// One 2x2 slice whose instance carries a 6000 overlay plane with bits at
+/// stored (0, 0) and (1, 1); the image values window to exact grays.
+fn overlay_volume() -> LoadedVolume {
+    let mut dataset = ritk_dicom::dataset::Dataset::new();
+    dataset.put_value(
+        ritk_dicom::DicomTag::new(0x6000, 0x0010),
+        ritk_dicom::dataset::VR::US,
+        2_u16,
+    );
+    dataset.put_value(
+        ritk_dicom::DicomTag::new(0x6000, 0x0011),
+        ritk_dicom::dataset::VR::US,
+        2_u16,
+    );
+    dataset.put_value(
+        ritk_dicom::DicomTag::new(0x6000, 0x0100),
+        ritk_dicom::dataset::VR::US,
+        1_u16,
+    );
+    dataset.put_value(
+        ritk_dicom::DicomTag::new(0x6000, 0x3000),
+        ritk_dicom::dataset::VR::OW,
+        0b1001_u16.to_le_bytes().to_vec(),
+    );
+    let planes =
+        ritk_io::format::overlay::decode_overlay_planes(&dataset).expect("overlay decodes");
+    let mut volume = test_volume();
+    volume.data = Arc::new(vec![0.0, 85.0, 170.0, 255.0]);
+    volume.shape = [1, 2, 2];
+    volume.acquired_planes = crate::AcquiredPlanes::SourceInstances;
+    volume.metadata = Some(Box::new(ritk_io::DicomReadMetadata {
+        slices: vec![ritk_io::DicomSliceMetadata {
+            overlay_planes: planes,
+            ..Default::default()
+        }],
+        ..Default::default()
+    }));
+    volume
+}
+
+fn render_overlay_volume(volume: &LoadedVolume) -> PresentationFrame {
+    let mut frame = PresentationFrame::empty();
+    let mut scratch = FrameRenderScratch::default();
+    frame
+        .render_voi_slice_into(
+            volume,
+            (0, 0),
+            SliceVoi::Window(WindowLevel::new(127.5, 255.0)),
+            NamedColorMap::Grayscale,
+            false,
+            true,
+            &mut scratch,
+        )
+        .expect("rendered overlay slice");
+    frame
+}
+
+/// Assert every display pixel's tint against the overlay plane's own
+/// displayed-bit oracle for `orientation`.
+fn assert_tint_matches_oracle(
+    frame: &PresentationFrame,
+    volume: &LoadedVolume,
+    orientation: ritk_io::format::overlay::ImageOrientation,
+) {
+    let plane = &volume.graphic_overlay_planes(0)[0];
+    let width = frame.width();
+    let height = frame.height();
+    for row in 0..height {
+        for column in 0..width {
+            let offset = ((row * width + column) * 4) as usize;
+            let tinted = frame.rgba()[offset..offset + 3] == [255, 255, 0];
+            let expected = plane.displayed_bit(2, 2, orientation, column, row) == Some(true);
+            assert_eq!(
+                tinted, expected,
+                "display pixel ({column}, {row}) tint disagrees with displayed_bit"
+            );
+        }
+    }
+}
+
+#[test]
+fn graphic_overlay_bits_are_tinted_in_stored_orientation() {
+    let volume = overlay_volume();
+    let frame = render_overlay_volume(&volume);
+    assert_eq!(
+        frame.rgba(),
+        &[
+            255, 255, 0, 255, // (0, 0) overlay bit set
+            85, 85, 85, 255, // (0, 1) plain gray
+            171, 171, 171, 255, // (1, 0) plain gray
+            255, 255, 0, 255, // (1, 1) overlay bit set
+        ]
+    );
+    assert_tint_matches_oracle(
+        &frame,
+        &volume,
+        ritk_io::format::overlay::ImageOrientation::default(),
+    );
+}
+
+#[test]
+fn graphic_overlay_follows_a_horizontal_flip() {
+    let volume = overlay_volume();
+    let mut frame = render_overlay_volume(&volume);
+    let mut scratch = FrameRenderScratch::default();
+    frame
+        .apply_view_transform(
+            ViewTransform {
+                flip_h: true,
+                ..ViewTransform::default()
+            },
+            PresentationSpacing::unit(),
+            &mut scratch,
+        )
+        .expect("flip applies");
+    assert_tint_matches_oracle(
+        &frame,
+        &volume,
+        ritk_io::format::overlay::ImageOrientation {
+            flip_horizontal: true,
+            ..Default::default()
+        },
+    );
+}
+
+#[test]
+fn graphic_overlay_follows_a_quarter_turn() {
+    let volume = overlay_volume();
+    let mut frame = render_overlay_volume(&volume);
+    let mut scratch = FrameRenderScratch::default();
+    frame
+        .apply_view_transform(
+            ViewTransform {
+                rotation: crate::ui::RotationSteps::Ninety,
+                ..ViewTransform::default()
+            },
+            PresentationSpacing::unit(),
+            &mut scratch,
+        )
+        .expect("rotation applies");
+    assert_tint_matches_oracle(
+        &frame,
+        &volume,
+        ritk_io::format::overlay::ImageOrientation {
+            clockwise_quarter_turns: 1,
+            ..Default::default()
+        },
+    );
+}
+
+#[test]
+fn graphic_overlay_never_tints_reformat_planes() {
+    let volume = overlay_volume();
+    let mut frame = PresentationFrame::empty();
+    let mut scratch = FrameRenderScratch::default();
+    frame
+        .render_voi_slice_into(
+            &volume,
+            (1, 0),
+            SliceVoi::Window(WindowLevel::new(127.5, 255.0)),
+            NamedColorMap::Grayscale,
+            false,
+            true,
+            &mut scratch,
+        )
+        .expect("rendered coronal slice");
+    assert!(
+        frame
+            .rgba()
+            .chunks_exact(4)
+            .all(|pixel| pixel[..3] != [255, 255, 0]),
+        "reformat planes carry no acquired overlay: {:?}",
+        frame.rgba()
+    );
+}
+
+#[test]
+fn graphic_overlay_stays_hidden_when_the_flag_is_off() {
+    let volume = overlay_volume();
+    let mut frame = PresentationFrame::empty();
+    let mut scratch = FrameRenderScratch::default();
+    frame
+        .render_voi_slice_into(
+            &volume,
+            (0, 0),
+            SliceVoi::Window(WindowLevel::new(127.5, 255.0)),
+            NamedColorMap::Grayscale,
+            false,
+            false,
+            &mut scratch,
+        )
+        .expect("rendered without overlays");
+    assert_eq!(
+        frame.rgba(),
+        &[0, 0, 0, 255, 85, 85, 85, 255, 171, 171, 171, 255, 255, 255, 255, 255,]
+    );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "tests_owned_rgba.rs"]
+mod owned_rgba;

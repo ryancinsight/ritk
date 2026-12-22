@@ -335,3 +335,29 @@ fn output_voxels_sit_at_bin_centroids_under_oblique_direction() {
         }
     }
 }
+
+// ── Unit factors keep a beam-space grid (#1179) ──────────────────────────────
+//
+// Every factor 1 → each bin is one voxel and the output is the input grid,
+// so a beam-space source's coordinate map must survive on both paths.
+
+#[test]
+fn unit_factors_keep_a_beam_space_coordinate_map() {
+    let src = ts::phased_array_image();
+    let filter = BinShrinkImageFilter::new(vec![1, 1, 1]);
+    let legacy = filter.apply(&src);
+    let native = filter
+        .apply_native(&src, &B::default())
+        .expect("unit-factor shrink succeeds");
+    for out in [&legacy, &native] {
+        assert_eq!(out.shape(), src.shape());
+        assert_eq!(out.origin(), src.origin());
+        assert_eq!(out.coordinate_map(), src.coordinate_map());
+    }
+    // A factor above 1 is a new grid: the map is not carried.
+    let shrunk = BinShrinkImageFilter::new(vec![2, 1, 1]).apply(&src);
+    assert!(matches!(
+        shrunk.coordinate_map(),
+        ritk_spatial::CoordinateMap::Cartesian
+    ));
+}
