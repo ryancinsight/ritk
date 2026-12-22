@@ -31,7 +31,13 @@ pub(super) fn image_name(
     anonymize: bool,
 ) -> String {
     if anonymize {
-        return format!("Image {}", image_index(image) + 1);
+        let index = image_index(image);
+        let unit = if model.image_uses_suv(index) {
+            " SUVbw"
+        } else {
+            ""
+        };
+        return format!("Image {}{unit}", index + 1);
     }
     model
         .image_name(image_index(image))
