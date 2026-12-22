@@ -344,3 +344,23 @@ impl WorkView {
     }
 }
 
+/// Build shadow-lifting gamma lookup table (`0.68`) to retain dark-band texture contrast.
+pub(super) fn build_gamma_lut() -> [f32; 256] {
+    let mut lut = [0.0f32; 256];
+    for (i, slot) in lut.iter_mut().enumerate() {
+        *slot = 255.0 * (i as f32 / 255.0).powf(0.68);
+    }
+    lut
+}
+
+/// Per-view working-resolution camera depth map (`0.0` where invalid).
+#[derive(Clone, Debug)]
+pub(super) struct DepthMap {
+    pub width: usize,
+    pub height: usize,
+    pub depth_z: Vec<f32>,
+    pub conf: Vec<f32>,
+}
+
+pub(super) use super::stereo_filter::filter_consistent_depths;
+pub(super) use super::stereo_match::{estimate_depth_maps, select_neighbors};
