@@ -348,3 +348,110 @@ pub(super) fn triangulate_multiview(
         norm_obs.push(intr.unproject_normalized(px));
     }
 
+    if n == 2 {
+        let (Some(ua), Some(ub)) = (norm_obs[0], norm_obs[1]) else {
+            return None;
+        };
+        let seed = triangulate_two_view(cams[0], ua, cams[1], ub)?;
+        if parallax_angle_deg(cams[0], cams[1], seed) < min_angle_deg {
+            return None;
+        }
+        let e0 = intr.reproj_error_px(cams[0], seed, obs_px[0])?;
+        let e1 = intr.reproj_error_px(cams[1], seed, obs_px[1])?;
+        if e0 > max_err_px * 1.5 || e1 > max_err_px * 1.5 {
+            return None;
+        }
+        let polished = polish_point_gn(cams, obs_px, &[0, 1], intr, seed, 4).unwrap_or(seed);
+        let p0 = intr.reproj_error_px(cams[0], polished, obs_px[0])?;
+        let p1 = intr.reproj_error_px(cams[1], polished, obs_px[1])?;
+        if p0 > max_err_px || p1 > max_err_px {
+            return None;
+        }
+        if parallax_angle_deg(cams[0], cams[1], polished) < min_angle_deg {
+            return None;
+        }
+        return Some((polished, vec![0, 1]));
+    }
+
+    let valid_idx: Vec<usize> = (0..n).filter(|&i| norm_obs[i].is_some()).collect();
+    if valid_idx.len() < 2 {
+        return None;
+    }
+    let sample: Vec<usize> = if valid_idx.len() <= 12 {
+        valid_idx.clone()
+    } else {
+        (0..12)
+            .map(|k| valid_idx[(k * (valid_idx.len() - 1)) / 11])
+            .collect()
+    };
+
+    let mut best_seed: Option<([f64; 3], Vec<usize>, f64)> = None;
+    for i in 0..sample.len() {
+        let a = sample[i];
+        let Some(ua) = norm_obs[a] else { continue };
+        for &b in &sample[(i + 1)..] {
+            let Some(ub) = norm_obs[b] else { continue };
+            let Some(seed) = triangulate_two_view(cams[a], ua, cams[b], ub) else {
+                continue;
+            };
+            if parallax_angle_deg(cams[a], cams[b], seed) < min_angle_deg * 0.5 {
+                continue;
+            }
+            let mut inliers = Vec::new();
+            let mut err_sum = 0.0;
+            for &k in &valid_idx {
+                if let Some(err) = intr.reproj_error_px(cams[k], seed, obs_px[k])
+                    && err <= max_err_px * 1.25
+                {
+                    inliers.push(k);
+                    err_sum += err;
+                }
+            }
+            if inliers.len() < 2 {
+                continue;
+            }
+            let better = match &best_seed {
+                None => true,
+                Some((_, best_in, best_err)) => {
+                    inliers.len() > best_in.len()
+                        || (inliers.len() == best_in.len() && err_sum < *best_err)
+                }
+            };
+            if better {
+                best_seed = Some((seed, inliers, err_sum));
+            }
+        }
+    }
+
+    let (seed, seed_inliers, _) = best_seed?;
+    let polished = polish_point_gn(cams, obs_px, &seed_inliers, intr, seed, 4).unwrap_or(seed);
+    let mut final_inliers = Vec::new();
+    for &k in &valid_idx {
+        if let Some(err) = intr.reproj_error_px(cams[k], polished, obs_px[k])
+            && err <= max_err_px
+        {
+            final_inliers.push(k);
+        }
+    }
+    if final_inliers.len() < 2 {
+        return None;
+    }
+    if max_inlier_parallax_deg(cams, &final_inliers, polished) < min_angle_deg {
+        return None;
+    }
+    let final_pt =
+        polish_point_gn(cams, obs_px, &final_inliers, intr, polished, 3).unwrap_or(polished);
+    let verified: Vec<usize> = final_inliers
+        .into_iter()
+        .filter(|&k| {
+            intr.reproj_error_px(cams[k], final_pt, obs_px[k])
+                .is_some_and(|e| e <= max_err_px)
+        })
+        .collect();
+    if verified.len() < 2 || max_inlier_parallax_deg(cams, &verified, final_pt) < min_angle_deg {
+        return None;
+    }
+    Some((final_pt, verified))
+}
+
+pub(super) use super::essential::{estimate_initial_pair, EssentialInit};
