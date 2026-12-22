@@ -40,6 +40,8 @@ impl IntensityRange {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum NmiNormalization {
+    /// Raw mutual information in nats (the negative of ITK's cost).
+    Unnormalized,
     /// `2·MI/(H(fixed)+H(moving))`, in `[0, 1]` for non-degenerate inputs.
     MeanEntropy,
     /// Studholme NMI: `(H(fixed)+H(moving))/H(fixed,moving)`.
@@ -90,14 +92,9 @@ impl HistogramEstimator {
 
 /// Mutual information using a selected histogram density estimator.
 ///
-/// [`HistogramEstimator::MattesCubicBSpline`] is the Mattes 2003 estimator.
-/// [`HistogramEstimator::Discrete`], the default, retains exact
-/// discrete-information identities: this engine resamples the moving volume
-/// by nearest neighbour with zero fill, under which exact voxel matches make
-/// the discrete estimator the one its hill-climbing search recovers affine
-/// shear with (the smooth estimators favour shrinking the volume there). [`HistogramEstimator::MovingLinearPartialVolume`]
-/// distributes moving-image intensity through a first-order B-spline kernel,
-/// making the objective piecewise continuous under moving-image interpolation.
+/// The default maximizes raw Mattes information in nats. A cubic moving
+/// kernel is asymmetric and does not satisfy the discrete self-NMI identity.
+/// Use [`Self::discrete`] for the previous hard-bin, mean-normalized default.
 /// Fixed and moving modalities have independent ranges.
 ///
 /// [`Default`] derives each image's intensity interval from its selected finite
@@ -114,6 +111,7 @@ pub struct MutualInformationMetric {
     moving_range: Option<IntensityRange>,
     normalization: NmiNormalization,
     estimator: HistogramEstimator,
+    exclude_outside: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -248,7 +246,36 @@ impl MutualInformationMetric {
             moving_range: Some(moving_range),
             normalization,
             estimator,
+            exclude_outside: false,
         })
+    }
+
+    /// Previous default with adaptive ranges and mean-normalized hard bins.
+    #[must_use]
+    pub fn discrete() -> Self {
+        Self {
+            estimator: HistogramEstimator::Discrete,
+            normalization: NmiNormalization::MeanEntropy,
+            ..Self::default()
+        }
+    }
+
+    /// Exclude pairs outside either explicit inclusive interval.
+    /// The default clamps them. Non-finite selected samples still fail validation.
+    #[must_use]
+    pub fn excluding_out_of_range(mut self) -> Self {
+        self.exclude_outside = true;
+        self
+    }
+
+    fn accepts(&self, fixed: f64, moving: f64) -> bool {
+        !self.exclude_outside
+            || (self
+                .fixed_range
+                .is_none_or(|r| (r.minimum..=r.maximum).contains(&fixed))
+                && self
+                    .moving_range
+                    .is_none_or(|r| (r.minimum..=r.maximum).contains(&moving)))
     }
 
     /// Return the number of bins on each histogram axis.
@@ -354,7 +381,9 @@ impl MutualInformationMetric {
                     "mutual-information sample {index} is not finite: fixed={fixed_value}, moving={moving_value}"
                 )));
             }
-            histogram.accumulate(fixed_value, moving_value);
+            if self.accepts(fixed_value, moving_value) {
+                histogram.accumulate(fixed_value, moving_value);
+            }
         }
         if histogram.mass() == 0.0 {
             return Err(RegistrationError::InvalidInput(
@@ -378,6 +407,7 @@ impl MutualInformationMetric {
             joint: joint_entropy,
         } = entropies;
         match self.normalization {
+            NmiNormalization::Unnormalized => histogram.mutual_information(),
             NmiNormalization::MeanEntropy => {
                 let denominator = fixed_entropy + moving_entropy;
                 if denominator == 0.0 {
@@ -421,6 +451,7 @@ impl Default for MutualInformationMetric {
             moving_range: None,
             normalization: NmiNormalization::MeanEntropy,
             estimator: HistogramEstimator::Discrete,
+            exclude_outside: false,
         }
     }
 }

@@ -1,7 +1,7 @@
 //! Analytic derivative of [`MutualInformationMetric`] with respect to each
 //! moving sample.
 
-use ritk_statistics::information::parzen::ParzenEntropies;
+use ritk_statistics::information::parzen::{EntropyDerivatives, ParzenEntropies};
 
 use super::{MutualInformationMetric, NmiNormalization};
 use crate::classical::error::{RegistrationError, Result};
@@ -53,30 +53,31 @@ impl MutualInformationMetric {
         let (histogram, fixed_resolved, moving_resolved) = self.histogram(fixed, moving, mask)?;
         let entropies = histogram.entropies();
         let value = self.normalize(&histogram, entropies, fixed_resolved, moving_resolved);
-        let ParzenEntropies {
-            fixed: h_fixed,
-            moving: h_moving,
-            joint: h_joint,
-        } = entropies;
-        let sum = h_fixed + h_moving;
-        let information = sum - h_joint;
         let density = histogram.into_log_density();
         for (index, slot) in derivative.iter_mut().enumerate() {
             *slot = 0.0;
             if mask.is_some_and(|selection| !selection[index]) {
                 continue;
             }
-            let d = density.entropy_derivatives(fixed[index], moving[index]);
-            *slot = match self.normalization {
-                NmiNormalization::MeanEntropy if sum > 0.0 => {
-                    2.0 * (d.mutual_information() * sum - information * d.moving) / (sum * sum)
-                }
-                NmiNormalization::JointEntropy if h_joint > 0.0 => {
-                    (d.moving * h_joint - sum * d.joint) / (h_joint * h_joint)
-                }
-                _ => 0.0,
-            };
+            if self.accepts(fixed[index], moving[index]) {
+                let d = density.entropy_derivatives(fixed[index], moving[index]);
+                *slot = self.sample_derivative(entropies, d);
+            }
         }
         Ok(value)
+    }
+
+    pub(super) fn sample_derivative(&self, h: ParzenEntropies, d: EntropyDerivatives) -> f64 {
+        let sum = h.fixed + h.moving;
+        match self.normalization {
+            NmiNormalization::Unnormalized => d.mutual_information(),
+            NmiNormalization::MeanEntropy if sum > 0.0 => {
+                2.0 * (d.mutual_information() * sum - (sum - h.joint) * d.moving) / (sum * sum)
+            }
+            NmiNormalization::JointEntropy if h.joint > 0.0 => {
+                (d.moving * h.joint - sum * d.joint) / (h.joint * h.joint)
+            }
+            _ => 0.0,
+        }
     }
 }
