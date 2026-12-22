@@ -215,7 +215,9 @@ fn open_volume(
             let image = document.to_image_precise(&coeus_core::SequentialBackend)?;
             crate::dicom::loader::volume_from_image_no_meta(image, source.clone())?
         }
-        StudySource::Dicom { series_uid, .. } => open_dicom(reference, series_uid, path, allow_classic_pet)?,
+        StudySource::Dicom { series_uid, .. } => {
+            open_dicom(reference, series_uid, path, allow_classic_pet)?
+        }
     };
     crate::render::reslice::sampling::validate_volume(&volume)?;
     Ok(volume)
