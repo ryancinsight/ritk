@@ -398,9 +398,11 @@ impl RegisteredViewer {
             return Ok(None);
         }
         if let Some(suv) = image.suv {
-            return Ok(quantitative::finite_suv(suv, volume, voxel, value).map(|v| {
-                map_display_value(v, image.presentation, image.window, NamedColorMap::Hot)
-            }));
+            return Ok(
+                quantitative::finite_suv(suv, volume, voxel, value).map(|v| {
+                    map_display_value(v, image.presentation, image.window, NamedColorMap::Hot)
+                }),
+            );
         }
         let (window, colormap) = if index == 0 {
             (primary_window, primary_colormap)

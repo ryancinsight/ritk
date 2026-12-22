@@ -36,7 +36,9 @@ pub(super) fn finite_suv(
     voxel: [usize; 3],
     value: f32,
 ) -> Option<f64> {
-    transform.apply(volume, voxel, value).filter(|v| v.is_finite())
+    transform
+        .apply(volume, voxel, value)
+        .filter(|v| v.is_finite())
 }
 
 impl RegisteredViewer {
