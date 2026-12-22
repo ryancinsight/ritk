@@ -148,6 +148,8 @@ impl NativeViewerSession {
 
     pub(super) fn render_chrome(&mut self) -> Result<()> {
         #[cfg(not(target_arch = "wasm32"))]
+        self.render_volume_opacity()?;
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(state) = self.registered.as_ref() {
             state.controls.render(
                 &mut self.framebuffer,

@@ -18,7 +18,8 @@ use super::observation::{record_state, NativeViewerObservation};
 use super::panels::MaximizedPanel;
 use super::pressed_buttons::PressedButtons;
 use super::projection::{
-    empty_projection, render_projection_into, ProjectionRenderScratch, RenderedProjection,
+    empty_projection, render_projection_into, render_projection_with_opacity,
+    ProjectionRenderScratch, RenderedProjection,
 };
 use super::series_browser::SeriesBrowser;
 use super::{frame, WindowChrome, INITIAL_HEIGHT, INITIAL_WIDTH};
@@ -328,19 +329,21 @@ impl NativeViewerSession {
                     None => self.projection = None,
                     Some(kind) => {
                         if let Some(projection) = self.projection.as_mut() {
-                            render_projection_into(
+                            render_projection_with_opacity(
                                 &self.app,
                                 kind,
                                 projection,
                                 &mut self.projection_scratch,
+                                self.window_chrome.volume_opacity(),
                             )?;
                         } else {
                             let mut projection = empty_projection(kind)?;
-                            render_projection_into(
+                            render_projection_with_opacity(
                                 &self.app,
                                 kind,
                                 &mut projection,
                                 &mut self.projection_scratch,
+                                self.window_chrome.volume_opacity(),
                             )?;
                             self.projection = Some(projection);
                         }
