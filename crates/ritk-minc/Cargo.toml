@@ -12,7 +12,7 @@ categories.workspace = true
 homepage.workspace = true
 
 [dependencies]
-ritk-image = { path = "../ritk-image", version = "0.9.0" }
+ritk-image = { path = "../ritk-image", version = "0.10.0" }
 ritk-spatial = { workspace = true }
 anyhow = { workspace = true }
 # `deflate` registers the HDF5 deflate filter that libminc applies to

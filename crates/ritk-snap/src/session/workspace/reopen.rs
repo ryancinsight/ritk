@@ -9,7 +9,9 @@ use crate::{
 use anyhow::{ensure, Context, Result};
 use ritk_annotation::{LabelId, LabelMap};
 use ritk_nifti::{NiftiDocument, SpatialFormRelation};
-use ritk_spatial::{CartesianGridGeometry, CoordinateMap, Direction, Point, Spacing};
+use ritk_spatial::{
+    CartesianGridGeometry, ContinuousIndex, CoordinateMap, Direction, Point, Spacing,
+};
 use ritk_vtk::VtkPolyData;
 use std::{
     collections::BTreeSet,
@@ -71,8 +73,9 @@ impl OpenedWorkspace {
             .as_ref()
             .and_then(|graph| graph.secondary.get(index))
             .context("missing secondary volume reference")?;
-        let point = self.secondary_grids[index].point(voxel.map(|i| i as f64));
-        self.label_at_frame_mm(&reference.frame, point)
+        let point =
+            self.secondary_grids[index].point(ContinuousIndex::new(voxel.map(|i| i as f64)));
+        self.label_at_frame_mm(&reference.frame, point.to_array())
     }
 
     /// Query the canonical integer label at a physical point in any declared
@@ -84,7 +87,7 @@ impl OpenedWorkspace {
             .as_ref()
             .context("missing registered workspace")?;
         let reference = workspace.reference_point_mm(frame, point)?;
-        let voxel = self.grid.index(reference);
+        let voxel = self.grid.index(&Point::new(reference)).to_array();
         ensure!(
             voxel.iter().all(|value| value.is_finite()),
             "non-finite label index"
@@ -305,7 +308,7 @@ fn grid(volume: &LoadedVolume) -> Result<CartesianGridGeometry<3>> {
     for z in [0., (volume.shape[0] - 1) as f64] {
         for y in [0., (volume.shape[1] - 1) as f64] {
             for x in [0., (volume.shape[2] - 1) as f64] {
-                let point = geometry.point([z, y, x]);
+                let point = geometry.point(ContinuousIndex::new([z, y, x])).to_array();
                 ensure!(
                     point.iter().all(|value| value.is_finite()),
                     "non-finite physical grid corner"

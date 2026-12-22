@@ -1,6 +1,6 @@
 //! Continuous indices whose axis order is part of the type.
 //!
-//! A physical [`Point`] is an axis-major position: component `d` is spatial
+//! A physical [`Point`](crate::Point) is an axis-major position: component `d` is spatial
 //! axis `d`, the same order as an image origin. A continuous index is not a
 //! point. Tensor order matches the image shape, the spacing, and the columns
 //! of the direction matrix (`[z, y, x]` for a 3-D volume). Innermost-first

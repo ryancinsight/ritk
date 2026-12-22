@@ -5921,7 +5921,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-image"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "coeus-autograd",
@@ -6285,7 +6285,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-segmentation"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -6371,7 +6371,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-spatial"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "aequitas 0.12.0",
  "eunomia",

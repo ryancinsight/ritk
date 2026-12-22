@@ -2,7 +2,6 @@ use crate::errors::{RitkPyError, RitkResult};
 use crate::image::{into_py_image, Backend, PyImage};
 use coeus_core::FloatElement;
 use pyo3::prelude::*;
-use ritk_core::spatial::Point;
 use ritk_filter::ResampleImageFilter;
 use ritk_image::tensor::Tensor;
 use ritk_interpolation::LinearInterpolator;
@@ -288,6 +287,7 @@ pub fn transform_geometry(
 #[cfg(test)]
 mod grid_tests {
     use super::*;
+    use ritk_core::spatial::Point;
     use ritk_spatial::{CoordinateMap, CurvilinearArray, Direction, Spacing};
     #[test]
     fn beam_grid_identity_and_subsample_shifts_sample_the_fan() {
