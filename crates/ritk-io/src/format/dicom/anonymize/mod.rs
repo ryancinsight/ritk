@@ -30,12 +30,16 @@
 mod action;
 mod buffers;
 pub use buffers::anonymize_dicom_buffers;
+mod coded_study;
 mod directory;
 pub(in crate::format::dicom) mod file_meta;
 mod pixel;
 mod profile;
 mod salt;
 mod study;
+pub use coded_study::{
+    CodedExportError, CodedStudyExport, CodedStudyFiles, CodedStudyProfile, StudyClock,
+};
 #[cfg(test)]
 mod tests_anonymize;
 #[cfg(test)]
@@ -372,11 +376,18 @@ fn anonymize_dataset(
 /// result. Also returns [`PixelCleaningError`] through the same error channel
 /// when present Pixel Data cannot be cleared as requested.
 pub fn anonymize_object(
-    mut obj: DicomFile,
+    obj: DicomFile,
     options: &AnonymizeOptions,
 ) -> Result<(DicomFile, AnonymizeResult)> {
+    anonymize_with_actions(obj, options, &options.profile.tag_actions())
+}
+
+fn anonymize_with_actions(
+    mut obj: DicomFile,
+    options: &AnonymizeOptions,
+    tag_actions: &[(DicomTag, TagAction)],
+) -> Result<(DicomFile, AnonymizeResult)> {
     let mut result = AnonymizeResult::default();
-    let tag_actions = options.profile.tag_actions();
     let mut uid_map: HashMap<String, String> = HashMap::with_capacity(tag_actions.len());
 
     // Before the walk removes the overlay groups that say where embedded
@@ -387,14 +398,7 @@ pub fn anonymize_object(
     // and to every data set nested inside a sequence. Private tags are removed
     // before pixel data handling below, so a private pixel data block is not
     // removed after it has already been zeroed.
-    anonymize_dataset(
-        &mut obj,
-        &tag_actions,
-        options,
-        &mut result,
-        &mut uid_map,
-        0,
-    )?;
+    anonymize_dataset(&mut obj, tag_actions, options, &mut result, &mut uid_map, 0)?;
 
     if options.clean_pixel_data == CleaningPolicy::Clean {
         pixel::clear_top_level_pixel_data(&mut obj)?;

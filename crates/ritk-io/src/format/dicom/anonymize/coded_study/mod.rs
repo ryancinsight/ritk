@@ -1,0 +1,220 @@
+//! Coded classic CT (SUNRISE-II v1.0 §§4–6) and MR planning copies.
+//!
+//! A subject code is the only editable input. Basic keeps too much free text.
+//! Enhanced alone clears mandatory study timestamps. Reuse the Enhanced walk,
+//! preserve known top-level study fields, mark missing-field substitutions, and audit serialized copies
+//! before delivery. A separate type prevents callers from switching off UID or
+//! private-tag protection, supplying an identifying name, or zeroing the image.
+//! Both destinations share the same checks. Neither asserts full de-identification.
+//! An institution must authorize date retention and review the pixels.
+mod clock;
+pub use clock::StudyClock;
+mod confidentiality;
+mod retention;
+
+use super::{
+    buffers, study, AnonymizationProfile, AnonymizeOptions, StudyAnonymizeError,
+    StudyAnonymizeReport,
+};
+pub(super) use retention::{rewrite, Audit};
+use ritk_dicom::dataset::{DicomFile, DicomTag as Tag};
+use std::path::Path;
+
+/// Verified output with the provenance of its study clock. Debug
+/// deliberately omits all file contents.
+#[must_use]
+pub struct CodedStudyExport<T> {
+    /// A disk report or the complete set of verified Part 10 files.
+    pub output: T,
+    /// Substitutions are local compatibility values, never recovered study times.
+    pub clock: StudyClock,
+}
+
+impl<T> std::fmt::Debug for CodedStudyExport<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CodedStudyExport")
+            .field("clock", &self.clock)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Numbered, verified DICOM files held in memory until delivery.
+pub type CodedStudyFiles = Vec<(String, Vec<u8>)>;
+
+/// A diagnostic safe for the export UI. No source paths, values or identifiers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum CodedExportError {
+    #[error("Enter the assigned subject code in S2-NN-NNN format.")]
+    Code,
+    #[error("Check required attribute {0}. Obtain a complete source export.")]
+    Attribute(Tag),
+    #[error("Unsupported transfer syntax or evidence of lossy compression.")]
+    Syntax,
+    #[error("Select one consistent study of classic CT or MRI images.")]
+    Study,
+    #[error("Study dates or times disagree. Check the original series.")]
+    Clock,
+    #[error("Burned-in annotation flag. Check pixels at the source.")]
+    Annotation,
+    #[error("Metadata verification failed. Check the source with engineering.")]
+    Verification,
+    #[error("Check the source selection and use a separate empty output folder.")]
+    Files,
+    #[error("Cleanup failed. Quarantine the destination and contact engineering.")]
+    Cleanup,
+    #[error("Could not generate fresh identifiers.")]
+    Randomness,
+}
+
+/// A validated, operator-supplied subject code for a single CT or MRI study.
+/// The subject code is deliberately absent from debug logs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct CodedStudyProfile([u8; 9]);
+
+impl std::fmt::Debug for CodedStudyProfile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CodedStudyProfile")
+    }
+}
+
+impl CodedStudyProfile {
+    /// Validate syntax only. The operator verifies the assignment independently.
+    ///
+    /// # Errors
+    /// Rejects any input outside the ASCII pattern `S2-[0-9]{2}-[0-9]{3}`.
+    pub fn new(code: &str) -> Result<Self, CodedExportError> {
+        let bytes: [u8; 9] = code
+            .as_bytes()
+            .try_into()
+            .map_err(|_| CodedExportError::Code)?;
+        if bytes.starts_with(b"S2-")
+            && bytes[5] == b'-'
+            && bytes[3..5]
+                .iter()
+                .chain(&bytes[6..])
+                .all(u8::is_ascii_digit)
+        {
+            Ok(Self(bytes))
+        } else {
+            Err(CodedExportError::Code)
+        }
+    }
+
+    fn options(self) -> Result<AnonymizeOptions, CodedExportError> {
+        let mut options = AnonymizeOptions::with_fresh_salt(AnonymizationProfile::Enhanced)
+            .map_err(|_| CodedExportError::Randomness)?;
+        let code = String::from_utf8(self.0.to_vec()).map_err(|_| CodedExportError::Code)?;
+        options.patient_name.clone_from(&code);
+        options.patient_id = code;
+        Ok(options)
+    }
+
+    /// Export the selected instances into a separate empty folder. Check pixels
+    /// and the right to retain dates before using this operation.
+    ///
+    /// # Errors
+    /// Rejects mixed, incomplete, lossy or unverified copies. A cleanup error
+    /// means a partial folder may remain and must be quarantined.
+    pub fn export_selection(
+        self,
+        root: &Path,
+        paths: &[&Path],
+        output: &Path,
+    ) -> Result<CodedStudyExport<StudyAnonymizeReport>, CodedExportError> {
+        let mut audit = Audit::default();
+        let output = study::export(
+            root,
+            output,
+            &self.options()?,
+            Some(paths),
+            Some(&mut audit),
+        )
+        .map_err(|e| match e {
+            StudyAnonymizeError::Retained { .. } => CodedExportError::Cleanup,
+            StudyAnonymizeError::BurnedAnnotation => CodedExportError::Annotation,
+            StudyAnonymizeError::Verification(_) => CodedExportError::Verification,
+            StudyAnonymizeError::Instance { source, .. } => source
+                .downcast_ref::<CodedExportError>()
+                .copied()
+                .unwrap_or(CodedExportError::Verification),
+            StudyAnonymizeError::Unreadable { source, .. } => safe_error(&source),
+            _ => CodedExportError::Files,
+        })?;
+        Ok(CodedStudyExport {
+            output,
+            clock: audit.clock,
+        })
+    }
+
+    /// Export verified, neutral Part 10 files in source path order in memory.
+    ///
+    /// # Errors
+    /// Same image and privacy checks as [Self::export_selection]. Failure returns no files.
+    pub fn export_buffers(
+        self,
+        files: Vec<(&Path, &[u8])>,
+    ) -> Result<CodedStudyExport<CodedStudyFiles>, CodedExportError> {
+        let mut audit = Audit::default();
+        let output = buffers::export(files, &self.options()?, Some(&mut audit))
+            .map_err(|e| safe_error(&e))?;
+        Ok(CodedStudyExport {
+            output,
+            clock: audit.clock,
+        })
+    }
+}
+
+fn safe_error(error: &anyhow::Error) -> CodedExportError {
+    if matches!(
+        error.downcast_ref::<StudyAnonymizeError>(),
+        Some(StudyAnonymizeError::BurnedAnnotation)
+    ) {
+        return CodedExportError::Annotation;
+    }
+    error
+        .downcast_ref::<CodedExportError>()
+        .copied()
+        .unwrap_or(CodedExportError::Verification)
+}
+
+/// The general reader supplies a default when (0002,0001) is missing.
+/// Check the original ordered Explicit VR LE meta bytes before parsing.
+/// After the preamble, prefix and 12-byte group length element, the first
+/// required element is version (OB, two bytes), PS3.10 §7.1. The writer emits
+/// [0,1]. Require an exact match here for Table B preservation, even when a
+/// general reader could ignore the other version bits.
+fn verify_version(bytes: &[u8]) -> anyhow::Result<()> {
+    const VERSION: &[u8] = b"\x02\x00\x01\x00OB\x00\x00\x02\x00\x00\x00\x00\x01";
+    let start = 128 + 4 + 12;
+    if bytes.get(128..132) != Some(b"DICM")
+        || bytes.get(start..start + VERSION.len()) != Some(VERSION)
+    {
+        return Err(CodedExportError::Attribute(Tag::new(0x0002, 0x0001)).into());
+    }
+    Ok(())
+}
+
+pub(super) fn parse_source(bytes: &[u8]) -> anyhow::Result<DicomFile> {
+    verify_version(bytes)?;
+    crate::format::dicom::classic::parse_source(bytes, &ritk_dicom::ParseBudget::DEFAULT)
+}
+
+pub(super) fn read_source(path: &Path) -> anyhow::Result<DicomFile> {
+    let budget = &ritk_dicom::ParseBudget::DEFAULT;
+    let bytes = ritk_dicom::read_file_with_budget(path, budget)?;
+    verify_version(&bytes)?;
+    crate::format::dicom::classic::parse_owned(bytes, budget)
+}
+
+pub(super) fn parse(bytes: Vec<u8>) -> anyhow::Result<DicomFile> {
+    verify_version(&bytes)?;
+    DicomFile::parse(bytes.into(), &ritk_dicom::ParseBudget::DEFAULT)
+}
+
+pub(super) fn read(path: &Path) -> anyhow::Result<DicomFile> {
+    parse(ritk_dicom::read_file_with_budget(
+        path,
+        &ritk_dicom::ParseBudget::DEFAULT,
+    )?)
+}
