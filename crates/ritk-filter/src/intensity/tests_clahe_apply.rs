@@ -244,3 +244,38 @@ fn scratch_allocates_correct_sizes() {
     assert_eq!(scratch.tile_grid_dims(), (nty, ntx));
     assert_eq!(scratch.bins(), bins);
 }
+
+// ── Single-tile CLAHE is global HE (#1468) ────────────────────────────────
+
+/// With one tile and no clipping, CLAHE is global histogram equalization:
+/// both bin through the same `BinGrid` (`bins` intervals), normalise by the
+/// finite count and pass NaN through. The single-tile bilinear blend of four
+/// equal CDF values may differ from the bare CDF value by rounding only.
+#[test]
+fn single_tile_unclipped_clahe_equals_global_equalization() {
+    let data: Vec<f32> = (0..64)
+        .map(|i| {
+            if i % 9 == 0 {
+                f32::NAN
+            } else {
+                ((i * 7) % 23) as f32
+            }
+        })
+        .collect();
+    let img = make_image(data, [1, 8, 8]);
+    let clahe = ClaheFilter::new([1, 1], f32::INFINITY, 4)
+        .apply(&img)
+        .expect("clahe");
+    let global = crate::intensity::HistogramEqualizationFilter::new(4)
+        .apply(&img)
+        .expect("global equalization");
+    let (clahe, _) = extract_vec_infallible(&clahe);
+    let (global, _) = extract_vec_infallible(&global);
+    for (i, (&c, &g)) in clahe.iter().zip(&global).enumerate() {
+        if g.is_nan() {
+            assert!(c.is_nan(), "pixel {i}: NaN must pass through, got {c}");
+        } else {
+            assert!((c - g).abs() <= 1e-4, "pixel {i}: clahe {c} vs global {g}");
+        }
+    }
+}

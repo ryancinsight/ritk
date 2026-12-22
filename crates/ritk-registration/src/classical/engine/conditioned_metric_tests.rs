@@ -96,3 +96,55 @@ fn invalid_region_inputs_are_typed_errors() {
             if message == "mutual-information mask length 0 differs from sample length 1"
     ));
 }
+
+#[test]
+fn derived_mattes_ranges_are_replaced_when_reusing_a_region() {
+    let base = MutualInformationMetric::default();
+    let mut conditioned = SpatiallyConditionedMutualInformationMetric::try_new(
+        base.clone(),
+        NonZeroU8::new(2).expect("region count"),
+    )
+    .expect("conditioned");
+    for offset in [0.0, 1000.0] {
+        let fixed = [0.0, 0.25, 0.5, 1.0].map(|v| offset + v);
+        let moving = [0.5, 0.75, 0.0, 1.0].map(|v| v - offset);
+        let expected = base
+            .compute_masked_samples(&fixed, &moving, None)
+            .expect("global");
+        let actual = conditioned
+            .compute_masked_samples(&fixed, &moving, &[1; 4], None)
+            .expect("region 0 is empty");
+        assert!(expected > 0.0);
+        assert_eq!(actual, expected);
+    }
+}
+
+#[test]
+fn region_weights_use_only_accepted_pairs() {
+    let mut conditioned = SpatiallyConditionedMutualInformationMetric::try_new(
+        metric().excluding_out_of_range(),
+        NonZeroU8::new(2).expect("region count"),
+    )
+    .expect("conditioned");
+    // Region 0 has two perfectly aligned samples and region 1 has four
+    // independent pairs. Both have identical marginal entropies.
+    let score = conditioned
+        .compute_masked_samples(
+            &[0.0, 1.0, -1.0, 0.0, 0.0, 0.0, 1.0, 1.0],
+            &[0.0, 1.0, 0.0, 2.0, 0.0, 1.0, 0.0, 1.0],
+            &[0, 0, 0, 0, 1, 1, 1, 1],
+            None,
+        )
+        .expect("valid pairs");
+    assert!((score - 1.0 / 3.0).abs() < 1e-14);
+    assert!(conditioned
+        .compute_masked_samples(&[2.0], &[0.0], &[0], None)
+        .is_err());
+}
+
+#[test]
+fn joint_cell_budget_covers_all_regions() {
+    let base = MutualInformationMetric::new(2048, 0.0, 1.0).expect("one grid fits");
+    let regions = NonZeroU8::new(2).expect("region count");
+    assert!(SpatiallyConditionedMutualInformationMetric::try_new(base, regions).is_err());
+}

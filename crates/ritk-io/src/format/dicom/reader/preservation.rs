@@ -207,13 +207,17 @@ pub(super) fn parse_sequence_item(
 pub(super) fn preserve_unhandled_elements(
     obj: &DicomFile,
     preservation: &mut DicomPreservationSet,
+    classic_pet: bool,
 ) {
     let handled = known_handled_tags();
     let mut losses: Vec<DicomRetentionLoss> = Vec::new();
     for element in obj.iter() {
         let tag = element.tag();
         let key = tag_key(tag.group, tag.element);
-        if handled.contains(&key) {
+        // The first-seen series clock alone cannot qualify derived PET frames.
+        let pet_clock =
+            classic_pet && matches!((tag.group, tag.element), (8, 0x21 | 0x31) | (0x54, 0x1102));
+        if handled.contains(&key) && !pet_clock {
             continue;
         }
         let dicom_tag = DicomTag::new(tag.group, tag.element);

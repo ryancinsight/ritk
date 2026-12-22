@@ -6,7 +6,7 @@ use super::super::spatial::{
     SpatialTransform,
 };
 use super::config::ClassicalConfig;
-use super::metric::MutualInformationMetric;
+use super::metric::{MutualInformationMetric, Objective};
 use super::result::RegistrationResult;
 use crate::types::AffineTransform;
 use crate::validation::{ConvergenceStatus, RegistrationQualityMetrics};
@@ -16,11 +16,23 @@ use super::super::temporal::{TemporalSync, TemporalSyncError, TemporalSyncResult
 
 type Matrix3 = FixedMatrix<f64, 3, 3>;
 
+#[derive(Clone, Copy)]
+enum Motion {
+    Translation,
+    Rigid,
+    Affine,
+}
+
 /// Orchestrator for classical (non-ML) image registration algorithms.
 ///
 /// Provides landmark-based and intensity-based registration using:
 /// - Kabsch SVD for rigid landmark alignment
 /// - Mutual information hill-climbing for intensity-based rigid/affine registration
+///
+/// For intensity registration, `reference` is fixed and `volume` is moving.
+/// Both the starting pose and the result map fixed xyz indices into moving
+/// xyz indices. Each trial must retain at least a quarter of the initial
+/// supported pair count. A starting pose with no overlap is an error.
 #[derive(Debug, Clone)]
 pub struct ImageRegistration {
     config: ClassicalConfig,
@@ -104,228 +116,175 @@ impl ImageRegistration {
         })
     }
 
-    /// Intensity-based rigid registration using mutual information optimization.
-    ///
-    /// Uses gradient-free hill-climbing with rigid-body perturbations (6 DOF).
+    /// Maximize overlap MI using six rigid degrees of freedom.
     pub fn rigid_registration_mutual_info(
         &self,
         volume: &Array3<f64>,
         reference: &Array3<f64>,
         initial_transform: &AffineTransform,
     ) -> Result<RegistrationResult> {
-        if self.config.step_multiplier <= 0.0 || !self.config.step_multiplier.is_finite() {
-            return Err(RegistrationError::InvalidInput(format!(
-                "rigid step_multiplier must be finite and positive, got {}",
-                self.config.step_multiplier
-            )));
-        }
-        let mut current_transform = *initial_transform;
-        let mut iteration = 0;
-        let mut prev_loss = f64::MAX;
-
-        while iteration < self.config.max_iterations {
-            let current_volume = super::super::spatial::apply_transform(volume, &current_transform);
-            let current_loss = -self.similarity.compute(&current_volume, reference)?;
-
-            // Convergence check
-            if (prev_loss - current_loss).abs() < self.config.tolerance {
-                break;
-            }
-            prev_loss = current_loss;
-
-            // Use rigid perturbations (6 DOF: 3 Euler angles + 3 translations)
-            let perturbations = generate_transform_perturbations();
-
-            let mut best_loss = current_loss;
-            let mut best_perturbation: Option<[f64; 6]> = None;
-
-            for perturb in perturbations.iter() {
-                let perturb = perturb.map(|value| value * self.config.step_multiplier);
-                let perturbed = apply_transform_perturbation(&current_transform, &perturb);
-                let transformed = super::super::spatial::apply_transform(volume, &perturbed);
-                let loss = -self.similarity.compute(&transformed, reference)?;
-
-                if loss < best_loss {
-                    best_loss = loss;
-                    best_perturbation = Some(perturb);
-                }
-            }
-
-            match best_perturbation {
-                Some(best) => {
-                    current_transform = apply_transform_perturbation(&current_transform, &best);
-                    iteration += 1;
-                }
-                None => break,
-            }
-        }
-
-        let spatial = extract_spatial_transform(&current_transform)?;
-        let transformed = super::super::spatial::apply_transform(volume, &current_transform);
-
-        Ok(RegistrationResult {
-            transform: current_transform,
-            spatial,
-            quality: RegistrationQualityMetrics {
-                fre: None,
-                tre: None,
-                mutual_information: self.similarity.compute(&transformed, reference)?,
-                correlation_coefficient: 0.0,
-                normalized_cross_correlation: 0.0,
-                convergence: if iteration < self.config.max_iterations {
-                    ConvergenceStatus::Converged
-                } else {
-                    ConvergenceStatus::MaxIterationsReached
-                },
-                iterations: iteration,
-                final_cost: prev_loss,
-            },
-        })
+        self.optimize(volume, reference, initial_transform, Motion::Rigid, None)
     }
 
-    /// Intensity-based translation registration using mutual-information
-    /// hill climbing.
-    ///
-    /// The returned transform maps fixed output indices to moving source
-    /// indices. Each iteration evaluates the six axis-aligned neighbors at
-    /// `config.step_multiplier` voxels and accepts the candidate with the
-    /// highest mutual information.
+    /// Maximize overlap MI with axis steps and analytic translation refinement.
+    /// The returned transform maps fixed indices to moving indices.
     pub fn translation_registration_mutual_info(
         &self,
         volume: &Array3<f64>,
         reference: &Array3<f64>,
         initial_transform: &AffineTransform,
     ) -> Result<RegistrationResult> {
-        if self.config.step_multiplier <= 0.0 || !self.config.step_multiplier.is_finite() {
-            return Err(RegistrationError::InvalidInput(format!(
-                "translation step_multiplier must be finite and positive, got {}",
-                self.config.step_multiplier
-            )));
-        }
-
-        let mut current_transform = *initial_transform;
-        let initial_volume = super::super::spatial::apply_transform(volume, &current_transform);
-        let mut current_similarity = self.similarity.compute(&initial_volume, reference)?;
-        let mut iteration = 0;
-
-        while iteration < self.config.max_iterations {
-            let mut best: Option<(AffineTransform, f64)> = None;
-            for axis in 0..3 {
-                for direction in [-1.0, 1.0] {
-                    let mut candidate = current_transform;
-                    candidate.0[axis * 4 + 3] += direction * self.config.step_multiplier;
-                    let transformed = super::super::spatial::apply_transform(volume, &candidate);
-                    let similarity = self.similarity.compute(&transformed, reference)?;
-                    if similarity > current_similarity
-                        && best
-                            .as_ref()
-                            .is_none_or(|(_, best_similarity)| similarity > *best_similarity)
-                    {
-                        best = Some((candidate, similarity));
-                    }
-                }
-            }
-
-            let Some((candidate, similarity)) = best else {
-                break;
-            };
-            let improvement = similarity - current_similarity;
-            current_transform = candidate;
-            current_similarity = similarity;
-            iteration += 1;
-            if improvement < self.config.tolerance {
-                break;
-            }
-        }
-
-        let spatial = extract_spatial_transform(&current_transform)?;
-        Ok(RegistrationResult {
-            transform: current_transform,
-            spatial,
-            quality: RegistrationQualityMetrics {
-                fre: None,
-                tre: None,
-                mutual_information: current_similarity,
-                correlation_coefficient: 0.0,
-                normalized_cross_correlation: 0.0,
-                convergence: if iteration < self.config.max_iterations {
-                    ConvergenceStatus::Converged
-                } else {
-                    ConvergenceStatus::MaxIterationsReached
-                },
-                iterations: iteration,
-                final_cost: -current_similarity,
-            },
-        })
+        self.optimize(
+            volume,
+            reference,
+            initial_transform,
+            Motion::Translation,
+            None,
+        )
     }
 
-    /// Intensity-based affine registration using mutual information optimization.
-    ///
-    /// Uses gradient-free hill-climbing with affine perturbations (9 DOF:
-    /// 3 Euler angles + 3 translations + 3 anisotropic scales).
+    /// Maximize overlap MI with rotation, translation, scale and shear steps.
     pub fn affine_registration_mutual_info(
         &self,
         volume: &Array3<f64>,
         reference: &Array3<f64>,
         initial_transform: &AffineTransform,
     ) -> Result<RegistrationResult> {
-        if self.config.step_multiplier <= 0.0 || !self.config.step_multiplier.is_finite() {
+        self.optimize(volume, reference, initial_transform, Motion::Affine, None)
+    }
+
+    /// As [`Self::affine_registration_mutual_info`], with moving-grid validity.
+    /// Every corner with nonzero interpolation weight must be supported.
+    pub fn affine_registration_mutual_info_masked(
+        &self,
+        volume: &Array3<f64>,
+        reference: &Array3<f64>,
+        initial_transform: &AffineTransform,
+        valid: &[bool],
+    ) -> Result<RegistrationResult> {
+        self.optimize(
+            volume,
+            reference,
+            initial_transform,
+            Motion::Affine,
+            Some(valid),
+        )
+    }
+
+    fn optimize(
+        &self,
+        moving: &Array3<f64>,
+        fixed: &Array3<f64>,
+        initial: &AffineTransform,
+        motion: Motion,
+        valid: Option<&[bool]>,
+    ) -> Result<RegistrationResult> {
+        let step = self.config.step_multiplier;
+        if step <= 0.0 || !step.is_finite() {
+            let name = match motion {
+                Motion::Translation => "translation",
+                Motion::Rigid => "rigid",
+                Motion::Affine => "affine",
+            };
             return Err(RegistrationError::InvalidInput(format!(
-                "affine step_multiplier must be finite and positive, got {}",
-                self.config.step_multiplier
+                "{name} step_multiplier must be finite and positive, got {step}"
             )));
         }
-        let mut current_transform = *initial_transform;
+        let mut objective = Objective::new(&self.similarity, fixed, moving, valid)?;
+        let mut current = *initial;
+        let mut score = objective.initial(initial)?;
+        // Keep the initial overlap as the reference. Re-basing on each
+        // winner would allow a sequence of steps to shrink to a tiny patch.
+        let minimum = score.valid_samples.div_ceil(4);
         let mut iteration = 0;
-        let mut prev_loss = f64::MAX;
+        let identical = valid.is_none()
+            && *initial == AffineTransform::IDENTITY
+            && fixed.shape() == moving.shape()
+            && fixed.as_slice() == moving.as_slice();
 
-        while iteration < self.config.max_iterations {
-            let current_volume = super::super::spatial::apply_transform(volume, &current_transform);
-            let current_loss = -self.similarity.compute(&current_volume, reference)?;
+        while !identical && iteration < self.config.max_iterations {
+            let mut best = (current, score);
+            let mut consider = |trial: AffineTransform| {
+                if let Some(candidate) = objective.score(&trial)
+                    && candidate.valid_samples >= minimum
+                    && candidate.value > best.1.value
+                {
+                    best = (trial, candidate);
+                }
+            };
+            match motion {
+                Motion::Translation => {
+                    for axis in 0..3 {
+                        for direction in [-1.0, 1.0] {
+                            let mut trial = current;
+                            trial.0[axis * 4 + 3] += direction * step;
+                            consider(trial);
+                        }
+                    }
+                }
+                Motion::Rigid => {
+                    for delta in generate_transform_perturbations() {
+                        consider(apply_transform_perturbation(
+                            &current,
+                            &delta.map(|v| v * step),
+                        ));
+                    }
+                }
+                Motion::Affine => {
+                    for delta in generate_affine_perturbations() {
+                        consider(apply_affine_perturbation(
+                            &current,
+                            &delta.map(|v| v * step),
+                        ));
+                    }
+                }
+            }
 
-            // Convergence check
-            if (prev_loss - current_loss).abs() < self.config.tolerance {
+            // At an axis plateau, use the translation columns of the full
+            // Jacobian. Re-evaluate support and actual improvement at each
+            // trial: the analytic slope cannot predict a membership change.
+            if matches!(motion, Motion::Translation)
+                && best.1.value == score.value
+                && self.similarity.is_smooth()
+            {
+                let (workspace, _, g) = objective.gradient(&current)?;
+                objective = workspace;
+                let norm = g[3].hypot(g[7]).hypot(g[11]);
+                if norm.is_finite() && norm > 0.0 {
+                    let mut length = step;
+                    for _ in 0..12 {
+                        let mut trial = current;
+                        for j in [3, 7, 11] {
+                            trial.0[j] += length * (g[j] / norm);
+                        }
+                        if let Some(candidate) = objective.score(&trial)
+                            && candidate.valid_samples >= minimum
+                            && candidate.value > score.value
+                        {
+                            best = (trial, candidate);
+                            break;
+                        }
+                        length *= 0.5;
+                    }
+                }
+            }
+            let improvement = best.1.value - score.value;
+            if improvement <= 0.0 {
                 break;
             }
-            prev_loss = current_loss;
-
-            // Use affine perturbations (9 DOF)
-            let perturbations = generate_affine_perturbations();
-
-            let mut best_loss = current_loss;
-            let mut best_perturbation: Option<[f64; 9]> = None;
-
-            for perturb in perturbations.iter() {
-                let perturb = perturb.map(|value| value * self.config.step_multiplier);
-                let perturbed = apply_affine_perturbation(&current_transform, &perturb);
-                let transformed = super::super::spatial::apply_transform(volume, &perturbed);
-                let loss = -self.similarity.compute(&transformed, reference)?;
-
-                if loss < best_loss {
-                    best_loss = loss;
-                    best_perturbation = Some(perturb);
-                }
-            }
-
-            match best_perturbation {
-                Some(best) => {
-                    current_transform = apply_affine_perturbation(&current_transform, &best);
-                    iteration += 1;
-                }
-                None => break,
+            (current, score) = best;
+            iteration += 1;
+            if improvement < self.config.tolerance {
+                break;
             }
         }
-
-        let spatial = extract_spatial_transform(&current_transform)?;
-        let transformed = super::super::spatial::apply_transform(volume, &current_transform);
-
         Ok(RegistrationResult {
-            transform: current_transform,
-            spatial,
+            transform: current,
+            spatial: extract_spatial_transform(&current)?,
             quality: RegistrationQualityMetrics {
                 fre: None,
                 tre: None,
-                mutual_information: self.similarity.compute(&transformed, reference)?,
+                mutual_information: score.value,
                 correlation_coefficient: 0.0,
                 normalized_cross_correlation: 0.0,
                 convergence: if iteration < self.config.max_iterations {
@@ -334,7 +293,7 @@ impl ImageRegistration {
                     ConvergenceStatus::MaxIterationsReached
                 },
                 iterations: iteration,
-                final_cost: prev_loss,
+                final_cost: -score.value,
             },
         })
     }

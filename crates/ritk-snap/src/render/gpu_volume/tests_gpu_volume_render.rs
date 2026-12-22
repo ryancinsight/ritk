@@ -345,8 +345,21 @@ fn gpu_mip_changed_window_level_discards_stale_readback() {
     ));
 
     renderer.poll_blocking();
-    let GpuRenderResult::Ready(image) = renderer.render_mip(&volume, black_window, colormap) else {
-        panic!("changed window/level must yield a completed current projection");
+    // If the old dispatch was still pending, collecting it submits the
+    // newest request rather than allocating a second staging buffer.
+    let result = renderer.render_mip(&volume, black_window, colormap);
+    let image = match result {
+        GpuRenderResult::Ready(image) => image,
+        GpuRenderResult::Pending => {
+            renderer.poll_blocking();
+            let GpuRenderResult::Ready(image) =
+                renderer.render_mip(&volume, black_window, colormap)
+            else {
+                panic!("changed window/level must yield a completed current projection");
+            };
+            image
+        }
+        _ => panic!("changed window/level failed"),
     };
 
     assert!(
@@ -403,3 +416,9 @@ fn gpu_vr_async_first_call_pending_then_yields_result() {
         r1.pixels().len() / 4
     );
 }
+
+#[path = "tests_gpu_volume_render/projection_reuse.rs"]
+mod projection_reuse;
+
+#[path = "tests_gpu_volume_render/projection_coalescing.rs"]
+mod projection_coalescing;

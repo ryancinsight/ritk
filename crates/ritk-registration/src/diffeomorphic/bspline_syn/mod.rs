@@ -53,6 +53,8 @@ pub struct BSplineSyNConfig {
     /// Control-point spacing in voxels per axis `[sz, sy, sx]`.
     pub control_spacing: [usize; 3],
     /// Gaussian σ (voxels) applied to dense CC forces before CP accumulation.
+    /// `0` disables smoothing; a negative, `NaN` or infinite σ is rejected
+    /// with `InvalidConfiguration` when registration starts (#1618).
     pub sigma_smooth: f64,
     /// Stop when CC variance over the convergence window falls below this.
     pub convergence_threshold: f64,

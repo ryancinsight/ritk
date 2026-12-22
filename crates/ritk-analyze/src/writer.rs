@@ -29,12 +29,13 @@
 //!
 //! # Direction
 //!
-//! Analyze 7.5 has no direction field: its axes are the file axes,
-//! [`file_axes_direction`], the direction [`crate::read_analyze`] returns. An
-//! image whose direction is any other signed axis permutation, identity
-//! included, is first relabeled onto them by [`SignedAxisPermutation`] (axis
-//! transpose, flip and origin move), so every voxel keeps its world point. An
-//! oblique or sheared direction has no such relabeling and is refused.
+//! Analyze 7.5 has no direction field: its axes are SPM's default frame,
+//! [`analyze_direction`]. An image is first relabeled by the
+//! [`SignedAxisPermutation`] nearest its direction (axis transpose, flip and
+//! origin move), so every voxel keeps its world point and a header-only reader
+//! sees the grid on the axes it runs closest to. A signed axis permutation,
+//! identity included, lands exactly on the file axes; an oblique or sheared
+//! direction keeps its residual rotation, which only the sidecar carries.
 //!
 //! # Spatial Metadata
 //!
@@ -43,17 +44,27 @@
 //! grid
 //! (`pixdim[1]=sx=spacing[2]`, `pixdim[2]=sy=spacing[1]`, `pixdim[3]=sz=spacing[0]`).
 //! The core `origin` is already a world-space `[x, y, z]` point and is written
-//! to the `originator` field as five little-endian `i16` values holding the
-//! SPM 1-based voxel coordinate of world zero,
-//! `(round(-ox/sx) + 1, round(-oy/sy) + 1, round(-oz/sz) + 1, 0, 0)`. An origin
-//! that would encode as all zeros (unset) is refused.
+//! to the `originator` field as the nearest SPM 1-based voxel coordinate of
+//! world zero, `round(-o/step) + 1` per axis with `step = (sx, -sy, sz)`; see
+//! `header::originator` for the saturation and unset rules.
+//!
+//! # SPM `.mat` sidecar
+//!
+//! `originator` holds whole voxels, so the writer also emits `<name>.mat`, the
+//! exact voxel-to-world affine as SPM and nibabel store it (see
+//! `crate::spm_mat`). SPM, nibabel and this crate's reader take the geometry
+//! from it; readers without sidecar support (FSL, ITK's Analyze path) still
+//! get the nearest whole-voxel origin from the header.
 
 use anyhow::{Context, Result};
 use coeus_core::{ComputeBackend, CpuAddressableStorage};
-use ritk_image::{file_axes_direction, SignedAxisPermutation};
-use ritk_spatial::{Point, Spacing};
+use ritk_image::{ImageMetadata, SignedAxisPermutation};
+use ritk_spatial::{Direction, Point, Spacing};
 
+use crate::codec::sibling;
+use crate::frame::analyze_direction;
 use crate::header::{self, AnalyzeDatatype, AnalyzeHeaderFields};
+use crate::spm_mat::{self, PairGeometry};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::mem::size_of;
@@ -72,8 +83,8 @@ const NATIVE_DESCRIPTION: &[u8] = b"RITK";
 ///
 /// # Pair atomicity
 ///
-/// The `.img` payload is written and flushed before the `.hdr` is published, so
-/// the header is the commit marker: within one process the write order is
+/// The `.img` payload is written and flushed, then the `.mat` sidecar, before
+/// the `.hdr` is published, so the header is the commit marker: within one process the write order is
 /// fixed, so a failure between the two writes leaves an `.img` with no matching
 /// header rather than a header describing a payload that was never written.
 /// The orphan is inert — the next successful write replaces it — and the
@@ -87,33 +98,35 @@ const NATIVE_DESCRIPTION: &[u8] = b"RITK";
 /// storage layer and leave a header whose payload did not survive.  A caller
 /// that needs the pair to outlive power loss must `fsync` both paths itself.
 ///
+/// # Geometry
+///
+/// The `.mat` sidecar holds the exact affine, so an origin between voxels, an
+/// origin beyond the `originator` range and an oblique direction all read
+/// back exactly through SPM, nibabel and [`crate::read_analyze`]; the header
+/// keeps the nearest whole-voxel approximation.
+///
 /// # Errors
 /// Returns an error if:
 /// - `path`'s parent directory does not exist.
-/// - The image's `direction` is not a signed axis permutation, so no
-///   relabeling puts its voxels on the file axes; Analyze 7.5 has no direction
-///   field to carry it.
+/// - The image's `direction` has a zero-length, non-finite or linearly
+///   dependent column, so it has no voxel-to-world affine.
 /// - Any dimension is zero or exceeds `i16::MAX` (32 767).
 /// - The image storage length does not match its shape.
 /// - Spacing cannot be represented as a positive finite header `f32`, or any
 ///   spatial metadata is non-finite.
-/// - The rounded origin voxel coordinate exceeds the format's `i16` field.
-/// - Writing the header or data file fails.
+/// - Writing the data, sidecar or header file fails.
 pub fn write_analyze<B, P>(path: P, image: &ritk_image::Image<f32, B, 3>, backend: &B) -> Result<()>
 where
     B: ComputeBackend + Default,
     B::DeviceBuffer<f32>: CpuAddressableStorage<f32>,
     P: AsRef<Path>,
 {
-    // Analyze 7.5 has no direction field: its axes are the file axes. Relabel
-    // a signed permutation onto them, and refuse any other direction before
-    // touching the file system rather than writing a dataset whose geometry
-    // silently disagrees with the source.
-    let permutation = SignedAxisPermutation::between(image.direction(), &file_axes_direction())
-        .context(
-            "Analyze 7.5 has no direction field; a direction that is not a signed axis \
-             permutation cannot be relabeled onto the file axes",
-        )?;
+    // Analyze 7.5 has no direction field: its axes are SPM's default frame.
+    // Relabel onto the nearest signed permutation of it, so the header
+    // approximates the grid as closely as whole file axes can; the sidecar
+    // keeps the rest.
+    let permutation = SignedAxisPermutation::nearest(image.direction(), &analyze_direction())
+        .context("Analyze: the image direction has a zero-length or non-finite column")?;
     let vals = image.data_cow_on(backend)?;
     let grid = permutation.reexpress(
         &vals,
@@ -127,23 +140,25 @@ where
         grid.dims,
         &grid.spacing,
         &grid.origin,
+        &permutation.reexpress_direction(image.direction()),
         &grid.values,
     )
 }
 
-/// Substrate-agnostic Analyze serialization core. Takes flat `[Z, Y, X]` voxels plus the
-/// (backend-independent) spatial metadata so header layout and byte order live
-/// in exactly one place. Analyze 7.5 has no direction field (file axes implied).
+/// Substrate-agnostic Analyze serialization core. Takes flat `[Z, Y, X]` voxels
+/// plus the grid geometry so header layout, sidecar and byte order live in
+/// exactly one place.
 fn write_analyze_flat(
     path: &Path,
     shape: [usize; 3],
     spacing: &Spacing<3>,
     origin: &Point<3>,
+    direction: &Direction<3>,
     vals: &[f32],
 ) -> Result<()> {
-    // Derive sibling paths (<base>.hdr, <base>.img).
-    let hdr_path = path.with_extension("hdr");
-    let img_path = path.with_extension("img");
+    // Derive sibling paths (<base>.hdr, <base>.img, <base>.mat).
+    let hdr_path = sibling(path, "hdr");
+    let img_path = sibling(path, "img");
 
     // RITK shape is [nz, ny, nx]; spacing and origin are already in the
     // tensor-axis and world-space orders the header encoder expects.
@@ -153,15 +168,17 @@ fn write_analyze_flat(
         .and_then(|plane| plane.checked_mul(nz))
         .context("Analyze voxel count overflows usize")?;
 
-    // The complete logical input is validated here, before either file exists.
+    // The complete logical input is validated here, before any file exists.
+    let geometry = PairGeometry::new(&ImageMetadata::new(*origin, *spacing, *direction))?;
     let hdr = header::encode(&AnalyzeHeaderFields {
         shape,
-        spacing,
-        origin,
+        spacing: &geometry.spacing,
+        origin: &geometry.header_origin,
         datatype: AnalyzeDatatype::Float,
         scale: 1.0,
         description: NATIVE_DESCRIPTION,
     })?;
+    let sidecar = spm_mat::encode(&geometry.affine);
     if vals.len() != voxel_count {
         anyhow::bail!(
             "Analyze: image storage length {} does not match shape {:?} ({voxel_count} voxels)",
@@ -184,7 +201,11 @@ fn write_analyze_flat(
     }
     img_data.flush().context("Failed to flush Analyze data")?;
 
-    // Publish the header only after the complete voxel payload was written.
+    // The sidecar goes before the header, so a published header never sits
+    // beside a stale affine from an earlier pair.
+    std::fs::write(sibling(path, "mat"), sidecar)
+        .context("Failed to write the SPM .mat sidecar")?;
+    // Publish the header only after the payload and sidecar were written.
     std::fs::write(&hdr_path, hdr).context("Failed to write Analyze header")?;
 
     tracing::debug!(
@@ -221,6 +242,7 @@ impl<B: ComputeBackend> AnalyzeWriter<B> {
 #[cfg(test)]
 mod tests {
     use super::write_analyze_flat;
+    use crate::analyze_direction;
     use anyhow::Result;
     use ritk_spatial::{Direction, Point, Spacing};
     use tempfile::tempdir;
@@ -235,6 +257,7 @@ mod tests {
             [1, 1, 2],
             &Spacing::new([1.0; 3]),
             &Point::new([0.0; 3]),
+            &analyze_direction(),
             &[1.0],
         )
         .expect_err("storage shorter than shape must be rejected");
@@ -250,6 +273,7 @@ mod tests {
             [1, 0, 1],
             &Spacing::new([1.0; 3]),
             &Point::new([0.0; 3]),
+            &analyze_direction(),
             &[],
         )
         .expect_err("zero dimensions must be rejected");
@@ -265,11 +289,12 @@ mod tests {
             [1, 1, 1],
             &Spacing::new([1.0; 3]),
             &Point::new([0.0, f64::INFINITY, 0.0]),
+            &analyze_direction(),
             &[1.0],
         )
         .expect_err("non-finite origin must be rejected");
         assert!(
-            error.to_string().contains("origin[y]"),
+            format!("{error:#}").contains("origin[y] must be finite"),
             "unexpected error: {error:#}"
         );
         assert!(!path.exists());
@@ -280,6 +305,7 @@ mod tests {
             [1, 1, 1],
             &Spacing::new([1.0, f64::MAX, 1.0]),
             &Point::new([0.0; 3]),
+            &analyze_direction(),
             &[1.0],
         )
         .expect_err("spacing outside the header f32 range must be rejected");
@@ -290,66 +316,36 @@ mod tests {
         assert!(!path.exists());
         assert!(!path.with_extension("img").exists());
 
-        let error = write_analyze_flat(
-            &path,
-            [1, 1, 1],
-            &Spacing::new([1.0; 3]),
-            // originator = round(-y / 1) + 1 = i16::MAX + 1.
-            &Point::new([0.0, -f64::from(i16::MAX), 0.0]),
-            &[1.0],
-        )
-        .expect_err("origin outside the header voxel range must be rejected");
-        assert!(
-            error.to_string().contains("outside the i16 header range"),
-            "unexpected error: {error:#}"
-        );
-        assert!(!path.exists());
-        assert!(!path.with_extension("img").exists());
-
         Ok(())
     }
 
-    /// A direction that is not a signed axis permutation is rejected before
-    /// either file is created.
-    ///
-    /// Analyze 7.5 has no direction field and no relabeling puts an oblique or
-    /// sheared grid on the file axes, so writing it would produce a dataset
-    /// whose geometry silently disagrees with the source.
+    /// A direction with a zero-length column has no voxel-to-world affine and
+    /// is rejected before any file is created. An oblique or sheared
+    /// direction is written exactly to the SPM `.mat` sidecar instead (#1670).
     #[test]
-    fn writer_rejects_oblique_directions_before_creating_files() -> Result<()> {
+    fn writer_rejects_a_degenerate_direction_before_creating_files() -> Result<()> {
         use coeus_core::SequentialBackend;
         use ritk_image::Image;
 
         let directory = tempdir()?;
-        let path = directory.path().join("oblique.hdr");
-        let half = std::f64::consts::FRAC_1_SQRT_2;
-        for direction in [
-            Direction::from_rows([[half, -half, 0.0], [half, half, 0.0], [0.0, 0.0, 1.0]]),
-            Direction::from_rows([[1.0, 0.0, 0.0], [0.0, 1.0, 0.5], [0.0, 0.0, 1.0]]),
-        ] {
-            let image = Image::from_flat_on(
-                vec![1.0_f32; 2],
-                [1, 1, 2],
-                Point::new([0.0; 3]),
-                Spacing::new([1.0; 3]),
-                direction,
-                &SequentialBackend,
-            )
-            .expect("fixture image");
-
-            let error = super::write_analyze(&path, &image, &SequentialBackend)
-                .expect_err("a non-permutation direction is unrepresentable in Analyze 7.5");
-            assert!(
-                error.to_string().contains("no direction field"),
-                "unexpected error for {direction:?}: {error:#}"
-            );
-            assert!(!path.exists(), "the header must not be created");
-            assert!(
-                !path.with_extension("img").exists(),
-                "the payload must not be created"
-            );
+        let path = directory.path().join("degenerate.hdr");
+        let image = Image::from_flat_on(
+            vec![1.0_f32; 2],
+            [1, 1, 2],
+            Point::new([0.0; 3]),
+            Spacing::new([1.0; 3]),
+            Direction::from_rows([[1.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 1.0]]),
+            &SequentialBackend,
+        )?;
+        let error = super::write_analyze(&path, &image, &SequentialBackend)
+            .expect_err("a zero direction column has no affine");
+        assert!(
+            error.to_string().contains("zero-length"),
+            "unexpected error: {error:#}"
+        );
+        for extension in ["hdr", "img", "mat"] {
+            assert!(!path.with_extension(extension).exists(), "{extension}");
         }
-
         Ok(())
     }
 }

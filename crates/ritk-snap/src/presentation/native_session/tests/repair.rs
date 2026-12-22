@@ -212,3 +212,18 @@ fn native_repair_can_recover_a_bare_study_before_opening_it() {
         .status_message
         .contains("Reconstructed Part 10 metadata for 1 native instance(s)."));
 }
+
+#[test]
+fn file_menu_exposes_corrected_series_and_pet_as_separate_actions() {
+    use super::support::control_center;
+    use crate::presentation::native_session::overlays::Action;
+    use crate::presentation::native_session::window_controls::Menu;
+    let (viewer, _root) = session();
+    let series = control_center(&viewer, Some(Menu::File), WindowAction::ExportCorrected);
+    let pet = control_center(
+        &viewer,
+        Some(Menu::File),
+        WindowAction::Overlay(Action::ExportPet),
+    );
+    assert_ne!(series, pet);
+}

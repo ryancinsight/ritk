@@ -111,10 +111,15 @@ impl RecursiveGaussianFilter {
     /// Create a new recursive Gaussian filter with the given sigma (physical
     /// units).
     ///
+    /// Takes a validated [`GaussianSigma`]: build it with
+    /// [`GaussianSigma::try_new`] at the boundary that reads the value, so a
+    /// `NaN`, infinite or non-positive sigma is rejected there instead of
+    /// silently skipping smoothing (#1618).
+    ///
     /// Defaults to smoothing (order 0), no scale normalization.
-    pub fn new(sigma: f64) -> Self {
+    pub fn new(sigma: GaussianSigma) -> Self {
         Self {
-            sigma: GaussianSigma::new_unchecked(sigma),
+            sigma,
             derivative_order: DerivativeOrder::Zero,
             scale_normalization: ScaleNormalization::Skip,
         }
@@ -295,11 +300,16 @@ pub(crate) fn gradient_magnitude_rg_vals(
 /// Compute `∇²(G_σ * I)` matching ITK/SimpleITK `LaplacianRecursiveGaussian`
 /// (float-exact). See `laplacian_rg_vals`.
 ///
+/// `sigma` is a validated [`GaussianSigma`] (finite, `> 0`): build it with
+/// [`GaussianSigma::try_new`] where the value is read, as for
+/// [`RecursiveGaussianFilter::new`]. A raw `NaN` or `0` used to reach the
+/// Deriche coefficients and return a non-finite image (#1618).
+///
 /// # Errors
 /// Returns `Err` if the tensor data cannot be read as `f32`.
 pub fn laplacian_recursive_gaussian<B>(
     image: &Image<f32, B, 3>,
-    sigma: f64,
+    sigma: GaussianSigma,
     backend: &B,
 ) -> anyhow::Result<Image<f32, B, 3>>
 where
@@ -308,18 +318,23 @@ where
 {
     let (vals, dims) = ritk_tensor_ops::native::extract_image_vec(image)?;
     let sp = image.spacing();
-    let out = laplacian_rg_vals(&vals, dims, [sp[0], sp[1], sp[2]], sigma);
+    let out = laplacian_rg_vals(&vals, dims, [sp[0], sp[1], sp[2]], sigma.get());
     ritk_tensor_ops::native::rebuild_image(out, dims, image, backend)
 }
 
 /// Compute `|∇(G_σ * I)|` matching ITK/SimpleITK `GradientMagnitudeRecursiveGaussian`
 /// (float-exact). See `gradient_magnitude_rg_vals`.
 ///
+/// `sigma` is a validated [`GaussianSigma`] (finite, `> 0`): build it with
+/// [`GaussianSigma::try_new`] where the value is read, as for
+/// [`RecursiveGaussianFilter::new`]. A raw `NaN` or `0` used to reach the
+/// Deriche coefficients and return a non-finite image (#1618).
+///
 /// # Errors
 /// Returns `Err` if the tensor data cannot be read as `f32`.
 pub fn gradient_magnitude_recursive_gaussian<B>(
     image: &Image<f32, B, 3>,
-    sigma: f64,
+    sigma: GaussianSigma,
     backend: &B,
 ) -> anyhow::Result<Image<f32, B, 3>>
 where
@@ -328,7 +343,7 @@ where
 {
     let (vals, dims) = ritk_tensor_ops::native::extract_image_vec(image)?;
     let sp = image.spacing();
-    let out = gradient_magnitude_rg_vals(&vals, dims, [sp[0], sp[1], sp[2]], sigma);
+    let out = gradient_magnitude_rg_vals(&vals, dims, [sp[0], sp[1], sp[2]], sigma.get());
     ritk_tensor_ops::native::rebuild_image(out, dims, image, backend)
 }
 
@@ -340,11 +355,16 @@ where
 /// ritk axis `2`. Unlike `LaplacianRecursiveGaussian`, the derivative is NOT
 /// divided by the voxel spacing (it matches the raw ITK single-axis filter).
 ///
+/// `sigma` is a validated [`GaussianSigma`] (finite, `> 0`): build it with
+/// [`GaussianSigma::try_new`] where the value is read, as for
+/// [`RecursiveGaussianFilter::new`]. A raw `NaN` or `0` used to reach the
+/// Deriche coefficients and return a non-finite image (#1618).
+///
 /// # Errors
 /// Returns `Err` if the data cannot be read as `f32` or `direction > 2`.
 pub fn recursive_gaussian_directional<B>(
     image: &Image<f32, B, 3>,
-    sigma: f64,
+    sigma: GaussianSigma,
     order: DerivativeOrder,
     direction: usize,
     backend: &B,
@@ -360,7 +380,7 @@ where
     }
     let (vals, dims) = ritk_tensor_ops::native::extract_image_vec(image)?;
     let spacing = image.spacing();
-    let pixel_sigma = sigma / spacing[direction];
+    let pixel_sigma = sigma.get() / spacing[direction];
     let coeffs = match order {
         DerivativeOrder::Zero => DericheCoefficients::from_sigma(pixel_sigma),
         DerivativeOrder::First => DericheCoefficients::first_order(pixel_sigma),
@@ -380,13 +400,14 @@ where
 /// rebuild) and re-extracting it, so a full vector gradient does one tensor
 /// extraction instead of nine — float-identical to chaining
 /// [`recursive_gaussian_directional`], but with the per-pass `Image`
-/// alloc/rebuild eliminated.
+/// alloc/rebuild eliminated. `sigma` is validated as for
+/// [`recursive_gaussian_directional`].
 ///
 /// # Errors
 /// Returns `Err` if the tensor data cannot be read as `f32`.
 pub fn gradient_recursive_gaussian_components<B>(
     image: &Image<f32, B, 3>,
-    sigma: f64,
+    sigma: GaussianSigma,
 ) -> anyhow::Result<[Vec<f32>; 3]>
 where
     B: coeus_core::ComputeBackend,
@@ -396,7 +417,7 @@ where
     let spacing = image.spacing();
 
     let pass = |buf: &[f32], axis: usize, order: DerivativeOrder| -> Vec<f32> {
-        let pixel_sigma = sigma / spacing[axis];
+        let pixel_sigma = sigma.get() / spacing[axis];
         let coeffs = match order {
             DerivativeOrder::Zero => DericheCoefficients::from_sigma(pixel_sigma),
             DerivativeOrder::First => DericheCoefficients::first_order(pixel_sigma),

@@ -26,6 +26,7 @@ impl SnapApp {
             voi,
             self.colormap,
             false,
+            self.show_graphic_overlays,
             scratch,
         )?;
         frame.overlay_labels(
@@ -60,6 +61,7 @@ impl SnapApp {
                 table.map_or(window, SliceVoi::Table),
                 self.colormap,
                 false,
+                self.show_graphic_overlays,
                 scratch,
             )?;
             frame.overlay_labels(

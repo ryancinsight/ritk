@@ -2,5 +2,7 @@
 //!
 //! Shared by directory, instance, and Part-10 byte scan paths.
 
-/// Maximum component-wise PixelSpacing deviation before emitting a consistency warning.
-pub(crate) const PIXEL_SPACING_CONSISTENCY_THRESHOLD: f64 = 1e-4;
+/// Maximum component-wise PixelSpacing deviation before emitting a consistency
+/// warning: the reader's one DS-rounding tolerance, shared with CT gantry-tilt
+/// rectification (#1569).
+pub(crate) use super::super::geometry::PIXEL_SPACING_CONSISTENCY_THRESHOLD;

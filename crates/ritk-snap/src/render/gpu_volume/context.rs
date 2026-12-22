@@ -43,6 +43,15 @@ pub(crate) fn get_shared_device_queue() -> Option<(Device, Queue)> {
                     })
                     .await
                     .ok()?;
+                #[cfg(test)]
+                if let Some(path) = std::env::var_os("RITK_REQUIRE_NVIDIA") {
+                    let info = adapter.get_info();
+                    assert_eq!(info.vendor, 0x10de);
+                    assert_eq!(info.device_type, wgpu::DeviceType::DiscreteGpu);
+                    assert_eq!(info.backend, wgpu::Backend::Vulkan);
+                    std::fs::write(path, format!("projection_adapter={info:?}\n"))
+                        .expect("record selected Vulkan adapter");
+                }
                 let (device, queue) = adapter
                     .request_device(&wgpu::DeviceDescriptor::default())
                     .await

@@ -21,6 +21,8 @@
 //! D = 1, 2, 3. For D outside this set the function panics with a clear message.
 
 use ritk_core::image::Image;
+use ritk_filter::morphology::binary_dilate::dilate_binary_3d_with_radii;
+use ritk_filter::morphology::Foreground;
 use ritk_image::tensor::{Backend, Tensor};
 use ritk_tensor_ops::extract_vec_infallible;
 
@@ -100,107 +102,13 @@ impl<B: Backend, const D: usize> super::MorphologicalOperation<B, D> for BinaryD
 
 /// Apply binary dilation on a flat row-major array for shapes of rank 1, 2, or 3.
 ///
+/// Delegates to `ritk_filter`'s single binary-dilation core with the
+/// [`Foreground::BINARY_MASK`] predicate (`v > 0.5`) (#1471).
+///
 /// Panics for ranks other than 1, 2, 3.
 pub(super) fn dilate_nd(flat: &[f32], shape: &[usize], radius: usize) -> Vec<f32> {
-    match shape.len() {
-        1 => dilate_line(flat, shape[0], radius),
-        2 => dilate_plane(flat, shape[0], shape[1], radius),
-        3 => dilate_volume(flat, shape[0], shape[1], shape[2], radius),
-        d => panic!("BinaryDilation: unsupported dimensionality D={d}; only D=1,2,3 are supported"),
-    }
-}
-
-// ── D = 1 ─────────────────────────────────────────────────────────────────────
-
-fn dilate_line(flat: &[f32], nx: usize, radius: usize) -> Vec<f32> {
-    let r = radius as isize;
-    let mut output = vec![0.0_f32; nx];
-    for (ix, out) in output.iter_mut().enumerate().take(nx) {
-        let any_fg = ((-r)..=r).any(|dx| {
-            let nb = ix as isize + dx;
-            if nb < 0 || nb >= nx as isize {
-                return false; // out-of-bounds → skip
-            }
-            flat[nb as usize] > super::FOREGROUND_THRESHOLD
-        });
-        if any_fg {
-            *out = 1.0;
-        }
-    }
-    output
-}
-
-// ── D = 2 ─────────────────────────────────────────────────────────────────────
-
-fn dilate_plane(flat: &[f32], ny: usize, nx: usize, radius: usize) -> Vec<f32> {
-    let r = radius as isize;
-    let mut output = vec![0.0_f32; ny * nx];
-    for iy in 0..ny {
-        for ix in 0..nx {
-            let any_fg = 'outer: {
-                for dy in (-r)..=r {
-                    for dx in (-r)..=r {
-                        let ny_i = iy as isize + dy;
-                        let nx_i = ix as isize + dx;
-                        if ny_i < 0 || ny_i >= ny as isize || nx_i < 0 || nx_i >= nx as isize {
-                            continue; // out-of-bounds → skip
-                        }
-                        if flat[ny_i as usize * nx + nx_i as usize] > super::FOREGROUND_THRESHOLD {
-                            break 'outer true;
-                        }
-                    }
-                }
-                false
-            };
-            if any_fg {
-                output[iy * nx + ix] = 1.0;
-            }
-        }
-    }
-    output
-}
-
-// ── D = 3 ─────────────────────────────────────────────────────────────────────
-
-fn dilate_volume(flat: &[f32], nz: usize, ny: usize, nx: usize, radius: usize) -> Vec<f32> {
-    let r = radius as isize;
-    let mut output = vec![0.0_f32; nz * ny * nx];
-    for iz in 0..nz {
-        for iy in 0..ny {
-            for ix in 0..nx {
-                let any_fg = 'outer: {
-                    for dz in (-r)..=r {
-                        for dy in (-r)..=r {
-                            for dx in (-r)..=r {
-                                let nz_i = iz as isize + dz;
-                                let ny_i = iy as isize + dy;
-                                let nx_i = ix as isize + dx;
-                                if nz_i < 0
-                                    || nz_i >= nz as isize
-                                    || ny_i < 0
-                                    || ny_i >= ny as isize
-                                    || nx_i < 0
-                                    || nx_i >= nx as isize
-                                {
-                                    continue; // out-of-bounds → skip
-                                }
-                                let nb =
-                                    nz_i as usize * ny * nx + ny_i as usize * nx + nx_i as usize;
-                                if flat[nb] > super::FOREGROUND_THRESHOLD {
-                                    break 'outer true;
-                                }
-                            }
-                        }
-                    }
-                    false
-                };
-                if any_fg {
-                    output[iz * ny * nx + iy * nx + ix] = 1.0;
-                }
-            }
-        }
-    }
-    output
+    let (dims, radii) = super::promote(shape, radius, "BinaryDilation");
+    dilate_binary_3d_with_radii(flat, dims, radii, Foreground::BINARY_MASK)
 }
 
 #[cfg(test)]

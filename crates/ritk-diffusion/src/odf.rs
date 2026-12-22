@@ -345,6 +345,8 @@ impl OdField {
     }
 
     fn evaluate_unchecked(&self, theta: f64, phi: f64) -> Result<f64, OdfError> {
+        let theta = apollo_sht::PolarAngle::from_radians(theta);
+        let phi = apollo_sht::Azimuth::from_radians(phi);
         let mut result = 0.0;
         for ((_, degree, order), coefficient) in self.basis.iter_lm().zip(self.coefficients.iter())
         {
@@ -396,21 +398,19 @@ pub fn estimate_odf(
         return Err(OdfError::NoDwiDirections);
     }
 
-    let reference_weighting = scheme.directions()[dwi_indices[0]]
-        .weighting()
-        .seconds_per_square_millimeter();
-    let shell_tolerance = config.shell_tolerance().seconds_per_square_millimeter();
+    let reference = scheme.directions()[dwi_indices[0]].weighting();
+    let tolerance_si = config.shell_tolerance().seconds_per_square_meter();
     if let Some((index, value)) = dwi_indices.iter().copied().find_map(|index| {
-        let value = scheme.directions()[index]
-            .weighting()
-            .seconds_per_square_millimeter();
-        ((value - reference_weighting).abs() > shell_tolerance).then_some((index, value))
+        let weighting = scheme.directions()[index].weighting();
+        let diff_si =
+            (weighting.seconds_per_square_meter() - reference.seconds_per_square_meter()).abs();
+        (diff_si > tolerance_si).then_some((index, weighting.seconds_per_square_millimeter()))
     }) {
         return Err(OdfError::MixedShells {
-            reference: reference_weighting,
+            reference: reference.seconds_per_square_millimeter(),
             index,
             value,
-            tolerance: shell_tolerance,
+            tolerance: config.shell_tolerance().seconds_per_square_millimeter(),
         });
     }
 

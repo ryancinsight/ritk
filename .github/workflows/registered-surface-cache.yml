@@ -1,0 +1,59 @@
+name: Registered surface cache qualification
+on:
+  push:
+    branches:
+      - 'perf/registered-surface-cache-dd67681'
+      - 'perf/registered-surface-miss-b4af88b'
+  pull_request:
+    paths:
+      - 'crates/ritk-snap/src/presentation/native_session/registered.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/tests_registered_surface_cache.rs'
+      - 'crates/ritk-snap/src/render/registered_surface.rs'
+      - '.github/workflows/registered-surface-cache.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: 1.97.0
+          components: rustfmt, clippy
+      - name: Formatting and registered tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo fmt -p ritk-snap
+          git diff --exit-code
+          cargo test --locked -p ritk-snap --lib registered_ --color never | tee registered.txt
+          grep -F 'registered_surface_cache_preserves_pixels_and_releases_on_restore ... ok' registered.txt
+          grep -F 'registered_surface_cache_failed_restore_and_close ... ok' registered.txt
+      - name: Same-runner release comparison
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          RITK_SURFACE_CACHE_COMPARISON: ${{ github.workspace }}/surface-cache.csv
+        run: |
+          set -euo pipefail
+          cargo test --locked --release -p ritk-snap --lib registered_surface_cache_release_comparison -- --ignored
+          test -s "$RITK_SURFACE_CACHE_COMPARISON"
+          cat "$RITK_SURFACE_CACHE_COMPARISON"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: registered-surface-cache-${{ matrix.os }}
+          path: |
+            registered.txt
+            surface-cache.csv
+          if-no-files-found: error
+          retention-days: 7

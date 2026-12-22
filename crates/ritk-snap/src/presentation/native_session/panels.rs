@@ -359,6 +359,13 @@ impl NativeViewerSession {
     }
 
     fn clear_primary(&mut self) -> Result<()> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.registered.is_some() {
+            self.clear_registered();
+            self.presentation_mode = crate::launch::NativePresentationSelection::Fixed(
+                crate::launch::NativePresentationMode::Orthogonal,
+            );
+        }
         self.app = SnapApp::default();
         self.views = frame::empty_orthogonal_views()?;
         self.render_scratch = std::array::from_fn(|_| Default::default());

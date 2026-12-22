@@ -1,3 +1,4 @@
+use aequitas::systems::si::units::{Millimeter, Radian};
 use gaia::Polyline;
 use ritk_spatial::{Point, Vector};
 
@@ -39,7 +40,7 @@ where
         .map_err(|_| TractographyError::Allocation {
             requested: seeds.len(),
         })?;
-    let cosine_limit = config.max_turn_degrees().to_radians().cos();
+    let cosine_limit = config.max_turn().in_unit::<Radian>().cos();
 
     for (seed_index, seed) in seeds.iter().copied().enumerate() {
         let coordinates = seed.to_array();
@@ -137,7 +138,7 @@ where
     let mut current_point = start;
 
     for step_index in 1..=config.max_steps() {
-        let proposed = current_point + current_direction * config.step_size();
+        let proposed = current_point + current_direction * config.step().in_unit::<Millimeter>();
         let coordinates = proposed.to_array();
         if coordinates.iter().any(|value| !value.is_finite()) {
             return Err(TractographyError::NonFinitePoint {

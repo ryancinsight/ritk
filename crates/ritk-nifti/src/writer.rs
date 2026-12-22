@@ -7,11 +7,11 @@ use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
-use crate::header::{
-    HeaderAxis, HeaderDims, HeaderSpatial, HeaderVersion, NiftiDatatype, NiftiHeader,
-};
+use crate::header::{HeaderAxis, HeaderDims, HeaderVersion, NiftiDatatype, NiftiHeader};
+use crate::metadata::{build_header, GeometryReading, GridGeometry, HeaderShape};
 use crate::shape::checked_voxel_count;
-use crate::spatial::sform_from_internal_lps_metadata;
+use crate::spatial::direction_row_major;
+use crate::{NiftiMetadata, NiftiVersion};
 
 /// Write a label map to a NIfTI-1 file with `DT_UINT32` data type.
 ///
@@ -49,7 +49,7 @@ pub fn write_nifti_labels<P: AsRef<Path>>(
 
 /// Write a label map to a NIfTI-2 file with `DT_UINT32` data type.
 ///
-/// This emits the native single-file `.nii`/`.nii.gz` NIfTI-2 header (`n+2`)
+/// This emits a single-file (`n+2`) or paired (`ni2`) NIfTI-2 header
 /// and the same ZYX-to-XYZ voxel ordering and LPS-to-RAS sform convention as
 /// [`write_nifti_labels`].
 pub fn write_nifti2_labels<P: AsRef<Path>>(
@@ -90,26 +90,23 @@ fn write_nifti_labels_with_version<P: AsRef<Path>>(
         );
     }
 
-    let header = header_from_spatial(
-        version,
-        HeaderDims { nx, ny, nz },
-        NiftiDatatype::Uint32,
-        origin.map(f64::from),
-        spacing.map(f64::from),
-        [
-            direction[0] as f64,
-            direction[1] as f64,
-            direction[2] as f64,
-            direction[3] as f64,
-            direction[4] as f64,
-            direction[5] as f64,
-            direction[6] as f64,
-            direction[7] as f64,
-            direction[8] as f64,
-        ],
+    let header = build_header(
+        HeaderShape {
+            dims: HeaderDims { nx, ny, nz },
+            volumes: 1,
+            axis: HeaderAxis::Volume,
+            datatype: NiftiDatatype::Uint32,
+        },
+        &GridGeometry {
+            origin: origin.map(f64::from),
+            spacing: spacing.map(f64::from),
+            direction: direction.map(f64::from),
+        },
+        &NiftiMetadata::for_version(version.into()),
+        GeometryReading::Convenience,
     )?;
 
-    write_single_file_with(path, &header, |writer| {
+    write_dataset_with(path, &header, |writer| {
         for z in 0..nz {
             for y in 0..ny {
                 for x in 0..nx {
@@ -121,7 +118,7 @@ fn write_nifti_labels_with_version<P: AsRef<Path>>(
     })
 }
 
-/// Write an image to a NIfTI-1 single-file stream with full sform metadata.
+/// Write an image to a NIfTI-1 dataset with full sform metadata.
 ///
 /// # Spatial convention
 ///
@@ -135,10 +132,10 @@ where
     B::DeviceBuffer<f32>: CpuAddressableStorage<f32>,
     P: AsRef<Path>,
 {
-    write_nifti_with_version(HeaderVersion::One, path, image, backend)
+    write_nifti_with_metadata(path, image, &NiftiMetadata::default(), backend)
 }
 
-/// Write an image to a NIfTI-2 single-file stream with full sform metadata.
+/// Write an image to a NIfTI-2 dataset with full sform metadata.
 ///
 /// The reader auto-detects NIfTI-1 and NIfTI-2. This writer is explicit so
 /// callers do not silently change on-disk format when NIfTI-1 dimensions still
@@ -149,10 +146,41 @@ where
     B::DeviceBuffer<f32>: CpuAddressableStorage<f32>,
     P: AsRef<Path>,
 {
-    write_nifti_with_version(HeaderVersion::Two, path, image, backend)
+    write_nifti_with_metadata(
+        path,
+        image,
+        &NiftiMetadata::for_version(NiftiVersion::Two),
+        backend,
+    )
 }
 
-/// Write an acquisition series to a NIfTI-1 single-file stream.
+/// Write an image with the header fields in `metadata`, as
+/// `metadata.version`.
+///
+/// This is the inverse of [`crate::read_nifti_with_metadata`]: intent,
+/// description, display range, slice timing, units, transform codes,
+/// non-spatial steps and extensions are written as given, and an unchanged
+/// grid keeps its qform and sform exactly (see [`NiftiMetadata`]). A rank-1 or
+/// rank-2 source keeps its rank.
+///
+/// # Errors
+///
+/// As [`write_nifti`], and when a metadata field does not fit the version.
+pub fn write_nifti_with_metadata<B, P>(
+    path: P,
+    image: &Image<f32, B, 3>,
+    metadata: &NiftiMetadata,
+    backend: &B,
+) -> Result<()>
+where
+    B: ComputeBackend + Default,
+    B::DeviceBuffer<f32>: CpuAddressableStorage<f32>,
+    P: AsRef<Path>,
+{
+    write_nifti_series_with_metadata(path, std::slice::from_ref(image), metadata, backend)
+}
+
+/// Write an acquisition series to a NIfTI-1 dataset.
 ///
 /// Every volume must share one spatial grid — shape, origin, spacing, and
 /// direction — because a NIfTI series has exactly one sform. The grid is taken
@@ -175,10 +203,10 @@ where
     B::DeviceBuffer<f32>: CpuAddressableStorage<f32>,
     P: AsRef<Path>,
 {
-    write_series_with_version(HeaderVersion::One, path, volumes, backend)
+    write_nifti_series_with_metadata(path, volumes, &NiftiMetadata::default(), backend)
 }
 
-/// Write an acquisition series to a NIfTI-2 single-file stream.
+/// Write an acquisition series to a NIfTI-2 dataset.
 ///
 /// The NIfTI-2 counterpart of [`write_nifti_series`], with the same grid
 /// agreement requirement and rank selection.
@@ -192,13 +220,30 @@ where
     B::DeviceBuffer<f32>: CpuAddressableStorage<f32>,
     P: AsRef<Path>,
 {
-    write_series_with_version(HeaderVersion::Two, path, volumes, backend)
+    write_nifti_series_with_metadata(
+        path,
+        volumes,
+        &NiftiMetadata::for_version(NiftiVersion::Two),
+        backend,
+    )
 }
 
-fn write_series_with_version<B, P>(
-    version: HeaderVersion,
+/// Write an acquisition series with the header fields in `metadata`, as
+/// `metadata.version`.
+///
+/// The inverse of [`crate::read_nifti_series_with_metadata`], with the grid
+/// agreement requirement of [`write_nifti_series`]. A source of rank five or
+/// more keeps its non-spatial extents `dim[4..=7]` when their product is the
+/// number of volumes.
+///
+/// # Errors
+///
+/// As [`write_nifti_series`], and when a metadata field does not fit the
+/// version.
+pub fn write_nifti_series_with_metadata<B, P>(
     path: P,
     volumes: &[Image<f32, B, 3>],
+    metadata: &NiftiMetadata,
     backend: &B,
 ) -> Result<()>
 where
@@ -253,23 +298,28 @@ where
         }
     }
 
-    let header_axis = if payloads.len() == 1 {
+    let axis = if payloads.len() == 1 {
         HeaderAxis::Volume
     } else {
         HeaderAxis::Acquisition
     };
-    let header = header_from_spatial_with_volumes(
-        version,
-        HeaderDims { nx, ny, nz },
-        payloads.len(),
-        header_axis,
-        NiftiDatatype::Float32,
-        [origin[0], origin[1], origin[2]],
-        [spacing[0], spacing[1], spacing[2]],
-        direction,
+    let header = build_header(
+        HeaderShape {
+            dims: HeaderDims { nx, ny, nz },
+            volumes: payloads.len(),
+            axis,
+            datatype: NiftiDatatype::Float32,
+        },
+        &GridGeometry {
+            origin: [origin[0], origin[1], origin[2]],
+            spacing: [spacing[0], spacing[1], spacing[2]],
+            direction,
+        },
+        metadata,
+        GeometryReading::Convenience,
     )?;
 
-    write_single_file_with(path, &header, |writer| {
+    write_dataset_with(path, &header, |writer| {
         // The acquisition axis is slowest, so volumes serialize back to back in
         // acquisition order, each in the same ZYX-to-XYZ voxel order as a
         // single-volume file.
@@ -277,84 +327,6 @@ where
             write_voxels_xyz(writer, payload, shape)?;
         }
         Ok(())
-    })
-}
-
-fn write_nifti_with_version<B, P>(
-    version: HeaderVersion,
-    path: P,
-    image: &Image<f32, B, 3>,
-    backend: &B,
-) -> Result<()>
-where
-    B: ComputeBackend + Default,
-    B::DeviceBuffer<f32>: CpuAddressableStorage<f32>,
-    P: AsRef<Path>,
-{
-    let shape = image.shape();
-    let voxels = image.data_cow_on(backend)?;
-    let origin = image.origin();
-    let spacing = image.spacing();
-
-    write_flat_with_version(
-        version,
-        path.as_ref(),
-        &voxels,
-        shape,
-        [origin[0], origin[1], origin[2]],
-        [spacing[0], spacing[1], spacing[2]],
-        direction_row_major(image.direction()),
-    )
-}
-
-/// Flatten a 3×3 direction-cosine matrix to the row-major layout the header
-/// builder consumes.
-fn direction_row_major(direction: &ritk_spatial::Direction<3>) -> [f64; 9] {
-    let d = direction.0;
-    [
-        d[(0, 0)],
-        d[(0, 1)],
-        d[(0, 2)],
-        d[(1, 0)],
-        d[(1, 1)],
-        d[(1, 2)],
-        d[(2, 0)],
-        d[(2, 1)],
-        d[(2, 2)],
-    ]
-}
-
-/// NIfTI serialization core: header plus the `[Z, Y, X]` voxel stream.
-fn write_flat_with_version(
-    version: HeaderVersion,
-    path: &Path,
-    voxels: &[f32],
-    shape: [usize; 3],
-    origin: [f64; 3],
-    spacing: [f64; 3],
-    direction_row_major: [f64; 9],
-) -> Result<()> {
-    let [nz, ny, nx] = shape;
-    let expected = checked_voxel_count(nx, ny, nz)?;
-    if voxels.len() != expected {
-        anyhow::bail!(
-            "write_nifti: image data len {} != shape product {}",
-            voxels.len(),
-            expected
-        );
-    }
-
-    let header = header_from_spatial(
-        version,
-        HeaderDims { nx, ny, nz },
-        NiftiDatatype::Float32,
-        origin,
-        spacing,
-        direction_row_major,
-    )?;
-
-    write_single_file_with(path, &header, |writer| {
-        write_voxels_xyz(writer, voxels, shape)
     })
 }
 
@@ -372,82 +344,32 @@ fn write_voxels_xyz(writer: &mut dyn Write, voxels: &[f32], shape: [usize; 3]) -
     Ok(())
 }
 
-fn header_from_spatial(
-    version: HeaderVersion,
-    dims: HeaderDims,
-    datatype: NiftiDatatype,
-    origin: [f64; 3],
-    spacing: [f64; 3],
-    direction: [f64; 9],
-) -> Result<NiftiHeader> {
-    header_from_spatial_with_volumes(
-        version,
-        dims,
-        1,
-        HeaderAxis::Volume,
-        datatype,
-        origin,
-        spacing,
-        direction,
-    )
-}
-
-fn header_from_spatial_with_volumes(
-    version: HeaderVersion,
-    dims: HeaderDims,
-    volumes: usize,
-    axis: HeaderAxis,
-    datatype: NiftiDatatype,
-    origin: [f64; 3],
-    spacing: [f64; 3],
-    direction: [f64; 9],
-) -> Result<NiftiHeader> {
-    let sform = sform_from_internal_lps_metadata(origin, spacing, direction);
-    // pixdim[4] is the acquisition-axis step. A diffusion series has no
-    // meaningful step along it, so it stays at unity rather than carrying an
-    // invented repetition time.
-    let pixdim = [1.0, spacing[2], spacing[1], spacing[0], 1.0, 1.0, 1.0, 1.0];
-    NiftiHeader::new_with_version(
-        version,
-        dims,
-        volumes,
-        axis,
-        datatype,
-        HeaderSpatial {
-            pixdim,
-            srow_x: sform.x,
-            srow_y: sform.y,
-            srow_z: sform.z,
-        },
-    )
-}
-
-fn write_single_file_with<P, F>(path: P, header: &NiftiHeader, write_payload: F) -> Result<()>
+fn write_dataset_with<P, F>(path: P, header: &NiftiHeader, write_payload: F) -> Result<()>
 where
     P: AsRef<Path>,
     F: FnOnce(&mut dyn Write) -> Result<()>,
 {
-    header.validate_for_encoding()?;
+    // Encoding validates every field, so an unrepresentable header fails
+    // before the destination is opened.
+    let prefix = header.encode_prefix()?;
     let path = path.as_ref();
+    if let Some(pair) = crate::pair::Pair::at(path) {
+        let bytes = crate::header::pair::split_header(prefix, header.version);
+        return pair.write(&bytes, write_payload);
+    }
     if is_gzip_path(path) {
         let file = File::create(path)?;
         let mut encoder = GzEncoder::new(BufWriter::new(file), Compression::fast());
-        write_header(&mut encoder, header)?;
+        encoder.write_all(&prefix)?;
         write_payload(&mut encoder)?;
         encoder.finish()?;
     } else {
         let file = File::create(path)?;
         let mut writer = BufWriter::new(file);
-        write_header(&mut writer, header)?;
+        writer.write_all(&prefix)?;
         write_payload(&mut writer)?;
         writer.flush()?;
     }
-    Ok(())
-}
-
-fn write_header(mut writer: impl Write, header: &NiftiHeader) -> Result<()> {
-    writer.write_all(&header.encode())?;
-    writer.write_all(&[0, 0, 0, 0])?;
     Ok(())
 }
 

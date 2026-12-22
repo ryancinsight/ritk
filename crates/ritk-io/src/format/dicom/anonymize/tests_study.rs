@@ -20,7 +20,9 @@ const CT_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.2";
 const PATIENT_NAME: DicomTag = DicomTag::new(0x0010, 0x0010);
 const PATIENT_ID: DicomTag = DicomTag::new(0x0010, 0x0020);
 const SERIES_UID: DicomTag = DicomTag::new(0x0020, 0x000E);
-const CONTRAST_AGENT: DicomTag = DicomTag::new(0x0018, 0x0010);
+/// Manufacturer's Model Name: free text that no Table E.1-1 row acts on,
+/// so an identifier planted in it survives every profile.
+const UNLISTED_TEXT: DicomTag = DicomTag::new(0x0008, 0x1090);
 
 fn text(tag: DicomTag, vr: VR, value: &str) -> DataElement {
     DataElement::new(tag, vr, PrimitiveValue::from(value))
@@ -228,11 +230,11 @@ fn a_patient_name_surviving_in_an_unlisted_element_removes_the_whole_export() ->
     let output = tempfile::tempdir()?;
     study_tree(source.path())?;
     let mut leaking = instance("1.2.3.10", "1.2.3.10.9", CT_IMAGE_STORAGE)?;
-    leaking.put(text(CONTRAST_AGENT, VR::LO, "given to Doe^John"));
+    leaking.put(text(UNLISTED_TEXT, VR::LO, "given to Doe^John"));
     write(&leaking, &source.path().join("s1/z.dcm"))?;
 
     let error = anonymize_dicom_study(source.path(), output.path(), &options())
-        .expect_err("invariant: the Basic profile leaves ContrastBolusAgent in place");
+        .expect_err("invariant: the Basic profile leaves Manufacturer's Model Name in place");
 
     let StudyAnonymizeError::Verification(issues) = error else {
         return Err(format!("expected a verification failure, got {error}").into());
@@ -242,12 +244,7 @@ fn a_patient_name_surviving_in_an_unlisted_element_removes_the_whole_export() ->
         issues[0].0,
         source.path().canonicalize()?.join("s1").join("z.dcm")
     );
-    assert_eq!(
-        issues[0].1,
-        VerifyIssue::PatientLeak {
-            tag: CONTRAST_AGENT
-        }
-    );
+    assert_eq!(issues[0].1, VerifyIssue::PatientLeak { tag: UNLISTED_TEXT });
     assert_eq!(listing(output.path())?, [""; 0]);
     Ok(())
 }

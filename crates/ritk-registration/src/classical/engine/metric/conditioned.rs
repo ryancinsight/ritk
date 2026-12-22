@@ -1,9 +1,8 @@
 use std::num::NonZeroU8;
 
-use super::{
-    discrete_bin_weights, entropy, linear_bin_weights, HistogramEstimator, MutualInformationMetric,
-    NmiNormalization,
-};
+use ritk_statistics::information::ParzenJointHistogram;
+
+use super::{resolve_axis_ranges, MutualInformationMetric, NmiNormalization, ResolvedAxisRange};
 use crate::classical::error::{RegistrationError, Result};
 
 /// Reusable location-conditioned mutual-information metric.
@@ -54,10 +53,7 @@ use crate::classical::error::{RegistrationError, Result};
 pub struct SpatiallyConditionedMutualInformationMetric {
     metric: MutualInformationMetric,
     region_count: NonZeroU8,
-    joint: Vec<f64>,
-    fixed_marginal: Vec<f64>,
-    moving_marginal: Vec<f64>,
-    mass: Vec<f64>,
+    histograms: Vec<ParzenJointHistogram>,
 }
 
 impl SpatiallyConditionedMutualInformationMetric {
@@ -65,33 +61,23 @@ impl SpatiallyConditionedMutualInformationMetric {
     ///
     /// # Errors
     ///
-    /// Returns [`RegistrationError::InvalidInput`] when the required histogram
-    /// lengths overflow or their storage cannot be reserved.
+    /// Returns [`RegistrationError::InvalidInput`] when the aggregate joint
+    /// histograms exceed the shared cell budget or storage cannot be reserved.
     pub fn try_new(metric: MutualInformationMetric, region_count: NonZeroU8) -> Result<Self> {
-        let regions = usize::from(region_count.get());
-        let joint_per_region = metric.bins.checked_mul(metric.bins).ok_or_else(|| {
-            RegistrationError::InvalidInput(format!(
-                "mutual-information bin count {} overflows histogram length",
-                metric.bins
-            ))
-        })?;
-        let joint_length = joint_per_region.checked_mul(regions).ok_or_else(|| {
-            RegistrationError::InvalidInput(format!(
-                "{regions} spatial regions overflow the mutual-information histogram length"
-            ))
-        })?;
-        let marginal_length = metric.bins.checked_mul(regions).ok_or_else(|| {
-            RegistrationError::InvalidInput(format!(
-                "{regions} spatial regions overflow the mutual-information marginal length"
-            ))
-        })?;
+        // Allocate by shape now. Each evaluation installs the ranges resolved
+        // across all selected regions, including when the input scales change.
+        let (fixed, moving) = metric.estimator.windows();
+        let initial = ResolvedAxisRange::Constant(0.0);
+        let histograms = ParzenJointHistogram::new_batch(
+            initial.axis(fixed, metric.bins)?,
+            initial.axis(moving, metric.bins)?,
+            usize::from(region_count.get()),
+        )
+        .map_err(|error| RegistrationError::InvalidInput(error.to_string()))?;
         Ok(Self {
             metric,
             region_count,
-            joint: zeroed_histogram(joint_length, "joint")?,
-            fixed_marginal: zeroed_histogram(marginal_length, "fixed marginal")?,
-            moving_marginal: zeroed_histogram(marginal_length, "moving marginal")?,
-            mass: zeroed_histogram(regions, "region mass")?,
+            histograms,
         })
     }
 
@@ -119,15 +105,24 @@ impl SpatiallyConditionedMutualInformationMetric {
         mask: Option<&[bool]>,
     ) -> Result<f64> {
         validate_inputs(fixed, moving, regions, mask)?;
-        self.joint.fill(0.0);
-        self.fixed_marginal.fill(0.0);
-        self.moving_marginal.fill(0.0);
-        self.mass.fill(0.0);
-
         let bins = self.metric.bins;
-        let joint_stride = bins * bins;
         let region_count = usize::from(self.region_count.get());
-        let mut total_mass = 0.0_f64;
+        let (fixed_resolved, moving_resolved) = resolve_axis_ranges(
+            self.metric.fixed_range,
+            self.metric.moving_range,
+            fixed,
+            moving,
+            Some((regions, region_count)),
+            mask,
+        )?;
+        let (fixed_window, moving_window) = self.metric.estimator.windows();
+        let fixed_axis = fixed_resolved.axis(fixed_window, bins)?;
+        let moving_axis = moving_resolved.axis(moving_window, bins)?;
+        for histogram in &mut self.histograms {
+            histogram
+                .reset_axes(fixed_axis, moving_axis)
+                .map_err(|error| RegistrationError::InvalidInput(error.to_string()))?;
+        }
         for (index, ((&fixed_value, &moving_value), &region_label)) in fixed
             .iter()
             .zip(moving.iter())
@@ -149,31 +144,12 @@ impl SpatiallyConditionedMutualInformationMetric {
                 )));
             }
 
-            let fixed_coordinate = self.metric.fixed_range.coordinate(fixed_value, bins);
-            let moving_coordinate = self.metric.moving_range.coordinate(moving_value, bins);
-            let fixed_weights = discrete_bin_weights(fixed_coordinate, bins);
-            let moving_weights = match self.metric.estimator {
-                HistogramEstimator::Discrete => discrete_bin_weights(moving_coordinate, bins),
-                HistogramEstimator::MovingLinearPartialVolume => {
-                    linear_bin_weights(moving_coordinate, bins)
-                }
-            };
-            let joint_offset = region * joint_stride;
-            let marginal_offset = region * bins;
-            for &(fixed_bin, fixed_weight) in &fixed_weights {
-                self.fixed_marginal[marginal_offset + fixed_bin] += fixed_weight;
-                for &(moving_bin, moving_weight) in &moving_weights {
-                    self.joint[joint_offset + fixed_bin * bins + moving_bin] +=
-                        fixed_weight * moving_weight;
-                }
+            if self.metric.accepts(fixed_value, moving_value) {
+                self.histograms[region].accumulate(fixed_value, moving_value);
             }
-            for &(moving_bin, moving_weight) in &moving_weights {
-                self.moving_marginal[marginal_offset + moving_bin] += moving_weight;
-            }
-            self.mass[region] += 1.0;
-            total_mass += 1.0;
         }
 
+        let total_mass: f64 = self.histograms.iter().map(ParzenJointHistogram::mass).sum();
         if total_mass == 0.0 {
             return Err(RegistrationError::InvalidInput(
                 "mutual-information mask selected no samples".to_owned(),
@@ -183,35 +159,39 @@ impl SpatiallyConditionedMutualInformationMetric {
         let mut fixed_entropy = 0.0;
         let mut moving_entropy = 0.0;
         let mut joint_entropy = 0.0;
-        for (region, &region_mass) in self.mass.iter().enumerate() {
-            if region_mass == 0.0 {
+        let mut information = 0.0;
+        for histogram in &self.histograms {
+            if histogram.mass() == 0.0 {
                 continue;
             }
-            let weight = region_mass / total_mass;
-            let marginal_offset = region * bins;
-            let joint_offset = region * joint_stride;
-            fixed_entropy += weight
-                * entropy(
-                    &self.fixed_marginal[marginal_offset..marginal_offset + bins],
-                    region_mass,
-                );
-            moving_entropy += weight
-                * entropy(
-                    &self.moving_marginal[marginal_offset..marginal_offset + bins],
-                    region_mass,
-                );
-            joint_entropy += weight
-                * entropy(
-                    &self.joint[joint_offset..joint_offset + joint_stride],
-                    region_mass,
-                );
+            let weight = histogram.mass() / total_mass;
+            if self.metric.normalization == NmiNormalization::Unnormalized {
+                information += weight * histogram.mutual_information();
+                continue;
+            }
+            let entropies = histogram.entropies();
+            fixed_entropy += weight * entropies.fixed;
+            moving_entropy += weight * entropies.moving;
+            joint_entropy += weight * entropies.joint;
         }
-        Ok(normalize_information(
-            self.metric.normalization,
-            fixed_entropy,
-            moving_entropy,
-            joint_entropy,
-        ))
+        Ok(match self.metric.normalization {
+            NmiNormalization::Unnormalized => information,
+            NmiNormalization::MeanEntropy => {
+                let denominator = fixed_entropy + moving_entropy;
+                if denominator == 0.0 {
+                    0.0
+                } else {
+                    2.0 * (denominator - joint_entropy) / denominator
+                }
+            }
+            NmiNormalization::JointEntropy => {
+                if joint_entropy == 0.0 {
+                    0.0
+                } else {
+                    (fixed_entropy + moving_entropy) / joint_entropy
+                }
+            }
+        })
     }
 }
 
@@ -239,40 +219,4 @@ fn validate_inputs(
         )));
     }
     Ok(())
-}
-
-fn zeroed_histogram(length: usize, name: &str) -> Result<Vec<f64>> {
-    let mut histogram = Vec::new();
-    histogram.try_reserve_exact(length).map_err(|error| {
-        RegistrationError::InvalidInput(format!(
-            "cannot reserve {length} values for {name} histogram: {error}"
-        ))
-    })?;
-    histogram.resize(length, 0.0);
-    Ok(histogram)
-}
-
-fn normalize_information(
-    normalization: NmiNormalization,
-    fixed_entropy: f64,
-    moving_entropy: f64,
-    joint_entropy: f64,
-) -> f64 {
-    match normalization {
-        NmiNormalization::MeanEntropy => {
-            let denominator = fixed_entropy + moving_entropy;
-            if denominator == 0.0 {
-                0.0
-            } else {
-                2.0 * (fixed_entropy + moving_entropy - joint_entropy) / denominator
-            }
-        }
-        NmiNormalization::JointEntropy => {
-            if joint_entropy == 0.0 {
-                0.0
-            } else {
-                (fixed_entropy + moving_entropy) / joint_entropy
-            }
-        }
-    }
 }

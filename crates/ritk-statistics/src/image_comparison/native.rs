@@ -17,7 +17,9 @@ use ritk_tensor_ops::native as tensor_ops;
 
 use super::overlap::{dice_from_slices, similarity_index_from_slices};
 use super::quality::{psnr_from_slices, ssim_from_slices};
-use super::surface::{hausdorff_from_flat, msd_from_flat};
+use aequitas::systems::si::quantities::Length;
+
+use super::surface::{hausdorff_from_flat, millimetres, msd_from_flat, shared_spacing};
 
 /// Dice similarity coefficient between two Coeus-backed binary masks.
 ///
@@ -107,23 +109,26 @@ where
 
 /// Symmetric Hausdorff distance between two Coeus-backed binary masks.
 ///
-/// See [`super::hausdorff_distance`]. `spacing` is the physical voxel size per
-/// axis.
+/// See [`super::hausdorff_distance`]. The spacing is read from the masks,
+/// which must share one physical space.
 ///
 /// # Errors
-/// Returns an error when either tensor is not host-addressable or contiguous.
+/// Returns an error when either tensor is not host-addressable or contiguous,
+/// or when the masks do not occupy the same physical space.
 pub fn hausdorff_distance<B, const D: usize>(
     prediction: &Image<f32, B, D>,
     ground_truth: &Image<f32, B, D>,
-    spacing: &[f64; D],
-) -> anyhow::Result<f32>
+) -> anyhow::Result<Length>
 where
     B: ComputeBackend,
     B::DeviceBuffer<f32>: CpuAddressableStorage<f32>,
 {
+    let spacing = shared_spacing(prediction, ground_truth)?;
     let (pred, pred_shape) = tensor_ops::extract_image_slice(prediction)?;
     let (gt, gt_shape) = tensor_ops::extract_image_slice(ground_truth)?;
-    Ok(hausdorff_from_flat(pred, pred_shape, gt, gt_shape, spacing))
+    Ok(millimetres(hausdorff_from_flat(
+        pred, pred_shape, gt, gt_shape, &spacing,
+    )))
 }
 
 /// Symmetric mean surface distance between two Coeus-backed binary masks.
@@ -131,19 +136,22 @@ where
 /// See [`super::mean_surface_distance`].
 ///
 /// # Errors
-/// Returns an error when either tensor is not host-addressable or contiguous.
+/// Returns an error when either tensor is not host-addressable or contiguous,
+/// or when the masks do not occupy the same physical space.
 pub fn mean_surface_distance<B, const D: usize>(
     prediction: &Image<f32, B, D>,
     ground_truth: &Image<f32, B, D>,
-    spacing: &[f64; D],
-) -> anyhow::Result<f32>
+) -> anyhow::Result<Length>
 where
     B: ComputeBackend,
     B::DeviceBuffer<f32>: CpuAddressableStorage<f32>,
 {
+    let spacing = shared_spacing(prediction, ground_truth)?;
     let (pred, pred_shape) = tensor_ops::extract_image_slice(prediction)?;
     let (gt, gt_shape) = tensor_ops::extract_image_slice(ground_truth)?;
-    Ok(msd_from_flat(pred, pred_shape, gt, gt_shape, spacing))
+    Ok(millimetres(msd_from_flat(
+        pred, pred_shape, gt, gt_shape, &spacing,
+    )))
 }
 
 /// Reject element-count mismatches at the metric boundary.

@@ -72,7 +72,7 @@ pub fn compute_roi_dose_analytics(
                 continue;
             }
             let dose = dose_map[idx];
-            if dose.as_base().is_finite() && *dose.as_base() >= 0.0 {
+            if valid_physical_dose(dose) {
                 dose_samples.push(dose);
             } else {
                 missing_voxels += 1;
@@ -81,15 +81,7 @@ pub fn compute_roi_dose_analytics(
     }
 
     let dvh = Dvh::from_samples(dose_samples)?;
-    let curve = (0..=bins)
-        .map(|i| {
-            let dose = dvh.max() * (i as f64 / bins as f64);
-            DvhPoint {
-                dose,
-                volume_fraction_ge: dvh.volume_fraction_at_dose(dose),
-            }
-        })
-        .collect();
+    let curve = exact_dvh_curve(&dvh, bins);
     Some(RoiDoseAnalytics {
         roi_number,
         roi_name: roi.roi_name.clone(),
@@ -101,6 +93,25 @@ pub fn compute_roi_dose_analytics(
         d95: dvh.d95(),
         curve,
     })
+}
+
+// Invalid projected physical doses are missing coverage, not zero Gy.
+fn valid_physical_dose(dose: AbsorbedDose) -> bool {
+    dose.as_base().is_finite() && *dose.as_base() >= 0.0
+}
+
+// Helios owns exact inclusive dose-tail queries; bins set only the display
+// sampling resolution, never the statistical quantization.
+fn exact_dvh_curve(dvh: &Dvh<f64>, bins: usize) -> Vec<DvhPoint> {
+    (0..=bins)
+        .map(|i| {
+            let dose = dvh.max() * (i as f64 / bins as f64);
+            DvhPoint {
+                dose,
+                volume_fraction_ge: dvh.volume_fraction_at_dose(dose),
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

@@ -25,6 +25,7 @@ mod element;
 mod error;
 
 pub use buffer::{SampleBuffer, SampleType};
+pub(crate) use codec::consus_byte_order;
 pub use element::Sample;
 pub use error::{SampleError, SampleExtractionError};
 

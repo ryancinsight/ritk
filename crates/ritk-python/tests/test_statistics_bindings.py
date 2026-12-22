@@ -203,3 +203,17 @@ def test_minmax_normalize_range_and_zscore_bindings_are_available() -> None:
     zscore_np = zscore.to_numpy()
     assert zscore_np.mean() == pytest.approx(0.0, abs=1e-5)
     assert zscore_np.std() == pytest.approx(1.0, abs=1e-4)
+
+
+def test_surface_distances_reject_masks_on_different_grids() -> None:
+    # #1525: the spacing is read from the masks, so masks on different grids
+    # cannot be compared with one of their spacings.
+    mask = np.zeros((4, 4, 4), dtype=np.float32)
+    mask[1:3, 1:3, 1:3] = 1.0
+    a = ritk.Image(mask, spacing=[1.0, 1.0, 3.0])
+    b = ritk.Image(mask, spacing=[3.0, 1.0, 1.0])
+    assert ritk.statistics.hausdorff_distance(a, a) == 0.0
+    with pytest.raises(ValueError, match="image grids differ"):
+        ritk.statistics.hausdorff_distance(a, b)
+    with pytest.raises(ValueError, match="image grids differ"):
+        ritk.statistics.mean_surface_distance(a, b)

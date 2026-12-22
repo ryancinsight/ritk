@@ -118,7 +118,7 @@ fn loaded_volume_from_decoded_series(decoded: ritk_io::DecodedDicomSeries) -> Re
         decoded.metadata,
         acquired_planes,
     )?;
-    volume.padding = decoded.padding;
+    volume.padding = decoded.padding.into_shared();
     Ok(volume)
 }
 
@@ -342,7 +342,7 @@ fn load_dicom_multiframe_volume_from_scanned_series(
         metadata,
         acquired_planes,
     )?;
-    volume.padding = flat.padding;
+    volume.padding = flat.padding.into_shared();
     Ok(volume)
 }
 

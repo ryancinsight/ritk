@@ -6,7 +6,8 @@
 //!
 //! NMI(X,Y) = (H(X) + H(Y)) / H(X,Y)   (Studholme et al. 1999)
 //!
-//! I_mattes(X;Y) = bilinear soft-binning MI   (Mattes et al. 2003)
+//! I_mattes(X;Y) = MI of a box (fixed) × cubic B-spline (moving) Parzen joint
+//!                 density   (Mattes et al. 2003)
 //!
 //! I(X;Y|Z) = H(X,Z) + H(Y,Z) − H(X,Y,Z) − H(Z)   (conditional MI)
 //!
@@ -15,7 +16,11 @@
 
 use anyhow::{bail, Result};
 
-use super::entropy::{joint_entropy, joint_entropy_n, marginal_entropy, min_max};
+use eunomia::NumericElement;
+
+use super::entropy::{joint_entropy_n, marginal_entropy};
+use super::parzen::{ParzenAxis, ParzenJointHistogram, ParzenWindow};
+use tyche_core::statistics::information::hard_pair_entropies;
 
 /// Standard bivariate mutual information I(X;Y) = H(X) + H(Y) − H(X,Y).
 ///
@@ -23,7 +28,7 @@ use super::entropy::{joint_entropy, joint_entropy_n, marginal_entropy, min_max};
 /// error because it indicates inconsistent entropy terms.
 ///
 /// # Errors
-/// Propagates errors from [`joint_entropy`] and [`marginal_entropy`], and
+/// Propagates errors from [`super::entropy::joint_entropy`] and [`marginal_entropy`], and
 /// reports an estimate negative beyond the rounding budget.
 pub fn mutual_information(a: &[f32], b: &[f32], num_bins: usize) -> Result<f64> {
     if a.len() != b.len() {
@@ -32,9 +37,8 @@ pub fn mutual_information(a: &[f32], b: &[f32], num_bins: usize) -> Result<f64> 
     if a.is_empty() {
         bail!("inputs must not be empty");
     }
-    let h_a = marginal_entropy(a, num_bins)?;
-    let h_b = marginal_entropy(b, num_bins)?;
-    let h_ab = joint_entropy(a, b, num_bins)?;
+    let entropies = hard_pair_entropies(a, b, num_bins)?;
+    let (h_a, h_b, h_ab) = (entropies.first, entropies.second, entropies.joint);
     non_negative_information(h_a + h_b - h_ab, "mutual information")
 }
 
@@ -78,7 +82,7 @@ fn non_negative_information(value: f64, quantity: &str) -> Result<f64> {
 /// NMI ∈ [1.0, 2.0]: value 1 means independent; value 2 means identical.
 ///
 /// # Errors
-/// Propagates errors from [`joint_entropy`] and [`marginal_entropy`].
+/// Propagates errors from [`super::entropy::joint_entropy`] and [`marginal_entropy`].
 pub fn normalized_mutual_information(a: &[f32], b: &[f32], num_bins: usize) -> Result<f64> {
     if a.len() != b.len() {
         bail!("channel lengths differ: {} vs {}", a.len(), b.len());
@@ -86,9 +90,8 @@ pub fn normalized_mutual_information(a: &[f32], b: &[f32], num_bins: usize) -> R
     if a.is_empty() {
         bail!("inputs must not be empty");
     }
-    let h_a = marginal_entropy(a, num_bins)?;
-    let h_b = marginal_entropy(b, num_bins)?;
-    let h_ab = joint_entropy(a, b, num_bins)?;
+    let entropies = hard_pair_entropies(a, b, num_bins)?;
+    let (h_a, h_b, h_ab) = (entropies.first, entropies.second, entropies.joint);
     if h_ab < f64::EPSILON {
         return Ok(1.0);
     }
@@ -113,10 +116,9 @@ pub fn symmetric_uncertainty(a: &[f32], b: &[f32], num_bins: usize) -> Result<f6
     if a.is_empty() {
         bail!("inputs must not be empty");
     }
-    let mi = mutual_information(a, b, num_bins)?;
-    let h_a = marginal_entropy(a, num_bins)?;
-    let h_b = marginal_entropy(b, num_bins)?;
-    let denom = h_a + h_b;
+    let entropies = hard_pair_entropies(a, b, num_bins)?;
+    let denom = entropies.first + entropies.second;
+    let mi = non_negative_information(denom - entropies.joint, "mutual information")?;
     if denom < 1e-15 {
         return Ok(0.0);
     }
@@ -135,96 +137,133 @@ pub fn symmetric_uncertainty(a: &[f32], b: &[f32], num_bins: usize) -> Result<f6
     Ok(su.clamp(0.0, 1.0))
 }
 
-/// Bilinear soft-assignment mutual information (Mattes et al. 2003).
+/// Mattes mutual information (Mattes et al. 2003, IEEE TMI 22(1) §II-B).
 ///
-/// Each sample distributes probability weight to the 4 neighboring histogram
-/// cells via bilinear interpolation instead of hard nearest-bin assignment.
-/// Soft-binning produces smoother gradients for image registration at the
-/// cost of ~4× more histogram updates per sample.
-///
-/// Rounding noise around zero is collapsed to zero; a larger negative is an
-/// error because it indicates inconsistent entropy terms.
+/// The joint density uses a zero-order B-spline Parzen window for `fixed` and
+/// a cubic B-spline window for `moving`, in ITK's
+/// `MattesMutualInformationImageToImageMetricv4` bin layout (see
+/// [`super::parzen`]). Each axis interval is the sample range. `num_bins`
+/// counts the four padding bins, as ITK's `NumberOfHistogramBins` does.
 ///
 /// # Errors
-/// Returns an error when lengths differ, `a` is empty, or `num_bins < 2`.
-pub fn mutual_information_mattes(a: &[f32], b: &[f32], num_bins: usize) -> Result<f64> {
-    if a.len() != b.len() {
-        bail!("channel lengths differ: {} vs {}", a.len(), b.len());
+/// Returns an error when lengths differ, inputs are empty, a sample is not
+/// finite, `num_bins < 5`, or the joint histogram exceeds its cell budget.
+pub fn mutual_information_mattes<T: NumericElement>(
+    fixed: &[T],
+    moving: &[T],
+    num_bins: usize,
+) -> Result<f64> {
+    mutual_information_parzen(
+        fixed,
+        moving,
+        num_bins,
+        ParzenWindow::BoxBSpline,
+        ParzenWindow::CubicBSpline,
+    )
+}
+
+/// Mutual information with a selectable Parzen window per channel.
+///
+/// [`mutual_information_mattes`] is the `(BoxBSpline, CubicBSpline)` case;
+/// `(LinearBin, LinearBin)` is the bilinear soft-binning estimator this crate
+/// previously exposed under the Mattes name.
+///
+/// # Errors
+/// As [`mutual_information_mattes`], with the bin minimum of the windows.
+pub fn mutual_information_parzen<T: NumericElement>(
+    fixed: &[T],
+    moving: &[T],
+    num_bins: usize,
+    fixed_window: ParzenWindow,
+    moving_window: ParzenWindow,
+) -> Result<f64> {
+    let histogram = sample_histogram(fixed, moving, num_bins, fixed_window, moving_window)?;
+    non_negative_information(histogram.mutual_information(), "Parzen mutual information")
+}
+
+/// [`mutual_information_mattes`] and its analytic gradient with respect to
+/// each moving sample, `derivative[k] = ∂I/∂moving[k]` (Mattes 2003 eq. 12).
+///
+/// The axis intervals are held at the sample range while differentiating, as
+/// ITK holds them for an iteration; the derivative of a sample at an interval
+/// end is therefore one-sided. Chain this with the moving image gradient and
+/// the transform Jacobian to obtain a parameter gradient. `O(samples × 4)` with
+/// no per-sample allocation.
+///
+/// # Errors
+/// As [`mutual_information_mattes`], and when `derivative.len()` differs from
+/// the sample count.
+pub fn mutual_information_mattes_with_derivative<T: NumericElement>(
+    fixed: &[T],
+    moving: &[T],
+    num_bins: usize,
+    derivative: &mut [f64],
+) -> Result<f64> {
+    if derivative.len() != moving.len() {
+        bail!(
+            "derivative length {} differs from sample length {}",
+            derivative.len(),
+            moving.len()
+        );
     }
-    if a.is_empty() {
+    let histogram = sample_histogram(
+        fixed,
+        moving,
+        num_bins,
+        ParzenWindow::BoxBSpline,
+        ParzenWindow::CubicBSpline,
+    )?;
+    let value =
+        non_negative_information(histogram.mutual_information(), "Mattes mutual information")?;
+    let density = histogram.into_log_density();
+    for ((slot, &f), &m) in derivative.iter_mut().zip(fixed).zip(moving) {
+        *slot = density
+            .entropy_derivatives(f.to_f64(), m.to_f64())
+            .mutual_information();
+    }
+    Ok(value)
+}
+
+/// Validate paired samples and accumulate them into a Parzen joint histogram
+/// over their sample ranges.
+fn sample_histogram<T: NumericElement>(
+    fixed: &[T],
+    moving: &[T],
+    num_bins: usize,
+    fixed_window: ParzenWindow,
+    moving_window: ParzenWindow,
+) -> Result<ParzenJointHistogram> {
+    if fixed.len() != moving.len() {
+        bail!(
+            "channel lengths differ: {} vs {}",
+            fixed.len(),
+            moving.len()
+        );
+    }
+    if fixed.is_empty() {
         bail!("inputs must not be empty");
     }
-    if num_bins < 2 {
-        bail!("num_bins must be >= 2, got {}", num_bins);
-    }
-    let n = a.len();
-    let (a_min, a_max) = min_max(a);
-    let (b_min, b_max) = min_max(b);
-    let a_range = if (a_max - a_min).abs() < f32::EPSILON {
-        1.0_f64
-    } else {
-        (a_max - a_min) as f64
+    let range = |values: &[T]| -> Result<(f64, f64)> {
+        values
+            .iter()
+            .try_fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+                let v = v.to_f64();
+                if !v.is_finite() {
+                    bail!("Parzen mutual information requires finite samples");
+                }
+                Ok((lo.min(v), hi.max(v)))
+            })
     };
-    let b_range = if (b_max - b_min).abs() < f32::EPSILON {
-        1.0_f64
-    } else {
-        (b_max - b_min) as f64
-    };
-    let scale_a = (num_bins - 1) as f64 / a_range;
-    let scale_b = (num_bins - 1) as f64 / b_range;
-    let total = n as f64;
-
-    let mut joint = vec![0.0_f64; num_bins * num_bins];
-    let mut hist_a = vec![0.0_f64; num_bins];
-    let mut hist_b = vec![0.0_f64; num_bins];
-
-    for (&ai, &bi) in a.iter().zip(b.iter()) {
-        let fa = ((ai as f64 - a_min as f64) * scale_a).clamp(0.0, (num_bins - 1) as f64);
-        let fb = ((bi as f64 - b_min as f64) * scale_b).clamp(0.0, (num_bins - 1) as f64);
-        let ia = fa.floor() as usize;
-        let ib = fb.floor() as usize;
-        let wa1 = fa - ia as f64;
-        let wb1 = fb - ib as f64;
-        let wa0 = 1.0 - wa1;
-        let wb0 = 1.0 - wb1;
-        let ia1 = (ia + 1).min(num_bins - 1);
-        let ib1 = (ib + 1).min(num_bins - 1);
-        joint[ia * num_bins + ib] += wa0 * wb0;
-        joint[ia * num_bins + ib1] += wa0 * wb1;
-        joint[ia1 * num_bins + ib] += wa1 * wb0;
-        joint[ia1 * num_bins + ib1] += wa1 * wb1;
-        hist_a[ia] += wa0;
-        hist_a[ia1] += wa1;
-        hist_b[ib] += wb0;
-        hist_b[ib1] += wb1;
+    let (fixed_min, fixed_max) = range(fixed)?;
+    let (moving_min, moving_max) = range(moving)?;
+    let mut histogram = ParzenJointHistogram::new(
+        ParzenAxis::new(fixed_window, num_bins, fixed_min, fixed_max)?,
+        ParzenAxis::new(moving_window, num_bins, moving_min, moving_max)?,
+    )?;
+    for (&f, &m) in fixed.iter().zip(moving) {
+        histogram.accumulate(f.to_f64(), m.to_f64());
     }
-
-    for v in joint.iter_mut() {
-        *v /= total;
-    }
-    for v in hist_a.iter_mut() {
-        *v /= total;
-    }
-    for v in hist_b.iter_mut() {
-        *v /= total;
-    }
-
-    let h_a: f64 = hist_a
-        .iter()
-        .filter(|&&p| p > 0.0)
-        .map(|&p| -p * p.ln())
-        .sum();
-    let h_b: f64 = hist_b
-        .iter()
-        .filter(|&&p| p > 0.0)
-        .map(|&p| -p * p.ln())
-        .sum();
-    let h_ab: f64 = joint
-        .iter()
-        .filter(|&&p| p > 0.0)
-        .map(|&p| -p * p.ln())
-        .sum();
-    non_negative_information(h_a + h_b - h_ab, "Mattes mutual information")
+    Ok(histogram)
 }
 
 /// Conditional mutual information I(X;Y|Z) = H(X,Z) + H(Y,Z) − H(X,Y,Z) − H(Z).
@@ -267,8 +306,8 @@ pub fn conditional_mutual_information(
 /// Interaction information (co-information) II(X;Y;Z) = I(X;Y) − I(X;Y|Z).
 ///
 /// Measures the net effect of Z on the shared information between X and Y.
-/// - II > 0: Z introduces synergy (knowing Z increases I(X;Y)).
-/// - II < 0: Z carries redundant information (knowing Z reduces apparent I(X;Y)).
+/// - II > 0: redundancy (conditioning on Z reduces I(X;Y)).
+/// - II < 0: synergy (conditioning on Z increases I(X;Y)).
 /// - II = 0: Z has no net effect on I(X;Y).
 ///
 /// Unlike I(X;Y) ≥ 0, interaction information can be negative.

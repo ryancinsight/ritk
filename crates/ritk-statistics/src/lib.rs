@@ -1,3 +1,4 @@
+pub mod binning;
 pub mod error;
 pub mod histogram;
 pub mod image_comparison;
@@ -12,6 +13,7 @@ pub mod normalization;
 pub mod population;
 pub mod position_extrema;
 pub mod value_indices;
+pub use binning::{BinGrid, ClampOutOfRange, DropOutOfRange, OutOfRange};
 pub use error::StatisticsError;
 pub use histogram::{histogram, histogram_from_slice, Histogram};
 pub use image_comparison::{
@@ -53,7 +55,8 @@ pub use position_extrema::{maximum_position, minimum_position};
 pub use value_indices::{value_indices, ValueIndices};
 
 mod scalar;
-pub(crate) use scalar::{sort_floats, FOREGROUND_THRESHOLD};
+pub(crate) use scalar::sort_floats;
+pub use scalar::FOREGROUND_THRESHOLD;
 
 #[cfg(test)]
 mod tests_label_overlap;

@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "status": "passed",
+  "runtime": {
+    "engine": "chromium",
+    "browser": "Chrome for Testing (Puppeteer)",
+    "platform": "linux",
+    "host": "local HTTP server serving the packaged browser host (scripts/package_browser.py output)",
+    "url": "http://127.0.0.1:8123/",
+    "observed_date": "2026-12-11",
+    "input": "the packaged host's file input received the dataset files directly; menus, tools, drags and text entry were driven with trusted pointer and keyboard events",
+    "metis_revision": "b7e899ad07a470ad0e06f14b1c0e0caf7ff9798e",
+    "ritk_revision": "15892acc (application code; captured from the manual revision branch)"
+  },
+  "dataset": {
+    "path": "test_data/3_head_ct_mridir/DICOM",
+    "files_submitted": 48,
+    "bytes_read": 25368002,
+    "license": "CC BY 4.0",
+    "description": "public MRI-DIR porcine-head CT phantom; not private patient data. The first 48 of the study's 409 files were submitted; the viewer resamples the stack and labels reconstructed planes."
+  },
+  "assets": {
+    "dicom-browser-ct-mpr.png": {"sha256": "3c32fb16f24734e3e779e06fbe28aaf38c2df12fb68a0c9b3a936919b67c17a5", "dimensions": [1600, 1000], "shows": "the loaded CT in the axial, coronal and sagittal panes with the series preview"},
+    "dicom-browser-ct-length.png": {"sha256": "8cc24d1e697548cef79e75252f946847f51344f7a4159e5f676b9ea1c6769206", "dimensions": [1600, 1000], "shows": "a length drawn on the axial pane, labelled 86.6 mm, with the Length tool active"},
+    "dicom-browser-ct-calibration.png": {"sha256": "15be42e9cb59a1d7702396b46b4b89f5beaff0894f662414b99e27527cfae5a1", "dimensions": [1600, 1000], "shows": "the Calibrate last distance dialog with 100 entered and the mm, inches and French unit choices"},
+    "dicom-browser-ct-annotations.png": {"sha256": "16cfa2f333d060213647ae59531c52c457bc3aaf7403b2a8667aa9b9c0c5e28a", "dimensions": [1600, 1000], "shows": "the same slice after calibration: the length reads 100.0 mm and a polygon annotation is measured on the axial pane"},
+    "dicom-browser-ct-anonymize-menu.png": {"sha256": "a0a822b2179237d222e6ed0850aa85ab24fd36fa12fd226b52a144852601a40b", "dimensions": [1600, 1000], "shows": "the Anonymize menu: Active study and Active series in Basic and Strict, and Open exported copy"},
+    "dicom-browser-ct-tools-menu.png": {"sha256": "aff9bfe2c8bb35016e828d085499ded8f2f21d83a27b9018e9bdf8dab84df18f", "dimensions": [1600, 1000], "shows": "the Tools menu with the measurement, annotation and button-binding entries"}
+  },
+  "limits": [
+    "Only 48 of the 409 slices were submitted, so the reconstructed coronal and sagittal planes are coarser than a full-study load.",
+    "Screenshots are of the browser host; the native Windows viewer presents the same session and menus."
+  ]
+}

@@ -78,13 +78,14 @@ pub fn laplacian_level_set_segment(
 ) -> RitkResult<PyImage> {
     let opts =
         opts.unwrap_or_else(|| PyLaplacianLevelSetOptions::new(1.0, 0.2, 1.0, 0.05, 200, 1e-3));
+    let sigma = GaussianSigma::try_new(opts.sigma).map_err(RitkPyError::value)?;
     let image_arc = image_from_py(image);
     let phi_arc = image_from_py(initial_phi);
     py.detach(|| {
         let mut seg = LaplacianLevelSet::new();
         seg.propagation_weight = opts.propagation_weight;
         seg.curvature_weight = opts.curvature_weight;
-        seg.sigma = GaussianSigma::new_unchecked(opts.sigma);
+        seg.sigma = sigma;
         seg.dt = opts.dt;
         seg.max_iterations = opts.max_iterations;
         seg.tolerance = opts.tolerance;

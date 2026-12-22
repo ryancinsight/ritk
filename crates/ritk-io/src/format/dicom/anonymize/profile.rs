@@ -1,21 +1,33 @@
 //! Anonymization profiles and per-tag actions (DICOM PS 3.15 Annex E).
 //!
 //! # Specification
-//! RITK implements selected attribute rules from PS3.15 Annex E Table E.1-1.
-//! Its Basic profile retains entity UIDs.
+//! RITK implements attribute rules from PS3.15 Annex E Table E.1-1: the rows
+//! of the static table in `profile::table`, and the hand-maintained lists
+//! below for the rows that table does not yet carry. Its Basic profile
+//! retains entity UIDs (the Retain UIDs Option, PS3.15 E.3.9) and full dates
+//! and times (the Retain Longitudinal Temporal Information with Full Dates
+//! Option, E.3.6.1).
 //!
 //! BasicReplaceUids extends Basic by deterministically replacing instance,
-//! series, study, frame-of-reference, and irradiation-event UIDs.
+//! series, study, frame-of-reference, and irradiation-event UIDs. It still
+//! retains full dates.
 //!
 //! Aggressive extends BasicReplaceUids by additionally emptying selected date
-//! and time fields and removing descriptive text attributes.
+//! and time fields and removing descriptive text attributes. It retains no
+//! dates, so the table rows take their Basic codes.
 //!
 //! Enhanced extends Aggressive with additional removal of procedure-step
 //! attributes and content annotations. Private attributes and the whole of
 //! every overlay group 6000–601E are removed by every profile, Basic
 //! included (Table E.1-1 action X; PS3.3 C.9.2).
 
+use std::collections::BTreeMap;
+
 use ritk_dicom::dataset::DicomTag;
+
+pub(super) mod table;
+
+use table::RowOptions;
 
 /// Action to apply to a DICOM attribute during anonymization.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,14 +66,22 @@ pub enum AnonymizationProfile {
 }
 
 impl AnonymizationProfile {
-    /// Return the ordered list of `(DicomTag, TagAction)` pairs for this profile.
+    /// Return the `(DicomTag, TagAction)` pairs for this profile, one per
+    /// tag, in ascending tag order.
     ///
-    /// Tags not present in the list are left unchanged. Later entries for the
-    /// same tag supersede earlier ones: the lists are combined in profile
-    /// order and collapsed here, last entry wins, so each tag is emitted
-    /// exactly once with its effective action.
+    /// Tags not present in the list are left unchanged. Every exact-tag row
+    /// of the Table E.1-1 table (`profile::table`) contributes the action its
+    /// Basic Profile code, or the K of an option the profile applies,
+    /// resolves to, and the hand-maintained lists follow in profile order,
+    /// then the removal of inherited de-identification assertions. Later
+    /// entries for the same tag supersede earlier ones (last entry wins), so
+    /// each tag is emitted once with its effective action.
     pub fn tag_actions(&self) -> Vec<(DicomTag, TagAction)> {
-        let mut actions = basic_actions();
+        let options = self.row_options();
+        let mut actions: Vec<(DicomTag, TagAction)> = table::rows()
+            .map(|row| (row.tag, row.action(options)))
+            .collect();
+        actions.extend(basic_actions());
         match self {
             AnonymizationProfile::Basic => {}
             AnonymizationProfile::BasicReplaceUids => {
@@ -77,15 +97,36 @@ impl AnonymizationProfile {
                 actions.extend(enhanced_actions());
             }
         }
-        let mut collapsed: Vec<(DicomTag, TagAction)> = Vec::with_capacity(actions.len());
-        for (tag, action) in actions {
-            if let Some(entry) = collapsed.iter_mut().find(|(t, _)| *t == tag) {
-                entry.1 = action;
-            } else {
-                collapsed.push((tag, action));
-            }
+        // Last, so no profile list can keep them.
+        actions.extend(REMOVE_DEIDENTIFICATION_ASSERTIONS);
+        collapse(actions)
+    }
+
+    /// The Table E.1-1 options this profile applies to the table rows.
+    ///
+    /// Basic and BasicReplaceUids keep Study, Series, Acquisition and Content
+    /// Date and Time and the Timezone Offset, as the Retain Longitudinal
+    /// Temporal Information with Full Dates Option does, so the table rows
+    /// that option marks K keep their value. The Basic hand list still removes
+    /// 13 dates and times the option would keep (instance creation, scheduled
+    /// and performed procedure step, (0040,A024), (0040,A120), (0018,A002)),
+    /// which is stricter than the option (#1365). Aggressive and Enhanced empty
+    /// those dates and take the Basic codes.
+    pub(super) const fn row_options(&self) -> RowOptions {
+        match self {
+            AnonymizationProfile::Basic => RowOptions {
+                retain_uids: true,
+                retain_full_dates: true,
+            },
+            AnonymizationProfile::BasicReplaceUids => RowOptions {
+                retain_uids: false,
+                retain_full_dates: true,
+            },
+            AnonymizationProfile::Aggressive | AnonymizationProfile::Enhanced => RowOptions {
+                retain_uids: false,
+                retain_full_dates: false,
+            },
         }
-        collapsed
     }
 
     /// Whether this profile mandates private tag removal by default.
@@ -95,6 +136,30 @@ impl AnonymizationProfile {
     pub fn removes_private_tags(&self) -> bool {
         true
     }
+}
+
+/// Patient Identity Removed (0012,0062), De-identification Method
+/// (0012,0063) and its Code Sequence (0012,0064), removed by every profile.
+///
+/// A scoped export cannot carry forward someone else's assertions. Do not
+/// generate method prose that can also match input identifiers in
+/// verification.
+const REMOVE_DEIDENTIFICATION_ASSERTIONS: [(DicomTag, TagAction); 3] = [
+    (DicomTag::new(0x0012, 0x0062), TagAction::Remove),
+    (DicomTag::new(0x0012, 0x0063), TagAction::Remove),
+    (DicomTag::new(0x0012, 0x0064), TagAction::Remove),
+];
+
+/// Collapse `actions` to one entry per tag, the last entry for a tag
+/// winning, in ascending tag order.
+///
+/// The walk looks each element of a data set up in the result by binary
+/// search, so the order is part of the contract.
+fn collapse(
+    actions: impl IntoIterator<Item = (DicomTag, TagAction)>,
+) -> Vec<(DicomTag, TagAction)> {
+    let effective: BTreeMap<DicomTag, TagAction> = actions.into_iter().collect();
+    effective.into_iter().collect()
 }
 
 // ─── Basic profile (PS 3.15 Annex E Table E.1-1) ─────────────────────────────
@@ -176,7 +241,6 @@ fn basic_actions() -> Vec<(DicomTag, TagAction)> {
         (DicomTag::new(0x0040, 0x0003), TagAction::Remove), // ScheduledProcedureStepStartTime
         (DicomTag::new(0x0040, 0x0004), TagAction::Remove), // ScheduledProcedureStepEndDate
         (DicomTag::new(0x0040, 0x0005), TagAction::Remove), // ScheduledProcedureStepEndTime
-        (DicomTag::new(0x0040, 0x0009), TagAction::Remove), // ScheduledProcedureStepID
         (DicomTag::new(0x0040, 0x0006), TagAction::Remove), // ScheduledPerformingPhysicianName
         (DicomTag::new(0x0040, 0x000B), TagAction::Remove), // ScheduledPerformingPhysicianIdentificationSequence
         (DicomTag::new(0x0040, 0x0010), TagAction::Remove), // ScheduledStationName
@@ -194,7 +258,7 @@ fn basic_actions() -> Vec<(DicomTag, TagAction)> {
         (DicomTag::new(0x0040, 0x0275), TagAction::Remove), // RequestAttributeSequence
         (DicomTag::new(0x0040, 0x0280), TagAction::Remove), // CommentsOnThePerformedProcedureStep
         // ── D (Delete / Remove) — verification & content ────────────────
-        (DicomTag::new(0x0040, 0xA024), TagAction::Remove), // VerifyingOrganization
+        (DicomTag::new(0x0040, 0xA024), TagAction::Remove), // FindingsGroupRecordingTimeTrial (retired)
         (DicomTag::new(0x0040, 0xA120), TagAction::Remove), // DateTime
         (DicomTag::new(0x0040, 0xA123), TagAction::Remove), // PersonName
         // ── D (Delete / Remove) — annotations & graphic content ─────────
@@ -235,7 +299,7 @@ fn basic_actions() -> Vec<(DicomTag, TagAction)> {
         (DicomTag::new(0x0012, 0x0040), TagAction::Dummy), // ClinicalTrialSubjectID (D)
     ]
     // Overlay groups 6000–601E are not listed here: every profile removes
-    // each of those groups whole (`action::remove_overlay_groups`).
+    // each of those groups whole (`action::remove_repeating_groups`).
 }
 
 /// UID replacement actions added by `BasicReplaceUids`.
@@ -308,10 +372,10 @@ fn enhanced_actions() -> Vec<(DicomTag, TagAction)> {
         (DicomTag::new(0x0040, 0x0007), TagAction::Remove), // ScheduledProcedureStepDescription
         (DicomTag::new(0x0040, 0x000E), TagAction::Remove), // ScheduledProcedureStepReason
         // ── Content annotations ──────────────────────────────────────────
-        (DicomTag::new(0x0040, 0xA027), TagAction::Remove), // VerifyingObserverName
+        (DicomTag::new(0x0040, 0xA027), TagAction::Remove), // VerifyingOrganization
         (DicomTag::new(0x0040, 0xA030), TagAction::Remove), // VerificationDateTime
         (DicomTag::new(0x0040, 0xA032), TagAction::Remove), // ObservationDateTime
-        (DicomTag::new(0x0040, 0xA075), TagAction::Remove), // VerifyingObserverIdentificationCodeSequence
+        (DicomTag::new(0x0040, 0xA075), TagAction::Remove), // VerifyingObserverName
         // ── Additional content ───────────────────────────────────────────
         (DicomTag::new(0x0008, 0x2111), TagAction::Remove), // DerivationDescription
     ]

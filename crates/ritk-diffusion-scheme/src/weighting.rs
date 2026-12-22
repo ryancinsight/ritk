@@ -1,15 +1,38 @@
 //! Physically typed diffusion weighting.
 
 use aequitas::dimension::DivideDimension;
-use aequitas::systems::si::dimensions::{Area, Dimensionless, Time};
+use aequitas::systems::si::dimensions::{Area, Length, Time};
+use aequitas::systems::si::quantities::{Dimensionless, MassDiffusivity};
+use aequitas::systems::si::units::Millimeter;
+use aequitas::unit::LinearUnit;
 use aequitas::Quantity;
 
 use crate::GradientSchemeError;
 
+// Retained until upgrading past aequitas 0.11.0 to 0.13.0 (aequitas#276),
+// which provides `aequitas::systems::si::quantities::{TimePerArea, DiffusionWeighting}`
+// and `aequitas::systems::si::units::{SecondPerSquareMeter, SecondPerSquareMillimeter,
+// SquareMillimeterPerSecond}`.
 type TimePerArea = <Time as DivideDimension<Area>>::Output;
 
-const SQUARE_METERS_PER_SQUARE_MILLIMETER: f64 = 1.0e-6;
+const SQUARE_METERS_PER_SQUARE_MILLIMETER: f64 =
+    <Millimeter as LinearUnit<Length>>::SCALE * <Millimeter as LinearUnit<Length>>::SCALE;
 const SQUARE_MILLIMETERS_PER_SQUARE_METER: f64 = 1.0 / SQUARE_METERS_PER_SQUARE_MILLIMETER;
+
+/// Construct a [`MassDiffusivity`] from the MRI convention `mm²/s`.
+///
+/// Storage uses canonical SI `m²/s`, scaled by `Millimeter::SCALE²` so no
+/// call site hardcodes a `10⁻⁶` conversion factor.
+#[must_use]
+pub fn diffusivity_from_mm2_per_s(value: f64) -> MassDiffusivity<f64> {
+    MassDiffusivity::from_base(value * SQUARE_METERS_PER_SQUARE_MILLIMETER)
+}
+
+/// Express a [`MassDiffusivity`] in the MRI convention `mm²/s`.
+#[must_use]
+pub fn diffusivity_in_mm2_per_s(value: MassDiffusivity<f64>) -> f64 {
+    *value.as_base() * SQUARE_MILLIMETERS_PER_SQUARE_METER
+}
 
 /// Diffusion sensitization factor with dimension time per area.
 ///
@@ -56,6 +79,32 @@ impl DiffusionWeighting {
         *self.0.as_base()
     }
 
+    /// Dimensionless attenuation exponent `b · D` formed in canonical SI units.
+    ///
+    /// Multiplying `s/m²` by `m²/s` eliminates any `10⁶` unit-scale mismatch
+    /// and prevents passing a weighting where a diffusivity is expected.
+    ///
+    /// ```
+    /// use ritk_diffusion_scheme::{diffusivity_from_mm2_per_s, DiffusionWeighting};
+    ///
+    /// let b = DiffusionWeighting::from_seconds_per_square_millimeter(1_000.0)?;
+    /// let d_iso = diffusivity_from_mm2_per_s(3.0e-3);
+    /// let attenuation = (-*b.attenuation_exponent(d_iso).as_base()).exp();
+    /// assert!((attenuation - 0.049_787_068_367_863_944).abs() < 1.0e-15);
+    /// # Ok::<(), ritk_diffusion_scheme::GradientSchemeError>(())
+    /// ```
+    ///
+    /// ```compile_fail
+    /// use ritk_diffusion_scheme::DiffusionWeighting;
+    ///
+    /// let b = DiffusionWeighting::from_seconds_per_square_millimeter(1_000.0).unwrap();
+    /// let _ = b.attenuation_exponent(b);
+    /// ```
+    #[must_use]
+    pub fn attenuation_exponent(self, diffusivity: MassDiffusivity<f64>) -> Dimensionless<f64> {
+        self.0 * diffusivity
+    }
+
     /// Ratio of two equally dimensioned diffusion weightings.
     ///
     /// Returns `None` if the reference is zero or the ratio is not finite.
@@ -64,7 +113,7 @@ impl DiffusionWeighting {
         if reference.is_unweighted() {
             return None;
         }
-        let quantity: Quantity<f64, Dimensionless> = self.0 / reference.0;
+        let quantity: Dimensionless<f64> = self.0 / reference.0;
         let ratio = *quantity.as_base();
         ratio.is_finite().then_some(ratio)
     }

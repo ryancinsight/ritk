@@ -428,3 +428,36 @@ fn test_segment_laplacian_level_set_missing_phi_returns_error() {
         "error must mention --initial-phi, got: {msg}"
     );
 }
+
+// -- Pre-smoothing sigma validation (#1531) ---------------------------------
+
+/// A zero, negative or NaN `--sigma` used to reach `GaussianSigma::new_unchecked`.
+/// In a release build the level-set smoother then returned its input, so the
+/// command "succeeded" with no smoothing. It must be rejected before running.
+#[test]
+fn test_segment_level_sets_reject_non_positive_sigma() {
+    let dir = tempdir().unwrap();
+    let input = dir.path().join("image.nii");
+    let phi_path = dir.path().join("phi.nii");
+    ritk_io::write_nifti(&input, &make_sphere_image()).unwrap();
+    let phi = make_phi_sphere([5, 5, 5], [2.0, 2.0, 2.0], 1.0);
+    ritk_io::write_nifti(&phi_path, &phi).unwrap();
+    for method in [
+        SegmentMethod::ShapeDetection,
+        SegmentMethod::LaplacianLevelSet,
+        SegmentMethod::GeodesicActiveContour,
+    ] {
+        for sigma in [0.0_f32, -2.0, f32::NAN] {
+            let output = dir.path().join("mask.nii");
+            let mut args = default_args(input.clone(), output.clone(), method.clone());
+            args.initial_phi = Some(phi_path.clone());
+            args.sigma = sigma;
+            let msg = run(args).unwrap_err().to_string();
+            assert!(msg.contains("--sigma"), "{method:?} σ={sigma}: {msg}");
+            assert!(
+                !output.exists(),
+                "{method:?} σ={sigma} must not write output"
+            );
+        }
+    }
+}

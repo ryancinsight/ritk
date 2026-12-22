@@ -36,7 +36,9 @@ pub(crate) use smooth::gaussian_smooth_with_scratch_per_axis;
 pub(crate) use smooth::{gaussian_smooth_field_with_kernel, gaussian_smooth_inplace};
 
 // ── GPU-accelerated smoothing  ─────────────────────────────
-pub(crate) use validation::{cc_converged, validate_image, validate_image_pair};
+pub(crate) use validation::{
+    cc_converged, checked_field_sigma, validate_image, validate_image_pair,
+};
 pub(crate) use warp::{compute_mse_inplace, compute_mse_streaming, warp_image_into};
 pub use warp::{warp_image, WarpInterpolation};
 

@@ -2,6 +2,7 @@
 
 use crate::errors::{RitkPyError, RitkResult};
 use crate::image::{image_from_py, with_image_slice, PyImage};
+use aequitas::systems::si::units::Millimeter;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 use ritk_statistics::compute_label_intensity_statistics_from_slices as core_label_intensity_stats_from_slices;
@@ -135,17 +136,21 @@ pub fn similarity_index(py: Python<'_>, image1: &PyImage, image2: &PyImage) -> R
 ///
 /// Args:
 ///     image1: First binary mask PyImage.
-///     image2: Second binary mask PyImage (same shape as image1).
+///     image2: Second binary mask PyImage on the same grid (origin, spacing,
+///         direction) as image1.
 ///
 /// Returns:
 ///     Hausdorff distance (float, mm). Returns 0.0 if both boundaries are empty.
+///
+/// Raises:
+///     ValueError: if the masks do not share one physical grid.
 #[pyfunction]
-pub fn hausdorff_distance(py: Python<'_>, image1: &PyImage, image2: &PyImage) -> f32 {
-    let sp = image1.inner.spacing();
-    let spacing: [f64; 3] = [sp[0], sp[1], sp[2]];
+pub fn hausdorff_distance(py: Python<'_>, image1: &PyImage, image2: &PyImage) -> RitkResult<f64> {
     let arc1 = image_from_py(image1);
     let arc2 = image_from_py(image2);
-    py.detach(|| core_hausdorff_distance(&arc1, &arc2, &spacing))
+    py.detach(|| core_hausdorff_distance(&arc1, &arc2))
+        .map(|distance| distance.in_unit::<Millimeter>())
+        .map_err(|e| RitkPyError::value(format!("{e:#}")))
 }
 
 /// Compute the symmetric mean surface distance between two binary masks.
@@ -155,17 +160,25 @@ pub fn hausdorff_distance(py: Python<'_>, image1: &PyImage, image2: &PyImage) ->
 ///
 /// Args:
 ///     image1: First binary mask PyImage.
-///     image2: Second binary mask PyImage (same shape as image1).
+///     image2: Second binary mask PyImage on the same grid (origin, spacing,
+///         direction) as image1.
 ///
 /// Returns:
 ///     Mean surface distance (float, mm). Returns 0.0 if both boundaries are empty.
+///
+/// Raises:
+///     ValueError: if the masks do not share one physical grid.
 #[pyfunction]
-pub fn mean_surface_distance(py: Python<'_>, image1: &PyImage, image2: &PyImage) -> f32 {
-    let sp = image1.inner.spacing();
-    let spacing: [f64; 3] = [sp[0], sp[1], sp[2]];
+pub fn mean_surface_distance(
+    py: Python<'_>,
+    image1: &PyImage,
+    image2: &PyImage,
+) -> RitkResult<f64> {
     let arc1 = image_from_py(image1);
     let arc2 = image_from_py(image2);
-    py.detach(|| core_mean_surface_distance(&arc1, &arc2, &spacing))
+    py.detach(|| core_mean_surface_distance(&arc1, &arc2))
+        .map(|distance| distance.in_unit::<Millimeter>())
+        .map_err(|e| RitkPyError::value(format!("{e:#}")))
 }
 
 /// Compute the Peak Signal-to-Noise Ratio between two images.

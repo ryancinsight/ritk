@@ -54,19 +54,30 @@ pub(crate) fn build_homogeneous_matrix(
 
 /// Extract `SpatialTransform` from a 4×4 homogeneous matrix.
 ///
-/// Determines rigid vs affine by checking whether all three column norms
-/// are within 1% of unity.
+/// Determines rigid vs affine by checking that the upper-left 3×3 block is
+/// properly orthogonal within tolerance `0.01`: each row has norm within
+/// `0.01` of `1.0`, pairwise row dot products have magnitude below `0.01`,
+/// and the determinant is within `0.01` of `+1.0`.
 pub(crate) fn extract_spatial_transform(
     matrix: &AffineTransform,
 ) -> Result<SpatialTransform, SpatialError> {
     let m = &matrix.0;
-    let scale_x = (m[0].powi(2) + m[1].powi(2) + m[2].powi(2)).sqrt();
-    let scale_y = (m[4].powi(2) + m[5].powi(2) + m[6].powi(2)).sqrt();
-    let scale_z = (m[8].powi(2) + m[9].powi(2) + m[10].powi(2)).sqrt();
+    let r0 = [m[0], m[1], m[2]];
+    let r1 = [m[4], m[5], m[6]];
+    let r2 = [m[8], m[9], m[10]];
+    let norm = |v: [f64; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let det = r0[0] * (r1[1] * r2[2] - r1[2] * r2[1]) - r0[1] * (r1[0] * r2[2] - r1[2] * r2[0])
+        + r0[2] * (r1[0] * r2[1] - r1[1] * r2[0]);
 
-    let is_rigid = (scale_x - 1.0).abs() < 0.01
-        && (scale_y - 1.0).abs() < 0.01
-        && (scale_z - 1.0).abs() < 0.01;
+    let tol = 0.01;
+    let is_rigid = (norm(r0) - 1.0).abs() < tol
+        && (norm(r1) - 1.0).abs() < tol
+        && (norm(r2) - 1.0).abs() < tol
+        && dot(r0, r1).abs() < tol
+        && dot(r0, r2).abs() < tol
+        && dot(r1, r2).abs() < tol
+        && (det - 1.0).abs() < tol;
 
     if is_rigid {
         let rotation = [m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]];

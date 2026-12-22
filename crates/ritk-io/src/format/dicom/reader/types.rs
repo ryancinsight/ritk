@@ -70,6 +70,9 @@ pub struct DicomSliceMetadata {
     pub stored_padding: Option<ritk_dicom::pixel::StoredPaddingRange>,
     /// Exact native values for direct probing of wide integer and IEEE image data.
     pub exact_pixels: Option<ritk_dicom::NativeScalarPixels>,
+    /// Decoded stored graphic overlay planes (60xx) carried by this instance,
+    /// in group order. Empty when the instance stores no overlay plane.
+    pub overlay_planes: Vec<crate::format::overlay::OverlayPlane>,
 }
 
 impl DicomSliceMetadata {
@@ -130,6 +133,7 @@ impl Default for DicomSliceMetadata {
             exact_pixels: None,
             jpeg2000_sign_conflict: false,
             mr_stack: None,
+            overlay_planes: Vec::new(),
         }
     }
 }

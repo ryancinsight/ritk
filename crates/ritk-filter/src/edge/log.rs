@@ -103,6 +103,6 @@ impl LaplacianOfGaussianFilter {
         B: coeus_core::ComputeBackend + Default,
         B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
-        laplacian_recursive_gaussian(image, self.sigma.get(), backend)
+        laplacian_recursive_gaussian(image, self.sigma, backend)
     }
 }

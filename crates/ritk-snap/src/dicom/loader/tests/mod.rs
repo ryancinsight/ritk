@@ -1,5 +1,7 @@
 //! Tests for the loader module.
 
+#[cfg(not(target_arch = "wasm32"))]
+mod corrected;
 mod ct_compatibility;
 pub(crate) mod fixtures;
 mod initial_ct;

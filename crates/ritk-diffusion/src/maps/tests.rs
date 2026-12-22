@@ -162,7 +162,7 @@ fn a_supraphysical_fit_is_rejected() {
     assert_eq!(maps.mask(), [false], "above the free-water ceiling");
 
     let permissive = DiffusionMapsConfig {
-        diffusivity_ceiling: 1.0,
+        diffusivity_ceiling: diffusivity_from_mm2_per_s(1.0),
         ..unmasked()
     };
     let maps = fit(&scheme, &volumes, &permissive);
@@ -187,7 +187,7 @@ fn a_collapsed_rank_one_fit_is_rejected() {
 
     // Confirm it would otherwise have produced the impossible anisotropy.
     let permissive = DiffusionMapsConfig {
-        diffusivity_floor: 0.0,
+        diffusivity_floor: diffusivity_from_mm2_per_s(0.0),
         ..unmasked()
     };
     let maps = fit(&scheme, &volumes, &permissive);

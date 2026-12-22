@@ -60,6 +60,9 @@ impl NativeViewerSession {
             if app.loaded.is_none() || viewport.panel_width == 0 || viewport.panel_height == 0 {
                 continue;
             }
+            if view.registered {
+                continue;
+            } // quantitative overlays describe the navigation-only primary, not registered display
             let mut overlay = OverlayCommands::with_capacity(384 + app.annotations.len())?;
             let (center, width) = app.browser_window_level_values();
             append_colorbar_overlay(
@@ -144,6 +147,33 @@ impl NativeViewerSession {
     }
 
     pub(super) fn render_chrome(&mut self) -> Result<()> {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.render_volume_opacity()?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(state) = self.registered.as_ref() {
+            let cursor = self
+                .app
+                .linked_cursor
+                .filter(|_| self.app.show_crosshair && !self.workspace_layout.is_grid())
+                .map(|cursor| cursor.voxel());
+            let points = self.views.each_ref().map(|view| {
+                cursor.and_then(|mut point| {
+                    // Sample the displayed plane even during independent scrolling.
+                    point[view.axis] = self.app.displayed_plane(view.axis);
+                    let shape = self.app.loaded.as_ref()?.shape;
+                    let inside = point.into_iter().zip(shape).all(|(v, n)| v < n);
+                    inside.then_some(point)
+                })
+            });
+            state.controls.render(
+                &mut self.framebuffer,
+                &self.viewports,
+                &state.model,
+                points,
+                state.surface.as_ref().map(|_| state.camera),
+                self.anonymize_overlay,
+            )?;
+        }
         let (
             framebuffer,
             window_chrome,
