@@ -70,8 +70,8 @@ fn affine_registration_reduces_shear_misalignment() {
     let metric = MutualInformationMetric::default();
     let initial_mi = metric.compute(&fixed, &moving).expect("equal shapes");
 
-    // Nearest-neighbor resampling requires shear displacement > 0.5 voxels on the
-    // 12-voxel grid, so scale SHEAR_STEP (0.02) by 5.0 -> dsh_xy = 0.10 (up to 1.1 voxels).
+    // Preserve the original 0.10 shear search step and the nearest-generated
+    // input phantom. The optimization itself samples continuously.
     let registration = ImageRegistration::with_config(
         ClassicalConfig {
             max_iterations: 20,
@@ -93,7 +93,10 @@ fn affine_registration_reduces_shear_misalignment() {
         result.quality.mutual_information
     );
     assert!(
-        m[1] < -0.05,
+        (m[1] + 0.20).abs() < 1e-12
+            && [m[0], m[5], m[10]]
+                .iter()
+                .all(|scale| (scale - 1.0).abs() < 1e-12),
         "12-DOF affine registration must move toward inverse xy shear (-0.20), got {:?}",
         m
     );

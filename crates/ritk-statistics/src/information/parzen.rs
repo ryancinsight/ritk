@@ -42,6 +42,7 @@
 
 use anyhow::{bail, Result};
 use eunomia::RealField;
+use tyche_core::statistics::histogram::{BinGrid, ClampOutOfRange};
 
 /// Cubic B-spline Parzen weights for the four taps of a sample at fractional
 /// offset `u ∈ [0, 1]` past its base bin.
@@ -152,6 +153,9 @@ pub struct ParzenAxis {
     bins: usize,
     minimum: f64,
     span: f64,
+    // N legacy centres define N-1 equal-width intervals. Mattes uses its
+    // own padded coordinates. Constant axes have no nonzero intervals.
+    intervals: Option<BinGrid<ClampOutOfRange>>,
     /// Bin width; zero marks a degenerate (constant) axis.
     width: f64,
     /// ITK `m_*ImageNormalizedMin`: `min/Δ − padding` (Mattes layout only).
@@ -184,7 +188,17 @@ impl ParzenAxis {
         } else {
             bins - 1
         };
-        let width = span / intervals as f64;
+        let grid = if span > 0.0 && !window.is_mattes() {
+            Some(BinGrid::<ClampOutOfRange>::uniform(
+                minimum, maximum, intervals,
+            )?)
+        } else {
+            None
+        };
+        let width = grid.map_or(span / intervals as f64, |g| g.width());
+        if !width.is_finite() || (span > 0.0 && !width.recip().is_finite()) {
+            bail!("unrepresentable Parzen bin width");
+        }
         let normalized_min = if width > 0.0 {
             minimum / width - MATTES_PADDING as f64
         } else {
@@ -195,6 +209,7 @@ impl ParzenAxis {
             bins,
             minimum,
             span,
+            intervals: grid,
             width,
             normalized_min,
         })
@@ -235,6 +250,19 @@ impl ParzenAxis {
         self.locate::<false>(value)
     }
 
+    // The caller checks the window and handles zero-width axes first.
+    #[inline]
+    fn mattes_position(&self, value: f64) -> (usize, f64, f64) {
+        let (term, slope) = clamp_with_slope(
+            value / self.width - self.normalized_min,
+            MATTES_PADDING as f64,
+            (self.bins - 2) as f64,
+            self.width,
+        );
+        let index = (term as usize).clamp(MATTES_PADDING, self.bins - 1 - MATTES_PADDING);
+        (index, term - index as f64, slope)
+    }
+
     /// Shared body of [`Self::taps`] and [`Self::weights`], monomorphized on
     /// whether the cubic derivatives are evaluated.
     #[inline]
@@ -251,19 +279,10 @@ impl ParzenAxis {
             return ParzenTaps::single(bin);
         }
         if self.window.is_mattes() {
-            let pad = MATTES_PADDING as f64;
-            let (term, slope) = clamp_with_slope(
-                value / self.width - self.normalized_min,
-                pad,
-                last - 1.0,
-                self.width,
-            );
-            let index =
-                (term.trunc() as usize).clamp(MATTES_PADDING, self.bins - 1 - MATTES_PADDING);
+            let (index, u, slope) = self.mattes_position(value);
             if self.window == ParzenWindow::BoxBSpline {
                 return ParzenTaps::single(index);
             }
-            let u = term - index as f64;
             let derivatives = if DERIVATIVES {
                 cubic_bspline_weight_derivatives(u).map(|d| d * slope)
             } else {
@@ -276,17 +295,28 @@ impl ParzenAxis {
                 derivatives,
             };
         }
+        // Preserve the legacy evaluation order. Dividing by rounded width
+        // first can turn an exact half-bin tie into its predecessor.
         let (coordinate, slope) = clamp_with_slope(
             ((value - self.minimum) / self.span) * last,
             0.0,
             last,
             self.width,
         );
+        let lower = self
+            .intervals
+            .and_then(|grid| grid.index(value))
+            .unwrap_or_else(|| {
+                if value.is_sign_positive() {
+                    self.bins - 2
+                } else {
+                    0
+                }
+            });
+        let upper_weight = (coordinate - lower as f64).clamp(0.0, 1.0);
         if self.window == ParzenWindow::NearestBin {
-            return ParzenTaps::single((coordinate.round() as usize).min(self.bins - 1));
+            return ParzenTaps::single(lower + usize::from(upper_weight >= 0.5));
         }
-        let lower = (coordinate.floor() as usize).min(self.bins - 2);
-        let upper_weight = coordinate - lower as f64;
         ParzenTaps {
             first: lower,
             len: 2,

@@ -34,9 +34,11 @@ pub(super) fn run_mi_registration(args: &RegisterArgs) -> Result<()> {
         _ => unreachable!("run_mi_registration called with non-MI method"),
     };
 
-    let moving_original = super::super::read_image(&args.moving)?;
-    let moving_original_volume = image_to_leto_volume(&moving_original)?;
-    let warped_volume = spatial::apply_transform(&moving_original_volume, &result.transform);
+    drop((fixed_smoothed, moving_smoothed, moving_volume));
+    let moving_original_volume = image_to_leto_volume(&moving_native)?;
+    let warped_volume =
+        spatial::resample_linear(&moving_original_volume, &fixed_volume, &result.transform)
+            .context("cannot resample empty or non-contiguous volumes")?;
     let warped_native = leto_volume_to_image(&warped_volume, &fixed_native, &backend)?;
     let format = super::super::infer_format(&args.output)
         .ok_or_else(|| anyhow::anyhow!("Cannot infer output format: {}", args.output.display()))?;

@@ -70,3 +70,87 @@ fn invalid_shapes_and_cancellation_stop_before_sampling() {
     assert!(resample(&Grid([3; 3]), &grid, &pose, &active, |_| panic!()).is_err());
     assert!(resample(&grid, &grid, &pose, &cancelled, |_| panic!()).is_err());
 }
+
+struct PaddedGrid {
+    values: Vec<f32>,
+    padded_columns: usize,
+}
+
+impl ScalarGrid for PaddedGrid {
+    fn shape(&self) -> [usize; 3] {
+        [8; 3]
+    }
+
+    fn data(&self) -> &[f32] {
+        &self.values
+    }
+
+    fn modality(&self) -> Option<&str> {
+        Some("MR")
+    }
+
+    fn voxel_to_patient(&self, index: [f64; 3]) -> [f64; 3] {
+        index
+    }
+
+    fn patient_to_voxel(&self, point: [f64; 3]) -> [f64; 3] {
+        point
+    }
+
+    fn sample(&self, point: [f64; 3], linear: bool) -> Result<Option<f32>> {
+        let [z, y, x] = point;
+        assert!(x >= self.padded_columns as f64, "padding reached sampler");
+        let offset = 64 * z as usize + 8 * y as usize;
+        let a = self.values[offset + x as usize];
+        if !linear {
+            return Ok(Some(a));
+        }
+        let b = self.values[offset + x.ceil() as usize];
+        Ok(Some(a + (b - a) * x.fract() as f32))
+    }
+
+    fn has_padding(&self) -> bool {
+        self.padded_columns != 0
+    }
+
+    fn is_padding(&self, index: usize) -> bool {
+        index % 8 < self.padded_columns
+    }
+}
+
+#[test]
+fn stored_padding_never_enters_physical_fit_or_fractional_support() -> Result<()> {
+    use super::metric::{Input, Samples, Stage};
+    let make = |fill: f32, padded_columns: usize| PaddedGrid {
+        values: (0usize..512)
+            .map(|i| {
+                if i % 8 < padded_columns {
+                    fill
+                } else {
+                    ((i * 37) % 101) as f32
+                }
+            })
+            .collect(),
+        padded_columns,
+    };
+    assert!(Input::new(&make(0.0, 8)).is_err());
+    let fixed = make(f32::NAN, 1);
+    let moving = make(-10_000., 1);
+    let fixed = Input::new(&fixed)?;
+    let moving = Input::new(&moving)?;
+    assert_eq!(fixed.center, moving.center);
+    let mut pose = AffineTransform::IDENTITY;
+    let mut samples = Samples::new(&fixed, &moving, pose, Stage::Capture)?;
+    let active = AtomicBool::new(false);
+    let initial = samples.score(&moving, &pose, &active)?;
+    assert!(initial > 0.0);
+    // An x=1 sample now needs the padded x=0 neighbour. The domain must
+    // drop it before calling the adapter and restore it on the next pose.
+    pose.0[11] = -0.25;
+    assert!(samples.score(&moving, &pose, &active)?.is_finite());
+    assert_eq!(
+        samples.score(&moving, &AffineTransform::IDENTITY, &active)?,
+        initial
+    );
+    Ok(())
+}
