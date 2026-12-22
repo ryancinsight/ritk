@@ -103,6 +103,22 @@ pub(crate) fn file_window_for_plane(
     })
 }
 
+/// Read the VOI LUT Function (0028,1056) declared for an acquired depth
+/// plane: the plane's own declaration, else the shared (series) object's.
+/// A reformat, interpolation or unknown association has no qualified
+/// declaration, so the caller keeps the volume function.
+pub(crate) fn voi_function_for_plane(
+    volume: &LoadedVolume,
+    axis: usize,
+    index: usize,
+) -> Option<VoiLutFunction> {
+    let (metadata, slice) = qualified_window_source(volume, axis, index)?;
+    match resolve_object_function(&slice.preservation.object).ok()? {
+        Some(function) => Some(function),
+        None => resolve_object_function(&metadata.preservation.object).ok()?,
+    }
+}
+
 /// Resolve the metadata carrying the authored window, without guessing a
 /// source for reformatted or interpolated planes.
 pub(crate) fn qualified_window_source(
@@ -289,9 +305,6 @@ pub enum GrayscalePresentationError {
     /// first item has no LUT Descriptor or LUT Data.
     #[error("DICOM VOI LUT Sequence has no usable window and no LUT Descriptor and LUT Data")]
     UnsupportedVoiLutSequence,
-    /// Explicit VOI function values disagree across the loaded slices.
-    #[error("DICOM VOI LUT Function differs across slices")]
-    InconsistentVoiFunction,
 }
 
 /// Window centre and width used for display mapping.
@@ -410,9 +423,10 @@ impl GrayscalePresentation {
     /// Resolve monochrome and VOI metadata from a loaded volume.
     ///
     /// A non-DICOM volume has no metadata and therefore uses the DICOM
-    /// defaults `MONOCHROME2` and `LINEAR`. DICOM metadata is validated across
-    /// every admitted slice so a later slice cannot silently change the
-    /// display function selected for the volume.
+    /// defaults `MONOCHROME2` and `LINEAR`. DICOM metadata is validated
+    /// across every admitted slice; the display function selected here is
+    /// the volume default, and an acquired plane with its own declaration
+    /// overrides it per plane (see `for_plane`).
     pub fn for_volume(volume: &LoadedVolume) -> Result<Self, GrayscalePresentationError> {
         let Some(metadata) = volume.metadata.as_deref() else {
             return Ok(Self::default());
@@ -446,10 +460,16 @@ impl GrayscalePresentation {
         // Only explicit VOI LUT Function (0028,1056) declarations take part
         // in resolution: a slice that declares nothing has made no
         // declaration, so it cannot conflict with another slice's declared
-        // function (ritk #1282). The single distinct explicit function is
-        // adopted; with none declared anywhere the volume defaults to
-        // Linear below.
-        let mut resolved = None;
+        // function (ritk #1282). Declarations are validated, but slices are
+        // no longer required to agree — each acquired plane is presented
+        // with its own declared function (see `for_plane`). The volume
+        // function resolved here is the default for planes that declare
+        // nothing and for whole-volume consumers: the shared (series)
+        // declaration when one exists, else the single distinct slice
+        // declaration, else the DICOM default Linear when the slice
+        // declarations genuinely disagree.
+        let mut slice_function = None;
+        let mut mixed = false;
         for slice in &metadata.slices {
             let object = &slice.preservation.object;
             let declared = resolve_object_function(object)?;
@@ -462,32 +482,41 @@ impl GrayscalePresentation {
                 return Err(GrayscalePresentationError::UnsupportedVoiLutSequence);
             }
             if let Some(function) = declared {
-                if let Some(previous) = resolved {
-                    if previous != function {
-                        return Err(GrayscalePresentationError::InconsistentVoiFunction);
-                    }
-                } else {
-                    resolved = Some(function);
+                match slice_function {
+                    None => slice_function = Some(function),
+                    Some(previous) if previous != function => mixed = true,
+                    _ => {}
                 }
             }
         }
 
         // A manually assembled or multi-frame metadata record may carry the
         // transform on the series preservation object rather than a slice.
-        let series_function = resolve_object_function(&metadata.preservation.object)?;
-        if let Some(function) = series_function {
-            if let Some(previous) = resolved {
-                if previous != function {
-                    return Err(GrayscalePresentationError::InconsistentVoiFunction);
-                }
-            } else {
-                resolved = Some(function);
-            }
-        }
+        let series_function = resolve_object_function(series_object)?;
+        let voi_function = match series_function {
+            Some(function) => function,
+            None if mixed => VoiLutFunction::Linear,
+            None => slice_function.unwrap_or(VoiLutFunction::Linear),
+        };
         Ok(Self {
-            voi_function: resolved.unwrap_or(VoiLutFunction::Linear),
+            voi_function,
             invert,
         })
+    }
+
+    /// This presentation as applied to one acquired plane: the plane's own
+    /// declared VOI LUT Function (0028,1056) when it has a qualified
+    /// source, resolved exactly like its file window; the volume function
+    /// for reformats, other axes, and planes that declare nothing
+    /// (ritk #1282).
+    pub(crate) fn for_plane(self, volume: &LoadedVolume, axis: usize, index: usize) -> Self {
+        match voi_function_for_plane(volume, axis, index) {
+            Some(function) => Self {
+                voi_function: function,
+                ..self
+            },
+            None => self,
+        }
     }
 
     /// Map a modality value through the selected window and presentation.

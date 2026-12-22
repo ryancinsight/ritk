@@ -280,6 +280,9 @@ impl SliceRenderer {
                 return [1, 1];
             }
         };
+        // An acquired plane is presented with its own declared VOI LUT
+        // Function when it has one (ritk #1282).
+        let presentation = presentation.for_plane(volume, axis, index);
         let (width, height) = volume.extract_slice_into(&mut scratch.pixel_f32, axis, index);
         if width == 0 || height == 0 {
             // Return a minimal valid image rather than panic; callers can detect
