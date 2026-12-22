@@ -695,6 +695,8 @@ impl FodField {
     }
 
     fn evaluate_unchecked(&self, theta: f64, phi: f64) -> f64 {
+        let theta = apollo_sht::PolarAngle::from_radians(theta);
+        let phi = apollo_sht::Azimuth::from_radians(phi);
         self.basis
             .iter_lm()
             .zip(self.coefficients.iter())

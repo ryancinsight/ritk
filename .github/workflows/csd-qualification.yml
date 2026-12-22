@@ -88,6 +88,18 @@ jobs:
           set -euo pipefail
           examples=crates/ritk-diffusion/examples
           mkdir -p "$examples/baseline"
-          cp csd-reference/crates/ritk-diffusion/src/csd.rs "$examples/baseline/csd.rs"
+          # Keep the historical peak-search algorithm; adapt only its SH angle API
+          # to the same locked Apollo provider used by the candidate.
+          awk '
+            $0 == "    fn evaluate_unchecked(&self, theta: f64, phi: f64) -> f64 {" {
+              print
+              print "        let theta = apollo_sht::PolarAngle::from_radians(theta);"
+              print "        let phi = apollo_sht::Azimuth::from_radians(phi);"
+              matches++
+              next
+            }
+            { print }
+            END { if (matches != 1) exit 1 }
+          ' csd-reference/crates/ritk-diffusion/src/csd.rs > "$examples/baseline/csd.rs"
           cp .github/scripts/csd_release.rs "$examples/csd_release.rs"
           cargo run --locked --release -p ritk-diffusion --example csd_release
