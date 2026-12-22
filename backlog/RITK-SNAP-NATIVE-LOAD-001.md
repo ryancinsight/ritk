@@ -12,7 +12,9 @@ RITK and presentation to the existing Métis loop.
 - [x] [patch] Open the full CT and its localizers under one UID, including a scout that comes first on disk. Select the stack and scout in the F4 picker. Verify the reference line on both slices, then verify study and series export membership for Basic and Strict.
 - [x] [patch] Open derived MR reformats by orientation. Keep all source images and reject an ambiguous selection by UID alone. See [mixed views](../crates/ritk-snap/src/presentation/native_session/tests/streaming/mixed_views.rs).
 - [x] [patch] Publish and retrieve the [0.6.0 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.6.0), portable Windows EXE, Mac app and illustrated anonymization manual. Check both icons and the public file digests.
-- [ ] [patch] Repeat Open Study, Add Study, early selection and cancellation through the installed Windows and macOS folder pickers. Record the interactive results in the [gap audit](../gap_audit.md#streaming-desktop-import).
+- [x] [patch] Run the [Windows portable EXE](https://github.com/ryancinsight/ritk/actions/runs/51165223769) through Open Study, Add Study, early selection, linked scrolling, manual alignment and cancellation. Export and reopen both profiles through the native menu. See the [gap audit](../gap_audit.md#linked-comparisons).
+- [x] [patch] Download the [0.7.0 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.7.0) anonymously and verify all three SHA-256 values, both embedded icons and the nine-page manual.
+- [ ] [patch] Repeat Open Study, Add Study, early selection and cancellation through the macOS system folder dialogs. The Mac native-session and capture checks supplied paths directly.
 
 Milestone M-viewer-compare. Resource bounds for larger studies belong to
 [RITK-SNAP-LARGE-STUDY-001](RITK-SNAP-LARGE-STUDY-001.md).
