@@ -314,3 +314,44 @@ fn registered_primary_mapping_release_comparison() -> Result<()> {
     std::fs::write(std::env::var("RITK_PRIMARY_MAPPING_COMPARISON")?, report)?;
     Ok(())
 }
+
+#[test]
+#[ignore = "release process measurement with a synthetic registered workspace"]
+fn registered_application_fixture() -> Result<()> {
+    use crate::session::workspace::tests::fixture_with_shapes;
+    use std::time::Instant;
+
+    let root = std::path::PathBuf::from(std::env::var("RITK_APPLICATION_FIXTURE")?);
+    let path = root.join("workspace.json");
+    save_to_file(
+        &fixture_with_shapes(&path, [16, 512, 512], [32, 129, 385], [40., -166., 25.])?,
+        &path,
+    )?;
+    let mut viewer = RegisteredViewer::open(&path)?;
+    let window = WindowLevel::new(2_000_000., 4_000_000.);
+    let map = NamedColorMap::Grayscale;
+    for (name, overlay) in [
+        ("primary", None),
+        ("fused", Some(RegisteredImage::Secondary(0))),
+    ] {
+        viewer.set_viewport(
+            0,
+            RegisteredViewport {
+                overlay,
+                ..RegisteredViewport::default()
+            },
+        )?;
+        let expected = viewer.render(0, 0, 1, window, map)?;
+        std::fs::write(root.join(format!("{name}.rgba")), expected.pixels())?;
+        let mut samples = [0; 15];
+        for elapsed in &mut samples {
+            let start = Instant::now();
+            let frame = viewer.render(0, 0, 1, window, map)?;
+            *elapsed = start.elapsed().as_nanos();
+            assert_eq!(frame, expected);
+        }
+        samples.sort_unstable();
+        std::fs::write(root.join(format!("{name}.ns")), samples[7].to_string())?;
+    }
+    Ok(())
+}
