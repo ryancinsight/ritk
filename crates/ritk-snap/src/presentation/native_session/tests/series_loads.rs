@@ -16,6 +16,10 @@ fn open_two_series(viewer: &mut NativeViewerSession) -> (tempfile::TempDir, Vec<
     viewer
         .open_study_path(study.path())
         .expect("open four-series study");
+    // Both requested cards must be new to exercise two independent decodes.
+    viewer
+        .assign_series_to_panel(3, 0)
+        .expect("start on an unrelated card");
     let uids = [0, 1]
         .iter()
         .map(|&index| {

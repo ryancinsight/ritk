@@ -28,6 +28,7 @@ impl Default for SnapApp {
             voi_tables: Vec::new(),
             window_source: super::window_level::WindowSource::FileFollow,
             visual_revision: 0,
+            navigation_revision: 0,
 
             colormap: NamedColorMap::Grayscale,
 

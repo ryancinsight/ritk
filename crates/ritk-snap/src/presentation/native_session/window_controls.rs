@@ -205,6 +205,7 @@ pub(super) struct WindowChrome {
     open_menu: Option<Menu>,
     multi_series_dialog: Option<MultiSeriesDialog>,
     calibration: Option<calibration::CalibrationDialog>,
+    pub(super) position_sync: super::synchronization::PositionSync,
     pub(super) link_navigation: bool,
     pub(super) link_window: bool,
     show_series_preview: bool,
@@ -275,6 +276,7 @@ impl WindowChrome {
             progress: None,
             multi_series_dialog: None,
             calibration: None,
+            position_sync: super::synchronization::PositionSync::Automatic,
             link_navigation: true,
             link_window: false,
             show_series_preview: true,
@@ -379,7 +381,7 @@ impl WindowChrome {
         {
             layout.progress = self.progress;
         }
-        layout.mark_display_links(self.link_navigation, self.link_window);
+        layout.mark_display_links(self.position_sync, self.link_navigation, self.link_window);
         if let Some(series_browser) = browser.as_deref_mut() {
             series::prepare_thumbnails(
                 series_browser,

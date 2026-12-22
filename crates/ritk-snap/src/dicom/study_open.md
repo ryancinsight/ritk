@@ -3,9 +3,9 @@
 The Métis loop delivers idle ticks. RITK owns discovery, stack partitioning,
 decode and the catalog. A progress update observes one admitted image header.
 A later member can add a plane, split an echo or change geometry, so a header
-never authorizes a volume. Finish one directory's candidate set (or the
-authoritative DICOMDIR reference set) before offering its rows. Preserve
-ranking within that set. Traverse independent sets in deterministic path order.
+alone never authorizes a volume. Finish a directory's candidate set or
+certify the exact membership of a UID using a validated DICOMDIR. Preserve
+ranking within each delivered group. Traverse sets in deterministic path order.
 Explicit UID selection, capture and scripted review require the complete input.
 
 Count named patients by Patient ID. Anonymous series have separate patient
@@ -69,3 +69,52 @@ coronal scout. Its row centers are at 1 and 4 mm. With superior displayed
 at the top, scrolling from 2 to 3 mm moves the line from 7/12 to 5/12 of
 the image height. The [native regressions](../presentation/native_session/tests/streaming/mixed_views.rs)
 check the rendered pixels at both positions.
+
+## Comparing a live catalog
+
+An append preserves every existing catalog index. A new comparison validates
+the entire selection first, moves retained reader state by that index and
+starts only missing decodes. Reopening every member would clear the reader's
+position, display settings and annotations while an unrelated card loads.
+A new group clears previous manual correspondences. Explicitly disabled links
+stay disabled. A failed decode is terminal for progress and retryable.
+
+For automatic links, project the current image centre onto each compatible
+target stack's unit normal. Choose the nearest physical plane inside the
+acquired half-gap bounds, breaking ties toward the lower plane. Never chain
+through a coarser pane. A late result follows a previously displayed pane,
+preferably the active one, without moving any previously displayed image.
+With manual anchors transfer signed travel relative to the selected pair.
+The registered preview inherits the fixed grid and its reference anchor.
+Unsupported geometry, unrelated automatic frames and localizers with a
+single image remain independent. Check these invariants through the native
+event loop in the streaming, panel routing and registration tests.
+
+## Rectified CT comparison
+
+In a tilted acquisition the scanner table may move laterally between images.
+The decoder translates the pixels onto a wider grid. A validated source map,
+matching dimensions, origin, spacing and direction qualify that grid for
+comparison. Preserve measured normal distances when the correction is purely
+in-plane. An interpolated depth uses the output pitch. Raw measurements retain
+their own admission checks. In parallel stacks with equal in-plane bases, an
+exact midpoint of the original decimal positions remains a midpoint after
+projection. Apply the lower physical index tie rule without adding a tolerance.
+
+## Indexed acquisition boundaries
+
+For a DICOMDIR, validate the complete record graph, membership, file identities
+and budgets before any card. Record each actual Series Instance UID while
+validating. The number of distinct indexed paths per UID is then an upper
+bound and a completion certificate. While reading headers in path order,
+check each identity again and decrement the corresponding remaining count.
+Publish only when it reaches zero, after applying the regular stack partitioner
+to all members of that UID. A repeated path counts once. Do not infer membership
+from sibling position, contiguous filenames, or the parent SERIES record.
+
+Interleaving does not change the proof. A later UID may finish first and earlier
+rows retain their indices. A file change aborts the scan and marks any published
+catalog incomplete. If membership cannot be certified, retain the entire set
+until the scan ends. Ordinary directories still require all headers. Snapshot
+consumers retain the global deterministic order. The indexed test exercises
+interleaving, duplicate references, an unlisted neighbor and a missing member.

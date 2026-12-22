@@ -1,11 +1,12 @@
 <a id="RITK-SNAP-NATIVE-LOAD-001"></a>
 ## [minor] Browse a study while it loads
 
-AsterSlice 0.6.0 and ritk-io 0.12.0 address [#1303](https://github.com/ryancinsight/ritk/issues/1303).
+AsterSlice 0.7.0 and ritk-io 0.13.0 extend the desktop work for [#1303](https://github.com/ryancinsight/ritk/issues/1303).
 The [design](../crates/ritk-snap/src/dicom/study_open.md) assigns discovery to
 RITK and presentation to the existing Métis loop.
 
-- [x] [minor] Report header counts while idle. Publish complete sets as they become available. Keep an early selection through later appends.
+- [x] [minor] Publish complete UIDs within validated indexes. Test interleaving, duplicate paths, changed identities and a missing last member. Keep early selections through appends.
+- [x] [minor] Scroll linked panes while importing. Verify the [comparison checklist](../docs/manual/comparison-checklist.md) and retry after cancellation.
 - [x] [minor] Keep the last image visible during a single-pane card switch. Reject late completions and block whole-study exports from a partial import.
 - [x] [patch] Compare streamed and parallel catalogs for all 503 phantom slices. Verify frame changes, selected voxels, Escape and malformed input in [native tests](../crates/ritk-snap/src/presentation/native_session/tests/streaming.rs).
 - [x] [patch] Open the full CT and its localizers under one UID, including a scout that comes first on disk. Select the stack and scout in the F4 picker. Verify the reference line on both slices, then verify study and series export membership for Basic and Strict.

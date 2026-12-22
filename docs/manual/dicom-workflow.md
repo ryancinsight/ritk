@@ -6,7 +6,8 @@ Pages 6–7 demonstrate **Anonymize** with the public CT phantom, from the menu 
 
 Use AsterSlice to browse a study and measure or mark an image on Windows, macOS or in your browser.
 The executable is `asterslice`; its Cargo package is `ritk-snap`. This manual
-includes the desktop import changes in AsterSlice 0.6.0. The
+covers the 0.7.0 desktop build. The downloads above are the 0.6.0 preview,
+which uses the View menu for linking. The
 [feature comparison](features.md) covers the supplied RadiAnt 2021.2 manual,
 the current Windows controls, the tests, and the work needed for parity.
 The [developer reference](development.md) contains reproduction procedures
@@ -55,9 +56,10 @@ while 36 of 94 MR slices have arrived. The status shows 445 slices and two
 series. The scan finishes with 503 slices. The preview keeps the selected CT.
 
 Select a series in **Series preview** as soon as its card appears. You can
-browse it while other folders scan. AsterSlice checks all files in one folder
-or all references in a DICOMDIR before offering that set. This keeps interleaved
-slices and separate echoes together with the correct acquisition. Switching
+scroll that series while other images import. AsterSlice first verifies all
+DICOMDIR references. It can then open each indexed series when its last
+member arrives. In a folder without a verifiable membership list, it checks
+all headers first. This keeps interleaved slices together. Switching
 cards in the single-pane workspace keeps the previous image visible until
 the next one opens. You can browse the image while its histogram is calculated.
 
@@ -168,10 +170,19 @@ de-identified copy, follow the [Strict export steps](#export-and-verify-a-strict
 
 ## Compare series
 
-Choose **Window → Open multiple series...** or press **F4** to select series.
-Choose **Window → Panel layout...** to arrange the panes. Click a pane to
-make it active. **Tab** and **Shift+Tab** move between panes; each pane's
-slice rail acts on that pane's series.
+1. Open **Window → Open multiple series...** or press **F4**. Hold **Fn**
+   with the function key if macOS uses it for a system control.
+2. Move through the list with the arrow keys. Mark each series with **Space**
+   and press **Enter**. Include the one you are reading to keep your place.
+   Use **Compare...** to choose another group. A new group clears manual anchors.
+3. Choose **Window → Panel layout...** to arrange the panes. Click a pane
+   or use **Tab** and **Shift+Tab** to change focus. Scroll over any image or
+   drag its slice rail, even while another pane loads.
+4. Look for **Linked** on the other panes. The label means that the pane is
+   displaying the matching plane for the current reference. A compatible
+   series that finishes later joins at your current position. If a panel
+   fails, check the listed panel number and the source files, then retry.
+   The other panes remain available.
 
 With multiple series available, **Left/Right** select the previous or next
 series in the active pane. **Home/End** select the first or last series.
@@ -188,8 +199,10 @@ cursor in all three MPR panes. Choose **Pan** to move without hiding the cursor.
 When you scroll a comparison pane or move its slice rail, AsterSlice shows the
 nearest slice in other visible classic DICOM stacks from the same study and
 Frame of Reference. Each stack needs consistent geometry and the planes must
-be within 5° of parallel. **View → Toggle position sync** or **F5** turns this
-behavior off and back on. Cine playback remains independent.
+be within 5° of parallel. Click **Auto link** to turn linking off. Click
+**Link slices** to match the other panes to the active one immediately.
+**View → Toggle position sync** and **F5** perform the same toggle.
+Cine playback remains independent.
 
 To try this with the downloaded five-series CT, press **F4**, mark the 34-
 and 67-image reconstructions with **Space**, and press **Enter**. Click each
@@ -199,12 +212,12 @@ sync enabled, changing a pane to a matching plane also aligns the other pane
 to the one you just changed.
 
 AsterSlice compares the patient coordinates of the source image center with the
-target planes. At equal distances it chooses the lower displayed image index.
+target planes. At equal distances it chooses the lower physical plane index.
 Beyond the outer half-slice interval, the other pane keeps its reading position.
 
 **To align two series manually**, turn off automatic synchronization with **F5**
-if needed. Scroll each pane to the same anatomical landmark. Choose **View →
-Align current slices** or press **Shift+F5**. Both images stay at their chosen
+if needed. Scroll each pane to the same anatomical landmark. Click **Align here**,
+choose **View → Align current slices** or press **Shift+F5**. Both images stay at their chosen
 slices. Scrolling either series transfers the distance travelled in millimetres
 to the other. Each series needs consistent DICOM geometry and identifiers.
 The studies and Frames of Reference can differ, and the planes can be up to
@@ -230,7 +243,10 @@ Manually aligned series in different frames can scroll together but have no
 shared plane intersection. **View → Cross-reference lines** or **Ctrl+F12**
 toggles the overlay independently of slice synchronization.
 
-### Register two series on Windows
+### Register two series on macOS or Windows
+
+Manual alignment links scrolling without moving image pixels. Use registration
+when you need an image resampled into the reference coordinates.
 
 Open the fixed reference in **P1** and the moving series in **P2** using **F4**.
 For CT–MR comparison, put the CT in P1 and the MR in P2. Choose **Tools →
@@ -240,7 +256,8 @@ usable geometry. You can continue viewing or press **Esc** to cancel the fit.
 AsterSlice estimates rotation and translation with normalized mutual information
 in physical coordinates, then resamples the moving image on the reference grid.
 A separate pane labeled **Rigid registration preview** opens when the fit
-finishes. Inspect corresponding landmarks throughout the overlap in the axial,
+finishes. A manual anchor in P1 also applies to the preview. Scroll the
+preview to compare it with P1. Inspect corresponding landmarks throughout the overlap in the axial,
 coronal and sagittal planes. The preview exists in this session. For
 de-identified DICOM files, use **Anonymize** on the original series or study.
 To review de-identified scans, reopen the Strict copies before registration.

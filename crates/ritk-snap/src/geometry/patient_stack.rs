@@ -39,6 +39,7 @@ pub(crate) struct PatientStack {
     half_thickness: Vec<Option<Length>>,
     pixel_spacing: Vec<PixelSpacing>,
     pub(crate) anchor: Option<usize>,
+    origins: Option<Vec<bisector::Origin>>,
     centers: Vec<Vector3>,
     distances: Vec<Length>,
 }
@@ -141,11 +142,12 @@ impl PatientStack {
                 .collect(),
             pixel_spacing,
             anchor: None,
+            origins: bisector::Origin::measured(meta),
             centers,
             distances,
         };
         if let Some(sources) = &meta.slice_sources {
-            stack.apply_reconstruction(sources, meta.spacing[0])?;
+            stack.apply_reconstruction(sources, volume)?;
         }
         Some(stack)
     }
@@ -157,7 +159,14 @@ impl PatientStack {
         let position = Length::from_unit::<Millimeter>(
             (*self.centers.get(index)? - target.centers[0]).dot(&target.normal),
         );
-        target.nearest(position)
+        let plane = target.nearest(position)?;
+        Some(
+            if self.bisects_previous(index, target, plane) == Some(true) {
+                plane - 1
+            } else {
+                plane
+            },
+        )
     }
 
     pub(crate) fn can_link(&self, target: &Self) -> bool {
@@ -232,6 +241,7 @@ impl PatientStack {
     }
 }
 
+mod bisector;
 pub(crate) mod cursor;
 mod reference;
 mod reformat;

@@ -448,4 +448,6 @@ fn interleaved_files_count_the_current_series_without_exposing_a_prefix() -> Res
 }
 
 mod card;
+mod indexed;
+mod linked;
 mod mixed_views;

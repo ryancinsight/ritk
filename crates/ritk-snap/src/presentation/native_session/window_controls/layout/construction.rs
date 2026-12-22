@@ -25,7 +25,7 @@ const GRID_POPUP_HEIGHT: u32 = GRID_POPUP_PADDING * 2
     + MAX_GRID_ROWS * GRID_CELL_HEIGHT
     + (MAX_GRID_ROWS - 1) * GRID_CELL_GAP;
 
-const TOOLBAR_ITEMS: [(&str, u32, WindowAction, &str); 11] = [
+const TOOLBAR_ITEMS: [(&str, u32, WindowAction, &str); 13] = [
     ("Open Study...", 114, WindowAction::OpenStudy, "Study"),
     (
         "Open multiple series",
@@ -33,6 +33,13 @@ const TOOLBAR_ITEMS: [(&str, u32, WindowAction, &str); 11] = [
         WindowAction::OpenSeriesPicker,
         "Study",
     ),
+    (
+        "Link slices",
+        124,
+        WindowAction::TogglePositionSync,
+        "Study",
+    ),
+    ("Align here", 116, WindowAction::AlignCurrentSlices, "Study"),
     (
         "W/L",
         58,
@@ -128,6 +135,20 @@ impl ChromeLayout {
             .saturating_add(geometry.toolbar_height.saturating_sub(button_height) / 2);
         let mut previous_group = None;
         for (label, requested_width, action, group) in TOOLBAR_ITEMS {
+            if !workspace_layout.is_grid()
+                && matches!(
+                    action,
+                    WindowAction::TogglePositionSync | WindowAction::AlignCurrentSlices
+                )
+            {
+                continue;
+            }
+            let (label, requested_width) =
+                if workspace_layout.is_grid() && action == WindowAction::OpenSeriesPicker {
+                    ("Compare...", 112)
+                } else {
+                    (label, requested_width)
+                };
             let label = if workspace_layout.is_grid()
                 && action == WindowAction::SelectTool(ToolKind::Crosshair)
             {

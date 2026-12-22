@@ -53,9 +53,26 @@ pub(super) struct ChromeLayout {
 }
 
 impl ChromeLayout {
-    pub(super) fn mark_display_links(&mut self, navigation: bool, window: bool) {
+    pub(super) fn mark_display_links(
+        &mut self,
+        mode: super::super::synchronization::PositionSync,
+        navigation: bool,
+        window: bool,
+    ) {
+        use super::super::synchronization::PositionSync;
         for control in &mut self.controls {
             match control.action {
+                WindowAction::TogglePositionSync => {
+                    control.active = mode != PositionSync::Off;
+                    if matches!(control.kind, ControlKind::Toolbar) {
+                        control.label = match mode {
+                            PositionSync::Off => "Link slices",
+                            PositionSync::Automatic => "Auto link",
+                            PositionSync::Manual => "Manual link",
+                        };
+                    }
+                }
+                WindowAction::AlignCurrentSlices => control.active = mode == PositionSync::Manual,
                 WindowAction::ToggleNavigationLink => control.active = navigation,
                 WindowAction::ToggleWindowLink => control.active = window,
                 _ => {}
@@ -122,7 +139,7 @@ impl ChromeLayout {
         let control = self
             .controls
             .iter()
-            .find(|control| control.action == action)?;
+            .rfind(|control| control.action == action)?;
         Some((
             control.rect.x.checked_add(control.rect.width / 2)?,
             control.rect.y.checked_add(control.rect.height / 2)?,

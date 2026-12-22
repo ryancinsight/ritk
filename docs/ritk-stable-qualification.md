@@ -1,5 +1,11 @@
 # RITK stable-release qualification record
 
+### AsterSlice 0.7.0 and ritk-io 0.13.0 (local candidate)
+
+- [x] [minor] Open a verified indexed acquisition while the rest import. Compare side by side in the [native session](../crates/ritk-snap/src/presentation/native_session/tests/streaming/linked.rs).
+- [x] [patch] Check rectified CT and lower-plane ties, registration preview scrolling, failed decodes and cancellation. See the [Mac checks](../gap_audit.md#linked-comparisons).
+- [ ] [patch] Repeat interactive folder selection and linked navigation with the Windows host before distribution.
+
 ### AsterSlice 0.6.0 desktop preview and ritk-io 0.12.0 (crate unreleased)
 
 - [x] [minor] Stream native DICOM progress and make complete series available during import. Preserve selection through appends and cancellation. See the [test record](../gap_audit.md#streaming-desktop-import).

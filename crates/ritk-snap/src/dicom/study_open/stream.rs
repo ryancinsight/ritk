@@ -2,7 +2,7 @@
 use super::{PreparedStudy, SeriesTree, StudyOpen};
 use crate::dicom::loader::{initial, load_volume_from_series_info, scan};
 use anyhow::{anyhow, bail, ensure, Result};
-use ritk_io::DicomStudyCatalog;
+use ritk_io::{DicomDisplayEvent, DicomSeriesInfo, DicomStudyCatalog};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{atomic::Ordering, Arc, Mutex};
@@ -67,7 +67,7 @@ struct Counts {
 impl Counts {
     fn image(
         &mut self,
-        seen: &mut HashMap<String, Images>,
+        seen: &mut HashMap<String, (Images, bool)>,
         patient: &str,
         uid: &str,
         frames: Option<usize>,
@@ -75,7 +75,7 @@ impl Counts {
         self.progress.all.add(frames)?;
         // Members need not be contiguous. Empty UIDs identify standalone CT
         // objects, so each such object starts a new count.
-        let mut current = seen.get(uid).copied().unwrap_or_default();
+        let mut current = seen.get(uid).map(|x| x.0).unwrap_or_default();
         if current.objects == 0 {
             self.progress.series += 1;
             self.patient(patient);
@@ -83,13 +83,30 @@ impl Counts {
         current.add(frames)?;
         if !uid.is_empty() {
             if let Some(count) = seen.get_mut(uid) {
-                *count = current;
+                count.0 = current;
             } else {
-                seen.insert(uid.to_owned(), current);
+                seen.insert(uid.to_owned(), (current, patient.is_empty()));
             }
         }
         self.progress.current = current;
         Ok(())
+    }
+
+    /// Retire each provisional UID once, including when it splits into
+    /// echoes, localizers or enhanced stacks. Other UIDs may still be growing.
+    fn retire(&mut self, seen: &mut HashMap<String, (Images, bool)>, rows: &[DicomSeriesInfo]) {
+        for row in rows {
+            let uid = row.series_instance_uid();
+            let anonymous = if uid.is_empty() {
+                row.patient_id.is_empty()
+            } else if let Some((_, anonymous)) = seen.remove(uid) {
+                anonymous
+            } else {
+                continue;
+            };
+            self.progress.series -= 1;
+            self.anonymous -= usize::from(anonymous);
+        }
     }
 
     fn patient(&mut self, id: &str) {
@@ -157,62 +174,63 @@ impl Import {
             scan::visit_sets(&path, |dir, _| {
                 ensure!(running(), "study open cancelled");
                 let mut uids = HashMap::new();
-                let base = counts.progress.series;
-                let anonymous = counts.anonymous;
-                let series = DicomStudyCatalog::display_entries_with_progress(
-                    dir,
-                    |patient, uid, frames| {
-                        ensure!(running(), "study open cancelled");
-                        counts.image(&mut uids, patient, uid, frames)?;
-                        publish.send(|update| update.progress = Some(counts.progress))?;
-                        if let Some(report) = &observe {
-                            report(counts.progress);
+                DicomStudyCatalog::visit_display_entries(dir, |event| {
+                    ensure!(running(), "study open cancelled");
+                    let series = match event {
+                        DicomDisplayEvent::Image {
+                            patient,
+                            uid,
+                            frames,
+                        } => {
+                            counts.image(&mut uids, patient, uid, frames)?;
+                            publish.send(|update| update.progress = Some(counts.progress))?;
+                            if let Some(report) = &observe {
+                                report(counts.progress);
+                            }
+                            return Ok(());
                         }
-                        Ok(())
-                    },
-                )?;
-                if series.is_empty() {
-                    return Ok(());
-                }
-                ensure!(running(), "study open cancelled");
-                let tree = SeriesTree::from_discovery(scan::entries_with_metadata(series)?);
-                let n = tree.total_series();
-                // A UID can expand into several echoes or Enhanced MR stacks.
-                // Reconcile with the same anonymous-patient rule as SeriesTree.
-                counts.progress.series = base + n;
-                counts.anonymous = anonymous;
-                for patient in &tree.patients {
-                    counts.patient(&patient.patient_id);
-                }
-                publish.send(|update| update.progress = Some(counts.progress))?;
-                if opened {
-                    return publish.send(|update| update.added.push(tree));
-                }
-                let mut choices = tree.iter_series();
-                let decoded = initial::first_readable_while(
-                    n,
-                    move |_| {
-                        let row = choices
-                            .next()
-                            .ok_or_else(|| anyhow!("missing study acquisition"))?;
-                        load_volume_from_series_info(&row.acquisition)
-                    },
-                    running,
-                );
-                ensure!(running(), "study open cancelled");
-                // Until the first success, every preceding set is retained.
-                pending.patients.extend(tree.patients);
-                if let Ok((index, volume)) = decoded {
-                    let study = PreparedStudy {
-                        path: path.clone(),
-                        catalog: std::mem::take(&mut pending),
-                        index: base + index,
-                        volume,
+                        DicomDisplayEvent::Ready(series) => series,
                     };
-                    publish.send(|update| update.first = Some(study))?;
-                    opened = true;
-                }
-                Ok(())
+                    counts.retire(&mut uids, &series);
+                    let tree = SeriesTree::from_discovery(scan::entries_with_metadata(series)?);
+                    let n = tree.total_series();
+                    // A UID can expand into several echoes or Enhanced MR stacks.
+                    // Reconcile with the same anonymous-patient rule as SeriesTree.
+                    counts.progress.series += n;
+                    for patient in &tree.patients {
+                        counts.patient(&patient.patient_id);
+                    }
+                    publish.send(|update| update.progress = Some(counts.progress))?;
+                    if opened {
+                        return publish.send(|update| update.added.push(tree));
+                    }
+                    let mut choices = tree.iter_series();
+                    let decoded = initial::first_readable_while(
+                        n,
+                        move |_| {
+                            let row = choices
+                                .next()
+                                .ok_or_else(|| anyhow!("missing study acquisition"))?;
+                            load_volume_from_series_info(&row.acquisition)
+                        },
+                        running,
+                    );
+                    ensure!(running(), "study open cancelled");
+                    // Until the first success, every preceding set is retained.
+                    let base = pending.total_series();
+                    pending.patients.extend(tree.patients);
+                    if let Ok((index, volume)) = decoded {
+                        let study = PreparedStudy {
+                            path: path.clone(),
+                            catalog: std::mem::take(&mut pending),
+                            index: base + index,
+                            volume,
+                        };
+                        publish.send(|update| update.first = Some(study))?;
+                        opened = true;
+                    }
+                    Ok(())
+                })
             })?;
             if counts.progress.series == 0 {
                 bail!("no DICOM series were found");

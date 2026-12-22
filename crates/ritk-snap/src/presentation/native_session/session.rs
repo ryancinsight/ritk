@@ -106,7 +106,6 @@ pub(super) struct NativeViewerSession {
     pub(super) anonymize_overlay: bool,
     pub(super) grid_cursor: super::grid_cursor::GridCursor,
     pub(super) reference_lines: bool,
-    pub(super) position_sync: super::synchronization::PositionSync,
     pub(super) observation: Arc<NativeViewerObservation>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) clock_start: Instant,
@@ -232,7 +231,6 @@ impl NativeViewerSession {
             capture_after_idle,
             capture_application,
             anonymize_overlay: false,
-            position_sync: super::synchronization::PositionSync::Automatic,
             grid_cursor: Default::default(),
             reference_lines: true,
             observation,

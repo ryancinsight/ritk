@@ -13,6 +13,23 @@ use crate::format::dicom::reader::{
 
 use super::{scan::scan_dicom_directory_with_budget, DicomSeriesInfo};
 
+/// Discovery events for a single directory or authoritative DICOMDIR.
+/// Identifiers and paths are sensitive. Keep them local to the reader.
+#[derive(Debug)]
+pub enum DicomDisplayEvent<'a> {
+    /// A provisional header. An absent frame count indicates malformed data.
+    Image {
+        /// DICOM Patient ID, possibly absent.
+        patient: &'a str,
+        /// Series Instance UID or an empty string for an isolated CT object.
+        uid: &'a str,
+        /// Number of frames, defaulting to one for single-frame instances.
+        frames: Option<usize>,
+    },
+    /// Fully partitioned, independently selectable acquisitions.
+    Ready(Vec<DicomSeriesInfo>),
+}
+
 /// Independently selectable DICOM series discovered beneath one study path.
 #[derive(Debug)]
 pub struct DicomStudyCatalog {
@@ -39,14 +56,36 @@ impl DicomStudyCatalog {
     /// Stops on observer, discovery or budget failure without returning a partial catalog.
     pub fn display_entries_with_progress(
         path: impl AsRef<Path>,
-        observe: impl FnMut(&str, &str, Option<usize>) -> Result<()>,
+        mut observe: impl FnMut(&str, &str, Option<usize>) -> Result<()>,
     ) -> Result<Vec<DicomSeriesInfo>> {
-        super::scan::discover(
-            path.as_ref(),
-            &DicomReadBudget::DEFAULT,
-            true,
-            Some(observe),
-        )
+        let mut rows = Vec::new();
+        Self::visit_display_entries(path, |event| {
+            match event {
+                DicomDisplayEvent::Image {
+                    patient,
+                    uid,
+                    frames,
+                } => observe(patient, uid, frames)?,
+                DicomDisplayEvent::Ready(entries) => rows.extend(entries),
+            }
+            Ok(())
+        })?;
+        super::scan::sort_discovered_series(&mut rows);
+        Ok(rows)
+    }
+
+    /// Deliver provisional headers and complete acquisitions in completion
+    /// order. A validated DICOMDIR can certify all members of a UID early.
+    /// Other directories need all headers before the first ready event.
+    ///
+    /// # Errors
+    /// Stops on discovery, budget or visitor errors. Already delivered groups
+    /// remain individually complete but must not be treated as a full catalog.
+    pub fn visit_display_entries(
+        path: impl AsRef<Path>,
+        observe: impl FnMut(DicomDisplayEvent<'_>) -> Result<()>,
+    ) -> Result<()> {
+        super::scan::visit(path.as_ref(), &DicomReadBudget::DEFAULT, observe)
     }
 
     /// Scan a directory or DICOMDIR and group every image series by UID.

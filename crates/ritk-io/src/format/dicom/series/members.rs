@@ -45,21 +45,16 @@ pub(super) fn stream_members<P: AsRef<Path>, T>(
     paths: Vec<P>,
     budget: &DicomReadBudget,
     parse: impl Fn(&mut P, Vec<u8>) -> Result<Option<T>>,
-    mut observe: impl FnMut(&T) -> Result<()>,
-) -> Result<Vec<T>> {
+    mut observe: impl FnMut(T) -> Result<()>,
+) -> Result<()> {
     let mut total = 0;
-    let mut output = Vec::new();
-    output
-        .try_reserve(paths.len())
-        .context("failed to reserve DICOM member storage")?;
     for mut path in paths {
         let bytes = read_member(path.as_ref(), budget, &mut total)?;
         if let Some(item) = parse(&mut path, bytes)? {
-            observe(&item)?;
-            output.push(item);
+            observe(item)?;
         }
     }
-    Ok(output)
+    Ok(())
 }
 
 /// Read on the caller thread to honor thread-local FileReadCancel. Parse in

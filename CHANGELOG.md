@@ -8,6 +8,23 @@
 
 # CHANGELOG
 
+## AsterSlice 0.7.0 and ritk-io 0.13.0 (unreleased)
+
+### Added
+
+- The desktop comparison toolbar shows **Auto link**, **Link slices** or **Manual link** and offers **Align here**. A **Linked** pane displays a matching plane for the current reference.
+- `DicomStudyCatalog::visit_display_entries` reports provisional image headers and complete, partitioned acquisitions. A validated DICOMDIR allows delivery at the last unique member of each series, even when multiple series interleave.
+
+### Changed
+
+- F4 retains open selections, their pixels and reading positions. New panes follow the current reference as they finish decoding. F5 restores automatic matching immediately. Registered previews inherit the reference grid's manual anchor.
+- Indexed desktop imports append complete groups in completion order. Full catalog queries keep their deterministic ordering.
+
+### Fixed
+
+- Compare rectified CT images on the reconstructed grid and resolve exact midpoint ties in parallel stacks from original decimal image positions.
+- Failed or cancelled comparison loads release empty assignments for retry. A failed panel no longer leaves the aggregate progress indicator running.
+
 ## AsterSlice 0.6.0 desktop preview and ritk-io 0.12.0 (crate unreleased)
 
 ### Added

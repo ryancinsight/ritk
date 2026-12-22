@@ -63,6 +63,8 @@ pub(crate) struct SnapApp {
     /// Host adapters use this value to invalidate their own retained render
     /// resources. It is deliberately independent of any GUI texture type.
     pub(crate) visual_revision: u64,
+    /// An explicit scroll transfers control even at a clamped stack edge.
+    pub(crate) navigation_revision: u64,
 
     /// Active colormap for intensity mapping.
     pub(crate) colormap: NamedColorMap,

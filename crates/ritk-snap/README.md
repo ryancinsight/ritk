@@ -59,7 +59,10 @@ Select a DICOM instance to choose its acquisition in a mixed-series folder.
 Scripted launches from a mixed directory require `--series-instance-uid`;
 the native window retains the discovered series list so the reader can switch
 series or open several in comparison panels. DICOMDIR file sets use their
-referenced members. Session restore retains the selected UID and files and
+referenced members. In the 0.7.0 desktop build, a complete indexed acquisition
+can open before the remaining series finish. **F4** retains selected images.
+See [linked scrolling and registration](../../docs/manual/dicom-workflow.md#compare-series).
+Session restore retains the selected UID and files and
 validates them before replacing the current study.
 Public caller changes are in the
 [selection migration guide](../../docs/migration_selected_dicom.md).

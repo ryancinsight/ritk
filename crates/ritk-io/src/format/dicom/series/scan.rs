@@ -17,7 +17,9 @@ use super::stack::{
 use super::types::DicomSeriesInfo;
 use text::AttributeText;
 
+mod stream;
 mod text;
+pub(super) use stream::visit;
 
 pub(crate) fn sort_discovered_series(series_list: &mut [DicomSeriesInfo]) {
     series_list.sort_by(|a, b| {
@@ -71,19 +73,19 @@ pub(super) fn scan_candidates(
     budget: &DicomReadBudget,
     viewer: bool,
 ) -> Result<Vec<DicomSeriesInfo>> {
-    type Observer = fn(&str, &str, Option<usize>) -> Result<()>;
-    discover(path, budget, viewer, None::<Observer>)
+    let entries = candidates(path, budget, viewer, None)?;
+    let raw = super::members::parse_members(entries, budget, parser(budget, viewer))?;
+    Ok(partition(raw))
 }
 
-pub(super) fn discover(
+fn candidates(
     path: &Path,
     budget: &DicomReadBudget,
     viewer: bool,
-    observer: Option<impl FnMut(&str, &str, Option<usize>) -> Result<()>>,
-) -> Result<Vec<DicomSeriesInfo>> {
+    membership: Option<&mut crate::format::dicom::reader::dicomdir::Membership>,
+) -> Result<Vec<std::path::PathBuf>> {
     let parser_budget = budget.parser();
-    let entries = discover_candidates(path, budget, viewer, None)?;
-
+    let entries = discover_candidates(path, budget, viewer, None, membership)?;
     if entries.is_empty() {
         return Ok(Vec::new());
     }
@@ -105,7 +107,15 @@ pub(super) fn discover(
         .checked_retained_bytes(declared_bytes)
         .context("DICOM catalog encoded bytes exceed budget")?;
 
-    let parse = |file_path: &mut std::path::PathBuf, bytes: Vec<u8>| {
+    Ok(entries)
+}
+
+fn parser(
+    budget: &DicomReadBudget,
+    viewer: bool,
+) -> impl Fn(&mut std::path::PathBuf, Vec<u8>) -> Result<Option<Member>> + '_ {
+    let parser_budget = budget.parser();
+    move |file_path: &mut std::path::PathBuf, bytes: Vec<u8>| {
         let standalone = |path: &Path, data: Vec<u8>| -> Result<Option<Member>> {
             let meta =
                 crate::format::dicom::StandaloneCt::parse(path, data, *budget)?.into_metadata();
@@ -183,18 +193,10 @@ pub(super) fn discover(
             member(&attributes, &text, uid, Some(std::mem::take(file_path)))?,
             frames,
         )))
-    };
-    let raw = if let Some(mut report) = observer {
-        super::members::stream_members(entries, budget, parse, |item| match item {
-            Member::Series(instance, frames) => {
-                report(&instance.patient_id, &instance.uid, *frames)
-            }
-            Member::Standalone(single) => report(&single.patient_id, "", Some(1)),
-        })?
-    } else {
-        super::members::parse_members(entries, budget, parse)?
-    };
+    }
+}
 
+fn partition(raw: Vec<Member>) -> Vec<DicomSeriesInfo> {
     let mut singles = Vec::new();
     let regular = raw
         .into_iter()
@@ -210,7 +212,7 @@ pub(super) fn discover(
     series_list.extend(singles);
     sort_discovered_series(&mut series_list);
 
-    Ok(series_list)
+    series_list
 }
 
 const INSTANCE: ritk_dicom::DicomTag = ritk_dicom::DicomTag::new(0x20, 0x13);

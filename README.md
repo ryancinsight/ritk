@@ -88,6 +88,10 @@ from the public [Iris](https://github.com/ryancinsight/iris) provider.
 
 ### AsterSlice viewer (`ritk-snap`)
 
+Use **F4** to [compare complete acquisitions](docs/manual/dicom-workflow.md#compare-series)
+during desktop import. The viewer links compatible slices by patient position.
+**Align here** captures a manual reference for other positioned stacks.
+
 AsterSlice launches through `asterslice [PATH]` directly against a DICOM folder,
 a single DICOM file, a `DICOMDIR` file, or a NIfTI, MetaImage, NRRD, or FreeSurfer volume (including `.mgz` and `.mgh.gz`). The viewer keeps DICOM
 I/O in `ritk-io` and presentation logic in `ritk-snap`, with a vertical module

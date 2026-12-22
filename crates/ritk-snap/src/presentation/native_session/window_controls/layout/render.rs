@@ -329,6 +329,22 @@ fn draw_control_icon(framebuffer: &mut Framebuffer, control: &ChromeControl, cin
             icon_bar(framebuffer, x + 12, y + 6, 2, 6, color);
             icon_bar(framebuffer, x + 2, y + 10, 11, 2, color);
         }
+        WindowAction::TogglePositionSync => {
+            for (left, top) in [(0, 6), (6, 0)] {
+                for offset in [0, 6] {
+                    icon_bar(framebuffer, x + left, y + top + offset, 8, 2, color);
+                    icon_bar(framebuffer, x + left + offset, y + top, 2, 8, color);
+                }
+            }
+        }
+        WindowAction::AlignCurrentSlices => {
+            for left in [1, 9] {
+                for top in [1, 10] {
+                    icon_bar(framebuffer, x + left, y + top, 4, 3, color);
+                }
+            }
+            icon_bar(framebuffer, x, y + 6, 14, 2, color);
+        }
         WindowAction::OpenSeriesPicker => {
             for (x_offset, y_offset) in [(1, 1), (8, 1), (1, 8), (8, 8)] {
                 icon_bar(framebuffer, x + x_offset, y + y_offset, 5, 5, color);
