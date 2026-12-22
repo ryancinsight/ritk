@@ -80,3 +80,104 @@ jobs:
             Cargo.toml
       - name: Test codec and format libraries with resolved lock
         run: cargo test --locked -p ritk-codecs -p ritk-nifti -p ritk-analyze -p ritk-jpeg --lib
+
+      - name: Generate narrowly scoped release candidate and hosted lock (never publish)
+        run: |
+          python3 - <<'PY'
+          import json, re, subprocess, tomllib, urllib.request
+          from pathlib import Path
+          # Include the NIfTI/Analyze typed dependency chain and the existing geometry gate.
+          # Leaf packages with no changed typed dependencies (morphology and wgpu-compat)
+          # retain their already published versions. No other package version is bumped.
+          cohort = {
+              "ritk-spatial": ("0.8.0", "0.9.0"),
+              "ritk-image": ("0.8.0", "0.9.0"),
+              "ritk-annotation": ("0.7.0", "0.8.0"),
+              "ritk-tensor-ops": ("0.6.0", "0.7.0"),
+              "ritk-statistics": ("0.9.0", "0.10.0"),
+              "ritk-core": ("0.14.0", "0.15.0"),
+              "ritk-codecs": ("0.9.1", "0.10.0"),
+              "ritk-diffusion-scheme": ("0.7.0", "0.8.0"),
+              "ritk-image-io": ("0.4.0", "0.5.0"),
+              "ritk-nifti": ("0.7.0", "0.8.0"),
+              "ritk-analyze": ("0.7.0", "0.8.0"),
+              "ritk-parcellation": ("0.5.0", "0.6.0"),
+          }
+          for name, (old, new) in cohort.items():
+              url = f"https://index.crates.io/{name[:2]}/{name[2:4]}/{name}"
+              with urllib.request.urlopen(url, timeout=30) as response:
+                  rows = [json.loads(line) for line in response]
+              assert any(row["vers"] == old and not row["yanked"] for row in rows), name
+              assert not any(row["vers"] == new for row in rows), (name, new, "already indexed")
+              p = Path("crates") / name / "Cargo.toml"
+              t = p.read_text()
+              assert tomllib.loads(t)["package"]["version"] == old, name
+              t, count = re.subn(r'(?m)^version\s*=\s*"' + re.escape(old) + r'"', f'version = "{new}"', t, count=1)
+              assert count == 1
+              p.write_text(t)
+          for p in map(Path, subprocess.check_output(["git", "ls-files", "*Cargo.toml"], text=True).splitlines()):
+              t = p.read_text()
+              lines = t.splitlines(keepends=True)
+              for i, line in enumerate(lines):
+                  m = re.match(r'\s*(ritk-[\w-]+)\s*=\s*\{', line)
+                  if not m or m[1] not in cohort or not re.search(r'\bpath\s*=', line):
+                      continue
+                  old, new = cohort[m[1]]
+                  lines[i] = re.sub(r'(\bversion\s*=\s*")' + re.escape(old) + r'(")', lambda x: x[1] + new + x[2], line)
+              updated = "".join(lines)
+              if updated != t:
+                  p.write_text(updated)
+          p = Path(".github/workflows/rust-release.yml")
+          t = p.read_text()
+          for name, (old, new) in cohort.items():
+              original = f'"{name}": "{old}"'
+              assert t.count(original) == 1, name
+              t = t.replace(original, f'"{name}": "{new}"')
+          p.write_text(t)
+          p = Path("scripts/check_packaged_geometry.py")
+          t = p.read_text()
+          assert t.count('aequitas = "0.11"') == 1
+          p.write_text(t.replace('aequitas = "0.11"', 'aequitas = "0.12"'))
+          Path("/tmp/1682-cohort.json").write_text(json.dumps({k: v[1] for k,v in cohort.items()}, indent=2))
+          print(json.dumps(cohort, indent=2))
+          PY
+          cargo metadata --format-version 1 > /tmp/release-candidate-metadata.json
+          cargo metadata --locked --format-version 1 > /tmp/release-candidate-metadata-locked.json
+          python3 - <<'PY'
+          import json
+          m = json.load(open("/tmp/release-candidate-metadata-locked.json"))
+          cohort = json.load(open("/tmp/1682-cohort.json"))
+          packages = {p["id"]: p for p in m["packages"]}
+          nodes = {n["id"]: n for n in m["resolve"]["nodes"]}
+          todo = [p["id"] for p in packages.values() if p["source"] is None and p["name"] in ("ritk-nifti", "ritk-analyze", "ritk-parcellation")]
+          seen = set()
+          while todo:
+              x = todo.pop()
+              if x in seen: continue
+              seen.add(x)
+              todo.extend(nodes[x]["dependencies"])
+          for x in seen:
+              p = packages[x]
+              assert not (p["source"] or "").startswith("git+"), (p["name"], p["source"])
+              if p["name"] in cohort:
+                  assert p["version"] == cohort[p["name"]] and p["source"] is None, p["id"]
+          print("Candidate closure:", len(seen), "packages; no Git dependencies")
+          print("Aequitas versions:", sorted({packages[x]["version"] for x in seen if packages[x]["name"] == "aequitas"}))
+          PY
+          git diff --check
+          git diff --stat
+          git diff --binary > /tmp/1682-release-candidate.patch
+          sha256sum Cargo.lock /tmp/1682-release-candidate.patch
+      - name: Archive candidate patch and hosted lock (not a release)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: scoped-release-candidate
+          path: |
+            /tmp/1682-release-candidate.patch
+            /tmp/1682-cohort.json
+            Cargo.lock
+      - name: Qualify exact scoped candidate
+        run: |
+          cargo fmt --all -- --check
+          cargo check --locked --workspace --all-targets
+          cargo test --locked -p ritk-nifti -p ritk-analyze -p ritk-codecs -p ritk-spatial -p ritk-image-io -p ritk-parcellation --lib
