@@ -10,6 +10,8 @@ Target: AsterSlice and RITK 1.0.0. The [sprint plan](docs/ritk-v1-sprint-plan.md
 
 [major] Hold ritk-codecs 0.9.0 and ritk-dicom 0.7.0 out of automatic publication after [#1444](https://github.com/ryancinsight/ritk/pull/1444). Verify the registry graph and obtain coordinated approval before the RITK I/O consumer release ([ADR 0072](docs/adr/0072-dicom-frame-migration.md)). Keep ritk-filter 0.7.1 and ritk-nifti 0.6.1 outside automatic publication pending registry qualification.
 
+[minor] ritk-model 0.7.0 — Maintain the seeded S6 API for one migration release. Verify downstream checkpoints before its planned removal in 0.8 (#1485).
+
 ## Active release sequence
 
 Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately checked sprint exits, from its .0 opening gate through its .9 acceptance gate. Use .10+ for remaining required work before opening the next minor. [Patch-by-patch checklist](docs/ritk-stable-qualification.md#patch-sprint-checklist)

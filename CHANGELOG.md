@@ -28,6 +28,16 @@
 - [patch] `ritk-trk`: a header with `vox_to_ras[3][3] == 0` (version 1, or a matrix that was not recorded) is read and written with the identity, as nibabel does, and the reader returns that identity in the header; points used to collapse to the origin. A recorded affine that is non-finite or singular is the new `TrkError::InvalidVoxToRas` on both read and write, where the writer used to substitute the identity silently (#1662).
 - [patch] `ritk-trk`: the reader takes the byte order from `hdr_size` and decodes a big-endian file's header and records byte-swapped instead of rejecting it with `InvalidHeaderSize`. Both orders share one decoder monomorphized per byte order. The writer still writes little-endian (#1663).
 
+## ritk-model 0.7.0 (unreleased)
+
+### Changed
+
+- [minor] The live S6 layer uses the linear-time Coeus selective scan. Both public layer constructors use the same differentiable recurrence (#1485).
+
+### Deprecated
+
+- Keep `ssmmorph::state_space::native` through 0.7.x. Before 0.8, migrate to `ssmmorph::state_space::{SelectiveStateSpace, SelectiveStateSpaceConfig}`. Copy the dimension fields, set dropout explicitly and pass the configuration by value to `SelectiveStateSpace::new`. The seeded constructor and parameter layout differ. Validate checkpoints before migrating an existing model.
+
 ## Analyze SPM .mat sidecar (unreleased)
 
 The Analyze header stores the origin only as whole voxels in `originator` and has no direction, so `write_analyze` rounded an origin between voxels by up to half a voxel without a word, while `write_analyze_stored` refused it. SPM99/SPM2 and nibabel's `Spm99AnalyzeImage`/`Spm2AnalyzeImage` keep the exact voxel-to-world affine in a `<name>.mat` sidecar; RITK now reads and writes it the same way ([#1670](https://github.com/ryancinsight/ritk/issues/1670)).

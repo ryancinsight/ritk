@@ -20,7 +20,10 @@ pub mod config;
 pub mod model;
 /// Seeded construction retained for the 0.7 migration period.
 /// Migrate to [`SelectiveStateSpace`] and [`SelectiveStateSpaceConfig`] before 0.8.
-#[deprecated(since = "0.7.0", note = "Use state_space::SelectiveStateSpace before 0.8")]
+#[deprecated(
+    since = "0.7.0",
+    note = "Use state_space::SelectiveStateSpace before 0.8"
+)]
 pub mod native;
 pub mod scan;
 
