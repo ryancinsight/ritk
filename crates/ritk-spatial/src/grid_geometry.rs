@@ -73,10 +73,11 @@ impl<const D: usize> CartesianGridGeometry<D> {
     pub fn point(&self, index: [f64; D]) -> [f64; D] {
         gaia_cartesian::index_to_world(
             index,
-            self.origin.to_array(),
-            self.spacing.to_array(),
+            self.origin.to_array().map(gaia_cartesian::WorldPosition::from_base),
+            self.spacing.to_array().map(gaia_cartesian::AxisSpacing::from_base),
             self.direction.inner().rows(),
         )
+        .map(gaia_cartesian::WorldPosition::base)
     }
 
     /// Continuous index of the physical LPS point, computing
@@ -84,9 +85,9 @@ impl<const D: usize> CartesianGridGeometry<D> {
     #[must_use]
     pub fn index(&self, point: [f64; D]) -> [f64; D] {
         gaia_cartesian::world_to_index(
-            point,
-            self.origin.to_array(),
-            self.spacing.to_array(),
+            point.map(gaia_cartesian::WorldPosition::from_base),
+            self.origin.to_array().map(gaia_cartesian::WorldPosition::from_base),
+            self.spacing.to_array().map(gaia_cartesian::AxisSpacing::from_base),
             self.inverse_direction.inner().rows(),
         )
     }

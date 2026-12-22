@@ -116,8 +116,8 @@ ritk-trx = { path = "crates/ritk-trx", version = "0.2.0" }
 gaia = { package = "gaia-mesh", version = "0.12.0", default-features = false }
 gaia-cartesian = "0.5.0"
 criterion = { version = "0.5", features = ["html_reports"] }
-coeus-nn = { version = "0.16.0" }
-coeus-optim = { version = "0.16.1" }
+coeus-nn = { version = "0.17.0" }
+coeus-optim = { version = "0.17.0" }
 pyo3 = { version = "0.30.1", default-features = false }
 numpy = { version = "0.30.0" }
 moirai = { package = "moirai-runtime", version = "0.12.0", features = ["melinoe"] }
@@ -135,11 +135,11 @@ tyche-core = { version = "0.7.4", default-features = false }
 # AsterSlice exchanges Aequitas 0.12 dose quantities with Helios.
 # Retire this pin when the matching analysis package reaches crates.io.
 helios-analysis = { version = "0.4.0", git = "https://github.com/ryancinsight/helios.git", rev = "73e497a2ea370fa0c68199ffa0f432d6186551c2" }
-coeus-core = { version = "0.16.0" }
-coeus-tensor = { version = "0.16.0" }
-coeus-ops = { version = "0.16.0" }
-coeus-cpu = { version = "0.16.0" }
-coeus-autograd = { version = "0.16.0" }
+coeus-core = { version = "0.16.1" }
+coeus-tensor = { version = "0.16.1" }
+coeus-ops = { version = "0.17.0" }
+coeus-cpu = { version = "0.17.0" }
+coeus-autograd = { version = "0.17.0" }
 leto = { version = "0.55.0" }
 leto-ops = { version = "0.56.0" }
 apollo-fft = { version = "0.33.0" }
