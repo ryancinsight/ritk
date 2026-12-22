@@ -340,3 +340,58 @@ pub fn propagate(
     Ok(matches)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn curved_rig_tracks_independent_dots_and_recovers_calibration() {
+        let lens = Lens {
+            center: [600., 800.],
+            focal: 1100.,
+            k1: 0.03,
+        };
+        let points: Vec<_> = (-6..=6)
+            .flat_map(|x| {
+                (-5..=5).map(move |y| {
+                    let u = x as f64 * 8.;
+                    [u, y as f64 * 6., (150. * 150. - u * u).sqrt() - 150.]
+                })
+            })
+            .collect();
+        let mut cameras: Vec<_> = (-4..=4)
+            .map(|i| {
+                let r = FixedMatrix::from_euler_xyz(std::f64::consts::PI, i as f64 * 0.104, 0.1);
+                Some(Camera::from_leto(r, Vector3::new(5., 2., 265.)))
+            })
+            .collect();
+        let peaks: Vec<_> = cameras
+            .iter()
+            .flatten()
+            .map(|c| {
+                let r = c.rotation_leto();
+                let t = c.translation_leto();
+                points
+                    .iter()
+                    .map(|&p| lens.project(r * Vector3::from(p) + t))
+                    .collect()
+            })
+            .collect();
+        let cal = calibrate(
+            &points,
+            &peaks,
+            &mut cameras,
+            &[],
+            Lens {
+                focal: 1097.,
+                ..lens
+            },
+            &|| false,
+        )
+        .expect("marker calibration succeeds");
+        assert_eq!(cal.matched_views, 9);
+        assert!((cal.lens.focal - lens.focal).abs() < 0.01);
+        assert_eq!(cal.check_errors_mm.len(), points.len().div_ceil(5));
+        assert!(cal.check_errors_mm.iter().all(|&e| e < 0.01));
+        assert!(calibrate(&points, &peaks, &mut cameras, &[], lens, &|| true).is_err());
+    }
+}
