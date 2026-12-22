@@ -283,7 +283,12 @@ impl ParcellationGrid {
         if point.iter().any(|value| !value.is_finite()) {
             return None;
         }
-        Some(world_to_index(point, self.origin, [1.0; 3], &self.inverse))
+        Some(world_to_index(
+            point.map(gaia_cartesian::WorldPosition::from_base),
+            self.origin.map(gaia_cartesian::WorldPosition::from_base),
+            [gaia_cartesian::AxisSpacing::from_base(1.0); 3],
+            &self.inverse,
+        ))
     }
 
     /// Physical position of a voxel centre.
@@ -304,10 +309,10 @@ impl ParcellationGrid {
     pub fn physical_point_of_continuous(&self, index: [f64; 3]) -> Point<3> {
         Point::new(index_to_world(
             index,
-            self.origin,
-            self.spacing,
+            self.origin.map(gaia_cartesian::WorldPosition::from_base),
+            self.spacing.map(gaia_cartesian::AxisSpacing::from_base),
             self.direction_matrix().inner().rows(),
-        ))
+        ).map(gaia_cartesian::WorldPosition::base))
     }
 
     /// Nearest in-bounds voxel index for a physical point.
@@ -374,10 +379,10 @@ impl ParcellationGrid {
         let steps = offset.map(|value| value as f64);
         let displacement = index_to_world(
             steps,
-            [0.0; 3],
-            self.spacing,
+            [gaia_cartesian::WorldPosition::from_base(0.0); 3],
+            self.spacing.map(gaia_cartesian::AxisSpacing::from_base),
             self.direction_matrix().inner().rows(),
-        );
+        ).map(gaia_cartesian::WorldPosition::base);
         displacement.iter().map(|value| value * value).sum()
     }
 

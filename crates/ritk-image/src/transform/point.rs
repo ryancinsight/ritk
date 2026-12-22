@@ -137,9 +137,9 @@ impl<const D: usize> GridRef<'_, D> {
             .try_inverse()
             .ok_or_else(|| anyhow!("image direction matrix is singular"))?;
         Ok(Point::new(gaia_cartesian::world_to_index(
-            point.to_array(),
-            self.origin.to_array(),
-            self.spacing.to_array(),
+            point.to_array().map(gaia_cartesian::WorldPosition::from_base),
+            self.origin.to_array().map(gaia_cartesian::WorldPosition::from_base),
+            self.spacing.to_array().map(gaia_cartesian::AxisSpacing::from_base),
             inverse.inner().rows(),
         )))
     }
@@ -190,9 +190,9 @@ impl<const D: usize> GridRef<'_, D> {
         }
         Point::new(gaia_cartesian::index_to_world(
             index.to_array(),
-            self.origin.to_array(),
-            self.spacing.to_array(),
+            self.origin.to_array().map(gaia_cartesian::WorldPosition::from_base),
+            self.spacing.to_array().map(gaia_cartesian::AxisSpacing::from_base),
             self.direction.inner().rows(),
-        ))
+        ).map(gaia_cartesian::WorldPosition::base))
     }
 }

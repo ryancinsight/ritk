@@ -195,13 +195,13 @@ where
         backend: &B,
     ) -> anyhow::Result<Tensor<T, B>> {
         let coefficients = gaia_cartesian::index_to_world_linear(
-            self.spacing().to_array(),
+            self.spacing().to_array().map(gaia_cartesian::AxisSpacing::from_base),
             self.direction().inner().rows(),
         );
         // The CPU path accepts innermost-first index columns.
         let m: [[T; D]; D] = from_fn(|column| {
             from_fn(|output_axis| {
-                <T as eunomia::FloatElement>::from_f64(coefficients[output_axis][D - 1 - column])
+                <T as eunomia::FloatElement>::from_f64(*coefficients[output_axis][D - 1 - column].as_base())
             })
         });
         let origin_t = self.origin_narrowed();
@@ -501,9 +501,9 @@ impl<T: Scalar, B: ComputeBackend, const D: usize> Image<T, B, D> {
     fn cartesian_world_to_index_coefficients(&self) -> Option<[[f64; D]; D]> {
         let inverse = self.direction().try_inverse()?;
         Some(gaia_cartesian::world_to_index_linear(
-            self.spacing().to_array(),
+            self.spacing().to_array().map(gaia_cartesian::AxisSpacing::from_base),
             inverse.inner().rows(),
-        ))
+        ).map(|row| row.map(|value| *value.as_base())))
     }
 }
 
