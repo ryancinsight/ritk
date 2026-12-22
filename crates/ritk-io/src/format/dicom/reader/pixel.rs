@@ -8,8 +8,8 @@ use ritk_dicom::dataset::DicomTag;
 #[cfg(test)]
 use ritk_dicom::{decode_native_pixel_bytes_checked, PixelSignedness};
 use ritk_dicom::{
-    parse_bytes_with_budget, parse_file_with_budget, DecodeFrameRequest, NativeBackend,
-    ParseBudget, PixelLayout, TransferSyntaxKind,
+    parse_file_with_budget, DecodeFrameRequest, NativeBackend, ParseBudget, PixelLayout,
+    TransferSyntaxKind,
 };
 
 use ritk_codecs::pixel_layout::StoredPaddingMask;
@@ -71,7 +71,7 @@ pub(super) fn read_slice_pixels(
     destination: &mut [f32],
 ) -> Result<StoredPaddingMask> {
     let obj = if let Some(bytes) = &slice.part10_bytes {
-        parse_bytes_with_budget::<NativeBackend>(bytes, budget)
+        crate::format::dicom::classic::parse_source(bytes, budget)
             .with_context(|| format!("failed to parse DICOM bytes for {:?}", slice.path))?
     } else {
         parse_file_with_budget::<NativeBackend, _>(&slice.path, budget)

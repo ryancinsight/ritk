@@ -4,8 +4,8 @@
 use anyhow::{bail, Context, Result};
 use ritk_dicom::dataset::{DicomFile, VR};
 use ritk_dicom::{
-    parse_bytes_with_budget, scan_native_dataset_attributes, scan_part10_attributes, tags,
-    validate_part10, DatasetAttributes, DicomTag, NativeBackend, ParseBudget, TransferSyntaxKind,
+    scan_native_dataset_attributes, scan_part10_attributes, tags, validate_part10,
+    DatasetAttributes, DicomTag, ParseBudget, TransferSyntaxKind,
 };
 
 use crate::format::dicom::export_source::has_part10_prefix_bytes;
@@ -55,7 +55,8 @@ pub(super) fn import_instance(
     budget: &ParseBudget,
 ) -> Result<ImportedInstance> {
     if has_part10_prefix_bytes(&bytes) {
-        let mut object = parse_bytes_with_budget::<NativeBackend>(&bytes, budget)?;
+        let mut object = crate::format::dicom::classic::parse_source(&bytes, budget)?;
+        crate::format::dicom::classic::omit_empty_overlays(&mut object);
         let framing = if object.restore_part10_preamble() {
             prepend_header(&mut bytes, &[0; 128], budget)?;
             DicomSourceFraming::RestoredPreamble

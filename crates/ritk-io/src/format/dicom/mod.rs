@@ -1,4 +1,5 @@
 pub mod anonymize;
+mod classic;
 #[cfg(feature = "test-util")]
 pub mod classic_pet_fixture;
 mod codec;
@@ -127,8 +128,8 @@ pub use ritk_dicom::diffusion::{
 pub use ritk_dicom::PixelSignedness;
 pub use series::{
     load_dicom_series, load_native_dicom_series, read_dicom_series, read_native_dicom_series,
-    read_native_dicom_series_with_uid, scan_dicom_directory, DicomReader, DicomSeriesInfo,
-    DicomStudyCatalog,
+    read_native_dicom_series_with_uid, scan_dicom_directory, DicomDisplayEvent, DicomReader,
+    DicomSeriesInfo, DicomStudyCatalog,
 };
 pub use transfer_syntax::TransferSyntaxKind;
 pub use writer::{
