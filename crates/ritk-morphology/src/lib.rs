@@ -25,6 +25,7 @@
 //! - [`structuring_element`]: the `StructuringElement` value type that
 //!   stores a list of `Offset3D` plus the half-width that produced them.
 
+pub mod binary;
 pub mod offset;
 pub mod shape_markers;
 pub mod structuring_element;
