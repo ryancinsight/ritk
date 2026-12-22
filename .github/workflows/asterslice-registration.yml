@@ -6,6 +6,10 @@ on:
       - 'crates/ritk-dicom/src/**'
       - 'crates/ritk-io/src/format/dicom/**'
       - 'crates/ritk-snap/src/dicom/**'
+      - 'crates/ritk-snap/src/main.rs'
+      - 'crates/ritk-snap/src/windows_console.rs'
+      - 'crates/ritk-snap/Cargo.toml'
+      - 'scripts/windows/check_aster_launch.py'
       - 'crates/ritk-snap/src/app/volume_state.rs'
       - 'crates/ritk-snap/src/volume/image_order_tests.rs'
       - 'crates/ritk-snap/src/render/slice_render.rs'
@@ -199,15 +203,14 @@ jobs:
           }
       - name: Build AsterSlice
         run: cargo build --locked --release -p ritk-snap --bin asterslice
+      - name: Test desktop launch and opt-in console
+        run: python scripts/windows/check_aster_launch.py target/release/asterslice.exe
       - name: Verify the executable against the desktop manifest
         shell: pwsh
         run: |
           $expected = (Get-Content metis.json -Raw | ConvertFrom-Json).version
-          $actual = & .\target\release\asterslice.exe --version
-          if ($LASTEXITCODE -ne 0 -or $actual -cne "asterslice $expected") {
-            throw "Unexpected AsterSlice version: $actual (expected $expected)"
-          }
-          Write-Output $actual
+          python scripts/windows/check_aster_launch.py target/release/asterslice.exe --expect-version $expected
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-FileHash .\target\release\asterslice.exe -Algorithm SHA256 | Format-List
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
