@@ -299,6 +299,8 @@ Comparing the [#1444 decoder update](https://github.com/ryancinsight/ritk/pull/1
 
 ## Spatial validation [major]
 
+[PR #1627](https://github.com/ryancinsight/ritk/pull/1627) on `ab7e561e8` updates NIfTI, Analyze and viewer callers for Gaia positions and tensor indices. The eight-crate run passes 3,343 tests with 39 skips. The two type-mismatch doctests reject physical points and reversed indices. The spatial and image suites pass eight doctests.
+
 The published ritk-spatial 0.6.0 accepted JSON `[0,-2,1]`. The identical consumer rejected it on `428975df1`. Checked construction, decoding and mutation cover 11 values on each of three axes, including both signed zeros and their adjacent representable values. On `5e47e2541`, both unchecked writes compiled and four stride regressions admitted overflow. Under [ADR 0070](docs/adr/0070-checked-voxel-spacing.md), the [#1170](https://github.com/ryancinsight/ritk/issues/1170) writes fail with E0596, the six stride cases pass and all 1,355 Spatial, Filter and Image IO tests pass. The lock selects Serde 1.0.230 after 1.0.229 was yanked. The patch-mode API comparison reports 223 passes and 30 skips but misses this trait removal. The 0.7.0 comparison skips all 253 checks. The compiler establishes the break. Hold coordinated publication.
 
 ## VTK release dependency [patch]
@@ -788,11 +790,7 @@ member, and aggregate budget overruns. Retained bytes remain decodable after
 source files change. A missing final member is detectable when the DICOM
 objects declare the total.
 
-The macOS reader and viewer suite passes 1,483 cases, including eight
-separately rerun Metal projection cases. The Windows 2025 runner uses its
-installed SDK and builds the default Métis viewer. The first native
-capture reached the Windows client area at 1028 × 749. The request was
-1280 × 800. The test now compares the PNG with the actual client area.
+The macOS reader and viewer suite passes 1,483 cases, including eight separately rerun Metal projection cases. The Windows 2025 runner uses its installed SDK and builds the default Métis viewer. The first native capture reached the Windows client area at 1028 × 749. The request was 1280 × 800. The test now compares the PNG with the actual client area.
 
 [Windows CI](https://github.com/ryancinsight/ritk/actions/runs/44623546473)
 builds candidate `a14251cd8123119ded76ff72bbacca65b19579fe` with Windows SDK

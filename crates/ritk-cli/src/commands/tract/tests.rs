@@ -76,7 +76,9 @@ fn every_format_stores_the_same_world_ras_points() {
         .iter()
         .map(|p| {
             let [x, y, z] = reference
-                .continuous_index_to_physical_point(&Point::new([p.x, p.y, p.z]))
+                .continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new([
+                    p.x, p.y, p.z,
+                ]))
                 .to_array();
             [-x, -y, z]
         })
