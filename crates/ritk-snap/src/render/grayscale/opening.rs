@@ -30,6 +30,7 @@ pub(crate) fn opening_window(
     let Ok(presentation) = GrayscalePresentation::for_volume(volume) else {
         return preset;
     };
+    let presentation = presentation.for_plane(volume, axis, plane);
     let Some((low, high)) = support(volume, axis, plane) else {
         return preset;
     };
