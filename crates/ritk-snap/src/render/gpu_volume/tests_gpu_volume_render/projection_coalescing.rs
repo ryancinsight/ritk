@@ -74,7 +74,10 @@ fn gpu_projection_coalescing_preserves_one_pending_request() {
             panic!("latest frame must complete");
         };
         let expected = [0, 0, 0, if vr { 0 } else { 255 }];
-        assert!(image.pixels().chunks_exact(4).all(|pixel| pixel == expected));
+        assert!(image
+            .pixels()
+            .chunks_exact(4)
+            .all(|pixel| pixel == expected));
         assert!(pending(&mut renderer, vr).is_none());
     }
 }
@@ -156,8 +159,7 @@ fn gpu_projection_coalescing_release_comparison() {
         let expected = burst(&mut renderer, &volume, vr, true).0;
         for i in 0..7 {
             for version in [i % 2, 1 - i % 2] {
-                let (image, elapsed, submissions) =
-                    burst(&mut renderer, &volume, vr, version == 0);
+                let (image, elapsed, submissions) = burst(&mut renderer, &volume, vr, version == 0);
                 assert_eq!(image.pixels(), expected.pixels());
                 times[version][i] = elapsed;
                 counts[version][i] = submissions;
