@@ -3,16 +3,16 @@
 use super::{compute_face_normal, phong_shade, DirectionalLight, MeshCamera, PhongMaterial};
 use crate::render::U8_MAX_F32;
 
-/// Project a world-space point through the MVP matrix and perform perspective
-/// divide to obtain NDC coordinates.
-///
-/// Returns `(x_ndc, y_ndc, z_ndc, w_clip)`. If `w_clip <= 0`, the point is
-/// behind the camera.
-fn project(p: [f32; 3], mvp: &[f32; 16]) -> (f32, f32, f32, f32) {
+/// Transform a world-space point into homogeneous clip space.
+fn clip_point(p: [f32; 3], mvp: &[f32; 16]) -> [f32; 4] {
     let x = mvp[0] * p[0] + mvp[4] * p[1] + mvp[8] * p[2] + mvp[12];
     let y = mvp[1] * p[0] + mvp[5] * p[1] + mvp[9] * p[2] + mvp[13];
     let z = mvp[2] * p[0] + mvp[6] * p[1] + mvp[10] * p[2] + mvp[14];
     let w = mvp[3] * p[0] + mvp[7] * p[1] + mvp[11] * p[2] + mvp[15];
+    [x, y, z, w]
+}
+
+fn project([x, y, z, w]: [f32; 4]) -> (f32, f32, f32, f32) {
     if w.abs() < 1e-10 {
         return (x, y, z, w);
     }
@@ -23,8 +23,8 @@ fn project(p: [f32; 3], mvp: &[f32; 16]) -> (f32, f32, f32, f32) {
 #[expect(clippy::too_many_arguments, reason = "ratchet RITK-LINT-1")]
 pub(super) fn rasterize_triangle(
     p0: [f32; 3],
-    mut p1: [f32; 3],
-    mut p2: [f32; 3],
+    p1: [f32; 3],
+    p2: [f32; 3],
     mvp: &[f32; 16],
     camera: &MeshCamera,
     material: &PhongMaterial,
@@ -35,15 +35,88 @@ pub(super) fn rasterize_triangle(
     z_buf: &mut [f32],
     double_sided: bool,
 ) {
-    let (x0, y0, z0, w0) = project(p0, mvp);
-    let (mut x1, mut y1, mut z1, w1) = project(p1, mvp);
-    let (mut x2, mut y2, mut z2, w2) = project(p2, mvp);
-
-    // Discard if any vertex is behind the camera
-    if w0 <= 0.0 || w1 <= 0.0 || w2 <= 0.0 {
+    let clip = [p0, p1, p2].map(|point| clip_point(point, mvp));
+    if clip.iter().all(|point| point[3] > 0.0) {
+        rasterize_projected(
+            [p0, p1, p2],
+            clip.map(project),
+            camera,
+            material,
+            lights,
+            w,
+            h,
+            color_buf,
+            z_buf,
+            double_sided,
+        );
         return;
     }
+    // A triangle crossing the eye must be clipped before perspective division.
+    // Clip to the near plane in homogeneous coordinates; it implies positive
+    // w for a valid perspective camera. A triangle produces at most four vertices.
+    if clip.iter().flatten().any(|value| !value.is_finite()) {
+        return;
+    }
+    let mut polygon = [[0.0; 4]; 4];
+    let mut count = 0;
+    let distance = |point: [f32; 4]| f64::from(point[2]) + f64::from(point[3]);
+    for i in 0..3 {
+        let previous = clip[(i + 2) % 3];
+        let current = clip[i];
+        let a = distance(previous);
+        let b = distance(current);
+        if (a >= 0.0) != (b >= 0.0) {
+            let t = a / (a - b);
+            let mut intersection = std::array::from_fn(|axis| {
+                let from = f64::from(previous[axis]);
+                let to = f64::from(current[axis]);
+                (from + t * (to - from)) as f32
+            });
+            intersection[2] = -intersection[3];
+            polygon[count] = intersection;
+            count += 1;
+        }
+        if b >= 0.0 {
+            polygon[count] = current;
+            count += 1;
+        }
+    }
+    if count < 3 || polygon[..count].iter().any(|point| point[3] <= 0.0) {
+        return;
+    }
+    for i in 1..count - 1 {
+        rasterize_projected(
+            [p0, p1, p2],
+            [polygon[0], polygon[i], polygon[i + 1]].map(project),
+            camera,
+            material,
+            lights,
+            w,
+            h,
+            color_buf,
+            z_buf,
+            double_sided,
+        );
+    }
+}
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "shared triangle rasterization contract"
+)]
+fn rasterize_projected(
+    [p0, mut p1, mut p2]: [[f32; 3]; 3],
+    projected: [(f32, f32, f32, f32); 3],
+    camera: &MeshCamera,
+    material: &PhongMaterial,
+    lights: &[DirectionalLight],
+    w: usize,
+    h: usize,
+    color_buf: &mut [u8],
+    z_buf: &mut [f32],
+    double_sided: bool,
+) {
+    let [(x0, y0, z0, _), (mut x1, mut y1, mut z1, _), (mut x2, mut y2, mut z2, _)] = projected;
     // OpenGL NDC depth lies in [-1, 1]. Reject wholly clipped triangles
     // before shading; a crossing triangle needs per-fragment clipping.
     let depths = [z0, z1, z2];
