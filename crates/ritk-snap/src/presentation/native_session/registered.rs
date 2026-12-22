@@ -200,9 +200,18 @@ impl NativeViewerSession {
         let Some(state) = self.registered.as_ref() else {
             return Ok(false);
         };
+        // Keep a pole preset fixed during azimuth changes. Ordinary orbit
+        // steps retain their existing 85-degree limit.
+        let current = state.camera[1];
+        let next = current + f64::from(elevation) * 15.;
+        let elevation = if current.abs() == 90. && current.signum() * next >= 90. {
+            current
+        } else {
+            next.clamp(-85., 85.)
+        };
         let camera = [
             (state.camera[0] + f64::from(azimuth) * 15.).rem_euclid(360.),
-            (state.camera[1] + f64::from(elevation) * 15.).clamp(-85., 85.),
+            elevation,
         ];
         self.set_registered_camera(camera)
     }

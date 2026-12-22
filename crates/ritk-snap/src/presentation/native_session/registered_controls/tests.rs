@@ -283,12 +283,36 @@ fn registered_native_subject_controls() -> Result<()> {
     }
 
     let presets = super::surface_presets(&camera);
-    let slice = viewer.views[1].frame.clone();
-    for (index, expected) in [(2, [90., 0.]), (1, [0., 0.]), (0, [35., 25.])] {
+    for (rect, label, _) in presets {
+        let background = viewer.framebuffer.get_pixel(rect.x + 1, rect.y + 1);
+        let has_ink = (rect.y + 2..rect.y + rect.height - 2).any(|y| {
+            (rect.x + 2..rect.x + rect.width - 2)
+                .any(|x| viewer.framebuffer.get_pixel(x, y) != background)
+        });
+        assert!(has_ink, "missing surface button label {label}");
+    }
+    let slices = viewer.views.each_ref().map(|view| view.frame.clone());
+    for (index, label, expected) in [
+        (1, "L", [0., 0.]),
+        (2, "R", [180., 0.]),
+        (3, "P", [90., 0.]),
+        (4, "A", [270., 0.]),
+        (5, "S", [0., 90.]),
+        (6, "I", [0., -90.]),
+        (0, "Home", [35., 25.]),
+    ] {
+        assert_eq!(presets[index].1, label);
         click(&mut viewer, center(presets[index].0))?;
         let state = viewer.registered.as_ref().context("registered subject")?;
         assert_eq!(state.camera, expected);
-        assert_eq!(viewer.views[1].frame, slice);
+        for (view, original) in viewer.views.iter().zip(&slices) {
+            assert_eq!(&view.frame, original);
+        }
+        if label == "S" {
+            click(&mut viewer, center(camera[1]))?;
+            let state = viewer.registered.as_ref().context("polar camera")?;
+            assert_eq!(state.camera, [15., 90.]);
+        }
     }
     assert_eq!(
         viewer.projection.as_ref().context("surface")?.frame,

@@ -122,13 +122,33 @@ impl RegisteredControls {
         if let Some(camera) = camera
             && let Some(rects) = surface_controls(viewports)
         {
-            let mut overlay = OverlayCommands::with_capacity(18)?;
+            let mut overlay = OverlayCommands::with_capacity(26)?;
             let labels = ["Az -", "Az +", "El -", "El +"];
             for (rect, label) in rects.into_iter().zip(labels) {
                 paint_row(&mut overlay, rect, label, ACTIVE, style);
             }
-            for (rect, label, _) in super::surface_presets(&rects) {
-                paint_row(&mut overlay, rect, label, ACTIVE, style);
+            for (rect, label, control) in super::surface_presets(&rects) {
+                let selected = matches!(
+                    control,
+                    super::Control::SurfacePreset(preset) if preset.angles() == camera
+                );
+                let color = if selected { ACTIVE } else { BTN };
+                // These fixed labels fit even the minimum layout. Generic
+                // ellipsis measurement can discard single glyphs entirely.
+                fill(&mut overlay, rect, color);
+                if let Some(bounds) = style.extent(0, 0, label) {
+                    let inset = if label.len() == 1 {
+                        (rect.width - 10) / 2
+                    } else {
+                        5
+                    };
+                    overlay.push(text_command(
+                        label,
+                        rect.x + inset - bounds.x,
+                        rect.y + (rect.height - bounds.height) / 2 - bounds.y,
+                        style,
+                    ));
+                }
             }
             let first = rects[0];
             let last = rects[3];
@@ -140,7 +160,7 @@ impl RegisteredControls {
                     last.x + last.width - first.x,
                     HEIGHT,
                 ),
-                &format!("Surface | Az {:.0} / El {:.0}", camera[0], camera[1]),
+                &format!("View from  •  Az {:.0} / El {:.0}", camera[0], camera[1]),
                 BG,
                 style,
             );

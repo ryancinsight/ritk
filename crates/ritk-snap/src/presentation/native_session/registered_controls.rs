@@ -42,16 +42,25 @@ pub(super) enum Control {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SurfacePreset {
     Home,
-    Zero,
-    Quarter,
+    Left,
+    Right,
+    Posterior,
+    Anterior,
+    Superior,
+    Inferior,
 }
 
 impl SurfacePreset {
     pub(super) fn angles(self) -> [f64; 2] {
         match self {
             Self::Home => [35., 25.],
-            Self::Zero => [0., 0.],
-            Self::Quarter => [90., 0.],
+            // Camera position in primary LPS coordinates, looking at the center.
+            Self::Left => [0., 0.],
+            Self::Right => [180., 0.],
+            Self::Posterior => [90., 0.],
+            Self::Anterior => [270., 0.],
+            Self::Superior => [0., 90.],
+            Self::Inferior => [0., -90.],
         }
     }
 }
@@ -206,18 +215,25 @@ fn surface_controls(viewports: &[NativeViewport]) -> Option<[Rect; 4]> {
     }))
 }
 
-fn surface_presets(rects: &[Rect; 4]) -> [(Rect, &'static str, Control); 3] {
+fn surface_presets(rects: &[Rect; 4]) -> [(Rect, &'static str, Control); 7] {
     let first = rects[0];
-    let width = (rects[3].x + rects[3].width - first.x + 1) / 3;
+    let width = rects[3].x + rects[3].width - first.x + 1;
+    let home = 48;
+    let edge = |i: i32| first.x + home + i * (width - home) / 6;
+    let y = first.y + 2 * HEIGHT;
     let button = |index: i32, label, preset| {
-        let x = first.x + index * width;
-        let rect = Rect::new(x, first.y + 2 * HEIGHT, width - 1, HEIGHT);
+        let x = if index == 0 { first.x } else { edge(index - 1) };
+        let rect = Rect::new(x, y, edge(index) - x - 1, HEIGHT);
         (rect, label, Control::SurfacePreset(preset))
     };
     [
         button(0, "Home", SurfacePreset::Home),
-        button(1, "Az 0", SurfacePreset::Zero),
-        button(2, "Az 90", SurfacePreset::Quarter),
+        button(1, "L", SurfacePreset::Left),
+        button(2, "R", SurfacePreset::Right),
+        button(3, "P", SurfacePreset::Posterior),
+        button(4, "A", SurfacePreset::Anterior),
+        button(5, "S", SurfacePreset::Superior),
+        button(6, "I", SurfacePreset::Inferior),
     ]
 }
 
