@@ -59,3 +59,13 @@ pair and an interleaved localizer with a different width, both cards open.
 Given two differently oriented MR reformats, the parallel planes stay together.
 Switching away and back restores the original pixels in each case. Forcing
 the mixed-width files into one exact scan must still fail.
+
+When the first file is a localizer with the same grid as the stack, its
+DICOM Image Type still separates it. Reopen Basic and Strict exports and
+compare every voxel. Study export includes both views. A series export on
+the scout contains only that image. In the two-scout example the shared
+Frame of Reference lets the viewer project the active plane onto the
+coronal scout. Its row centers are at 1 and 4 mm. With superior displayed
+at the top, scrolling from 2 to 3 mm moves the line from 7/12 to 5/12 of
+the image height. The [native regressions](../presentation/native_session/tests/streaming/mixed_views.rs)
+check the rendered pixels at both positions.

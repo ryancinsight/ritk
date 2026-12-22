@@ -28,6 +28,10 @@ your download. This preview has an ad hoc Mac signature without notarization
 and an unsigned Windows executable. Follow your organization's software policy
 if your system blocks the app.
 
+The Windows icon is part of the EXE. If the system reports a missing
+`VCRUNTIME140.dll`, use the [Microsoft Visual C++ x64 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170).
+On macOS open the complete app bundle so Finder can read the icon.
+
 The viewer opens with empty image panes. When you are ready to add images,
 choose **File → Open Study...** or press **Ctrl+O** and select a DICOM folder.
 Select the folder containing the slices even when their names have no extension
@@ -209,6 +213,13 @@ panes independently. Replacing a series or switching its plane clears that pane�
 Select the landmarks again to resume manual linking. **F5** turns manual
 linking off. Pressing **F5** again restores automatic linking.
 
+**To compare a reconstruction with its localizer**, press **F4**, mark the
+stack and its **localizer** card with **Space**, then press **Enter**.
+Click the stack and scroll. The scout stays in place while the yellow line
+tracks each intersecting slice. If the line is missing, check **View →
+Cross-reference lines**, the Frame of Reference and the image orientations.
+A scout can share a series number with its stack.
+
 **Cross-reference lines** are on by default. A yellow line in an inactive pane
 shows where the active image plane intersects its visible image. Select another
 pane to change the source. For example, leave one CT pane sagittal and switch
@@ -242,11 +253,14 @@ The desktop manual shows the actual menu and the reopened copies on pages 6–7.
 1. Choose **File → Open Study...**, select the CT folder, and wait for all
    409 slices. Click the CT image. **Active study** covers the selected
    study's cataloged series. **Active series** exports the current acquisition.
+   For a CT with a localizer, **Active study** keeps both cards.
+   **Active series** on the scout exports just that view.
    A partially imported study must be reopened in full for study export.
 2. Choose **Anonymize → Active study (Strict)...**. Select a new empty
    destination outside the source tree. Keep it separate from the original.
 3. Check the status for 409 exported instances and zero omitted presentations
-   in this example. Review errors and omissions before using any copy.
+   in this example. Strict excludes secondary captures such as saved screens.
+   Review all omissions and errors before using any copy.
 4. Choose **Anonymize → Open exported copy**. Check for **ANONYMOUS**,
    **ID: ANON001**, and **Date N/A**. To return later, use **Open Study...**
    on the destination. Reopen the original before trying **Active study (Basic)...**

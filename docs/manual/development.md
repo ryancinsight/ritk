@@ -1942,11 +1942,44 @@ no DICOM parser, decoded study,
 or clinical resource. Métis supplies the packaging tool and Windows Installer
 authoring; the viewer binary remains the RITK-owned DICOM implementation.
 
-From a Windows x64 checkout of RITK and a local checkout of Métis, build the
-packager and create a new output directory:
+For the [desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.6.0),
+use RITK at the tagged revision and Métis at the revision in Cargo.lock
+(`9dfc483fb274394124ac8aea510f90e96ba9e7c3`). The packaged app uses
+the Métis icon. On Windows the CLI links the icon group into the portable
+executable. A separate installer is optional. On macOS Finder reads
+`CFBundleIconFile` and `Contents/Resources/application.icns` from the bundle.
+
+On an Apple silicon Mac, set `METIS` to the absolute path of that checkout.
+Run these commands from RITK with a fresh output directory.
+
+```sh
+cargo build --locked --release --manifest-path "$METIS/Cargo.toml" -p metis-cli
+mkdir -p output
+RUSTFLAGS="--remap-path-prefix=$HOME=/build --remap-path-prefix=$PWD=/src/ritk" \
+  "$METIS/target/release/metis" package "$PWD/metis.json" "$PWD/output/macos"
+cd output/macos
+mv org.ritk.snap.app AsterSlice.app
+plutil -insert NSHighResolutionCapable -bool YES AsterSlice.app/Contents/Info.plist
+codesign --force --sign - --timestamp=none AsterSlice.app
+codesign --verify --strict --deep AsterSlice.app
+AsterSlice.app/Contents/MacOS/asterslice --version
+ditto -c -k --norsrc --keepParent AsterSlice.app AsterSlice-0.6.0-macOS-arm64.zip
+```
+
+The signature is ad hoc. The package inventory precedes the final plist
+change and signature. Check the distributed ZIP and EXE against the release
+`SHA256SUMS` using `shasum -a 256` on macOS or `Get-FileHash -Algorithm SHA256`
+on Windows.
+
+From a Windows x64 checkout of RITK and a local checkout of Métis, first
+build the same MSVC target as the packager. The initial dependency build
+can take longer than the 15 minutes Métis allows for building the entry
+and linking the icon. The second command supplies those dependencies
+without changing the package deadline.
 
 ```powershell
 cargo build --release --locked --manifest-path path\to\metis\Cargo.toml -p metis-cli
+cargo build --release --locked --target x86_64-pc-windows-msvc --package ritk-snap --bin asterslice
 New-Item -ItemType Directory output -Force | Out-Null
 path\to\metis\target\release\metis.exe package `
   metis.json output\ritk-snap-installer

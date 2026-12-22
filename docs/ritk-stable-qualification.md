@@ -1,8 +1,10 @@
 # RITK stable-release qualification record
 
-### AsterSlice 0.6.0 and ritk-io 0.12.0 (unreleased)
+### AsterSlice 0.6.0 desktop preview and ritk-io 0.12.0 (crate unreleased)
 
 - [x] [minor] Stream native DICOM progress and make complete series available during import. Preserve selection through appends and cancellation. See the [test record](../gap_audit.md#streaming-desktop-import).
+- [x] [patch] Verify CT scout and MR reformat selection, projected slice positions, and Basic and Strict export scopes through the native session.
+- [x] [patch] Verify both [desktop downloads](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.6.0), embedded icons, manual and SHA-256 list at `c103ccfaacaf`. Only the application preview is published.
 - [ ] [patch] Verify both desktop folder pickers, including an early series switch while importing on Windows and macOS. Follow [the import checklist](../backlog/RITK-SNAP-NATIVE-LOAD-001.md).
 - [ ] [minor] Recheck unlocked dependency resolution and verify the exact registry consumer after coordinated publication.
 
