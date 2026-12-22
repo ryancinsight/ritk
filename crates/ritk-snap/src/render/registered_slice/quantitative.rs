@@ -72,13 +72,59 @@ impl RegisteredViewer {
         let reference = self.images[0]
             .affine
             .voxel_to_patient(reference_voxel.map(|v| v as f64));
-        let Some(voxel @ [z, y, x]) = prepared.nearest_source_voxel(volume, reference)? else {
+        let Some(voxel) = prepared.nearest_source_voxel(volume, reference)? else {
             return Ok(None);
         };
-        let value = volume.pixel_at(z, y, x);
-        if !value.is_finite() || volume.is_padding_at(voxel) {
-            return Ok(None);
-        }
-        Ok(finite_suv(transform, volume, voxel, value))
+        Ok(native_suv_sample(transform, volume, voxel))
     }
+
+    /// Iterate a nonempty, half-open box of native PET source voxels in
+    /// depth/row/column order. Each source voxel is visited exactly once,
+    /// without resampling onto the reference lattice or copying voxel storage.
+    ///
+    /// The bounds are native source indices, not primary-grid coordinates.
+    /// Consumers must map physical ROIs to source indices before using this
+    /// method. Padding and unavailable/nonfinite values are yielded as
+    /// `None` so coverage can be counted separately from uptake statistics.
+    /// Unknown or non-SUV acquisitions and invalid bounds are errors.
+    pub fn native_suvbw_box(
+        &self,
+        image: RegisteredImage,
+        start: [usize; 3],
+        end: [usize; 3],
+    ) -> Result<impl Iterator<Item = ([usize; 3], Option<f64>)> + '_> {
+        let index = self.image_index(image)?;
+        let transform = self.images[index]
+            .suv
+            .context("image has no qualified SUVbw")?;
+        let volume = self.volume(index).context("unknown registered image")?;
+        ensure!(
+            start
+                .into_iter()
+                .zip(end)
+                .zip(volume.shape)
+                .all(|((lo, hi), extent)| lo < hi && hi <= extent),
+            "invalid native SUVbw box"
+        );
+        Ok((start[0]..end[0])
+            .flat_map(move |z| {
+                (start[1]..end[1]).flat_map(move |y| {
+                    (start[2]..end[2]).map(move |x| [z, y, x])
+                })
+            })
+            .map(move |voxel| (voxel, native_suv_sample(transform, volume, voxel))))
+    }
+}
+
+#[inline]
+fn native_suv_sample(
+    transform: DisplayValueTransform,
+    volume: &LoadedVolume,
+    voxel @ [z, y, x]: [usize; 3],
+) -> Option<f64> {
+    let value = volume.pixel_at(z, y, x);
+    if !value.is_finite() || volume.is_padding_at(voxel) {
+        return None;
+    }
+    finite_suv(transform, volume, voxel, value)
 }
