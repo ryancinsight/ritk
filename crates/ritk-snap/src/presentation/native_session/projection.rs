@@ -100,16 +100,9 @@ fn render_slab_projection_into(
     statistic: ProjectionStatistic,
     scratch: &mut ProjectionRenderScratch,
 ) -> Result<[usize; 2]> {
-    let [depth, _, _] = volume.shape;
-    let center = depth
-        .checked_sub(1)
-        .ok_or_else(|| anyhow!("native projection volume has no depth samples"))?
-        / 2;
-    let request = SlabProjection::try_new(volume, 0, center, center)
-        .map_err(|error| anyhow!("validate native slab projection: {error}"))?;
-    let dimensions = request
-        .compute_into(volume, statistic, &mut scratch.pixels)
-        .map_err(|error| anyhow!("compute native slab projection: {error}"))?;
+    let dimensions =
+        SlabProjection::compute_full_axis_into(volume, 0, statistic, &mut scratch.pixels)
+            .map_err(|error| anyhow!("compute native slab projection: {error}"))?;
     let presentation = GrayscalePresentation::for_volume(volume)
         .map_err(|error| anyhow!("validate native projection grayscale metadata: {error}"))?;
     let byte_len = scratch
@@ -253,6 +246,30 @@ mod tests {
             .compute(&volume, ProjectionStatistic::Average)
             .expect("average plane");
         assert_ne!(minimum_plane.pixels(), average_plane.pixels());
+    }
+
+    #[test]
+    fn native_projection_even_depth_includes_last_plane() -> Result<()> {
+        let mut volume = scalar_volume();
+        volume.shape = [4, 1, 2];
+        volume.data = Arc::new(vec![10., 1., 20., 2., 30., 3., 0., 9.]);
+        let mut app = SnapApp::default();
+        app.load_volume(volume, "even-depth projection fixture".to_owned());
+        let mut scratch = ProjectionRenderScratch::default();
+        let kind = ProjectionKind::Slab(ProjectionStatistic::Minimum);
+        let mut projection = empty_projection(kind)?;
+        render_projection_into(&app, kind, &mut projection, &mut scratch)?;
+        assert_eq!(scratch.pixels, [0., 1.]);
+
+        let kind = ProjectionKind::Slab(ProjectionStatistic::Average);
+        render_projection_into(&app, kind, &mut projection, &mut scratch)?;
+        assert_eq!(scratch.pixels, [15., 3.75]);
+        assert_eq!(
+            [projection.frame.width(), projection.frame.height()],
+            [2, 1]
+        );
+        assert_eq!(projection.frame.display_spacing().values(), [1.5, 0.75]);
+        Ok(())
     }
 
     #[test]

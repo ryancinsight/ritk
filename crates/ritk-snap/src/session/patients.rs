@@ -34,6 +34,26 @@ impl PatientDatabase {
     /// Always verify the selected revision via restore before displaying it.
     pub fn list(&self) -> Result<BTreeMap<String, u64>> {
         let mut latest = BTreeMap::new();
+        self.visit_records(|id, version| {
+            let current = latest.entry(id.to_owned()).or_insert(0);
+            *current = version.max(*current);
+        })?;
+        Ok(latest)
+    }
+
+    /// Index saved revisions newest first, without opening any manifests or assets.
+    pub fn history(&self) -> Result<BTreeMap<String, Vec<u64>>> {
+        let mut records = BTreeMap::<String, Vec<u64>>::new();
+        self.visit_records(|id, version| {
+            records.entry(id.to_owned()).or_default().push(version);
+        })?;
+        for versions in records.values_mut() {
+            versions.sort_unstable_by(|a, b| b.cmp(a));
+        }
+        Ok(records)
+    }
+
+    fn visit_records(&self, mut visit: impl FnMut(&str, u64)) -> Result<()> {
         for entry in fs::read_dir(&self.root)? {
             let entry = entry?;
             let name = entry.file_name();
@@ -50,11 +70,10 @@ impl PatientDatabase {
             };
             if valid_id(id) && version > 0 && version.to_string() == number {
                 ensure!(entry.file_type()?.is_file(), "invalid patient record");
-                let current = latest.entry(id.to_owned()).or_insert(0);
-                *current = version.max(*current);
+                visit(id, version);
             }
         }
-        Ok(latest)
+        Ok(())
     }
 
     fn path(&self, id: &str, version: u64) -> Result<PathBuf> {
@@ -125,6 +144,23 @@ mod tests {
     use super::*;
     use crate::session::workspace::tests::fixture;
     use ritk_annotation::LabelId;
+
+    #[test]
+    fn registered_patient_history_orders_sparse_revisions_numerically() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let db = PatientDatabase::open(root.path())?;
+        for suffix in ["2", "10", "0", "01", "+3", "bad", "18446744073709551615"] {
+            fs::write(
+                root.path().join(format!("patient-case-a-{suffix}.json")),
+                [],
+            )?;
+        }
+        let history = db.history()?;
+        assert_eq!(history.len(), 1);
+        assert_eq!(history["case-a"], [u64::MAX, 10, 2]);
+        assert_eq!(db.list()?["case-a"], u64::MAX);
+        Ok(())
+    }
 
     #[test]
     fn registered_patient_database_restart_and_revision_conflicts() -> Result<()> {

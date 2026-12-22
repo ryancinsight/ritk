@@ -190,21 +190,53 @@ impl SlabProjection {
                 actual: volume.shape,
             });
         }
-        let dimensions = self.dimensions();
         let range = ritk_filter::InclusiveRange::new(self.axis, self.start, self.end)
             .map_err(slab_error)?;
-        let projected = ritk_filter::project_inclusive_slab(
-            &volume.data,
-            volume.shape,
-            range,
-            |voxel| volume.is_padding_at(voxel),
-            library_statistic(statistic),
-        )
-        .map_err(slab_error)?;
-        pixels.clear();
-        pixels.extend_from_slice(&projected);
-        Ok(dimensions)
+        project_range_into(volume, range, statistic, pixels)?;
+        Ok(self.dimensions())
     }
+
+    /// Reduce every source plane, including the final plane of an even extent.
+    /// Unlike a centred symmetric slab, the full-axis range may be asymmetric.
+    pub(crate) fn compute_full_axis_into(
+        volume: &LoadedVolume,
+        axis: usize,
+        statistic: ProjectionStatistic,
+        pixels: &mut Vec<f32>,
+    ) -> Result<[usize; 2], SlabProjectionError> {
+        validate_volume(volume)?;
+        let extent = *volume
+            .shape
+            .get(axis)
+            .ok_or(SlabProjectionError::InvalidAxis { axis })?;
+        let range = ritk_filter::InclusiveRange::new(axis, 0, extent - 1).map_err(slab_error)?;
+        project_range_into(volume, range, statistic, pixels)?;
+        Ok(match axis {
+            0 => [volume.shape[2], volume.shape[1]],
+            1 => [volume.shape[2], volume.shape[0]],
+            2 => [volume.shape[1], volume.shape[0]],
+            _ => unreachable!("validated projection axis"),
+        })
+    }
+}
+
+fn project_range_into(
+    volume: &LoadedVolume,
+    range: ritk_filter::InclusiveRange,
+    statistic: ProjectionStatistic,
+    pixels: &mut Vec<f32>,
+) -> Result<(), SlabProjectionError> {
+    let projected = ritk_filter::project_inclusive_slab(
+        &volume.data,
+        volume.shape,
+        range,
+        |voxel| volume.is_padding_at(voxel),
+        library_statistic(statistic),
+    )
+    .map_err(slab_error)?;
+    pixels.clear();
+    pixels.extend_from_slice(&projected);
+    Ok(())
 }
 
 /// Scalar output plane produced by [`SlabProjection::compute`].
