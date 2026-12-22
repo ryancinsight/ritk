@@ -69,8 +69,7 @@ fn touches_padding(volume: &impl ScalarGrid, source: [f64; 3]) -> bool {
         (v.floor() as usize)..=(v.ceil() as usize)
     };
     support(source[0], depth).any(|z| {
-        support(source[1], rows).any(|y| {
-            support(source[2], cols).any(|x| volume.is_padding((z * rows + y) * cols + x))
-        })
+        support(source[1], rows)
+            .any(|y| support(source[2], cols).any(|x| volume.is_padding((z * rows + y) * cols + x)))
     })
 }

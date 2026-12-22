@@ -31,7 +31,9 @@ impl ScalarGrid for Grid {
         if x > 1. {
             return Ok(None);
         }
-        Ok(Some(self.data()[4 * z as usize + 2 * y as usize + x as usize]))
+        Ok(Some(
+            self.data()[4 * z as usize + 2 * y as usize + x as usize],
+        ))
     }
 
     fn has_padding(&self) -> bool {

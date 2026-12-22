@@ -39,7 +39,8 @@ pub fn estimate<G: ScalarGrid>(
     let mut capture = Samples::new(&fixed, &moving, anchor.transform(), Stage::Capture)?;
     let mut score = |pose: &AffineTransform| capture.score(&moving, pose, cancelled);
     if !shared_frame {
-        let centered = RigidSearchAnchor::from_centers(center(fixed.volume), center(moving.volume))?;
+        let centered =
+            RigidSearchAnchor::from_centers(center(fixed.volume), center(moving.volume))?;
         if score(&centered.transform())? >= score(&anchor.transform())? {
             anchor = centered;
         }
