@@ -100,8 +100,9 @@ fn render_slab_projection_into(
     statistic: ProjectionStatistic,
     scratch: &mut ProjectionRenderScratch,
 ) -> Result<[usize; 2]> {
-    let dimensions = SlabProjection::compute_full_axis_into(volume, 0, statistic, &mut scratch.pixels)
-        .map_err(|error| anyhow!("compute native slab projection: {error}"))?;
+    let dimensions =
+        SlabProjection::compute_full_axis_into(volume, 0, statistic, &mut scratch.pixels)
+            .map_err(|error| anyhow!("compute native slab projection: {error}"))?;
     let presentation = GrayscalePresentation::for_volume(volume)
         .map_err(|error| anyhow!("validate native projection grayscale metadata: {error}"))?;
     let byte_len = scratch
@@ -263,7 +264,10 @@ mod tests {
         let kind = ProjectionKind::Slab(ProjectionStatistic::Average);
         render_projection_into(&app, kind, &mut projection, &mut scratch)?;
         assert_eq!(scratch.pixels, [15., 3.75]);
-        assert_eq!([projection.frame.width(), projection.frame.height()], [2, 1]);
+        assert_eq!(
+            [projection.frame.width(), projection.frame.height()],
+            [2, 1]
+        );
         assert_eq!(projection.frame.display_spacing().values(), [1.5, 0.75]);
         Ok(())
     }
