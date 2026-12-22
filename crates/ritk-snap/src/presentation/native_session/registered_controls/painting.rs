@@ -22,6 +22,7 @@ impl RegisteredControls {
         framebuffer: &mut Framebuffer,
         viewports: &[NativeViewport],
         model: &RegisteredViewer,
+        points: [Option<[usize; 3]>; 3],
         camera: Option<[f64; 2]>,
         anonymize: bool,
     ) -> Result<()> {
@@ -125,6 +126,27 @@ impl RegisteredControls {
                     settings.label_opacity,
                     style,
                 );
+            } else if let Some(point) = points[pane] {
+                let layers = [
+                    ("Base", Some(settings.base)),
+                    ("Mix", settings.overlay.filter(|_| settings.opacity > 0.)),
+                ];
+                let mut rows = layout.rows.into_iter();
+                for (role, image) in layers {
+                    let Some(image) = image else { continue };
+                    let index = image_index(image);
+                    if !model.image_uses_suv(index) {
+                        continue;
+                    }
+                    let value = model.sample_suvbw(image, point)?;
+                    let label = uptake_label(role, index, value);
+                    // Never ellipsize a number, sign or exponent.
+                    if let Some(rect) = rows.next()
+                        && fit_text(&label, rect.width - 10, style) == label
+                    {
+                        paint_row(&mut overlay, rect, &label, BG, style);
+                    }
+                }
             }
             overlay.into_display_list().render_to(framebuffer);
         }
@@ -177,6 +199,15 @@ impl RegisteredControls {
         }
         Ok(())
     }
+}
+
+pub(super) fn uptake_label(role: &str, index: usize, value: Option<f64>) -> String {
+    let number = match value {
+        None => "N/A".to_owned(),
+        Some(v) if v != 0. && !(0.001..10000.).contains(&v.abs()) => format!("{v:.2e}"),
+        Some(v) => format!("{v:.3}"),
+    };
+    format!("{role} {} SUVbw {number}", index + 1)
 }
 
 fn fill(commands: &mut OverlayCommands, rect: Rect, color: Color) {
