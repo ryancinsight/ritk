@@ -122,9 +122,12 @@ impl RegisteredControls {
         if let Some(camera) = camera
             && let Some(rects) = surface_controls(viewports)
         {
-            let mut overlay = OverlayCommands::with_capacity(12)?;
+            let mut overlay = OverlayCommands::with_capacity(18)?;
             let labels = ["Az -", "Az +", "El -", "El +"];
             for (rect, label) in rects.into_iter().zip(labels) {
+                paint_row(&mut overlay, rect, label, ACTIVE, style);
+            }
+            for (rect, label, _) in super::surface_presets(&rects) {
                 paint_row(&mut overlay, rect, label, ACTIVE, style);
             }
             let first = rects[0];

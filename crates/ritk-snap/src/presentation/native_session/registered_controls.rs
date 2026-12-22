@@ -35,7 +35,25 @@ pub(super) enum Control {
     ImageOpacity(u8),
     ToggleLabels,
     LabelOpacity(u8),
+    SurfacePreset(SurfacePreset),
     RotateSurface { azimuth: i8, elevation: i8 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SurfacePreset {
+    Home,
+    Zero,
+    Quarter,
+}
+
+impl SurfacePreset {
+    pub(super) fn angles(self) -> [f64; 2] {
+        match self {
+            Self::Home => [35., 25.],
+            Self::Zero => [0., 0.],
+            Self::Quarter => [90., 0.],
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -173,7 +191,7 @@ impl RegisteredControls {
 fn surface_controls(viewports: &[NativeViewport]) -> Option<[Rect; 4]> {
     let right = viewports.get(1)?.panel_rect().ok()?;
     let bottom = viewports.get(2)?.panel_rect().ok()?;
-    if right.width < 180 || bottom.height < HEIGHT * 4 {
+    if right.width < 180 || bottom.height < HEIGHT * 4 + 2 {
         return None;
     }
     let width = (right.width - 12).min(WIDTH);
@@ -186,6 +204,21 @@ fn surface_controls(viewports: &[NativeViewport]) -> Option<[Rect; 4]> {
             HEIGHT,
         )
     }))
+}
+
+fn surface_presets(rects: &[Rect; 4]) -> [(Rect, &'static str, Control); 3] {
+    let first = rects[0];
+    let width = (rects[3].x + rects[3].width - first.x + 1) / 3;
+    let button = |index: i32, label, preset| {
+        let x = first.x + index * width;
+        let rect = Rect::new(x, first.y + 2 * HEIGHT, width - 1, HEIGHT);
+        (rect, label, Control::SurfacePreset(preset))
+    };
+    [
+        button(0, "Home", SurfacePreset::Home),
+        button(1, "Az 0", SurfacePreset::Zero),
+        button(2, "Az 90", SurfacePreset::Quarter),
+    ]
 }
 
 #[cfg(test)]

@@ -78,9 +78,13 @@ impl RegisteredControls {
         };
         let down = button == Some(PointerButton::Left);
         if surface_visible && let Some(rects) = surface_controls(viewports) {
-            for (rect, (azimuth, elevation)) in
-                rects.into_iter().zip([(-1, 0), (1, 0), (0, -1), (0, 1)])
-            {
+            let rotations = rects.into_iter().zip([(-1, 0), (1, 0), (0, -1), (0, 1)]);
+            let rotations = rotations.map(|(rect, (azimuth, elevation))| {
+                (rect, Control::RotateSurface { azimuth, elevation })
+            });
+            let presets = super::surface_presets(&rects);
+            let buttons = rotations.chain(presets.map(|(rect, _, action)| (rect, action)));
+            for (rect, control) in buttons {
                 if contains(rect, x, y) {
                     if let Some(button) = button {
                         self.capture = Some(Capture {
@@ -91,10 +95,7 @@ impl RegisteredControls {
                     }
                     return Some(Self::outcome(
                         down,
-                        down.then_some(WindowAction::Registered {
-                            pane: 0,
-                            control: Control::RotateSurface { azimuth, elevation },
-                        }),
+                        down.then_some(WindowAction::Registered { pane: 0, control }),
                     ));
                 }
             }

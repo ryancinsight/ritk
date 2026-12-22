@@ -89,7 +89,7 @@ pub(in crate::presentation::native_session) fn apply(
         Control::ImageOpacity(value) => state.opacity = f32::from(value) / 100.,
         Control::ToggleLabels => state.labels_visible = !state.labels_visible,
         Control::LabelOpacity(value) => state.label_opacity = f32::from(value) / 100.,
-        Control::RotateSurface { .. } => {
+        Control::RotateSurface { .. } | Control::SurfacePreset(_) => {
             anyhow::bail!("surface camera control is not a slice control")
         }
     }
