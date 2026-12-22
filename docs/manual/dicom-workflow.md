@@ -1,84 +1,202 @@
+# AsterSlice DICOM anonymization manual
+
+**0.10.0 preview · CT and MRI · Authorized local use**
+
+Use **Anonymize → Anonymize study...** to make a separate coded copy of one
+CT or MRI study. AsterSlice detects the image type and applies one assigned
+code to every image. The originals stay untouched.
+
+**Check permission first.** The copy retains known study dates and times and all
+original pixels. Missing study fields can trigger a warning. Keep it restricted. The SUNRISE-II trial instructions specify CT.
+MRI support here is for preparation and planning review. Confirm the receiving
+system and intended use separately. A successful export cannot authorize a transfer.
+
+## Open and inspect one study
+
+1. On the approved workstation, choose **File → Open Study...**. Open the
+   complete source image folder. Keep plans, reports, videos and the subject
+   key separate. Never upload identifiable files to a demonstration site.
+2. Wait for loading to finish. Compare the series and image counts with the
+   source inventory. Inspect every slice and scout for identifying text or
+   recognizable features. Stop if anything is missing or needs pixel cleaning.
+3. Select a populated pane. Choose **Anonymize → Anonymize study...**.
+   Check the detected modality and series count. Include one modality per
+   study. Stop if they disagree with the source.
+
+![The first menu item starts anonymization for CT or MRI](images/study-anonymization-menu.png)
+
+**Practice with either public MRI-DIR folder.** The [CT example](../../test_data/3_head_ct_mridir/DICOM)
+has 409 images. The [T2 MRI example](../../test_data/2_head_mri_t2/DICOM)
+has 94. Each contains one series. Three viewing panes show different planes
+through the same volume. Read the image count in the series list.
+
+## Enter and check the assigned code
+
+1. Type only the assigned code in **S2-NN-NNN** format. Each N represents
+   one digit. AsterSlice checks the format. Compare the assignment with the
+   authorized record. Never enter a name, hospital ID or birth date.
+2. For practice only, type **S2-99-018**, press **Backspace**, then type **7**.
+   Press **Enter** once to review. Both Patient Name and Patient ID must show
+   **S2-99-017**. Editing the code changes both fields and requires another review. **Esc** cancels.
+
+![The MRI review shows the code that will fill both fields](images/study-anonymization-mri-review.png)
+
+![The same review with CT detected](images/study-anonymization-review.png)
+
+3. Confirm the code, image review and permission to retain dates. Press
+   **Enter** again. On desktop choose an empty folder outside the source
+   tree. In the approved local browser build, save the ZIP in restricted
+   storage. Read the export report before closing it. Keep a record of
+   which fields the report says were filled.
+
+## What AsterSlice changes
+
+| Action | Check in a local DICOM header reader |
+| --- | --- |
+| Fill or replace | Patient Name (0010,0010) and Patient ID (0010,0020) both equal the confirmed code on every image. |
+| Create if missing and leave empty | Birth Date (0010,0030), Sex (0010,0040), Referring Physician (0008,0090), Accession Number (0008,0050) and Study ID (0020,0010). |
+| Remove | Age (0010,1010), private tags, contact details, institution and operator details, study and series descriptions, optional procedure and scheduling codes, image comments and separate overlay planes. Review remaining text and nested sequences. |
+| Remap | Study, Series and SOP Instance UIDs change consistently. The media storage instance UID matches each new SOP Instance UID. |
+| Preserve | Known Study Date (0008,0020), Study Time (0008,0030), modality, geometry, pixel spacing, encoding, bit layout, image numbers and pixels. CT retains rescale values. MRI keeps existing window and rescale pairs when present. Missing pairs stay absent. |
+
+Only the code is editable. The software can discard an unreadable four-byte
+Patient Age value when the element is safely identifiable. It never guesses
+an age or repairs an unrelated parsing error.
+
+## Read the study date and time warning
+
+Check **Study Date (0008,0020)** and **Study Time (0008,0030)** separately
+across the entire study. AsterSlice applies the following rule to each field.
+
+| Source across all selected images | What the copy contains |
+| --- | --- |
+| One consistent valid value | The source value, including true midnight or fractional seconds. |
+| Date absent or empty throughout | 1900-01-01, stored as `19000101`. A known time stays unchanged. |
+| Time absent or empty throughout | 00:00:00, stored as `000000`. A known date stays unchanged. |
+| Both unknown throughout | Both substitutes. Neither value establishes when the study began. |
+| Conflicting, malformed or partly missing values | Export stops. Obtain a consistent source before retrying. |
+
+![Demonstration with Study Time removed from three practice images](images/study-anonymization-clock.png)
+
+This short exercise uses three practice images with Study Time deliberately
+removed. The complete CT example below has 409 images. AsterSlice writes
+**Longitudinal Temporal Information Modified (0028,0303) = MODIFIED** when
+it fills a field. That flag covers the instance as a whole. The export report
+identifies which field AsterSlice filled. A prior MODIFIED or REMOVED flag
+also triggers a warning. A genuine midnight alone cannot identify a substitute.
+
+The browser names a flagged download **AsterSlice-Coded-Check-Clock.zip**
+and an unflagged download **AsterSlice-Coded.zip**. Desktop shows the same
+warning in its report. **Keep flagged copies local** until the site confirms
+the intended use and the receiver accepts the time limitation. Do not
+establish scan order, treatment intervals or eligibility from substitute values.
+When original timing is required, obtain a verified scanner or PACS export.
+Contrast, acquisition, series, file and treatment times describe different events.
+
+## Reopen and check the copy
+
+1. Compare the reported count to the source. Investigate any omissions.
+   The browser example includes all 409 CT images. The source already
+   reports modified temporal information, so the warning is expected.
+
+![Prior temporal modification warning for the complete CT series](images/study-anonymization-report.png)
+
+2. Press **Esc**. Select **Anonymize → Open exported copy**. Check both
+   identity fields, the date and all series. In a local header reader, compare
+   the time and every field above to the source, export report and approved
+   assignment. Confirm any substitutions on every image.
+
+![Reopened CT with one code and 409 images](images/study-anonymization-reopened.png)
+
+3. Review every image again, including all three planes where available.
+   Check the saved files and names before any authorized transfer.
+
+![All 409 CT slices reopened in three planes](images/study-anonymization-volume.png)
+
+![All 94 MRI slices reopened in three planes](images/study-anonymization-mri-volume.png)
+
+## When to stop
+
+![Inconsistent study times block the whole export](images/study-anonymization-stop.png)
+
+- **Inconsistent study dates or times**. Return to the complete source.
+  If only some images have a value, do not delete it to force a substitute.
+- **Wrong code, mixed sources, missing images or invalid attributes**. Isolate
+  any incorrect copy and return to the authorized original. Report only tag
+  numbers and counts to support staff. Quarantine the destination if cleanup fails.
+- **Visible identifiers, recognizable anatomy or uncertain text**. Withhold
+  the copy for site review. Hiding the viewer overlay cannot clean pixels.
+
+This command supports classic single-frame CT and MR Image Storage, 16 bits
+allocated, 12–16 stored, MONOCHROME2. Accepted encodings are Implicit or
+Explicit VR Little Endian, RLE Lossless, JPEG Lossless Process 14 selection 1
+and JPEG-LS Lossless. Enhanced multiframe, lossy and JPEG 2000 inputs fall
+outside this workflow.
+
+## Standards and guidelines behind the checks
+
+**Privacy.** [DICOM PS3.15 Annex E, Table E.1-1](https://dicom.nema.org/medical/dicom/current/output/chtml/part15/chapter_E.html)
+and the [Basic Application Level Confidentiality Profile](https://dicom.nema.org/medical/dicom/current/output/chtml/part15/sect_E.2.html)
+guide removal, emptying, replacement and consistent UID remapping. The
+[temporal options](https://dicom.nema.org/medical/dicom/current/output/chtml/part15/sect_E.3.6.html)
+explain the risk of retaining dates. AsterSlice applies a selected set of
+actions, preserves known study fields and makes no claim of full Annex E
+conformance. It removes inherited de-identification assertions. It does
+not perform [pixel cleaning](https://dicom.nema.org/medical/dicom/current/output/chtml/part15/sect_E.3.html)
+or [recognizable feature removal](https://dicom.nema.org/medical/dicom/current/output/chtml/part15/sect_E.3.2.html).
+Check text, anatomy and all pixels under the site's privacy procedure.
+
+**Required elements.** [PS3.5 §7.4](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_7.4.html)
+defines Type 1 (present with a valid value), Type 2 (present, may be empty
+if unknown), Type 1C and 2C (required under stated conditions) and Type 3
+(optional). In [PS3.3 C.7.1 Patient](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.html)
+and [C.7.2 General Study](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.2.html),
+the two coded fields, five empty fields and study date and time above are
+Type 2. Study Instance UID is Type 1. [PS3.5 §6.2](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_6.2.html)
+defines the date (DA), time (TM) and age (AS) formats.
+[PS3.3 C.12.1](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.12.html)
+defines the temporal change flag. DICOM permits an unknown Type 2 field to
+be empty. The two substitute values are local compatibility choices.
+
+**Receiver requirements.** The SUNRISE-II CT de-identification request v1.0,
+§§4–6, specifies the assigned code, [Table A removals](https://github.com/ryancinsight/ritk/issues/1335),
+[Table B retention checks](https://github.com/ryancinsight/ritk/issues/1336)
+and [transfer syntax limits](https://github.com/ryancinsight/ritk/issues/1337).
+It requires original study timing. **A substitute cannot satisfy that requirement.**
+Use the table below to inspect a coded CT copy. These 32 checks reflect the
+receiving workflow. Other DICOM objects can have different requirements.
+
+| Group | Fields checked in the copy |
+| --- | --- |
+| [PS3.10 §7 file metadata](https://dicom.nema.org/medical/dicom/current/output/chtml/part10/chapter_7.html) · 4 | Group 0002 elements 0001 version, 0002 SOP Class UID, 0003 new SOP Instance UID, 0010 transfer syntax. Check both UIDs against the dataset. |
+| [Study and series](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.3.html) · 12 | Group 0008 elements 0005 character set, 0008 image type, 0016 SOP Class UID, 0018 new SOP Instance UID, 0020 date, 0030 time and 0060 modality. Patient ID (0010,0020). Group 0020 elements 000D and 000E new study and series UIDs, 0011 series number and 0013 instance number. |
+| [Image plane](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.6.2.html) · 3 | Image position (0020,0032), orientation (0020,0037) and pixel spacing (0028,0030). |
+| [Image pixels](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.6.3.html) · 9 | Group 0028 elements 0002 samples per pixel, 0004 photometric interpretation, 0010 rows, 0011 columns, 0100 bits allocated, 0101 bits stored, 0102 high bit and 0103 pixel representation. Pixel Data (7FE0,0010). |
+| Display and values · 4 | Group 0028 elements 1050 window center, 1051 window width, 1052 rescale intercept and 1053 rescale slope. |
+
+**Modality differences.** [Classic CT](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.8.2.html)
+uses rescale values. This CT workflow also requires a declared character set
+and a window pair. For [classic MR](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.8.3.html)
+the default character repertoire may be implicit. Window and rescale pairs
+can be absent. AsterSlice preserves complete pairs and rejects half pairs.
+It never creates CT scaling for MR. These checks cover selected fields and
+cannot certify the entire DICOM object or acceptance by a workstation.
+
+## Desktop anonymization exercise
+
+For a separate general-purpose copy, **Anonymize → Advanced...** contains
+Basic and Strict for the active study or series. Basic retains dates and
+descriptions. Strict clears dates and times and removes descriptions.
+Neither supplies the assigned code. Start the coded workflow from the
+authorized original. A prior Strict copy has lost the study clock.
+
 ## Export and verify a Strict DICOM copy
 
-1. Click **Open Study** and choose **2_skull_ct**. The series list should
-   contain five acquisitions, with the 34-slice CT open. Click its image pane.
-2. Choose **Anonymize → Active study (Basic)...** or **Active study (Strict)...**.
-   Both include all five series. Choose **Active series** to export only the
-   acquisition in the selected pane. The table below lists what each profile keeps.
+With the 409-image phantom, choose **Advanced... → Active study (Strict)...**.
+Use a separate empty folder and reopen the exported copy. Expect 409 images,
+**ANONYMOUS**, **ANON001** and **Date N/A**. For multiple series check every
+acquisition. See the [independent checks](development.md#export-a-de-identified-study-or-series).
 
-![The Anonymize menu over the cranial CT: Active study and Active series in Basic and Strict, and Open exported copy](images/dicom-browser-ct-anonymize-menu.png)
-3. In the browser, save **AsterSlice-Basic.zip** or **AsterSlice-Strict.zip**.
-   The ZIP contains 303 numbered DICOM files for the complete CT, named
-   `000001.dcm`, `000002.dcm`, and so on in source path order, so no source
-   folder or file name reaches the copy. In Windows, choose an empty
-   destination folder outside the source; AsterSlice refuses a destination
-   that overlaps the source or already holds files. Both viewers keep
-   the source files in place.
-4. Choose **Anonymize → Open exported copy** to inspect the copy immediately.
-   The browser opens the verified DICOM bytes from the download. Windows
-   reads the destination folder. The series list should show **ANONYMOUS** and
-   **ANON001**. A Strict export also clears the study date.
-5. To return to the saved browser copy later, extract the ZIP and choose its
-   folder with **Open Study**. To compare profiles, reopen the original
-   **2_skull_ct** folder before exporting the other profile.
-
-Before a copy is delivered, AsterSlice re-reads every exported instance and
-scans it for the source identifiers: the patient name and ID, the name
-components of three characters or more, the other patient IDs and names, and
-the accession number. The scan covers free-text fields and byte payloads
-(OB, OW, OF, UN) as well as nested sequence items; it does not scan the pixel
-data itself. If the scan or any earlier step fails, the export fails as a
-whole: Windows removes the files the run wrote and the status line shows the
-error, and the browser delivers no ZIP. A file the viewer could not remove
-stays in place and is counted in the error it reports.
-
-When you open a whole study, AsterSlice tries acquisitions in **DICOM Series
-Number** order, lowest first. A series with an empty or invalid number follows
-the numbered series. Ties use modality, then the larger number of instances,
-then the first filename in source path order. Both viewers number the exported
-files in that same path order. Both viewers skip acquisitions they cannot
-display as a volume. On Windows, opening a specific instance or requesting a
-Series Instance UID at startup selects that acquisition explicitly.
-
-For example, the five-series CT opens on **series 2, with 34 images**, in the
-source, Basic and Strict copies. Series 1 contains two differently oriented
-images. They cannot form one volume. You can still use the series list to
-choose another acquisition.
-
-| What to check | Basic copy | Strict copy |
-| --- | --- | --- |
-| Patient name and ID | Replaced with ANONYMOUS and ANON001 | Replaced with ANONYMOUS and ANON001 |
-| Study, series and instance UIDs | Remapped for this export | Remapped for this export |
-| Study, series, acquisition and content dates and times | Retained | Cleared |
-| Study and series descriptions | Retained | Removed |
-| Private tags | Removed | Removed |
-| Stored overlay planes (groups 6000–601E) | Removed | Removed |
-| File meta information | Fresh envelope with RITK identifiers | Fresh envelope with RITK identifiers |
-| Stored pixels | Preserved | Preserved |
-
-The viewer's two profiles are the middle and top of the four profiles the
-RITK library applies. **Basic** in the viewer is the library's
-BasicReplaceUids profile, and **Strict** is its Enhanced profile. Every
-library profile, Basic included, removes private tags and the stored overlay
-planes, and acts on the identifying attributes listed in DICOM PS 3.15
-Annex E, Table E.1-1. The library's own Basic profile additionally retains
-the study, series and instance UIDs; an Aggressive level between
-BasicReplaceUids and Enhanced empties the dates and times and removes the
-descriptions without the Enhanced level's further removals. The
-[developer reference](development.md#export-a-de-identified-study-or-series)
-lists the profiles in full.
-
-**A copy makes no de-identification claim of its own.** If a source file
-carries Patient Identity Removed (0012,0062), De-identification Method
-(0012,0063) or De-identification Method Code Sequence (0012,0064), the copy
-removes them and writes none of its own: a scoped export does not attest to
-identity removal or to PS 3.15 Annex E conformance. The source file's
-Implementation Class UID and Implementation Version Name never reach the
-copy either; the fresh file meta envelope carries RITK's own identifiers.
-
-**Review the pixels before sharing.** Both profiles retain burned-in text and
-recognizable anatomy. Hiding viewer overlays only changes what appears on screen.
-Use a local DICOM header inspector to check which fields a copy contains.
-The developer reference explains how to repeat the pixel and metadata comparison
-for this phantom. [Export verification](development.md#export-a-de-identified-study-or-series) · [DICOM Clean Pixel Data Option](https://dicom.nema.org/medical/dicom/current/output/chtml/part15/sect_E.3.html).
-
+**Example images** · [MRI-DIR, The Cancer Imaging Archive](https://doi.org/10.7937/K9/TCIA.2018.3f08iejt)
+· [Ger et al. (2018)](https://doi.org/10.1002/mp.13090)
+· [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Screenshots show the porcine phantom with a practice code.
