@@ -1992,6 +1992,27 @@ does not bundle patient data or choose a study; DICOM opening still follows the
 RITK workflow above. A package output directory is create-new and must not
 already exist.
 
+For a release branch, dispatch the native capture workflow with
+`windows_revision` set to the full application commit for the Windows
+viewer and I/O suite and two pinned GDCM CT cases. Dispatch it without
+inputs for the three-platform frame comparison. In the Métis package
+workflow, supply `metis_revision` for the build. Dispatch it again with the
+same value and `verify_package_run` set to that successful build's run ID.
+The second run copies only the inventoried executable into a new folder.
+
+The [Windows study test](../../scripts/qualify_study/verify.py) opens two
+nine-plane stacks through the common dialogs. A third stack with 16,384
+instances continues importing. Each 32 × 32 sample region must have the
+expected grayscale value on every pixel. For plane index z the inputs
+are 32 + 8z and 128 + 8z. DICOM LINEAR with center 128 and width 256
+maps each value to itself. The test requires new visible progress after
+linked motion and the same positions when the third card appears.
+It checks independent motion, a one-millimeter manual offset and Escape.
+The [manual exercise](../../scripts/qualify_study/manual.py) uses a fresh
+viewer for each export profile. It compares all CT payloads by instance
+number and three image regions after reopening. The evidence directory
+contains only application client frames and verification records.
+
 The package boundary was exercised again on Windows x64 on 2026-09-15 from
 the standalone locked graph at RITK `3f5c35c98d82cd01d53e972cbb9dc174725bf3fb`
 and Métis `c4276f2586f1ae9a1e3c0fa1dcb1507be4555f24`. The packaged executable

@@ -6,7 +6,6 @@ desktop. Arguments are the packaged executable and a new evidence directory.
 
 import hashlib
 import json
-import multiprocessing
 import platform
 import subprocess
 import sys
@@ -14,7 +13,7 @@ import tempfile
 from pathlib import Path
 
 from fixtures import DEPTH, LEVELS, STEP, TAIL, generate
-from viewer import Viewer, require
+from viewer import Viewer, launch, require
 
 # Inside the axial plateau at 1004 x 704, avoiding text and the cursor.
 # The left rectangle is inside P1 both before and after entering the grid.
@@ -177,26 +176,7 @@ def verify(exe, evidence):
     with tempfile.TemporaryDirectory() as tmp:
         cases = Path(tmp) / "DICOM étude"
         generate(cases)
-        with subprocess.Popen(
-            [exe], cwd=exe.parent, creationflags=subprocess.CREATE_NO_WINDOW
-        ) as process:
-            try:
-                worker = multiprocessing.get_context("spawn").Process(
-                    target=exercise, args=(process.pid, cases, evidence)
-                )
-                worker.start()
-                worker.join(60)
-                if worker.is_alive():
-                    worker.kill()
-                    worker.join(5)
-                    raise TimeoutError("Windows study check exceeded 60 seconds")
-                require(worker.exitcode == 0, "Windows study check failed")
-                require(
-                    process.wait(timeout=5) == 0, "viewer did not exit successfully"
-                )
-            finally:
-                if process.poll() is None:
-                    process.kill()
+        launch(exe, exercise, (cases, evidence))
     report = {
         "os": platform.platform(),
         "executable_sha256": hashlib.sha256(exe.read_bytes()).hexdigest(),

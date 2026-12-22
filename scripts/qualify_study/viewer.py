@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import ctypes as ct
 import json
+import multiprocessing
 import os
 import struct
+import subprocess
 import time
 
 from PIL import Image
@@ -228,6 +230,9 @@ class Viewer:
             ),
         )
         self.click(90, 44 + int(add) * 28)
+        return self.choose_folder(path, step, 11)
+
+    def choose_folder(self, path, step, tab_x):
         dialogs = wait("visible common folder dialog", self.dialogs)
         require(len(dialogs) == 1, "ambiguous folder dialog")
         dialog = dialogs[0]
@@ -262,7 +267,7 @@ class Viewer:
         self.record(step + "-returned")
         # Menu closure proves this is a post-dialog render, even after Cancel.
         return self.frame(
-            "return to viewer", lambda im: im.getpixel((11, 15)) == SURFACE
+            "return to viewer", lambda im: im.getpixel((tab_x, 15)) == SURFACE
         )
 
     def key(self, code):
@@ -273,3 +278,25 @@ class Viewer:
     def close(self):
         require(owned_by(self.hwnd, self.pid), "lost viewer")
         gui.PostMessage(self.hwnd, wc.WM_CLOSE, 0, 0)
+
+
+def launch(exe, exercise, args, paths=()):
+    """Bound synchronous calls in a child and always close its own viewer."""
+    with subprocess.Popen(
+        [exe, *paths], cwd=exe.parent, creationflags=subprocess.CREATE_NO_WINDOW
+    ) as process:
+        try:
+            worker = multiprocessing.get_context("spawn").Process(
+                target=exercise, args=(process.pid, *args)
+            )
+            worker.start()
+            worker.join(60)
+            if worker.is_alive():
+                worker.kill()
+                worker.join(5)
+                raise TimeoutError("Windows app check exceeded 60 seconds")
+            require(worker.exitcode == 0, "Windows app check failed")
+            require(process.wait(timeout=5) == 0, "viewer did not exit successfully")
+        finally:
+            if process.poll() is None:
+                process.kill()

@@ -194,6 +194,9 @@ jobs:
           "APP_EXE=$exe" >> $env:GITHUB_ENV
       - name: Open and add folders, scroll both ways, realign and cancel
         run: python scripts/qualify_study/verify.py "$env:APP_EXE" evidence/study
+      - name: Export and reopen Basic and Strict copies as shown in the manual
+        if: (success() || failure()) && env.APP_EXE != ''
+        run: python scripts/qualify_study/manual.py "$env:APP_EXE" evidence/manual
       - name: Verify both public phantom series through the packaged application
         if: success() || failure()
         run: |
