@@ -5,7 +5,7 @@ use crate::render::VoiLutFunction;
 use arrayvec::ArrayString;
 use std::sync::Arc;
 
-fn volume(shape: [usize; 3]) -> crate::LoadedVolume {
+pub(super) fn volume(shape: [usize; 3]) -> crate::LoadedVolume {
     crate::LoadedVolume {
         data: Arc::new(
             (0..shape.iter().product::<usize>())
