@@ -1,0 +1,36 @@
+name: Resolve RITK 1682 registry providers
+on:
+  push:
+    branches: ['ci/1682-resolve-ritk-registry-aecd1cd8']
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        with:
+          toolchain: '1.97.0'
+          components: rustfmt
+      - name: Resolve lock from published providers
+        run: |
+          cargo metadata --format-version 1 > /dev/null
+          sha256sum Cargo.lock
+          echo 'BEGIN_1682_LOCK'
+          cat Cargo.lock
+          echo 'END_1682_LOCK'
+          cargo tree --locked -p ritk-nifti -p ritk-analyze --edges normal | grep -E 'aequitas|gaia-|leto v' | sort -u
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: resolved-1682-cargo-lock
+          path: Cargo.lock
+      - run: cargo fmt --all -- --check
+      - run: cargo check --locked --workspace --all-targets --keep-going
+      - run: cargo test --locked -p ritk-nifti -p ritk-analyze -p ritk-spatial -p ritk-parcellation -p ritk-diffusion --lib
