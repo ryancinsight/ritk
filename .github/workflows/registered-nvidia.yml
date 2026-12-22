@@ -32,13 +32,19 @@ jobs:
           set -euo pipefail
           export RITK_REQUIRE_NVIDIA="$GITHUB_WORKSPACE/adapter.txt"
           export RITK_GPU_PROJECTION_COMPARISON="$GITHUB_WORKSPACE/owned.txt"
+          export RITK_GPU_FALLBACK_COMPARISON="$GITHUB_WORKSPACE/fallback.txt"
           export RITK_GPU_BORROWED_COMPARISON="$GITHUB_WORKSPACE/borrowed.txt"
           cargo test --locked --release -p ritk-snap --lib gpu_projection_ -- --include-ignored --test-threads=1 --nocapture --color never | tee projection.txt
           grep -F 'projection_adapter=' adapter.txt
           grep -F 'gpu_projection_reuses_completed_mip_and_vr ...' projection.txt
-          grep -F 'test result: ok.' projection.txt
+          grep -F 'test result: ok. 7 passed; 0 failed; 0 ignored;' projection.txt
           test "$(wc -c < owned.rgba)" -eq 4194304
           sha256sum owned.rgba
+          for depth in 16 64; do
+            for kind in route_away reject_and_restore; do
+              grep -Ex "fallback_cost,$depth,$kind,[1-9][0-9]*,$((depth * 512 * 512 * 4))" fallback.txt
+            done
+          done
           for mode in mip vr; do
             for kind in cached alternating; do
               grep -Ex "projection_reuse,$mode,$kind,[1-9][0-9]*" owned.txt
@@ -56,5 +62,6 @@ jobs:
             projection.txt
             owned.txt
             borrowed.txt
+            fallback.txt
           if-no-files-found: error
           retention-days: 7
