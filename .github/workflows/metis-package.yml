@@ -60,6 +60,13 @@ jobs:
         working-directory: metis
         run: cargo build --release --locked --package metis-cli
 
+      # Métis bounds its build and icon link to 15 minutes together. A cold
+      # MSVC dependency build alone can exceed that. Populate Cargo's exact
+      # target and profile before the packager builds and relinks the entry.
+      - name: Build the locked Windows application
+        working-directory: ritk
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc --package ritk-snap --bin asterslice
+
       - name: Create the AsterSlice package
         shell: pwsh
         run: |
