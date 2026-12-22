@@ -314,8 +314,13 @@ fn evaluation_rejects_finite_coefficient_overflow() {
         .iter_lm()
         .map(|(_, degree, order)| {
             f64::MAX.copysign(
-                real_spherical_harmonic(degree, order, std::f64::consts::FRAC_PI_2, 0.0)
-                    .expect("finite analytical basis value"),
+                real_spherical_harmonic(
+                    degree,
+                    order,
+                    apollo_sht::PolarAngle::from_radians(std::f64::consts::FRAC_PI_2),
+                    apollo_sht::Azimuth::from_radians(0.0),
+                )
+                .expect("finite analytical basis value"),
             )
         })
         .collect::<Vec<_>>()
