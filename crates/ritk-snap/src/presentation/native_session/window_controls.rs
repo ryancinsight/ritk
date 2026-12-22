@@ -9,6 +9,9 @@ mod multi_series;
 mod opacity;
 mod series;
 mod slice_drag;
+mod subject;
+#[cfg(test)]
+mod test_positions;
 use self::layout::{ChromeGeometry, ChromeLayout};
 use self::multi_series::MultiSeriesDialog;
 
@@ -33,7 +36,17 @@ pub(super) enum Menu {
     Display,
     Labels(usize),
     Anonymize,
+    AdvancedAnonymize,
     GridPicker,
+}
+
+impl Menu {
+    fn tab(self) -> Self {
+        match self {
+            Self::AdvancedAnonymize => Self::Anonymize,
+            other => other,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,6 +68,7 @@ pub(super) enum WindowAction {
 
     Anonymize(AnonymizationScope, Deidentification),
 
+    ReviewStudy,
     OpenExportedCopy,
     #[cfg(not(target_arch = "wasm32"))]
     RepairStudy,
@@ -195,6 +209,8 @@ impl WindowChromeEvent {
 
 #[derive(Clone)]
 pub(super) struct WindowChrome {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) progress: Option<crate::dicom::study_open::stream::Progress>,
     visible: bool,
     #[cfg(not(target_arch = "wasm32"))]
     opacity: opacity::VolumeOpacity,
@@ -202,7 +218,9 @@ pub(super) struct WindowChrome {
     opacity_strip: Option<metis_platform::Rect>,
     open_menu: Option<Menu>,
     multi_series_dialog: Option<MultiSeriesDialog>,
+    subject: Option<subject::SubjectDialog>,
     calibration: Option<calibration::CalibrationDialog>,
+    pub(super) position_sync: super::synchronization::PositionSync,
     pub(super) link_navigation: bool,
     pub(super) link_window: bool,
     show_series_preview: bool,
@@ -212,6 +230,18 @@ pub(super) struct WindowChrome {
 }
 
 impl WindowChrome {
+    fn toggle_menu(&mut self, menu: Menu) -> WindowChromeEvent {
+        self.open_menu = (self.open_menu != Some(menu)).then_some(menu);
+        WindowChromeEvent {
+            consumed: true,
+            repaint: true,
+            action: self
+                .open_menu
+                .filter(|m| matches!(m, Menu::View | Menu::Anonymize))
+                .map(WindowAction::OpenMenu),
+        }
+    }
+
     fn observe_modifiers(&mut self, event: &PresentationEvent) {
         self.modifiers = Self::updated_modifiers(self.modifiers, event);
     }
@@ -269,8 +299,12 @@ impl WindowChrome {
             #[cfg(not(target_arch = "wasm32"))]
             opacity_strip: None,
             open_menu: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            progress: None,
             multi_series_dialog: None,
+            subject: None,
             calibration: None,
+            position_sync: super::synchronization::PositionSync::Automatic,
             link_navigation: true,
             link_window: false,
             show_series_preview: true,
@@ -287,60 +321,15 @@ impl WindowChrome {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn blocks_patient_tab(&self) -> bool {
-        self.open_menu.is_some() || self.multi_series_dialog.is_some() || self.calibration.is_some()
+        self.open_menu.is_some()
+            || self.multi_series_dialog.is_some()
+            || self.calibration.is_some()
+            || self.subject.is_some()
     }
 
     #[cfg(test)]
     pub(super) const fn open_menu(&self) -> Option<Menu> {
         self.open_menu
-    }
-
-    #[cfg(test)]
-    pub(super) fn control_center(
-        &self,
-        width: u32,
-        height: u32,
-        app: &SnapApp,
-        workspace_layout: WorkspaceLayout,
-        open_menu: Option<Menu>,
-        action: WindowAction,
-    ) -> Result<Option<(i32, i32)>> {
-        if !self.visible {
-            return Ok(None);
-        }
-        Ok(ChromeLayout::new(
-            width,
-            height,
-            open_menu,
-            app,
-            self.show_series_preview,
-            workspace_layout,
-        )?
-        .action_center(action))
-    }
-
-    #[cfg(test)]
-    pub(super) fn series_card_center(
-        &self,
-        width: u32,
-        height: u32,
-        app: &SnapApp,
-        workspace_layout: WorkspaceLayout,
-        browser: &SeriesBrowser,
-        index: usize,
-    ) -> Result<Option<(i32, i32)>> {
-        if !self.visible {
-            return Ok(None);
-        }
-        Ok(ChromeLayout::new(
-            width,
-            height,
-            self.open_menu,
-            app,
-            self.show_series_preview,
-            workspace_layout,
-        )?
-        .series_card_center(browser, index))
     }
 
     pub(super) fn viewport_area(&self, width: u32, height: u32) -> Result<ViewportArea> {
@@ -371,7 +360,11 @@ impl WindowChrome {
             self.show_series_preview,
             workspace_layout,
         )?;
-        layout.mark_display_links(self.link_navigation, self.link_window);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            layout.progress = self.progress;
+        }
+        layout.mark_display_links(self.position_sync, self.link_navigation, self.link_window);
         if let Some(series_browser) = browser.as_deref_mut() {
             series::prepare_thumbnails(
                 series_browser,
@@ -391,6 +384,9 @@ impl WindowChrome {
         if let (Some(dialog), Some(browser)) = (&self.multi_series_dialog, browser.as_deref()) {
             dialog.render(framebuffer, browser)?;
         }
+        if let Some(dialog) = &self.subject {
+            dialog.render(framebuffer)?;
+        }
         if let Some(dialog) = &self.calibration {
             dialog.render(framebuffer)?;
         }
@@ -406,6 +402,46 @@ impl WindowChrome {
         {
             crate::render::mip_vr::DEFAULT_VR_ALPHA
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn refresh_progress(
+        &self,
+        framebuffer: &mut Framebuffer,
+        app: &SnapApp,
+        workspace: WorkspaceLayout,
+        panel: usize,
+    ) -> Result<Option<metis_platform::Rect>> {
+        if !self.visible || self.blocks_patient_tab() || self.progress.is_none() {
+            return Ok(None);
+        }
+        let mut layout = ChromeLayout::new(
+            framebuffer.width(),
+            framebuffer.height(),
+            None,
+            app,
+            self.show_series_preview,
+            workspace,
+        )?;
+        layout.progress = self.progress;
+        layout
+            .refresh_status(framebuffer, app, workspace, panel)
+            .map(Some)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn replace_catalog(&mut self) {
+        self.multi_series_dialog = None;
+        self.calibration = None;
+        self.open_menu = None;
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn extend_catalog(&mut self, browser: &SeriesBrowser, start: usize) -> Result<()> {
+        if let Some(dialog) = &mut self.multi_series_dialog {
+            dialog.extend_matches(browser, start)?;
+        }
+        Ok(())
     }
 
     pub(super) fn toggle_series_preview(&mut self) {

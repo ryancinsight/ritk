@@ -252,11 +252,18 @@ impl MultiSeriesDialog {
 
     fn rebuild_matches(&mut self, browser: &SeriesBrowser) -> Result<()> {
         self.matches.clear();
+        self.cursor = 0;
+        self.first_visible = 0;
+        self.selection_limit_reached = false;
+        self.extend_matches(browser, 0)
+    }
+
+    pub(super) fn extend_matches(&mut self, browser: &SeriesBrowser, start: usize) -> Result<()> {
         self.matches
-            .try_reserve(browser.len())
+            .try_reserve(browser.len().saturating_sub(start))
             .map_err(|_| anyhow!("series filter allocation failed"))?;
         let query = self.filter.to_lowercase();
-        for index in 0..browser.len() {
+        for index in start..browser.len() {
             let choice = browser
                 .choice(index)
                 .ok_or_else(|| anyhow!("series catalog changed while filtering"))?;
@@ -276,9 +283,6 @@ impl MultiSeriesDialog {
                 self.matches.push(index);
             }
         }
-        self.cursor = 0;
-        self.first_visible = 0;
-        self.selection_limit_reached = false;
         Ok(())
     }
 

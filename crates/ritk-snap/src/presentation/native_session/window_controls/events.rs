@@ -8,24 +8,12 @@ use super::super::series_browser::SeriesBrowser;
 use super::layout::ChromeLayout;
 use super::multi_series::DialogAction;
 use super::slice_drag::SliceDrag;
-use super::{Menu, PanelCloseKind, PointerOwner, WindowAction, WindowChrome, WindowChromeEvent};
+use super::{PanelCloseKind, PointerOwner, WindowAction, WindowChrome, WindowChromeEvent};
 use crate::app::SnapApp;
 use crate::presentation::{PointerButton, PresentationEvent, PresentationModifiers};
 use anyhow::{anyhow, Result};
 
 impl WindowChrome {
-    fn toggle_menu(&mut self, menu: Menu) -> WindowChromeEvent {
-        self.open_menu = (self.open_menu != Some(menu)).then_some(menu);
-        WindowChromeEvent {
-            consumed: true,
-            repaint: true,
-            action: self
-                .open_menu
-                .filter(|m| matches!(m, Menu::View | Menu::Anonymize))
-                .map(WindowAction::OpenMenu),
-        }
-    }
-
     pub(in crate::presentation::native_session) fn handle_event(
         &mut self,
         event: &PresentationEvent,
@@ -55,6 +43,15 @@ impl WindowChrome {
             && self.modifiers != PresentationModifiers::NONE
         {
             return Ok(WindowChromeEvent::consumed(false));
+        }
+        if let Some(result) = self.edit_subject(
+            event,
+            workspace_layout,
+            active_panel,
+            displayed_series,
+            browser.as_ref(),
+        ) {
+            return Ok(result);
         }
         if let Some(event) = self.edit_calibration(event, width, height)? {
             return Ok(event);
