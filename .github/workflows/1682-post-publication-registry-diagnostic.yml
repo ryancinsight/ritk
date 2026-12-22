@@ -1,0 +1,160 @@
+name: Post-publication NIfTI Analyze registry consumer (diagnostic only)
+on:
+  push:
+    branches:
+      - 'ci/1682-resolve-post-publication-47108885'
+permissions:
+  contents: read
+jobs:
+  registry-consumer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build fresh external consumer without checkout or patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CARGO_HOME="$(mktemp -d)"
+          export CARGO_TARGET_DIR="$(mktemp -d)"
+          cd "$(mktemp -d)"
+          mkdir src
+          cat > Cargo.toml <<'EOF'
+          [package]
+          name = "ritk-registry-1682-consumer"
+          version = "0.0.0"
+          edition = "2024"
+          [dependencies]
+          aequitas = "=0.12.0"
+          ritk-spatial = "=0.9.0"
+          ritk-image = "=0.9.0"
+          ritk-annotation = "=0.8.0"
+          ritk-tensor-ops = "=0.7.0"
+          ritk-statistics = "=0.10.0"
+          ritk-core = "=0.15.0"
+          ritk-codecs = "=0.10.0"
+          ritk-diffusion-scheme = "=0.8.0"
+          ritk-image-io = "=0.5.0"
+          ritk-nifti = "=0.8.0"
+          ritk-analyze = "=0.8.0"
+          ritk-parcellation = "=0.6.0"
+          EOF
+          cat > src/lib.rs <<'EOF'
+          #[cfg(test)]
+          mod tests {
+              use aequitas::systems::si::quantities::Length;
+              use ritk_analyze::{analyze_direction, read_analyze_stored, write_analyze_stored, AnalyzeStoredSeries};
+              use ritk_codecs::{ByteOrder, SampleBuffer, SampleType};
+              use ritk_image::ImageMetadata;
+              use ritk_image_io::{IntensityCalibration, LinearCalibration, SeriesAxis, StoredSeries, StoredVolume};
+              use ritk_nifti::{NiftiDocument, NiftiVersion};
+              use ritk_parcellation::ParcellationGrid;
+              use ritk_spatial::{CartesianGridGeometry, CoordinateMap, Point, Spacing};
+
+              #[test]
+              fn published_formats_share_series_and_geometry() {
+                  let shape = [2, 3, 4];
+                  let values: Vec<i32> = (0..24).map(|i| i * 1_000_003 - 19_000_001).collect();
+                  let payload: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
+                  let calibration = IntensityCalibration::Linear(LinearCalibration::new(2.0, 0.0).unwrap());
+                  let metadata = ImageMetadata::new(
+                      Point::new([10., -20., 30.]),
+                      Spacing::new([2., 3., 4.]),
+                      analyze_direction(),
+                  );
+                  let series = StoredSeries::new(vec![StoredVolume::new(
+                      shape, SampleBuffer::from_samples(values), metadata,
+                      CoordinateMap::Cartesian, calibration.clone(),
+                  ).unwrap()], SeriesAxis::SingleVolume).unwrap();
+                  let typed_spacing: [Length<f64>; 3] = [0.004, 0.003, 0.002].map(Length::from_base);
+                  let typed_origin: [Length<f64>; 3] = [0.010, -0.020, 0.030].map(Length::from_base);
+                  let grid = ParcellationGrid::try_new_typed(
+                      [4, 3, 2], typed_spacing, typed_origin,
+                      [1.,0.,0.,0.,-1.,0.,0.,0.,1.],
+                  ).unwrap();
+                  let expected_point = [14., -26., 32.];
+                  for (got, want) in grid.physical_point_of([1,2,1]).to_array().into_iter().zip(expected_point) {
+                      assert!((got-want).abs() < 1e-9);
+                  }
+
+                  let check = |s: &StoredSeries| {
+                      assert_eq!(s.axis(), &SeriesAxis::SingleVolume);
+                      assert_eq!(s.volumes().len(), 1);
+                      let v = &s.volumes()[0];
+                      assert_eq!(v.shape(), shape);
+                      assert_eq!(v.samples().sample_type(), SampleType::I32);
+                      assert_eq!(v.samples().encode(ByteOrder::LeastSignificantByteFirst).unwrap(), payload);
+                      assert_eq!(v.calibration(), &calibration);
+                      let m = v.metadata();
+                      let g = CartesianGridGeometry::new(m.origin(), m.spacing(), m.direction(), v.coordinate_map()).unwrap();
+                      for (got, want) in g.point([1.,2.,1.]).into_iter().zip(expected_point) {
+                          assert!((got-want).abs() < 1e-9);
+                      }
+                      let origin = m.origin().to_array();
+                      assert_eq!(origin, [10., -20., 30.]);
+                      assert_eq!(m.spacing().to_array(), [2.,3.,4.]);
+                  };
+                  for (i, version) in [NiftiVersion::One, NiftiVersion::Two].into_iter().enumerate() {
+                      let doc = NiftiDocument::from_stored_series("registry-consumer", &series, version, []).unwrap();
+                      let single = format!("version-{i}.nii");
+                      doc.write(&single).unwrap();
+                      let decoded = NiftiDocument::read(&single).unwrap();
+                      assert_eq!(doc.uncompressed_bytes(), decoded.uncompressed_bytes());
+                      check(&decoded.to_stored_series().unwrap());
+                      let header = format!("version-{i}.hdr");
+                      let image = format!("version-{i}.img");
+                      doc.write_pair(&header, &image).unwrap();
+                      let from_pair = NiftiDocument::read(&header).unwrap().to_stored_series().unwrap();
+                      check(&from_pair);
+                      // Direct cross-crate nominal StoredSeries transfer, no adapter.
+                      let analyze = AnalyzeStoredSeries::from_stored_series(
+                          "nifti", from_pair, b"registry-consumer".to_vec(), [],
+                      ).unwrap();
+                      let analyze_header = format!("analyze-{i}.hdr");
+                      write_analyze_stored(&analyze_header, &analyze).unwrap();
+                      let read = read_analyze_stored(&analyze_header).unwrap();
+                      check(read.series());
+                      let back = NiftiDocument::from_stored_series("analyze", read.series(), version, []).unwrap();
+                      check(&back.to_stored_series().unwrap());
+                  }
+              }
+          }
+          EOF
+          cargo generate-lockfile
+          cargo metadata --locked --format-version 1 --filter-platform x86_64-unknown-linux-gnu > metadata.json
+          python3 - <<'PY'
+          import json, tomllib
+          from pathlib import Path
+          m = json.loads(Path("metadata.json").read_text())
+          lock = tomllib.loads(Path("Cargo.lock").read_text())
+          manifest = tomllib.loads(Path("Cargo.toml").read_text())
+          direct = manifest["dependencies"]
+          root = m["resolve"]["root"]
+          packages = {p["id"]:p for p in m["packages"]}
+          resolved = {n["id"]: n for n in m["resolve"]["nodes"]}
+          for p in packages.values():
+              if p["id"] != root:
+                  assert p["source"] == "registry+https://github.com/rust-lang/crates.io-index", p
+          for dep, version in direct.items():
+              selected = [p for p in lock["package"] if p["name"] == dep and p["version"] == version[1:]]
+              assert len(selected) == 1 and selected[0]["checksum"], (dep, selected)
+              print(dep, version, selected[0]["checksum"])
+          for name in ("ritk-nifti", "ritk-analyze"):
+              start = next(p["id"] for p in packages.values() if p["name"] == name and p["version"] == "0.8.0")
+              seen, pending = set(), [start]
+              while pending:
+                  p = pending.pop()
+                  if p not in seen:
+                      seen.add(p)
+                      pending.extend(resolved[p]["dependencies"])
+              print(name, "closure size", len(seen), "aequitas", sorted({packages[p]["version"] for p in seen if packages[p]["name"] == "aequitas"}))
+              assert any(packages[p]["name"] == "aequitas" and packages[p]["version"] == "0.12.0" for p in seen)
+          print("All resolved packages registry-only; exact versions and registry lock checksums verified")
+          PY
+          cargo test --locked -- --nocapture
+          sha256sum Cargo.lock
+          cp Cargo.lock "$RUNNER_TEMP/ritk-1682-registry.lock"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: post-publication-registry-lock
+          path: ${{ runner.temp }}/ritk-1682-registry.lock
