@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 12
+          fetch-depth: 24
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
         with:
           toolchain: '1.97.0'
@@ -39,3 +39,4 @@ jobs:
       - run: cargo check --locked -p ritk-nifti -p ritk-analyze -p ritk-registration --all-targets --keep-going
       - run: cargo check --locked --workspace --lib --keep-going
       - run: cargo test --locked -p ritk-nifti -p ritk-analyze -p ritk-spatial -p ritk-parcellation -p ritk-diffusion --lib
+      - run: cargo check --locked --workspace --all-targets --keep-going
