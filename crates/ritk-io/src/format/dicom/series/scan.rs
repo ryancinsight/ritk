@@ -17,7 +17,9 @@ use super::stack::{
 use super::types::DicomSeriesInfo;
 use text::AttributeText;
 
+mod stream;
 mod text;
+pub(super) use stream::visit;
 
 pub(crate) fn sort_discovered_series(series_list: &mut [DicomSeriesInfo]) {
     series_list.sort_by(|a, b| {
@@ -51,7 +53,7 @@ pub(super) fn scan_dicom_directory_with_budget<P: AsRef<Path>>(
 }
 
 enum Member {
-    Series(CatalogInstance),
+    Series(CatalogInstance, Option<usize>),
     Standalone(DicomSeriesInfo),
 }
 
@@ -71,9 +73,19 @@ pub(super) fn scan_candidates(
     budget: &DicomReadBudget,
     viewer: bool,
 ) -> Result<Vec<DicomSeriesInfo>> {
-    let parser_budget = budget.parser();
-    let entries = discover_candidates(path, budget, viewer, None)?;
+    let entries = candidates(path, budget, viewer, None)?;
+    let raw = super::members::parse_members(entries, budget, parser(budget, viewer))?;
+    Ok(partition(raw))
+}
 
+fn candidates(
+    path: &Path,
+    budget: &DicomReadBudget,
+    viewer: bool,
+    membership: Option<&mut crate::format::dicom::reader::dicomdir::Membership>,
+) -> Result<Vec<std::path::PathBuf>> {
+    let parser_budget = budget.parser();
+    let entries = discover_candidates(path, budget, viewer, None, membership)?;
     if entries.is_empty() {
         return Ok(Vec::new());
     }
@@ -95,7 +107,15 @@ pub(super) fn scan_candidates(
         .checked_retained_bytes(declared_bytes)
         .context("DICOM catalog encoded bytes exceed budget")?;
 
-    let raw = super::members::parse_members(entries, budget, |file_path, bytes| {
+    Ok(entries)
+}
+
+fn parser(
+    budget: &DicomReadBudget,
+    viewer: bool,
+) -> impl Fn(&mut std::path::PathBuf, Vec<u8>) -> Result<Option<Member>> + '_ {
+    let parser_budget = budget.parser();
+    move |file_path: &mut std::path::PathBuf, bytes: Vec<u8>| {
         let standalone = |path: &Path, data: Vec<u8>| -> Result<Option<Member>> {
             let meta =
                 crate::format::dicom::StandaloneCt::parse(path, data, *budget)?.into_metadata();
@@ -159,19 +179,29 @@ pub(super) fn scan_candidates(
             return Ok(None);
         };
 
-        Ok(Some(Member::Series(member(
-            &attributes,
-            &text,
-            uid,
-            Some(std::mem::take(file_path)),
-        )?)))
-    })?;
+        let frames = match text.default_text(FRAMES) {
+            Ok(None) => Some(1),
+            Ok(Some(value)) => value
+                .trim()
+                .parse::<u32>()
+                .ok()
+                .filter(|&n| n > 0)
+                .and_then(|n| usize::try_from(n).ok()),
+            Err(_) => None,
+        };
+        Ok(Some(Member::Series(
+            member(&attributes, &text, uid, Some(std::mem::take(file_path)))?,
+            frames,
+        )))
+    }
+}
 
+fn partition(raw: Vec<Member>) -> Vec<DicomSeriesInfo> {
     let mut singles = Vec::new();
     let regular = raw
         .into_iter()
         .filter_map(|member| match member {
-            Member::Series(instance) => Some(instance),
+            Member::Series(instance, _) => Some(instance),
             Member::Standalone(single) => {
                 singles.push(single);
                 None
@@ -182,7 +212,7 @@ pub(super) fn scan_candidates(
     series_list.extend(singles);
     sort_discovered_series(&mut series_list);
 
-    Ok(series_list)
+    series_list
 }
 
 const INSTANCE: ritk_dicom::DicomTag = ritk_dicom::DicomTag::new(0x20, 0x13);
@@ -198,7 +228,9 @@ fn orientation(text: &str) -> Option<[f64; 6]> {
     parts.next().is_none().then_some(values)
 }
 
-const CATALOG_TAGS: [ritk_dicom::DicomTag; 19] = [
+const FRAMES: ritk_dicom::DicomTag = ritk_dicom::DicomTag::new(0x28, 0x08);
+const CATALOG_TAGS: [ritk_dicom::DicomTag; 20] = [
+    FRAMES,
     INSTANCE,
     LOCATION,
     ORIENTATION,
@@ -221,8 +253,8 @@ const CATALOG_TAGS: [ritk_dicom::DicomTag; 19] = [
 ];
 
 fn member(
-    attributes: &ritk_dicom::DatasetAttributes<'_, 19>,
-    text: &AttributeText<'_, '_, 19>,
+    attributes: &ritk_dicom::DatasetAttributes<'_, { CATALOG_TAGS.len() }>,
+    text: &AttributeText<'_, '_, { CATALOG_TAGS.len() }>,
     uid: arrayvec::ArrayString<64>,
     path: Option<std::path::PathBuf>,
 ) -> Result<CatalogInstance> {
@@ -263,7 +295,7 @@ fn member(
     let direction = diffusion(stack::DIFFUSION_GRADIENT_ORIENTATION)?;
     // Study Open displays the outer error. Preserve the attribute-specific
     // reason without including potentially identifying file or directory names.
-    let stack_key = acquisition_stack_key(
+    let mut stack_key = acquisition_stack_key(
         echo.as_deref(),
         temporal.as_deref(),
         acquisition.as_deref(),
@@ -280,29 +312,39 @@ fn member(
         .map(|uid| classify_sop_class(uid.trim_end_matches([' ', '\0'])));
     let secondary_capture = class == Some(SopClassKind::SecondaryCaptureImageStorage);
     let classic_mr = class == Some(SopClassKind::MrImageStorage) && modality.as_str() == "MR";
+    let classic_ct = class == Some(SopClassKind::CtImageStorage) && modality.as_str() == "CT";
+    let image_type = if classic_ct || classic_mr {
+        text.default_text(stack::contrast::IMAGE_TYPE)?
+    } else {
+        None
+    };
+    if let Some(value) = image_type.as_deref() {
+        stack_key.view = stack::views::View::parse(value);
+    }
     let contrast = if classic_mr {
         stack::contrast::Contrast::parse(
             text.default_text(stack::contrast::ECHO_TIME)?.as_deref(),
             text.default_text(stack::contrast::COMPLEX_COMPONENT)?
                 .as_deref(),
-            text.default_text(stack::contrast::IMAGE_TYPE)?.as_deref(),
+            image_type.as_deref(),
         )
     } else {
         Default::default()
     };
-    let (number, location, orientation) = if classic_mr {
-        (
-            text.default_text(INSTANCE)?
-                .and_then(|s| s.trim().parse().ok()),
-            text.default_text(LOCATION)?
-                .and_then(|s| s.trim().parse().ok()),
-            text.default_text(ORIENTATION)?
-                .as_deref()
-                .and_then(orientation),
-        )
-    } else {
-        (None, None, None)
-    };
+    let (number, location, orientation) =
+        if classic_mr || stack_key.view != stack::views::View::Ordinary {
+            (
+                text.default_text(INSTANCE)?
+                    .and_then(|s| s.trim().parse().ok()),
+                text.default_text(LOCATION)?
+                    .and_then(|s| s.trim().parse().ok()),
+                text.default_text(ORIENTATION)?
+                    .as_deref()
+                    .and_then(orientation),
+            )
+        } else {
+            (None, None, None)
+        };
     Ok(CatalogInstance {
         number,
         location,
