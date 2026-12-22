@@ -11,6 +11,7 @@ on:
       - 'crates/ritk-snap/src/render/slice_render.rs'
       - 'crates/ritk-snap/src/loaded_volume.rs'
       - 'crates/ritk-snap/src/registration/**'
+      - 'crates/ritk-registration/src/physical/**'
       - 'crates/ritk-snap/src/presentation/native_session/series_browser.rs'
       - 'crates/ritk-snap/src/presentation/native_session/study_open.rs'
       - 'crates/ritk-snap/src/presentation/native_session/tests/series_loads.rs'

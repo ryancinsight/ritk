@@ -1,16 +1,11 @@
 //! Estimate physical sampling domains and score them with normalized mutual information.
-use super::volume::center;
-use crate::geometry::affine::AffineTransform as Grid;
-use crate::render::reslice::sampling::sample_volume;
-use crate::render::ResliceInterpolation;
-use crate::LoadedVolume;
-use anyhow::{ensure, Context, Result};
-use ritk_registration::classical::error::{RegistrationError, Result as MetricResult};
-use ritk_registration::classical::spatial::transform_point;
-use ritk_registration::AffineTransform;
-use ritk_registration::{
-    HistogramEstimator, IntensityRange, MutualInformationMetric, NmiNormalization,
+use super::{center, validate, ScalarGrid};
+use crate::classical::error::{RegistrationError, Result as MetricResult};
+use crate::classical::spatial::transform_point;
+use crate::{
+    AffineTransform, HistogramEstimator, IntensityRange, MutualInformationMetric, NmiNormalization,
 };
+use anyhow::{ensure, Context, Result};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -29,9 +24,8 @@ pub(super) struct Samples {
 
 /// Estimate per-modality histogram bounds and a coarse foreground centroid.
 /// Corner intensities estimate the background even for inverted contrasts.
-pub(super) struct Input<'a> {
-    pub(super) volume: &'a LoadedVolume,
-    pub(super) grid: Grid,
+pub(super) struct Input<'a, G> {
+    pub(super) volume: &'a G,
     histogram: IntensityRange,
     background: f64,
     threshold: f64,
@@ -43,18 +37,20 @@ fn indices(n: usize, limit: usize) -> impl Iterator<Item = usize> {
     (0..count).map(move |i| (2 * i + 1) * n / (2 * count))
 }
 
-impl<'a> Input<'a> {
-    pub(super) fn new(volume: &'a LoadedVolume, grid: Grid) -> Result<Self> {
+impl<'a, G: ScalarGrid> Input<'a, G> {
+    pub(super) fn new(volume: &'a G) -> Result<Self> {
+        validate(volume)?;
+        let [nz, ny, nx] = volume.shape();
+        let pixel = |z: usize, y: usize, x: usize| volume.data()[(z * ny + y) * nx + x];
         ensure!(
-            volume.data.iter().all(|v| v.is_finite()),
+            volume.data().iter().all(|v| v.is_finite()),
             "Series contains non-finite voxels."
         );
-        let [nz, ny, nx] = volume.shape;
         let mut voxels = Vec::new();
         for z in indices(nz, 32) {
             for y in indices(ny, 32) {
                 for x in indices(nx, 32) {
-                    voxels.push((volume.pixel_at(z, y, x), [z as f64, y as f64, x as f64]));
+                    voxels.push((pixel(z, y, x), [z as f64, y as f64, x as f64]));
                 }
             }
         }
@@ -67,13 +63,13 @@ impl<'a> Input<'a> {
             high = voxels[last].0.into();
         }
         // Restrict the CT histogram to the air-to-soft-tissue contrast useful across modalities.
-        if volume.modality.as_deref() == Some("CT") && low < -800. && high > 300. {
+        if volume.modality() == Some("CT") && low < -800. && high > 300. {
             low = -1000.;
             high = 300.;
         }
         let mut corners = [0.; 8];
         for (i, corner) in corners.iter_mut().enumerate() {
-            *corner = volume.pixel_at(
+            *corner = pixel(
                 if i & 1 == 0 { 0 } else { nz - 1 },
                 if i & 2 == 0 { 0 } else { ny - 1 },
                 if i & 4 == 0 { 0 } else { nx - 1 },
@@ -95,13 +91,12 @@ impl<'a> Input<'a> {
         let histogram =
             IntensityRange::try_new(low, high).context("series needs intensity variation")?;
         let center = if count > 0 {
-            grid.voxel_to_patient(sum.map(|v| v / f64::from(count)))
+            volume.voxel_to_patient(sum.map(|v| v / f64::from(count)))
         } else {
-            center(volume, grid)
+            center(volume)
         };
         Ok(Self {
             volume,
-            grid,
             histogram,
             background,
             threshold,
@@ -111,15 +106,15 @@ impl<'a> Input<'a> {
 }
 
 impl Samples {
-    pub(super) fn new(
-        fixed: &Input<'_>,
-        moving: &Input<'_>,
+    pub(super) fn new<G: ScalarGrid>(
+        fixed: &Input<'_, G>,
+        moving: &Input<'_, G>,
         anchor: AffineTransform,
         stage: Stage,
     ) -> Result<Self> {
         let interior = stage == Stage::Refinement;
         let limit = if interior { 64 } else { 28 };
-        let bins = if interior && fixed.volume.data.len() >= 64 * 64 * 4 {
+        let bins = if interior && fixed.volume.data().len() >= 64 * 64 * 4 {
             64
         } else {
             32
@@ -134,7 +129,7 @@ impl Samples {
         let mut points = Vec::new();
         let mut values = Vec::new();
         let mut sample_index = 0usize;
-        let [nz, ny, nx] = fixed.volume.shape;
+        let [nz, ny, nx] = fixed.volume.shape();
         // Sample bin centres in all three dimensions to avoid locking to one row
         // or slice when the array strides share a common factor.
         for z in indices(nz, limit) {
@@ -142,19 +137,18 @@ impl Samples {
                 for x in indices(nx, limit) {
                     sample_index += 1;
                     let voxel = [z as f64, y as f64, x as f64];
-                    let p = fixed.grid.voxel_to_patient(voxel);
-                    let coord = moving.grid.patient_to_voxel(transform_point(&p, &anchor));
-                    let value = f64::from(fixed.volume.pixel_at(z, y, x));
+                    let p = fixed.volume.voxel_to_patient(voxel);
+                    let coord = moving.volume.patient_to_voxel(transform_point(&p, &anchor));
+                    let value = f64::from(fixed.volume.data()[(z * ny + y) * nx + x]);
                     let foreground = (value - fixed.background).abs() > fixed.threshold;
                     let in_core = !interior
-                        || coord.iter().zip(moving.volume.shape).all(|(&v, n)| {
+                        || coord.iter().zip(moving.volume.shape()).all(|(&v, n)| {
                             let margin = (0.1 * (n - 1) as f64).min(4.0);
                             v >= margin && v <= (n - 1) as f64 - margin
                         });
                     if in_core
                         && (foreground || sample_index.is_multiple_of(5))
-                        && sample_volume(moving.volume, coord, ResliceInterpolation::Nearest)
-                            .is_ok()
+                        && moving.volume.sample(coord, false)?.is_some()
                     {
                         points.push(p);
                         values.push(value);
@@ -180,9 +174,9 @@ impl Samples {
         })
     }
 
-    pub(super) fn score(
+    pub(super) fn score<G: ScalarGrid>(
         &mut self,
-        moving: &Input<'_>,
+        moving: &Input<'_, G>,
         pose: &AffineTransform,
         cancelled: &AtomicBool,
     ) -> MetricResult<f64> {
@@ -198,14 +192,14 @@ impl Samples {
             .zip(&mut self.values)
             .zip(&mut self.valid)
         {
-            let coord = moving.grid.patient_to_voxel(transform_point(point, pose));
-            match sample_volume(moving.volume, coord, ResliceInterpolation::Linear) {
-                Ok(value) => {
+            let coord = moving.volume.patient_to_voxel(transform_point(point, pose));
+            match moving.volume.sample(coord, true) {
+                Ok(Some(value)) => {
                     valid += 1;
                     *sample = f64::from(value);
                     *included = true;
                 }
-                Err(crate::render::ResliceError::OutOfVolume { .. }) => {
+                Ok(None) => {
                     *included = false;
                 }
                 Err(error) => return Err(RegistrationError::InvalidInput(error.to_string())),
