@@ -246,7 +246,7 @@ fn native_legacy_and_all_policy_combinations_are_exact() {
 }
 
 #[test]
-fn numeric_and_geometry_validation_errors_are_exact() {
+fn numeric_validation_errors_are_exact() {
     for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.0] {
         let gradient = make_image_3d(vec![0.0, value], [1, 1, 2]);
         let markers = make_image_3d(vec![1.0, 0.0], [1, 1, 2]);
@@ -270,32 +270,6 @@ fn numeric_and_geometry_validation_errors_are_exact() {
             format!("marker watershed label at flat index 1 must be a finite nonnegative integer no greater than {MAX_EXACT_LABEL}, got {value}")
         );
     }
-
-    let gradient = NativeImage::from_flat_on(
-        vec![0.0, 1.0],
-        [1, 1, 2],
-        Point::new([0.0; 3]),
-        Spacing::new([1.0; 3]),
-        Direction::identity(),
-        &SequentialBackend,
-    )
-    .expect("infallible: validated precondition");
-    let markers = NativeImage::from_flat_on(
-        vec![1.0, 0.0],
-        [1, 1, 2],
-        Point::new([1.0, 0.0, 0.0]),
-        Spacing::new([1.0; 3]),
-        Direction::identity(),
-        &SequentialBackend,
-    )
-    .expect("infallible: validated precondition");
-    assert_eq!(
-        MarkerControlledWatershed::new()
-            .apply_native(&gradient, &markers, &SequentialBackend)
-            .unwrap_err()
-            .to_string(),
-        "gradient and marker origins must match"
-    );
 
     let native_gradient = NativeImage::from_flat_on(
         vec![0.0, f32::NAN],
@@ -348,65 +322,27 @@ fn numeric_and_geometry_validation_errors_are_exact() {
             .to_string(),
         format!("marker watershed label at flat index 1 must be a finite nonnegative integer no greater than {MAX_EXACT_LABEL}, got 1.5")
     );
-
-    for (spacing, direction, expected) in [
-        (
-            Spacing::new([2.0, 1.0, 1.0]),
-            Direction::identity(),
-            "gradient and marker spacing must match",
-        ),
-        (
-            Spacing::new([1.0; 3]),
-            Direction::from_rows([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]),
-            "gradient and marker directions must match",
-        ),
-    ] {
-        let markers = NativeImage::from_flat_on(
-            vec![1.0, 0.0],
-            [1, 1, 2],
-            Point::new([0.0; 3]),
-            spacing,
-            direction,
-            &SequentialBackend,
-        )
-        .expect("infallible: validated precondition");
-        assert_eq!(
-            MarkerControlledWatershed::new()
-                .apply_native(&native_gradient, &markers, &SequentialBackend)
-                .unwrap_err()
-                .to_string(),
-            expected
-        );
-    }
 }
 
 #[test]
 fn structural_validation_errors_are_exact() {
     assert_eq!(
-        validate_inputs(&[], &[], [1, 0, 2], [1, 0, 2], true, true, true)
+        validate_inputs(&[], &[], [1, 0, 2], [1, 0, 2])
             .unwrap_err()
             .to_string(),
         "marker watershed requires nonzero dimensions, got [1, 0, 2]"
     );
     assert_eq!(
-        validate_inputs(
-            &[],
-            &[],
-            [usize::MAX, 2, 1],
-            [usize::MAX, 2, 1],
-            true,
-            true,
-            true,
-        )
-        .unwrap_err()
-        .to_string(),
+        validate_inputs(&[], &[], [usize::MAX, 2, 1], [usize::MAX, 2, 1],)
+            .unwrap_err()
+            .to_string(),
         format!(
             "marker watershed shape product overflows usize: [{}, 2, 1]",
             usize::MAX
         )
     );
     assert_eq!(
-        validate_inputs(&[0.0], &[1.0, 0.0], [1, 1, 2], [1, 1, 2], true, true, true)
+        validate_inputs(&[0.0], &[1.0, 0.0], [1, 1, 2], [1, 1, 2])
             .unwrap_err()
             .to_string(),
         "marker watershed shape [1, 1, 2] requires 2 samples, got gradient=1 markers=2"

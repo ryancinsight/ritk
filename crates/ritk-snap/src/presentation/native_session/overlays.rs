@@ -7,6 +7,7 @@ pub(super) enum Action {
     Tracts,
     Pet,
     Opacity,
+    ExportPet,
     Clear,
 }
 
@@ -22,6 +23,8 @@ impl Action {
             }
             Self::Pet => dialog::pick_folder()
                 .and_then(|p| p.map(|path| app.attach_pet(&path, 0.5)).transpose()),
+            Self::ExportPet => dialog::pick_folder()
+                .and_then(|p| p.map(|dir| app.overlays.export_pet(&dir)).transpose()),
             Self::Opacity => app.overlays.cycle_alpha().map(Some),
         };
         app.status_message = match result {

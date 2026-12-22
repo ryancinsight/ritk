@@ -3,15 +3,15 @@
 Use the [AsterSlice user guide](dicom-workflow.md) for the current Windows
 controls. This page retains the reproduction commands and capture records.
 
-The legacy eframe shell was removed; the Métis native and browser hosts are
-the only shells. Rendered-shape tests remain the standard for visible
-movement; session-state assertions alone do not establish it.
+The optional eframe shell does not currently paint pan offsets and loses
+movement before its drag threshold. Its [navigation work](../../backlog/RITK-SNAP-EFRAME-NAVIGATION-001.md)
+requires rendered-shape tests; session-state assertions alone do not establish
+visible movement.
 
 ## Run the reference checks
 
-The native regression fixtures exercise the shared session rendering and
-presentation action adapter on Linux, macOS, and Windows. Real Win32 window
-lifecycle tests remain Windows-only. The open-path fixture measures a two-point
+The Windows regression fixtures exercise native-session rendering and the
+presentation action adapter. The open-path fixture measures a two-point
 path with physical offsets of 3 mm and 4 mm and checks a length of 5 mm. The closed-path fixture checks a square with 20 mm
 sides for an area of 400 mm² and a perimeter of 80 mm. The edit fixture moves
 a vertex and checks that its path grows from 7 mm to 11 mm on release.
@@ -45,42 +45,7 @@ cargo nextest run --locked -p ritk-snap -E '
 '
 ```
 
-### Standalone capture qualification
-
-Use the same retained Métis framebuffer on Linux, macOS, or Windows without
-launching a window or checking out Atlas. Install the capture decoder with
-`python -m pip install -r scripts/requirements-test.txt`. From the repository
-root, warm the exact test binary and run the bounded standalone capture:
-
-```sh
-cargo test --locked -p ritk-snap --features eframe-shell --lib --no-run
-python scripts/capture_manual_images.py --source-root . --repository . --capture-root output/manual-native --capture-record output/manual-native.json
-```
-
-The command generates the synthetic CT fixture by default. Supply
-`--study /path/to/ct-series` for an explicit external study directory. The
-three pinned Atlas process-runtime modules are verified before import; use
-`--runtime-root /path/to/verified-runtime` for offline qualification. Their
-revision and hashes are recorded in the standalone result. The wrapper rejects
-zero tests, nonzero exits, changed inputs, and missing or undecodable frames.
-
-The AsterSlice native capture workflow retains each platform's four
-1280 × 800 PNGs, execution record and logs, then compares decoded RGBA
-pixels and retains contact sheets and full-resolution difference images.
-Differences must be investigated rather than hidden by a tolerance.
-The standalone record is explicitly **not** admissible for publishing
-manual figures.
-
-For command-line capture on Linux and macOS, select `--metis-native` and a
-`--capture` destination. This uses the shared retained-frame application
-loop without an OS window. Interactive native Métis windows and folder
-dialogs still require Windows; the browser continues to use its own host
-transport. The compatibility shell remains separate.
-
-### Publication-grade manual capture
-
-Use the Atlas-backed command to regenerate publication-admissible walkthrough
-frames from the repository root. The following example uses PowerShell:
+On Windows, regenerate the walkthrough frames from the repository root.
 
 ```powershell
 $atlas = (Resolve-Path '../..').Path
@@ -147,7 +112,7 @@ provider revisions in their own provenance files. RITK owns DICOM
 scanning, decoding, geometry and clinical presentation.
 
 The technical workflow includes the DICOM opening demonstration for the default Windows Métis
-shell. The code, fixtures, visual
+shell and the explicit eframe compatibility shell. The code, fixtures, visual
 goldens, and rejection tests remain in RITK so a framework migration cannot
 fork medical-data semantics.
 
@@ -188,7 +153,7 @@ The same saved CT study also survives a live native resize. The initial
 three decoded planes, and the exact dimensions, digests, source revisions and
 orderly close are recorded in the [resize provenance record](images/dicom-metis-real-ct-resize.json).
 
-The detailed synthetic, native, browser, and saved-study workflows
+The detailed synthetic, native, eframe, browser, and saved-study workflows
 below explain how to reproduce and inspect each component boundary. RITK owns
 scanning, decoding, geometry, and clinical presentation; Métis owns the bounded
 host, canvas, and window lifecycle.
@@ -279,34 +244,29 @@ These are lifecycle measurements for the projection path, not a framework
 comparison. The exact command fingerprint, hashes, revisions and test oracles
 are in the [native MRI projection resource provenance record](images/dicom-metis-real-mri-projection-resource.json).
 
-Run the [synthetic verification harness](../../scripts/metis_synthetic.py)
-from the repository root after installing `scripts/requirements-test.txt`.
-Each run uses a fresh directory. Pass `--output NEW_DIRECTORY` to keep the
-synthetic Part 10 objects and PNGs.
+Build from a standalone RITK checkout, then run the bounded demonstration:
 
 ```console
-python scripts/metis_synthetic.py --planes
-cargo build --locked -p ritk-snap --bin asterslice
-python scripts/metis_synthetic.py --native target/debug/asterslice.exe
+cargo build --locked -p ritk-snap --features eframe-shell --example dicom_workflow
+python scripts/viewer.py target/debug/examples/dicom_workflow
 ```
 
-The first command checks both loader paths and all nine decoded grids.
-The native command checks all 26 voxel interiors in the decoded framebuffer
-and requires a missing input to fail without producing a capture.
-The requested viewport is 1280 × 800. Windows can constrain the hidden window
-to a 1028 × 749 client area on the hosted runner. Both sizes have independent
-panel geometry checks. Other sizes fail. Linux and macOS need the offscreen session
-from #1414 and use the binary without the .exe suffix.
+On Windows the binary ends in `.exe`. Under Atlas, use the configured shared
+target directory (`D:/atlas/target/debug/examples/dicom_workflow.exe`). Atlas's
+development overlay changes dependency resolution; verification against the
+committed standalone lock must run outside that overlay while retaining the
+shared target and build settings.
 
-For the browser, install `playwright==1.62.0` and run `playwright install chromium`
-or set `CHROME_BIN` to an installed Chrome or Chromium executable.
-Run `python scripts/metis_synthetic.py --browser URL` against the served
-workstation root. Use the URL printed by Métis once #1416 provides the
-manifest. The browser job uses the current packaged bundle and the Métis
-test server. Both paths select the three files through the workstation
-picker and check the decoded canvas at all 26 displayed voxel positions.
+The runner requires Python 3.11 or newer, enforces a 60-second deadline per process and replaces the fixed
+artifact set in `scratch/viewer/`. Its `workflow.json` records the actual
+decoded voxels, geometry, capture dimensions and SHA-256 hashes of the binary
+and images. A failed run invalidates its previous success report.
+It compares the generated PNG bytes exactly against the reviewed manual
+images; the deterministic software renderer needs no tolerance. Use
+`--update-goldens` only to regenerate deliberately changed captures, then
+inspect the images and independent pixel tests before accepting them.
 
-The harness and required loader tests share the
+The example and required loader tests share the
 [fixture source](../../crates/ritk-snap/src/dicom/loader/tests/fixtures.rs).
 The fixture uses unsigned 8-bit, uncompressed, single-frame images with
 MONOCHROME2 photometric interpretation. CT and MR modality labels are tested;
@@ -368,8 +328,8 @@ not applied to RGB data, so a red source voxel remains red in the submitted
 texture.
 
 The images below are the actual RGB slice buffers enlarged with nearest-neighbor
-sampling. The color-channel tests compare every RGBA pixel, and `metis_synthetic.py`
-compares these decoded grids with the reviewed manual images.
+sampling. The color-channel tests compare every RGBA pixel, and `viewer.py`
+compares these grid bytes with the reviewed manual images.
 
 ![RGB axial slice pixel grid](images/dicom-color-depth.png)
 
@@ -384,20 +344,14 @@ IO has decoded the stored samples and applied modality rescale. `MONOCHROME2`
 keeps the mapped value and `MONOCHROME1` inverts it once after the VOI mapping.
 When `VOI LUT Function (0028,1056)` is absent, the viewer uses DICOM's default
 `LINEAR` function. Explicit `LINEAR_EXACT` and `SIGMOID` values select their
-specified equations. When a table-based `VOI LUT Sequence` and a usable
-`Window Center` / `Window Width` are both present, the viewer admits the
-source image and logs that it did not apply the table. The authored window is
-eligible only for a qualified acquired view; reformats still follow the normal
-window policy. A LUT-only image, or a volume requiring interpolation that
-cannot retain the authored window mapping, still fails at load rather than
-silently drawing an unqualified substitute. Unsupported VOI
-functions and mixed per-slice functions also remain explicit load errors.
+specified equations; an unsupported value or table-based `VOI LUT Sequence`
+fails at load instead of being approximated as a window.
 
 The workflow fixture stores signed samples `−10, 0, 10, 20`, applies slope `2`
 and intercept `−10`, and declares `MONOCHROME1` with `LINEAR_EXACT`. The
 decoded modality values are therefore `−30, −10, 10, 30`; with centre `0` and
 width `40`, the displayed bytes are `255, 191, 64, 0`. The image is generated
-by `SliceRenderer` and checked as decoded RGBA by `scripts/metis_synthetic.py`.
+by `SliceRenderer` and checked byte-for-byte by `scripts/viewer.py`.
 
 ![Signed grayscale presentation pixel grid](images/dicom-grayscale.png)
 
@@ -473,8 +427,8 @@ In the default standalone Métis viewer on Windows, use **File → Open Study…
 and select the file-set root containing `DICOMDIR`, or select the study folder
 if it has no index. To pass an index file directly, supply its path when
 launching, for example `asterslice.exe "C:\studies\example\DICOMDIR"`.
-The separate **File → Open DICOMDIR…** command was available only in the
-removed eframe compatibility shell.
+The separate **File → Open DICOMDIR…** command is available only in the
+optional eframe compatibility shell.
 
 An index limits discovery to its referenced image set. Missing references or
 an invalid index report an error; unreferenced subdirectories do not supply a
@@ -493,7 +447,7 @@ selection. See the [public API migration guide](../migration_selected_dicom.md).
 This session format does not persist the secondary comparison acquisition.
 
 Native tests exercise the RITK series selector and exact UID load path alongside
-the series-row pointer events, primary/secondary loads, failed
+the existing egui series-row pointer events, primary/secondary loads, failed
 replacement, and session restore with deterministic Part 10 files.
 `ritk_io::DicomStudyCatalog` is the shared discovery boundary: each row exposes
 the series UID, instance count, description, modality, patient identifier, and
@@ -538,6 +492,78 @@ supply `--bundle` pointing to the packaged raster workstation under the Métis
 browser output directory and `--driver-url` pointing to a local ChromeDriver.
 Set `PYTHONPATH` to the Métis scripts directory for its browser driver helper.
 Both profiles retain the original pixel data, including burned-in text.
+
+### Profile ladder and export contract
+
+The viewer's **Basic** is `AnonymizationProfile::BasicReplaceUids` and its
+**Strict** is `AnonymizationProfile::Enhanced`
+(`crates/ritk-snap/src/presentation/native_session/export_profile.rs`). The
+library ladder in `crates/ritk-io/src/format/dicom/anonymize/profile.rs` is
+additive. Library **Basic** acts on the Table E.1-1 attributes and retains
+entity UIDs. **BasicReplaceUids** adds deterministic UID replacement for the
+study, series, SOP instance, frame of reference and irradiation event UIDs,
+and remaps the referenced and identity-bearing UIDs with them: Referenced SOP
+Instance UID, Instance Creator UID, Dimension Organization UID, the
+frame-of-reference reference UIDs (3006,0024) and (3006,00C2), Synchronization
+Frame of Reference UID, Device UID, Digital Signature UID, Storage Media
+File-Set UID and the UIDREF value (0040,A124). **Aggressive** additionally
+empties the study, series, acquisition and content dates and times and
+removes the study and series descriptions and protocol name. **Enhanced**
+additionally removes procedure-step details, content annotations and
+signature material. Every profile removes private tags (Table E.1-1 action X
+at the Basic level) and the stored overlay attributes of groups 6000–601E.
+Where two profile levels list the same tag, `tag_actions()` collapses the
+entries and the last one wins, so a UID-replacing level remaps tags that
+Basic removes instead of leaving the references dangling.
+
+Every export through `anonymize_object` also applies the contract in
+`crates/ritk-io/src/format/dicom/anonymize/mod.rs`: inherited
+de-identification assertions — Patient Identity Removed (0012,0062),
+De-identification Method (0012,0063) and De-identification Method Code
+Sequence (0012,0064) — are removed at every nesting level and none are
+written, because a scoped export does not attest to identity removal or
+Annex E conformance. The output is rewrapped in a fresh Part 10 envelope
+that keeps only the transfer syntax, storage SOP class and instance UID and
+carries RITK's implementation identifiers, so the source Implementation
+Class UID and Implementation Version Name never persist. Group 0002
+elements are removed from data sets at every sequence depth.
+
+The verification gate (`verify.rs`, `study.rs`) collects the prohibited set
+from each source object — patient name and ID, name components of three or
+more characters from both name fields, other patient IDs and names, and the
+accession number — and scans free-text VRs and OB, OW, OF and UN payloads
+read as lossy UTF-8, nested sequence items included; the pixel data elements
+(7FE0,0008)–(7FE0,0010) are excluded. The in-memory selection export
+(`buffers.rs`) returns no bytes at all when verification fails. The
+folder export behind the Windows viewer (`anonymize_dicom_selection` in
+`study.rs`) refuses a destination that overlaps the source or is not empty,
+and a run that fails after its first write removes the files it wrote before
+returning the error; `StudyAnonymizeError::Retained` names any written file
+whose removal failed.
+
+### Directory export from the command line and Python
+
+The `anonymize_pacs_export` example runs the Enhanced profile over a flat
+directory of DICOM files, then applies the structural export gate. Point it
+at a CT directory, for example a folder of downloaded skull CT instances:
+
+```sh
+cargo run --locked -p ritk-io --example anonymize_pacs_export -- "raw/study_001" "anon/study_001"
+```
+
+The example opts into destructive zero-fill of native top-level Pixel Data
+(`CleaningPolicy::Clean`); encapsulated and floating-point payloads fail
+per file instead. Its checks do not establish de-identification for sharing
+or conformance with PS 3.15 Annex E. On this version the directory run
+reports per-file failures as `AnonymizeStats.errors` entries pairing the
+source path with the message, and the Python binding
+(`anonymize_dicom_dir` in `crates/ritk-python`) returns the same pairs as
+`[[path, error_msg], ...]`; treat those diagnostics as identifier-bearing
+and do not publish them. The binding's tests in
+`crates/ritk-python/tests/test_dicom_anonymization.py` build synthetic
+multi-file CT studies (CT Image Storage instances written by the
+`source_study` fixture) and assert the numbered export, UID relationships,
+occupied-name handling and in-place refusal against them.
 
 ### Five-series CT initial selection
 
@@ -705,22 +731,36 @@ byte-identical (`4fac3ea73e58325755c780de51c1b1504c0fc391da5c48ed2f578810ff46ddc
 The repeat count, executable digest, sample summaries and dataset identity are
 recorded in [the resource provenance record](images/dicom-metis-real-ct-resource.json).
 
-## Capture the Métis application
+## Capture the eframe application
 
-For your own local study, capture a deterministic frame from the Métis
-native host:
+Build the synthetic workflow example with the compatibility feature and run:
 
 ```console
-cargo run --locked -p ritk-snap -- \
-  path/to/study --metis-native --capture window.png
+cargo build --locked -p ritk-snap --features eframe-shell --bin asterslice --example dicom_workflow
+python scripts/viewer.py target/debug/examples/dicom_workflow --native-binary target/debug/asterslice
 ```
 
-The supplied study must load and the PNG must save before success is
-reported. The capture is the complete 1280 × 800 RITK content framebuffer;
-the exact pixel goldens above remain the deterministic software-rendering
-check. Manual figures are produced by `scripts/capture_manual_images.py`
-(native session capture test) and `scripts/capture_browser_manual_images.mjs`
-(browser host).
+Use `.exe` suffixes on Windows and the shared Atlas target paths when applicable.
+The optional eframe workflow launches the real viewer with the generated study,
+saves its rendered root viewport to `scratch/viewer/window.png`, and exits. It
+then launches with a missing study and requires an explicit failure without a
+screenshot. Each of the three processes has a 60-second limit; the complete
+native workflow therefore has a maximum 180-second subprocess budget.
+
+Capture uses the normal viewer update and egui/eframe screenshot response. The
+capture wrapper keeps requesting bounded repaints while RITK's background load
+publishes, then takes the screenshot; a failed or over-deadline load returns an
+error instead of saving an empty frame. For your own local study, run the
+source-level compatibility shell:
+
+```console
+cargo run --locked -p ritk-snap --features eframe-shell -- \
+  path/to/study --eframe --capture window.png
+```
+
+The supplied study must load and the PNG must save before success is reported.
+Native window images depend on the host renderer and fonts; the exact pixel
+goldens above remain the deterministic software-rendering check.
 
 ### Capture native study content
 
@@ -777,7 +817,7 @@ and validated row/column display spacing.
 ### Show the real study with a native scalar projection panel
 
 The native host can expose the same scalar axial MIP already used by the RITK
-viewer, or the typed minimum and average reductions. The option is
+eframe viewer, or the typed minimum and average reductions. The option is
 explicit so the default three-panel capture stays stable, while a matched
 capture can show all four RITK projections through the same Métis framebuffer:
 
@@ -1071,11 +1111,19 @@ the orderly close are recorded in the [MIP window provenance record](images/dico
 The gallery at the front of this manual displays this capture; it is produced
 by the running RITK/Métis application and is not a generated illustration.
 
-The synthetic harness derives expected pixels from the CT window, patient
-orientation and physical voxel sizes. The earlier capture below illustrates
-the three-panel layout and is excluded from the automated reference.
+The complete synthetic workflow can run this Métis check; it records the
+executable hash, invalid-study rejection and `metis-frame.png` hash in
+`scratch/viewer/workflow.json`:
 
-![Earlier Métis native three-panel DICOM capture](images/dicom-metis-native.png)
+```console
+python scripts/viewer.py target/debug/examples/dicom_workflow.exe --native-binary target/debug/asterslice.exe --metis-native
+```
+
+![Métis native three-panel DICOM capture](images/dicom-metis-native.png)
+
+The reviewed image is generated by the command above and compared byte-for-byte
+by the workflow script. It is a deterministic application-content snapshot,
+not a screenshot of Windows decorations or host fonts.
 
 ### Exercise scalar multi-frame and RGB studies in the Windows shell
 
@@ -1101,7 +1149,7 @@ standalone lock, generate the synthetic studies and run the native capture
 utility from the RITK checkout:
 
 ```powershell
-python scripts/metis_synthetic.py --planes --output scratch\metis-synthetic
+target\debug\examples\dicom_workflow.exe scratch\metis-synthetic
 python ..\metis\scripts\python_native_capture.py `
   --command target\debug\asterslice.exe `
   --argument=scratch\metis-synthetic\multiframe-study `
@@ -1165,8 +1213,8 @@ This command proves the native Métis frame path. It does not claim a browser
 WebDriver, WebGPU, or cross-engine run; those require configured browser
 drivers and remain separate RITK integration gates.
 
-The GPU renderer uses the same RITK loader and display state. Before uploading
-the scalar volume, it checks both the device buffer and storage
+The eframe viewer uses the same RITK loader and display state. Before uploading
+the scalar volume, its GPU renderer checks both the device buffer and storage
 binding limits. A volume that cannot fit, including this 409-slice public
 series on the reference Windows adapter, is rendered by the existing CPU MIP or
 volume-rendering path and emits a diagnostic instead of panicking in wgpu. The
@@ -1252,9 +1300,28 @@ clinical studies and any captures derived from them local.
 
 ### Run the saved-study visual smoke
 
-Use the native capture command under “Capture native study content” with
-the saved MRI directory. Keep private inputs and captures local. Synthetic
-verification accepts only its generated fixture.
+The reusable viewer harness can run the synthetic contract workflow and then
+open a caller-supplied saved study through the same native Métis executable.
+It decodes the captured PNG with a bounded standard-library parser and records
+its dimensions and non-black pixel count, so a successful process exit cannot
+be mistaken for a blank image:
+
+```powershell
+python scripts/viewer.py `
+  target/debug/examples/dicom_workflow.exe `
+  --native-binary target/debug/asterslice.exe `
+  --metis-native `
+  --real-study test_data/2_head_mri_t2/DICOM
+```
+
+The report is written to the ignored `scratch/viewer/workflow.json` and the
+real capture to `scratch/viewer/real-metis-frame.png`. For a saved local
+patient study, replace `--real-study` with the private file or directory and
+keep the output local. If a directory contains multiple acquisitions, pass
+`--real-series-uid UID`; RITK rejects an unknown or ambiguous selection before
+decoding. The harness stores only `input_kind`, selection state, dimensions,
+pixel count and digests; it never copies the source path or DICOM bytes into
+tracked documentation.
 
 ### Inspect the saved MRI study in the browser
 
@@ -1854,6 +1921,18 @@ input and RITK voxel selection, not clinical interpretation or compositor
 timing. The [embedding contract](../adr/0032-browser-semantic-snapshot.md)
 states the supported geometry and inspectable-ancestry requirement.
 
+## Capture the manual's workflow figures in the browser
+
+The DICOM workflow chapter's figures come from the packaged browser host,
+so they can be recaptured on any computer; the native capture below covers
+the Windows viewer. Build and serve the host as described in the browser
+packaging section, then run `scripts/capture_browser_manual_images.mjs`
+with Node and Puppeteer. The script opens the repository cranial CT,
+measures and calibrates a length, draws a polygon, and saves the six
+figures the chapter uses. Record the run in
+`docs/manual/images/dicom-browser-ct-capture.json`, including how many of
+the study's files were submitted.
+
 ## Build the AsterSlice executable and installer
 
 RITK owns the application manifest at
@@ -2009,7 +2088,7 @@ active gesture. Physical browser-driver input and Safari's file-backed
 WebDriver read remain separate acceptance work. Browser WebGPU is selected
 through the explicit asynchronous `*_gpu` entrypoints or the workstation's
 `?renderer=webgpu` query. The recorded capability evidence
-does not imply a device is present. The native volume
+does not imply a device is present. The native eframe volume
 upload now preflights device limits, reports pending GPU readback, and uses the
 CPU projection path when the GPU path is unsupported or fails.
 When browser GPU setup rejects, the RITK gallery preserves the underlying WASM
@@ -2055,8 +2134,8 @@ acceptance work. Browser WebGPU is available through the explicit asynchronous
 GPU visual or equivalence claim is made for the recorded hosted run because its
 browser reported no adapter. The generic Métis runner's `--canvas-capture screenshot
 --canvas-context webgpu` mode captures those non-2D canvases as real element
-PNGs and verifies the context without substituting a 2D readback. Native GPU uploads are guarded by the same RITK device limit
-check and have a fitting-volume visual capture in the capture workflow above.
+PNGs and verifies the context without substituting a 2D readback. Native eframe GPU uploads are guarded by the same RITK device limit
+check and have a fitting-volume visual capture in the eframe workflow above.
 
 ### Add a display-only scalar projection canvas
 
@@ -2168,7 +2247,7 @@ The generic Métis runner may read them as consumer assertions, but it does
 not assign them meaning.
 
 The shared RITK viewport mapper accepts finite display geometry independently
-of the host toolkit. Native placement converts its coordinates at the host boundary;
+of egui. Native eframe placement converts its coordinates at the host boundary;
 the browser canvas and viewer action path use the same RITK-owned mapping
 without importing GUI carrier types.
 
@@ -2181,8 +2260,8 @@ an explicit `stop_web_canvas` call: it releases provider listeners before the
 task exits so the next route generation cannot retain callbacks or stale
 pointer capture.
 
-The drop reducer consumes RITK's `DroppedInput` value rather than a
-host-specific carrier. Native input is converted at the host edge; browser payloads
+The drop reducer consumes RITK's `DroppedInput` value rather than an eframe
+carrier. Native eframe input is converted at the host edge; browser payloads
 from Métis enter the same RITK value directly. This keeps DICOM filename, MIME,
 Part 10 detection, byte-series assembly, and loader decisions in RITK while
 leaving Métis responsible only for bounded browser file transfer.
@@ -2190,7 +2269,7 @@ leaving Métis responsible only for bounded browser file transfer.
 ## Inspect the browser canvas visual smoke
 
 The packaged bundle was served from a local HTTP origin and given the three
-Part 10 files generated by the former example. A browser `DataTransfer` dispatched
+Part 10 files generated by `dicom_workflow`. A browser `DataTransfer` dispatched
 the drop to the Métis host. The browser accessibility state reported three
 accepted files (654 bytes each) and 1,962 bytes read; the RITK canvas reported
 `dicom-frame-visible` and returned a non-black 4 × 2 RGBA frame displayed at
@@ -2405,8 +2484,8 @@ window/level, colormap, orientation, and physical-spacing rules as the RITK
 viewer. The host receives one bounded framebuffer; DICOM identifiers, paths,
 codec state, geometry, and volume storage stay in RITK.
 The canonical handoff uses RITK's neutral `render_rgba` and RGBA orientation
-path; no path in this handoff converts those pixels to a host-specific
-image type.
+path; the legacy eframe slice adapter is the only path in this handoff that
+converts those pixels to `egui::ColorImage`.
 
 On Windows, `run_native_viewer` loads the selected study in RITK, presents the
 three orthogonal views through Métis's native surface, routes pointer events to
@@ -2443,7 +2522,7 @@ supersession, and close cancellation.
 
 Wheel input is now reduced and applied by RITK for every host. The native
 Moirai `ModifierState` is translated into the format-neutral
-`PresentationModifiers`; every host producer emits the same
+`PresentationModifiers`; the current egui producer emits the same
 `PresentationEvent::PointerWheel` shape. Ctrl/Command plus a vertical delta
 uses the existing zoom policy, while an unmodified vertical delta steps the
 active slice. Non-finite deltas and events outside a viewport are rejected or
@@ -2462,21 +2541,21 @@ pixel path. The focused proof covers identity bytes, zoom, pan, invalid state,
 storage reuse and transformed pointer coordinates. The public 94-file MRI
 replay below remains the real-image visual oracle for this workflow.
 
-The existing `dicom-window.png` below remains the pre-removal egui/eframe baseline capture. The
+The existing `dicom-window.png` below remains the egui/eframe baseline. The
 `dicom-metis-native.png` image is the reviewed Métis content capture; it is
 generated from the same synthetic study and is not relabeled as an OS-window
 golden.
 
 ![Running native viewer with the synthetic DICOM study](images/dicom-window.png)
 
-This egui/eframe capture was taken on Windows at 125% display scale, producing a
+This egui/eframe capture runs on Windows at 125% display scale, producing a
 1600 × 1000 root viewport. The viewer's current hanging protocol selects width
 400 and center 60, unlike the software-grid oracle's width 510 and center 235.
 Image placement preserves physical proportions in every layout. For this
 fixture, displayed width/height is 2/3 for the depth slice, 1/3 for the row
 slice, and 1/2 for the column slice: pixel count times sample spacing on each
 axis. A quarter turn exchanges the two extents. The same placement determines
-image bounds and cursor hit coordinates; tests inspected the actual image
+image bounds and cursor hit coordinates; tests inspect the actual egui image
 shapes across layouts and rotations. Geometry that cannot be represented in
 positive finite screen coordinates reports an explicit placement error.
 The status bar's
@@ -2561,15 +2640,15 @@ an invalid annotation.
 The workflow also emits a deterministic transformed slice capture. It flips
 the depth slice horizontally and rotates it clockwise, then enlarges the
 result with nearest-neighbour sampling. The image is generated by the same
-viewer transform path used before texture upload and is compared byte-for-byte
+`apply_to_image` path used before texture upload and is compared byte-for-byte
 with the reviewed manual image.
 
 ![Transformed depth slice pixel grid](images/dicom-orientation.png)
 
 See [Open a multi-frame object](#open-a-multi-frame-object) for the frame
 ordering and [Present signed grayscale data](#present-signed-grayscale-data)
-for the DICOM LINEAR/VOI checks. These workflows retain the pre-removal eframe compatibility baseline as a record; the native
-Métis path is the default Windows shell. The saved-study browser workflow
+for the DICOM LINEAR/VOI checks. These workflows retain the eframe compatibility baseline while the native
+Métis path remains the default Windows shell. The saved-study browser workflow
 opens the public 94-file MRI, compares the three displayed anatomical planes
 with an independent rendering, and checks listener cleanup. Hosted Chromium
 also exercises WebGPU, and native Safari opens the study through the macOS

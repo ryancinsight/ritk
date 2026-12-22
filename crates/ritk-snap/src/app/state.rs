@@ -113,6 +113,9 @@ pub(crate) struct SnapApp {
     /// `true` when the DICOM 4-corner overlay is drawn on viewports.
     /// Both shells honor this flag.
     pub(crate) show_overlay: bool,
+    /// `true` when stored DICOM graphic overlay planes (60xx) are composited
+    /// into rendered slices.
+    pub(crate) show_graphic_overlays: bool,
     /// `true` when crosshair lines are drawn on viewports.
     pub(crate) show_crosshair: bool,
     /// Shared voxel cursor used to synchronize all MPR viewports.

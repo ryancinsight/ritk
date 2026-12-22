@@ -57,6 +57,9 @@ impl CliNativeLayout {
 #[derive(Debug, Parser)]
 #[command(name = "asterslice", bin_name = "asterslice", author, version, about)]
 struct Args {
+    /// Export the reconstructed DICOM series under an existing folder. Retains identifiers.
+    #[arg(long, value_name="PARENT", requires="initial_path", conflicts_with_all=["review","study_plan","capture","comparison_series_uid","validate_browser_trace","metis_native","native_presentation_mode"])]
+    export_corrected: Option<PathBuf>,
     /// Set a review point, display window and optional labels, tracts and PET overlays from JSON.
     #[arg(long, requires="initial_path", conflicts_with_all=["study_plan","native_presentation_mode","comparison_series_uid","validate_browser_trace","capture_application"])]
     review: Option<PathBuf>,
@@ -134,6 +137,20 @@ struct Args {
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
+    if let Some(parent) = args.export_corrected {
+        use ritk_snap::dicom::loader::{load_volume_from_path, load_volume_from_series_uid};
+        let path = args
+            .initial_path
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("image required"))?;
+        let volume = match args.initial_series_uid.as_deref() {
+            Some(uid) => load_volume_from_series_uid(path, uid)?,
+            None => load_volume_from_path(path)?,
+        };
+        let output = volume.export_corrected_series(&parent)?;
+        writeln!(std::io::stdout().lock(), "{}", output.display())?;
+        return Ok(());
+    }
     if let Some(settings) = args.review {
         return ritk_snap::presentation::run_review(
             args.initial_path

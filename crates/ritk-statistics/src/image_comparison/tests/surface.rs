@@ -15,10 +15,9 @@ use ritk_image::Image;
 #[test]
 fn test_hausdorff_identical_masks_is_zero() {
     let mask: Image<f32, TestBackend, 2> = make_image(vec![1.0f32; 9], [3, 3]);
-    let spacing = [1.0f64, 1.0];
-    let hd = hausdorff_distance(&mask, &mask, &spacing);
+    let hd = in_mm(hausdorff_distance(&mask, &mask));
     assert!(
-        hd.abs() < F32_TOL,
+        hd.abs() < F64_TOL,
         "identical masks -> HD = 0.0, got {}",
         hd
     );
@@ -44,8 +43,7 @@ fn native_hausdorff_known_value_matches_surface_kernel() {
         &SequentialBackend,
     )
     .expect("invariant: valid native ground truth");
-    let value = hausdorff_distance_native(&prediction, &ground_truth, &[1.0, 1.0, 1.0])
-        .expect("native Hausdorff succeeds");
+    let value = in_mm(hausdorff_distance_native(&prediction, &ground_truth));
     assert_eq!(value, 3.0);
 }
 
@@ -53,8 +51,7 @@ fn native_hausdorff_known_value_matches_surface_kernel() {
 fn test_hausdorff_1d_known_value() {
     let pred: Image<f32, TestBackend, 1> = make_image(vec![1.0, 1.0, 0.0, 0.0, 0.0], [5]);
     let gt: Image<f32, TestBackend, 1> = make_image(vec![0.0, 0.0, 0.0, 1.0, 1.0], [5]);
-    let spacing = [1.0f64];
-    let hd = hausdorff_distance(&pred, &gt, &spacing);
+    let hd = in_mm(hausdorff_distance(&pred, &gt));
     assert!((hd - 3.0).abs() < 1e-4, "1D HD expected 3.0, got {}", hd);
 }
 
@@ -64,8 +61,7 @@ fn test_hausdorff_scales_with_spacing() {
         make_image_with_spacing(vec![1.0f32, 1.0, 0.0, 0.0, 0.0], [5], [2.0]);
     let gt_img: Image<f32, TestBackend, 1> =
         make_image_with_spacing(vec![0.0f32, 0.0, 0.0, 1.0, 1.0], [5], [2.0]);
-    let spacing = [2.0f64];
-    let hd = hausdorff_distance(&pred_img, &gt_img, &spacing);
+    let hd = in_mm(hausdorff_distance(&pred_img, &gt_img));
     assert!(
         (hd - 6.0).abs() < 1e-4,
         "spacing=2.0 -> HD = 6.0, got {}",
@@ -77,11 +73,10 @@ fn test_hausdorff_scales_with_spacing() {
 fn test_hausdorff_symmetry() {
     let pred: Image<f32, TestBackend, 1> = make_image(vec![1.0, 1.0, 0.0, 0.0, 0.0], [5]);
     let gt: Image<f32, TestBackend, 1> = make_image(vec![0.0, 0.0, 0.0, 1.0, 1.0], [5]);
-    let spacing = [1.0f64];
-    let hd_pg = hausdorff_distance(&pred, &gt, &spacing);
-    let hd_gp = hausdorff_distance(&gt, &pred, &spacing);
+    let hd_pg = in_mm(hausdorff_distance(&pred, &gt));
+    let hd_gp = in_mm(hausdorff_distance(&gt, &pred));
     assert!(
-        (hd_pg - hd_gp).abs() < F32_TOL,
+        (hd_pg - hd_gp).abs() < F64_TOL,
         "HD not symmetric: {} vs {}",
         hd_pg,
         hd_gp
@@ -92,18 +87,16 @@ fn test_hausdorff_symmetry() {
 fn test_hausdorff_both_empty_is_zero() {
     let pred: Image<f32, TestBackend, 3> = make_image(vec![0.0; 27], [3, 3, 3]);
     let gt: Image<f32, TestBackend, 3> = make_image(vec![0.0; 27], [3, 3, 3]);
-    let spacing = [1.0f64, 1.0, 1.0];
-    let hd = hausdorff_distance(&pred, &gt, &spacing);
-    assert!(hd.abs() < F32_TOL, "both empty -> HD = 0.0, got {}", hd);
+    let hd = in_mm(hausdorff_distance(&pred, &gt));
+    assert!(hd.abs() < F64_TOL, "both empty -> HD = 0.0, got {}", hd);
 }
 
 #[test]
 fn test_msd_identical_masks_is_zero() {
     let mask: Image<f32, TestBackend, 2> = make_image(vec![1.0f32; 9], [3, 3]);
-    let spacing = [1.0f64, 1.0];
-    let msd = mean_surface_distance(&mask, &mask, &spacing);
+    let msd = in_mm(mean_surface_distance(&mask, &mask));
     assert!(
-        msd.abs() < F32_TOL,
+        msd.abs() < F64_TOL,
         "identical masks -> MSD = 0.0, got {}",
         msd
     );
@@ -129,8 +122,7 @@ fn native_msd_known_value_matches_surface_kernel() {
         &SequentialBackend,
     )
     .expect("invariant: valid native ground truth");
-    let value = mean_surface_distance_native(&prediction, &ground_truth, &[1.0, 1.0, 1.0])
-        .expect("native mean surface distance succeeds");
+    let value = in_mm(mean_surface_distance_native(&prediction, &ground_truth));
     assert_eq!(value, 2.5);
 }
 
@@ -138,8 +130,7 @@ fn native_msd_known_value_matches_surface_kernel() {
 fn test_msd_1d_known_value() {
     let pred: Image<f32, TestBackend, 1> = make_image(vec![1.0, 1.0, 0.0, 0.0, 0.0], [5]);
     let gt: Image<f32, TestBackend, 1> = make_image(vec![0.0, 0.0, 0.0, 1.0, 1.0], [5]);
-    let spacing = [1.0f64];
-    let msd = mean_surface_distance(&pred, &gt, &spacing);
+    let msd = in_mm(mean_surface_distance(&pred, &gt));
     assert!((msd - 2.5).abs() < 1e-4, "1D MSD expected 2.5, got {}", msd);
 }
 
@@ -147,19 +138,17 @@ fn test_msd_1d_known_value() {
 fn test_msd_leq_hausdorff() {
     let pred: Image<f32, TestBackend, 1> = make_image(vec![1.0, 1.0, 0.0, 0.0, 0.0], [5]);
     let gt: Image<f32, TestBackend, 1> = make_image(vec![0.0, 0.0, 0.0, 1.0, 1.0], [5]);
-    let spacing = [1.0f64];
-    let hd = hausdorff_distance(&pred, &gt, &spacing);
-    let msd = mean_surface_distance(&pred, &gt, &spacing);
-    assert!(msd <= hd + F32_TOL, "MSD ({}) must be <= HD ({})", msd, hd);
+    let hd = in_mm(hausdorff_distance(&pred, &gt));
+    let msd = in_mm(mean_surface_distance(&pred, &gt));
+    assert!(msd <= hd + F64_TOL, "MSD ({}) must be <= HD ({})", msd, hd);
 }
 
 #[test]
 fn test_msd_both_empty_is_zero() {
     let pred: Image<f32, TestBackend, 3> = make_image(vec![0.0; 27], [3, 3, 3]);
     let gt: Image<f32, TestBackend, 3> = make_image(vec![0.0; 27], [3, 3, 3]);
-    let spacing = [1.0f64, 1.0, 1.0];
-    let msd = mean_surface_distance(&pred, &gt, &spacing);
-    assert!(msd.abs() < F32_TOL, "both empty -> MSD = 0.0, got {}", msd);
+    let msd = in_mm(mean_surface_distance(&pred, &gt));
+    assert!(msd.abs() < F64_TOL, "both empty -> MSD = 0.0, got {}", msd);
 }
 
 #[test]
@@ -168,11 +157,10 @@ fn test_msd_symmetry() {
         make_image(vec![1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0], [8]);
     let gt: Image<f32, TestBackend, 1> =
         make_image(vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0], [8]);
-    let spacing = [1.0f64];
-    let msd_pg = mean_surface_distance(&pred, &gt, &spacing);
-    let msd_gp = mean_surface_distance(&gt, &pred, &spacing);
+    let msd_pg = in_mm(mean_surface_distance(&pred, &gt));
+    let msd_gp = in_mm(mean_surface_distance(&gt, &pred));
     assert!(
-        (msd_pg - msd_gp).abs() < F32_TOL,
+        (msd_pg - msd_gp).abs() < F64_TOL,
         "MSD is not symmetric: {} vs {}",
         msd_pg,
         msd_gp
@@ -217,4 +205,33 @@ fn test_directed_hausdorff_empty_from_is_zero() {
     let from: Vec<[f64; 2]> = vec![];
     let to: Vec<[f64; 2]> = vec![[1.0, 0.0], [2.0, 0.0]];
     assert_eq!(directed_hausdorff(&from, &to), 0.0);
+}
+
+/// #1525: the spacing is read from the masks, in tensor order. A 3 mm axis-0
+/// spacing must scale an axis-0 separation, not an axis-2 one.
+#[test]
+fn surface_distances_read_anisotropic_spacing_in_tensor_order() {
+    let mut pred = vec![0.0f32; 8];
+    let mut gt = vec![0.0f32; 8];
+    pred[0] = 1.0; // index (0, 0, 0)
+    gt[4] = 1.0; // index (1, 0, 0): one step along axis 0
+    let pred: Image<f32, TestBackend, 3> =
+        make_image_with_spacing(pred, [2, 2, 2], [3.0, 0.7, 0.7]);
+    let gt: Image<f32, TestBackend, 3> = make_image_with_spacing(gt, [2, 2, 2], [3.0, 0.7, 0.7]);
+    assert!((in_mm(hausdorff_distance(&pred, &gt)) - 3.0).abs() < F64_TOL);
+    assert!((in_mm(mean_surface_distance_native(&pred, &gt)) - 3.0).abs() < F64_TOL);
+}
+
+/// #1525: a ground truth on another grid is rejected instead of measured with
+/// the prediction's spacing.
+#[test]
+fn surface_distances_reject_masks_on_different_grids() {
+    let pred: Image<f32, TestBackend, 3> =
+        make_image_with_spacing(vec![1.0; 8], [2, 2, 2], [3.0, 0.7, 0.7]);
+    let gt: Image<f32, TestBackend, 3> =
+        make_image_with_spacing(vec![1.0; 8], [2, 2, 2], [0.7, 0.7, 3.0]);
+    assert!(hausdorff_distance(&pred, &gt).is_err());
+    assert!(mean_surface_distance(&pred, &gt).is_err());
+    assert!(hausdorff_distance_native(&pred, &gt).is_err());
+    assert!(mean_surface_distance_native(&pred, &gt).is_err());
 }

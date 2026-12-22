@@ -128,6 +128,70 @@ impl SignedAxisPermutation {
         Some(Self { axis, reversed })
     }
 
+    /// The relabeling of a grid with direction `from` onto the signed axis
+    /// permutation `to` that moves every axis least.
+    ///
+    /// Of the six axis assignments, the one that maximises the summed
+    /// `|cos|` between each output axis's source column of `from` and its
+    /// target column of `to` is chosen, each output axis reversed when that
+    /// cosine is negative; ties keep the first assignment in `[0, 1, 2]`
+    /// lexicographic order. For an exact signed permutation `from` the sum is
+    /// 3 only for [`Self::between`], which this then returns. An oblique
+    /// `from` keeps its obliquity: re-express its direction with
+    /// [`Self::reexpress_direction`].
+    ///
+    /// Returns `None` unless `to` is an exact signed axis permutation and
+    /// every column of `from` is finite and non-zero.
+    pub fn nearest(from: &Direction<3>, to: &Direction<3>) -> Option<Self> {
+        let target = signed_columns(to)?;
+        let mut cosines = [[0.0; 3]; 3];
+        for input in 0..3 {
+            let column = Vector::new([0, 1, 2].map(|row| from[(row, input)]));
+            let norm = column.norm();
+            if !norm.is_finite() || norm == 0.0 {
+                return None;
+            }
+            for (output, &(world, negative)) in target.iter().enumerate() {
+                let sign = if negative { -1.0 } else { 1.0 };
+                cosines[output][input] = sign * column[world] / norm;
+            }
+        }
+        let mut best: Option<(f64, [usize; 3])> = None;
+        for axis in [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ] {
+            let score: f64 = (0..3)
+                .map(|output| cosines[output][axis[output]].abs())
+                .sum();
+            if best.is_none_or(|(best_score, _)| score > best_score) {
+                best = Some((score, axis));
+            }
+        }
+        let (_, axis) = best?;
+        let reversed = [0, 1, 2].map(|output| cosines[output][axis[output]] < 0.0);
+        Some(Self { axis, reversed })
+    }
+
+    /// The direction of the grid this relabeling produces from a grid with
+    /// `direction`: output column `o` is input column `axis[o]`, negated when
+    /// that axis is walked from its last index. Every voxel keeps its world
+    /// point, so an oblique direction stays oblique.
+    pub fn reexpress_direction(&self, direction: &Direction<3>) -> Direction<3> {
+        let mut out = Direction::zeros();
+        for (output, &input) in self.axis.iter().enumerate() {
+            let sign = if self.reversed[output] { -1.0 } else { 1.0 };
+            for row in 0..3 {
+                out[(row, output)] = sign * direction[(row, input)];
+            }
+        }
+        out
+    }
+
     /// Whether every output axis reads the same input axis forward.
     fn is_identity(&self) -> bool {
         self.axis == [0, 1, 2] && self.reversed == [false; 3]

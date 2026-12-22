@@ -35,6 +35,14 @@ const FILE_ITEMS: &[(&str, WindowAction)] = &[
     ("Repair Study Copy...", WindowAction::RepairStudy),
 ];
 
+const WORKSPACE_ITEMS: &[(&str, WindowAction)] = &[
+    #[cfg(not(target_arch = "wasm32"))]
+    (
+        "Open Registered Workspace...",
+        WindowAction::OpenRegisteredWorkspace,
+    ),
+];
+
 const fn radius(value: BrushRadius) -> WindowAction {
     WindowAction::Labels(LabelAction::Radius(value))
 }
@@ -80,6 +88,13 @@ const LABEL_ITEMS: &[(&str, WindowAction)] = &[
     ("Cycle PET opacity", WindowAction::Overlay(Action::Opacity)),
     #[cfg(not(target_arch = "wasm32"))]
     ("Clear PET and tracts", WindowAction::Overlay(Action::Clear)),
+    #[cfg(not(target_arch = "wasm32"))]
+    ("Export Corrected Series...", WindowAction::ExportCorrected),
+    #[cfg(not(target_arch = "wasm32"))]
+    (
+        "Export Corrected PET...",
+        WindowAction::Overlay(Action::ExportPet),
+    ),
 ];
 
 const IMAGE_SORTS: &[(&str, ImageSortMode)] = &[
@@ -158,11 +173,16 @@ pub(super) fn menu_item_count(
     workspace_layout: WorkspaceLayout,
 ) -> usize {
     match menu {
-        Menu::File => FILE_ITEMS.len() + usize::from(app.loaded.is_some()) * LABEL_ITEMS.len() + 1,
+        Menu::File => {
+            FILE_ITEMS.len()
+                + usize::from(app.loaded.is_some()) * LABEL_ITEMS.len()
+                + WORKSPACE_ITEMS.len()
+                + 1
+        }
 
         Menu::Anonymize => ANONYMIZE_ITEMS.len(),
         Menu::View => {
-            let base = if workspace_layout.is_grid() { 8 } else { 6 };
+            let base = if workspace_layout.is_grid() { 8 } else { 7 };
             base + IMAGE_SORTS.len() + 2 * usize::from(has_enhanced_pet_volumes(app)) + 3
         }
         Menu::Tools => {
@@ -243,7 +263,8 @@ pub(super) fn menu_item(
         }
         Menu::File => FILE_ITEMS
             .iter()
-            .chain(LABEL_ITEMS)
+            .chain(LABEL_ITEMS.iter().filter(|_| app.loaded.is_some()))
+            .chain(WORKSPACE_ITEMS)
             .nth(index)
             .map(|&(label, action)| {
                 let selected = action == radius(app.label_brush_radius);
@@ -312,20 +333,25 @@ pub(super) fn menu_item(
                 WindowAction::ToggleOverlay,
                 app.show_overlay,
             )),
+            3 => Ok((
+                "Toggle graphic overlays",
+                WindowAction::ToggleGraphicOverlays,
+                app.show_graphic_overlays,
+            )),
             // Chrome-level state is invisible to the menu layout, so the row
             // never shows checked; see ToggleSeriesPreview above.
-            3 => Ok((
+            4 => Ok((
                 "Toggle anonymized overlay",
                 WindowAction::ToggleAnonymizedOverlay,
                 false,
             )),
-            4 => Ok((
+            5 => Ok((
                 "Toggle cine playback",
                 WindowAction::ToggleCine,
                 app.cine.enabled,
             )),
-            5 => Ok(("Reset view", WindowAction::ResetView, false)),
-            _ => image_sort_or_pet(index, 6, app),
+            6 => Ok(("Reset view", WindowAction::ResetView, false)),
+            _ => image_sort_or_pet(index, 7, app),
         },
         Menu::Tools => {
             let tool_rows = ToolKind::all().len();

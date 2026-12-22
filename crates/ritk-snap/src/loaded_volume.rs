@@ -1,6 +1,8 @@
 use aequitas::systems::si::{quantities::Length, units::Millimeter};
 use arrayvec::ArrayString;
 
+#[cfg(not(target_arch = "wasm32"))]
+mod corrected;
 mod measurement;
 
 pub(crate) const READER_ORIENTATION_DIRECTION_TOLERANCE: f64 = 1e-3;
@@ -85,6 +87,34 @@ impl LoadedVolume {
     pub fn exact_stored_value(&self, [z, y, x]: [usize; 3]) -> Option<ritk_io::StoredScalar> {
         let (slice, _, index) = self.acquired_sample([z, y, x])?;
         slice.exact_pixels.as_ref()?.get(index)
+    }
+
+    /// Decoded stored graphic overlay planes (60xx) for one axis-0 plane.
+    ///
+    /// The plane resolution matches acquired-sample lookup: an acquired
+    /// source instance contributes its own planes, a single retained object
+    /// contributes its planes to every frame, and reformatted or interpolated
+    /// planes contribute none.
+    pub fn graphic_overlay_planes(&self, plane: usize) -> &[ritk_io::OverlayPlane] {
+        let Some(metadata) = self.metadata.as_deref() else {
+            return &[];
+        };
+        if self.channels != 1 || metadata.enhanced_pet_selection.is_some() {
+            return &[];
+        }
+        let slice = if let Some(sources) = &metadata.slice_sources {
+            let Some(ritk_io::SliceSource::Acquired(index)) = sources.get(plane).copied() else {
+                return &[];
+            };
+            metadata.slices.get(index)
+        } else if metadata.slices.len() == 1 {
+            metadata.slices.first()
+        } else if metadata.slices.len() == self.shape[0] {
+            metadata.slices.get(plane)
+        } else {
+            None
+        };
+        slice.map_or(&[], |slice| slice.overlay_planes.as_slice())
     }
 
     pub(crate) fn window_offset(&self, voxel: [usize; 3], center: f64) -> Option<f64> {

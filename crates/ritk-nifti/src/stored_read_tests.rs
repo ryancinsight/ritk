@@ -220,6 +220,9 @@ fn geometry_and_linear_calibration_round_trip() {
     }
 }
 
+#[path = "stored_read_scaling_tests.rs"]
+mod scaling_tests;
+
 #[test]
 fn rank_four_single_volume_reads_as_an_ordered_list() {
     let stored = volume(

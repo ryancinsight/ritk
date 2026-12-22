@@ -60,3 +60,22 @@ fn syn_pair_labels_both_outputs_with_the_fixed_geometry() {
         assert_eq!(output.inner.direction(), fixed.inner.direction());
     }
 }
+
+/// The Demons `sigma_diffusion` and level-set `smoothing_sigma` arguments
+/// used `GaussianSigma::new`, which turned `NaN`, `inf` and negatives into
+/// "no smoothing" (#1618). `0` stays the documented way to disable it.
+#[test]
+fn smoothing_sigma_rejects_invalid_and_keeps_zero_as_off() {
+    use super::smoothing_sigma;
+    for sigma in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -1.0] {
+        assert!(
+            smoothing_sigma("sigma_diffusion", sigma).is_err(),
+            "{sigma}"
+        );
+    }
+    assert!(matches!(smoothing_sigma("sigma_diffusion", 0.0), Ok(None)));
+    assert!(matches!(
+        smoothing_sigma("sigma_diffusion", 1.5),
+        Ok(Some(sigma)) if sigma.get() == 1.5
+    ));
+}

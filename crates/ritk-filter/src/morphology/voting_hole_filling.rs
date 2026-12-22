@@ -9,10 +9,16 @@
 //!
 //! ```text
 //! threshold = (W − 1) / 2 + majority_threshold,   W = Π_d (2 r_d + 1)
-//! I_out(p) = fg   if I(p) = fg                                   (foreground survives)
-//!          = fg   if I(p) = bg  AND  N_fg(p) ≥ threshold         (hole filled)
-//!          = I(p) otherwise
+//! I_out(p) = fg_out  if F(I(p))                                 (foreground survives)
+//!          = fg_out  if ¬F(I(p))  AND  N_fg(p) ≥ threshold      (hole filled)
+//!          = bg      otherwise
 //! ```
+//!
+//! where `F` is the [`Foreground`] predicate, `N_fg(p)` counts the window
+//! voxels for which `F` holds and `fg_out` is [`Foreground::output_value`].
+//! [`Foreground::Exactly`] is ITK's `ForegroundValue` equality (the SimpleITK
+//! parity path); [`Foreground::BINARY_MASK`] (`v > 0.5`) lets a `255` mask
+//! vote, as for [`super::voting_binary::VotingBinaryImageFilter`] (#1623).
 //!
 //! # Boundary
 //!
@@ -32,6 +38,7 @@
 //! (which uses a shrink window), this clamps the boundary to match ITK on 2-D
 //! and bordering voxels.
 
+use super::types::Foreground;
 use ritk_image::tensor::Backend;
 use ritk_image::Image;
 use ritk_tensor_ops::{extract_vec_infallible, rebuild};
@@ -43,8 +50,8 @@ pub struct VotingBinaryHoleFillingImageFilter {
     pub radius: [usize; 3],
     /// Votes above the half-window majority required to fill. ITK default `1`.
     pub majority_threshold: usize,
-    /// Foreground intensity. ITK default `1.0`.
-    pub foreground_value: f32,
+    /// Foreground predicate. Default `Exactly(1.0)` (ITK `ForegroundValue = 1`).
+    pub foreground: Foreground,
     /// Background intensity. ITK default `0.0`.
     pub background_value: f32,
 }
@@ -54,13 +61,13 @@ impl VotingBinaryHoleFillingImageFilter {
     pub fn new(
         radius: [usize; 3],
         majority_threshold: usize,
-        foreground_value: f32,
+        foreground: impl Into<Foreground>,
         background_value: f32,
     ) -> Self {
         Self {
             radius,
             majority_threshold,
-            foreground_value,
+            foreground: foreground.into(),
             background_value,
         }
     }
@@ -103,7 +110,8 @@ impl VotingBinaryHoleFillingImageFilter {
     fn hole_fill_flat(&self, vals: &[f32], dims: [usize; 3]) -> Vec<f32> {
         let [nz, ny, nx] = dims;
         let [rz, ry, rx] = self.radius;
-        let fg = self.foreground_value;
+        let inside = self.foreground.classify(vals);
+        let fg = self.foreground.output_value();
         let window = (2 * rz + 1) * (2 * ry + 1) * (2 * rx + 1);
         let threshold = (window - 1) / 2 + self.majority_threshold;
 
@@ -114,7 +122,7 @@ impl VotingBinaryHoleFillingImageFilter {
         // PERF-378-01: parallelise over flat voxel index — clamp-boundary window read
         // is read-only from vals; no inter-voxel write dependency; bit-identical to serial.
         moirai::map_collect_index_with::<moirai::Adaptive, _, _>(vals.len(), |flat| {
-            if vals[flat] == fg {
+            if inside[flat] {
                 return fg;
             }
             let iz = flat / slab;
@@ -130,7 +138,7 @@ impl VotingBinaryHoleFillingImageFilter {
                     let base = (zz * ny + yy) * nx;
                     for dx in -rx..=rx {
                         let xx = (ix as isize + dx).clamp(0, snx - 1) as usize;
-                        if vals[base + xx] == fg {
+                        if inside[base + xx] {
                             count += 1;
                         }
                     }
@@ -142,6 +150,16 @@ impl VotingBinaryHoleFillingImageFilter {
                 bg
             }
         })
+    }
+
+    /// The filter for every pass after the first: its predicate is
+    /// [`Foreground::output_predicate`], so the next pass recognises the
+    /// binary output of the previous one (identical for `Exactly`).
+    fn later_pass(&self) -> Self {
+        Self {
+            foreground: self.foreground.output_predicate(),
+            ..*self
+        }
     }
 
     /// Apply the hole-filling pass repeatedly, up to `max_iterations` times,
@@ -162,8 +180,9 @@ impl VotingBinaryHoleFillingImageFilter {
         }
         let mut current = self.apply(image);
         let mut prev = extract_vec_infallible(&current).0;
+        let later = self.later_pass();
         for _ in 1..max_iterations {
-            let next = self.apply(&current);
+            let next = later.apply(&current);
             let next_vals = extract_vec_infallible(&next).0;
             let changed = next_vals != prev;
             current = next;
@@ -200,8 +219,9 @@ impl VotingBinaryHoleFillingImageFilter {
         if max_iterations > 0 {
             let mut prev = self.hole_fill_flat(&current, dims);
             current = prev.clone();
+            let later = self.later_pass();
             for _ in 1..max_iterations {
-                let next = self.hole_fill_flat(&current, dims);
+                let next = later.hole_fill_flat(&current, dims);
                 let changed = next != prev;
                 current = next.clone();
                 if !changed {

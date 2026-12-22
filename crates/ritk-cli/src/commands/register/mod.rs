@@ -71,7 +71,7 @@ fn parse_demons_variant(s: &str) -> Result<ritk_registration::demons::DemonsVari
 /// Rejects any value that is not a finite positive float.
 fn parse_gaussian_sigma(s: &str) -> Result<GaussianSigma, String> {
     let v: f64 = s.parse().map_err(|e| format!("invalid float: {e}"))?;
-    GaussianSigma::new(v).ok_or_else(|| format!("sigma must be > 0, got {v}"))
+    GaussianSigma::try_new(v).map_err(|e| e.to_string())
 }
 
 // ── CLI types ────────────────────────────────────────────────────────────────

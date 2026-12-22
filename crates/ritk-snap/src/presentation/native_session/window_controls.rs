@@ -38,6 +38,13 @@ pub(super) enum Menu {
 pub(super) enum WindowAction {
     OpenMenu(Menu),
     OpenStudy,
+    #[cfg(not(target_arch = "wasm32"))]
+    OpenRegisteredWorkspace,
+    #[cfg(not(target_arch = "wasm32"))]
+    Registered {
+        pane: usize,
+        control: super::registered_controls::Control,
+    },
     AddStudy,
     Labels(super::labels::LabelAction),
     #[cfg(not(target_arch = "wasm32"))]
@@ -49,6 +56,8 @@ pub(super) enum WindowAction {
     OpenExportedCopy,
     #[cfg(not(target_arch = "wasm32"))]
     RepairStudy,
+    #[cfg(not(target_arch = "wasm32"))]
+    ExportCorrected,
     #[cfg(not(target_arch = "wasm32"))]
     RigidRegistration,
     OpenSeriesPicker,
@@ -101,6 +110,7 @@ pub(super) enum WindowAction {
     AlignCurrentSlices,
     ToggleReferenceLines,
     ToggleOverlay,
+    ToggleGraphicOverlays,
     ToggleAnonymizedOverlay,
     ToggleCine,
     StepEnhancedPetVolume(isize),
@@ -153,6 +163,10 @@ impl WindowAction {
     /// Defer catalog replacement until all input routed against the old frame has run.
     pub(super) fn opens_study(self) -> bool {
         if self == Self::OpenExportedCopy {
+            return true;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self == Self::OpenRegisteredWorkspace {
             return true;
         }
         matches!(self, Self::OpenStudy | Self::AddStudy)
@@ -259,6 +273,11 @@ impl WindowChrome {
     #[cfg(test)]
     pub(super) const fn multi_series_dialog_is_open(&self) -> bool {
         self.multi_series_dialog.is_some()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn blocks_patient_tab(&self) -> bool {
+        self.open_menu.is_some() || self.multi_series_dialog.is_some() || self.calibration.is_some()
     }
 
     #[cfg(test)]

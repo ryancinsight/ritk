@@ -4,8 +4,8 @@ use anyhow::{bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use coeus_core::SequentialBackend;
 use image::{codecs::png::PngEncoder, ColorType, ImageEncoder};
-use ritk_analyze::{read_analyze, write_analyze};
-use ritk_image::{file_axes_direction, Image};
+use ritk_analyze::{analyze_direction, read_analyze, write_analyze};
+use ritk_image::Image;
 use ritk_spatial::{Point, Spacing};
 use std::fmt::Write as _;
 use std::fs::OpenOptions;
@@ -64,7 +64,7 @@ fn make_volume(values: Vec<f32>) -> Result<Volume> {
         SHAPE,
         Point::new([3.0, -4.5, 8.0]),
         Spacing::new([2.0, 1.5, 0.75]),
-        file_axes_direction(),
+        analyze_direction(),
         &SequentialBackend,
     )
     .context("construct deterministic Analyze example volume")

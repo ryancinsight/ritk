@@ -1,5 +1,6 @@
 //! Rectify classic and Enhanced CT planes in patient space before any depth interpolation.
 
+use super::super::geometry::{same_orientation, same_pixel_spacing};
 use super::{
     allocate_decoded_buffer, dot, DicomReadBudget, DicomReadMetadata, Result, StoredPaddingMask,
 };
@@ -71,7 +72,11 @@ impl Rectification {
         };
         for plane in planes.clone() {
             let s = plane?;
-            if s.orientation != iop || s.spacing != pitch {
+            // The first slice's basis and pitch are the consensus, as for the
+            // volume direction and spacing. Accept the DS rounding the scan
+            // accepts (#1569): an exact comparison silently dropped the plan
+            // for `0.939693` against `0.9396926`, re-opening #1186.
+            if !same_orientation(s.orientation, iop) || !same_pixel_spacing(s.spacing, pitch) {
                 return None;
             }
             let shift = offset(s.position);
@@ -204,5 +209,76 @@ mod tests {
         let (_, excluded) = plan.apply(&pixels, &mask, [2, 2], &DicomReadBudget::DEFAULT)?;
         assert_eq!(excluded.is_padding(13), Some(true));
         Ok(())
+    }
+
+    /// 100 planes of a 20° gantry tilt about the row axis with Δz = 2.5 mm:
+    /// the table moves along +z while the column axis is tilted, so slice k
+    /// sits k·Δz·sin θ along the column axis from slice 0 (#1186). `encode`
+    /// gives slice k's IOP column components and PixelSpacing as DS strings.
+    fn tilted_stack(encode: impl Fn(usize) -> ([&'static str; 2], &'static str)) -> Vec<Plane> {
+        (0..100)
+            .map(|k| {
+                let ([cy, cz], ps) = encode(k);
+                let [cy, cz, ps] = [cy, cz, ps].map(|v| v.parse::<f64>().expect("DS value"));
+                Plane {
+                    position: [0., 0., 2.5 * k as f64],
+                    orientation: [1., 0., 0., 0., cy, cz],
+                    spacing: [ps, ps],
+                }
+            })
+            .collect()
+    }
+
+    /// #1569: slices whose IOP and PixelSpacing differ only by DS rounding
+    /// (6- vs 7-decimal cos/sin 20°, `0.48828125` vs `0.488281`) are the
+    /// stack the scan accepts at `IOP_CONSISTENCY_THRESHOLD`, so they must be
+    /// rectified exactly like the uniformly encoded stack, not skipped.
+    #[test]
+    fn ds_rounding_differences_do_not_skip_tilt_rectification() {
+        let uniform = tilted_stack(|_| (["0.939693", "-0.34202"], "0.48828125"));
+        let mixed = tilted_stack(|k| {
+            if k % 2 == 0 {
+                (["0.939693", "-0.34202"], "0.48828125")
+            } else {
+                (["0.9396926", "-0.3420201"], "0.488281")
+            }
+        });
+        let plan = |planes: &[Plane]| {
+            Rectification::from_planes([512, 512], planes.iter().copied().map(Some))
+        };
+        let reference = plan(&uniform).expect("uniform tilted stack is rectified");
+        let rounded = plan(&mixed).expect("DS-rounded tilted stack is rectified");
+        assert_eq!(rounded.size, reference.size);
+        assert_eq!(rounded.origin, reference.origin);
+        assert_eq!(rounded.offsets, reference.offsets);
+        // Slice 99 moves 99·2.5·sin 20° / 0.48828125 ≈ 173.4 rows against the column axis.
+        let last = reference.offsets[99][0] - reference.offsets[0][0];
+        assert!(
+            (last + 99. * 2.5 * 0.34202 / 0.48828125).abs() < 1e-3,
+            "{last}"
+        );
+    }
+
+    /// A stack the scan rejects as two orientations still gets no plan.
+    #[test]
+    fn orientation_change_beyond_ds_rounding_skips_rectification() {
+        let rotated = tilted_stack(|k| {
+            if k == 50 {
+                (["0.9390", "-0.3440"], "0.48828125")
+            } else {
+                (["0.939693", "-0.34202"], "0.48828125")
+            }
+        });
+        assert!(Rectification::from_planes([4, 4], rotated.into_iter().map(Some)).is_none());
+        let respaced = tilted_stack(|k| {
+            let ps = if k == 50 { "0.4885" } else { "0.48828125" };
+            (["0.939693", "-0.34202"], ps)
+        });
+        assert!(Rectification::from_planes([4, 4], respaced.into_iter().map(Some)).is_none());
+        let undefined = tilted_stack(|k| {
+            let cy = if k == 50 { "NaN" } else { "0.939693" };
+            ([cy, "-0.34202"], "0.48828125")
+        });
+        assert!(Rectification::from_planes([4, 4], undefined.into_iter().map(Some)).is_none());
     }
 }

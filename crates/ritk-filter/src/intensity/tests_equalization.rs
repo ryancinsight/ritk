@@ -176,3 +176,25 @@ fn apply_output_in_global_range() {
         );
     }
 }
+
+// ── #1468: shared bin grid ────────────────────────────────────────────────
+
+#[test]
+fn global_he_nan_padding_does_not_compress_the_range() {
+    // 10 % NaN padding: the brightest finite voxel must still map to v_max,
+    // not v_min + 0.9 · span (the CDF is normalised by the finite count).
+    let mut vals: Vec<f32> = (0..90).map(|i| i as f32).collect();
+    vals.extend(std::iter::repeat_n(f32::NAN, 10));
+    let out = histogram_equalize_global(&vals, 256);
+    assert_eq!(out[89], 89.0);
+    assert!(out[90..].iter().all(|v| v.is_nan()));
+}
+
+#[test]
+fn global_he_uses_bins_equal_intervals() {
+    // Two bins over [0, 1]: 0.4 is in bin 0 and 0.6 in bin 1. With `bins − 1`
+    // intervals every value below 1 shared bin 0 and mapped to 0.75.
+    let vals = [0.0_f32, 0.4, 0.6, 1.0];
+    let out = histogram_equalize_global(&vals, 2);
+    assert_eq!(out, vec![0.5, 0.5, 1.0, 1.0]);
+}

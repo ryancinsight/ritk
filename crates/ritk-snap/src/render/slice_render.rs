@@ -155,7 +155,7 @@ impl RgbaImage {
         Self::new(size, pixels)
     }
 
-    #[cfg(all(not(target_arch = "wasm32"), test))]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn into_parts(self) -> ([usize; 2], Box<[u8]>) {
         (self.size, self.pixels)
     }

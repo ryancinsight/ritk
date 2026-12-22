@@ -134,7 +134,13 @@ pub(super) fn extract_dicom_metadata(
         exact_pixels: None,
         jpeg2000_sign_conflict: false,
         mr_stack: None,
+        overlay_planes: Vec::new(),
     };
+
+    // Stored graphic overlays (60xx) decode with the instance. A malformed
+    // group is the decoder's typed error and fails the read, matching the
+    // contract of `decode_overlay_planes`.
+    slice_meta.overlay_planes = crate::format::overlay::decode_overlay_planes(obj)?;
 
     // --- Per-slice fields ---
     if slice_meta.sop_instance_uid.is_none()
@@ -259,7 +265,7 @@ pub(super) fn extract_dicom_metadata(
         .map(|value| slice_meta.value_unit.sample(value));
     slice_meta.window_width = first_voi_value(DicomTag::new(0x0028, 0x1051))
         .filter(|width| *width > 0.0)
-        .map(|value| slice_meta.value_unit.sample(value));
+        .map(|value| slice_meta.value_unit.interval(value));
     if let Ok(elem) = obj.element(DicomTag::new(0x0018, 0x1120)) {
         slice_meta.gantry_tilt = elem
             .to_str()
@@ -439,7 +445,12 @@ pub(super) fn extract_dicom_metadata(
         }
     }
 
-    preserve_unhandled_elements(obj, &mut slice_meta.preservation);
+    preserve_unhandled_elements(
+        obj,
+        &mut slice_meta.preservation,
+        slice_meta.sop_class_uid.as_deref().map(classify_sop_class)
+            == Some(SopClassKind::PetImageStorage),
+    );
     Ok((slice_meta, file_dim))
 }
 

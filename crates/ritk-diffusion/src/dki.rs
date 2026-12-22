@@ -44,7 +44,9 @@ use coeus_optim::{
     levenberg_marquardt, LeastSquaresProblem, LeastSquaresReport, LevenbergMarquardtConfig,
     ProblemError,
 };
-use ritk_diffusion_scheme::{DiffusionWeighting, GradientFrame, GradientScheme};
+use ritk_diffusion_scheme::{
+    diffusivity_from_mm2_per_s, DiffusionWeighting, GradientFrame, GradientScheme,
+};
 
 use crate::dti::{self, DtiConfig, DtiError};
 
@@ -412,10 +414,43 @@ impl DiffusionKurtosisTensor {
         self.frame
     }
 
+    /// Predicted signal at a unit gradient direction using a typed weighting.
+    ///
+    /// Computes both `b · D(g)` and `b · MD` through
+    /// [`DiffusionWeighting::attenuation_exponent`] in canonical SI units.
+    ///
+    /// ```compile_fail
+    /// use ritk_diffusion::dki::DiffusionKurtosisTensor;
+    /// use ritk_diffusion_scheme::diffusivity_from_mm2_per_s;
+    ///
+    /// fn check(tensor: &DiffusionKurtosisTensor) {
+    ///     let d = diffusivity_from_mm2_per_s(1.0e-3);
+    ///     let _ = tensor.predict_signal_weighted([1.0, 0.0, 0.0], d);
+    /// }
+    /// ```
+    #[must_use]
+    pub fn predict_signal_weighted(
+        &self,
+        direction: [f64; 3],
+        weighting: DiffusionWeighting,
+    ) -> f64 {
+        let b_d = *weighting
+            .attenuation_exponent(diffusivity_from_mm2_per_s(self.quadratic_form(direction)))
+            .as_base();
+        let b_md = *weighting
+            .attenuation_exponent(diffusivity_from_mm2_per_s(self.md()))
+            .as_base();
+        let w_app = compute_w_contraction(&self.elements_w, direction);
+        self.baseline_signal * (-b_d + (b_md.powi(2) / 6.0) * w_app).exp()
+    }
+
     /// Predicted signal at a unit gradient direction for a given b-value
     /// using the full DKI model.
     #[must_use]
     pub fn predict_signal(&self, direction: [f64; 3], b_value: f64) -> f64 {
+        if let Ok(weighting) = DiffusionWeighting::from_seconds_per_square_millimeter(b_value) {
+            return self.predict_signal_weighted(direction, weighting);
+        }
         let d_app = self.quadratic_form(direction);
         let md = self.md();
         let w_app = compute_w_contraction(&self.elements_w, direction);
@@ -472,8 +507,8 @@ fn compute_w_contraction(w: &[f64; 15], g: [f64; 3]) -> f64 {
 /// Parameters are `[Dxx, ..., Dyz, W_xxxx, ..., W_xyxz]` (21 elements).
 /// Each residual is `ln(S_i/S₀) + b_i·D(g_i) − (b_i²/6)·MD²·W(g_i)`.
 struct DkiProblem<'a> {
-    /// Cached b-values for each DWI acquisition.
-    b_values: &'a [f64],
+    /// Cached typed diffusion weightings for each DWI acquisition.
+    weightings: &'a [DiffusionWeighting],
     /// Cached gradient directions [gx, gy, gz] for each DWI acquisition.
     directions: &'a [[f64; 3]],
     /// Normalised log-signals `ln(S_i/S₀)` for each DWI acquisition.
@@ -492,22 +527,26 @@ impl LeastSquaresProblem<f64> for DkiProblem<'_> {
     fn residuals(&self, parameters: &[f64], residuals: &mut [f64]) -> Result<(), ProblemError> {
         let d = &parameters[D_OFFSET..D_OFFSET + 6];
         let w = &parameters[W_OFFSET..W_OFFSET + 15];
-        let md = (d[0] + d[1] + d[2]) / 3.0;
+        let md = diffusivity_from_mm2_per_s((d[0] + d[1] + d[2]) / 3.0);
 
         for (i, slot) in residuals.iter_mut().enumerate() {
-            let b = self.b_values[i];
+            let b = self.weightings[i];
             let [gx, gy, gz] = self.directions[i];
 
-            let d_app = d[0] * gx * gx
-                + d[1] * gy * gy
-                + d[2] * gz * gz
-                + 2.0 * d[3] * gx * gy
-                + 2.0 * d[4] * gx * gz
-                + 2.0 * d[5] * gy * gz;
+            let d_app = diffusivity_from_mm2_per_s(
+                d[0] * gx * gx
+                    + d[1] * gy * gy
+                    + d[2] * gz * gz
+                    + 2.0 * d[3] * gx * gy
+                    + 2.0 * d[4] * gx * gz
+                    + 2.0 * d[5] * gy * gz,
+            );
 
             let w_app = compute_w_contraction_slice(w, gx, gy, gz);
+            let b_d = *b.attenuation_exponent(d_app).as_base();
+            let b_md = *b.attenuation_exponent(md).as_base();
 
-            let predicted = -b * d_app + (b.powi(2) / 6.0) * md.powi(2) * w_app;
+            let predicted = -b_d + (b_md.powi(2) / 6.0) * w_app;
             *slot = self.log_signals[i] - predicted;
         }
         Ok(())
@@ -516,35 +555,36 @@ impl LeastSquaresProblem<f64> for DkiProblem<'_> {
     fn jacobian(&self, parameters: &[f64], jacobian: &mut [f64]) -> Result<(), ProblemError> {
         let d = &parameters[D_OFFSET..D_OFFSET + 6];
         let w = &parameters[W_OFFSET..W_OFFSET + 15];
-        let md = (d[0] + d[1] + d[2]) / 3.0;
-        let md_sq = md * md;
+        let md = diffusivity_from_mm2_per_s((d[0] + d[1] + d[2]) / 3.0);
 
         for (i, (b, [gx, gy, gz])) in self
-            .b_values
+            .weightings
             .iter()
             .copied()
             .zip(self.directions.iter().copied())
             .enumerate()
         {
             let w_app = compute_w_contraction_slice(w, gx, gy, gz);
+            let b_val = b.seconds_per_square_millimeter();
+            let b_md = *b.attenuation_exponent(md).as_base();
 
             let base = i * PARAMETER_COUNT;
 
             // ── D derivatives ──────────────────────────────────────────────
             // ∂r/∂Dkk = b·g_k² − (b²/9)·MD·W(g)   (MD derivative via chain rule)
             // ∂r/∂Dkl = 2·b·g_k·g_l                (no MD dependence for off-diag)
-            let md_term = -(b.powi(2) / 9.0) * md * w_app;
+            let md_term = -(b_val * b_md / 9.0) * w_app;
 
-            jacobian[base] = b * gx * gx + md_term; // Dxx
-            jacobian[base + 1] = b * gy * gy + md_term; // Dyy
-            jacobian[base + 2] = b * gz * gz + md_term; // Dzz
-            jacobian[base + 3] = 2.0 * b * gx * gy; // Dxy
-            jacobian[base + 4] = 2.0 * b * gx * gz; // Dxz
-            jacobian[base + 5] = 2.0 * b * gy * gz; // Dyz
+            jacobian[base] = b_val * gx * gx + md_term; // Dxx
+            jacobian[base + 1] = b_val * gy * gy + md_term; // Dyy
+            jacobian[base + 2] = b_val * gz * gz + md_term; // Dzz
+            jacobian[base + 3] = 2.0 * b_val * gx * gy; // Dxy
+            jacobian[base + 4] = 2.0 * b_val * gx * gz; // Dxz
+            jacobian[base + 5] = 2.0 * b_val * gy * gz; // Dyz
 
             // ── W derivatives ──────────────────────────────────────────────
             // ∂r/∂W_j = −(b²/6)·MD²·m_j·(g-power monomial)
-            let factor = -(b.powi(2) / 6.0) * md_sq;
+            let factor = -(b_md.powi(2) / 6.0);
             for (j, element) in W_ELEMENTS.iter().enumerate() {
                 jacobian[base + W_OFFSET + j] = factor * element.monomial(gx, gy, gz);
             }
@@ -605,7 +645,7 @@ pub struct PreparedDki<'a> {
     diagnostics: Arc<DkiSchemeDiagnostics>,
     b0_indices: Vec<usize>,
     dwi_indices: Vec<usize>,
-    b_values: Vec<f64>,
+    weightings: Vec<DiffusionWeighting>,
     directions: Vec<[f64; 3]>,
 }
 
@@ -620,14 +660,11 @@ impl<'a> PreparedDki<'a> {
             return Err(KtiError::UnidentifiableScheme { diagnostics });
         }
         let dwi_indices = scheme.dwi_indices(config.b0_threshold());
-        let (b_values, directions) = dwi_indices
+        let (weightings, directions) = dwi_indices
             .iter()
             .map(|&i| {
                 let entry = &scheme.directions()[i];
-                (
-                    entry.weighting().seconds_per_square_millimeter(),
-                    entry.direction().to_array(),
-                )
+                (entry.weighting(), entry.direction().to_array())
             })
             .unzip();
         Ok(Self {
@@ -636,7 +673,7 @@ impl<'a> PreparedDki<'a> {
             diagnostics: Arc::new(diagnostics),
             b0_indices: scheme.b0_indices(config.b0_threshold()),
             dwi_indices,
-            b_values,
+            weightings,
             directions,
         })
     }
@@ -717,7 +754,7 @@ fn fit_prepared(
     initial[..6].copy_from_slice(dti_tensor.elements());
 
     let problem = DkiProblem {
-        b_values: &prepared.b_values,
+        weightings: &prepared.weightings,
         directions: &prepared.directions,
         log_signals,
     };

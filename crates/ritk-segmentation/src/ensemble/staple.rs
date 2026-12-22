@@ -145,7 +145,7 @@ pub fn staple(raters: &[Vec<f32>], max_iter: usize, tol: f64) -> StapleResult {
     let mut d = vec![false; k * n];
     for (k_idx, r) in raters.iter().enumerate() {
         for (i, &v) in r.iter().enumerate() {
-            d[k_idx * n + i] = v > crate::morphology::FOREGROUND_THRESHOLD;
+            d[k_idx * n + i] = v > ritk_statistics::FOREGROUND_THRESHOLD;
         }
     }
 

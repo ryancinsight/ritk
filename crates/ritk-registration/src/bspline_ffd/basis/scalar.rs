@@ -12,20 +12,12 @@
 /// Evaluate the four cubic B-spline basis values at parameter `t ∈ [0, 1]`.
 ///
 /// Returns `[β₃₀(t), β₃₁(t), β₃₂(t), β₃₃(t)]`. These sum to 1.0 (partition
-/// of unity) and are non-negative on `[0, 1]`.
+/// of unity) and are non-negative on `[0, 1]`. The polynomials are the single
+/// generic kernel shared with the Mattes Parzen window
+/// (`ritk_statistics::information::parzen::cubic_bspline_weights`).
 #[inline]
 pub fn cubic_bspline_basis(t: f64) -> [f64; 4] {
-    let t2 = t * t;
-    let t3 = t2 * t;
-    let omt = 1.0 - t;
-    let omt3 = omt * omt * omt;
-
-    [
-        omt3 / 6.0,
-        (3.0 * t3 - 6.0 * t2 + 4.0) / 6.0,
-        (-3.0 * t3 + 3.0 * t2 + 3.0 * t + 1.0) / 6.0,
-        t3 / 6.0,
-    ]
+    ritk_statistics::information::parzen::cubic_bspline_weights(t)
 }
 
 /// Pre-computed B-spline basis data for one axis.

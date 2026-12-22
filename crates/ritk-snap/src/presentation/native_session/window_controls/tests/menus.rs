@@ -27,6 +27,10 @@ fn file_menu_routes_study_open_repair_and_exit_commands() {
     );
     assert_eq!(
         layout.action_at(20.0, 128.0, None),
+        Some(WindowAction::OpenRegisteredWorkspace)
+    );
+    assert_eq!(
+        layout.action_at(20.0, 156.0, None),
         Some(WindowAction::Exit)
     );
 }
@@ -275,6 +279,35 @@ fn comparison_layout_exposes_the_cursor_and_orthogonal_layout_keeps_its_overlays
             Some(action)
         );
     }
+}
+
+#[test]
+fn view_menu_graphic_overlays_row_sits_beside_the_clinical_overlay() {
+    let app = SnapApp::default();
+    let view_menu = ChromeLayout::new(
+        1_280,
+        800,
+        Some(Menu::View),
+        &app,
+        true,
+        WorkspaceLayout::Orthogonal,
+    )
+    .expect("orthogonal View menu layout");
+    let (x, y) = view_menu
+        .action_center(WindowAction::ToggleGraphicOverlays)
+        .expect("graphic overlays row has a visible hit target");
+    assert_eq!(
+        view_menu.action_at(f64::from(x), f64::from(y), None),
+        Some(WindowAction::ToggleGraphicOverlays)
+    );
+    let (overlay_x, overlay_y) = view_menu
+        .action_center(WindowAction::ToggleOverlay)
+        .expect("clinical overlay row has a visible hit target");
+    assert_eq!(x, overlay_x, "both overlay rows share the menu column");
+    assert!(
+        y > overlay_y,
+        "graphic overlays row renders below the clinical overlay row"
+    );
 }
 
 #[test]

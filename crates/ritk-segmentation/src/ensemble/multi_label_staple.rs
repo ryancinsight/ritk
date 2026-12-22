@@ -79,29 +79,13 @@ pub fn multi_label_staple(
     let mut conf = vec![0.0f64; k * rows * row];
     let cidx = |kk: usize, j: usize, ci: usize| (kk * rows + j) * row + ci;
 
-    // --- Init from majority voting (ties -> undecided = l) ---
-    let mut counts = vec![0u32; l];
+    // --- Init from majority voting (ties -> undecided = l), via the shared
+    // `LabelVoting` counter (#1613) ---
+    let mut counter = crate::labeling::VoteCounter::new();
     for vox in 0..n {
-        for c in counts.iter_mut() {
-            *c = 0;
-        }
-        for kk in 0..k {
-            counts[dl(vox, kk)] += 1;
-        }
-        let maxc = *counts
-            .iter()
-            .max()
-            .expect("infallible: validated precondition");
-        let winners = counts.iter().filter(|&&c| c == maxc).count();
-        let consensus = if winners == 1 {
-            counts
-                .iter()
-                .position(|&c| c == maxc)
-                .expect("infallible: validated precondition")
-        } else {
-            l // undecided
-        };
-        if consensus < l {
+        let vote = counter.vote((0..k).map(|kk| d[vox * k + kk]));
+        if vote.unique {
+            let consensus = vote.label as usize;
             for kk in 0..k {
                 conf[cidx(kk, dl(vox, kk), consensus)] += 1.0;
             }

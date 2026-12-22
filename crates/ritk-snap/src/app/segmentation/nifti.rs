@@ -9,8 +9,13 @@ use ritk_nifti::{NiftiDocument, SpatialFormRelation};
 use std::path::Path;
 
 pub(crate) fn read(path: &Path, volume: &LoadedVolume) -> Result<LabelMap> {
-    let grid = Grid::new(volume)?;
     let document = NiftiDocument::read(path).context("cannot decode NIfTI labels")?;
+    read_document(&document, volume)
+}
+
+/// Decode labels from a previously verified byte snapshot on the same grid.
+pub(crate) fn read_document(document: &NiftiDocument, volume: &LoadedVolume) -> Result<LabelMap> {
+    let grid = Grid::new(volume)?;
     let header = document.header();
     ensure!(
         (header.sform_code > 0 || header.qform_code > 0)
@@ -20,7 +25,6 @@ pub(crate) fn read(path: &Path, volume: &LoadedVolume) -> Result<LabelMap> {
     let series = document
         .to_stored_series()
         .context("invalid NIfTI geometry or samples")?;
-    drop(document);
     let [mask] = series.volumes() else {
         anyhow::bail!("expected a single NIfTI segmentation volume");
     };

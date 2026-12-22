@@ -13,6 +13,7 @@ name = "ritk"
 path = "src/main.rs"
 
 [dependencies]
+aequitas = { workspace = true }
 ritk-core = { path = "../ritk-core", version = "0.14.0" }
 ritk-image = { path = "../ritk-image", version = "0.8.0" }
 ritk-spatial = { workspace = true }

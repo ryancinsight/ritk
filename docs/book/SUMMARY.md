@@ -103,3 +103,7 @@
 - [Moirai Parallel Execution Backend](moirai_execution.md)
 - [Coeus Tensor Integration](coeus_integration.md)
 - [Leto Operations Integration](leto_integration.md)
+
+# Part VII — Parity and Coverage
+
+- [SimpleITK Parity](simpleitk_parity.md)

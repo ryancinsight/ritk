@@ -380,6 +380,7 @@ fn native_color_from_series_preserves_values_and_metadata() {
         exact_pixels: None,
         jpeg2000_sign_conflict: false,
         mr_stack: None,
+        overlay_planes: Vec::new(),
     };
 
     let metadata = DicomReadMetadata {

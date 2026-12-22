@@ -127,6 +127,11 @@ pub(crate) fn sform_from_internal_lps_metadata(
     }
 }
 
+/// Flatten a 3×3 direction-cosine matrix to row-major order.
+pub(crate) fn direction_row_major(direction: &Direction<3>) -> [f64; 9] {
+    std::array::from_fn(|index| direction.0[(index / 3, index % 3)])
+}
+
 fn ras_affine_to_lps_file_axes(affine: [[f64; 4]; 4]) -> [[f64; 4]; 3] {
     [
         [-affine[0][0], -affine[0][1], -affine[0][2], -affine[0][3]],

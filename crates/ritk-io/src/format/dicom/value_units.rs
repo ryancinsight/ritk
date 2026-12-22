@@ -1,8 +1,9 @@
 //! Units of DICOM scalar values after the modality transform.
 
 use super::sop_class::{classify_sop_class, SopClassKind};
+use aequitas::systems::ct::{HuDifference, StandardHu};
 use aequitas::systems::si::{
-    quantities::{ActivityConcentration, Dimensionless, MassDensity},
+    quantities::{ActivityConcentration, MassDensity},
     units::{BecquerelPerMilliliter, GramPerCubicCentimeter},
 };
 use anyhow::{bail, Result};
@@ -16,7 +17,7 @@ pub enum DicomValueUnit {
     /// No quantitative unit is declared or established by the storage class.
     #[default]
     Unspecified,
-    /// Hounsfield units, a dimensionless CT attenuation scale with water at 0.
+    /// Hounsfield units, a calibrated CT attenuation coordinate with water at 0.
     Hounsfield,
     /// Radionuclide activity concentration in Bq/mL at the DICOM boundary.
     ActivityConcentration,
@@ -42,7 +43,13 @@ impl DicomValueUnit {
     #[must_use]
     pub fn sample(&self, value: f64) -> DicomModalityValue {
         match self {
-            Self::Hounsfield => DicomModalityValue::Hounsfield(Dimensionless::from_base(value)),
+            Self::Hounsfield => StandardHu::try_from_hu(value).map_or_else(
+                || DicomModalityValue::Unmapped {
+                    unit: self.clone(),
+                    value,
+                },
+                DicomModalityValue::Hounsfield,
+            ),
             Self::ActivityConcentration => {
                 DicomModalityValue::ActivityConcentration(ActivityConcentration::from_unit::<
                     BecquerelPerMilliliter,
@@ -61,13 +68,30 @@ impl DicomValueUnit {
             },
         }
     }
+
+    /// Interpret a width or difference in decoded modality units.
+    #[must_use]
+    pub fn interval(&self, value: f64) -> DicomModalityValue {
+        if *self == Self::Hounsfield {
+            return HuDifference::try_from_hu(value).map_or_else(
+                || DicomModalityValue::Unmapped {
+                    unit: self.clone(),
+                    value,
+                },
+                DicomModalityValue::HounsfieldDifference,
+            );
+        }
+        self.sample(value)
+    }
 }
 
 /// A decoded scalar, rescale offset, or window value in its modality units.
 #[derive(Debug, Clone, PartialEq)]
 pub enum DicomModalityValue {
-    /// The Hounsfield scale is dimensionless and has a CT-specific meaning.
-    Hounsfield(Dimensionless),
+    /// An absolute coordinate on the standard CT attenuation scale.
+    Hounsfield(StandardHu),
+    /// A difference or window width on the standard CT attenuation scale.
+    HounsfieldDifference(HuDifference),
     /// Radionuclide concentration.
     ActivityConcentration(ActivityConcentration),
     /// Mass per unit volume.
@@ -93,7 +117,8 @@ impl DicomModalityValue {
     #[must_use]
     pub fn dicom_value(&self) -> f64 {
         match self {
-            Self::Hounsfield(value) => value.into_base(),
+            Self::Hounsfield(value) => value.into_hu(),
+            Self::HounsfieldDifference(value) => value.into_hu(),
             Self::ActivityConcentration(value) => value.in_unit::<BecquerelPerMilliliter>(),
             Self::MassConcentration(value) => value.into_base(),
             Self::StandardizedUptake { value, .. } => value.in_unit::<GramPerCubicCentimeter>(),
@@ -125,8 +150,17 @@ pub(super) fn declared_rescale_unit(obj: &Dataset) -> Option<DicomValueUnit> {
 /// An explicit modality transform unit takes precedence over default CT HU.
 pub(super) fn resolve_value_unit(obj: &Dataset, class: Option<&str>) -> DicomValueUnit {
     let kind = class.map(classify_sop_class);
-    if kind == Some(SopClassKind::PetImageStorage)
-        && let Some(units) = read_text(obj, 0x0054, 0x1001)
+    // Derived scalar secondary captures can preserve PET modality samples.
+    // Require an explicit, matching transform unit. A PT label alone cannot
+    // admit a screenshot or trigger radiopharmaceutical calibration.
+    let derived_pet = kind == Some(SopClassKind::SecondaryCaptureImageStorage)
+        && read_text(obj, 8, 0x60).is_some_and(|s| s.trim() == "PT")
+        && read_text(obj, 8, 8).is_some_and(|s| s.trim() == "DERIVED\\SECONDARY");
+    if let Some(units) = read_text(obj, 0x0054, 0x1001)
+        && (kind == Some(SopClassKind::PetImageStorage)
+            || (derived_pet
+                && matches!(units.trim(), "GML" | "BQML")
+                && read_text(obj, 0x28, 0x1054).is_some_and(|s| s.trim() == units.trim())))
     {
         return match units.trim() {
             "BQML" => DicomValueUnit::ActivityConcentration,

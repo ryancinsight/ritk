@@ -130,11 +130,11 @@ metis-web = { package = "metis-web", version = "0.5.0", git = "https://github.co
 metis-ui-lang = { package = "metis-ui-lang", version = "0.5.0", git = "https://github.com/ryancinsight/metis.git" }
 # Apollo FFT scratch caches use Eunomia complex values through Mnemosyne.
 mnemosyne = { package = "mnemosyne-memory", version = "0.11.0", default-features = false, features = ["std_tls", "eunomia"] }
-eunomia = { version = "0.13.5", default-features = false }
-tyche-core = { version = "0.7.0", default-features = false }
+eunomia = { version = "0.13.6", default-features = false }
+tyche-core = { version = "0.7.4", default-features = false }
 # AsterSlice exchanges Aequitas 0.11 dose quantities with Helios.
 # Retire this pin when the matching analysis package reaches crates.io.
-helios-analysis = { version = "0.3.0", git = "https://github.com/ryancinsight/helios.git", rev = "6ec8d17d1f99a17079ee1396262fcde56039c11e" }
+helios-analysis = { version = "0.3.0", git = "https://github.com/ryancinsight/helios.git", rev = "82b18376dade52a50e99b0c022ad64453e0b486d" }
 coeus-core = { version = "0.16.0" }
 coeus-tensor = { version = "0.16.0" }
 coeus-ops = { version = "0.16.0" }

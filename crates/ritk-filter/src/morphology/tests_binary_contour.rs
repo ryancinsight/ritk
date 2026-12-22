@@ -121,3 +121,42 @@ fn five_cube_center_interior_26conn() {
     let v = voxels(&out);
     assert_eq!(v[62], 0.0, "center of 5×5×5 should be interior (26-conn)");
 }
+
+/// An 8-bit `255` mask had no voxel equal to the `ForegroundValue` of `1`, so
+/// its contour was empty. Under the shared `Foreground::BINARY_MASK`
+/// predicate (`v > 0.5`) the 3×3×3 block in a 5×5×5 volume has its 26-voxel
+/// shell, written as `1` (#1623).
+#[test]
+fn binary_mask_predicate_contours_a_255_mask() {
+    let mut data = vec![0.0f32; 125];
+    for z in 1..4 {
+        for y in 1..4 {
+            for x in 1..4 {
+                data[z * 25 + y * 5 + x] = 255.0;
+            }
+        }
+    }
+    let img = make_image(data, [5, 5, 5]);
+    let equality = voxels(
+        &BinaryContourImageFilter::default()
+            .apply(&img)
+            .expect("infallible: validated precondition"),
+    );
+    assert!(
+        equality.iter().all(|&v| v == 0.0),
+        "Exactly(1) sees no foreground"
+    );
+
+    let filter = BinaryContourImageFilter::new(Connectivity::Face6, Foreground::BINARY_MASK);
+    let out = voxels(&filter.apply(&img).expect("infallible"));
+    assert_eq!(out[62], 0.0, "block centre is interior");
+    assert_eq!(out.iter().filter(|&&v| v == 1.0).count(), 26);
+    let native = filter
+        .apply_native(&img, &B::default())
+        .expect("host-addressable image");
+    assert_eq!(
+        voxels(&native),
+        out,
+        "apply and apply_native share one core"
+    );
+}

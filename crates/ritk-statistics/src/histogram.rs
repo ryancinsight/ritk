@@ -38,6 +38,7 @@ use ritk_image::tensor::Backend;
 use ritk_image::Image;
 use ritk_tensor_ops::extract_vec_infallible;
 
+use crate::binning::{BinGrid, DropOutOfRange};
 use crate::StatisticsError;
 
 /// Histogram counts over a fixed `[min, max]` range.
@@ -127,12 +128,7 @@ pub fn histogram_from_slice(
     if bins == 0 {
         return Err(StatisticsError::ZeroBins);
     }
-    if !min.is_finite() || !max.is_finite() {
-        return Err(StatisticsError::NonFiniteRange { min, max });
-    }
-    if min >= max {
-        return Err(StatisticsError::InvalidRange { min, max });
-    }
+    let grid = BinGrid::<DropOutOfRange>::uniform(min, max, bins)?;
     if let Some((index, &value)) = slice
         .iter()
         .enumerate()
@@ -146,27 +142,9 @@ pub fn histogram_from_slice(
         .try_reserve_exact(bins)
         .map_err(|_| StatisticsError::HistogramAllocationFailed { bins })?;
     counts.resize(bins, 0_usize);
-
-    // Δw = (max − min) / bins; bin index = floor((v − min) / Δw).
-    // We multiply by `inv_dw = bins / (max − min)` for one division
-    // outside the hot loop.
-    let inv_dw = bins as f64 / (f64::from(max) - f64::from(min));
-    let last = bins - 1;
-
-    for &v in slice {
-        if v < min || v > max {
-            continue;
-        }
-        // (v − min) · inv_dw ∈ [0, bins] because v ∈ [min, max].
-        let raw = (f64::from(v) - f64::from(min)) * inv_dw;
-        let mut k = raw as usize;
-        // Clamp floating-point edge cases: v == max → raw == bins → k == bins
-        // → must collapse into last bin per scipy convention.
-        if k > last {
-            k = last;
-        }
-        counts[k] = counts[k].saturating_add(1);
-    }
+    // The shared bin index (#1468): floor((v − min) / Δw) in f64, out-of-range
+    // samples dropped, v == max in the last bin.
+    grid.accumulate(slice.iter().copied(), &mut counts);
 
     Ok(Histogram {
         min,

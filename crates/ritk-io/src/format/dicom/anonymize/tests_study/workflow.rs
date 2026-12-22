@@ -91,7 +91,7 @@ fn workflow_step_repeated_in_another_object_blocks_both_outputs() -> TestResult 
     first.put(text(DicomTag::new(0x0040, 9), VR::SH, "STEPONLY"));
     let mut second = instance("1.2.3.10", "1.2.3.10.2", CT_IMAGE_STORAGE)?;
     second.put(text(
-        DicomTag::new(0x0018, 0x0010),
+        DicomTag::new(0x0008, 0x1090),
         VR::LO,
         "given to STEPONLY",
     ));

@@ -443,24 +443,32 @@ impl GrayscalePresentation {
         if series_has_lut && metadata.slices.is_empty() {
             return Err(GrayscalePresentationError::UnsupportedVoiLutSequence);
         }
+        // Only explicit VOI LUT Function (0028,1056) declarations take part
+        // in resolution: a slice that declares nothing has made no
+        // declaration, so it cannot conflict with another slice's declared
+        // function (ritk #1282). The single distinct explicit function is
+        // adopted; with none declared anywhere the volume defaults to
+        // Linear below.
         let mut resolved = None;
         for slice in &metadata.slices {
             let object = &slice.preservation.object;
-            let function = resolve_object_function(object)?.unwrap_or(VoiLutFunction::Linear);
+            let declared = resolve_object_function(object)?;
             let has_table = has_voi_table(object)
                 || (!has_voi_lut(object) && series_has_lut && has_voi_table(series_object));
             if (series_has_lut || has_voi_lut(object))
-                && slice_file_window(slice, || Some(function)).is_none()
+                && slice_file_window(slice, || declared).is_none()
                 && !has_table
             {
                 return Err(GrayscalePresentationError::UnsupportedVoiLutSequence);
             }
-            if let Some(previous) = resolved {
-                if previous != function {
-                    return Err(GrayscalePresentationError::InconsistentVoiFunction);
+            if let Some(function) = declared {
+                if let Some(previous) = resolved {
+                    if previous != function {
+                        return Err(GrayscalePresentationError::InconsistentVoiFunction);
+                    }
+                } else {
+                    resolved = Some(function);
                 }
-            } else {
-                resolved = Some(function);
             }
         }
 

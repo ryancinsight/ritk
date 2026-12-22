@@ -28,9 +28,8 @@
 //!   previously); staging buffer 4× smaller; zero CPU conversion.
 //! - **Buffer caching**: output and staging buffers are reused across frames
 //!   while dimensions are constant (typical medical imaging: fixed viewport).
-//! - **Volume upload**: single-channel volumes bypass extraction with a
-//!   zero-copy `Arc<Vec<f32>>` slice reference. Multi-channel volumes use
-//!   Moirai-parallel extraction of the first channel.
+//! - **Volume upload**: complete scalar volumes upload directly from the
+//!   existing slice. Multichannel and padded volumes require CPU rendering.
 //!
 //! # Fallback contract
 //!
@@ -84,7 +83,7 @@ use frame_cache::GpuFrameCache;
 /// pending request must not be replaced by a CPU frame before the GPU result
 /// is available.
 #[must_use]
-pub(crate) enum GpuRenderResult {
+pub enum GpuRenderResult {
     /// A completed projection image, possibly the previous frame while a new
     /// request is in flight.
     Ready(RgbaImage),
@@ -94,6 +93,34 @@ pub(crate) enum GpuRenderResult {
     Unsupported,
     /// GPU submission or readback failed for this request.
     Failed,
+}
+
+/// A non-blocking projection result borrowing the renderer's completed image.
+///
+/// Unlike [`GpuRenderResult`], this result does not copy the framebuffer.
+/// The borrow ends before the renderer can process another request; callers
+/// requiring an independently owned frame can use the existing owned API.
+#[must_use]
+pub enum GpuRenderResultRef<'a> {
+    /// Completed image matching the request.
+    Ready(&'a RgbaImage),
+    /// Work is in flight; retry on a later frame.
+    Pending,
+    /// The request or device is unsupported.
+    Unsupported,
+    /// Submission or readback failed.
+    Failed,
+}
+
+impl GpuRenderResultRef<'_> {
+    fn into_owned(self) -> GpuRenderResult {
+        match self {
+            Self::Ready(image) => GpuRenderResult::Ready(image.clone()),
+            Self::Pending => GpuRenderResult::Pending,
+            Self::Unsupported => GpuRenderResult::Unsupported,
+            Self::Failed => GpuRenderResult::Failed,
+        }
+    }
 }
 
 /// Identity of one GPU projection request.
@@ -211,8 +238,8 @@ pub struct GpuVolumeRenderer {
     pub(in crate::render::gpu_volume) vol_buffer: Option<wgpu::Buffer>,
     /// Shape `[depth, rows, cols]` of the currently cached volume.
     pub(in crate::render::gpu_volume) vol_size: Option<[usize; 3]>,
-    /// `Arc` raw pointer of the volume's `data` field for change detection.
-    pub(in crate::render::gpu_volume) vol_data_ptr: Option<usize>,
+    /// Weak identity prevents address reuse without keeping voxel data alive.
+    pub(in crate::render::gpu_volume) vol_data: std::sync::Weak<Vec<f32>>,
     /// Cached output, staging, params, and LUT buffers for the MIP pass.
     pub(in crate::render::gpu_volume) mip_cache: Option<GpuFrameCache>,
     /// Cached output, staging, params, and LUT buffers for the VR pass.

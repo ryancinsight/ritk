@@ -123,13 +123,41 @@ fn from_metaimage_msb_mixed_case() {
 }
 
 #[test]
-fn from_metaimage_msb_non_bool_string_defaults_to_little_endian() {
-    for v in ["yes", "1", "on", "true ", " true", "True.", "big"] {
+fn from_metaimage_msb_follows_metaio_first_character_rule() {
+    // MetaIO `M_Read`: first character `T`, `t` or `1` is true.
+    for v in ["1", "T", "t", "true ", " true", "True.", "10", "Tx"] {
+        assert_eq!(
+            ByteOrder::from_metaimage_msb(v),
+            ByteOrder::MostSignificantByteFirst,
+            "expected MSB for {v:?}"
+        );
+    }
+    for v in [
+        "0", "F", "f", "False", "yes", "on", "big", "", " ", "-1", "2",
+    ] {
         assert_eq!(
             ByteOrder::from_metaimage_msb(v),
             ByteOrder::LeastSignificantByteFirst,
-            "expected LSB for non-bool input {v:?}"
+            "expected LSB for {v:?}"
         );
+    }
+}
+
+// ── parse_metaio_bool ─────────────────────────────────────────────────
+
+#[test]
+fn parse_metaio_bool_decides_by_first_character() {
+    let truthy = [
+        "True", "TRUE", "true", "T", "t", "1", "1.0", "tRuE", "  True",
+    ];
+    let falsy = [
+        "False", "FALSE", "F", "f", "0", "", "   ", "yes", "Y", "on", "2", "-1",
+    ];
+    for v in truthy {
+        assert!(super::parse_metaio_bool(v), "expected true for {v:?}");
+    }
+    for v in falsy {
+        assert!(!super::parse_metaio_bool(v), "expected false for {v:?}");
     }
 }
 

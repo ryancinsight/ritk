@@ -17,6 +17,30 @@ pub const COLLINEAR_TOLERANCE: Length =
 /// Maximum component-wise deviation from a common in-plane basis.
 const IOP_CONSISTENCY_THRESHOLD: f64 = 1e-4;
 
+/// Maximum component-wise PixelSpacing deviation (mm) accepted as DS rounding.
+///
+/// PixelSpacing is a Decimal String (PS3.5 §6.2, at most 16 characters), so
+/// one spacing may be encoded `0.48828125` on one slice and `0.488281` on
+/// another.
+pub(crate) const PIXEL_SPACING_CONSISTENCY_THRESHOLD: f64 = 1e-4;
+
+/// Whether two ImageOrientationPatient values are one in-plane basis up to
+/// DS rounding, by the tolerance [`first_orientation_mismatch`] applies when
+/// it accepts a stack. A non-finite component never matches.
+pub(in crate::format::dicom) fn same_orientation(a: [f64; 6], b: [f64; 6]) -> bool {
+    within(&a, &b, IOP_CONSISTENCY_THRESHOLD)
+}
+
+/// Whether two PixelSpacing pairs agree up to DS rounding
+/// ([`PIXEL_SPACING_CONSISTENCY_THRESHOLD`]). A non-finite value never matches.
+pub(in crate::format::dicom) fn same_pixel_spacing(a: [f64; 2], b: [f64; 2]) -> bool {
+    within(&a, &b, PIXEL_SPACING_CONSISTENCY_THRESHOLD)
+}
+
+fn within(a: &[f64], b: &[f64], tolerance: f64) -> bool {
+    a.iter().zip(b).all(|(x, y)| (x - y).abs() <= tolerance)
+}
+
 /// Locate a known orientation that differs from the first known orientation.
 ///
 /// A single affine volume has one pair of in-plane axes. Comparing both axes

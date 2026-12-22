@@ -1,6 +1,6 @@
 //! Validated RGBA frame produced by the RITK presentation boundary.
 
-mod labels;
+pub(crate) mod labels;
 
 use crate::render::grayscale::SliceVoi;
 use crate::render::{FrameRenderScratch, NamedColorMap, SliceRenderer, WindowLevel};
@@ -91,6 +91,7 @@ impl PresentationFrame {
             window_level,
             colormap,
             false,
+            true,
             &mut scratch,
         )?;
         Ok(frame)
@@ -122,6 +123,7 @@ impl PresentationFrame {
                 window_level,
                 colormap,
                 false,
+                true,
                 &mut scratch,
             )?;
         }
@@ -156,6 +158,13 @@ impl PresentationFrame {
             .map_err(|_| anyhow!("unable to reserve presentation frame bytes"))?;
         owned.extend_from_slice(rgba);
         Self::from_rgba_storage(width, height, owned)
+    }
+
+    /// Transfer an owned render image across the presentation boundary without copying pixels.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn from_rgba_image(image: crate::render::RgbaImage) -> Result<Self> {
+        let ([width, height], pixels) = image.into_parts();
+        Self::from_rgba_storage(width.try_into()?, height.try_into()?, pixels.into_vec())
     }
 
     pub(crate) fn from_rgba_storage(width: u32, height: u32, rgba: Vec<u8>) -> Result<Self> {
@@ -196,10 +205,19 @@ impl PresentationFrame {
         window_level: WindowLevel,
         colormap: NamedColorMap,
         invert: bool,
+        show_graphic_overlays: bool,
         scratch: &mut FrameRenderScratch,
     ) -> Result<()> {
         let voi = SliceVoi::Window(window_level);
-        self.render_voi_slice_into(volume, (axis, index), voi, colormap, invert, scratch)
+        self.render_voi_slice_into(
+            volume,
+            (axis, index),
+            voi,
+            colormap,
+            invert,
+            show_graphic_overlays,
+            scratch,
+        )
     }
 
     /// [`Self::render_slice_into`] with the slice's window or authored table.
@@ -210,6 +228,7 @@ impl PresentationFrame {
         voi: SliceVoi<'_>,
         colormap: NamedColorMap,
         invert: bool,
+        show_graphic_overlays: bool,
         scratch: &mut FrameRenderScratch,
     ) -> Result<()> {
         let display_spacing = slice_display_spacing(volume.spacing, axis)?;
@@ -221,6 +240,10 @@ impl PresentationFrame {
             colormap,
             invert,
         );
+        if show_graphic_overlays && axis == 0 {
+            let plane = index.min(volume.shape[0].saturating_sub(1));
+            composite_graphic_overlays(&mut scratch.rgba, width, height, volume, plane);
+        }
         let width = u32::try_from(width).map_err(|_| anyhow!("frame width exceeds u32"))?;
         let height = u32::try_from(height).map_err(|_| anyhow!("frame height exceeds u32"))?;
         self.replace_rgba_storage(width, height, display_spacing, &mut scratch.rgba)
@@ -360,6 +383,39 @@ impl PresentationFrame {
     #[must_use]
     pub const fn display_spacing(&self) -> PresentationSpacing {
         self.display_spacing
+    }
+}
+
+/// Tint for stored graphic overlay (60xx) bits, matching the RT structure
+/// overlay's fallback display color.
+pub(crate) const GRAPHIC_OVERLAY_TINT: [u8; 3] = [255, 255, 0];
+
+/// Tints every stored-orientation pixel covered by a set bit of any graphic
+/// overlay plane stored on the instance behind `plane`.
+///
+/// The composite runs before the view transform, so flips and rotations
+/// carry the image and its overlays together; alpha is left as rendered.
+fn composite_graphic_overlays(
+    rgba: &mut [u8],
+    width: usize,
+    height: usize,
+    volume: &LoadedVolume,
+    plane: usize,
+) {
+    let planes = volume.graphic_overlay_planes(plane);
+    if planes.is_empty() {
+        return;
+    }
+    for row in 0..height {
+        for column in 0..width {
+            let covered = planes
+                .iter()
+                .any(|plane| plane.image_bit(row as i32, column as i32) == Some(true));
+            if covered {
+                let offset = (row * width + column) * 4;
+                rgba[offset..offset + 3].copy_from_slice(&GRAPHIC_OVERLAY_TINT);
+            }
+        }
     }
 }
 

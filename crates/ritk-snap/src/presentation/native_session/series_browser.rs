@@ -422,7 +422,15 @@ fn render_thumbnail(volume: crate::LoadedVolume) -> Result<PresentationFrame> {
     let voi = table.map_or(window, SliceVoi::Table);
     let mut frame = PresentationFrame::empty();
     let mut scratch = crate::render::FrameRenderScratch::default();
-    frame.render_voi_slice_into(volume, (0, 0), voi, app.colormap, false, &mut scratch)?;
+    frame.render_voi_slice_into(
+        volume,
+        (0, 0),
+        voi,
+        app.colormap,
+        false,
+        app.show_graphic_overlays,
+        &mut scratch,
+    )?;
     let longest = frame.width().max(frame.height());
     if longest <= THUMBNAIL_EDGE {
         return Ok(frame);

@@ -16,9 +16,6 @@
 //! 3. **The fit loop itself**, including which voxels were fitted at all, since
 //!    an unfitted voxel and a genuinely isotropic one are different claims.
 //!
-//! Those are properties of the estimator, not of any particular front end, so
-//! they live here rather than in each caller.
-//!
 //! # What is retained
 //!
 //! [`DiffusionMaps`] keeps the eigen-decomposition — eigenvalues and the
@@ -47,8 +44,11 @@ mod volume;
 
 pub use volume::{DirectionInterpolation, DtiVolume};
 
+use aequitas::systems::si::quantities::MassDiffusivity;
 use core::num::{NonZeroU64, NonZeroUsize};
-use ritk_diffusion_scheme::{GradientFrame, GradientScheme};
+use ritk_diffusion_scheme::{
+    diffusivity_from_mm2_per_s, diffusivity_in_mm2_per_s, GradientFrame, GradientScheme,
+};
 use thiserror::Error;
 use tyche_core::statistics::EmpiricalProbability;
 
@@ -125,20 +125,13 @@ pub struct DiffusionMapsConfig {
     /// every voxel.
     pub background_fraction: f64,
 
-    /// Smallest admissible eigenvalue, in mm²/s.
-    ///
-    /// Radial diffusivity in coherent white matter is around 2–3 × 10⁻⁴ mm²/s;
-    /// no tissue restricts water two orders below that. A smallest eigenvalue
-    /// under this floor is a collapsed, rank-one fit rather than an anisotropic
-    /// voxel.
-    pub diffusivity_floor: f64,
+    /// Smallest admissible eigenvalue (radial diffusivity in white matter is
+    /// ~2–3 × 10⁻⁴ mm²/s; values below this floor are collapsed rank-one fits).
+    pub diffusivity_floor: MassDiffusivity<f64>,
 
-    /// Largest admissible eigenvalue, in mm²/s.
-    ///
-    /// Free water at body temperature diffuses at about 3.0 × 10⁻³ mm²/s, and
-    /// no tissue compartment exceeds free water. An eigenvalue above this is a
-    /// fit artefact, not a measurement.
-    pub diffusivity_ceiling: f64,
+    /// Largest admissible eigenvalue (free water at body temperature diffuses
+    /// near 3.0 × 10⁻³ mm²/s; values above this ceiling are fit artefacts).
+    pub diffusivity_ceiling: MassDiffusivity<f64>,
 
     /// Per-voxel tensor-fitting configuration.
     pub dti: DtiConfig,
@@ -148,8 +141,8 @@ impl Default for DiffusionMapsConfig {
     fn default() -> Self {
         Self {
             background_fraction: 0.12,
-            diffusivity_floor: 1.0e-5,
-            diffusivity_ceiling: 3.2e-3,
+            diffusivity_floor: diffusivity_from_mm2_per_s(1.0e-5),
+            diffusivity_ceiling: diffusivity_from_mm2_per_s(3.2e-3),
             dti: DtiConfig::default(),
         }
     }
@@ -160,8 +153,14 @@ impl DiffusionMapsConfig {
     fn validate(&self) -> Result<(), DiffusionMapsError> {
         let checks = [
             ("background_fraction", self.background_fraction),
-            ("diffusivity_floor", self.diffusivity_floor),
-            ("diffusivity_ceiling", self.diffusivity_ceiling),
+            (
+                "diffusivity_floor",
+                diffusivity_in_mm2_per_s(self.diffusivity_floor),
+            ),
+            (
+                "diffusivity_ceiling",
+                diffusivity_in_mm2_per_s(self.diffusivity_ceiling),
+            ),
         ];
         for (parameter, value) in checks {
             if !value.is_finite() || value < 0.0 {
@@ -171,12 +170,10 @@ impl DiffusionMapsConfig {
         Ok(())
     }
 
-    /// Whether an eigenvalue triple describes a physically admissible tensor.
-    ///
-    /// Eigenvalues arrive in descending order, so the largest and smallest are
-    /// the ends of the slice.
+    /// Whether an eigenvalue triple (descending, in mm²/s) is physically admissible.
     fn admits(&self, eigenvalues: &[f64; 3]) -> bool {
-        eigenvalues[2] >= self.diffusivity_floor && eigenvalues[0] <= self.diffusivity_ceiling
+        diffusivity_from_mm2_per_s(eigenvalues[2]) >= self.diffusivity_floor
+            && diffusivity_from_mm2_per_s(eigenvalues[0]) <= self.diffusivity_ceiling
     }
 }
 

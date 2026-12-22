@@ -1,8 +1,22 @@
 # RITK — Rust Image Toolkit
 
+[![crates.io](https://img.shields.io/crates/v/ritk-io.svg)](https://crates.io/crates/ritk-io)
+[![docs.rs](https://docs.rs/ritk-io/badge.svg)](https://docs.rs/ritk-io)
+[![CI](https://github.com/ryancinsight/ritk/actions/workflows/ci.yml/badge.svg)](https://github.com/ryancinsight/ritk/actions/workflows/ci.yml)
+[![Book](https://img.shields.io/badge/book-mdBook-blue)](https://ryancinsight.github.io/ritk/)
+
 A high-performance medical image processing and registration toolkit built in
 Rust, inspired by ITK concepts and integrated with the Coeus and Leto compute
 stack.
+
+**SimpleITK parity, tested differentially.** RITK's Python bindings are
+checked against a live SimpleITK install in CI: 297 of SimpleITK's 298
+BasicFilters definitions have a differential parity test, alongside 7,634
+Rust tests. Coverage is broadest in filtering and segmentation; transforms,
+interpolation, and the registration framework are partial, and the known
+divergences are named, not hidden. See the book's
+[SimpleITK Parity](https://ryancinsight.github.io/ritk/simpleitk_parity.html)
+chapter for the category-by-category accounting and its caveats.
 
 ## Documentation
 
@@ -579,10 +593,10 @@ and LF output on every supported version.
 
 ## Future Work
 
-- [ ] Sinc interpolation
+- [x] Sinc interpolation (Lanczos-windowed, in `ritk-interpolation`)
 - [x] MINC format reader/writer (via [consus](https://github.com/ryancinsight/consus) pure-Rust HDF5)
 - [x] Analyze format reader/writer
-- [ ] Diffeomorphic Demons exact inverse
+- [x] Diffeomorphic Demons exact inverse (`ritk-registration` `demons::inverse` and `demons::exact_inverse_diffeomorphic`)
 - [x] Curvature anisotropic diffusion (Alvarez et al. 1992)
 - [x] Sato line / Hessian blob detection (Sato 1998)
 - [x] Confidence / neighborhood connected region growing
@@ -592,7 +606,7 @@ and LF output on every supported version.
 
 - [x] ONNX model import for DL registration (RITK 0.20.1+, `onnx-ir` parsing, initializers, graph validation)
 - [ ] Expand Python bindings to cover model inference
-- [ ] Publish to crates.io and PyPI
+- [x] Publish to crates.io and PyPI (29 library packages on crates.io; `ritk-python` wheels on PyPI via Trusted Publishing)
 
 ## License
 

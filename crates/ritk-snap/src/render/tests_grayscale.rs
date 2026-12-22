@@ -90,6 +90,79 @@ fn unsupported_voi_function_fails_with_the_declared_value() {
 }
 
 #[test]
+fn undeclared_slice_does_not_conflict_with_declared_linear_exact() {
+    // ritk #1282: a slice that declares no VOI LUT Function (0028,1056) has
+    // made no declaration, so it cannot conflict with another slice's
+    // explicit LINEAR_EXACT. The single distinct explicit function is the
+    // volume function.
+    let mut metadata = DicomReadMetadata {
+        slices: vec![DicomSliceMetadata::default(), DicomSliceMetadata::default()],
+        ..DicomReadMetadata::default()
+    };
+    metadata.slices[1]
+        .preservation
+        .object
+        .insert(DicomObjectNode::text(
+            DicomTag::new(0x0028, 0x1056),
+            "CS",
+            "LINEAR_EXACT",
+        ));
+    let presentation = GrayscalePresentation::from_metadata(&metadata)
+        .expect("an undeclared slice must not conflict with LINEAR_EXACT");
+    assert_eq!(presentation.voi_function, VoiLutFunction::LinearExact);
+}
+
+#[test]
+fn series_function_applies_when_slices_are_undeclared() {
+    // ritk #1282: the series preservation object declares SIGMOID and no
+    // slice declares anything, so there is no conflict and the declared
+    // series function applies to the volume.
+    let mut metadata = DicomReadMetadata {
+        slices: vec![DicomSliceMetadata::default(), DicomSliceMetadata::default()],
+        ..DicomReadMetadata::default()
+    };
+    metadata.preservation.object.insert(DicomObjectNode::text(
+        DicomTag::new(0x0028, 0x1056),
+        "CS",
+        "SIGMOID",
+    ));
+    let presentation = GrayscalePresentation::from_metadata(&metadata)
+        .expect("a series function must apply when slices are undeclared");
+    assert_eq!(presentation.voi_function, VoiLutFunction::Sigmoid);
+}
+
+#[test]
+fn explicitly_conflicting_functions_still_fail() {
+    // Guard for ritk #1282: two explicit declarations that genuinely
+    // disagree still reject the series — a single volume presentation
+    // cannot honour both.
+    let mut metadata = DicomReadMetadata {
+        slices: vec![DicomSliceMetadata::default(), DicomSliceMetadata::default()],
+        ..DicomReadMetadata::default()
+    };
+    metadata.slices[0]
+        .preservation
+        .object
+        .insert(DicomObjectNode::text(
+            DicomTag::new(0x0028, 0x1056),
+            "CS",
+            "LINEAR",
+        ));
+    metadata.slices[1]
+        .preservation
+        .object
+        .insert(DicomObjectNode::text(
+            DicomTag::new(0x0028, 0x1056),
+            "CS",
+            "SIGMOID",
+        ));
+    assert_eq!(
+        GrayscalePresentation::from_metadata(&metadata),
+        Err(GrayscalePresentationError::InconsistentVoiFunction)
+    );
+}
+
+#[test]
 fn unsupported_voi_lut_sequence_fails_before_rendering() {
     let mut metadata = DicomReadMetadata {
         slices: vec![DicomSliceMetadata::default()],

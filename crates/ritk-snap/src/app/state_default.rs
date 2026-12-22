@@ -50,6 +50,7 @@ impl Default for SnapApp {
             invert_display: false,
             custom_presets: [None; super::state::MAX_CUSTOM_PRESETS],
             show_overlay: true,
+            show_graphic_overlays: true,
             show_crosshair: false,
             linked_cursor: None,
             cine: CinePlayback::default(),

@@ -32,9 +32,10 @@ pub enum PySpacingMode {
 #[pyfunction]
 #[pyo3(signature = (image, sigma))]
 pub fn gaussian_filter(py: Python<'_>, image: &PyImage, sigma: f64) -> RitkResult<PyImage> {
+    let sigma = GaussianSigma::try_new(sigma).map_err(RitkPyError::value)?;
     let native = Arc::clone(&image.inner);
     py.detach(|| {
-        let filter = GaussianFilter::<()>::new(vec![GaussianSigma::new_unchecked(sigma); 3]);
+        let filter = GaussianFilter::<()>::new(vec![sigma; 3]);
         filter
             .apply_native(native.as_ref(), &MoiraiBackend)
             .map_err(|e| RitkPyError::runtime(e.to_string()))
@@ -50,7 +51,8 @@ pub fn gaussian_filter(py: Python<'_>, image: &PyImage, sigma: f64) -> RitkResul
 ///
 /// Args:
 ///     image: Input PyImage.
-///     variance: Gaussian variance σ² in physical units².
+///     variance: Gaussian variance σ² in physical units², finite and >= 0;
+///         0 returns the image unchanged (ITK's one-tap kernel).
 ///     maximum_error: Kernel truncation tolerance in (0, 1) (default 0.01).
 ///     spacing_mode: Whether to convert physical σ to pixel σ using image
 ///         spacing. [`PySpacingMode::Physical`] (default) applies the
@@ -68,18 +70,30 @@ pub fn discrete_gaussian(
     maximum_error: f64,
     spacing_mode: PySpacingMode,
 ) -> RitkResult<PyImage> {
+    // ITK's GaussianOperator turns variance 0 into the one-tap kernel [1]
+    // (itkGaussianOperator.hxx, GenerateCoefficients), which is the identity;
+    // the CLI does the same. A negative or non-finite variance is an error
+    // rather than the panic it used to reach (#1531).
+    if !(variance.is_finite() && variance >= 0.0) {
+        return Err(RitkPyError::value(format!(
+            "variance must be finite and >= 0, got {variance}"
+        )));
+    }
+    if variance == 0.0 {
+        return Ok(PyImage {
+            inner: Arc::clone(&image.inner),
+        });
+    }
+    let sigma = GaussianSigma::try_new(variance.sqrt()).map_err(RitkPyError::value)?;
     let native = Arc::clone(&image.inner);
     py.detach(|| {
         let spacing_mode = match spacing_mode {
             PySpacingMode::Physical => ritk_filter::discrete_gaussian::SpacingMode::Physical,
             PySpacingMode::Voxel => ritk_filter::discrete_gaussian::SpacingMode::Voxel,
         };
-        let filter = DiscreteGaussianFilter::<crate::image::Backend>::new(vec![
-            ritk_filter::GaussianSigma::new(variance.sqrt())
-                .expect("invariant: variance must be positive (validated by caller)"),
-        ])
-        .with_maximum_error(maximum_error)
-        .with_spacing_mode(spacing_mode);
+        let filter = DiscreteGaussianFilter::<crate::image::Backend>::new(vec![sigma])
+            .with_maximum_error(maximum_error)
+            .with_spacing_mode(spacing_mode);
         filter
             .apply_native(native.as_ref())
             .map_err(|e| RitkPyError::runtime(e.to_string()))
@@ -143,7 +157,8 @@ pub fn discrete_gaussian_derivative(
 ///     Filtered PyImage with identical shape and spatial metadata.
 ///
 /// Raises:
-///     ValueError: if `order` is not in {0, 1, 2}.
+///     ValueError: if `order` is not in {0, 1, 2}, or `sigma` is not finite
+///         and > 0.
 ///     RuntimeError: on internal computation failure.
 #[pyfunction]
 #[pyo3(signature = (image, sigma=1.0, order=0))]
@@ -163,6 +178,7 @@ pub fn recursive_gaussian(
             )));
         }
     };
+    let sigma = GaussianSigma::try_new(sigma).map_err(RitkPyError::value)?;
     let native = Arc::clone(&image.inner);
     py.detach(|| {
         let filter = RecursiveGaussianFilter::new(sigma).with_derivative_order(derivative_order);
@@ -194,7 +210,8 @@ pub fn recursive_gaussian(
 ///     Filtered PyImage with identical shape and spatial metadata.
 ///
 /// Raises:
-///     ValueError: if `order ∉ {0,1,2}` or `direction ∉ {0,1,2}`.
+///     ValueError: if `order ∉ {0,1,2}`, `direction ∉ {0,1,2}`, or `sigma`
+///         is not finite and > 0.
 ///     RuntimeError: on internal computation failure.
 #[pyfunction]
 #[pyo3(signature = (image, sigma=1.0, order=0, direction=2))]
@@ -220,6 +237,7 @@ pub fn recursive_gaussian_directional(
             "recursive_gaussian_directional: direction must be 0, 1, or 2, got {direction}"
         )));
     }
+    let sigma = GaussianSigma::try_new(sigma).map_err(RitkPyError::value)?;
     let native = Arc::clone(&image.inner);
     py.detach(|| {
         ritk_filter::recursive_gaussian::recursive_gaussian_directional(
@@ -233,3 +251,7 @@ pub fn recursive_gaussian_directional(
     })
     .map(into_py_image)
 }
+
+#[cfg(test)]
+#[path = "tests_gaussian_sigma.rs"]
+mod tests_gaussian_sigma;
