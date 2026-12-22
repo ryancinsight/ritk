@@ -38,3 +38,4 @@ jobs:
             candidate.patch
       - run: cargo check --locked -p ritk-nifti -p ritk-analyze -p ritk-registration --all-targets --keep-going
       - run: cargo check --locked --workspace --lib --keep-going
+      - run: cargo test --locked -p ritk-nifti -p ritk-analyze -p ritk-spatial -p ritk-parcellation --lib
