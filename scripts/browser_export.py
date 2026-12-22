@@ -28,6 +28,10 @@ def verify_export_framing(case, page, url, root, study):
 
     def menu(row):
         page.mouse.click(300, 15)  # Anonymize
+        if row is None:
+            page.mouse.click(320, 72)  # Open exported copy
+            return
+        page.mouse.click(320, 100)  # Advanced
         page.mouse.click(320, 44 + 28 * row)
 
     def success(profile, series):
@@ -71,7 +75,7 @@ def verify_export_framing(case, page, url, root, study):
             with case.subTest(mixed_study=profile):
                 success(profile, series=True)
                 rejected(row)
-                menu(4)  # Open exported copy must not resurrect the single-series ZIP.
+                menu(None)  # Open exported copy must not resurrect the single-series ZIP.
                 case.assertEqual(case.after_paint(page)["series"], 2)
 
         # The first spatial slice is still framed. Every member must qualify.
