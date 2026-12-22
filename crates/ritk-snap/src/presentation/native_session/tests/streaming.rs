@@ -286,3 +286,174 @@ fn frames_show_growing_counts_and_early_selection_survives_append() -> Result<()
     assert!(viewer.window_chrome.progress.is_none());
     Ok(())
 }
+
+#[test]
+fn add_cancel_and_reopen_keep_only_published_rows_and_the_selected_pixels() -> Result<()> {
+    let _trace = crate::tests::trace();
+    let arrange = info_span!("arrange").entered();
+    let (mut viewer, _old) = session();
+    let original = super::series_browser::four_series_study();
+    viewer.open_study_path(original.path())?;
+    super::series_browser::click_series(&mut viewer, 1);
+    let before = Arc::clone(&viewer.app.loaded.as_ref().expect("active").data);
+    let root = tempfile::tempdir()?;
+    folder(root.path(), "A", "2.25.51", &fixtures::SAMPLES);
+    folder(root.path(), "B", "2.25.52", &fixtures::SAMPLES);
+    let (import, headers, resume) = stepping(root.path(), true);
+    drop(arrange);
+    let act = info_span!("act").entered();
+    viewer.begin_import(import)?;
+    for _ in 0..3 {
+        headers.recv_timeout(Duration::from_secs(10))?;
+        resume.send(())?;
+    }
+    let _fourth = headers.recv_timeout(Duration::from_secs(10))?;
+    viewer.handle_events(&[])?;
+    viewer.handle_events(&[WindowEvent::KeyDown {
+        virtual_key: 0x1b,
+        repeated: false,
+        modifiers: ModifierState::NONE,
+    }])?;
+    resume.send(())?;
+    assert!(matches!(
+        headers.recv_timeout(Duration::from_secs(10)),
+        Err(mpsc::RecvTimeoutError::Disconnected)
+    ));
+    viewer.handle_events(&[])?;
+    {
+        let _check = info_span!("assert").entered();
+        let browser = viewer.series_browser.as_ref().expect("partial add");
+        assert!(browser.incomplete);
+        assert_eq!((browser.len(), browser.active_index()), (5, 1));
+        assert!(viewer.app.status_message.contains("Cancelled"));
+    }
+    viewer.begin_add_study_path(root.path().into())?;
+    viewer.wait_for_study_open();
+    viewer.begin_add_study_path(root.path().into())?;
+    viewer.wait_for_study_open();
+    drop(act);
+    let _check = info_span!("assert").entered();
+    let browser = viewer.series_browser.as_ref().expect("combined");
+    assert_eq!((browser.len(), browser.active_index()), (6, 1));
+    assert!(viewer.app.status_message.contains("already in the catalog"));
+    assert!(Arc::ptr_eq(
+        &before,
+        &viewer.app.loaded.as_ref().expect("kept").data
+    ));
+    Ok(())
+}
+
+#[test]
+fn multiframe_counts_are_frames_and_replacement_discards_late_work() -> Result<()> {
+    let _trace = crate::tests::trace();
+    let arrange = info_span!("arrange").entered();
+    let (mut viewer, _old) = session();
+    let source = tempfile::tempdir()?;
+    fixtures::write_multiframe(source.path(), 2, None)?;
+    let (import, headers, resume) = stepping(source.path(), false);
+    let replacement = tempfile::tempdir()?;
+    folder(replacement.path(), "next", "2.25.91", &fixtures::SAMPLES);
+    drop(arrange);
+    let act = info_span!("act").entered();
+    viewer.begin_import(import)?;
+    let report = headers.recv_timeout(Duration::from_secs(10))?;
+    viewer.handle_events(&[])?;
+    viewer.begin_study_open_path(replacement.path().into())?;
+    resume.send(())?;
+    viewer.wait_for_study_open();
+    viewer.handle_events(&[])?;
+    drop(act);
+    let _assert = info_span!("assert").entered();
+    assert_eq!(report.images(), (2, "frames"));
+    assert_eq!(viewer.study_root.as_deref(), Some(replacement.path()));
+    assert_eq!(
+        viewer
+            .app
+            .loaded
+            .as_ref()
+            .expect("replacement")
+            .data
+            .as_slice(),
+        fixtures::displayed_samples(&fixtures::SAMPLES)
+    );
+    assert_eq!(viewer.series_browser.as_ref().expect("catalog").len(), 1);
+    Ok(())
+}
+
+/// Two full repository phantom series. Exercise the same public reader
+/// as desktop import and compare every file, stack qualifier and modality.
+#[test]
+fn phantom_catalog_matches_parallel_discovery_for_all_503_slices() -> Result<()> {
+    use ritk_io::DicomStudyCatalog;
+    let _trace = crate::tests::trace();
+    let root = info_span!("arrange")
+        .in_scope(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test_data"));
+    for (name, expected) in [("2_head_mri_t2", 94), ("3_head_ct_mridir", 409)] {
+        let path = root.join(name).join("DICOM");
+        let act = info_span!("act", expected).entered();
+        let start = Instant::now();
+        let reference = DicomStudyCatalog::display_entries(&path)?;
+        let bulk = start.elapsed();
+        let mut count = 0;
+        let mut first = None;
+        let start = Instant::now();
+        let streamed = DicomStudyCatalog::display_entries_with_progress(&path, |_, _, frames| {
+            first.get_or_insert_with(|| start.elapsed());
+            assert_eq!(frames, Some(1));
+            count += 1;
+            Ok(())
+        })?;
+        tracing::info!(?first, ?bulk, streamed = ?start.elapsed(), count);
+        drop(act);
+        let _assert = info_span!("assert").entered();
+        assert_eq!(count, expected);
+        assert_eq!(streamed, reference);
+        assert_eq!(streamed.len(), 1);
+        assert_eq!(streamed[0].file_paths.len(), expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn interleaved_files_count_the_current_series_without_exposing_a_prefix() -> Result<()> {
+    let _trace = crate::tests::trace();
+    let arrange = info_span!("arrange").entered();
+    let root = tempfile::tempdir()?;
+    for (i, uid) in ["2.25.61", "2.25.62"].iter().enumerate() {
+        let files = fixtures::write_study(root.path(), "CT", uid, &fixtures::SAMPLES)?;
+        for (j, (file, _)) in files.into_iter().enumerate() {
+            std::fs::rename(
+                root.path().join(file),
+                root.path().join(format!("{j}-{i}.dcm")),
+            )?;
+        }
+    }
+    let (mut viewer, _old) = session();
+    let (import, headers, resume) = stepping(root.path(), false);
+    drop(arrange);
+    let act = info_span!("act").entered();
+    viewer.begin_import(import)?;
+    for n in 1usize..=6 {
+        let counts = headers.recv_timeout(Duration::from_secs(10))?;
+        viewer.handle_events(&[])?;
+        let _check = info_span!("assert", n).entered();
+        assert_eq!(counts.current(), (n.div_ceil(2), "slices"));
+        assert_eq!((counts.series, counts.patients), (n.min(2), 1));
+        assert!(viewer.series_browser.is_none());
+        resume.send(())?;
+    }
+    viewer.wait_for_study_open();
+    drop(act);
+    let _assert = info_span!("assert").entered();
+    let catalog = viewer.series_browser.as_ref().expect("two stacks");
+    assert_eq!(catalog.len(), 2);
+    for i in 0..2 {
+        assert_eq!(catalog.choice(i).expect("series").image_count, 3);
+    }
+    Ok(())
+}
+
+mod card;
+mod indexed;
+mod linked;
+mod mixed_views;
