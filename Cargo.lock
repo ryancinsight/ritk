@@ -1963,7 +1963,7 @@ dependencies = [
  "gaia-cartesian",
  "geometry-predicates",
  "hashbrown 0.17.2",
- "iris-viz",
+ "iris-viz 0.2.7",
  "leto",
  "melinoe 0.10.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "mnemosyne-memory 0.11.0 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -2194,7 +2194,8 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 [[package]]
 name = "helios-analysis"
 version = "0.4.0"
-source = "git+https://github.com/ryancinsight/helios.git?rev=73e497a2ea370fa0c68199ffa0f432d6186551c2#73e497a2ea370fa0c68199ffa0f432d6186551c2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "046fd63654615c03576a43e519b93ca9a1ccfb97af6cf3e7eab57a02b3aa4876"
 dependencies = [
  "aequitas 0.12.0",
  "asclepius",
@@ -2208,7 +2209,8 @@ dependencies = [
 [[package]]
 name = "helios-domain"
 version = "0.3.0"
-source = "git+https://github.com/ryancinsight/helios.git?rev=73e497a2ea370fa0c68199ffa0f432d6186551c2#73e497a2ea370fa0c68199ffa0f432d6186551c2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "472a209dcd740670d51a613fc51c7dff13792b4fec9077fedaa3685373d48ef1"
 dependencies = [
  "aequitas 0.12.0",
  "eunomia",
@@ -2222,7 +2224,8 @@ dependencies = [
 [[package]]
 name = "helios-math"
 version = "0.3.0"
-source = "git+https://github.com/ryancinsight/helios.git?rev=73e497a2ea370fa0c68199ffa0f432d6186551c2#73e497a2ea370fa0c68199ffa0f432d6186551c2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c8a7fcf644844c50b1bac1155f1dc5ae8265a87dabad9ba59124d60030dfbfe"
 dependencies = [
  "eunomia",
  "gaia-mesh",
@@ -2233,7 +2236,8 @@ dependencies = [
 [[package]]
 name = "helios-quantities"
 version = "0.3.0"
-source = "git+https://github.com/ryancinsight/helios.git?rev=73e497a2ea370fa0c68199ffa0f432d6186551c2#73e497a2ea370fa0c68199ffa0f432d6186551c2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8c5e58cae6bcae49efbe77a4d29f2320b221e8920564eab7f6a24db28e4689d5"
 dependencies = [
  "aequitas 0.12.0",
  "thiserror 2.0.21",
@@ -2692,6 +2696,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "17574b80f137aa4bcdf15bff67bed3ec3ac6bbfdc70c8d46e582897807ea73ee"
 dependencies = [
  "aequitas 0.11.0",
+ "eunomia",
+]
+
+[[package]]
+name = "iris-viz"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e128b9b40d6dc4905868f53653ec3b71a0c5f4ae765da722714019f5f5a73fc"
+dependencies = [
+ "aequitas 0.12.0",
  "eunomia",
  "serde",
 ]
@@ -3277,7 +3291,7 @@ name = "metis-frontend"
 version = "0.5.0"
 source = "git+https://github.com/ryancinsight/metis.git#9dfc483fb274394124ac8aea510f90e96ba9e7c3"
 dependencies = [
- "iris-viz",
+ "iris-viz 0.2.7",
  "metis-core",
  "metis-ipc",
  "metis-platform",
@@ -3304,7 +3318,7 @@ source = "git+https://github.com/ryancinsight/metis.git#9dfc483fb274394124ac8aea
 dependencies = [
  "eunomia",
  "hermes-simd",
- "iris-viz",
+ "iris-viz 0.2.7",
  "metis-core",
  "moirai-async 0.12.1 (git+https://github.com/ryancinsight/Moirai.git)",
  "moirai-http",
@@ -3321,7 +3335,7 @@ dependencies = [
  "consus-raster",
  "eunomia",
  "flate2",
- "iris-viz",
+ "iris-viz 0.2.7",
  "metis-core",
  "metis-platform",
  "num-bigint 0.5.1",
@@ -6129,7 +6143,7 @@ dependencies = [
  "getrandom 0.3.4",
  "helios-analysis",
  "image",
- "iris-viz",
+ "iris-viz 0.3.0",
  "js-sys",
  "leto",
  "metis-core",
@@ -6315,7 +6329,7 @@ dependencies = [
  "criterion",
  "flate2",
  "gaia-mesh",
- "iris-viz",
+ "iris-viz 0.3.0",
  "quick-xml",
  "ritk-core",
  "ritk-image",
@@ -7279,9 +7293,9 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
 name = "tyche-core"
-version = "0.7.4"
+version = "0.7.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6fef937a2db27400c7e1652c6ccfad1abfb9351c82a6b01b2b8c07e6b0c75b5f"
+checksum = "6e9b39235848cce1845ade20ae1fe2cb2e7ed1ab081c381af7115cd84689afba"
 dependencies = [
  "eunomia",
 ]
