@@ -7,8 +7,8 @@
 
 use super::fusion::DisplayValueTransform;
 use super::grayscale::{map_display_value, opening_window};
-use super::reslice::sampling::{nearest_voxel, validate_volume};
-use super::{map_scalar_value, GrayscalePresentation, NamedColorMap, ResliceError};
+use super::reslice::sampling::validate_volume;
+use super::{map_scalar_value, GrayscalePresentation, NamedColorMap};
 use super::{RgbaImage, WindowLevel};
 use crate::geometry::affine::AffineTransform;
 use crate::session::workspace::{
@@ -19,6 +19,8 @@ use crate::LoadedVolume;
 use anyhow::{ensure, Context, Result};
 use ritk_annotation::{LabelId, Visibility};
 use std::{collections::HashMap, path::Path};
+
+mod quantitative;
 
 /// Asset selection by position in this admitted workspace, not by frame ID
 /// (different acquisitions may share a physical frame).
@@ -386,17 +388,8 @@ impl RegisteredViewer {
             let [z, y, x] = primary_voxel;
             (primary_voxel, volume.pixel_at(z, y, x))
         } else {
-            let coordinate = image
-                .affine
-                .patient_to_voxel(image.pull.map_point(reference)?);
-            ensure!(
-                coordinate.iter().all(|value| value.is_finite()),
-                "non-finite registered voxel"
-            );
-            let voxel = match nearest_voxel(coordinate, volume.shape) {
-                Ok(voxel) => voxel,
-                Err(ResliceError::OutOfVolume { .. }) => return Ok(None),
-                Err(error) => return Err(error.into()),
+            let Some(voxel) = image.nearest_source_voxel(volume, reference)? else {
+                return Ok(None);
             };
             let [z, y, x] = voxel;
             (voxel, volume.pixel_at(z, y, x))
@@ -405,12 +398,11 @@ impl RegisteredViewer {
             return Ok(None);
         }
         if let Some(suv) = image.suv {
-            return Ok(suv
-                .apply(volume, voxel, value)
-                .filter(|v| v.is_finite())
-                .map(|v| {
+            return Ok(
+                quantitative::finite_suv(suv, volume, voxel, value).map(|v| {
                     map_display_value(v, image.presentation, image.window, NamedColorMap::Hot)
-                }));
+                }),
+            );
         }
         let (window, colormap) = if index == 0 {
             (primary_window, primary_colormap)
