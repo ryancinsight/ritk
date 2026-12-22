@@ -1,0 +1,21 @@
+name: Registration dependency lock
+on:
+  push:
+    branches: ['ci/1682-geometry-lock']
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        with:
+          toolchain: "1.97.0"
+      - run: |
+          cargo metadata --format-version 1 >/dev/null
+          sha256sum Cargo.lock
+          gzip -cn Cargo.lock | base64 -w 800 | sed 's/^/LOCK64 /'
+          cargo tree --locked -p ritk-registration --depth 1
