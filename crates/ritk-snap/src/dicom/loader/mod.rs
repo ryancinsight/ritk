@@ -29,13 +29,14 @@ use anyhow::{Context, Result};
 
 mod bytes;
 mod convert;
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use convert::volume_from_image_no_meta;
 mod dicom_load;
 pub(crate) mod enhanced_mr;
 pub(crate) mod initial;
 mod mosaic;
 mod nifti_load;
-mod scan;
+pub(crate) mod scan;
 #[cfg(test)]
 pub(crate) mod tests;
 

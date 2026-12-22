@@ -15,12 +15,27 @@ use walkdir::WalkDir;
 /// Propagates unreadable directories, invalid DICOM instances, and malformed or
 /// missing DICOMDIR references; failed discovery never yields a partial tree.
 pub fn scan_folder_for_series<P: AsRef<Path>>(folder: P) -> Result<SeriesTree<'static>> {
-    let requested = folder.as_ref();
     let mut entries = Vec::new();
+    visit_sets(folder.as_ref(), |path, direct_index| {
+        let series = if direct_index {
+            DicomStudyCatalog::scan(path)?.into_series()
+        } else {
+            DicomStudyCatalog::display_entries(path)?
+        };
+        entries.extend(entries_with_metadata(series)?);
+        Ok(())
+    })?;
+    Ok(SeriesTree::from_discovery(entries))
+}
+
+/// Each visit owns exactly one directory or authoritative file set. Neither
+/// the synchronous nor the interactive reader may descend through an index.
+pub(crate) fn visit_sets(
+    requested: &Path,
+    mut visit: impl FnMut(&Path, bool) -> Result<()>,
+) -> Result<()> {
     if is_index(requested) && !requested.is_dir() {
-        entries.extend(entries_with_metadata(
-            DicomStudyCatalog::scan(requested)?.into_series(),
-        )?);
+        visit(requested, true)?;
     } else {
         let root = classify_dicom_input_path(requested)
             .dicom_root()
@@ -41,18 +56,16 @@ pub fn scan_folder_for_series<P: AsRef<Path>>(folder: P) -> Result<SeriesTree<'s
                 .map(|child| child.map(|child| child.path()))
                 .collect::<std::io::Result<_>>()?;
             let indexed = children.iter().any(|child| is_index(child));
-            entries.extend(entries_with_metadata(DicomStudyCatalog::display_entries(
-                entry.path(),
-            )?)?);
+            visit(entry.path(), false)?;
             if indexed {
                 directories.skip_current_dir();
             }
         }
     }
-    Ok(SeriesTree::from_discovery(entries))
+    Ok(())
 }
 
-fn entries_with_metadata(series: Vec<DicomSeriesInfo>) -> Result<Vec<DiscoveredSeries>> {
+pub(crate) fn entries_with_metadata(series: Vec<DicomSeriesInfo>) -> Result<Vec<DiscoveredSeries>> {
     let mut entries = Vec::new();
     for mut info in series {
         let metadata = first_instance_metadata(&info)?;
