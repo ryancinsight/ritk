@@ -25,10 +25,10 @@ jobs:
             -e '/^aequitas = /s/0.11.0/0.12.0/' -e '/Aequitas 0.11/s/0.11/0.12/' \
             -e '/^helios-analysis = /s/0.3.0/0.4.0/' -e 's/82b18376dade52a50e99b0c022ad64453e0b486d/73e497a2ea370fa0c68199ffa0f432d6186551c2/' Cargo.toml
           git diff -- Cargo.toml
-          cargo metadata --format-version 1 > /dev/null
+          cargo metadata --filter-platform x86_64-unknown-linux-gnu --format-version 1 > /dev/null
           git diff --stat
           cargo tree --locked -p ritk-nifti --edges normal | grep -E 'aequitas|gaia-|leto v' | sort -u
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: resolved-provider-manifest
           path: |
