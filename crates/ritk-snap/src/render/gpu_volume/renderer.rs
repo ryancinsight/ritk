@@ -261,19 +261,10 @@ impl GpuVolumeRenderer {
             return self.reject_volume();
         }
 
+        // A new display request on the same volume must not abandon an
+        // in-flight staging buffer. Poll it to completion before submitting
+        // the newest request, and never return a frame for another request.
         if self
-            .mip_pending
-            .as_ref()
-            .is_some_and(|pending| pending.request != request)
-        {
-            // The staging buffer may still be mapped by the abandoned
-            // callback; dropping the complete frame cache unmaps it before a
-            // new request can reuse the buffer.
-            self.mip_pending = None;
-            self.mip_last = None;
-            self.mip_last_request = None;
-            self.mip_cache = None;
-        } else if self
             .mip_last_request
             .is_some_and(|last_request| last_request != request)
         {
@@ -304,15 +295,21 @@ impl GpuVolumeRenderer {
         if let Some(pending) = self.mip_pending.take() {
             match pending.rx.try_recv() {
                 Ok(Ok(())) => {
-                    // GPU finished — read the mapped staging buffer.
-                    let Some(img) = self.mip_cache.as_ref().and_then(GpuFrameCache::read_image)
-                    else {
-                        self.mip_cache = None;
+                    let Some(cache) = self.mip_cache.as_ref() else {
                         return GpuRenderResultRef::Failed;
                     };
-                    self.mip_last = Some(img);
-                    self.mip_last_request = Some(pending.request);
-                    // The completed request can be reused until its identity changes.
+                    if pending.request == request {
+                        let Some(img) = cache.read_image() else {
+                            self.mip_cache = None;
+                            return GpuRenderResultRef::Failed;
+                        };
+                        self.mip_last = Some(img);
+                        self.mip_last_request = Some(pending.request);
+                    } else {
+                        // Completed but obsolete: release the mapping without
+                        // allocating or publishing an obsolete CPU image.
+                        cache.staging_buf.unmap();
+                    }
                 }
                 Ok(Err(e)) => {
                     // A failed readback cannot produce a trustworthy frame.
@@ -394,16 +391,10 @@ impl GpuVolumeRenderer {
             return self.reject_volume();
         }
 
+        // A new display request on the same volume must not abandon an
+        // in-flight staging buffer. Poll it to completion before submitting
+        // the newest request, and never return a frame for another request.
         if self
-            .vr_pending
-            .as_ref()
-            .is_some_and(|pending| pending.request != request)
-        {
-            self.vr_pending = None;
-            self.vr_last = None;
-            self.vr_last_request = None;
-            self.vr_cache = None;
-        } else if self
             .vr_last_request
             .is_some_and(|last_request| last_request != request)
         {
@@ -433,13 +424,21 @@ impl GpuVolumeRenderer {
         if let Some(pending) = self.vr_pending.take() {
             match pending.rx.try_recv() {
                 Ok(Ok(())) => {
-                    let Some(img) = self.vr_cache.as_ref().and_then(GpuFrameCache::read_image)
-                    else {
-                        self.vr_cache = None;
+                    let Some(cache) = self.vr_cache.as_ref() else {
                         return GpuRenderResultRef::Failed;
                     };
-                    self.vr_last = Some(img);
-                    self.vr_last_request = Some(pending.request);
+                    if pending.request == request {
+                        let Some(img) = cache.read_image() else {
+                            self.vr_cache = None;
+                            return GpuRenderResultRef::Failed;
+                        };
+                        self.vr_last = Some(img);
+                        self.vr_last_request = Some(pending.request);
+                    } else {
+                        // Completed but obsolete: release the mapping without
+                        // allocating or publishing an obsolete CPU image.
+                        cache.staging_buf.unmap();
+                    }
                 }
                 Ok(Err(e)) => {
                     tracing::warn!(?e, "VR map_async failed; caller must use CPU rendering");
