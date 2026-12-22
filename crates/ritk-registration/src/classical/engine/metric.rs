@@ -9,6 +9,9 @@ use super::super::error::{RegistrationError, Result};
 
 mod conditioned;
 mod derivative;
+mod overlap;
+
+pub use overlap::OverlapScore;
 
 pub use conditioned::SpatiallyConditionedMutualInformationMetric;
 
