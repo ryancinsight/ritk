@@ -343,3 +343,90 @@ fn count_triangle_support(num_nodes: usize, edges: &mut [Edge]) {
     }
 }
 
+/// Build deterministic, conflict-free multiview feature tracks from pairwise matches.
+///
+/// Each match tuple is `(view_a, key_a, view_b, key_b, hamming_distance)`.
+/// Out-of-bounds indices and same-view self-matches (`view_a == view_b`) are discarded.
+/// Duplicate edges between the same pair of keypoints keep the minimum distance and
+/// record whether the correspondence appeared in both directions.
+///
+/// Edges are merged with a conflict-free disjoint-set union ordered by:
+/// 1. 3-cycle (triangle) support count (descending),
+/// 2. mutually-best 3-cycle support count (descending),
+/// 3. reciprocal best-match status within each `(node, other_view)` pair,
+/// 4. bidirectional duplicate observation status,
+/// 5. Hamming distance (ascending),
+/// 6. canonical endpoint IDs (ascending).
+///
+/// Every returned track contains at most one keypoint per view, is sorted strictly
+/// ascending by view index, and has length at least `min_views.max(2)`. The outer
+/// track list is sorted deterministically.
+#[must_use]
+pub fn build_tracks(
+    view_sizes: &[usize],
+    matches: &[(usize, usize, usize, usize, u32)],
+    min_views: usize,
+) -> Vec<Vec<(usize, usize)>> {
+    let deduped = canonicalize_and_dedup(view_sizes, matches);
+    if deduped.is_empty() {
+        return Vec::new();
+    }
+
+    let (nodes, mut edges) = compress_edges(&deduped);
+    if edges.is_empty() {
+        return Vec::new();
+    }
+
+    mark_mutual_best(&nodes, &mut edges);
+    count_triangle_support(nodes.len(), &mut edges);
+
+    edges.sort_unstable_by_key(|edge| {
+        (
+            Reverse(edge.cycle_support),
+            Reverse(edge.mutual_cycle_support),
+            Reverse(edge.is_mutual_best),
+            Reverse(edge.is_bidirectional),
+            edge.distance,
+            edge.u,
+            edge.v,
+        )
+    });
+
+    let mut dsu = TrackDsu::new(&nodes, view_sizes.len());
+    for edge in &edges {
+        dsu.try_union(edge.u, edge.v);
+    }
+
+    let required_views = min_views.max(2);
+    let mut root_of = vec![0usize; nodes.len()];
+    let mut counts = vec![0usize; nodes.len()];
+    for (id, root_slot) in root_of.iter_mut().enumerate() {
+        let root = dsu.find(id);
+        *root_slot = root;
+        counts[root] += 1;
+    }
+
+    let mut track_slot = vec![usize::MAX; nodes.len()];
+    let mut tracks: Vec<Vec<(usize, usize)>> = Vec::new();
+    for (root, &count) in counts.iter().enumerate() {
+        if count >= required_views {
+            track_slot[root] = tracks.len();
+            tracks.push(Vec::with_capacity(count));
+        }
+    }
+
+    for (id, &root) in root_of.iter().enumerate() {
+        let slot = track_slot[root];
+        if slot != usize::MAX {
+            tracks[slot].push((nodes[id].view, nodes[id].key));
+        }
+    }
+
+    // `nodes` is strictly sorted by `(view, key)` and each component holds at most
+    // one keypoint per view, so each track is already strictly ordered by view.
+    tracks.sort_unstable();
+    tracks
+}
+
+#[cfg(test)]
+mod tests;
