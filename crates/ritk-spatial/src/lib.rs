@@ -5,10 +5,16 @@
 pub mod coordinate_map;
 pub mod direction;
 pub mod grid_geometry;
+pub mod mpr;
 pub mod point;
+pub mod rays;
 pub mod rotation;
+pub mod sfm;
 pub mod spacing;
+pub mod surface;
+pub mod surface_patches;
 pub mod symmetric_eigen;
+pub mod tracks;
 pub mod vector;
 pub mod volume_dims;
 pub mod voxel_index;
