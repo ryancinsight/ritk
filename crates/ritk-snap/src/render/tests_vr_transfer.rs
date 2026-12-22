@@ -9,7 +9,10 @@ fn volume(shape: [usize; 3]) -> crate::LoadedVolume {
     crate::LoadedVolume {
         data: Arc::new(
             (0..shape.iter().product::<usize>())
-                .map(|i| f32::from((i.wrapping_mul(73).wrapping_add(i / 19) % 256) as u8))
+                .map(|i| {
+                    let value = i.wrapping_mul(73).wrapping_add(i / 19) % 256;
+                    f32::from(u8::try_from(value).expect("byte-range fixture"))
+                })
                 .collect(),
         ),
         shape,
@@ -71,7 +74,7 @@ fn direct(
                 .iter_mut()
                 .zip([accum[0], accum[1], accum[2], accum_alpha])
             {
-                *dst = (value.clamp(0.0, 1.0) * 255.0) as u8;
+                *dst = channel_to_byte(value);
             }
         }
     }
@@ -85,16 +88,22 @@ fn registered_vr_transfer_table_matches_direct_compositing() {
         Arc::make_mut(&mut volume.data)[0] = f32::NAN;
         let mut expected = vec![0; shape[1] * shape[2] * 4];
         let mut actual = expected.clone();
-        for invert in [false, true] {
-            let presentation = GrayscalePresentation {
-                voi_function: VoiLutFunction::LinearExact,
-                invert,
-            };
-            for map in NamedColorMap::ALL.iter().copied() {
-                for alpha in [0.03, 0.06, 0.12] {
-                    direct(&volume, presentation, wl, map, alpha, &mut expected);
-                    render_vr_pixels(&volume, presentation, wl, map, alpha, &mut actual);
-                    assert_eq!(actual, expected, "{shape:?} {map:?} {alpha} {invert}");
+        for voi_function in [
+            VoiLutFunction::Linear,
+            VoiLutFunction::LinearExact,
+            VoiLutFunction::Sigmoid,
+        ] {
+            for invert in [false, true] {
+                let presentation = GrayscalePresentation {
+                    voi_function,
+                    invert,
+                };
+                for map in NamedColorMap::ALL.iter().copied() {
+                    for alpha in [0.03, 0.06, 0.12] {
+                        direct(&volume, presentation, wl, map, alpha, &mut expected);
+                        render_vr_pixels(&volume, presentation, wl, map, alpha, &mut actual);
+                        assert_eq!(actual, expected, "{shape:?} {map:?} {alpha} {voi_function:?} {invert}");
+                    }
                 }
             }
         }

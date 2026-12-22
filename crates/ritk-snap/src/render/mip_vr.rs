@@ -193,9 +193,7 @@ fn render_vr_pixels(
         for value in 0_u8..=255 {
             table[usize::from(value)] = vr_sample(colormap, alpha, value);
         }
-        render_vr_pixels_with(volume, presentation, wl, rgba, |value| {
-            table[usize::from(value)]
-        });
+        render_vr_pixels_with(volume, presentation, wl, rgba, |value| table[usize::from(value)]);
     }
 }
 
