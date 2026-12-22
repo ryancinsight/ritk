@@ -337,3 +337,62 @@ fn native_strict_export_removes_previous_records_and_direct_identifiers() {
     assert_eq!(after.shape, shape);
     assert_eq!(after.data.as_slice(), pixels.as_slice());
 }
+
+#[test]
+fn native_coded_study_reopens_every_ct_and_mri_voxel() -> anyhow::Result<()> {
+    for (study, slices) in [("3_head_ct_mridir", 409), ("2_head_mri_t2", 94)] {
+        verify_coded_copy(study, slices)?;
+    }
+    Ok(())
+}
+
+fn verify_coded_copy(study: &str, slices: usize) -> anyhow::Result<()> {
+    let _trace = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
+            .with_test_writer()
+            .finish(),
+    );
+    let arrange = tracing::info_span!("arrange").entered();
+    let (mut viewer, _initial) = session();
+    let source =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../test_data/{study}/DICOM"));
+    viewer.open_study_path(&source)?;
+    let parent = tempfile::tempdir()?;
+    let output = parent.path().join("study-copy");
+    let values = std::sync::Arc::clone(&viewer.app.loaded.as_ref().expect("original volume").data);
+    let code = ritk_io::format::dicom::anonymize::CodedStudyProfile::new("S2-99-017")?;
+    drop(arrange);
+    let act = tracing::info_span!("act").entered();
+    viewer.anonymize_to(
+        &output,
+        AnonymizationScope::Study,
+        Deidentification::Coded(code),
+    )?;
+    viewer.handle_events(&[WindowEvent::KeyDown {
+        virtual_key: 0x1b,
+        repeated: false,
+        modifiers: Default::default(),
+    }])?;
+    menu_click(&mut viewer, None, WindowAction::OpenMenu(Menu::Anonymize));
+    menu_click(
+        &mut viewer,
+        Some(Menu::Anonymize),
+        WindowAction::OpenExportedCopy,
+    );
+    drop(act);
+    let _check = tracing::info_span!("assert").entered();
+    assert_eq!(std::fs::read_dir(&output)?.count(), slices);
+    assert_eq!(viewer.study_root.as_deref(), Some(output.as_path()));
+    let volume = viewer.app.loaded.as_ref().expect("reopened study");
+    assert_eq!(volume.shape, [slices, 512, 512]);
+    assert_eq!(volume.patient_id.as_deref(), Some("S2-99-017"));
+    assert_eq!(volume.patient_name.as_deref(), Some("S2-99-017"));
+    assert_eq!(values.len(), slices * 512 * 512);
+    assert_eq!(volume.data.len(), values.len());
+    assert!(values
+        .iter()
+        .zip(volume.data.iter())
+        .all(|(a, b)| a.to_bits() == b.to_bits()));
+    Ok(())
+}
