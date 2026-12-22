@@ -246,6 +246,9 @@ mod tests {
 
     #[test]
     fn command_identity_matches_the_executable() {
+        let manifest: serde_json::Value =
+            serde_json::from_str(include_str!("../../../metis.json")).expect("desktop manifest");
+        assert_eq!(manifest["version"], env!("CARGO_PKG_VERSION"));
         let mut command = Args::command();
         command
             .try_get_matches_from_mut(["C:/build/asterslice.exe"])
