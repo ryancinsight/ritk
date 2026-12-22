@@ -139,6 +139,29 @@ impl MeshRenderer {
         material: &PhongMaterial,
         lights: &[DirectionalLight],
     ) -> Vec<u8> {
+        self.render_impl(mesh, camera, material, lights, false)
+    }
+
+    /// Render both sides of each triangle without duplicating mesh connectivity.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn render_double_sided(
+        &self,
+        mesh: &VtkPolyData,
+        camera: &MeshCamera,
+        material: &PhongMaterial,
+        lights: &[DirectionalLight],
+    ) -> Vec<u8> {
+        self.render_impl(mesh, camera, material, lights, true)
+    }
+
+    fn render_impl(
+        &self,
+        mesh: &VtkPolyData,
+        camera: &MeshCamera,
+        material: &PhongMaterial,
+        lights: &[DirectionalLight],
+        double_sided: bool,
+    ) -> Vec<u8> {
         let w = self.width;
         let h = self.height;
         let mut color_buf = vec![0u8; h * w * 4]; // RGBA
@@ -178,6 +201,7 @@ impl MeshRenderer {
                     h,
                     &mut color_buf,
                     &mut z_buf,
+                    double_sided,
                 );
             }
         }
@@ -208,8 +232,8 @@ fn project(p: [f32; 3], mvp: &[f32; 16]) -> (f32, f32, f32, f32) {
 #[expect(clippy::too_many_arguments, reason = "ratchet RITK-LINT-1")]
 fn rasterize_triangle(
     p0: [f32; 3],
-    p1: [f32; 3],
-    p2: [f32; 3],
+    mut p1: [f32; 3],
+    mut p2: [f32; 3],
     mvp: &[f32; 16],
     camera: &MeshCamera,
     material: &PhongMaterial,
@@ -218,10 +242,11 @@ fn rasterize_triangle(
     h: usize,
     color_buf: &mut [u8],
     z_buf: &mut [f32],
+    double_sided: bool,
 ) {
     let (x0, y0, z0, w0) = project(p0, mvp);
-    let (x1, y1, z1, w1) = project(p1, mvp);
-    let (x2, y2, z2, w2) = project(p2, mvp);
+    let (mut x1, mut y1, mut z1, w1) = project(p1, mvp);
+    let (mut x2, mut y2, mut z2, w2) = project(p2, mvp);
 
     // Discard if any vertex is behind the camera
     if w0 <= 0.0 || w1 <= 0.0 || w2 <= 0.0 {
@@ -232,7 +257,16 @@ fn rasterize_triangle(
     // Cull when cross_z <= 0 (CW = back-facing).
     let cross_z = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
     if cross_z <= 0.0 {
-        return;
+        if !double_sided || cross_z == 0.0 {
+            return;
+        }
+        // The old double-winding preview would cull this triangle and
+        // render (p0, p2, p1) instead. Preserve that winding and arithmetic,
+        // including the face normal and barycentric evaluation order.
+        std::mem::swap(&mut p1, &mut p2);
+        std::mem::swap(&mut x1, &mut x2);
+        std::mem::swap(&mut y1, &mut y2);
+        std::mem::swap(&mut z1, &mut z2);
     }
 
     // NDC → screen coordinates (integer pixel centers)

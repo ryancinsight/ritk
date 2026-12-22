@@ -105,12 +105,9 @@ impl RegisteredSurfaceScene {
         );
         let mut points = Vec::new();
         points.try_reserve_exact(point_count)?;
-        // Two windings enable display of open captures without assigning an
-        // unqualified inside/outside orientation; the shared renderer culls
-        // the back face. This is display-only topology.
-        let face_count = triangle_count
-            .checked_mul(2)
-            .context("double-sided surface face count overflow")?;
+        // Store each triangle once. The renderer selects the visible winding
+        // for open captures without assigning an inside/outside orientation.
+        let face_count = triangle_count;
         let index_count = face_count
             .checked_mul(3)
             .context("surface index count overflow")?;
@@ -128,7 +125,6 @@ impl RegisteredSurfaceScene {
                 // triangles, not a physical surface to display.
                 if a != b && b != c && a != c {
                     faces.push_row([offset + a, offset + b, offset + c]);
-                    faces.push_row([offset + a, offset + c, offset + b]);
                 }
             };
             for face in source.polygons.iter() {
@@ -248,8 +244,12 @@ impl RegisteredSurfaceScene {
         };
         // MeshRenderer output is already premultiplied here: it writes only
         // opaque shaded triangles and transparent black background.
-        let pixels =
-            MeshRenderer::new(width, height).render(&self.display, &camera, &material, &[light]);
+        let pixels = MeshRenderer::new(width, height).render_double_sided(
+            &self.display,
+            &camera,
+            &material,
+            &[light],
+        );
         Ok(RgbaImage::new([width, height], pixels))
     }
 }
