@@ -317,3 +317,78 @@ pub(super) fn estimate_depth_maps(
                     let fine_d_inv = (1.5 * d_inv) / FINE_HALF_STEPS as f64;
                     let mut global_best: Option<(f64, f32)> = None;
 
+                    for &peak_s in &peaks[..n_peaks] {
+                        let base_inv = inv_lo + peak_s as f64 * d_inv;
+                        let mut f_scores = [f32::NEG_INFINITY; (2 * FINE_HALF_STEPS + 1) as usize];
+                        let mut f_invs = [0.0f64; (2 * FINE_HALF_STEPS + 1) as usize];
+                        let mut local_best = (0usize, f32::NEG_INFINITY);
+                        for k in -FINE_HALF_STEPS..=FINE_HALF_STEPS {
+                            let idx = (k + FINE_HALF_STEPS) as usize;
+                            let inv_z = (base_inv + k as f64 * fine_d_inv).clamp(inv_lo, inv_hi);
+                            f_invs[idx] = inv_z;
+                            let z = 1.0 / inv_z;
+                            score_buf.clear();
+                            for &(ni, c_n, ray_n, dx_n, dy_n) in &nb_proj {
+                                if let Some(sc) = zncc_at_depth_precomp(
+                                    &views[ni],
+                                    c_n,
+                                    ray_n,
+                                    dx_n,
+                                    dy_n,
+                                    z,
+                                    inv_f,
+                                    &FINE_OFFSETS,
+                                    &ref_fine,
+                                    inv_rf,
+                                ) {
+                                    score_buf.push(sc);
+                                }
+                            }
+                            if let Some(agg) = top_k_mean(&mut score_buf, min_obs) {
+                                f_scores[idx] = agg;
+                                if agg > local_best.1 {
+                                    local_best = (idx, agg);
+                                }
+                            }
+                        }
+                        if local_best.1 < MIN_ZNCC {
+                            continue;
+                        }
+                        let mut best_inv = f_invs[local_best.0];
+                        if local_best.0 > 0 && local_best.0 + 1 < f_scores.len() {
+                            let y0 = f_scores[local_best.0 - 1];
+                            let y1 = f_scores[local_best.0];
+                            let y2 = f_scores[local_best.0 + 1];
+                            if y0.is_finite() && y2.is_finite() {
+                                let denom = y0 - 2.0 * y1 + y2;
+                                if denom.abs() > 1e-6 {
+                                    let delta = (0.5 * (y0 - y2) / denom).clamp(-0.5, 0.5) as f64;
+                                    best_inv =
+                                        (best_inv + delta * fine_d_inv).clamp(inv_lo, inv_hi);
+                                }
+                            }
+                        }
+                        let z_ref = 1.0 / best_inv;
+                        if global_best.is_none_or(|(_, sc)| local_best.1 > sc) {
+                            global_best = Some((z_ref, local_best.1));
+                        }
+                    }
+
+                    if let Some((z_best, score)) = global_best {
+                        let i = y * w + x;
+                        depth_z[i] = z_best as f32;
+                        conf[i] = score;
+                    }
+                }
+            }
+
+            Ok(DepthMap {
+                width: w,
+                height: h,
+                depth_z,
+                conf,
+            })
+        });
+
+    results.into_iter().collect()
+}
