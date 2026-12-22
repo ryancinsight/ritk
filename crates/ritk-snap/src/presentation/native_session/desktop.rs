@@ -125,8 +125,15 @@ pub(super) fn present(
         "interactive Métis host requires Windows or macOS; supply a capture destination"
     );
     let observation = Arc::new(NativeViewerObservation::default());
+    // Only ordinary interactive folders can select the first ready set.
+    // Captures, review plans and explicit UIDs require the full catalog.
+    let stream = initial_path.is_some_and(Path::is_dir)
+        && initial_series_uid.is_none()
+        && comparison_series_uid.is_none()
+        && capture.is_none()
+        && review.is_none();
     let mut session = startup::create_session(
-        initial_path,
+        initial_path.filter(|_| !stream),
         initial_series_uid,
         capture.is_some(),
         presentation_mode,
@@ -134,6 +141,10 @@ pub(super) fn present(
         comparison_series_uid,
         Arc::clone(&observation),
     )?;
+    if let Some(path) = initial_path.filter(|_| stream) {
+        session.begin_study_open_path(path.to_owned())?;
+        session.refresh_frame()?;
+    }
     if let Some(settings) = review {
         settings.apply(&mut session, initial_series_uid)?;
     }
