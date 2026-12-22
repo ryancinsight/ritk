@@ -339,3 +339,83 @@ mod tests {
         );
     }
 
+    fn within_ref(mut d: Vec<u8>, dims: [usize; 3], radius: usize, square: u8) -> Vec<u8> {
+        let mut next = vec![255; d.len()];
+        let mut stride = 1;
+        for n in dims.into_iter().rev() {
+            let block = n * stride;
+            next.copy_from_slice(&d);
+            for k in 1..=radius.min(n - 1) {
+                let cost = (k * k) as u8;
+                for (src, dst) in d.chunks_exact(block).zip(next.chunks_exact_mut(block)) {
+                    let shift = k * stride;
+                    let length = block - shift;
+                    for (s, t) in src[shift..].iter().zip(&mut dst[..length]) {
+                        *t = (*t).min(s.saturating_add(cost));
+                    }
+                    for (s, t) in src[..length].iter().zip(&mut dst[shift..]) {
+                        *t = (*t).min(s.saturating_add(cost));
+                    }
+                }
+            }
+            core::mem::swap(&mut d, &mut next);
+            stride = block;
+        }
+        for x in &mut d {
+            *x = u8::from(*x <= square);
+        }
+        d
+    }
+
+    fn close_ball_ref(
+        input: &[u8],
+        dims: [usize; 3],
+        radius: usize,
+        open_erosion: bool,
+    ) -> Vec<u8> {
+        let [x, y, z] = dims;
+        let padded = [x + 2 * radius, y + 2 * radius, z + 2 * radius];
+        let mut d = vec![255; padded[0] * padded[1] * padded[2]];
+        let row = |i: usize| ((i / y + radius) * padded[1] + (i % y + radius)) * padded[2] + radius;
+        for (i, line) in input.chunks_exact(z).enumerate() {
+            for (&val, dist) in line.iter().zip(&mut d[row(i)..][..z]) {
+                if val != 0 {
+                    *dist = 0;
+                }
+            }
+        }
+        let sq = (radius * radius) as u8;
+        let mut expanded = within_ref(d, padded, radius, sq);
+        for v in &mut expanded {
+            *v = if *v == 0 { 0 } else { 255 };
+        }
+        let border = within_ref(expanded, padded, radius, sq - u8::from(open_erosion));
+        let mut output = Vec::with_capacity(input.len());
+        for i in 0..x * y {
+            output.extend(border[row(i)..][..z].iter().map(|v| 1 - v));
+        }
+        output
+    }
+
+    #[test]
+    fn edt_close_ball_matches_reference_all_radii() {
+        let dims = [9, 11, 13];
+        let mut seed = 0x1234_5678_9abc_def0u64;
+        let input: Vec<u8> = (0..dims[0] * dims[1] * dims[2])
+            .map(|_| {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                u8::from((seed >> 60) < 3)
+            })
+            .collect();
+        for radius in 1..=15 {
+            for open_erosion in [false, true] {
+                let got = close_ball(&input, dims, radius, open_erosion).expect("valid radius");
+                let exp = close_ball_ref(&input, dims, radius, open_erosion);
+                assert_eq!(
+                    got, exp,
+                    "mismatch for radius={radius} open_erosion={open_erosion}"
+                );
+            }
+        }
+    }
+}
