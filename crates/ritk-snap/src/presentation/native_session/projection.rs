@@ -241,6 +241,13 @@ mod tests {
             let frame = &viewer.projection.as_ref().context("volume pane")?.frame;
             assert_eq!(frame.rgba(), expected.pixels());
             assert_eq!(frame == &initial, column == 1);
+            let capture = std::env::var_os("RITK_REGISTERED_CAPTURE_DIR");
+            if let (2, Some(folder)) = (column, capture) {
+                let folder = std::path::PathBuf::from(folder);
+                std::fs::create_dir_all(&folder)?;
+                let output = folder.join("volume-opacity.png");
+                super::super::save_capture(&viewer.framebuffer, &output)?;
+            }
             for (view, before) in viewer.views.iter().zip(&panes) {
                 assert_eq!(&view.frame, before);
             }

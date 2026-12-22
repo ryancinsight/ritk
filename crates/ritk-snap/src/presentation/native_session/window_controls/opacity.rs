@@ -74,7 +74,12 @@ impl NativeViewerSession {
         if right.width < 210 || bottom.height < 108 {
             return None;
         }
-        Some(Rect::new(right.x + right.width - 204, bottom.y + 48, 198, 24))
+        Some(Rect::new(
+            right.x + right.width - 204,
+            bottom.y + 48,
+            198,
+            24,
+        ))
     }
 
     pub(in crate::presentation::native_session) fn render_volume_opacity(&mut self) -> Result<()> {
