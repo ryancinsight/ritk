@@ -259,6 +259,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "apollo-dctdst-core"
+version = "0.18.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bd4aeeb1d3d76ec779eb7d363c9be3d297f0ed6e30c5551c91da5bf87c261059"
+dependencies = [
+ "eunomia",
+]
+
+[[package]]
 name = "apollo-fft"
 version = "0.34.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1126,7 +1135,18 @@ name = "consus-raster"
 version = "0.5.1"
 source = "git+https://github.com/ryancinsight/consus.git#b3e8da06abde8503e77c6480c145974a7dbbc841"
 dependencies = [
- "apollo-dctdst-core",
+ "apollo-dctdst-core 0.18.0",
+ "jpeg-encoder",
+]
+
+[[package]]
+name = "consus-raster"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "96279ee3347c189c4434c86192267239007ab6d073cb925c20d2785d459e589c"
+dependencies = [
+ "aequitas 0.11.0",
+ "apollo-dctdst-core 0.18.1",
  "jpeg-encoder",
 ]
 
@@ -3332,7 +3352,7 @@ name = "metis-ui-lang"
 version = "0.5.0"
 source = "git+https://github.com/ryancinsight/metis.git#9dfc483fb274394124ac8aea510f90e96ba9e7c3"
 dependencies = [
- "consus-raster",
+ "consus-raster 0.5.1",
  "eunomia",
  "flate2",
  "iris-viz 0.2.7",
@@ -5511,7 +5531,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-analyze"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -5531,7 +5551,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-annotation"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "ritk-spatial",
  "serde",
@@ -5589,12 +5609,12 @@ dependencies = [
 
 [[package]]
 name = "ritk-codecs"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "base64",
  "consus-core",
- "consus-raster",
+ "consus-raster 0.6.0",
  "criterion",
  "eunomia",
  "flate2",
@@ -5626,7 +5646,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-core"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "coeus-core",
  "coeus-tensor",
@@ -5692,7 +5712,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-diffusion-scheme"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -5751,7 +5771,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-image"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "coeus-autograd",
@@ -5769,7 +5789,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-image-io"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "ritk-codecs",
  "ritk-diffusion-scheme",
@@ -5862,7 +5882,7 @@ version = "0.7.0"
 dependencies = [
  "anyhow",
  "coeus-core",
- "consus-raster",
+ "consus-raster 0.6.0",
  "image",
  "ritk-core",
  "ritk-image",
@@ -5967,7 +5987,7 @@ version = "0.2.1"
 
 [[package]]
 name = "ritk-nifti"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6006,7 +6026,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-parcellation"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "aequitas 0.12.0",
  "consus-core",
@@ -6190,7 +6210,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-spatial"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "eunomia",
  "gaia-cartesian",
@@ -6203,7 +6223,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-statistics"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6230,7 +6250,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-tensor-ops"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "coeus-core",
