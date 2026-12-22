@@ -36,12 +36,21 @@ impl RegisteredControls {
             let mut overlay = OverlayCommands::with_capacity(25)?;
             let name = |image| image_name(model, image, anonymize);
             let base = name(settings.base);
+            let short_name = |image| {
+                let index = image_index(image);
+                let unit = if model.image_uses_suv(index) {
+                    " SUVbw"
+                } else {
+                    ""
+                };
+                format!("{}{unit}", index + 1)
+            };
             let caption = match settings.overlay {
                 Some(image) if settings.opacity > 0. => format!(
                     "{} {} + {} @ {:.0}%",
                     if self.open[pane] { "[-]" } else { "[+]" },
-                    image_index(settings.base) + 1,
-                    image_index(image) + 1,
+                    short_name(settings.base),
+                    short_name(image),
                     settings.opacity * 100.
                 ),
                 _ => format!("{} | {}", if self.open[pane] { "[-]" } else { "[+]" }, base),
