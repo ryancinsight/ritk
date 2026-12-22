@@ -1,0 +1,48 @@
+name: Verify published RITK versions
+on:
+  push:
+    branches: [ci/1547-registry-verification]
+permissions:
+  contents: read
+jobs:
+  registry:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        with:
+          toolchain: '1.97.0'
+      - name: Verify tags, archive checksums and typed geometry in a clean consumer
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, os, runpy, subprocess, tempfile, tomllib
+          tags = """ritk-filter-v0.8.0 ritk-annotation-v0.7.0 ritk-spatial-v0.8.0 ritk-core-v0.14.0 ritk-image-v0.8.0 ritk-statistics-v0.9.0 ritk-tensor-ops-v0.6.0 ritk-interpolation-v0.9.0 ritk-transform-v0.6.0 ritk-segmentation-v0.8.0 ritk-vtk-v0.7.0 ritk-dicom-v0.8.0 ritk-codecs-v0.9.1 ritk-diffusion-scheme-v0.7.0 ritk-nrrd-v0.6.0 ritk-image-io-v0.4.0 ritk-nifti-v0.7.0 ritk-metaimage-v0.6.0 ritk-mgh-v0.9.0 ritk-analyze-v0.7.0 ritk-png-v0.6.0 ritk-jpeg-v0.7.0 ritk-tiff-v0.6.0 ritk-minc-v0.7.0 ritk-io-v0.11.0 ritk-mif-v0.6.0 ritk-model-v0.6.0 ritk-registration-v0.59.0 ritk-parcellation-v0.5.0""".split()
+          refs = subprocess.check_output(['git','ls-remote','--tags','origin','ritk-*-v*'],text=True)
+          targets = {ref:rev for rev,ref in (line.split() for line in refs.splitlines())}
+          root = Path(tempfile.mkdtemp())
+          deps = ['aequitas = "0.11"', 'eunomia = "0.13.5"']
+          for tag in tags:
+              ref = 'refs/tags/' + tag
+              assert targets.get(ref+'^{}',targets.get(ref)) == '41589ea2bb4ecaaf98d58ca7769063fafbdbd23b', tag
+              name, version = tag.rsplit('-v',1)
+              deps.append(f'{name} = "={version}"')
+          print('Verified all',len(tags),'release tag targets',flush=True)
+          (root/'src').mkdir()
+          (root/'src/lib.rs').write_text(runpy.run_path('scripts/check_packaged_geometry.py')['CLIENT'])
+          (root/'Cargo.toml').write_text('[package]\nname="registry-client"\nversion="0.1.0"\nedition="2024"\n[dependencies]\n'+'\n'.join(deps)+'\n')
+          os.chdir(root)
+          os.environ['CARGO_HOME']=str(root/'home')
+          subprocess.run(['cargo','check','--lib'],check=True)
+          locked = tomllib.loads(Path('Cargo.lock').read_text())['package']
+          for tag in tags:
+              name,version=tag.rsplit('-v',1)
+              dep=next(p for p in locked if p['name']==name and p['version']==version)
+              assert dep['source']=='registry+https://github.com/rust-lang/crates.io-index'
+              archive,=(root/'home/registry/cache').glob(f'*/{name}-{version}.crate')
+              assert hashlib.sha256(archive.read_bytes()).hexdigest()==dep['checksum']
+              print('Verified',tag,dep['checksum'])
+          PY
