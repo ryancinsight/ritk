@@ -374,6 +374,9 @@ impl RegisteredViewer {
         Ok((frame, transform))
     }
 
+    // Keep the primary-only hot path independent of fallible registration and
+    // PET calibration. A nearest-index change must not inflate its code path.
+    #[inline]
     fn pixel(
         &self,
         index: usize,
@@ -382,18 +385,41 @@ impl RegisteredViewer {
         primary_window: WindowLevel,
         primary_colormap: NamedColorMap,
     ) -> Result<Option<[u8; 4]>> {
+        if index == 0 {
+            return Ok(self.primary_pixel(primary_voxel, primary_window, primary_colormap));
+        }
+        self.secondary_pixel(index, reference)
+    }
+
+    #[inline]
+    fn primary_pixel(
+        &self,
+        voxel: [usize; 3],
+        window: WindowLevel,
+        colormap: NamedColorMap,
+    ) -> Option<[u8; 4]> {
+        let volume = self.workspace.primary();
+        let [z, y, x] = voxel;
+        let value = volume.pixel_at(z, y, x);
+        if !value.is_finite() || volume.is_padding_at(voxel) {
+            return None;
+        }
+        Some(map_scalar_value(
+            value,
+            self.images[0].presentation,
+            window,
+            colormap,
+        ))
+    }
+
+    #[inline(never)]
+    fn secondary_pixel(&self, index: usize, reference: [f64; 3]) -> Result<Option<[u8; 4]>> {
         let volume = self.volume(index).context("unknown registered image")?;
         let image = &self.images[index];
-        let (voxel, value) = if index == 0 {
-            let [z, y, x] = primary_voxel;
-            (primary_voxel, volume.pixel_at(z, y, x))
-        } else {
-            let Some(voxel) = image.nearest_source_voxel(volume, reference)? else {
-                return Ok(None);
-            };
-            let [z, y, x] = voxel;
-            (voxel, volume.pixel_at(z, y, x))
+        let Some(voxel @ [z, y, x]) = image.nearest_source_voxel(volume, reference)? else {
+            return Ok(None);
         };
+        let value = volume.pixel_at(z, y, x);
         if !value.is_finite() || volume.is_padding_at(voxel) {
             return Ok(None);
         }
@@ -404,16 +430,11 @@ impl RegisteredViewer {
                 }),
             );
         }
-        let (window, colormap) = if index == 0 {
-            (primary_window, primary_colormap)
-        } else {
-            (image.window, NamedColorMap::Grayscale)
-        };
         Ok(Some(map_scalar_value(
             value,
             image.presentation,
-            window,
-            colormap,
+            image.window,
+            NamedColorMap::Grayscale,
         )))
     }
 }
