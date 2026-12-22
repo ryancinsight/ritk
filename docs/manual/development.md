@@ -1,6 +1,6 @@
 # AsterSlice developer reference
 
-Use the [AsterSlice user guide](dicom-workflow.md) for the current Windows
+Use the [AsterSlice user guide](viewer.md) for the current Windows
 controls. This page retains the reproduction commands and capture records.
 
 The optional eframe shell does not currently paint pan offsets and loses
@@ -72,7 +72,7 @@ figures without overrides retain the record's original revision and lock.
 ## Actual application gallery
 
 These historical captures document the viewer and providers identified in
-their provenance records. The [Windows walkthrough](dicom-workflow.md#try-the-windows-slice-and-annotation-tools)
+their provenance records. The [Windows walkthrough](viewer.md#try-the-windows-slice-and-annotation-tools)
 shows the workspace controls and annotations.
 
 In the default Windows (Métis) host, `--capture` saves the image presentation
@@ -466,7 +466,7 @@ the DOM provider because the native path contract is unsupported on WebAssembly.
 ## Export a de-identified study or series
 
 1. In the Windows viewer, click a series card or a populated image panel.
-2. In **Anonymize**, choose **Active study** for all cataloged series in the
+2. In **Anonymize → Advanced...**, choose **Active study** for all cataloged series in the
    selected study or **Active series** for the selected image set.
 3. Choose **Basic** or **Strict**. Both replace the patient name and ID and
    remap study, series and instance identifiers. **Basic** keeps study, series,
@@ -804,7 +804,7 @@ in the window when you are ready to select a study folder.
 ~~~
 
 The [historical picker capture](images/dicom-metis-picker-mri-window.jpg)
-shows that earlier workflow. Use the [current user guide](dicom-workflow.md)
+shows that earlier workflow. Use the [current user guide](viewer.md)
 for folder/series selection, Ctrl+O replacement, cancellation, and input
 controls. Cancellation preserves the displayed study; an invalid replacement
 surfaces an error before replacing its volume.
@@ -1228,10 +1228,10 @@ Use the public CC BY 4.0 porcine-head phantom in
 patient data. RITK decodes the study and owns its slice, display, cine, tool,
 and measurement state; Métis presents the native window and input events.
 
-The current controls are documented once in the [AsterSlice user guide](dicom-workflow.md):
-use [W/L, Pan, or Zoom](dicom-workflow.md#adjust-the-image-display), press
+The current controls are documented once in the [AsterSlice user guide](viewer.md):
+use [W/L, Pan, or Zoom](viewer.md#adjust-the-image-display), press
 Space and `+`/`=`/`-` for cine playback, and use the
-[series and panel controls](dicom-workflow.md#compare-series). The native and
+[series and panel controls](viewer.md#compare-series). The native and
 browser hosts consume the same RITK transitions, while each panel retains its
 own slice, window/level, zoom, pan, and cine state.
 
@@ -1942,11 +1942,44 @@ no DICOM parser, decoded study,
 or clinical resource. Métis supplies the packaging tool and Windows Installer
 authoring; the viewer binary remains the RITK-owned DICOM implementation.
 
-From a Windows x64 checkout of RITK and a local checkout of Métis, build the
-packager and create a new output directory:
+For the [desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.7.0),
+use RITK at the tagged revision and Métis at the revision in Cargo.lock
+(`9dfc483fb274394124ac8aea510f90e96ba9e7c3`). The packaged app uses
+the Métis icon. On Windows the CLI links the icon group into the portable
+executable. A separate installer is optional. On macOS Finder reads
+`CFBundleIconFile` and `Contents/Resources/application.icns` from the bundle.
+
+On an Apple silicon Mac, set `METIS` to the absolute path of that checkout.
+Run these commands from RITK with a fresh output directory.
+
+```sh
+cargo build --locked --release --manifest-path "$METIS/Cargo.toml" -p metis-cli
+mkdir -p output
+RUSTFLAGS="--remap-path-prefix=$HOME=/build --remap-path-prefix=$PWD=/src/ritk" \
+  "$METIS/target/release/metis" package "$PWD/metis.json" "$PWD/output/macos"
+cd output/macos
+mv org.ritk.snap.app AsterSlice.app
+plutil -insert NSHighResolutionCapable -bool YES AsterSlice.app/Contents/Info.plist
+codesign --force --sign - --timestamp=none AsterSlice.app
+codesign --verify --strict --deep AsterSlice.app
+AsterSlice.app/Contents/MacOS/asterslice --version
+ditto -c -k --norsrc --keepParent AsterSlice.app AsterSlice-0.7.0-macOS-arm64.zip
+```
+
+The signature is ad hoc. The package inventory precedes the final plist
+change and signature. Check the distributed ZIP and EXE against the release
+`SHA256SUMS` using `shasum -a 256` on macOS or `Get-FileHash -Algorithm SHA256`
+on Windows.
+
+From a Windows x64 checkout of RITK and a local checkout of Métis, first
+build the same MSVC target as the packager. The initial dependency build
+can take longer than the 15 minutes Métis allows for building the entry
+and linking the icon. The second command supplies those dependencies
+without changing the package deadline.
 
 ```powershell
 cargo build --release --locked --manifest-path path\to\metis\Cargo.toml -p metis-cli
+cargo build --release --locked --target x86_64-pc-windows-msvc --package ritk-snap --bin asterslice
 New-Item -ItemType Directory output -Force | Out-Null
 path\to\metis\target\release\metis.exe package `
   metis.json output\ritk-snap-installer
@@ -1958,6 +1991,27 @@ example `output\ritk-snap-installer\app\asterslice.exe study\`. The installer
 does not bundle patient data or choose a study; DICOM opening still follows the
 RITK workflow above. A package output directory is create-new and must not
 already exist.
+
+For a release branch, dispatch the native capture workflow with
+`windows_revision` set to the full application commit for the Windows
+viewer and I/O suite and two pinned GDCM CT cases. Dispatch it without
+inputs for the three-platform frame comparison. In the Métis package
+workflow, supply `metis_revision` for the build. Dispatch it again with the
+same value and `verify_package_run` set to that successful build's run ID.
+The second run copies only the inventoried executable into a new folder.
+
+The [Windows study test](../../scripts/qualify_study/verify.py) opens two
+nine-plane stacks through the common dialogs. A third stack with 16,384
+instances continues importing. Each 32 × 32 sample region must have the
+expected grayscale value on every pixel. For plane index z the inputs
+are 32 + 8z and 128 + 8z. DICOM LINEAR with center 128 and width 256
+maps each value to itself. The test requires new visible progress after
+linked motion and the same positions when the third card appears.
+It checks independent motion, a one-millimeter manual offset and Escape.
+The [manual exercise](../../scripts/qualify_study/manual.py) uses a fresh
+viewer for each export profile. It compares all CT payloads by instance
+number and three image regions after reopening. The evidence directory
+contains only application client frames and verification records.
 
 The package boundary was exercised again on Windows x64 on 2026-09-15 from
 the standalone locked graph at RITK `3f5c35c98d82cd01d53e972cbb9dc174725bf3fb`
