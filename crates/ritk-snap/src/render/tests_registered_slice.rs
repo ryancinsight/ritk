@@ -434,7 +434,6 @@ fn registered_secondary_suv_uses_qualified_units_and_preserves_geometry() -> Res
     Ok(())
 }
 
-
 // Source-level regression: admit real synthetic Part 10 PET instances rather
 // than injecting a prepared display transform into a NIfTI-backed viewer.
 #[test]
@@ -448,7 +447,7 @@ fn registered_secondary_suv_admits_classic_pet_from_part10() -> Result<()> {
     let series = "2.25.2026122201719";
     let mut files = Vec::new();
     let mut revisions = Vec::new();
-    for depth in 0..3 {
+    for depth in 0_u8..3 {
         let mut model = DicomObjectModel::new();
         let sop = format!("{series}.{}", depth + 1);
         let position = format!("10\\20\\{}", 30 + depth * 2);
@@ -493,7 +492,7 @@ fn registered_secondary_suv_admits_classic_pet_from_part10() -> Result<()> {
         model.insert(DicomObjectNode::bytes(
             DicomTag::new(0x7FE0, 0x0010),
             "OB",
-            (depth * 8..depth * 8 + 8).map(|v| v as u8).collect(),
+            (depth * 8..depth * 8 + 8).collect(),
         ));
         let relative = std::path::PathBuf::from(format!("pet-{depth}.dcm"));
         ritk_io::write_dicom_object(&model, &root.path().join(&relative))?;
