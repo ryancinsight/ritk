@@ -155,10 +155,7 @@ fn registered_primary_fast_path_matches_source_pixels() -> Result<()> {
     let window = WindowLevel::new(-970., 60.);
     let volume_shape = viewer.workspace().primary().shape;
     for map in [NamedColorMap::Grayscale, NamedColorMap::Viridis] {
-        for (overlay, opacity) in [
-            (None, 0.5),
-            (Some(RegisteredImage::Secondary(0)), 0.0),
-        ] {
+        for (overlay, opacity) in [(None, 0.5), (Some(RegisteredImage::Secondary(0)), 0.0)] {
             viewer.set_viewport(
                 0,
                 RegisteredViewport {
