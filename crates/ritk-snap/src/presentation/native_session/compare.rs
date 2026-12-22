@@ -202,6 +202,18 @@ impl NativeViewerSession {
             (compare.series_index, &compare.app)
         };
         let mut label = ArrayString::<96>::new();
+        // Show actual correspondence, not just whether linking is enabled.
+        if panel != self.active_panel
+            && self
+                .window_chrome
+                .position_sync
+                .matching_plane(self.active_app(), app)
+                == Some(app.displayed_plane(app.axis))
+        {
+            label
+                .try_push_str("Linked | ")
+                .map_err(|_| anyhow!("link label exceeds its buffer"))?;
+        }
         if app.jpeg2000_sign_conflict {
             label
                 .try_push_str("J2K sign conflict | ")
@@ -235,8 +247,8 @@ impl NativeViewerSession {
     }
 
     pub(super) fn reset_comparison(&mut self) {
-        if self.position_sync == super::synchronization::PositionSync::Manual {
-            self.position_sync = super::synchronization::PositionSync::Automatic;
+        if self.window_chrome.position_sync == super::synchronization::PositionSync::Manual {
+            self.window_chrome.position_sync = super::synchronization::PositionSync::Automatic;
         }
         self.menu_pane = None;
         self.mpr_axes = [0, 1, 2];
