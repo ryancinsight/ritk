@@ -305,3 +305,147 @@ pub fn match_orbit(
     match_with_flow(images, cancel, progress, |i| pyramid(&images[i], 5))
 }
 
+fn match_with_flow<P: AsRef<[Plane]>>(
+    images: &[RgbImage],
+    cancel: &(dyn Fn() -> bool + Sync),
+    progress: &dyn Fn(&str),
+    flow_levels: impl Fn(usize) -> P,
+) -> Result<Vec<Track>, String> {
+    let Some(first) = images.first() else {
+        return Err("Empty orbit".into());
+    };
+    let (w, h) = first.dimensions();
+    if w.min(h) < 192 || images.iter().any(|im| im.dimensions() != (w, h)) {
+        return Err("Need a common camera grid of at least 192 pixels".into());
+    }
+    progress("Extracting multiscale corner descriptors");
+    let frames: Vec<_> = map_collect_with::<Parallel, _, _, _>(images, |im| {
+        if cancel() {
+            Err("Cancelled")
+        } else {
+            Ok(FrameKeys::new(im))
+        }
+    })
+    .into_iter()
+    .collect::<Result<_, _>>()?;
+    let n = frames.len();
+    progress("Matching overlapping views and revisits");
+    let jobs: Vec<_> = (0..n)
+        .flat_map(|i| {
+            (i + 1..n)
+                .filter(move |&j| j - i <= 4 || (j - i >= 10 && i % 2 == 0 && j % 2 == 0))
+                .map(move |j| (i, j))
+        })
+        .collect();
+    let pairs: Vec<_> = map_collect_with::<Parallel, _, _, _>(&jobs, |&(i, j)| {
+        if cancel() {
+            Err("Cancelled")
+        } else {
+            Ok(pair(&frames[i], &frames[j], j - i > 5))
+        }
+    })
+    .into_iter()
+    .collect::<Result<_, _>>()?;
+    let mut links = vec![];
+    let mut nearby = vec![vec![]; n];
+    for ((i, j), edges) in jobs.into_iter().zip(pairs) {
+        for (u, v, d) in edges {
+            links.push((i, u, j, v, d));
+            if j == i + 1 {
+                nearby[i].push((frames[i].keys[u].p, frames[j].keys[v].p));
+            }
+        }
+    }
+    let sizes: Vec<_> = frames.iter().map(|f| f.keys.len()).collect();
+    let mut out: Vec<Track> = crate::tracks::build_tracks(&sizes, &links, 3)
+        .into_iter()
+        .map(|t| {
+            t.into_iter()
+                .map(|(i, k)| (i, frames[i].keys[k].p))
+                .collect()
+        })
+        .collect();
+    drop(links);
+    if n < 2 {
+        return Ok(out);
+    }
+    if cancel() {
+        return Err("Cancelled".into());
+    }
+    // Adjacent frames alone need intensities. Rebuild each pyramid exactly
+    // once during tracking and retain just the two in the current pair.
+    let mut previous = flow_levels(0);
+    let mut active: Vec<Track> = vec![];
+    for (i, frame) in frames.into_iter().take(n - 1).enumerate() {
+        if cancel() {
+            return Err("Cancelled".into());
+        }
+        if i % 10 == 0 {
+            progress(&format!("Tracking subject in view {} of {n}", i + 1));
+        }
+        let current = flow_levels(i + 1);
+        let (a, b) = (previous.as_ref(), current.as_ref());
+        let mut used = vec![false; (w as usize / 13 + 1) * (h as usize / 13 + 1)];
+        let bin = |p: Pixel| (p[1] as usize / 13) * (w as usize / 13 + 1) + (p[0] as usize / 13);
+        for t in &active {
+            used[bin(t.last().expect("active track is non-empty").1)] = true;
+        }
+        for key in &frame.keys {
+            if key.score > 20. && !std::mem::replace(&mut used[bin(key.p)], true) {
+                active.push(vec![(i, key.p)]);
+            }
+        }
+        let next: Vec<_> = map_collect_with::<Parallel, _, _, _>(&active, |track| {
+            let p = track.last().expect("active track is non-empty").1;
+            let close = nearby[i]
+                .iter()
+                .min_by(|a, b| sq(a.0, p).total_cmp(&sq(b.0, p)));
+            let (seed, l) = if let Some(&(x, y)) = close.filter(|(x, _)| sq(*x, p) < 14400.) {
+                let d = shift(x, y);
+                (
+                    [p[0] + d[0], p[1] + d[1]],
+                    if sq(x, p) < 81. { 1 } else { 3 },
+                )
+            } else {
+                (p, 4)
+            };
+            let q = follow(a, b, p, seed, l)?;
+            if !region(q[0] / w as f64, q[1] / h as f64) {
+                return None;
+            }
+            let back = follow(b, a, q, p, 1)?;
+            (sq(back, p) < 1.45).then_some((p, q))
+        });
+        let mut keep = vec![];
+        for (mut t, candidate) in active.into_iter().zip(&next) {
+            if let Some((p, q)) = candidate {
+                let d = shift(*p, *q);
+                if next
+                    .iter()
+                    .flatten()
+                    .filter(|&&(x, y)| {
+                        let r = sq(*p, x);
+                        r > 16. && r < 9000. && sq(d, shift(x, y)) < 36. + r * 0.18
+                    })
+                    .take(2)
+                    .count()
+                    == 2
+                {
+                    t.push((i + 1, *q));
+                    keep.push(t);
+                    continue;
+                }
+            }
+            if t.len() >= 3 {
+                out.push(t);
+            }
+        }
+        active = keep;
+        previous = current;
+    }
+    out.extend(active.into_iter().filter(|t| t.len() >= 3));
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests;
