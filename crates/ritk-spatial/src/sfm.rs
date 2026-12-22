@@ -348,3 +348,67 @@ pub(super) fn registered_indices(cameras: &[Option<Camera>]) -> Vec<usize> {
         .collect()
 }
 
+fn compute_median_reproj_px(
+    cameras: &[Option<Camera>],
+    points: &[Option<[f64; 3]>],
+    tracks: &[Vec<(usize, [f64; 2])>],
+    intr: SimpleRadial,
+) -> f64 {
+    let mut errs = Vec::new();
+    for (ti, obs_list) in tracks.iter().enumerate() {
+        let Some(pt) = points[ti] else { continue };
+        for &(vi, px) in obs_list {
+            let Some(cam) = cameras.get(vi).and_then(Option::as_ref) else {
+                continue;
+            };
+            if let Some(err) = intr.reproj_error_px(cam, pt, px) {
+                errs.push(err);
+            }
+        }
+    }
+    if errs.is_empty() {
+        return f64::INFINITY;
+    }
+    errs.sort_by(f64::total_cmp);
+    errs[errs.len() / 2]
+}
+
+/// Solve incremental Structure-from-Motion and global bundle adjustment over multiview pixel tracks.
+///
+/// Uses a shared pinhole focal length `f` and single radial distortion coefficient `k1`
+/// centered at `center = [cx, cy]`. Does not assume a closed camera loop.
+pub fn solve(
+    tracks: &[Vec<(usize, [f64; 2])>],
+    views: usize,
+    center: [f64; 2],
+    initial_focal: f64,
+    cancel: &dyn Fn() -> bool,
+    progress: &dyn Fn(&str),
+) -> Result<Solution, String> {
+    solve_internal(tracks, views, center, initial_focal, None, cancel, progress)
+}
+
+/// Extend a calibrated rig without allowing uncertain correspondences to
+/// move the metric anchors or change the lens model.
+pub fn extend(
+    tracks: &[Vec<(usize, [f64; 2])>],
+    anchors: &[Option<Camera>],
+    center: [f64; 2],
+    focal: f64,
+    k1: f64,
+    cancel: &dyn Fn() -> bool,
+    progress: &dyn Fn(&str),
+) -> Result<Solution, String> {
+    solve_internal(
+        tracks,
+        anchors.len(),
+        center,
+        focal,
+        Some((anchors, k1)),
+        cancel,
+        progress,
+    )
+}
+
+#[cfg(test)]
+mod tests;
