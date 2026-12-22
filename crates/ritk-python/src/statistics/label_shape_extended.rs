@@ -6,14 +6,10 @@
 
 use crate::errors::{RitkPyError, RitkResult};
 use crate::image::PyImage;
-use aequitas::systems::si::units::Millimeter;
-use aequitas::unit::Product;
+use aequitas::systems::si::units::{Millimeter, SquareMillimeter};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 use ritk_statistics::label_shape_extended::compute_label_shape_statistics_extended;
-
-/// Square millimetre: the dict reports areas in mm² and lengths in mm.
-type SquareMillimeter = Product<Millimeter, Millimeter>;
 
 /// Compute extended per-label shape statistics from a label image.
 ///
