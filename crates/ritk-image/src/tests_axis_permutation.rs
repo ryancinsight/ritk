@@ -285,7 +285,9 @@ fn an_oblique_corner_moves_the_origin_like_the_grid_geometry() {
         &ritk_spatial::CoordinateMap::Cartesian,
     )
     .expect("an invertible Cartesian grid");
-    let corner = geometry.point([1.0, 0.0, 3.0]);
+    let corner = geometry
+        .point(ritk_spatial::ContinuousIndex::new([1.0, 0.0, 3.0]))
+        .to_array();
     assert_eq!(
         grid.origin.to_array().map(f64::to_bits),
         corner.map(f64::to_bits)
