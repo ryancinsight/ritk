@@ -254,3 +254,218 @@ impl TsdfVolume {
                         continue;
                     }
 
+                    for tet in &TETS {
+                        let mut ins = [0usize; 4];
+                        let mut outs = [0usize; 4];
+                        let mut n_in = 0usize;
+                        let mut n_out = 0usize;
+                        for &ci in tet {
+                            if vals[ci] < 0.0 {
+                                ins[n_in] = ci;
+                                n_in += 1;
+                            } else {
+                                outs[n_out] = ci;
+                                n_out += 1;
+                            }
+                        }
+                        if n_in == 0 || n_out == 0 {
+                            continue;
+                        }
+                        if n_in == 1 {
+                            let i0 = corners[ins[0]];
+                            let a = self.edge_vertex(
+                                i0,
+                                corners[outs[0]],
+                                &mut vertices,
+                                &mut support,
+                                &mut edge_map,
+                            );
+                            let b = self.edge_vertex(
+                                i0,
+                                corners[outs[1]],
+                                &mut vertices,
+                                &mut support,
+                                &mut edge_map,
+                            );
+                            let c = self.edge_vertex(
+                                i0,
+                                corners[outs[2]],
+                                &mut vertices,
+                                &mut support,
+                                &mut edge_map,
+                            );
+                            self.push_oriented_tri(
+                                a,
+                                b,
+                                c,
+                                min_support,
+                                &vertices,
+                                &support,
+                                &mut faces,
+                            );
+                        } else if n_in == 3 {
+                            let o0 = corners[outs[0]];
+                            let a = self.edge_vertex(
+                                o0,
+                                corners[ins[0]],
+                                &mut vertices,
+                                &mut support,
+                                &mut edge_map,
+                            );
+                            let b = self.edge_vertex(
+                                o0,
+                                corners[ins[1]],
+                                &mut vertices,
+                                &mut support,
+                                &mut edge_map,
+                            );
+                            let c = self.edge_vertex(
+                                o0,
+                                corners[ins[2]],
+                                &mut vertices,
+                                &mut support,
+                                &mut edge_map,
+                            );
+                            self.push_oriented_tri(
+                                a,
+                                b,
+                                c,
+                                min_support,
+                                &vertices,
+                                &support,
+                                &mut faces,
+                            );
+                        } else {
+                            let i0 = corners[ins[0]];
+                            let i1 = corners[ins[1]];
+                            let o0 = corners[outs[0]];
+                            let o1 = corners[outs[1]];
+                            let v00 = self.edge_vertex(
+                                i0,
+                                o0,
+                                &mut vertices,
+                                &mut support,
+                                &mut edge_map,
+                            );
+                            let v01 = self.edge_vertex(
+                                i0,
+                                o1,
+                                &mut vertices,
+                                &mut support,
+                                &mut edge_map,
+                            );
+                            let v11 = self.edge_vertex(
+                                i1,
+                                o1,
+                                &mut vertices,
+                                &mut support,
+                                &mut edge_map,
+                            );
+                            let v10 = self.edge_vertex(
+                                i1,
+                                o0,
+                                &mut vertices,
+                                &mut support,
+                                &mut edge_map,
+                            );
+                            self.push_oriented_tri(
+                                v00,
+                                v01,
+                                v11,
+                                min_support,
+                                &vertices,
+                                &support,
+                                &mut faces,
+                            );
+                            self.push_oriented_tri(
+                                v00,
+                                v11,
+                                v10,
+                                min_support,
+                                &vertices,
+                                &support,
+                                &mut faces,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        // Compact unreferenced vertices (e.g., dropped due to insufficient support).
+        compact_mesh(vertices, faces, support)
+    }
+
+    fn edge_vertex(
+        &self,
+        c0: (usize, usize, usize),
+        c1: (usize, usize, usize),
+        vertices: &mut Vec<[f64; 3]>,
+        support: &mut Vec<usize>,
+        edge_map: &mut EdgeMap,
+    ) -> usize {
+        let key = if c0 < c1 { (c0, c1) } else { (c1, c0) };
+        if let Some(&vid) = edge_map.get(&key) {
+            return vid;
+        }
+        let i0 = self.idx(key.0 .0, key.0 .1, key.0 .2);
+        let i1 = self.idx(key.1 .0, key.1 .1, key.1 .2);
+        let v0 = self.tsdf[i0] as f64;
+        let v1 = self.tsdf[i1] as f64;
+        let denom = v0 - v1;
+        let t = if denom.abs() > 1e-9 {
+            (v0 / denom).clamp(0.0, 1.0)
+        } else {
+            0.5
+        };
+        let p0 = self.voxel_pos(key.0 .0, key.0 .1, key.0 .2);
+        let p1 = self.voxel_pos(key.1 .0, key.1 .1, key.1 .2);
+        let pos = [
+            p0[0] + (p1[0] - p0[0]) * t,
+            p0[1] + (p1[1] - p0[1]) * t,
+            p0[2] + (p1[2] - p0[2]) * t,
+        ];
+        let s0 = self.support[i0] as f64;
+        let s1 = self.support[i1] as f64;
+        let sup = (s0 * (1.0 - t) + s1 * t).floor().max(0.0) as usize;
+        let vid = vertices.len();
+        vertices.push(pos);
+        support.push(sup);
+        edge_map.insert(key, vid);
+        vid
+    }
+
+    fn push_oriented_tri(
+        &self,
+        a: usize,
+        b: usize,
+        c: usize,
+        min_support: usize,
+        vertices: &[[f64; 3]],
+        support: &[usize],
+        faces: &mut Vec<[usize; 3]>,
+    ) {
+        if a == b || b == c || a == c {
+            return;
+        }
+        if support[a] < min_support || support[b] < min_support || support[c] < min_support {
+            return;
+        }
+        let pa = Vector3::from(vertices[a]);
+        let pb = Vector3::from(vertices[b]);
+        let pc = Vector3::from(vertices[c]);
+        let n = (pb - pa).cross(pc - pa);
+        if n.norm_squared() <= 1e-12 {
+            return;
+        }
+        let mid = (pa + pb + pc) / 3.0;
+        let mut bb = b;
+        let mut cc = c;
+        if let Some(g) = self.outward_gradient([mid.x, mid.y, mid.z])
+            && n.dot(g) < 0.0
+        {
+            std::mem::swap(&mut bb, &mut cc);
+        }
+        faces.push([a, bb, cc]);
+    }
+}
