@@ -14,6 +14,9 @@ on:
       - 'crates/ritk-registration/src/physical/**'
       - 'crates/ritk-snap/src/presentation/native_session/series_browser.rs'
       - 'crates/ritk-snap/src/presentation/native_session/study_open.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/study_open/**'
+      - 'crates/ritk-snap/src/presentation/native_session/tests/streaming.rs'
+      - 'crates/ritk-snap/src/presentation/native_session/tests/streaming/**'
       - 'crates/ritk-snap/src/presentation/native_session/tests/series_loads.rs'
       - 'crates/ritk-snap/src/presentation/native_session/startup.rs'
       - 'crates/ritk-snap/src/presentation/native_session/tests/series_browser/catalog.rs'
@@ -70,6 +73,22 @@ jobs:
         run: cargo test --locked --release -p ritk-snap --lib scalar_precision
       - name: Test native MR stack selection and reload
         run: cargo test --locked --release -p ritk-snap --lib selected_mr_instance_reloads_only_its_echo_from_the_native_catalog
+      - name: Verify streaming import, early selection and histogram publication
+        shell: pwsh
+        run: |
+          $result = & cargo test --locked --release -p ritk-snap --lib 'native_session::tests::streaming::' -- --test-threads=1 --color never
+          $status = $LASTEXITCODE
+          $result | Write-Output
+          if ($status -ne 0) { exit $status }
+          foreach ($test in @(
+            'frames_show_growing_counts_and_early_selection_survives_append',
+            'phantom_catalog_matches_parallel_discovery_for_all_503_slices',
+            'pixels_publish_before_the_histogram_and_a_replacement_owns_its_bins'
+          )) {
+            if (-not ($result -match ($test + ' \.\.\. ok$'))) {
+              throw "Streaming regression did not execute and pass: $test"
+            }
+          }
       - name: Test transactional native Study Open
         shell: pwsh
         run: |
@@ -169,6 +188,16 @@ jobs:
           }
       - name: Build AsterSlice
         run: cargo build --locked --release -p ritk-snap --bin asterslice
+      - name: Verify the executable against the desktop manifest
+        shell: pwsh
+        run: |
+          $expected = (Get-Content metis.json -Raw | ConvertFrom-Json).version
+          $actual = & .\target\release\asterslice.exe --version
+          if ($LASTEXITCODE -ne 0 -or $actual -cne "asterslice $expected") {
+            throw "Unexpected AsterSlice version: $actual (expected $expected)"
+          }
+          Write-Output $actual
+          Get-FileHash .\target\release\asterslice.exe -Algorithm SHA256 | Format-List
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: AsterSlice-Windows-x64
