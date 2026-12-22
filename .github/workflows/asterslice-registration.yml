@@ -9,7 +9,9 @@ on:
       - 'crates/ritk-snap/src/main.rs'
       - 'crates/ritk-snap/src/windows_console.rs'
       - 'crates/ritk-snap/Cargo.toml'
-      - 'scripts/windows/check_aster_launch.py'
+      - 'scripts/windows/**'
+      - '.github/actions/sign-windows/**'
+      - '.github/workflows/asterslice-signed-package.yml'
       - 'crates/ritk-snap/src/app/volume_state.rs'
       - 'crates/ritk-snap/src/volume/image_order_tests.rs'
       - 'crates/ritk-snap/src/render/slice_render.rs'
@@ -203,8 +205,21 @@ jobs:
           }
       - name: Build AsterSlice
         run: cargo build --locked --release -p ritk-snap --bin asterslice
+      - name: Identify the executable used for release signing
+        shell: pwsh
+        run: ./scripts/windows/cargo_signing_input.ps1 -Executable target/release/asterslice.exe
       - name: Test desktop launch and opt-in console
         run: python scripts/windows/check_aster_launch.py target/release/asterslice.exe
+      - name: Check that the release verifier rejects an unsigned preview
+        shell: pwsh
+        run: |
+          try {
+              ./scripts/windows/verify_signature.ps1 -Path target/release/asterslice.exe -ExpectedSubject 'unsigned preview'
+          } catch {
+              if ($_.Exception.Message -like 'Invalid embedded Authenticode signature*') { exit 0 }
+              throw
+          }
+          throw 'Unsigned preview was accepted by the release verifier.'
       - name: Verify the executable against the desktop manifest
         shell: pwsh
         run: |
