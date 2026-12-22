@@ -189,6 +189,24 @@ fn registered_secondary_suv_admits_classic_pet_from_part10() -> Result<()> {
         vec![([0, 0, 0], None), ([0, 0, 1], Some(0.25))]
     );
     assert_eq!(viewer.native_suvbw_box(pt, [0; 3], [3, 2, 4])?.count(), 24);
+    let summary = viewer.native_suvbw_box_summary(pt, [1, 0, 1], [2, 2, 3])?;
+    assert_eq!(summary.count, 4);
+    assert_eq!(summary.excluded, 0);
+    assert_eq!(summary.mean, 2.875);
+    assert_eq!(summary.min, 2.25);
+    assert_eq!(summary.max, 3.5);
+    assert!((summary.standard_deviation - 0.265625_f64.sqrt()).abs() < 1e-12);
+    let partial = viewer.native_suvbw_box_summary(pt, [0; 3], [1, 1, 2])?;
+    assert_eq!(partial.count, 1);
+    assert_eq!(partial.excluded, 1);
+    assert_eq!(partial.mean, 0.25);
+    assert_eq!(partial.standard_deviation, 0.0);
+    let excluded = viewer.native_suvbw_box_summary(pt, [0; 3], [1; 3])?;
+    assert_eq!(excluded.count, 0);
+    assert_eq!(excluded.excluded, 1);
+    assert!(excluded.mean.is_nan());
+    assert!(excluded.min.is_nan());
+    assert!(viewer.native_suvbw_box_summary(pt, [0; 3], [0; 3]).is_err());
     assert!(viewer.native_suvbw_box(pt, [0; 3], [0, 1, 1]).is_err());
     assert!(viewer.native_suvbw_box(pt, [0; 3], [4, 2, 4]).is_err());
     assert!(viewer
