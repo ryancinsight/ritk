@@ -81,6 +81,15 @@ jobs:
           $result | Write-Output
           if ($status -ne 0) { exit $status }
           foreach ($test in @(
+            'indexed_interleaving_releases_exact_membership_while_other_images_are_pending',
+            'broken_last_index_reference_prevents_any_early_publication',
+            'changing_membership_after_validation_cannot_publish_an_underfilled_group',
+            'compare_while_importing_preserves_pixels_and_follows_the_reader',
+            'toolbar_links_immediately_and_manual_offsets_belong_to_the_current_pair',
+            'a_missing_member_ends_progress_and_leaves_the_survivor_scrollable',
+            'retained_second_panel_drives_a_late_primary_without_losing_focus',
+            'cancelling_a_comparison_frees_pending_cards_for_retry',
+            'phantom_manual_links_move_four_ct_images_per_mr_image',
             'frames_show_growing_counts_and_early_selection_survives_append',
             'ct_localizer_does_not_block_the_reconstruction',
             'mr_reformats_with_distinct_axes_open_independently',

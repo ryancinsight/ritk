@@ -1,13 +1,12 @@
 # AsterSlice user manual
 
-[Download the desktop manual (PDF)](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.6.0/AsterSlice-0.6.0-User-Manual.pdf) · [Apple silicon and Windows x64 downloads](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.6.0)
+[Download the desktop manual (PDF)](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.7.0/AsterSlice-0.7.0-User-Manual.pdf) · [Apple silicon and Windows x64 downloads](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.7.0)
 
-Pages 6–7 demonstrate **Anonymize** with the public CT phantom, from the menu to the reopened Basic and Strict copies. [Follow the exercise below](#desktop-anonymization-exercise).
+Page 5 shows how to link two series. Pages 7–8 demonstrate **Anonymize** with the public CT phantom, from the menu to the reopened Basic and Strict copies. [Follow the exercise below](#desktop-anonymization-exercise).
 
 Use AsterSlice to browse a study and measure or mark an image on Windows, macOS or in your browser.
 The executable is `asterslice`; its Cargo package is `ritk-snap`. This manual
-covers the 0.7.0 desktop build. The downloads above are the 0.6.0 preview,
-which uses the View menu for linking. The
+covers the 0.7.0 desktop build. The
 [feature comparison](features.md) covers the supplied RadiAnt 2021.2 manual,
 the current Windows controls, the tests, and the work needed for parity.
 The [developer reference](development.md) contains reproduction procedures
@@ -22,9 +21,9 @@ data. [MRI-DIR, The Cancer Imaging Archive](https://doi.org/10.7937/K9/TCIA.2018
 
 ## Launch and open a study
 
-On an Apple silicon Mac, expand `AsterSlice-0.6.0-macOS-arm64.zip`, move
+On an Apple silicon Mac, expand `AsterSlice-0.7.0-macOS-arm64.zip`, move
 `AsterSlice.app` to Applications and open it. On Windows x64, double-click
-`AsterSlice-0.6.0-Windows-x64.exe`. Use the release's `SHA256SUMS` to check
+`AsterSlice-0.7.0-Windows-x64.exe`. Use the release's `SHA256SUMS` to check
 your download. This preview has an ad hoc Mac signature without notarization
 and an unsigned Windows executable. Follow your organization's software policy
 if your system blocks the app.
@@ -265,7 +264,7 @@ To review de-identified scans, reopen the Strict copies before registration.
 ## Desktop anonymization exercise
 
 Use the public CT in [the MRI-DIR folder](../../test_data/3_head_ct_mridir/DICOM).
-The desktop manual shows the actual menu and the reopened copies on pages 6–7.
+The desktop manual shows the actual menu and the reopened copies on pages 7–8.
 
 1. Choose **File → Open Study...**, select the CT folder, and wait for all
    409 slices. Click the CT image. **Active study** covers the selected

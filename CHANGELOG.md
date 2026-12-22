@@ -8,10 +8,11 @@
 
 # CHANGELOG
 
-## AsterSlice 0.7.0 and ritk-io 0.13.0 (unreleased)
+## AsterSlice 0.7.0 desktop preview and ritk-io 0.13.0 (crate unreleased)
 
 ### Added
 
+- The [desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.7.0) includes the Windows x64 executable, Apple silicon app and an illustrated [manual](docs/manual/dicom-workflow.md) with linked CT/MR and Basic and Strict anonymization exercises.
 - The desktop comparison toolbar shows **Auto link**, **Link slices** or **Manual link** and offers **Align here**. A **Linked** pane displays a matching plane for the current reference.
 - `DicomStudyCatalog::visit_display_entries` reports provisional image headers and complete, partitioned acquisitions. A validated DICOMDIR allows delivery at the last unique member of each series, even when multiple series interleave.
 
