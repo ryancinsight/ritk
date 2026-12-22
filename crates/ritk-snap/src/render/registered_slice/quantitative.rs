@@ -6,6 +6,7 @@ use crate::render::reslice::sampling::nearest_voxel;
 use crate::render::ResliceError;
 use crate::LoadedVolume;
 use anyhow::{ensure, Context, Result};
+use ritk_statistics::population::{IntensityPopulation64, IntensitySummary64};
 
 impl PreparedImage {
     #[inline]
@@ -111,6 +112,25 @@ impl RegisteredViewer {
                 (start[1]..end[1]).flat_map(move |y| (start[2]..end[2]).map(move |x| [z, y, x]))
             })
             .map(move |voxel| (voxel, native_suv_sample(transform, volume, voxel))))
+    }
+
+    /// Summarize a nonempty native PET box using each admitted source voxel
+    /// exactly once. All quantities retain calibrated f64 precision.
+    ///
+    /// Population SD (not sample SD) is reported. For an entirely excluded
+    /// box, count is zero, excluded is the box size, and statistics are NaN.
+    /// Bounds are source indices; no physical ROI mapping is implied.
+    pub fn native_suvbw_box_summary(
+        &self,
+        image: RegisteredImage,
+        start: [usize; 3],
+        end: [usize; 3],
+    ) -> Result<IntensitySummary64> {
+        let mut population = IntensityPopulation64::default();
+        for (_, sample) in self.native_suvbw_box(image, start, end)? {
+            population.push_if(sample.unwrap_or_default(), sample.is_some());
+        }
+        population.summary().context("native SUVbw box is empty")
     }
 }
 
