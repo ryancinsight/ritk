@@ -226,17 +226,15 @@ fn project_range_into(
     statistic: ProjectionStatistic,
     pixels: &mut Vec<f32>,
 ) -> Result<(), SlabProjectionError> {
-    let projected = ritk_filter::project_inclusive_slab(
+    ritk_filter::project_inclusive_slab_into(
         &volume.data,
         volume.shape,
         range,
         |voxel| volume.is_padding_at(voxel),
         library_statistic(statistic),
+        pixels,
     )
-    .map_err(slab_error)?;
-    pixels.clear();
-    pixels.extend_from_slice(&projected);
-    Ok(())
+    .map_err(slab_error)
 }
 
 /// Scalar output plane produced by [`SlabProjection::compute`].

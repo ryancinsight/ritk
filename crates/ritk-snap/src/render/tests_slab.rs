@@ -242,3 +242,46 @@ fn padded_voxel_is_left_out_of_cpu_mip_and_volume_render() {
     assert_ne!(mip(&unmasked), mip(&tissue));
     assert_ne!(vr(&unmasked), vr(&tissue));
 }
+
+#[test]
+fn registered_full_axis_projection_reuses_storage_across_axes() {
+    let volume = scalar_volume([2, 3, 4]);
+    let mut pixels = Vec::with_capacity(12);
+    let pointer = pixels.as_ptr();
+    let capacity = pixels.capacity();
+    for (axis, dimensions, expected) in [
+        (
+            0,
+            [4, 3],
+            &[50.0, 51.0, 52.0, 53.0, 60.0, 61.0, 62.0, 63.0, 70.0, 71.0, 72.0, 73.0][..],
+        ),
+        (
+            1,
+            [4, 2],
+            &[10.0, 11.0, 12.0, 13.0, 110.0, 111.0, 112.0, 113.0][..],
+        ),
+        (2, [3, 2], &[1.5, 11.5, 21.5, 101.5, 111.5, 121.5][..]),
+    ] {
+        let actual = SlabProjection::compute_full_axis_into(
+            &volume,
+            axis,
+            ProjectionStatistic::Average,
+            &mut pixels,
+        )
+        .expect("full-axis projection");
+        assert_eq!(actual, dimensions);
+        assert_eq!(pixels.as_slice(), expected);
+        assert_eq!(pixels.as_ptr(), pointer);
+        assert_eq!(pixels.capacity(), capacity);
+    }
+    let previous = pixels.clone();
+    assert!(SlabProjection::compute_full_axis_into(
+        &volume,
+        3,
+        ProjectionStatistic::Average,
+        &mut pixels,
+    )
+    .is_err());
+    assert_eq!(pixels, previous);
+    assert_eq!(pixels.as_ptr(), pointer);
+}
