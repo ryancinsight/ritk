@@ -355,3 +355,6 @@ fn registered_application_fixture() -> Result<()> {
     }
     Ok(())
 }
+
+#[path = "tests_registered_slice/pet.rs"]
+mod pet;

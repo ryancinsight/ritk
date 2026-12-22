@@ -588,7 +588,16 @@ pub(crate) fn map_scalar_value(
     window_level: WindowLevel,
     colormap: NamedColorMap,
 ) -> [u8; 4] {
-    let norm = Normalized::from_u8(presentation.apply(window_level, f64::from(value)));
+    map_display_value(f64::from(value), presentation, window_level, colormap)
+}
+
+pub(crate) fn map_display_value(
+    value: f64,
+    presentation: GrayscalePresentation,
+    window_level: WindowLevel,
+    colormap: NamedColorMap,
+) -> [u8; 4] {
+    let norm = Normalized::from_u8(presentation.apply(window_level, value));
     let [red, green, blue, _] = colormap.sample(norm).to_rgba8();
     [red, green, blue, 255]
 }

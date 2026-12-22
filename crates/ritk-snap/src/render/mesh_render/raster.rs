@@ -117,12 +117,9 @@ pub(super) fn rasterize_triangle(
             if z < z_buf[idx] {
                 z_buf[idx] = z;
                 let base = idx * 4;
-                color_buf[base] =
-                    (phong_color[0] * U8_MAX_F32).clamp(0.0, U8_MAX_F32) as u8;
-                color_buf[base + 1] =
-                    (phong_color[1] * U8_MAX_F32).clamp(0.0, U8_MAX_F32) as u8;
-                color_buf[base + 2] =
-                    (phong_color[2] * U8_MAX_F32).clamp(0.0, U8_MAX_F32) as u8;
+                color_buf[base] = (phong_color[0] * U8_MAX_F32).clamp(0.0, U8_MAX_F32) as u8;
+                color_buf[base + 1] = (phong_color[1] * U8_MAX_F32).clamp(0.0, U8_MAX_F32) as u8;
+                color_buf[base + 2] = (phong_color[2] * U8_MAX_F32).clamp(0.0, U8_MAX_F32) as u8;
                 color_buf[base + 3] = alpha;
             }
         }

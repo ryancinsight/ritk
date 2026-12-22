@@ -5,7 +5,8 @@
 //! Canonical labels remain integers in the primary grid and are never resampled
 //! through a floating-point image or cloned into editable per-pane maps.
 
-use super::grayscale::opening_window;
+use super::fusion::DisplayValueTransform;
+use super::grayscale::{map_display_value, opening_window};
 use super::reslice::sampling::{sample_volume, validate_volume};
 use super::{map_scalar_value, GrayscalePresentation, NamedColorMap, ResliceError};
 use super::{ResliceInterpolation, RgbaImage, WindowLevel};
@@ -55,6 +56,26 @@ struct PreparedImage {
     pull: PreparedReferenceToFrame,
     presentation: GrayscalePresentation,
     window: WindowLevel,
+    suv: Option<DisplayValueTransform>,
+}
+
+// Only source-qualified PT data can enter the SUV display path. The
+// reference (primary) image keeps its existing modality-window contract.
+fn secondary_suv(volume: &LoadedVolume) -> Option<DisplayValueTransform> {
+    if !volume
+        .modality
+        .as_deref()
+        .is_some_and(|m| m.eq_ignore_ascii_case("PT"))
+    {
+        return None;
+    }
+    let transform = DisplayValueTransform::for_volume(volume);
+    transform.is_suv().then_some(transform)
+}
+
+fn suv_window() -> WindowLevel {
+    let preset = crate::ui::window_presets::WindowPreset::pt_presets()[0];
+    WindowLevel::new(preset.center, preset.width)
 }
 
 /// Shared subject restoration and three independent MPR viewports for native
@@ -81,19 +102,26 @@ impl RegisteredViewer {
         let images = std::iter::once(workspace.primary())
             .chain(workspace.secondary())
             .zip(std::iter::once(&graph.primary).chain(&graph.secondary))
-            .map(|(volume, reference)| {
+            .enumerate()
+            .map(|(index, (volume, reference))| {
                 let protocol = crate::dicom::select_hanging_protocol(
                     volume.modality.as_deref(),
                     volume.series_description.as_deref(),
                     volume.shape,
                 );
                 let axis = protocol.preferred_axis.min(2);
+                let suv = (index != 0).then(|| secondary_suv(volume)).flatten();
+                let window = if suv.is_some() {
+                    suv_window()
+                } else {
+                    opening_window(volume, axis, volume.shape[axis] / 2, protocol).window_level()
+                };
                 Ok(PreparedImage {
                     affine: validate_volume(volume)?,
                     pull: graph.prepare_reference_to_frame(&reference.frame)?,
                     presentation: GrayscalePresentation::for_volume(volume)?,
-                    window: opening_window(volume, axis, volume.shape[axis] / 2, protocol)
-                        .window_level(),
+                    window,
+                    suv,
                 })
             })
             .collect::<Result<Vec<_>>>()?;
@@ -142,7 +170,18 @@ impl RegisteredViewer {
             .or(volume.modality.as_deref())
             .or_else(|| reference.revisions.first()?.path.file_name()?.to_str())
             .unwrap_or(reference.frame.as_str());
-        Some(format!("{}: {name}", index + 1))
+        let unit = if self.image_uses_suv(index) {
+            " SUVbw"
+        } else {
+            ""
+        };
+        Some(format!("{}{unit}: {name}", index + 1))
+    }
+
+    pub(crate) fn image_uses_suv(&self, index: usize) -> bool {
+        self.images
+            .get(index)
+            .is_some_and(|image| image.suv.is_some())
     }
 
     fn volume(&self, index: usize) -> Option<&LoadedVolume> {
@@ -363,6 +402,14 @@ impl RegisteredViewer {
         };
         if !value.is_finite() || volume.is_padding_at(voxel) {
             return Ok(None);
+        }
+        if let Some(suv) = image.suv {
+            return Ok(suv
+                .apply(volume, voxel, value)
+                .filter(|v| v.is_finite())
+                .map(|v| {
+                    map_display_value(v, image.presentation, image.window, NamedColorMap::Hot)
+                }));
         }
         let (window, colormap) = if index == 0 {
             (primary_window, primary_colormap)
