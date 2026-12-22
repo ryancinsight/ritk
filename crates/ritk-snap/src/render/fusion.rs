@@ -222,13 +222,13 @@ pub fn secondary_slice_for_primary(
 }
 
 #[derive(Clone, Copy)]
-struct DisplayValueTransform {
+pub(super) struct DisplayValueTransform {
     enhanced: bool,
     classic: Option<ClassicPetDisplay>,
 }
 
 impl DisplayValueTransform {
-    fn for_volume(volume: &LoadedVolume) -> Self {
+    pub(super) fn for_volume(volume: &LoadedVolume) -> Self {
         Self {
             enhanced: volume
                 .metadata
@@ -238,8 +238,16 @@ impl DisplayValueTransform {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn is_suv(self) -> bool {
+        self.enhanced
+            || self
+                .classic
+                .is_some_and(|classic| classic.stored_per_suv().is_some())
+    }
+
     #[inline]
-    fn apply(self, volume: &LoadedVolume, voxel: [usize; 3], pixel: f32) -> Option<f64> {
+    pub(super) fn apply(self, volume: &LoadedVolume, voxel: [usize; 3], pixel: f32) -> Option<f64> {
         if self.enhanced {
             return volume.enhanced_pet_suv_at(voxel);
         }

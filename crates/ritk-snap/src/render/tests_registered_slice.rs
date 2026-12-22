@@ -355,3 +355,81 @@ fn registered_application_fixture() -> Result<()> {
     }
     Ok(())
 }
+
+// Use a known reference-grid landmark to exercise source-qualified PET
+// presentation without modifying any admitted workspace bytes.
+#[test]
+fn registered_secondary_suv_uses_qualified_units_and_preserves_geometry() -> Result<()> {
+    use ritk_io::format::dicom::{DicomValueUnit, SuvNormalization};
+    use ritk_io::{DicomReadMetadata, DicomSliceMetadata};
+
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("workspace.json");
+    save_to_file(&fixture(&path)?, &path)?;
+    let mut viewer = RegisteredViewer::open(&path)?;
+    let mut pet = viewer.volume(1).context("secondary")?.clone();
+    pet.modality = Some(ritk_io::literal_arraystring::<16>("PT"));
+    assert!(secondary_suv(&pet).is_none());
+    let mut metadata = DicomReadMetadata::default();
+    metadata.slices.push(DicomSliceMetadata {
+        value_unit: DicomValueUnit::StandardizedUptake(SuvNormalization::BodyWeight),
+        ..DicomSliceMetadata::default()
+    });
+    pet.metadata = Some(Box::new(metadata));
+    let suv = secondary_suv(&pet).context("qualified PET metadata")?;
+    assert_eq!(suv.apply(&pet, [2, 1, 1], 2.5), Some(2.5));
+    pet.modality = Some(ritk_io::literal_arraystring::<16>("CT"));
+    assert!(secondary_suv(&pet).is_none());
+
+    // Configure just the prepared display state for the existing synthetic
+    // secondary acquisition. Its transform and raw samples remain unchanged.
+    viewer.images[1].suv = Some(suv);
+    viewer.images[1].window = suv_window();
+    assert!(viewer.image_uses_suv(1));
+    assert!(!viewer.image_uses_suv(0));
+    assert!(viewer.image_name(1).context("name")?.contains("SUVbw"));
+    let primary = RegisteredViewport {
+        labels_visible: false,
+        ..RegisteredViewport::default()
+    };
+    viewer.set_viewport(0, primary)?;
+    viewer.set_viewport(
+        1,
+        RegisteredViewport {
+            base: RegisteredImage::Secondary(0),
+            ..primary
+        },
+    )?;
+    viewer.set_viewport(
+        2,
+        RegisteredViewport {
+            overlay: Some(RegisteredImage::Secondary(0)),
+            opacity: 1.0,
+            ..primary
+        },
+    )?;
+    let window = WindowLevel::new(-970., 60.);
+    let map = NamedColorMap::Grayscale;
+    let ct = viewer.render(0, 0, 1, window, map)?;
+    let pt = viewer.render(1, 0, 1, window, map)?;
+    let fused = viewer.render(2, 0, 1, window, map)?;
+    assert_eq!(viewer.display_window(1, window)?, suv_window());
+    assert_eq!(viewer.display_window(0, window)?, window);
+    assert_eq!(pt.size(), ct.size());
+    assert_eq!(fused.size(), ct.size());
+    let target = (2 * 5 + 3) * 4;
+    let expected = map_display_value(
+        172.,
+        GrayscalePresentation::default(),
+        suv_window(),
+        NamedColorMap::Hot,
+    );
+    assert_eq!(&pt.pixels()[target..target + 4], &expected);
+    assert_eq!(&fused.pixels()[target..target + 4], &expected);
+    assert_eq!(&fused.pixels()[..4], &ct.pixels()[..4]);
+    assert_eq!(
+        viewer.workspace().labels().label_at([1, 2, 3]),
+        LabelId(16_777_217)
+    );
+    Ok(())
+}
