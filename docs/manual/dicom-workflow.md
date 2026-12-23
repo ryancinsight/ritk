@@ -2,33 +2,29 @@
 
 **0.12.1 preview · CT and MRI · Authorized local use**
 
-This page describes the development build. The [0.10.1 desktop download](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.10.1)
-preserves the original pixels and has no OCR controls. Use the
-[0.10.1 export instructions](https://github.com/ryancinsight/ritk/blob/asterslice-v0.10.1/docs/manual/dicom-workflow.md)
-for that version.
-
 Use **Anonymize → Anonymize study...** to make a separate coded copy of one
 CT or MRI study. AsterSlice detects the image type and applies one assigned
 code to every image. The originals stay untouched.
 
-**Check permission first.** The copy retains known study dates and times. By default it preserves the original pixels. Missing study fields can trigger a warning. Keep it restricted. The SUNRISE-II trial instructions specify CT.
-MRI support here is for preparation and planning review. Confirm the receiving
-system and intended use separately. A successful export cannot authorize a transfer.
+**Check permission first.** The copy retains known study dates and times
+and preserves the original pixels unless you turn on masking. The SUNRISE-II
+trial instructions specify CT. MRI support here is for preparation and planning
+review. Confirm permission before transferring a copy.
 
 ## Open and inspect one study
 
-Starting with 0.10.1, the Windows viewer opens without a console. To collect
-diagnostics, run `./asterslice.exe --console` in PowerShell.
+On Windows, the viewer opens without a console. To collect diagnostics,
+run `./asterslice.exe --console` in PowerShell.
 
 1. On the approved workstation, choose **File → Open Study...**. Open the
    complete source image folder. Keep plans, reports, videos and the subject
    key separate. Never upload identifiable files to a demonstration site.
 2. Wait for loading to finish. Compare the series and image counts with the
    source inventory. Inspect every slice and scout for identifying text or
-   recognizable features. Stop if anything is missing. Withhold images that need cleaning until reviewed.
+   recognizable features. Resolve missing images before export.
 3. Select a populated pane. Choose **Anonymize → Anonymize study...**.
    Check the detected modality and series count. Include one modality per
-   study. Stop if they disagree with the source.
+   study. Resolve any mismatch with the source before export.
 
 ![The first menu item starts anonymization for CT or MRI](images/study-anonymization-menu.png)
 
@@ -107,10 +103,11 @@ Only the code is editable as text. The software can discard an unreadable four-b
 Patient Age value when the element is safely identifiable. It never guesses
 an age or repairs an unrelated parsing error.
 
-## Read the study date and time warning
+## Study dates and times
 
-Check **Study Date (0008,0020)** and **Study Time (0008,0030)** separately
-across the entire study. AsterSlice applies the following rule to each field.
+AsterSlice checks **Study Date (0008,0020)** and **Study Time (0008,0030)**
+separately across the selected images. You can continue after a timing
+warning if the export completed and your importer does not use study timing.
 
 | Source across all selected images | What the copy contains |
 | --- | --- |
@@ -118,7 +115,7 @@ across the entire study. AsterSlice applies the following rule to each field.
 | Date absent or empty throughout | 1900-01-01, stored as `19000101`. A known time stays unchanged. |
 | Time absent or empty throughout | 00:00:00, stored as `000000`. A known date stays unchanged. |
 | Both unknown throughout | Both substitutes. Neither value establishes when the study began. |
-| Conflicting, malformed or partly missing values | Export stops. Obtain a consistent source before retrying. |
+| Conflicting, malformed or partly missing values | AsterSlice does not produce a copy. Check that the images belong to the same study and retry with a consistent source. |
 
 ![Demonstration with Study Time removed from three practice images](images/study-anonymization-clock.png)
 
@@ -129,13 +126,11 @@ it fills a field. That flag covers the instance as a whole. The export report
 identifies which field AsterSlice filled. A prior MODIFIED or REMOVED flag
 also triggers a warning. A genuine midnight alone cannot identify a substitute.
 
-With masking off, the browser names a flagged download **AsterSlice-Coded-Check-Clock.zip**
-and an unflagged download **AsterSlice-Coded.zip**. Desktop shows the same
-warning in its report. **Keep flagged copies local** until the site confirms
-the intended use and the receiver accepts the time limitation. Do not
-establish scan order, treatment intervals or eligibility from substitute values.
-When original timing is required, obtain a verified scanner or PACS export.
-Contrast, acquisition, series, file and treatment times describe different events.
+**Importing a completed copy.** For an image import that does not use
+study timing, continue with the image and header checks below.
+On desktop, read the export report. In the browser, **Check-Clock** in the
+ZIP name marks the same warning. If you need scan order or elapsed time,
+use verified source timestamps. A substitute value cannot establish either.
 
 ## Reopen and check the copy
 
@@ -145,10 +140,10 @@ Contrast, acquisition, series, file and treatment times describe different event
 
 ![Prior temporal modification warning for the complete CT series](images/study-anonymization-report.png)
 
-2. Press **Esc**. Select **Anonymize → Open exported copy**. Check both
-   identity fields, the date and all series. In a local header reader, compare
-   the time and every field above to the source, export report and approved
-   assignment. Confirm any substitutions on every image.
+2. Press **Esc**. Select **Anonymize → Open exported copy**. Check that
+   Patient Name and Patient ID show the assigned code. Compare the series,
+   geometry and image values with the source. A local DICOM header reader
+   can show which fields changed.
 
 ![Reopened CT with one code and 409 images](images/study-anonymization-reopened.png)
 
@@ -159,23 +154,28 @@ Contrast, acquisition, series, file and treatment times describe different event
 
 ![All 94 MRI slices reopened in three planes](images/study-anonymization-mri-volume.png)
 
-## When to stop
+## Check the copy before import
 
-![Inconsistent study times block the whole export](images/study-anonymization-stop.png)
+| Check | What to look for |
+| --- | --- |
+| Study and series | The copy contains the expected series and image counts. For the CT practice study, expect one series and 409 images. |
+| Assigned code | Patient Name and Patient ID both show the confirmed code. |
+| Image geometry | Compare orientation, position and pixel spacing with the source. Review the first, middle and last slices for alignment. |
+| Image content | Review every image for visible identifiers. Check that masks leave anatomy and useful labels visible. |
+| Study timing | If the export succeeded, a date or time warning alone does not prevent an import that uses only the images and geometry. |
 
-- **Inconsistent study dates or times**. Return to the complete source.
-  If only some images have a value, do not delete it to force a substitute.
-- **Wrong code, mixed sources, missing images or invalid attributes**. Isolate
-  any incorrect copy and return to the authorized original. Report only tag
-  numbers and counts to support staff. Quarantine the destination if cleanup fails.
-- **Visible identifiers, recognizable anatomy or uncertain text**. Withhold
-  the copy for site review. Hiding the viewer overlay cannot clean pixels.
+- **Wrong code, mixed sources or missing images.** Isolate any incorrect
+  copy and return to the authorized original. Quarantine the destination if
+  cleanup fails.
+- **Visible identifiers, recognizable features or uncertain text.** Withhold
+  the copy for site review. Hiding a viewer overlay cannot clean stored pixels.
 
-This command supports classic single-frame CT and MR Image Storage, 16 bits
-allocated, 12–16 stored, MONOCHROME2. Accepted encodings are Implicit or
-Explicit VR Little Endian, RLE Lossless, JPEG Lossless Process 14 selection 1
-and JPEG-LS Lossless. Enhanced multiframe, lossy and JPEG 2000 inputs fall
-outside this workflow. Compressed inputs require masking to be off.
+**Supported inputs.** This command supports classic single-frame CT and MR
+Image Storage with 16 bits allocated, 12 to 16 bits stored and MONOCHROME2.
+Accepted encodings are Implicit or Explicit VR Little Endian, RLE Lossless,
+JPEG Lossless Process 14 selection 1 and JPEG-LS Lossless. Compressed input
+requires masking to be off. Enhanced multiframe, lossy and JPEG 2000 inputs
+fall outside this workflow.
 
 ## Datasets and validation
 
@@ -268,7 +268,8 @@ be empty. The two substitute values are local compatibility choices.
 §§4–6, specifies the assigned code, [Table A removals](https://github.com/ryancinsight/ritk/issues/1335),
 [Table B retention checks](https://github.com/ryancinsight/ritk/issues/1336)
 and [transfer syntax limits](https://github.com/ryancinsight/ritk/issues/1337).
-It requires original study timing. **A substitute cannot satisfy that requirement.**
+For trial records that require original study timing, use verified source
+timestamps. Image import and trial documentation are separate checks.
 Use the table below to inspect a coded CT copy. These 32 checks reflect the
 receiving workflow. Other DICOM objects can have different requirements.
 

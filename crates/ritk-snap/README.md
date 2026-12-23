@@ -8,18 +8,15 @@ The shell migration is described in
 [ADR 0026](../../docs/adr/0026-viewer-presentation-migration.md);
 [ADR 0061](../../docs/adr/0061-asterslice-executable.md) records the executable name.
 
-[Download the AsterSlice 0.10.1 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.10.1)
-for Apple silicon or Windows x64. The [illustrated manual](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.10.1/AsterSlice-0.10.1-User-Manual.pdf)
-shows progress during import on page 3, linked scrolling on page 5 and CT and
-MRI anonymization on pages 7–10.
+[AsterSlice 0.12.1 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.12.1) for
+[Apple silicon Macs](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.12.1/AsterSlice-0.12.1-macOS-arm64.zip)
+and [Windows x64](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.12.1/AsterSlice-0.12.1-Windows-x64.exe).
 
-The 0.10.1 download supports coded CT and MRI export. It preserves the original
-pixels and known study dates and times. The [0.10.1 workflow](https://github.com/ryancinsight/ritk/blob/asterslice-v0.10.1/docs/manual/dicom-workflow.md)
-explains how to confirm an assigned code, review time warnings and reopen a copy.
-
-The [0.12.1 development manual](../../docs/manual/dicom-workflow.md) also covers
-optional local OCR and manual mask review. These controls are unreleased.
-Check every image and header. Masks can miss identifiers and obscure anatomy.
+The [illustrated manual](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.12.1/AsterSlice-0.12.1-Anonymization-Manual.pdf) covers the assigned study code,
+optional local OCR, per-frame edits and import checks. **Mask burned-in text**
+starts off. Inspect each exported image and header. Masks can miss identifiers
+and obscure anatomy. See the [validation results](../../docs/manual/dicom-workflow.md#datasets-and-validation)
+and [model attribution](models/README.md).
 
 The [native import workflow](../../docs/manual/viewer.md#launch-and-open-a-study)
 shows the slice, series and patient counts as DICOM headers arrive.

@@ -8,7 +8,7 @@
 - [ ] [minor] Keep trial qualification CT-specific. Verify CT values, MRI signal, geometry, temporal ordering and study membership with separate nonclinical imports on the receiving system.
 - [x] [patch] Align the [Windows qualification script](../scripts/qualify_study/coded.py) with the 0.12.1 dialog. Check masking defaults, automatic export and per-frame confirmation against the public CT and MR phantoms.
 - [x] [patch] Verify the 0.12.1 Windows picker, export and reopen with masking off, automatic masks and frame review. [Windows Server readback](https://github.com/ryancinsight/ritk/actions/runs/51252812538) matched all 409 CT and 94 MRI payloads per mode at `8f1d78363`.
-- [ ] [patch] Confirm site authorization and independent pixel and header review before using any coded copy. Verify locally with the [anonymization manual](../docs/manual/dicom-workflow.md).
+- [ ] [patch] Confirm site authorization and independent pixel and header review before using any coded copy. Use the [import checklist](../docs/manual/dicom-workflow.md#check-the-copy-before-import).
 - [ ] [patch] Repeat the browser download and extracted-folder reopen on Safari with a redistributable DICOM study.
 - [ ] [patch] Verify independent registry resolution before distributing ritk-io 0.16.0 or 0.18.0. See the [desktop checks](../docs/ritk-stable-qualification.md).
 
