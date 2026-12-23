@@ -350,6 +350,8 @@ fn gpu_mip_repeated_render_identical() {
         img2.size(),
         "Sizes must match on repeated render"
     );
+    let cache = renderer.mip_cache.as_ref().expect("MIP storage");
+    assert_eq!(cache.palette_uploads, 1);
     for (i, (a, b)) in img1
         .pixels()
         .chunks_exact(4)

@@ -432,11 +432,10 @@ fn gpu_vr_reuses_palette_until_map_or_frame_storage_changes() {
     let wl = WindowLevel::new(512.0, 1024.0);
     let gray = NamedColorMap::Grayscale;
     let mut render = |volume: &LoadedVolume, window, map, opacity, expected| {
-        let image = render_vr_sync(&mut renderer, volume, window, map, opacity)
-            .expect("completed VR frame");
+        let frame = render_vr_sync(&mut renderer, volume, window, map, opacity);
         let cache = renderer.vr_cache.as_ref().expect("VR storage");
         assert_eq!(cache.palette_uploads, expected);
-        image
+        frame.expect("completed VR frame")
     };
     let first = render(&volume, wl, gray, 0.06, 1);
     let changed = render(&volume, WindowLevel::new(256.0, 512.0), gray, 0.12, 1);
