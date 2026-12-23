@@ -21,6 +21,7 @@ fn project([x, y, z, w]: [f32; 4]) -> (f32, f32, f32, f32) {
 
 /// Rasterize one triangle into the color/z buffers.
 #[expect(clippy::too_many_arguments, reason = "ratchet RITK-LINT-1")]
+#[inline(always)]
 pub(super) fn rasterize_triangle(
     p0: [f32; 3],
     p1: [f32; 3],
@@ -35,11 +36,17 @@ pub(super) fn rasterize_triangle(
     z_buf: &mut [f32],
     double_sided: bool,
 ) {
-    let clip = [p0, p1, p2].map(|point| clip_point(point, mvp));
-    if clip.iter().all(|point| point[3] > 0.0) {
+    let clip = [
+        clip_point(p0, mvp),
+        clip_point(p1, mvp),
+        clip_point(p2, mvp),
+    ];
+    // Fixed triangle arity keeps all three projections in the hot path.
+    // Both paths use the original world positions for the face normal.
+    let mut draw = |[a, b, c]: [[f32; 4]; 3]| {
         rasterize_projected(
             [p0, p1, p2],
-            clip.map(project),
+            [project(a), project(b), project(c)],
             camera,
             material,
             lights,
@@ -49,8 +56,16 @@ pub(super) fn rasterize_triangle(
             z_buf,
             double_sided,
         );
-        return;
+    };
+    if clip.iter().all(|point| point[3] > 0.0) {
+        draw(clip);
+    } else {
+        clip_crossing(clip, draw);
     }
+}
+
+#[cold]
+fn clip_crossing(clip: [[f32; 4]; 3], mut draw: impl FnMut([[f32; 4]; 3])) {
     // A triangle crossing the eye must be clipped before perspective division.
     // Clip to the near plane in homogeneous coordinates; it implies positive
     // w for a valid perspective camera. A triangle produces at most four vertices.
@@ -85,18 +100,7 @@ pub(super) fn rasterize_triangle(
         return;
     }
     for i in 1..count - 1 {
-        rasterize_projected(
-            [p0, p1, p2],
-            [polygon[0], polygon[i], polygon[i + 1]].map(project),
-            camera,
-            material,
-            lights,
-            w,
-            h,
-            color_buf,
-            z_buf,
-            double_sided,
-        );
+        draw([polygon[0], polygon[i], polygon[i + 1]]);
     }
 }
 
@@ -159,32 +163,38 @@ fn rasterize_projected(
     if min_x > max_x || min_y > max_y {
         return;
     }
-    // Triangle invariants, not fragment work. Keep the original arithmetic
-    // and divisions rather than multiplying by a rounded reciprocal.
+    // Evaluate once per triangle. Retain both divisions below because
+    // multiplying by a rounded reciprocal can change a boundary pixel.
     let denom = (sy1 - sy2) * (sx0 - sx2) + (sx2 - sx1) * (sy0 - sy2);
     if denom.abs() < 1e-10 {
         return;
     }
     let face_normal = compute_face_normal(p0, p1, p2);
-    let phong_color = phong_shade(face_normal, camera.eye, p0, material, lights);
-    let rgba = [
-        (phong_color[0] * U8_MAX_F32).clamp(0.0, U8_MAX_F32) as u8,
-        (phong_color[1] * U8_MAX_F32).clamp(0.0, U8_MAX_F32) as u8,
-        (phong_color[2] * U8_MAX_F32).clamp(0.0, U8_MAX_F32) as u8,
-        (material.opacity * U8_MAX_F32).clamp(0.0, U8_MAX_F32) as u8,
-    ];
+    // Float-to-byte casts truncate, saturate outside [0, 255] and map NaN
+    // to zero. An explicit clamp before the conversion gives the same byte.
+    let [red, green, blue] = phong_shade(face_normal, camera.eye, p0, material, lights);
+    let rgba = [red, green, blue, material.opacity].map(|c| (c * U8_MAX_F32) as u8);
 
-    for py in min_y..=max_y {
+    // Nonempty bounds are nonnegative i32 values. Their exclusive ends
+    // fit in u32 even at i32::MAX. The converted pixel centers are unchanged.
+    for py in min_y as u32..max_y as u32 + 1 {
         let fy = py as f32 + 0.5;
-        for px in min_x..=max_x {
+        let dy = fy - sy2;
+        let row0 = (sx2 - sx1) * dy;
+        let row1 = (sx0 - sx2) * dy;
+        for px in min_x as u32..max_x as u32 + 1 {
             let fx = px as f32 + 0.5;
 
-            // Barycentric coordinates
-            let b0 = ((sy1 - sy2) * (fx - sx2) + (sx2 - sx1) * (fy - sy2)) / denom;
-            let b1 = ((sy2 - sy0) * (fx - sx2) + (sx0 - sx2) * (fy - sy2)) / denom;
+            // Keep the product, sum and division in the original order.
+            let dx = fx - sx2;
+            let b0 = ((sy1 - sy2) * dx + row0) / denom;
+            let b1 = ((sy2 - sy0) * dx + row1) / denom;
             let b2 = 1.0 - b0 - b1;
 
-            if b0 < 0.0 || b1 < 0.0 || b2 < 0.0 {
+            // Test all three edges independently. An unordered weight
+            // still fails the strict negative test, as in the scalar scan.
+            let outside = [b0, b1, b2].map(|weight| weight < 0.0);
+            if outside.contains(&true) {
                 continue;
             }
 

@@ -390,3 +390,30 @@ fn renderer_back_facing_triangle_culled() {
         "back-facing triangle must be culled (no lit pixels)"
     );
 }
+
+/// With the default camera the viewport at z=0 lies in the square
+/// |x|, |y| <= 3 tan(pi/8). Thus y >= -6 and 2 |x| + y < 6 at every
+/// sample, including the final row and column. Only ambient light contributes.
+#[test]
+fn mesh_raster_covers_viewport_and_truncates_channels() {
+    let _trace = crate::tests::trace();
+    let mesh = tracing::info_span!("arrange").in_scope(|| VtkPolyData {
+        points: vec![[-6.0, -6.0, 0.0], [6.0, -6.0, 0.0], [0.0, 6.0, 0.0]],
+        polygons: gaia::domain::topology::PackedRows::from_rows(vec![[0, 1, 2]]),
+        ..Default::default()
+    });
+    for (opacity, alpha) in [(0.0, 0), (0.5, 127), (1.0_f32.next_down(), 254), (1.0, 255)] {
+        let material = PhongMaterial {
+            ambient: [0.25, 0.5, 0.75],
+            opacity,
+            ..Default::default()
+        };
+        for side in [1, 5] {
+            let frame = tracing::info_span!("act", side, opacity).in_scope(|| {
+                MeshRenderer::new(side, side).render(&mesh, &MeshCamera::default(), &material, &[])
+            });
+            let _assert = tracing::info_span!("assert", side, opacity).entered();
+            assert_eq!(frame, [63, 127, 191, alpha].repeat(side * side));
+        }
+    }
+}
