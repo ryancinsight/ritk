@@ -8,13 +8,13 @@ The shell migration is described in
 [ADR 0026](../../docs/adr/0026-viewer-presentation-migration.md);
 [ADR 0061](../../docs/adr/0061-asterslice-executable.md) records the executable name.
 
-[AsterSlice 0.13.0 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.13.0) for
-[Apple silicon Macs](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.13.0/AsterSlice-0.13.0-macOS-arm64.zip)
-and [Windows x64](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.13.0/AsterSlice-0.13.0-Windows-x64.exe).
+[AsterSlice 0.13.1 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.13.1) for
+[Apple silicon Macs](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.13.1/AsterSlice-0.13.1-macOS-arm64.zip)
+and [Windows x64](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.13.1/AsterSlice-0.13.1-Windows-x64.exe).
 The Mac app has an ad hoc signature without notarization. The Windows
-executable is unsigned. Use the [checksums](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.13.0/SHA256SUMS) to verify your download.
+executable is unsigned. Use the [checksums](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.13.1/SHA256SUMS) to verify your download.
 
-The [illustrated manual](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.13.0/AsterSlice-0.13.0-Anonymization-Manual.pdf) covers the assigned study code,
+The [illustrated manual](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.13.1/AsterSlice-0.13.1-Anonymization-Manual.pdf) covers the assigned study code,
 optional local OCR, per-frame edits and import checks. **Mask burned-in text**
 starts off. Inspect each exported image and header. Masks can miss identifiers
 and obscure anatomy. See the [validation results](../../docs/manual/dicom-workflow.md#datasets-and-validation)

@@ -2,7 +2,7 @@
 
 ## AsterSlice 0.13.0 and ritk-io 0.19.0 · coded lossless conversion
 
-[minor] [PR #1749](https://github.com/ryancinsight/ritk/pull/1749) converts nine additional inputs. All 131,858,432 stored samples matched across 409 CT and 94 MRI images. See the [verification procedure](docs/manual/development.md#lossless-conversion-of-full-studies) and [desktop release checks](docs/ritk-stable-qualification.md#asterslice-0130-desktop-preview-and-ritk-io-0190).
+[patch] [AsterSlice 0.13.1](docs/ritk-stable-qualification.md#asterslice-0131-desktop-preview) adopts the final library report. The [manual](docs/manual/dicom-workflow.md#if-the-image-opens-but-the-coded-export-stops) distinguishes decoding for display from admission to the coded export. The lossless requirement from [PR #1749](https://github.com/ryancinsight/ritk/pull/1749) still applies to all nine additional input encodings. All 131,858,432 stored samples matched across 409 CT and 94 MRI images. See the [verification procedure](docs/manual/development.md#lossless-conversion-of-full-studies) and [desktop release checks](docs/ritk-stable-qualification.md#asterslice-0130-desktop-preview-and-ritk-io-0190).
 
 [minor] At `4eb01fe4c`, the two-field export regression fails with E0027 and E0063. A [separate report](crates/ritk-io/src/format/dicom/anonymize/coded_study/design.md) preserves the original result and counts only completed conversions. The minor API comparison with `asterslice-v0.12.1` passes 196 checks with 57 skipped.
 
