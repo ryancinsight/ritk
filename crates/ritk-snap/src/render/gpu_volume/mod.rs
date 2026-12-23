@@ -179,15 +179,11 @@ impl ProjectionRequest {
 /// `lut[i * 4 + channel]` is the Iris sample quantized to u8 and normalized
 /// back to f32, preserving the CPU renderer's byte-level contract.
 /// `lut[i * 4 + 3]` = `1.0` (unused alpha slot for alignment)
-fn build_colormap_lut(colormap: NamedColorMap) -> Vec<f32> {
+fn build_colormap_lut(colormap: NamedColorMap) -> [f32; 1024] {
     let table = LookupTable::<NamedColorMap, 256>::from_map(colormap);
-    let mut lut = Vec::with_capacity(256 * 4);
-    for color in table.entries() {
-        let [red, green, blue, alpha] = color.to_rgba8();
-        lut.push(f32::from(red) / super::U8_MAX_F32);
-        lut.push(f32::from(green) / super::U8_MAX_F32);
-        lut.push(f32::from(blue) / super::U8_MAX_F32);
-        lut.push(f32::from(alpha) / super::U8_MAX_F32);
+    let mut lut = [0.0; 1024];
+    for (pixel, color) in lut.chunks_exact_mut(4).zip(table.entries()) {
+        pixel.copy_from_slice(&color.to_rgba8().map(|v| f32::from(v) / super::U8_MAX_F32));
     }
     lut
 }
