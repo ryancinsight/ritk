@@ -198,6 +198,7 @@ fn gpu_mip_matches_cpu_mip_grayscale() {
         );
     }
     tracing::info!(max_diff, "GPU vs CPU MIP max |channel diff|");
+    palette::verify_mip_updates(&mut renderer, &volume, &gpu_img);
 }
 
 /// GPU MIP cache: rendering different volumes produces different output.
@@ -492,3 +493,6 @@ mod padding;
 
 #[path = "tests_gpu_volume/lifecycle.rs"]
 mod lifecycle;
+
+#[path = "tests_gpu_volume/palette.rs"]
+mod palette;
