@@ -2,7 +2,9 @@
 
 **0.13.0 preview · CT and MRI · Authorized local use**
 
-Automatic lossless conversion is new in this development build. For 0.12.1,
+[Download the desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.13.0)
+or the [illustrated PDF](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.13.0/AsterSlice-0.13.0-Anonymization-Manual.pdf).
+Automatic lossless conversion starts with 0.13.0. For 0.12.1,
 follow the [instructions for that version](https://github.com/ryancinsight/ritk/blob/4aa339716f7ff967f0adc188a22d8d0ad51ce233/docs/manual/dicom-workflow.md).
 
 Use **Anonymize → Anonymize study...** to make a separate coded copy of one

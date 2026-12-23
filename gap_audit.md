@@ -2,11 +2,11 @@
 
 ## AsterSlice 0.13.0 and ritk-io 0.19.0 · coded lossless conversion
 
-[minor] [PR #1749](https://github.com/ryancinsight/ritk/pull/1749) converts nine additional inputs. All 131,858,432 stored samples matched across 409 CT and 94 MRI images. See the [verification procedure and results](docs/manual/development.md#lossless-conversion-of-full-studies).
+[minor] [PR #1749](https://github.com/ryancinsight/ritk/pull/1749) converts nine additional inputs. All 131,858,432 stored samples matched across 409 CT and 94 MRI images. See the [verification procedure](docs/manual/development.md#lossless-conversion-of-full-studies) and [desktop release checks](docs/ritk-stable-qualification.md#asterslice-0130-desktop-preview-and-ritk-io-0190-crate-unreleased).
 
-[major] The [0.19.0 report field](CHANGELOG.md#ritk-io-0190-unreleased) breaks existing literals and exhaustive patterns. Keep publication on hold.
+[major] The [0.19.0 report field](CHANGELOG.md#ritk-io-0190-unreleased) breaks existing literals and exhaustive patterns. Keep ritk-io publication on hold. The 0.19.0 archive requires ritk-annotation 0.9.0. The registry offered 0.8.0 at the desktop release check.
 
-[minor] Keep [#1337](https://github.com/ryancinsight/ritk/issues/1337) open for nonclinical receiver tests. Confirm CT delivery, MRI use and timing separately. Repeat desktop checks on Windows and browser download on Safari.
+[minor] Keep [#1337](https://github.com/ryancinsight/ritk/issues/1337) open for nonclinical receiver tests. Confirm CT delivery, MRI use and timing separately. Repeat the portable checks on Windows 10 and 11 and the browser download on Safari.
 
 ## AsterSlice 0.12.1 desktop qualification
 
