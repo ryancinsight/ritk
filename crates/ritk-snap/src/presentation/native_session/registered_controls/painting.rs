@@ -109,7 +109,11 @@ impl RegisteredControls {
                     style,
                 );
                 let mut row = layout.rows[3];
-                let mark = if settings.labels_visible { "[x]" } else { "[ ]" };
+                let mark = if settings.labels_visible {
+                    "[x]"
+                } else {
+                    "[ ]"
+                };
                 let title = if self.has_pet {
                     let button = layout.pet_button();
                     row.width -= button.width;
