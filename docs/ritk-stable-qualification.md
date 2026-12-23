@@ -57,6 +57,8 @@ The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.
 - [x] [major] Hold ritk-codecs 0.9.0 and ritk-dicom 0.7.0 out of automatic publication under ADR 0072.
 - [x] [major] Coordinate provider release approval for ritk-codecs 0.9.0 and ritk-dicom 0.7.0. Merging [#1505](https://github.com/ryancinsight/ritk/pull/1505) approved the cohort, and both versions reached crates.io on 2026-12-13. The clean registry consumer check stays open under 0.4.0.
 
+- [x] [major] #1627 — Verify tensor-order indices, millimetre beam coordinates, NIfTI axis mapping and registered workspace labels. See [spatial validation](../gap_audit.md#spatial-validation-major).
+
 ## Patch sprint checklist
 
 - [x] [patch] Verify ritk-png 0.6.1 RGB and grayscale codes in the [fresh registry consumer](../gap_audit.md#clean-registry-consumer-patch) and compare the public API with 0.6.0.
