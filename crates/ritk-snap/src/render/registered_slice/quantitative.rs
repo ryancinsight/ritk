@@ -1,5 +1,9 @@
 //! Source-qualified quantitative PET point sampling on the registered grid.
 
+mod monotone_blocks;
+#[cfg(test)]
+mod benchmark;
+
 use super::{PreparedImage, RegisteredImage, RegisteredViewer};
 use crate::render::fusion::DisplayValueTransform;
 use crate::render::reslice::sampling::nearest_voxel;
@@ -123,7 +127,8 @@ impl RegisteredViewer {
     /// intersect but all are padding or unavailable, the summary reports
     /// zero admitted samples and the corresponding excluded count.
     /// Exact axis-separable geometries can bound traversal by binary search.
-    /// Oblique or numerically ambiguous mappings use the full source scan.
+    /// Mappings with at most one nonseparable affine step can prune blocks
+    /// using exact forward corner extrema. More complex chains use the full scan.
     pub fn reference_suvbw_box_summary(
         &self,
         image: RegisteredImage,
@@ -179,8 +184,31 @@ impl RegisteredViewer {
         } else {
             None
         };
-        let (start, end) = bounds.unwrap_or(([0; 3], volume.shape));
         let mut population = IntensityPopulation64::default();
+        // At most one mixing step preserves coordinate-wise monotonicity.
+        // Checking unrelated graph edges too is conservative.
+        if prune && bounds.is_none() {
+            let mixing = usize::from(!axis_separable(volume.direction))
+                + graph
+                    .transforms
+                    .iter()
+                    .filter(|edge| {
+                        let m = edge.matrix;
+                        !axis_separable([
+                            m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10],
+                        ])
+                    })
+                    .count();
+            if mixing <= 1
+                && monotone_blocks::visit(volume.shape, min_mm, max_mm, map, |voxel| {
+                    let sample = native_suv_sample(transform, volume, voxel);
+                    population.push_if(sample.unwrap_or_default(), sample.is_some());
+                })?
+            {
+                return Ok(population.summary());
+            }
+        }
+        let (start, end) = bounds.unwrap_or(([0; 3], volume.shape));
         for z in start[0]..end[0] {
             for y in start[1]..end[1] {
                 for x in start[2]..end[2] {
@@ -374,6 +402,7 @@ mod tests {
             let viewer = RegisteredViewer::open(&path)?;
             for (min, max) in [
                 ([10.5, 20., 32.], [11.5, 24., 34.]),
+                ([0., 20., 32.], [5., 30., 34.]),
                 ([76.5, 5.5, 39.], [80.5, 6.5, 41.]),
                 ([10., 20., 30.], [10.5, 21., 31.]),
                 ([-100.; 3], [200.; 3]),
@@ -397,78 +426,6 @@ mod tests {
                 }
             }
         }
-        Ok(())
-    }
-
-    #[test]
-    #[ignore = "explicit same-runner PET ROI traversal comparison"]
-    fn registered_pet_roi_release_comparison() -> Result<()> {
-        use crate::session::save_to_file;
-        use crate::session::workspace::tests::{fixture_with_shapes, pet::classic_pet};
-        use std::{fmt::Write as _, hint::black_box, time::Instant};
-
-        let pet_root = tempfile::tempdir()?;
-        let pet_path = pet_root.path().join("workspace.json");
-        save_to_file(&classic_pet(&pet_path)?, &pet_path)?;
-        let pet = RegisteredViewer::open(&pet_path)?;
-        let suv = pet.images[1].suv.context("qualified classic PET")?;
-        let root = tempfile::tempdir()?;
-        let path = root.path().join("workspace.json");
-        save_to_file(
-            &fixture_with_shapes(&path, [3, 8, 8], [64, 256, 256], [42., 86.5, 25.])?,
-            &path,
-        )?;
-        let mut viewer = RegisteredViewer::open(&path)?;
-        // Use the admitted classic stored-SUV transform on the large synthetic
-        // scalar fixture; actual Part 10 source admission is tested separately.
-        viewer.images[1].suv = Some(suv);
-        let image = RegisteredImage::Secondary(0);
-        let mut report = String::new();
-        for (name, min, max) in [
-            ("small", [-30.5, 62., 40.], [-10.5, 102., 50.]),
-            ("large", [-1000., -1000., -1000.], [1000., 2000., 1000.]),
-        ] {
-            let expected = viewer
-                .reference_suvbw_box_summary_impl(image, min, max, false)?
-                .context("nonempty baseline")?;
-            let mut full = [0; 7];
-            let mut bounded = [0; 7];
-            for i in 0..7 {
-                for prune in [i % 2 == 0, i % 2 != 0] {
-                    let start = Instant::now();
-                    let actual = black_box(
-                        viewer
-                            .reference_suvbw_box_summary_impl(image, min, max, prune)?
-                            .context("nonempty ROI")?,
-                    );
-                    let elapsed = start.elapsed().as_nanos();
-                    if prune {
-                        bounded[i] = elapsed;
-                    } else {
-                        full[i] = elapsed;
-                    }
-                    assert_eq!(
-                        (actual.count, actual.excluded),
-                        (expected.count, expected.excluded)
-                    );
-                    assert_eq!(actual.mean.to_bits(), expected.mean.to_bits());
-                    assert_eq!(actual.min.to_bits(), expected.min.to_bits());
-                    assert_eq!(actual.max.to_bits(), expected.max.to_bits());
-                    assert_eq!(
-                        actual.standard_deviation.to_bits(),
-                        expected.standard_deviation.to_bits()
-                    );
-                }
-            }
-            full.sort_unstable();
-            bounded.sort_unstable();
-            writeln!(
-                report,
-                "PET_ROI {name} full_ns={} bounded_ns={} count={} excluded={}",
-                full[3], bounded[3], expected.count, expected.excluded
-            )?;
-        }
-        std::fs::write(std::env::var("RITK_PET_ROI_COMPARISON")?, report)?;
         Ok(())
     }
 }
