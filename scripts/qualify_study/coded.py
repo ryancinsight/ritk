@@ -5,7 +5,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from manual import CT, rendered_planes
+from manual import CT, loaded_frame, rendered_planes
 from pydicom import dcmread
 from viewer import Viewer, launch, require
 
@@ -86,9 +86,7 @@ def exercise(pid, destination, evidence, count):
 
     viewer = Viewer(pid, evidence)
     try:
-        before = viewer.frame(
-            "source", lambda f: f.getpixel((84, 220)) == (38, 87, 112)
-        )
+        before = viewer.frame("source", loaded_frame)
         planes = rendered_planes(before)
         require(all(min(p) < max(p) for p in planes), "expected three visible planes")
         before.save(evidence / "source.png")
@@ -137,7 +135,8 @@ def exercise(pid, destination, evidence, count):
         reopened = viewer.frame(
             "reopen coded study",
             lambda f: (
-                f.crop(badge).tobytes() != before.crop(badge).tobytes()
+                loaded_frame(f)
+                and f.crop(badge).tobytes() != before.crop(badge).tobytes()
                 and rendered_planes(f) == planes
             ),
         )
