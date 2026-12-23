@@ -16,8 +16,7 @@ fn registered_pet_roi_release_comparison() -> Result<()> {
     let suv = pet.images[1].suv.context("qualified classic PET")?;
     let root = tempfile::tempdir()?;
     let path = root.path().join("workspace.json");
-    let mut snapshot =
-        fixture_with_shapes(&path, [3, 8, 8], [64, 256, 256], [42., 86.5, 25.])?;
+    let mut snapshot = fixture_with_shapes(&path, [3, 8, 8], [64, 256, 256], [42., 86.5, 25.])?;
     let image = RegisteredImage::Secondary(0);
     let mut report = String::new();
     for oblique in [false, true] {
@@ -28,7 +27,9 @@ fn registered_pet_roi_release_comparison() -> Result<()> {
                 .as_mut()
                 .context("graph")?
                 .transforms[0]
-                .matrix = [cos, -sin, 0., 0., sin, cos, 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.];
+                .matrix = [
+                cos, -sin, 0., 0., sin, cos, 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.,
+            ];
         }
         save_to_file(&snapshot, &path)?;
         let mut viewer = RegisteredViewer::open(&path)?;
@@ -37,7 +38,8 @@ fn registered_pet_roi_release_comparison() -> Result<()> {
         let cases = if oblique {
             let graph = snapshot.registered_workspace.as_ref().context("graph")?;
             let map = graph.prepare_frame_to_reference(&graph.secondary[0].frame)?;
-            let center = map.map_point(viewer.images[1].affine.voxel_to_patient([10., 128., 128.]))?;
+            let center =
+                map.map_point(viewer.images[1].affine.voxel_to_patient([10., 128., 128.]))?;
             [
                 (
                     "oblique-small",

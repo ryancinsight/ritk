@@ -34,8 +34,7 @@ impl Block {
         let mut high = [f64::NEG_INFINITY; 3];
         for mask in 0..8 {
             // Skip duplicate corners for singleton axes.
-            if (0..3)
-                .any(|axis| mask & (1 << axis) != 0 && self.end[axis] - self.start[axis] == 1)
+            if (0..3).any(|axis| mask & (1 << axis) != 0 && self.end[axis] - self.start[axis] == 1)
             {
                 continue;
             }

@@ -1,8 +1,8 @@
 //! Source-qualified quantitative PET point sampling on the registered grid.
 
-mod monotone_blocks;
 #[cfg(test)]
 mod benchmark;
+mod monotone_blocks;
 
 use super::{PreparedImage, RegisteredImage, RegisteredViewer};
 use crate::render::fusion::DisplayValueTransform;
@@ -194,9 +194,7 @@ impl RegisteredViewer {
                     .iter()
                     .filter(|edge| {
                         let m = edge.matrix;
-                        !axis_separable([
-                            m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10],
-                        ])
+                        !axis_separable([m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]])
                     })
                     .count();
             if mixing <= 1
