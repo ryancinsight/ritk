@@ -128,8 +128,13 @@ fn registered_dirty_pane_reuses_subject_orientation() -> Result<()> {
     let views = &mut session.views;
     let mut expected = frame::empty_orthogonal_views()?;
     for opacity in [0.25, 0.75] {
-        let storage = state.orientation[1].rgba.as_ptr();
+        // This fixture has a nonidentity coronal reading orientation.
+        // The source and presentation allocations stay in their own roles.
+        assert!(!views[1].transform.is_identity());
+        let source = state.orientation[1].rgba.as_ptr();
+        let presented = views[1].frame.rgba().as_ptr();
         assert!(state.orientation[1].rgba.capacity() > 0);
+        assert_ne!(source, presented);
         state.model.set_viewport(
             1,
             RegisteredViewport {
@@ -139,7 +144,8 @@ fn registered_dirty_pane_reuses_subject_orientation() -> Result<()> {
             },
         )?;
         assert_eq!(state.refresh_views(app, axes, views)?, 1);
-        assert_eq!(views[1].frame.rgba().as_ptr(), storage);
+        assert_eq!(state.orientation[1].rgba.as_ptr(), source);
+        assert_eq!(views[1].frame.rgba().as_ptr(), presented);
         fresh_views(state, app, axes, &mut expected)?;
         assert_views(views, &expected);
         assert_eq!(state.refresh_views(app, axes, views)?, 0);
