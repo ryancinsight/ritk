@@ -1,5 +1,7 @@
 # RITK execution backlog
 
+[patch] AsterSlice 0.12.1 reduces changed pixels by 24.8% across the [13 reviewed radiographs](docs/manual/dicom-workflow.md#datasets-and-validation). Visible overlap persists in all 13. Test faint, mixed-intensity and clipped lettering on independent scanner layouts before wider use.
+
 [minor] AsterSlice 0.12.0 and ritk-io 0.18.0 — [Local OCR and frame review](docs/manual/dicom-workflow.md#mask-burned-in-text) are available for local qualification. [MIDI-B](docs/manual/development.md#midi-b-results) shows full obscuration in 24/24 returned patient blocks. Prioritize independent review of initials, isolated names, faint text, the CT index and tissue behind identifiers. Check additional scanners with a qualified reader before distribution.
 
 [patch] AsterSlice 0.10.1 — Check Windows GUI startup, redirected output and opt-in diagnostics independently from publisher enrollment.

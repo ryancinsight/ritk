@@ -13,7 +13,7 @@ The [desktop manual](https://github.com/ryancinsight/ritk/releases/download/aste
 shows linked scrolling on page 5 and [anonymization and verification](../../docs/manual/dicom-workflow.md#desktop-anonymization-exercise)
 on pages 7–8.
 
-The [anonymization manual](../../docs/manual/dicom-workflow.md) covers the shared CT and MRI study command in the 0.12.0 candidate. The 0.7.0 downloads have Basic and Strict only.
+The [anonymization manual](../../docs/manual/dicom-workflow.md) covers the shared CT and MRI study command in the 0.12.1 candidate. The 0.7.0 downloads have Basic and Strict only.
 
 The [native import workflow](../../docs/manual/viewer.md#launch-and-open-a-study)
 shows the slice, series and patient counts as DICOM headers arrive.

@@ -1,5 +1,31 @@
 # RITK Gap Audit
 
+## AsterSlice 0.12.1 radiograph mask margins
+
+[patch] Integrated main `691ba1b83` with the OCR preview `e4f3f1073` at
+`2ae84931f`. The original public export regression failed to recover any
+background. The [design](crates/ritk-io/src/format/dicom/anonymize/text_masking.md#reducing-excess-margins-on-projection-images)
+limits refinement to unflagged CR and DX after selecting all lines and stamps.
+
+- The [MIDI-B rerun](docs/manual/development.md#midi-b-results) compares
+  53,517 matched images. All 13 clear overlaps remain, with 371,697 fewer
+  pixels changed. All 72 reviewed fields stay obscured. The same CT index
+  is lost. The 33 unresolved short marks and one uncertain overlap remain.
+- All 19 Presidio boxes stay covered. Ten grayscale controls and 72 blended
+  text controls pass exact stored-pixel checks. Both photometric polarities
+  are represented. The public export regression also checks unchanged
+  samples, no expansion, actual recovered background and a preserved MG
+  comparison. The geometry tests include the display jump boundary.
+- Native nextest for ritk-io and ritk-snap passes 2,245 tests with 39
+  skipped. Doctests pass 30 with four ignored. Native and wasm32 Clippy,
+  formatting, dependency alignment, release builds, Chrome exports and a
+  macOS MRI preview capture pass. The AsterSlice patch API comparison
+  passes 223 checks with 30 skipped. A fresh registry consumer cannot
+  resolve ritk-io 0.18.0. This local preview remains unreleased.
+- Validate isolated names, initials and mixed-intensity ink on independent
+  data with a qualified reader. Evaluate preserved tissue separately from
+  background. No held-out sensitivity or clinical tissue area is established.
+
 ## Local identifier OCR and frame review
 
 [minor] AsterSlice 0.12.0 and ritk-io 0.18.0 extend the simplified study and Advanced

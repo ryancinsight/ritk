@@ -377,3 +377,97 @@ fn local_ocr_keeps_measurement_and_masks_adjacent_name_and_birth_date() -> anyho
     assert_eq!(std::fs::read(path)?, original);
     Ok(())
 }
+
+#[test]
+fn local_ocr_radiograph_preserves_ink_coverage_with_less_padding() -> anyhow::Result<()> {
+    use crate::dicom::identifiers::IdentifierMasks;
+    use crate::presentation::native_session::layout::{draw_text, text_style};
+    use metis_platform::{Color, Framebuffer};
+    use ritk_io::format::dicom::anonymize::{
+        anonymize_dicom_buffers_with_editor, AnonymizationProfile, AnonymizeOptions,
+    };
+    let _trace = crate::tests::trace();
+    let arrange = tracing::info_span!("arrange").entered();
+    let (_viewer, root) = session();
+    let path = instances(root.path()).remove(0);
+    let mut file = DicomFile::open(&path)?;
+    let mut image = Framebuffer::new(768, 384)?;
+    image.clear(Color::BLACK);
+    draw_text(
+        &mut image,
+        80,
+        120,
+        "DOB 01.12.1980",
+        text_style(Color::WHITE, 48)?,
+    );
+    // Uniform opaque overprint on a nonconstant background. The ink map
+    // comes from the renderer independently of either export.
+    let ink = image
+        .pixels()
+        .iter()
+        .map(|v| v.to_le_bytes()[0] >= 128)
+        .collect::<Vec<_>>();
+    let source = ink
+        .iter()
+        .enumerate()
+        .map(|(i, &printed)| {
+            if printed {
+                255
+            } else {
+                32 + u8::try_from((i % 768) / 8).expect("ramp")
+            }
+        })
+        .collect::<Vec<u8>>();
+    file.put_value(DicomTag::new(0x28, 0x10), VR::US, 384_u16);
+    file.put_value(DicomTag::new(0x28, 0x11), VR::US, 768_u16);
+    file.put_value(DATA, VR::OB, source.clone());
+    let options = AnonymizeOptions::with_fresh_salt(AnonymizationProfile::BasicReplaceUids)?;
+    drop(arrange);
+    let act = tracing::info_span!("act").entered();
+    // MG follows the same OCR path with the original conservative padding.
+    let mut export = |modality: &str, annotation: &str| -> anyhow::Result<Vec<u8>> {
+        file.put_value(DicomTag::new(0x28, 0x301), VR::CS, annotation.to_owned());
+        file.put_value(DicomTag::new(8, 0x60), VR::CS, modality.to_owned());
+        file.write_to_file(&path)?;
+        let bytes = std::fs::read(&path)?;
+        let (out, report) = anonymize_dicom_buffers_with_editor(
+            vec![(&path, &bytes)],
+            &options,
+            &mut IdentifierMasks,
+        )?;
+        assert_eq!(report.regions, 1);
+        let output = root.path().join("masked.dcm");
+        std::fs::write(&output, &out[0].1)?;
+        let saved = DicomFile::open(output)?;
+        Ok(saved.element(DATA)?.to_bytes()?.to_vec())
+    };
+    let padded = export("MG", "NO")?;
+    let cr = export("CR", "NO")?;
+    let dx = export("DX", "NO")?;
+    let flagged = export("DX", "YES")?;
+    drop(act);
+    let _check = tracing::info_span!("assert").entered();
+    assert_eq!(
+        flagged, padded,
+        "positive annotation must keep full margins"
+    );
+    assert_eq!(cr, dx);
+    assert_eq!(dx.len(), source.len());
+    assert_eq!(padded.len(), source.len());
+    assert!(ink.iter().any(|&v| v));
+    for (i, &marked) in ink.iter().enumerate() {
+        if marked {
+            assert_eq!(dx[i], 0, "identifier ink at {i}");
+        }
+        if dx[i] == 0 {
+            assert_eq!(padded[i], 0, "mask expanded at {i}");
+        } else {
+            assert_eq!(dx[i], source[i]);
+        }
+    }
+    assert!(
+        dx.iter().zip(&padded).any(|(&d, &m)| d > 0 && m == 0),
+        "no original background recovered"
+    );
+    Ok(())
+}

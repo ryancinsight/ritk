@@ -329,7 +329,8 @@ zero-fills readable flat pixel data. Separately, the selection and buffer export
 with `_with_text_masking` detect and overwrite high-contrast text lines locally.
 AsterSlice uses the `_with_editor` exports to select likely identifiers with
 local OCR and optionally review each frame before writing.
-See the [masking controls and limits](docs/manual/dicom-workflow.md#mask-burned-in-text).
+See the [masking controls and limits](docs/manual/dicom-workflow.md#mask-burned-in-text)
+and [validation datasets and results](docs/manual/dicom-workflow.md#datasets-and-validation).
 Every copy requires review. These operations make no claim of full PS3.15 Annex E conformance.
 
 See `crates/ritk-io/examples/anonymize_pacs_export.rs` for the complete

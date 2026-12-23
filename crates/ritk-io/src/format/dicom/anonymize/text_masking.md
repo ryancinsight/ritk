@@ -65,3 +65,23 @@ browser, collect previews before creating any ZIP. Replay approved bounds only
 for the same scope, profile and ordered SHA-256 input fingerprint. Reject any
 frame count mismatch. This retains previews in memory for the review. The first
 pass can reject an unscannable or positively flagged input before review.
+
+## Reducing excess margins on projection images
+
+AsterSlice can restrict the automatic margin around a recognized line on
+unflagged CR and DX. A uniformly smaller margin can clip terminal letters.
+Masking just the foreground strokes leaves readable silhouettes.
+Keep a solid rectangle, preserving the original OCR core, brightest display
+samples and high-contrast edges in its search area. Protect one adjacent
+sample in each direction and clip to the prior rectangle. Require a repeated
+bright pattern spanning the line. Keep the previous rectangle when evidence
+is insufficient. Select all lines and tiny stamps before refining any margin
+so refining one line cannot admit or suppress another. Do not alter manual
+masks, flagged objects, other modalities or the general line detector.
+
+Check that every replacement is a subset of its predecessor and contains the
+protected samples. Inspect both polarities, antialiased edges, low contrast,
+disconnected punctuation, clipped lines and actual output pixels. Measure the
+number of recovered source positions separately from visible tissue overlap.
+Reference edit masks include surrounding background and sometimes other text.
+A difference from that mask alone cannot tell us whether a name is readable.

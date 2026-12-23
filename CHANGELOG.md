@@ -8,6 +8,15 @@
 
 # CHANGELOG
 
+## AsterSlice 0.12.1 (unreleased)
+
+### Fixed
+
+- Limit excess padding around bright printed identifiers on unflagged CR and
+  DX images. Keep the full OCR line and guard high-contrast edges. Retain the
+  previous margin for weak or clipped evidence. The [manual](docs/manual/dicom-workflow.md#datasets-and-validation)
+  records the validation sets, results and remaining risks.
+
 ## AsterSlice 0.12.0 and ritk-io 0.18.0 (unreleased)
 
 ### Added

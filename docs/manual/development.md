@@ -523,7 +523,8 @@ rectangles in this small set, without estimating clinical sensitivity or specifi
 The example above tests the general line detector. AsterSlice uses
 `IdentifierMasks` with the editor entry points. On the same four sources,
 an independent pydicom check found all 19 labeled boxes fully covered and
-120,458 pixels changed with OCR (157,497 for the line detector).
+113,464 pixels changed with 0.12.1 (120,458 with 0.12.0 and 157,497 with
+the line detector). Of the 113,464 changes, 41,970 lie outside the boxes.
 
 Run the menu, OCR, rollback and frame checks with
 `cargo nextest run --locked -p ritk-io -p ritk-snap --lib --tests -E 'test(masking_) | test(burned_in_) | test(local_ocr) | test(mask_review) | test(identifiers::) | test(review_covers_)'`.
@@ -531,6 +532,49 @@ The [coded CT and MR](../../scripts/browser_anonymization.py) and [Advanced](../
 Chrome tests open the actual ZIPs and compare all samples with independent raster masks.
 
 #### MIDI-B results
+
+**AsterSlice 0.12.1 margin check.** Repeat the public buffer exports below
+on all 644 synthetic image series. The 0.12.0 comparison uses the saved
+per-image results at `e4f3f1073`. Before changing the margins, we repeated
+the 24 patient-block images on the integrated base at `2ae84931f`. All
+coordinates and counts matched. The updated run keeps the same admission
+outcomes and the same 25 changed images. It changes 1,779,919 pixels across
+all returned images, down from 2,231,063. One CT index is still masked.
+
+| Reviewed CR and DX images with visible overlap | 0.12.0 | 0.12.1 |
+| --- | ---: | ---: |
+| Images | 13 | 13 |
+| Distinct positions in the union of rectangles | 1,536,686 | 1,148,857 |
+| Positions differing from source | 1,496,546 | 1,124,849 |
+| Differences outside curated edits | 301,661 | 71,278 |
+| Positions covered within curated edits | 1,194,885 | 1,053,571 |
+| Brightest original positions under prior masks still covered | 355,267 | 355,267 |
+
+For each of the 24 returned patient blocks, compare both lines in source
+coordinates. Require the new rectangle to lie inside the old one. Compute
+the brightest native stored level in the old union with polarity accounted
+for. Require every occurrence under the old masks and its one-pixel
+neighborhood inside that union to stay covered. All 740,009 such peak
+positions remain masked. This includes incidental peaks and can miss faint
+ink. Inspect the name, upper date and birth date separately at the mask
+edges. All 72 fields were fully obscured. The 33 short marks remain
+unresolved. The 28 selection repeats use 47 profile and series combinations.
+Their admission outcomes match 0.12.0 with masking disabled and enabled.
+
+For a separate pixel test, render a synthetic birth date on a 12-bit
+gradient, using Arial Bold, Arial Italic, Times New Roman and Verdana at
+16, 32 and 48 pixels. Place the line flush left, centered and flush right
+in a 1,024-column image and repeat in both grayscale polarities. Use every
+nonzero alpha sample as the reference ink, including blended edges.
+The two releases mask every reference sample in all 72 exports. Version
+0.12.1 preserves more unmarked pixels on 54 of them.
+
+Tighter masks leave some previously covered locations within curated edits
+unchanged. The curated rectangles include spaces and background, so this
+decrease alone cannot establish exposed identifiers. The [operator
+manual](dicom-workflow.md#datasets-and-validation) explains the residual
+risks. The [mask design](../../crates/ritk-io/src/format/dicom/anonymize/text_masking.md)
+describes when the prior padding remains in effect.
 
 **AsterSlice 0.12.0 with local OCR.** We reran the exports on the same
 53,517 image instances. Match each source by UID and SHA-256. Enable

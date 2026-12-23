@@ -37,10 +37,13 @@ fn nearby(a: MaskRect, b: MaskRect) -> bool {
 pub(super) fn regions(
     fields: &[Field],
     proposals: &[MaskRect],
-    w: usize,
-    h: usize,
+    frame: super::MaskFrame<'_>,
     pixels: &[u8],
 ) -> Vec<MaskRect> {
+    let w = frame.width;
+    let h = pixels.len() / w;
+    let refine = !frame.flagged && matches!(frame.modality, "CR" | "DX");
+    let mut cores = Vec::new();
     let mut out = Vec::new();
     for field in fields {
         let mut r = field.bounds;
@@ -70,6 +73,9 @@ pub(super) fn regions(
         // vertically covers ascenders, descenders and antialiased edges.
         let dx = em.div_ceil(2);
         let dy = em.div_ceil(4);
+        if refine {
+            cores.push(r);
+        }
         out.push(MaskRect {
             left: r.left.saturating_sub(dx),
             right: w.min(r.right + dx),
@@ -90,6 +96,11 @@ pub(super) fn regions(
         {
             out.push(r);
         }
+    }
+    // Finish selecting bitmap stamps using the same padded regions as
+    // before. Only the OCR prefix has a corresponding unpadded core.
+    for (rect, core) in out.iter_mut().zip(cores) {
+        *rect = super::margins::refine(core, *rect, pixels, w);
     }
     out
 }

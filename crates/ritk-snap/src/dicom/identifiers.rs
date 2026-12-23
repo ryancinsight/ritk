@@ -2,6 +2,7 @@
 //! The network weights are part of AsterSlice. No OCR text leaves this module.
 mod classify;
 mod geometry;
+mod margins;
 
 use anyhow::{ensure, Result};
 use ocrs::{ImageSource, OcrEngine, OcrEngineParams, TextItem};
@@ -105,11 +106,7 @@ impl TextMaskEditor for IdentifierMasks {
             });
         }
         Ok(ControlFlow::Continue(geometry::regions(
-            &fields,
-            &proposals,
-            frame.width,
-            height,
-            &pixels,
+            &fields, &proposals, frame, &pixels,
         )))
     }
 }
