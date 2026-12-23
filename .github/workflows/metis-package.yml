@@ -197,6 +197,9 @@ jobs:
       - name: Export and reopen Basic and Strict copies as shown in the manual
         if: (success() || failure()) && env.APP_EXE != ''
         run: python scripts/qualify_study/manual.py "$env:APP_EXE" evidence/manual
+      - name: Confirm codes and reopen CT and MR with independent DICOM readback
+        if: (success() || failure()) && env.APP_EXE != ''
+        run: python scripts/qualify_study/coded.py "$env:APP_EXE" evidence/coded
       - name: Verify both public phantom series through the packaged application
         if: success() || failure()
         run: |
