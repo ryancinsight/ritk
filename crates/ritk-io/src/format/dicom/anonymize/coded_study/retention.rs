@@ -1,4 +1,5 @@
-//! Table B. Check the immutable source against the serialized copy.
+//! Table B. Compare the serialized copy with the admitted source plus any
+//! explicitly requested pixel redactions.
 //! Matching stored bytes, encoding, bit layout and rescale coefficients imply
 //! identical decoded samples and CT values. Reject even a change in padding.
 use super::super::{
@@ -296,15 +297,21 @@ impl Audit {
 /// Keep the parsed input only through the matching file's readback. Its
 /// bulk payload shares immutable storage with the working dataset.
 pub(in crate::format::dicom::anonymize) fn rewrite(
-    source: DicomFile,
+    mut source: DicomFile,
     options: &AnonymizeOptions,
-    audit: Option<&mut Audit>,
+    mut audit: Option<&mut Audit>,
+    prepare: impl FnOnce(&mut DicomFile) -> Result<(), super::StudyAnonymizeError>,
 ) -> anyhow::Result<(DicomFile, AnonymizeResult, Option<DicomFile>)> {
+    // Admission always sees the unmodified input. Freeze the expected pixels
+    // before the metadata walk so the full readback comparison still applies.
+    if let Some(ref mut audit) = audit {
+        audit.admit(&source)?;
+    }
+    prepare(&mut source)?;
     let Some(audit) = audit else {
         let (file, changes) = anonymize_object(source, options)?;
         return Ok((file, changes, None));
     };
-    audit.admit(&source)?;
     // Construct the sorted per-export policy once. Table A overrides
     // Enhanced, including tags it would otherwise leave empty or retain.
     let actions = audit.actions.get_or_insert_with(|| {
