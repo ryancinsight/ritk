@@ -10,7 +10,11 @@
 - [x] [minor] Restore two-field results for 0.18.0 callers and separate conversion reports. On the revised code, all 196 applicable minor checks pass with 57 skipped. The [regression](../crates/ritk-io/tests/coded_study/transcode.rs) also verifies the JPEG 2000 output samples.
 - [x] [major] Resolve and compile [the 28 updated libraries](../CHANGELOG.md#ritk-libraries-for-ritk-io-0190) from extracted archives in one external consumer. Require one version per package. All 24 coded study tests passed.
 - [x] [patch] Preserve the public 0.59.0 registration normalization codes and check the seeded 0.6.0 model entry point during its 0.7 migration.
-- [ ] [patch] Match the release tags and archive checksums to the integrated commit. Repeat the external tests from crates.io without path overrides.
+- [x] [patch] Verify [PR #1752](https://github.com/ryancinsight/ritk/pull/1752) on [main](https://github.com/ryancinsight/ritk/actions/runs/51361192931). The [release workflow](https://github.com/ryancinsight/ritk/actions/runs/51361193391) published all 28 versions on 2026-12-23. The [I/O archive](https://crates.io/crates/ritk-io/0.19.0) has SHA-256 `db0ae4449265bba0d9c9bd3f6deee74ef5691015555767bfedf272caea8fdb16`.
+- [x] [patch] Check each index checksum against the downloaded archive. All 28 release tags and Cargo source revisions match [`290bbe617`](https://github.com/ryancinsight/ritk/commit/290bbe6172e68316fe312dfa6af57d75b3d81f2c). The original manifests and 1,794 packaged library source files match the reviewed tree.
+- [x] [minor] Compare the 28 public APIs with their locked published archives. Twenty-seven pass all 229 applicable patch checks. The two model deprecation checks require a minor increment. The explicit minor comparison against 0.6.0 passes all 196 applicable checks. The corrected registration modes retain codes 0 and 1.
+- [x] [patch] Compile a fresh 2024-edition project with exact crates.io dependencies on all 32 published RITK libraries and no overrides. One version of each resolves. Run [24 coded study cases](../crates/ritk-io/tests/coded_study.rs), [PNG precision](../crates/ritk-io/tests/png_precision.rs), [registration codes](../crates/ritk-registration/tests/normalization.rs) and [four seeded model tests](../crates/ritk-model/tests/seeded_state_space.rs). All 30 pass on initial resolution and again with `--locked --offline`.
+- [x] [patch] Repeat with `ritk-io = "=0.19.0"` as the sole direct dependency. Its graph resolves 27 distinct RITK packages. Both public export methods accept a native CT and a native MR instance. The two-field result and the report agree on clock provenance, each copy has one file and the conversion count is zero.
 
 For the original desktop source against `e429cd623`, cargo-semver-checks 0.49.0 treats both pre-1.0 increments
 as incompatible version boundaries and skips 253 checks per package.
@@ -36,11 +40,11 @@ Forcing a minor comparison with default features found one change in ritk-io,
 - [x] [patch] Check [Windows registration and streaming](https://github.com/ryancinsight/ritk/actions/runs/51218923759), the [unsigned x64 package](https://github.com/ryancinsight/ritk/actions/runs/51220429128) and [portable desktop](https://github.com/ryancinsight/ritk/actions/runs/51228987538) on Windows Server 2025. The qualification commits changed only workflows and test scripts. All seven icon sizes matched the pinned Métis artwork.
 - [x] [minor] Verify the [illustrated manual](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.10.0/AsterSlice-0.10.0-User-Manual.pdf). Pages 7–10 cover coded CT and MR, clock warnings and both Advanced profiles. The [independent checks](../gap_audit.md#asterslice-desktop-export-verification) include pixel, geometry, identifier and time comparisons.
 - [ ] [minor] Complete [site and receiver checks](../backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md) separately. Windows 10 and 11 and a direct RadiAnt comparison remain open.
-- [ ] [minor] A clean registry consumer could resolve only ritk-io 0.11.0 as the newest version at preview time. Keep 0.16.0 outside automatic publication. API checks against the prior desktop source passed 196 checks with 57 skipped for each of ritk-io and ritk-snap.
+- [x] [minor] The newest registry version at preview time was 0.11.0. The 0.16.0 changes shipped in 0.19.0. API checks against the prior desktop source passed 196 checks with 57 skipped for each of ritk-io and ritk-snap.
 
 ### AsterSlice 0.7.0 desktop preview and ritk-io 0.13.0 (crate unreleased)
 
-- [ ] [minor] Qualify the registry consumer and obtain separate approval before including ritk-io 0.13.0 in the automatic release list.
+- [x] [minor] Keep the 0.13.0 preview out of the registry. The coordinated 0.19.0 release includes its changes.
 - [x] [minor] Open a verified indexed acquisition while the rest import. Compare side by side in the [native session](../crates/ritk-snap/src/presentation/native_session/tests/streaming/linked.rs).
 - [x] [patch] Check rectified CT and lower-plane ties, registration preview scrolling, failed decodes and cancellation. See the [Mac checks](../gap_audit.md#linked-comparisons).
 - [x] [patch] Run [Windows viewer and I/O tests](https://github.com/ryancinsight/ritk/actions/runs/51158961369), [registration and import](https://github.com/ryancinsight/ritk/actions/runs/51157229485) and the [three-platform frame comparison](https://github.com/ryancinsight/ritk/actions/runs/51157236161) against application source `161500e7ac87`.
@@ -53,7 +57,7 @@ Forcing a minor comparison with default features found one change in ritk-io,
 - [x] [patch] Verify CT scout and MR reformat selection, projected slice positions, and Basic and Strict export scopes through the native session.
 - [x] [patch] Verify both [desktop downloads](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.6.0), embedded icons, manual and SHA-256 list at `c103ccfaacaf`. Only the application preview is published.
 - [ ] [patch] Verify the macOS system folder picker with an early switch. Windows passed in 0.7.0. Follow [the import checklist](../backlog/RITK-SNAP-NATIVE-LOAD-001.md).
-- [ ] [minor] Recheck unlocked dependency resolution and verify the exact registry consumer after coordinated publication.
+- [x] [minor] Verify the combined changes in the 0.19.0 registry consumer on a fresh resolution.
 
 ### Previous candidates
 

@@ -16,13 +16,11 @@
 
 Target: AsterSlice and RITK 1.0.0. The [sprint plan](docs/ritk-v1-sprint-plan.md) assigns repository and crate versions, dependencies and acceptance criteria. The [stable qualification record](docs/ritk-stable-qualification.md) tracks the release gates. [Executed verification](gap_audit.md#10-candidate-verification) records completed checks.
 
-[major] Release [28 aligned library versions](CHANGELOG.md#ritk-libraries-for-ritk-io-0190) together. Verify tags, archive digests, public API compatibility and a fresh registry build. Use the [qualification record](docs/ritk-stable-qualification.md) to track publication.
-
-[major] ritk-png 0.7.0 includes the RGB depth correction (#1219) and uses Image 0.10.0. Recheck RGB and grayscale channel codes in the registry consumer.
+[major] [PR #1752](https://github.com/ryancinsight/ritk/pull/1752) shipped [28 aligned versions](CHANGELOG.md#ritk-libraries-for-ritk-io-0190). All [registry checks](docs/ritk-stable-qualification.md#asterslice-0130-desktop-preview-and-ritk-io-0190) passed, including the RGB and grayscale precision test for ritk-png 0.7.0 (#1219).
 
 ## Active release sequence
 
-[major] Coordinate ritk-spatial and ritk-image 0.10.0 with ritk-segmentation 0.9.0. Check downstream geometry consumers before publication. Batch index order and remaining raw length APIs stay open in #1173 and #1174.
+[major] The external geometry consumer shares Spatial and Image 0.10.0 with Segmentation 0.9.0. Batch index order and remaining raw length APIs stay open in #1173 and #1174.
 
 Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately checked sprint exits, from its .0 opening gate through its .9 acceptance gate. Use .10+ for remaining required work before opening the next minor. [Patch-by-patch checklist](docs/ritk-stable-qualification.md#patch-sprint-checklist)
 
