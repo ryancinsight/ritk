@@ -43,6 +43,12 @@
 - [major] See the [registration metric migration](#overlap-aware-mattes-registration).
   For models, [0.7.0](#ritk-model-070) keeps the seeded constructor during migration.
 
+### Fixed
+
+- [patch] Registration 0.60.0 retains the public `NmiNormalization` values
+  from 0.59.0. `MeanEntropy` remains 0 and `JointEntropy` remains 1.
+  The new `Unnormalized` mode uses 2. The estimator and its default are unchanged by this correction.
+
 ## ritk-io 0.19.0
 
 ### Added

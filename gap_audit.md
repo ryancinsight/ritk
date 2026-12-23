@@ -8,6 +8,8 @@
 
 [major] Annotation 0.9.0 depends on Spatial 0.10.0. Align the [28 package versions](CHANGELOG.md#ritk-libraries-for-ritk-io-0190) so the registry cannot select incompatible public image or geometry types. The separate archive consumer passes all 24 coded study tests. Repeat from the registry after publication.
 
+[patch] The locked archive comparison found that adding raw mutual information shifted the two published registration normalization codes. The [public integer cast](crates/ritk-registration/tests/normalization.rs) gave `[1, 2, 0]` on `76a5efedb`. Assign the published values explicitly and append the new mode. Model 0.7.0 retains its deprecated seeded API for the documented migration period.
+
 [minor] Keep [#1337](https://github.com/ryancinsight/ritk/issues/1337) open for nonclinical receiver tests. Confirm CT delivery, MRI use and timing separately. Repeat the portable checks on Windows 10 and 11 and the browser download on Safari.
 
 ## AsterSlice 0.12.1 desktop qualification

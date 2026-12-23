@@ -9,6 +9,7 @@
 - [ ] [minor] Qualify converted CT and MR copies separately with the receiving system. Verify Windows 10 and 11 and repeat the browser download on Safari.
 - [x] [minor] Restore two-field results for 0.18.0 callers and separate conversion reports. On the revised code, all 196 applicable minor checks pass with 57 skipped. The [regression](../crates/ritk-io/tests/coded_study/transcode.rs) also verifies the JPEG 2000 output samples.
 - [x] [major] Resolve and compile [the 28 updated libraries](../CHANGELOG.md#ritk-libraries-for-ritk-io-0190) from extracted archives in one external consumer. Require one version per package. All 24 coded study tests passed.
+- [x] [patch] Preserve the public 0.59.0 registration normalization codes and check the seeded 0.6.0 model entry point during its 0.7 migration.
 - [ ] [patch] Match the release tags and archive checksums to the integrated commit. Repeat the external tests from crates.io without path overrides.
 
 For the original desktop source against `e429cd623`, cargo-semver-checks 0.49.0 treats both pre-1.0 increments

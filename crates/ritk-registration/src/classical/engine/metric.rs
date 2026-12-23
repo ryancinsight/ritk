@@ -41,15 +41,18 @@ impl IntensityRange {
 }
 
 /// Normalization applied to mutual information.
+///
+/// The numeric codes for mean and joint entropy match the 0.59.0 release.
+/// Assign new modes distinct codes without changing published values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum NmiNormalization {
-    /// Raw mutual information in nats (the negative of ITK's cost).
-    Unnormalized,
     /// `2·MI/(H(fixed)+H(moving))`, in `[0, 1]` for non-degenerate inputs.
-    MeanEntropy,
+    MeanEntropy = 0,
     /// Studholme NMI: `(H(fixed)+H(moving))/H(fixed,moving)`.
-    JointEntropy,
+    JointEntropy = 1,
+    /// Raw mutual information in nats (the negative of ITK's cost).
+    Unnormalized = 2,
 }
 
 /// Histogram density estimator used by mutual information.
