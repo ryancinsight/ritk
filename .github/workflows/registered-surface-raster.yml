@@ -50,12 +50,14 @@ jobs:
           for trial in {1..7}; do
             if (( trial % 2 )); then order="reference candidate"; else order="candidate reference"; fi
             for version in $order; do
-              export RITK_RASTER_OUTPUT="$RUNNER_TEMP/raster-$version-frames"
-              "$RUNNER_TEMP/raster-$version" registered_surface_raster_release_comparison --ignored --nocapture --test-threads=1 > "evidence/$trial-$version.txt"
-              grep -F '1 passed; 0 failed' "evidence/$trial-$version.txt"
+              export RITK_RASTER_OUTPUT="$RUNNER_TEMP/raster-$trial-$version-frames"
+              export RITK_RASTER_METRICS="$PWD/evidence/$trial-$version.txt"
+              "$RUNNER_TEMP/raster-$version" registered_surface_raster_release_comparison --ignored --nocapture --test-threads=1 > "evidence/$trial-$version.log"
+              grep -F '1 passed; 0 failed' "evidence/$trial-$version.log"
+              test "$(grep -c '^RASTER_CASE ' "$RITK_RASTER_METRICS")" -eq 6
               test "$(find "$RITK_RASTER_OUTPUT" -name '*.rgba' | wc -l)" -eq 6
             done
-            diff -r "$RUNNER_TEMP/raster-reference-frames" "$RUNNER_TEMP/raster-candidate-frames"
+            diff -r "$RUNNER_TEMP/raster-$trial-reference-frames" "$RUNNER_TEMP/raster-$trial-candidate-frames"
           done
           python - <<'PY'
           from pathlib import Path

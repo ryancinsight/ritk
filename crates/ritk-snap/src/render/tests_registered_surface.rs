@@ -326,7 +326,8 @@ fn registered_surface_single_winding_release_comparison() -> Result<()> {
 #[test]
 #[ignore = "explicit same-runner raster comparison"]
 fn registered_surface_raster_release_comparison() -> Result<()> {
-    use std::{hint::black_box, time::Instant};
+    use std::{fmt::Write as _, hint::black_box, time::Instant};
+    let mut timings = String::new();
     let output = std::path::PathBuf::from(std::env::var("RITK_RASTER_OUTPUT")?);
     std::fs::create_dir_all(&output)?;
     let material = PhongMaterial::default();
@@ -347,8 +348,9 @@ fn registered_surface_raster_release_comparison() -> Result<()> {
             assert_eq!(warm, frame);
             assert!(frame.chunks_exact(4).any(|p| p[3] == 255));
             std::fs::write(output.join(format!("{name}-{view}.rgba")), frame)?;
-            println!("RASTER_CASE {name}-{view} {elapsed}");
+            writeln!(timings, "RASTER_CASE {name}-{view} {elapsed}")?;
         }
     }
+    std::fs::write(std::env::var("RITK_RASTER_METRICS")?, timings)?;
     Ok(())
 }
