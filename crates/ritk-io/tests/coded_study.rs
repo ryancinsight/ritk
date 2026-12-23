@@ -167,7 +167,7 @@ fn invalid_second_image_cannot_deliver_a_partial_study_or_source_diagnostics() -
 }
 
 #[test]
-fn five_allowed_syntaxes_keep_pixel_payload_and_reject_other_encodings() -> Result<()> {
+fn five_receiver_syntaxes_keep_payload_and_reject_mislabeled_or_lossy_frames() -> Result<()> {
     use ritk_codecs::{
         encode_grayscale_jpeg_ls, encode_rle_lossless_frame,
         jpeg::{encode_grayscale_jpeg_lossless, JpegLosslessPrediction},
@@ -229,9 +229,9 @@ fn five_allowed_syntaxes_keep_pixel_payload_and_reject_other_encodings() -> Resu
             ));
         }
         let data = encode(&file)?;
-        let output = profile
-            .export_buffers(vec![(Path::new("frame"), &data)])?
-            .output;
+        let result = profile.export_buffers(vec![(Path::new("frame"), &data)])?;
+        assert_eq!(result.converted, 0);
+        let output = result.output;
         drop(act);
         let _check = tracing::info_span!("assert").entered();
         let parse =
@@ -360,3 +360,6 @@ fn masking_coded_ct_checks_original_study_and_reads_back_modified_pixels() -> Re
     assert!(std::fs::read(&path)? == original);
     Ok(())
 }
+
+#[path = "coded_study/transcode.rs"]
+mod transcode;
