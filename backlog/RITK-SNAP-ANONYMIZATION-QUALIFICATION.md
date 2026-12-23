@@ -12,6 +12,6 @@
 - [ ] [patch] Confirm site authorization and independent pixel and header review before using any coded copy. Use the [import checklist](../docs/manual/dicom-workflow.md#check-the-copy-before-import).
 - [ ] [patch] Repeat the browser download and extracted-folder reopen on Safari with a redistributable DICOM study.
 - [x] [minor] Preserve 0.18.0 literals and exhaustive patterns while reporting conversion counts for native and browser exports. Check all 24 coded study tests from unpacked 0.19.0 archives.
-- [ ] [patch] Verify exact registry resolution of ritk-io 0.19.0 and the coordinated dependencies without overrides. See the [release checks](../docs/ritk-stable-qualification.md).
+- [x] [patch] Verify [ritk-io 0.19.0](https://github.com/ryancinsight/ritk/releases/tag/ritk-io-v0.19.0) and its coordinated dependencies from crates.io without overrides. All 24 coded study tests pass again from the registry. See the [release checks](../docs/ritk-stable-qualification.md).
 
 [Export evidence](../gap_audit.md#coded-export-qualification) · [Basic and Strict](../gap_audit.md#asterslice-040-export-evidence)
