@@ -178,6 +178,13 @@ impl NativeViewerSession {
                 Some(projection)
             }
         };
+        #[cfg(all(windows, not(test)))]
+        if !capture_after_idle
+            && std::env::var("RITK_NATIVE_GPU").as_deref() == Ok("1")
+            && let Some(renderer) = crate::render::gpu_volume::GpuVolumeRenderer::try_create()
+        {
+            projection_scratch.gpu.enable(renderer);
+        }
         let window_chrome = WindowChrome::new(!capture_after_idle);
         let viewport_area = window_chrome.viewport_area(INITIAL_WIDTH, INITIAL_HEIGHT)?;
         let clinical = clinical_overlay(&app, false);
@@ -365,6 +372,8 @@ impl NativeViewerSession {
                 }
             }
         }
+        #[cfg(any(windows, all(test, not(target_arch = "wasm32"))))]
+        self.release_unused_projection();
         let visible_comparison_panels = self
             .workspace_layout
             .grid()
