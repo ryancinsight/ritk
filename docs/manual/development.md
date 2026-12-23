@@ -1945,7 +1945,7 @@ no DICOM parser, decoded study,
 or clinical resource. Métis supplies the packaging tool and Windows Installer
 authoring; the viewer binary remains the RITK-owned DICOM implementation.
 
-For the [desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.10.0),
+For the [desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.10.1),
 use RITK at the tagged revision and Métis at the revision in Cargo.lock
 (`9dfc483fb274394124ac8aea510f90e96ba9e7c3`). The packaged app uses
 the Métis icon. On Windows the CLI links the icon group into the portable
@@ -1966,7 +1966,7 @@ plutil -insert NSHighResolutionCapable -bool YES AsterSlice.app/Contents/Info.pl
 codesign --force --sign - --timestamp=none AsterSlice.app
 codesign --verify --strict --deep AsterSlice.app
 AsterSlice.app/Contents/MacOS/asterslice --version
-ditto -c -k --norsrc --keepParent AsterSlice.app AsterSlice-0.10.0-macOS-arm64.zip
+ditto -c -k --norsrc --keepParent AsterSlice.app AsterSlice-0.10.1-macOS-arm64.zip
 ```
 
 The signature is ad hoc. The package inventory precedes the final plist

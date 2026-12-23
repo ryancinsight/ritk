@@ -8,7 +8,7 @@
 
 # CHANGELOG
 
-## AsterSlice 0.10.1 (unreleased)
+## AsterSlice 0.10.1 desktop preview
 
 ### Fixed
 

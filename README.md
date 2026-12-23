@@ -20,7 +20,7 @@ chapter for the category-by-category accounting and its caveats.
 
 ## Documentation
 
-- [AsterSlice 0.10.0 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.10.0) for Apple silicon and Windows x64. The [illustrated manual](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.10.0/AsterSlice-0.10.0-User-Manual.pdf) covers streaming import, linked scrolling and anonymization.
+- [AsterSlice 0.10.1 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.10.1) for Apple silicon and Windows x64. The [illustrated manual](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.10.1/AsterSlice-0.10.1-User-Manual.pdf) covers streaming import, linked scrolling and anonymization.
 - [DICOM anonymization manual](docs/manual/dicom-workflow.md) for preparing a CT or MRI study, reviewing one assigned code and verifying the saved copy.
 - [DICOM viewer manual](docs/manual/viewer.md) for Windows controls,
   measurements, annotation editing, and current screenshots.

@@ -1,8 +1,10 @@
 # RITK stable-release qualification record
 
-### AsterSlice 0.10.1 Windows launch (unreleased)
+### AsterSlice 0.10.1 Windows desktop preview
 
-- [ ] [patch] Exercise [detached and terminal launches](../scripts/windows/check_aster_launch.py), error dialogs, opt-in consoles and redirected output with the built Windows binary.
+- [x] [patch] Check [detached and terminal launches](https://github.com/ryancinsight/ritk/actions/runs/51222451554), error dialogs, opt-in consoles and redirected output. The [x64 package](https://github.com/ryancinsight/ritk/actions/runs/51231341810) at `c14b60ee8` uses the GUI subsystem. The [Windows Server 2025 desktop run](https://github.com/ryancinsight/ritk/actions/runs/51235028277) exercised that exact executable.
+- [x] [patch] Check the [desktop downloads](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.10.1) against SHA256SUMS. The Apple silicon app rendered both phantom studies identically to 0.10.0. The [manual](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.10.1/AsterSlice-0.10.1-User-Manual.pdf) covers console diagnostics on page 2 and anonymization on pages 7–10.
+- [x] [patch] Check ritk-io and ritk-snap against 0.10.0 with cargo-semver-checks. Each passed 223 checks with 30 skipped. The registry hold and the Windows client and receiver checks below remain open.
 
 ### AsterSlice 0.10.0 desktop preview and ritk-io 0.16.0 (crate unreleased)
 

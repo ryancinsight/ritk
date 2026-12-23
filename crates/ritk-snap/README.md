@@ -8,8 +8,8 @@ The shell migration is described in
 [ADR 0026](../../docs/adr/0026-viewer-presentation-migration.md);
 [ADR 0061](../../docs/adr/0061-asterslice-executable.md) records the executable name.
 
-[Download the AsterSlice 0.10.0 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.10.0)
-for Apple silicon or Windows x64. The [illustrated manual](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.10.0/AsterSlice-0.10.0-User-Manual.pdf)
+[Download the AsterSlice 0.10.1 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.10.1)
+for Apple silicon or Windows x64. The [illustrated manual](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.10.1/AsterSlice-0.10.1-User-Manual.pdf)
 shows progress during import on page 3, linked scrolling on page 5 and CT and
 MRI anonymization on pages 7–10.
 

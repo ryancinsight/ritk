@@ -1,5 +1,9 @@
 # RITK Gap Audit
 
+## AsterSlice 0.10.1 desktop launch
+
+[patch] The [portable test](https://github.com/ryancinsight/ritk/actions/runs/51235028277) used the same SHA-256 as the [released executable](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.10.1). It exercised opening and scrolling during import, linking, cancellation and reloading exported copies on Windows Server 2025. All 409 CT and 94 MR coded payloads matched. Basic and Strict each preserved all 409 CT payloads. Windows 10, Windows 11 and a direct RadiAnt comparison remain open.
+
 ## AsterSlice desktop export verification
 
 [patch] The first Windows comparison read the MR source before the 1004 × 704 client finished repainting. Its series card was already visible but the first image began at x=270 instead of x=276. The [desktop check](scripts/qualify_study/manual.py) now waits for both pane boundaries on source and reopen. It compares the same three image regions byte for byte. The [coded check](scripts/qualify_study/coded.py) also reads every file independently. All 409 CT and 94 MR pixel payloads matched, with 42,945 CT and 15,510 MR private elements removed from the public samples.
