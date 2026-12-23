@@ -103,7 +103,19 @@ jobs:
           grep -F 'registered_frame_storage_release_comparison ... ok' evidence/frame-storage.txt
           test "$(wc -l < "$RITK_FRAME_STORAGE_COMPARISON")" -eq 5
           cat "$RITK_FRAME_STORAGE_COMPARISON"
-      - name: Compare bounded PET ROI traversal with full source scan
+      - name: Compare bounded PET ROI traversal with full source scan (historical manual baseline)
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
+          export RITK_PET_ROI_COMPARISON="$GITHUB_WORKSPACE/evidence/pet-roi.txt"
+          taskset -c "$cpu" "$(cat "$RUNNER_TEMP/candidate.binary")" registered_pet_roi_release_comparison --ignored --nocapture --test-threads=1 | tee evidence/pet-roi-test.txt
+          grep -F 'registered_pet_roi_release_comparison ... ok' evidence/pet-roi-test.txt
+          test "$(grep -c '^PET_ROI ' "$RITK_PET_ROI_COMPARISON")" -eq 4
+          cat "$RITK_PET_ROI_COMPARISON"
+      - name: Compare bounded PET ROI traversal at predecessor and candidate heads
+        if: github.event_name == 'pull_request'
         shell: bash
         run: |
           set -euo pipefail
