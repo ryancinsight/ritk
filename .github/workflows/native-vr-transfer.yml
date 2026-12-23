@@ -23,6 +23,7 @@ jobs:
       - name: Compare original and byte-table transfer on the same host
         shell: bash
         env:
+          RITK_VR_TILE_COMPARISON: ${{ github.workspace }}/vr-tile.csv
           RITK_VR_TRANSFER_COMPARISON: ${{ github.workspace }}/vr-transfer.csv
         run: |
           set -euo pipefail
@@ -33,12 +34,17 @@ jobs:
           grep -F 'registered_vr_transfer_release_comparison ... ok' vr-transfer.txt
           test "$(wc -l < vr-transfer.csv)" -eq 13
           cat vr-transfer.csv
+          grep -F 'registered_vr_transfer_tile_matches_strided_with_padding_and_partial_tiles ... ok' vr-transfer.txt
+          grep -F 'registered_vr_transfer_tile_release_comparison ... ok' vr-transfer.txt
+          test "$(wc -l < vr-tile.csv)" -eq 13
+          cat vr-tile.csv
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: native-vr-transfer-comparison
           path: |
             source.txt
             vr-transfer.csv
+            vr-tile.csv
             vr-transfer.txt
           if-no-files-found: error
           retention-days: 7
