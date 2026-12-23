@@ -1,5 +1,11 @@
 # RITK stable-release qualification record
 
+### AsterSlice 0.13.1 desktop preview
+
+- [x] [patch] Build on the [integrated release](https://github.com/ryancinsight/ritk/pull/1752) with the verified export report. All 30 registry libraries in the native RITK dependency tree match their latest published version numbers on 2026-12-23. This is a workspace build. Morphology 0.2.1 also includes the merged binary morphology module. The viewer, TCK and TRK are local packages.
+- [x] [patch] Explain how to distinguish JPEG 2000 Lossless Only from mixed-mode encodings and check loss history even in an uncompressed file. See the [operator instructions](manual/dicom-workflow.md#if-the-image-opens-but-the-coded-export-stops).
+- [ ] [patch] Check the two desktop packages, model attribution, manual and checksums after publication. Continue independent receiver and client OS qualification under the checks below.
+
 ### [AsterSlice 0.13.0 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.13.0) and ritk-io 0.19.0
 
 - [x] [minor] Verify the [lossless coded export](manual/development.md#lossless-conversion-of-full-studies) on the two complete public phantom studies in local Chrome. Confirm the images and metadata with an independent reader.

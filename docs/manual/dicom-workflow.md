@@ -1,10 +1,10 @@
 # AsterSlice DICOM anonymization manual
 
-**0.13.0 preview · CT and MRI · Authorized local use**
+**0.13.1 preview · CT and MRI · Authorized local use**
 
-[Download the desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.13.0)
-or the [illustrated PDF](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.13.0/AsterSlice-0.13.0-Anonymization-Manual.pdf).
-Automatic lossless conversion starts with 0.13.0. For 0.12.1,
+[Download the desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.13.1)
+or the [illustrated PDF](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.13.1/AsterSlice-0.13.1-Anonymization-Manual.pdf).
+Version 0.13.1 uses RITK I/O 0.19.0. Automatic lossless conversion first shipped in 0.13.0. For 0.12.1,
 follow the [instructions for that version](https://github.com/ryancinsight/ritk/blob/4aa339716f7ff967f0adc188a22d8d0ad51ce233/docs/manual/dicom-workflow.md).
 
 Use **Anonymize → Anonymize study...** to make a separate coded copy of one
@@ -15,6 +15,11 @@ code to every image. The originals stay untouched.
 and preserves the original pixels unless you turn on masking. The SUNRISE-II
 trial instructions specify CT. MRI support here is for preparation and planning
 review. Confirm permission before transferring a copy.
+
+**Working with JPEG 2000?** Use the same study command. AsterSlice
+automatically converts eligible lossless images. If it cannot verify the
+encoding, request the original study from the source site.
+[Check the encoding and see an example](#automatic-lossless-conversion).
 
 ## Open and inspect one study
 
@@ -123,7 +128,29 @@ The suffixes above follow `1.2.840.10008.1.2`. See DICOM PS3.5
 [JPEG 2000 and HTJ2K](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_A.4.4.html)
 and [JPEG XL](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_A.4.12.html).
 
-**Example with a complete CT study**
+### If the image opens but the coded export stops
+
+Opening a study only shows that AsterSlice can display it. If you see
+**Cannot verify lossless encoding. Check source compression.**, check
+these fields in an approved local DICOM reader.
+
+1. **Transfer Syntax UID (0002,0010).** JPEG 2000 ending in `.4.90` is
+   lossless only. AsterSlice also checks the compressed image. A UID ending
+   in `.4.91` allows both lossless and lossy coding. This workflow rejects
+   that UID even when the image looks sharp.
+2. **Lossy Image Compression (0028,2110).** A value of `01` records earlier
+   loss, even if the current file is uncompressed. AsterSlice also rejects
+   a compression ratio (0028,2112) or method (0028,2114) for prior lossy
+   compression. [DICOM PS3.3 C.7.6.1.1.5](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.6.html#sect_C.7.6.1.1.5)
+   explains why the history stays with the image.
+3. **Request a new export from the original acquisition.** Ask the source
+   site for the complete classic CT or MR study in uncompressed Explicit VR
+   Little Endian or a supported lossless encoding. Decompressing a lossy
+   copy cannot recover discarded values. Never change a UID or clear a
+   compression flag to make the file pass. If one image fails, withhold the
+   entire copy and resolve the source problem before retrying.
+
+### Example with a complete CT study
 
 1. Open a 409-image practice study encoded as JPEG 2000 Lossless Only.
    Check the count, leave masking off, enter the practice code and confirm.

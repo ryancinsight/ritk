@@ -8,6 +8,13 @@
 
 # CHANGELOG
 
+## AsterSlice 0.13.1 desktop preview
+
+### Changed
+
+- [patch] Use the released RITK libraries, including [ritk-io 0.19.0](https://crates.io/crates/ritk-io/0.19.0). Desktop and browser exports read the conversion count from the verified export report. The study command and automatic conversion rules stay the same.
+- [patch] The [anonymization manual](docs/manual/dicom-workflow.md#automatic-lossless-conversion) explains how to check JPEG 2000 inputs, read the count and request an original study when AsterSlice cannot verify lossless encoding.
+
 ## AsterSlice 0.13.0 desktop preview
 
 ### Added
