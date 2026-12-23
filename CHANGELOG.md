@@ -20,7 +20,7 @@
   include the Apple silicon app, Windows x64 executable, illustrated PDF,
   OCR model attribution and SHA-256 checksums.
 
-## ritk-io 0.19.0 (unreleased)
+## ritk-io 0.19.0
 
 ### Added
 
@@ -28,11 +28,15 @@
   the final payload and metadata on readback in both coded export paths.
   Preserve the five accepted encodings and convert nine additional inputs.
 
+- [minor] `CodedStudyProfile::export_selection_report` and
+  `export_buffers_report` return a `CodedStudyReport<T>`. Both have
+  `_with_editor` variants. Use `report.converted` for the count and
+  `report.export` for the two-field result. This replaces the preview-only
+  field on `CodedStudyExport<T>`. Existing 0.18 callers need no edits.
+
 ### Breaking
 
-- `CodedStudyExport<T>` adds `converted: usize`. Supply the number converted
-  in struct literals. Bind the field or use `..` in exhaustive patterns.
-  Coded export rejects conflicting lossless headers and invalid native
+- Coded export rejects conflicting lossless headers and invalid native
   pixel representations. General anonymization profiles are unchanged.
 
 ## AsterSlice 0.12.1 desktop preview

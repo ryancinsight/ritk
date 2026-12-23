@@ -110,14 +110,18 @@ impl MaskJob {
             };
             match level.profile() {
                 ExportPolicy::Coded(profile) => {
-                    let (saved, counts) = profile.export_selection_with_editor(
+                    let (saved, counts) = profile.export_selection_report_with_editor(
                         &source,
                         &paths,
                         &target,
                         notify,
                         &mut editor,
                     )?;
-                    Ok((saved.output, counts, Some((saved.clock, saved.converted))))
+                    Ok((
+                        saved.export.output,
+                        counts,
+                        Some((saved.export.clock, saved.converted)),
+                    ))
                 }
                 ExportPolicy::General(profile) => {
                     let options = AnonymizeOptions::with_fresh_salt(profile)
