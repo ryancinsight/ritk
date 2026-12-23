@@ -206,16 +206,22 @@ impl RegisteredViewer {
                 return Ok(population.summary());
             }
         }
+        // Successful separable bounds are exact membership ranges: every
+        // physical component depends on just one source axis. The endpoint
+        // checks and forward binary searches already qualify their finite
+        // monotone chains, including rounding plateaus. Only the fallback
+        // needs another physical transform and membership test per voxel.
+        let exact_bounds = bounds.is_some();
         let (start, end) = bounds.unwrap_or(([0; 3], volume.shape));
         for z in start[0]..end[0] {
             for y in start[1]..end[1] {
                 for x in start[2]..end[2] {
                     let voxel = [z, y, x];
-                    let point = map(voxel)?;
-                    if point
-                        .into_iter()
-                        .zip(min_mm.into_iter().zip(max_mm))
-                        .all(|(v, (lo, hi))| lo <= v && v < hi)
+                    if exact_bounds
+                        || map(voxel)?
+                            .into_iter()
+                            .zip(min_mm.into_iter().zip(max_mm))
+                            .all(|(v, (lo, hi))| lo <= v && v < hi)
                     {
                         let sample = native_suv_sample(transform, volume, voxel);
                         population.push_if(sample.unwrap_or_default(), sample.is_some());
@@ -404,6 +410,8 @@ mod tests {
                 ([76.5, 5.5, 39.], [80.5, 6.5, 41.]),
                 ([10., 20., 30.], [10.5, 21., 31.]),
                 ([-100.; 3], [200.; 3]),
+                ([10., 20., 30.], [12., 24., 34.]),
+                ([10., 20., 30.], [10.000_001, 20.000_001, 30.000_001]),
                 ([1000.; 3], [1001.; 3]),
             ] {
                 let expected = viewer.reference_suvbw_box_summary_impl(image, min, max, false)?;
