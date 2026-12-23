@@ -17,5 +17,5 @@ no bespoke tensor arithmetic.
 
 ```toml
 [dependencies]
-ritk-model = "0.5.1"
+ritk-model = "0.7.0"
 ```

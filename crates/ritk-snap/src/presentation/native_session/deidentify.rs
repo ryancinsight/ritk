@@ -141,8 +141,11 @@ impl NativeViewerSession {
                 )
             }
             ExportPolicy::Coded(profile) => {
-                let coded = profile.export_selection(source, &instances, output)?;
-                (coded.output, Some((coded.clock, coded.converted)))
+                let coded = profile.export_selection_report(source, &instances, output)?;
+                (
+                    coded.export.output,
+                    Some((coded.export.clock, coded.converted)),
+                )
             }
         };
         self.exported_copy = Some(output.to_owned());

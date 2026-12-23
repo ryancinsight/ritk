@@ -31,8 +31,15 @@ reader; no second decoder or browser-specific volume model is introduced.
 
 ```toml
 [dependencies]
-ritk-io = "0.10.0"
+ritk-io = "0.19.0"
 ```
+
+For coded CT and MR copies, `CodedStudyProfile::export_selection` and
+`export_buffers` still return `CodedStudyExport { output, clock }`. To count
+lossless conversions, call `export_selection_report` or `export_buffers_report`.
+Read `report.converted` and `report.export` after success. The corresponding
+`_with_editor` methods return the same report paired with mask statistics.
+A converted instance counts once, regardless of the number of frames or masks.
 
 DICOM writers derive pixel bit attributes from their encoded sample type:
 unsigned 16-bit for series and most multi-frame syntaxes, unsigned 8-bit for

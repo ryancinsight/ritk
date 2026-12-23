@@ -43,7 +43,8 @@ mod profile;
 mod salt;
 mod study;
 pub use coded_study::{
-    CodedExportError, CodedStudyExport, CodedStudyFiles, CodedStudyProfile, StudyClock,
+    CodedExportError, CodedStudyExport, CodedStudyFiles, CodedStudyProfile, CodedStudyReport,
+    StudyClock,
 };
 #[cfg(test)]
 mod tests_anonymize;

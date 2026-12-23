@@ -5696,7 +5696,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-analyze"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -5811,7 +5811,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-core"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "coeus-core",
  "coeus-tensor",
@@ -5827,7 +5827,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-dicom"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "arrayvec",
@@ -5890,7 +5890,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-filter"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "apollo-fft",
@@ -5954,7 +5954,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-image-io"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ritk-codecs",
  "ritk-diffusion-scheme",
@@ -5965,7 +5965,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-interpolation"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6044,7 +6044,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-jpeg"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "coeus-core",
@@ -6059,7 +6059,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-metaimage"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -6075,7 +6075,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-mgh"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -6095,7 +6095,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-mif"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -6110,7 +6110,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-minc"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -6153,7 +6153,7 @@ version = "0.2.1"
 
 [[package]]
 name = "ritk-nifti"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6173,7 +6173,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-nrrd"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6218,7 +6218,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-png"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "coeus-core",
@@ -6259,7 +6259,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-registration"
-version = "0.59.0"
+version = "0.60.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -6406,7 +6406,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-statistics"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6433,7 +6433,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-tensor-ops"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "coeus-core",
@@ -6447,7 +6447,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-tiff"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -6479,7 +6479,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-transform"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "coeus-autograd",
  "coeus-core",
@@ -6522,7 +6522,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-vtk"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "base64",

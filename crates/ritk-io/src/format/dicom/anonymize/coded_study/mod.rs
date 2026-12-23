@@ -30,15 +30,35 @@ pub struct CodedStudyExport<T> {
     pub output: T,
     /// Substitutions are local compatibility values, never recovered study times.
     pub clock: StudyClock,
+}
+
+/// Output and conversion count from one completed, verified transaction.
+#[derive(Debug)]
+#[must_use]
+#[non_exhaustive]
+pub struct CodedStudyReport<T> {
+    /// Coded files or disk results with clock provenance.
+    pub export: CodedStudyExport<T>,
     /// Instances decoded, checked sample by sample and written as Explicit VR Little Endian.
     pub converted: usize,
+}
+
+impl Audit {
+    fn finish<T>(self, output: T) -> CodedStudyReport<T> {
+        CodedStudyReport {
+            export: CodedStudyExport {
+                output,
+                clock: self.clock,
+            },
+            converted: self.converted,
+        }
+    }
 }
 
 impl<T> std::fmt::Debug for CodedStudyExport<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CodedStudyExport")
             .field("clock", &self.clock)
-            .field("converted", &self.converted)
             .finish_non_exhaustive()
     }
 }
@@ -150,6 +170,20 @@ impl CodedStudyProfile {
         paths: &[&Path],
         output: &Path,
     ) -> Result<CodedStudyExport<StudyAnonymizeReport>, CodedExportError> {
+        self.export_selection_report(root, paths, output)
+            .map(|report| report.export)
+    }
+
+    /// Export to disk and count conversions in the verified copy.
+    ///
+    /// # Errors
+    /// As for [Self::export_selection]. A failed export yields no report.
+    pub fn export_selection_report(
+        self,
+        root: &Path,
+        paths: &[&Path],
+        output: &Path,
+    ) -> Result<CodedStudyReport<StudyAnonymizeReport>, CodedExportError> {
         self.write_selection(
             root,
             paths,
@@ -175,11 +209,11 @@ impl CodedStudyProfile {
         output: &Path,
         progress: impl FnMut(TextMaskReport) -> ControlFlow<()>,
     ) -> Result<(CodedStudyExport<StudyAnonymizeReport>, TextMaskReport), CodedExportError> {
-        self.write_selection(
+        self.export_selection_with_editor(
             root,
             paths,
             output,
-            Some(progress),
+            progress,
             &mut super::text_masking::AllLines,
         )
     }
@@ -195,6 +229,22 @@ impl CodedStudyProfile {
         progress: impl FnMut(TextMaskReport) -> ControlFlow<()>,
         editor: &mut impl super::TextMaskEditor,
     ) -> Result<(CodedStudyExport<StudyAnonymizeReport>, TextMaskReport), CodedExportError> {
+        self.export_selection_report_with_editor(root, paths, output, progress, editor)
+            .map(|(report, counts)| (report.export, counts))
+    }
+
+    /// Export to disk and count conversions in the verified copy.
+    ///
+    /// # Errors
+    /// As for [Self::export_selection_with_editor]. A failed export yields no report.
+    pub fn export_selection_report_with_editor(
+        self,
+        root: &Path,
+        paths: &[&Path],
+        output: &Path,
+        progress: impl FnMut(TextMaskReport) -> ControlFlow<()>,
+        editor: &mut impl super::TextMaskEditor,
+    ) -> Result<(CodedStudyReport<StudyAnonymizeReport>, TextMaskReport), CodedExportError> {
         self.write_selection(root, paths, output, Some(progress), editor)
     }
 
@@ -205,7 +255,7 @@ impl CodedStudyProfile {
         output: &Path,
         progress: Option<impl FnMut(TextMaskReport) -> ControlFlow<()>>,
         editor: &mut impl super::TextMaskEditor,
-    ) -> Result<(CodedStudyExport<StudyAnonymizeReport>, TextMaskReport), CodedExportError> {
+    ) -> Result<(CodedStudyReport<StudyAnonymizeReport>, TextMaskReport), CodedExportError> {
         let mut audit = Audit::default();
         let (output, counts) = study::export(
             root,
@@ -216,14 +266,7 @@ impl CodedStudyProfile {
             progress,
             editor,
         )?;
-        Ok((
-            CodedStudyExport {
-                output,
-                clock: audit.clock,
-                converted: audit.converted,
-            },
-            counts,
-        ))
+        Ok((audit.finish(output), counts))
     }
 
     /// Export verified, neutral Part 10 files in source path order in memory.
@@ -234,6 +277,18 @@ impl CodedStudyProfile {
         self,
         files: Vec<(&Path, &[u8])>,
     ) -> Result<CodedStudyExport<CodedStudyFiles>, CodedExportError> {
+        self.export_buffers_report(files)
+            .map(|report| report.export)
+    }
+
+    /// Export to memory and count conversions in the verified copy.
+    ///
+    /// # Errors
+    /// As for [Self::export_buffers]. A failed export yields no report.
+    pub fn export_buffers_report(
+        self,
+        files: Vec<(&Path, &[u8])>,
+    ) -> Result<CodedStudyReport<CodedStudyFiles>, CodedExportError> {
         self.write_buffers(files, None, &mut super::text_masking::AllLines)
     }
 
@@ -257,6 +312,19 @@ impl CodedStudyProfile {
         files: Vec<(&Path, &[u8])>,
         editor: &mut impl super::TextMaskEditor,
     ) -> Result<(CodedStudyExport<CodedStudyFiles>, TextMaskReport), CodedExportError> {
+        self.export_buffers_report_with_editor(files, editor)
+            .map(|(report, counts)| (report.export, counts))
+    }
+
+    /// Export to memory and count conversions in the verified copy.
+    ///
+    /// # Errors
+    /// As for [Self::export_buffers_with_editor]. A failed export yields no report.
+    pub fn export_buffers_report_with_editor(
+        self,
+        files: Vec<(&Path, &[u8])>,
+        editor: &mut impl super::TextMaskEditor,
+    ) -> Result<(CodedStudyReport<CodedStudyFiles>, TextMaskReport), CodedExportError> {
         let mut counts = TextMaskReport::default();
         let copy = self.write_buffers(files, Some(&mut counts), editor)?;
         Ok((copy, counts))
@@ -267,15 +335,11 @@ impl CodedStudyProfile {
         files: Vec<(&Path, &[u8])>,
         report: Option<&mut TextMaskReport>,
         editor: &mut impl super::TextMaskEditor,
-    ) -> Result<CodedStudyExport<CodedStudyFiles>, CodedExportError> {
+    ) -> Result<CodedStudyReport<CodedStudyFiles>, CodedExportError> {
         let mut audit = Audit::default();
         let output = buffers::export(files, &self.options()?, Some(&mut audit), report, editor)
             .map_err(|e| safe_error(&e))?;
-        Ok(CodedStudyExport {
-            output,
-            clock: audit.clock,
-            converted: audit.converted,
-        })
+        Ok(audit.finish(output))
     }
 }
 

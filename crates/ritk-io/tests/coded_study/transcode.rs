@@ -152,15 +152,15 @@ fn other_lossless_encodings_reopen_as_exact_native_words_on_disk_and_in_memory()
         std::fs::write(&path, &data)?;
         drop(arrange);
         let act = tracing::info_span!("act", ?syntax).entered();
-        let result = profile.export_buffers(vec![(&path, &data)])?;
-        let saved = profile.export_selection(dir.path(), &[&path], out.path())?;
+        let result = profile.export_buffers_report(vec![(&path, &data)])?;
+        let saved = profile.export_selection_report(dir.path(), &[&path], out.path())?;
         drop(act);
         let _check = tracing::info_span!("assert", ?syntax).entered();
-        assert_eq!(saved.output.instances_written, 1);
+        assert_eq!(saved.export.output.instances_written, 1);
         assert_eq!((saved.converted, result.converted), (1, 1));
-        assert_eq!(result.output.len(), 1);
+        assert_eq!(result.export.output.len(), 1);
         let memory = DicomFile::parse(
-            result.output[0].1.clone().into(),
+            result.export.output[0].1.clone().into(),
             &ritk_dicom::ParseBudget::DEFAULT,
         )?;
         let disk = DicomFile::open(
@@ -349,15 +349,15 @@ fn mixed_encodings_in_one_study_keep_an_independent_conversion_count() -> Result
     let second = encode(&native)?;
     drop(arrange);
     let act = tracing::info_span!("act").entered();
-    let result = CodedStudyProfile::new(CODE)?.export_buffers(vec![
+    let result = CodedStudyProfile::new(CODE)?.export_buffers_report(vec![
         (Path::new("one"), &first),
         (Path::new("two"), &second),
     ])?;
     drop(act);
     let _check = tracing::info_span!("assert").entered();
     assert_eq!(result.converted, 1);
-    assert_eq!(result.output.len(), 2);
-    for ((_, bytes), src) in result.output.iter().zip([&converted, &native]) {
+    assert_eq!(result.export.output.len(), 2);
+    for ((_, bytes), src) in result.export.output.iter().zip([&converted, &native]) {
         let copy = DicomFile::parse(bytes.clone().into(), &ritk_dicom::ParseBudget::DEFAULT)?;
         verify(&copy, src, &raster())?;
     }
@@ -434,9 +434,9 @@ fn optional_edit_changes_only_the_selected_region_after_conversion() -> Result<(
     drop(arrange);
     let act = tracing::info_span!("act").entered();
     let (result, counts) = CodedStudyProfile::new(CODE)?
-        .export_buffers_with_editor(vec![(Path::new("image"), &data)], &mut Review)?;
+        .export_buffers_report_with_editor(vec![(Path::new("image"), &data)], &mut Review)?;
     let copy = DicomFile::parse(
-        result.output[0].1.clone().into(),
+        result.export.output[0].1.clone().into(),
         &ritk_dicom::ParseBudget::DEFAULT,
     )?;
     drop(act);
@@ -445,4 +445,27 @@ fn optional_edit_changes_only_the_selected_region_after_conversion() -> Result<(
     let mut expected = raster();
     expected[11..13].fill(0);
     verify(&copy, &file, &expected)
+}
+
+#[test]
+fn two_field_export_contract_survives_conversion() -> Result<()> {
+    use ritk_io::format::dicom::anonymize::{CodedStudyExport, CodedStudyFiles};
+    let _trace = trace();
+    let arrange = tracing::info_span!("arrange").entered();
+    let file = source(&Syntax::Jpeg2000Lossless, 1)?;
+    let bytes = encode(&file)?;
+    let profile = CodedStudyProfile::new(CODE)?;
+    drop(arrange);
+    let act = tracing::info_span!("act").entered();
+    let CodedStudyExport { output, clock } =
+        profile.export_buffers(vec![(Path::new("image"), &bytes)])?;
+    let copy: CodedStudyExport<CodedStudyFiles> = CodedStudyExport { output, clock };
+    drop(act);
+    let _check = tracing::info_span!("assert").entered();
+    assert_eq!(copy.output.len(), 1);
+    let parsed = DicomFile::parse(
+        copy.output[0].1.clone().into(),
+        &ritk_dicom::ParseBudget::DEFAULT,
+    )?;
+    verify(&parsed, &file, &raster())
 }

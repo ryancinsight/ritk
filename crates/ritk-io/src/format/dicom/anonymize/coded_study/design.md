@@ -127,6 +127,11 @@ The conversion count belongs to the completed transaction. The UI cannot infer
 it from the destination alone because a native input and a converted input
 can have the same output syntax. Reopening the source to count conversions
 would duplicate admission and could count a different set of files. Return the
-count alongside the output and timing provenance. The unreleased pre-1.0
-result type gains a public field. Existing literals must supply the count,
-and exhaustive patterns must bind it or use `..`. See the [migration](../../../../../../../CHANGELOG.md#ritk-io-0190-unreleased).
+count in a non-exhaustive `CodedStudyReport<T>` only after successful
+verification. Adding it directly to `CodedStudyExport<T>` broke two-field
+literals and exhaustive patterns in the desktop preview source. Both existing
+and reporting methods complete the same transaction. Existing callers keep
+its `export` value. Disk and browser clients use `converted` on the report,
+including when a local editor supplies masks. A failed or cancelled operation
+yields no report. The public regression converts a known JPEG 2000 raster,
+destructures and constructs the two-field result, then checks every word.

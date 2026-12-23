@@ -2,9 +2,13 @@
 
 ## AsterSlice 0.13.0 and ritk-io 0.19.0 · coded lossless conversion
 
-[minor] [PR #1749](https://github.com/ryancinsight/ritk/pull/1749) converts nine additional inputs. All 131,858,432 stored samples matched across 409 CT and 94 MRI images. See the [verification procedure](docs/manual/development.md#lossless-conversion-of-full-studies) and [desktop release checks](docs/ritk-stable-qualification.md#asterslice-0130-desktop-preview-and-ritk-io-0190-crate-unreleased).
+[minor] [PR #1749](https://github.com/ryancinsight/ritk/pull/1749) converts nine additional inputs. All 131,858,432 stored samples matched across 409 CT and 94 MRI images. See the [verification procedure](docs/manual/development.md#lossless-conversion-of-full-studies) and [desktop release checks](docs/ritk-stable-qualification.md#asterslice-0130-desktop-preview-and-ritk-io-0190).
 
-[major] The [0.19.0 report field](CHANGELOG.md#ritk-io-0190-unreleased) breaks existing literals and exhaustive patterns. Keep ritk-io publication on hold. The 0.19.0 archive requires ritk-annotation 0.9.0. The registry offered 0.8.0 at the desktop release check.
+[minor] At `4eb01fe4c`, the two-field export regression fails with E0027 and E0063. A [separate report](crates/ritk-io/src/format/dicom/anonymize/coded_study/design.md) preserves the original result and counts only completed conversions. The minor API comparison with `asterslice-v0.12.1` passes 196 checks with 57 skipped.
+
+[major] Annotation 0.9.0 depends on Spatial 0.10.0. Align the [28 package versions](CHANGELOG.md#ritk-libraries-for-ritk-io-0190) so the registry cannot select incompatible public image or geometry types. The separate archive consumer passes all 24 coded study tests. Repeat from the registry after publication.
+
+[patch] The locked archive comparison found that adding raw mutual information shifted the two published registration normalization codes. The [public integer cast](crates/ritk-registration/tests/normalization.rs) gave `[1, 2, 0]` on `76a5efedb`. Assign the published values explicitly and append the new mode. Model 0.7.0 retains its deprecated seeded API for the documented migration period.
 
 [minor] Keep [#1337](https://github.com/ryancinsight/ritk/issues/1337) open for nonclinical receiver tests. Confirm CT delivery, MRI use and timing separately. Repeat the portable checks on Windows 10 and 11 and the browser download on Safari.
 

@@ -229,9 +229,9 @@ fn five_receiver_syntaxes_keep_payload_and_reject_mislabeled_or_lossy_frames() -
             ));
         }
         let data = encode(&file)?;
-        let result = profile.export_buffers(vec![(Path::new("frame"), &data)])?;
+        let result = profile.export_buffers_report(vec![(Path::new("frame"), &data)])?;
         assert_eq!(result.converted, 0);
-        let output = result.output;
+        let output = result.export.output;
         drop(act);
         let _check = tracing::info_span!("assert").entered();
         let parse =

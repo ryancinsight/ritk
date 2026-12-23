@@ -556,12 +556,15 @@ and revisions have one home in `Cargo.toml` and `Cargo.lock`.
 
 ### Rust package distribution
 
-RITK publishes its 29 reusable Rust library packages to crates.io in local
-dependency order. Publishing a GitHub Release whose tag is
-`crate-<package>-v<version>` triggers the `Crates.io Release` workflow, which
-verifies the packaged source and uses crates.io trusted publishing to obtain a
-short-lived credential. The matching GitHub Release is the source and artifact
-record for that package version.
+RITK has 32 libraries on crates.io. The [release workflow](.github/workflows/rust-release.yml)
+selects reviewed package versions after a merge to main. It verifies the packaged
+sources, checks their public APIs against the last published archives, and uses
+trusted publishing in dependency order. Each published version gets a Git tag.
+First publication of `ritk-photogrammetry` remains separate.
+
+When using `ritk-io` 0.19.0 with other RITK libraries, follow the
+[version table](CHANGELOG.md#ritk-libraries-for-ritk-io-0190) to share one
+image and geometry type throughout the application.
 
 Ten workspace members carry `publish = false` and are not crates.io packages:
 `ritk-cli`, `ritk-snap`, `ritk-python`, `ritk-diffusion`, `ritk-tractography`,
@@ -625,7 +628,7 @@ and LF output on every supported version.
 
 - [x] ONNX model import for DL registration (RITK 0.20.1+, `onnx-ir` parsing, initializers, graph validation)
 - [ ] Expand Python bindings to cover model inference
-- [x] Publish to crates.io and PyPI (29 library packages on crates.io; `ritk-python` wheels on PyPI via Trusted Publishing)
+- [x] Publish to crates.io and PyPI (32 library packages on crates.io; `ritk-python` wheels on PyPI via Trusted Publishing)
 
 ## License
 

@@ -1,6 +1,6 @@
 [package]
 name = "ritk-statistics"
-version = "0.10.0"
+version = "0.11.0"
 authors.workspace = true
 repository.workspace = true
 publish = true
@@ -10,13 +10,13 @@ description = "Image statistics, information theory, image comparison metrics, n
 keywords.workspace = true
 categories.workspace = true
 homepage.workspace = true
-readme.workspace = true
+readme = "README.md"
 
 [dependencies]
 aequitas = { workspace = true }
 tyche-core = { workspace = true }
 ritk-image = { path = "../ritk-image", features = ["test-helpers"], version = "0.10.0" }
-ritk-tensor-ops = { path = "../ritk-tensor-ops", version = "0.7.0" }
+ritk-tensor-ops = { path = "../ritk-tensor-ops", version = "0.8.0" }
 ritk-spatial = { workspace = true }
 moirai = { workspace = true }
 anyhow = { workspace = true }

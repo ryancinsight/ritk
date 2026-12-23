@@ -157,12 +157,17 @@ impl NativeViewerSession {
             }
             ExportPolicy::Coded(profile) => {
                 let (coded, counts) = if mask {
-                    let (coded, counts) = profile.export_buffers_with_editor(files, &mut editor)?;
+                    let (coded, counts) =
+                        profile.export_buffers_report_with_editor(files, &mut editor)?;
                     (coded, Some(counts))
                 } else {
-                    (profile.export_buffers(files)?, None)
+                    (profile.export_buffers_report(files)?, None)
                 };
-                (coded.output, Some((coded.clock, coded.converted)), counts)
+                (
+                    coded.export.output,
+                    Some((coded.export.clock, coded.converted)),
+                    counts,
+                )
             }
         };
         match editor {

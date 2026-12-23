@@ -20,7 +20,36 @@
   include the Apple silicon app, Windows x64 executable, illustrated PDF,
   OCR model attribution and SHA-256 checksums.
 
-## ritk-io 0.19.0 (unreleased)
+## RITK libraries for ritk-io 0.19.0
+
+### Breaking
+
+- [major] Upgrade direct dependencies together when sharing images, geometry,
+  DICOM or stored volumes across crates. Rust treats different pre-1.0 minor
+  versions as separate types. Use `ritk-spatial` and `ritk-image` 0.10.0,
+  `ritk-core` 0.16.0 and `ritk-image-io` 0.6.0. See the [typed index migration](#typed-indices-are-not-physical-points).
+- [major] Consumers of the shared types now use these versions. The names
+  below omit the `ritk-` prefix.
+
+  | Version | Packages |
+  | --- | --- |
+  | 0.7.0 | metaimage, mif, nrrd, parcellation, png, tiff, transform |
+  | 0.8.0 | jpeg, minc, tensor-ops, vtk |
+  | 0.9.0 | analyze, annotation, dicom, diffusion-scheme, filter, nifti, segmentation |
+  | 0.10.0 | interpolation, mgh |
+  | 0.11.0 | statistics |
+  | 0.60.0 | registration |
+
+- [major] See the [registration metric migration](#overlap-aware-mattes-registration).
+  For models, [0.7.0](#ritk-model-070) keeps the seeded constructor during migration.
+
+### Fixed
+
+- [patch] Registration 0.60.0 retains the public `NmiNormalization` values
+  from 0.59.0. `MeanEntropy` remains 0 and `JointEntropy` remains 1.
+  The new `Unnormalized` mode uses 2. The estimator and its default are unchanged by this correction.
+
+## ritk-io 0.19.0
 
 ### Added
 
@@ -28,11 +57,15 @@
   the final payload and metadata on readback in both coded export paths.
   Preserve the five accepted encodings and convert nine additional inputs.
 
+- [minor] `CodedStudyProfile::export_selection_report` and
+  `export_buffers_report` return a `CodedStudyReport<T>`. Both have
+  `_with_editor` variants. Use `report.converted` for the count and
+  `report.export` for the two-field result. This replaces the preview-only
+  field on `CodedStudyExport<T>`. Existing 0.18 callers need no edits.
+
 ### Breaking
 
-- `CodedStudyExport<T>` adds `converted: usize`. Supply the number converted
-  in struct literals. Bind the field or use `..` in exhaustive patterns.
-  Coded export rejects conflicting lossless headers and invalid native
+- Coded export rejects conflicting lossless headers and invalid native
   pixel representations. General anonymization profiles are unchanged.
 
 ## AsterSlice 0.12.1 desktop preview
@@ -174,19 +207,19 @@
 
 - Display separate cards for labelled classic CT and MR localizers and for incompatible orientations in derived MPR views. Reopening the selected acquisition validates its exact files and preserves every other view for study export.
 
-## Overlap-aware Mattes registration (unreleased)
+## Overlap-aware Mattes registration
 
 - [major] `ritk-registration` now defaults to 32-bin Mattes MI in nats. Scores are maximized and the reported cost is their negative. Use `MutualInformationMetric::discrete()` for the previous mean-normalized hard-bin metric. The single-range `new` constructor retains its discrete semantics. The rigid, translation and affine drivers sample fixed-to-moving xyz index maps linearly over the moving image's half-open voxel support. They derive each intensity range once per input image. Use `excluding_out_of_range()` to discard pairs outside explicit intervals. Translation also refines the pose using the analytic derivative ([#1699](https://github.com/ryancinsight/ritk/issues/1699)).
 - [minor] `ritk-statistics` re-exports Tyche's fractional-count entropy and reuses Parzen storage for region conditioning and derivative evaluation. The shared cell budget now applies across all regions.
 - [patch] `ritk-cli` writes linearly resampled intensities on the fixed grid. AsterSlice propagates coarse atlas validity into optimization. The shared physical rigid search keeps its qualified partial-volume estimator for CT/MR pairs and uses Mattes for other pairs.
 
-## ritk-png 0.6.1 (unreleased)
+## ritk-png 0.7.0
 
 ### Fixed
 
 - Preserve unsigned RGB16 channel codes through single-image and naturally ordered series reads (#1219). Grayscale and RGB use one exact conversion. The display writer still normalizes to eight bits.
 
-## Square millimetre is aequitas's unit (unreleased)
+## Square millimetre is aequitas's unit
 
 `ritk-statistics` and the Python extended label-shape binding read areas through `aequitas::systems::si::units::SquareMillimeter` instead of a private `Product<Millimeter, Millimeter>` alias ([#1619](https://github.com/ryancinsight/ritk/issues/1619)). The two units share the scale `1e-6`, and the label-shape numbers are unchanged. The alias was never public, so the crate versions stay put.
 
@@ -200,7 +233,7 @@
 - [patch] `ritk-trk`: a header with `vox_to_ras[3][3] == 0` (version 1, or a matrix that was not recorded) is read and written with the identity, as nibabel does, and the reader returns that identity in the header; points used to collapse to the origin. A recorded affine that is non-finite or singular is the new `TrkError::InvalidVoxToRas` on both read and write, where the writer used to substitute the identity silently (#1662).
 - [patch] `ritk-trk`: the reader takes the byte order from `hdr_size` and decodes a big-endian file's header and records byte-swapped instead of rejecting it with `InvalidHeaderSize`. Both orders share one decoder monomorphized per byte order. The writer still writes little-endian (#1663).
 
-## ritk-model 0.7.0 (unreleased)
+## ritk-model 0.7.0
 
 ### Changed
 
@@ -210,7 +243,7 @@
 
 - Keep `ssmmorph::state_space::native` through 0.7.x. Before 0.8, migrate to `ssmmorph::state_space::{SelectiveStateSpace, SelectiveStateSpaceConfig}`. Copy the dimension fields, set dropout explicitly and pass the configuration by value to `SelectiveStateSpace::new`. The seeded constructor and parameter layout differ. Validate checkpoints before migrating an existing model.
 
-## Analyze SPM .mat sidecar (unreleased)
+## Analyze SPM .mat sidecar
 
 The Analyze header stores the origin only as whole voxels in `originator` and has no direction, so `write_analyze` rounded an origin between voxels by up to half a voxel without a word, while `write_analyze_stored` refused it. SPM99/SPM2 and nibabel's `Spm99AnalyzeImage`/`Spm2AnalyzeImage` keep the exact voxel-to-world affine in a `<name>.mat` sidecar; RITK now reads and writes it the same way ([#1670](https://github.com/ryancinsight/ritk/issues/1670)).
 
@@ -221,7 +254,7 @@ The Analyze header stores the origin only as whole voxels in `originator` and ha
 - [minor] `ritk-analyze` 0.7.0: Analyze pairs are read and written in SPM's default frame, as SPM, nibabel, FSL and ITK read them: RAS `diag(-sx, sy, sz)` converted to LPS with `diag(-1, -1, 1)` as ritk-nifti does, so file Y now advances `-y` and voxel 0 sits at `(-(o1-1)sx, +(o2-1)sy, -(o3-1)sz)`. A header-only pair was mirrored front to back before: the MNI 2 mm template's voxel 0 read at LPS `(-90, -126, -72)` instead of `(-90, 126, -72)`. The new `analyze_direction()` is the header frame; the compute writer relabels onto it, and the stored writer accepts only it, so a stored series in the old `file_axes_direction()` is now refused. The `.mat` sidecar uses the same frame and holds no `-0.0`, matching nibabel's bytes; a non-finite origin error names its axis again ([#1675](https://github.com/ryancinsight/ritk/issues/1675)).
 - [patch] `ritk-analyze` 0.7.0: every pair member follows the case of the given extension, as SPM's `read_extras` and nibabel name them: `NAME.HDR` reads and writes `NAME.IMG` and the sidecar `NAME.MAT`. An upper-case pair could not be read before on a case-sensitive file system (#1670).
 
-## MRtrix .mif reader and writer fixes (unreleased)
+## MRtrix .mif reader and writer fixes
 
 ### Fixed
 
@@ -236,7 +269,7 @@ The Analyze header stores the origin only as whole voxels in `originator` and ha
 - [minor] `ritk-gifti`: `GiftiLabel::new` takes and `GiftiLabel::key` returns `i32` instead of `u32`. GIFTI 1.0 section 2.6 keys match `NIFTI_TYPE_INT32` label arrays, so a `Key="-1"` "unknown" or medial-wall entry now reads instead of making the whole document unreadable (#1669).
 - [patch] `ritk-gifti`: the writer escapes a carriage return in metadata names and values, label names and transform spaces as `&#13;`, so a `"\r\n"` value reads back unchanged instead of as `"\n"` (#1669).
 
-## MetaImage boolean fields and ASCII data (unreleased)
+## MetaImage boolean fields and ASCII data
 
 MetaIO (`metaObject.cxx` `M_Read`) decides every boolean header field by its first character: `T`, `t` or `1` is true, anything else false ([#1667](https://github.com/ryancinsight/ritk/issues/1667), [#1668](https://github.com/ryancinsight/ritk/issues/1668)).
 
@@ -245,7 +278,7 @@ MetaIO (`metaObject.cxx` `M_Read`) decides every boolean header field by its fir
 - [patch] `ritk-metaimage` 0.6.0: `BinaryDataByteOrderMSB`, `ElementByteOrderMSB`, `CompressedData` and `BinaryData` all use `parse_metaio_bool`. `CompressedData = 1` or `T` inflates the payload instead of failing the length check (#1667).
 - [patch] `ritk-metaimage` 0.6.0: `BinaryData = False` reads whitespace-separated ASCII values, scientific notation included, instead of decoding the text as binary. The value count must equal the `DimSize` product; a malformed token, a fractional or out-of-range value for an integer type, `CompressedData = True` or `HeaderSize = -1` is an error, reported by the new `MetaImageError::AsciiSampleCount` and `InvalidAsciiSample` variants or `InvalidField`. The writer still writes binary (#1668).
 
-## Typed indices are not physical points (unreleased)
+## Typed indices are not physical points
 
 A continuous image index and a physical point no longer share `Point` ([#1173](https://github.com/ryancinsight/ritk/issues/1173)).
 
