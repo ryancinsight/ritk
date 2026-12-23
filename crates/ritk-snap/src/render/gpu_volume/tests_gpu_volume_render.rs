@@ -422,3 +422,29 @@ mod projection_reuse;
 
 #[path = "tests_gpu_volume_render/projection_coalescing.rs"]
 mod projection_coalescing;
+
+#[test]
+fn gpu_vr_reuses_palette_until_map_or_frame_storage_changes() {
+    let Some(mut renderer) = GpuVolumeRenderer::try_create() else {
+        return;
+    };
+    let volume = make_uniform_volume(8, 16, 16, 128.0);
+    let wl = WindowLevel::new(512.0, 1024.0);
+    let gray = NamedColorMap::Grayscale;
+    let mut render = |volume: &LoadedVolume, window, map, opacity, expected| {
+        let frame = render_vr_sync(&mut renderer, volume, window, map, opacity);
+        let cache = renderer.vr_cache.as_ref().expect("VR storage");
+        assert_eq!(cache.palette_uploads, expected);
+        frame.expect("completed VR frame")
+    };
+    let first = render(&volume, wl, gray, 0.06, 1);
+    let changed = render(&volume, WindowLevel::new(256.0, 512.0), gray, 0.12, 1);
+    assert_ne!(first.pixels(), changed.pixels());
+    let inverted = render(&volume, wl, NamedColorMap::Inverted, 0.06, 2);
+    assert_ne!(first.pixels(), inverted.pixels());
+    let restored = render(&volume, wl, gray, 0.06, 3);
+    assert_eq!(first.pixels(), restored.pixels());
+    let resized = make_uniform_volume(8, 12, 10, 128.0);
+    let frame = render(&resized, wl, gray, 0.06, 1);
+    assert_eq!(frame.pixels().len(), 12 * 10 * 4);
+}
