@@ -1,6 +1,6 @@
 [package]
 name = "ritk-io"
-version = "0.18.0"
+version = "0.19.0"
 description = "Unified medical image I/O for RITK"
 keywords.workspace = true
 categories.workspace = true
@@ -32,6 +32,7 @@ ritk-annotation = { workspace = true }
 ritk-filter = { path = "../ritk-filter", version = "0.8.0" }
 ritk-dicom = { workspace = true }
 ritk-codecs = { workspace = true }
+jxl-oxide.workspace = true
 ritk-image-io = { workspace = true }
 ritk-nifti = { workspace = true }
 ritk-nrrd = { workspace = true }

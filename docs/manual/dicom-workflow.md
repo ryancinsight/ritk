@@ -1,6 +1,9 @@
 # AsterSlice DICOM anonymization manual
 
-**0.12.1 preview · CT and MRI · Authorized local use**
+**0.13.0 preview · CT and MRI · Authorized local use**
+
+Automatic lossless conversion is new in this development build. For 0.12.1,
+follow the [instructions for that version](https://github.com/ryancinsight/ritk/blob/4aa339716f7ff967f0adc188a22d8d0ad51ce233/docs/manual/dicom-workflow.md).
 
 Use **Anonymize → Anonymize study...** to make a separate coded copy of one
 CT or MRI study. AsterSlice detects the image type and applies one assigned
@@ -39,7 +42,7 @@ In **Anonymize → Anonymize study...**, click **Mask burned-in text** or press
 **F2**. The switch starts **Off** and also controls **Advanced...** exports in
 this session. Changing it keeps the typed code and resets confirmation.
 
-- **Off** preserves the image values, including any text inside the image.
+- **Off** preserves the [stored image values across conversion](#automatic-lossless-conversion), including any text inside the image.
 - **On** scans every retained frame for text-like strokes. Local OCR reads
   likely text and selects patient fields, dates and record numbers. It runs
   independently of strokes on projection images. On unflagged CT, MRI, PET
@@ -63,7 +66,10 @@ this session. Changing it keeps the typed code and resets confirmation.
   The fit-to-window preview can hide small details. Never deliver a modified
   image where original pixel values are required.
 
-Coded studies with masking require uncompressed native pixels. A positive or
+Masking runs after [automatic conversion](#automatic-lossless-conversion).
+RLE Lossless, JPEG Lossless selection 1 and JPEG-LS Lossless stay compressed
+and require masking off. If those images need cleaning, withhold them and
+obtain an approved uncompressed source. A positive or
 invalid Burned In Annotation flag (0028,0301) still blocks coded and Strict
 exports. An absent flag or **NO** does not skip scanning. Hiding the viewer
 overlay never changes the export.
@@ -89,6 +95,59 @@ missed short marks and remaining tissue overlap.
    storage. Read the export report before closing it. Keep a record of
    which fields the report says were filled.
 
+## Automatic lossless conversion
+
+**Leave Mask burned-in text Off for identical pixels.** Use the same
+**Anonymize study...** command. You do not need a converter or a format
+setting. Allow extra space for the uncompressed copy. Each image must be
+classic single-frame CT or MR Image Storage, MONOCHROME2, with 16 bits
+allocated and 12–16 stored.
+
+The SUNRISE-II CT request v1.0 §6.5 lists five encodings for delivery
+and excludes JPEG 2000. AsterSlice can read additional encodings and write
+a compatible **output format**. Confirm acceptance of converted copies
+with the receiving site. The CT instructions do not qualify MRI for the trial.
+
+| Source encoding | What happens in the coded copy |
+| --- | --- |
+| Implicit or Explicit VR Little Endian, RLE Lossless, JPEG Lossless Process 14 selection 1, JPEG-LS Lossless | Keeps the encoding. With masking off, the pixel payload stays unchanged. |
+| JPEG 2000 Lossless Only (.4.90), HTJ2K Lossless Only (.4.201 or .4.202) | Automatically writes uncompressed Explicit VR Little Endian. |
+| JPEG Lossless Process 14 (.4.57) with zero point transform, JPEG XL Lossless (.4.110) with one supported integer modular grayscale fragment | Same automatic conversion. |
+| Encapsulated Uncompressed (.1.98), Deflated Image Frame (.8.1), Deflated Explicit VR Little Endian (.1.99), Explicit VR Big Endian (.2) | Same automatic conversion. |
+| Lossy history, unknown or unsupported formats, mixed-mode UIDs such as .4.91, .4.203 or .4.112, or Enhanced multiframe images | Stops the coded export. Obtain a supported original. Changing a UID alone cannot convert pixels or recover lost information. |
+
+The suffixes above follow `1.2.840.10008.1.2`. See DICOM PS3.5
+[Explicit VR Little Endian](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_A.2.html),
+[JPEG 2000 and HTJ2K](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_A.4.4.html)
+and [JPEG XL](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_A.4.12.html).
+
+**Example with a complete CT study**
+
+1. Open a 409-image practice study encoded as JPEG 2000 Lossless Only.
+   Check the count, leave masking off, enter the practice code and confirm.
+   The public CT folder above is already uncompressed. It only exercises
+   conversion if you use a losslessly compressed copy.
+2. Read the report. For this example it shows **409 images. 409 converted
+   to uncompressed. 0 omitted.** The converted count is part of the total.
+   AsterSlice only reports conversions when at least one image changed encoding.
+3. Reopen the copy. In a local DICOM reader check Transfer Syntax UID
+   (0002,0010) changed from `1.2.840.10008.1.2.4.90` to
+   `1.2.840.10008.1.2.1`. Pixel Data (7FE0,0010) now contains uncompressed
+   16-bit words (OW). Match the series, instance number and image position.
+   Compare decoded stored values before windowing or rescaling. File sizes
+   and compressed bytes will differ.
+
+![The complete practice CT report shows 409 conversions and a separate warning about the original study dates](images/study-anonymization-conversion.png)
+
+The time warning above comes from the source study. Changing the encoding
+does not fill study dates or times. [Check the clock separately](#study-dates-and-times).
+
+AsterSlice compares every converted sample with its decoded source, including
+padding, before any optional masking. It reads the saved copy back and checks
+the expected pixel bytes, bit layout, geometry and rescale fields. A decode
+error or mismatch stops the whole export. Masking intentionally overwrites
+selected rectangles. It cannot preserve the original values inside them.
+
 ## What AsterSlice changes
 
 | Action | Check in a local DICOM header reader |
@@ -97,7 +156,7 @@ missed short marks and remaining tissue overlap.
 | Create if missing and leave empty | Birth Date (0010,0030), Sex (0010,0040), Referring Physician (0008,0090), Accession Number (0008,0050) and Study ID (0020,0010). |
 | Remove | Age (0010,1010), private tags, contact details, institution and operator details, study and series descriptions, optional procedure and scheduling codes, image comments and separate overlay planes. Review remaining text and nested sequences. |
 | Remap | Study, Series and SOP Instance UIDs change consistently. The media storage instance UID matches each new SOP Instance UID. |
-| Preserve | Known Study Date (0008,0020), Study Time (0008,0030), modality, geometry, pixel spacing, encoding, bit layout, image numbers and pixels outside any requested masks. CT retains rescale values. MRI keeps existing window and rescale pairs when present. Missing pairs stay absent. |
+| Preserve | Known Study Date (0008,0020), Study Time (0008,0030), modality, geometry, pixel spacing, bit layout, image numbers and pixels outside any requested masks. CT retains rescale values. MRI keeps existing window and rescale pairs when present. Missing pairs stay absent. |
 
 Only the code is editable as text. The software can discard an unreadable four-byte
 Patient Age value when the element is safely identifiable. It never guesses
@@ -161,6 +220,7 @@ use verified source timestamps. A substitute value cannot establish either.
 | Study and series | The copy contains the expected series and image counts. For the CT practice study, expect one series and 409 images. |
 | Assigned code | Patient Name and Patient ID both show the confirmed code. |
 | Image geometry | Compare orientation, position and pixel spacing with the source. Review the first, middle and last slices for alignment. |
+| Encoding and pixels | Compare the reported [conversion count](#automatic-lossless-conversion) with the selected images. Check the output transfer syntax and stored pixel values in a local reader. |
 | Image content | Review every image for visible identifiers. Check that masks leave anatomy and useful labels visible. |
 | Study timing | If the export succeeded, a date or time warning alone does not prevent an import that uses only the images and geometry. |
 
@@ -169,13 +229,9 @@ use verified source timestamps. A substitute value cannot establish either.
   cleanup fails.
 - **Visible identifiers, recognizable features or uncertain text.** Withhold
   the copy for site review. Hiding a viewer overlay cannot clean stored pixels.
-
-**Supported inputs.** This command supports classic single-frame CT and MR
-Image Storage with 16 bits allocated, 12 to 16 bits stored and MONOCHROME2.
-Accepted encodings are Implicit or Explicit VR Little Endian, RLE Lossless,
-JPEG Lossless Process 14 selection 1 and JPEG-LS Lossless. Compressed input
-requires masking to be off. Enhanced multiframe, lossy and JPEG 2000 inputs
-fall outside this workflow.
+- **Conversion failed or encoding uncertain.** Check the [source encoding](#automatic-lossless-conversion)
+  and obtain a supported lossless export. Withhold any partial output.
+  Report only tag numbers and counts to support staff.
 
 ## Datasets and validation
 
@@ -190,6 +246,7 @@ from the exported copy.
 | Source | Test | What to check |
 | --- | --- | --- |
 | Public MRI-DIR [head CT](../../test_data/3_head_ct_mridir/DICOM) and [T2 MRI](../../test_data/2_head_mri_t2/DICOM) | Export and reopen one 409-image CT series and one 94-image MRI series. Repeat CT with masking enabled. | Image counts, volume dimensions, coded patient fields and original image values on these unmarked studies. |
+| JPEG 2000 Lossless Only copies of both public studies | Encode with OpenJPEG, anonymize with masking off and read the uncompressed copies independently with pydicom. | All 131,858,432 stored samples matched across 409 CT and 94 MR images. These checks did not test the receiving workstation. |
 | [Microsoft Presidio sample DICOMs](https://github.com/microsoft/presidio/tree/0fab7d8fcddf1de11a48ce4e0b7b2a5f6e3a0b5f/docs/samples/python/sample_data) | Four images spanning CR, DX and CT. Map the supplied boxes back to stored pixels by removing the 25-pixel coordinate offset. | All 19 labeled boxes were fully masked. Some surrounding pixels also changed. |
 | Generated DICOM controls | Five layouts in each grayscale polarity. Include names and dates, a record number, a birth date alone, labels alone and an unmarked ramp. | All planted identifier strokes were masked. Position and measurement labels stayed intact. Neither negative control changed in either polarity. |
 | [TCIA MIDI-B synthetic and curated validation and test sets](https://doi.org/10.7937/cf2p-aw56) | Run Basic on every synthetic image and coded study export on CT and MRI. Use automatic masks without manual corrections. | Compare original and exported pixels, then review identifying fields, useful labels and visible tissue separately. |
@@ -275,7 +332,7 @@ receiving workflow. Other DICOM objects can have different requirements.
 
 | Group | Fields checked in the copy |
 | --- | --- |
-| [PS3.10 §7 file metadata](https://dicom.nema.org/medical/dicom/current/output/chtml/part10/chapter_7.html) · 4 | Group 0002 elements 0001 version, 0002 SOP Class UID, 0003 new SOP Instance UID, 0010 transfer syntax. Check both UIDs against the dataset. |
+| [PS3.10 §7 file metadata](https://dicom.nema.org/medical/dicom/current/output/chtml/part10/chapter_7.html) · 4 | Group 0002 elements 0001 version, 0002 SOP Class UID, 0003 new SOP Instance UID, 0010 output transfer syntax. Check both SOP UIDs against the dataset and the encoding against the delivery list. |
 | [Study and series](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.3.html) · 12 | Group 0008 elements 0005 character set, 0008 image type, 0016 SOP Class UID, 0018 new SOP Instance UID, 0020 date, 0030 time and 0060 modality. Patient ID (0010,0020). Group 0020 elements 000D and 000E new study and series UIDs, 0011 series number and 0013 instance number. |
 | [Image plane](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.6.2.html) · 3 | Image position (0020,0032), orientation (0020,0037) and pixel spacing (0028,0030). |
 | [Image pixels](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.6.3.html) · 9 | Group 0028 elements 0002 samples per pixel, 0004 photometric interpretation, 0010 rows, 0011 columns, 0100 bits allocated, 0101 bits stored, 0102 high bit and 0103 pixel representation. Pixel Data (7FE0,0010). |

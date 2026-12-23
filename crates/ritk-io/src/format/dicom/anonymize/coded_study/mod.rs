@@ -11,6 +11,7 @@ mod clock;
 pub use clock::StudyClock;
 mod confidentiality;
 mod retention;
+mod transcode;
 
 use super::{
     buffers, study, AnonymizationProfile, AnonymizeOptions, StudyAnonymizeError,
@@ -29,12 +30,15 @@ pub struct CodedStudyExport<T> {
     pub output: T,
     /// Substitutions are local compatibility values, never recovered study times.
     pub clock: StudyClock,
+    /// Instances decoded, checked sample by sample and written as Explicit VR Little Endian.
+    pub converted: usize,
 }
 
 impl<T> std::fmt::Debug for CodedStudyExport<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CodedStudyExport")
             .field("clock", &self.clock)
+            .field("converted", &self.converted)
             .finish_non_exhaustive()
     }
 }
@@ -50,7 +54,7 @@ pub enum CodedExportError {
     Code,
     #[error("Check required attribute {0}. Obtain a complete source export.")]
     Attribute(Tag),
-    #[error("Unsupported transfer syntax or evidence of lossy compression.")]
+    #[error("Cannot verify lossless encoding. Check source compression.")]
     Syntax,
     #[error("Select one consistent study of classic CT or MRI images.")]
     Study,
@@ -216,6 +220,7 @@ impl CodedStudyProfile {
             CodedStudyExport {
                 output,
                 clock: audit.clock,
+                converted: audit.converted,
             },
             counts,
         ))
@@ -269,6 +274,7 @@ impl CodedStudyProfile {
         Ok(CodedStudyExport {
             output,
             clock: audit.clock,
+            converted: audit.converted,
         })
     }
 }

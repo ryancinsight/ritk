@@ -342,3 +342,5 @@ fn native_anonymize_hides_identity_when_an_earlier_issue_is_structural() {
 
 mod burned;
 mod exported_copy;
+
+mod transcode;

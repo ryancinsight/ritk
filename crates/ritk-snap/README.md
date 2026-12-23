@@ -18,6 +18,11 @@ starts off. Inspect each exported image and header. Masks can miss identifiers
 and obscure anatomy. See the [validation results](../../docs/manual/dicom-workflow.md#datasets-and-validation)
 and [model attribution](models/README.md).
 
+The [0.13.0 development manual](../../docs/manual/dicom-workflow.md) also
+covers [automatic lossless conversion](../../docs/manual/dicom-workflow.md#automatic-lossless-conversion)
+during coded CT and MRI export. This feature is unreleased. Leave masking
+off to preserve all stored values.
+
 The [native import workflow](../../docs/manual/viewer.md#launch-and-open-a-study)
 shows the slice, series and patient counts as DICOM headers arrive.
 Select a complete series while other folders scan. The

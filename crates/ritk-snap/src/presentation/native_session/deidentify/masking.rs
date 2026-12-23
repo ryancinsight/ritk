@@ -54,7 +54,11 @@ impl TextMaskEditor for Editor {
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-type Completed = (StudyAnonymizeReport, TextMaskReport, Option<StudyClock>);
+type Completed = (
+    StudyAnonymizeReport,
+    TextMaskReport,
+    Option<(StudyClock, usize)>,
+);
 
 #[derive(Default)]
 struct Progress {
@@ -113,7 +117,7 @@ impl MaskJob {
                         notify,
                         &mut editor,
                     )?;
-                    Ok((saved.output, counts, Some(saved.clock)))
+                    Ok((saved.output, counts, Some((saved.clock, saved.converted))))
                 }
                 ExportPolicy::General(profile) => {
                     let options = AnonymizeOptions::with_fresh_salt(profile)
@@ -221,14 +225,16 @@ impl NativeViewerSession {
             return false;
         }
         let message = match result {
-            Some(Ok((written, masked, clock))) => {
+            Some(Ok((written, masked, coded))) => {
                 self.exported_copy = Some(job.output);
                 let summary = super::super::export_profile::masked_status(job.level, masked);
-                let detail = format!(
-                    "{} images exported. {} presentations omitted.",
-                    written.instances_written, written.presentations_omitted
+                let detail = super::super::export_profile::export_detail(
+                    written.instances_written,
+                    written.presentations_omitted,
+                    coded.map_or(0, |(_, converted)| converted),
+                    "exported",
                 );
-                if let Some(clock) = clock {
+                if let Some((clock, _)) = coded {
                     self.window_chrome
                         .subject_report(Some(clock), detail, Some(masked));
                     super::super::export_profile::clock_warning(clock)

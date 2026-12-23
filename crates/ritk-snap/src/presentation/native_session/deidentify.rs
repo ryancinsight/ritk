@@ -131,7 +131,7 @@ impl NativeViewerSession {
                 "Scanning for burned-in text... Esc cancels.".into();
             return Ok(());
         }
-        let (report, clock) = match level.profile() {
+        let (report, coded) = match level.profile() {
             ExportPolicy::General(profile) => {
                 let options = AnonymizeOptions::with_fresh_salt(profile)
                     .context("draw a UID salt from the operating system")?;
@@ -142,16 +142,18 @@ impl NativeViewerSession {
             }
             ExportPolicy::Coded(profile) => {
                 let coded = profile.export_selection(source, &instances, output)?;
-                (coded.output, Some(coded.clock))
+                (coded.output, Some((coded.clock, coded.converted)))
             }
         };
         self.exported_copy = Some(output.to_owned());
-        if let Some(clock) = clock {
+        if let Some((clock, converted)) = coded {
             self.window_chrome.subject_report(
                 Some(clock),
-                format!(
-                    "{} images exported. {} presentations omitted.",
-                    report.instances_written, report.presentations_omitted
+                super::export_profile::export_detail(
+                    report.instances_written,
+                    report.presentations_omitted,
+                    converted,
+                    "exported",
                 ),
                 None,
             );

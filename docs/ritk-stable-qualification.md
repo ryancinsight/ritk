@@ -1,5 +1,17 @@
 # RITK stable-release qualification record
 
+### AsterSlice 0.13.0 and ritk-io 0.19.0 (unreleased)
+
+- [x] [minor] Verify the [lossless coded export](manual/development.md#lossless-conversion-of-full-studies) on the two complete public phantom studies in local Chrome. Confirm the images and metadata with an independent reader.
+- [ ] [minor] Qualify converted CT and MR copies separately with the receiving system. Repeat platform checks.
+- [ ] [major] Review the [pre-1.0 report change](../gap_audit.md#asterslice-0130-and-ritk-io-0190--coded-lossless-conversion) and verify the 0.19.0 package graph independently before release. Keep ritk-io on publication hold.
+
+Against `e429cd623`, cargo-semver-checks 0.49.0 treats both pre-1.0 increments
+as incompatible version boundaries and skips 253 checks per package.
+Forcing a minor comparison with default features found one change in ritk-io,
+`constructible_struct_adds_field` for `CodedStudyExport.converted` (195 passed,
+1 failed, 57 skipped). AsterSlice passed 196 with 57 skipped.
+
 ### [AsterSlice 0.12.1 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.12.1) and ritk-io 0.18.0 (crate unreleased)
 
 - [x] [patch] Check the [manual](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.12.1/AsterSlice-0.12.1-Anonymization-Manual.pdf) against the coded export. Separate timing notices from failed exports and retain checks for identifiers, study membership and image geometry.

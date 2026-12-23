@@ -24,8 +24,9 @@ No release of the earlier CT-specific Rust type reached the registry.
   Apply the same populated, empty and removed attributes across modalities.
   Per-series menus cannot opt out of those protections within a coded export.
 - Match every retained value and the payload on strict readback, including the
-  absence of optional fields. The same transfer syntax, bit layout, payload and
-  rescale imply identical decoded samples. Check new study and series UID
+  absence of optional fields. Compare against the original encoding
+  and payload for accepted syntaxes or the verified native words after
+  [conversion](#lossless-inputs-and-receiver-output). Check new study and series UID
   consistency across the copy. Reject incomplete results and quarantine any
   output that the destination cannot clean up.
 
@@ -67,7 +68,7 @@ Given a standalone overlay with explicit zero frames, one allocated bit,
 bit position zero and no payload, the viewer has no plane to display. Omit
 its descriptors from the temporary import object. Missing frame declarations,
 truncated payloads and embedded planes remain subject to the regular decoder.
-The coded export removes the overlay module and requires unchanged pixel bytes.
+The coded export removes the overlay module and preserves stored samples by default.
 
 ## Verification
 
@@ -95,3 +96,37 @@ expected payload, then apply the ordinary metadata policy and compare *all*
 retained attributes and bytes on readback. Never exempt Pixel Data from the
 comparison. Reject flagged images even with masking enabled. Failure,
 cancellation and cleanup follow the same transaction for the entire study.
+
+## Lossless inputs and receiver output
+
+**Decision for ritk-io 0.19.0.** The existing coded command selects the
+destination per instance. General profiles retain their own policy. The
+[receiver list](https://github.com/ryancinsight/ritk/issues/1337) constrains
+what can leave the writer. Rejecting all other sources excludes reversible
+images. Merely allowing their UIDs would send incompatible files.
+
+1. Keep the five receiver encodings and their payloads. Convert other supported
+   lossless-only encodings to Explicit VR Little Endian. Reject unknown,
+   mixed-mode and lossy syntaxes and evidence of prior lossy compression.
+   The same admission checks apply to CT and MR. No fallback after decode errors.
+2. Decode with identity rescale and without suppressing padding. For the
+   admitted 12–16 stored bits every integer is exact in binary32. Require an
+   exact round trip through the declared signed or unsigned stored field.
+   Encode one little-endian OW word per sample and remove encapsulation indices.
+3. Check every decoded sample against the native words before any intentional
+   text edits. Freeze the resulting expectation and compare the serialized
+   copy against it, including its transfer syntax, complete pixel value, bit
+   layout, geometry and rescale. Without masking this proves sample equality
+   by transitivity. Masking is a separate explicit edit and cannot establish
+   preservation in the edited regions. A mismatch aborts the entire export.
+4. Exercise actual Part 10 files in memory and on disk with known signed and
+   unsigned rasters, mixed encodings, malformed headers and a failing second
+   image. The receiver still needs independent workstation qualification.
+
+The conversion count belongs to the completed transaction. The UI cannot infer
+it from the destination alone because a native input and a converted input
+can have the same output syntax. Reopening the source to count conversions
+would duplicate admission and could count a different set of files. Return the
+count alongside the output and timing provenance. The unreleased pre-1.0
+result type gains a public field. Existing literals must supply the count,
+and exhaustive patterns must bind it or use `..`. See the [migration](../../../../../../../CHANGELOG.md#ritk-io-0190-unreleased).

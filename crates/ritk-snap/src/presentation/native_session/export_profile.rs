@@ -163,6 +163,21 @@ impl super::NativeViewerSession {
     }
 }
 
+/// Keep the report within the existing single-line dialog, including when
+/// the study clock or optional masking report needs the remaining lines.
+pub(super) fn export_detail(
+    images: usize,
+    omitted: usize,
+    converted: usize,
+    action: &str,
+) -> String {
+    if converted == 0 {
+        format!("{images} images {action}. {omitted} presentations omitted.")
+    } else {
+        format!("{images} images. {converted} converted to uncompressed. {omitted} omitted.")
+    }
+}
+
 pub(super) fn clock_warning(
     clock: ritk_io::format::dicom::anonymize::StudyClock,
 ) -> Option<&'static str> {
