@@ -2,20 +2,11 @@
 
 ## AsterSlice 0.12.1 desktop qualification
 
-[patch] Integrate the 0.12.1 OCR work with main `bdf5e4821`. The Windows
-menu regression sampled a pending job after five seconds. The full three-frame
-export took 1.12 seconds alone and 8.63 seconds under load on macOS. Poll the
-worker until completion or failure under the existing 60-second limit. Still
-read every stored sample and compare every source file.
+[patch] The Windows menu test checked an unfinished export after five seconds. Wait on the job under the existing 60-second limit and check the resulting path and stored samples. The [Windows verifier](scripts/qualify_study/coded.py) checks the new dialog geometry, masking default and each frame prompt.
 
-The 282-pixel subject dialog moved the top border up 22 pixels in the
-1004 × 704 window. Check the switch, prompt and report relative to the dialog.
-The [Windows check](scripts/qualify_study/coded.py) uses the 409-image CT
-and 94-image MRI phantoms in each mode. It checks distinct frame prompts
-before accepting edits, reopens each copy and independently verifies the
-stored pixels, geometry, clocks, code, UIDs and private elements. These
-unmarked phantoms test preservation. They cannot measure identifier recall.
-Record packaged host results separately from the browser and native tests.
+At `8f1d78363`, the [portable Windows app](https://github.com/ryancinsight/ritk/actions/runs/51245811871) passed [all six coded readbacks](https://github.com/ryancinsight/ritk/actions/runs/51252812538). Each mode preserved 409 CT and 94 MRI payloads, removed 42,945 and 15,510 private elements and renewed 411 and 96 UIDs respectively. Basic and Strict passed. These unmarked phantoms measure preservation only.
+
+The macOS arm64 ZIP reopened with a valid ad hoc signature and reproduced CT and MRI captures. The Chrome walkthrough verified all 409 CT payloads. Both apps contained the attributed OCR weights. Repeat checks on changed binaries. Receiving-system import remains open.
 
 ## AsterSlice 0.12.1 radiograph mask margins
 
