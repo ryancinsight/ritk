@@ -287,7 +287,7 @@ metadata from silently shipping to a destination PACS:
   profiles. Treat the salt as secret when protecting against linkage to known
   source UIDs. Basic retains source entity UIDs.
 - `format::dicom::anonymize::CodedStudyProfile` — one classic CT or MRI
-  study, one assigned code, verified source pixels and a report
+  study, one assigned code, verified original pixels by default and a report
   distinguishing preserved study fields from local substitutes for unknown dates or times.
   See the [limits and review steps](docs/manual/dicom-workflow.md).
 - `anonymize_dicom_file` / `anonymize_dicom_directory` — single-object and
@@ -326,8 +326,13 @@ metadata from silently shipping to a destination PACS:
 
 Filename protection and metadata rules address different sources of identifying
 information. Pixel bytes are preserved by default. The optional pixel cleaning
-zero-fills readable flat pixel data. Burned-in identifier detection and full
-PS 3.15 Annex E conformance are outside these checks.
+zero-fills readable flat pixel data. Separately, the selection and buffer exports
+with `_with_text_masking` detect and overwrite high-contrast text lines locally.
+AsterSlice uses the `_with_editor` exports to select likely identifiers with
+local OCR and optionally review each frame before writing.
+See the [masking controls and limits](docs/manual/dicom-workflow.md#mask-burned-in-text)
+and [validation datasets and results](docs/manual/dicom-workflow.md#datasets-and-validation).
+Every copy requires review. These operations make no claim of full PS3.15 Annex E conformance.
 
 See `crates/ritk-io/examples/anonymize_pacs_export.rs` for the complete
 PACS-bound export pipeline.

@@ -13,10 +13,13 @@ for Apple silicon or Windows x64. The [illustrated manual](https://github.com/ry
 shows progress during import on page 3, linked scrolling on page 5 and CT and
 MRI anonymization on pages 7–10.
 
-The [anonymization manual](../../docs/manual/dicom-workflow.md) explains how
-to confirm the assigned code, interpret time warnings and reopen the copy.
-Coded exports retain original pixels and known study dates and times. Check
-each image and header locally before any authorized transfer.
+The 0.10.1 download supports coded CT and MRI export. It preserves the original
+pixels and known study dates and times. The [0.10.1 workflow](https://github.com/ryancinsight/ritk/blob/asterslice-v0.10.1/docs/manual/dicom-workflow.md)
+explains how to confirm an assigned code, review time warnings and reopen a copy.
+
+The [0.12.1 development manual](../../docs/manual/dicom-workflow.md) also covers
+optional local OCR and manual mask review. These controls are unreleased.
+Check every image and header. Masks can miss identifiers and obscure anatomy.
 
 The [native import workflow](../../docs/manual/viewer.md#launch-and-open-a-study)
 shows the slice, series and patient counts as DICOM headers arrive.
@@ -225,7 +228,7 @@ API reference: `cargo doc --locked -p ritk-snap --no-deps`.
 In the native viewer, select a series in the Series Browser or click a populated
 pane. Use **Anonymize → Anonymize study...** for an authorized coded CT
 or MRI copy. Verify the detected modality, series count and assigned code.
-The command retains known study fields and original pixels. Read the report
+The command retains known study fields and, by default, original pixels. Read the report
 for dates or times filled with 1900-01-01 or 00:00:00. These local defaults
 cannot establish original timing or qualify a trial export. Confirm permission
 to retain dates and review all images. MRI planning copies require independent
@@ -247,8 +250,11 @@ descriptions.
 The copy is flat: instances are written as `000001.dcm`, `000002.dcm`, ... in
 the order their source paths sort, so no source folder or file name reaches it.
 The file meta group loses its application entity titles and private
-information. Pixel data is copied unchanged, so a patient name burned into the
-pixels stays in the copy. The selection comes from the Series Browser catalog,
+information. By default a name burned into pixels stays in the copy.
+The study dialog and Advanced menu share a [Mask burned-in text switch](../../docs/manual/dicom-workflow.md#mask-burned-in-text).
+It uses [embedded OCR models](models/README.md) to locate likely identifiers
+in the copy. **Review each frame** lets you correct masks before saving. Check every
+image for missed identifiers and altered anatomy. The selection comes from the Series Browser catalog,
 which uses the referenced instances when it opens a DICOMDIR. After writing, RITK re-reads
 every exported file and scans it for each source patient name and ID that
 differs from its replacement; if that check or any earlier step fails, RITK removes the files it wrote and the status line shows the error.
