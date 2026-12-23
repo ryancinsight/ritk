@@ -39,6 +39,8 @@
 
 The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.md) owns status and next steps; this record carries its historical evidence and the patch-by-patch sprint checklist. Record new exit receipts in the [gap audit](../gap_audit.md).
 
+- [x] [minor] ritk-model 0.7.0 — Keep the [seeded consumer](../crates/ritk-model/tests/seeded_state_space.rs) running alongside the [scan comparison](../crates/ritk-model/src/ssmmorph/state_space/scan_tests.rs) throughout 0.7.x.
+
 ### Historical evidence and follow-ups
 
 - [x] [patch] ritk-filter 0.7.1 source. Verify [physical distance](../gap_audit.md#physical-distance-transform-patch) through both public filter paths.
@@ -62,6 +64,8 @@ The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.
 - [x] [major] Accept the [DICOM frame migration](adr/0072-dicom-frame-migration.md).
 - [x] [major] Hold ritk-codecs 0.9.0 and ritk-dicom 0.7.0 out of automatic publication under ADR 0072.
 - [x] [major] Coordinate provider release approval for ritk-codecs 0.9.0 and ritk-dicom 0.7.0. Merging [#1505](https://github.com/ryancinsight/ritk/pull/1505) approved the cohort, and both versions reached crates.io on 2026-12-13. The clean registry consumer check stays open under 0.4.0.
+
+- [x] [major] #1627 — Verify tensor-order indices, millimetre beam coordinates, NIfTI axis mapping and registered workspace labels. See [spatial validation](../gap_audit.md#spatial-validation-major).
 
 ## Patch sprint checklist
 

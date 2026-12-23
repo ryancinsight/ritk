@@ -73,7 +73,8 @@ fn cartesian_geometry_matches_canonical_image_transforms() -> Result<()> {
     let geometry = CartesianGeometry::try_from_image(&image, "fixed")?;
     let index = [2_usize, 3, 4];
     let world = geometry.index_to_world(index)?;
-    let expected = image.continuous_index_to_physical_point(&Point::new([2.0, 3.0, 4.0]));
+    let expected = image
+        .continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new([2.0, 3.0, 4.0]));
     for axis in 0..3 {
         assert!(
             (f64::from(world[axis]) - expected[axis]).abs() < 1e-5,

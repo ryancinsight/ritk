@@ -85,8 +85,9 @@ fn an_mrtrix3_oblique_int16_volume_decodes_geometry_layout_and_scaling() {
             .map(|i| r[i][0] * mm[0] + r[i][1] * mm[1] + r[i][2] * mm[2] + t[i])
             .collect();
         let lps = [-ras[0], -ras[1], ras[2]];
-        let got =
-            image.continuous_index_to_physical_point(&Point::new([z as f64, y as f64, x as f64]));
+        let got = image.continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new([
+            z as f64, y as f64, x as f64,
+        ]));
         for i in 0..3 {
             assert!(
                 (got[i] - lps[i]).abs() < 1e-9,
@@ -191,8 +192,9 @@ fn written_headers_follow_the_mrtrix3_format() {
     let back: Image<f32, SequentialBackend, 3> = read_mif(&path, &backend).expect("read");
     let _ = std::fs::remove_file(&path);
     for index in [[0.0, 0.0, 0.0], [3.0, 2.0, 1.0]] {
-        let a = image.continuous_index_to_physical_point(&Point::new(index));
-        let b = back.continuous_index_to_physical_point(&Point::new(index));
+        let a =
+            image.continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new(index));
+        let b = back.continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new(index));
         for i in 0..3 {
             assert!((a[i] - b[i]).abs() < 1e-9, "{index:?}: {a:?} vs {b:?}");
         }
