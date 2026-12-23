@@ -1,12 +1,15 @@
 # AsterSlice viewer guide
 
-[Download the desktop manual (PDF)](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.7.0/AsterSlice-0.7.0-User-Manual.pdf) · [Apple silicon and Windows x64 downloads](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.7.0)
+[Download the desktop manual (PDF)](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.10.1/AsterSlice-0.10.1-User-Manual.pdf) · [Apple silicon and Windows x64 downloads](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.10.1)
 
-Page 5 shows how to link two series. Pages 7–8 demonstrate **Anonymize** with the public CT phantom, from the menu to the reopened Basic and Strict copies. [Open the DICOM anonymization manual](dicom-workflow.md#desktop-anonymization-exercise).
+Page 5 shows how to link two series. Pages 7–10 demonstrate **Anonymize** on
+the public phantom. Follow the [coded CT or MRI exercise](dicom-workflow.md),
+reopen the copy and check each image. Page 10 covers the separate
+[Basic and Strict profiles](dicom-workflow.md#desktop-anonymization-exercise).
 
 Use AsterSlice to browse a study and measure or mark an image on Windows, macOS or in your browser.
-The executable is `asterslice`; its Cargo package is `ritk-snap`. This manual
-covers the 0.7.0 desktop build. The
+The `ritk-snap` Cargo package provides the `asterslice` executable. This manual
+covers the 0.10.1 desktop build. The
 [feature comparison](features.md) covers the supplied RadiAnt 2021.2 manual,
 the current Windows controls, the tests, and the work needed for parity.
 The [developer reference](development.md) contains reproduction procedures
@@ -21,14 +24,16 @@ data. [MRI-DIR, The Cancer Imaging Archive](https://doi.org/10.7937/K9/TCIA.2018
 
 ## Launch and open a study
 
-On an Apple silicon Mac, expand `AsterSlice-0.7.0-macOS-arm64.zip`, move
+On an Apple silicon Mac, expand `AsterSlice-0.10.1-macOS-arm64.zip`, move
 `AsterSlice.app` to Applications and open it. On Windows x64, double-click
-`AsterSlice-0.7.0-Windows-x64.exe`. Use the release's `SHA256SUMS` to check
+`AsterSlice-0.10.1-Windows-x64.exe`. Use the release's `SHA256SUMS` to check
 your download. This preview has an ad hoc Mac signature without notarization
 and an unsigned Windows executable. Follow your organization's software policy
 if your system blocks the app.
 
-The Windows icon is part of the EXE. If the system reports a missing
+The EXE includes the Métis icon. Open it directly without installing anything.
+For diagnostics, run `./AsterSlice-0.10.1-Windows-x64.exe --console` in
+PowerShell. If the system reports a missing
 `VCRUNTIME140.dll`, use the [Microsoft Visual C++ x64 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170).
 On macOS open the complete app bundle so Finder can read the icon.
 
