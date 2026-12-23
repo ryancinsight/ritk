@@ -198,6 +198,9 @@ impl RegisteredControls {
                             None
                         }
                     }
+                    3 if self.has_pet && contains(layout.pet_button(), x, y) => {
+                        Some(Control::TogglePetPalette)
+                    }
                     _ => Some(Control::ToggleLabels),
                 };
                 self.capture = Some(Capture {

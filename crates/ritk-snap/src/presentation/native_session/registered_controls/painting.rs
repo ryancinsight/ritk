@@ -108,17 +108,21 @@ impl RegisteredControls {
                     settings.opacity,
                     style,
                 );
-                paint_row(
-                    &mut overlay,
-                    layout.rows[3],
-                    if settings.labels_visible {
-                        "[x] Canonical labels"
-                    } else {
-                        "[ ] Canonical labels"
-                    },
-                    BTN,
-                    style,
-                );
+                let mut row = layout.rows[3];
+                let mark = if settings.labels_visible { "[x]" } else { "[ ]" };
+                let title = if self.has_pet {
+                    let button = layout.pet_button();
+                    row.width -= button.width;
+                    let palette = match model.pet_maps[pane] {
+                        crate::render::NamedColorMap::Hot => "PET Hot",
+                        _ => "PET Gray",
+                    };
+                    paint_row(&mut overlay, button, palette, ACTIVE, style);
+                    "Labels"
+                } else {
+                    "Canonical labels"
+                };
+                paint_row(&mut overlay, row, &format!("{mark} {title}"), BTN, style);
                 paint_slider(
                     &mut overlay,
                     &layout,

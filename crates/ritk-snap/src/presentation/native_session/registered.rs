@@ -39,6 +39,7 @@ struct PaneRenderKey {
     viewport: RegisteredViewport,
     window_bits: [u64; 2],
     colormap: NamedColorMap,
+    pet_map: NamedColorMap,
     transform: ViewTransform,
 }
 
@@ -64,6 +65,7 @@ impl RegisteredState {
                     .context("missing registered pane")?,
                 window_bits: [window.center.to_bits(), window.width.to_bits()],
                 colormap: app.colormap,
+                pet_map: self.model.pet_maps[pane],
                 transform: app.view_transform,
             };
             if view.registered && self.pane_keys[pane] == Some(key) {
@@ -166,7 +168,7 @@ pub(super) fn prepare(
     // travel with the frames, so the first refresh need not render them twice.
     let mut state = RegisteredState {
         patient: None,
-        controls: RegisteredControls::new(model.image_count()),
+        controls: RegisteredControls::for_subject(&model),
         model,
         prior_mode,
         surface,
