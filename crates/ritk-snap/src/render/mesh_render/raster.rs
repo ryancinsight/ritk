@@ -177,46 +177,57 @@ fn rasterize_projected(
 
     // Nonempty bounds are nonnegative i32 values. Their exclusive ends
     // fit in u32 even at i32::MAX. The converted pixel centers are unchanged.
-    for py in min_y as u32..max_y as u32 + 1 {
-        let fy = py as f32 + 0.5;
-        let dy = fy - sy2;
-        let row0 = (sx2 - sx1) * dy;
-        let row1 = (sx0 - sx2) * dy;
-        let weights = |px: u32| {
-            let dx = (px as f32 + 0.5) - sx2;
-            let b0 = ((sy1 - sy2) * dx + row0) / denom;
-            let b1 = ((sy2 - sy0) * dx + row1) / denom;
-            (b0, b1)
-        };
-        let mut start = min_x as u32;
-        let mut end = max_x as u32 + 1;
-        if end - start >= SPAN_PIXELS {
-            (start, end) = trim_row(start, end, weights);
+    let left = min_x as u32;
+    let right = max_x as u32 + 1;
+    // Choose once for the entire bounding box. Inlining keeps the short
+    // scan free of per-row span checks and clipping calls.
+    let mut scan = |trim: bool| {
+        for py in min_y as u32..max_y as u32 + 1 {
+            let fy = py as f32 + 0.5;
+            let dy = fy - sy2;
+            let row0 = (sx2 - sx1) * dy;
+            let row1 = (sx0 - sx2) * dy;
+            let weights = |px: u32| {
+                let dx = (px as f32 + 0.5) - sx2;
+                let b0 = ((sy1 - sy2) * dx + row0) / denom;
+                let b1 = ((sy2 - sy0) * dx + row1) / denom;
+                (b0, b1)
+            };
+            let (start, end) = if trim {
+                trim_row(left, right, weights)
+            } else {
+                (left, right)
+            };
+            for px in start..end {
+                let (b0, b1) = weights(px);
+                let b2 = 1.0 - b0 - b1;
+
+                // Test all three edges independently. An unordered weight
+                // still fails the strict negative test, as in the scalar scan.
+                let outside = [b0, b1, b2].map(|weight| weight < 0.0);
+                if outside.contains(&true) {
+                    continue;
+                }
+
+                // Interpolated z depth (NDC z)
+                let z = b0 * z0 + b1 * z1 + b2 * z2;
+                if clip_depth && !(-1.0..=1.0).contains(&z) {
+                    continue;
+                }
+
+                let idx = py as usize * w + px as usize;
+                if z < z_buf[idx] {
+                    z_buf[idx] = z;
+                    let base = idx * 4;
+                    color_buf[base..base + 4].copy_from_slice(&rgba);
+                }
+            }
         }
-        for px in start..end {
-            let (b0, b1) = weights(px);
-            let b2 = 1.0 - b0 - b1;
-
-            // Test all three edges independently. An unordered weight
-            // still fails the strict negative test, as in the scalar scan.
-            let outside = [b0, b1, b2].map(|weight| weight < 0.0);
-            if outside.contains(&true) {
-                continue;
-            }
-
-            // Interpolated z depth (NDC z)
-            let z = b0 * z0 + b1 * z1 + b2 * z2;
-            if clip_depth && !(-1.0..=1.0).contains(&z) {
-                continue;
-            }
-
-            let idx = py as usize * w + px as usize;
-            if z < z_buf[idx] {
-                z_buf[idx] = z;
-                let base = idx * 4;
-                color_buf[base..base + 4].copy_from_slice(&rgba);
-            }
-        }
+    };
+    if right - left >= SPAN_PIXELS {
+        scan(true);
+    } else {
+        scan(false);
     }
 }
 
