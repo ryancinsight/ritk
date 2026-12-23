@@ -88,6 +88,7 @@ pub struct RegisteredViewer {
     workspace: OpenedWorkspace,
     images: Vec<PreparedImage>,
     viewports: [RegisteredViewport; 3],
+    pub(crate) pet_maps: [NamedColorMap; 3],
     palette: HashMap<LabelId, [u8; 4]>,
 }
 
@@ -140,6 +141,7 @@ impl RegisteredViewer {
             workspace,
             images,
             viewports: [RegisteredViewport::default(); 3],
+            pet_maps: [NamedColorMap::Hot; 3],
             palette,
         })
     }
@@ -277,6 +279,14 @@ impl RegisteredViewer {
         // Primary samples and canonical labels are already indexed on the reference
         // lattice. Only a visible secondary acquisition needs patient coordinates.
         let overlay = overlay.filter(|_| view.opacity > 0.0);
+        let map = |index| {
+            if index == 0 {
+                primary_colormap
+            } else {
+                self.pet_maps[pane]
+            }
+        };
+        let base_map = map(base);
         let needs_reference = base != 0 || overlay.is_some_and(|index| index != 0);
         rgba.clear();
         rgba.try_reserve_exact(count.checked_mul(4).context("RGBA size overflow")?)?;
@@ -291,11 +301,11 @@ impl RegisteredViewer {
                     [0.0; 3] // Unused by primary-image sampling.
                 };
                 let mut pixel = self
-                    .pixel(base, voxel, reference, primary_window, primary_colormap)?
+                    .pixel(base, voxel, reference, primary_window, base_map)?
                     .unwrap_or([0, 0, 0, 255]);
                 if let Some(index) = overlay
                     && let Some(mut color) =
-                        self.pixel(index, voxel, reference, primary_window, primary_colormap)?
+                        self.pixel(index, voxel, reference, primary_window, map(index))?
                 {
                     color[3] = (view.opacity * 255.0).round() as u8;
                     crate::presentation::compose_label_pixel(&mut pixel, color);
@@ -342,7 +352,7 @@ impl RegisteredViewer {
         if index == 0 {
             return Ok(self.primary_pixel(primary_voxel, primary_window, primary_colormap));
         }
-        self.secondary_pixel(index, reference)
+        self.secondary_pixel(index, reference, primary_colormap)
     }
 
     #[inline]
@@ -367,7 +377,12 @@ impl RegisteredViewer {
     }
 
     #[inline(never)]
-    fn secondary_pixel(&self, index: usize, reference: [f64; 3]) -> Result<Option<[u8; 4]>> {
+    fn secondary_pixel(
+        &self,
+        index: usize,
+        reference: [f64; 3],
+        map: NamedColorMap,
+    ) -> Result<Option<[u8; 4]>> {
         let volume = self.volume(index).context("unknown registered image")?;
         let image = &self.images[index];
         let Some(voxel @ [z, y, x]) = image.nearest_source_voxel(volume, reference)? else {
@@ -378,11 +393,8 @@ impl RegisteredViewer {
             return Ok(None);
         }
         if let Some(suv) = image.suv {
-            return Ok(
-                quantitative::finite_suv(suv, volume, voxel, value).map(|v| {
-                    map_display_value(v, image.presentation, image.window, NamedColorMap::Hot)
-                }),
-            );
+            return Ok(quantitative::finite_suv(suv, volume, voxel, value)
+                .map(|v| map_display_value(v, image.presentation, image.window, map)));
         }
         Ok(Some(map_scalar_value(
             value,
