@@ -531,6 +531,47 @@ Run the menu, OCR, rollback and frame checks with
 The [coded CT and MR](../../scripts/browser_anonymization.py) and [Advanced](../../scripts/browser_export.py)
 Chrome tests open the actual ZIPs and compare all samples with independent raster masks.
 
+#### Lossless conversion of full studies
+
+Use the local browser package and installed Chrome. The [independent check](../../scripts/verify_coded_lossless.py)
+uses OpenJPEG to encode every public MRI-DIR image as JPEG 2000 Lossless Only.
+It verifies the compressed reference, opens each complete study in Chrome,
+exports with masking off, reads the ZIP with pydicom and reopens the copy.
+Match unique instance numbers within each single series and require identical
+positions, geometry, scaling, raw words and stored arrays. Count all 409 CT
+and 94 MR images. The archive must use Explicit VR Little Endian with new
+identifiers. The optional capture directory records the review and report.
+
+```sh
+uv run scripts/verify_coded_lossless.py target/asterslice-web --capture-dir target/coded-reports
+cargo nextest run --locked -p ritk-io --test coded_study
+cargo nextest run --locked -p ritk-snap --lib -E 'test(native_coded_lossless_jpeg2000)'
+```
+
+The [Part 10 tests](../../crates/ritk-io/tests/coded_study/transcode.rs) also
+cover the other eight source encodings, both public output paths, failure
+rollback, exact signed and unsigned stored ranges and deliberate mask edits.
+These checks measure the local exporter. They do not qualify a receiving device.
+
+**0.13.0 verification.** On `e429cd623` the two positive JPEG 2000
+regressions failed with a syntax error. The [conversion policy](../../crates/ritk-io/src/format/dicom/anonymize/coded_study/design.md#lossless-inputs-and-receiver-output)
+now preserves the five delivery encodings and converts nine additional ones.
+A deflated dataset covers all 253,952 signed and unsigned stored codes for
+12–16 bits. Tests with an irreversible JPEG 2000 frame labeled .90 and a
+selection-2 JPEG scan labeled .70 reject the second image on both paths.
+The disk exporter removes the first copy and preserves both originals.
+
+OpenJPEG 2.5.4 encoded both public studies. Independent pydicom 3.0.2
+readback matched 107,216,896 CT and 24,641,536 MRI samples in the Chrome
+archives and a separate native buffer export. Chrome reopened both studies.
+The [manual](dicom-workflow.md#automatic-lossless-conversion) shows the report.
+
+On Apple silicon, locked resolution, formatting, Clippy, desktop and WebAssembly
+release builds and the Chrome window suite passed. The initial nextest run
+passed 2,258 tests with a 60-second limit and 40 skips. Rustdoc passed 30
+with four ignored. See [PR #1749](https://github.com/ryancinsight/ritk/pull/1749)
+for the hosted checks and the additional rollback cases.
+
 #### MIDI-B results
 
 **AsterSlice 0.12.1 margin check.** Repeat the public buffer exports below
