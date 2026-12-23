@@ -150,28 +150,36 @@ fn rasterize_projected(
     let (sx1, sy1) = to_screen(x1, y1);
     let (sx2, sy2) = to_screen(x2, y2);
 
-    // Compute face normal in world space for Phong lighting
-    let face_normal = compute_face_normal(p0, p1, p2);
-    let phong_color = phong_shade(face_normal, camera.eye, p0, material, lights);
-
-    let alpha = (material.opacity * U8_MAX_F32).clamp(0.0, U8_MAX_F32) as u8;
-
     // Bounding box scan-line rasterization with Z-buffer
     let min_x = (sx0.min(sx1).min(sx2).floor() as i32).max(0);
     let max_x = (sx0.max(sx1).max(sx2).ceil() as i32).min(w as i32 - 1);
     let min_y = (sy0.min(sy1).min(sy2).floor() as i32).max(0);
     let max_y = (sy0.max(sy1).max(sy2).ceil() as i32).min(h as i32 - 1);
 
+    if min_x > max_x || min_y > max_y {
+        return;
+    }
+    // Triangle invariants, not fragment work. Keep the original arithmetic
+    // and divisions rather than multiplying by a rounded reciprocal.
+    let denom = (sy1 - sy2) * (sx0 - sx2) + (sx2 - sx1) * (sy0 - sy2);
+    if denom.abs() < 1e-10 {
+        return;
+    }
+    let face_normal = compute_face_normal(p0, p1, p2);
+    let phong_color = phong_shade(face_normal, camera.eye, p0, material, lights);
+    let rgba = [
+        (phong_color[0] * U8_MAX_F32).clamp(0.0, U8_MAX_F32) as u8,
+        (phong_color[1] * U8_MAX_F32).clamp(0.0, U8_MAX_F32) as u8,
+        (phong_color[2] * U8_MAX_F32).clamp(0.0, U8_MAX_F32) as u8,
+        (material.opacity * U8_MAX_F32).clamp(0.0, U8_MAX_F32) as u8,
+    ];
+
     for py in min_y..=max_y {
+        let fy = py as f32 + 0.5;
         for px in min_x..=max_x {
             let fx = px as f32 + 0.5;
-            let fy = py as f32 + 0.5;
 
             // Barycentric coordinates
-            let denom = (sy1 - sy2) * (sx0 - sx2) + (sx2 - sx1) * (sy0 - sy2);
-            if denom.abs() < 1e-10 {
-                continue;
-            }
             let b0 = ((sy1 - sy2) * (fx - sx2) + (sx2 - sx1) * (fy - sy2)) / denom;
             let b1 = ((sy2 - sy0) * (fx - sx2) + (sx0 - sx2) * (fy - sy2)) / denom;
             let b2 = 1.0 - b0 - b1;
@@ -190,10 +198,7 @@ fn rasterize_projected(
             if z < z_buf[idx] {
                 z_buf[idx] = z;
                 let base = idx * 4;
-                color_buf[base] = (phong_color[0] * U8_MAX_F32).clamp(0.0, U8_MAX_F32) as u8;
-                color_buf[base + 1] = (phong_color[1] * U8_MAX_F32).clamp(0.0, U8_MAX_F32) as u8;
-                color_buf[base + 2] = (phong_color[2] * U8_MAX_F32).clamp(0.0, U8_MAX_F32) as u8;
-                color_buf[base + 3] = alpha;
+                color_buf[base..base + 4].copy_from_slice(&rgba);
             }
         }
     }
