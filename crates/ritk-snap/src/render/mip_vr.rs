@@ -238,9 +238,63 @@ fn render_vr_pixels(
         for value in 0_u8..=255 {
             table[usize::from(value)] = vr_sample(colormap, alpha, value);
         }
-        render_vr_pixels_with(volume, presentation, wl, rgba, |value| {
-            table[usize::from(value)]
-        });
+        let sample = |value: u8| table[usize::from(value)];
+        if volume.shape[0] >= 2 && volume.padding.is_empty() {
+            render_vr_pixels_tiled(volume, presentation, wl, rgba, sample);
+        } else {
+            render_vr_pixels_with(volume, presentation, wl, rgba, sample);
+        }
+    }
+}
+
+// Bound the extra ray state to 1 KiB. Adjacent rays read contiguous source
+// samples at each depth; each ray retains its original compositing order.
+const VR_TILE: usize = 64;
+
+fn render_vr_pixels_tiled(
+    volume: &LoadedVolume,
+    presentation: GrayscalePresentation,
+    wl: WindowLevel,
+    rgba: &mut [u8],
+    sample: impl Fn(u8) -> ([f32; 3], f32),
+) {
+    let [depth, rows, cols] = volume.shape;
+    let plane = rows * cols;
+    let mut accumulators = [[0.0_f32; 4]; VR_TILE];
+    for start in (0..plane).step_by(VR_TILE) {
+        let end = (start + VR_TILE).min(plane);
+        let rays = &mut accumulators[..end - start];
+        rays.fill([0.0; 4]);
+        let mut active = rays.len();
+        for z in 0..depth {
+            let offset = z * plane;
+            for (ray, &value) in rays
+                .iter_mut()
+                .zip(&volume.data[offset + start..offset + end])
+            {
+                if ray[3] >= 0.99 {
+                    continue;
+                }
+                let ([red, green, blue], sample_alpha) =
+                    sample(presentation.apply(wl, f64::from(value)));
+                let visibility = 1.0 - ray[3];
+                ray[0] += visibility * red * sample_alpha;
+                ray[1] += visibility * green * sample_alpha;
+                ray[2] += visibility * blue * sample_alpha;
+                ray[3] += visibility * sample_alpha;
+                if ray[3] >= 0.99 {
+                    active -= 1;
+                }
+            }
+            if active == 0 {
+                break;
+            }
+        }
+        for (pixel, ray) in rgba[start * 4..end * 4].chunks_exact_mut(4).zip(rays) {
+            for (channel, &value) in pixel.iter_mut().zip(ray.iter()) {
+                *channel = channel_to_byte(value);
+            }
+        }
     }
 }
 
