@@ -99,15 +99,26 @@ impl<B: Backend + BackendOps<f32>, const D: usize> AffineTransform<B, D> {
     where
         B::DeviceBuffer<f32>: CpuAddressableStorage<f32> + CpuAddressableStorageMut<f32>,
     {
+        Self::apply(&self.matrix, &self.center, &self.translation, points)
+    }
+    pub(crate) fn apply(
+        matrix: &Var<f32, B>,
+        center: &Var<f32, B>,
+        translation: &Var<f32, B>,
+        points: &Var<f32, B>,
+    ) -> Var<f32, B>
+    where
+        B::DeviceBuffer<f32>: CpuAddressableStorage<f32> + CpuAddressableStorageMut<f32>,
+    {
         let shape = points.tensor.shape();
         assert!(
             shape.len() == 2 && shape[1] == D,
             "affine transform requires points shaped [N, {D}], got {shape:?}"
         );
         let target = vec![shape[0], D];
-        let center_row = reshape(&self.center, [1, D])
+        let center_row = reshape(center, [1, D])
             .expect("affine transform requires backend evaluation to succeed");
-        let translation_row = reshape(&self.translation, [1, D])
+        let translation_row = reshape(translation, [1, D])
             .expect("affine transform requires backend evaluation to succeed");
         let center = broadcast_variable(&center_row, target.clone())
             .expect("affine transform requires backend evaluation to succeed");
@@ -115,8 +126,8 @@ impl<B: Backend + BackendOps<f32>, const D: usize> AffineTransform<B, D> {
             .expect("affine transform requires backend evaluation to succeed");
         let centered = sub_variables(points, &center)
             .expect("affine transform requires backend evaluation to succeed");
-        let matrix_t = transpose_2d(&self.matrix)
-            .expect("affine transform requires backend evaluation to succeed");
+        let matrix_t =
+            transpose_2d(matrix).expect("affine transform requires backend evaluation to succeed");
         let linear = matmul_variables(&centered, &matrix_t)
             .expect("affine transform requires backend evaluation to succeed");
         let centered_output = add_variables(&linear, &center)

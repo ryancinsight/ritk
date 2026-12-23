@@ -6460,13 +6460,16 @@ dependencies = [
 
 [[package]]
 name = "ritk-transform"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
+ "aequitas 0.12.0",
  "coeus-autograd",
  "coeus-core",
  "coeus-nn",
  "coeus-ops",
  "coeus-tensor",
+ "leto",
+ "leto-ops",
  "ritk-core",
  "ritk-image",
  "ritk-interpolation",

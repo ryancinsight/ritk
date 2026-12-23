@@ -16,6 +16,8 @@ Target: AsterSlice and RITK 1.0.0. The [sprint plan](docs/ritk-v1-sprint-plan.md
 
 [major] Hold ritk-codecs 0.9.0 and ritk-dicom 0.7.0 out of automatic publication after [#1444](https://github.com/ryancinsight/ritk/pull/1444). Verify the registry graph and obtain coordinated approval before the RITK I/O consumer release ([ADR 0072](docs/adr/0072-dicom-frame-migration.md)). Keep ritk-filter 0.7.1 and ritk-nifti 0.6.1 outside automatic publication pending registry qualification.
 
+[major] ritk-transform 0.7.0 — Verify [ITK parity](https://github.com/ryancinsight/ritk/issues/1601) and release timings on all three hosts. Coordinate publication with consumers separately.
+
 [patch] ritk-png 0.6.1 — Keep the RGB depth correction (#1219) outside automatic publication until the package owner approves release.
 
 ## Active release sequence

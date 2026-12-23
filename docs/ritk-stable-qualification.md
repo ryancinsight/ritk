@@ -31,6 +31,7 @@
 
 The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.md) owns status and next steps; this record carries its historical evidence and the patch-by-patch sprint checklist. Record new exit receipts in the [gap audit](../gap_audit.md).
 
+- [ ] [major] ritk-transform 0.7.0 — Check the [ITK golden cases](../crates/ritk-transform/tests/itk.rs) and paired CPU timings on Linux, Windows NVIDIA and macOS before merging #1607.
 - [x] [minor] ritk-model 0.7.0 — Keep the [seeded consumer](../crates/ritk-model/tests/seeded_state_space.rs) running alongside the [scan comparison](../crates/ritk-model/src/ssmmorph/state_space/scan_tests.rs) throughout 0.7.x.
 
 ### Historical evidence and follow-ups

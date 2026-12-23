@@ -15,10 +15,113 @@ pub fn read_transform(py: Python<'_>, path: &str) -> RitkResult<Py<PyAny>> {
     let composite = CompositeTransform::load_json(path)
         .map_err(|e| RitkPyError::io(format!("Transform read error: {e}")))?;
 
+    if !composite.validate_dimensionality().is_empty() {
+        return Err(RitkPyError::io("inconsistent transform dimensions"));
+    }
     let transforms_list = PyList::empty(py);
     for t in &composite.transforms {
         let d = PyDict::new(py);
         match t {
+            TransformDescription::Scale {
+                parameters,
+                fixed_parameters,
+                ..
+            } => {
+                d.set_item("type", "scale")?;
+                d.set_item("parameters", parameters.clone())?;
+                d.set_item("fixed_parameters", fixed_parameters.clone())?;
+            }
+            TransformDescription::Similarity2D {
+                parameters,
+                fixed_parameters,
+                ..
+            } => {
+                d.set_item("type", "similarity2d")?;
+                d.set_item("parameters", parameters.clone())?;
+                d.set_item("fixed_parameters", fixed_parameters.clone())?;
+            }
+            TransformDescription::Similarity3D {
+                parameters,
+                fixed_parameters,
+                ..
+            } => {
+                d.set_item("type", "similarity3d")?;
+                d.set_item("parameters", parameters.clone())?;
+                d.set_item("fixed_parameters", fixed_parameters.clone())?;
+            }
+            TransformDescription::ScaleLogarithmic {
+                parameters,
+                fixed_parameters,
+                ..
+            } => {
+                d.set_item("type", "scale_logarithmic")?;
+                d.set_item("parameters", parameters.clone())?;
+                d.set_item("fixed_parameters", fixed_parameters.clone())?;
+            }
+            TransformDescription::CenteredRigid2D {
+                parameters,
+                fixed_parameters,
+                ..
+            } => {
+                d.set_item("type", "centered_rigid2d")?;
+                d.set_item("parameters", parameters.clone())?;
+                d.set_item("fixed_parameters", fixed_parameters.clone())?;
+            }
+            TransformDescription::CenteredEuler3D {
+                parameters,
+                fixed_parameters,
+                ..
+            } => {
+                d.set_item("type", "centered_euler3d")?;
+                d.set_item("parameters", parameters.clone())?;
+                d.set_item("fixed_parameters", fixed_parameters.clone())?;
+            }
+            TransformDescription::CenteredAffine {
+                parameters,
+                fixed_parameters,
+                ..
+            } => {
+                d.set_item("type", "centered_affine")?;
+                d.set_item("parameters", parameters.clone())?;
+                d.set_item("fixed_parameters", fixed_parameters.clone())?;
+            }
+            TransformDescription::ScaleSkewVersor3D {
+                parameters,
+                fixed_parameters,
+                ..
+            } => {
+                d.set_item("type", "scale_skew_versor3d")?;
+                d.set_item("parameters", parameters.clone())?;
+                d.set_item("fixed_parameters", fixed_parameters.clone())?;
+            }
+            TransformDescription::ThinPlateSpline {
+                parameters,
+                fixed_parameters,
+                ..
+            } => {
+                d.set_item("type", "thin_plate_spline")?;
+                d.set_item("parameters", parameters.clone())?;
+                d.set_item("fixed_parameters", fixed_parameters.clone())?;
+            }
+            TransformDescription::ElasticBodySpline {
+                parameters,
+                fixed_parameters,
+                ..
+            } => {
+                d.set_item("type", "elastic_body_spline")?;
+                d.set_item("parameters", parameters.clone())?;
+                d.set_item("fixed_parameters", fixed_parameters.clone())?;
+            }
+            TransformDescription::VolumeSpline {
+                parameters,
+                fixed_parameters,
+                ..
+            } => {
+                d.set_item("type", "volume_spline")?;
+                d.set_item("parameters", parameters.clone())?;
+                d.set_item("fixed_parameters", fixed_parameters.clone())?;
+            }
+
             TransformDescription::Translation { offset } => {
                 d.set_item("type", "translation")?;
                 d.set_item("offset", offset.clone())?;
@@ -96,7 +199,61 @@ pub fn write_transform(
             .ok_or_else(|| RitkPyError::io("transform dict missing 'type' key"))?
             .extract()?;
 
+        let values = |key: &str| -> RitkResult<Vec<f64>> {
+            Ok(dict
+                .get_item(key)?
+                .ok_or_else(|| RitkPyError::io(format!("missing {key}")))?
+                .extract()?)
+        };
         let td = match type_str.as_str() {
+            "scale" => TransformDescription::Scale {
+                parameters: values("parameters")?,
+                fixed_parameters: values("fixed_parameters")?,
+            },
+            "similarity2d" => TransformDescription::Similarity2D {
+                parameters: values("parameters")?,
+                fixed_parameters: values("fixed_parameters")?,
+            },
+            "similarity3d" => TransformDescription::Similarity3D {
+                parameters: values("parameters")?,
+                fixed_parameters: values("fixed_parameters")?,
+            },
+            "scale_logarithmic" => TransformDescription::ScaleLogarithmic {
+                parameters: values("parameters")?,
+                fixed_parameters: values("fixed_parameters")?,
+            },
+            "centered_rigid2d" => TransformDescription::CenteredRigid2D {
+                parameters: values("parameters")?,
+                fixed_parameters: values("fixed_parameters")?,
+            },
+            "centered_euler3d" => TransformDescription::CenteredEuler3D {
+                parameters: values("parameters")?,
+                fixed_parameters: values("fixed_parameters")?,
+            },
+            "centered_affine" => TransformDescription::CenteredAffine {
+                parameters: values("parameters")?,
+                fixed_parameters: values("fixed_parameters")?,
+            },
+            "scale_skew_versor3d" => TransformDescription::ScaleSkewVersor3D {
+                parameters: values("parameters")?,
+                fixed_parameters: values("fixed_parameters")?,
+            },
+            "thin_plate_spline" => TransformDescription::ThinPlateSpline {
+                dimension: dimensionality,
+                parameters: values("parameters")?,
+                fixed_parameters: values("fixed_parameters")?,
+            },
+            "elastic_body_spline" => TransformDescription::ElasticBodySpline {
+                dimension: dimensionality,
+                parameters: values("parameters")?,
+                fixed_parameters: values("fixed_parameters")?,
+            },
+            "volume_spline" => TransformDescription::VolumeSpline {
+                dimension: dimensionality,
+                parameters: values("parameters")?,
+                fixed_parameters: values("fixed_parameters")?,
+            },
+
             "translation" => {
                 let offset: Vec<f64> = dict
                     .get_item("offset")?
@@ -174,13 +331,13 @@ pub fn write_transform(
                 }
             }
             other => {
-                return Err(RitkPyError::io(format!(
-                    "unknown transform type '{other}'; expected: \
-                     translation, rigid, affine, displacement_field, bspline"
-                )));
+                return Err(RitkPyError::io(format!("unknown transform type '{other}'")));
             }
         };
 
+        if td.implied_dimensionality() != Some(dimensionality) {
+            return Err(RitkPyError::io("inconsistent transform dimensions"));
+        }
         composite.push(td);
     }
 
