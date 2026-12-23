@@ -7,7 +7,7 @@ use coeus_ops::{BackendOps, CpuBackend};
 use coeus_tensor::Tensor;
 
 use super::config::SelectiveStateSpaceConfig;
-use super::scan::selective_scan;
+use super::scan::discretized_scan;
 use crate::ModelError;
 
 /// Input-dependent S6 state-space transformation.
@@ -152,7 +152,7 @@ where
         let step = softplus(&expanded).map_err(ModelError::backend)?;
         let input_matrix = self.input_matrix_projection.forward(&signal)?;
         let output_matrix = self.output_matrix_projection.forward(&signal)?;
-        let state = selective_scan(
+        let state = discretized_scan(
             self.state_dim,
             &self.state_log,
             &signal,
