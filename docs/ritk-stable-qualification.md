@@ -1,5 +1,13 @@
 # RITK stable-release qualification record
 
+### AsterSlice 0.10.0 desktop preview and ritk-io 0.16.0 (crate unreleased)
+
+- [x] [minor] Verify the [desktop release](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.10.0) at `bb4c0a1d4`. All four public downloads matched the local files. The extracted Apple silicon bundle passed strict signature verification, reported 0.10.0 and rendered both public phantoms. The ad hoc signature carries no notarization.
+- [x] [patch] Check [Windows registration and streaming](https://github.com/ryancinsight/ritk/actions/runs/51218923759), the [unsigned x64 package](https://github.com/ryancinsight/ritk/actions/runs/51220429128) and [portable desktop](https://github.com/ryancinsight/ritk/actions/runs/51228987538) on Windows Server 2025. The qualification commits changed only workflows and test scripts. All seven icon sizes matched the pinned Métis artwork.
+- [x] [minor] Verify the [illustrated manual](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.10.0/AsterSlice-0.10.0-User-Manual.pdf). Pages 7–10 cover coded CT and MR, clock warnings and both Advanced profiles. The [independent checks](../gap_audit.md#asterslice-desktop-export-verification) include pixel, geometry, identifier and time comparisons.
+- [ ] [minor] Complete [site and receiver checks](../backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md) separately. Windows 10 and 11 and a direct RadiAnt comparison remain open.
+- [ ] [minor] A clean registry consumer could resolve only ritk-io 0.11.0 as the newest version at preview time. Keep 0.16.0 outside automatic publication. API checks against the prior desktop source passed 196 checks with 57 skipped for each of ritk-io and ritk-snap.
+
 ### AsterSlice 0.7.0 desktop preview and ritk-io 0.13.0 (crate unreleased)
 
 - [ ] [minor] Qualify the registry consumer and obtain separate approval before including ritk-io 0.13.0 in the automatic release list.

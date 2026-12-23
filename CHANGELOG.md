@@ -8,7 +8,7 @@
 
 # CHANGELOG
 
-## AsterSlice 0.10.0 and ritk-io 0.16.0 (unreleased)
+## AsterSlice 0.10.0 desktop preview and ritk-io 0.16.0 (crate unreleased)
 
 ### Added
 

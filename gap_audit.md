@@ -1,5 +1,11 @@
 # RITK Gap Audit
 
+## AsterSlice desktop export verification
+
+[patch] The first Windows comparison read the MR source before the 1004 × 704 client finished repainting. Its series card was already visible but the first image began at x=270 instead of x=276. The [desktop check](scripts/qualify_study/manual.py) now waits for both pane boundaries on source and reopen. It compares the same three image regions byte for byte. The [coded check](scripts/qualify_study/coded.py) also reads every file independently. All 409 CT and 94 MR pixel payloads matched, with 42,945 CT and 15,510 MR private elements removed from the public samples.
+
+A cold Windows run spent 19m44s compiling standalone tests before rebuilding dependencies for the desktop. Independent jobs now keep separate caches and the existing deadlines. Packaging builds the pinned Métis CLI in a prerequisite job. [Desktop checks](docs/ritk-stable-qualification.md) cover the portable executable and the extracted Mac app.
+
 ## Study date and time provenance
 
 [minor] AsterSlice 0.10.0 and ritk-io 0.16.0 on the 0.9.0 preview. [Decision](crates/ritk-io/src/format/dicom/anonymize/coded_study/design.md) · [Standards and operator steps](docs/manual/dicom-workflow.md#standards-and-guidelines-behind-the-checks).
@@ -10,7 +16,7 @@
 - Review reproduced a stale desktop manifest against the 0.10.0 executable. The CLI identity test now compares the package version to the desktop manifest. It failed before the manifest correction and passes after it. Workspace dependency alignment passes. An outside consumer cannot resolve unpublished ritk-io 0.16.0 on crates.io.
 - Review found that boxing a rewrite error masked the specific coded failure on disk. Both public export paths now report the same error for an invalid second image. Regression checks also compare the specific rejected field, parse cause, import progress and restored samples. The linked phantom exercise drives idle events with stall and total time bounds.
 - Hosted Linux exceeded 60 seconds on full CT and MRI readback at `be7e8815a`. Local sampling identified decoding and histogram loops. Optimizing ritk-codecs and ritk-snap in the test profile reduced isolated readback from 26.01 to 10.49 seconds on Apple silicon. The test still compares all 131,858,432 voxels under the same deadline.
-- The receiver must approve any substitute for the intended use. The original timing requirement remains unmet for these copies. Windows and Safari qualification, independent CT and MRI receiver tests and the registry consumer remain open.
+- The receiver must approve any substitute for the intended use. The original timing requirement remains unmet for these copies. Windows 10 and 11, Safari, independent CT and MRI receiver tests and the registry consumer remain open.
 
 ## Coded CT and MRI anonymization
 
