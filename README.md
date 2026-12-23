@@ -20,7 +20,7 @@ chapter for the category-by-category accounting and its caveats.
 
 ## Documentation
 
-- [AsterSlice 0.12.1 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.12.1) for [Apple silicon](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.12.1/AsterSlice-0.12.1-macOS-arm64.zip) and [Windows x64](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.12.1/AsterSlice-0.12.1-Windows-x64.exe). The [illustrated PDF](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.12.1/AsterSlice-0.12.1-Anonymization-Manual.pdf) covers the study code, optional local OCR, frame review and import checks.
+- [AsterSlice 0.13.0 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.13.0) for [Apple silicon](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.13.0/AsterSlice-0.13.0-macOS-arm64.zip) and [Windows x64](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.13.0/AsterSlice-0.13.0-Windows-x64.exe). The [illustrated PDF](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.13.0/AsterSlice-0.13.0-Anonymization-Manual.pdf) covers automatic lossless conversion, the study code, optional local OCR, frame review and import checks. The Mac app has an ad hoc signature without notarization. The Windows executable is unsigned.
 - [DICOM anonymization manual](docs/manual/dicom-workflow.md) for preparing a CT or MRI study, reviewing one assigned code and verifying the saved copy.
 - [DICOM viewer manual](docs/manual/viewer.md) for Windows controls,
   measurements, annotation editing, and current screenshots.

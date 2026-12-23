@@ -1,9 +1,12 @@
 # RITK stable-release qualification record
 
-### AsterSlice 0.13.0 and ritk-io 0.19.0 (unreleased)
+### [AsterSlice 0.13.0 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.13.0) and ritk-io 0.19.0 (crate unreleased)
 
 - [x] [minor] Verify the [lossless coded export](manual/development.md#lossless-conversion-of-full-studies) on the two complete public phantom studies in local Chrome. Confirm the images and metadata with an independent reader.
-- [ ] [minor] Qualify converted CT and MR copies separately with the receiving system. Repeat platform checks.
+- [x] [minor] Check the [release source](https://github.com/ryancinsight/ritk/commit/5fc395e11b0c16ca5327c184e35503eaaa86434d) against the 0.12.1 tag. AsterSlice passed all 196 applicable minor-version API checks, with 57 skipped. The new ritk-io report field breaks struct literals and exhaustive patterns.
+- [x] [minor] Check the native release library with OpenJPEG inputs and masking off. Independent pydicom readback matched every stored word and all 131,858,432 samples. The extracted Apple silicon application rendered matching frames from the original and compressed studies. Only the text overlays changed when reopening coded copies.
+- [x] [minor] Verify all five public files against the local artifacts. The [Windows package](https://github.com/ryancinsight/ritk/actions/runs/51336604932) passed [six coded readbacks](https://github.com/ryancinsight/ritk/actions/runs/51342924330) on Windows Server 2025. All 409 CT and 94 MRI pixel payloads matched in each mode on unmarked studies. This checks preservation only.
+- [ ] [minor] Qualify converted CT and MR copies separately with the receiving system. Verify Windows 10 and 11 and repeat the browser download on Safari.
 - [ ] [major] Review the [pre-1.0 report change](../gap_audit.md#asterslice-0130-and-ritk-io-0190--coded-lossless-conversion) and verify the 0.19.0 package graph independently before release. Keep ritk-io on publication hold.
 
 Against `e429cd623`, cargo-semver-checks 0.49.0 treats both pre-1.0 increments

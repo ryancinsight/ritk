@@ -8,7 +8,7 @@
 
 # CHANGELOG
 
-## AsterSlice 0.13.0 (unreleased)
+## AsterSlice 0.13.0 desktop preview
 
 ### Added
 
@@ -16,6 +16,9 @@
   lossless encodings outside the delivery list to uncompressed Explicit VR
   Little Endian. Desktop and browser reports count converted images.
   [Manual and worked example](docs/manual/dicom-workflow.md#automatic-lossless-conversion).
+- [Desktop downloads](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.13.0)
+  include the Apple silicon app, Windows x64 executable, illustrated PDF,
+  OCR model attribution and SHA-256 checksums.
 
 ## ritk-io 0.19.0 (unreleased)
 
