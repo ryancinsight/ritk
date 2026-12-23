@@ -777,15 +777,18 @@ $captureRoot = Join-Path $PWD 'output\viewer'
 New-Item -ItemType Directory -Path $captureRoot -Force | Out-Null
 ~~~
 
-The viewer can capture native three-plane content, with or without the RITK
-application overlay:
+The Windows desktop build opens without a console. Use `--console` for diagnostics.
+PowerShell pipelines wait for the GUI process to exit. Check the exit status
+before starting the next capture.
 
 ~~~powershell
 & $viewer test_data\2_head_mri_t2\DICOM --metis-native `
-  --capture (Join-Path $captureRoot 'real-mri-metis.png')
+  --capture (Join-Path $captureRoot 'real-mri-metis.png') | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "AsterSlice capture failed ($LASTEXITCODE)" }
 & $viewer test_data\3_head_ct_mridir\DICOM --metis-native `
   --capture-application `
-  --capture (Join-Path $captureRoot 'real-ct-metis-application.png')
+  --capture (Join-Path $captureRoot 'real-ct-metis-application.png') | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "AsterSlice capture failed ($LASTEXITCODE)" }
 ~~~
 
 These bounded captures render RITK's image content; operating-system

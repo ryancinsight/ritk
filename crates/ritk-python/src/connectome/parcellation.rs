@@ -289,7 +289,10 @@ mod tests {
         let grid = grid_matching_image([4, 1, 2], &image).expect("matching grid");
         let parcellation = parcellation_from_flat(labels(), grid, None).expect("parcellation");
 
-        let voxel = image.continuous_index_to_physical_point(&Point::new([3.0, 0.0, 0.0]));
+        let voxel =
+            image.continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new([
+                3.0, 0.0, 0.0,
+            ]));
         assert_eq!(voxel, Point::new([30.0, 20.0, 16.0]));
         assert_eq!(parcellation.label_at(&voxel), Some(7));
         assert_eq!(

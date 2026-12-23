@@ -147,7 +147,11 @@ fn main() -> Result<()> {
     validate_connectome_accounting(&connectome)?;
 
     let physical_tracks = tracks
-        .map_points(|index| reference.continuous_index_to_physical_point(index))
+        .map_points(|index| {
+            reference.continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new(
+                index.to_array(),
+            ))
+        })
         .context("mapping tracks to physical millimetres")?;
     let mut lengths = physical_tracks
         .streamlines()

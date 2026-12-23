@@ -70,11 +70,13 @@ impl IterativeInverseDisplacementField {
         // Physical point of a voxel and its continuous index components. Both
         // honour the direction cosines; see `CartesianGridGeometry`.
         let phys = |z: usize, y: usize, x: usize| {
-            let p = geometry.point([z as f64, y as f64, x as f64]);
+            let p = geometry.point(ritk_spatial::ContinuousIndex::new([
+                z as f64, y as f64, x as f64,
+            ]));
             (p[0], p[1], p[2])
         };
         let idx = |px: f64, py: f64, pz: f64| {
-            let i = geometry.index([px, py, pz]);
+            let i = geometry.index(&ritk_spatial::Point::new([px, py, pz]));
             (i[0], i[1], i[2])
         };
         // u(point) → world (cx-component, cy, cz) = (interp ux, interp uy, interp uz).

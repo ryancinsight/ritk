@@ -168,7 +168,8 @@ fn subregion_origin_agrees_with_the_canonical_forward_transform() {
 
     // The single-point transform takes an axis-major continuous index (the
     // same order as `shape`), so the first voxel is tensor index [1, 2, 3].
-    let expected = image.continuous_index_to_physical_point(&Point::new([1.0, 2.0, 3.0]));
+    let expected = image
+        .continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new([1.0, 2.0, 3.0]));
     for row in 0..3 {
         assert!(
             (sub.origin()[row] - expected[row]).abs() < 1e-12,

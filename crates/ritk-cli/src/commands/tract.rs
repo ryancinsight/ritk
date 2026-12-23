@@ -311,7 +311,11 @@ fn write_tracks(
     })?;
 
     let physical = tracks
-        .map_points(|index| reference.continuous_index_to_physical_point(index))
+        .map_points(|index| {
+            reference.continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new(
+                index.to_array(),
+            ))
+        })
         .context("mapping streamlines into the image's physical frame")?;
 
     // All three formats store world RAS millimetres; RITK geometry is LPS.

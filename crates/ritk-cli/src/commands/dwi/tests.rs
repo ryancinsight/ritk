@@ -336,7 +336,13 @@ fn beam_grid_nrrd_scalar_and_vector_roundtrip() -> anyhow::Result<()> {
     let scalar = dir.path().join("map.nrrd");
     let vector = dir.path().join("vector.nrrd");
     let map = CoordinateMap::CurvilinearArray(
-        CurvilinearArray::centred(0.0005, 0.06, 0.02, 5).expect("fan"),
+        CurvilinearArray::centred(
+            ritk_spatial::length_millimetres(0.0005),
+            ritk_spatial::length_millimetres(0.06),
+            ritk_spatial::angle_radians(0.02),
+            5,
+        )
+        .expect("fan"),
     );
     let src = Image::from_flat_on(
         vec![0.0; 80],
@@ -358,7 +364,7 @@ fn beam_grid_nrrd_scalar_and_vector_roundtrip() -> anyhow::Result<()> {
     let mut images = ritk_io::read_image_series_native(&vector)?;
     assert_eq!(images.len(), 3);
     images.push(ritk_io::read_image_native(&scalar)?);
-    let i = Point::new([1.0, 4.0, 7.0]);
+    let i = ritk_spatial::ContinuousIndex::<3, ritk_spatial::TensorOrder>::new([1.0, 4.0, 7.0]);
     for (out, value) in images.iter().zip([0.0, 1.0, 0.0, 0.25]) {
         assert_eq!(out.coordinate_map(), src.coordinate_map());
         assert_eq!(

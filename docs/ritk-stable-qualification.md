@@ -1,5 +1,9 @@
 # RITK stable-release qualification record
 
+### AsterSlice 0.10.1 Windows launch (unreleased)
+
+- [ ] [patch] Exercise [detached and terminal launches](../scripts/windows/check_aster_launch.py), error dialogs, opt-in consoles and redirected output with the built Windows binary.
+
 ### AsterSlice 0.7.0 desktop preview and ritk-io 0.13.0 (crate unreleased)
 
 - [ ] [minor] Qualify the registry consumer and obtain separate approval before including ritk-io 0.13.0 in the automatic release list.
@@ -28,6 +32,7 @@
 The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.md) owns status and next steps; this record carries its historical evidence and the patch-by-patch sprint checklist. Record new exit receipts in the [gap audit](../gap_audit.md).
 
 - [ ] [major] ritk-transform 0.7.0 — Check the [ITK golden cases](../crates/ritk-transform/tests/itk.rs) and paired CPU timings on Linux, Windows NVIDIA and macOS before merging #1607.
+- [x] [minor] ritk-model 0.7.0 — Keep the [seeded consumer](../crates/ritk-model/tests/seeded_state_space.rs) running alongside the [scan comparison](../crates/ritk-model/src/ssmmorph/state_space/scan_tests.rs) throughout 0.7.x.
 
 ### Historical evidence and follow-ups
 
@@ -52,6 +57,8 @@ The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.
 - [x] [major] Accept the [DICOM frame migration](adr/0072-dicom-frame-migration.md).
 - [x] [major] Hold ritk-codecs 0.9.0 and ritk-dicom 0.7.0 out of automatic publication under ADR 0072.
 - [x] [major] Coordinate provider release approval for ritk-codecs 0.9.0 and ritk-dicom 0.7.0. Merging [#1505](https://github.com/ryancinsight/ritk/pull/1505) approved the cohort, and both versions reached crates.io on 2026-12-13. The clean registry consumer check stays open under 0.4.0.
+
+- [x] [major] #1627 — Verify tensor-order indices, millimetre beam coordinates, NIfTI axis mapping and registered workspace labels. See [spatial validation](../gap_audit.md#spatial-validation-major).
 
 ## Patch sprint checklist
 
