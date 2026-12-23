@@ -35,33 +35,8 @@ fn file_menu_routes_study_open_repair_and_exit_commands() {
     );
 }
 
-#[test]
-fn anonymize_menu_routes_both_scopes_and_profiles() {
-    let layout = ChromeLayout::new(
-        1_280,
-        800,
-        Some(Menu::Anonymize),
-        &SnapApp::default(),
-        true,
-        WorkspaceLayout::Orthogonal,
-    )
-    .expect("Anonymize menu layout");
-    assert_eq!(
-        layout.action_at(356.0, 14.0, None),
-        Some(WindowAction::OpenMenu(Menu::Anonymize))
-    );
-    for (y, scope, profile) in [
-        (44.0, AnonymizationScope::Study, Deidentification::Basic),
-        (72.0, AnonymizationScope::Study, Deidentification::Strict),
-        (100.0, AnonymizationScope::Series, Deidentification::Basic),
-        (128.0, AnonymizationScope::Series, Deidentification::Strict),
-    ] {
-        assert_eq!(
-            layout.action_at(356.0, y, None),
-            Some(WindowAction::Anonymize(scope, profile))
-        );
-    }
-}
+#[path = "menus/anonymize.rs"]
+mod anonymize;
 
 #[test]
 fn toolbar_exposes_the_multiple_series_picker() {

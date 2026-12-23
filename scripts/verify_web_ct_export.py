@@ -87,6 +87,7 @@ def verify(url, source, driver):
                 assert client.execute("return asterSlice.state().counts") == [34, 512, 512]
                 original = displayed(client)
                 click(client, 300, 15)
+                click(client, 320, 100)  # Advanced
                 click(client, 320, 44 + 28 * row)
                 archive = root / f"AsterSlice-{profile}.zip"
                 deadline = monotonic() + 15
@@ -102,7 +103,7 @@ def verify(url, source, driver):
                 assert identifiers.isdisjoint(previous)
                 previous = identifiers
                 click(client, 300, 15)
-                click(client, 320, 156)
+                click(client, 320, 72)
                 wait(client, "!asterSlice.state().exportAvailable && asterSlice.state().series === 5")
                 assert displayed(client) == original
                 client.navigate(url)

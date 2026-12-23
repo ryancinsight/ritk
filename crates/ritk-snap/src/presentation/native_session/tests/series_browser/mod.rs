@@ -143,7 +143,7 @@ fn assert_panels_render_distinct_images(
     }
 }
 
-fn click_series(
+pub(super) fn click_series(
     session: &mut crate::presentation::native_session::NativeViewerSession,
     index: i32,
 ) {
@@ -162,6 +162,16 @@ fn click_series(
             },
         ])
         .expect("select series from the study navigator");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while session
+        .series_browser
+        .as_ref()
+        .is_some_and(|browser| browser.pending.is_some())
+    {
+        assert!(std::time::Instant::now() < deadline, "card did not publish");
+        session.handle_events(&[]).expect("idle selection tick");
+        std::thread::yield_now();
+    }
 }
 
 fn drag_series_to_panel(

@@ -151,6 +151,7 @@ impl SnapApp {
     ///
     /// Advances the visual revision when the index changes.
     pub(crate) fn step_slice_for_axis(&mut self, axis: usize, delta: i32) {
+        self.navigation_revision = self.navigation_revision.wrapping_add(1);
         let (current, total) = self.axis_slice_info(axis);
         let next = step_clamped(current, total, delta);
         self.set_slice_for_axis(axis, next);
@@ -190,6 +191,7 @@ impl SnapApp {
     }
 
     fn jump_active_axis_slice_boundary(&mut self, end: bool) {
+        self.navigation_revision = self.navigation_revision.wrapping_add(1);
         let (_, total) = self.axis_slice_info(self.axis);
         let target = if end { total.saturating_sub(1) } else { 0 };
         self.set_slice_for_axis(self.axis, target);

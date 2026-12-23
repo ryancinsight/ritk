@@ -8,6 +8,90 @@
 
 # CHANGELOG
 
+## AsterSlice 0.10.0 and ritk-io 0.16.0 (unreleased)
+
+### Added
+
+- The [anonymization manual](docs/manual/dicom-workflow.md#standards-and-guidelines-behind-the-checks) maps the privacy decisions and required fields to DICOM and the receiving workflow. Both viewers report new substitutions and flag prior temporal changes.
+
+### Changed
+
+- Coded CT and MRI exports preserve known study dates and times. A field unknown on every selected image receives 19000101 or 000000 with (0028,0303) MODIFIED. Mixed, conflicting or malformed fields still stop delivery. Substitutions cannot satisfy an original-time requirement.
+
+### Fixed
+
+- Coded desktop exports report the same safe validation failure as browser exports.
+- The Métis desktop manifest now agrees with the executable version. The command identity test checks both.
+
+### Breaking
+
+- For both `CodedStudyProfile` export methods, inspect `result.clock` for new substitutions and prior changes. Use `result.output` for the disk report or file buffers previously returned directly. Browser consumers must also handle `AsterSlice-Coded-Check-Clock.zip` and retain its warning.
+
+## AsterSlice 0.9.0 and ritk-io 0.15.0 (unreleased)
+
+### Added
+
+- **Anonymize → Anonymize study...** detects classic CT or MRI and previews one assigned code. The CT checks remain in force. MRI preserves existing window and rescale pairs without requiring absent pairs. Both require an original study clock and a separate copy.
+
+### Changed
+
+- Basic and Strict study and series commands move to **Advanced...**. The main command uses **AsterSlice-Coded.zip** in the browser. The [manual](docs/manual/dicom-workflow.md) demonstrates both complete public volumes.
+
+### Fixed
+
+- A structurally isolated non-ASCII four-byte Patient Age can be discarded during compatible import and coded export. Empty standalone overlays declaring zero frames no longer prevent viewing. Serialized output still requires strict parsing.
+- Direct stack admission counts the moved buffer once and rounds frame padding masks independently. The decoded memory limit remains unchanged.
+
+### Breaking
+
+- For callers of the unreleased 0.14.0 preview, replace `SunriseIiProfile` with `CodedStudyProfile` and `CtExportError` with `CodedExportError` under `ritk_io::format::dicom::anonymize`. Construction and both export methods retain their arguments. CT-specific clients must select CT explicitly before submitting a study. No compatibility aliases ship.
+
+## AsterSlice 0.8.0 and ritk-io 0.14.0 (unreleased)
+
+### Added
+
+- **Anonymize → CT study (SUNRISE-II)** previews an editable assigned code and applies it to both Patient Name and Patient ID after confirmation. The opt-in profile retains the original study clock, verifies stored pixels and required CT metadata on readback, and withholds incomplete exports. Exact dates and identifying pixels require site review.
+- The Rust API exposes `SunriseIiProfile` for disk selections and in-memory files with the same checks. Existing Basic and Strict controls retain their behavior.
+
+### Changed
+
+- The [DICOM anonymization manual](docs/manual/dicom-workflow.md) demonstrates a complete 409-image phantom. Navigation, comparison and annotation instructions are in the [viewer guide](docs/manual/viewer.md).
+
+## AsterSlice 0.7.0 desktop preview and ritk-io 0.13.0 (crate unreleased)
+
+### Added
+
+- The [desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.7.0) includes the Windows x64 executable, Apple silicon app and an illustrated [manual](docs/manual/dicom-workflow.md) with linked CT/MR and Basic and Strict anonymization exercises.
+- The desktop comparison toolbar shows **Auto link**, **Link slices** or **Manual link** and offers **Align here**. A **Linked** pane displays a matching plane for the current reference.
+- `DicomStudyCatalog::visit_display_entries` reports provisional image headers and complete, partitioned acquisitions. A validated DICOMDIR allows delivery at the last unique member of each series, even when multiple series interleave.
+
+### Changed
+
+- F4 retains open selections, their pixels and reading positions. New panes follow the current reference as they finish decoding. F5 restores automatic matching immediately. Registered previews inherit the reference grid's manual anchor.
+- Indexed desktop imports append complete groups in completion order. Full catalog queries keep their deterministic ordering.
+
+### Fixed
+
+- Compare rectified CT images on the reconstructed grid and resolve exact midpoint ties in parallel stacks from original decimal image positions.
+- Failed or cancelled comparison loads release empty assignments for retry. A failed panel no longer leaves the aggregate progress indicator running.
+
+## AsterSlice 0.6.0 desktop preview and ritk-io 0.12.0 (crate unreleased)
+
+### Added
+
+- The [desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.6.0) includes an Apple silicon app and Windows x64 portable executable with the Métis icon. The [desktop manual](docs/manual/dicom-workflow.md) demonstrates Basic and Strict export and verification.
+- Native folder imports show the total and current series image counts, discovered series and patients. Open a completed acquisition while other folders scan. See [#1303](https://github.com/ryancinsight/ritk/issues/1303).
+- `DicomStudyCatalog::display_entries_with_progress` reports each admitted image before reading the next candidate. The observer can stop discovery by returning an error.
+
+### Changed
+
+- Interactive folder startup chooses the first readable acquisition in deterministic directory order, retaining the usual ranking within each set. Explicit selections and captures retain full discovery.
+- Single-pane series card switches keep the current image until the chosen acquisition decodes. The histogram appears independently of the image. Cancelled or failed imports retain completed series and prevent whole-study export from an incomplete catalog.
+
+### Fixed
+
+- Display separate cards for labelled classic CT and MR localizers and for incompatible orientations in derived MPR views. Reopening the selected acquisition validates its exact files and preserves every other view for study export.
+
 ## Overlap-aware Mattes registration (unreleased)
 
 - [major] `ritk-registration` now defaults to 32-bin Mattes MI in nats. Scores are maximized and the reported cost is their negative. Use `MutualInformationMetric::discrete()` for the previous mean-normalized hard-bin metric. The single-range `new` constructor retains its discrete semantics. The rigid, translation and affine drivers sample fixed-to-moving xyz index maps linearly over the moving image's half-open voxel support. They derive each intensity range once per input image. Use `excluding_out_of_range()` to discard pairs outside explicit intervals. Translation also refines the pose using the analytic derivative ([#1699](https://github.com/ryancinsight/ritk/issues/1699)).

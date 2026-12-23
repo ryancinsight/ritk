@@ -1,12 +1,25 @@
 # AsterSlice
 
 AsterSlice is the RITK medical-image viewer. The `ritk-snap` package provides
-the `asterslice` executable. On Windows the Métis host is the default desktop shell. The default
+the `asterslice` executable. On Windows and macOS the Métis host is the default desktop shell. The default
 dependency graph has no eframe, egui, or rfd dependency. Enable the optional
 `eframe-shell` feature to build the compatibility shell from the same package.
 The shell migration is described in
 [ADR 0026](../../docs/adr/0026-viewer-presentation-migration.md);
 [ADR 0061](../../docs/adr/0061-asterslice-executable.md) records the executable name.
+
+[Download AsterSlice 0.7.0 for Apple silicon or Windows x64](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.7.0).
+The [desktop manual](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.7.0/AsterSlice-0.7.0-User-Manual.pdf)
+shows linked scrolling on page 5 and [anonymization and verification](../../docs/manual/dicom-workflow.md#desktop-anonymization-exercise)
+on pages 7–8.
+
+The [anonymization manual](../../docs/manual/dicom-workflow.md) covers the shared CT and MRI study command in the 0.10.0 candidate. The 0.7.0 downloads have Basic and Strict only.
+
+The [native import workflow](../../docs/manual/viewer.md#launch-and-open-a-study)
+shows the slice, series and patient counts as DICOM headers arrive.
+Select a complete series while other folders scan. The
+[import design](src/dicom/study_open.md) describes membership, cancellation
+and presentation on idle ticks.
 
 RITK owns DICOM opening, decoding, geometry, and medical display semantics.
 The `presentation` module exposes a validated format-neutral RGBA frame for a
@@ -39,7 +52,7 @@ cargo run --locked -p ritk-snap -- path/to/study
 
 The [synthetic DICOM workflow](../../docs/manual/development.md) explains
 the deterministic study used to check real file decoding, coordinates, and
-rendered slice pixels. The [native slice and annotation guide](../../docs/manual/dicom-workflow.md#try-the-windows-slice-and-annotation-tools)
+rendered slice pixels. The [native slice and annotation guide](../../docs/manual/viewer.md#try-the-windows-slice-and-annotation-tools)
 covers the current scrollbar, measurement, polygon editing, deletion, and
 Escape-cancellation behavior; gallery images remain dated records tied to
 their provenance files.
@@ -48,7 +61,10 @@ Select a DICOM instance to choose its acquisition in a mixed-series folder.
 Scripted launches from a mixed directory require `--series-instance-uid`;
 the native window retains the discovered series list so the reader can switch
 series or open several in comparison panels. DICOMDIR file sets use their
-referenced members. Session restore retains the selected UID and files and
+referenced members. In the 0.7.0 desktop build, a complete indexed acquisition
+can open before the remaining series finish. **F4** retains selected images.
+See [linked scrolling and registration](../../docs/manual/viewer.md#compare-series).
+Session restore retains the selected UID and files and
 validates them before replacing the current study.
 Public caller changes are in the
 [selection migration guide](../../docs/migration_selected_dicom.md).
@@ -126,7 +142,7 @@ With **Pan** selected, click a polygon edge to show its handles. Press
 move a vertex or press a selected segment away from its handles to insert a
 node and drag it immediately.
 
-The [Windows shortcuts](../../docs/manual/dicom-workflow.md#windows-tool-shortcuts)
+The [Windows shortcuts](../../docs/manual/viewer.md#windows-tool-shortcuts)
 list the current measurement and drawing keys.
 
 On Windows the same command works without `--metis-native`; the flag remains an
@@ -204,7 +220,15 @@ API reference: `cargo doc --locked -p ritk-snap --no-deps`.
 ### De-identified export
 
 In the native viewer, select a series in the Series Browser or click a populated
-pane. From the **Anonymize** menu, choose **Active study** to export all cataloged
+pane. Use **Anonymize → Anonymize study...** for an authorized coded CT
+or MRI copy. Verify the detected modality, series count and assigned code.
+The command retains known study fields and original pixels. Read the report
+for dates or times filled with 1900-01-01 or 00:00:00. These local defaults
+cannot establish original timing or qualify a trial export. Confirm permission
+to retain dates and review all images. MRI planning copies require independent
+receiver qualification. The SUNRISE-II trial instructions specify CT.
+
+For general copies, open **Anonymize → Advanced...**. Choose **Active study** to export all cataloged
 series in that study, or **Active series** to export only the chosen image set.
 Choose **Basic** or **Strict** for either scope. Pick an empty destination folder
 outside the source folder. The viewer writes a separate copy and keeps the
@@ -228,8 +252,7 @@ differs from its replacement; if that check or any earlier step fails, RITK remo
 Folders it created may remain, and a file it could not remove stays and is
 counted in that error. After a successful export, choose **Anonymize → Open
 exported copy** to inspect the result on either host. The [reader manual](../../docs/manual/dicom-workflow.md#export-and-verify-a-strict-dicom-copy)
-works through the export on the five-series skull CT, including reopening
-the copy with **Open exported copy**.
+shows how to check both public phantom volumes and reopen the copy.
 
 ### Export corrected geometry
 

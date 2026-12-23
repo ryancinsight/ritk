@@ -25,6 +25,38 @@ pub(in crate::format::dicom) fn decode_planes<T: Send>(
     moirai::map_collect_mut_with::<MemberPolicy, _, _, _>(&mut planes, |i, plane| decode(i, plane))
 }
 
+/// Enforce the same actual-byte ceiling for streamed and parallel parsing,
+/// even if a member grows between preflight and its bounded read.
+fn read_member(path: &Path, budget: &DicomReadBudget, total: &mut usize) -> Result<Vec<u8>> {
+    let bytes = read_file_with_budget(path, &budget.parser())
+        .context("failed to read discovered DICOM member")?;
+    *total = total
+        .checked_add(bytes.len())
+        .context("DICOM encoded byte total overflow")?;
+    budget
+        .checked_retained_bytes(*total)
+        .context("DICOM catalog encoded bytes exceed budget")?;
+    Ok(bytes)
+}
+
+/// Interactive discovery: only one encoded member is live. Notify the
+/// observer before the next read, even for folders smaller than a batch.
+pub(super) fn stream_members<P: AsRef<Path>, T>(
+    paths: Vec<P>,
+    budget: &DicomReadBudget,
+    parse: impl Fn(&mut P, Vec<u8>) -> Result<Option<T>>,
+    mut observe: impl FnMut(T) -> Result<()>,
+) -> Result<()> {
+    let mut total = 0;
+    for mut path in paths {
+        let bytes = read_member(path.as_ref(), budget, &mut total)?;
+        if let Some(item) = parse(&mut path, bytes)? {
+            observe(item)?;
+        }
+    }
+    Ok(())
+}
+
 /// Read on the caller thread to honor thread-local FileReadCancel. Parse in
 /// parallel and consume results in source order, including the first error.
 /// Catalog scans release each batch's pixel bytes before reading the next.
@@ -49,14 +81,7 @@ where
     loop {
         let start = total;
         for path in paths.by_ref().take(MAX_FILES) {
-            let bytes = read_file_with_budget(&path, &budget.parser())
-                .context("failed to read discovered DICOM member")?;
-            total = total
-                .checked_add(bytes.len())
-                .context("DICOM encoded byte total overflow")?;
-            budget
-                .checked_retained_bytes(total)
-                .context("DICOM catalog encoded bytes exceed budget")?;
+            let bytes = read_member(path.as_ref(), budget, &mut total)?;
             batch.push((path, bytes));
             if total - start >= TARGET_BYTES {
                 break;

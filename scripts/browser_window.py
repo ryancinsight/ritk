@@ -19,6 +19,7 @@ from playwright.sync_api import sync_playwright
 from pydicom.dataset import FileDataset, FileMetaDataset
 from pydicom.uid import ExplicitVRLittleEndian, MRImageStorage
 
+from browser_anonymization import verify_study_copy
 from browser_export import verify_export_framing
 
 
@@ -183,6 +184,10 @@ class WindowTest(unittest.TestCase):
                         self.verify_follow(page, url, Path(root))
                     with self.subTest(case="export framing"), tempfile.TemporaryDirectory() as root:
                         verify_export_framing(self, page, url, Path(root), study)
+                    with self.subTest(case="Study anonymization"), tempfile.TemporaryDirectory() as root:
+                        for fixture in ("3_head_ct_mridir", "2_head_mri_t2"):
+                            with self.subTest(fixture=fixture):
+                                verify_study_copy(self, page, url, Path(root), fixture)
                 finally:
                     browser.close()
             finally:

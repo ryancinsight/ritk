@@ -82,22 +82,24 @@ fn anonymize_popup_covers_toolbar_and_image() {
     use crate::tools::kind::ToolKind;
 
     let mut app = SnapApp::default();
-    app.active_tool = ToolKind::WindowLevel;
-    let dark = render_chrome(&app, Some(Menu::Anonymize), Color::BLACK);
-    app.active_tool = ToolKind::Pan;
-    let bright = render_chrome(&app, Some(Menu::Anonymize), Color::rgb(230, 210, 190));
+    for (menu, bottom) in [(Menu::Anonymize, 114), (Menu::AdvancedAnonymize, 170)] {
+        app.active_tool = ToolKind::WindowLevel;
+        let dark = render_chrome(&app, Some(menu), Color::BLACK);
+        app.active_tool = ToolKind::Pan;
+        let bright = render_chrome(&app, Some(menu), Color::rgb(230, 210, 190));
 
-    for y in 30..142 {
-        let row = y * 1_280;
-        let difference = (264..474).find(|&x| dark[row + x] != bright[row + x]);
-        assert_eq!(difference, None, "underlying pixels show through at y={y}");
+        for y in 30..bottom {
+            let row = y * 1_280;
+            let difference = (264..474).find(|&x| dark[row + x] != bright[row + x]);
+            assert_eq!(difference, None, "underlying pixels show through at y={y}");
+        }
+        assert_eq!(
+            dark[(bottom - 12) * 1_280 + 468],
+            packed_color(Color::rgb(56, 63, 72))
+        );
+        assert_eq!(
+            bright[130 * 1_280 + 520],
+            packed_color(Color::rgb(230, 210, 190))
+        );
     }
-    assert_eq!(
-        dark[130 * 1_280 + 468],
-        packed_color(Color::rgb(56, 63, 72))
-    );
-    assert_eq!(
-        bright[130 * 1_280 + 520],
-        packed_color(Color::rgb(230, 210, 190))
-    );
 }

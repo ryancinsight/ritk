@@ -1,6 +1,6 @@
 //! Browser delivery of verified DICOM copies. Only neutral Part 10 instances enter the ZIP.
 use super::{
-    export_profile::{AnonymizationScope, Deidentification},
+    export_profile::{AnonymizationScope, Deidentification, ExportPolicy},
     NativeViewerSession, SeriesBrowser,
 };
 use anyhow::{Context, Result};
@@ -43,8 +43,17 @@ impl NativeViewerSession {
                 }
             }
         }
-        let options = AnonymizeOptions::with_fresh_salt(level.profile())?;
-        let files = anonymize_dicom_buffers(files, &options)?;
+        let selected = files.len();
+        let (files, clock) = match level.profile() {
+            ExportPolicy::General(profile) => (
+                anonymize_dicom_buffers(files, &AnonymizeOptions::with_fresh_salt(profile)?)?,
+                None,
+            ),
+            ExportPolicy::Coded(profile) => {
+                let coded = profile.export_buffers(files)?;
+                (coded.output, Some(coded.clock))
+            }
+        };
         let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
         let options =
             SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
@@ -56,12 +65,33 @@ impl NativeViewerSession {
         let filename = match level {
             Deidentification::Basic => "AsterSlice-Basic.zip",
             Deidentification::Strict => "AsterSlice-Strict.zip",
+            Deidentification::Coded(_) => {
+                self.window_chrome.subject_report(
+                    clock,
+                    format!(
+                        "{} images prepared. {} presentations omitted.",
+                        files.len(),
+                        selected - files.len()
+                    ),
+                );
+                if clock
+                    .and_then(super::export_profile::clock_warning)
+                    .is_some()
+                {
+                    "AsterSlice-Coded-Check-Clock.zip"
+                } else {
+                    "AsterSlice-Coded.zip"
+                }
+            }
         };
         self.active_app_mut().status_message = format!(
             "{} copy prepared for download ({} DICOM instances). Burned-in text remains.",
             level.label(),
             files.len()
         );
+        if let Some(warning) = clock.and_then(super::export_profile::clock_warning) {
+            self.active_app_mut().status_message = warning.into();
+        }
         self.web_export = Some(WebExport {
             files,
             download,

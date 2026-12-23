@@ -1,5 +1,24 @@
 # RITK stable-release qualification record
 
+### AsterSlice 0.7.0 desktop preview and ritk-io 0.13.0 (crate unreleased)
+
+- [ ] [minor] Qualify the registry consumer and obtain separate approval before including ritk-io 0.13.0 in the automatic release list.
+- [x] [minor] Open a verified indexed acquisition while the rest import. Compare side by side in the [native session](../crates/ritk-snap/src/presentation/native_session/tests/streaming/linked.rs).
+- [x] [patch] Check rectified CT and lower-plane ties, registration preview scrolling, failed decodes and cancellation. See the [Mac checks](../gap_audit.md#linked-comparisons).
+- [x] [patch] Run [Windows viewer and I/O tests](https://github.com/ryancinsight/ritk/actions/runs/51158961369), [registration and import](https://github.com/ryancinsight/ritk/actions/runs/51157229485) and the [three-platform frame comparison](https://github.com/ryancinsight/ritk/actions/runs/51157236161) against application source `161500e7ac87`.
+- [x] [patch] Exercise the [portable Windows EXE](https://github.com/ryancinsight/ritk/actions/runs/51165223769) through native dialogs, early card selection, forward and reverse linked scrolling, manual offset, Escape, and the Basic and Strict exports from pages 7–8.
+- [x] [patch] Verify the [public downloads](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.7.0), icon resources and SHA-256 list. The downloaded app matches the installed Apple silicon executable. See the [release record](../gap_audit.md#linked-comparisons).
+
+### AsterSlice 0.6.0 desktop preview and ritk-io 0.12.0 (crate unreleased)
+
+- [x] [minor] Stream native DICOM progress and make complete series available during import. Preserve selection through appends and cancellation. See the [test record](../gap_audit.md#streaming-desktop-import).
+- [x] [patch] Verify CT scout and MR reformat selection, projected slice positions, and Basic and Strict export scopes through the native session.
+- [x] [patch] Verify both [desktop downloads](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.6.0), embedded icons, manual and SHA-256 list at `c103ccfaacaf`. Only the application preview is published.
+- [ ] [patch] Verify the macOS system folder picker with an early switch. Windows passed in 0.7.0. Follow [the import checklist](../backlog/RITK-SNAP-NATIVE-LOAD-001.md).
+- [ ] [minor] Recheck unlocked dependency resolution and verify the exact registry consumer after coordinated publication.
+
+### Previous candidates
+
 - [x] [minor] AsterSlice 0.5.0 — Add a macOS Métis surface, local study plans and reproducible review. Render standalone images in the series bar at their physical aspect ratio (#1544). Scale the cyan slice handle with display density and separate it from the grayscale ramp, orientation letters and histogram (#1546). Report both contour volumes in cm³. Validate rectified CT geometry, correct superior orientation for NIfTI and previews, and check physical margins against the distance field. Both directions of the RIRE fixture pass all eight fiducial corners within one CT slice.
 
 - [x] [minor] ritk-io 0.11.0 — Remove Scheduled Procedure Step ID and verify its original value across files and buffers. Enhanced selection exports count and skip known protocol images, secondary captures and documents. They reject positive or unreadable burned-in flags. All 754 I/O library tests pass.

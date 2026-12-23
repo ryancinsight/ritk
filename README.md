@@ -20,7 +20,8 @@ chapter for the category-by-category accounting and its caveats.
 
 ## Documentation
 
-- [DICOM viewer manual](docs/manual/dicom-workflow.md) for Windows controls,
+- [DICOM anonymization manual](docs/manual/dicom-workflow.md) for preparing a CT or MRI study, reviewing one assigned code and verifying the saved copy.
+- [DICOM viewer manual](docs/manual/viewer.md) for Windows controls,
   measurements, annotation editing, and current screenshots.
 - [AsterSlice web viewer](crates/ritk-snap/README.md#browser-host) for opening the browser workspace and building its standalone web bundle.
 - [Viewer developer reference](docs/manual/development.md) for generated fixtures,
@@ -88,6 +89,10 @@ from the public [Iris](https://github.com/ryancinsight/iris) provider.
 
 ### AsterSlice viewer (`ritk-snap`)
 
+Use **F4** to [compare complete acquisitions](docs/manual/viewer.md#compare-series)
+during desktop import. The viewer links compatible slices by patient position.
+**Align here** captures a manual reference for other positioned stacks.
+
 AsterSlice launches through `asterslice [PATH]` directly against a DICOM folder,
 a single DICOM file, a `DICOMDIR` file, or a NIfTI, MetaImage, NRRD, or FreeSurfer volume (including `.mgz` and `.mgh.gz`). The viewer keeps DICOM
 I/O in `ritk-io` and presentation logic in `ritk-snap`, with a vertical module
@@ -106,13 +111,15 @@ cargo run --locked -p ritk-snap -- \
 Launching AsterSlice from its Windows shortcut or running `asterslice` with no
 arguments opens an empty viewer. Choose **File → Open Study...** or press
 **Ctrl+O** when you are ready to select a study folder. Use the series browser to choose another acquisition
-interactively. An unattended `--capture` of a multi-series folder requires
+interactively. The native viewer shows live slice, series and patient counts.
+You can open a completed series while the remaining folders scan.
+An unattended `--capture` of a multi-series folder requires
 `PATH` and `--series-instance-uid` to select its acquisition explicitly.
 
 The default Windows viewer provides series selection, orthogonal MPR,
 window presets and color maps, slice rails and cine, linked crosshairs,
 length/calibration, angles, regions, polygons, arrows, and pencil marks.
-The [user manual](docs/manual/dicom-workflow.md) describes the reachable
+The [user manual](docs/manual/viewer.md) describes the reachable
 controls. The [RadiAnt comparison](docs/manual/features.md) distinguishes
 implemented workflows, library computations, missing controls, and tests.
 
@@ -278,6 +285,10 @@ metadata from silently shipping to a destination PACS:
   deterministic SHA-256–derived UUIDv8 UID remapping in the UID-replacing
   profiles. Treat the salt as secret when protecting against linkage to known
   source UIDs. Basic retains source entity UIDs.
+- `format::dicom::anonymize::CodedStudyProfile` — one classic CT or MRI
+  study, one assigned code, verified source pixels and a report
+  distinguishing preserved study fields from local substitutes for unknown dates or times.
+  See the [limits and review steps](docs/manual/dicom-workflow.md).
 - `anonymize_dicom_file` / `anonymize_dicom_directory` — single-object and
   directory-batch de-identification with per-run statistics and optional
   pixel-data / private-tag cleaning. Directory mode, also exposed as

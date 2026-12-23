@@ -28,6 +28,7 @@ impl Default for SnapApp {
             voi_tables: Vec::new(),
             window_source: super::window_level::WindowSource::FileFollow,
             visual_revision: 0,
+            navigation_revision: 0,
 
             colormap: NamedColorMap::Grayscale,
 
@@ -58,6 +59,8 @@ impl Default for SnapApp {
             pointer_intensity: 0.0,
             pointer_suv: None,
             cached_histogram: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            histogram_job: None,
 
             status_message: "No study loaded — use File > Open to load a DICOM folder.".to_owned(),
             #[cfg(not(target_arch = "wasm32"))]

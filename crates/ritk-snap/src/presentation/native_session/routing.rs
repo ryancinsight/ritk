@@ -355,7 +355,7 @@ impl NativeViewerSession {
                 if let Some(viewport) = viewport {
                     app.axis = viewport.axis();
                 }
-                let previous_slice = app.axis_slice_info(app.axis).0;
+                let previous_slice = (app.axis_slice_info(app.axis).0, app.navigation_revision);
                 (
                     app.apply_presentation_events(&events[start..end], viewport.as_ref()),
                     previous_axis,
@@ -374,7 +374,9 @@ impl NativeViewerSession {
                 }
             };
             let app = self.app_for_panel_mut(panel_index)?;
-            if app.axis_slice_info(app.axis).0 != previous_slice {
+            // A coarse pane may already be on the edge after F5. Scrolling
+            // there still selects its exact plane as the new reference.
+            if (app.axis_slice_info(app.axis).0, app.navigation_revision) != previous_slice {
                 self.grid_cursor = Default::default();
                 self.synchronize_position(panel_index);
             }

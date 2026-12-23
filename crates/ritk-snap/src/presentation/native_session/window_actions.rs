@@ -1,101 +1,11 @@
 //! Apply native viewer menu, toolbar and panel actions.
 
+mod routing;
 use super::window_controls::{PanelCloseKind, WindowAction};
 use super::{NativeViewerError, NativeViewerSession};
 use crate::tools::interaction::{ToolState, ViewportOffset};
 
 impl NativeViewerSession {
-    /// Zoom multiplier that undoes the panel's fit scale (1:1 pixels).
-    pub(super) fn one_to_one_zoom(&self, panel: usize) -> Option<f32> {
-        let index = if self.workspace_layout.is_grid() {
-            panel
-        } else {
-            self.viewports
-                .iter()
-                .position(|v| v.axis() == self.app.axis)?
-        };
-        let viewport = self.viewports.get(index)?;
-        let view = if self.workspace_layout.is_grid() && index > 0 {
-            self.compare_panels.get(index - 1)?.rendered_view()
-        } else {
-            self.views.iter().find(|v| v.axis == viewport.axis())?
-        };
-        crate::ui::zoom::one_to_one_zoom(
-            [viewport.panel_width, viewport.panel_height],
-            [view.frame.width(), view.frame.height()],
-            view.frame.display_spacing().values(),
-        )
-    }
-
-    pub(super) fn apply_window_action(
-        &mut self,
-        action: WindowAction,
-    ) -> std::result::Result<bool, NativeViewerError> {
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.registered.is_some() {
-            let allowed = match action {
-                WindowAction::SelectTool(tool) | WindowAction::AssignPointerTool { tool, .. } => {
-                    super::registered::navigation_tool(tool)
-                }
-                WindowAction::OpenMenu(_)
-                | WindowAction::OpenStudy
-                | WindowAction::OpenRegisteredWorkspace
-                | WindowAction::Registered { .. }
-                | WindowAction::Exit
-                | WindowAction::CloseActivePanel
-                | WindowAction::CloseAllPanels
-                | WindowAction::ClosePanel { .. }
-                | WindowAction::CancelInteraction
-                | WindowAction::SelectSlice { .. }
-                | WindowAction::SetPlane(_)
-                | WindowAction::ToggleSeriesPreview
-                | WindowAction::ToggleCrosshair
-                | WindowAction::ToggleAnonymizedOverlay
-                | WindowAction::ToggleOverlay
-                | WindowAction::ToggleCine
-                | WindowAction::ResetView
-                | WindowAction::RestoreFileWindow
-                | WindowAction::ApplyWindowPreset { .. }
-                | WindowAction::SetColormap(_)
-                | WindowAction::RotateCw
-                | WindowAction::RotateCcw
-                | WindowAction::RotateHalfTurn
-                | WindowAction::FlipHorizontal
-                | WindowAction::FlipVertical
-                | WindowAction::ResetOrientation
-                | WindowAction::ZoomFit
-                | WindowAction::ZoomOneToOne
-                | WindowAction::ApplyCustomPreset { .. }
-                | WindowAction::SaveCustomPreset { .. } => true,
-                _ => false,
-            };
-            if !allowed {
-                self.app.status_message = "Unavailable in registered review; canonical labels and quantitative source tools are read-only.".into();
-                return Ok(true);
-            }
-        }
-        self.focus_menu_pane(action);
-        let display_action = matches!(
-            action,
-            WindowAction::ZoomFit
-                | WindowAction::ZoomOneToOne
-                | WindowAction::ResetView
-                | WindowAction::ApplyCustomPreset { .. }
-                | WindowAction::ApplyWindowPreset { .. }
-        );
-        let before =
-            display_action.then(|| super::display_link::DisplayState::read(self.active_app()));
-        let result = self.execute_window_action(action)?;
-        if let Some(before) = before {
-            self.link_display(
-                self.active_panel,
-                before,
-                super::display_link::DisplayState::read(self.active_app()),
-            );
-        }
-        Ok(result)
-    }
-
     fn execute_window_action(
         &mut self,
         action: WindowAction,
@@ -152,16 +62,11 @@ impl NativeViewerSession {
                 let sorted = self.apply_image_sort(mode).map(|()| true);
                 self.report_catalog_result(sorted, "Could not sort images")
             }
-            #[cfg(not(target_arch = "wasm32"))]
-            WindowAction::Anonymize(scope, level) => match self.anonymize_from_dialog(scope, level)
-            {
-                Ok(changed) => Ok(changed),
-                Err(error) => {
-                    self.active_app_mut().status_message =
-                        super::deidentify::failure_status(&error);
-                    Ok(true)
-                }
-            },
+            WindowAction::ReviewStudy => {
+                self.start_study_review();
+                Ok(true)
+            }
+            WindowAction::Anonymize(scope, level) => Ok(self.run_anonymization(scope, level)),
             #[cfg(not(target_arch = "wasm32"))]
             WindowAction::OpenExportedCopy => {
                 let Some(path) = self.exported_copy.clone() else {
@@ -172,15 +77,6 @@ impl NativeViewerSession {
                 if let Err(error) = self.open_study_path(&path) {
                     self.active_app_mut().status_message =
                         format!("Could not open the exported copy: {error:#}");
-                }
-                Ok(true)
-            }
-            #[cfg(target_arch = "wasm32")]
-            WindowAction::Anonymize(scope, level) => {
-                self.end_held_gestures();
-                if self.prepare_web_export(scope, level).is_err() {
-                    self.active_app_mut().status_message =
-                        "Could not export the selected DICOM data. No copy was prepared.".into();
                 }
                 Ok(true)
             }

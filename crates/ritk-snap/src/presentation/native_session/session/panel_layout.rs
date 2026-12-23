@@ -20,6 +20,8 @@ impl NativeViewerSession {
         if self.workspace_layout == layout {
             return Ok(restored);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.cancel_card();
         let was_grid = self.workspace_layout.is_grid();
         if let Some(grid) = layout.grid() {
             if !was_grid {

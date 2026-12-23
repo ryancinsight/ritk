@@ -90,7 +90,7 @@ ritk-jpeg = { path = "crates/ritk-jpeg", version = "0.7.0" }
 ritk-tiff = { path = "crates/ritk-tiff", version = "0.6.0" }
 ritk-minc = { path = "crates/ritk-minc", version = "0.7.0" }
 ritk-vtk = { path = "crates/ritk-vtk", version = "0.7.0" }
-ritk-io = { path = "crates/ritk-io", version = "0.11.0" }
+ritk-io = { path = "crates/ritk-io", version = "0.16.0" }
 ritk-model = { path = "crates/ritk-model", version = "0.6.0" }
 ritk-registration = { path = "crates/ritk-registration", version = "0.59.0" }
 ritk-transform = { path = "crates/ritk-transform", version = "0.6.0" }
@@ -204,13 +204,22 @@ consus-raster = { version = "0.6.1" }
 arrayvec = "0.7"
 
 # ── Profile overrides ────────────────────────────────────────────────────────
-# Test builds keep `opt-level = 0` and emit line tables so that
+# Test builds default to `opt-level = 0` and emit line tables so that
 # `STATUS_STACK_BUFFER_OVERRUN` / `STATUS_ACCESS_VIOLATION` crashes (and any
 # other panics) produce source-located backtraces without duplicating full
 # variable and type debug records across the generic-heavy workspace.
 [profile.test]
 opt-level = 0
 debug = "line-tables-only"
+
+# Full CT and MR readback decodes and bins every sample on both imports.
+# Optimize these loops while retaining debug assertions, overflow checks
+# and the 60-second deadline for the complete comparison.
+[profile.test.package.ritk-codecs]
+opt-level = 2
+
+[profile.test.package.ritk-snap]
+opt-level = 1
 
 [workspace.lints.clippy]
 pedantic = { level = "deny", priority = -1 }

@@ -26,7 +26,7 @@ impl NativeViewerSession {
         before: DisplayState,
         after: DisplayState,
     ) {
-        let mode = self.position_sync;
+        let mode = self.window_chrome.position_sync;
         let navigation = self.window_chrome.link_navigation;
         let window = self.window_chrome.link_window;
         if mode == PositionSync::Off || !(navigation || window) || before == after {
