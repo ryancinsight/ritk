@@ -1,5 +1,10 @@
 # RITK stable-release qualification record
 
+### AsterSlice 0.12.1 and ritk-io 0.18.0 (unreleased)
+
+- [ ] [patch] Complete the [mask review and host checks](../backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md), including independent review of remaining identifiers and anatomy overlap. Keep the [OCR model attribution](../crates/ritk-snap/models/README.md) with redistributed weights.
+- [ ] [minor] Verify ritk-io 0.18.0 with an independent consumer before publication. Keep it out of the automatic publication list.
+
 ### AsterSlice 0.10.1 Windows desktop preview
 
 - [x] [patch] Check [detached and terminal launches](https://github.com/ryancinsight/ritk/actions/runs/51222451554), error dialogs, opt-in consoles and redirected output. The [x64 package](https://github.com/ryancinsight/ritk/actions/runs/51231341810) at `c14b60ee8` uses the GUI subsystem. The [Windows Server 2025 desktop run](https://github.com/ryancinsight/ritk/actions/runs/51235028277) exercised that exact executable.

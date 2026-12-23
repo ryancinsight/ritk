@@ -1,5 +1,132 @@
 # RITK Gap Audit
 
+## AsterSlice 0.12.1 desktop qualification
+
+[patch] Integrate the 0.12.1 OCR work with main `bdf5e4821`. The Windows
+menu regression sampled a pending job after five seconds. The full three-frame
+export took 1.12 seconds alone and 8.63 seconds under load on macOS. Poll the
+worker until completion or failure under the existing 60-second limit. Still
+read every stored sample and compare every source file.
+
+The 282-pixel subject dialog moved the top border up 22 pixels in the
+1004 × 704 window. Check the switch, prompt and report relative to the dialog.
+The [Windows check](scripts/qualify_study/coded.py) uses the 409-image CT
+and 94-image MRI phantoms in each mode. It checks distinct frame prompts
+before accepting edits, reopens each copy and independently verifies the
+stored pixels, geometry, clocks, code, UIDs and private elements. These
+unmarked phantoms test preservation. They cannot measure identifier recall.
+Record packaged host results separately from the browser and native tests.
+
+## AsterSlice 0.12.1 radiograph mask margins
+
+[patch] Integrated main `691ba1b83` with the OCR preview `e4f3f1073` at
+`2ae84931f`. The original public export regression failed to recover any
+background. The [design](crates/ritk-io/src/format/dicom/anonymize/text_masking.md#reducing-excess-margins-on-projection-images)
+limits refinement to unflagged CR and DX after selecting all lines and stamps.
+
+- The [MIDI-B rerun](docs/manual/development.md#midi-b-results) compares
+  53,517 matched images. All 13 clear overlaps remain, with 371,697 fewer
+  pixels changed. All 72 reviewed fields stay obscured. The same CT index
+  is lost. The 33 unresolved short marks and one uncertain overlap remain.
+- All 19 Presidio boxes stay covered. Ten grayscale controls and 72 blended
+  text controls pass exact stored-pixel checks. Both photometric polarities
+  are represented. The public export regression also checks unchanged
+  samples, no expansion, actual recovered background and a preserved MG
+  comparison. The geometry tests include the display jump boundary.
+- Native nextest for ritk-io and ritk-snap passes 2,245 tests with 39
+  skipped. Doctests pass 30 with four ignored. Native and wasm32 Clippy,
+  formatting, dependency alignment, release builds, Chrome exports and a
+  macOS MRI preview capture pass. The AsterSlice patch API comparison
+  passes 223 checks with 30 skipped. A fresh registry consumer cannot
+  resolve ritk-io 0.18.0. This local preview remains unreleased.
+- Validate isolated names, initials and mixed-intensity ink on independent
+  data with a qualified reader. Evaluate preserved tissue separately from
+  background. No held-out sensitivity or clinical tissue area is established.
+
+## Local identifier OCR and frame review
+
+[minor] AsterSlice 0.12.0 and ritk-io 0.18.0 extend the simplified study and Advanced
+menus at `bb4c0a1d4`. AsterSlice runs both models locally. The unchanged
+general line-based exports remain available. See the [design](crates/ritk-io/src/format/dicom/anonymize/text_masking.md)
+and [operator workflow](docs/manual/dicom-workflow.md#mask-burned-in-text).
+
+- Before implementation a requested review finished with three images written.
+  The desktop test now checks an edited first frame, cancellation during the
+  second, rollback and retry through the public viewer. Chrome verifies the
+  three downloaded DICOMs and no download on cancellation. Both hosts preserve
+  untouched samples. A nine-sample row reduced to five screen cells exposed an
+  excluded edge sample. Mapping each cell by floor and ceiling fixes it.
+- A prior date parser classified two indexed measurements as dates. Tests use
+  the real OCR networks, adjacent name and birth date fields and a renal
+  measurement. Invalid last-frame bounds fail both delivery paths. All 19
+  Presidio boxes are covered. Ten external synthetic cases on a gradient pass
+  exact ink and clinical-label checks across both polarities.
+- The [paired MIDI-B rerun](docs/manual/development.md#midi-b-results) used
+  53,517 SHA-256-matched inputs. After inspecting both splits we refined
+  measurement parsing, column separation and bitmap isolation. Repeated all
+  154 series reaching the changed OCR logic or containing planar images or
+  previous masks. Other series hit unchanged admission or no-candidate paths.
+  Both versions return 35,763 images. There are 24/24 fully obscured patient
+  blocks, down from 20 residual blocks to zero. Useful label hits fall from
+  141 to 1, visible anatomy from 59 to 13. Among patient blocks alone, 13
+  overlap anatomy in each version. Short reference marks remain on all 33
+  returned images. No official score or independent clinical validation.
+- Local macOS checks pass with `cargo fmt --all -- --check`, dependency
+  alignment, Clippy on both packages and all targets with warnings denied,
+  2,238 nextest passes (37 skipped), 30 doctest passes (four ignored), release
+  builds for macOS and wasm32 and Chrome packaged export tests. The ad hoc
+  signed app reports 0.12.0. Against `bb4c0a1d4`, the minor semver comparison
+  passes 196 checks per package with 57 skipped. A fresh unpatched consumer
+  cannot resolve unpublished ritk-io 0.18.0 on crates.io.
+- [minor] Obtain independent review of initials, source layouts, failed
+  selections and masked anatomy, including CT and MR positive examples.
+  Verify Windows, Safari, large-study browser memory and receiver compatibility.
+  A masked copy still requires full review.
+
+## Opt-in masking of burned-in text
+
+[minor] AsterSlice 0.11.0 and ritk-io 0.17.0 build on the simplified study
+workflow at `a695fc174`. See the [operator steps](docs/manual/dicom-workflow.md#mask-burned-in-text)
+and [detector contract](crates/ritk-io/src/format/dicom/anonymize/text_masking.md).
+
+- On the unchanged 0.10.0 application, the menu regression retained test ink
+  at pixel 727 (241 instead of 0). The same test passes through off, on and
+  off with the new setting. The original three menu actions remain in place.
+- Chrome exercises the coded CT and MRI switch after code review. A new review
+  is required. The ZIP retains the clock warning. Independent comparisons check
+  every pixel in three-image studies with a known stamp and in Basic and Strict
+  exports. The native tests cover idle progress, cancellation, rollback and reopening.
+- [Presidio evaluation](docs/manual/development.md#test-burned-in-text-masking)
+  covers 19 of 19 labeled rectangles across four instances. Of 14,703,552 pixels,
+  157,497 changed and 86,003 of those fall outside labeled boxes. Those include
+  margins and other candidate text. This count cannot distinguish benign labels
+  from damaged anatomy. The central half of each axis is unchanged in these fixtures.
+  A separate pydicom readback confirms the counts and checks all 409 CT and 94
+  MRI-DIR T2 images from the masked coded export for exact Pixel Data and image
+  position, assigned ID and changed SOP Instance UID. No phantom image changed.
+- Local macOS checks pass with `cargo fmt --all -- --check`, `cargo run --locked -p xtask -- dependency-alignment`,
+  `cargo clippy --locked -p ritk-io -p ritk-snap --all-targets -- -D warnings`,
+  `cargo nextest run --locked -p ritk-io -p ritk-snap --lib --tests --no-fail-fast`
+  (2,231 passed, 36 skipped), and `cargo test --locked -p ritk-io -p ritk-snap --doc`
+  (30 passed, four ignored). Native and wasm release builds pass. The packaged
+  browser passes `scripts/browser_window.py` in Chrome. The local app reports
+  0.11.0, verifies with codesign and captures a 1280 × 800 MRI frame.
+- Against the above revision, `cargo semver-checks check-release --release-type minor`
+  reports 196 passed and 57 skipped per crate. The viewer comparison uses rustdoc
+  JSON generated from both locked source trees. An independent unpatched consumer
+  cannot resolve unpublished ritk-io 0.17.0 on crates.io.
+- [minor] The [MIDI-B evaluation](docs/manual/development.md#midi-b-results)
+  at `9e5197191` finds residual text on 20 of 24 exported patient blocks.
+  Among 167 planar outputs, 49 lose useful labels and 47 show visible tissue
+  or contour overlap. The groups overlap on 37 images. Among 12,367 coded
+  CT and MRI outputs, 15 change, including one MRI with 483 non-text signal
+  pixels lost. Neither modality supplies a clear patient block for recall.
+- [minor] Retest whole-block removal and preservation of useful content on
+  independent examples and the official keys when available. Review anatomy
+  with a qualified reader. Check Windows, Safari and receiver compatibility.
+  Masked images are unsuitable wherever original image values are mandatory.
+  No clinical clearance, registry release or distribution is implied.
+
 ## AsterSlice 0.10.1 desktop launch
 
 [patch] The [portable test](https://github.com/ryancinsight/ritk/actions/runs/51235028277) used the same SHA-256 as the [released executable](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.10.1). It exercised opening and scrolling during import, linking, cancellation and reloading exported copies on Windows Server 2025. All 409 CT and 94 MR coded payloads matched. Basic and Strict each preserved all 409 CT payloads. Windows 10, Windows 11 and a direct RadiAnt comparison remain open.

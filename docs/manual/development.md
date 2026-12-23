@@ -491,7 +491,180 @@ decoded sample. To also compare the three visible image regions in Chromium,
 supply `--bundle` pointing to the packaged raster workstation under the Métis
 browser output directory and `--driver-url` pointing to a local ChromeDriver.
 Set `PYTHONPATH` to the Métis scripts directory for its browser driver helper.
-Both profiles retain the original pixel data, including burned-in text.
+This comparison uses the default **Mask burned-in text** setting of **Off**.
+
+### Test burned-in text masking
+
+The [Presidio evaluation samples](https://github.com/microsoft/presidio/tree/0fab7d8fcddf1de11a48ce4e0b7b2a5f6e3a0b5f/docs/samples/python/sample_data)
+contain four CR, DX and CT instances with 19 labeled regions. Download the
+original fixtures locally. The example verifies the SHA-256 digest of each
+input and the key before using them. No dataset files belong in the commit.
+
+```sh
+root=target/presidio-samples
+mkdir -p "$root"
+url=https://raw.githubusercontent.com/microsoft/presidio/0fab7d8fcddf1de11a48ce4e0b7b2a5f6e3a0b5f/docs/samples/python/sample_data
+for file in ground_truth.json 0_ORIGINAL.dcm 1_ORIGINAL.dcm 2_ORIGINAL.dcm 3_ORIGINAL.dcm
+do
+    curl --fail --location --max-time 60 "$url/$file" --output "$root/$file" || exit 1
+done
+cargo run --locked -p ritk-io --example verify_burned_in_text -- "$root"
+```
+
+The key uses [25-pixel OCR padding](https://github.com/microsoft/presidio/blob/0fab7d8fcddf1de11a48ce4e0b7b2a5f6e3a0b5f/presidio-image-redactor/presidio_image_redactor/dicom_image_redactor_engine.py).
+Subtract 25 from both coordinates before comparing against the source raster.
+For example, case 1 starts at (1552, 1850) in the stored image. The example
+requires the appropriate stored black value throughout each labeled box, checks
+the central half of each axis for exact preservation and counts changes outside
+the boxes. A padded line can include spaces and additional non-identifying text.
+Those extra changes need inspection. Coverage here measures the annotated
+rectangles in this small set, without estimating clinical sensitivity or specificity.
+
+The example above tests the general line detector. AsterSlice uses
+`IdentifierMasks` with the editor entry points. On the same four sources,
+an independent pydicom check found all 19 labeled boxes fully covered and
+113,464 pixels changed with 0.12.1 (120,458 with 0.12.0 and 157,497 with
+the line detector). Of the 113,464 changes, 41,970 lie outside the boxes.
+
+Run the menu, OCR, rollback and frame checks with
+`cargo nextest run --locked -p ritk-io -p ritk-snap --lib --tests -E 'test(masking_) | test(burned_in_) | test(local_ocr) | test(mask_review) | test(identifiers::) | test(review_covers_)'`.
+The [coded CT and MR](../../scripts/browser_anonymization.py) and [Advanced](../../scripts/browser_export.py)
+Chrome tests open the actual ZIPs and compare all samples with independent raster masks.
+
+#### MIDI-B results
+
+**AsterSlice 0.12.1 margin check.** Repeat the public buffer exports below
+on all 644 synthetic image series. The 0.12.0 comparison uses the saved
+per-image results at `e4f3f1073`. Before changing the margins, we repeated
+the 24 patient-block images on the integrated base at `2ae84931f`. All
+coordinates and counts matched. The updated run keeps the same admission
+outcomes and the same 25 changed images. It changes 1,779,919 pixels across
+all returned images, down from 2,231,063. One CT index is still masked.
+
+| Reviewed CR and DX images with visible overlap | 0.12.0 | 0.12.1 |
+| --- | ---: | ---: |
+| Images | 13 | 13 |
+| Distinct positions in the union of rectangles | 1,536,686 | 1,148,857 |
+| Positions differing from source | 1,496,546 | 1,124,849 |
+| Differences outside curated edits | 301,661 | 71,278 |
+| Positions covered within curated edits | 1,194,885 | 1,053,571 |
+| Brightest original positions under prior masks still covered | 355,267 | 355,267 |
+
+For each of the 24 returned patient blocks, compare both lines in source
+coordinates. Require the new rectangle to lie inside the old one. Compute
+the brightest native stored level in the old union with polarity accounted
+for. Require every occurrence under the old masks and its one-pixel
+neighborhood inside that union to stay covered. All 740,009 such peak
+positions remain masked. This includes incidental peaks and can miss faint
+ink. Inspect the name, upper date and birth date separately at the mask
+edges. All 72 fields were fully obscured. The 33 short marks remain
+unresolved. The 28 selection repeats use 47 profile and series combinations.
+Their admission outcomes match 0.12.0 with masking disabled and enabled.
+
+For a separate pixel test, render a synthetic birth date on a 12-bit
+gradient, using Arial Bold, Arial Italic, Times New Roman and Verdana at
+16, 32 and 48 pixels. Place the line flush left, centered and flush right
+in a 1,024-column image and repeat in both grayscale polarities. Use every
+nonzero alpha sample as the reference ink, including blended edges.
+The two releases mask every reference sample in all 72 exports. Version
+0.12.1 preserves more unmarked pixels on 54 of them.
+
+Tighter masks leave some previously covered locations within curated edits
+unchanged. The curated rectangles include spaces and background, so this
+decrease alone cannot establish exposed identifiers. The [operator
+manual](dicom-workflow.md#datasets-and-validation) explains the residual
+risks. The [mask design](../../crates/ritk-io/src/format/dicom/anonymize/text_masking.md)
+describes when the prior padding remains in effect.
+
+**AsterSlice 0.12.0 with local OCR.** We reran the exports on the same
+53,517 image instances. Match each source by UID and SHA-256. Enable
+`ritk_snap::dicom::identifiers::IdentifierMasks` in
+`anonymize_dicom_buffers_with_editor` for Basic and
+`CodedStudyProfile::export_buffers_with_editor` for CT and MR.
+No manual edits contributed. Both releases accept the same 35,763 distinct
+images. The 17,754 blocked inputs count as neither successes nor misses.
+Independently decode every changed frame, require the stored endpoint
+inside the mask union and exact preservation outside it. Check every
+unchanged copy by Pixel Data equality or exact decoded stored samples.
+
+| Outcome | 0.11.0 | 0.12.0 |
+| --- | ---: | ---: |
+| Fully obscured name and both dates, validation | 3/10 | 10/10 |
+| Fully obscured name and both dates, test | 1/14 | 14/14 |
+| Fully obscured individual fields | 36/72 | 72/72 |
+| Any overlap with short reference marks | 5/33 | 0/33 |
+| Planar outputs losing a useful label | 49/167 | 0/167 |
+| Any changed image, distinct returned inputs | 179 | 25 |
+| Useful labels damaged, images | 141 | 1 |
+| Visible anatomy under a mask, images | 59 | 13 |
+| Uncertain anatomy overlap, images | 8 | 1 |
+| Changed pixels | 4,188,508 | 2,231,063 |
+
+One clear patient block failed export in both runs. All 33 accepted images
+with only short reference marks stayed unchanged with OCR. Some could be
+initials. Across all 57 accepted reference edits, any overlap went from
+27 to 24. Full patient field removal and short-mark coverage answer
+different questions. One CT index is still lost. All returned US, MR and
+PET images are unchanged. Among the 24 patient-block images, 13 in each
+version overlap visible anatomy. One new overlap replaces a different one.
+Pixels changed outside the reference edits on those 24 increased from
+332,999 to 393,948. This includes background and padding.
+
+The 28 whole-series repeats had identical admission outcomes between
+versions. We used both splits for development and inspected masks during
+refinement. The result is a single AI-assisted visual comparison with
+unavailable SQLite keys and no independent clinical review. Do not
+extrapolate to unseen scanner layouts or CT and MRI identifier recall.
+
+##### Baseline and pairing method
+
+The [TCIA MIDI-B validation and test sets](https://doi.org/10.7937/cf2p-aw56)
+contain 53,517 synthetic image instances (71,172 frames) and 64 structured
+reports. The evaluation at `9e5197191` uses the public masked buffer APIs
+for Basic on every image and coded export on CT and MR. It excludes
+structured reports and counts rejected images separately.
+One or both profiles returned 35,763 distinct images. Of 179 that changed,
+141 lost useful label content and 59 had visible anatomy under a mask.
+Eight more had uncertain overlap. These categories can overlap.
+
+| Profile and image type | Input | Returned | Changed | Useful label affected | Visible anatomy overlap |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Basic CR | 66 | 60 | 22 | 12 | 15 |
+| Basic DX | 92 | 84 | 39 | 34 | 32 |
+| Basic planar MG | 23 | 23 | 6 | 3 | 0 |
+| Basic multiframe MG | 52 | 0 | 0 | 0 | 0 |
+| Basic US | 269 | 254 | 96 | 77 | 0 |
+| Basic CT | 11,839 | 3,950 | 0 | 0 | 0 |
+| Basic MR | 8,918 | 4,909 | 12 | 12 | 10 |
+| Basic PT | 32,258 | 20,070 | 0 | 0 | 0 |
+| Coded CT | 11,839 | 6,479 | 1 | 1 | 0 |
+| Coded MR | 8,918 | 5,888 | 14 | 13 | 11 |
+
+Match synthetic and curated SOP Instance UIDs with the TCIA mappings. Check
+all 181 single-frame CR, DX and MG pairs and every changed output. For each
+frame, compare decoded sample values outside the rectangle union and require
+the correct polarity endpoint inside it. Repeat masking off and on for whole
+selections. The 28 selected series cover 648 inputs. A 143-image US series
+passed with masking off and failed as a unit with masking on, even though
+129 of its images passed individually. Per-instance rates do not predict
+which whole studies can be exported.
+
+The paired images show 62 reference edits (35 validation and 27 test), matching
+the [published split](https://doi.org/10.1007/s10278-026-02452-7).
+Of 57 accepted images with reference edits, 27 have at least one edited
+pixel inside a mask. Inspect the content separately. Thirty-seven source images have
+short marks or codes only. The other 25 show a name and two dates. Basic
+rejected one of these 25. On the remaining 24 it hid all three fields on
+four (3/10 validation, 1/14 test), left partial text on 18 and missed two
+blocks entirely. Nineteen retained birth date digits. Even among the 110
+accepted planar images with unchanged reference pixels, 17 lost useful labels.
+
+These are independent paired comparisons. Both SQLite answer key downloads
+reported unavailable content, precluding official scoring. A single AI-assisted
+visual review counted a useful label when a recognizable annotation was damaged,
+and anatomy when a mask crossed tissue or a body contour. Clinical importance
+was not graded. CT and MR supply no clear positive patient blocks in this
+comparison. Never infer privacy from a mask count or a negative annotation flag.
 
 ### Profile ladder and export contract
 

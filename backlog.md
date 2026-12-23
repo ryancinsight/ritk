@@ -1,5 +1,11 @@
 # RITK execution backlog
 
+[patch] AsterSlice 0.12.1 — Verify both desktop packages against the [DICOM export checklist](backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md) before sharing. Record Windows readback separately for each masking mode.
+
+[patch] AsterSlice 0.12.1 reduces changed pixels by 24.8% across the [13 reviewed radiographs](docs/manual/dicom-workflow.md#datasets-and-validation). Visible overlap persists in all 13. Test faint, mixed-intensity and clipped lettering on independent scanner layouts before wider use.
+
+[minor] AsterSlice 0.12.0 and ritk-io 0.18.0 — [Local OCR and frame review](docs/manual/dicom-workflow.md#mask-burned-in-text) are available for local qualification. [MIDI-B](docs/manual/development.md#midi-b-results) shows full obscuration in 24/24 returned patient blocks. Prioritize independent review of initials, isolated names, faint text, the CT index and tissue behind identifiers. Check additional scanners with a qualified reader before distribution.
+
 [patch] AsterSlice 0.10.1 — [Windows launch and console checks](https://github.com/ryancinsight/ritk/actions/runs/51222451554) passed on Windows Server 2025. Repeat the [portable desktop checks](https://github.com/ryancinsight/ritk/actions/runs/51235028277) on Windows 10 and 11. Keep signing in separate review.
 
 [minor] AsterSlice 0.10.0 and ritk-io 0.16.0 — [coded CT and MRI study export](backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md) includes an explicit report of missing or previously changed study dates and times. The [Windows Server 2025 portable check](https://github.com/ryancinsight/ritk/actions/runs/51228987538) passed. Verify Windows 10 and 11, Safari and separate nonclinical CT and MRI imports on the receiving workstation. Keep [#1335](https://github.com/ryancinsight/ritk/issues/1335), [#1336](https://github.com/ryancinsight/ritk/issues/1336), [#1337](https://github.com/ryancinsight/ritk/issues/1337) and [#1339](https://github.com/ryancinsight/ritk/issues/1339) open for the remaining qualification work.
