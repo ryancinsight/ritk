@@ -7,7 +7,7 @@ from pathlib import Path
 
 from manual import CT, loaded_frame, rendered_planes
 from pydicom import dcmread
-from viewer import Viewer, launch, require
+from viewer import SIZE, Viewer, launch, require
 
 MR = CT.parents[1] / "2_head_mri_t2/DICOM"
 CODE = "S2-99-017"
@@ -80,7 +80,56 @@ def inspect(root, destination, count, private_count):
     }
 
 
-def exercise(pid, destination, evidence, count):
+# Match the centered subject dialog and its switch in window_controls/subject.rs.
+LEFT, TOP = (SIZE[0] - 520) // 2, (SIZE[1] - 282) // 2
+ACCENT, PAPER = (109, 223, 210), (237, 243, 250)
+PROMPT = (LEFT + 16, TOP + 240, LEFT + 504, TOP + 273)
+TITLE = (LEFT + 16, TOP + 12, LEFT + 504, TOP + 43)
+
+
+def dialog(frame):
+    return frame.getpixel((SIZE[0] // 2, TOP + 1)) == ACCENT
+
+
+def mask_state(frame, enabled):
+    # The off knob moves right when enabled, revealing the colored track.
+    return dialog(frame) and frame.getpixel((LEFT + 461, TOP + 196)) == (
+        ACCENT if enabled else PAPER
+    )
+
+
+def confirmed(frame, entry, enabled):
+    return (
+        mask_state(frame, enabled)
+        and frame.crop(PROMPT).tobytes() != entry.crop(PROMPT).tobytes()
+    )
+
+
+def finished(frame, review):
+    return dialog(frame) and frame.crop(TITLE).tobytes() != review.crop(TITLE).tobytes()
+
+
+def review_frames(viewer, evidence, count):
+    import win32con as wc
+
+    previous = None
+    for number in range(1, count + 1):
+        # Wait for Apply and a new frame counter. Consecutive slices may have
+        # identical pixels. Never send another Enter for a stale repaint.
+        frame = viewer.frame(
+            f"review frame {number}",
+            lambda f, previous=previous: (
+                f.getpixel((SIZE[0] // 2 + 285, SIZE[1] - 26)) == (100, 227, 203)
+                and f.crop((14, 10, 320, 32)).tobytes() != previous
+            ),
+        )
+        previous = frame.crop((14, 10, 320, 32)).tobytes()
+        if number in (1, count):
+            frame.save(evidence / f"frame-{number}.png")
+        viewer.key(wc.VK_RETURN)
+
+
+def exercise(pid, destination, evidence, count, mode):
     import win32con as wc
     import win32gui as gui
 
@@ -95,35 +144,31 @@ def exercise(pid, destination, evidence, count):
             viewer.click(356, 14)
             viewer.frame("menu", lambda f: f.getpixel((267, 15)) == (32, 105, 145))
 
-        def dialog(f):
-            return f.getpixel((502, 234)) == (109, 223, 210)
-
         menu()
         viewer.click(356, 44)
-        entry = viewer.frame("subject code entry", dialog)
+        entry = viewer.frame("masking starts off", lambda f: mask_state(f, False))
+        masking = mode != "off"
+        if masking:
+            viewer.key(wc.VK_F2)
+            viewer.frame("masking enabled", lambda f: mask_state(f, True))
+        if mode == "review":
+            viewer.key(wc.VK_F3)
         for char in "S2-99-018":
             gui.PostMessage(viewer.hwnd, wc.WM_CHAR, ord(char), 1)
         viewer.key(wc.VK_BACK)
         gui.PostMessage(viewer.hwnd, wc.WM_CHAR, ord("7"), 1)
         viewer.key(wc.VK_RETURN)
-        prompt = (260, 425, 740, 465)
-        review = viewer.frame(
-            "review code",
-            lambda f: (
-                dialog(f) and f.crop(prompt).tobytes() != entry.crop(prompt).tobytes()
-            ),
-        )
+        review = viewer.frame("review code", lambda f: confirmed(f, entry, masking))
         review.save(evidence / "review.png")
         require(not any(destination.iterdir()), "premature write")
         viewer.key(wc.VK_RETURN)
         viewer.choose_folder(destination, "coded", 267)
-        title = (260, 245, 740, 276)
+        if mode == "review":
+            review_frames(viewer, evidence, count)
         result = viewer.frame(
             "export report",
             lambda f: (
-                dialog(f)
-                and f.crop(title).tobytes() != review.crop(title).tobytes()
-                and len(list(destination.rglob("*.dcm"))) == count
+                finished(f, review) and len(list(destination.rglob("*.dcm"))) == count
             ),
         )
         result.save(evidence / "report.png")
@@ -151,16 +196,18 @@ def exercise(pid, destination, evidence, count):
 
 def verify(exe, folder):
     for source, count, private in ((CT, 409, 42945), (MR, 94, 15510)):
-        evidence = folder / source.parent.name
-        evidence.mkdir(parents=True)
-        with tempfile.TemporaryDirectory() as temp:
-            destination = Path(temp) / "coded"
-            destination.mkdir()
-            launch(exe, exercise, (destination, evidence, count), paths=(source,))
-            checked = inspect(source, destination, count, private)
-            (evidence / "verified.json").write_text(
-                json.dumps(checked, indent=2), encoding="utf-8"
-            )
+        for mode in ("off", "automatic", "review"):
+            evidence = folder / source.parent.name / mode
+            evidence.mkdir(parents=True)
+            with tempfile.TemporaryDirectory() as temp:
+                destination = Path(temp) / "coded"
+                destination.mkdir()
+                args = (destination, evidence, count, mode)
+                launch(exe, exercise, args, paths=(source,))
+                checked = inspect(source, destination, count, private)
+                (evidence / "verified.json").write_text(
+                    json.dumps(checked, indent=2), encoding="utf-8"
+                )
 
 
 if __name__ == "__main__":
