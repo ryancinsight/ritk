@@ -717,6 +717,10 @@ The cohort release publishes these with the 0.7.0 bump; see [compatibility notes
   a one-based integer among counted inputs. Skipped sidecars consume no positions.
 - [major] `ritk.filter.voting_binary_hole_filling` and `voting_binary_iterative_hole_filling` match `sitk.VotingBinaryHoleFilling` and `sitk.VotingBinaryIterativeHoleFilling` on images with values other than `foreground_value` and `background_value`: such voxels come back as `foreground_value` instead of being voted on ([#1651](https://github.com/ryancinsight/ritk/issues/1651)). Pass `candidates="non_foreground"` for the previous output.
 
+### Fixed
+
+- [patch] The `ritk.registration` stubs match the bindings ([#1651](https://github.com/ryancinsight/ritk/issues/1651)): `syn_register`, `multires_syn_register`, `bspline_syn_register`, `build_atlas`, `multires_demons_register`, `bspline_ffd_register` and `lddmm_register` take an `opts` object, and `SynConfig`, `MultiResSynOptions`, `BSplineSynOptions`, `AtlasBuildOptions`, `MultiResDemonsOptions`, `BSplineFfdConfig` and `LddmmConfig` are stubbed. `python_api_drift_report.py` now compares registered classes and parameter names with the stubs; it fails on drift in `registration` and reports the remaining drift in `filter`, `segmentation` and `statistics`.
+
 ## RITK I/O 0.10.0 — 2026-12-13
 
 ### Breaking
