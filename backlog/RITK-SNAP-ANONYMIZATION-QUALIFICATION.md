@@ -1,9 +1,7 @@
 # AsterSlice 0.12.1 and ritk-io 0.18.0 · DICOM export qualification
 
-- [x] [minor] Mask detected text in the coded study dialog and Advanced exports. Check cancellation, clock warnings, reopen and pixel preservation outside selected regions.
-- [x] [minor] Measure missed identifiers, damaged labels and anatomy overlap on [MIDI-B](../docs/manual/development.md#midi-b-results).
-- [x] [minor] Run the embedded OCR locally, allow manual per-frame corrections and verify cancellation and delivery on macOS and Chrome.
-- [x] [minor] Repeat the paired benchmark and inspect all changed regions. Automatic OCR hides the three scored fields in 24/24 returned patient blocks.
+- [x] [minor] Add local OCR and per-frame edits to coded and Advanced exports. Verify cancellation, clock warnings, delivery, reopen and unchanged pixels outside selected regions on macOS and Chrome.
+- [x] [minor] Inspect all changed regions for missed identifiers, damaged labels and tissue overlap in the paired [MIDI-B benchmark](../docs/manual/development.md#midi-b-results). Automatic OCR obscured the three scored fields in all 24 returned patient blocks.
 - [x] [patch] Tighten automatic CR and DX margins and [document the validation sets](../docs/manual/dicom-workflow.md#datasets-and-validation). Repeat all 644 MIDI-B series and inspect the 13 overlaps. Preserve all 72 previously obscured fields.
 - [ ] [minor] Assess short codes and isolated names on independent examples and obtain qualified review of underlying anatomy. Confirm results against official keys when available.
 - [x] [minor] Exercise the 0.10.0 Windows folder picker and reopen the coded CT and MR copies with the [portable executable](https://github.com/ryancinsight/ritk/actions/runs/51228987538) on Windows Server 2025.

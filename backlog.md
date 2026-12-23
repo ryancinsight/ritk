@@ -1,10 +1,6 @@
 # RITK execution backlog
 
-[patch] AsterSlice 0.12.1 — Verify both desktop packages against the [DICOM export checklist](backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md) before sharing. Record Windows readback separately for each masking mode.
-
-[patch] AsterSlice 0.12.1 reduces changed pixels by 24.8% across the [13 reviewed radiographs](docs/manual/dicom-workflow.md#datasets-and-validation). Visible overlap persists in all 13. Test faint, mixed-intensity and clipped lettering on independent scanner layouts before wider use.
-
-[minor] AsterSlice 0.12.0 and ritk-io 0.18.0 — [Local OCR and frame review](docs/manual/dicom-workflow.md#mask-burned-in-text) are available for local qualification. [MIDI-B](docs/manual/development.md#midi-b-results) shows full obscuration in 24/24 returned patient blocks. Prioritize independent review of initials, isolated names, faint text, the CT index and tissue behind identifiers. Check additional scanners with a qualified reader before distribution.
+[patch] AsterSlice 0.12.1 and ritk-io 0.18.0 — Verify both desktop packages against the [DICOM export checklist](backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md) and record Windows readback by masking mode. [Local OCR and frame review](docs/manual/dicom-workflow.md#mask-burned-in-text) obscured all scored fields in [24 returned MIDI-B blocks](docs/manual/development.md#midi-b-results). Changed pixels fell 24.8% across [13 radiographs](docs/manual/dicom-workflow.md#datasets-and-validation), with overlap remaining in all 13. Before distribution, have a qualified reader check tissue, initials, isolated names, the CT index and faint, mixed-intensity or clipped lettering on independent scanner layouts.
 
 [patch] AsterSlice 0.10.1 — [Windows launch and console checks](https://github.com/ryancinsight/ritk/actions/runs/51222451554) passed on Windows Server 2025. Repeat the [portable desktop checks](https://github.com/ryancinsight/ritk/actions/runs/51235028277) on Windows 10 and 11. Keep signing in separate review.
 
