@@ -8,7 +8,14 @@
 
 # CHANGELOG
 
-## AsterSlice 0.12.1 (unreleased)
+## AsterSlice 0.12.1 desktop preview
+
+### Changed
+
+- Replace the timing-related stop instruction with an import checklist.
+  A completed export can be used for image import when the receiving workflow
+  does not rely on the study clock. Inconsistent source timestamps still
+  prevent coded export.
 
 ### Fixed
 

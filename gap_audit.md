@@ -6,7 +6,7 @@
 
 At `8f1d78363`, the [portable Windows app](https://github.com/ryancinsight/ritk/actions/runs/51245811871) passed [all six coded readbacks](https://github.com/ryancinsight/ritk/actions/runs/51252812538). Each mode preserved 409 CT and 94 MRI payloads, removed 42,945 and 15,510 private elements and renewed 411 and 96 UIDs respectively. Basic and Strict passed. These unmarked phantoms measure preservation only.
 
-The macOS arm64 ZIP reopened with a valid ad hoc signature and reproduced CT and MRI captures. The Chrome walkthrough verified all 409 CT payloads. Both apps contained the attributed OCR weights. Repeat checks on changed binaries. Receiving-system import remains open.
+The macOS arm64 ZIP reopened with a valid ad hoc signature and reproduced CT and MRI captures. The Chrome walkthrough verified all 409 CT payloads. Both apps contained the attributed OCR weights. Repeat checks on changed binaries. The [import checklist](docs/manual/dicom-workflow.md#check-the-copy-before-import) separates a completed export with a timing notice from a failed export. Receiving-system import remains open.
 
 ## AsterSlice 0.12.1 radiograph mask margins
 

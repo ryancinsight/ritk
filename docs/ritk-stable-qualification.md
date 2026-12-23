@@ -1,7 +1,8 @@
 # RITK stable-release qualification record
 
-### AsterSlice 0.12.1 and ritk-io 0.18.0 (unreleased)
+### [AsterSlice 0.12.1 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.12.1) and ritk-io 0.18.0 (crate unreleased)
 
+- [x] [patch] Check the [manual](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.12.1/AsterSlice-0.12.1-Anonymization-Manual.pdf) against the coded export. Separate timing notices from failed exports and retain checks for identifiers, study membership and image geometry.
 - [ ] [patch] Complete the [mask review and host checks](../backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md), including independent review of remaining identifiers and anatomy overlap. Keep the [OCR model attribution](../crates/ritk-snap/models/README.md) with redistributed weights.
 - [ ] [minor] Verify ritk-io 0.18.0 with an independent consumer before publication. Keep it out of the automatic publication list.
 
