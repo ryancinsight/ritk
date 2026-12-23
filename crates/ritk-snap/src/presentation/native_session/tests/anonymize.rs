@@ -340,4 +340,5 @@ fn native_anonymize_hides_identity_when_an_earlier_issue_is_structural() {
         "De-identified export failed: 2 verification issue(s) in the export; 1 written file(s) could not be removed; identifying metadata remains in the copy.");
 }
 
+mod burned;
 mod exported_copy;

@@ -83,3 +83,15 @@ The [browser tests](../../../../../../../scripts/browser_anonymization.py)
 exercise editing, confirmation, cancellation, readback, substitution, conflicting clock rejection
 and source preservation. Use the [manual](../../../../../../../docs/manual/dicom-workflow.md)
 to verify whole-study counts on the target host.
+
+## Optional pixel redaction in ritk-io 0.17.0
+
+The default contract above still requires the original pixels. The explicit
+[masking operation](../text_masking.md) creates a modified review copy. Do
+not use that operation for a receiver requiring the original pixel payload.
+Admit the original study and check annotation flags before any edits. Apply
+only the detected rectangles to the in-memory pixel element, freeze that
+expected payload, then apply the ordinary metadata policy and compare *all*
+retained attributes and bytes on readback. Never exempt Pixel Data from the
+comparison. Reject flagged images even with masking enabled. Failure,
+cancellation and cleanup follow the same transaction for the entire study.

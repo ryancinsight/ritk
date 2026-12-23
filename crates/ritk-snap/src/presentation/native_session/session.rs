@@ -120,6 +120,8 @@ pub(super) struct NativeViewerSession {
     #[cfg(target_arch = "wasm32")]
     pub(super) open_requested: bool,
     #[cfg(target_arch = "wasm32")]
+    pub(super) web_review: Option<super::web_export::Review>,
+    #[cfg(target_arch = "wasm32")]
     pub(super) web_export: Option<super::web_export::WebExport>,
     /// Source of filesystem study exports.
     #[cfg(not(target_arch = "wasm32"))]
@@ -127,6 +129,8 @@ pub(super) struct NativeViewerSession {
     /// Latest completed de-identified export from the open catalog.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) exported_copy: Option<PathBuf>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) mask_job: Option<super::deidentify::MaskJob>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) registration: Option<super::registration::RegistrationJob>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -241,11 +245,15 @@ impl NativeViewerSession {
             #[cfg(target_arch = "wasm32")]
             open_requested: false,
             #[cfg(target_arch = "wasm32")]
+            web_review: None,
+            #[cfg(target_arch = "wasm32")]
             web_export: None,
             #[cfg(not(target_arch = "wasm32"))]
             study_root: None,
             #[cfg(not(target_arch = "wasm32"))]
             exported_copy: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            mask_job: None,
             #[cfg(not(target_arch = "wasm32"))]
             registration: None,
             #[cfg(not(target_arch = "wasm32"))]

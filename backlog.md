@@ -1,5 +1,7 @@
 # RITK execution backlog
 
+[minor] AsterSlice 0.12.0 and ritk-io 0.18.0 — [Local OCR and frame review](docs/manual/dicom-workflow.md#mask-burned-in-text) are available for local qualification. [MIDI-B](docs/manual/development.md#midi-b-results) shows full obscuration in 24/24 returned patient blocks. Prioritize independent review of initials, isolated names, faint text, the CT index and tissue behind identifiers. Check additional scanners with a qualified reader before distribution.
+
 [patch] AsterSlice 0.10.1 — Check Windows GUI startup, redirected output and opt-in diagnostics independently from publisher enrollment.
 
 [minor] AsterSlice 0.10.0 and ritk-io 0.16.0 — [coded CT and MRI study export](backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md) includes an explicit report of missing or previously changed study dates and times. Qualify Windows and Safari and verify nonclinical CT and MRI imports separately on the receiving workstation. Keep [#1335](https://github.com/ryancinsight/ritk/issues/1335), [#1336](https://github.com/ryancinsight/ritk/issues/1336), [#1337](https://github.com/ryancinsight/ritk/issues/1337) and [#1339](https://github.com/ryancinsight/ritk/issues/1339) open for the remaining qualification work.

@@ -26,7 +26,7 @@
 //!   text still requires pixel review.
 
 use super::verify::{verify_dicom_instances, VerifyIssue, VerifyOptions};
-use super::{coded_study, AnonymizeOptions};
+use super::{coded_study, AnonymizeOptions, TextMaskReport};
 use crate::format::dicom::export_source::{
     numbered_instance_path, read_source, remove_written, Source,
 };
@@ -34,6 +34,7 @@ use crate::format::dicom::export_tree::{io_error, ExportTree, ExportTreeError};
 use ritk_dicom::dataset::DicomFile;
 use ritk_dicom::dataset::DicomTag;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 const PATIENT_NAME: DicomTag = DicomTag::new(0x0010, 0x0010);
@@ -68,6 +69,12 @@ pub enum StudyAnonymizeError {
     /// Metadata warns that identifying text may be embedded in the pixels.
     #[error("Burned-in annotation flagged. Review and clean pixels before export.")]
     BurnedAnnotation,
+    /// Text masking requires validated native image frames and no whole-image clearing.
+    #[error("Cannot mask text. Check native 8/16-bit grayscale or 8-bit RGB pixel data.")]
+    TextMasking,
+    /// The caller requested cancellation before publication.
+    #[error("Text masking cancelled.")]
+    MaskingCancelled,
     /// The output folder cannot receive the export.
     #[error(transparent)]
     Tree(#[from] ExportTreeError),
@@ -253,6 +260,7 @@ fn export_instance(
     options: &AnonymizeOptions,
     report: &mut StudyAnonymizeReport,
     mut audit: Option<&mut coded_study::Audit>,
+    prepare: impl FnOnce(&mut DicomFile) -> Result<(), StudyAnonymizeError>,
 ) -> Result<(), StudyAnonymizeError> {
     let instance_error =
         |error: Box<dyn std::error::Error + Send + Sync>| StudyAnonymizeError::Instance {
@@ -260,12 +268,14 @@ fn export_instance(
             source: error,
         };
     let (anonymized, result, original) =
-        coded_study::rewrite(object, options, audit.as_deref_mut()).map_err(|error| {
-            // Boxing anyhow directly hides the concrete error from the
-            // desktop's safe diagnostic mapper. Preserve the coded type.
-            match error.downcast::<coded_study::CodedExportError>() {
-                Ok(coded) => instance_error(Box::new(coded)),
-                Err(source) => instance_error(source.into()),
+        coded_study::rewrite(object, options, audit.as_deref_mut(), prepare).map_err(|error| {
+            // Preserve both typed cancellation and coded desktop diagnostics.
+            match error.downcast::<StudyAnonymizeError>() {
+                Ok(error) => error,
+                Err(error) => match error.downcast::<coded_study::CodedExportError>() {
+                    Ok(coded) => instance_error(Box::new(coded)),
+                    Err(source) => instance_error(source.into()),
+                },
             }
         })?;
     if let Some(parent) = target.parent() {
@@ -287,75 +297,20 @@ fn export_instance(
     Ok(())
 }
 
-/// De-identify every DICOM instance under `input` into the empty folder `output`.
-///
-/// `input` is a study folder or a single instance. `output` is created when
-/// missing, which requires its parent folder to exist, and receives the instances as `000001.dcm`, `000002.dcm`, ...,
-/// numbered in the order their source paths sort; the source's folder and
-/// file names are not copied. The export then passes
-/// [`verify_dicom_instances`] with the source patient names and patient IDs
-/// as prohibited values.
-///
-/// # Errors
-/// Returns [`StudyAnonymizeError`] when a path cannot be resolved or listed,
-/// when the output folder overlaps the source or is not empty, when the source
-/// holds no instance, when a source file cannot be read at all or carries the
-/// `DICM` prefix and does not open,
-/// when an instance cannot be de-identified or written, or
-/// when verification finds an issue. The run's export targets are removed
-/// first; those whose removal failed, each of which may remain on disk, are
-/// named by [`StudyAnonymizeError::Retained`].
-pub fn anonymize_dicom_study(
-    input: impl AsRef<Path>,
-    output: impl AsRef<Path>,
-    options: &AnonymizeOptions,
-) -> Result<StudyAnonymizeReport, StudyAnonymizeError> {
-    export(input.as_ref(), output.as_ref(), options, None, None)
-}
-
-/// De-identify the selected DICOM instance files into a separate empty folder.
-///
-/// Each path must resolve to a regular file within `input_root`. Files are
-/// deduplicated and numbered in resolved path order. All instances share one
-/// UID mapping and pass the same verification as [`anonymize_dicom_study`].
-///
-/// # Examples
-/// ```no_run
-/// use ritk_io::format::dicom::anonymize::{anonymize_dicom_selection, AnonymizeOptions};
-/// use std::path::Path;
-///
-/// let instances = [Path::new("study/image.dcm")];
-/// let report = anonymize_dicom_selection("study", &instances, "export", &AnonymizeOptions::default())?;
-/// assert_eq!(report.instances_written, 1);
-/// # Ok::<(), ritk_io::format::dicom::anonymize::StudyAnonymizeError>(())
-/// ```
-///
-/// # Errors
-/// Returns an error if the selection is empty or contains an unreadable,
-/// out-of-root, or non-instance file, if the destination overlaps the input
-/// or is nonempty, or if export or verification fails.
-pub fn anonymize_dicom_selection(
-    input_root: impl AsRef<Path>,
-    instances: &[&Path],
-    output: impl AsRef<Path>,
-    options: &AnonymizeOptions,
-) -> Result<StudyAnonymizeReport, StudyAnonymizeError> {
-    export(
-        input_root.as_ref(),
-        output.as_ref(),
-        options,
-        Some(instances),
-        None,
-    )
-}
-
+mod selection;
+pub use selection::{
+    anonymize_dicom_selection, anonymize_dicom_selection_with_text_masking, anonymize_dicom_study,
+};
 pub(super) fn export(
     input: &Path,
     output: &Path,
     options: &AnonymizeOptions,
     selected: Option<&[&Path]>,
     mut audit: Option<&mut coded_study::Audit>,
-) -> Result<StudyAnonymizeReport, StudyAnonymizeError> {
+    mut progress: Option<impl FnMut(TextMaskReport) -> ControlFlow<()>>,
+    editor: &mut impl super::TextMaskEditor,
+) -> Result<(StudyAnonymizeReport, TextMaskReport), StudyAnonymizeError> {
+    let mut masked = TextMaskReport::default();
     let tree = ExportTree::plan(input, output, selected)?;
     let mut report = StudyAnonymizeReport::default();
     let mut written: Vec<PathBuf> = Vec::new();
@@ -412,6 +367,13 @@ pub(super) fn export(
             options,
             &mut report,
             audit.as_deref_mut(),
+            |object| {
+                if let Some(notify) = progress.as_mut() {
+                    masked.apply(object, options, editor, Some(notify))
+                } else {
+                    Ok(())
+                }
+            },
         ) {
             return Err(failed(cause, &written));
         }
@@ -440,5 +402,8 @@ pub(super) fn export(
         return Err(failed(StudyAnonymizeError::Verification(issues), &written));
     }
     report.instances_written = written.len();
-    Ok(report)
+    if progress.is_some_and(|mut notify| notify(masked).is_break()) {
+        return Err(failed(StudyAnonymizeError::MaskingCancelled, &written));
+    }
+    Ok((report, masked))
 }

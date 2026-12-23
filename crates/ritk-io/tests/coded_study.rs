@@ -277,3 +277,86 @@ mod workspace;
 
 #[path = "coded_study/clock.rs"]
 mod clock;
+
+#[test]
+fn masking_coded_ct_checks_original_study_and_reads_back_modified_pixels() -> Result<()> {
+    use ritk_io::format::dicom::anonymize::CodedExportError;
+    use std::ops::ControlFlow;
+    let _trace = trace();
+    let arrange = tracing::info_span!("arrange").entered();
+    let profile = CodedStudyProfile::new("S2-99-017")?;
+    let mut source = phantom(1)?;
+    let pixels = Tag::new(0x7fe0, 0x10);
+    let flag = Tag::new(0x28, 0x301);
+    source.put_value(flag, VR::CS, "NO");
+    let mut data = source.element(pixels)?.to_bytes()?.into_owned();
+    // Signed CT. Write one "PAT" into the air margin. The detector pads by
+    // ceil(height / 4) on each side, so the independent oracle spans 21 x 11.
+    for (y, row) in [
+        "####...###..#####",
+        "#...#.#...#...#..",
+        "#...#.#...#...#..",
+        "####..#####...#..",
+        "#.....#...#...#..",
+        "#.....#...#...#..",
+        "#.....#...#...#..",
+    ]
+    .iter()
+    .enumerate()
+    {
+        for (x, _) in row.bytes().enumerate().filter(|(_, v)| *v == b'#') {
+            let i = 2 * ((y + 6) * 512 + x + 8);
+            data[i..i + 2].copy_from_slice(&2500_i16.to_le_bytes());
+        }
+    }
+    source.put_value(pixels, VR::OW, data.clone());
+    let input = tempfile::tempdir()?;
+    let output = tempfile::tempdir()?;
+    let path = input.path().join("ct.dcm");
+    let original = encode(&source)?;
+    std::fs::write(&path, &original)?;
+    let mut expected = data.clone();
+    for y in 4..15 {
+        for x in 6..27 {
+            let i = 2 * (y * 512 + x);
+            expected[i..i + 2].copy_from_slice(&i16::MIN.to_le_bytes());
+        }
+    }
+    drop(arrange);
+    let act = tracing::info_span!("act").entered();
+    let plain = profile.export_buffers(vec![(&path, &original)])?;
+    let (disk, counts) = profile.export_selection_with_text_masking(
+        input.path(),
+        &[&path],
+        output.path(),
+        |_| ControlFlow::Continue(()),
+    )?;
+    let (memory, other) = profile.export_buffers_with_text_masking(vec![(&path, &original)])?;
+    let copy = DicomFile::open(output.path().join("000001.dcm"))?;
+    let parse = |b: &[u8]| DicomFile::parse(b.to_vec().into(), &ritk_dicom::ParseBudget::DEFAULT);
+    let buffer = parse(&memory.output[0].1)?;
+    source.put_value(flag, VR::CS, "YES");
+    let blocked = profile.export_buffers_with_text_masking(vec![(&path, &encode(&source)?)]);
+    let retry = tempfile::tempdir()?;
+    let cancelled =
+        profile.export_selection_with_text_masking(input.path(), &[&path], retry.path(), |_| {
+            ControlFlow::Break(())
+        });
+    drop(act);
+    let _check = tracing::info_span!("assert").entered();
+    assert_eq!((counts.frames, counts.regions), (1, 1));
+    assert_eq!(counts, other);
+    assert_eq!(disk.clock, plain.clock);
+    assert_eq!(disk.clock, memory.clock);
+    assert_eq!(disk.output.instances_written, 1);
+    assert!(parse(&plain.output[0].1)?.element(pixels)?.to_bytes()? == data);
+    for file in [copy, buffer] {
+        assert_eq!(file.element(Tag::new(0x10, 0x20))?.to_str()?, "S2-99-017");
+        assert!(file.element(pixels)?.to_bytes()? == expected);
+    }
+    assert!(matches!(blocked, Err(CodedExportError::Annotation)));
+    assert!(matches!(cancelled, Err(CodedExportError::Cancelled)));
+    assert_eq!(std::fs::read_dir(retry.path())?.count(), 0);
+    assert!(std::fs::read(&path)? == original);
+    Ok(())
+}

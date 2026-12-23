@@ -4,15 +4,27 @@ use super::super::export_profile::clock_warning;
 use super::super::layout::{draw_text, text_style, WorkspaceLayout};
 use super::super::series_browser::SeriesBrowser;
 use super::{AnonymizationScope, Deidentification, WindowAction, WindowChrome, WindowChromeEvent};
-use crate::presentation::PresentationEvent;
+use crate::presentation::{PointerButton, PresentationEvent};
 use anyhow::Result;
 use arrayvec::ArrayString;
 use metis_platform::{
     rasterizer::{fill_rect, CornerRadius},
     Color, Framebuffer, Rect,
 };
-use ritk_io::format::dicom::anonymize::{CodedStudyProfile, StudyClock};
+use ritk_io::format::dicom::anonymize::{CodedStudyProfile, StudyClock, TextMaskReport};
 use std::sync::Arc;
+
+// Keep the hit target and the rendered switch at exactly the same coordinates.
+fn bounds(width: u32, height: u32) -> Rect {
+    let width = i32::try_from(width).unwrap_or(i32::MAX);
+    let height = i32::try_from(height).unwrap_or(i32::MAX);
+    let w = width.min(520);
+    Rect::new((width - w) / 2, ((height - 282) / 2).max(0), w, 282)
+}
+
+fn switch(dialog: Rect) -> Rect {
+    Rect::new(dialog.x + 16, dialog.y + 181, dialog.width - 32, 31)
+}
 
 #[derive(Clone)]
 pub(super) enum SubjectDialog {
@@ -27,6 +39,7 @@ pub(super) enum SubjectDialog {
     Result {
         clock: Option<StudyClock>,
         detail: String,
+        counts: Option<TextMaskReport>,
     },
 }
 
@@ -52,8 +65,13 @@ impl WindowChrome {
         &mut self,
         clock: Option<StudyClock>,
         detail: String,
+        counts: Option<TextMaskReport>,
     ) {
-        self.subject = Some(SubjectDialog::Result { clock, detail });
+        self.subject = Some(SubjectDialog::Result {
+            clock,
+            detail,
+            counts,
+        });
     }
 
     pub(in crate::presentation::native_session) fn clear_subject(&mut self) {
@@ -63,6 +81,7 @@ impl WindowChrome {
     pub(super) fn edit_subject(
         &mut self,
         event: &PresentationEvent,
+        viewport: (u32, u32),
         layout: WorkspaceLayout,
         panel: usize,
         displayed_series: &[Option<usize>],
@@ -114,6 +133,38 @@ impl WindowChrome {
             self.clear_subject();
             return Some(change);
         }
+        if matches!(event, PresentationEvent::PointerDown { x,y,button:PointerButton::Left,.. }
+            if super::series::rect_contains(switch(bounds(viewport.0,viewport.1)),*x,*y))
+            || matches!(
+                event,
+                PresentationEvent::KeyDown {
+                    virtual_key: 0x71,
+                    repeated: false,
+                    ..
+                }
+            )
+        {
+            // Changing pixel policy invalidates confirmation, never the typed code.
+            *review = None;
+            change.action = Some(WindowAction::ToggleBurnedText);
+            return Some(change);
+        }
+        let r = bounds(viewport.0, viewport.1);
+        if self.mask_burned_text
+            && (matches!(
+                event,
+                PresentationEvent::KeyDown {
+                    virtual_key: 0x72,
+                    repeated: false,
+                    ..
+                }
+            ) || matches!(event, PresentationEvent::PointerDown{x,y,button:PointerButton::Left,..}
+              if super::series::rect_contains(Rect::new(r.x+16,r.y+213,r.width-32,25),*x,*y)))
+        {
+            *review = None;
+            change.action = Some(WindowAction::ToggleMaskReview);
+            return Some(change);
+        }
         match event {
             PresentationEvent::TextInput { character } if !character.is_control() => {
                 *review = None;
@@ -158,21 +209,59 @@ impl WindowChrome {
 }
 
 impl SubjectDialog {
-    pub(super) fn render(&self, fb: &mut Framebuffer) -> Result<()> {
-        let w = i32::try_from(fb.width())?.min(520);
-        let x = (i32::try_from(fb.width())? - w) / 2;
-        let y = ((i32::try_from(fb.height())? - 238) / 2).max(0);
+    pub(super) fn render(
+        &self,
+        fb: &mut Framebuffer,
+        masking: bool,
+        review_masks: bool,
+    ) -> Result<()> {
+        let dialog = bounds(fb.width(), fb.height());
+        let (x, y, w) = (dialog.x, dialog.y, dialog.width);
         let paper = Color::rgb(237, 243, 250);
         let muted = Color::rgb(191, 207, 222);
         let accent = Color::rgb(109, 223, 210);
         let warn = Color::rgb(255, 187, 123);
-        fill_rect(
-            fb,
-            Rect::new(x, y, w, 238),
-            CornerRadius::SQUARE,
-            Color::rgb(26, 36, 49),
-        );
+        fill_rect(fb, dialog, CornerRadius::SQUARE, Color::rgb(26, 36, 49));
         fill_rect(fb, Rect::new(x, y, w, 3), CornerRadius::SQUARE, accent);
+        if matches!(self, Self::Entry { .. }) {
+            let row = switch(dialog);
+            let track = Rect::new(row.x + row.width - 48, row.y + 6, 38, 19);
+            let knob = Rect::new(track.x + if masking { 21 } else { 3 }, track.y + 3, 13, 13);
+            fill_rect(
+                fb,
+                row,
+                CornerRadius::clamped(4, row),
+                Color::rgb(36, 51, 68),
+            );
+            fill_rect(
+                fb,
+                track,
+                CornerRadius::clamped(10, track),
+                if masking {
+                    accent
+                } else {
+                    Color::rgb(96, 117, 139)
+                },
+            );
+            fill_rect(
+                fb,
+                knob,
+                CornerRadius::clamped(7, knob),
+                if masking {
+                    Color::rgb(26, 36, 49)
+                } else {
+                    paper
+                },
+            );
+            let style = text_style(if masking { accent } else { paper }, 14)?;
+            draw_text(
+                fb,
+                track.x - 35,
+                row.y + 7,
+                if masking { "On" } else { "Off" },
+                style,
+            );
+        }
         let mut line = |dy, caption: &str, color, size| -> Result<()> {
             let style = text_style(color, size)?;
             draw_text(fb, x + 18, y + dy, caption, style);
@@ -234,20 +323,61 @@ impl SubjectDialog {
                     muted,
                     13,
                 )?;
+                line(
+                    188,
+                    "  Mask burned-in text     F2    /    Local OCR",
+                    paper,
+                    14,
+                )?;
+                if masking {
+                    line(
+                        216,
+                        if review_masks {
+                            "Review each frame   F3   On    /    Check masks before saving"
+                        } else {
+                            "Review each frame   F3   Off    /    Check for missed text"
+                        },
+                        if review_masks { accent } else { warn },
+                        13,
+                    )?;
+                } else {
+                    line(216, "Burned-in text will remain in the copy.", muted, 13)?;
+                }
                 let next = if review.is_some() {
                     "Confirm and export"
                 } else {
                     "Review code"
                 };
                 line(
-                    198,
+                    246,
                     &format!("Enter   {next}      Backspace   Edit      Esc   Cancel"),
                     paper,
                     14,
                 )?;
             }
-            Self::Result { clock, detail } => {
+            Self::Result {
+                clock,
+                detail,
+                counts,
+            } => {
                 line(18, "Study export", paper, 17)?;
+                if let Some(counts) = counts {
+                    line(
+                        188,
+                        &format!(
+                            "{} regions masked in {} frames",
+                            counts.regions, counts.frames
+                        ),
+                        accent,
+                        14,
+                    )?;
+                    line(
+                        211,
+                        "Check for missed text and obscured anatomy before transfer.",
+                        warn,
+                        13,
+                    )?;
+                }
                 if let Some(clock) = clock {
                     if let Some(warning) = clock_warning(*clock) {
                         line(60, "Check the study clock before use", warn, 16)?;
@@ -285,7 +415,7 @@ impl SubjectDialog {
                         13,
                     )?;
                 }
-                line(198, "Esc   Close", paper, 14)?;
+                line(246, "Esc   Close", paper, 14)?;
             }
         }
         Ok(())

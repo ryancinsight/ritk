@@ -34,6 +34,7 @@ mod frame;
 mod grid_cursor;
 mod labels;
 mod layout;
+mod mask_preview;
 mod pressed_buttons;
 mod projection;
 mod reference_lines;
