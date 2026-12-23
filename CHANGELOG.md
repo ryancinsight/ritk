@@ -8,6 +8,21 @@
 
 # CHANGELOG
 
+## ritk-io 0.19.0 (unreleased)
+
+### Added
+
+- Verify each decoded stored sample before optional redaction and compare
+  the final payload and metadata on readback in both coded export paths.
+  Preserve the five accepted encodings and convert nine additional inputs.
+
+### Breaking
+
+- `CodedStudyExport<T>` adds `converted: usize`. Supply the number converted
+  in struct literals. Bind the field or use `..` in exhaustive patterns.
+  Coded export rejects conflicting lossless headers and invalid native
+  pixel representations. General anonymization profiles are unchanged.
+
 ## AsterSlice 0.12.1 desktop preview
 
 ### Changed

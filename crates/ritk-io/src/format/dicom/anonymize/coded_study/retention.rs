@@ -1,5 +1,5 @@
-//! Table B. Compare the serialized copy with the admitted source plus any
-//! explicitly requested pixel redactions.
+//! Table B. Compare the serialized copy with the verified native words or
+//! original payload, including any explicitly requested pixel redactions.
 //! Matching stored bytes, encoding, bit layout and rescale coefficients imply
 //! identical decoded samples and CT values. Reject even a change in padding.
 use super::super::{
@@ -10,13 +10,12 @@ use super::{
     confidentiality, CodedExportError as Error, DicomFile, Tag,
 };
 use crate::format::dicom::{
-    classic::{allowed, Modality},
+    classic::{allowed, convertible, Modality},
     identity::uid_is_valid,
 };
 use ritk_dicom::{
     dataset::{Value, VR},
-    DecodeFrameRequest, NativeBackend, ParseBudget, PixelLayout, PixelSignedness,
-    TransferSyntaxKind as Syntax,
+    DecodeFrameRequest, ParseBudget, PixelLayout, PixelSignedness, TransferSyntaxKind as Syntax,
 };
 use std::collections::BTreeMap;
 
@@ -67,7 +66,8 @@ fn check_storage(obj: &DicomFile) -> Result<Modality, Error> {
         return Err(Error::Attribute(Tag::new(0x0002, 0x0003)));
     }
     let lossy = Tag::new(0x0028, 0x2110);
-    if !allowed(&Syntax::from_uid(meta.transfer_syntax()))
+    let syntax = Syntax::from_uid(meta.transfer_syntax());
+    if !(allowed(&syntax) || convertible(&syntax))
         || obj.get(lossy).is_some() && text(obj, lossy)? != "00"
         || obj.get(Tag::new(0x0028, 0x2112)).is_some()
         || obj.get(Tag::new(0x0028, 0x2114)).is_some()
@@ -82,7 +82,7 @@ fn check_storage(obj: &DicomFile) -> Result<Modality, Error> {
     Ok(modality)
 }
 
-fn validate_pixels(obj: &DicomFile) -> Result<(), Error> {
+fn pixel_request(obj: &DicomFile) -> Result<DecodeFrameRequest, Error> {
     let syntax = Syntax::from_uid(obj.meta().transfer_syntax());
     let number = |element| {
         let tag = Tag::new(0x28, element);
@@ -110,40 +110,33 @@ fn validate_pixels(obj: &DicomFile) -> Result<(), Error> {
         return Err(invalid);
     }
     let count = rows.checked_mul(cols).ok_or(invalid)?;
+    if count > ParseBudget::DEFAULT.max_alloc_bytes / size_of::<f32>() {
+        return Err(invalid);
+    }
     let element = obj.get(PIXELS).ok_or(invalid)?;
     match element.value() {
         Value::Primitive(v)
-            if !syntax.is_encapsulated() && Some(v.to_bytes().len()) == count.checked_mul(2) =>
-        {
-            Ok(())
-        }
-        Value::PixelSequence(_) if syntax.is_encapsulated() => {
-            // Decode once to reject invalid streams. Every signed/unsigned 16-bit
-            // value is exact in the backend's binary32 buffer with identity rescale.
-            if count > ParseBudget::DEFAULT.max_alloc_bytes / size_of::<f32>() {
-                return Err(invalid);
-            }
-            let request = DecodeFrameRequest {
-                frame_index: 0,
-                transfer_syntax: syntax,
-                stored_padding: None,
-                layout: PixelLayout {
-                    rows,
-                    cols,
-                    samples_per_pixel: 1,
-                    bits_allocated: 16,
-                    bits_stored: bits,
-                    pixel_representation,
-                    rescale_slope: 1.,
-                    rescale_intercept: 0.,
-                },
-            };
-            NativeBackend::decode_frame_into(obj, request, &mut vec![0.; count])
-                .map_err(|_| invalid)?;
-            Ok(())
-        }
-        _ => Err(invalid),
+            if !syntax.is_encapsulated()
+                && element.vr() == VR::OW
+                && Some(v.to_bytes().len()) == count.checked_mul(2) => {}
+        Value::PixelSequence(_) if syntax.is_encapsulated() => {}
+        _ => return Err(invalid),
     }
+    Ok(DecodeFrameRequest {
+        frame_index: 0,
+        transfer_syntax: syntax,
+        stored_padding: None,
+        layout: PixelLayout {
+            rows,
+            cols,
+            samples_per_pixel: 1,
+            bits_allocated: 16,
+            bits_stored: bits,
+            pixel_representation,
+            rescale_slope: 1.,
+            rescale_intercept: 0.,
+        },
+    })
 }
 
 // Classic MR (PS3.3 C.8.3) does not require CT HU rescale. Preserve
@@ -207,13 +200,13 @@ fn check_values(obj: &DicomFile) -> Result<Modality, Error> {
             }
         }
     }
-    validate_pixels(obj)?;
     Ok(modality)
 }
 
 #[derive(Default)]
 pub(crate) struct Audit {
     pub(super) clock: StudyClock,
+    pub(super) converted: usize,
     modality: Option<Modality>,
     identity: Option<[Option<String>; 6]>,
     series: BTreeMap<String, String>,
@@ -222,7 +215,7 @@ pub(crate) struct Audit {
 }
 
 impl Audit {
-    fn admit(&mut self, obj: &DicomFile) -> Result<(), Error> {
+    fn admit(&mut self, obj: &mut DicomFile) -> Result<(), Error> {
         let modality = check_values(obj)?;
         self.clock.inspect(obj)?;
         if *self.modality.get_or_insert(modality) != modality {
@@ -251,6 +244,10 @@ impl Audit {
         if first != &identity {
             return Err(Error::Study);
         }
+        let request = pixel_request(obj)?;
+        if super::transcode::prepare(obj, request)? {
+            self.converted += 1;
+        }
         Ok(())
     }
 
@@ -263,7 +260,9 @@ impl Audit {
         check_storage(copy)?;
         self.clock.verify(source, copy)?;
         confidentiality::verify(copy, code, true)?;
-        if source.meta().transfer_syntax() != copy.meta().transfer_syntax() {
+        if !allowed(&Syntax::from_uid(copy.meta().transfer_syntax()))
+            || source.meta().transfer_syntax() != copy.meta().transfer_syntax()
+        {
             return Err(Error::Syntax);
         }
         for tag in KEEP {
@@ -305,7 +304,7 @@ pub(in crate::format::dicom::anonymize) fn rewrite(
     // Admission always sees the unmodified input. Freeze the expected pixels
     // before the metadata walk so the full readback comparison still applies.
     if let Some(ref mut audit) = audit {
-        audit.admit(&source)?;
+        audit.admit(&mut source)?;
     }
     prepare(&mut source)?;
     let Some(audit) = audit else {
