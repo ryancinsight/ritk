@@ -287,8 +287,10 @@ metadata from silently shipping to a destination PACS:
   profiles. Treat the salt as secret when protecting against linkage to known
   source UIDs. Basic retains source entity UIDs.
 - `format::dicom::anonymize::CodedStudyProfile` — one classic CT or MRI
-  study, one assigned code, verified original pixels by default and a report
-  distinguishing preserved study fields from local substitutes for unknown dates or times.
+  study, one assigned code and verified stored samples by default.
+  [Automatic conversion](docs/manual/dicom-workflow.md#automatic-lossless-conversion)
+  writes supported lossless sources such as JPEG 2000 to uncompressed DICOM
+  when needed. The report counts conversions and flags substituted study fields.
   See the [limits and review steps](docs/manual/dicom-workflow.md).
 - `anonymize_dicom_file` / `anonymize_dicom_directory` — single-object and
   directory-batch de-identification with per-run statistics and optional

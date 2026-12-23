@@ -1,5 +1,13 @@
 # RITK Gap Audit
 
+## AsterSlice 0.13.0 and ritk-io 0.19.0 · coded lossless conversion
+
+[minor] [PR #1749](https://github.com/ryancinsight/ritk/pull/1749) converts nine additional inputs. All 131,858,432 stored samples matched across 409 CT and 94 MRI images. See the [verification procedure and results](docs/manual/development.md#lossless-conversion-of-full-studies).
+
+[major] The [0.19.0 report field](CHANGELOG.md#ritk-io-0190-unreleased) breaks existing literals and exhaustive patterns. Keep publication on hold.
+
+[minor] Keep [#1337](https://github.com/ryancinsight/ritk/issues/1337) open for nonclinical receiver tests. Confirm CT delivery, MRI use and timing separately. Repeat desktop checks on Windows and browser download on Safari.
+
 ## AsterSlice 0.12.1 desktop qualification
 
 [patch] The Windows menu test checked an unfinished export after five seconds. Wait on the job under the existing 60-second limit and check the resulting path and stored samples. The [Windows verifier](scripts/qualify_study/coded.py) checks the new dialog geometry, masking default and each frame prompt.
