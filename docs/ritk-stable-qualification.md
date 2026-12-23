@@ -53,6 +53,8 @@ The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.
 
 ## Patch sprint checklist
 
+- [x] [patch] Verify ritk-png 0.6.1 RGB and grayscale codes in the [fresh registry consumer](../gap_audit.md#clean-registry-consumer-patch) and compare the public API with 0.6.0.
+
 The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-checkpoints) identify the crates supplying these AsterSlice-numbered checkpoints. Close .0 through .9 in order and finish required .10+ work before advancing the minor. Keep added patches in the same subsection with their own exit and evidence. Prefix version numbers with the member name when recording off-cycle crate work. For every exit, record the exact revision, affected package versions, commands, fixture digest, executed tests and skips, host/build profile, results and artifact IDs in the [gap audit](../gap_audit.md).
 
 <a id="sprint-0-4"></a>
