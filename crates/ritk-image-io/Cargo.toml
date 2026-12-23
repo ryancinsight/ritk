@@ -1,6 +1,6 @@
 [package]
 name = "ritk-image-io"
-version = "0.5.0"
+version = "0.6.0"
 authors.workspace = true
 repository.workspace = true
 publish = true
@@ -10,7 +10,7 @@ description = "Typed stored-volume contracts for RITK image formats"
 keywords.workspace = true
 categories.workspace = true
 homepage.workspace = true
-readme.workspace = true
+readme = "README.md"
 
 [dependencies]
 ritk-codecs = { workspace = true }

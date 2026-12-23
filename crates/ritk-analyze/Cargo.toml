@@ -1,6 +1,6 @@
 [package]
 name = "ritk-analyze"
-version = "0.8.0"
+version = "0.9.0"
 description = "Analyze 7.5 medical image I/O for RITK"
 keywords.workspace = true
 categories.workspace = true

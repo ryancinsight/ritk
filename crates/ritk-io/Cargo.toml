@@ -5,7 +5,7 @@ description = "Unified medical image I/O for RITK"
 keywords.workspace = true
 categories.workspace = true
 homepage.workspace = true
-readme.workspace = true
+readme = "README.md"
 authors.workspace = true
 repository.workspace = true
 publish = true
@@ -25,11 +25,11 @@ horae-civil-time.workspace = true
 horae-time.workspace = true
 coeus-core = { workspace = true }
 coeus-tensor = { workspace = true }
-ritk-core = { path = "../ritk-core", version = "0.15.0" }
+ritk-core = { path = "../ritk-core", version = "0.16.0" }
 ritk-image = { path = "../ritk-image", version = "0.10.0" }
 ritk-spatial = { workspace = true }
 ritk-annotation = { workspace = true }
-ritk-filter = { path = "../ritk-filter", version = "0.8.0" }
+ritk-filter = { path = "../ritk-filter", version = "0.9.0" }
 ritk-dicom = { workspace = true }
 ritk-codecs = { workspace = true }
 jxl-oxide.workspace = true

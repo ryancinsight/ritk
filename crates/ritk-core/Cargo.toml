@@ -1,11 +1,11 @@
 [package]
 name = "ritk-core"
-version = "0.15.0"
+version = "0.16.0"
 description = "Core medical image processing algorithms for RITK"
 keywords.workspace = true
 categories.workspace = true
 homepage.workspace = true
-readme.workspace = true
+readme = "README.md"
 authors.workspace = true
 repository.workspace = true
 publish = true
@@ -23,8 +23,8 @@ ritk-spatial = { workspace = true }
 ritk-image = { path = "../ritk-image", version = "0.10.0" }
 ritk-morphology = { path = "../ritk-morphology", version = "0.2.1" }
 ritk-annotation = { workspace = true }
-ritk-tensor-ops = { path = "../ritk-tensor-ops", version = "0.7.0" }
-ritk-statistics = { path = "../ritk-statistics", version = "0.10.0" }
+ritk-tensor-ops = { path = "../ritk-tensor-ops", version = "0.8.0" }
+ritk-statistics = { path = "../ritk-statistics", version = "0.11.0" }
 coeus-core = { workspace = true }
 coeus-tensor = { workspace = true }
 mnemosyne = { workspace = true }
