@@ -92,18 +92,19 @@ pub(crate) fn open_png(path: &Path) -> Result<DynamicImage> {
 fn append_gray_pixels(output: &mut Vec<f32>, image: &DynamicImage) -> Result<()> {
     let sixteen_bit = image.color().bytes_per_pixel() / image.color().channel_count() == 2;
     if sixteen_bit {
-        let gray = image.to_luma16();
-        output
-            .try_reserve(gray.as_raw().len())
-            .context("PNG series pixel allocation failed")?;
-        output.extend(gray.as_raw().iter().copied().map(f32::from));
+        append_samples(output, image.to_luma16().as_raw())
     } else {
-        let gray = image.to_luma8();
-        output
-            .try_reserve(gray.as_raw().len())
-            .context("PNG series pixel allocation failed")?;
-        output.extend(gray.as_raw().iter().copied().map(f32::from));
+        append_samples(output, image.to_luma8().as_raw())
     }
+}
+
+/// The native image stores binary32. All integers through 2^16-1 fit
+/// its 24-bit significand, so each channel conversion is exact.
+fn append_samples<T: Copy + Into<f32>>(output: &mut Vec<f32>, samples: &[T]) -> Result<()> {
+    output
+        .try_reserve(samples.len())
+        .context("PNG pixel allocation failed")?;
+    output.extend(samples.iter().copied().map(Into::into));
     Ok(())
 }
 

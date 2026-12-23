@@ -98,6 +98,12 @@
 - [minor] `ritk-statistics` re-exports Tyche's fractional-count entropy and reuses Parzen storage for region conditioning and derivative evaluation. The shared cell budget now applies across all regions.
 - [patch] `ritk-cli` writes linearly resampled intensities on the fixed grid. AsterSlice propagates coarse atlas validity into optimization. The shared physical rigid search keeps its qualified partial-volume estimator for CT/MR pairs and uses Mattes for other pairs.
 
+## ritk-png 0.6.1 (unreleased)
+
+### Fixed
+
+- Preserve unsigned RGB16 channel codes through single-image and naturally ordered series reads (#1219). Grayscale and RGB use one exact conversion. The display writer still normalizes to eight bits.
+
 ## Square millimetre is aequitas's unit (unreleased)
 
 `ritk-statistics` and the Python extended label-shape binding read areas through `aequitas::systems::si::units::SquareMillimeter` instead of a private `Product<Millimeter, Millimeter>` alias ([#1619](https://github.com/ryancinsight/ritk/issues/1619)). The two units share the scale `1e-6`, and the label-shape numbers are unchanged. The alias was never public, so the crate versions stay put.

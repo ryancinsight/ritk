@@ -116,9 +116,9 @@ Startup and Study Open previously included a source path in the error for a malf
 
 ## Clean registry consumer [patch]
 
-On December 13, 2026 the coordinated cohort reached crates.io: `ritk-spatial` 0.7.0, `ritk-codecs` 0.9.0, `ritk-dicom` 0.7.0, `ritk-io` 0.10.0, `ritk-vtk` 0.6.0 and their dependents. A clean consumer that depends only on those five registry versions resolves one version of each of the 27 RITK crates in its graph, so 0.6 and 0.7 spatial types never mix.
+On December 13, 2026 the coordinated cohort reached crates.io: `ritk-spatial` 0.7.0, `ritk-codecs` 0.9.0, `ritk-dicom` 0.7.0, `ritk-io` 0.10.0, `ritk-vtk` 0.6.0 and their dependents. A clean consumer that depends only on those five registry versions resolves one version of each of the 27 RITK crates in its graph, so 0.6 and 0.7 spatial types never mix. That graph failed in leto-ops 0.52.0 with Eunomia 0.12.2 (E0277) and passed with 0.12.1.
 
-`cargo check --locked` on Rust 1.97.0 still fails, outside RITK. A fresh resolution takes `eunomia` 0.12.2 (December 9), which narrows `impl NumericElement for Complex<T>` from `T: NumericElement` to `T: RealElement`. `leto-ops` 0.52.0 then stops compiling at `impl<T> Scalar for Complex<T> where T: Scalar + Neg<Output = T>` (E0277). Pinning `eunomia` 0.12.1, as the workspace lock does, makes the same graph check cleanly. The break is a semver violation in an Eunomia patch release, so the fix belongs in Eunomia or Leto, not in a RITK pin. Until then, any new project that adds a RITK crate from the registry fails to build unless it pins `eunomia` 0.12.1.
+For [#1219](https://github.com/ryancinsight/ritk/issues/1219) main `4feda4cf5` rejects RGB16. The [reader test](crates/ritk-io/tests/png_precision.rs) on ritk-png 0.6.1 compares 196,608 channel codes and mixed-depth order exactly. A clean unpacked archive without Cargo.lock or overrides passes the same test against registry Spatial and Image 0.9.0, leto-ops 0.56.1 and Eunomia 0.13.13, then again locked. The 0.6.0 to 0.6.1 Rustdoc comparison passes 223 checks and skips 30.
 
 ## Windows installer identity [patch]
 

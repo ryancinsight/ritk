@@ -96,7 +96,6 @@ jobs:
           "ritk-model": "0.6.0",
           "ritk-nifti": "0.8.0",
           "ritk-nrrd": "0.6.0",
-          "ritk-png": "0.6.0",
           "ritk-registration": "0.59.0",
           "ritk-statistics": "0.10.0",
           "ritk-tensor-ops": "0.7.0",
