@@ -8,6 +8,15 @@
 
 # CHANGELOG
 
+## AsterSlice 0.13.0 (unreleased)
+
+### Added
+
+- The existing coded CT and MRI command automatically converts supported
+  lossless encodings outside the delivery list to uncompressed Explicit VR
+  Little Endian. Desktop and browser reports count converted images.
+  [Manual and worked example](docs/manual/dicom-workflow.md#automatic-lossless-conversion).
+
 ## ritk-io 0.19.0 (unreleased)
 
 ### Added

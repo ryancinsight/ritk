@@ -144,7 +144,7 @@ impl NativeViewerSession {
             anyhow::ensure!(reviewed.is_none(), "review settings changed");
             Editor::Automatic
         };
-        let (files, clock, counts) = match level.profile() {
+        let (files, coded, counts) = match level.profile() {
             ExportPolicy::General(profile) => {
                 let options = AnonymizeOptions::with_fresh_salt(profile)?;
                 if mask {
@@ -162,7 +162,7 @@ impl NativeViewerSession {
                 } else {
                     (profile.export_buffers(files)?, None)
                 };
-                (coded.output, Some(coded.clock), counts)
+                (coded.output, Some((coded.clock, coded.converted)), counts)
             }
         };
         match editor {
@@ -186,12 +186,13 @@ impl NativeViewerSession {
         }
         let download = Some(zip.finish()?.into_inner());
         let summary = counts.map(|counts| super::export_profile::masked_status(level, counts));
-        let warning = clock.and_then(super::export_profile::clock_warning);
-        if let Some(clock) = clock {
-            let detail = format!(
-                "{} images prepared. {} presentations omitted.",
+        let warning = coded.and_then(|(clock, _)| super::export_profile::clock_warning(clock));
+        if let Some((clock, converted)) = coded {
+            let detail = super::export_profile::export_detail(
                 files.len(),
-                selected - files.len()
+                selected - files.len(),
+                converted,
+                "prepared",
             );
             self.window_chrome
                 .subject_report(Some(clock), detail, counts);
