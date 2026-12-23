@@ -108,11 +108,36 @@ jobs:
         run: |
           set -euo pipefail
           cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
-          export RITK_PET_ROI_COMPARISON="$GITHUB_WORKSPACE/evidence/pet-roi.txt"
-          taskset -c "$cpu" "$(cat "$RUNNER_TEMP/candidate.binary")" registered_pet_roi_release_comparison --ignored --nocapture --test-threads=1 | tee evidence/pet-roi-test.txt
-          grep -F 'registered_pet_roi_release_comparison ... ok' evidence/pet-roi-test.txt
-          test "$(grep -c '^PET_ROI ' "$RITK_PET_ROI_COMPARISON")" -eq 4
-          cat "$RITK_PET_ROI_COMPARISON"
+          trial=0
+          for version in reference candidate candidate reference; do
+            trial=$((trial+1))
+            export RITK_PET_ROI_COMPARISON="$GITHUB_WORKSPACE/evidence/pet-roi-$trial-$version.txt"
+            taskset -c "$cpu" "$(cat "$RUNNER_TEMP/$version.binary")" registered_pet_roi_release_comparison --ignored --nocapture --test-threads=1 | tee "evidence/pet-roi-test-$trial-$version.txt"
+            grep -F 'registered_pet_roi_release_comparison ... ok' "evidence/pet-roi-test-$trial-$version.txt"
+            test "$(grep -c '^PET_ROI ' "$RITK_PET_ROI_COMPARISON")" -eq 4
+            cat "$RITK_PET_ROI_COMPARISON"
+          done
+          python - <<'PY'
+          import pathlib, statistics
+          cases = {}
+          for version in ("reference", "candidate"):
+              paths = sorted(pathlib.Path("evidence").glob(f"pet-roi-*-{version}.txt"))
+              paths = [p for p in paths if not p.name.startswith("pet-roi-test-")]
+              assert len(paths) == 2, paths
+              for path in paths:
+                  for line in path.read_text().splitlines():
+                      tag, name, *fields = line.split()
+                      assert tag == "PET_ROI"
+                      data = {k: int(v) for k, v in (f.split("=") for f in fields)}
+                      cases.setdefault(name, {}).setdefault(version, []).append(data)
+          assert set(cases) == {"small", "large", "oblique-small", "oblique-large"}
+          for name, versions in sorted(cases.items()):
+              assert all(len(versions[v]) == 2 for v in ("reference", "candidate"))
+              counts = {(x["count"], x["excluded"]) for rows in versions.values() for x in rows}
+              assert len(counts) == 1, (name, counts)
+              a, b = (statistics.median(x["bounded_ns"] for x in versions[v]) for v in ("reference", "candidate"))
+              print(f"PET_ROI_HEAD_COMPARISON {name} reference_ns={a} candidate_ns={b} ratio={b/a:.6f} counts={counts}")
+          PY
       - name: Measure process peak RSS through workspace open, native capture and exit
         shell: bash
         run: |
