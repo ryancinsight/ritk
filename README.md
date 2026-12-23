@@ -327,6 +327,8 @@ Filename protection and metadata rules address different sources of identifying
 information. Pixel bytes are preserved by default. The optional pixel cleaning
 zero-fills readable flat pixel data. Separately, the selection and buffer exports
 with `_with_text_masking` detect and overwrite high-contrast text lines locally.
+AsterSlice uses the `_with_editor` exports to select likely identifiers with
+local OCR and optionally review each frame before writing.
 See the [masking controls and limits](docs/manual/dicom-workflow.md#mask-burned-in-text).
 Every copy requires review. These operations make no claim of full PS3.15 Annex E conformance.
 

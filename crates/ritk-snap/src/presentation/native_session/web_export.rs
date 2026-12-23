@@ -5,7 +5,7 @@ use super::{
 };
 use anyhow::{Context, Result};
 use ritk_io::format::dicom::anonymize::{
-    anonymize_dicom_buffers, anonymize_dicom_buffers_with_text_masking, AnonymizeOptions,
+    anonymize_dicom_buffers, anonymize_dicom_buffers_with_editor, AnonymizeOptions,
 };
 use std::io::{Cursor, Write};
 use zip::{write::SimpleFileOptions, ZipWriter};
@@ -16,13 +16,79 @@ pub(super) struct WebExport {
     pub(super) filename: &'static str,
 }
 
+use super::mask_preview::Preview;
+use crate::dicom::identifiers::IdentifierMasks;
+use ritk_io::format::dicom::anonymize::{MaskFrame, MaskRect, TextMaskEditor};
+use sha2::{Digest, Sha256};
+use std::{collections::VecDeque, ops::ControlFlow};
+
+pub(super) struct Review {
+    scope: AnonymizationScope,
+    level: Deidentification,
+    fingerprint: [u8; 32],
+    pending: VecDeque<Preview>,
+    accepted: VecDeque<Vec<MaskRect>>,
+}
+
+enum Editor {
+    Automatic,
+    Collect(Review),
+    Apply(VecDeque<Vec<MaskRect>>),
+}
+
+impl TextMaskEditor for Editor {
+    fn select(
+        &mut self,
+        frame: MaskFrame<'_>,
+        proposals: Vec<MaskRect>,
+    ) -> Result<ControlFlow<(), Vec<MaskRect>>> {
+        if let Self::Apply(approved) = self {
+            return Ok(ControlFlow::Continue(
+                approved.pop_front().context("unreviewed frame")?,
+            ));
+        }
+        let selected = IdentifierMasks.select(frame, proposals)?;
+        if let Self::Collect(review) = self
+            && let ControlFlow::Continue(regions) = &selected
+        {
+            review
+                .pending
+                .push_back(Preview::new(frame, regions.clone()));
+        }
+        Ok(selected)
+    }
+}
+
 impl NativeViewerSession {
+    pub(super) fn finish_mask_review(&mut self, approve: bool) {
+        let (Some(preview), Some(mut review)) =
+            (self.window_chrome.preview.take(), self.web_review.take())
+        else {
+            return;
+        };
+        if !approve {
+            self.active_app_mut().status_message =
+                "Mask review cancelled. No download prepared.".into();
+            return;
+        }
+        review.accepted.push_back(preview.regions);
+        let (scope, level) = (review.scope, review.level);
+        let next = review.pending.pop_front();
+        self.web_review = Some(review);
+        if let Some(next) = next {
+            self.show_mask_review(next);
+        } else {
+            self.run_anonymization(scope, level);
+        }
+    }
+
     pub(super) fn prepare_web_export(
         &mut self,
         scope: AnonymizationScope,
         level: Deidentification,
     ) -> Result<()> {
         self.web_export = None;
+        let reviewed = self.web_review.take();
         let browser = self.series_browser.as_ref().context("no DICOM study")?;
         let index = if self.workspace_layout.is_grid() && self.active_panel > 0 {
             self.compare_panels
@@ -47,12 +113,43 @@ impl NativeViewerSession {
         }
         let selected = files.len();
         let mask = self.window_chrome.mask_burned_text;
+        // Bind approval to ordered source bytes, scope and profile. No
+        // download exists until every frame is approved and verified again.
+        let mut editor = if mask && self.window_chrome.review_masks {
+            let mut digest = Sha256::new();
+            for (_, bytes) in &files {
+                digest.update(bytes.len().to_le_bytes());
+                digest.update(bytes);
+            }
+            let fingerprint = digest.finalize().into();
+            if let Some(review) = reviewed {
+                anyhow::ensure!(
+                    review.pending.is_empty()
+                        && review.fingerprint == fingerprint
+                        && review.scope == scope
+                        && review.level == level,
+                    "selection changed during review"
+                );
+                Editor::Apply(review.accepted)
+            } else {
+                Editor::Collect(Review {
+                    scope,
+                    level,
+                    fingerprint,
+                    pending: VecDeque::new(),
+                    accepted: VecDeque::new(),
+                })
+            }
+        } else {
+            anyhow::ensure!(reviewed.is_none(), "review settings changed");
+            Editor::Automatic
+        };
         let (files, clock, counts) = match level.profile() {
             ExportPolicy::General(profile) => {
                 let options = AnonymizeOptions::with_fresh_salt(profile)?;
                 if mask {
                     let (copies, counts) =
-                        anonymize_dicom_buffers_with_text_masking(files, &options)?;
+                        anonymize_dicom_buffers_with_editor(files, &options, &mut editor)?;
                     (copies, None, Some(counts))
                 } else {
                     (anonymize_dicom_buffers(files, &options)?, None, None)
@@ -60,7 +157,7 @@ impl NativeViewerSession {
             }
             ExportPolicy::Coded(profile) => {
                 let (coded, counts) = if mask {
-                    let (coded, counts) = profile.export_buffers_with_text_masking(files)?;
+                    let (coded, counts) = profile.export_buffers_with_editor(files, &mut editor)?;
                     (coded, Some(counts))
                 } else {
                     (profile.export_buffers(files)?, None)
@@ -68,6 +165,18 @@ impl NativeViewerSession {
                 (coded.output, Some(coded.clock), counts)
             }
         };
+        match editor {
+            Editor::Collect(mut review) => {
+                let first = review.pending.pop_front().context("no frames for review")?;
+                self.web_review = Some(review);
+                self.show_mask_review(first);
+                return Ok(());
+            }
+            Editor::Apply(remaining) => {
+                anyhow::ensure!(remaining.is_empty(), "reviewed frame count changed")
+            }
+            Editor::Automatic => {}
+        }
         let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
         let options =
             SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);

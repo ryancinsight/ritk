@@ -27,6 +27,9 @@ impl WindowChrome {
         displayed_series: &[Option<usize>],
         active_panel: usize,
     ) -> Result<WindowChromeEvent> {
+        if let Some(preview) = &mut self.preview {
+            return Ok(preview.handle(event, width, height));
+        }
         if matches!(event, PresentationEvent::PointerCaptureLost) {
             self.cancel_pointer_capture();
             if app.cobb_location().is_some() {

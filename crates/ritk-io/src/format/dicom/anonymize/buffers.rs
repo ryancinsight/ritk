@@ -15,7 +15,13 @@ pub fn anonymize_dicom_buffers(
     files: Vec<(&Path, &[u8])>,
     options: &AnonymizeOptions,
 ) -> Result<Vec<(String, Vec<u8>)>> {
-    export(files, options, None, None)
+    export(
+        files,
+        options,
+        None,
+        None,
+        &mut super::text_masking::AllLines,
+    )
 }
 
 type DicomCopies = Vec<(String, Vec<u8>)>;
@@ -31,7 +37,13 @@ pub fn anonymize_dicom_buffers_with_text_masking(
     options: &AnonymizeOptions,
 ) -> Result<(DicomCopies, TextMaskReport)> {
     let mut report = TextMaskReport::default();
-    let copies = export(files, options, None, Some(&mut report))?;
+    let copies = export(
+        files,
+        options,
+        None,
+        Some(&mut report),
+        &mut super::text_masking::AllLines,
+    )?;
     Ok((copies, report))
 }
 
@@ -40,6 +52,7 @@ pub(super) fn export(
     options: &AnonymizeOptions,
     mut audit: Option<&mut coded_study::Audit>,
     mut report: Option<&mut TextMaskReport>,
+    editor: &mut impl super::TextMaskEditor,
 ) -> Result<Vec<(String, Vec<u8>)>> {
     ensure!(!files.is_empty(), "no instances selected");
     files.sort_by_key(|(path, _)| *path);
@@ -61,6 +74,7 @@ pub(super) fn export(
                     mask.apply(
                         object,
                         options,
+                        editor,
                         None::<&mut super::text_masking::ProgressFn>,
                     )
                 } else {

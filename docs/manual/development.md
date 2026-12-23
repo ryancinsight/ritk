@@ -520,12 +520,59 @@ the boxes. A padded line can include spaces and additional non-identifying text.
 Those extra changes need inspection. Coverage here measures the annotated
 rectangles in this small set, without estimating clinical sensitivity or specificity.
 
-Run the menu, rollback and frame checks with
-`cargo nextest run --locked -p ritk-io -p ritk-snap --lib --tests -E 'test(masking_) | test(burned_in_)'`.
+The example above tests the general line detector. AsterSlice uses
+`IdentifierMasks` with the editor entry points. On the same four sources,
+an independent pydicom check found all 19 labeled boxes fully covered and
+120,458 pixels changed with OCR (157,497 for the line detector).
+
+Run the menu, OCR, rollback and frame checks with
+`cargo nextest run --locked -p ritk-io -p ritk-snap --lib --tests -E 'test(masking_) | test(burned_in_) | test(local_ocr) | test(mask_review) | test(identifiers::) | test(review_covers_)'`.
 The [coded CT and MR](../../scripts/browser_anonymization.py) and [Advanced](../../scripts/browser_export.py)
 Chrome tests open the actual ZIPs and compare all samples with independent raster masks.
 
 #### MIDI-B results
+
+**AsterSlice 0.12.0 with local OCR.** We reran the exports on the same
+53,517 image instances. Match each source by UID and SHA-256. Enable
+`ritk_snap::dicom::identifiers::IdentifierMasks` in
+`anonymize_dicom_buffers_with_editor` for Basic and
+`CodedStudyProfile::export_buffers_with_editor` for CT and MR.
+No manual edits contributed. Both releases accept the same 35,763 distinct
+images. The 17,754 blocked inputs count as neither successes nor misses.
+Independently decode every changed frame, require the stored endpoint
+inside the mask union and exact preservation outside it. Check every
+unchanged copy by Pixel Data equality or exact decoded stored samples.
+
+| Outcome | 0.11.0 | 0.12.0 |
+| --- | ---: | ---: |
+| Fully obscured name and both dates, validation | 3/10 | 10/10 |
+| Fully obscured name and both dates, test | 1/14 | 14/14 |
+| Fully obscured individual fields | 36/72 | 72/72 |
+| Any overlap with short reference marks | 5/33 | 0/33 |
+| Planar outputs losing a useful label | 49/167 | 0/167 |
+| Any changed image, distinct returned inputs | 179 | 25 |
+| Useful labels damaged, images | 141 | 1 |
+| Visible anatomy under a mask, images | 59 | 13 |
+| Uncertain anatomy overlap, images | 8 | 1 |
+| Changed pixels | 4,188,508 | 2,231,063 |
+
+One clear patient block failed export in both runs. All 33 accepted images
+with only short reference marks stayed unchanged with OCR. Some could be
+initials. Across all 57 accepted reference edits, any overlap went from
+27 to 24. Full patient field removal and short-mark coverage answer
+different questions. One CT index is still lost. All returned US, MR and
+PET images are unchanged. Among the 24 patient-block images, 13 in each
+version overlap visible anatomy. One new overlap replaces a different one.
+Pixels changed outside the reference edits on those 24 increased from
+332,999 to 393,948. This includes background and padding.
+
+The 28 whole-series repeats had identical admission outcomes between
+versions. We used both splits for development and inspected masks during
+refinement. The result is a single AI-assisted visual comparison with
+unavailable SQLite keys and no independent clinical review. Do not
+extrapolate to unseen scanner layouts or CT and MRI identifier recall.
+
+##### Baseline and pairing method
 
 The [TCIA MIDI-B validation and test sets](https://doi.org/10.7937/cf2p-aw56)
 contain 53,517 synthetic image instances (71,172 frames) and 64 structured

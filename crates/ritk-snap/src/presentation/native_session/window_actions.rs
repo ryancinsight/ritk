@@ -66,6 +66,14 @@ impl NativeViewerSession {
                 self.toggle_burned_text();
                 Ok(true)
             }
+            WindowAction::ToggleMaskReview => {
+                self.toggle_mask_review();
+                Ok(true)
+            }
+            WindowAction::ApplyMaskReview | WindowAction::CloseMaskReview => {
+                self.finish_mask_review(matches!(action, WindowAction::ApplyMaskReview));
+                Ok(true)
+            }
             WindowAction::ReviewStudy => {
                 self.start_study_review();
                 Ok(true)

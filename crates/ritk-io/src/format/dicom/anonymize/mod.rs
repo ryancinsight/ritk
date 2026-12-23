@@ -31,7 +31,10 @@ mod action;
 mod buffers;
 pub use buffers::{anonymize_dicom_buffers, anonymize_dicom_buffers_with_text_masking};
 mod text_masking;
-pub use text_masking::TextMaskReport;
+pub use text_masking::exports::{
+    anonymize_dicom_buffers_with_editor, anonymize_dicom_selection_with_editor,
+};
+pub use text_masking::{MaskFrame, MaskRect, TextMaskEditor, TextMaskReport};
 mod coded_study;
 mod directory;
 pub(in crate::format::dicom) mod file_meta;

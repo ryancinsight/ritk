@@ -149,6 +149,22 @@ impl WindowChrome {
             change.action = Some(WindowAction::ToggleBurnedText);
             return Some(change);
         }
+        let r = bounds(viewport.0, viewport.1);
+        if self.mask_burned_text
+            && (matches!(
+                event,
+                PresentationEvent::KeyDown {
+                    virtual_key: 0x72,
+                    repeated: false,
+                    ..
+                }
+            ) || matches!(event, PresentationEvent::PointerDown{x,y,button:PointerButton::Left,..}
+              if super::series::rect_contains(Rect::new(r.x+16,r.y+213,r.width-32,25),*x,*y)))
+        {
+            *review = None;
+            change.action = Some(WindowAction::ToggleMaskReview);
+            return Some(change);
+        }
         match event {
             PresentationEvent::TextInput { character } if !character.is_control() => {
                 *review = None;
@@ -193,7 +209,12 @@ impl WindowChrome {
 }
 
 impl SubjectDialog {
-    pub(super) fn render(&self, fb: &mut Framebuffer, masking: bool) -> Result<()> {
+    pub(super) fn render(
+        &self,
+        fb: &mut Framebuffer,
+        masking: bool,
+        review_masks: bool,
+    ) -> Result<()> {
         let dialog = bounds(fb.width(), fb.height());
         let (x, y, w) = (dialog.x, dialog.y, dialog.width);
         let paper = Color::rgb(237, 243, 250);
@@ -302,12 +323,21 @@ impl SubjectDialog {
                     muted,
                     13,
                 )?;
-                line(188, "  Mask burned-in text     F2", paper, 14)?;
+                line(
+                    188,
+                    "  Mask burned-in text     F2    /    Local OCR",
+                    paper,
+                    14,
+                )?;
                 if masking {
                     line(
                         216,
-                        "Pixels will change. Check for missed text and obscured anatomy.",
-                        warn,
+                        if review_masks {
+                            "Review each frame   F3   On    /    Check masks before saving"
+                        } else {
+                            "Review each frame   F3   Off    /    Check for missed text"
+                        },
+                        if review_masks { accent } else { warn },
                         13,
                     )?;
                 } else {

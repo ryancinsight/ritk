@@ -120,6 +120,8 @@ pub(super) struct NativeViewerSession {
     #[cfg(target_arch = "wasm32")]
     pub(super) open_requested: bool,
     #[cfg(target_arch = "wasm32")]
+    pub(super) web_review: Option<super::web_export::Review>,
+    #[cfg(target_arch = "wasm32")]
     pub(super) web_export: Option<super::web_export::WebExport>,
     /// Source of filesystem study exports.
     #[cfg(not(target_arch = "wasm32"))]
@@ -242,6 +244,8 @@ impl NativeViewerSession {
             image_sort: ritk_io::format::dicom::ImageSortMode::Position,
             #[cfg(target_arch = "wasm32")]
             open_requested: false,
+            #[cfg(target_arch = "wasm32")]
+            web_review: None,
             #[cfg(target_arch = "wasm32")]
             web_export: None,
             #[cfg(not(target_arch = "wasm32"))]

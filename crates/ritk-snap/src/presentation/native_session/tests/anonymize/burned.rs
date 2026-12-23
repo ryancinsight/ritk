@@ -205,3 +205,175 @@ fn burned_in_study_progress_cancellation_and_unmarked_mri() -> anyhow::Result<()
     }
     Ok(())
 }
+
+#[test]
+fn manual_mask_review_waits_for_edits_and_rolls_back_on_escape() -> anyhow::Result<()> {
+    use metis_platform::native::ModifierState;
+    let _trace = crate::tests::trace();
+    let arrange = tracing::info_span!("arrange").entered();
+    let (mut viewer, root) = session();
+    let before = fixture();
+    for path in instances(root.path()) {
+        let mut obj = DicomFile::open(&path)?;
+        obj.put_value(DicomTag::new(0x28, 0x10), VR::US, 32_u16);
+        obj.put_value(DicomTag::new(0x28, 0x11), VR::US, 64_u16);
+        obj.put_value(DATA, VR::OB, before.clone());
+        obj.write_to_file(path)?;
+    }
+    viewer.open_study_path(root.path())?;
+    toggle(&mut viewer)?;
+    let menu = Menu::AdvancedAnonymize;
+    let tab = control_center(&viewer, None, WindowAction::OpenMenu(Menu::Anonymize));
+    let more = control_center(&viewer, Some(Menu::Anonymize), WindowAction::OpenMenu(menu));
+    let (x, y) = control_center(&viewer, Some(menu), WindowAction::OpenMenu(Menu::Anonymize));
+    let button = MouseButton::Left;
+    let key = |virtual_key| WindowEvent::KeyDown {
+        virtual_key,
+        repeated: false,
+        modifiers: ModifierState::NONE,
+    };
+    for (x, y) in [tab, more, (x, y + 56)] {
+        viewer.handle_events(&[
+            WindowEvent::PointerDown { x, y, button },
+            WindowEvent::PointerUp { x, y, button },
+        ])?;
+    }
+    drop(arrange);
+    for cancel in [true, false] {
+        let act = tracing::info_span!("act", cancel).entered();
+        let out = tempfile::tempdir()?;
+        viewer.anonymize_to(
+            out.path(),
+            AnonymizationScope::Study,
+            Deidentification::Basic,
+        )?;
+        for n in 1..=3 {
+            let until = Instant::now() + Duration::from_secs(10);
+            while viewer.mask_job.is_some()
+                && Instant::now() < until
+                && !viewer
+                    .app
+                    .status_message
+                    .starts_with(&format!("Review frame {n} "))
+            {
+                viewer.handle_events(&[])?;
+                std::thread::yield_now();
+            }
+            assert!(
+                viewer.exported_copy.is_none()
+                    && viewer.app.status_message.starts_with("Review frame "),
+                "no review before export: {}",
+                viewer.app.status_message
+            );
+            if cancel && n == 2 {
+                viewer.handle_events(&[key(0x1b)])?;
+                break;
+            }
+            if n == 1 {
+                let x = i32::try_from(viewer.framebuffer.width() / 2)?;
+                let y = i32::try_from(viewer.framebuffer.height() / 2)?;
+                // Remove the proposed stamp on this frame, add one lower down.
+                viewer.handle_events(&[
+                    WindowEvent::PointerDown { x, y, button },
+                    WindowEvent::PointerUp { x, y, button },
+                    WindowEvent::PointerDown {
+                        x: x - 15,
+                        y: y + 5 + (x - 10).min(2 * y - 116) / 4,
+                        button,
+                    },
+                    WindowEvent::PointerMove {
+                        x: x + 15,
+                        y: y + 5 + (x - 10).min(2 * y - 116) / 3,
+                    },
+                    WindowEvent::PointerUp {
+                        x: x + 15,
+                        y: y + 5 + (x - 10).min(2 * y - 116) / 3,
+                        button,
+                    },
+                ])?;
+            }
+            viewer.handle_events(&[key(0x0d)])?;
+        }
+        wait_for_export(&mut viewer)?;
+        drop(act);
+        let _check = tracing::info_span!("assert").entered();
+        if cancel {
+            assert!(viewer.exported_copy.is_none());
+            assert!(std::fs::read_dir(out.path())?.next().is_none());
+        } else {
+            for (n, path) in exported(out.path()).into_iter().enumerate() {
+                let file = DicomFile::open(path)?;
+                let pixels = file.element(DATA)?.to_bytes()?;
+                assert_eq!(pixels[11 * 64 + 23], if n == 0 { 241 } else { 0 });
+                assert_eq!(
+                    pixels[25 * 64 + 32],
+                    if n == 0 { 0 } else { before[25 * 64 + 32] }
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn local_ocr_keeps_measurement_and_masks_adjacent_name_and_birth_date() -> anyhow::Result<()> {
+    use crate::dicom::identifiers::IdentifierMasks;
+    use crate::presentation::native_session::layout::{draw_text, text_style};
+    use metis_platform::{Color, Framebuffer};
+    use ritk_io::format::dicom::anonymize::{
+        anonymize_dicom_buffers_with_editor, AnonymizationProfile, AnonymizeOptions,
+    };
+    let _trace = crate::tests::trace();
+    let arrange = tracing::info_span!("arrange").entered();
+    let (_viewer, root) = session();
+    let path = instances(root.path()).remove(0);
+    let mut obj = DicomFile::open(&path)?;
+    let mut image = Framebuffer::new(768, 384)?;
+    image.clear(Color::rgb(24, 24, 24));
+    for (y, line) in [
+        (32, "EXAMPLE TEST"),
+        (72, "DOB 01.12.1980"),
+        (267, "LT RENAL  11.75 cm"),
+    ] {
+        draw_text(&mut image, 90, y, line, text_style(Color::WHITE, 32)?);
+    }
+    let source = image
+        .pixels()
+        .iter()
+        .map(|p| p.to_le_bytes()[0])
+        .collect::<Vec<_>>();
+    obj.put_value(DicomTag::new(0x28, 0x10), VR::US, 384_u16);
+    obj.put_value(DicomTag::new(0x28, 0x11), VR::US, 768_u16);
+    obj.put_value(DicomTag::new(0x28, 0x301), VR::CS, "NO");
+    obj.put_value(DATA, VR::OB, source.clone());
+    obj.write_to_file(&path)?;
+    let original = std::fs::read(&path)?;
+    let options = AnonymizeOptions::with_fresh_salt(AnonymizationProfile::BasicReplaceUids)?;
+    drop(arrange);
+    let act = tracing::info_span!("act").entered();
+    let (out, report) = anonymize_dicom_buffers_with_editor(
+        vec![(&path, &original)],
+        &options,
+        &mut IdentifierMasks,
+    )?;
+    let output = root.path().join("copy.dcm");
+    std::fs::write(&output, &out[0].1)?;
+    let copy = DicomFile::open(output)?;
+    let pixels = copy.element(DATA)?.to_bytes()?;
+    drop(act);
+    let _check = tracing::info_span!("assert").entered();
+    assert_eq!(report.frames, 1);
+    assert_eq!(pixels.len(), source.len());
+    for band in [32..72, 72..112, 267..307] {
+        assert!(source[band.start * 768..band.end * 768].contains(&255));
+    }
+    for (i, &value) in source.iter().enumerate() {
+        if i / 768 >= 192 {
+            assert_eq!(pixels[i], value, "measurement or background lost at {i}");
+        } else if value != 24 {
+            assert_eq!(pixels[i], 0, "identifier ink survived at {i}");
+        }
+    }
+    assert_eq!(std::fs::read(path)?, original);
+    Ok(())
+}

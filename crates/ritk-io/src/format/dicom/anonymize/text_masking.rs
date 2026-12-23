@@ -1,5 +1,10 @@
 //! Opt-in, local detection and destructive masking in the exported copy.
 mod detect;
+mod editor;
+pub(super) mod exports;
+pub use detect::Rect as MaskRect;
+pub(super) use editor::AllLines;
+pub use editor::{MaskFrame, TextMaskEditor};
 
 use super::{AnonymizeOptions, CleaningPolicy, StudyAnonymizeError};
 use crate::format::dicom::writer::pixel_preflight::preflight_native_pixel_data;
@@ -31,6 +36,7 @@ impl TextMaskReport {
         &mut self,
         obj: &mut DicomFile,
         options: &AnonymizeOptions,
+        editor: &mut impl TextMaskEditor,
         progress: Option<&mut impl FnMut(Self) -> ControlFlow<()>>,
     ) -> Result<(), StudyAnonymizeError> {
         if options.clean_pixel_data != CleaningPolicy::Skip {
@@ -48,7 +54,7 @@ impl TextMaskReport {
         // Do not surface identifying element contents in diagnostics.
         let before = self.regions;
         if self
-            .mask(obj, progress)
+            .mask(obj, editor, flagged, progress)
             .map_err(|_| StudyAnonymizeError::TextMasking)?
             .is_break()
         {
@@ -63,6 +69,8 @@ impl TextMaskReport {
     fn mask(
         &mut self,
         obj: &mut DicomFile,
+        editor: &mut impl TextMaskEditor,
+        flagged: bool,
         mut progress: Option<&mut impl FnMut(Self) -> ControlFlow<()>>,
     ) -> Result<ControlFlow<()>> {
         let syntax = TransferSyntaxKind::from_uid(obj.meta().transfer_syntax());
@@ -116,6 +124,10 @@ impl TextMaskReport {
             }
             _ => anyhow::bail!("unsupported photometric interpretation"),
         };
+        let modality = obj
+            .get(tags::MODALITY)
+            .and_then(|e| e.to_str().ok())
+            .unwrap_or_default();
         let stride = area * layout.bytes_per_pixel();
         let mut bytes = field.to_bytes()?.into_owned();
         let mut samples = Vec::with_capacity(area);
@@ -135,7 +147,34 @@ impl TextMaskReport {
             }
             regions.sort_unstable();
             regions.dedup();
+            if let Layout::Rgb { step, channel } = layout {
+                // A nonzero stroke in any primary survives on a black background.
+                for (i, sample) in samples.iter_mut().enumerate() {
+                    *sample =
+                        (*sample).max(u16::from(frame[i * step].max(frame[i * step + channel])));
+                }
+            }
+            let view = MaskFrame {
+                samples: &samples,
+                width,
+                modality: modality.trim(),
+                flagged,
+                inverse: photo.trim() == "MONOCHROME1",
+                index: self.frames,
+            };
+            let ControlFlow::Continue(mut regions) = editor.select(view, regions)? else {
+                return Ok(ControlFlow::Break(()));
+            };
+            regions.sort_unstable();
+            regions.dedup();
             for rect in &regions {
+                ensure!(
+                    rect.left < rect.right
+                        && rect.right <= width
+                        && rect.top < rect.bottom
+                        && rect.bottom <= height,
+                    "invalid mask rectangle"
+                );
                 for y in rect.top..rect.bottom {
                     for i in y * width + rect.left..y * width + rect.right {
                         layout.erase(frame, i);

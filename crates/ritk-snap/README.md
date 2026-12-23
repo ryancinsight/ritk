@@ -13,7 +13,7 @@ The [desktop manual](https://github.com/ryancinsight/ritk/releases/download/aste
 shows linked scrolling on page 5 and [anonymization and verification](../../docs/manual/dicom-workflow.md#desktop-anonymization-exercise)
 on pages 7–8.
 
-The [anonymization manual](../../docs/manual/dicom-workflow.md) covers the shared CT and MRI study command in the 0.11.0 candidate. The 0.7.0 downloads have Basic and Strict only.
+The [anonymization manual](../../docs/manual/dicom-workflow.md) covers the shared CT and MRI study command in the 0.12.0 candidate. The 0.7.0 downloads have Basic and Strict only.
 
 The [native import workflow](../../docs/manual/viewer.md#launch-and-open-a-study)
 shows the slice, series and patient counts as DICOM headers arrive.
@@ -246,7 +246,8 @@ the order their source paths sort, so no source folder or file name reaches it.
 The file meta group loses its application entity titles and private
 information. By default a name burned into pixels stays in the copy.
 The study dialog and Advanced menu share a [Mask burned-in text switch](../../docs/manual/dicom-workflow.md#mask-burned-in-text).
-When enabled it replaces detected text regions in the exported files. Check every
+It uses [embedded OCR models](models/README.md) to locate likely identifiers
+in the copy. **Review each frame** lets you correct masks before saving. Check every
 image for missed identifiers and altered anatomy. The selection comes from the Series Browser catalog,
 which uses the referenced instances when it opens a DICOMDIR. After writing, RITK re-reads
 every exported file and scans it for each source patient name and ID that

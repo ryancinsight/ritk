@@ -1,6 +1,6 @@
 [package]
 name = "ritk-snap"
-version = "0.11.0"
+version = "0.12.0"
 authors.workspace = true
 repository.workspace = true
 publish = false
@@ -22,6 +22,9 @@ name = "atlas_resample"
 harness = false
 
 [dependencies]
+ocrs.workspace = true
+rten.workspace = true
+rten-imageproc.workspace = true
 ritk-nifti.workspace = true
 ritk-statistics = { workspace = true }
 aequitas.workspace = true

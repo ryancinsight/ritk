@@ -1,5 +1,45 @@
 # RITK Gap Audit
 
+## Local identifier OCR and frame review
+
+[minor] AsterSlice 0.12.0 and ritk-io 0.18.0 extend the simplified study and Advanced
+menus at `bb4c0a1d4`. AsterSlice runs both models locally. The unchanged
+general line-based exports remain available. See the [design](crates/ritk-io/src/format/dicom/anonymize/text_masking.md)
+and [operator workflow](docs/manual/dicom-workflow.md#mask-burned-in-text).
+
+- Before implementation a requested review finished with three images written.
+  The desktop test now checks an edited first frame, cancellation during the
+  second, rollback and retry through the public viewer. Chrome verifies the
+  three downloaded DICOMs and no download on cancellation. Both hosts preserve
+  untouched samples. A nine-sample row reduced to five screen cells exposed an
+  excluded edge sample. Mapping each cell by floor and ceiling fixes it.
+- A prior date parser classified two indexed measurements as dates. Tests use
+  the real OCR networks, adjacent name and birth date fields and a renal
+  measurement. Invalid last-frame bounds fail both delivery paths. All 19
+  Presidio boxes are covered. Ten external synthetic cases on a gradient pass
+  exact ink and clinical-label checks across both polarities.
+- The [paired MIDI-B rerun](docs/manual/development.md#midi-b-results) used
+  53,517 SHA-256-matched inputs. After inspecting both splits we refined
+  measurement parsing, column separation and bitmap isolation. Repeated all
+  154 series reaching the changed OCR logic or containing planar images or
+  previous masks. Other series hit unchanged admission or no-candidate paths.
+  Both versions return 35,763 images. There are 24/24 fully obscured patient
+  blocks, down from 20 residual blocks to zero. Useful label hits fall from
+  141 to 1, visible anatomy from 59 to 13. Among patient blocks alone, 13
+  overlap anatomy in each version. Short reference marks remain on all 33
+  returned images. No official score or independent clinical validation.
+- Local macOS checks pass with `cargo fmt --all -- --check`, dependency
+  alignment, Clippy on both packages and all targets with warnings denied,
+  2,238 nextest passes (37 skipped), 30 doctest passes (four ignored), release
+  builds for macOS and wasm32 and Chrome packaged export tests. The ad hoc
+  signed app reports 0.12.0. Against `bb4c0a1d4`, the minor semver comparison
+  passes 196 checks per package with 57 skipped. A fresh unpatched consumer
+  cannot resolve unpublished ritk-io 0.18.0 on crates.io.
+- [minor] Obtain independent review of initials, source layouts, failed
+  selections and masked anatomy, including CT and MR positive examples.
+  Verify Windows, Safari, large-study browser memory and receiver compatibility.
+  A masked copy still requires full review.
+
 ## Opt-in masking of burned-in text
 
 [minor] AsterSlice 0.11.0 and ritk-io 0.17.0 build on the simplified study

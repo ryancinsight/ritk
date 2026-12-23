@@ -125,6 +125,7 @@ impl NativeViewerSession {
                 instances.into_iter().map(Path::to_owned).collect(),
                 output,
                 level,
+                self.window_chrome.review_masks,
             ));
             self.active_app_mut().status_message =
                 "Scanning for burned-in text... Esc cancels.".into();

@@ -8,6 +8,22 @@
 
 # CHANGELOG
 
+## AsterSlice 0.12.0 and ritk-io 0.18.0 (unreleased)
+
+### Added
+
+- AsterSlice uses embedded OCR for the optional **Mask burned-in text** switch.
+  **Review each frame** lets the operator add, remove, reset and preview masks
+  or cancel before export. Both controls default to off.
+- Added per-frame mask editors to general and coded DICOM exports in ritk-io.
+  The existing line-based APIs retain their behavior.
+
+### Changed
+
+- [MIDI-B](docs/manual/development.md#midi-b-results) shows 24 of 24 returned
+  patient blocks fully obscured and one useful label affected. Short codes
+  may remain, and masks can cover anatomy. Review all copies before sharing.
+
 ## AsterSlice 0.11.0 and ritk-io 0.17.0 (unreleased)
 
 ### Added

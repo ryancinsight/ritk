@@ -3,10 +3,15 @@
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct Rect {
+/// Half-open rectangle in the original frame, with an upper-left origin.
+pub struct Rect {
+    /// First column coordinate.
     pub left: usize,
+    /// First row coordinate.
     pub top: usize,
+    /// Exclusive end column coordinate.
     pub right: usize,
+    /// Exclusive end row coordinate.
     pub bottom: usize,
 }
 

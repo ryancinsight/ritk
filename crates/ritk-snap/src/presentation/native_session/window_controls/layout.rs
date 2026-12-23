@@ -71,6 +71,12 @@ impl ChromeLayout {
                 WindowAction::AlignCurrentSlices => control.active = mode == PositionSync::Manual,
                 WindowAction::ToggleNavigationLink => control.active = settings.link_navigation,
                 WindowAction::ToggleWindowLink => control.active = settings.link_window,
+                WindowAction::ToggleMaskReview => {
+                    control.active = settings.review_masks;
+                    if control.active {
+                        control.label = "Review masks: On";
+                    }
+                }
                 WindowAction::ToggleBurnedText => {
                     control.active = settings.mask_burned_text;
                     if control.active {

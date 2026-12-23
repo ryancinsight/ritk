@@ -1,6 +1,6 @@
 # AsterSlice DICOM anonymization manual
 
-**0.11.0 preview · CT and MRI · Authorized local use**
+**0.12.0 preview · CT and MRI · Authorized local use**
 
 Use **Anonymize → Anonymize study...** to make a separate coded copy of one
 CT or MRI study. AsterSlice detects the image type and applies one assigned
@@ -36,15 +36,28 @@ In **Anonymize → Anonymize study...**, click **Mask burned-in text** or press
 this session. Changing it keeps the typed code and resets confirmation.
 
 - **Off** preserves the image values, including any text inside the image.
-- **On** scans every retained frame locally for high-contrast horizontal
-  lettering. AsterSlice overwrites detected rectangles in the copy and reports
-  frame and region counts. Desktop shows progress and **Esc** cancels the scan.
-  The browser adds **Masked-Review** to the ZIP name and keeps any clock warning.
-- **Inspect every exported image**, even when the count is zero. Short,
-  rotated or faint text can remain. The detector masks likely text without
-  reading it or deciding whether it identifies a patient. It can erase
-  measurements, laterality markers or anatomy. Do not send a masked copy to
-  a recipient requiring original image values.
+- **On** scans every retained frame for text-like strokes. Local OCR reads
+  likely text and selects patient fields, dates and record numbers. It runs
+  independently of strokes on projection images. On unflagged CT, MRI, PET
+  and ultrasound, frames without candidates skip recognition. AsterSlice
+  keeps recognized strings in memory only during detection. It overwrites
+  selected rectangles in the copy and reports region and frame counts.
+- **Review each frame** starts off. With masking on, click the second row
+  or press **F3** to check every frame before completing the export, including
+  those without detected text. Drag across the source to add a mask. Click
+  an existing mask to remove it. **Space** toggles the filled preview, **R**
+  restores the proposals for this frame, and **Enter** accepts this frame.
+  **Esc** cancels the entire export. To change a previously accepted frame,
+  cancel and start again.
+- Desktop shows progress while scanning. Browser review keeps grayscale
+  previews in local memory and verifies the approved selection again before
+  downloading. Large studies can take substantial memory. The browser adds
+  **Masked-Review** to the ZIP name and keeps any clock warning.
+- **Inspect every exported image at full resolution** even if the count is
+  zero. Initials, isolated names, low-contrast, rotated or misread text can
+  survive. Measurement labels, laterality markers and tissue can be lost.
+  The fit-to-window preview can hide small details. Never deliver a modified
+  image where original pixel values are required.
 
 Coded studies with masking require uncompressed native pixels. A positive or
 invalid Burned In Annotation flag (0028,0301) still blocks coded and Strict
@@ -213,7 +226,9 @@ Neither supplies the assigned code. Start the coded workflow from the
 authorized original. A prior Strict copy has lost the study clock.
 
 **Advanced... → Mask burned-in text** changes the same setting. Reopen
-**Advanced...** to choose a profile. Masking here accepts native 8- or 16-bit
+**Advanced...** to choose a profile. **Review masks** enables the same
+per-frame review and turns on masking if needed. Turning off masking disables
+review. Masking here accepts native 8- or 16-bit
 monochrome and 8-bit RGB. With masking on, Basic blocks invalid annotation
 flags and positive flags with no detections. A positive flag still requires
 review even if a region was masked.

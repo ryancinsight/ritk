@@ -359,3 +359,81 @@ fn masking_all_translations_and_polarities_match_the_clipped_rectangle() -> Test
     assert_eq!(actual.iter().zip(&expected).position(|(a, b)| a != b), None);
     Ok(())
 }
+
+#[test]
+fn masking_rejects_invalid_approved_bounds_before_delivery() -> TestResult {
+    use super::super::{
+        anonymize_dicom_buffers_with_editor, anonymize_dicom_selection_with_editor, MaskFrame,
+        MaskRect, TextMaskEditor,
+    };
+    struct Approval(MaskRect);
+    impl TextMaskEditor for Approval {
+        fn select(
+            &mut self,
+            frame: MaskFrame<'_>,
+            mut proposals: Vec<MaskRect>,
+        ) -> anyhow::Result<ControlFlow<(), Vec<MaskRect>>> {
+            if frame.index == 3 {
+                proposals.push(self.0);
+            }
+            Ok(ControlFlow::Continue(proposals))
+        }
+    }
+    let _trace = workflow_trace();
+    let arrange = tracing::info_span!("arrange").entered();
+    let root = tempfile::tempdir()?;
+    let out = tempfile::tempdir()?;
+    let (a, b) = (root.path().join("a"), root.path().join("b"));
+    let first = bytes(&image("1.2.3.10.1", false, false)?)?;
+    let last = bytes(&image("1.2.3.10.2", true, true)?)?;
+    std::fs::write(&a, &first)?;
+    std::fs::write(&b, &last)?;
+    let edge = MaskRect {
+        left: WIDTH - 1,
+        right: WIDTH,
+        top: HEIGHT - 1,
+        bottom: HEIGHT,
+    };
+    drop(arrange);
+    for invalid in [
+        MaskRect {
+            left: WIDTH,
+            ..edge
+        },
+        MaskRect { bottom: 0, ..edge },
+        MaskRect {
+            right: WIDTH + 1,
+            ..edge
+        },
+        MaskRect {
+            bottom: usize::MAX,
+            ..edge
+        },
+    ] {
+        let act = tracing::info_span!("act", ?invalid).entered();
+        let disk = anonymize_dicom_selection_with_editor(
+            root.path(),
+            &[&a, &b],
+            out.path(),
+            &options(),
+            |_| ControlFlow::Continue(()),
+            &mut Approval(invalid),
+        );
+        let buffer = anonymize_dicom_buffers_with_editor(
+            vec![(&a, &first), (&b, &last)],
+            &options(),
+            &mut Approval(invalid),
+        );
+        drop(act);
+        let _check = tracing::info_span!("assert").entered();
+        assert!(matches!(disk, Err(StudyAnonymizeError::TextMasking)));
+        assert!(matches!(
+            buffer
+                .expect_err("invalid reviewed bounds must reject the entire selection")
+                .downcast_ref::<StudyAnonymizeError>(),
+            Some(StudyAnonymizeError::TextMasking)
+        ));
+        assert!(listing(out.path())?.is_empty());
+    }
+    Ok(())
+}
