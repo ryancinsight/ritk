@@ -173,11 +173,8 @@ impl RegisteredViewer {
             && axis_separable(volume.direction)
             && graph.transforms.iter().all(|edge| {
                 let m = edge.matrix;
-                axis_separable([
-                    m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10],
-                ])
-            })
-        {
+                axis_separable([m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]])
+            }) {
             separable_bounds(volume.shape, min_mm, max_mm, map)
         } else {
             None
@@ -243,10 +240,7 @@ fn axis_separable(matrix: [f64; 9]) -> bool {
             .filter(|&column| matrix[3 * axis + column] != 0.0)
             .count()
             == 1
-            && (0..3)
-                .filter(|&row| matrix[3 * row + axis] != 0.0)
-                .count()
-                == 1
+            && (0..3).filter(|&row| matrix[3 * row + axis] != 0.0).count() == 1
     })
 }
 
@@ -325,9 +319,8 @@ mod tests {
     #[test]
     fn registered_separable_bounds_preserve_half_open_and_rounded_membership() -> Result<()> {
         let shape = [7, 9, 11];
-        let map = |[z, y, x]: [usize; 3]| {
-            Ok([100. - y as f64 * 0.25, x as f64 * 0.5, 1e16 + z as f64])
-        };
+        let map =
+            |[z, y, x]: [usize; 3]| Ok([100. - y as f64 * 0.25, x as f64 * 0.5, 1e16 + z as f64]);
         let min = [98.5, 1.5, 1e16 + 2.];
         let max = [99.5, 3.5, 1e16 + 4.];
         let (start, end) = separable_bounds(shape, min, max, map).context("separable")?;
@@ -358,8 +351,12 @@ mod tests {
         let mut snapshot = crate::session::workspace::tests::pet::classic_pet(&path)?;
         let image = RegisteredImage::Secondary(0);
         for matrix in [
-            [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.],
-            [0., -1., 0., 100., 1., 0., 0., -5., 0., 0., 1., 7., 0., 0., 0., 1.],
+            [
+                1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.,
+            ],
+            [
+                0., -1., 0., 100., 1., 0., 0., -5., 0., 0., 1., 7., 0., 0., 0., 1.,
+            ],
             {
                 let (sin, cos) = 0.3_f64.sin_cos();
                 [
