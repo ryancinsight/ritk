@@ -269,7 +269,7 @@ impl NativeViewerSession {
         self.series_browser = None;
         self.primary_series_index = None;
         self.study_root = None;
-        self.exported_copy = None;
+        self.invalidate_export();
         self.reset_comparison();
         self.install_registered(state, projection, views);
         Ok(())
