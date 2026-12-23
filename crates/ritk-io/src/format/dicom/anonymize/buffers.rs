@@ -1,5 +1,5 @@
 //! Atomic in-memory equivalent of a selected directory export.
-use super::{coded_study, study::source_identifiers, verify, AnonymizeOptions};
+use super::{coded_study, study::source_identifiers, verify, AnonymizeOptions, TextMaskReport};
 use crate::format::dicom::export_source::numbered_instance_path;
 use anyhow::{ensure, Result};
 use ritk_dicom::{dataset::DicomFile, ParseBudget};
@@ -15,13 +15,44 @@ pub fn anonymize_dicom_buffers(
     files: Vec<(&Path, &[u8])>,
     options: &AnonymizeOptions,
 ) -> Result<Vec<(String, Vec<u8>)>> {
-    export(files, options, None)
+    export(
+        files,
+        options,
+        None,
+        None,
+        &mut super::text_masking::AllLines,
+    )
+}
+
+type DicomCopies = Vec<(String, Vec<u8>)>;
+
+/// As [`anonymize_dicom_buffers`] with the same pixel masking and rejection
+/// rules as [`super::anonymize_dicom_selection_with_text_masking`].
+/// Every exported image still requires visual review before sharing.
+///
+/// # Errors
+/// Fails the complete selection on any unsupported or unverified object.
+pub fn anonymize_dicom_buffers_with_text_masking(
+    files: Vec<(&Path, &[u8])>,
+    options: &AnonymizeOptions,
+) -> Result<(DicomCopies, TextMaskReport)> {
+    let mut report = TextMaskReport::default();
+    let copies = export(
+        files,
+        options,
+        None,
+        Some(&mut report),
+        &mut super::text_masking::AllLines,
+    )?;
+    Ok((copies, report))
 }
 
 pub(super) fn export(
     mut files: Vec<(&Path, &[u8])>,
     options: &AnonymizeOptions,
     mut audit: Option<&mut coded_study::Audit>,
+    mut report: Option<&mut TextMaskReport>,
+    editor: &mut impl super::TextMaskEditor,
 ) -> Result<Vec<(String, Vec<u8>)>> {
     ensure!(!files.is_empty(), "no instances selected");
     files.sort_by_key(|(path, _)| *path);
@@ -37,7 +68,19 @@ pub(super) fn export(
         if !super::study::exportable(&source, options)? {
             continue;
         }
-        let (object, _, original) = coded_study::rewrite(source, options, audit.as_deref_mut())?;
+        let (object, _, original) =
+            coded_study::rewrite(source, options, audit.as_deref_mut(), |object| {
+                if let Some(mask) = report.as_deref_mut() {
+                    mask.apply(
+                        object,
+                        options,
+                        editor,
+                        None::<&mut super::text_masking::ProgressFn>,
+                    )
+                } else {
+                    Ok(())
+                }
+            })?;
         let mut output = Vec::new();
         object.write_all(&mut output)?;
         if let (Some(audit), Some(original)) = (audit.as_deref_mut(), original) {

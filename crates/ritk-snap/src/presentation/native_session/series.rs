@@ -55,7 +55,7 @@ impl NativeViewerSession {
         self.load_study_path(path)?;
         self.clear_registered();
         self.study_root = Some(path.to_path_buf());
-        self.exported_copy = None;
+        self.invalidate_export();
         Ok(())
     }
 
@@ -103,6 +103,8 @@ impl NativeViewerSession {
         #[cfg(target_arch = "wasm32")]
         {
             self.web_export = None;
+            self.web_review = None;
+            self.window_chrome.preview = None;
         }
         self.window_chrome.clear_subject();
         self.primary_series_index = Some(browser.active_index());

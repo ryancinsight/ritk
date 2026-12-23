@@ -14,10 +14,11 @@ mod retention;
 
 use super::{
     buffers, study, AnonymizationProfile, AnonymizeOptions, StudyAnonymizeError,
-    StudyAnonymizeReport,
+    StudyAnonymizeReport, TextMaskReport,
 };
 pub(super) use retention::{rewrite, Audit};
 use ritk_dicom::dataset::{DicomFile, DicomTag as Tag};
+use std::ops::ControlFlow;
 use std::path::Path;
 
 /// Verified output with the provenance of its study clock. Debug
@@ -57,6 +58,10 @@ pub enum CodedExportError {
     Clock,
     #[error("Burned-in annotation flag. Check pixels at the source.")]
     Annotation,
+    #[error("Text masking cancelled. Copy removed.")]
+    Cancelled,
+    #[error("Text masking requires native uncompressed pixel data. Check the source.")]
+    TextMasking,
     #[error("Metadata verification failed. Check the source with engineering.")]
     Verification,
     #[error("Check the source selection and use a separate empty output folder.")]
@@ -65,6 +70,25 @@ pub enum CodedExportError {
     Cleanup,
     #[error("Could not generate fresh identifiers.")]
     Randomness,
+}
+
+/// Reduce a transaction error to a diagnostic that cannot expose source data.
+impl From<StudyAnonymizeError> for CodedExportError {
+    fn from(error: StudyAnonymizeError) -> Self {
+        match error {
+            StudyAnonymizeError::MaskingCancelled => CodedExportError::Cancelled,
+            StudyAnonymizeError::TextMasking => CodedExportError::TextMasking,
+            StudyAnonymizeError::Retained { .. } => CodedExportError::Cleanup,
+            StudyAnonymizeError::BurnedAnnotation => CodedExportError::Annotation,
+            StudyAnonymizeError::Verification(_) => CodedExportError::Verification,
+            StudyAnonymizeError::Instance { source, .. } => source
+                .downcast_ref::<CodedExportError>()
+                .copied()
+                .unwrap_or(CodedExportError::Verification),
+            StudyAnonymizeError::Unreadable { source, .. } => safe_error(&source),
+            _ => CodedExportError::Files,
+        }
+    }
 }
 
 /// A validated, operator-supplied subject code for a single CT or MRI study.
@@ -122,29 +146,79 @@ impl CodedStudyProfile {
         paths: &[&Path],
         output: &Path,
     ) -> Result<CodedStudyExport<StudyAnonymizeReport>, CodedExportError> {
+        self.write_selection(
+            root,
+            paths,
+            output,
+            None::<super::text_masking::ProgressFn>,
+            &mut super::text_masking::AllLines,
+        )
+        .map(|(copy, _)| copy)
+    }
+
+    /// Produce a coded review copy with detected text lines overwritten.
+    /// This changes image values. Do not use where original pixels are required.
+    /// Review every image for missed text and obscured anatomy before sharing.
+    ///
+    /// # Errors
+    /// All [Self::export_selection] checks apply, including rejection of flagged
+    /// images. Reject unsupported layouts. Break after any frame or after
+    /// verification to cancel and roll back the entire selection.
+    pub fn export_selection_with_text_masking(
+        self,
+        root: &Path,
+        paths: &[&Path],
+        output: &Path,
+        progress: impl FnMut(TextMaskReport) -> ControlFlow<()>,
+    ) -> Result<(CodedStudyExport<StudyAnonymizeReport>, TextMaskReport), CodedExportError> {
+        self.write_selection(
+            root,
+            paths,
+            output,
+            Some(progress),
+            &mut super::text_masking::AllLines,
+        )
+    }
+
+    /// Apply the supplied local editor to each admitted frame before writing.
+    /// # Errors
+    /// As for [Self::export_selection_with_text_masking]. Invalid edits roll back the export.
+    pub fn export_selection_with_editor(
+        self,
+        root: &Path,
+        paths: &[&Path],
+        output: &Path,
+        progress: impl FnMut(TextMaskReport) -> ControlFlow<()>,
+        editor: &mut impl super::TextMaskEditor,
+    ) -> Result<(CodedStudyExport<StudyAnonymizeReport>, TextMaskReport), CodedExportError> {
+        self.write_selection(root, paths, output, Some(progress), editor)
+    }
+
+    fn write_selection(
+        self,
+        root: &Path,
+        paths: &[&Path],
+        output: &Path,
+        progress: Option<impl FnMut(TextMaskReport) -> ControlFlow<()>>,
+        editor: &mut impl super::TextMaskEditor,
+    ) -> Result<(CodedStudyExport<StudyAnonymizeReport>, TextMaskReport), CodedExportError> {
         let mut audit = Audit::default();
-        let output = study::export(
+        let (output, counts) = study::export(
             root,
             output,
             &self.options()?,
             Some(paths),
             Some(&mut audit),
-        )
-        .map_err(|e| match e {
-            StudyAnonymizeError::Retained { .. } => CodedExportError::Cleanup,
-            StudyAnonymizeError::BurnedAnnotation => CodedExportError::Annotation,
-            StudyAnonymizeError::Verification(_) => CodedExportError::Verification,
-            StudyAnonymizeError::Instance { source, .. } => source
-                .downcast_ref::<CodedExportError>()
-                .copied()
-                .unwrap_or(CodedExportError::Verification),
-            StudyAnonymizeError::Unreadable { source, .. } => safe_error(&source),
-            _ => CodedExportError::Files,
-        })?;
-        Ok(CodedStudyExport {
-            output,
-            clock: audit.clock,
-        })
+            progress,
+            editor,
+        )?;
+        Ok((
+            CodedStudyExport {
+                output,
+                clock: audit.clock,
+            },
+            counts,
+        ))
     }
 
     /// Export verified, neutral Part 10 files in source path order in memory.
@@ -155,8 +229,42 @@ impl CodedStudyProfile {
         self,
         files: Vec<(&Path, &[u8])>,
     ) -> Result<CodedStudyExport<CodedStudyFiles>, CodedExportError> {
+        self.write_buffers(files, None, &mut super::text_masking::AllLines)
+    }
+
+    /// In-memory equivalent of [Self::export_selection_with_text_masking].
+    /// The output contains modified image values and requires visual review.
+    ///
+    /// # Errors
+    /// Reject the whole study if any source cannot be scanned or verified.
+    pub fn export_buffers_with_text_masking(
+        self,
+        files: Vec<(&Path, &[u8])>,
+    ) -> Result<(CodedStudyExport<CodedStudyFiles>, TextMaskReport), CodedExportError> {
+        self.export_buffers_with_editor(files, &mut super::text_masking::AllLines)
+    }
+
+    /// Return verified coded copies with masks selected on the source pixels.
+    /// # Errors
+    /// Reject the entire selection on a failed edit, admission or readback.
+    pub fn export_buffers_with_editor(
+        self,
+        files: Vec<(&Path, &[u8])>,
+        editor: &mut impl super::TextMaskEditor,
+    ) -> Result<(CodedStudyExport<CodedStudyFiles>, TextMaskReport), CodedExportError> {
+        let mut counts = TextMaskReport::default();
+        let copy = self.write_buffers(files, Some(&mut counts), editor)?;
+        Ok((copy, counts))
+    }
+
+    fn write_buffers(
+        self,
+        files: Vec<(&Path, &[u8])>,
+        report: Option<&mut TextMaskReport>,
+        editor: &mut impl super::TextMaskEditor,
+    ) -> Result<CodedStudyExport<CodedStudyFiles>, CodedExportError> {
         let mut audit = Audit::default();
-        let output = buffers::export(files, &self.options()?, Some(&mut audit))
+        let output = buffers::export(files, &self.options()?, Some(&mut audit), report, editor)
             .map_err(|e| safe_error(&e))?;
         Ok(CodedStudyExport {
             output,
@@ -166,6 +274,12 @@ impl CodedStudyProfile {
 }
 
 fn safe_error(error: &anyhow::Error) -> CodedExportError {
+    if matches!(
+        error.downcast_ref::<StudyAnonymizeError>(),
+        Some(StudyAnonymizeError::TextMasking)
+    ) {
+        return CodedExportError::TextMasking;
+    }
     if matches!(
         error.downcast_ref::<StudyAnonymizeError>(),
         Some(StudyAnonymizeError::BurnedAnnotation)

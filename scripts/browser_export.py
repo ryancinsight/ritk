@@ -1,6 +1,7 @@
 """Exercise the packaged browser's Part 10 export boundary on synthetic MR studies."""
 
 from io import BytesIO
+from struct import pack_into
 from zipfile import ZipFile
 
 from pydicom import dcmread
@@ -54,7 +55,79 @@ def verify_export_framing(case, page, url, root, study):
         state = case.after_paint(page)
         case.assertEqual((state["exportAvailable"], len(downloads) - before), (False, 0))
 
+    def masking():
+        # A high-contrast "HID" stamp on the middle slice only. The source
+        # denies burned-in annotation. Check every stored sample in both ZIPs.
+        stamp = ["#.#.###.##.", "#.#..#..#.#", "###..#..#.#", "#.#..#..#.#", "#.#.###.##."]
+        source = sources[1]
+        pixels = bytearray(source.PixelData)
+        for y, line in enumerate(stamp, 31):
+            for x, mark in enumerate(line, 9):
+                if mark == "#":
+                    pack_into("<H", pixels, 2 * (80 * y + x), 65535)
+        source.PixelData = bytes(pixels)
+        source.BurnedInAnnotation = "NO"
+        source.save_as(files[1], enforce_file_format=True)
+        expected = bytearray(pixels)
+        for y in range(29, 38):
+            expected[2 * (80 * y + 7):2 * (80 * y + 22)] = bytes(30)
+        state = case.load_study(page, url, files)
+        case.assertFalse(state["maskBurnedText"])
+        menu(5)
+        case.assertTrue(case.after_paint(page)["maskBurnedText"])
+        for row, profile in [(0, "Basic"), (3, "Strict")]:
+            with page.expect_download() as event:
+                menu(row)
+            case.assertEqual(event.value.suggested_filename, f"AsterSlice-{profile}-Masked-Review.zip")
+            with ZipFile(event.value.path()) as archive:
+                case.assertEqual(len(archive.namelist()), 3)
+                for i, name in enumerate(sorted(archive.namelist())):
+                    copy = dcmread(BytesIO(archive.read(name)))
+                    case.assertEqual(copy.PixelData, expected if i == 1 else sources[i].PixelData)
+                    case.assertEqual(copy.PatientID, "ANON001")
+        # Review zero-candidate frames too. Cancel once after the first
+        # edit, then verify exactly which approved pixels survive in the ZIP.
+        menu(6)
+        case.assertTrue(case.after_paint(page)["reviewMasks"])
+        before = len(downloads)
+        for cancel in (True, False):
+            menu(0)
+            state = case.after_paint(page)
+            case.assertEqual(state["reviewFrame"], 1)
+            case.assertFalse(state["exportAvailable"])
+            page.mouse.move(720, 455)
+            page.mouse.down()
+            page.mouse.move(740, 475)
+            page.mouse.up()
+            page.keyboard.press("Enter")
+            case.assertEqual(case.after_paint(page)["reviewFrame"], 2)
+            if cancel:
+                page.keyboard.press("Escape")
+                case.assertIsNone(case.after_paint(page)["reviewFrame"])
+                case.assertEqual(len(downloads), before)
+                continue
+            page.mouse.click(465, 387)
+            page.keyboard.press("Enter")
+            case.assertEqual(case.after_paint(page)["reviewFrame"], 3)
+            case.assertEqual(len(downloads), before)
+            with page.expect_download() as event:
+                page.keyboard.press("Enter")
+            edited = bytearray(sources[0].PixelData)
+            for y in range(40, 43):
+                edited[2 * (80*y + 40):2 * (80*y + 43)] = bytes(6)
+            with ZipFile(event.value.path()) as archive:
+                case.assertEqual(len(archive.namelist()), 3)
+                for i, name in enumerate(sorted(archive.namelist())):
+                    copy = dcmread(BytesIO(archive.read(name)))
+                    case.assertEqual(copy.PixelData, edited if i == 0 else sources[i].PixelData)
+        menu(5)
+        state = case.after_paint(page)
+        case.assertFalse(state["maskBurnedText"])
+        case.assertFalse(state["exportAvailable"])
+        success("Strict", series=True)
+
     try:
+        masking()
         # DICM at offset zero already passes the strict parser. Both forms
         # retain the source file meta required for a verified export.
         case.load_study(page, url, files)

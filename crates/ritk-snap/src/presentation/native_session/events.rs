@@ -430,6 +430,8 @@ impl NativeViewerSession {
         #[cfg(not(target_arch = "wasm32"))]
         let frame_changed = self.poll_histograms() || frame_changed;
         #[cfg(not(target_arch = "wasm32"))]
+        let frame_changed = self.poll_masking() || frame_changed;
+        #[cfg(not(target_arch = "wasm32"))]
         let card_changed =
             !terminal && !chrome_exit && !viewer_exit && !self.minimized && self.poll_card();
         #[cfg(not(target_arch = "wasm32"))]
