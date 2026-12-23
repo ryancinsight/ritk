@@ -1,5 +1,9 @@
 # RITK stable-release qualification record
 
+### AsterSlice 0.10.1 Windows launch (unreleased)
+
+- [ ] [patch] Exercise [detached and terminal launches](../scripts/windows/check_aster_launch.py), error dialogs, opt-in consoles and redirected output with the built Windows binary.
+
 ### AsterSlice 0.10.0 desktop preview and ritk-io 0.16.0 (crate unreleased)
 
 - [x] [minor] Verify the [desktop release](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.10.0) at `bb4c0a1d4`. All four public downloads matched the local files. The extracted Apple silicon bundle passed strict signature verification, reported 0.10.0 and rendered both public phantoms. The ad hoc signature carries no notarization.

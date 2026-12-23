@@ -13,6 +13,9 @@ system and intended use separately. A successful export cannot authorize a trans
 
 ## Open and inspect one study
 
+Starting with 0.10.1, the Windows viewer opens without a console. To collect
+diagnostics, run `./asterslice.exe --console` in PowerShell.
+
 1. On the approved workstation, choose **File → Open Study...**. Open the
    complete source image folder. Keep plans, reports, videos and the subject
    key separate. Never upload identifiable files to a demonstration site.
