@@ -46,6 +46,10 @@ fn anonymize_menu_starts_one_study_flow_and_separates_advanced_profiles() {
         layout.action_at(356.0, 156.0, None),
         Some(WindowAction::OpenMenu(Menu::Anonymize))
     );
+    assert_eq!(
+        layout.action_at(356.0, 184.0, None),
+        Some(WindowAction::ToggleBurnedText)
+    );
     for (y, scope, profile) in [
         (44.0, AnonymizationScope::Study, Deidentification::Basic),
         (72.0, AnonymizationScope::Study, Deidentification::Strict),
