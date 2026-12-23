@@ -1,6 +1,6 @@
 # RITK execution backlog
 
-[patch] AsterSlice 0.13.1 uses the [released RITK libraries](docs/ritk-stable-qualification.md#asterslice-0131-desktop-preview). Check both packaged applications, the PDF and hashes. Keep independent receiving-site tests separate from local export checks.
+[patch] [AsterSlice 0.13.1](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.13.1) uses RITK I/O 0.19.0. The [public downloads and full-volume checks](docs/ritk-stable-qualification.md#asterslice-0131-desktop-preview) passed. Repeat the desktop tests on Windows 10 and 11. Verify CT delivery and MRI planning separately on the receiving workstation.
 
 [patch] AsterSlice 0.12.1 and ritk-io 0.18.0 — Repeat the [desktop checks](backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md) on Windows 10 and 11 and verify image count, geometry and pixel values on the receiving system. [Local OCR and frame review](docs/manual/dicom-workflow.md#mask-burned-in-text) obscured all scored fields in [24 returned MIDI-B blocks](docs/manual/development.md#midi-b-results). Changed pixels fell 24.8% across [13 radiographs](docs/manual/dicom-workflow.md#datasets-and-validation), with overlap remaining in all 13. Before distribution, have a qualified reader check tissue, initials, isolated names, the CT index and faint, mixed-intensity or clipped lettering on independent scanner layouts.
 
