@@ -142,7 +142,7 @@ mod tests {
     use arrayvec::ArrayString;
     use std::sync::Arc;
 
-    fn scalar_volume() -> crate::LoadedVolume {
+    pub(super) fn scalar_volume() -> crate::LoadedVolume {
         crate::LoadedVolume {
             data: Arc::new(vec![0.0, 50.0, 100.0, 200.0, 300.0, 400.0]),
             shape: [3, 1, 2],
@@ -401,3 +401,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod interactive_tests;
