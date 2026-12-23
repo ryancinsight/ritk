@@ -287,6 +287,8 @@ impl RegisteredViewer {
             }
         };
         let base_map = map(base);
+        let overlay_map = overlay.map_or(primary_colormap, map);
+        let alpha = (view.opacity * 255.0).round() as u8;
         let needs_reference = base != 0 || overlay.is_some_and(|index| index != 0);
         rgba.clear();
         rgba.try_reserve_exact(count.checked_mul(4).context("RGBA size overflow")?)?;
@@ -305,9 +307,9 @@ impl RegisteredViewer {
                     .unwrap_or([0, 0, 0, 255]);
                 if let Some(index) = overlay
                     && let Some(mut color) =
-                        self.pixel(index, voxel, reference, primary_window, map(index))?
+                        self.pixel(index, voxel, reference, primary_window, overlay_map)?
                 {
-                    color[3] = (view.opacity * 255.0).round() as u8;
+                    color[3] = alpha;
                     crate::presentation::compose_label_pixel(&mut pixel, color);
                 }
                 if view.labels_visible && view.label_opacity > 0.0 {
