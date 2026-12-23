@@ -228,3 +228,61 @@ fn iterative_stops_after_a_pass_that_fills_nothing() {
     let old = filt().with_candidates(HoleFillCandidates::NonForeground);
     assert_eq!(host_vals(&old.apply_iterative(&img, 5)), vec![0.0; 9]);
 }
+
+/// The default candidate rule follows the predicate: ITK's rule for
+/// `Exactly` (SimpleITK parity), the predicate's class for `Above`, which ITK
+/// does not have. An explicit choice is kept.
+#[test]
+fn by_predicate_resolves_per_foreground_kind() {
+    use HoleFillCandidates::{BackgroundValue, ByPredicate, NonForeground};
+    let exactly = Foreground::default();
+    let above = Foreground::BINARY_MASK;
+    assert_eq!(filt().candidates, ByPredicate);
+    assert_eq!(ByPredicate.resolve(exactly), BackgroundValue);
+    assert_eq!(ByPredicate.resolve(above), NonForeground);
+    for rule in [BackgroundValue, NonForeground] {
+        assert_eq!(rule.resolve(exactly), rule);
+        assert_eq!(rule.resolve(above), rule);
+    }
+    // Later passes read `Exactly(1)` but keep the first pass's rule.
+    let mask = VotingBinaryHoleFillingImageFilter::new([1, 1, 1], 1, above, 0.0);
+    assert_eq!(mask.later_pass().candidates, NonForeground);
+    assert_eq!(filt().later_pass().candidates, BackgroundValue);
+}
+
+/// Under `Foreground::BINARY_MASK` (`v > 0.5`) a sub-threshold value such as
+/// `0.3` is background, so by default it is a candidate: an isolated `0.3`
+/// (corner, no foreground neighbour) stays `0`, and a `0.3` enclosed by `255`
+/// fills (`8 · 3 = 24 ≥ 14`) to `1`. ITK's rule, which has no threshold
+/// predicate, would write the isolated `0.3` as foreground because it is not
+/// `background_value`; it is still available as `BackgroundValue`.
+#[test]
+fn threshold_predicate_keeps_sub_threshold_values_as_background() {
+    let at = |y: usize, x: usize| y * 5 + x;
+    let mut v = vec![0.0f32; 25];
+    for y in 1..4 {
+        for x in 1..4 {
+            v[at(y, x)] = 255.0;
+        }
+    }
+    v[at(2, 2)] = 0.3; // enclosed: fills
+    v[at(0, 0)] = 0.3; // isolated: stays background
+    let img = ts::make_image::<f32, B, 3>(v.clone(), [1, 5, 5]);
+
+    let mut expected: Vec<f32> = v.iter().map(|&x| f32::from(x > 0.5)).collect();
+    expected[at(2, 2)] = 1.0;
+    let filter =
+        VotingBinaryHoleFillingImageFilter::new([1, 1, 1], 1, Foreground::BINARY_MASK, 0.0);
+    assert_eq!(host_vals(&filter.apply(&img)), expected);
+    let explicit = filter.with_candidates(HoleFillCandidates::NonForeground);
+    assert_eq!(host_vals(&explicit.apply(&img)), expected);
+    let native = filter
+        .apply_iterative_native(&img, 3, &B::default())
+        .expect("host-addressable image");
+    assert_eq!(host_vals(&native), expected);
+
+    let mut itk = expected.clone();
+    itk[at(0, 0)] = 1.0;
+    let itk_rule = filter.with_candidates(HoleFillCandidates::BackgroundValue);
+    assert_eq!(host_vals(&itk_rule.apply(&img)), itk);
+}

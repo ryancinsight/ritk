@@ -18,14 +18,21 @@
 //! voxels for which `F` holds, `fg_out` is [`Foreground::output_value`] and the
 //! candidate predicate `C` is chosen by [`HoleFillCandidates`]:
 //!
-//! - [`HoleFillCandidates::BackgroundValue`] (default, ITK): `C(v) ⇔ v = bg`.
-//!   Only voxels equal to `background_value` can be filled; every other value,
+//! - [`HoleFillCandidates::BackgroundValue`] (ITK): `C(v) ⇔ v = bg`. Only
+//!   voxels equal to `background_value` can be filled; every other value,
 //!   including a label that is neither foreground nor background, is written as
 //!   `fg_out`.
 //! - [`HoleFillCandidates::NonForeground`] (ritk before #1651): `C(v) ⇔ ¬F(v)`.
 //!   Any voxel that is not foreground can be filled; a candidate that does not
 //!   fill is written as `bg`, so a non-foreground, non-background value becomes
 //!   background unless its neighbours fill it.
+//! - [`HoleFillCandidates::ByPredicate`] (default) picks one of the two from
+//!   the predicate. [`Foreground::Exactly`] takes the ITK rule, so SimpleITK
+//!   parity holds. [`Foreground::Above`] takes `NonForeground`: ITK has no
+//!   threshold predicate, and its rule would write a sub-threshold value such
+//!   as `0.3` under `v > 0.5` as foreground, which the predicate classes as
+//!   background. Under `NonForeground` every voxel keeps the predicate's class
+//!   unless it fills.
 //!
 //! [`Foreground::Exactly`] is ITK's `ForegroundValue` equality (the SimpleITK
 //! parity path); [`Foreground::BINARY_MASK`] (`v > 0.5`) lets a `255` mask
@@ -49,8 +56,8 @@
 //! `Modules/Segmentation/LabelVoting/include/itkVotingBinaryHoleFillingImageFilter.hxx`
 //! (unchanged from v4.13 to v5.4) votes only when the centre pixel equals
 //! `BackgroundValue`, and its `else` branch writes `ForegroundValue` for every
-//! other centre value; [`HoleFillCandidates::BackgroundValue`] is that rule
-//! (#1651). `BirthThreshold` is set in `BeforeThreadedGenerateData` as
+//! other centre value; [`HoleFillCandidates::BackgroundValue`] is that rule,
+//! and the default for [`Foreground::Exactly`] (#1651). `BirthThreshold` is set in `BeforeThreadedGenerateData` as
 //! `(W − 1) / 2 + MajorityThreshold`, with a `ZeroFluxNeumannBoundaryCondition`
 //! (the clamp above). Unlike [`super::voting_binary::VotingBinaryImageFilter`]
 //! (which uses a shrink window), this clamps the boundary to match ITK on 2-D
@@ -67,20 +74,40 @@ use ritk_tensor_ops::{extract_vec_infallible, rebuild};
 
 /// Which voxels a voting hole-filling pass may fill.
 ///
-/// Both choices write binary output `{bg, fg_out}`; they differ only for input
+/// Every choice writes binary output `{bg, fg_out}`; they differ only for input
 /// values that are neither foreground nor `background_value`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HoleFillCandidates {
+    /// [`BackgroundValue`](Self::BackgroundValue) for [`Foreground::Exactly`]
+    /// (ITK, SimpleITK parity) and [`NonForeground`](Self::NonForeground) for
+    /// [`Foreground::Above`], so a sub-threshold value is never written as
+    /// foreground unless it fills.
+    #[default]
+    ByPredicate,
     /// Only voxels equal to `background_value` are filled; every other voxel is
     /// written as foreground. This is ITK's rule
     /// (`itkVotingBinaryHoleFillingImageFilter.hxx`, `ThreadedGenerateData`) and
     /// the SimpleITK parity path.
-    #[default]
     BackgroundValue,
     /// Every voxel the [`Foreground`] predicate rejects is a candidate, and a
     /// candidate that does not fill is written as `background_value`. This was
     /// ritk's only behaviour before #1651; choose it to keep that output.
     NonForeground,
+}
+
+impl HoleFillCandidates {
+    /// The concrete rule for `foreground`: [`ByPredicate`](Self::ByPredicate)
+    /// resolves to [`BackgroundValue`](Self::BackgroundValue) for
+    /// [`Foreground::Exactly`] and [`NonForeground`](Self::NonForeground) for
+    /// [`Foreground::Above`]; the other choices are returned unchanged.
+    #[must_use]
+    pub fn resolve(self, foreground: Foreground) -> Self {
+        match (self, foreground) {
+            (Self::ByPredicate, Foreground::Exactly(_)) => Self::BackgroundValue,
+            (Self::ByPredicate, Foreground::Above(_)) => Self::NonForeground,
+            (rule, _) => rule,
+        }
+    }
 }
 
 /// Voting binary hole-filling filter (ITK `VotingBinaryHoleFillingImageFilter`).
@@ -94,13 +121,16 @@ pub struct VotingBinaryHoleFillingImageFilter {
     pub foreground: Foreground,
     /// Background intensity. ITK default `0.0`.
     pub background_value: f32,
-    /// Which voxels may be filled. Default [`HoleFillCandidates::BackgroundValue`] (ITK).
+    /// Which voxels may be filled. Default [`HoleFillCandidates::ByPredicate`]:
+    /// ITK's rule for [`Foreground::Exactly`], the predicate's class for
+    /// [`Foreground::Above`].
     pub candidates: HoleFillCandidates,
 }
 
 impl VotingBinaryHoleFillingImageFilter {
-    /// Construct with explicit parameters and ITK's
-    /// [`HoleFillCandidates::BackgroundValue`] rule.
+    /// Construct with explicit parameters and the
+    /// [`HoleFillCandidates::ByPredicate`] rule (ITK's for an `f32` or
+    /// [`Foreground::Exactly`] argument).
     pub fn new(
         radius: [usize; 3],
         majority_threshold: usize,
@@ -161,25 +191,41 @@ impl VotingBinaryHoleFillingImageFilter {
     /// [`apply`](Self::apply) and Coeus-native [`apply_native`](Self::apply_native)
     /// paths and both iterative paths.
     fn hole_fill_pass(&self, vals: &[f32], dims: [usize; 3]) -> (Vec<f32>, usize) {
+        let inside = self.foreground.classify(vals);
+        // The candidate rule is matched once per pass, not per voxel, so each
+        // arm is a monomorphic `vote_pass`.
+        match self.candidates.resolve(self.foreground) {
+            HoleFillCandidates::NonForeground => {
+                self.vote_pass(&inside, dims, |flat| !inside[flat])
+            }
+            // `resolve` never returns `ByPredicate`.
+            HoleFillCandidates::BackgroundValue | HoleFillCandidates::ByPredicate => {
+                let bg = self.background_value;
+                self.vote_pass(&inside, dims, |flat| vals[flat] == bg)
+            }
+        }
+    }
+
+    /// One pass with a fixed candidate predicate `is_candidate` over the
+    /// precomputed foreground mask `inside`. Returns the output and the number
+    /// of candidates written as foreground.
+    fn vote_pass<C>(&self, inside: &[bool], dims: [usize; 3], is_candidate: C) -> (Vec<f32>, usize)
+    where
+        C: Fn(usize) -> bool + Send + Sync,
+    {
         let [nz, ny, nx] = dims;
         let [rz, ry, rx] = self.radius;
-        let inside = self.foreground.classify(vals);
         let fg = self.foreground.output_value();
         let bg = self.background_value;
         let window = (2 * rz + 1) * (2 * ry + 1) * (2 * rx + 1);
         let threshold = (window - 1) / 2 + self.majority_threshold;
-        let candidates = self.candidates;
-        let is_candidate = |flat: usize| match candidates {
-            HoleFillCandidates::BackgroundValue => vals[flat] == bg,
-            HoleFillCandidates::NonForeground => !inside[flat],
-        };
 
         let (rz, ry, rx) = (rz as isize, ry as isize, rx as isize);
         let (snz, sny, snx) = (nz as isize, ny as isize, nx as isize);
         let slab = ny * nx;
         // PERF-378-01: parallelise over flat voxel index — clamp-boundary window read
         // is read-only from vals; no inter-voxel write dependency; bit-identical to serial.
-        let out = moirai::map_collect_index_with::<moirai::Adaptive, _, _>(vals.len(), |flat| {
+        let out = moirai::map_collect_index_with::<moirai::Adaptive, _, _>(inside.len(), |flat| {
             if !is_candidate(flat) {
                 return fg;
             }
@@ -208,18 +254,26 @@ impl VotingBinaryHoleFillingImageFilter {
                 bg
             }
         });
-        let filled = (0..out.len())
-            .filter(|&flat| is_candidate(flat) && out[flat] == fg)
-            .count();
+        // ITK's `NumberOfPixelsChanged`: candidates written as foreground.
+        // An integer sum, so the parallel fold equals the serial count.
+        let filled = moirai::fold_reduce_with::<moirai::Adaptive, _, _, _, _>(
+            out.len(),
+            || 0usize,
+            |n, flat| n + usize::from(out[flat] == fg && is_candidate(flat)),
+            |a, b| a + b,
+        );
         (out, filled)
     }
 
     /// The filter for every pass after the first: its predicate is
     /// [`Foreground::output_predicate`], so the next pass recognises the
-    /// binary output of the previous one (identical for `Exactly`).
+    /// binary output of the previous one (identical for `Exactly`), and it
+    /// keeps the first pass's resolved candidate rule, so an `Above` filter
+    /// does not switch to the `Exactly` default after one pass.
     fn later_pass(&self) -> Self {
         Self {
             foreground: self.foreground.output_predicate(),
+            candidates: self.candidates.resolve(self.foreground),
             ..*self
         }
     }
