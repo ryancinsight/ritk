@@ -108,9 +108,11 @@ jobs:
         run: |
           set -euo pipefail
           cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
-          taskset -c "$cpu" "$(cat "$RUNNER_TEMP/candidate.binary")" registered_pet_roi_release_comparison --ignored --nocapture --test-threads=1 | tee evidence/pet-roi.txt
-          grep -F 'registered_pet_roi_release_comparison ... ok' evidence/pet-roi.txt
-          test "$(grep -c '^PET_ROI ' evidence/pet-roi.txt)" -eq 2
+          export RITK_PET_ROI_COMPARISON="$GITHUB_WORKSPACE/evidence/pet-roi.txt"
+          taskset -c "$cpu" "$(cat "$RUNNER_TEMP/candidate.binary")" registered_pet_roi_release_comparison --ignored --nocapture --test-threads=1 | tee evidence/pet-roi-test.txt
+          grep -F 'registered_pet_roi_release_comparison ... ok' evidence/pet-roi-test.txt
+          test "$(grep -c '^PET_ROI ' "$RITK_PET_ROI_COMPARISON")" -eq 2
+          cat "$RITK_PET_ROI_COMPARISON"
       - name: Measure process peak RSS through workspace open, native capture and exit
         shell: bash
         run: |
