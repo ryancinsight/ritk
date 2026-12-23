@@ -1,6 +1,6 @@
 # RITK execution backlog
 
-[minor] AsterSlice 0.11.0 and ritk-io 0.17.0 — [Optional burned-in text masking](docs/manual/dicom-workflow.md#mask-burned-in-text) is implemented for local review. Next, measure missed identifiers and unintended changes by modality on [MIDI-B](https://www.cancerimagingarchive.net/collection/midi-b-test-midi-b-validation/). Retain independent review of every export.
+[minor] AsterSlice 0.11.0 and ritk-io 0.17.0 — [Optional burned-in text masking](docs/manual/dicom-workflow.md#mask-burned-in-text) is implemented for local review. The [MIDI-B results](docs/manual/development.md#midi-b-results) show readable identifying text in 20 of 24 returned patient blocks. Prioritize whole-block review and protection of laterality, measurements and anatomy. Keep masking off by default and review every export.
 
 [minor] AsterSlice 0.10.0 and ritk-io 0.16.0 — [coded CT and MRI study export](backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md) includes an explicit report of missing or previously changed study dates and times. Qualify Windows and Safari and verify nonclinical CT and MRI imports separately on the receiving workstation. Keep [#1335](https://github.com/ryancinsight/ritk/issues/1335), [#1336](https://github.com/ryancinsight/ritk/issues/1336), [#1337](https://github.com/ryancinsight/ritk/issues/1337) and [#1339](https://github.com/ryancinsight/ritk/issues/1339) open for the remaining qualification work.
 

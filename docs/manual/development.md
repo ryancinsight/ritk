@@ -523,10 +523,57 @@ rectangles in this small set, without estimating clinical sensitivity or specifi
 Run the menu, rollback and frame checks with
 `cargo nextest run --locked -p ritk-io -p ritk-snap --lib --tests -E 'test(masking_) | test(burned_in_)'`.
 The [coded CT and MR](../../scripts/browser_anonymization.py) and [Advanced](../../scripts/browser_export.py)
-Chrome tests open the actual ZIPs and compare all samples with independent raster masks. The broader
-[TCIA MIDI-B benchmark](https://www.cancerimagingarchive.net/collection/midi-b-test-midi-b-validation/)
-offers synthetic burned-in identifiers, curated comparators and answer keys.
-Measure residual text and loss of nontext regions separately by modality.
+Chrome tests open the actual ZIPs and compare all samples with independent raster masks.
+
+#### MIDI-B results
+
+The [TCIA MIDI-B validation and test sets](https://doi.org/10.7937/cf2p-aw56)
+contain 53,517 synthetic image instances (71,172 frames) and 64 structured
+reports. The evaluation at `9e5197191` uses the public masked buffer APIs
+for Basic on every image and coded export on CT and MR. It excludes
+structured reports and counts rejected images separately.
+One or both profiles returned 35,763 distinct images. Of 179 that changed,
+141 lost useful label content and 59 had visible anatomy under a mask.
+Eight more had uncertain overlap. These categories can overlap.
+
+| Profile and image type | Input | Returned | Changed | Useful label affected | Visible anatomy overlap |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Basic CR | 66 | 60 | 22 | 12 | 15 |
+| Basic DX | 92 | 84 | 39 | 34 | 32 |
+| Basic planar MG | 23 | 23 | 6 | 3 | 0 |
+| Basic multiframe MG | 52 | 0 | 0 | 0 | 0 |
+| Basic US | 269 | 254 | 96 | 77 | 0 |
+| Basic CT | 11,839 | 3,950 | 0 | 0 | 0 |
+| Basic MR | 8,918 | 4,909 | 12 | 12 | 10 |
+| Basic PT | 32,258 | 20,070 | 0 | 0 | 0 |
+| Coded CT | 11,839 | 6,479 | 1 | 1 | 0 |
+| Coded MR | 8,918 | 5,888 | 14 | 13 | 11 |
+
+Match synthetic and curated SOP Instance UIDs with the TCIA mappings. Check
+all 181 single-frame CR, DX and MG pairs and every changed output. For each
+frame, compare decoded sample values outside the rectangle union and require
+the correct polarity endpoint inside it. Repeat masking off and on for whole
+selections. The 28 selected series cover 648 inputs. A 143-image US series
+passed with masking off and failed as a unit with masking on, even though
+129 of its images passed individually. Per-instance rates do not predict
+which whole studies can be exported.
+
+The paired images show 62 reference edits (35 validation and 27 test), matching
+the [published split](https://doi.org/10.1007/s10278-026-02452-7).
+Of 57 accepted images with reference edits, 27 have at least one edited
+pixel inside a mask. Inspect the content separately. Thirty-seven source images have
+short marks or codes only. The other 25 show a name and two dates. Basic
+rejected one of these 25. On the remaining 24 it hid all three fields on
+four (3/10 validation, 1/14 test), left partial text on 18 and missed two
+blocks entirely. Nineteen retained birth date digits. Even among the 110
+accepted planar images with unchanged reference pixels, 17 lost useful labels.
+
+These are independent paired comparisons. Both SQLite answer key downloads
+reported unavailable content, precluding official scoring. A single AI-assisted
+visual review counted a useful label when a recognizable annotation was damaged,
+and anatomy when a mask crossed tissue or a body contour. Clinical importance
+was not graded. CT and MR supply no clear positive patient blocks in this
+comparison. Never infer privacy from a mask count or a negative annotation flag.
 
 ### Profile ladder and export contract
 

@@ -32,8 +32,15 @@ and [detector contract](crates/ritk-io/src/format/dicom/anonymize/text_masking.m
   reports 196 passed and 57 skipped per crate. The viewer comparison uses rustdoc
   JSON generated from both locked source trees. An independent unpatched consumer
   cannot resolve unpublished ritk-io 0.17.0 on crates.io.
-- [minor] Qualify on MIDI-B and independent site examples. Measure missed labels
-  and unintended changes separately. Check Windows, Safari and receiver compatibility.
+- [minor] The [MIDI-B evaluation](docs/manual/development.md#midi-b-results)
+  at `9e5197191` finds residual text on 20 of 24 exported patient blocks.
+  Among 167 planar outputs, 49 lose useful labels and 47 show visible tissue
+  or contour overlap. The groups overlap on 37 images. Among 12,367 coded
+  CT and MRI outputs, 15 change, including one MRI with 483 non-text signal
+  pixels lost. Neither modality supplies a clear patient block for recall.
+- [minor] Retest whole-block removal and preservation of useful content on
+  independent examples and the official keys when available. Review anatomy
+  with a qualified reader. Check Windows, Safari and receiver compatibility.
   Masked images are unsuitable wherever original image values are mandatory.
   No clinical clearance, registry release or distribution is implied.
 

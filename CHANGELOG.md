@@ -18,6 +18,9 @@
 - Added selected-file and buffer masking for general and coded study exports.
   Native grayscale and RGB frames are scanned locally. Review every modified
   copy for missed identifiers and obscured anatomy. The default keeps pixels.
+- Recorded [MIDI-B results](docs/manual/development.md#midi-b-results) for
+  residual text and unintended masking. Only four of 24 exported name and
+  date blocks were fully obscured.
 
 ## AsterSlice 0.10.0 and ritk-io 0.16.0 (unreleased)
 
