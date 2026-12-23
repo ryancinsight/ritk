@@ -175,3 +175,119 @@ fn registered_vr_transfer_release_comparison() -> anyhow::Result<()> {
     std::fs::write(std::env::var("RITK_VR_TRANSFER_COMPARISON")?, csv)?;
     Ok(())
 }
+
+#[test]
+fn registered_vr_transfer_tile_matches_strided_with_padding_and_partial_tiles() {
+    let wl = WindowLevel::new(127.5, 255.0);
+    for shape in [[1, 16, 16], [4, 17, 19], [180, 17, 19]] {
+        let mut input = volume(shape);
+        let plane = shape[1] * shape[2];
+        let data = Arc::make_mut(&mut input.data);
+        for z in 0..shape[0] {
+            data[z * plane] = f32::NAN;
+            data[z * plane + 1] = f32::INFINITY;
+            data[z * plane + 2] = f32::NEG_INFINITY;
+            data[z * plane + 3] = 255.0;
+            data[z * plane + 4] = 0.0;
+        }
+        let mut expected = vec![0; plane * 4];
+        let mut actual = expected.clone();
+        for padded in [false, true] {
+            if padded {
+                input.padding = ritk_io::StoredPaddingMask::new(input.data.len());
+                for z in 0..shape[0] {
+                    input.padding.try_mark(z * plane).expect("valid padding");
+                }
+            }
+            for invert in [false, true] {
+                let presentation = GrayscalePresentation {
+                    voi_function: VoiLutFunction::LinearExact,
+                    invert,
+                };
+                for map in [NamedColorMap::Grayscale, NamedColorMap::Viridis] {
+                    for alpha in [0.03, 0.06, 0.12] {
+                        direct(&input, presentation, wl, map, alpha, &mut expected);
+                        render_vr_pixels(&input, presentation, wl, map, alpha, &mut actual);
+                        assert_eq!(
+                            actual, expected,
+                            "{shape:?} {padded} {invert} {map:?} {alpha}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The predecessor used the same byte table but visited each ray separately.
+fn predecessor(
+    input: &LoadedVolume,
+    presentation: GrayscalePresentation,
+    wl: WindowLevel,
+    map: NamedColorMap,
+    alpha: f32,
+    rgba: &mut [u8],
+) {
+    let mut table = [([0.0; 3], 0.0); 256];
+    for value in 0_u8..=255 {
+        table[usize::from(value)] = vr_sample(map, alpha, value);
+    }
+    render_vr_pixels_with(input, presentation, wl, rgba, |value| {
+        table[usize::from(value)]
+    });
+}
+
+#[test]
+#[ignore = "explicit same-runner release comparison"]
+fn registered_vr_transfer_tile_release_comparison() -> anyhow::Result<()> {
+    use std::{fmt::Write as _, hint::black_box, time::Instant};
+
+    let wl = WindowLevel::new(127.5, 255.0);
+    let presentation = GrayscalePresentation::default();
+    let mut report = String::from("depth,rows,cols,map,alpha,strided_ns,tiled_ns,tile_bytes\n");
+    for shape in [[64, 128, 128], [64, 512, 512], [256, 512, 512]] {
+        let input = volume(shape);
+        let mut before = vec![0; shape[1] * shape[2] * 4];
+        let mut after = before.clone();
+        for map in [NamedColorMap::Grayscale, NamedColorMap::Viridis] {
+            for alpha in [0.03, 0.12] {
+                predecessor(&input, presentation, wl, map, alpha, &mut before);
+                render_vr_pixels(&input, presentation, wl, map, alpha, &mut after);
+                assert_eq!(before, after);
+                let mut old = [0; 7];
+                let mut new = [0; 7];
+                for i in 0..7 {
+                    for tiled in [i % 2 == 0, i % 2 != 0] {
+                        let start = Instant::now();
+                        if tiled {
+                            render_vr_pixels(&input, presentation, wl, map, alpha, &mut after);
+                            black_box(&after);
+                            new[i] = start.elapsed().as_nanos();
+                        } else {
+                            predecessor(&input, presentation, wl, map, alpha, &mut before);
+                            black_box(&before);
+                            old[i] = start.elapsed().as_nanos();
+                        }
+                    }
+                    assert_eq!(before, after);
+                }
+                old.sort_unstable();
+                new.sort_unstable();
+                writeln!(
+                    report,
+                    "{},{},{},{:?},{},{},{},{}",
+                    shape[0],
+                    shape[1],
+                    shape[2],
+                    map,
+                    alpha,
+                    old[3],
+                    new[3],
+                    std::mem::size_of::<[[f32; 4]; VR_TILE]>()
+                )?;
+            }
+        }
+    }
+    std::fs::write(std::env::var("RITK_VR_TILE_COMPARISON")?, report)?;
+    Ok(())
+}
