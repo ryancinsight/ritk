@@ -20,6 +20,7 @@ use anyhow::{ensure, Context, Result};
 use ritk_annotation::{LabelId, Visibility};
 use std::{collections::HashMap, path::Path};
 
+mod frame;
 mod quantitative;
 
 /// Asset selection by position in this admitted workspace, not by frame ID
@@ -236,6 +237,23 @@ impl RegisteredViewer {
         primary_window: WindowLevel,
         primary_colormap: NamedColorMap,
     ) -> Result<RgbaImage> {
+        let mut rgba = Vec::new();
+        let size = self.render_rgba_into(
+            [pane, axis, slice],
+            primary_window,
+            primary_colormap,
+            &mut rgba,
+        )?;
+        Ok(RgbaImage::new(size, rgba))
+    }
+
+    fn render_rgba_into(
+        &self,
+        [pane, axis, slice]: [usize; 3],
+        primary_window: WindowLevel,
+        primary_colormap: NamedColorMap,
+        rgba: &mut Vec<u8>,
+    ) -> Result<[usize; 2]> {
         let view = self.viewport(pane).context("unknown registered pane")?;
         let shape = self.workspace.primary().shape;
         let (width, height) = axis_slice_dimensions(shape, axis).context("invalid slice axis")?;
@@ -260,7 +278,7 @@ impl RegisteredViewer {
         // lattice. Only a visible secondary acquisition needs patient coordinates.
         let overlay = overlay.filter(|_| view.opacity > 0.0);
         let needs_reference = base != 0 || overlay.is_some_and(|index| index != 0);
-        let mut rgba = Vec::new();
+        rgba.clear();
         rgba.try_reserve_exact(count.checked_mul(4).context("RGBA size overflow")?)?;
         for row in 0..height {
             for col in 0..width {
@@ -296,7 +314,7 @@ impl RegisteredViewer {
                 rgba.extend_from_slice(&pixel);
             }
         }
-        Ok(RgbaImage::new([width, height], rgba))
+        Ok([width, height])
     }
 
     /// The actual window used by the selected base image, for host readouts.
@@ -308,70 +326,6 @@ impl RegisteredViewer {
         } else {
             self.images[index].window
         })
-    }
-
-    /// Return a physically spaced, reading-oriented frame and the exact
-    /// transform a host must use for cursor/annotation mapping. Hosts such as
-    /// OpenSDT need not duplicate RITK's orientation and spacing policy.
-    pub fn render_frame(
-        &self,
-        pane: usize,
-        axis: usize,
-        slice: usize,
-        primary_window: WindowLevel,
-        primary_colormap: NamedColorMap,
-        user_transform: crate::ui::ViewTransform,
-    ) -> Result<(
-        crate::presentation::PresentationFrame,
-        crate::ui::ViewTransform,
-    )> {
-        self.render_frame_with_scratch(
-            [pane, axis, slice],
-            primary_window,
-            primary_colormap,
-            user_transform,
-            &mut super::FrameRenderScratch::default(),
-        )
-    }
-
-    /// Native hosts retain orientation storage per pane, rather than allocating
-    /// a new transformed pixel buffer at every refresh.
-    pub(crate) fn render_frame_with_scratch(
-        &self,
-        selection: [usize; 3],
-        primary_window: WindowLevel,
-        primary_colormap: NamedColorMap,
-        user_transform: crate::ui::ViewTransform,
-        scratch: &mut super::FrameRenderScratch,
-    ) -> Result<(
-        crate::presentation::PresentationFrame,
-        crate::ui::ViewTransform,
-    )> {
-        use crate::presentation::{PresentationFrame, PresentationSpacing};
-        use crate::ui::RotationSteps;
-        let [pane, axis, slice] = selection;
-        let image = self.render(pane, axis, slice, primary_window, primary_colormap)?;
-        let mut frame = PresentationFrame::from_rgba_image(image)?;
-        let primary = self.workspace.primary();
-        let transform = crate::ui::coordinate_system::reading_orientation(
-            axis,
-            &primary.direction,
-            user_transform,
-        );
-        let [dz, dy, dx] = primary.spacing;
-        let [row, column] = match axis {
-            0 => [dy, dx],
-            1 => [dz, dx],
-            2 => [dz, dy],
-            _ => anyhow::bail!("unknown registered slice axis"),
-        };
-        let spacing = PresentationSpacing::try_new(row, column)?;
-        let spacing = match transform.rotation {
-            RotationSteps::Ninety | RotationSteps::TwoSeventy => spacing.swapped(),
-            RotationSteps::Zero | RotationSteps::OneEighty => spacing,
-        };
-        frame.apply_view_transform(transform, spacing, scratch)?;
-        Ok((frame, transform))
     }
 
     // Keep the primary-only hot path independent of fallible registration and

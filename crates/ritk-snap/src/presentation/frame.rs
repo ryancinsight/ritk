@@ -279,6 +279,47 @@ impl PresentationFrame {
         )
     }
 
+    /// Publish a completely sampled source into the retained frame. Identity
+    /// swaps the two allocations; other orientations overwrite the old frame
+    /// only after validating both geometries and reserving capacity.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn replace_oriented_rgba_storage(
+        &mut self,
+        size: [usize; 2],
+        transform: ViewTransform,
+        display_spacing: PresentationSpacing,
+        source: &mut Vec<u8>,
+    ) -> Result<()> {
+        let width = u32::try_from(size[0])?;
+        let height = u32::try_from(size[1])?;
+        let pixels = Self::validate_dimensions(width, height)?;
+        let bytes = pixels.checked_mul(4).context("RGBA byte count overflow")?;
+        if source.len() != bytes {
+            bail!("invalid source RGBA byte count");
+        }
+        if transform.is_identity() {
+            return self.replace_rgba_storage(width, height, display_spacing, source);
+        }
+        let output_size = transform.output_size(size);
+        let output_width = u32::try_from(output_size[0])?;
+        let output_height = u32::try_from(output_size[1])?;
+        let output_pixels = Self::validate_dimensions(output_width, output_height)?;
+        if output_pixels != pixels {
+            bail!("orientation changes RGBA pixel count");
+        }
+        // All shared transform offset checks follow from these validated
+        // dimensions and the bijective flip/rotation. Reserve before writing.
+        self.rgba
+            .try_reserve_exact(bytes.saturating_sub(self.rgba.len()))
+            .context("reserve retained oriented RGBA")?;
+        let actual = apply_to_rgba_into(size, source, transform, &mut self.rgba)?;
+        debug_assert_eq!(actual, output_size);
+        self.width = output_width;
+        self.height = output_height;
+        self.display_spacing = display_spacing;
+        Ok(())
+    }
+
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn apply_zoom_pan(
         &mut self,
