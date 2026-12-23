@@ -5,6 +5,11 @@ on:
       - 'crates/ritk-snap/src/render/mesh_render/raster.rs'
       - '.github/workflows/registered-surface-raster.yml'
   workflow_dispatch:
+    inputs:
+      reference:
+        description: Previous raster commit to compare
+        required: true
+        type: string
 permissions:
   contents: read
 jobs:
@@ -17,7 +22,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          ref: ${{ github.event.pull_request.base.sha || inputs.reference }}
           path: raster-baseline
           persist-credentials: false
           sparse-checkout: crates/ritk-snap/src/render/mesh_render/raster.rs
@@ -34,15 +39,29 @@ jobs:
           git rev-parse HEAD > evidence/candidate-sha.txt
           git -C raster-baseline rev-parse HEAD > evidence/base-sha.txt
           raster=crates/ritk-snap/src/render/mesh_render/raster.rs
+          sha256sum "$raster" "raster-baseline/$raster" > evidence/raster-sources.sha256
+          if cmp -s "$raster" "raster-baseline/$raster"; then
+            echo "The two raster sources are identical" >&2
+            exit 1
+          fi
           cp "$raster" "$RUNNER_TEMP/candidate-raster.rs"
           trap 'cp "$RUNNER_TEMP/candidate-raster.rs" "$raster"' EXIT
           build() {
             cargo test --locked --release -p ritk-snap --lib --no-run --message-format=json > "$RUNNER_TEMP/raster-build.json"
-            python -c 'import json,sys; a=[j["executable"] for j in map(json.loads,open(sys.argv[1])) if j.get("reason")=="compiler-artifact" and j.get("executable")]; assert len(a)==1,a; print(a[0])' "$RUNNER_TEMP/raster-build.json"
+            python - "$RUNNER_TEMP/raster-build.json" <<'PYBUILD'
+          import json, sys
+          with open(sys.argv[1]) as stream:
+              executable, = (j for j in map(json.loads, stream)
+                             if j.get("reason") == "compiler-artifact" and j.get("executable"))
+          if executable["fresh"]:
+              raise SystemExit("Cargo reused the raster executable")
+          print(executable["executable"])
+          PYBUILD
           }
           cp "$(build)" "$RUNNER_TEMP/raster-candidate"
           cp "raster-baseline/$raster" "$raster"
           cp "$(build)" "$RUNNER_TEMP/raster-reference"
+          sha256sum "$RUNNER_TEMP"/raster-{reference,candidate} > evidence/test-binaries.sha256
       - name: Alternate seven paired trials and verify every RGBA byte
         shell: bash
         run: |
