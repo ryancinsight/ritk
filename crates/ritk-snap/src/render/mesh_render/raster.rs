@@ -182,13 +182,19 @@ fn rasterize_projected(
         let dy = fy - sy2;
         let row0 = (sx2 - sx1) * dy;
         let row1 = (sx0 - sx2) * dy;
-        for px in min_x as u32..max_x as u32 + 1 {
-            let fx = px as f32 + 0.5;
-
-            // Keep the product, sum and division in the original order.
-            let dx = fx - sx2;
+        let weights = |px: u32| {
+            let dx = (px as f32 + 0.5) - sx2;
             let b0 = ((sy1 - sy2) * dx + row0) / denom;
             let b1 = ((sy2 - sy0) * dx + row1) / denom;
+            (b0, b1)
+        };
+        let mut start = min_x as u32;
+        let mut end = max_x as u32 + 1;
+        if end - start >= SPAN_PIXELS {
+            (start, end) = trim_row(start, end, weights);
+        }
+        for px in start..end {
+            let (b0, b1) = weights(px);
             let b2 = 1.0 - b0 - b1;
 
             // Test all three edges independently. An unordered weight
@@ -213,3 +219,38 @@ fn rasterize_projected(
         }
     }
 }
+
+// One 64-byte span of RGBA pixels. Short spans retain the scalar scan.
+const SPAN_PIXELS: u32 = 16;
+
+/// Along a row, each of the first two weights is a rounded affine function
+/// divided by a fixed nonzero denominator. Each operation is monotone in its
+/// single variable, including center conversion and subtraction. Thus its
+/// minimum and maximum are attained at the endpoints. Subtracting the two
+/// independent minima gives an upper bound for the third coordinate in
+/// exactly the same rounding order as the fragment test. Skip only when
+/// one upper bound is strictly negative. Leave nonfinite endpoints intact.
+/// The fixed outer endpoints bound a superset of each successive span.
+/// Keep this loop out of the hot path for small triangles.
+#[inline(never)]
+fn trim_row(mut start: u32, mut end: u32, weights: impl Fn(u32) -> (f32, f32)) -> (u32, u32) {
+    let outside = |a: (f32, f32), b: (f32, f32)| {
+        if !(a.0.is_finite() && a.1.is_finite() && b.0.is_finite() && b.1.is_finite()) {
+            return false;
+        }
+        a.0.max(b.0) < 0.0 || a.1.max(b.1) < 0.0 || 1.0 - a.0.min(b.0) - a.1.min(b.1) < 0.0
+    };
+    let left = weights(start);
+    let right = weights(end - 1);
+    while end - start >= SPAN_PIXELS && outside(left, weights(start + SPAN_PIXELS - 1)) {
+        start += SPAN_PIXELS;
+    }
+    while end - start >= SPAN_PIXELS && outside(weights(end - SPAN_PIXELS), right) {
+        end -= SPAN_PIXELS;
+    }
+    (start, end)
+}
+
+#[cfg(test)]
+#[path = "raster/tests.rs"]
+mod tests;
