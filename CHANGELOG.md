@@ -8,6 +8,48 @@
 
 # CHANGELOG
 
+## AsterSlice 0.12.1 (unreleased)
+
+### Fixed
+
+- Limit excess padding around bright printed identifiers on unflagged CR and
+  DX images. Keep the full OCR line and guard high-contrast edges. Retain the
+  previous margin for weak or clipped evidence. The [manual](docs/manual/dicom-workflow.md#datasets-and-validation)
+  records the validation sets, results and remaining risks.
+
+- Wait for the OCR job to finish in the menu regression. Check the portable
+  Windows application with masking off, automatic masking and frame review.
+
+## AsterSlice 0.12.0 and ritk-io 0.18.0 (unreleased)
+
+### Added
+
+- AsterSlice uses embedded OCR for the optional **Mask burned-in text** switch.
+  **Review each frame** lets the operator add, remove, reset and preview masks
+  or cancel before export. Both controls default to off.
+- Added per-frame mask editors to general and coded DICOM exports in ritk-io.
+  The existing line-based APIs retain their behavior.
+
+### Changed
+
+- [MIDI-B](docs/manual/development.md#midi-b-results) shows 24 of 24 returned
+  patient blocks fully obscured and one useful label affected. Short codes
+  may remain, and masks can cover anatomy. Review all copies before sharing.
+
+## AsterSlice 0.11.0 and ritk-io 0.17.0 (unreleased)
+
+### Added
+
+- The study dialog and Advanced menu share an opt-in **Mask burned-in text**
+  switch. Desktop shows progress and supports cancellation. The browser marks
+  the ZIP for review. Clock warnings and existing flag checks still apply.
+- Added selected-file and buffer masking for general and coded study exports.
+  Native grayscale and RGB frames are scanned locally. Review every modified
+  copy for missed identifiers and obscured anatomy. The default keeps pixels.
+- Recorded [MIDI-B results](docs/manual/development.md#midi-b-results) for
+  residual text and unintended masking. Only four of 24 exported name and
+  date blocks were fully obscured.
+
 ## AsterSlice 0.10.1 desktop preview
 
 ### Fixed
