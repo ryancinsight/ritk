@@ -13,6 +13,7 @@
 ### Fixed
 
 - [patch] Open the Windows desktop without a console window. Use `--console` for diagnostics. Detached launches display startup errors and redirected command output remains available.
+
 ## AsterSlice 0.10.0 and ritk-io 0.16.0 (unreleased)
 
 ### Added
