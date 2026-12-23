@@ -342,9 +342,7 @@ fn registered_surface_raster_release_comparison() -> Result<()> {
             let camera = surface_camera(eye, 512, 512);
             let warm = renderer.render_double_sided(&mesh, &camera, &material, &lights);
             let start = Instant::now();
-            let frame = black_box(renderer.render_double_sided(
-                &mesh, &camera, &material, &lights,
-            ));
+            let frame = black_box(renderer.render_double_sided(&mesh, &camera, &material, &lights));
             let elapsed = start.elapsed().as_nanos();
             assert_eq!(warm, frame);
             assert!(frame.chunks_exact(4).any(|p| p[3] == 255));
