@@ -6,7 +6,7 @@
 
 [minor] AsterSlice 0.13.0 and ritk-io 0.19.0 — [coded CT and MRI study export](backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md) converts nine lossless inputs and reports conversions separately from missing or previously changed study dates and times. The [desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.13.0) passed [Windows Server 2025 verification](https://github.com/ryancinsight/ritk/actions/runs/51342924330). Verify Windows 10 and 11, Safari and separate nonclinical CT and MRI imports on the receiving workstation. Keep [#1335](https://github.com/ryancinsight/ritk/issues/1335), [#1336](https://github.com/ryancinsight/ritk/issues/1336), [#1337](https://github.com/ryancinsight/ritk/issues/1337) and [#1339](https://github.com/ryancinsight/ritk/issues/1339) open for the remaining qualification work.
 
-[minor] AsterSlice 0.7.0 — Qualify the [desktop import workflow](backlog/RITK-SNAP-NATIVE-LOAD-001.md) on Windows 10 and 11. Hold ritk-io 0.13.0 outside automatic publication until its registry graph and release are approved.
+[minor] AsterSlice 0.7.0 — Qualify the [desktop import workflow](backlog/RITK-SNAP-NATIVE-LOAD-001.md) on Windows 10 and 11.
 
 [minor] AsterSlice 0.5.0 — Verify standalone previews (#1544) and slice navigation (#1546) on each desktop. Require case-specific registration, contour and pixel privacy review. The local macOS run covers 1,224 viewer tests. Eight external-fixture tests remain unrun.
 
@@ -16,9 +16,9 @@
 
 Target: AsterSlice and RITK 1.0.0. The [sprint plan](docs/ritk-v1-sprint-plan.md) assigns repository and crate versions, dependencies and acceptance criteria. The [stable qualification record](docs/ritk-stable-qualification.md) tracks the release gates. [Executed verification](gap_audit.md#10-candidate-verification) records completed checks.
 
-[major] Hold ritk-codecs 0.9.0 and ritk-dicom 0.7.0 out of automatic publication after [#1444](https://github.com/ryancinsight/ritk/pull/1444). Verify the registry graph and obtain coordinated approval before the RITK I/O consumer release ([ADR 0072](docs/adr/0072-dicom-frame-migration.md)). Keep ritk-filter 0.7.1 and ritk-nifti 0.6.1 outside automatic publication pending registry qualification.
+[major] Release [28 aligned library versions](CHANGELOG.md#ritk-libraries-for-ritk-io-0190) together. Verify tags, archive digests, public API compatibility and a fresh registry build. Use the [qualification record](docs/ritk-stable-qualification.md) to track publication.
 
-[patch] ritk-png 0.6.1 — Keep the RGB depth correction (#1219) outside automatic publication until the package owner approves release.
+[major] ritk-png 0.7.0 includes the RGB depth correction (#1219) and uses Image 0.10.0. Recheck RGB and grayscale channel codes in the registry consumer.
 
 ## Active release sequence
 

@@ -11,6 +11,7 @@
 - [x] [patch] Align the [Windows checks](../scripts/qualify_study/coded.py) with the 0.12.1 dialog. Verify the picker, default mask setting, export and reopen with masking off, automatic masks and frame review. [Windows Server readback](https://github.com/ryancinsight/ritk/actions/runs/51252812538) matched all 409 CT and 94 MRI payloads per mode at `8f1d78363`.
 - [ ] [patch] Confirm site authorization and independent pixel and header review before using any coded copy. Use the [import checklist](../docs/manual/dicom-workflow.md#check-the-copy-before-import).
 - [ ] [patch] Repeat the browser download and extracted-folder reopen on Safari with a redistributable DICOM study.
-- [ ] [patch] Verify independent registry resolution before distributing ritk-io 0.16.0, 0.18.0 or 0.19.0. See the [desktop checks](../docs/ritk-stable-qualification.md).
+- [x] [minor] Preserve 0.18.0 literals and exhaustive patterns while reporting conversion counts for native and browser exports. Check all 24 coded study tests from unpacked 0.19.0 archives.
+- [ ] [patch] Verify exact registry resolution of ritk-io 0.19.0 and the coordinated dependencies without overrides. See the [release checks](../docs/ritk-stable-qualification.md).
 
 [Export evidence](../gap_audit.md#coded-export-qualification) · [Basic and Strict](../gap_audit.md#asterslice-040-export-evidence)

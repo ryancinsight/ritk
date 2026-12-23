@@ -1,15 +1,17 @@
 # RITK stable-release qualification record
 
-### [AsterSlice 0.13.0 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.13.0) and ritk-io 0.19.0 (crate unreleased)
+### [AsterSlice 0.13.0 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.13.0) and ritk-io 0.19.0
 
 - [x] [minor] Verify the [lossless coded export](manual/development.md#lossless-conversion-of-full-studies) on the two complete public phantom studies in local Chrome. Confirm the images and metadata with an independent reader.
-- [x] [minor] Check the [release source](https://github.com/ryancinsight/ritk/commit/5fc395e11b0c16ca5327c184e35503eaaa86434d) against the 0.12.1 tag. AsterSlice passed all 196 applicable minor-version API checks, with 57 skipped. The new ritk-io report field breaks struct literals and exhaustive patterns.
+- [x] [minor] Check the [release source](https://github.com/ryancinsight/ritk/commit/5fc395e11b0c16ca5327c184e35503eaaa86434d) against the 0.12.1 tag. AsterSlice passed all 196 applicable minor-version API checks, with 57 skipped. The preview added a field to the ritk-io result that broke existing literals and exhaustive patterns.
 - [x] [minor] Check the native release library with OpenJPEG inputs and masking off. Independent pydicom readback matched every stored word and all 131,858,432 samples. The extracted Apple silicon application rendered matching frames from the original and compressed studies. Only the text overlays changed when reopening coded copies.
 - [x] [minor] Verify all five public files against the local artifacts. The [Windows package](https://github.com/ryancinsight/ritk/actions/runs/51336604932) passed [six coded readbacks](https://github.com/ryancinsight/ritk/actions/runs/51342924330) on Windows Server 2025. All 409 CT and 94 MRI pixel payloads matched in each mode on unmarked studies. This checks preservation only.
 - [ ] [minor] Qualify converted CT and MR copies separately with the receiving system. Verify Windows 10 and 11 and repeat the browser download on Safari.
-- [ ] [major] Review the [pre-1.0 report change](../gap_audit.md#asterslice-0130-and-ritk-io-0190--coded-lossless-conversion) and verify the 0.19.0 package graph independently before release. Keep ritk-io on publication hold.
+- [x] [minor] Restore two-field results for 0.18.0 callers and separate conversion reports. On the revised code, all 196 applicable minor checks pass with 57 skipped. The [regression](../crates/ritk-io/tests/coded_study/transcode.rs) also verifies the JPEG 2000 output samples.
+- [x] [major] Resolve and compile [the 28 updated libraries](../CHANGELOG.md#ritk-libraries-for-ritk-io-0190) from extracted archives in one external consumer. Require one version per package. All 24 coded study tests passed.
+- [ ] [patch] Match the release tags and archive checksums to the integrated commit. Repeat the external tests from crates.io without path overrides.
 
-Against `e429cd623`, cargo-semver-checks 0.49.0 treats both pre-1.0 increments
+For the original desktop source against `e429cd623`, cargo-semver-checks 0.49.0 treats both pre-1.0 increments
 as incompatible version boundaries and skips 253 checks per package.
 Forcing a minor comparison with default features found one change in ritk-io,
 `constructible_struct_adds_field` for `CodedStudyExport.converted` (195 passed,
@@ -19,7 +21,7 @@ Forcing a minor comparison with default features found one change in ritk-io,
 
 - [x] [patch] Check the [manual](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.12.1/AsterSlice-0.12.1-Anonymization-Manual.pdf) against the coded export. Separate timing notices from failed exports and retain checks for identifiers, study membership and image geometry.
 - [ ] [patch] Complete the [mask review and host checks](../backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md), including independent review of remaining identifiers and anatomy overlap. Keep the [OCR model attribution](../crates/ritk-snap/models/README.md) with redistributed weights.
-- [ ] [minor] Verify ritk-io 0.18.0 with an independent consumer before publication. Keep it out of the automatic publication list.
+- [x] [minor] Retain the 0.18.0 preview as the API baseline. Distribute the combined changes through 0.19.0.
 
 ### AsterSlice 0.10.1 Windows desktop preview
 
