@@ -715,6 +715,7 @@ The cohort release publishes these with the 0.7.0 bump; see [compatibility notes
 - [major] In `ritk.io.anonymize_dicom_dir`, unpack each error as
   `[input_ordinal, reason]`. The first element changes from a source path to
   a one-based integer among counted inputs. Skipped sidecars consume no positions.
+- [major] `ritk.filter.voting_binary_hole_filling` and `voting_binary_iterative_hole_filling` match `sitk.VotingBinaryHoleFilling` and `sitk.VotingBinaryIterativeHoleFilling` on images with values other than `foreground_value` and `background_value`: such voxels come back as `foreground_value` instead of being voted on ([#1651](https://github.com/ryancinsight/ritk/issues/1651)). Pass `candidates="non_foreground"` for the previous output.
 
 ## RITK I/O 0.10.0 — 2026-12-13
 

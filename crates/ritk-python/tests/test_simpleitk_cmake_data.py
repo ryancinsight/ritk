@@ -4780,6 +4780,32 @@ def test_cmake_voting_binary_on_upstream_data(thr):
     assert _eq(r, s), f"VotingBinary (thr={thr}): differs from sitk"
 
 
+@pytest.mark.parametrize("iterative", [False, True], ids=["single", "iterative"])
+def test_cmake_voting_hole_filling_writes_other_labels_as_foreground(iterative):
+    # #1651: VotingBinaryHoleFilling votes only on voxels equal to the
+    # background value and writes ForegroundValue for every other value
+    # (itkVotingBinaryHoleFillingImageFilter.hxx, ThreadedGenerateData). Every
+    # 7th row of the cthead mask's background becomes label 2.
+    _, sim = _cthead_mask()
+    arr = sitk.GetArrayFromImage(sim).astype(np.float32)
+    rows = arr[::7]  # a view: the assignment below edits arr
+    rows[rows == 0] = 2.0
+    ri = ritk.Image(np.ascontiguousarray(arr[None]))
+    si = sitk.Cast(sitk.GetImageFromArray(arr), sitk.sitkUInt8)
+    if iterative:
+        r = ritk.filter.voting_binary_iterative_hole_filling(ri, 1, 5)
+        s = sitk.VotingBinaryIterativeHoleFilling(si, [1, 1, 1], 5)
+        old = ritk.filter.voting_binary_iterative_hole_filling(
+            ri, 1, 5, candidates="non_foreground"
+        )
+    else:
+        r = ritk.filter.voting_binary_hole_filling(ri)
+        s = sitk.VotingBinaryHoleFilling(si, [1, 1, 1])
+        old = ritk.filter.voting_binary_hole_filling(ri, candidates="non_foreground")
+    assert _eq(r, s), "VotingBinaryHoleFilling with a label 2: differs from sitk"
+    assert not _eq(old, s), "non_foreground must keep ritk's pre-#1651 output"
+
+
 @pytest.mark.parametrize("min_size", [0, 50], ids=["all", "min50"])
 def test_cmake_relabel_component_on_upstream_data(min_size):
     # RelabelComponentImageFilter: relabel by descending size. Bit-exact to
