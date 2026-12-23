@@ -1,7 +1,7 @@
 # AsterSlice 0.13.1 and ritk-io 0.19.0 · DICOM export qualification
 
 - [x] [patch] Match 0.13.1 desktop and Cargo versions. Check all published RITK dependencies against the registry and document the [JPEG 2000 decision](../docs/manual/dicom-workflow.md#if-the-image-opens-but-the-coded-export-stops).
-- [ ] [patch] Verify packaged 0.13.1 downloads and compare SHA-256 checksums after publication.
+- [x] [patch] Verify the [five public 0.13.1 downloads](../docs/ritk-stable-qualification.md#asterslice-0131-desktop-preview) against the tested files and GitHub SHA-256 digests. Repeat the unmarked CT and MRI exports in all three mask modes on Windows Server 2025.
 - [x] [minor] Add local OCR and per-frame edits to coded and Advanced exports. Verify cancellation, clock warnings, delivery, reopen and unchanged pixels outside selected regions on macOS and Chrome.
 - [x] [minor] Inspect all changed regions for missed identifiers, damaged labels and tissue overlap in the paired [MIDI-B benchmark](../docs/manual/development.md#midi-b-results). Automatic OCR obscured the three scored fields in all 24 returned patient blocks.
 - [x] [patch] Tighten automatic CR and DX margins and [document the validation sets](../docs/manual/dicom-workflow.md#datasets-and-validation). Repeat all 644 MIDI-B series and inspect the 13 overlaps. Preserve all 72 previously obscured fields.
