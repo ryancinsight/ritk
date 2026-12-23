@@ -211,13 +211,8 @@ fn registered_frame_storage_release_comparison() -> Result<()> {
             };
             let mut old_scratch = FrameRenderScratch::default();
             let mut scratch = FrameRenderScratch::default();
-            let (expected, orientation) = viewer.render_frame_with_scratch(
-                [0, 0, 1],
-                window,
-                map,
-                user,
-                &mut old_scratch,
-            )?;
+            let (expected, orientation) =
+                viewer.render_frame_with_scratch([0, 0, 1], window, map, user, &mut old_scratch)?;
             let mut frame = PresentationFrame::empty();
             for _ in 0..2 {
                 viewer.render_frame_into([0, 0, 1], window, map, user, &mut frame, &mut scratch)?;
