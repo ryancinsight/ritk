@@ -173,7 +173,9 @@ impl RegisteredViewer {
             && axis_separable(volume.direction)
             && graph.transforms.iter().all(|edge| {
                 let m = edge.matrix;
-                axis_separable([m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]])
+                axis_separable([
+                    m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10],
+                ])
             })
         {
             separable_bounds(volume.shape, min_mm, max_mm, map)
@@ -234,7 +236,7 @@ fn native_suv_sample(
     finite_suv(transform, volume, voxel, value)
 }
 
-/* Exact zero structure is required: approximate rotations must not prune. */
+// Exact zero structure is required: approximate rotations must not prune.
 fn axis_separable(matrix: [f64; 9]) -> bool {
     (0..3).all(|axis| {
         (0..3)
@@ -406,7 +408,7 @@ mod tests {
     fn registered_pet_roi_release_comparison() -> Result<()> {
         use crate::session::save_to_file;
         use crate::session::workspace::tests::{fixture_with_shapes, pet::classic_pet};
-        use std::{hint::black_box, time::Instant};
+        use std::{fmt::Write as _, hint::black_box, time::Instant};
 
         let pet_root = tempfile::tempdir()?;
         let pet_path = pet_root.path().join("workspace.json");
@@ -424,6 +426,7 @@ mod tests {
         // scalar fixture; actual Part 10 source admission is tested separately.
         viewer.images[1].suv = Some(suv);
         let image = RegisteredImage::Secondary(0);
+        let mut report = String::new();
         for (name, min, max) in [
             ("small", [-30.5, 62., 40.], [-10.5, 102., 50.]),
             ("large", [-1000., -1000., -1000.], [1000., 2000., 1000.]),
@@ -462,11 +465,13 @@ mod tests {
             }
             full.sort_unstable();
             bounded.sort_unstable();
-            println!(
+            writeln!(
+                report,
                 "PET_ROI {name} full_ns={} bounded_ns={} count={} excluded={}",
                 full[3], bounded[3], expected.count, expected.excluded
-            );
+            )?;
         }
+        std::fs::write(std::env::var("RITK_PET_ROI_COMPARISON")?, report)?;
         Ok(())
     }
 }
