@@ -134,37 +134,13 @@ pub(crate) struct PreparedStudy {
     pub(crate) volume: crate::LoadedVolume,
 }
 
-/// Run discovery and the ranked first-readable selection as a single job.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn start_prepared_study(path: PathBuf) -> StudyOpen<PreparedStudy> {
-    StudyOpen::start(move |cancel| {
-        let catalog = scan_folder_for_series(&path)?;
-        if catalog.total_series() == 0 {
-            bail!("no DICOM series were found");
-        }
-        let mut choices = catalog.iter_series();
-        let (index, volume) = crate::dicom::loader::initial::first_readable_while(
-            catalog.total_series(),
-            move |_| {
-                let item = choices
-                    .next()
-                    .ok_or_else(|| anyhow::anyhow!("study series missing from catalog"))?;
-                crate::dicom::loader::load_volume_from_series_info(&item.acquisition)
-            },
-            || !cancel.load(Ordering::Acquire),
-        )?;
-        Ok(PreparedStudy {
-            path,
-            catalog,
-            index,
-            volume,
-        })
-    })
-}
+pub(crate) mod stream;
 
 #[cfg(test)]
 mod tests {
-    use super::{start_prepared_study, start_study_catalog, StudyOpen, StudyOpenStatus};
+    use super::stream::Import;
+    use super::{start_study_catalog, StudyOpen, StudyOpenStatus};
     use crate::dicom::loader::tests::fixtures;
     use std::sync::mpsc;
     use std::time::Duration;
@@ -228,10 +204,15 @@ mod tests {
             "{failure:#}"
         );
 
-        let mut open = start_prepared_study(root.path().into());
-        let StudyOpenStatus::Ready(study) = open.wait() else {
+        let mut open = Import::start(root.path().into(), false);
+        let StudyOpenStatus::Ready(()) = open.worker.wait() else {
             panic!("decoded study completes");
         };
+        let study = open
+            .take()
+            .expect("published update")
+            .first
+            .expect("decoded study");
         assert_eq!(study.path, root.path());
         assert_eq!(study.index, 1);
         assert_eq!(study.catalog.total_series(), 2);
@@ -246,8 +227,8 @@ mod tests {
         let root = tempfile::tempdir().expect("study directory");
         fixtures::grayscale::write_grayscale_presentation(root.path(), "MONOCHROME3", None)
             .expect("discovery-readable but not displayable acquisition");
-        let mut open = start_prepared_study(root.path().into());
-        let StudyOpenStatus::Failed(diagnostic) = open.wait() else {
+        let mut open = Import::start(root.path().into(), false);
+        let StudyOpenStatus::Failed(diagnostic) = open.worker.wait() else {
             panic!("decode refusal completes");
         };
         assert_eq!(

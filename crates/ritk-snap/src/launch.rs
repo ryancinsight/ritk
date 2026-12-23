@@ -73,8 +73,8 @@ pub struct AppLaunchOptions {
     pub initial_path: Option<PathBuf>,
     /// Optional SeriesInstanceUID selected from the startup DICOM input.
     ///
-    /// This is required when a directory contains more than one acquisition
-    /// and keeps native startup on the same explicit-selection path.
+    /// Explicit selection waits for complete discovery. Interactive folder
+    /// startup without a UID opens the first readable acquisition.
     #[serde(default)]
     pub initial_series_uid: Option<String>,
     /// Save the rendered application frame as PNG and exit.
@@ -132,16 +132,15 @@ pub fn run_app() -> anyhow::Result<()> {
 
 /// Launch the `ritk-snap` native GUI application with startup options.
 ///
-/// With `metis_native`, `initial_path` is opened by RITK before the interactive
-/// Métis host starts. Without a path the viewer starts empty. The user can
+/// Ordinary interactive folders stream into the Métis host. Without a path
+/// the viewer starts empty. The user can
 /// open a study from the File menu or with Ctrl+O. `initial_series_uid`
 /// selects one acquisition after RITK discovery when the path contains several
 /// series. On Windows and macOS, the default launch uses the Métis host. On Linux,
 /// `metis_native` requires `capture` and uses the same retained-frame
 /// lifecycle without creating a window.
-/// Directory paths are also scanned for the DICOM
-/// series browser before the first frame; a requested capture waits for that
-/// load to publish before taking its frame.
+/// Captures and explicit selections wait for complete discovery. Interactive
+/// folder failures appear in the status bar and retain any completed sets.
 ///
 /// # Errors
 /// Returns a host creation/event-loop error. With capture requested, also

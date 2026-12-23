@@ -451,3 +451,35 @@ fn picker_renders_study_column_beneath_the_table_header() {
         .any(|y| (study_left..study_right).any(|x| framebuffer.get_pixel(x, y) != FOCUSED_ROW));
     assert!(has_study_text, "the first row must render its study label");
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn arriving_rows_extend_a_filtered_picker_without_resetting_selection() -> Result<()> {
+    let _trace = crate::tests::trace();
+    let arrange = tracing::info_span!("arrange").entered();
+    let (mut dialog, mut browser, _old) = dialog_with_series(4);
+    dialog.filter.try_push_str("CT").expect("filter");
+    dialog.rebuild_matches(&browser)?;
+    dialog.cursor = 1;
+    dialog.first_visible = 1;
+    let selected = dialog.matches[1];
+    dialog.set_single(selected);
+    let dir = tempfile::tempdir()?;
+    fixtures::write_study(dir.path(), "CT", "2.25.101", &fixtures::SAMPLES)?;
+    fixtures::write_study(dir.path(), "MR", "2.25.102", &fixtures::SAMPLES)?;
+    let more = scan_folder_for_series(dir.path())?;
+    let start = browser.len();
+    drop(arrange);
+    let act = tracing::info_span!("act").entered();
+    let added = browser.append(vec![more], true)?;
+    dialog.extend_matches(&browser, start)?;
+    drop(act);
+    let _check = tracing::info_span!("assert").entered();
+    assert_eq!(added, 2);
+    assert_eq!(dialog.matches.len(), 3);
+    assert_eq!((dialog.cursor, dialog.first_visible), (1, 1));
+    assert_eq!(dialog.selected().as_slice(), &[selected]);
+    assert_eq!(dialog.matches[1], selected);
+    assert_eq!(dialog.matches[2], start);
+    Ok(())
+}

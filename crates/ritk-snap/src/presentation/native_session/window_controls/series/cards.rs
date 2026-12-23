@@ -66,12 +66,23 @@ pub(super) fn render(
         area.width.saturating_sub(130),
     );
     let primary = series_previews.first().copied().flatten();
-    let mut summary = ArrayString::<64>::new();
+    let mut summary = ArrayString::<96>::new();
     if let Some(browser) = browser {
         write!(
             &mut summary,
-            "{} studies  |  {} series",
+            "{} {} · {} {} · {} series",
+            browser.patient_count(),
+            if browser.patient_count() == 1 {
+                "patient"
+            } else {
+                "patients"
+            },
             browser.study_count(),
+            if browser.study_count() == 1 {
+                "study"
+            } else {
+                "studies"
+            },
             browser.len()
         )
         .map_err(|_| anyhow!("series preview summary exceeds its display buffer"))?;

@@ -31,7 +31,7 @@ pub fn read_multiframe_info_from_bytes_with_budget(
     budget: &DicomReadBudget,
 ) -> Result<MultiFrameInfo> {
     let name = name.as_ref();
-    let obj = parse_bytes_with_budget::<NativeBackend>(bytes, &budget.parser())
+    let obj = crate::format::dicom::classic::parse_source(bytes, &budget.parser())
         .with_context(|| format!("failed to parse DICOM multiframe bytes {:?}", name))?;
     read_multiframe_info_from_object(name, &obj)
 }

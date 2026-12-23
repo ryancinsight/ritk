@@ -1,6 +1,8 @@
 <a id="RITK-SNAP-NATIVE-LINK-001"></a>
 # Series comparison checklist
-- target: AsterSlice 0.4.0 [minor]
+- Target AsterSlice 0.7.0 [minor]
+- [x] [minor] Open a comparison during import. Keep a retained reference in either pane and link new panes on publication. Select manual anchors and verify that four 0.625 mm CT steps move the MR series one 2.5 mm step in the [phantom test](../../crates/ritk-snap/src/presentation/native_session/tests/streaming/linked.rs).
+- [x] [patch] Verify the expanded CT grid, shifted origin, cursor, reformats and exact projected ties against [independent plane calculations](../../crates/ritk-snap/src/geometry/patient_stack/tests.rs).
 - outcome: Same-frame series scroll in sync, different-plane panes show cross-reference lines, the 3D cursor works in grids. Series browsing is qualified under the [reading milestone](../../backlog/RITK-SNAP-RADIANT-UI-001.md).
 - acceptance: Native and browser tests check the same screen displacement, relative magnification, window center and width, nearest patient plane and cursor pixels.
 - scope: `crates/ritk-snap/src/presentation/native_session/{display_link,grid_cursor,synchronization}.rs`, `crates/ritk-snap/src/geometry/patient_stack/`

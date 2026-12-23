@@ -1,5 +1,7 @@
 //! Scope and metadata profile shared by desktop and browser exports.
-use ritk_io::format::dicom::anonymize::AnonymizationProfile;
+use ritk_io::format::dicom::anonymize::{
+    AnonymizationProfile, CodedExportError, CodedStudyProfile,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum AnonymizationScope {
@@ -16,13 +18,20 @@ pub(in crate::presentation::native_session) enum Deidentification {
     /// [`AnonymizationProfile::Enhanced`]: those dates and times are emptied
     /// and the study and series descriptions are removed.
     Strict,
+    Coded(CodedStudyProfile),
+}
+
+pub(super) enum ExportPolicy {
+    General(AnonymizationProfile),
+    Coded(CodedStudyProfile),
 }
 
 impl Deidentification {
-    pub(super) const fn profile(self) -> AnonymizationProfile {
+    pub(super) const fn profile(self) -> ExportPolicy {
         match self {
-            Self::Basic => AnonymizationProfile::BasicReplaceUids,
-            Self::Strict => AnonymizationProfile::Enhanced,
+            Self::Basic => ExportPolicy::General(AnonymizationProfile::BasicReplaceUids),
+            Self::Strict => ExportPolicy::General(AnonymizationProfile::Enhanced),
+            Self::Coded(code) => ExportPolicy::Coded(code),
         }
     }
 
@@ -30,6 +39,128 @@ impl Deidentification {
         match self {
             Self::Basic => "Basic",
             Self::Strict => "Strict",
+            Self::Coded(_) => "Coded",
         }
+    }
+}
+
+impl super::NativeViewerSession {
+    pub(super) fn start_study_review(&mut self) {
+        self.end_held_gestures();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.exported_copy = None;
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.web_export = None;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.import.is_some()
+            || self
+                .series_browser
+                .as_ref()
+                .is_some_and(|browser| browser.incomplete || browser.pending.is_some())
+        {
+            self.window_chrome.subject_report(
+                None,
+                "Finish loading the complete study or reopen the source.".into(),
+            );
+            return;
+        }
+        let index = if self.workspace_layout.is_grid() && self.active_panel > 0 {
+            self.compare_panels
+                .get(self.active_panel - 1)
+                .and_then(|p| p.series_index)
+        } else {
+            self.primary_series_index
+        };
+        let choice = index.and_then(|i| self.series_browser.as_ref()?.choice(i));
+        if let Some(choice) = choice
+            && let Some(uid) = choice.study_uid.clone()
+        {
+            let label = match choice.modality.as_ref() {
+                "CT" => "CT",
+                "MR" => "MRI",
+                _ => {
+                    self.window_chrome
+                        .subject_report(None, "Select a classic CT or MRI study.".into());
+                    return;
+                }
+            };
+            if self.series_browser.as_ref().is_some_and(|browser| {
+                browser
+                    .study_choices(&uid)
+                    .any(|item| item.modality != choice.modality)
+            }) {
+                self.window_chrome.subject_report(
+                    None,
+                    "Select one study containing only CT or only MRI.".into(),
+                );
+                return;
+            }
+            self.window_chrome
+                .start_subject(uid, choice.study_series_count, label);
+        } else {
+            self.window_chrome.subject_report(
+                None,
+                "Open a CT or MRI study and select a populated pane first.".into(),
+            );
+        }
+    }
+
+    pub(super) fn run_anonymization(
+        &mut self,
+        scope: AnonymizationScope,
+        level: Deidentification,
+    ) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        let result = self.anonymize_from_dialog(scope, level);
+        #[cfg(target_arch = "wasm32")]
+        let result = {
+            self.end_held_gestures();
+            self.prepare_web_export(scope, level).map(|()| true)
+        };
+        match result {
+            Ok(changed) => changed,
+            Err(error) => {
+                if matches!(level, Deidentification::Coded(_)) {
+                    let safe = error
+                        .downcast_ref::<CodedExportError>()
+                        .copied()
+                        .unwrap_or(CodedExportError::Files);
+                    self.window_chrome.subject_report(None, safe.to_string());
+                    self.active_app_mut().status_message =
+                        "Study export failed. Do not import.".into();
+                } else {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        self.active_app_mut().status_message =
+                            super::deidentify::failure_status(&error);
+                    }
+                    #[cfg(target_arch = "wasm32")]
+                    {
+                        self.active_app_mut().status_message =
+                            "Could not export the selected DICOM data. No copy was prepared."
+                                .into();
+                    }
+                }
+                true
+            }
+        }
+    }
+}
+
+pub(super) fn clock_warning(
+    clock: ritk_io::format::dicom::anonymize::StudyClock,
+) -> Option<&'static str> {
+    match (clock.date_filled, clock.time_filled) {
+        (true, true) => Some("Study date and time filled with 1900-01-01 at 00:00."),
+        (true, false) => Some("Study date filled with 1900-01-01. Original date unknown."),
+        (false, true) => Some("Study time filled with 00:00. Original time unknown."),
+        (false, false) if clock.previously_changed => {
+            Some("Source dates or times were previously changed or removed.")
+        }
+        (false, false) => None,
     }
 }

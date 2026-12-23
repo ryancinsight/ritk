@@ -60,10 +60,6 @@ pub(super) struct NativeViewerObservation {
     pub(super) destroyed: AtomicBool,
     pub(super) final_frame: Mutex<Option<Framebuffer>>,
     pub(super) snapshot: Mutex<Option<PresentationSnapshot>>,
-    /// Unpublished scan and initial decode started by Open Study.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(super) study_open:
-        Mutex<Option<crate::dicom::study_open::StudyOpen<crate::dicom::study_open::PreparedStudy>>>,
 }
 
 pub(super) fn record_state(

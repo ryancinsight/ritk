@@ -1,5 +1,9 @@
 # RITK execution backlog
 
+[minor] AsterSlice 0.10.0 and ritk-io 0.16.0 — [coded CT and MRI study export](backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md) includes an explicit report of missing or previously changed study dates and times. Qualify Windows and Safari and verify nonclinical CT and MRI imports separately on the receiving workstation. Keep [#1335](https://github.com/ryancinsight/ritk/issues/1335), [#1336](https://github.com/ryancinsight/ritk/issues/1336), [#1337](https://github.com/ryancinsight/ritk/issues/1337) and [#1339](https://github.com/ryancinsight/ritk/issues/1339) open for the remaining qualification work.
+
+[minor] AsterSlice 0.7.0 — Qualify the [desktop import workflow](backlog/RITK-SNAP-NATIVE-LOAD-001.md) on Windows 10 and 11. Hold ritk-io 0.13.0 outside automatic publication until its registry graph and release are approved.
+
 [minor] AsterSlice 0.5.0 — Verify standalone previews (#1544) and slice navigation (#1546) on each desktop. Require case-specific registration, contour and pixel privacy review. The local macOS run covers 1,224 viewer tests. Eight external-fixture tests remain unrun.
 
 [minor] ritk-io 0.11.0 — Manual inspection is still required for embedded text. Track wider confidentiality work in #1338 and #1363.
@@ -11,6 +15,8 @@ Target: AsterSlice and RITK 1.0.0. The [sprint plan](docs/ritk-v1-sprint-plan.md
 [major] Hold ritk-codecs 0.9.0 and ritk-dicom 0.7.0 out of automatic publication after [#1444](https://github.com/ryancinsight/ritk/pull/1444). Verify the registry graph and obtain coordinated approval before the RITK I/O consumer release ([ADR 0072](docs/adr/0072-dicom-frame-migration.md)). Keep ritk-filter 0.7.1 and ritk-nifti 0.6.1 outside automatic publication pending registry qualification.
 
 [major] ritk-transform 0.7.0 — Verify [ITK parity](https://github.com/ryancinsight/ritk/issues/1601) and release timings on all three hosts. Coordinate publication with consumers separately.
+
+[patch] ritk-png 0.6.1 — Keep the RGB depth correction (#1219) outside automatic publication until the package owner approves release.
 
 ## Active release sequence
 
@@ -45,7 +51,7 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 - needs: none
 - non-goals: PACS, archive, 3D rendering
 <a id="M-viewer-compare"></a>
-## M-viewer-compare — 0.4.0 — compare series by patient position
+## M-viewer-compare — 0.7.0 — compare series by patient position
 - exit: `cargo nextest run -p ritk-snap -E 'test(native_linked_display) or test(native_grid_cursor) or test(native_manual_alignment) or test(native_cross_reference) or test(native_scroll_matches_physical) or test(patient_stack) or test(native_load) or test(native_projection) or test(oblique)'`; `metis-browser-dicom.yml` green on chromium jobs
 - [minor] In physical order, automatic slice linking, reference lines and the comparison cursor use the displayed planes, including qualified sagittal and coronal reformats. After [sorting](gap_audit.md#sorted-comparisons-patch), the brush, position links, reference lines, grid cursor and registration preview follow the displayed plane (#1462). Point measurements, calibration and [annotation edits](gap_audit.md#sorted-annotations-patch) follow the owning image across re-sorts. The [comparison checklist](docs/manual/comparison-checklist.md) records manual slice alignment, intersecting-plane overlays and per-pane 1:1 zoom limits. Linked display settings and the patient-space grid cursor share the desktop and browser implementation.
 <a id="RITK-BROWSER-READ-001"></a><a id="RITK-BROWSER-WEBGPU-001"></a>
@@ -75,14 +81,7 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 # Items
 
 ## Viewer integration checklist
-
-- [x] [major] Verify DICOM geometry, file round trips, activity by SOP class and SUV pixel units.
-- [x] [major] Quantify Enhanced PET with the declared mapping and frame activity. Select temporal and gated volumes within one object.
-- [x] [minor] Verify Enhanced PET concatenation order, geometry, per-frame SUV and measured, interpolated or edge-copied plane labels.
-- [x] [patch] Verify interior-plane interpolation between complete concatenation members.
-- [x] [patch] Resolve one published Aequitas 0.5.0 and Eunomia 0.12.1 in the public compatibility candidate.
-- [ ] [patch] Advance the lock to merged provider revisions and repeat native
-  viewer and registry package verification on the integration head.
+- [ ] [patch] Advance the lock to merged provider revisions and repeat native viewer and registry package verification on the integration head. [Completed integration checks](gap_audit.md#viewer-integration-evidence)
 
 <a id="RITK-DICOM-MIXED-IOP-001"></a>- [RITK-DICOM-MIXED-IOP-001](gap_audit.md#ritk-dicom-mixed-iop-001) — Reject mixed orientations at DICOM volume import [patch] — RITK I/O 0.9.1 and RITK Python 0.13.1 candidate verified locally
 
@@ -134,7 +133,7 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 <a id="RITK-SNAP-NATIVE-EXPORT-001"></a>- [RITK-SNAP-NATIVE-EXPORT-001](backlog/RITK-SNAP-NATIVE-EXPORT-001.md) — Export and copy displayed images — todo
 <a id="RITK-SNAP-NATIVE-FILTERS-001"></a>- [RITK-SNAP-NATIVE-FILTERS-001](backlog/RITK-SNAP-NATIVE-FILTERS-001.md) — Apply image filters natively — todo
 <a id="RITK-SNAP-NATIVE-FUSION-001"></a>- [RITK-SNAP-NATIVE-FUSION-001](backlog/RITK-SNAP-NATIVE-FUSION-001.md) — Fuse series and read SUV natively — todo [minor]
-<a id="RITK-SNAP-NATIVE-LOAD-001"></a>- [RITK-SNAP-NATIVE-LOAD-001](backlog/RITK-SNAP-NATIVE-LOAD-001.md) — Browse a study while it loads — todo
+<a id="RITK-SNAP-NATIVE-LOAD-001"></a>- [RITK-SNAP-NATIVE-LOAD-001](backlog/RITK-SNAP-NATIVE-LOAD-001.md) — [minor] 0.7.0 links ready series during indexed import. Windows folder selection passed. Verify the Mac folder dialogs next.
 <a id="RITK-SNAP-NATIVE-INPUT-PARITY-001"></a>- [RITK-SNAP-NATIVE-INPUT-PARITY-001](backlog/RITK-SNAP-NATIVE-INPUT-PARITY-001.md) — Finish native input parity — todo
 <a id="RITK-SNAP-NATIVE-OPEN-001"></a>- [RITK-SNAP-NATIVE-OPEN-001](backlog/RITK-SNAP-NATIVE-OPEN-001.md) — Open files, archives and drops natively — todo
 <a id="RITK-SNAP-NATIVE-OVERLAY-TEXT-001"></a>- [RITK-SNAP-NATIVE-OVERLAY-TEXT-001](backlog/RITK-SNAP-NATIVE-OVERLAY-TEXT-001.md) — Draw clinical image overlays natively — todo

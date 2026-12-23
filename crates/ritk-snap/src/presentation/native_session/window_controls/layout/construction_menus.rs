@@ -11,9 +11,10 @@ use super::super::{Menu, WindowAction};
 use crate::app::SnapApp;
 use crate::label::brush::BrushRadius::{self, Millimeters, Voxels};
 
-use crate::presentation::native_session::export_profile::{AnonymizationScope, Deidentification};
+mod anonymize;
 use crate::presentation::PointerButton;
 use crate::tools::kind::ToolKind;
+use anonymize::{ADVANCED_ITEMS, ANONYMIZE_ITEMS};
 use anyhow::{anyhow, Result};
 use ritk_io::format::dicom::ImageSortMode;
 
@@ -132,31 +133,8 @@ pub(super) const MENU_TABS: &[(Menu, &str, u32)] = &[
     (Menu::Labels(0), "Labels", 72),
 ];
 
-pub(super) const ANONYMIZE_ITEMS: [(&str, WindowAction); 5] = {
-    use AnonymizationScope::{Series, Study};
-    use Deidentification::{Basic, Strict};
-    [
-        (
-            "Active study (Basic)...",
-            WindowAction::Anonymize(Study, Basic),
-        ),
-        (
-            "Active study (Strict)...",
-            WindowAction::Anonymize(Study, Strict),
-        ),
-        (
-            "Active series (Basic)...",
-            WindowAction::Anonymize(Series, Basic),
-        ),
-        (
-            "Active series (Strict)...",
-            WindowAction::Anonymize(Series, Strict),
-        ),
-        ("Open exported copy", WindowAction::OpenExportedCopy),
-    ]
-};
-
 pub(super) fn menu_tab_geometry(menu: Menu) -> u32 {
+    let menu = menu.tab();
     let mut x = 8_u32;
     for (candidate, _, width) in MENU_TABS.iter().copied() {
         if candidate == menu {
@@ -181,6 +159,7 @@ pub(super) fn menu_item_count(
         }
 
         Menu::Anonymize => ANONYMIZE_ITEMS.len(),
+        Menu::AdvancedAnonymize => ADVANCED_ITEMS.len(),
         Menu::View => {
             let base = if workspace_layout.is_grid() { 8 } else { 7 };
             base + IMAGE_SORTS.len() + 2 * usize::from(has_enhanced_pet_volumes(app)) + 3
@@ -272,8 +251,13 @@ pub(super) fn menu_item(
             })
             .ok_or_else(|| anyhow!("native File menu row is outside its items")),
 
-        Menu::Anonymize => {
-            let &(label, action) = ANONYMIZE_ITEMS
+        Menu::Anonymize | Menu::AdvancedAnonymize => {
+            let items = if menu == Menu::Anonymize {
+                &ANONYMIZE_ITEMS[..]
+            } else {
+                &ADVANCED_ITEMS[..]
+            };
+            let &(label, action) = items
                 .get(index)
                 .ok_or_else(|| anyhow!("native Anonymize menu row is outside its items"))?;
             Ok((label, action, false))

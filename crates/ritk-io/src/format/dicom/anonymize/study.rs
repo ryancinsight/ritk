@@ -26,7 +26,7 @@
 //!   text still requires pixel review.
 
 use super::verify::{verify_dicom_instances, VerifyIssue, VerifyOptions};
-use super::{anonymize_object, AnonymizeOptions};
+use super::{coded_study, AnonymizeOptions};
 use crate::format::dicom::export_source::{
     numbered_instance_path, read_source, remove_written, Source,
 };
@@ -252,20 +252,34 @@ fn export_instance(
     target: &Path,
     options: &AnonymizeOptions,
     report: &mut StudyAnonymizeReport,
+    mut audit: Option<&mut coded_study::Audit>,
 ) -> Result<(), StudyAnonymizeError> {
     let instance_error =
         |error: Box<dyn std::error::Error + Send + Sync>| StudyAnonymizeError::Instance {
             path: source.to_path_buf(),
             source: error,
         };
-    let (anonymized, result) =
-        anonymize_object(object, options).map_err(|error| instance_error(error.into()))?;
+    let (anonymized, result, original) =
+        coded_study::rewrite(object, options, audit.as_deref_mut()).map_err(|error| {
+            // Boxing anyhow directly hides the concrete error from the
+            // desktop's safe diagnostic mapper. Preserve the coded type.
+            match error.downcast::<coded_study::CodedExportError>() {
+                Ok(coded) => instance_error(Box::new(coded)),
+                Err(source) => instance_error(source.into()),
+            }
+        })?;
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent).map_err(io_error("create", parent))?;
     }
     anonymized
         .write_to_file(target)
         .map_err(|error| instance_error(error.into()))?;
+    if let (Some(audit), Some(original)) = (audit, original) {
+        let copy = coded_study::read(target).map_err(|error| instance_error(error.into()))?;
+        audit
+            .compare(&original, &copy, &options.patient_id)
+            .map_err(|error| instance_error(error.into()))?;
+    }
     report.tags_deleted += result.tags_deleted;
     report.tags_zeroed += result.tags_zeroed;
     report.uids_remapped += result.uids_remapped;
@@ -296,7 +310,7 @@ pub fn anonymize_dicom_study(
     output: impl AsRef<Path>,
     options: &AnonymizeOptions,
 ) -> Result<StudyAnonymizeReport, StudyAnonymizeError> {
-    export(input.as_ref(), output.as_ref(), options, None)
+    export(input.as_ref(), output.as_ref(), options, None, None)
 }
 
 /// De-identify the selected DICOM instance files into a separate empty folder.
@@ -331,14 +345,16 @@ pub fn anonymize_dicom_selection(
         output.as_ref(),
         options,
         Some(instances),
+        None,
     )
 }
 
-fn export(
+pub(super) fn export(
     input: &Path,
     output: &Path,
     options: &AnonymizeOptions,
     selected: Option<&[&Path]>,
+    mut audit: Option<&mut coded_study::Audit>,
 ) -> Result<StudyAnonymizeReport, StudyAnonymizeError> {
     let tree = ExportTree::plan(input, output, selected)?;
     let mut report = StudyAnonymizeReport::default();
@@ -347,7 +363,15 @@ fn export(
     let mut prohibited: BTreeSet<String> = BTreeSet::new();
     for entry in tree.entries() {
         let path = entry.source.as_path();
-        let object = match read_source(path) {
+        let source = if audit.is_some() {
+            coded_study::read_source(path).map_or_else(
+                Source::Unreadable,
+                crate::format::dicom::export_source::classify_part10,
+            )
+        } else {
+            read_source(path)
+        };
+        let object = match source {
             Source::Instance(object) => *object,
             Source::Unreadable(source) => {
                 let path = path.to_path_buf();
@@ -381,7 +405,14 @@ fn export(
         let target = numbered_instance_path(tree.destination(), written.len() + 1);
         written.push(target.clone());
         sources.insert(target.clone(), path);
-        if let Err(cause) = export_instance(object, path, &target, options, &mut report) {
+        if let Err(cause) = export_instance(
+            object,
+            path,
+            &target,
+            options,
+            &mut report,
+            audit.as_deref_mut(),
+        ) {
             return Err(failed(cause, &written));
         }
     }

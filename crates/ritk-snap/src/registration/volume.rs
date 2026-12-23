@@ -24,20 +24,8 @@ pub(crate) fn scalar_input(source: &LoadedVolume) -> Result<LoadedVolume> {
                         .all(|(i, s)| *s == ritk_io::SliceSource::Rectified(i))
             });
         if rectified {
-            let [depth, rows, cols] = source.shape;
             ensure!(
-                meta.dimensions == [rows, cols, depth]
-                    && meta.origin_mm() == source.origin
-                    && meta.spacing_mm() == source.spacing
-                    && ritk_spatial::Direction::<3>::from_column_major(meta.direction)
-                        .to_row_major()
-                        == source.direction
-                    && source.measurement_pixel_spacing().is_some()
-                    && meta
-                        .slices
-                        .iter()
-                        .all(|s| s.image_position_patient.is_some()
-                            && s.image_orientation_patient.is_some()),
+                source.matches_rectified_grid(),
                 "Rectified grid does not match its DICOM reconstruction."
             );
         } else {

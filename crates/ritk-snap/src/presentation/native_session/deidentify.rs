@@ -15,7 +15,7 @@ use ritk_io::format::dicom::anonymize::{
 };
 use std::path::{Path, PathBuf};
 
-use super::export_profile::{AnonymizationScope, Deidentification};
+use super::export_profile::{AnonymizationScope, Deidentification, ExportPolicy};
 
 /// Access every verification issue even when cleanup adds a second error.
 fn verification_issues(error: &StudyAnonymizeError) -> &[(PathBuf, VerifyIssue)] {
@@ -101,6 +101,10 @@ impl NativeViewerSession {
         };
         let (label, instances) = match scope {
             AnonymizationScope::Study => {
+                anyhow::ensure!(
+                    !browser.incomplete,
+                    "Incomplete import. Reopen the complete folder before exporting a study."
+                );
                 let uid = choice
                     .study_uid
                     .as_deref()
@@ -109,10 +113,34 @@ impl NativeViewerSession {
             }
             AnonymizationScope::Series => ("Active series", selected_paths([choice])),
         };
-        let options = AnonymizeOptions::with_fresh_salt(level.profile())
-            .context("draw a UID salt from the operating system")?;
-        let report = anonymize_dicom_selection(source, &instances, output, &options)?;
+        let (report, clock) = match level.profile() {
+            ExportPolicy::General(profile) => {
+                let options = AnonymizeOptions::with_fresh_salt(profile)
+                    .context("draw a UID salt from the operating system")?;
+                (
+                    anonymize_dicom_selection(source, &instances, output, &options)?,
+                    None,
+                )
+            }
+            ExportPolicy::Coded(profile) => {
+                let coded = profile.export_selection(source, &instances, output)?;
+                (coded.output, Some(coded.clock))
+            }
+        };
         self.exported_copy = Some(output.to_owned());
+        if let Some(clock) = clock {
+            self.window_chrome.subject_report(
+                Some(clock),
+                format!(
+                    "{} images exported. {} presentations omitted.",
+                    report.instances_written, report.presentations_omitted
+                ),
+            );
+            self.active_app_mut().status_message = super::export_profile::clock_warning(clock)
+                .unwrap_or("Study copy written. Review pixels before transfer.")
+                .into();
+            return Ok(());
+        }
         self.active_app_mut().status_message = format!(
             "{label} ({}): {} DICOM instance(s) exported. {} presentations omitted. Review pixels for embedded text. Destination {}",
             level.label(),

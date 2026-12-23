@@ -317,7 +317,7 @@ impl AsterSliceWorkspace {
             "zoom":app.zoom(),"cine":app.cine_enabled(),"annotations":app.annotation_count(),"panes":panes,
             "measurement":app.last_annotation().map(|a|a.primary_value()),
             "series":s.series_browser.as_ref().map_or(0,SeriesBrowser::len),"activeSeries":s.primary_series_index,
-            "exportAvailable":s.web_export.is_some(), "positionSync": s.position_sync != super::synchronization::PositionSync::Off, "projection":s.projection.is_some(), "orientationIdentity":app.view_transform().is_identity(),
+            "exportAvailable":s.web_export.is_some(), "positionSync": s.window_chrome.position_sync != super::synchronization::PositionSync::Off, "projection":s.projection.is_some(), "orientationIdentity":app.view_transform().is_identity(),
             "window":[app.window_level().center, app.window_level().width], "voi":if app.voi_table() {"table"} else {"window"}, "crosshair":app.crosshair_visible(),
             "images":s.viewports.iter().map(|v|[v.image.x,v.image.y,v.image.width,v.image.height]).collect::<Vec<_>>(),
             "planes":s.viewports.iter().enumerate().filter(|(_,v)|v.panel_width>0).map(|(i,v)|{

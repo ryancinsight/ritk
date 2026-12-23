@@ -63,6 +63,8 @@ pub(crate) struct SnapApp {
     /// Host adapters use this value to invalidate their own retained render
     /// resources. It is deliberately independent of any GUI texture type.
     pub(crate) visual_revision: u64,
+    /// An explicit scroll transfers control even at a clamped stack edge.
+    pub(crate) navigation_revision: u64,
 
     /// Active colormap for intensity mapping.
     pub(crate) colormap: NamedColorMap,
@@ -129,10 +131,12 @@ pub(crate) struct SnapApp {
     pub(crate) pointer_suv: Option<f32>,
     /// Cached voxel intensity histogram for the loaded volume.
     ///
-    /// Computed once when a volume is loaded; `None` when no volume is loaded.
+    /// Pending interactive loads clear the old bins before publishing new ones.
     /// Used to render the W/L histogram panel in the sidebar and the native
     /// window panel overlay.
     pub(crate) cached_histogram: Option<crate::render::histogram::Histogram>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) histogram_job: Option<super::volume_state::histogram::Job>,
 
     // ── Series browser ────────────────────────────────────────────────────────
 

@@ -9,18 +9,33 @@ pub(super) enum PositionSync {
     Off,
 }
 
+impl PositionSync {
+    pub(super) fn matching_plane(self, source: &SnapApp, target: &SnapApp) -> Option<usize> {
+        let s = source.patient_stacks[source.axis].as_ref()?;
+        let t = target.patient_stacks[target.axis].as_ref()?;
+        let index = source.displayed_plane(source.axis);
+        match self {
+            Self::Automatic => s.corresponding_slice(index, t),
+            Self::Manual => s.anchored_slice(index, t),
+            Self::Off => None,
+        }
+    }
+}
+
 impl NativeViewerSession {
     pub(super) fn toggle_position_sync(&mut self) {
-        self.position_sync = match self.position_sync {
+        self.window_chrome.position_sync = match self.window_chrome.position_sync {
             PositionSync::Off => PositionSync::Automatic,
             PositionSync::Automatic | PositionSync::Manual => PositionSync::Off,
         };
-        self.active_app_mut().status_message = if self.position_sync == PositionSync::Off {
-            "Patient-position synchronization disabled"
-        } else {
-            "Automatic patient-position synchronization enabled"
-        }
-        .into();
+        self.synchronize_position(self.active_panel);
+        self.active_app_mut().status_message =
+            if self.window_chrome.position_sync == PositionSync::Off {
+                "Patient-position synchronization disabled"
+            } else {
+                "Automatic patient-position synchronization enabled"
+            }
+            .into();
     }
 
     pub(super) fn align_current_slices(&mut self) {
@@ -53,26 +68,24 @@ impl NativeViewerSession {
                 stack.anchor = (i < count).then_some(index);
             }
         }
-        self.position_sync = PositionSync::Manual;
+        self.window_chrome.position_sync = PositionSync::Manual;
         self.active_app_mut().status_message = "Manual alignment set at the selected slices".into();
     }
 
     pub(super) fn synchronize_position(&mut self, source: usize) {
-        if self.position_sync == PositionSync::Off {
+        self.synchronize_targets(source, |_| true);
+    }
+
+    pub(super) fn synchronize_targets(&mut self, source: usize, include: impl Fn(usize) -> bool) {
+        if self.window_chrome.position_sync == PositionSync::Off {
             return;
         }
-        let mode = self.position_sync;
-        self.for_each_comparison(source, |_, source, target| {
-            let index = source.displayed_plane(source.axis);
-            if let Some(next) = source.patient_stacks[source.axis]
-                .as_ref()
-                .zip(target.patient_stacks[target.axis].as_ref())
-                .and_then(|(s, t)| match mode {
-                    PositionSync::Automatic => s.corresponding_slice(index, t),
-                    PositionSync::Manual => s.anchored_slice(index, t),
-                    PositionSync::Off => None,
-                })
-            {
+        let mode = self.window_chrome.position_sync;
+        self.for_each_comparison(source, |panel, source, target| {
+            if !include(panel) {
+                return;
+            }
+            if let Some(next) = mode.matching_plane(source, target) {
                 target.set_displayed_plane(target.axis, next);
             }
         });

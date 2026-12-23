@@ -309,3 +309,112 @@ fn nominal_tilt_keeps_measured_patient_planes() {
     let stack = PatientStack::from_volume(&v).expect("measured geometry remains usable");
     assert_eq!(millimetres(&stack.distances), [0., 2., 4.]);
 }
+
+#[test]
+fn rectified_ct_uses_the_expanded_grid_for_centers_cursor_and_reformats() -> anyhow::Result<()> {
+    let _trace = traced();
+    let arrange = tracing::info_span!("arrange").entered();
+    let dir = tempfile::tempdir()?;
+    fixtures::write_oriented_study(
+        dir.path(),
+        "CT",
+        fixtures::SERIES_UID,
+        &fixtures::SAMPLES,
+        (Some([1.5, 0.5]), true),
+        fixtures::PositionedSlices {
+            origins: [[10, 20, 30], [12, 19, 30], [14, 18, 30]],
+            orientation: r"0\1\0\0\0\1",
+            frame: Some("2.25.259"),
+        },
+    )?;
+    let target =
+        PatientStack::from_volume(&read([10, 14, 18], Some("2.25.259"))).expect("coarser grid");
+    drop(arrange);
+    let act = tracing::info_span!("act").entered();
+    let mut volume = load_volume_from_path(dir.path())?;
+    let [axial, row, col] = PatientStack::displayed_planes(&volume);
+    drop(act);
+    let _check = tracing::info_span!("assert").entered();
+    // Two millimetres negative travel adds four columns on the low side.
+    assert_eq!(volume.shape, [3, 2, 8]);
+    assert_eq!(volume.origin, [10., 18., 30.]);
+    let planes = axial.expect("rectified CT planes");
+    assert_eq!(planes.centers[1].as_slice(), &[12., 19.75, 30.75]);
+    assert_eq!(
+        planes
+            .patient_point(2, [0.5, 0.5])
+            .expect("first pixel")
+            .as_slice(),
+        &[14., 18., 30.]
+    );
+    assert_eq!(
+        [0, 1, 2].map(|i| planes.corresponding_slice(i, &target)),
+        [Some(0), Some(0), Some(1)]
+    );
+    assert_eq!(
+        row.expect("fixed row").centers[1].as_slice(),
+        &[12., 19.75, 31.5]
+    );
+    assert_eq!(
+        col.expect("fixed column").centers[7].as_slice(),
+        &[12., 21.5, 30.75]
+    );
+    // A translated display origin disagrees with the reader's grid even
+    // when the translation is confined to a single plane.
+    volume.origin[1] += 1.;
+    assert!(PatientStack::from_volume(&volume).is_none());
+    volume.origin[1] -= 1.;
+    // A depth interpolation has no authority to remove lateral displacement.
+    let sources = volume
+        .metadata
+        .as_mut()
+        .expect("metadata")
+        .slice_sources
+        .as_mut()
+        .expect("map");
+    sources[0] = ritk_io::SliceSource::Rectified(3);
+    assert!(PatientStack::from_volume(&volume).is_none());
+    volume.metadata.as_mut().expect("metadata").slice_sources =
+        Some((0..3).map(ritk_io::SliceSource::Acquired).collect());
+    assert!(PatientStack::from_volume(&volume).is_none());
+    Ok(())
+}
+
+#[test]
+fn oblique_table_travel_breaks_exact_midpoint_ties_toward_the_lower_plane() -> anyhow::Result<()> {
+    let _trace = traced();
+    // Column and row span a plane with unit normal (0.8,0,0.6).
+    // At fixed x and y a 1 mm table advance projects to 0.6 mm.
+    // The two acquisitions have different rectified widths, so their
+    // image centers are not collinear even though their origins are.
+    let read_tilt = |start: i32, step: i32| -> anyhow::Result<LoadedVolume> {
+        let dir = tempfile::tempdir()?;
+        fixtures::write_oriented_study(
+            dir.path(),
+            "CT",
+            fixtures::SERIES_UID,
+            &fixtures::SAMPLES,
+            (Some([1.5, 0.5]), true),
+            fixtures::PositionedSlices {
+                origins: [0, 1, 2].map(|i| [10, 20, start + i * step]),
+                orientation: r"0\1\0\-0.6\0\0.8",
+                frame: Some("2.25.259"),
+            },
+        )?;
+        load_volume_from_path(dir.path())
+    };
+    for z in [-128, -64, -1, 0, 1, 31, 64, 127] {
+        let arrange = tracing::info_span!("arrange", z).entered();
+        let a = read_tilt(z, 1)?;
+        let b = read_tilt(z, 2)?;
+        drop(arrange);
+        let act = tracing::info_span!("act").entered();
+        let source = PatientStack::from_volume(&a).expect("thin planes");
+        let target = PatientStack::from_volume(&b).expect("thick planes");
+        let actual = [0, 1, 2].map(|i| source.corresponding_slice(i, &target));
+        drop(act);
+        let _check = tracing::info_span!("assert").entered();
+        assert_eq!(actual, [Some(0), Some(0), Some(1)], "table origin {z}");
+    }
+    Ok(())
+}

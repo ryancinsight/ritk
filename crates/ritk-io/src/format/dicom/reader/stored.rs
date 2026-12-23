@@ -19,8 +19,8 @@ use ritk_codecs::pixel_layout::{decode_stored_pixel_frame_at, StoredPixelError};
 use ritk_codecs::{ByteOrder, Sample, SampleBuffer, SampleType};
 use ritk_dicom::dataset::DicomTag;
 use ritk_dicom::{
-    parse_bytes_with_budget, parse_file_with_budget, NativeBackend, ParseBudget, PixelLayout,
-    PixelSignedness, TransferSyntaxKind,
+    parse_file_with_budget, NativeBackend, ParseBudget, PixelLayout, PixelSignedness,
+    TransferSyntaxKind,
 };
 use ritk_image::ImageMetadata;
 use ritk_image_io::{
@@ -316,7 +316,7 @@ fn decode_slice_stored(
     }
 
     let object = match &slice.part10_bytes {
-        Some(bytes) => parse_bytes_with_budget::<NativeBackend>(bytes, parser_budget),
+        Some(bytes) => crate::format::dicom::classic::parse_source(bytes, parser_budget),
         None => parse_file_with_budget::<NativeBackend, _>(&slice.path, parser_budget),
     }
     .with_context(|| format!("failed to open DICOM slice {:?}", slice.path))

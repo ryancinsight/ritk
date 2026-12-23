@@ -6,11 +6,12 @@ use ritk_dicom::{parse_bytes_with_budget, read_file_within_root_with_budget, Nat
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
-use ritk_dicom::ParseBudget;
+mod member;
+
+pub(in crate::format::dicom) type Membership = HashMap<PathBuf, arrayvec::ArrayString<64>>;
 
 use super::detection::is_likely_dicom_file;
 use super::dicomdir_bytes::directory_record_offsets;
-use super::import::import_instance;
 use super::DicomReadBudget;
 
 pub(super) fn is_dicomdir(path: &Path) -> bool {
@@ -23,7 +24,7 @@ pub(in crate::format::dicom) fn discover_files_with_budget(
     path: &Path,
     budget: &DicomReadBudget,
 ) -> Result<Vec<PathBuf>> {
-    discover_candidates(path, budget, false, None)
+    discover_candidates(path, budget, false, None, None)
 }
 
 /// The explicit selection must pass the candidate limit before parsing.
@@ -34,7 +35,7 @@ pub(super) fn discover_files_including_selected(
     budget: &DicomReadBudget,
     selected: Option<&Path>,
 ) -> Result<Vec<PathBuf>> {
-    discover_candidates(path, budget, false, selected)
+    discover_candidates(path, budget, false, selected, None)
 }
 
 /// `include_acr` admits ACR-NEMA `.acr` members for the viewer catalog.
@@ -43,9 +44,10 @@ pub(in crate::format::dicom) fn discover_candidates(
     budget: &DicomReadBudget,
     include_acr: bool,
     selected: Option<&Path>,
+    membership: Option<&mut Membership>,
 ) -> Result<Vec<PathBuf>> {
     if is_dicomdir(path) && !path.is_dir() {
-        return read_dicomdir(path, budget);
+        return read_dicomdir(path, budget, membership);
     }
     let mut entries = Vec::new();
     for entry in std::fs::read_dir(path).context("failed to read DICOM directory")? {
@@ -90,12 +92,16 @@ pub(in crate::format::dicom) fn discover_candidates(
             paths.sort();
             Ok(paths)
         }
-        [index] => read_dicomdir(index, budget),
+        [index] => read_dicomdir(index, budget, membership),
         _ => bail!("multiple DICOMDIR indexes in one directory"),
     }
 }
 
-fn read_dicomdir(index: &Path, workflow: &DicomReadBudget) -> Result<Vec<PathBuf>> {
+fn read_dicomdir(
+    index: &Path,
+    workflow: &DicomReadBudget,
+    mut membership: Option<&mut Membership>,
+) -> Result<Vec<PathBuf>> {
     let budget = &workflow.parser();
     let root = index
         .parent()
@@ -176,7 +182,21 @@ fn read_dicomdir(index: &Path, workflow: &DicomReadBudget) -> Result<Vec<PathBuf
         if !resolved.is_file() {
             bail!("DICOMDIR reference is not a file");
         }
-        verify_record_identity(record, &candidate, &root, budget)?;
+        let object = member::verify_record_identity(record, &candidate, &root, budget)?;
+        if let Some(map) = membership.as_deref_mut() {
+            // UID admission is optional here: isolated CT objects without a
+            // usable UID must still go through the normal viewer classifier.
+            if let Ok(Some(uid)) = crate::format::dicom::identity::image_series_uid(&object) {
+                if let Some(previous) = map.insert(candidate.clone(), uid)
+                    && previous != uid
+                {
+                    bail!("DICOMDIR series changed during validation");
+                }
+            } else {
+                map.clear();
+                membership = None;
+            }
+        }
         paths.push(candidate);
     }
     if paths.is_empty() {
@@ -450,48 +470,4 @@ fn reachable_records(
         }
     }
     Ok(result)
-}
-
-fn verify_record_identity(
-    record: &DirectoryRecord,
-    path: &Path,
-    root: &Path,
-    budget: &ParseBudget,
-) -> Result<()> {
-    let expected_class = record
-        .referenced_sop_class_uid
-        .as_deref()
-        .context("DICOMDIR image record missing ReferencedSOPClassUID")?;
-    let expected_instance = record
-        .referenced_sop_instance_uid
-        .as_deref()
-        .context("DICOMDIR image record missing ReferencedSOPInstanceUID")?;
-    let expected_transfer = record
-        .referenced_transfer_syntax_uid
-        .as_deref()
-        .context("DICOMDIR image record missing ReferencedTransferSyntaxUID")?;
-    let bytes = read_file_within_root_with_budget(path, root, budget)
-        .context("failed to read DICOMDIR referenced file")?;
-    // A legacy file set may reference an otherwise recoverable bare dataset.
-    // Apply the same bounded import rules as the later catalog and load, then
-    // require all three record identities to agree. Never infer a codec from
-    // an inconsistent index or retry a malformed framed file.
-    let object = import_instance(bytes, budget)
-        .context("failed to parse DICOMDIR referenced file")?
-        .object;
-    let actual_class = required_text(&object, DicomTag::new(0x0008, 0x0016), "SOPClassUID")?;
-    let actual_instance = required_text(&object, DicomTag::new(0x0008, 0x0018), "SOPInstanceUID")?;
-    let meta_class = normalize_text(object.meta().media_storage_sop_class_uid());
-    let meta_instance = normalize_text(object.meta().media_storage_sop_instance_uid());
-    let actual_transfer = normalize_text(object.meta().transfer_syntax());
-    if expected_class != actual_class || actual_class != meta_class {
-        bail!("DICOMDIR ReferencedSOPClassUID does not match the referenced file");
-    }
-    if expected_instance != actual_instance || actual_instance != meta_instance {
-        bail!("DICOMDIR ReferencedSOPInstanceUID does not match the referenced file");
-    }
-    if expected_transfer != actual_transfer {
-        bail!("DICOMDIR ReferencedTransferSyntaxUID does not match the referenced file");
-    }
-    Ok(())
 }

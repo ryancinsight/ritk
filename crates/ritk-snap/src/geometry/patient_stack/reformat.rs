@@ -1,24 +1,66 @@
 //! Patient geometry for the index permutations used by LoadedVolume::extract_slice.
 use aequitas::systems::si::{quantities::Length, units::Millimeter};
 
+use ritk_io::SliceSource;
+
 use super::{PatientStack, Vector3, COLLINEAR_TOLERANCE};
 use crate::geometry::{length_mm, PixelSpacing};
 use crate::loaded_volume::LoadedVolume;
 
 impl PatientStack {
-    /// Map the validated source geometry to the uniform grid used for pixel reconstruction.
+    /// A CT rectification translates each plane into a common pixel grid before
+    /// depth interpolation. Its low edge can precede *every* pixel of slice 0.
+    /// Use the decoded grid's first pixel, never the first source's IPP.
+    fn rectified_center(&self, volume: &LoadedVolume, sources: &[SliceSource]) -> Option<Vector3> {
+        let n = self.centers.len();
+        if n < 2
+            || !volume.matches_rectified_grid()
+            || !matches!(sources.first(), Some(SliceSource::Rectified(0)))
+            || !sources.iter().all(|source| match *source {
+                SliceSource::Rectified(i) | SliceSource::Copied(i) => i < n,
+                SliceSource::Interpolated { lower, upper } => {
+                    upper < n && lower.checked_add(1) == Some(upper)
+                }
+                SliceSource::Acquired(_) => false,
+            })
+        {
+            return None;
+        }
+        let grid = crate::geometry::affine::AffineTransform::from_parts(
+            volume.origin,
+            volume.direction,
+            volume.spacing,
+        )
+        .ok()?;
+        let [x, y] = self.half_extent;
+        let center = Vector3::new(grid.voxel_to_patient([0., y - 0.5, x - 0.5]));
+        // Rectification can move the origin only within the first plane.
+        let offset = (center - self.centers[0]).dot(&self.normal);
+        (offset.is_finite() && offset.abs() <= length_mm(COLLINEAR_TOLERANCE)).then_some(center)
+    }
+
+    /// In-plane shifts are admissible only after an explicit CT rectification.
     pub(super) fn apply_reconstruction(
         &mut self,
-        sources: &[ritk_io::SliceSource],
-        pitch: Length,
+        sources: &[SliceSource],
+        volume: &LoadedVolume,
     ) -> Option<()> {
-        let first = *self.centers.first()?;
+        let pitch = volume.metadata.as_deref()?.spacing[0];
         let spacing = self.pixel_spacing[0];
         let pitch_mm = length_mm(pitch);
-        // One-dimensional interpolation cannot account for in-plane shifts or a changing FOV.
         if !(pitch_mm > 0.0 && pitch_mm.is_finite())
             || self.pixel_spacing.iter().any(|s| *s != spacing)
-            || self
+        {
+            return None;
+        }
+        let rectified = sources
+            .iter()
+            .any(|s| matches!(s, SliceSource::Rectified(_)));
+        let first = if rectified {
+            self.rectified_center(volume, sources)?
+        } else {
+            let first = *self.centers.first()?;
+            if self
                 .centers
                 .iter()
                 .zip(&self.distances)
@@ -26,19 +68,40 @@ impl PatientStack {
                     (*center - (first + self.normal * length_mm(*distance))).norm()
                         > length_mm(COLLINEAR_TOLERANCE)
                 })
-        {
-            return None;
-        }
+            {
+                return None;
+            }
+            first
+        };
         self.half_thickness = sources
             .iter()
             .map(|source| match *source {
-                ritk_io::SliceSource::Acquired(i) => self.half_thickness.get(i).copied().flatten(),
+                SliceSource::Acquired(i) | SliceSource::Rectified(i) => {
+                    self.half_thickness.get(i).copied().flatten()
+                }
                 _ => None,
             })
             .collect();
-        self.distances = (0..u32::try_from(sources.len()).ok()?)
-            .map(|i| pitch * f64::from(i))
-            .collect();
+        // With only in-plane correction, each displayed image retains its
+        // measured normal coordinate. Interpolated grids use the output pitch.
+        if rectified
+            && sources
+                .iter()
+                .all(|s| matches!(s, SliceSource::Rectified(_)))
+        {
+            if sources.len() != self.distances.len()
+                || sources
+                    .iter()
+                    .enumerate()
+                    .any(|(i, s)| *s != SliceSource::Rectified(i))
+            {
+                return None;
+            }
+        } else {
+            self.distances = (0..u32::try_from(sources.len()).ok()?)
+                .map(|i| pitch * f64::from(i))
+                .collect();
+        }
         self.centers = self
             .distances
             .iter()
@@ -61,7 +124,18 @@ impl PatientStack {
         // Use the reader's measured uniform-stack and pixel-spacing admission.
         // A single image or an irregular stack has no qualified affine depth axis.
         let spacing = volume.measurement_pixel_spacing()?;
-        let pitch = volume.measurement_slice_spacing()?;
+        // Only a validated rectification removes the lateral component of
+        // table travel. Keep the source measurement contract unchanged.
+        let meta = volume.metadata.as_deref()?;
+        let pitch = if meta
+            .slice_sources
+            .as_ref()
+            .is_some_and(|s| matches!(s.first(), Some(SliceSource::Rectified(0))))
+        {
+            meta.spacing[0]
+        } else {
+            volume.measurement_slice_spacing()?
+        };
         let dy = spacing.row;
         let dx = spacing.column;
         let [depth, rows, cols] = volume.shape;
@@ -117,6 +191,7 @@ impl PatientStack {
                     };
                     count
                 ],
+                origins: None,
                 centers,
                 distances,
                 anchor: None,

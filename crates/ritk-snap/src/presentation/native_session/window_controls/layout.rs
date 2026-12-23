@@ -44,6 +44,8 @@ struct ToolbarSeparator {
 }
 
 pub(super) struct ChromeLayout {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) progress: Option<crate::dicom::study_open::stream::Progress>,
     geometry: ChromeGeometry,
     controls: ArrayVec<ChromeControl, CONTROL_CAPACITY>,
     separators: ArrayVec<ToolbarSeparator, 8>,
@@ -51,9 +53,26 @@ pub(super) struct ChromeLayout {
 }
 
 impl ChromeLayout {
-    pub(super) fn mark_display_links(&mut self, navigation: bool, window: bool) {
+    pub(super) fn mark_display_links(
+        &mut self,
+        mode: super::super::synchronization::PositionSync,
+        navigation: bool,
+        window: bool,
+    ) {
+        use super::super::synchronization::PositionSync;
         for control in &mut self.controls {
             match control.action {
+                WindowAction::TogglePositionSync => {
+                    control.active = mode != PositionSync::Off;
+                    if matches!(control.kind, ControlKind::Toolbar) {
+                        control.label = match mode {
+                            PositionSync::Off => "Link slices",
+                            PositionSync::Automatic => "Auto link",
+                            PositionSync::Manual => "Manual link",
+                        };
+                    }
+                }
+                WindowAction::AlignCurrentSlices => control.active = mode == PositionSync::Manual,
                 WindowAction::ToggleNavigationLink => control.active = navigation,
                 WindowAction::ToggleWindowLink => control.active = window,
                 _ => {}
@@ -83,6 +102,19 @@ impl ChromeLayout {
         )
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn refresh_status(
+        &self,
+        framebuffer: &mut Framebuffer,
+        app: &SnapApp,
+        workspace_layout: super::super::layout::WorkspaceLayout,
+        active_panel: usize,
+    ) -> Result<Rect> {
+        render::clear_status(self, framebuffer);
+        render::status(self, framebuffer, app, workspace_layout, active_panel)?;
+        Ok(self.geometry.status_bar)
+    }
+
     pub(super) fn action_at(
         &self,
         x: f64,
@@ -107,7 +139,7 @@ impl ChromeLayout {
         let control = self
             .controls
             .iter()
-            .find(|control| control.action == action)?;
+            .rfind(|control| control.action == action)?;
         Some((
             control.rect.x.checked_add(control.rect.width / 2)?,
             control.rect.y.checked_add(control.rect.height / 2)?,

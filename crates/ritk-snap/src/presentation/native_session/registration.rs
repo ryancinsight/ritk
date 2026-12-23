@@ -123,6 +123,16 @@ impl NativeViewerSession {
         // Geometry for slice linking comes from the grid onto which the moving
         // image was resampled. The preview has no source DICOM catalog entry.
         preview.app.patient_stacks = PatientStack::displayed_planes(fixed);
+        for (target, source) in preview
+            .app
+            .patient_stacks
+            .iter_mut()
+            .zip(&self.app.patient_stacks)
+        {
+            if let (Some(preview), Some(fixed)) = (target, source) {
+                preview.anchor = fixed.anchor;
+            }
+        }
         preview.app.axis = self.app.axis;
         preview
             .app
