@@ -2,7 +2,7 @@
 mod detect;
 mod editor;
 pub(super) mod exports;
-pub use detect::Rect as MaskRect;
+pub use detect::MaskRect;
 pub(super) use editor::AllLines;
 pub use editor::{MaskFrame, TextMaskEditor};
 

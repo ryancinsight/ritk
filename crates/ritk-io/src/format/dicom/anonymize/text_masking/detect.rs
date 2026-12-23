@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 /// Half-open rectangle in the original frame, with an upper-left origin.
-pub struct Rect {
+pub struct MaskRect {
     /// First column coordinate.
     pub left: usize,
     /// First row coordinate.
@@ -15,7 +15,7 @@ pub struct Rect {
     pub bottom: usize,
 }
 
-impl Rect {
+impl MaskRect {
     fn height(self) -> usize {
         self.bottom - self.top
     }
@@ -40,19 +40,19 @@ impl Rect {
 }
 
 struct Glyph {
-    rect: Rect,
+    rect: MaskRect,
     band: u8,
     shaped: bool,
 }
 
 struct Line {
-    rect: Rect,
+    rect: MaskRect,
     glyphs: usize,
     shaped: usize,
 }
 
 impl Line {
-    fn accepts(&self, next: Rect) -> bool {
+    fn accepts(&self, next: MaskRect) -> bool {
         let h = self.rect.height().max(next.height());
         // Allow joined letters, descenders, mixed case and one em of whitespace.
         self.rect.right <= next.left
@@ -65,7 +65,7 @@ impl Line {
 /// Sweep left to right. A matching baseline differs by at most two thirds of the
 /// incoming height, since h <= 2 * incoming and the allowed drift is h/3.
 /// Keep baselines in separate intensity bands to avoid joining anatomy and ink.
-fn lines(mut glyphs: Vec<Glyph>, width: usize, height: usize) -> Vec<Rect> {
+fn lines(mut glyphs: Vec<Glyph>, width: usize, height: usize) -> Vec<MaskRect> {
     glyphs.sort_unstable_by_key(|g| g.rect.left);
     let mut pending = BTreeMap::<(u8, usize), Line>::new();
     let mut regions = Vec::new();
@@ -133,7 +133,7 @@ impl Raster {
         let mut edges = 0;
         let mut strong = 0;
         let w = self.width;
-        let mut rect = Rect {
+        let mut rect = MaskRect {
             left: w,
             top: self.height,
             right: 0,
@@ -156,7 +156,7 @@ impl Raster {
             }
             self.bands[row + left..row + right].fill(band | VISITED);
             area += right - left;
-            rect.include(Rect {
+            rect.include(MaskRect {
                 left,
                 top: y,
                 right,
@@ -199,7 +199,7 @@ impl Raster {
     }
 }
 
-pub(super) fn detect(samples: &[u16], width: usize) -> Vec<Rect> {
+pub(super) fn detect(samples: &[u16], width: usize) -> Vec<MaskRect> {
     let (low, high) = samples
         .iter()
         .copied()

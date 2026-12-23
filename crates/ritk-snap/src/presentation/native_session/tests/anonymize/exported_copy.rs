@@ -396,13 +396,12 @@ fn verify_coded_copy(study: &str, slices: usize, masking: bool) -> anyhow::Resul
         Deidentification::Coded(code),
     )?;
     if masking {
-        assert!(viewer.mask_job.is_some());
-        super::burned::wait_for_export(&mut viewer)?;
-        assert!(
-            viewer.exported_copy.is_some(),
-            "{}",
-            viewer.app.status_message
+        assert_eq!(
+            viewer.app.status_message,
+            "Scanning for burned-in text... Esc cancels."
         );
+        super::burned::wait_for_export(&mut viewer)?;
+        assert_eq!(viewer.exported_copy.as_deref(), Some(output.as_path()));
     }
     viewer.handle_events(&[WindowEvent::KeyDown {
         virtual_key: 0x1b,

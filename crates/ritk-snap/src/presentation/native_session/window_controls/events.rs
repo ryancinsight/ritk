@@ -491,10 +491,7 @@ impl WindowChrome {
 }
 
 fn adjacent_series(browser: &SeriesBrowser, active: usize, direction: i32) -> Option<usize> {
-    let next = if direction < 0 {
-        active.checked_sub(1)?
-    } else {
-        active.checked_add(1)?
-    };
+    let step = if direction < 0 { -1 } else { 1 };
+    let next = active.checked_add_signed(step)?;
     browser.choice(next).map(|_| next)
 }

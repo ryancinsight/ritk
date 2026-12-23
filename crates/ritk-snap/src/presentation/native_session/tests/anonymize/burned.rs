@@ -120,8 +120,8 @@ pub(super) fn wait_for_export(viewer: &mut NativeViewerSession) -> anyhow::Resul
         anyhow::ensure!(Instant::now() < deadline, "masking never completed");
         viewer.handle_events(&[])?;
         if viewer.mask_job.is_some() {
-            // Leave the CPU available for inference on low-core Windows hosts.
-            std::thread::sleep(Duration::from_millis(1));
+            // Completion is signalled by the worker, independent of wall-clock delays.
+            std::thread::yield_now();
         }
     }
     Ok(())
