@@ -219,3 +219,47 @@ fn test_quadratic_conductance_stable() {
         );
     }
 }
+
+/// Regression for #1215: default time_step=0.0625 must be CFL-clamped on sub-mm
+/// spacing so low-amplitude noise is smoothed rather than amplified.
+#[test]
+fn test_sub_mm_spacing_cfl_stable() {
+    let dims = [12usize, 12, 12];
+    let n = dims[0] * dims[1] * dims[2];
+    // Deterministic checkerboard-like high-frequency perturbation around 100.0.
+    let vals: Vec<f32> = (0..n)
+        .map(|i| {
+            let z = i / (dims[1] * dims[2]);
+            let rem = i % (dims[1] * dims[2]);
+            let y = rem / dims[2];
+            let x = rem % dims[2];
+            let sign = if (z + y + x) % 2 == 0 { 1.0 } else { -1.0 };
+            100.0 + 0.1 * sign
+        })
+        .collect();
+    let (_, initial_std) = image_stats(&vals);
+
+    for sp in [[1.0_f64, 1.0, 1.0], [0.5, 0.5, 0.5], [0.4, 0.4, 0.4]] {
+        let out = diffuse::<ExponentialConductance>(
+            &vals,
+            dims,
+            [sp[0] as f32, sp[1] as f32, sp[2] as f32],
+            &DiffusionConfig::default(),
+        );
+        let (_, final_std) = image_stats(&out);
+        assert!(
+            final_std.is_finite() && final_std < initial_std,
+            "spacing {sp:?}: expected smoothing, got initial_std={initial_std:.6} final_std={final_std:.6}"
+        );
+    }
+
+    // Verify helper boundary values directly.
+    assert!((crate::diffusion::clamp_cfl_time_step(1.0, [1.0, 1.0, 1.0]) - 1.0 / 6.0).abs() < 1e-12);
+    assert!(
+        (crate::diffusion::clamp_cfl_time_step(0.0625, [0.5, 0.5, 0.5]) - 1.0 / 24.0).abs() < 1e-12
+    );
+    assert!(
+        (crate::diffusion::clamp_cfl_time_step(0.0625, [0.4, 0.4, 0.4]) - 1.0 / 37.5).abs() < 1e-12
+    );
+    assert!((crate::diffusion::clamp_cfl_time_step(0.0625, [1.0, 1.0, 1.0]) - 0.0625).abs() < 1e-12);
+}

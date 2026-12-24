@@ -97,7 +97,9 @@ const GRAD_MAG_EPSILON: f64 = 1e-9;
 pub struct CurvatureFlowConfig {
     /// Number of explicit-Euler iterations. ITK default: 5.
     pub num_iterations: usize,
-    /// Explicit Euler time step Δt. Must satisfy `Δt ≤ 1/6` for 3-D stability.
+    /// Explicit Euler time step Δt. Must satisfy the spacing-aware CFL bound
+    /// `Δt ≤ 1 / (2 · Σ_d 1/h_d²)` (reduces to `1/6` at unit spacing). Values
+    /// exceeding the bound are clamped internally (#1215).
     /// ITK default: 0.0625.
     pub time_step: f32,
 }
@@ -235,7 +237,7 @@ fn curvature_flow_evolve(
         spacing[1].recip(), // y-axis
         spacing[0].recip(), // z-axis
     ];
-    let dt64 = config.time_step as f64;
+    let dt64 = super::clamp_cfl_time_step(config.time_step as f64, spacing);
 
     let mut cur: Vec<f32> = vals.to_vec();
     // Pre-allocate output buffer: avoids one `n × 4` byte heap allocation per

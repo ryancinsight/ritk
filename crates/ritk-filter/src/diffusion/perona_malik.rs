@@ -103,8 +103,10 @@ pub enum ConductanceFunction {
 pub struct DiffusionConfig {
     /// Number of explicit Euler time steps to perform.
     pub num_iterations: usize,
-    /// Time step Δt. Must satisfy Δt ≤ 1/(2·D) where D is the number of
-    /// spatial dimensions. Default: 0.0625 = 1/16 (safe for 3-D).
+    /// Time step Δt. Must satisfy the spacing-aware explicit-Euler CFL bound
+    /// Δt ≤ 1 / (2 · Σ_d 1/h_d²) (which reduces to 1/6 at unit spacing). Values
+    /// exceeding the bound are clamped internally (#1215).
+    /// Default: 0.0625 = 1/16 (safe for ≥ 1 mm isotropic 3-D data).
     pub time_step: f32,
     /// Conductance parameter K. Controls the gradient threshold below which
     /// diffusion is strong. Larger K → more smoothing across edges.
@@ -281,7 +283,10 @@ fn diffuse<K: ConductanceKernel>(
     let sy = spacing[1];
     let sx = spacing[2];
 
-    let dt = config.time_step;
+    let dt = super::clamp_cfl_time_step(
+        config.time_step as f64,
+        [sz as f64, sy as f64, sx as f64],
+    ) as f32;
     let k = config.conductance;
 
     let idx = |iz: usize, iy: usize, ix: usize| -> usize { iz * slab + iy * nx + ix };
