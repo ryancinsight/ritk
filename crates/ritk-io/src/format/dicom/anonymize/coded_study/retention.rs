@@ -2,9 +2,11 @@
 //! original payload, including any explicitly requested pixel redactions.
 //! Matching stored bytes, encoding, bit layout and rescale coefficients imply
 //! identical decoded samples and CT values. Reject even a change in padding.
-use super::super::verify::UidConsistency;
+use super::super::pixel::PIXEL_DATA as PIXELS;
+use super::super::verify::{check_retention, RetentionPolicy, UidConsistency, VerifyIssue};
 use super::super::{
-    anonymize_object, anonymize_with_actions, AnonymizeOptions, AnonymizeResult, SunriseIiProfile,
+    anonymize_object, anonymize_with_actions, AnonymizeOptions, AnonymizeResult, SubjectId,
+    SunriseIiProfile,
 };
 use super::{
     clock::{StudyClock, DATE, TIME},
@@ -16,13 +18,9 @@ use crate::format::dicom::{
 };
 use ritk_dicom::{
     dataset::{Value, VR},
+    tags::{SERIES_INSTANCE_UID as SERIES, SOP_INSTANCE_UID as SOP, STUDY_INSTANCE_UID as STUDY},
     DecodeFrameRequest, ParseBudget, PixelLayout, PixelSignedness, TransferSyntaxKind as Syntax,
 };
-
-const SOP: Tag = Tag::new(0x0008, 0x0018);
-const STUDY: Tag = Tag::new(0x0020, 0x000d);
-const SERIES: Tag = Tag::new(0x0020, 0x000e);
-const PIXELS: Tag = Tag::new(0x7fe0, 0x0010);
 
 // Table B: 22 unchanged data elements + 2 audited clock fields + 3 UID
 // mappings + Patient ID + 4 meta attributes.
@@ -180,8 +178,8 @@ fn check_values(obj: &DicomFile) -> Result<Modality, Error> {
     Ok(modality)
 }
 
-#[derive(Default)]
 pub(crate) struct Audit {
+    id: SubjectId,
     pub(super) clock: StudyClock,
     pub(super) converted: usize,
     modality: Option<Modality>,
@@ -191,6 +189,19 @@ pub(crate) struct Audit {
 }
 
 impl Audit {
+    /// A fresh audit for one export of `id`.
+    pub(super) fn new(id: SubjectId) -> Self {
+        Self {
+            id,
+            clock: StudyClock::default(),
+            converted: 0,
+            modality: None,
+            identity: None,
+            uids: UidConsistency::default(),
+            study: None,
+        }
+    }
+
     fn admit(&mut self, obj: &mut DicomFile) -> Result<(), Error> {
         let modality = check_values(obj)?;
         self.clock.inspect(obj)?;
@@ -231,25 +242,26 @@ impl Audit {
         &mut self,
         source: &DicomFile,
         copy: &DicomFile,
-        code: &str,
     ) -> Result<(), Error> {
         check_storage(copy)?;
         self.clock.verify(source, copy)?;
-        confidentiality::verify(copy, code)?;
+        confidentiality::verify(copy, self.id)?;
         if !allowed(&Syntax::from_uid(copy.meta().transfer_syntax()))
             || source.meta().transfer_syntax() != copy.meta().transfer_syntax()
         {
             return Err(Error::Syntax);
         }
-        for tag in KEEP {
-            if source.get(tag) != copy.get(tag) {
-                return Err(Error::Attribute(tag));
-            }
-        }
-        for tag in [STUDY, SERIES, SOP] {
-            if text(source, tag)? == text(copy, tag)? {
-                return Err(Error::Attribute(tag));
-            }
+        let policy = RetentionPolicy {
+            unchanged: &KEEP,
+            replaced: &SunriseIiProfile::REPLACED_UIDS,
+            ..RetentionPolicy::default()
+        };
+        match check_retention(source, copy, &policy).first() {
+            Some(
+                VerifyIssue::RetainedValueChanged { tag } | VerifyIssue::ValueNotReplaced { tag },
+            ) => return Err(Error::Attribute(*tag)),
+            Some(_) => return Err(Error::Verification),
+            None => {}
         }
         let study = text(copy, STUDY)?;
         if self.study.get_or_insert_with(|| study.clone()) != &study {
@@ -287,6 +299,6 @@ pub(in crate::format::dicom::anonymize) fn rewrite(
     }
     let (mut copy, changes) = anonymize_with_actions(working, options, actions)?;
     audit.clock.populate(&source, &mut copy)?;
-    confidentiality::populate(&mut copy, &options.patient_id);
+    SunriseIiProfile::populate(&mut copy, audit.id);
     Ok((copy, changes, Some(source)))
 }

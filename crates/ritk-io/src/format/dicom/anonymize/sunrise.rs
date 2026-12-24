@@ -21,7 +21,7 @@ use super::{
     anonymize_with_actions, file_meta, AnonymizationProfile, AnonymizeOptions, AnonymizeResult,
     CleaningPolicy, SaltError, SubjectId, SubjectIdError, SubjectIdPattern, TagAction,
 };
-use ritk_dicom::dataset::{DataElement, DicomFile, DicomTag as Tag, PrimitiveValue, VR};
+use ritk_dicom::dataset::{DataElement, Dataset, DicomFile, DicomTag as Tag, PrimitiveValue, VR};
 use ritk_dicom::{tags, TransferSyntaxKind as Syntax};
 use std::sync::LazyLock;
 
@@ -248,6 +248,15 @@ impl SunriseIiProfile {
         })
     }
 
+    /// After the engine: `id` in both §6.1 targets and every Table A Empty
+    /// attribute present without a value, added where absent.
+    pub(super) fn populate(data: &mut Dataset, id: SubjectId) {
+        id.write_to(data, &Self::SUBJECT_ID_TARGETS);
+        for (tag, vr) in Self::TABLE_A_EMPTY {
+            data.put(DataElement::new(tag, vr, PrimitiveValue::Empty));
+        }
+    }
+
     /// Engine options for one batch: [`Self::BASE`], a fresh salt, the code
     /// as both dummies, private groups removed and pixels never zero-filled.
     pub(super) fn options(id: SubjectId) -> Result<AnonymizeOptions, SaltError> {
@@ -289,11 +298,7 @@ impl SunriseIiSession {
         for element in clock {
             copy.put(element);
         }
-        self.id
-            .write_to(&mut copy, &SunriseIiProfile::SUBJECT_ID_TARGETS);
-        for (tag, vr) in SunriseIiProfile::TABLE_A_EMPTY {
-            copy.put(DataElement::new(tag, vr, PrimitiveValue::Empty));
-        }
+        SunriseIiProfile::populate(&mut copy, self.id);
         Ok((copy, result))
     }
 

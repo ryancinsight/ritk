@@ -251,7 +251,7 @@ impl CodedStudyProfile {
         progress: Option<impl FnMut(TextMaskReport) -> ControlFlow<()>>,
         editor: &mut impl super::TextMaskEditor,
     ) -> Result<(CodedStudyReport<StudyAnonymizeReport>, TextMaskReport), CodedExportError> {
-        let mut audit = Audit::default();
+        let mut audit = Audit::new(self.0);
         let (output, counts) = study::export(
             root,
             output,
@@ -331,7 +331,7 @@ impl CodedStudyProfile {
         report: Option<&mut TextMaskReport>,
         editor: &mut impl super::TextMaskEditor,
     ) -> Result<CodedStudyReport<CodedStudyFiles>, CodedExportError> {
-        let mut audit = Audit::default();
+        let mut audit = Audit::new(self.0);
         let output = buffers::export(files, &self.options()?, Some(&mut audit), report, editor)
             .map_err(|e| safe_error(&e))?;
         Ok(audit.finish(output))
