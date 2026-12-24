@@ -11,10 +11,15 @@
 //!   [`LabelMap::to_label_image`] (`LabelImageToLabelMapFilter`,
 //!   `LabelMapToLabelImageFilter`). Labels round-trip exactly; a label is a
 //!   non-negative integer no larger than 2^24, where `f32` voxels are exact.
+//! - Attributes: [`LabelMap::shape_attributes`] and
+//!   [`LabelMap::intensity_attributes`] (`ShapeLabelMapFilter`,
+//!   `StatisticsLabelMapFilter`) run the `ritk-statistics` free functions on
+//!   the map, so the two cannot disagree. Objects with no voxels get no entry.
 //!
 //! The dense editor buffer in `ritk-annotation` is a label *image*
 //! (`ritk_annotation::LabelImage`), not this model (#1611).
 
+mod attributes;
 mod convert;
 mod object;
 
