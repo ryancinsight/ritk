@@ -23,6 +23,11 @@ use super::{feret_diameter, perimeter_from_intercepts};
 /// [`compute_label_shape_statistics_extended_from_slices`](super::compute_label_shape_statistics_extended_from_slices) on the painted
 /// voxels exactly; the moment-derived attributes come from exact integer
 /// moment sums, so they do not depend on run order either.
+///
+/// # Panics
+/// Panics if a non-empty run ends past the grid's last voxel (`Z·Y·X`), as
+/// [`label_intensity_statistics_of_runs`](crate::label_intensity_statistics_of_runs)
+/// panics on a run that leaves its intensity buffer.
 #[must_use]
 pub fn label_shape_statistics_extended_of_runs(
     label: u32,

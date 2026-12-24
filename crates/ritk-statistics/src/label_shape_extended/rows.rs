@@ -48,10 +48,18 @@ pub(super) struct Rows {
 impl Rows {
     /// Normalise disjoint flat `runs` on a `[Z, Y, X]` grid: split at row
     /// ends, sort, and merge touching spans.
+    ///
+    /// # Panics
+    /// Panics if a non-empty run ends past the grid's last voxel.
     pub(super) fn new(runs: impl IntoIterator<Item = Range<usize>>, dims: [usize; 3]) -> Self {
         let width = dims[2].max(1);
+        let voxels: usize = dims.iter().product();
         let mut spans = Vec::new();
         for mut run in runs {
+            assert!(
+                run.is_empty() || run.end <= voxels,
+                "run {run:?} leaves the {dims:?} grid of {voxels} voxels"
+            );
             while run.start < run.end {
                 let row = run.start / width;
                 let start = run.start % width;

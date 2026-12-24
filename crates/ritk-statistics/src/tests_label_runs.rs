@@ -247,6 +247,16 @@ fn a_run_across_rows_is_split_at_the_row_end() {
     assert!(label_shape_statistics_extended_of_runs(1, [], dims, &spacing).is_none());
 }
 
+/// A run past the grid's last voxel is rejected rather than measured as a
+/// voxel of a row that does not exist.
+#[test]
+#[should_panic(expected = "leaves the [5, 6, 7] grid")]
+fn a_run_past_the_grid_panics() {
+    let spacing = Spacing::new([1.0, 1.0, 1.0]);
+    let _ =
+        label_shape_statistics_extended_of_runs(1, std::iter::once(205..212), [5, 6, 7], &spacing);
+}
+
 /// A voxel-membership predicate on `[z, y, x]`.
 type Member<'a> = Box<dyn Fn([usize; 3]) -> bool + 'a>;
 
