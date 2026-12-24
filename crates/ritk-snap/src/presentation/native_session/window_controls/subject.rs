@@ -11,7 +11,9 @@ use metis_platform::{
     rasterizer::{fill_rect, CornerRadius},
     Color, Framebuffer, Rect,
 };
-use ritk_io::format::dicom::anonymize::{CodedStudyProfile, StudyClock, TextMaskReport};
+use ritk_io::format::dicom::anonymize::{
+    CodedStudyProfile, StudyClock, SunriseIiProfile, TextMaskReport,
+};
 use std::sync::Arc;
 
 // Keep the hit target and the rendered switch at exactly the same coordinates.
@@ -283,7 +285,15 @@ impl SubjectDialog {
                     muted,
                     13,
                 )?;
-                line(78, "Assigned subject code     S2-NN-NNN", paper, 13)?;
+                line(
+                    78,
+                    &format!(
+                        "Assigned subject code     {}",
+                        SunriseIiProfile::SUBJECT_ID_FORMAT
+                    ),
+                    paper,
+                    13,
+                )?;
                 let display = if input.is_empty() {
                     "_________"
                 } else {

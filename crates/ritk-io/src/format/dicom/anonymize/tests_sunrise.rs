@@ -343,3 +343,20 @@ fn receiver_allowlist_admits_exactly_the_five_section_6_5_syntaxes() {
         );
     }
 }
+
+/// The operator-facing format and the error that quotes it come from the
+/// profile, and every digit placeholder admits a digit.
+#[test]
+fn operator_format_hint_matches_the_default_pattern() {
+    let profile = SunriseIiProfile::default();
+    let example = SunriseIiProfile::SUBJECT_ID_FORMAT.replace('N', "7");
+    assert!(profile.subject_id(&example).is_ok());
+    assert!(profile
+        .subject_id(SunriseIiProfile::SUBJECT_ID_FORMAT)
+        .is_err());
+    let message = crate::format::dicom::anonymize::CodedExportError::Code.to_string();
+    assert!(
+        message.contains(SunriseIiProfile::SUBJECT_ID_FORMAT),
+        "{message}"
+    );
+}

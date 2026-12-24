@@ -72,6 +72,9 @@ pub struct SunriseIiProfile {
 impl SunriseIiProfile {
     /// §6.1 subject code format.
     pub const DEFAULT_SUBJECT_ID_PATTERN: &'static str = r"^S2-\d{2}-\d{3}$";
+    /// [`Self::DEFAULT_SUBJECT_ID_PATTERN`] as shown to an operator: each `N`
+    /// stands for one digit.
+    pub const SUBJECT_ID_FORMAT: &'static str = "S2-NN-NNN";
     /// §6.1: one code in Patient's Name (0010,0010) and Patient ID (0010,0020).
     pub const SUBJECT_ID_TARGETS: [(Tag, VR); 2] = PATIENT_NAME_AND_ID;
     /// The Annex E profile Table A refines.

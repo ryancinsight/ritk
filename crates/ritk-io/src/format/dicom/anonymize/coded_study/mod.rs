@@ -70,7 +70,10 @@ pub type CodedStudyFiles = Vec<(String, Vec<u8>)>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum CodedExportError {
-    #[error("Enter the assigned subject code in S2-NN-NNN format.")]
+    #[error(
+        "Enter the assigned subject code in {format} format.",
+        format = SunriseIiProfile::SUBJECT_ID_FORMAT
+    )]
     Code,
     #[error("Check required attribute {0}. Obtain a complete source export.")]
     Attribute(Tag),
