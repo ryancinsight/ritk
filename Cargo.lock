@@ -5829,6 +5829,7 @@ dependencies = [
 name = "ritk-dicom"
 version = "0.9.0"
 dependencies = [
+ "aequitas 0.12.0",
  "anyhow",
  "arrayvec",
  "bytes",

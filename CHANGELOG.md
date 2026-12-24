@@ -8,6 +8,35 @@
 
 # CHANGELOG
 
+## ritk-io (unreleased)
+
+### Added
+
+- [minor] `CtStackGeometry` reports what the reader measures on the acquired CT planes: plane obliquity, gantry-tilt shear and its agreement with the nominal tilt, nominal spacing and spacing range, the residual from a straight trajectory, and irregular depth. `DecodedDicomSeries::ct_stack` carries it, so consumers no longer re-derive it from the scan (#1570).
+- [minor] `decode_dicom_series_with_policy` and `decode_dicom_series_borrowed_with_policy` take a `CtStackPolicy`. `CtTrajectoryPolicy::Project` (the default) admits any trajectory and resamples each plane at its measured position. `CtTrajectoryPolicy::ResidualGate` rejects a stack whose origins leave the straight trajectory by more than a tolerance, by default `min(0.05 mm, 1 % of the spacing)`. `OutOfFieldFill` sets the value of voxels outside every acquired plane (default `ModalityAir`); `OutOfFieldFill::Hounsfield` is CT-only and returns `HounsfieldFillError` for any other modality (#1570).
+- [minor] `PixelPaddingPolicy` sets the value of stored pixel padding: `Calibrated` (the default) keeps the rescaled stored sample, as GDCM/ITK (SimpleITK), pydicom and PS3.3 C.7.5.1.1.2 do; `Fill(OutOfFieldFill)` replaces it. Set it with `CtStackPolicy::with_padding`; `StandaloneCt::decode_with_policy` and `load_dicom_multiframe_flat_with_policy` (Enhanced CT/MR/PET, which rejects a CT residual gate) take the same policy. Padding stays marked in the padding mask either way (#1570).
+- [minor] `ct_air` and `modality_air` are re-exported from ritk-dicom, so readers and consumers share one air value (#1570).
+
+### Changed
+
+- [minor] **Behaviour change:** rectified CT voxels outside every acquired plane now hold the modality's air value (−1000 HU for CT) instead of 0, and rectified voxels whose footprint touches stored padding copy that padding sample (as z-resampling does) instead of 0. Both stay marked in the padding mask. Stored padding elsewhere keeps its calibrated value, unchanged (#1570).
+
+## ritk-dicom (unreleased)
+
+### Added
+
+- [minor] `ct_air()` returns nominal air as a typed `StandardHu` (−1000 HU), and `modality_air(modality)` gives the calibrated no-data sample of a modality (#1570).
+
+### Changed
+
+- [minor] **Behaviour change:** `read_series`, which returns no padding mask and so marks CT pixel padding by substitution, writes −1000 HU (`ct_air`) instead of −1024. MR padding stays 0 (#1570).
+
+## ritk-codecs (unreleased)
+
+### Added
+
+- [minor] `StoredPaddingMask::fill_marked` writes one value into every marked sample, skipping unmarked 64-sample words (#1570).
+
 ## ritk-annotation 0.9.1, ritk-segmentation 0.9.1, ritk-statistics 0.11.1 and ritk-image 0.10.1 (unreleased)
 
 ### Added
@@ -2510,6 +2539,7 @@ The cohort release publishes these with the 0.7.0 bump; see [compatibility notes
   allowlist, and dedicated hosted workflow. Ordinary manifest/source scans and
   dependency-tree checks now enforce the provider-only boundary without
   retaining migration-era tooling.
+
 ## [Unreleased] — Leto source identity (DEP-672-02)
 
 ### Fixed
@@ -6901,6 +6931,7 @@ reduces to deinterleave → scalar filter per channel → reinterleave.
 
 ### Removed
 - Dead `decode_packet_header` single-code-block path, `CblkPacketInfo`/`CblkHeaderInfo`, and unused `DecodedBlock::width/height`.
+
 ## [0.66.0] — 2026-06-12 (Sprint 369: Native JPEG-LS codec — CharLS elimination, NEAR support, zero C/C++ FFI)
 
 ### Added
@@ -7006,6 +7037,7 @@ reduces to deinterleave → scalar filter per channel → reinterleave.
 - `ritk-registration`: `DiffeomorphicSSMMorph::integration_steps` field removed (`#[allow(dead_code)]`; stored but never used in live computation).
 - `ritk-core`: Dead `let _device` bindings removed from `histogram_matching.rs` and `nyul_udupa.rs`.
 - `ritk-filter`: Stale doc claims in `deconvolution/helpers.rs` (referenced non-existent `convolve_2d`/`convolve_3d`) and `deconvolution/mod.rs` (claimed `apply_2d`/`apply_3d` API) corrected.
+
 ## [0.62.0] — 2026-06-11 (Sprint 365: Architecture Hardening Round 4 — COMPAT · NAMING · SSOT · SRP · DRY · DIP · ENUM)
 
 ### Removed
@@ -9566,6 +9598,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning follows [Semantic Versioning 2.0.0](https://semver.org/).
 
 <!-- ──────────────────────────────────────────── -->
+
 ## [Unreleased]
 
 - [patch] The pinned Apollo provider now gates AVX/FMA Stockham modules and
@@ -10023,6 +10056,7 @@ Versioning follows [Semantic Versioning 2.0.0](https://semver.org/).
 - `cargo test -p ritk-io --lib`: 308 passed
 
 <!-- ──────────────────────────────────────────── -->
+
 ## [Unreleased]
 
 ### Added
@@ -10086,6 +10120,7 @@ All changes are verification, documentation, and artifact updates. No breaking c
 
 ### Declared Capabilities
 ✓ Full DICOM viewer parity with ITK-SNAP (core features); ✓ ITK filter parity >90%; ✓ SimpleITK parity via ritk-core + Python; ✓ ANTS parity (demons, SyN, LDDMM); ✓ ImageJ parity (filters, morphology)
+
 ## [0.33.0] - 2026 - Sprint 151
 
 ### Summary
@@ -10121,6 +10156,7 @@ Verification and completion sprint. Comprehensive feature coverage achieved acro
 - Batch processing UI
 - JPEG-LS end-to-end real-data validation
 - Advanced ITK filters (wavelets, texture analysis)
+
 ## [0.32.0] - 2026 - Sprint 150
 
 ### Added

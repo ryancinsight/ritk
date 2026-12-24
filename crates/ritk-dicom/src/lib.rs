@@ -32,8 +32,8 @@ pub use diffusion::{
     read_dicom_gradient_scheme_from_files,
 };
 pub use pixel::{
-    decode_native_pixel_bytes_checked, decode_stored_pixel_frame, NativeScalarPixels, PixelLayout,
-    PixelSignedness, ScalarEncoding, StoredPixelError, StoredScalar, VoiLut, VoiLutData,
-    VoiLutError,
+    ct_air, decode_native_pixel_bytes_checked, decode_stored_pixel_frame, modality_air,
+    NativeScalarPixels, PixelLayout, PixelSignedness, ScalarEncoding, StoredPixelError,
+    StoredScalar, VoiLut, VoiLutData, VoiLutError,
 };
 pub use syntax::TransferSyntaxKind;
