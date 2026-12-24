@@ -68,3 +68,6 @@ mod tests_label_shape_extended;
 
 #[cfg(test)]
 mod tests_label_runs;
+
+#[cfg(test)]
+mod tests_label_shape_moments;
