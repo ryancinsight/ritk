@@ -144,15 +144,6 @@ impl ThirionDemonsRegistration {
             final_mse = compute_mse_inplace(fixed, &m_warped);
         }
 
-        warp_image_into(
-            moving,
-            dims.into(),
-            &disp_z,
-            &disp_y,
-            &disp_x,
-            &mut m_warped,
-        );
-
         Ok(DemonsResult {
             warped: m_warped,
             disp_z,
