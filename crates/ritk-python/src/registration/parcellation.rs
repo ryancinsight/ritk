@@ -15,7 +15,6 @@ use numpy::{PyArray1, PyArray3, PyArrayMethods};
 use pyo3::prelude::*;
 
 use ritk_parcellation::storage::label_from_stored;
-use ritk_registration::atlas::label_fusion::LabelFusionConfig;
 use ritk_registration::{
     parcellate_with_atlas_set, AtlasParcellationConfig, LabelFusion, LabelledAtlas,
 };
@@ -92,11 +91,15 @@ impl PyAtlasParcellationResult {
 ///         first. The list length sets the number of levels. Defaults to the
 ///         three-level ANTs-style schedule.
 ///     patch_radius: Patch radius for joint label fusion, ignored otherwise.
-///     beta: Regularisation of the joint-fusion similarity matrix, ignored
-///         otherwise.
+///     alpha: Conditioning term on the diagonal of the joint-error matrix,
+///         ignored unless `fusion` is "joint".
 ///     region_names: Optional (label, name) pairs. Atlases fused together
 ///         necessarily share one label scheme, so the names describe all of
 ///         them and are carried onto the result.
+///     error_exponent: Exponent applied to each joint error, ignored unless
+///         `fusion` is "joint".
+///     normalize_patches: Compare patches of zero mean and unit variance,
+///         ignored unless `fusion` is "joint".
 ///
 /// Returns:
 ///     AtlasParcellationResult
@@ -116,13 +119,15 @@ impl PyAtlasParcellationResult {
     fusion = "majority",
     iterations = None,
     patch_radius = 2,
-    beta = 0.1,
+    alpha = 0.1,
     region_names = None,
+    error_exponent = 2.0,
+    normalize_patches = true,
 ))]
 #[expect(
     clippy::too_many_arguments,
     reason = "each argument is an independent axis of the pipeline, and \
-              collapsing them into an options class would hide the two that \
+              collapsing them into an options class would hide the four that \
               only apply to one fusion rule"
 )]
 pub fn parcellate_with_atlases(
@@ -133,8 +138,10 @@ pub fn parcellate_with_atlases(
     fusion: &str,
     iterations: Option<Vec<usize>>,
     patch_radius: usize,
-    beta: f64,
+    alpha: f64,
     region_names: Option<Vec<(u32, String)>>,
+    error_exponent: f64,
+    normalize_patches: bool,
 ) -> RitkResult<PyAtlasParcellationResult> {
     if atlas_intensities.len() != atlas_labels.len() {
         return Err(RitkPyError::value(format!(
@@ -179,7 +186,12 @@ pub fn parcellate_with_atlases(
         },
         fusion: match fusion {
             "majority" => LabelFusion::MajorityVote,
-            "joint" => LabelFusion::JointLabelFusion(LabelFusionConfig { patch_radius, beta }),
+            "joint" => LabelFusion::JointLabelFusion(super::atlas::fusion_config(
+                patch_radius,
+                alpha,
+                error_exponent,
+                normalize_patches,
+            )),
             other => {
                 return Err(RitkPyError::value(format!(
                     "unknown fusion rule {other:?}; expected {FUSION_CHOICES}"

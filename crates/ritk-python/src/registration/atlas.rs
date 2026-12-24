@@ -4,10 +4,29 @@ use crate::errors::{RitkPyError, RitkResult};
 use crate::image::{image_to_vec, into_py_image, vec_to_image_like, PyImage};
 use pyo3::prelude::*;
 use ritk_registration::atlas::label_fusion::{
-    joint_label_fusion, majority_vote, LabelFusionConfig,
+    joint_label_fusion, majority_vote, LabelFusionConfig, PatchNormalization,
 };
 use ritk_registration::atlas::{AtlasConfig, AtlasRegistration};
 use ritk_registration::diffeomorphic::multires_syn::{InverseConsistency, MultiResSyNConfig};
+
+/// Joint label fusion settings from their Python spelling.
+pub(super) fn fusion_config(
+    patch_radius: usize,
+    alpha: f64,
+    error_exponent: f64,
+    normalize_patches: bool,
+) -> LabelFusionConfig {
+    LabelFusionConfig {
+        patch_radius,
+        alpha,
+        error_exponent,
+        normalization: if normalize_patches {
+            PatchNormalization::ZeroMeanUnitVariance
+        } else {
+            PatchNormalization::None
+        },
+    }
+}
 
 /// Configuration options for [`build_atlas`].
 ///
@@ -229,7 +248,11 @@ pub fn majority_vote_fusion(
 ///     atlas_images: List of warped atlas intensity images registered to target space.
 ///     atlas_labels: List of atlas label maps registered to target space.
 ///     patch_radius: Local patch radius for similarity computation (default 2).
-///     beta:         Regularization parameter for the pairwise similarity matrix (default 0.1).
+///     alpha:        Conditioning term added to the diagonal of the joint-error matrix
+///                   (default 0.1). Larger values pull the weights towards uniform.
+///     error_exponent: Exponent applied to each joint error (default 2.0).
+///     normalize_patches: Compare patches of zero mean and unit variance, so that a
+///                   difference in brightness or contrast is not an error (default True).
 ///
 /// Returns:
 ///     (labels, confidence):
@@ -237,16 +260,31 @@ pub fn majority_vote_fusion(
 ///     - `confidence`: per-voxel sum of JLF weights assigned to the winning label.
 ///
 /// Raises:
-///     RuntimeError: if atlas counts mismatch, shapes mismatch, or fusion fails.
+///     RuntimeError: if atlas counts mismatch, shapes mismatch, `alpha` or
+///         `error_exponent` is not positive and finite, or fusion fails.
 #[pyfunction]
-#[pyo3(signature = (target, atlas_images, atlas_labels, patch_radius=2, beta=0.1))]
+#[pyo3(signature = (
+    target,
+    atlas_images,
+    atlas_labels,
+    patch_radius = 2,
+    alpha = 0.1,
+    error_exponent = 2.0,
+    normalize_patches = true,
+))]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is an independent parameter of the fusion rule"
+)]
 pub fn joint_label_fusion_py(
     py: Python<'_>,
     target: &PyImage,
     atlas_images: Vec<Py<PyImage>>,
     atlas_labels: Vec<Py<PyImage>>,
     patch_radius: usize,
-    beta: f64,
+    alpha: f64,
+    error_exponent: f64,
+    normalize_patches: bool,
 ) -> RitkResult<(PyImage, PyImage)> {
     let (target_vals, target_shape) = image_to_vec(target.inner.as_ref());
 
@@ -288,7 +326,7 @@ pub fn joint_label_fusion_py(
     py.detach(|| {
         let img_slices: Vec<&[f32]> = img_vecs.iter().map(|v| v.as_slice()).collect();
         let lbl_slices: Vec<&[u32]> = lbl_vecs.iter().map(|v| v.as_slice()).collect();
-        let config = LabelFusionConfig { patch_radius, beta };
+        let config = fusion_config(patch_radius, alpha, error_exponent, normalize_patches);
         joint_label_fusion(
             &target_vals,
             &img_slices,

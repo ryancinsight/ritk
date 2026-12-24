@@ -3,18 +3,19 @@
 use crate::error::RegistrationError;
 
 use super::solver::solve_in_place;
-use super::{validate_atlas_labels, LabelFusionConfig, LabelFusionResult};
+use super::{validate_atlas_labels, LabelFusionConfig, LabelFusionResult, PatchNormalization};
 
 /// Joint Label Fusion (Wang et al. 2013).
 ///
-/// Computes per-voxel atlas weights from local patch similarity between the
-/// warped atlas intensity images and the target, then performs weighted voting
-/// over the atlas label maps. See the [module-level documentation](super) for the full
+/// Computes per-voxel atlas weights from the joint errors of the warped atlas
+/// intensity patches against the target, then performs weighted voting over the
+/// atlas label maps. See the [module-level documentation](super) for the full
 /// mathematical specification. Axial slices run in parallel.
 ///
 /// # Errors
 ///
-/// - [`RegistrationError::InvalidConfiguration`] if `atlas_images` is empty.
+/// - [`RegistrationError::InvalidConfiguration`] if `atlas_images` is empty, or
+///   if `config.alpha` or `config.error_exponent` is not positive and finite.
 /// - [`RegistrationError::DimensionMismatch`] if `atlas_images` and
 ///   `atlas_labels` have different lengths, or if any buffer length differs
 ///   from the product of `dims`.
@@ -25,6 +26,7 @@ pub fn joint_label_fusion(
     dims: [usize; 3],
     config: &LabelFusionConfig,
 ) -> Result<LabelFusionResult, RegistrationError> {
+    config.validate()?;
     validate_volumes(target, atlas_images, atlas_labels, dims)?;
 
     let [nz, ny, nx] = dims;
@@ -44,7 +46,7 @@ pub fn joint_label_fusion(
             for iy in 0..ny {
                 for ix in 0..nx {
                     let patch = Patch::around([iz, iy, ix], dims, config.patch_radius);
-                    workspace.read_errors(target, atlas_images, &patch);
+                    workspace.read_errors(target, atlas_images, &patch, config.normalization);
                     workspace.weigh_atlases(config);
                     let in_slice = iy * nx + ix;
                     let voxel = iz * ny * nx + in_slice;
@@ -140,6 +142,32 @@ impl Patch {
     }
 }
 
+/// Shift and scale that prepare `patch` for comparison, as `(v - shift) * scale`.
+///
+/// Normalized, that is zero mean and unit sample variance. A constant patch has
+/// no variance to scale by, and its shift alone turns it into zeros.
+fn preparation(patch: &[f64], normalization: PatchNormalization) -> (f64, f64) {
+    match normalization {
+        PatchNormalization::None => (0.0, 1.0),
+        PatchNormalization::ZeroMeanUnitVariance => {
+            let mean = sum_pairs(patch, patch, |v, _| v) / patch.len() as f64;
+            let squares = sum_pairs(patch, patch, |v, _| (v - mean) * (v - mean));
+            let variance = squares / degrees_of_freedom(patch.len());
+            if variance > 0.0 {
+                (mean, variance.sqrt().recip())
+            } else {
+                (mean, 1.0)
+            }
+        }
+    }
+}
+
+/// Divisor of a sample variance or covariance over `len` voxels; a one-voxel
+/// patch keeps its product as it is.
+fn degrees_of_freedom(len: usize) -> f64 {
+    len.saturating_sub(1).max(1) as f64
+}
+
 /// Sum of `term` over the paired elements in four independent lanes, which the
 /// compiler can vectorize where a single running sum has to stay in order.
 fn sum_pairs(a: &[f64], b: &[f64], term: impl Fn(f64, f64) -> f64) -> f64 {
@@ -156,18 +184,18 @@ fn sum_pairs(a: &[f64], b: &[f64], term: impl Fn(f64, f64) -> f64) -> f64 {
 }
 
 /// Per-slice buffers, so that no voxel allocates.
-struct Workspace {
+pub(super) struct Workspace {
     atlases: usize,
     target: Vec<f64>,
     /// `|A_i(q) − T(q)|`, one patch after the other in atlas order.
-    errors: Vec<f64>,
+    pub(super) errors: Vec<f64>,
     matrix: Vec<f64>,
-    weights: Vec<f64>,
+    pub(super) weights: Vec<f64>,
     votes: Vec<(u32, f64)>,
 }
 
 impl Workspace {
-    fn new(atlases: usize, patch_radius: usize) -> Self {
+    pub(super) fn new(atlases: usize, patch_radius: usize) -> Self {
         // An estimate only: the patch is clipped to the volume, and a radius
         // past it must not ask for memory it never uses.
         let patch = patch_radius.min(8) * 2 + 1;
@@ -182,15 +210,27 @@ impl Workspace {
         }
     }
 
-    fn read_errors(&mut self, target: &[f32], atlas_images: &[&[f32]], patch: &Patch) {
+    fn read_errors(
+        &mut self,
+        target: &[f32],
+        atlas_images: &[&[f32]],
+        patch: &Patch,
+        normalization: PatchNormalization,
+    ) {
         self.target.clear();
         patch.read_into(target, &mut self.target);
+        let (shift, scale) = preparation(&self.target, normalization);
+        for value in &mut self.target {
+            *value = (*value - shift) * scale;
+        }
         self.errors.clear();
         for image in atlas_images {
             let begin = self.errors.len();
             patch.read_into(image, &mut self.errors);
-            for (value, reference) in self.errors[begin..].iter_mut().zip(&self.target) {
-                *value = (*value - reference).abs();
+            let values = &mut self.errors[begin..];
+            let (shift, scale) = preparation(values, normalization);
+            for (value, reference) in values.iter_mut().zip(&self.target) {
+                *value = ((*value - shift) * scale - reference).abs();
             }
         }
         debug_assert_eq!(self.errors.len(), self.atlases * patch.len());
@@ -198,22 +238,22 @@ impl Workspace {
 
     /// Turn `errors` into weights: build `M`, solve `M w = 1`, clamp and
     /// normalize.
-    fn weigh_atlases(&mut self, config: &LabelFusionConfig) {
+    pub(super) fn weigh_atlases(&mut self, config: &LabelFusionConfig) {
         let n = self.atlases;
         let patch = self.errors.len() / n;
-        for (distance, errors) in self.weights.iter_mut().zip(self.errors.chunks_exact(patch)) {
-            *distance = sum_pairs(errors, errors, |x, y| x * y);
-        }
-        let mut smallest = f64::MAX;
-        for i in 0..n {
-            for j in 0..n {
-                let entry = self.weights[i] + self.weights[j];
+        let scale = degrees_of_freedom(patch).recip();
+        for (i, a) in self.errors.chunks_exact(patch).enumerate() {
+            for (j, b) in self.errors.chunks_exact(patch).take(i + 1).enumerate() {
+                let joint_error = sum_pairs(a, b, |x, y| x * y) * scale;
+                let entry = if config.error_exponent == 2.0 {
+                    joint_error * joint_error
+                } else {
+                    joint_error.powf(config.error_exponent)
+                };
                 self.matrix[i * n + j] = entry;
-                smallest = smallest.min(entry);
+                self.matrix[j * n + i] = entry;
             }
-        }
-        for i in 0..n {
-            self.matrix[i * n + i] += config.beta * smallest;
+            self.matrix[i * n + i] += config.alpha;
         }
 
         self.weights.fill(1.0);

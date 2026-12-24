@@ -3,16 +3,22 @@
 
 use super::super::*;
 
+/// One-voxel patches of unnormalized intensities, which can be solved by hand.
+fn raw_voxels() -> LabelFusionConfig {
+    LabelFusionConfig {
+        patch_radius: 0,
+        normalization: PatchNormalization::None,
+        ..LabelFusionConfig::default()
+    }
+}
+
 // ── JLF – positive tests ─────────────────────────────────────────────
 
 /// 3 equidistant atlases (all intensity 1.0, target 2.0), all label 5.
 ///
 /// Analytical derivation (patch_radius = 0, single-voxel patches):
-/// dᵢ = (1.0 − 2.0)² = 1.0 for all i.
-/// M = [[2, 2, 2], [2, 2, 2], [2, 2, 2]].
-/// min(M) = 2, α = 0.1 × 2 = 0.2.
-/// M_reg = [[2.2, 2, 2], [2, 2.2, 2], [2, 2, 2.2]].
-/// By symmetry w₁ = w₂ = w₃ = w. Row sum: 6.2w = 1 → w = 1/6.2.
+/// |Aᵢ − T| = 1 for all i, so M is all ones, plus α = 0.1 on the diagonal.
+/// By symmetry w₁ = w₂ = w₃ = w. Row sum: 3.1w = 1 → w = 1/3.1.
 /// Normalized: wᵢ = 1/3.
 /// All labels = 5 → fused = 5, confidence = 1.0.
 #[test]
@@ -29,10 +35,7 @@ fn jlf_equidistant_same_labels() {
     let atlas_images: Vec<&[f32]> = vec![&a1, &a2, &a3];
     let atlas_labels: Vec<&[u32]> = vec![&l1, &l2, &l3];
 
-    let config = LabelFusionConfig {
-        patch_radius: 0,
-        beta: 0.1,
-    };
+    let config = raw_voxels();
     let result = joint_label_fusion(&target, &atlas_images, &atlas_labels, dims, &config)
         .expect("infallible: validated precondition");
 
@@ -67,10 +70,7 @@ fn jlf_equidistant_majority() {
     let atlas_images: Vec<&[f32]> = vec![&a1, &a2, &a3];
     let atlas_labels: Vec<&[u32]> = vec![&l1, &l2, &l3];
 
-    let config = LabelFusionConfig {
-        patch_radius: 0,
-        beta: 0.1,
-    };
+    let config = raw_voxels();
     let result = joint_label_fusion(&target, &atlas_images, &atlas_labels, dims, &config)
         .expect("infallible: validated precondition");
 
@@ -90,10 +90,8 @@ fn jlf_equidistant_majority() {
 /// 2 equidistant atlases with different labels: equal weights → tie →
 /// smallest label wins.
 ///
-/// A1 = 1.0, A2 = 3.0, T = 2.0. d₁ = d₂ = 1.0.
-/// M = [[2,2],[2,2]], min = 2, α = 0.2.
-/// M_reg = [[2.2,2],[2,2.2]], det = 0.84.
-/// M⁻¹·1 = (1/0.84)[0.2, 0.2] → normalized w = [0.5, 0.5].
+/// A1 = 1.0, A2 = 3.0, T = 2.0. |A₁ − T| = |A₂ − T| = 1.
+/// M + αI = [[1.1,1],[1,1.1]] → w₁ = w₂, normalized to [0.5, 0.5].
 /// L1 = 1, L2 = 2, both weight 0.5 → tie → label 1 wins.
 /// Confidence = 0.5.
 #[test]
@@ -108,10 +106,7 @@ fn jlf_equidistant_tie_smallest_label() {
     let atlas_images: Vec<&[f32]> = vec![&a1, &a2];
     let atlas_labels: Vec<&[u32]> = vec![&l1, &l2];
 
-    let config = LabelFusionConfig {
-        patch_radius: 0,
-        beta: 0.1,
-    };
+    let config = raw_voxels();
     let result = joint_label_fusion(&target, &atlas_images, &atlas_labels, dims, &config)
         .expect("infallible: validated precondition");
 
@@ -130,11 +125,11 @@ fn jlf_equidistant_tie_smallest_label() {
     }
 }
 
-/// Atlases identical to target: all dᵢ = 0, min(M) = 0, α = 0.
-/// M is singular (all zeros) → uniform fallback → equal weights.
+/// Atlases identical to target: M is all zeros and only αI is left, so the
+/// weights are equal.
 /// All labels = 3 → fused = 3, confidence = 1.0.
 #[test]
-fn jlf_zero_distance_singular_fallback() {
+fn jlf_zero_distance_gives_equal_weights() {
     let dims = [2, 2, 2];
     let n = 8;
     let a = vec![5.0f32; n];
@@ -143,10 +138,7 @@ fn jlf_zero_distance_singular_fallback() {
     let atlas_images: Vec<&[f32]> = vec![&a, &a, &a];
     let atlas_labels: Vec<&[u32]> = vec![&l, &l, &l];
 
-    let config = LabelFusionConfig {
-        patch_radius: 0,
-        beta: 0.1,
-    };
+    let config = raw_voxels();
     let result = joint_label_fusion(&target, &atlas_images, &atlas_labels, dims, &config)
         .expect("infallible: validated precondition");
 
@@ -163,7 +155,7 @@ fn jlf_zero_distance_singular_fallback() {
 
 // ── JLF – boundary tests ─────────────────────────────────────────────
 
-/// Single atlas: 1×1 system M=[2d+α], w=[1/(2d+α)], normalized to 1.0.
+/// Single atlas: a 1×1 system, whose weight normalizes to 1.0.
 /// Fused labels equal the atlas labels, confidence = 1.0.
 #[test]
 fn jlf_single_atlas() {
@@ -178,10 +170,7 @@ fn jlf_single_atlas() {
     let atlas_images: Vec<&[f32]> = vec![&a];
     let atlas_labels: Vec<&[u32]> = vec![&l];
 
-    let config = LabelFusionConfig {
-        patch_radius: 0,
-        beta: 0.1,
-    };
+    let config = raw_voxels();
     let result = joint_label_fusion(&target, &atlas_images, &atlas_labels, dims, &config)
         .expect("infallible: validated precondition");
 
@@ -197,8 +186,7 @@ fn jlf_single_atlas() {
 }
 
 /// Patch radius > 0 on a uniform image gives the same result as radius 0
-/// (all voxels in the patch have the same value, so d scales but the
-/// relative weights remain equal for equidistant atlases).
+/// (the joint errors scale, but equidistant atlases keep equal weights).
 #[test]
 fn jlf_nonzero_patch_radius_equidistant() {
     let dims = [4, 4, 4];
@@ -213,7 +201,7 @@ fn jlf_nonzero_patch_radius_equidistant() {
 
     let config = LabelFusionConfig {
         patch_radius: 1,
-        beta: 0.1,
+        ..raw_voxels()
     };
     let result = joint_label_fusion(&target, &atlas_images, &atlas_labels, dims, &config)
         .expect("infallible: validated precondition");

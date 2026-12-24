@@ -15,24 +15,32 @@
 //! image T:
 //!
 //! For each voxel x with patch P(x) of radius r (a (2r+1)³ cube clipped to
-//! image boundaries):
+//! image boundaries, |P| voxels):
 //!
-//! 1. Compute per-atlas patch distance:
-//!    dᵢ(x) = —–P_{Aᵢ}(x) − P_T(x)—–² = Σ_{q ∈ P(x)} (Aᵢ(q) − T(q))²
+//! 1. Normalize every patch to zero mean and unit sample variance
+//!    ([`PatchNormalization`]), so that errors do not depend on the intensity
+//!    scale. A constant patch becomes zero.
 //!
-//! 2. Build pairwise similarity matrix M(x) ∈ ℝ^{N×N}:
-//!    M_{ij}(x) = dᵢ(x) + dⱼ(x)
+//! 2. Build the joint-error matrix M(x) ∈ ℝ^{N×N} from the expected
+//!    co-occurrence of errors of atlases i and j (Wang et al., eq. 6), raised to
+//!    the exponent β:
+//!    M_{ij}(x) = (Σ_{q ∈ P(x)} |Aᵢ(q) − T(q)| · |Aⱼ(q) − T(q)| / (|P| − 1))^β
 //!
-//! 3. Regularize: M_{ij}(x) += α · δ_{ij}, where α = β · min_{ij}(M_{ij})
-//!    and β is a user-specified parameter (default 0.1).
+//! 3. Condition it: M_{ii}(x) += α.
 //!
-//! 4. Solve for weights w(x): M w = 1 via Gaussian elimination with partial
-//!    pivoting. Clamp negative weights to 0, then normalize: w = w / Σwᵢ.
-//!    If the system is singular or all weights are non-positive, fall back to
-//!    uniform weights wᵢ = 1/N.
+//! 4. Solve M w = 1. Clamp negative weights to 0, then normalize:
+//!    w = w / Σwᵢ. If the system is singular to working precision, or holds a
+//!    value that is not finite, fall back to uniform weights wᵢ = 1/N.
 //!
 //! 5. Fused label: L(x) = argmax_l Σᵢ wᵢ(x) · \[Lᵢ(x) = l\]
 //!    Ties are broken by selecting the smallest label value.
+//!
+//! The off-diagonal entries carry the method: atlases that err in the same
+//! voxels share weight, and atlases whose errors fall in different voxels gain
+//! it. α, β, the normalization and the divisor |P| − 1 follow
+//! `antsJointFusion`, which also defaults to α = 0.1 and β = 2. Unlike it, the
+//! target patch is compared with the co-located atlas patch only, without a
+//! search for a better-matching neighbour.
 //!
 //! # References
 //!
@@ -54,24 +62,59 @@ use crate::error::RegistrationError;
 // Public types
 // ---------------------------------------------------------------------------
 
+/// How joint label fusion prepares each patch before comparing it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PatchNormalization {
+    /// Shift and scale each patch to zero mean and unit sample variance, so that
+    /// a difference in brightness or contrast between scans is not an error.
+    #[default]
+    ZeroMeanUnitVariance,
+    /// Compare intensities as they are. `alpha` then has to match their scale.
+    None,
+}
+
 /// Configuration for the Joint Label Fusion algorithm.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct LabelFusionConfig {
     /// Patch radius (voxels) for computing local similarity.
     /// A radius of r yields a (2r+1)³ patch clipped at image boundaries.
     pub patch_radius: usize,
-    /// Regularization factor β. The diagonal regularization added to the
-    /// pairwise similarity matrix is α = β · min_{ij}(M_{ij}).
-    pub beta: f64,
+    /// Conditioning term α added to the diagonal of the joint-error matrix.
+    /// Larger values pull the weights towards uniform. Must be positive.
+    pub alpha: f64,
+    /// Exponent β that maps the joint error of a pair of atlases to the
+    /// probability that both are wrong. Must be positive.
+    pub error_exponent: f64,
+    /// Normalization of each patch.
+    pub normalization: PatchNormalization,
 }
 
 impl Default for LabelFusionConfig {
-    /// Default: `patch_radius = 2`, `beta = 0.1`.
+    /// Default: `patch_radius = 2`, `alpha = 0.1`, `error_exponent = 2`, and
+    /// patches of zero mean and unit variance.
     fn default() -> Self {
         Self {
             patch_radius: 2,
-            beta: 0.1,
+            alpha: 0.1,
+            error_exponent: 2.0,
+            normalization: PatchNormalization::default(),
         }
+    }
+}
+
+impl LabelFusionConfig {
+    fn validate(&self) -> Result<(), RegistrationError> {
+        for (name, value) in [
+            ("alpha", self.alpha),
+            ("error_exponent", self.error_exponent),
+        ] {
+            if !(value.is_finite() && value > 0.0) {
+                return Err(RegistrationError::InvalidConfiguration(format!(
+                    "{name} must be positive and finite, got {value}"
+                )));
+            }
+        }
+        Ok(())
     }
 }
 
