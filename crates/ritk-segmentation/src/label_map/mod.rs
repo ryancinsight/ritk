@@ -15,6 +15,12 @@
 //!   [`LabelMap::intensity_attributes`] (`ShapeLabelMapFilter`,
 //!   `StatisticsLabelMapFilter`) run the `ritk-statistics` free functions on
 //!   the map, so the two cannot disagree. Objects with no voxels get no entry.
+//! - Operations: [`LabelMap::relabel_consecutive`],
+//!   [`LabelMap::relabel_by_size`], [`LabelMap::keep_largest`] and
+//!   [`LabelMap::aggregate`] work on the objects without rasterising the
+//!   grid, with the orderings of the matching label image filters. New
+//!   labels count up from 0 and skip the background
+//!   (`AttributeRelabelLabelMapFilter`); equal sizes break by ascending label.
 //!
 //! The dense editor buffer in `ritk-annotation` is a label *image*
 //! (`ritk_annotation::LabelImage`), not this model (#1611).
@@ -22,6 +28,7 @@
 mod attributes;
 mod convert;
 mod object;
+mod ops;
 
 use std::collections::BTreeMap;
 

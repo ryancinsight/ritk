@@ -10,6 +10,10 @@
 
 ## ritk-annotation 0.9.1 and ritk-segmentation 0.9.1 (unreleased)
 
+### Added
+
+- [minor] `ritk_segmentation::LabelMap<D>`, `LabelObject<D>` and `LabelLine<D>`: ITK's label map object model, with label objects stored as run-length encoded lines on the label image's grid (shape, origin, spacing, direction and coordinate map). `LabelMap::from_label_image` and `to_label_image` convert both ways (`LabelImageToLabelMapFilter`, `LabelMapToLabelImageFilter`); `shape_attributes` and `intensity_attributes` return the `ritk-statistics` label shape and intensity statistics per object; `relabel_consecutive`, `relabel_by_size`, `keep_largest` and `aggregate` follow `RelabelLabelMapFilter`, `RelabelComponentImageFilter`, `ShapeKeepNObjectsLabelMapFilter` and `AggregateLabelMapFilter` ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+
 ### Deprecated
 
 - [minor] `ritk_annotation::LabelMap` is renamed `LabelImage` (module `label_map` is now `label_image`): it is a dense label image for the label editor, not ITK's label map. `LabelMap` and `ritk_annotation::label_map` stay as deprecated aliases for one minor release and are removed in the next minor [major]. `ritk-io`'s DICOM-SEG and RT-STRUCT converters and `ritk-snap` take and return `LabelImage` ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
