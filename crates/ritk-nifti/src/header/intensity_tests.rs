@@ -136,3 +136,42 @@ fn unscaled_f32_retains_signed_zero_and_nan_payload_bits() {
         (0x8000_0000, 0x7fc0_1234)
     );
 }
+
+#[test]
+fn byte_order_dispatch_decodes_each_datatype_identically() {
+    use consus_core::ByteOrder;
+    // The byte order is chosen once per payload; a big-endian file must decode
+    // to the same bits as the little-endian file holding the same values.
+    let datatypes = [
+        NiftiDatatype::Uint8,
+        NiftiDatatype::Int8,
+        NiftiDatatype::Uint16,
+        NiftiDatatype::Int16,
+        NiftiDatatype::Int32,
+        NiftiDatatype::Uint32,
+        NiftiDatatype::Int64,
+        NiftiDatatype::Uint64,
+        NiftiDatatype::Float32,
+        NiftiDatatype::Float64,
+    ];
+    for datatype in datatypes {
+        let width = datatype.byte_width();
+        let little: Vec<u8> = (0..37 * width).map(|i| (i * 37 + 11) as u8).collect();
+        let big: Vec<u8> = little
+            .chunks_exact(width)
+            .flat_map(|lane| lane.iter().rev().copied())
+            .collect();
+        for calibration in [
+            None,
+            Some(LinearCalibration::new(-0.5, 8.0).expect("finite")),
+        ] {
+            let mut header = header_for(HeaderVersion::One, datatype, 37, 0.0, 0.0);
+            header.endian = ByteOrder::LittleEndian;
+            let expected = header.decode_intensities(&little, calibration).expect("LE");
+            header.endian = ByteOrder::BigEndian;
+            let got = header.decode_intensities(&big, calibration).expect("BE");
+            let bits = |values: &[f32]| values.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(&got), bits(&expected), "{datatype:?} {calibration:?}");
+        }
+    }
+}
