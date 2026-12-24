@@ -43,11 +43,13 @@ mod profile;
 mod salt;
 mod study;
 mod subject_id;
+mod sunrise;
 pub use coded_study::{
     CodedExportError, CodedStudyExport, CodedStudyFiles, CodedStudyProfile, CodedStudyReport,
     StudyClock,
 };
 pub use subject_id::{SubjectId, SubjectIdError, SubjectIdPattern, PATIENT_NAME_AND_ID};
+pub use sunrise::{SunriseIiProfile, SunriseIiSession};
 #[cfg(test)]
 mod tests_anonymize;
 #[cfg(test)]
