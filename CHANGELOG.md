@@ -8,6 +8,12 @@
 
 # CHANGELOG
 
+## ritk-annotation 0.9.1 and ritk-segmentation 0.9.1 (unreleased)
+
+### Deprecated
+
+- [minor] `ritk_annotation::LabelMap` is renamed `LabelImage` (module `label_map` is now `label_image`): it is a dense label image for the label editor, not ITK's label map. `LabelMap` and `ritk_annotation::label_map` stay as deprecated aliases for one minor release and are removed in the next minor [major]. `ritk-io`'s DICOM-SEG and RT-STRUCT converters and `ritk-snap` take and return `LabelImage` ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+
 ## AsterSlice 0.13.1 desktop preview
 
 ### Changed

@@ -6,13 +6,13 @@ use super::grid::Grid;
 use crate::LoadedVolume;
 use anyhow::{ensure, Context, Result};
 use num_traits::ToPrimitive;
-use ritk_annotation::LabelMap;
+use ritk_annotation::LabelImage;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
 };
 
-pub(super) fn read(path: &Path, volume: &LoadedVolume) -> Result<LabelMap> {
+pub(super) fn read(path: &Path, volume: &LoadedVolume) -> Result<LabelImage> {
     let grid = Grid::new(volume)?;
     let seg = volume
         .metadata
@@ -102,5 +102,5 @@ pub(super) fn read(path: &Path, volume: &LoadedVolume) -> Result<LabelMap> {
     for ((index, _), plane) in order.into_iter().zip(map.as_slice().chunks_exact(area)) {
         data[index * area..(index + 1) * area].copy_from_slice(plane);
     }
-    LabelMap::from_data(volume.shape, data, map.table).map_err(anyhow::Error::msg)
+    LabelImage::from_data(volume.shape, data, map.table).map_err(anyhow::Error::msg)
 }

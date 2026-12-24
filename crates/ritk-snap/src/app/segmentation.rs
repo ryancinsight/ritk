@@ -10,7 +10,7 @@ pub(crate) mod nifti;
 
 use super::state::SnapApp;
 use crate::{label::LabelEditor, LoadedVolume};
-use ritk_annotation::LabelMap;
+use ritk_annotation::LabelImage;
 use std::path::Path;
 
 impl SnapApp {
@@ -26,7 +26,7 @@ impl SnapApp {
         &mut self,
         path: &Path,
         kind: &str,
-        read: impl FnOnce(&Path, &LoadedVolume) -> anyhow::Result<LabelMap>,
+        read: impl FnOnce(&Path, &LoadedVolume) -> anyhow::Result<LabelImage>,
     ) {
         let Some(volume) = self.loaded.as_ref() else {
             self.status_message = format!("Load {kind}: no volume loaded.");

@@ -8,22 +8,22 @@ use super::super::{
     dicom_seg_to_label_map, label_map_to_dicom_seg, read_dicom_seg, write_dicom_seg, SegEncoding,
 };
 use super::fixtures::{build_seg_obj, make_per_frame_item, make_segment_item, write_seg_file};
-use ritk_annotation::{LabelId, LabelMap, LabelTable, RgbaBytes};
+use ritk_annotation::{LabelId, LabelImage, LabelTable, RgbaBytes};
 use ritk_dicom::dataset::{DicomTag, VR};
 
 const IDENTITY: [f64; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
 
-fn labelled(ids: &[(u32, &str)], shape: [usize; 3], data: Vec<u32>) -> LabelMap {
+fn labelled(ids: &[(u32, &str)], shape: [usize; 3], data: Vec<u32>) -> LabelImage {
     let mut table = LabelTable::new();
     for &(id, name) in ids {
         table
             .add_label(LabelId(id), name, RgbaBytes::new(255, 0, 0, 255))
             .unwrap();
     }
-    LabelMap::from_data(shape, data, table).unwrap()
+    LabelImage::from_data(shape, data, table).unwrap()
 }
 
-fn save_and_load(original: &LabelMap, encoding: SegEncoding) -> LabelMap {
+fn save_and_load(original: &LabelImage, encoding: SegEncoding) -> LabelImage {
     let seg = label_map_to_dicom_seg(original, [0.0; 3], [1.0; 3], IDENTITY, encoding).unwrap();
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("labels.dcm");
