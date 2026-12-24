@@ -13,11 +13,28 @@
 ### Added
 
 - [minor] `CtStackGeometry` reports what the reader measures on the acquired CT planes: plane obliquity, gantry-tilt shear and its agreement with the nominal tilt, nominal spacing and spacing range, the residual from a straight trajectory, and irregular depth. `DecodedDicomSeries::ct_stack` carries it, so consumers no longer re-derive it from the scan (#1570).
-- [minor] `decode_dicom_series_with_policy` takes a `CtStackPolicy`. `CtTrajectoryPolicy::Project` (the default) admits any trajectory and resamples each plane at its measured position. `CtTrajectoryPolicy::ResidualGate` rejects a stack whose origins leave the straight trajectory by more than a tolerance, by default `min(0.05 mm, 1 % of the spacing)`. `OutOfFieldFill` sets the value of voxels outside every acquired plane (#1570).
+- [minor] `decode_dicom_series_with_policy` takes a `CtStackPolicy`. `CtTrajectoryPolicy::Project` (the default) admits any trajectory and resamples each plane at its measured position. `CtTrajectoryPolicy::ResidualGate` rejects a stack whose origins leave the straight trajectory by more than a tolerance, by default `min(0.05 mm, 1 % of the spacing)`. `OutOfFieldFill` sets the value of voxels that hold no data: voxels outside every acquired plane and stored pixel padding (#1570).
+- [minor] `ct_air` and `modality_air` are re-exported from ritk-dicom, so readers and consumers share one air value (#1570).
 
 ### Changed
 
-- [minor] Rectified classic and Enhanced CT voxels outside every acquired plane hold air, −1000 HU (`CT_AIR_HU`), instead of 0. They stay marked in the decoded padding mask (#1570).
+- [minor] **Behaviour change:** decoded voxels that hold no data now hold the modality's air value, −1000 HU for CT and 0 otherwise, and stay marked in the padding mask (#1570). This covers rectified CT voxels outside every acquired plane, which were 0, and stored pixel padding in classic, standalone and Enhanced decodes, which kept its calibrated value (for example the rescaled Pixel Padding Value). Code that reads padded voxel values rather than the mask sees the new values.
+
+## ritk-dicom (unreleased)
+
+### Added
+
+- [minor] `ct_air()` returns nominal air as a typed `StandardHu` (−1000 HU), and `modality_air(modality)` gives the calibrated no-data sample of a modality (#1570).
+
+### Changed
+
+- [minor] **Behaviour change:** `read_series` writes −1000 HU (`ct_air`) instead of −1024 into CT pixel-padding samples, the value every ritk-io decoder writes. MR padding stays 0 (#1570).
+
+## ritk-codecs (unreleased)
+
+### Added
+
+- [minor] `StoredPaddingMask::fill_marked` writes one value into every marked sample, skipping unmarked 64-sample words (#1570).
 
 ## AsterSlice 0.13.1 desktop preview
 
