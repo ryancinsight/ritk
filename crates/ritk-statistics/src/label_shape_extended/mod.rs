@@ -212,6 +212,9 @@ where
 /// kernel, so no per-voxel index list is built.
 ///
 /// Returns a `Vec<LabelShapeStatisticsExtended>` sorted ascending by label.
+///
+/// # Panics
+/// Panics if `label_slice` holds a label past the grid's `Z·Y·X` voxels.
 pub fn compute_label_shape_statistics_extended_from_slices(
     label_slice: &[f32],
     dims: [usize; 3],
@@ -221,7 +224,10 @@ pub fn compute_label_shape_statistics_extended_from_slices(
     let spacing = spacing.to_array();
     moirai::map_collect_index_with::<moirai::Adaptive, _, _>(labels.len(), |i| {
         let (label, runs) = &labels[i];
-        measure::shape_of_rows(*label, &Rows::new(runs.iter().cloned(), dims), spacing)
+        match Rows::new(runs.iter().cloned(), dims) {
+            Ok(rows) => measure::shape_of_rows(*label, &rows, spacing),
+            Err(error) => panic!("label {label}: {error}"),
+        }
     })
     .into_iter()
     .flatten()

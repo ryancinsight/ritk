@@ -12,6 +12,7 @@ use super::moments::{moments, Moments};
 use super::LabelShapeStatisticsExtended;
 use super::Rows;
 use super::{feret_diameter, perimeter_from_intercepts};
+use crate::StatisticsError;
 
 /// Extended shape statistics of the voxels in `runs`, flat ranges into a
 /// row-major `[Z, Y, X]` grid (`ShapeLabelMapFilter` on one label object's
@@ -24,18 +25,23 @@ use super::{feret_diameter, perimeter_from_intercepts};
 /// voxels exactly; the moment-derived attributes come from exact integer
 /// moment sums, so they do not depend on run order either.
 ///
-/// # Panics
-/// Panics if a non-empty run ends past the grid's last voxel (`Z·Y·X`), as
+/// # Errors
+/// [`StatisticsError::GridTooLarge`] if `Z·Y·X` overflows `usize`, and
+/// [`StatisticsError::RunOutOfBounds`] if a non-empty run ends past the
+/// grid's last voxel, as
 /// [`label_intensity_statistics_of_runs`](crate::label_intensity_statistics_of_runs)
-/// panics on a run that leaves its intensity buffer.
-#[must_use]
+/// rejects a run that leaves its intensity buffer.
 pub fn label_shape_statistics_extended_of_runs(
     label: u32,
     runs: impl IntoIterator<Item = Range<usize>>,
     dims: [usize; 3],
     spacing: &Spacing<3>,
-) -> Option<LabelShapeStatisticsExtended> {
-    shape_of_rows(label, &Rows::new(runs, dims), spacing.to_array())
+) -> Result<Option<LabelShapeStatisticsExtended>, StatisticsError> {
+    Ok(shape_of_rows(
+        label,
+        &Rows::new(runs, dims)?,
+        spacing.to_array(),
+    ))
 }
 
 /// Shape statistics of one label's runs; `None` when empty.

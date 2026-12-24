@@ -30,6 +30,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use crate::runs::for_each_label_run;
+use crate::StatisticsError;
 
 /// Intensity statistics for a single label region.
 #[derive(Debug, Clone, PartialEq)]
@@ -144,19 +145,27 @@ pub fn compute_label_intensity_statistics_from_slices(
 /// [`compute_label_intensity_statistics_from_slices`] on the same voxels up
 /// to the order of the `f64` sums (exactly, for values whose sums are exact).
 ///
-/// # Panics
-/// Panics if a run leaves `intensity`.
+/// # Errors
+/// [`StatisticsError::RunOutOfBounds`] if a non-empty run ends past
+/// `intensity`.
 pub fn label_intensity_statistics_of_runs(
     label: u32,
     runs: impl IntoIterator<Item = Range<usize>>,
     intensity: &[f32],
     ddof: usize,
-) -> Option<LabelIntensityStatistics> {
+) -> Result<Option<LabelIntensityStatistics>, StatisticsError> {
     let mut acc = IntensityAccumulator::new();
-    for run in runs {
-        acc.add(&intensity[run]);
+    for run in runs.into_iter().filter(|run| !run.is_empty()) {
+        let values = intensity
+            .get(run.clone())
+            .ok_or(StatisticsError::RunOutOfBounds {
+                start: run.start,
+                end: run.end,
+                len: intensity.len(),
+            })?;
+        acc.add(values);
     }
-    (acc.count > 0).then(|| acc.finish(label, ddof))
+    Ok((acc.count > 0).then(|| acc.finish(label, ddof)))
 }
 
 /// Voxels per parallel work item of the slice path; runs split at block

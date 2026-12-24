@@ -13,7 +13,7 @@ use crate::label_shape_extended::CROFTON_DIRECTIONS;
 use crate::{
     compute_label_intensity_statistics_from_slices,
     compute_label_shape_statistics_extended_from_slices, label_intensity_statistics_of_runs,
-    label_shape_statistics_extended_of_runs,
+    label_shape_statistics_extended_of_runs, StatisticsError,
 };
 
 const DIMS: [usize; 3] = [5, 6, 7];
@@ -166,6 +166,8 @@ fn shape_runs_kernel_equals_the_image_path_in_any_run_order() {
     for shape in compute_label_shape_statistics_extended_from_slices(&values, DIMS, &spacing) {
         let runs = scrambled_runs(&values, shape.label);
         let from_runs = label_shape_statistics_extended_of_runs(shape.label, runs, DIMS, &spacing)
+            .ok()
+            .flatten()
             .unwrap_or_else(|| unreachable!("label {} has voxels", shape.label));
         assert_eq!(from_runs.count, shape.count);
         assert_eq!(from_runs.perimeter, shape.perimeter);
@@ -229,10 +231,21 @@ fn intensity_runs_kernel_equals_the_slice_path_in_any_run_order() {
             .map(|i| i..i + 1);
         assert_eq!(
             label_intensity_statistics_of_runs(s.label, runs, &intensity, 1),
-            Some(s)
+            Ok(Some(s))
         );
     }
-    assert!(label_intensity_statistics_of_runs(1, std::iter::once(3..3), &intensity, 0).is_none());
+    assert_eq!(
+        label_intensity_statistics_of_runs(1, std::iter::once(3..3), &intensity, 0),
+        Ok(None)
+    );
+    assert_eq!(
+        label_intensity_statistics_of_runs(1, [0..2, 5..intensity.len() + 1], &intensity, 0),
+        Err(StatisticsError::RunOutOfBounds {
+            start: 5,
+            end: intensity.len() + 1,
+            len: intensity.len(),
+        })
+    );
 }
 
 /// A run that crosses a row end continues on the next row; no runs, no entry.
@@ -243,18 +256,31 @@ fn a_run_across_rows_is_split_at_the_row_end() {
     let whole = label_shape_statistics_extended_of_runs(4, std::iter::once(5..9), dims, &spacing);
     let split = label_shape_statistics_extended_of_runs(4, [5..7, 7..9], dims, &spacing);
     assert_eq!(whole, split);
-    assert_eq!(whole.map(|s| s.count), Some(4));
-    assert!(label_shape_statistics_extended_of_runs(1, [], dims, &spacing).is_none());
+    assert_eq!(whole.map(|s| s.map(|s| s.count)), Ok(Some(4)));
+    assert_eq!(
+        label_shape_statistics_extended_of_runs(1, [], dims, &spacing),
+        Ok(None)
+    );
 }
 
-/// A run past the grid's last voxel is rejected rather than measured as a
-/// voxel of a row that does not exist.
+/// A run past the grid's last voxel, or a grid whose voxel count overflows
+/// `usize`, is an error rather than a voxel of a row that does not exist.
 #[test]
-#[should_panic(expected = "leaves the [5, 6, 7] grid")]
-fn a_run_past_the_grid_panics() {
+fn a_run_past_the_grid_is_an_error() {
     let spacing = Spacing::new([1.0, 1.0, 1.0]);
-    let _ =
-        label_shape_statistics_extended_of_runs(1, std::iter::once(205..212), [5, 6, 7], &spacing);
+    assert_eq!(
+        label_shape_statistics_extended_of_runs(1, [0..1, 205..212], [5, 6, 7], &spacing),
+        Err(StatisticsError::RunOutOfBounds {
+            start: 205,
+            end: 212,
+            len: 210,
+        })
+    );
+    let dims = [1 << 22, 1 << 22, 1 << 22];
+    assert_eq!(
+        label_shape_statistics_extended_of_runs(1, std::iter::once(0..1), dims, &spacing),
+        Err(StatisticsError::GridTooLarge { dims })
+    );
 }
 
 /// A voxel-membership predicate on `[z, y, x]`.
@@ -319,6 +345,8 @@ fn feret_from_hull_candidates_equals_all_pairs() {
             i..i + 1
         });
         let s = label_shape_statistics_extended_of_runs(1, runs, dims, &Spacing::new(spacing))
+            .ok()
+            .flatten()
             .unwrap_or_else(|| unreachable!("{name} has voxels"));
         assert_eq!(
             s.feret_diameter,

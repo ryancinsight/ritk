@@ -20,7 +20,7 @@ use coeus_core::{ComputeBackend, CpuAddressableStorage};
 use ritk_image::Image;
 use ritk_statistics::{
     label_intensity_statistics_of_runs, label_shape_statistics_extended_of_runs,
-    LabelIntensityStatistics, LabelShapeStatisticsExtended,
+    LabelIntensityStatistics, LabelShapeStatisticsExtended, StatisticsError,
 };
 
 use super::convert::offset;
@@ -54,11 +54,13 @@ impl<const D: usize> LabelMap<D> {
     fn measure_objects<R, M>(&self, measure: M) -> anyhow::Result<Vec<R>>
     where
         R: Send,
-        M: Fn(u32, &mut dyn Iterator<Item = Range<usize>>) -> Option<R> + Send + Sync,
+        M: Fn(u32, &mut dyn Iterator<Item = Range<usize>>) -> Result<Option<R>, StatisticsError>
+            + Send
+            + Sync,
     {
         let strides = self.strides()?;
         let objects: Vec<&LabelObject<D>> = self.objects.values().collect();
-        Ok(
+        let measured =
             moirai::map_collect_index_with::<moirai::Adaptive, _, _>(objects.len(), |i| {
                 let object = with_disjoint_lines(objects[i]);
                 let mut runs = object.lines().iter().map(|line| {
@@ -66,11 +68,11 @@ impl<const D: usize> LabelMap<D> {
                     start..start + line.length()
                 });
                 measure(object.label(), &mut runs)
-            })
+            });
+        Ok(measured
             .into_iter()
-            .flatten()
-            .collect(),
-        )
+            .filter_map(Result::transpose)
+            .collect::<Result<_, _>>()?)
     }
 
     /// Intensity attributes of each object over `intensity`, in label order:

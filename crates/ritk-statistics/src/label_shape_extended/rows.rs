@@ -9,6 +9,7 @@
 use std::ops::Range;
 
 use super::CROFTON_DIRECTIONS;
+use crate::StatisticsError;
 
 /// Voxels `start..end` along x of row `row = z·Y + y`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,17 +50,28 @@ impl Rows {
     /// Normalise disjoint flat `runs` on a `[Z, Y, X]` grid: split at row
     /// ends, sort, and merge touching spans.
     ///
-    /// # Panics
-    /// Panics if a non-empty run ends past the grid's last voxel.
-    pub(super) fn new(runs: impl IntoIterator<Item = Range<usize>>, dims: [usize; 3]) -> Self {
+    /// # Errors
+    /// [`StatisticsError::GridTooLarge`] if `Z·Y·X` overflows `usize`, and
+    /// [`StatisticsError::RunOutOfBounds`] if a non-empty run ends past the
+    /// grid's last voxel.
+    pub(super) fn new(
+        runs: impl IntoIterator<Item = Range<usize>>,
+        dims: [usize; 3],
+    ) -> Result<Self, StatisticsError> {
         let width = dims[2].max(1);
-        let voxels: usize = dims.iter().product();
+        let voxels = dims
+            .iter()
+            .try_fold(1_usize, |product, &n| product.checked_mul(n))
+            .ok_or(StatisticsError::GridTooLarge { dims })?;
         let mut spans = Vec::new();
-        for mut run in runs {
-            assert!(
-                run.is_empty() || run.end <= voxels,
-                "run {run:?} leaves the {dims:?} grid of {voxels} voxels"
-            );
+        for mut run in runs.into_iter().filter(|run| !run.is_empty()) {
+            if run.end > voxels {
+                return Err(StatisticsError::RunOutOfBounds {
+                    start: run.start,
+                    end: run.end,
+                    len: voxels,
+                });
+            }
             while run.start < run.end {
                 let row = run.start / width;
                 let start = run.start % width;
@@ -78,7 +90,7 @@ impl Rows {
             }
             touches
         });
-        Self { dims, spans }
+        Ok(Self { dims, spans })
     }
 
     /// Number of voxels.
