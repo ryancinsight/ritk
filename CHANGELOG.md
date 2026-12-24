@@ -8,6 +8,17 @@
 
 # CHANGELOG
 
+## ritk-io (unreleased)
+
+### Added
+
+- [minor] `CtStackGeometry` reports what the reader measures on the acquired CT planes: plane obliquity, gantry-tilt shear and its agreement with the nominal tilt, nominal spacing and spacing range, the residual from a straight trajectory, and irregular depth. `DecodedDicomSeries::ct_stack` carries it, so consumers no longer re-derive it from the scan (#1570).
+- [minor] `decode_dicom_series_with_policy` takes a `CtStackPolicy`. `CtTrajectoryPolicy::Project` (the default) admits any trajectory and resamples each plane at its measured position. `CtTrajectoryPolicy::ResidualGate` rejects a stack whose origins leave the straight trajectory by more than a tolerance, by default `min(0.05 mm, 1 % of the spacing)`. `OutOfFieldFill` sets the value of voxels outside every acquired plane (#1570).
+
+### Changed
+
+- [minor] Rectified classic and Enhanced CT voxels outside every acquired plane hold air, −1000 HU (`CT_AIR_HU`), instead of 0. They stay marked in the decoded padding mask (#1570).
+
 ## AsterSlice 0.13.1 desktop preview
 
 ### Changed

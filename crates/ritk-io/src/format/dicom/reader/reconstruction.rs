@@ -2,6 +2,8 @@
 
 mod policy;
 mod stack;
+#[cfg(test)]
+mod stack_tests;
 pub(super) mod tilt;
 
 pub use policy::{CtStackPolicy, CtTrajectoryPolicy, OutOfFieldFill, CT_AIR_HU};
