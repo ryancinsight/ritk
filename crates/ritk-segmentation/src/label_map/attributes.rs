@@ -60,15 +60,19 @@ impl<const D: usize> LabelMap<D> {
     {
         let strides = self.strides()?;
         let objects: Vec<&LabelObject<D>> = self.objects.values().collect();
-        let measured =
-            moirai::map_collect_index_with::<moirai::Adaptive, _, _>(objects.len(), |i| {
+        // An object is worth a worker of its own; the default threshold of 1024
+        // items would keep almost every label map on one thread.
+        let measured = moirai::map_collect_index_with::<moirai::AdaptiveWithThreshold<2>, _, _>(
+            objects.len(),
+            |i| {
                 let object = with_disjoint_lines(objects[i]);
                 let mut runs = object.lines().iter().map(|line| {
                     let start = offset(line, &strides);
                     start..start + line.length()
                 });
                 measure(object.label(), &mut runs)
-            });
+            },
+        );
         Ok(measured
             .into_iter()
             .filter_map(Result::transpose)
