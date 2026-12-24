@@ -2,9 +2,7 @@
 //! construction, initial active values, the `ApplyUpdate` cascade and the RMS
 //! convergence test — generic over the scalar and the step policy.
 
-use std::collections::VecDeque;
-
-use super::band::{process_status_list, propagate_all, ST_CDN, ST_CUP, ST_NULL};
+use super::band::{process_status_list, propagate_all, BandScratch, ST_CDN, ST_CUP, ST_NULL};
 use super::layers::{move_to, SparseFieldLayers};
 use super::scalar::SparseScalar;
 use super::topology::GridTopology;
@@ -135,16 +133,28 @@ pub(crate) fn evolve<T: SparseScalar, S: SparseFieldStep<T>>(
         phi[f] = clamp(c / len, -cf, cf);
     }
 
-    propagate_all(&mut lists, &mut phi, &mut status, &topo, num, cgv);
+    let mut band_scratch = BandScratch::default();
+    propagate_all(
+        &mut lists,
+        &mut phi,
+        &mut status,
+        &topo,
+        num,
+        cgv,
+        &mut band_scratch,
+    );
 
     // ── ApplyUpdate ──────────────────────────────────────────────────────────
+    let mut active: Vec<usize> = Vec::new();
+    let mut keep: Vec<usize> = Vec::new();
     for _ in 0..cfg.iterations {
-        let active: Vec<usize> = lists.iter(0).collect();
+        active.clear();
+        active.extend(lists.iter(0));
         let (updates, dt) = step.stage(&phi, &active);
 
-        let mut up: [VecDeque<usize>; 2] = [VecDeque::new(), VecDeque::new()];
-        let mut dn: [VecDeque<usize>; 2] = [VecDeque::new(), VecDeque::new()];
-        let mut keep: Vec<usize> = Vec::new();
+        band_scratch.up_cur.clear();
+        band_scratch.dn_cur.clear();
+        keep.clear();
         let mut rms_acc = 0.0f64;
         let mut cnt = 0usize;
         for (k, &f) in active.iter().enumerate() {
@@ -170,7 +180,7 @@ pub(crate) fn evolve<T: SparseScalar, S: SparseFieldStep<T>>(
                     }
                 }
                 status[f] = ST_CUP;
-                up[0].push_front(f);
+                band_scratch.up_cur.push_front(f);
             } else if nv < -cf {
                 if offsets
                     .iter()
@@ -191,7 +201,7 @@ pub(crate) fn evolve<T: SparseScalar, S: SparseFieldStep<T>>(
                     }
                 }
                 status[f] = ST_CDN;
-                dn[0].push_front(f);
+                band_scratch.dn_cur.push_front(f);
             } else {
                 rms_acc += (nv - old).to_f64().powi(2);
                 cnt += 1;
@@ -202,44 +212,92 @@ pub(crate) fn evolve<T: SparseScalar, S: SparseFieldStep<T>>(
         lists.replace(0, &keep);
 
         // ProcessStatusList cascade, then ProcessOutsideList.
-        let mut u = process_status_list(
+        process_status_list(
             &mut lists,
             &mut status,
             &topo,
-            std::mem::take(&mut up[0]),
+            &mut band_scratch.up_cur,
+            &mut band_scratch.up_next,
             2,
             1,
         );
-        let mut d = process_status_list(
+        std::mem::swap(&mut band_scratch.up_cur, &mut band_scratch.up_next);
+        process_status_list(
             &mut lists,
             &mut status,
             &topo,
-            std::mem::take(&mut dn[0]),
+            &mut band_scratch.dn_cur,
+            &mut band_scratch.dn_next,
             1,
             2,
         );
+        std::mem::swap(&mut band_scratch.dn_cur, &mut band_scratch.dn_next);
         let mut up_to = 0i32;
         let mut dn_to = 0i32;
         let mut us = 3i32;
         let mut ds = 4i32;
         while ds < num {
-            u = process_status_list(&mut lists, &mut status, &topo, u, up_to, us);
-            d = process_status_list(&mut lists, &mut status, &topo, d, dn_to, ds);
+            process_status_list(
+                &mut lists,
+                &mut status,
+                &topo,
+                &mut band_scratch.up_cur,
+                &mut band_scratch.up_next,
+                up_to,
+                us,
+            );
+            std::mem::swap(&mut band_scratch.up_cur, &mut band_scratch.up_next);
+            process_status_list(
+                &mut lists,
+                &mut status,
+                &topo,
+                &mut band_scratch.dn_cur,
+                &mut band_scratch.dn_next,
+                dn_to,
+                ds,
+            );
+            std::mem::swap(&mut band_scratch.dn_cur, &mut band_scratch.dn_next);
             up_to = if up_to == 0 { 1 } else { up_to + 2 };
             dn_to += 2;
             us += 2;
             ds += 2;
         }
-        u = process_status_list(&mut lists, &mut status, &topo, u, up_to, ST_NULL);
-        d = process_status_list(&mut lists, &mut status, &topo, d, dn_to, ST_NULL);
-        for f in u {
+        process_status_list(
+            &mut lists,
+            &mut status,
+            &topo,
+            &mut band_scratch.up_cur,
+            &mut band_scratch.up_next,
+            up_to,
+            ST_NULL,
+        );
+        std::mem::swap(&mut band_scratch.up_cur, &mut band_scratch.up_next);
+        process_status_list(
+            &mut lists,
+            &mut status,
+            &topo,
+            &mut band_scratch.dn_cur,
+            &mut band_scratch.dn_next,
+            dn_to,
+            ST_NULL,
+        );
+        std::mem::swap(&mut band_scratch.dn_cur, &mut band_scratch.dn_next);
+        for f in band_scratch.up_cur.drain(..) {
             move_to(&mut lists, &mut status, f, num - 2);
         }
-        for f in d {
+        for f in band_scratch.dn_cur.drain(..) {
             move_to(&mut lists, &mut status, f, num - 1);
         }
 
-        propagate_all(&mut lists, &mut phi, &mut status, &topo, num, cgv);
+        propagate_all(
+            &mut lists,
+            &mut phi,
+            &mut status,
+            &topo,
+            num,
+            cgv,
+            &mut band_scratch,
+        );
 
         let rms = if cnt > 0 {
             (rms_acc / cnt as f64).sqrt()

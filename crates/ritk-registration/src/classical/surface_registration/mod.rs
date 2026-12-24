@@ -158,13 +158,8 @@ pub fn register_surface_samples(
     let reference = canonical_samples(reference_mm)?;
     let boxes: Vec<_> = reference.iter().copied().map(point_box).collect();
     with_bvh(&boxes, |tree, token| {
-        let mut hits = Vec::new();
-        search(&scan, &reference, config, |bounds, visit| {
-            hits.clear();
-            tree.query_overlapping(bounds, &token, &mut hits);
-            for &index in &hits {
-                visit(index);
-            }
+        search(&scan, &reference, config, |bounds, hits| {
+            tree.query_overlapping(bounds, &token, hits);
         })
     })
 }

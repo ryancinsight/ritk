@@ -76,6 +76,23 @@ fn update_nearest(nearest: &mut Option<(usize, f64)>, index: usize, squared: f64
     }
 }
 
+/// Reusable scratch buffers for [`reciprocal`] matching across hypotheses.
+pub(super) struct MatchScratch {
+    forward: Vec<Option<(usize, f64)>>,
+    reverse: Vec<Option<(usize, f64)>>,
+    hits: Vec<usize>,
+}
+
+impl MatchScratch {
+    pub(super) fn new(scan_len: usize, reference_len: usize) -> Self {
+        Self {
+            forward: vec![None; scan_len],
+            reverse: vec![None; reference_len],
+            hits: Vec::new(),
+        }
+    }
+}
+
 /// Query the reference BVH once per mapped scan point. Each radius hit
 /// contributes to BOTH nearest schedules, so reciprocity needs no second
 /// tree or dense distance matrix. Canonical indices resolve exact ties.
@@ -84,26 +101,31 @@ pub(super) fn reciprocal(
     reference: &[Point],
     transform: &AffineTransform,
     radius: f64,
-    query: &mut impl FnMut(&Aabb, &mut dyn FnMut(usize)),
+    query: &mut impl FnMut(&Aabb, &mut Vec<usize>),
+    scratch: &mut MatchScratch,
 ) -> Matches {
-    let mut forward = vec![None; scan.len()];
-    let mut reverse = vec![None; reference.len()];
+    scratch.forward.clear();
+    scratch.forward.resize(scan.len(), None);
+    scratch.reverse.clear();
+    scratch.reverse.resize(reference.len(), None);
     let radius_squared = radius * radius;
     for (i, p) in scan.iter().enumerate() {
         let mapped = transform_point(p, transform);
-        query(&query_box(mapped, radius), &mut |j| {
+        scratch.hits.clear();
+        query(&query_box(mapped, radius), &mut scratch.hits);
+        for &j in &scratch.hits {
             let squared = distance_squared(mapped, reference[j]);
             if squared <= radius_squared {
-                update_nearest(&mut forward[i], j, squared);
-                update_nearest(&mut reverse[j], i, squared);
+                update_nearest(&mut scratch.forward[i], j, squared);
+                update_nearest(&mut scratch.reverse[j], i, squared);
             }
-        });
+        }
     }
     let mut pairs = Vec::new();
     let mut sum = 0.0;
-    for (i, nearest) in forward.into_iter().enumerate() {
+    for (i, &nearest) in scratch.forward.iter().enumerate() {
         if let Some((j, squared)) = nearest
-            && reverse[j].is_some_and(|(back, _)| i == back)
+            && scratch.reverse[j].is_some_and(|(back, _)| i == back)
         {
             pairs.push((i, j));
             sum += squared;

@@ -33,6 +33,17 @@ struct LayerTransition {
     side: LevelSetSide,
 }
 
+/// Reusable scratch buffers for layer propagation and status-list cascades.
+#[derive(Default)]
+pub(crate) struct BandScratch {
+    layer: Vec<usize>,
+    survivors: Vec<usize>,
+    pub(crate) up_cur: VecDeque<usize>,
+    pub(crate) up_next: VecDeque<usize>,
+    pub(crate) dn_cur: VecDeque<usize>,
+    pub(crate) dn_next: VecDeque<usize>,
+}
+
 /// `PropagateAllLayerValues`: layer 1 and 2 against the active layer, then every
 /// deeper layer against the one two levels in.
 pub(crate) fn propagate_all<T: SparseScalar>(
@@ -42,6 +53,7 @@ pub(crate) fn propagate_all<T: SparseScalar>(
     topo: &GridTopology,
     num: i32,
     cgv: T,
+    scratch: &mut BandScratch,
 ) {
     propagate_layer(
         lists,
@@ -56,6 +68,7 @@ pub(crate) fn propagate_all<T: SparseScalar>(
             promote: 3,
             side: LevelSetSide::Inside,
         },
+        scratch,
     );
     propagate_layer(
         lists,
@@ -70,6 +83,7 @@ pub(crate) fn propagate_all<T: SparseScalar>(
             promote: 4,
             side: LevelSetSide::Outside,
         },
+        scratch,
     );
     for i in 1..(num - 2) {
         let to = i + 2;
@@ -90,12 +104,14 @@ pub(crate) fn propagate_all<T: SparseScalar>(
                     LevelSetSide::Outside
                 },
             },
+            scratch,
         );
     }
 }
 
 /// Propagate values from a source layer into its target layer, promoting voxels
 /// without a source neighbour outward or removing them beyond the band.
+#[allow(clippy::too_many_arguments)]
 fn propagate_layer<T: SparseScalar>(
     lists: &mut SparseFieldLayers,
     phi: &mut [T],
@@ -104,6 +120,7 @@ fn propagate_layer<T: SparseScalar>(
     num: i32,
     cgv: T,
     transition: LayerTransition,
+    scratch: &mut BandScratch,
 ) {
     let LayerTransition {
         from,
@@ -116,8 +133,11 @@ fn propagate_layer<T: SparseScalar>(
         LevelSetSide::Inside => -cgv,
         LevelSetSide::Outside => cgv,
     };
-    let mut survivors: Vec<usize> = Vec::new();
-    for f in lists.iter(to as usize).collect::<Vec<_>>() {
+    scratch.survivors.clear();
+    scratch.layer.clear();
+    scratch.layer.extend(lists.iter(to as usize));
+    for i in 0..scratch.layer.len() {
+        let f = scratch.layer[i];
         if status[f] != to {
             continue;
         }
@@ -153,27 +173,28 @@ fn propagate_layer<T: SparseScalar>(
         }
         if found {
             phi[f] = val + delta;
-            survivors.push(f);
+            scratch.survivors.push(f);
         } else if promote > num - 1 {
             status[f] = ST_NULL;
         } else {
             move_to(lists, status, f, promote);
         }
     }
-    lists.replace(to as usize, &survivors);
+    lists.replace(to as usize, &scratch.survivors);
 }
 
 /// `ProcessStatusList`: consume `inl` from the front, move each voxel to `ct`,
-/// and mark its `sr`-status neighbours as `Changing` into a fresh output list.
+/// and mark its `sr`-status neighbours as `Changing` into `outl`.
 pub(crate) fn process_status_list(
     lists: &mut SparseFieldLayers,
     status: &mut [i32],
     topo: &GridTopology,
-    mut inl: VecDeque<usize>,
+    inl: &mut VecDeque<usize>,
+    outl: &mut VecDeque<usize>,
     ct: i32,
     sr: i32,
-) -> VecDeque<usize> {
-    let mut outl: VecDeque<usize> = VecDeque::new();
+) {
+    outl.clear();
     while let Some(f) = inl.pop_front() {
         move_to(lists, status, f, ct);
         for &off in topo.face_offsets() {
@@ -185,5 +206,4 @@ pub(crate) fn process_status_list(
             }
         }
     }
-    outl
 }
