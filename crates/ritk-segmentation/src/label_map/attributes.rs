@@ -2,56 +2,87 @@
 //!
 //! ITK computes these with `ShapeLabelMapFilter` and
 //! `StatisticsLabelMapFilter`, storing them on each `ShapeLabelObject` and
-//! `StatisticsLabelObject`. ritk already computes the same attributes as free
-//! functions over label images in `ritk-statistics`; these methods run those
-//! functions on the map rather than reimplementing them, so the map and the
-//! free functions cannot disagree.
+//! `StatisticsLabelObject`. ritk computes the same attributes in
+//! `ritk-statistics` with run-length kernels that the label image functions
+//! use too: each object's lines go to the kernels as flat runs, so no dense
+//! grid is painted and the cost follows the objects' lines and voxels, not
+//! the grid. The map and the image functions cannot disagree.
 //!
-//! The map is painted once with each object's 1-based rank in label order
-//! (higher label wins on overlap, as in
-//! [`LabelMap::to_label_image`](super::LabelMap::to_label_image)), so label 0
-//! and labels past 2^24 work too, then each result is tagged with its
-//! object's real label.
+//! Each object is measured on its own voxels, as ITK's per-object filters
+//! do: where objects overlap, the shared voxels count for each of them, and
+//! any label value (0 or past 2^24 included) has attributes.
+
+use std::borrow::Cow;
+use std::ops::Range;
 
 use anyhow::ensure;
 use coeus_core::{ComputeBackend, CpuAddressableStorage};
 use ritk_image::Image;
 use ritk_statistics::{
-    compute_label_intensity_statistics_from_slices,
-    compute_label_shape_statistics_extended_from_slices, LabelIntensityStatistics,
-    LabelShapeStatisticsExtended,
+    label_intensity_statistics_of_runs, label_shape_statistics_extended_of_runs,
+    LabelIntensityStatistics, LabelShapeStatisticsExtended,
 };
 
-use super::convert::{offset, strides, value_of};
-use super::LabelMap;
+use super::convert::offset;
+use super::{LabelLine, LabelMap, LabelObject};
+
+/// `object`, or an optimized copy when its lines are unsorted or overlap,
+/// so its runs are disjoint.
+fn with_disjoint_lines<const D: usize>(object: &LabelObject<D>) -> Cow<'_, LabelObject<D>> {
+    let disjoint = |a: &LabelLine<D>, b: &LabelLine<D>| {
+        let (a_index, b_index) = (a.index(), b.index());
+        a_index < b_index
+            && (a_index[..D - 1] != b_index[..D - 1]
+                || a_index[D - 1] + a.length() <= b_index[D - 1])
+    };
+    if object
+        .lines()
+        .windows(2)
+        .all(|pair| disjoint(&pair[0], &pair[1]))
+    {
+        Cow::Borrowed(object)
+    } else {
+        let mut optimized = object.clone();
+        optimized.optimize();
+        Cow::Owned(optimized)
+    }
+}
 
 impl<const D: usize> LabelMap<D> {
-    /// Paint each object with its 1-based rank in label order; 0 elsewhere.
-    fn rank_image(&self) -> anyhow::Result<(Vec<f32>, Vec<u32>)> {
-        let count = u32::try_from(self.objects.len())?;
-        value_of(count)?;
-        let mut values = vec![0.0; self.voxel_count()];
-        let strides = strides(self.shape);
-        for (rank, object) in self.objects.values().enumerate() {
-            let value = (rank + 1) as f32;
-            for line in object.lines() {
-                let start = offset(line, &strides);
-                values[start..start + line.length()].fill(value);
-            }
-        }
-        Ok((values, self.objects.keys().copied().collect()))
+    /// Apply `measure` to each object's disjoint flat runs, in parallel over
+    /// objects, keeping the results in label order.
+    fn measure_objects<R, M>(&self, measure: M) -> anyhow::Result<Vec<R>>
+    where
+        R: Send,
+        M: Fn(u32, &mut dyn Iterator<Item = Range<usize>>) -> Option<R> + Send + Sync,
+    {
+        let strides = self.strides()?;
+        let objects: Vec<&LabelObject<D>> = self.objects.values().collect();
+        Ok(
+            moirai::map_collect_index_with::<moirai::Adaptive, _, _>(objects.len(), |i| {
+                let object = with_disjoint_lines(objects[i]);
+                let mut runs = object.lines().iter().map(|line| {
+                    let start = offset(line, &strides);
+                    start..start + line.length()
+                });
+                measure(object.label(), &mut runs)
+            })
+            .into_iter()
+            .flatten()
+            .collect(),
+        )
     }
 
     /// Intensity attributes of each object over `intensity`, in label order:
     /// count, min, max, mean and standard deviation with `ddof` (1 for ITK's
-    /// `StatisticsLabelObject`), computed by
-    /// [`compute_label_intensity_statistics_from_slices`].
+    /// `StatisticsLabelObject`), by the kernel of
+    /// [`compute_label_intensity_statistics_from_slices`](ritk_statistics::compute_label_intensity_statistics_from_slices).
     ///
     /// # Errors
     ///
     /// Returns an error when `intensity` is on another grid (shape, or
     /// geometry beyond ITK's tolerance), its voxels cannot be read on the
-    /// host, or the map holds more than 2^24 objects.
+    /// host, or the grid's voxel offsets overflow `usize`.
     pub fn intensity_attributes<B>(
         &self,
         intensity: &Image<f32, B, D>,
@@ -67,48 +98,31 @@ impl<const D: usize> LabelMap<D> {
             intensity.shape(),
             self.shape
         );
-        // The physical-space check compares geometry, not shape, so a
-        // one-voxel image carries the map's grid to it.
-        let backend = B::default();
-        Image::from_flat_on(
-            vec![0.0_f32],
-            [1; D],
-            self.origin,
-            self.spacing,
-            self.direction,
-            &backend,
-        )?
-        .with_coordinate_map(self.coordinate_map.clone())?
-        .ensure_same_physical_space(intensity)?;
-        let voxels = intensity.data_cow_on(&backend)?;
-        let (ranks, labels) = self.rank_image()?;
-        let mut statistics = compute_label_intensity_statistics_from_slices(&ranks, &voxels, ddof);
-        for entry in &mut statistics {
-            entry.label = labels[entry.label as usize - 1];
-        }
-        Ok(statistics)
+        self.physical_space()
+            .ensure_same(&intensity.physical_space())?;
+        let voxels = intensity.data_cow_on(&B::default())?;
+        self.measure_objects(|label, runs| {
+            label_intensity_statistics_of_runs(label, runs, &voxels, ddof)
+        })
     }
 }
 
 impl LabelMap<3> {
     /// Shape attributes of each object, in label order: voxel count,
     /// perimeter, roundness, flatness, elongation, Feret diameter, equivalent
-    /// spherical radius and perimeter, principal moments and centroid, as
-    /// [`compute_label_shape_statistics_extended_from_slices`] computes them
-    /// from the map's spacing (`ShapeLabelMapFilter` conventions; lengths and
+    /// spherical radius and perimeter, principal moments and centroid, by the
+    /// kernel of
+    /// [`compute_label_shape_statistics_extended_from_slices`](ritk_statistics::compute_label_shape_statistics_extended_from_slices)
+    /// with the map's spacing (`ShapeLabelMapFilter` conventions; lengths and
     /// areas are aequitas quantities per ADR 0074).
     ///
     /// # Errors
     ///
-    /// Returns an error when the map holds more than 2^24 objects.
+    /// Returns an error when the grid's voxel offsets overflow `usize`.
     pub fn shape_attributes(&self) -> anyhow::Result<Vec<LabelShapeStatisticsExtended>> {
-        let (ranks, labels) = self.rank_image()?;
-        let mut statistics =
-            compute_label_shape_statistics_extended_from_slices(&ranks, self.shape, &self.spacing);
-        for entry in &mut statistics {
-            entry.label = labels[entry.label as usize - 1];
-        }
-        Ok(statistics)
+        self.measure_objects(|label, runs| {
+            label_shape_statistics_extended_of_runs(label, runs, self.shape, &self.spacing)
+        })
     }
 }
 

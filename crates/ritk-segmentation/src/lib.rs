@@ -19,6 +19,7 @@
 pub mod clustering;
 pub mod ensemble;
 pub mod label_map;
+mod label_value;
 pub mod labeling;
 pub mod level_set;
 pub mod morphology;

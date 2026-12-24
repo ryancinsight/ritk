@@ -111,3 +111,30 @@ fn intensity_on_another_grid_is_rejected() {
     .unwrap();
     assert!(map.intensity_attributes(&moved, 0).is_err());
 }
+
+/// Overlapping objects are each measured on all their voxels, as ITK's
+/// per-object filters do, and unordered, overlapping lines count once.
+#[test]
+fn objects_are_measured_on_their_own_voxels() {
+    use crate::label_map::{LabelLine, LabelObject};
+    let image = labels();
+    let mut map = LabelMap::from_label_image(&image, 0).unwrap();
+    let five = map.object(5).unwrap().clone();
+    // Label 9 covers label 5's voxels twice over, in reverse line order.
+    let mut lines: Vec<LabelLine<3>> = five.lines().to_vec();
+    lines.extend(five.lines().iter().rev());
+    map.insert(LabelObject::with_lines(9, lines)).unwrap();
+    let shapes = map.shape_attributes().unwrap();
+    let intensity = intensity(&image);
+    let stats = map.intensity_attributes(&intensity, 1).unwrap();
+    assert_eq!(
+        shapes.iter().map(|s| s.label).collect::<Vec<_>>(),
+        [2, 5, 8, 9]
+    );
+    let mut nine = shapes[3].clone();
+    nine.label = 5;
+    assert_eq!(nine, shapes[1]);
+    let mut nine = stats[3].clone();
+    nine.label = 5;
+    assert_eq!(nine, stats[1]);
+}

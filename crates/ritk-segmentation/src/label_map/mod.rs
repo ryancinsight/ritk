@@ -13,8 +13,10 @@
 //!   non-negative integer no larger than 2^24, where `f32` voxels are exact.
 //! - Attributes: [`LabelMap::shape_attributes`] and
 //!   [`LabelMap::intensity_attributes`] (`ShapeLabelMapFilter`,
-//!   `StatisticsLabelMapFilter`) run the `ritk-statistics` free functions on
-//!   the map, so the two cannot disagree. Objects with no voxels get no entry.
+//!   `StatisticsLabelMapFilter`) hand each object's lines to the
+//!   `ritk-statistics` run-length kernels that the label image functions use
+//!   too, so the two cannot disagree and no grid is painted. Objects with no
+//!   voxels get no entry.
 //! - Operations: [`LabelMap::relabel_consecutive`],
 //!   [`LabelMap::relabel_by_size`], [`LabelMap::keep_largest`] and
 //!   [`LabelMap::aggregate`] work on the objects without rasterising the
@@ -34,6 +36,7 @@ use std::collections::BTreeMap;
 
 use anyhow::ensure;
 use ritk_core::spatial::{CoordinateMap, Direction, Point, Spacing};
+use ritk_image::PhysicalSpace;
 
 pub use object::{LabelLine, LabelObject};
 
@@ -115,6 +118,17 @@ impl<const D: usize> LabelMap<D> {
         &self.coordinate_map
     }
 
+    /// The grid's placement in physical space, for comparison with images.
+    #[must_use]
+    pub const fn physical_space(&self) -> PhysicalSpace<'_, D> {
+        PhysicalSpace {
+            origin: &self.origin,
+            spacing: &self.spacing,
+            direction: &self.direction,
+            coordinate_map: &self.coordinate_map,
+        }
+    }
+
     /// Value of voxels that belong to no object (`GetBackgroundValue`).
     #[must_use]
     pub const fn background_value(&self) -> u32 {
@@ -158,7 +172,9 @@ impl<const D: usize> LabelMap<D> {
         for line in object.lines() {
             let index = line.index();
             let inside = index.iter().zip(&self.shape).all(|(i, n)| i < n)
-                && index[D - 1] + line.length() <= self.shape[D - 1];
+                && index[D - 1]
+                    .checked_add(line.length())
+                    .is_some_and(|end| end <= self.shape[D - 1]);
             ensure!(
                 inside,
                 "label {} line at {index:?} of length {} leaves grid {:?}",
@@ -173,6 +189,12 @@ impl<const D: usize> LabelMap<D> {
     /// Remove and return the object with `label` (`RemoveLabel`).
     pub fn remove(&mut self, label: u32) -> Option<LabelObject<D>> {
         self.objects.remove(&label)
+    }
+
+    /// Row-major strides of the grid (`leto::Layout::c_contiguous`).
+    fn strides(&self) -> anyhow::Result<[usize; D]> {
+        let layout = leto::Layout::c_contiguous(self.shape)?;
+        Ok(layout.strides().map(isize::unsigned_abs))
     }
 
     /// Number of voxels in the grid.

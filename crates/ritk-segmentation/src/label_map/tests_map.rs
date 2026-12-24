@@ -46,6 +46,9 @@ fn insert_rejects_background_and_out_of_grid_lines() {
     assert!(map.insert(past_last_row).is_err());
     let edge = LabelObject::with_lines(1, vec![LabelLine::new([2, 0], 4)]);
     assert!(map.insert(edge).is_ok());
+    // A length whose end overflows `usize` is rejected, not a debug panic.
+    let overflowing = LabelObject::with_lines(1, vec![LabelLine::new([0, 1], usize::MAX)]);
+    assert!(map.insert(overflowing).is_err());
 }
 
 #[test]
