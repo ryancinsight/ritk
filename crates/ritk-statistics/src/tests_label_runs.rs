@@ -246,3 +246,74 @@ fn a_run_across_rows_is_split_at_the_row_end() {
     assert_eq!(whole.map(|s| s.count), Some(4));
     assert!(label_shape_statistics_extended_of_runs(1, [], dims, &spacing).is_none());
 }
+
+/// A voxel-membership predicate on `[z, y, x]`.
+type Member<'a> = Box<dyn Fn([usize; 3]) -> bool + 'a>;
+
+/// Feret diameter over the hull candidates equals the maximum over every
+/// voxel pair, bit for bit, on convex, hollow, disjoint, checkered and thin
+/// shapes with anisotropic spacing.
+#[test]
+fn feret_from_hull_candidates_equals_all_pairs() {
+    let dims = [13, 15, 17];
+    let spacing = [0.7, 1.3, 0.9];
+    let centre = |a: usize| (dims[a] as f64 - 1.0) / 2.0;
+    let radius2 = |[z, y, x]: [usize; 3], scale: [f64; 3]| -> f64 {
+        [z, y, x]
+            .iter()
+            .enumerate()
+            .map(|(a, &c)| ((c as f64 - centre(a)) / scale[a]).powi(2))
+            .sum()
+    };
+    let members: Vec<(&str, Member<'_>)> = vec![
+        (
+            "ball",
+            Box::new(move |v| radius2(v, [6.0, 7.0, 8.0]) <= 1.0),
+        ),
+        (
+            "hollow ellipsoid",
+            Box::new(move |v| (0.6..=1.0).contains(&radius2(v, [6.0, 5.0, 8.0]))),
+        ),
+        (
+            "two cubes",
+            Box::new(|[z, y, x]| (z < 3 && y < 3 && x < 3) || (z > 9 && y > 11 && x > 13)),
+        ),
+        (
+            "checkerboard",
+            Box::new(|[z, y, x]| (z + y + x) % 2 == 0 && x > 3),
+        ),
+        ("diagonal line", Box::new(|[z, y, x]| z == y && y + 2 == x)),
+        (
+            "tilted slab",
+            Box::new(|[z, y, x]| (y + x).abs_diff(2 * z + 4) <= 1),
+        ),
+    ];
+    for (name, member) in &members {
+        let voxels: Vec<[usize; 3]> = (0..dims[0])
+            .flat_map(|z| (0..dims[1]).flat_map(move |y| (0..dims[2]).map(move |x| [z, y, x])))
+            .filter(|&v| member(v))
+            .collect();
+        let points: Vec<[f64; 3]> = voxels
+            .iter()
+            .map(|v| std::array::from_fn(|a| v[a] as f64 * spacing[a]))
+            .collect();
+        let mut all_pairs = 0.0_f64;
+        for (i, a) in points.iter().enumerate() {
+            for b in &points[i + 1..] {
+                let (dz, dy, dx) = (a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+                all_pairs = all_pairs.max(dz * dz + dy * dy + dx * dx);
+            }
+        }
+        let runs = voxels.iter().map(|&[z, y, x]| {
+            let i = (z * dims[1] + y) * dims[2] + x;
+            i..i + 1
+        });
+        let s = label_shape_statistics_extended_of_runs(1, runs, dims, &Spacing::new(spacing))
+            .unwrap_or_else(|| unreachable!("{name} has voxels"));
+        assert_eq!(
+            s.feret_diameter,
+            Length::from_unit::<Millimeter>(all_pairs.sqrt()),
+            "{name}"
+        );
+    }
+}

@@ -23,7 +23,8 @@
 //! ITK: a single slice has flatness 0, a line or a single voxel has both 0.
 //!
 //! **Feret diameter** (ITK `GetFeretDiameter`): maximum Euclidean distance in
-//! physical units between any two surface voxels of the region.
+//! physical units between any two surface voxel centres of the region; the
+//! farthest pair lies on the convex hull, so only hull candidates are paired.
 //!
 //! **Perimeter** (ITK `GetPerimeter`): physical surface area via the Crofton
 //! formula over the 13 unique directions of the 3-D 26-neighbourhood. For each
@@ -44,9 +45,11 @@
 //! # Complexity
 //! One parallel pass converts the label image to runs along x (R runs, R ≪ N
 //! for compact regions). Per label, from its runs alone: centroid and second
-//! moments as exact integer sums in closed form (O(R)), Crofton intercepts and the 6-connected
-//! boundary by interval overlap with neighbouring rows (O(R·log R)), and the
-//! Feret scan over the boundary set (O(B²), B ≪ N). Labels run in parallel.
+//! moments as exact integer sums in closed form (O(R)), Crofton intercepts
+//! by interval overlap with neighbouring rows (O(R·log R)), and the Feret
+//! scan over the hull candidates — per slice, the 2-D hull vertices of the
+//! row end voxels (O(R) to find, O(H²) to pair, H ≪ R). Labels run in
+//! parallel.
 //! No per-voxel index list or dense grid is built, so a label map's objects
 //! are measured from their lines directly.
 
@@ -153,14 +156,14 @@ fn perimeter_from_intercepts(intercepts: &[u64; 13], spacing: [f64; 3]) -> f64 {
     2.0 * vol * sum
 }
 
-/// Feret diameter: maximum physical distance between any two surface voxels
-/// (ITK `GetFeretDiameter`). Interior voxels can never be the farthest pair, so
-/// the search is restricted to the 6-connected boundary set (size B ≪ N); the
-/// pairwise scan is O(B²), matching ITK's own complexity.
-fn feret_from_boundary(boundary_phys: &[[f64; 3]]) -> f64 {
+/// Feret diameter: maximum physical distance between any two of `points`
+/// (ITK `GetFeretDiameter` over border voxel centres). The caller passes the
+/// hull candidates (`Rows::hull_candidates`), which hold the farthest pair,
+/// so the O(H²) scan runs on H ≪ B points instead of ITK's O(B²) border.
+fn feret_diameter(points: &[[f64; 3]]) -> f64 {
     let mut max_sq = 0.0_f64;
-    for (i, a) in boundary_phys.iter().enumerate() {
-        for b in &boundary_phys[i + 1..] {
+    for (i, a) in points.iter().enumerate() {
+        for b in &points[i + 1..] {
             let dz = a[0] - b[0];
             let dy = a[1] - b[1];
             let dx = a[2] - b[2];

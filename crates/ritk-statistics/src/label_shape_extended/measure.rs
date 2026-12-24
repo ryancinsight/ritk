@@ -11,7 +11,7 @@ use ritk_spatial::{Point, Spacing};
 use super::moments::{moments, Moments};
 use super::LabelShapeStatisticsExtended;
 use super::Rows;
-use super::{feret_from_boundary, perimeter_from_intercepts};
+use super::{feret_diameter, perimeter_from_intercepts};
 
 /// Extended shape statistics of the voxels in `runs`, flat ranges into a
 /// row-major `[Z, Y, X]` grid (`ShapeLabelMapFilter` on one label object's
@@ -51,12 +51,12 @@ pub(super) fn shape_of_rows(
         flatness,
     } = moments(&rows.moment_sums(), spacing);
 
-    let boundary_phys: Vec<[f64; 3]> = rows
-        .boundary_voxels()
+    let hull_phys: Vec<[f64; 3]> = rows
+        .hull_candidates()
         .into_iter()
         .map(|[z, y, x]| [z as f64 * spc_z, y as f64 * spc_y, x as f64 * spc_x])
         .collect();
-    let feret = feret_from_boundary(&boundary_phys);
+    let feret = feret_diameter(&hull_phys);
     let perimeter = perimeter_from_intercepts(&rows.crofton_intercepts(), spacing);
 
     let volume_physical = n as f64 * spc_z * spc_y * spc_x;

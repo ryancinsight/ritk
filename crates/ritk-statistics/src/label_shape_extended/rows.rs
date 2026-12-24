@@ -1,10 +1,10 @@
 //! One label's voxels as sorted runs per row, and the run-length shape
 //! kernels on them.
 //!
-//! Every attribute is computed from the runs alone: moments in closed form
-//! per run, and neighbour membership (Crofton intercepts, 6-connected
-//! boundary) as interval overlaps with the runs of the neighbouring row, so
-//! no dense label grid is read or allocated.
+//! Every attribute is computed from the runs alone: moments as exact integer
+//! sums in closed form per run, Crofton intercepts as interval overlaps with
+//! the runs of the neighbouring row, and the Feret candidates from the row
+//! ends, so no dense label grid is read or allocated.
 
 use std::ops::Range;
 
@@ -155,51 +155,71 @@ impl Rows {
         intercepts
     }
 
-    /// Voxels with a 6-connected neighbour outside the label or the grid, as
-    /// `[z, y, x]` voxel coordinates. Spans are maximal, so inside a span
-    /// only `start + 1 .. end − 1` can be interior, and only where the four
-    /// rows `(z ± 1, y)`, `(z, y ± 1)` hold it too.
-    pub(super) fn boundary_voxels(&self) -> Vec<[usize; 3]> {
-        let mut boundary = Vec::new();
-        let (mut interior, mut scratch) = (Vec::new(), Vec::new());
-        for span in &self.spans {
-            let (z, y) = self.coordinates(span.row);
-            interior.clear();
-            if span.end - span.start > 2 {
-                interior.push((span.start as i64 + 1, span.end as i64 - 1));
-            }
-            for (dz, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
-                intersect(&mut interior, self.row(z + dz, y + dy), &mut scratch);
-            }
-            let mut holes = interior.iter().peekable();
-            for x in span.start..span.end {
-                let x_signed = x as i64;
-                while holes.next_if(|&&(_, end)| end <= x_signed).is_some() {}
-                let inside = holes.peek().is_some_and(|&&(start, _)| start <= x_signed);
-                if !inside {
-                    boundary.push([z as usize, y as usize, x]);
+    /// Voxels that can be vertices of the object's convex hull, as
+    /// `[z, y, x]` voxel coordinates: per z-slice, the vertices of the 2-D
+    /// hull of each row's first and last voxel.
+    ///
+    /// Exact for the Feret diameter (ITK `ComputeFeretDiameter` scans every
+    /// pair of border voxel centres): the farthest pair of a finite set is a
+    /// pair of its extreme points, a voxel strictly inside its row's or its
+    /// slice's hull is a convex combination of other voxels and so not
+    /// extreme, and the positive diagonal spacing is linear, so it maps the
+    /// extreme points in index space to those in physical space. Every
+    /// candidate is a border voxel, so the maximum over the candidates is
+    /// the maximum over the border.
+    pub(super) fn hull_candidates(&self) -> Vec<[usize; 3]> {
+        let height = self.dims[1].max(1);
+        let mut candidates = Vec::new();
+        let (mut ends, mut hull) = (Vec::new(), Vec::new());
+        let mut rest = self.spans.as_slice();
+        while let Some(first) = rest.first() {
+            let z = first.row / height;
+            let slice_length = rest.partition_point(|span| span.row / height == z);
+            let (slice, tail) = rest.split_at(slice_length);
+            rest = tail;
+            ends.clear();
+            for row in slice.chunk_by(|a, b| a.row == b.row) {
+                let y = (row[0].row % height) as i64;
+                let (low, high) = (row[0].start, row[row.len() - 1].end - 1);
+                ends.push((y, low as i64));
+                if high > low {
+                    ends.push((y, high as i64));
                 }
             }
+            convex_hull(&ends, &mut hull);
+            candidates.extend(hull.iter().map(|&(y, x)| [z, y as usize, x as usize]));
         }
-        boundary
+        candidates
     }
 }
 
-/// Intersect sorted disjoint ranges `ranges` with the spans of one row.
-fn intersect(ranges: &mut Vec<(i64, i64)>, spans: &[Span], scratch: &mut Vec<(i64, i64)>) {
-    scratch.clear();
-    let (mut i, mut j) = (0, 0);
-    while let (Some(&(a, b)), Some(span)) = (ranges.get(i), spans.get(j)) {
-        let (c, d) = (span.start as i64, span.end as i64);
-        let (start, end) = (a.max(c), b.min(d));
-        if start < end {
-            scratch.push((start, end));
-        }
-        if b <= d {
-            i += 1;
-        } else {
-            j += 1;
-        }
+/// Vertices of the convex hull of `points`, sorted by `(y, x)` and distinct,
+/// into `hull` (Andrew's monotone chain; collinear points dropped, exact in
+/// integers).
+fn convex_hull(points: &[(i64, i64)], hull: &mut Vec<(i64, i64)>) {
+    hull.clear();
+    if points.len() < 3 {
+        hull.extend_from_slice(points);
+        return;
     }
-    std::mem::swap(ranges, scratch);
+    half_hull(points.iter().copied(), hull);
+    half_hull(points.iter().rev().copied(), hull);
+}
+
+/// Append one monotone chain of `points` to `hull`, without its last point,
+/// which starts the other chain.
+fn half_hull(points: impl Iterator<Item = (i64, i64)>, hull: &mut Vec<(i64, i64)>) {
+    let start = hull.len();
+    for point in points {
+        while let [.., o, a] = hull[start..] {
+            let cross = i128::from(a.0 - o.0) * i128::from(point.1 - o.1)
+                - i128::from(a.1 - o.1) * i128::from(point.0 - o.0);
+            if cross > 0 {
+                break;
+            }
+            hull.pop();
+        }
+        hull.push(point);
+    }
+    hull.pop();
 }
