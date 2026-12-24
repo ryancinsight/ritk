@@ -8,9 +8,10 @@ use aequitas::systems::si::quantities::{Area, Length};
 use aequitas::systems::si::units::{Millimeter, SquareMillimeter};
 use ritk_spatial::{Point, Spacing};
 
+use super::moments::{moments, Moments};
 use super::LabelShapeStatisticsExtended;
 use super::Rows;
-use super::{feret_from_boundary, perimeter_from_intercepts, sym3_eigenvalues};
+use super::{feret_from_boundary, perimeter_from_intercepts};
 
 /// Extended shape statistics of the voxels in `runs`, flat ranges into a
 /// row-major `[Z, Y, X]` grid (`ShapeLabelMapFilter` on one label object's
@@ -20,8 +21,8 @@ use super::{feret_from_boundary, perimeter_from_intercepts, sym3_eigenvalues};
 /// end continues on the next row. Count, centroid, perimeter, Feret diameter
 /// and the equivalent-sphere attributes equal
 /// [`compute_label_shape_statistics_extended_from_slices`](super::compute_label_shape_statistics_extended_from_slices) on the painted
-/// voxels exactly; the moment-derived attributes agree to rounding of the
-/// closed-form per-run sums (relative 1e-12 on the test volumes).
+/// voxels exactly; the moment-derived attributes come from exact integer
+/// moment sums, so they do not depend on run order either.
 #[must_use]
 pub fn label_shape_statistics_extended_of_runs(
     label: u32,
@@ -43,25 +44,12 @@ pub(super) fn shape_of_rows(
         return None;
     }
     let [spc_z, spc_y, spc_x] = spacing;
-    let centroid = rows.centroid();
-    let [m00, m11, m22, m01, m02, m12] = rows.central_moments(centroid, spacing);
-    let eigs = sym3_eigenvalues(m00, m11, m22, m01, m02, m12);
-    let [lambda0, lambda1, lambda2] = eigs;
-
-    // ITK ShapeLabelObject convention: principal moments ascending
-    // [λ0 ≤ λ1 ≤ λ2], both ratios over ADJACENT moments and ≥ 1:
-    //   elongation = √(λ2 / λ1),  flatness = √(λ1 / λ0).
-    // For a solid ellipsoid with semi-axes a ≥ b ≥ c these are a/b and b/c.
-    let elongation = if lambda1 <= 0.0 {
-        1.0
-    } else {
-        (lambda2 / lambda1).sqrt()
-    };
-    let flatness = if lambda0 <= 0.0 {
-        1.0
-    } else {
-        (lambda1 / lambda0).sqrt()
-    };
+    let Moments {
+        centroid,
+        principal,
+        elongation,
+        flatness,
+    } = moments(&rows.moment_sums(), spacing);
 
     let boundary_phys: Vec<[f64; 3]> = rows
         .boundary_voxels()
@@ -93,7 +81,7 @@ pub(super) fn shape_of_rows(
         equivalent_spherical_perimeter: Area::from_unit::<SquareMillimeter>(
             equivalent_spherical_perimeter,
         ),
-        principal_moments: eigs.map(Area::from_unit::<SquareMillimeter>),
+        principal_moments: principal.map(Area::from_unit::<SquareMillimeter>),
         centroid: Point::new(centroid),
     })
 }

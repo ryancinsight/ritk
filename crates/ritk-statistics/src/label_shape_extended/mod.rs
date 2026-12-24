@@ -11,13 +11,16 @@
 //!
 //! **Inertia tensor** (second central moments, physical coordinates):
 //!   p = [(z−cz)·sz, (y−cy)·sy, (x−cx)·sx]
-//!   I\[r,c\] = (1/N) Σ_{V_k} p\[r\]·p\[c\]
+//!   I\[r,c\] = (1/N) Σ_{V_k} p\[r\]·p\[c\],
+//! formed exactly in integers as (N·Σab − Σa·Σb)/N² · s_r·s_c.
 //!
-//! **Principal moments** λ_0 ≤ λ_1 ≤ λ_2: eigenvalues of I, computed via the
-//! Cardano / characteristic-polynomial method (Kopp 2008, Eberly 2021 §2).
+//! **Principal moments** λ_0 ≤ λ_1 ≤ λ_2: eigenvalues of I from
+//! `ritk_spatial::symmetric_eigen_3x3` (Eberly 2014), with a moment at or
+//! below 64ε·λ_2 reported as 0 (ITK clamps the moments to ≥ 0).
 //!
-//! **Elongation** = √(λ_2/λ_1) ∈ \[1, ∞) (ITK convention); 1.0 when λ_1 ≤ 0.
-//! **Flatness**   = √(λ_1/λ_0) ∈ \[1, ∞) (ITK convention); 1.0 when λ_0 ≤ 0.
+//! **Elongation** = √(λ_2/λ_1) and **flatness** = √(λ_1/λ_0) (ITK
+//! convention), ≥ 1 for a solid object; 0 when the denominator is 0, as in
+//! ITK: a single slice has flatness 0, a line or a single voxel has both 0.
 //!
 //! **Feret diameter** (ITK `GetFeretDiameter`): maximum Euclidean distance in
 //! physical units between any two surface voxels of the region.
@@ -41,7 +44,7 @@
 //! # Complexity
 //! One parallel pass converts the label image to runs along x (R runs, R ≪ N
 //! for compact regions). Per label, from its runs alone: centroid and second
-//! moments in closed form (O(R)), Crofton intercepts and the 6-connected
+//! moments as exact integer sums in closed form (O(R)), Crofton intercepts and the 6-connected
 //! boundary by interval overlap with neighbouring rows (O(R·log R)), and the
 //! Feret scan over the boundary set (O(B²), B ≪ N). Labels run in parallel.
 //! No per-voxel index list or dense grid is built, so a label map's objects
@@ -52,11 +55,10 @@ use coeus_core::{ComputeBackend, CpuAddressableStorage};
 use ritk_image::Image;
 use ritk_spatial::{Point, Spacing};
 
-use std::f64::consts::PI;
-
 use crate::runs::label_runs;
 
 mod measure;
+mod moments;
 mod rows;
 pub use measure::label_shape_statistics_extended_of_runs;
 use rows::Rows;
@@ -78,10 +80,12 @@ pub struct LabelShapeStatisticsExtended {
     /// perfect sphere, < 1 otherwise. 0.0 when perimeter = 0.
     pub roundness: f64,
     /// √(λ_1/λ_0): second-smallest/smallest principal moment ratio (ITK
-    /// `ShapeLabelObject::GetFlatness`). ∈ \[1, ∞); 1.0 = isotropic.
+    /// `ShapeLabelObject::GetFlatness`). ≥ 1, 1.0 = isotropic; 0.0 when
+    /// λ_0 = 0 (a planar object: single slice, line or voxel), as ITK.
     pub flatness: f64,
     /// √(λ_2/λ_1): largest/second-largest principal moment ratio (ITK
-    /// `ShapeLabelObject::GetElongation`). ∈ \[1, ∞); 1.0 = isotropic.
+    /// `ShapeLabelObject::GetElongation`). ≥ 1, 1.0 = isotropic; 0.0 when
+    /// λ_1 = 0 (a line or a single voxel), as ITK.
     pub elongation: f64,
     /// Feret diameter: max physical distance between two surface voxels (ITK
     /// `GetFeretDiameter`).
@@ -92,71 +96,13 @@ pub struct LabelShapeStatisticsExtended {
     /// `GetEquivalentSphericalPerimeter`, an area despite the name).
     pub equivalent_spherical_perimeter: Area,
     /// Principal second moments [λ_0, λ_1, λ_2] ascending, each an area
-    /// (length²).
+    /// (length²); a moment at or below 64ε·λ_2 is reported as exactly 0.
     pub principal_moments: [Area; 3],
     /// Centroid in voxel coordinates.
     pub centroid: Point<3>,
 }
 
 // ── Private helpers ───────────────────────────────────────────────────────────
-
-/// Singularity epsilon for the Cardano eigenvalue solver: when the off-diagonal
-/// norm `p` falls below this threshold the inertia tensor is essentially a scalar
-/// multiple of the identity and all three eigenvalues equal the mean diagonal `qÌ„`.
-const EIGENVALUE_SINGULARITY_EPS: f64 = 1e-12;
-
-/// Eigenvalues of a 3×3 real symmetric matrix via Cardano's formula.
-///
-/// # Formula
-/// With q̄ = tr(M)/3,  p1 = Σ off-diagonal²,  p2 = Σ(M_ii−q̄)² + 2p1:
-///   p = √(p2/6),  B = (M − q̄I)/p  (entries in [−2,2] when p > 0),
-///   r = clamp(det(B)/2, −1, 1),  φ = arccos(r)/3.
-/// Eigenvalues: q̄ + 2p·cos(φ + 2kπ/3) for k = 0,1,2.
-/// Degenerate (p ≈ 0): all eigenvalues = q̄.
-/// Returns values sorted ascending.
-#[inline]
-pub(crate) fn sym3_eigenvalues(
-    m00: f64,
-    m11: f64,
-    m22: f64,
-    m01: f64,
-    m02: f64,
-    m12: f64,
-) -> [f64; 3] {
-    let q = (m00 + m11 + m22) / 3.0;
-    let p1 = m01 * m01 + m02 * m02 + m12 * m12;
-    let p2 = (m00 - q) * (m00 - q) + (m11 - q) * (m11 - q) + (m22 - q) * (m22 - q) + 2.0 * p1;
-    let p = (p2 / 6.0).sqrt();
-
-    // Degenerate / spherical case: matrix is a scalar multiple of identity.
-    if p < EIGENVALUE_SINGULARITY_EPS {
-        return [q, q, q];
-    }
-
-    // Scaled matrix B = (M − q·I) / p; guaranteed det(B) ∈ [−2, 2].
-    let b00 = (m00 - q) / p;
-    let b11 = (m11 - q) / p;
-    let b22 = (m22 - q) / p;
-    let b01 = m01 / p;
-    let b02 = m02 / p;
-    let b12 = m12 / p;
-
-    let det_b = b00 * (b11 * b22 - b12 * b12) - b01 * (b01 * b22 - b12 * b02)
-        + b02 * (b01 * b12 - b11 * b02);
-
-    let r = (det_b / 2.0).clamp(-1.0, 1.0);
-    let phi = r.acos() / 3.0;
-
-    let eig0 = q + 2.0 * p * phi.cos();
-    let eig1 = q + 2.0 * p * (phi + 2.0 * PI / 3.0).cos();
-    // Use the third cosine term instead of the trace invariant (3q − eig0 − eig1)
-    // to avoid catastrophic cancellation when two eigenvalues are near-equal or zero.
-    let eig2 = q + 2.0 * p * (phi + 4.0 * PI / 3.0).cos();
-
-    let mut eigs = [eig0, eig1, eig2];
-    eigs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    eigs
-}
 
 /// The 13 unique directions of the 3-D 26-neighbourhood (one per antipodal
 /// pair), each as a `(dz, dy, dx)` offset and its Crofton/Voronoi weight: the

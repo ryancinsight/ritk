@@ -18,6 +18,25 @@ struct Span {
     end: usize,
 }
 
+/// Integer moment sums of one label's voxel coordinates `(z, y, x)`:
+/// `count = N`, `first = [Σz, Σy, Σx]` and
+/// `second = [Σz², Σy², Σx², Σzy, Σzx, Σyx]`.
+#[derive(Debug, Default)]
+pub(super) struct MomentSums {
+    pub(super) count: u128,
+    pub(super) first: [u128; 3],
+    pub(super) second: [u128; 6],
+}
+
+/// `Σ_{x<k} x² = (k − 1)·k·(2k − 1) / 6`.
+fn squares_below(k: usize) -> u128 {
+    let k = k as u128;
+    match k {
+        0 => 0,
+        _ => (k - 1) * k * (2 * k - 1) / 6,
+    }
+}
+
 /// One label's voxels: spans sorted by `(row, start)`, disjoint and merged
 /// where they touch, so each span is a maximal run of its row.
 #[derive(Debug)]
@@ -88,48 +107,35 @@ impl Rows {
             .sum()
     }
 
-    /// Voxel-coordinate centroid `[cz, cy, cx]` from exact integer sums.
-    pub(super) fn centroid(&self) -> [f64; 3] {
-        let (mut sum_z, mut sum_y, mut sum_x) = (0_u128, 0_u128, 0_u128);
+    /// Exact integer moment sums of the voxel coordinates. Along a span z
+    /// and y are constant and `Σ x`, `Σ x²` over `start..end` have closed
+    /// forms, so no voxel is visited.
+    pub(super) fn moment_sums(&self) -> MomentSums {
+        let mut sums = MomentSums::default();
         for span in &self.spans {
             let (z, y) = self.coordinates(span.row);
+            let (z, y) = (z as u128, y as u128);
             let length = (span.end - span.start) as u128;
-            sum_z += z as u128 * length;
-            sum_y += y as u128 * length;
             // Σ_{x=start}^{end-1} x = (start + end − 1)·length / 2.
-            sum_x += (span.start + span.end - 1) as u128 * length / 2;
+            let sum_x = (span.start + span.end - 1) as u128 * length / 2;
+            let sum_x2 = squares_below(span.end) - squares_below(span.start);
+            sums.count += length;
+            sums.first[0] += z * length;
+            sums.first[1] += y * length;
+            sums.first[2] += sum_x;
+            let second = [
+                z * z * length,
+                y * y * length,
+                sum_x2,
+                z * y * length,
+                z * sum_x,
+                y * sum_x,
+            ];
+            for (total, term) in sums.second.iter_mut().zip(second) {
+                *total += term;
+            }
         }
-        let n = self.count() as f64;
-        [sum_z as f64 / n, sum_y as f64 / n, sum_x as f64 / n]
-    }
-
-    /// Second central moments in physical coordinates, per voxel:
-    /// `[zz, yy, xx, zy, zx, yx]`. Along a span z and y are constant and
-    /// `Σ (u+i)`, `Σ (u+i)²` over `i < L` have closed forms with
-    /// `u = start − cx`.
-    pub(super) fn central_moments(&self, centroid: [f64; 3], spacing: [f64; 3]) -> [f64; 6] {
-        let [cz, cy, cx] = centroid;
-        let [sz, sy, sx] = spacing;
-        let mut m = [0.0_f64; 6];
-        for span in &self.spans {
-            let (z, y) = self.coordinates(span.row);
-            let length = (span.end - span.start) as f64;
-            let u = span.start as f64 - cx;
-            let s1 = length * (length - 1.0) / 2.0;
-            let s2 = (length - 1.0) * length * (2.0 * length - 1.0) / 6.0;
-            let pz = (z as f64 - cz) * sz;
-            let py = (y as f64 - cy) * sy;
-            let sum_px = sx * (length * u + s1);
-            let sum_px2 = sx * sx * (length * u * u + 2.0 * u * s1 + s2);
-            m[0] += length * pz * pz;
-            m[1] += length * py * py;
-            m[2] += sum_px2;
-            m[3] += length * pz * py;
-            m[4] += pz * sum_px;
-            m[5] += py * sum_px;
-        }
-        let n = self.count() as f64;
-        m.map(|value| value / n)
+        sums
     }
 
     /// Crofton intercept counts `I_o = Σ_v ([v+o ∉ V] + [v−o ∉ V])` for the

@@ -7,9 +7,9 @@ use std::ops::Range;
 
 use aequitas::systems::si::quantities::{Area, Length};
 use aequitas::systems::si::units::{Millimeter, SquareMillimeter};
-use ritk_spatial::Spacing;
+use ritk_spatial::{symmetric_eigen_3x3, Spacing};
 
-use crate::label_shape_extended::{sym3_eigenvalues, CROFTON_DIRECTIONS};
+use crate::label_shape_extended::CROFTON_DIRECTIONS;
 use crate::{
     compute_label_intensity_statistics_from_slices,
     compute_label_shape_statistics_extended_from_slices, label_intensity_statistics_of_runs,
@@ -136,7 +136,8 @@ fn shape_kernel_matches_the_per_voxel_definitions() {
             // Exact: the same boundary set and pairwise maximum.
             assert_eq!(s.feret_diameter, Length::from_unit::<Millimeter>(feret));
             let [m00, m11, m22, m01, m02, m12] = moments;
-            let expected = sym3_eigenvalues(m00, m11, m22, m01, m02, m12);
+            let expected =
+                symmetric_eigen_3x3([[m00, m01, m02], [m01, m11, m12], [m02, m12, m22]]).values;
             for (moment, expected) in s.principal_moments.iter().zip(expected) {
                 let moment = moment.in_unit::<SquareMillimeter>();
                 assert!(
