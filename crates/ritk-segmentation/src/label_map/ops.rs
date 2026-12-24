@@ -32,11 +32,16 @@ impl<const D: usize> LabelMap<D> {
         std::mem::take(&mut self.objects).into_values().collect()
     }
 
-    /// Objects sorted by voxel count, largest first, ties by ascending label.
-    fn by_size(&mut self) -> Vec<LabelObject<D>> {
-        let mut objects = self.take_objects();
+    /// Objects with their voxel counts, largest first, ties by ascending
+    /// label. Each count is summed once, not per comparison.
+    fn by_size(&mut self) -> Vec<(usize, LabelObject<D>)> {
+        let mut objects: Vec<(usize, LabelObject<D>)> = self
+            .take_objects()
+            .into_iter()
+            .map(|object| (object.number_of_pixels(), object))
+            .collect();
         // Stable sort over ascending labels keeps the label tie-break.
-        objects.sort_by_key(|object| Reverse(object.number_of_pixels()));
+        objects.sort_by_key(|&(size, _)| Reverse(size));
         objects
     }
 
@@ -67,19 +72,23 @@ impl<const D: usize> LabelMap<D> {
     /// relabel the rest by decreasing voxel count, so the largest object is
     /// first ([`RelabelComponentFilter`](crate::RelabelComponentFilter)).
     pub fn relabel_by_size(&mut self, minimum_object_size: usize) {
-        let mut objects = self.by_size();
-        objects.retain(|object| object.number_of_pixels() >= minimum_object_size);
+        let objects = self
+            .by_size()
+            .into_iter()
+            .take_while(|&(size, _)| size >= minimum_object_size)
+            .map(|(_, object)| object)
+            .collect();
         self.relabel_in_order(objects);
     }
 
     /// Keep the `n` objects with the most voxels and their labels
     /// (`ShapeKeepNObjectsLabelMapFilter`).
     pub fn keep_largest(&mut self, n: usize) {
-        let mut objects = self.by_size();
-        objects.truncate(n);
-        self.objects = objects
+        self.objects = self
+            .by_size()
             .into_iter()
-            .map(|object| (object.label(), object))
+            .take(n)
+            .map(|(_, object)| (object.label(), object))
             .collect();
     }
 
