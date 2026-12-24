@@ -322,3 +322,59 @@ fn test_store_scp_rejects_non_storage_presentation_context() {
         "expected rejection error, got: {err}"
     );
 }
+
+/// Negative (#1726): an empty calling AE allowlist fails closed.
+#[test]
+fn test_store_scp_empty_calling_ae_allowlist_fails_closed() {
+    let handle = StoreScp::start(ScpConfig {
+        port: 0,
+        queue_capacity: 8,
+        allowed_calling_ae_titles: Some(vec![]),
+        ..ScpConfig::default()
+    })
+    .expect("SCP start");
+    let err = match Association::connect(scu_config(handle.port())) {
+        Ok(_) => panic!("empty allowlist must reject all callers"),
+        Err(e) => e,
+    };
+    assert!(
+        err.to_string().to_lowercase().contains("reject"),
+        "expected rejection error, got: {err}"
+    );
+}
+
+/// Mixed presentation contexts (#1726): storage context is accepted while
+/// verification context is rejected (partial acceptance).
+#[test]
+fn test_store_scp_mixed_presentation_contexts_partial_accept() {
+    let handle = StoreScp::start(ScpConfig {
+        port: 0,
+        queue_capacity: 8,
+        ..ScpConfig::default()
+    })
+    .expect("SCP start");
+    let mut cfg = scu_config(handle.port());
+    cfg.presentation_contexts
+        .push(RequestedPresentationContext {
+            abstract_syntax_uid: ArrayString::from("1.2.840.10008.1.1").expect("valid UID"),
+            transfer_syntax_uids: vec![
+                ArrayString::from(transfer_syntax::IMPLICIT_VR_LE).expect("valid TS")
+            ],
+        });
+    let mut assoc = Association::connect(cfg).expect("storage context should be accepted");
+    assert!(
+        assoc
+            .c_store("1.2.840.10008.1.1", "1.2.3.4.5.98", synthetic_dataset())
+            .is_err(),
+        "unaccepted verification context must not be usable for C-STORE"
+    );
+    let status = assoc
+        .c_store(CT_IMAGE_STORAGE, "1.2.3.4.5.99", synthetic_dataset())
+        .expect("C-STORE on accepted context");
+    assert_eq!(status, DimseStatus::Success as u16);
+    assoc.release().expect("release");
+    let inst = handle
+        .recv_timeout(Duration::from_secs(2))
+        .expect("received instance");
+    assert_eq!(inst.sop_instance_uid.as_str(), "1.2.3.4.5.99");
+}

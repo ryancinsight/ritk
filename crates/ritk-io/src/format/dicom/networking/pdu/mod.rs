@@ -52,13 +52,14 @@ pub enum AssociationRejectResult {
     RejectedTransient = 2,
 }
 
+/// Source of an `A-ASSOCIATE-RJ` PDU (DICOM PS 3.8 §9.3.4, Table 9-21).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum AssociationRejectSource {
     Reserved = 0,
-    DicomUlServiceProviderAcse = 1,
-    DicomUlServiceProviderPresentation = 2,
-    DicomUlServiceUser = 3,
+    DicomUlServiceUser = 1,
+    DicomUlServiceProviderAcse = 2,
+    DicomUlServiceProviderPresentation = 3,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -375,13 +375,17 @@ impl ParcellationGrid {
         )]
         let steps = offset.map(|value| value as f64);
         let [dx, dy, dz] = steps;
-        let shifted = self
-            .geometry
-            .point(ContinuousIndex::<3, TensorOrder>::new([dz, dy, dx]));
+        let sx = dx * self.spacing[0];
+        let sy = dy * self.spacing[1];
+        let sz = dz * self.spacing[2];
+        let dir = self.direction_matrix();
+        let rows = dir.inner().rows();
+        // Multiply R · diag(s) · offset directly to avoid catastrophic
+        // cancellation from adding and subtracting a large origin.
         let displacement = [
-            shifted[0] - self.origin[0],
-            shifted[1] - self.origin[1],
-            shifted[2] - self.origin[2],
+            rows[0][0] * sx + rows[0][1] * sy + rows[0][2] * sz,
+            rows[1][0] * sx + rows[1][1] * sy + rows[1][2] * sz,
+            rows[2][0] * sx + rows[2][1] * sy + rows[2][2] * sz,
         ];
         displacement.iter().map(|value| value * value).sum()
     }
