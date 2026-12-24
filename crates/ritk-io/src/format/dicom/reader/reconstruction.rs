@@ -132,9 +132,6 @@ fn reconstruct(
         );
     }
 
-    let ct_stack = CtStackGeometry::measure(metadata);
-    policy.admit(metadata, ct_stack.as_ref())?;
-
     // Guard against unsupported compressed transfer syntaxes before pixel decode.
     for slice in slices.iter() {
         if let Some(ref ts_uid) = slice.transfer_syntax_uid {
@@ -163,6 +160,7 @@ fn reconstruct(
     let iop = slices.iter().find_map(|s| s.image_orientation_patient);
     let maybe_normal = iop.and_then(slice_normal_from_iop);
 
+    let mut spacing_report = None;
     let (needs_resample, final_spacing_z, resample_positions) = if let Some(normal) = maybe_normal {
         let proj: Vec<Option<f64>> = slices
             .iter()
@@ -210,18 +208,23 @@ fn reconstruct(
                     report.nominal_spacing,
                 );
             }
-            (
+            let resample = (
                 report.spacing_uniformity == SpacingUniformity::Nonuniform
                     || report.slice_coverage == SliceCoverage::HasMissingSlices,
                 report.nominal_spacing,
                 Some(positions),
-            )
+            );
+            spacing_report = Some(report);
+            resample
         } else {
             (false, metadata.spacing[0].in_unit::<Millimeter>(), None)
         }
     } else {
         (false, metadata.spacing[0].in_unit::<Millimeter>(), None)
     };
+    // The CT measurement reuses this spacing analysis of the same planes.
+    let ct_stack = CtStackGeometry::measure_with(metadata, spacing_report.as_ref());
+    policy.admit(metadata, ct_stack.as_ref())?;
 
     let plan = tilt::Rectification::plan(metadata);
     let input_frame = dicom_frame_pixel_count(rows, cols)?;

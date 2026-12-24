@@ -7,11 +7,11 @@
 //! rather than the reconstructed grid.
 
 use aequitas::systems::si::quantities::{Angle, Length};
-use aequitas::systems::si::units::{Degree, Millimeter, Radian};
+use aequitas::systems::si::units::{Millimeter, Radian};
 
 use super::super::geometry::{
     analyze_slice_spacing, dot, same_orientation, same_pixel_spacing, slice_normal_from_iop,
-    SliceCoverage, SpacingUniformity,
+    SliceCoverage, SliceGeometryReport, SpacingUniformity,
 };
 use super::DicomReadMetadata;
 
@@ -72,6 +72,15 @@ impl CtStackGeometry {
     /// whose planes coincide along the normal.
     #[must_use]
     pub fn measure(metadata: &DicomReadMetadata) -> Option<Self> {
+        Self::measure_with(metadata, None)
+    }
+
+    /// [`Self::measure`], reusing the depth-spacing analysis that
+    /// reconstruction already ran on the same planes in scan order.
+    pub(super) fn measure_with(
+        metadata: &DicomReadMetadata,
+        spacing: Option<&SliceGeometryReport>,
+    ) -> Option<Self> {
         let slices = &metadata.slices;
         if metadata.modality.as_deref() != Some("CT") || slices.len() < 2 {
             return None;
@@ -92,8 +101,14 @@ impl CtStackGeometry {
             planes.push((dot(position, n), position));
         }
         planes.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let depths: Vec<f64> = planes.iter().map(|&(d, _)| d).collect();
-        let spacing = analyze_slice_spacing(&depths).ok()?;
+        let analyzed;
+        let spacing = if let Some(spacing) = spacing {
+            spacing
+        } else {
+            let depths: Vec<f64> = planes.iter().map(|&(d, _)| d).collect();
+            analyzed = analyze_slice_spacing(&depths).ok()?;
+            &analyzed
+        };
         let count = planes.len();
         let (first_depth, first) = planes[0];
         let intervals = (count - 1) as f64;
@@ -146,11 +161,5 @@ impl CtStackGeometry {
     pub fn default_residual_tolerance(&self) -> Length {
         let spacing = self.nominal_spacing.in_unit::<Millimeter>();
         Length::from_unit::<Millimeter>(0.05_f64.min(0.01 * spacing))
-    }
-
-    /// Shear components in degrees, `[column, row]`.
-    #[must_use]
-    pub fn shear_degrees(&self) -> [f64; 2] {
-        self.shear.map(|angle| angle.in_unit::<Degree>())
     }
 }

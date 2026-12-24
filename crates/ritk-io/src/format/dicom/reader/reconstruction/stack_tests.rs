@@ -55,7 +55,7 @@ fn gantry_tilt_measures_shear_obliquity_and_nominal_agreement() {
     }
     let report = CtStackGeometry::measure(&meta).expect("tilted CT stack");
     assert_eq!(report.plane_count, 10);
-    let [column, row] = report.shear_degrees();
+    let [column, row] = report.shear.map(deg);
     close(column, 0.);
     close(row, -20.);
     close(deg(report.shear_magnitude), 20.);
@@ -80,7 +80,7 @@ fn gantry_tilt_measures_shear_obliquity_and_nominal_agreement() {
 fn straight_shear_has_no_residual() {
     let meta = stack("CT", AXIAL, &[[0., 2., 4.], [0., 0., 0.], [0., 1., 2.]]);
     let report = CtStackGeometry::measure(&meta).expect("sheared CT stack");
-    let [column, row] = report.shear_degrees();
+    let [column, row] = report.shear.map(deg);
     close(column, 0.);
     close(row, 0.5_f64.atan().to_degrees());
     close(deg(report.plane_obliquity), 0.);
