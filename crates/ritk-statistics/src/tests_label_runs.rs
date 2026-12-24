@@ -1,13 +1,188 @@
 //! The run-length label kernels equal per-voxel evaluations of their
-//! definitions (the module docs of `label_statistics`) and give the image
+//! definitions (the module docs of `label_shape_extended` and
+//! `label_statistics`) on pseudo-random label volumes, and give the image
 //! path's result for the same voxels in any run order.
 
+use std::ops::Range;
+
+use aequitas::systems::si::quantities::{Area, Length};
+use aequitas::systems::si::units::{Millimeter, SquareMillimeter};
 use ritk_spatial::Spacing;
 
+use crate::label_shape_extended::{sym3_eigenvalues, CROFTON_DIRECTIONS};
 use crate::{
-    compute_label_intensity_statistics_from_slices, label_intensity_statistics_of_runs,
+    compute_label_intensity_statistics_from_slices,
+    compute_label_shape_statistics_extended_from_slices, label_intensity_statistics_of_runs,
     label_shape_statistics_extended_of_runs,
 };
+
+const DIMS: [usize; 3] = [5, 6, 7];
+const SPACING: [f64; 3] = [0.7, 1.3, 0.9];
+
+/// Labels 0–3 in blobs (plus a 2.5 that truncates to 2), from a fixed LCG.
+fn volume(seed: u64) -> Vec<f32> {
+    let mut state = seed;
+    let mut next = move || {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        (state >> 33) as u32
+    };
+    let n = DIMS.iter().product();
+    let mut values = vec![0.0_f32; n];
+    for value in &mut values {
+        *value = match next() % 10 {
+            0..=3 => 0.0,
+            4..=6 => 1.0,
+            7 => 2.0,
+            8 => 2.5,
+            _ => 3.0,
+        };
+    }
+    values
+}
+
+fn coordinates(i: usize) -> [i64; 3] {
+    let x = i % DIMS[2];
+    let y = (i / DIMS[2]) % DIMS[1];
+    [(i / (DIMS[1] * DIMS[2])) as i64, y as i64, x as i64]
+}
+
+fn member(values: &[f32], label: u32, [z, y, x]: [i64; 3]) -> bool {
+    let inside = |c: i64, n: usize| c >= 0 && (c as usize) < n;
+    inside(z, DIMS[0])
+        && inside(y, DIMS[1])
+        && inside(x, DIMS[2])
+        && values[(z as usize * DIMS[1] + y as usize) * DIMS[2] + x as usize] as u32 == label
+}
+
+/// Count, centroid, central moments, Crofton perimeter and Feret diameter of
+/// `label`, voxel by voxel.
+fn oracle(values: &[f32], label: u32) -> (usize, [f64; 3], [f64; 6], f64, f64) {
+    let voxels: Vec<[i64; 3]> = (0..values.len())
+        .filter(|&i| values[i] as u32 == label)
+        .map(coordinates)
+        .collect();
+    let n = voxels.len() as f64;
+    let centroid: [f64; 3] =
+        std::array::from_fn(|a| voxels.iter().map(|v| v[a]).sum::<i64>() as f64 / n);
+    let mut moments = [0.0; 6];
+    for v in &voxels {
+        let p: [f64; 3] = std::array::from_fn(|a| (v[a] as f64 - centroid[a]) * SPACING[a]);
+        let products = [
+            p[0] * p[0],
+            p[1] * p[1],
+            p[2] * p[2],
+            p[0] * p[1],
+            p[0] * p[2],
+            p[1] * p[2],
+        ];
+        for (m, product) in moments.iter_mut().zip(products) {
+            *m += product / n;
+        }
+    }
+    let [sz, sy, sx] = SPACING;
+    let mut perimeter = 0.0;
+    for &(oz, oy, ox, w) in &CROFTON_DIRECTIONS {
+        let outside = |s: i64| {
+            voxels
+                .iter()
+                .filter(|v| !member(values, label, [v[0] + s * oz, v[1] + s * oy, v[2] + s * ox]))
+                .count()
+        };
+        let d =
+            ((ox as f64 * sx).powi(2) + (oy as f64 * sy).powi(2) + (oz as f64 * sz).powi(2)).sqrt();
+        perimeter += (outside(1) + outside(-1)) as f64 * w / d;
+    }
+    let boundary: Vec<[f64; 3]> = voxels
+        .iter()
+        .filter(|v| {
+            [[1, 0, 0], [0, 1, 0], [0, 0, 1]].iter().any(|o| {
+                [1, -1]
+                    .iter()
+                    .any(|s| !member(values, label, std::array::from_fn(|a| v[a] + s * o[a])))
+            })
+        })
+        .map(|v| std::array::from_fn(|a| v[a] as f64 * SPACING[a]))
+        .collect();
+    let feret_sq = boundary
+        .iter()
+        .flat_map(|a| {
+            boundary
+                .iter()
+                .map(move |b| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum())
+        })
+        .fold(0.0_f64, f64::max);
+    let perimeter = 2.0 * sz * sy * sx * perimeter;
+    (voxels.len(), centroid, moments, perimeter, feret_sq.sqrt())
+}
+
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-12 * a.abs().max(b.abs()).max(1.0)
+}
+
+#[test]
+fn shape_kernel_matches_the_per_voxel_definitions() {
+    let spacing = Spacing::new(SPACING);
+    for seed in 1..6 {
+        let values = volume(seed);
+        let stats = compute_label_shape_statistics_extended_from_slices(&values, DIMS, &spacing);
+        assert_eq!(stats.iter().map(|s| s.label).collect::<Vec<_>>(), [1, 2, 3]);
+        for s in &stats {
+            let (count, centroid, moments, perimeter, feret) = oracle(&values, s.label);
+            assert_eq!(s.count, count);
+            assert_eq!(s.centroid.to_array(), centroid, "label {}", s.label);
+            assert_eq!(s.perimeter, Area::from_unit::<SquareMillimeter>(perimeter));
+            // Exact: the same boundary set and pairwise maximum.
+            assert_eq!(s.feret_diameter, Length::from_unit::<Millimeter>(feret));
+            let [m00, m11, m22, m01, m02, m12] = moments;
+            let expected = sym3_eigenvalues(m00, m11, m22, m01, m02, m12);
+            for (moment, expected) in s.principal_moments.iter().zip(expected) {
+                let moment = moment.in_unit::<SquareMillimeter>();
+                assert!(
+                    close(moment, expected),
+                    "seed {seed}: {moment} vs {expected}"
+                );
+            }
+        }
+    }
+}
+
+/// Flat runs of `label` split into single voxels and reversed: disjoint,
+/// unordered and touching, which the kernels must normalise.
+fn scrambled_runs(values: &[f32], label: u32) -> Vec<Range<usize>> {
+    (0..values.len())
+        .rev()
+        .filter(|&i| values[i] as u32 == label)
+        .map(|i| i..i + 1)
+        .collect()
+}
+
+#[test]
+fn shape_runs_kernel_equals_the_image_path_in_any_run_order() {
+    let spacing = Spacing::new(SPACING);
+    let values = volume(7);
+    for shape in compute_label_shape_statistics_extended_from_slices(&values, DIMS, &spacing) {
+        let runs = scrambled_runs(&values, shape.label);
+        let from_runs = label_shape_statistics_extended_of_runs(shape.label, runs, DIMS, &spacing)
+            .unwrap_or_else(|| unreachable!("label {} has voxels", shape.label));
+        assert_eq!(from_runs.count, shape.count);
+        assert_eq!(from_runs.perimeter, shape.perimeter);
+        assert_eq!(from_runs.feret_diameter, shape.feret_diameter);
+        assert_eq!(from_runs.centroid, shape.centroid);
+        for (a, b) in from_runs
+            .principal_moments
+            .iter()
+            .zip(&shape.principal_moments)
+        {
+            let (a, b) = (
+                a.in_unit::<SquareMillimeter>(),
+                b.in_unit::<SquareMillimeter>(),
+            );
+            assert!(close(a, b), "label {}: {a} vs {b}", shape.label);
+        }
+    }
+}
 
 /// Long enough to span several parallel blocks of the slice path.
 #[test]

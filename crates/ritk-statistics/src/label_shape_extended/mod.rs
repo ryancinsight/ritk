@@ -110,7 +110,14 @@ const EIGENVALUE_SINGULARITY_EPS: f64 = 1e-12;
 /// Degenerate (p ≈ 0): all eigenvalues = q̄.
 /// Returns values sorted ascending.
 #[inline]
-fn sym3_eigenvalues(m00: f64, m11: f64, m22: f64, m01: f64, m02: f64, m12: f64) -> [f64; 3] {
+pub(crate) fn sym3_eigenvalues(
+    m00: f64,
+    m11: f64,
+    m22: f64,
+    m01: f64,
+    m02: f64,
+    m12: f64,
+) -> [f64; 3] {
     let q = (m00 + m11 + m22) / 3.0;
     let p1 = m01 * m01 + m02 * m02 + m12 * m12;
     let p2 = (m00 - q) * (m00 - q) + (m11 - q) * (m11 - q) + (m22 - q) * (m22 - q) + 2.0 * p1;
@@ -186,7 +193,7 @@ fn is_boundary(
 /// pair), each as a `(dz, dy, dx)` offset and its Crofton/Voronoi weight: the
 /// 3 axis directions, 6 face-diagonals, then 4 body-diagonals. Weights are the
 /// ITK/Lindblad constants (already including ITK's ×2 factor).
-const CROFTON_DIRECTIONS: [(i64, i64, i64, f64); 13] = {
+pub(crate) const CROFTON_DIRECTIONS: [(i64, i64, i64, f64); 13] = {
     const W_AXIS: f64 = 0.04577789120476 * 2.0;
     const W_FACE: f64 = 0.03698062787608 * 2.0;
     const W_BODY: f64 = 0.03519563978232 * 2.0;
