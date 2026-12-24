@@ -59,7 +59,7 @@
 pub mod interpolate;
 pub mod tile_cdf;
 
-use interpolate::{clahe_2d_with_scratch, SliceParameters};
+use interpolate::{clahe_2d_into, SliceParameters};
 
 use anyhow::Result;
 use mnemosyne::AlignedVec;
@@ -123,6 +123,34 @@ impl ClaheScratch {
             n_tiles_x: ntx,
             bins,
         }
+    }
+
+    /// Resize scratch buffers in place if dimensions changed, reusing existing
+    /// heap capacity whenever it already suffices.
+    pub fn ensure_dims(
+        &mut self,
+        rows: usize,
+        cols: usize,
+        n_tiles_y: usize,
+        n_tiles_x: usize,
+        bins: usize,
+    ) {
+        let nty = n_tiles_y.max(1).min(rows).max(1);
+        let ntx = n_tiles_x.max(1).min(cols).max(1);
+        let table_len = nty * ntx * bins;
+        if self.cdfs.len() != table_len {
+            self.cdfs.resize(table_len, 0.0);
+        }
+        if self.histograms.len() != table_len {
+            self.histograms.resize(table_len, 0);
+        }
+        let out_len = rows * cols;
+        if self.output.len() != out_len {
+            self.output.resize(out_len, 0.0);
+        }
+        self.n_tiles_y = nty;
+        self.n_tiles_x = ntx;
+        self.bins = bins;
     }
 
     /// Returns the CDF buffer size in f32 elements.
@@ -216,37 +244,73 @@ impl ClaheFilter {
     /// Coeus [`apply`](Self::apply) and Coeus-native
     /// [`apply_native`](Self::apply_native) paths.
     fn clahe_flat(&self, vals: &[f32], dims: [usize; 3]) -> Vec<f32> {
+        let mut scratch = ClaheScratch::new(
+            dims[1],
+            dims[2],
+            self.tile_grid_size[0],
+            self.tile_grid_size[1],
+            self.bins,
+        );
+        self.clahe_flat_with_scratch(vals, dims, &mut scratch)
+    }
+
+    /// Unified single-allocation slice driver reusing `scratch` when running
+    /// single-slice and writing directly into the flat output buffer.
+    fn clahe_flat_with_scratch(
+        &self,
+        vals: &[f32],
+        dims: [usize; 3],
+        scratch: &mut ClaheScratch,
+    ) -> Vec<f32> {
         let [depth, rows, cols] = dims;
         let n_tiles_y = self.tile_grid_size[0].min(rows).max(1);
         let n_tiles_x = self.tile_grid_size[1].min(cols).max(1);
-        let clip_limit = self.clip_limit;
         let bins = self.bins;
         let parameters = SliceParameters {
             rows,
             cols,
             n_tiles_y,
             n_tiles_x,
-            clip_limit,
+            clip_limit: self.clip_limit,
             bins,
         };
         let slice_size = rows * cols;
+        scratch.ensure_dims(rows, cols, n_tiles_y, n_tiles_x, bins);
 
-        moirai::map_collect_index_with::<moirai::Adaptive, _, _>(depth, |depth_index| {
-            let mut scratch = ClaheScratch::new(rows, cols, n_tiles_y, n_tiles_x, bins);
-            let slice = &vals[depth_index * slice_size..(depth_index + 1) * slice_size];
-            clahe_2d_with_scratch(slice, parameters, &mut scratch)
-        })
-        .into_iter()
-        .flatten()
-        .collect()
+        let mut out = vec![0.0_f32; vals.len()];
+        if depth <= 1 || slice_size == 0 {
+            for d in 0..depth {
+                let start = d * slice_size;
+                let end = start + slice_size;
+                clahe_2d_into(&vals[start..end], parameters, scratch, &mut out[start..end]);
+            }
+            return out;
+        }
+
+        // Slice count is typically well below moirai::Adaptive's 1024 threshold (#1473),
+        // so dispatch across axial slices directly with threshold 1.
+        moirai::for_each_chunk_mut_enumerated_with::<moirai::AdaptiveWithThreshold<1>, _, _>(
+            &mut out,
+            slice_size,
+            |d, out_slice| {
+                let mut thread_scratch = ClaheScratch::new(rows, cols, n_tiles_y, n_tiles_x, bins);
+                let start = d * slice_size;
+                clahe_2d_into(
+                    &vals[start..start + slice_size],
+                    parameters,
+                    &mut thread_scratch,
+                    out_slice,
+                );
+            },
+        );
+        out
     }
 
     /// Apply CLAHE to a 3-D image using a caller-provided scratch buffer.
     ///
-    /// Each parallel worker receives its own `ClaheScratch` via `map_with`.
-    /// The passed `scratch` is consumed as the init value for one worker;
-    /// additional workers clone it. After the call, `scratch` is re-initialized
-    /// to the correct dimensions for potential reuse.
+    /// Reuses `scratch`'s allocations in place via [`ClaheScratch::ensure_dims`]
+    /// and writes directly into a single flat output buffer (no intermediate
+    /// per-slice `Vec<Vec<f32>>`).
     ///
     /// # Errors
     /// Returns `Err` if the tensor data cannot be extracted as `f32`.
@@ -255,41 +319,8 @@ impl ClaheFilter {
         image: &Image<f32, B, 3>,
         scratch: &mut ClaheScratch,
     ) -> Result<Image<f32, B, 3>> {
-        let shape = image.shape();
-        let [depth, rows, cols] = [shape[0], shape[1], shape[2]];
         let (vals_vec, dims) = extract_vec(image)?;
-        let vals = &vals_vec;
-
-        let n_tiles_y = self.tile_grid_size[0].min(rows).max(1);
-        let n_tiles_x = self.tile_grid_size[1].min(cols).max(1);
-
-        // Take ownership of the caller's scratch for use as the map_with init.
-        // Additional threads will clone this init value.
-        let nty = n_tiles_y;
-        let ntx = n_tiles_x;
-        let bins = self.bins;
-        // Re-initialize the caller's scratch to the correct dimensions for reuse.
-        *scratch = ClaheScratch::new(rows, cols, nty, ntx, bins);
-
-        let clip_limit = self.clip_limit;
-        let parameters = SliceParameters {
-            rows,
-            cols,
-            n_tiles_y,
-            n_tiles_x,
-            clip_limit,
-            bins,
-        };
-        let slice_size = rows * cols;
-
-        let out: Vec<f32> = moirai::map_collect_index_with::<moirai::Adaptive, _, _>(depth, |d| {
-            let mut thread_scratch = ClaheScratch::new(rows, cols, nty, ntx, bins);
-            let slice = &vals[d * slice_size..(d + 1) * slice_size];
-            clahe_2d_with_scratch(slice, parameters, &mut thread_scratch)
-        })
-        .into_iter()
-        .flatten()
-        .collect();
+        let out = self.clahe_flat_with_scratch(&vals_vec, dims, scratch);
         Ok(rebuild(out, dims, image))
     }
 }
