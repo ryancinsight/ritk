@@ -336,7 +336,9 @@ pub(super) fn decode_spatial_frames(
                 .and_then(|n| n.checked_add(StoredPaddingMask::new(count).capacity_bytes()))
                 .context("Enhanced CT workspace overflow")?;
             budget.checked_decoded_bytes(bytes)?;
-            (floats, padding) = plan.apply(&floats, &padding, [info.rows, info.cols], budget)?;
+            let fill = crate::OutOfFieldFill::default().value_for(Some("CT"));
+            (floats, padding) =
+                plan.apply(&floats, &padding, [info.rows, info.cols], fill, budget)?;
             info.rows = h;
             info.cols = w;
             info.image_position = Some(plan.origin.map(Length::from_unit::<Millimeter>));

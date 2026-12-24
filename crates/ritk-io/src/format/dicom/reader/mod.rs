@@ -48,7 +48,11 @@ pub use loader::{
     load_dicom_series_with_metadata_with_budget, read_dicom_series_with_metadata,
     read_dicom_series_with_metadata_with_budget,
 };
-pub use reconstruction::{decode_dicom_series, decode_dicom_series_borrowed, DecodedDicomSeries};
+pub use reconstruction::{
+    decode_dicom_series, decode_dicom_series_borrowed, decode_dicom_series_with_policy,
+    CtStackGeometry, CtStackPolicy, CtTrajectoryPolicy, DecodedDicomSeries, OutOfFieldFill,
+    CT_AIR_HU,
+};
 pub use scan::catalog::{
     scan_dicom_import_catalog_owned, scan_dicom_part10_catalog, scan_dicom_part10_catalog_owned,
 };

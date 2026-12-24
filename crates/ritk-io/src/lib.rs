@@ -12,9 +12,9 @@ pub use format::dicom::{
     anonymize_dicom_directory, anonymize_dicom_directory_verified,
     anonymize_dicom_directory_with_source_paths, anonymize_dicom_file,
     anonymize_dicom_file_verified, anonymize_object, decode_color_series, decode_dicom_series,
-    decode_dicom_series_borrowed, dicom_echo, dicom_find, dicom_retrieve, dicom_retrieve_series,
-    dicom_seg_to_label_map, dicom_store, is_private_tag, is_rgb_dicom_series,
-    label_map_to_dicom_seg, label_map_to_rt_struct, literal_arraystring,
+    decode_dicom_series_borrowed, decode_dicom_series_with_policy, dicom_echo, dicom_find,
+    dicom_retrieve, dicom_retrieve_series, dicom_seg_to_label_map, dicom_store, is_private_tag,
+    is_rgb_dicom_series, label_map_to_dicom_seg, label_map_to_rt_struct, literal_arraystring,
     load_atlas_color_multiframe, load_color_multiframe_flat, load_color_multiframe_flat_from_bytes,
     load_color_multiframe_flat_from_bytes_with_budget, load_color_volume_flat,
     load_color_volume_flat_from_path, load_dicom_from_series, load_dicom_from_series_with_budget,
@@ -40,23 +40,25 @@ pub use format::dicom::{
     write_dicom_series_with_metadata, write_rt_dose, write_rt_plan, write_rt_struct, AeTitle,
     AnonymizationProfile, AnonymizeError, AnonymizeOptions, AnonymizeResult, AnonymizeStats,
     AssociationConfig, CleaningPolicy, ColorMultiFrameVolume, ContourGeometricType,
-    DecodedDicomSeries, DicomAddress, DicomDisplayEvent, DicomObjectModel, DicomObjectNode,
-    DicomPreservationSet, DicomPreservedElement, DicomReadBudget, DicomReadMetadata,
-    DicomSegmentInfo, DicomSegmentation, DicomSequenceItem, DicomSeriesInfo, DicomSliceMetadata,
-    DicomStudyCatalog, DicomTag, DicomValue, DicomWriteError, DicomWriter, EchoResponse, FindLevel,
-    FindQuery, FindResult, FractionalCoding, FractionalType, MoveDestination, MoveResponse,
-    MultiFrameInfo, MultiFrameSpatialMetadata, MultiFrameVolume, MultiFrameWriterConfig,
-    NetworkingError, PatientPosition, PixelSignedness, RtBeamInfo, RtContour, RtDoseGrid,
-    RtDoseSummationType, RtDoseType, RtFractionGroup, RtPlanInfo, RtRoiInfo, RtRoiInterpretedType,
-    RtStructureSet, ScannedDicomSeries, ScpConfig, SegEncoding, SegmentAlgorithmType,
-    SegmentationType, StoreResponse, StoreScp, StoreScpHandle, StoredInstance, TagAction,
-    TransferSyntaxKind, VoiLut, VoiLutError, RT_DOSE_SOP_CLASS_UID, RT_PLAN_SOP_CLASS_UID,
+    CtStackGeometry, CtStackPolicy, CtTrajectoryPolicy, DecodedDicomSeries, DicomAddress,
+    DicomDisplayEvent, DicomObjectModel, DicomObjectNode, DicomPreservationSet,
+    DicomPreservedElement, DicomReadBudget, DicomReadMetadata, DicomSegmentInfo, DicomSegmentation,
+    DicomSequenceItem, DicomSeriesInfo, DicomSliceMetadata, DicomStudyCatalog, DicomTag,
+    DicomValue, DicomWriteError, DicomWriter, EchoResponse, FindLevel, FindQuery, FindResult,
+    FractionalCoding, FractionalType, MoveDestination, MoveResponse, MultiFrameInfo,
+    MultiFrameSpatialMetadata, MultiFrameVolume, MultiFrameWriterConfig, NetworkingError,
+    PatientPosition, PixelSignedness, RtBeamInfo, RtContour, RtDoseGrid, RtDoseSummationType,
+    RtDoseType, RtFractionGroup, RtPlanInfo, RtRoiInfo, RtRoiInterpretedType, RtStructureSet,
+    ScannedDicomSeries, ScpConfig, SegEncoding, SegmentAlgorithmType, SegmentationType,
+    StoreResponse, StoreScp, StoreScpHandle, StoredInstance, TagAction, TransferSyntaxKind, VoiLut,
+    VoiLutError, RT_DOSE_SOP_CLASS_UID, RT_PLAN_SOP_CLASS_UID,
 };
 /// Conformant Part 10 file-set index construction for consumers' tests.
 #[cfg(feature = "test-util")]
 pub use format::dicom::{file_set_index_fixture, write_dynamic_gated_pet_concatenation};
 pub use format::dicom::{BodyWeightSuvVolume, Radioactivity};
 pub use format::dicom::{DicomPixelAspect, DicomPixelAspectError, DicomPixelAspectSource};
+pub use format::dicom::{OutOfFieldFill, CT_AIR_HU};
 #[cfg(not(target_arch = "wasm32"))]
 pub use format::dicomweb::{DicomWebClient, QidoSearchParams, StowFailure, StowResponse};
 pub use format::jpeg::{read_jpeg_color_to_volume, JpegColorReader};

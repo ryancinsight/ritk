@@ -235,6 +235,7 @@ impl StandaloneCt {
             metadata,
             resampled_slice_grid: false,
             padding,
+            ct_stack: None,
         })
     }
 }

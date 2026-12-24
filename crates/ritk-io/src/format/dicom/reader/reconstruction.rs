@@ -1,6 +1,11 @@
 //! Scalar DICOM reconstruction, spatial resampling and decoded-buffer accounting.
 
+mod policy;
+mod stack;
 pub(super) mod tilt;
+
+pub use policy::{CtStackPolicy, CtTrajectoryPolicy, OutOfFieldFill, CT_AIR_HU};
+pub use stack::CtStackGeometry;
 
 use aequitas::systems::si::quantities::Length;
 use aequitas::systems::si::units::Millimeter;
@@ -40,7 +45,11 @@ pub struct DecodedDicomSeries {
     /// retaining a direct one-to-one index into the source instances.
     pub resampled_slice_grid: bool,
     /// Stored-integer padding samples. Finite calibrated values are retained.
+    /// Voxels outside every acquired CT plane are marked too and hold the
+    /// [`OutOfFieldFill`] value.
     pub padding: StoredPaddingMask,
+    /// Acquired-plane geometry of a CT series, measured before reconstruction.
+    pub ct_stack: Option<CtStackGeometry>,
 }
 
 /// Reconstruct a scanned scalar series directly into an owned CPU buffer.
@@ -56,7 +65,29 @@ pub fn decode_dicom_series(
     series: DicomSeriesInfo,
     budget: &DicomReadBudget,
 ) -> Result<DecodedDicomSeries> {
-    reconstruct(Cow::Owned(series.metadata), budget)
+    reconstruct(
+        Cow::Owned(series.metadata),
+        budget,
+        &CtStackPolicy::default(),
+    )
+}
+
+/// Reconstruct a scanned scalar series under a caller-chosen CT stack policy.
+///
+/// [`decode_dicom_series`] uses [`CtStackPolicy::default`]: every trajectory
+/// is admitted and voxels outside the acquired planes hold the modality's
+/// air value.
+///
+/// # Errors
+///
+/// Returns the errors of [`decode_dicom_series`], and rejects a CT stack the
+/// policy's [`CtTrajectoryPolicy`] does not admit.
+pub fn decode_dicom_series_with_policy(
+    series: DicomSeriesInfo,
+    budget: &DicomReadBudget,
+    policy: &CtStackPolicy,
+) -> Result<DecodedDicomSeries> {
+    reconstruct(Cow::Owned(series.metadata), budget, policy)
 }
 
 /// Reconstruct from the exact Part-10 bytes retained by a reusable scan.
@@ -72,12 +103,17 @@ pub fn decode_dicom_series_borrowed(
     series: &DicomSeriesInfo,
     budget: &DicomReadBudget,
 ) -> Result<DecodedDicomSeries> {
-    reconstruct(Cow::Borrowed(&series.metadata), budget)
+    reconstruct(
+        Cow::Borrowed(&series.metadata),
+        budget,
+        &CtStackPolicy::default(),
+    )
 }
 
 fn reconstruct(
     source: Cow<'_, DicomReadMetadata>,
     budget: &DicomReadBudget,
+    policy: &CtStackPolicy,
 ) -> Result<DecodedDicomSeries> {
     let metadata = source.as_ref();
     let slices = &metadata.slices[..];
@@ -93,6 +129,9 @@ fn reconstruct(
              at slice index {index}. Select a single orientation stack"
         );
     }
+
+    let ct_stack = CtStackGeometry::measure(metadata);
+    policy.admit(metadata, ct_stack.as_ref())?;
 
     // Guard against unsupported compressed transfer syntaxes before pixel decode.
     for slice in slices.iter() {
@@ -270,7 +309,9 @@ fn reconstruct(
             width,
             "Rectifying CT in-plane displacement from image positions"
         );
-        (decoded, source_padding) = plan.apply(&decoded, &source_padding, [rows, cols], budget)?;
+        let fill = policy.fill.value_for(metadata.modality.as_deref());
+        (decoded, source_padding) =
+            plan.apply(&decoded, &source_padding, [rows, cols], fill, budget)?;
     }
     let mut slice_sources = None;
     let (volume, final_depth, padding) = if needs_resample {
@@ -331,6 +372,7 @@ fn reconstruct(
         resampled_slice_grid: metadata.slice_sources.is_some(),
         metadata,
         padding,
+        ct_stack,
     })
 }
 
