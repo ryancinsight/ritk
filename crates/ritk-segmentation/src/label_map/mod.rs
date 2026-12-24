@@ -12,4 +12,157 @@
 
 mod object;
 
+use std::collections::BTreeMap;
+
+use anyhow::ensure;
+use ritk_core::spatial::{CoordinateMap, Direction, Point, Spacing};
+
 pub use object::{LabelLine, LabelObject};
+
+/// Sparse label objects on an image grid (`itk::LabelMap`).
+///
+/// Objects are keyed by label value and iterate in ascending label order.
+/// No object carries the background value. Every line lies inside the grid.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LabelMap<const D: usize> {
+    shape: [usize; D],
+    origin: Point<D>,
+    spacing: Spacing<D>,
+    direction: Direction<D>,
+    coordinate_map: CoordinateMap,
+    background: u32,
+    objects: BTreeMap<u32, LabelObject<D>>,
+}
+
+impl<const D: usize> LabelMap<D> {
+    /// An empty map on a Cartesian grid.
+    #[must_use]
+    pub fn new(
+        shape: [usize; D],
+        origin: Point<D>,
+        spacing: Spacing<D>,
+        direction: Direction<D>,
+        background: u32,
+    ) -> Self {
+        const { assert!(D > 0, "a label map needs at least one axis") };
+        Self {
+            shape,
+            origin,
+            spacing,
+            direction,
+            coordinate_map: CoordinateMap::Cartesian,
+            background,
+            objects: BTreeMap::new(),
+        }
+    }
+
+    /// Replace the grid's acquisition coordinate map.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the map is not meaningful at dimension `D`.
+    pub fn with_coordinate_map(mut self, map: CoordinateMap) -> anyhow::Result<Self> {
+        map.validate_dimensionality(D)?;
+        self.coordinate_map = map;
+        Ok(self)
+    }
+
+    /// Grid shape in tensor order.
+    #[must_use]
+    pub const fn shape(&self) -> [usize; D] {
+        self.shape
+    }
+
+    /// Physical position of the first voxel.
+    #[must_use]
+    pub const fn origin(&self) -> &Point<D> {
+        &self.origin
+    }
+
+    /// Voxel spacing in tensor order.
+    #[must_use]
+    pub const fn spacing(&self) -> &Spacing<D> {
+        &self.spacing
+    }
+
+    /// Direction cosines of the grid axes.
+    #[must_use]
+    pub const fn direction(&self) -> &Direction<D> {
+        &self.direction
+    }
+
+    /// Acquisition coordinate map of the grid.
+    #[must_use]
+    pub const fn coordinate_map(&self) -> &CoordinateMap {
+        &self.coordinate_map
+    }
+
+    /// Value of voxels that belong to no object (`GetBackgroundValue`).
+    #[must_use]
+    pub const fn background_value(&self) -> u32 {
+        self.background
+    }
+
+    /// Number of objects (`GetNumberOfLabelObjects`).
+    #[must_use]
+    pub fn number_of_objects(&self) -> usize {
+        self.objects.len()
+    }
+
+    /// Label values in ascending order (`GetLabels`).
+    pub fn labels(&self) -> impl ExactSizeIterator<Item = u32> + '_ {
+        self.objects.keys().copied()
+    }
+
+    /// Objects in ascending label order.
+    pub fn objects(&self) -> impl ExactSizeIterator<Item = &LabelObject<D>> + '_ {
+        self.objects.values()
+    }
+
+    /// The object with `label` (`GetLabelObject`), if any.
+    #[must_use]
+    pub fn object(&self, label: u32) -> Option<&LabelObject<D>> {
+        self.objects.get(&label)
+    }
+
+    /// Insert `object`, returning the object it replaces (`AddLabelObject`).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the object carries the background value or a
+    /// line leaves the grid.
+    pub fn insert(&mut self, object: LabelObject<D>) -> anyhow::Result<Option<LabelObject<D>>> {
+        ensure!(
+            object.label() != self.background,
+            "label object {} carries the background value",
+            object.label()
+        );
+        for line in object.lines() {
+            let index = line.index();
+            let inside = index.iter().zip(&self.shape).all(|(i, n)| i < n)
+                && index[D - 1] + line.length() <= self.shape[D - 1];
+            ensure!(
+                inside,
+                "label {} line at {index:?} of length {} leaves grid {:?}",
+                object.label(),
+                line.length(),
+                self.shape
+            );
+        }
+        Ok(self.objects.insert(object.label(), object))
+    }
+
+    /// Remove and return the object with `label` (`RemoveLabel`).
+    pub fn remove(&mut self, label: u32) -> Option<LabelObject<D>> {
+        self.objects.remove(&label)
+    }
+
+    /// Number of voxels in the grid.
+    fn voxel_count(&self) -> usize {
+        self.shape.iter().product()
+    }
+}
+
+#[cfg(test)]
+#[path = "tests_map.rs"]
+mod tests_map;

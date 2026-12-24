@@ -35,7 +35,7 @@ pub use clustering::{
 pub use ensemble::{
     multi_label_staple, staple, MultiLabelStapleResult, StapleConvergence, StapleResult,
 };
-pub use label_map::{LabelLine, LabelObject};
+pub use label_map::{LabelLine, LabelMap, LabelObject};
 pub use labeling::{
     connected_components, label_set_morph, merge_label_maps, relabel_consecutive,
     scalar_connected_components, vector_connected_components_image, ConnectedComponentsFilter,
