@@ -227,6 +227,26 @@ def test_joint_label_fusion_unanimous():
     assert abs(float(lbl_arr[0, 0, 0]) - 0.0) < 1e-5, "corner must be labeled 0"
 
 
+def test_joint_label_fusion_prefers_the_matching_atlas():
+    """One rescaled copy of the target outweighs two mismatched atlases."""
+    target = (np.arange(27, dtype=np.float32) * 7 % 23).reshape(3, 3, 3)
+    images = [_ritk(4 * target + 100), _ritk(target[::-1, ::-1, ::-1].copy())]
+    labels = [_ritk(np.full((3, 3, 3), v, dtype=np.float32)) for v in (1, 2)]
+    fused, _ = rreg.joint_label_fusion_py(
+        _ritk(target), [images[0], images[1], images[1]], [labels[0], labels[1], labels[1]]
+    )
+    assert fused.to_numpy()[1, 1, 1] == 1
+
+
+def test_joint_label_fusion_rejects_the_old_parameter_and_bad_values():
+    """`beta` named the conditioning factor before; it must not pass silently."""
+    image = [_ritk(_make_sphere())]
+    with pytest.raises(TypeError):
+        rreg.joint_label_fusion_py(image[0], image, image, beta=0.1)
+    with pytest.raises(RuntimeError, match="alpha"):
+        rreg.joint_label_fusion_py(image[0], image, image, alpha=0.0)
+
+
 # ---------------------------------------------------------------------------
 # Group E: Statistics
 # ---------------------------------------------------------------------------

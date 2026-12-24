@@ -8,6 +8,16 @@
 
 # CHANGELOG
 
+## ritk-registration and ritk-python (unreleased)
+
+### Changed
+
+- [minor] `LabelFusionConfig` replaces `beta`, the diagonal factor, with `alpha` (default 0.1), `error_exponent` (2.0) and `normalization` (`PatchNormalization::ZeroMeanUnitVariance`), as in ANTs. `joint_label_fusion_py` and `parcellate_with_atlases` take `alpha`, `error_exponent` and `normalize_patches`; passing `beta=` raises `TypeError`. `joint_label_fusion` rejects an `alpha` or exponent that is not positive and finite (#1178).
+
+### Fixed
+
+- [minor] **Behaviour change:** `joint_label_fusion` weighs atlases by how their errors coincide, as Wang et al. 2013 define it. It added the two sums of squares instead, which says nothing about shared errors and gave nearly all the weight to the single closest atlas. Fused labels and confidences change. In the book example's control, three interchangeable atlases now fuse to a Dice of 1.00 on every structure, up from 0.88, 0.95 and 0.91 (#1178).
+
 ## ritk-io (unreleased)
 
 ### Added
