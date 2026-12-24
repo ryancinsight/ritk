@@ -9,14 +9,15 @@
 //!    using the first offered transfer syntax per context.
 //! 2. Sends A-ASSOCIATE-AC.
 //! 3. Receives C-STORE-RQ messages; emits each as a [`StoredInstance`] on a
-//!    bounded `mpsc::sync_channel`; responds with C-STORE-RSP Success.
+//!    bounded `mpsc::sync_channel`; responds with C-STORE-RSP Success, or with
+//!    `0xA700` (refused, out of resources) when the channel cannot take it.
 //! 4. Sends A-RELEASE-RP on A-RELEASE-RQ and closes the connection.
 //!
 //! # Invariants
 //!
 //! - **Bounded memory**: the internal channel capacity is `ScpConfig::queue_capacity`.
-//!   When the consumer falls behind, additional instances are acknowledged to the
-//!   PACS but discarded with a `tracing::warn` event.
+//!   When the consumer falls behind, additional instances are refused with status
+//!   `0xA700` and a `tracing::warn` event, so the sender knows to send them again.
 //! - **No async contagion**: all I/O uses blocking `std::net::TcpStream` on
 //!   dedicated OS threads. The accept loop polls the shutdown flag every
 //!   `ACCEPT_POLL_INTERVAL` to support clean termination.
