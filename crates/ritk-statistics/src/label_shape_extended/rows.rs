@@ -8,6 +8,7 @@
 
 use std::ops::Range;
 
+use super::moments::{MomentScalar, MomentSums};
 use super::CROFTON_DIRECTIONS;
 use crate::StatisticsError;
 
@@ -17,25 +18,6 @@ struct Span {
     row: usize,
     start: usize,
     end: usize,
-}
-
-/// Integer moment sums of one label's voxel coordinates `(z, y, x)`:
-/// `count = N`, `first = [Σz, Σy, Σx]` and
-/// `second = [Σz², Σy², Σx², Σzy, Σzx, Σyx]`.
-#[derive(Debug, Default)]
-pub(super) struct MomentSums {
-    pub(super) count: u128,
-    pub(super) first: [u128; 3],
-    pub(super) second: [u128; 6],
-}
-
-/// `Σ_{x<k} x² = (k − 1)·k·(2k − 1) / 6`.
-fn squares_below(k: usize) -> u128 {
-    let k = k as u128;
-    match k {
-        0 => 0,
-        _ => (k - 1) * k * (2 * k - 1) / 6,
-    }
 }
 
 /// One label's voxels: spans sorted by `(row, start)`, disjoint and merged
@@ -127,35 +109,61 @@ impl Rows {
             .sum()
     }
 
-    /// Exact integer moment sums of the voxel coordinates. Along a span z
-    /// and y are constant and `Σ x`, `Σ x²` over `start..end` have closed
-    /// forms, so no voxel is visited.
-    pub(super) fn moment_sums(&self) -> MomentSums {
-        let mut sums = MomentSums::default();
+    /// Low corner `[z, y, x]` of the voxels' bounding box (zeros when empty).
+    fn low_corner(&self) -> [usize; 3] {
+        let height = self.dims[1].max(1);
+        let z = self.spans.first().map_or(0, |span| span.row / height);
+        let y = self.spans.iter().map(|span| span.row % height).min();
+        let x = self.spans.iter().map(|span| span.start).min();
+        [z, y.unwrap_or(0), x.unwrap_or(0)]
+    }
+
+    /// Moment sums of the voxel coordinates relative to the bounding box's
+    /// low corner, so their size follows the object's extent, not its place
+    /// on the grid. Along a span z and y are constant, and for a span of
+    /// length `L` from `s`, `Σx = L·s + Σ_{i<L} i` and
+    /// `Σx² = L·s² + 2s·Σ_{i<L} i + Σ_{i<L} i²`, so no voxel is visited.
+    /// `None` when a sum overflows `T` (only `u128`, on objects far larger
+    /// than memory).
+    pub(super) fn moment_sums<T: MomentScalar>(&self) -> Option<MomentSums<T>> {
+        let origin = self.low_corner();
+        let height = self.dims[1].max(1);
+        let mut sums = MomentSums::<T> {
+            origin,
+            ..MomentSums::default()
+        };
         for span in &self.spans {
-            let (z, y) = self.coordinates(span.row);
-            let (z, y) = (z as u128, y as u128);
-            let length = (span.end - span.start) as u128;
-            // Σ_{x=start}^{end-1} x = (start + end − 1)·length / 2.
-            let sum_x = (span.start + span.end - 1) as u128 * length / 2;
-            let sum_x2 = squares_below(span.end) - squares_below(span.start);
-            sums.count += length;
-            sums.first[0] += z * length;
-            sums.first[1] += y * length;
-            sums.first[2] += sum_x;
-            let second = [
-                z * z * length,
-                y * y * length,
+            let (z, y) = (span.row / height - origin[0], span.row % height - origin[1]);
+            let [z, y, s] = [z, y, span.start - origin[2]].map(T::of);
+            let length = span.end - span.start;
+            let (indices, squares) = T::index_sums(length)?;
+            let length = T::of(length);
+            let sum_x = s.mul(length)?.add(indices)?;
+            let sum_x2 = s
+                .mul(s)?
+                .mul(length)?
+                .add(T::of(2).mul(s)?.mul(indices)?)?
+                .add(squares)?;
+            let terms = [
+                length,
+                z.mul(length)?,
+                y.mul(length)?,
+                sum_x,
+                z.mul(z)?.mul(length)?,
+                y.mul(y)?.mul(length)?,
                 sum_x2,
-                z * y * length,
-                z * sum_x,
-                y * sum_x,
+                z.mul(y)?.mul(length)?,
+                z.mul(sum_x)?,
+                y.mul(sum_x)?,
             ];
-            for (total, term) in sums.second.iter_mut().zip(second) {
-                *total += term;
+            let totals = std::iter::once(&mut sums.count)
+                .chain(&mut sums.first)
+                .chain(&mut sums.second);
+            for (total, term) in totals.zip(terms) {
+                *total = total.add(term)?;
             }
         }
-        sums
+        Some(sums)
     }
 
     /// Crofton intercept counts `I_o = Σ_v ([v+o ∉ V] + [v−o ∉ V])` for the

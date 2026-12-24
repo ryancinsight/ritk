@@ -9,7 +9,10 @@
 use aequitas::systems::si::units::SquareMillimeter;
 use ritk_spatial::Spacing;
 
-use crate::{compute_label_shape_statistics_extended_from_slices, LabelShapeStatisticsExtended};
+use crate::{
+    compute_label_shape_statistics_extended_from_slices, label_shape_statistics_extended_of_runs,
+    LabelShapeStatisticsExtended,
+};
 
 /// Shape statistics of the voxels `voxels` painted as label 1.
 fn shape(
@@ -127,4 +130,41 @@ fn box_moments_are_exact() {
         (expected[2] / expected[1]).sqrt(),
         "elongation",
     );
+}
+
+/// Shape of the run `run` on a one-row grid of `width` voxels.
+fn sparse_row(width: usize, run: std::ops::Range<usize>) -> LabelShapeStatisticsExtended {
+    label_shape_statistics_extended_of_runs(1, [run], [1, 1, width], &Spacing::new([1.0; 3]))
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| unreachable!("the run has voxels"))
+}
+
+/// Two voxels at the end of a 2⁵⁰-wide row: the moment sums are relative to
+/// the object, so they stay exact (the absolute `Σx²` closed form overflowed
+/// u128 and panicked in debug builds), and the centroid is still absolute.
+#[test]
+fn sparse_run_far_along_the_grid_has_exact_moments() {
+    let width = 1_usize << 50;
+    let s = sparse_row(width, width - 2..width);
+    assert_eq!(s.count, 2);
+    assert_eq!(s.centroid.to_array(), [0.0, 0.0, width as f64 - 1.5]);
+    assert_eq!(moments(&s), [0.0, 0.0, 0.25]);
+    assert_eq!((s.elongation, s.flatness), (0.0, 0.0));
+}
+
+/// A 2⁶² voxel run: `Σx²` exceeds u128, so the sums fall back to `f64` and
+/// the moment is the row variance to rounding.
+#[test]
+fn run_too_long_for_u128_sums_falls_back_to_floats() {
+    let length = 1_usize << 62;
+    let s = sparse_row(length, 0..length);
+    assert_eq!(s.count, length);
+    assert_eq!(
+        s.centroid.to_array(),
+        [0.0, 0.0, (length as f64 - 1.0) / 2.0]
+    );
+    let [l0, l1, l2] = moments(&s);
+    assert_eq!([l0, l1], [0.0, 0.0]);
+    assert_relative(l2, index_variance(length), "λ₂ of the run");
 }

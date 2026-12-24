@@ -60,7 +60,7 @@ pub(super) fn shape_of_rows(
         principal,
         elongation,
         flatness,
-    } = moments(&rows.moment_sums(), spacing);
+    } = moments(rows, spacing)?;
 
     let hull_phys: Vec<[f64; 3]> = rows
         .hull_candidates()
