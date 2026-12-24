@@ -9,7 +9,8 @@
 //! and yields a [`SubjectId`] that the export writes to every target attribute.
 //!
 //! # Invariants
-//! - A pattern must match the whole entry; it is anchored on both ends.
+//! - A pattern must compile on its own and match the whole entry; it is
+//!   anchored on both ends.
 //! - Pattern classes are ASCII: `\d` means `[0-9]`, never another script's digits.
 //! - Every [`SubjectId`] is 1–64 printable ASCII characters without a
 //!   backslash (the PS3.5 §6.4 value delimiter), caret or equals sign (PN
@@ -67,13 +68,21 @@ impl std::fmt::Debug for SubjectIdPattern {
 impl SubjectIdPattern {
     /// Compile `pattern` as an anchored, ASCII-only regular expression.
     ///
+    /// `pattern` must compile on its own before it is anchored: wrapped in
+    /// `^(?:...)$`, an unbalanced pattern such as `S2)|(.*` would close the
+    /// group early and leave an unanchored alternative that accepts any entry.
+    ///
     /// # Errors
     /// [`SubjectIdError::Pattern`] when `pattern` does not compile.
     pub fn new(pattern: &str) -> Result<Self, SubjectIdError> {
-        let regex = regex::bytes::RegexBuilder::new(&format!("^(?:{pattern})$"))
-            .unicode(false)
-            .build()
-            .map_err(|_| SubjectIdError::Pattern)?;
+        let build = |source: &str| {
+            regex::bytes::RegexBuilder::new(source)
+                .unicode(false)
+                .build()
+                .map_err(|_| SubjectIdError::Pattern)
+        };
+        build(pattern)?;
+        let regex = build(&format!("^(?:{pattern})$"))?;
         Ok(Self {
             source: pattern.to_owned(),
             regex,
@@ -95,7 +104,14 @@ impl SubjectIdPattern {
     /// does not match it.
     pub fn validate(&self, entry: &str) -> Result<SubjectId, SubjectIdError> {
         let id = SubjectId::new(entry)?;
-        if self.regex.is_match(id.as_bytes()) {
+        // The anchors already force a whole-entry match; the span check keeps
+        // that true whatever the pattern contains.
+        let bytes = id.as_bytes();
+        if self
+            .regex
+            .find(bytes)
+            .is_some_and(|found| found.range() == (0..bytes.len()))
+        {
             Ok(id)
         } else {
             Err(SubjectIdError::Format)

@@ -34,6 +34,19 @@ fn unanchored_patterns_still_match_the_whole_entry() {
     assert_eq!(pattern.as_str(), r"\d{3}");
 }
 
+/// Wrapped as `^(?:P)$`, an unbalanced `P` closes the group early and
+/// leaves an unanchored alternative (`^(?:S2)|(.*)$` accepts anything).
+#[test]
+fn unbalanced_patterns_cannot_escape_the_anchors() {
+    for pattern in [r"S2)|(.*", r"S2-\d{2})|(\d", r"S2-\d{2}-\d{3})|(?:"] {
+        assert_eq!(
+            SubjectIdPattern::new(pattern).err(),
+            Some(SubjectIdError::Pattern),
+            "pattern {pattern:?}"
+        );
+    }
+}
+
 #[test]
 fn custom_patterns_configure_other_protocols_and_bad_ones_are_refused() {
     let pattern = SubjectIdPattern::new(r"TRIAL[A-Z]{2}-\d+").expect("pattern");
