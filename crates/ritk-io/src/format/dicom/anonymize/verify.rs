@@ -28,8 +28,9 @@
 //!    checked for conformance where present and never required: the verifier
 //!    does not resolve the object's IOD, and an object without a spatial
 //!    frame carries none. When the data set has a non-empty SOPInstanceUID,
-//!    the file meta Media Storage SOP Instance UID must equal it (PS3.10
-//!    Table 7.1-1).
+//!    the file meta Media Storage SOP Instance UID must equal it, and the
+//!    Media Storage SOP Class UID must equal a non-empty SOPClassUID
+//!    (PS3.10 Table 7.1-1).
 //! 3. **Prohibited values** — no entry of
 //!    [`VerifyOptions::prohibited_values`] may occur in a data set, nested
 //!    sequence items included. The gate takes no anonymization profile: it
@@ -48,6 +49,15 @@
 //! 5. **Cross-file consistency** — in directory mode, all files must share one
 //!    StudyInstanceUID and one SeriesInstanceUID (for a single-series export),
 //!    and SOPInstanceUIDs must be unique.
+//!
+//! # Protocol checks
+//!
+//! A receiving protocol can add source-to-copy checks as data:
+//! [`check_retention`] for attributes that must stay populated or verbatim,
+//! [`TransferSyntaxPolicy`] for the encodings the receiver reads,
+//! [`UidConsistency`] for a batch-wide UID mapping and [`check_tag_actions`]
+//! for a profile's Remove and Empty actions at every depth. Their issues name
+//! tags or transfer syntax UIDs, never attribute values.
 //!
 //! # Usage
 //!
@@ -69,10 +79,14 @@ use std::path::{Path, PathBuf};
 mod geometry;
 pub(super) mod instance_set;
 mod leak_scan;
+mod retention;
 
 use geometry::check_geometry;
 pub use instance_set::verify_dicom_instances;
 use leak_scan::scan_prohibited_values;
+pub use retention::{
+    check_retention, check_tag_actions, RetentionPolicy, TransferSyntaxPolicy, UidConsistency,
+};
 
 /// A single verification finding.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,6 +115,23 @@ pub enum VerifyIssue {
     PatientLeak { tag: DicomTag },
     /// Rows/Columns/BitsAllocated missing or inconsistent with pixel data length.
     GeometryMismatch { tag: DicomTag, detail: String },
+    /// A protocol-required attribute is absent or empty ([`RetentionPolicy`]).
+    RequiredAttributeMissing { tag: DicomTag },
+    /// An attribute a protocol keeps verbatim differs from the source
+    /// ([`RetentionPolicy::unchanged`]).
+    RetainedValueChanged { tag: DicomTag },
+    /// A profile action did not take effect: a Remove tag or private element
+    /// is present, or an Empty tag holds a value ([`check_tag_actions`]).
+    ActionNotApplied {
+        tag: DicomTag,
+        action: super::TagAction,
+    },
+    /// The file's transfer syntax is outside the receiver's allowlist
+    /// ([`TransferSyntaxPolicy`]).
+    TransferSyntaxNotAllowed { uid: String },
+    /// One source Study or Series Instance UID maps to two exported UIDs, or
+    /// two source UIDs to one ([`UidConsistency`]).
+    UidMappingInconsistent { tag: DicomTag },
 }
 
 impl std::fmt::Display for VerifyIssue {
@@ -114,6 +145,17 @@ impl std::fmt::Display for VerifyIssue {
             Self::ResidualIdentifier { tag, .. } => write!(f, "residual identifier at {tag}"),
             Self::PatientLeak { tag } => write!(f, "PatientLeak at {tag}"),
             Self::GeometryMismatch { tag, .. } => write!(f, "pixel geometry mismatch at {tag}"),
+            Self::RequiredAttributeMissing { tag } => write!(f, "required attribute {tag} missing"),
+            Self::RetainedValueChanged { tag } => write!(f, "retained attribute {tag} changed"),
+            Self::ActionNotApplied { tag, action } => {
+                write!(f, "{action:?} action not applied at {tag}")
+            }
+            Self::TransferSyntaxNotAllowed { uid } => {
+                write!(f, "transfer syntax {uid} not allowed")
+            }
+            Self::UidMappingInconsistent { tag } => {
+                write!(f, "inconsistent UID mapping at {tag}")
+            }
         }
     }
 }
@@ -291,6 +333,9 @@ pub(super) fn verify_object(
     report
         .issues
         .extend(super::file_meta::media_storage_uid_issue(obj));
+    report
+        .issues
+        .extend(super::file_meta::media_storage_class_issue(obj));
 
     // ── 2. Geometry coherence ─────────────────────────────────────────────
     if options.validate_pixel_geometry {
