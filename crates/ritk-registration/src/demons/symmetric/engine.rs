@@ -57,14 +57,16 @@ impl SymmetricDemonsRegistration {
         let mut disp_y = vec![0.0_f32; n];
         let mut disp_x = vec![0.0_f32; n];
 
-        // Pre-compute fixed-image gradient (constant across iterations).
+        // Pre-compute fixed-image gradient in voxel-index units so forces match
+        // `max_step_length` and the voxel-unit displacement/warp kernels (#1177).
+        let _ = spacing;
         let mut grad_fz = vec![0.0_f32; n];
         let mut grad_fy = vec![0.0_f32; n];
         let mut grad_fx = vec![0.0_f32; n];
         compute_gradient_into(
             fixed,
             dims.into(),
-            spacing,
+            [1.0, 1.0, 1.0],
             &mut grad_fz,
             &mut grad_fy,
             &mut grad_fx,
@@ -104,11 +106,11 @@ impl SymmetricDemonsRegistration {
                 &mut m_warped,
             );
 
-            // 2. Compute gradient of the warped moving image.
+            // 2. Compute gradient of the warped moving image in voxel-index units (#1177).
             compute_gradient_into(
                 &m_warped,
                 dims.into(),
-                spacing,
+                [1.0, 1.0, 1.0],
                 &mut grad_mz,
                 &mut grad_my,
                 &mut grad_mx,

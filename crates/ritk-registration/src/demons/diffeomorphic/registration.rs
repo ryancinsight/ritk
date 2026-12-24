@@ -100,7 +100,10 @@ impl DiffeomorphicDemonsRegistration {
         let mut scratch_ss_y = vec![0.0_f32; n];
         let mut scratch_ss_x = vec![0.0_f32; n];
 
-        let grad = compute_gradient(fixed, dims.into(), spacing);
+        // Compute the gradient in voxel-index units so forces match the
+        // voxel-unit velocity field, `max_step_length`, and S&S / warp (#1177).
+        let _ = spacing;
+        let grad = compute_gradient(fixed, dims.into(), [1.0, 1.0, 1.0]);
 
         // m_warped is the iter's working warped buffer.  Initialise to
         // identity-warp (== moving) so iter 0's forces see the unwarped

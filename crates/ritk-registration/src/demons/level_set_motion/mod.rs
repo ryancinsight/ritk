@@ -154,9 +154,10 @@ impl LevelSetMotionRegistration {
         let mut disp_y = vec![0.0_f32; n];
         let mut disp_x = vec![0.0_f32; n];
 
-        // Pre-compute fixed-image gradient: constant across all PDE iterations.
-        // Uses central differences at interior voxels; one-sided at boundaries.
-        let grad = compute_gradient(fixed, VolumeDims::new(dims), spacing);
+        // Pre-compute fixed-image gradient in voxel-index units so forces match
+        // the voxel-unit displacement field and warp kernel (#1177).
+        let _ = spacing;
+        let grad = compute_gradient(fixed, VolumeDims::new(dims), [1.0, 1.0, 1.0]);
 
         // m_warped begins as the identity warp — a copy of moving.
         // Each iteration re-warps with the updated displacement; first iteration
