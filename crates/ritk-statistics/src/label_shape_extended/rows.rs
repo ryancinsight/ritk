@@ -86,27 +86,21 @@ impl Rows {
         ((row / height) as i64, (row % height) as i64)
     }
 
-    /// Spans of row `(z, y)`; none outside the grid.
-    fn row(&self, z: i64, y: i64) -> &[Span] {
+    /// Spans of row `(z, y)`, none outside the grid, found by moving
+    /// `cursor` forward: callers ask for ascending rows, so over one sweep
+    /// each cursor passes each span once instead of a binary search over
+    /// every span per lookup.
+    fn row_from(&self, cursor: &mut usize, z: i64, y: i64) -> &[Span] {
         let inside = |c: i64, n: usize| c >= 0 && (c as usize) < n;
         if !inside(z, self.dims[0]) || !inside(y, self.dims[1]) {
             return &[];
         }
         let row = z as usize * self.dims[1] + y as usize;
-        let first = self.spans.partition_point(|span| span.row < row);
-        let rest = &self.spans[first..];
-        &rest[..rest.partition_point(|span| span.row == row)]
-    }
-
-    /// Voxels of x-range `[a, b)` that row `(z, y)` holds (outside = none).
-    fn covered(&self, z: i64, y: i64, a: i64, b: i64) -> usize {
-        let spans = self.row(z, y);
-        let first = spans.partition_point(|span| (span.end as i64) <= a);
-        spans[first..]
-            .iter()
-            .take_while(|span| (span.start as i64) < b)
-            .map(|span| (b.min(span.end as i64) - a.max(span.start as i64)) as usize)
-            .sum()
+        let rest = &self.spans[*cursor..];
+        let skip = rest.iter().take_while(|span| span.row < row).count();
+        *cursor += skip;
+        let rest = &rest[skip..];
+        &rest[..rest.iter().take_while(|span| span.row == row).count()]
     }
 
     /// Low corner `[z, y, x]` of the voxels' bounding box (zeros when empty).
@@ -167,17 +161,28 @@ impl Rows {
     }
 
     /// Crofton intercept counts `I_o = Σ_v ([v+o ∉ V] + [v−o ∉ V])` for the
-    /// 13 directions of `CROFTON_DIRECTIONS` (outside the grid ∉ V).
+    /// 13 directions of `CROFTON_DIRECTIONS` (outside the grid ∉ V), in one
+    /// sweep over the rows: the nine neighbouring rows `(z + dz, y + dy)`,
+    /// `dz, dy ∈ {−1, 0, 1}`, ascend with the row, so each is found by its
+    /// own forward cursor in O(1) amortised.
     pub(super) fn crofton_intercepts(&self) -> [u64; 13] {
         let mut intercepts = [0_u64; 13];
-        for span in &self.spans {
-            let (z, y) = self.coordinates(span.row);
-            let (a, b) = (span.start as i64, span.end as i64);
-            let length = (b - a) as u64;
-            for (count, &(oz, oy, ox, _)) in intercepts.iter_mut().zip(&CROFTON_DIRECTIONS) {
-                let forward = self.covered(z + oz, y + oy, a + ox, b + ox) as u64;
-                let backward = self.covered(z - oz, y - oy, a - ox, b - ox) as u64;
-                *count += 2 * length - forward - backward;
+        let mut cursors = [0_usize; 9];
+        let slot = |dz: i64, dy: i64| ((dz + 1) * 3 + dy + 1) as usize;
+        for row in self.spans.chunk_by(|a, b| a.row == b.row) {
+            let (z, y) = self.coordinates(row[0].row);
+            let neighbours: [&[Span]; 9] = std::array::from_fn(|k| {
+                let (dz, dy) = (k as i64 / 3 - 1, k as i64 % 3 - 1);
+                self.row_from(&mut cursors[k], z + dz, y + dy)
+            });
+            for span in row {
+                let (a, b) = (span.start as i64, span.end as i64);
+                let length = (b - a) as u64;
+                for (count, &(oz, oy, ox, _)) in intercepts.iter_mut().zip(&CROFTON_DIRECTIONS) {
+                    let forward = covered(neighbours[slot(oz, oy)], a + ox, b + ox) as u64;
+                    let backward = covered(neighbours[slot(-oz, -oy)], a - ox, b - ox) as u64;
+                    *count += 2 * length - forward - backward;
+                }
             }
         }
         intercepts
@@ -219,6 +224,16 @@ impl Rows {
         }
         candidates
     }
+}
+
+/// Voxels of x-range `[a, b)` that a row's sorted, disjoint `spans` hold.
+fn covered(spans: &[Span], a: i64, b: i64) -> usize {
+    let first = spans.partition_point(|span| (span.end as i64) <= a);
+    spans[first..]
+        .iter()
+        .take_while(|span| (span.start as i64) < b)
+        .map(|span| (b.min(span.end as i64) - a.max(span.start as i64)) as usize)
+        .sum()
 }
 
 /// Vertices of the convex hull of `points`, sorted by `(y, x)` and distinct,

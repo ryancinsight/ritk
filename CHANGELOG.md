@@ -19,7 +19,7 @@
 
 ### Changed
 
-- [patch] `compute_label_intensity_statistics_from_slices` looks up each label once per run instead of per voxel, and `compute_label_shape_statistics_extended(_from_slices)` measures each label from its runs (exact integer moment sums, interval-overlap Crofton intercepts, and Feret pairs only among the per-slice convex-hull vertices of the row ends) instead of per-voxel index lists, in parallel over labels. Counts, centroids, perimeters and Feret diameters are bit-identical to before on 543 test objects; principal moments, flatness and elongation of non-degenerate objects differ by at most 2.4e-10 relative, which is the previous solver's error (see Fixed). A radius-60 sphere takes 0.045 s instead of 1.2 s ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+- [patch] `compute_label_intensity_statistics_from_slices` looks up each label once per run instead of per voxel, and `compute_label_shape_statistics_extended(_from_slices)` measures each label from its runs (exact integer moment sums, interval-overlap Crofton intercepts, and Feret pairs only among the per-slice convex-hull vertices of the row ends) instead of per-voxel index lists, in parallel over labels. Counts, centroids, perimeters and Feret diameters are bit-identical to before on 543 test objects; principal moments, flatness and elongation of non-degenerate objects differ by at most 2.4e-10 relative, which is the previous solver's error (see Fixed). A radius-60 sphere takes 0.03 s instead of 1.2 s. Each row's neighbour rows for the Crofton intercepts come from forward cursors in one sweep instead of a binary search over all runs per lookup, so a solid 2048³ cube takes 1.1 s instead of 22 s ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
 
 ### Fixed
 
