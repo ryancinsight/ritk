@@ -1,11 +1,12 @@
 //! The calibrated value of a sample that holds no data (#1570).
 //!
-//! Stored pixel padding (PS3.3 C.7.5.1.1.2) marks samples outside the
-//! scanned region, and reconstruction can leave voxels that no acquired plane
-//! covers. Neither is a measurement, so every scalar decoder writes the same
-//! value into both: the modality's air, which is −1000 HU for CT and 0
-//! otherwise. Decoders that keep a padding mask still mark these samples, so
-//! callers can tell them from tissue that happens to read as air.
+//! Reconstruction can leave voxels that no acquired plane covers, and stored
+//! pixel padding (PS3.3 C.7.5.1.1.2) marks samples outside the scanned
+//! region. Neither is a measurement. The modality's air, −1000 HU for CT and
+//! 0 otherwise, is the default fill of out-of-field voxels, the opt-in fill
+//! of padding in ritk-io, and the padding value of [`crate::series::read_series`],
+//! which returns no padding mask. Decoders that keep a mask still mark these
+//! samples, so callers can tell them from tissue that happens to read as air.
 
 use aequitas::systems::ct::StandardHu;
 

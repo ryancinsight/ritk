@@ -237,8 +237,9 @@ pub fn read_series(key: &SeriesKey, paths: &[PathBuf], max_samples: usize) -> Re
         ];
     }
     affine_ras[3][3] = 1.;
-    // Stored pixel padding is no data, so it takes the modality's air value,
-    // as every ritk-io scalar decoder writes it (#1570).
+    // This reader returns no padding mask, so it marks stored pixel padding
+    // (PS3.3 C.7.5.1.1.2) by substitution, as it always has: the modality's
+    // air value, the opt-in padding fill of the ritk-io decoders (#1570).
     let air = crate::modality_air(Some(&key.modality));
     let mut samples = vec![0.; count];
     for (k, s) in slices.iter().enumerate() {

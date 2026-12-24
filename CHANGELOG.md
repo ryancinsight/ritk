@@ -13,12 +13,13 @@
 ### Added
 
 - [minor] `CtStackGeometry` reports what the reader measures on the acquired CT planes: plane obliquity, gantry-tilt shear and its agreement with the nominal tilt, nominal spacing and spacing range, the residual from a straight trajectory, and irregular depth. `DecodedDicomSeries::ct_stack` carries it, so consumers no longer re-derive it from the scan (#1570).
-- [minor] `decode_dicom_series_with_policy` takes a `CtStackPolicy`. `CtTrajectoryPolicy::Project` (the default) admits any trajectory and resamples each plane at its measured position. `CtTrajectoryPolicy::ResidualGate` rejects a stack whose origins leave the straight trajectory by more than a tolerance, by default `min(0.05 mm, 1 % of the spacing)`. `OutOfFieldFill` sets the value of voxels that hold no data: voxels outside every acquired plane and stored pixel padding (#1570).
+- [minor] `decode_dicom_series_with_policy` and `decode_dicom_series_borrowed_with_policy` take a `CtStackPolicy`. `CtTrajectoryPolicy::Project` (the default) admits any trajectory and resamples each plane at its measured position. `CtTrajectoryPolicy::ResidualGate` rejects a stack whose origins leave the straight trajectory by more than a tolerance, by default `min(0.05 mm, 1 % of the spacing)`. `OutOfFieldFill` sets the value of voxels outside every acquired plane (default `ModalityAir`); `OutOfFieldFill::Hounsfield` is CT-only and returns `HounsfieldFillError` for any other modality (#1570).
+- [minor] `PixelPaddingPolicy` sets the value of stored pixel padding: `Calibrated` (the default) keeps the rescaled stored sample, as GDCM/ITK (SimpleITK), pydicom and PS3.3 C.7.5.1.1.2 do; `Fill(OutOfFieldFill)` replaces it. Set it with `CtStackPolicy::with_padding`; `StandaloneCt::decode_with_policy` and `load_dicom_multiframe_flat_with_policy` (Enhanced CT/MR/PET, which rejects a CT residual gate) take the same policy. Padding stays marked in the padding mask either way (#1570).
 - [minor] `ct_air` and `modality_air` are re-exported from ritk-dicom, so readers and consumers share one air value (#1570).
 
 ### Changed
 
-- [minor] **Behaviour change:** decoded voxels that hold no data now hold the modality's air value, −1000 HU for CT and 0 otherwise, and stay marked in the padding mask (#1570). This covers rectified CT voxels outside every acquired plane, which were 0, and stored pixel padding in classic, standalone and Enhanced decodes, which kept its calibrated value (for example the rescaled Pixel Padding Value). Code that reads padded voxel values rather than the mask sees the new values.
+- [minor] **Behaviour change:** rectified CT voxels outside every acquired plane now hold the modality's air value (−1000 HU for CT) instead of 0, and rectified voxels whose footprint touches stored padding copy that padding sample (as z-resampling does) instead of 0. Both stay marked in the padding mask. Stored padding elsewhere keeps its calibrated value, unchanged (#1570).
 
 ## ritk-dicom (unreleased)
 
@@ -28,7 +29,7 @@
 
 ### Changed
 
-- [minor] **Behaviour change:** `read_series` writes −1000 HU (`ct_air`) instead of −1024 into CT pixel-padding samples, the value every ritk-io decoder writes. MR padding stays 0 (#1570).
+- [minor] **Behaviour change:** `read_series`, which returns no padding mask and so marks CT pixel padding by substitution, writes −1000 HU (`ct_air`) instead of −1024. MR padding stays 0 (#1570).
 
 ## ritk-codecs (unreleased)
 
