@@ -14,8 +14,8 @@ mod retention;
 mod transcode;
 
 use super::{
-    buffers, study, AnonymizationProfile, AnonymizeOptions, StudyAnonymizeError,
-    StudyAnonymizeReport, TextMaskReport,
+    buffers, study, AnonymizeOptions, StudyAnonymizeError, StudyAnonymizeReport, SubjectId,
+    SunriseIiProfile, TextMaskReport,
 };
 pub(super) use retention::{rewrite, Audit};
 use ritk_dicom::dataset::{DicomFile, DicomTag as Tag};
@@ -70,7 +70,10 @@ pub type CodedStudyFiles = Vec<(String, Vec<u8>)>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum CodedExportError {
-    #[error("Enter the assigned subject code in S2-NN-NNN format.")]
+    #[error(
+        "Enter the assigned subject code in {format} format.",
+        format = SunriseIiProfile::SUBJECT_ID_FORMAT
+    )]
     Code,
     #[error("Check required attribute {0}. Obtain a complete source export.")]
     Attribute(Tag),
@@ -115,10 +118,10 @@ impl From<StudyAnonymizeError> for CodedExportError {
     }
 }
 
-/// A validated, operator-supplied subject code for a single CT or MRI study.
-/// The subject code is deliberately absent from debug logs.
+/// A validated, operator-supplied subject code for a single CT or MRI study,
+/// exported under [`SunriseIiProfile`]. The code is absent from debug logs.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct CodedStudyProfile([u8; 9]);
+pub struct CodedStudyProfile(SubjectId);
 
 impl std::fmt::Debug for CodedStudyProfile {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -126,36 +129,31 @@ impl std::fmt::Debug for CodedStudyProfile {
     }
 }
 
+impl From<SubjectId> for CodedStudyProfile {
+    /// Use a code validated by a configured [`SunriseIiProfile`] pattern.
+    fn from(id: SubjectId) -> Self {
+        Self(id)
+    }
+}
+
 impl CodedStudyProfile {
-    /// Validate syntax only. The operator verifies the assignment independently.
+    /// Validate syntax only, against
+    /// [`SunriseIiProfile::DEFAULT_SUBJECT_ID_PATTERN`]. The operator verifies
+    /// the assignment independently. For another format, validate with
+    /// [`SunriseIiProfile::with_subject_id_pattern`] and convert the
+    /// [`SubjectId`].
     ///
     /// # Errors
     /// Rejects any input outside the ASCII pattern `S2-[0-9]{2}-[0-9]{3}`.
     pub fn new(code: &str) -> Result<Self, CodedExportError> {
-        let bytes: [u8; 9] = code
-            .as_bytes()
-            .try_into()
-            .map_err(|_| CodedExportError::Code)?;
-        if bytes.starts_with(b"S2-")
-            && bytes[5] == b'-'
-            && bytes[3..5]
-                .iter()
-                .chain(&bytes[6..])
-                .all(u8::is_ascii_digit)
-        {
-            Ok(Self(bytes))
-        } else {
-            Err(CodedExportError::Code)
-        }
+        SunriseIiProfile::default()
+            .subject_id(code)
+            .map(Self)
+            .map_err(|_| CodedExportError::Code)
     }
 
     fn options(self) -> Result<AnonymizeOptions, CodedExportError> {
-        let mut options = AnonymizeOptions::with_fresh_salt(AnonymizationProfile::Enhanced)
-            .map_err(|_| CodedExportError::Randomness)?;
-        let code = String::from_utf8(self.0.to_vec()).map_err(|_| CodedExportError::Code)?;
-        options.patient_name.clone_from(&code);
-        options.patient_id = code;
-        Ok(options)
+        SunriseIiProfile::options(self.0).map_err(|_| CodedExportError::Randomness)
     }
 
     /// Export the selected instances into a separate empty folder. Check pixels
@@ -256,7 +254,7 @@ impl CodedStudyProfile {
         progress: Option<impl FnMut(TextMaskReport) -> ControlFlow<()>>,
         editor: &mut impl super::TextMaskEditor,
     ) -> Result<(CodedStudyReport<StudyAnonymizeReport>, TextMaskReport), CodedExportError> {
-        let mut audit = Audit::default();
+        let mut audit = Audit::new(self.0);
         let (output, counts) = study::export(
             root,
             output,
@@ -336,7 +334,7 @@ impl CodedStudyProfile {
         report: Option<&mut TextMaskReport>,
         editor: &mut impl super::TextMaskEditor,
     ) -> Result<CodedStudyReport<CodedStudyFiles>, CodedExportError> {
-        let mut audit = Audit::default();
+        let mut audit = Audit::new(self.0);
         let output = buffers::export(files, &self.options()?, Some(&mut audit), report, editor)
             .map_err(|e| safe_error(&e))?;
         Ok(audit.finish(output))
