@@ -42,6 +42,12 @@ pub type LabelMap = LabelImage;
 #[deprecated(since = "0.9.1", note = "renamed to `label_image` (#1611)")]
 pub mod label_map {
     pub use crate::label_image::LabelImage;
+    /// Former name of [`LabelImage`], at its pre-#1611 path.
+    #[expect(
+        deprecated,
+        reason = "re-exports the deprecated alias at its old path (#1611)"
+    )]
+    pub use crate::LabelMap;
 }
 pub use label_table::{LabelEntry, LabelTable};
 pub use overlay::{
