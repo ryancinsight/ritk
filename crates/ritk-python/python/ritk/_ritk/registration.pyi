@@ -52,14 +52,33 @@ def inverse_consistent_demons_register(
     inverse_consistency_weight: float = 0.5,
     n_squarings: int = 6,
 ) -> tuple[Image, Image]: ...
+
+class MultiResDemonsOptions:
+    """Options for :func:`multires_demons_register`.
+
+    Raises:
+        ValueError: if variant is not "thirion", "classic" or "diffeomorphic"
+            (case-insensitive; stored lower-cased).
+    """
+
+    max_iterations: int
+    sigma_diffusion: float
+    levels: int
+    variant: str
+    n_squarings: int
+    def __init__(
+        self,
+        max_iterations: int = 50,
+        sigma_diffusion: float = 1.0,
+        levels: int = 3,
+        variant: str = "thirion",
+        n_squarings: int = 6,
+    ) -> None: ...
+
 def multires_demons_register(
     fixed: Image,
     moving: Image,
-    max_iterations: int = 50,
-    sigma_diffusion: float = 1.0,
-    levels: int = 3,
-    variant: str = "thirion",
-    n_squarings: int = 6,
+    opts: MultiResDemonsOptions | None = None,
 ) -> tuple[Image, Image]: ...
 def level_set_motion_register(
     fixed: Image,
@@ -77,94 +96,187 @@ def level_set_motion_register(
     """
     ...
 
+class SynConfig:
+    """Options for :func:`syn_register`."""
+
+    max_iterations: int
+    sigma_smooth: float
+    cc_radius: int
+    gradient_step: float
+    convergence_threshold: float
+    def __init__(
+        self,
+        max_iterations: int = 100,
+        sigma_smooth: float = 3.0,
+        cc_radius: int = 2,
+        gradient_step: float = 0.25,
+        convergence_threshold: float = 1e-8,
+    ) -> None: ...
+
 def syn_register(
     fixed: Image,
     moving: Image,
-    max_iterations: int = 100,
-    sigma_smooth: float = 3.0,
-    cc_radius: int = 2,
-    gradient_step: float = 0.25,
-    convergence_threshold: float = 1e-8,
+    opts: SynConfig | None = None,
 ) -> tuple[Image, Image]:
     """Greedy SyN registration with local cross-correlation.
 
     Raises:
-        ValueError: if sigma_smooth is negative, NaN or infinite (0 disables
-            smoothing).
+        ValueError: if opts.sigma_smooth is negative, NaN or infinite (0
+            disables smoothing).
     """
     ...
+
+class BSplineFfdConfig:
+    """Options for :func:`bspline_ffd_register`."""
+
+    initial_control_spacing: int
+    num_levels: int
+    max_iterations: int
+    learning_rate: float
+    regularization_weight: float
+    def __init__(
+        self,
+        initial_control_spacing: int = 8,
+        num_levels: int = 3,
+        max_iterations: int = 100,
+        learning_rate: float = 0.01,
+        regularization_weight: float = 0.001,
+    ) -> None: ...
 
 def bspline_ffd_register(
     fixed: Image,
     moving: Image,
-    initial_control_spacing: int = 8,
-    num_levels: int = 3,
-    max_iterations: int = 100,
-    learning_rate: float = 0.01,
-    regularization_weight: float = 0.001,
+    opts: BSplineFfdConfig | None = None,
 ) -> Image: ...
+
+class MultiResSynOptions:
+    """Options for :func:`multires_syn_register`.
+
+    ``inverse_consistency`` is "relaxed" or "enforced" (case-insensitive on
+    input, lower-case on read).
+
+    Raises:
+        ValueError: if inverse_consistency is neither.
+    """
+
+    num_levels: int
+    iterations: list[int] | None
+    sigma_smooth: float
+    cc_radius: int
+    inverse_consistency: str
+    gradient_step: float
+    convergence_threshold: float
+    def __init__(
+        self,
+        num_levels: int = 3,
+        iterations: list[int] | None = None,
+        sigma_smooth: float = 3.0,
+        cc_radius: int = 2,
+        inverse_consistency: str = "enforced",
+        gradient_step: float = 0.25,
+        convergence_threshold: float = 1e-8,
+    ) -> None: ...
+
 def multires_syn_register(
     fixed: Image,
     moving: Image,
-    num_levels: int = 3,
-    iterations: list[int] | None = None,
-    sigma_smooth: float = 3.0,
-    cc_radius: int = 2,
-    inverse_consistency: bool = True,
-    gradient_step: float = 0.25,
-    convergence_threshold: float = 1e-8,
+    opts: MultiResSynOptions | None = None,
 ) -> tuple[Image, Image]:
     """Multi-resolution SyN registration.
 
     Raises:
-        ValueError: if sigma_smooth is negative, NaN or infinite (0 disables
-            smoothing).
+        ValueError: if opts.sigma_smooth is negative, NaN or infinite (0
+            disables smoothing).
     """
     ...
+
+class BSplineSynOptions:
+    """Options for :func:`bspline_syn_register`."""
+
+    max_iterations: int
+    control_spacing_z: int
+    control_spacing_y: int
+    control_spacing_x: int
+    sigma_smooth: float
+    cc_radius: int
+    regularization_weight: float
+    gradient_step: float
+    def __init__(
+        self,
+        max_iterations: int = 100,
+        control_spacing_z: int = 8,
+        control_spacing_y: int = 8,
+        control_spacing_x: int = 8,
+        sigma_smooth: float = 1.0,
+        cc_radius: int = 2,
+        regularization_weight: float = 0.001,
+        gradient_step: float = 0.25,
+    ) -> None: ...
 
 def bspline_syn_register(
     fixed: Image,
     moving: Image,
-    max_iterations: int = 100,
-    control_spacing_z: int = 8,
-    control_spacing_y: int = 8,
-    control_spacing_x: int = 8,
-    sigma_smooth: float = 1.0,
-    cc_radius: int = 2,
-    regularization_weight: float = 0.001,
-    gradient_step: float = 0.25,
+    opts: BSplineSynOptions | None = None,
 ) -> tuple[Image, Image]:
     """BSpline SyN registration.
 
     Raises:
-        ValueError: if sigma_smooth is negative, NaN or infinite (0 disables
-            smoothing).
+        ValueError: if opts.sigma_smooth is negative, NaN or infinite (0
+            disables smoothing).
     """
     ...
+
+class LddmmConfig:
+    """Options for :func:`lddmm_register`."""
+
+    max_iterations: int
+    num_time_steps: int
+    kernel_sigma: float
+    learning_rate: float
+    regularization_weight: float
+    def __init__(
+        self,
+        max_iterations: int = 50,
+        num_time_steps: int = 10,
+        kernel_sigma: float = 2.0,
+        learning_rate: float = 0.1,
+        regularization_weight: float = 1.0,
+    ) -> None: ...
 
 def lddmm_register(
     fixed: Image,
     moving: Image,
-    max_iterations: int = 50,
-    num_time_steps: int = 10,
-    kernel_sigma: float = 2.0,
-    learning_rate: float = 0.1,
-    regularization_weight: float = 1.0,
+    opts: LddmmConfig | None = None,
 ) -> tuple[Image, Image]: ...
+
+class AtlasBuildOptions:
+    """Options for :func:`build_atlas`."""
+
+    max_iterations: int
+    convergence_threshold: float
+    syn_iterations: list[int] | None
+    sigma_smooth: float
+    cc_radius: int
+    gradient_step: float
+    def __init__(
+        self,
+        max_iterations: int = 5,
+        convergence_threshold: float = 0.01,
+        syn_iterations: list[int] | None = None,
+        sigma_smooth: float = 3.0,
+        cc_radius: int = 2,
+        gradient_step: float = 0.25,
+    ) -> None: ...
+
 def build_atlas(
     subjects: list[Image],
-    max_iterations: int = 5,
-    convergence_threshold: float = 0.01,
-    syn_iterations: list[int] | None = None,
-    sigma_smooth: float = 3.0,
-    cc_radius: int = 2,
-    gradient_step: float = 0.25,
+    opts: AtlasBuildOptions | None = None,
 ) -> tuple[Image, list[float]]:
     """Groupwise atlas construction with multi-resolution SyN.
 
     Raises:
-        ValueError: if sigma_smooth is negative, NaN or infinite (0 disables
-            smoothing).
+        ValueError: if opts.sigma_smooth is negative, NaN or infinite (0
+            disables smoothing).
     """
     ...
 

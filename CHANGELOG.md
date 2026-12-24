@@ -8,6 +8,12 @@
 
 # CHANGELOG
 
+## ritk-filter 0.10.0 (unreleased)
+
+### Breaking
+
+- [major] `VotingBinaryHoleFillingImageFilter` (single and iterative) follows ITK for `Foreground::Exactly` ([#1651](https://github.com/ryancinsight/ritk/issues/1651)): only voxels equal to `background_value` can be filled, and every other value, such as a label `2` under `ForegroundValue = 1`, is written as foreground (`itkVotingBinaryHoleFillingImageFilter.hxx`, `ThreadedGenerateData`). ritk used to fill any non-foreground voxel and write background where it did not fill. The new `candidates` field (`HoleFillCandidates`) defaults to `ByPredicate`: ITK's rule for `Exactly`, and the earlier rule for `Foreground::Above`, which ITK does not have, so a sub-threshold value such as `0.3` under `Foreground::BINARY_MASK` stays background unless it fills. `with_candidates(HoleFillCandidates::NonForeground)` keeps the earlier output for `Exactly`, and `BackgroundValue` applies ITK's rule to `Above`. The iterative form stops after the first pass that fills nothing, as ITK's `VotingBinaryIterativeHoleFillingImageFilter` does, where it stopped once a pass left the image unchanged. Struct literals need the new `candidates` field. Binary `{background, foreground}` masks give the same output as before.
+
 ## AsterSlice 0.13.1 desktop preview
 
 ### Changed
@@ -709,6 +715,11 @@ The cohort release publishes these with the 0.7.0 bump; see [compatibility notes
 - [major] In `ritk.io.anonymize_dicom_dir`, unpack each error as
   `[input_ordinal, reason]`. The first element changes from a source path to
   a one-based integer among counted inputs. Skipped sidecars consume no positions.
+- [major] `ritk.filter.voting_binary_hole_filling` and `voting_binary_iterative_hole_filling` match `sitk.VotingBinaryHoleFilling` and `sitk.VotingBinaryIterativeHoleFilling` on images with values other than `foreground_value` and `background_value`: such voxels come back as `foreground_value` instead of being voted on ([#1651](https://github.com/ryancinsight/ritk/issues/1651)). Pass `candidates="non_foreground"` for the previous output.
+
+### Fixed
+
+- [patch] The `ritk.registration` stubs match the bindings ([#1651](https://github.com/ryancinsight/ritk/issues/1651)): `syn_register`, `multires_syn_register`, `bspline_syn_register`, `build_atlas`, `multires_demons_register`, `bspline_ffd_register` and `lddmm_register` take an `opts` object, and `SynConfig`, `MultiResSynOptions`, `BSplineSynOptions`, `AtlasBuildOptions`, `MultiResDemonsOptions`, `BSplineFfdConfig` and `LddmmConfig` are stubbed. `python_api_drift_report.py` now compares registered classes and parameter names with the stubs; it fails on drift in `registration` and reports the remaining drift in `filter`, `segmentation` and `statistics`.
 
 ## RITK I/O 0.10.0 — 2026-12-13
 
