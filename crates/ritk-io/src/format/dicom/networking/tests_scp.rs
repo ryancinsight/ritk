@@ -249,3 +249,76 @@ fn received_dataset_uses_the_native_file_header() {
         );
     }
 }
+
+/// Negative (#1726): wrong Called AE Title is rejected with A-ASSOCIATE-RJ.
+#[test]
+fn test_store_scp_rejects_wrong_called_ae_title() {
+    let handle = StoreScp::start(ScpConfig {
+        port: 0,
+        queue_capacity: 8,
+        ..ScpConfig::default()
+    })
+    .expect("SCP start");
+    let mut cfg = scu_config(handle.port());
+    cfg.called_ae_title = ArrayString::from("WRONG_AE").expect("valid AE title");
+    let err = match Association::connect(cfg) {
+        Ok(_) => panic!("wrong called AE title must be rejected"),
+        Err(e) => e,
+    };
+    let msg = err.to_string();
+    assert!(
+        msg.to_lowercase().contains("reject"),
+        "expected association rejection error, got: {msg}"
+    );
+}
+
+/// Negative (#1726): Calling AE Title not in allowlist is rejected; allowlisted succeeds.
+#[test]
+fn test_store_scp_enforces_calling_ae_allowlist() {
+    let allowed = ArrayString::from("TRUSTED_PACS").expect("valid AE title");
+    let handle = StoreScp::start(ScpConfig {
+        port: 0,
+        queue_capacity: 8,
+        allowed_calling_ae_titles: Some(vec![allowed]),
+        ..ScpConfig::default()
+    })
+    .expect("SCP start");
+
+    let denied_cfg = scu_config(handle.port()); // calling_ae_title = "RITK_TEST"
+    let err = match Association::connect(denied_cfg) {
+        Ok(_) => panic!("non-allowlisted calling AE must be rejected"),
+        Err(e) => e,
+    };
+    assert!(
+        err.to_string().to_lowercase().contains("reject"),
+        "expected rejection error, got: {err}"
+    );
+
+    let mut allowed_cfg = scu_config(handle.port());
+    allowed_cfg.calling_ae_title = allowed;
+    let assoc = Association::connect(allowed_cfg).expect("allowlisted calling AE must be accepted");
+    assoc.release().expect("release");
+}
+
+/// Negative (#1726): non-storage presentation contexts are rejected.
+#[test]
+fn test_store_scp_rejects_non_storage_presentation_context() {
+    let handle = StoreScp::start(ScpConfig {
+        port: 0,
+        queue_capacity: 8,
+        ..ScpConfig::default()
+    })
+    .expect("SCP start");
+    let mut cfg = scu_config(handle.port());
+    // Verification SOP Class (1.2.840.10008.1.1) is not a Storage SOP Class.
+    cfg.presentation_contexts[0].abstract_syntax_uid =
+        ArrayString::from("1.2.840.10008.1.1").expect("valid UID");
+    let err = match Association::connect(cfg) {
+        Ok(_) => panic!("association with only non-storage context must be rejected"),
+        Err(e) => e,
+    };
+    assert!(
+        err.to_string().to_lowercase().contains("reject"),
+        "expected rejection error, got: {err}"
+    );
+}

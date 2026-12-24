@@ -81,6 +81,24 @@ pub struct ScpConfig {
     ///
     /// Prevents zombie connections from blocking a connection thread indefinitely.
     pub read_timeout: Duration,
+
+    /// Optional allowlist of remote Calling AE Titles permitted to associate.
+    ///
+    /// When `Some(list)`, associations whose trimmed Calling AE Title is not in
+    /// `list` are rejected with `A-ASSOCIATE-RJ` (calling-AE-title-not-recognized).
+    /// When `Some(vec![])` (empty), all associations are rejected (fail-closed).
+    /// When `None`, any Calling AE Title is accepted once the Called AE Title
+    /// matches [`Self::ae_title`].
+    pub allowed_calling_ae_titles: Option<Vec<ArrayString<16>>>,
+
+    /// Optional allowlist of Abstract Syntax (SOP Class) UIDs accepted for
+    /// presentation contexts.
+    ///
+    /// When `None`, only standard DICOM Storage SOP Classes
+    /// (`1.2.840.10008.5.1.4.1.1.*`) are accepted; all other contexts (such as
+    /// Query/Retrieve or Verification) are rejected with result reason `3`
+    /// (abstract-syntax-not-supported).
+    pub accepted_sop_classes: Option<Vec<ArrayString<64>>>,
 }
 
 impl Default for ScpConfig {
@@ -91,6 +109,8 @@ impl Default for ScpConfig {
             max_pdu_length: DEFAULT_MAXIMUM_LENGTH,
             queue_capacity: 512,
             read_timeout: Duration::from_secs(60),
+            allowed_calling_ae_titles: None,
+            accepted_sop_classes: None,
         }
     }
 }
