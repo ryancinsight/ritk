@@ -237,6 +237,9 @@ pub fn read_series(key: &SeriesKey, paths: &[PathBuf], max_samples: usize) -> Re
         ];
     }
     affine_ras[3][3] = 1.;
+    // Stored pixel padding is no data, so it takes the modality's air value,
+    // as every ritk-io scalar decoder writes it (#1570).
+    let air = crate::modality_air(Some(&key.modality));
     let mut samples = vec![0.; count];
     for (k, s) in slices.iter().enumerate() {
         let (actual, file) = read_slice(&s.path, key)?;
@@ -272,11 +275,7 @@ pub fn read_series(key: &SeriesKey, paths: &[PathBuf], max_samples: usize) -> Re
             ensure!(value.is_finite(), "Non-finite calibrated pixel");
             samples[((i % nx) * ny + i / nx) * nz + k] =
                 if frame.padding.is_padding(i) == Some(true) {
-                    if key.modality == "CT" {
-                        -1024.
-                    } else {
-                        0.
-                    }
+                    air
                 } else {
                     value
                 };
@@ -288,3 +287,7 @@ pub fn read_series(key: &SeriesKey, paths: &[PathBuf], max_samples: usize) -> Re
         samples,
     })
 }
+
+#[cfg(test)]
+#[path = "series_tests.rs"]
+mod tests;
