@@ -19,7 +19,11 @@
 
 ### Changed
 
-- [patch] `compute_label_intensity_statistics_from_slices` looks up each label once per run instead of per voxel, and `compute_label_shape_statistics_extended(_from_slices)` measures each label from its runs (closed-form moments, interval-overlap Crofton and boundary tests) instead of per-voxel index lists, in parallel over labels. Counts, centroids, perimeters and Feret diameters are unchanged; moment-derived values agree to 1e-12 relative ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+- [patch] `compute_label_intensity_statistics_from_slices` looks up each label once per run instead of per voxel, and `compute_label_shape_statistics_extended(_from_slices)` measures each label from its runs (exact integer moment sums, interval-overlap Crofton intercepts, and Feret pairs only among the per-slice convex-hull vertices of the row ends) instead of per-voxel index lists, in parallel over labels. Counts, centroids, perimeters and Feret diameters are bit-identical to before on 543 test objects; principal moments, flatness and elongation of non-degenerate objects differ by at most 2.4e-10 relative, which is the previous solver's error (see Fixed). A radius-60 sphere takes 0.045 s instead of 1.2 s ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+
+### Fixed
+
+- [patch] Label shape statistics (`compute_label_shape_statistics_extended(_from_slices)`, `label_shape_statistics_extended_of_runs`, `LabelMap::shape_attributes`) take principal moments from exact integer covariance sums and `ritk_spatial::symmetric_eigen_3x3` instead of a private Cardano solver, and report a moment at or below 64ε·λ₂ as 0. Flat and linear objects no longer return noise (a single slice gave flatness ≈ 7e7). As in ITK `ShapeLabelMapFilter`, flatness is 0 when λ₀ = 0 and elongation is 0 when λ₁ = 0; exactly zero moments previously gave 1.0. On a test object with two nearly equal moments, the moments are within 1.7e-13 relative of the exact rational values, where the old solver was 2.4e-10 off ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
 
 ### Deprecated
 
