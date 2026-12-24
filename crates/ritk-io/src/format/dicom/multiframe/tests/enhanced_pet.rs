@@ -106,8 +106,10 @@ fn enhanced_pet_quantifies_lut_and_activity_while_preserving_display_transform()
         .in_scope(|| super::super::load_dicom_multiframe_flat(&path).expect("decode Enhanced PET"));
     tracing::info_span!("assert").in_scope(|| {
         assert_eq!(volume.shape, [2, 2, 2]);
-        // Stored 4 is the Pixel Padding Value: it holds PET's air value, 0 (#1570).
-        assert_eq!(volume.data, [11.0, 25.0, 32.0, 0.0, 11.0, 25.0, 32.0, 0.0]);
+        assert_eq!(
+            volume.data,
+            [11.0, 25.0, 32.0, 39.0, 11.0, 25.0, 32.0, 39.0]
+        );
         let suv = volume.suv_bw.expect("quantitative samples");
         let value = |index| suv.at(index).map(|v| v.in_unit::<GramPerCubicCentimeter>());
         assert_eq!(

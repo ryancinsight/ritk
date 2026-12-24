@@ -58,8 +58,8 @@ pub use inventory::dicom_metadata_losses;
 pub use multiframe::BodyWeightSuvVolume;
 pub use multiframe::{
     load_dicom_multiframe, load_dicom_multiframe_flat, load_dicom_multiframe_flat_from_bytes,
-    load_dicom_multiframe_flat_from_bytes_with_budget, load_dicom_multiframe_native,
-    read_multiframe_info, read_multiframe_info_from_bytes,
+    load_dicom_multiframe_flat_from_bytes_with_budget, load_dicom_multiframe_flat_with_policy,
+    load_dicom_multiframe_native, read_multiframe_info, read_multiframe_info_from_bytes,
     read_multiframe_info_from_bytes_with_budget, write_dicom_multiframe,
     write_dicom_multiframe_native, write_dicom_multiframe_native_with_config,
     write_dicom_multiframe_native_with_options, write_dicom_multiframe_with_config,

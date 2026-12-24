@@ -25,6 +25,6 @@ pub use pet::{
 };
 pub(super) use volume::load_multiframe_flat_from_object;
 pub use volume::{
-    load_dicom_multiframe, load_dicom_multiframe_flat, load_dicom_multiframe_native,
-    MultiFrameVolume,
+    load_dicom_multiframe, load_dicom_multiframe_flat, load_dicom_multiframe_flat_with_policy,
+    load_dicom_multiframe_native, MultiFrameVolume,
 };

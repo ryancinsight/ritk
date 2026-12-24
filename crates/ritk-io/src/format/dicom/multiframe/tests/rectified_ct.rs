@@ -1,7 +1,8 @@
-//! A sheared Enhanced CT stack is rectified like a classic one, and both the
-//! out-of-field voxels and stored padding hold CT air (#1570).
+//! A sheared Enhanced CT stack is rectified like a classic one: out-of-field
+//! voxels hold CT air and stored padding keeps its calibrated value unless a
+//! fill is chosen (#1570).
 
-use super::padding::{enhanced_ct, write_enhanced_ct_dataset};
+use super::padding::{air_padding, enhanced_ct, write_enhanced_ct_dataset};
 use super::*;
 use ritk_dicom::dataset::{Length, Sequence};
 
@@ -48,9 +49,10 @@ fn write_sheared(path: &std::path::Path) {
 
 /// Frame 0 covers output rows 0–1 and frame 1 rows 1–2 of a 3-row grid, so
 /// in the `(z·3 + y)·2 + x` layout frame 0's row 2 (indices 4, 5) and frame
-/// 1's row 0 (6, 7) are out of field. Index 0 is frame 0's padded pixel.
+/// 1's row 0 (6, 7) are out of field. Index 0 is frame 0's padded pixel,
+/// stored 100: −924 calibrated, or −1000 once padding is filled with air.
 #[test]
-fn sheared_enhanced_ct_fills_out_of_field_and_padding_with_air() {
+fn sheared_enhanced_ct_fills_out_of_field_with_air_and_keeps_padding() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("sheared-enhanced-ct.dcm");
     write_sheared(&path);
@@ -69,12 +71,25 @@ fn sheared_enhanced_ct_fills_out_of_field_and_padding_with_air() {
         )
     );
     let air = -1000.0;
-    assert_eq!(
-        volume.data,
-        [air, 100., 200., 300., air, air, air, air, 400., 500., 600., 700.]
-    );
+    let expected = |pad| {
+        [
+            pad, 100., 200., 300., air, air, air, air, 400., 500., 600., 700.,
+        ]
+    };
+    assert_eq!(volume.data, expected(-924.));
+    let filled = crate::load_dicom_multiframe_flat_with_policy(&path, &air_padding())
+        .expect("load sheared Enhanced CT with air padding");
+    assert_eq!(filled.data, expected(air));
     for index in 0..12 {
         let padded = matches!(index, 0 | 4..=7);
         assert_eq!(volume.padding.is_padding(index), Some(padded), "{index}");
+        assert_eq!(filled.padding.is_padding(index), Some(padded), "{index}");
     }
+    // Enhanced decodes measure no stack geometry yet, so a gate is refused.
+    let gate = crate::CtStackPolicy::new(
+        crate::CtTrajectoryPolicy::ResidualGate { tolerance: None },
+        crate::OutOfFieldFill::ModalityAir,
+    );
+    let refused = crate::load_dicom_multiframe_flat_with_policy(&path, &gate);
+    assert!(refused.is_err_and(|e| e.to_string().contains("ResidualGate")));
 }
