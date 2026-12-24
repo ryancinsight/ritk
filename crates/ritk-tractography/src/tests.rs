@@ -1298,3 +1298,75 @@ fn dti_volume_tractography_in_geometry_preserves_angle_and_step_on_anisotropic_g
     }
     Ok(())
 }
+
+/// Regression for #1207: verify `dti_volume_tractography_in_geometry` applies
+/// `D` (not `Dᵀ`) when rotating tensor-order eigenvectors into physical space
+/// on an oblique, anisotropic grid.
+#[test]
+fn dti_volume_tractography_in_geometry_handles_oblique_direction_matrix(
+) -> Result<(), TractographyError> {
+    // Pure column-axis (x) diffusion tensor: Dxx = λ∥, Dyy = Dzz = λ⊥.
+    // `DtiVolume::direction_at` converts image-axis [1, 0, 0] to tensor-order
+    // [depth, row, col] = [0, 0, 1].
+    let l_par = 1.7e-3_f64;
+    let l_perp = 3.0e-4_f64;
+    let tensor = [l_par, l_perp, l_perp, 0.0, 0.0, 0.0];
+    let shape = [5, 5, 16];
+    let volume = dti_volume(&vec![tensor; shape[0] * shape[1] * shape[2]], shape, 0.2);
+
+    // Non-symmetric rotation by θ = 30° around axis 1:
+    //   D * [0, 0, 1]  = [ sin θ, 0, cos θ]
+    //   Dᵀ * [0, 0, 1] = [-sin θ, 0, cos θ]   (caught if transposed)
+    let theta = 30.0_f64.to_radians();
+    let (s, c) = theta.sin_cos();
+    let direction =
+        ritk_spatial::Direction::from_rows([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]]);
+    let geometry = ritk_spatial::CartesianGridGeometry::new(
+        &Point::new([10.0, -5.0, 3.0]),
+        &ritk_spatial::Spacing::new([4.0, 2.0, 2.0]),
+        &direction,
+        &ritk_spatial::CoordinateMap::Cartesian,
+    )
+    .expect("valid oblique anisotropic geometry");
+
+    // Seed at voxel [2, 2, 2] so forward steps along col remain inside the grid.
+    let mut seed_mask = vec![false; shape[0] * shape[1] * shape[2]];
+    seed_mask[2 * shape[1] * shape[2] + 2 * shape[2] + 2] = true;
+
+    let step_mm = 1.5;
+    let tracking = TractographyConfig::new(step_mm, 6, 45.0, TrackingDirection::Forward)?;
+    let config = DtiTractographyConfig::new(0.25, 1, tracking)?;
+    let result = dti_volume_tractography_in_geometry(&volume, &geometry, config, Some(&seed_mask))?;
+
+    assert_eq!(result.streamlines_generated(), 1);
+    let pts = result.streamlines()[0].geometry().points();
+    assert!(pts.len() >= 4, "expected multiple steps, got {}", pts.len());
+
+    // First point must match geometry.point([2, 2, 2]) exactly.
+    let expected_seed = geometry.point(ritk_spatial::ContinuousIndex::new([2.0, 2.0, 2.0]));
+    assert!((pts[0].x - expected_seed[0]).abs() < 1e-12);
+    assert!((pts[0].y - expected_seed[1]).abs() < 1e-12);
+    assert!((pts[0].z - expected_seed[2]).abs() < 1e-12);
+
+    // Every step must have length `step_mm` and direction D * [0, 0, 1] = [s, 0, c] (up to global sign).
+    for pair in pts.windows(2) {
+        let d0 = pair[1].x - pair[0].x;
+        let d1 = pair[1].y - pair[0].y;
+        let d2 = pair[1].z - pair[0].z;
+        let len = (d0 * d0 + d1 * d1 + d2 * d2).sqrt();
+        assert!(
+            (len - step_mm).abs() < 1e-6,
+            "expected physical step {step_mm} mm, got {len}"
+        );
+        let u0 = d0 / len;
+        let u1 = d1 / len;
+        let u2 = d2 / len;
+        let dot_d = (u0 * s + u2 * c).abs();
+        let dot_dt = (u0 * (-s) + u2 * c).abs();
+        assert!(
+            (dot_d - 1.0).abs() < 1e-6 && u1.abs() < 1e-6 && dot_dt < 0.9,
+            "expected unit dir ±({s}, 0, {c}) from D, got ({u0}, {u1}, {u2})"
+        );
+    }
+    Ok(())
+}

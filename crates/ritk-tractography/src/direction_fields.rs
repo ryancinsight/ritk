@@ -74,11 +74,11 @@ pub fn dti_volume_direction_field<'a>(
 ///
 /// Queries are physical points in mm. Each query is mapped to a continuous
 /// tensor-order index via `geometry.index(point)` for the volume lookup, and
-/// the returned image-axis principal eigenvector is rotated into physical space
-/// by `geometry.direction()` (and renormalised). This ensures
-/// [`euler_tractography`](crate::euler_tractography) steps in physical mm and
-/// evaluates turning angles on physical directions even on anisotropic or
-/// oblique grids (#1207).
+/// the returned tensor-order (`[depth, row, column]`) principal eigenvector is
+/// rotated into physical space by `geometry.direction()` (and renormalised).
+/// This ensures [`euler_tractography`](crate::euler_tractography) steps in
+/// physical mm and evaluates turning angles on physical directions even on
+/// anisotropic or oblique grids (#1207).
 pub fn dti_volume_direction_field_in_geometry<'a>(
     volume: &'a ritk_diffusion::maps::DtiVolume,
     geometry: &'a CartesianGridGeometry<3>,

@@ -143,3 +143,47 @@ fn default_config_values() {
         "default dt must be within stability bound"
     );
 }
+
+/// Regression for #1215: `curvature_flow_evolve` must clamp the default
+/// `time_step = 0.0625` to the spacing-aware CFL bound on sub-mm grids so a
+/// high-frequency perturbation stays finite and bounded (no blow-up).
+#[test]
+fn sub_mm_spacing_cfl_stable() {
+    let dims = [12usize, 12, 12];
+    let n = dims[0] * dims[1] * dims[2];
+    let vals: Vec<f32> = (0..n)
+        .map(|i| {
+            let z = i / (dims[1] * dims[2]);
+            let rem = i % (dims[1] * dims[2]);
+            let y = rem / dims[2];
+            let x = rem % dims[2];
+            // Smooth radial bump plus small high-frequency perturbation so |∇I| > 0.
+            let dz = z as f32 - 5.5;
+            let dy = y as f32 - 5.5;
+            let dx = x as f32 - 5.5;
+            let bump = 50.0 * (-(dz * dz + dy * dy + dx * dx) / 18.0).exp();
+            let noise = if (z + y + x).is_multiple_of(2) {
+                0.5
+            } else {
+                -0.5
+            };
+            100.0 + bump + noise
+        })
+        .collect();
+    let in_min = vals.iter().copied().fold(f32::INFINITY, f32::min);
+    let in_max = vals.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+
+    for sp in [[1.0_f64, 1.0, 1.0], [0.5, 0.5, 0.5], [0.4, 0.4, 0.4]] {
+        let out = curvature_flow_evolve(&vals, dims, sp, &CurvatureFlowConfig::default());
+        for (idx, &v) in out.iter().enumerate() {
+            assert!(
+                v.is_finite(),
+                "spacing {sp:?}: non-finite value {v} at voxel {idx}"
+            );
+            assert!(
+                v >= in_min - 1e-4 && v <= in_max + 1e-4,
+                "spacing {sp:?}: CFL blow-up at voxel {idx}: {v} not in [{in_min}, {in_max}]"
+            );
+        }
+    }
+}
