@@ -6,6 +6,12 @@ use ritk_dicom::TransferSyntaxKind;
 const ENHANCED_CT_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.2.1";
 
 fn write_enhanced_ct(path: &std::path::Path, signed: bool, limit: Option<i32>, values: &[i32]) {
+    write_enhanced_ct_dataset(path, enhanced_ct(signed, limit, values));
+}
+
+/// Two 2×4 Enhanced CT frames of `values`, rescaled by −1024, with Pixel
+/// Padding Value −2000 (signed) or 100 (unsigned) and an optional limit.
+pub(super) fn enhanced_ct(signed: bool, limit: Option<i32>, values: &[i32]) -> Dataset {
     let mut obj = Dataset::new();
     for (tag, vr, value) in [
         (
@@ -56,6 +62,10 @@ fn write_enhanced_ct(path: &std::path::Path, signed: bool, limit: Option<i32>, v
         VR::OW,
         PrimitiveValue::from(bytes),
     ));
+    obj
+}
+
+pub(super) fn write_enhanced_ct_dataset(path: &std::path::Path, obj: Dataset) {
     obj.with_meta(
         FileMetaBuilder::new()
             .media_storage_sop_class_uid(ENHANCED_CT_IMAGE_STORAGE)
