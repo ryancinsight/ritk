@@ -230,6 +230,15 @@ pub(crate) fn bin_right_edge(x_min: f32, bin_width: f64, k: usize) -> f32 {
     (x_min as f64 + (k as f64 + 1.0) * bin_width) as f32
 }
 
+/// Shared `BinGrid` for ITK-convention thresholding bin lookups (#1468).
+pub(crate) fn itk_bin_grid(
+    x_min: f32,
+    bin_width: f64,
+    n_bins: usize,
+) -> Option<BinGrid<ClampOutOfRange>> {
+    BinGrid::<ClampOutOfRange>::with_width(x_min, bin_width, n_bins).ok()
+}
+
 // ── Histogram construction helper ──────────────────────────────────────────────
 
 /// Build the ITK-convention histogram with `num_bins` bins over `[x_min, x_max]`.

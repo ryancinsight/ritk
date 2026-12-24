@@ -34,7 +34,9 @@
 use ritk_image::tensor::Backend;
 use ritk_image::Image;
 
-use super::auto_threshold::{bin_center, itk_bin_width, threshold_from_slice, AutoThreshold};
+use super::auto_threshold::{
+    bin_center, itk_bin_grid, itk_bin_width, threshold_from_slice, AutoThreshold,
+};
 
 // ── Public API ─────────────────────────────────────────────────────────────────
 
@@ -142,11 +144,10 @@ impl AutoThreshold for LiThreshold {
         }
 
         let bin_width = itk_bin_width(x_min, x_max, n_bins);
+        let grid = itk_bin_grid(x_min, bin_width, n_bins);
         let x_lo = x_min as f64;
         let center = |i: usize| x_lo + (i as f64 + 0.5) * bin_width;
-        let index_of = |v: f64| -> usize {
-            (((v - x_lo) / bin_width).floor().max(0.0) as usize).min(n_bins - 1)
-        };
+        let index_of = |v: f64| -> usize { grid.and_then(|g| g.index_f64(v)).unwrap_or(0) };
 
         // Inclusive prefix sums of frequency and centre-weighted frequency for
         // O(1) background/foreground means at any split bin.
