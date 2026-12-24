@@ -6,7 +6,7 @@ mod stack;
 mod stack_tests;
 pub(super) mod tilt;
 
-pub use policy::{CtStackPolicy, CtTrajectoryPolicy, OutOfFieldFill, CT_AIR_HU};
+pub use policy::{CtStackPolicy, CtTrajectoryPolicy, OutOfFieldFill};
 pub use stack::CtStackGeometry;
 
 use aequitas::systems::si::quantities::Length;
@@ -46,9 +46,9 @@ pub struct DecodedDicomSeries {
     /// Whether voxel planes were mapped onto a new uniform grid rather than
     /// retaining a direct one-to-one index into the source instances.
     pub resampled_slice_grid: bool,
-    /// Stored-integer padding samples. Finite calibrated values are retained.
-    /// Voxels outside every acquired CT plane are marked too and hold the
-    /// [`OutOfFieldFill`] value.
+    /// Stored-integer padding samples and voxels outside every acquired CT
+    /// plane. Neither is a measurement, so both hold the [`OutOfFieldFill`]
+    /// value, by default [`ritk_dicom::modality_air`].
     pub padding: StoredPaddingMask,
     /// Acquired-plane geometry of a CT series, measured before reconstruction.
     pub ct_stack: Option<CtStackGeometry>,
@@ -304,6 +304,7 @@ fn reconstruct(
         budget,
         "DICOM decoded volume",
     )?;
+    let fill = policy.fill.value_for(metadata.modality.as_deref());
     let mut source_padding = decode_slices_into(&mut decoded, slices, &parser_budget, input_frame)?;
     if let Some(plan) = &plan {
         tracing::warn!(
@@ -311,12 +312,11 @@ fn reconstruct(
             width,
             "Rectifying CT in-plane displacement from image positions"
         );
-        let fill = policy.fill.value_for(metadata.modality.as_deref());
         (decoded, source_padding) =
             plan.apply(&decoded, &source_padding, [rows, cols], fill, budget)?;
     }
     let mut slice_sources = None;
-    let (volume, final_depth, padding) = if needs_resample {
+    let (mut volume, final_depth, padding) = if needs_resample {
         let positions = resample_positions.as_ref().ok_or_else(|| {
             anyhow!("resample positions missing despite resample-required series")
         })?;
@@ -335,6 +335,7 @@ fn reconstruct(
     } else {
         (decoded, depth, source_padding)
     };
+    padding.fill_marked(&mut volume, fill);
 
     let mut metadata = match source {
         Cow::Borrowed(metadata) => metadata.clone_without_part10_bytes(),

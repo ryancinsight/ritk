@@ -53,11 +53,13 @@ fn direct_stack_owns_one_volume_and_separate_packed_padding_masks() -> Result<()
         assert!(rejected
             .err()
             .is_some_and(|e| e.to_string().contains("peak decoded workspace")));
+        // The padded first sample holds CT air, not its rescaled -2048 (#1570).
+        let first = if padded { -1000. } else { -2048. };
         for decoded in [borrowed, owned] {
             assert_eq!(decoded.shape, [2, 2, 3]);
             assert_eq!(
                 decoded.volume,
-                [-2048., -1024., -1023., 0., 1., 1., -2048., -1024., -1023., 0., 1., 2.]
+                [first, -1024., -1023., 0., 1., 1., first, -1024., -1023., 0., 1., 2.]
             );
             for i in 0..12 {
                 assert_eq!(decoded.padding.is_padding(i), Some(padded && i % 6 == 0));

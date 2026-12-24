@@ -226,6 +226,8 @@ impl StandaloneCt {
             "standalone CT",
         )?;
         let padding = decode_pixels_from_object(&self.object, &metadata.slices[0], &mut volume)?;
+        let fill = super::OutOfFieldFill::default().value_for(metadata.modality.as_deref());
+        padding.fill_marked(&mut volume, fill);
         Ok(DecodedDicomSeries {
             volume,
             shape: [1, rows, cols],

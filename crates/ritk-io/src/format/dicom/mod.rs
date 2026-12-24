@@ -99,7 +99,7 @@ pub use reader::{
     scan_dicom_stack_from_files, CtStackGeometry, CtStackPolicy, CtTrajectoryPolicy,
     DecodedDicomSeries, DicomReadBudget, DicomReadMetadata, DicomSliceMetadata,
     DicomStoredImportError, DicomStoredSeries, OutOfFieldFill, PatientPosition, Radioactivity,
-    ScannedDicomSeries, CT_AIR_HU, DICOM_STORED_SOURCE,
+    ScannedDicomSeries, DICOM_STORED_SOURCE,
 };
 pub use reader::{
     image_sort_permutation, parse_dicom_time_of_day, DicomClockTime, ImageSortMode, ImageSortRecord,

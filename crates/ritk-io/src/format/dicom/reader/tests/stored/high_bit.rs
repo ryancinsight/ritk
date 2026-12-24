@@ -77,7 +77,9 @@ fn readers_extract_each_slices_stored_field_before_classifying_padding() -> anyh
             let stored = load_dicom_series_stored(series, &budget)?;
             let _assert = tracing::info_span!("assert", signed).entered();
             for (i, &sample) in volume.iter().enumerate() {
-                assert_eq!(sample, f32::from(expected[i % 4]));
+                // The padded samples 4 and 5 hold CT air (#1570).
+                let air = matches!(i, 4 | 5).then_some(-1000.0);
+                assert_eq!(sample, air.unwrap_or(f32::from(expected[i % 4])));
                 assert_eq!(
                     stored.series().volumes()[0].samples().integer_at(i),
                     Some(i128::from(expected[i % 4]))

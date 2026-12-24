@@ -8,9 +8,6 @@ use anyhow::{bail, Result};
 use super::stack::CtStackGeometry;
 use super::DicomReadMetadata;
 
-/// Air on the Hounsfield scale, which defines water as 0 HU and air as −1000 HU.
-pub const CT_AIR_HU: f64 = -1000.0;
-
 /// How reconstruction admits a CT stack whose plane origins leave the slice
 /// normal through the first origin (gantry tilt, shear or table drift).
 ///
@@ -45,14 +42,17 @@ pub enum CtTrajectoryPolicy {
     },
 }
 
-/// Value written into reconstructed voxels that no acquired plane covers.
+/// Value written into decoded voxels that hold no data: reconstructed voxels
+/// that no acquired plane covers and stored pixel padding (PS3.3 C.7.5.1.1.2).
 ///
-/// Such voxels are also marked in the decoded padding mask, so a consumer
-/// that needs to tell fill from tissue can still do so.
+/// Both are marked in the decoded padding mask, so a consumer that needs to
+/// tell fill from tissue can still do so. ritk-dicom's `read_series` writes
+/// the same default, [`ritk_dicom::modality_air`], into its padding.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 #[non_exhaustive]
 pub enum OutOfFieldFill {
-    /// The modality's air value: [`CT_AIR_HU`] for CT and 0 otherwise.
+    /// The modality's air value, [`ritk_dicom::modality_air`]: −1000 HU for
+    /// CT and 0 otherwise.
     #[default]
     ModalityAir,
     /// A Hounsfield value, for CT series.
@@ -66,8 +66,7 @@ impl OutOfFieldFill {
     #[must_use]
     pub fn value_for(self, modality: Option<&str>) -> f32 {
         match self {
-            Self::ModalityAir if modality == Some("CT") => CT_AIR_HU as f32,
-            Self::ModalityAir => 0.0,
+            Self::ModalityAir => ritk_dicom::modality_air(modality),
             Self::Hounsfield(hu) => hu.into_hu() as f32,
             Self::Value(value) => value,
         }
@@ -80,7 +79,7 @@ impl OutOfFieldFill {
 pub struct CtStackPolicy {
     /// Which acquired trajectories are admitted.
     pub trajectory: CtTrajectoryPolicy,
-    /// Value of voxels outside every acquired plane.
+    /// Value of voxels outside every acquired plane and of stored padding.
     pub fill: OutOfFieldFill,
 }
 

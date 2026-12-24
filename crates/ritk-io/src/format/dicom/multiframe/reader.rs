@@ -13,6 +13,7 @@ pub use mr::{
     MrStack,
 };
 mod pet;
+mod rectify;
 mod volume;
 
 pub(crate) use header::parse_ds_backslash;

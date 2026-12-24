@@ -104,12 +104,15 @@ fn enhanced_ct_marks_signed_and_unsigned_padding_with_and_without_a_range_limit(
             assert_eq!(volume.shape, [2, 2, 4]);
             for (index, (&sample, &stored)) in volume.data.iter().zip(&values).enumerate() {
                 let case = format!("signed={signed} limited={limited} voxel {index}");
-                assert_eq!(sample, stored as f32 - 1024.0, "calibrated {case}");
-                assert_eq!(
-                    volume.padding.is_padding(index),
-                    Some(range.contains(&stored)),
-                    "{case}"
-                );
+                let padded = range.contains(&stored);
+                // Padding is no data and reads as CT air (#1570).
+                let calibrated = if padded {
+                    -1000.0
+                } else {
+                    stored as f32 - 1024.0
+                };
+                assert_eq!(sample, calibrated, "calibrated {case}");
+                assert_eq!(volume.padding.is_padding(index), Some(padded), "{case}");
             }
             assert_eq!(volume.padding.is_padding(values.len()), None);
         }
@@ -203,8 +206,9 @@ fn compressed_enhanced_pet_padding_is_marked_and_withholds_suv() {
         write_compressed_enhanced_pet(&path, &syntax);
         let volume = load_dicom_multiframe_flat(&path).expect("load Enhanced PET");
         let case = syntax.uid();
-        // Stored 1..=4 calibrate to 7 * stored + 11; stored 3 is padding.
-        assert_eq!(volume.data, [18.0, 25.0, 32.0, 39.0], "{case}");
+        // Stored 1..=4 calibrate to 7 * stored + 11; stored 3 is padding,
+        // which holds PET's air value, 0 (#1570).
+        assert_eq!(volume.data, [18.0, 25.0, 0.0, 39.0], "{case}");
         let marks: Vec<_> = (0..4).map(|i| volume.padding.is_padding(i)).collect();
         assert_eq!(
             marks,

@@ -1,4 +1,5 @@
-//! Stored padding is marked on decode and is not blended by z-resampling.
+//! Stored padding is marked on decode, holds the modality's air value and is
+//! not blended by z-resampling.
 #![expect(clippy::unwrap_used, reason = "test fixture setup")]
 
 use super::super::resampling::resample_frames_and_padding;
@@ -225,9 +226,13 @@ fn assert_marks(signed: bool, syntax: &TransferSyntaxKind) {
     assert_eq!(decoded.shape, [1, 4, 4]);
     assert_eq!(decoded.volume.len(), 16);
     for (index, (&sample, &pad)) in decoded.volume.iter().zip(&expected).enumerate() {
-        let stored = values[index];
-        assert_eq!(sample, stored as f32 - 1024.0, "calibrated sample {index}");
-        assert!(sample.is_finite(), "padding stays a finite stored value");
+        // Padding is no data and reads as CT air, as in ritk-dicom (#1570).
+        let calibrated = if pad {
+            -1000.0
+        } else {
+            values[index] as f32 - 1024.0
+        };
+        assert_eq!(sample, calibrated, "calibrated sample {index}");
         assert_eq!(
             decoded.padding.is_padding(index),
             Some(pad),

@@ -8,6 +8,7 @@ pub use domain::{
     VtkStructuredGrid, VtkUnstructuredGrid,
 };
 pub use format::analyze::{read_analyze, write_analyze, AnalyzeReader, AnalyzeWriter};
+pub use format::dicom::OutOfFieldFill;
 pub use format::dicom::{
     anonymize_dicom_directory, anonymize_dicom_directory_verified,
     anonymize_dicom_directory_with_source_paths, anonymize_dicom_file,
@@ -58,7 +59,6 @@ pub use format::dicom::{
 pub use format::dicom::{file_set_index_fixture, write_dynamic_gated_pet_concatenation};
 pub use format::dicom::{BodyWeightSuvVolume, Radioactivity};
 pub use format::dicom::{DicomPixelAspect, DicomPixelAspectError, DicomPixelAspectSource};
-pub use format::dicom::{OutOfFieldFill, CT_AIR_HU};
 #[cfg(not(target_arch = "wasm32"))]
 pub use format::dicomweb::{DicomWebClient, QidoSearchParams, StowFailure, StowResponse};
 pub use format::jpeg::{read_jpeg_color_to_volume, JpegColorReader};
@@ -88,6 +88,7 @@ pub use format::vtk::{
     write_obj_mesh, write_ply_ascii, write_ply_binary_le, write_stl_ascii, write_stl_binary,
     write_vtk_polydata, write_vtp_polydata,
 };
+pub use ritk_dicom::{ct_air, modality_air};
 
 mod dispatch;
 pub use dispatch::{

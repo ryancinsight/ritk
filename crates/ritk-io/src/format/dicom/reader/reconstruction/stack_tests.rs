@@ -1,7 +1,7 @@
 //! Hand-derived stack measurements for #1570. Every expected value below is
 //! computed in the comment beside it from the synthetic plane geometry.
 
-use super::{CtStackGeometry, CtStackPolicy, CtTrajectoryPolicy, OutOfFieldFill, CT_AIR_HU};
+use super::{CtStackGeometry, CtStackPolicy, CtTrajectoryPolicy, OutOfFieldFill};
 use crate::format::dicom::reader::types::{DicomReadMetadata, DicomSliceMetadata};
 use aequitas::systems::ct::StandardHu;
 use aequitas::systems::si::quantities::{Angle, Length};
@@ -147,7 +147,7 @@ fn unmeasurable_or_non_ct_stacks_have_no_report() {
 #[test]
 fn fill_defaults_to_the_modality_air_value() {
     assert_eq!(OutOfFieldFill::default().value_for(Some("CT")), -1000.);
-    assert_eq!(CT_AIR_HU, -1000.);
+    assert_eq!(crate::ct_air().into_hu(), -1000.);
     assert_eq!(OutOfFieldFill::default().value_for(Some("MR")), 0.);
     let hu = StandardHu::try_from_hu(-1024.).expect("finite");
     assert_eq!(OutOfFieldFill::Hounsfield(hu).value_for(Some("CT")), -1024.);
