@@ -10,7 +10,11 @@ import unittest
 from pathlib import Path
 from typing import Callable
 
-from python_api_drift_report import EXPECTED_TOP_LEVEL_EXPORTS
+from python_api_drift_report import (
+    EXPECTED_TOP_LEVEL_EXPORTS,
+    SIGNATURE_CHECKED_MODULES,
+    signature_drift,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 PYTHON_CRATE = ROOT / "crates" / "ritk-python"
@@ -162,6 +166,23 @@ def test_registered_functions_have_stub_and_smoke_coverage() -> None:
         )
 
 
+def test_registered_classes_and_parameters_match_stub() -> None:
+    # #1651: the SyN and atlas stubs listed flat keyword arguments while the
+    # bindings take an ``opts`` object, and the option classes were missing.
+    for module_name in SIGNATURE_CHECKED_MODULES:
+        paths = MODULES[module_name]
+        registered = parse_registered_functions(paths["rust"])
+        missing_classes, parameter_drift = signature_drift(
+            paths["rust"], paths["stub"], registered
+        )
+        assert not missing_classes, (
+            f"{module_name}: registered classes missing from stub: {missing_classes}"
+        )
+        assert not parameter_drift, (
+            f"{module_name}: stub parameters differ from the bindings: {parameter_drift}"
+        )
+
+
 def test_top_level_package_exports_and_metadata_are_consistent() -> None:
     top_level_exports = parse_top_level_reexports(TOP_LEVEL_INIT)
     top_level_stub_exports = parse_top_level_stub_reexports(TOP_LEVEL_STUB)
@@ -202,9 +223,11 @@ class TestPythonApiDriftReport(unittest.TestCase):
         report = Path(__file__).resolve().with_name("python_api_drift_report.py")
         inputs = [report, TOP_LEVEL_INIT, TOP_LEVEL_STUB, SMOKE_TEST]
         for paths in MODULES.values():
-            inputs.extend((paths["rust"], paths["stub"]))
+            inputs.append(paths["stub"])
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            # The signature check reads every binding source for class names.
+            shutil.copytree(SRC_DIR, root / SRC_DIR.relative_to(ROOT))
             for source in inputs:
                 target = root / source.relative_to(ROOT)
                 target.parent.mkdir(parents=True, exist_ok=True)
