@@ -8,11 +8,18 @@
 
 # CHANGELOG
 
-## ritk-annotation 0.9.1 and ritk-segmentation 0.9.1 (unreleased)
+## ritk-annotation 0.9.1, ritk-segmentation 0.9.1, ritk-statistics 0.11.1 and ritk-image 0.10.1 (unreleased)
 
 ### Added
 
-- [minor] `ritk_segmentation::LabelMap<D>`, `LabelObject<D>` and `LabelLine<D>`: ITK's label map object model, with label objects stored as run-length encoded lines on the label image's grid (shape, origin, spacing, direction and coordinate map). `LabelMap::from_label_image` and `to_label_image` convert both ways (`LabelImageToLabelMapFilter`, `LabelMapToLabelImageFilter`); `shape_attributes` and `intensity_attributes` return the `ritk-statistics` label shape and intensity statistics per object; `relabel_consecutive`, `relabel_by_size`, `keep_largest` and `aggregate` follow `RelabelLabelMapFilter`, `RelabelComponentImageFilter`, `ShapeKeepNObjectsLabelMapFilter` and `AggregateLabelMapFilter` ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+- [minor] `ritk_segmentation::LabelMap<D>`, `LabelObject<D>` and `LabelLine<D>`: ITK's label map object model, with label objects stored as run-length encoded lines on the label image's grid (shape, origin, spacing, direction and coordinate map). `LabelMap::from_label_image` and `to_label_image` convert both ways (`LabelImageToLabelMapFilter`, `LabelMapToLabelImageFilter`); `shape_attributes` and `intensity_attributes` measure each object from its lines with the `ritk-statistics` run kernels, without painting the grid (overlapping objects each count their shared voxels, as in ITK); `relabel_consecutive`, `relabel_by_size`, `keep_largest` and `aggregate` follow `RelabelLabelMapFilter`, `RelabelComponentImageFilter`, `ShapeKeepNObjectsLabelMapFilter` and `AggregateLabelMapFilter` ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+
+- [minor] `ritk_statistics::try_for_each_run`, `label_intensity_statistics_of_runs` and `label_shape_statistics_extended_of_runs`: label intensity and shape statistics of one label from flat voxel runs, the kernels the label image functions now use too ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+- [minor] `ritk_image::PhysicalSpace`: a borrowed origin, spacing, direction and coordinate map that owns the same-physical-space check; `Image::physical_space` and `LabelMap::physical_space` return it ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+
+### Changed
+
+- [patch] `compute_label_intensity_statistics_from_slices` looks up each label once per run instead of per voxel, and `compute_label_shape_statistics_extended(_from_slices)` measures each label from its runs (closed-form moments, interval-overlap Crofton and boundary tests) instead of per-voxel index lists, in parallel over labels. Counts, centroids, perimeters and Feret diameters are unchanged; moment-derived values agree to 1e-12 relative ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
 
 ### Deprecated
 
