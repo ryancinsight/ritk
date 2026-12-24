@@ -10,8 +10,10 @@ impl LoadedVolume {
         if self.channels == 0 || depth_index >= depth || row >= rows || column >= cols {
             return false;
         }
-        let Some(index) = (depth_index * rows + row)
-            .checked_mul(cols)
+        let Some(index) = depth_index
+            .checked_mul(rows)
+            .and_then(|row_offset| row_offset.checked_add(row))
+            .and_then(|plane| plane.checked_mul(cols))
             .and_then(|plane| plane.checked_add(column))
         else {
             return false;
