@@ -45,6 +45,24 @@ const fn tags<const A: usize, const B: usize, const C: usize>(
 static DEFAULT_PATTERN: LazyLock<Result<SubjectIdPattern, SubjectIdError>> =
     LazyLock::new(|| SubjectIdPattern::new(SunriseIiProfile::DEFAULT_SUBJECT_ID_PATTERN));
 
+static TABLE_A: LazyLock<Vec<(Tag, TagAction)>> = LazyLock::new(|| {
+    let mut actions: Vec<(Tag, TagAction)> = SunriseIiProfile::TABLE_A_EMPTY
+        .iter()
+        .map(|&(tag, _)| (tag, TagAction::Empty))
+        .chain(
+            SunriseIiProfile::TABLE_A_REMOVE
+                .iter()
+                .chain(&SunriseIiProfile::FREE_TEXT_REMOVE)
+                .map(|&tag| (tag, TagAction::Remove)),
+        )
+        .collect();
+    actions.sort_unstable_by_key(|&(tag, _)| tag);
+    actions
+});
+
+static TAG_ACTIONS: LazyLock<Vec<(Tag, TagAction)>> =
+    LazyLock::new(|| SunriseIiProfile::BASE.tag_actions_with(&TABLE_A));
+
 /// The SUNRISE-II profile, with the subject code format as its one setting.
 #[derive(Debug, Clone, Default)]
 pub struct SunriseIiProfile {
@@ -187,27 +205,16 @@ impl SunriseIiProfile {
     }
 
     /// Table A as sorted per-tag overrides: Empty, then Remove for Table A
-    /// and the removed free text.
+    /// and the removed free text. Built once and shared by every session.
     #[must_use]
-    pub fn table_a() -> Vec<(Tag, TagAction)> {
-        let mut actions: Vec<(Tag, TagAction)> = Self::TABLE_A_EMPTY
-            .iter()
-            .map(|&(tag, _)| (tag, TagAction::Empty))
-            .chain(
-                Self::TABLE_A_REMOVE
-                    .iter()
-                    .chain(&Self::FREE_TEXT_REMOVE)
-                    .map(|&tag| (tag, TagAction::Remove)),
-            )
-            .collect();
-        actions.sort_unstable_by_key(|&(tag, _)| tag);
-        actions
+    pub fn table_a() -> &'static [(Tag, TagAction)] {
+        &TABLE_A
     }
 
-    /// [`Self::BASE`] with [`Self::table_a`] applied on top.
+    /// [`Self::BASE`] with [`Self::table_a`] applied on top, built once.
     #[must_use]
-    pub fn tag_actions() -> Vec<(Tag, TagAction)> {
-        Self::BASE.tag_actions_with(&Self::table_a())
+    pub fn tag_actions() -> &'static [(Tag, TagAction)] {
+        &TAG_ACTIONS
     }
 
     /// Table B, the §6.2/§6.4 verbatim attributes and the §6.3 replaced UIDs.
@@ -237,7 +244,6 @@ impl SunriseIiProfile {
     pub fn session(&self, id: SubjectId) -> Result<SunriseIiSession, SaltError> {
         Ok(SunriseIiSession {
             options: Self::options(id)?,
-            actions: Self::tag_actions(),
             id,
         })
     }
@@ -257,7 +263,6 @@ impl SunriseIiProfile {
 /// One SUNRISE-II export batch. `Debug` omits the subject code and the salt.
 pub struct SunriseIiSession {
     options: AnonymizeOptions,
-    actions: Vec<(Tag, TagAction)>,
     id: SubjectId,
 }
 
@@ -279,7 +284,8 @@ impl SunriseIiSession {
             .iter()
             .filter_map(|&tag| object.remove_element(tag))
             .collect();
-        let (mut copy, result) = anonymize_with_actions(object, &self.options, &self.actions)?;
+        let (mut copy, result) =
+            anonymize_with_actions(object, &self.options, SunriseIiProfile::tag_actions())?;
         for element in clock {
             copy.put(element);
         }
@@ -296,7 +302,7 @@ impl SunriseIiSession {
     /// file meta UIDs and the §6.5 allowlist. Empty means the copy passes.
     #[must_use]
     pub fn verify(&self, source: &DicomFile, copy: &DicomFile) -> Vec<VerifyIssue> {
-        let mut issues = check_tag_actions(copy, &SunriseIiProfile::table_a());
+        let mut issues = check_tag_actions(copy, SunriseIiProfile::table_a());
         issues.extend(
             SunriseIiProfile::TABLE_A_EMPTY
                 .iter()

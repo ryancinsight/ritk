@@ -315,3 +315,31 @@ fn transfer_syntax_allowlist_and_configurable_code_format() {
         Some(SubjectIdError::Format)
     );
 }
+
+/// §6.5: the five receiver encodings pass; lossy JPEG, JPEG-LS near-lossless,
+/// JPEG 2000 (both modes), HT-JPEG 2000 and non-first-order JPEG Lossless fail.
+#[test]
+fn receiver_allowlist_admits_exactly_the_five_section_6_5_syntaxes() {
+    let policy = SunriseIiProfile::transfer_syntaxes();
+    for (uid, allowed) in [
+        ("1.2.840.10008.1.2", true),
+        ("1.2.840.10008.1.2.1", true),
+        ("1.2.840.10008.1.2.5", true),
+        ("1.2.840.10008.1.2.4.70", true),
+        ("1.2.840.10008.1.2.4.80", true),
+        ("1.2.840.10008.1.2.4.50", false),
+        ("1.2.840.10008.1.2.4.51", false),
+        ("1.2.840.10008.1.2.4.57", false),
+        ("1.2.840.10008.1.2.4.81", false),
+        ("1.2.840.10008.1.2.4.90", false),
+        ("1.2.840.10008.1.2.4.91", false),
+        ("1.2.840.10008.1.2.4.201", false),
+        ("1.2.840.10008.1.2.2", false),
+    ] {
+        assert_eq!(
+            policy.allows(&ritk_dicom::TransferSyntaxKind::from_uid(uid)),
+            allowed,
+            "{uid}"
+        );
+    }
+}

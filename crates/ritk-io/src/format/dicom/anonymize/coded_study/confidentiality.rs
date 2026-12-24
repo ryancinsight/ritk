@@ -42,7 +42,7 @@ fn check_targets(data: &Dataset, code: &str, root: bool) -> Result<(), CodedExpo
 
 pub(super) fn verify(data: &Dataset, code: &str) -> Result<(), CodedExportError> {
     check_targets(data, code, true)?;
-    match check_tag_actions(data, &SunriseIiProfile::table_a()).first() {
+    match check_tag_actions(data, SunriseIiProfile::table_a()).first() {
         Some(VerifyIssue::ActionNotApplied { tag, .. }) => Err(CodedExportError::Attribute(*tag)),
         Some(_) => Err(CodedExportError::Verification),
         None => Ok(()),

@@ -5,7 +5,6 @@
 use super::super::verify::UidConsistency;
 use super::super::{
     anonymize_object, anonymize_with_actions, AnonymizeOptions, AnonymizeResult, SunriseIiProfile,
-    TagAction,
 };
 use super::{
     clock::{StudyClock, DATE, TIME},
@@ -189,7 +188,6 @@ pub(crate) struct Audit {
     identity: Option<[Option<String>; 6]>,
     uids: UidConsistency,
     study: Option<String>,
-    actions: Option<Vec<(Tag, TagAction)>>,
 }
 
 impl Audit {
@@ -279,11 +277,9 @@ pub(in crate::format::dicom::anonymize) fn rewrite(
         let (file, changes) = anonymize_object(source, options)?;
         return Ok((file, changes, None));
     };
-    // Construct the sorted per-export policy once: Table A overrides
-    // Enhanced, including tags it would otherwise leave empty or retain.
-    let actions = audit
-        .actions
-        .get_or_insert_with(SunriseIiProfile::tag_actions);
+    // Table A overrides Enhanced, including tags it would otherwise leave
+    // empty or retain; the sorted list is built once per process.
+    let actions = SunriseIiProfile::tag_actions();
     // Exempt only the top-level clock. Nested timestamps still follow Enhanced.
     let mut working = source.clone();
     for tag in [DATE, TIME] {
