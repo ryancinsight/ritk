@@ -37,6 +37,27 @@
 
 - [minor] `StoredPaddingMask::fill_marked` writes one value into every marked sample, skipping unmarked 64-sample words (#1570).
 
+## ritk-annotation 0.9.1, ritk-segmentation 0.9.1, ritk-statistics 0.11.1 and ritk-image 0.10.1 (unreleased)
+
+### Added
+
+- [minor] `ritk_segmentation::LabelMap<D>`, `LabelObject<D>` and `LabelLine<D>`: ITK's label map object model, with label objects stored as run-length encoded lines on the label image's grid (shape, origin, spacing, direction and coordinate map). `LabelMap::from_label_image` and `to_label_image` convert both ways (`LabelImageToLabelMapFilter`, `LabelMapToLabelImageFilter`); `shape_attributes` and `intensity_attributes` measure each object from its lines with the `ritk-statistics` run kernels, without painting the grid (overlapping objects each count their shared voxels, as in ITK); `relabel_consecutive`, `relabel_by_size`, `keep_largest` and `aggregate` follow `RelabelLabelMapFilter`, `RelabelComponentImageFilter`, `ShapeKeepNObjectsLabelMapFilter` and `AggregateLabelMapFilter` ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+
+- [minor] `ritk_statistics::try_for_each_run`, `label_intensity_statistics_of_runs` and `label_shape_statistics_extended_of_runs`: label intensity and shape statistics of one label from flat voxel runs, the kernels the label image functions now use too. The run functions return `Result<Option<_>, StatisticsError>`: a run past the intensity buffer or grid is `StatisticsError::RunOutOfBounds`, and a grid whose voxel count overflows `usize` is `StatisticsError::GridTooLarge` ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+- [minor] `ritk_image::PhysicalSpace`: a borrowed origin, spacing, direction and coordinate map that owns the same-physical-space check; `Image::physical_space` and `LabelMap::physical_space` return it ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+
+### Changed
+
+- [patch] `compute_label_intensity_statistics_from_slices` looks up each label once per run instead of per voxel, and `compute_label_shape_statistics_extended(_from_slices)` measures each label from its runs (exact integer moment sums, interval-overlap Crofton intercepts, and Feret pairs only among the per-slice convex-hull vertices of the row ends) instead of per-voxel index lists, in parallel over labels. Counts, centroids, perimeters and Feret diameters are bit-identical to before on 543 test objects; principal moments, flatness and elongation of non-degenerate objects differ by at most 2.4e-10 relative, which is the previous solver's error (see Fixed). A radius-60 sphere takes 0.03 s instead of 1.2 s. Each row's neighbour rows for the Crofton intercepts come from forward cursors in one sweep instead of a binary search over all runs per lookup, so a solid 2048³ cube takes 1.1 s instead of 22 s ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+
+### Fixed
+
+- [patch] Label shape statistics (`compute_label_shape_statistics_extended(_from_slices)`, `label_shape_statistics_extended_of_runs`, `LabelMap::shape_attributes`) take principal moments from exact integer covariance sums and `ritk_spatial::symmetric_eigen_3x3` instead of a private Cardano solver, and report a moment at or below 64ε·λ₂ as 0. Flat and linear objects no longer return noise (a single slice gave flatness ≈ 7e7). **Behaviour change:** as in ITK `ShapeLabelMapFilter`, flatness is 0 when λ₀ = 0 and elongation is 0 when λ₁ = 0, where exactly zero moments previously gave 1.0; code that relied on the previously documented `flatness ≥ 1` and `elongation ≥ 1` must handle 0 for single-slice, linear and single-voxel objects. On a test object with two nearly equal moments, the moments are within 1.7e-13 relative of the exact rational values, where the old solver was 2.4e-10 off ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+
+### Deprecated
+
+- [minor] `ritk_annotation::LabelMap` is renamed `LabelImage` (module `label_map` is now `label_image`): it is a dense label image for the label editor, not ITK's label map. `LabelMap` and `ritk_annotation::label_map` stay as deprecated aliases for one minor release and are removed in the next minor [major]. `ritk-io`'s DICOM-SEG and RT-STRUCT converters and `ritk-snap` take and return `LabelImage` ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+
 ## ritk-filter 0.10.0 (unreleased)
 
 ### Breaking
@@ -2503,6 +2524,7 @@ The cohort release publishes these with the 0.7.0 bump; see [compatibility notes
   allowlist, and dedicated hosted workflow. Ordinary manifest/source scans and
   dependency-tree checks now enforce the provider-only boundary without
   retaining migration-era tooling.
+
 ## [Unreleased] — Leto source identity (DEP-672-02)
 
 ### Fixed
@@ -6894,6 +6916,7 @@ reduces to deinterleave → scalar filter per channel → reinterleave.
 
 ### Removed
 - Dead `decode_packet_header` single-code-block path, `CblkPacketInfo`/`CblkHeaderInfo`, and unused `DecodedBlock::width/height`.
+
 ## [0.66.0] — 2026-06-12 (Sprint 369: Native JPEG-LS codec — CharLS elimination, NEAR support, zero C/C++ FFI)
 
 ### Added
@@ -6999,6 +7022,7 @@ reduces to deinterleave → scalar filter per channel → reinterleave.
 - `ritk-registration`: `DiffeomorphicSSMMorph::integration_steps` field removed (`#[allow(dead_code)]`; stored but never used in live computation).
 - `ritk-core`: Dead `let _device` bindings removed from `histogram_matching.rs` and `nyul_udupa.rs`.
 - `ritk-filter`: Stale doc claims in `deconvolution/helpers.rs` (referenced non-existent `convolve_2d`/`convolve_3d`) and `deconvolution/mod.rs` (claimed `apply_2d`/`apply_3d` API) corrected.
+
 ## [0.62.0] — 2026-06-11 (Sprint 365: Architecture Hardening Round 4 — COMPAT · NAMING · SSOT · SRP · DRY · DIP · ENUM)
 
 ### Removed
@@ -9559,6 +9583,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning follows [Semantic Versioning 2.0.0](https://semver.org/).
 
 <!-- ──────────────────────────────────────────── -->
+
 ## [Unreleased]
 
 - [patch] The pinned Apollo provider now gates AVX/FMA Stockham modules and
@@ -10016,6 +10041,7 @@ Versioning follows [Semantic Versioning 2.0.0](https://semver.org/).
 - `cargo test -p ritk-io --lib`: 308 passed
 
 <!-- ──────────────────────────────────────────── -->
+
 ## [Unreleased]
 
 ### Added
@@ -10079,6 +10105,7 @@ All changes are verification, documentation, and artifact updates. No breaking c
 
 ### Declared Capabilities
 ✓ Full DICOM viewer parity with ITK-SNAP (core features); ✓ ITK filter parity >90%; ✓ SimpleITK parity via ritk-core + Python; ✓ ANTS parity (demons, SyN, LDDMM); ✓ ImageJ parity (filters, morphology)
+
 ## [0.33.0] - 2026 - Sprint 151
 
 ### Summary
@@ -10114,6 +10141,7 @@ Verification and completion sprint. Comprehensive feature coverage achieved acro
 - Batch processing UI
 - JPEG-LS end-to-end real-data validation
 - Advanced ITK filters (wavelets, texture analysis)
+
 ## [0.32.0] - 2026 - Sprint 150
 
 ### Added

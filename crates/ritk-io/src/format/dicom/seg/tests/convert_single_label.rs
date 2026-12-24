@@ -5,14 +5,14 @@ use ritk_core::rejection::assert_rejects;
 
 #[test]
 fn test_label_map_to_dicom_seg_identity_single_label() {
-    use ritk_annotation::{LabelMap, LabelTable};
+    use ritk_annotation::{LabelImage, LabelTable};
 
     let mut table = LabelTable::new();
     table
         .add_label(1, "Label 1", RgbaBytes::new(255, 0, 0, 255))
         .unwrap();
 
-    let map = LabelMap::from_data([2, 2, 2], vec![1u32; 8], table).unwrap();
+    let map = LabelImage::from_data([2, 2, 2], vec![1u32; 8], table).unwrap();
     let origin = [0.0, 0.0, 0.0];
     let spacing = [1.0, 1.0, 1.0];
     let direction = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
@@ -37,7 +37,7 @@ fn test_label_map_to_dicom_seg_identity_single_label() {
 
 #[test]
 fn test_label_map_to_dicom_seg_background_excluded() {
-    use ritk_annotation::{LabelMap, LabelTable};
+    use ritk_annotation::{LabelImage, LabelTable};
 
     let mut table = LabelTable::new();
     table
@@ -45,7 +45,7 @@ fn test_label_map_to_dicom_seg_background_excluded() {
         .unwrap();
 
     let data = vec![0, 0, 1, 1];
-    let map = LabelMap::from_data([1, 2, 2], data, table).unwrap();
+    let map = LabelImage::from_data([1, 2, 2], data, table).unwrap();
     let origin = [0.0, 0.0, 0.0];
     let spacing = [1.0, 1.0, 1.0];
     let direction = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
@@ -63,14 +63,14 @@ fn test_label_map_to_dicom_seg_background_excluded() {
 
 #[test]
 fn test_label_map_to_dicom_seg_spatial_metadata() {
-    use ritk_annotation::{LabelMap, LabelTable};
+    use ritk_annotation::{LabelImage, LabelTable};
 
     let mut table = LabelTable::new();
     table
         .add_label(1, "A", RgbaBytes::new(255, 0, 0, 255))
         .unwrap();
 
-    let map = LabelMap::from_data([2, 2, 2], vec![1u32; 8], table).unwrap();
+    let map = LabelImage::from_data([2, 2, 2], vec![1u32; 8], table).unwrap();
     let origin = [10.0, 20.0, 30.0];
     let spacing = [2.0, 0.5, 1.5];
     let direction = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
@@ -107,10 +107,10 @@ fn test_label_map_to_dicom_seg_spatial_metadata() {
 
 #[test]
 fn test_label_map_to_dicom_seg_error_empty_geometry() {
-    use ritk_annotation::{LabelMap, LabelTable};
+    use ritk_annotation::{LabelImage, LabelTable};
 
     let table = LabelTable::new();
-    let map = LabelMap::new([1, 2, 2], table);
+    let map = LabelImage::new([1, 2, 2], table);
 
     let origin = [0.0, 0.0, 0.0];
     let spacing = [1.0, 1.0, 1.0];
@@ -122,10 +122,10 @@ fn test_label_map_to_dicom_seg_error_empty_geometry() {
 
 #[test]
 fn test_label_map_to_dicom_seg_error_no_foreground() {
-    use ritk_annotation::{LabelMap, LabelTable};
+    use ritk_annotation::{LabelImage, LabelTable};
 
     let table = LabelTable::new();
-    let map = LabelMap::from_data([2, 2, 2], vec![0u32; 8], table).unwrap();
+    let map = LabelImage::from_data([2, 2, 2], vec![0u32; 8], table).unwrap();
 
     let origin = [0.0, 0.0, 0.0];
     let spacing = [1.0, 1.0, 1.0];

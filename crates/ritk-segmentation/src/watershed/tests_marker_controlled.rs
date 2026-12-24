@@ -261,7 +261,7 @@ fn numeric_validation_errors_are_exact() {
         f32::NEG_INFINITY,
         -1.0,
         1.5,
-        MAX_EXACT_LABEL + 2.0,
+        MAX_EXACT_LABEL as f32 + 2.0,
     ] {
         let gradient = make_image_3d(vec![0.0, 1.0], [1, 1, 2]);
         let markers = make_image_3d(vec![1.0, value], [1, 1, 2]);
