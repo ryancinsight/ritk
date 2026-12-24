@@ -233,7 +233,11 @@ fn test_sub_mm_spacing_cfl_stable() {
             let rem = i % (dims[1] * dims[2]);
             let y = rem / dims[2];
             let x = rem % dims[2];
-            let sign = if (z + y + x) % 2 == 0 { 1.0 } else { -1.0 };
+            let sign = if (z + y + x).is_multiple_of(2) {
+                1.0
+            } else {
+                -1.0
+            };
             100.0 + 0.1 * sign
         })
         .collect();
@@ -254,12 +258,16 @@ fn test_sub_mm_spacing_cfl_stable() {
     }
 
     // Verify helper boundary values directly.
-    assert!((crate::diffusion::clamp_cfl_time_step(1.0, [1.0, 1.0, 1.0]) - 1.0 / 6.0).abs() < 1e-12);
+    assert!(
+        (crate::diffusion::clamp_cfl_time_step(1.0, [1.0, 1.0, 1.0]) - 1.0 / 6.0).abs() < 1e-12
+    );
     assert!(
         (crate::diffusion::clamp_cfl_time_step(0.0625, [0.5, 0.5, 0.5]) - 1.0 / 24.0).abs() < 1e-12
     );
     assert!(
         (crate::diffusion::clamp_cfl_time_step(0.0625, [0.4, 0.4, 0.4]) - 1.0 / 37.5).abs() < 1e-12
     );
-    assert!((crate::diffusion::clamp_cfl_time_step(0.0625, [1.0, 1.0, 1.0]) - 0.0625).abs() < 1e-12);
+    assert!(
+        (crate::diffusion::clamp_cfl_time_step(0.0625, [1.0, 1.0, 1.0]) - 0.0625).abs() < 1e-12
+    );
 }

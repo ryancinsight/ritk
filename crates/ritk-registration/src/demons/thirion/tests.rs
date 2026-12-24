@@ -225,22 +225,34 @@ fn anisotropic_spacing_matches_isotropic_voxel_displacement() {
     let thirion = ThirionDemonsRegistration::new(cfg.clone());
     assert_same(
         "thirion",
-        &thirion.register(&fixed, &moving, dims, iso).unwrap(),
-        &thirion.register(&fixed, &moving, dims, aniso).unwrap(),
+        &thirion
+            .register(&fixed, &moving, dims, iso)
+            .expect("valid dims and images"),
+        &thirion
+            .register(&fixed, &moving, dims, aniso)
+            .expect("valid dims and images"),
     );
 
     let symmetric = crate::demons::SymmetricDemonsRegistration::new(cfg.clone());
     assert_same(
         "symmetric",
-        &symmetric.register(&fixed, &moving, dims, iso).unwrap(),
-        &symmetric.register(&fixed, &moving, dims, aniso).unwrap(),
+        &symmetric
+            .register(&fixed, &moving, dims, iso)
+            .expect("valid dims and images"),
+        &symmetric
+            .register(&fixed, &moving, dims, aniso)
+            .expect("valid dims and images"),
     );
 
     let diffeo = crate::demons::DiffeomorphicDemonsRegistration::new(cfg.clone());
     assert_same(
         "diffeomorphic",
-        &diffeo.register(&fixed, &moving, dims, iso).unwrap(),
-        &diffeo.register(&fixed, &moving, dims, aniso).unwrap(),
+        &diffeo
+            .register(&fixed, &moving, dims, iso)
+            .expect("valid dims and images"),
+        &diffeo
+            .register(&fixed, &moving, dims, aniso)
+            .expect("valid dims and images"),
     );
 
     let exact_inv = crate::demons::InverseConsistentDiffeomorphicDemonsRegistration::new(
@@ -249,8 +261,12 @@ fn anisotropic_spacing_matches_isotropic_voxel_displacement() {
             ..Default::default()
         },
     );
-    let ei_iso = exact_inv.register(&fixed, &moving, dims, iso).unwrap();
-    let ei_aniso = exact_inv.register(&fixed, &moving, dims, aniso).unwrap();
+    let ei_iso = exact_inv
+        .register(&fixed, &moving, dims, iso)
+        .expect("valid dims and images");
+    let ei_aniso = exact_inv
+        .register(&fixed, &moving, dims, aniso)
+        .expect("valid dims and images");
     assert_eq!(ei_iso.final_mse.to_bits(), ei_aniso.final_mse.to_bits());
     assert_eq!(ei_iso.disp_z, ei_aniso.disp_z);
     assert_eq!(ei_iso.disp_y, ei_aniso.disp_y);
@@ -262,7 +278,9 @@ fn anisotropic_spacing_matches_isotropic_voxel_displacement() {
     };
     assert_same(
         "level_set_motion",
-        &lsm.register(&fixed, &moving, dims, iso).unwrap(),
-        &lsm.register(&fixed, &moving, dims, aniso).unwrap(),
+        &lsm.register(&fixed, &moving, dims, iso)
+            .expect("valid dims and images"),
+        &lsm.register(&fixed, &moving, dims, aniso)
+            .expect("valid dims and images"),
     );
 }

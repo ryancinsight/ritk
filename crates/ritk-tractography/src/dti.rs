@@ -224,7 +224,8 @@ pub fn dti_volume_tractography_in_geometry(
             requested: index_seeds.len(),
         })?;
     for seed in index_seeds.iter() {
-        physical_seeds.push(geometry.point(ContinuousIndex::<3, TensorOrder>::new(seed.to_array())));
+        physical_seeds
+            .push(geometry.point(ContinuousIndex::<3, TensorOrder>::new(seed.to_array())));
     }
 
     euler_tractography(

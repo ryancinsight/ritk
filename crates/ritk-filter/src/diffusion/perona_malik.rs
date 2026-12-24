@@ -283,10 +283,8 @@ fn diffuse<K: ConductanceKernel>(
     let sy = spacing[1];
     let sx = spacing[2];
 
-    let dt = super::clamp_cfl_time_step(
-        config.time_step as f64,
-        [sz as f64, sy as f64, sx as f64],
-    ) as f32;
+    let dt = super::clamp_cfl_time_step(config.time_step as f64, [sz as f64, sy as f64, sx as f64])
+        as f32;
     let k = config.conductance;
 
     let idx = |iz: usize, iy: usize, ix: usize| -> usize { iz * slab + iy * nx + ix };
