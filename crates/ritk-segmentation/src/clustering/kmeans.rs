@@ -46,7 +46,7 @@ use ritk_image::tensor::{Backend, Tensor};
 use ritk_image::Image;
 use ritk_tensor_ops::{extract_vec_infallible, WideSum};
 
-const MAX_EXACT_LABELS: usize = 1 << f32::MANTISSA_DIGITS;
+use crate::label_value::MAX_EXACT_LABELS;
 
 // ── Deterministic PRNG (xorshift64) ────────────────────────────────────────────
 

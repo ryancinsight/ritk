@@ -9,6 +9,9 @@
 /// Largest label an `f32` voxel holds exactly: 2^24.
 pub(crate) const MAX_EXACT_LABEL: u32 = 1 << f32::MANTISSA_DIGITS;
 
+/// [`MAX_EXACT_LABEL`] as a count of labels or voxels.
+pub(crate) const MAX_EXACT_LABELS: usize = MAX_EXACT_LABEL as usize;
+
 /// Whether `value` is a label: a finite non-negative integer no larger than
 /// 2^24.
 pub(crate) fn is_label(value: f32) -> bool {
