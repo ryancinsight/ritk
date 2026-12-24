@@ -107,3 +107,24 @@ fn matches_sitk_min_max_curvature_flow() {
         );
     }
 }
+
+#[test]
+fn threshold_3d_samples_perpendicular_to_gradient_for_r2() {
+    // Regression for #1246 (ITK@2a04261664): with R = 2 and |gz| * R > 1,
+    // pre-fix code scaled the gradient to length R and clamped gz to 1.0,
+    // yielding theta = 0 so samples at angles 0 and 180 lay in the z=0 plane
+    // instead of perpendicular to the gradient.
+    let (dx, dy, dz) = (0.3_f64, 0.4_f64, (1.0_f64 - 0.25).sqrt());
+    let visited = std::cell::RefCell::new(Vec::new());
+    let get = |z: isize, y: isize, x: isize| -> f64 {
+        visited.borrow_mut().push([x, y, z]);
+        0.0
+    };
+    let _ = super::threshold_3d(&get, 0, 0, 0, dx, dy, dz, 2.0);
+    let visited = visited.into_inner();
+    assert_eq!(visited.len(), 4);
+    assert_eq!(visited[0], [1, 1, -1]);
+    assert_eq!(visited[1], [-2, 1, 0]);
+    assert_eq!(visited[2], [-1, -1, 1]);
+    assert_eq!(visited[3], [2, -1, 0]);
+}

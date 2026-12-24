@@ -101,9 +101,9 @@ impl MinMaxCurvatureFlowImageFilter {
 
 /// Substrate-agnostic host core for [`MinMaxCurvatureFlowImageFilter`]: the
 /// directional-threshold min/max curvature-flow explicit-Euler evolution on a
-/// flat z-major buffer (f64 double buffer, per-iteration f32 rounding to match
-/// ITK's image-pixel-type accumulation). Single source of truth for the Coeus
-/// [`apply`](MinMaxCurvatureFlowImageFilter::apply) and Coeus-native
+/// flat z-major buffer (`f32` double buffer with `f64` per-voxel arithmetic to
+/// match ITK's image-pixel-type accumulation). Single source of truth for the
+/// Coeus [`apply`](MinMaxCurvatureFlowImageFilter::apply) and Coeus-native
 /// [`apply_native`](MinMaxCurvatureFlowImageFilter::apply_native) paths.
 fn min_max_curvature_flow_evolve(
     vals: &[f32],
@@ -128,18 +128,17 @@ fn min_max_curvature_flow_evolve(
 
     let inv_sp = [1.0 / spacing[2], 1.0 / spacing[1], 1.0 / spacing[0]];
 
-    let mut cur: Vec<f64> = vals.iter().map(|&v| v as f64).collect();
+    let mut cur: Vec<f32> = vals.to_vec();
 
-    // Reusable double buffer: each sweep reads `cur`, writes `next`, then
-    // swaps — avoids the per-iteration `cur.clone()` + `collect()` (two
-    // N-element f64 allocations per iteration). Bit-identical: reading `cur`
-    // after the swap is exactly the previous sweep's `prev` clone.
-    let mut next: Vec<f64> = vec![0.0f64; n];
+    // Reusable f32 double buffer: ITK rounds each iteration to the image pixel
+    // type (f32), so storing f32 halves memory and drops the final cast copy
+    // while keeping per-voxel math in f64 (bit-identical).
+    let mut next: Vec<f32> = vec![0.0f32; n];
     for _ in 0..config.num_iterations {
         {
             // Shared borrow of `cur` outlives the moirai scope; moirai
             // uses scoped threads so non-'static borrows are safe.
-            let cur_ref: &[f64] = &cur;
+            let cur_ref: &[f32] = &cur;
             moirai::for_each_chunk_mut_enumerated_with::<moirai::Adaptive, _, _>(
                 &mut next,
                 slab,
@@ -148,13 +147,13 @@ fn min_max_curvature_flow_evolve(
                         let zc = zz.clamp(0, nz as isize - 1) as usize;
                         let yc = yy.clamp(0, ny as isize - 1) as usize;
                         let xc = xx.clamp(0, nx as isize - 1) as usize;
-                        cur_ref[zc * slab + yc * nx + xc]
+                        cur_ref[zc * slab + yc * nx + xc] as f64
                     };
                     for rem in 0..slab {
                         let iy = rem / nx;
                         let ix = rem - iy * nx;
                         let (z, y, x) = (iz as isize, iy as isize, ix as isize);
-                        let c = cur_ref[iz * slab + rem];
+                        let c = cur_ref[iz * slab + rem] as f64;
                         let (mut speed, dx_, dy_, dz_) = curvature_speed(&get, z, y, x, c, inv_sp);
 
                         if speed != 0.0 {
@@ -176,7 +175,7 @@ fn min_max_curvature_flow_evolve(
                         }
                         // ITK accumulates in the image pixel type (f32); round each
                         // iteration to f32 so high-dynamic-range volumes match bit-exactly.
-                        iz_out[rem] = (c + dt * speed) as f32 as f64;
+                        iz_out[rem] = (c + dt * speed) as f32;
                     }
                 },
             );
@@ -184,7 +183,7 @@ fn min_max_curvature_flow_evolve(
         std::mem::swap(&mut cur, &mut next);
     }
 
-    cur.iter().map(|&v| v as f32).collect()
+    cur
 }
 
 /// Build the normalized Euclidean-ball stencil offsets of radius `r` (`z`-axis
@@ -257,7 +256,7 @@ fn curvature_speed<F: Fn(isize, isize, isize) -> f64>(
 pub struct BinaryMinMaxCurvatureFlowConfig {
     /// Number of evolution iterations (ITK default 5).
     pub num_iterations: usize,
-    /// User time step; effective step is `time_step / (2·D)` (ITK default 0.05).
+    /// User time step; the effective step is `time_step / R²` (ITK default 0.05).
     pub time_step: f32,
     /// Stencil radius `R` (ITK default 2).
     pub stencil_radius: usize,
@@ -362,13 +361,13 @@ fn binary_min_max_curvature_flow_evolve(
 
     let inv_sp = [1.0 / spacing[2], 1.0 / spacing[1], 1.0 / spacing[0]];
 
-    let mut cur: Vec<f64> = vals.iter().map(|&v| v as f64).collect();
-    // Reusable double buffer (see the min/max path above): read `cur`, write
-    // `next`, swap — drops the per-iteration clone + collect allocations.
-    let mut next: Vec<f64> = vec![0.0f64; n];
+    let mut cur: Vec<f32> = vals.to_vec();
+    // Reusable f32 double buffer (see the min/max path above): halves memory
+    // and drops the final cast copy while keeping per-voxel math in f64.
+    let mut next: Vec<f32> = vec![0.0f32; n];
     for _ in 0..config.num_iterations {
         {
-            let cur_ref: &[f64] = &cur;
+            let cur_ref: &[f32] = &cur;
             moirai::for_each_chunk_mut_enumerated_with::<moirai::Adaptive, _, _>(
                 &mut next,
                 slab,
@@ -377,13 +376,13 @@ fn binary_min_max_curvature_flow_evolve(
                         let zc = zz.clamp(0, nz as isize - 1) as usize;
                         let yc = yy.clamp(0, ny as isize - 1) as usize;
                         let xc = xx.clamp(0, nx as isize - 1) as usize;
-                        cur_ref[zc * slab + yc * nx + xc]
+                        cur_ref[zc * slab + yc * nx + xc] as f64
                     };
                     for rem in 0..slab {
                         let iy = rem / nx;
                         let ix = rem - iy * nx;
                         let (z, y, x) = (iz as isize, iy as isize, ix as isize);
-                        let c = cur_ref[iz * slab + rem];
+                        let c = cur_ref[iz * slab + rem] as f64;
                         let (mut speed, _, _, _) = curvature_speed(&get, z, y, x, c, inv_sp);
                         if speed != 0.0 {
                             let mut avg = 0.0;
@@ -398,14 +397,14 @@ fn binary_min_max_curvature_flow_evolve(
                         }
                         // ITK accumulates in the image pixel type (f32); round each
                         // iteration to f32 so high-dynamic-range volumes match bit-exactly.
-                        iz_out[rem] = (c + dt * speed) as f32 as f64;
+                        iz_out[rem] = (c + dt * speed) as f32;
                     }
                 },
             );
         }
         std::mem::swap(&mut cur, &mut next);
     }
-    cur.iter().map(|&v| v as f32).collect()
+    cur
 }
 
 /// ITK `Math::Round` for non-negative arguments: round half up.
@@ -457,16 +456,11 @@ fn threshold_3d<F: Fn(isize, isize, isize) -> f64>(
     if gm == 0.0 {
         return 0.0;
     }
-    let gm2 = gm / r;
-    let (gx, gy, mut gz) = (dx_ / gm2, dy_ / gm2, dz_ / gm2);
-    // gradient is now length R; ITK clamps the z-component (gradient[2]) to [-1, 1] without dividing by R (ITK bug)
-    gz = gz.clamp(-1.0, 1.0);
+    // Normalize to unit length (ITK@2a04261664 fix for #1246); clamping gz
+    // handles only floating-point rounding past ±1.
+    let (gx, gy, gz) = (dx_ / gm, dy_ / gm, (dz_ / gm).clamp(-1.0, 1.0));
     let theta = gz.acos();
-    let phi = if gx == 0.0 {
-        std::f64::consts::FRAC_PI_2
-    } else {
-        (gy / gx).atan()
-    };
+    let phi = gy.atan2(gx);
     let (ct, st) = (theta.cos(), theta.sin());
     let (cp, sp) = (phi.cos(), phi.sin());
     let r_st = r * st;
