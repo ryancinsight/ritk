@@ -1,8 +1,8 @@
-//! Dense label map for volumetric segmentation.
+//! Dense label image for volumetric segmentation.
 //!
 //! # Mathematical Specification
 //!
-//! A label map L: Z_nz x Z_ny x Z_nx -> N is a discrete function mapping each
+//! A label image L: Z_nz x Z_ny x Z_nx -> N is a discrete function mapping each
 //! voxel position to a non-negative integer label ID. Label 0 conventionally
 //! denotes background (unlabeled). The spatial extent is shape = [nz, ny, nx].
 //!
@@ -19,7 +19,12 @@ use super::label_table::LabelTable;
 use super::types::LabelId;
 use ritk_spatial::VolumeDims;
 
-/// Dense 3-D label map with associated label table.
+/// Dense 3-D label image with associated label table.
+///
+/// One `u32` label per voxel, as the viewer's label editor paints it. This is
+/// not ITK's `LabelMap`: the sparse per-object model (run-length encoded label
+/// objects with shape and intensity attributes) is `ritk_segmentation::LabelMap`.
+/// This type was named `LabelMap` before 0.9.1 (#1611).
 ///
 /// Layout: ZYX (z varies slowest, x varies fastest).
 /// Invariant: `shape.total_voxels() == data.len()`.
@@ -34,7 +39,7 @@ use ritk_spatial::VolumeDims;
 /// `present_labels`, etc.) incur zero copy overhead regardless of the reference
 /// count.
 #[derive(Debug, Clone)]
-pub struct LabelMap {
+pub struct LabelImage {
     /// Volume dimensions [nz, ny, nx].
     pub shape: VolumeDims,
     /// Flat label buffer in ZYX layout. Label 0 denotes background.
@@ -43,8 +48,8 @@ pub struct LabelMap {
     pub table: LabelTable,
 }
 
-impl LabelMap {
-    /// Construct a LabelMap filled with background (0) for the given shape and table.
+impl LabelImage {
+    /// Construct a `LabelImage` filled with background (0) for the given shape and table.
     pub fn new(shape: impl Into<VolumeDims>, table: LabelTable) -> Self {
         let shape = shape.into();
         let n = shape.total_voxels();
@@ -57,7 +62,7 @@ impl LabelMap {
         }
     }
 
-    /// Construct a LabelMap from an existing flat buffer.
+    /// Construct a `LabelImage` from an existing flat buffer.
     ///
     /// Returns `Err` if `data.len() != shape.total_voxels()`.
     pub fn from_data(
@@ -139,7 +144,7 @@ impl LabelMap {
         let [nz, ny, nx] = self.shape.0;
         assert!(
             z < nz && y < ny && x < nx,
-            "LabelMap index [{},{},{}] out of bounds for shape {:?}",
+            "LabelImage index [{},{},{}] out of bounds for shape {:?}",
             z,
             y,
             x,
@@ -150,5 +155,5 @@ impl LabelMap {
 }
 
 #[cfg(test)]
-#[path = "tests_label_map.rs"]
+#[path = "tests_label_image.rs"]
 mod tests;

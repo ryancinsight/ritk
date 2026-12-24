@@ -24,6 +24,7 @@ pub use file_affine::{file_axes_affine, metadata_from_file_axes_affine, FileAxes
 // this crate's own public signatures (`Image::coordinate_map`).
 pub use grid::{generate_grid, generate_random_points};
 pub use metadata::{file_axes_direction, ImageMetadata};
+pub use physical_space::PhysicalSpace;
 pub use region::{RegionRows, RowWalker, Tiles, VoxelIter, VoxelRegion};
 pub use ritk_spatial::{
     CoordinateMap, CurvilinearArray, InvalidCoordinateMap, PhasedArray3D, SliceSeries,
