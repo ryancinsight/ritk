@@ -14,6 +14,20 @@
 
 - [major] `VotingBinaryHoleFillingImageFilter` (single and iterative) follows ITK for `Foreground::Exactly` ([#1651](https://github.com/ryancinsight/ritk/issues/1651)): only voxels equal to `background_value` can be filled, and every other value, such as a label `2` under `ForegroundValue = 1`, is written as foreground (`itkVotingBinaryHoleFillingImageFilter.hxx`, `ThreadedGenerateData`). ritk used to fill any non-foreground voxel and write background where it did not fill. The new `candidates` field (`HoleFillCandidates`) defaults to `ByPredicate`: ITK's rule for `Exactly`, and the earlier rule for `Foreground::Above`, which ITK does not have, so a sub-threshold value such as `0.3` under `Foreground::BINARY_MASK` stays background unless it fills. `with_candidates(HoleFillCandidates::NonForeground)` keeps the earlier output for `Exactly`, and `BackgroundValue` applies ITK's rule to `Above`. The iterative form stops after the first pass that fills nothing, as ITK's `VotingBinaryIterativeHoleFillingImageFilter` does, where it stopped once a pass left the image unchanged. Struct literals need the new `candidates` field. Binary `{background, foreground}` masks give the same output as before.
 
+## ritk-io (unreleased)
+
+### Added
+
+- [minor] `SunriseIiProfile` states the SUNRISE-II CT request v1.0 as data on the PS3.15 Annex E engine: Enhanced plus Table A Empty/Remove overrides, the subject code as a configurable pattern (default `^S2-\d{2}-\d{3}$`) written identically to (0010,0010) and (0010,0020), and recursive private-group removal without pixel zero-filling. `SunriseIiProfile::session` de-identifies and verifies one batch ([#1335](https://github.com/ryancinsight/ritk/issues/1335)).
+- [minor] `anonymize::verify` checks a protocol against the source: `RetentionPolicy` for Table B presence and verbatim Study Date/Time, geometry, rescale and pixel values, `UidConsistency` for one-to-one Study/Series UID mapping across a batch, and `check_tag_actions` for Remove/Empty actions at every depth. The general gate also requires Media Storage SOP Class UID (0002,0002) to equal SOP Class UID (0008,0016) ([#1336](https://github.com/ryancinsight/ritk/issues/1336)).
+- [minor] `TransferSyntaxPolicy` is a receiver allowlist; the SUNRISE-II list admits the five §6.5 encodings and refuses lossy and JPEG 2000 syntaxes ([#1337](https://github.com/ryancinsight/ritk/issues/1337)).
+- [minor] General engine parts any protocol can reuse: `SubjectIdPattern`/`SubjectId` (anchored ASCII patterns, values valid as both LO and PN, never shown in errors or `Debug`) and `AnonymizationProfile::tag_actions_with` for per-tag overrides.
+
+### Changed
+
+- [major] `VerifyIssue` gains `RequiredAttributeMissing`, `RetainedValueChanged`, `ActionNotApplied`, `TransferSyntaxNotAllowed` and `UidMappingInconsistent`; exhaustive matches need new arms.
+- [patch] `CodedStudyProfile` runs on the `SunriseIiProfile` data instead of its own lists; export behavior is unchanged. `CodedStudyProfile::from(SubjectId)` accepts a code validated against another configured pattern.
+
 ## AsterSlice 0.13.1 desktop preview
 
 ### Changed
