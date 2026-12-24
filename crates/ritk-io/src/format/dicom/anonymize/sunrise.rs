@@ -228,16 +228,22 @@ impl SunriseIiProfile {
     /// # Errors
     /// [`SaltError`] when the operating system supplies no randomness.
     pub fn session(&self, id: SubjectId) -> Result<SunriseIiSession, SaltError> {
+        Ok(SunriseIiSession {
+            options: Self::options(id)?,
+            actions: Self::tag_actions(),
+            id,
+        })
+    }
+
+    /// Engine options for one batch: [`Self::BASE`], a fresh salt, the code
+    /// as both dummies, private groups removed and pixels never zero-filled.
+    pub(super) fn options(id: SubjectId) -> Result<AnonymizeOptions, SaltError> {
         let mut options = AnonymizeOptions::with_fresh_salt(Self::BASE)?;
         options.patient_name = id.as_str().to_owned();
         options.patient_id = id.as_str().to_owned();
         options.clean_pixel_data = CleaningPolicy::Skip;
         options.clean_private_tags = CleaningPolicy::Clean;
-        Ok(SunriseIiSession {
-            options,
-            actions: Self::tag_actions(),
-            id,
-        })
+        Ok(options)
     }
 }
 

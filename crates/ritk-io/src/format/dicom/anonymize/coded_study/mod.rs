@@ -14,8 +14,8 @@ mod retention;
 mod transcode;
 
 use super::{
-    buffers, study, AnonymizationProfile, AnonymizeOptions, StudyAnonymizeError,
-    StudyAnonymizeReport, TextMaskReport,
+    buffers, study, AnonymizeOptions, StudyAnonymizeError, StudyAnonymizeReport, SubjectId,
+    SunriseIiProfile, TextMaskReport,
 };
 pub(super) use retention::{rewrite, Audit};
 use ritk_dicom::dataset::{DicomFile, DicomTag as Tag};
@@ -115,10 +115,10 @@ impl From<StudyAnonymizeError> for CodedExportError {
     }
 }
 
-/// A validated, operator-supplied subject code for a single CT or MRI study.
-/// The subject code is deliberately absent from debug logs.
+/// A validated, operator-supplied subject code for a single CT or MRI study,
+/// exported under [`SunriseIiProfile`]. The code is absent from debug logs.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct CodedStudyProfile([u8; 9]);
+pub struct CodedStudyProfile(SubjectId);
 
 impl std::fmt::Debug for CodedStudyProfile {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -126,36 +126,31 @@ impl std::fmt::Debug for CodedStudyProfile {
     }
 }
 
+impl From<SubjectId> for CodedStudyProfile {
+    /// Use a code validated by a configured [`SunriseIiProfile`] pattern.
+    fn from(id: SubjectId) -> Self {
+        Self(id)
+    }
+}
+
 impl CodedStudyProfile {
-    /// Validate syntax only. The operator verifies the assignment independently.
+    /// Validate syntax only, against
+    /// [`SunriseIiProfile::DEFAULT_SUBJECT_ID_PATTERN`]. The operator verifies
+    /// the assignment independently. For another format, validate with
+    /// [`SunriseIiProfile::with_subject_id_pattern`] and convert the
+    /// [`SubjectId`].
     ///
     /// # Errors
     /// Rejects any input outside the ASCII pattern `S2-[0-9]{2}-[0-9]{3}`.
     pub fn new(code: &str) -> Result<Self, CodedExportError> {
-        let bytes: [u8; 9] = code
-            .as_bytes()
-            .try_into()
-            .map_err(|_| CodedExportError::Code)?;
-        if bytes.starts_with(b"S2-")
-            && bytes[5] == b'-'
-            && bytes[3..5]
-                .iter()
-                .chain(&bytes[6..])
-                .all(u8::is_ascii_digit)
-        {
-            Ok(Self(bytes))
-        } else {
-            Err(CodedExportError::Code)
-        }
+        SunriseIiProfile::default()
+            .subject_id(code)
+            .map(Self)
+            .map_err(|_| CodedExportError::Code)
     }
 
     fn options(self) -> Result<AnonymizeOptions, CodedExportError> {
-        let mut options = AnonymizeOptions::with_fresh_salt(AnonymizationProfile::Enhanced)
-            .map_err(|_| CodedExportError::Randomness)?;
-        let code = String::from_utf8(self.0.to_vec()).map_err(|_| CodedExportError::Code)?;
-        options.patient_name.clone_from(&code);
-        options.patient_id = code;
-        Ok(options)
+        SunriseIiProfile::options(self.0).map_err(|_| CodedExportError::Randomness)
     }
 
     /// Export the selected instances into a separate empty folder. Check pixels

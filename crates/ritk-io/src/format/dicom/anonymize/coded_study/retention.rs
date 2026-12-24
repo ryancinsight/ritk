@@ -2,8 +2,10 @@
 //! original payload, including any explicitly requested pixel redactions.
 //! Matching stored bytes, encoding, bit layout and rescale coefficients imply
 //! identical decoded samples and CT values. Reject even a change in padding.
+use super::super::verify::UidConsistency;
 use super::super::{
-    anonymize_object, anonymize_with_actions, AnonymizeOptions, AnonymizeResult, TagAction,
+    anonymize_object, anonymize_with_actions, AnonymizeOptions, AnonymizeResult, SunriseIiProfile,
+    TagAction,
 };
 use super::{
     clock::{StudyClock, DATE, TIME},
@@ -17,39 +19,15 @@ use ritk_dicom::{
     dataset::{Value, VR},
     DecodeFrameRequest, ParseBudget, PixelLayout, PixelSignedness, TransferSyntaxKind as Syntax,
 };
-use std::collections::BTreeMap;
 
 const SOP: Tag = Tag::new(0x0008, 0x0018);
 const STUDY: Tag = Tag::new(0x0020, 0x000d);
 const SERIES: Tag = Tag::new(0x0020, 0x000e);
 const PIXELS: Tag = Tag::new(0x7fe0, 0x0010);
-const CLASS: Tag = Tag::new(0x0008, 0x0016);
 
-// 22 unchanged data elements + 2 audited clock fields + 3 UID mappings + Patient ID + 4 meta attributes.
-const KEEP: [Tag; 22] = [
-    Tag::new(0x0008, 0x0005),
-    Tag::new(0x0008, 0x0008),
-    CLASS,
-    Tag::new(0x0008, 0x0060),
-    Tag::new(0x0020, 0x0011),
-    Tag::new(0x0020, 0x0013),
-    Tag::new(0x0020, 0x0032),
-    Tag::new(0x0020, 0x0037),
-    Tag::new(0x0028, 0x0002),
-    Tag::new(0x0028, 0x0004),
-    Tag::new(0x0028, 0x0010),
-    Tag::new(0x0028, 0x0011),
-    Tag::new(0x0028, 0x0030),
-    Tag::new(0x0028, 0x0100),
-    Tag::new(0x0028, 0x0101),
-    Tag::new(0x0028, 0x0102),
-    Tag::new(0x0028, 0x0103),
-    Tag::new(0x0028, 0x1050),
-    Tag::new(0x0028, 0x1051),
-    Tag::new(0x0028, 0x1052),
-    Tag::new(0x0028, 0x1053),
-    PIXELS,
-];
+// Table B: 22 unchanged data elements + 2 audited clock fields + 3 UID
+// mappings + Patient ID + 4 meta attributes.
+const KEEP: [Tag; 22] = SunriseIiProfile::TABLE_B_VERBATIM;
 
 fn text(obj: &DicomFile, tag: Tag) -> Result<String, Error> {
     obj.get(tag)
@@ -209,7 +187,7 @@ pub(crate) struct Audit {
     pub(super) converted: usize,
     modality: Option<Modality>,
     identity: Option<[Option<String>; 6]>,
-    series: BTreeMap<String, String>,
+    uids: UidConsistency,
     study: Option<String>,
     actions: Option<Vec<(Tag, TagAction)>>,
 }
@@ -259,7 +237,7 @@ impl Audit {
     ) -> Result<(), Error> {
         check_storage(copy)?;
         self.clock.verify(source, copy)?;
-        confidentiality::verify(copy, code, true)?;
+        confidentiality::verify(copy, code)?;
         if !allowed(&Syntax::from_uid(copy.meta().transfer_syntax()))
             || source.meta().transfer_syntax() != copy.meta().transfer_syntax()
         {
@@ -279,17 +257,7 @@ impl Audit {
         if self.study.get_or_insert_with(|| study.clone()) != &study {
             return Err(Error::Study);
         }
-        let before = text(source, SERIES)?;
-        let after = text(copy, SERIES)?;
-        if self
-            .series
-            .iter()
-            .any(|(src, dst)| (*src == before) != (*dst == after))
-        {
-            return Err(Error::Study);
-        }
-        self.series.insert(before, after);
-        Ok(())
+        self.uids.observe(source, copy).map_err(|_| Error::Study)
     }
 }
 
@@ -311,15 +279,11 @@ pub(in crate::format::dicom::anonymize) fn rewrite(
         let (file, changes) = anonymize_object(source, options)?;
         return Ok((file, changes, None));
     };
-    // Construct the sorted per-export policy once. Table A overrides
+    // Construct the sorted per-export policy once: Table A overrides
     // Enhanced, including tags it would otherwise leave empty or retain.
-    let actions = audit.actions.get_or_insert_with(|| {
-        let mut policy: BTreeMap<_, _> = options.profile.tag_actions().into_iter().collect();
-        for &tag in confidentiality::REMOVE {
-            policy.insert(tag, TagAction::Remove);
-        }
-        policy.into_iter().collect()
-    });
+    let actions = audit
+        .actions
+        .get_or_insert_with(SunriseIiProfile::tag_actions);
     // Exempt only the top-level clock. Nested timestamps still follow Enhanced.
     let mut working = source.clone();
     for tag in [DATE, TIME] {
