@@ -1237,3 +1237,64 @@ fn alternating_axis_sign_keeps_each_half_oriented() -> Result<(), TractographyEr
     assert_eq!(xs, [-3., -2., -1., 0., 1., 2., 3.]);
     Ok(())
 }
+
+/// Regression for #1207: on an anisotropic [4, 2, 2] mm grid with a 45° fibre
+/// in the x–z plane, `dti_volume_tractography_in_geometry` must step in true
+/// physical mm along 45° without shearing toward the thick z-axis.
+#[test]
+fn dti_volume_tractography_in_geometry_preserves_angle_and_step_on_anisotropic_grid(
+) -> Result<(), TractographyError> {
+    // Symmetric diffusion tensor with principal eigenvector (1, 0, 1)/√2:
+    // D = λ⊥ I + (λ∥ - λ⊥) v vᵀ, stored as [Dxx, Dyy, Dzz, Dxy, Dxz, Dyz].
+    let l_par = 1.7e-3_f64;
+    let l_perp = 3.0e-4_f64;
+    let diag = 0.5 * (l_par + l_perp);
+    let off = 0.5 * (l_par - l_perp);
+    let tensor = [diag, l_perp, diag, 0.0, off, 0.0];
+    let shape = [8, 3, 16];
+    let volume = dti_volume(&vec![tensor; shape[0] * shape[1] * shape[2]], shape, 0.2);
+
+    // Thick z-axis: 4 mm depth, 2 mm row, 2 mm column (TensorOrder [z, y, x]).
+    let geometry = ritk_spatial::CartesianGridGeometry::new(
+        &Point::new([0.0, 0.0, 0.0]),
+        &ritk_spatial::Spacing::new([4.0, 2.0, 2.0]),
+        &ritk_spatial::Direction::identity(),
+        &ritk_spatial::CoordinateMap::Cartesian,
+    )
+    .expect("valid identity-direction anisotropic geometry");
+
+    // Seed near the centre voxel [2, 1, 2].
+    let mut seed_mask = vec![false; shape[0] * shape[1] * shape[2]];
+    seed_mask[2 * shape[1] * shape[2] + 1 * shape[2] + 2] = true;
+
+    let step_mm = 1.5;
+    let tracking = TractographyConfig::new(step_mm, 6, 45.0, TrackingDirection::Forward)?;
+    let config = DtiTractographyConfig::new(0.25, 1, tracking)?;
+    let result = dti_volume_tractography_in_geometry(&volume, &geometry, config, Some(&seed_mask))?;
+
+    assert_eq!(result.streamlines_generated(), 1);
+    let pts = result.streamlines()[0].geometry().points();
+    assert!(pts.len() >= 4, "expected multiple steps, got {}", pts.len());
+
+    let expected_component = std::f64::consts::FRAC_1_SQRT_2;
+    for pair in pts.windows(2) {
+        let dz = pair[1].x - pair[0].x;
+        let dy = pair[1].y - pair[0].y;
+        let dx = pair[1].z - pair[0].z;
+        let len = (dz * dz + dy * dy + dx * dx).sqrt();
+        assert!(
+            (len - step_mm).abs() < 1e-6,
+            "expected physical step {step_mm} mm, got {len}"
+        );
+        assert!(
+            (dz.abs() / len - expected_component).abs() < 1e-6
+                && (dy.abs() / len) < 1e-6
+                && (dx.abs() / len - expected_component).abs() < 1e-6,
+            "expected 45° physical step, got unit dir ({}, {}, {})",
+            dz / len,
+            dy / len,
+            dx / len
+        );
+    }
+    Ok(())
+}
