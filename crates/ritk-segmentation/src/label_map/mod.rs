@@ -7,9 +7,15 @@
 //! (`Modules/Filtering/LabelMap/include/itkLabelMap.h`) and the SimpleITK
 //! label-map filters built on it.
 //!
+//! - Conversions: [`LabelMap::from_label_image`] and
+//!   [`LabelMap::to_label_image`] (`LabelImageToLabelMapFilter`,
+//!   `LabelMapToLabelImageFilter`). Labels round-trip exactly; a label is a
+//!   non-negative integer no larger than 2^24, where `f32` voxels are exact.
+//!
 //! The dense editor buffer in `ritk-annotation` is a label *image*
 //! (`ritk_annotation::LabelImage`), not this model (#1611).
 
+mod convert;
 mod object;
 
 use std::collections::BTreeMap;
