@@ -20,6 +20,11 @@
 ### Changed
 
 - [minor] **Behaviour change:** rectified CT voxels outside every acquired plane now hold the modality's air value (−1000 HU for CT) instead of 0, and rectified voxels whose footprint touches stored padding copy that padding sample (as z-resampling does) instead of 0. Both stay marked in the padding mask. Stored padding elsewhere keeps its calibrated value, unchanged (#1570).
+- [patch] Anonymization reuses its tag lists across the items of a nested sequence instead of allocating three per item (#1767).
+
+### Fixed
+
+- [minor] The embedded C-STORE receiver queues an instance before it answers, and refuses it with the new `DimseStatus::RefusedOutOfResources` (A700H) when the queue is full or its receiver is closed. It answered Success first and then dropped the instance, so the sender could delete the only copy (#1765).
 
 ## ritk-dicom (unreleased)
 
@@ -36,6 +41,34 @@
 ### Added
 
 - [minor] `StoredPaddingMask::fill_marked` writes one value into every marked sample, skipping unmarked 64-sample words (#1570).
+
+## ritk-snap (unreleased)
+
+### Fixed
+
+- [patch] The clinical overlay writes "Date:" before the study date only. A series description or modality with the same text was labelled as a date too (#1766).
+
+## ritk-filter (unreleased)
+
+### Changed
+
+- [patch] CLAHE filters the slices of a volume in parallel and writes them straight into the output. The slice count was compared with a threshold of 1024, so clinical volumes always ran on one thread (#1473). A 48×512×512 volume takes 145 ms instead of 399 ms on two cores, with identical output bits.
+
+### Deprecated
+
+- [patch] `ClaheScratch::output_len` returns 0: the scratch no longer holds an output buffer.
+
+## ritk-statistics and ritk-segmentation (unreleased)
+
+### Changed
+
+- [patch] `compute_label_shape_statistics_extended_from_slices`, `LabelMap::shape_attributes` and `LabelMap::intensity_attributes` measure labels in parallel from two labels up. They compared the label count with a threshold of 1024, so nearly every label image ran on one thread (#1473).
+
+## ritk-registration (unreleased)
+
+### Changed
+
+- [patch] Thirion demons no longer warps the moving image a second time after the last iteration, whose result was already current (#1767).
 
 ## ritk-annotation 0.9.1, ritk-segmentation 0.9.1, ritk-statistics 0.11.1 and ritk-image 0.10.1 (unreleased)
 
