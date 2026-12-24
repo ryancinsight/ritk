@@ -27,6 +27,7 @@ fn retention_reports_missing_conditional_and_changed_tags_by_number_only() {
         required: &[STUDY_DATE, SLOPE, SYNTAX],
         required_if_in_source: &[CHARSET],
         unchanged: &[STUDY_DATE, SLOPE, SYNTAX],
+        replaced: &[],
     };
     assert!(check_retention(&source, &copy, &policy).is_empty());
 
@@ -51,6 +52,31 @@ fn retention_reports_missing_conditional_and_changed_tags_by_number_only() {
     source.remove_element(CHARSET);
     assert!(!check_retention(&source, &copy, &policy)
         .contains(&VerifyIssue::RequiredAttributeMissing { tag: CHARSET }));
+}
+
+#[test]
+fn retention_reports_identifiers_the_copy_kept_from_the_source() {
+    let sop = DicomTag::new(0x0008, 0x0018);
+    let meta_sop = DicomTag::new(0x0002, 0x0003);
+    let source = build_object("1.2.3", "1.2.3.4", "1.2.3.4.5");
+    let policy = RetentionPolicy {
+        replaced: &[sop, meta_sop],
+        ..RetentionPolicy::default()
+    };
+    assert_eq!(
+        check_retention(&source, &source, &policy),
+        [
+            VerifyIssue::ValueNotReplaced { tag: sop },
+            VerifyIssue::ValueNotReplaced { tag: meta_sop },
+        ]
+    );
+    let mut copy = source.clone();
+    copy.put_value(sop, VR::UI, "2.25.7");
+    copy.update_meta(|m| m.media_storage_sop_instance_uid = "2.25.7".into());
+    assert!(check_retention(&source, &copy, &policy).is_empty());
+    // Absence is a `required` finding, not a kept value.
+    copy.remove_element(sop);
+    assert!(check_retention(&source, &copy, &policy).is_empty());
 }
 
 #[test]

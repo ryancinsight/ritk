@@ -22,7 +22,7 @@ use super::{
     CleaningPolicy, SaltError, SubjectId, SubjectIdError, SubjectIdPattern, TagAction,
 };
 use ritk_dicom::dataset::{DataElement, DicomFile, DicomTag as Tag, PrimitiveValue, VR};
-use ritk_dicom::TransferSyntaxKind as Syntax;
+use ritk_dicom::{tags, TransferSyntaxKind as Syntax};
 use std::sync::LazyLock;
 
 const fn tags<const A: usize, const B: usize, const C: usize>(
@@ -111,10 +111,10 @@ impl SunriseIiProfile {
             Tag::new(0x0002, 0x0002),
             Tag::new(0x0002, 0x0003),
             Tag::new(0x0002, 0x0010),
-            Tag::new(0x0008, 0x0018),
+            Self::REPLACED_UIDS[2],
             Tag::new(0x0010, 0x0020),
-            Tag::new(0x0020, 0x000D),
-            Tag::new(0x0020, 0x000E),
+            Self::REPLACED_UIDS[0],
+            Self::REPLACED_UIDS[1],
             Self::STUDY_CLOCK[0],
             Self::STUDY_CLOCK[1],
         ],
@@ -145,6 +145,12 @@ impl SunriseIiProfile {
         Tag::new(0x0028, 0x1053),
         Tag::new(0x7FE0, 0x0010),
         Tag::new(0x0008, 0x0005),
+    ];
+    /// Study, Series and SOP Instance UIDs, replaced consistently (§6.3).
+    pub const REPLACED_UIDS: [Tag; 3] = [
+        tags::STUDY_INSTANCE_UID,
+        tags::SERIES_INSTANCE_UID,
+        tags::SOP_INSTANCE_UID,
     ];
     /// Study Date and Study Time, never emptied or shifted (§6.2).
     pub const STUDY_CLOCK: [Tag; 2] = [Tag::new(0x0008, 0x0020), Tag::new(0x0008, 0x0030)];
@@ -204,13 +210,14 @@ impl SunriseIiProfile {
         Self::BASE.tag_actions_with(&Self::table_a())
     }
 
-    /// Table B and the §6.2/§6.4 verbatim attributes.
+    /// Table B, the §6.2/§6.4 verbatim attributes and the §6.3 replaced UIDs.
     #[must_use]
     pub fn retention() -> RetentionPolicy<'static> {
         RetentionPolicy {
             required: &Self::TABLE_B[..31],
             required_if_in_source: &Self::TABLE_B[31..],
             unchanged: &Self::UNCHANGED,
+            replaced: &Self::REPLACED_UIDS,
         }
     }
 
@@ -285,8 +292,8 @@ impl SunriseIiSession {
     }
 
     /// Check one copy against its source: Table A at every depth, the subject
-    /// code in both targets, Table B, §6.2/§6.4 values, §6.3 file meta UIDs
-    /// and the §6.5 allowlist. Empty means the copy passes.
+    /// code in both targets, Table B, §6.2/§6.4 values, §6.3 replaced and
+    /// file meta UIDs and the §6.5 allowlist. Empty means the copy passes.
     #[must_use]
     pub fn verify(&self, source: &DicomFile, copy: &DicomFile) -> Vec<VerifyIssue> {
         let mut issues = check_tag_actions(copy, &SunriseIiProfile::table_a());

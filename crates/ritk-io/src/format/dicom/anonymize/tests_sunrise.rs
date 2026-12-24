@@ -239,6 +239,31 @@ fn verify_fails_when_table_b_is_stripped_or_clock_geometry_or_meta_uids_change()
     }
 }
 
+/// §6.3: a copy that keeps the source Study, Series and SOP Instance UIDs
+/// maps them one to one, so only the replacement check can reject it.
+#[test]
+fn verify_fails_when_study_series_or_instance_uids_are_kept() {
+    let session = session("S2-01-012");
+    let source = case(2);
+    let (mut copy, _) = session.anonymize(source.clone()).expect("copy");
+    for tag in SunriseIiProfile::REPLACED_UIDS {
+        copy.put(source.element(tag).expect("source UID").clone());
+    }
+    let issues = session.verify(&source, &copy);
+    for tag in SunriseIiProfile::REPLACED_UIDS {
+        assert!(
+            issues.contains(&VerifyIssue::ValueNotReplaced { tag }),
+            "{tag} in {issues:?}"
+        );
+    }
+    let kept = [source.clone(), source.clone()];
+    let copies = [copy.clone(), copy];
+    assert!(session
+        .verify_batch(kept.iter().zip(&copies))
+        .iter()
+        .all(|(_, issue)| !matches!(issue, VerifyIssue::UidMappingInconsistent { .. })));
+}
+
 #[test]
 fn verify_flags_a_leaked_identifier_private_tag_and_wrong_code() {
     let session = session("S2-01-009");

@@ -7,8 +7,10 @@
 use crate::format::dicom::anonymize::TagAction;
 use ritk_dicom::dataset::DicomTag;
 
-/// A single verification finding.
+/// A single verification finding. New checks add variants, so match with a
+/// wildcard arm.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum VerifyIssue {
     /// The exported file could not be re-parsed as a DICOM Part 10 object.
     ParseFailure(String),
@@ -42,6 +44,9 @@ pub enum VerifyIssue {
     /// A profile action did not take effect: a Remove tag or private element
     /// is present, or an Empty tag holds a value ([`check_tag_actions`](super::check_tag_actions)).
     ActionNotApplied { tag: DicomTag, action: TagAction },
+    /// An attribute a protocol requires replaced still holds the source
+    /// value ([`RetentionPolicy::replaced`](super::RetentionPolicy::replaced)).
+    ValueNotReplaced { tag: DicomTag },
     /// The file's transfer syntax is outside the receiver's allowlist
     /// ([`TransferSyntaxPolicy`](super::TransferSyntaxPolicy)).
     TransferSyntaxNotAllowed { uid: String },
@@ -66,6 +71,7 @@ impl std::fmt::Display for VerifyIssue {
             Self::ActionNotApplied { tag, action } => {
                 write!(f, "{action:?} action not applied at {tag}")
             }
+            Self::ValueNotReplaced { tag } => write!(f, "attribute {tag} not replaced"),
             Self::TransferSyntaxNotAllowed { uid } => {
                 write!(f, "transfer syntax {uid} not allowed")
             }

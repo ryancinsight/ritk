@@ -14,7 +14,7 @@
 use super::VerifyIssue;
 use crate::format::dicom::anonymize::TagAction;
 use ritk_dicom::dataset::{DataElement, Dataset, DicomFile, DicomTag, PrimitiveValue, Value, VR};
-use ritk_dicom::TransferSyntaxKind;
+use ritk_dicom::{tags, TransferSyntaxKind};
 use std::collections::HashMap;
 
 /// Attributes a protocol requires in every copy, and those it requires unchanged.
@@ -31,13 +31,18 @@ pub struct RetentionPolicy<'a> {
     pub required_if_in_source: &'a [DicomTag],
     /// Identical in source and copy: VR and value, and absence where absent.
     pub unchanged: &'a [DicomTag],
+    /// Never the source value in the copy: identifiers the protocol requires
+    /// replaced, such as Study, Series and SOP Instance UIDs. An absent tag is
+    /// left to [`Self::required`].
+    pub replaced: &'a [DicomTag],
 }
 
 /// Check `copy` against `source` under `policy`.
 ///
 /// Returns one [`VerifyIssue::RequiredAttributeMissing`] per missing or
-/// empty required tag and one [`VerifyIssue::RetainedValueChanged`] per tag
-/// whose value differs from the source.
+/// empty required tag, one [`VerifyIssue::RetainedValueChanged`] per tag
+/// whose value differs from the source and one [`VerifyIssue::ValueNotReplaced`]
+/// per replaced tag that still holds the source value.
 #[must_use]
 pub fn check_retention(
     source: &DicomFile,
@@ -62,6 +67,13 @@ pub fn check_retention(
             .filter(|&&tag| !same(source, copy, tag))
             .map(|&tag| VerifyIssue::RetainedValueChanged { tag }),
     );
+    issues.extend(
+        policy
+            .replaced
+            .iter()
+            .filter(|&&tag| kept(source, copy, tag))
+            .map(|&tag| VerifyIssue::ValueNotReplaced { tag }),
+    );
     issues
 }
 
@@ -80,6 +92,16 @@ fn populated(object: &DicomFile, tag: DicomTag) -> bool {
         return tag.element == 0x0001 || meta_value(object, tag).is_some_and(|v| !v.is_empty());
     }
     object.get(tag).is_some_and(has_value)
+}
+
+/// Whether `copy` holds the source's non-empty value at `tag`, ignoring
+/// trailing padding.
+fn kept(source: &DicomFile, copy: &DicomFile, tag: DicomTag) -> bool {
+    if tag.group == 0x0002 {
+        return meta_value(source, tag)
+            .is_some_and(|value| !value.is_empty() && meta_value(copy, tag) == Some(value));
+    }
+    text(source, tag).is_some_and(|value| text(copy, tag) == Some(value))
 }
 
 fn same(source: &DicomFile, copy: &DicomFile, tag: DicomTag) -> bool {
@@ -144,7 +166,7 @@ impl TransferSyntaxPolicy<'_> {
 }
 
 /// Study Instance UID (0020,000D) and Series Instance UID (0020,000E).
-const ENTITY_UIDS: [DicomTag; 2] = [DicomTag::new(0x0020, 0x000D), DicomTag::new(0x0020, 0x000E)];
+const ENTITY_UIDS: [DicomTag; 2] = [tags::STUDY_INSTANCE_UID, tags::SERIES_INSTANCE_UID];
 
 /// Source-to-copy Study and Series Instance UID mapping across one batch.
 ///
@@ -167,7 +189,7 @@ impl UidConsistency {
     pub fn observe(&mut self, source: &DicomFile, copy: &DicomFile) -> Result<(), VerifyIssue> {
         for tag in ENTITY_UIDS {
             let inconsistent = VerifyIssue::UidMappingInconsistent { tag };
-            let (Some(before), Some(after)) = (uid(source, tag), uid(copy, tag)) else {
+            let (Some(before), Some(after)) = (text(source, tag), text(copy, tag)) else {
                 return Err(inconsistent);
             };
             let mapped = self
@@ -186,7 +208,8 @@ impl UidConsistency {
     }
 }
 
-fn uid(object: &DicomFile, tag: DicomTag) -> Option<String> {
+/// The value at `tag` without trailing padding, when not empty.
+fn text(object: &DicomFile, tag: DicomTag) -> Option<String> {
     let text = object.get(tag)?.to_str().ok()?;
     let value = text.trim_end_matches([' ', '\0']);
     (!value.is_empty()).then(|| value.to_owned())
