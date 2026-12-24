@@ -1,10 +1,12 @@
 //! Principal moments, elongation and flatness of degenerate objects (a
 //! single slice, a plane, a line, a voxel) follow ITK
-//! `ShapeLabelMapFilter::ThreadedProcessLabelObject` (ITK 5.4): moments
-//! clamped to `≥ 0`, and elongation and flatness 0 when their denominator
-//! moment is zero. Before the integer moments and `symmetric_eigen_3x3`,
-//! the zero moments here read ±4e-15 to ±1.2e-8 of noise, so a single
-//! slice's flatness came out ≈ 1e7 instead of 0 (#1611).
+//! `ShapeLabelMapFilter::ThreadedProcessLabelObject` in exact arithmetic:
+//! moments clamped to `≥ 0` (ITK v6.0rc01 and later; ITK 5.4 does not
+//! clamp, so its results on these objects depend on rounding), and
+//! elongation and flatness 0 when their denominator moment is zero (ITK 5.4
+//! and later). Before the integer moments and `symmetric_eigen_3x3`, the
+//! zero moments here read ±4e-15 to ±1.2e-8 of noise, so a single slice's
+//! flatness came out ≈ 1e7 instead of 0 (#1611).
 
 use aequitas::systems::si::units::SquareMillimeter;
 use ritk_spatial::Spacing;

@@ -16,7 +16,9 @@
 //!
 //! **Principal moments** λ_0 ≤ λ_1 ≤ λ_2: eigenvalues of I from
 //! `ritk_spatial::symmetric_eigen_3x3` (Eberly 2014), with a moment at or
-//! below 64ε·λ_2 reported as 0 (ITK clamps the moments to ≥ 0).
+//! below 64ε·λ_2 reported as 0, the value ITK's formula has in exact
+//! arithmetic (ITK v6.0rc01 and later clamp the moments to ≥ 0; ITK 5.4 does
+//! not, so its degenerate-object moments carry rounding noise).
 //!
 //! **Elongation** = √(λ_2/λ_1) and **flatness** = √(λ_1/λ_0) (ITK
 //! convention), ≥ 1 for a solid object; 0 when the denominator is 0, as in

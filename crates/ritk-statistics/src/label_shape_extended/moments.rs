@@ -13,11 +13,19 @@ use ritk_spatial::symmetric_eigen_3x3;
 
 use super::Rows;
 
-/// A principal moment at or below this fraction of the largest is zero: the
-/// object has no extent along that axis. The integer covariance and the
-/// solver each contribute `O(ε)·λ_max`, well under `64ε`; a non-degenerate
-/// lattice object's smallest moment is `≳ s²/N` against `λ_max ≲ s²·N^{2/3}`,
-/// above `64ε·λ_max` for every N below ~10¹².
+/// A principal moment at or below this fraction of the largest is reported
+/// as zero. The integer covariance and the eigen solver leave an absolute
+/// error of `O(ε)·λ_max` on every eigenvalue, so in `f64` a moment below
+/// about `64ε·λ_max` cannot be told from 0 by any solver: that is the limit
+/// of double precision, not of this method. The threshold trades the two
+/// errors. A truly degenerate object (a single slice, a line, a voxel) reads
+/// exactly 0 instead of noise, but a genuinely 3-D object that thin is
+/// reported as 0 too. Compact objects are far from the threshold; thin
+/// plates and needles are not. A one-slice `D×D` plate with one voxel in the
+/// next slice has `λ_min/λ_max ≈ 12/(N·D²)·(s_off/s_in)²`: with isotropic
+/// spacing, `D = 4096` keeps `λ₀` (with 2.6e-3 relative error), while
+/// `D = 8192` has `λ₀ = 1.49e-8 < 64ε·λ₂ = 7.9e-8` and reads flatness 0.
+/// ITK's own `λ₀` there carries an error of the same size.
 pub(crate) const ZERO_MOMENT_TOLERANCE: f64 = 64.0 * f64::EPSILON;
 
 /// Index pairs of the six distinct covariance entries, in the order of
@@ -135,15 +143,19 @@ pub(super) struct Moments {
 /// Centroid, principal moments, elongation and flatness from `sums` on a
 /// grid of `spacing = [sz, sy, sx]`.
 ///
-/// ITK `ShapeLabelMapFilter::ThreadedProcessLabelObject` (ITK 5.4,
-/// `itkShapeLabelMapFilter.hxx`) clamps the principal moments to `≥ 0`,
-/// starts `elongation` and `flatness` at 0, and sets them to the square root
-/// of the adjacent-moment ratio only when the denominator is not almost
-/// zero. A single slice therefore has flatness 0, and a line or a single
-/// voxel has elongation and flatness 0. ITK's zero test is absolute
-/// (`Math::NotAlmostEquals(λ, 0)`, |λ| ≤ 0.1ε), which lets solver noise of
-/// size `ε·λ_max` through as a ratio of two noise values; the relative test
-/// here gives the value ITK's formula has in exact arithmetic.
+/// ITK `ShapeLabelMapFilter::ThreadedProcessLabelObject`
+/// (`itkShapeLabelMapFilter.hxx`, ITK 5.4 and later) starts `elongation`
+/// and `flatness` at 0 and sets them to the square root of the
+/// adjacent-moment ratio only when the denominator is not almost zero and
+/// the ratio is positive. From ITK v6.0rc01 it also clamps the principal
+/// moments to `≥ 0`; ITK 5.4 (and SimpleITK built on it) does not. In exact
+/// arithmetic a single slice therefore has flatness 0, and a line or a
+/// single voxel has elongation and flatness 0. ITK's zero test is absolute
+/// (`Math::NotAlmostEquals(λ, 0)`, |λ| ≤ 0.1ε), so solver noise of size
+/// `ε·λ_max` passes it: in ITK 5.4 a slightly negative noise λ₀ gives
+/// flatness 0 and a slightly positive one a huge flatness, so degenerate
+/// objects get rounding-dependent results. The relative test here gives the
+/// value ITK's formula has in exact arithmetic.
 ///
 /// The sums are exact `u128`; on an object too large for them (far past
 /// memory) they are `f64`, relative to the bounding box's low corner.

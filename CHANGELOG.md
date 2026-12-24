@@ -23,7 +23,7 @@
 
 ### Fixed
 
-- [patch] Label shape statistics (`compute_label_shape_statistics_extended(_from_slices)`, `label_shape_statistics_extended_of_runs`, `LabelMap::shape_attributes`) take principal moments from exact integer covariance sums and `ritk_spatial::symmetric_eigen_3x3` instead of a private Cardano solver, and report a moment at or below 64ε·λ₂ as 0. Flat and linear objects no longer return noise (a single slice gave flatness ≈ 7e7). As in ITK `ShapeLabelMapFilter`, flatness is 0 when λ₀ = 0 and elongation is 0 when λ₁ = 0; exactly zero moments previously gave 1.0. On a test object with two nearly equal moments, the moments are within 1.7e-13 relative of the exact rational values, where the old solver was 2.4e-10 off ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+- [patch] Label shape statistics (`compute_label_shape_statistics_extended(_from_slices)`, `label_shape_statistics_extended_of_runs`, `LabelMap::shape_attributes`) take principal moments from exact integer covariance sums and `ritk_spatial::symmetric_eigen_3x3` instead of a private Cardano solver, and report a moment at or below 64ε·λ₂ as 0. Flat and linear objects no longer return noise (a single slice gave flatness ≈ 7e7). **Behaviour change:** as in ITK `ShapeLabelMapFilter`, flatness is 0 when λ₀ = 0 and elongation is 0 when λ₁ = 0, where exactly zero moments previously gave 1.0; code that relied on the previously documented `flatness ≥ 1` and `elongation ≥ 1` must handle 0 for single-slice, linear and single-voxel objects. On a test object with two nearly equal moments, the moments are within 1.7e-13 relative of the exact rational values, where the old solver was 2.4e-10 off ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
 
 ### Deprecated
 
