@@ -166,8 +166,12 @@ impl MeshRenderer {
     ) -> Vec<u8> {
         let w = self.width;
         let h = self.height;
-        let mut color_buf = vec![0u8; h * w * 4]; // RGBA
-        let mut z_buf = vec![f32::INFINITY; h * w];
+        let pixel_count = h.checked_mul(w).expect("mesh render dimensions overflow");
+        let rgba_len = pixel_count
+            .checked_mul(4)
+            .expect("mesh render buffer length overflow");
+        let mut color_buf = vec![0u8; rgba_len]; // RGBA
+        let mut z_buf = vec![f32::INFINITY; pixel_count];
 
         // Build view and projection matrices.
         let view = look_at(camera.eye, camera.target, camera.up);

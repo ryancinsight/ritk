@@ -117,15 +117,55 @@ pub fn render_fused_slice(
 
     let alpha = secondary_alpha.clamp(0.0, 1.0);
     let inverse_alpha = 1.0 - alpha;
-    let mut rgb = vec![0_u8; width * height * 3];
+    let rgb_len = width
+        .checked_mul(height)
+        .and_then(|pixels| pixels.checked_mul(3))
+        .ok_or(FusionError::InvalidVolumeLayout { volume: "primary" })?;
+    let mut rgb = vec![0_u8; rgb_len];
+
+    // Precompute the affine basis mapping (row, col) directly into secondary
+    // voxel coordinates so the inner loop performs scalar additions instead of
+    // two 3×3 affine transforms per pixel (#1767).
+    let map_voxel = |row: usize, col: usize| -> [f64; 3] {
+        let primary_voxel = voxel_for_slice(primary.axis, primary.slice, row, col);
+        let patient = primary_transform.voxel_to_patient(primary_voxel);
+        secondary_transform.patient_to_voxel(patient)
+    };
+    let sec_origin = map_voxel(0, 0);
+    let sec_row_step = {
+        let p = map_voxel(1, 0);
+        [
+            p[0] - sec_origin[0],
+            p[1] - sec_origin[1],
+            p[2] - sec_origin[2],
+        ]
+    };
+    let sec_col_step = {
+        let p = map_voxel(0, 1);
+        [
+            p[0] - sec_origin[0],
+            p[1] - sec_origin[1],
+            p[2] - sec_origin[2],
+        ]
+    };
 
     let primary_values = DisplayValueTransform::for_volume(primary.volume);
     let secondary_values = DisplayValueTransform::for_volume(secondary.volume);
     for row in 0..height {
+        let row_f = row as f64;
+        let row_base = [
+            sec_origin[0] + row_f * sec_row_step[0],
+            sec_origin[1] + row_f * sec_row_step[1],
+            sec_origin[2] + row_f * sec_row_step[2],
+        ];
         for col in 0..width {
             let primary_voxel = voxel_for_slice(primary.axis, primary.slice, row, col);
-            let patient = primary_transform.voxel_to_patient(primary_voxel);
-            let secondary_voxel = secondary_transform.patient_to_voxel(patient);
+            let col_f = col as f64;
+            let secondary_voxel = [
+                row_base[0] + col_f * sec_col_step[0],
+                row_base[1] + col_f * sec_col_step[1],
+                row_base[2] + col_f * sec_col_step[2],
+            ];
             if (secondary_voxel[secondary.axis] - secondary.slice as f64).abs()
                 > index_tolerance(secondary_voxel[secondary.axis], secondary.slice as f64)
             {
