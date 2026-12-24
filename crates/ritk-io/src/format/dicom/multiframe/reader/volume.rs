@@ -275,7 +275,7 @@ pub(super) fn decode_spatial_frames(
     let fallback_depth = info.frame_thickness.unwrap_or(DEFAULT_SPACING);
     // Stored padding and voxels outside every rectified frame hold no data,
     // so both take the modality's air value, as in the classic path (#1570).
-    let fill = crate::OutOfFieldFill::default().value_for(info.modality.as_deref());
+    let fill = crate::OutOfFieldFill::default().value_for(info.modality.as_deref())?;
     let mut slice_provenance = None;
     let mut rectified_sources = None;
     let (mut final_floats, final_n, spacing_z) = 'geometry: {

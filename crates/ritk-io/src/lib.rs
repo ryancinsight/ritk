@@ -8,14 +8,14 @@ pub use domain::{
     VtkStructuredGrid, VtkUnstructuredGrid,
 };
 pub use format::analyze::{read_analyze, write_analyze, AnalyzeReader, AnalyzeWriter};
-pub use format::dicom::OutOfFieldFill;
 pub use format::dicom::{
     anonymize_dicom_directory, anonymize_dicom_directory_verified,
     anonymize_dicom_directory_with_source_paths, anonymize_dicom_file,
     anonymize_dicom_file_verified, anonymize_object, decode_color_series, decode_dicom_series,
-    decode_dicom_series_borrowed, decode_dicom_series_with_policy, dicom_echo, dicom_find,
-    dicom_retrieve, dicom_retrieve_series, dicom_seg_to_label_map, dicom_store, is_private_tag,
-    is_rgb_dicom_series, label_map_to_dicom_seg, label_map_to_rt_struct, literal_arraystring,
+    decode_dicom_series_borrowed, decode_dicom_series_borrowed_with_policy,
+    decode_dicom_series_with_policy, dicom_echo, dicom_find, dicom_retrieve, dicom_retrieve_series,
+    dicom_seg_to_label_map, dicom_store, is_private_tag, is_rgb_dicom_series,
+    label_map_to_dicom_seg, label_map_to_rt_struct, literal_arraystring,
     load_atlas_color_multiframe, load_color_multiframe_flat, load_color_multiframe_flat_from_bytes,
     load_color_multiframe_flat_from_bytes_with_budget, load_color_volume_flat,
     load_color_volume_flat_from_path, load_dicom_from_series, load_dicom_from_series_with_budget,
@@ -59,6 +59,7 @@ pub use format::dicom::{
 pub use format::dicom::{file_set_index_fixture, write_dynamic_gated_pet_concatenation};
 pub use format::dicom::{BodyWeightSuvVolume, Radioactivity};
 pub use format::dicom::{DicomPixelAspect, DicomPixelAspectError, DicomPixelAspectSource};
+pub use format::dicom::{HounsfieldFillError, OutOfFieldFill, PixelPaddingPolicy};
 #[cfg(not(target_arch = "wasm32"))]
 pub use format::dicomweb::{DicomWebClient, QidoSearchParams, StowFailure, StowResponse};
 pub use format::jpeg::{read_jpeg_color_to_volume, JpegColorReader};

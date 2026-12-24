@@ -1,4 +1,5 @@
-//! Caller-selected admission and fill policy for CT stack reconstruction (#1570).
+//! Caller-selected admission, fill and pixel padding policy for scalar
+//! DICOM reconstruction (#1570).
 
 use aequitas::systems::ct::StandardHu;
 use aequitas::systems::si::quantities::Length;
@@ -42,12 +43,11 @@ pub enum CtTrajectoryPolicy {
     },
 }
 
-/// Value written into decoded voxels that hold no data: reconstructed voxels
-/// that no acquired plane covers and stored pixel padding (PS3.3 C.7.5.1.1.2).
+/// Value written into reconstructed voxels that no acquired plane covers.
 ///
-/// Both are marked in the decoded padding mask, so a consumer that needs to
-/// tell fill from tissue can still do so. ritk-dicom's `read_series` writes
-/// the same default, [`ritk_dicom::modality_air`], into its padding.
+/// They are marked in the decoded padding mask, so a consumer that needs to
+/// tell fill from tissue can still do so. [`PixelPaddingPolicy::Fill`] takes
+/// the same values for stored pixel padding.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 #[non_exhaustive]
 pub enum OutOfFieldFill {
@@ -55,7 +55,8 @@ pub enum OutOfFieldFill {
     /// CT and 0 otherwise.
     #[default]
     ModalityAir,
-    /// A Hounsfield value, for CT series.
+    /// A Hounsfield value. Only CT series are calibrated in HU, so any other
+    /// modality is rejected with [`HounsfieldFillError`].
     Hounsfield(StandardHu),
     /// A value in the decoded series' calibrated units.
     Value(f32),
@@ -63,31 +64,95 @@ pub enum OutOfFieldFill {
 
 impl OutOfFieldFill {
     /// The calibrated sample written for a series of `modality`.
-    #[must_use]
-    pub fn value_for(self, modality: Option<&str>) -> f32 {
+    ///
+    /// # Errors
+    ///
+    /// [`HounsfieldFillError`] when a [`Self::Hounsfield`] fill is asked for
+    /// a series that is not CT.
+    pub fn value_for(self, modality: Option<&str>) -> Result<f32, HounsfieldFillError> {
         match self {
-            Self::ModalityAir => ritk_dicom::modality_air(modality),
-            Self::Hounsfield(hu) => hu.into_hu() as f32,
-            Self::Value(value) => value,
+            Self::ModalityAir => Ok(ritk_dicom::modality_air(modality)),
+            Self::Hounsfield(hu) if modality == Some("CT") => Ok(hu.into_hu() as f32),
+            Self::Hounsfield(_) => Err(HounsfieldFillError {
+                modality: modality.map(str::to_owned),
+            }),
+            Self::Value(value) => Ok(value),
         }
     }
 }
 
-/// Admission and fill policy for reconstructing a CT stack.
+/// A Hounsfield fill was asked for a series whose samples are not in HU.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("a Hounsfield fill applies only to CT, not to modality {modality:?}")]
+pub struct HounsfieldFillError {
+    /// The series' Modality (0008,0060), if present.
+    pub modality: Option<String>,
+}
+
+/// Value of the samples that Pixel Padding Value (0028,0120) and Pixel
+/// Padding Range Limit (0028,0121) mark.
+///
+/// PS3.3 C.7.5.1.1.2 defines padding in the stored domain, before the
+/// Modality LUT, so that rendering and dynamic-range statistics can leave it
+/// out; it asks receivers to substitute nothing. GDCM/ITK (SimpleITK
+/// `ImageSeriesReader`) and pydicom `apply_modality_lut` rescale padding like
+/// every other sample, so [`Self::Calibrated`] is the default. Padding stays
+/// marked in the decoded padding mask under either policy.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[non_exhaustive]
+pub enum PixelPaddingPolicy {
+    /// Keep the Modality LUT output of the stored padding sample, for example
+    /// −2048 for a padding value of −1024 rescaled by intercept −1024.
+    #[default]
+    Calibrated,
+    /// Replace padding with a fill, for example the modality's air.
+    Fill(OutOfFieldFill),
+}
+
+impl PixelPaddingPolicy {
+    /// The value written into padding of a series of `modality`, or `None`
+    /// to keep the calibrated sample.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`OutOfFieldFill::value_for`].
+    pub fn value_for(self, modality: Option<&str>) -> Result<Option<f32>, HounsfieldFillError> {
+        match self {
+            Self::Calibrated => Ok(None),
+            Self::Fill(fill) => fill.value_for(modality).map(Some),
+        }
+    }
+}
+
+/// Admission, fill and pixel padding policy for reconstructing a scalar
+/// series. The trajectory policy applies to CT stacks only.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 #[non_exhaustive]
 pub struct CtStackPolicy {
     /// Which acquired trajectories are admitted.
     pub trajectory: CtTrajectoryPolicy,
-    /// Value of voxels outside every acquired plane and of stored padding.
+    /// Value of reconstructed voxels outside every acquired plane.
     pub fill: OutOfFieldFill,
+    /// Value of stored pixel padding samples.
+    pub padding: PixelPaddingPolicy,
 }
 
 impl CtStackPolicy {
-    /// Combine a trajectory policy with a fill.
+    /// Combine a trajectory policy with an out-of-field fill. Stored padding
+    /// keeps its calibrated value; see [`Self::with_padding`].
     #[must_use]
     pub const fn new(trajectory: CtTrajectoryPolicy, fill: OutOfFieldFill) -> Self {
-        Self { trajectory, fill }
+        Self {
+            trajectory,
+            fill,
+            padding: PixelPaddingPolicy::Calibrated,
+        }
+    }
+
+    /// Replace the stored pixel padding policy.
+    #[must_use]
+    pub const fn with_padding(self, padding: PixelPaddingPolicy) -> Self {
+        Self { padding, ..self }
     }
 
     /// Reject a CT stack the trajectory policy does not admit.

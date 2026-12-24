@@ -49,8 +49,9 @@ pub use loader::{
     read_dicom_series_with_metadata_with_budget,
 };
 pub use reconstruction::{
-    decode_dicom_series, decode_dicom_series_borrowed, decode_dicom_series_with_policy,
-    CtStackGeometry, CtStackPolicy, CtTrajectoryPolicy, DecodedDicomSeries, OutOfFieldFill,
+    decode_dicom_series, decode_dicom_series_borrowed, decode_dicom_series_borrowed_with_policy,
+    decode_dicom_series_with_policy, CtStackGeometry, CtStackPolicy, CtTrajectoryPolicy,
+    DecodedDicomSeries, HounsfieldFillError, OutOfFieldFill, PixelPaddingPolicy,
 };
 pub use scan::catalog::{
     scan_dicom_import_catalog_owned, scan_dicom_part10_catalog, scan_dicom_part10_catalog_owned,

@@ -111,6 +111,10 @@ impl Rectification {
         })
     }
 
+    /// Resample every plane onto the rectified grid. Voxels outside every
+    /// plane are marked in the returned mask and take `fill`; voxels whose
+    /// bilinear footprint touches stored padding are marked and copy one
+    /// padded source sample.
     pub fn apply(
         &self,
         src: &[f32],
@@ -167,12 +171,14 @@ impl Rectification {
                     let b = a + usize::from(fx > 0.);
                     let stride = if fy > 0. { cols } else { 0 };
                     if !mask.is_empty()
-                        && [a, b, a + stride, b + stride]
+                        && let Some(&i) = [a, b, a + stride, b + stride]
                             .iter()
-                            .any(|&i| mask.is_padding(i) == Some(true))
+                            .find(|&&i| mask.is_padding(i) == Some(true))
                     {
+                        // Keep a real padding sample rather than blend it
+                        // with tissue, as z-resampling does.
                         padding.try_mark(dest)?;
-                        out[dest] = fill;
+                        out[dest] = src[i];
                         continue;
                     }
                     let blend = |k: usize| src[a + k] + (src[b + k] - src[a + k]) * fx;
@@ -212,7 +218,8 @@ mod tests {
         mask.try_mark(7)?;
         let (out, excluded) = plan.apply(&pixels, &mask, [2, 2], 7., &DicomReadBudget::DEFAULT)?;
         assert_eq!(excluded.is_padding(13), Some(true));
-        assert_eq!(out[13], 7.);
+        // The padded source sample 7 (40) is copied, not the fill.
+        assert_eq!([out[0], out[13]], [7., 40.]);
         Ok(())
     }
 

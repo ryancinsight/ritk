@@ -218,6 +218,16 @@ impl StandaloneCt {
     /// # Errors
     /// Returns allocation and pixel decoding errors.
     pub fn decode(self) -> Result<DecodedDicomSeries> {
+        self.decode_with_policy(&super::CtStackPolicy::default())
+    }
+
+    /// [`Self::decode`] with the pixel padding policy of `policy`; a single
+    /// plane has no trajectory and no out-of-field voxels.
+    /// # Errors
+    /// Returns allocation and pixel decoding errors, and
+    /// [`crate::HounsfieldFillError`] for a Hounsfield padding fill on a
+    /// series that is not CT.
+    pub fn decode_with_policy(self, policy: &super::CtStackPolicy) -> Result<DecodedDicomSeries> {
         let metadata = self.metadata;
         let [rows, cols, _] = metadata.dimensions;
         let mut volume = super::reconstruction::allocate_decoded_buffer(
@@ -226,8 +236,9 @@ impl StandaloneCt {
             "standalone CT",
         )?;
         let padding = decode_pixels_from_object(&self.object, &metadata.slices[0], &mut volume)?;
-        let fill = super::OutOfFieldFill::default().value_for(metadata.modality.as_deref());
-        padding.fill_marked(&mut volume, fill);
+        if let Some(value) = policy.padding.value_for(metadata.modality.as_deref())? {
+            padding.fill_marked(&mut volume, value);
+        }
         Ok(DecodedDicomSeries {
             volume,
             shape: [1, rows, cols],

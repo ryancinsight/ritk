@@ -1,11 +1,14 @@
-//! Stored padding is marked on decode, holds the modality's air value and is
-//! not blended by z-resampling.
+//! Stored padding is marked on decode, keeps its calibrated value unless a
+//! fill is chosen, and is not blended by z-resampling.
 #![expect(clippy::unwrap_used, reason = "test fixture setup")]
 
 use super::super::resampling::resample_frames_and_padding;
 use super::super::DicomReadBudget;
 use super::support::*;
-use crate::format::dicom::reader::{decode_dicom_series, scan_dicom_files};
+use crate::format::dicom::reader::{
+    decode_dicom_series, decode_dicom_series_with_policy, scan_dicom_files,
+};
+use crate::{CtStackPolicy, OutOfFieldFill, PixelPaddingPolicy};
 use ritk_codecs::pixel_layout::{PaddingMarkError, StoredPaddingMask};
 use ritk_codecs::{
     encode_grayscale_j2k, encode_grayscale_jpeg_ls, encode_rle_lossless_frame, Jpeg2000Encoding,
@@ -222,17 +225,21 @@ fn assert_marks(signed: bool, syntax: &TransferSyntaxKind) {
     };
     write_slice(&path, signed, &values, syntax, (!signed).then_some(110));
     let series = scan_dicom_files(&[path]).expect("scan");
-    let decoded = decode_dicom_series(series, &DicomReadBudget::DEFAULT).expect("decode");
+    let decoded = decode_dicom_series(series.clone(), &DicomReadBudget::DEFAULT).expect("decode");
+    let air = CtStackPolicy::default()
+        .with_padding(PixelPaddingPolicy::Fill(OutOfFieldFill::ModalityAir));
+    let filled = decode_dicom_series_with_policy(series, &DicomReadBudget::DEFAULT, &air)
+        .expect("decode with air padding");
     assert_eq!(decoded.shape, [1, 4, 4]);
     assert_eq!(decoded.volume.len(), 16);
     for (index, (&sample, &pad)) in decoded.volume.iter().zip(&expected).enumerate() {
-        // Padding is no data and reads as CT air, as in ritk-dicom (#1570).
-        let calibrated = if pad {
-            -1000.0
-        } else {
-            values[index] as f32 - 1024.0
-        };
+        let calibrated = values[index] as f32 - 1024.0;
         assert_eq!(sample, calibrated, "calibrated sample {index}");
+        assert!(sample.is_finite(), "padding stays a finite stored value");
+        // Opting in replaces only the marked samples with CT air (#1570).
+        let air = if pad { -1000.0 } else { calibrated };
+        assert_eq!(filled.volume[index], air, "filled sample {index}");
+        assert_eq!(filled.padding.is_padding(index), Some(pad));
         assert_eq!(
             decoded.padding.is_padding(index),
             Some(pad),

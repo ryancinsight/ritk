@@ -1,7 +1,9 @@
 //! Hand-derived stack measurements for #1570. Every expected value below is
 //! computed in the comment beside it from the synthetic plane geometry.
 
-use super::{CtStackGeometry, CtStackPolicy, CtTrajectoryPolicy, OutOfFieldFill};
+use super::{
+    CtStackGeometry, CtStackPolicy, CtTrajectoryPolicy, OutOfFieldFill, PixelPaddingPolicy,
+};
 use crate::format::dicom::reader::types::{DicomReadMetadata, DicomSliceMetadata};
 use aequitas::systems::ct::StandardHu;
 use aequitas::systems::si::quantities::{Angle, Length};
@@ -146,10 +148,32 @@ fn unmeasurable_or_non_ct_stacks_have_no_report() {
 
 #[test]
 fn fill_defaults_to_the_modality_air_value() {
-    assert_eq!(OutOfFieldFill::default().value_for(Some("CT")), -1000.);
+    assert_eq!(OutOfFieldFill::default().value_for(Some("CT")), Ok(-1000.));
     assert_eq!(crate::ct_air().into_hu(), -1000.);
-    assert_eq!(OutOfFieldFill::default().value_for(Some("MR")), 0.);
+    assert_eq!(OutOfFieldFill::default().value_for(Some("MR")), Ok(0.));
     let hu = StandardHu::try_from_hu(-1024.).expect("finite");
-    assert_eq!(OutOfFieldFill::Hounsfield(hu).value_for(Some("CT")), -1024.);
-    assert_eq!(OutOfFieldFill::Value(3.5).value_for(None), 3.5);
+    assert_eq!(
+        OutOfFieldFill::Hounsfield(hu).value_for(Some("CT")),
+        Ok(-1024.)
+    );
+    assert_eq!(OutOfFieldFill::Value(3.5).value_for(None), Ok(3.5));
+}
+
+/// Only CT is calibrated in HU (PS3.3 C.11.1.1.2), so a Hounsfield fill on
+/// any other series is a typed error rather than a silent HU write.
+#[test]
+fn hounsfield_fill_is_rejected_outside_ct() {
+    let hu = OutOfFieldFill::Hounsfield(crate::ct_air());
+    for modality in [Some("MR"), Some("PT"), None] {
+        let error = hu.value_for(modality).expect_err("not CT");
+        assert_eq!(error.modality.as_deref(), modality);
+        let padding = PixelPaddingPolicy::Fill(hu).value_for(modality);
+        assert_eq!(padding, Err(error));
+    }
+    assert_eq!(
+        PixelPaddingPolicy::default().value_for(Some("MR")),
+        Ok(None)
+    );
+    let air = PixelPaddingPolicy::Fill(OutOfFieldFill::ModalityAir);
+    assert_eq!(air.value_for(Some("CT")), Ok(Some(-1000.)));
 }
