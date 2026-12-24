@@ -104,10 +104,15 @@ pub(in crate::format::dicom::anonymize) fn has_value(element: &DataElement) -> b
         {
             !bytes.is_empty()
         }
-        Value::Primitive(_) => element.to_str().is_ok_and(|text| {
+        // Text, or text held as raw bytes: some component must be non-blank.
+        Value::Primitive(
+            PrimitiveValue::Str(_) | PrimitiveValue::Strs(_) | PrimitiveValue::Bytes(_),
+        ) => element.to_str().is_ok_and(|text| {
             text.split('\\')
                 .any(|v| !v.trim_matches([' ', '\0']).is_empty())
         }),
+        // Numbers and tags are values as stored; never format them to text.
+        Value::Primitive(value) => value.cardinality() > 0,
     }
 }
 
