@@ -2,7 +2,12 @@
 //! definitions (the module docs of `label_statistics`) and give the image
 //! path's result for the same voxels in any run order.
 
-use crate::{compute_label_intensity_statistics_from_slices, label_intensity_statistics_of_runs};
+use ritk_spatial::Spacing;
+
+use crate::{
+    compute_label_intensity_statistics_from_slices, label_intensity_statistics_of_runs,
+    label_shape_statistics_extended_of_runs,
+};
 
 /// Long enough to span several parallel blocks of the slice path.
 #[test]
@@ -52,4 +57,16 @@ fn intensity_runs_kernel_equals_the_slice_path_in_any_run_order() {
         );
     }
     assert!(label_intensity_statistics_of_runs(1, std::iter::once(3..3), &intensity, 0).is_none());
+}
+
+/// A run that crosses a row end continues on the next row; no runs, no entry.
+#[test]
+fn a_run_across_rows_is_split_at_the_row_end() {
+    let dims = [5, 6, 7];
+    let spacing = Spacing::new([1.0, 1.0, 1.0]);
+    let whole = label_shape_statistics_extended_of_runs(4, std::iter::once(5..9), dims, &spacing);
+    let split = label_shape_statistics_extended_of_runs(4, [5..7, 7..9], dims, &spacing);
+    assert_eq!(whole, split);
+    assert_eq!(whole.map(|s| s.count), Some(4));
+    assert!(label_shape_statistics_extended_of_runs(1, [], dims, &spacing).is_none());
 }

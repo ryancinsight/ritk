@@ -38,7 +38,7 @@ pub use label_overlap::{
 };
 pub use label_shape_extended::{
     compute_label_shape_statistics_extended, compute_label_shape_statistics_extended_from_slices,
-    LabelShapeStatisticsExtended,
+    label_shape_statistics_extended_of_runs, LabelShapeStatisticsExtended,
 };
 pub use label_statistics::{
     compute_label_intensity_statistics, compute_label_intensity_statistics_from_slices,

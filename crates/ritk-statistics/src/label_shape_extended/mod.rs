@@ -52,6 +52,10 @@ use ritk_spatial::{Point, Spacing};
 use std::collections::HashMap;
 use std::f64::consts::PI;
 
+mod measure;
+mod rows;
+pub use measure::label_shape_statistics_extended_of_runs;
+
 // ── Public struct ─────────────────────────────────────────────────────────────
 
 /// Extended shape statistics for a single non-background label region.
@@ -256,6 +260,30 @@ fn crofton_perimeter(
         .iter()
         .enumerate()
         .map(|(i, &(_, _, _, w))| intercepts[i] as f64 * w / d_phys[i])
+        .sum();
+    2.0 * vol * sum
+}
+
+/// Physical surface area from the 13 Crofton intercept counts
+/// (`Rows::crofton_intercepts`) via the ITK/Lindblad estimator (ITK
+/// `GetPerimeter`), float-exact to SimpleITK.
+///
+/// For each direction offset `o` the intercept count is
+/// `I_o = Σ_{v∈label} ([v+o ∉ label] + [v−o ∉ label])` (out-of-bounds counts as
+/// background), and `perimeter = 2 · vol · Σ_o (I_o · w_o / |o|_phys)`
+/// (the `4 · … · I_o/2` of the ITK formulation folded into `2·`).
+fn perimeter_from_intercepts(intercepts: &[u64; 13], spacing: [f64; 3]) -> f64 {
+    let [sz, sy, sx] = spacing;
+    let vol = sz * sy * sx;
+    let sum: f64 = CROFTON_DIRECTIONS
+        .iter()
+        .zip(intercepts)
+        .map(|(&(oz, oy, ox, w), &count)| {
+            let d_phys =
+                ((ox as f64 * sx).powi(2) + (oy as f64 * sy).powi(2) + (oz as f64 * sz).powi(2))
+                    .sqrt();
+            count as f64 * w / d_phys
+        })
         .sum();
     2.0 * vol * sum
 }
