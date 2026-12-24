@@ -8,6 +8,7 @@
 //! the same runs (`itk::LabelObjectLine`), so `ritk_segmentation::LabelMap`
 //! hands its lines to these kernels as flat ranges without painting a grid.
 
+use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::ops::Range;
 
@@ -66,6 +67,41 @@ pub(crate) fn for_each_label_run(
             Ok::<(), Infallible>(())
         });
     }
+}
+
+/// Flat runs of each non-zero label, in scan order, with rows of
+/// `row_length`. One parallel pass over the rows.
+pub(crate) fn label_runs(labels: &[f32], row_length: usize) -> BTreeMap<u32, Vec<Range<usize>>> {
+    type Runs = BTreeMap<u32, Vec<Range<usize>>>;
+    if row_length == 0 {
+        return Runs::new();
+    }
+    let rows = labels.len() / row_length;
+    let mut runs = moirai::fold_reduce_with::<moirai::Adaptive, _, _, _, _>(
+        rows,
+        Runs::new,
+        |mut runs, row| {
+            let start = row * row_length;
+            let row_labels = &labels[start..start + row_length];
+            for_each_label_run(row_labels, row_length, start, |run, label| {
+                runs.entry(label).or_default().push(run);
+            });
+            runs
+        },
+        |mut left, right| {
+            for (label, mut more) in right {
+                left.entry(label).or_default().append(&mut more);
+            }
+            left
+        },
+    );
+    // Chunks are disjoint row ranges; restore scan order if they merged out of order.
+    for label_runs in runs.values_mut() {
+        if !label_runs.is_sorted_by_key(|run| run.start) {
+            label_runs.sort_unstable_by_key(|run| run.start);
+        }
+    }
+    runs
 }
 
 #[cfg(test)]

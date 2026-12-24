@@ -39,22 +39,27 @@
 //! **Roundness** (ITK `GetRoundness`) = equivalent_spherical_perimeter / perimeter.
 //!
 //! # Complexity
-//! Per label: a centroid pass, a second-moment pass, the 13-direction Crofton
-//! perimeter pass (O(N·13)), and the Feret pass over the boundary set (O(B²),
-//! B ≪ N). One parallel fold groups voxel indices; one parallel map over labels.
+//! One parallel pass converts the label image to runs along x (R runs, R ≪ N
+//! for compact regions). Per label, from its runs alone: centroid and second
+//! moments in closed form (O(R)), Crofton intercepts and the 6-connected
+//! boundary by interval overlap with neighbouring rows (O(R·log R)), and the
+//! Feret scan over the boundary set (O(B²), B ≪ N). Labels run in parallel.
+//! No per-voxel index list or dense grid is built, so a label map's objects
+//! are measured from their lines directly.
 
 use aequitas::systems::si::quantities::{Area, Length};
-use aequitas::systems::si::units::{Millimeter, SquareMillimeter};
 use coeus_core::{ComputeBackend, CpuAddressableStorage};
 use ritk_image::Image;
 use ritk_spatial::{Point, Spacing};
 
-use std::collections::HashMap;
 use std::f64::consts::PI;
+
+use crate::runs::label_runs;
 
 mod measure;
 mod rows;
 pub use measure::label_shape_statistics_extended_of_runs;
+use rows::Rows;
 
 // ── Public struct ─────────────────────────────────────────────────────────────
 
@@ -153,42 +158,6 @@ pub(crate) fn sym3_eigenvalues(
     eigs
 }
 
-/// Returns `true` when voxel (z, y, x) has at least one 6-connected neighbour
-/// that is out-of-bounds or carries a label different from `k`.
-#[inline]
-fn is_boundary(
-    z: usize,
-    y: usize,
-    x: usize,
-    label_slice: &[f32],
-    dims: [usize; 3],
-    k: u32,
-) -> bool {
-    const DELTA: [(i64, i64, i64); 6] = [
-        (-1, 0, 0),
-        (1, 0, 0),
-        (0, -1, 0),
-        (0, 1, 0),
-        (0, 0, -1),
-        (0, 0, 1),
-    ];
-    let [dim_z, dim_y, dim_x] = [dims[0] as i64, dims[1] as i64, dims[2] as i64];
-    let yx = dims[1] * dims[2];
-    for (dz, dy, dx) in DELTA {
-        let nz = z as i64 + dz;
-        let ny = y as i64 + dy;
-        let nx = x as i64 + dx;
-        if nz < 0 || ny < 0 || nx < 0 || nz >= dim_z || ny >= dim_y || nx >= dim_x {
-            return true;
-        }
-        let idx = nz as usize * yx + ny as usize * dims[2] + nx as usize;
-        if label_slice[idx] as u32 != k {
-            return true;
-        }
-    }
-    false
-}
-
 /// The 13 unique directions of the 3-D 26-neighbourhood (one per antipodal
 /// pair), each as a `(dz, dy, dx)` offset and its Crofton/Voronoi weight: the
 /// 3 axis directions, 6 face-diagonals, then 4 body-diagonals. Weights are the
@@ -213,63 +182,6 @@ pub(crate) const CROFTON_DIRECTIONS: [(i64, i64, i64, f64); 13] = {
         (1, -1, -1, W_BODY),
     ]
 };
-
-/// Physical surface area of label `k` via the 13-direction Crofton estimator
-/// (ITK `GetPerimeter`), float-exact to SimpleITK.
-///
-/// For each direction offset `o` the intercept count is
-/// `I_o = Σ_{v∈label} ([v+o ∉ label] + [v−o ∉ label])` (out-of-bounds counts as
-/// background), and `perimeter = 2 · vol · Σ_o (I_o · w_o / |o|_phys)`
-/// (the `4 · … · I_o/2` of the ITK formulation folded into `2·`).
-fn crofton_perimeter(
-    indices: &[usize],
-    label_slice: &[f32],
-    dims: [usize; 3],
-    spacing: [f64; 3],
-    k: u32,
-) -> f64 {
-    let [dim_z, dim_y, dim_x] = [dims[0] as i64, dims[1] as i64, dims[2] as i64];
-    let yx = dims[1] * dims[2];
-    let [sz, sy, sx] = spacing;
-    let vol = sz * sy * sx;
-
-    let in_label = |z: i64, y: i64, x: i64| -> bool {
-        if z < 0 || y < 0 || x < 0 || z >= dim_z || y >= dim_y || x >= dim_x {
-            return false;
-        }
-        label_slice[z as usize * yx + y as usize * dims[2] + x as usize] as u32 == k
-    };
-
-    // Per-direction physical length, precomputed once.
-    let d_phys: [f64; 13] = std::array::from_fn(|i| {
-        let (oz, oy, ox, _) = CROFTON_DIRECTIONS[i];
-        ((ox as f64 * sx).powi(2) + (oy as f64 * sy).powi(2) + (oz as f64 * sz).powi(2)).sqrt()
-    });
-
-    // Single pass over voxels (each decoded once); accumulate the 13 intercept
-    // counts in their own buckets.
-    let mut intercepts = [0_u64; 13];
-    for &idx in indices {
-        let z = (idx / yx) as i64;
-        let y = ((idx / dims[2]) % dims[1]) as i64;
-        let x = (idx % dims[2]) as i64;
-        for (i, &(oz, oy, ox, _)) in CROFTON_DIRECTIONS.iter().enumerate() {
-            if !in_label(z + oz, y + oy, x + ox) {
-                intercepts[i] += 1;
-            }
-            if !in_label(z - oz, y - oy, x - ox) {
-                intercepts[i] += 1;
-            }
-        }
-    }
-
-    let sum: f64 = CROFTON_DIRECTIONS
-        .iter()
-        .enumerate()
-        .map(|(i, &(_, _, _, w))| intercepts[i] as f64 * w / d_phys[i])
-        .sum();
-    2.0 * vol * sum
-}
 
 /// Physical surface area from the 13 Crofton intercept counts
 /// (`Rows::crofton_intercepts`) via the ITK/Lindblad estimator (ITK
@@ -346,154 +258,23 @@ where
 /// `dims`:    `[Z, Y, X]` voxel dimensions (row-major: z outermost).
 /// `spacing`: `[sz, sy, sx]` physical voxel size in millimetres, tensor order.
 ///
+/// One parallel pass converts the labels to runs along x; each label is then
+/// measured from its runs by [`label_shape_statistics_extended_of_runs`]'s
+/// kernel, so no per-voxel index list is built.
+///
 /// Returns a `Vec<LabelShapeStatisticsExtended>` sorted ascending by label.
 pub fn compute_label_shape_statistics_extended_from_slices(
     label_slice: &[f32],
     dims: [usize; 3],
     spacing: &Spacing<3>,
 ) -> Vec<LabelShapeStatisticsExtended> {
+    let labels: Vec<_> = label_runs(label_slice, dims[2]).into_iter().collect();
     let spacing = spacing.to_array();
-    let yx = dims[1] * dims[2];
-    let [spc_z, spc_y, spc_x] = spacing;
-
-    // ── Step 1: parallel grouping of flat voxel indices per label ─────────────
-    let voxels_per_label: HashMap<u32, Vec<usize>> =
-        moirai::fold_reduce_with::<moirai::Adaptive, _, _, _, _>(
-            label_slice.len(),
-            HashMap::<u32, Vec<usize>>::new,
-            |mut map, idx| {
-                let label = label_slice[idx] as u32;
-                if label != 0 {
-                    map.entry(label).or_default().push(idx);
-                }
-                map
-            },
-            |mut a, b| {
-                for (k, mut v) in b {
-                    a.entry(k).or_default().append(&mut v);
-                }
-                a
-            },
-        );
-
-    // ── Step 2: independent per-label computation (parallelised over labels) ──
-    // Sequential over labels (their count is far below any parallel threshold).
-    let mut result: Vec<LabelShapeStatisticsExtended> = voxels_per_label
-        .into_iter()
-        .map(|(label, indices)| {
-            let n = indices.len();
-            let n_f = n as f64;
-
-            // Decode flat index to (z, y, x) voxel coordinates.
-            let decode = |idx: usize| -> (usize, usize, usize) {
-                let z = idx / yx;
-                let y = (idx / dims[2]) % dims[1];
-                let x = idx % dims[2];
-                (z, y, x)
-            };
-
-            // ── Pass 1: centroid ──────────────────────────────────────────────
-            let (mut sum_z, mut sum_y, mut sum_x) = (0_i64, 0_i64, 0_i64);
-            for &idx in &indices {
-                let (z, y, x) = decode(idx);
-                sum_z += z as i64;
-                sum_y += y as i64;
-                sum_x += x as i64;
-            }
-            let cz = sum_z as f64 / n_f;
-            let cy = sum_y as f64 / n_f;
-            let cx = sum_x as f64 / n_f;
-
-            // ── Pass 2: second central moments in physical coordinates ─────────
-            let (mut acc_zz, mut acc_yy, mut acc_xx) = (0.0_f64, 0.0_f64, 0.0_f64);
-            let (mut acc_zy, mut acc_zx, mut acc_yx) = (0.0_f64, 0.0_f64, 0.0_f64);
-            for &idx in &indices {
-                let (z, y, x) = decode(idx);
-                let pz = (z as f64 - cz) * spc_z;
-                let py = (y as f64 - cy) * spc_y;
-                let px = (x as f64 - cx) * spc_x;
-                acc_zz += pz * pz;
-                acc_yy += py * py;
-                acc_xx += px * px;
-                acc_zy += pz * py;
-                acc_zx += pz * px;
-                acc_yx += py * px;
-            }
-            // Normalise to get the second-moment tensor (per-voxel mean).
-            let (m00, m11, m22) = (acc_zz / n_f, acc_yy / n_f, acc_xx / n_f);
-            let (m01, m02, m12) = (acc_zy / n_f, acc_zx / n_f, acc_yx / n_f);
-
-            // ── Eigenvalues of the 3×3 symmetric inertia tensor ───────────────
-            let eigs = sym3_eigenvalues(m00, m11, m22, m01, m02, m12);
-            let [lambda0, lambda1, lambda2] = eigs;
-
-            // ── Shape descriptors (ITK ShapeLabelObject convention) ───────────
-            // Principal moments are ascending [λ0 ≤ λ1 ≤ λ2]. ITK defines both
-            // ratios over ADJACENT moments and ≥ 1:
-            //   elongation = √(λ2 / λ1)  (largest / second-largest)
-            //   flatness   = √(λ1 / λ0)  (second-smallest / smallest)
-            // For a solid ellipsoid with semi-axes a ≥ b ≥ c these reduce to
-            // a/b and b/c respectively.
-            let elongation = if lambda1 <= 0.0 {
-                1.0
-            } else {
-                (lambda2 / lambda1).sqrt()
-            };
-            let flatness = if lambda0 <= 0.0 {
-                1.0
-            } else {
-                (lambda1 / lambda0).sqrt()
-            };
-
-            // ── Surface (6-connected boundary) voxels in physical coords ──────
-            // (used by the Feret diameter; B = |boundary| ≪ N).
-            let boundary_phys: Vec<[f64; 3]> = indices
-                .iter()
-                .filter_map(|&idx| {
-                    let (z, y, x) = decode(idx);
-                    if is_boundary(z, y, x, label_slice, dims, label) {
-                        Some([z as f64 * spc_z, y as f64 * spc_y, x as f64 * spc_x])
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            let feret = feret_from_boundary(&boundary_phys);
-
-            // ── Perimeter (13-direction Crofton surface area, ITK) ────────────
-            let perimeter = crofton_perimeter(&indices, label_slice, dims, spacing, label);
-
-            // ── Equivalent-sphere descriptors and roundness ───────────────────
-            let volume_physical = n_f * spc_z * spc_y * spc_x;
-            let equivalent_spherical_radius = (3.0 * volume_physical / (4.0 * PI)).cbrt();
-            let equivalent_spherical_perimeter =
-                4.0 * PI * equivalent_spherical_radius * equivalent_spherical_radius;
-            let roundness = if perimeter > 0.0 {
-                equivalent_spherical_perimeter / perimeter
-            } else {
-                0.0
-            };
-
-            LabelShapeStatisticsExtended {
-                label,
-                count: n,
-                perimeter: Area::from_unit::<SquareMillimeter>(perimeter),
-                roundness,
-                flatness,
-                elongation,
-                feret_diameter: Length::from_unit::<Millimeter>(feret),
-                equivalent_spherical_radius: Length::from_unit::<Millimeter>(
-                    equivalent_spherical_radius,
-                ),
-                equivalent_spherical_perimeter: Area::from_unit::<SquareMillimeter>(
-                    equivalent_spherical_perimeter,
-                ),
-                principal_moments: eigs.map(Area::from_unit::<SquareMillimeter>),
-                centroid: Point::new([cz, cy, cx]),
-            }
-        })
-        .collect();
-
-    result.sort_by_key(|s| s.label);
-    result
+    moirai::map_collect_index_with::<moirai::Adaptive, _, _>(labels.len(), |i| {
+        let (label, runs) = &labels[i];
+        measure::shape_of_rows(*label, &Rows::new(runs.iter().cloned(), dims), spacing)
+    })
+    .into_iter()
+    .flatten()
+    .collect()
 }

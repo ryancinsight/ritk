@@ -8,8 +8,8 @@ use aequitas::systems::si::quantities::{Area, Length};
 use aequitas::systems::si::units::{Millimeter, SquareMillimeter};
 use ritk_spatial::{Point, Spacing};
 
-use super::rows::Rows;
 use super::LabelShapeStatisticsExtended;
+use super::Rows;
 use super::{feret_from_boundary, perimeter_from_intercepts, sym3_eigenvalues};
 
 /// Extended shape statistics of the voxels in `runs`, flat ranges into a
