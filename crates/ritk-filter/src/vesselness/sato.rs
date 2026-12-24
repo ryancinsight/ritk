@@ -237,12 +237,12 @@ fn sato_response(eigenvalues: [f32; 3], alpha: f64, polarity: VesselPolarity) ->
     // Shape anisotropy term: (λ₂/λ₃)^α
     let shape_term = (ratio as f64).powf(alpha) as f32;
 
-    // Perpendicular modulation: f(λ₁, λ₂)
-    let perp_term = if l1 <= 0.0 {
-        1.0_f32
-    } else {
-        // exp(−λ₁² / (2·(α·λ₂)²))
-        let denom = 2.0 * (alpha * l2 as f64) * (alpha * l2 as f64);
+    // Perpendicular modulation: Sato et al. (1998) Eq. (5) — symmetric Gaussian
+    // suppression for λ₁ > 0 (sheet/saddle) and λ₁ < 0 (blob, using α₂ = 2·α₁
+    // in ITK's canonical Hessian3DToVesselnessMeasureImageFilter).
+    let perp_term = {
+        let scale = if l1 <= 0.0 { 0.5 } else { alpha };
+        let denom = 2.0 * (scale * l2 as f64) * (scale * l2 as f64);
         if denom < 1e-30 {
             0.0
         } else {

@@ -128,14 +128,12 @@ impl RgbaImage {
     /// (perceptual gamma in, multiply by linear alpha, gamma out), so pixel
     /// values are identical to the ones hosts consumed before.
     pub(crate) fn from_rgba_unmultiplied(size: [usize; 2], rgba: &[u8]) -> Self {
-        assert_eq!(
-            size[0].saturating_mul(size[1]).saturating_mul(4),
-            rgba.len()
-        );
-        let pixels = rgba
-            .chunks_exact(4)
-            .flat_map(|p| premultiply_pixel(p[0], p[1], p[2], p[3]))
-            .collect();
+        let byte_len = size[0].saturating_mul(size[1]).saturating_mul(4);
+        assert_eq!(byte_len, rgba.len());
+        let mut pixels = Vec::with_capacity(byte_len);
+        for p in rgba.chunks_exact(4) {
+            pixels.extend_from_slice(&premultiply_pixel(p[0], p[1], p[2], p[3]));
+        }
         Self::new(size, pixels)
     }
 
@@ -147,11 +145,12 @@ impl RgbaImage {
 
     /// Build an opaque image from RGB bytes (alpha 255 everywhere).
     pub(crate) fn from_rgb(size: [usize; 2], rgb: &[u8]) -> Self {
-        assert_eq!(size[0].saturating_mul(size[1]).saturating_mul(3), rgb.len());
-        let pixels = rgb
-            .chunks_exact(3)
-            .flat_map(|p| [p[0], p[1], p[2], 255])
-            .collect();
+        let pixel_count = size[0].saturating_mul(size[1]);
+        assert_eq!(pixel_count.saturating_mul(3), rgb.len());
+        let mut pixels = Vec::with_capacity(pixel_count.saturating_mul(4));
+        for p in rgb.chunks_exact(3) {
+            pixels.extend_from_slice(&[p[0], p[1], p[2], 255]);
+        }
         Self::new(size, pixels)
     }
 

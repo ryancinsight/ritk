@@ -909,7 +909,7 @@ pub fn estimate_fod(
     let deconv = build_deconvolution_matrix(&design, &basis, response);
 
     // ── NNLS solve ────────────────────────────────────────────────────────
-    let rhs = Array1::from_vec(dwi_indices.len(), normalized.clone())
+    let rhs = Array1::from_vec(dwi_indices.len(), normalized)
         .map_err(|error| CsdError::NnlsFailed(error.to_string()))?;
     let nnls_result: NnlsResult = nnls(&deconv.view(), &rhs.view(), config.nnls_config)
         .map_err(|error| CsdError::NnlsFailed(error.to_string()))?;

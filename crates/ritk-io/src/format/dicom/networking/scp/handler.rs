@@ -136,28 +136,32 @@ fn handle_store_rq(
     let dataset_bytes = msg.data_set.unwrap_or_default();
     let transfer_syntax_uid = ctx_map.get(&cid).map(|(_, ts)| *ts).unwrap_or_default();
 
-    // Always respond Success — protocol requires a response regardless of channel state.
-    let rsp = DimseMessage::c_store_rsp(
-        msg_id,
-        &sop_class_uid,
-        &sop_instance_uid,
-        DimseStatus::Success as u16,
-    );
-    send_command_pdv(stream, cid, &rsp)?;
-
     let instance = StoredInstance {
         sop_class_uid,
         sop_instance_uid,
         dataset_bytes,
         transfer_syntax_uid,
     };
-    if tx.try_send(instance).is_err() {
-        tracing::warn!(
-            "SCP channel full: instance {} discarded (queue_capacity={})",
-            sop_instance_uid,
-            config.queue_capacity,
-        );
-    }
+    let status = match tx.try_send(instance) {
+        Ok(()) => DimseStatus::Success,
+        Err(mpsc::TrySendError::Full(instance)) => {
+            tracing::warn!(
+                "SCP channel full: instance {} rejected (queue_capacity={})",
+                instance.sop_instance_uid,
+                config.queue_capacity,
+            );
+            DimseStatus::FailedUnableToProcess
+        }
+        Err(mpsc::TrySendError::Disconnected(instance)) => {
+            tracing::warn!(
+                "SCP channel disconnected: instance {} rejected",
+                instance.sop_instance_uid,
+            );
+            DimseStatus::FailedUnableToProcess
+        }
+    };
+    let rsp = DimseMessage::c_store_rsp(msg_id, &sop_class_uid, &sop_instance_uid, status as u16);
+    send_command_pdv(stream, cid, &rsp)?;
     Ok(())
 }
 
