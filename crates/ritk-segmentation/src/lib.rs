@@ -8,6 +8,8 @@
 //! - [`threshold`]: Otsu, Multi-Otsu, Li, Yen, Kapur, and Triangle intensity thresholding.
 //! - [`morphology`]: Binary morphological operations (erosion, dilation, opening, closing).
 //! - [`labeling`]: Connected-component labeling with statistics.
+//! - [`label_map`]: ITK's sparse label map: label objects stored as run-length
+//!   encoded lines on an image grid.
 //! - [`region_growing`]: Connected-threshold flood-fill region growing.
 //! - [`clustering`]: Clustering-based segmentation (K-Means, SLIC superpixels).
 //! - [`watershed`]: Watershed segmentation (Meyer flooding algorithm).
@@ -16,6 +18,7 @@
 
 pub mod clustering;
 pub mod ensemble;
+pub mod label_map;
 pub mod labeling;
 pub mod level_set;
 pub mod morphology;
@@ -32,6 +35,7 @@ pub use clustering::{
 pub use ensemble::{
     multi_label_staple, staple, MultiLabelStapleResult, StapleConvergence, StapleResult,
 };
+pub use label_map::{LabelLine, LabelObject};
 pub use labeling::{
     connected_components, label_set_morph, merge_label_maps, relabel_consecutive,
     scalar_connected_components, vector_connected_components_image, ConnectedComponentsFilter,
