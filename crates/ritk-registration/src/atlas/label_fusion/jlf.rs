@@ -4,10 +4,10 @@ use std::collections::HashMap;
 
 use crate::error::RegistrationError;
 
+use super::solver::solve_in_place;
 use super::{validate_atlas_labels, LabelFusionConfig, LabelFusionResult};
 
 const JLF_WEIGHT_ZERO_GUARD: f64 = 1e-30;
-const JLF_PIVOT_SINGULARITY: f64 = 1e-15;
 
 /// Joint Label Fusion (Wang et al. 2013).
 ///
@@ -71,7 +71,7 @@ pub fn joint_label_fusion(
     // Pre-allocate per-voxel working buffers outside the hot loop.
     let mut d = vec![0.0f64; n_atlases];
     let mut m_flat = vec![0.0f64; n_atlases * n_atlases];
-    let mut rhs = vec![0.0f64; n_atlases];
+    let mut w = vec![0.0f64; n_atlases];
     // Capacity: bounded by the number of distinct labels across atlases (≤ n_atlases)
     let mut label_weights: HashMap<u32, f64> = HashMap::with_capacity(n_atlases);
 
@@ -121,15 +121,10 @@ pub fn joint_label_fusion(
                 }
 
                 // ── Solve M w = 1 ───────────────────────────────────────
-                for v in rhs.iter_mut().take(n) {
-                    *v = 1.0;
+                w.fill(1.0);
+                if !solve_in_place(&mut m_flat, &mut w) {
+                    w.fill(1.0 / n as f64);
                 }
-                let raw_weights = solve_linear_system(&mut m_flat[..n * n], n, &mut rhs[..n]);
-
-                let mut w: Vec<f64> = match raw_weights {
-                    Some(ww) => ww,
-                    None => vec![1.0 / n as f64; n],
-                };
 
                 // Clamp negatives to 0.
                 for v in w.iter_mut() {
@@ -176,66 +171,4 @@ pub fn joint_label_fusion(
     }
 
     Ok(LabelFusionResult { labels, confidence })
-}
-
-// ---------------------------------------------------------------------------
-// Dense linear system solver (private)
-// ---------------------------------------------------------------------------
-
-/// Solve the N×N linear system Ax = b via Gaussian elimination with partial
-/// pivoting. `a` is a row-major flat buffer of length `n*n`, modified in
-/// place. `b` is the RHS of length `n`, modified in place. Returns `Some(x)`
-/// on success or `None` if singular (pivot < 1e-15).
-pub(crate) fn solve_linear_system(a: &mut [f64], n: usize, b: &mut [f64]) -> Option<Vec<f64>> {
-    debug_assert_eq!(a.len(), n * n);
-    debug_assert_eq!(b.len(), n);
-
-    // Forward elimination with partial pivoting.
-    for col in 0..n {
-        // Find pivot row.
-        let mut max_row = col;
-        let mut max_val = a[col * n + col].abs();
-        for row in (col + 1)..n {
-            let v = a[row * n + col].abs();
-            if v > max_val {
-                max_val = v;
-                max_row = row;
-            }
-        }
-        if max_val < JLF_PIVOT_SINGULARITY {
-            return None; // Singular.
-        }
-        // Swap rows col and max_row in the flat slice.
-        if max_row != col {
-            for k in 0..n {
-                a.swap(col * n + k, max_row * n + k);
-            }
-            b.swap(col, max_row);
-        }
-        // Eliminate below. Split borrow so that the pivot row (above) and the
-        // current row (below) can be accessed simultaneously without aliasing.
-        let pivot = a[col * n + col];
-        for row in (col + 1)..n {
-            let factor = a[row * n + col] / pivot;
-            let (above, below) = a.split_at_mut(row * n);
-            let pivot_row = &above[col * n..col * n + n];
-            let current_row = &mut below[..n];
-            for k in col..n {
-                current_row[k] -= factor * pivot_row[k];
-            }
-            b[row] -= factor * b[col];
-        }
-    }
-
-    // Back substitution.
-    let mut x = vec![0.0f64; n];
-    for i in (0..n).rev() {
-        let mut s = b[i];
-        for j in (i + 1)..n {
-            s -= a[i * n + j] * x[j];
-        }
-        x[i] = s / a[i * n + i];
-    }
-
-    Some(x)
 }

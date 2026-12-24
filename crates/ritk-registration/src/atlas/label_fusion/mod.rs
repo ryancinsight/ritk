@@ -43,6 +43,7 @@
 
 mod jlf;
 mod mv;
+mod solver;
 
 pub use jlf::joint_label_fusion;
 pub use mv::majority_vote;
