@@ -329,3 +329,7 @@ impl SunriseIiSession {
         issues
     }
 }
+
+#[cfg(test)]
+#[path = "tests_sunrise.rs"]
+mod tests;
