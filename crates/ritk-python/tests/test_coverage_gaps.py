@@ -243,6 +243,8 @@ def test_joint_label_fusion_rejects_the_old_parameter_and_bad_values():
     image = [_ritk(_make_sphere())]
     with pytest.raises(TypeError):
         rreg.joint_label_fusion_py(image[0], image, image, beta=0.1)
+    with pytest.raises(TypeError):
+        rreg.joint_label_fusion_py(image[0], image, image, 2, 0.1)
     with pytest.raises(RuntimeError, match="alpha"):
         rreg.joint_label_fusion_py(image[0], image, image, alpha=0.0)
 

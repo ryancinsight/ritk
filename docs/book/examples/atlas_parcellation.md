@@ -52,7 +52,7 @@ majority vote:
   final cross-correlation per atlas [0.9642, 0.9254, 0.9001]
 
 joint fusion:
-  Dice vs truth [1.00, 0.97, 0.99]
+  Dice vs truth [1.00, 1.00, 1.00]
   3 regions, mean agreement 0.968
   final cross-correlation per atlas [0.9642, 0.9254, 0.9001]
 
@@ -73,10 +73,10 @@ The mislabelled atlas scores 0.00 on the two structures it swapped, and the
 fused result is still 1.00 on both. That is majority voting surviving one
 dissenting atlas, which is the reason for using more than one.
 
-Joint fusion scores 0.97 and 0.99 there. It weighs atlases by their intensities,
-and the mislabelled atlas has good ones, so where it matches the subject best its
-wrong name can win. Weighting protects against a poor registration, not against
-a wrong label.
+Joint fusion also recovers both structures, but for the same reason as voting,
+not because it noticed the bad labels. It weighs atlases by their intensities, and
+the mislabelled atlas has good ones. Weighting protects against a poor
+registration, not against a wrong label.
 
 The agreement is 0.952 on the structure all three atlases named correctly and
 exactly 0.667 on the two the third atlas renamed — two of three. The agreement

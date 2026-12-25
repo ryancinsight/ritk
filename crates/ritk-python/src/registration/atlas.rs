@@ -248,7 +248,7 @@ pub fn majority_vote_fusion(
 ///     atlas_images: List of warped atlas intensity images registered to target space.
 ///     atlas_labels: List of atlas label maps registered to target space.
 ///     patch_radius: Local patch radius for similarity computation (default 2).
-///     alpha:        Conditioning term added to the diagonal of the joint-error matrix
+///     alpha:        Keyword only, like all that follow. Conditioning term added to the diagonal of the joint-error matrix
 ///                   (default 0.1). Larger values pull the weights towards uniform.
 ///     error_exponent: Exponent applied to each joint error (default 2.0).
 ///     normalize_patches: Compare patches of zero mean and unit variance, so that a
@@ -261,13 +261,15 @@ pub fn majority_vote_fusion(
 ///
 /// Raises:
 ///     RuntimeError: if atlas counts mismatch, shapes mismatch, `alpha` or
-///         `error_exponent` is not positive and finite, or fusion fails.
+///         `error_exponent` is not positive and finite, `patch_radius` is 0
+///         while patches are normalized, or fusion fails.
 #[pyfunction]
 #[pyo3(signature = (
     target,
     atlas_images,
     atlas_labels,
     patch_radius = 2,
+    *,
     alpha = 0.1,
     error_exponent = 2.0,
     normalize_patches = true,

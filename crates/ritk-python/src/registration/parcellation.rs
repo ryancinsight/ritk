@@ -91,7 +91,7 @@ impl PyAtlasParcellationResult {
 ///         first. The list length sets the number of levels. Defaults to the
 ///         three-level ANTs-style schedule.
 ///     patch_radius: Patch radius for joint label fusion, ignored otherwise.
-///     alpha: Conditioning term on the diagonal of the joint-error matrix,
+///     alpha: Keyword only, like all that follow. Conditioning term on the diagonal of the joint-error matrix,
 ///         ignored unless `fusion` is "joint".
 ///     region_names: Optional (label, name) pairs. Atlases fused together
 ///         necessarily share one label scheme, so the names describe all of
@@ -119,6 +119,7 @@ impl PyAtlasParcellationResult {
     fusion = "majority",
     iterations = None,
     patch_radius = 2,
+    *,
     alpha = 0.1,
     region_names = None,
     error_exponent = 2.0,
