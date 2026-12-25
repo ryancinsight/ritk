@@ -165,7 +165,10 @@ fn pad_ae(title: &str) -> [u8; 16] {
 }
 
 fn ae_from_bytes(bytes: &[u8]) -> ArrayString<16> {
-    let s = std::str::from_utf8(bytes).unwrap_or("").trim_end();
+    // Titles are padded with spaces; some peers pad with NUL, as UIDs are.
+    let s = std::str::from_utf8(bytes)
+        .unwrap_or("")
+        .trim_end_matches(['\0', ' ']);
     let mut arr = ArrayString::new();
     for ch in s.chars().take(16) {
         arr.try_push(ch)

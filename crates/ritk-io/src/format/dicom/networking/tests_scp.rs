@@ -9,7 +9,7 @@
 use crate::format::dicom::networking::association::Association;
 use crate::format::dicom::networking::context::transfer_syntax;
 use crate::format::dicom::networking::context::{AssociationConfig, RequestedPresentationContext};
-use crate::format::dicom::networking::dimse::DimseStatus;
+use crate::format::dicom::networking::dimse::{CommandField, DimseMessage, DimseStatus};
 use crate::format::dicom::networking::scp::{ScpConfig, StoreScp};
 use arrayvec::ArrayString;
 use std::time::Duration;
@@ -415,4 +415,32 @@ fn test_store_scp_mixed_presentation_contexts_partial_accept() {
         .recv_timeout(Duration::from_secs(2))
         .expect("received instance");
     assert_eq!(inst.sop_instance_uid.as_str(), "1.2.3.4.5.99");
+}
+
+/// Negative (#1726): our own client never sends an instance on another class's
+/// context, so this one builds the message by hand. It must be refused and must
+/// not reach the queue.
+#[test]
+fn an_instance_on_another_class_context_is_refused() {
+    let handle = StoreScp::start(ScpConfig {
+        port: 0,
+        queue_capacity: 8,
+        ..ScpConfig::default()
+    })
+    .expect("SCP start");
+    let mut assoc = Association::connect(scu_config(handle.port())).expect("CT context");
+    let ct_context = 1; // the first context offered
+    let mr_image_storage = "1.2.840.10008.5.1.4.1.1.4";
+    let request =
+        DimseMessage::c_store_rq(1, mr_image_storage, "1.2.3.4.5.77", 0, synthetic_dataset());
+    assoc.send_message(ct_context, &request).expect("sent");
+    let response = assoc
+        .recv_response(ct_context, CommandField::CStoreRsp)
+        .expect("answered");
+    assert_eq!(
+        response.status(),
+        Some(DimseStatus::RefusedSopClassNotSupported as u16)
+    );
+    assoc.release().expect("release");
+    assert!(handle.recv_timeout(Duration::from_millis(200)).is_none());
 }
