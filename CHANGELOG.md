@@ -89,6 +89,27 @@
 
 - [patch] Thirion demons no longer warps the moving image a second time after the last iteration, whose result was already current (#1767).
 - [patch] Surface registration reuses its match buffers across hypotheses and calls the tree query without dynamic dispatch (#1767).
+- [patch] The mean squared error of Demons and the other deformable methods is summed in parallel from two chunks or slices up. The chunk count was compared with a threshold of 1024, so clinical volumes ran on one thread (#1473).
+
+### Fixed
+
+- [minor] **Behaviour change:** every Demons variant takes its step in physical units and then converts it to voxels, as ITK does. A step in millimetres was added to a displacement in voxels, so 3 mm voxels overshot threefold along their thick axis and 0.5 mm voxels fell short by half. One step now matches SimpleITK within 1e-5 voxel on uneven voxels, and results on 1 mm voxels are unchanged. `max_step_length` stays a length in voxels. SyN, LDDMM and B-spline FFD still have the mismatch (#1177).
+
+## ritk-tractography (unreleased)
+
+### Added
+
+- [minor] `dti_volume_tractography_in_geometry` and `dti_volume_direction_field_in_geometry` track a tensor volume on its image grid, in millimetres (#1207).
+
+### Changed
+
+- [minor] `dti_volume_tractography`, `dti_volume_tractography_with_mask` and `dti_volume_direction_field` are deprecated. They follow a physical direction through voxel indices, which bends a 45° track by 18° on 2 × 2 × 4 mm voxels and makes the step length depend on the direction (#1207).
+
+## ritk-cli (unreleased)
+
+### Fixed
+
+- [minor] **Behaviour change:** `ritk tract dti` tracks in millimetres on the image grid, so uneven voxels no longer bend its streamlines. `--step-size` is now a length in millimetres, not voxels; the default stays 0.5 (#1207).
 
 ## ritk-annotation 0.9.1, ritk-segmentation 0.9.1, ritk-statistics 0.11.1 and ritk-image 0.10.1 (unreleased)
 
