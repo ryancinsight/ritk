@@ -139,12 +139,6 @@ impl<const D: usize> CartesianGridGeometry<D> {
     pub fn direction(&self) -> &Direction<D> {
         &self.direction
     }
-
-    /// The hoisted inverse direction cosine matrix.
-    #[must_use]
-    pub fn inverse_direction(&self) -> &Direction<D> {
-        &self.inverse_direction
-    }
 }
 
 /// Why a [`CartesianGridGeometry`] could not be built.
