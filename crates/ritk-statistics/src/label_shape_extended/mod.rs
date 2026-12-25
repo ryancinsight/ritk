@@ -224,7 +224,9 @@ pub fn compute_label_shape_statistics_extended_from_slices(
 ) -> Vec<LabelShapeStatisticsExtended> {
     let labels: Vec<_> = label_runs(label_slice, dims[2]).into_iter().collect();
     let spacing = spacing.to_array();
-    moirai::map_collect_index_with::<moirai::Adaptive, _, _>(labels.len(), |i| {
+    // A label is worth a worker of its own; the default threshold of 1024 items
+    // would keep almost every label image on one thread.
+    moirai::map_collect_index_with::<moirai::AdaptiveWithThreshold<2>, _, _>(labels.len(), |i| {
         let (label, runs) = &labels[i];
         match Rows::new(runs.iter().cloned(), dims) {
             Ok(rows) => measure::shape_of_rows(*label, &rows, spacing),

@@ -175,22 +175,17 @@ pub(crate) fn append_clinical_corners(
             .map(|text| text.to_string())
             .collect()
     } else {
-        [
-            clinical.series_description,
-            clinical.modality,
-            clinical.study_date,
-        ]
-        .into_iter()
-        .flatten()
-        .filter(|text| !text.is_empty())
-        .map(|text| {
-            if Some(text) == clinical.study_date {
-                format!("Date: {text}")
-            } else {
-                text.to_owned()
-            }
-        })
-        .collect()
+        let mut lines = Vec::with_capacity(3);
+        if let Some(description) = clinical.series_description.filter(|text| !text.is_empty()) {
+            lines.push(description.to_owned());
+        }
+        if let Some(modality) = clinical.modality.filter(|text| !text.is_empty()) {
+            lines.push(modality.to_owned());
+        }
+        if let Some(study_date) = clinical.study_date.filter(|text| !text.is_empty()) {
+            lines.push(format!("Date: {study_date}"));
+        }
+        lines
     };
     let spacing = format!(
         "{:.2} × {:.2} × {:.2} mm",
