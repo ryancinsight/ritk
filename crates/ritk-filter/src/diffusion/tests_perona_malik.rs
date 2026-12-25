@@ -270,4 +270,43 @@ fn test_sub_mm_spacing_cfl_stable() {
     assert!(
         (crate::diffusion::clamp_cfl_time_step(0.0625, [1.0, 1.0, 1.0]) - 0.0625).abs() < 1e-12
     );
+
+    // Non-positive and non-finite time_step guard.
+    assert_eq!(
+        crate::diffusion::clamp_cfl_time_step(0.0, [1.0, 1.0, 1.0]),
+        0.0
+    );
+    assert_eq!(
+        crate::diffusion::clamp_cfl_time_step(-0.1, [1.0, 1.0, 1.0]),
+        0.0
+    );
+    assert_eq!(
+        crate::diffusion::clamp_cfl_time_step(f64::NAN, [1.0, 1.0, 1.0]),
+        0.0
+    );
+    assert_eq!(
+        crate::diffusion::clamp_cfl_time_step(f64::INFINITY, [1.0, 1.0, 1.0]),
+        0.0
+    );
+    assert_eq!(
+        crate::diffusion::clamp_cfl_time_step(f64::NEG_INFINITY, [1.0, 1.0, 1.0]),
+        0.0
+    );
+
+    // Degenerate spacing guards: invalid axes are ignored; all-invalid or overflow returns 0.0.
+    assert!(
+        (crate::diffusion::clamp_cfl_time_step(1.0, [0.0, 0.5, 0.5]) - 1.0 / 16.0).abs() < 1e-12
+    );
+    assert_eq!(
+        crate::diffusion::clamp_cfl_time_step(0.1, [0.0, 0.0, 0.0]),
+        0.0
+    );
+    assert_eq!(
+        crate::diffusion::clamp_cfl_time_step(0.1, [f64::NAN, -1.0, f64::INFINITY]),
+        0.0
+    );
+    assert_eq!(
+        crate::diffusion::clamp_cfl_time_step(0.1, [1e-200, 1.0, 1.0]),
+        0.0
+    );
 }

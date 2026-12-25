@@ -15,9 +15,21 @@ pub(crate) use stencil::{central_diff, clamp_at};
 ///
 /// Clamps `time_step` down to `dt_max` when it exceeds the limit, preventing
 /// checkerboard noise amplification on sub-millimetre grids (#1215).
+///
+/// Edge behavior:
+/// - Non-positive or non-finite `time_step` returns `0.0`.
+/// - Non-positive or non-finite spacing axes are ignored when forming the
+///   stability sum; if no valid axis remains or the sum overflows, returns `0.0`.
+/// - At exactly `dt == dt_max`, the Nyquist checkerboard mode `(-1)^(i+j+k)`
+///   has amplification factor `-1` (neutrally stable, undamped oscillation).
+///   Callers requiring strict high-frequency damping should pick `dt < dt_max`.
 pub(crate) fn clamp_cfl_time_step(time_step: f64, spacing: [f64; 3]) -> f64 {
+    if !time_step.is_finite() || time_step <= 0.0 {
+        return 0.0;
+    }
     let inv_sq_sum: f64 = spacing
         .iter()
+        .filter(|&&h| h.is_finite() && h > 0.0)
         .map(|&h| {
             let inv = h.recip();
             inv * inv
@@ -27,7 +39,7 @@ pub(crate) fn clamp_cfl_time_step(time_step: f64, spacing: [f64; 3]) -> f64 {
         let dt_max = 0.5 / inv_sq_sum;
         time_step.min(dt_max)
     } else {
-        time_step
+        0.0
     }
 }
 
