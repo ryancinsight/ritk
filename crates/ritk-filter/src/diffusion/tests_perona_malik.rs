@@ -76,7 +76,13 @@ fn native_anisotropic_preserves_geometry_and_matches_kernel() {
     assert_eq!(*output.direction(), direction);
     assert_eq!(
         output.data_slice().expect("contiguous output"),
-        diffuse::<ExponentialConductance>(&values, dimensions, [0.5, 1.0, 2.0], &config,)
+        diffuse::<ExponentialConductance>(
+            &values,
+            dimensions,
+            [0.5, 1.0, 2.0],
+            &config,
+            config.stable_steps(dimensions, &spacing).expect("stable"),
+        )
     );
 }
 
@@ -220,54 +226,33 @@ fn test_quadratic_conductance_stable() {
     }
 }
 
-/// Regression for #1215: default time_step=0.0625 must be CFL-clamped on sub-mm
-/// spacing so low-amplitude noise is smoothed rather than amplified.
+/// With a conductance of 1 the filter is the heat equation, and half a cosine
+/// along x decays by `exp(−λT)` after a time `T`, where
+/// `λ = (2 − 2 cos(π/n)) / h²` on `n` voxels. Fine voxels used to make the noise
+/// grow (#1215). Cutting the step short instead of splitting it would leave `T`
+/// too small and the wave too tall.
 #[test]
-fn test_sub_mm_spacing_cfl_stable() {
-    let dims = [12usize, 12, 12];
-    let n = dims[0] * dims[1] * dims[2];
-    // Deterministic checkerboard-like high-frequency perturbation around 100.0.
-    let vals: Vec<f32> = (0..n)
-        .map(|i| {
-            let z = i / (dims[1] * dims[2]);
-            let rem = i % (dims[1] * dims[2]);
-            let y = rem / dims[2];
-            let x = rem % dims[2];
-            let sign = if (z + y + x).is_multiple_of(2) {
-                1.0
-            } else {
-                -1.0
-            };
-            100.0 + 0.1 * sign
-        })
-        .collect();
-    let (_, initial_std) = image_stats(&vals);
-
-    for sp in [[1.0_f64, 1.0, 1.0], [0.5, 0.5, 0.5], [0.4, 0.4, 0.4]] {
-        let out = diffuse::<ExponentialConductance>(
-            &vals,
-            dims,
-            [sp[0] as f32, sp[1] as f32, sp[2] as f32],
-            &DiffusionConfig::default(),
-        );
-        let (_, final_std) = image_stats(&out);
-        assert!(
-            final_std.is_finite() && final_std < initial_std,
-            "spacing {sp:?}: expected smoothing, got initial_std={initial_std:.6} final_std={final_std:.6}"
-        );
+fn smoothing_lasts_as_long_as_asked_at_any_spacing() {
+    let n = 32_usize;
+    let angle = |i: usize| std::f64::consts::PI * (i as f64 + 0.5) / n as f64;
+    let wave: Vec<f32> = (0..n).map(|i| angle(i).cos() as f32).collect();
+    let config = DiffusionConfig {
+        num_iterations: 20,
+        time_step: 0.0625,
+        conductance: 1e6,
+        ..Default::default()
+    };
+    for h in [1.0, 0.5, 0.25] {
+        let image = ts::make_image_with_spacing::<f32, B, 3>(wave.repeat(9), [3, 3, n], [h; 3]);
+        let (out, _) = extract_vec_infallible(&config.apply(&image).expect("stable"));
+        let rate = (2.0 - 2.0 * (std::f64::consts::PI / n as f64).cos()) / (h * h);
+        let expected = (-rate * 0.0625 * 20.0).exp();
+        for (i, (&got, &start)) in out.iter().zip(wave.iter().cycle()).enumerate() {
+            let error = f64::from(got) - expected * f64::from(start);
+            assert!(
+                error.abs() < 2e-3,
+                "spacing {h}, voxel {i}: {got}, off by {error}"
+            );
+        }
     }
-
-    // Verify helper boundary values directly.
-    assert!(
-        (crate::diffusion::clamp_cfl_time_step(1.0, [1.0, 1.0, 1.0]) - 1.0 / 6.0).abs() < 1e-12
-    );
-    assert!(
-        (crate::diffusion::clamp_cfl_time_step(0.0625, [0.5, 0.5, 0.5]) - 1.0 / 24.0).abs() < 1e-12
-    );
-    assert!(
-        (crate::diffusion::clamp_cfl_time_step(0.0625, [0.4, 0.4, 0.4]) - 1.0 / 37.5).abs() < 1e-12
-    );
-    assert!(
-        (crate::diffusion::clamp_cfl_time_step(0.0625, [1.0, 1.0, 1.0]) - 0.0625).abs() < 1e-12
-    );
 }

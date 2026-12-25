@@ -27,7 +27,8 @@
 //! Update:
 //! I_new = I + Δt · (flux+z + flux−z + flux+y + flux−y + flux+x + flux−x)
 //!
-//! Stability condition for explicit Euler in 3-D: Δt ≤ 1/6 (unit spacing).
+//! Explicit Euler is stable for Δt ≤ 1 / (2 · Σ 1/h²), which is 1/6 at unit
+//! spacing. A longer step is taken as several shorter ones (#1215).
 //! The default time-step 1/16 provides a safety factor of ~2.67.
 //!
 //! # Reference
@@ -35,8 +36,10 @@
 //! anisotropic diffusion. *IEEE Trans. Pattern Anal. Mach. Intell.*
 //! 12(7):629–639. doi:10.1109/34.56205
 
+use super::StableSteps;
 use ritk_image::tensor::Backend;
 use ritk_image::Image;
+use ritk_spatial::Spacing;
 use ritk_tensor_ops::{extract_vec, rebuild};
 
 // ── ZST conductance strategy ─────────────────────────────────────────────────
@@ -103,10 +106,9 @@ pub enum ConductanceFunction {
 pub struct DiffusionConfig {
     /// Number of explicit Euler time steps to perform.
     pub num_iterations: usize,
-    /// Time step Δt. Must satisfy the spacing-aware explicit-Euler CFL bound
-    /// Δt ≤ 1 / (2 · Σ_d 1/h_d²) (which reduces to 1/6 at unit spacing). Values
-    /// exceeding the bound are clamped internally (#1215).
-    /// Default: 0.0625 = 1/16 (safe for ≥ 1 mm isotropic 3-D data).
+    /// Time step Δt of one iteration. A step longer than the stable
+    /// `1 / (2 · Σ 1/h²)` for the image's spacing is taken as several shorter
+    /// ones (#1215). Default: 0.0625 = 1/16.
     pub time_step: f32,
     /// Conductance parameter K. Controls the gradient threshold below which
     /// diffusion is strong. Larger K → more smoothing across edges.
@@ -167,8 +169,9 @@ impl<K: ConductanceKernel> AnisotropicDiffusionFilter<K> {
             image.spacing()[1] as f32,
             image.spacing()[2] as f32,
         ];
+        let steps = self.config.stable_steps(dims, image.spacing())?;
 
-        let result = diffuse::<K>(vals, dims, spacing, &self.config);
+        let result = diffuse::<K>(vals, dims, spacing, &self.config, steps);
 
         Ok(rebuild(result, dims, image))
     }
@@ -197,8 +200,9 @@ impl<K: ConductanceKernel> AnisotropicDiffusionFilter<K> {
             image.spacing()[1] as f32,
             image.spacing()[2] as f32,
         ];
+        let steps = self.config.stable_steps(image.shape(), image.spacing())?;
         crate::native_support::map_flat_image(image, backend, |vals, dims| {
-            diffuse::<K>(vals, dims, spacing, &self.config)
+            diffuse::<K>(vals, dims, spacing, &self.config, steps)
         })
     }
 }
@@ -206,6 +210,11 @@ impl<K: ConductanceKernel> AnisotropicDiffusionFilter<K> {
 // ── Backward-compatible non-generic entry point ──────────────────────────────
 
 impl DiffusionConfig {
+    fn stable_steps(&self, dims: [usize; 3], spacing: &Spacing<3>) -> anyhow::Result<StableSteps> {
+        let spacing = [spacing[0], spacing[1], spacing[2]];
+        StableSteps::new(f64::from(self.time_step), dims, spacing)
+    }
+
     /// Apply anisotropic diffusion using the conductance function selected in
     /// `self.function`, dispatching to the appropriate monomorphised filter.
     pub fn apply<B: Backend>(&self, image: &Image<f32, B, 3>) -> anyhow::Result<Image<f32, B, 3>> {
@@ -215,12 +224,13 @@ impl DiffusionConfig {
             image.spacing()[1] as f32,
             image.spacing()[2] as f32,
         ];
+        let steps = self.stable_steps(dims, image.spacing())?;
         let result = match self.function {
             ConductanceFunction::Exponential => {
-                diffuse::<ExponentialConductance>(&vals_vec, dims, spacing, self)
+                diffuse::<ExponentialConductance>(&vals_vec, dims, spacing, self, steps)
             }
             ConductanceFunction::Quadratic => {
-                diffuse::<QuadraticConductance>(&vals_vec, dims, spacing, self)
+                diffuse::<QuadraticConductance>(&vals_vec, dims, spacing, self, steps)
             }
         };
         Ok(rebuild(result, dims, image))
@@ -249,12 +259,13 @@ impl DiffusionConfig {
             image.spacing()[1] as f32,
             image.spacing()[2] as f32,
         ];
+        let steps = self.stable_steps(image.shape(), image.spacing())?;
         crate::native_support::map_flat_image(image, backend, |vals, dims| match self.function {
             ConductanceFunction::Exponential => {
-                diffuse::<ExponentialConductance>(vals, dims, spacing, self)
+                diffuse::<ExponentialConductance>(vals, dims, spacing, self, steps)
             }
             ConductanceFunction::Quadratic => {
-                diffuse::<QuadraticConductance>(vals, dims, spacing, self)
+                diffuse::<QuadraticConductance>(vals, dims, spacing, self, steps)
             }
         })
     }
@@ -272,6 +283,7 @@ fn diffuse<K: ConductanceKernel>(
     dims: [usize; 3],
     spacing: [f32; 3],
     config: &DiffusionConfig,
+    steps: StableSteps,
 ) -> Vec<f32> {
     let [nz, ny, nx] = dims;
     let n = nz * ny * nx;
@@ -283,13 +295,13 @@ fn diffuse<K: ConductanceKernel>(
     let sy = spacing[1];
     let sx = spacing[2];
 
-    let dt = super::clamp_cfl_time_step(config.time_step as f64, [sz as f64, sy as f64, sx as f64])
-        as f32;
+    let dt = steps.dt as f32;
+    let sweeps = config.num_iterations * steps.count;
     let k = config.conductance;
 
     let idx = |iz: usize, iy: usize, ix: usize| -> usize { iz * slab + iy * nx + ix };
 
-    for iter in 0..config.num_iterations {
+    for iter in 0..sweeps {
         let (src, dst) = if iter % 2 == 0 {
             (&cur, &mut next)
         } else {
@@ -333,7 +345,7 @@ fn diffuse<K: ConductanceKernel>(
         });
     }
 
-    if config.num_iterations.is_multiple_of(2) {
+    if sweeps.is_multiple_of(2) {
         cur
     } else {
         next

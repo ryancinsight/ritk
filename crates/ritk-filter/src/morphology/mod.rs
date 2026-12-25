@@ -104,7 +104,7 @@ pub use binary_contour::BinaryContourImageFilter;
 pub use connectivity::Connectivity;
 pub use label_contour::LabelContourImageFilter;
 pub use voting_binary::VotingBinaryImageFilter;
-pub use voting_hole_filling::VotingBinaryHoleFillingImageFilter;
+pub use voting_hole_filling::{HoleFillCandidates, VotingBinaryHoleFillingImageFilter};
 
 pub mod iterate_structure;
 pub use iterate_structure::{iterate_structure, iterate_structure_with_origin, BoolStructure};

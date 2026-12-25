@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from ritk._ritk.image import ColorImage, Image
 
 def gaussian_filter(image: Image, sigma: float) -> Image: ...
@@ -119,7 +121,7 @@ def curvature_flow(
 def min_max_curvature_flow(
     image: Image, time_step: float = 0.05, iterations: int = 5, stencil_radius: int = 2
 ) -> Image:
-    """Min/max curvature flow (curvature flow gated by a stencil min/max threshold). ITK Parity: MinMaxCurvatureFlowImageFilter (sitk.MinMaxCurvatureFlow)."""
+    """Min/max curvature flow (curvature flow gated by a stencil min/max threshold). Unlike released ITK (MinMaxCurvatureFlowImageFilter), the step is not divided by stencil_radius**2, and the 3-D threshold samples are perpendicular to the gradient."""
     ...
 
 def binary_min_max_curvature_flow(
@@ -129,7 +131,7 @@ def binary_min_max_curvature_flow(
     stencil_radius: int = 2,
     threshold: float = 0.0,
 ) -> Image:
-    """Binary min/max curvature flow (curvature flow gated by sphere-average vs scalar threshold). ITK Parity: BinaryMinMaxCurvatureFlowImageFilter (sitk.BinaryMinMaxCurvatureFlow)."""
+    """Binary min/max curvature flow (curvature flow gated by sphere-average vs scalar threshold). Unlike released ITK (BinaryMinMaxCurvatureFlowImageFilter), the step is not divided by stencil_radius**2."""
     ...
 
 def sato_line_filter(
@@ -639,8 +641,18 @@ def voting_binary_hole_filling(
     majority_threshold: int = 1,
     foreground_value: float = 1.0,
     background_value: float = 0.0,
+    candidates: Literal["background", "non_foreground"] = "background",
 ) -> Image:
-    """Fill background holes by majority vote (fg always survives, clamp boundary). ITK Parity: VotingBinaryHoleFillingImageFilter."""
+    """Fill background holes by majority vote (clamp boundary). ITK Parity: VotingBinaryHoleFillingImageFilter.
+
+    With ``candidates="background"`` (ITK) only voxels equal to
+    ``background_value`` can be filled and every other voxel is written as
+    ``foreground_value``. ``"non_foreground"`` fills any non-foreground voxel
+    and writes ``background_value`` where it does not fill (ritk before #1651).
+
+    Raises:
+        ValueError: if candidates is not "background" or "non_foreground".
+    """
     ...
 
 def voting_binary_iterative_hole_filling(
@@ -650,8 +662,13 @@ def voting_binary_iterative_hole_filling(
     majority_threshold: int = 1,
     foreground_value: float = 1.0,
     background_value: float = 0.0,
+    candidates: Literal["background", "non_foreground"] = "background",
 ) -> Image:
-    """Iteratively fill background holes by majority vote. ITK Parity: VotingBinaryIterativeHoleFillingImageFilter."""
+    """Iteratively fill background holes by majority vote, stopping after a pass that fills nothing. ITK Parity: VotingBinaryIterativeHoleFillingImageFilter.
+
+    Raises:
+        ValueError: if candidates is not "background" or "non_foreground".
+    """
     ...
 
 def flip(

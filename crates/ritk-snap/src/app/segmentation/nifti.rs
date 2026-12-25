@@ -3,18 +3,18 @@ use super::grid::Grid;
 use crate::{geometry::affine::AffineTransform, LoadedVolume};
 use anyhow::{ensure, Context, Result};
 use num_traits::ToPrimitive;
-use ritk_annotation::{LabelMap, LabelTable};
+use ritk_annotation::{LabelImage, LabelTable};
 use ritk_codecs::SampleType;
 use ritk_nifti::{NiftiDocument, SpatialFormRelation};
 use std::path::Path;
 
-pub(crate) fn read(path: &Path, volume: &LoadedVolume) -> Result<LabelMap> {
+pub(crate) fn read(path: &Path, volume: &LoadedVolume) -> Result<LabelImage> {
     let document = NiftiDocument::read(path).context("cannot decode NIfTI labels")?;
     read_document(&document, volume)
 }
 
 /// Decode labels from a previously verified byte snapshot on the same grid.
-pub(crate) fn read_document(document: &NiftiDocument, volume: &LoadedVolume) -> Result<LabelMap> {
+pub(crate) fn read_document(document: &NiftiDocument, volume: &LoadedVolume) -> Result<LabelImage> {
     let grid = Grid::new(volume)?;
     let header = document.header();
     ensure!(
@@ -92,5 +92,5 @@ pub(crate) fn read_document(document: &NiftiDocument, volume: &LoadedVolume) -> 
     };
     // No label metadata accompanies the stored codes. The editor fills
     // the table from the actual IDs before creating its first snapshot.
-    LabelMap::from_data(volume.shape, data, LabelTable::new()).map_err(anyhow::Error::msg)
+    LabelImage::from_data(volume.shape, data, LabelTable::new()).map_err(anyhow::Error::msg)
 }

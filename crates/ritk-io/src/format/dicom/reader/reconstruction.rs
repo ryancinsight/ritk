@@ -1,6 +1,15 @@
 //! Scalar DICOM reconstruction, spatial resampling and decoded-buffer accounting.
 
+mod policy;
+mod stack;
+#[cfg(test)]
+mod stack_tests;
 pub(super) mod tilt;
+
+pub use policy::{
+    CtStackPolicy, CtTrajectoryPolicy, HounsfieldFillError, OutOfFieldFill, PixelPaddingPolicy,
+};
+pub use stack::CtStackGeometry;
 
 use aequitas::systems::si::quantities::Length;
 use aequitas::systems::si::units::Millimeter;
@@ -39,8 +48,13 @@ pub struct DecodedDicomSeries {
     /// Whether voxel planes were mapped onto a new uniform grid rather than
     /// retaining a direct one-to-one index into the source instances.
     pub resampled_slice_grid: bool,
-    /// Stored-integer padding samples. Finite calibrated values are retained.
+    /// Stored-integer padding samples and voxels outside every acquired CT
+    /// plane. Padding keeps its calibrated value unless the
+    /// [`PixelPaddingPolicy`] fills it; out-of-field voxels hold the
+    /// [`OutOfFieldFill`] value, by default [`ritk_dicom::modality_air`].
     pub padding: StoredPaddingMask,
+    /// Acquired-plane geometry of a CT series, measured before reconstruction.
+    pub ct_stack: Option<CtStackGeometry>,
 }
 
 /// Reconstruct a scanned scalar series directly into an owned CPU buffer.
@@ -56,7 +70,30 @@ pub fn decode_dicom_series(
     series: DicomSeriesInfo,
     budget: &DicomReadBudget,
 ) -> Result<DecodedDicomSeries> {
-    reconstruct(Cow::Owned(series.metadata), budget)
+    reconstruct(
+        Cow::Owned(series.metadata),
+        budget,
+        &CtStackPolicy::default(),
+    )
+}
+
+/// Reconstruct a scanned scalar series under a caller-chosen policy.
+///
+/// [`decode_dicom_series`] uses [`CtStackPolicy::default`]: every trajectory
+/// is admitted, voxels outside the acquired planes hold the modality's air
+/// value and stored padding keeps its calibrated value.
+///
+/// # Errors
+///
+/// Returns the errors of [`decode_dicom_series`], rejects a CT stack the
+/// policy's [`CtTrajectoryPolicy`] does not admit, and returns
+/// [`HounsfieldFillError`] for a Hounsfield fill on a series that is not CT.
+pub fn decode_dicom_series_with_policy(
+    series: DicomSeriesInfo,
+    budget: &DicomReadBudget,
+    policy: &CtStackPolicy,
+) -> Result<DecodedDicomSeries> {
+    reconstruct(Cow::Owned(series.metadata), budget, policy)
 }
 
 /// Reconstruct from the exact Part-10 bytes retained by a reusable scan.
@@ -72,12 +109,27 @@ pub fn decode_dicom_series_borrowed(
     series: &DicomSeriesInfo,
     budget: &DicomReadBudget,
 ) -> Result<DecodedDicomSeries> {
-    reconstruct(Cow::Borrowed(&series.metadata), budget)
+    decode_dicom_series_borrowed_with_policy(series, budget, &CtStackPolicy::default())
+}
+
+/// [`decode_dicom_series_borrowed`] under a caller-chosen policy, as
+/// [`decode_dicom_series_with_policy`] applies it to an owned scan.
+///
+/// # Errors
+///
+/// Returns the errors of [`decode_dicom_series_with_policy`].
+pub fn decode_dicom_series_borrowed_with_policy(
+    series: &DicomSeriesInfo,
+    budget: &DicomReadBudget,
+    policy: &CtStackPolicy,
+) -> Result<DecodedDicomSeries> {
+    reconstruct(Cow::Borrowed(&series.metadata), budget, policy)
 }
 
 fn reconstruct(
     source: Cow<'_, DicomReadMetadata>,
     budget: &DicomReadBudget,
+    policy: &CtStackPolicy,
 ) -> Result<DecodedDicomSeries> {
     let metadata = source.as_ref();
     let slices = &metadata.slices[..];
@@ -122,6 +174,7 @@ fn reconstruct(
     let iop = slices.iter().find_map(|s| s.image_orientation_patient);
     let maybe_normal = iop.and_then(slice_normal_from_iop);
 
+    let mut spacing_report = None;
     let (needs_resample, final_spacing_z, resample_positions) = if let Some(normal) = maybe_normal {
         let proj: Vec<Option<f64>> = slices
             .iter()
@@ -169,18 +222,26 @@ fn reconstruct(
                     report.nominal_spacing,
                 );
             }
-            (
+            let resample = (
                 report.spacing_uniformity == SpacingUniformity::Nonuniform
                     || report.slice_coverage == SliceCoverage::HasMissingSlices,
                 report.nominal_spacing,
                 Some(positions),
-            )
+            );
+            spacing_report = Some(report);
+            resample
         } else {
             (false, metadata.spacing[0].in_unit::<Millimeter>(), None)
         }
     } else {
         (false, metadata.spacing[0].in_unit::<Millimeter>(), None)
     };
+    // The CT measurement reuses this spacing analysis of the same planes.
+    let ct_stack = CtStackGeometry::measure_with(metadata, spacing_report.as_ref());
+    policy.admit(metadata, ct_stack.as_ref())?;
+    let modality = metadata.modality.as_deref();
+    let fill = policy.fill.value_for(modality)?;
+    let padding_fill = policy.padding.value_for(modality)?;
 
     let plan = tilt::Rectification::plan(metadata);
     let input_frame = dicom_frame_pixel_count(rows, cols)?;
@@ -264,13 +325,20 @@ fn reconstruct(
         "DICOM decoded volume",
     )?;
     let mut source_padding = decode_slices_into(&mut decoded, slices, &parser_budget, input_frame)?;
+    // Fill stored padding before rectification and resampling, which copy a
+    // real padding sample rather than blend it, so the fill reaches every
+    // voxel derived from padding and never an out-of-field voxel.
+    if let Some(value) = padding_fill {
+        source_padding.fill_marked(&mut decoded, value);
+    }
     if let Some(plan) = &plan {
         tracing::warn!(
             height,
             width,
             "Rectifying CT in-plane displacement from image positions"
         );
-        (decoded, source_padding) = plan.apply(&decoded, &source_padding, [rows, cols], budget)?;
+        (decoded, source_padding) =
+            plan.apply(&decoded, &source_padding, [rows, cols], fill, budget)?;
     }
     let mut slice_sources = None;
     let (volume, final_depth, padding) = if needs_resample {
@@ -331,6 +399,7 @@ fn reconstruct(
         resampled_slice_grid: metadata.slice_sources.is_some(),
         metadata,
         padding,
+        ct_stack,
     })
 }
 

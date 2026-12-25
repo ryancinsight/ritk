@@ -75,12 +75,7 @@ impl ThirionDemonsRegistration {
         let mut disp_y = vec![0.0_f32; n];
         let mut disp_x = vec![0.0_f32; n];
 
-        // Demons forces, `max_step_length`, regularisation sigmas, and the warp
-        // kernel all operate in voxel-index units, so compute the gradient in
-        // index space (`[1.0; 3]`). Dividing by physical `spacing` would produce
-        // forces in mm and overshoot/undershoot on anisotropic grids (#1177).
-        let _ = spacing;
-        let grad = compute_gradient(fixed, dims.into(), [1.0, 1.0, 1.0]);
+        let grad = compute_gradient(fixed, dims.into(), spacing);
 
         // m_warped is the iter's working warped buffer.  We initialise it to
         // the identity-warp (a copy of `moving` — the cost of one `n`-element

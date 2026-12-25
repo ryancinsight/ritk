@@ -84,11 +84,7 @@ pub(super) fn export(
         let mut output = Vec::new();
         object.write_all(&mut output)?;
         if let (Some(audit), Some(original)) = (audit.as_deref_mut(), original) {
-            audit.compare(
-                &original,
-                &coded_study::parse(output.clone())?,
-                &options.patient_id,
-            )?;
+            audit.compare(&original, &coded_study::parse(output.clone())?)?;
         }
         let name = numbered_instance_path(Path::new(""), copies.len() + 1);
         copies.push((name.to_string_lossy().into_owned(), output));

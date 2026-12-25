@@ -287,7 +287,7 @@ fn export_instance(
     if let (Some(audit), Some(original)) = (audit, original) {
         let copy = coded_study::read(target).map_err(|error| instance_error(error.into()))?;
         audit
-            .compare(&original, &copy, &options.patient_id)
+            .compare(&original, &copy)
             .map_err(|error| instance_error(error.into()))?;
     }
     report.tags_deleted += result.tags_deleted;

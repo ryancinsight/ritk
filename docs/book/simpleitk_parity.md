@@ -65,7 +65,7 @@ What "covered" means here — and what it does not:
 | Category | Verdict | Basis and reservations |
 |---|---|---|
 | Filtering | Covered | Strongest category: smoothing, anisotropic diffusion, edges, FFT and deconvolution, denoising, vesselness, distance maps, intensity, rank filters, image sources (`crates/ritk-filter`). Reservations under Known divergences. |
-| Segmentation | Covered, with a label-map reservation | All 15 automatic thresholds, region growing, level sets, watersheds, STAPLE/MultiLabelSTAPLE, SLIC (`crates/ritk-segmentation`). Label operations exist as image-level operations (`labeling/`) and Python-layer coverage, but ITK's LabelMap/LabelObject object model — per-object shape and statistics attributes with label-map algebra over objects — has no Rust type. (`ritk-annotation::LabelMap` is a dense label image for the viewer's label editor, a different thing.) |
+| Segmentation | Covered, with a label-map reservation | All 15 automatic thresholds, region growing, level sets, watersheds, STAPLE/MultiLabelSTAPLE, SLIC (`crates/ritk-segmentation`). Label operations exist as image-level operations (`labeling/`) and Python-layer coverage. ITK's LabelMap/LabelObject object model is `ritk_segmentation::LabelMap` (#1611): run-length encoded label objects on the image grid, conversions both ways, per-object shape and intensity attributes from the `ritk-statistics` functions, and relabel, keep-N and aggregate over objects. It has no Python binding or SimpleITK differential tests yet, and the other label-map filters still run on label images. (`ritk-annotation::LabelImage` is the dense label image for the viewer's label editor.) |
 | Morphology | Covered | Binary morphology in `ritk-filter` and `ritk-segmentation` shares one core with a typed foreground predicate. Grayscale morphology, reconstruction, top-hats, H-minima/H-maxima, and thinning are also covered. `ritk-morphology` provides structuring elements. See Known Divergences for binary output and viewer limitations. |
 | Registration | Partial | Methods are broad — classical rigid/affine, B-spline FFD, the Demons family, SyN, LDDMM, groupwise atlas building, learned TransMorph/SSMMorph — but there is no SimpleITK-style `ImageRegistrationMethod` facade. The classical engine offers 4 optimizers (gradient descent, L-BFGS, Nelder–Mead, exhaustive) against SimpleITK's 12. A Mattes mutual-information estimator exists in `ritk-statistics::information` and is consumed by the classical engine; there is no ANTs-named neighbourhood-correlation metric (LNCC is the closest equivalent). |
 | Transforms | Partial | Translation, Rigid, Affine, Scale, Versor, BSpline, DisplacementField, and composition (`crates/ritk-transform`). Missing: Similarity2D/3D, the Centered transform family, ScaleVersor / ScaleSkewVersor, and kernel transforms (thin-plate spline, elastic body spline). Transform file IO is JSON only — no ITK `.tfm`, `.h5`, or `.mat`. |
@@ -80,9 +80,11 @@ read as equivalence:
 - **#1245** — the Sato vesselness filter is present but is not Sato 1998:
   `f(λ₁) = 1` for `λ₁ ≤ 0` (no blob suppression) and the `λ₁ > 0` branch
   uses the wrong exponent.
-- **#1246** — MinMaxCurvatureFlow carries two ITK bugs that upstream ITK
-  has since fixed (3-D threshold polar angle, and the `dt/R²` update
-  understated 4× at R = 2).
+- **#1246** — min/max curvature flow deliberately differs from released ITK
+  (5.4.8), which divides the time step by R² and, in 3-D, samples its threshold
+  at angles that are not perpendicular to the gradient. RITK steps by
+  `time_step` and samples across the gradient. `sitk` with `R²` times the step
+  gives the same 2-D result.
 - **Binary morphology output** — [#1616](https://github.com/ryancinsight/ritk/pull/1616)
   resolved [#1471](https://github.com/ryancinsight/ritk/issues/1471) with a shared
   core and a typed foreground predicate. RITK emits only the background and

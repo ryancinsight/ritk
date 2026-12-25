@@ -21,6 +21,7 @@ anyhow = { workspace = true }
 consus-core = { workspace = true }
 tracing = { workspace = true }
 flate2 = { workspace = true }
+hermes-simd.workspace = true
 coeus-core = { workspace = true }
 ritk-codecs = { workspace = true }
 thiserror = { workspace = true }
