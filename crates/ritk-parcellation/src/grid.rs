@@ -29,7 +29,7 @@
 //! special case where `R` is the identity rather than the only case supported.
 
 use aequitas::systems::si::{quantities::Length, units::Millimeter};
-use gaia_cartesian::nearest_sample_index;
+use gaia_cartesian::{index_to_world, nearest_sample_index};
 use ritk_spatial::{
     CartesianGridGeometry, ContinuousIndex, CoordinateMap, Direction, Point, Spacing, TensorOrder,
 };
@@ -374,19 +374,15 @@ impl ParcellationGrid {
             reason = "offsets are bounded by the grid extent, far below f64's exact-integer range"
         )]
         let steps = offset.map(|value| value as f64);
-        let [dx, dy, dz] = steps;
-        let sx = dx * self.spacing[0];
-        let sy = dy * self.spacing[1];
-        let sz = dz * self.spacing[2];
-        let dir = self.direction_matrix();
-        let rows = dir.inner().rows();
-        // Multiply R · diag(s) · offset directly to avoid catastrophic
-        // cancellation from adding and subtracting a large origin.
-        let displacement = [
-            rows[0][0] * sx + rows[0][1] * sy + rows[0][2] * sz,
-            rows[1][0] * sx + rows[1][1] * sy + rows[1][2] * sz,
-            rows[2][0] * sx + rows[2][1] * sy + rows[2][2] * sz,
-        ];
+        // A displacement has no origin: taking the difference of two mapped
+        // points instead would lose digits when the grid lies far from it.
+        let displacement = index_to_world(
+            steps,
+            [gaia_cartesian::WorldPosition::from_base(0.0); 3],
+            self.spacing.map(gaia_cartesian::AxisSpacing::from_base),
+            self.direction_matrix().inner().rows(),
+        )
+        .map(gaia_cartesian::WorldPosition::base);
         displacement.iter().map(|value| value * value).sum()
     }
 
