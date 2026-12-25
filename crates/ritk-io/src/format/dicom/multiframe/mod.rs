@@ -73,8 +73,8 @@ pub use bytes::{
     read_multiframe_info_from_bytes, read_multiframe_info_from_bytes_with_budget,
 };
 pub use reader::{
-    load_dicom_multiframe, load_dicom_multiframe_flat, load_dicom_multiframe_native,
-    read_multiframe_info, MultiFrameVolume,
+    load_dicom_multiframe, load_dicom_multiframe_flat, load_dicom_multiframe_flat_with_policy,
+    load_dicom_multiframe_native, read_multiframe_info, MultiFrameVolume,
 };
 pub use reader::{
     load_initial_mr_stack, load_selected_mr_stack, load_selected_mr_stack_with_budget, mr_stacks,

@@ -4,7 +4,7 @@ use coeus_core::MoiraiBackend;
 use pyo3::prelude::*;
 use ritk_filter::{
     BinaryPruningFilter, BinaryThinningFilter, ErodeObjectMorphologyFilter, HitOrMissTransform,
-    VotingBinaryHoleFillingImageFilter, VotingBinaryImageFilter,
+    HoleFillCandidates, VotingBinaryHoleFillingImageFilter, VotingBinaryImageFilter,
 };
 use std::sync::Arc;
 
@@ -146,12 +146,51 @@ pub fn voting_binary(
     .map(into_py_image)
 }
 
-/// Fill background holes by majority vote: a background voxel becomes foreground
-/// when ≥ `(W−1)/2 + majority_threshold` of its `(2·radius+1)³` neighbours
-/// (clamp boundary, `W` = full window) are foreground; foreground always
-/// survives. ITK Parity: VotingBinaryHoleFillingImageFilter (`sitk.VotingBinaryHoleFilling`).
+/// `candidates` keyword of the voting hole-filling bindings (#1651):
+/// `"background"` (ITK, default) or `"non_foreground"` (ritk before #1651).
+/// The bindings take an `f32` foreground value, so `Foreground::Exactly`, for
+/// which the core's `ByPredicate` default is the ITK rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PyHoleFillCandidates {
+    /// Only voxels equal to `background_value` can be filled.
+    Background,
+    /// Any non-foreground voxel can be filled; unfilled ones become background.
+    NonForeground,
+}
+
+impl<'a, 'py> FromPyObject<'a, 'py> for PyHoleFillCandidates {
+    type Error = PyErr;
+
+    fn extract(ob: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+        let s: String = ob.extract()?;
+        match s.to_lowercase().as_str() {
+            "background" => Ok(Self::Background),
+            "non_foreground" => Ok(Self::NonForeground),
+            other => Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "candidates: expected 'background' or 'non_foreground', got '{other}'"
+            ))),
+        }
+    }
+}
+
+impl From<PyHoleFillCandidates> for HoleFillCandidates {
+    fn from(val: PyHoleFillCandidates) -> Self {
+        match val {
+            PyHoleFillCandidates::Background => Self::BackgroundValue,
+            PyHoleFillCandidates::NonForeground => Self::NonForeground,
+        }
+    }
+}
+
+/// Fill background holes by majority vote: a voxel equal to `background_value`
+/// becomes foreground when ≥ `(W−1)/2 + majority_threshold` of its
+/// `(2·radius+1)³` neighbours (clamp boundary, `W` = full window) are
+/// foreground; every other voxel is written as `foreground_value`. ITK Parity:
+/// VotingBinaryHoleFillingImageFilter (`sitk.VotingBinaryHoleFilling`).
+/// `candidates="non_foreground"` fills any non-foreground voxel and writes
+/// background where it does not fill (ritk before #1651).
 #[pyfunction]
-#[pyo3(signature = (image, radius = 1, majority_threshold = 1, foreground_value = 1.0, background_value = 0.0))]
+#[pyo3(signature = (image, radius = 1, majority_threshold = 1, foreground_value = 1.0, background_value = 0.0, candidates = PyHoleFillCandidates::Background))]
 pub fn voting_binary_hole_filling(
     py: Python<'_>,
     image: &PyImage,
@@ -159,28 +198,36 @@ pub fn voting_binary_hole_filling(
     majority_threshold: usize,
     foreground_value: f32,
     background_value: f32,
+    candidates: PyHoleFillCandidates,
 ) -> RitkResult<PyImage> {
+    let filter = VotingBinaryHoleFillingImageFilter::new(
+        [radius, radius, radius],
+        majority_threshold,
+        foreground_value,
+        background_value,
+    )
+    .with_candidates(candidates.into());
     let native = Arc::clone(&image.inner);
     let backend = MoiraiBackend;
     py.detach(|| {
-        VotingBinaryHoleFillingImageFilter::new(
-            [radius, radius, radius],
-            majority_threshold,
-            foreground_value,
-            background_value,
-        )
-        .apply_native(native.as_ref(), &backend)
-        .map_err(|e| RitkPyError::runtime(e.to_string()))
+        filter
+            .apply_native(native.as_ref(), &backend)
+            .map_err(|e| RitkPyError::runtime(e.to_string()))
     })
     .map(into_py_image)
 }
 
 /// Iteratively fill background holes by majority vote, repeating the
-/// hole-filling pass up to `max_iterations` times (stopping early when nothing
-/// changes). ITK Parity: VotingBinaryIterativeHoleFillingImageFilter
-/// (`sitk.VotingBinaryIterativeHoleFilling`).
+/// hole-filling pass up to `max_iterations` times (stopping after a pass that
+/// fills nothing). ITK Parity: VotingBinaryIterativeHoleFillingImageFilter
+/// (`sitk.VotingBinaryIterativeHoleFilling`). `candidates` as for
+/// `voting_binary_hole_filling`.
 #[pyfunction]
-#[pyo3(signature = (image, radius = 1, max_iterations = 10, majority_threshold = 1, foreground_value = 1.0, background_value = 0.0))]
+#[pyo3(signature = (image, radius = 1, max_iterations = 10, majority_threshold = 1, foreground_value = 1.0, background_value = 0.0, candidates = PyHoleFillCandidates::Background))]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "mirrors sitk.VotingBinaryIterativeHoleFilling"
+)]
 pub fn voting_binary_iterative_hole_filling(
     py: Python<'_>,
     image: &PyImage,
@@ -189,18 +236,21 @@ pub fn voting_binary_iterative_hole_filling(
     majority_threshold: usize,
     foreground_value: f32,
     background_value: f32,
+    candidates: PyHoleFillCandidates,
 ) -> RitkResult<PyImage> {
+    let filter = VotingBinaryHoleFillingImageFilter::new(
+        [radius, radius, radius],
+        majority_threshold,
+        foreground_value,
+        background_value,
+    )
+    .with_candidates(candidates.into());
     let native = Arc::clone(&image.inner);
     let backend = MoiraiBackend;
     py.detach(|| {
-        VotingBinaryHoleFillingImageFilter::new(
-            [radius, radius, radius],
-            majority_threshold,
-            foreground_value,
-            background_value,
-        )
-        .apply_iterative_native(native.as_ref(), max_iterations, &backend)
-        .map_err(|e| RitkPyError::runtime(e.to_string()))
+        filter
+            .apply_iterative_native(native.as_ref(), max_iterations, &backend)
+            .map_err(|e| RitkPyError::runtime(e.to_string()))
     })
     .map(into_py_image)
 }

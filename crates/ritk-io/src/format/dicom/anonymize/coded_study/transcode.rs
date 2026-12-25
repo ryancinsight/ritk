@@ -1,6 +1,7 @@
 //! Lossless conversion of a validated classic monochrome image.
 //! PS3.5 A.2 requires OW for 16-bit native Pixel Data. Encapsulation offsets
 //! describe fragments, so they cannot accompany native words (PS3.3 C.7.6.3).
+use super::super::pixel::PIXEL_DATA as PIXELS;
 use super::{CodedExportError as Error, DicomFile, Tag};
 use crate::format::dicom::classic::convertible;
 use ritk_codecs::jpeg_2000::grayscale_component_format;
@@ -10,8 +11,6 @@ use ritk_dicom::{
     DecodeFrameRequest, EncapsulatedFrameSource, NativeBackend, ParseBudget, PixelDecodeBackend,
     PixelLayout, TransferSyntaxKind as Syntax,
 };
-
-const PIXELS: Tag = Tag::new(0x7fe0, 0x0010);
 
 /// Source layout and loss history have already been checked. Decode compressed
 /// passthrough images once as well, so invalid streams never reach a receiver.

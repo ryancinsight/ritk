@@ -29,15 +29,11 @@ impl Modality {
     }
 }
 
+/// The receiver's five encodings ([`SunriseIiProfile::TRANSFER_SYNTAXES`]).
+///
+/// [`SunriseIiProfile::TRANSFER_SYNTAXES`]: super::anonymize::SunriseIiProfile::TRANSFER_SYNTAXES
 pub(super) fn allowed(syntax: &Syntax) -> bool {
-    matches!(
-        syntax,
-        Syntax::ImplicitVrLittleEndian
-            | Syntax::ExplicitVrLittleEndian
-            | Syntax::RleLossless
-            | Syntax::JpegLosslessFirstOrderPrediction
-            | Syntax::JpegLsLossless
-    )
+    super::anonymize::SunriseIiProfile::transfer_syntaxes().allows(syntax)
 }
 
 /// Lossless-only source encodings outside the receiver's five native choices.

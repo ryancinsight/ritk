@@ -169,7 +169,7 @@ fn voxel_to_phys(
     ]
 }
 
-/// Convert a [`ritk_annotation::LabelMap`] to an [`RtStructureSet`].
+/// Convert a [`ritk_annotation::LabelImage`] to an [`RtStructureSet`].
 ///
 /// For each non-background label ID, contours are extracted slice-by-slice
 /// along the Z axis using 8-direction Moore-Neighbor boundary tracing on each
@@ -180,7 +180,7 @@ fn voxel_to_phys(
 /// - `label_map.shape` has a zero dimension.
 /// - No foreground (non-zero) labels exist.
 pub fn label_map_to_rt_struct(
-    label_map: &ritk_annotation::LabelMap,
+    label_map: &ritk_annotation::LabelImage,
     origin: [f64; 3],
     spacing: [f64; 3],
     direction: [f64; 9],

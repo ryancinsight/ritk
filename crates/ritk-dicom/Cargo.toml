@@ -13,6 +13,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+aequitas.workspace = true
 anyhow = { workspace = true }
 bytes.workspace = true
 num-bigint.workspace = true

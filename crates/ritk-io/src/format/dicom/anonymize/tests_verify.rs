@@ -7,6 +7,7 @@
 #![expect(clippy::unwrap_used, reason = "ratchet RITK-UNWRAP-1")]
 
 mod diagnostics;
+mod retention;
 
 use super::super::anonymize::verify::{
     ensure_dicom_file_clean, verify_dicom_directory, verify_dicom_file, verify_dicom_instances,

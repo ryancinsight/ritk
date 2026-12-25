@@ -42,12 +42,14 @@ mod pixel;
 mod profile;
 mod salt;
 mod study;
-mod walk;
+mod subject_id;
+mod sunrise;
 pub use coded_study::{
     CodedExportError, CodedStudyExport, CodedStudyFiles, CodedStudyProfile, CodedStudyReport,
     StudyClock,
 };
-use walk::anonymize_dataset;
+pub use subject_id::{SubjectId, SubjectIdError, SubjectIdPattern, PATIENT_NAME_AND_ID};
+pub use sunrise::{SunriseIiProfile, SunriseIiSession};
 #[cfg(test)]
 mod tests_anonymize;
 #[cfg(test)]
@@ -77,6 +79,7 @@ mod tests_verify;
 mod tests_verify_geometry;
 mod uid;
 pub mod verify;
+mod walk;
 
 pub use directory::{
     anonymize_dicom_directory, anonymize_dicom_directory_verified,
@@ -102,6 +105,9 @@ pub enum CleaningPolicy {
 
 #[cfg(test)]
 use self::uid::generate_uid_from_hash;
+use self::walk::anonymize_tree;
+#[cfg(test)]
+use self::walk::MAX_SEQUENCE_DEPTH;
 use anyhow::{Context, Result};
 use ritk_dicom::dataset::{DicomFile, DicomTag};
 use std::collections::HashMap;
@@ -214,52 +220,6 @@ pub enum AnonymizeError {
     },
 }
 
-/// Maximum sequence nesting depth traversed by [`anonymize_dataset`].
-///
-/// A DICOM data set is a tree, so traversal terminates without a depth limit;
-/// this bound exists only to keep a pathologically or maliciously nested object
-/// from exhausting the stack. Conformant objects nest far below it — structured
-/// reports, the deepest common case, are typically under ten levels.
-const MAX_SEQUENCE_DEPTH: u32 = 64;
-
-/// Apply `tag_actions` to `dataset` and to every data set nested within it.
-///
-/// # Why recursion is required
-///
-/// Sequence attributes (`VR::SQ`) contain complete nested data sets, which
-/// contain their own sequences. Identifying attributes occur at every level:
-/// `RequestAttributesSequence (0040,0275)` nests accession numbers,
-/// `ReferencedImageSequence (0008,1140)` nests `ReferencedSOPInstanceUID`
-/// values that must be remapped consistently with the top-level UIDs or the
-/// references dangle, `ContentSequence (0040,A730)` nests operator-authored
-/// text and person names at arbitrary depth, and
-/// `OriginalAttributesSequence (0400,0561)` nests the original values that a
-/// previous de-identification replaced.
-///
-/// Applying the profile only to top-level elements leaves all of that in place
-/// while reporting success.
-///
-/// # Invariants
-///
-/// - `tag_actions` holds one entry per tag in ascending tag order
-///   ([`AnonymizationProfile::tag_actions`]); each element is looked up by
-///   binary search.
-/// - The same `uid_map` is threaded through every level, so one source UID maps
-///   to one replacement UID across the whole object regardless of the depth at
-///   which it appears.
-/// - Private-tag removal, when enabled, applies at every level.
-/// - Statistics in `result` accumulate across all levels, each increment taken
-///   from the mutation that performed the work.
-///
-/// # Errors
-///
-/// Returns [`AnonymizeError`] when a step leaves identifying data in the object:
-/// a private element that survives its own removal, a sequence that cannot be
-/// read back for traversal, or nesting that reaches [`MAX_SEQUENCE_DEPTH`] with
-/// sequences still below it. `result` then describes a partial pass and the
-/// caller must discard the object.
-// Implementation lives in `walk.rs`.
-
 // ─── Public API ───────────────────────────────────────────────────────────────
 
 /// Apply anonymization to a single in-memory DICOM object.
@@ -320,16 +280,7 @@ fn anonymize_with_actions(
     // and to every data set nested inside a sequence. Private tags are removed
     // before pixel data handling below, so a private pixel data block is not
     // removed after it has already been zeroed.
-    let mut scratch = Vec::new();
-    anonymize_dataset(
-        &mut obj,
-        tag_actions,
-        options,
-        &mut result,
-        &mut uid_map,
-        0,
-        &mut scratch,
-    )?;
+    anonymize_tree(&mut obj, tag_actions, options, &mut result, &mut uid_map)?;
 
     if options.clean_pixel_data == CleaningPolicy::Clean {
         pixel::clear_top_level_pixel_data(&mut obj)?;
