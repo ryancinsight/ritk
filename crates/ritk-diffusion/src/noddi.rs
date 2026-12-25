@@ -4,7 +4,9 @@
 //! water diffusion into intra-neurite (restricted), extra-neurite (hindered),
 //! and CSF (free) pools.  The intra-cellular compartment is a Watson-
 //! distributed population of zero-radius cylinders ("sticks"); the
-//! extra-cellular compartment is an isotropic ball; CSF is free water.
+//! extra-cellular compartment is a Watson-dispersed hindered diffusion tensor
+//! with tortuosity constraint `d_⊥ = d_∥·(1 − f_intra)` (#1223); CSF is free
+//! water.
 //!
 //! # Signal model
 //!
@@ -13,7 +15,8 @@
 //! ```
 //!
 //! where `A_ic` is the Watson-averaged stick signal evaluated by numerical
-//! quadrature over the sphere, `A_ec = exp(−b·d_ec)` and
+//! quadrature over the sphere, `A_ec = exp(−b·gᵀD_h g)` with
+//! `D_h = d_⊥I + (d_∥ − d_⊥)·E_W[vvᵀ]` and `d_⊥ = d_∥·(1 − f_intra)`, and
 //! `A_iso = exp(−b·d_iso)`.  Fitting is by damped Gauss-Newton
 //! (Levenberg-Marquardt) through [`coeus_optim::levenberg_marquardt`].
 //!
@@ -44,12 +47,6 @@ use std::sync::OnceLock;
 #[inline]
 fn d_parallel() -> MassDiffusivity<f64> {
     diffusivity_from_mm2_per_s(1.7e-3)
-}
-
-/// Extra-cellular mean diffusivity (`0.8e-3 mm²/s`).
-#[inline]
-fn d_extra() -> MassDiffusivity<f64> {
-    diffusivity_from_mm2_per_s(0.8e-3)
 }
 
 /// CSF free-water isotropic diffusivity (`3.0e-3 mm²/s`).
@@ -277,14 +274,17 @@ impl NoddiFit {
             return self.baseline_signal;
         }
         let kappa = odi_to_kappa(self.odi);
-        let a_ic = watson_stick(
-            weighting,
+        let quad = quadrature_sphere();
+        let b_d_par = *weighting.attenuation_exponent(d_parallel()).as_base();
+        let c_par = watson_parallel_second_moment(self.principal_direction, kappa, quad);
+        let a_ic = watson_stick_from_exponent(b_d_par, direction, self.principal_direction, kappa, quad);
+        let a_ec = watson_hindered_from_exponent(
+            b_d_par,
             direction,
             self.principal_direction,
-            kappa,
-            quadrature_sphere(),
+            self.f_intra,
+            c_par,
         );
-        let a_ec = (-*weighting.attenuation_exponent(d_extra()).as_base()).exp();
         let a_iso = (-*weighting.attenuation_exponent(d_iso()).as_base()).exp();
         self.baseline_signal
             * ((1.0 - self.f_iso) * (self.f_intra * a_ic + (1.0 - self.f_intra) * a_ec)
@@ -299,14 +299,17 @@ impl NoddiFit {
             return self.predict_signal_weighted(direction, weighting);
         }
         let kappa = odi_to_kappa(self.odi);
-        let a_ic = watson_stick_raw(
-            b_value,
+        let quad = quadrature_sphere();
+        let b_d_par = b_value * 1.7e-3;
+        let c_par = watson_parallel_second_moment(self.principal_direction, kappa, quad);
+        let a_ic = watson_stick_from_exponent(b_d_par, direction, self.principal_direction, kappa, quad);
+        let a_ec = watson_hindered_from_exponent(
+            b_d_par,
             direction,
             self.principal_direction,
-            kappa,
-            quadrature_sphere(),
+            self.f_intra,
+            c_par,
         );
-        let a_ec = (-b_value * 0.8e-3).exp();
         let a_iso = (-b_value * 3.0e-3).exp();
         self.baseline_signal
             * ((1.0 - self.f_iso) * (self.f_intra * a_ic + (1.0 - self.f_intra) * a_ec)
@@ -367,25 +370,44 @@ fn quadrature_sphere() -> &'static [[f64; 3]] {
 ///
 /// Returns `(1/Z) · Σᵢ exp(κ·(μ·vᵢ)²) · exp(−b·d_‖·(g·vᵢ)²)` where
 /// `Z = Σᵢ exp(κ·(μ·vᵢ)²)` is the empirical partition function.
-fn watson_stick(
-    b: DiffusionWeighting,
-    g: [f64; 3],
-    mu: [f64; 3],
-    kappa: f64,
-    quad_points: &[[f64; 3]],
-) -> f64 {
-    let b_d_parallel = *b.attenuation_exponent(d_parallel()).as_base();
-    watson_stick_from_exponent(b_d_parallel, g, mu, kappa, quad_points)
+/// Parallel second moment `c_∥ = E_W[(μ·v)²]` of the Watson distribution
+/// centered at unit vector `μ` with concentration `κ`.
+///
+/// Shifts the exponent by `−κ` to prevent overflow for large `κ`.
+fn watson_parallel_second_moment(mu: [f64; 3], kappa: f64, quad_points: &[[f64; 3]]) -> f64 {
+    let mut num = 0.0_f64;
+    let mut den = 0.0_f64;
+    for &v in quad_points {
+        let cos2 = dot3(mu, v).powi(2);
+        let w = (kappa * (cos2 - 1.0)).exp();
+        den += w;
+        num += w * cos2;
+    }
+    if den < 1e-30 {
+        1.0
+    } else {
+        num / den
+    }
 }
 
-fn watson_stick_raw(
-    b_value: f64,
+/// Extra-neurite Watson-dispersed hindered diffusion signal (Zhang et al. 2012,
+/// eq. 4) with tortuosity model `d_⊥ = d_∥·(1 − f_intra)`:
+///
+/// `A_ec = exp(−b·gᵀD_h g)` where `D_h = d_⊥I + (d_∥ − d_⊥)·E_W[vvᵀ]`.
+#[inline]
+fn watson_hindered_from_exponent(
+    b_d_parallel: f64,
     g: [f64; 3],
     mu: [f64; 3],
-    kappa: f64,
-    quad_points: &[[f64; 3]],
+    f_intra: f64,
+    c_par: f64,
 ) -> f64 {
-    watson_stick_from_exponent(b_value * 1.7e-3, g, mu, kappa, quad_points)
+    let c_perp = 0.5 * (1.0 - c_par);
+    let cos2 = dot3(g, mu).powi(2);
+    let m_g = c_par * cos2 + c_perp * (1.0 - cos2);
+    let f = f_intra.clamp(0.0, 1.0);
+    let eff = (1.0 - f) + f * m_g;
+    (-b_d_parallel * eff).exp()
 }
 
 fn watson_stick_from_exponent(
@@ -399,7 +421,8 @@ fn watson_stick_from_exponent(
     let mut den = 0.0f64;
 
     for &v in quad_points {
-        let w = (kappa * dot3(mu, v).powi(2)).exp();
+        let cos2_mu = dot3(mu, v).powi(2);
+        let w = (kappa * (cos2_mu - 1.0)).exp();
         den += w;
         num += w * (-b_d_parallel * dot3(g, v).powi(2)).exp();
     }
@@ -447,11 +470,14 @@ impl LeastSquaresProblem<f64> for WatsonNoddiProblem {
         let dir = sph_to_dir(parameters[THETA], parameters[PHI]);
         let kappa = odi_to_kappa(odi);
         let quad = quadrature_sphere();
+        let c_par = watson_parallel_second_moment(dir, kappa, quad);
 
         for (i, slot) in residuals.iter_mut().enumerate() {
             let b = self.weightings[i];
-            let a_ic = watson_stick(b, self.directions[i], dir, kappa, quad);
-            let a_ec = (-*b.attenuation_exponent(d_extra()).as_base()).exp();
+            let b_d_par = *b.attenuation_exponent(d_parallel()).as_base();
+            let g = self.directions[i];
+            let a_ic = watson_stick_from_exponent(b_d_par, g, dir, kappa, quad);
+            let a_ec = watson_hindered_from_exponent(b_d_par, g, dir, f_intra, c_par);
             let a_iso = (-*b.attenuation_exponent(d_iso()).as_base()).exp();
 
             let predicted = self.baseline
@@ -470,6 +496,8 @@ impl LeastSquaresProblem<f64> for WatsonNoddiProblem {
         let dir = sph_to_dir(theta, phi);
         let kappa = odi_to_kappa(odi);
         let quad = quadrature_sphere();
+        let c_par = watson_parallel_second_moment(dir, kappa, quad);
+        let c_perp = 0.5 * (1.0 - c_par);
 
         // ── Analytic columns: f_intra, f_iso ──────────────────────────────
         for (i, (&b, &g)) in self
@@ -478,14 +506,23 @@ impl LeastSquaresProblem<f64> for WatsonNoddiProblem {
             .zip(self.directions.iter())
             .enumerate()
         {
-            let a_ic = watson_stick(b, g, dir, kappa, quad);
-            let a_ec = (-*b.attenuation_exponent(d_extra()).as_base()).exp();
+            let b_d_par = *b.attenuation_exponent(d_parallel()).as_base();
+            let a_ic = watson_stick_from_exponent(b_d_par, g, dir, kappa, quad);
+            let a_ec = watson_hindered_from_exponent(b_d_par, g, dir, f_intra, c_par);
             let a_iso = (-*b.attenuation_exponent(d_iso()).as_base()).exp();
+            let cos2 = dot3(g, dir).powi(2);
+            let m_g = c_par * cos2 + c_perp * (1.0 - cos2);
+            let da_ec_df_intra = if (0.0..=1.0).contains(&f_intra) {
+                a_ec * b_d_par * (1.0 - m_g)
+            } else {
+                0.0
+            };
             let s0 = self.baseline;
             let base = i * PARAM_COUNT;
 
-            // ∂r/∂f_intra = −S₀·(1 − f_iso)·(A_ic − A_ec)
-            jacobian[base + F_INTRA] = -s0 * (1.0 - f_iso) * (a_ic - a_ec);
+            // ∂r/∂f_intra = −S₀·(1 − f_iso)·(A_ic − A_ec + (1 − f_intra)·∂A_ec/∂f_intra)
+            jacobian[base + F_INTRA] =
+                -s0 * (1.0 - f_iso) * (a_ic - a_ec + (1.0 - f_intra) * da_ec_df_intra);
 
             // ∂r/∂f_iso = S₀·(f_intra·A_ic + (1−f_intra)·A_ec − A_iso)
             jacobian[base + F_ISO] = s0 * (f_intra * a_ic + (1.0 - f_intra) * a_ec - a_iso);

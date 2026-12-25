@@ -41,6 +41,7 @@ fn noddi_signals(
 ) -> Vec<f64> {
     let kappa = odi_to_kappa(odi);
     let quad = quadrature_sphere();
+    let c_par = watson_parallel_second_moment(direction, kappa, quad);
     scheme
         .directions()
         .iter()
@@ -50,8 +51,9 @@ fn noddi_signals(
                 return s0;
             }
             let g = entry.direction().to_array();
-            let a_ic = watson_stick(b, g, direction, kappa, quad);
-            let a_ec = (-*b.attenuation_exponent(d_extra()).as_base()).exp();
+            let b_d_par = *b.attenuation_exponent(d_parallel()).as_base();
+            let a_ic = watson_stick_from_exponent(b_d_par, g, direction, kappa, quad);
+            let a_ec = watson_hindered_from_exponent(b_d_par, g, direction, f_intra, c_par);
             let a_iso = (-*b.attenuation_exponent(d_iso()).as_base()).exp();
             s0 * ((1.0 - f_iso) * (f_intra * a_ic + (1.0 - f_intra) * a_ec) + f_iso * a_iso)
         })
@@ -277,13 +279,43 @@ fn zero_odi_matches_single_stick_signal() {
     let b = DiffusionWeighting::from_seconds_per_square_millimeter(1500.0)
         .expect("b=1500 must be valid");
 
-    let watson = watson_stick(b, g, dir, odi_to_kappa(0.01), quad);
-    let single = (-*b.attenuation_exponent(d_parallel()).as_base() * dot3(g, dir).powi(2)).exp();
+    let b_d_par = *b.attenuation_exponent(d_parallel()).as_base();
+    let watson = watson_stick_from_exponent(b_d_par, g, dir, odi_to_kappa(0.01), quad);
+    let single = (-b_d_par * dot3(g, dir).powi(2)).exp();
 
     assert!(
         (watson - single).abs() < 0.02,
         "zero-ODI Watson stick ({watson:.6}) must ≈ single stick ({single:.6})"
     );
+}
+
+#[test]
+fn extra_neurite_hindered_tensor_is_anisotropic_with_tortuosity() {
+    // Zhang et al. (2012) eq. 4: d_perp = d_par * (1 - f_intra), aligned at ODI -> 0.
+    let quad = quadrature_sphere();
+    let mu = [1.0, 0.0, 0.0];
+    let b_d_par = 2000.0 * 1.7e-3;
+    let f_intra = 0.6;
+    let c_par_aligned = watson_parallel_second_moment(mu, odi_to_kappa(0.005), quad);
+    let a_par = watson_hindered_from_exponent(b_d_par, mu, mu, f_intra, c_par_aligned);
+    let a_perp =
+        watson_hindered_from_exponent(b_d_par, [0.0, 1.0, 0.0], mu, f_intra, c_par_aligned);
+
+    assert!(
+        a_perp > a_par,
+        "hindered tensor must attenuate more along fibre ({a_par:.4}) than perpendicular ({a_perp:.4})"
+    );
+    let expected_par = (-b_d_par).exp();
+    let expected_perp = (-b_d_par * (1.0 - f_intra)).exp();
+    assert!((a_par - expected_par).abs() < 0.02);
+    assert!((a_perp - expected_perp).abs() < 0.02);
+
+    // f_intra = 0 => isotropic d_par regardless of gradient direction.
+    let a_iso_par = watson_hindered_from_exponent(b_d_par, mu, mu, 0.0, c_par_aligned);
+    let a_iso_perp =
+        watson_hindered_from_exponent(b_d_par, [0.0, 1.0, 0.0], mu, 0.0, c_par_aligned);
+    assert!((a_iso_par - a_iso_perp).abs() < 1e-12);
+    assert!((a_iso_par - expected_par).abs() < 1e-12);
 }
 
 // ── ADR 0036 verification condition 7: gradient reorientation ────────────
