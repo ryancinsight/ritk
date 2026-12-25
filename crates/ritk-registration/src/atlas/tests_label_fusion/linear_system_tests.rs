@@ -1,6 +1,11 @@
 //! solve_linear_system unit tests.
 
-use crate::atlas::label_fusion::jlf::solve_linear_system;
+use crate::atlas::label_fusion::jlf::solve_linear_system_into;
+
+fn solve_linear_system(a: &mut [f64], n: usize, b: &mut [f64]) -> Option<Vec<f64>> {
+    let mut x = vec![0.0f64; n];
+    solve_linear_system_into(a, n, b, &mut x).then_some(x)
+}
 
 // ── solve_linear_system unit tests ───────────────────────────────────
 

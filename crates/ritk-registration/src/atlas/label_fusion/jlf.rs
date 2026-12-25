@@ -246,11 +246,3 @@ pub(crate) fn solve_linear_system_into(
 
     true
 }
-
-/// Allocating convenience wrapper around [`solve_linear_system_into`].
-#[cfg(test)]
-#[allow(dead_code)]
-pub(crate) fn solve_linear_system(a: &mut [f64], n: usize, b: &mut [f64]) -> Option<Vec<f64>> {
-    let mut x = vec![0.0f64; n];
-    solve_linear_system_into(a, n, b, &mut x).then_some(x)
-}

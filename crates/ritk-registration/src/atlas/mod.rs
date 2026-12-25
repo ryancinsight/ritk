@@ -185,7 +185,7 @@ impl AtlasRegistration {
         let mut mean_vz = vec![0.0f32; n_voxels];
         let mut mean_vy = vec![0.0f32; n_voxels];
         let mut mean_vx = vec![0.0f32; n_voxels];
-        let mut sharp_smoother = smoother_factory(dims);
+        let mut sharp_smoother = None;
 
         for k in 0..self.config.max_iterations {
             // 2a. Register each subject via SyN with GPU smoother factory.
@@ -233,7 +233,9 @@ impl AtlasRegistration {
             for v in mean_vx.iter_mut() {
                 *v = -*v;
             }
-            sharp_smoother.smooth_field(&mut mean_vz, &mut mean_vy, &mut mean_vx);
+            sharp_smoother
+                .get_or_insert_with(|| smoother_factory(dims))
+                .smooth_field(&mut mean_vz, &mut mean_vy, &mut mean_vx);
             let phi = scaling_and_squaring(
                 &mean_vz,
                 &mean_vy,
