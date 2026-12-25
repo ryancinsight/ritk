@@ -1,4 +1,5 @@
 use super::super::config::{DemonsConfig, DemonsResult};
+use super::super::step::StepScale;
 use super::SymmetricDemonsRegistration;
 use crate::deformable_field_ops::{
     compute_gradient_into, validate_image_pair, warp_image_into, CpuFieldSmoother, FieldSmoother,
@@ -70,8 +71,7 @@ impl SymmetricDemonsRegistration {
             &mut grad_fx,
         );
 
-        let sigma_x = self.config.max_step_length;
-        let sigma_x2 = sigma_x * sigma_x;
+        let step = StepScale::new(self.config.max_step_length, spacing);
 
         // Pre-allocated scratch buffers (zero alloc inside the loop).
         let mut m_warped = vec![0.0_f32; n];
@@ -116,19 +116,8 @@ impl SymmetricDemonsRegistration {
 
             // 3. Compute symmetric forces.
             symmetric_forces_into(
-                fixed,
-                &m_warped,
-                &grad_fz,
-                &grad_fy,
-                &grad_fx,
-                &grad_mz,
-                &grad_my,
-                &grad_mx,
-                sigma_x2,
-                self.config.max_step_length,
-                &mut fz,
-                &mut fy,
-                &mut fx,
+                fixed, &m_warped, &grad_fz, &grad_fy, &grad_fx, &grad_mz, &grad_my, &grad_mx, step,
+                &mut fz, &mut fy, &mut fx,
             );
 
             // 4. Fluid regularisation.
@@ -186,14 +175,13 @@ fn symmetric_forces_into(
     grad_mz: &[f32],
     grad_my: &[f32],
     grad_mx: &[f32],
-    sigma_x2: f32,
-    max_step_length: f32,
+    step: StepScale,
     fz: &mut [f32],
     fy: &mut [f32],
     fx: &mut [f32],
 ) {
     let n = fixed.len();
-    let max2 = max_step_length * max_step_length;
+    let [per_z, per_y, per_x] = step.voxels_per_mm;
 
     for i in 0..n {
         let diff = fixed[i] - m_warped[i];
@@ -201,23 +189,12 @@ fn symmetric_forces_into(
         let cgy = grad_fy[i] + grad_my[i];
         let cgx = grad_fx[i] + grad_mx[i];
         let grad_sq_over4 = (cgz * cgz + cgy * cgy + cgx * cgx) * 0.25;
-        let denom = grad_sq_over4 + diff * diff / sigma_x2 + 1e-5;
+        let denom = grad_sq_over4 + diff * diff / step.length_sq + step.floor;
         let scale = diff / denom;
 
-        let mut fzi = scale * cgz;
-        let mut fyi = scale * cgy;
-        let mut fxi = scale * cgx;
-
-        let mag2 = fzi * fzi + fyi * fyi + fxi * fxi;
-        if mag2 > max2 {
-            let s = max_step_length / mag2.sqrt();
-            fzi *= s;
-            fyi *= s;
-            fxi *= s;
-        }
-
-        fz[i] = fzi;
-        fy[i] = fyi;
-        fx[i] = fxi;
+        // The summed gradient is twice their mean, so a step is at most √K.
+        fz[i] = scale * cgz * per_z;
+        fy[i] = scale * cgy * per_y;
+        fx[i] = scale * cgx * per_x;
     }
 }

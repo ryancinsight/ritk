@@ -6,6 +6,7 @@ use crate::deformable_field_ops::{
     compute_gradient, compute_mse_inplace, validate_image_pair, warp_image_into, CpuFieldSmoother,
     FieldSmoother, VectorField, VectorFieldMut, VelocityField,
 };
+use crate::demons::step::StepScale;
 use crate::error::RegistrationError;
 
 /// Thirion Demons registration (classic variant).
@@ -76,6 +77,7 @@ impl ThirionDemonsRegistration {
         let mut disp_x = vec![0.0_f32; n];
 
         let grad = compute_gradient(fixed, dims.into(), spacing);
+        let step = StepScale::new(self.config.max_step_length, spacing);
 
         // m_warped is the iter's working warped buffer.  We initialise it to
         // the identity-warp (a copy of `moving` — the cost of one `n`-element
@@ -104,7 +106,7 @@ impl ThirionDemonsRegistration {
                     y: &grad.y,
                     x: &grad.x,
                 },
-                self.config.max_step_length,
+                step,
                 VectorFieldMut {
                     z: &mut fz,
                     y: &mut fy,
