@@ -62,44 +62,33 @@ pub fn fod_volume_direction_field<'a>(
 ///
 /// This is the whole-brain counterpart to [`dti_pev_direction_field`], which
 /// yields one fixed direction from a single voxel. Queries are in voxel-index
-/// space; see [`ritk_diffusion::maps::DtiVolume`] for the frame.
+/// space, while the direction is physical, so the two agree only on a grid with
+/// 1 mm voxels.
+#[deprecated(
+    since = "0.3.0",
+    note = "bends tracks on uneven voxels (#1207); use `dti_volume_direction_field_in_geometry`"
+)]
 pub fn dti_volume_direction_field<'a>(
     volume: &'a ritk_diffusion::maps::DtiVolume,
 ) -> impl Fn(&Point<3>) -> Option<Vector<3>> + 'a {
     move |point: &Point<3>| -> Option<Vector<3>> { volume.direction_at(point) }
 }
 
-/// Build a physical-space tractography direction field from a fitted DTI volume
-/// and its [`CartesianGridGeometry<3>`].
+/// Build a tractography direction field in physical space from a fitted DTI
+/// volume and the grid it was fitted on.
 ///
-/// Queries are physical points in mm. Each query is mapped to a continuous
-/// tensor-order index via `geometry.index(point)` for the volume lookup, and
-/// the returned tensor-order (`[depth, row, column]`) principal eigenvector is
-/// rotated into physical space by `geometry.direction()` (and renormalised).
-/// This ensures [`euler_tractography`](crate::euler_tractography) steps in
-/// physical mm and evaluates turning angles on physical directions even on
-/// anisotropic or oblique grids (#1207).
+/// Queries are physical points in millimetres. Each is mapped to a voxel index
+/// for the lookup, and the eigenvector found there, which is a unit vector along
+/// the image axes, is rotated by the grid's direction cosines. Steps and turning
+/// angles are then physical on any grid (#1207).
 pub fn dti_volume_direction_field_in_geometry<'a>(
     volume: &'a ritk_diffusion::maps::DtiVolume,
     geometry: &'a CartesianGridGeometry<3>,
 ) -> impl Fn(&Point<3>) -> Option<Vector<3>> + 'a {
     move |point: &Point<3>| -> Option<Vector<3>> {
         let index = geometry.index(point);
-        let img_dir = volume.direction_at(&Point::new(index.to_array()))?;
-        let d = geometry.direction();
-        let raw = img_dir.to_array();
-        let phys = [
-            d[(0, 0)] * raw[0] + d[(0, 1)] * raw[1] + d[(0, 2)] * raw[2],
-            d[(1, 0)] * raw[0] + d[(1, 1)] * raw[1] + d[(1, 2)] * raw[2],
-            d[(2, 0)] * raw[0] + d[(2, 1)] * raw[1] + d[(2, 2)] * raw[2],
-        ];
-        let v = Vector::new(phys);
-        let norm = v.norm();
-        if norm.is_finite() && norm > 0.0 {
-            Some(v * (1.0 / norm))
-        } else {
-            None
-        }
+        let along_axes = volume.direction_at(&Point::new(index.to_array()))?;
+        (*geometry.direction() * along_axes).normalized()
     }
 }
 

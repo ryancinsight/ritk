@@ -12,10 +12,10 @@ use std::path::{Path, PathBuf};
 
 use ritk_diffusion::maps::{fit_diffusion_maps, DiffusionMapsConfig, DtiVolume};
 use ritk_diffusion_scheme::{DiffusionWeighting, GradientDirection, GradientFrame, GradientScheme};
-use ritk_spatial::Vector;
+use ritk_spatial::{CartesianGridGeometry, CoordinateMap, Direction, Point, Spacing, Vector};
 use ritk_tractography::{
-    dti_volume_seed_points, dti_volume_tractography, DtiTractographyConfig, TerminationReason,
-    TrackingDirection, TractographyConfig,
+    dti_volume_seed_points, dti_volume_tractography_in_geometry, DtiTractographyConfig,
+    TerminationReason, TrackingDirection, TractographyConfig,
 };
 
 const VOXEL_COUNT: usize = 12;
@@ -229,7 +229,14 @@ fn write_figure(path: &Path) -> Result<(), Box<dyn Error>> {
     let tracking = TractographyConfig::new(0.5, 32, 60.0, TrackingDirection::Bidirectional)?;
     let policy = DtiTractographyConfig::new(SEED_THRESHOLD, MAX_SEEDS, tracking)?;
     let seeds = dti_volume_seed_points(&volume, SEED_THRESHOLD, MAX_SEEDS)?;
-    let tracks = dti_volume_tractography(&volume, policy)?;
+    // One-millimetre voxels, so the plotted millimetres are also voxel indices.
+    let grid = CartesianGridGeometry::new(
+        &Point::new([0.0; 3]),
+        &Spacing::new([1.0; 3]),
+        &Direction::identity(),
+        &CoordinateMap::Cartesian,
+    )?;
+    let tracks = dti_volume_tractography_in_geometry(&volume, &grid, policy, None)?;
     if tracks.seeds_attempted() != seeds.len()
         || tracks.streamlines_generated() != seeds.len()
         || tracks.streamlines().iter().any(|streamline| {

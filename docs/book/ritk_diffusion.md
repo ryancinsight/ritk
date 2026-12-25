@@ -436,7 +436,7 @@ for tractography. The direction-field helpers live in `ritk-tractography`
 
 | Model | Direction source | Tractography helper |
 |---|---|---|
-| DTI | `DtiVolume::direction_at()` | `dti_volume_direction_field(volume)` or `dti_volume_tractography(volume, policy)` |
+| DTI | `DtiVolume::direction_at()` | `dti_volume_direction_field_in_geometry(volume, geometry)` or `dti_volume_tractography_in_geometry(volume, geometry, policy, seed_mask)` |
 | DKI | `principal_eigenvector()` | (same PEV, richer kurtosis metrics) |
 | ODF | `OdField` peak | (manual peak extraction) |
 | CSD | `FodVolume::direction_at()` | `fod_volume_direction_field(volume)` |

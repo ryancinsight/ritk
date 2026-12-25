@@ -5,6 +5,16 @@ use ritk_spatial::{Point, Vector};
 
 use super::*;
 
+fn unit_grid() -> ritk_spatial::CartesianGridGeometry<3> {
+    ritk_spatial::CartesianGridGeometry::new(
+        &Point::new([0.0; 3]),
+        &ritk_spatial::Spacing::new([1.0; 3]),
+        &ritk_spatial::Direction::identity(),
+        &ritk_spatial::CoordinateMap::Cartesian,
+    )
+    .expect("invariant: the identity grid is Cartesian")
+}
+
 fn horizontal(_: &Point<3>) -> Option<Vector<3>> {
     Some(Vector::new([1.0, 0.0, 0.0]))
 }
@@ -1134,14 +1144,15 @@ fn dti_seed_mask_restricts_tracking_before_integration() {
     let config = DtiTractographyConfig::new(0.25, 0, tracking).expect("valid DTI policy");
 
     let sparse = [true, false, true, false];
-    let result = dti_volume_tractography_with_mask(&volume, config, Some(&sparse))
+    let result = dti_volume_tractography_in_geometry(&volume, &unit_grid(), config, Some(&sparse))
         .expect("selected voxels track");
     assert_eq!(result.seeds_attempted(), 2);
     assert_eq!(result.streamlines_generated(), 2);
 
     let all_false = [false; 4];
-    let error = dti_volume_tractography_with_mask(&volume, config, Some(&all_false))
-        .expect_err("an empty seed region must be reported");
+    let error =
+        dti_volume_tractography_in_geometry(&volume, &unit_grid(), config, Some(&all_false))
+            .expect_err("an empty seed region must be reported");
     assert!(matches!(
         error,
         TractographyError::NoSeeds {
@@ -1182,7 +1193,8 @@ fn dti_volume_tractography_tracks_selected_seeds_and_reports_empty_selection() {
     let tracking = TractographyConfig::new(1.0, 2, 60.0, TrackingDirection::Bidirectional)
         .expect("valid tracking policy");
     let config = DtiTractographyConfig::new(0.25, 0, tracking).expect("valid DTI policy");
-    let result = dti_volume_tractography(&volume, config).expect("selected voxels track");
+    let result = dti_volume_tractography_in_geometry(&volume, &unit_grid(), config, None)
+        .expect("selected voxels track");
 
     assert_eq!(result.seeds_attempted(), 3);
     assert_eq!(result.streamlines_generated(), 3);
@@ -1192,7 +1204,8 @@ fn dti_volume_tractography_tracks_selected_seeds_and_reports_empty_selection() {
     }));
 
     let no_seeds = DtiTractographyConfig::new(1.0, 0, tracking).expect("valid threshold");
-    let error = dti_volume_tractography(&volume, no_seeds).expect_err("FA is below one");
+    let error = dti_volume_tractography_in_geometry(&volume, &unit_grid(), no_seeds, None)
+        .expect_err("FA is below one");
     assert!(matches!(
         error,
         TractographyError::NoSeeds {
