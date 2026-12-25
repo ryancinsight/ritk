@@ -22,8 +22,7 @@
 //!    scale. A constant patch becomes zero.
 //!
 //! 2. Build the joint-error matrix M(x) ∈ ℝ^{N×N} from the expected
-//!    co-occurrence of errors of atlases i and j (Wang et al., eq. 6), raised to
-//!    the exponent β:
+//!    co-occurrence of errors of atlases i and j, raised to the exponent β:
 //!    M_{ij}(x) = (Σ_{q ∈ P(x)} |Aᵢ(q) − T(q)| · |Aⱼ(q) − T(q)| / (|P| − 1))^β
 //!
 //! 3. Condition it: M_{ii}(x) += α.
@@ -32,15 +31,20 @@
 //!    w = w / Σwᵢ. If the system is singular to working precision, or holds a
 //!    value that is not finite, fall back to uniform weights wᵢ = 1/N.
 //!
-//! 5. Fused label: L(x) = argmax_l Σᵢ wᵢ(x) · \[Lᵢ(x) = l\]
-//!    Ties are broken by selecting the smallest label value.
+//! 5. Spread the weights: a voxel votes for its whole patch, so the weight of
+//!    atlas i at x is the mean over the patch, w̄ᵢ(x) = Σ_{q ∈ P(x)} wᵢ(q) / |P|.
+//!
+//! 6. Fused label: L(x) = argmax_l Σᵢ w̄ᵢ(x) · \[Lᵢ(x) = l\]
+//!    Shares within 10⁻⁶ of the largest are a tie, which goes to the smallest
+//!    label value.
 //!
 //! The off-diagonal entries carry the method: atlases that err in the same
 //! voxels share weight, and atlases whose errors fall in different voxels gain
 //! it. α, β, the normalization and the divisor |P| − 1 follow
-//! `antsJointFusion`, which also defaults to α = 0.1 and β = 2. Unlike it, the
-//! target patch is compared with the co-located atlas patch only, without a
-//! search for a better-matching neighbour.
+//! `antsJointFusion`, which also defaults to α = 0.1 and β = 2. Two things differ
+//! from it: the target patch is compared with the co-located atlas patch only,
+//! without a search for a better-matching neighbour, and |P| is the size of the
+//! clipped patch at the border.
 //!
 //! # References
 //!
@@ -52,6 +56,7 @@
 mod jlf;
 mod mv;
 mod solver;
+mod vote;
 
 pub use jlf::joint_label_fusion;
 pub use mv::majority_vote;
@@ -67,9 +72,13 @@ use crate::error::RegistrationError;
 pub enum PatchNormalization {
     /// Shift and scale each patch to zero mean and unit sample variance, so that
     /// a difference in brightness or contrast between scans is not an error.
+    /// Needs a `patch_radius` of at least 1: one voxel has nothing left once its
+    /// mean is removed.
     #[default]
     ZeroMeanUnitVariance,
-    /// Compare intensities as they are. `alpha` then has to match their scale.
+    /// Compare intensities as they are. `alpha` then has to match their scale: the
+    /// joint errors of raw intensities in the hundreds exceed the default so far
+    /// that it is lost to rounding, and near-equal atlases get arbitrary weights.
     None,
 }
 
@@ -113,6 +122,13 @@ impl LabelFusionConfig {
                     "{name} must be positive and finite, got {value}"
                 )));
             }
+        }
+        if self.patch_radius == 0 && self.normalization != PatchNormalization::None {
+            return Err(RegistrationError::InvalidConfiguration(
+                "patch_radius 0 leaves nothing to compare after normalization; \
+                 use a radius of at least 1 or PatchNormalization::None"
+                    .into(),
+            ));
         }
         Ok(())
     }

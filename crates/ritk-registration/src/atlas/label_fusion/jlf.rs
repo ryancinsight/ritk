@@ -3,19 +3,26 @@
 use crate::error::RegistrationError;
 
 use super::solver::solve_in_place;
+use super::vote::WeightWindow;
 use super::{validate_atlas_labels, LabelFusionConfig, LabelFusionResult, PatchNormalization};
+
+/// Slices weighed and fused together. It sets the memory for weights, and gives
+/// every worker several slices per batch.
+const BATCH_SLICES: usize = 32;
 
 /// Joint Label Fusion (Wang et al. 2013).
 ///
 /// Computes per-voxel atlas weights from the joint errors of the warped atlas
-/// intensity patches against the target, then performs weighted voting over the
-/// atlas label maps. See the [module-level documentation](super) for the full
+/// intensity patches against the target, spreads them over each voxel's patch,
+/// then performs weighted voting over the atlas label maps. See the [module-level documentation](super) for the full
 /// mathematical specification. Axial slices run in parallel.
 ///
 /// # Errors
 ///
 /// - [`RegistrationError::InvalidConfiguration`] if `atlas_images` is empty, or
-///   if `config.alpha` or `config.error_exponent` is not positive and finite.
+///   if `config.alpha` or `config.error_exponent` is not positive and finite,
+///   or if one-voxel patches (`patch_radius = 0`) are to be normalized, which
+///   would erase every intensity.
 /// - [`RegistrationError::DimensionMismatch`] if `atlas_images` and
 ///   `atlas_labels` have different lengths, or if any buffer length differs
 ///   from the product of `dims`.
@@ -37,28 +44,71 @@ pub fn joint_label_fusion(
         return Ok(LabelFusionResult { labels, confidence });
     }
 
-    moirai::for_each_chunk_pair_mut_enumerated_with::<moirai::Adaptive, _, _, _>(
-        &mut labels,
-        &mut confidence,
-        ny * nx,
-        |iz, slice_labels, slice_confidence| {
-            let mut workspace = Workspace::new(atlas_images.len(), config.patch_radius);
-            for iy in 0..ny {
-                for ix in 0..nx {
-                    let patch = Patch::around([iz, iy, ix], dims, config.patch_radius);
-                    workspace.read_errors(target, atlas_images, &patch, config.normalization);
-                    workspace.weigh_atlases(config);
-                    let in_slice = iy * nx + ix;
-                    let voxel = iz * ny * nx + in_slice;
-                    let (label, weight) = workspace.vote(atlas_labels.iter().map(|l| l[voxel]));
-                    slice_labels[in_slice] = label;
-                    slice_confidence[in_slice] = weight as f32;
-                }
-            }
-        },
-    );
+    let slice = ny * nx;
+    let planes = atlas_images.len() * slice;
+    let reach = config.patch_radius.min(nz.max(ny).max(nx));
+    // The vote at a slice needs the weights of `reach` slices on either side, so
+    // only a window of them is kept: the weights of a whole volume would take as
+    // much memory again as all the atlas images.
+    let mut window: Vec<f32> = Vec::new();
+    let mut first = 0;
+    for begin in (0..nz).step_by(BATCH_SLICES) {
+        let end = (begin + BATCH_SLICES).min(nz);
+        let keep = begin.saturating_sub(reach);
+        window.drain(..(keep - first) * planes);
+        first = keep;
+        let known = window.len();
+        window.resize(((end + reach).min(nz) - first) * planes, 0.0);
+        moirai::for_each_chunk_mut_enumerated_with::<moirai::Adaptive, _, _>(
+            &mut window[known..],
+            planes,
+            |i, weights| {
+                let iz = first + known / planes + i;
+                weigh_slice(target, atlas_images, dims, config, iz, weights);
+            },
+        );
+
+        let window = WeightWindow {
+            weights: &window,
+            first,
+            atlases: atlas_images.len(),
+            dims,
+            reach,
+        };
+        moirai::for_each_chunk_pair_mut_enumerated_with::<moirai::Adaptive, _, _, _>(
+            &mut labels[begin * slice..end * slice],
+            &mut confidence[begin * slice..end * slice],
+            slice,
+            |i, labels, confidence| {
+                window.fuse_slice(begin + i, atlas_labels, labels, confidence);
+            },
+        );
+    }
 
     Ok(LabelFusionResult { labels, confidence })
+}
+
+/// Weights of every atlas at every voxel of slice `iz`, one plane per atlas.
+fn weigh_slice(
+    target: &[f32],
+    atlas_images: &[&[f32]],
+    dims: [usize; 3],
+    config: &LabelFusionConfig,
+    iz: usize,
+    weights: &mut [f32],
+) {
+    let [_, ny, nx] = dims;
+    let mut workspace = Workspace::new(atlas_images.len(), config.patch_radius);
+    for iy in 0..ny {
+        for ix in 0..nx {
+            let patch = Patch::around([iz, iy, ix], dims, config.patch_radius);
+            workspace.read_errors(target, atlas_images, &patch, config.normalization);
+            workspace.weigh_atlases(config);
+            for (plane, &weight) in weights.chunks_exact_mut(ny * nx).zip(&workspace.weights) {
+                plane[iy * nx + ix] = weight as f32;
+            }
+        }
+    }
 }
 
 fn validate_volumes(
@@ -191,7 +241,6 @@ pub(super) struct Workspace {
     pub(super) errors: Vec<f64>,
     matrix: Vec<f64>,
     pub(super) weights: Vec<f64>,
-    votes: Vec<(u32, f64)>,
 }
 
 impl Workspace {
@@ -206,7 +255,6 @@ impl Workspace {
             errors: Vec::with_capacity(atlases * patch),
             matrix: vec![0.0; atlases * atlases],
             weights: vec![0.0; atlases],
-            votes: Vec::with_capacity(atlases),
         }
     }
 
@@ -272,24 +320,5 @@ impl Workspace {
         } else {
             self.weights.fill(1.0 / n as f64);
         }
-    }
-
-    /// Label with the most weight behind it, the smallest one on a tie.
-    fn vote(&mut self, labels: impl Iterator<Item = u32>) -> (u32, f64) {
-        self.votes.clear();
-        for (label, &weight) in labels.zip(&self.weights) {
-            // There are at most as many labels as atlases, so a scan beats a map.
-            match self.votes.iter_mut().find(|(seen, _)| *seen == label) {
-                Some((_, total)) => *total += weight,
-                None => self.votes.push((label, weight)),
-            }
-        }
-        let mut best = (0, -1.0);
-        for &(label, weight) in &self.votes {
-            if weight > best.1 || (weight == best.1 && label < best.0) {
-                best = (label, weight);
-            }
-        }
-        best
     }
 }
