@@ -59,6 +59,7 @@
 ### Changed
 
 - [patch] CLAHE filters the slices of a volume in parallel and writes them straight into the output. The slice count was compared with a threshold of 1024, so clinical volumes always ran on one thread (#1473). A 48×512×512 volume takes 145 ms instead of 399 ms on two cores, with identical output bits.
+- [patch] The sparse-field level sets (`AntiAliasBinaryImageFilter`, `CannySegmentationLevelSet`) reuse their layer and cascade buffers across iterations. Sixty iterations on a 128³ ball make 263 allocations instead of 13,276, with identical output (#1767).
 
 ### Deprecated
 
@@ -75,6 +76,7 @@
 ### Changed
 
 - [patch] Thirion demons no longer warps the moving image a second time after the last iteration, whose result was already current (#1767).
+- [patch] Surface registration reuses its match buffers across hypotheses and calls the tree query without dynamic dispatch (#1767).
 
 ## ritk-annotation 0.9.1, ritk-segmentation 0.9.1, ritk-statistics 0.11.1 and ritk-image 0.10.1 (unreleased)
 
