@@ -277,7 +277,8 @@ impl NoddiFit {
         let quad = quadrature_sphere();
         let b_d_par = *weighting.attenuation_exponent(d_parallel()).as_base();
         let c_par = watson_parallel_second_moment(self.principal_direction, kappa, quad);
-        let a_ic = watson_stick_from_exponent(b_d_par, direction, self.principal_direction, kappa, quad);
+        let a_ic =
+            watson_stick_from_exponent(b_d_par, direction, self.principal_direction, kappa, quad);
         let a_ec = watson_hindered_from_exponent(
             b_d_par,
             direction,
@@ -302,7 +303,8 @@ impl NoddiFit {
         let quad = quadrature_sphere();
         let b_d_par = b_value * 1.7e-3;
         let c_par = watson_parallel_second_moment(self.principal_direction, kappa, quad);
-        let a_ic = watson_stick_from_exponent(b_d_par, direction, self.principal_direction, kappa, quad);
+        let a_ic =
+            watson_stick_from_exponent(b_d_par, direction, self.principal_direction, kappa, quad);
         let a_ec = watson_hindered_from_exponent(
             b_d_par,
             direction,

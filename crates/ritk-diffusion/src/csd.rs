@@ -911,18 +911,24 @@ pub fn estimate_fod(
     // ── Amplitude-constrained CSD solve (Tournier et al. 2007, #1220) ─────
     // Constrain fODF amplitude F(u) = H·f ≥ 0 over a dense hemisphere rather
     // than constraining SH coefficients f_lm ≥ 0 (which forbids off-z fibres).
-    let (coefficients, residual_norm, iterations, converged) =
-        solve_amplitude_constrained_csd(&deconv, &normalized, &basis, config.nnls_config)?;
+    let solved = solve_amplitude_constrained_csd(&deconv, &normalized, &basis, config.nnls_config)?;
 
     Ok(FodField {
-        coefficients,
+        coefficients: solved.coefficients,
         basis,
         baseline_signal,
-        residual_norm,
-        nnls_iterations: iterations,
-        nnls_converged: converged,
+        residual_norm: solved.residual_norm,
+        nnls_iterations: solved.iterations,
+        nnls_converged: solved.converged,
         frame: scheme.frame(),
     })
+}
+
+struct CsdSolveOutput {
+    coefficients: Box<[f64]>,
+    residual_norm: f64,
+    iterations: usize,
+    converged: bool,
 }
 
 /// Generate `n` nearly uniform unit directions on the upper hemisphere
@@ -948,7 +954,7 @@ fn solve_amplitude_constrained_csd(
     rhs_vec: &[f64],
     basis: &RealSphericalHarmonicBasis,
     nnls_config: NnlsConfig,
-) -> Result<(Box<[f64]>, f64, usize, bool), CsdError> {
+) -> Result<CsdSolveOutput, CsdError> {
     const N_CONSTRAINT_DIRS: usize = 300;
     const TAU_FRACTION: f64 = 0.1;
     // Penalty scale matching MRtrix3's unit-amplitude regularisation weight.
@@ -1038,7 +1044,12 @@ fn solve_amplitude_constrained_csd(
     }
 
     let coefficients = f.iter().copied().collect::<Vec<_>>().into_boxed_slice();
-    Ok((coefficients, res_sq.sqrt(), iterations, converged))
+    Ok(CsdSolveOutput {
+        coefficients,
+        residual_norm: res_sq.sqrt(),
+        iterations,
+        converged,
+    })
 }
 
 /// Build `B_resp = B · diag(κ_l)` where `κ_{l} = 4π/(2l+1) · r_l`.
