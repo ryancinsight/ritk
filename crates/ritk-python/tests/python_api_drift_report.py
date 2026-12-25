@@ -32,6 +32,11 @@ EXPECTED_TOP_LEVEL_EXPORTS = (
 )
 ALLOWED_STUB_ONLY_EXPORTS: tuple[str, ...] = ()
 
+# Modules whose registered classes and parameter names must match the stub
+# (#1651). The others still report this drift without failing; add a module
+# here once its stub is fixed.
+SIGNATURE_CHECKED_MODULES = ("registration",)
+
 MODULES = {
     "filter": {
         "rust": SRC_DIR / "filter" / "mod.rs",
@@ -64,6 +69,25 @@ WRAP_PATTERN = re.compile(
     r"wrap_pyfunction!\(\s*(?:[A-Za-z0-9_]+::)*(?P<name>[A-Za-z0-9_]+),\s*&m\s*\)"
 )
 DEF_PATTERN = re.compile(r"^def\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*\(", re.MULTILINE)
+ADD_CLASS_PATTERN = re.compile(
+    r"add_class::<\s*(?:[A-Za-z0-9_]+::)*(?P<name>[A-Za-z0-9_]+)\s*>"
+)
+PYCLASS_PATTERN = re.compile(
+    r"#\[pyclass(?:\((?P<args>[^\]]*)\))?\]\s*(?:#\[[^\]]*\]\s*)*"
+    r"pub(?:\([a-z]+\))?\s+(?:struct|enum)\s+(?P<rust>[A-Za-z0-9_]+)"
+)
+PYFUNCTION_PATTERN = re.compile(
+    r"#\[pyfunction\](?P<attrs>(?:\s*(?:#\[(?:[^\[\]]|\[[^\]]*\])*\]|///[^\n]*))*)"
+    r"\s*pub(?:\([a-z]+\))?\s+fn\s+(?P<rust>[A-Za-z0-9_]+)"
+)
+IMPL_PATTERN = re.compile(r"#\[pymethods\]\s*impl\s+(?P<rust>[A-Za-z0-9_]+)\s*\{")
+NEW_PATTERN = re.compile(
+    r"#\[new\](?P<attrs>(?:\s*(?:#\[(?:[^\[\]]|\[[^\]]*\])*\]|///[^\n]*))*)\s*pub\s+fn"
+)
+SIGNATURE_PATTERN = re.compile(r"signature\s*=\s*\(")
+NAME_ATTR_PATTERN = re.compile(
+    r'#\[pyo3\([^\n]*?\bname\s*=\s*"(?P<name>[A-Za-z0-9_]+)"'
+)
 ASSIGN_PATTERN = re.compile(
     r"^(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?P<value>.+)$", re.MULTILINE
 )
@@ -80,6 +104,9 @@ class ModuleDrift:
     missing_smoke: list[str]
     extra_stubs: list[str]
     extra_smoke: list[str]
+    missing_class_stubs: list[str]
+    parameter_drift: list[str]
+    signature_checked: bool
 
     @property
     def is_clean(self) -> bool:
@@ -89,6 +116,10 @@ class ModuleDrift:
             or self.missing_smoke
             or self.extra_stubs
             or self.extra_smoke
+            or (
+                self.signature_checked
+                and (self.missing_class_stubs or self.parameter_drift)
+            )
         )
 
 
@@ -131,6 +162,136 @@ def parse_registered_functions(path: Path) -> list[str]:
 def parse_stub_functions(path: Path) -> set[str]:
     text = path.read_text(encoding="utf-8")
     return set(DEF_PATTERN.findall(text))
+
+
+def split_signature(text: str, open_paren: int) -> list[str]:
+    """Parameter names of a PyO3 ``signature = (...)`` starting at ``open_paren``."""
+    depth = 0
+    names: list[str] = []
+    current = ""
+    for ch in text[open_paren:]:
+        if ch in "([{":
+            depth += 1
+            if depth == 1:
+                continue
+        elif ch in ")]}":
+            depth -= 1
+            if depth == 0:
+                break
+        if depth == 1 and ch == ",":
+            names.append(current)
+            current = ""
+        else:
+            current += ch
+    names.append(current)
+    params = [part.split("=")[0].strip().lstrip("*") for part in names]
+    return [name for name in params if name and name not in ("/", "*")]
+
+
+def signature_params(attrs: str) -> list[str] | None:
+    match = SIGNATURE_PATTERN.search(attrs)
+    if match is None:
+        return None
+    return split_signature(attrs, match.end() - 1)
+
+
+def parse_rust_sources(
+    src_dir: Path,
+) -> tuple[dict[str, str], dict[str, list[str] | None], dict[str, list[str] | None]]:
+    """Python class names, function parameters and ``__init__`` parameters.
+
+    Returns ``(pyclass, functions, constructors)``: Rust struct name to Python
+    class name, Rust function name to its PyO3 signature parameters, and Rust
+    struct name to its ``#[new]`` signature parameters (``None`` without an
+    explicit ``signature``).
+    """
+    pyclass: dict[str, str] = {}
+    functions: dict[str, list[str] | None] = {}
+    constructors: dict[str, list[str] | None] = {}
+    for path in sorted(src_dir.rglob("*.rs")):
+        text = path.read_text(encoding="utf-8")
+        for match in PYCLASS_PATTERN.finditer(text):
+            name = re.search(r'name\s*=\s*"([A-Za-z0-9_]+)"', match.group("args") or "")
+            pyclass[match.group("rust")] = (
+                name.group(1) if name else match.group("rust")
+            )
+        for match in PYFUNCTION_PATTERN.finditer(text):
+            functions[match.group("rust")] = signature_params(match.group("attrs"))
+        impls = [(m.start(), m.group("rust")) for m in IMPL_PATTERN.finditer(text)]
+        for match in NEW_PATTERN.finditer(text):
+            owners = [rust for start, rust in impls if start < match.start()]
+            if owners:
+                constructors[owners[-1]] = signature_params(match.group("attrs"))
+    return pyclass, functions, constructors
+
+
+def parse_registered_classes(path: Path) -> list[str]:
+    text = path.read_text(encoding="utf-8")
+    return ADD_CLASS_PATTERN.findall(text[text.index("pub fn register") :])
+
+
+def stub_params(node: ast.FunctionDef) -> list[str]:
+    args = node.args
+    params = [a.arg for a in args.posonlyargs + args.args]
+    if args.vararg is not None:
+        params.append(args.vararg.arg)
+    params += [a.arg for a in args.kwonlyargs]
+    if args.kwarg is not None:
+        params.append(args.kwarg.arg)
+    return [name for name in params if name != "self"]
+
+
+def parse_stub_signatures(
+    path: Path,
+) -> tuple[dict[str, list[str]], dict[str, list[str] | None]]:
+    """Stub function parameters and class ``__init__`` parameters (or ``None``)."""
+    module = ast.parse(path.read_text(encoding="utf-8"))
+    functions: dict[str, list[str]] = {}
+    classes: dict[str, list[str] | None] = {}
+    for node in module.body:
+        if isinstance(node, ast.FunctionDef):
+            functions[node.name] = stub_params(node)
+        elif isinstance(node, ast.ClassDef):
+            classes[node.name] = next(
+                (
+                    stub_params(item)
+                    for item in node.body
+                    if isinstance(item, ast.FunctionDef) and item.name == "__init__"
+                ),
+                None,
+            )
+    return functions, classes
+
+
+def signature_drift(
+    rust_mod: Path, stub: Path, registered: list[str]
+) -> tuple[list[str], list[str]]:
+    """Registered classes missing from the stub, and parameter-name mismatches."""
+    pyclass, functions, constructors = parse_rust_sources(SRC_DIR)
+    stub_functions, stub_classes = parse_stub_signatures(stub)
+    missing_classes: list[str] = []
+    drift: list[str] = []
+    for rust in parse_registered_classes(rust_mod):
+        name = pyclass.get(rust, rust)
+        if name not in stub_classes:
+            missing_classes.append(name)
+            continue
+        expected = constructors.get(rust)
+        actual = stub_classes[name]
+        if expected is not None and actual is not None and actual != expected:
+            drift.append(
+                f"{name}.__init__({', '.join(expected)}) stub ({', '.join(actual)})"
+            )
+    for name in registered:
+        expected = functions.get(name)
+        actual = stub_functions.get(name)
+        if expected is not None and actual is not None:
+            expected = [param for param in expected if param != "py"]
+            if actual != expected:
+                drift.append(
+                    f"{name}({', '.join(expected)}) stub ({', '.join(actual)})"
+                )
+    return sorted(missing_classes), drift
 
 
 def parse_smoke_required_functions(path: Path, test_name: str) -> set[str]:
@@ -226,6 +387,9 @@ def compute_module_drift(module_name: str, paths: dict[str, Path]) -> ModuleDrif
     missing_smoke = sorted(registered_set - smoke_required)
     extra_stubs = sorted(stubbed - registered_set)
     extra_smoke = sorted(smoke_required - registered_set)
+    missing_class_stubs, parameter_drift = signature_drift(
+        paths["rust"], paths["stub"], registered
+    )
 
     return ModuleDrift(
         module_name=module_name,
@@ -237,6 +401,9 @@ def compute_module_drift(module_name: str, paths: dict[str, Path]) -> ModuleDrif
         missing_smoke=missing_smoke,
         extra_stubs=extra_stubs,
         extra_smoke=extra_smoke,
+        missing_class_stubs=missing_class_stubs,
+        parameter_drift=parameter_drift,
+        signature_checked=module_name in SIGNATURE_CHECKED_MODULES,
     )
 
 
@@ -279,6 +446,11 @@ def print_module_report(drift: ModuleDrift) -> None:
     print(f"  missing smoke    : {format_list(drift.missing_smoke)}")
     print(f"  extra stubs      : {format_list(drift.extra_stubs)}")
     print(f"  extra smoke      : {format_list(drift.extra_smoke)}")
+    checked = "checked" if drift.signature_checked else "reported only"
+    print(f"  missing classes  : {format_list(drift.missing_class_stubs)} ({checked})")
+    print(f"  parameter drift  : {len(drift.parameter_drift)} ({checked})")
+    for line in drift.parameter_drift:
+        print(f"    {line}")
     print(f"  status           : {'clean' if drift.is_clean else 'drift detected'}")
     print()
 

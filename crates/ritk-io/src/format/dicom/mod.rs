@@ -58,8 +58,8 @@ pub use inventory::dicom_metadata_losses;
 pub use multiframe::BodyWeightSuvVolume;
 pub use multiframe::{
     load_dicom_multiframe, load_dicom_multiframe_flat, load_dicom_multiframe_flat_from_bytes,
-    load_dicom_multiframe_flat_from_bytes_with_budget, load_dicom_multiframe_native,
-    read_multiframe_info, read_multiframe_info_from_bytes,
+    load_dicom_multiframe_flat_from_bytes_with_budget, load_dicom_multiframe_flat_with_policy,
+    load_dicom_multiframe_native, read_multiframe_info, read_multiframe_info_from_bytes,
     read_multiframe_info_from_bytes_with_budget, write_dicom_multiframe,
     write_dicom_multiframe_native, write_dicom_multiframe_native_with_config,
     write_dicom_multiframe_native_with_options, write_dicom_multiframe_with_config,
@@ -86,7 +86,8 @@ pub use object_model::{
 };
 pub use reader::geometry::{SliceProvenance, SliceSource, SliceSpacingError, COLLINEAR_TOLERANCE};
 pub use reader::{
-    decode_dicom_series, decode_dicom_series_borrowed, literal_arraystring, load_dicom_from_series,
+    decode_dicom_series, decode_dicom_series_borrowed, decode_dicom_series_borrowed_with_policy,
+    decode_dicom_series_with_policy, literal_arraystring, load_dicom_from_series,
     load_dicom_from_series_with_budget, load_dicom_series_stored, load_dicom_series_with_metadata,
     load_dicom_series_with_metadata_with_budget, read_dicom_series_stored,
     read_dicom_series_with_metadata, read_dicom_series_with_metadata_with_budget,
@@ -95,9 +96,10 @@ pub use reader::{
     scan_dicom_instances, scan_dicom_instances_with_budget, scan_dicom_part10_bytes,
     scan_dicom_part10_bytes_with_budget, scan_dicom_part10_catalog,
     scan_dicom_part10_catalog_owned, scan_dicom_path, scan_dicom_path_with_budget,
-    scan_dicom_stack_from_files, DecodedDicomSeries, DicomReadBudget, DicomReadMetadata,
-    DicomSliceMetadata, DicomStoredImportError, DicomStoredSeries, PatientPosition, Radioactivity,
-    ScannedDicomSeries, DICOM_STORED_SOURCE,
+    scan_dicom_stack_from_files, CtStackGeometry, CtStackPolicy, CtTrajectoryPolicy,
+    DecodedDicomSeries, DicomReadBudget, DicomReadMetadata, DicomSliceMetadata,
+    DicomStoredImportError, DicomStoredSeries, HounsfieldFillError, OutOfFieldFill,
+    PatientPosition, PixelPaddingPolicy, Radioactivity, ScannedDicomSeries, DICOM_STORED_SOURCE,
 };
 pub use reader::{
     image_sort_permutation, parse_dicom_time_of_day, DicomClockTime, ImageSortMode, ImageSortRecord,

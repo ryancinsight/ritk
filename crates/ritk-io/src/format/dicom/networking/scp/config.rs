@@ -74,7 +74,8 @@ pub struct ScpConfig {
     /// Bounded channel capacity for buffered [`StoredInstance`] values.
     ///
     /// When the consumer (egui frame loop) falls behind by this many instances,
-    /// new arrivals are acknowledged to the PACS and then discarded.
+    /// new arrivals are refused with status `0xA700`, and the sender must send
+    /// them again.
     pub queue_capacity: usize,
 
     /// Per-connection read/write timeout.

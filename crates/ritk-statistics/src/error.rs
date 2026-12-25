@@ -74,4 +74,20 @@ pub enum StatisticsError {
         /// Requested number of bins.
         bins: usize,
     },
+    /// A voxel run ends past the buffer or grid it indexes.
+    #[error("run {start}..{end} leaves the {len} voxels it indexes")]
+    RunOutOfBounds {
+        /// First voxel of the run.
+        start: usize,
+        /// One past the run's last voxel.
+        end: usize,
+        /// Voxels in the indexed buffer or grid.
+        len: usize,
+    },
+    /// The grid's voxel count overflows `usize`.
+    #[error("grid {dims:?} has more voxels than usize can count")]
+    GridTooLarge {
+        /// `[Z, Y, X]` grid dimensions.
+        dims: [usize; 3],
+    },
 }

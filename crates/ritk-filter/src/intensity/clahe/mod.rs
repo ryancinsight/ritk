@@ -44,11 +44,10 @@
 //!
 //! # Scratch-buffer reuse
 //!
-//! `ClaheScratch` pre-allocates all per-tile buffers (CDFs, histograms, tile pixel
-//! values, output slice) once. `apply_with_scratch` reuses these buffers across
-//! repeated CLAHE applications, eliminating per-tile allocations. Each parallel
-//! worker receives its own `ClaheScratch` via `map_with`, so no synchronization
-//! is needed.
+//! `ClaheScratch` holds the per-tile histograms and CDFs. `apply_with_scratch`
+//! lets a caller keep one across single-slice calls; the slices of a volume run
+//! in parallel and make one each. Slices are written straight into the output
+//! volume.
 //!
 //! # References
 //!
@@ -59,7 +58,7 @@
 pub mod interpolate;
 pub mod tile_cdf;
 
-use interpolate::{clahe_2d_into, SliceParameters};
+use interpolate::{clahe_2d_into, SliceParameters, TileBlend};
 
 use anyhow::Result;
 use mnemosyne::AlignedVec;
@@ -91,11 +90,7 @@ pub struct ClaheFilter {
     pub bins: usize,
 }
 
-/// Pre-allocated scratch buffers for zero-allocation CLAHE execution.
-///
-/// All per-tile working memory is allocated once and reused across calls to
-/// [`ClaheFilter::apply_with_scratch`]. Each parallel worker uses its own
-/// `ClaheScratch` via `map_with`.
+/// Per-tile working buffers for [`ClaheFilter::apply_with_scratch`].
 ///
 /// Layout: `cdfs` and `histograms` are flattened `n_tiles_y * n_tiles_x * bins`
 /// elements; access tile `(ty, tx)` at offset `(ty * n_tiles_x + tx) * bins`.
@@ -103,7 +98,7 @@ pub struct ClaheFilter {
 pub struct ClaheScratch {
     pub(crate) cdfs: AlignedVec<f32>,
     pub(crate) histograms: AlignedVec<u64>,
-    pub(crate) output: AlignedVec<f32>,
+    columns: Vec<TileBlend>,
     n_tiles_y: usize,
     n_tiles_x: usize,
     bins: usize,
@@ -112,21 +107,20 @@ pub struct ClaheScratch {
 impl ClaheScratch {
     /// Pre-allocate scratch buffers for the given slice and tile dimensions.
     pub fn new(rows: usize, cols: usize, n_tiles_y: usize, n_tiles_x: usize, bins: usize) -> Self {
-        let nty = n_tiles_y.max(1).min(rows).max(1);
-        let ntx = n_tiles_x.max(1).min(cols).max(1);
-        let n_tiles = nty * ntx;
-        Self {
-            cdfs: AlignedVec::zeroed(n_tiles * bins),
-            histograms: AlignedVec::zeroed(n_tiles * bins),
-            output: AlignedVec::zeroed(rows * cols),
-            n_tiles_y: nty,
-            n_tiles_x: ntx,
-            bins,
-        }
+        let mut scratch = Self {
+            cdfs: AlignedVec::zeroed(0),
+            histograms: AlignedVec::zeroed(0),
+            columns: Vec::new(),
+            n_tiles_y: 0,
+            n_tiles_x: 0,
+            bins: 0,
+        };
+        scratch.ensure_dims(rows, cols, n_tiles_y, n_tiles_x, bins);
+        scratch
     }
 
-    /// Resize scratch buffers in place if dimensions changed, reusing existing
-    /// heap capacity whenever it already suffices.
+    /// Fit the buffers to the given slice and tile dimensions, keeping the
+    /// existing allocation when it is large enough.
     pub fn ensure_dims(
         &mut self,
         rows: usize,
@@ -135,22 +129,12 @@ impl ClaheScratch {
         n_tiles_x: usize,
         bins: usize,
     ) {
-        let nty = n_tiles_y.max(1).min(rows).max(1);
-        let ntx = n_tiles_x.max(1).min(cols).max(1);
-        let table_len = nty * ntx * bins;
-        if self.cdfs.len() != table_len {
-            self.cdfs.resize(table_len, 0.0);
-        }
-        if self.histograms.len() != table_len {
-            self.histograms.resize(table_len, 0);
-        }
-        let out_len = rows * cols;
-        if self.output.len() != out_len {
-            self.output.resize(out_len, 0.0);
-        }
-        self.n_tiles_y = nty;
-        self.n_tiles_x = ntx;
+        self.n_tiles_y = n_tiles_y.max(1).min(rows).max(1);
+        self.n_tiles_x = n_tiles_x.max(1).min(cols).max(1);
         self.bins = bins;
+        let table_len = self.n_tiles_y * self.n_tiles_x * bins;
+        self.cdfs.resize(table_len, 0.0);
+        self.histograms.resize(table_len, 0);
     }
 
     /// Returns the CDF buffer size in f32 elements.
@@ -163,9 +147,14 @@ impl ClaheScratch {
         self.histograms.len()
     }
 
-    /// Returns the output buffer size in f32 elements.
+    /// Returns 0: slices are written into the output volume, so the scratch no
+    /// longer holds an output buffer.
+    #[deprecated(
+        since = "0.10.0",
+        note = "the scratch no longer holds an output buffer"
+    )]
     pub fn output_len(&self) -> usize {
-        self.output.len()
+        0
     }
 
     /// Returns the cached tile grid dimensions `(n_tiles_y, n_tiles_x)`.
@@ -218,7 +207,7 @@ impl ClaheFilter {
     ///
     /// Runs the identical per-axial-slice CLAHE via the shared
     /// `clahe_flat` host core (per-slice driver over
-    /// `clahe_2d_with_scratch`) on the image's contiguous host buffer, so the
+    /// `clahe_2d_into`) on the image's contiguous host buffer, so the
     /// result is bitwise-identical to the Coeus path. No tensor is
     /// constructed. Spatial metadata is preserved.
     ///
@@ -244,73 +233,61 @@ impl ClaheFilter {
     /// Coeus [`apply`](Self::apply) and Coeus-native
     /// [`apply_native`](Self::apply_native) paths.
     fn clahe_flat(&self, vals: &[f32], dims: [usize; 3]) -> Vec<f32> {
-        let mut scratch = ClaheScratch::new(
-            dims[1],
-            dims[2],
-            self.tile_grid_size[0],
-            self.tile_grid_size[1],
-            self.bins,
-        );
-        self.clahe_flat_with_scratch(vals, dims, &mut scratch)
+        let mut out = vec![0.0_f32; vals.len()];
+        self.for_each_slice(vals, dims, &mut out, None);
+        out
     }
 
-    /// Unified single-allocation slice driver reusing `scratch` when running
-    /// single-slice and writing directly into the flat output buffer.
-    fn clahe_flat_with_scratch(
+    /// Equalize every axial slice of `vals` into the matching slice of `out`.
+    ///
+    /// The chunk operator compares voxels, not slices, with the policy's
+    /// threshold, so a clinical volume runs in parallel whatever its slice count
+    /// (#1473). A lone slice uses `reused` if given.
+    fn for_each_slice(
         &self,
         vals: &[f32],
-        dims: [usize; 3],
-        scratch: &mut ClaheScratch,
-    ) -> Vec<f32> {
-        let [depth, rows, cols] = dims;
-        let n_tiles_y = self.tile_grid_size[0].min(rows).max(1);
-        let n_tiles_x = self.tile_grid_size[1].min(cols).max(1);
-        let bins = self.bins;
+        [depth, rows, cols]: [usize; 3],
+        out: &mut [f32],
+        reused: Option<&mut ClaheScratch>,
+    ) {
+        let slice_size = rows * cols;
+        if depth == 0 || slice_size == 0 {
+            return;
+        }
+        let [n_tiles_y, n_tiles_x] = self.tile_grid_size;
         let parameters = SliceParameters {
             rows,
             cols,
-            n_tiles_y,
-            n_tiles_x,
+            n_tiles_y: n_tiles_y.min(rows).max(1),
+            n_tiles_x: n_tiles_x.min(cols).max(1),
             clip_limit: self.clip_limit,
-            bins,
+            bins: self.bins,
         };
-        let slice_size = rows * cols;
-        scratch.ensure_dims(rows, cols, n_tiles_y, n_tiles_x, bins);
-
-        let mut out = vec![0.0_f32; vals.len()];
-        if depth <= 1 || slice_size == 0 {
-            for d in 0..depth {
-                let start = d * slice_size;
-                let end = start + slice_size;
-                clahe_2d_into(&vals[start..end], parameters, scratch, &mut out[start..end]);
-            }
-            return out;
+        if let (1, Some(scratch)) = (depth, reused) {
+            clahe_2d_into(vals, parameters, scratch, out);
+            return;
         }
-
-        // Slice count is typically well below moirai::Adaptive's 1024 threshold (#1473),
-        // so dispatch across axial slices directly with threshold 1.
-        moirai::for_each_chunk_mut_enumerated_with::<moirai::AdaptiveWithThreshold<1>, _, _>(
-            &mut out,
+        moirai::for_each_chunk_mut_enumerated_with::<moirai::Adaptive, _, _>(
+            out,
             slice_size,
-            |d, out_slice| {
-                let mut thread_scratch = ClaheScratch::new(rows, cols, n_tiles_y, n_tiles_x, bins);
-                let start = d * slice_size;
+            |index, slice| {
+                let mut scratch = ClaheScratch::new(rows, cols, n_tiles_y, n_tiles_x, self.bins);
+                let start = index * slice_size;
                 clahe_2d_into(
                     &vals[start..start + slice_size],
                     parameters,
-                    &mut thread_scratch,
-                    out_slice,
+                    &mut scratch,
+                    slice,
                 );
             },
         );
-        out
     }
 
     /// Apply CLAHE to a 3-D image using a caller-provided scratch buffer.
     ///
-    /// Reuses `scratch`'s allocations in place via [`ClaheScratch::ensure_dims`]
-    /// and writes directly into a single flat output buffer (no intermediate
-    /// per-slice `Vec<Vec<f32>>`).
+    /// `scratch` is fitted to the image and serves single-slice images, so
+    /// repeated 2-D calls allocate only their output. The slices of a volume run
+    /// in parallel and each make their own.
     ///
     /// # Errors
     /// Returns `Err` if the tensor data cannot be extracted as `f32`.
@@ -319,8 +296,12 @@ impl ClaheFilter {
         image: &Image<f32, B, 3>,
         scratch: &mut ClaheScratch,
     ) -> Result<Image<f32, B, 3>> {
-        let (vals_vec, dims) = extract_vec(image)?;
-        let out = self.clahe_flat_with_scratch(&vals_vec, dims, scratch);
+        let (vals, dims) = extract_vec(image)?;
+        let [_, rows, cols] = dims;
+        let [n_tiles_y, n_tiles_x] = self.tile_grid_size;
+        scratch.ensure_dims(rows, cols, n_tiles_y, n_tiles_x, self.bins);
+        let mut out = vec![0.0_f32; vals.len()];
+        self.for_each_slice(&vals, dims, &mut out, Some(scratch));
         Ok(rebuild(out, dims, image))
     }
 }

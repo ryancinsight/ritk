@@ -2,12 +2,13 @@
 //! missing or empty values qualify for local compatibility defaults.
 //! Record modification in the Part 10 dataset (C.12.1) and report exactly
 //! which fields were supplied. A literal midnight by itself proves nothing.
+use super::super::SunriseIiProfile;
 use super::{CodedExportError as Error, DicomFile, Tag};
 use crate::format::dicom::repair::value::{date_is_valid, time_is_valid};
 use ritk_dicom::dataset::VR;
 
-pub(super) const DATE: Tag = Tag::new(8, 0x20);
-pub(super) const TIME: Tag = Tag::new(8, 0x30);
+pub(super) const DATE: Tag = SunriseIiProfile::STUDY_CLOCK[0];
+pub(super) const TIME: Tag = SunriseIiProfile::STUDY_CLOCK[1];
 const MODIFIED: Tag = Tag::new(0x28, 0x303);
 const FIELDS: [(Tag, VR, &str); 2] = [(DATE, VR::DA, "19000101"), (TIME, VR::TM, "000000")];
 

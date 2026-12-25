@@ -232,22 +232,21 @@ fn handle_store_rq(
         dataset_bytes,
         transfer_syntax_uid,
     };
+    // Hand the instance over before answering: Success tells the sender that it
+    // may discard its copy, so it must never describe an instance the queue
+    // refused.
     let status = match tx.try_send(instance) {
         Ok(()) => DimseStatus::Success,
-        Err(mpsc::TrySendError::Full(instance)) => {
+        Err(refused) => {
+            let reason = match refused {
+                mpsc::TrySendError::Full(_) => "queue full",
+                mpsc::TrySendError::Disconnected(_) => "receiver closed",
+            };
             tracing::warn!(
-                "SCP channel full: instance {} rejected (queue_capacity={})",
-                instance.sop_instance_uid,
+                "SCP refused instance {sop_instance_uid}: {reason} (queue_capacity={})",
                 config.queue_capacity,
             );
-            DimseStatus::FailedUnableToProcess
-        }
-        Err(mpsc::TrySendError::Disconnected(instance)) => {
-            tracing::warn!(
-                "SCP channel disconnected: instance {} rejected",
-                instance.sop_instance_uid,
-            );
-            DimseStatus::FailedUnableToProcess
+            DimseStatus::RefusedOutOfResources
         }
     };
     let rsp = DimseMessage::c_store_rsp(msg_id, &sop_class_uid, &sop_instance_uid, status as u16);

@@ -4,7 +4,7 @@ use ritk_annotation::RgbaBytes;
 
 #[test]
 fn test_label_map_to_dicom_seg_multi_label() {
-    use ritk_annotation::{LabelMap, LabelTable};
+    use ritk_annotation::{LabelImage, LabelTable};
 
     let mut table = LabelTable::new();
     table
@@ -15,7 +15,7 @@ fn test_label_map_to_dicom_seg_multi_label() {
         .unwrap();
 
     let data = vec![1, 1, 1, 1, 2, 2, 2, 2];
-    let map = LabelMap::from_data([2, 2, 2], data, table).unwrap();
+    let map = LabelImage::from_data([2, 2, 2], data, table).unwrap();
     let origin = [0.0, 0.0, 0.0];
     let spacing = [1.0, 1.0, 1.0];
     let direction = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
