@@ -121,7 +121,7 @@ def curvature_flow(
 def min_max_curvature_flow(
     image: Image, time_step: float = 0.05, iterations: int = 5, stencil_radius: int = 2
 ) -> Image:
-    """Min/max curvature flow (curvature flow gated by a stencil min/max threshold). ITK Parity: MinMaxCurvatureFlowImageFilter (sitk.MinMaxCurvatureFlow)."""
+    """Min/max curvature flow (curvature flow gated by a stencil min/max threshold). Unlike released ITK (MinMaxCurvatureFlowImageFilter), the step is not divided by stencil_radius**2, and the 3-D threshold samples are perpendicular to the gradient."""
     ...
 
 def binary_min_max_curvature_flow(
@@ -131,7 +131,7 @@ def binary_min_max_curvature_flow(
     stencil_radius: int = 2,
     threshold: float = 0.0,
 ) -> Image:
-    """Binary min/max curvature flow (curvature flow gated by sphere-average vs scalar threshold). ITK Parity: BinaryMinMaxCurvatureFlowImageFilter (sitk.BinaryMinMaxCurvatureFlow)."""
+    """Binary min/max curvature flow (curvature flow gated by sphere-average vs scalar threshold). Unlike released ITK (BinaryMinMaxCurvatureFlowImageFilter), the step is not divided by stencil_radius**2."""
     ...
 
 def sato_line_filter(

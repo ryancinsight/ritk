@@ -80,9 +80,11 @@ read as equivalence:
 - **#1245** — the Sato vesselness filter is present but is not Sato 1998:
   `f(λ₁) = 1` for `λ₁ ≤ 0` (no blob suppression) and the `λ₁ > 0` branch
   uses the wrong exponent.
-- **#1246** — MinMaxCurvatureFlow carries two ITK bugs that upstream ITK
-  has since fixed (3-D threshold polar angle, and the `dt/R²` update
-  understated 4× at R = 2).
+- **#1246** — min/max curvature flow deliberately differs from released ITK
+  (5.4.8), which divides the time step by R² and, in 3-D, samples its threshold
+  at angles that are not perpendicular to the gradient. RITK steps by
+  `time_step` and samples across the gradient. `sitk` with `R²` times the step
+  gives the same 2-D result.
 - **Binary morphology output** — [#1616](https://github.com/ryancinsight/ritk/pull/1616)
   resolved [#1471](https://github.com/ryancinsight/ritk/issues/1471) with a shared
   core and a typed foreground predicate. RITK emits only the background and
