@@ -244,6 +244,21 @@ fn an_empty_atlas_set_is_rejected() {
     assert!(matches!(error, RegistrationError::InvalidConfiguration(_)));
 }
 
+/// The atlas is on the wrong grid too, so only a check made first reports this.
+#[test]
+fn unusable_fusion_settings_are_refused_before_any_atlas() {
+    let mut fusion = LabelFusionConfig::default();
+    fusion.patch_radius = 0;
+    let mut config = AtlasParcellationConfig::default();
+    config.fusion = LabelFusion::JointLabelFusion(fusion);
+    let subject = unit_image(&[0.0; 8], [2, 2, 2]);
+    let result = parcellate_with_atlas(&subject, &atlas(vec![0.0], vec![1]), &config);
+    assert!(matches!(
+        result,
+        Err(RegistrationError::InvalidConfiguration(_))
+    ));
+}
+
 #[test]
 fn an_atlas_on_a_different_grid_is_rejected() {
     let subject = unit_image(&[0.0; 8], [2, 2, 2]);

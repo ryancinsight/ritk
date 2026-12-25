@@ -41,10 +41,17 @@
 //! The off-diagonal entries carry the method: atlases that err in the same
 //! voxels share weight, and atlases whose errors fall in different voxels gain
 //! it. α, β, the normalization and the divisor |P| − 1 follow
-//! `antsJointFusion`, which also defaults to α = 0.1 and β = 2. Two things differ
-//! from it: the target patch is compared with the co-located atlas patch only,
-//! without a search for a better-matching neighbour, and |P| is the size of the
-//! clipped patch at the border.
+//! `antsJointFusion`, which also defaults to α = 0.1 and β = 2. Dividing by
+//! |P| − 1 gives the errors the paper gets from patches of constant norm, and
+//! |P| is the size of the clipped patch, so that this also holds at the border.
+//!
+//! # Differences from the paper
+//!
+//! - **No patch search.** The paper compares the target patch with the best
+//!   match near the co-located atlas patch. Here only the co-located patch is
+//!   compared, so a registration error stays in the vote.
+//! - **Negative weights become 0**, as in `antsJointFusion`. The paper only asks
+//!   the weights to sum to 1, so its weights can be negative.
 //!
 //! # References
 //!
@@ -112,7 +119,14 @@ impl Default for LabelFusionConfig {
 }
 
 impl LabelFusionConfig {
-    fn validate(&self) -> Result<(), RegistrationError> {
+    /// Check the settings on their own, before any image is prepared for them.
+    ///
+    /// # Errors
+    ///
+    /// [`RegistrationError::InvalidConfiguration`] if `alpha` or `error_exponent`
+    /// is not positive and finite, or if `patch_radius` is 0 while patches are
+    /// normalized.
+    pub fn validate(&self) -> Result<(), RegistrationError> {
         for (name, value) in [
             ("alpha", self.alpha),
             ("error_exponent", self.error_exponent),

@@ -209,7 +209,9 @@ where
 /// # Errors
 ///
 /// As [`parcellate_with_atlas`], plus
-/// [`RegistrationError::InvalidConfiguration`] when no atlas is supplied.
+/// [`RegistrationError::InvalidConfiguration`] when no atlas is supplied, or when
+/// [`LabelFusionConfig::validate`] refuses the fusion settings. Both are checked
+/// before the first registration.
 pub fn parcellate_with_atlas_set<B>(
     subject: &Image<f32, B, 3>,
     atlases: &[LabelledAtlas],
@@ -223,6 +225,11 @@ where
         return Err(RegistrationError::InvalidConfiguration(
             "parcellation needs at least one atlas".into(),
         ));
+    }
+    // Registering the atlases takes nearly all the time, so refuse settings the
+    // fusion cannot use before it starts.
+    if let LabelFusion::JointLabelFusion(fusion) = &config.fusion {
+        fusion.validate()?;
     }
 
     let dims = image_dims(subject);
