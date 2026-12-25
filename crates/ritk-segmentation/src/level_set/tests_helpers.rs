@@ -361,3 +361,36 @@ fn test_godunov_upwind_merges_two_expanding_fronts() {
         "expected expanding fronts to merge across ridge (phi[30] < 0), got {ridge:.4}"
     );
 }
+
+#[test]
+fn test_godunov_upwind_splits_contracting_front_at_pinch() {
+    // Symmetric valley (mirror of the expanding-ridge case): under F = -1,
+    // central-difference |∇φ| is 0 at x = 30 so the pinch never splits.
+    let dims = [3_usize, 3, 61];
+    let [nz, ny, nx] = dims;
+    let mut phi0 = vec![0.0_f64; nz * ny * nx];
+    for iz in 0..nz {
+        for iy in 0..ny {
+            for ix in 0..nx {
+                let x = ix as f64;
+                phi0[iz * ny * nx + iy * nx + ix] = -((x - 20.0).abs().min((x - 40.0).abs()) - 5.0);
+            }
+        }
+    }
+    let dt = 0.05;
+    let phi = super::evolve::evolve_to_convergence::<super::evolve::RootMeanSquare, _, _>(
+        phi0,
+        dims,
+        [1.0, 1.0, 1.0],
+        dt,
+        200,
+        0.0,
+        |_phi, _scratch| {},
+        |idx, grad, scratch| dt * (scratch.kappa[idx] * grad.central + grad.upwind_for_speed(-1.0)),
+    );
+    let valley = phi[ny * nx + nx + 30];
+    assert!(
+        valley > 0.0,
+        "expected contracting front to split at pinch (phi[30] > 0), got {valley:.4}"
+    );
+}

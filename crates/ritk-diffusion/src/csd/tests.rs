@@ -618,7 +618,7 @@ fn off_axis_fibres_are_recovered_without_coefficient_positivity_bias() -> Result
     let config = CsdConfig::new(8, weighting(50.0), NnlsConfig::default())?;
     let inv_s3 = 1.0 / 3.0_f64.sqrt();
 
-    for target in [[1.0, 0.0, 0.0], [inv_s3, inv_s3, inv_s3]] {
+    for target in [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [inv_s3, inv_s3, inv_s3]] {
         let signals = tensor_signal(&scheme, target, 1.0, 0.0017, 0.0003);
         let fod = estimate_fod(&scheme, &signals, &response, &config)?;
         let peaks = fod.find_peaks(60, 120, 0.2)?;
@@ -633,7 +633,22 @@ fn off_axis_fibres_are_recovered_without_coefficient_positivity_bias() -> Result
             angle_deg < 10.0,
             "target {target:?}: expected peak within 10 deg, got {angle_deg:.2} deg (peak={p:?})"
         );
-        // Valid off-axis fODFs require negative even-order SH coefficients.
+        // True data residual must stay small relative to signal norm (~2.8 for 64 dirs),
+        // unlike coefficient-positivity NNLS which inflated residual ~100× off-z.
+        let dwi_norm: f64 = scheme
+            .directions()
+            .iter()
+            .zip(signals.iter())
+            .filter(|(d, _)| !d.weighting().is_unweighted())
+            .map(|(_, &s)| s * s)
+            .sum::<f64>()
+            .sqrt();
+        let rel_resid = fod.residual_norm() / dwi_norm;
+        assert!(
+            rel_resid < 0.08,
+            "target {target:?}: expected small relative data residual (<0.08), got {rel_resid:.4}"
+        );
+        // Valid single-fibre fODFs require negative even-order SH coefficients.
         assert!(
             fod.coefficients().iter().any(|&c| c < 0.0),
             "target {target:?}: expected some negative SH coefficients in amplitude-constrained CSD"
