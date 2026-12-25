@@ -65,6 +65,9 @@ pub enum DimseStatus {
     MoveDestinationUnknown = 0xA801,
     RefusedSopClassNotSupported = 0x0122,
     RefusedNotAuthorized = 0x0124,
+    /// C-STORE "Refused: Out of Resources" (PS3.4 Table B.2-1, A7xx): the
+    /// instance was not stored, and the sender may retry it later.
+    RefusedOutOfResources = 0xA700,
     FailedUnableToProcess = 0xC000,
     FailedUnableToCalculateMatches = 0xC100,
     FailedUnableToPerformSuboperations = 0xC200,
