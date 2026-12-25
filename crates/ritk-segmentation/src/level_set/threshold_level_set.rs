@@ -105,19 +105,22 @@ impl ThresholdLevelSet {
 
         let speed_field = self.sign_folded_speed(&img_wide);
 
+        let sp = image.spacing();
+        let spacing = [sp[0], sp[1], sp[2]];
         let phi = helpers::evolve_to_convergence::<helpers::MaxAbsRate, _, _>(
             phi,
             dims,
+            spacing,
             self.dt,
             self.max_iterations,
             self.tolerance,
             |_phi, _scratch| {},
-            |idx, grad_phi_mag, scratch| {
-                // dphi = dt * |grad phi| * (w_p * S + w_c * kappa),
-                // with S = -T so the bracket reproduces w_c*kappa - w_p*T.
-                let speed = self.propagation_weight * speed_field[idx]
-                    + self.curvature_weight * scratch.kappa[idx];
-                self.dt * grad_phi_mag * speed
+            |idx, grad, scratch| {
+                // dphi = dt * (w_c * kappa * |grad phi| + w_p * S * |grad phi|_upwind),
+                // with S = -T so F = -w_p * S is the outward normal speed (#1191).
+                let prop_term = self.propagation_weight * speed_field[idx];
+                let curv_term = self.curvature_weight * scratch.kappa[idx] * grad.central;
+                self.dt * (curv_term + prop_term * grad.upwind_for_speed(-prop_term))
             },
         );
 
@@ -153,17 +156,20 @@ impl ThresholdLevelSet {
 
         let speed_field = self.sign_folded_speed(&img_wide);
 
+        let sp = image.spacing();
+        let spacing = [sp[0], sp[1], sp[2]];
         let phi = helpers::evolve_to_convergence::<helpers::MaxAbsRate, _, _>(
             phi,
             dims,
+            spacing,
             self.dt,
             self.max_iterations,
             self.tolerance,
             |_phi, _scratch| {},
-            |idx, grad_phi_mag, scratch| {
-                let speed = self.propagation_weight * speed_field[idx]
-                    + self.curvature_weight * scratch.kappa[idx];
-                self.dt * grad_phi_mag * speed
+            |idx, grad, scratch| {
+                let prop_term = self.propagation_weight * speed_field[idx];
+                let curv_term = self.curvature_weight * scratch.kappa[idx] * grad.central;
+                self.dt * (curv_term + prop_term * grad.upwind_for_speed(-prop_term))
             },
         );
 

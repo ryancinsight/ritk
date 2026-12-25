@@ -117,11 +117,15 @@ impl ShapeDetectionSegmentation {
         let img_wide: Vec<f64> = img_vals.iter().map(|&v| v as f64).collect();
         let phi: Vec<f64> = phi_init.iter().map(|&v| v as f64).collect();
 
-        let fields = helpers::edge_stopping_fields(&img_wide, dims, self.sigma.get(), self.edge_k);
+        let sp = image.spacing();
+        let spacing = [sp[0], sp[1], sp[2]];
+        let fields =
+            helpers::edge_stopping_fields(&img_wide, dims, spacing, self.sigma.get(), self.edge_k);
 
         let phi = helpers::evolve_to_convergence::<helpers::MaxAbsRate, _, _>(
             phi,
             dims,
+            spacing,
             self.dt,
             self.max_iterations,
             self.tolerance,
@@ -131,16 +135,18 @@ impl ShapeDetectionSegmentation {
                 helpers::upwind_advection_into(
                     phi,
                     dims,
+                    spacing,
                     &fields.gz,
                     &fields.gy,
                     &fields.gx,
                     &mut scratch.extra,
                 );
             },
-            |idx, grad_phi_mag, scratch| {
+            |idx, grad, scratch| {
                 let curvature =
-                    self.curvature_weight * fields.g[idx] * scratch.kappa[idx] * grad_phi_mag;
-                let propagation = self.propagation_weight * fields.g[idx] * grad_phi_mag;
+                    self.curvature_weight * fields.g[idx] * scratch.kappa[idx] * grad.central;
+                let prop_speed = self.propagation_weight * fields.g[idx];
+                let propagation = prop_speed * grad.upwind_for_speed(prop_speed);
                 // Edge attraction +w_a·∇g·∇φ, upwind-discretised for stability.
                 let advection = self.advection_weight * scratch.extra[idx];
 
@@ -178,11 +184,15 @@ impl ShapeDetectionSegmentation {
         let img_wide: Vec<f64> = img_vals.iter().map(|&v| v as f64).collect();
         let phi: Vec<f64> = phi_init.iter().map(|&v| v as f64).collect();
 
-        let fields = helpers::edge_stopping_fields(&img_wide, dims, self.sigma.get(), self.edge_k);
+        let sp = image.spacing();
+        let spacing = [sp[0], sp[1], sp[2]];
+        let fields =
+            helpers::edge_stopping_fields(&img_wide, dims, spacing, self.sigma.get(), self.edge_k);
 
         let phi = helpers::evolve_to_convergence::<helpers::MaxAbsRate, _, _>(
             phi,
             dims,
+            spacing,
             self.dt,
             self.max_iterations,
             self.tolerance,
@@ -190,16 +200,18 @@ impl ShapeDetectionSegmentation {
                 helpers::upwind_advection_into(
                     phi,
                     dims,
+                    spacing,
                     &fields.gz,
                     &fields.gy,
                     &fields.gx,
                     &mut scratch.extra,
                 );
             },
-            |idx, grad_phi_mag, scratch| {
+            |idx, grad, scratch| {
                 let curvature =
-                    self.curvature_weight * fields.g[idx] * scratch.kappa[idx] * grad_phi_mag;
-                let propagation = self.propagation_weight * fields.g[idx] * grad_phi_mag;
+                    self.curvature_weight * fields.g[idx] * scratch.kappa[idx] * grad.central;
+                let prop_speed = self.propagation_weight * fields.g[idx];
+                let propagation = prop_speed * grad.upwind_for_speed(prop_speed);
                 let advection = self.advection_weight * scratch.extra[idx];
 
                 self.dt * (curvature - propagation + advection)

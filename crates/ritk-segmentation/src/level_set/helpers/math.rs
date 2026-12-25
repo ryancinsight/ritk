@@ -110,13 +110,14 @@ pub(crate) struct EdgeFields {
 pub(crate) fn edge_stopping_fields(
     img_wide: &[f64],
     dims: [usize; 3],
+    spacing: [f64; 3],
     sigma: f64,
     edge_k: f64,
 ) -> EdgeFields {
     let smoothed = smooth_or_borrow(img_wide, dims, sigma);
     let grad_mag = super::ops::compute_gradient_magnitude(&smoothed, dims);
     let g = compute_edge_stopping(&grad_mag, edge_k);
-    let (gz, gy, gx) = super::ops::compute_field_gradient(&g, dims);
+    let (gz, gy, gx) = super::ops::compute_field_gradient(&g, dims, spacing);
     EdgeFields { g, gz, gy, gx }
 }
 

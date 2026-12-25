@@ -137,7 +137,7 @@ fn test_curvature_flat_phi_is_zero() {
     let n = 125;
     let phi = vec![7.0_f64; n];
     let mut kappa = vec![0.0_f64; n];
-    compute_curvature_into(&phi, dims, &mut kappa);
+    compute_curvature_into(&phi, dims, [1.0, 1.0, 1.0], &mut kappa);
     for (i, &k) in kappa.iter().enumerate() {
         assert!(k.abs() < 1e-6, "kappa[{i}] = {k} for constant phi");
     }
@@ -166,7 +166,7 @@ fn test_curvature_sphere_positive() {
     }
 
     let mut kappa = vec![0.0_f64; n];
-    compute_curvature_into(&phi, dims, &mut kappa);
+    compute_curvature_into(&phi, dims, [1.0, 1.0, 1.0], &mut kappa);
 
     let expected_kappa = 2.0 / r; // 0.6667
                                   // Check voxels on the surface (|phi| < 0.6).
@@ -288,10 +288,76 @@ fn test_field_gradient_constant() {
     let dims = [4, 5, 6];
     let n = 4 * 5 * 6;
     let data = vec![99.0_f64; n];
-    let (gz, gy, gx) = compute_field_gradient(&data, dims);
+    let (gz, gy, gx) = compute_field_gradient(&data, dims, [1.0, 1.0, 1.0]);
     for i in 0..n {
         assert!(gz[i].abs() < 1e-15, "gz[{i}] = {}", gz[i]);
         assert!(gy[i].abs() < 1e-15, "gy[{i}] = {}", gy[i]);
         assert!(gx[i].abs() < 1e-15, "gx[{i}] = {}", gx[i]);
     }
+}
+
+// ── #1191: Upwind |∇φ| and physical spacing ───────────────────────────────
+
+#[test]
+fn test_curvature_anisotropic_sphere_matches_physical_mean_curvature() {
+    let r = 12.0_f64;
+    let spacing = [3.0_f64, 1.0, 1.0];
+    let dims = [21_usize, 41, 41];
+    let [nz, ny, nx] = dims;
+    let mut phi = vec![0.0_f64; nz * ny * nx];
+    for iz in 0..nz {
+        let z = (iz as f64 - 10.0) * spacing[0];
+        for iy in 0..ny {
+            let y = (iy as f64 - 20.0) * spacing[1];
+            for ix in 0..nx {
+                let x = (ix as f64 - 20.0) * spacing[2];
+                phi[iz * ny * nx + iy * nx + ix] = (z * z + y * y + x * x).sqrt() - r;
+            }
+        }
+    }
+    let mut kappa = vec![0.0_f64; nz * ny * nx];
+    compute_curvature_into(&phi, dims, spacing, &mut kappa);
+
+    let expected = 2.0 / r;
+    let equator = kappa[10 * ny * nx + 20 * nx + 32];
+    let pole = kappa[14 * ny * nx + 20 * nx + 20];
+    assert!(
+        (equator - expected).abs() < 0.03,
+        "equator kappa {equator:.4}, expected {expected:.4}"
+    );
+    assert!(
+        (pole - expected).abs() < 0.03,
+        "pole kappa {pole:.4}, expected {expected:.4}"
+    );
+}
+
+#[test]
+fn test_godunov_upwind_merges_two_expanding_fronts() {
+    let dims = [3_usize, 3, 61];
+    let [nz, ny, nx] = dims;
+    let mut phi0 = vec![0.0_f64; nz * ny * nx];
+    for iz in 0..nz {
+        for iy in 0..ny {
+            for ix in 0..nx {
+                let x = ix as f64;
+                phi0[iz * ny * nx + iy * nx + ix] = (x - 20.0).abs().min((x - 40.0).abs()) - 5.0;
+            }
+        }
+    }
+    let dt = 0.05;
+    let phi = super::evolve::evolve_to_convergence::<super::evolve::RootMeanSquare, _, _>(
+        phi0,
+        dims,
+        [1.0, 1.0, 1.0],
+        dt,
+        200,
+        0.0,
+        |_phi, _scratch| {},
+        |idx, grad, scratch| dt * (scratch.kappa[idx] * grad.central - grad.upwind_for_speed(1.0)),
+    );
+    let ridge = phi[ny * nx + nx + 30];
+    assert!(
+        ridge < 0.0,
+        "expected expanding fronts to merge across ridge (phi[30] < 0), got {ridge:.4}"
+    );
 }

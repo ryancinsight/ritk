@@ -32,7 +32,36 @@
 //! the gradient buffers per PDE iteration cost `4 × N × 8` bytes of heap
 //! traffic on every sweep).
 
-use super::ops::{compute_curvature_into, compute_field_gradient_into, evolve_slices_with_metric};
+use super::ops::{
+    compute_curvature_into, compute_field_gradient_into, evolve_slices_with_metric,
+    godunov_grad_mag_pair, safe_spacing,
+};
+
+/// Gradient magnitudes at one voxel in physical units (`1/mm`):
+/// central-difference `|∇φ|` for curvature, and Osher–Sethian / Godunov
+/// upwind `∇⁺` / `∇⁻` for propagation (#1191).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct GradMag {
+    /// Central-difference gradient magnitude (used in curvature term `κ·|∇φ|`).
+    pub(crate) central: f64,
+    /// Godunov upwind gradient magnitude `∇⁺` for expanding speed `F > 0`.
+    pub(crate) expand: f64,
+    /// Godunov upwind gradient magnitude `∇⁻` for contracting speed `F < 0`.
+    pub(crate) contract: f64,
+}
+
+impl GradMag {
+    /// Select the Godunov upwind gradient magnitude for a propagation term
+    /// written as `φ_t = -F·|∇φ|`: `expand` when `F >= 0`, `contract` when `F < 0`.
+    #[inline]
+    pub(crate) fn upwind_for_speed(self, speed_f: f64) -> f64 {
+        if speed_f >= 0.0 {
+            self.expand
+        } else {
+            self.contract
+        }
+    }
+}
 
 /// Validate that the image and level-set field share one shape, returning it.
 ///
@@ -158,6 +187,7 @@ impl Convergence for RootMeanSquare {
 pub(crate) fn evolve_to_convergence<M, Pre, Step>(
     mut phi: Vec<f64>,
     dims: [usize; 3],
+    spacing: [f64; 3],
     dt: f64,
     max_iterations: usize,
     tolerance: f64,
@@ -167,10 +197,12 @@ pub(crate) fn evolve_to_convergence<M, Pre, Step>(
 where
     M: Convergence,
     Pre: FnMut(&[f64], &mut Scratch),
-    Step: Fn(usize, f64, &Scratch) -> f64 + Send + Sync,
+    Step: Fn(usize, GradMag, &Scratch) -> f64 + Send + Sync,
 {
     let [nz, ny, nx] = dims;
     let n = nz * ny * nx;
+    let spacing = safe_spacing(spacing);
+    let inv_spacing = [1.0 / spacing[0], 1.0 / spacing[1], 1.0 / spacing[2]];
     debug_assert_eq!(phi.len(), n, "phi length mismatch: {} vs {}", phi.len(), n);
     let slice_len = ny * nx;
 
@@ -185,10 +217,11 @@ where
     let mut accum = vec![0.0_f64; nz];
 
     for _iter in 0..max_iterations {
-        compute_curvature_into(&phi, dims, &mut scratch.kappa);
+        compute_curvature_into(&phi, dims, spacing, &mut scratch.kappa);
         compute_field_gradient_into(
             &phi,
             dims,
+            spacing,
             &mut scratch.grad_z,
             &mut scratch.grad_y,
             &mut scratch.grad_x,
@@ -199,15 +232,25 @@ where
         let scratch_ref = &scratch;
         evolve_slices_with_metric(&mut phi_new, &mut accum, slice_len, |iz, slice| {
             let base = iz * slice_len;
+            let zz = iz as isize;
             let mut local = M::initial();
             for (i, out) in slice.iter_mut().enumerate() {
                 let idx = base + i;
+                let yy = (i / nx) as isize;
+                let xx = (i % nx) as isize;
                 let gz = scratch_ref.grad_z[idx];
                 let gy = scratch_ref.grad_y[idx];
                 let gx = scratch_ref.grad_x[idx];
-                let grad_phi_mag = (gz * gz + gy * gy + gx * gx).sqrt();
+                let central = (gz * gz + gy * gy + gx * gx).sqrt();
+                let (expand, contract) =
+                    godunov_grad_mag_pair(phi_ref, idx, zz, yy, xx, dims, inv_spacing);
+                let grad = GradMag {
+                    central,
+                    expand,
+                    contract,
+                };
 
-                let dphi = step(idx, grad_phi_mag, scratch_ref);
+                let dphi = step(idx, grad, scratch_ref);
                 *out = phi_ref[idx] + dphi;
                 M::accumulate(&mut local, dphi, dt);
             }

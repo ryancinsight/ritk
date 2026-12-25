@@ -224,7 +224,7 @@ impl ChanVeseSegmentation {
             let (c1, c2) = compute_region_means(&img_f64, &phi, eps);
 
             // ── 2. Compute curvature κ = div(∇φ/|∇φ|) ───────────────────
-            compute_curvature_into(&phi, dims, &mut kappa);
+            compute_curvature_into(&phi, dims, [1.0, 1.0, 1.0], &mut kappa);
 
             // ── 3. Evolve φ ──────────────────────────────────────────────
             let slice_len = ny * nx;
