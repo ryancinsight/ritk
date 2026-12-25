@@ -8,6 +8,12 @@
 
 # CHANGELOG
 
+## ritk-nifti (unreleased)
+
+### Changed
+
+- [patch] Calibrated image reads select a Hermes SIMD backend once per volume. Calibration still uses a fused binary64 multiply-add followed by one binary32 conversion (#1777).
+
 ## ritk-io (unreleased)
 
 ### Added

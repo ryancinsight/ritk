@@ -6162,6 +6162,7 @@ dependencies = [
  "coeus-core",
  "consus-core",
  "flate2",
+ "hermes-simd",
  "ritk-codecs",
  "ritk-core",
  "ritk-image",

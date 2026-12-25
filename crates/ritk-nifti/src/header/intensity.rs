@@ -3,6 +3,7 @@
 use super::{NiftiDatatype, NiftiHeader, NiftiLane};
 use anyhow::Result;
 use consus_core::ByteOrder;
+use hermes_simd::{vectorize, LaneKernel, Simd, SimdArch, SimdKernel};
 use ritk_image_io::{CalibrationError, LinearCalibration};
 
 impl NiftiHeader {
@@ -106,15 +107,33 @@ fn convert_ordered<T, const N: usize>(
 ) -> Vec<f32> {
     let stored = lanes.iter().map(|&lane| read(lane));
     if let Some(scale) = calibration {
-        // 8/16/32-bit integers and binary32 lanes are exact in binary64;
-        // 64-bit integers above 2^53 round once on entry to binary64.
-        // NIfTI-2 coefficients are binary64. Narrow only after applying
-        // both coefficients, so a large integer minus an offset retains
-        // its low bits. The fused operation rounds the affine sum once.
-        return stored
-            .map(|v| scale.slope().mul_add(to_f64(v), scale.intercept()) as f32)
-            .collect();
+        return vectorize(Calibrated {
+            values: stored.map(to_f64),
+            scale,
+        });
     }
     // In particular, a binary32 identity decode retains signed zero and NaN bits.
     stored.map(unscaled).collect()
+}
+
+/// Keep byte decoding, widening, calibration and narrowing in one loop.
+/// The iterator borrows the original bytes and preserves the exact lane count.
+struct Calibrated<I> {
+    values: I,
+    scale: LinearCalibration,
+}
+
+impl<I: Iterator<Item = f64>> LaneKernel<f64> for Calibrated<I> {
+    type Output = Vec<f32>;
+
+    // Inline into the Hermes target-feature function so LLVM can fuse and
+    // vectorize across lanes. The scalar backend uses the same rounding.
+    #[inline(always)]
+    fn call<A: SimdArch + SimdKernel<f64>>(self, _: Simd<f64, A>) -> Self::Output {
+        let slope = self.scale.slope();
+        let intercept = self.scale.intercept();
+        self.values
+            .map(|value| slope.mul_add(value, intercept) as f32)
+            .collect()
+    }
 }
