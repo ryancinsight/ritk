@@ -178,3 +178,39 @@ fn matches_the_reference_in_three_dimensions() {
         assert!((g - e).abs() < 1e-4, "voxel {i}: ritk {g}, reference {e}");
     }
 }
+
+/// Both gated flows with their default step on fine voxels (#1215, #1246).
+#[test]
+fn fine_voxels_stay_within_the_range_of_the_input() {
+    let dims = [10, 14, 14];
+    // A deterministic noisy step along x.
+    let input: Vec<f32> = (0..dims.iter().product::<usize>())
+        .map(|i| {
+            let level = if i % 14 < 7 { 100.0 } else { 200.0 };
+            level + (i * 7919 % 61) as f32 - 30.0
+        })
+        .collect();
+    let bounds = |values: &[f32]| {
+        values.iter().fold((f32::MAX, f32::MIN), |(low, high), &v| {
+            (low.min(v), high.max(v))
+        })
+    };
+    let (low, high) = bounds(&input);
+    let margin = 0.05 * (high - low);
+    for spacing in [[0.3; 3], [0.5, 0.2, 0.2]] {
+        let image = ts::make_image_with_spacing::<f32, B, 3>(input.clone(), dims, spacing);
+        let plain = MinMaxCurvatureFlowImageFilter::new(MinMaxCurvatureFlowConfig::default());
+        let binary = BinaryMinMaxCurvatureFlowImageFilter::new(BinaryMinMaxCurvatureFlowConfig {
+            threshold: 150.0,
+            ..Default::default()
+        });
+        for out in [plain.apply(&image), binary.apply(&image)] {
+            let (values, _) = extract_vec(&out.expect("splittable step")).expect("host data");
+            let (got_low, got_high) = bounds(&values);
+            assert!(
+                got_low > low - margin && got_high < high + margin,
+                "spacing {spacing:?}: {got_low} to {got_high}, input {low} to {high}"
+            );
+        }
+    }
+}

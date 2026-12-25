@@ -32,7 +32,7 @@
 ### Fixed
 
 - [minor] The embedded C-STORE receiver queues an instance before it answers, and refuses it with the new `DimseStatus::RefusedOutOfResources` (A700H) when the queue is full or its receiver is closed. It answered Success first and then dropped the instance, so the sender could delete the only copy (#1765).
-- [minor] **Behaviour change:** the embedded C-STORE receiver refuses an association that names another AE title than its own, and by default accepts only Storage SOP classes. It accepted every association and every class. Senders, such as a PACS that pushes to AsterSlice, must now address the receiver by its configured AE title (#1726).
+- [minor] **Behaviour change:** the embedded C-STORE receiver refuses an association that names another AE title than its own, and by default accepts only Storage SOP classes. It accepted every association and every class. Senders must now address the receiver by its configured AE title, and a vendor's private storage class must be listed to be received (#1726).
 - [patch] An instance sent on a context that was not accepted for its SOP class is answered with "SOP class not supported" (0122H) and is not queued (#1726).
 - [patch] `AssociationRejectSource` uses the source codes of PS3.8 Table 9-21. Service user was encoded as 3 and the two providers as 1 and 2, so a refusal was reported with the wrong origin (#1726).
 
@@ -64,7 +64,7 @@
 
 - [patch] CLAHE filters the slices of a volume in parallel and writes them straight into the output. The slice count was compared with a threshold of 1024, so clinical volumes always ran on one thread (#1473). A 48×512×512 volume takes 145 ms instead of 399 ms on two cores, with identical output bits.
 - [patch] The sparse-field level sets (`AntiAliasBinaryImageFilter`, `CannySegmentationLevelSet`) reuse their layer and cascade buffers across iterations. Sixty iterations on a 128³ ball make 263 allocations instead of 13,276, with identical output (#1767).
-- [patch] The min/max curvature-flow filters keep their two buffers in `f32` instead of `f64`, which halves that memory without changing a bit of the result, and N4 bins its histogram through `ritk_statistics::BinGrid` (#1468, #1767).
+- [patch] The min/max curvature-flow filters keep their two buffers in `f32` instead of `f64`, which halves that memory without changing a bit of the result. N4 bins its histogram through `ritk_statistics::BinGrid`, whose `f64` width can change the last digits (#1468, #1767).
 
 ### Deprecated
 
@@ -74,6 +74,7 @@
 
 - [minor] **Behaviour change:** `MinMaxCurvatureFlowImageFilter` and `BinaryMinMaxCurvatureFlowImageFilter` advance by `time_step`. They divided it by the squared stencil radius, as released ITK does, so the default radius of 2 smoothed 4 times less than asked (#1246).
 - [minor] **Behaviour change:** `MinMaxCurvatureFlowImageFilter` takes its 3-D threshold from samples perpendicular to the gradient. For radii of 2 or more, or a gradient towards −x, the sampled directions were wrong, as in released ITK (#1246).
+- [minor] **Behaviour change:** `CurvatureFlowImageFilter`, the min/max curvature-flow filters and Perona–Malik diffusion split a `time_step` that is too long for the voxel spacing into stable parts. Below about 0.6 mm the default steps made noise grow instead of smoothing it. A step that would need more than 1024 parts, or is not finite, is an error (#1215).
 
 ## ritk-statistics and ritk-segmentation (unreleased)
 

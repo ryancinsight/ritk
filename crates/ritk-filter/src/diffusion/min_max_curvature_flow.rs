@@ -12,8 +12,9 @@
 //!
 //! The base curvature-flow update reuses the exact discretization of
 //! [`CurvatureFlowImageFilter`](super::CurvatureFlowImageFilter) (speed
-//! `= N / |∇I|²`), and each iteration advances by `time_step`. The stencil radius
-//! only sets where the gate looks.
+//! `= N / |∇I|²`), and each iteration advances by `time_step`, split where the
+//! spacing needs it (`StableSteps`). The stencil radius only sets where the gate
+//! looks.
 //!
 //! # ITK / SimpleITK parity
 //! Released ITK (5.4.8, SimpleITK 2.6.0) differs in two ways, which #1246 reports
@@ -26,6 +27,7 @@
 //!   points towards −x, they are not perpendicular to the gradient. Here they
 //!   always are; see [`perpendicular_axes`].
 
+use super::StableSteps;
 use ritk_image::tensor::Backend;
 use ritk_image::Image;
 use ritk_tensor_ops::{extract_vec, rebuild};
@@ -38,7 +40,8 @@ const GRAD_MAG_EPSILON: f64 = 1e-9;
 pub struct MinMaxCurvatureFlowConfig {
     /// Number of evolution iterations (ITK default 5).
     pub num_iterations: usize,
-    /// Time step of one iteration (ITK default 0.05).
+    /// Time step of one iteration (ITK default 0.05). A step too long for the
+    /// spacing is taken as several shorter ones (#1215).
     pub time_step: f32,
     /// Stencil radius `R` for the min/max gate (ITK default 2).
     pub stencil_radius: usize,
@@ -71,8 +74,9 @@ impl MinMaxCurvatureFlowImageFilter {
     pub fn apply<B: Backend>(&self, image: &Image<f32, B, 3>) -> anyhow::Result<Image<f32, B, 3>> {
         let (vals_vec, dims) = extract_vec(image)?;
         let sp = image.spacing();
-        let result =
-            min_max_curvature_flow_evolve(&vals_vec, dims, [sp[0], sp[1], sp[2]], &self.config);
+        let spacing = [sp[0], sp[1], sp[2]];
+        let steps = StableSteps::new(f64::from(self.config.time_step), dims, spacing)?;
+        let result = min_max_curvature_flow_evolve(&vals_vec, dims, spacing, &self.config, steps);
         Ok(rebuild(result, dims, image))
     }
 
@@ -97,8 +101,9 @@ impl MinMaxCurvatureFlowImageFilter {
     {
         let sp = image.spacing();
         let spacing = [sp[0], sp[1], sp[2]];
+        let steps = StableSteps::new(f64::from(self.config.time_step), image.shape(), spacing)?;
         crate::native_support::map_flat_image(image, backend, |vals, dims| {
-            min_max_curvature_flow_evolve(vals, dims, spacing, &self.config)
+            min_max_curvature_flow_evolve(vals, dims, spacing, &self.config, steps)
         })
     }
 }
@@ -114,6 +119,7 @@ fn min_max_curvature_flow_evolve(
     dims: [usize; 3],
     spacing: [f64; 3],
     config: &MinMaxCurvatureFlowConfig,
+    steps: StableSteps,
 ) -> Vec<f32> {
     assert!(
         config.stencil_radius >= 1,
@@ -125,7 +131,7 @@ fn min_max_curvature_flow_evolve(
     let slab = ny * nx;
     let r = config.stencil_radius as isize;
     let two_d = nz == 1;
-    let dt = f64::from(config.time_step);
+    let dt = steps.dt;
 
     let (sphere, sphere_w) = sphere_offsets(r, two_d);
     let rf = r as f64;
@@ -138,7 +144,7 @@ fn min_max_curvature_flow_evolve(
     // type (f32), so storing f32 halves memory and drops the final cast copy
     // while keeping per-voxel math in f64 (bit-identical).
     let mut next: Vec<f32> = vec![0.0f32; n];
-    for _ in 0..config.num_iterations {
+    for _ in 0..config.num_iterations * steps.count {
         {
             // Shared borrow of `cur` outlives the moirai scope; moirai
             // uses scoped threads so non-'static borrows are safe.
@@ -260,7 +266,8 @@ fn curvature_speed<F: Fn(isize, isize, isize) -> f64>(
 pub struct BinaryMinMaxCurvatureFlowConfig {
     /// Number of evolution iterations (ITK default 5).
     pub num_iterations: usize,
-    /// Time step of one iteration (ITK default 0.05).
+    /// Time step of one iteration (ITK default 0.05). A step too long for the
+    /// spacing is taken as several shorter ones (#1215).
     pub time_step: f32,
     /// Stencil radius `R` (ITK default 2).
     pub stencil_radius: usize,
@@ -301,12 +308,10 @@ impl BinaryMinMaxCurvatureFlowImageFilter {
     pub fn apply<B: Backend>(&self, image: &Image<f32, B, 3>) -> anyhow::Result<Image<f32, B, 3>> {
         let (vals_vec, dims) = extract_vec(image)?;
         let sp = image.spacing();
-        let result = binary_min_max_curvature_flow_evolve(
-            &vals_vec,
-            dims,
-            [sp[0], sp[1], sp[2]],
-            &self.config,
-        );
+        let spacing = [sp[0], sp[1], sp[2]];
+        let steps = StableSteps::new(f64::from(self.config.time_step), dims, spacing)?;
+        let result =
+            binary_min_max_curvature_flow_evolve(&vals_vec, dims, spacing, &self.config, steps);
         Ok(rebuild(result, dims, image))
     }
 
@@ -332,8 +337,9 @@ impl BinaryMinMaxCurvatureFlowImageFilter {
     {
         let sp = image.spacing();
         let spacing = [sp[0], sp[1], sp[2]];
+        let steps = StableSteps::new(f64::from(self.config.time_step), image.shape(), spacing)?;
         crate::native_support::map_flat_image(image, backend, |vals, dims| {
-            binary_min_max_curvature_flow_evolve(vals, dims, spacing, &self.config)
+            binary_min_max_curvature_flow_evolve(vals, dims, spacing, &self.config, steps)
         })
     }
 }
@@ -348,6 +354,7 @@ fn binary_min_max_curvature_flow_evolve(
     dims: [usize; 3],
     spacing: [f64; 3],
     config: &BinaryMinMaxCurvatureFlowConfig,
+    steps: StableSteps,
 ) -> Vec<f32> {
     assert!(
         config.stencil_radius >= 1,
@@ -359,7 +366,7 @@ fn binary_min_max_curvature_flow_evolve(
     let slab = ny * nx;
     let r = config.stencil_radius as isize;
     let two_d = nz == 1;
-    let dt = f64::from(config.time_step);
+    let dt = steps.dt;
     let thr = config.threshold;
     let (sphere, sphere_w) = sphere_offsets(r, two_d);
 
@@ -369,7 +376,7 @@ fn binary_min_max_curvature_flow_evolve(
     // Reusable f32 double buffer (see the min/max path above): halves memory
     // and drops the final cast copy while keeping per-voxel math in f64.
     let mut next: Vec<f32> = vec![0.0f32; n];
-    for _ in 0..config.num_iterations {
+    for _ in 0..config.num_iterations * steps.count {
         {
             let cur_ref: &[f32] = &cur;
             moirai::for_each_chunk_mut_enumerated_with::<moirai::Adaptive, _, _>(
