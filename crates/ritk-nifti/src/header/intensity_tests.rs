@@ -128,20 +128,57 @@ fn calibrated_64bit_and_i8_types_use_fused_f64_path() {
 
 #[test]
 fn unscaled_f32_retains_signed_zero_and_nan_payload_bits() {
-    let payload = le([0x8000_0000_u32, 0x7fc0_1234_u32].map(u32::to_le_bytes));
-    let hdr = header_for(HeaderVersion::One, NiftiDatatype::Float32, 2, 0.0, 0.0);
-    let got = hdr.decode_intensities(&payload, None).expect("f32 decode");
-    assert_eq!(
-        (got[0].to_bits(), got[1].to_bits()),
-        (0x8000_0000, 0x7fc0_1234)
+    use consus_core::ByteOrder;
+    let bits = [0x8000_0000_u32, 0x7fc0_1234, 0x0000_0001, 0xff80_0000];
+    let mut hdr = header_for(
+        HeaderVersion::One,
+        NiftiDatatype::Float32,
+        bits.len(),
+        0.0,
+        0.0,
     );
+    for (order, payload) in [
+        (ByteOrder::LittleEndian, bits.map(u32::to_le_bytes)),
+        (ByteOrder::BigEndian, bits.map(u32::to_be_bytes)),
+    ] {
+        hdr.endian = order;
+        let got = hdr
+            .decode_intensities(payload.as_flattened(), None)
+            .expect("f32 decode");
+        assert_eq!(got.into_iter().map(f32::to_bits).collect::<Vec<_>>(), bits);
+    }
+}
+
+// This oracle deliberately bypasses NiftiLane and both dispatch decisions.
+// Direct casts matter for unscaled 64-bit integers near an f32 midpoint.
+fn reference_le(datatype: NiftiDatatype, bytes: &[u8], scale: Option<LinearCalibration>) -> u32 {
+    macro_rules! sample {
+        ($ty:ty) => {{
+            let value = <$ty>::from_le_bytes(bytes.try_into().expect("one sample"));
+            match scale {
+                Some(c) => c.slope().mul_add(value as f64, c.intercept()) as f32,
+                None => value as f32,
+            }
+        }};
+    }
+    let value = match datatype {
+        NiftiDatatype::Uint8 => sample!(u8),
+        NiftiDatatype::Int8 => sample!(i8),
+        NiftiDatatype::Uint16 => sample!(u16),
+        NiftiDatatype::Int16 => sample!(i16),
+        NiftiDatatype::Int32 => sample!(i32),
+        NiftiDatatype::Uint32 => sample!(u32),
+        NiftiDatatype::Int64 => sample!(i64),
+        NiftiDatatype::Uint64 => sample!(u64),
+        NiftiDatatype::Float32 => sample!(f32),
+        NiftiDatatype::Float64 => sample!(f64),
+    };
+    value.to_bits()
 }
 
 #[test]
 fn byte_order_dispatch_decodes_each_datatype_identically() {
     use consus_core::ByteOrder;
-    // The byte order is chosen once per payload; a big-endian file must decode
-    // to the same bits as the little-endian file holding the same values.
     let datatypes = [
         NiftiDatatype::Uint8,
         NiftiDatatype::Int8,
@@ -156,7 +193,7 @@ fn byte_order_dispatch_decodes_each_datatype_identically() {
     ];
     for datatype in datatypes {
         let width = datatype.byte_width();
-        let little: Vec<u8> = (0..37 * width).map(|i| (i * 37 + 11) as u8).collect();
+        let little: Vec<u8> = (0..257 * width).map(|i| (i * 37 + 11) as u8).collect();
         let big: Vec<u8> = little
             .chunks_exact(width)
             .flat_map(|lane| lane.iter().rev().copied())
@@ -164,14 +201,74 @@ fn byte_order_dispatch_decodes_each_datatype_identically() {
         for calibration in [
             None,
             Some(LinearCalibration::new(-0.5, 8.0).expect("finite")),
+            Some(LinearCalibration::new(1.0, -1024.0).expect("CT intercept")),
         ] {
-            let mut header = header_for(HeaderVersion::One, datatype, 37, 0.0, 0.0);
-            header.endian = ByteOrder::LittleEndian;
-            let expected = header.decode_intensities(&little, calibration).expect("LE");
-            header.endian = ByteOrder::BigEndian;
-            let got = header.decode_intensities(&big, calibration).expect("BE");
-            let bits = |values: &[f32]| values.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
-            assert_eq!(bits(&got), bits(&expected), "{datatype:?} {calibration:?}");
+            let expected: Vec<_> = little
+                .chunks_exact(width)
+                .map(|lane| reference_le(datatype, lane, calibration))
+                .collect();
+            for (order, payload) in [
+                (ByteOrder::LittleEndian, &little),
+                (ByteOrder::BigEndian, &big),
+            ] {
+                for n in [1, 3, 4, 7, 8, 15, 16, 31, 32, 37, 257] {
+                    let mut header = header_for(HeaderVersion::One, datatype, n, 0.0, 0.0);
+                    header.endian = order;
+                    let got = header
+                        .decode_intensities(&payload[..n * width], calibration)
+                        .expect("decode");
+                    let bits: Vec<_> = got.into_iter().map(f32::to_bits).collect();
+                    assert_eq!(
+                        bits,
+                        &expected[..n],
+                        "{datatype:?} {order:?} {calibration:?} n={n}"
+                    );
+                }
+            }
         }
+    }
+}
+
+#[test]
+fn fused_binary64_cancellation_survives_vector_body_and_tail() {
+    use consus_core::ByteOrder;
+    // (1 - 2^-27)(1 + 2^-27) - 1 = -2^-54. A separately rounded
+    // product is 1, and rounding either operand to f32 also loses the residual.
+    let delta = 2_f64.powi(-27);
+    let value = 1.0 + delta;
+    let mut header = header_for(
+        HeaderVersion::Two,
+        NiftiDatatype::Float64,
+        257,
+        1.0 - delta,
+        -1.0,
+    );
+    let scale = header.linear_calibration().expect("valid calibration");
+    for (order, lane) in [
+        (ByteOrder::LittleEndian, value.to_le_bytes()),
+        (ByteOrder::BigEndian, value.to_be_bytes()),
+    ] {
+        header.endian = order;
+        let got = header
+            .decode_intensities(&lane.repeat(257), scale)
+            .expect("decode");
+        assert_eq!(got, vec![-2_f32.powi(-54); 257]);
+    }
+}
+
+#[test]
+fn unscaled_integer_rounds_directly_but_calibration_rounds_via_binary64() {
+    // Just above a binary32 midpoint, the low bit is lost on entry to f64.
+    let base = 1_u64 << 60;
+    let value = base + (1 << 36) + 1;
+    let bytes = value.to_le_bytes().repeat(37);
+    for datatype in [NiftiDatatype::Int64, NiftiDatatype::Uint64] {
+        let header = header_for(HeaderVersion::Two, datatype, 37, 1.0, -(base as f64));
+        let plain = header.decode_intensities(&bytes, None).expect("unscaled");
+        assert_eq!(plain, vec![f32::from_bits((base as f32).to_bits() + 1); 37]);
+        let scaled = header
+            .decode_intensities(&bytes, header.linear_calibration().expect("valid"))
+            .expect("scaled");
+        assert_eq!(scaled, vec![2_f32.powi(36); 37]);
     }
 }
