@@ -93,6 +93,24 @@ jobs:
           git -C predecessor rev-parse HEAD
           lscpu
           python3 "$tests/compare_decode.py" "$(cat predecessor/binary)" "$(cat binary)"
+      - name: Check optimized intensity regressions and live heap
+        run: |
+          cargo +1.97.0 test --locked --release -p ritk-nifti --lib header::intensity_tests
+          cargo +1.97.0 test --locked --release -p ritk-nifti --test decode_memory -- --nocapture
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: c581f943b2b8d606c330c104e95aa11a150dc3c9
+          path: pre-1777
+          persist-credentials: false
+      - name: Compare all ten types with the byte-order dispatch baseline
+        run: |
+          set -euo pipefail
+          tests=crates/ritk-nifti/tests
+          cp "$tests/decode_time.rs" "pre-1777/$tests/"
+          (cd pre-1777 && cargo +1.97.0 test --locked --release -p ritk-nifti --test decode_time --no-run --message-format=json) |
+            jq -er 'select(.target.name == "decode_time" and .executable != null) | .executable' > pre-1777/binary
+          git -C pre-1777 rev-parse HEAD
+          python3 "$tests/compare_decode.py" --all-types "$(cat pre-1777/binary)" "$(cat binary)"
   extension-memory:
     runs-on: ubuntu-latest
     timeout-minutes: 40
