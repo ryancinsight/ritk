@@ -146,6 +146,7 @@ coeus-tensor = { version = "0.16.1" }
 coeus-ops = { version = "0.17.0" }
 coeus-cpu = { version = "0.17.0" }
 coeus-autograd = { version = "0.17.0" }
+hermes-simd = { version = "0.12.0", default-features = false, features = ["std"] }
 leto = { version = "0.55.2" }
 leto-ops = { version = "0.56.1" }
 apollo-fft = { version = "0.34.0" }

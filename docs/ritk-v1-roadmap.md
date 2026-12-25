@@ -9,7 +9,7 @@ ritk is at the start of its own 1.0 ladder: none of the 63 numbered release gate
 - **Proposed path:** six 0.x minors (finish 0.4, then 0.5 to 0.9), each run as .0 to .9 patch sprints, then 1.0.0-beta.1, 1.0.0-rc.1 and 1.0.0. That is 65 numbered releases, 56 of them patches, each one reviewed and merged PR. Patches add and deprecate; only each minor's .0 breaks. This keeps the repo's existing ladder rather than inventing a new one.
 - **Work in flight:** 68 open issues (25 labelled bug, 25 enhancement, 7 typing) and 6 open PRs. Only #1443 has green checks; #1323 and #1443 edit six of the same ritk-io DICOM files.
 - **Pace:** in the last two weeks 150 issues closed and 141 PRs merged, but 218 issues were opened, so the open count is still growing.
-- **Biggest blockers:** about 19 correctness bugs from Dec 6 that wait on design calls (the unit rule is now decided as millimetres (ADR 0074), which unblocks #1177, #1207 and #1326; decisions 6 and 7 still gate the rest), unit typing of every public API (decided; aequitas is pinned at 0.5.0 while 0.11.0 is out), and a public API that re-exports 0.x provider crates (Coeus), which caps how stable ritk 1.0 can honestly be.
+- **Biggest blockers:** about 19 correctness bugs from Dec 6 that wait on design calls (the unit rule is now decided as millimetres (ADR 0074), which unblocks #1177, #1207 and #1326, and decision 7 now asks each algorithm to match its paper; decision 6 still gates #1212), unit typing of every public API (decided; aequitas is pinned at 0.5.0 while 0.11.0 is out), and a public API that re-exports 0.x provider crates (Coeus), which caps how stable ritk 1.0 can honestly be.
 - **Gaia:** grid, mesh and polyline work goes through Gaia. Meshes and streamlines are already on it; the gap is grid geometry, where gaia-cartesian's typed `Grid<T, D>` (0.2 and newer) replaces work ritk-spatial would otherwise do itself (patches 0.5.0 to 0.5.2).
 - **Tyche and Consus:** statistics go through Tyche and HDF5, compression and ZIP through Consus. ritk already uses both; the gaps are hand-rolled means, quantiles and correlation (patch 0.8.2) and a hand-written HDF5 writer, gzip and zlib framed with flate2, and direct zip use (patches 0.6.1, 0.6.2 and 0.6.8).
 - **Coeus:** an image is a Coeus tensor plus Gaia geometry, which is how ritk already stores it. The gap is compute: about 370 calls copy voxels out of the tensor into CPU buffers and back. Patch 0.8.0 moves that compute onto coeus-ops once the upstream fixes land (Leto #553 for f32 sums; Coeus #756, #757 and #758 for 3-D resize, morphology, and distance maps with level sets), instead of keeping ritk workarounds.
@@ -202,12 +202,12 @@ The review focus column below names only what each patch adds to that loop. Evid
 | Patch | Lands | Review focus | Exit check | Order |
 | --- | --- | --- | --- | --- |
 | 0.8.0 | Remove APIs deprecated in 0.7; collapse `apply` and `apply_native` onto one Coeus path, with elementwise, convolution, pooling, reduction, resize, morphology, distance and level-set filters calling coeus-ops; the 25 trilinear samplers collapse onto the one sampler the atlas redundancy lane settles on; deprecate ritk-tensor-ops' widened reductions; one binary morphology owner (#1471) on Coeus ops | Judge subagent checks every collapsed pair for behavior changes | No twin entry points; fill-holes keeps 255-valued masks | First; waits on Leto #553 and Coeus #756 to #758 |
-| 0.8.1 | #1215 (Perona–Malik and CurvatureFlow time step); #1246 (MinMaxCurvatureFlow); #1191 (level-set gradients and spacing) | Stability tests at 0.5 mm spacing | Fronts merge; no noise growth at sub-mm spacing | After 0.8.0; waits on 7 |
-| 0.8.2 | #1468 (histogram binning through ritk-statistics, its moments and quantiles from Tyche); connectome, tensor-ops reduction, temporal registration and the book examples call Tyche for mean, quantile and correlation, old helpers deprecated (no issue yet); #1180 (LiThreshold); #1245 (Sato) | Histogram callers listed in the PR | One binning function; no mean, quantile or correlation code outside Tyche; Sato and Li match references | After 0.8.0; waits on 7 |
-| 0.8.3 | #1178 (joint label fusion) | Compare against Wang 2013 on a published dataset | Weights no longer collapse to one atlas | Parallel; waits on 7 |
+| 0.8.1 | #1215 (Perona–Malik and CurvatureFlow time step); #1246 (MinMaxCurvatureFlow); #1191 (level-set gradients and spacing) | Stability tests at 0.5 mm spacing | Fronts merge; no noise growth at sub-mm spacing | After 0.8.0 |
+| 0.8.2 | #1468 (histogram binning through ritk-statistics, its moments and quantiles from Tyche); connectome, tensor-ops reduction, temporal registration and the book examples call Tyche for mean, quantile and correlation, old helpers deprecated (no issue yet); #1180 (LiThreshold); #1245 (Sato) | Histogram callers listed in the PR | One binning function; no mean, quantile or correlation code outside Tyche; Sato and Li match references | After 0.8.0 |
+| 0.8.3 | #1178 (joint label fusion) | Compare against Wang 2013 on a published dataset | Weights no longer collapse to one atlas | Parallel |
 | 0.8.4 | #1292 (volume rendering camera, presets, clipping); #1289 (cine and 3-D movie export) | Phantom readback for each projection | MIP, minIP, mean and VR match named phantoms | Parallel |
 | 0.8.5 | #1293 (PET-CT and MR fusion, SUV ROI); #1295 (SR, PDF and video objects) | SUV against hand-calculated values | Fusion and SUV verified; documents open or fail explicitly | Parallel |
-| 0.8.6 | #1220 (CSD constraint); #1223 (NODDI extra-neurite model) | Reference fits on Zhang and phantom data | x-fibre peak within tolerance; ODI and f_iso match references | Parallel; waits on 6, 7 |
+| 0.8.6 | #1220 (CSD constraint); #1223 (NODDI extra-neurite model) | Reference fits on Zhang and phantom data | x-fibre peak within tolerance; ODI and f_iso match references | Parallel; waits on 6 |
 | 0.8.7 | #1207 (tractography steps in mm); #1212 (TRX conformance or removal) | Read and write with trx-python and DIPY | Streamlines straight on 2 × 2 × 4 mm voxels; TRX files interoperate | After 0.8.6; waits on 6 |
 | 0.8.8 | #1485 with PR #1498 (ssmmorph scan through Coeus); #1300 (shell features); #1416 (Métis app manifest) | Benchmark before and after #1498 | `metis dev/build/serve` replaces manual packaging | Parallel |
 | 0.8.9 | #1420 (remove the eframe shell) | Every eframe feature has a Métis owner | eframe stack gone from the lock | After 0.8.8 |
@@ -245,13 +245,14 @@ After 1.0.0, 1.0.z patches carry fixes only, 1.y.0 minors add features, and anyt
 - **Decision 2 (unit rule) is settled:** physical mm everywhere, so 0.5.0, 0.5.4, 0.7.5 and 0.8.1 no longer wait on it.
 - **Decision 3 (typing depth) is settled:** all public APIs, so 0.5.0 and 0.5.2 no longer wait on it.
 - **Decision 4 (genericity) is settled:** generic over T before 1.0, so 0.5.0, 0.7.0 and 0.8.0 no longer wait on it.
-- **Waits on decisions 5 and 6:** 0.9.0, 0.8.6, 0.8.7. **Decision 1:** 0.9.1. **Decision 7:** 0.8.1, 0.8.2, 0.8.3, 0.8.6. **SUNRISE-II scope:** 0.6.6.
+- **Decision 7 (algorithm fidelity) is settled:** match the paper unless a better method is proven, so 0.8.1, 0.8.2, 0.8.3 and 0.8.6 no longer wait on it. The fixes merge one algorithm at a time.
+- **Waits on decisions 5 and 6:** 0.9.0, 0.8.6, 0.8.7. **Decision 1:** 0.9.1. **SUNRISE-II scope:** 0.6.6.
 
 No decision gates the 0.5.0 opening any more.
 
 ## Decisions waiting on the owner
 
-Seven decisions gated the roadmap. Decisions 2, 3 and 4 are settled, so 0.5 is clear; 1, 5, 6 and 7 gate later minors.
+Seven decisions gated the roadmap. Decisions 2, 3, 4 and 7 are settled, so 0.5 is clear; 1, 5 and 6 gate later minors.
 
 | # | Decision | Options | Blocks |
 | --- | --- | --- | --- |
@@ -261,7 +262,7 @@ Seven decisions gated the roadmap. Decisions 2, 3 and 4 are settled, so 0.5 is c
 | 4 | Scalar and dimension genericity | **Decided 2026-12-14: generic over T before 1.0.** ritk-spatial and the transform and interpolator traits become generic over T (#1277) and the `apply_native` twins are dropped before freeze, building on Gaia's `Grid<T, D>`. ritk-spatial is already const-generic in D, and 0.5.0 types `CoordinateMap` by D. | None (decided) |
 | 5 | 0.x providers in ritk's public API | Wait for Coeus and Aequitas to reach 1.0, or stop re-exporting `coeus_*` from ritk-image and wrap the types. `Image` holds a Coeus tensor, so this decides whether Coeus is part of ritk's 1.0 API or sits behind a ritk wrapper. | 0.9 |
 | 6 | Scope of the 10 unpublished crates | Bring diffusion, tractography, connectome and trk/tck/trx/gifti into the freeze, or mark them internal. Also: conform ritk-trx to the TRX spec (#1212) or drop it. | 0.8, 0.9 |
-| 7 | Algorithm fidelity versus output stability | Fix to the paper (#1178, #1220, #1223, #1245, #1246), which changes outputs, or keep behavior and document the deviation. Includes the held segmentation breaks #1474 and #1475. | 0.8 |
+| 7 | Algorithm fidelity versus output stability | **Decided 2026-12-25: match the published method**, even when outputs change (#1178, #1220, #1223, #1245, #1246). A different algorithm is allowed only where it is proven better or mathematically more accurate, and then its documentation states the proof or the measurement. Each fix merges on its own. | None (decided) |
 
 Two smaller calls: whether the SUNRISE-II de-identification profile (#1335 to #1339) is part of the 1.0 scope, and whether Metis and consus-raster get registry releases so AsterSlice can drop its git pins.
 

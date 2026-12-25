@@ -19,6 +19,12 @@
 - [minor] **Behaviour change:** `joint_label_fusion`, and with it `ritk parcellate` with joint fusion, weighs atlases by how their errors coincide and spreads each voxel's weights over its patch, as Wang et al. 2013 define it. It added the two sums of squares instead, which says nothing about shared errors and gave nearly all the weight to the single closest atlas. Fused labels and confidences change. In the book example's control, three interchangeable atlases now fuse to a Dice of 1.00 on every structure, up from 0.88, 0.95 and 0.91 (#1178).
 - [patch] Ties in `joint_label_fusion` go to the smallest label whatever the atlas order. Rounding in the solve used to decide them (#1178).
 
+## ritk-nifti (unreleased)
+
+### Changed
+
+- [patch] Calibrated image reads select a Hermes SIMD backend once per volume. Calibration still uses a fused binary64 multiply-add followed by one binary32 conversion (#1777).
+
 ## ritk-io (unreleased)
 
 ### Added
