@@ -70,6 +70,9 @@ mod tests_overlay;
 #[path = "tests_recursion.rs"]
 mod tests_recursion;
 #[cfg(test)]
+#[path = "tests_sr_text.rs"]
+mod tests_sr_text;
+#[cfg(test)]
 mod tests_study;
 #[cfg(test)]
 mod tests_table_e1_1;
