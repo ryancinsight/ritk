@@ -153,16 +153,28 @@ fn single_fibre_antipodal_symmetry() -> Result<(), CsdError> {
 }
 
 #[test]
-fn all_coefficients_are_non_negative() -> Result<(), CsdError> {
+fn fod_amplitudes_are_suppressed_non_negative() -> Result<(), CsdError> {
+    // CSD constrains fODF amplitude F(u) = H·f >= 0, NOT SH coefficients f_lm >= 0 (#1220).
     let scheme = scheme(60);
     let response = ResponseFunction::from_tensor(3_000.0, 0.0017, 0.0003, 8)?;
     let config = CsdConfig::new(8, weighting(50.0), NnlsConfig::default())?;
     let signals = tensor_signal(&scheme, [1.0, 0.0, 0.0], 1.0, 0.0017, 0.0003);
     let fod = estimate_fod(&scheme, &signals, &response, &config)?;
 
-    for (i, &c) in fod.coefficients().iter().enumerate() {
-        assert!(c >= 0.0, "coefficient {i} is negative: {c}");
+    let dirs = fibonacci_hemisphere(200);
+    let mut min_amp = f64::INFINITY;
+    let mut max_amp = f64::NEG_INFINITY;
+    for dir in dirs {
+        let val = fod.evaluate_at_direction(dir)?;
+        min_amp = min_amp.min(val);
+        max_amp = max_amp.max(val);
     }
+    assert!(max_amp > 0.0, "expected positive peak amplitude");
+    assert!(
+        min_amp / max_amp > -0.1,
+        "expected suppressed negative lobes, got min/max = {:.4}",
+        min_amp / max_amp
+    );
     Ok(())
 }
 
@@ -594,5 +606,38 @@ fn shape_is_ordered_x_fastest_not_like_image_shape() -> Result<(), CsdError> {
             .is_none(),
         "z = 3 is outside a volume 1 deep in z; a transposed shape would admit it"
     );
+    Ok(())
+}
+
+#[test]
+fn off_axis_fibres_are_recovered_without_coefficient_positivity_bias() -> Result<(), CsdError> {
+    // Regression test for #1220: constraining SH coefficients f_lm >= 0 made
+    // x-axis and diagonal fibres unrepresentable (79 deg and 63 deg errors).
+    let scheme = scheme(64);
+    let response = ResponseFunction::from_tensor(3_000.0, 0.0017, 0.0003, 8)?;
+    let config = CsdConfig::new(8, weighting(50.0), NnlsConfig::default())?;
+    let inv_s3 = 1.0 / 3.0_f64.sqrt();
+
+    for target in [[1.0, 0.0, 0.0], [inv_s3, inv_s3, inv_s3]] {
+        let signals = tensor_signal(&scheme, target, 1.0, 0.0017, 0.0003);
+        let fod = estimate_fod(&scheme, &signals, &response, &config)?;
+        let peaks = fod.find_peaks(60, 120, 0.2)?;
+        assert!(
+            !peaks.is_empty(),
+            "expected peak for target fibre {target:?}"
+        );
+        let p = peaks[0].direction;
+        let dot = (p[0] * target[0] + p[1] * target[1] + p[2] * target[2]).abs();
+        let angle_deg = dot.clamp(0.0, 1.0).acos().to_degrees();
+        assert!(
+            angle_deg < 10.0,
+            "target {target:?}: expected peak within 10 deg, got {angle_deg:.2} deg (peak={p:?})"
+        );
+        // Valid off-axis fODFs require negative even-order SH coefficients.
+        assert!(
+            fod.coefficients().iter().any(|&c| c < 0.0),
+            "target {target:?}: expected some negative SH coefficients in amplitude-constrained CSD"
+        );
+    }
     Ok(())
 }

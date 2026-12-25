@@ -13,14 +13,12 @@
 //! ```
 //!
 //! where `r_l` are the rotational harmonics of the single-fibre response.
-//! RITK assembles the matrix `B_resp = B · diag(κ_l)` and solves
-//!
-//! ```text
-//! min ‖B_resp · f − S/S₀‖₂   subject to   f ≥ 0
-//! ```
-//!
-//! through [`leto_ops::nnls()`].  The result is a non-negative fODF whose peaks
-//! correspond to fibre directions — the input to FOD-based tractography.
+//! RITK assembles the matrix `B_resp = B · diag(κ_l)` and enforces
+//! **fODF amplitude** non-negativity `F(u) = Σ f_lm Y_lm(u) ≥ 0` over a dense
+//! Fibonacci hemisphere of 300 directions via the iterative active-set penalty
+//! scheme of Tournier et al. (2007) (#1220), rather than constraining SH
+//! coefficients `f_lm ≥ 0` (which rules out valid off-z fibres because even-order
+//! SH coefficients such as `f_20 ∝ P₂(cos θ)` are negative for `θ > 54.7°`).
 //!
 //! [Tournier et al. (2007)](https://doi.org/10.1016/j.neuroimage.2007.02.016)
 //!
@@ -44,7 +42,7 @@
 use aequitas::systems::si::quantities::MassDiffusivity;
 use apollo_sht::{real_spherical_harmonic, RealShError, RealSphericalHarmonicBasis};
 use leto::{Array1, Array2};
-use leto_ops::{nnls, NnlsConfig, NnlsResult};
+use leto_ops::NnlsConfig;
 use ritk_diffusion_scheme::{
     diffusivity_from_mm2_per_s, DiffusionWeighting, GradientFrame, GradientScheme,
 };
@@ -828,17 +826,19 @@ impl FodField {
 
 // ── Estimation ────────────────────────────────────────────────────────────────
 
-/// Estimate a non-negative fibre ODF from one voxel's signals via CSD.
+/// Estimate a fibre ODF from one voxel's signals via amplitude-constrained CSD.
 ///
 /// The response function's rotational harmonics `r_l` are combined with the
 /// Apollo real SH design matrix to form the deconvolution matrix
-/// `B_resp = B · diag(κ_l)`, then [`leto_ops::nnls()`] enforces `f ≥ 0`.
+/// `B_resp = B · diag(κ_l)`. Non-negativity is enforced on the **fODF amplitude**
+/// `H · f ≥ 0` over a dense hemisphere of directions using Tournier et al. (2007)
+/// iterative least-squares penalisation of negative lobes (#1220).
 ///
 /// # Errors
 ///
 /// Returns a typed error for count mismatch, non-finite signals, missing b0
 /// or weighted samples, response/basis degree mismatch, invalid baseline,
-/// underdetermined system, or a failed NNLS solve.
+/// underdetermined system, or a failed least-squares solve.
 pub fn estimate_fod(
     scheme: &GradientScheme,
     signals: &[f64],
@@ -908,28 +908,137 @@ pub fn estimate_fod(
 
     let deconv = build_deconvolution_matrix(&design, &basis, response);
 
-    // ── NNLS solve ────────────────────────────────────────────────────────
-    let rhs = Array1::from_vec(dwi_indices.len(), normalized)
-        .map_err(|error| CsdError::NnlsFailed(error.to_string()))?;
-    let nnls_result: NnlsResult = nnls(&deconv.view(), &rhs.view(), config.nnls_config)
-        .map_err(|error| CsdError::NnlsFailed(error.to_string()))?;
-
-    let coefficients = nnls_result
-        .solution
-        .iter()
-        .copied()
-        .collect::<Vec<_>>()
-        .into_boxed_slice();
+    // ── Amplitude-constrained CSD solve (Tournier et al. 2007, #1220) ─────
+    // Constrain fODF amplitude F(u) = H·f ≥ 0 over a dense hemisphere rather
+    // than constraining SH coefficients f_lm ≥ 0 (which forbids off-z fibres).
+    let (coefficients, residual_norm, iterations, converged) =
+        solve_amplitude_constrained_csd(&deconv, &normalized, &basis, config.nnls_config)?;
 
     Ok(FodField {
         coefficients,
         basis,
         baseline_signal,
-        residual_norm: nnls_result.residual_norm,
-        nnls_iterations: nnls_result.iterations,
-        nnls_converged: nnls_result.converged,
+        residual_norm,
+        nnls_iterations: iterations,
+        nnls_converged: converged,
         frame: scheme.frame(),
     })
+}
+
+/// Generate `n` nearly uniform unit directions on the upper hemisphere
+/// (`z >= 0`) using a Fibonacci spiral. Because the CSD basis holds only even
+/// SH degrees, `F(-u) = F(u)` and one hemisphere covers the full sphere.
+fn fibonacci_hemisphere(n: usize) -> Vec<[f64; 3]> {
+    let golden_angle = std::f64::consts::PI * (3.0 - 5.0_f64.sqrt());
+    let mut dirs = Vec::with_capacity(n);
+    for i in 0..n {
+        let z = 1.0 - (i as f64 + 0.5) / n as f64;
+        let r = (1.0 - z * z).max(0.0).sqrt();
+        let phi = golden_angle * i as f64;
+        dirs.push([r * phi.cos(), r * phi.sin(), z]);
+    }
+    dirs
+}
+
+/// Iteratively solve `min ‖B_resp · f − y‖₂` with Tournier et al. (2007)
+/// negative-amplitude penalty rows `λ · H[k, :] · f = 0` for every hemisphere
+/// direction `u_k` whose amplitude falls below `τ · mean(F)`.
+fn solve_amplitude_constrained_csd(
+    deconv: &Array2<f64>,
+    rhs_vec: &[f64],
+    basis: &RealSphericalHarmonicBasis,
+    nnls_config: NnlsConfig,
+) -> Result<(Box<[f64]>, f64, usize, bool), CsdError> {
+    const N_CONSTRAINT_DIRS: usize = 300;
+    const TAU_FRACTION: f64 = 0.1;
+    // Penalty scale matching MRtrix3's unit-amplitude regularisation weight.
+    const LAMBDA: f64 = 1.0;
+
+    let [n_meas, n_coeffs] = deconv.shape();
+    let hemi_dirs = fibonacci_hemisphere(N_CONSTRAINT_DIRS);
+    let h_mat = basis.design_matrix(&hemi_dirs)?;
+
+    let rhs = Array1::from_vec(n_meas, rhs_vec.to_vec())
+        .map_err(|error| CsdError::NnlsFailed(error.to_string()))?;
+
+    // Initial unconstrained least-squares estimate.
+    let mut f = leto_ops::solve_least_squares(&deconv.view(), &rhs.view())
+        .map_err(|error| CsdError::NnlsFailed(error.to_string()))?;
+
+    let max_iters = nnls_config.max_iterations.clamp(1, 50);
+    let mut prev_active: Vec<usize> = Vec::new();
+    let mut active: Vec<usize> = Vec::with_capacity(N_CONSTRAINT_DIRS);
+    let mut amps = vec![0.0_f64; N_CONSTRAINT_DIRS];
+    let mut iterations = 1_usize;
+    let mut converged = false;
+
+    for iter in 1..=max_iters {
+        iterations = iter;
+        let mut amp_sum = 0.0_f64;
+        for (k, amp) in amps.iter_mut().enumerate() {
+            let mut sum = 0.0_f64;
+            for j in 0..n_coeffs {
+                sum += h_mat[[k, j]] * f[j];
+            }
+            *amp = sum;
+            amp_sum += sum;
+        }
+        let mean_amp = amp_sum / N_CONSTRAINT_DIRS as f64;
+        let threshold = TAU_FRACTION * mean_amp.max(0.0);
+
+        active.clear();
+        for (k, &amp) in amps.iter().enumerate() {
+            if amp < threshold {
+                active.push(k);
+            }
+        }
+
+        if active == prev_active {
+            converged = true;
+            break;
+        }
+        prev_active.clone_from(&active);
+
+        if active.is_empty() {
+            converged = true;
+            break;
+        }
+
+        let n_rows = n_meas + active.len();
+        let mut aug = Array2::zeros([n_rows, n_coeffs]);
+        let mut aug_rhs = vec![0.0_f64; n_rows];
+        for i in 0..n_meas {
+            for j in 0..n_coeffs {
+                aug[[i, j]] = deconv[[i, j]];
+            }
+            aug_rhs[i] = rhs_vec[i];
+        }
+        for (offset, &k) in active.iter().enumerate() {
+            let row = n_meas + offset;
+            for j in 0..n_coeffs {
+                aug[[row, j]] = LAMBDA * h_mat[[k, j]];
+            }
+            // aug_rhs[row] is already 0.0.
+        }
+        let aug_rhs_arr = Array1::from_vec(n_rows, aug_rhs)
+            .map_err(|error| CsdError::NnlsFailed(error.to_string()))?;
+        f = leto_ops::solve_least_squares(&aug.view(), &aug_rhs_arr.view())
+            .map_err(|error| CsdError::NnlsFailed(error.to_string()))?;
+    }
+
+    // True data residual norm ‖B_resp · f − y‖₂ (excluding penalty rows).
+    let mut res_sq = 0.0_f64;
+    for (i, &target) in rhs_vec.iter().enumerate().take(n_meas) {
+        let mut pred = 0.0_f64;
+        for j in 0..n_coeffs {
+            pred += deconv[[i, j]] * f[j];
+        }
+        let diff = pred - target;
+        res_sq += diff * diff;
+    }
+
+    let coefficients = f.iter().copied().collect::<Vec<_>>().into_boxed_slice();
+    Ok((coefficients, res_sq.sqrt(), iterations, converged))
 }
 
 /// Build `B_resp = B · diag(κ_l)` where `κ_{l} = 4π/(2l+1) · r_l`.
