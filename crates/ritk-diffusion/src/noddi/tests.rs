@@ -39,9 +39,7 @@ fn noddi_signals(
     odi: f64,
     direction: [f64; 3],
 ) -> Vec<f64> {
-    let kappa = odi_to_kappa(odi);
-    let quad = quadrature_sphere();
-    let c_par = watson_parallel_second_moment(direction, kappa, quad);
+    let watson = Watson::new(direction, odi_to_kappa(odi));
     scheme
         .directions()
         .iter()
@@ -52,10 +50,8 @@ fn noddi_signals(
             }
             let g = entry.direction().to_array();
             let b_d_par = *b.attenuation_exponent(d_parallel()).as_base();
-            let a_ic = watson_stick_from_exponent(b_d_par, g, direction, kappa, quad);
-            let a_ec = watson_hindered_from_exponent(b_d_par, g, direction, f_intra, c_par);
-            let a_iso = (-*b.attenuation_exponent(d_iso()).as_base()).exp();
-            s0 * ((1.0 - f_iso) * (f_intra * a_ic + (1.0 - f_intra) * a_ec) + f_iso * a_iso)
+            let b_d_iso = *b.attenuation_exponent(d_iso()).as_base();
+            s0 * Compartments::new(&watson, g, b_d_par, b_d_iso, f_intra).mix(f_intra, f_iso)
         })
         .collect()
 }
@@ -273,14 +269,13 @@ fn rejects_all_dwi_scheme() {
 fn zero_odi_matches_single_stick_signal() {
     // At ODI ≈ 0 (κ → ∞), the Watson distribution collapses to a delta at μ,
     // so A_ic should match the single-stick signal exp(−b·d_‖·(g·μ)²).
-    let quad = quadrature_sphere();
     let dir = [0.0, 0.0, 1.0];
     let g = [1.0_f64 / 2.0_f64.sqrt(), 0.0, 1.0 / 2.0_f64.sqrt()];
     let b = DiffusionWeighting::from_seconds_per_square_millimeter(1500.0)
         .expect("b=1500 must be valid");
 
     let b_d_par = *b.attenuation_exponent(d_parallel()).as_base();
-    let watson = watson_stick_from_exponent(b_d_par, g, dir, odi_to_kappa(0.01), quad);
+    let watson = Watson::new(dir, odi_to_kappa(0.0)).sticks(b_d_par, g);
     let single = (-b_d_par * dot3(g, dir).powi(2)).exp();
 
     assert!(
@@ -292,14 +287,12 @@ fn zero_odi_matches_single_stick_signal() {
 #[test]
 fn extra_neurite_hindered_tensor_is_anisotropic_with_tortuosity() {
     // Zhang et al. (2012) eq. 4: d_perp = d_par * (1 - f_intra), aligned at ODI -> 0.
-    let quad = quadrature_sphere();
     let mu = [1.0, 0.0, 0.0];
     let b_d_par = 2000.0 * 1.7e-3;
     let f_intra = 0.6;
-    let c_par_aligned = watson_parallel_second_moment(mu, odi_to_kappa(0.005), quad);
-    let a_par = watson_hindered_from_exponent(b_d_par, mu, mu, f_intra, c_par_aligned);
-    let a_perp =
-        watson_hindered_from_exponent(b_d_par, [0.0, 1.0, 0.0], mu, f_intra, c_par_aligned);
+    let aligned = Watson::new(mu, odi_to_kappa(0.005));
+    let a_par = aligned.hindered(b_d_par, mu, f_intra);
+    let a_perp = aligned.hindered(b_d_par, [0.0, 1.0, 0.0], f_intra);
 
     assert!(
         a_perp > a_par,
@@ -311,9 +304,8 @@ fn extra_neurite_hindered_tensor_is_anisotropic_with_tortuosity() {
     assert!((a_perp - expected_perp).abs() < 0.02);
 
     // f_intra = 0 => isotropic d_par regardless of gradient direction.
-    let a_iso_par = watson_hindered_from_exponent(b_d_par, mu, mu, 0.0, c_par_aligned);
-    let a_iso_perp =
-        watson_hindered_from_exponent(b_d_par, [0.0, 1.0, 0.0], mu, 0.0, c_par_aligned);
+    let a_iso_par = aligned.hindered(b_d_par, mu, 0.0);
+    let a_iso_perp = aligned.hindered(b_d_par, [0.0, 1.0, 0.0], 0.0);
     assert!((a_iso_par - a_iso_perp).abs() < 1e-12);
     assert!((a_iso_par - expected_par).abs() < 1e-12);
 }
