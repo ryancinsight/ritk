@@ -54,6 +54,10 @@
 
 ## ritk-snap (unreleased)
 
+### Changed
+
+- [patch] Slices look each colour up in a table of 256 instead of evaluating the colour map per pixel. A 512 × 512 slice renders in 2.7 ms instead of 7.7 ms, and a fused one in 18.9 ms instead of 26.8 ms, with identical pixels (#1767).
+
 ### Fixed
 
 - [patch] The clinical overlay writes "Date:" before the study date only. A series description or modality with the same text was labelled as a date too (#1766).
