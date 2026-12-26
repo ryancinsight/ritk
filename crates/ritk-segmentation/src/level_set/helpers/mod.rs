@@ -1,6 +1,8 @@
 //! Single source of truth (SSOT) for level-set numerical primitives.
 
+pub mod edges;
 pub mod evolve;
+pub mod front;
 pub mod grid;
 pub mod indexing;
 pub mod math;
