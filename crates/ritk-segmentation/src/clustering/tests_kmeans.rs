@@ -441,7 +441,7 @@ fn large_same_sign_samples_compute_without_overflow() {
         labels
             .data_slice()
             .expect("invariant: contiguous host storage"),
-        &[1.0, 1.0, 0.0, 0.0]
+        &[0.0, 0.0, 1.0, 1.0]
     );
 }
 

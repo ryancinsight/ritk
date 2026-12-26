@@ -1,5 +1,11 @@
 //! Physical units accepted for a manually measured reference.
 
+use aequitas::systems::si::{
+    quantities::Length,
+    units::{Inch, Millimeter},
+};
+use num_traits::ToPrimitive;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CalibrationUnit {
     Millimetres,
@@ -13,8 +19,7 @@ pub(crate) enum CalibrationInputError {
     OutsideRange,
 }
 
-const MILLIMETRES_PER_INCH: f32 = 25.4;
-const FRENCH_PER_MILLIMETRE: f32 = 3.0;
+const FRENCH_PER_MILLIMETRE: f64 = 3.0;
 
 impl CalibrationUnit {
     pub(crate) const fn label(self) -> &'static str {
@@ -39,7 +44,7 @@ impl CalibrationUnit {
 
     /// Converts the entered reference to the annotation distance precision.
     ///
-    /// One inch is exactly 25.4 mm (NIST, SI Units – Length, FAQ):
+    /// One inch is exactly 25.4 mm via `aequitas` (NIST, SI Units – Length, FAQ):
     /// <https://www.nist.gov/pml/owm/si-units-length>.
     /// French size is three times the outer diameter in mm (EAUN 2024,
     /// section 5.2.2):
@@ -48,11 +53,18 @@ impl CalibrationUnit {
         if !distance.is_finite() || distance <= 0.0 {
             return Err(CalibrationInputError::InvalidDistance);
         }
-        let millimetres = match self {
-            Self::Millimetres => distance,
-            Self::Inches => distance * MILLIMETRES_PER_INCH,
-            Self::French => distance / FRENCH_PER_MILLIMETRE,
+        let distance_f64 = f64::from(distance);
+        let length = match self {
+            Self::Millimetres => Length::<f64>::from_unit::<Millimeter>(distance_f64),
+            Self::Inches => Length::<f64>::from_unit::<Inch>(distance_f64),
+            Self::French => {
+                Length::<f64>::from_unit::<Millimeter>(distance_f64 / FRENCH_PER_MILLIMETRE)
+            }
         };
+        let millimetres = length
+            .in_unit::<Millimeter>()
+            .to_f32()
+            .ok_or(CalibrationInputError::OutsideRange)?;
         if !millimetres.is_finite() || millimetres <= 0.0 {
             return Err(CalibrationInputError::OutsideRange);
         }

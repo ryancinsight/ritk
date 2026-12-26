@@ -13,12 +13,12 @@ use coeus_nn::module::Module;
 use coeus_nn::Linear;
 use coeus_ops::{BackendOps, CpuBackend};
 use coeus_tensor::Tensor;
+use tyche_core::{Counter, Seed, SplitMix64, UserDomain};
 
-/// Base seed for deterministic Kaiming initialization; the odd increment
-/// (golden-ratio constant) decorrelates successive projections' weight draws.
+/// Base seed for deterministic Kaiming initialization.
 const INIT_SEED: u64 = 0x5342_4D53; // "SSMS"
-/// Golden-ratio odd increment for per-layer seed advancement.
-const SEED_STEP: u64 = 0x9E37_79B9_7F4A_7C15;
+/// Stable Tyche stream domain separating SSM projection seed derivation.
+type SsmInitDomain = UserDomain<{ u64::from_le_bytes(*b"rtkssmn1") }>;
 
 /// Configuration for [`SelectiveStateSpace`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,13 +103,15 @@ where
         let backend = B::default();
         let inner_dim = config.input_dim * config.expand_factor;
 
-        let mut current = seed;
+        let base_seed = Seed::new(seed);
+        let mut projection_index = 0_u64;
         // Each projection used to be built and then re-initialized, because
         // `Linear::new` left every weight at 1.0 (coeus ADR 0067). `with_seed`
-        // draws them directly and keeps the same per-projection seed walk.
+        // draws them directly using Tyche counter-addressed seed derivation.
         let mut make_linear = |in_features: usize, out_features: usize| {
-            current = current.wrapping_add(SEED_STEP);
-            Linear::<f32, B>::with_seed(in_features, out_features, true, current)
+            let drawn = Counter::<SsmInitDomain, SplitMix64>::word(base_seed, projection_index, 0);
+            projection_index += 1;
+            Linear::<f32, B>::with_seed(in_features, out_features, true, drawn)
                 .expect("invariant: SSM projection fan is positive")
         };
 
