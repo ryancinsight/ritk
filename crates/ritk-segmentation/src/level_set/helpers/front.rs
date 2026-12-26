@@ -141,7 +141,11 @@ pub(crate) fn evolve_to_convergence<M: Convergence>(
     let mut next = phi.clone();
     let mut accum = vec![0.0_f64; nz];
 
-    for _ in 0..schedule.max_iterations.saturating_mul(steps.count) {
+    // Measure elapsed time in units of the explicit stability limit so
+    // splitting or halving the requested step does not double the frequency.
+    let interval = (8.0 / (steps.dt * bounds.rate(grid))).ceil() as usize;
+    let iterations = schedule.max_iterations.saturating_mul(steps.count);
+    for step in 1..=iterations {
         let current = &phi;
         evolve_slices_with_metric(&mut next, &mut accum, slice_len, |z, slice| {
             let mut local = 0.0;
@@ -159,8 +163,46 @@ pub(crate) fn evolve_to_convergence<M: Convergence>(
         if M::converged(&accum, phi.len(), schedule.time_step, schedule.tolerance) {
             break;
         }
+        if step < iterations && step.is_multiple_of(interval.max(1)) {
+            maintain_distance(&mut phi, &mut next, grid);
+        }
     }
     Ok(phi)
+}
+
+/// Freeze interpolated crossings, then relax three layers of neighbours.
+/// The two evolution buffers alternate. No third image, active lists or
+/// per-voxel labels. Only the PDE update enters either convergence metric.
+fn maintain_distance(phi: &mut [f64], next: &mut [f64], grid: Grid) {
+    let [nz, ny, nx] = grid.dims;
+    if phi.is_empty() || !phi.iter().any(|&v| (v < 0.0) != (phi[0] < 0.0)) {
+        return;
+    }
+    let spacing = grid.per_mm.map(f64::recip);
+    let limit = [nz, ny, nx]
+        .into_iter()
+        .zip(spacing)
+        .filter(|&(n, _)| n > 1)
+        .map(|(_, h)| 4.0 * h)
+        .fold(0.0, f64::max);
+    let pass = |src: &[f64], dst: &mut [f64], seed: bool| {
+        moirai::for_each_chunk_mut_enumerated_with::<moirai::Adaptive, _, _>(
+            dst,
+            ny * nx,
+            |z, slice| {
+                for (y, row) in slice.chunks_exact_mut(nx).enumerate() {
+                    for (x, out) in row.iter_mut().enumerate() {
+                        let stencil = Stencil::new(src, grid, [z, y, x]);
+                        *out = stencil.redistance(spacing, seed).clamp(-limit, limit);
+                    }
+                }
+            },
+        );
+    };
+    pass(phi, next, true);
+    pass(next, phi, false);
+    pass(phi, next, false);
+    pass(next, phi, false);
 }
 
 /// Weights of the terms in [`edge_driven`] and [`speed_driven`].

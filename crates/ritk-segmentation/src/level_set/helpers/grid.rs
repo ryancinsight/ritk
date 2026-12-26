@@ -85,6 +85,23 @@ impl<'a> Stencil<'a> {
         }
     }
 
+    /// Signed distance update with the same boundary rule as evolution.
+    #[inline]
+    pub(crate) fn redistance(&self, spacing: [f64; 3], seed: bool) -> f64 {
+        let neighbours = [0, 1, 2].map(|a| {
+            [
+                (self.before[a] != 0).then(|| self.field[self.centre - self.before[a]]),
+                (self.after[a] != 0).then(|| self.field[self.centre + self.after[a]]),
+            ]
+        });
+        ritk_filter::reinitialize_level_set::redistance_sample(
+            self.field[self.centre],
+            neighbours,
+            spacing,
+            seed,
+        )
+    }
+
     /// Central differences along z, y and x.
     #[inline(always)]
     pub(crate) fn gradient(&self) -> [f64; 3] {

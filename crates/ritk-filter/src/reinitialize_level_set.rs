@@ -38,6 +38,69 @@ fn seed_distance(mut node: [f64; 3]) -> Option<f64> {
     (dsum > 0.0).then(|| 1.0 / dsum.sqrt())
 }
 
+/// One unit-speed relaxation of a signed distance field in physical units.
+///
+/// Supply the two adjacent values per axis, using None at a
+/// boundary. On the first pass interpolate the zero crossing on cut edges.
+/// On later passes keep these seeds fixed and propagate their distances
+/// by the same upwind quadratic as fast marching. This local operation
+/// needs no heap, label image or conversion to a binary mask.
+///
+/// The caller supplies finite values and positive physical spacing.
+#[must_use]
+#[inline]
+pub fn redistance_sample(
+    centre: f64,
+    neighbours: [[Option<f64>; 2]; 3],
+    spacing: [f64; 3],
+    seed: bool,
+) -> f64 {
+    if centre == 0.0 {
+        return centre;
+    }
+    let mut cuts = [f64::MAX; 3];
+    let mut adjacent = false;
+    let mut nodes = [(f64::MAX, 0); 3];
+    for (axis, &[lo, hi]) in neighbours.iter().enumerate() {
+        let near = match (lo, hi) {
+            (Some(a), Some(b)) if centre < 0.0 => a.max(b),
+            (Some(a), Some(b)) => a.min(b),
+            (Some(a), None) | (None, Some(a)) => a,
+            (None, None) => continue,
+        };
+        if near == 0.0 || near.is_sign_negative() != centre.is_sign_negative() {
+            if !seed {
+                return centre;
+            }
+            adjacent = true;
+            cuts[axis] = centre / (centre - near) * spacing[axis];
+        } else if seed && lo != hi {
+            // Include the tangential slope for oblique planes. Ignoring an
+            // uncut axis overestimates distance and shifts a tilted front.
+            let span = hi.unwrap_or(centre) - lo.unwrap_or(centre);
+            let width = if lo.is_some() && hi.is_some() {
+                2.0
+            } else {
+                1.0
+            };
+            cuts[axis] = (centre / span).abs() * width * spacing[axis];
+        }
+        nodes[axis] = (near.abs(), axis);
+    }
+    let magnitude = if adjacent {
+        seed_distance(cuts).unwrap_or(centre.abs())
+    } else if seed {
+        return centre;
+    } else {
+        crate::fast_marching::arrival(nodes, spacing, 1.0)
+    };
+    if magnitude > 0.0 && magnitude.is_finite() {
+        magnitude.copysign(centre)
+    } else {
+        centre
+    }
+}
+
 fn validate_finite_input(values: &[f32], level: f64) -> Result<()> {
     ensure!(
         level.is_finite(),
