@@ -7688,9 +7688,10 @@ def test_cmake_scalar_chan_and_vese_convergence():
 def test_cmake_sato_line_filter_parity_vs_numpy():
     """SatoLineFilter (FRANGI-QA-01): parity vs NumPy analytical response.
 
-    Computes eigenvalues on a synthetic 3-D Gaussian tube using SimpleITK's
+    Computes eigenvalues on two Gaussian blobs in line using SimpleITK's
     HessianRecursiveGaussian, then implements the Sato line response
-    equations in NumPy and compares against ritk.filter.sato_line_filter.
+    equations in NumPy and compares against ritk.filter.sato_line_filter. The
+    brightness changes along the line, so that every parameter matters.
     """
     if not hasattr(ritk.filter, "sato_line_filter"):
         pytest.skip("sato_line_filter not bound in ritk")
@@ -7702,7 +7703,9 @@ def test_cmake_sato_line_filter_parity_vs_numpy():
     profile = _np.exp(-0.5 * ((yy - 16) ** 2 + (zz - 16) ** 2) / 2.0**2).astype(
         _np.float32
     )
-    arr = _np.broadcast_to(profile[:, :, _np.newaxis], (nz, ny, nx)).copy()
+    xx = _np.arange(nx)
+    along_x = sum(_np.exp(-0.5 * ((xx - at) / 3.0) ** 2) for at in (11, 21))
+    arr = (profile[:, :, _np.newaxis] * along_x).astype(_np.float32)
 
     # Compute Hessian manually using SimpleITK RecursiveGaussianImageFilter
     try:
@@ -7749,56 +7752,33 @@ def test_cmake_sato_line_filter_parity_vs_numpy():
     # Solve eigenvalues analytically using numpy (ascending order)
     eigs = _np.linalg.eigvalsh(H_matrix)  # shape (N, 3)
 
-    # Sort by absolute values ascending: |λ₁| <= |λ₂| <= |λ₃|
-    sort_idx = _np.argsort(_np.abs(eigs), axis=1)
-    eigs_abs_sorted = _np.take_along_axis(eigs, sort_idx, axis=1)
-    lam1, lam2, lam3 = eigs_abs_sorted[:, 0], eigs_abs_sorted[:, 1], eigs_abs_sorted[:, 2]
-
-    # Scale-normalize by σ²
-    sigma2 = sigma * sigma
-    lam1 = lam1 * sigma2
-    lam2 = lam2 * sigma2
-    lam3 = lam3 * sigma2
-
-    # Sato response calculation: alpha = 0.5, polarity = "bright"
+    # Scale-normalized by σ², with ITK's constants, for l1 >= l2 >= l3:
+    # lc = -l2, lc * exp(-l1^2 / (2 (a lc)^2)), a = 0.5 for l1 <= 0 and 2 above.
     alpha = 0.5
-    valid = (lam2 < 0.0) & (lam3 < 0.0)
-    sato_ref = _np.zeros_like(lam3)
+    l2, l1 = eigs[:, 1] * sigma**2, eigs[:, 2] * sigma**2
+    lc = _np.maximum(-l2, 0.0)
+    width = _np.where(l1 <= 0.0, alpha, 2.0) * _np.maximum(lc, 1e-30)
+    sato_ref = lc * _np.exp(-0.5 * (l1 / width) ** 2)
 
-    l1 = lam1[valid]
-    l2 = lam2[valid]
-    l3 = lam3[valid]
+    # The generalised measure (1998, eq. 16), with three different parameters.
+    g23, g12, dip = 0.5, 1.0, 0.25
+    l3 = eigs[:, 0] * sigma**2
+    along = 1 + _np.where(l1 <= 0.0, 1.0, -dip) * l1 / _np.maximum(lc, 1e-30)
+    line = (lc > 0) & (along > 0)
+    general_ref = _np.zeros_like(lc)
+    general_ref[line] = (
+        -l3[line] * (l2[line] / l3[line]) ** g23 * along[line] ** g12
+    )
 
-    abs_l3 = _np.abs(l3)
-    ratio = l2 / l3
-    shape_term = _np.power(ratio, alpha)
-
-    perp_term = _np.ones_like(l1)
-    pos_l1 = l1 > 0
-    if _np.any(pos_l1):
-        denom = 2.0 * (alpha * l2[pos_l1]) ** 2
-        val = _np.zeros_like(l1[pos_l1])
-        nz_denom = denom > 1e-30
-        val[nz_denom] = _np.exp(- (l1[pos_l1][nz_denom] ** 2) / denom[nz_denom])
-        perp_term[pos_l1] = val
-
-    sato_ref[valid] = abs_l3 * shape_term * perp_term
-
-    # ritk Sato line filter execution
     ri = ritk.Image(_np.ascontiguousarray(arr))
-    ro = ritk.filter.sato_line_filter(ri, scales=[sigma], alpha=alpha, polarity="bright")
-    r_arr = _np.asarray(ro.to_numpy(), _np.float64).ravel()
-
-    # Compare
-    r_c = r_arr - r_arr.mean()
-    s_c = sato_ref - sato_ref.mean()
-    pearson = float(
-        _np.dot(r_c, s_c)
-        / (_np.sqrt(_np.dot(r_c, r_c) * _np.dot(s_c, s_c)) + 1e-12)
-    )
-    assert pearson >= 0.99, (
-        f"SatoLineFilter vs NumPy-reference Pearson={pearson:.4f} < 0.99"
-    )
+    for reference, options in [
+        (sato_ref, {"alpha": alpha, "alpha2": 2.0}),
+        (general_ref, {"generalized": (g23, g12, dip)}),
+    ]:
+        ro = ritk.filter.sato_line_filter(ri, scales=[sigma], polarity="bright", **options)
+        r_arr = _np.asarray(ro.to_numpy(), _np.float64).ravel()
+        worst = _np.abs(r_arr - reference).max() / reference.max()
+        assert worst < 1e-3, f"SatoLineFilter {options}: relative difference {worst:.2e}"
 
 
 def test_cmake_frangi_vesselness_multiscale_max_parity():

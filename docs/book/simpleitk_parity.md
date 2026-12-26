@@ -77,9 +77,6 @@ What "covered" means here — and what it does not:
 These are open issues, named here so the coverage figures above are not
 read as equivalence:
 
-- **#1245** — the Sato vesselness filter is present but is not Sato 1998:
-  `f(λ₁) = 1` for `λ₁ ≤ 0` (no blob suppression) and the `λ₁ > 0` branch
-  uses the wrong exponent.
 - **#1246** — min/max curvature flow deliberately differs from released ITK
   (5.4.8), which divides the time step by R² and, in 3-D, samples its threshold
   at angles that are not perpendicular to the gradient. RITK steps by

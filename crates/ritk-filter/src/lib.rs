@@ -114,7 +114,7 @@ pub use edge::{
     ZeroCrossingBasedEdgeDetectionFilter,
 };
 pub use vesselness::{
-    FrangiConfig, FrangiVesselnessFilter, SatoConfig, SatoLineFilter, VesselPolarity,
+    FrangiConfig, FrangiVesselnessFilter, LineMeasure, SatoConfig, SatoLineFilter, VesselPolarity,
 };
 
 // ── Frequency domain & deconvolution ─────────────────────────────────────────

@@ -407,6 +407,10 @@ fraction or dispersion index that reaches its limit is held there while the
 misfit pushes it outwards. The fit starts from the best of 20 pairs of
 neurite density and dispersion along DTI's principal direction.
 
+Use at least two shells. With one, different neurite densities explain the
+signal almost equally well, and the fit can settle on the wrong one even
+where `converged()` is true.
+
 ### Configuration
 
 ```rust,ignore

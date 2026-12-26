@@ -2,6 +2,7 @@
 
 pub mod frangi;
 pub mod hessian;
+mod line_measure;
 pub mod sato;
 
 use serde::{Deserialize, Serialize};
@@ -22,4 +23,5 @@ pub enum VesselPolarity {
 
 pub use frangi::{FrangiConfig, FrangiVesselnessFilter};
 pub use hessian::compute_hessian;
+pub use line_measure::LineMeasure;
 pub use sato::{SatoConfig, SatoLineFilter};

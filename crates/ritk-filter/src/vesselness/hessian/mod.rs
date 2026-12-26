@@ -180,12 +180,8 @@ pub fn symmetric_3x3_eigenvalues(h: [f32; 6]) -> [f32; 3] {
         let p2 = (m00 - q) * (m00 - q) + (m11 - q) * (m11 - q) + (m22 - q) * (m22 - q) + 2.0 * p1;
         let p = (p2 / 6.0).sqrt();
 
-        if p < f64::EPSILON {
-            // Matrix is numerically a scalar multiple of identity.
-            return [q as f32, q as f32, q as f32];
-        }
-
-        // B = (M − q·I) / p  (symmetric, Frobenius norm ≈ √6)
+        // B = (M − q·I) / p  (symmetric, Frobenius norm ≈ √6). `p` cannot be zero:
+        // the square of a non-zero `f32` does not underflow in `f64`.
         let b00 = (m00 - q) / p;
         let b01 = m01 / p;
         let b02 = m02 / p;

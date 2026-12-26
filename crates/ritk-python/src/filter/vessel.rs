@@ -4,7 +4,7 @@ use crate::errors::{RitkPyError, RitkResult};
 use crate::image::{into_py_image, PyImage};
 use coeus_core::MoiraiBackend;
 use pyo3::prelude::*;
-use ritk_filter::vesselness::{FrangiConfig, SatoConfig, VesselPolarity};
+use ritk_filter::vesselness::{FrangiConfig, LineMeasure, SatoConfig, VesselPolarity};
 use ritk_filter::{FrangiVesselnessFilter, SatoLineFilter};
 use std::sync::Arc;
 
@@ -103,31 +103,48 @@ pub fn frangi_vesselness(
 /// Args:
 /// image: Input PyImage.
 /// scales: List of Gaussian σ values (physical units, mm). Default [1.0, 2.0, 3.0].
-/// alpha: Cross-section anisotropy exponent [0.5, 2.0]. Default 0.5.
+/// alpha: Tolerance α₁ towards blobs. Default 0.5, as in ITK.
 /// polarity: Vessel polarity: "bright" (default) or "dark".
 ///     "bright" detects bright tubes on dark background.
 ///     "dark" detects dark tubes on bright background.
+/// alpha2: Tolerance α₂ towards dips along a line. Default 2.0, as in ITK.
+/// generalized: (gamma23, gamma12, alpha) selects the generalised line measure of
+///     the paper (eq. 16) instead of alpha and alpha2. The paper recommends
+///     (1.0, 1.0, 0.25), or (0.5, 0.5, 0.25) where cross-sections vary in shape.
 ///
 /// Returns:
 /// Line-enhanced PyImage with identical shape and metadata.
 ///
 /// Raises:
-/// RuntimeError: on tensor extraction failure.
+/// RuntimeError: for a parameter outside its range, or on tensor extraction failure.
 #[pyfunction]
-#[pyo3(signature = (image, scales=None, alpha=0.5, polarity=PyVesselPolarity::Bright))]
+#[pyo3(signature = (image, scales=None, alpha=0.5, polarity=PyVesselPolarity::Bright, alpha2=2.0, generalized=None))]
 pub fn sato_line_filter(
     py: Python<'_>,
     image: &PyImage,
     scales: Option<Vec<f64>>,
     alpha: f64,
     polarity: PyVesselPolarity,
+    alpha2: f64,
+    generalized: Option<(f64, f64, f64)>,
 ) -> RitkResult<PyImage> {
     let image = Arc::clone(&image.inner);
     let backend = MoiraiBackend;
+    let measure = match generalized {
+        Some((gamma23, gamma12, alpha)) => LineMeasure::Generalized {
+            gamma23,
+            gamma12,
+            alpha,
+        },
+        None => LineMeasure::Gaussian {
+            alpha1: alpha,
+            alpha2,
+        },
+    };
     py.detach(|| {
         let filter = SatoLineFilter::new(SatoConfig {
             scales: scales.unwrap_or_else(|| vec![1.0, 2.0, 3.0]),
-            alpha,
+            measure,
             polarity: VesselPolarity::from(polarity),
         });
         filter

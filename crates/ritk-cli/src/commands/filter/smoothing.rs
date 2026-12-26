@@ -210,7 +210,7 @@ pub(super) fn run_sato(args: &FilterArgs) -> Result<()> {
 
     let config = SatoConfig {
         scales,
-        alpha: args.vesselness.alpha,
+        measure: args.vesselness.line_measure()?,
         polarity: ritk_filter::vesselness::VesselPolarity::Bright,
     };
     let filter = SatoLineFilter::new(config);
@@ -219,9 +219,9 @@ pub(super) fn run_sato(args: &FilterArgs) -> Result<()> {
     write_image(&args.output, &filtered, output_format)?;
 
     println!(
-        "Applied sato (scales={:?}, alpha={}) to {} -> {}",
+        "Applied sato (scales={:?}, {:?}) to {} -> {}",
         filter.config.scales,
-        args.vesselness.alpha,
+        filter.config.measure,
         args.input.display(),
         args.output.display()
     );

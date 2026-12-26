@@ -138,8 +138,11 @@ def sato_line_filter(
     image: Image,
     scales: list[float] | None = None,
     alpha: float = 0.5,
-    bright_tubes: bool = True,
-) -> Image: ...
+    polarity: Literal["bright", "dark"] = "bright",
+    alpha2: float = 2.0,
+    generalized: tuple[float, float, float] | None = None,
+) -> Image:
+    """Multi-scale line filter of Sato et al. alpha and alpha2 are ITK's Hessian3DToVesselnessMeasureImageFilter constants; generalized = (gamma23, gamma12, alpha) selects eq. 16 of the 1998 paper instead."""
 def rescale_intensity(
     image: Image,
     out_min: float = 0.0,
