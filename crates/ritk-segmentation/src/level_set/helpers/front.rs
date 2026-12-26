@@ -147,7 +147,7 @@ pub(crate) fn evolve_to_convergence<M: Convergence>(
 
     // Measure elapsed time in units of the explicit stability limit so
     // splitting or halving the requested step does not double the frequency.
-    let interval = (8.0 / (steps.dt * bounds.rate(grid))).ceil() as usize;
+    let interval = (12.0 / (steps.dt * bounds.rate(grid))).ceil() as usize;
     let iterations = schedule.max_iterations.saturating_mul(steps.count);
     for step in 1..=iterations {
         let current = &phi;
@@ -215,7 +215,7 @@ fn maintain_distance(phi: &mut [f64], next: &mut [f64], grid: Grid) {
         .into_iter()
         .zip(spacing)
         .filter(|&(n, _)| n > 1)
-        .map(|(_, h)| 4.0 * h)
+        .map(|(n, h)| (0.5 * (n - 1) as f64).clamp(1.0, 10.0) * h)
         .fold(0.0, f64::max);
     let pass = |src: &[f64], dst: &mut [f64], initial: Option<f64>| {
         moirai::for_each_chunk_mut_enumerated_with::<moirai::Adaptive, _, _>(
@@ -237,6 +237,10 @@ fn maintain_distance(phi: &mut [f64], next: &mut [f64], grid: Grid) {
     pass(phi, next, None);
     pass(next, phi, None);
 }
+
+#[cfg(test)]
+#[path = "tests_distance.rs"]
+mod tests_distance;
 
 /// Weights of the terms in [`edge_driven`] and [`speed_driven`].
 #[derive(Clone, Copy, Debug)]
@@ -268,6 +272,9 @@ pub(crate) fn edge_driven<M: Convergence>(
         advection,
     };
     evolve_to_convergence::<M>(phi, grid, schedule, bounds, |i, stencil| {
+        if stencil.flat() {
+            return 0.0;
+        }
         let g = edges.g[i];
         let outward = weights.propagation * g;
         weights.curvature * g * stencil.curvature_flow() - outward * stencil.upwind(outward)
@@ -290,6 +297,9 @@ pub(crate) fn speed_driven<M: Convergence>(
         advection: 0.0,
     };
     evolve_to_convergence::<M>(phi, grid, schedule, bounds, |i, stencil| {
+        if stencil.flat() {
+            return 0.0;
+        }
         let inward = weights.propagation * speed[i];
         weights.curvature * stencil.curvature_flow() + inward * stencil.upwind(-inward)
     })

@@ -85,7 +85,13 @@ impl<'a> Stencil<'a> {
         }
     }
 
-    /// Signed distance update with the same boundary rule as evolution.
+    /// Every term in both front equations vanishes on a flat stencil.
+    #[inline]
+    pub(crate) fn flat(&self) -> bool {
+        self.backward == [0.0; 3] && self.forward == [0.0; 3]
+    }
+
+    /// Signed distance update on the physical grid.
     #[inline]
     pub(crate) fn redistance(&self, spacing: [f64; 3], limit: Option<f64>) -> f64 {
         let neighbours = [0, 1, 2].map(|a| {

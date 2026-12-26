@@ -8,7 +8,7 @@ use std::time::Instant;
 #[global_allocator]
 static ALLOCATOR: PeakTrackingAllocator = PeakTrackingAllocator;
 
-fn solve(old: bool, grid: Grid, phi: Vec<f64>, edges: &EdgeFields, steps: usize) -> Vec<f64> {
+fn solve(old: bool, grid: Grid, phi: Vec<f64>, edges: &EdgeFields, steps: usize, gac: bool) -> Vec<f64> {
     macro_rules! run {
         ($engine:ident) => {
             $engine::edge_driven::<$engine::MaxAbsRate>(
@@ -22,7 +22,7 @@ fn solve(old: bool, grid: Grid, phi: Vec<f64>, edges: &EdgeFields, steps: usize)
                 $engine::Weights {
                     propagation: 0.85,
                     curvature: 1.0,
-                    advection: 0.0,
+                    advection: if gac { 1.0 } else { 0.0 },
                 },
                 edges,
             )
@@ -39,9 +39,15 @@ fn solve(old: bool, grid: Grid, phi: Vec<f64>, edges: &EdgeFields, steps: usize)
 #[test]
 fn sparse_field_reference() {
     let root = std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").expect("reference path"));
-    for (name, spacing) in [("iso", [1.0; 3]), ("aniso", [2.0, 1.0, 0.75])] {
+    for (name, spacing) in [
+        ("shape-iso", [1.0; 3]),
+        ("shape-aniso", [1.5, 1.0, 0.875]),
+        ("gac-iso", [1.0; 3]),
+        ("gac-aniso", [1.5, 1.0, 0.875]),
+    ] {
+        let gac = name.starts_with("gac");
         let grid = Grid {
-            dims: [17, 33, 41],
+            dims: [25; 3],
             per_mm: spacing.map(f64::recip),
         };
         let load = |tag| std::fs::read(root.join(format!("{name}.{tag}"))).expect("ITK fixture");
@@ -56,17 +62,26 @@ fn sparse_field_reference() {
         let target = reference.iter().filter(|&&v| v == 1).count();
         assert_eq!(reference.len(), grid.len());
         let phi = floats("phi");
-        let edges = EdgeFields {
-            g: floats("speed"),
-            gradient: vec![[0.0; 3]; grid.len()],
-        };
+        let g = floats("speed");
+        let gradient = super::grid::map_stencils(&g, grid, |s| s.gradient());
+        let edges = EdgeFields { g, gradient };
         for old in [true, false] {
-            let field = solve(old, grid, phi.clone(), &edges, 2000);
+            let field = solve(old, grid, phi.clone(), &edges, 2000, gac);
             assert!(field.iter().all(|v| v.is_finite()));
             let count = field.iter().filter(|&&v| v < 0.0).count();
             let overlap = field.iter().zip(&reference).filter(|&(v, m)| *v < 0.0 && *m == 1).count();
             let dice = 2.0 * overlap as f64 / (count + target) as f64;
-            println!("ITK {name} old={old} n={count} expected={target} dice={dice}");
+            let radius = field.iter().enumerate().filter(|(_, v)| **v < 0.0).map(|(i, _)| {
+                let xyz = [i / 625, i / 25 % 25, i % 25];
+                (0..3).map(|a| ((xyz[a] as f64 - 12.0) * spacing[a]).powi(2)).sum::<f64>().sqrt()
+            }).fold(0.0, f64::max);
+            println!("ITK {name} old={old} n={count} expected={target} dice={dice} radius={radius}");
+            if !old && gac {
+                assert!(dice > 0.85 && radius < 8.5);
+            }
+            if !old && !gac {
+                assert!(radius > 8.5 && count > 0 && target > 0);
+            }
         }
     }
 }
@@ -84,10 +99,10 @@ fn paired_time_and_heap() {
     }).collect();
     let mut times = [[0.0; 5]; 2];
     for old in [true, false] {
-        drop(solve(old, grid, phi.clone(), &edges, 40));
+        drop(solve(old, grid, phi.clone(), &edges, 40, false));
         let (_, idle) = peak_bytes_during(|| ());
         let ((field, calls), peak) = peak_bytes_during(|| {
-            allocations_during(|| solve(old, grid, phi.clone(), &edges, 40))
+            allocations_during(|| solve(old, grid, phi.clone(), &edges, 40, false))
         });
         let heap = peak.saturating_sub(idle);
         println!("heap old={old} bytes={heap} calls={calls}");
@@ -97,7 +112,7 @@ fn paired_time_and_heap() {
     for round in 0..5 {
         for old in [round % 2 == 0, round % 2 != 0] {
             let start = Instant::now();
-            let field = solve(old, grid, phi.clone(), &edges, 40);
+            let field = solve(old, grid, phi.clone(), &edges, 40, false);
             times[usize::from(old)][round] = start.elapsed().as_secs_f64();
             std::hint::black_box(field);
         }

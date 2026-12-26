@@ -1,0 +1,103 @@
+use super::{edge_driven, maintain_distance, EdgeFields, Grid, MaxAbsRate, Schedule, Weights};
+
+#[test]
+fn subvoxel_plane_is_independent_of_scale_spacing_and_axis() {
+    for axis in 0..3 {
+        let mut dims = [3; 3];
+        dims[axis] = 15;
+        let mut per_mm = [2.0; 3];
+        per_mm[axis] = 1.0 / 3.0;
+        let grid = Grid { dims, per_mm };
+        let stride = [dims[1] * dims[2], dims[2], 1][axis];
+        for scale in [0.001, 1000.0, -1.0] {
+            let mut phi: Vec<_> = (0..grid.len())
+                .map(|i| (i / stride % 15) as f64)
+                .map(|z| (z - 6.25) * 3.0 * scale)
+                .collect();
+            let mut scratch = vec![0.0; grid.len()];
+            for _ in 0..8 {
+                maintain_distance(&mut phi, &mut scratch, grid);
+            }
+            for (i, &value) in phi.iter().enumerate() {
+                let true_distance = ((i / stride % 15) as f64 - 6.25) * 3.0 * scale.signum();
+                assert_eq!(value < 0.0, true_distance < 0.0);
+                if true_distance.abs() < 10.0 {
+                    assert!((value - true_distance).abs() < 1e-10, "{axis} {i} {value}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn distance_maintenance_never_changes_mask_or_exact_zero() {
+    let grid = Grid::unit([1, 1, 9]);
+    let input = [-50.0, -0.2, 0.0, 0.3, 0.1, -0.2, 0.7, 0.0, -0.01];
+    let mut phi = input;
+    maintain_distance(&mut phi, &mut [0.0; 9], grid);
+    for (before, after) in input.into_iter().zip(phi) {
+        assert_eq!(before < 0.0, after < 0.0);
+        assert_eq!(before == 0.0, after == 0.0);
+        assert!(after.is_finite());
+    }
+}
+
+#[test]
+fn translation_survives_repeated_maintenance() {
+    let grid = Grid::unit([1, 1, 161]);
+    let phi = (0..161).map(|x| f64::from(x) - 20.25).collect();
+    let edges = EdgeFields {
+        g: vec![1.0; grid.len()],
+        gradient: vec![[0.0; 3]; grid.len()],
+    };
+    let weights = Weights {
+        propagation: 1.0,
+        curvature: 0.0,
+        advection: 0.0,
+    };
+    let schedule = Schedule {
+        time_step: 0.05,
+        max_iterations: 2000,
+        tolerance: 0.0,
+    };
+    let field = edge_driven::<MaxAbsRate>(phi, grid, schedule, weights, &edges).expect("stable");
+    let crossing = 120.0 + field[120] / (field[120] - field[121]);
+    assert!(field[120] < 0.0 && field[121] > 0.0);
+    assert!((crossing - 120.25).abs() < 0.05, "{crossing}");
+}
+
+#[test]
+fn noisy_weak_edge_stays_local_over_six_thousand_steps() {
+    let grid = Grid::unit([3, 5, 33]);
+    let mut phi = Vec::new();
+    let mut g = Vec::new();
+    for i in 0..grid.len() {
+        let x = (i % 33) as f64;
+        let noise = ((i * 97 % 149) as f64 - 74.0) / 500.0;
+        phi.push(x - 10.25 + noise);
+        g.push(1.0 - 0.972 * (-0.5 * (x - 16.0).powi(2)).exp());
+    }
+    let gradient = super::super::grid::map_stencils(&g, grid, |s| s.gradient());
+    let edges = EdgeFields { g, gradient };
+    let weights = Weights {
+        propagation: 0.6,
+        curvature: 1.0,
+        advection: 1.0,
+    };
+    for split in [1, 2, 4] {
+        let schedule = Schedule {
+            time_step: 0.05 / split as f64,
+            max_iterations: 6000 * split,
+            tolerance: 0.0,
+        };
+        let field = edge_driven::<MaxAbsRate>(phi.clone(), grid, schedule, weights, &edges)
+            .expect("stable");
+        for line in field.chunks_exact(33) {
+            assert!(line.iter().all(|v| v.is_finite() && v.abs() < 20.0));
+            assert!(line[..16].iter().all(|&v| v < 0.0));
+            assert!(line[18..].iter().all(|&v| v > 0.0));
+            let slope = line[17] - line[16];
+            assert!((0.2..2.0).contains(&slope), "{split} {slope}");
+        }
+    }
+}

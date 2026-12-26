@@ -38,15 +38,10 @@ if __name__ == "__main__":
     print(sitk.Version())
     sitk.ProcessObject.SetGlobalDefaultNumberOfThreads(1)
     root = Path(sys.argv[1])
-    z, y, x = np.ogrid[-12:13, -12:13, -12:13]
-    spacing = (1.,1.,1.)
-    radius = np.sqrt(z*z+y*y+x*x)
-    for name in ["shape", "gac"]:
-        for width in [0.5, 1., 1.5]:
-            speed = np.where(np.abs(radius-7.)<=width, .028, 1.)
-            for prop in [.4,.6,1.]:
-                run(root, f"{name}-{prop}-{width}", radius-4.75, speed, spacing, prop, 1.)
-    for prop in [.6, 1.]:
-        speed = 1. - .972*np.exp(-.5*((radius-7.)/.8)**2)
-        run(root, f"shape-smoothed-{prop}", radius-4.75, speed, spacing, prop, 1.)
-        run(root, f"gac-smoothed-{prop}", radius-4.75, speed, spacing, prop, 1.)
+    for case, spacing in [("iso", (1., 1., 1.)), ("aniso", (1.5, 1., 0.875))]:
+        z, y, x = np.ogrid[-12:13, -12:13, -12:13]
+        radius = np.sqrt((z * spacing[0])**2 + y**2 + (x * spacing[2])**2)
+        speed = 1. - .972 * np.exp(-.5 * ((radius - 7.) / .8)**2)
+        run(root, "gac-" + case, radius - 4.75, speed, spacing, .85, 1.)
+        thin = np.where(np.abs(radius - 7.) <= .5, .028, 1.)
+        run(root, "shape-" + case, radius - 4.75, thin, spacing, .85, 1.)
