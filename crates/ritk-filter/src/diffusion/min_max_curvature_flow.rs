@@ -75,7 +75,8 @@ impl MinMaxCurvatureFlowImageFilter {
         let (vals_vec, dims) = extract_vec(image)?;
         let sp = image.spacing();
         let spacing = [sp[0], sp[1], sp[2]];
-        let steps = StableSteps::new(f64::from(self.config.time_step), dims, spacing)?;
+        let steps =
+            StableSteps::for_curvature_flow(f64::from(self.config.time_step), dims, spacing)?;
         let result = min_max_curvature_flow_evolve(&vals_vec, dims, spacing, &self.config, steps);
         Ok(rebuild(result, dims, image))
     }
@@ -101,7 +102,11 @@ impl MinMaxCurvatureFlowImageFilter {
     {
         let sp = image.spacing();
         let spacing = [sp[0], sp[1], sp[2]];
-        let steps = StableSteps::new(f64::from(self.config.time_step), image.shape(), spacing)?;
+        let steps = StableSteps::for_curvature_flow(
+            f64::from(self.config.time_step),
+            image.shape(),
+            spacing,
+        )?;
         crate::native_support::map_flat_image(image, backend, |vals, dims| {
             min_max_curvature_flow_evolve(vals, dims, spacing, &self.config, steps)
         })
@@ -309,7 +314,8 @@ impl BinaryMinMaxCurvatureFlowImageFilter {
         let (vals_vec, dims) = extract_vec(image)?;
         let sp = image.spacing();
         let spacing = [sp[0], sp[1], sp[2]];
-        let steps = StableSteps::new(f64::from(self.config.time_step), dims, spacing)?;
+        let steps =
+            StableSteps::for_curvature_flow(f64::from(self.config.time_step), dims, spacing)?;
         let result =
             binary_min_max_curvature_flow_evolve(&vals_vec, dims, spacing, &self.config, steps);
         Ok(rebuild(result, dims, image))
@@ -337,7 +343,11 @@ impl BinaryMinMaxCurvatureFlowImageFilter {
     {
         let sp = image.spacing();
         let spacing = [sp[0], sp[1], sp[2]];
-        let steps = StableSteps::new(f64::from(self.config.time_step), image.shape(), spacing)?;
+        let steps = StableSteps::for_curvature_flow(
+            f64::from(self.config.time_step),
+            image.shape(),
+            spacing,
+        )?;
         crate::native_support::map_flat_image(image, backend, |vals, dims| {
             binary_min_max_curvature_flow_evolve(vals, dims, spacing, &self.config, steps)
         })

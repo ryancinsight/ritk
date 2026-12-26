@@ -55,8 +55,9 @@
 //!
 //! # Stability
 //!
-//! For 3-D isotropic grids (Δx = Δy = Δz = 1), the explicit-Euler stability bound is:
-//!   Δt ≤ 1/6 ≈ 0.1667
+//! For 3-D isotropic grids (Δx = Δy = Δz = 1), the explicit-Euler stability bound is
+//! Δt ≤ 1/4. It is longer than the 1/6 of plain diffusion because curvature flow does
+//! not diffuse along the gradient.
 //!
 //! ITK default: iterations=5, Δt=0.0625 (well within stability bound).
 //!
@@ -65,8 +66,9 @@
 //! ITK does **not** perform per-pixel CFL clamping. `ComputeGlobalTimeStep`
 //! in `itkCurvatureFlowFunction.hxx` unconditionally returns the configured
 //! time step; the `\todo compute timestep based on CFL condition` comment in
-//! `itkCurvatureFlowFunction.h` confirms it is not yet implemented. Our
-//! implementation likewise uses the configured `time_step` directly.
+//! `itkCurvatureFlowFunction.h` confirms it is not yet implemented. This
+//! implementation takes the configured `time_step` too, but splits one beyond the
+//! stability bound into equal parts, where ITK's result grows without limit.
 //!
 //! # References
 //! - ITK `itk::CurvatureFlowImageFilter<TInputImage, TOutputImage>`.
@@ -99,8 +101,9 @@ pub struct CurvatureFlowConfig {
     /// Number of explicit-Euler iterations. ITK default: 5.
     pub num_iterations: usize,
     /// Time step Δt of one iteration. A step longer than the stable
-    /// `1 / (2 · Σ 1/h²)`, which is 1/6 at unit spacing, is taken as several
-    /// shorter ones (#1215). ITK default: 0.0625.
+    /// `1 / (2 · Σ 1/h²)`, summed over all axes but the one with the largest spacing,
+    /// is taken as several shorter ones (#1215). That is 1/4 at unit spacing. ITK
+    /// default: 0.0625.
     pub time_step: f32,
 }
 
@@ -179,7 +182,8 @@ impl CurvatureFlowImageFilter {
         let (vals_vec, dims) = extract_vec(image)?;
         let sp = image.spacing();
         let spacing = [sp[0], sp[1], sp[2]];
-        let steps = StableSteps::new(f64::from(self.config.time_step), dims, spacing)?;
+        let steps =
+            StableSteps::for_curvature_flow(f64::from(self.config.time_step), dims, spacing)?;
         let result =
             curvature_flow_evolve(&vals_vec, dims, spacing, self.config.num_iterations, steps);
         Ok(rebuild(result, dims, image))
@@ -207,7 +211,11 @@ impl CurvatureFlowImageFilter {
     {
         let sp = image.spacing();
         let spacing = [sp[0], sp[1], sp[2]];
-        let steps = StableSteps::new(f64::from(self.config.time_step), image.shape(), spacing)?;
+        let steps = StableSteps::for_curvature_flow(
+            f64::from(self.config.time_step),
+            image.shape(),
+            spacing,
+        )?;
         crate::native_support::map_flat_image(image, backend, |vals, dims| {
             curvature_flow_evolve(vals, dims, spacing, self.config.num_iterations, steps)
         })
