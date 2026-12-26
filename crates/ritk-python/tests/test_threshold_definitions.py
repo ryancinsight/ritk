@@ -95,24 +95,25 @@ def _two_classes():
     return rng.permutation(np.concatenate(parts)).reshape(4, 64, 64).astype(np.float32)
 
 
-def _assert_optimal(actual, values, reference, label):
+def _check(threshold, image, reference, label):
+    """The threshold is in the right bin, and the mask is what lies above it."""
+    values = np.asarray(image.to_numpy())
+    actual, mask = threshold(image)
     expected, width = reference(values)
     gap = np.abs(expected - actual).min()
     assert gap < 0.25 * width, f"{label}: {actual} is not in {expected}"
+    assert np.array_equal(np.asarray(mask.to_numpy()) > 0.5, values >= actual), label
 
 
 @pytest.mark.parametrize("scale", [1.0, 1 / 255, 1e-9], ids=["raw", "unit", "tiny"])
 @pytest.mark.parametrize("phantom", [_padded_ct, _two_classes])
 @pytest.mark.parametrize("name,threshold,reference", METHODS, ids=METHOD_IDS)
-def test_threshold_minimises_its_criterion(name, threshold, reference, phantom, scale):
+def test_threshold_follows_its_definition(name, threshold, reference, phantom, scale):
     values = phantom() * np.float32(scale)
-    actual = threshold(ritk.Image(values))[0]
-    _assert_optimal(actual, values, reference, name)
+    _check(threshold, ritk.Image(values), reference, name)
 
 
 @pytest.mark.parametrize("image", ["cthead1-Float.mha", "RA-Short.nrrd"])
 @pytest.mark.parametrize("name,threshold,reference", METHODS, ids=METHOD_IDS)
-def test_threshold_minimises_its_criterion_on_real_images(name, threshold, reference, image):
-    volume = ritk.io.read_image(fetch(image))
-    values = np.asarray(volume.to_numpy(), np.float64)
-    _assert_optimal(threshold(volume)[0], values, reference, f"{name} on {image}")
+def test_threshold_follows_its_definition_on_real_images(name, threshold, reference, image):
+    _check(threshold, ritk.io.read_image(fetch(image)), reference, f"{name} on {image}")

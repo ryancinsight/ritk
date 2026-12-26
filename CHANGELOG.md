@@ -126,7 +126,7 @@
 
 ### Fixed
 
-- [minor] **Behaviour change:** constrained spherical deconvolution penalises negative fODF amplitudes, as Tournier et al. (2007) do. It required the harmonic coefficients to be positive, which no fibre away from the z axis satisfies: a fibre along x was reported 79° off. The result matches DIPY's `csdeconv` to 1e-7 with the same penalty, for which RITK uses the weight of MRtrix3. `FodField::coefficients` can be negative (#1220).
+- [minor] **Behaviour change:** constrained spherical deconvolution penalises negative fODF amplitudes, as Tournier et al. (2007) do. It required the harmonic coefficients to be positive, which no fibre away from the z axis satisfies: a fibre along x was reported 79° off. The result matches DIPY's `csdeconv` to 1e-7 with the same penalty; by default RITK scales the penalty with the number of measurements. `FodField::coefficients` can be negative (#1220).
 - [minor] **Behaviour change:** NODDI's extra-neurite signal is the dispersed, hindered tensor of Zhang et al. (2012) with their tortuosity. It was an isotropic ball, which moved anisotropy into the dispersion index and signal into free water: 0.30 came out as 0.17, and 0.10 as 0.24 (#1223).
 - [patch] NODDI averages over neurite directions in coordinates around the fibre, with errors below 1e-5. The fixed 300 directions were off by 1 % of the signal at a dispersion index of 0.02 and by 6 % at 0.005 (#1223).
 

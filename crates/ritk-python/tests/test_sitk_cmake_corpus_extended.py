@@ -1304,16 +1304,22 @@ class TestLevelSetBasicParity:
         z, y, x = np.mgrid[:SIZE, :SIZE, :SIZE] - centre
         return (np.sqrt(z**2 + y**2 + x**2) - radius).astype(np.float32)
 
-    @pytest.mark.parametrize("radius", [4.0, 8.0, 10.0])
-    def test_threshold_level_set_agrees_with_sitk(self, radius):
+    # An image with no value within the thresholds makes the front recede, and a
+    # uniform one halfway between them makes it grow.
+    @pytest.mark.parametrize(
+        "radius,uniform,sitk_speed",
+        [(4.0, None, 0.3), (8.0, None, 0.3), (10.0, None, 0.3), (8.0, 0.5, 0.2)],
+    )
+    def test_threshold_level_set_agrees_with_sitk(self, radius, uniform, sitk_speed):
         """Both solve the same equation, so they stop at the same place.
 
-        No voxel lies within the thresholds, so the front recedes at a constant
-        speed: 0.3 in ITK, the distance to the nearer threshold, and 1 in ritk.
-        ITK's step moves it a sixth of a voxel, as ``dt = 1/6`` does in ritk. The
-        curvature weight is divided by 0.3 to keep its share.
+        The front has a constant speed: in ITK the distance to the nearer threshold,
+        and 1 in ritk. ITK's step moves it a sixth of a voxel, as ``dt = 1/6`` does
+        in ritk. The curvature weight is divided by ITK's speed to keep its share.
         """
         image = _sphere_volume()
+        if uniform is not None:
+            image = np.full_like(image, uniform)
         phi = self._distance_to(SIZE // 2, radius)
         steps = 10
 
@@ -1330,7 +1336,7 @@ class TestLevelSetBasicParity:
             lower_threshold=0.3,
             upper_threshold=0.7,
             propagation_weight=1.0,
-            curvature_weight=0.05 / 0.3,
+            curvature_weight=0.05 / sitk_speed,
             max_iterations=steps,
             tolerance=0.0,
             dt=1.0 / 6.0,
