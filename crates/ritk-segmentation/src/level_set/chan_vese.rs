@@ -73,7 +73,9 @@
 //! - Chan, T. F. & Vese, L. A. (2001). "Active Contours Without Edges."
 //!   *IEEE Transactions on Image Processing*, 10(2), 266–277.
 
-use super::helpers::{self, compute_curvature_into, regularised_dirac, regularised_heaviside};
+use super::helpers::{
+    self, compute_curvature_into, regularised_dirac, regularised_heaviside, Grid,
+};
 use ritk_image::tensor::{Backend, Tensor};
 use ritk_image::Image;
 use ritk_tensor_ops::extract_vec;
@@ -224,7 +226,7 @@ impl ChanVeseSegmentation {
             let (c1, c2) = compute_region_means(&img_f64, &phi, eps);
 
             // ── 2. Compute curvature κ = div(∇φ/|∇φ|) ───────────────────
-            compute_curvature_into(&phi, dims, [1.0, 1.0, 1.0], &mut kappa);
+            compute_curvature_into(&phi, Grid::unit(dims), &mut kappa);
 
             // ── 3. Evolve φ ──────────────────────────────────────────────
             let slice_len = ny * nx;

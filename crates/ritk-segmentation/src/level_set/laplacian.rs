@@ -9,7 +9,7 @@
 //! ## Speed Function
 //!
 //! Let `I` be the Gaussian pre-smoothed input image.  The second-order
-//! central-difference Laplacian with clamped boundaries is:
+//! central-difference Laplacian per mm², with clamped boundaries, is:
 //!
 //! ```text
 //! L(I)(x) = d2I/dz2 + d2I/dy2 + d2I/dx2
@@ -53,7 +53,7 @@
 //! - Sethian, J. A. (1999). *Level Set Methods and Fast Marching Methods*.
 //!   Cambridge University Press.
 
-use super::helpers;
+use super::helpers::{self, Grid, Schedule, Weights};
 use ritk_filter::edge::GaussianSigma;
 use ritk_image::tensor::{Backend, Tensor};
 use ritk_image::Image;
@@ -80,9 +80,11 @@ pub struct LaplacianLevelSet {
     pub propagation_weight: f64,
     /// Weight `w_c` on the curvature regularisation term.
     pub curvature_weight: f64,
-    /// Standard deviation for Gaussian pre-smoothing of the input image.
+    /// Standard deviation for Gaussian pre-smoothing of the input image, in
+    /// millimetres.
     pub sigma: GaussianSigma,
-    /// Forward-Euler time step `dt`.
+    /// Time step `dt` of one iteration. A step too long for the voxel spacing is
+    /// taken as several shorter ones.
     pub dt: f64,
     /// Maximum number of PDE iterations.
     pub max_iterations: usize,
@@ -113,69 +115,11 @@ impl LaplacianLevelSet {
         image: &Image<f32, B, 3>,
         initial_phi: &Image<f32, B, 3>,
     ) -> anyhow::Result<Image<f32, B, 3>> {
-        let dims = helpers::checked_dims(image.shape(), initial_phi.shape())?;
-
-        let device = B::default();
-        let [nz, ny, nx] = dims;
-        let n: usize = nz * ny * nx;
-
-        let (img_vals, _) = extract_vec(image)?;
-        let (phi_init, _) = extract_vec(initial_phi)?;
-        let img_wide: Vec<f64> = img_vals.iter().map(|&v| v as f64).collect();
-        let phi: Vec<f64> = phi_init.iter().map(|&v| v as f64).collect();
-
-        // Optional Gaussian pre-smoothing of the input image (zero-copy when
-        // sigma <= 0).
-        let smoothed = helpers::smooth_or_borrow(&img_wide, dims, self.sigma.get());
-
-        // L(I)[i] = d2I/dz2 + d2I/dy2 + d2I/dx2  (central diffs, clamped BC).
-        // Parallelised over all elements using moirai.
-        let laplacian = moirai::map_collect_index_with::<moirai::Adaptive, _, _>(n, |i| {
-            let iz = i / (ny * nx);
-            let rem = i % (ny * nx);
-            let iy = rem / nx;
-            let ix = rem % nx;
-            let zz = iz as isize;
-            let yy = iy as isize;
-            let xx = ix as isize;
-
-            let d2z = smoothed[helpers::idx_clamped(zz + 1, yy, xx, nz, ny, nx)]
-                - 2.0 * smoothed[i]
-                + smoothed[helpers::idx_clamped(zz - 1, yy, xx, nz, ny, nx)];
-            let d2y = smoothed[helpers::idx_clamped(zz, yy + 1, xx, nz, ny, nx)]
-                - 2.0 * smoothed[i]
-                + smoothed[helpers::idx_clamped(zz, yy - 1, xx, nz, ny, nx)];
-            let d2x = smoothed[helpers::idx_clamped(zz, yy, xx + 1, nz, ny, nx)]
-                - 2.0 * smoothed[i]
-                + smoothed[helpers::idx_clamped(zz, yy, xx - 1, nz, ny, nx)];
-
-            d2z + d2y + d2x
-        });
-
-        // F[i] = L[i] / (1.0 + |L[i]|) maps L into (-1, +1).
-        let speed_field: Vec<f64> = laplacian.iter().map(|&l| l / (1.0 + l.abs())).collect();
-
-        let sp = image.spacing();
-        let spacing = [sp[0], sp[1], sp[2]];
-        let phi = helpers::evolve_to_convergence::<helpers::evolve::MaxAbsRate, _, _>(
-            phi,
-            dims,
-            spacing,
-            self.dt,
-            self.max_iterations,
-            self.tolerance,
-            |_phi, _scratch| {},
-            |idx, grad, scratch| {
-                // dphi = dt * (w_c * kappa * |grad phi| + w_p * F(x) * |grad phi|_upwind)
-                let prop_term = self.propagation_weight * speed_field[idx];
-                let curv_term = self.curvature_weight * scratch.kappa[idx] * grad.central;
-                self.dt * (curv_term + prop_term * grad.upwind_for_speed(-prop_term))
-            },
-        );
-
-        let mask = helpers::binary_mask(&phi);
-        let tensor = Tensor::<f32, B>::from_slice_on(dims, &mask, &device)?;
-
+        let grid = helpers::checked_grid(image.shape(), initial_phi.shape(), image.spacing())?;
+        let (values, _) = extract_vec(image)?;
+        let (phi, _) = extract_vec(initial_phi)?;
+        let mask = self.segment(&values, &phi, grid)?;
+        let tensor = Tensor::<f32, B>::from_slice_on(grid.dims, &mask, &B::default())?;
         Image::new_like(tensor, image)
     }
 
@@ -196,59 +140,36 @@ impl LaplacianLevelSet {
         B: coeus_core::ComputeBackend,
         B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
-        let dims = helpers::checked_dims(image.shape(), initial_phi.shape())?;
-        let [nz, ny, nx] = dims;
-        let n: usize = nz * ny * nx;
+        let grid = helpers::checked_grid(image.shape(), initial_phi.shape(), image.spacing())?;
+        let mask = self.segment(image.data_slice()?, initial_phi.data_slice()?, grid)?;
+        crate::native_output::from_values(image, mask, backend)
+    }
 
-        let img_vals = image.data_slice()?;
-        let phi_init = initial_phi.data_slice()?;
-        let img_wide: Vec<f64> = img_vals.iter().map(|&v| v as f64).collect();
-        let phi: Vec<f64> = phi_init.iter().map(|&v| v as f64).collect();
-
-        let smoothed = helpers::smooth_or_borrow(&img_wide, dims, self.sigma.get());
-
-        let laplacian = moirai::map_collect_index_with::<moirai::Adaptive, _, _>(n, |i| {
-            let iz = i / (ny * nx);
-            let rem = i % (ny * nx);
-            let iy = rem / nx;
-            let ix = rem % nx;
-            let zz = iz as isize;
-            let yy = iy as isize;
-            let xx = ix as isize;
-
-            let d2z = smoothed[helpers::idx_clamped(zz + 1, yy, xx, nz, ny, nx)]
-                - 2.0 * smoothed[i]
-                + smoothed[helpers::idx_clamped(zz - 1, yy, xx, nz, ny, nx)];
-            let d2y = smoothed[helpers::idx_clamped(zz, yy + 1, xx, nz, ny, nx)]
-                - 2.0 * smoothed[i]
-                + smoothed[helpers::idx_clamped(zz, yy - 1, xx, nz, ny, nx)];
-            let d2x = smoothed[helpers::idx_clamped(zz, yy, xx + 1, nz, ny, nx)]
-                - 2.0 * smoothed[i]
-                + smoothed[helpers::idx_clamped(zz, yy, xx - 1, nz, ny, nx)];
-
-            d2z + d2y + d2x
+    /// Evolve the level set over the raw samples and threshold it.
+    fn segment(&self, image: &[f32], phi: &[f32], grid: Grid) -> anyhow::Result<Vec<f32>> {
+        let image = helpers::widen(image);
+        let smoothed = helpers::smooth_or_borrow(&image, grid, self.sigma.get());
+        // L / (1 + |L|) maps the Laplacian into (−1, 1).
+        let speed = helpers::map_stencils(&smoothed, grid, |stencil| {
+            let laplacian = stencil.second().iter().sum::<f64>();
+            laplacian / (1.0 + laplacian.abs())
         });
-
-        let speed_field: Vec<f64> = laplacian.iter().map(|&l| l / (1.0 + l.abs())).collect();
-
-        let sp = image.spacing();
-        let spacing = [sp[0], sp[1], sp[2]];
-        let phi = helpers::evolve_to_convergence::<helpers::evolve::MaxAbsRate, _, _>(
-            phi,
-            dims,
-            spacing,
-            self.dt,
-            self.max_iterations,
-            self.tolerance,
-            |_phi, _scratch| {},
-            |idx, grad, scratch| {
-                let prop_term = self.propagation_weight * speed_field[idx];
-                let curv_term = self.curvature_weight * scratch.kappa[idx] * grad.central;
-                self.dt * (curv_term + prop_term * grad.upwind_for_speed(-prop_term))
+        let phi = helpers::speed_driven::<helpers::MaxAbsRate>(
+            helpers::widen(phi),
+            grid,
+            Schedule {
+                time_step: self.dt,
+                max_iterations: self.max_iterations,
+                tolerance: self.tolerance,
             },
-        );
-
-        crate::native_output::from_values(image, helpers::binary_mask(&phi), backend)
+            Weights {
+                propagation: self.propagation_weight,
+                curvature: self.curvature_weight,
+                advection: 0.0,
+            },
+            &speed,
+        )?;
+        Ok(helpers::binary_mask(&phi))
     }
 }
 
