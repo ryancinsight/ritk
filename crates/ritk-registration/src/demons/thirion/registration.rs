@@ -77,7 +77,7 @@ impl ThirionDemonsRegistration {
         let mut disp_x = vec![0.0_f32; n];
 
         let grad = compute_gradient(fixed, dims.into(), spacing);
-        let step = StepScale::new(self.config.max_step_length, spacing);
+        let step = StepScale::new(self.config.max_step_length, dims, spacing);
 
         // m_warped is the iter's working warped buffer.  We initialise it to
         // the identity-warp (a copy of `moving` — the cost of one `n`-element

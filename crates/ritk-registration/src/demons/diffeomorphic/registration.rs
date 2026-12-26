@@ -102,7 +102,7 @@ impl DiffeomorphicDemonsRegistration {
         let mut scratch_ss_x = vec![0.0_f32; n];
 
         let grad = compute_gradient(fixed, dims.into(), spacing);
-        let step = StepScale::new(self.config.max_step_length, spacing);
+        let step = StepScale::new(self.config.max_step_length, dims, spacing);
 
         // m_warped is the iter's working warped buffer.  Initialise to
         // identity-warp (== moving) so iter 0's forces see the unwarped

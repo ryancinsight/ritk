@@ -93,11 +93,12 @@
 
 - [patch] Thirion demons no longer warps the moving image a second time after the last iteration, whose result was already current (#1767).
 - [patch] Surface registration reuses its match buffers across hypotheses and calls the tree query without dynamic dispatch (#1767).
-- [patch] The mean squared error of Demons and the other deformable methods is summed in parallel from two chunks or slices up. The chunk count was compared with a threshold of 1024, so clinical volumes ran on one thread (#1473).
+- [patch] The Demons family sums its mean squared error in parallel from two chunks or slices up. The chunk count was compared with a threshold of 1024, so clinical volumes ran on one thread (#1473).
 
 ### Fixed
 
-- [minor] **Behaviour change:** every Demons variant takes its step in physical units and then converts it to voxels, as ITK does. A step in millimetres was added to a displacement in voxels, so 3 mm voxels overshot threefold along their thick axis and 0.5 mm voxels fell short by half. One step now matches SimpleITK within 1e-5 voxel on uneven voxels, and results on 1 mm voxels are unchanged. `max_step_length` stays a length in voxels. SyN, LDDMM and B-spline FFD still have the mismatch (#1177).
+- [minor] **Behaviour change:** every Demons variant takes its step in physical units and then converts it to voxels. A step in millimetres was added to a displacement in voxels, so 3 mm voxels overshot threefold along their thick axis and 0.5 mm voxels fell short by half. One step of the classic and the symmetric variant now matches SimpleITK within 1e-5 voxel on uneven voxels, and on 1 mm voxels only the symmetric variant changes. `max_step_length` stays a length in voxels. SyN, LDDMM and B-spline FFD still have the mismatch (#1177).
+- [minor] **Behaviour change:** symmetric Demons takes the Gauss–Newton step of its paper and of ITK. It combined the sum of the two gradients with the square of their mean, which made small steps twice too long (#1177).
 
 ## ritk-tractography (unreleased)
 
@@ -113,7 +114,7 @@
 
 ### Fixed
 
-- [minor] **Behaviour change:** `ritk tract dti` tracks in millimetres on the image grid, so uneven voxels no longer bend its streamlines. `--step-size` is now a length in millimetres, not voxels; the default stays 0.5 (#1207).
+- [minor] **Behaviour change:** `ritk tract dti` tracks in millimetres on the image grid, so uneven voxels no longer bend its streamlines. `--step-size` is now a length in millimetres, not voxels. The default stays 0.5, which is half as far as before on 2 mm voxels, and as `--max-turn-degrees` applies to each step, tracks there may bend twice as sharply (#1207).
 
 ## ritk-annotation 0.9.1, ritk-segmentation 0.9.1, ritk-statistics 0.11.1 and ritk-image 0.10.1 (unreleased)
 

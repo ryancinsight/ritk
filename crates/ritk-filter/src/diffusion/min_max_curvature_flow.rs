@@ -25,7 +25,7 @@
 //! - In 3-D it places the threshold samples with a gradient of length `R` and
 //!   the single-quadrant `atan(g_y / g_x)`, so for `R ≥ 2`, or where the gradient
 //!   points towards −x, they are not perpendicular to the gradient. Here they
-//!   always are; see [`perpendicular_axes`].
+//!   always are; see `perpendicular_axes`.
 
 use super::StableSteps;
 use ritk_image::tensor::Backend;

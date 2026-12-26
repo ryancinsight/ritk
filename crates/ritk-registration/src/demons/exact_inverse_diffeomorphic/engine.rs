@@ -78,7 +78,7 @@ impl InverseConsistentDiffeomorphicDemonsRegistration {
 
         let gf = compute_gradient(fixed, dims.into(), spacing);
         let gm = compute_gradient(moving, dims.into(), spacing);
-        let step = StepScale::new(cfg.max_step_length, spacing);
+        let step = StepScale::new(cfg.max_step_length, dims, spacing);
 
         let mut vel_z = vec![0.0_f32; n];
         let mut vel_y = vec![0.0_f32; n];

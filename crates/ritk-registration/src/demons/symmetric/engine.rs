@@ -2,7 +2,8 @@ use super::super::config::{DemonsConfig, DemonsResult};
 use super::super::step::StepScale;
 use super::SymmetricDemonsRegistration;
 use crate::deformable_field_ops::{
-    compute_gradient_into, validate_image_pair, warp_image_into, CpuFieldSmoother, FieldSmoother,
+    compute_gradient_into, compute_mse_inplace, validate_image_pair, warp_image_into,
+    CpuFieldSmoother, FieldSmoother,
 };
 use crate::error::RegistrationError;
 
@@ -71,7 +72,7 @@ impl SymmetricDemonsRegistration {
             &mut grad_fx,
         );
 
-        let step = StepScale::new(self.config.max_step_length, spacing);
+        let step = StepScale::new(self.config.max_step_length, dims, spacing);
 
         // Pre-allocated scratch buffers (zero alloc inside the loop).
         let mut m_warped = vec![0.0_f32; n];
@@ -83,12 +84,7 @@ impl SymmetricDemonsRegistration {
         let mut fx = vec![0.0_f32; n];
 
         // Initial MSE: D = 0 (identity).
-        let mut final_mse: f64 = fixed
-            .iter()
-            .zip(moving.iter())
-            .map(|(&f, &m)| ((f - m) as f64).powi(2))
-            .sum::<f64>()
-            / n as f64;
+        let mut final_mse = compute_mse_inplace(fixed, moving);
 
         let mut iter = 0usize;
         for it in 0..self.config.max_iterations {
@@ -138,12 +134,7 @@ impl SymmetricDemonsRegistration {
             }
 
             // 7. Compute MSE from m_warped.
-            final_mse = fixed
-                .iter()
-                .zip(m_warped.iter())
-                .map(|(&f, &m)| ((f - m) as f64).powi(2))
-                .sum::<f64>()
-                / n as f64;
+            final_mse = compute_mse_inplace(fixed, &m_warped);
         }
 
         let mut warped = vec![0.0_f32; n];
@@ -188,11 +179,10 @@ fn symmetric_forces_into(
         let cgz = grad_fz[i] + grad_mz[i];
         let cgy = grad_fy[i] + grad_my[i];
         let cgx = grad_fx[i] + grad_mx[i];
-        let grad_sq_over4 = (cgz * cgz + cgy * cgy + cgx * cgx) * 0.25;
-        let denom = grad_sq_over4 + diff * diff / step.length_sq + step.floor;
-        let scale = diff / denom;
+        let grad_sq = cgz * cgz + cgy * cgy + cgx * cgx;
+        let denom = grad_sq + diff * diff / step.length_sq + step.floor;
+        let scale = 2.0 * diff / denom;
 
-        // The summed gradient is twice their mean, so a step is at most √K.
         fz[i] = scale * cgz * per_z;
         fy[i] = scale * cgy * per_y;
         fx[i] = scale * cgx * per_x;
