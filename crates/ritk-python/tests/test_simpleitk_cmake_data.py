@@ -7737,9 +7737,10 @@ def test_cmake_scalar_chan_and_vese_convergence():
 def test_cmake_sato_line_filter_parity_vs_numpy():
     """SatoLineFilter (FRANGI-QA-01): parity vs NumPy analytical response.
 
-    Computes eigenvalues on a synthetic 3-D Gaussian tube using SimpleITK's
+    Computes eigenvalues on two Gaussian blobs in line using SimpleITK's
     HessianRecursiveGaussian, then implements the Sato line response
-    equations in NumPy and compares against ritk.filter.sato_line_filter.
+    equations in NumPy and compares against ritk.filter.sato_line_filter. The
+    brightness changes along the line, so that every parameter matters.
     """
     if not hasattr(ritk.filter, "sato_line_filter"):
         pytest.skip("sato_line_filter not bound in ritk")
@@ -7751,7 +7752,9 @@ def test_cmake_sato_line_filter_parity_vs_numpy():
     profile = _np.exp(-0.5 * ((yy - 16) ** 2 + (zz - 16) ** 2) / 2.0**2).astype(
         _np.float32
     )
-    arr = _np.broadcast_to(profile[:, :, _np.newaxis], (nz, ny, nx)).copy()
+    xx = _np.arange(nx)
+    along_x = sum(_np.exp(-0.5 * ((xx - at) / 3.0) ** 2) for at in (11, 21))
+    arr = (profile[:, :, _np.newaxis] * along_x).astype(_np.float32)
 
     # Compute Hessian manually using SimpleITK RecursiveGaussianImageFilter
     try:
@@ -7806,8 +7809,7 @@ def test_cmake_sato_line_filter_parity_vs_numpy():
     width = _np.where(l1 <= 0.0, alpha, 2.0) * _np.maximum(lc, 1e-30)
     sato_ref = lc * _np.exp(-0.5 * (l1 / width) ** 2)
 
-    # The generalised measure (1998, eq. 16), with exponents that differ so that a
-    # swapped argument shows.
+    # The generalised measure (1998, eq. 16), with three different parameters.
     g23, g12, dip = 0.5, 1.0, 0.25
     l3 = eigs[:, 0] * sigma**2
     along = 1 + _np.where(l1 <= 0.0, 1.0, -dip) * l1 / _np.maximum(lc, 1e-30)
