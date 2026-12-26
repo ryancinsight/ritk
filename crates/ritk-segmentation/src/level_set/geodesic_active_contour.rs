@@ -13,7 +13,7 @@
 //! discretised form:
 //!
 //! ```text
-//!   ∂φ/∂t = w_c·g·κ·|∇φ| − w_p·g·|∇φ| − w_a·∇g·∇φ
+//!   ∂φ/∂t = w_c·g·κ·|∇φ| − w_p·g·|∇φ| + w_a·∇g·∇φ
 //! ```
 //!
 //! where `w_p > 0` causes expansion (decreases φ, enlarging the φ < 0 region),
@@ -31,9 +31,11 @@
 //!
 //! ## Discretisation
 //!
-//! All spatial derivatives use central finite differences with clamped boundary
-//! conditions. The image gradient magnitude |∇I| is computed after optional
-//! Gaussian pre-smoothing with standard deviation σ.
+//! All derivatives are per millimetre, with clamped boundary conditions. The
+//! curvature term and the image gradient use central differences, the latter after
+//! Gaussian smoothing with standard deviation σ. The propagation and advection
+//! terms take differences from the side their front comes from (Osher & Sethian
+//! 1988), so that two fronts merge when they meet (#1191).
 //!
 //! The curvature κ is computed as:
 //! ```text
@@ -66,7 +68,7 @@
 //! - Malladi, R., Sethian, J. A., & Vemuri, B. C. (1995). "Shape Modeling
 //!   with Front Propagation: A Level Set Approach." *IEEE TPAMI*, 17(2).
 
-use super::helpers;
+use super::helpers::{self, Grid, Schedule, Weights};
 use ritk_filter::edge::GaussianSigma;
 use ritk_image::tensor::{Backend, Tensor};
 use ritk_image::Image;
@@ -87,8 +89,8 @@ use ritk_tensor_ops::extract_vec;
 /// | `propagation_weight` | ν      | Balloon force (expansion if > 0)          |
 /// | `curvature_weight`   | —      | Weight on curvature regularisation term    |
 /// | `advection_weight`   | —      | Weight on ∇g·∇φ edge attraction term      |
-/// | `edge_k`             | k      | Edge stopping sensitivity parameter       |
-/// | `sigma`              | σ      | Gaussian pre-smoothing for gradient        |
+/// | `edge_k`             | k      | Edge gradient, in intensity per mm        |
+/// | `sigma`              | σ      | Gaussian pre-smoothing, in mm             |
 /// | `dt`                 | Δt     | Euler time step                           |
 /// | `max_iterations`     | —      | Upper bound on PDE iterations             |
 /// | `tolerance`          | —      | Convergence: RMS(Δφ) < tol ⇒ stop        |
@@ -100,12 +102,14 @@ pub struct GeodesicActiveContourSegmentation {
     pub curvature_weight: f64,
     /// Weight on the advection term ∇g·∇φ.
     pub advection_weight: f64,
-    /// Edge stopping parameter k in g(s) = 1/(1 + (s/k)²).
+    /// Edge stopping parameter k in g(s) = 1/(1 + (s/k)²), in intensity per
+    /// millimetre.
     pub edge_k: f64,
-    /// Standard deviation of Gaussian pre-smoothing for gradient computation.
-    /// Must be > 0.
+    /// Standard deviation of Gaussian pre-smoothing for gradient computation, in
+    /// millimetres. Must be > 0.
     pub sigma: GaussianSigma,
-    /// Euler forward time step Δt.
+    /// Time step Δt of one iteration. A step too long for the voxel spacing is
+    /// taken as several shorter ones.
     pub dt: f64,
     /// Maximum number of PDE iterations.
     pub max_iterations: usize,
@@ -157,63 +161,11 @@ impl GeodesicActiveContourSegmentation {
         image: &Image<f32, B, 3>,
         initial_phi: &Image<f32, B, 3>,
     ) -> anyhow::Result<Image<f32, B, 3>> {
-        let dims = helpers::checked_dims(image.shape(), initial_phi.shape())?;
-        let device = B::default();
-
-        let (img_vals, _) = extract_vec(image)?;
-        let (phi_init, _) = extract_vec(initial_phi)?;
-        // Convert to f64 for the entire PDE pipeline.
-        let img_wide: Vec<f64> = img_vals.iter().map(|&v| v as f64).collect();
-        let phi: Vec<f64> = phi_init.iter().map(|&v| v as f64).collect();
-
-        let sp = image.spacing();
-        let spacing = [sp[0], sp[1], sp[2]];
-        let fields =
-            helpers::edge_stopping_fields(&img_wide, dims, spacing, self.sigma.get(), self.edge_k);
-
-        // Per-iteration scratch (curvature, φ-gradient, upwind advection) is
-        // owned by the shared engine and allocated once for the whole
-        // evolution — the SEG-01 rationale: pre-allocating the scratch
-        // outside the loop eliminates 4 × N×8 heap allocations per PDE
-        // iteration.
-        let phi = helpers::evolve_to_convergence::<helpers::RootMeanSquare, _, _>(
-            phi,
-            dims,
-            spacing,
-            self.dt,
-            self.max_iterations,
-            self.tolerance,
-            |phi, scratch| {
-                // Upwind discretisation of the advection (transport) term ∇g·∇φ;
-                // central differencing it is unstable and leaks the front past edges.
-                helpers::upwind_advection_into(
-                    phi,
-                    dims,
-                    spacing,
-                    &fields.gz,
-                    &fields.gy,
-                    &fields.gx,
-                    &mut scratch.extra,
-                );
-            },
-            |idx, grad, scratch| {
-                // Curvature term (positive κ for convex → contracts): w_c·g·κ·|∇φ|
-                let curv =
-                    self.curvature_weight * fields.g[idx] * scratch.kappa[idx] * grad.central;
-                // Propagation term (positive w_p → expansion): −w_p·g·|∇φ|_upwind
-                let prop_speed = self.propagation_weight * fields.g[idx];
-                let prop = prop_speed * grad.upwind_for_speed(prop_speed);
-                // Advection term (attracts the front toward edges): +w_a·∇g·∇φ,
-                // upwind-discretised for stability.
-                let advection = self.advection_weight * scratch.extra[idx];
-
-                self.dt * (curv - prop + advection)
-            },
-        );
-
-        let mask = helpers::binary_mask(&phi);
-        let tensor = Tensor::<f32, B>::from_slice_on(dims, &mask, &device)?;
-
+        let grid = helpers::checked_grid(image.shape(), initial_phi.shape(), image.spacing())?;
+        let (values, _) = extract_vec(image)?;
+        let (phi, _) = extract_vec(initial_phi)?;
+        let mask = self.segment(&values, &phi, grid)?;
+        let tensor = Tensor::<f32, B>::from_slice_on(grid.dims, &mask, &B::default())?;
         Image::new_like(tensor, image)
     }
 
@@ -234,48 +186,35 @@ impl GeodesicActiveContourSegmentation {
         B: coeus_core::ComputeBackend,
         B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
-        let dims = helpers::checked_dims(image.shape(), initial_phi.shape())?;
+        let grid = helpers::checked_grid(image.shape(), initial_phi.shape(), image.spacing())?;
+        let mask = self.segment(image.data_slice()?, initial_phi.data_slice()?, grid)?;
+        crate::native_output::from_values(image, mask, backend)
+    }
 
-        let img_vals = image.data_slice()?;
-        let phi_init = initial_phi.data_slice()?;
-        let img_wide: Vec<f64> = img_vals.iter().map(|&v| v as f64).collect();
-        let phi: Vec<f64> = phi_init.iter().map(|&v| v as f64).collect();
-
-        let sp = image.spacing();
-        let spacing = [sp[0], sp[1], sp[2]];
-        let fields =
-            helpers::edge_stopping_fields(&img_wide, dims, spacing, self.sigma.get(), self.edge_k);
-
-        let phi = helpers::evolve_to_convergence::<helpers::RootMeanSquare, _, _>(
-            phi,
-            dims,
-            spacing,
-            self.dt,
-            self.max_iterations,
-            self.tolerance,
-            |phi, scratch| {
-                helpers::upwind_advection_into(
-                    phi,
-                    dims,
-                    spacing,
-                    &fields.gz,
-                    &fields.gy,
-                    &fields.gx,
-                    &mut scratch.extra,
-                );
-            },
-            |idx, grad, scratch| {
-                let curv =
-                    self.curvature_weight * fields.g[idx] * scratch.kappa[idx] * grad.central;
-                let prop_speed = self.propagation_weight * fields.g[idx];
-                let prop = prop_speed * grad.upwind_for_speed(prop_speed);
-                let advection = self.advection_weight * scratch.extra[idx];
-
-                self.dt * (curv - prop + advection)
-            },
+    /// Evolve the level set over the raw samples and threshold it.
+    fn segment(&self, image: &[f32], phi: &[f32], grid: Grid) -> anyhow::Result<Vec<f32>> {
+        let edges = helpers::edge_stopping_fields(
+            &helpers::widen(image),
+            grid,
+            self.sigma.get(),
+            self.edge_k,
         );
-
-        crate::native_output::from_values(image, helpers::binary_mask(&phi), backend)
+        let phi = helpers::edge_driven::<helpers::RootMeanSquare>(
+            helpers::widen(phi),
+            grid,
+            Schedule {
+                time_step: self.dt,
+                max_iterations: self.max_iterations,
+                tolerance: self.tolerance,
+            },
+            Weights {
+                propagation: self.propagation_weight,
+                curvature: self.curvature_weight,
+                advection: self.advection_weight,
+            },
+            &edges,
+        )?;
+        Ok(helpers::binary_mask(&phi))
     }
 }
 
@@ -294,7 +233,7 @@ impl Default for GeodesicActiveContourSegmentation {
 #[cfg(test)]
 fn compute_edge_stopping(grad_mag: &[f32], k: f64) -> Vec<f32> {
     let grad_wide: Vec<f64> = grad_mag.iter().map(|&v| v as f64).collect();
-    helpers::math::compute_edge_stopping(&grad_wide, k)
+    helpers::edges::compute_edge_stopping(&grad_wide, k)
         .iter()
         .map(|&v| v as f32)
         .collect()

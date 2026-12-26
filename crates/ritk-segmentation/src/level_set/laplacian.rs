@@ -157,7 +157,7 @@ impl LaplacianLevelSet {
 
         let sp = image.spacing();
         let spacing = [sp[0], sp[1], sp[2]];
-        let phi = helpers::evolve_to_convergence::<helpers::MaxAbsRate, _, _>(
+        let phi = helpers::evolve_to_convergence::<helpers::evolve::MaxAbsRate, _, _>(
             phi,
             dims,
             spacing,
@@ -233,7 +233,7 @@ impl LaplacianLevelSet {
 
         let sp = image.spacing();
         let spacing = [sp[0], sp[1], sp[2]];
-        let phi = helpers::evolve_to_convergence::<helpers::MaxAbsRate, _, _>(
+        let phi = helpers::evolve_to_convergence::<helpers::evolve::MaxAbsRate, _, _>(
             phi,
             dims,
             spacing,

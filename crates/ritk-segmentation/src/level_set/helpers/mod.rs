@@ -8,14 +8,15 @@ pub mod indexing;
 pub mod math;
 pub mod ops;
 
-pub(crate) use evolve::{
-    binary_mask, checked_dims, evolve_to_convergence, MaxAbsRate, RootMeanSquare,
+pub(crate) use edges::{edge_stopping_fields, widen};
+pub(crate) use evolve::{checked_dims, evolve_to_convergence};
+pub(crate) use front::{
+    binary_mask, checked_grid, edge_driven, MaxAbsRate, RootMeanSquare, Schedule, Weights,
 };
+pub(crate) use grid::Grid;
 pub(crate) use indexing::idx_clamped;
-pub(crate) use math::{
-    edge_stopping_fields, regularised_dirac, regularised_heaviside, smooth_or_borrow,
-};
-pub(crate) use ops::{compute_curvature_into, evolve_slices_with_metric, upwind_advection_into};
+pub(crate) use math::{regularised_dirac, regularised_heaviside, smooth_or_borrow};
+pub(crate) use ops::{compute_curvature_into, evolve_slices_with_metric};
 
 #[cfg(test)]
 #[path = "../tests_helpers.rs"]
