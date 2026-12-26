@@ -304,9 +304,13 @@ pub(crate) fn speed_driven<M: Convergence>(
     weights: Weights,
     speed: &[f64],
 ) -> anyhow::Result<Vec<f64>> {
+    // Bound the actual coefficient. A normalised Laplacian can be far
+    // below one throughout the image. Using its theoretical supremum
+    // then splits stable steps and repeatedly re-seeds a slow interface.
+    let peak = speed.iter().copied().map(f64::abs).fold(0.0, f64::max);
     let bounds = Bounds {
         curvature: weights.curvature.abs(),
-        normal: weights.propagation.abs(),
+        normal: weights.propagation.abs() * peak,
         advection: 0.0,
     };
     evolve_to_convergence::<M>(phi, grid, schedule, bounds, |i, stencil| {
