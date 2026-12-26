@@ -31,6 +31,35 @@ use ritk_tensor_ops::{extract_vec_infallible, rebuild};
 /// Sentinel for unreached / not-yet-computed voxels (ITK `m_LargeValue`).
 const LARGE_VALUE: f64 = f32::MAX as f64;
 
+/// Shared local Eikonal update. Missing neighbours have value LARGE_VALUE.
+#[inline]
+pub(crate) fn arrival(mut nodes: [(f64, usize); 3], sp: [f64; 3], speed: f64) -> f64 {
+    nodes.sort_by(|a, b| {
+        a.0.partial_cmp(&b.0)
+            .expect("infallible: validated precondition")
+    });
+
+    let mut cc = -(1.0 / speed).powi(2);
+    let (mut aa, mut bb) = (0.0f64, 0.0f64);
+    let mut solution = LARGE_VALUE;
+    for &(value, axis) in &nodes {
+        if solution >= value && value < LARGE_VALUE {
+            let sf = (1.0 / sp[axis]).powi(2);
+            aa += sf;
+            bb += value * sf;
+            cc += value * value * sf;
+            let discrim = bb * bb - aa * cc;
+            if discrim < 0.0 {
+                break;
+            }
+            solution = (discrim.sqrt() + bb) / aa;
+        } else {
+            break;
+        }
+    }
+    solution
+}
+
 /// Fast-marching arrival-time filter (`itk::FastMarchingImageFilter`).
 #[derive(Debug, Clone)]
 pub struct FastMarchingFilter {
@@ -136,32 +165,7 @@ impl FastMarchingFilter {
                 }
                 *node = (best, axis);
             }
-            nodes.sort_by(|a, b| {
-                a.0.partial_cmp(&b.0)
-                    .expect("infallible: validated precondition")
-            });
-
-            let speed_val = spd[idx(z, y, x)] as f64;
-            let mut cc = speed_val / nf;
-            cc = -(1.0 / cc).powi(2);
-            let (mut aa, mut bb) = (0.0f64, 0.0f64);
-            let mut solution = LARGE_VALUE;
-            for &(value, axis) in &nodes {
-                if solution >= value && value < LARGE_VALUE {
-                    let sf = (1.0 / sp[axis]).powi(2);
-                    aa += sf;
-                    bb += value * sf;
-                    cc += value * value * sf;
-                    let discrim = bb * bb - aa * cc;
-                    if discrim < 0.0 {
-                        break;
-                    }
-                    solution = (discrim.sqrt() + bb) / aa;
-                } else {
-                    break;
-                }
-            }
-            solution
+            arrival(nodes, sp, spd[idx(z, y, x)] as f64 / nf)
         };
 
         while let Some(Reverse((bits, i))) = heap.pop() {
@@ -273,32 +277,7 @@ impl FastMarchingFilter {
                 }
                 *node = (best, axis);
             }
-            nodes.sort_by(|a, b| {
-                a.0.partial_cmp(&b.0)
-                    .expect("infallible: validated precondition")
-            });
-
-            let speed_val = spd[idx(z, y, x)] as f64;
-            let mut cc = speed_val / nf;
-            cc = -(1.0 / cc).powi(2);
-            let (mut aa, mut bb) = (0.0f64, 0.0f64);
-            let mut solution = LARGE_VALUE;
-            for &(value, axis) in &nodes {
-                if solution >= value && value < LARGE_VALUE {
-                    let sf = (1.0 / sp[axis]).powi(2);
-                    aa += sf;
-                    bb += value * sf;
-                    cc += value * value * sf;
-                    let discrim = bb * bb - aa * cc;
-                    if discrim < 0.0 {
-                        break;
-                    }
-                    solution = (discrim.sqrt() + bb) / aa;
-                } else {
-                    break;
-                }
-            }
-            solution
+            arrival(nodes, sp, spd[idx(z, y, x)] as f64 / nf)
         };
 
         while let Some(Reverse((bits, i))) = heap.pop() {
