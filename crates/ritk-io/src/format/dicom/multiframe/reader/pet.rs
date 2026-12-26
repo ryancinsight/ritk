@@ -182,6 +182,7 @@ pub(super) fn decode_single_spatial_pet(
     path: &Path,
     obj: &DicomFile,
     budget: &DicomReadBudget,
+    policy: &crate::CtStackPolicy,
 ) -> Result<MultiFrameVolume> {
     let sources = [pet_source(path, obj, budget)?];
     let members = order_members(&sources)?;
@@ -191,7 +192,7 @@ pub(super) fn decode_single_spatial_pet(
             "Enhanced PET has multiple temporal or gated volumes; use load_enhanced_pet_volumes"
         );
     };
-    decode_spatial_frames(&sources, budget, Some(&group.frames))
+    decode_spatial_frames(&sources, budget, Some(&group.frames), policy)
 }
 
 fn decode_pet(
@@ -222,7 +223,12 @@ fn decode_pet(
     for PetFrameGroup { dimensions, frames } in groups {
         let volume_budget =
             DicomReadBudget::try_new(budget.parser(), budget.max_retained_bytes(), remaining)?;
-        let spatial = decode_spatial_frames(&sources, &volume_budget, Some(&frames))?;
+        let spatial = decode_spatial_frames(
+            &sources,
+            &volume_budget,
+            Some(&frames),
+            &crate::CtStackPolicy::default(),
+        )?;
         // Charge both carriers conservatively even if this volume has no valid SUV.
         let bytes = spatial
             .data

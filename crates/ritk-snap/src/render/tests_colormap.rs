@@ -22,6 +22,15 @@ fn iris_boundary_vectors_preserve_snap_display_contract() {
 }
 
 #[test]
+fn the_palette_holds_the_color_of_every_byte() {
+    for map in NamedColorMap::ALL.iter().copied() {
+        for (byte, color) in (0_u8..=255).zip(palette(map)) {
+            assert_eq!(color, map.sample(Normalized::from_u8(byte)).to_rgba8());
+        }
+    }
+}
+
+#[test]
 fn iris_grayscale_remains_channel_equal_and_monotone() {
     let mut previous = 0;
     for step in 0_u16..=255 {

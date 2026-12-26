@@ -12,6 +12,7 @@ pub mod noise_estimation;
 pub mod normalization;
 pub mod population;
 pub mod position_extrema;
+pub mod runs;
 pub mod value_indices;
 pub use binning::{BinGrid, ClampOutOfRange, DropOutOfRange, OutOfRange};
 pub use error::StatisticsError;
@@ -37,11 +38,11 @@ pub use label_overlap::{
 };
 pub use label_shape_extended::{
     compute_label_shape_statistics_extended, compute_label_shape_statistics_extended_from_slices,
-    LabelShapeStatisticsExtended,
+    label_shape_statistics_extended_of_runs, LabelShapeStatisticsExtended,
 };
 pub use label_statistics::{
     compute_label_intensity_statistics, compute_label_intensity_statistics_from_slices,
-    LabelIntensityStatistics,
+    label_intensity_statistics_of_runs, LabelIntensityStatistics,
 };
 pub use noise_estimation::{
     estimate_noise_mad, estimate_noise_mad_masked, estimate_noise_mad_native,
@@ -52,6 +53,7 @@ pub use normalization::{
     ZScoreNormalizer,
 };
 pub use position_extrema::{maximum_position, minimum_position};
+pub use runs::try_for_each_run;
 pub use value_indices::{value_indices, ValueIndices};
 
 mod scalar;
@@ -63,3 +65,9 @@ mod tests_label_overlap;
 
 #[cfg(test)]
 mod tests_label_shape_extended;
+
+#[cfg(test)]
+mod tests_label_runs;
+
+#[cfg(test)]
+mod tests_label_shape_moments;

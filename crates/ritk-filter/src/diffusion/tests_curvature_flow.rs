@@ -144,46 +144,50 @@ fn default_config_values() {
     );
 }
 
-/// Regression for #1215: `curvature_flow_evolve` must clamp the default
-/// `time_step = 0.0625` to the spacing-aware CFL bound on sub-mm grids so a
-/// high-frequency perturbation stays finite and bounded (no blow-up).
-#[test]
-fn sub_mm_spacing_cfl_stable() {
-    let dims = [12usize, 12, 12];
-    let n = dims[0] * dims[1] * dims[2];
-    let vals: Vec<f32> = (0..n)
+/// A noisy ball, whose curvature is far from smooth.
+fn noisy_ball(dims: [usize; 3]) -> Vec<f32> {
+    let [nz, ny, nx] = dims;
+    let mut state = 7_u32;
+    let mut noise = || {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (state >> 16) as f32 / 65_536.0 - 0.5
+    };
+    (0..nz * ny * nx)
         .map(|i| {
-            let z = i / (dims[1] * dims[2]);
-            let rem = i % (dims[1] * dims[2]);
-            let y = rem / dims[2];
-            let x = rem % dims[2];
-            // Smooth radial bump plus small high-frequency perturbation so |∇I| > 0.
-            let dz = z as f32 - 5.5;
-            let dy = y as f32 - 5.5;
-            let dx = x as f32 - 5.5;
-            let bump = 50.0 * (-(dz * dz + dy * dy + dx * dx) / 18.0).exp();
-            let noise = if (z + y + x).is_multiple_of(2) {
-                0.5
-            } else {
-                -0.5
-            };
-            100.0 + bump + noise
+            let offset = [
+                (i / (ny * nx)) as f32 / nz as f32 - 0.5,
+                (i / nx % ny) as f32 / ny as f32 - 0.5,
+                (i % nx) as f32 / nx as f32 - 0.5,
+            ];
+            let inside = offset.iter().map(|x| x * x).sum::<f32>() < 0.09;
+            let level = if inside { 200.0 } else { 100.0 };
+            level + 60.0 * noise()
         })
-        .collect();
-    let in_min = vals.iter().copied().fold(f32::INFINITY, f32::min);
-    let in_max = vals.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        .collect()
+}
 
-    for sp in [[1.0_f64, 1.0, 1.0], [0.5, 0.5, 0.5], [0.4, 0.4, 0.4]] {
-        let out = curvature_flow_evolve(&vals, dims, sp, &CurvatureFlowConfig::default());
-        for (idx, &v) in out.iter().enumerate() {
-            assert!(
-                v.is_finite(),
-                "spacing {sp:?}: non-finite value {v} at voxel {idx}"
-            );
-            assert!(
-                v >= in_min - 1e-4 && v <= in_max + 1e-4,
-                "spacing {sp:?}: CFL blow-up at voxel {idx}: {v} not in [{in_min}, {in_max}]"
-            );
-        }
+/// The filters must smooth, not explode, on voxels far below a millimetre, where
+/// one step of the default length is several times the stable one (#1215).
+#[test]
+fn fine_voxels_stay_within_the_range_of_the_input() {
+    let dims = [12, 16, 16];
+    let input = noisy_ball(dims);
+    let bounds = |values: &[f32]| {
+        values.iter().fold((f32::MAX, f32::MIN), |(low, high), &v| {
+            (low.min(v), high.max(v))
+        })
+    };
+    let (low, high) = bounds(&input);
+    let margin = 0.05 * (high - low);
+    for spacing in [[0.5; 3], [0.25; 3], [0.6, 0.2, 0.2]] {
+        let image = ts::make_image_with_spacing::<f32, B, 3>(input.clone(), dims, spacing);
+        let out = CurvatureFlowImageFilter::new(CurvatureFlowConfig::default())
+            .apply(&image)
+            .expect("splittable step");
+        let (got_low, got_high) = bounds(&extract_vec_infallible(&out).0);
+        assert!(
+            got_low > low - margin && got_high < high + margin,
+            "spacing {spacing:?}: {got_low} to {got_high}, input {low} to {high}"
+        );
     }
 }

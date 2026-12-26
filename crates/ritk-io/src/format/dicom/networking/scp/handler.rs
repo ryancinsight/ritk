@@ -46,37 +46,27 @@ pub(super) fn handle_connection(
         }
     };
 
-    // 2. Authorize called and calling AE titles (DICOM PS 3.8 §9.3.4).
-    let called_ae = rq.called_ae_title.as_str().trim();
-    if called_ae != config.ae_title.as_str().trim() {
-        let _ = write_pdu_stream(
+    // 2. Authorize the called and calling AE titles, whose leading and trailing
+    // spaces are not significant.
+    let (called, calling) = (rq.called_ae_title.trim(), rq.calling_ae_title.trim());
+    if called != config.ae_title.trim() {
+        return Err(refuse_association(
             &mut stream,
-            &Pdu::AssociateRj(AssociateRjPdu {
-                result: AssociationRejectResult::RejectedPermanent,
-                source: AssociationRejectSource::DicomUlServiceUser,
-                reason: 7, // called-AE-title-not-recognized
-            }),
-        );
-        return Err(NetworkingError::Protocol(format!(
-            "SCP rejected association: unexpected called AE title '{called_ae}' (expected '{}')",
-            config.ae_title.as_str().trim()
-        )));
+            7, // called-AE-title-not-recognized
+            format!(
+                "called AE title {called:?} is not {:?}",
+                config.ae_title.trim()
+            ),
+        ));
     }
-    let calling_ae = rq.calling_ae_title.as_str().trim();
-    if let Some(ref allowed) = config.allowed_calling_ae_titles
-        && !allowed.iter().any(|ae| ae.as_str().trim() == calling_ae)
+    if let Some(allowed) = &config.allowed_calling_ae_titles
+        && !allowed.iter().any(|title| title.trim() == calling)
     {
-        let _ = write_pdu_stream(
+        return Err(refuse_association(
             &mut stream,
-            &Pdu::AssociateRj(AssociateRjPdu {
-                result: AssociationRejectResult::RejectedPermanent,
-                source: AssociationRejectSource::DicomUlServiceUser,
-                reason: 3, // calling-AE-title-not-recognized
-            }),
-        );
-        return Err(NetworkingError::Protocol(format!(
-            "SCP rejected association: calling AE title '{calling_ae}' is not in allowlist"
-        )));
+            3, // calling-AE-title-not-recognized
+            format!("calling AE title {calling:?} is not in the allowlist"),
+        ));
     }
 
     // 3. Negotiate presentation contexts: only accept authorized storage SOP classes.
@@ -109,16 +99,10 @@ pub(super) fn handle_connection(
         .collect();
 
     if ctx_map.is_empty() {
-        let _ = write_pdu_stream(
+        return Err(refuse_association(
             &mut stream,
-            &Pdu::AssociateRj(AssociateRjPdu {
-                result: AssociationRejectResult::RejectedPermanent,
-                source: AssociationRejectSource::DicomUlServiceUser,
-                reason: 1, // no-reason-given (no supported presentation contexts)
-            }),
-        );
-        return Err(NetworkingError::Protocol(
-            "SCP rejected association: no supported storage presentation contexts".to_string(),
+            1, // no-reason-given
+            "no presentation context for an accepted SOP class".to_owned(),
         ));
     }
 
@@ -178,6 +162,21 @@ pub(super) fn handle_connection(
 
 // ── C-STORE-RQ handler ────────────────────────────────────────────────────────
 
+/// Tell the peer that its association is refused for good (PS3.8 9.3.4, source:
+/// service user), and return the error to log. The refusal stands even if the
+/// peer is gone before it reads the reply.
+fn refuse_association(stream: &mut TcpStream, reason: u8, why: String) -> NetworkingError {
+    let _ = write_pdu_stream(
+        stream,
+        &Pdu::AssociateRj(AssociateRjPdu {
+            result: AssociationRejectResult::RejectedPermanent,
+            source: AssociationRejectSource::DicomUlServiceUser,
+            reason,
+        }),
+    );
+    NetworkingError::Protocol(format!("SCP refused the association: {why}"))
+}
+
 fn is_sop_class_accepted(uid: &str, config: &ScpConfig) -> bool {
     match config.accepted_sop_classes {
         Some(ref allowed) => allowed.iter().any(|u| u.as_str() == uid),
@@ -198,33 +197,24 @@ fn handle_store_rq(
     let sop_instance_uid = msg.affected_sop_instance_uid().unwrap_or_default();
     let msg_id = msg.message_id().unwrap_or(1);
     let dataset_bytes = msg.data_set.unwrap_or_default();
-    let Some((accepted_sop, transfer_syntax_uid)) = ctx_map.get(&cid) else {
-        tracing::warn!(
-            "SCP rejected C-STORE-RQ on unaccepted presentation context id {cid} (sop={sop_class_uid})"
-        );
-        let rsp = DimseMessage::c_store_rsp(
-            msg_id,
-            &sop_class_uid,
-            &sop_instance_uid,
-            DimseStatus::FailedUnableToProcess as u16,
-        );
-        send_command_pdv(stream, cid, &rsp)?;
-        return Ok(());
+    // The instance must arrive on a context accepted for its own SOP class
+    // (PS3.7 9.1.1.1); otherwise a peer could store a class it was refused.
+    let transfer_syntax_uid = match ctx_map.get(&cid) {
+        Some((accepted, transfer_syntax_uid)) if *accepted == sop_class_uid => *transfer_syntax_uid,
+        context => {
+            let accepted = context.map_or("none", |(accepted, _)| accepted.as_str());
+            tracing::warn!(
+                "SCP refused instance {sop_instance_uid}: SOP class {sop_class_uid} on context {cid} (accepted: {accepted})"
+            );
+            let rsp = DimseMessage::c_store_rsp(
+                msg_id,
+                &sop_class_uid,
+                &sop_instance_uid,
+                DimseStatus::RefusedSopClassNotSupported as u16,
+            );
+            return send_command_pdv(stream, cid, &rsp);
+        }
     };
-    if accepted_sop.as_str() != sop_class_uid.as_str() {
-        tracing::warn!(
-            "SCP rejected C-STORE-RQ SOP class mismatch: cid={cid} negotiated={accepted_sop} received={sop_class_uid}"
-        );
-        let rsp = DimseMessage::c_store_rsp(
-            msg_id,
-            &sop_class_uid,
-            &sop_instance_uid,
-            DimseStatus::FailedUnableToProcess as u16,
-        );
-        send_command_pdv(stream, cid, &rsp)?;
-        return Ok(());
-    }
-    let transfer_syntax_uid = *transfer_syntax_uid;
 
     let instance = StoredInstance {
         sop_class_uid,
@@ -232,22 +222,21 @@ fn handle_store_rq(
         dataset_bytes,
         transfer_syntax_uid,
     };
+    // Hand the instance over before answering: Success tells the sender that it
+    // may discard its copy, so it must never describe an instance the queue
+    // refused.
     let status = match tx.try_send(instance) {
         Ok(()) => DimseStatus::Success,
-        Err(mpsc::TrySendError::Full(instance)) => {
+        Err(refused) => {
+            let reason = match refused {
+                mpsc::TrySendError::Full(_) => "queue full",
+                mpsc::TrySendError::Disconnected(_) => "receiver closed",
+            };
             tracing::warn!(
-                "SCP channel full: instance {} rejected (queue_capacity={})",
-                instance.sop_instance_uid,
+                "SCP refused instance {sop_instance_uid}: {reason} (queue_capacity={})",
                 config.queue_capacity,
             );
-            DimseStatus::FailedUnableToProcess
-        }
-        Err(mpsc::TrySendError::Disconnected(instance)) => {
-            tracing::warn!(
-                "SCP channel disconnected: instance {} rejected",
-                instance.sop_instance_uid,
-            );
-            DimseStatus::FailedUnableToProcess
+            DimseStatus::RefusedOutOfResources
         }
     };
     let rsp = DimseMessage::c_store_rsp(msg_id, &sop_class_uid, &sop_instance_uid, status as u16);

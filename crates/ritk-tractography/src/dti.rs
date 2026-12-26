@@ -1,7 +1,7 @@
 use ritk_diffusion::maps::DtiVolume;
 use ritk_spatial::{CartesianGridGeometry, ContinuousIndex, Point, TensorOrder};
 
-use crate::direction_fields::{dti_volume_direction_field, dti_volume_direction_field_in_geometry};
+use crate::direction_fields::dti_volume_direction_field_in_geometry;
 use crate::tracking::euler_tractography;
 use crate::types::{DtiTractographyConfig, TractographyError, TractographyResult};
 
@@ -112,78 +112,57 @@ pub fn dti_volume_seed_points_with_mask(
     Ok(seeds.into_boxed_slice())
 }
 
-/// Seed and track a fitted DTI volume using one reusable policy.
-///
-/// The returned streamlines are in voxel-index space. Use
-/// [`TractographyResult::map_points`](crate::TractographyResult::map_points)
-/// with the reference image transform before writing a tractogram. A DTI
-/// volume's own mask and anisotropy floor define where tracking may continue;
-/// the configuration's FA threshold only selects starting voxels.
+/// Seed and track a fitted DTI volume in voxel-index space.
 ///
 /// # Errors
 ///
 /// Returns a typed configuration, allocation, no-seed, or integration error.
+#[deprecated(
+    since = "0.3.0",
+    note = "bends tracks on uneven voxels (#1207); use `dti_volume_tractography_in_geometry`"
+)]
 pub fn dti_volume_tractography(
     volume: &DtiVolume,
     config: DtiTractographyConfig,
 ) -> Result<TractographyResult, TractographyError> {
+    #[expect(deprecated, reason = "both forms share the voxel-index frame")]
     dti_volume_tractography_with_mask(volume, config, None)
 }
 
-/// Seed and track a fitted DTI volume within an optional seed region.
+/// Seed and track a fitted DTI volume in voxel-index space within an optional
+/// seed region.
 ///
-/// The optional `seed_mask` is borrowed in DTI-grid `[depth, row, column]`
-/// order and is applied only to candidate starting voxels. It must contain one
-/// flag per DTI voxel; the volume's own fitted-voxel mask and anisotropy floor
-/// remain authoritative for tracking after a seed is selected. `None` is
-/// equivalent to [`dti_volume_tractography`].
+/// The step is taken as a number of voxels along a physical direction, which is
+/// right only for 1 mm voxels.
 ///
 /// # Errors
 ///
-/// Returns [`TractographyError::InvalidSeedMaskLength`] for a malformed mask,
-/// [`TractographyError::NoSeeds`] when no candidate survives the region and
-/// threshold, or a typed configuration, allocation, or integration error.
+/// The errors of [`dti_volume_tractography_in_geometry`].
+#[deprecated(
+    since = "0.3.0",
+    note = "bends tracks on uneven voxels (#1207); use `dti_volume_tractography_in_geometry`"
+)]
 pub fn dti_volume_tractography_with_mask(
     volume: &DtiVolume,
     config: DtiTractographyConfig,
     seed_mask: Option<&[bool]>,
 ) -> Result<TractographyResult, TractographyError> {
-    let seeds = dti_volume_seed_points_with_mask(
-        volume,
-        config.seed_anisotropy(),
-        config.max_seeds(),
-        seed_mask,
-    )?;
-    if seeds.is_empty() {
-        let maximum = volume
-            .maps()
-            .mask()
-            .iter()
-            .enumerate()
-            .filter(|(voxel, fitted)| **fitted && seed_mask_allows(seed_mask, *voxel))
-            .map(|(voxel, _)| volume.maps().fractional_anisotropy_at(voxel))
-            .fold(0.0_f64, f64::max);
-        return Err(TractographyError::NoSeeds {
-            threshold: config.seed_anisotropy(),
-            maximum,
-        });
-    }
-
-    euler_tractography(
-        &seeds,
-        config.tracking(),
-        dti_volume_direction_field(volume),
-    )
+    let seeds = selected_seeds(volume, config, seed_mask)?;
+    #[expect(deprecated, reason = "the field in the same voxel-index frame")]
+    let field = crate::direction_fields::dti_volume_direction_field(volume);
+    euler_tractography(&seeds, config.tracking(), field)
 }
 
-/// Seed and track a fitted DTI volume in physical space using its grid geometry.
+/// Seed and track a fitted DTI volume on its image grid, in millimetres.
 ///
-/// Unlike [`dti_volume_tractography`], which steps in voxel-index space (and
-/// therefore shears streamlines on anisotropic grids, #1207), this function
-/// maps seeds into physical mm via `geometry.point(...)`, rotates image-axis
-/// eigenvectors into physical space via `geometry.direction()`, and integrates
-/// with [`euler_tractography`] directly in physical coordinates. Returned
-/// streamlines are already in physical space and need no post-hoc `map_points`.
+/// `geometry` is the grid the tensors were fitted on. The step length and the
+/// turn limit are physical whatever the voxel shape, and the streamlines come
+/// back in the image's physical frame, ready to write.
+///
+/// `seed_mask` is borrowed in `[depth, row, column]` order, with one flag per
+/// voxel, and limits only where tracks start; `None` allows every voxel. The
+/// volume's own mask and anisotropy floor decide where tracking may continue,
+/// and the configuration's anisotropy threshold only selects starting voxels.
 ///
 /// # Errors
 ///
@@ -196,43 +175,35 @@ pub fn dti_volume_tractography_in_geometry(
     config: DtiTractographyConfig,
     seed_mask: Option<&[bool]>,
 ) -> Result<TractographyResult, TractographyError> {
-    let index_seeds = dti_volume_seed_points_with_mask(
-        volume,
-        config.seed_anisotropy(),
-        config.max_seeds(),
-        seed_mask,
-    )?;
-    if index_seeds.is_empty() {
-        let maximum = volume
-            .maps()
-            .mask()
-            .iter()
-            .enumerate()
-            .filter(|(voxel, fitted)| **fitted && seed_mask_allows(seed_mask, *voxel))
-            .map(|(voxel, _)| volume.maps().fractional_anisotropy_at(voxel))
-            .fold(0.0_f64, f64::max);
-        return Err(TractographyError::NoSeeds {
-            threshold: config.seed_anisotropy(),
-            maximum,
-        });
+    let mut seeds = selected_seeds(volume, config, seed_mask)?;
+    for seed in &mut seeds {
+        *seed = geometry.point(ContinuousIndex::<3, TensorOrder>::new(seed.to_array()));
     }
-
-    let mut physical_seeds = Vec::new();
-    physical_seeds
-        .try_reserve_exact(index_seeds.len())
-        .map_err(|_| TractographyError::Allocation {
-            requested: index_seeds.len(),
-        })?;
-    for seed in index_seeds.iter() {
-        physical_seeds
-            .push(geometry.point(ContinuousIndex::<3, TensorOrder>::new(seed.to_array())));
-    }
-
     euler_tractography(
-        &physical_seeds,
+        &seeds,
         config.tracking(),
         dti_volume_direction_field_in_geometry(volume, geometry),
     )
+}
+
+/// The starting voxels `config` selects, or an error naming the best anisotropy
+/// on offer when there are none.
+fn selected_seeds(
+    volume: &DtiVolume,
+    config: DtiTractographyConfig,
+    seed_mask: Option<&[bool]>,
+) -> Result<Box<[Point<3>]>, TractographyError> {
+    let threshold = config.seed_anisotropy();
+    let seeds = dti_volume_seed_points_with_mask(volume, threshold, config.max_seeds(), seed_mask)?;
+    if !seeds.is_empty() {
+        return Ok(seeds);
+    }
+    let maps = volume.maps();
+    let maximum = (0..maps.len())
+        .filter(|&voxel| maps.mask()[voxel] && seed_mask_allows(seed_mask, voxel))
+        .map(|voxel| maps.fractional_anisotropy_at(voxel))
+        .fold(0.0_f64, f64::max);
+    Err(TractographyError::NoSeeds { threshold, maximum })
 }
 
 fn validate_seed_mask(

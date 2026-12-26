@@ -5,8 +5,8 @@ fn empty_table() -> LabelTable {
 }
 
 #[test]
-fn test_label_map_new_all_background() {
-    let lm = LabelMap::new([2, 3, 4], empty_table());
+fn test_label_image_new_all_background() {
+    let lm = LabelImage::new([2, 3, 4], empty_table());
     assert!(
         lm.as_slice().iter().all(|&v| v == 0),
         "all voxels must be 0 (background) on construction"
@@ -15,8 +15,8 @@ fn test_label_map_new_all_background() {
 }
 
 #[test]
-fn new_label_map_empty_axis_has_no_labels() {
-    let map = LabelMap::new([2, 0, 3], empty_table());
+fn new_label_image_empty_axis_has_no_labels() {
+    let map = LabelImage::new([2, 0, 3], empty_table());
 
     assert_eq!(map.shape.0, [2, 0, 3]);
     assert_eq!(map.num_voxels(), 0);
@@ -25,8 +25,8 @@ fn new_label_map_empty_axis_has_no_labels() {
 }
 
 #[test]
-fn new_label_map_clones_share_background_until_painted() {
-    let original = LabelMap::new([2, 3, 4], empty_table());
+fn new_label_image_clones_share_background_until_painted() {
+    let original = LabelImage::new([2, 3, 4], empty_table());
     let mut painted = original.clone();
     assert!(std::ptr::eq(original.as_slice(), painted.as_slice()));
 
@@ -45,8 +45,8 @@ fn new_label_map_clones_share_background_until_painted() {
 }
 
 #[test]
-fn test_label_map_set_and_get() {
-    let mut lm = LabelMap::new([4, 5, 6], empty_table());
+fn test_label_image_set_and_get() {
+    let mut lm = LabelImage::new([4, 5, 6], empty_table());
     lm.set_label_at([1, 2, 3], 5);
     assert_eq!(lm.label_at([1, 2, 3]), 5);
     assert_eq!(lm.label_at([0, 0, 0]), 0);
@@ -54,24 +54,24 @@ fn test_label_map_set_and_get() {
 }
 
 #[test]
-fn test_label_map_from_data_valid() {
+fn test_label_image_from_data_valid() {
     let data: Vec<u32> = (0u32..60).collect();
-    let lm = LabelMap::from_data([3, 4, 5], data.clone(), empty_table())
+    let lm = LabelImage::from_data([3, 4, 5], data.clone(), empty_table())
         .expect("infallible: validated precondition");
     assert_eq!(lm.as_slice(), data.as_slice());
 }
 
 #[test]
-fn test_label_map_from_data_wrong_len() {
+fn test_label_image_from_data_wrong_len() {
     let data = vec![0u32; 10];
-    let result = LabelMap::from_data([3, 4, 5], data, empty_table());
+    let result = LabelImage::from_data([3, 4, 5], data, empty_table());
     let msg = result.expect_err("the call must be rejected");
     assert!(msg.contains("10") && msg.contains("60"), "{}", msg);
 }
 
 #[test]
-fn test_label_map_mask_for_label() {
-    let mut lm = LabelMap::new([2, 2, 2], empty_table());
+fn test_label_image_mask_for_label() {
+    let mut lm = LabelImage::new([2, 2, 2], empty_table());
     lm.set_label_at([0, 0, 1], 2);
     lm.set_label_at([1, 1, 0], 2);
     let mask = lm.mask_for_label(2);
@@ -84,8 +84,8 @@ fn test_label_map_mask_for_label() {
 }
 
 #[test]
-fn test_label_map_count_label() {
-    let mut lm = LabelMap::new([3, 3, 3], empty_table());
+fn test_label_image_count_label() {
+    let mut lm = LabelImage::new([3, 3, 3], empty_table());
     for pos in [[0, 0, 0], [0, 0, 1], [1, 1, 1], [2, 2, 2]] {
         lm.set_label_at(pos, 7);
     }
@@ -94,8 +94,8 @@ fn test_label_map_count_label() {
 }
 
 #[test]
-fn test_label_map_present_labels() {
-    let mut lm = LabelMap::new([2, 2, 2], empty_table());
+fn test_label_image_present_labels() {
+    let mut lm = LabelImage::new([2, 2, 2], empty_table());
     lm.set_label_at([0, 0, 0], 1);
     lm.set_label_at([0, 0, 1], 3);
     lm.set_label_at([1, 0, 0], 7);
@@ -104,7 +104,16 @@ fn test_label_map_present_labels() {
 }
 
 #[test]
-fn test_label_map_num_voxels() {
-    let lm = LabelMap::new([4, 5, 6], empty_table());
+fn test_label_image_num_voxels() {
+    let lm = LabelImage::new([4, 5, 6], empty_table());
     assert_eq!(lm.num_voxels(), 120);
+}
+
+/// The pre-#1611 name stays usable, deprecated, for one minor release.
+#[test]
+#[allow(deprecated)]
+fn deprecated_label_map_alias_names_label_image() {
+    let image: crate::LabelMap = LabelImage::new([1, 1, 2], LabelTable::new());
+    let via_module: &crate::label_map::LabelImage = &image;
+    assert_eq!(via_module.num_voxels(), 2);
 }

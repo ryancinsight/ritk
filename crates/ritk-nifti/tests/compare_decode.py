@@ -1,15 +1,23 @@
 """Alternate two prebuilt test binaries on the same CPU and input."""
+import argparse
 import os
 from pathlib import Path
 from statistics import median
 import subprocess
-import sys
 import tempfile
 
 import nibabel as nib
 import numpy as np
 
 from decode_policy import assess
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("baseline")
+parser.add_argument("candidate")
+parser.add_argument("--all-types", action="store_true",
+                    help="baseline supports all ten scalar types (post-1650)")
+args = parser.parse_args()
+binaries = [args.baseline, args.candidate]
 
 failures = []
 with tempfile.TemporaryDirectory() as tmp:
@@ -22,14 +30,14 @@ with tempfile.TemporaryDirectory() as tmp:
             image.header.set_slope_inter(slope, 0 if slope == 1 else 8)
             nib.save(image, fixture)
             times = [[], []]
-            comparable = kind not in ("i1", "i8", "u8", "f8")
+            comparable = args.all_types or kind not in ("i1", "i8", "u8", "f8")
             # Warm both launch orders before collecting timed pairs.
             for i in range(-2, 30 if comparable else 10):
                 for index in (i % 2, 1 - i % 2):
                     if index == 0 and not comparable:
                         continue  # Unsupported by the predecessor
                     timing.unlink(missing_ok=True)
-                    subprocess.run([sys.argv[index + 1], "--ignored", "--exact", "measure_decode"],
+                    subprocess.run([binaries[index], "--ignored", "--exact", "measure_decode"],
                                    env=env, check=True, stdout=subprocess.DEVNULL)
                     elapsed = int(timing.read_text())
                     if elapsed <= 0:
@@ -50,4 +58,4 @@ with tempfile.TemporaryDirectory() as tmp:
                   f"ratio={after/before:.3f} samples={times}", flush=True)
 
 if failures:
-    sys.exit(f"Repeated decode slowdown above 15% in both orders: {failures}")
+    raise SystemExit(f"Repeated decode slowdown above 15% in both orders: {failures}")

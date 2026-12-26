@@ -2,6 +2,7 @@
 
 use super::super::config::{DemonsConfig, DemonsResult};
 use super::super::inverse::invert_velocity_field;
+use super::super::step::StepScale;
 use super::super::thirion::thirion_forces_into;
 use crate::deformable_field_ops::{
     compute_gradient, compute_mse_inplace, scaling_and_squaring, scaling_and_squaring_into,
@@ -100,10 +101,8 @@ impl DiffeomorphicDemonsRegistration {
         let mut scratch_ss_y = vec![0.0_f32; n];
         let mut scratch_ss_x = vec![0.0_f32; n];
 
-        // Compute the gradient in voxel-index units so forces match the
-        // voxel-unit velocity field, `max_step_length`, and S&S / warp (#1177).
-        let _ = spacing;
-        let grad = compute_gradient(fixed, dims.into(), [1.0, 1.0, 1.0]);
+        let grad = compute_gradient(fixed, dims.into(), spacing);
+        let step = StepScale::new(self.config.max_step_length, spacing);
 
         // m_warped is the iter's working warped buffer.  Initialise to
         // identity-warp (== moving) so iter 0's forces see the unwarped
@@ -129,7 +128,7 @@ impl DiffeomorphicDemonsRegistration {
                     y: &grad.y,
                     x: &grad.x,
                 },
-                self.config.max_step_length,
+                step,
                 VectorFieldMut {
                     z: &mut fz,
                     y: &mut fy,

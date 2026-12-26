@@ -77,6 +77,21 @@ impl AnonymizationProfile {
     /// entries for the same tag supersede earlier ones (last entry wins), so
     /// each tag is emitted once with its effective action.
     pub fn tag_actions(&self) -> Vec<(DicomTag, TagAction)> {
+        self.tag_actions_with(&[])
+    }
+
+    /// [`Self::tag_actions`] with a protocol's per-tag `overrides` applied on
+    /// top of the profile, one entry per tag in ascending tag order.
+    ///
+    /// An override supersedes the profile's action for its tag, so a protocol
+    /// can tighten Annex E (Remove where the profile empties, Empty where it
+    /// keeps) or name tags the profile does not list. The removal of inherited
+    /// de-identification assertions still comes last, so no override keeps
+    /// them; private-tag and overlay-group removal do not depend on this list.
+    pub fn tag_actions_with(
+        &self,
+        overrides: &[(DicomTag, TagAction)],
+    ) -> Vec<(DicomTag, TagAction)> {
         let options = self.row_options();
         let mut actions: Vec<(DicomTag, TagAction)> = table::rows()
             .map(|row| (row.tag, row.action(options)))
@@ -97,7 +112,8 @@ impl AnonymizationProfile {
                 actions.extend(enhanced_actions());
             }
         }
-        // Last, so no profile list can keep them.
+        actions.extend_from_slice(overrides);
+        // Last, so no profile list or override can keep them.
         actions.extend(REMOVE_DEIDENTIFICATION_ASSERTIONS);
         collapse(actions)
     }

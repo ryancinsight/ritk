@@ -79,7 +79,7 @@ use ritk_core::image::Image;
 use ritk_image::tensor::{Backend, Tensor};
 use ritk_tensor_ops::extract_vec_infallible;
 
-const MAX_EXACT_LABELS: usize = 1 << f32::MANTISSA_DIGITS;
+use crate::label_value::MAX_EXACT_LABELS;
 
 // ── Public API ────────────────────────────────────────────────────────────────
 

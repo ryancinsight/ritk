@@ -61,6 +61,7 @@ consus-io = { workspace = true }
 serde_json = { workspace = true }
 arrayvec = { workspace = true }
 same-file = { workspace = true }
+regex = { workspace = true }
 tempfile = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

@@ -74,7 +74,8 @@ pub struct ScpConfig {
     /// Bounded channel capacity for buffered [`StoredInstance`] values.
     ///
     /// When the consumer (egui frame loop) falls behind by this many instances,
-    /// new arrivals are acknowledged to the PACS and then discarded.
+    /// new arrivals are refused with status `0xA700`, and the sender must send
+    /// them again.
     pub queue_capacity: usize,
 
     /// Per-connection read/write timeout.
@@ -94,10 +95,11 @@ pub struct ScpConfig {
     /// Optional allowlist of Abstract Syntax (SOP Class) UIDs accepted for
     /// presentation contexts.
     ///
-    /// When `None`, only standard DICOM Storage SOP Classes
+    /// When `None`, SOP classes under the DICOM storage root
     /// (`1.2.840.10008.5.1.4.1.1.*`) are accepted; all other contexts (such as
     /// Query/Retrieve or Verification) are rejected with result reason `3`
-    /// (abstract-syntax-not-supported).
+    /// (abstract-syntax-not-supported). A scanner vendor's private storage class
+    /// lies outside that root, so it has to be listed here to be received.
     pub accepted_sop_classes: Option<Vec<ArrayString<64>>>,
 }
 
