@@ -12,7 +12,7 @@ coordinate frame forward. This chapter documents all five implemented models.
 | DTI — Diffusion Tensor Imaging | `leto_ops::solve_least_squares` | Leto | FA, MD, PEV |
 | DKI — Diffusion Kurtosis Imaging | `coeus_optim::levenberg_marquardt` | Coeus | MK, AK, RK |
 | ODF — Analytical Q-ball | `leto_ops::solve_least_squares` | Leto | ODF coefficients, peaks |
-| CSD — Constrained Spherical Deconvolution | `leto_ops::cholesky_decompose` | Leto | fODF without negative lobes, fibre peaks |
+| CSD — Constrained Spherical Deconvolution | `leto_ops::cholesky_decompose` | Leto | fODF with suppressed negative lobes, fibre peaks |
 | NODDI — Neurite Orientation Dispersion | `coeus_optim::levenberg_marquardt` | Coeus | NDI, ODI, fISO, direction |
 
 The model type owns only the estimation and the derived metrics. Every

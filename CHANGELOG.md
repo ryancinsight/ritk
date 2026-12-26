@@ -93,10 +93,10 @@
 ### Fixed
 
 - [minor] **Behaviour change:** these four level sets move their front with the upwind gradient of Osher and Sethian (1988), as ITK does. With a central difference two fronts that met stayed one voxel apart for ever, and a front never split (#1191).
-- [minor] **Behaviour change:** they work in millimetres. Curvature, front speed, the edge map and `sigma` follow the image spacing, and `edge_k` is an intensity per millimetre. Results on 1 mm voxels change only through the upwind gradient. A time step too long for the spacing is split into stable parts; the default step diverged on voxels finer than about 0.5 mm. Chan–Vese still works in voxels (#1191).
+- [minor] **Behaviour change:** they work in millimetres. Curvature, front speed, the edge map and `sigma` follow the image spacing, and `edge_k` is an intensity per millimetre. Results on 1 mm voxels change only through the upwind gradient. A time step too long for the spacing is split into stable parts, about 31 of them for the default step on 0.1 mm voxels. A step that would need more than 1024, below about 0.017 mm, is an error. Chan–Vese still works in voxels (#1191).
 - [minor] **Behaviour change:** the Li, Huang and Kittler–Illingworth thresholds no longer depend on the unit of intensity. They rounded to whole intensities or compared with fixed constants, as ITK does, so an image in [0, 1] got a Li threshold in its lowest bin and was all foreground (#1180).
 - [minor] An image is treated as constant only if it is. Every automatic threshold and multi-Otsu called a range below 1.2e-7 constant, such as a diffusivity map in m²/s (#1180).
-- [minor] **Behaviour change:** Huang's threshold counts the lowest bin in the class means, as the paper does. ITK leaves it out, which ignored the padding of a CT and put the threshold above the soft tissue (#1180).
+- [minor] **Behaviour change:** Huang's threshold gives the lowest bin its intensity in the class means, as the paper does. ITK counts its voxels but leaves their intensity out, which put the threshold of a padded CT above the soft tissue (#1180).
 
 ## ritk-statistics and ritk-segmentation (unreleased)
 

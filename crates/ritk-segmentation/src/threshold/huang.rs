@@ -5,10 +5,12 @@
 //!
 //! The paper rounds a class mean to the nearest grey level, which here is the bin
 //! whose centre is nearest, the one that contains the mean. ITK's
-//! `HuangThresholdCalculator` first rounds the mean to an integer intensity. That
-//! gives the same threshold where bins are wide, but moves both means of an image
-//! in `[0, 1]` to its ends (#1180). ITK also leaves the lowest bin out of the
-//! class means, which ignores the padding of a CT; here every bin counts.
+//! `HuangThresholdCalculator` departs from that twice, so its threshold can differ:
+//!
+//! - It rounds the mean to an integer intensity first, which moves both means of an
+//!   image in `[0, 1]` to its ends (#1180).
+//! - It counts the voxels of the lowest bin but leaves out their intensity, which
+//!   shifts every background mean, most of all on a padded CT.
 
 use ritk_image::tensor::Backend;
 use ritk_image::Image;

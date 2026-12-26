@@ -3413,6 +3413,7 @@ def test_cmake_fft_roundtrip_on_upstream_data():
     assert rel < 1e-5, f"FFT round-trip rel {rel:.2e}"
 
 
+# Li and Huang follow their papers, not ITK: see test_threshold_definitions.py.
 _AUTO_THRESHOLD_VALUES = [
     (
         "IsoDataThreshold",
@@ -3423,11 +3424,6 @@ _AUTO_THRESHOLD_VALUES = [
         "MomentsThreshold",
         ritk.segmentation.moments_threshold,
         sitk.MomentsThresholdImageFilter,
-    ),
-    (
-        "HuangThreshold",
-        ritk.segmentation.huang_threshold,
-        sitk.HuangThresholdImageFilter,
     ),
     (
         "IntermodesThreshold",
@@ -3449,7 +3445,6 @@ _AUTO_THRESHOLD_VALUES = [
         ritk.segmentation.renyi_entropy_threshold,
         sitk.RenyiEntropyThresholdImageFilter,
     ),
-    ("LiThreshold", ritk.segmentation.li_threshold, sitk.LiThresholdImageFilter),
     ("YenThreshold", ritk.segmentation.yen_threshold, sitk.YenThresholdImageFilter),
     (
         "KapurThreshold",
