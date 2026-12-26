@@ -74,7 +74,7 @@
 
 - [minor] **Behaviour change:** `MinMaxCurvatureFlowImageFilter` and `BinaryMinMaxCurvatureFlowImageFilter` advance by `time_step`. They divided it by the squared stencil radius, as released ITK does, so the default radius of 2 smoothed 4 times less than asked (#1246).
 - [minor] **Behaviour change:** `MinMaxCurvatureFlowImageFilter` takes its 3-D threshold from samples perpendicular to the gradient. For radii of 2 or more, or a gradient towards −x, the sampled directions were wrong, as in released ITK (#1246).
-- [minor] **Behaviour change:** `CurvatureFlowImageFilter`, the min/max curvature-flow filters and Perona–Malik diffusion split a `time_step` that is too long for the voxel spacing into stable parts. Below about 0.6 mm the default steps made noise grow instead of smoothing it. A step that would need more than 1024 parts, or is not finite, is an error (#1215).
+- [minor] **Behaviour change:** `CurvatureFlowImageFilter`, the min/max curvature-flow filters and Perona–Malik diffusion split a `time_step` that is too long for the voxel spacing into stable parts. Below about 0.5 mm for curvature flow and 0.6 mm for Perona–Malik, the default steps made noise grow instead of smoothing it. A step that would need more than 1024 parts, or is not finite, is an error (#1215).
 
 ## ritk-statistics and ritk-segmentation (unreleased)
 
