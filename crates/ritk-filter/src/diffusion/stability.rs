@@ -7,17 +7,17 @@ use anyhow::{bail, Result};
 /// for more is a wrong unit far more often than a wish to wait.
 const MAX_SUB_STEPS: f64 = 1024.0;
 
-/// How one iteration of a diffusion filter advances by its time step.
+/// How one iteration of an explicit scheme advances by its time step.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct StableSteps {
+pub struct StableSteps {
     /// Euler steps to take per iteration.
-    pub(crate) count: usize,
+    pub count: usize,
     /// Length of each.
-    pub(crate) dt: f64,
+    pub dt: f64,
 }
 
 impl StableSteps {
-    /// Split `time_step` so that explicit Euler stays stable (#1215).
+    /// Split `time_step` so that explicit diffusion stays stable (#1215).
     ///
     /// The filters take second differences divided by the squared spacing, so
     /// the largest stable step shrinks with the voxels:
@@ -41,20 +41,33 @@ impl StableSteps {
     /// If the step is negative or not finite, or needs more than 1024 parts. The
     /// default step of 0.0625 mm² does below a spacing of about 0.02 mm.
     pub(crate) fn new(time_step: f64, dims: [usize; 3], spacing: [f64; 3]) -> Result<Self> {
-        if !(time_step.is_finite() && time_step >= 0.0) {
-            bail!("time step must be finite and not negative, got {time_step}");
-        }
-        let rate: f64 = dims
+        let rate = dims
             .iter()
             .zip(spacing)
             .filter(|(extent, _)| **extent > 1)
             .map(|(_, h)| 2.0 / (h * h))
             .sum();
+        Self::at_rate(time_step, rate)
+    }
+
+    /// Split `time_step` into the fewest equal parts no longer than `1 / rate`.
+    ///
+    /// `rate` is the sum of the weights that one update takes from a value, per
+    /// unit of time. While a step times that rate is at most 1, the update keeps a
+    /// weight for the old value that is not negative.
+    ///
+    /// # Errors
+    ///
+    /// If the step is negative or not finite, or needs more than 1024 parts.
+    pub fn at_rate(time_step: f64, rate: f64) -> Result<Self> {
+        if !(time_step.is_finite() && time_step >= 0.0) {
+            bail!("time step must be finite and not negative, got {time_step}");
+        }
         let parts = (time_step * rate).ceil().max(1.0);
         if parts.is_nan() || parts > MAX_SUB_STEPS {
             bail!(
-                "time step {time_step} is {parts:.0} times the stable step {:.3e} at spacing \
-                 {spacing:?}; at most {MAX_SUB_STEPS} parts are taken",
+                "time step {time_step} is {parts:.0} times the stable step {:.3e} on this voxel \
+                 spacing; at most {MAX_SUB_STEPS} parts are taken",
                 rate.recip()
             );
         }

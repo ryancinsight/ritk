@@ -8,7 +8,7 @@ pub mod srad;
 mod stability;
 mod stencil;
 
-pub(crate) use stability::StableSteps;
+pub use stability::StableSteps;
 pub(crate) use stencil::{central_diff, clamp_at};
 
 pub use coherence::{CoherenceConfig, CoherenceEnhancingDiffusionFilter};
