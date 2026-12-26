@@ -40,7 +40,11 @@ stopping settings. The synthetic controls therefore have separate purposes.
 
 * For Shape Detection with zero advection, a positive speed of 0.028 can
   slow a front without stopping it. The thin shell is a positive-speed
-  escape control.
+  escape control. With the same 2,000-iteration budget and the default
+  ITK RMS tolerance of 0.02 the isotropic run stopped after 25 steps
+  (1,189 inside). Disabling early stopping led to 2,000 steps and 11,883
+  inside. This is a control for the stopping rule. The original run's
+  settings remain unknown.
 * Geodesic Active Contour adds attraction from the gradient of the speed.
   Compare the mask and its furthest extent, including the noisy long run.
   In the planar case the held front must also have advanced from its seed.

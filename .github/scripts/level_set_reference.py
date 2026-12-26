@@ -18,10 +18,22 @@ def run(root, name, phi, speed, spacing, propagation, curvature):
     else:
         solver = sitk.ShapeDetectionLevelSetImageFilter()
     solver.SetNumberOfIterations(2000)
-    solver.SetMaximumRMSError(0.0)
     solver.SetPropagationScaling(propagation)
     solver.SetCurvatureScaling(curvature)
-    result = solver.Execute(image(phi), image(speed))
+    seed, feature = image(phi), image(speed)
+    if name == "shape-iso":
+        # A 2000-iteration budget is not 2000 elapsed iterations. Compare
+        # the very same speed image under both stopping rules.
+        default = sitk.GetArrayFromImage(solver.Execute(seed, feature)) < 0
+        elapsed = solver.GetElapsedIterations()
+        residual = solver.GetRMSChange()
+        assert 0 < elapsed < 2000 and residual < solver.GetMaximumRMSError()
+        assert np.count_nonzero(phi < 0) < default.sum()
+        assert not np.any(default & (phi > 2.75))
+        print("shape-iso default RMS", solver.GetMaximumRMSError(),
+              "elapsed", elapsed, "last change", residual, "inside", default.sum())
+    solver.SetMaximumRMSError(0.0)
+    result = solver.Execute(seed, feature)
     field = sitk.GetArrayFromImage(result)
     assert np.isfinite(field).all()
     inside = field < 0
@@ -29,6 +41,8 @@ def run(root, name, phi, speed, spacing, propagation, curvature):
           "inside", inside.sum(), "x bounds", np.where(inside)[2].min(initial=1000),
           np.where(inside)[2].max(initial=-1))
     assert solver.GetElapsedIterations() == 2000
+    if name == "shape-iso":
+        assert np.any(inside & (phi > 2.75)) and inside.sum() > default.sum()
     phi.astype("<f4").tofile(root / (name + ".phi"))
     speed.astype("<f4").tofile(root / (name + ".speed"))
     inside.astype("u1").tofile(root / (name + ".mask"))

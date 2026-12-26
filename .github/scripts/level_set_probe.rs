@@ -4,6 +4,7 @@ use super::edges::EdgeFields;
 use super::{baseline, front, Grid};
 use ritk_core::alloc_probe::{allocations_during, peak_bytes_during, PeakTrackingAllocator};
 use std::time::Instant;
+use std::io::Write;
 
 #[global_allocator]
 static ALLOCATOR: PeakTrackingAllocator = PeakTrackingAllocator;
@@ -60,7 +61,7 @@ fn match_subvoxel_itk() {
                 error = error.max((value - reference).abs());
             }
         }
-        println!("ITK plane {axis} maximum absolute error {error} mm");
+        writeln!(std::io::stdout().lock(), "ITK plane {axis} maximum absolute error {error} mm").expect("write benchmark measurement");
         assert!(error < 1e-5);
     }
 }
@@ -86,7 +87,7 @@ fn capture_at_eighty() {
         for old in [true, false] {
             let field = solve(old, grid, phi.clone(), &edges, steps, true, 0.6);
             let last = field[line..line + 33].iter().rposition(|&v| v < 0.0).expect("front");
-            println!("ITK plane {steps} old={old} last={last} itk={itk}");
+            writeln!(std::io::stdout().lock(), "ITK plane {steps} old={old} last={last} itk={itk}").expect("write benchmark measurement");
             if old {
                 assert!(last > 18);
             } else {
@@ -135,7 +136,7 @@ fn sparse_field_reference() {
                 let xyz = [i / 625, i / 25 % 25, i % 25];
                 (0..3).map(|a| ((xyz[a] as f64 - 12.0) * spacing[a]).powi(2)).sum::<f64>().sqrt()
             }).fold(0.0, f64::max);
-            println!("ITK {name} old={old} n={count} expected={target} dice={dice} radius={radius}");
+            writeln!(std::io::stdout().lock(), "ITK {name} old={old} n={count} expected={target} dice={dice} radius={radius}").expect("write benchmark measurement");
             if !old && gac {
                 assert!(dice > 0.95 && radius < 8.5);
             }
@@ -173,7 +174,7 @@ fn compare(grid: Grid, phi: &[f64], edges: &EdgeFields, steps: usize, gac: bool)
             allocations_during(|| solve(old, grid, phi.to_vec(), edges, steps, gac, 0.85))
         });
         let heap = peak.saturating_sub(idle);
-        println!("heap old={old} steps={steps} bytes={heap} calls={calls}");
+        writeln!(std::io::stdout().lock(), "heap old={old} steps={steps} bytes={heap} calls={calls}").expect("write benchmark measurement");
         assert!(heap >= 16 * grid.len() && heap < 20 * grid.len());
         if old {
             baseline = (heap, calls);
@@ -194,6 +195,6 @@ fn compare(grid: Grid, phi: &[f64], edges: &EdgeFields, steps: usize, gac: bool)
         samples.sort_by(f64::total_cmp);
     }
     let ratio = times[0][2] / times[1][2];
-    println!("seconds candidate={:?} baseline={:?} ratio={ratio} steps={steps}", times[0], times[1]);
+    writeln!(std::io::stdout().lock(), "seconds candidate={:?} baseline={:?} ratio={ratio} steps={steps}", times[0], times[1]).expect("write benchmark measurement");
     assert!(ratio < 1.15, "sustained runtime regression: {ratio}");
 }
