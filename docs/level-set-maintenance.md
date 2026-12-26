@@ -62,19 +62,28 @@ calls, not operating-system RSS. Timings alternate order after warm-up
 on one runner and use the median of five 96³ runs, both 40 steps without advection and 160 steps
 with advection around a Gaussian edge.
 
-## Provider handoff
+## Coeus integration
 
 [Atlas decision 9](https://github.com/ryancinsight/atlas/blob/main/docs/coordination/v1-release/roadmap.md)
-assigns these kernels to Coeus using Gaia spacing.
-[Coeus 758](https://github.com/ryancinsight/Coeus/issues/758) follows
-[757](https://github.com/ryancinsight/Coeus/issues/757). RITK currently
-pins coeus-ops 0.17. The existing ritk-filter crossing and fast-marching
-calculations remain the common CPU implementation here.
+assigns these kernels to Coeus using Gaia spacing. The CPU kernels in
+[Coeus 758](https://github.com/ryancinsight/Coeus/issues/758) accept borrowed
+slices, so RITK retains its current tensor backend. The independent
+`coeus-spatial` package is pinned by revision for qualification. Switch to
+its registry release before publishing dependent crates.
 
-On adopting the provider, map the physical z, y, x axes explicitly.
-Pass the two buffers, sign convention and spacing, with no tensor copy
-per step. Replace the interpolation, extension, Eikonal and upwind kernels
-together after the anisotropy, sign, capture, topology, memory and timing
-tests pass. Keep schedule, convergence, feature construction and mask
-polarity in RITK. An exact binary Euclidean transform has different seeds.
-It cannot replace subvoxel interpolation.
+RITK passes physical z, y, x axes in that order and retains the two
+evolution buffers. Coeus handles interpolation, distance extension, Eikonal
+updates and Godunov gradients. RITK controls time steps, convergence, feature
+construction and mask polarity. Its signed centre-distance filter returns
+signed zero for uniform masks, preserving existing behaviour. Coeus returns
+infinite distance to an absent target. Maurer still seeds object boundary
+voxels separately. Binary distance seeds cannot replace interpolated
+crossings.
+
+The evolution benchmark compares the historical front loop with the
+current one using the same stencil implementation. It measures the effect
+of maintenance and skipping flat rows. The separate distance benchmark
+compares the previous signed transform with the Coeus implementation,
+including the cost of building the previous inverted mask. It checks
+every sample before measuring peak live heap, allocation count and the
+median of nine alternating runs on a 64 × 96 × 128 anisotropic mask.

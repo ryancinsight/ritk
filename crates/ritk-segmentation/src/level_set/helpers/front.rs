@@ -120,29 +120,8 @@ impl Bounds {
     }
 }
 
-/// Curvature flow, upwind speed and advection all vanish when the
-/// six axial differences are zero. Mixed derivatives enter curvature
-/// only through products with the central gradient.
-#[inline]
-fn flat_row(field: &[f64], grid: Grid, z: usize, y: usize, start: usize) -> bool {
-    let [nz, ny, nx] = grid.dims;
-    let value = field[start];
-    let same = |i: usize| {
-        let row = &field[i..i + nx];
-        if row[0] != value || row[nx / 2] != value {
-            return false;
-        }
-        // A reduction over the row lets the compiler compare several
-        // neighbouring samples at once, with no approximate equality.
-        row.iter()
-            .fold(0_u8, |diff, &v| diff | u8::from(v != value))
-            == 0
-    };
-    same(start)
-        && (y == 0 || same(start - nx))
-        && (y + 1 == ny || same(start + nx))
-        && (z == 0 || same(start - ny * nx))
-        && (z + 1 == nz || same(start + ny * nx))
+fn physical_grid(grid: Grid) -> anyhow::Result<coeus_spatial::Grid3> {
+    coeus_spatial::Grid3::new(grid.dims, grid.per_mm.map(f64::recip)).map_err(anyhow::Error::msg)
 }
 
 /// Evolve `phi` under `rate` until `M` reports convergence or
@@ -166,6 +145,10 @@ pub(crate) fn evolve_to_convergence<M: Convergence>(
         "initial level-set samples must be finite"
     );
     let steps = StableSteps::at_rate(schedule.time_step, bounds.rate(grid))?;
+    if phi.is_empty() {
+        return Ok(phi);
+    }
+    let physical = physical_grid(grid)?;
     let [nz, ny, nx] = grid.dims;
     let slice_len = ny * nx;
     let mut next = phi.clone();
@@ -185,7 +168,7 @@ pub(crate) fn evolve_to_convergence<M: Convergence>(
             let mut local = 0.0;
             for (y, row) in slice.chunks_exact_mut(nx).enumerate() {
                 let start = z * slice_len + y * nx;
-                if step > first && flat_row(current, grid, z, y, start) {
+                if step > first && coeus_spatial::flat_row(current, physical, z, y) {
                     row.fill(current[start]);
                     continue;
                 }
@@ -202,11 +185,8 @@ pub(crate) fn evolve_to_convergence<M: Convergence>(
             break;
         }
         if step < iterations && step == refresh {
-            anyhow::ensure!(
-                phi.iter().all(|v| v.is_finite()),
-                "non-finite level-set update"
-            );
-            maintain_distance(&mut phi, &mut next, grid);
+            coeus_spatial::maintain_distance(&mut phi, &mut next, physical)
+                .map_err(anyhow::Error::msg)?;
             refresh = refresh.saturating_add(interval.max(1));
         }
     }
@@ -217,72 +197,10 @@ pub(crate) fn evolve_to_convergence<M: Convergence>(
     Ok(phi)
 }
 
-/// Separable L1 upper bound before the local Euclidean correction.
-/// Starting from the old field would let a flattened region act as a
-/// second interface. Carry the sign at the destination, never the source.
-fn extend_seeds(values: &mut [f64], grid: Grid, spacing: [f64; 3]) {
-    let [_, ny, nx] = grid.dims;
-    for (a, stride) in [ny * nx, nx, 1].into_iter().enumerate() {
-        let n = grid.dims[a];
-        if n <= 1 {
-            continue;
-        }
-        let h = spacing[a];
-        for block in values.chunks_exact_mut(stride * n) {
-            for i in stride..block.len() {
-                let d = block[i].abs().min(block[i - stride].abs() + h);
-                block[i] = d.copysign(block[i]);
-            }
-            for i in (0..block.len() - stride).rev() {
-                let d = block[i].abs().min(block[i + stride].abs() + h);
-                block[i] = d.copysign(block[i]);
-            }
-        }
-    }
-}
-
-/// Freeze interpolated crossings, then relax three layers of neighbours.
-/// The two evolution buffers alternate. No third image, active lists or
-/// per-voxel labels. Only the PDE update enters either convergence metric.
+#[cfg(test)]
 pub(super) fn maintain_distance(phi: &mut [f64], next: &mut [f64], grid: Grid) {
-    let [nz, ny, nx] = grid.dims;
-    if phi.is_empty() || !phi.iter().any(|&v| (v < 0.0) != (phi[0] < 0.0)) {
-        return;
-    }
-    let spacing = grid.per_mm.map(f64::recip);
-    let limit = [nz, ny, nx]
-        .into_iter()
-        .zip(spacing)
-        .filter(|&(n, _)| n > 1)
-        .map(|(n, h)| (0.5 * (n - 1) as f64).clamp(1.0, 10.0) * h)
-        .fold(0.0, f64::max);
-    let pass = |src: &[f64], dst: &mut [f64], initial: Option<f64>| {
-        moirai::for_each_chunk_mut_enumerated_with::<moirai::Adaptive, _, _>(
-            dst,
-            ny * nx,
-            |z, slice| {
-                for (y, row) in slice.chunks_exact_mut(nx).enumerate() {
-                    // A saturated row surrounded by the same plateau has
-                    // no cut edge. Its unit-speed arrival would exceed the
-                    // cap, so every pass maps the row back to itself.
-                    let start = (z * ny + y) * nx;
-                    if src[start].abs() == limit && flat_row(src, grid, z, y, start) {
-                        row.fill(src[start]);
-                        continue;
-                    }
-                    for (x, out) in row.iter_mut().enumerate() {
-                        let stencil = Stencil::new(src, grid, [z, y, x]);
-                        *out = stencil.redistance(spacing, initial).clamp(-limit, limit);
-                    }
-                }
-            },
-        );
-    };
-    pass(phi, next, Some(limit));
-    extend_seeds(next, grid, spacing);
-    pass(next, phi, None);
-    pass(phi, next, None);
-    pass(next, phi, None);
+    coeus_spatial::maintain_distance(phi, next, physical_grid(grid).expect("test geometry"))
+        .expect("finite test samples");
 }
 
 #[cfg(test)]

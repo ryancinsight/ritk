@@ -85,23 +85,6 @@ impl<'a> Stencil<'a> {
         }
     }
 
-    /// Signed distance update with one-sided slopes at missing neighbours.
-    #[inline]
-    pub(crate) fn redistance(&self, spacing: [f64; 3], limit: Option<f64>) -> f64 {
-        let neighbours = [0, 1, 2].map(|a| {
-            [
-                (self.before[a] != 0).then(|| self.field[self.centre - self.before[a]]),
-                (self.after[a] != 0).then(|| self.field[self.centre + self.after[a]]),
-            ]
-        });
-        ritk_filter::reinitialize_level_set::redistance_sample(
-            self.field[self.centre],
-            neighbours,
-            spacing,
-            limit,
-        )
-    }
-
     /// Central differences along z, y and x.
     #[inline(always)]
     pub(crate) fn gradient(&self) -> [f64; 3] {
@@ -152,14 +135,7 @@ impl<'a> Stencil<'a> {
     /// hold them one voxel apart for ever (#1191).
     #[inline(always)]
     pub(crate) fn upwind(&self, speed: f64) -> f64 {
-        let (left, right) = if speed >= 0.0 {
-            (self.backward, self.forward)
-        } else {
-            (self.forward, self.backward)
-        };
-        let square = |difference: f64| difference * difference;
-        let [z, y, x] = [0, 1, 2].map(|a| square(left[a].max(0.0)) + square(right[a].min(0.0)));
-        (z + y + x).sqrt()
+        coeus_spatial::upwind(self.backward, self.forward, speed)
     }
 
     /// `v·∇φ` taken from the side that `φ_t = v·∇φ` carries values from.

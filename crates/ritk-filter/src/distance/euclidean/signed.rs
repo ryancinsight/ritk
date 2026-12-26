@@ -1,7 +1,7 @@
 //! Signed Euclidean distance transform filter.
 
 use super::super::types::BinarizationThreshold;
-use super::core::euclidean_dt;
+use super::core::transform;
 use ritk_core::image::Image;
 use ritk_image::tensor::Backend;
 use ritk_tensor_ops::{extract_vec_infallible, rebuild};
@@ -14,8 +14,8 @@ use ritk_tensor_ops::{extract_vec_infallible, rebuild};
 ///
 /// # Mathematical Specification
 ///
-/// `SEDT(x) = EDT_bg(x)` if `in(x) ≤ threshold` (outside object)
-/// `SEDT(x) = −EDT_fg(x)` if `in(x) > threshold` (inside object)
+/// `SEDT(x) = EDT_fg(x)` if `in(x) ≤ threshold` (outside object)
+/// `SEDT(x) = −EDT_bg(x)` if `in(x) > threshold` (inside object)
 ///
 /// where `EDT_bg` = distance to nearest background voxel **centre**, `EDT_fg` =
 /// distance to nearest foreground voxel **centre**.
@@ -64,11 +64,10 @@ impl SignedDistanceTransformImageFilter {
             .iter()
             .map(|&v| v > f32::from(self.threshold))
             .collect();
-        let bg: Vec<bool> = fg.iter().map(|&b| !b).collect();
         let sp = image.spacing();
         let spacing = [sp[0], sp[1], sp[2]];
         super::unsigned::validate_input(&vals, dims, spacing, self.threshold)?;
-        let result = signed_values(&fg, &bg, dims, spacing);
+        let result = signed_values(&fg, dims, spacing);
 
         Ok(rebuild(result, [nz, ny, nx], image))
     }
@@ -90,39 +89,30 @@ impl SignedDistanceTransformImageFilter {
             .iter()
             .map(|&value| value > f32::from(self.threshold))
             .collect();
-        let background: Vec<bool> = foreground.iter().map(|&value| !value).collect();
         crate::native_support::map_flat_image(image, backend, |_, _| {
-            signed_values(&foreground, &background, dims, spacing)
+            signed_values(&foreground, dims, spacing)
         })
     }
 }
 
-fn signed_values(
-    foreground: &[bool],
-    background: &[bool],
-    dims: [usize; 3],
-    spacing: [f64; 3],
-) -> Vec<f32> {
-    let to_foreground = if foreground.iter().any(|&value| value) {
-        euclidean_dt(foreground, dims, spacing)
-    } else {
-        vec![0.0; foreground.len()]
-    };
-    let to_background = if background.iter().any(|&value| value) {
-        euclidean_dt(background, dims, spacing)
-    } else {
-        vec![0.0; background.len()]
-    };
-    foreground
-        .iter()
-        .zip(to_foreground)
-        .zip(to_background)
-        .map(|((&is_foreground, to_foreground), to_background)| {
-            if is_foreground {
-                -to_background
-            } else {
-                to_foreground
-            }
-        })
-        .collect()
+fn signed_values(foreground: &[bool], dims: [usize; 3], spacing: [f64; 3]) -> Vec<f32> {
+    // RITK historically uses signed zero for an absent opposite class.
+    if !foreground.iter().any(|&v| v) {
+        return vec![0.0; foreground.len()];
+    }
+    if foreground.iter().all(|&v| v) {
+        return vec![-0.0; foreground.len()];
+    }
+    transform(foreground, dims, spacing, coeus_spatial::Measure::Signed)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn uniform_masks_preserve_signed_zero() {
+        for (value, expected) in [(false, 0.0_f32), (true, -0.0_f32)] {
+            let out = super::signed_values(&[value; 6], [1, 2, 3], [3.0, 0.8, 0.4]);
+            assert!(out.iter().all(|v| v.to_bits() == expected.to_bits()));
+        }
+    }
 }

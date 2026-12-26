@@ -31,34 +31,7 @@ use ritk_tensor_ops::{extract_vec_infallible, rebuild};
 /// Sentinel for unreached / not-yet-computed voxels (ITK `m_LargeValue`).
 const LARGE_VALUE: f64 = f32::MAX as f64;
 
-/// Shared local Eikonal update. Missing neighbours have value LARGE_VALUE.
-#[inline]
-pub(crate) fn arrival(mut nodes: [(f64, usize); 3], sp: [f64; 3], speed: f64) -> f64 {
-    nodes.sort_by(|a, b| {
-        a.0.partial_cmp(&b.0)
-            .expect("infallible: validated precondition")
-    });
-
-    let mut cc = -(1.0 / speed).powi(2);
-    let (mut aa, mut bb) = (0.0f64, 0.0f64);
-    let mut solution = LARGE_VALUE;
-    for &(value, axis) in &nodes {
-        if solution >= value && value < LARGE_VALUE {
-            let sf = (1.0 / sp[axis]).powi(2);
-            aa += sf;
-            bb += value * sf;
-            cc += value * value * sf;
-            let discrim = bb * bb - aa * cc;
-            if discrim < 0.0 {
-                break;
-            }
-            solution = (discrim.sqrt() + bb) / aa;
-        } else {
-            break;
-        }
-    }
-    solution
-}
+use coeus_spatial::arrival;
 
 /// Fast-marching arrival-time filter (`itk::FastMarchingImageFilter`).
 #[derive(Debug, Clone)]
@@ -154,8 +127,7 @@ impl FastMarchingFilter {
         // Upwind quadratic solve for the arrival time at (z, y, x).
         let solve = |z: usize, y: usize, x: usize, t: &[f64], label: &[u8]| -> f64 {
             // Smallest alive neighbour per axis (LARGE_VALUE if none).
-            let mut nodes: [(f64, usize); 3] =
-                [(LARGE_VALUE, 0), (LARGE_VALUE, 1), (LARGE_VALUE, 2)];
+            let mut nodes = [LARGE_VALUE; 3];
             for (axis, node) in nodes.iter_mut().enumerate() {
                 let mut best = LARGE_VALUE;
                 for ni in axis_neighbors(z, y, x, axis).into_iter().flatten() {
@@ -163,7 +135,7 @@ impl FastMarchingFilter {
                         best = t[ni];
                     }
                 }
-                *node = (best, axis);
+                *node = best;
             }
             arrival(nodes, sp, spd[idx(z, y, x)] as f64 / nf)
         };
@@ -266,8 +238,7 @@ impl FastMarchingFilter {
         // Upwind quadratic solve for the arrival time at (z, y, x).
         let solve = |z: usize, y: usize, x: usize, t: &[f64], label: &[u8]| -> f64 {
             // Smallest alive neighbour per axis (LARGE_VALUE if none).
-            let mut nodes: [(f64, usize); 3] =
-                [(LARGE_VALUE, 0), (LARGE_VALUE, 1), (LARGE_VALUE, 2)];
+            let mut nodes = [LARGE_VALUE; 3];
             for (axis, node) in nodes.iter_mut().enumerate() {
                 let mut best = LARGE_VALUE;
                 for ni in axis_neighbors(z, y, x, axis).into_iter().flatten() {
@@ -275,7 +246,7 @@ impl FastMarchingFilter {
                         best = t[ni];
                     }
                 }
-                *node = (best, axis);
+                *node = best;
             }
             arrival(nodes, sp, spd[idx(z, y, x)] as f64 / nf)
         };
