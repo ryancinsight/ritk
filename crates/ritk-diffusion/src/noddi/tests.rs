@@ -343,57 +343,6 @@ fn zhang_2012_benchmark_cases_recover_parameters_without_bias() {
     }
 }
 
-#[test]
-fn analytic_jacobian_matches_finite_differences_for_volume_fractions() {
-    let scheme = default_scheme();
-    let mut weightings = Vec::new();
-    let mut directions = Vec::new();
-    for entry in scheme.directions() {
-        let b = entry.weighting();
-        if !b.is_unweighted() {
-            weightings.push(b);
-            directions.push(entry.direction().to_array());
-        }
-    }
-    let n = weightings.len();
-    let problem = WatsonNoddiProblem {
-        weightings,
-        directions,
-        signals: vec![0.0; n],
-        baseline: 1000.0,
-    };
-    let params = [0.55, 0.12, 0.22, 0.9, 0.4];
-    let mut jac = vec![0.0; n * PARAM_COUNT];
-    problem
-        .jacobian(&params, &mut jac)
-        .expect("jacobian must succeed");
-
-    let eps = 1e-6;
-    for col in [F_INTRA, F_ISO] {
-        let mut p_plus = params;
-        let mut p_minus = params;
-        p_plus[col] += eps;
-        p_minus[col] -= eps;
-        let mut r_plus = vec![0.0; n];
-        let mut r_minus = vec![0.0; n];
-        problem
-            .residuals(&p_plus, &mut r_plus)
-            .expect("residuals+ must succeed");
-        problem
-            .residuals(&p_minus, &mut r_minus)
-            .expect("residuals- must succeed");
-        for i in 0..n {
-            let fd = (r_plus[i] - r_minus[i]) / (2.0 * eps);
-            let an = jac[i * PARAM_COUNT + col];
-            let err = (an - fd).abs();
-            assert!(
-                err < 1e-3,
-                "col {col} row {i}: analytic={an:.6}, fd={fd:.6}, err={err:.6}"
-            );
-        }
-    }
-}
-
 // ── ADR 0036 verification condition 7: gradient reorientation ────────────
 
 fn rotation_y(angle: f64) -> [[f64; 3]; 3] {

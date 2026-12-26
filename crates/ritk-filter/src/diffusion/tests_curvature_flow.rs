@@ -137,9 +137,9 @@ fn default_config_values() {
         (cfg.time_step - 0.0625f32).abs() < 1e-7,
         "default dt = 0.0625"
     );
-    // Stability: dt ≤ 1/6 ≈ 0.1667
+    // Stability: dt ≤ 1/4
     assert!(
-        cfg.time_step <= 1.0 / 6.0 + 1e-6,
+        cfg.time_step <= 0.25,
         "default dt must be within stability bound"
     );
 }

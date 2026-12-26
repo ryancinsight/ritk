@@ -400,11 +400,12 @@ dispersion (κ → 0). The extra-cellular fraction is computed as
 
 ### Solver
 
-Fitting uses Levenberg-Marquardt with five parameters. The Jacobian has
-two analytic columns (\\(f_{\\text{intra}}\\), \\(f_{\\text{iso}}\\)) and
-three finite-difference columns (ODI, θ, φ). The initial guess uses DTI's
-PEV for the fibre direction and conservative defaults for the volume
-fractions.
+Free water enters the signal linearly, so its best share in [0, 1] has a
+closed form for any neurite density, dispersion and direction.
+Levenberg-Marquardt searches over those with an exact Jacobian. A volume
+fraction or dispersion index that reaches its limit is held there while the
+misfit pushes it outwards. The fit starts from the best of 20 pairs of
+neurite density and dispersion along DTI's principal direction.
 
 ### Configuration
 

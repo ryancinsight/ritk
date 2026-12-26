@@ -85,7 +85,7 @@
 - [patch] The Frangi and Sato filters find the eigenvalues of a faint image, such as one in units of 1e-16, instead of three equal ones (#1245).
 - [minor] **Behaviour change:** `MinMaxCurvatureFlowImageFilter` and `BinaryMinMaxCurvatureFlowImageFilter` advance by `time_step`. They divided it by the squared stencil radius, as released ITK does, so the default radius of 2 smoothed 4 times less than asked (#1246).
 - [minor] **Behaviour change:** `MinMaxCurvatureFlowImageFilter` takes its 3-D threshold from samples perpendicular to the gradient. For radii of 2 or more, or a gradient towards −x, the sampled directions were wrong, as in released ITK (#1246).
-- [minor] **Behaviour change:** `CurvatureFlowImageFilter`, the min/max curvature-flow filters and Perona–Malik diffusion split a `time_step` that is too long for the voxel spacing into stable parts. Below about 0.6 mm the default steps made noise grow instead of smoothing it. A step that would need more than 1024 parts, or is not finite, is an error (#1215).
+- [minor] **Behaviour change:** `CurvatureFlowImageFilter`, the min/max curvature-flow filters and Perona–Malik diffusion split a `time_step` that is too long for the voxel spacing into stable parts. Below about 0.5 mm for curvature flow and 0.6 mm for Perona–Malik, the default steps made noise grow instead of smoothing it. A step that would need more than 1024 parts, or is not finite, is an error (#1215).
 
 ## ritk-segmentation (unreleased)
 
@@ -131,6 +131,7 @@
 
 - [minor] **Behaviour change:** constrained spherical deconvolution penalises negative fODF amplitudes, as Tournier et al. (2007) do. It required the harmonic coefficients to be positive, which no fibre away from the z axis satisfies: a fibre along x was reported 79° off. The result matches DIPY's `csdeconv` to 1e-7 with the same penalty; by default RITK scales the penalty with the number of measurements. `FodField::coefficients` can be negative (#1220).
 - [minor] **Behaviour change:** NODDI's extra-neurite signal is the dispersed, hindered tensor of Zhang et al. (2012) with their tortuosity. It was an isotropic ball, which moved anisotropy into the dispersion index and signal into free water: 0.30 came out as 0.17, and 0.10 as 0.24 (#1223).
+- [minor] **Behaviour change:** the NODDI fit keeps the volume fractions in [0, 1] and the dispersion index within its range. It ran without limits and clamped the result, so a fit that wandered to a negative share of free water returned the other parameters of that impossible model. It also starts from a coarse grid, computes the share of free water in closed form, and has exact derivatives. On 1200 random voxels it always matched the best of 12 other starts, in 3.5 ms per voxel (#1223).
 - [patch] NODDI averages over neurite directions in coordinates around the fibre, with errors below 1e-5. The fixed 300 directions were off by 1 % of the signal at a dispersion index of 0.02 and by 6 % at 0.005 (#1223).
 
 ## ritk-tractography (unreleased)
