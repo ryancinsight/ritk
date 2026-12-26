@@ -12,7 +12,11 @@ def run(root, name, phi, speed, spacing, propagation, curvature):
         result.SetSpacing(spacing[::-1])
         return result
 
-    solver = sitk.ShapeDetectionLevelSetImageFilter()
+    if name.startswith("gac"):
+        solver = sitk.GeodesicActiveContourLevelSetImageFilter()
+        solver.SetAdvectionScaling(1.0)
+    else:
+        solver = sitk.ShapeDetectionLevelSetImageFilter()
     solver.SetNumberOfIterations(2000)
     solver.SetMaximumRMSError(0.0)
     solver.SetPropagationScaling(propagation)
@@ -24,6 +28,7 @@ def run(root, name, phi, speed, spacing, propagation, curvature):
     print(name, "iterations", solver.GetElapsedIterations(), "rms", solver.GetRMSChange(),
           "inside", inside.sum(), "x bounds", np.where(inside)[2].min(initial=1000),
           np.where(inside)[2].max(initial=-1))
+    print("radius max", radius[inside].max(initial=0.0))
     phi.astype("<f4").tofile(root / (name + ".phi"))
     speed.astype("<f4").tofile(root / (name + ".speed"))
     inside.astype("u1").tofile(root / (name + ".mask"))
@@ -33,8 +38,15 @@ if __name__ == "__main__":
     print(sitk.Version())
     sitk.ProcessObject.SetGlobalDefaultNumberOfThreads(1)
     root = Path(sys.argv[1])
-    for name, spacing in [("iso", (1., 1., 1.)), ("aniso", (2., 1., 0.75))]:
-        z, y, x = np.ogrid[-8:9, -16:17, -20:21]
-        radius = np.sqrt((z * spacing[0]) ** 2 + y ** 2 + (x * spacing[2]) ** 2)
-        speed = np.where(np.abs(radius - 7.) <= 1.5, 0.028, 1.)
-        run(root, name, radius - 3.75, speed, spacing, 0.85, 1.)
+    z, y, x = np.ogrid[-12:13, -12:13, -12:13]
+    spacing = (1.,1.,1.)
+    radius = np.sqrt(z*z+y*y+x*x)
+    for name in ["shape", "gac"]:
+        for width in [0.5, 1., 1.5]:
+            speed = np.where(np.abs(radius-7.)<=width, .028, 1.)
+            for prop in [.4,.6,1.]:
+                run(root, f"{name}-{prop}-{width}", radius-4.75, speed, spacing, prop, 1.)
+    for prop in [.6, 1.]:
+        speed = 1. - .972*np.exp(-.5*((radius-7.)/.8)**2)
+        run(root, f"shape-smoothed-{prop}", radius-4.75, speed, spacing, prop, 1.)
+        run(root, f"gac-smoothed-{prop}", radius-4.75, speed, spacing, prop, 1.)
