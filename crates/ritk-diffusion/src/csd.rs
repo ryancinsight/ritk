@@ -47,6 +47,9 @@ use ritk_diffusion_scheme::{
     diffusivity_from_mm2_per_s, DiffusionWeighting, GradientFrame, GradientScheme,
 };
 
+mod estimator;
+pub use estimator::CsdEstimator;
+
 // ── Error ─────────────────────────────────────────────────────────────────────
 
 /// Failure while configuring, estimating, or evaluating a fibre ODF via CSD.
