@@ -134,7 +134,9 @@ fn flat_row(field: &[f64], grid: Grid, z: usize, y: usize, start: usize) -> bool
         }
         // A reduction over the row lets the compiler compare several
         // neighbouring samples at once, with no approximate equality.
-        row.iter().fold(0_u8, |diff, &v| diff | u8::from(v != value)) == 0
+        row.iter()
+            .fold(0_u8, |diff, &v| diff | u8::from(v != value))
+            == 0
     };
     same(start)
         && (y == 0 || same(start - nx))
