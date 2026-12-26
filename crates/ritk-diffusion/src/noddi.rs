@@ -461,6 +461,8 @@ pub fn estimate_noddi(
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_fit;
+#[cfg(test)]
 mod tests_volume;
 
 // ── NODDI Volume (whole-brain tractography) ───────────────────────────────────
