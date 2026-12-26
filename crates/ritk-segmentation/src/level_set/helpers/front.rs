@@ -126,7 +126,7 @@ impl Bounds {
 /// # Errors
 ///
 /// If the time step is negative or not finite, or so long for this voxel spacing
-/// that [`StableSteps`] refuses to split it.
+/// that [`StableSteps`] refuses to split it, or a field sample is non-finite.
 pub(crate) fn evolve_to_convergence<M: Convergence>(
     mut phi: Vec<f64>,
     grid: Grid,
@@ -175,6 +175,10 @@ pub(crate) fn evolve_to_convergence<M: Convergence>(
             maintain_distance(&mut phi, &mut next, grid);
         }
     }
+    anyhow::ensure!(
+        phi.iter().all(|v| v.is_finite()),
+        "non-finite level-set update"
+    );
     Ok(phi)
 }
 
@@ -258,27 +262,31 @@ pub(crate) fn edge_driven<M: Convergence>(
     weights: Weights,
     edges: &EdgeFields,
 ) -> anyhow::Result<Vec<f64>> {
-    let velocity = |i: usize| edges.gradient[i].map(|g| weights.advection * g);
-    let advection = (0..phi.len())
-        .map(|i| {
-            let v = velocity(i);
-            (0..3).map(|a| v[a].abs() * grid.per_mm[a]).sum::<f64>()
-        })
-        .fold(0.0, f64::max);
-    // `g` is at most 1.
-    let bounds = Bounds {
-        curvature: weights.curvature.abs(),
-        normal: weights.propagation.abs(),
-        advection,
-    };
-    evolve_to_convergence::<M>(phi, grid, schedule, bounds, |i, stencil| {
+    let normal_rate = |i: usize, stencil: &Stencil<'_>| {
         if stencil.flat() {
             return 0.0;
         }
         let g = edges.g[i];
         let outward = weights.propagation * g;
         weights.curvature * g * stencil.curvature_flow() - outward * stencil.upwind(outward)
-            + stencil.advection(velocity(i))
+    };
+    let mut bounds = Bounds {
+        curvature: weights.curvature.abs(),
+        normal: weights.propagation.abs(),
+        advection: 0.0,
+    };
+    if weights.advection == 0.0 {
+        return evolve_to_convergence::<M>(phi, grid, schedule, bounds, normal_rate);
+    }
+    let velocity = |i: usize| edges.gradient[i].map(|g| weights.advection * g);
+    bounds.advection = (0..phi.len())
+        .map(|i| {
+            let v = velocity(i);
+            (0..3).map(|a| v[a].abs() * grid.per_mm[a]).sum::<f64>()
+        })
+        .fold(0.0, f64::max);
+    evolve_to_convergence::<M>(phi, grid, schedule, bounds, |i, stencil| {
+        normal_rate(i, stencil) + stencil.advection(velocity(i))
     })
 }
 

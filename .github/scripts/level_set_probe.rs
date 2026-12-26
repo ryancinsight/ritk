@@ -137,10 +137,10 @@ fn sparse_field_reference() {
             }).fold(0.0, f64::max);
             println!("ITK {name} old={old} n={count} expected={target} dice={dice} radius={radius}");
             if !old && gac {
-                assert!(dice > 0.85 && radius < 8.5);
+                assert!(dice > 0.95 && radius < 8.5);
             }
             if !old && !gac {
-                assert!(radius > 8.5 && count > 0 && target > 0);
+                assert!(radius > 8.5 && dice > 0.85 && target > grid.len() / 2);
             }
         }
     }
@@ -158,6 +158,7 @@ fn paired_time_and_heap() {
         (d(i / 9216) + d(i / 96 % 96) + d(i % 96)).sqrt() - 22.0
     }).collect();
     let mut times = [[0.0; 5]; 2];
+    let mut baseline = (0, 0);
     for old in [true, false] {
         drop(solve(old, grid, phi.clone(), &edges, 40, false, 0.85));
         let (_, idle) = peak_bytes_during(|| ());
@@ -167,6 +168,11 @@ fn paired_time_and_heap() {
         let heap = peak.saturating_sub(idle);
         println!("heap old={old} bytes={heap} calls={calls}");
         assert!(heap >= 16 * grid.len() && heap < 20 * grid.len());
+        if old {
+            baseline = (heap, calls);
+        } else {
+            assert!(heap <= baseline.0 + 65536 && calls <= baseline.1 + 4);
+        }
         assert!(field.iter().all(|x| x.is_finite()));
     }
     for round in 0..5 {
@@ -182,4 +188,5 @@ fn paired_time_and_heap() {
     }
     let ratio = times[0][2] / times[1][2];
     println!("seconds candidate={:?} baseline={:?} ratio={ratio}", times[0], times[1]);
+    assert!(ratio < 1.15, "sustained runtime regression: {ratio}");
 }

@@ -101,3 +101,45 @@ fn noisy_weak_edge_stays_local_over_six_thousand_steps() {
         }
     }
 }
+
+#[test]
+fn an_oblique_plane_has_unit_normal_even_with_one_uncut_axis() {
+    let grid = Grid {
+        dims: [1, 9, 9],
+        per_mm: [1.0, 2.0, 1.0],
+    };
+    let mut phi: Vec<_> = (0..grid.len())
+        .map(|i| {
+            let y = (i / 9) as f64 - 4.0;
+            let x = (i % 9) as f64 - 4.0;
+            7.0 * (0.3 * y + 0.8 * x - 0.35)
+        })
+        .collect();
+    let mut scratch = vec![0.0; grid.len()];
+    maintain_distance(&mut phi, &mut scratch, grid);
+    assert!((phi[40] + 0.35).abs() < 1e-12);
+    assert!((phi[41] - 0.45).abs() < 1e-12);
+}
+
+#[test]
+fn a_nonfinite_field_returns_an_error_before_ordering_seeds() {
+    let grid = Grid::unit([1, 1, 3]);
+    let edges = EdgeFields {
+        g: vec![1.0; 3],
+        gradient: vec![[0.0; 3]; 3],
+    };
+    let weights = Weights {
+        propagation: 1.0,
+        curvature: 0.0,
+        advection: 0.0,
+    };
+    let schedule = Schedule {
+        time_step: 0.05,
+        max_iterations: 200,
+        tolerance: 0.0,
+    };
+    for v in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let field = vec![-1.0, v, 1.0];
+        assert!(edge_driven::<MaxAbsRate>(field, grid, schedule, weights, &edges).is_err());
+    }
+}
