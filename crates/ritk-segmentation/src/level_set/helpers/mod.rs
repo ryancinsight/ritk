@@ -3,9 +3,7 @@
 pub mod edges;
 pub mod front;
 pub mod grid;
-pub mod indexing;
 pub mod math;
-pub mod ops;
 
 pub(crate) use edges::{edge_stopping_fields, smooth_or_borrow, widen};
 pub(crate) use front::{
