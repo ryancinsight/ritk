@@ -41,8 +41,8 @@ fn seed_distance(mut node: [f64; 3]) -> Option<f64> {
 /// One unit-speed relaxation of a signed distance field in physical units.
 ///
 /// Supply the two adjacent values per axis, using None at a
-/// boundary. On the first pass interpolate the zero crossing on cut edges.
-/// On later passes keep these seeds fixed and propagate their distances
+/// boundary. Pass Some(band radius) first to interpolate the zero crossing on cut edges.
+/// On later passes supply None to keep these seeds fixed and propagate their distances
 /// by the same upwind quadratic as fast marching. This local operation
 /// needs no heap, label image or conversion to a binary mask.
 ///
@@ -53,11 +53,12 @@ pub fn redistance_sample(
     centre: f64,
     neighbours: [[Option<f64>; 2]; 3],
     spacing: [f64; 3],
-    seed: bool,
+    initial_limit: Option<f64>,
 ) -> f64 {
     if centre == 0.0 {
         return centre;
     }
+    let seed = initial_limit.is_some();
     let mut cuts = [f64::MAX; 3];
     let mut adjacent = false;
     let mut nodes = [(f64::MAX, 0); 3];
@@ -89,8 +90,8 @@ pub fn redistance_sample(
     }
     let magnitude = if adjacent {
         seed_distance(cuts).unwrap_or(centre.abs())
-    } else if seed {
-        return centre;
+    } else if let Some(limit) = initial_limit {
+        limit
     } else {
         crate::fast_marching::arrival(nodes, spacing, 1.0)
     };

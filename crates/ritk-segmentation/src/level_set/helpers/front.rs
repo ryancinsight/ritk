@@ -135,6 +135,10 @@ pub(crate) fn evolve_to_convergence<M: Convergence>(
     rate: impl Fn(usize, &Stencil<'_>) -> f64 + Send + Sync,
 ) -> anyhow::Result<Vec<f64>> {
     debug_assert_eq!(phi.len(), grid.len());
+    anyhow::ensure!(
+        phi.iter().all(|v| v.is_finite()),
+        "initial level-set samples must be finite"
+    );
     let steps = StableSteps::at_rate(schedule.time_step, bounds.rate(grid))?;
     let [nz, ny, nx] = grid.dims;
     let slice_len = ny * nx;
@@ -164,10 +168,38 @@ pub(crate) fn evolve_to_convergence<M: Convergence>(
             break;
         }
         if step < iterations && step.is_multiple_of(interval.max(1)) {
+            anyhow::ensure!(
+                phi.iter().all(|v| v.is_finite()),
+                "non-finite level-set update"
+            );
             maintain_distance(&mut phi, &mut next, grid);
         }
     }
     Ok(phi)
+}
+
+/// Separable L1 upper bound before the local Euclidean correction.
+/// Starting from the old field would let a flattened region act as a
+/// second interface. Carry the sign at the destination, never the source.
+fn extend_seeds(values: &mut [f64], grid: Grid, spacing: [f64; 3]) {
+    let [_, ny, nx] = grid.dims;
+    for (a, stride) in [ny * nx, nx, 1].into_iter().enumerate() {
+        let n = grid.dims[a];
+        if n <= 1 {
+            continue;
+        }
+        let h = spacing[a];
+        for block in values.chunks_exact_mut(stride * n) {
+            for i in stride..block.len() {
+                let d = block[i].abs().min(block[i - stride].abs() + h);
+                block[i] = d.copysign(block[i]);
+            }
+            for i in (0..block.len() - stride).rev() {
+                let d = block[i].abs().min(block[i + stride].abs() + h);
+                block[i] = d.copysign(block[i]);
+            }
+        }
+    }
 }
 
 /// Freeze interpolated crossings, then relax three layers of neighbours.
@@ -185,7 +217,7 @@ fn maintain_distance(phi: &mut [f64], next: &mut [f64], grid: Grid) {
         .filter(|&(n, _)| n > 1)
         .map(|(_, h)| 4.0 * h)
         .fold(0.0, f64::max);
-    let pass = |src: &[f64], dst: &mut [f64], seed: bool| {
+    let pass = |src: &[f64], dst: &mut [f64], initial: Option<f64>| {
         moirai::for_each_chunk_mut_enumerated_with::<moirai::Adaptive, _, _>(
             dst,
             ny * nx,
@@ -193,16 +225,17 @@ fn maintain_distance(phi: &mut [f64], next: &mut [f64], grid: Grid) {
                 for (y, row) in slice.chunks_exact_mut(nx).enumerate() {
                     for (x, out) in row.iter_mut().enumerate() {
                         let stencil = Stencil::new(src, grid, [z, y, x]);
-                        *out = stencil.redistance(spacing, seed).clamp(-limit, limit);
+                        *out = stencil.redistance(spacing, initial).clamp(-limit, limit);
                     }
                 }
             },
         );
     };
-    pass(phi, next, true);
-    pass(next, phi, false);
-    pass(phi, next, false);
-    pass(next, phi, false);
+    pass(phi, next, Some(limit));
+    extend_seeds(next, grid, spacing);
+    pass(next, phi, None);
+    pass(phi, next, None);
+    pass(next, phi, None);
 }
 
 /// Weights of the terms in [`edge_driven`] and [`speed_driven`].

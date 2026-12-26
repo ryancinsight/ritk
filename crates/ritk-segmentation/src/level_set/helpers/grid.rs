@@ -87,7 +87,7 @@ impl<'a> Stencil<'a> {
 
     /// Signed distance update with the same boundary rule as evolution.
     #[inline]
-    pub(crate) fn redistance(&self, spacing: [f64; 3], seed: bool) -> f64 {
+    pub(crate) fn redistance(&self, spacing: [f64; 3], limit: Option<f64>) -> f64 {
         let neighbours = [0, 1, 2].map(|a| {
             [
                 (self.before[a] != 0).then(|| self.field[self.centre - self.before[a]]),
@@ -98,7 +98,7 @@ impl<'a> Stencil<'a> {
             self.field[self.centre],
             neighbours,
             spacing,
-            seed,
+            limit,
         )
     }
 
