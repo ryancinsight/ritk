@@ -120,6 +120,21 @@ impl Bounds {
     }
 }
 
+/// Curvature flow, upwind speed and advection all vanish when the
+/// six axial differences are zero. Mixed derivatives enter curvature
+/// only through products with the central gradient.
+#[inline]
+fn flat_row(field: &[f64], grid: Grid, z: usize, y: usize, start: usize) -> bool {
+    let [nz, ny, nx] = grid.dims;
+    let value = field[start];
+    let same = |i: usize| field[i..i + nx].iter().all(|&v| v == value);
+    same(start)
+        && (y == 0 || same(start - nx))
+        && (y + 1 == ny || same(start + nx))
+        && (z == 0 || same(start - ny * nx))
+        && (z + 1 == nz || same(start + ny * nx))
+}
+
 /// Evolve `phi` under `rate` until `M` reports convergence or
 /// `schedule.max_iterations` have elapsed.
 ///
@@ -148,6 +163,10 @@ pub(crate) fn evolve_to_convergence<M: Convergence>(
     // Measure elapsed time in units of the explicit stability limit so
     // splitting or halving the requested step does not double the frequency.
     let interval = (12.0 / (steps.dt * bounds.rate(grid))).ceil() as usize;
+    // Centre the corrections in successive intervals. The first one also
+    // establishes the flat far field for an unbounded input distance map.
+    let first = interval.div_ceil(2).max(1);
+    let mut refresh = first;
     let iterations = schedule.max_iterations.saturating_mul(steps.count);
     for step in 1..=iterations {
         let current = &phi;
@@ -155,6 +174,10 @@ pub(crate) fn evolve_to_convergence<M: Convergence>(
             let mut local = 0.0;
             for (y, row) in slice.chunks_exact_mut(nx).enumerate() {
                 let start = z * slice_len + y * nx;
+                if step > first && flat_row(current, grid, z, y, start) {
+                    row.fill(current[start]);
+                    continue;
+                }
                 for (x, out) in row.iter_mut().enumerate() {
                     let change = rate(start + x, &Stencil::new(current, grid, [z, y, x]));
                     *out = current[start + x] + steps.dt * change;
@@ -167,12 +190,13 @@ pub(crate) fn evolve_to_convergence<M: Convergence>(
         if M::converged(&accum, phi.len(), schedule.time_step, schedule.tolerance) {
             break;
         }
-        if step < iterations && step.is_multiple_of(interval.max(1)) {
+        if step < iterations && step == refresh {
             anyhow::ensure!(
                 phi.iter().all(|v| v.is_finite()),
                 "non-finite level-set update"
             );
             maintain_distance(&mut phi, &mut next, grid);
+            refresh = refresh.saturating_add(interval.max(1));
         }
     }
     anyhow::ensure!(
@@ -263,9 +287,6 @@ pub(crate) fn edge_driven<M: Convergence>(
     edges: &EdgeFields,
 ) -> anyhow::Result<Vec<f64>> {
     let normal_rate = |i: usize, stencil: &Stencil<'_>| {
-        if stencil.flat() {
-            return 0.0;
-        }
         let g = edges.g[i];
         let outward = weights.propagation * g;
         weights.curvature * g * stencil.curvature_flow() - outward * stencil.upwind(outward)
@@ -305,9 +326,6 @@ pub(crate) fn speed_driven<M: Convergence>(
         advection: 0.0,
     };
     evolve_to_convergence::<M>(phi, grid, schedule, bounds, |i, stencil| {
-        if stencil.flat() {
-            return 0.0;
-        }
         let inward = weights.propagation * speed[i];
         weights.curvature * stencil.curvature_flow() + inward * stencil.upwind(-inward)
     })

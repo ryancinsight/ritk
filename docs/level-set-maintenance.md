@@ -14,8 +14,10 @@ does not use this engine.
 | Geometry | Rebuild layers as the front moves | Interpolate cut edges, then extend in millimetres |
 
 The engine measures the interval in units of its existing explicit stability
-bound. It restores the field after about twelve such units, only if another
-step is needed. A mask threshold at voxel centres would discard the fraction
+bound. It restores the field at the midpoint of each interval of
+twelve such units, only if another step is needed. When a row and all its
+axial neighbours have one common value, every PDE term vanishes. Such
+rows are copied and contribute zero to the reduction. A mask threshold at voxel centres would discard the fraction
 of a voxel already traversed. Instead, on each crossed axis the seed uses
 the nearer interpolated intercept. An uncut axis contributes the centred
 slope (one-sided at a boundary) to retain the normal of an oblique plane.
@@ -53,7 +55,8 @@ engines. The allocation measurement covers the owned input copy, spare
 field, reductions and scheduler. The precomputed feature map and fixture
 are outside the measurement. It records incremental live heap and allocation
 calls, not operating-system RSS. Timings alternate order after warm-up
-on one runner and use the median of five 96³ runs of 40 steps.
+on one runner and use the median of five 96³ runs, both 40 steps without advection and 160 steps
+with advection around a Gaussian edge.
 
 ## Provider handoff
 

@@ -157,16 +157,23 @@ fn paired_time_and_heap() {
         let d = |x: usize| (x as f64 - 47.5).powi(2);
         (d(i / 9216) + d(i / 96 % 96) + d(i % 96)).sqrt() - 22.0
     }).collect();
+    compare(grid, &phi, &edges, 40, false);
+    let g: Vec<_> = phi.iter().map(|v| 1.0 - 0.972 * (-0.5 * ((v - 3.0) / 0.8).powi(2)).exp()).collect();
+    let gradient = super::grid::map_stencils(&g, grid, |s| s.gradient());
+    compare(grid, &phi, &EdgeFields { g, gradient }, 160, true);
+}
+
+fn compare(grid: Grid, phi: &[f64], edges: &EdgeFields, steps: usize, gac: bool) {
     let mut times = [[0.0; 5]; 2];
     let mut baseline = (0, 0);
     for old in [true, false] {
-        drop(solve(old, grid, phi.clone(), &edges, 40, false, 0.85));
+        drop(solve(old, grid, phi.to_vec(), edges, steps, gac, 0.85));
         let (_, idle) = peak_bytes_during(|| ());
         let ((field, calls), peak) = peak_bytes_during(|| {
-            allocations_during(|| solve(old, grid, phi.clone(), &edges, 40, false, 0.85))
+            allocations_during(|| solve(old, grid, phi.to_vec(), edges, steps, gac, 0.85))
         });
         let heap = peak.saturating_sub(idle);
-        println!("heap old={old} bytes={heap} calls={calls}");
+        println!("heap old={old} steps={steps} bytes={heap} calls={calls}");
         assert!(heap >= 16 * grid.len() && heap < 20 * grid.len());
         if old {
             baseline = (heap, calls);
@@ -178,7 +185,7 @@ fn paired_time_and_heap() {
     for round in 0..5 {
         for old in [round % 2 == 0, round % 2 != 0] {
             let start = Instant::now();
-            let field = solve(old, grid, phi.clone(), &edges, 40, false, 0.85);
+            let field = solve(old, grid, phi.to_vec(), edges, steps, gac, 0.85);
             times[usize::from(old)][round] = start.elapsed().as_secs_f64();
             std::hint::black_box(field);
         }
@@ -187,6 +194,6 @@ fn paired_time_and_heap() {
         samples.sort_by(f64::total_cmp);
     }
     let ratio = times[0][2] / times[1][2];
-    println!("seconds candidate={:?} baseline={:?} ratio={ratio}", times[0], times[1]);
+    println!("seconds candidate={:?} baseline={:?} ratio={ratio} steps={steps}", times[0], times[1]);
     assert!(ratio < 1.15, "sustained runtime regression: {ratio}");
 }
