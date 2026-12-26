@@ -143,3 +143,33 @@ fn a_nonfinite_field_returns_an_error_before_ordering_seeds() {
         assert!(edge_driven::<MaxAbsRate>(field, grid, schedule, weights, &edges).is_err());
     }
 }
+
+#[test]
+fn the_same_physical_speed_gives_the_same_steps_and_restoration_interval() {
+    let grid = Grid::unit([3, 5, 25]);
+    let phi: Vec<_> = (0..grid.len()).map(|i| (i % 25) as f64 - 6.25).collect();
+    let solve = |scale: f64| {
+        let speed: Vec<_> = (0..grid.len())
+            .map(|i| ((i % 25) as f64 - 17.0) / (32.0 * scale))
+            .collect();
+        super::speed_driven::<MaxAbsRate>(
+            phi.clone(),
+            grid,
+            Schedule {
+                time_step: 0.1,
+                max_iterations: 160,
+                tolerance: 0.0,
+            },
+            Weights {
+                propagation: scale,
+                curvature: 0.0,
+                advection: 0.0,
+            },
+            &speed,
+        )
+        .expect("bounded speed")
+    };
+    let field = solve(1.0);
+    assert!(field[9] < 0.0);
+    assert_eq!(field, solve(16.0));
+}
