@@ -335,16 +335,24 @@ fn local_otsu_threshold(img: &[f64]) -> f64 {
     if (x_max - x_min).abs() < f64::EPSILON {
         return x_min;
     }
-    let range = x_max - x_min;
-    let num_bins_f = (NUM_BINS - 1) as f64;
+    let Ok(grid) = ritk_statistics::BinGrid::<ritk_statistics::ClampOutOfRange>::uniform_f64(
+        x_min, x_max, NUM_BINS,
+    ) else {
+        return x_min;
+    };
     let mut counts = [0u64; NUM_BINS];
     for &v in img {
-        let bin = ((v - x_min) / range * num_bins_f).floor() as usize;
-        counts[bin.min(NUM_BINS - 1)] += 1;
+        if let Some(bin) = grid.index_f64(v) {
+            counts[bin] += 1;
+        }
+    }
+    let total_count: u64 = counts.iter().sum();
+    if total_count == 0 {
+        return x_min;
     }
     // SEG-05: inline normalization over `counts` directly, eliminating the
     // 256-element `Vec<f64>` allocation for `h`.
-    let n_f = n as f64;
+    let n_f = total_count as f64;
     let total_mu: f64 = counts
         .iter()
         .enumerate()
@@ -369,7 +377,7 @@ fn local_otsu_threshold(img: &[f64]) -> f64 {
             best_t = t;
         }
     }
-    x_min + best_t as f64 * range / num_bins_f
+    x_min + best_t as f64 * grid.width()
 }
 
 #[cfg(test)]

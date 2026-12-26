@@ -34,6 +34,7 @@
 - [minor] `decode_dicom_series_with_policy` and `decode_dicom_series_borrowed_with_policy` take a `CtStackPolicy`. `CtTrajectoryPolicy::Project` (the default) admits any trajectory and resamples each plane at its measured position. `CtTrajectoryPolicy::ResidualGate` rejects a stack whose origins leave the straight trajectory by more than a tolerance, by default `min(0.05 mm, 1 % of the spacing)`. `OutOfFieldFill` sets the value of voxels outside every acquired plane (default `ModalityAir`); `OutOfFieldFill::Hounsfield` is CT-only and returns `HounsfieldFillError` for any other modality (#1570).
 - [minor] `PixelPaddingPolicy` sets the value of stored pixel padding: `Calibrated` (the default) keeps the rescaled stored sample, as GDCM/ITK (SimpleITK), pydicom and PS3.3 C.7.5.1.1.2 do; `Fill(OutOfFieldFill)` replaces it. Set it with `CtStackPolicy::with_padding`; `StandaloneCt::decode_with_policy` and `load_dicom_multiframe_flat_with_policy` (Enhanced CT/MR/PET, which rejects a CT residual gate) take the same policy. Padding stays marked in the padding mask either way (#1570).
 - [minor] `ct_air` and `modality_air` are re-exported from ritk-dicom, so readers and consumers share one air value (#1570).
+- [minor] `ScpConfig::allowed_calling_ae_titles` and `ScpConfig::accepted_sop_classes` restrict who may send to the embedded C-STORE receiver, and what. Code that builds `ScpConfig` without `..Default::default()` must set them (#1726).
 
 ### Changed
 
@@ -43,6 +44,9 @@
 ### Fixed
 
 - [minor] The embedded C-STORE receiver queues an instance before it answers, and refuses it with the new `DimseStatus::RefusedOutOfResources` (A700H) when the queue is full or its receiver is closed. It answered Success first and then dropped the instance, so the sender could delete the only copy (#1765).
+- [minor] **Behaviour change:** the embedded C-STORE receiver refuses an association that names another AE title than its own, and by default accepts only Storage SOP classes. It accepted every association and every class. Senders must now address the receiver by its configured AE title, and a vendor's private storage class must be listed to be received (#1726).
+- [patch] An instance sent on a context that was not accepted for its SOP class is answered with "SOP class not supported" (0122H) and is not queued (#1726).
+- [patch] `AssociationRejectSource` uses the source codes of PS3.8 Table 9-21. Service user was encoded as 3 and the two providers as 1 and 2, so a refusal was reported with the wrong origin (#1726).
 
 ## ritk-dicom (unreleased)
 
@@ -72,16 +76,24 @@
 
 - [patch] CLAHE filters the slices of a volume in parallel and writes them straight into the output. The slice count was compared with a threshold of 1024, so clinical volumes always ran on one thread (#1473). A 48×512×512 volume takes 145 ms instead of 399 ms on two cores, with identical output bits.
 - [patch] The sparse-field level sets (`AntiAliasBinaryImageFilter`, `CannySegmentationLevelSet`) reuse their layer and cascade buffers across iterations. Sixty iterations on a 128³ ball make 263 allocations instead of 13,276, with identical output (#1767).
+- [patch] The min/max curvature-flow filters keep their two buffers in `f32` instead of `f64`, which halves that memory without changing a bit of the result. N4 bins its histogram through `ritk_statistics::BinGrid`, whose `f64` width can change the last digits (#1468, #1767).
 
 ### Deprecated
 
 - [patch] `ClaheScratch::output_len` returns 0: the scratch no longer holds an output buffer.
+
+### Fixed
+
+- [minor] **Behaviour change:** `MinMaxCurvatureFlowImageFilter` and `BinaryMinMaxCurvatureFlowImageFilter` advance by `time_step`. They divided it by the squared stencil radius, as released ITK does, so the default radius of 2 smoothed 4 times less than asked (#1246).
+- [minor] **Behaviour change:** `MinMaxCurvatureFlowImageFilter` takes its 3-D threshold from samples perpendicular to the gradient. For radii of 2 or more, or a gradient towards −x, the sampled directions were wrong, as in released ITK (#1246).
+- [minor] **Behaviour change:** `CurvatureFlowImageFilter`, the min/max curvature-flow filters and Perona–Malik diffusion split a `time_step` that is too long for the voxel spacing into stable parts. Below about 0.5 mm for curvature flow and 0.6 mm for Perona–Malik, the default steps made noise grow instead of smoothing it. A step that would need more than 1024 parts, or is not finite, is an error (#1215).
 
 ## ritk-statistics and ritk-segmentation (unreleased)
 
 ### Changed
 
 - [patch] `compute_label_shape_statistics_extended_from_slices`, `LabelMap::shape_attributes` and `LabelMap::intensity_attributes` measure labels in parallel from two labels up. They compared the label count with a threshold of 1024, so nearly every label image ran on one thread (#1473).
+- [minor] `BinGrid` gains `uniform_f64`, `with_width_f64` and `index_f64`. The Li, Huang and Kittler thresholds and the Chan–Vese initial threshold use it. Chan–Vese now splits the range into 256 bins instead of 255, like the other thresholds, so its initial contour can shift slightly (#1468).
 
 ## ritk-registration (unreleased)
 

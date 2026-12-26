@@ -7,7 +7,9 @@
 use ritk_image::tensor::Backend;
 use ritk_image::Image;
 
-use super::auto_threshold::{bin_center, itk_bin_width, threshold_from_slice, AutoThreshold};
+use super::auto_threshold::{
+    bin_center, itk_bin_grid, itk_bin_width, threshold_from_slice, AutoThreshold,
+};
 
 /// Kittler–Illingworth minimum-error threshold.
 #[derive(Debug, Clone)]
@@ -73,9 +75,9 @@ impl AutoThreshold for KittlerIllingworthThreshold {
 
     fn compute_threshold(&self, hist: &[u32], n_bins: usize, x_min: f32, x_max: f32) -> f32 {
         let bw = itk_bin_width(x_min, x_max, n_bins);
+        let grid = itk_bin_grid(x_min, bw, n_bins);
         let meas = |i: usize| bin_center(x_min, bw, i) as f64;
-        let index_of =
-            |v: f64| (((v - x_min as f64) / bw).floor().max(0.0) as usize).min(n_bins - 1) as isize;
+        let index_of = |v: f64| grid.and_then(|g| g.index_f64(v)).unwrap_or(0) as isize;
         let eps = f64::EPSILON;
 
         // Cumulative moment functions A (freq), B (meas·freq), C (meas²·freq).

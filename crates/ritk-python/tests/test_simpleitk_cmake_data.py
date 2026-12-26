@@ -27,6 +27,7 @@ approximation differs even when the selected radius is identical.
 from __future__ import annotations
 
 import json
+import math
 import os
 
 import numpy as np
@@ -75,6 +76,13 @@ def _rel(r, s, m=3):
     return np.abs(r[:, m:-m, m:-m] - s[:, m:-m, m:-m]).max() / max(
         np.abs(s).max(), 1e-9
     )
+
+
+def _sitk_curvature_flow(si, time_step, iterations):
+    """ITK takes a step whole. ritk splits one that is unstable at the spacing (#1215)."""
+    rates = [2.0 / h**2 for h, n in zip(si.GetSpacing(), si.GetSize()) if n > 1]
+    parts = max(1, math.ceil(time_step * (sum(rates) - min(rates))))
+    return sitk.CurvatureFlow(si, time_step / parts, iterations * parts)
 
 
 # Each case: (id mirroring <Filter>.yaml::tag, input name, ritk fn, sitk fn, tol).
@@ -442,24 +450,19 @@ _CASES = [
     # CurvatureFlow: mean-curvature-driven PDE smoothing.
     # Upstream cmake "defaults" test: `settings: []` — ITK C++ default is 0.0625
     # (SimpleITK YAML says 0.05 but the C++ default observed empirically is 0.0625).
-    # CurvatureFlow is structural-parity only (different per-pixel CFL clamping
-    # vs ITK’s CurvatureFlowFunction); measured divergence ~4.3 %; tol 1e-1 catches
-    # regressions with 2.3× headroom.
     (
         "CurvatureFlow/defaults",
         "RA-Float.nrrd",
         lambda ri: ritk.filter.curvature_flow(ri, time_step=0.0625, iterations=5),
-        lambda si: sitk.CurvatureFlow(si, 0.0625, 5),
+        lambda si: _sitk_curvature_flow(si, 0.0625, 5),
         1e-5,
     ),
     # Upstream cmake "longer" test pins TimeStep=0.1, NumberOfIterations=10.
-    # CurvatureFlow is structural-parity only; the measured divergence at 0.1 is
-    # ~5.9 % relative; tolerance 1e-1 catches real regressions with 1.7× headroom.
     (
         "CurvatureFlow/longer",
         "RA-Float.nrrd",
         lambda ri: ritk.filter.curvature_flow(ri, time_step=0.1, iterations=10),
-        lambda si: sitk.CurvatureFlow(si, 0.1, 10),
+        lambda si: _sitk_curvature_flow(si, 0.1, 10),
         1e-5,
     ),
     # RecursiveGaussianImageFilter.yaml::tag "directional_x": ZeroOrder smoothing
@@ -1985,16 +1988,17 @@ def test_cmake_min_max_curvature_flow(time_step, iterations):
     """MinMaxCurvatureFlow: curvature flow gated by a stencil min/max threshold.
     ritk `filter.min_max_curvature_flow` vs `sitk.MinMaxCurvatureFlow` at the
     default stencilRadius=2. Float-exact — the base curvature flow reuses the
-    covered CurvatureFlow discretization, the effective time step is
-    time_step/(2*D), and the Dispatch<2> perpendicular threshold + sphere gate
-    are ported exactly. (stencilRadius=1 is a documented ITK R=1 edge case.)"""
+    covered CurvatureFlow discretization, and the Dispatch<2> perpendicular
+    threshold and sphere gate are ported exactly. ITK divides the time step by
+    R² (#1246), so sitk gets 4 times the step. test_min_max_curvature_flow.py
+    covers 3-D."""
     import numpy as _np
 
     a = (_np.random.RandomState(3).rand(16, 18) * 80 + 10).astype(_np.float32)
     ref = sitk.GetArrayFromImage(
         sitk.MinMaxCurvatureFlow(
             sitk.GetImageFromArray(a),
-            timeStep=time_step,
+            timeStep=4 * time_step,
             numberOfIterations=iterations,
             stencilRadius=2,
         )
@@ -2017,14 +2021,15 @@ def test_cmake_min_max_curvature_flow(time_step, iterations):
 def test_cmake_binary_min_max_curvature_flow(threshold, iterations):
     """BinaryMinMaxCurvatureFlow: curvature flow gated by sphere-average vs a
     scalar threshold. ritk `filter.binary_min_max_curvature_flow` vs
-    `sitk.BinaryMinMaxCurvatureFlow` (default stencilRadius=2). Float-exact."""
+    `sitk.BinaryMinMaxCurvatureFlow` (default stencilRadius=2). Float-exact at 4
+    times the step, which ITK divides by R² (#1246)."""
     import numpy as _np
 
     a = (_np.random.RandomState(2).rand(16, 18) * 2 - 1).astype(_np.float32)
     ref = sitk.GetArrayFromImage(
         sitk.BinaryMinMaxCurvatureFlow(
             sitk.GetImageFromArray(a),
-            timeStep=0.05,
+            timeStep=4 * 0.05,
             numberOfIterations=iterations,
             stencilRadius=2,
             threshold=threshold,
@@ -5424,51 +5429,6 @@ def test_cmake_richardson_lucy_deconvolution_parametrized(n_iter):
     rel = diff / denom
     assert rel < 0.25, (
         f"RichardsonLucyDeconvolution n_iter={n_iter}: interior rel {rel:.3e} >= 0.25"
-    )
-
-
-def test_cmake_min_max_curvature_flow_structural_parity():
-    """MinMaxCurvatureFlowImageFilter: float parity on 3D data.
-
-    ritk `filter.min_max_curvature_flow` vs `sitk.MinMaxCurvatureFlow`.
-
-    Upstream cmake case: MinMaxCurvatureFlowImageFilter.yaml::tag ``defaults``
-    (time_step=0.0625, iterations=5, stencil_radius=2) on RA-Float.nrrd, treated
-    as unit-spacing. The effective time step is time_step / R² (recovered from
-    sitk) — float-exact on this 64³ volume. (Non-unit image-spacing parity is a
-    separate concern handled by the spacing-aware code path.)
-    """
-    ri, si = _pair("RA-Float.nrrd")
-    arr = sitk.GetArrayFromImage(si).astype(np.float32)
-    si_unit = sitk.GetImageFromArray(arr)
-    so = sitk.GetArrayFromImage(
-        sitk.MinMaxCurvatureFlow(
-            si_unit, timeStep=0.0625, numberOfIterations=5, stencilRadius=2
-        )
-    ).astype(np.float64)
-    ro = np.asarray(
-        ritk.filter.min_max_curvature_flow(
-            ritk.Image(np.ascontiguousarray(arr)),
-            time_step=0.0625,
-            iterations=5,
-            stencil_radius=2,
-        ).to_numpy(),
-        np.float64,
-    )
-    assert ro.shape == so.shape, f"shape mismatch: {ro.shape} vs {so.shape}"
-    assert not np.any(np.isnan(ro)), "ritk MinMaxCurvatureFlow: NaN in output"
-    assert ro.std() > 0, "ritk MinMaxCurvatureFlow: output is constant (std=0)"
-    # RA-Float has a ~34000 dynamic range, where single-precision (ITK's level-set
-    # pixel type is f32) resolves only ~4e-3 per voxel; the curvature flow is
-    # f32-precision-exact relative to magnitude, so compare with a relative
-    # tolerance (mean abs diff ~1e-3, correlation 1.0 measured).
-    data_range = float(np.ptp(so))
-    rel_diff = float(np.abs(so - ro).max()) / data_range
-    assert rel_diff < 3e-3, (
-        f"MinMaxCurvatureFlow relative diff {rel_diff:.2e} (range {data_range:.0f})"
-    )
-    assert float(np.abs(so - ro).mean()) < 0.05, (
-        "MinMaxCurvatureFlow mean diff too large"
     )
 
 
