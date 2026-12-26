@@ -16,9 +16,8 @@ fn image(
     origin: [f64; 3],
     direction: Direction<3>,
 ) -> Image<f32, B, 3> {
-    let device = Default::default();
-    let tensor = Tensor::<f32, B>::from_slice_on(shape, data, &device)
-        .expect("test fixture tensor build failed");
+    let tensor =
+        Tensor::<f32, B>::from_slice(shape, data).expect("test fixture tensor build failed");
     Image::new(tensor, Point::new(origin), Spacing::new(spacing), direction).expect("valid image")
 }
 
@@ -242,6 +241,21 @@ fn an_empty_atlas_set_is_rejected() {
     let error = parcellate_with_atlas_set(&subject, &[], &AtlasParcellationConfig::default())
         .expect_err("the rejected input must yield the typed error");
     assert!(matches!(error, RegistrationError::InvalidConfiguration(_)));
+}
+
+/// The atlas is on the wrong grid too, so only a check made first reports this.
+#[test]
+fn unusable_fusion_settings_are_refused_before_any_atlas() {
+    let mut fusion = LabelFusionConfig::default();
+    fusion.patch_radius = 0;
+    let mut config = AtlasParcellationConfig::default();
+    config.fusion = LabelFusion::JointLabelFusion(fusion);
+    let subject = unit_image(&[0.0; 8], [2, 2, 2]);
+    let result = parcellate_with_atlas(&subject, &atlas(vec![0.0], vec![1]), &config);
+    assert!(matches!(
+        result,
+        Err(RegistrationError::InvalidConfiguration(_))
+    ));
 }
 
 #[test]

@@ -271,10 +271,8 @@ fn main() -> Result<()> {
 
     // Interchangeable atlases are the case where weighting has nothing to work
     // with. All three fit the subject equally well, so joint fusion's weights
-    // come out near-equal and it ends up following whichever single atlas
-    // matches best locally — inheriting that one atlas's registration error,
-    // where voting averages three independent ones. Removing the mislabelling
-    // is what isolates that, since nothing else is then in dispute.
+    // come out near-equal and it should do as well as voting. Removing the
+    // mislabelling is what isolates that, since nothing else is then in dispute.
     let interchangeable: Vec<LabelledAtlas> = atlas_volumes
         .iter()
         .map(|atlas| LabelledAtlas {
@@ -367,11 +365,9 @@ fn report(
 /// Report the interchangeable-atlas control.
 ///
 /// No atlas is mislabelled here, so nothing is in dispute except each atlas's
-/// own registration error. This is where the two rules' assumptions separate:
-/// voting averages three independent errors, while weighting concentrates on
-/// whichever atlas matches best locally and inherits that one's error. Neither
-/// is wrong — they answer different questions, and the example exists so the
-/// difference is a number rather than a claim.
+/// own registration error. Weighting has nothing to exploit then, and must not
+/// cost anything either: a rule that collapsed onto the single closest atlas
+/// would inherit that one's error and score below voting here.
 fn report_control(
     majority: &ritk_registration::ParcellationResult,
     joint: &ritk_registration::ParcellationResult,
@@ -385,8 +381,8 @@ fn report_control(
             .collect();
         println!("  {name}: Dice vs truth [{}]", scores.join(", "));
     }
-    println!("  Voting wins when the atlases are interchangeable, because there is");
-    println!("  then no local quality difference for the weights to exploit.");
+    println!("  With interchangeable atlases there is no local quality difference for");
+    println!("  the weights to exploit, so the two rules should agree.");
 }
 
 fn mean(values: &[f32]) -> f64 {

@@ -288,7 +288,10 @@ def joint_label_fusion_py(
     atlas_images: list[Image],
     atlas_labels: list[Image],
     patch_radius: int = 2,
-    beta: float = 0.1,
+    *,
+    alpha: float = 0.1,
+    error_exponent: float = 2.0,
+    normalize_patches: bool = True,
 ) -> tuple[Image, Image]: ...
 
 # -- Atlas-driven subject parcellation -----------------------------------------
@@ -308,8 +311,11 @@ def parcellate_with_atlases(
     fusion: str = "majority",
     iterations: list[int] | None = None,
     patch_radius: int = 2,
-    beta: float = 0.1,
+    *,
+    alpha: float = 0.1,
     region_names: list[tuple[int, str]] | None = None,
+    error_exponent: float = 2.0,
+    normalize_patches: bool = True,
 ) -> AtlasParcellationResult: ...
 
 # -- Global affine/rigid Mutual Information registration -----------------------
