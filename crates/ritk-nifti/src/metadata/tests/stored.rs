@@ -140,7 +140,13 @@ fn nifti_files(dir: &Path, files: &mut Vec<PathBuf>) {
 /// `from_stored_series_with_metadata`: header, reserved bytes, extensions,
 /// `scl_slope = 0` (dcm2niix's unscaled OpenNeuro T1w) and samples.
 #[test]
+#[expect(
+    clippy::print_stderr,
+    reason = "phase diagnostics retained by nextest on a fixture deadline failure"
+)]
 fn every_repository_file_round_trips_byte_identical_through_stored_series() {
+    use std::time::Instant;
+
     let mut files = Vec::new();
     nifti_files(&repository(""), &mut files);
     files.sort();
@@ -148,11 +154,33 @@ fn every_repository_file_round_trips_byte_identical_through_stored_series() {
     let mut round_tripped = 0;
     for path in &files {
         let name = path.strip_prefix(repository("")).expect("under test_data");
+        eprintln!("NIFTI_FIXTURE {} read start", name.display());
+        let start = Instant::now();
         let Ok(document) = NiftiDocument::read(path) else {
+            eprintln!(
+                "NIFTI_FIXTURE {} unsupported read_ms={}",
+                name.display(),
+                start.elapsed().as_millis()
+            );
             unsupported.push(name.to_path_buf());
             continue;
         };
+        let read_elapsed = start.elapsed();
+        eprintln!(
+            "NIFTI_FIXTURE {} stored read start bytes={} read_ms={}",
+            name.display(),
+            document.uncompressed_bytes().len(),
+            read_elapsed.as_millis()
+        );
+        let start = Instant::now();
         let series = document.to_stored_series().expect("stored read");
+        let stored_elapsed = start.elapsed();
+        eprintln!(
+            "NIFTI_FIXTURE {} stored write start stored_ms={}",
+            name.display(),
+            stored_elapsed.as_millis()
+        );
+        let start = Instant::now();
         let written = NiftiDocument::from_stored_series_with_metadata(
             "nifti",
             &series,
@@ -160,10 +188,22 @@ fn every_repository_file_round_trips_byte_identical_through_stored_series() {
             [],
         )
         .expect("stored write");
+        let write_elapsed = start.elapsed();
+        eprintln!(
+            "NIFTI_FIXTURE {} compare start write_ms={}",
+            name.display(),
+            write_elapsed.as_millis()
+        );
+        let start = Instant::now();
         assert!(
             written.uncompressed_bytes() == document.uncompressed_bytes(),
             "{} differs after a stored round trip",
             name.display()
+        );
+        eprintln!(
+            "NIFTI_FIXTURE {} compare_ms={}",
+            name.display(),
+            start.elapsed().as_millis()
         );
         round_tripped += 1;
     }
