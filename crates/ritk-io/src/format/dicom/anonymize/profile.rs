@@ -277,6 +277,15 @@ fn basic_actions() -> Vec<(DicomTag, TagAction)> {
         (DicomTag::new(0x0040, 0xA024), TagAction::Remove), // FindingsGroupRecordingTimeTrial (retired)
         (DicomTag::new(0x0040, 0xA120), TagAction::Remove), // DateTime
         (DicomTag::new(0x0040, 0xA123), TagAction::Remove), // PersonName
+        // SR free text. Table E.1-1 has no row for TextValue itself; the
+        // text is governed through ContentSequence (0040,A730), whose
+        // action D replaces that sequence with a dummy. But the SR root
+        // content item is the top-level data set, so a TEXT root item
+        // carries its TextValue outside any ContentSequence, and a
+        // TextValue carried through another sequence is likewise outside
+        // the dummy's reach. Remove it wherever the walk finds it, like
+        // the PersonName and DateTime of the same content items.
+        (DicomTag::new(0x0040, 0xA160), TagAction::Remove), // TextValue
         // ── D (Delete / Remove) — annotations & graphic content ─────────
         (DicomTag::new(0x0070, 0x0001), TagAction::Remove), // GraphicAnnotationSequence
         (DicomTag::new(0x0070, 0x0084), TagAction::Remove), // ContentCreatorName
