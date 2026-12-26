@@ -2,9 +2,9 @@
 
 use anyhow::{bail, Result};
 
-/// Most sub-steps one iteration may be split into. Beyond it the requested step
-/// smooths over hundreds of voxels, which is a wrong unit far more often than a
-/// wish to wait.
+/// Most sub-steps one iteration may be split into. That many already smooth a
+/// volume with a standard deviation of 18 voxels, `√(2 · 1024 / 6)`, so asking
+/// for more is a wrong unit far more often than a wish to wait.
 const MAX_SUB_STEPS: f64 = 1024.0;
 
 /// How one iteration of a diffusion filter advances by its time step.

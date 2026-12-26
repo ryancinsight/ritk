@@ -115,7 +115,7 @@ def curvature_anisotropic_diffusion(
 def curvature_flow(
     image: Image, time_step: float = 0.0625, iterations: int = 5
 ) -> Image:
-    """Pure mean-curvature flow (dI/dt = kappa). ITK Parity: CurvatureFlowImageFilter."""
+    """Pure mean-curvature flow (dI/dt = kappa). ITK Parity: CurvatureFlowImageFilter, except that a step too long for the voxel spacing is split into stable parts, where ITK diverges."""
     ...
 
 def min_max_curvature_flow(

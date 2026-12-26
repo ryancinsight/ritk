@@ -5,6 +5,16 @@ use ritk_spatial::{Point, Vector};
 
 use super::*;
 
+fn unit_grid() -> ritk_spatial::CartesianGridGeometry<3> {
+    ritk_spatial::CartesianGridGeometry::new(
+        &Point::new([0.0; 3]),
+        &ritk_spatial::Spacing::new([1.0; 3]),
+        &ritk_spatial::Direction::identity(),
+        &ritk_spatial::CoordinateMap::Cartesian,
+    )
+    .expect("invariant: the identity grid is Cartesian")
+}
+
 fn horizontal(_: &Point<3>) -> Option<Vector<3>> {
     Some(Vector::new([1.0, 0.0, 0.0]))
 }
@@ -1134,14 +1144,15 @@ fn dti_seed_mask_restricts_tracking_before_integration() {
     let config = DtiTractographyConfig::new(0.25, 0, tracking).expect("valid DTI policy");
 
     let sparse = [true, false, true, false];
-    let result = dti_volume_tractography_with_mask(&volume, config, Some(&sparse))
+    let result = dti_volume_tractography_in_geometry(&volume, &unit_grid(), config, Some(&sparse))
         .expect("selected voxels track");
     assert_eq!(result.seeds_attempted(), 2);
     assert_eq!(result.streamlines_generated(), 2);
 
     let all_false = [false; 4];
-    let error = dti_volume_tractography_with_mask(&volume, config, Some(&all_false))
-        .expect_err("an empty seed region must be reported");
+    let error =
+        dti_volume_tractography_in_geometry(&volume, &unit_grid(), config, Some(&all_false))
+            .expect_err("an empty seed region must be reported");
     assert!(matches!(
         error,
         TractographyError::NoSeeds {
@@ -1182,7 +1193,8 @@ fn dti_volume_tractography_tracks_selected_seeds_and_reports_empty_selection() {
     let tracking = TractographyConfig::new(1.0, 2, 60.0, TrackingDirection::Bidirectional)
         .expect("valid tracking policy");
     let config = DtiTractographyConfig::new(0.25, 0, tracking).expect("valid DTI policy");
-    let result = dti_volume_tractography(&volume, config).expect("selected voxels track");
+    let result = dti_volume_tractography_in_geometry(&volume, &unit_grid(), config, None)
+        .expect("selected voxels track");
 
     assert_eq!(result.seeds_attempted(), 3);
     assert_eq!(result.streamlines_generated(), 3);
@@ -1192,7 +1204,8 @@ fn dti_volume_tractography_tracks_selected_seeds_and_reports_empty_selection() {
     }));
 
     let no_seeds = DtiTractographyConfig::new(1.0, 0, tracking).expect("valid threshold");
-    let error = dti_volume_tractography(&volume, no_seeds).expect_err("FA is below one");
+    let error = dti_volume_tractography_in_geometry(&volume, &unit_grid(), no_seeds, None)
+        .expect_err("FA is below one");
     assert!(matches!(
         error,
         TractographyError::NoSeeds {
@@ -1235,5 +1248,138 @@ fn alternating_axis_sign_keeps_each_half_oriented() -> Result<(), TractographyEr
         .map(|point| point.x)
         .collect();
     assert_eq!(xs, [-3., -2., -1., 0., 1., 2., 3.]);
+    Ok(())
+}
+
+/// Regression for #1207: on an anisotropic [4, 2, 2] mm grid with a 45° fibre
+/// in the x–z plane, `dti_volume_tractography_in_geometry` must step in true
+/// physical mm along 45° without shearing toward the thick z-axis.
+#[test]
+fn dti_volume_tractography_in_geometry_preserves_angle_and_step_on_anisotropic_grid(
+) -> Result<(), TractographyError> {
+    // Symmetric diffusion tensor with principal eigenvector (1, 0, 1)/√2:
+    // D = λ⊥ I + (λ∥ - λ⊥) v vᵀ, stored as [Dxx, Dyy, Dzz, Dxy, Dxz, Dyz].
+    let l_par = 1.7e-3_f64;
+    let l_perp = 3.0e-4_f64;
+    let diag = 0.5 * (l_par + l_perp);
+    let off = 0.5 * (l_par - l_perp);
+    let tensor = [diag, l_perp, diag, 0.0, off, 0.0];
+    let shape = [8, 3, 16];
+    let volume = dti_volume(&vec![tensor; shape[0] * shape[1] * shape[2]], shape, 0.2);
+
+    // Thick z-axis: 4 mm depth, 2 mm row, 2 mm column (TensorOrder [z, y, x]).
+    let geometry = ritk_spatial::CartesianGridGeometry::new(
+        &Point::new([0.0, 0.0, 0.0]),
+        &ritk_spatial::Spacing::new([4.0, 2.0, 2.0]),
+        &ritk_spatial::Direction::identity(),
+        &ritk_spatial::CoordinateMap::Cartesian,
+    )
+    .expect("valid identity-direction anisotropic geometry");
+
+    // Seed near the centre voxel [2, 1, 2].
+    let mut seed_mask = vec![false; shape[0] * shape[1] * shape[2]];
+    seed_mask[2 * shape[1] * shape[2] + 1 * shape[2] + 2] = true;
+
+    let step_mm = 1.5;
+    let tracking = TractographyConfig::new(step_mm, 6, 45.0, TrackingDirection::Forward)?;
+    let config = DtiTractographyConfig::new(0.25, 1, tracking)?;
+    let result = dti_volume_tractography_in_geometry(&volume, &geometry, config, Some(&seed_mask))?;
+
+    assert_eq!(result.streamlines_generated(), 1);
+    let pts = result.streamlines()[0].geometry().points();
+    assert!(pts.len() >= 4, "expected multiple steps, got {}", pts.len());
+
+    let expected_component = std::f64::consts::FRAC_1_SQRT_2;
+    for pair in pts.windows(2) {
+        let dz = pair[1].x - pair[0].x;
+        let dy = pair[1].y - pair[0].y;
+        let dx = pair[1].z - pair[0].z;
+        let len = (dz * dz + dy * dy + dx * dx).sqrt();
+        assert!(
+            (len - step_mm).abs() < 1e-6,
+            "expected physical step {step_mm} mm, got {len}"
+        );
+        assert!(
+            (dz.abs() / len - expected_component).abs() < 1e-6
+                && (dy.abs() / len) < 1e-6
+                && (dx.abs() / len - expected_component).abs() < 1e-6,
+            "expected 45° physical step, got unit dir ({}, {}, {})",
+            dz / len,
+            dy / len,
+            dx / len
+        );
+    }
+    Ok(())
+}
+
+/// Regression for #1207: verify `dti_volume_tractography_in_geometry` applies
+/// `D` (not `Dᵀ`) when rotating tensor-order eigenvectors into physical space
+/// on an oblique, anisotropic grid.
+#[test]
+fn dti_volume_tractography_in_geometry_handles_oblique_direction_matrix(
+) -> Result<(), TractographyError> {
+    // Pure column-axis (x) diffusion tensor: Dxx = λ∥, Dyy = Dzz = λ⊥.
+    // `DtiVolume::direction_at` converts image-axis [1, 0, 0] to tensor-order
+    // [depth, row, col] = [0, 0, 1].
+    let l_par = 1.7e-3_f64;
+    let l_perp = 3.0e-4_f64;
+    let tensor = [l_par, l_perp, l_perp, 0.0, 0.0, 0.0];
+    let shape = [5, 5, 16];
+    let volume = dti_volume(&vec![tensor; shape[0] * shape[1] * shape[2]], shape, 0.2);
+
+    // Non-symmetric rotation by θ = 30° around axis 1:
+    //   D * [0, 0, 1]  = [ sin θ, 0, cos θ]
+    //   Dᵀ * [0, 0, 1] = [-sin θ, 0, cos θ]   (caught if transposed)
+    let theta = 30.0_f64.to_radians();
+    let (s, c) = theta.sin_cos();
+    let direction =
+        ritk_spatial::Direction::from_rows([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]]);
+    let geometry = ritk_spatial::CartesianGridGeometry::new(
+        &Point::new([10.0, -5.0, 3.0]),
+        &ritk_spatial::Spacing::new([4.0, 2.0, 2.0]),
+        &direction,
+        &ritk_spatial::CoordinateMap::Cartesian,
+    )
+    .expect("valid oblique anisotropic geometry");
+
+    // Seed at voxel [2, 2, 2] so forward steps along col remain inside the grid.
+    let mut seed_mask = vec![false; shape[0] * shape[1] * shape[2]];
+    seed_mask[2 * shape[1] * shape[2] + 2 * shape[2] + 2] = true;
+
+    let step_mm = 1.5;
+    let tracking = TractographyConfig::new(step_mm, 6, 45.0, TrackingDirection::Forward)?;
+    let config = DtiTractographyConfig::new(0.25, 1, tracking)?;
+    let result = dti_volume_tractography_in_geometry(&volume, &geometry, config, Some(&seed_mask))?;
+
+    assert_eq!(result.streamlines_generated(), 1);
+    let pts = result.streamlines()[0].geometry().points();
+    assert!(pts.len() >= 4, "expected multiple steps, got {}", pts.len());
+
+    // First point must match geometry.point([2, 2, 2]) exactly.
+    let expected_seed = geometry.point(ritk_spatial::ContinuousIndex::new([2.0, 2.0, 2.0]));
+    assert!((pts[0].x - expected_seed[0]).abs() < 1e-12);
+    assert!((pts[0].y - expected_seed[1]).abs() < 1e-12);
+    assert!((pts[0].z - expected_seed[2]).abs() < 1e-12);
+
+    // Every step must have length `step_mm` and direction D * [0, 0, 1] = [s, 0, c] (up to global sign).
+    for pair in pts.windows(2) {
+        let d0 = pair[1].x - pair[0].x;
+        let d1 = pair[1].y - pair[0].y;
+        let d2 = pair[1].z - pair[0].z;
+        let len = (d0 * d0 + d1 * d1 + d2 * d2).sqrt();
+        assert!(
+            (len - step_mm).abs() < 1e-6,
+            "expected physical step {step_mm} mm, got {len}"
+        );
+        let u0 = d0 / len;
+        let u1 = d1 / len;
+        let u2 = d2 / len;
+        let dot_d = (u0 * s + u2 * c).abs();
+        let dot_dt = (u0 * (-s) + u2 * c).abs();
+        assert!(
+            (dot_d - 1.0).abs() < 1e-6 && u1.abs() < 1e-6 && dot_dt < 0.9,
+            "expected unit dir ±({s}, 0, {c}) from D, got ({u0}, {u1}, {u2})"
+        );
+    }
     Ok(())
 }
