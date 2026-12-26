@@ -1,4 +1,4 @@
-//! Constrained spherical deconvolution (CSD) — non-negative fibre ODF.
+//! Constrained spherical deconvolution (CSD) — fibre ODF with a soft non-negativity constraint.
 //!
 //! Tournier et al. (2007) formulated the diffusion signal as the spherical
 //! convolution of a fibre orientation distribution (fODF) with an axially
@@ -33,8 +33,8 @@
 //!
 //! | Property | [`super::odf`] (analytical Q-ball) | CSD |
 //! |----------|-----------------------------------|---------|
-//! | Solver | Laplace-Beltrami-regularized least-squares | Lawson–Hanson NNLS |
-//! | Output | Q-ball ODF (can be negative) | fODF (guaranteed non-negative) |
+//! | Solver | Laplace-Beltrami-regularized least-squares | Repeated penalised least squares (Cholesky) |
+//! | Output | Q-ball ODF (can be negative) | fODF (non-negative up to a soft constraint) |
 //! | Response | Implicit (Funk–Radon of signal SH) | Explicit (rotational harmonics `r_l`) |
 //! | Purpose | Orientation distribution | Fibre orientation density |
 

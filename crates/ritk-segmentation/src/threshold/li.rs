@@ -24,8 +24,8 @@
 //!
 //! Nothing depends on the unit of intensity, so `t(k·I) = k·t(I)` for `k > 0`.
 //! ITK's `LiThresholdCalculator` instead rounds every iterate to an integer and
-//! stops within 0.5. That is harmless on images spanning many integers, and puts
-//! the threshold of an image in `[0, 1]` into its lowest bin (#1180).
+//! stops within 0.5. That can end several bins from the fixed point, and puts the
+//! threshold of an image in `[0, 1]` into its lowest bin (#1180).
 //!
 //! # Complexity
 //!

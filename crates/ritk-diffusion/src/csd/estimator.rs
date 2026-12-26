@@ -36,9 +36,11 @@ const MAX_ITERATIONS: usize = 50;
 ///    penalised: `min ‖A f − y‖² + λ² Σ (h(u)ᵀ f)²`.
 /// 3. Step 2 repeats until the set of penalised directions no longer changes.
 ///
-/// The penalty is soft, so small negative amplitudes can remain. As in MRtrix3, by
-/// the authors of the method, `λ = n · κ₀ Y₀₀ / 300` for `n` measurements, which
-/// balances both sums whatever the length of the acquisition.
+/// The penalty is soft, so small negative amplitudes can remain. The start and the
+/// threshold are DIPY's. `λ = n · κ₀ Y₀₀ / 300` for `n` measurements balances both
+/// sums whatever the length of the acquisition; in place of `n`, DIPY has the
+/// number of coefficients and MRtrix3 a constant 50. MRtrix3 also has a default
+/// threshold of zero and a further penalty on the norm of `f`.
 #[derive(Debug, Clone)]
 pub struct CsdEstimator {
     b0_indices: Vec<usize>,
