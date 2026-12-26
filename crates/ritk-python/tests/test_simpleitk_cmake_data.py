@@ -7798,40 +7798,13 @@ def test_cmake_sato_line_filter_parity_vs_numpy():
     # Solve eigenvalues analytically using numpy (ascending order)
     eigs = _np.linalg.eigvalsh(H_matrix)  # shape (N, 3)
 
-    # Sort by absolute values ascending: |λ₁| <= |λ₂| <= |λ₃|
-    sort_idx = _np.argsort(_np.abs(eigs), axis=1)
-    eigs_abs_sorted = _np.take_along_axis(eigs, sort_idx, axis=1)
-    lam1, lam2, lam3 = eigs_abs_sorted[:, 0], eigs_abs_sorted[:, 1], eigs_abs_sorted[:, 2]
-
-    # Scale-normalize by σ²
-    sigma2 = sigma * sigma
-    lam1 = lam1 * sigma2
-    lam2 = lam2 * sigma2
-    lam3 = lam3 * sigma2
-
-    # Sato response calculation: alpha = 0.5, polarity = "bright"
+    # Scale-normalized by σ², with ITK's constants, for l1 >= l2 >= l3:
+    # lc = -l2, lc * exp(-l1^2 / (2 (a lc)^2)), a = 0.5 for l1 <= 0 and 2 above.
     alpha = 0.5
-    valid = (lam2 < 0.0) & (lam3 < 0.0)
-    sato_ref = _np.zeros_like(lam3)
-
-    l1 = lam1[valid]
-    l2 = lam2[valid]
-    l3 = lam3[valid]
-
-    abs_l3 = _np.abs(l3)
-    ratio = l2 / l3
-    shape_term = _np.power(ratio, alpha)
-
-    perp_term = _np.ones_like(l1)
-    pos_l1 = l1 > 0
-    if _np.any(pos_l1):
-        denom = 2.0 * (alpha * l2[pos_l1]) ** 2
-        val = _np.zeros_like(l1[pos_l1])
-        nz_denom = denom > 1e-30
-        val[nz_denom] = _np.exp(- (l1[pos_l1][nz_denom] ** 2) / denom[nz_denom])
-        perp_term[pos_l1] = val
-
-    sato_ref[valid] = abs_l3 * shape_term * perp_term
+    l2, l1 = eigs[:, 1] * sigma**2, eigs[:, 2] * sigma**2
+    lc = _np.maximum(-l2, 0.0)
+    width = _np.where(l1 <= 0.0, alpha, 2.0) * _np.maximum(lc, 1e-30)
+    sato_ref = lc * _np.exp(-0.5 * (l1 / width) ** 2)
 
     # ritk Sato line filter execution
     ri = ritk.Image(_np.ascontiguousarray(arr))

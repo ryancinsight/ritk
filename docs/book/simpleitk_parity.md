@@ -77,9 +77,6 @@ What "covered" means here — and what it does not:
 These are open issues, named here so the coverage figures above are not
 read as equivalence:
 
-- **#1245** — the Sato vesselness filter is present but is not Sato 1998:
-  `f(λ₁) = 1` for `λ₁ ≤ 0` (no blob suppression) and the `λ₁ > 0` branch
-  uses the wrong exponent.
 - **#1246** — MinMaxCurvatureFlow carries two ITK bugs that upstream ITK
   has since fixed (3-D threshold polar angle, and the `dt/R²` update
   understated 4× at R = 2).

@@ -56,6 +56,14 @@
 
 ## ritk-filter (unreleased)
 
+### Added
+
+- [minor] `LineMeasure` holds the two published measures of the Sato line filter: `Gaussian`, the default and the one ITK computes, and `Generalized`, equation 16 of the 1998 paper. The command line selects the second with `--generalized-line` and Python with `generalized` (#1245).
+
+### Fixed
+
+- [minor] **Behaviour change:** the Sato line filter suppresses blobs. A bright ball scored as high as a vessel; it now scores 0.14 of one, and a dip along a vessel costs less than before. The values match ITK's `Hessian3DToVesselnessMeasureImageFilter` to 1e-9. `SatoConfig::measure` replaces `alpha`, which had no counterpart in either paper; `--alpha` and Python's `alpha` are now ITK's α₁ (#1245).
+
 ### Changed
 
 - [patch] CLAHE filters the slices of a volume in parallel and writes them straight into the output. The slice count was compared with a threshold of 1024, so clinical volumes always ran on one thread (#1473). A 48×512×512 volume takes 145 ms instead of 399 ms on two cores, with identical output bits.

@@ -110,6 +110,8 @@ pub(crate) fn default_args(input: PathBuf, output: PathBuf, kind: FilterKind) ->
             alpha: 0.5,
             beta: 0.5,
             gamma: 15.0,
+            alpha2: 2.0,
+            generalized_line: Vec::new(),
         },
         edge: EdgeArgs {
             sigma_spatial: 3.0,
