@@ -1985,16 +1985,17 @@ def test_cmake_min_max_curvature_flow(time_step, iterations):
     """MinMaxCurvatureFlow: curvature flow gated by a stencil min/max threshold.
     ritk `filter.min_max_curvature_flow` vs `sitk.MinMaxCurvatureFlow` at the
     default stencilRadius=2. Float-exact — the base curvature flow reuses the
-    covered CurvatureFlow discretization, the effective time step is
-    time_step/(2*D), and the Dispatch<2> perpendicular threshold + sphere gate
-    are ported exactly. (stencilRadius=1 is a documented ITK R=1 edge case.)"""
+    covered CurvatureFlow discretization, and the Dispatch<2> perpendicular
+    threshold and sphere gate are ported exactly. ITK divides the time step by
+    R² (#1246), so sitk gets 4 times the step. test_min_max_curvature_flow.py
+    covers 3-D."""
     import numpy as _np
 
     a = (_np.random.RandomState(3).rand(16, 18) * 80 + 10).astype(_np.float32)
     ref = sitk.GetArrayFromImage(
         sitk.MinMaxCurvatureFlow(
             sitk.GetImageFromArray(a),
-            timeStep=time_step,
+            timeStep=4 * time_step,
             numberOfIterations=iterations,
             stencilRadius=2,
         )
@@ -2017,14 +2018,15 @@ def test_cmake_min_max_curvature_flow(time_step, iterations):
 def test_cmake_binary_min_max_curvature_flow(threshold, iterations):
     """BinaryMinMaxCurvatureFlow: curvature flow gated by sphere-average vs a
     scalar threshold. ritk `filter.binary_min_max_curvature_flow` vs
-    `sitk.BinaryMinMaxCurvatureFlow` (default stencilRadius=2). Float-exact."""
+    `sitk.BinaryMinMaxCurvatureFlow` (default stencilRadius=2). Float-exact at 4
+    times the step, which ITK divides by R² (#1246)."""
     import numpy as _np
 
     a = (_np.random.RandomState(2).rand(16, 18) * 2 - 1).astype(_np.float32)
     ref = sitk.GetArrayFromImage(
         sitk.BinaryMinMaxCurvatureFlow(
             sitk.GetImageFromArray(a),
-            timeStep=0.05,
+            timeStep=4 * 0.05,
             numberOfIterations=iterations,
             stencilRadius=2,
             threshold=threshold,
@@ -4780,6 +4782,32 @@ def test_cmake_voting_binary_on_upstream_data(thr):
     assert _eq(r, s), f"VotingBinary (thr={thr}): differs from sitk"
 
 
+@pytest.mark.parametrize("iterative", [False, True], ids=["single", "iterative"])
+def test_cmake_voting_hole_filling_writes_other_labels_as_foreground(iterative):
+    # #1651: VotingBinaryHoleFilling votes only on voxels equal to the
+    # background value and writes ForegroundValue for every other value
+    # (itkVotingBinaryHoleFillingImageFilter.hxx, ThreadedGenerateData). Every
+    # 7th row of the cthead mask's background becomes label 2.
+    _, sim = _cthead_mask()
+    arr = sitk.GetArrayFromImage(sim).astype(np.float32)
+    rows = arr[::7]  # a view: the assignment below edits arr
+    rows[rows == 0] = 2.0
+    ri = ritk.Image(np.ascontiguousarray(arr[None]))
+    si = sitk.Cast(sitk.GetImageFromArray(arr), sitk.sitkUInt8)
+    if iterative:
+        r = ritk.filter.voting_binary_iterative_hole_filling(ri, 1, 5)
+        s = sitk.VotingBinaryIterativeHoleFilling(si, [1, 1, 1], 5)
+        old = ritk.filter.voting_binary_iterative_hole_filling(
+            ri, 1, 5, candidates="non_foreground"
+        )
+    else:
+        r = ritk.filter.voting_binary_hole_filling(ri)
+        s = sitk.VotingBinaryHoleFilling(si, [1, 1, 1])
+        old = ritk.filter.voting_binary_hole_filling(ri, candidates="non_foreground")
+    assert _eq(r, s), "VotingBinaryHoleFilling with a label 2: differs from sitk"
+    assert not _eq(old, s), "non_foreground must keep ritk's pre-#1651 output"
+
+
 @pytest.mark.parametrize("min_size", [0, 50], ids=["all", "min50"])
 def test_cmake_relabel_component_on_upstream_data(min_size):
     # RelabelComponentImageFilter: relabel by descending size. Bit-exact to
@@ -5398,51 +5426,6 @@ def test_cmake_richardson_lucy_deconvolution_parametrized(n_iter):
     rel = diff / denom
     assert rel < 0.25, (
         f"RichardsonLucyDeconvolution n_iter={n_iter}: interior rel {rel:.3e} >= 0.25"
-    )
-
-
-def test_cmake_min_max_curvature_flow_structural_parity():
-    """MinMaxCurvatureFlowImageFilter: float parity on 3D data.
-
-    ritk `filter.min_max_curvature_flow` vs `sitk.MinMaxCurvatureFlow`.
-
-    Upstream cmake case: MinMaxCurvatureFlowImageFilter.yaml::tag ``defaults``
-    (time_step=0.0625, iterations=5, stencil_radius=2) on RA-Float.nrrd, treated
-    as unit-spacing. The effective time step is time_step / R² (recovered from
-    sitk) — float-exact on this 64³ volume. (Non-unit image-spacing parity is a
-    separate concern handled by the spacing-aware code path.)
-    """
-    ri, si = _pair("RA-Float.nrrd")
-    arr = sitk.GetArrayFromImage(si).astype(np.float32)
-    si_unit = sitk.GetImageFromArray(arr)
-    so = sitk.GetArrayFromImage(
-        sitk.MinMaxCurvatureFlow(
-            si_unit, timeStep=0.0625, numberOfIterations=5, stencilRadius=2
-        )
-    ).astype(np.float64)
-    ro = np.asarray(
-        ritk.filter.min_max_curvature_flow(
-            ritk.Image(np.ascontiguousarray(arr)),
-            time_step=0.0625,
-            iterations=5,
-            stencil_radius=2,
-        ).to_numpy(),
-        np.float64,
-    )
-    assert ro.shape == so.shape, f"shape mismatch: {ro.shape} vs {so.shape}"
-    assert not np.any(np.isnan(ro)), "ritk MinMaxCurvatureFlow: NaN in output"
-    assert ro.std() > 0, "ritk MinMaxCurvatureFlow: output is constant (std=0)"
-    # RA-Float has a ~34000 dynamic range, where single-precision (ITK's level-set
-    # pixel type is f32) resolves only ~4e-3 per voxel; the curvature flow is
-    # f32-precision-exact relative to magnitude, so compare with a relative
-    # tolerance (mean abs diff ~1e-3, correlation 1.0 measured).
-    data_range = float(np.ptp(so))
-    rel_diff = float(np.abs(so - ro).max()) / data_range
-    assert rel_diff < 3e-3, (
-        f"MinMaxCurvatureFlow relative diff {rel_diff:.2e} (range {data_range:.0f})"
-    )
-    assert float(np.abs(so - ro).mean()) < 0.05, (
-        "MinMaxCurvatureFlow mean diff too large"
     )
 
 

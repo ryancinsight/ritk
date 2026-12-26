@@ -510,14 +510,12 @@ def test_otsu_mask_dice_vs_sitk_exceeds_threshold():
 
 def test_li_threshold_matches_sitk():
     # Li minimum cross-entropy threshold (Li & Tam 1998).
-    # RITK now reproduces itk::LiThresholdCalculator exactly: the iteration runs
-    # in measurement (intensity) space with ITK's fixed 0.5 tolerance, integer
-    # rounding of the cross-entropy update, and the ITK 256-bin histogram
-    # geometry. (The prior independent-validation heuristic was calibrated to the
-    # earlier index-space implementation that diverged from ITK.)
+    # ITK rounds each iterate to an integer and stops within 0.5, which puts the
+    # threshold of this [0, 1] image into its lowest bin (#1180). Scaled by 1000
+    # the rounding does no harm, and RITK's threshold must scale with the image.
     arr = _make_noisy(radius=8)
-    ritk_t = float(ritk.segmentation.li_threshold(_ritk(arr))[0])
-    si = sitk.GetImageFromArray(arr.astype(np.float32))
+    ritk_t = 1000.0 * float(ritk.segmentation.li_threshold(_ritk(arr))[0])
+    si = sitk.GetImageFromArray((1000.0 * arr).astype(np.float32))
     f = sitk.LiThresholdImageFilter()
     f.SetNumberOfHistogramBins(256)
     f.SetInsideValue(1)

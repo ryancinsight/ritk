@@ -198,7 +198,7 @@ CLI or application boundary.
 ```rust,ignore
 use ritk_tractography::{
     DtiTractographyConfig, TrackingDirection, TractographyConfig,
-    dti_volume_seed_points_with_mask, dti_volume_tractography_with_mask,
+    dti_volume_seed_points_with_mask, dti_volume_tractography_in_geometry,
 };
 
 let tracking = TractographyConfig::new(
@@ -215,7 +215,10 @@ let seeds = dti_volume_seed_points_with_mask(
     policy.max_seeds(),
     Some(&seed_mask),
 )?;
-let tracks = dti_volume_tractography_with_mask(&volume, policy, Some(&seed_mask))?;
+// The step and the turn limit are physical, so tracking needs the image's grid.
+let geometry = image.grid_geometry()?;
+let tracks =
+    dti_volume_tractography_in_geometry(&volume, &geometry, policy, Some(&seed_mask))?;
 ```
 
 The seed threshold is inclusive and the volume mask is authoritative, so an

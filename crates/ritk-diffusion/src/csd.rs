@@ -3,7 +3,7 @@
 //! Tournier et al. (2007) formulated the diffusion signal as the spherical
 //! convolution of a fibre orientation distribution (fODF) with an axially
 //! symmetric response function.  The deconvolution is ill-posed without a
-//! constraint, so the fODF is forced non-negative via Lawson–Hanson NNLS.
+//! constraint, so negative fODF amplitudes are penalised.
 //!
 //! In the real spherical-harmonic basis the convolution becomes a diagonal
 //! rescaling of each degree block:
@@ -13,12 +13,11 @@
 //! ```
 //!
 //! where `r_l` are the rotational harmonics of the single-fibre response.
-//! RITK assembles the matrix `B_resp = B · diag(κ_l)` and enforces
-//! **fODF amplitude** non-negativity `F(u) = Σ f_lm Y_lm(u) ≥ 0` over a dense
-//! Fibonacci hemisphere of 300 directions via the iterative active-set penalty
-//! scheme of Tournier et al. (2007) (#1220), rather than constraining SH
-//! coefficients `f_lm ≥ 0` (which rules out valid off-z fibres because even-order
-//! SH coefficients such as `f_20 ∝ P₂(cos θ)` are negative for `θ > 54.7°`).
+//! [`CsdEstimator`] assembles the matrix `B_resp = B · diag(κ_l)` and penalises
+//! negative **amplitudes** `F(u) = Σ f_lm Y_lm(u)` over 300 directions, as the
+//! paper does. Forcing the coefficients `f_lm` themselves to be positive would
+//! rule out most fibres: `f_20 ∝ P₂(cos θ)` is negative beyond 54.7° from the z
+//! axis (#1220).
 //!
 //! [Tournier et al. (2007)](https://doi.org/10.1016/j.neuroimage.2007.02.016)
 //!
@@ -41,11 +40,13 @@
 
 use aequitas::systems::si::quantities::MassDiffusivity;
 use apollo_sht::{real_spherical_harmonic, RealShError, RealSphericalHarmonicBasis};
-use leto::{Array1, Array2};
 use leto_ops::NnlsConfig;
 use ritk_diffusion_scheme::{
     diffusivity_from_mm2_per_s, DiffusionWeighting, GradientFrame, GradientScheme,
 };
+
+mod estimator;
+pub use estimator::CsdEstimator;
 
 // ── Error ─────────────────────────────────────────────────────────────────────
 
@@ -121,8 +122,8 @@ pub enum CsdError {
     /// Apollo rejected the even-degree basis configuration.
     #[error("spherical-harmonic basis error: {0}")]
     Basis(#[from] RealShError),
-    /// The NNLS solver failed.
-    #[error("NNLS solve failed: {0}")]
+    /// The linear solver failed.
+    #[error("constrained deconvolution failed: {0}")]
     NnlsFailed(String),
     /// Every spatial dimension of a fODF volume must be positive.
     #[error("fODF volume shape [{nx}, {ny}, {nz}] has a zero dimension")]
@@ -389,7 +390,8 @@ impl CsdConfig {
         self.b0_threshold
     }
 
-    /// NNLS convergence parameters.
+    /// Solver parameters. The deconvolution uses only the iteration limit, and at
+    /// most 50 of it.
     #[must_use]
     pub const fn nnls_config(&self) -> &NnlsConfig {
         &self.nnls_config
@@ -522,7 +524,8 @@ impl SphericalFodGrid {
 
 /// Estimated fibre orientation distribution at one voxel via CSD.
 ///
-/// All coefficients are guaranteed non-negative by the NNLS solver.
+/// The amplitude is non-negative up to the softness of the constraint. The
+/// coefficients are not: every fibre away from the z axis has negative ones.
 #[derive(Debug, Clone)]
 pub struct FodField {
     coefficients: Box<[f64]>,
@@ -535,7 +538,7 @@ pub struct FodField {
 }
 
 impl FodField {
-    /// Non-negative fODF coefficients in Apollo's degree-major even-order basis.
+    /// fODF coefficients in Apollo's degree-major even-order basis.
     #[must_use]
     pub fn coefficients(&self) -> &[f64] {
         &self.coefficients
@@ -553,19 +556,19 @@ impl FodField {
         self.baseline_signal
     }
 
-    /// ‖B_resp · f − S/S₀‖₂ after NNLS convergence or iteration limit.
+    /// ‖B_resp · f − S/S₀‖₂ of the constrained solution.
     #[must_use]
     pub const fn residual_norm(&self) -> f64 {
         self.residual_norm
     }
 
-    /// Number of NNLS active-set iterations.
+    /// Number of constrained solves.
     #[must_use]
     pub const fn nnls_iterations(&self) -> usize {
         self.nnls_iterations
     }
 
-    /// True if the NNLS convergence tolerance was met.
+    /// Whether the set of penalised directions settled within the iteration limit.
     #[must_use]
     pub const fn nnls_converged(&self) -> bool {
         self.nnls_converged
@@ -826,263 +829,21 @@ impl FodField {
 
 // ── Estimation ────────────────────────────────────────────────────────────────
 
-/// Estimate a fibre ODF from one voxel's signals via amplitude-constrained CSD.
+/// Estimate the fibre ODF of one voxel by constrained spherical deconvolution.
 ///
-/// The response function's rotational harmonics `r_l` are combined with the
-/// Apollo real SH design matrix to form the deconvolution matrix
-/// `B_resp = B · diag(κ_l)`. Non-negativity is enforced on the **fODF amplitude**
-/// `H · f ≥ 0` over a dense hemisphere of directions using Tournier et al. (2007)
-/// iterative least-squares penalisation of negative lobes (#1220).
+/// To fit many voxels of one acquisition, prepare a [`CsdEstimator`] once.
 ///
 /// # Errors
 ///
-/// Returns a typed error for count mismatch, non-finite signals, missing b0
-/// or weighted samples, response/basis degree mismatch, invalid baseline,
-/// underdetermined system, or a failed least-squares solve.
+/// The errors of [`CsdEstimator::new`] and [`CsdEstimator::estimate`].
 pub fn estimate_fod(
     scheme: &GradientScheme,
     signals: &[f64],
     response: &ResponseFunction,
     config: &CsdConfig,
 ) -> Result<FodField, CsdError> {
-    // ── Validation ────────────────────────────────────────────────────────
-    if signals.len() != scheme.len() {
-        return Err(CsdError::SignalLengthMismatch {
-            signal_count: signals.len(),
-            acquisition_count: scheme.len(),
-        });
-    }
-    if let Some((index, value)) = signals
-        .iter()
-        .copied()
-        .enumerate()
-        .find(|(_, value)| !value.is_finite())
-    {
-        return Err(CsdError::NonFiniteSignal { index, value });
-    }
-
-    let b0_indices = scheme.b0_indices(config.b0_threshold());
-    let dwi_indices = scheme.dwi_indices(config.b0_threshold());
-    if b0_indices.is_empty() {
-        return Err(CsdError::NoB0Volumes);
-    }
-    if dwi_indices.is_empty() {
-        return Err(CsdError::NoDwiDirections);
-    }
-
-    let baseline_signal =
-        b0_indices.iter().map(|index| signals[*index]).sum::<f64>() / b0_indices.len() as f64;
-    if !baseline_signal.is_finite() || baseline_signal <= 0.0 {
-        return Err(CsdError::InvalidBaseline {
-            value: baseline_signal,
-        });
-    }
-
-    let response_l_max = response.l_max();
-    if response_l_max < config.l_max() {
-        return Err(CsdError::ResponseDegreeTooLow {
-            response_l_max,
-            config_l_max: config.l_max(),
-        });
-    }
-
-    let basis = RealSphericalHarmonicBasis::new(config.l_max())?;
-    let coefficient_count = basis.num_coefficients();
-    if dwi_indices.len() < coefficient_count {
-        return Err(CsdError::Underdetermined {
-            direction_count: dwi_indices.len(),
-            coefficient_count,
-        });
-    }
-
-    // ── Build deconvolution matrix ────────────────────────────────────────
-    let directions = dwi_indices
-        .iter()
-        .map(|index| scheme.directions()[*index].direction().to_array())
-        .collect::<Vec<_>>();
-    let normalized = dwi_indices
-        .iter()
-        .map(|index| signals[*index] / baseline_signal)
-        .collect::<Vec<_>>();
-    let design = basis.design_matrix(&directions)?;
-
-    let deconv = build_deconvolution_matrix(&design, &basis, response);
-
-    // ── Amplitude-constrained CSD solve (Tournier et al. 2007, #1220) ─────
-    // Constrain fODF amplitude F(u) = H·f ≥ 0 over a dense hemisphere rather
-    // than constraining SH coefficients f_lm ≥ 0 (which forbids off-z fibres).
-    let solved = solve_amplitude_constrained_csd(&deconv, &normalized, &basis, config.nnls_config)?;
-
-    Ok(FodField {
-        coefficients: solved.coefficients,
-        basis,
-        baseline_signal,
-        residual_norm: solved.residual_norm,
-        nnls_iterations: solved.iterations,
-        nnls_converged: solved.converged,
-        frame: scheme.frame(),
-    })
-}
-
-struct CsdSolveOutput {
-    coefficients: Box<[f64]>,
-    residual_norm: f64,
-    iterations: usize,
-    converged: bool,
-}
-
-/// Generate `n` nearly uniform unit directions on the upper hemisphere
-/// (`z >= 0`) using a Fibonacci spiral. Because the CSD basis holds only even
-/// SH degrees, `F(-u) = F(u)` and one hemisphere covers the full sphere.
-fn fibonacci_hemisphere(n: usize) -> Vec<[f64; 3]> {
-    let golden_angle = std::f64::consts::PI * (3.0 - 5.0_f64.sqrt());
-    let mut dirs = Vec::with_capacity(n);
-    for i in 0..n {
-        let z = 1.0 - (i as f64 + 0.5) / n as f64;
-        let r = (1.0 - z * z).max(0.0).sqrt();
-        let phi = golden_angle * i as f64;
-        dirs.push([r * phi.cos(), r * phi.sin(), z]);
-    }
-    dirs
-}
-
-/// Iteratively solve `min ‖B_resp · f − y‖₂` with Tournier et al. (2007)
-/// negative-amplitude penalty rows `λ · H[k, :] · f = 0` for every hemisphere
-/// direction `u_k` whose amplitude falls below `τ · mean(F)`.
-fn solve_amplitude_constrained_csd(
-    deconv: &Array2<f64>,
-    rhs_vec: &[f64],
-    basis: &RealSphericalHarmonicBasis,
-    nnls_config: NnlsConfig,
-) -> Result<CsdSolveOutput, CsdError> {
-    const N_CONSTRAINT_DIRS: usize = 300;
-    const TAU_FRACTION: f64 = 0.1;
-    // Penalty scale matching MRtrix3's unit-amplitude regularisation weight.
-    const LAMBDA: f64 = 1.0;
-
-    let [n_meas, n_coeffs] = deconv.shape();
-    let hemi_dirs = fibonacci_hemisphere(N_CONSTRAINT_DIRS);
-    let h_mat = basis.design_matrix(&hemi_dirs)?;
-
-    let rhs = Array1::from_vec(n_meas, rhs_vec.to_vec())
-        .map_err(|error| CsdError::NnlsFailed(error.to_string()))?;
-
-    // Initial unconstrained least-squares estimate.
-    let mut f = leto_ops::solve_least_squares(&deconv.view(), &rhs.view())
-        .map_err(|error| CsdError::NnlsFailed(error.to_string()))?;
-
-    let max_iters = nnls_config.max_iterations.clamp(1, 50);
-    let mut prev_active: Vec<usize> = Vec::new();
-    let mut active: Vec<usize> = Vec::with_capacity(N_CONSTRAINT_DIRS);
-    let mut amps = vec![0.0_f64; N_CONSTRAINT_DIRS];
-    let mut iterations = 1_usize;
-    let mut converged = false;
-
-    for iter in 1..=max_iters {
-        iterations = iter;
-        let mut amp_sum = 0.0_f64;
-        for (k, amp) in amps.iter_mut().enumerate() {
-            let mut sum = 0.0_f64;
-            for j in 0..n_coeffs {
-                sum += h_mat[[k, j]] * f[j];
-            }
-            *amp = sum;
-            amp_sum += sum;
-        }
-        let mean_amp = amp_sum / N_CONSTRAINT_DIRS as f64;
-        let threshold = TAU_FRACTION * mean_amp.max(0.0);
-
-        active.clear();
-        for (k, &amp) in amps.iter().enumerate() {
-            if amp < threshold {
-                active.push(k);
-            }
-        }
-
-        if active == prev_active {
-            converged = true;
-            break;
-        }
-        prev_active.clone_from(&active);
-
-        if active.is_empty() {
-            converged = true;
-            break;
-        }
-
-        let n_rows = n_meas + active.len();
-        let mut aug = Array2::zeros([n_rows, n_coeffs]);
-        let mut aug_rhs = vec![0.0_f64; n_rows];
-        for i in 0..n_meas {
-            for j in 0..n_coeffs {
-                aug[[i, j]] = deconv[[i, j]];
-            }
-            aug_rhs[i] = rhs_vec[i];
-        }
-        for (offset, &k) in active.iter().enumerate() {
-            let row = n_meas + offset;
-            for j in 0..n_coeffs {
-                aug[[row, j]] = LAMBDA * h_mat[[k, j]];
-            }
-            // aug_rhs[row] is already 0.0.
-        }
-        let aug_rhs_arr = Array1::from_vec(n_rows, aug_rhs)
-            .map_err(|error| CsdError::NnlsFailed(error.to_string()))?;
-        f = leto_ops::solve_least_squares(&aug.view(), &aug_rhs_arr.view())
-            .map_err(|error| CsdError::NnlsFailed(error.to_string()))?;
-    }
-
-    // True data residual norm ‖B_resp · f − y‖₂ (excluding penalty rows).
-    let mut res_sq = 0.0_f64;
-    for (i, &target) in rhs_vec.iter().enumerate().take(n_meas) {
-        let mut pred = 0.0_f64;
-        for j in 0..n_coeffs {
-            pred += deconv[[i, j]] * f[j];
-        }
-        let diff = pred - target;
-        res_sq += diff * diff;
-    }
-
-    let coefficients = f.iter().copied().collect::<Vec<_>>().into_boxed_slice();
-    Ok(CsdSolveOutput {
-        coefficients,
-        residual_norm: res_sq.sqrt(),
-        iterations,
-        converged,
-    })
-}
-
-/// Build `B_resp = B · diag(κ_l)` where `κ_{l} = 4π/(2l+1) · r_l`.
-///
-/// The rotational harmonics `r_l` are Legendre coefficients
-/// `c_l = (2l+1)/2 ∫ R(θ) P_l(cos θ) sin θ dθ`, normalised so `c_0 = 1`.
-/// In the spherical convolution `s_lm = √(4π/(2l+1)) · R_l⁰ · f_lm` expressed
-/// with Legendre instead of SH coefficients, the factor becomes
-/// `4π/(2l+1)`.  The same `κ_l` is applied to every coefficient of degree
-/// `l` (all allowed orders `m = -l, …, l`).
-fn build_deconvolution_matrix(
-    design: &Array2<f64>,
-    basis: &RealSphericalHarmonicBasis,
-    response: &ResponseFunction,
-) -> Array2<f64> {
-    let [n_measurements, n_coeffs] = design.shape();
-    let response_lookup: Vec<f64> = (0..n_coeffs)
-        .map(|idx| {
-            let (degree, _) = basis.index_to_lm(idx).expect("index within basis range");
-            let response_index = degree / 2;
-            let r_l = response.harmonics()[response_index];
-            // κ_l = 4π/(2l+1) · r_l  (Legendre-coefficient convention).
-            4.0 * std::f64::consts::PI / (2.0 * degree as f64 + 1.0) * r_l
-        })
-        .collect();
-
-    let mut deconv = Array2::zeros([n_measurements, n_coeffs]);
-    for i in 0..n_measurements {
-        for j in 0..n_coeffs {
-            deconv[[i, j]] = design[[i, j]] * response_lookup[j];
-        }
-    }
-    deconv
+    estimator::check_signals(signals, scheme.len())?;
+    CsdEstimator::new(scheme, response, config)?.estimate(signals)
 }
 
 // ── FOD Volume (whole-brain tractography) ─────────────────────────────────────

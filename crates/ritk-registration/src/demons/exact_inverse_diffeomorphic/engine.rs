@@ -1,6 +1,7 @@
 //! Inverse-consistent diffeomorphic Demons registration engine.
 
 use super::super::inverse::invert_velocity_field_into;
+use super::super::step::StepScale;
 use super::super::thirion::thirion_forces_into;
 use super::ic_residual::compute_ic_residual;
 use super::types::{InverseConsistentDemonsConfig, InverseConsistentDemonsResult};
@@ -75,11 +76,9 @@ impl InverseConsistentDiffeomorphicDemonsRegistration {
         let cfg = &self.config.demons;
         let n_sq = self.config.n_squarings;
 
-        // Compute gradients in voxel-index units so forces match the voxel-unit
-        // velocity field, `max_step_length`, and S&S / warp kernels (#1177).
-        let _ = spacing;
-        let gf = compute_gradient(fixed, dims.into(), [1.0, 1.0, 1.0]);
-        let gm = compute_gradient(moving, dims.into(), [1.0, 1.0, 1.0]);
+        let gf = compute_gradient(fixed, dims.into(), spacing);
+        let gm = compute_gradient(moving, dims.into(), spacing);
+        let step = StepScale::new(cfg.max_step_length, dims, spacing);
 
         let mut vel_z = vec![0.0_f32; n];
         let mut vel_y = vec![0.0_f32; n];
@@ -160,7 +159,7 @@ impl InverseConsistentDiffeomorphicDemonsRegistration {
                     y: &gf.y,
                     x: &gf.x,
                 },
-                cfg.max_step_length,
+                step,
                 VectorFieldMut {
                     z: &mut fz_fwd,
                     y: &mut fy_fwd,
@@ -176,7 +175,7 @@ impl InverseConsistentDiffeomorphicDemonsRegistration {
                     y: &gm.y,
                     x: &gm.x,
                 },
-                cfg.max_step_length,
+                step,
                 VectorFieldMut {
                     z: &mut fz_bwd,
                     y: &mut fy_bwd,

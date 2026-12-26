@@ -10,7 +10,7 @@
 //! Reference: Whitaker, R.T. (1998). "A Level-Set Approach to 3D
 //! Reconstruction from Range Data." IJCV.
 
-use super::helpers;
+use super::helpers::{self, Grid, Schedule, Weights};
 use ritk_image::tensor::{Backend, Tensor};
 use ritk_image::Image;
 use ritk_tensor_ops::extract_vec;
@@ -45,7 +45,8 @@ pub struct ThresholdLevelSet {
     pub propagation_weight: f64,
     /// Weight on the curvature regularisation term.
     pub curvature_weight: f64,
-    /// Euler forward time step.
+    /// Time step of one iteration. A step too long for the voxel spacing is taken
+    /// as several shorter ones.
     pub dt: f64,
     /// Maximum number of PDE iterations.
     pub max_iterations: usize,
@@ -93,40 +94,11 @@ impl ThresholdLevelSet {
         image: &Image<f32, B, 3>,
         initial_phi: &Image<f32, B, 3>,
     ) -> anyhow::Result<Image<f32, B, 3>> {
-        let dims = helpers::checked_dims(image.shape(), initial_phi.shape())?;
-
-        let device = B::default();
-
-        // Extract f32 tensor data and convert to f64 for PDE pipeline.
-        let (img_vals, _) = extract_vec(image)?;
-        let (phi_init, _) = extract_vec(initial_phi)?;
-        let img_wide: Vec<f64> = img_vals.iter().map(|&v| v as f64).collect();
-        let phi: Vec<f64> = phi_init.iter().map(|&v| v as f64).collect();
-
-        let speed_field = self.sign_folded_speed(&img_wide);
-
-        let sp = image.spacing();
-        let spacing = [sp[0], sp[1], sp[2]];
-        let phi = helpers::evolve_to_convergence::<helpers::MaxAbsRate, _, _>(
-            phi,
-            dims,
-            spacing,
-            self.dt,
-            self.max_iterations,
-            self.tolerance,
-            |_phi, _scratch| {},
-            |idx, grad, scratch| {
-                // dphi = dt * (w_c * kappa * |grad phi| + w_p * S * |grad phi|_upwind),
-                // with S = -T so F = -w_p * S is the outward normal speed (#1191).
-                let prop_term = self.propagation_weight * speed_field[idx];
-                let curv_term = self.curvature_weight * scratch.kappa[idx] * grad.central;
-                self.dt * (curv_term + prop_term * grad.upwind_for_speed(-prop_term))
-            },
-        );
-
-        let mask = helpers::binary_mask(&phi);
-        let tensor = Tensor::<f32, B>::from_slice_on(dims, &mask, &device)?;
-
+        let grid = helpers::checked_grid(image.shape(), initial_phi.shape(), image.spacing())?;
+        let (values, _) = extract_vec(image)?;
+        let (phi, _) = extract_vec(initial_phi)?;
+        let mask = self.segment(&values, &phi, grid)?;
+        let tensor = Tensor::<f32, B>::from_slice_on(grid.dims, &mask, &B::default())?;
         Image::new_like(tensor, image)
     }
 
@@ -147,62 +119,41 @@ impl ThresholdLevelSet {
         B: coeus_core::ComputeBackend,
         B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
-        let dims = helpers::checked_dims(image.shape(), initial_phi.shape())?;
+        let grid = helpers::checked_grid(image.shape(), initial_phi.shape(), image.spacing())?;
+        let mask = self.segment(image.data_slice()?, initial_phi.data_slice()?, grid)?;
+        crate::native_output::from_values(image, mask, backend)
+    }
 
-        let img_vals = image.data_slice()?;
-        let phi_init = initial_phi.data_slice()?;
-        let img_wide: Vec<f64> = img_vals.iter().map(|&v| v as f64).collect();
-        let phi: Vec<f64> = phi_init.iter().map(|&v| v as f64).collect();
-
-        let speed_field = self.sign_folded_speed(&img_wide);
-
-        let sp = image.spacing();
-        let spacing = [sp[0], sp[1], sp[2]];
-        let phi = helpers::evolve_to_convergence::<helpers::MaxAbsRate, _, _>(
-            phi,
-            dims,
-            spacing,
-            self.dt,
-            self.max_iterations,
-            self.tolerance,
-            |_phi, _scratch| {},
-            |idx, grad, scratch| {
-                let prop_term = self.propagation_weight * speed_field[idx];
-                let curv_term = self.curvature_weight * scratch.kappa[idx] * grad.central;
-                self.dt * (curv_term + prop_term * grad.upwind_for_speed(-prop_term))
+    /// Evolve the level set over the raw samples and threshold it.
+    fn segment(&self, image: &[f32], phi: &[f32], grid: Grid) -> anyhow::Result<Vec<f32>> {
+        // Expand inside the range, contract outside it.
+        let range = self.lower_threshold..=self.upper_threshold;
+        let speed: Vec<f64> = helpers::widen(image)
+            .iter()
+            .map(|value| if range.contains(value) { -1.0 } else { 1.0 })
+            .collect();
+        let phi = helpers::speed_driven::<helpers::MaxAbsRate>(
+            helpers::widen(phi),
+            grid,
+            Schedule {
+                time_step: self.dt,
+                max_iterations: self.max_iterations,
+                tolerance: self.tolerance,
             },
-        );
-
-        crate::native_output::from_values(image, helpers::binary_mask(&phi), backend)
+            Weights {
+                propagation: self.propagation_weight,
+                curvature: self.curvature_weight,
+                advection: 0.0,
+            },
+            &speed,
+        )?;
+        Ok(helpers::binary_mask(&phi))
     }
 }
 
 impl Default for ThresholdLevelSet {
     fn default() -> Self {
         Self::new(0.0, 255.0)
-    }
-}
-
-impl ThresholdLevelSet {
-    /// The threshold sign field `S = -T` for the shared evolution engine.
-    ///
-    /// `T = +1` inside `[lower, upper]`, `-1` outside; the PDE carries
-    /// `- w_p * T`, and the engine's bracket is `w_p * S + w_c * kappa`.
-    /// Folding the minus sign into `S` up front is exact under IEEE-754:
-    /// `w_p * (-T) = -(w_p * T)`, and `y + (-(x))` rounds identically to
-    /// `y - x`, so every increment matches the pre-engine arithmetic
-    /// bit-for-bit.
-    fn sign_folded_speed(&self, img_wide: &[f64]) -> Vec<f64> {
-        img_wide
-            .iter()
-            .map(|&v| {
-                if self.lower_threshold <= v && v <= self.upper_threshold {
-                    -1.0
-                } else {
-                    1.0
-                }
-            })
-            .collect()
     }
 }
 

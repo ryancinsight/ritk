@@ -75,7 +75,11 @@ impl Association {
         Pdu::decode(&frame).context("PDU decode")
     }
 
-    pub(super) fn send_message(&mut self, context: u8, message: &DimseMessage) -> Result<()> {
+    pub(in crate::format::dicom::networking) fn send_message(
+        &mut self,
+        context: u8,
+        message: &DimseMessage,
+    ) -> Result<()> {
         // PS3.8 Annex D limits the variable field, including the PDV prefix,
         // with zero representing the absence of a negotiated peer ceiling.
         let maximum = if self.remote_max_pdu_length == 0 {
@@ -180,7 +184,7 @@ impl Association {
         }
     }
 
-    pub(super) fn recv_response(
+    pub(in crate::format::dicom::networking) fn recv_response(
         &mut self,
         context: u8,
         command: CommandField,

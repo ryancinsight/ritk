@@ -1,7 +1,9 @@
 use super::super::config::{DemonsConfig, DemonsResult};
+use super::super::step::StepScale;
 use super::SymmetricDemonsRegistration;
 use crate::deformable_field_ops::{
-    compute_gradient_into, validate_image_pair, warp_image_into, CpuFieldSmoother, FieldSmoother,
+    compute_gradient_into, compute_mse_inplace, validate_image_pair, warp_image_into,
+    CpuFieldSmoother, FieldSmoother,
 };
 use crate::error::RegistrationError;
 
@@ -57,23 +59,20 @@ impl SymmetricDemonsRegistration {
         let mut disp_y = vec![0.0_f32; n];
         let mut disp_x = vec![0.0_f32; n];
 
-        // Pre-compute fixed-image gradient in voxel-index units so forces match
-        // `max_step_length` and the voxel-unit displacement/warp kernels (#1177).
-        let _ = spacing;
+        // Pre-compute fixed-image gradient (constant across iterations).
         let mut grad_fz = vec![0.0_f32; n];
         let mut grad_fy = vec![0.0_f32; n];
         let mut grad_fx = vec![0.0_f32; n];
         compute_gradient_into(
             fixed,
             dims.into(),
-            [1.0, 1.0, 1.0],
+            spacing,
             &mut grad_fz,
             &mut grad_fy,
             &mut grad_fx,
         );
 
-        let sigma_x = self.config.max_step_length;
-        let sigma_x2 = sigma_x * sigma_x;
+        let step = StepScale::new(self.config.max_step_length, dims, spacing);
 
         // Pre-allocated scratch buffers (zero alloc inside the loop).
         let mut m_warped = vec![0.0_f32; n];
@@ -85,12 +84,7 @@ impl SymmetricDemonsRegistration {
         let mut fx = vec![0.0_f32; n];
 
         // Initial MSE: D = 0 (identity).
-        let mut final_mse: f64 = fixed
-            .iter()
-            .zip(moving.iter())
-            .map(|(&f, &m)| ((f - m) as f64).powi(2))
-            .sum::<f64>()
-            / n as f64;
+        let mut final_mse = compute_mse_inplace(fixed, moving);
 
         let mut iter = 0usize;
         for it in 0..self.config.max_iterations {
@@ -106,11 +100,11 @@ impl SymmetricDemonsRegistration {
                 &mut m_warped,
             );
 
-            // 2. Compute gradient of the warped moving image in voxel-index units (#1177).
+            // 2. Compute gradient of the warped moving image.
             compute_gradient_into(
                 &m_warped,
                 dims.into(),
-                [1.0, 1.0, 1.0],
+                spacing,
                 &mut grad_mz,
                 &mut grad_my,
                 &mut grad_mx,
@@ -118,19 +112,8 @@ impl SymmetricDemonsRegistration {
 
             // 3. Compute symmetric forces.
             symmetric_forces_into(
-                fixed,
-                &m_warped,
-                &grad_fz,
-                &grad_fy,
-                &grad_fx,
-                &grad_mz,
-                &grad_my,
-                &grad_mx,
-                sigma_x2,
-                self.config.max_step_length,
-                &mut fz,
-                &mut fy,
-                &mut fx,
+                fixed, &m_warped, &grad_fz, &grad_fy, &grad_fx, &grad_mz, &grad_my, &grad_mx, step,
+                &mut fz, &mut fy, &mut fx,
             );
 
             // 4. Fluid regularisation.
@@ -151,12 +134,7 @@ impl SymmetricDemonsRegistration {
             }
 
             // 7. Compute MSE from m_warped.
-            final_mse = fixed
-                .iter()
-                .zip(m_warped.iter())
-                .map(|(&f, &m)| ((f - m) as f64).powi(2))
-                .sum::<f64>()
-                / n as f64;
+            final_mse = compute_mse_inplace(fixed, &m_warped);
         }
 
         let mut warped = vec![0.0_f32; n];
@@ -188,38 +166,25 @@ fn symmetric_forces_into(
     grad_mz: &[f32],
     grad_my: &[f32],
     grad_mx: &[f32],
-    sigma_x2: f32,
-    max_step_length: f32,
+    step: StepScale,
     fz: &mut [f32],
     fy: &mut [f32],
     fx: &mut [f32],
 ) {
     let n = fixed.len();
-    let max2 = max_step_length * max_step_length;
+    let [per_z, per_y, per_x] = step.voxels_per_mm;
 
     for i in 0..n {
         let diff = fixed[i] - m_warped[i];
         let cgz = grad_fz[i] + grad_mz[i];
         let cgy = grad_fy[i] + grad_my[i];
         let cgx = grad_fx[i] + grad_mx[i];
-        let grad_sq_over4 = (cgz * cgz + cgy * cgy + cgx * cgx) * 0.25;
-        let denom = grad_sq_over4 + diff * diff / sigma_x2 + 1e-5;
-        let scale = diff / denom;
+        let grad_sq = cgz * cgz + cgy * cgy + cgx * cgx;
+        let denom = grad_sq + diff * diff / step.length_sq + step.floor;
+        let scale = 2.0 * diff / denom;
 
-        let mut fzi = scale * cgz;
-        let mut fyi = scale * cgy;
-        let mut fxi = scale * cgx;
-
-        let mag2 = fzi * fzi + fyi * fyi + fxi * fxi;
-        if mag2 > max2 {
-            let s = max_step_length / mag2.sqrt();
-            fzi *= s;
-            fyi *= s;
-            fxi *= s;
-        }
-
-        fz[i] = fzi;
-        fy[i] = fyi;
-        fx[i] = fxi;
+        fz[i] = scale * cgz * per_z;
+        fy[i] = scale * cgy * per_y;
+        fx[i] = scale * cgx * per_x;
     }
 }

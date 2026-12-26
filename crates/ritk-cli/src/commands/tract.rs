@@ -2,9 +2,9 @@
 //!
 //! Fitting and the direction lookup are the library's
 //! ([`ritk_diffusion::maps`], [`ritk_tractography`]); this module parses
-//! arguments, builds the validated DTI volume policy, converts the resulting
-//! streamlines into the image's physical frame, and writes them. It holds no
-//! seeding or tracking logic of its own.
+//! arguments, builds the validated DTI volume policy, tracks on the image's own
+//! grid, and writes the streamlines. It holds no seeding or tracking logic of
+//! its own.
 #![expect(
     clippy::print_stdout,
     reason = "RITK-LINT-1: ritk-cli is the application output layer"
@@ -20,8 +20,8 @@ use ritk_diffusion::maps::{
 };
 use ritk_image::Image;
 use ritk_tractography::{
-    dti_volume_tractography, DtiTractographyConfig, TerminationReason, TrackingDirection,
-    TractographyConfig,
+    dti_volume_tractography_in_geometry, DtiTractographyConfig, TerminationReason,
+    TrackingDirection, TractographyConfig,
 };
 use tracing::info;
 
@@ -112,7 +112,7 @@ pub struct DtiArgs {
     #[arg(long, default_value_t = 10_000)]
     pub max_seeds: usize,
 
-    /// Integration step, in voxels.
+    /// Integration step, in millimetres.
     #[arg(long, default_value_t = 0.5)]
     pub step_size: f64,
 
@@ -222,7 +222,10 @@ fn dti(args: DtiArgs) -> Result<()> {
 
     let policy = DtiTractographyConfig::new(args.seed_anisotropy, args.max_seeds, tracking)
         .context("validating the DTI seeding configuration")?;
-    let tracks = dti_volume_tractography(&volume, policy)
+    let geometry = reference
+        .grid_geometry()
+        .context("reading the image grid")?;
+    let tracks = dti_volume_tractography_in_geometry(&volume, &geometry, policy, None)
         .context("seeding and tracking through the tensor field")?;
     // Why tracking stopped is the first thing to look at when a tractogram is
     // shorter than expected: a field boundary means the mask or anisotropy
@@ -292,12 +295,8 @@ impl TrackFormat {
     }
 }
 
-/// Write streamlines in the image's physical frame, in the inferred format.
-///
-/// Tracking runs in voxel indices, but a tractogram is only meaningful beside
-/// the anatomy it came from, so every point is mapped through the image's own
-/// transform before it is written. The conversion happens once here rather than
-/// per format.
+/// Write streamlines, given in the image's physical frame, in the inferred
+/// format.
 fn write_tracks(
     path: &Path,
     tracks: &ritk_tractography::TractographyResult,
@@ -310,16 +309,8 @@ fn write_tracks(
         )
     })?;
 
-    let physical = tracks
-        .map_points(|index| {
-            reference.continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new(
-                index.to_array(),
-            ))
-        })
-        .context("mapping streamlines into the image's physical frame")?;
-
     // All three formats store world RAS millimetres; RITK geometry is LPS.
-    let world = physical
+    let world = tracks
         .map_points(lps_to_ras)
         .context("mapping streamlines into world RAS")?;
 

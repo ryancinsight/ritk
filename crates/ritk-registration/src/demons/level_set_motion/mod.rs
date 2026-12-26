@@ -71,7 +71,7 @@ pub struct LevelSetMotionRegistration {
     /// or infinite σ is rejected by [`register`](Self::register) and
     /// [`register_with`](Self::register_with) (#1618).
     pub smoothing_sigma: f32,
-    /// α² in the force denominator: `|∇F|² + α²`.
+    /// α² in the force denominator: `|∇F|² + α²`, in (intensity / mm)².
     ///
     /// Prevents near-zero denominator in flat image regions.
     /// Default 0.001 is appropriate for images with gradient magnitudes of
@@ -154,10 +154,9 @@ impl LevelSetMotionRegistration {
         let mut disp_y = vec![0.0_f32; n];
         let mut disp_x = vec![0.0_f32; n];
 
-        // Pre-compute fixed-image gradient in voxel-index units so forces match
-        // the voxel-unit displacement field and warp kernel (#1177).
-        let _ = spacing;
-        let grad = compute_gradient(fixed, VolumeDims::new(dims), [1.0, 1.0, 1.0]);
+        // Pre-compute fixed-image gradient: constant across all PDE iterations.
+        // Uses central differences at interior voxels; one-sided at boundaries.
+        let grad = compute_gradient(fixed, VolumeDims::new(dims), spacing);
 
         // m_warped begins as the identity warp — a copy of moving.
         // Each iteration re-warps with the updated displacement; first iteration
@@ -169,6 +168,7 @@ impl LevelSetMotionRegistration {
         let mut fx = vec![0.0_f32; n];
 
         let threshold = self.intensity_difference_threshold;
+        let voxels_per_mm = spacing.map(|h| h.recip() as f32);
 
         for _ in 0..self.number_of_iterations {
             level_set_motion_forces_into(
@@ -180,6 +180,7 @@ impl LevelSetMotionRegistration {
                     x: &grad.x,
                 },
                 threshold,
+                voxels_per_mm,
                 VectorFieldMut {
                     z: &mut fz,
                     y: &mut fy,
@@ -227,12 +228,15 @@ impl LevelSetMotionRegistration {
     }
 }
 
-/// Compute level-set motion forces into caller-provided buffers.
+/// Compute level-set motion steps, in voxels, into caller-provided buffers.
 ///
 /// Force at voxel `i`:
 /// ```text
 /// f(i) = (F(i) − M_w(i)) · ∇F(i) / (|∇F(i)|² + α²)
 /// ```
+///
+/// The gradient is per millimetre, so `f` is in millimetres. It is stored in the
+/// voxel units the warp reads, component by component (#1177).
 ///
 /// # Invariants
 /// - `denom = |∇F|² + threshold ≥ threshold > 0`: no division-by-zero.
@@ -246,6 +250,7 @@ fn level_set_motion_forces_into(
     m_warped: &[f32],
     grad: VectorField<'_>,
     threshold: f32,
+    [per_z, per_y, per_x]: [f32; 3],
     forces: VectorFieldMut<'_>,
 ) {
     let VectorField {
@@ -265,9 +270,9 @@ fn level_set_motion_forces_into(
         // denom ≥ threshold > 0: finite by construction.
         let denom = grad_sq + threshold;
         let scale = diff / denom;
-        fz[i] = scale * gz[i];
-        fy[i] = scale * gy[i];
-        fx[i] = scale * gx[i];
+        fz[i] = scale * gz[i] * per_z;
+        fy[i] = scale * gy[i] * per_y;
+        fx[i] = scale * gx[i] * per_x;
     }
 }
 

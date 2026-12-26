@@ -29,10 +29,8 @@
 //! special case where `R` is the identity rather than the only case supported.
 
 use aequitas::systems::si::{quantities::Length, units::Millimeter};
-use gaia_cartesian::nearest_sample_index;
-use ritk_spatial::{
-    CartesianGridGeometry, ContinuousIndex, CoordinateMap, Direction, Point, Spacing, TensorOrder,
-};
+use gaia_cartesian::{index_to_world, invert_direction, nearest_sample_index, world_to_index};
+use ritk_spatial::{Direction, Point};
 use serde::{Deserialize, Serialize};
 
 use crate::ParcellationError;
@@ -51,11 +49,15 @@ pub struct ParcellationGrid {
     /// Direction cosines, row-major; column `k` is the physical direction of
     /// index axis `k`.
     direction: [f64; 9],
-    /// Cached Cartesian index/world transform pair in tensor-axis `[z, y, x]` order.
+    /// `(R · diag(s))⁻¹`, row-major.
+    ///
+    /// Cached because the inverse is what every lookup needs and the forward
+    /// form is what every file format supplies; recomputing it per query would
+    /// put a 3×3 inversion inside the per-streamline path.
     ///
     /// Never read from a decoded document — see [`GridRepr`].
     #[serde(skip_serializing)]
-    geometry: CartesianGridGeometry<3>,
+    inverse: [[f64; 3]; 3],
 }
 
 /// The grid as it crosses a serialisation boundary.
@@ -124,9 +126,8 @@ impl ParcellationGrid {
             });
         }
 
-        // Validate singularity using the exact same scaled determinant guard as
-        // before, then delegate the hoisted forward/inverse transform pair to
-        // `CartesianGridGeometry<3>` in tensor-axis `[z, y, x]` order.
+        // The full index-to-physical linear part folds spacing into the
+        // direction cosines, so one inversion serves both.
         let matrix = Direction::from_row_major(direction);
         let linear = matrix
             .inner()
@@ -143,21 +144,14 @@ impl ParcellationGrid {
         if !determinant.is_finite() || determinant.abs() <= magnitude.powi(3) * f64::EPSILON {
             return Err(singular);
         }
-        let reversed_dir = reverse_direction_columns(direction);
-        let geometry = CartesianGridGeometry::new(
-            &Point::new(origin),
-            &Spacing::new([spacing[2], spacing[1], spacing[0]]),
-            &Direction::from_row_major(reversed_dir),
-            &CoordinateMap::Cartesian,
-        )
-        .map_err(|_| singular)?;
+        let inverse = invert_direction(linear, 0.0).ok_or(singular)?;
 
         Ok(Self {
             shape,
             spacing,
             origin,
             direction,
-            geometry,
+            inverse,
         })
     }
 
@@ -214,12 +208,13 @@ impl ParcellationGrid {
     ) -> Result<Self, ParcellationError> {
         let [nz, ny, nx] = shape;
         let [s0, s1, s2] = spacing;
-        Self::new(
-            [nx, ny, nz],
-            [s2, s1, s0],
-            origin,
-            reverse_direction_columns(direction),
-        )
+        let mut reversed = [0.0_f64; 9];
+        for row in 0..3 {
+            for column in 0..3 {
+                reversed[row * 3 + column] = direction[row * 3 + (2 - column)];
+            }
+        }
+        Self::new([nx, ny, nz], [s2, s1, s0], origin, reversed)
     }
 
     /// An axis-aligned grid — the direction matrix is the identity.
@@ -284,11 +279,16 @@ impl ParcellationGrid {
     /// it, which is the information the caller needs to decide what to do.
     #[must_use]
     pub fn continuous_index_of(&self, point: &Point<3>) -> Option<[f64; 3]> {
-        if point.to_array().iter().any(|value| !value.is_finite()) {
+        let point = point.to_array();
+        if point.iter().any(|value| !value.is_finite()) {
             return None;
         }
-        let [iz, iy, ix] = self.geometry.index(point).to_array();
-        Some([ix, iy, iz])
+        Some(world_to_index(
+            point.map(gaia_cartesian::WorldPosition::from_base),
+            self.origin.map(gaia_cartesian::WorldPosition::from_base),
+            [gaia_cartesian::AxisSpacing::from_base(1.0); 3],
+            &self.inverse,
+        ))
     }
 
     /// Physical position of a voxel centre.
@@ -307,9 +307,15 @@ impl ParcellationGrid {
     /// Physical position of a continuous voxel index.
     #[must_use]
     pub fn physical_point_of_continuous(&self, index: [f64; 3]) -> Point<3> {
-        let [ix, iy, iz] = index;
-        self.geometry
-            .point(ContinuousIndex::<3, TensorOrder>::new([iz, iy, ix]))
+        Point::new(
+            index_to_world(
+                index,
+                self.origin.map(gaia_cartesian::WorldPosition::from_base),
+                self.spacing.map(gaia_cartesian::AxisSpacing::from_base),
+                self.direction_matrix().inner().rows(),
+            )
+            .map(gaia_cartesian::WorldPosition::base),
+        )
     }
 
     /// Nearest in-bounds voxel index for a physical point.
@@ -374,19 +380,13 @@ impl ParcellationGrid {
             reason = "offsets are bounded by the grid extent, far below f64's exact-integer range"
         )]
         let steps = offset.map(|value| value as f64);
-        let [dx, dy, dz] = steps;
-        let sx = dx * self.spacing[0];
-        let sy = dy * self.spacing[1];
-        let sz = dz * self.spacing[2];
-        let dir = self.direction_matrix();
-        let rows = dir.inner().rows();
-        // Multiply R · diag(s) · offset directly to avoid catastrophic
-        // cancellation from adding and subtracting a large origin.
-        let displacement = [
-            rows[0][0] * sx + rows[0][1] * sy + rows[0][2] * sz,
-            rows[1][0] * sx + rows[1][1] * sy + rows[1][2] * sz,
-            rows[2][0] * sx + rows[2][1] * sy + rows[2][2] * sz,
-        ];
+        let displacement = index_to_world(
+            steps,
+            [gaia_cartesian::WorldPosition::from_base(0.0); 3],
+            self.spacing.map(gaia_cartesian::AxisSpacing::from_base),
+            self.direction_matrix().inner().rows(),
+        )
+        .map(gaia_cartesian::WorldPosition::base);
         displacement.iter().map(|value| value * value).sum()
     }
 
@@ -414,13 +414,9 @@ impl ParcellationGrid {
             return [0; 3];
         }
         let mut bounds = [0_usize; 3];
-        let inv_dir = self.geometry.inverse_direction().inner().rows();
         for (axis, bound) in bounds.iter_mut().enumerate() {
-            // `geometry` stores tensor-axis order `[z, y, x]`, so `[x, y, z]`
-            // axis `k` corresponds to row `2 - k` of `inv_dir`, scaled by `1/sₖ`.
-            let row = &inv_dir[2 - axis];
-            let inv_s = 1.0 / self.spacing[axis];
-            let row_norm = row.iter().map(|value| value * value).sum::<f64>().sqrt() * inv_s;
+            let row = &self.inverse[axis];
+            let row_norm = row.iter().map(|value| value * value).sum::<f64>().sqrt();
             let extent = (radius * row_norm).ceil();
             #[expect(
                 clippy::cast_possible_truncation,
@@ -432,23 +428,6 @@ impl ParcellationGrid {
         }
         bounds
     }
-}
-
-/// Reverse the columns of a row-major 3×3 direction matrix to convert between
-/// image/tensor axis order (`[z, y, x]`) and parcellation axis order (`[x, y, z]`).
-#[inline]
-const fn reverse_direction_columns(direction: [f64; 9]) -> [f64; 9] {
-    [
-        direction[2],
-        direction[1],
-        direction[0],
-        direction[5],
-        direction[4],
-        direction[3],
-        direction[8],
-        direction[7],
-        direction[6],
-    ]
 }
 
 /// Row-major 3×3 identity.

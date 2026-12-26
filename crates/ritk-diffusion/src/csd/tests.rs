@@ -161,7 +161,7 @@ fn fod_amplitudes_are_suppressed_non_negative() -> Result<(), CsdError> {
     let signals = tensor_signal(&scheme, [1.0, 0.0, 0.0], 1.0, 0.0017, 0.0003);
     let fod = estimate_fod(&scheme, &signals, &response, &config)?;
 
-    let dirs = fibonacci_hemisphere(200);
+    let dirs = estimator::fibonacci_hemisphere(200);
     let mut min_amp = f64::INFINITY;
     let mut max_amp = f64::NEG_INFINITY;
     for dir in dirs {
@@ -654,5 +654,32 @@ fn off_axis_fibres_are_recovered_without_coefficient_positivity_bias() -> Result
             "target {target:?}: expected some negative SH coefficients in amplitude-constrained CSD"
         );
     }
+    Ok(())
+}
+
+/// Two fibres 60° apart with a disturbance, against `dipy.reconst.csdeconv.csdeconv`
+/// (DIPY 1.12.1) given the same matrices, `λ` and `τ`.
+#[test]
+fn a_crossing_matches_dipy() -> Result<(), CsdError> {
+    let scheme = scheme(60);
+    let response = ResponseFunction::from_tensor(3_000.0, 0.0017, 0.0003, 8)?;
+    let (first, second) = ([1.0, 0.0, 0.0], [0.5, 0.75_f64.sqrt(), 0.0]);
+    let mut signals = two_fibre_signal(&scheme, first, second, 0.6);
+    for (index, signal) in signals[1..].iter_mut().enumerate() {
+        *signal += 0.03 * (7.0 * index as f64).sin();
+    }
+    let estimator = CsdEstimator::new(&scheme, &response, &CsdConfig::default())?;
+    let fod = estimator.estimate(&signals)?;
+    for (direction, expected) in [
+        (first, 0.208724958),
+        (second, 0.135973101),
+        ([0.0, 0.0, 1.0], 0.00809777633),
+        ([0.6, 0.0, 0.8], 0.00446518191),
+    ] {
+        let got = fod.evaluate_at_direction(direction)?;
+        assert!((got - expected).abs() < 1e-7, "{got} for {expected}");
+    }
+    assert!((fod.residual_norm() - 0.161716403).abs() < 1e-7);
+    assert!(fod.nnls_converged());
     Ok(())
 }

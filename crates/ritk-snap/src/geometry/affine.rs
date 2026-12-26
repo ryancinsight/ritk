@@ -214,12 +214,12 @@ mod tests {
     /// Axial CT as loaded by RITK: depth→z, row→y, col→x (anti-diagonal).
     const AXIAL: [f64; 9] = [0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0];
 
-    fn axial_label_map() -> ritk_annotation::LabelMap {
+    fn axial_label_map() -> ritk_annotation::LabelImage {
         let mut table = ritk_annotation::LabelTable::new();
         table
             .add_label(1, "Lesion", ritk_annotation::RgbaBytes::new(255, 0, 0, 255))
             .expect("label");
-        let mut map = ritk_annotation::LabelMap::new([3, 8, 8], table);
+        let mut map = ritk_annotation::LabelImage::new([3, 8, 8], table);
         for r in 2..6 {
             for c in 1..7 {
                 map.set_label_at([1, r, c], 1);

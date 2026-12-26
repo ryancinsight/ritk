@@ -12,7 +12,7 @@ coordinate frame forward. This chapter documents all five implemented models.
 | DTI — Diffusion Tensor Imaging | `leto_ops::solve_least_squares` | Leto | FA, MD, PEV |
 | DKI — Diffusion Kurtosis Imaging | `coeus_optim::levenberg_marquardt` | Coeus | MK, AK, RK |
 | ODF — Analytical Q-ball | `leto_ops::solve_least_squares` | Leto | ODF coefficients, peaks |
-| CSD — Constrained Spherical Deconvolution | `leto_ops::nnls` | Leto | Non-negative fODF, fibre peaks |
+| CSD — Constrained Spherical Deconvolution | `leto_ops::cholesky_decompose` | Leto | fODF without negative lobes, fibre peaks |
 | NODDI — Neurite Orientation Dispersion | `coeus_optim::levenberg_marquardt` | Coeus | NDI, ODI, fISO, direction |
 
 The model type owns only the estimation and the derived metrics. Every
@@ -282,15 +282,21 @@ s_{lm} = \\sqrt{\\frac{4\\pi}{2l+1}} \\cdot r_l \\cdot f_{lm}
 where \\(r_l\\) are the rotational harmonics of the single-fibre response.
 The deconvolution matrix is \\(B_{\\text{resp}} = B \\cdot
 \\operatorname{diag}(\\kappa_l)\\) with \\(\\kappa_l = 4\\pi/(2l+1) \\cdot
-r_l\\). The fODF coefficients are recovered by solving
+r_l\\). Following Tournier et al. (2007), the fODF coefficients minimise
 
 \\[
-\\min \\|B_{\\text{resp}} \\mathbf f - \\mathbf S/S_0\\|_2 \\quad
-\\text{subject to} \\quad \\mathbf f \\ge 0
+\\|B_{\\text{resp}} \\mathbf f - \\mathbf S/S_0\\|^2
++ \\lambda^2 \\sum_{u:\\,F(u) < \\tau} F(u)^2, \\qquad
+F(u) = \\sum_{lm} f_{lm} Y_{lm}(u)
 \\]
 
-through `leto_ops::nnls` (Lawson–Hanson active-set NNLS). The result is a
-non-negative fODF whose peaks correspond to fibre directions.
+over 300 directions \\(u\\) of a hemisphere, where \\(\\tau\\) is a tenth of the
+mean amplitude of an initial estimate of degree 4. The solve repeats until the
+set of penalised directions settles. The constraint applies to the amplitude
+\\(F\\), not to the coefficients: every fibre away from the z axis has negative
+ones. It is soft, so small negative amplitudes can remain.
+
+To fit many voxels, prepare a `CsdEstimator` once and call `estimate` per voxel.
 
 ### Response function
 
@@ -313,7 +319,7 @@ let fod = estimate_fod(&scheme, &signals, &response, &config)?;
 
 ### Output
 
-`FodField` provides `coefficients()` (guaranteed non-negative),
+`FodField` provides `coefficients()` (which can be negative),
 `l_max()`, `baseline_signal()`, `residual_norm()`,
 `nnls_iterations()`, `nnls_converged()`, `frame()`,
 `evaluate(theta, phi)`, `evaluate_at_direction([x, y, z])`,
@@ -340,7 +346,7 @@ relative_threshold)`.
 `CsdError` covers signal/scheme length mismatch, non-finite signals,
 missing b0/weighted volumes, invalid baseline, underdetermined system,
 response degree too low for the requested basis, invalid \\(r_0\\),
-invalid evaluation/grid parameters, Apollo basis errors, NNLS failures,
+invalid evaluation/grid parameters, Apollo basis errors, solver failures,
 and volume construction validation (shape, spacing, origin, coefficient
 count).
 
@@ -348,8 +354,8 @@ count).
 
 | Property | `odf` (analytical Q-ball) | `csd` |
 |---|---|---|
-| Solver | Laplace–Beltrami-regularised least-squares | Lawson–Hanson NNLS |
-| Output | ODF (can be negative) | fODF (guaranteed non-negative) |
+| Solver | Laplace–Beltrami-regularised least-squares | Least squares with a penalty on negative amplitudes |
+| Output | ODF (can be negative) | fODF (non-negative up to a soft constraint) |
 | Response | Implicit (Funk–Radon of signal SH) | Explicit (rotational harmonics \\(r_l\\)) |
 | Purpose | Orientation distribution | Fibre orientation density |
 | Tractography | ODF peaks | fODF peaks (sharper angular resolution) |
@@ -366,16 +372,17 @@ and CSF (free) pools:
 + f_{\\text{iso}}A_{\\text{iso}}
 \\]
 
-- \\(A_{\\text{ic}}\\) — Watson-averaged stick signal evaluated by Monte
-  Carlo quadrature over 300 quasi-uniform directions on the sphere.
-- \\(A_{\\text{ec}} = \\exp(-b \\cdot d_{\\text{ec}})\\) — hindered
-  extra-cellular compartment.
+- \\(A_{\\text{ic}}\\) — Watson-averaged stick signal, evaluated by a product
+  quadrature around the fibre axis.
+- \\(A_{\\text{ec}} = \\exp(-b \\, g^T D g)\\) — hindered extra-cellular
+  compartment, with \\(D = d_\\perp I + (d_\\parallel - d_\\perp)\\,
+  \\mathbb E[v v^T]\\) averaged over the same Watson distribution and the
+  tortuosity \\(d_\\perp = d_\\parallel (1 - f_{\\text{intra}})\\).
 - \\(A_{\\text{iso}} = \\exp(-b \\cdot d_{\\text{iso}})\\) — free-water
   CSF compartment.
 
 Biophysical constants are fixed: \\(d_{\\parallel} = 1.7 \\times 10^{-3}\\)
-mm²/s, \\(d_{\\text{ec}} = 0.8 \\times 10^{-3}\\) mm²/s, \\(d_{\\text{iso}}
-= 3.0 \\times 10^{-3}\\) mm²/s.
+mm²/s and \\(d_{\\text{iso}} = 3.0 \\times 10^{-3}\\) mm²/s.
 
 ### Parameters and metrics
 
@@ -436,7 +443,7 @@ for tractography. The direction-field helpers live in `ritk-tractography`
 
 | Model | Direction source | Tractography helper |
 |---|---|---|
-| DTI | `DtiVolume::direction_at()` | `dti_volume_direction_field(volume)` or `dti_volume_tractography(volume, policy)` |
+| DTI | `DtiVolume::direction_at()` | `dti_volume_direction_field_in_geometry(volume, geometry)` or `dti_volume_tractography_in_geometry(volume, geometry, policy, seed_mask)` |
 | DKI | `principal_eigenvector()` | (same PEV, richer kurtosis metrics) |
 | ODF | `OdField` peak | (manual peak extraction) |
 | CSD | `FodVolume::direction_at()` | `fod_volume_direction_field(volume)` |

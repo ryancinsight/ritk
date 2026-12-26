@@ -181,11 +181,6 @@ impl AtlasRegistration {
         let syn = MultiResSyNRegistration::new(self.config.syn_config.clone());
         let mut convergence_history = Vec::with_capacity(self.config.max_iterations);
         let mut subject_results: Vec<SubjectResult> = Vec::with_capacity(n_subjects);
-        let mut new_template = vec![0.0f32; n_voxels];
-        let mut mean_vz = vec![0.0f32; n_voxels];
-        let mut mean_vy = vec![0.0f32; n_voxels];
-        let mut mean_vx = vec![0.0f32; n_voxels];
-        let mut sharp_smoother = smoother_factory(dims);
 
         for k in 0..self.config.max_iterations {
             // 2a. Register each subject via SyN with GPU smoother factory.
@@ -196,7 +191,7 @@ impl AtlasRegistration {
             }
 
             // 2b. T̃^k = (1/N) Σᵢ warped_moving_i.
-            new_template.fill(0.0);
+            let mut new_template = vec![0.0f32; n_voxels];
             for res in &syn_results {
                 for (dst, &src) in new_template.iter_mut().zip(res.warped_moving.iter()) {
                     *dst += src;
@@ -207,9 +202,9 @@ impl AtlasRegistration {
             }
 
             // 2c. Mean forward velocity vÌ„ = (1/N) Σᵢ vᵢ.
-            mean_vz.fill(0.0);
-            mean_vy.fill(0.0);
-            mean_vx.fill(0.0);
+            let mut mean_vz = vec![0.0f32; n_voxels];
+            let mut mean_vy = vec![0.0f32; n_voxels];
+            let mut mean_vx = vec![0.0f32; n_voxels];
             for res in &syn_results {
                 for i in 0..n_voxels {
                     mean_vz[i] += res.forward_field.z[i];
@@ -233,6 +228,7 @@ impl AtlasRegistration {
             for v in mean_vx.iter_mut() {
                 *v = -*v;
             }
+            let mut sharp_smoother = smoother_factory(dims);
             sharp_smoother.smooth_field(&mut mean_vz, &mut mean_vy, &mut mean_vx);
             let phi = scaling_and_squaring(
                 &mean_vz,

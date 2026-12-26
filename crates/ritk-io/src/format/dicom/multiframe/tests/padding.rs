@@ -1,11 +1,23 @@
 //! Enhanced multiframe Pixel Padding is marked on stored values, as for classic slices (#1305).
 
 use super::*;
+use crate::{CtStackPolicy, OutOfFieldFill, PixelPaddingPolicy};
 use ritk_dicom::TransferSyntaxKind;
+
+/// Opt in to replacing stored padding with the modality's air (#1570).
+pub(super) fn air_padding() -> CtStackPolicy {
+    CtStackPolicy::default().with_padding(PixelPaddingPolicy::Fill(OutOfFieldFill::ModalityAir))
+}
 
 const ENHANCED_CT_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.2.1";
 
 fn write_enhanced_ct(path: &std::path::Path, signed: bool, limit: Option<i32>, values: &[i32]) {
+    write_enhanced_ct_dataset(path, enhanced_ct(signed, limit, values));
+}
+
+/// Two 2×4 Enhanced CT frames of `values`, rescaled by −1024, with Pixel
+/// Padding Value −2000 (signed) or 100 (unsigned) and an optional limit.
+pub(super) fn enhanced_ct(signed: bool, limit: Option<i32>, values: &[i32]) -> Dataset {
     let mut obj = Dataset::new();
     for (tag, vr, value) in [
         (
@@ -56,6 +68,10 @@ fn write_enhanced_ct(path: &std::path::Path, signed: bool, limit: Option<i32>, v
         VR::OW,
         PrimitiveValue::from(bytes),
     ));
+    obj
+}
+
+pub(super) fn write_enhanced_ct_dataset(path: &std::path::Path, obj: Dataset) {
     obj.with_meta(
         FileMetaBuilder::new()
             .media_storage_sop_class_uid(ENHANCED_CT_IMAGE_STORAGE)
@@ -101,15 +117,18 @@ fn enhanced_ct_marks_signed_and_unsigned_padding_with_and_without_a_range_limit(
             write_enhanced_ct(&path, signed, limit, &values);
 
             let volume = load_dicom_multiframe_flat(&path).expect("load Enhanced CT");
+            let filled = crate::load_dicom_multiframe_flat_with_policy(&path, &air_padding())
+                .expect("load Enhanced CT with air padding");
             assert_eq!(volume.shape, [2, 2, 4]);
             for (index, (&sample, &stored)) in volume.data.iter().zip(&values).enumerate() {
                 let case = format!("signed={signed} limited={limited} voxel {index}");
-                assert_eq!(sample, stored as f32 - 1024.0, "calibrated {case}");
-                assert_eq!(
-                    volume.padding.is_padding(index),
-                    Some(range.contains(&stored)),
-                    "{case}"
-                );
+                let padded = range.contains(&stored);
+                let calibrated = stored as f32 - 1024.0;
+                assert_eq!(sample, calibrated, "calibrated {case}");
+                let air = if padded { -1000.0 } else { calibrated };
+                assert_eq!(filled.data[index], air, "filled {case}");
+                assert_eq!(volume.padding.is_padding(index), Some(padded), "{case}");
+                assert_eq!(filled.padding.is_padding(index), Some(padded), "{case}");
             }
             assert_eq!(volume.padding.is_padding(values.len()), None);
         }
@@ -205,6 +224,19 @@ fn compressed_enhanced_pet_padding_is_marked_and_withholds_suv() {
         let case = syntax.uid();
         // Stored 1..=4 calibrate to 7 * stored + 11; stored 3 is padding.
         assert_eq!(volume.data, [18.0, 25.0, 32.0, 39.0], "{case}");
+        // Opting in fills it with PET's air, 0; a Hounsfield fill is CT-only.
+        let filled = crate::load_dicom_multiframe_flat_with_policy(&path, &air_padding())
+            .expect("load Enhanced PET with air padding");
+        assert_eq!(filled.data, [18.0, 25.0, 0.0, 39.0], "{case}");
+        let hu = PixelPaddingPolicy::Fill(OutOfFieldFill::Hounsfield(crate::ct_air()));
+        let rejected = crate::load_dicom_multiframe_flat_with_policy(
+            &path,
+            &CtStackPolicy::default().with_padding(hu),
+        );
+        assert!(
+            rejected.is_err_and(|e| e.to_string().contains("only to CT")),
+            "{case}"
+        );
         let marks: Vec<_> = (0..4).map(|i| volume.padding.is_padding(i)).collect();
         assert_eq!(
             marks,

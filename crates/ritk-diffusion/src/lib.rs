@@ -16,7 +16,7 @@
 //! | [`dki`] | Nonlinear kurtosis tensor (MK / AK / RK) | `coeus_optim::levenberg_marquardt` |
 //! | [`noddi`] | NODDI ball-and-stick (NDI / f_ISO) | `coeus_optim::levenberg_marquardt` |
 //! | [`odf`] | Analytical Q-ball ODF via real spherical harmonics | `leto_ops::solve_least_squares` |
-//! | [`csd`] | Constrained spherical deconvolution (non-negative fODF) | `leto_ops::nnls` |
+//! | [`csd`] | Constrained spherical deconvolution (no negative fODF lobes) | `leto_ops::cholesky_decompose` |
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]

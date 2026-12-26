@@ -206,20 +206,18 @@ The fibre ODF estimator:
    \\(r_l = 2\\pi \\int_{-1}^{1} R(\\cos\\alpha)\\,P_l(\\cos\\alpha)\\,d(\\cos\\alpha)\\).
 3. Forms the convolution matrix \\(B_{\\text{resp}}\\) by scaling each SH
    column by the corresponding \\(r_l\\).
-4. Solves via `leto_ops::nnls` to enforce non-negative fODF coefficients.
+4. Solves least squares, penalising directions where the fODF amplitude is
+   negative, until the set of those directions settles.
 5. Extracts peaks from the reconstructed fODF for tractography.
 
 ```rust,ignore
-let basis = RealSphericalHarmonicBasis::new(config.l_max())?;
-let design = basis.design_matrix(&directions)?;
-let conv_matrix = build_deconvolution_matrix(&design, &response, &basis)?;
-let result = nnls(&conv_matrix.view(), &signal.view(), &nnls_config)?;
-// result.solution contains non-negative fODF coefficients
+let estimator = CsdEstimator::new(&scheme, &response, &config)?;
+let fod = estimator.estimate(&signals)?;
 ```
 
 The design matrix is the same object in both models — only the subsequent
 linear system changes (Tikhonov-regularized least-squares for ODF,
-non-negative least-squares for CSD).
+least-squares with an amplitude penalty for CSD).
 
 ## Boundary
 

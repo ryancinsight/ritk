@@ -111,11 +111,16 @@ impl Rectification {
         })
     }
 
+    /// Resample every plane onto the rectified grid. Voxels outside every
+    /// plane are marked in the returned mask and take `fill`; voxels whose
+    /// bilinear footprint touches stored padding are marked and copy one
+    /// padded source sample.
     pub fn apply(
         &self,
         src: &[f32],
         mask: &StoredPaddingMask,
         [rows, cols]: [usize; 2],
+        fill: f32,
         budget: &DicomReadBudget,
     ) -> Result<(Vec<f32>, StoredPaddingMask)> {
         let [height, width] = self.size;
@@ -158,6 +163,7 @@ impl Rectification {
                     if sy < -0.5 || sy >= rows as f64 - 0.5 || sx < -0.5 || sx >= cols as f64 - 0.5
                     {
                         padding.try_mark(dest)?;
+                        out[dest] = fill;
                         continue;
                     }
                     let fx = sx.max(0.).min((cols - 1) as f64).fract() as f32;
@@ -165,11 +171,14 @@ impl Rectification {
                     let b = a + usize::from(fx > 0.);
                     let stride = if fy > 0. { cols } else { 0 };
                     if !mask.is_empty()
-                        && [a, b, a + stride, b + stride]
+                        && let Some(&i) = [a, b, a + stride, b + stride]
                             .iter()
-                            .any(|&i| mask.is_padding(i) == Some(true))
+                            .find(|&&i| mask.is_padding(i) == Some(true))
                     {
+                        // Keep a real padding sample rather than blend it
+                        // with tissue, as z-resampling does.
                         padding.try_mark(dest)?;
+                        out[dest] = src[i];
                         continue;
                     }
                     let blend = |k: usize| src[a + k] + (src[b + k] - src[a + k]) * fx;
@@ -201,13 +210,16 @@ mod tests {
         assert_eq!(plan.size, [3, 3]);
         let pixels = [0., 0., 0., 0., 10., 20., 30., 40.];
         let mut mask = StoredPaddingMask::new(8);
-        let (out, valid) = plan.apply(&pixels, &mask, [2, 2], &DicomReadBudget::DEFAULT)?;
+        let (out, valid) = plan.apply(&pixels, &mask, [2, 2], -1000., &DicomReadBudget::DEFAULT)?;
         assert_eq!(out[13], 25.);
+        assert_eq!(out[0], -1000.);
         assert_eq!(valid.is_padding(13), Some(false));
         assert_eq!(valid.is_padding(0), Some(true));
         mask.try_mark(7)?;
-        let (_, excluded) = plan.apply(&pixels, &mask, [2, 2], &DicomReadBudget::DEFAULT)?;
+        let (out, excluded) = plan.apply(&pixels, &mask, [2, 2], 7., &DicomReadBudget::DEFAULT)?;
         assert_eq!(excluded.is_padding(13), Some(true));
+        // The padded source sample 7 (40) is copied, not the fill.
+        assert_eq!([out[0], out[13]], [7., 40.]);
         Ok(())
     }
 

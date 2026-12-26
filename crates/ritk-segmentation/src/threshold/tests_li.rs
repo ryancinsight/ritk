@@ -149,7 +149,7 @@ fn test_scale_equivariance() {
     base.extend(vec![0.75_f32; 400]);
     let t1 = li_threshold(&make_image_1d(base.clone()));
 
-    for &k in &[1e-3_f32, 1.0_f32, 1e3_f32] {
+    for &k in &[1e-20_f32, 1e-3, 1e3, 1e20] {
         let scaled: Vec<f32> = base.iter().map(|&v| v * k).collect();
         let tk = li_threshold(&make_image_1d(scaled));
         let rel_err = ((tk / k) - t1).abs() / t1;

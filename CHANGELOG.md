@@ -8,6 +8,186 @@
 
 # CHANGELOG
 
+## ritk-nifti (unreleased)
+
+### Changed
+
+- [patch] Calibrated image reads select a Hermes SIMD backend once per volume. Calibration still uses a fused binary64 multiply-add followed by one binary32 conversion (#1777).
+
+## ritk-io (unreleased)
+
+### Added
+
+- [minor] `CtStackGeometry` reports what the reader measures on the acquired CT planes: plane obliquity, gantry-tilt shear and its agreement with the nominal tilt, nominal spacing and spacing range, the residual from a straight trajectory, and irregular depth. `DecodedDicomSeries::ct_stack` carries it, so consumers no longer re-derive it from the scan (#1570).
+- [minor] `decode_dicom_series_with_policy` and `decode_dicom_series_borrowed_with_policy` take a `CtStackPolicy`. `CtTrajectoryPolicy::Project` (the default) admits any trajectory and resamples each plane at its measured position. `CtTrajectoryPolicy::ResidualGate` rejects a stack whose origins leave the straight trajectory by more than a tolerance, by default `min(0.05 mm, 1 % of the spacing)`. `OutOfFieldFill` sets the value of voxels outside every acquired plane (default `ModalityAir`); `OutOfFieldFill::Hounsfield` is CT-only and returns `HounsfieldFillError` for any other modality (#1570).
+- [minor] `PixelPaddingPolicy` sets the value of stored pixel padding: `Calibrated` (the default) keeps the rescaled stored sample, as GDCM/ITK (SimpleITK), pydicom and PS3.3 C.7.5.1.1.2 do; `Fill(OutOfFieldFill)` replaces it. Set it with `CtStackPolicy::with_padding`; `StandaloneCt::decode_with_policy` and `load_dicom_multiframe_flat_with_policy` (Enhanced CT/MR/PET, which rejects a CT residual gate) take the same policy. Padding stays marked in the padding mask either way (#1570).
+- [minor] `ct_air` and `modality_air` are re-exported from ritk-dicom, so readers and consumers share one air value (#1570).
+- [minor] `ScpConfig::allowed_calling_ae_titles` and `ScpConfig::accepted_sop_classes` restrict who may send to the embedded C-STORE receiver, and what. Code that builds `ScpConfig` without `..Default::default()` must set them (#1726).
+
+### Changed
+
+- [minor] **Behaviour change:** rectified CT voxels outside every acquired plane now hold the modality's air value (−1000 HU for CT) instead of 0, and rectified voxels whose footprint touches stored padding copy that padding sample (as z-resampling does) instead of 0. Both stay marked in the padding mask. Stored padding elsewhere keeps its calibrated value, unchanged (#1570).
+- [patch] Anonymization reuses its tag lists across the items of a nested sequence instead of allocating three per item (#1767).
+
+### Fixed
+
+- [minor] The embedded C-STORE receiver queues an instance before it answers, and refuses it with the new `DimseStatus::RefusedOutOfResources` (A700H) when the queue is full or its receiver is closed. It answered Success first and then dropped the instance, so the sender could delete the only copy (#1765).
+- [minor] **Behaviour change:** the embedded C-STORE receiver refuses an association that names another AE title than its own, and by default accepts only Storage SOP classes. It accepted every association and every class. Senders must now address the receiver by its configured AE title, and a vendor's private storage class must be listed to be received (#1726).
+- [patch] An instance sent on a context that was not accepted for its SOP class is answered with "SOP class not supported" (0122H) and is not queued (#1726).
+- [patch] `AssociationRejectSource` uses the source codes of PS3.8 Table 9-21. Service user was encoded as 3 and the two providers as 1 and 2, so a refusal was reported with the wrong origin (#1726).
+
+## ritk-dicom (unreleased)
+
+### Added
+
+- [minor] `ct_air()` returns nominal air as a typed `StandardHu` (−1000 HU), and `modality_air(modality)` gives the calibrated no-data sample of a modality (#1570).
+
+### Changed
+
+- [minor] **Behaviour change:** `read_series`, which returns no padding mask and so marks CT pixel padding by substitution, writes −1000 HU (`ct_air`) instead of −1024. MR padding stays 0 (#1570).
+
+## ritk-codecs (unreleased)
+
+### Added
+
+- [minor] `StoredPaddingMask::fill_marked` writes one value into every marked sample, skipping unmarked 64-sample words (#1570).
+
+## ritk-snap (unreleased)
+
+### Changed
+
+- [patch] Slices look each colour up in a table of 256 instead of evaluating the colour map per pixel. A 512 × 512 slice renders in 2.7 ms instead of 7.7 ms, and a fused one in 18.9 ms instead of 26.8 ms, with identical pixels (#1767).
+
+### Fixed
+
+- [patch] The clinical overlay writes "Date:" before the study date only. A series description or modality with the same text was labelled as a date too (#1766).
+
+## ritk-filter (unreleased)
+
+### Added
+
+- [minor] `StableSteps` splits an explicit time step into the fewest equal parts that are stable, for a grid spacing or for a given rate (#1215, #1191).
+
+### Changed
+
+- [patch] CLAHE filters the slices of a volume in parallel and writes them straight into the output. The slice count was compared with a threshold of 1024, so clinical volumes always ran on one thread (#1473). A 48×512×512 volume takes 145 ms instead of 399 ms on two cores, with identical output bits.
+- [patch] The sparse-field level sets (`AntiAliasBinaryImageFilter`, `CannySegmentationLevelSet`) reuse their layer and cascade buffers across iterations. Sixty iterations on a 128³ ball make 263 allocations instead of 13,276, with identical output (#1767).
+- [patch] The min/max curvature-flow filters keep their two buffers in `f32` instead of `f64`, which halves that memory without changing a bit of the result. N4 bins its histogram through `ritk_statistics::BinGrid`, whose `f64` width can change the last digits (#1468, #1767).
+
+### Deprecated
+
+- [patch] `ClaheScratch::output_len` returns 0: the scratch no longer holds an output buffer.
+
+### Fixed
+
+- [minor] **Behaviour change:** `MinMaxCurvatureFlowImageFilter` and `BinaryMinMaxCurvatureFlowImageFilter` advance by `time_step`. They divided it by the squared stencil radius, as released ITK does, so the default radius of 2 smoothed 4 times less than asked (#1246).
+- [minor] **Behaviour change:** `MinMaxCurvatureFlowImageFilter` takes its 3-D threshold from samples perpendicular to the gradient. For radii of 2 or more, or a gradient towards −x, the sampled directions were wrong, as in released ITK (#1246).
+- [minor] **Behaviour change:** `CurvatureFlowImageFilter`, the min/max curvature-flow filters and Perona–Malik diffusion split a `time_step` that is too long for the voxel spacing into stable parts. Below about 0.6 mm the default steps made noise grow instead of smoothing it. A step that would need more than 1024 parts, or is not finite, is an error (#1215).
+
+## ritk-segmentation (unreleased)
+
+### Changed
+
+- [patch] Geodesic active contour, shape detection, threshold and Laplacian level sets update φ in parallel and in one pass. The slice count was compared with a threshold of 1024, so the update ran on one thread (#1473). 40 iterations on a 96³ volume take 0.57 s instead of 0.88 s on two cores, with two volume-sized buffers per solver step instead of seven.
+
+### Fixed
+
+- [minor] **Behaviour change:** these four level sets move their front with the upwind gradient of Osher and Sethian (1988), as ITK does. With a central difference two fronts that met stayed one voxel apart for ever, and a front never split (#1191).
+- [minor] **Behaviour change:** they work in millimetres. Curvature, front speed, the edge map and `sigma` follow the image spacing, and `edge_k` is an intensity per millimetre. Results on 1 mm voxels change only through the upwind gradient. A time step too long for the spacing is split into stable parts; the default step diverged on voxels finer than about 0.5 mm. Chan–Vese still works in voxels (#1191).
+- [minor] **Behaviour change:** the Li, Huang and Kittler–Illingworth thresholds no longer depend on the unit of intensity. They rounded to whole intensities or compared with fixed constants, as ITK does, so an image in [0, 1] got a Li threshold in its lowest bin and was all foreground (#1180).
+- [minor] An image is treated as constant only if it is. Every automatic threshold and multi-Otsu called a range below 1.2e-7 constant, such as a diffusivity map in m²/s (#1180).
+- [minor] **Behaviour change:** Huang's threshold counts the lowest bin in the class means, as the paper does. ITK leaves it out, which ignored the padding of a CT and put the threshold above the soft tissue (#1180).
+
+## ritk-statistics and ritk-segmentation (unreleased)
+
+### Changed
+
+- [patch] `compute_label_shape_statistics_extended_from_slices`, `LabelMap::shape_attributes` and `LabelMap::intensity_attributes` measure labels in parallel from two labels up. They compared the label count with a threshold of 1024, so nearly every label image ran on one thread (#1473).
+- [minor] `BinGrid` gains `uniform_f64`, `with_width_f64` and `index_f64`. The Li, Huang and Kittler thresholds and the Chan–Vese initial threshold use it. Chan–Vese now splits the range into 256 bins instead of 255, like the other thresholds, so its initial contour can shift slightly (#1468).
+
+## ritk-registration (unreleased)
+
+### Changed
+
+- [patch] Thirion demons no longer warps the moving image a second time after the last iteration, whose result was already current (#1767).
+- [patch] Surface registration reuses its match buffers across hypotheses and calls the tree query without dynamic dispatch (#1767).
+- [patch] The Demons family sums its mean squared error in parallel from two chunks or slices up. The chunk count was compared with a threshold of 1024, so clinical volumes ran on one thread (#1473).
+
+### Fixed
+
+- [minor] **Behaviour change:** every Demons variant takes its step in physical units and then converts it to voxels. A step in millimetres was added to a displacement in voxels, so 3 mm voxels overshot threefold along their thick axis and 0.5 mm voxels fell short by half. One step of the classic and the symmetric variant now matches SimpleITK within 1e-5 voxel on uneven voxels, and on 1 mm voxels only the symmetric variant changes. `max_step_length` stays a length in voxels. SyN, LDDMM and B-spline FFD still have the mismatch (#1177).
+- [minor] **Behaviour change:** symmetric Demons takes the Gauss–Newton step of its paper and of ITK. It combined the sum of the two gradients with the square of their mean, which made small steps twice too long. Large deformations now take more iterations at the default settings (#1177).
+
+## ritk-diffusion (unreleased)
+
+### Added
+
+- [minor] `CsdEstimator` prepares constrained spherical deconvolution for one acquisition, so that a voxel no longer rebuilds its matrices. A voxel of 64 directions at degree 8 takes 0.34 ms (#1220).
+
+### Fixed
+
+- [minor] **Behaviour change:** constrained spherical deconvolution penalises negative fODF amplitudes, as Tournier et al. (2007) do. It required the harmonic coefficients to be positive, which no fibre away from the z axis satisfies: a fibre along x was reported 79° off. The result matches DIPY's `csdeconv` to 1e-7 with the same penalty, for which RITK uses the weight of MRtrix3. `FodField::coefficients` can be negative (#1220).
+- [minor] **Behaviour change:** NODDI's extra-neurite signal is the dispersed, hindered tensor of Zhang et al. (2012) with their tortuosity. It was an isotropic ball, which moved anisotropy into the dispersion index and signal into free water: 0.30 came out as 0.17, and 0.10 as 0.24 (#1223).
+- [patch] NODDI averages over neurite directions in coordinates around the fibre, with errors below 1e-5. The fixed 300 directions were off by 1 % of the signal at a dispersion index of 0.02 and by 6 % at 0.005 (#1223).
+
+## ritk-tractography (unreleased)
+
+### Added
+
+- [minor] `dti_volume_tractography_in_geometry` and `dti_volume_direction_field_in_geometry` track a tensor volume on its image grid, in millimetres (#1207).
+
+### Changed
+
+- [minor] `dti_volume_tractography`, `dti_volume_tractography_with_mask` and `dti_volume_direction_field` are deprecated. They follow a physical direction through voxel indices, which bends a 45° track by 18° on 2 × 2 × 4 mm voxels and makes the step length depend on the direction (#1207).
+
+## ritk-cli (unreleased)
+
+### Fixed
+
+- [minor] **Behaviour change:** `ritk tract dti` tracks in millimetres on the image grid, so uneven voxels no longer bend its streamlines. `--step-size` is now a length in millimetres, not voxels. The default stays 0.5, which is half as far as before on 2 mm voxels, and as `--max-turn-degrees` applies to each step, tracks there may bend twice as sharply (#1207).
+
+## ritk-annotation 0.9.1, ritk-segmentation 0.9.1, ritk-statistics 0.11.1 and ritk-image 0.10.1 (unreleased)
+
+### Added
+
+- [minor] `ritk_segmentation::LabelMap<D>`, `LabelObject<D>` and `LabelLine<D>`: ITK's label map object model, with label objects stored as run-length encoded lines on the label image's grid (shape, origin, spacing, direction and coordinate map). `LabelMap::from_label_image` and `to_label_image` convert both ways (`LabelImageToLabelMapFilter`, `LabelMapToLabelImageFilter`); `shape_attributes` and `intensity_attributes` measure each object from its lines with the `ritk-statistics` run kernels, without painting the grid (overlapping objects each count their shared voxels, as in ITK); `relabel_consecutive`, `relabel_by_size`, `keep_largest` and `aggregate` follow `RelabelLabelMapFilter`, `RelabelComponentImageFilter`, `ShapeKeepNObjectsLabelMapFilter` and `AggregateLabelMapFilter` ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+
+- [minor] `ritk_statistics::try_for_each_run`, `label_intensity_statistics_of_runs` and `label_shape_statistics_extended_of_runs`: label intensity and shape statistics of one label from flat voxel runs, the kernels the label image functions now use too. The run functions return `Result<Option<_>, StatisticsError>`: a run past the intensity buffer or grid is `StatisticsError::RunOutOfBounds`, and a grid whose voxel count overflows `usize` is `StatisticsError::GridTooLarge` ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+- [minor] `ritk_image::PhysicalSpace`: a borrowed origin, spacing, direction and coordinate map that owns the same-physical-space check; `Image::physical_space` and `LabelMap::physical_space` return it ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+
+### Changed
+
+- [patch] `compute_label_intensity_statistics_from_slices` looks up each label once per run instead of per voxel, and `compute_label_shape_statistics_extended(_from_slices)` measures each label from its runs (exact integer moment sums, interval-overlap Crofton intercepts, and Feret pairs only among the per-slice convex-hull vertices of the row ends) instead of per-voxel index lists, in parallel over labels. Counts, centroids, perimeters and Feret diameters are bit-identical to before on 543 test objects; principal moments, flatness and elongation of non-degenerate objects differ by at most 2.4e-10 relative, which is the previous solver's error (see Fixed). A radius-60 sphere takes 0.03 s instead of 1.2 s. Each row's neighbour rows for the Crofton intercepts come from forward cursors in one sweep instead of a binary search over all runs per lookup, so a solid 2048³ cube takes 1.1 s instead of 22 s ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+
+### Fixed
+
+- [patch] Label shape statistics (`compute_label_shape_statistics_extended(_from_slices)`, `label_shape_statistics_extended_of_runs`, `LabelMap::shape_attributes`) take principal moments from exact integer covariance sums and `ritk_spatial::symmetric_eigen_3x3` instead of a private Cardano solver, and report a moment at or below 64ε·λ₂ as 0. Flat and linear objects no longer return noise (a single slice gave flatness ≈ 7e7). **Behaviour change:** as in ITK `ShapeLabelMapFilter`, flatness is 0 when λ₀ = 0 and elongation is 0 when λ₁ = 0, where exactly zero moments previously gave 1.0; code that relied on the previously documented `flatness ≥ 1` and `elongation ≥ 1` must handle 0 for single-slice, linear and single-voxel objects. On a test object with two nearly equal moments, the moments are within 1.7e-13 relative of the exact rational values, where the old solver was 2.4e-10 off ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+
+### Deprecated
+
+- [minor] `ritk_annotation::LabelMap` is renamed `LabelImage` (module `label_map` is now `label_image`): it is a dense label image for the label editor, not ITK's label map. `LabelMap` and `ritk_annotation::label_map` stay as deprecated aliases for one minor release and are removed in the next minor [major]. `ritk-io`'s DICOM-SEG and RT-STRUCT converters and `ritk-snap` take and return `LabelImage` ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+
+## ritk-filter 0.10.0 (unreleased)
+
+### Breaking
+
+- [major] `VotingBinaryHoleFillingImageFilter` (single and iterative) follows ITK for `Foreground::Exactly` ([#1651](https://github.com/ryancinsight/ritk/issues/1651)): only voxels equal to `background_value` can be filled, and every other value, such as a label `2` under `ForegroundValue = 1`, is written as foreground (`itkVotingBinaryHoleFillingImageFilter.hxx`, `ThreadedGenerateData`). ritk used to fill any non-foreground voxel and write background where it did not fill. The new `candidates` field (`HoleFillCandidates`) defaults to `ByPredicate`: ITK's rule for `Exactly`, and the earlier rule for `Foreground::Above`, which ITK does not have, so a sub-threshold value such as `0.3` under `Foreground::BINARY_MASK` stays background unless it fills. `with_candidates(HoleFillCandidates::NonForeground)` keeps the earlier output for `Exactly`, and `BackgroundValue` applies ITK's rule to `Above`. The iterative form stops after the first pass that fills nothing, as ITK's `VotingBinaryIterativeHoleFillingImageFilter` does, where it stopped once a pass left the image unchanged. Struct literals need the new `candidates` field. Binary `{background, foreground}` masks give the same output as before.
+
+## ritk-io (unreleased)
+
+### Added
+
+- [minor] `SunriseIiProfile` states the SUNRISE-II CT request v1.0 as data on the PS3.15 Annex E engine: Enhanced plus Table A Empty/Remove overrides, the subject code as a configurable pattern (default `^S2-\d{2}-\d{3}$`) written identically to (0010,0010) and (0010,0020), and recursive private-group removal without pixel zero-filling. `SunriseIiProfile::session` de-identifies and verifies one batch ([#1335](https://github.com/ryancinsight/ritk/issues/1335)).
+- [minor] `anonymize::verify` checks a protocol against the source: `RetentionPolicy` for Table B presence, verbatim Study Date/Time, geometry, rescale and pixel values, and replaced Study, Series and SOP Instance UIDs, `UidConsistency` for one-to-one Study/Series UID mapping across a batch, and `check_tag_actions` for Remove/Empty actions at every depth ([#1336](https://github.com/ryancinsight/ritk/issues/1336)).
+- [minor] `TransferSyntaxPolicy` is a receiver allowlist; the SUNRISE-II list admits the five §6.5 encodings and refuses lossy and JPEG 2000 syntaxes ([#1337](https://github.com/ryancinsight/ritk/issues/1337)).
+- [minor] General engine parts any protocol can reuse: `SubjectIdPattern`/`SubjectId` (ASCII patterns that must compile on their own and match the whole entry, values valid as both LO and PN, never shown in errors or `Debug`) and `AnonymizationProfile::tag_actions_with` for per-tag overrides.
+
+### Changed
+
+- [major] `VerifyIssue` gains `RequiredAttributeMissing`, `RetainedValueChanged`, `ValueNotReplaced`, `ActionNotApplied`, `TransferSyntaxNotAllowed` and `UidMappingInconsistent`, and is now `#[non_exhaustive]`: matches need a wildcard arm, and later checks add variants without a breaking release.
+- [minor] `verify_dicom_file` and the other general gates report `UidMismatch` when Media Storage SOP Class UID (0002,0002) differs from SOP Class UID (0008,0016) (PS3.10 Table 7.1-1). Exports that passed with a mismatched file meta SOP class now fail ([#1336](https://github.com/ryancinsight/ritk/issues/1336)).
+- [patch] `CodedStudyProfile` runs on the `SunriseIiProfile` data instead of its own lists; export behavior is unchanged. `CodedStudyProfile::from(SubjectId)` accepts a code validated against another configured pattern.
+
 ## AsterSlice 0.13.1 desktop preview
 
 ### Changed
@@ -709,6 +889,11 @@ The cohort release publishes these with the 0.7.0 bump; see [compatibility notes
 - [major] In `ritk.io.anonymize_dicom_dir`, unpack each error as
   `[input_ordinal, reason]`. The first element changes from a source path to
   a one-based integer among counted inputs. Skipped sidecars consume no positions.
+- [major] `ritk.filter.voting_binary_hole_filling` and `voting_binary_iterative_hole_filling` match `sitk.VotingBinaryHoleFilling` and `sitk.VotingBinaryIterativeHoleFilling` on images with values other than `foreground_value` and `background_value`: such voxels come back as `foreground_value` instead of being voted on ([#1651](https://github.com/ryancinsight/ritk/issues/1651)). Pass `candidates="non_foreground"` for the previous output.
+
+### Fixed
+
+- [patch] The `ritk.registration` stubs match the bindings ([#1651](https://github.com/ryancinsight/ritk/issues/1651)): `syn_register`, `multires_syn_register`, `bspline_syn_register`, `build_atlas`, `multires_demons_register`, `bspline_ffd_register` and `lddmm_register` take an `opts` object, and `SynConfig`, `MultiResSynOptions`, `BSplineSynOptions`, `AtlasBuildOptions`, `MultiResDemonsOptions`, `BSplineFfdConfig` and `LddmmConfig` are stubbed. `python_api_drift_report.py` now compares registered classes and parameter names with the stubs; it fails on drift in `registration` and reports the remaining drift in `filter`, `segmentation` and `statistics`.
 
 ## RITK I/O 0.10.0 — 2026-12-13
 
@@ -2463,6 +2648,7 @@ The cohort release publishes these with the 0.7.0 bump; see [compatibility notes
   allowlist, and dedicated hosted workflow. Ordinary manifest/source scans and
   dependency-tree checks now enforce the provider-only boundary without
   retaining migration-era tooling.
+
 ## [Unreleased] — Leto source identity (DEP-672-02)
 
 ### Fixed
@@ -6854,6 +7040,7 @@ reduces to deinterleave → scalar filter per channel → reinterleave.
 
 ### Removed
 - Dead `decode_packet_header` single-code-block path, `CblkPacketInfo`/`CblkHeaderInfo`, and unused `DecodedBlock::width/height`.
+
 ## [0.66.0] — 2026-06-12 (Sprint 369: Native JPEG-LS codec — CharLS elimination, NEAR support, zero C/C++ FFI)
 
 ### Added
@@ -6959,6 +7146,7 @@ reduces to deinterleave → scalar filter per channel → reinterleave.
 - `ritk-registration`: `DiffeomorphicSSMMorph::integration_steps` field removed (`#[allow(dead_code)]`; stored but never used in live computation).
 - `ritk-core`: Dead `let _device` bindings removed from `histogram_matching.rs` and `nyul_udupa.rs`.
 - `ritk-filter`: Stale doc claims in `deconvolution/helpers.rs` (referenced non-existent `convolve_2d`/`convolve_3d`) and `deconvolution/mod.rs` (claimed `apply_2d`/`apply_3d` API) corrected.
+
 ## [0.62.0] — 2026-06-11 (Sprint 365: Architecture Hardening Round 4 — COMPAT · NAMING · SSOT · SRP · DRY · DIP · ENUM)
 
 ### Removed
@@ -9519,6 +9707,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning follows [Semantic Versioning 2.0.0](https://semver.org/).
 
 <!-- ──────────────────────────────────────────── -->
+
 ## [Unreleased]
 
 - [patch] The pinned Apollo provider now gates AVX/FMA Stockham modules and
@@ -9976,6 +10165,7 @@ Versioning follows [Semantic Versioning 2.0.0](https://semver.org/).
 - `cargo test -p ritk-io --lib`: 308 passed
 
 <!-- ──────────────────────────────────────────── -->
+
 ## [Unreleased]
 
 ### Added
@@ -10039,6 +10229,7 @@ All changes are verification, documentation, and artifact updates. No breaking c
 
 ### Declared Capabilities
 ✓ Full DICOM viewer parity with ITK-SNAP (core features); ✓ ITK filter parity >90%; ✓ SimpleITK parity via ritk-core + Python; ✓ ANTS parity (demons, SyN, LDDMM); ✓ ImageJ parity (filters, morphology)
+
 ## [0.33.0] - 2026 - Sprint 151
 
 ### Summary
@@ -10074,6 +10265,7 @@ Verification and completion sprint. Comprehensive feature coverage achieved acro
 - Batch processing UI
 - JPEG-LS end-to-end real-data validation
 - Advanced ITK filters (wavelets, texture analysis)
+
 ## [0.32.0] - 2026 - Sprint 150
 
 ### Added

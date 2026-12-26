@@ -3,7 +3,7 @@
 
 use super::*;
 use ritk_diffusion_scheme::{DiffusionWeighting, GradientDirection, GradientFrame, GradientScheme};
-use ritk_spatial::{Point, Vector};
+use ritk_spatial::Vector;
 
 fn multi_shell_scheme(b0_count: usize, dir_count: usize, b_values: &[f64]) -> GradientScheme {
     let mut entries: Vec<GradientDirection> = Vec::new();
@@ -31,7 +31,7 @@ fn multi_shell_scheme(b0_count: usize, dir_count: usize, b_values: &[f64]) -> Gr
 }
 
 /// Generate noiseless NODDI signals with Watson dispersion.
-fn noddi_signals(
+pub(super) fn noddi_signals(
     scheme: &GradientScheme,
     s0: f64,
     f_intra: f64,
@@ -39,9 +39,7 @@ fn noddi_signals(
     odi: f64,
     direction: [f64; 3],
 ) -> Vec<f64> {
-    let kappa = odi_to_kappa(odi);
-    let quad = quadrature_sphere();
-    let c_par = watson_parallel_second_moment(direction, kappa, quad);
+    let watson = Watson::new(direction, odi_to_kappa(odi));
     scheme
         .directions()
         .iter()
@@ -52,24 +50,22 @@ fn noddi_signals(
             }
             let g = entry.direction().to_array();
             let b_d_par = *b.attenuation_exponent(d_parallel()).as_base();
-            let a_ic = watson_stick_from_exponent(b_d_par, g, direction, kappa, quad);
-            let a_ec = watson_hindered_from_exponent(b_d_par, g, direction, f_intra, c_par);
-            let a_iso = (-*b.attenuation_exponent(d_iso()).as_base()).exp();
-            s0 * ((1.0 - f_iso) * (f_intra * a_ic + (1.0 - f_intra) * a_ec) + f_iso * a_iso)
+            let b_d_iso = *b.attenuation_exponent(d_iso()).as_base();
+            s0 * Compartments::new(&watson, g, b_d_par, b_d_iso, f_intra).mix(f_intra, f_iso)
         })
         .collect()
 }
 
 /// 3-shell × 30 dirs = richer kurtosis signal for NODDI compartment separation.
-fn default_scheme() -> GradientScheme {
+pub(super) fn default_scheme() -> GradientScheme {
     multi_shell_scheme(4, 30, &[500.0, 1500.0, 3000.0])
 }
 
-fn default_config() -> NoddiConfig {
+pub(super) fn default_config() -> NoddiConfig {
     NoddiConfig::default()
 }
 
-fn z_dir() -> [f64; 3] {
+pub(super) fn z_dir() -> [f64; 3] {
     [0.0, 0.0, 1.0]
 }
 
@@ -273,14 +269,13 @@ fn rejects_all_dwi_scheme() {
 fn zero_odi_matches_single_stick_signal() {
     // At ODI ≈ 0 (κ → ∞), the Watson distribution collapses to a delta at μ,
     // so A_ic should match the single-stick signal exp(−b·d_‖·(g·μ)²).
-    let quad = quadrature_sphere();
     let dir = [0.0, 0.0, 1.0];
     let g = [1.0_f64 / 2.0_f64.sqrt(), 0.0, 1.0 / 2.0_f64.sqrt()];
     let b = DiffusionWeighting::from_seconds_per_square_millimeter(1500.0)
         .expect("b=1500 must be valid");
 
     let b_d_par = *b.attenuation_exponent(d_parallel()).as_base();
-    let watson = watson_stick_from_exponent(b_d_par, g, dir, odi_to_kappa(0.01), quad);
+    let watson = Watson::new(dir, odi_to_kappa(0.0)).sticks(b_d_par, g);
     let single = (-b_d_par * dot3(g, dir).powi(2)).exp();
 
     assert!(
@@ -292,14 +287,12 @@ fn zero_odi_matches_single_stick_signal() {
 #[test]
 fn extra_neurite_hindered_tensor_is_anisotropic_with_tortuosity() {
     // Zhang et al. (2012) eq. 4: d_perp = d_par * (1 - f_intra), aligned at ODI -> 0.
-    let quad = quadrature_sphere();
     let mu = [1.0, 0.0, 0.0];
     let b_d_par = 2000.0 * 1.7e-3;
     let f_intra = 0.6;
-    let c_par_aligned = watson_parallel_second_moment(mu, odi_to_kappa(0.005), quad);
-    let a_par = watson_hindered_from_exponent(b_d_par, mu, mu, f_intra, c_par_aligned);
-    let a_perp =
-        watson_hindered_from_exponent(b_d_par, [0.0, 1.0, 0.0], mu, f_intra, c_par_aligned);
+    let aligned = Watson::new(mu, odi_to_kappa(0.005));
+    let a_par = aligned.hindered(b_d_par, mu, f_intra);
+    let a_perp = aligned.hindered(b_d_par, [0.0, 1.0, 0.0], f_intra);
 
     assert!(
         a_perp > a_par,
@@ -311,9 +304,8 @@ fn extra_neurite_hindered_tensor_is_anisotropic_with_tortuosity() {
     assert!((a_perp - expected_perp).abs() < 0.02);
 
     // f_intra = 0 => isotropic d_par regardless of gradient direction.
-    let a_iso_par = watson_hindered_from_exponent(b_d_par, mu, mu, 0.0, c_par_aligned);
-    let a_iso_perp =
-        watson_hindered_from_exponent(b_d_par, [0.0, 1.0, 0.0], mu, 0.0, c_par_aligned);
+    let a_iso_par = aligned.hindered(b_d_par, mu, 0.0);
+    let a_iso_perp = aligned.hindered(b_d_par, [0.0, 1.0, 0.0], 0.0);
     assert!((a_iso_par - a_iso_perp).abs() < 1e-12);
     assert!((a_iso_par - expected_par).abs() < 1e-12);
 }
@@ -435,145 +427,5 @@ fn reorient_gradients_recovers_original_direction() {
     assert!(
         abs_z_wrong < 0.85,
         "without reorientation |z| should deviate, got {abs_z_wrong}"
-    );
-}
-
-// ── NoddiVolume tests ────────────────────────────────────────────────────
-
-/// Build a minimal 2×2×2 volume with z-aligned NODDI directions.
-fn two_by_two_z_volume() -> Result<NoddiVolume, NoddiError> {
-    let scheme = default_scheme();
-    let s0 = 1000.0;
-    let signals = noddi_signals(&scheme, s0, 0.7, 0.0, 0.03, z_dir());
-    let fit = estimate_noddi(&scheme, &signals, &default_config())?;
-    let dir = fit.principal_direction();
-
-    let n_voxels = 8; // 2×2×2
-    let mut flat = Vec::with_capacity(n_voxels * 3);
-    for _ in 0..n_voxels {
-        flat.extend_from_slice(&dir);
-    }
-    NoddiVolume::new(
-        flat.into_boxed_slice(),
-        [2, 2, 2],
-        [2.0, 2.0, 2.0],
-        [0.0, 0.0, 0.0],
-        GradientFrame::ImageAxis,
-    )
-}
-
-#[test]
-fn volume_construction_validates_inputs() {
-    let dirs: Box<[f64]> = vec![0.0; 8 * 3].into_boxed_slice();
-
-    // Zero shape.
-    assert!(NoddiVolume::new(
-        dirs.clone(),
-        [0, 2, 2],
-        [2.0, 2.0, 2.0],
-        [0.0, 0.0, 0.0],
-        GradientFrame::ImageAxis,
-    )
-    .is_err());
-
-    // Mismatched direction count.
-    assert!(NoddiVolume::new(
-        vec![0.0; 4 * 3].into_boxed_slice(),
-        [2, 2, 2],
-        [2.0, 2.0, 2.0],
-        [0.0, 0.0, 0.0],
-        GradientFrame::ImageAxis,
-    )
-    .is_err());
-
-    // Negative spacing.
-    assert!(NoddiVolume::new(
-        dirs.clone(),
-        [2, 2, 2],
-        [-1.0, 2.0, 2.0],
-        [0.0, 0.0, 0.0],
-        GradientFrame::ImageAxis,
-    )
-    .is_err());
-}
-
-#[test]
-fn direction_at_voxel_centre_recovers_z_axis() -> Result<(), NoddiError> {
-    let volume = two_by_two_z_volume()?;
-
-    let dir = volume
-        .direction_at(&Point::new([0.0, 0.0, 0.0]))
-        .expect("in bounds");
-    let abs_z = dir.to_array()[2].abs();
-    assert!(
-        abs_z > 0.98,
-        "NODDI volume direction should be near z, got |z|={abs_z}"
-    );
-    Ok(())
-}
-
-#[test]
-fn direction_at_outside_volume_returns_none() {
-    let volume = two_by_two_z_volume().expect("valid volume");
-
-    assert!(volume
-        .direction_at(&Point::new([-10.0, 0.0, 0.0]))
-        .is_none());
-    assert!(volume.direction_at(&Point::new([0.0, 0.0, 10.0])).is_none());
-    assert!(volume
-        .direction_at(&Point::new([f64::NAN, 0.0, 0.0]))
-        .is_none());
-}
-
-#[test]
-fn shape_is_ordered_x_fastest_not_like_image_shape() {
-    // Pins the axis-order contract. A non-cubic volume is required: on a cubic
-    // grid a transposed shape still indexes in bounds and the error is silent,
-    // which is exactly the failure this guards.
-    //
-    // shape [nx, ny, nz] = [4, 2, 1] with storage z-slowest means offset
-    // = z*(ny*nx) + y*nx + x, so the voxel at x = 3 is flat index 3, and the
-    // voxel at y = 1 is flat index 4.
-    // Bound to SHAPE so the buffer and the declared shape cannot disagree.
-    const SHAPE: [usize; 3] = [4, 2, 1];
-    let mut flat = vec![0.0_f64; SHAPE.iter().product::<usize>() * 3];
-    flat[3 * 3] = 1.0; // x = 3, y = 0: direction +x
-    flat[4 * 3 + 1] = 1.0; // x = 0, y = 1: direction +y
-
-    let volume = NoddiVolume::new(
-        flat.into_boxed_slice(),
-        SHAPE,
-        [1.0, 1.0, 1.0],
-        [0.0, 0.0, 0.0],
-        GradientFrame::ImageAxis,
-    )
-    .expect("valid volume");
-
-    // Physical (3, 0, 0) is x = 3: the +x voxel.
-    let at_x = volume
-        .direction_at(&ritk_spatial::Point::new([3.0, 0.0, 0.0]))
-        .expect("x = 3 is inside a volume 4 wide in x");
-    assert!(
-        at_x.to_array()[0].abs() > 0.999,
-        "expected the +x voxel at x = 3, got {at_x:?} -- shape read slowest-first \
-         would have placed it out of bounds"
-    );
-
-    // Physical (0, 1, 0) is y = 1: the +y voxel.
-    let at_y = volume
-        .direction_at(&ritk_spatial::Point::new([0.0, 1.0, 0.0]))
-        .expect("y = 1 is inside a volume 2 deep in y");
-    assert!(
-        at_y.to_array()[1].abs() > 0.999,
-        "expected the +y voxel at y = 1"
-    );
-
-    // The far corner of a transposed reading: x = 0, y = 0, z = 3 must be
-    // outside, because nz is 1.
-    assert!(
-        volume
-            .direction_at(&ritk_spatial::Point::new([0.0, 0.0, 3.0]))
-            .is_none(),
-        "z = 3 is outside a volume 1 deep in z; a transposed shape would admit it"
     );
 }

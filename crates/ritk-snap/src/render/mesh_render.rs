@@ -164,43 +164,10 @@ impl MeshRenderer {
         lights: &[DirectionalLight],
         double_sided: bool,
     ) -> Vec<u8> {
-        let mut color_buf = Vec::new();
-        let mut z_buf = Vec::new();
-        self.render_into(
-            mesh,
-            camera,
-            material,
-            lights,
-            double_sided,
-            &mut color_buf,
-            &mut z_buf,
-        );
-        color_buf
-    }
-
-    /// Render into caller-owned `color_buf` and `z_buf`, clearing and resizing
-    /// them in place to reuse existing heap capacity across frames.
-    #[expect(clippy::too_many_arguments, reason = "reusable scratch buffers")]
-    pub(crate) fn render_into(
-        &self,
-        mesh: &VtkPolyData,
-        camera: &MeshCamera,
-        material: &PhongMaterial,
-        lights: &[DirectionalLight],
-        double_sided: bool,
-        color_buf: &mut Vec<u8>,
-        z_buf: &mut Vec<f32>,
-    ) {
         let w = self.width;
         let h = self.height;
-        let pixel_count = h.checked_mul(w).expect("mesh render dimensions overflow");
-        let rgba_len = pixel_count
-            .checked_mul(4)
-            .expect("mesh render buffer length overflow");
-        color_buf.clear();
-        color_buf.resize(rgba_len, 0u8); // RGBA
-        z_buf.clear();
-        z_buf.resize(pixel_count, f32::INFINITY);
+        let mut color_buf = vec![0u8; h * w * 4]; // RGBA
+        let mut z_buf = vec![f32::INFINITY; h * w];
 
         // Build view and projection matrices.
         let view = look_at(camera.eye, camera.target, camera.up);
@@ -209,7 +176,7 @@ impl MeshRenderer {
 
         let points = &mesh.points;
         if points.is_empty() {
-            return;
+            return color_buf;
         }
 
         // Fan-triangulate all polygons and render each triangle.
@@ -234,12 +201,14 @@ impl MeshRenderer {
                     lights,
                     w,
                     h,
-                    color_buf,
-                    z_buf,
+                    &mut color_buf,
+                    &mut z_buf,
                     double_sided,
                 );
             }
         }
+
+        color_buf
     }
 }
 
