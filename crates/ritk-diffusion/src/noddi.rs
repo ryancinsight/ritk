@@ -40,6 +40,8 @@ use ritk_diffusion_scheme::{
     diffusivity_from_mm2_per_s, DiffusionWeighting, GradientFrame, GradientScheme,
 };
 
+#[expect(dead_code, reason = "the fit moves here in the next commit")]
+mod fit;
 mod watson;
 use watson::Watson;
 
