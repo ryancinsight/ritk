@@ -170,9 +170,27 @@ fn test_associate_rj_round_trip() {
         source: AssociationRejectSource::DicomUlServiceProviderPresentation,
         reason: 3,
     });
+    let encoded = pdu.encode();
+    // DICOM PS 3.8 §9.3.4 Table 9-21:
+    // bytes 0..6 = PDU header (type 0x03, reserved, length 4)
+    // bytes 6..10 = reserved (0), result (1), source (3 = presentation), reason (3)
+    assert_eq!(&encoded[6..10], &[0, 1, 3, 3]);
     assert_eq!(
-        Pdu::decode(&pdu.encode()).expect("infallible: validated precondition"),
+        Pdu::decode(&encoded).expect("infallible: validated precondition"),
         pdu
+    );
+
+    let user_rj = Pdu::AssociateRj(AssociateRjPdu {
+        result: AssociationRejectResult::RejectedPermanent,
+        source: AssociationRejectSource::DicomUlServiceUser,
+        reason: 7,
+    });
+    let user_encoded = user_rj.encode();
+    // source 1 = DICOM UL service-user, reason 7 = called-AE-title-not-recognized
+    assert_eq!(&user_encoded[6..10], &[0, 1, 1, 7]);
+    assert_eq!(
+        Pdu::decode(&user_encoded).expect("infallible: validated precondition"),
+        user_rj
     );
 }
 

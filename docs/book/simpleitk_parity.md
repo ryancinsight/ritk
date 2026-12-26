@@ -77,9 +77,15 @@ What "covered" means here — and what it does not:
 These are open issues, named here so the coverage figures above are not
 read as equivalence:
 
-- **#1246** — MinMaxCurvatureFlow carries two ITK bugs that upstream ITK
-  has since fixed (3-D threshold polar angle, and the `dt/R²` update
-  understated 4× at R = 2).
+- **#1246** — min/max curvature flow deliberately differs from released ITK
+  (5.4.8), which divides the time step by R² and, in 3-D, samples its threshold
+  at angles that are not perpendicular to the gradient. RITK steps by
+  `time_step` and samples across the gradient. `sitk` with `R²` times the step
+  gives the same 2-D result.
+- **#1215** — curvature flow, min/max curvature flow and Perona–Malik split a
+  step that is too long for the voxel spacing into stable parts, so fine voxels
+  are smoothed for the time asked for. ITK takes the step whole and diverges.
+  Below that limit (1/6 mm² on 1 mm voxels) the results match.
 - **Binary morphology output** — [#1616](https://github.com/ryancinsight/ritk/pull/1616)
   resolved [#1471](https://github.com/ryancinsight/ritk/issues/1471) with a shared
   core and a typed foreground predicate. RITK emits only the background and

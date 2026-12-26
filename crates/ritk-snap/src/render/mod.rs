@@ -69,6 +69,18 @@ pub use slice_render::SliceRenderer;
 #[path = "tests_colormap.rs"]
 mod tests_colormap;
 
+/// The colour of each presentation byte under `map`. A slice samples the map 256
+/// times this way instead of once per pixel.
+pub(crate) fn palette(map: NamedColorMap) -> [[u8; 4]; 256] {
+    use iris::color::{ColorMap, Normalized};
+    let mut byte = 0_u8;
+    [(); 256].map(|()| {
+        let color = map.sample(Normalized::from_u8(byte)).to_rgba8();
+        byte = byte.wrapping_add(1);
+        color
+    })
+}
+
 /// Copy a completed packed RGBA readback into a format-neutral image,
 /// applying the pipeline's linear-space premultiplication.
 #[cfg(any(windows, test))]

@@ -32,7 +32,6 @@
 use super::grayscale::SliceVoi;
 use super::{GrayscalePresentation, NamedColorMap, WindowLevel};
 use crate::LoadedVolume;
-use iris::color::{ColorMap, Normalized};
 
 // ── SliceRenderer ─────────────────────────────────────────────────────────────
 
@@ -340,6 +339,7 @@ fn write_scalar_rgba(
             .as_deref()
             .is_some_and(|m| m.slices.iter().any(|s| s.exact_pixels.is_some()));
     let fixed = slice.min(volume.shape[axis].saturating_sub(1));
+    let colors = super::palette(colormap);
     for (index, (&value, output)) in pixels.iter().zip(rgba.chunks_exact_mut(4)).enumerate() {
         let offset = if precise {
             let row = index / width;
@@ -361,7 +361,7 @@ fn write_scalar_rgba(
             (Some(delta), Some(wl)) => presentation.apply(WindowLevel::new(0., wl.width), delta),
             _ => presentation.apply_voi(voi, f64::from(value)),
         };
-        output.copy_from_slice(&colormap.sample(Normalized::from_u8(byte)).to_rgba8());
+        output.copy_from_slice(&colors[usize::from(byte)]);
     }
 }
 

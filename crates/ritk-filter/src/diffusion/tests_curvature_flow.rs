@@ -143,3 +143,51 @@ fn default_config_values() {
         "default dt must be within stability bound"
     );
 }
+
+/// A noisy ball, whose curvature is far from smooth.
+fn noisy_ball(dims: [usize; 3]) -> Vec<f32> {
+    let [nz, ny, nx] = dims;
+    let mut state = 7_u32;
+    let mut noise = || {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (state >> 16) as f32 / 65_536.0 - 0.5
+    };
+    (0..nz * ny * nx)
+        .map(|i| {
+            let offset = [
+                (i / (ny * nx)) as f32 / nz as f32 - 0.5,
+                (i / nx % ny) as f32 / ny as f32 - 0.5,
+                (i % nx) as f32 / nx as f32 - 0.5,
+            ];
+            let inside = offset.iter().map(|x| x * x).sum::<f32>() < 0.09;
+            let level = if inside { 200.0 } else { 100.0 };
+            level + 60.0 * noise()
+        })
+        .collect()
+}
+
+/// The filters must smooth, not explode, on voxels far below a millimetre, where
+/// one step of the default length is several times the stable one (#1215).
+#[test]
+fn fine_voxels_stay_within_the_range_of_the_input() {
+    let dims = [12, 16, 16];
+    let input = noisy_ball(dims);
+    let bounds = |values: &[f32]| {
+        values.iter().fold((f32::MAX, f32::MIN), |(low, high), &v| {
+            (low.min(v), high.max(v))
+        })
+    };
+    let (low, high) = bounds(&input);
+    let margin = 0.05 * (high - low);
+    for spacing in [[0.5; 3], [0.25; 3], [0.6, 0.2, 0.2]] {
+        let image = ts::make_image_with_spacing::<f32, B, 3>(input.clone(), dims, spacing);
+        let out = CurvatureFlowImageFilter::new(CurvatureFlowConfig::default())
+            .apply(&image)
+            .expect("splittable step");
+        let (got_low, got_high) = bounds(&extract_vec_infallible(&out).0);
+        assert!(
+            got_low > low - margin && got_high < high + margin,
+            "spacing {spacing:?}: {got_low} to {got_high}, input {low} to {high}"
+        );
+    }
+}

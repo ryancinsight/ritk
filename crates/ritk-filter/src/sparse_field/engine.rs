@@ -2,9 +2,7 @@
 //! construction, initial active values, the `ApplyUpdate` cascade and the RMS
 //! convergence test — generic over the scalar and the step policy.
 
-use std::collections::VecDeque;
-
-use super::band::{process_status_list, propagate_all, ST_CDN, ST_CUP, ST_NULL};
+use super::band::{propagate_all, LayerScratch, StatusCascade, ST_CDN, ST_CUP, ST_NULL};
 use super::layers::{move_to, SparseFieldLayers};
 use super::scalar::SparseScalar;
 use super::topology::GridTopology;
@@ -135,16 +133,28 @@ pub(crate) fn evolve<T: SparseScalar, S: SparseFieldStep<T>>(
         phi[f] = clamp(c / len, -cf, cf);
     }
 
-    propagate_all(&mut lists, &mut phi, &mut status, &topo, num, cgv);
+    let mut scratch = LayerScratch::default();
+    propagate_all(
+        &mut lists,
+        &mut phi,
+        &mut status,
+        &topo,
+        num,
+        cgv,
+        &mut scratch,
+    );
 
     // ── ApplyUpdate ──────────────────────────────────────────────────────────
+    let mut active: Vec<usize> = Vec::new();
+    let mut keep: Vec<usize> = Vec::new();
+    let mut up = StatusCascade::default();
+    let mut down = StatusCascade::default();
     for _ in 0..cfg.iterations {
-        let active: Vec<usize> = lists.iter(0).collect();
+        active.clear();
+        active.extend(lists.iter(0));
         let (updates, dt) = step.stage(&phi, &active);
 
-        let mut up: [VecDeque<usize>; 2] = [VecDeque::new(), VecDeque::new()];
-        let mut dn: [VecDeque<usize>; 2] = [VecDeque::new(), VecDeque::new()];
-        let mut keep: Vec<usize> = Vec::new();
+        keep.clear();
         let mut rms_acc = 0.0f64;
         let mut cnt = 0usize;
         for (k, &f) in active.iter().enumerate() {
@@ -170,7 +180,7 @@ pub(crate) fn evolve<T: SparseScalar, S: SparseFieldStep<T>>(
                     }
                 }
                 status[f] = ST_CUP;
-                up[0].push_front(f);
+                up.push(f);
             } else if nv < -cf {
                 if offsets
                     .iter()
@@ -191,7 +201,7 @@ pub(crate) fn evolve<T: SparseScalar, S: SparseFieldStep<T>>(
                     }
                 }
                 status[f] = ST_CDN;
-                dn[0].push_front(f);
+                down.push(f);
             } else {
                 rms_acc += (nv - old).to_f64().powi(2);
                 cnt += 1;
@@ -202,44 +212,34 @@ pub(crate) fn evolve<T: SparseScalar, S: SparseFieldStep<T>>(
         lists.replace(0, &keep);
 
         // ProcessStatusList cascade, then ProcessOutsideList.
-        let mut u = process_status_list(
-            &mut lists,
-            &mut status,
-            &topo,
-            std::mem::take(&mut up[0]),
-            2,
-            1,
-        );
-        let mut d = process_status_list(
-            &mut lists,
-            &mut status,
-            &topo,
-            std::mem::take(&mut dn[0]),
-            1,
-            2,
-        );
+        up.advance(&mut lists, &mut status, &topo, 2, 1);
+        down.advance(&mut lists, &mut status, &topo, 1, 2);
         let mut up_to = 0i32;
         let mut dn_to = 0i32;
         let mut us = 3i32;
         let mut ds = 4i32;
         while ds < num {
-            u = process_status_list(&mut lists, &mut status, &topo, u, up_to, us);
-            d = process_status_list(&mut lists, &mut status, &topo, d, dn_to, ds);
+            up.advance(&mut lists, &mut status, &topo, up_to, us);
+            down.advance(&mut lists, &mut status, &topo, dn_to, ds);
             up_to = if up_to == 0 { 1 } else { up_to + 2 };
             dn_to += 2;
             us += 2;
             ds += 2;
         }
-        u = process_status_list(&mut lists, &mut status, &topo, u, up_to, ST_NULL);
-        d = process_status_list(&mut lists, &mut status, &topo, d, dn_to, ST_NULL);
-        for f in u {
-            move_to(&mut lists, &mut status, f, num - 2);
-        }
-        for f in d {
-            move_to(&mut lists, &mut status, f, num - 1);
-        }
+        up.advance(&mut lists, &mut status, &topo, up_to, ST_NULL);
+        down.advance(&mut lists, &mut status, &topo, dn_to, ST_NULL);
+        up.finish(&mut lists, &mut status, num - 2);
+        down.finish(&mut lists, &mut status, num - 1);
 
-        propagate_all(&mut lists, &mut phi, &mut status, &topo, num, cgv);
+        propagate_all(
+            &mut lists,
+            &mut phi,
+            &mut status,
+            &topo,
+            num,
+            cgv,
+            &mut scratch,
+        );
 
         let rms = if cnt > 0 {
             (rms_acc / cnt as f64).sqrt()

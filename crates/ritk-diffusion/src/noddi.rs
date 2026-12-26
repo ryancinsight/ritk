@@ -4,7 +4,9 @@
 //! water diffusion into intra-neurite (restricted), extra-neurite (hindered),
 //! and CSF (free) pools.  The intra-cellular compartment is a Watson-
 //! distributed population of zero-radius cylinders ("sticks"); the
-//! extra-cellular compartment is an isotropic ball; CSF is free water.
+//! extra-cellular compartment is a Watson-dispersed hindered diffusion tensor
+//! with tortuosity constraint `d_⊥ = d_∥·(1 − f_intra)` (#1223); CSF is free
+//! water.
 //!
 //! # Signal model
 //!
@@ -12,8 +14,9 @@
 //! S/S₀ = (1 − f_iso)·[f_intra·A_ic + (1 − f_intra)·A_ec] + f_iso·A_iso
 //! ```
 //!
-//! where `A_ic` is the Watson-averaged stick signal evaluated by numerical
-//! quadrature over the sphere, `A_ec = exp(−b·d_ec)` and
+//! where `A_ic` is the Watson-averaged stick signal, evaluated by quadrature in
+//! coordinates around the fibre, `A_ec = exp(−b·gᵀD_h g)` with
+//! `D_h = d_⊥I + (d_∥ − d_⊥)·E_W[vvᵀ]` and `d_⊥ = d_∥·(1 − f_intra)`, and
 //! `A_iso = exp(−b·d_iso)`.  Fitting is by damped Gauss-Newton
 //! (Levenberg-Marquardt) through [`coeus_optim::levenberg_marquardt`].
 //!
@@ -36,7 +39,9 @@ use coeus_optim::{
 use ritk_diffusion_scheme::{
     diffusivity_from_mm2_per_s, DiffusionWeighting, GradientFrame, GradientScheme,
 };
-use std::sync::OnceLock;
+
+mod watson;
+use watson::Watson;
 
 // ── Biophysical constants ─────────────────────────────────────────────────────
 
@@ -44,12 +49,6 @@ use std::sync::OnceLock;
 #[inline]
 fn d_parallel() -> MassDiffusivity<f64> {
     diffusivity_from_mm2_per_s(1.7e-3)
-}
-
-/// Extra-cellular mean diffusivity (`0.8e-3 mm²/s`).
-#[inline]
-fn d_extra() -> MassDiffusivity<f64> {
-    diffusivity_from_mm2_per_s(0.8e-3)
 }
 
 /// CSF free-water isotropic diffusivity (`3.0e-3 mm²/s`).
@@ -67,9 +66,6 @@ const F_ISO: usize = 1;
 const ODI: usize = 2;
 const THETA: usize = 3;
 const PHI: usize = 4;
-
-/// Number of quasi-uniform directions for Watson quadrature.
-const N_QUAD: usize = 300;
 
 /// Machine-epsilon-derived finite-difference step scale.
 const FD_EPS: f64 = 1.4901161193847656e-8; // √(f64::EPSILON)
@@ -276,19 +272,11 @@ impl NoddiFit {
         if weighting.is_unweighted() {
             return self.baseline_signal;
         }
-        let kappa = odi_to_kappa(self.odi);
-        let a_ic = watson_stick(
-            weighting,
+        self.predict(
             direction,
-            self.principal_direction,
-            kappa,
-            quadrature_sphere(),
-        );
-        let a_ec = (-*weighting.attenuation_exponent(d_extra()).as_base()).exp();
-        let a_iso = (-*weighting.attenuation_exponent(d_iso()).as_base()).exp();
-        self.baseline_signal
-            * ((1.0 - self.f_iso) * (self.f_intra * a_ic + (1.0 - self.f_intra) * a_ec)
-                + self.f_iso * a_iso)
+            *weighting.attenuation_exponent(d_parallel()).as_base(),
+            *weighting.attenuation_exponent(d_iso()).as_base(),
+        )
     }
 
     /// Predicted signal at a unit gradient direction for a given b-value
@@ -298,19 +286,13 @@ impl NoddiFit {
         if let Ok(weighting) = DiffusionWeighting::from_seconds_per_square_millimeter(b_value) {
             return self.predict_signal_weighted(direction, weighting);
         }
-        let kappa = odi_to_kappa(self.odi);
-        let a_ic = watson_stick_raw(
-            b_value,
-            direction,
-            self.principal_direction,
-            kappa,
-            quadrature_sphere(),
-        );
-        let a_ec = (-b_value * 0.8e-3).exp();
-        let a_iso = (-b_value * 3.0e-3).exp();
-        self.baseline_signal
-            * ((1.0 - self.f_iso) * (self.f_intra * a_ic + (1.0 - self.f_intra) * a_ec)
-                + self.f_iso * a_iso)
+        self.predict(direction, b_value * 1.7e-3, b_value * 3.0e-3)
+    }
+
+    fn predict(&self, direction: [f64; 3], b_d_parallel: f64, b_d_iso: f64) -> f64 {
+        let watson = Watson::new(self.principal_direction, odi_to_kappa(self.odi));
+        let signals = Compartments::new(&watson, direction, b_d_parallel, b_d_iso, self.f_intra);
+        self.baseline_signal * signals.mix(self.f_intra, self.f_iso)
     }
 }
 
@@ -330,9 +312,7 @@ fn sph_to_dir(theta: f64, phi: f64) -> [f64; 3] {
 /// Convert ODI ∈ [0, 1] to Watson concentration κ.
 ///
 /// The domain is clamped to `[ODI_MIN, ODI_MAX]` to keep κ in a range
-/// where `exp(κ)` does not overflow f64 (κ ≲ 700).  At κ → ∞ the
-/// Watson distribution collapses to a delta at μ, which the
-/// single-stick fallback in [`watson_stick`] handles exactly.
+/// where the bundle is neither a line nor uniform.
 fn odi_to_kappa(odi: f64) -> f64 {
     const ODI_MIN: f64 = 0.005;
     const ODI_MAX: f64 = 0.995;
@@ -340,78 +320,38 @@ fn odi_to_kappa(odi: f64) -> f64 {
     1.0 / (std::f64::consts::FRAC_PI_2 * clamped).tan()
 }
 
-/// Generate N quasi-uniform directions on the sphere (Fibonacci lattice).
-fn fibonacci_sphere(n: usize) -> Vec<[f64; 3]> {
-    let phi_golden = std::f64::consts::PI * (3.0 - 5.0_f64.sqrt());
-    let mut points = Vec::with_capacity(n);
-    for i in 0..n {
-        let z = 1.0 - (2.0 * i as f64 + 1.0) / n as f64;
-        let radius = (1.0 - z * z).sqrt();
-        let theta = phi_golden * i as f64;
-        points.push([radius * theta.cos(), radius * theta.sin(), z]);
-    }
-    points
+/// Attenuation of each compartment along one gradient.
+struct Compartments {
+    intra: f64,
+    extra: f64,
+    iso: f64,
 }
 
-/// Lazy-initialized Fibonacci sphere quadrature points.
-fn quadrature_sphere() -> &'static [[f64; 3]] {
-    static QUAD: OnceLock<Box<[[f64; 3]]>> = OnceLock::new();
-    QUAD.get_or_init(|| {
-        let pts = fibonacci_sphere(N_QUAD);
-        pts.into_boxed_slice()
-    })
-}
-
-/// Evaluate the Watson-averaged stick signal at gradient direction `g`
-/// by self-normalized Monte Carlo quadrature over the sphere.
-///
-/// Returns `(1/Z) · Σᵢ exp(κ·(μ·vᵢ)²) · exp(−b·d_‖·(g·vᵢ)²)` where
-/// `Z = Σᵢ exp(κ·(μ·vᵢ)²)` is the empirical partition function.
-fn watson_stick(
-    b: DiffusionWeighting,
-    g: [f64; 3],
-    mu: [f64; 3],
-    kappa: f64,
-    quad_points: &[[f64; 3]],
-) -> f64 {
-    let b_d_parallel = *b.attenuation_exponent(d_parallel()).as_base();
-    watson_stick_from_exponent(b_d_parallel, g, mu, kappa, quad_points)
-}
-
-fn watson_stick_raw(
-    b_value: f64,
-    g: [f64; 3],
-    mu: [f64; 3],
-    kappa: f64,
-    quad_points: &[[f64; 3]],
-) -> f64 {
-    watson_stick_from_exponent(b_value * 1.7e-3, g, mu, kappa, quad_points)
-}
-
-fn watson_stick_from_exponent(
-    b_d_parallel: f64,
-    g: [f64; 3],
-    mu: [f64; 3],
-    kappa: f64,
-    quad_points: &[[f64; 3]],
-) -> f64 {
-    let mut num = 0.0f64;
-    let mut den = 0.0f64;
-
-    for &v in quad_points {
-        let w = (kappa * dot3(mu, v).powi(2)).exp();
-        den += w;
-        num += w * (-b_d_parallel * dot3(g, v).powi(2)).exp();
+impl Compartments {
+    fn new(
+        watson: &Watson,
+        gradient: [f64; 3],
+        b_d_parallel: f64,
+        b_d_iso: f64,
+        f_intra: f64,
+    ) -> Self {
+        Self {
+            intra: watson.sticks(b_d_parallel, gradient),
+            extra: watson.hindered(b_d_parallel, gradient, f_intra),
+            iso: (-b_d_iso).exp(),
+        }
     }
 
-    if den < 1e-30 {
-        // κ → ∞: all weight on v ≈ μ, so stick → exp(−b·d_‖·(g·μ)²).
-        return (-b_d_parallel * dot3(g, mu).powi(2)).exp();
+    /// Signal of the tissue without free water, as a share of `S₀`.
+    fn tissue(&self, f_intra: f64) -> f64 {
+        f_intra * self.intra + (1.0 - f_intra) * self.extra
     }
-    num / den
-}
 
-// ── Finite-difference Jacobian helpers ────────────────────────────────────────
+    /// Signal of the voxel, as a share of `S₀`.
+    fn mix(&self, f_intra: f64, f_iso: f64) -> f64 {
+        (1.0 - f_iso) * self.tissue(f_intra) + f_iso * self.iso
+    }
+}
 
 /// Compute a sensible finite-difference step for parameter `p`.
 fn fd_step(p: f64) -> f64 {
@@ -431,6 +371,27 @@ struct WatsonNoddiProblem {
     baseline: f64,
 }
 
+impl WatsonNoddiProblem {
+    fn b_d_parallel(&self, index: usize) -> f64 {
+        *self.weightings[index]
+            .attenuation_exponent(d_parallel())
+            .as_base()
+    }
+
+    fn compartments(&self, index: usize, watson: &Watson, f_intra: f64) -> Compartments {
+        let b_d_iso = *self.weightings[index]
+            .attenuation_exponent(d_iso())
+            .as_base();
+        Compartments::new(
+            watson,
+            self.directions[index],
+            self.b_d_parallel(index),
+            b_d_iso,
+            f_intra,
+        )
+    }
+}
+
 impl LeastSquaresProblem<f64> for WatsonNoddiProblem {
     fn residual_count(&self) -> usize {
         self.signals.len()
@@ -441,22 +402,12 @@ impl LeastSquaresProblem<f64> for WatsonNoddiProblem {
     }
 
     fn residuals(&self, parameters: &[f64], residuals: &mut [f64]) -> Result<(), ProblemError> {
-        let f_intra = parameters[F_INTRA];
-        let f_iso = parameters[F_ISO];
-        let odi = parameters[ODI];
-        let dir = sph_to_dir(parameters[THETA], parameters[PHI]);
-        let kappa = odi_to_kappa(odi);
-        let quad = quadrature_sphere();
-
+        let (f_intra, f_iso) = (parameters[F_INTRA], parameters[F_ISO]);
+        let axis = sph_to_dir(parameters[THETA], parameters[PHI]);
+        let watson = Watson::new(axis, odi_to_kappa(parameters[ODI]));
         for (i, slot) in residuals.iter_mut().enumerate() {
-            let b = self.weightings[i];
-            let a_ic = watson_stick(b, self.directions[i], dir, kappa, quad);
-            let a_ec = (-*b.attenuation_exponent(d_extra()).as_base()).exp();
-            let a_iso = (-*b.attenuation_exponent(d_iso()).as_base()).exp();
-
-            let predicted = self.baseline
-                * ((1.0 - f_iso) * (f_intra * a_ic + (1.0 - f_intra) * a_ec) + f_iso * a_iso);
-            *slot = self.signals[i] - predicted;
+            let predicted = self.compartments(i, &watson, f_intra).mix(f_intra, f_iso);
+            *slot = self.signals[i] - self.baseline * predicted;
         }
         Ok(())
     }
@@ -467,28 +418,25 @@ impl LeastSquaresProblem<f64> for WatsonNoddiProblem {
         let odi = parameters[ODI];
         let theta = parameters[THETA];
         let phi = parameters[PHI];
-        let dir = sph_to_dir(theta, phi);
-        let kappa = odi_to_kappa(odi);
-        let quad = quadrature_sphere();
+        let watson = Watson::new(sph_to_dir(theta, phi), odi_to_kappa(odi));
 
         // ── Analytic columns: f_intra, f_iso ──────────────────────────────
-        for (i, (&b, &g)) in self
-            .weightings
-            .iter()
-            .zip(self.directions.iter())
-            .enumerate()
-        {
-            let a_ic = watson_stick(b, g, dir, kappa, quad);
-            let a_ec = (-*b.attenuation_exponent(d_extra()).as_base()).exp();
-            let a_iso = (-*b.attenuation_exponent(d_iso()).as_base()).exp();
-            let s0 = self.baseline;
-            let base = i * PARAM_COUNT;
-
-            // ∂r/∂f_intra = −S₀·(1 − f_iso)·(A_ic − A_ec)
-            jacobian[base + F_INTRA] = -s0 * (1.0 - f_iso) * (a_ic - a_ec);
-
-            // ∂r/∂f_iso = S₀·(f_intra·A_ic + (1−f_intra)·A_ec − A_iso)
-            jacobian[base + F_ISO] = s0 * (f_intra * a_ic + (1.0 - f_intra) * a_ec - a_iso);
+        for (i, row) in jacobian.chunks_exact_mut(PARAM_COUNT).enumerate() {
+            let signals = self.compartments(i, &watson, f_intra);
+            // The hindered signal depends on f_intra through the tortuosity, which
+            // is held at the ends of [0, 1].
+            let tortuosity = if (0.0..=1.0).contains(&f_intra) {
+                let misalignment = 1.0 - watson.alignment(self.directions[i]);
+                signals.extra * self.b_d_parallel(i) * misalignment
+            } else {
+                0.0
+            };
+            // ∂r/∂f_intra = −S₀·(1 − f_iso)·(A_ic − A_ec + (1 − f_intra)·∂A_ec/∂f_intra)
+            row[F_INTRA] = -self.baseline
+                * (1.0 - f_iso)
+                * (signals.intra - signals.extra + (1.0 - f_intra) * tortuosity);
+            // ∂r/∂f_iso = S₀·(f_intra·A_ic + (1 − f_intra)·A_ec − A_iso)
+            row[F_ISO] = self.baseline * (signals.tissue(f_intra) - signals.iso);
         }
 
         // ── Finite-difference columns: ODI, θ, φ ──────────────────────────
@@ -545,10 +493,9 @@ impl LeastSquaresProblem<f64> for WatsonNoddiProblem {
 /// Estimate NODDI parameters from one voxel's signals via
 /// Levenberg-Marquardt nonlinear fitting.
 ///
-/// The intra-cellular signal is evaluated by Monte Carlo quadrature over
-/// 300 quasi-uniform directions on the sphere, with self-normalizing
-/// Watson weights that avoid evaluating the confluent hypergeometric
-/// function ₁F₁.
+/// Averages over the Watson distribution are evaluated by a product rule around
+/// the fibre with self-normalising weights, which avoids the confluent
+/// hypergeometric function ₁F₁ of its partition function.
 ///
 /// Initial guess: `f_intra = 0.5`, `f_iso = 0.0`, `ODI = 0.03`
 /// (near-perfect alignment), and the principal direction from the DTI
@@ -659,6 +606,8 @@ pub fn estimate_noddi(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_volume;
 
 // ── NODDI Volume (whole-brain tractography) ───────────────────────────────────
 

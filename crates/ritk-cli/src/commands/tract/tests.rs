@@ -1,8 +1,8 @@
 //! Tests for the `tract` command group.
 //!
 //! These cover the command's own responsibilities — output format selection
-//! and argument validation. Seeding and tracking are tested at their reusable
-//! `ritk_tractography` boundary.
+//! and argument validation, and that tracking uses the image's grid. Seeding and
+//! tracking are tested at their reusable `ritk_tractography` boundary.
 
 use super::*;
 
@@ -74,14 +74,7 @@ fn every_format_stores_the_same_world_ras_points() {
         .geometry()
         .points()
         .iter()
-        .map(|p| {
-            let [x, y, z] = reference
-                .continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new([
-                    p.x, p.y, p.z,
-                ]))
-                .to_array();
-            [-x, -y, z]
-        })
+        .map(|p| [-p.x, -p.y, p.z])
         .collect();
     // The fixture must not be symmetric under the flip, or it proves nothing.
     assert!(expected.iter().all(|p| p[0] != 0.0 && p[1] != 0.0));
@@ -116,4 +109,94 @@ fn every_format_stores_the_same_world_ras_points() {
             }
         }
     }
+}
+
+// ── Tracking frame ────────────────────────────────────────────────────────────
+
+/// A fibre at 45° between the thick and a thin axis of 4 × 2 × 2 mm voxels. The
+/// step was taken in voxels, which bent such a track 18° toward the thick axis
+/// and made its length depend on its direction (#1207).
+#[test]
+fn a_track_keeps_its_angle_and_step_length_on_uneven_voxels() {
+    use ritk_spatial::{Direction, Point, Spacing};
+    const D: f64 = std::f64::consts::FRAC_1_SQRT_2;
+    const B_VALUE: f64 = 1000.0;
+    let gradients = [
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, 0.0, 1.0],
+        [D, D, 0.0],
+        [D, 0.0, D],
+        [0.0, D, D],
+    ];
+
+    let directory = tempfile::tempdir().expect("temp dir");
+    let file = |name: &str| directory.path().join(name);
+    let backend = Backend::default();
+    let volume = |signal: f64| {
+        #[expect(clippy::cast_possible_truncation, reason = "signals are within f32")]
+        let voxels = vec![signal as f32; 8 * 3 * 16];
+        Image::from_flat_on(
+            voxels,
+            [8, 3, 16],
+            Point::new([0.0; 3]),
+            Spacing::new([4.0, 2.0, 2.0]),
+            Direction::identity(),
+            &backend,
+        )
+        .expect("invariant: valid volume fixture")
+    };
+    // The fibre runs along (1, 0, 1)/√2 of the column, row and depth axes.
+    let mut volumes = vec![volume(1000.0)];
+    volumes.extend(gradients.iter().map(|[x, _, z]| {
+        let along = (x + z) * D;
+        volume(1000.0 * (-B_VALUE * (3.0e-4 + 1.4e-3 * along * along)).exp())
+    }));
+    ritk_nifti::write_nifti_series(file("dwi.nii"), &volumes, &backend).expect("write series");
+    std::fs::write(file("bval"), "0 1000 1000 1000 1000 1000 1000").expect("write bval");
+    let rows = [0, 1, 2].map(|axis| {
+        let row = gradients.iter().map(|g| format!(" {}", g[axis]));
+        format!("0{}\n", row.collect::<String>())
+    });
+    std::fs::write(file("bvec"), rows.concat()).expect("write bvec");
+
+    dti(DtiArgs {
+        dwi: file("dwi.nii"),
+        bval: file("bval"),
+        bvec: file("bvec"),
+        output: file("tracks.tck"),
+        seed_anisotropy: 0.25,
+        track_anisotropy: 0.15,
+        max_seeds: 0,
+        step_size: 1.5,
+        max_steps: 4,
+        max_turn_degrees: 60.0,
+        interpolation: Interpolation::Trilinear,
+        background_fraction: 0.0,
+    })
+    .expect("tracking the phantom");
+
+    let written = std::io::BufReader::new(File::open(file("tracks.tck")).expect("open"));
+    let tracks = ritk_tck::TckTractogram::read(written).expect("read .tck");
+    let mut steps = 0;
+    for pair in tracks
+        .streamlines
+        .iter()
+        .flat_map(|s| s.points().windows(2))
+    {
+        let [thick, row, thin] = [
+            pair[1].x - pair[0].x,
+            pair[1].y - pair[0].y,
+            pair[1].z - pair[0].z,
+        ]
+        .map(f64::abs);
+        let length = (thick * thick + row * row + thin * thin).sqrt();
+        assert!((length - 1.5).abs() < 1e-3, "step of {length} mm");
+        assert!(
+            (thick - thin).abs() < 1e-3 && row < 1e-3,
+            "step along ({thick}, {row}, {thin})"
+        );
+        steps += 1;
+    }
+    assert!(steps > 100, "only {steps} steps tracked");
 }

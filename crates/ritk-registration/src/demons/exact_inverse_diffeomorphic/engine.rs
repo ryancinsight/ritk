@@ -1,6 +1,7 @@
 //! Inverse-consistent diffeomorphic Demons registration engine.
 
 use super::super::inverse::invert_velocity_field_into;
+use super::super::step::StepScale;
 use super::super::thirion::thirion_forces_into;
 use super::ic_residual::compute_ic_residual;
 use super::types::{InverseConsistentDemonsConfig, InverseConsistentDemonsResult};
@@ -77,6 +78,7 @@ impl InverseConsistentDiffeomorphicDemonsRegistration {
 
         let gf = compute_gradient(fixed, dims.into(), spacing);
         let gm = compute_gradient(moving, dims.into(), spacing);
+        let step = StepScale::new(cfg.max_step_length, dims, spacing);
 
         let mut vel_z = vec![0.0_f32; n];
         let mut vel_y = vec![0.0_f32; n];
@@ -157,7 +159,7 @@ impl InverseConsistentDiffeomorphicDemonsRegistration {
                     y: &gf.y,
                     x: &gf.x,
                 },
-                cfg.max_step_length,
+                step,
                 VectorFieldMut {
                     z: &mut fz_fwd,
                     y: &mut fy_fwd,
@@ -173,7 +175,7 @@ impl InverseConsistentDiffeomorphicDemonsRegistration {
                     y: &gm.y,
                     x: &gm.x,
                 },
-                cfg.max_step_length,
+                step,
                 VectorFieldMut {
                     z: &mut fz_bwd,
                     y: &mut fy_bwd,

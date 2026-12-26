@@ -13,10 +13,9 @@
 //! windowed and colour-mapped.
 
 use crate::render::RgbaImage;
-use iris::color::{ColorMap, Normalized};
 
 use crate::dicom::pet::ClassicPetDisplay;
-use crate::render::{GrayscalePresentation, NamedColorMap, WindowLevel};
+use crate::render::{palette, GrayscalePresentation, NamedColorMap, WindowLevel};
 use crate::LoadedVolume;
 
 mod errors;
@@ -118,9 +117,10 @@ pub fn render_fused_slice(
     let alpha = secondary_alpha.clamp(0.0, 1.0);
     let inverse_alpha = 1.0 - alpha;
     let mut rgb = vec![0_u8; width * height * 3];
-
     let primary_values = DisplayValueTransform::for_volume(primary.volume);
     let secondary_values = DisplayValueTransform::for_volume(secondary.volume);
+    let primary_colors = palette(primary.colormap);
+    let secondary_colors = palette(secondary.colormap);
     for row in 0..height {
         for col in 0..width {
             let primary_voxel = voxel_for_slice(primary.axis, primary.slice, row, col);
@@ -146,28 +146,17 @@ pub fn render_fused_slice(
             .and_then(|voxel @ [z, y, x]| {
                 secondary_values.apply(secondary.volume, voxel, secondary.volume.pixel_at(z, y, x))
             });
-            let p_rgb = primary
-                .colormap
-                .sample(Normalized::from_u8(p.map_or(0, |value| {
-                    primary_presentation.apply(primary.wl, value)
-                })))
-                .to_rgba8();
-            let s_rgb = s.map_or([0, 0, 0, 0], |value| {
-                secondary
-                    .colormap
-                    .sample(Normalized::from_u8(
-                        secondary_presentation.apply(secondary.wl, value),
-                    ))
-                    .to_rgba8()
+            let p_rgb = primary_colors
+                [usize::from(p.map_or(0, |value| primary_presentation.apply(primary.wl, value)))];
+            let s_rgb = s.map(|value| {
+                secondary_colors[usize::from(secondary_presentation.apply(secondary.wl, value))]
             });
             let out_idx = (row * width + col) * 3;
             for channel in 0..3 {
-                rgb[out_idx + channel] = if s.is_some() {
+                rgb[out_idx + channel] = s_rgb.map_or(p_rgb[channel], |s_rgb| {
                     (inverse_alpha * f32::from(p_rgb[channel]) + alpha * f32::from(s_rgb[channel]))
                         .round() as u8
-                } else {
-                    p_rgb[channel]
-                };
+                });
             }
         }
     }

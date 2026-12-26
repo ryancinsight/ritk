@@ -6,10 +6,11 @@ use super::super::association::NetworkingError;
 use super::super::context::transfer_syntax;
 use super::super::dimse::{CommandField, DimseMessage, DimseStatus};
 use super::super::pdu::{
-    AbortPdu, AbortSource, AssociateAcPdu, CommandType, FragmentPosition,
-    ImplementationClassUidSubItem, ImplementationVersionNameSubItem, MaximumLengthSubItem,
-    MessageControlHeader, PDataTfPdu, Pdu, PresentationContextItemAc, PresentationDataValueItem,
-    ReleaseRpPdu, UserInformation, APPLICATION_CONTEXT_NAME, RITK_IMPLEMENTATION_VERSION,
+    AbortPdu, AbortSource, AssociateAcPdu, AssociateRjPdu, AssociationRejectResult,
+    AssociationRejectSource, CommandType, FragmentPosition, ImplementationClassUidSubItem,
+    ImplementationVersionNameSubItem, MaximumLengthSubItem, MessageControlHeader, PDataTfPdu, Pdu,
+    PresentationContextItemAc, PresentationDataValueItem, ReleaseRpPdu, UserInformation,
+    APPLICATION_CONTEXT_NAME, RITK_IMPLEMENTATION_VERSION,
 };
 use super::config::{ScpConfig, StoredInstance};
 use crate::format::dicom::reader::types::literal_arraystring;
@@ -45,7 +46,30 @@ pub(super) fn handle_connection(
         }
     };
 
-    // 2. Accept every offered presentation context with its first transfer syntax.
+    // 2. Authorize the called and calling AE titles, whose leading and trailing
+    // spaces are not significant.
+    let (called, calling) = (rq.called_ae_title.trim(), rq.calling_ae_title.trim());
+    if called != config.ae_title.trim() {
+        return Err(refuse_association(
+            &mut stream,
+            7, // called-AE-title-not-recognized
+            format!(
+                "called AE title {called:?} is not {:?}",
+                config.ae_title.trim()
+            ),
+        ));
+    }
+    if let Some(allowed) = &config.allowed_calling_ae_titles
+        && !allowed.iter().any(|title| title.trim() == calling)
+    {
+        return Err(refuse_association(
+            &mut stream,
+            3, // calling-AE-title-not-recognized
+            format!("calling AE title {calling:?} is not in the allowlist"),
+        ));
+    }
+
+    // 3. Negotiate presentation contexts: only accept authorized storage SOP classes.
     let mut ctx_map: HashMap<u8, (ArrayString<64>, ArrayString<64>)> =
         HashMap::with_capacity(rq.presentation_contexts.len());
     let pc_acs: Vec<PresentationContextItemAc> = rq
@@ -57,16 +81,32 @@ pub(super) fn handle_connection(
                 .first()
                 .cloned()
                 .unwrap_or_else(|| literal_arraystring(transfer_syntax::IMPLICIT_VR_LE));
-            ctx_map.insert(pc.presentation_context_id, (pc.abstract_syntax_uid, ts));
-            PresentationContextItemAc {
-                presentation_context_id: pc.presentation_context_id,
-                result_reason: 0,
-                transfer_syntax_uid: ts,
+            if is_sop_class_accepted(pc.abstract_syntax_uid.as_str(), config) {
+                ctx_map.insert(pc.presentation_context_id, (pc.abstract_syntax_uid, ts));
+                PresentationContextItemAc {
+                    presentation_context_id: pc.presentation_context_id,
+                    result_reason: 0, // acceptance
+                    transfer_syntax_uid: ts,
+                }
+            } else {
+                PresentationContextItemAc {
+                    presentation_context_id: pc.presentation_context_id,
+                    result_reason: 3, // abstract-syntax-not-supported
+                    transfer_syntax_uid: ts,
+                }
             }
         })
         .collect();
 
-    // 3. Send A-ASSOCIATE-AC.
+    if ctx_map.is_empty() {
+        return Err(refuse_association(
+            &mut stream,
+            1, // no-reason-given
+            "no presentation context for an accepted SOP class".to_owned(),
+        ));
+    }
+
+    // 4. Send A-ASSOCIATE-AC.
     write_pdu_stream(
         &mut stream,
         &Pdu::AssociateAc(AssociateAcPdu {
@@ -122,6 +162,29 @@ pub(super) fn handle_connection(
 
 // ── C-STORE-RQ handler ────────────────────────────────────────────────────────
 
+/// Tell the peer that its association is refused for good (PS3.8 9.3.4, source:
+/// service user), and return the error to log. The refusal stands even if the
+/// peer is gone before it reads the reply.
+fn refuse_association(stream: &mut TcpStream, reason: u8, why: String) -> NetworkingError {
+    let _ = write_pdu_stream(
+        stream,
+        &Pdu::AssociateRj(AssociateRjPdu {
+            result: AssociationRejectResult::RejectedPermanent,
+            source: AssociationRejectSource::DicomUlServiceUser,
+            reason,
+        }),
+    );
+    NetworkingError::Protocol(format!("SCP refused the association: {why}"))
+}
+
+fn is_sop_class_accepted(uid: &str, config: &ScpConfig) -> bool {
+    match config.accepted_sop_classes {
+        Some(ref allowed) => allowed.iter().any(|u| u.as_str() == uid),
+        // Standard DICOM composite storage SOP classes share prefix 1.2.840.10008.5.1.4.1.1.
+        None => uid.starts_with("1.2.840.10008.5.1.4.1.1."),
+    }
+}
+
 fn handle_store_rq(
     stream: &mut TcpStream,
     cid: u8,
@@ -134,7 +197,24 @@ fn handle_store_rq(
     let sop_instance_uid = msg.affected_sop_instance_uid().unwrap_or_default();
     let msg_id = msg.message_id().unwrap_or(1);
     let dataset_bytes = msg.data_set.unwrap_or_default();
-    let transfer_syntax_uid = ctx_map.get(&cid).map(|(_, ts)| *ts).unwrap_or_default();
+    // The instance must arrive on a context accepted for its own SOP class
+    // (PS3.7 9.1.1.1); otherwise a peer could store a class it was refused.
+    let transfer_syntax_uid = match ctx_map.get(&cid) {
+        Some((accepted, transfer_syntax_uid)) if *accepted == sop_class_uid => *transfer_syntax_uid,
+        context => {
+            let accepted = context.map_or("none", |(accepted, _)| accepted.as_str());
+            tracing::warn!(
+                "SCP refused instance {sop_instance_uid}: SOP class {sop_class_uid} on context {cid} (accepted: {accepted})"
+            );
+            let rsp = DimseMessage::c_store_rsp(
+                msg_id,
+                &sop_class_uid,
+                &sop_instance_uid,
+                DimseStatus::RefusedSopClassNotSupported as u16,
+            );
+            return send_command_pdv(stream, cid, &rsp);
+        }
+    };
 
     let instance = StoredInstance {
         sop_class_uid,

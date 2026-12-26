@@ -230,6 +230,17 @@ pub(crate) fn bin_right_edge(x_min: f32, bin_width: f64, k: usize) -> f32 {
     (x_min as f64 + (k as f64 + 1.0) * bin_width) as f32
 }
 
+/// The ITK-convention histogram grid, shared by the counts and by the algorithms
+/// that map an intensity back to its bin (#1468). `None` if the range cannot hold
+/// `n_bins` distinct bins.
+pub(crate) fn itk_bin_grid(
+    x_min: f32,
+    bin_width: f64,
+    n_bins: usize,
+) -> Option<BinGrid<ClampOutOfRange>> {
+    BinGrid::<ClampOutOfRange>::with_width(x_min, bin_width, n_bins).ok()
+}
+
 // ── Histogram construction helper ──────────────────────────────────────────────
 
 /// Build the ITK-convention histogram with `num_bins` bins over `[x_min, x_max]`.
@@ -248,9 +259,9 @@ pub(crate) fn build_histogram(slice: &[f32], num_bins: usize, x_min: f32, x_max:
     let bin_width = itk_bin_width(x_min, x_max, num_bins);
     // The range is the data's own finite bounds, so clamping only absorbs
     // floating-point edge cases; non-finite samples are skipped.
-    match BinGrid::<ClampOutOfRange>::with_width(x_min, bin_width, num_bins) {
-        Ok(grid) => grid.count(slice.iter().copied()),
-        Err(_) => vec![0; num_bins],
+    match itk_bin_grid(x_min, bin_width, num_bins) {
+        Some(grid) => grid.count(slice.iter().copied()),
+        None => vec![0; num_bins],
     }
 }
 
@@ -269,7 +280,7 @@ pub(crate) fn threshold_from_slice<A: AutoThreshold + ?Sized>(algo: &A, slice: &
     };
 
     // Degenerate: constant image has no separable classes.
-    if (x_max - x_min).abs() < f32::EPSILON {
+    if x_max <= x_min {
         return x_min;
     }
 

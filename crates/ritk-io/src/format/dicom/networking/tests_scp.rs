@@ -9,7 +9,7 @@
 use crate::format::dicom::networking::association::Association;
 use crate::format::dicom::networking::context::transfer_syntax;
 use crate::format::dicom::networking::context::{AssociationConfig, RequestedPresentationContext};
-use crate::format::dicom::networking::dimse::DimseStatus;
+use crate::format::dicom::networking::dimse::{CommandField, DimseMessage, DimseStatus};
 use crate::format::dicom::networking::scp::{ScpConfig, StoreScp};
 use arrayvec::ArrayString;
 use std::time::Duration;
@@ -286,4 +286,161 @@ fn received_dataset_uses_the_native_file_header() {
             [1.0, 2.0, 3.0]
         );
     }
+}
+
+/// Negative (#1726): wrong Called AE Title is rejected with A-ASSOCIATE-RJ.
+#[test]
+fn test_store_scp_rejects_wrong_called_ae_title() {
+    let handle = StoreScp::start(ScpConfig {
+        port: 0,
+        queue_capacity: 8,
+        ..ScpConfig::default()
+    })
+    .expect("SCP start");
+    let mut cfg = scu_config(handle.port());
+    cfg.called_ae_title = ArrayString::from("WRONG_AE").expect("valid AE title");
+    let err = match Association::connect(cfg) {
+        Ok(_) => panic!("wrong called AE title must be rejected"),
+        Err(e) => e,
+    };
+    let msg = err.to_string();
+    assert!(
+        msg.to_lowercase().contains("reject"),
+        "expected association rejection error, got: {msg}"
+    );
+}
+
+/// Negative (#1726): Calling AE Title not in allowlist is rejected; allowlisted succeeds.
+#[test]
+fn test_store_scp_enforces_calling_ae_allowlist() {
+    let allowed = ArrayString::from("TRUSTED_PACS").expect("valid AE title");
+    let handle = StoreScp::start(ScpConfig {
+        port: 0,
+        queue_capacity: 8,
+        allowed_calling_ae_titles: Some(vec![allowed]),
+        ..ScpConfig::default()
+    })
+    .expect("SCP start");
+
+    let denied_cfg = scu_config(handle.port()); // calling_ae_title = "RITK_TEST"
+    let err = match Association::connect(denied_cfg) {
+        Ok(_) => panic!("non-allowlisted calling AE must be rejected"),
+        Err(e) => e,
+    };
+    assert!(
+        err.to_string().to_lowercase().contains("reject"),
+        "expected rejection error, got: {err}"
+    );
+
+    let mut allowed_cfg = scu_config(handle.port());
+    allowed_cfg.calling_ae_title = allowed;
+    let assoc = Association::connect(allowed_cfg).expect("allowlisted calling AE must be accepted");
+    assoc.release().expect("release");
+}
+
+/// Negative (#1726): non-storage presentation contexts are rejected.
+#[test]
+fn test_store_scp_rejects_non_storage_presentation_context() {
+    let handle = StoreScp::start(ScpConfig {
+        port: 0,
+        queue_capacity: 8,
+        ..ScpConfig::default()
+    })
+    .expect("SCP start");
+    let mut cfg = scu_config(handle.port());
+    // Verification SOP Class (1.2.840.10008.1.1) is not a Storage SOP Class.
+    cfg.presentation_contexts[0].abstract_syntax_uid =
+        ArrayString::from("1.2.840.10008.1.1").expect("valid UID");
+    let err = match Association::connect(cfg) {
+        Ok(_) => panic!("association with only non-storage context must be rejected"),
+        Err(e) => e,
+    };
+    assert!(
+        err.to_string().to_lowercase().contains("reject"),
+        "expected rejection error, got: {err}"
+    );
+}
+
+/// Negative (#1726): an empty calling AE allowlist fails closed.
+#[test]
+fn test_store_scp_empty_calling_ae_allowlist_fails_closed() {
+    let handle = StoreScp::start(ScpConfig {
+        port: 0,
+        queue_capacity: 8,
+        allowed_calling_ae_titles: Some(vec![]),
+        ..ScpConfig::default()
+    })
+    .expect("SCP start");
+    let err = match Association::connect(scu_config(handle.port())) {
+        Ok(_) => panic!("empty allowlist must reject all callers"),
+        Err(e) => e,
+    };
+    assert!(
+        err.to_string().to_lowercase().contains("reject"),
+        "expected rejection error, got: {err}"
+    );
+}
+
+/// Mixed presentation contexts (#1726): storage context is accepted while
+/// verification context is rejected (partial acceptance).
+#[test]
+fn test_store_scp_mixed_presentation_contexts_partial_accept() {
+    let handle = StoreScp::start(ScpConfig {
+        port: 0,
+        queue_capacity: 8,
+        ..ScpConfig::default()
+    })
+    .expect("SCP start");
+    let mut cfg = scu_config(handle.port());
+    cfg.presentation_contexts
+        .push(RequestedPresentationContext {
+            abstract_syntax_uid: ArrayString::from("1.2.840.10008.1.1").expect("valid UID"),
+            transfer_syntax_uids: vec![
+                ArrayString::from(transfer_syntax::IMPLICIT_VR_LE).expect("valid TS")
+            ],
+        });
+    let mut assoc = Association::connect(cfg).expect("storage context should be accepted");
+    assert!(
+        assoc
+            .c_store("1.2.840.10008.1.1", "1.2.3.4.5.98", synthetic_dataset())
+            .is_err(),
+        "unaccepted verification context must not be usable for C-STORE"
+    );
+    let status = assoc
+        .c_store(CT_IMAGE_STORAGE, "1.2.3.4.5.99", synthetic_dataset())
+        .expect("C-STORE on accepted context");
+    assert_eq!(status, DimseStatus::Success as u16);
+    assoc.release().expect("release");
+    let inst = handle
+        .recv_timeout(Duration::from_secs(2))
+        .expect("received instance");
+    assert_eq!(inst.sop_instance_uid.as_str(), "1.2.3.4.5.99");
+}
+
+/// Negative (#1726): our own client never sends an instance on another class's
+/// context, so this one builds the message by hand. It must be refused and must
+/// not reach the queue.
+#[test]
+fn an_instance_on_another_class_context_is_refused() {
+    let handle = StoreScp::start(ScpConfig {
+        port: 0,
+        queue_capacity: 8,
+        ..ScpConfig::default()
+    })
+    .expect("SCP start");
+    let mut assoc = Association::connect(scu_config(handle.port())).expect("CT context");
+    let ct_context = 1; // the first context offered
+    let mr_image_storage = "1.2.840.10008.5.1.4.1.1.4";
+    let request =
+        DimseMessage::c_store_rq(1, mr_image_storage, "1.2.3.4.5.77", 0, synthetic_dataset());
+    assoc.send_message(ct_context, &request).expect("sent");
+    let response = assoc
+        .recv_response(ct_context, CommandField::CStoreRsp)
+        .expect("answered");
+    assert_eq!(
+        response.status(),
+        Some(DimseStatus::RefusedSopClassNotSupported as u16)
+    );
+    assoc.release().expect("release");
+    assert!(handle.recv_timeout(Duration::from_millis(200)).is_none());
 }

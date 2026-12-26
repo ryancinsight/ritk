@@ -1,8 +1,6 @@
 //! ITK's layer-value propagation and status-list cascade: the list bookkeeping
 //! the `ApplyUpdate` loop performs once per iteration.
 
-use std::collections::VecDeque;
-
 use super::layers::{move_to, SparseFieldLayers};
 use super::scalar::SparseScalar;
 use super::topology::GridTopology;
@@ -25,12 +23,69 @@ enum LevelSetSide {
 }
 
 /// The source, target, promotion layer and sign convention for one transition.
+/// A voxel promoted to no layer leaves the band.
 #[derive(Clone, Copy)]
 struct LayerTransition {
     from: i32,
     to: i32,
-    promote: i32,
+    promote: Option<i32>,
     side: LevelSetSide,
+}
+
+/// Buffers [`propagate_all`] reuses across layers and iterations.
+#[derive(Default)]
+pub(crate) struct LayerScratch {
+    layer: Vec<usize>,
+    survivors: Vec<usize>,
+}
+
+/// One direction of the `ProcessStatusList` cascade: the voxels whose status is
+/// about to change, and the neighbours that change after them.
+///
+/// ITK pushes to and reads from the front of its lists, so the last voxel added
+/// is the first processed. Both buffers keep their capacity between iterations.
+#[derive(Default)]
+pub(crate) struct StatusCascade {
+    current: Vec<usize>,
+    next: Vec<usize>,
+}
+
+impl StatusCascade {
+    /// Queue voxel `f` ahead of those already waiting.
+    pub(crate) fn push(&mut self, f: usize) {
+        self.current.push(f);
+    }
+
+    /// `ProcessStatusList`: move every waiting voxel to layer `to`, mark its
+    /// `from`-status neighbours as `Changing`, and leave those waiting instead.
+    pub(crate) fn advance(
+        &mut self,
+        lists: &mut SparseFieldLayers,
+        status: &mut [i32],
+        topo: &GridTopology,
+        to: i32,
+        from: i32,
+    ) {
+        while let Some(f) = self.current.pop() {
+            move_to(lists, status, f, to);
+            for &off in topo.face_offsets() {
+                if let Some(g) = topo.neighbor(f, off)
+                    && status[g] == from
+                {
+                    move_to(lists, status, g, ST_CHG);
+                    self.next.push(g);
+                }
+            }
+        }
+        std::mem::swap(&mut self.current, &mut self.next);
+    }
+
+    /// `ProcessOutsideList`: move the voxels still waiting to layer `to`.
+    pub(crate) fn finish(&mut self, lists: &mut SparseFieldLayers, status: &mut [i32], to: i32) {
+        while let Some(f) = self.current.pop() {
+            move_to(lists, status, f, to);
+        }
+    }
 }
 
 /// `PropagateAllLayerValues`: layer 1 and 2 against the active layer, then every
@@ -42,34 +97,36 @@ pub(crate) fn propagate_all<T: SparseScalar>(
     topo: &GridTopology,
     num: i32,
     cgv: T,
+    scratch: &mut LayerScratch,
 ) {
+    let within_band = |layer: i32| (layer < num).then_some(layer);
     propagate_layer(
         lists,
         phi,
         status,
         topo,
-        num,
         cgv,
         LayerTransition {
             from: 0,
             to: 1,
-            promote: 3,
+            promote: within_band(3),
             side: LevelSetSide::Inside,
         },
+        scratch,
     );
     propagate_layer(
         lists,
         phi,
         status,
         topo,
-        num,
         cgv,
         LayerTransition {
             from: 0,
             to: 2,
-            promote: 4,
+            promote: within_band(4),
             side: LevelSetSide::Outside,
         },
+        scratch,
     );
     for i in 1..(num - 2) {
         let to = i + 2;
@@ -78,18 +135,18 @@ pub(crate) fn propagate_all<T: SparseScalar>(
             phi,
             status,
             topo,
-            num,
             cgv,
             LayerTransition {
                 from: i,
                 to,
-                promote: i + 4,
+                promote: within_band(i + 4),
                 side: if to % 2 == 1 {
                     LevelSetSide::Inside
                 } else {
                     LevelSetSide::Outside
                 },
             },
+            scratch,
         );
     }
 }
@@ -101,9 +158,9 @@ fn propagate_layer<T: SparseScalar>(
     phi: &mut [T],
     status: &mut [i32],
     topo: &GridTopology,
-    num: i32,
     cgv: T,
     transition: LayerTransition,
+    scratch: &mut LayerScratch,
 ) {
     let LayerTransition {
         from,
@@ -116,8 +173,11 @@ fn propagate_layer<T: SparseScalar>(
         LevelSetSide::Inside => -cgv,
         LevelSetSide::Outside => cgv,
     };
-    let mut survivors: Vec<usize> = Vec::new();
-    for f in lists.iter(to as usize).collect::<Vec<_>>() {
+    let LayerScratch { layer, survivors } = scratch;
+    survivors.clear();
+    layer.clear();
+    layer.extend(lists.iter(to as usize));
+    for &f in layer.iter() {
         if status[f] != to {
             continue;
         }
@@ -154,36 +214,11 @@ fn propagate_layer<T: SparseScalar>(
         if found {
             phi[f] = val + delta;
             survivors.push(f);
-        } else if promote > num - 1 {
-            status[f] = ST_NULL;
+        } else if let Some(layer) = promote {
+            move_to(lists, status, f, layer);
         } else {
-            move_to(lists, status, f, promote);
+            status[f] = ST_NULL;
         }
     }
-    lists.replace(to as usize, &survivors);
-}
-
-/// `ProcessStatusList`: consume `inl` from the front, move each voxel to `ct`,
-/// and mark its `sr`-status neighbours as `Changing` into a fresh output list.
-pub(crate) fn process_status_list(
-    lists: &mut SparseFieldLayers,
-    status: &mut [i32],
-    topo: &GridTopology,
-    mut inl: VecDeque<usize>,
-    ct: i32,
-    sr: i32,
-) -> VecDeque<usize> {
-    let mut outl: VecDeque<usize> = VecDeque::new();
-    while let Some(f) = inl.pop_front() {
-        move_to(lists, status, f, ct);
-        for &off in topo.face_offsets() {
-            if let Some(g) = topo.neighbor(f, off)
-                && status[g] == sr
-            {
-                move_to(lists, status, g, ST_CHG);
-                outl.push_front(g);
-            }
-        }
-    }
-    outl
+    lists.replace(to as usize, survivors);
 }

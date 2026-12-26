@@ -560,6 +560,8 @@ fn interpolation_reduces_turn_limit_terminations() {
     )
     .expect("real series fits");
     let anisotropy = maps.fractional_anisotropy();
+    // The slab starts at slice `first`; a shifted origin changes no angle.
+    let geometry = series[0].grid_geometry().expect("Cartesian DWI grid");
 
     // A strided sample of confident white matter, so the comparison runs over
     // the same voxels in both modes without tracking the whole brain.
@@ -570,11 +572,11 @@ fn interpolation_reduces_turn_limit_terminations() {
         .step_by(29)
         .map(|(voxel, _)| {
             let plane = shape[1] * shape[2];
-            ritk_spatial::Point::new([
+            geometry.point(ritk_spatial::ContinuousIndex::new([
                 (voxel / plane) as f64,
                 ((voxel % plane) / shape[2]) as f64,
                 (voxel % shape[2]) as f64,
-            ])
+            ]))
         })
         .collect();
     assert!(
@@ -590,7 +592,7 @@ fn interpolation_reduces_turn_limit_terminations() {
         let tracks = ritk_tractography::euler_tractography(
             &seeds,
             ritk_tractography::TractographyConfig::default(),
-            ritk_tractography::dti_volume_direction_field(&volume),
+            ritk_tractography::dti_volume_direction_field_in_geometry(&volume, &geometry),
         )
         .expect("tracking succeeds");
 

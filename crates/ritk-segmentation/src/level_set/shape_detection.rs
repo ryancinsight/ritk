@@ -13,7 +13,7 @@
 //! The discretised evolution is:
 //!
 //! ```text
-//! ∂φ/∂t = g · (w_c · κ - w_p) · |∇φ| - w_a · ∇g · ∇φ
+//! ∂φ/∂t = g · (w_c · κ - w_p) · |∇φ| + w_a · ∇g · ∇φ
 //! ```
 //!
 //! where:
@@ -24,9 +24,10 @@
 //!
 //! The implementation uses:
 //! - clamped boundary conditions,
-//! - central finite differences,
+//! - differences per millimetre, central for curvature and image gradients and
+//!   upwind for propagation and advection,
 //! - shared numerical helpers from the `helpers` module, including the
-//!   shared evolution engine in `helpers::evolve`,
+//!   shared evolution engine in `helpers::front`,
 //! - `f64` for the PDE evolution pipeline.
 //!
 //! The final output is a binary mask obtained by thresholding `φ < 0`.
@@ -37,7 +38,7 @@
 //!   "Shape Modeling with Front Propagation: A Level Set Approach."
 //!   *IEEE Transactions on Pattern Analysis and Machine Intelligence*, 17(2).
 
-use super::helpers;
+use super::helpers::{self, Grid, Schedule, Weights};
 use ritk_filter::edge::GaussianSigma;
 use ritk_image::tensor::{Backend, Tensor};
 use ritk_image::Image;
@@ -56,11 +57,13 @@ pub struct ShapeDetectionSegmentation {
     pub propagation_weight: f64,
     /// Weight on the edge attraction term.
     pub advection_weight: f64,
-    /// Edge stopping sensitivity parameter `k`.
+    /// Edge stopping sensitivity `k`, in intensity per millimetre.
     pub edge_k: f64,
-    /// Gaussian pre-smoothing standard deviation for the input image.
+    /// Gaussian pre-smoothing standard deviation for the input image, in
+    /// millimetres.
     pub sigma: GaussianSigma,
-    /// Euler forward time step.
+    /// Time step of one iteration. A step too long for the voxel spacing is taken
+    /// as several shorter ones.
     pub dt: f64,
     /// Maximum number of PDE iterations.
     pub max_iterations: usize,
@@ -108,49 +111,11 @@ impl ShapeDetectionSegmentation {
         image: &Image<f32, B, 3>,
         initial_phi: &Image<f32, B, 3>,
     ) -> anyhow::Result<Image<f32, B, 3>> {
-        let dims = helpers::checked_dims(image.shape(), initial_phi.shape())?;
-
-        let device = B::default();
-
-        let (img_vals, _) = extract_vec(image)?;
-        let (phi_init, _) = extract_vec(initial_phi)?;
-        let img_wide: Vec<f64> = img_vals.iter().map(|&v| v as f64).collect();
-        let phi: Vec<f64> = phi_init.iter().map(|&v| v as f64).collect();
-
-        let fields = helpers::edge_stopping_fields(&img_wide, dims, self.sigma.get(), self.edge_k);
-
-        let phi = helpers::evolve_to_convergence::<helpers::MaxAbsRate, _, _>(
-            phi,
-            dims,
-            self.dt,
-            self.max_iterations,
-            self.tolerance,
-            |phi, scratch| {
-                // Upwind discretisation of the advection (transport) term ∇g·∇φ;
-                // central differencing it is unstable and leaks the front past edges.
-                helpers::upwind_advection_into(
-                    phi,
-                    dims,
-                    &fields.gz,
-                    &fields.gy,
-                    &fields.gx,
-                    &mut scratch.extra,
-                );
-            },
-            |idx, grad_phi_mag, scratch| {
-                let curvature =
-                    self.curvature_weight * fields.g[idx] * scratch.kappa[idx] * grad_phi_mag;
-                let propagation = self.propagation_weight * fields.g[idx] * grad_phi_mag;
-                // Edge attraction +w_a·∇g·∇φ, upwind-discretised for stability.
-                let advection = self.advection_weight * scratch.extra[idx];
-
-                self.dt * (curvature - propagation + advection)
-            },
-        );
-
-        let mask = helpers::binary_mask(&phi);
-        let tensor = Tensor::<f32, B>::from_slice_on(dims, &mask, &device)?;
-
+        let grid = helpers::checked_grid(image.shape(), initial_phi.shape(), image.spacing())?;
+        let (values, _) = extract_vec(image)?;
+        let (phi, _) = extract_vec(initial_phi)?;
+        let mask = self.segment(&values, &phi, grid)?;
+        let tensor = Tensor::<f32, B>::from_slice_on(grid.dims, &mask, &B::default())?;
         Image::new_like(tensor, image)
     }
 
@@ -171,42 +136,35 @@ impl ShapeDetectionSegmentation {
         B: coeus_core::ComputeBackend,
         B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
-        let dims = helpers::checked_dims(image.shape(), initial_phi.shape())?;
+        let grid = helpers::checked_grid(image.shape(), initial_phi.shape(), image.spacing())?;
+        let mask = self.segment(image.data_slice()?, initial_phi.data_slice()?, grid)?;
+        crate::native_output::from_values(image, mask, backend)
+    }
 
-        let img_vals = image.data_slice()?;
-        let phi_init = initial_phi.data_slice()?;
-        let img_wide: Vec<f64> = img_vals.iter().map(|&v| v as f64).collect();
-        let phi: Vec<f64> = phi_init.iter().map(|&v| v as f64).collect();
-
-        let fields = helpers::edge_stopping_fields(&img_wide, dims, self.sigma.get(), self.edge_k);
-
-        let phi = helpers::evolve_to_convergence::<helpers::MaxAbsRate, _, _>(
-            phi,
-            dims,
-            self.dt,
-            self.max_iterations,
-            self.tolerance,
-            |phi, scratch| {
-                helpers::upwind_advection_into(
-                    phi,
-                    dims,
-                    &fields.gz,
-                    &fields.gy,
-                    &fields.gx,
-                    &mut scratch.extra,
-                );
-            },
-            |idx, grad_phi_mag, scratch| {
-                let curvature =
-                    self.curvature_weight * fields.g[idx] * scratch.kappa[idx] * grad_phi_mag;
-                let propagation = self.propagation_weight * fields.g[idx] * grad_phi_mag;
-                let advection = self.advection_weight * scratch.extra[idx];
-
-                self.dt * (curvature - propagation + advection)
-            },
+    /// Evolve the level set over the raw samples and threshold it.
+    fn segment(&self, image: &[f32], phi: &[f32], grid: Grid) -> anyhow::Result<Vec<f32>> {
+        let edges = helpers::edge_stopping_fields(
+            &helpers::widen(image),
+            grid,
+            self.sigma.get(),
+            self.edge_k,
         );
-
-        crate::native_output::from_values(image, helpers::binary_mask(&phi), backend)
+        let phi = helpers::edge_driven::<helpers::MaxAbsRate>(
+            helpers::widen(phi),
+            grid,
+            Schedule {
+                time_step: self.dt,
+                max_iterations: self.max_iterations,
+                tolerance: self.tolerance,
+            },
+            Weights {
+                propagation: self.propagation_weight,
+                curvature: self.curvature_weight,
+                advection: self.advection_weight,
+            },
+            &edges,
+        )?;
+        Ok(helpers::binary_mask(&phi))
     }
 }
 

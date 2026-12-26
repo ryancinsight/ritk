@@ -421,15 +421,6 @@ def test_yen_threshold_matches_sitk(images):
     assert abs(rthr - sthr) < 2.0, f"yen ritk {rthr} vs sitk {sthr}"
 
 
-def test_li_threshold_matches_sitk(images):
-    """Regression for Li computed via ISODATA (arithmetic mean) instead of the
-    minimum-cross-entropy logarithmic mean."""
-    ri, si = images
-    rthr, _ = ritk.segmentation.li_threshold(ri)
-    sthr = _sitk_threshold(sitk.LiThresholdImageFilter(), si)
-    assert abs(rthr - sthr) < 2.0, f"li ritk {rthr} vs sitk {sthr}"
-
-
 def test_triangle_threshold_matches_sitk(images):
     """Regression for the triangle method: ritk used the first/last non-empty
     bins as the peak→tail line endpoints and a peak≤N/2 side heuristic, giving

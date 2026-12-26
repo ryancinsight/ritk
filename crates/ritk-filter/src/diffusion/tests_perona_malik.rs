@@ -76,7 +76,13 @@ fn native_anisotropic_preserves_geometry_and_matches_kernel() {
     assert_eq!(*output.direction(), direction);
     assert_eq!(
         output.data_slice().expect("contiguous output"),
-        diffuse::<ExponentialConductance>(&values, dimensions, [0.5, 1.0, 2.0], &config,)
+        diffuse::<ExponentialConductance>(
+            &values,
+            dimensions,
+            [0.5, 1.0, 2.0],
+            &config,
+            config.stable_steps(dimensions, &spacing).expect("stable"),
+        )
     );
 }
 
@@ -217,5 +223,36 @@ fn test_quadratic_conductance_stable() {
             v >= initial_min - 1.0 && v <= initial_max + 1.0,
             "value {v} outside initial range [{initial_min}, {initial_max}]"
         );
+    }
+}
+
+/// With a conductance of 1 the filter is the heat equation, and half a cosine
+/// along x decays by `exp(−λT)` after a time `T`, where
+/// `λ = (2 − 2 cos(π/n)) / h²` on `n` voxels. Fine voxels used to make the noise
+/// grow (#1215). Cutting the step short instead of splitting it would leave `T`
+/// too small and the wave too tall.
+#[test]
+fn smoothing_lasts_as_long_as_asked_at_any_spacing() {
+    let n = 32_usize;
+    let angle = |i: usize| std::f64::consts::PI * (i as f64 + 0.5) / n as f64;
+    let wave: Vec<f32> = (0..n).map(|i| angle(i).cos() as f32).collect();
+    let config = DiffusionConfig {
+        num_iterations: 20,
+        time_step: 0.0625,
+        conductance: 1e6,
+        ..Default::default()
+    };
+    for h in [1.0, 0.5, 0.25] {
+        let image = ts::make_image_with_spacing::<f32, B, 3>(wave.repeat(9), [3, 3, n], [h; 3]);
+        let (out, _) = extract_vec_infallible(&config.apply(&image).expect("stable"));
+        let rate = (2.0 - 2.0 * (std::f64::consts::PI / n as f64).cos()) / (h * h);
+        let expected = (-rate * 0.0625 * 20.0).exp();
+        for (i, (&got, &start)) in out.iter().zip(wave.iter().cycle()).enumerate() {
+            let error = f64::from(got) - expected * f64::from(start);
+            assert!(
+                error.abs() < 2e-3,
+                "spacing {h}, voxel {i}: {got}, off by {error}"
+            );
+        }
     }
 }

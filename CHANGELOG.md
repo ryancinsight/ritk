@@ -22,6 +22,7 @@
 - [minor] `decode_dicom_series_with_policy` and `decode_dicom_series_borrowed_with_policy` take a `CtStackPolicy`. `CtTrajectoryPolicy::Project` (the default) admits any trajectory and resamples each plane at its measured position. `CtTrajectoryPolicy::ResidualGate` rejects a stack whose origins leave the straight trajectory by more than a tolerance, by default `min(0.05 mm, 1 % of the spacing)`. `OutOfFieldFill` sets the value of voxels outside every acquired plane (default `ModalityAir`); `OutOfFieldFill::Hounsfield` is CT-only and returns `HounsfieldFillError` for any other modality (#1570).
 - [minor] `PixelPaddingPolicy` sets the value of stored pixel padding: `Calibrated` (the default) keeps the rescaled stored sample, as GDCM/ITK (SimpleITK), pydicom and PS3.3 C.7.5.1.1.2 do; `Fill(OutOfFieldFill)` replaces it. Set it with `CtStackPolicy::with_padding`; `StandaloneCt::decode_with_policy` and `load_dicom_multiframe_flat_with_policy` (Enhanced CT/MR/PET, which rejects a CT residual gate) take the same policy. Padding stays marked in the padding mask either way (#1570).
 - [minor] `ct_air` and `modality_air` are re-exported from ritk-dicom, so readers and consumers share one air value (#1570).
+- [minor] `ScpConfig::allowed_calling_ae_titles` and `ScpConfig::accepted_sop_classes` restrict who may send to the embedded C-STORE receiver, and what. Code that builds `ScpConfig` without `..Default::default()` must set them (#1726).
 
 ### Changed
 
@@ -31,6 +32,9 @@
 ### Fixed
 
 - [minor] The embedded C-STORE receiver queues an instance before it answers, and refuses it with the new `DimseStatus::RefusedOutOfResources` (A700H) when the queue is full or its receiver is closed. It answered Success first and then dropped the instance, so the sender could delete the only copy (#1765).
+- [minor] **Behaviour change:** the embedded C-STORE receiver refuses an association that names another AE title than its own, and by default accepts only Storage SOP classes. It accepted every association and every class. Senders must now address the receiver by its configured AE title, and a vendor's private storage class must be listed to be received (#1726).
+- [patch] An instance sent on a context that was not accepted for its SOP class is answered with "SOP class not supported" (0122H) and is not queued (#1726).
+- [patch] `AssociationRejectSource` uses the source codes of PS3.8 Table 9-21. Service user was encoded as 3 and the two providers as 1 and 2, so a refusal was reported with the wrong origin (#1726).
 
 ## ritk-dicom (unreleased)
 
@@ -50,6 +54,10 @@
 
 ## ritk-snap (unreleased)
 
+### Changed
+
+- [patch] Slices look each colour up in a table of 256 instead of evaluating the colour map per pixel. A 512 × 512 slice renders in 2.7 ms instead of 7.7 ms, and a fused one in 18.9 ms instead of 26.8 ms, with identical pixels (#1767).
+
 ### Fixed
 
 - [patch] The clinical overlay writes "Date:" before the study date only. A series description or modality with the same text was labelled as a date too (#1766).
@@ -59,31 +67,87 @@
 ### Added
 
 - [minor] `LineMeasure` holds the two published measures of the Sato line filter: `Gaussian`, the default and the one ITK computes, and `Generalized`, equation 16 of the 1998 paper. The command line selects the second with `--generalized-line` and Python with `generalized` (#1245).
+- [minor] `StableSteps` splits an explicit time step into the fewest equal parts that are stable, for a grid spacing or for a given rate (#1215, #1191).
+
+### Changed
+
+- [patch] CLAHE filters the slices of a volume in parallel and writes them straight into the output. The slice count was compared with a threshold of 1024, so clinical volumes always ran on one thread (#1473). A 48×512×512 volume takes 145 ms instead of 399 ms on two cores, with identical output bits.
+- [patch] The sparse-field level sets (`AntiAliasBinaryImageFilter`, `CannySegmentationLevelSet`) reuse their layer and cascade buffers across iterations. Sixty iterations on a 128³ ball make 263 allocations instead of 13,276, with identical output (#1767).
+- [patch] The min/max curvature-flow filters keep their two buffers in `f32` instead of `f64`, which halves that memory without changing a bit of the result. N4 bins its histogram through `ritk_statistics::BinGrid`, whose `f64` width can change the last digits (#1468, #1767).
+
+### Deprecated
+
+- [patch] `ClaheScratch::output_len` returns 0: the scratch no longer holds an output buffer.
 
 ### Fixed
 
 - [minor] **Behaviour change:** the Sato line filter suppresses blobs. The middle of a bright ball scored about as high as a vessel; it now scores about a tenth of one, and its flanks about half. A dip along a vessel costs less than before. The line measure is the one of ITK's `Hessian3DToVesselnessMeasureImageFilter`. `SatoConfig::measure` replaces `alpha`, which was the paper's γ₂₃ without the term for change along the line; `--alpha` and Python's `alpha` are now ITK's α₁ (#1245).
 - [patch] The Frangi and Sato filters find the eigenvalues of a faint image, such as one in units of 1e-16, instead of three equal ones (#1245).
+- [minor] **Behaviour change:** `MinMaxCurvatureFlowImageFilter` and `BinaryMinMaxCurvatureFlowImageFilter` advance by `time_step`. They divided it by the squared stencil radius, as released ITK does, so the default radius of 2 smoothed 4 times less than asked (#1246).
+- [minor] **Behaviour change:** `MinMaxCurvatureFlowImageFilter` takes its 3-D threshold from samples perpendicular to the gradient. For radii of 2 or more, or a gradient towards −x, the sampled directions were wrong, as in released ITK (#1246).
+- [minor] **Behaviour change:** `CurvatureFlowImageFilter`, the min/max curvature-flow filters and Perona–Malik diffusion split a `time_step` that is too long for the voxel spacing into stable parts. Below about 0.6 mm the default steps made noise grow instead of smoothing it. A step that would need more than 1024 parts, or is not finite, is an error (#1215).
+
+## ritk-segmentation (unreleased)
 
 ### Changed
 
-- [patch] CLAHE filters the slices of a volume in parallel and writes them straight into the output. The slice count was compared with a threshold of 1024, so clinical volumes always ran on one thread (#1473). A 48×512×512 volume takes 145 ms instead of 399 ms on two cores, with identical output bits.
+- [patch] Geodesic active contour, shape detection, threshold and Laplacian level sets update φ in parallel and in one pass. The slice count was compared with a threshold of 1024, so the update ran on one thread (#1473). 40 iterations on a 96³ volume take 0.57 s instead of 0.88 s on two cores, with two volume-sized buffers per solver step instead of seven.
 
-### Deprecated
+### Fixed
 
-- [patch] `ClaheScratch::output_len` returns 0: the scratch no longer holds an output buffer.
+- [minor] **Behaviour change:** these four level sets move their front with the upwind gradient of Osher and Sethian (1988), as ITK does. With a central difference two fronts that met stayed one voxel apart for ever, and a front never split (#1191).
+- [minor] **Behaviour change:** they work in millimetres. Curvature, front speed, the edge map and `sigma` follow the image spacing, and `edge_k` is an intensity per millimetre. Results on 1 mm voxels change only through the upwind gradient. A time step too long for the spacing is split into stable parts, about 31 of them for the default step on 0.1 mm voxels. A step that would need more than 1024, below about 0.017 mm, is an error. Chan–Vese still works in voxels (#1191).
+- [minor] **Behaviour change:** the Li, Huang and Kittler–Illingworth thresholds no longer depend on the unit of intensity. They rounded to whole intensities or compared with fixed constants, as ITK does, so an image in [0, 1] got a Li threshold in its lowest bin and was all foreground (#1180).
+- [minor] An image is treated as constant only if it is. Every automatic threshold and multi-Otsu called a range below 1.2e-7 constant, such as a diffusivity map in m²/s (#1180).
+- [minor] **Behaviour change:** Huang's threshold gives the lowest bin its intensity in the class means, as the paper does. ITK counts its voxels but leaves their intensity out, which put the threshold of a padded CT above the soft tissue (#1180).
 
 ## ritk-statistics and ritk-segmentation (unreleased)
 
 ### Changed
 
 - [patch] `compute_label_shape_statistics_extended_from_slices`, `LabelMap::shape_attributes` and `LabelMap::intensity_attributes` measure labels in parallel from two labels up. They compared the label count with a threshold of 1024, so nearly every label image ran on one thread (#1473).
+- [minor] `BinGrid` gains `uniform_f64`, `with_width_f64` and `index_f64`. The Li, Huang and Kittler thresholds and the Chan–Vese initial threshold use it. Chan–Vese now splits the range into 256 bins instead of 255, like the other thresholds, so its initial contour can shift slightly (#1468).
 
 ## ritk-registration (unreleased)
 
 ### Changed
 
 - [patch] Thirion demons no longer warps the moving image a second time after the last iteration, whose result was already current (#1767).
+- [patch] Surface registration reuses its match buffers across hypotheses and calls the tree query without dynamic dispatch (#1767).
+- [patch] The Demons family sums its mean squared error in parallel from two chunks or slices up. The chunk count was compared with a threshold of 1024, so clinical volumes ran on one thread (#1473).
+
+### Fixed
+
+- [minor] **Behaviour change:** every Demons variant takes its step in physical units and then converts it to voxels. A step in millimetres was added to a displacement in voxels, so 3 mm voxels overshot threefold along their thick axis and 0.5 mm voxels fell short by half. One step of the classic and the symmetric variant now matches SimpleITK within 1e-5 voxel on uneven voxels, and on 1 mm voxels only the symmetric variant changes. `max_step_length` stays a length in voxels. SyN, LDDMM and B-spline FFD still have the mismatch (#1177).
+- [minor] **Behaviour change:** symmetric Demons takes the Gauss–Newton step of its paper and of ITK. It combined the sum of the two gradients with the square of their mean, which made small steps twice too long. Large deformations now take more iterations at the default settings (#1177).
+
+## ritk-diffusion (unreleased)
+
+### Added
+
+- [minor] `CsdEstimator` prepares constrained spherical deconvolution for one acquisition, so that a voxel no longer rebuilds its matrices. A voxel of 64 directions at degree 8 takes 0.34 ms (#1220).
+
+### Fixed
+
+- [minor] **Behaviour change:** constrained spherical deconvolution penalises negative fODF amplitudes, as Tournier et al. (2007) do. It required the harmonic coefficients to be positive, which no fibre away from the z axis satisfies: a fibre along x was reported 79° off. The result matches DIPY's `csdeconv` to 1e-7 with the same penalty; by default RITK scales the penalty with the number of measurements. `FodField::coefficients` can be negative (#1220).
+- [minor] **Behaviour change:** NODDI's extra-neurite signal is the dispersed, hindered tensor of Zhang et al. (2012) with their tortuosity. It was an isotropic ball, which moved anisotropy into the dispersion index and signal into free water: 0.30 came out as 0.17, and 0.10 as 0.24 (#1223).
+- [patch] NODDI averages over neurite directions in coordinates around the fibre, with errors below 1e-5. The fixed 300 directions were off by 1 % of the signal at a dispersion index of 0.02 and by 6 % at 0.005 (#1223).
+
+## ritk-tractography (unreleased)
+
+### Added
+
+- [minor] `dti_volume_tractography_in_geometry` and `dti_volume_direction_field_in_geometry` track a tensor volume on its image grid, in millimetres (#1207).
+
+### Changed
+
+- [minor] `dti_volume_tractography`, `dti_volume_tractography_with_mask` and `dti_volume_direction_field` are deprecated. They follow a physical direction through voxel indices, which bends a 45° track by 18° on 2 × 2 × 4 mm voxels and makes the step length depend on the direction (#1207).
+
+## ritk-cli (unreleased)
+
+### Fixed
+
+- [minor] **Behaviour change:** `ritk tract dti` tracks in millimetres on the image grid, so uneven voxels no longer bend its streamlines. `--step-size` is now a length in millimetres, not voxels. The default stays 0.5, which is half as far as before on 2 mm voxels, and as `--max-turn-degrees` applies to each step, tracks there may bend twice as sharply (#1207).
 
 ## ritk-annotation 0.9.1, ritk-segmentation 0.9.1, ritk-statistics 0.11.1 and ritk-image 0.10.1 (unreleased)
 

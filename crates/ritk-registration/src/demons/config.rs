@@ -34,8 +34,9 @@ pub struct DemonsConfig {
     /// Gaussian standard deviation (voxels) applied to the force update before
     /// accumulation (fluid regularisation). `None` disables fluid smoothing.
     pub sigma_fluid: Option<GaussianSigma>,
-    /// Maximum per-voxel step length in voxel units.  Forces whose magnitude
-    /// exceeds this value are rescaled to exactly `max_step_length`.
+    /// Length scale of one step, in voxels. On uneven voxels it is multiplied by
+    /// their root-mean-square spacing. The force formula keeps a step within half
+    /// of it, or within all of it for the symmetric variant.
     pub max_step_length: f32,
 }
 
