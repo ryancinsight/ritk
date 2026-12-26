@@ -20,9 +20,36 @@ fn pair() -> (Vec<f32>, Vec<f32>) {
     (blob([6.5; 3]), blob([7.3, 6.5, 5.9]))
 }
 
+const ONE_STEP: DemonsConfig = DemonsConfig {
+    max_iterations: 1,
+    sigma_diffusion: None,
+    sigma_fluid: None,
+    max_step_length: 1.0,
+};
+
+/// The displacement at each listed voxel, within 1e-5 voxel.
+fn assert_steps(
+    result: &DemonsResult,
+    [_, ny, nx]: [usize; 3],
+    steps: [([usize; 3], [f64; 3]); 5],
+) {
+    for (voxel, expected) in steps {
+        let i = (voxel[0] * ny + voxel[1]) * nx + voxel[2];
+        let got = [result.disp_z[i], result.disp_y[i], result.disp_x[i]];
+        for (got, expected) in got.iter().zip(expected) {
+            assert!(
+                (f64::from(*got) - expected).abs() < 1e-5,
+                "voxel {voxel:?}: {got} for {expected}"
+            );
+        }
+    }
+}
+
 /// One step without smoothing, on 3 × 0.5 × 0.8 mm voxels, against
-/// `sitk.DemonsRegistrationFilter` 2.6.0 with its millimetres divided by the
-/// spacing. A gradient taken per voxel misses that field by up to 1.1 mm.
+/// `sitk.DemonsRegistrationFilter` and
+/// `sitk.SymmetricForcesDemonsRegistrationFilter` 2.6.0 with their millimetres
+/// divided by the spacing. A gradient taken per voxel misses the first field by
+/// up to 1.1 mm, and the symmetric step used to be 1.65 times too long.
 #[test]
 fn one_step_matches_itk_on_uneven_voxels() {
     let (dims, spacing) = ([6, 7, 8], [3.0, 0.5, 0.8]);
@@ -40,35 +67,66 @@ fn one_step_matches_itk_on_uneven_voxels() {
             })
             .collect()
     };
-    let result = ThirionDemonsRegistration::new(DemonsConfig {
-        max_iterations: 1,
-        sigma_diffusion: None,
-        sigma_fluid: None,
-        max_step_length: 1.0,
-    })
-    .register(
-        &image([2.5, 3.0, 3.5]),
-        &image([2.9, 3.6, 2.8]),
+    let (fixed, moving) = (image([2.5, 3.0, 3.5]), image([2.9, 3.6, 2.8]));
+    let classic = ThirionDemonsRegistration::new(ONE_STEP)
+        .register(&fixed, &moving, dims, spacing)
+        .expect("matching images");
+    assert_steps(
+        &classic,
         dims,
-        spacing,
-    )
-    .expect("matching images");
-    for (voxel, expected) in [
-        ([1, 1, 1], [0.032456, 0.201096, 0.200016]),
-        ([2, 3, 2], [0.00918526, 0.0, 0.127863]),
-        ([3, 5, 4], [0.00315001, 0.428817, 0.0286268]),
-        ([4, 2, 6], [-0.0175982, 0.412122, -0.340964]),
-        ([2, 1, 5], [0.0350566, 0.994048, -0.290959]),
-    ] {
-        let i = (voxel[0] * 7 + voxel[1]) * 8 + voxel[2];
-        let got = [result.disp_z[i], result.disp_y[i], result.disp_x[i]];
-        for (got, expected) in got.iter().zip(expected) {
-            assert!(
-                (f64::from(*got) - expected).abs() < 1e-5,
-                "voxel {voxel:?}: {got} for {expected}"
-            );
-        }
-    }
+        [
+            ([1, 1, 1], [0.032456, 0.201096, 0.200016]),
+            ([2, 3, 2], [0.00918526, 0.0, 0.127863]),
+            ([3, 5, 4], [0.00315001, 0.428817, 0.0286268]),
+            ([4, 2, 6], [-0.0175982, 0.412122, -0.340964]),
+            ([2, 1, 5], [0.0350566, 0.994048, -0.290959]),
+        ],
+    );
+    let symmetric = SymmetricDemonsRegistration::new(ONE_STEP)
+        .register(&fixed, &moving, dims, spacing)
+        .expect("matching images");
+    assert_steps(
+        &symmetric,
+        dims,
+        [
+            ([1, 1, 1], [0.0429373, 0.242682, 0.218862]),
+            ([2, 3, 2], [0.0167343, 0.0611886, 0.140191]),
+            ([3, 5, 4], [3.38441e-06, 0.437766, 0.0863304]),
+            ([4, 2, 6], [0.000352108, 0.444387, -0.335449]),
+            ([2, 1, 5], [0.0622921, 1.41714, -0.404051]),
+        ],
+    );
+}
+
+/// A single 5 mm slice moves as SimpleITK moves the same two-dimensional image.
+/// Its thickness must not count towards the step length, which would be 4.4
+/// times longer.
+#[test]
+fn the_thickness_of_a_single_slice_does_not_lengthen_the_step() {
+    let (dims, spacing) = ([1, 7, 8], [5.0, 0.5, 0.8]);
+    let image = |centre: [f64; 2]| -> Vec<f32> {
+        (0..7 * 8)
+            .map(|i| {
+                let [y, x] = [i / 8, i % 8].map(|v| v as f64);
+                let [dy, dx] = [(y - centre[0]) * 0.5, (x - centre[1]) * 0.8];
+                (100.0 * (-dy * dy / 2.0 - dx * dx / 4.0).exp() + 3.0 * x) as f32
+            })
+            .collect()
+    };
+    let result = ThirionDemonsRegistration::new(ONE_STEP)
+        .register(&image([3.0, 3.5]), &image([3.6, 2.8]), dims, spacing)
+        .expect("matching images");
+    assert_steps(
+        &result,
+        dims,
+        [
+            ([0, 1, 1], [0.0, -0.126098, -0.0954631]),
+            ([0, 3, 2], [0.0, 0.0, -0.36991]),
+            ([0, 5, 4], [0.0, 0.14153, 0.0102722]),
+            ([0, 2, 6], [0.0, 0.313766, -0.365274]),
+            ([0, 4, 5], [0.0, -0.409803, -0.270133]),
+        ],
+    );
 }
 
 /// Every variant on the same pair of images at one spacing.
