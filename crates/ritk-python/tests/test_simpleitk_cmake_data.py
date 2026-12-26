@@ -27,6 +27,7 @@ approximation differs even when the selected radius is identical.
 from __future__ import annotations
 
 import json
+import math
 import os
 
 import numpy as np
@@ -75,6 +76,13 @@ def _rel(r, s, m=3):
     return np.abs(r[:, m:-m, m:-m] - s[:, m:-m, m:-m]).max() / max(
         np.abs(s).max(), 1e-9
     )
+
+
+def _sitk_curvature_flow(si, time_step, iterations):
+    """ITK takes a step whole. ritk splits one that is unstable at the spacing (#1215)."""
+    rates = [2.0 / h**2 for h, n in zip(si.GetSpacing(), si.GetSize()) if n > 1]
+    parts = max(1, math.ceil(time_step * (sum(rates) - min(rates))))
+    return sitk.CurvatureFlow(si, time_step / parts, iterations * parts)
 
 
 # Each case: (id mirroring <Filter>.yaml::tag, input name, ritk fn, sitk fn, tol).
@@ -442,24 +450,19 @@ _CASES = [
     # CurvatureFlow: mean-curvature-driven PDE smoothing.
     # Upstream cmake "defaults" test: `settings: []` — ITK C++ default is 0.0625
     # (SimpleITK YAML says 0.05 but the C++ default observed empirically is 0.0625).
-    # CurvatureFlow is structural-parity only (different per-pixel CFL clamping
-    # vs ITK’s CurvatureFlowFunction); measured divergence ~4.3 %; tol 1e-1 catches
-    # regressions with 2.3× headroom.
     (
         "CurvatureFlow/defaults",
         "RA-Float.nrrd",
         lambda ri: ritk.filter.curvature_flow(ri, time_step=0.0625, iterations=5),
-        lambda si: sitk.CurvatureFlow(si, 0.0625, 5),
+        lambda si: _sitk_curvature_flow(si, 0.0625, 5),
         1e-5,
     ),
     # Upstream cmake "longer" test pins TimeStep=0.1, NumberOfIterations=10.
-    # CurvatureFlow is structural-parity only; the measured divergence at 0.1 is
-    # ~5.9 % relative; tolerance 1e-1 catches real regressions with 1.7× headroom.
     (
         "CurvatureFlow/longer",
         "RA-Float.nrrd",
         lambda ri: ritk.filter.curvature_flow(ri, time_step=0.1, iterations=10),
-        lambda si: sitk.CurvatureFlow(si, 0.1, 10),
+        lambda si: _sitk_curvature_flow(si, 0.1, 10),
         1e-5,
     ),
     # RecursiveGaussianImageFilter.yaml::tag "directional_x": ZeroOrder smoothing

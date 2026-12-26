@@ -27,10 +27,7 @@ impl StableSteps {
     /// ```
     ///
     /// For Perona–Malik diffusion, whose conductance is at most 1, each new value
-    /// is then a weighted mean of old ones. Curvature flow `∂I/∂t = ΔI − I_nn`
-    /// only removes diffusion along the gradient `n`, so with frozen coefficients
-    /// its symbol lies between 0 and that of `Δ`, which peaks at `4 · Σ_a 1/h_a²`.
-    /// Euler is stable while `dt` times the symbol is at most 2.
+    /// is then a weighted mean of old ones.
     ///
     /// A longer step is taken as several equal ones rather than cut short, so an
     /// image is smoothed for the time asked for whatever its spacing. A step
@@ -41,20 +38,38 @@ impl StableSteps {
     /// If the step is negative or not finite, or needs more than 1024 parts. The
     /// default step of 0.0625 mm² does below a spacing of about 0.02 mm.
     pub(crate) fn new(time_step: f64, dims: [usize; 3], spacing: [f64; 3]) -> Result<Self> {
-        let rate = dims
-            .iter()
-            .zip(spacing)
-            .filter(|(extent, _)| **extent > 1)
-            .map(|(_, h)| 2.0 / (h * h))
-            .sum();
-        Self::at_rate(time_step, rate)
+        Self::at_rate(time_step, axis_rates(dims, spacing).sum())
+    }
+
+    /// As [`Self::new`], for curvature flow `∂I/∂t = ΔI − I_nn`, which allows a longer
+    /// step because it does not diffuse along the gradient `n`:
+    ///
+    /// ```text
+    /// dt ≤ 1 / (2 · (Σ_a 1/h_a² − min_a 1/h_a²))
+    /// ```
+    ///
+    /// With frozen coefficients its symbol lies between 0 and four times that
+    /// difference, which it reaches for a checkerboard with `n` along the axis of the
+    /// largest spacing. Euler is stable while `dt` times the symbol is at most 2. On
+    /// noise with equal spacings, ITK's `CurvatureFlowImageFilter` decays at this
+    /// limit and grows 10 % above it.
+    pub(crate) fn for_curvature_flow(
+        time_step: f64,
+        dims: [usize; 3],
+        spacing: [f64; 3],
+    ) -> Result<Self> {
+        let rates = || axis_rates(dims, spacing).enumerate();
+        let smallest = rates().min_by(|a, b| a.1.total_cmp(&b.1));
+        let smallest = smallest.map(|(axis, _)| axis);
+        // Left out of the sum rather than subtracted, because the sum may be infinite.
+        let others = rates().filter(|(axis, _)| Some(*axis) != smallest);
+        Self::at_rate(time_step, others.map(|(_, rate)| rate).sum())
     }
 
     /// Split `time_step` into the fewest equal parts no longer than `1 / rate`.
     ///
-    /// `rate` is the sum of the weights that one update takes from a value, per
-    /// unit of time. While a step times that rate is at most 1, the update keeps a
-    /// weight for the old value that is not negative.
+    /// `rate` is half the largest symbol of the scheme: the sum of the weights that
+    /// one update takes from a value, per unit of time, for a scheme that averages.
     ///
     /// # Errors
     ///
@@ -63,7 +78,7 @@ impl StableSteps {
         if !(time_step.is_finite() && time_step >= 0.0) {
             bail!("time step must be finite and not negative, got {time_step}");
         }
-        let parts = (time_step * rate).ceil().max(1.0);
+        let parts = (time_step * rate).ceil();
         if parts.is_nan() || parts > MAX_SUB_STEPS {
             bail!(
                 "time step {time_step} is {parts:.0} times the stable step {:.3e} on this voxel \
@@ -71,11 +86,19 @@ impl StableSteps {
                 rate.recip()
             );
         }
+        let parts = parts.max(1.0);
         Ok(Self {
             count: parts as usize,
             dt: time_step / parts,
         })
     }
+}
+
+/// `2/h²` for each axis with more than one voxel.
+fn axis_rates(dims: [usize; 3], spacing: [f64; 3]) -> impl Iterator<Item = f64> {
+    let axes = dims.into_iter().zip(spacing);
+    axes.filter(|(extent, _)| *extent > 1)
+        .map(|(_, h)| 2.0 / (h * h))
 }
 
 #[cfg(test)]
@@ -104,6 +127,25 @@ mod tests {
     #[test]
     fn an_axis_with_one_voxel_does_not_limit_the_step() {
         assert_eq!(steps(0.25, [1, 9, 9], [0.01, 1.0, 1.0]), (1, 0.25));
+    }
+
+    #[test]
+    fn curvature_flow_allows_a_longer_step() {
+        let parts = |time_step, dims, h| {
+            let steps = StableSteps::for_curvature_flow(time_step, dims, h);
+            steps.expect("splittable").count
+        };
+        assert_eq!(parts(0.25, [9; 3], [1.0; 3]), 1);
+        assert_eq!(parts(0.2501, [9; 3], [1.0; 3]), 2);
+        // Diffusion within the image plane remains: 1/(2·(1/0.25 + 1/0.25)).
+        assert_eq!(parts(0.0625, [9; 3], [3.0, 0.5, 0.5]), 1);
+        assert_eq!(parts(0.063, [9; 3], [3.0, 0.5, 0.5]), 2);
+        // Along a single line of voxels every level set is flat.
+        assert_eq!(parts(10.0, [1, 1, 9], [1.0; 3]), 1);
+        // A spacing of zero or NaN is still an error.
+        for h in [[0.0; 3], [0.0, 1.0, 1.0], [1.0, f64::NAN, 1.0]] {
+            assert!(StableSteps::for_curvature_flow(0.1, [9; 3], h).is_err());
+        }
     }
 
     #[test]
