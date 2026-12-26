@@ -85,7 +85,7 @@ impl<'a> Stencil<'a> {
         }
     }
 
-    /// Signed distance update with the same boundary rule as evolution.
+    /// Signed distance update with one-sided slopes at missing neighbours.
     #[inline]
     pub(crate) fn redistance(&self, spacing: [f64; 3], limit: Option<f64>) -> f64 {
         let neighbours = [0, 1, 2].map(|a| {

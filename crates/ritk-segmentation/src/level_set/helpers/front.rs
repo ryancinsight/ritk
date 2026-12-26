@@ -127,7 +127,15 @@ impl Bounds {
 fn flat_row(field: &[f64], grid: Grid, z: usize, y: usize, start: usize) -> bool {
     let [nz, ny, nx] = grid.dims;
     let value = field[start];
-    let same = |i: usize| field[i..i + nx].iter().all(|&v| v == value);
+    let same = |i: usize| {
+        let row = &field[i..i + nx];
+        if row[0] != value || row[nx / 2] != value {
+            return false;
+        }
+        // A reduction over the row lets the compiler compare several
+        // neighbouring samples at once, with no approximate equality.
+        row.iter().fold(true, |equal, &v| equal & (v == value))
+    };
     same(start)
         && (y == 0 || same(start - nx))
         && (y + 1 == ny || same(start + nx))
@@ -136,7 +144,8 @@ fn flat_row(field: &[f64], grid: Grid, z: usize, y: usize, start: usize) -> bool
 }
 
 /// Evolve `phi` under `rate` until `M` reports convergence or
-/// `schedule.max_iterations` have elapsed.
+/// `schedule.max_iterations` have elapsed. The supplied geometric rate
+/// must vanish when all six axial differences are zero.
 ///
 /// # Errors
 ///
@@ -251,6 +260,14 @@ pub(super) fn maintain_distance(phi: &mut [f64], next: &mut [f64], grid: Grid) {
             ny * nx,
             |z, slice| {
                 for (y, row) in slice.chunks_exact_mut(nx).enumerate() {
+                    // A saturated row surrounded by the same plateau has
+                    // no cut edge. Its unit-speed arrival would exceed the
+                    // cap, so every pass maps the row back to itself.
+                    let start = (z * ny + y) * nx;
+                    if src[start].abs() == limit && flat_row(src, grid, z, y, start) {
+                        row.fill(src[start]);
+                        continue;
+                    }
                     for (x, out) in row.iter_mut().enumerate() {
                         let stencil = Stencil::new(src, grid, [z, y, x]);
                         *out = stencil.redistance(spacing, initial).clamp(-limit, limit);
