@@ -1,4 +1,5 @@
 use clap::Args;
+use ritk_filter::vesselness::LineMeasure;
 use ritk_filter::SpacingMode;
 use std::path::PathBuf;
 
@@ -177,9 +178,28 @@ pub struct VesselnessArgs {
     #[arg(long, default_value = "2.0", value_name = "FLOAT")]
     pub alpha2: f64,
     /// Use Sato's generalised line measure (1998, eq. 16) with these exponents and
-    /// α instead of α₁ and α₂, for example `0.5,1,0.25`.
+    /// α instead of α₁ and α₂. The paper recommends `1,1,0.25`, or `0.5,0.5,0.25`
+    /// where cross-sections vary in shape.
     #[arg(long, value_name = "G23,G12,ALPHA", value_delimiter = ',', num_args = 1..=3)]
     pub generalized_line: Vec<f64>,
+}
+
+impl VesselnessArgs {
+    /// The line measure these flags select.
+    pub(super) fn line_measure(&self) -> anyhow::Result<LineMeasure> {
+        Ok(match *self.generalized_line {
+            [] => LineMeasure::Gaussian {
+                alpha1: self.alpha,
+                alpha2: self.alpha2,
+            },
+            [gamma23, gamma12, alpha] => LineMeasure::Generalized {
+                gamma23,
+                gamma12,
+                alpha,
+            },
+            _ => anyhow::bail!("--generalized-line takes three values: G23,G12,ALPHA"),
+        })
+    }
 }
 
 /// Edge parameters (bilateral, canny). Distinct field names avoid

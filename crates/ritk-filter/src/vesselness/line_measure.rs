@@ -31,8 +31,9 @@ pub enum LineMeasure {
     ///                                   w = 1 − α·λ₁/|λ₂|   for 0 < λ₁ < |λ₂|/α
     /// ```
     ///
-    /// and zero for larger `λ₁`. The paper plots `α = 0.25` with exponents of 0.5
-    /// and 1. With both exponents at 0 the measure is `|λ₃|`.
+    /// and zero for larger `λ₁`. The paper recommends both exponents at 1 with
+    /// `α = 0.25` (§4.2), and a `γ₂₃` of 0.5 where cross-sections vary in shape.
+    /// With both exponents at 0 the measure is `|λ₃|`.
     Generalized {
         /// `γ₂₃`: how strongly a flat cross-section counts against a line.
         gamma23: f64,
@@ -84,15 +85,18 @@ impl LineMeasure {
         Ok(())
     }
 
-    /// The measure of eigenvalues in any order.
+    /// The measure of eigenvalues in any order, and zero if one of them is NaN.
     #[inline]
     #[must_use]
     pub fn evaluate(&self, eigenvalues: [f64; 3]) -> f64 {
+        if eigenvalues.iter().any(|value| value.is_nan()) {
+            return 0.0;
+        }
         let [a, b, c] = eigenvalues;
         let (low, high) = (a.min(b), a.max(b));
         // λ₁ ≥ λ₂ ≥ λ₃
         let [l1, l2, l3] = [high.max(c), high.min(c).max(low), low.min(c)];
-        if l2.is_nan() || l2 >= 0.0 {
+        if l2 >= 0.0 {
             return 0.0;
         }
         let across = -l2;
@@ -163,6 +167,14 @@ mod tests {
         ] {
             let got = measure.evaluate(eigenvalues);
             assert!((got - expected).abs() < 1e-12, "{eigenvalues:?}: {got}");
+        }
+    }
+
+    #[test]
+    fn a_nan_eigenvalue_scores_zero() {
+        let nan = f64::NAN;
+        for eigenvalues in [[nan, -1.0, -2.0], [-1.0, nan, -2.0], [-1.0, -2.0, nan]] {
+            assert_eq!(LineMeasure::default().evaluate(eigenvalues), 0.0);
         }
     }
 

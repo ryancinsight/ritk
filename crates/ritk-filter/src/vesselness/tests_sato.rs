@@ -175,8 +175,8 @@ fn test_sphere_lower_response_than_tube() {
 
 // ── Test 3 ────────────────────────────────────────────────────────────────
 
-/// With `bright_tubes = true`, a dark tube (intensity 0, background 1)
-/// must produce near-zero response everywhere.
+/// With `VesselPolarity::Bright`, a dark tube (intensity 0, background 1) must
+/// produce near-zero response everywhere.
 #[test]
 fn test_dark_tube_rejected_by_bright_gate() {
     const N: usize = 24;
@@ -201,6 +201,29 @@ fn test_dark_tube_rejected_by_bright_gate() {
         max_resp < 0.05,
         "bright-gate must reject dark tube; max response = {max_resp:.6}"
     );
+}
+
+/// `VesselPolarity::Dark` scores a dark tube as `Bright` scores its negative.
+#[test]
+fn test_dark_polarity_scores_the_negative_image() {
+    const N: usize = 24;
+    let response = |sign: f32, polarity| -> Vec<f32> {
+        let tube = make_tube(N, N, N, 12.0, 12.0, 2.5);
+        let values = tube.iter().map(|&value| sign * value).collect();
+        let filter = SatoLineFilter::new(SatoConfig {
+            scales: vec![1.5],
+            measure: LineMeasure::default(),
+            polarity,
+        });
+        let output = filter.apply(&make_image(values, [N, N, N]));
+        output.expect("valid input").data().to_vec().expect("host")
+    };
+    let bright = response(1.0, VesselPolarity::Bright);
+    assert!(bright[(12 * N + 12) * N + 12] > 0.1);
+    let dark = response(-1.0, VesselPolarity::Dark);
+    let gap = bright.iter().zip(&dark).map(|(b, d)| (b - d).abs());
+    let gap = gap.fold(0.0_f32, f32::max);
+    assert!(gap < 1e-6, "largest difference {gap:e}");
 }
 
 // ── Test 4 ────────────────────────────────────────────────────────────────

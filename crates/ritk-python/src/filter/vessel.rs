@@ -109,7 +109,8 @@ pub fn frangi_vesselness(
 ///     "dark" detects dark tubes on bright background.
 /// alpha2: Tolerance α₂ towards dips along a line. Default 2.0, as in ITK.
 /// generalized: (gamma23, gamma12, alpha) selects the generalised line measure of
-///     the paper (eq. 16) instead of alpha and alpha2, for example (0.5, 1.0, 0.25).
+///     the paper (eq. 16) instead of alpha and alpha2. The paper recommends
+///     (1.0, 1.0, 0.25), or (0.5, 0.5, 0.25) where cross-sections vary in shape.
 ///
 /// Returns:
 /// Line-enhanced PyImage with identical shape and metadata.

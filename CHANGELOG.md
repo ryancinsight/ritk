@@ -62,7 +62,8 @@
 
 ### Fixed
 
-- [minor] **Behaviour change:** the Sato line filter suppresses blobs. A bright ball scored as high as a vessel; it now scores 0.14 of one, and a dip along a vessel costs less than before. The values match ITK's `Hessian3DToVesselnessMeasureImageFilter` to 1e-9. `SatoConfig::measure` replaces `alpha`, which had no counterpart in either paper; `--alpha` and Python's `alpha` are now ITK's α₁ (#1245).
+- [minor] **Behaviour change:** the Sato line filter suppresses blobs. The middle of a bright ball scored about as high as a vessel; it now scores about a tenth of one, and its flanks about half. A dip along a vessel costs less than before. The line measure is the one of ITK's `Hessian3DToVesselnessMeasureImageFilter`. `SatoConfig::measure` replaces `alpha`, which was the paper's γ₂₃ without the term for change along the line; `--alpha` and Python's `alpha` are now ITK's α₁ (#1245).
+- [patch] The Frangi and Sato filters find the eigenvalues of a faint image, such as one in units of 1e-16, instead of three equal ones (#1245).
 
 ### Changed
 

@@ -188,7 +188,7 @@ pub(super) fn run_curvature(args: &FilterArgs) -> Result<()> {
 
 // -- Sato line filter ---------------------------------------------------------
 pub(super) fn run_sato(args: &FilterArgs) -> Result<()> {
-    use ritk_filter::vesselness::{LineMeasure, SatoConfig, SatoLineFilter};
+    use ritk_filter::vesselness::{SatoConfig, SatoLineFilter};
 
     let input_format = infer_format(&args.input)
         .ok_or_else(|| anyhow!("Cannot infer input format: {}", args.input.display()))?;
@@ -208,21 +208,9 @@ pub(super) fn run_sato(args: &FilterArgs) -> Result<()> {
         scales
     };
 
-    let measure = match *args.vesselness.generalized_line {
-        [] => LineMeasure::Gaussian {
-            alpha1: args.vesselness.alpha,
-            alpha2: args.vesselness.alpha2,
-        },
-        [gamma23, gamma12, alpha] => LineMeasure::Generalized {
-            gamma23,
-            gamma12,
-            alpha,
-        },
-        _ => anyhow::bail!("--generalized-line takes three values: G23,G12,ALPHA"),
-    };
     let config = SatoConfig {
         scales,
-        measure,
+        measure: args.vesselness.line_measure()?,
         polarity: ritk_filter::vesselness::VesselPolarity::Bright,
     };
     let filter = SatoLineFilter::new(config);
