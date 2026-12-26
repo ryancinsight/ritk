@@ -17,9 +17,9 @@ mod tool_state;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use annotation::ImageMeasurementScale;
 pub use annotation::{
     Annotation, AnnotationLocation, MeasurementError, PatientLength, PixelLength,
 };
+pub(crate) use annotation::{ImageMeasurementScale, RoiIntensity};
 pub use point::{ImagePoint, ViewportOffset};
 pub use tool_state::{PolygonKind, RoiKind, ToolState};

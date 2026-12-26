@@ -1,5 +1,6 @@
 //! Admitted ROI intensities, with stored padding refused before the moments.
 
+use super::MeasurementError;
 use eunomia::FloatElement;
 
 /// Admitted ROI intensities plus the count of stored padding samples refused.
@@ -40,6 +41,26 @@ impl RoiIntensity {
             count: summary.count,
             excluded: summary.excluded,
         }
+    }
+
+    /// Returns the statistics if every value is finite.
+    ///
+    /// # Errors
+    ///
+    /// [`MeasurementError::NonFiniteResult`] naming `kind` otherwise, which
+    /// includes an ROI that admits no sample.
+    pub(crate) fn finite(self, kind: &'static str) -> Result<Self, MeasurementError> {
+        [
+            self.mean,
+            self.standard_deviation,
+            self.min,
+            self.max,
+            self.area_mm2,
+        ]
+        .iter()
+        .all(|value| value.is_finite())
+        .then_some(self)
+        .ok_or(MeasurementError::NonFiniteResult { kind })
     }
 }
 
