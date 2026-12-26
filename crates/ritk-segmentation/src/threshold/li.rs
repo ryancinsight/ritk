@@ -18,9 +18,14 @@
 //!    μ_f(t) = Σ_{i=ht+1}^{N-1} c\[i\]·h\[i\] / Σ_{i=ht+1}^{N-1} h\[i\] − bin_min
 //!    t_{n+1} = (μ_b − μ_f) / (ln μ_b − ln μ_f) + bin_min
 //!    where `ht` is the bin index containing `t_n` and `c[i]` is the bin centre.
-//! 5. Converge when |t_{n+1} − t_n| ≤ max(1e-6 · (x_max − x_min), ε) or `max_iterations` reached.
+//! 5. Converge when |t_{n+1} − t_n| ≤ 1e-6 · (x_max − x_min) or `max_iterations` reached.
 //! 6. Convert the converged threshold to the centre of its enclosing bin under
 //!    ITK histogram geometry (see `auto_threshold`).
+//!
+//! Nothing depends on the unit of intensity, so `t(k·I) = k·t(I)` for `k > 0`.
+//! ITK's `LiThresholdCalculator` instead rounds every iterate to an integer and
+//! stops within 0.5. That is harmless on images spanning many integers, and puts
+//! the threshold of an image in `[0, 1]` into its lowest bin (#1180).
 //!
 //! # Complexity
 //!
@@ -44,8 +49,8 @@ use super::auto_threshold::{
 
 /// Li's minimum cross-entropy thresholding.
 ///
-/// Iteratively refines a threshold by computing the midpoint of the
-/// foreground and background conditional means until convergence.
+/// Iteratively replaces the threshold by the logarithmic mean of the background
+/// and foreground means until it settles.
 #[derive(Debug, Clone)]
 pub struct LiThreshold {
     /// Number of equally-spaced histogram bins. Default 256.
@@ -129,12 +134,11 @@ impl AutoThreshold for LiThreshold {
     /// 1. `mean = Σ c[i]·f[i] / Σ f[i]`; initialise `new = mean`, `old = NaN`.
     /// 2. `bin_min = min(x_min, 0)` (shift applied before the logs so they are
     ///    defined for non-positive intensities).
-    /// 3. Loop while `|new − old| > tol`, where `tol = max(1e-6 · (x_max − x_min), ε)`:
+    /// 3. Loop while `|new − old| > 1e-6 · (x_max − x_min)`:
     ///    - `ht` = bin index containing `old`.
     ///    - `μ_b` = mean centre of bins `[0, ht]`, `μ_f` = mean centre of bins
     ///      `(ht, N)`; both shifted by `−bin_min`.
-    ///    - `new = (μ_b − μ_f) / (ln μ_b − ln μ_f) + bin_min` (no integer rounding,
-    ///      so the threshold is scale-equivariant on float images, #1180).
+    ///    - `new = (μ_b − μ_f) / (ln μ_b − ln μ_f) + bin_min`.
     /// 4. Return the centre of the bin containing the converged `new`
     ///    (ITK `GetMeasurement(ht)`).
     fn compute_threshold(&self, hist: &[u32], n_bins: usize, x_min: f32, x_max: f32) -> f32 {
@@ -167,10 +171,7 @@ impl AutoThreshold for LiThreshold {
         // Shift means by bin_min = min(x_min, 0) so the logarithms are defined
         // when intensities are non-positive.
         let bin_min = x_lo.min(0.0);
-        let eps = f64::EPSILON;
-        // Relative convergence tolerance so float images (e.g. [0, 1]) are not
-        // terminated prematurely by a hard-coded 0.5 intensity tolerance (#1180).
-        let tol = (1e-6 * (x_hi - x_lo)).max(eps);
+        let tol = 1e-6 * (x_hi - x_lo);
 
         let mut new_thresh = total_cf / total; // global mean intensity
         let mut old_thresh = f64::NAN;
@@ -196,13 +197,9 @@ impl AutoThreshold for LiThreshold {
                 break;
             }
 
-            let temp = if (mean_back - mean_obj).abs() < eps {
-                mean_back
-            } else {
-                (mean_back - mean_obj) / (mean_back.ln() - mean_obj.ln())
-            };
-
-            new_thresh = temp + bin_min;
+            // Every background bin lies below every foreground one, so the means
+            // differ.
+            new_thresh = (mean_back - mean_obj) / (mean_back.ln() - mean_obj.ln()) + bin_min;
         }
 
         // Return the centre of the bin containing the converged threshold.

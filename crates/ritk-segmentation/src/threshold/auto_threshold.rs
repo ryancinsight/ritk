@@ -280,7 +280,7 @@ pub(crate) fn threshold_from_slice<A: AutoThreshold + ?Sized>(algo: &A, slice: &
     };
 
     // Degenerate: constant image has no separable classes.
-    if (x_max - x_min).abs() < f32::EPSILON {
+    if x_max <= x_min {
         return x_min;
     }
 
