@@ -64,6 +64,10 @@
 
 ## ritk-filter (unreleased)
 
+### Added
+
+- [minor] `StableSteps` splits an explicit time step into the fewest equal parts that are stable, for a grid spacing or for a given rate (#1215, #1191).
+
 ### Changed
 
 - [patch] CLAHE filters the slices of a volume in parallel and writes them straight into the output. The slice count was compared with a threshold of 1024, so clinical volumes always ran on one thread (#1473). A 48×512×512 volume takes 145 ms instead of 399 ms on two cores, with identical output bits.
@@ -79,6 +83,20 @@
 - [minor] **Behaviour change:** `MinMaxCurvatureFlowImageFilter` and `BinaryMinMaxCurvatureFlowImageFilter` advance by `time_step`. They divided it by the squared stencil radius, as released ITK does, so the default radius of 2 smoothed 4 times less than asked (#1246).
 - [minor] **Behaviour change:** `MinMaxCurvatureFlowImageFilter` takes its 3-D threshold from samples perpendicular to the gradient. For radii of 2 or more, or a gradient towards −x, the sampled directions were wrong, as in released ITK (#1246).
 - [minor] **Behaviour change:** `CurvatureFlowImageFilter`, the min/max curvature-flow filters and Perona–Malik diffusion split a `time_step` that is too long for the voxel spacing into stable parts. Below about 0.6 mm the default steps made noise grow instead of smoothing it. A step that would need more than 1024 parts, or is not finite, is an error (#1215).
+
+## ritk-segmentation (unreleased)
+
+### Changed
+
+- [patch] Geodesic active contour, shape detection, threshold and Laplacian level sets update φ in parallel and in one pass. The slice count was compared with a threshold of 1024, so the update ran on one thread (#1473). 40 iterations on a 96³ volume take 0.57 s instead of 0.88 s on two cores, with two volume-sized buffers per solver step instead of seven.
+
+### Fixed
+
+- [minor] **Behaviour change:** these four level sets move their front with the upwind gradient of Osher and Sethian (1988), as ITK does. With a central difference two fronts that met stayed one voxel apart for ever, and a front never split (#1191).
+- [minor] **Behaviour change:** they work in millimetres. Curvature, front speed, the edge map and `sigma` follow the image spacing, and `edge_k` is an intensity per millimetre. Results on 1 mm voxels change only through the upwind gradient. A time step too long for the spacing is split into stable parts; the default step diverged on voxels finer than about 0.5 mm. Chan–Vese still works in voxels (#1191).
+- [minor] **Behaviour change:** the Li, Huang and Kittler–Illingworth thresholds no longer depend on the unit of intensity. They rounded to whole intensities or compared with fixed constants, as ITK does, so an image in [0, 1] got a Li threshold in its lowest bin and was all foreground (#1180).
+- [minor] An image is treated as constant only if it is. Every automatic threshold and multi-Otsu called a range below 1.2e-7 constant, such as a diffusivity map in m²/s (#1180).
+- [minor] **Behaviour change:** Huang's threshold counts the lowest bin in the class means, as the paper does. ITK leaves it out, which ignored the padding of a CT and put the threshold above the soft tissue (#1180).
 
 ## ritk-statistics and ritk-segmentation (unreleased)
 
@@ -98,7 +116,7 @@
 ### Fixed
 
 - [minor] **Behaviour change:** every Demons variant takes its step in physical units and then converts it to voxels. A step in millimetres was added to a displacement in voxels, so 3 mm voxels overshot threefold along their thick axis and 0.5 mm voxels fell short by half. One step of the classic and the symmetric variant now matches SimpleITK within 1e-5 voxel on uneven voxels, and on 1 mm voxels only the symmetric variant changes. `max_step_length` stays a length in voxels. SyN, LDDMM and B-spline FFD still have the mismatch (#1177).
-- [minor] **Behaviour change:** symmetric Demons takes the Gauss–Newton step of its paper and of ITK. It combined the sum of the two gradients with the square of their mean, which made small steps twice too long (#1177).
+- [minor] **Behaviour change:** symmetric Demons takes the Gauss–Newton step of its paper and of ITK. It combined the sum of the two gradients with the square of their mean, which made small steps twice too long. Large deformations now take more iterations at the default settings (#1177).
 
 ## ritk-tractography (unreleased)
 
