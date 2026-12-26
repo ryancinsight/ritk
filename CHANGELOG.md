@@ -118,6 +118,18 @@
 - [minor] **Behaviour change:** every Demons variant takes its step in physical units and then converts it to voxels. A step in millimetres was added to a displacement in voxels, so 3 mm voxels overshot threefold along their thick axis and 0.5 mm voxels fell short by half. One step of the classic and the symmetric variant now matches SimpleITK within 1e-5 voxel on uneven voxels, and on 1 mm voxels only the symmetric variant changes. `max_step_length` stays a length in voxels. SyN, LDDMM and B-spline FFD still have the mismatch (#1177).
 - [minor] **Behaviour change:** symmetric Demons takes the Gauss–Newton step of its paper and of ITK. It combined the sum of the two gradients with the square of their mean, which made small steps twice too long. Large deformations now take more iterations at the default settings (#1177).
 
+## ritk-diffusion (unreleased)
+
+### Added
+
+- [minor] `CsdEstimator` prepares constrained spherical deconvolution for one acquisition, so that a voxel no longer rebuilds its matrices. A voxel of 64 directions at degree 8 takes 0.34 ms (#1220).
+
+### Fixed
+
+- [minor] **Behaviour change:** constrained spherical deconvolution penalises negative fODF amplitudes, as Tournier et al. (2007) do. It required the harmonic coefficients to be positive, which no fibre away from the z axis satisfies: a fibre along x was reported 79° off. The result matches DIPY's `csdeconv` to 1e-7 with the same penalty, for which RITK uses the weight of MRtrix3. `FodField::coefficients` can be negative (#1220).
+- [minor] **Behaviour change:** NODDI's extra-neurite signal is the dispersed, hindered tensor of Zhang et al. (2012) with their tortuosity. It was an isotropic ball, which moved anisotropy into the dispersion index and signal into free water: 0.30 came out as 0.17, and 0.10 as 0.24 (#1223).
+- [patch] NODDI averages over neurite directions in coordinates around the fibre, with errors below 1e-5. The fixed 300 directions were off by 1 % of the signal at a dispersion index of 0.02 and by 6 % at 0.005 (#1223).
+
 ## ritk-tractography (unreleased)
 
 ### Added

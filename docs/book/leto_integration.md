@@ -63,8 +63,8 @@ use leto::{Array1, Array2};
 // DTI: one design matrix per voxel (N_dwi x 6)
 let design: Array2<f64> = Array2::zeros([n_dwi, 6]);
 
-// CSD: non-negative fODF coefficients
-let coefficients: Array1<f64> = result.solution;
+// CSD: the projected signal that each constrained solve starts from
+let projected: Array1<f64> = Array1::from_vec(n_coefficients, projected)?;
 ```
 
 ### Construction
@@ -242,7 +242,7 @@ The mapping between model and Leto constructs is uniform:
 |---|---|---|---|---|
 | DTI | `Array2<f64>` (N×6 Voigt) | `Array1<f64>` (log signals) | `solve_least_squares` | `Array1<f64>` (6 tensor elements) |
 | ODF | `Array2<f64>` (augmented, N+K×K) | `Array1<f64>` (augmented RHS) | `solve_least_squares` | `Array1<f64>` (K SH coefficients) |
-| CSD | `Array2<f64>` (N×K deconvolution) | `Array1<f64>` (signals) | `nnls` | `Array1<f64>` (K non-negative coeffs) |
+| CSD | `Array2<f64>` (K×K normal matrix) | `Array1<f64>` (projected signals) | `cholesky_decompose` | `Array1<f64>` (K SH coefficients) |
 
 ## Iterators
 
