@@ -16,9 +16,8 @@ fn image(
     origin: [f64; 3],
     direction: Direction<3>,
 ) -> Image<f32, B, 3> {
-    let device = Default::default();
-    let tensor = Tensor::<f32, B>::from_slice_on(shape, data, &device)
-        .expect("test fixture tensor build failed");
+    let tensor =
+        Tensor::<f32, B>::from_slice(shape, data).expect("test fixture tensor build failed");
     Image::new(tensor, Point::new(origin), Spacing::new(spacing), direction).expect("valid image")
 }
 
