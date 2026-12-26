@@ -32,17 +32,14 @@
 //! [Zhang et al. (2012)](https://doi.org/10.1016/j.neuroimage.2012.03.072)
 
 use aequitas::systems::si::quantities::MassDiffusivity;
-use coeus_optim::{
-    levenberg_marquardt, LeastSquaresProblem, LeastSquaresReport, LevenbergMarquardtConfig,
-    ProblemError,
-};
+use coeus_optim::{levenberg_marquardt, LevenbergMarquardtConfig};
 use ritk_diffusion_scheme::{
     diffusivity_from_mm2_per_s, DiffusionWeighting, GradientFrame, GradientScheme,
 };
 
-#[expect(dead_code, reason = "the fit moves here in the next commit")]
 mod fit;
 mod watson;
+use fit::{NoddiProblem, Sample, Tissue};
 use watson::Watson;
 
 // ── Biophysical constants ─────────────────────────────────────────────────────
@@ -59,18 +56,10 @@ fn d_iso() -> MassDiffusivity<f64> {
     diffusivity_from_mm2_per_s(3.0e-3)
 }
 
-/// Number of free parameters: `f_intra, f_iso, ODI, θ, φ`.
-const PARAM_COUNT: usize = 5;
-
-/// Parameter vector offsets.
-const F_INTRA: usize = 0;
-const F_ISO: usize = 1;
-const ODI: usize = 2;
-const THETA: usize = 3;
-const PHI: usize = 4;
-
-/// Machine-epsilon-derived finite-difference step scale.
-const FD_EPS: f64 = 1.4901161193847656e-8; // √(f64::EPSILON)
+/// Most restarts of the solver from its own result, and the relative gain in cost
+/// below which none follows.
+const RESTARTS: usize = 5;
+const RESTART_GAIN: f64 = 1e-6;
 
 // ── Error ─────────────────────────────────────────────────────────────────────
 
@@ -239,7 +228,8 @@ impl NoddiFit {
         self.iterations
     }
 
-    /// `‖Jᵀr‖_∞` at the returned parameters.
+    /// `‖Jᵀr‖_∞` at the solution, with signals as shares of `S₀`. A parameter held at
+    /// its limit does not count.
     #[must_use]
     pub const fn gradient_norm(&self) -> f64 {
         self.gradient_norm
@@ -305,16 +295,10 @@ fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-/// Compute the fibre direction unit vector from spherical coordinates.
-fn sph_to_dir(theta: f64, phi: f64) -> [f64; 3] {
-    let sin_theta = theta.sin();
-    [sin_theta * phi.cos(), sin_theta * phi.sin(), theta.cos()]
-}
-
 /// Convert ODI ∈ [0, 1] to Watson concentration κ.
 ///
-/// The domain is clamped to `[ODI_MIN, ODI_MAX]` to keep κ in a range
-/// where the bundle is neither a line nor uniform.
+/// The domain is clamped to keep κ in a range where the bundle is neither a line
+/// nor uniform.
 fn odi_to_kappa(odi: f64) -> f64 {
     const ODI_MIN: f64 = 0.005;
     const ODI_MAX: f64 = 0.995;
@@ -355,141 +339,6 @@ impl Compartments {
     }
 }
 
-/// Compute a sensible finite-difference step for parameter `p`.
-fn fd_step(p: f64) -> f64 {
-    p.abs().max(1.0) * FD_EPS
-}
-
-// ── Watson NODDI Problem for Levenberg-Marquardt ──────────────────────────────
-
-/// The Watson NODDI model wrapped as a [`LeastSquaresProblem<f64>`].
-///
-/// Parameters: `[f_intra, f_iso, ODI, θ, φ]`.  Each residual is
-/// `S_i − S_model(b_i, g_i; p)`.
-struct WatsonNoddiProblem {
-    weightings: Vec<DiffusionWeighting>,
-    directions: Vec<[f64; 3]>,
-    signals: Vec<f64>,
-    baseline: f64,
-}
-
-impl WatsonNoddiProblem {
-    fn b_d_parallel(&self, index: usize) -> f64 {
-        *self.weightings[index]
-            .attenuation_exponent(d_parallel())
-            .as_base()
-    }
-
-    fn compartments(&self, index: usize, watson: &Watson, f_intra: f64) -> Compartments {
-        let b_d_iso = *self.weightings[index]
-            .attenuation_exponent(d_iso())
-            .as_base();
-        Compartments::new(
-            watson,
-            self.directions[index],
-            self.b_d_parallel(index),
-            b_d_iso,
-            f_intra,
-        )
-    }
-}
-
-impl LeastSquaresProblem<f64> for WatsonNoddiProblem {
-    fn residual_count(&self) -> usize {
-        self.signals.len()
-    }
-
-    fn parameter_count(&self) -> usize {
-        PARAM_COUNT
-    }
-
-    fn residuals(&self, parameters: &[f64], residuals: &mut [f64]) -> Result<(), ProblemError> {
-        let (f_intra, f_iso) = (parameters[F_INTRA], parameters[F_ISO]);
-        let axis = sph_to_dir(parameters[THETA], parameters[PHI]);
-        let watson = Watson::new(axis, odi_to_kappa(parameters[ODI]));
-        for (i, slot) in residuals.iter_mut().enumerate() {
-            let predicted = self.compartments(i, &watson, f_intra).mix(f_intra, f_iso);
-            *slot = self.signals[i] - self.baseline * predicted;
-        }
-        Ok(())
-    }
-
-    fn jacobian(&self, parameters: &[f64], jacobian: &mut [f64]) -> Result<(), ProblemError> {
-        let f_intra = parameters[F_INTRA];
-        let f_iso = parameters[F_ISO];
-        let odi = parameters[ODI];
-        let theta = parameters[THETA];
-        let phi = parameters[PHI];
-        let watson = Watson::new(sph_to_dir(theta, phi), odi_to_kappa(odi));
-
-        // ── Analytic columns: f_intra, f_iso ──────────────────────────────
-        for (i, row) in jacobian.chunks_exact_mut(PARAM_COUNT).enumerate() {
-            let signals = self.compartments(i, &watson, f_intra);
-            // The hindered signal depends on f_intra through the tortuosity, which
-            // is held at the ends of [0, 1].
-            let tortuosity = if (0.0..=1.0).contains(&f_intra) {
-                let misalignment = 1.0 - watson.alignment(self.directions[i]);
-                signals.extra * self.b_d_parallel(i) * misalignment
-            } else {
-                0.0
-            };
-            // ∂r/∂f_intra = −S₀·(1 − f_iso)·(A_ic − A_ec + (1 − f_intra)·∂A_ec/∂f_intra)
-            row[F_INTRA] = -self.baseline
-                * (1.0 - f_iso)
-                * (signals.intra - signals.extra + (1.0 - f_intra) * tortuosity);
-            // ∂r/∂f_iso = S₀·(f_intra·A_ic + (1 − f_intra)·A_ec − A_iso)
-            row[F_ISO] = self.baseline * (signals.tissue(f_intra) - signals.iso);
-        }
-
-        // ── Finite-difference columns: ODI, θ, φ ──────────────────────────
-        let mut r_plus = vec![0.0; self.signals.len()];
-        let mut r_minus = vec![0.0; self.signals.len()];
-
-        // ODI
-        let h = fd_step(odi);
-        let mut p_plus = parameters.to_vec();
-        p_plus[ODI] = (odi + h).clamp(0.0, 1.0);
-        let mut p_minus = parameters.to_vec();
-        p_minus[ODI] = (odi - h).clamp(0.0, 1.0);
-        self.residuals(&p_plus, &mut r_plus)?;
-        self.residuals(&p_minus, &mut r_minus)?;
-        let h_eff = p_plus[ODI] - p_minus[ODI];
-        for i in 0..self.signals.len() {
-            jacobian[i * PARAM_COUNT + ODI] = if h_eff > 1e-30 {
-                (r_plus[i] - r_minus[i]) / h_eff
-            } else {
-                0.0
-            };
-        }
-
-        // θ
-        let h = fd_step(theta);
-        let mut p_plus = parameters.to_vec();
-        p_plus[THETA] = theta + h;
-        let mut p_minus = parameters.to_vec();
-        p_minus[THETA] = theta - h;
-        self.residuals(&p_plus, &mut r_plus)?;
-        self.residuals(&p_minus, &mut r_minus)?;
-        for i in 0..self.signals.len() {
-            jacobian[i * PARAM_COUNT + THETA] = (r_plus[i] - r_minus[i]) / (2.0 * h);
-        }
-
-        // φ
-        let h = fd_step(phi);
-        let mut p_plus = parameters.to_vec();
-        p_plus[PHI] = phi + h;
-        let mut p_minus = parameters.to_vec();
-        p_minus[PHI] = phi - h;
-        self.residuals(&p_plus, &mut r_plus)?;
-        self.residuals(&p_minus, &mut r_minus)?;
-        for i in 0..self.signals.len() {
-            jacobian[i * PARAM_COUNT + PHI] = (r_plus[i] - r_minus[i]) / (2.0 * h);
-        }
-
-        Ok(())
-    }
-}
-
 // ── Estimation ────────────────────────────────────────────────────────────────
 
 /// Estimate NODDI parameters from one voxel's signals via
@@ -499,9 +348,12 @@ impl LeastSquaresProblem<f64> for WatsonNoddiProblem {
 /// the fibre with self-normalising weights, which avoids the confluent
 /// hypergeometric function ₁F₁ of its partition function.
 ///
-/// Initial guess: `f_intra = 0.5`, `f_iso = 0.0`, `ODI = 0.03`
-/// (near-perfect alignment), and the principal direction from the DTI
-/// PEV of a preliminary fit.
+/// The volume fractions stay in `[0, 1]` and the dispersion index between 0.005 and
+/// 0.995 throughout the fit, and the share of free water is the best one for the
+/// other parameters at every step. The fit starts from the best of 20 combinations
+/// of neurite density and dispersion along the principal direction of a DTI fit.
+/// Signals are fitted as shares of `S₀`, so the tolerances of the solver do not
+/// depend on the unit of the signal.
 ///
 /// # Errors
 ///
@@ -552,55 +404,55 @@ pub fn estimate_noddi(
         crate::dti::DtiConfig::new(config.b0_threshold()),
     )
     .map_err(|e| NoddiError::SolverFailed(format!("DTI initial fit failed: {e}")))?;
-    let pev = dti_tensor.principal_eigenvector();
-    let theta_init = pev[2].clamp(-1.0, 1.0).acos();
-    let phi_init = pev[1].atan2(pev[0]);
-
-    // ── Collect DWI acquisitions ──────────────────────────────────────────
-    let n_dwi = dwi_indices.len();
-    let mut weightings = Vec::with_capacity(n_dwi);
-    let mut directions = Vec::with_capacity(n_dwi);
-    let mut dwi_signals = Vec::with_capacity(n_dwi);
-
-    for &global_index in &dwi_indices {
-        let entry = &scheme.directions()[global_index];
-        weightings.push(entry.weighting());
-        directions.push(entry.direction().to_array());
-        dwi_signals.push(signals[global_index]);
+    // ── Levenberg-Marquardt ───────────────────────────────────────────────
+    let samples = dwi_indices
+        .iter()
+        .map(|&index| {
+            let entry = &scheme.directions()[index];
+            let exponent = |diffusivity| {
+                *entry
+                    .weighting()
+                    .attenuation_exponent(diffusivity)
+                    .as_base()
+            };
+            Sample {
+                gradient: entry.direction().to_array(),
+                b_d_parallel: exponent(d_parallel()),
+                water: (-exponent(d_iso())).exp(),
+                signal: signals[index] / baseline_signal,
+            }
+        })
+        .collect();
+    let problem = NoddiProblem::new(samples, dti_tensor.principal_eigenvector());
+    let solve = |start: &[f64]| {
+        levenberg_marquardt(&problem, start, config.lm_config())
+            .map_err(|error| NoddiError::SolverFailed(error.to_string()))
+    };
+    let mut report = solve(&problem.start())?;
+    // The solver may end beyond a limit, where a step back shows no gain until it
+    // crosses the limit. Going on from the limit itself settles that.
+    let mut iterations = report.iterations;
+    for _ in 0..RESTARTS {
+        let again = solve(&NoddiProblem::limited(&report.parameters))?;
+        iterations += again.iterations;
+        let gain = report.cost - again.cost;
+        let done = gain <= RESTART_GAIN * report.cost;
+        report = again;
+        if done {
+            break;
+        }
     }
 
-    // ── Levenberg-Marquardt ───────────────────────────────────────────────
-    // [f_intra, f_iso, ODI, θ, φ]
-    let initial = vec![0.5, 0.0, 0.03, theta_init, phi_init];
-
-    let problem = WatsonNoddiProblem {
-        weightings,
-        directions,
-        signals: dwi_signals,
-        baseline: baseline_signal,
-    };
-
-    let report: LeastSquaresReport<f64> =
-        levenberg_marquardt(&problem, &initial, config.lm_config())
-            .map_err(|error| NoddiError::SolverFailed(error.to_string()))?;
-
-    // ── Post-process ─────────────────────────────────────────────────────
-    let f_intra = report.parameters[F_INTRA].clamp(0.0, 1.0);
-    let f_iso = report.parameters[F_ISO].clamp(0.0, 1.0);
-    let odi = report.parameters[ODI].clamp(0.0, 1.0);
-    let theta = report.parameters[THETA];
-    let phi = report.parameters[PHI];
-    let principal_direction = sph_to_dir(theta, phi);
-
+    let Tissue { f_intra, odi, axis } = problem.tissue(&report.parameters);
     Ok(NoddiFit {
         f_intra,
-        f_iso,
+        f_iso: problem.free_water(&report.parameters),
         odi,
-        principal_direction,
+        principal_direction: axis,
         baseline_signal,
-        residual_norm: (2.0 * report.cost).sqrt(),
+        residual_norm: baseline_signal * (2.0 * report.cost).sqrt(),
         converged: report.termination.is_converged(),
-        iterations: report.iterations,
+        iterations,
         gradient_norm: report.gradient_norm,
         frame: scheme.frame(),
     })
