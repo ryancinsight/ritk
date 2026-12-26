@@ -17,7 +17,13 @@ The engine measures the interval in units of its existing explicit stability
 bound. It restores the field at the midpoint of each interval of
 twelve such units, only if another step is needed. When a row and all its
 axial neighbours have one common value, every PDE term vanishes. Such
-rows are copied and contribute zero to the reduction. A mask threshold at voxel centres would discard the fraction
+rows are copied and contribute zero to the reduction. On partly active rows
+the solver checks blocks at both ends and keeps one extra column for each
+transition. The skip rule uses exact equality on the row and neighbouring
+rows. Handles for up to 128 z-slices are stored inline. Deeper grids may
+use heap storage for these handles.
+
+A mask threshold at voxel centres would discard the fraction
 of a voxel already traversed. Instead, on each crossed axis the seed uses
 the nearer interpolated intercept. An uncut axis contributes the centred
 slope (one-sided at a boundary) to retain the normal of an oblique plane.

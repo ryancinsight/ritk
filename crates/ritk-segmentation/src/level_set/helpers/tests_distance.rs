@@ -143,3 +143,35 @@ fn a_nonfinite_field_returns_an_error_before_ordering_seeds() {
         assert!(edge_driven::<MaxAbsRate>(field, grid, schedule, weights, &edges).is_err());
     }
 }
+
+#[test]
+fn skipped_columns_have_zero_axial_differences_even_at_block_boundaries() {
+    for nx in [1, 7, 8, 15, 16, 17, 24, 33, 96] {
+        let grid = Grid::unit([3, 3, nx]);
+        let physical = super::physical_grid(grid).expect("physical grid");
+        for (z, y) in [(0, 0), (1, 1), (2, 2)] {
+            let start = (3 * z + y) * nx;
+            let mut row = vec![f64::NAN; nx];
+            let mut field = vec![-4.0; grid.len()];
+            for i in 0..=field.len() {
+                if i < field.len() {
+                    field[i] = 4.0;
+                }
+                row.fill(f64::NAN);
+                let active = super::active_columns(&field, physical, z, y, &mut row);
+                for (x, &value) in row.iter().enumerate() {
+                    if active.contains(&x) {
+                        assert!(value.is_nan());
+                    } else {
+                        assert_eq!(value, field[start + x]);
+                        let stencil = super::Stencil::new(&field, grid, [z, y, x]);
+                        assert_eq!(stencil.upwind(1.0) + stencil.upwind(-1.0), 0.0);
+                    }
+                }
+                if i < field.len() {
+                    field[i] = -4.0;
+                }
+            }
+        }
+    }
+}

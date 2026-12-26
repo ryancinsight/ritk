@@ -6334,6 +6334,7 @@ dependencies = [
  "ritk-spatial",
  "ritk-statistics",
  "ritk-tensor-ops",
+ "smallvec",
  "tracing",
  "tracing-subscriber",
 ]

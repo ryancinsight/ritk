@@ -14,6 +14,7 @@ license.workspace = true
 
 [dependencies]
 coeus-spatial.workspace = true
+smallvec.workspace = true
 ritk-core = { path = "../ritk-core", version = "0.16.0" }
 ritk-image = { path = "../ritk-image", features = ["test-helpers"], version = "0.10.0" }
 ritk-filter = { path = "../ritk-filter", version = "0.9.0" }

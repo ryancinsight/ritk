@@ -124,6 +124,52 @@ fn physical_grid(grid: Grid) -> anyhow::Result<coeus_spatial::Grid3> {
     coeus_spatial::Grid3::new(grid.dims, grid.per_mm.map(f64::recip)).map_err(anyhow::Error::msg)
 }
 
+/// Copy only the margins whose seven-point axial stencil is constant.
+/// Preserve one column next to each transition, including at a block edge.
+/// The rate and both convergence reductions are exactly zero outside the range.
+fn active_columns(
+    field: &[f64],
+    grid: coeus_spatial::Grid3,
+    z: usize,
+    y: usize,
+    row: &mut [f64],
+) -> std::ops::Range<usize> {
+    let [nz, ny, nx] = grid.dims();
+    let start = (z * ny + y) * nx;
+    let left = field[start];
+    if coeus_spatial::flat_row(field, grid, z, y) {
+        row.fill(left);
+        return 0..0;
+    }
+    const BLOCK: usize = 8;
+    if nx < 2 * BLOCK {
+        return 0..nx;
+    }
+    let flat = |x: usize, v: f64| {
+        let i = start + x;
+        let same = |j: usize| field[j..j + BLOCK].iter().all(|&sample| sample == v);
+        same(i)
+            && (y == 0 || same(i - nx))
+            && (y + 1 == ny || same(i + nx))
+            && (z == 0 || same(i - ny * nx))
+            && (z + 1 == nz || same(i + ny * nx))
+    };
+    let mut lo = 0;
+    while lo + BLOCK <= nx && flat(lo, left) {
+        lo += BLOCK;
+    }
+    let right = field[start + nx - 1];
+    let mut hi = nx;
+    while hi >= lo + BLOCK && flat(hi - BLOCK, right) {
+        hi -= BLOCK;
+    }
+    let begin = lo.saturating_sub(1);
+    let end = (hi + 1).min(nx);
+    row[..begin].fill(left);
+    row[end..].fill(right);
+    begin..end
+}
+
 /// Evolve `phi` under `rate` until `M` reports convergence or
 /// `schedule.max_iterations` have elapsed. The supplied geometric rate
 /// must vanish when all six axial differences are zero.
@@ -168,11 +214,12 @@ pub(crate) fn evolve_to_convergence<M: Convergence>(
             let mut local = 0.0;
             for (y, row) in slice.chunks_exact_mut(nx).enumerate() {
                 let start = z * slice_len + y * nx;
-                if step > first && coeus_spatial::flat_row(current, physical, z, y) {
-                    row.fill(current[start]);
-                    continue;
-                }
-                for (x, out) in row.iter_mut().enumerate() {
+                let active = if step > first {
+                    active_columns(current, physical, z, y, row)
+                } else {
+                    0..nx
+                };
+                for (x, out) in (active.start..).zip(&mut row[active]) {
                     let change = rate(start + x, &Stencil::new(current, grid, [z, y, x]));
                     *out = current[start + x] + steps.dt * change;
                     M::accumulate(&mut local, change);
@@ -303,7 +350,8 @@ pub(crate) fn evolve_slices_with_metric<F>(
     }
     // The items are slices, which moirai counts one by one, so the threshold is
     // two of them (#1473).
-    let mut slices: Vec<(&mut [f64], &mut f64)> = slices.collect();
+    // Keep up to 128 slice handles inline. Larger grids spill normally.
+    let mut slices: smallvec::SmallVec<[(&mut [f64], &mut f64); 128]> = slices.collect();
     moirai::for_each_chunk_mut_enumerated_with::<moirai::AdaptiveWithThreshold<2>, _, _>(
         &mut slices,
         1,
