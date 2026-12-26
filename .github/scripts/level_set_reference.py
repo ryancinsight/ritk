@@ -28,7 +28,7 @@ def run(root, name, phi, speed, spacing, propagation, curvature):
     print(name, "iterations", solver.GetElapsedIterations(), "rms", solver.GetRMSChange(),
           "inside", inside.sum(), "x bounds", np.where(inside)[2].min(initial=1000),
           np.where(inside)[2].max(initial=-1))
-    print("radius max", radius[inside].max(initial=0.0))
+    assert solver.GetElapsedIterations() == 2000
     phi.astype("<f4").tofile(root / (name + ".phi"))
     speed.astype("<f4").tofile(root / (name + ".speed"))
     inside.astype("u1").tofile(root / (name + ".mask"))
@@ -38,6 +38,23 @@ if __name__ == "__main__":
     print(sitk.Version())
     sitk.ProcessObject.SetGlobalDefaultNumberOfThreads(1)
     root = Path(sys.argv[1])
+    # Compare a flat subvoxel seed with ITK on each physical axis.
+    for axis in range(3):
+        spacing = [0.5, 0.5, 0.5]
+        spacing[axis] = 3.
+        dims = [3, 3, 3]
+        dims[axis] = 15
+        distance = (np.indices(dims)[axis] - 6.25) * spacing[axis]
+        seed = sitk.GetImageFromArray((0.001 * distance).astype(np.float32))
+        seed.SetSpacing(spacing[::-1])
+        restored = sitk.GetArrayFromImage(sitk.ReinitializeLevelSet(seed, 0.0))
+        np.testing.assert_allclose(restored, distance, atol=1e-5)
+        restored.astype("<f4").tofile(root / f"plane{axis}.f32")
+
+    x = np.broadcast_to(np.arange(33), (9, 9, 33))
+    speed = 1. - .972 * np.exp(-.5 * (x - 16.)**2)
+    run(root, "gac-plane", x - 10.25, speed, (1., 1., 1.), .6, 1.)
+
     for case, spacing in [("iso", (1., 1., 1.)), ("aniso", (1.5, 1., 0.875))]:
         z, y, x = np.ogrid[-12:13, -12:13, -12:13]
         radius = np.sqrt((z * spacing[0])**2 + y**2 + (x * spacing[2])**2)

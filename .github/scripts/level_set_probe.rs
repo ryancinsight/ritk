@@ -8,7 +8,7 @@ use std::time::Instant;
 #[global_allocator]
 static ALLOCATOR: PeakTrackingAllocator = PeakTrackingAllocator;
 
-fn solve(old: bool, grid: Grid, phi: Vec<f64>, edges: &EdgeFields, steps: usize, gac: bool) -> Vec<f64> {
+fn solve(old: bool, grid: Grid, phi: Vec<f64>, edges: &EdgeFields, steps: usize, gac: bool, propagation: f64) -> Vec<f64> {
     macro_rules! run {
         ($engine:ident) => {
             $engine::edge_driven::<$engine::MaxAbsRate>(
@@ -20,7 +20,7 @@ fn solve(old: bool, grid: Grid, phi: Vec<f64>, edges: &EdgeFields, steps: usize,
                     tolerance: 0.0,
                 },
                 $engine::Weights {
-                    propagation: 0.85,
+                    propagation,
                     curvature: 1.0,
                     advection: if gac { 1.0 } else { 0.0 },
                 },
@@ -33,6 +33,66 @@ fn solve(old: bool, grid: Grid, phi: Vec<f64>, edges: &EdgeFields, steps: usize,
         run!(baseline)
     } else {
         run!(front)
+    }
+}
+
+#[test]
+fn match_subvoxel_itk() {
+    let root = std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").expect("reference path"));
+    for axis in 0..3 {
+        let mut dims = [3; 3];
+        dims[axis] = 15;
+        let mut per_mm = [2.0; 3];
+        per_mm[axis] = 1.0 / 3.0;
+        let grid = Grid { dims, per_mm };
+        let stride = [dims[1] * dims[2], dims[2], 1][axis];
+        let mut phi: Vec<_> = (0..grid.len())
+            .map(|i| f64::from((((i / stride % 15) as f64 - 6.25) * 0.003) as f32))
+            .collect();
+        let raw = std::fs::read(root.join(format!("plane{axis}.f32"))).expect("ITK distances");
+        assert_eq!(raw.len(), 4 * grid.len());
+        let mut scratch = vec![0.0; grid.len()];
+        front::maintain_distance(&mut phi, &mut scratch, grid);
+        let mut error = 0.0_f64;
+        for (value, chunk) in phi.iter().zip(raw.chunks_exact(4)) {
+            let reference = f64::from(f32::from_le_bytes(chunk.try_into().expect("float")));
+            if reference.abs() < 10.0 {
+                error = error.max((value - reference).abs());
+            }
+        }
+        println!("ITK plane {axis} maximum absolute error {error} mm");
+        assert!(error < 1e-5);
+    }
+}
+
+#[test]
+fn capture_at_eighty() {
+    let grid = Grid::unit([9, 9, 33]);
+    let root = std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").expect("reference path"));
+    let reference = std::fs::read(root.join("gac-plane.mask")).expect("ITK mask");
+    let load = |tag| -> Vec<f64> {
+        let raw = std::fs::read(root.join(format!("gac-plane.{tag}"))).expect("fixture");
+        raw.chunks_exact(4)
+            .map(|b| f64::from(f32::from_le_bytes(b.try_into().expect("float"))))
+            .collect()
+    };
+    let phi = load("phi");
+    let g = load("speed");
+    let gradient = super::grid::map_stencils(&g, grid, |s| s.gradient());
+    let edges = EdgeFields { g, gradient };
+    let line = (4 * 9 + 4) * 33;
+    let itk = reference[line..line + 33].iter().rposition(|&x| x == 1).expect("ITK front");
+    for steps in [1600, 2000, 6000] {
+        for old in [true, false] {
+            let field = solve(old, grid, phi.clone(), &edges, steps, true, 0.6);
+            let last = field[line..line + 33].iter().rposition(|&v| v < 0.0).expect("front");
+            println!("ITK plane {steps} old={old} last={last} itk={itk}");
+            if old {
+                assert!(last > 18);
+            } else {
+                assert!(last.abs_diff(itk) <= 1 && last.abs_diff(16) <= 1);
+            }
+        }
     }
 }
 
@@ -66,7 +126,7 @@ fn sparse_field_reference() {
         let gradient = super::grid::map_stencils(&g, grid, |s| s.gradient());
         let edges = EdgeFields { g, gradient };
         for old in [true, false] {
-            let field = solve(old, grid, phi.clone(), &edges, 2000, gac);
+            let field = solve(old, grid, phi.clone(), &edges, 2000, gac, 0.85);
             assert!(field.iter().all(|v| v.is_finite()));
             let count = field.iter().filter(|&&v| v < 0.0).count();
             let overlap = field.iter().zip(&reference).filter(|&(v, m)| *v < 0.0 && *m == 1).count();
@@ -99,10 +159,10 @@ fn paired_time_and_heap() {
     }).collect();
     let mut times = [[0.0; 5]; 2];
     for old in [true, false] {
-        drop(solve(old, grid, phi.clone(), &edges, 40, false));
+        drop(solve(old, grid, phi.clone(), &edges, 40, false, 0.85));
         let (_, idle) = peak_bytes_during(|| ());
         let ((field, calls), peak) = peak_bytes_during(|| {
-            allocations_during(|| solve(old, grid, phi.clone(), &edges, 40, false))
+            allocations_during(|| solve(old, grid, phi.clone(), &edges, 40, false, 0.85))
         });
         let heap = peak.saturating_sub(idle);
         println!("heap old={old} bytes={heap} calls={calls}");
@@ -112,7 +172,7 @@ fn paired_time_and_heap() {
     for round in 0..5 {
         for old in [round % 2 == 0, round % 2 != 0] {
             let start = Instant::now();
-            let field = solve(old, grid, phi.clone(), &edges, 40, false);
+            let field = solve(old, grid, phi.clone(), &edges, 40, false, 0.85);
             times[usize::from(old)][round] = start.elapsed().as_secs_f64();
             std::hint::black_box(field);
         }

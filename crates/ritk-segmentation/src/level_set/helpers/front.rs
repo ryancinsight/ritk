@@ -205,7 +205,7 @@ fn extend_seeds(values: &mut [f64], grid: Grid, spacing: [f64; 3]) {
 /// Freeze interpolated crossings, then relax three layers of neighbours.
 /// The two evolution buffers alternate. No third image, active lists or
 /// per-voxel labels. Only the PDE update enters either convergence metric.
-fn maintain_distance(phi: &mut [f64], next: &mut [f64], grid: Grid) {
+pub(super) fn maintain_distance(phi: &mut [f64], next: &mut [f64], grid: Grid) {
     let [nz, ny, nx] = grid.dims;
     if phi.is_empty() || !phi.iter().any(|&v| (v < 0.0) != (phi[0] < 0.0)) {
         return;
