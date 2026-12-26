@@ -2,9 +2,9 @@
 
 use anyhow::{bail, Result};
 
-/// Most sub-steps one iteration may be split into. Beyond it the requested step
-/// smooths over hundreds of voxels, which is a wrong unit far more often than a
-/// wish to wait.
+/// Most sub-steps one iteration may be split into. That many already smooth a
+/// volume with a standard deviation of 18 voxels, `√(2 · 1024 / 6)`, so asking
+/// for more is a wrong unit far more often than a wish to wait.
 const MAX_SUB_STEPS: f64 = 1024.0;
 
 /// How one iteration of a diffusion filter advances by its time step.
@@ -38,7 +38,8 @@ impl StableSteps {
     ///
     /// # Errors
     ///
-    /// If the step is not finite and positive, or needs more than 1024 parts.
+    /// If the step is negative or not finite, or needs more than 1024 parts. The
+    /// default step of 0.0625 mm² does below a spacing of about 0.02 mm.
     pub(crate) fn new(time_step: f64, dims: [usize; 3], spacing: [f64; 3]) -> Result<Self> {
         if !(time_step.is_finite() && time_step >= 0.0) {
             bail!("time step must be finite and not negative, got {time_step}");
