@@ -29,6 +29,7 @@ consus-onnx = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+tyche-core = { workspace = true }
 
 [dev-dependencies]
 mockito = { workspace = true }

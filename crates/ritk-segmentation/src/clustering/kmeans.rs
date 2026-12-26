@@ -45,57 +45,12 @@
 use ritk_image::tensor::{Backend, Tensor};
 use ritk_image::Image;
 use ritk_tensor_ops::{extract_vec_infallible, WideSum};
+use tyche_core::{Counter, Seed, SplitMix64, UserDomain};
 
 use crate::label_value::MAX_EXACT_LABELS;
 
-// ── Deterministic PRNG (xorshift64) ────────────────────────────────────────────
-
-/// Minimal xorshift64 PRNG to avoid external dependencies.
-///
-/// Period: 2^64 − 1. Not cryptographically secure; sufficient for
-/// reproducible k-means++ initialization.
-struct Xorshift64 {
-    state: u64,
-}
-
-impl Xorshift64 {
-    /// Create a new PRNG with the given seed.
-    ///
-    /// xorshift64 has a fixed point at 0, so a zero seed is remapped to the
-    /// 64-bit golden-ratio constant. This keeps every user-supplied seed valid
-    /// and deterministic (in particular `seed == 0`, a natural default) rather
-    /// than panicking on input.
-    fn new(seed: u64) -> Self {
-        let state = if seed == 0 {
-            0x9E37_79B9_7F4A_7C15
-        } else {
-            seed
-        };
-        Self { state }
-    }
-
-    /// Return the next pseudo-random `u64`.
-    fn next_u64(&mut self) -> u64 {
-        let mut s = self.state;
-        s ^= s << 13;
-        s ^= s >> 7;
-        s ^= s << 17;
-        self.state = s;
-        s
-    }
-
-    /// Return a pseudo-random `f32` in [0, 1).
-    fn sample_unit(&mut self) -> f32 {
-        // The shift bounds the extracted bit field to 24 bits.
-        let mantissa = (self.next_u64() >> 40) as u32;
-        mantissa as f32 / (1u32 << 24) as f32
-    }
-
-    /// Return a pseudo-random index in [0, n).
-    fn next_index(&mut self, n: usize) -> usize {
-        (self.next_u64() % n as u64) as usize
-    }
-}
+// Stable domain tag for k-means++ initialization in ritk-segmentation.
+type KMeansDomain = UserDomain<{ u64::from_le_bytes(*b"rtkmean1") }>;
 
 // ── Public API ─────────────────────────────────────────────────────────────────
 
@@ -325,18 +280,20 @@ fn kmeans_impl(
     let effective_k = k.min(n);
 
     // ── k-means++ initialization ───────────────────────────────────────────────
-    let mut rng = Xorshift64::new(seed);
+    let seed = Seed::new(seed);
     let mut centroids = Vec::with_capacity(effective_k);
 
     // First centroid: random data point.
-    let first_idx = rng.next_index(n);
+    let n_u64 = u64::try_from(n).expect("invariant: host slice length fits in u64");
+    let first_idx = usize::try_from(Counter::<KMeansDomain, SplitMix64>::word(seed, 0, 0) % n_u64)
+        .expect("invariant: modulo result is strictly less than n");
     centroids.push(data[first_idx]);
 
     // Minimum-distance buffer. Sampling normalizes before squaring so finite
     // input magnitudes cannot overflow the concrete f32 arithmetic contract.
     let mut distances = vec![f32::MAX; n];
 
-    for _ in 1..effective_k {
+    for step in 1..effective_k {
         // Update minimum distances to the most recently added centroid.
         let last_centroid = *centroids.last().expect("centroids must not be empty");
         for i in 0..n {
@@ -360,7 +317,9 @@ fn kmeans_impl(
         };
         let total = distances.iter().map(|&d| weight(d)).collect::<WideSum>();
 
-        let target = f64::from(rng.sample_unit()) * total.total();
+        let draw = u64::try_from(step).expect("invariant: centroid draw index fits in u64");
+        let unit = Counter::<KMeansDomain, SplitMix64>::unit::<f32>(seed, 0, draw);
+        let target = f64::from(unit) * total.total();
         let mut cumulative = WideSum::new();
         let mut chosen = n - 1;
         for (i, &distance) in distances.iter().enumerate() {

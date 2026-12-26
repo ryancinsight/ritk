@@ -26,6 +26,7 @@ moirai = { workspace = true }
 leto = { workspace = true }
 mnemosyne = { workspace = true }
 leto-ops = { workspace = true }
+tyche-core = { workspace = true }
 
 [dev-dependencies]
 tracing-subscriber.workspace = true
