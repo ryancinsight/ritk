@@ -19,10 +19,10 @@ pub struct PyGacOptions {
     /// Weight on ∇g·∇φ edge attraction.
     #[pyo3(get, set)]
     pub advection_weight: f64,
-    /// Edge stopping sensitivity parameter k.
+    /// Edge stopping sensitivity k, in intensity per mm.
     #[pyo3(get, set)]
     pub edge_k: f64,
-    /// Gaussian pre-smoothing σ for gradient.
+    /// Gaussian pre-smoothing σ for gradient, in mm.
     #[pyo3(get, set)]
     pub sigma: f64,
     /// Euler forward time step Δt.

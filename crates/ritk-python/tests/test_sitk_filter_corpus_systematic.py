@@ -338,9 +338,10 @@ def test_connected_components_matches_sitk(binary_mask, conn, fully):
 
 
 # ── Automatic threshold-selection family vs the ITK histogram calculators ──────
-# Every ritk auto-threshold reproduces the corresponding ITK calculator's value
-# under ITK's 256-bin histogram geometry (MarginalScale=100 upper-edge margin;
-# Otsu/multi-Otsu report a bin edge, Li/Yen/Kapur/Triangle a bin centre).
+# These auto-thresholds reproduce the corresponding ITK calculator's value under
+# ITK's 256-bin histogram geometry (MarginalScale=100 upper-edge margin;
+# Otsu/multi-Otsu report a bin edge, Yen/Kapur/Triangle a bin centre). Li and
+# Huang follow their papers instead: see test_threshold_definitions.py.
 
 def _sitk_threshold(filter_cls, si):
     f = filter_cls()
@@ -353,7 +354,6 @@ def _sitk_threshold(filter_cls, si):
 
 _AUTO_THRESHOLDS = [
     ("otsu", ritk.segmentation.otsu_threshold, sitk.OtsuThresholdImageFilter),
-    ("li", ritk.segmentation.li_threshold, sitk.LiThresholdImageFilter),
     ("yen", ritk.segmentation.yen_threshold, sitk.YenThresholdImageFilter),
     ("triangle", ritk.segmentation.triangle_threshold, sitk.TriangleThresholdImageFilter),
     ("kapur", ritk.segmentation.kapur_threshold, sitk.MaximumEntropyThresholdImageFilter),

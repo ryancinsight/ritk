@@ -1,8 +1,16 @@
 //! Huang fuzzy thresholding (Huang & Wang 1995).
 //!
-//! Matches ITK's `HuangThresholdCalculator`: choose the threshold that minimises
-//! a fuzzy-membership entropy measure, where each class's membership decays with
-//! the distance from its mean grey level.
+//! Choose the threshold that minimises a fuzzy-membership entropy measure, where
+//! each class's membership decays with the distance from its mean grey level.
+//!
+//! The paper rounds a class mean to the nearest grey level, which here is the bin
+//! whose centre is nearest, the one that contains the mean. ITK's
+//! `HuangThresholdCalculator` departs from that twice, so its threshold can differ:
+//!
+//! - It rounds the mean to an integer intensity first, which moves both means of an
+//!   image in `[0, 1]` to its ends (#1180).
+//! - It counts the voxels of the lowest bin but leaves out their intensity, which
+//!   shifts every background mean, most of all on a padded CT.
 
 use ritk_image::tensor::Backend;
 use ritk_image::Image;
@@ -94,6 +102,7 @@ impl AutoThreshold for HuangThreshold {
         let mut s = vec![0.0_f64; last + 1];
         let mut w = vec![0.0_f64; last + 1];
         s[0] = hist[0] as f64;
+        w[0] = meas(0) * s[0];
         for i in first.max(1)..=last {
             s[i] = s[i - 1] + hist[i] as f64;
             w[i] = w[i - 1] + meas(i) * hist[i] as f64;
@@ -114,15 +123,14 @@ impl AutoThreshold for HuangThreshold {
         for threshold in first..last {
             let mut entropy = 0.0_f64;
             // Background class mean → its bin index.
-            let mu = (w[threshold] / s[threshold]).round();
-            let mu_idx = index_of(mu) as isize;
+            let mu_idx = index_of(w[threshold] / s[threshold]) as isize;
             for (i, &count) in hist[first..=threshold].iter().enumerate() {
                 let i = i + first;
                 let d = (i as isize - mu_idx).unsigned_abs();
                 entropy += smu_at(d) * count as f64;
             }
             // Foreground class mean → its bin index.
-            let mu2 = ((w[last] - w[threshold]) / (s[last] - s[threshold])).round();
+            let mu2 = (w[last] - w[threshold]) / (s[last] - s[threshold]);
             let mu2_idx = index_of(mu2) as isize;
             for (i, &count) in hist[threshold + 1..=last].iter().enumerate() {
                 let i = i + threshold + 1;
@@ -147,4 +155,23 @@ pub fn huang_threshold<B: Backend, const D: usize>(image: &Image<f32, B, D>) -> 
 /// Compute the Huang threshold directly from a flat `&[f32]` slice.
 pub fn compute_huang_threshold_from_slice(slice: &[f32], num_bins: usize) -> f32 {
     threshold_from_slice(&HuangThreshold::with_bins(num_bins), slice)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compute_huang_threshold_from_slice;
+
+    /// Two fifths padding at −1024, half soft tissue and a tenth bone. With the
+    /// padding left out of the class means the threshold was 554, above the soft
+    /// tissue.
+    #[test]
+    fn padding_counts_towards_its_class() {
+        let samples = (0..4000).map(|i| match i % 10 {
+            0..4 => -1024.0,
+            4..9 => 40.0 + (i % 61) as f32 - 30.0,
+            _ => 700.0 + (i % 301) as f32 - 150.0,
+        });
+        let threshold = compute_huang_threshold_from_slice(&samples.collect::<Vec<_>>(), 256);
+        assert!((-1024.0..10.0).contains(&threshold), "{threshold}");
+    }
 }

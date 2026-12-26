@@ -38,7 +38,7 @@ pub use diffusion::{
     CurvatureFlowConfig, CurvatureFlowImageFilter, DiffusionConfig, ExponentialConductance,
     GradientAnisotropicDiffusionFilter, GradientDiffusionConfig, MinMaxCurvatureFlowConfig,
     MinMaxCurvatureFlowImageFilter, QuadraticConductance, SpeckleReducingDiffusionFilter,
-    SradConfig,
+    SradConfig, StableSteps,
 };
 pub use discrete_gaussian::{DiscreteGaussianFilter, SpacingMode};
 pub use discrete_gaussian_derivative::DiscreteGaussianDerivativeFilter;

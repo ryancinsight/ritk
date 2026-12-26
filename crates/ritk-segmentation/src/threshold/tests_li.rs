@@ -123,3 +123,40 @@ fn test_default_is_256_bins_1000_iters() {
     assert_eq!(d.num_bins, 256);
     assert_eq!(d.max_iterations, 1000);
 }
+
+// ── Scale equivariance (#1180) ─────────────────────────────────────────────
+
+#[test]
+fn test_normalized_unit_interval_bimodal_threshold() {
+    // Two equal modes at 0.25 and 0.75 inside [0, 1].
+    // Exact Li & Tam log-mean is (0.25 - 0.75) / (ln 0.25 - ln 0.75) ≈ 0.4551.
+    // Previously, integer rounding + 0.5 tolerance collapsed this to bin 0.
+    let mut data = vec![0.25_f32; 500];
+    data.extend(vec![0.75_f32; 500]);
+    let image = make_image_1d(data);
+
+    let t = li_threshold(&image);
+    let expected = (0.25_f64 - 0.75_f64) / (0.25_f64.ln() - 0.75_f64.ln());
+    assert!(
+        (t as f64 - expected).abs() < 0.01,
+        "expected threshold near {expected:.4}, got {t:.4}"
+    );
+}
+
+#[test]
+fn test_scale_equivariance() {
+    let mut base = vec![0.25_f32; 400];
+    base.extend(vec![0.75_f32; 400]);
+    let t1 = li_threshold(&make_image_1d(base.clone()));
+
+    for &k in &[1e-20_f32, 1e-3, 1e3, 1e20] {
+        let scaled: Vec<f32> = base.iter().map(|&v| v * k).collect();
+        let tk = li_threshold(&make_image_1d(scaled));
+        let rel_err = ((tk / k) - t1).abs() / t1;
+        assert!(
+            rel_err < 1e-2,
+            "scale {k}: expected tk/k ≈ {t1:.6}, got {:.6} (rel_err={rel_err:.4})",
+            tk / k
+        );
+    }
+}

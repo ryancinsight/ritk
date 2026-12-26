@@ -1295,92 +1295,104 @@ class TestLevelSetAdvancedParity:
 class TestLevelSetBasicParity:
     """Threshold and Laplacian level set segmentation vs sitk."""
 
-    def test_threshold_level_set_agrees_with_sitk(self):
-        """threshold_level_set_segment matches sitk.ThresholdSegmentationLevelSetImageFilter."""
-        s = SIZE
-        c = s // 2
-        z, y, x = np.mgrid[:s, :s, :s]
-        intensity_image = _sphere_volume()
-        r_init = 4.0
-        phi_init = (
-            np.sqrt((z - c) ** 2 + (y - c) ** 2 + (x - c) ** 2) - r_init
-        ).astype(np.float32)
+    @staticmethod
+    def _dice(a, b):
+        return 2.0 * float((a & b).sum()) / max(float(a.sum() + b.sum()), 1.0)
 
-        # SimpleITK
+    @staticmethod
+    def _distance_to(centre, radius):
+        z, y, x = np.mgrid[:SIZE, :SIZE, :SIZE] - centre
+        return (np.sqrt(z**2 + y**2 + x**2) - radius).astype(np.float32)
+
+    # An image with no value within the thresholds makes the front recede, and a
+    # uniform one halfway between them makes it grow.
+    @pytest.mark.parametrize(
+        "radius,uniform,sitk_speed",
+        [(4.0, None, 0.3), (8.0, None, 0.3), (10.0, None, 0.3), (8.0, 0.5, 0.2)],
+    )
+    def test_threshold_level_set_agrees_with_sitk(self, radius, uniform, sitk_speed):
+        """Both solve the same equation, so they stop at the same place.
+
+        The front has a constant speed: in ITK the distance to the nearer threshold,
+        and 1 in ritk. ITK's step moves it a sixth of a voxel, as ``dt = 1/6`` does
+        in ritk. The curvature weight is divided by ITK's speed to keep its share.
+        """
+        image = _sphere_volume()
+        if uniform is not None:
+            image = np.full_like(image, uniform)
+        phi = self._distance_to(SIZE // 2, radius)
+        steps = 10
+
         sitk_tls = sitk.ThresholdSegmentationLevelSetImageFilter()
         sitk_tls.SetLowerThreshold(0.3)
         sitk_tls.SetUpperThreshold(0.7)
-        sitk_tls.SetNumberOfIterations(5)
+        sitk_tls.SetNumberOfIterations(steps)
         sitk_tls.SetPropagationScaling(1.0)
         sitk_tls.SetCurvatureScaling(0.05)
         sitk_tls.SetMaximumRMSError(0.0)
-        expected = _np(sitk_tls.Execute(_sitk(phi_init), _sitk(intensity_image)))
+        expected = _np(sitk_tls.Execute(_sitk(phi), _sitk(image))) < 0.0
 
-        # ritk
         opts = ritk.segmentation.ThresholdLevelSetOptions(
             lower_threshold=0.3,
             upper_threshold=0.7,
             propagation_weight=1.0,
-            curvature_weight=0.05,
-            max_iterations=22,
+            curvature_weight=0.05 / sitk_speed,
+            max_iterations=steps,
             tolerance=0.0,
-            dt=0.05,
+            dt=1.0 / 6.0,
         )
         actual = _ritk_np(
             ritk.segmentation.threshold_level_set_segment(
-                _ritk(intensity_image), _ritk(phi_init), opts
+                _ritk(image), _ritk(phi), opts
             )
         )
 
-        expected_mask = expected < 0.0
-        actual_mask = actual > 0.5
-        inter = float((actual_mask & expected_mask).sum())
-        denom = float(actual_mask.sum()) + float(expected_mask.sum())
-        dice = 2.0 * inter / max(denom, 1.0)
-        assert dice >= 0.95, f"Threshold LevelSet Dice vs sitk {dice:.3f} < 0.95"
+        assert expected.any()
+        dice = self._dice(actual > 0.5, expected)
+        assert dice >= 0.97, f"Threshold LevelSet Dice vs sitk {dice:.3f} < 0.97"
 
     def test_laplacian_level_set_agrees_with_sitk(self):
-        """laplacian_level_set_segment matches sitk.LaplacianSegmentationLevelSetImageFilter."""
-        s = SIZE
-        c = s // 2
-        z, y, x = np.mgrid[:s, :s, :s]
-        intensity_image = np.exp(
-            -((z - c) ** 2 + (y - c) ** 2 + (x - c) ** 2) / 32.0
-        ).astype(np.float32)
-        r_init = 4.0
-        phi_init = (
-            np.sqrt((z - c) ** 2 + (y - c) ** 2 + (x - c) ** 2) - r_init
-        ).astype(np.float32)
+        """Both fronts settle where the Laplacian of the smoothed image is zero.
 
-        # SimpleITK
+        That surface is known in closed form for a Gaussian blob, and does not
+        depend on ritk mapping the Laplacian ``L`` to ``L / (1 + |L|)``. ritk grows
+        a bright blob for a positive weight, and ITK for a negative one.
+        """
+        axes = np.mgrid[:SIZE, :SIZE, :SIZE] - float(SIZE // 2)
+        variance = np.array([3.0, 4.0, 5.0]).reshape(3, 1, 1, 1) ** 2
+
+        def blob(variance):
+            return np.exp(-0.5 * (axes**2 / variance).sum(axis=0)).astype(np.float32)
+
+        # ritk smooths the image with sigma = 1 itself.
+        smoothed = variance + 1.0
+        inside = (axes**2 / smoothed**2).sum(axis=0) < (1.0 / smoothed).sum()
+        phi = self._distance_to(SIZE // 2, 5.0)
+
         sitk_lls = sitk.LaplacianSegmentationLevelSetImageFilter()
-        sitk_lls.SetNumberOfIterations(10)
-        sitk_lls.SetPropagationScaling(1.0)
-        sitk_lls.SetCurvatureScaling(0.05)
+        sitk_lls.SetNumberOfIterations(200)
+        sitk_lls.SetPropagationScaling(-1.0)
+        sitk_lls.SetCurvatureScaling(0.0)
         sitk_lls.SetMaximumRMSError(0.0)
-        expected = _np(sitk_lls.Execute(_sitk(phi_init), _sitk(intensity_image)))
+        expected = _np(sitk_lls.Execute(_sitk(phi), _sitk(blob(smoothed)))) < 0.0
 
-        # ritk
         opts = ritk.segmentation.LaplacianLevelSetOptions(
-            propagation_weight=-16.0,
-            curvature_weight=0.05,
+            propagation_weight=10.0,
+            curvature_weight=0.0,
             sigma=1.0,
-            max_iterations=39,
+            max_iterations=1000,
             tolerance=0.0,
-            dt=0.05,
+            dt=0.1,
         )
         actual = _ritk_np(
             ritk.segmentation.laplacian_level_set_segment(
-                _ritk(intensity_image), _ritk(phi_init), opts
+                _ritk(blob(variance)), _ritk(phi), opts
             )
         )
 
-        expected_mask = expected < 0.0
-        actual_mask = actual > 0.5
-        inter = float((actual_mask & expected_mask).sum())
-        denom = float(actual_mask.sum()) + float(expected_mask.sum())
-        dice = 2.0 * inter / max(denom, 1.0)
-        assert dice >= 0.80, f"Laplacian LevelSet Dice vs sitk {dice:.3f} < 0.80"
+        for name, other in [("the zero crossing", inside), ("sitk", expected)]:
+            dice = self._dice(actual > 0.5, other)
+            assert dice >= 0.97, f"Laplacian LevelSet Dice vs {name} {dice:.3f} < 0.97"
 
 
 # ==========================================================================

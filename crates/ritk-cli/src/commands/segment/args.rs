@@ -144,7 +144,7 @@ pub struct SegmentArgs {
     /// Curvature weight for level-set methods.
     #[arg(long, default_value = "1.0", value_name = "FLOAT")]
     pub curvature_weight: f32,
-    /// Gaussian pre-smoothing σ for shape-detection and laplacian-level-set.
+    /// Gaussian pre-smoothing σ for shape-detection and laplacian-level-set, in mm.
     #[arg(long, default_value = "1.0", value_name = "FLOAT")]
     pub sigma: f32,
     /// Propagation (balloon) weight for level-set methods.
@@ -153,10 +153,10 @@ pub struct SegmentArgs {
     /// Advection weight for shape-detection.
     #[arg(long, default_value = "1.0", value_name = "FLOAT")]
     pub advection_weight: f32,
-    /// Edge-stopping sensitivity k for shape-detection.
+    /// Edge-stopping sensitivity k for shape-detection, in intensity per mm.
     #[arg(long, default_value = "1.0", value_name = "FLOAT")]
     pub edge_k: f32,
-    /// Euler forward time step Δt for level-set methods.
+    /// Time step Δt for level-set methods, split where the voxels are too fine for it.
     #[arg(long, default_value = "0.05", value_name = "FLOAT")]
     pub dt: f32,
     /// Maximum iterations for level-set methods (shape-detection, threshold-level-set, laplacian-level-set).

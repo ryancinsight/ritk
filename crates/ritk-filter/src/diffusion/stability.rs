@@ -7,13 +7,13 @@ use anyhow::{bail, Result};
 /// for more is a wrong unit far more often than a wish to wait.
 const MAX_SUB_STEPS: f64 = 1024.0;
 
-/// How one iteration of a diffusion filter advances by its time step.
+/// How one iteration of an explicit scheme advances by its time step.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct StableSteps {
+pub struct StableSteps {
     /// Euler steps to take per iteration.
-    pub(crate) count: usize,
+    pub count: usize,
     /// Length of each.
-    pub(crate) dt: f64,
+    pub dt: f64,
 }
 
 impl StableSteps {
@@ -67,7 +67,14 @@ impl StableSteps {
     }
 
     /// Split `time_step` into the fewest equal parts no longer than `1 / rate`.
-    fn at_rate(time_step: f64, rate: f64) -> Result<Self> {
+    ///
+    /// `rate` is half the largest symbol of the scheme: the sum of the weights that
+    /// one update takes from a value, per unit of time, for a scheme that averages.
+    ///
+    /// # Errors
+    ///
+    /// If the step is negative or not finite, or needs more than 1024 parts.
+    pub fn at_rate(time_step: f64, rate: f64) -> Result<Self> {
         if !(time_step.is_finite() && time_step >= 0.0) {
             bail!("time step must be finite and not negative, got {time_step}");
         }
