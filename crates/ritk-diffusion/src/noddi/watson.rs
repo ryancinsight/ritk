@@ -82,6 +82,71 @@ impl Watson {
     }
 }
 
+/// Tissue signal without free water, as a share of `S₀`, and its slopes.
+pub(super) struct TissueSignal {
+    pub(super) value: f64,
+    pub(super) by_f_intra: f64,
+    /// By the concentration `κ`.
+    pub(super) by_kappa: f64,
+    /// By the cosine of the angle between the gradient and the axis.
+    pub(super) by_along: f64,
+}
+
+impl Watson {
+    /// `f_intra·sticks + (1 − f_intra)·hindered` with its slopes.
+    ///
+    /// The density is `exp(κx²)` in the cosine `x` to the axis, so the slope of an
+    /// average `E[s]` by `κ` is the covariance `E[s·x²] − E[s]·E[x²]`.
+    pub(super) fn tissue(
+        &self,
+        b_d_parallel: f64,
+        gradient: [f64; 3],
+        f_intra: f64,
+    ) -> TissueSignal {
+        let (_, steps) = rule();
+        let along = dot3(gradient, self.axis);
+        // Off zero, where the terms that this divides cancel.
+        let across = (1.0 - along * along).max(1e-18).sqrt();
+        let (mut sticks, mut sticks_by_square, mut sticks_by_along) = (0.0, 0.0, 0.0);
+        let mut fourth_moment = 0.0;
+        for [cosine, sine, weight] in self.rings {
+            let (mut ring, mut ring_by_along) = (0.0, 0.0);
+            for step in steps {
+                let projection = along * cosine + across * sine * step;
+                let signal = (-b_d_parallel * projection * projection).exp();
+                ring += signal;
+                ring_by_along += signal * projection * (cosine - along / across * sine * step);
+            }
+            let square = cosine * cosine;
+            sticks += weight * ring;
+            sticks_by_square += weight * ring * square;
+            sticks_by_along += weight * ring_by_along;
+            fourth_moment += weight * square * square;
+        }
+        let share = 1.0 / AZIMUTHAL as f64;
+        sticks *= share;
+        let sticks_by_kappa = share * sticks_by_square - sticks * self.second_moment;
+        sticks_by_along *= -2.0 * b_d_parallel * share;
+
+        let alignment = self.alignment(gradient);
+        let moment_by_kappa = fourth_moment - self.second_moment * self.second_moment;
+        let alignment_by_kappa = moment_by_kappa * (1.5 * along * along - 0.5);
+        let alignment_by_along = along * (3.0 * self.second_moment - 1.0);
+        let hindered = self.hindered(b_d_parallel, gradient, f_intra);
+        let hindered_by_alignment = -b_d_parallel * f_intra * hindered;
+
+        let extra = 1.0 - f_intra;
+        TissueSignal {
+            value: f_intra * sticks + extra * hindered,
+            by_f_intra: sticks - hindered + extra * b_d_parallel * (1.0 - alignment) * hindered,
+            by_kappa: f_intra * sticks_by_kappa
+                + extra * hindered_by_alignment * alignment_by_kappa,
+            by_along: f_intra * sticks_by_along
+                + extra * hindered_by_alignment * alignment_by_along,
+        }
+    }
+}
+
 /// Gauss–Legendre nodes and weights on `[−1, 1]`, and the cosines of equal steps
 /// over half a turn, which the reflection across the plane of axis and gradient
 /// completes.

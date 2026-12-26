@@ -88,7 +88,8 @@ read as equivalence:
 - **#1215** — curvature flow, min/max curvature flow and Perona–Malik split a
   step that is too long for the voxel spacing into stable parts, so fine voxels
   are smoothed for the time asked for. ITK takes the step whole and diverges.
-  Below that limit (1/6 mm² on 1 mm voxels) the results match.
+  Below that limit (on 1 mm voxels, 1/4 mm² for curvature flow and 1/6 mm² for
+  Perona–Malik) the results match.
 - **Binary morphology output** — [#1616](https://github.com/ryancinsight/ritk/pull/1616)
   resolved [#1471](https://github.com/ryancinsight/ritk/issues/1471) with a shared
   core and a typed foreground predicate. RITK emits only the background and
