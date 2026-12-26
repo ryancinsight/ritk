@@ -41,6 +41,8 @@ use ritk_diffusion_scheme::{
 };
 use std::sync::OnceLock;
 
+mod watson;
+
 // ── Biophysical constants ─────────────────────────────────────────────────────
 
 /// Intrinsic intra-neurite parallel diffusivity (`1.7e-3 mm²/s`).
