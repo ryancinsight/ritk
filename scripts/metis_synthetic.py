@@ -89,12 +89,60 @@ def check_native_frame(image, windows):
                         for i, a in enumerate(ASPECTS)])
 
 
+def fusion_cells():
+    """Display bytes derived directly from the stored samples and DICOM LINEAR.
+
+    Rescale 2*x-20 and width 256 give 2*x+108-center. Reading order
+    reverses the rows. The two source midplanes have centers 108 and 106.
+    P1 x=12 intersects P2 depth 0 (center 107), shifted by two columns.
+    The two +1 terms apply that window and round an odd byte sum up.
+    """
+    primary = [2 * (5 + 3*i) for i in range(24)]
+    secondary = [2 * ((53 + 17*i) % 113 + 2) for i in range(24)]
+    indices = (12, 13, 14, 15, 8, 9, 10, 11)
+    return ([primary[i] for i in indices],
+            [secondary[i] + 2 for i in indices],
+            [(primary[i] + secondary[i-8+2] + 1 + 1) // 2
+             if i % 4 < 2 else primary[i] for i in indices])
+
+
+def check_comparison(image, windows, fused):
+    if image.size != (1280, 800) and not (windows and image.size == (1028, 749)):
+        raise ValueError(f"unqualified comparison viewport {image.size}")
+    # Grid images are centered below a 28px header with 4px gutters.
+    # Four 0.5mm columns and two 1.5mm rows give physical aspect 2:3.
+    count = 3 if fused else 2
+    cell = (image.width - 4*(count-1)) // count
+    width = min(cell, (image.height-28) * 2/3)
+    height = width * 3/2
+    top = (image.height + 28 - height) / 2
+    for pane, values in enumerate(fusion_cells()[:count], 1):
+        left = (pane-1)*(cell+4) + (cell-width)/2
+        for index, value in enumerate(values):
+            row, col = divmod(index, 4)
+            # Span each column up to its internal seams. Check the row
+            # seam separately so the clinical labels stay outside the tiles.
+            # Exclude one pixel at fractional edges with a center tie.
+            x0 = int(left + col*width/4) + 1 if col else int(left + .35*width/4)
+            x1 = int(left + (col+1)*width/4) - 1 if col < 3 else int(left + 3.65*width/4)
+            middle = int(top + height/2)
+            y0, y1 = (middle+1, middle+5) if row else (middle-5, middle-1)
+            for box in [(x0, int(top+(row+.35)*height/2), x1, int(top+(row+.60)*height/2)),
+                        (int(left+(col+.4)*width/4), y0, int(left+(col+.6)*width/4), y1)]:
+                tile = image.crop(box)
+                size = tile.width*tile.height
+                if not size or tile.tobytes() != bytes((value, value, value, 255))*size:
+                    raise ValueError(f"P{pane} cell {row},{col} at {box}: "
+                                     f"expected opaque gray {value}, got {tile.getextrema()}")
+    print(f"Verified {8*count} oriented comparison tiles across {count} panes")
+
+
 def native(binary, root):
-    def capture(source, name):
+    def capture(source, name, *args):
         output = root / name
         if output.exists():
             raise ValueError("stale capture")
-        process = subprocess.run([binary, source, "--metis-native", "--capture", output],
+        process = subprocess.run([binary, source, "--metis-native", "--capture", output, *args],
                                  capture_output=True, text=True, timeout=60)
         return process, output
 
@@ -107,6 +155,27 @@ def native(binary, root):
     bad, rejected = capture(root / "absent.dcm", "invalid.png")
     if bad.returncode == 0 or rejected.exists() or "open initial RITK study" not in bad.stderr:
         raise ValueError(f"missing study was not explicitly rejected: {bad.stderr}")
+
+    def comparison(uid, name, *args):
+        return capture(root / "comparison", name, "--series-instance-uid", "2.25.181501",
+                       "--compare-series-instance-uid", uid, *args)
+
+    for name, args in [("sources.png", ()), ("fused.png", ("--fusion",))]:
+        result, frame = comparison("2.25.181502", name, *args)
+        if result.returncode:
+            raise RuntimeError(result.stderr)
+        check_comparison(decode(frame), windows=os.name == "nt", fused=bool(args))
+
+    for uid, reason in [
+            ("2.25.181501", "must differ from the primary series"),
+            ("2.25.181503", "does not coincide"),
+            ("2.25.181504", "frame of reference identifiers differ"),
+            ("2.25.181505", "no overlapping samples"),
+            ("2.25.181506", "explicit study and frame")]:
+        bad, rejected = comparison(uid, f"invalid-{uid}.png", "--fusion")
+        if bad.returncode == 0 or rejected.exists() or reason not in bad.stderr:
+            raise ValueError(f"fusion {uid} was not explicitly rejected: {bad.stderr}")
+        print(f"Rejected fusion {uid} ({reason})")
 
 
 def generate(root):
