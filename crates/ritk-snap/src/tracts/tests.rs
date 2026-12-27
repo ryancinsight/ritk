@@ -2,7 +2,7 @@ use super::*;
 use crate::app::tests::test_volume;
 use std::io::Write;
 
-fn tck(lines: &[[[f32; 3]; 2]]) -> Result<tempfile::NamedTempFile> {
+pub(crate) fn tck(lines: &[[[f32; 3]; 2]]) -> Result<tempfile::NamedTempFile> {
     let mut file = tempfile::Builder::new().suffix(".TCK").tempfile()?;
     write!(
         file,

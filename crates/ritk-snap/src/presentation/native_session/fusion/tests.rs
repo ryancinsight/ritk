@@ -1,4 +1,5 @@
 //! Real retained session, input routing and ownership across fusion transitions.
+mod modality;
 
 use super::*;
 use crate::{
@@ -208,6 +209,49 @@ fn clearing_imports_preserves_the_derived_panel() -> Result<()> {
         [86, 106, 94, 100, 119, 139, 70, 76],
     );
     assert!(session.series_panel_label(2)?.contains("Fusion 50%"));
+    Ok(())
+}
+
+#[test]
+fn imported_layers_are_exclusive_to_source_panes() -> Result<()> {
+    let _trace = crate::tests::trace();
+    let arrange = tracing::info_span!("arrange").entered();
+    let dir = tempfile::tempdir()?;
+    write(dir.path())?;
+    let mut session = comparison(dir.path(), SECONDARY)?;
+    let pet = tempfile::tempdir()?;
+    modality::pet_series(pet.path())?;
+    // TCK records use RAS coordinates. Cross the middle slice at LPS (12,20,30).
+    let tracks = crate::tracts::tests::tck(&[[[-10., -20., 30.], [-14., -20., 30.]]])?;
+    session.open_fusion()?;
+    session.refresh_frame()?;
+    drop(arrange);
+    let act = tracing::info_span!("act").entered();
+    session.app.attach_pet(pet.path(), 0.5)?;
+    session.app.attach_tracts(tracks.path())?;
+    assert_eq!(session.app.overlays.label(), Some("PET + tracts"));
+    session.active_panel = 0;
+    session.apply_window_action(super::super::WindowAction::Overlay(
+        super::super::overlays::Action::Clear,
+    ))?;
+    let pane = &mut session.compare_panels[1].app;
+    pane.set_displayed_plane(0, 0);
+    let activity = pane.attach_pet(pet.path(), 0.5);
+    let paths = pane.attach_tracts(tracks.path());
+    session.refresh_frame()?;
+    drop(act);
+    let _assert = tracing::info_span!("assert").entered();
+    assert_eq!(session.app.overlays.label(), None);
+    check(session.compare_panels[1].view.frame(), [0; 8]);
+    assert!(session
+        .series_panel_label(2)?
+        .contains("Fusion unavailable"));
+    for outcome in [activity, paths] {
+        assert!(outcome
+            .expect_err("fusion must reject imported layers")
+            .to_string()
+            .contains("source pane"));
+    }
     Ok(())
 }
 
