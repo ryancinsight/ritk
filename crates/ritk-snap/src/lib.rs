@@ -17,8 +17,7 @@
 //! - MRI summaries preserve the same affine contract but do not assume CT-specific table/bed semantics.
 //! - Ultrasound summaries must respect acquisition-specific orientation metadata and may not use CT-only display heuristics.
 
-// The browser and Windows desktop share the session with offscreen
-// Linux and macOS captures.
+// Desktop windows, browser presentation and offscreen captures share the session.
 pub mod app;
 pub mod dicom;
 pub mod filter;

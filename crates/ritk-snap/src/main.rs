@@ -98,7 +98,7 @@ struct Args {
     /// Include the bounded RITK application overlay in a Métis capture.
     #[arg(long, requires = "capture")]
     capture_application: bool,
-    /// Use the Métis native host (default on Windows and macOS). Without PATH, open an
+    /// Use the Métis native host (default on Windows, macOS and Linux). Without PATH, open an
     /// empty viewer. Choose File > Open Study or press Ctrl+O to add images.
     #[arg(long)]
     metis_native: bool,
@@ -216,7 +216,7 @@ fn run(args: Args) -> anyhow::Result<()> {
         return Ok(());
     }
 
-    let metis_native = args.metis_native || cfg!(any(windows, target_os = "macos"));
+    let metis_native = args.metis_native || ritk_snap::AppLaunchOptions::default().metis_native;
     if args.capture_application && !metis_native {
         anyhow::bail!("--capture-application requires the Métis native shell");
     }
