@@ -1065,6 +1065,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "coeus-spatial"
+version = "0.1.0"
+source = "git+https://github.com/ryancinsight/Coeus.git?rev=36ad178bdee1d6c2f540370993bbc52ea600e6d5#36ad178bdee1d6c2f540370993bbc52ea600e6d5"
+dependencies = [
+ "aequitas 0.12.0",
+ "gaia-cartesian",
+ "moirai-runtime",
+]
+
+[[package]]
 name = "coeus-tensor"
 version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6156,6 +6166,7 @@ dependencies = [
  "base64",
  "coeus-core",
  "coeus-ops",
+ "coeus-spatial",
  "coeus-tensor",
  "criterion",
  "eunomia",
@@ -6568,6 +6579,7 @@ dependencies = [
  "anyhow",
  "base64",
  "coeus-core",
+ "coeus-spatial",
  "coeus-tensor",
  "criterion",
  "image",
@@ -6581,6 +6593,7 @@ dependencies = [
  "ritk-spatial",
  "ritk-statistics",
  "ritk-tensor-ops",
+ "smallvec",
  "tracing",
  "tracing-subscriber",
  "tyche-core",

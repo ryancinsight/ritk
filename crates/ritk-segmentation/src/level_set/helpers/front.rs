@@ -120,29 +120,54 @@ impl Bounds {
     }
 }
 
-/// Curvature flow, upwind speed and advection all vanish when the
-/// six axial differences are zero. Mixed derivatives enter curvature
-/// only through products with the central gradient.
-#[inline]
-fn flat_row(field: &[f64], grid: Grid, z: usize, y: usize, start: usize) -> bool {
-    let [nz, ny, nx] = grid.dims;
-    let value = field[start];
-    let same = |i: usize| {
-        let row = &field[i..i + nx];
-        if row[0] != value || row[nx / 2] != value {
-            return false;
-        }
-        // A reduction over the row lets the compiler compare several
-        // neighbouring samples at once, with no approximate equality.
-        row.iter()
-            .fold(0_u8, |diff, &v| diff | u8::from(v != value))
-            == 0
+fn physical_grid(grid: Grid) -> anyhow::Result<coeus_spatial::Grid3> {
+    coeus_spatial::Grid3::new(grid.dims, grid.per_mm.map(f64::recip)).map_err(anyhow::Error::msg)
+}
+
+/// Copy only the margins whose seven-point axial stencil is constant.
+/// Preserve one column next to each transition, including at a block edge.
+/// The rate and both convergence reductions are exactly zero outside the range.
+fn active_columns(
+    field: &[f64],
+    grid: coeus_spatial::Grid3,
+    z: usize,
+    y: usize,
+    row: &mut [f64],
+) -> std::ops::Range<usize> {
+    let [nz, ny, nx] = grid.dims();
+    let start = (z * ny + y) * nx;
+    let left = field[start];
+    if coeus_spatial::flat_row(field, grid, z, y) {
+        row.fill(left);
+        return 0..0;
+    }
+    const BLOCK: usize = 8;
+    if nx < 2 * BLOCK {
+        return 0..nx;
+    }
+    let flat = |x: usize, v: f64| {
+        let i = start + x;
+        let same = |j: usize| field[j..j + BLOCK].iter().all(|&sample| sample == v);
+        same(i)
+            && (y == 0 || same(i - nx))
+            && (y + 1 == ny || same(i + nx))
+            && (z == 0 || same(i - ny * nx))
+            && (z + 1 == nz || same(i + ny * nx))
     };
-    same(start)
-        && (y == 0 || same(start - nx))
-        && (y + 1 == ny || same(start + nx))
-        && (z == 0 || same(start - ny * nx))
-        && (z + 1 == nz || same(start + ny * nx))
+    let mut lo = 0;
+    while lo + BLOCK <= nx && flat(lo, left) {
+        lo += BLOCK;
+    }
+    let right = field[start + nx - 1];
+    let mut hi = nx;
+    while hi >= lo + BLOCK && flat(hi - BLOCK, right) {
+        hi -= BLOCK;
+    }
+    let begin = lo.saturating_sub(1);
+    let end = (hi + 1).min(nx);
+    row[..begin].fill(left);
+    row[end..].fill(right);
+    begin..end
 }
 
 /// Evolve `phi` under `rate` until `M` reports convergence or
@@ -166,6 +191,10 @@ pub(crate) fn evolve_to_convergence<M: Convergence>(
         "initial level-set samples must be finite"
     );
     let steps = StableSteps::at_rate(schedule.time_step, bounds.rate(grid))?;
+    if phi.is_empty() {
+        return Ok(phi);
+    }
+    let physical = physical_grid(grid)?;
     let [nz, ny, nx] = grid.dims;
     let slice_len = ny * nx;
     let mut next = phi.clone();
@@ -185,11 +214,12 @@ pub(crate) fn evolve_to_convergence<M: Convergence>(
             let mut local = 0.0;
             for (y, row) in slice.chunks_exact_mut(nx).enumerate() {
                 let start = z * slice_len + y * nx;
-                if step > first && flat_row(current, grid, z, y, start) {
-                    row.fill(current[start]);
-                    continue;
-                }
-                for (x, out) in row.iter_mut().enumerate() {
+                let active = if step > first {
+                    active_columns(current, physical, z, y, row)
+                } else {
+                    0..nx
+                };
+                for (x, out) in (active.start..).zip(&mut row[active]) {
                     let change = rate(start + x, &Stencil::new(current, grid, [z, y, x]));
                     *out = current[start + x] + steps.dt * change;
                     M::accumulate(&mut local, change);
@@ -202,11 +232,8 @@ pub(crate) fn evolve_to_convergence<M: Convergence>(
             break;
         }
         if step < iterations && step == refresh {
-            anyhow::ensure!(
-                phi.iter().all(|v| v.is_finite()),
-                "non-finite level-set update"
-            );
-            maintain_distance(&mut phi, &mut next, grid);
+            coeus_spatial::maintain_distance(&mut phi, &mut next, physical)
+                .map_err(anyhow::Error::msg)?;
             refresh = refresh.saturating_add(interval.max(1));
         }
     }
@@ -217,72 +244,10 @@ pub(crate) fn evolve_to_convergence<M: Convergence>(
     Ok(phi)
 }
 
-/// Separable L1 upper bound before the local Euclidean correction.
-/// Starting from the old field would let a flattened region act as a
-/// second interface. Carry the sign at the destination, never the source.
-fn extend_seeds(values: &mut [f64], grid: Grid, spacing: [f64; 3]) {
-    let [_, ny, nx] = grid.dims;
-    for (a, stride) in [ny * nx, nx, 1].into_iter().enumerate() {
-        let n = grid.dims[a];
-        if n <= 1 {
-            continue;
-        }
-        let h = spacing[a];
-        for block in values.chunks_exact_mut(stride * n) {
-            for i in stride..block.len() {
-                let d = block[i].abs().min(block[i - stride].abs() + h);
-                block[i] = d.copysign(block[i]);
-            }
-            for i in (0..block.len() - stride).rev() {
-                let d = block[i].abs().min(block[i + stride].abs() + h);
-                block[i] = d.copysign(block[i]);
-            }
-        }
-    }
-}
-
-/// Freeze interpolated crossings, then relax three layers of neighbours.
-/// The two evolution buffers alternate. No third image, active lists or
-/// per-voxel labels. Only the PDE update enters either convergence metric.
+#[cfg(test)]
 pub(super) fn maintain_distance(phi: &mut [f64], next: &mut [f64], grid: Grid) {
-    let [nz, ny, nx] = grid.dims;
-    if phi.is_empty() || !phi.iter().any(|&v| (v < 0.0) != (phi[0] < 0.0)) {
-        return;
-    }
-    let spacing = grid.per_mm.map(f64::recip);
-    let limit = [nz, ny, nx]
-        .into_iter()
-        .zip(spacing)
-        .filter(|&(n, _)| n > 1)
-        .map(|(n, h)| (0.5 * (n - 1) as f64).clamp(1.0, 10.0) * h)
-        .fold(0.0, f64::max);
-    let pass = |src: &[f64], dst: &mut [f64], initial: Option<f64>| {
-        moirai::for_each_chunk_mut_enumerated_with::<moirai::Adaptive, _, _>(
-            dst,
-            ny * nx,
-            |z, slice| {
-                for (y, row) in slice.chunks_exact_mut(nx).enumerate() {
-                    // A saturated row surrounded by the same plateau has
-                    // no cut edge. Its unit-speed arrival would exceed the
-                    // cap, so every pass maps the row back to itself.
-                    let start = (z * ny + y) * nx;
-                    if src[start].abs() == limit && flat_row(src, grid, z, y, start) {
-                        row.fill(src[start]);
-                        continue;
-                    }
-                    for (x, out) in row.iter_mut().enumerate() {
-                        let stencil = Stencil::new(src, grid, [z, y, x]);
-                        *out = stencil.redistance(spacing, initial).clamp(-limit, limit);
-                    }
-                }
-            },
-        );
-    };
-    pass(phi, next, Some(limit));
-    extend_seeds(next, grid, spacing);
-    pass(next, phi, None);
-    pass(phi, next, None);
-    pass(next, phi, None);
+    coeus_spatial::maintain_distance(phi, next, physical_grid(grid).expect("test geometry"))
+        .expect("finite test samples");
 }
 
 #[cfg(test)]
@@ -389,7 +354,8 @@ pub(crate) fn evolve_slices_with_metric<F>(
     }
     // The items are slices, which moirai counts one by one, so the threshold is
     // two of them (#1473).
-    let mut slices: Vec<(&mut [f64], &mut f64)> = slices.collect();
+    // Keep up to 128 slice handles inline. Larger grids spill normally.
+    let mut slices: smallvec::SmallVec<[(&mut [f64], &mut f64); 128]> = slices.collect();
     moirai::for_each_chunk_mut_enumerated_with::<moirai::AdaptiveWithThreshold<2>, _, _>(
         &mut slices,
         1,
