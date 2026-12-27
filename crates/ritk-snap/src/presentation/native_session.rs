@@ -33,6 +33,10 @@ mod display_link;
 mod events;
 mod export_profile;
 mod frame;
+#[cfg(not(target_arch = "wasm32"))]
+mod fusion;
+#[cfg(not(target_arch = "wasm32"))]
+pub use fusion::run_native_fusion_viewer;
 mod grid_cursor;
 mod labels;
 mod layout;

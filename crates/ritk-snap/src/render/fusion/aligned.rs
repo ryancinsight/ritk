@@ -121,3 +121,52 @@ impl<'a> AlignedPlane<'a> {
         Ok(true)
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+impl AlignedPlane<'_> {
+    pub(crate) fn intersects(
+        &self,
+        primary: &LoadedVolume,
+        axis: usize,
+        slice: usize,
+    ) -> Result<bool, FusionError> {
+        let (width, height) = primary.slice_dimensions(axis);
+        // Affine depth attains its extrema at corners. Reject drift there
+        // before stopping the coverage search at the first valid sample.
+        for row in [0, height - 1] {
+            for col in [0, width - 1] {
+                self.sample(super::voxel_for_slice(axis, slice, row, col))?;
+            }
+        }
+        for row in 0..height {
+            for col in 0..width {
+                if self
+                    .sample(super::voxel_for_slice(axis, slice, row, col))?
+                    .is_some()
+                {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    pub(crate) fn paint(
+        &self,
+        primary: &LoadedVolume,
+        axis: usize,
+        slice: usize,
+        image: &mut [u8],
+    ) -> Result<bool, FusionError> {
+        let (width, height) = primary.slice_dimensions(axis);
+        if (width * height).checked_mul(4) != Some(image.len()) {
+            return Err(FusionError::InvalidOverlaySize);
+        }
+        let mut covered = false;
+        for (i, pixel) in image.chunks_exact_mut(4).enumerate() {
+            let voxel = super::voxel_for_slice(axis, slice, i / width, i % width);
+            covered |= self.blend(voxel, 0.5, pixel)?;
+        }
+        Ok(covered)
+    }
+}
