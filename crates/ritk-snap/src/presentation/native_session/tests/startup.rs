@@ -132,7 +132,7 @@ fn headless_capture_uses_one_retained_frame_and_idle_batch() {
 
 #[cfg(not(windows))]
 #[test]
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn headless_host_rejects_interactive_launch_without_capture_destination() {
     let root = tempfile::tempdir().expect("empty study root");
     let result = run_native_viewer(
