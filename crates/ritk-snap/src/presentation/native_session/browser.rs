@@ -162,7 +162,7 @@ impl AsterSliceWorkspace {
         let export = self.session.web_export.as_mut()?;
         let zip = export.download.take()?;
         let result = js_sys::Array::new();
-        result.push(&export.filename.into());
+        result.push(&export.filename.as_str().into());
         result.push(&js_sys::Uint8Array::from(zip.as_slice()));
         Some(result)
     }

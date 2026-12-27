@@ -1,6 +1,6 @@
 # RITK execution backlog
 
-[minor] AsterSlice 0.16.0 — Integrate [decoded review copies](crates/ritk-io/src/format/dicom/anonymize/coded_study/design.md#local-review-after-compression) into the study command and verify complete CT and MRI exports.
+[minor] AsterSlice 0.16.0 — The study command creates [decoded review copies](crates/ritk-io/src/format/dicom/anonymize/coded_study/design.md#local-review-after-compression) automatically. Recheck the browser ZIP and desktop packages against independently decoded CT and MRI studies.
 
 [patch] [AsterSlice 0.13.1](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.13.1) uses RITK I/O 0.19.0. The [public downloads and full-volume checks](docs/ritk-stable-qualification.md#asterslice-0131-desktop-preview) passed. Repeat the desktop tests on Windows 10 and 11. Verify CT delivery and MRI planning separately on the receiving workstation.
 

@@ -1,11 +1,11 @@
 //! One immutable export selection per worker. The UI consumes only the latest
 //! counts. The worker owns the export transaction through verification or rollback.
+use super::super::export_profile::StudySummary;
 use super::super::mask_preview::Preview;
 use super::{AnonymizeOptions, Deidentification, ExportPolicy, NativeViewerSession, Path, PathBuf};
 use crate::dicom::identifiers::IdentifierMasks;
 use ritk_io::format::dicom::anonymize::{
-    anonymize_dicom_selection_with_editor, CodedExportError, StudyAnonymizeReport, StudyClock,
-    TextMaskReport,
+    anonymize_dicom_selection_with_editor, CodedExportError, StudyAnonymizeReport, TextMaskReport,
 };
 use ritk_io::format::dicom::anonymize::{MaskFrame, MaskRect, TextMaskEditor};
 use std::{
@@ -54,11 +54,7 @@ impl TextMaskEditor for Editor {
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-type Completed = (
-    StudyAnonymizeReport,
-    TextMaskReport,
-    Option<(StudyClock, usize)>,
-);
+type Completed = (StudyAnonymizeReport, TextMaskReport, Option<StudySummary>);
 
 #[derive(Default)]
 struct Progress {
@@ -117,11 +113,8 @@ impl MaskJob {
                         notify,
                         &mut editor,
                     )?;
-                    Ok((
-                        saved.export.output,
-                        counts,
-                        Some((saved.export.clock, saved.converted)),
-                    ))
+                    let summary = StudySummary::from_report(&saved);
+                    Ok((saved.export.output, counts, Some(summary)))
                 }
                 ExportPolicy::General(profile) => {
                     let options = AnonymizeOptions::with_fresh_salt(profile)
@@ -235,14 +228,13 @@ impl NativeViewerSession {
                 let detail = super::super::export_profile::export_detail(
                     written.instances_written,
                     written.presentations_omitted,
-                    coded.map_or(0, |(_, converted)| converted),
+                    coded.map_or(0, |s| s.converted),
                     "exported",
                 );
-                if let Some((clock, _)) = coded {
+                if let Some(study) = coded {
                     self.window_chrome
-                        .subject_report(Some(clock), detail, Some(masked));
-                    super::super::export_profile::clock_warning(clock)
-                        .map_or(summary, str::to_owned)
+                        .subject_report(Some(study), detail, Some(masked));
+                    study.warning().map_or(summary, str::to_owned)
                 } else {
                     format!("{summary} | {detail}")
                 }

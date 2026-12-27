@@ -13,7 +13,7 @@ use zip::{write::SimpleFileOptions, ZipWriter};
 pub(super) struct WebExport {
     files: Vec<(String, Vec<u8>)>,
     pub(super) download: Option<Vec<u8>>,
-    pub(super) filename: &'static str,
+    pub(super) filename: String,
 }
 
 use super::mask_preview::Preview;
@@ -163,11 +163,8 @@ impl NativeViewerSession {
                 } else {
                     (profile.export_buffers_report(files)?, None)
                 };
-                (
-                    coded.export.output,
-                    Some((coded.export.clock, coded.converted)),
-                    counts,
-                )
+                let summary = super::export_profile::StudySummary::from_report(&coded);
+                (coded.export.output, Some(summary), counts)
             }
         };
         match editor {
@@ -191,29 +188,28 @@ impl NativeViewerSession {
         }
         let download = Some(zip.finish()?.into_inner());
         let summary = counts.map(|counts| super::export_profile::masked_status(level, counts));
-        let warning = coded.and_then(|(clock, _)| super::export_profile::clock_warning(clock));
-        if let Some((clock, converted)) = coded {
+        let warning = coded.and_then(|s| s.warning());
+        if let Some(study) = coded {
             let detail = super::export_profile::export_detail(
                 files.len(),
                 selected - files.len(),
-                converted,
+                study.converted,
                 "prepared",
             );
             self.window_chrome
-                .subject_report(Some(clock), detail, counts);
+                .subject_report(Some(study), detail, counts);
         }
-        let filename = match level {
-            Deidentification::Basic if mask => "AsterSlice-Basic-Masked-Review.zip",
-            Deidentification::Basic => "AsterSlice-Basic.zip",
-            Deidentification::Strict if mask => "AsterSlice-Strict-Masked-Review.zip",
-            Deidentification::Strict => "AsterSlice-Strict.zip",
-            Deidentification::Coded(_) => match (mask, warning.is_some()) {
-                (true, true) => "AsterSlice-Coded-Masked-Review-Check-Clock.zip",
-                (true, false) => "AsterSlice-Coded-Masked-Review.zip",
-                (false, true) => "AsterSlice-Coded-Check-Clock.zip",
-                (false, false) => "AsterSlice-Coded.zip",
-            },
-        };
+        let mut filename = format!("AsterSlice-{}", level.label());
+        if coded.is_some_and(|study| study.review_only > 0) {
+            filename.push_str("-Review-Only");
+        }
+        if mask {
+            filename.push_str("-Masked-Review");
+        }
+        if coded.is_some_and(|s| super::export_profile::clock_warning(s.clock).is_some()) {
+            filename.push_str("-Check-Clock");
+        }
+        filename.push_str(".zip");
         self.active_app_mut().status_message =
             warning.map(str::to_owned).or(summary).unwrap_or_else(|| {
                 format!(

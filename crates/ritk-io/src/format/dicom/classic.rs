@@ -57,7 +57,13 @@ pub(super) fn convertible(syntax: &Syntax) -> bool {
 pub(super) fn review_encoding(syntax: &Syntax) -> bool {
     matches!(
         syntax,
-        Syntax::JpegLsLossy | Syntax::Jpeg2000Lossy | Syntax::HtJ2k
+        Syntax::JpegBaseline
+            | Syntax::JpegExtended
+            | Syntax::JpegLsLossy
+            | Syntax::Jpeg2000Lossy
+            | Syntax::HtJ2k
+            | Syntax::JpegXl
+            | Syntax::JpegXlJpegRecompression
     )
 }
 

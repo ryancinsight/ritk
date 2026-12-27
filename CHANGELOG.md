@@ -68,6 +68,12 @@
 
 - [minor] `StoredPaddingMask::fill_marked` writes one value into every marked sample, skipping unmarked 64-sample words (#1570).
 
+## AsterSlice 0.16.0 desktop preview
+
+### Added
+
+- [minor] The study command converts supported lossy and mixed-mode images for local review. It checks uncompressed samples against the decoded source before masking, retains compression history and warns against treatment use. The delivery verifier still rejects these copies.
+
 ## ritk-snap (unreleased)
 
 ### Changed

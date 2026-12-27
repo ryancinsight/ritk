@@ -1,6 +1,6 @@
 # AsterSlice 0.16.0 · DICOM export qualification
 
-- [x] [minor] 0.16.0 — Compare locally decoded review copies on disk and in memory. Keep treatment delivery separate.
+- [x] [minor] 0.16.0 — Compare locally decoded review copies on disk and in memory. Reopen a signed, irreversibly compressed CT in the native viewer. Keep treatment delivery separate.
 - [x] [patch] Verify the [five public 0.13.1 downloads](../docs/ritk-stable-qualification.md#asterslice-0131-desktop-preview) against the tested files and GitHub SHA-256 digests. Repeat the unmarked CT and MRI exports in all three mask modes on Windows Server 2025.
 - [x] [minor] Add local OCR and per-frame edits to coded and Advanced exports. Verify cancellation, clock warnings, delivery, reopen and unchanged pixels outside selected regions on macOS and Chrome.
 - [x] [minor] Inspect all changed regions for missed identifiers, damaged labels and tissue overlap in the paired [MIDI-B benchmark](../docs/manual/development.md#midi-b-results). Automatic OCR obscured the three scored fields in all 24 returned patient blocks.

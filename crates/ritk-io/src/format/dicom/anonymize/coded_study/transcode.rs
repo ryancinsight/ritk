@@ -33,12 +33,13 @@ pub(super) fn prepare(
     if !converting && !syntax.is_encapsulated() {
         return Ok(false);
     }
-    if *syntax == Syntax::JpegXlLossless
-        && !matches!(
-            obj.get(PIXELS).map(|e| e.value()),
-            Some(Value::PixelSequence(sequence)) if sequence.fragments().len() == 1
-        )
-    {
+    if matches!(
+        syntax,
+        Syntax::JpegXlLossless | Syntax::JpegXl | Syntax::JpegXlJpegRecompression
+    ) && !matches!(
+        obj.get(PIXELS).map(|e| e.value()),
+        Some(Value::PixelSequence(sequence)) if sequence.fragments().len() == 1
+    ) {
         return Err(Error::Syntax);
     }
     if syntax.is_jpeg2000_family()
@@ -65,7 +66,15 @@ pub(super) fn prepare(
     }
 
     let bytes = native_words(&decoded.pixels, layout)?;
-    obj.put_value(PIXELS, VR::OW, bytes);
+    obj.put_value(
+        PIXELS,
+        if layout.bits_allocated == 8 {
+            VR::OB
+        } else {
+            VR::OW
+        },
+        bytes,
+    );
     for element in [0x0001, 0x0002, 0x0003] {
         obj.remove_element(Tag::new(0x7fe0, element));
     }
@@ -93,13 +102,15 @@ pub(super) fn prepare(
 /// each narrowing before writing its two's-complement little-endian word.
 fn native_words(values: &[f32], layout: PixelLayout) -> Result<Vec<u8>, Error> {
     let length = layout.bytes_per_frame().map_err(|_| Error::Syntax)?;
-    if values.len().checked_mul(2) != Some(length) {
+    let width = layout.bytes_per_sample().map_err(|_| Error::Syntax)?;
+    if values.len().checked_mul(width) != Some(length) {
         return Err(Error::Verification);
     }
-    let field = StoredBitField::new(16, layout.bits_stored, None).map_err(|_| Error::Syntax)?;
+    let field = StoredBitField::new(layout.bits_allocated, layout.bits_stored, None)
+        .map_err(|_| Error::Syntax)?;
     let mut bytes = Vec::new();
     bytes
-        .try_reserve_exact(length)
+        .try_reserve_exact(length.next_multiple_of(2))
         .map_err(|_| Error::Verification)?;
     for &value in values {
         let (word, stored) = if layout.pixel_representation.is_signed() {
@@ -119,8 +130,9 @@ fn native_words(values: &[f32], layout: PixelLayout) -> Result<Vec<u8>, Error> {
         if field.canonical(raw, layout.pixel_representation) != stored {
             return Err(Error::Syntax);
         }
-        bytes.extend_from_slice(&word);
+        bytes.extend_from_slice(&word[..width]);
     }
+    bytes.resize(length.next_multiple_of(2), 0);
     Ok(bytes)
 }
 
@@ -132,19 +144,25 @@ fn check_stream(syntax: &Syntax, frame: &[u8], layout: PixelLayout) -> Result<()
             precision == u32::from(layout.bits_stored) && sign == layout.pixel_representation
         })
     } else if *syntax == Syntax::JpegXlLossless {
-        modular_grayscale(frame, layout)
+        jpeg_xl(frame, layout, syntax) == Some(false)
     } else {
-        lossless_jpeg(frame, *syntax == Syntax::JpegLosslessFirstOrderPrediction)
+        jpeg_process(frame, syntax, layout.bits_stored)
     };
     valid.then_some(()).ok_or(Error::Syntax)
 }
 
 /// The general JPEG decoder also accepts DCT frames. Require a single
-/// lossless SOF3 component and a zero point transform in its scan. Walk
+/// matching SOF process, and for lossless a zero point transform. Walk
 /// length-delimited markers, never search inside comments or entropy data.
-fn lossless_jpeg(frame: &[u8], first_order: bool) -> bool {
+pub(super) fn jpeg_process(frame: &[u8], syntax: &Syntax, bits: u16) -> bool {
     let Some(mut rest) = frame.strip_prefix(&[0xff, 0xd8]) else {
         return false;
+    };
+    let expected = match syntax {
+        Syntax::JpegBaseline if bits == 8 => 0xc0,
+        Syntax::JpegExtended if matches!(bits, 8 | 12) => 0xc1,
+        Syntax::JpegLosslessNonHierarchical | Syntax::JpegLosslessFirstOrderPrediction => 0xc3,
+        _ => return false,
     };
     let mut sof = false;
     while let Some(after) = rest.strip_prefix(&[0xff]) {
@@ -160,15 +178,21 @@ fn lossless_jpeg(frame: &[u8], first_order: bool) -> bool {
             return false;
         };
         match marker {
-            0xc3 if !sof && segment.get(5) == Some(&1) => sof = true,
-            0xda => {
-                return sof
-                    && matches!(
-                        segment, [1, _, _, predictor, 0, 0]
-                        if (1..=7).contains(predictor) && (!first_order || *predictor == 1)
-                    )
+            m if !sof && *m == expected && segment.get(5) == Some(&1) => {
+                if u16::from(segment[0]) != bits {
+                    return false;
+                }
+                sof = true;
             }
-            0xc4 | 0xdd | 0xe0..=0xef | 0xfe => {}
+            0xda if sof && expected != 0xc3 => return matches!(segment, [1, _, _, 0, 63, 0]),
+            0xda if sof => {
+                let first_order = *syntax == Syntax::JpegLosslessFirstOrderPrediction;
+                return matches!(
+                    segment, [1, _, _, predictor, 0, 0]
+                    if (1..=7).contains(predictor) && (!first_order || *predictor == 1)
+                );
+            }
+            0xc4 | 0xdb | 0xdd | 0xe0..=0xef | 0xfe => {}
             _ => return false,
         }
         rest = &rest[end..];
@@ -176,9 +200,9 @@ fn lossless_jpeg(frame: &[u8], first_order: bool) -> bool {
     false
 }
 
-/// The ordinary viewer can render transform-coded JPEG XL. A coded copy
-/// accepts only integer modular grayscale with no rotation, XYB or animation.
-fn modular_grayscale(bytes: &[u8], layout: PixelLayout) -> bool {
+/// Accept transform coding only for review. A lossless copy requires
+/// integer modular grayscale with no rotation, XYB or animation.
+pub(super) fn jpeg_xl(bytes: &[u8], layout: PixelLayout, syntax: &Syntax) -> Option<bool> {
     use jxl_oxide::{frame::Encoding, image::BitDepth, AllocTracker, JxlImage};
     let Ok(image) = JxlImage::builder()
         .alloc_tracker(AllocTracker::with_limit(
@@ -186,11 +210,10 @@ fn modular_grayscale(bytes: &[u8], layout: PixelLayout) -> bool {
         ))
         .read(bytes)
     else {
-        return false;
+        return None;
     };
     let meta = &image.image_header().metadata;
-    let valid = !meta.xyb_encoded
-        && meta.animation.is_none()
+    let valid = meta.animation.is_none()
         && meta.orientation == 1
         && meta.ec_info.is_empty()
         && matches!(
@@ -198,33 +221,43 @@ fn modular_grayscale(bytes: &[u8], layout: PixelLayout) -> bool {
             if bits_per_sample == u32::from(layout.bits_stored)
         )
         && image.is_loading_done()
-        && image.num_loaded_keyframes() == 1
-        && image
-            .frame_header(0)
-            .is_some_and(|h| matches!(h.encoding, Encoding::Modular) && !h.do_ycbcr);
+        && image.num_loaded_keyframes() == 1;
     if !valid
         || usize::try_from(image.width()).ok() != Some(layout.cols)
         || usize::try_from(image.height()).ok() != Some(layout.rows)
     {
-        return false;
+        return None;
+    }
+    let header = image.frame_header(0)?;
+    let irreversible =
+        meta.xyb_encoded || !matches!(header.encoding, Encoding::Modular) || header.do_ycbcr;
+    if *syntax == Syntax::JpegXlJpegRecompression {
+        return matches!(
+            image.jpeg_reconstruction_status(),
+            jxl_oxide::JpegReconstructionStatus::Available
+        )
+        .then_some(true);
+    }
+    if irreversible {
+        return Some(true);
     }
     // The viewer may clamp out-of-range modular codes for display. Check
     // before that step, so clamped values cannot become the reference.
     let Ok(render) = image.render_frame(0) else {
-        return false;
+        return None;
     };
     let mut stream = render.stream();
     if stream.channels() != 1 {
-        return false;
+        return None;
     }
     let mut remaining = layout.rows * layout.cols;
     let mut chunk = [0.0f32; 4096];
     while remaining != 0 {
         let n = stream.write_to_buffer(&mut chunk);
         if n == 0 || n > remaining || chunk[..n].iter().any(|x| !(0.0..=1.0).contains(x)) {
-            return false;
+            return None;
         }
         remaining -= n;
     }
-    stream.write_to_buffer(&mut chunk) == 0
+    (stream.write_to_buffer(&mut chunk) == 0).then_some(false)
 }

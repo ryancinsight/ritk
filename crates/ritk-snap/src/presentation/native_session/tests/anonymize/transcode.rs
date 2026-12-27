@@ -1,6 +1,6 @@
 //! Native selection, coded conversion and actual viewer readback of signed CT.
 use super::*;
-use ritk_codecs::jpeg_2000::encoder::{encode_grayscale_j2k, Jpeg2000Encoding};
+use ritk_codecs::jpeg_2000::encoder::{encode_grayscale_j2k, Jpeg2000Encoding, QuantizationStep};
 use ritk_dicom::{
     dataset::{DataElement, DicomFile, DicomTag as Tag, PixelFragments, PrimitiveValue, VR},
     PixelSignedness, TransferSyntaxKind as Syntax,
@@ -9,6 +9,26 @@ use ritk_io::format::dicom::anonymize::CodedStudyProfile;
 
 #[test]
 fn native_coded_lossless_jpeg2000_reopens_exact_ct_values() -> anyhow::Result<()> {
+    verify_ct(
+        Syntax::Jpeg2000Lossless,
+        Jpeg2000Encoding::Lossless {
+            decomposition_levels: 2,
+        },
+    )
+}
+
+#[test]
+fn native_coded_lossy_jpeg2000_reopens_exact_decoded_ct() -> anyhow::Result<()> {
+    verify_ct(
+        Syntax::Jpeg2000Lossy,
+        Jpeg2000Encoding::Lossy {
+            decomposition_levels: 2,
+            quantization_step: QuantizationStep::new(4.0)?,
+        },
+    )
+}
+
+fn verify_ct(syntax: Syntax, encoding: Jpeg2000Encoding) -> anyhow::Result<()> {
     let _trace = tracing::subscriber::set_default(
         tracing_subscriber::fmt()
             .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
@@ -38,17 +58,8 @@ fn native_coded_lossless_jpeg2000_reopens_exact_ct_values() -> anyhow::Result<()
         let values: Vec<_> = (0..4096)
             .map(|i| (i * 37 + index * 19) % 4096 - 2048)
             .collect();
-        let frame = encode_grayscale_j2k(
-            &values,
-            64,
-            64,
-            12,
-            PixelSignedness::Signed,
-            Jpeg2000Encoding::Lossless {
-                decomposition_levels: 2,
-            },
-        )?;
-        file.update_meta(|m| m.transfer_syntax = Syntax::Jpeg2000Lossless.uid().into());
+        let frame = encode_grayscale_j2k(&values, 64, 64, 12, PixelSignedness::Signed, encoding)?;
+        file.update_meta(|m| m.transfer_syntax = syntax.uid().into());
         file.put(DataElement::new(
             Tag::new(0x7fe0, 0x10),
             VR::OB,
@@ -73,6 +84,7 @@ fn native_coded_lossless_jpeg2000_reopens_exact_ct_values() -> anyhow::Result<()
         AnonymizationScope::Study,
         Deidentification::Coded(profile),
     )?;
+    let status = viewer.app.status_message.clone();
     viewer.open_study_path(&output)?;
     drop(act);
     let _check = tracing::info_span!("assert").entered();
@@ -85,6 +97,10 @@ fn native_coded_lossless_jpeg2000_reopens_exact_ct_values() -> anyhow::Result<()
         .iter()
         .zip(copy.data.iter())
         .all(|(a, b)| a.to_bits() == b.to_bits()));
+    if syntax == Syntax::Jpeg2000Lossy {
+        assert!(status.contains("Review only"));
+    }
+    let mut changed = false;
     for (path, expected) in exported(&output).iter().zip(&originals) {
         let file = DicomFile::open(path)?;
         assert_eq!(
@@ -94,8 +110,12 @@ fn native_coded_lossless_jpeg2000_reopens_exact_ct_values() -> anyhow::Result<()
         let bytes = file.element(Tag::new(0x7fe0, 0x10))?.to_bytes()?;
         assert_eq!(bytes.len(), expected.len() * 2);
         for (cell, &sample) in bytes.chunks_exact(2).zip(expected) {
-            assert_eq!(i32::from(i16::from_le_bytes([cell[0], cell[1]])), sample);
+            changed |= i32::from(i16::from_le_bytes([cell[0], cell[1]])) != sample;
+        }
+        if syntax == Syntax::Jpeg2000Lossy {
+            assert_eq!(file.element(Tag::new(0x28, 0x2110))?.to_str()?.trim(), "01");
         }
     }
+    assert_eq!(changed, syntax == Syntax::Jpeg2000Lossy);
     Ok(())
 }
