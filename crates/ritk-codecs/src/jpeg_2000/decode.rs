@@ -233,3 +233,26 @@ fn decode_samples<T: Copy + Default>(
 pub(crate) fn is_jpeg2000_codestream(fragment: &[u8]) -> bool {
     is_soc(fragment)
 }
+
+impl Jpeg2000Profile {
+    /// Detect irreversible wavelets or quantization, including tile and component
+    /// overrides. A negative result cannot exclude truncation or an earlier loss.
+    ///
+    /// # Errors
+    /// Rejects invalid organization, incompatible profiles and excessive sizes.
+    pub fn uses_irreversible_coding(
+        self,
+        fragment: &[u8],
+        layout: PixelLayout,
+    ) -> Result<bool, Jpeg2000DecodeError> {
+        check_read_budget(
+            fragment.len(),
+            layout,
+            ImageReadBudget::DEFAULT,
+            size_of::<f32>(),
+        )?;
+        Ok(organization::inspect(fragment, layout, self)
+            .map_err(Jpeg2000DecodeError::Codestream)?
+            .irreversible)
+    }
+}

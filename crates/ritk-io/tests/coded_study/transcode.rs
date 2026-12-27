@@ -469,3 +469,6 @@ fn two_field_export_contract_survives_conversion() -> Result<()> {
     )?;
     verify(&parsed, &file, &raster())
 }
+
+#[path = "transcode/review.rs"]
+mod review;

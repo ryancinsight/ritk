@@ -10,10 +10,10 @@ use super::super::{
 };
 use super::{
     clock::{StudyClock, DATE, TIME},
-    confidentiality, CodedExportError as Error, DicomFile, Tag,
+    confidentiality, review, CodedExportError as Error, DicomFile, Tag,
 };
 use crate::format::dicom::{
-    classic::{allowed, convertible, Modality},
+    classic::{allowed, convertible, review_encoding, Modality},
     identity::uid_is_valid,
 };
 use ritk_dicom::{
@@ -40,13 +40,8 @@ fn check_storage(obj: &DicomFile) -> Result<Modality, Error> {
     if meta.media_storage_sop_instance_uid() != text(obj, SOP)? {
         return Err(Error::Attribute(Tag::new(0x0002, 0x0003)));
     }
-    let lossy = Tag::new(0x0028, 0x2110);
     let syntax = Syntax::from_uid(meta.transfer_syntax());
-    if !(allowed(&syntax) || convertible(&syntax))
-        || obj.get(lossy).is_some() && text(obj, lossy)? != "00"
-        || obj.get(Tag::new(0x0028, 0x2112)).is_some()
-        || obj.get(Tag::new(0x0028, 0x2114)).is_some()
-    {
+    if !(allowed(&syntax) || convertible(&syntax) || review_encoding(&syntax)) {
         return Err(Error::Syntax);
     }
     for tag in [STUDY, SERIES, SOP] {
@@ -182,6 +177,8 @@ pub(crate) struct Audit {
     id: SubjectId,
     pub(super) clock: StudyClock,
     pub(super) converted: usize,
+    pub(super) review_only: usize,
+    local_review: bool,
     modality: Option<Modality>,
     identity: Option<[Option<String>; 6]>,
     uids: UidConsistency,
@@ -190,11 +187,13 @@ pub(crate) struct Audit {
 
 impl Audit {
     /// A fresh audit for one export of `id`.
-    pub(super) fn new(id: SubjectId) -> Self {
+    pub(super) fn new(id: SubjectId, local_review: bool) -> Self {
         Self {
             id,
             clock: StudyClock::default(),
             converted: 0,
+            review_only: 0,
+            local_review,
             modality: None,
             identity: None,
             uids: UidConsistency::default(),
@@ -231,10 +230,15 @@ impl Audit {
         if first != &identity {
             return Err(Error::Study);
         }
+        let restricted = review::restricted(obj);
+        if restricted && !self.local_review {
+            return Err(Error::Syntax);
+        }
         let request = pixel_request(obj)?;
-        if super::transcode::prepare(obj, request)? {
+        if super::transcode::prepare(obj, request, restricted)? {
             self.converted += 1;
         }
+        self.review_only += usize::from(restricted);
         Ok(())
     }
 
@@ -244,6 +248,7 @@ impl Audit {
         copy: &DicomFile,
     ) -> Result<(), Error> {
         check_storage(copy)?;
+        review::verify(source, copy)?;
         self.clock.verify(source, copy)?;
         confidentiality::verify(copy, self.id)?;
         if !allowed(&Syntax::from_uid(copy.meta().transfer_syntax()))
@@ -299,6 +304,7 @@ pub(in crate::format::dicom::anonymize) fn rewrite(
     }
     let (mut copy, changes) = anonymize_with_actions(working, options, actions)?;
     audit.clock.populate(&source, &mut copy)?;
+    review::populate(&source, &mut copy);
     SunriseIiProfile::populate(&mut copy, audit.id);
     Ok((copy, changes, Some(source)))
 }

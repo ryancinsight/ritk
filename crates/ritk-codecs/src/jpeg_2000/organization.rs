@@ -26,6 +26,7 @@ pub enum Jpeg2000Profile {
 pub(super) struct Organization {
     pub header: MainHeader,
     pub scalar_packets: bool,
+    pub irreversible: bool,
     pub tiles: Vec<TileSequence>,
 }
 
@@ -107,6 +108,7 @@ pub(super) fn inspect(
     let mut pos = marker_segment_end(data, 2, marker::SIZ, end)?;
     let mut tile_end = None;
     let mut sequences = Vec::<TileSequence>::new();
+    let mut irreversible = false;
     let mut native = siz.xo_siz == 0 && siz.yo_siz == 0;
     let mut cap = false;
     let mut cap_seen = false;
@@ -187,6 +189,7 @@ pub(super) fn inspect(
                         && (c.mct == 0 || siz.csiz == 3),
                     "invalid COD progression, layers, MCT or wavelet transform"
                 );
+                irreversible |= c.wavelet_transform != 1;
                 if lossless_only {
                     ensure!(
                         c.wavelet_transform == 1,
@@ -231,6 +234,7 @@ pub(super) fn inspect(
                 }
                 let index = usize::from(code == marker::QCC);
                 let style = body.get(index).context("empty quantization marker")? & 31;
+                irreversible |= style != 0;
                 if lossless_only {
                     ensure!(
                         style == 0,
@@ -264,6 +268,7 @@ pub(super) fn inspect(
                         && body[2] <= super::codestream::MAX_DECOMPOSITION_LEVELS,
                     "invalid COC component or coding style"
                 );
+                irreversible |= body[6] != 1;
                 if lossless_only {
                     ensure!(
                         body[6] == 1,
@@ -335,6 +340,7 @@ pub(super) fn inspect(
         }
     }
     Ok(Organization {
+        irreversible,
         scalar_packets: native && siz.csiz == 1,
         header: MainHeader { siz, cod, qcd },
         tiles: sequences,
