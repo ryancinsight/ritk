@@ -86,7 +86,7 @@
 
 ### Added
 
-- [minor] The study command converts supported lossy and mixed-mode images for local review. It checks uncompressed samples against the decoded source before masking, retains compression history and warns against treatment use. The delivery verifier still rejects these copies.
+- [minor] The study command converts supported lossy and mixed-mode images for local review. It checks uncompressed samples against the decoded source before masking, retains compression history and warns against treatment use. The delivery verifier still rejects these copies. The [illustrated workflow](docs/manual/dicom-workflow.md#when-the-report-says-review-only) shows the review warning and explains which pixels must match.
 
 ## ritk-snap (unreleased)
 

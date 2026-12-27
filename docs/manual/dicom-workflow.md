@@ -1,10 +1,10 @@
 # AsterSlice DICOM anonymization manual
 
-**0.13.1 preview · CT and MRI · Authorized local use**
+**0.16.0 preview · CT and MRI · Authorized local use**
 
-[Download the desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.13.1)
-or the [illustrated PDF](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.13.1/AsterSlice-0.13.1-Anonymization-Manual.pdf).
-Version 0.13.1 uses RITK I/O 0.19.0. Automatic lossless conversion first shipped in 0.13.0. For 0.12.1,
+[Download the desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.16.0)
+or the [illustrated PDF](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.16.0/AsterSlice-0.16.0-Anonymization-Manual.pdf).
+This preview uses the RITK source shipped with AsterSlice 0.16.0. For 0.12.1,
 follow the [instructions for that version](https://github.com/ryancinsight/ritk/blob/4aa339716f7ff967f0adc188a22d8d0ad51ce233/docs/manual/dicom-workflow.md).
 
 Use **Anonymize → Anonymize study...** to make a separate coded copy of one
@@ -12,14 +12,15 @@ CT or MRI study. AsterSlice detects the image type and applies one assigned
 code to every image. The originals stay untouched.
 
 **Check permission first.** The copy retains known study dates and times
-and preserves the original pixels unless you turn on masking. The SUNRISE-II
+and preserves decoded pixel values unless you turn on masking. The SUNRISE-II
 trial instructions specify CT. MRI support here is for preparation and planning
 review. Confirm permission before transferring a copy.
 
 **Working with JPEG 2000?** Use the same study command. AsterSlice
-automatically converts eligible lossless images. If it cannot verify the
-encoding, request the original study from the source site.
-[Check the encoding and see an example](#automatic-lossless-conversion).
+automatically converts supported lossless and lossy JPEG 2000 images to
+uncompressed DICOM. **Review only** means keep the whole copy local.
+Request the original acquisition for delivery or treatment planning.
+[Check the encoding and see an example](#automatic-conversion-to-uncompressed-dicom).
 
 ## Open and inspect one study
 
@@ -49,7 +50,7 @@ In **Anonymize → Anonymize study...**, click **Mask burned-in text** or press
 **F2**. The switch starts **Off** and also controls **Advanced...** exports in
 this session. Changing it keeps the typed code and resets confirmation.
 
-- **Off** preserves the [stored image values across conversion](#automatic-lossless-conversion), including any text inside the image.
+- **Off** preserves the [decoded image values across conversion](#automatic-conversion-to-uncompressed-dicom), including any text inside the image.
 - **On** scans every retained frame for text-like strokes. Local OCR reads
   likely text and selects patient fields, dates and record numbers. It runs
   independently of strokes on projection images. On unflagged CT, MRI, PET
@@ -73,8 +74,8 @@ this session. Changing it keeps the typed code and resets confirmation.
   The fit-to-window preview can hide small details. Never deliver a modified
   image where original pixel values are required.
 
-Masking runs after [automatic conversion](#automatic-lossless-conversion).
-RLE Lossless, JPEG Lossless selection 1 and JPEG-LS Lossless stay compressed
+Masking runs after [automatic conversion](#automatic-conversion-to-uncompressed-dicom).
+With no previous loss, RLE Lossless, JPEG Lossless selection 1 and JPEG-LS Lossless stay compressed
 and require masking off. If those images need cleaning, withhold them and
 obtain an approved uncompressed source. A positive or
 invalid Burned In Annotation flag (0028,0301) still blocks coded and Strict
@@ -102,17 +103,18 @@ missed short marks and remaining tissue overlap.
    storage. Read the export report before closing it. Keep a record of
    which fields the report says were filled.
 
-## Automatic lossless conversion
+<a id="automatic-lossless-conversion"></a>
+## Automatic conversion to uncompressed DICOM
 
-**Leave Mask burned-in text Off for identical pixels.** Use the same
+**Leave Mask burned-in text Off to keep every decoded value.** Use the same
 **Anonymize study...** command. You do not need a converter or a format
 setting. Allow extra space for the uncompressed copy. Each image must be
 classic single-frame CT or MR Image Storage, MONOCHROME2, with 16 bits
-allocated and 12–16 stored.
+allocated and 12–16 stored. The review path also accepts 8 bits allocated and stored.
 
 The SUNRISE-II CT request v1.0 §6.5 lists five encodings for delivery
 and excludes JPEG 2000. AsterSlice can read additional encodings and write
-a compatible **output format**. Confirm acceptance of converted copies
+a listed **output format**. Only consider lossless copies for delivery. Confirm acceptance
 with the receiving site. The CT instructions do not qualify MRI for the trial.
 
 | Source encoding | What happens in the coded copy |
@@ -121,34 +123,53 @@ with the receiving site. The CT instructions do not qualify MRI for the trial.
 | JPEG 2000 Lossless Only (.4.90), HTJ2K Lossless Only (.4.201 or .4.202) | Automatically writes uncompressed Explicit VR Little Endian. |
 | JPEG Lossless Process 14 (.4.57) with zero point transform, JPEG XL Lossless (.4.110) with one supported integer modular grayscale fragment | Same automatic conversion. |
 | Encapsulated Uncompressed (.1.98), Deflated Image Frame (.8.1), Deflated Explicit VR Little Endian (.1.99), Explicit VR Big Endian (.2) | Same automatic conversion. |
-| Lossy history, unknown or unsupported formats, mixed-mode UIDs such as .4.91, .4.203 or .4.112, or Enhanced multiframe images | Stops the coded export. Obtain a supported original. Changing a UID alone cannot convert pixels or recover lost information. |
+| JPEG Baseline (.4.50), Extended (.4.51), JPEG-LS Near-Lossless (.4.81), JPEG 2000 (.4.91), HTJ2K (.4.203) or JPEG XL (.4.111 or .4.112) | Decodes supported images and writes uncompressed Explicit VR Little Endian for **review only**. |
+| Prior lossy compression, even with a current lossless or uncompressed encoding | **Review only** takes precedence over the rows above. Images already in Explicit VR Little Endian need no conversion. |
+| Unknown encoding, malformed compression history, incompatible pixel layout, Enhanced multiframe images or failed verification | Stops the coded export. Obtain a supported original. |
 
 The suffixes above follow `1.2.840.10008.1.2`. See DICOM PS3.5
 [Explicit VR Little Endian](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_A.2.html),
 [JPEG 2000 and HTJ2K](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_A.4.4.html)
 and [JPEG XL](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_A.4.12.html).
 
+### When the report says Review only
+
+**Keep the entire study local. Do not use it for treatment planning.** One
+flagged image is enough. The report counts flagged images separately from
+conversions. The browser adds `Review-Only` to the ZIP name. On desktop,
+keep the output folder separate and label it for review.
+
+![All 94 MRI images were converted, with a review warning and a separate clock warning](images/study-anonymization-lossy.png)
+
+In this practice MRI, the 94 uncompressed images match the pixels decoded
+from the lossy JPEG 2000 source. Compression already discarded information.
+Decompression cannot restore those earlier values. The clock warning is
+independent of the pixel check.
+
+**Which values must match?** With masking off, the uncompressed samples
+must match AsterSlice’s decoded source exactly. Different decoders can round
+lossy images differently. In separate JPEG and JPEG XL tests, a second
+decoder differed by up to one stored unit. That observation applies only to
+those tests. AsterSlice allows no rounding difference during conversion.
+
+- **Transfer Syntax UID (0002,0010).** JPEG 2000 `.4.90` requires lossless
+  coding. The mixed-mode UID `.4.91` allows either mode. AsterSlice flags
+  both modes under `.4.91` for review. The UID alone does not prove loss.
+- **Lossy Image Compression (0028,2110).** AsterSlice keeps `01` after
+  decompression and records it when it detects irreversible coding. Valid
+  compression ratios (0028,2112) and methods (0028,2114) stay with the image.
+  See [DICOM PS3.3 C.7.6.1.1.5](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.6.html#sect_C.7.6.1.1.5).
+- **Derivation Description (0008,2111).** AsterSlice writes its own review
+  warning on affected images. Re-exporting them keeps the restriction.
+  Never edit the UID, clear a warning or remove compression history to pass a check.
+
 ### If the image opens but the coded export stops
 
-Opening a study only shows that AsterSlice can display it. If you see
-**Cannot verify lossless encoding. Check source compression.**, check
-these fields in an approved local DICOM reader.
-
-1. **Transfer Syntax UID (0002,0010).** JPEG 2000 ending in `.4.90` is
-   lossless only. AsterSlice also checks the compressed image. A UID ending
-   in `.4.91` allows both lossless and lossy coding. This workflow rejects
-   that UID even when the image looks sharp.
-2. **Lossy Image Compression (0028,2110).** A value of `01` records earlier
-   loss, even if the current file is uncompressed. AsterSlice also rejects
-   a compression ratio (0028,2112) or method (0028,2114) for prior lossy
-   compression. [DICOM PS3.3 C.7.6.1.1.5](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.6.html#sect_C.7.6.1.1.5)
-   explains why the history stays with the image.
-3. **Request a new export from the original acquisition.** Ask the source
-   site for the complete classic CT or MR study in uncompressed Explicit VR
-   Little Endian or a supported lossless encoding. Decompressing a lossy
-   copy cannot recover discarded values. Never change a UID or clear a
-   compression flag to make the file pass. If one image fails, withhold the
-   entire copy and resolve the source problem before retrying.
+**Cannot verify source pixels or compression.** The viewer may display an
+image that fails export checks. If one image fails, withhold the entire
+copy. Check the source encoding and pixel layout in an approved local reader.
+Ask the source site for the complete classic CT or MRI study from the original
+acquisition, uncompressed or in a supported lossless encoding.
 
 ### Example with a complete CT study
 
@@ -244,12 +265,14 @@ use verified source timestamps. A substitute value cannot establish either.
 
 ## Check the copy before import
 
+If the report says **Review only**, withhold the copy and request the original study.
+
 | Check | What to look for |
 | --- | --- |
 | Study and series | The copy contains the expected series and image counts. For the CT practice study, expect one series and 409 images. |
 | Assigned code | Patient Name and Patient ID both show the confirmed code. |
 | Image geometry | Compare orientation, position and pixel spacing with the source. Review the first, middle and last slices for alignment. |
-| Encoding and pixels | Compare the reported [conversion count](#automatic-lossless-conversion) with the selected images. Check the output transfer syntax and stored pixel values in a local reader. |
+| Encoding and pixels | Compare the reported [conversion count](#automatic-conversion-to-uncompressed-dicom) with the selected images. Check the output transfer syntax and stored pixel values in a local reader. |
 | Image content | Review every image for visible identifiers. Check that masks leave anatomy and useful labels visible. |
 | Study timing | If the export succeeded, a date or time warning alone does not prevent an import that uses only the images and geometry. |
 
@@ -258,7 +281,7 @@ use verified source timestamps. A substitute value cannot establish either.
   cleanup fails.
 - **Visible identifiers, recognizable features or uncertain text.** Withhold
   the copy for site review. Hiding a viewer overlay cannot clean stored pixels.
-- **Conversion failed or encoding uncertain.** Check the [source encoding](#automatic-lossless-conversion)
+- **Conversion failed or encoding uncertain.** Check the [source encoding](#automatic-conversion-to-uncompressed-dicom)
   and obtain a supported lossless export. Withhold any partial output.
   Report only tag numbers and counts to support staff.
 
@@ -275,7 +298,7 @@ from the exported copy.
 | Source | Test | What to check |
 | --- | --- | --- |
 | Public MRI-DIR [head CT](../../test_data/3_head_ct_mridir/DICOM) and [T2 MRI](../../test_data/2_head_mri_t2/DICOM) | Export and reopen one 409-image CT series and one 94-image MRI series. Repeat CT with masking enabled. | Image counts, volume dimensions, coded patient fields and original image values on these unmarked studies. |
-| JPEG 2000 Lossless Only copies of both public studies | Encode with OpenJPEG, anonymize with masking off and read the uncompressed copies independently with pydicom. | All 131,858,432 stored samples matched across 409 CT and 94 MR images. These checks did not test the receiving workstation. |
+| Lossless and lossy JPEG 2000 copies of both public studies | Encode and decode with OpenJPEG. Export with masking off. Read the uncompressed images independently with pydicom. | In **each** mode, all 131,858,432 samples matched the decoded input across 409 CT and 94 MR images. The receiving workstation was outside this test. |
 | [Microsoft Presidio sample DICOMs](https://github.com/microsoft/presidio/tree/0fab7d8fcddf1de11a48ce4e0b7b2a5f6e3a0b5f/docs/samples/python/sample_data) | Four images spanning CR, DX and CT. Map the supplied boxes back to stored pixels by removing the 25-pixel coordinate offset. | All 19 labeled boxes were fully masked. Some surrounding pixels also changed. |
 | Generated DICOM controls | Five layouts in each grayscale polarity. Include names and dates, a record number, a birth date alone, labels alone and an unmarked ramp. | All planted identifier strokes were masked. Position and measurement labels stayed intact. Neither negative control changed in either polarity. |
 | [TCIA MIDI-B synthetic and curated validation and test sets](https://doi.org/10.7937/cf2p-aw56) | Run Basic on every synthetic image and coded study export on CT and MRI. Use automatic masks without manual corrections. | Compare original and exported pixels, then review identifying fields, useful labels and visible tissue separately. |
