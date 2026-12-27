@@ -22,6 +22,7 @@ pub use affine::versor::VersorRigid3DTransform;
 // Composition
 pub use composition::chain::ChainedTransform;
 pub use composition::io::{CompositeTransform, TransformDescription};
+pub use composition::tfm::TfmError;
 
 // Displacement fields
 pub use displacement_field::static_::field::{
