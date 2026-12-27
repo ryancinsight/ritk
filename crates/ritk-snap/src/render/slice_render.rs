@@ -33,6 +33,9 @@ use super::grayscale::SliceVoi;
 use super::{GrayscalePresentation, NamedColorMap, WindowLevel};
 use crate::LoadedVolume;
 
+mod scalar;
+pub(super) use scalar::SourceDisplay;
+
 // ── SliceRenderer ─────────────────────────────────────────────────────────────
 
 /// sRGB gamma byte to linear intensity (the transfer used by the display
@@ -328,40 +331,21 @@ fn write_scalar_rgba(
     rgba: &mut [u8],
 ) {
     let (axis, slice, width) = plane;
-    // A table indexes the calibrated value, so exact offsets apply to windows only.
-    let window = match voi {
-        SliceVoi::Window(window) => Some(window),
-        SliceVoi::Table(_) => None,
-    };
-    let precise = window.is_some()
-        && volume
-            .metadata
-            .as_deref()
-            .is_some_and(|m| m.slices.iter().any(|s| s.exact_pixels.is_some()));
+    let display = SourceDisplay::new(volume, presentation, voi);
     let fixed = slice.min(volume.shape[axis].saturating_sub(1));
     let colors = super::palette(colormap);
     for (index, (&value, output)) in pixels.iter().zip(rgba.chunks_exact_mut(4)).enumerate() {
-        let offset = if precise {
-            let row = index / width;
-            let col = index % width;
-            let voxel = match axis {
-                0 => [fixed, row, col],
-                1 => [row, fixed, col],
-                _ => [row, col, fixed],
-            };
-            window.and_then(|wl| volume.window_offset(voxel, wl.center))
-        } else {
-            None
+        let row = index / width;
+        let col = index % width;
+        let voxel = match axis {
+            0 => [fixed, row, col],
+            1 => [row, fixed, col],
+            _ => [row, col, fixed],
         };
-        if volume.is_slice_sample_padding(axis, slice, width, index) {
-            output.copy_from_slice(&[0, 0, 0, 255]);
-            continue;
-        }
-        let byte = match (offset, window) {
-            (Some(delta), Some(wl)) => presentation.apply(WindowLevel::new(0., wl.width), delta),
-            _ => presentation.apply_voi(voi, f64::from(value)),
-        };
-        output.copy_from_slice(&colors[usize::from(byte)]);
+        let color = display
+            .intensity(voxel, value)
+            .map_or([0, 0, 0, 255], |byte| colors[usize::from(byte)]);
+        output.copy_from_slice(&color);
     }
 }
 
