@@ -8,6 +8,20 @@
 
 # CHANGELOG
 
+## AsterSlice 0.17.0 (unreleased)
+
+### Added
+- [minor] Keep both source panes with `--fusion` on a two-UID comparison. Display an additional 50% blend at matched patient coordinates and reject incompatible frame identities, noncoincident planes and disjoint support.
+- [minor] Require the shared Métis platform 0.7.1 desktop host on Windows, macOS and Linux. Linux file and folder selection requires Zenity. A path may also be supplied directly.
+
+### Fixed
+- [patch] Use ecdsa 0.17.1 for locked viewer installs. The registry has withdrawn 0.17.0.
+- [patch] Clear PET and tract imports independently of fusion. Restrict these imports to source panes so an unmatched fusion plane stays blank. Restore segmentation and undo history on return to a matched plane.
+- [patch] Keep loaded derived panes during automatic series placement. Apply the source VOI in decoded units, retain exact high-range window offsets and exclude secondary padding from coverage.
+
+### Breaking
+- [minor] On Linux the default launch now opens the viewer. For unattended use pass `--capture` with a destination and select the series explicitly for mixed inputs. Browser startup remains separate.
+
 ## RITK libraries for ritk-io 0.20.0
 
 Read the entries below that say **Behaviour change** before upgrading. Results change for

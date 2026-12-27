@@ -1,6 +1,6 @@
 [package]
 name = "ritk-snap"
-version = "0.16.0"
+version = "0.17.0"
 authors.workspace = true
 repository.workspace = true
 publish = false
@@ -59,9 +59,8 @@ walkdir = { workspace = true }
 eunomia = { workspace = true, features = ["derive"] }
 moirai = { workspace = true }
 metis-core.workspace = true
-metis-platform = { workspace = true }
+metis-platform = { workspace = true, features = ["desktop"] }
 metis-ui-lang = { workspace = true }
-metis-web = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tempfile.workspace = true
@@ -77,6 +76,7 @@ pollster = { workspace = true }
 wgpu = { workspace = true, features = ["metal"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+metis-web.workspace = true
 wasm-bindgen = { workspace = true }
 wasm-bindgen-futures = { workspace = true }
 zip = { workspace = true }
@@ -92,6 +92,7 @@ wgpu = { workspace = true, features = ["dx12"] }
 ritk-registration.workspace = true
 
 [dev-dependencies]
+metis-web.workspace = true
 criterion = { workspace = true }
 ritk-dicom.workspace = true
 ritk-registration.workspace = true
@@ -103,7 +104,3 @@ ritk-io = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true
-
-[target.'cfg(target_os = "macos")'.dependencies]
-winit.workspace = true
-softbuffer.workspace = true

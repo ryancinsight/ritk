@@ -1,5 +1,7 @@
 //! Exercise the actual loader and neutral render providers without a shell.
 
+pub(crate) mod fusion;
+
 use crate::dicom::loader::{
     load_dicom_series_from_named_bytes, load_volume_from_bytes, load_volume_from_path,
     tests::fixtures,
@@ -31,6 +33,7 @@ fn synthetic_metis_study() -> Result<()> {
     let output = std::env::var_os("RITK_SYNTHETIC_OUTPUT")
         .map_or_else(|| temp.path().join("workflow"), std::path::PathBuf::from);
     std::fs::create_dir(&output)?;
+    fusion::write(&output.join("comparison"))?;
     let study = output.join("study");
     let files = fixtures::write_study(&study, "CT", fixtures::SERIES_UID, &fixtures::SAMPLES)?;
     let volume = load_volume_from_path(&study)?;

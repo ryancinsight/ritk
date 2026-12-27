@@ -127,9 +127,25 @@ pub(super) fn render_view_into(
         )
         .context("render RITK slice into a bounded presentation frame")?;
     #[cfg(not(target_arch = "wasm32"))]
-    app.overlays.paint(volume, axis, sampled, &mut view.frame)?;
+    let comparison = app
+        .overlays
+        .paint_comparison(volume, axis, sampled, &mut view.frame)?;
+    let editor = app.label_editor.as_ref();
+    #[cfg(not(target_arch = "wasm32"))]
+    let editor = {
+        use crate::app::overlays::Comparison;
+        match comparison {
+            Comparison::Source => {
+                app.overlays.paint(volume, axis, sampled, &mut view.frame)?;
+                editor
+            }
+            Comparison::Matched => editor,
+            // Keep the editor and undo history. Only this frame has no image.
+            Comparison::Unavailable => None,
+        }
+    };
     view.frame
-        .overlay_labels(app.label_editor.as_ref(), volume.shape, axis, sampled)?;
+        .overlay_labels(editor, volume.shape, axis, sampled)?;
     let transform = if volume
         .metadata
         .as_ref()
@@ -182,7 +198,10 @@ pub(super) fn render_view_into(
     view.slice_label = volume.reconstructed_slice_label(axis, sampled);
     #[cfg(not(target_arch = "wasm32"))]
     {
-        view.slice_label = view.slice_label.or_else(|| app.overlays.label());
+        view.slice_label = comparison
+            .label()
+            .or(view.slice_label)
+            .or_else(|| app.overlays.label());
     }
     view.slice_index = index;
     view.physical_plane = sampled;

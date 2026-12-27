@@ -92,13 +92,16 @@ struct Args {
         requires_all = ["initial_path", "initial_series_uid"]
     )]
     comparison_series_uid: Option<String>,
+    /// Add a 50% fusion pane for spatially aligned DICOM series. No registration is performed.
+    #[arg(long, requires = "comparison_series_uid")]
+    fusion: bool,
     /// Save the rendered application frame as PNG and exit.
     #[arg(long, value_name = "PNG")]
     capture: Option<PathBuf>,
     /// Include the bounded RITK application overlay in a Métis capture.
     #[arg(long, requires = "capture")]
     capture_application: bool,
-    /// Use the Métis native host (default on Windows and macOS). Without PATH, open an
+    /// Use the Métis native host (default on Windows, macOS and Linux). Without PATH, open an
     /// empty viewer. Choose File > Open Study or press Ctrl+O to add images.
     #[arg(long)]
     metis_native: bool,
@@ -216,7 +219,7 @@ fn run(args: Args) -> anyhow::Result<()> {
         return Ok(());
     }
 
-    let metis_native = args.metis_native || cfg!(any(windows, target_os = "macos"));
+    let metis_native = args.metis_native || ritk_snap::AppLaunchOptions::default().metis_native;
     if args.capture_application && !metis_native {
         anyhow::bail!("--capture-application requires the Métis native shell");
     }
@@ -230,7 +233,12 @@ fn run(args: Args) -> anyhow::Result<()> {
         if matches!(args.native_presentation_mode, CliNativeLayout::Responsive) {
             anyhow::bail!("series comparison currently requires a fixed native layout");
         }
-        return ritk_snap::run_app_with_series_comparison(
+        let launch = if args.fusion {
+            ritk_snap::presentation::run_native_fusion_viewer
+        } else {
+            ritk_snap::run_app_with_series_comparison
+        };
+        return launch(
             ritk_snap::AppLaunchOptions {
                 initial_path: args.initial_path,
                 initial_series_uid: args.initial_series_uid,
@@ -308,6 +316,13 @@ mod tests {
         .expect("parse the two-series launch");
         assert_eq!(args.initial_series_uid.as_deref(), Some("2.25.1"));
         assert_eq!(args.comparison_series_uid.as_deref(), Some("2.25.2"));
+        assert!(!args.fusion);
+        let error = Args::try_parse_from(["asterslice", "study", "--fusion"])
+            .expect_err("fusion requires two selected series");
+        assert_eq!(
+            error.kind(),
+            clap::error::ErrorKind::MissingRequiredArgument
+        );
 
         let error = Args::try_parse_from([
             "asterslice",

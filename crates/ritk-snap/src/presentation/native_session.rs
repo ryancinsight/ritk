@@ -4,21 +4,23 @@
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 use crate::app::SnapApp;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 use crate::app::PRODUCT_NAME;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::launch::{NativePresentationMode, NativePresentationSelection};
 #[cfg(not(target_arch = "wasm32"))]
 use anyhow::{anyhow, Result};
 #[cfg(windows)]
-use metis_platform::native::{run_native_application, WindowConfig, WindowVisibility};
+use metis_platform::native::WindowVisibility;
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+use metis_platform::native::{run_native_application, WindowConfig};
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::Ordering;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 use std::time::Duration;
 
 mod compare;
@@ -31,6 +33,10 @@ mod display_link;
 mod events;
 mod export_profile;
 mod frame;
+#[cfg(not(target_arch = "wasm32"))]
+mod fusion;
+#[cfg(not(target_arch = "wasm32"))]
+pub use fusion::run_native_fusion_viewer;
 mod grid_cursor;
 mod labels;
 mod layout;
@@ -80,7 +86,7 @@ use session::NativeViewerSession;
 
 const INITIAL_WIDTH: u32 = 1_280;
 const INITIAL_HEIGHT: u32 = 800;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 const EVENT_WAIT: Duration = Duration::from_millis(16);
 const VIRTUAL_KEY_OPEN_STUDY: u32 = 0x4f;
 
@@ -115,5 +121,3 @@ mod overlays;
 mod review;
 #[cfg(not(target_arch = "wasm32"))]
 pub use review::run_review;
-#[cfg(target_os = "macos")]
-mod macos;

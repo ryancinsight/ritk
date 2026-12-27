@@ -99,10 +99,11 @@ a single DICOM file, a `DICOMDIR` file, or a NIfTI, MetaImage, NRRD, or FreeSurf
 I/O in `ritk-io` and presentation logic in `ritk-snap`, with a vertical module
 split for input path normalization, hanging-protocol selection, series
 discovery, metadata row construction, session snapshot persistence, rendering,
-and tools. On Windows the default shell is Métis. The `ritk-snap` graph has
-no eframe, egui, or rfd dependency; the legacy eframe shell and its
-`eframe-shell` feature were removed. Capture a deterministic frame from the
-Métis host with:
+and tools. In the 0.17.0 source build, Métis owns the native window on
+Windows, macOS and Linux.
+Linux supports X11 and Wayland. Install Zenity for file and folder dialogs.
+See [desktop startup and three-pane comparison](crates/ritk-snap/README.md).
+To capture a deterministic frame, run
 
 ```console
 cargo run --locked -p ritk-snap -- \

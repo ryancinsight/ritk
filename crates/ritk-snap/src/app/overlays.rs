@@ -1,4 +1,6 @@
 //! Patient-space overlays belong to one panel and are discarded on volume replacement.
+mod fusion;
+
 use super::SnapApp;
 use crate::{
     dicom::{loader::load_volume_from_path, pet::ClassicPetDisplay},
@@ -10,8 +12,27 @@ use crate::{
 use anyhow::{ensure, Context, Result};
 use std::path::Path;
 
+/// Only a source or a matched plane provides an image for label composition.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Comparison {
+    Source,
+    Matched,
+    Unavailable,
+}
+
+impl Comparison {
+    pub(crate) fn label(self) -> Option<&'static str> {
+        match self {
+            Self::Source => None,
+            Self::Matched => Some("Fusion 50%"),
+            Self::Unavailable => Some("Fusion unavailable"),
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Overlays {
+    fusion: Option<Box<fusion::Fusion>>,
     pet: Option<Box<Pet>>,
     tracts: Option<TractOverlay>,
 }
@@ -23,6 +44,21 @@ struct Pet {
 }
 
 impl Overlays {
+    // A derived pane has one labeled comparison. Never obscure its
+    // unavailable plane with activity or streamlines from a third input.
+    pub(crate) fn require_source(&self) -> Result<()> {
+        ensure!(
+            !self.has_fusion(),
+            "Select a source pane to add PET or tracts"
+        );
+        Ok(())
+    }
+
+    pub(crate) fn clear_imports(&mut self) {
+        self.tracts = None;
+        self.pet = None;
+    }
+
     pub(crate) fn paint(
         &self,
         primary: &LoadedVolume,
@@ -78,6 +114,7 @@ impl Overlays {
 
 impl SnapApp {
     pub(crate) fn attach_tracts(&mut self, path: &Path) -> Result<String> {
+        self.overlays.require_source()?;
         let volume = self
             .loaded
             .as_ref()
@@ -89,6 +126,7 @@ impl SnapApp {
     }
 
     pub(crate) fn attach_pet(&mut self, path: &Path, alpha: f32) -> Result<String> {
+        self.overlays.require_source()?;
         ensure!(
             alpha.is_finite() && alpha > 0. && alpha <= 1.,
             "PET opacity must be in (0, 1]"

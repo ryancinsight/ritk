@@ -89,7 +89,7 @@ pub struct AppLaunchOptions {
     /// decorations are outside the framebuffer contract.
     #[serde(default)]
     pub capture_application: bool,
-    /// Use the Métis native session. On Windows and macOS this defaults to `true`;
+    /// Use the Métis native session. On Windows, macOS and Linux this defaults to `true`;
     /// other native targets require a capture destination. An omitted path
     /// opens an empty workspace.
     #[serde(default = "default_host")]
@@ -100,7 +100,7 @@ pub struct AppLaunchOptions {
 }
 
 const fn default_host() -> bool {
-    cfg!(any(windows, target_os = "macos"))
+    cfg!(any(windows, target_os = "macos", target_os = "linux"))
 }
 impl Default for AppLaunchOptions {
     fn default() -> Self {
@@ -118,7 +118,7 @@ impl Default for AppLaunchOptions {
 /// Launch the `ritk-snap` native GUI application.
 ///
 /// Initialises the default desktop shell with a 1280×800 viewport, constructs
-/// the default viewer state, and enters the platform event loop. Windows and macOS use
+/// the default viewer state, and enters the platform event loop. Windows, macOS and Linux use
 /// the Métis native host by default; it is the only native shell. This
 /// function blocks until the window is closed.
 ///
@@ -136,9 +136,9 @@ pub fn run_app() -> anyhow::Result<()> {
 /// the viewer starts empty. The user can
 /// open a study from the File menu or with Ctrl+O. `initial_series_uid`
 /// selects one acquisition after RITK discovery when the path contains several
-/// series. On Windows and macOS, the default launch uses the Métis host. On Linux,
-/// `metis_native` requires `capture` and uses the same retained-frame
-/// lifecycle without creating a window.
+/// series. The native host opens an interactive window on Windows, macOS
+/// and Linux. Non-Windows captures use the same retained-frame lifecycle
+/// without creating a window.
 /// Captures and explicit selections wait for complete discovery. Interactive
 /// folder failures appear in the status bar and retain any completed sets.
 ///
@@ -173,9 +173,7 @@ fn run_native_app_with_selection(
 
     let _ = options;
     let _ = comparison_series_uid;
-    anyhow::bail!(
-        "the Métis native host is the only native shell; Linux also needs a capture destination"
-    )
+    anyhow::bail!("enable the Métis native host to launch the viewer")
 }
 
 /// Stub launcher for non-native targets.
