@@ -2,6 +2,9 @@
 
 use std::path::PathBuf;
 
+#[cfg(any(target_os = "linux", all(test, unix)))]
+mod linux;
+
 pub(super) fn pick_folder() -> anyhow::Result<Option<PathBuf>> {
     #[cfg(target_os = "macos")]
     return choose("POSIX path of (choose folder)");
@@ -10,7 +13,9 @@ pub(super) fn pick_folder() -> anyhow::Result<Option<PathBuf>> {
         use metis_platform::native::{pick, DialogSelection};
         Ok(pick(DialogSelection::Folder)?)
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    return linux::choose(linux::Selection::Folder);
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         anyhow::bail!("folder selection requires an interactive host; supply a study path")
     }
@@ -24,7 +29,9 @@ pub(super) fn pick_file() -> anyhow::Result<Option<PathBuf>> {
         use metis_platform::native::{pick, DialogSelection};
         Ok(pick(DialogSelection::File)?)
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    return linux::choose(linux::Selection::File);
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     anyhow::bail!("file selection requires an interactive host")
 }
 
@@ -50,3 +57,6 @@ fn choose(expression: &'static str) -> anyhow::Result<Option<PathBuf>> {
     let path = text.strip_suffix('\n').unwrap_or(text);
     Ok((!path.is_empty()).then(|| PathBuf::from(path)))
 }
+
+#[cfg(test)]
+mod tests;
