@@ -1,7 +1,11 @@
 # AsterSlice
 
 AsterSlice is the RITK medical-image viewer. The `ritk-snap` package provides
-the `asterslice` executable. On Windows, macOS and Linux the desktop shell
+the `asterslice` executable. Build version 0.17.0 from this checkout for
+Linux desktop windows and the `--fusion` option. The 0.16.0 preview
+downloads below predate both features.
+
+On Windows, macOS and Linux the desktop shell
 uses Métis. Linux requires a working X11 or Wayland session and Zenity for
 interactive dialogs. File paths also work directly on the command line.
 The shell migration is described in
