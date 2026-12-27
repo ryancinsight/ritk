@@ -53,6 +53,14 @@ pub(super) fn convertible(syntax: &Syntax) -> bool {
     )
 }
 
+/// Additional encodings for non-delivery review. Never emitted by the writer.
+pub(super) fn review_encoding(syntax: &Syntax) -> bool {
+    matches!(
+        syntax,
+        Syntax::JpegLsLossy | Syntax::Jpeg2000Lossy | Syntax::HtJ2k
+    )
+}
+
 pub(super) fn parse_source(data: &[u8], budget: &ParseBudget) -> Result<DicomFile> {
     parse_bytes_with_budget::<NativeBackend>(data, budget)
         .or_else(|error| omit_invalid_age(data, budget).ok_or(error))
@@ -78,7 +86,7 @@ fn omit_invalid_age(data: &[u8], budget: &ParseBudget) -> Option<DicomFile> {
     }
     let attrs = scan_part10_attributes(data, budget, [AGE, LENGTH]).ok()?;
     let syntax = attrs.transfer_syntax();
-    if !(allowed(syntax) || convertible(syntax))
+    if !(allowed(syntax) || convertible(syntax) || review_encoding(syntax))
         || matches!(syntax, Syntax::DeflatedExplicitVrLittleEndian)
         || attrs.primitive_vr(AGE) != Some(VR::AS)
         || attrs.primitive(LENGTH).ok()?.is_some()

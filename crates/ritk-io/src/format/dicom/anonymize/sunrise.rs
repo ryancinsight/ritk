@@ -333,6 +333,12 @@ impl SunriseIiSession {
         issues.extend(file_meta::media_storage_uid_issue(copy));
         issues.extend(file_meta::media_storage_class_issue(copy));
         issues.extend(SunriseIiProfile::transfer_syntaxes().check(copy));
+        if [source, copy]
+            .into_iter()
+            .any(super::coded_study::review::restricted)
+        {
+            issues.push(VerifyIssue::UnverifiedCompression);
+        }
         issues
     }
 

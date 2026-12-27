@@ -29,3 +29,12 @@ pub(crate) use marker::{DNL, DRI, EOI, LSE, SOF55, SOI, SOS};
 
 #[cfg(test)]
 mod tests;
+
+/// Maximum sample error (NEAR) declared in the first JPEG-LS scan.
+/// # Errors
+/// Rejects malformed headers. The caller must still decode the complete frame.
+pub fn near_parameter(frame: &[u8]) -> anyhow::Result<u32> {
+    let mut decoder = JpegLsDecoder::new();
+    parser::parse_jpeg_ls_headers(&mut decoder, frame)?;
+    Ok(decoder.near)
+}

@@ -135,3 +135,19 @@ its `export` value. Disk and browser clients use `converted` on the report,
 including when a local editor supplies masks. A failed or cancelled operation
 yields no report. The public regression converts a known JPEG 2000 raster,
 destructures and constructs the two-field result, then checks every word.
+
+## Local review after compression
+
+The delivery contract above stays strict. AsterSlice 0.16 uses
+`CodedStudyProfile::for_local_review` to permit review without selecting
+a codec by hand. A successful decode proves neither losslessness nor fitness
+for planning. Each affected image carries a fresh Derivation Description.
+Any positive `review_only` count restricts the whole selection. The coded
+delivery API and SUNRISE-II verifier also recognize the notice on re-entry.
+
+Preserve valid loss history per [PS3.3 C.7.6.1.1.5](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.6.html#sect_C.7.6.1.1.5).
+Irreversible coding implies loss history. A reversible transform alone
+cannot exclude truncation. Never infer losslessness from a mixed-mode UID.
+With masks off, every stored output sample must equal the decoder result
+before padding substitution or rescale. No tolerance or recovery of lost
+precision is implied. A failed check aborts both disk and memory delivery.

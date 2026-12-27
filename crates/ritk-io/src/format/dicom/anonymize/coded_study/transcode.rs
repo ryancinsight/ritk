@@ -1,9 +1,9 @@
-//! Lossless conversion of a validated classic monochrome image.
+//! Exact decoded-sample conversion of a validated classic monochrome image.
 //! PS3.5 A.2 requires OW for 16-bit native Pixel Data. Encapsulation offsets
 //! describe fragments, so they cannot accompany native words (PS3.3 C.7.6.3).
 use super::super::pixel::PIXEL_DATA as PIXELS;
 use super::{CodedExportError as Error, DicomFile, Tag};
-use crate::format::dicom::classic::convertible;
+use crate::format::dicom::classic::{convertible, review_encoding};
 use ritk_codecs::jpeg_2000::grayscale_component_format;
 use ritk_codecs::pixel_layout::StoredBitField;
 use ritk_dicom::{
@@ -14,9 +14,22 @@ use ritk_dicom::{
 
 /// Source layout and loss history have already been checked. Decode compressed
 /// passthrough images once as well, so invalid streams never reach a receiver.
-pub(super) fn prepare(obj: &mut DicomFile, request: DecodeFrameRequest) -> Result<bool, Error> {
+pub(super) fn prepare(
+    obj: &mut DicomFile,
+    request: DecodeFrameRequest,
+    restricted: bool,
+) -> Result<bool, Error> {
     let syntax = &request.transfer_syntax;
-    let converting = convertible(syntax);
+    let converting = convertible(syntax) || restricted && *syntax != Syntax::ExplicitVrLittleEndian;
+    if restricted {
+        let irreversible = if review_encoding(syntax) {
+            let data = obj.encapsulated_frame(0).map_err(|_| Error::Syntax)?;
+            super::review::irreversible(syntax, &data, request.layout)?
+        } else {
+            false
+        };
+        super::review::record(obj, irreversible)?;
+    }
     if !converting && !syntax.is_encapsulated() {
         return Ok(false);
     }

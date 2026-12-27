@@ -30,6 +30,8 @@
 
 ### Added
 
+- [minor] Local review copies can decode mixed JPEG 2000, HTJ2K and near-lossless JPEG-LS. The report counts affected images. The delivery profile rejects prior loss and review markers even after decompression.
+
 - [minor] `CtStackGeometry` reports what the reader measures on the acquired CT planes: plane obliquity, gantry-tilt shear and its agreement with the nominal tilt, nominal spacing and spacing range, the residual from a straight trajectory, and irregular depth. `DecodedDicomSeries::ct_stack` carries it, so consumers no longer re-derive it from the scan (#1570).
 - [minor] `decode_dicom_series_with_policy` and `decode_dicom_series_borrowed_with_policy` take a `CtStackPolicy`. `CtTrajectoryPolicy::Project` (the default) admits any trajectory and resamples each plane at its measured position. `CtTrajectoryPolicy::ResidualGate` rejects a stack whose origins leave the straight trajectory by more than a tolerance, by default `min(0.05 mm, 1 % of the spacing)`. `OutOfFieldFill` sets the value of voxels outside every acquired plane (default `ModalityAir`); `OutOfFieldFill::Hounsfield` is CT-only and returns `HounsfieldFillError` for any other modality (#1570).
 - [minor] `PixelPaddingPolicy` sets the value of stored pixel padding: `Calibrated` (the default) keeps the rescaled stored sample, as GDCM/ITK (SimpleITK), pydicom and PS3.3 C.7.5.1.1.2 do; `Fill(OutOfFieldFill)` replaces it. Set it with `CtStackPolicy::with_padding`; `StandaloneCt::decode_with_policy` and `load_dicom_multiframe_flat_with_policy` (Enhanced CT/MR/PET, which rejects a CT residual gate) take the same policy. Padding stays marked in the padding mask either way (#1570).
@@ -61,6 +63,8 @@
 ## ritk-codecs (unreleased)
 
 ### Added
+
+- [minor] Report irreversible JPEG 2000 coding and JPEG-LS NEAR using the existing frame parsers.
 
 - [minor] `StoredPaddingMask::fill_marked` writes one value into every marked sample, skipping unmarked 64-sample words (#1570).
 

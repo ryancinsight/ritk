@@ -50,6 +50,8 @@ pub enum VerifyIssue {
     /// The file's transfer syntax is outside the receiver's allowlist
     /// ([`TransferSyntaxPolicy`](super::TransferSyntaxPolicy)).
     TransferSyntaxNotAllowed { uid: String },
+    /// Prior loss or mixed-mode coding prevents treatment delivery.
+    UnverifiedCompression,
     /// One source Study or Series Instance UID maps to two exported UIDs, or
     /// two source UIDs to one ([`UidConsistency`](super::UidConsistency)).
     UidMappingInconsistent { tag: DicomTag },
@@ -72,6 +74,7 @@ impl std::fmt::Display for VerifyIssue {
                 write!(f, "{action:?} action not applied at {tag}")
             }
             Self::ValueNotReplaced { tag } => write!(f, "attribute {tag} not replaced"),
+            Self::UnverifiedCompression => write!(f, "prior loss or unverified compression"),
             Self::TransferSyntaxNotAllowed { uid } => {
                 write!(f, "transfer syntax {uid} not allowed")
             }

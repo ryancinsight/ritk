@@ -11,6 +11,7 @@ mod clock;
 pub use clock::StudyClock;
 mod confidentiality;
 mod retention;
+pub(super) mod review;
 mod transcode;
 
 use super::{
@@ -41,6 +42,8 @@ pub struct CodedStudyReport<T> {
     pub export: CodedStudyExport<T>,
     /// Instances decoded, checked sample by sample and written as Explicit VR Little Endian.
     pub converted: usize,
+    /// Images with prior loss or uncertain compression. Any such image restricts the entire copy to review.
+    pub review_only: usize,
 }
 
 impl Audit {
@@ -51,6 +54,7 @@ impl Audit {
                 clock: self.clock,
             },
             converted: self.converted,
+            review_only: self.review_only,
         }
     }
 }
@@ -121,7 +125,10 @@ impl From<StudyAnonymizeError> for CodedExportError {
 /// A validated, operator-supplied subject code for a single CT or MRI study,
 /// exported under [`SunriseIiProfile`]. The code is absent from debug logs.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct CodedStudyProfile(SubjectId);
+pub struct CodedStudyProfile {
+    id: SubjectId,
+    local_review: bool,
+}
 
 impl std::fmt::Debug for CodedStudyProfile {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -132,7 +139,10 @@ impl std::fmt::Debug for CodedStudyProfile {
 impl From<SubjectId> for CodedStudyProfile {
     /// Use a code validated by a configured [`SunriseIiProfile`] pattern.
     fn from(id: SubjectId) -> Self {
-        Self(id)
+        Self {
+            id,
+            local_review: false,
+        }
     }
 }
 
@@ -148,19 +158,31 @@ impl CodedStudyProfile {
     pub fn new(code: &str) -> Result<Self, CodedExportError> {
         SunriseIiProfile::default()
             .subject_id(code)
-            .map(Self)
+            .map(Self::from)
             .map_err(|_| CodedExportError::Code)
     }
 
+    /// Allow verified local review copies for lossy and mixed-mode sources.
+    /// Review-only images carry a generated Derivation Description. Check
+    /// [CodedStudyReport::review_only] before any use. Do not deliver such
+    /// copies for treatment planning. The default profile still rejects them.
+    #[must_use]
+    pub const fn for_local_review(self) -> Self {
+        Self {
+            local_review: true,
+            ..self
+        }
+    }
+
     fn options(self) -> Result<AnonymizeOptions, CodedExportError> {
-        SunriseIiProfile::options(self.0).map_err(|_| CodedExportError::Randomness)
+        SunriseIiProfile::options(self.id).map_err(|_| CodedExportError::Randomness)
     }
 
     /// Export the selected instances into a separate empty folder. Check pixels
     /// and the right to retain dates before using this operation.
     ///
     /// # Errors
-    /// Rejects mixed, incomplete, lossy or unverified copies. A cleanup error
+    /// Rejects mixed studies, incomplete or unverified copies and, by default, lossy sources. A cleanup error
     /// means a partial folder may remain and must be quarantined.
     pub fn export_selection(
         self,
@@ -254,7 +276,7 @@ impl CodedStudyProfile {
         progress: Option<impl FnMut(TextMaskReport) -> ControlFlow<()>>,
         editor: &mut impl super::TextMaskEditor,
     ) -> Result<(CodedStudyReport<StudyAnonymizeReport>, TextMaskReport), CodedExportError> {
-        let mut audit = Audit::new(self.0);
+        let mut audit = Audit::new(self.id, self.local_review);
         let (output, counts) = study::export(
             root,
             output,
@@ -334,7 +356,7 @@ impl CodedStudyProfile {
         report: Option<&mut TextMaskReport>,
         editor: &mut impl super::TextMaskEditor,
     ) -> Result<CodedStudyReport<CodedStudyFiles>, CodedExportError> {
-        let mut audit = Audit::new(self.0);
+        let mut audit = Audit::new(self.id, self.local_review);
         let output = buffers::export(files, &self.options()?, Some(&mut audit), report, editor)
             .map_err(|e| safe_error(&e))?;
         Ok(audit.finish(output))
