@@ -20,7 +20,7 @@ chapter for the category-by-category accounting and its caveats.
 
 ## Documentation
 
-- [AsterSlice 0.13.1 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.13.1) for [Apple silicon](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.13.1/AsterSlice-0.13.1-macOS-arm64.zip) and [Windows x64](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.13.1/AsterSlice-0.13.1-Windows-x64.exe). The [illustrated PDF](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.13.1/AsterSlice-0.13.1-Anonymization-Manual.pdf) covers automatic lossless conversion, the study code, optional local OCR, frame review and import checks. The Mac app has an ad hoc signature without notarization. The Windows executable is unsigned.
+- [AsterSlice 0.16.0 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.16.0) for [Apple silicon](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.16.0/AsterSlice-0.16.0-macOS-arm64.zip) and [Windows x64](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.16.0/AsterSlice-0.16.0-Windows-x64.exe). The [illustrated PDF](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.16.0/AsterSlice-0.16.0-Anonymization-Manual.pdf) covers automatic conversion and review warnings, the study code, optional local OCR, frame review and import checks. The Mac app has an ad hoc signature without notarization. The Windows executable is unsigned.
 - [DICOM anonymization manual](docs/manual/dicom-workflow.md) for preparing a CT or MRI study, reviewing one assigned code and verifying the saved copy.
 - [DICOM viewer manual](docs/manual/viewer.md) for Windows controls,
   measurements, annotation editing, and current screenshots.
@@ -288,9 +288,9 @@ metadata from silently shipping to a destination PACS:
   source UIDs. Basic retains source entity UIDs.
 - `format::dicom::anonymize::CodedStudyProfile` — one classic CT or MRI
   study, one assigned code and verified stored samples by default.
-  [Automatic conversion](docs/manual/dicom-workflow.md#automatic-lossless-conversion)
-  writes supported lossless sources such as JPEG 2000 to uncompressed DICOM
-  when needed. The report counts conversions and flags substituted study fields.
+  [Automatic conversion](docs/manual/dicom-workflow.md#automatic-conversion-to-uncompressed-dicom)
+  writes eligible JPEG 2000 images to uncompressed DICOM. AsterSlice limits
+  lossy and mixed-mode copies to local review. The delivery profile rejects them.
   See the [limits and review steps](docs/manual/dicom-workflow.md).
 - `anonymize_dicom_file` / `anonymize_dicom_directory` — single-object and
   directory-batch de-identification with per-run statistics and optional

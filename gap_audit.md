@@ -1,6 +1,6 @@
 # RITK Gap Audit
 
-## AsterSlice 0.16.0 · [minor] The study command keeps decoded review copies separate from lossless delivery
+## AsterSlice 0.16.0 · [minor] [Decoded review copies](docs/ritk-stable-qualification.md#asterslice-0160-desktop-preview) match the decoded source. Prior loss still prevents delivery.
 
 [patch] [AsterSlice 0.13.1](docs/ritk-stable-qualification.md#asterslice-0131-desktop-preview) adopts the final library report. The [manual](docs/manual/dicom-workflow.md#if-the-image-opens-but-the-coded-export-stops) distinguishes decoding for display from admission to the coded export. The lossless requirement from [PR #1749](https://github.com/ryancinsight/ritk/pull/1749) still applies to all nine additional input encodings. All 131,858,432 stored samples matched across 409 CT and 94 MRI images. See the [verification procedure](docs/manual/development.md#lossless-conversion-of-full-studies) and [0.13.1 download and export checks](docs/ritk-stable-qualification.md#asterslice-0131-desktop-preview).
 
