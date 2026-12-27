@@ -140,6 +140,9 @@ which supplies an independent convention check rather than a numeric oracle.
 
 ## Limits of the result
 
+- The image has an affine with a positive determinant, for which FSL's convention
+  reverses the x component of the b-vectors. DIPY uses these files along the voxel
+  axes, and so does this example. That choice has not been checked against anatomy.
 - The input is one subject and retains acquisition artefacts: no eddy-current
   or susceptibility correction is applied here.
 - A tensor model uses one orientation per voxel even though the HARDI

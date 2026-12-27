@@ -157,16 +157,22 @@ single line of space-separated s/mm² values. The `.bvec` file is three lines
 — one per spatial component (x, y, z) — of space-separated unit direction
 components.
 
-Directions are in **image-axis coordinates** (`GradientFrame::ImageAxis`).
+The scheme is in **image-axis coordinates** (`GradientFrame::ImageAxis`), along
+the voxel axes. The file is not always: FSL reverses x for an image whose NIfTI
+affine has a positive determinant. `FslAxes::of_image` applies that rule, and
+`FslAxes::Voxel` is for a file that does not follow it. On the command line that
+is `--bvec-axes fsl` (the default) or `--bvec-axes voxel`. A wrong choice mirrors
+fibre directions along x and leaves FA and the diffusivities unchanged.
 
 ```rust,ignore
-use ritk_diffusion_scheme::fsl::{read_fsl_scheme, write_fsl_scheme};
+use ritk_diffusion_scheme::{read_fsl_scheme, write_fsl_scheme, FslAxes};
 
 let bval = "0 1000 1000";
 let bvec = "0 1 0.5\n0 0 0.866\n0 0 0";
-let scheme = read_fsl_scheme(bval, bvec)?;
+let axes = FslAxes::of_image(image.direction());
+let scheme = read_fsl_scheme(bval, bvec, axes)?;
 
-let (bval_out, bvec_out) = write_fsl_scheme(&scheme);
+let (bval_out, bvec_out) = write_fsl_scheme(&scheme, axes);
 ```
 
 `parse_fsl_bval` and `parse_fsl_bvec` provide standalone parsing when the

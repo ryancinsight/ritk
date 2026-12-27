@@ -427,6 +427,10 @@ otherwise trace a bright rim around the skull. Fits outside the physical
 diffusivity bounds are rejected rather than written; see
 `ritk_diffusion::maps::DiffusionMapsConfig` for the derivations.
 
+Both commands read `--bvec` by FSL's convention, which reverses x for an image whose
+affine has a positive determinant. Pass `--bvec-axes voxel` for vectors that are
+stated along the voxel axes.
+
 `ritk tract dti` fits the same field and tracks streamlines through it, writing
 MRtrix `.tck` in the image's physical frame:
 

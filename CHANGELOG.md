@@ -143,6 +143,12 @@
 - [minor] **Behaviour change:** every Demons variant takes its step in physical units and then converts it to voxels. A step in millimetres was added to a displacement in voxels, so 3 mm voxels overshot threefold along their thick axis and 0.5 mm voxels fell short by half. One step of the classic and the symmetric variant now matches SimpleITK within 1e-5 voxel on uneven voxels, and on 1 mm voxels only the symmetric variant changes. `max_step_length` stays a length in voxels. SyN, LDDMM and B-spline FFD still have the mismatch (#1177).
 - [minor] **Behaviour change:** symmetric Demons takes the Gauss–Newton step of its paper and of ITK. It combined the sum of the two gradients with the square of their mean, which made small steps twice too long. Large deformations now take more iterations at the default settings (#1177).
 
+## ritk-diffusion-scheme, ritk-cli and ritk-python (unreleased)
+
+### Fixed
+
+- [major] **Behaviour change:** FSL b-vectors follow FSL's convention, which reverses x for an image whose affine has a positive determinant. Without that, fibre directions of such images were mirrored along x. `read_fsl_scheme`, `from_fsl_parts` and `write_fsl_scheme` take an `FslAxes`, from `FslAxes::of_image`. `ritk dwi tensor` and `ritk tract dti` have `--bvec-axes`, and Python's `fit_tensor_maps` has `bvec_axes`; both default to `fsl`, and `voxel` gives the former behaviour. A Python `ritk.Image(array)` counts as positive, so directions along its voxel axes now need `bvec_axes="voxel"` (#1796).
+
 ## ritk-diffusion (unreleased)
 
 ### Added

@@ -82,7 +82,9 @@ assert_eq!(scheme.len(), 3);
 
 ## Format coordinate contracts
 
-- FSL `bvec` directions are image-axis coordinates. The three rows are x, y,
+- A scheme read from an FSL `bvec` file is in image-axis coordinates. The file
+  itself reverses x where the affine of the image has a positive determinant;
+  `FslAxes::of_image` accounts for that. The three rows are x, y,
   and z components; the companion `bval` sequence supplies s/mm² values.
   `DiffusionMaps` retains this `ImageAxis` frame. When a fitted field is placed
   in `DtiVolume`, the volume validates that frame and converts the external

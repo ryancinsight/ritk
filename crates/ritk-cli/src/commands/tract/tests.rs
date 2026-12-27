@@ -164,6 +164,7 @@ fn a_track_keeps_its_angle_and_step_length_on_uneven_voxels() {
         dwi: file("dwi.nii"),
         bval: file("bval"),
         bvec: file("bvec"),
+        bvec_axes: BvecAxes::Fsl,
         output: file("tracks.tck"),
         seed_anisotropy: 0.25,
         track_anisotropy: 0.15,
