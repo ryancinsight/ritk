@@ -1,6 +1,6 @@
 //! One transient subject entry per active study. No source identifiers are
 //! displayed as suggestions or included in the exported filename or report.
-use super::super::export_profile::clock_warning;
+use super::super::export_profile::{clock_warning, StudySummary};
 use super::super::layout::{draw_text, text_style, WorkspaceLayout};
 use super::super::series_browser::SeriesBrowser;
 use super::{AnonymizationScope, Deidentification, WindowAction, WindowChrome, WindowChromeEvent};
@@ -11,9 +11,7 @@ use metis_platform::{
     rasterizer::{fill_rect, CornerRadius},
     Color, Framebuffer, Rect,
 };
-use ritk_io::format::dicom::anonymize::{
-    CodedStudyProfile, StudyClock, SunriseIiProfile, TextMaskReport,
-};
+use ritk_io::format::dicom::anonymize::{CodedStudyProfile, SunriseIiProfile, TextMaskReport};
 use std::sync::Arc;
 
 // Keep the hit target and the rendered switch at exactly the same coordinates.
@@ -39,7 +37,7 @@ pub(super) enum SubjectDialog {
         invalid: bool,
     },
     Result {
-        clock: Option<StudyClock>,
+        summary: Option<StudySummary>,
         detail: String,
         counts: Option<TextMaskReport>,
     },
@@ -65,12 +63,12 @@ impl WindowChrome {
 
     pub(in crate::presentation::native_session) fn subject_report(
         &mut self,
-        clock: Option<StudyClock>,
+        summary: Option<StudySummary>,
         detail: String,
         counts: Option<TextMaskReport>,
     ) {
         self.subject = Some(SubjectDialog::Result {
-            clock,
+            summary,
             detail,
             counts,
         });
@@ -329,7 +327,7 @@ impl SubjectDialog {
                 }
                 line(
                     159,
-                    "Missing date or time uses 1900-01-01 or 00:00. Check the report.",
+                    "Missing dates use 1900-01-01, times 00:00. Lossy input is review only.",
                     muted,
                     13,
                 )?;
@@ -366,7 +364,7 @@ impl SubjectDialog {
                 )?;
             }
             Self::Result {
-                clock,
+                summary,
                 detail,
                 counts,
             } => {
@@ -388,8 +386,34 @@ impl SubjectDialog {
                         13,
                     )?;
                 }
-                if let Some(clock) = clock {
-                    if let Some(warning) = clock_warning(*clock) {
+                if let Some(study) = summary {
+                    if study.review_only > 0 {
+                        line(
+                            55,
+                            "Review only. Do not use for treatment planning.",
+                            warn,
+                            16,
+                        )?;
+                        line(86, detail, muted, 13)?;
+                        line(
+                            111,
+                            &format!(
+                                "Images with prior loss or uncertain compression   {}",
+                                study.review_only
+                            ),
+                            warn,
+                            14,
+                        )?;
+                        line(
+                            135,
+                            "Verified against decoded pixels before any masking.",
+                            paper,
+                            13,
+                        )?;
+                        if let Some(warning) = clock_warning(study.clock) {
+                            line(159, warning, warn, 13)?;
+                        }
+                    } else if let Some(warning) = clock_warning(study.clock) {
                         line(60, "Check the study clock before use", warn, 16)?;
                         line(93, detail, muted, 13)?;
                         line(130, warning, warn, 14)?;

@@ -31,7 +31,7 @@ impl Deidentification {
         match self {
             Self::Basic => ExportPolicy::General(AnonymizationProfile::BasicReplaceUids),
             Self::Strict => ExportPolicy::General(AnonymizationProfile::Enhanced),
-            Self::Coded(code) => ExportPolicy::Coded(code),
+            Self::Coded(code) => ExportPolicy::Coded(code.for_local_review()),
         }
     }
 
@@ -159,6 +159,34 @@ impl super::NativeViewerSession {
                 }
                 true
             }
+        }
+    }
+}
+
+/// Compression and clock provenance must survive both masked and direct export.
+#[derive(Clone, Copy)]
+pub(super) struct StudySummary {
+    pub(super) clock: ritk_io::format::dicom::anonymize::StudyClock,
+    pub(super) converted: usize,
+    pub(super) review_only: usize,
+}
+
+impl StudySummary {
+    pub(super) fn from_report<T>(
+        report: &ritk_io::format::dicom::anonymize::CodedStudyReport<T>,
+    ) -> Self {
+        Self {
+            clock: report.export.clock,
+            converted: report.converted,
+            review_only: report.review_only,
+        }
+    }
+
+    pub(super) fn warning(self) -> Option<&'static str> {
+        if self.review_only > 0 {
+            Some("Review only. Prior loss or uncertain compression. Do not use for treatment planning.")
+        } else {
+            clock_warning(self.clock)
         }
     }
 }

@@ -93,6 +93,11 @@ pub(super) fn irreversible(
 ) -> Result<bool, Error> {
     use ritk_codecs::jpeg_2000::{HtJ2kProfile, Jpeg2000Profile};
     match syntax {
+        Syntax::JpegBaseline | Syntax::JpegExtended => {
+            super::transcode::jpeg_process(data, syntax, layout.bits_stored)
+                .then_some(true)
+                .ok_or(Error::Syntax)
+        }
         Syntax::JpegLsLossy => ritk_codecs::jpeg_ls::near_parameter(data)
             .map(|v| v != 0)
             .map_err(|_| Error::Syntax),
@@ -107,6 +112,9 @@ pub(super) fn irreversible(
             profile
                 .uses_irreversible_coding(data, layout)
                 .map_err(|_| Error::Syntax)
+        }
+        Syntax::JpegXl | Syntax::JpegXlJpegRecompression => {
+            super::transcode::jpeg_xl(data, layout, syntax).ok_or(Error::Syntax)
         }
         _ => Err(Error::Syntax),
     }

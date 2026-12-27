@@ -52,7 +52,7 @@ fn check_storage(obj: &DicomFile) -> Result<Modality, Error> {
     Ok(modality)
 }
 
-fn pixel_request(obj: &DicomFile) -> Result<DecodeFrameRequest, Error> {
+fn pixel_request(obj: &DicomFile, review: bool) -> Result<DecodeFrameRequest, Error> {
     let syntax = Syntax::from_uid(obj.meta().transfer_syntax());
     let number = |element| {
         let tag = Tag::new(0x28, element);
@@ -63,6 +63,7 @@ fn pixel_request(obj: &DicomFile) -> Result<DecodeFrameRequest, Error> {
     };
     let rows = usize::from(number(0x10)?);
     let cols = usize::from(number(0x11)?);
+    let allocated = number(0x100)?;
     let bits = number(0x101)?;
     let pixel_representation = PixelSignedness::try_from(number(0x103)?)
         .map_err(|_| Error::Attribute(Tag::new(0x0028, 0x0103)))?;
@@ -70,8 +71,7 @@ fn pixel_request(obj: &DicomFile) -> Result<DecodeFrameRequest, Error> {
     if rows == 0
         || cols == 0
         || number(2)? != 1
-        || number(0x100)? != 16
-        || !(12..=16).contains(&bits)
+        || !(allocated == 16 && (12..=16).contains(&bits) || review && allocated == 8 && bits == 8)
         || number(0x102)? != bits - 1
         || text(obj, Tag::new(0x0028, 0x0004))? != "MONOCHROME2"
         || obj.get(Tag::new(0x0028, 0x0008)).is_some()
@@ -87,8 +87,11 @@ fn pixel_request(obj: &DicomFile) -> Result<DecodeFrameRequest, Error> {
     match element.value() {
         Value::Primitive(v)
             if !syntax.is_encapsulated()
-                && element.vr() == VR::OW
-                && Some(v.to_bytes().len()) == count.checked_mul(2) => {}
+                && (element.vr() == VR::OW || allocated == 8 && element.vr() == VR::OB)
+                && Some(v.to_bytes().len())
+                    == count
+                        .checked_mul(usize::from(allocated / 8))
+                        .map(|n| n.next_multiple_of(2)) => {}
         Value::PixelSequence(_) if syntax.is_encapsulated() => {}
         _ => return Err(invalid),
     }
@@ -100,7 +103,7 @@ fn pixel_request(obj: &DicomFile) -> Result<DecodeFrameRequest, Error> {
             rows,
             cols,
             samples_per_pixel: 1,
-            bits_allocated: 16,
+            bits_allocated: allocated,
             bits_stored: bits,
             pixel_representation,
             rescale_slope: 1.,
@@ -234,7 +237,7 @@ impl Audit {
         if restricted && !self.local_review {
             return Err(Error::Syntax);
         }
-        let request = pixel_request(obj)?;
+        let request = pixel_request(obj, restricted)?;
         if super::transcode::prepare(obj, request, restricted)? {
             self.converted += 1;
         }

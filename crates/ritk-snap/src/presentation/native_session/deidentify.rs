@@ -142,25 +142,24 @@ impl NativeViewerSession {
             }
             ExportPolicy::Coded(profile) => {
                 let coded = profile.export_selection_report(source, &instances, output)?;
-                (
-                    coded.export.output,
-                    Some((coded.export.clock, coded.converted)),
-                )
+                let summary = super::export_profile::StudySummary::from_report(&coded);
+                (coded.export.output, Some(summary))
             }
         };
         self.exported_copy = Some(output.to_owned());
-        if let Some((clock, converted)) = coded {
+        if let Some(summary) = coded {
             self.window_chrome.subject_report(
-                Some(clock),
+                Some(summary),
                 super::export_profile::export_detail(
                     report.instances_written,
                     report.presentations_omitted,
-                    converted,
+                    summary.converted,
                     "exported",
                 ),
                 None,
             );
-            self.active_app_mut().status_message = super::export_profile::clock_warning(clock)
+            self.active_app_mut().status_message = summary
+                .warning()
                 .unwrap_or("Study copy written. Review pixels before transfer.")
                 .into();
             return Ok(());

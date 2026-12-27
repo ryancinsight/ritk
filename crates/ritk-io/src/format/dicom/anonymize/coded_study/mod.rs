@@ -81,7 +81,7 @@ pub enum CodedExportError {
     Code,
     #[error("Check required attribute {0}. Obtain a complete source export.")]
     Attribute(Tag),
-    #[error("Cannot verify lossless encoding. Check source compression.")]
+    #[error("Cannot verify source pixels or compression.")]
     Syntax,
     #[error("Select one consistent study of classic CT or MRI images.")]
     Study,
