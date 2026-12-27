@@ -470,8 +470,8 @@ the DOM provider because the native path contract is unsupported on WebAssembly.
    selected study or **Active series** for the selected image set.
 3. Choose **Basic** or **Strict**. Both replace the patient name and ID and
    remap study, series and instance identifiers. **Basic** keeps study, series,
-   acquisition and content dates and times, plus study and series descriptions.
-   **Strict** clears those fields.
+   acquisition and content dates and times. **Strict** clears those fields.
+   Both remove study and series descriptions.
 4. Pick an empty destination folder outside the source folder. The status bar
    reports how many DICOM instances the viewer wrote to the copy.
 
@@ -721,10 +721,13 @@ Instance UID, Instance Creator UID, Dimension Organization UID, the
 frame-of-reference reference UIDs (3006,0024) and (3006,00C2), Synchronization
 Frame of Reference UID, Device UID, Digital Signature UID, Storage Media
 File-Set UID and the UIDREF value (0040,A124). **Aggressive** additionally
-empties the study, series, acquisition and content dates and times and
-removes the study and series descriptions and protocol name. **Enhanced**
-additionally removes procedure-step details, content annotations and
-signature material. Every profile removes private tags (Table E.1-1 action X
+empties the study, series, acquisition and content dates and times.
+All profiles remove study, series, derivation and scheduled procedure step
+descriptions and the protocol name. The Patient Name action Z permits an
+empty value or a non-identifying PN replacement. RITK defaults to
+`ANONYMOUS` ([PS3.15 2026e, Tables E.1-1 and E.1-1a](https://dicom.nema.org/medical/dicom/current/output/chtml/part15/chapter_E.html)).
+**Enhanced** also removes procedure-step details, content annotations
+and signature material. Every profile removes private tags (Table E.1-1 action X
 at the Basic level) and the stored overlay attributes of groups 6000–601E.
 Where two profile levels list the same tag, `tag_actions()` collapses the
 entries and the last one wins, so a UID-replacing level remaps tags that

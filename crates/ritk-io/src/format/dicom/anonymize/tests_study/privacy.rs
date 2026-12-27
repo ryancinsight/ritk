@@ -84,21 +84,14 @@ fn strict_selection_removes_identifiers_outside_the_name_and_id_fields() -> Test
 
 #[test]
 fn verified_selection_rejects_a_lone_name_component() -> TestResult {
-    // StudyDescription is kept by the Basic profile. A description carrying
-    // only the given-name component of the source Patient Name must fail
-    // the verified export (#1315): the prohibited set covers the name's
-    // components, not just the full PN string, which almost never recurs
-    // verbatim in free text.
+    // A retained model name containing only the given-name component
+    // must still fail verification (#1315).
     let source = tempfile::tempdir()?;
     let parent = tempfile::tempdir()?;
     let output = parent.path().join("export");
     let path = source.path().join("instance.dcm");
     let mut object = instance("1.2.3.10", "1.2.3.10.1", CT_IMAGE_STORAGE)?;
-    object.put(text(
-        DicomTag::new(0x0008, 0x1030),
-        VR::LO,
-        "John follow-up scan",
-    ));
+    object.put(text(UNLISTED_TEXT, VR::LO, "John follow-up scan"));
     write(&object, &path)?;
     let opts = AnonymizeOptions {
         profile: AnonymizationProfile::Basic,
@@ -123,11 +116,7 @@ fn verified_selection_rejects_the_source_accession_number() -> TestResult {
     let path = source.path().join("instance.dcm");
     let mut object = instance("1.2.3.10", "1.2.3.10.1", CT_IMAGE_STORAGE)?;
     object.put(text(DicomTag::new(0x0008, 0x0050), VR::SH, "ACC778"));
-    object.put(text(
-        DicomTag::new(0x0008, 0x1030),
-        VR::LO,
-        "ACC778 follow-up scan",
-    ));
+    object.put(text(UNLISTED_TEXT, VR::LO, "ACC778 follow-up scan"));
     write(&object, &path)?;
     let opts = AnonymizeOptions {
         profile: AnonymizationProfile::Basic,

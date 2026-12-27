@@ -14,7 +14,8 @@ SOURCE = Path(__file__).resolve().parents[1] / "test_data/2_head_mri_t2/DICOM"
 ENTITY_UIDS = ("StudyInstanceUID", "SeriesInstanceUID", "SOPInstanceUID", "FrameOfReferenceUID")
 TEMPORAL = ("StudyDate", "StudyTime", "SeriesDate", "SeriesTime",
             "AcquisitionDate", "AcquisitionTime", "ContentDate", "ContentTime")
-DESCRIPTIONS = ("StudyDescription", "SeriesDescription")
+DESCRIPTIONS = ("StudyDescription", "SeriesDescription", "DerivationDescription",
+                "ScheduledProcedureStepDescription")
 
 
 def ordered(folder):
@@ -57,7 +58,9 @@ def verify_copy(source, folder, strict):
         assert b.file_meta.MediaStorageSOPInstanceUID == b.SOPInstanceUID
         assert a.file_meta.TransferSyntaxUID == b.file_meta.TransferSyntaxUID
         assert a.SOPClassUID == b.SOPClassUID == b.file_meta.MediaStorageSOPClassUID
-        for tag in TEMPORAL + DESCRIPTIONS:
+        for tag in DESCRIPTIONS:
+            assert tag not in b, tag
+        for tag in TEMPORAL:
             if strict:
                 assert not b.get(tag)
             else:
