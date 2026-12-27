@@ -22,7 +22,44 @@
 ### Breaking
 - [minor] On Linux the default launch now opens the viewer. For unattended use pass `--capture` with a destination and select the series explicitly for mixed inputs. Browser startup remains separate.
 
-## ritk-registration and ritk-python (unreleased)
+## RITK libraries for ritk-io 0.20.0
+
+Read the entries below that say **Behaviour change** before upgrading. Results change for
+several filters, level sets, thresholds, registrations and DICOM services, for k-means
+labels, label shape statistics, untrained network weights and FSL gradient directions.
+
+### Breaking
+
+- [major] Upgrade the direct dependencies named here together. Rust treats different
+  pre-1.0 minor versions as separate types. Libraries that are not named keep their version.
+
+  | Version | Packages, without the `ritk-` prefix |
+  | --- | --- |
+  | 0.8.0 | mif, nrrd |
+  | 0.7.0 | image-io |
+  | 0.10.0 | analyze, dicom, diffusion-scheme, filter, nifti, segmentation |
+  | 0.20.0 | io |
+  | 0.61.0 | registration |
+
+- [major] `SatoConfig` replaces `alpha` with `measure`, `LabelFusionConfig` replaces `beta`,
+  and the FSL functions of `ritk-diffusion-scheme` take an `FslAxes`. The sections below
+  describe each.
+
+### Changed
+
+- [patch] Compatible updates: annotation 0.9.1, codecs 0.10.1, image 0.10.1, minc 0.8.1,
+  model 0.7.1, morphology 0.2.2, statistics 0.11.1 and transform 0.7.1.
+- [minor] `ritk-morphology` has a `binary` module, and `ritk-transform` reads and writes ITK
+  `.tfm` files (#1606).
+- [minor] **Behaviour change:** k-means in ritk-segmentation draws its starting centres from
+  the generator of Tyche. The same image and seed can give other label numbers than 0.9.0.
+- [patch] **Behaviour change:** the affine, SSMMorph and TransMorph networks of ritk-model
+  0.7.1 derive their layer seeds with Tyche. An untrained network starts from other weights
+  than with 0.7.0; loaded weights are not affected.
+- [patch] ritk-minc writes files with `consus-hdf5` (#1279). Both versions read each
+  other's files with the same voxels and geometry.
+
+## ritk-registration 0.61.0 and ritk-python
 
 ### Changed
 
@@ -34,13 +71,13 @@
 - [patch] With normalized patches, ties in `joint_label_fusion` go to the smallest label whatever the atlas order. Rounding in the solve used to decide them (#1178).
 - [patch] `parcellate_with_atlas_set` refuses unusable joint-fusion settings before it registers any atlas, through the new `LabelFusionConfig::validate` (#1178).
 
-## ritk-nifti (unreleased)
+## ritk-nifti 0.10.0
 
 ### Changed
 
 - [patch] Calibrated image reads select a Hermes SIMD backend once per volume. Calibration still uses a fused binary64 multiply-add followed by one binary32 conversion (#1777).
 
-## ritk-io (unreleased)
+## ritk-io 0.20.0
 
 ### Added
 
@@ -64,7 +101,7 @@
 - [patch] An instance sent on a context that was not accepted for its SOP class is answered with "SOP class not supported" (0122H) and is not queued (#1726).
 - [patch] `AssociationRejectSource` uses the source codes of PS3.8 Table 9-21. Service user was encoded as 3 and the two providers as 1 and 2, so a refusal was reported with the wrong origin (#1726).
 
-## ritk-dicom (unreleased)
+## ritk-dicom 0.10.0
 
 ### Added
 
@@ -74,7 +111,7 @@
 
 - [minor] **Behaviour change:** `read_series`, which returns no padding mask and so marks CT pixel padding by substitution, writes −1000 HU (`ct_air`) instead of −1024. MR padding stays 0 (#1570).
 
-## ritk-codecs (unreleased)
+## ritk-codecs 0.10.1
 
 ### Added
 
@@ -98,7 +135,7 @@
 
 - [patch] The clinical overlay writes "Date:" before the study date only. A series description or modality with the same text was labelled as a date too (#1766).
 
-## ritk-filter (unreleased)
+## ritk-filter 0.10.0
 
 ### Added
 
@@ -123,7 +160,7 @@
 - [minor] **Behaviour change:** `MinMaxCurvatureFlowImageFilter` takes its 3-D threshold from samples perpendicular to the gradient. For radii of 2 or more, or a gradient towards −x, the sampled directions were wrong, as in released ITK (#1246).
 - [minor] **Behaviour change:** `CurvatureFlowImageFilter`, the min/max curvature-flow filters and Perona–Malik diffusion split a `time_step` that is too long for the voxel spacing into stable parts. Below about 0.5 mm for curvature flow and 0.6 mm for Perona–Malik, the default steps made noise grow instead of smoothing it. A step that would need more than 1024 parts, or is not finite, is an error (#1215).
 
-## ritk-segmentation (unreleased)
+## ritk-segmentation 0.10.0
 
 ### Changed
 
@@ -137,14 +174,14 @@
 - [minor] An image is treated as constant only if it is. Every automatic threshold and multi-Otsu called a range below 1.2e-7 constant, such as a diffusivity map in m²/s (#1180).
 - [minor] **Behaviour change:** Huang's threshold gives the lowest bin its intensity in the class means, as the paper does. ITK counts its voxels but leaves their intensity out, which put the threshold of a padded CT above the soft tissue (#1180).
 
-## ritk-statistics and ritk-segmentation (unreleased)
+## ritk-statistics 0.11.1 and ritk-segmentation 0.10.0
 
 ### Changed
 
 - [patch] `compute_label_shape_statistics_extended_from_slices`, `LabelMap::shape_attributes` and `LabelMap::intensity_attributes` measure labels in parallel from two labels up. They compared the label count with a threshold of 1024, so nearly every label image ran on one thread (#1473).
 - [minor] `BinGrid` gains `uniform_f64`, `with_width_f64` and `index_f64`. The Li, Huang and Kittler thresholds and the Chan–Vese initial threshold use it. Chan–Vese now splits the range into 256 bins instead of 255, like the other thresholds, so its initial contour can shift slightly (#1468).
 
-## ritk-registration (unreleased)
+## ritk-registration 0.61.0
 
 ### Changed
 
@@ -157,7 +194,7 @@
 - [minor] **Behaviour change:** every Demons variant takes its step in physical units and then converts it to voxels. A step in millimetres was added to a displacement in voxels, so 3 mm voxels overshot threefold along their thick axis and 0.5 mm voxels fell short by half. One step of the classic and the symmetric variant now matches SimpleITK within 1e-5 voxel on uneven voxels, and on 1 mm voxels only the symmetric variant changes. `max_step_length` stays a length in voxels. SyN, LDDMM and B-spline FFD still have the mismatch (#1177).
 - [minor] **Behaviour change:** symmetric Demons takes the Gauss–Newton step of its paper and of ITK. It combined the sum of the two gradients with the square of their mean, which made small steps twice too long. Large deformations now take more iterations at the default settings (#1177).
 
-## ritk-diffusion-scheme, ritk-cli and ritk-python (unreleased)
+## ritk-diffusion-scheme 0.10.0, ritk-cli and ritk-python
 
 ### Fixed
 
@@ -192,7 +229,7 @@
 
 - [minor] **Behaviour change:** `ritk tract dti` tracks in millimetres on the image grid, so uneven voxels no longer bend its streamlines. `--step-size` is now a length in millimetres, not voxels. The default stays 0.5, which is half as far as before on 2 mm voxels, and as `--max-turn-degrees` applies to each step, tracks there may bend twice as sharply (#1207).
 
-## ritk-annotation 0.9.1, ritk-segmentation 0.9.1, ritk-statistics 0.11.1 and ritk-image 0.10.1 (unreleased)
+## ritk-annotation 0.9.1, ritk-segmentation 0.10.0, ritk-statistics 0.11.1 and ritk-image 0.10.1
 
 ### Added
 
@@ -207,19 +244,19 @@
 
 ### Fixed
 
-- [patch] Label shape statistics (`compute_label_shape_statistics_extended(_from_slices)`, `label_shape_statistics_extended_of_runs`, `LabelMap::shape_attributes`) take principal moments from exact integer covariance sums and `ritk_spatial::symmetric_eigen_3x3` instead of a private Cardano solver, and report a moment at or below 64ε·λ₂ as 0. Flat and linear objects no longer return noise (a single slice gave flatness ≈ 7e7). **Behaviour change:** as in ITK `ShapeLabelMapFilter`, flatness is 0 when λ₀ = 0 and elongation is 0 when λ₁ = 0, where exactly zero moments previously gave 1.0; code that relied on the previously documented `flatness ≥ 1` and `elongation ≥ 1` must handle 0 for single-slice, linear and single-voxel objects. On a test object with two nearly equal moments, the moments are within 1.7e-13 relative of the exact rational values, where the old solver was 2.4e-10 off ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+- [patch] **Behaviour change:** label shape statistics (`compute_label_shape_statistics_extended(_from_slices)`, `label_shape_statistics_extended_of_runs`, `LabelMap::shape_attributes`) take principal moments from exact integer covariance sums and `ritk_spatial::symmetric_eigen_3x3` instead of a private Cardano solver, and report a moment at or below 64ε·λ₂ as 0. Flat and linear objects no longer return noise (a single slice gave flatness ≈ 7e7). **Behaviour change:** as in ITK `ShapeLabelMapFilter`, flatness is 0 when λ₀ = 0 and elongation is 0 when λ₁ = 0, where exactly zero moments previously gave 1.0; code that relied on the previously documented `flatness ≥ 1` and `elongation ≥ 1` must handle 0 for single-slice, linear and single-voxel objects. On a test object with two nearly equal moments, the moments are within 1.7e-13 relative of the exact rational values, where the old solver was 2.4e-10 off ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
 
 ### Deprecated
 
 - [minor] `ritk_annotation::LabelMap` is renamed `LabelImage` (module `label_map` is now `label_image`): it is a dense label image for the label editor, not ITK's label map. `LabelMap` and `ritk_annotation::label_map` stay as deprecated aliases for one minor release and are removed in the next minor [major]. `ritk-io`'s DICOM-SEG and RT-STRUCT converters and `ritk-snap` take and return `LabelImage` ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
 
-## ritk-filter 0.10.0 (unreleased)
+## ritk-filter 0.10.0
 
 ### Breaking
 
 - [major] `VotingBinaryHoleFillingImageFilter` (single and iterative) follows ITK for `Foreground::Exactly` ([#1651](https://github.com/ryancinsight/ritk/issues/1651)): only voxels equal to `background_value` can be filled, and every other value, such as a label `2` under `ForegroundValue = 1`, is written as foreground (`itkVotingBinaryHoleFillingImageFilter.hxx`, `ThreadedGenerateData`). ritk used to fill any non-foreground voxel and write background where it did not fill. The new `candidates` field (`HoleFillCandidates`) defaults to `ByPredicate`: ITK's rule for `Exactly`, and the earlier rule for `Foreground::Above`, which ITK does not have, so a sub-threshold value such as `0.3` under `Foreground::BINARY_MASK` stays background unless it fills. `with_candidates(HoleFillCandidates::NonForeground)` keeps the earlier output for `Exactly`, and `BackgroundValue` applies ITK's rule to `Above`. The iterative form stops after the first pass that fills nothing, as ITK's `VotingBinaryIterativeHoleFillingImageFilter` does, where it stopped once a pass left the image unchanged. Struct literals need the new `candidates` field. Binary `{background, foreground}` masks give the same output as before.
 
-## ritk-io (unreleased)
+## ritk-io 0.20.0
 
 ### Added
 
