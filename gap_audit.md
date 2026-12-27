@@ -1,7 +1,7 @@
 # RITK Gap Audit
-
+[minor] [AsterSlice 0.17.0 desktop consumer](docs/ritk-stable-qualification.md#asterslice-0170-desktop-consumer) replaces duplicate Mac window ownership and Linux capture-only startup. The previous comparison rejected `--fusion`. Review found [incorrect PET display units](https://github.com/ryancinsight/ritk/issues/1817), [padding and precision loss](https://github.com/ryancinsight/ritk/issues/1818) and [automatic replacement of derived panes](https://github.com/ryancinsight/ritk/issues/1819). Synthetic Part 10 and TCK checks also guard [independent clearing](https://github.com/ryancinsight/ritk/issues/1820), [import exclusion](https://github.com/ryancinsight/ritk/issues/1822) and [label restoration](https://github.com/ryancinsight/ritk/issues/1825). The installed probes exercise selection and restoration with a separate cancellation check. The native build requires platform 0.7.1 for initial AppKit focus. Clinical validation remains separate.
 ## AsterSlice 0.16.0 · [minor] The study command keeps decoded review copies separate from lossless delivery
-
+## AsterSlice 0.13.0 and ritk-io 0.19.0 · coded lossless conversion
 [patch] [AsterSlice 0.13.1](docs/ritk-stable-qualification.md#asterslice-0131-desktop-preview) adopts the final library report. The [manual](docs/manual/dicom-workflow.md#if-the-image-opens-but-the-coded-export-stops) distinguishes decoding for display from admission to the coded export. The lossless requirement from [PR #1749](https://github.com/ryancinsight/ritk/pull/1749) still applies to all nine additional input encodings. All 131,858,432 stored samples matched across 409 CT and 94 MRI images. See the [verification procedure](docs/manual/development.md#lossless-conversion-of-full-studies) and [0.13.1 download and export checks](docs/ritk-stable-qualification.md#asterslice-0131-desktop-preview).
 
 [minor] At `4eb01fe4c`, the two-field export regression fails with E0027 and E0063. A [separate report](crates/ritk-io/src/format/dicom/anonymize/coded_study/design.md) preserves the original result and counts only completed conversions. The minor API comparison with `asterslice-v0.12.1` passes 196 checks with 57 skipped.
@@ -13,7 +13,6 @@
 [minor] Keep [#1337](https://github.com/ryancinsight/ritk/issues/1337) open for nonclinical receiver tests. Confirm CT delivery, MRI use and timing separately. Repeat the portable checks on Windows 10 and 11 and the browser download on Safari.
 
 ## AsterSlice 0.12.1 desktop qualification
-
 [patch] The Windows menu test checked an unfinished export after five seconds. Wait on the job under the existing 60-second limit and check the resulting path and stored samples. The [Windows verifier](scripts/qualify_study/coded.py) checks the new dialog geometry, masking default and each frame prompt.
 
 At `8f1d78363`, the [portable Windows app](https://github.com/ryancinsight/ritk/actions/runs/51245811871) passed [all six coded readbacks](https://github.com/ryancinsight/ritk/actions/runs/51252812538). Each mode preserved 409 CT and 94 MRI payloads, removed 42,945 and 15,510 private elements and renewed 411 and 96 UIDs respectively. Basic and Strict passed. These unmarked phantoms measure preservation only.

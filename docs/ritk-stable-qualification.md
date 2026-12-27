@@ -1,5 +1,16 @@
 # RITK stable-release qualification record
 
+### AsterSlice 0.17.0 desktop consumer
+
+- [x] [minor] Confirm both synthetic source panes and 24 oriented cells across three panes from an installed Mac executable. Verify ordinary launch, resize, Pan, inversion, restoration and orderly close at 2×. These preliminary tests used platform 0.7.0.
+- [x] [patch] Reject incompatible identities, half-plane shifts and disjoint inputs. Replay calibrated source VOI, padding, high-range integer windowing and adding another acquisition. Confirm that clearing imports leaves all eight blend cells intact. On an unmatched plane reject both PET and tract layers and keep all eight cells black even with active labels. Return to the matched plane and verify the edited pixel and undo state.
+- [x] [patch] Exercise the installed comparison in [X11 and Wayland](https://github.com/ryancinsight/ritk/actions/runs/52040939988/job/160909838897) and [Win32](https://github.com/ryancinsight/ritk/actions/runs/52040939988/job/160909839151) on `bba57d6b6`. The probes visit all three panes, check 24 image cells after each selection, invert only the primary, restore it and close. Each display passes file and folder cancellation separately. Both Linux displays are virtual. Windows uses targeted key messages in a disposable desktop.
+- [x] [patch] Raise the native dependency floor to [metis-platform 0.7.1](https://github.com/ryancinsight/metis/actions/runs/52039703977). Its lock checksum matches the registry archive from `6f979b24`. The browser remains a separate target.
+- [x] [minor] At `3568800d2`, [all three jobs and the frame comparison](https://github.com/ryancinsight/ritk/actions/runs/52047084183) passed with platform 0.7.1. The installed Apple silicon viewer passed both live launches and both picker cancellations. The locked viewer suite passed 1,439 tests with 39 skipped. The [Intel Safari job](https://github.com/ryancinsight/ritk/issues/1831) passed on an unchanged retry. Its initial missing reference picker remains under investigation.
+- [patch] Provision the three [digest-checked process modules](../scripts/standalone_capture_runtime.py) by sparse checkout after a [raw download failure](https://github.com/ryancinsight/ritk/issues/1833). Keep the checkout outside the evidence directory and use the offline runtime for all four manual frames.
+- [ ] [minor] Repeat the [installed host matrix](../.github/workflows/asterslice-native-capture.yml) at the integrated head with platform 0.7.1. Include missing display, both picker cancellations, X11, Wayland, Win32 and local AppKit. Preserve the separate WASM build.
+- [ ] [patch] Keep desktop packages, signing, receiving workstations and clinical validation separate from these synthetic software checks. See [Métis #629](https://github.com/ryancinsight/metis/issues/629).
+
 ### AsterSlice 0.13.1 desktop preview
 
 - [x] [patch] Build on the [integrated release](https://github.com/ryancinsight/ritk/pull/1752) with the verified export report. All 30 registry libraries in the native RITK dependency tree match their latest published version numbers on 2026-12-23. This is a workspace build. Morphology 0.2.1 also includes the merged binary morphology module. The viewer, TCK and TRK are local packages.
