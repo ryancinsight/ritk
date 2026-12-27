@@ -1,13 +1,12 @@
 //! Canonical mesh type for surface-extraction filters.
 //!
 //! # SSOT
-//! `Mesh` is a type alias for [`gaia::IndexedMesh<f64>`], the watertight,
-//! spatially-deduplicated, indexed triangle surface mesh from the `gaia` crate.
-//! Vertex welding is performed automatically at insert time via `VertexPool`
-//! (spatial-hash deduplication with 1e-4 mm tolerance).
+//! `Mesh` is a type alias for [`gaia::IndexedMesh<f64>`], the indexed
+//! triangle surface mesh from the `gaia` crate. `MarchingCubesFilter` gives one vertex
+//! per cut grid edge. A mesh built with [`MeshBuilder`] merges vertices closer than
+//! 1e-4 mm as they are inserted.
 //!
 //! # Invariants (enforced by gaia)
-//! - Every inserted vertex is unique to within the weld tolerance.
 //! - `face_count()` counts fully-inserted triangles.
 //! - `is_watertight()` reports manifold + closed-surface status.
 

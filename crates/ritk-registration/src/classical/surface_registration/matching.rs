@@ -1,5 +1,5 @@
+use gaia::domain::core::scalar::Point3r;
 use gaia::Aabb;
-use leto::geometry::Point3;
 
 use super::super::robust_rigid::{fit_indices, RigidCorrespondence};
 use super::super::spatial::transform_point;
@@ -8,8 +8,8 @@ use crate::types::AffineTransform;
 
 pub(super) type Point = [f64; 3];
 
-fn point(p: Point) -> Point3<f64> {
-    Point3::new(p[0], p[1], p[2])
+fn point(p: Point) -> Point3r {
+    Point3r::new(p[0], p[1], p[2])
 }
 
 pub(super) fn point_box(p: Point) -> Aabb {

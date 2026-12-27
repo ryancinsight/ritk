@@ -119,8 +119,8 @@ ritk-trx = { path = "crates/ritk-trx", version = "0.2.0" }
 # The crates.io name `gaia` belongs to an unrelated third-party crate, so the
 # crate is published as `gaia-mesh`; the import path stays `gaia` via its
 # `[lib] name`, so no source changes.
-gaia = { package = "gaia-mesh", version = "0.12.0", default-features = false }
-gaia-cartesian = "0.5.0"
+gaia = { package = "gaia-mesh", version = "0.14.0", default-features = false }
+gaia-cartesian = "0.6.1"
 criterion = { version = "0.5", features = ["html_reports"] }
 coeus-nn = { version = "0.17.0" }
 coeus-optim = { version = "0.17.0" }
@@ -138,7 +138,7 @@ mnemosyne = { package = "mnemosyne-memory", version = "0.11.0", default-features
 eunomia = { version = "0.13.6", default-features = false }
 tyche-core = { version = "0.7.13", default-features = false }
 # AsterSlice exchanges Aequitas 0.12 dose quantities with Helios.
-helios-analysis = { version = "0.4.0" }
+helios-analysis = { version = "0.5.0" }
 coeus-core = { version = "0.16.1" }
 coeus-spatial = { version = "0.1.0", git = "https://github.com/ryancinsight/Coeus.git", rev = "36ad178bdee1d6c2f540370993bbc52ea600e6d5" }
 coeus-tensor = { version = "0.16.1" }

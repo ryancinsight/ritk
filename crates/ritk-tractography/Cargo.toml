@@ -12,7 +12,6 @@ description = "Streamline tractography using Gaia Polyline geometry"
 [dependencies]
 aequitas.workspace = true
 gaia = { workspace = true }
-leto = { workspace = true }
 ritk-diffusion = { workspace = true }
 ritk-spatial.workspace = true
 ritk-trk.workspace = true

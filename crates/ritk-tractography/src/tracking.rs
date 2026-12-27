@@ -208,7 +208,7 @@ fn points_to_polyline(points: &[Point<3>]) -> Result<Polyline<f64>, Tractography
         })?;
     geometry_points.extend(points.iter().map(|point| {
         let [x, y, z] = point.to_array();
-        leto::geometry::Point3::new(x, y, z)
+        gaia::domain::core::scalar::Point3r::new(x, y, z)
     }));
     Polyline::new(geometry_points).map_err(TractographyError::from)
 }

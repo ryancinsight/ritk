@@ -10,7 +10,6 @@ publish = false
 
 [dependencies]
 gaia = { workspace = true }
-leto = { workspace = true }
 thiserror.workspace = true
 
 [dev-dependencies]

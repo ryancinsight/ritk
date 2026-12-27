@@ -22,6 +22,39 @@
 ### Breaking
 - [minor] On Linux the default launch now opens the viewer. For unattended use pass `--capture` with a destination and select the series explicitly for mixed inputs. Browser startup remains separate.
 
+## ritk-filter and the libraries that use Gaia (unreleased)
+
+### Breaking
+
+- [major] `MarchingCubesFilter::extract` returns a `Result`. A spacing that is not
+  positive, a singular direction, a buffer that does not fill the shape or an isovalue
+  that is not finite is a `SurfaceExtractionError` instead of a panic or a wrong mesh.
+- [major] Meshes and streamlines are those of Gaia 0.14, whose points come from Leto
+  0.56. This is part of the public types of ritk-filter, ritk-vtk, ritk-io, ritk-tck,
+  ritk-trk, ritk-trx, ritk-tractography and ritk-connectome. RITK itself still uses
+  Leto 0.55, so build a `gaia::Polyline` from `gaia::domain::core::scalar::Point3r`,
+  not from a `leto` 0.55 point.
+- [major] **Behaviour change:** `ritk_vtk`'s `write_indexed_glb` writes metres, as glTF
+  defines. A mesh in millimetres comes out 1000 times smaller than before: remove any
+  scale of 0.001 applied to these files.
+- [major] **Behaviour change:** `read_obj_indexed` and `read_ply_indexed` keep the
+  vertices of the file. A file that repeats vertices for every face is no longer
+  joined; `gaia::application::csg::reconstruct::reconstruct_mesh` does that.
+
+### Changed
+
+- [minor] Gaia extracts the surfaces of `MarchingCubesFilter` (#1678). The triangles are
+  the same, in the same order, and the ball of 136 000 triangles used to compare them
+  takes 30 ms instead of 91 ms. Vertices now have normals.
+
+### Fixed
+
+- [minor] **Behaviour change:** `MarchingCubesFilter` gives one vertex per cut grid edge
+  and merges none. Vertices closer than 1e-4 mm were taken for one, which broke volumes
+  with voxels below about a micrometre. Where a voxel equals the isovalue, as is common
+  for whole-number intensities, several vertices now share its position.
+- [patch] A surface beside a voxel that is NaN has finite vertices. They were NaN.
+
 ## RITK libraries for ritk-io 0.20.0
 
 Read the entries below that say **Behaviour change** before upgrading. Results change for
