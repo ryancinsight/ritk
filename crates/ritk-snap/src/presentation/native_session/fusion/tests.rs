@@ -116,13 +116,31 @@ fn rejected_pair_keeps_both_original_panes() -> Result<()> {
     let _trace = crate::tests::trace();
     let dir = tempfile::tempdir()?;
     tracing::info_span!("arrange").in_scope(|| write(dir.path()))?;
-    for uid in ["2.25.181503", "2.25.181504", "2.25.181505", "2.25.181506"] {
+    for (uid, reason) in [
+        (
+            "2.25.181503",
+            "secondary slice does not coincide with the selected primary patient-space plane",
+        ),
+        (
+            "2.25.181504",
+            "study or frame of reference identifiers differ",
+        ),
+        (
+            "2.25.181505",
+            "no overlapping samples on the selected plane",
+        ),
+        (
+            "2.25.181506",
+            "Fusion requires one explicit study and frame of reference per series",
+        ),
+    ] {
         let mut session = comparison(dir.path(), uid)?;
         let original = Arc::clone(data(&session.app));
         let other = Arc::clone(data(&session.compare_panels[0].app));
         let opened = tracing::info_span!("act", uid).in_scope(|| session.open_fusion());
         let _assert = tracing::info_span!("assert").entered();
-        assert!(opened.is_err());
+        let error = opened.expect_err("incompatible study pair must not open a third pane");
+        assert_eq!(error.to_string(), reason, "series {uid}");
         session.refresh_frame()?;
         assert_eq!(session.viewports.len(), 2);
         assert_eq!(session.compare_panels.len(), 1);

@@ -1,6 +1,6 @@
 # RITK execution backlog
 
-[minor] AsterSlice 0.17.0 uses [shared desktop ownership](https://github.com/ryancinsight/ritk/issues/1813), [native picker cancellation](https://github.com/ryancinsight/ritk/issues/1814) and [a third fusion pane](https://github.com/ryancinsight/ritk/issues/1815). Repeat [installed executable qualification](docs/ritk-stable-qualification.md#asterslice-0170-desktop-consumer) after integration with platform 0.7.1. Keep [full retirement](https://github.com/ryancinsight/ritk/issues/1263) open.
+[minor] AsterSlice 0.17.0 uses [shared desktop ownership](https://github.com/ryancinsight/ritk/issues/1813), [native picker cancellation](https://github.com/ryancinsight/ritk/issues/1814) and [a third fusion pane](https://github.com/ryancinsight/ritk/issues/1815). The [installed executable matrix](docs/ritk-stable-qualification.md#asterslice-0170-desktop-consumer) passes with platform 0.7.1. Recheck the same frame and rejection contracts on each integration. Keep [full retirement](https://github.com/ryancinsight/ritk/issues/1263) open.
 
 [minor] AsterSlice 0.16.0 — The study command creates [decoded review copies](crates/ritk-io/src/format/dicom/anonymize/coded_study/design.md#local-review-after-compression) automatically. Recheck the browser ZIP and desktop packages against independently decoded CT and MRI studies.
 
