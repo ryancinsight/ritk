@@ -179,7 +179,7 @@ fn compare(grid: Grid, phi: &[f64], edges: &EdgeFields, steps: usize, gac: bool)
         if old {
             baseline = (heap, calls);
         } else {
-            assert!(heap <= baseline.0 + 65536 && calls <= baseline.1 + 4);
+            assert!(heap <= baseline.0 + 65536 && calls + steps <= baseline.1 + 4);
         }
         assert!(field.iter().all(|x| x.is_finite()));
     }
