@@ -10,8 +10,9 @@
 
 ## RITK libraries for ritk-io 0.20.0
 
-Read the [minor] entries below that say **Behaviour change** before upgrading: results of
-several filters, level sets, thresholds, registrations and DICOM services change.
+Read the entries below that say **Behaviour change** before upgrading. Results change for
+several filters, level sets, thresholds, registrations and DICOM services, for k-means
+labels, label shape statistics, untrained network weights and FSL gradient directions.
 
 ### Breaking
 
@@ -36,6 +37,13 @@ several filters, level sets, thresholds, registrations and DICOM services change
   model 0.7.1, morphology 0.2.2, statistics 0.11.1 and transform 0.7.1.
 - [minor] `ritk-morphology` has a `binary` module, and `ritk-transform` reads and writes ITK
   `.tfm` files (#1606).
+- [minor] **Behaviour change:** k-means in ritk-segmentation draws its starting centres from
+  the generator of Tyche. The same image and seed can give other label numbers than 0.9.0.
+- [patch] **Behaviour change:** the affine, SSMMorph and TransMorph networks of ritk-model
+  0.7.1 derive their layer seeds with Tyche. An untrained network starts from other weights
+  than with 0.7.0; loaded weights are not affected.
+- [patch] ritk-minc writes files with `consus-hdf5` (#1279). Both versions read each
+  other's files with the same voxels and geometry.
 
 ## ritk-registration 0.61.0 and ritk-python
 
@@ -222,7 +230,7 @@ several filters, level sets, thresholds, registrations and DICOM services change
 
 ### Fixed
 
-- [patch] Label shape statistics (`compute_label_shape_statistics_extended(_from_slices)`, `label_shape_statistics_extended_of_runs`, `LabelMap::shape_attributes`) take principal moments from exact integer covariance sums and `ritk_spatial::symmetric_eigen_3x3` instead of a private Cardano solver, and report a moment at or below 64ε·λ₂ as 0. Flat and linear objects no longer return noise (a single slice gave flatness ≈ 7e7). **Behaviour change:** as in ITK `ShapeLabelMapFilter`, flatness is 0 when λ₀ = 0 and elongation is 0 when λ₁ = 0, where exactly zero moments previously gave 1.0; code that relied on the previously documented `flatness ≥ 1` and `elongation ≥ 1` must handle 0 for single-slice, linear and single-voxel objects. On a test object with two nearly equal moments, the moments are within 1.7e-13 relative of the exact rational values, where the old solver was 2.4e-10 off ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+- [patch] **Behaviour change:** label shape statistics (`compute_label_shape_statistics_extended(_from_slices)`, `label_shape_statistics_extended_of_runs`, `LabelMap::shape_attributes`) take principal moments from exact integer covariance sums and `ritk_spatial::symmetric_eigen_3x3` instead of a private Cardano solver, and report a moment at or below 64ε·λ₂ as 0. Flat and linear objects no longer return noise (a single slice gave flatness ≈ 7e7). **Behaviour change:** as in ITK `ShapeLabelMapFilter`, flatness is 0 when λ₀ = 0 and elongation is 0 when λ₁ = 0, where exactly zero moments previously gave 1.0; code that relied on the previously documented `flatness ≥ 1` and `elongation ≥ 1` must handle 0 for single-slice, linear and single-voxel objects. On a test object with two nearly equal moments, the moments are within 1.7e-13 relative of the exact rational values, where the old solver was 2.4e-10 off ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
 
 ### Deprecated
 
