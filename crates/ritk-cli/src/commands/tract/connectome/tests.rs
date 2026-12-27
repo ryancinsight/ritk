@@ -1,6 +1,6 @@
 use super::*;
 
-use leto::geometry::Point3;
+use gaia::domain::core::scalar::Point3r;
 use ritk_parcellation::ParcellationGrid;
 
 /// A 1-D strip of eight 1 mm voxels with a labelled parcel at each end and
@@ -14,8 +14,8 @@ fn strip() -> Parcellation {
 
 fn line(from: [f64; 3], to: [f64; 3]) -> Polyline<f64> {
     Polyline::new(vec![
-        Point3::new(from[0], from[1], from[2]),
-        Point3::new(to[0], to[1], to[2]),
+        Point3r::new(from[0], from[1], from[2]),
+        Point3r::new(to[0], to[1], to[2]),
     ])
     .expect("valid polyline")
 }

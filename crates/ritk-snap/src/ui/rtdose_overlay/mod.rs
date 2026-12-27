@@ -69,7 +69,9 @@ pub(super) fn project_dose<T: Copy>(
 ) -> Option<Vec<T>> {
     let vol_shape = vol.shape;
     let vol_direction = vol.direction;
-    let vol_origin = vol.origin.map(gaia_cartesian::WorldPosition::from_length);
+    let vol_origin = vol
+        .origin
+        .map(|x| gaia_cartesian::WorldPosition::from_base(x.into_base()));
     let vol_spacing = vol.spacing.map(length_mm);
     if vol_shape.contains(&0)
         || vol_spacing.iter().any(|&s| !s.is_finite() || s <= 0.)
@@ -79,11 +81,15 @@ pub(super) fn project_dose<T: Copy>(
     }
     let direction = core::array::from_fn(|i| core::array::from_fn(|j| vol_direction[3 * i + j]));
     use aequitas::systems::si::{quantities::Length, units::Millimeter};
-    let dose_origin = rt_dose
-        .image_position?
-        .map(|mm| gaia_cartesian::WorldPosition::from_length(Length::from_unit::<Millimeter>(mm)));
-    let grid_spacing = vol.spacing.map(gaia_cartesian::AxisSpacing::from_length);
-    let mm_step = gaia_cartesian::AxisSpacing::from_length(Length::from_unit::<Millimeter>(1.0));
+    let dose_origin = rt_dose.image_position?.map(|mm| {
+        let position = Length::from_unit::<Millimeter>(mm);
+        gaia_cartesian::WorldPosition::from_base(position.into_base())
+    });
+    let grid_spacing = vol
+        .spacing
+        .map(|x| gaia_cartesian::AxisSpacing::from_base(x.into_base()));
+    let mm_step =
+        gaia_cartesian::AxisSpacing::from_base(Length::from_unit::<Millimeter>(1.0).into_base());
     let dose_orient = rt_dose.image_orientation?;
     let dose_spacing = rt_dose.pixel_spacing?;
 

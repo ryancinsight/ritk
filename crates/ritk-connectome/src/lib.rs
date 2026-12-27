@@ -34,7 +34,7 @@
 //!
 //! ```
 //! use gaia::Polyline;
-//! use leto::geometry::Point3;
+//! use gaia::domain::core::scalar::Point3r;
 //! use ritk_connectome::{ConnectomeConfig, build_connectivity_matrix};
 //! use ritk_parcellation::{Parcellation, ParcellationGrid};
 //!
@@ -43,8 +43,8 @@
 //!
 //! // One streamline running from the region-1 voxel to the region-2 voxel.
 //! let streamline = Polyline::new(vec![
-//!     Point3::new(0.0, 0.0, 0.0),
-//!     Point3::new(3.0, 0.0, 0.0),
+//!     Point3r::new(0.0, 0.0, 0.0),
+//!     Point3r::new(3.0, 0.0, 0.0),
 //! ])?;
 //!
 //! let matrix = build_connectivity_matrix(

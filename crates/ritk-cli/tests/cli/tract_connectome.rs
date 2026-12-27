@@ -11,8 +11,8 @@ use std::fs::File;
 use std::path::Path;
 use std::process::Command;
 
+use gaia::domain::core::scalar::Point3r;
 use gaia::Polyline;
-use leto::geometry::Point3;
 
 /// The command under test, as Cargo built it for this integration test.
 fn ritk() -> Command {
@@ -48,8 +48,8 @@ fn write_labels(path: &Path) {
 
 fn line(from: [f64; 3], to: [f64; 3]) -> Polyline<f64> {
     Polyline::new(vec![
-        Point3::new(from[0], from[1], from[2]),
-        Point3::new(to[0], to[1], to[2]),
+        Point3r::new(from[0], from[1], from[2]),
+        Point3r::new(to[0], to[1], to[2]),
     ])
     .expect("valid polyline")
 }
@@ -65,7 +65,7 @@ fn write_tracks(path: &Path, streamlines: Vec<Polyline<f64>>) {
                 streamline
                     .points()
                     .iter()
-                    .map(|p| Point3::new(-p.x, -p.y, p.z))
+                    .map(|p| Point3r::new(-p.x, -p.y, p.z))
                     .collect(),
             )
             .expect("valid polyline")

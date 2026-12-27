@@ -2,8 +2,8 @@
 use std::collections::HashMap;
 use std::io::Write;
 
+use gaia::domain::core::scalar::Point3r;
 use gaia::Polyline;
-use leto::geometry::Point3;
 
 use super::*;
 
@@ -212,11 +212,14 @@ fn write_read_round_trip() {
     };
 
     let points1 = vec![
-        Point3::new(1.0, 2.0, 3.0),
-        Point3::new(4.0, 5.0, 6.0),
-        Point3::new(7.0, 8.0, 9.0),
+        Point3r::new(1.0, 2.0, 3.0),
+        Point3r::new(4.0, 5.0, 6.0),
+        Point3r::new(7.0, 8.0, 9.0),
     ];
-    let points2 = vec![Point3::new(10.0, 20.0, 30.0), Point3::new(40.0, 50.0, 60.0)];
+    let points2 = vec![
+        Point3r::new(10.0, 20.0, 30.0),
+        Point3r::new(40.0, 50.0, 60.0),
+    ];
 
     let tractogram = TckTractogram {
         header,
@@ -251,7 +254,7 @@ fn write_read_round_trip() {
 #[test]
 fn write_read_round_trip_f32() {
     let header = TckHeader::default(); // Float32LE
-    let points = vec![Point3::new(1.0, 2.0, 3.0), Point3::new(4.0, 5.0, 6.0)];
+    let points = vec![Point3r::new(1.0, 2.0, 3.0), Point3r::new(4.0, 5.0, 6.0)];
 
     let tractogram = TckTractogram {
         header,

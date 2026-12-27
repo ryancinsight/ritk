@@ -1,7 +1,7 @@
 //! Python representation of a connectome and its graph measures.
 
+use gaia::domain::core::scalar::Point3r;
 use gaia::Polyline;
-use leto::geometry::Point3;
 use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray2};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -105,10 +105,10 @@ fn to_polyline(index: usize, array: &PyReadonlyArray2<'_, f64>) -> RitkResult<Po
             "streamline {index} must be [N, 3], got [{rows}, {columns}]"
         )));
     }
-    let points: Vec<Point3<f64>> = view
+    let points: Vec<Point3r> = view
         .rows()
         .into_iter()
-        .map(|row| Point3::new(row[0], row[1], row[2]))
+        .map(|row| Point3r::new(row[0], row[1], row[2]))
         .collect();
     Polyline::new(points)
         .map_err(|error| RitkPyError::value(format!("streamline {index}: {error}")))
