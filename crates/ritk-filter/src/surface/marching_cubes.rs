@@ -172,9 +172,3 @@ impl MarchingCubesFilter {
 #[cfg(test)]
 #[path = "tests_marching_cubes.rs"]
 mod tests_marching_cubes;
-
-// Only the tests of the former tables use this. The next change removes both.
-#[cfg(test)]
-#[path = "mc_tables.rs"]
-#[allow(dead_code)]
-mod mc_tables;
