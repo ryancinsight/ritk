@@ -215,3 +215,27 @@ def test_dki_diagnostics_cli_parity(tmp_path, shells) -> None:
         "--bval", str(pvals), "--bvec", str(pvecs)], text=True)
     python = ritk.diffusion.diagnose_dki_scheme(bvals, g.tolist())
     assert json.loads(raw) == python
+
+
+@pytest.mark.parametrize("positive", [True, False])
+def test_fsl_vectors_give_the_fibre_in_voxel_axes(tmp_path, positive) -> None:
+    """FSL reverses x where the affine has a positive determinant."""
+    sitk = pytest.importorskip("SimpleITK")
+    signals = [1000.0 * math.exp(-b * (3e-4 + 1.4e-3 * (x + y) ** 2 / 2))
+               for b, (x, y, _) in zip(BVALS, DIRECTIONS)]
+    volumes = []
+    for index, signal in enumerate(signals):
+        image = sitk.GetImageFromArray(np.full(SHAPE, signal, np.float32))
+        # Voxel x, y and z in LPS; the change from RAS keeps the determinant.
+        image.SetDirection([1.0 if positive else -1.0, 0, 0, 0, 1, 0, 0, 0, 1])
+        path = tmp_path / f"{index}.nii"
+        sitk.WriteImage(image, str(path))
+        volumes.append(ritk.io.read_image(str(path)))
+    sign = -1.0 if positive else 1.0
+    stored = [(sign * x, y, z) for x, y, z in DIRECTIONS]
+    for options, vectors in [({}, stored), ({"bvec_axes": "voxel"}, DIRECTIONS)]:
+        maps = ritk.diffusion.fit_tensor_maps(volumes, BVALS, vectors, 0.0, **options)
+        x, y, z = maps.principal_eigenvector()[0, 0, 0]
+        assert abs(x * y - 0.5) < 1e-3 and abs(z) < 1e-3, (options, x, y, z)
+    with pytest.raises(ValueError, match="bvec_axes"):
+        ritk.diffusion.fit_tensor_maps(volumes, BVALS, stored, 0.0, bvec_axes="lps")

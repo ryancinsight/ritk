@@ -62,8 +62,12 @@ def fit_tensor_maps(
     bvals: Sequence[float],
     bvecs: Sequence[Sequence[float]],
     background_fraction: float | None = None,
+    bvec_axes: Literal["fsl", "voxel"] = "fsl",
 ) -> DiffusionMaps:
     """Fit one diffusion tensor per voxel and derive its scalar maps.
+
+    ``bvec_axes="fsl"`` reverses x for an image whose NIfTI affine has a positive
+    determinant, as FSL does. ``"voxel"`` takes directions along the voxel axes.
 
     Raises:
         ValueError: if the volume, b-value and direction counts disagree, the

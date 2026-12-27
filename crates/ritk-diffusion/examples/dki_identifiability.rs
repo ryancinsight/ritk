@@ -5,7 +5,7 @@
 //! CSV input has no header; each row is a voxel in acquisition order.
 
 use ritk_diffusion::dki::{diagnose_dki_scheme, estimate_dki, KtiConfig, PreparedDki};
-use ritk_diffusion_scheme::read_fsl_scheme;
+use ritk_diffusion_scheme::{read_fsl_scheme, FslAxes};
 use std::{
     fs,
     io::{BufWriter, Write},
@@ -21,6 +21,7 @@ fn main() -> anyhow::Result<()> {
     let scheme = read_fsl_scheme(
         &fs::read_to_string(&args[0])?,
         &fs::read_to_string(&args[1])?,
+        FslAxes::Voxel,
     )?;
     let config = KtiConfig::default();
     let d = diagnose_dki_scheme(&scheme, config.b0_threshold())?;

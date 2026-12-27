@@ -5,7 +5,8 @@ use ritk_spatial::Vector;
 
 use crate::{
     parse_fsl_bval, read_fsl_scheme, read_mrtrix_scheme, write_fsl_scheme, write_mrtrix_scheme,
-    DiffusionWeighting, GradientDirection, GradientFrame, GradientScheme, GradientSchemeError,
+    DiffusionWeighting, FslAxes, GradientDirection, GradientFrame, GradientScheme,
+    GradientSchemeError,
 };
 
 fn weighting(value: f64) -> DiffusionWeighting {
@@ -87,7 +88,7 @@ fn external_low_weightings_are_canonical_b0_entries() {
 
 #[test]
 fn fsl_round_trip_preserves_order_shells_and_frame() {
-    let scheme = read_fsl_scheme("0 1000 2000", "0 1 0\n0 0 1\n0 0 0")
+    let scheme = read_fsl_scheme("0 1000 2000", "0 1 0\n0 0 1\n0 0 0", FslAxes::Voxel)
         .expect("valid multi-shell FSL scheme");
     assert_eq!(scheme.frame(), GradientFrame::ImageAxis);
     assert_eq!(scheme.b0_indices(weighting(50.0)), vec![0]);
@@ -120,7 +121,7 @@ fn fsl_parser_normalizes_five_decimal_direction_rounding() {
     // Stanford HARDI direction 41, written to five decimals, has the largest
     // observed rounding error: norm 0.9999922788701922, an error of 7.7e-6 —
     // inside sqrt(3) * 0.5e-5 and well outside what six decimals would give.
-    let scheme = read_fsl_scheme("2000", "0.52236\n0.69589\n-0.49281")
+    let scheme = read_fsl_scheme("2000", "0.52236\n0.69589\n-0.49281", FslAxes::Voxel)
         .expect("five-decimal FSL rounding is admissible");
     let norm = scheme.directions()[0].direction().norm();
     assert!((norm - 1.0).abs() < f64::EPSILON * 4.0, "norm is {norm}");
@@ -128,7 +129,7 @@ fn fsl_parser_normalizes_five_decimal_direction_rounding() {
 
 #[test]
 fn fsl_parser_rejects_direction_outside_rounding_bound() {
-    let error = read_fsl_scheme("2000", "0.99998\n0\n0")
+    let error = read_fsl_scheme("2000", "0.99998\n0\n0", FslAxes::Voxel)
         .expect_err("a norm error larger than five-decimal rounding must fail");
     assert!(matches!(
         error,
@@ -163,7 +164,7 @@ fn proper_rotation_preserves_weightings_and_rotates_direction() {
 
 #[test]
 fn reflection_and_non_orthonormal_rotation_are_rejected() {
-    let scheme = read_fsl_scheme("1000", "1\n0\n0").expect("valid scheme");
+    let scheme = read_fsl_scheme("1000", "1\n0\n0", FslAxes::Voxel).expect("valid scheme");
     let reflection = [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     assert!(matches!(
         scheme.reorient(reflection),
@@ -195,8 +196,8 @@ fn fsl_write_read_round_trip_recovers_identical_scheme() {
     )
     .expect("valid multi-shell scheme");
 
-    let (bval, bvec) = write_fsl_scheme(&scheme);
-    let recovered = read_fsl_scheme(&bval, &bvec).expect("round-trip parse");
+    let (bval, bvec) = write_fsl_scheme(&scheme, FslAxes::Voxel);
+    let recovered = read_fsl_scheme(&bval, &bvec, FslAxes::Voxel).expect("round-trip parse");
 
     assert_eq!(recovered.frame(), scheme.frame());
     assert_eq!(recovered.len(), scheme.len());

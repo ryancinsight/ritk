@@ -21,7 +21,7 @@ mod weighting;
 
 pub use error::GradientSchemeError;
 pub use fsl::{
-    from_fsl_parts, parse_fsl_bval, parse_fsl_bvec, read_fsl_scheme, write_fsl_scheme,
+    from_fsl_parts, parse_fsl_bval, parse_fsl_bvec, read_fsl_scheme, write_fsl_scheme, FslAxes,
     FSL_UNIT_ROUNDING_TOLERANCE,
 };
 pub use gradient::{GradientDirection, GradientFrame};

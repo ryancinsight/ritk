@@ -25,6 +25,7 @@ use ritk_tractography::{
 };
 use tracing::info;
 
+use super::dwi::BvecAxes;
 use super::Backend;
 
 mod connectome;
@@ -76,9 +77,14 @@ pub struct DtiArgs {
     #[arg(long)]
     pub bval: PathBuf,
 
-    /// FSL `bvec` file: three rows of gradient components, in image-axis order.
+    /// FSL `bvec` file: three rows of gradient components.
     #[arg(long)]
     pub bvec: PathBuf,
+
+    /// Axes of the `bvec` file. FSL reverses x for an image whose affine has a
+    /// positive determinant; pass `voxel` for a file that does not follow that rule.
+    #[arg(long, value_enum, default_value_t = BvecAxes::Fsl)]
+    pub bvec_axes: BvecAxes,
 
     /// Write the streamlines here.
     ///
@@ -178,13 +184,14 @@ fn dti(args: DtiArgs) -> Result<()> {
         args.output.display()
     );
 
-    let scheme = super::dwi::read_scheme(&args.bval, &args.bvec)?;
     let series = ritk_io::read_image_series_native(&args.dwi)
         .with_context(|| format!("reading {}", args.dwi.display()))?;
     let reference = series
         .first()
         .context("the series contains no volumes")?
         .clone();
+    let axes = args.bvec_axes.of_image(reference.direction());
+    let scheme = super::dwi::read_scheme(&args.bval, &args.bvec, axes)?;
     anyhow::ensure!(
         series.len() == scheme.len(),
         "series has {} volumes but the scheme declares {}",

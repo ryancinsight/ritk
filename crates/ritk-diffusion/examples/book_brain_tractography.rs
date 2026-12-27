@@ -46,7 +46,7 @@ use render::{HumanMetrics, SlicePanel};
 use ritk_diffusion::maps::{
     fit_diffusion_maps, DiffusionMapsConfig, DirectionInterpolation, DtiVolume,
 };
-use ritk_diffusion_scheme::{read_fsl_scheme, GradientScheme};
+use ritk_diffusion_scheme::{read_fsl_scheme, FslAxes, GradientScheme};
 use ritk_spatial::Point;
 use ritk_tractography::{euler_tractography, TrackingDirection, TractographyConfig};
 
@@ -230,10 +230,14 @@ fn main() -> Result<()> {
     Ok(())
 }
 
+/// The affine of this data set has a positive determinant, for which FSL's
+/// convention would reverse x. DIPY uses the same files along the voxel axes, and so
+/// does this example. Neither has been checked against anatomy here (#1796).
 fn read_scheme(bvals: &Path, bvecs: &Path) -> Result<GradientScheme> {
     read_fsl_scheme(
         &std::fs::read_to_string(bvals)?,
         &std::fs::read_to_string(bvecs)?,
+        FslAxes::Voxel,
     )
     .context("building the gradient scheme from FSL sidecars")
 }
