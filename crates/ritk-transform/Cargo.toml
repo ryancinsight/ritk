@@ -1,6 +1,6 @@
 [package]
 name = "ritk-transform"
-version = "0.7.0"
+version = "0.7.1"
 description = "Spatial image transform operators for RITK"
 keywords.workspace = true
 categories.workspace = true
@@ -14,7 +14,7 @@ license.workspace = true
 
 [dependencies]
 ritk-core = { path = "../ritk-core", version = "0.16.0" }
-ritk-image = { path = "../ritk-image", version = "0.10.0" }
+ritk-image = { path = "../ritk-image", version = "0.10.1" }
 ritk-wgpu-compat = { path = "../ritk-wgpu-compat", version = "0.2.1" }
 ritk-spatial = { workspace = true }
 ritk-interpolation = { path = "../ritk-interpolation", version = "0.10.0" }

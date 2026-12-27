@@ -5696,7 +5696,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-analyze"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -5716,7 +5716,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-annotation"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "ritk-spatial",
  "serde",
@@ -5774,7 +5774,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-codecs"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "anyhow",
  "base64",
@@ -5827,7 +5827,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-dicom"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -5878,7 +5878,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-diffusion-scheme"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -5891,7 +5891,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-filter"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "apollo-fft",
@@ -5937,7 +5937,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-image"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "anyhow",
  "coeus-autograd",
@@ -5955,7 +5955,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-image-io"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "ritk-codecs",
  "ritk-diffusion-scheme",
@@ -5987,7 +5987,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-io"
-version = "0.19.0"
+version = "0.20.0"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6097,7 +6097,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-mif"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -6112,7 +6112,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-minc"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "anyhow",
  "base64",
@@ -6128,7 +6128,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-model"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "coeus-autograd",
  "coeus-core",
@@ -6152,11 +6152,11 @@ dependencies = [
 
 [[package]]
 name = "ritk-morphology"
-version = "0.2.1"
+version = "0.2.2"
 
 [[package]]
 name = "ritk-nifti"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6177,7 +6177,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-nrrd"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6263,7 +6263,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-registration"
-version = "0.60.0"
+version = "0.61.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -6305,7 +6305,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-segmentation"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -6411,7 +6411,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-statistics"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6484,7 +6484,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-transform"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "coeus-autograd",
  "coeus-core",

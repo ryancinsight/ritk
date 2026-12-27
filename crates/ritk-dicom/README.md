@@ -37,5 +37,5 @@ is rejected with an explicit error until a bounded decoder is available.
 
 ```toml
 [dependencies]
-ritk-dicom = "0.9.0"
+ritk-dicom = "0.10.0"
 ```

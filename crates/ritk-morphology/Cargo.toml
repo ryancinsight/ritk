@@ -1,6 +1,6 @@
 [package]
 name = "ritk-morphology"
-version = "0.2.1"
+version = "0.2.2"
 authors.workspace = true
 repository.workspace = true
 publish = true
