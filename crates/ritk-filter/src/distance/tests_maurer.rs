@@ -59,7 +59,7 @@ fn test_signed_maurer_squared() {
     .expect("infallible: validated precondition");
     let (d, _) = extract_vec(&out).expect("infallible: validated precondition");
     // Far corner squared: 18; sign positive (background).
-    assert!((d[0] - 18.0).abs() < 1e-4, "corner² = {}", d[0]);
+    assert_eq!(d[0], 18.0, "square before narrowing to f32");
     // Centre squared: 1; sign negative (foreground).
     assert!(
         (d[4 * nx + 4] - (-1.0)).abs() < 1e-5,

@@ -142,6 +142,7 @@ tyche-core = { version = "0.7.13", default-features = false }
 # AsterSlice exchanges Aequitas 0.12 dose quantities with Helios.
 helios-analysis = { version = "0.4.0" }
 coeus-core = { version = "0.16.1" }
+coeus-spatial = { version = "0.1.0", git = "https://github.com/ryancinsight/Coeus.git", rev = "36ad178bdee1d6c2f540370993bbc52ea600e6d5" }
 coeus-tensor = { version = "0.16.1" }
 coeus-ops = { version = "0.17.0" }
 coeus-cpu = { version = "0.17.0" }
