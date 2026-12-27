@@ -13,10 +13,9 @@ pub(super) enum AnonymizationScope {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::presentation::native_session) enum Deidentification {
     /// [`AnonymizationProfile::BasicReplaceUids`]: study, series, acquisition
-    /// and content dates and times and the study and series descriptions stay.
+    /// and content dates and times stay. Both modes remove descriptions.
     Basic,
-    /// [`AnonymizationProfile::Enhanced`]: those dates and times are emptied
-    /// and the study and series descriptions are removed.
+    /// [`AnonymizationProfile::Enhanced`]: those dates and times are emptied.
     Strict,
     Coded(CodedStudyProfile),
 }

@@ -23,6 +23,11 @@ def verify_export_framing(case, page, url, root, study):
     second.mkdir()
     files = study(original, 1, None)
     sources = [dcmread(path) for path in files]
+    for path, source in zip(files, sources, strict=True):
+        source.StudyDescription = "Synthetic study"
+        source.DerivationDescription = "Synthetic derivation"
+        source.ScheduledProcedureStepDescription = "Synthetic step"
+        source.save_as(path, enforce_file_format=True)
     downloads = []
     record = downloads.append
     page.on("download", record)
@@ -35,6 +40,15 @@ def verify_export_framing(case, page, url, root, study):
         page.mouse.click(320, 100)  # Advanced
         page.mouse.click(320, 44 + 28 * row)
 
+    def check_metadata(copy):
+        # PS3.15 2026e E.1-1 / E.1-1a. X requires absence, Z permits a dummy.
+        for key in ("StudyDescription", "SeriesDescription", "DerivationDescription",
+                    "ScheduledProcedureStepDescription"):
+            case.assertNotIn(key, copy)
+        case.assertEqual(copy["PatientName"].VR, "PN")
+        case.assertEqual(str(copy.PatientName), "ANONYMOUS")
+        case.assertEqual(copy.PatientID, "ANON001")
+
     def success(profile, series):
         with page.expect_download() as event:
             menu((2 if series else 0) + int(profile == "Strict"))
@@ -45,7 +59,7 @@ def verify_export_framing(case, page, url, root, study):
             for source, name in zip(sources, archive.namelist(), strict=True):
                 copy = dcmread(BytesIO(archive.read(name)))
                 case.assertEqual(copy.preamble, bytes(128))
-                case.assertEqual(copy.PatientID, "ANON001")
+                check_metadata(copy)
                 case.assertNotEqual(copy.SOPInstanceUID, source.SOPInstanceUID)
                 case.assertEqual(copy.PixelData, source.PixelData)
 
@@ -84,7 +98,7 @@ def verify_export_framing(case, page, url, root, study):
                 for i, name in enumerate(sorted(archive.namelist())):
                     copy = dcmread(BytesIO(archive.read(name)))
                     case.assertEqual(copy.PixelData, expected if i == 1 else sources[i].PixelData)
-                    case.assertEqual(copy.PatientID, "ANON001")
+                    check_metadata(copy)
         # Review zero-candidate frames too. Cancel once after the first
         # edit, then verify exactly which approved pixels survive in the ZIP.
         menu(6)
@@ -131,6 +145,7 @@ def verify_export_framing(case, page, url, root, study):
         # DICM at offset zero already passes the strict parser. Both forms
         # retain the source file meta required for a verified export.
         case.load_study(page, url, files)
+        success("Basic", series=False)
         success("Strict", series=False)
         for path in files:
             path.write_bytes(path.read_bytes()[128:])

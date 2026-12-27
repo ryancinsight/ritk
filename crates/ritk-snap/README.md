@@ -247,9 +247,8 @@ anonymization profile (`BasicReplaceUids` and `Enhanced`; the elements each acts
 on are listed in `ritk-io`'s `anonymize/profile.rs`): the patient name and ID
 are replaced, and the study, series and SOP instance UIDs are replaced with
 values derived from a salt drawn fresh for each export. Basic keeps the study,
-series, acquisition and content dates and times and the study and series
-descriptions; strict empties those dates and times and removes those
-descriptions.
+series, acquisition and content dates and times. Strict empties those fields.
+Both remove study and series descriptions.
 
 The copy is flat: instances are written as `000001.dcm`, `000002.dcm`, ... in
 the order their source paths sort, so no source folder or file name reaches it.
