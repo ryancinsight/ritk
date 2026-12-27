@@ -37,15 +37,19 @@ A RITK-local line or curve type is a boundary violation under ADR 0036.
 
 ```rust,ignore
 use gaia::Polyline;
-use leto::geometry::Point3;
+use gaia::domain::core::scalar::Point3r;
 
 let line = Polyline::<f64>::new(vec![
-    Point3::new(0.0, 0.0, 0.0),
-    Point3::new(3.0, 4.0, 0.0),
+    Point3r::new(0.0, 0.0, 0.0),
+    Point3r::new(3.0, 4.0, 0.0),
 ])?;
 assert_eq!(line.segment_count(), 1);
 assert!((line.arc_length() - 5.0).abs() < f64::EPSILON);
 ```
+
+`Point3r` is Gaia's name for its `Point3<f64>`. Use it instead of a point from
+`leto`: Gaia 0.14 uses Leto 0.56 while RITK is still on 0.55, and Rust treats their
+points as different types.
 
 The type parameter `T: Scalar` defaults to `f64`. Storage is frozen as a
 boxed slice — no retained overcapacity — so memory never exceeds the vertex

@@ -145,6 +145,7 @@ impl MarchingCubesFilter {
     /// - `shape`: `[nz, ny, nx]`.
     ///
     /// The mesh is empty if a dimension is below 2 or no cube crosses the surface.
+    /// A dimension of 0 is not checked further.
     ///
     /// # Errors
     /// [`SurfaceExtractionError`] if `data` does not fill `shape`, the isovalue is not

@@ -59,10 +59,12 @@ pub fn write_indexed_stl_ascii(
 
 // ── OBJ ───────────────────────────────────────────────────────────────────────
 
-/// Read a Wavefront OBJ file into a welded [`IndexedMesh<f64>`].
+/// Read a Wavefront OBJ file into an [`IndexedMesh<f64>`].
 ///
-/// Polygon faces with more than 3 vertices are fan-triangulated.
-/// Vertices are welded via gaia's `VertexPool`.
+/// The mesh has the vertices of the file, in its order. A file that repeats a vertex
+/// for every face gives faces that share no edges;
+/// `gaia::application::csg::reconstruct::reconstruct_mesh` joins them. Polygons with more than
+/// three vertices are cut into triangles that cover them.
 pub fn read_obj_indexed(path: impl AsRef<Path>) -> Result<IndexedMesh> {
     let path = path.as_ref();
     let file = std::fs::File::open(path)
@@ -83,7 +85,9 @@ pub fn write_indexed_obj(path: impl AsRef<Path>, mesh: &IndexedMesh) -> Result<(
 
 // ── PLY ───────────────────────────────────────────────────────────────────────
 
-/// Read an ASCII PLY file into a welded [`IndexedMesh<f64>`].
+/// Read an ASCII PLY file into an [`IndexedMesh<f64>`].
+///
+/// The mesh has the vertices of the file, as for [`read_obj_indexed`].
 pub fn read_ply_indexed(path: impl AsRef<Path>) -> Result<IndexedMesh> {
     let path = path.as_ref();
     let file = std::fs::File::open(path)
@@ -104,6 +108,9 @@ pub fn write_indexed_ply(path: impl AsRef<Path>, mesh: &IndexedMesh) -> Result<(
 // ── glTF 2.0 ─────────────────────────────────────────────────────────────────
 
 /// Write an [`IndexedMesh`] as a glTF 2.0 Binary (`.glb`) file.
+///
+/// glTF states distances in metres, so coordinates are converted to them from the
+/// unit of the mesh, which is the millimetre unless it was declared otherwise.
 ///
 /// Produces a self-contained GLB with one mesh primitive containing
 /// `POSITION` and `NORMAL` accessors (both `f32`) and a `u32` index buffer.
