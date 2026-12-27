@@ -115,20 +115,12 @@ fn write_minc_then_read_minc_round_trips_voxels() {
 
 #[test]
 fn read_minc_rejects_shape_exceeding_backed_data() {
-    use crate::hdf5_binary::write_minc2_hdf5;
-
+    // Frozen 0.8.1 output from write_minc2_hdf5 with shape [64; 3],
+    // eight zeros and identity axes. Consus #409 rejects this at creation.
     let backend = SequentialBackend;
-    let dir = tempfile::tempdir().expect("infallible: validated precondition");
+    let dir = tempfile::tempdir().expect("temporary directory");
     let path = dir.path().join("forged.mnc");
-    write_minc2_hdf5(
-        &path,
-        &[0.0_f32; 8],
-        [64, 64, 64],
-        [0.0; 3],
-        [1.0; 3],
-        &Direction::identity(),
-    )
-    .expect("infallible: validated precondition");
+    std::fs::write(&path, include_bytes!("../tests/fixtures/short.mnc")).expect("fixture");
 
     let error = crate::read_minc(&path, &backend)
         .expect_err("shape exceeding backed data must error, not OOM");
@@ -386,6 +378,45 @@ fn writer_axes_invert_the_reader_geometry() {
         let column = [cosines[(0, axis)], cosines[(1, axis)], cosines[(2, axis)]];
         assert_eq!(column, dimension.direction_cosines, "axis {axis}");
     }
+}
+
+#[test]
+fn write_minc_preserves_strided_voxel_order_and_explicit_dimorder() -> anyhow::Result<()> {
+    use consus_hdf5::file::Hdf5File;
+    let backend = SequentialBackend;
+    let source = make_test_image(2, 3, 5, [2.0, -7.0, 9.25], [3.0, 0.75, 1.25]);
+    let image = Image::new(
+        source.data().permute(&[0, 2, 1]),
+        *source.origin(),
+        *source.spacing(),
+        *source.direction(),
+    )?;
+    assert!(image.data_slice().is_err());
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("permuted.mnc");
+    crate::write_minc(&image, &path, &backend)?;
+    let file = Hdf5File::open(std::fs::File::open(&path)?)?;
+    let addr = file.open_path(crate::IMAGE_PATH)?;
+    let attrs = file.attributes_at(addr)?;
+    assert!(attrs.iter().any(|a| a.name == "dimorder"));
+    assert_eq!(
+        crate::attrs::extract_dimorder(&attrs)?,
+        ["zspace", "yspace", "xspace"]
+    );
+    let decoded = crate::read_minc(&path, &backend)?;
+    assert_eq!(decoded.shape(), [2, 5, 3]);
+    assert_eq!(decoded.origin(), image.origin());
+    assert_eq!(decoded.spacing(), image.spacing());
+    assert_eq!(decoded.direction(), image.direction());
+    let values = decoded.data_slice()?;
+    for z in 0..2 {
+        for y in 0..5 {
+            for x in 0..3 {
+                assert_eq!(values[z * 15 + y * 3 + x], (z * 15 + x * 5 + y) as f32);
+            }
+        }
+    }
+    Ok(())
 }
 
 #[path = "tests_storage.rs"]
