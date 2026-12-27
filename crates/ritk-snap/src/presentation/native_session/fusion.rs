@@ -74,3 +74,6 @@ impl NativeViewerSession {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;
