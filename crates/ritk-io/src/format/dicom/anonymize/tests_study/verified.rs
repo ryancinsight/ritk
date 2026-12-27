@@ -5,7 +5,7 @@ use super::super::{
 };
 use super::{
     instance, listing, options, text, value, write, TestResult, CT_IMAGE_STORAGE, PATIENT_ID,
-    PATIENT_NAME,
+    PATIENT_NAME, UNLISTED_TEXT,
 };
 use ritk_dicom::dataset::{DicomFile, DicomTag, VR};
 use std::fs;
@@ -117,16 +117,12 @@ fn verify_publication(occupied: bool) -> TestResult {
     let source = tempfile::tempdir()?;
     let input = source.path().join("source.dcm");
     let mut object = ct("1.2.3.10.1")?;
-    object.put(text(
-        DicomTag::new(0x0008, 0x1030),
-        VR::LO,
-        "retained study",
-    ));
+    object.put(text(UNLISTED_TEXT, VR::LO, "retained model"));
     write(&object, &input)?;
     let root = tempfile::tempdir()?;
     let output = root.path().join("export.dcm");
     let reject = VerifyOptions {
-        prohibited_values: vec!["retained study".into()],
+        prohibited_values: vec!["retained model".into()],
         ..VerifyOptions::default()
     };
     drop(arrange);
