@@ -37,7 +37,7 @@ arrayvec = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
 ritk-core = { workspace = true }
 ritk-annotation = { workspace = true }
-ritk-image = { path = "../ritk-image", version = "0.10.1" }
+ritk-image = { path = "../ritk-image", version = "0.11.0" }
 ritk-spatial = { workspace = true }
 leto = { workspace = true }
 ritk-filter = { workspace = true }

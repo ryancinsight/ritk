@@ -58,5 +58,5 @@ variation.
 
 ```toml
 [dependencies]
-ritk-registration = "0.61.0"
+ritk-registration = "0.62.0"
 ```

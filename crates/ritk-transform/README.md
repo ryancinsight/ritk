@@ -23,5 +23,5 @@ per scalar type or dimensionality.
 
 ```toml
 [dependencies]
-ritk-transform = "0.7.1"
+ritk-transform = "0.8.0"
 ```

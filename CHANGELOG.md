@@ -22,9 +22,26 @@
 ### Breaking
 - [minor] On Linux the default launch now opens the viewer. For unattended use pass `--capture` with a destination and select the series explicitly for mixed inputs. Browser startup remains separate.
 
-## ritk-filter and the libraries that use Gaia (unreleased)
+## RITK libraries for ritk-io 0.21.0
+
+Read the entries that say **Behaviour change** before upgrading: surface meshes and the
+indexed OBJ, PLY and glTF files change.
 
 ### Breaking
+
+- [major] Tensors, modules and optimizers are those of Coeus 0.35. Upgrade direct
+  dependencies on Coeus and on the libraries named here together. Libraries that are not
+  named keep their minor version.
+
+  | Version | Packages, without the `ritk-` prefix |
+  | --- | --- |
+  | 0.8.0 | image-io, metaimage, model, png, tiff, transform |
+  | 0.9.0 | jpeg, mif, minc, nrrd, tensor-ops, vtk |
+  | 0.11.0 | analyze, filter, image, interpolation, mgh, nifti, segmentation |
+  | 0.12.0 | statistics |
+  | 0.17.0 | core |
+  | 0.21.0 | io |
+  | 0.62.0 | registration |
 
 - [major] `MarchingCubesFilter::extract` returns a `Result`. A spacing that is not
   positive, a singular direction, a buffer that does not fill the shape or an isovalue
@@ -43,6 +60,12 @@
 
 ### Changed
 
+- [patch] ritk-spatial 0.10.1 and ritk-parcellation 0.7.1 use gaia-cartesian 0.6.1.
+- [minor] The Levenberg–Marquardt solver of Coeus 0.35 ends NODDI fits that ran into the
+  iteration limit before. In 200 simulated voxels at b = 1000 s/mm² a fit takes 14
+  iterations instead of 44.
+- [patch] ritk-minc 0.9.0 streams the voxels to the file instead of holding the whole file
+  in memory (#1842).
 - [minor] Gaia extracts the surfaces of `MarchingCubesFilter` (#1678). The triangles are
   the same, in the same order, and the ball of 136 000 triangles used to compare them
   takes 30 ms instead of 91 ms. Vertices now have normals.
