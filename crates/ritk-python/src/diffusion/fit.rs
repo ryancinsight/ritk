@@ -32,7 +32,9 @@ use crate::image::{image_to_vec, PyImage};
 ///         tracing the skull. Pass 0.0 to fit every voxel.
 ///     bvec_axes: "fsl" (default) applies FSL's convention, which reverses x for
 ///         an image whose NIfTI affine has a positive determinant. "voxel" takes
-///         the directions along the voxel axes.
+///         the directions along the voxel axes. An image made from an array
+///         counts as positive, so pass "voxel" for it unless its array came from
+///         an image with such an affine and the directions follow FSL.
 ///
 /// Returns:
 ///     DiffusionMaps: the fitted field and its derived maps.

@@ -82,7 +82,8 @@ pub struct DtiArgs {
     pub bvec: PathBuf,
 
     /// Axes of the `bvec` file. FSL reverses x for an image whose affine has a
-    /// positive determinant; pass `voxel` for a file that does not follow that rule.
+    /// positive determinant; pass `voxel` for a file that does not follow that rule,
+    /// and for a NIfTI image whose qform and sform codes are both 0.
     #[arg(long, value_enum, default_value_t = BvecAxes::Fsl)]
     pub bvec_axes: BvecAxes,
 

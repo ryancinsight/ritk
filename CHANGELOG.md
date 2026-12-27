@@ -147,7 +147,7 @@
 
 ### Fixed
 
-- [major] **Behaviour change:** FSL b-vectors follow FSL's convention, which reverses x for an image whose affine has a positive determinant. Without that, fibre directions of such images were mirrored along x. `read_fsl_scheme`, `from_fsl_parts` and `write_fsl_scheme` take an `FslAxes`, from `FslAxes::of_image`. `ritk dwi tensor` and `ritk tract dti` have `--bvec-axes`, and Python's `fit_tensor_maps` has `bvec_axes`; both default to `fsl`, and `voxel` gives the former behaviour (#1796).
+- [major] **Behaviour change:** FSL b-vectors follow FSL's convention, which reverses x for an image whose affine has a positive determinant. Without that, fibre directions of such images were mirrored along x. `read_fsl_scheme`, `from_fsl_parts` and `write_fsl_scheme` take an `FslAxes`, from `FslAxes::of_image`. `ritk dwi tensor` and `ritk tract dti` have `--bvec-axes`, and Python's `fit_tensor_maps` has `bvec_axes`; both default to `fsl`, and `voxel` gives the former behaviour. A Python `ritk.Image(array)` counts as positive, so directions along its voxel axes now need `bvec_axes="voxel"` (#1796).
 
 ## ritk-diffusion (unreleased)
 

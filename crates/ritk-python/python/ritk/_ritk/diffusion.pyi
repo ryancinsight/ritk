@@ -68,6 +68,9 @@ def fit_tensor_maps(
 
     ``bvec_axes="fsl"`` reverses x for an image whose NIfTI affine has a positive
     determinant, as FSL does. ``"voxel"`` takes directions along the voxel axes.
+    An image made from an array, ``ritk.Image(array)``, counts as positive. Pass
+    ``"voxel"`` for it unless its array came from an image with such an affine and
+    the directions follow FSL's convention.
 
     Raises:
         ValueError: if the volume, b-value and direction counts disagree, the
