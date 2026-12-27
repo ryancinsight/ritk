@@ -6,9 +6,19 @@ import tempfile
 from pathlib import Path
 
 from pydicom import dcmread
+from pydicom.datadict import tag_for_keyword
 from viewer import Viewer, require
 
 CT = Path(__file__).resolve().parents[2] / "test_data/3_head_ct_mridir/DICOM"
+DESCRIPTIONS = {
+    tag_for_keyword(name)
+    for name in (
+        "StudyDescription",
+        "SeriesDescription",
+        "DerivationDescription",
+        "ScheduledProcedureStepDescription",
+    )
+}
 
 
 def instance_files(folder):
@@ -44,12 +54,18 @@ def verify_copy(profile, folder):
             old.PatientID != copy.PatientID and old.PatientName != copy.PatientName,
             "original patient field persisted",
         )
-        for tag in ("StudyDate", "StudyDescription"):
-            require(old.get(tag), "expected populated original metadata")
-            if strict:
-                require(not copy.get(tag), "strict copy still contains " + tag)
-            else:
-                require(old.get(tag) == copy.get(tag), "basic copy changed " + tag)
+        require(
+            old.get("StudyDate") and old.get("StudyDescription"),
+            "expected populated original metadata",
+        )
+        if strict:
+            require(not copy.get("StudyDate"), "strict copy still contains StudyDate")
+        else:
+            require(old.StudyDate == copy.get("StudyDate"), "basic copy changed StudyDate")
+        require(
+            not any(e.tag in DESCRIPTIONS for e in copy.iterall()),
+            "description retained in " + profile + " copy",
+        )
         studies.add(copy.StudyInstanceUID)
         series.add(copy.SeriesInstanceUID)
         instances.add(copy.SOPInstanceUID)
