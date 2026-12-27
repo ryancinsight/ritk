@@ -534,19 +534,39 @@ Chrome tests open the actual ZIPs and compare all samples with independent raste
 #### Lossless conversion of full studies
 
 Use the local browser package and installed Chrome. The [independent check](../../scripts/verify_coded_lossless.py)
-uses OpenJPEG to encode every public MRI-DIR image as JPEG 2000 Lossless Only.
-It verifies the compressed reference, opens each complete study in Chrome,
+uses OpenJPEG to encode and independently decode both complete MRI-DIR
+studies. Repeat with irreversible coding and require a nonzero change from
+the acquisition, a review-only ZIP and retained compression history.
+The test opens each complete study in Chrome,
 exports with masking off, reads the ZIP with pydicom and reopens the copy.
 Match unique instance numbers within each single series and require identical
-positions, geometry, scaling, raw words and stored arrays. Count all 409 CT
+positions, geometry and scaling. Compare every raw word and stored sample with the independent decode. Count all 409 CT
 and 94 MR images. The archive must use Explicit VR Little Endian with new
 identifiers. The optional capture directory records the review and report.
 
 ```sh
 uv run scripts/verify_coded_lossless.py target/asterslice-web --capture-dir target/coded-reports
+uv run scripts/verify_coded_lossless.py target/asterslice-web --lossy --capture-dir target/coded-review
+uv run scripts/verify_coded_lossless.py target/asterslice-web --lossy --mask
 cargo nextest run --locked -p ritk-io --test coded_study
-cargo nextest run --locked -p ritk-snap --lib -E 'test(native_coded_lossless_jpeg2000)'
+cargo nextest run --locked -p ritk-snap --lib -E 'test(native_coded_lossless_jpeg2000) | test(native_coded_lossy_jpeg2000)'
 ```
+
+**0.16.0 verification.** For each of the two JPEG 2000 modes, all 131,858,432
+samples agreed across OpenJPEG, RITK and the native and Chrome copies. Lossy
+encoding changed 106,548,389 CT samples and 19,501,592 MR samples relative to
+the original acquisitions. Comparing a lossy copy to those acquisitions would
+test a different operation. On these unmarked studies, local OCR must
+leave all samples unchanged and retain both the review and clock warnings.
+A mask drawn over text intentionally changes the selected region.
+
+Five additional single-frame grayscale ramps (512 × 512) exercised JPEG
+Baseline, JPEG Extended, near-lossless JPEG-LS and JPEG XL (.111 and .112).
+Every exported sample matched the native decoder. Compared to imagecodecs,
+the counts of unequal samples were 5,504, 11,708, 0, 59,488 and 1,000,
+respectively. In those fixtures the greatest absolute difference between
+decoders was one stored unit. This is neither a general bound nor an export
+tolerance.
 
 The [Part 10 tests](../../crates/ritk-io/tests/coded_study/transcode.rs) also
 cover the other eight source encodings, both public output paths, failure
@@ -564,7 +584,7 @@ The disk exporter removes the first copy and preserves both originals.
 OpenJPEG 2.5.4 encoded both public studies. Independent pydicom 3.0.2
 readback matched 107,216,896 CT and 24,641,536 MRI samples in the Chrome
 archives and a separate native buffer export. Chrome reopened both studies.
-The [manual](dicom-workflow.md#automatic-lossless-conversion) shows the report.
+The [manual](dicom-workflow.md#automatic-conversion-to-uncompressed-dicom) shows the report.
 
 On Apple silicon, locked resolution, formatting, Clippy, desktop and WebAssembly
 release builds and the Chrome window suite passed. The initial nextest run

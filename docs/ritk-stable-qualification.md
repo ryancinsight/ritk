@@ -1,5 +1,13 @@
 # RITK stable-release qualification record
 
+### AsterSlice 0.16.0 desktop preview
+
+- [x] [minor] Build [AsterSlice 0.16.0](https://github.com/ryancinsight/ritk/commit/bf855d78a3d07fa91c995bcb8e15b8a10691d630) against the integrated workspace, including the [review path](https://github.com/ryancinsight/ritk/pull/1816). Standalone registry builds of ritk-io 0.19.0 and ritk-codecs 0.10.0 predate these changes.
+- [x] [minor] Export all 409 CT and 94 MRI images from independently encoded lossy and lossless JPEG 2000. Require [exact decoded values](manual/development.md#lossless-conversion-of-full-studies), fresh UIDs, retained geometry and separate clock and compression warnings. Verify that malformed compression history on the last image blocks the Chrome ZIP for both studies.
+- [x] [patch] Reopen both studies and both encodings before and after conversion with the extracted, ad hoc signed Apple silicon app. All four rendered comparisons agree below the header. Run the same studies in Chrome with masking off and repeat lossy conversion with local OCR. These unmarked studies have no redactions.
+- [x] [patch] Verify the [anonymization manual](manual/dicom-workflow.md#when-the-report-says-review-only), sample reports and the eight-page PDF. Compare the app’s public Rust API with 0.13.1 and 0.15.0. Each comparison passes 196 checks with 57 skipped.
+- [x] [patch] Check the [portable Windows executable](https://github.com/ryancinsight/ritk/actions/runs/52036672918) against the package inventory. [Windows Server 2025](https://github.com/ryancinsight/ritk/actions/runs/52040252938) reopens the uncompressed public CT and MRI studies with masking off, automatic or reviewed. The six exports retain all 1,509 pixel payloads. These checks do not exercise lossy input on Windows.
+
 ### AsterSlice 0.13.1 desktop preview
 
 - [x] [patch] Build on the [integrated release](https://github.com/ryancinsight/ritk/pull/1752) with the verified export report. All 30 registry libraries in the native RITK dependency tree match their latest published version numbers on 2026-12-23. This is a workspace build. Morphology 0.2.1 also includes the merged binary morphology module. The viewer, TCK and TRK are local packages.
