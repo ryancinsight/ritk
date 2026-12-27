@@ -22,6 +22,27 @@
 ### Breaking
 - [minor] On Linux the default launch now opens the viewer. For unattended use pass `--capture` with a destination and select the series explicitly for mixed inputs. Browser startup remains separate.
 
+## ritk-filter and the libraries that use Gaia (unreleased)
+
+### Breaking
+
+- [major] `MarchingCubesFilter::extract` returns a `Result`. A spacing that is not
+  positive, a singular direction, a buffer that does not fill the shape or an isovalue
+  that is not finite is a `SurfaceExtractionError` instead of a panic or a wrong mesh.
+- [major] Streamlines and meshes use the points of Gaia 0.14
+  (`gaia::domain::core::scalar::Point3r`), which come from Leto 0.56. RITK itself
+  still uses Leto 0.55, so do not pass a `leto` 0.55 point to `gaia::Polyline`.
+
+### Changed
+
+- [minor] Gaia extracts the surfaces of `MarchingCubesFilter` (#1678). The triangles are
+  the same, in the same order, and the ball of 136 000 triangles used to compare them
+  takes 30 ms instead of 91 ms. Vertices now have normals.
+
+### Fixed
+
+- [minor] `MarchingCubesFilter` no longer merges the vertices of a volume with voxels
+  below about a micrometre. Vertices closer than 1e-4 mm were taken for one.
 ## RITK libraries for ritk-io 0.20.0
 
 Read the entries below that say **Behaviour change** before upgrading. Results change for

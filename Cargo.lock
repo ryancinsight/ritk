@@ -6226,6 +6226,7 @@ dependencies = [
  "coeus-tensor",
  "criterion",
  "eunomia",
+ "gaia-cartesian 0.6.1",
  "gaia-mesh 0.14.0",
  "image",
  "leto 0.55.2",

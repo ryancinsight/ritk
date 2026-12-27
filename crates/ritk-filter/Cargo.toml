@@ -27,6 +27,7 @@ anyhow = { workspace = true }
 apollo-fft = { workspace = true }
 eunomia = { workspace = true }
 gaia = { workspace = true }
+gaia-cartesian = { workspace = true }
 rand = { workspace = true }
 mnemosyne = { workspace = true }
 moirai = { workspace = true }
