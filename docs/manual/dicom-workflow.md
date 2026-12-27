@@ -401,8 +401,9 @@ cannot certify the entire DICOM object or acceptance by a workstation.
 ## Desktop anonymization exercise
 
 For a separate general-purpose copy, **Anonymize → Advanced...** contains
-Basic and Strict for the active study or series. Basic retains dates and
-descriptions. Strict clears dates and times and removes descriptions.
+Basic and Strict for the active study or series. Both remove study and series
+descriptions. Basic keeps study, series, acquisition and content dates and
+times. Strict clears those fields.
 Neither supplies the assigned code. Start the coded workflow from the
 authorized original. A prior Strict copy has lost the study clock.
 

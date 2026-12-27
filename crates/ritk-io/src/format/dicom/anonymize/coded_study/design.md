@@ -17,7 +17,7 @@ No release of the earlier CT-specific Rust type reached the registry.
   pair and absent rescale pair can be preserved for MR. Reject a half pair.
   Never infer CT attenuation units for MR. These are acceptance rules for this
   exporter, not a general IOD validator or a claim of MR trial qualification.
-- Basic retains descriptions and Strict clears the required clock. Use the
+- Basic retains additional dates and Strict clears the required clock. Use the
   Enhanced walk with a narrowly scoped exception for the original top-level
   Study Date and Study Time. Neither descriptions nor alternative event times
   can replace the [original study start](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.2.html).
