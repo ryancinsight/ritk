@@ -2,13 +2,15 @@ name: Level-set qualification
 
 on:
   push:
-    branches: [fix/1797-subvoxel-front]
+    branches: [fix/1797-coeus-spatial]
   pull_request:
     branches: [main]
     paths:
       - 'crates/ritk-segmentation/src/level_set/**'
       - 'crates/ritk-filter/src/reinitialize_level_set.rs'
       - 'crates/ritk-filter/src/fast_marching.rs'
+      - 'crates/ritk-filter/src/distance/**'
+      - '.github/scripts/distance_provider_probe.rs'
       - '.github/scripts/level_set_probe.rs'
       - '.github/scripts/level_set_reference.py'
       - '.github/workflows/level-set-qualification.yml'
@@ -58,9 +60,19 @@ jobs:
         with:
           ref: 6e7648b5c439172aa5ef8172843ab081ea7d8255
           path: reference
-          sparse-checkout: crates/ritk-segmentation/src/level_set/helpers/front.rs
+          sparse-checkout: |
+            crates/ritk-segmentation/src/level_set/helpers/front.rs
+            crates/ritk-filter/src/distance/euclidean/core.rs
           sparse-checkout-cone-mode: false
           persist-credentials: false
+      - name: Compare physical signed distances, allocation and elapsed time
+        run: |
+          dir=crates/ritk-filter/tests
+          mkdir "$dir/provider_reference"
+          cp reference/crates/ritk-filter/src/distance/euclidean/core.rs "$dir/provider_reference/core.rs"
+          cp .github/scripts/distance_provider_probe.rs "$dir/distance_provider.rs"
+          trap 'rm "$dir/distance_provider.rs" "$dir/provider_reference/core.rs" && rmdir "$dir/provider_reference"' EXIT
+          cargo test --locked --release -p ritk-filter --test distance_provider -- --test-threads=1 --nocapture
       - name: Compare masks, elapsed time and peak incremental heap
         id: probe
         continue-on-error: true
@@ -75,7 +87,7 @@ jobs:
         id: suites
         continue-on-error: true
         run: |
-          cargo test --locked --release -p ritk-filter --lib -- reinitialize_level_set fast_marching
+          cargo test --locked --release -p ritk-filter --lib -- reinitialize_level_set fast_marching distance::
           cargo test --locked --release -p ritk-segmentation --lib level_set -- --test-threads=1
       - name: Require lint, paired comparisons and regression suites
         run: |
