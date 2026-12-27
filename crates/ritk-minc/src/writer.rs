@@ -37,13 +37,14 @@ use std::path::Path;
 /// # Arguments
 ///
 /// - `image`: the 3-D image to write.
+/// - `_backend`: retained for API compatibility. Host storage is read in place.
 /// - `path`: output file path (`.mnc` or `.mnc2` extension recommended).
 ///
 /// # Errors
 ///
 /// Returns `Err` when the file cannot be created, tensor data extraction
 /// fails, or an I/O error occurs during HDF5 writing.
-pub fn write_minc<B, P>(image: &ritk_image::Image<f32, B, 3>, path: P, backend: &B) -> Result<()>
+pub fn write_minc<B, P>(image: &ritk_image::Image<f32, B, 3>, path: P, _backend: &B) -> Result<()>
 where
     B: coeus_core::ComputeBackend + Default,
     B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
@@ -53,28 +54,11 @@ where
     let origin = image.origin();
     let spacing = image.spacing();
     let direction = image.direction();
-    let total_voxels = validate_geometry(shape, origin, spacing, direction)?;
-    let f32_values = image.data_cow_on(backend)?;
-
-    if f32_values.len() != total_voxels {
-        bail!(
-            "Tensor data length {} does not match shape {:?} ({total_voxels} voxels)",
-            f32_values.len(),
-            shape
-        );
-    }
-
+    validate_geometry(shape, origin, spacing, direction)?;
+    let region = image.region()?;
     let (starts, cosines) = minc_axes(origin, direction);
-    write_minc2_hdf5(
-        path.as_ref(),
-        &f32_values,
-        shape,
-        starts,
-        [spacing[0], spacing[1], spacing[2]],
-        &cosines,
-    )?;
-
-    Ok(())
+    write_minc2_hdf5(path.as_ref(), &region, starts, &cosines)
+        .with_context(|| format!("write MINC2 file {:?}", path.as_ref()))
 }
 
 /// Per-axis MINC `start` values and world (RAS) direction cosines for an

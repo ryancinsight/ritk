@@ -1167,10 +1167,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "consus-core"
-version = "0.5.0"
+name = "consus-compression"
+version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bbfdf79c009f4d1519e9a7b1525df1b7b69e395fff2ec492a3d5996b9246d98c"
+checksum = "6091d10fe6dcf7de355f7643bda49cacd535c69668000bf17bfb80ffc93331f4"
+dependencies = [
+ "byteorder",
+ "consus-core",
+ "flate2",
+]
+
+[[package]]
+name = "consus-core"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4849468e94f6ca133bda916dbc60f18d5617651a5b353d35cbac079d5522acf0"
 dependencies = [
  "byteorder",
  "smallvec",
@@ -1179,21 +1190,21 @@ dependencies = [
 
 [[package]]
 name = "consus-hdf5"
-version = "0.5.0"
+version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c2b36153f8f29eb741ec0da4a5ab97c9705a7517a9f396738aaf62ba6a5d60c7"
+checksum = "01f128649774cd82de5aefd87c83ccea8497f03373d9b4ff7f152a1888c822f3"
 dependencies = [
  "byteorder",
- "consus-compression",
+ "consus-compression 0.6.1",
  "consus-core",
  "consus-io",
 ]
 
 [[package]]
 name = "consus-io"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3497b3400e818aa57c15992ade0a246e86916651e76dce7e01a30ac81b843c09"
+checksum = "0a396cfc30817774fabb5a9074f2a11b8cecf6b7020156809e29760bc191fbb4"
 dependencies = [
  "consus-core",
 ]
@@ -1221,7 +1232,7 @@ checksum = "a1a8384ab29afd2ef886372d2a960656547f6bbc7cc1accaa423c6be98d4a25b"
 dependencies = [
  "aequitas 0.12.0",
  "apollo-dctdst-core 0.18.1",
- "consus-compression",
+ "consus-compression 0.5.0",
  "jpeg-encoder",
 ]
 
@@ -1231,7 +1242,7 @@ version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a7ade12110ae8f9960b04fe9c9ab3c4b16773e5434f39cf4dace88d7c3aaac07"
 dependencies = [
- "consus-compression",
+ "consus-compression 0.5.0",
  "consus-core",
  "thiserror 2.0.21",
 ]
