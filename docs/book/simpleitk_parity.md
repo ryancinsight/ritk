@@ -7,8 +7,9 @@ known. It is a coverage statement, not a benchmark: figures for other
 projects are their own published numbers, and every RITK figure below is
 traceable to a file in this repository.
 
-Basis: this tree at commit `90541443` (2026-12-16). Comparison points:
-SimpleITK's 298 `Code/BasicFilters/yaml/*.yaml` filter definitions, and
+Basis: this tree at commit `05d2a866` (2026-12-27); figures recounted
+2026-12-27. Comparison points: SimpleITK 2.6.0's 298
+`Code/BasicFilters/json/*.json` filter definitions, and
 [`sitk` 0.0.4](https://crates.io/crates/sitk) (2026-12-15), a pure-Rust
 SimpleITK port that advertises 3,545 CPU tests pinning behaviour to ITK v6.
 
@@ -17,8 +18,8 @@ SimpleITK port that advertises 3,545 CPU tests pinning behaviour to ITK v6.
 | | RITK (this tree) | sitk 0.0.4 | SimpleITK (reference) |
 |---|---|---|---|
 | Shape | 42 workspace crates (+ `xtask`); 29 library packages published to crates.io, 10 members `publish = false` | 1 umbrella crate | 1 generated facade over ITK C++ |
-| BasicFilters coverage | 297 of 298 definitions have a differential parity test (see caveats) | "over 250 filters" (project README) | 298 YAML definitions |
-| Tests | 7,634 Rust `#[test]` functions under `crates/`, plus 212 Python parity test functions | 3,545 CPU tests (project README) | ITK's own CTest suite (not comparable) |
+| BasicFilters coverage | 296 of 298 definitions have a differential parity test (see caveats) | "over 250 filters" (project README) | 298 filter definitions (SimpleITK 2.6.0) |
+| Tests | 8,332 Rust `#[test]` functions under `crates/`, plus 212 Python parity test functions | 3,545 CPU tests (project README) | ITK's own CTest suite (not comparable) |
 | Image IO | 14 format crates (DICOM, NIfTI, MetaImage, NRRD, PNG, TIFF/BigTIFF, MGH/MGZ, VTK, JPEG, MINC, Analyze, MIF, GIFTI) | uncompressed MetaImage, raw NRRD, uncompressed NIfTI-1 wired in the umbrella crate | 21 registered ImageIOs |
 | Applications | AsterSlice DICOM viewer, CLI with 11 subcommands, Python bindings | none | none (library only) |
 
@@ -29,12 +30,16 @@ The Rust test count is a `grep` count of `#[test]` attributes under
 ## How parity is tested
 
 The parity suite is differential: `crates/ritk-python/tests/test_simpleitk_parity.py`
-(5,224 lines, 212 test functions) runs the RITK Python bindings and a live
+(5,213 lines, 212 test functions) runs the RITK Python bindings and a live
 SimpleITK install on the same inputs and compares outputs numerically. It
 runs in CI (`.github/workflows/python_ci.yml`). The cross-reference of all
 298 BasicFilters definitions against that suite lives in
-`crates/ritk-python/tests/SITK_CMAKE_COVERAGE.md` and reports **297 / 298
-covered**, with `CoherenceEnhancingDiffusion` the one definition not covered.
+`crates/ritk-python/tests/SITK_CMAKE_COVERAGE.md`. It is generated against
+SimpleITK main's definition set and reports **297 / 298 covered** there,
+with `CoherenceEnhancingDiffusion` the one definition not covered. Against
+the SimpleITK 2.6.0 release set the figure is **296 / 298**: the release
+set adds `WeightedAdd` (new in 2.6.0, not covered) and does not include
+`ContourExtractor2D`, a main-only definition that RITK covers.
 
 What "covered" means here — and what it does not:
 
@@ -59,6 +64,13 @@ What "covered" means here — and what it does not:
   families appear in its covered list. Read the 297 as "has a differential
   test in the suite", not as "has a like-for-like Rust implementation of
   the ITK filter".
+- Parity results quoted here were produced against the SimpleITK 2.5
+  line. SimpleITK 2.6 changes the test environment: array views of
+  SimpleITK images are read-only and no longer force a unique copy,
+  single-component vector images expose a trailing component axis,
+  and `LabelIntensityStatisticsImageFilter` no longer accepts
+  signed-integer inputs, so oracle results for such inputs cannot be
+  produced under 2.6.
 
 ## Coverage by category
 
@@ -67,7 +79,7 @@ What "covered" means here — and what it does not:
 | Filtering | Covered | Strongest category: smoothing, anisotropic diffusion, edges, FFT and deconvolution, denoising, vesselness, distance maps, intensity, rank filters, image sources (`crates/ritk-filter`). Reservations under Known divergences. |
 | Segmentation | Covered, with a label-map reservation | All 15 automatic thresholds, region growing, level sets, watersheds, STAPLE/MultiLabelSTAPLE, SLIC (`crates/ritk-segmentation`). Label operations exist as image-level operations (`labeling/`) and Python-layer coverage. ITK's LabelMap/LabelObject object model is `ritk_segmentation::LabelMap` (#1611): run-length encoded label objects on the image grid, conversions both ways, per-object shape and intensity attributes from the `ritk-statistics` functions, and relabel, keep-N and aggregate over objects. It has no Python binding or SimpleITK differential tests yet, and the other label-map filters still run on label images. (`ritk-annotation::LabelImage` is the dense label image for the viewer's label editor.) |
 | Morphology | Covered | Binary morphology in `ritk-filter` and `ritk-segmentation` shares one core with a typed foreground predicate. Grayscale morphology, reconstruction, top-hats, H-minima/H-maxima, and thinning are also covered. `ritk-morphology` provides structuring elements. See Known Divergences for binary output and viewer limitations. |
-| Registration | Partial | Methods are broad — classical rigid/affine, B-spline FFD, the Demons family, SyN, LDDMM, groupwise atlas building, learned TransMorph/SSMMorph — but there is no SimpleITK-style `ImageRegistrationMethod` facade. The classical engine offers 4 optimizers (gradient descent, L-BFGS, Nelder–Mead, exhaustive) against SimpleITK's 12. A Mattes mutual-information estimator exists in `ritk-statistics::information` and is consumed by the classical engine; there is no ANTs-named neighbourhood-correlation metric (LNCC is the closest equivalent). |
+| Registration | Partial | Methods are broad — classical rigid/affine, B-spline FFD, the Demons family, SyN, LDDMM, groupwise atlas building, learned TransMorph/SSMMorph — but there is no SimpleITK-style `ImageRegistrationMethod` facade. The classical engine offers 4 optimizers (gradient descent, L-BFGS, Nelder–Mead, exhaustive) against SimpleITK's 12. A Mattes mutual-information estimator exists in `ritk-statistics::information` and is consumed by the classical engine; there is no ANTs-named neighbourhood-correlation metric (LNCC is the closest equivalent). As of SimpleITK 2.6.0 the binary distributions also bundle SimpleElastix (`ElastixImageFilter` / `TransformixImageFilter`); RITK has no elastix equivalent. That is a gap against the distributed 2.6 surface, though it sits outside the BasicFilters count above. |
 | Transforms | Partial | Translation, Rigid, Affine, Scale, Versor, BSpline, DisplacementField, and composition (`crates/ritk-transform`). Missing: Similarity2D/3D, the Centered transform family, ScaleVersor / ScaleSkewVersor, and kernel transforms (thin-plate spline, elastic body spline). Transform file IO is JSON only — no ITK `.tfm`, `.h5`, or `.mat`. |
 | Interpolation | Partial | Nearest, Linear, BSpline, and Lanczos-windowed Sinc (`crates/ritk-interpolation`). Missing: Gaussian and LabelGaussian interpolators; Lanczos is the only windowed-sinc window. |
 | Image IO | Broad | 14 format crates, and DICOM far deeper than SimpleITK's registered IOs (below). Legacy SimpleITK IOs for BMP, GIPL, and HDF5 images are absent. |

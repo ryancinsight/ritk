@@ -10,9 +10,10 @@ Rust, inspired by ITK concepts and integrated with the Coeus and Leto compute
 stack.
 
 **SimpleITK parity, tested differentially.** RITK's Python bindings are
-checked against a live SimpleITK install in CI: 297 of SimpleITK's 298
-BasicFilters definitions have a differential parity test, alongside 7,634
-Rust tests. Coverage is broadest in filtering and segmentation; transforms,
+checked against a live SimpleITK install in CI: 296 of the 298
+BasicFilters definitions in SimpleITK 2.6.0 have a differential parity
+test (`WeightedAdd`, new in 2.6.0, and `CoherenceEnhancingDiffusion`
+are the two not covered), alongside 8,332 Rust tests. Coverage is broadest in filtering and segmentation; transforms,
 interpolation, and the registration framework are partial, and the known
 divergences are named, not hidden. See the book's
 [SimpleITK Parity](https://ryancinsight.github.io/ritk/simpleitk_parity.html)
