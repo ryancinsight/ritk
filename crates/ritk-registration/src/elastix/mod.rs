@@ -36,3 +36,6 @@ mod tests_fidelity;
 #[cfg(test)]
 #[path = "tests_transformix.rs"]
 mod tests_transformix;
+#[cfg(test)]
+#[path = "tests_execute.rs"]
+mod tests_execute;
