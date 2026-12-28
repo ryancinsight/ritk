@@ -37,8 +37,8 @@ input, `register_with_spacing`'s `spacing_xyz`, exists to convert
   of the map's image pyramid schedule, warm-starting each finer
   resolution from the coarser result. The metric is Mattes mutual
   information (or normalized MI), with histogram ranges derived from
-  the image data. Gradient-descent-family optimizer names select the
-  engine; its pattern search is the declared realization.
+  the image data. Legacy gradient-descent names are recognized but
+  unapplied. The existing engine still runs its pattern search.
 - **B-spline stages** run on the FFD engine, whose multi-level
   control-grid refinement plays the pyramid's role. The FFD engine
   optimizes normalized correlation, so a B-spline map naming mutual
@@ -53,6 +53,42 @@ input, `register_with_spacing`'s `spacing_xyz`, exists to convert
   first. (Elastix numbers its chained files in registration order and
   links them with `InitialTransformParametersFileName`; the ordering
   convention is the serialization difference, not a semantic one.)
+
+## QuasiNewtonLBFGS
+
+For translation and affine stages using a single Mattes MI metric,
+`(Optimizer "QuasiNewtonLBFGS")` selects Daedalus. The objective minimizes
+negative MI over full valid overlap. Trial poses with less than 25% of the
+fixed samples valid are outside the domain. The relative gradient test
+uses centered, scaled index-space increments from the level's warm start.
+The affine variables express displacements over each half-axis. Each
+resolution gets fresh correction history and one reusable histogram.
+
+| Control | Default | Accepted input |
+| --- | --- | --- |
+| MaximumNumberOfIterations | 100 | 0–1,000,000 accepted steps per level |
+| LBFGSUpdateAccuracy | 5 | 0–1024 pairs, zero disables corrections |
+| MaximumNumberOfLineSearchIterations | 20 | 1–1024 trials per direction |
+| StepLength | 1 | Finite and at least 1e-20 |
+| LineSearchValueTolerance | 0.0001 | Positive c1 below c2 |
+| LineSearchGradientTolerance | 0.9 | c2 below one |
+| GradientMagnitudeTolerance | 0.000001 | Nonnegative, finite |
+| StopIfWolfeNotSatisfied | true | Only true |
+
+Supply one value or one per resolution. Counts are integers. The stage
+accepts 1–64 levels, a single 5–4096 bin count, and positive integer
+pyramid factors up to 65536. Duplicate entries are refused. The stage
+report gives the accepted steps, joint evaluations, positive-sign MI and
+termination for each level. A search stall retains the last accepted pose.
+An invalid initial evaluation fails the stage.
+
+This is algorithm-level support. The provider uses strict strong Wolfe
+with expansion and interval subdivision. Elastix uses More–Thuente.
+Sampler controls, automatic scale estimation and smoothing retain their
+individual fidelity dispositions. The stock affine fixture still requires
+linear interpolation for execution. For an independent comparison, run
+`scripts/elastix_lbfgs_reference.py` with itk-elastix 0.25.4 and compare
+the output with `crates/ritk-registration/tests/elastix_lbfgs.rs`.
 
 ## Transformix
 
@@ -76,8 +112,9 @@ order 1 is refused by name (cubic B-spline resampling exists in
   ≠ 3 B-spline transforms, and any unrecognized transform name.
 - Mutual information on B-spline stages; mean-squares on the
   classical path; penalty metrics are recognized, not applied.
-- `QuasiNewtonLBFGS` (optimizer supply is ritk #1851's scope),
-  `FullSearch`, and `Simplex` as primary optimizers.
+- `QuasiNewtonLBFGS` on Euler and B-spline stages, discrete normalized
+  MI or multiple metrics. `FullSearch` and `Simplex` remain unavailable
+  as primary optimizers.
 - Nearest-neighbour sampling during optimization; B-spline
   interpolation above order 1; non-identity `GridDirection`;
   `HowToCombineTransforms "Add"`; chained initial-transform files.
