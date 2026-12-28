@@ -9,7 +9,7 @@
 //! refinement plays the pyramid's role.
 //!
 //! Between stages the moving image is re-warped by the composed
-//! transform so far (through [`super::transformix`]), so each stage
+//! transform so far (through [`super::transformix()`]), so each stage
 //! optimizes its own transform on top of the previous stages — the
 //! elastix chaining semantics. The returned
 //! [`TransformParameterMap`] holds the stage sections in application
@@ -21,10 +21,10 @@
 //! with the parameter named, before any optimization happens.
 
 use super::error::{ElastixError, Result};
-use super::pyramid::{downsample, pyramid_schedule, rescale_transform};
 use super::parameter_map::ParameterMap;
-use super::transform_map::{affine_family_section, bspline_section, TransformParameterMap};
+use super::pyramid::{downsample, pyramid_schedule, rescale_transform};
 use super::section::affine_matrix;
+use super::transform_map::{affine_family_section, bspline_section, TransformParameterMap};
 use super::transformix;
 use super::vocabulary::{fidelity_report, Disposition, FidelityReport, Stage, RESAMPLE_TRIO};
 use crate::bspline_ffd::{BSplineFFDConfig, BSplineFFDRegistration, VolumeDims};
@@ -49,6 +49,8 @@ pub struct StageReport {
     pub iterations: usize,
     /// Final metric value reported by the engine.
     pub final_metric: f64,
+    /// One entry per Daedalus solve, empty for the original engines.
+    pub lbfgs: Vec<super::LbfgsLevel>,
 }
 
 /// The result of running a parameter-map chain.
@@ -107,13 +109,16 @@ pub fn register_with_spacing(
         refuse_if_refused(report)?;
     }
 
-    let mut sections: Vec<ParameterMap> = Vec::new();
-    let mut stages = Vec::new();
-    let mut working_moving = moving.clone();
+    let mut sections = Vec::with_capacity(maps.len());
+    let mut parsed = Vec::with_capacity(maps.len().saturating_sub(1));
+    let mut stages = Vec::with_capacity(maps.len());
+    let mut working_moving = std::borrow::Cow::Borrowed(moving);
     for (map, fidelity) in maps.iter().zip(reports) {
         let (section, report) = match Stage::of(map) {
             Stage::AffineFamily => run_affine_stage(fixed, &working_moving, map, fidelity)?,
-            Stage::BSpline => run_bspline_stage(fixed, &working_moving, map, spacing_xyz, fidelity)?,
+            Stage::BSpline => {
+                run_bspline_stage(fixed, &working_moving, map, spacing_xyz, fidelity)?
+            }
         };
         // The new stage applies first in the composed transform:
         // sections are stored in application order.
@@ -125,15 +130,11 @@ pub fn register_with_spacing(
             // working image is internal: it is always resampled
             // linearly with zero fill, whatever resampling the output
             // map declares for final output.
-            let mut working_sections = sections.clone();
-            for section in &mut working_sections {
-                section.set("ResampleInterpolator", vec!["FinalLinearInterpolator".into()]);
-                section.set("DefaultPixelValue", vec![0.0.into()]);
-            }
-            let composed = TransformParameterMap {
-                sections: working_sections,
-            };
-            working_moving = transformix::transformix(moving, &composed)?;
+            // Parse each completed stage once. Release the prior warp before
+            // allocating the next one and keep the output metadata untouched.
+            parsed.insert(0, super::section::Section::parse(&sections[0])?);
+            drop(working_moving);
+            working_moving = std::borrow::Cow::Owned(transformix::intermediate(moving, &parsed)?);
         }
     }
     Ok(RegistrationOutcome {
@@ -155,13 +156,11 @@ fn refuse_if_refused(report: &FidelityReport) -> Result<()> {
             _ => unreachable!("refused() only yields refusals"),
         };
         return Err(match assessment.values.first() {
-            Some(crate::elastix::ParameterValue::Text(value)) => {
-                ElastixError::UnsupportedValue {
-                    parameter: assessment.name.clone(),
-                    value: value.clone(),
-                    reason,
-                }
-            }
+            Some(crate::elastix::ParameterValue::Text(value)) => ElastixError::UnsupportedValue {
+                parameter: assessment.name.clone(),
+                value: value.clone(),
+                reason,
+            },
             _ => ElastixError::UnsupportedParameter {
                 parameter: assessment.name.clone(),
                 reason,
@@ -205,10 +204,26 @@ fn run_affine_stage(
     };
     let mut iterations = 0usize;
     let mut final_metric = 0.0;
-    for factors in &schedule {
-        let fixed_r = downsample(fixed, *factors);
-        let moving_r = downsample(moving, *factors);
+    let selected = super::controls::selected(map);
+    let mut lbfgs = Vec::with_capacity(if selected { resolutions } else { 0 });
+    for (level, factors) in schedule.iter().enumerate() {
+        let reduced;
+        let (fixed_r, moving_r) = if *factors == [1; 3] {
+            (fixed, moving)
+        } else {
+            reduced = (downsample(fixed, *factors), downsample(moving, *factors));
+            (&reduced.0, &reduced.1)
+        };
         let initial_r = rescale_transform(current, *factors, true);
+        if selected {
+            let (pose, run) =
+                super::lbfgs::optimize(fixed_r, moving_r, &metric, initial_r, map, level)?;
+            current = rescale_transform(pose, *factors, false);
+            iterations += run.iterations;
+            final_metric = run.metric;
+            lbfgs.push(run);
+            continue;
+        }
         let engine = ImageRegistration::with_config(
             ClassicalConfig {
                 max_iterations: max_iterations(map),
@@ -218,12 +233,12 @@ fn run_affine_stage(
         );
         let result = match name.as_str() {
             "TranslationTransform" => {
-                engine.translation_registration_mutual_info(&moving_r, &fixed_r, &initial_r)?
+                engine.translation_registration_mutual_info(moving_r, fixed_r, &initial_r)?
             }
             "EulerTransform" => {
-                engine.rigid_registration_mutual_info(&moving_r, &fixed_r, &initial_r)?
+                engine.rigid_registration_mutual_info(moving_r, fixed_r, &initial_r)?
             }
-            _ => engine.affine_registration_mutual_info(&moving_r, &fixed_r, &initial_r)?,
+            _ => engine.affine_registration_mutual_info(moving_r, fixed_r, &initial_r)?,
         };
         current = rescale_transform(result.transform, *factors, false);
         iterations += result.quality.iterations;
@@ -238,6 +253,7 @@ fn run_affine_stage(
             resolutions_run: resolutions,
             iterations,
             final_metric,
+            lbfgs,
         },
     ))
 }
@@ -247,15 +263,30 @@ fn build_metric(
     fixed: &Array3<f64>,
     moving: &Array3<f64>,
 ) -> Result<MutualInformationMetric> {
-    let name = map.get_text("Metric").unwrap_or("AdvancedMattesMutualInformation");
-    let bins = map.get_number("NumberOfHistogramBins").map_or(32, |v| {
-        if v >= 2.0 { v as usize } else { 2 }
-    });
+    let name = map
+        .get_text("Metric")
+        .unwrap_or("AdvancedMattesMutualInformation");
+    let bins =
+        map.get_number("NumberOfHistogramBins").map_or(
+            32,
+            |v| {
+                if v >= 2.0 {
+                    v as usize
+                } else {
+                    2
+                }
+            },
+        );
     let fixed_range = data_range(fixed, "fixed")?;
     let moving_range = data_range(moving, "moving")?;
     let (normalization, estimator) = match name {
-        "NormalizedMutualInformation" => (NmiNormalization::MeanEntropy, HistogramEstimator::Discrete),
-        _ => (NmiNormalization::Unnormalized, HistogramEstimator::MattesCubicBSpline),
+        "NormalizedMutualInformation" => {
+            (NmiNormalization::MeanEntropy, HistogramEstimator::Discrete)
+        }
+        _ => (
+            NmiNormalization::Unnormalized,
+            HistogramEstimator::MattesCubicBSpline,
+        ),
     };
     MutualInformationMetric::with_ranges(bins, fixed_range, moving_range, normalization, estimator)
         .map_err(|e| ElastixError::InvalidParameter {
@@ -293,11 +324,7 @@ fn affine_section_from_matrix(
     source: &ParameterMap,
 ) -> ParameterMap {
     let m = matrix.0;
-    let a = [
-        [m[0], m[1], m[2]],
-        [m[4], m[5], m[6]],
-        [m[8], m[9], m[10]],
-    ];
+    let a = [[m[0], m[1], m[2]], [m[4], m[5], m[6]], [m[8], m[9], m[10]]];
     let t_prime = [m[3], m[7], m[11]];
     let center = [
         (fixed_shape[2] - 1) as f64 / 2.0,
@@ -405,6 +432,7 @@ fn run_bspline_stage(
             resolutions_run: resolutions,
             iterations: result.num_iterations,
             final_metric: result.final_metric,
+            lbfgs: Vec::new(),
         },
     ))
 }

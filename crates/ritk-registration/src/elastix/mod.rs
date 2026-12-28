@@ -11,6 +11,9 @@
 //! Recognition is the vocabulary layer's job, never the parser's —
 //! nothing is silently dropped.
 
+mod controls;
+mod lbfgs;
+pub use lbfgs::{LbfgsLevel, LbfgsStop};
 pub mod error;
 pub mod execute;
 pub mod parameter_map;
@@ -28,14 +31,14 @@ pub use transformix::{transformix, transformix_points};
 pub use vocabulary::{fidelity_report, Disposition, FidelityReport, ParameterAssessment};
 
 #[cfg(test)]
-#[path = "tests_parser.rs"]
-mod tests_parser;
+#[path = "tests_execute.rs"]
+mod tests_execute;
 #[cfg(test)]
 #[path = "tests_fidelity.rs"]
 mod tests_fidelity;
 #[cfg(test)]
+#[path = "tests_parser.rs"]
+mod tests_parser;
+#[cfg(test)]
 #[path = "tests_transformix.rs"]
 mod tests_transformix;
-#[cfg(test)]
-#[path = "tests_execute.rs"]
-mod tests_execute;

@@ -48,6 +48,15 @@ pub enum ElastixError {
         reason: String,
     },
 
+    /// The shared optimizer failed to evaluate the registration objective.
+    #[error("QuasiNewtonLBFGS at resolution {level} failed: {source}")]
+    Optimizer {
+        /// Zero-based resolution.
+        level: usize,
+        /// Solver or objective failure.
+        source: daedalus::wolfe::LbfgsError,
+    },
+
     /// The classical engine rejected the run.
     #[error(transparent)]
     Classical(#[from] crate::classical::RegistrationError),
