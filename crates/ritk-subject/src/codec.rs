@@ -141,10 +141,16 @@ impl<const D: usize> Subject<D> {
     }
     /// Stream into a fresh, unpublished sink. Discard the sink on any error.
     pub fn write<W: WriteAt>(&self, sink: W) -> Result<W> {
+        self.encode(sink, None)
+    }
+
+    pub(super) fn encode<W: WriteAt>(&self, sink: W, seal: Option<&[u8; 32]>) -> Result<W> {
         let meta = serde_json::to_vec(&self.manifest())?;
         ensure!(meta.len() <= META_LIMIT, "manifest exceeds limit");
         let mut file = Hdf5FileBuilder::with_sink(Default::default(), sink);
         file.add_contiguous_array("meta", &[meta.len()], &[], |out| out.write_slice(&meta))?;
+        #[cfg(all(test, any(unix, windows)))]
+        crate::publication::tests::pause("manifest");
         let mut images = file.begin_group("images");
         for (key, (g, data)) in &self.images {
             put(&mut images, key, &self.grid(g)?.dims, data)?;
@@ -190,6 +196,9 @@ impl<const D: usize> Subject<D> {
             node.finish_with_attributes(&[])?;
         }
         transforms.finish_with_attributes(&[])?;
+        if let Some(bytes) = seal {
+            file.add_contiguous_array("commit_sha256", &[32], &[], |out| out.write_slice(bytes))?;
+        }
         Ok(file.finish_into_sink()?)
     }
 

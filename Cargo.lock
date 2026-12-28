@@ -1179,9 +1179,9 @@ dependencies = [
 
 [[package]]
 name = "consus-core"
-version = "0.5.1"
+version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4849468e94f6ca133bda916dbc60f18d5617651a5b353d35cbac079d5522acf0"
+checksum = "2a2f30cf51bab9f30082a17dd17521f8abb9b40ae4e354872b18238ccd6c5a11"
 dependencies = [
  "byteorder",
  "smallvec",
@@ -1202,11 +1202,14 @@ dependencies = [
 
 [[package]]
 name = "consus-io"
-version = "0.5.1"
+version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0a396cfc30817774fabb5a9074f2a11b8cecf6b7020156809e29760bc191fbb4"
+checksum = "4e83f82aea3f097338f91e3b456af091b18c8be635866ca12e5de9a43be3458c"
 dependencies = [
  "consus-core",
+ "same-file",
+ "sha2 0.10.9",
+ "tempfile",
 ]
 
 [[package]]
@@ -6788,6 +6791,8 @@ dependencies = [
  "ritk-transform",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
 ]
 
 [[package]]

@@ -179,7 +179,23 @@ fn write_minc_round_trips_across_stream_chunks() {
     let directory = tempfile::tempdir().expect("create temporary directory");
     let path = directory.path().join("streamed.mnc");
 
+    std::fs::write(&path, b"old generation").expect("seed existing target");
+    #[cfg(any(unix, windows))]
+    let old = std::fs::File::open(&path).expect("pin old file");
     crate::write_minc(&image, &path, &backend).expect("write streamed MINC2 volume");
+    #[cfg(any(unix, windows))]
+    assert_eq!(
+        std::io::read_to_string(old).expect("old contents"),
+        "old generation"
+    );
+    #[cfg(any(unix, windows))]
+    {
+        use consus_io::staged::Published;
+        let before = std::fs::read(&path).expect("visible bytes");
+        let status = crate::write_minc_synced(&image, &path, &backend).expect("sync MINC2");
+        assert!(matches!(status, Published::Synced | Published::FileOnly));
+        assert_eq!(std::fs::read(&path).expect("synced bytes"), before);
+    }
     let decoded = crate::read_minc(&path, &backend).expect("read streamed MINC2 volume");
 
     assert_eq!(decoded.shape(), shape);

@@ -1,6 +1,6 @@
 //! Draft single-subject interchange. All mutations validate before insertion.
-//! The caller owns the fresh staging sink and must discard it on I/O failure.
-//! No publication, amendment, attestation or standalone ITK file semantics.
+//! Native path APIs validate and seal private output before publication.
+//! Raw sink and reader APIs remain available without filesystem support.
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 use anyhow::{ensure, Result};
@@ -10,6 +10,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 mod codec;
 mod precision;
+#[cfg(any(unix, windows))]
+mod publication;
+#[cfg(any(unix, windows))]
+pub use publication::{Amendment, Published};
 
 /// Physical Cartesian sampling grid. Tensor axes index columns of direction.
 /// The timepoint and physical frame are separate identifiers.

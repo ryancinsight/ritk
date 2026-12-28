@@ -34,6 +34,11 @@ use std::path::Path;
 
 /// Write a 3-D `Image` as a MINC2 (.mnc) HDF5 file.
 ///
+/// On Unix and Windows publication replaces the directory entry with a
+/// new private file. Symlink destinations are refused. Hard links retain
+/// the previous contents. This API flushes without waiting for storage
+/// synchronization. Use `write_minc_synced` on native platforms when needed.
+///
 /// # Arguments
 ///
 /// - `image`: the 3-D image to write.
@@ -50,6 +55,41 @@ where
     B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     P: AsRef<Path>,
 {
+    let output = encode_minc(image, path.as_ref())?;
+    #[cfg(any(unix, windows))]
+    output.commit_visible().context("publish MINC2 file")?;
+    #[cfg(not(any(unix, windows)))]
+    drop(output);
+    Ok(())
+}
+
+/// Stream and publish a MINC2 file with file synchronization. Inspect
+/// the returned status for parent-directory durability after publication.
+/// A failed directory sync means the file is already visible.
+#[cfg(any(unix, windows))]
+pub fn write_minc_synced<B, P>(
+    image: &ritk_image::Image<f32, B, 3>,
+    path: P,
+    _backend: &B,
+) -> Result<consus_io::staged::Published>
+where
+    B: coeus_core::ComputeBackend + Default,
+    B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
+    P: AsRef<Path>,
+{
+    encode_minc(image, path.as_ref())?
+        .commit()
+        .context("publish synced MINC2 file")
+}
+
+fn encode_minc<B>(
+    image: &ritk_image::Image<f32, B, 3>,
+    path: &Path,
+) -> Result<crate::hdf5_binary::Output>
+where
+    B: coeus_core::ComputeBackend + Default,
+    B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
+{
     let shape = image.shape();
     let origin = image.origin();
     let spacing = image.spacing();
@@ -57,8 +97,8 @@ where
     validate_geometry(shape, origin, spacing, direction)?;
     let region = image.region()?;
     let (starts, cosines) = minc_axes(origin, direction);
-    write_minc2_hdf5(path.as_ref(), &region, starts, &cosines)
-        .with_context(|| format!("write MINC2 file {:?}", path.as_ref()))
+    write_minc2_hdf5(path, &region, starts, &cosines)
+        .with_context(|| format!("write MINC2 file {path:?}"))
 }
 
 /// Per-axis MINC `start` values and world (RAS) direction cosines for an

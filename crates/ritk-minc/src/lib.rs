@@ -85,4 +85,6 @@ pub mod writer;
 
 pub use dimension::{MincDimension, DIMENSIONS_PATH, IMAGE_PATH, SPATIAL_DIM_NAMES};
 pub use reader::{read_minc, MincReader};
+#[cfg(any(unix, windows))]
+pub use writer::write_minc_synced;
 pub use writer::{write_minc, MincWriter};
