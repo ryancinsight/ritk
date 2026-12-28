@@ -25,6 +25,7 @@ members = [
   "crates/ritk-cli",
   "crates/ritk-snap",
   "crates/ritk-transform",
+  "crates/ritk-subject",
   "crates/ritk-interpolation",
   "crates/ritk-spatial",
   "crates/ritk-image",

@@ -1,0 +1,21 @@
+[package]
+name = "ritk-subject"
+version = "0.1.0"
+description = "Experimental single-subject documents with embedded physical transforms"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+consus-core.workspace = true
+consus-hdf5.workspace = true
+consus-io.workspace = true
+ritk-spatial.workspace = true
+ritk-transform.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+
+[lints]
+workspace = true
