@@ -13,6 +13,7 @@
 
 pub mod error;
 pub mod parameter_map;
+pub(crate) mod section;
 pub mod transform_map;
 pub mod vocabulary;
 
