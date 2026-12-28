@@ -65,7 +65,12 @@ impl Pairs<'_> {
                 for (x, &f) in self.fixed.data[start..start + nx].iter().enumerate() {
                     let p = [x as f64, y as f64, z as f64];
                     let q = transform_point(&p, transform);
-                    if let Some((m, gradient)) = self.moving.sample::<GRADIENT>(q)
+                    let sample = if GRADIENT {
+                        self.moving.gradient_sample(q)
+                    } else {
+                        self.moving.sample::<false>(q)
+                    };
+                    if let Some((m, gradient)) = sample
                         && self.metric.accepts(f, m)
                     {
                         accept(f, m, p, gradient);
@@ -76,7 +81,7 @@ impl Pairs<'_> {
     }
 }
 
-pub(in crate::classical::engine) struct Objective<'a> {
+pub(crate) struct Objective<'a> {
     pairs: Pairs<'a>,
     fixed: ResolvedAxisRange,
     moving: ResolvedAxisRange,
@@ -84,7 +89,7 @@ pub(in crate::classical::engine) struct Objective<'a> {
 }
 
 impl<'a> Objective<'a> {
-    pub(in crate::classical::engine) fn new(
+    pub(crate) fn new(
         metric: &'a MutualInformationMetric,
         fixed: &'a Array3<f64>,
         moving: &'a Array3<f64>,
@@ -155,27 +160,52 @@ impl<'a> Objective<'a> {
     // Consume and return the workspace so the log tables can reuse the same
     // allocations. Always build them at the requested pose, never a rejected trial.
     pub(in crate::classical::engine) fn gradient(
-        mut self,
+        self,
         transform: &AffineTransform,
     ) -> Result<(Self, OverlapScore, [f64; 12])> {
-        let score = self.initial(transform)?;
-        let h = self.histogram.entropies();
+        let (workspace, evaluation) = self.try_gradient::<false>(transform, 1);
+        let (score, result) = evaluation.ok_or_else(|| {
+            RegistrationError::InvalidInput("invalid transform or no supported overlap".into())
+        })?;
+        Ok((workspace, score, result))
+    }
+
+    // Even a rejected trial must return the reusable histogram.
+    pub(crate) fn try_gradient<const TRANSLATION: bool>(
+        mut self,
+        transform: &AffineTransform,
+        min_samples: usize,
+    ) -> (Self, Option<(OverlapScore, [f64; 12])>) {
+        let Some(score) = self
+            .score(transform)
+            .filter(|s| s.valid_samples >= min_samples)
+        else {
+            return (self, None);
+        };
+        let h = (self.pairs.metric.normalization != NmiNormalization::Unnormalized)
+            .then(|| self.histogram.entropies());
         let density = self.histogram.into_log_density();
         let mut result = [0.0; 12];
         let metric = self.pairs.metric;
         self.pairs
             .visit::<true>(transform, |f, m, [x, y, z], spatial| {
-                let d = metric.sample_derivative(h, density.entropy_derivatives(f, m));
+                let derivatives = density.entropy_derivatives(f, m);
+                let d = match h {
+                    Some(h) => metric.sample_derivative(h, derivatives),
+                    None => derivatives.mutual_information(),
+                };
                 for (row, slope) in result.chunks_exact_mut(4).zip(spatial) {
                     let weight = d * slope;
-                    row[0] += weight * x;
-                    row[1] += weight * y;
-                    row[2] += weight * z;
+                    if !TRANSLATION {
+                        row[0] += weight * x;
+                        row[1] += weight * y;
+                        row[2] += weight * z;
+                    }
                     row[3] += weight;
                 }
             });
         self.histogram = density.into_empty_histogram();
-        Ok((self, score, result))
+        (self, Some((score, result)))
     }
 }
 

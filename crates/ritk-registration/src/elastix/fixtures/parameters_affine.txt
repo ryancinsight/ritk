@@ -1,0 +1,41 @@
+// Affine registration parameter file, model-zoo style (two resolutions).
+// Fixture for the elastix parameter-map surface (ritk #1859): every
+// parameter in this file must be accounted for by the fidelity report.
+(FixedInternalImagePixelType "float")
+(MovingInternalImagePixelType "float")
+(FixedImageDimension 3)
+(MovingImageDimension 3)
+(UseDirectionCosines "true")
+
+(Registration "MultiResolutionRegistration")
+(Interpolator "BSplineInterpolator")
+(ResampleInterpolator "FinalBSplineInterpolator")
+(Resampler "DefaultResampler")
+(FixedImagePyramid "FixedSmoothingImagePyramid")
+(MovingImagePyramid "MovingSmoothingImagePyramid")
+(Optimizer "AdaptiveStochasticGradientDescent")
+(Transform "AffineTransform")
+(Metric "AdvancedMattesMutualInformation")
+
+(FinalBSplineInterpolationOrder 3)
+(HowToCombineTransforms "Compose")
+
+(NumberOfResolutions 2)
+(MaximumNumberOfIterations 250)
+(ImagePyramidSchedule 4 4 4 1 1 1)
+
+(ErodeMask "false")
+(NumberOfHistogramBins 32)
+(NumberOfSpatialSamples 2048)
+(NewSamplesEveryIteration "true")
+(ImageSampler "Random")
+(AutomaticParameterEstimation "true")
+(AutomaticTransformInitialization "true")
+(AutomaticTransformInitializationMethod "CenterOfGravity")
+(UseJacobianPreconditioning "true")
+(SP_a 20.0)
+
+(WriteResultImage "true")
+(ResultImageFormat "mhd")
+(CompressResultImage "false")
+(DefaultPixelValue 0)

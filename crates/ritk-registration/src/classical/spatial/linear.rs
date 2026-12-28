@@ -86,24 +86,63 @@ impl<'a> Grid<'a> {
                 }
             }
         }
-        let [a, b, c, d, e, f, g, h] = v;
-        let ab = lerp(a, b, x);
-        let cd = lerp(c, d, x);
-        let ef = lerp(e, f, x);
-        let gh = lerp(g, h, x);
-        let low = lerp(ab, cd, y);
-        let high = lerp(ef, gh, y);
-        let gradient = if GRADIENT {
-            [
-                lerp(lerp(b - a, d - c, y), lerp(f - e, h - g, y), z),
-                lerp(cd - ab, gh - ef, z),
-                high - low,
-            ]
-        } else {
-            [0.0; 3]
-        };
-        Some((lerp(low, high, z), gradient))
+        Some(interpolate::<GRADIENT>(v, t))
     }
+
+    /// Full, unmasked derivative stencil in the image interior. Reuse the
+    /// general sampler for fringes, missing neighbours and nonfinite points.
+    #[inline]
+    pub(crate) fn gradient_sample(&self, p: [f64; 3]) -> Option<(f64, [f64; 3])> {
+        let [nx, ny, nz] = self.size;
+        let [x, y, z] = p;
+        if self.valid.is_some()
+            || !(x >= 0.
+                && x < (nx - 1) as f64
+                && y >= 0.
+                && y < (ny - 1) as f64
+                && z >= 0.
+                && z < (nz - 1) as f64)
+        {
+            return self.sample::<true>(p);
+        }
+        let (i, j, k) = (x as usize, y as usize, z as usize);
+        let base = (k * ny + j) * nx + i;
+        let plane = nx * ny;
+        let row = |start: usize| {
+            let pair = &self.data[start..start + 2];
+            (pair[0], pair[1])
+        };
+        let (a, b) = row(base);
+        let (c, d) = row(base + nx);
+        let (e, f) = row(base + plane);
+        let (g, h) = row(base + plane + nx);
+        Some(interpolate::<true>(
+            [a, b, c, d, e, f, g, h],
+            [x - i as f64, y - j as f64, z - k as f64],
+        ))
+    }
+}
+
+#[inline]
+fn interpolate<const GRADIENT: bool>(v: [f64; 8], [x, y, z]: [f64; 3]) -> (f64, [f64; 3]) {
+    let lerp = |a: f64, b: f64, t: f64| a + t * (b - a);
+    let [a, b, c, d, e, f, g, h] = v;
+    let ab = lerp(a, b, x);
+    let cd = lerp(c, d, x);
+    let ef = lerp(e, f, x);
+    let gh = lerp(g, h, x);
+    let low = lerp(ab, cd, y);
+    let high = lerp(ef, gh, y);
+    let gradient = if GRADIENT {
+        [
+            lerp(lerp(b - a, d - c, y), lerp(f - e, h - g, y), z),
+            lerp(cd - ab, gh - ef, z),
+            high - low,
+        ]
+    } else {
+        [0.0; 3]
+    };
+    (lerp(low, high, z), gradient)
 }
 
 /// Resample intensities on the requested output grid (zyx shape). Zero fill
@@ -125,4 +164,28 @@ pub fn resample_linear(
         }
     }
     Array3::from_vec([nz, ny, nx], values).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn derivative_stencils_match_general_sampler_at_knots_interiors_and_fringes() {
+        let image = Array3::from_vec([5, 4, 3], (0..60).map(|i| f64::from(i).sin()).collect())
+            .expect("shape");
+        let mut valid = [true; 60];
+        valid[4] = false;
+        for mask in [None, Some(valid.as_slice())] {
+            let grid = Grid::new(&image, mask).expect("grid");
+            for x in [-0.5, 0., 0.1, 1., 1.8, 2., 2.5, f64::NAN] {
+                for y in [-0.55, 0., 1.41, 2.99, 3.1] {
+                    for z in [-0.1, 0., 2.6, 3., 4.3] {
+                        let p = [x, y, z];
+                        assert_eq!(grid.gradient_sample(p), grid.sample::<true>(p));
+                    }
+                }
+            }
+        }
+    }
 }
