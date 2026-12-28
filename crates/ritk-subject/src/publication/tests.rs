@@ -2,8 +2,10 @@ use super::*;
 use std::{
     cell::Cell,
     fs,
-    process::Command,
-    time::{Duration, Instant},
+    io::{BufRead, BufReader, Write},
+    process::{Command, Stdio},
+    sync::mpsc,
+    time::Duration,
 };
 
 type Doc = Subject<3>;
@@ -15,7 +17,7 @@ pub(super) fn arm() {
 }
 pub(crate) fn pause(point: &str) {
     if ARMED.get() && std::env::var("RITK_STOP").as_deref() == Ok(point) {
-        fs::write("ready", point).expect("signal parent");
+        writeln!(std::io::stderr().lock(), "ready {point}").expect("signal parent");
         loop {
             std::thread::park();
         }
@@ -48,7 +50,6 @@ fn kill_at_each_boundary() -> Result<()> {
         for point in ["manifest", "finalized", "sealed", "published"] {
             let dir = tempfile::tempdir()?;
             let path = dir.path().join("target.h5");
-            let ready = dir.path().join("ready");
             let before = if mode == "create" {
                 None
             } else {
@@ -57,25 +58,32 @@ fn kill_at_each_boundary() -> Result<()> {
             };
             let mut child = Command::new(std::env::current_exe()?)
                 .current_dir(dir.path())
-                .args(["--exact", "publication::tests::child"])
+                .args(["--exact", "publication::tests::child", "--nocapture"])
+                .stderr(Stdio::piped())
                 .env("RITK_COMMIT_CHILD", mode)
                 .env("RITK_STOP", point)
                 .spawn()?;
-            let start = Instant::now();
-            while !ready.exists() {
-                ensure!(
-                    child.try_wait()?.is_none(),
-                    "child exited at {mode}/{point}"
-                );
-                if start.elapsed() > Duration::from_secs(30) {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    anyhow::bail!("timeout at {mode}/{point}");
-                }
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            child.kill()?;
-            let status = child.wait()?;
+            // A child parked inside the encoder signals the exact boundary.
+            // The deadline only detects a hung child. Reap it before joining
+            // the pipe reader so timeout and early exit cannot leak a child.
+            let pipe = child.stderr.take().context("missing child pipe")?;
+            let (send, receive) = mpsc::channel();
+            let (ready, status) = std::thread::scope(|scope| {
+                scope.spawn(move || {
+                    let marker = format!("ready {point}");
+                    for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+                        if line == marker {
+                            let _ = send.send(());
+                            break;
+                        }
+                    }
+                });
+                let ready = receive.recv_timeout(Duration::from_secs(30));
+                let _ = child.kill();
+                (ready, child.wait())
+            });
+            let status = status?;
+            ready.with_context(|| format!("missed {mode}/{point}, child status {status}"))?;
             assert!(!status.success());
             #[cfg(unix)]
             {
