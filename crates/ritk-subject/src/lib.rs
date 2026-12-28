@@ -7,6 +7,7 @@ use ritk_spatial::{CartesianGridGeometry, CoordinateMap, Direction, Point, Spaci
 use ritk_transform::LiveComposite;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+mod codec;
 
 /// Physical Cartesian sampling grid. Tensor axes index columns of direction.
 /// The timepoint and physical frame are separate identifiers.
