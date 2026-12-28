@@ -1,10 +1,37 @@
 # Draft embedded subject document
 
 This unpublished slice of #1852 supplies the evaluation and persistence contract for #1856.
-The caller owns a fresh staging sink. Discard that sink on any write error. Never open
-the destination for truncation. Atomic publication and amend (#1853), attestation
-(#1854), and stable diagnostic codes (#1855) remain separate. This is an experimental
-schema for synthetic interchange. No standalone ITK file behavior changes (#1606).
+On Unix and Windows use `create`, `replace`, `open_verified` and `amend`
+for file publication (#1853). Raw `write` still requires a fresh private
+sink. Discard on error and never truncate a committed file. Logical object
+attestation (#1854) and stable diagnostic codes (#1855) remain separate.
+This is an experimental schema for synthetic interchange. No standalone
+ITK file behavior changes (#1606).
+
+## Publication
+
+* `create` refuses collisions. `replace` explicitly authorizes overwriting.
+  `amend` pins and verifies the source before returning an in-memory edit.
+  Modify it through `subject_mut()`, then consume it with `commit()`.
+  Dropping the edit abandons it. Reopen after a conflict.
+* Publication streams into a hidden Consus sibling. The writer checks
+  the HDF5 extent and replays the validated model against the staged
+  encoding with bounded scratch. It stores a physical SHA-256 checksum
+  over every file byte with the contiguous u8[32] payload of
+  `/commit_sha256` replaced by zeroes. Only after reading the stamp back
+  does it request file sync, guard validation and publication.
+* `open_verified` and `amend` require this seal and a reproducible encoding
+  under the current draft codec. A changed encoder may require explicit
+  migration. Raw `read` accepts existing drafts without checking a seal.
+  Do not automatically migrate unverified files. This checksum detects
+  damage. It supplies neither authentication nor a logical Merkle root.
+* Follow the consus-io staged publication contract. Use a trusted directory
+  on a local filesystem with cooperating writers. Restrict access to
+  crash orphans. The replacement has fresh file permissions. The returned
+  `Published` distinguishes successful sync, Windows file-only sync and
+  a visible commit with failed directory sync. Never retry the latter
+  as an unpublished write. Process termination tests cannot certify
+  hardware power-loss durability.
 
 ## Contract
 
@@ -36,6 +63,6 @@ schema for synthetic interchange. No standalone ITK file behavior changes (#1606
   overhead, parser scratch or file metadata. Readers retain all declared payloads.
   Subject::write borrows these buffers and streams them through Consus.
   The draft covers scalar f32 images and physical point annotations. It does
-  not provide a general curation history, integrity verification or path inventory.
+  not provide a general curation history, logical content addressing or path inventory.
 
 The integration test in tests/embedded.rs constructs a complete synthetic example.

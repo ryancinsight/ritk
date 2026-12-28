@@ -20,3 +20,7 @@ with tempfile.TemporaryDirectory() as d:
                     "-L", f"dependency={archive.parent}", *args, "-o", exe], check=True)
     subprocess.run([exe, d], check=True)
     subprocess.run([sys.executable, here/"check_storage.py", d], check=True)
+    subprocess.run(["rustc", "-O", "--edition=2024", here/"publication.rs",
+                    "-L", f"dependency={archive.parent}", *args, "-o", exe], check=True)
+    subprocess.run([exe, d], check=True)
+    subprocess.run([sys.executable, here/"check_publication.py", d], check=True)

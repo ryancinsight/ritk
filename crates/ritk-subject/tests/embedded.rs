@@ -79,6 +79,25 @@ fn embedded_evaluation_is_bit_exact() -> Result<()> {
     ] {
         s.add_mapping(key, "a", "b", chain(steps)?)?;
     }
+    #[cfg(any(unix, windows))]
+    {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("embedded.h5");
+        let _created = s.create(&path)?;
+        let mut edit = Subject::<3>::amend(&path, 1 << 20)?;
+        edit.subject_mut().add_agent("second", "reviewer")?;
+        let _amended = edit.commit()?;
+        let verified = Subject::<3>::open_verified(&path, 1 << 20)?;
+        assert_eq!(verified.agent("second"), Some("reviewer"));
+        assert_eq!(verified.image("a"), s.image("a"));
+        assert_eq!(verified.points("landmark"), s.points("landmark"));
+        for key in ["a", "d", "b", "chain", "offset", "rigid"] {
+            let before = &s.mapping(key).expect("original").map;
+            let after = &verified.mapping(key).expect("verified").map;
+            assert_eq!(after.records(), before.records());
+            assert_eq!(after.grids(), before.grids());
+        }
+    }
     let bytes = s.write(MemCursor::new())?.into_bytes();
     assert!(Subject::<3>::read(MemCursor::from_bytes(bytes.clone()), 128).is_err());
     assert!(Subject::<2>::read(MemCursor::from_bytes(bytes.clone()), 1 << 20).is_err());
