@@ -1514,7 +1514,8 @@ dependencies = [
 [[package]]
 name = "daedalus-optim"
 version = "0.1.0"
-source = "git+https://github.com/ryancinsight/daedalus.git?rev=3da9064e8d0aa9a7046bb3392adffe0f3d3def78#3da9064e8d0aa9a7046bb3392adffe0f3d3def78"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "07e17546837a38c206a4232b7e2c085157530e72c1407d4962fe7b5bba47d122"
 dependencies = [
  "eunomia",
  "leto-ops 0.60.0",
