@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'crates/ritk-registration/**'
+      - 'crates/ritk-statistics/src/information/**'
       - 'scripts/qualify_lbfgs/**'
       - 'scripts/elastix_lbfgs_reference.py'
       - '.github/workflows/elastix-lbfgs.yml'
@@ -67,6 +68,16 @@ jobs:
             summary.log
       - name: Run complete registration suite
         run: cargo test --locked --release -p ritk-registration --lib --test elastix_lbfgs
+      - name: Verify Mattes derivative equivalence
+        run: cargo test --locked --release -p ritk-statistics --lib information
+  registry:
+    name: Published Daedalus dependency
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
       - name: Require a registry-backed provider before merge
         run: |
           python - <<'PY'
