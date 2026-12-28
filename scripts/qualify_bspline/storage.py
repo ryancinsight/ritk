@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 here = Path(__file__).resolve().parent
-cmd = ["cargo", "test", "--locked", "-p", "ritk-transform", "-p", "ritk-subject",
+cmd = ["cargo", "test", "--locked", "--release", "-p", "ritk-transform", "-p", "ritk-subject",
        "--tests", "--no-run", "--message-format=json"]
 artifacts = [json.loads(line) for line in subprocess.check_output(cmd, text=True).splitlines()]
 args = []

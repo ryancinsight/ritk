@@ -1,5 +1,7 @@
 //! Standalone qualification driver linked to the release RITK library.
+use consus_io::MemCursor;
 use ritk_spatial::Direction;
+use ritk_subject::{Grid, Subject};
 use ritk_transform::{CompositeTransform, LiveComposite, TransformDescription as R};
 use std::cell::RefCell;
 use std::hint::black_box;
@@ -52,6 +54,54 @@ fn build(mode: u32) -> LiveComposite<3> {
     ])));
     LiveComposite::with_directions(chain, &dirs).expect("fixture")
 }
+// Verify the actual Consus writer and reader in both runtimes. Use the
+// reloaded map for the independent oracle and subsequent timed batches.
+fn reload(map: LiveComposite<3>) -> LiveComposite<3> {
+    let mut subject = Subject::new("synthetic").expect("subject");
+    for id in ["before", "after"] {
+        subject
+            .add_grid(
+                id,
+                Grid {
+                    frame: id.into(),
+                    timepoint: id.into(),
+                    dims: vec![6, 7, 8],
+                    origin: vec![0., -6., 0.],
+                    spacing: vec![3., 2., 2.],
+                    direction: Direction::from_rows([[0., 0., 1.], [0., 1., 0.], [1., 0., 0.]]),
+                },
+            )
+            .expect("grid");
+        subject.add_image(id, id, vec![1.; 336]).expect("image");
+    }
+    subject
+        .add_mapping("chain", "before", "after", map.clone())
+        .expect("mapping");
+    let encoded = subject.write(MemCursor::new()).expect("encode subject");
+    let decoded = Subject::<3>::read(encoded, 1 << 20).expect("decode subject");
+    let edge = decoded.mapping("chain").expect("edge");
+    assert_eq!((edge.from.as_str(), edge.to.as_str()), ("before", "after"));
+    for id in ["before", "after"] {
+        assert_eq!(subject.image(id), decoded.image(id));
+        assert_eq!(
+            subject.grid(id).expect("source grid"),
+            decoded.grid(id).expect("decoded grid")
+        );
+    }
+    for i in 0..1024 {
+        let p = [
+            6. + f64::from(i % 17) / 8.,
+            -3. + f64::from(i % 19) / 16.,
+            6. + f64::from(i % 23) / 8.,
+        ];
+        assert_eq!(
+            map.map_point(p).map(f64::to_bits),
+            edge.map.map_point(p).map(f64::to_bits)
+        );
+    }
+    edge.map.clone()
+}
+
 fn planar() -> LiveComposite<2> {
     let mut c = CompositeTransform::new(2);
     c.push(R::BSpline {
@@ -68,7 +118,8 @@ thread_local! {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn setup(mode: u32) {
-    T.with(|t| *t.borrow_mut() = Some(build(mode)))
+    let map = build(mode);
+    T.with(|t| *t.borrow_mut() = Some(if mode == 1 { reload(map) } else { map }))
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn coord(axis: usize, x: f64, y: f64, z: f64) -> f64 {
