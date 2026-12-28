@@ -16,3 +16,7 @@ pub mod parameter_map;
 
 pub use error::{ElastixError, Result};
 pub use parameter_map::{ParameterMap, ParameterValue};
+
+#[cfg(test)]
+#[path = "tests_parser.rs"]
+mod tests_parser;

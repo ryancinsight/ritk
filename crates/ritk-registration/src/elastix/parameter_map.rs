@@ -92,6 +92,55 @@ impl ParameterMap {
         Self::default()
     }
 
+    /// Parse elastix parameter-file text.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ElastixError::Parse`] with the 1-based line when the
+    /// text is not well-formed (unterminated entry or string, stray
+    /// content outside an entry).
+    pub fn parse(text: &str) -> Result<Self> {
+        let mut lexer = Lexer {
+            chars: text.chars().peekable(),
+            line: 1,
+        };
+        let mut map = Self::new();
+        loop {
+            lexer.skip_space_and_comments();
+            match lexer.peek() {
+                None => return Ok(map),
+                Some('(') => {
+                    lexer.next();
+                    let name = lexer.read_name()?;
+                    let mut values = Vec::new();
+                    loop {
+                        lexer.skip_space_and_comments();
+                        match lexer.peek() {
+                            Some(')') => {
+                                lexer.next();
+                                break;
+                            }
+                            Some(_) => values.push(lexer.read_value()?),
+                            None => {
+                                return Err(ElastixError::Parse {
+                                    line: lexer.line,
+                                    message: format!("unterminated entry ({name} ...)"),
+                                });
+                            }
+                        }
+                    }
+                    map.entries.push((name, values));
+                }
+                Some(other) => {
+                    return Err(ElastixError::Parse {
+                        line: lexer.line,
+                        message: format!("expected '(' starting an entry, found {other:?}"),
+                    });
+                }
+            }
+        }
+    }
+
     /// Serialize in elastix parameter-file syntax, one entry per line.
     /// `parse(&map.to_elastix_string())` returns an equal map.
     #[must_use]
@@ -180,5 +229,118 @@ impl ParameterMap {
     /// Append an entry unconditionally.
     pub fn push(&mut self, name: &str, values: Vec<ParameterValue>) {
         self.entries.push((name.to_string(), values));
+    }
+}
+
+struct Lexer<'a> {
+    chars: std::iter::Peekable<std::str::Chars<'a>>,
+    line: usize,
+}
+
+impl Lexer<'_> {
+    fn peek(&mut self) -> Option<char> {
+        self.chars.peek().copied()
+    }
+
+    fn next(&mut self) -> Option<char> {
+        let next = self.chars.next();
+        if next == Some('\n') {
+            self.line += 1;
+        }
+        next
+    }
+
+    fn skip_space_and_comments(&mut self) {
+        loop {
+            match self.peek() {
+                Some(ch) if ch.is_whitespace() => {
+                    self.next();
+                }
+                Some('/') => {
+                    // A comment runs to end of line; a lone '/' is not
+                    // valid elastix syntax but is skipped as a comment
+                    // opener only when doubled.
+                    let mut probe = self.chars.clone();
+                    probe.next();
+                    if probe.peek() == Some(&'/') {
+                        while let Some(ch) = self.next() {
+                            if ch == '\n' {
+                                break;
+                            }
+                        }
+                    } else {
+                        return;
+                    }
+                }
+                _ => return,
+            }
+        }
+    }
+
+    fn read_name(&mut self) -> Result<String> {
+        self.skip_space_and_comments();
+        let mut name = String::new();
+        while let Some(ch) = self.peek() {
+            if ch.is_whitespace() || ch == ')' {
+                break;
+            }
+            name.push(ch);
+            self.next();
+        }
+        if name.is_empty() {
+            return Err(ElastixError::Parse {
+                line: self.line,
+                message: "entry has no parameter name".to_string(),
+            });
+        }
+        Ok(name)
+    }
+
+    fn read_value(&mut self) -> Result<ParameterValue> {
+        if self.peek() == Some('"') {
+            self.next();
+            let mut text = String::new();
+            loop {
+                match self.next() {
+                    None => {
+                        return Err(ElastixError::Parse {
+                            line: self.line,
+                            message: "unterminated string value".to_string(),
+                        });
+                    }
+                    Some('"') => return Ok(ParameterValue::Text(text)),
+                    Some('\\') => match self.next() {
+                        Some(escaped) => text.push(escaped),
+                        None => {
+                            return Err(ElastixError::Parse {
+                                line: self.line,
+                                message: "unterminated escape in string value".to_string(),
+                            });
+                        }
+                    },
+                    Some(ch) => text.push(ch),
+                }
+            }
+        }
+        let mut token = String::new();
+        while let Some(ch) = self.peek() {
+            if ch.is_whitespace() || ch == ')' {
+                break;
+            }
+            token.push(ch);
+            self.next();
+        }
+        if token.is_empty() {
+            return Err(ElastixError::Parse {
+                line: self.line,
+                message: "expected a value".to_string(),
+            });
+        }
+        match token.parse::<f64>() {
+            Ok(number) if token.chars().next().is_some_and(|c| c.is_ascii_digit() || c == '-' || c == '+' || c == '.') => {
+                Ok(ParameterValue::Number(number))
+            }
+            _ => Ok(ParameterValue::Text(token)),
+        }
     }
 }
