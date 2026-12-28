@@ -48,8 +48,11 @@ enum Step<const D: usize> {
 #[derive(Serialize, Deserialize)]
 struct Lattice<const D: usize> {
     dims: Vec<usize>,
+    #[serde(deserialize_with = "crate::precision::vector")]
     origin: Vec<f64>,
+    #[serde(deserialize_with = "crate::precision::vector")]
     spacing: Vec<f64>,
+    #[serde(deserialize_with = "crate::precision::direction")]
     direction: Direction<D>,
 }
 fn put<W: WriteAt, T: NumericElement>(

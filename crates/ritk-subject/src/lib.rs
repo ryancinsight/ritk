@@ -9,6 +9,7 @@ use ritk_transform::LiveComposite;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 mod codec;
+mod precision;
 
 /// Physical Cartesian sampling grid. Tensor axes index columns of direction.
 /// The timepoint and physical frame are separate identifiers.
@@ -21,10 +22,13 @@ pub struct Grid<const D: usize> {
     /// Positive extents in tensor order, with x fastest for an axis-aligned grid.
     pub dims: Vec<usize>,
     /// Physical LPS position of the zero index, in millimetres.
+    #[serde(deserialize_with = "crate::precision::vector")]
     pub origin: Vec<f64>,
     /// Positive sampling intervals in tensor order, in millimetres.
+    #[serde(deserialize_with = "crate::precision::vector")]
     pub spacing: Vec<f64>,
     /// Unit directions of the tensor axes as columns in physical space.
+    #[serde(deserialize_with = "crate::precision::direction")]
     pub direction: Direction<D>,
 }
 fn id(s: &str) -> Result<()> {

@@ -15,7 +15,7 @@ consus-io.workspace = true
 ritk-spatial.workspace = true
 ritk-transform.workspace = true
 serde.workspace = true
-serde_json = { workspace = true, features = ["float_roundtrip"] }
+serde_json = { workspace = true, features = ["raw_value"] }
 
 [lints]
 workspace = true

@@ -22,7 +22,8 @@ schema for synthetic interchange. No standalone ITK file behavior changes (#1606
   Affine (homogeneous matrix), Displacement and Cubic. The last two have
   their own sampling grids and one f64 dataset per tensor-order component
   named 0 through D−1. Shapes and numeric types are checked before decoding.
-  Numeric data is contiguous. Geometry in JSON uses round-trip float parsing.
+  Numeric data is contiguous. The reader parses the original JSON geometry number tokens as finite f64 values.
+  This preserves the writer’s round-trip decimals without changing f32 parsing in other crates.
 * Physical points and origin use LPS x,y,z in mm. Shape, spacing and component
   planes follow z,y,x, with x fastest. Drop z in 2D. Direction rows are physical
   and columns are tensor axes. Components are physical displacements stored in

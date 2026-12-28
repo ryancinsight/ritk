@@ -55,7 +55,7 @@ fn embedded_evaluation_is_bit_exact() -> Result<()> {
     let b = R::BSpline {
         grid_dims: vec![6, 7, 8],
         grid_origin: vec![6., 0., 0.],
-        grid_spacing: vec![1., 1.0000000000000002, 0.9],
+        grid_spacing: vec![1., 1.0000000000000002, 0.9092974268256817],
         components: planes(336),
     };
     for (key, steps) in [
@@ -132,5 +132,29 @@ fn failed_calls_leave_subject_unchanged() -> Result<()> {
     }])?;
     assert!(s.add_mapping("edge", "a", "other", t).is_err());
     assert_eq!(before, s.write(MemCursor::new())?.into_bytes());
+    Ok(())
+}
+
+#[test]
+fn geometry_decimals_survive_without_changing_workspace_float_parsing() -> Result<()> {
+    // The default JSON conversion can round this shortest decimal down one ULP.
+    let x = 0.9092974268256817_f64;
+    let y = -0.4161468365471424_f64;
+    let mut g = grid("a");
+    g.direction = Direction::from_rows([[x, -y, 0.], [y, x, 0.], [0., 0., 1.]]);
+    g.origin = vec![-x, -0., y];
+    g.spacing[0] = x;
+    let mut s = Subject::new("precision")?;
+    s.add_grid("a", g.clone())?;
+    let back = Subject::<3>::read(s.write(MemCursor::new())?, 1 << 20)?;
+    let decoded = back.grid("a")?;
+    assert_eq!(&g, decoded);
+    assert_eq!(decoded.origin[1].to_bits(), (-0.0_f64).to_bits());
+    let text = serde_json::to_string(&g)?;
+    for token in ["1e500", "null", "\"0.9092974268256817\""] {
+        let invalid = text.replace("0.9092974268256817", token);
+        assert_ne!(text, invalid);
+        assert!(serde_json::from_str::<Grid<3>>(&invalid).is_err());
+    }
     Ok(())
 }
