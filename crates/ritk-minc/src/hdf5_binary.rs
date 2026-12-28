@@ -9,6 +9,11 @@ use ritk_image::VoxelRegion;
 use ritk_spatial::Direction;
 use std::path::Path;
 
+#[cfg(any(unix, windows))]
+pub(super) type Output = consus_io::staged::StagedWrite;
+#[cfg(not(any(unix, windows)))]
+pub(super) type Output = std::fs::File;
+
 /// Write a preflighted region in tensor order. Starts and direction cosines
 /// are in the MINC world frame, with columns in z, y, x order.
 pub(super) fn write_minc2_hdf5(
@@ -16,14 +21,17 @@ pub(super) fn write_minc2_hdf5(
     region: &VoxelRegion<'_, f32, 3>,
     starts: [f64; 3],
     direction: &Direction<3>,
-) -> Result<()> {
+) -> Result<Output> {
     let shape = region.shape();
     let lengths = shape.map(i32::try_from);
     let [z, y, x] = lengths;
     let lengths = [z?, y?, x?];
     let order = AttributeSpec::text("dimorder", "zspace,yspace,xspace")?;
-    let file =
-        std::fs::File::create(path).with_context(|| format!("create MINC2 file {path:?}"))?;
+    #[cfg(any(unix, windows))]
+    let file = consus_io::staged::StagedWrite::new(path, consus_io::staged::Mode::Replace)
+        .with_context(|| format!("stage MINC2 file {path:?}"))?;
+    #[cfg(not(any(unix, windows)))]
+    let file = std::fs::File::create(path)?;
     let mut builder = Hdf5FileBuilder::with_sink(FileCreationProps::default(), file);
     let mut root = builder.begin_group("minc-2.0");
     let mut dimensions = root.begin_sub_group("dimensions");
@@ -58,6 +66,5 @@ pub(super) fn write_minc2_hdf5(
     level.finish_with_attributes(&[])?;
     image.finish_with_attributes(&[])?;
     root.finish_with_attributes(&[])?;
-    builder.finish_into_sink().context("finish MINC2 HDF5")?;
-    Ok(())
+    builder.finish_into_sink().context("finish MINC2 HDF5")
 }

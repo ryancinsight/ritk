@@ -19,7 +19,7 @@ anyhow = { workspace = true }
 # compressed (chunked) images.
 consus-hdf5 = { workspace = true, features = ["deflate"] }
 consus-core = { workspace = true }
-consus-io = { workspace = true }
+consus-io = { workspace = true, features = ["staged"] }
 coeus-core = { workspace = true }
 
 [dev-dependencies]
