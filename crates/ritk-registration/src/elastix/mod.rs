@@ -15,11 +15,13 @@ pub mod error;
 pub mod parameter_map;
 pub(crate) mod section;
 pub mod transform_map;
+pub mod transformix;
 pub mod vocabulary;
 
 pub use error::{ElastixError, Result};
 pub use parameter_map::{ParameterMap, ParameterValue};
 pub use transform_map::TransformParameterMap;
+pub use transformix::{transformix, transformix_points};
 pub use vocabulary::{fidelity_report, Disposition, FidelityReport, ParameterAssessment};
 
 #[cfg(test)]
