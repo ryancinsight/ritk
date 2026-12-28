@@ -30,3 +30,6 @@ mod tests_parser;
 #[cfg(test)]
 #[path = "tests_fidelity.rs"]
 mod tests_fidelity;
+#[cfg(test)]
+#[path = "tests_transformix.rs"]
+mod tests_transformix;
