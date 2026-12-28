@@ -1,0 +1,352 @@
+//! Execution of parameter maps on ritk's registration engines.
+//!
+//! [`register`] runs a chain of parameter maps in order. Affine-family
+//! maps (`TranslationTransform`, `EulerTransform`, `AffineTransform`)
+//! run on the classical engine ([`ImageRegistration`]) at every
+//! resolution of the map's image pyramid schedule, warm-starting each
+//! finer resolution from the coarser result. `BSplineTransform` maps
+//! run on [`BSplineFFDRegistration`], whose multi-level control-grid
+//! refinement plays the pyramid's role.
+//!
+//! Between stages the moving image is re-warped by the composed
+//! transform so far (through [`super::transformix`]), so each stage
+//! optimizes its own transform on top of the previous stages — the
+//! elastix chaining semantics. The returned
+//! [`TransformParameterMap`] holds the stage sections in application
+//! order.
+//!
+//! Before anything runs, every map is accounted by
+//! [`fidelity_report`]; a map carrying a refused parameter (outside
+//! the resampling trio, which governs final resampling only) fails
+//! with the parameter named, before any optimization happens.
+
+use super::error::{ElastixError, Result};
+use super::pyramid::{downsample, pyramid_schedule, rescale_transform};
+use super::parameter_map::ParameterMap;
+use super::transform_map::{affine_family_section, TransformParameterMap};
+use super::section::affine_matrix;
+use super::transformix;
+use super::vocabulary::{fidelity_report, Disposition, FidelityReport, Stage, RESAMPLE_TRIO};
+use crate::classical::engine::ClassicalConfig;
+use crate::classical::{
+    HistogramEstimator, ImageRegistration, IntensityRange, MutualInformationMetric,
+    NmiNormalization,
+};
+use crate::types::AffineTransform;
+use leto::Array3;
+
+/// Per-stage execution accounting.
+#[derive(Debug, Clone)]
+pub struct StageReport {
+    /// The stage's `Transform` value.
+    pub transform: String,
+    /// Fidelity accounting of the stage's parameter map.
+    pub fidelity: FidelityReport,
+    /// Resolutions actually run.
+    pub resolutions_run: usize,
+    /// Optimizer iterations actually run.
+    pub iterations: usize,
+    /// Final metric value reported by the engine.
+    pub final_metric: f64,
+}
+
+/// The result of running a parameter-map chain.
+#[derive(Debug, Clone)]
+pub struct RegistrationOutcome {
+    /// The resulting transform parameter map (the Transformix input).
+    pub transform: TransformParameterMap,
+    /// One report per stage map.
+    pub stages: Vec<StageReport>,
+}
+
+/// Elastix's default when a map omits `MaximumNumberOfIterations`.
+const DEFAULT_MAX_ITERATIONS: usize = 500;
+
+/// Run a chain of parameter maps at unit image spacing.
+pub fn register(
+    fixed: &Array3<f64>,
+    moving: &Array3<f64>,
+    maps: &[ParameterMap],
+) -> Result<RegistrationOutcome> {
+    register_with_spacing(fixed, moving, maps, [1.0; 3])
+}
+
+/// Run a chain of parameter maps. `spacing_xyz` is the image spacing
+/// in elastix's `(x, y, z)` axis order, used only to convert
+/// `FinalGridSpacingInPhysicalUnits` into voxel units.
+///
+/// # Errors
+///
+/// Returns an error naming the parameter when any map carries a
+/// refused parameter, is malformed for execution, or an engine
+/// rejects the run.
+pub fn register_with_spacing(
+    fixed: &Array3<f64>,
+    moving: &Array3<f64>,
+    maps: &[ParameterMap],
+    spacing_xyz: [f64; 3],
+) -> Result<RegistrationOutcome> {
+    if maps.is_empty() {
+        return Err(ElastixError::InvalidParameter {
+            parameter: "Transform".to_string(),
+            reason: "no parameter maps were given".to_string(),
+        });
+    }
+    if fixed.shape() != moving.shape() {
+        return Err(crate::error::RegistrationError::DimensionMismatch(format!(
+            "fixed shape {:?} != moving shape {:?}",
+            fixed.shape(),
+            moving.shape()
+        ))
+        .into());
+    }
+    // Gate every map before any optimization runs.
+    let reports: Vec<FidelityReport> = maps.iter().map(fidelity_report).collect();
+    for report in &reports {
+        refuse_if_refused(report)?;
+    }
+
+    let mut sections: Vec<ParameterMap> = Vec::new();
+    let mut stages = Vec::new();
+    let mut working_moving = moving.clone();
+    for (map, fidelity) in maps.iter().zip(reports) {
+        let (section, report) = match Stage::of(map) {
+            Stage::AffineFamily => run_affine_stage(fixed, &working_moving, map, fidelity)?,
+            Stage::BSpline => run_bspline_stage(fixed, &working_moving, map, spacing_xyz, fidelity)?,
+        };
+        // The new stage applies first in the composed transform:
+        // sections are stored in application order.
+        sections.insert(0, section);
+        stages.push(report);
+        if stages.len() < maps.len() {
+            // Re-warp the original moving image by the composed
+            // transform so the next stage optimizes on top of it. The
+            // working image is internal: it is always resampled
+            // linearly with zero fill, whatever resampling the output
+            // map declares for final output.
+            let mut working_sections = sections.clone();
+            for section in &mut working_sections {
+                section.set("ResampleInterpolator", vec!["FinalLinearInterpolator".into()]);
+                section.set("DefaultPixelValue", vec![0.0.into()]);
+            }
+            let composed = TransformParameterMap {
+                sections: working_sections,
+            };
+            working_moving = transformix::transformix(moving, &composed)?;
+        }
+    }
+    Ok(RegistrationOutcome {
+        transform: TransformParameterMap { sections },
+        stages,
+    })
+}
+
+/// Registration refuses while a map carries a refused parameter —
+/// except the resampling trio, which governs final resampling and is
+/// enforced by transformix instead.
+fn refuse_if_refused(report: &FidelityReport) -> Result<()> {
+    for assessment in report.refused() {
+        if RESAMPLE_TRIO.contains(&assessment.name.as_str()) {
+            continue;
+        }
+        let reason = match &assessment.disposition {
+            Disposition::RefusedByName { reason } => (*reason).to_string(),
+            _ => unreachable!("refused() only yields refusals"),
+        };
+        return Err(match assessment.values.first() {
+            Some(crate::elastix::ParameterValue::Text(value)) => {
+                ElastixError::UnsupportedValue {
+                    parameter: assessment.name.clone(),
+                    value: value.clone(),
+                    reason,
+                }
+            }
+            _ => ElastixError::UnsupportedParameter {
+                parameter: assessment.name.clone(),
+                reason,
+            },
+        });
+    }
+    Ok(())
+}
+
+fn transform_name(map: &ParameterMap) -> Result<String> {
+    map.get_text("Transform")
+        .map(str::to_string)
+        .ok_or_else(|| ElastixError::InvalidParameter {
+            parameter: "Transform".to_string(),
+            reason: "parameter map has no (Transform ...) entry".to_string(),
+        })
+}
+
+fn max_iterations(map: &ParameterMap) -> usize {
+    map.get_number("MaximumNumberOfIterations")
+        .map_or(DEFAULT_MAX_ITERATIONS, |v| v.max(0.0) as usize)
+}
+
+// ---------------------------------------------------------------------
+// Affine-family stages on the classical engine
+// ---------------------------------------------------------------------
+
+fn run_affine_stage(
+    fixed: &Array3<f64>,
+    moving: &Array3<f64>,
+    map: &ParameterMap,
+    fidelity: FidelityReport,
+) -> Result<(ParameterMap, StageReport)> {
+    let name = transform_name(map)?;
+    let metric = build_metric(map, fixed, moving)?;
+    let schedule = pyramid_schedule(map)?;
+    let resolutions = schedule.len();
+    let mut current = match map.get("TransformParameters") {
+        Some(_) => affine_matrix(&name, map)?,
+        None => AffineTransform::IDENTITY,
+    };
+    let mut iterations = 0usize;
+    let mut final_metric = 0.0;
+    for factors in &schedule {
+        let fixed_r = downsample(fixed, *factors);
+        let moving_r = downsample(moving, *factors);
+        let initial_r = rescale_transform(current, *factors, true);
+        let engine = ImageRegistration::with_config(
+            ClassicalConfig {
+                max_iterations: max_iterations(map),
+                ..ClassicalConfig::default()
+            },
+            metric.clone(),
+        );
+        let result = match name.as_str() {
+            "TranslationTransform" => {
+                engine.translation_registration_mutual_info(&moving_r, &fixed_r, &initial_r)?
+            }
+            "EulerTransform" => {
+                engine.rigid_registration_mutual_info(&moving_r, &fixed_r, &initial_r)?
+            }
+            _ => engine.affine_registration_mutual_info(&moving_r, &fixed_r, &initial_r)?,
+        };
+        current = rescale_transform(result.transform, *factors, false);
+        iterations += result.quality.iterations;
+        final_metric = result.quality.mutual_information;
+    }
+    let section = affine_section_from_matrix(&name, &current, fixed.shape(), map);
+    Ok((
+        section,
+        StageReport {
+            transform: name,
+            fidelity,
+            resolutions_run: resolutions,
+            iterations,
+            final_metric,
+        },
+    ))
+}
+
+fn build_metric(
+    map: &ParameterMap,
+    fixed: &Array3<f64>,
+    moving: &Array3<f64>,
+) -> Result<MutualInformationMetric> {
+    let name = map.get_text("Metric").unwrap_or("AdvancedMattesMutualInformation");
+    let bins = map.get_number("NumberOfHistogramBins").map_or(32, |v| {
+        if v >= 2.0 { v as usize } else { 2 }
+    });
+    let fixed_range = data_range(fixed, "fixed")?;
+    let moving_range = data_range(moving, "moving")?;
+    let (normalization, estimator) = match name {
+        "NormalizedMutualInformation" => (NmiNormalization::MeanEntropy, HistogramEstimator::Discrete),
+        _ => (NmiNormalization::Unnormalized, HistogramEstimator::MattesCubicBSpline),
+    };
+    MutualInformationMetric::with_ranges(bins, fixed_range, moving_range, normalization, estimator)
+        .map_err(|e| ElastixError::InvalidParameter {
+            parameter: "NumberOfHistogramBins".to_string(),
+            reason: e.to_string(),
+        })
+}
+
+fn data_range(volume: &Array3<f64>, which: &str) -> Result<IntensityRange> {
+    let (mut min, mut max) = (f64::INFINITY, f64::NEG_INFINITY);
+    for &value in volume.iter() {
+        if value.is_finite() {
+            min = min.min(value);
+            max = max.max(value);
+        }
+    }
+    if !min.is_finite() || max <= min {
+        // Constant or empty volume: widen so the histogram is defined.
+        min = min.min(0.0);
+        max = if max > min { max } else { min + 1.0 };
+    }
+    IntensityRange::try_new(min, max).map_err(|e| ElastixError::InvalidParameter {
+        parameter: "Metric".to_string(),
+        reason: format!("{which} image intensity range: {e}"),
+    })
+}
+
+/// Build the output section for an affine-family stage from the
+/// engine's result matrix, expressing the translation about the fixed
+/// image's centre, as elastix writes it.
+fn affine_section_from_matrix(
+    name: &str,
+    matrix: &AffineTransform,
+    fixed_shape: [usize; 3],
+    source: &ParameterMap,
+) -> ParameterMap {
+    let m = matrix.0;
+    let a = [
+        [m[0], m[1], m[2]],
+        [m[4], m[5], m[6]],
+        [m[8], m[9], m[10]],
+    ];
+    let t_prime = [m[3], m[7], m[11]];
+    let center = [
+        (fixed_shape[2] - 1) as f64 / 2.0,
+        (fixed_shape[1] - 1) as f64 / 2.0,
+        (fixed_shape[0] - 1) as f64 / 2.0,
+    ];
+    // Stored translation about the centre: t = t' + A·c − c.
+    let t = [
+        t_prime[0] + a[0][0] * center[0] + a[0][1] * center[1] + a[0][2] * center[2] - center[0],
+        t_prime[1] + a[1][0] * center[0] + a[1][1] * center[1] + a[1][2] * center[2] - center[1],
+        t_prime[2] + a[2][0] * center[0] + a[2][1] * center[1] + a[2][2] * center[2] - center[2],
+    ];
+    match name {
+        "TranslationTransform" => affine_family_section(name, &t_prime, None, source),
+        "EulerTransform" => {
+            let (ax, ay, az) = euler_angles(&a);
+            affine_family_section(name, &[ax, ay, az, t[0], t[1], t[2]], Some(center), source)
+        }
+        _ => {
+            let mut params = Vec::with_capacity(12);
+            for row in a {
+                params.extend(row);
+            }
+            params.extend(t);
+            affine_family_section(name, &params, Some(center), source)
+        }
+    }
+}
+
+/// Extract ITK Euler angles (`M = Rz · Ry · Rx`) from a rotation matrix.
+fn euler_angles(a: &[[f64; 3]; 3]) -> (f64, f64, f64) {
+    let ay = (-a[2][0]).clamp(-1.0, 1.0).asin();
+    let ax = a[2][1].atan2(a[2][2]);
+    let az = a[1][0].atan2(a[0][0]);
+    (ax, ay, az)
+}
+
+// ---------------------------------------------------------------------
+// B-spline stages on the FFD engine
+// ---------------------------------------------------------------------
+
+fn run_bspline_stage(
+    _fixed: &Array3<f64>,
+    _moving: &Array3<f64>,
+    _map: &ParameterMap,
+    _spacing_xyz: [f64; 3],
+    _fidelity: FidelityReport,
+) -> Result<(ParameterMap, StageReport)> {
+    Err(ElastixError::UnsupportedParameter {
+        parameter: "Transform".to_string(),
+        reason: "BSplineTransform stages are wired in the next commit".to_string(),
+    })
+}

@@ -12,6 +12,7 @@
 //! nothing is silently dropped.
 
 pub mod error;
+pub mod execute;
 pub mod parameter_map;
 pub(crate) mod pyramid;
 pub(crate) mod section;
@@ -20,6 +21,7 @@ pub mod transformix;
 pub mod vocabulary;
 
 pub use error::{ElastixError, Result};
+pub use execute::{register, register_with_spacing, RegistrationOutcome, StageReport};
 pub use parameter_map::{ParameterMap, ParameterValue};
 pub use transform_map::TransformParameterMap;
 pub use transformix::{transformix, transformix_points};
