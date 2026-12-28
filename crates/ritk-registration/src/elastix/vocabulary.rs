@@ -131,6 +131,12 @@ impl Stage {
     }
 }
 
+const SAMPLER_REASON: &str =
+    "the classical engine always samples every voxel; sampled metric estimates are not reproduced";
+const OPTIMIZER_DETAIL_REASON: &str =
+    "a detail of the named ITK optimizer; the realizing engine has no equivalent knob";
+const OUTPUT_REASON: &str =
+    "registration returns the transform map in memory; image output is the caller's concern";
 const RESAMPLE_REASON: &str =
     "governs final resampling, not optimization; carried into the output map and enforced by transformix";
 
@@ -174,7 +180,15 @@ fn classify(
             },
         },
         "GridSpacingSchedule" => match stage {
-            Stage::BSpline => Disposition::Applied,
+            Stage::BSpline => {
+                if grid_schedule_is_halving(map) {
+                    Disposition::Applied
+                } else {
+                    Disposition::RecognizedNotApplied {
+                        reason: "the FFD engine refines its grid by halving; only the first schedule entry sets the initial spacing",
+                    }
+                }
+            }
             Stage::AffineFamily => Disposition::RecognizedNotApplied {
                 reason: "only B-spline stages consume a control-grid spacing",
             },
@@ -211,6 +225,74 @@ fn classify(
             },
             None => invalid(),
         },
+        // Sampling.
+        "ImageSampler" => match first_text(values) {
+            Some("Full") => Disposition::Applied,
+            Some(_) => Disposition::RecognizedNotApplied { reason: SAMPLER_REASON },
+            None => invalid(),
+        },
+        "NumberOfSpatialSamples" | "NewSamplesEveryIteration" => {
+            Disposition::RecognizedNotApplied { reason: SAMPLER_REASON }
+        }
+        // Optimizer details of the named ITK optimizers.
+        "SP_a" | "SP_alpha" | "SP_A" | "AutomaticParameterEstimation"
+        | "AutomaticScalesEstimation" | "UseJacobianPreconditioning" | "MaximumStepLength"
+        | "MinimumStepLength" | "GradientMagnitudeTolerance" | "RelaxationFactor" | "Scales" => {
+            Disposition::RecognizedNotApplied {
+                reason: OPTIMIZER_DETAIL_REASON,
+            }
+        }
+        // Pyramids: the smoothing itself is not reproduced; the
+        // schedule factors are what execution consumes.
+        "FixedImagePyramid" | "MovingImagePyramid" | "ImagePyramid" => {
+            Disposition::RecognizedNotApplied {
+                reason: "pyramid smoothing is not reproduced; schedule factors are applied by box downsampling",
+            }
+        }
+        // Initialization.
+        "AutomaticTransformInitialization" | "AutomaticTransformInitializationMethod" => {
+            Disposition::RecognizedNotApplied {
+                reason: "registration starts from the identity or the map's TransformParameters; automatic centering is not reproduced",
+            }
+        }
+        // Output writing.
+        "WriteResultImage" | "WriteResultImageAfterEachResolution"
+        | "WriteResultImageAfterEachIteration" | "ResultImageFormat" | "ResultImagePixelType"
+        | "CompressResultImage" => Disposition::RecognizedNotApplied { reason: OUTPUT_REASON },
+        // Frame declarations.
+        "FixedImageDimension" | "MovingImageDimension" => match numbers(values).as_deref() {
+            Some([d]) if *d == 3.0 => Disposition::RecognizedNotApplied {
+                reason: "the dimension is implied by the input volumes",
+            },
+            Some(_) => Disposition::RefusedByName {
+                reason: "this surface is 3-D only",
+            },
+            None => invalid(),
+        },
+        "FixedInternalImagePixelType" | "MovingInternalImagePixelType" => {
+            Disposition::RecognizedNotApplied {
+                reason: "volumes are f64 on this surface",
+            }
+        }
+        "UseDirectionCosines" => Disposition::RecognizedNotApplied {
+            reason: "index-space surface; direction cosines belong to the physical-frame conversion in classical::native",
+        },
+        // Masks.
+        "ErodeMask" | "ErodeFixedMask" | "ErodeMovingMask" => {
+            Disposition::RecognizedNotApplied {
+                reason: "mask erosion is not reproduced; the engine guards overlap by support count",
+            }
+        }
+        // Metric combination weights and diagnostics.
+        "Metric0Weight" | "Metric1Weight" | "Metric2Weight" => {
+            Disposition::RecognizedNotApplied {
+                reason: "metric weights are not reproduced; a penalty metric contributes through the engine's own regularization only",
+            }
+        }
+        "ShowExactMetricValue" | "CheckNumberOfSamples" | "RequiredRatioOfValidSamples"
+        | "NumberOfSamplesForExactGradient" => Disposition::RecognizedNotApplied {
+            reason: "an engine diagnostic switch with no ritk counterpart",
+        },
         "Registration" => Disposition::RecognizedNotApplied {
             reason: "execution is per-map; multi-map chains are composed by register",
         },
@@ -218,6 +300,27 @@ fn classify(
             reason: "not part of the recognized elastix parameter vocabulary; preserved in the model and reported, never dropped",
         },
     }
+}
+
+/// Whether a `GridSpacingSchedule` follows the halving ladder the FFD
+/// engine refines by: entry `r` (scalar per resolution, or per-axis)
+/// must equal entry 0 divided by `2^r`.
+fn grid_schedule_is_halving(map: &ParameterMap) -> bool {
+    let Some(schedule) = map.get_numbers("GridSpacingSchedule") else {
+        return false;
+    };
+    let resolutions = map.get_number("NumberOfResolutions").unwrap_or(1.0) as usize;
+    if resolutions == 0 || schedule.is_empty() || schedule.len() % resolutions != 0 {
+        return false;
+    }
+    let per = schedule.len() / resolutions;
+    (0..resolutions).all(|r| {
+        (0..per).all(|a| {
+            let expected = schedule[a] / (1u32 << r) as f64;
+            let actual = schedule[r * per + a];
+            (actual - expected).abs() <= 1e-6 * expected.abs().max(1.0)
+        })
+    })
 }
 
 fn invalid() -> Disposition {

@@ -22,3 +22,6 @@ pub use vocabulary::{fidelity_report, Disposition, FidelityReport, ParameterAsse
 #[cfg(test)]
 #[path = "tests_parser.rs"]
 mod tests_parser;
+#[cfg(test)]
+#[path = "tests_fidelity.rs"]
+mod tests_fidelity;
