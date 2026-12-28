@@ -24,6 +24,7 @@ coeus-tensor = { workspace = true }
 coeus-autograd = { workspace = true }
 coeus-nn = { workspace = true }
 coeus-ops = { workspace = true }
+eunomia = { workspace = true }
 thiserror = { workspace = true }
 ritk-tensor-ops = { path = "../ritk-tensor-ops", version = "0.8.0" }
 serde = { workspace = true }

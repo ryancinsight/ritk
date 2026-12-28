@@ -6825,6 +6825,7 @@ dependencies = [
  "coeus-nn",
  "coeus-ops",
  "coeus-tensor",
+ "eunomia",
  "getrandom 0.3.4",
  "ritk-core",
  "ritk-image",

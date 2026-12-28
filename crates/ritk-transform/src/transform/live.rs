@@ -3,6 +3,7 @@
 use super::{CompositeTransform, Transform, TransformDescription as Record};
 use coeus_core::{Backend, CpuAddressableStorage, CpuAddressableStorageMut};
 use coeus_tensor::Tensor;
+use eunomia::{convert::IntegerTarget, FloatElement};
 use ritk_interpolation::native::LinearStencil;
 use ritk_spatial::{CartesianGridGeometry, CoordinateMap, Direction, Point, Spacing};
 use ritk_statistics::information::parzen::cubic_bspline_weights;
@@ -233,11 +234,12 @@ fn cubic<const D: usize>(
     let mut start = 0;
     for (a, &x) in idx.iter().enumerate() {
         let hi = dims[a] - 2;
-        if !(1. ..=f64::from_bits((hi as f64).to_bits() + 4)).contains(&x) {
+        let upper = f64::from_count(hi);
+        if !(1. ..=f64::from_bits(upper.to_bits() + 4)).contains(&x) {
             return p;
         }
-        let cell = (x as usize).min(hi - 1);
-        w[3 - D + a] = cubic_bspline_weights(x.min(hi as f64) - cell as f64);
+        let cell = usize::from_truncated(x).min(hi - 1);
+        w[3 - D + a] = cubic_bspline_weights(x.min(upper) - f64::from_count(cell));
         start = start * dims[a] + cell - 1;
     }
     let row = dims[D - 1];
@@ -276,7 +278,7 @@ where
             .chunks_exact_mut(D)
         {
             let p = self.map_point(from_fn(|i| f64::from(row[i])));
-            row.copy_from_slice(&p.map(|x| x as f32));
+            row.copy_from_slice(&p.map(FloatElement::to_f32));
         }
         points
     }
