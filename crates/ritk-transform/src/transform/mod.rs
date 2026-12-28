@@ -7,6 +7,8 @@ pub use ritk_core::transform::{Resampleable, Transform};
 
 // ── Sub-modules ──────────────────────────────────────────────────────────────
 pub mod affine;
+mod live;
+pub use live::{BSplineTransform, LiveComposite, TransformBuildError};
 pub mod composition;
 pub mod displacement_field;
 

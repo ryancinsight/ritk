@@ -6749,6 +6749,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ritk-subject"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "consus-core",
+ "consus-hdf5",
+ "consus-io",
+ "ritk-spatial",
+ "ritk-transform",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ritk-tck"
 version = "0.2.0"
 dependencies = [
@@ -6811,10 +6825,13 @@ dependencies = [
  "coeus-nn",
  "coeus-ops",
  "coeus-tensor",
+ "eunomia",
+ "getrandom 0.3.4",
  "ritk-core",
  "ritk-image",
  "ritk-interpolation",
  "ritk-spatial",
+ "ritk-statistics",
  "ritk-tensor-ops",
  "ritk-wgpu-compat",
  "serde",
