@@ -18,7 +18,7 @@
 //!   (`ResampleInterpolator`, `FinalBSplineInterpolationOrder`,
 //!   `DefaultPixelValue`) is exempt at registration time: those
 //!   parameters govern final resampling, are carried into the output
-//!   transform map, and are enforced by [`super::transformix`].
+//!   transform map, and are enforced by [`super::transformix()`].
 
 use super::parameter_map::{ParameterMap, ParameterValue};
 
@@ -90,7 +90,7 @@ impl FidelityReport {
 
 /// Parameters that govern final resampling rather than optimization.
 /// Registration carries them into the output transform map instead of
-/// refusing on them; [`super::transformix`] enforces them.
+/// refusing on them; [`super::transformix()`] enforces them.
 pub(super) const RESAMPLE_TRIO: [&str; 3] = [
     "ResampleInterpolator",
     "FinalBSplineInterpolationOrder",
@@ -101,13 +101,25 @@ pub(super) const RESAMPLE_TRIO: [&str; 3] = [
 #[must_use]
 pub fn fidelity_report(map: &ParameterMap) -> FidelityReport {
     let stage = Stage::of(map);
+    let selected = super::controls::selected(map);
+    // Count borrowed names once, preserving order and both copies in the report.
+    let mut counts = std::collections::HashMap::with_capacity(map.len());
+    for (name, _) in map.entries() {
+        *counts.entry(name).or_insert(0usize) += 1;
+    }
     FidelityReport {
         assessments: map
             .entries()
             .map(|(name, values)| ParameterAssessment {
                 name: name.to_string(),
                 values: values.to_vec(),
-                disposition: classify(map, stage, name, values),
+                disposition: if counts[name] > 1 {
+                    Disposition::RefusedByName {
+                        reason: "duplicate parameter entries are ambiguous",
+                    }
+                } else {
+                    classify(map, stage, selected, name, values)
+                },
             })
             .collect(),
     }
@@ -143,14 +155,18 @@ const RESAMPLE_REASON: &str =
 fn classify(
     map: &ParameterMap,
     stage: Stage,
+    selected: bool,
     name: &str,
     values: &[ParameterValue],
 ) -> Disposition {
+    if let Some(disposition) = super::controls::classify(map, selected, name, values) {
+        return disposition;
+    }
     match name {
         // Component selectors and execution inputs.
         "Transform" => classify_transform(values),
         "Metric" => classify_metric(stage, values),
-        "Optimizer" => classify_optimizer(values),
+        "Optimizer" => classify_optimizer(map, values),
         "Interpolator" => classify_interpolator(map, values),
         "ResampleInterpolator" => classify_resample_interpolator(map, values),
         "Resampler" => match first_text(values) {
@@ -385,14 +401,20 @@ fn classify_metric(stage: Stage, values: &[ParameterValue]) -> Disposition {
     worst
 }
 
-fn classify_optimizer(values: &[ParameterValue]) -> Disposition {
+fn classify_optimizer(map: &ParameterMap, values: &[ParameterValue]) -> Disposition {
+    if values.len() != 1 {
+        return invalid();
+    }
     match first_text(values) {
         Some(
             "AdaptiveStochasticGradientDescent" | "StandardGradientDescent" | "GradientDescent"
             | "RegularStepGradientDescent",
-        ) => Disposition::Applied,
+        ) => Disposition::RecognizedNotApplied {
+            reason: "the stage runs its existing engine, not the named elastix descent algorithm",
+        },
+        Some("QuasiNewtonLBFGS") if super::controls::supported(map) => Disposition::Applied,
         Some("QuasiNewtonLBFGS") => Disposition::RefusedByName {
-            reason: "quasi-Newton optimizers are not part of these engines; optimizer supply is tracked in #1851",
+            reason: "Daedalus requires translation or affine and a single differentiable Mattes MI metric",
         },
         Some("FullSearch") => Disposition::RefusedByName {
             reason: "exhaustive search exists only for rigid pose seeding (classical::rigid_search), not as a stage optimizer",
@@ -421,7 +443,8 @@ fn classify_interpolator(map: &ParameterMap, values: &[ParameterValue]) -> Dispo
             }
         }
         Some("NearestNeighborInterpolator") => Disposition::RefusedByName {
-            reason: "the classical engine does not sample with nearest-neighbour during optimization",
+            reason:
+                "the classical engine does not sample with nearest-neighbour during optimization",
         },
         Some(_) => Disposition::RefusedByName {
             reason: "no ritk counterpart for this interpolator",

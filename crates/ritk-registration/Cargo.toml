@@ -19,6 +19,7 @@ direct-parzen = []
 serde = ["dep:serde"]
 
 [dependencies]
+daedalus = { package = "daedalus-optim", git = "https://github.com/ryancinsight/daedalus.git", rev = "3da9064e8d0aa9a7046bb3392adffe0f3d3def78", version = "=0.1.0" }
 ritk-core = { path = "../ritk-core", version = "0.16.0" }
 ritk-image = { path = "../ritk-image", version = "0.10.1" }
 ritk-spatial = { workspace = true }
@@ -44,6 +45,11 @@ coeus-autograd = { workspace = true }
 coeus-nn = { workspace = true }
 coeus-optim = { workspace = true }
 serde = { workspace = true, optional = true }
+
+# Standalone browser builds need the rand 0.9 platform backend even
+# when ritk-io and ritk-snap are absent from the feature graph.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { workspace = true, features = ["wasm_js"] }
 
 [dev-dependencies]
 tyche-core.workspace = true

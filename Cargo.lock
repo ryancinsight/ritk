@@ -318,7 +318,7 @@ dependencies = [
  "eunomia",
  "hermes-simd",
  "leto 0.55.2",
- "leto-ops",
+ "leto-ops 0.56.1",
  "mnemosyne-memory 0.11.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "moirai-runtime",
  "once_cell",
@@ -980,7 +980,7 @@ dependencies = [
  "coeus-sparse",
  "coeus-tensor",
  "eunomia",
- "leto-ops",
+ "leto-ops 0.56.1",
  "mnemosyne-memory 0.11.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "smallvec",
  "thiserror 2.0.21",
@@ -1009,7 +1009,7 @@ checksum = "58c32111bb90f105e22ace78b10e7ebb8d331f29249b8959bf49f0fe6b56eafe"
 dependencies = [
  "coeus-core",
  "leto 0.55.2",
- "leto-ops",
+ "leto-ops 0.56.1",
 ]
 
 [[package]]
@@ -1023,7 +1023,7 @@ dependencies = [
  "coeus-cpu",
  "coeus-ops",
  "coeus-tensor",
- "leto-ops",
+ "leto-ops 0.56.1",
  "smallvec",
  "thiserror 2.0.21",
 ]
@@ -1041,7 +1041,7 @@ dependencies = [
  "coeus-tensor",
  "eunomia",
  "leto 0.55.2",
- "leto-ops",
+ "leto-ops 0.56.1",
  "smallvec",
  "thiserror 2.0.21",
 ]
@@ -1057,7 +1057,7 @@ dependencies = [
  "coeus-ops",
  "coeus-tensor",
  "leto 0.55.2",
- "leto-ops",
+ "leto-ops 0.56.1",
  "thiserror 2.0.21",
 ]
 
@@ -1509,6 +1509,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "daedalus-optim"
+version = "0.1.0"
+source = "git+https://github.com/ryancinsight/daedalus.git?rev=3da9064e8d0aa9a7046bb3392adffe0f3d3def78#3da9064e8d0aa9a7046bb3392adffe0f3d3def78"
+dependencies = [
+ "eunomia",
+ "leto-ops 0.60.0",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -3288,6 +3298,7 @@ checksum = "351884bffb1f8b9cda90dd03d21780d15deba3f1d61ce8710e7fdf5fd577f731"
 dependencies = [
  "aequitas 0.14.1",
  "eunomia",
+ "mnemosyne-memory 0.11.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "serde",
  "thiserror 2.0.21",
 ]
@@ -3305,6 +3316,20 @@ dependencies = [
  "moirai-runtime",
  "serde",
  "themis-topology 0.11.6 (registry+https://github.com/rust-lang/crates.io-index)",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "leto-ops"
+version = "0.60.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6b67910fff9e5b5247c6f4c2c4bfa784916249b09f08a3610143ef6862b5c58c"
+dependencies = [
+ "aequitas 0.14.1",
+ "eunomia",
+ "hermes-simd",
+ "leto 0.56.1",
+ "serde",
  "thiserror 2.0.21",
 ]
 
@@ -6182,7 +6207,7 @@ dependencies = [
  "apollo-sht",
  "coeus-optim",
  "leto 0.55.2",
- "leto-ops",
+ "leto-ops 0.56.1",
  "rand 0.9.5",
  "ritk-connectome",
  "ritk-diffusion-scheme",
@@ -6227,7 +6252,7 @@ dependencies = [
  "gaia-mesh",
  "image",
  "leto 0.55.2",
- "leto-ops",
+ "leto-ops 0.56.1",
  "mnemosyne-memory 0.11.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "moirai-runtime",
  "rand 0.9.5",
@@ -6463,7 +6488,7 @@ dependencies = [
  "consus-io",
  "consus-onnx",
  "eunomia",
- "leto-ops",
+ "leto-ops 0.56.1",
  "mockito",
  "reqwest",
  "serde",
@@ -6596,11 +6621,13 @@ dependencies = [
  "coeus-optim",
  "coeus-tensor",
  "criterion",
+ "daedalus-optim",
  "eunomia",
  "gaia-mesh",
+ "getrandom 0.3.4",
  "image",
  "leto 0.55.2",
- "leto-ops",
+ "leto-ops 0.56.1",
  "moirai-runtime",
  "proptest",
  "rand 0.9.5",
@@ -6637,7 +6664,7 @@ dependencies = [
  "criterion",
  "image",
  "leto 0.55.2",
- "leto-ops",
+ "leto-ops 0.56.1",
  "mnemosyne-memory 0.11.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "moirai-runtime",
  "ritk-core",
@@ -6723,7 +6750,7 @@ dependencies = [
  "eunomia",
  "gaia-cartesian 0.6.1",
  "leto 0.55.2",
- "leto-ops",
+ "leto-ops 0.56.1",
  "moirai-parallel 0.14.0",
  "serde",
  "thiserror 2.0.21",

@@ -11,7 +11,7 @@ mod conditioned;
 mod derivative;
 mod overlap;
 
-pub(super) use overlap::Objective;
+pub(crate) use overlap::Objective;
 pub use overlap::OverlapScore;
 
 pub use conditioned::SpatiallyConditionedMutualInformationMetric;
