@@ -34,11 +34,14 @@ fn refused_names(fixture: &str) -> Vec<String> {
 #[test]
 fn affine_fixture_accounting() {
     let report = by_name(AFFINE_FIXTURE);
+    assert!(matches!(
+        report["Optimizer"],
+        Disposition::RecognizedNotApplied { .. }
+    ));
     // Applied: the parameters execution genuinely consumes.
     for name in [
         "Transform",
         "Metric",
-        "Optimizer",
         "HowToCombineTransforms",
         "NumberOfResolutions",
         "MaximumNumberOfIterations",
@@ -76,9 +79,12 @@ fn affine_fixture_accounting() {
 #[test]
 fn bspline_fixture_accounting() {
     let report = by_name(BSPLINE_FIXTURE);
+    assert!(matches!(
+        report["Optimizer"],
+        Disposition::RecognizedNotApplied { .. }
+    ));
     for name in [
         "Transform",
-        "Optimizer",
         "HowToCombineTransforms",
         "NumberOfResolutions",
         "MaximumNumberOfIterations",
@@ -125,10 +131,14 @@ fn non_halving_grid_schedule_is_recognized_not_applied() {
 
 #[test]
 fn unknown_parameters_are_refused_by_name_not_dropped() {
-    let map = ParameterMap::parse("(Transform \"AffineTransform\") (FrobnicateLevel 3)")
-        .expect("parses");
+    let map =
+        ParameterMap::parse("(Transform \"AffineTransform\") (FrobnicateLevel 3)").expect("parses");
     let report = fidelity_report(&map);
-    assert_eq!(report.assessments.len(), 2, "the unknown entry stays in the accounting");
+    assert_eq!(
+        report.assessments.len(),
+        2,
+        "the unknown entry stays in the accounting"
+    );
     let refusal = report.first_refusal().expect("a refusal is recorded");
     assert_eq!(refusal.name, "FrobnicateLevel");
 }
@@ -137,9 +147,18 @@ fn unknown_parameters_are_refused_by_name_not_dropped() {
 fn unsupported_component_values_are_refused_by_name() {
     for (text, name) in [
         ("(Transform \"SimilarityTransform\")", "Transform"),
-        ("(Transform \"AffineTransform\") (Optimizer \"QuasiNewtonLBFGS\")", "Optimizer"),
-        ("(Transform \"AffineTransform\") (Metric \"AdvancedKappaStatistic\")", "Metric"),
-        ("(Transform \"AffineTransform\") (Interpolator \"NearestNeighborInterpolator\")", "Interpolator"),
+        (
+            "(Transform \"AffineTransform\") (Optimizer \"Simplex\")",
+            "Optimizer",
+        ),
+        (
+            "(Transform \"AffineTransform\") (Metric \"AdvancedKappaStatistic\")",
+            "Metric",
+        ),
+        (
+            "(Transform \"AffineTransform\") (Interpolator \"NearestNeighborInterpolator\")",
+            "Interpolator",
+        ),
     ] {
         let map = ParameterMap::parse(text).expect("parses");
         let report = fidelity_report(&map);

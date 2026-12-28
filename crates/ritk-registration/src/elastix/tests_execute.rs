@@ -62,7 +62,11 @@ fn shifted(volume: &Array3<f64>, shift_xyz: [i32; 3]) -> Array3<f64> {
 }
 
 fn mean_abs_diff(a: &Array3<f64>, b: &Array3<f64>) -> f64 {
-    a.iter().zip(b.iter()).map(|(x, y)| (x - y).abs()).sum::<f64>() / a.len() as f64
+    a.iter()
+        .zip(b.iter())
+        .map(|(x, y)| (x - y).abs())
+        .sum::<f64>()
+        / a.len() as f64
 }
 
 const TRANSLATION_MAP: &str = "\
@@ -91,9 +95,14 @@ fn translation_registration_from_a_parameter_map() {
 
     let section = &outcome.transform.sections[0];
     assert_eq!(section.get_text("Transform"), Some("TranslationTransform"));
-    let params = section.get_numbers("TransformParameters").expect("parameters");
+    let params = section
+        .get_numbers("TransformParameters")
+        .expect("parameters");
     for (got, want) in params.iter().zip([2.0, -1.0, 1.0]) {
-        assert!((got - want).abs() < 0.3, "recovered {params:?}, wanted ~(2, -1, 1)");
+        assert!(
+            (got - want).abs() < 0.3,
+            "recovered {params:?}, wanted ~(2, -1, 1)"
+        );
     }
     // And the stored map warps moving onto fixed.
     let warped = transformix(&moving, &outcome.transform).expect("applies");
@@ -224,16 +233,19 @@ fn physical_grid_spacing_converts_through_image_spacing() {
 ",
     )
     .expect("parses");
-    let outcome = register_with_spacing(&fixed, &moving, &[map], [2.0, 2.0, 2.0])
-        .expect("registers");
+    let outcome =
+        register_with_spacing(&fixed, &moving, &[map], [2.0, 2.0, 2.0]).expect("registers");
     assert_eq!(
         outcome.transform.sections[0].get_numbers("GridSize"),
         Some(vec![5.0, 5.0, 5.0]),
         "16 physical units at spacing 2 is an 8-voxel grid"
     );
     // A fractional voxel spacing is refused, not rounded.
-    let err = register_with_spacing(&fixed, &moving, &[ParameterMap::parse(
-        "\
+    let err = register_with_spacing(
+        &fixed,
+        &moving,
+        &[ParameterMap::parse(
+            "\
 (Transform \"BSplineTransform\")
 (Metric \"AdvancedNormalizedCorrelation\")
 (Optimizer \"AdaptiveStochasticGradientDescent\")
@@ -241,9 +253,11 @@ fn physical_grid_spacing_converts_through_image_spacing() {
 (FinalGridSpacingInPhysicalUnits 10.0)
 (MaximumNumberOfIterations 5)
 ",
+        )
+        .expect("parses")],
+        [3.0, 3.0, 3.0],
     )
-    .expect("parses")], [3.0, 3.0, 3.0])
-    .unwrap_err();
+    .expect_err("unsupported or malformed input must fail");
     assert!(err.to_string().contains("FinalGridSpacing"), "{err}");
 }
 
@@ -257,24 +271,25 @@ fn refused_maps_fail_by_name_before_running() {
         "(Transform \"AffineTransform\") (Metric \"AdvancedMeanSquares\") (Optimizer \"AdaptiveStochasticGradientDescent\")",
     )
     .expect("parses");
-    let err = register(&fixed, &moving, &[map]).unwrap_err();
+    let err =
+        register(&fixed, &moving, &[map]).expect_err("unsupported or malformed input must fail");
     assert!(err.to_string().contains("AdvancedMeanSquares"), "{err}");
 
     // An optimizer outside the wired set.
-    let map = ParameterMap::parse(
-        "(Transform \"AffineTransform\") (Optimizer \"QuasiNewtonLBFGS\")",
-    )
-    .expect("parses");
-    let err = register(&fixed, &moving, &[map]).unwrap_err();
-    assert!(err.to_string().contains("QuasiNewtonLBFGS"), "{err}");
+    let map = ParameterMap::parse("(Transform \"AffineTransform\") (Optimizer \"Simplex\")")
+        .expect("parses");
+    let err =
+        register(&fixed, &moving, &[map]).expect_err("unsupported or malformed input must fail");
+    assert!(err.to_string().contains("Simplex"), "{err}");
 
     // The model-zoo B-spline fixture names Mattes MI, which the FFD
     // engine cannot optimize (and an order-3 B-spline interpolator):
     // registration refuses it by name — the fidelity tests pin the
     // full refused set.
-    let fixture = ParameterMap::parse(include_str!("fixtures/parameters_bspline.txt"))
-        .expect("parses");
-    let err = register(&fixed, &moving, &[fixture]).unwrap_err();
+    let fixture =
+        ParameterMap::parse(include_str!("fixtures/parameters_bspline.txt")).expect("parses");
+    let err = register(&fixed, &moving, &[fixture])
+        .expect_err("unsupported or malformed input must fail");
     let message = err.to_string();
     assert!(
         message.contains("Metric") || message.contains("Interpolator"),
@@ -282,11 +297,10 @@ fn refused_maps_fail_by_name_before_running() {
     );
 
     // An unknown parameter is refused by name, not dropped.
-    let map = ParameterMap::parse(
-        "(Transform \"TranslationTransform\") (FrobnicateLevel 3)",
-    )
-    .expect("parses");
-    let err = register(&fixed, &moving, &[map]).unwrap_err();
+    let map = ParameterMap::parse("(Transform \"TranslationTransform\") (FrobnicateLevel 3)")
+        .expect("parses");
+    let err =
+        register(&fixed, &moving, &[map]).expect_err("unsupported or malformed input must fail");
     assert!(err.to_string().contains("FrobnicateLevel"), "{err}");
 }
 

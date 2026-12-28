@@ -36,7 +36,10 @@ fn serialization_round_trips_both_fixtures() {
         let map = ParameterMap::parse(fixture).expect("fixture parses");
         let text = map.to_elastix_string();
         let reparsed = ParameterMap::parse(&text).expect("serialized form parses");
-        assert_eq!(map, reparsed, "parse -> serialize -> parse must be lossless");
+        assert_eq!(
+            map, reparsed,
+            "parse -> serialize -> parse must be lossless"
+        );
     }
 }
 
@@ -53,9 +56,15 @@ fn comments_and_blank_lines_are_ignored() {
 #[test]
 fn bare_words_and_numbers_keep_their_kinds() {
     let map = ParameterMap::parse("(A true) (B -1.5e2) (C word) (D 250)").expect("parses");
-    assert_eq!(map.get("A"), Some(&[ParameterValue::Text("true".into())][..]));
+    assert_eq!(
+        map.get("A"),
+        Some(&[ParameterValue::Text("true".into())][..])
+    );
     assert_eq!(map.get_number("B"), Some(-150.0));
-    assert_eq!(map.get("C"), Some(&[ParameterValue::Text("word".into())][..]));
+    assert_eq!(
+        map.get("C"),
+        Some(&[ParameterValue::Text("word".into())][..])
+    );
     assert_eq!(map.get_number("D"), Some(250.0));
     // A numeric token has no text form; lookups must not invent one.
     assert_eq!(map.get_text("D"), None);
@@ -63,15 +72,23 @@ fn bare_words_and_numbers_keep_their_kinds() {
 
 #[test]
 fn malformed_text_is_a_parse_error_with_a_line() {
-    let unterminated = ParameterMap::parse("(Transform \"AffineTransform\"\n").unwrap_err();
-    assert!(unterminated.to_string().contains("line 2"), "{unterminated}");
+    let unterminated = ParameterMap::parse("(Transform \"AffineTransform\"\n")
+        .expect_err("unsupported or malformed input must fail");
+    assert!(
+        unterminated.to_string().contains("line 2"),
+        "{unterminated}"
+    );
 
-    let stray = ParameterMap::parse("Transform \"AffineTransform\"").unwrap_err();
+    let stray = ParameterMap::parse("Transform \"AffineTransform\"")
+        .expect_err("unsupported or malformed input must fail");
     assert!(stray.to_string().contains("line 1"), "{stray}");
 
-    let unterminated_string = ParameterMap::parse("(Transform \"Affine)").unwrap_err();
+    let unterminated_string = ParameterMap::parse("(Transform \"Affine)")
+        .expect_err("unsupported or malformed input must fail");
     assert!(
-        unterminated_string.to_string().contains("unterminated string"),
+        unterminated_string
+            .to_string()
+            .contains("unterminated string"),
         "{unterminated_string}"
     );
 }

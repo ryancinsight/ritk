@@ -52,12 +52,12 @@ impl Section {
                 reason: "only transform composition is implemented, not addition".to_string(),
             });
         }
-        let name = section.get_text("Transform").ok_or_else(|| {
-            ElastixError::InvalidParameter {
+        let name = section
+            .get_text("Transform")
+            .ok_or_else(|| ElastixError::InvalidParameter {
                 parameter: "Transform".to_string(),
                 reason: "transform section has no (Transform ...) entry".to_string(),
-            }
-        })?;
+            })?;
         match name {
             "AffineTransform" | "EulerTransform" | "TranslationTransform" => {
                 Ok(Self::Affine(affine_matrix(name, section)?))
@@ -104,7 +104,10 @@ pub(super) fn affine_matrix(name: &str, section: &ParameterMap) -> Result<Affine
         None => [0.0; 3],
     };
     let (a, t) = match (name, params.len()) {
-        ("TranslationTransform", 3) => ([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], [params[0], params[1], params[2]]),
+        ("TranslationTransform", 3) => (
+            [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            [params[0], params[1], params[2]],
+        ),
         ("AffineTransform", 12) => (
             [
                 [params[0], params[1], params[2]],
@@ -235,8 +238,8 @@ impl BSplineGrid {
                         continue;
                     }
                     let weight = per_axis[0].1[dx] * per_axis[1].1[dy] * per_axis[2].1[dz];
-                    let flat = (iz as usize * self.size[1] + iy as usize) * self.size[0]
-                        + ix as usize;
+                    let flat =
+                        (iz as usize * self.size[1] + iy as usize) * self.size[0] + ix as usize;
                     for component in 0..3 {
                         out[component] += weight * self.cp[component][flat];
                     }
@@ -248,10 +251,12 @@ impl BSplineGrid {
 }
 
 fn required_numbers(section: &ParameterMap, name: &str, arity: usize) -> Result<Vec<f64>> {
-    let values = section.get_numbers(name).ok_or_else(|| ElastixError::InvalidParameter {
-        parameter: name.to_string(),
-        reason: format!("transform section needs a numeric ({name} ...) entry"),
-    })?;
+    let values = section
+        .get_numbers(name)
+        .ok_or_else(|| ElastixError::InvalidParameter {
+            parameter: name.to_string(),
+            reason: format!("transform section needs a numeric ({name} ...) entry"),
+        })?;
     if values.len() != arity {
         return Err(ElastixError::InvalidParameter {
             parameter: name.to_string(),

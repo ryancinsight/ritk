@@ -1,5 +1,5 @@
 //! Transform parameter maps: the serializable output of a
-//! registration and the input to [`super::transformix`].
+//! registration and the input to [`super::transformix()`].
 //!
 //! A transform map is a chain of *sections*, one [`ParameterMap`] per
 //! transform, in **application order**: the first section is applied
@@ -106,7 +106,10 @@ fn boilerplate(section: &mut ParameterMap, source: &ParameterMap) {
     section.set("HowToCombineTransforms", vec!["Compose".into()]);
     match source.get("ResampleInterpolator") {
         Some(values) => section.set("ResampleInterpolator", values.to_vec()),
-        None => section.set("ResampleInterpolator", vec!["FinalLinearInterpolator".into()]),
+        None => section.set(
+            "ResampleInterpolator",
+            vec!["FinalLinearInterpolator".into()],
+        ),
     }
     for name in ["FinalBSplineInterpolationOrder", "DefaultPixelValue"] {
         if let Some(values) = source.get(name) {
@@ -123,11 +126,15 @@ pub(super) fn affine_family_section(
     center: Option<[f64; 3]>,
     source: &ParameterMap,
 ) -> ParameterMap {
-    let mut section = ParameterMap::new();
+    let mut section = ParameterMap::with_capacity(14);
     section.set("Transform", vec![transform_name.into()]);
     section.set(
         "TransformParameters",
-        parameters.iter().copied().map(ParameterValue::from).collect(),
+        parameters
+            .iter()
+            .copied()
+            .map(ParameterValue::from)
+            .collect(),
     );
     boilerplate(&mut section, source);
     if let Some(center) = center {
@@ -150,11 +157,11 @@ pub(super) fn bspline_section(
     grid_origin_xyz: [f64; 3],
     source: &ParameterMap,
 ) -> ParameterMap {
-    let mut section = ParameterMap::new();
+    let mut section = ParameterMap::with_capacity(19);
     section.set("Transform", vec!["BSplineTransform".into()]);
-    let mut parameters = Vec::new();
-    for block in &cp_blocks_xyz {
-        parameters.extend(block.iter().copied().map(ParameterValue::from));
+    let mut parameters = Vec::with_capacity(cp_blocks_xyz.iter().map(Vec::len).sum());
+    for block in cp_blocks_xyz {
+        parameters.extend(block.into_iter().map(ParameterValue::from));
     }
     section.set("TransformParameters", parameters);
     boilerplate(&mut section, source);

@@ -92,6 +92,12 @@ impl ParameterMap {
         Self::default()
     }
 
+    pub(super) fn with_capacity(n: usize) -> Self {
+        Self {
+            entries: Vec::with_capacity(n),
+        }
+    }
+
     /// Parse elastix parameter-file text.
     ///
     /// # Errors
@@ -337,7 +343,12 @@ impl Lexer<'_> {
             });
         }
         match token.parse::<f64>() {
-            Ok(number) if token.chars().next().is_some_and(|c| c.is_ascii_digit() || c == '-' || c == '+' || c == '.') => {
+            Ok(number)
+                if token
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_digit() || c == '-' || c == '+' || c == '.') =>
+            {
                 Ok(ParameterValue::Number(number))
             }
             _ => Ok(ParameterValue::Text(token)),

@@ -95,7 +95,10 @@ fn transformix_resample_matches_the_direct_resampler() {
         ]),
     )
     .expect("resamples");
-    assert_eq!(warped, direct, "the map path and the direct path are the same resample");
+    assert_eq!(
+        warped, direct,
+        "the map path and the direct path are the same resample"
+    );
 }
 
 #[test]
@@ -113,7 +116,10 @@ fn bspline_section_matches_the_ffd_warp_path() {
     };
     let (cp_x, cp_y, cp_z) = (cp(0.0, 0.30), cp(1.3, 0.20), cp(2.1, 0.10));
     let mut source = ParameterMap::new();
-    source.set("ResampleInterpolator", vec!["FinalLinearInterpolator".into()]);
+    source.set(
+        "ResampleInterpolator",
+        vec!["FinalLinearInterpolator".into()],
+    );
     let section = bspline_section(
         [cp_x.clone(), cp_y.clone(), cp_z.clone()],
         [ctrl_dims[2], ctrl_dims[1], ctrl_dims[0]],
@@ -122,11 +128,8 @@ fn bspline_section_matches_the_ffd_warp_path() {
         &source,
     );
     let map = TransformParameterMap::single(section);
-    let volume = Array3::from_shape_vec(
-        dims,
-        moving.iter().map(|&v| f64::from(v)).collect(),
-    )
-    .expect("shape matches");
+    let volume = Array3::from_shape_vec(dims, moving.iter().map(|&v| f64::from(v)).collect())
+        .expect("shape matches");
     let warped = transformix(&volume, &map).expect("applies");
 
     let f32_of = |v: &[f64]| v.iter().map(|&x| x as f32).collect::<Vec<f32>>();
@@ -145,7 +148,9 @@ fn bspline_section_matches_the_ffd_warp_path() {
         for y in 3..9 {
             for x in 3..9 {
                 let flat = (z * dims[1] + y) * dims[2] + x;
-                let diff = (warped.get([z, y, x]).copied().unwrap() - f64::from(reference[flat])).abs();
+                let diff = (warped.get([z, y, x]).copied().expect("in-bounds sample")
+                    - f64::from(reference[flat]))
+                .abs();
                 assert!(diff < 1e-3, "voxel ({z},{y},{x}) differs by {diff}");
             }
         }
@@ -155,7 +160,10 @@ fn bspline_section_matches_the_ffd_warp_path() {
 #[test]
 fn default_pixel_value_fills_unsupported_samples() {
     let moving = patterned_volume();
-    for interpolator in ["FinalLinearInterpolator", "FinalNearestNeighborInterpolator"] {
+    for interpolator in [
+        "FinalLinearInterpolator",
+        "FinalNearestNeighborInterpolator",
+    ] {
         let text = format!(
             "(Transform \"TranslationTransform\")\n\
              (TransformParameters 100 0 0)\n\
@@ -181,7 +189,8 @@ fn unsupported_resampling_and_chaining_are_refused_by_name() {
          (FinalBSplineInterpolationOrder 3)\n",
     )
     .expect("parses");
-    let err = transformix(&moving, &bspline_resample).unwrap_err();
+    let err = transformix(&moving, &bspline_resample)
+        .expect_err("unsupported or malformed input must fail");
     assert!(err.to_string().contains("ResampleInterpolator"), "{err}");
 
     let chained = TransformParameterMap::parse(
@@ -190,9 +199,10 @@ fn unsupported_resampling_and_chaining_are_refused_by_name() {
          (TransformParameters 1 0 0)\n",
     )
     .expect("parses");
-    let err = transformix(&moving, &chained).unwrap_err();
+    let err = transformix(&moving, &chained).expect_err("unsupported or malformed input must fail");
     assert!(
-        err.to_string().contains("InitialTransformParametersFileName"),
+        err.to_string()
+            .contains("InitialTransformParametersFileName"),
         "{err}"
     );
 }

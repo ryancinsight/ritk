@@ -108,11 +108,29 @@ pub fn transformix(moving: &Array3<f64>, map: &TransformParameterMap) -> Result<
         return Ok(moving.clone());
     }
     let sections = parse_sections(map)?;
-    let settings = resample_settings(map)?;
+    resample(moving, &sections, resample_settings(map)?)
+}
+
+pub(super) fn intermediate(moving: &Array3<f64>, sections: &[Section]) -> Result<Array3<f64>> {
+    resample(
+        moving,
+        sections,
+        ResampleSettings {
+            nearest: false,
+            default_value: 0.,
+        },
+    )
+}
+
+fn resample(
+    moving: &Array3<f64>,
+    sections: &[Section],
+    settings: ResampleSettings,
+) -> Result<Array3<f64>> {
     if sections.iter().all(|s| matches!(s, Section::Affine(_))) {
         // One composed matrix through the crate's existing resamplers.
         let mut total = AffineTransform::IDENTITY;
-        for section in &sections {
+        for section in sections {
             let Section::Affine(matrix) = section else {
                 unreachable!("checked above");
             };
@@ -120,7 +138,7 @@ pub fn transformix(moving: &Array3<f64>, map: &TransformParameterMap) -> Result<
         }
         return Ok(resample_affine(moving, &total, &settings));
     }
-    resample_general(moving, &sections, &settings)
+    resample_general(moving, sections, &settings)
 }
 
 /// `outer ∘ inner` for homogeneous matrices acting on `(x, y, z, 1)`.
@@ -150,23 +168,20 @@ fn resample_affine(
         let support = apply_transform(&shifted, total);
         return fill_unsupported(&warped, &support, settings.default_value);
     }
-    let template = Array3::zeros(moving.shape());
-    let warped = resample_linear(moving, &template, total).unwrap_or(template);
+    let warped =
+        resample_linear(moving, moving, total).unwrap_or_else(|| Array3::zeros(moving.shape()));
     if settings.default_value == 0.0 {
         return warped;
     }
     let shifted = shifted_volume(moving, 1.0);
-    let template = Array3::zeros(moving.shape());
-    let support = resample_linear(&shifted, &template, total).unwrap_or(template);
+    let support =
+        resample_linear(&shifted, moving, total).unwrap_or_else(|| Array3::zeros(moving.shape()));
     fill_unsupported(&warped, &support, settings.default_value)
 }
 
 fn shifted_volume(volume: &Array3<f64>, delta: f64) -> Array3<f64> {
-    Array3::from_shape_vec(
-        volume.shape(),
-        volume.iter().map(|v| v + delta).collect(),
-    )
-    .expect("same shape")
+    Array3::from_shape_vec(volume.shape(), volume.iter().map(|v| v + delta).collect())
+        .expect("same shape")
 }
 
 /// Both resamplers are linear operators that return 0 outside the

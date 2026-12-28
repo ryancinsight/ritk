@@ -27,7 +27,8 @@ pub(super) fn pyramid_schedule(map: &ParameterMap) -> Result<Vec<[usize; 3]>> {
         (None, Some(_), None) | (None, None, Some(_)) => {
             return Err(ElastixError::InvalidParameter {
                 parameter: "ImagePyramidSchedule".to_string(),
-                reason: "a fixed or moving pyramid schedule was given without the other".to_string(),
+                reason: "a fixed or moving pyramid schedule was given without the other"
+                    .to_string(),
             });
         }
         (None, None, None) => None,
@@ -37,17 +38,18 @@ pub(super) fn pyramid_schedule(map: &ParameterMap) -> Result<Vec<[usize; 3]>> {
         .map_or(usize::MAX, |v| v.max(0.0) as usize);
     match values {
         None => {
-            let count = if resolutions == usize::MAX { 1 } else { resolutions };
+            let count = if resolutions == usize::MAX {
+                1
+            } else {
+                resolutions
+            };
             Ok(vec![[1; 3]; count.max(1)])
         }
         Some(values) => {
             if values.len() % 3 != 0 {
                 return Err(ElastixError::InvalidParameter {
                     parameter: "ImagePyramidSchedule".to_string(),
-                    reason: format!(
-                        "schedule has {} values, not a multiple of 3",
-                        values.len()
-                    ),
+                    reason: format!("schedule has {} values, not a multiple of 3", values.len()),
                 });
             }
             let count = values.len() / 3;
@@ -115,7 +117,11 @@ pub(super) fn downsample(volume: &Array3<f64>, factors_xyz: [usize; 3]) -> Array
 /// (`to_coarse = true`) or back on the full grid. With per-axis
 /// factors `f` and `D = diag(f)`: `A' = D⁻¹AD`, `t' = D⁻¹t` coarsening,
 /// and the inverse relations refining.
-pub(super) fn rescale_transform(transform: AffineTransform, factors_xyz: [usize; 3], to_coarse: bool) -> AffineTransform {
+pub(super) fn rescale_transform(
+    transform: AffineTransform,
+    factors_xyz: [usize; 3],
+    to_coarse: bool,
+) -> AffineTransform {
     if factors_xyz == [1, 1, 1] {
         return transform;
     }
@@ -142,4 +148,3 @@ pub(super) fn rescale_transform(transform: AffineTransform, factors_xyz: [usize;
     }
     AffineTransform(out)
 }
-
