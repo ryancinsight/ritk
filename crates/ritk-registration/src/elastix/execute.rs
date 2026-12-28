@@ -23,10 +23,11 @@
 use super::error::{ElastixError, Result};
 use super::pyramid::{downsample, pyramid_schedule, rescale_transform};
 use super::parameter_map::ParameterMap;
-use super::transform_map::{affine_family_section, TransformParameterMap};
+use super::transform_map::{affine_family_section, bspline_section, TransformParameterMap};
 use super::section::affine_matrix;
 use super::transformix;
 use super::vocabulary::{fidelity_report, Disposition, FidelityReport, Stage, RESAMPLE_TRIO};
+use crate::bspline_ffd::{BSplineFFDConfig, BSplineFFDRegistration, VolumeDims};
 use crate::classical::engine::ClassicalConfig;
 use crate::classical::{
     HistogramEstimator, ImageRegistration, IntensityRange, MutualInformationMetric,
@@ -339,14 +340,140 @@ fn euler_angles(a: &[[f64; 3]; 3]) -> (f64, f64, f64) {
 // ---------------------------------------------------------------------
 
 fn run_bspline_stage(
-    _fixed: &Array3<f64>,
-    _moving: &Array3<f64>,
-    _map: &ParameterMap,
-    _spacing_xyz: [f64; 3],
-    _fidelity: FidelityReport,
+    fixed: &Array3<f64>,
+    moving: &Array3<f64>,
+    map: &ParameterMap,
+    spacing_xyz: [f64; 3],
+    fidelity: FidelityReport,
 ) -> Result<(ParameterMap, StageReport)> {
-    Err(ElastixError::UnsupportedParameter {
-        parameter: "Transform".to_string(),
-        reason: "BSplineTransform stages are wired in the next commit".to_string(),
+    if map.contains("TransformParameters") {
+        return Err(ElastixError::UnsupportedParameter {
+            parameter: "TransformParameters".to_string(),
+            reason: "B-spline stages cannot take initial TransformParameters in this slice; pass the initial transform as a preceding affine stage".to_string(),
+        });
+    }
+    let name = transform_name(map)?;
+    let resolutions = map
+        .get_number("NumberOfResolutions")
+        .map_or(1, |v| (v.max(1.0)) as usize);
+    let final_spacing = final_grid_spacing_voxels(map, spacing_xyz)?;
+    let schedule = grid_spacing_schedule(map, resolutions)?;
+    let initial_spacing = [
+        final_spacing[0] * schedule[0],
+        final_spacing[1] * schedule[1],
+        final_spacing[2] * schedule[2],
+    ];
+    let shape = fixed.shape();
+    let config = BSplineFFDConfig {
+        // FFD axes are [z, y, x]; elastix parameters are (x, y, z).
+        // The FFD engine's control spacing is a whole number of
+        // voxels; a fractional request is refused, not rounded.
+        initial_control_spacing: [
+            whole_voxel_spacing(initial_spacing[2])?,
+            whole_voxel_spacing(initial_spacing[1])?,
+            whole_voxel_spacing(initial_spacing[0])?,
+        ],
+        num_levels: resolutions,
+        max_iterations_per_level: max_iterations(map),
+        ..BSplineFFDConfig::default()
+    };
+    let fixed_f32: Vec<f32> = fixed.iter().map(|&v| v as f32).collect();
+    let moving_f32: Vec<f32> = moving.iter().map(|&v| v as f32).collect();
+    let result = BSplineFFDRegistration::register(
+        &fixed_f32,
+        &moving_f32,
+        VolumeDims::new(shape),
+        [spacing_xyz[2], spacing_xyz[1], spacing_xyz[0]],
+        &config,
+    )?;
+    let (cp_z, cp_y, cp_x) = result.control_points;
+    let widen = |v: &[f32]| v.iter().map(|&x| f64::from(x)).collect::<Vec<f64>>();
+    let grid = result.control_grid_dims.as_array();
+    let spacing_finest = result.control_spacing;
+    let section = bspline_section(
+        [widen(&cp_x), widen(&cp_y), widen(&cp_z)],
+        [grid[2], grid[1], grid[0]],
+        [spacing_finest[2], spacing_finest[1], spacing_finest[0]],
+        [0.0; 3],
+        map,
+    );
+    Ok((
+        section,
+        StageReport {
+            transform: name,
+            fidelity,
+            resolutions_run: resolutions,
+            iterations: result.num_iterations,
+            final_metric: result.final_metric,
+        },
+    ))
+}
+
+/// The FFD engine takes its control spacing in whole voxels.
+fn whole_voxel_spacing(value: f64) -> Result<usize> {
+    let rounded = value.round();
+    if (value - rounded).abs() > 1e-9 || rounded < 1.0 {
+        return Err(ElastixError::InvalidParameter {
+            parameter: "FinalGridSpacingInPhysicalUnits".to_string(),
+            reason: format!(
+                "initial control spacing {value} is not a whole number of voxels; the FFD engine's control spacing is integral"
+            ),
+        });
+    }
+    Ok(rounded as usize)
+}
+
+/// The final control-grid spacing in voxel units, `(x, y, z)` order:
+/// from `FinalGridSpacingInVoxels` when present, else from
+/// `FinalGridSpacingInPhysicalUnits` (elastix default 10.0) divided by
+/// the image spacing.
+fn final_grid_spacing_voxels(map: &ParameterMap, spacing_xyz: [f64; 3]) -> Result<[f64; 3]> {
+    if let Some(values) = map.get_numbers("FinalGridSpacingInVoxels") {
+        return per_axis(&values, "FinalGridSpacingInVoxels");
+    }
+    let physical = match map.get_numbers("FinalGridSpacingInPhysicalUnits") {
+        Some(values) => per_axis(&values, "FinalGridSpacingInPhysicalUnits")?,
+        None => [10.0; 3],
+    };
+    Ok([
+        physical[0] / spacing_xyz[0],
+        physical[1] / spacing_xyz[1],
+        physical[2] / spacing_xyz[2],
+    ])
+}
+
+/// A scalar-or-3-vector parameter as a per-axis `(x, y, z)` triple.
+fn per_axis(values: &[f64], name: &str) -> Result<[f64; 3]> {
+    match values {
+        [v] => Ok([*v, *v, *v]),
+        [x, y, z] => Ok([*x, *y, *z]),
+        _ => Err(ElastixError::InvalidParameter {
+            parameter: name.to_string(),
+            reason: format!("expected 1 or 3 values, got {}", values.len()),
+        }),
+    }
+}
+
+/// Per-axis first entries of `GridSpacingSchedule` (the multipliers of
+/// the final spacing at the coarsest resolution).
+fn grid_spacing_schedule(map: &ParameterMap, resolutions: usize) -> Result<[f64; 3]> {
+    let Some(values) = map.get_numbers("GridSpacingSchedule") else {
+        // No schedule: the FFD ladder halves from 2^(R-1).
+        let first = (1u32 << (resolutions - 1)) as f64;
+        return Ok([first; 3]);
+    };
+    if values.len() == resolutions {
+        return Ok([values[0]; 3]);
+    }
+    if resolutions > 0 && values.len() == 3 * resolutions {
+        return Ok([values[0], values[1], values[2]]);
+    }
+    Err(ElastixError::InvalidParameter {
+        parameter: "GridSpacingSchedule".to_string(),
+        reason: format!(
+            "schedule has {} values for {resolutions} resolutions (expected {resolutions} or {})",
+            values.len(),
+            3 * resolutions
+        ),
     })
 }
