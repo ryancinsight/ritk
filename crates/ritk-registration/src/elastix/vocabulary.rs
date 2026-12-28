@@ -197,7 +197,7 @@ fn classify(
         },
         "GridSpacingSchedule" => match stage {
             Stage::BSpline => {
-                if grid_schedule_is_halving(map) {
+                if super::pyramid::grid_schedule_is_halving(map) {
                     Disposition::Applied
                 } else {
                     Disposition::RecognizedNotApplied {
@@ -316,27 +316,6 @@ fn classify(
             reason: "not part of the recognized elastix parameter vocabulary; preserved in the model and reported, never dropped",
         },
     }
-}
-
-/// Whether a `GridSpacingSchedule` follows the halving ladder the FFD
-/// engine refines by: entry `r` (scalar per resolution, or per-axis)
-/// must equal entry 0 divided by `2^r`.
-fn grid_schedule_is_halving(map: &ParameterMap) -> bool {
-    let Some(schedule) = map.get_numbers("GridSpacingSchedule") else {
-        return false;
-    };
-    let resolutions = map.get_number("NumberOfResolutions").unwrap_or(1.0) as usize;
-    if resolutions == 0 || schedule.is_empty() || schedule.len() % resolutions != 0 {
-        return false;
-    }
-    let per = schedule.len() / resolutions;
-    (0..resolutions).all(|r| {
-        (0..per).all(|a| {
-            let expected = schedule[a] / (1u32 << r) as f64;
-            let actual = schedule[r * per + a];
-            (actual - expected).abs() <= 1e-6 * expected.abs().max(1.0)
-        })
-    })
 }
 
 fn invalid() -> Disposition {

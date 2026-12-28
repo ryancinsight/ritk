@@ -54,7 +54,8 @@ jobs:
       - name: Compare quality, runtime, allocations and linear memory
         run: |
           set -eo pipefail
-          target/measure | tee paired.log
+          target/measure
+          cat paired.log
           python scripts/qualify_lbfgs/verify.py | tee summary.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

@@ -65,7 +65,12 @@ impl Pairs<'_> {
                 for (x, &f) in self.fixed.data[start..start + nx].iter().enumerate() {
                     let p = [x as f64, y as f64, z as f64];
                     let q = transform_point(&p, transform);
-                    if let Some((m, gradient)) = self.moving.sample::<GRADIENT>(q)
+                    let sample = if GRADIENT {
+                        self.moving.gradient_sample(q)
+                    } else {
+                        self.moving.sample::<false>(q)
+                    };
+                    if let Some((m, gradient)) = sample
                         && self.metric.accepts(f, m)
                     {
                         accept(f, m, p, gradient);

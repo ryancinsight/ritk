@@ -148,3 +148,31 @@ pub(super) fn rescale_transform(
     }
     AffineTransform(out)
 }
+
+/// Whether a `GridSpacingSchedule` follows the halving ladder the FFD
+/// engine refines by: entry `r` (scalar per resolution, or per-axis)
+/// must equal entry 0 divided by `2^r`.
+pub(super) fn grid_schedule_is_halving(map: &ParameterMap) -> bool {
+    let Some(schedule) = map.get_numbers("GridSpacingSchedule") else {
+        return false;
+    };
+    let resolutions = map.get_number("NumberOfResolutions").unwrap_or(1.0) as usize;
+    if resolutions == 0 || schedule.is_empty() || schedule.len() % resolutions != 0 {
+        return false;
+    }
+    let per = schedule.len() / resolutions;
+    if !matches!(per, 1 | 3) {
+        return false;
+    }
+    let mut factor = 1.0;
+    for level in schedule.chunks_exact(per) {
+        for (&first, &actual) in schedule.iter().zip(level) {
+            let expected = first * factor;
+            if !actual.is_finite() || (actual - expected).abs() > 1e-6 * expected.abs().max(1.0) {
+                return false;
+            }
+        }
+        factor *= 0.5;
+    }
+    true
+}

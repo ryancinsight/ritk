@@ -22,6 +22,7 @@
 
 use super::error::{ElastixError, Result};
 use super::parameter_map::{ParameterMap, ParameterValue};
+use crate::types::AffineTransform;
 
 /// An ordered chain of transform sections, in application order.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -118,6 +119,54 @@ fn boilerplate(section: &mut ParameterMap, source: &ParameterMap) {
     }
 }
 
+/// Build the output section for an affine-family stage from the
+/// engine's result matrix, expressing the translation about the fixed
+/// image's centre, as elastix writes it.
+pub(super) fn affine_section_from_matrix(
+    name: &str,
+    matrix: &AffineTransform,
+    fixed_shape: [usize; 3],
+    source: &ParameterMap,
+) -> ParameterMap {
+    let m = matrix.0;
+    let a = [[m[0], m[1], m[2]], [m[4], m[5], m[6]], [m[8], m[9], m[10]]];
+    let t_prime = [m[3], m[7], m[11]];
+    let center = [
+        (fixed_shape[2] - 1) as f64 / 2.0,
+        (fixed_shape[1] - 1) as f64 / 2.0,
+        (fixed_shape[0] - 1) as f64 / 2.0,
+    ];
+    // Stored translation about the centre: t = t' + A·c − c.
+    let t = [
+        t_prime[0] + a[0][0] * center[0] + a[0][1] * center[1] + a[0][2] * center[2] - center[0],
+        t_prime[1] + a[1][0] * center[0] + a[1][1] * center[1] + a[1][2] * center[2] - center[1],
+        t_prime[2] + a[2][0] * center[0] + a[2][1] * center[1] + a[2][2] * center[2] - center[2],
+    ];
+    match name {
+        "TranslationTransform" => affine_family_section(name, &t_prime, None, source),
+        "EulerTransform" => {
+            let (ax, ay, az) = euler_angles(&a);
+            affine_family_section(name, &[ax, ay, az, t[0], t[1], t[2]], Some(center), source)
+        }
+        _ => {
+            let mut params = Vec::with_capacity(12);
+            for row in a {
+                params.extend(row);
+            }
+            params.extend(t);
+            affine_family_section(name, &params, Some(center), source)
+        }
+    }
+}
+
+/// Extract ITK Euler angles (`M = Rz · Ry · Rx`) from a rotation matrix.
+fn euler_angles(a: &[[f64; 3]; 3]) -> (f64, f64, f64) {
+    let ay = (-a[2][0]).clamp(-1.0, 1.0).asin();
+    let ax = a[2][1].atan2(a[2][2]);
+    let az = a[1][0].atan2(a[0][0]);
+    (ax, ay, az)
+}
+
 /// Build an affine-family section (`AffineTransform`, `EulerTransform`,
 /// or `TranslationTransform`) from elastix-order parameters.
 pub(super) fn affine_family_section(
@@ -150,8 +199,8 @@ pub(super) fn affine_family_section(
 /// displacements in elastix block order (x block, y block, z block;
 /// grid points ordered with x fastest); grid geometry is in index
 /// coordinates with elastix's `(x, y, z)` axis order.
-pub(super) fn bspline_section(
-    cp_blocks_xyz: [Vec<f64>; 3],
+pub(super) fn bspline_section<T: Into<f64>>(
+    cp_blocks_xyz: [Vec<T>; 3],
     grid_size_xyz: [usize; 3],
     grid_spacing_xyz: [f64; 3],
     grid_origin_xyz: [f64; 3],
@@ -161,7 +210,7 @@ pub(super) fn bspline_section(
     section.set("Transform", vec!["BSplineTransform".into()]);
     let mut parameters = Vec::with_capacity(cp_blocks_xyz.iter().map(Vec::len).sum());
     for block in cp_blocks_xyz {
-        parameters.extend(block.into_iter().map(ParameterValue::from));
+        parameters.extend(block.into_iter().map(|v| ParameterValue::Number(v.into())));
     }
     section.set("TransformParameters", parameters);
     boilerplate(&mut section, source);

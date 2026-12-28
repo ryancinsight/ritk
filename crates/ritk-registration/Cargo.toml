@@ -19,7 +19,7 @@ direct-parzen = []
 serde = ["dep:serde"]
 
 [dependencies]
-daedalus = { package = "daedalus-optim", git = "https://github.com/ryancinsight/daedalus.git", rev = "3da9064e8d0aa9a7046bb3392adffe0f3d3def78", version = "=0.1.0" }
+daedalus.workspace = true
 ritk-core = { path = "../ritk-core", version = "0.16.0" }
 ritk-image = { path = "../ritk-image", version = "0.10.1" }
 ritk-spatial = { workspace = true }

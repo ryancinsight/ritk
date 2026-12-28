@@ -1,7 +1,9 @@
 unsafe extern "C" {
     fn clock() -> i64;
 }
-fn main() {
+fn main() -> std::io::Result<()> {
+    use std::io::Write;
+    let mut results = std::io::BufWriter::new(std::fs::File::create("paired.log")?);
     for n in [32, 48] {
         for affine in [false, true] {
             let fixed = phantom(n, false, false);
@@ -35,9 +37,10 @@ fn main() {
                     let p = out.transform.sections[0]
                         .get_numbers("TransformParameters")
                         .expect("output");
-                    println!("{n} {affine} {legacy} {rep} {ms:.4} {calls} {peak} {cpu_ms:.4} {} {} {:?} {:?}",s.iterations,s.final_metric,s.lbfgs,p);
+                    writeln!(results, "{n} {affine} {legacy} {rep} {ms:.4} {calls} {peak} {cpu_ms:.4} {} {} {:?} {:?}",s.iterations,s.final_metric,s.lbfgs,p)?;
                 }
             }
         }
     }
+    results.flush()
 }

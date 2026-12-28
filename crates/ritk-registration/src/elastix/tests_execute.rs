@@ -330,3 +330,16 @@ fn chained_affine_then_bspline_stages_compose() {
     let reparsed = TransformParameterMap::parse(&text).expect("reparses");
     assert_eq!(reparsed, outcome.transform);
 }
+
+#[test]
+fn invalid_ffd_level_counts_fail_before_ladder_construction() {
+    let image = blob_volume([8; 3]);
+    for count in ["0", "1.5", "33", "1e20"] {
+        let map = ParameterMap::parse(&format!(
+            "(Transform BSplineTransform)(NumberOfResolutions {count})"
+        ))
+        .expect("valid syntax");
+        let err = register(&image, &image, &[map]).expect_err("invalid FFD level count");
+        assert!(err.to_string().contains("NumberOfResolutions"));
+    }
+}

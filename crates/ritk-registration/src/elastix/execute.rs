@@ -24,7 +24,7 @@ use super::error::{ElastixError, Result};
 use super::parameter_map::ParameterMap;
 use super::pyramid::{downsample, pyramid_schedule, rescale_transform};
 use super::section::affine_matrix;
-use super::transform_map::{affine_family_section, bspline_section, TransformParameterMap};
+use super::transform_map::{affine_section_from_matrix, bspline_section, TransformParameterMap};
 use super::transformix;
 use super::vocabulary::{fidelity_report, Disposition, FidelityReport, Stage, RESAMPLE_TRIO};
 use crate::bspline_ffd::{BSplineFFDConfig, BSplineFFDRegistration, VolumeDims};
@@ -314,54 +314,6 @@ fn data_range(volume: &Array3<f64>, which: &str) -> Result<IntensityRange> {
     })
 }
 
-/// Build the output section for an affine-family stage from the
-/// engine's result matrix, expressing the translation about the fixed
-/// image's centre, as elastix writes it.
-fn affine_section_from_matrix(
-    name: &str,
-    matrix: &AffineTransform,
-    fixed_shape: [usize; 3],
-    source: &ParameterMap,
-) -> ParameterMap {
-    let m = matrix.0;
-    let a = [[m[0], m[1], m[2]], [m[4], m[5], m[6]], [m[8], m[9], m[10]]];
-    let t_prime = [m[3], m[7], m[11]];
-    let center = [
-        (fixed_shape[2] - 1) as f64 / 2.0,
-        (fixed_shape[1] - 1) as f64 / 2.0,
-        (fixed_shape[0] - 1) as f64 / 2.0,
-    ];
-    // Stored translation about the centre: t = t' + A·c − c.
-    let t = [
-        t_prime[0] + a[0][0] * center[0] + a[0][1] * center[1] + a[0][2] * center[2] - center[0],
-        t_prime[1] + a[1][0] * center[0] + a[1][1] * center[1] + a[1][2] * center[2] - center[1],
-        t_prime[2] + a[2][0] * center[0] + a[2][1] * center[1] + a[2][2] * center[2] - center[2],
-    ];
-    match name {
-        "TranslationTransform" => affine_family_section(name, &t_prime, None, source),
-        "EulerTransform" => {
-            let (ax, ay, az) = euler_angles(&a);
-            affine_family_section(name, &[ax, ay, az, t[0], t[1], t[2]], Some(center), source)
-        }
-        _ => {
-            let mut params = Vec::with_capacity(12);
-            for row in a {
-                params.extend(row);
-            }
-            params.extend(t);
-            affine_family_section(name, &params, Some(center), source)
-        }
-    }
-}
-
-/// Extract ITK Euler angles (`M = Rz · Ry · Rx`) from a rotation matrix.
-fn euler_angles(a: &[[f64; 3]; 3]) -> (f64, f64, f64) {
-    let ay = (-a[2][0]).clamp(-1.0, 1.0).asin();
-    let ax = a[2][1].atan2(a[2][2]);
-    let az = a[1][0].atan2(a[0][0]);
-    (ax, ay, az)
-}
-
 // ---------------------------------------------------------------------
 // B-spline stages on the FFD engine
 // ---------------------------------------------------------------------
@@ -380,9 +332,16 @@ fn run_bspline_stage(
         });
     }
     let name = transform_name(map)?;
-    let resolutions = map
-        .get_number("NumberOfResolutions")
-        .map_or(1, |v| (v.max(1.0)) as usize);
+    // The default FFD ladder uses a u32 power of two. Validate before
+    // shifting, computing schedule lengths, or converting either image.
+    let requested = map.get_number("NumberOfResolutions").unwrap_or(1.);
+    if requested.fract() != 0. || !(1.0..=32.0).contains(&requested) {
+        return Err(ElastixError::InvalidParameter {
+            parameter: "NumberOfResolutions".into(),
+            reason: "the FFD ladder requires an integer from 1 through 32".into(),
+        });
+    }
+    let resolutions = requested as usize;
     let final_spacing = final_grid_spacing_voxels(map, spacing_xyz)?;
     let schedule = grid_spacing_schedule(map, resolutions)?;
     let initial_spacing = [
@@ -414,11 +373,10 @@ fn run_bspline_stage(
         &config,
     )?;
     let (cp_z, cp_y, cp_x) = result.control_points;
-    let widen = |v: &[f32]| v.iter().map(|&x| f64::from(x)).collect::<Vec<f64>>();
     let grid = result.control_grid_dims.as_array();
     let spacing_finest = result.control_spacing;
     let section = bspline_section(
-        [widen(&cp_x), widen(&cp_y), widen(&cp_z)],
+        [cp_x, cp_y, cp_z],
         [grid[2], grid[1], grid[0]],
         [spacing_finest[2], spacing_finest[1], spacing_finest[0]],
         [0.0; 3],
@@ -440,7 +398,11 @@ fn run_bspline_stage(
 /// The FFD engine takes its control spacing in whole voxels.
 fn whole_voxel_spacing(value: f64) -> Result<usize> {
     let rounded = value.round();
-    if (value - rounded).abs() > 1e-9 || rounded < 1.0 {
+    if !value.is_finite()
+        || (value - rounded).abs() > 1e-9
+        || rounded < 1.0
+        || rounded >= usize::MAX as f64
+    {
         return Err(ElastixError::InvalidParameter {
             parameter: "FinalGridSpacingInPhysicalUnits".to_string(),
             reason: format!(
