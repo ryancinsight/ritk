@@ -1,0 +1,18 @@
+//! Elastix parameter-map surface (ritk #1859).
+//!
+//! Elastix registrations are driven by *parameter maps*: named text
+//! parameters (`(Transform "AffineTransform")`, per-resolution
+//! schedules, metric and optimizer selections) rather than code. This
+//! module is ritk's counterpart to that contract.
+//!
+//! [`ParameterMap`] parses and serializes the elastix parameter-file
+//! format with named-parameter fidelity: the model preserves every
+//! entry in file order, including parameters ritk does not recognize.
+//! Recognition is the vocabulary layer's job, never the parser's —
+//! nothing is silently dropped.
+
+pub mod error;
+pub mod parameter_map;
+
+pub use error::{ElastixError, Result};
+pub use parameter_map::{ParameterMap, ParameterValue};
