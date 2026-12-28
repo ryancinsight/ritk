@@ -93,6 +93,7 @@ pub struct LinearStencil<T> {
 impl<T: Copy + FloatElement> LinearStencil<T> {
     /// Construct from positive tensor extents and continuous (z,y,x) indices.
     /// Panics on zero or overflowing extents.
+    #[inline]
     #[must_use]
     pub fn new([d, h, w]: [usize; 3], [gz, gy, gx]: [T; 3]) -> Self {
         assert!(d
