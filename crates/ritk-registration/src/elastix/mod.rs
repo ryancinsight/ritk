@@ -13,9 +13,11 @@
 
 pub mod error;
 pub mod parameter_map;
+pub mod vocabulary;
 
 pub use error::{ElastixError, Result};
 pub use parameter_map::{ParameterMap, ParameterValue};
+pub use vocabulary::{fidelity_report, Disposition, FidelityReport, ParameterAssessment};
 
 #[cfg(test)]
 #[path = "tests_parser.rs"]
