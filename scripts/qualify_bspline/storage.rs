@@ -29,7 +29,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             grid_dims: vec![size; 3],
             grid_origin: vec![0.; 3],
             grid_spacing: vec![1.; 3],
-            components: (0..3).map(|c| vec![c as f64 + 0.125; n]).collect(),
+            components: (0..3).map(|c| vec![f64::from(c) + 0.125; n]).collect(),
         })?
         .into_composite();
         let p = [3.125, 4.5, 2.375];
@@ -45,7 +45,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         drop((s, f));
         let before = LIVE.load(Relaxed);
         PEAK.store(before, Relaxed);
-        let back = Subject::<3>::read(File::open(path)?, bytes as usize)?;
+        let back = Subject::<3>::read(File::open(path)?, usize::try_from(bytes)?)?;
         let read_peak = PEAK.load(Relaxed) - before;
         let retained = LIVE.load(Relaxed) - before;
         assert_eq!(

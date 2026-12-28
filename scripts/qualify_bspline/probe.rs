@@ -14,7 +14,10 @@ fn planes(d: usize, n: usize) -> Vec<Vec<f64>> {
         .rev()
         .map(|c| {
             (0..n)
-                .map(|i| (((i * 37 + c * 17) % 251) as f64 - 125.) / 1024.)
+                .map(|i| {
+                    (f64::from(u8::try_from((i * 37 + c * 17) % 251).expect("modulo 251")) - 125.)
+                        / 1024.
+                })
                 .collect()
         })
         .collect()
@@ -156,23 +159,28 @@ fn main() {
         let rows = std::fs::read_to_string(path).expect("oracle file");
         let mut last = 99;
         for line in rows.lines() {
-            let v: Vec<f64> = line
-                .split_whitespace()
-                .map(|s| s.parse().expect("number"))
-                .collect();
-            let mode = v[0] as u32;
+            let mut fields = line.split_whitespace();
+            let mode: u32 = fields.next().expect("mode").parse().expect("integer mode");
+            let [x, y, z] = std::array::from_fn(|_| {
+                fields
+                    .next()
+                    .expect("coordinate")
+                    .parse::<f64>()
+                    .expect("number")
+            });
+            assert!(fields.next().is_none());
             if last != mode {
                 setup(mode);
                 last = mode;
             }
             if mode == 3 {
-                println!("{} {} 0", xy(0, v[1], v[2]), xy(1, v[1], v[2]));
+                println!("{} {} 0", xy(0, x, y), xy(1, x, y));
             } else {
                 println!(
                     "{} {} {}",
-                    coord(0, v[1], v[2], v[3]),
-                    coord(1, v[1], v[2], v[3]),
-                    coord(2, v[1], v[2], v[3])
+                    coord(0, x, y, z),
+                    coord(1, x, y, z),
+                    coord(2, x, y, z)
                 );
             }
         }
