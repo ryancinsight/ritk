@@ -152,9 +152,11 @@ pub extern "C" fn run(n: u32, mode: u32) -> f64 {
     })
 }
 #[cfg(not(target_arch = "wasm32"))]
-fn main() {
+fn main() -> std::io::Result<()> {
     use memory::{CALLS, LIVE, PEAK};
+    use std::io::Write;
     use std::{sync::atomic::Ordering::Relaxed, time::Instant};
+    let mut out = std::io::stdout().lock();
     if let Some(path) = std::env::args().nth(1) {
         let rows = std::fs::read_to_string(path).expect("oracle file");
         let mut last = 99;
@@ -174,17 +176,18 @@ fn main() {
                 last = mode;
             }
             if mode == 3 {
-                println!("{} {} 0", xy(0, x, y), xy(1, x, y));
+                writeln!(out, "{} {} 0", xy(0, x, y), xy(1, x, y))?;
             } else {
-                println!(
+                writeln!(
+                    out,
                     "{} {} {}",
                     coord(0, x, y, z),
                     coord(1, x, y, z),
                     coord(2, x, y, z)
-                );
+                )?;
             }
         }
-        return;
+        return out.flush();
     }
     for mode in 0..3 {
         T.with(|t| *t.borrow_mut() = None);
@@ -204,7 +207,8 @@ fn main() {
             assert_eq!(sum.to_bits(), result.to_bits());
         }
         let allocs = CALLS.load(Relaxed) - calls;
-        println!("mode={mode} n={n} checksum={sum} peak_bytes={peak} retained_bytes={retained} calls={allocs} ns_per_point={samples:?}");
+        writeln!(out, "mode={mode} n={n} checksum={sum} peak_bytes={peak} retained_bytes={retained} calls={allocs} ns_per_point={samples:?}")?;
         assert_eq!(allocs, 0);
     }
+    out.flush()
 }

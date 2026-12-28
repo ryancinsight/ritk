@@ -4,10 +4,11 @@ use memory::{LIVE, PEAK};
 use ritk_spatial::Direction;
 use ritk_subject::{Grid, Subject};
 use ritk_transform::{BSplineTransform, TransformDescription as R};
-use std::{fs::File, sync::atomic::Ordering::Relaxed};
+use std::{fs::File, io::Write, sync::atomic::Ordering::Relaxed};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dir = std::env::args_os().nth(1).expect("fresh scratch directory");
+    let mut out = std::io::stdout().lock();
     for size in [16usize, 64, 96] {
         let mut s = Subject::new("synthetic")?;
         for id in ["a", "b"] {
@@ -57,8 +58,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .map(f64::to_bits)
         );
         let payload = n * 24;
-        println!("side={size} coefficients={payload} file={bytes} write_extra={write_extra} read_peak={read_peak} retained={retained}");
+        writeln!(out, "side={size} coefficients={payload} file={bytes} write_extra={write_extra} read_peak={read_peak} retained={retained}")?;
         assert!(write_extra < 1024 * 1024 && read_peak < payload + 1024 * 1024);
     }
+    out.flush()?;
     Ok(())
 }

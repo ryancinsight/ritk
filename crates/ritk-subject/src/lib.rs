@@ -2,6 +2,7 @@
 //! The caller owns the fresh staging sink and must discard it on I/O failure.
 //! No publication, amendment, attestation or standalone ITK file semantics.
 #![forbid(unsafe_code)]
+#![deny(missing_docs)]
 use anyhow::{ensure, Result};
 use ritk_spatial::{CartesianGridGeometry, CoordinateMap, Direction, Point, Spacing};
 use ritk_transform::LiveComposite;
@@ -13,11 +14,17 @@ mod codec;
 /// The timepoint and physical frame are separate identifiers.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Grid<const D: usize> {
+    /// Timepoint identifier within the subject.
     pub timepoint: String,
+    /// Physical frame identifier shared by grids in the same space.
     pub frame: String,
+    /// Positive extents in tensor order, with x fastest for an axis-aligned grid.
     pub dims: Vec<usize>,
+    /// Physical LPS position of the zero index, in millimetres.
     pub origin: Vec<f64>,
+    /// Positive sampling intervals in tensor order, in millimetres.
     pub spacing: Vec<f64>,
+    /// Unit directions of the tensor axes as columns in physical space.
     pub direction: Direction<D>,
 }
 fn id(s: &str) -> Result<()> {
@@ -37,8 +44,11 @@ fn count(dims: &[usize]) -> Result<usize> {
 }
 /// A physical mapping. Grid IDs resolve both frames and timepoints.
 pub struct Mapping<const D: usize> {
+    /// Source grid identifier.
     pub from: String,
+    /// Destination grid identifier.
     pub to: String,
+    /// Prepared physical mapping from source to destination.
     pub map: LiveComposite<D>,
 }
 /// Immutable references to images, points, agents and directed transforms
@@ -57,6 +67,7 @@ fn fresh<T>(objects: &BTreeMap<String, T>, key: &str) -> Result<()> {
     Ok(())
 }
 impl<const D: usize> Subject<D> {
+    /// Create an empty 2D or 3D subject with a nonblank identity.
     pub fn new(identity: &str) -> Result<Self> {
         ensure!(
             matches!(D, 2 | 3) && !identity.trim().is_empty(),
@@ -71,36 +82,44 @@ impl<const D: usize> Subject<D> {
             transforms: BTreeMap::new(),
         })
     }
+    /// Return the subject identity stored in the manifest.
     pub fn identity(&self) -> &str {
         &self.identity
     }
+    /// Look up the display name of a provenance agent.
     pub fn agent(&self, key: &str) -> Option<&str> {
         self.agents.get(key).map(String::as_str)
     }
+    /// Borrow a grid by identifier or return an error for an unknown grid.
     pub fn grid(&self, key: &str) -> Result<&Grid<D>> {
         self.grids
             .get(key)
             .ok_or_else(|| anyhow::anyhow!("undeclared grid {key}"))
     }
+    /// Borrow the grid identifier and scalar samples in tensor order.
     pub fn image(&self, key: &str) -> Option<(&str, &[f32])> {
         self.images
             .get(key)
             .map(|(g, v)| (g.as_str(), v.as_slice()))
     }
+    /// Borrow the grid identifier, agent identifier and flattened physical points.
     pub fn points(&self, key: &str) -> Option<(&str, &str, &[f64])> {
         self.points
             .get(key)
             .map(|(g, a, v)| (g.as_str(), a.as_str(), v.as_slice()))
     }
+    /// Borrow a directed mapping by identifier.
     pub fn mapping(&self, key: &str) -> Option<&Mapping<D>> {
         self.transforms.get(key)
     }
+    /// Declare a new agent with a nonblank display name.
     pub fn add_agent(&mut self, key: &str, name: &str) -> Result<()> {
         fresh(&self.agents, key)?;
         ensure!(!name.trim().is_empty(), "missing agent name");
         self.agents.insert(key.into(), name.into());
         Ok(())
     }
+    /// Validate geometry and identifiers before registering a new grid.
     pub fn add_grid(&mut self, key: &str, g: Grid<D>) -> Result<()> {
         fresh(&self.grids, key)?;
         id(&g.frame)?;
@@ -119,6 +138,7 @@ impl<const D: usize> Subject<D> {
         self.grids.insert(key.into(), g);
         Ok(())
     }
+    /// Attach one scalar per sample to an existing grid under a new image ID.
     pub fn add_image(&mut self, key: &str, grid: &str, values: Vec<f32>) -> Result<()> {
         fresh(&self.images, key)?;
         ensure!(
@@ -149,6 +169,7 @@ impl<const D: usize> Subject<D> {
             .insert(key.into(), (grid.into(), agent.into(), values));
         Ok(())
     }
+    /// Insert a nonempty chain between existing grids in distinct physical frames.
     pub fn add_mapping(
         &mut self,
         key: &str,
