@@ -1,14 +1,14 @@
 # Draft embedded subject document
 
-This unpublished slice of #1852 supplies the evaluation and persistence contract for #1856.
+The unpublished #1852 document stores one subject with the physical mappings from #1856.
 The caller owns a fresh staging sink. Discard that sink on any write error. Never open
 the destination for truncation. Atomic publication and amend (#1853), attestation
 (#1854), and stable diagnostic codes (#1855) remain separate. This is an experimental
-schema for synthetic interchange. No standalone ITK file behavior changes (#1606).
+schema for synthetic interchange. Standalone ITK files use ritk-transform (#1606).
 
 ## Contract
 
-* `/meta` is a rank-one u8 UTF-8 JSON manifest, version `ritk-subject-draft-1`.
+* `/meta` is a rank-one u8 UTF-8 JSON manifest, version `ritk-subject-draft-2`.
   It contains subject identity, named agents and grids, image and point references,
   and ordered transforms. Each grid binds a timepoint and a physical frame to
   dimensions, origin, spacing and direction. Lists preserve duplicate declarations
@@ -35,7 +35,37 @@ schema for synthetic interchange. No standalone ITK file behavior changes (#1606
   the manifest, capped separately at 16 MiB. The budget does not include object
   overhead, parser scratch or file metadata. Readers retain all declared payloads.
   Subject::write borrows these buffers and streams them through Consus.
-  The draft covers scalar f32 images and physical point annotations. It does
-  not provide a general curation history, integrity verification or path inventory.
+  The draft covers scalar f32 images and physical point annotations. Integrity
+  verification and inventory of undeclared paths remain separate.
 
 The integration test in tests/embedded.rs constructs a complete synthetic example.
+
+## Timepoints and curation
+
+The writer emits draft 2. An old draft 1 file remains readable. Its timepoints
+are inferred from grids and its history starts empty. Draft 2 requires a
+timepoints array of ID and nullable label pairs and a history array.
+An editor can declare a named timepoint before any grid. For compatibility
+the first grid with a new timepoint ID creates an unnamed entry automatically.
+Readers reject draft 2 grids referring to absent timepoints. Draft 1 readers
+will reject draft 2 files.
+
+History preserves insertion order. Each statement names an agent, an existing
+typed target and an action. The type distinguishes images, points, mappings,
+timepoints, grids and the whole subject. No statement overwrites a previous one.
+This is a provenance record, with no claim of tamper evidence.
+
+Catalog revision 1 in [codes.json](data/codes.json) defines the construction and
+relationship diagnostics. Downcast an insertion error to Diagnostic for its
+code, path and message. The reader uses the same insertion checks. Transport,
+JSON syntax and HDF5 errors retain their existing sources. Reserve new codes
+in a new revision and never reuse a code. Full validation levels and integrity
+diagnostics belong to #1855 and #1854.
+
+Each insertion counts just its new manifest entries and delimiters before
+mutation, including implicit timepoints. This enforces the 16 MiB limit
+without repeatedly serializing the document or copying numeric payloads.
+The final encoder checks that the actual and accounted byte lengths agree.
+
+The draft-2 edge flag `itk_dense_boundary` preserves ITK's identity rule
+outside the dense displacement domain. Draft-1 uses replicated edges.

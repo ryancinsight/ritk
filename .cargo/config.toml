@@ -1,0 +1,6 @@
+[patch.crates-io]
+consus-core = { path = ".ci-consus/crates/consus-core" }
+consus-io = { path = ".ci-consus/crates/consus-io" }
+consus-compression = { path = ".ci-consus/crates/consus-compression" }
+consus-hdf5 = { path = ".ci-consus/crates/consus-hdf5" }
+consus-mat = { path = ".ci-consus/crates/consus-mat" }

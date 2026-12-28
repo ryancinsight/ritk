@@ -1,7 +1,7 @@
 use anyhow::Result;
 use consus_io::MemCursor;
 use ritk_spatial::Direction;
-use ritk_subject::{Grid, Subject};
+use ritk_subject::{Curation, Diagnostic, Grid, Subject, Target, CODES};
 use ritk_transform::{CompositeTransform, LiveComposite, TransformDescription as R};
 
 fn grid(id: &str) -> Grid<3> {
@@ -32,6 +32,7 @@ fn embedded_evaluation_is_bit_exact() -> Result<()> {
     let mut s = Subject::new("test-subject")?;
     s.add_agent("reader", "observer")?;
     for id in ["a", "b"] {
+        s.add_timepoint(&format!("tp{id}"), &format!("Visit {id}"))?;
         s.add_grid(id, grid(id))?;
         s.add_image(id, id, vec![if id == "a" { 3. } else { 4. }; 30])?;
     }
@@ -79,10 +80,31 @@ fn embedded_evaluation_is_bit_exact() -> Result<()> {
     ] {
         s.add_mapping(key, "a", "b", chain(steps)?)?;
     }
+    for target in [
+        Target::Image("a".into()),
+        Target::Points("landmark".into()),
+        Target::Mapping("chain".into()),
+    ] {
+        s.record(Curation {
+            agent: "reader".into(),
+            target,
+            action: "reviewed".into(),
+        })?;
+    }
     let bytes = s.write(MemCursor::new())?.into_bytes();
     assert!(Subject::<3>::read(MemCursor::from_bytes(bytes.clone()), 128).is_err());
     assert!(Subject::<2>::read(MemCursor::from_bytes(bytes.clone()), 1 << 20).is_err());
     let back = Subject::<3>::read(MemCursor::from_bytes(bytes), 1 << 20)?;
+    assert_eq!(
+        back.timepoints().collect::<Vec<_>>(),
+        [("tpa", Some("Visit a")), ("tpb", Some("Visit b"))]
+    );
+    assert_eq!(back.history(), s.history());
+    assert_eq!(back.image_ids().collect::<Vec<_>>(), ["a", "b"]);
+    assert_eq!(back.point_ids().collect::<Vec<_>>(), ["landmark"]);
+    assert_eq!(back.mapping_ids().count(), 6);
+    assert_eq!(back.agent_ids().collect::<Vec<_>>(), ["reader"]);
+    assert_eq!(back.grids().count(), 2);
     assert_eq!(back.identity(), "test-subject");
     for id in ["a", "b"] {
         assert_eq!(back.grid(id)?, s.grid(id)?);
@@ -155,6 +177,131 @@ fn geometry_decimals_survive_without_changing_workspace_float_parsing() -> Resul
         let invalid = text.replace("0.9092974268256817", token);
         assert_ne!(text, invalid);
         assert!(serde_json::from_str::<Grid<3>>(&invalid).is_err());
+    }
+    Ok(())
+}
+
+fn check<T>(r: Result<T>, code: &str, path: &str) {
+    let Err(e) = r else {
+        panic!("invalid insertion accepted")
+    };
+    let d = e
+        .downcast_ref::<Diagnostic>()
+        .expect("structured rejection");
+    assert_eq!((d.code, d.path.as_str()), (code, path));
+    let table: serde_json::Value = serde_json::from_str(CODES).expect("valid table");
+    assert_eq!(table["revision"], 1);
+    assert_eq!(table["codes"][d.code], d.message);
+}
+
+#[test]
+fn writer_diagnostics_and_refusals_are_atomic() -> Result<()> {
+    let mut s = Subject::<3>::new("test")?;
+    s.add_agent("author", "reader")?;
+    s.add_grid("scan", grid("a"))?;
+    s.add_grid("other", grid("a"))?;
+    s.add_image("i", "scan", vec![0.; 30])?;
+    let before = s.write(MemCursor::new())?.into_bytes();
+    check(s.add_image("i", "scan", vec![]), "SUB003", "/images/i");
+    check(
+        s.add_image("x", "missing", vec![]),
+        "SUB004",
+        "/grids/missing",
+    );
+    check(s.add_timepoint("tpa", "again"), "SUB003", "/timepoints/tpa");
+    check(s.add_image("z", "scan", vec![0.]), "SUB006", "/images/z");
+    check(
+        s.add_points("z", "scan", "author", vec![f64::NAN; 3]),
+        "SUB008",
+        "/points/z",
+    );
+    check(
+        s.add_mapping(
+            "bad",
+            "scan",
+            "other",
+            chain(vec![R::Translation {
+                offset: vec![1.; 3],
+            }])?,
+        ),
+        "SUB009",
+        "/transforms/bad",
+    );
+    check(
+        s.record(Curation {
+            agent: "author".into(),
+            target: Target::Points("i".into()),
+            action: "checked".into(),
+        }),
+        "SUB012",
+        "/meta#/history/0",
+    );
+    check(
+        s.add_agent("huge", &"\"".repeat(8 * 1024 * 1024)),
+        "SUB013",
+        "/meta",
+    );
+    assert_eq!(s.write(MemCursor::new())?.into_bytes(), before);
+    Ok(())
+}
+
+#[test]
+fn accepts_first_draft_and_rejects_dangling_v2_reference() -> Result<()> {
+    fn read(meta: &serde_json::Value) -> Result<Subject<3>> {
+        let bytes = serde_json::to_vec(meta)?;
+        let mut f = consus_hdf5::file::writer::Hdf5FileBuilder::new(Default::default());
+        f.add_contiguous_array("meta", &[bytes.len()], &[], |out| out.write_slice(&bytes))?;
+        Subject::read(MemCursor::from_bytes(f.finish()?), 1 << 20)
+    }
+    let mut meta = serde_json::json!({
+        "format":"ritk-subject-draft-1","rank":3,"identity":"old",
+        "agents":[],"grids":[["a",grid("a")]],"points":[],"images":[],"transforms":[]
+    });
+    assert_eq!(
+        read(&meta)?.timepoints().collect::<Vec<_>>(),
+        [("tpa", None)]
+    );
+    meta["format"] = "ritk-subject-draft-2".into();
+    meta["timepoints"] = serde_json::json!([]);
+    meta["history"] = serde_json::json!([]);
+    check(read(&meta), "SUB011", "/timepoints/tpa");
+    meta["timepoints"] = serde_json::json!([["tpa", "baseline"]]);
+    meta["images"] = serde_json::json!([["bad", "absent"]]);
+    check(read(&meta), "SUB004", "/grids/absent");
+    Ok(())
+}
+
+#[test]
+fn itk_dense_boundary_survives_embedding() -> Result<()> {
+    use ritk_transform::ItkTransformFile;
+    let mut s = Subject::new("boundary")?;
+    for id in ["a", "b"] {
+        s.add_grid(id, grid(id))?;
+    }
+    let dense = chain(vec![R::DisplacementField {
+        dims: vec![2; 3],
+        origin: vec![0.; 3],
+        spacing: vec![1.; 3],
+        components: vec![vec![1.; 8]; 3],
+    }])?;
+    let imported = ItkTransformFile::from_live(&dense)?.into_live()?;
+    s.add_mapping("native", "a", "b", dense)?;
+    s.add_mapping("itk", "a", "b", imported)?;
+    let back = Subject::<3>::read(s.write(MemCursor::new())?, 1 << 20)?;
+    for x in [-0.5001, -0.5, 0., 1.4999, 1.5] {
+        let p = [x, 0., 0.];
+        let q = [x + 1., 1., 1.];
+        assert_eq!(
+            back.mapping("native")
+                .expect("native field")
+                .map
+                .map_point(p),
+            q
+        );
+        assert_eq!(
+            back.mapping("itk").expect("ITK field").map.map_point(p),
+            if (-0.5..1.5).contains(&x) { q } else { p }
+        );
     }
     Ok(())
 }

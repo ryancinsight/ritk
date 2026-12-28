@@ -1,8 +1,10 @@
 //! Standalone qualification driver linked to the release RITK library.
 use consus_io::MemCursor;
 use ritk_spatial::Direction;
-use ritk_subject::{Grid, Subject};
-use ritk_transform::{CompositeTransform, LiveComposite, TransformDescription as R};
+use ritk_subject::{Curation, Grid, Subject, Target};
+use ritk_transform::{
+    CompositeTransform, ItkTransformFile, LiveComposite, TransformDescription as R,
+};
 use std::cell::RefCell;
 use std::hint::black_box;
 
@@ -61,7 +63,9 @@ fn build(mode: u32) -> LiveComposite<3> {
 // reloaded map for the independent oracle and subsequent timed batches.
 fn reload(map: LiveComposite<3>) -> LiveComposite<3> {
     let mut subject = Subject::new("synthetic").expect("subject");
+    subject.add_agent("analyst", "reader").expect("agent");
     for id in ["before", "after"] {
+        subject.add_timepoint(id, id).expect("timepoint");
         subject
             .add_grid(
                 id,
@@ -80,8 +84,22 @@ fn reload(map: LiveComposite<3>) -> LiveComposite<3> {
     subject
         .add_mapping("chain", "before", "after", map.clone())
         .expect("mapping");
+    subject
+        .add_points("mark", "before", "analyst", vec![6., -3., 6.])
+        .expect("points");
+    subject
+        .record(Curation {
+            agent: "analyst".into(),
+            target: Target::Mapping("chain".into()),
+            action: "reviewed".into(),
+        })
+        .expect("curation");
     let encoded = subject.write(MemCursor::new()).expect("encode subject");
     let decoded = Subject::<3>::read(encoded, 1 << 20).expect("decode subject");
+    assert!(subject.timepoints().eq(decoded.timepoints()));
+    assert_eq!(subject.agent("analyst"), decoded.agent("analyst"));
+    assert_eq!(subject.points("mark"), decoded.points("mark"));
+    assert_eq!(subject.history(), decoded.history());
     let edge = decoded.mapping("chain").expect("edge");
     assert_eq!((edge.from.as_str(), edge.to.as_str()), ("before", "after"));
     for id in ["before", "after"] {
@@ -91,12 +109,32 @@ fn reload(map: LiveComposite<3>) -> LiveComposite<3> {
             decoded.grid(id).expect("decoded grid")
         );
     }
+    // Exercise standalone ITK codecs in both targets, outside the timed loop.
+    let file = ItkTransformFile::from_live(&edge.map).expect("ITK records");
+    let bytes = file.write_h5(MemCursor::new()).expect("ITK HDF5");
+    let raw = ItkTransformFile::read_h5(bytes, 4096).expect("read ITK HDF5");
+    assert_eq!(raw, file);
+    let text = raw.to_tfm_string();
+    let parsed = ItkTransformFile::from_tfm_str(&text).expect("read TFM");
+    assert_eq!(parsed, file);
+    let imported = parsed.into_live::<3>().expect("ITK evaluation");
+    let planar = ItkTransformFile::from_live(&planar()).expect("2D B-spline");
+    let mut mat = Vec::new();
+    planar.write_mat(&mut mat).expect("MAT v4");
+    assert_eq!(
+        ItkTransformFile::from_mat(&mat).expect("read MAT v4"),
+        planar
+    );
     for i in 0..1024 {
         let p = [
             6. + f64::from(i % 17) / 8.,
             -3. + f64::from(i % 19) / 16.,
             6. + f64::from(i % 23) / 8.,
         ];
+        assert_eq!(
+            map.map_point(p).map(f64::to_bits),
+            imported.map_point(p).map(f64::to_bits)
+        );
         assert_eq!(
             map.map_point(p).map(f64::to_bits),
             edge.map.map_point(p).map(f64::to_bits)
