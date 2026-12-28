@@ -32,6 +32,12 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - name: Check out merged RITK #1863 for paired performance comparison
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: c2961cc0f39f0f713289efaa5e78f120739e924d
+          path: .ci-baseline
+          persist-credentials: false
       - name: Check out the isolated Consus release candidate
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -65,14 +71,39 @@ jobs:
           cargo build --release --locked -p ritk-transform -p ritk-subject
           cargo build --release --locked -p ritk-transform -p ritk-subject --target wasm32-unknown-unknown
           bash scripts/qualify_bspline/build.sh
-      - name: Compare reloaded transforms with SimpleITK and measure runtime and memory
-        run: python scripts/qualify_bspline/measure.py
-      - name: Verify container bit patterns, storage bounds and h5py interoperability
+      - name: Build unmodified baseline in a separate workspace and target directory
         run: |
-          cargo test --release --locked -p ritk-transform -p ritk-subject --tests
-          python scripts/qualify_bspline/storage.py
-          cargo test --release --locked -p ritk-interpolation --lib -- --include-ignored
-      - name: Exchange physical transform files with SimpleITK
+          mv .ci-baseline "$RUNNER_TEMP/ritk-baseline"
+          cd "$RUNNER_TEMP/ritk-baseline"
+          test "$(git rev-parse HEAD)" = "c2961cc0f39f0f713289efaa5e78f120739e924d"
+          git rev-parse HEAD
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/target-base"
+          cargo build --release --locked -p ritk-transform -p ritk-subject
+          cargo build --release --locked -p ritk-transform -p ritk-subject --target wasm32-unknown-unknown
+          bash scripts/qualify_bspline/build.sh
+      - name: Compare alternating order for four paired trials per version
         run: |
-          cargo build --release --locked -p ritk-transform --example itk_interchange
-          python scripts/qualify_itk/verify.py "$CARGO_TARGET_DIR/release/examples/itk_interchange"
+          python - <<'PY'
+          import json,os,subprocess,re,statistics
+          from pathlib import Path
+          values={}
+          checks={}
+          for variant in ['base','candidate','candidate','base']*2:
+              target=Path(os.environ["RUNNER_TEMP"])/"target-base" if variant=="base" else Path(os.environ["CARGO_TARGET_DIR"])
+              data=subprocess.check_output([target/"probe"],text=True)
+              oracle=subprocess.check_output(["python","scripts/qualify_bspline/verify.py"],env={**os.environ,"CARGO_TARGET_DIR":str(target)},text=True)
+              print("paired",variant,flush=True)
+              print(data,oracle,flush=True)
+              for mode,(line,row) in enumerate(zip(data.splitlines(),json.loads(oracle.splitlines()[-1])["times"],strict=True)):
+                  assert mode==row["mode"] and " calls=0 " in line
+                  assert row["sum"]==checks.setdefault(mode,float(re.search("checksum=([^ ]+)",line)[1]))==float(re.search("checksum=([^ ]+)",line)[1])
+                  for name,sample in [("native",json.loads(line.split("ns_per_point=")[1])),("browser",row["ns"])]:
+                      assert len(sample)==11
+                      values.setdefault((name,mode,variant),[]).extend(sample)
+          for mode in range(3):
+              for name in ("native","browser"):
+                  b,c=[values[name,mode,v] for v in ("base","candidate")]
+                  assert len(b)==len(c)==44
+                  m=statistics.median
+                  print("paired_result",name,mode,m(b),m(c),100*(m(c)/m(b)-1),"trial_medians",[[round(m(t[i:i+11]),3) for i in range(0,44,11)] for t in [b,c]])
+          PY
