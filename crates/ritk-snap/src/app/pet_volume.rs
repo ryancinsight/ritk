@@ -28,6 +28,7 @@ impl SnapApp {
         {
             self.voi_tables = crate::render::grayscale::acquired_voi_luts(&volume);
             self.loaded = Some(volume);
+            self.refresh_histogram();
             self.pointer_suv = None;
             self.pointer_intensity = 0.0;
 
@@ -46,6 +47,9 @@ impl SnapApp {
         true
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod histogram;
 
 #[cfg(test)]
 mod tests {

@@ -16,6 +16,16 @@ pub(super) fn measure(
     measured_histogram(measured, 256)
 }
 
+#[cfg(target_arch = "wasm32")]
+impl crate::app::SnapApp {
+    pub(in crate::app) fn refresh_histogram(&mut self) {
+        self.cached_histogram = self
+            .loaded
+            .as_ref()
+            .and_then(|volume| measure(volume.data.iter().copied(), &volume.padding));
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
     use super::{measure, Histogram};
@@ -42,9 +52,20 @@ mod native {
         /// worker. The first image does not depend on either histogram pass.
         pub(crate) fn load_interactive(&mut self, mut volume: LoadedVolume, status: String) {
             volume.padding = volume.padding.into_shared();
+            self.install_volume(volume, status);
+            self.refresh_histogram();
+        }
+
+        /// A phase change keeps the grid but replaces the measured population.
+        /// Retire both completed bins and the previous worker before dispatch.
+        pub(in crate::app) fn refresh_histogram(&mut self) {
+            self.histogram_job = None;
+            self.cached_histogram = None;
+            let Some(volume) = self.loaded.as_ref() else {
+                return;
+            };
             let padding = volume.padding.clone();
             let data = Arc::clone(&volume.data);
-            self.install_volume(volume, status);
             let token = LoadCancellation::default();
             self.histogram_job = Some(Job {
                 _cancel: CancelOnDrop(token.clone()),
