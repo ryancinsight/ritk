@@ -1,5 +1,7 @@
 # RITK execution backlog
 
+[patch] AsterSlice 0.19.1 and ritk-io 0.20.2 — [Stream extensionless files](docs/ritk-stable-qualification.md#asterslice-0191-folder-progress) in order. Check the portable app on the Windows workstation that reproduced the pause.
+
 [minor] AsterSlice 0.19.0 — Qualify [PET edits](gap_audit.md#pet-region-edits) with native gates and browser interaction. Preserve the independent 0.18.0 release branch.
 
 [patch] AsterSlice 0.18.1 — Verify [direct file selection](gap_audit.md#direct-dicom-member-selection) against catalog membership before desktop packaging.
