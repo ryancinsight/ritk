@@ -136,3 +136,51 @@ pub(super) fn parse_tm(input: &str) -> Option<ParsedTm<'_>> {
         canonical,
     })
 }
+
+/// Resolve the classic scalar Modality LUT coefficients in the precision of
+/// the pixel layout. Each absent or zero-length value retains its identity
+/// coefficient. A malformed declaration must never silently change the units.
+///
+/// [PS3.5 §6.2](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_6.2.html)
+/// permits ASCII spaces at either edge of a DS. Parse the entire component
+/// directly to avoid a second rounding through a wider intermediate.
+pub(super) fn scalar_rescale(obj: &Dataset) -> anyhow::Result<(f32, f32)> {
+    use ritk_dicom::tags;
+
+    fn coefficient(obj: &Dataset, tag: DicomTag, name: &str, default: f32) -> anyhow::Result<f32> {
+        use anyhow::{ensure, Context};
+        use ritk_dicom::dataset::VR;
+
+        let Some(element) = obj.get(tag) else {
+            return Ok(default);
+        };
+        ensure!(element.vr() == VR::DS, "{name} {tag} must have VR DS");
+        match element.value().cardinality() {
+            0 => return Ok(default),
+            1 => {}
+            _ => anyhow::bail!("{name} {tag} must contain a single value"),
+        }
+        let text = element.to_str()?;
+        ensure!(text.len() <= 16, "{name} {tag} exceeds the DS length limit");
+        let text = text.trim_matches(' ');
+        let number = text
+            .parse::<f32>()
+            .with_context(|| format!("invalid {name} {tag} decimal"))?;
+        ensure!(number.is_finite(), "{name} {tag} is not finite");
+        // Underflow rounds to zero. The exact value is zero iff every
+        // significand digit is zero, independently of the exponent.
+        if number == 0.0 {
+            let significand = text.split_once(['e', 'E']).map_or(text, |(s, _)| s);
+            ensure!(
+                !significand.bytes().any(|b| matches!(b, b'1'..=b'9')),
+                "{name} {tag} underflows the scalar pixel format"
+            );
+        }
+        Ok(number)
+    }
+
+    Ok((
+        coefficient(obj, tags::RESCALE_SLOPE, "RescaleSlope", 1.)?,
+        coefficient(obj, tags::RESCALE_INTERCEPT, "RescaleIntercept", 0.)?,
+    ))
+}

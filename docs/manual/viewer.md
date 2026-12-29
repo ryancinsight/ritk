@@ -263,11 +263,24 @@ same study and frame of reference and show corresponding anatomy. Fusion require
 matching physical plane. It estimates no registration or motion. An
 unmatched plane is blank. Scroll back into the overlap to restore it.
 
-Use the source pane for Enhanced PET. **View → Next PET volume** and
-**Previous PET volume** update the raw and calibrated values for that
-phase. Save your measurements before changing to a phase on another
-grid. The viewer refuses to discard edits or to fuse Enhanced PET using
-instance positions from a multi-frame file.
+For Enhanced PET, select the source pane and use **View → Next PET
+volume** or **Previous PET volume**. Select **View → Fusion** to compare
+that reconstruction in either order. Each pane shows the one-based
+volume number (V) and dimension indices in file order. T indicates time,
+S within brackets indicates stack, C indicates cardiac phase, R indicates
+respiratory phase and D indicates another indexed dimension. These indices
+identify positions within a dimension. They carry no time or percentage unit. Outside the brackets, S
+identifies the series. The overlay appears first in the fusion title.
+Maximize a narrow pane to read more of the key.
+
+The fusion keeps the chosen volumes, calibration and measurements when a
+source changes phase. Select the third pane and choose the order again to
+create a new comparison. Finish or save your work before explicitly closing
+a pane with edits. A change of grid or loss of geometry evidence blocks
+transfer of edits. Missing frame geometry or incompatible identifiers
+prevent fusion. This includes indexed Enhanced MR partners whose individual
+frame positions the viewer cannot verify. Missing calibration leaves SUVbw
+unavailable.
 
 Select the third pane and reopen **View → Fusion** to choose opacity,
 palette or threshold. **F** cycles opacity in 25% steps. The threshold

@@ -11,6 +11,9 @@ fn reference<'a>(
     volume: &'a LoadedVolume,
     secondary: Option<&crate::geometry::affine::AffineTransform>,
 ) -> Result<(&'a str, &'a str), FusionError> {
+    if let Some(reference) = super::identity::enhanced_reference(volume)? {
+        return Ok(reference);
+    }
     let meta = volume
         .metadata
         .as_deref()
@@ -18,10 +21,8 @@ fn reference<'a>(
     let reference = meta
         .common_spatial_reference()
         .ok_or(FusionError::MissingFrameOfReference)?;
-    // Enhanced PET's active volume carries the reconstructed per-frame grid.
     // A classic stack must qualify both in-plane spacing and depth from source.
-    if meta.enhanced_pet_selection.is_none()
-        && !matches!(volume.measurement_spacing(), Some((_, Some(_))))
+    if !matches!(volume.measurement_spacing(), Some((_, Some(_))))
         && secondary
             .and_then(|grid| depth::reconstructed(volume, grid))
             .is_none()

@@ -10,4 +10,5 @@ mod fixtures;
 mod index;
 mod media;
 mod mr;
+mod rescale;
 mod standalone;

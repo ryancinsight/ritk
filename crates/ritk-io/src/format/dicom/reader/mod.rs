@@ -33,7 +33,7 @@ pub(super) use reconstruction::tilt::{Plane, Rectification};
 mod resampling;
 mod retained;
 pub(super) mod scan;
-mod spatial_reference;
+pub(super) mod spatial_reference;
 mod standalone;
 pub use standalone::StandaloneCt;
 pub(super) mod stored;

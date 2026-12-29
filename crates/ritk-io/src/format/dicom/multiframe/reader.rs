@@ -23,7 +23,7 @@ pub use pet::{
     load_enhanced_pet_volumes, load_enhanced_pet_volumes_from_bytes,
     load_enhanced_pet_volumes_from_instances, EnhancedPetSelection, EnhancedPetVolume,
 };
-pub(super) use volume::load_multiframe_flat_from_object;
+pub(super) use volume::{ascending_frame_order, load_multiframe_flat_from_object};
 pub use volume::{
     load_dicom_multiframe, load_dicom_multiframe_flat, load_dicom_multiframe_flat_with_policy,
     load_dicom_multiframe_native, MultiFrameVolume,

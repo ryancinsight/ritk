@@ -1,6 +1,7 @@
 //! Robust support-plane detection in metric orbit reconstructions.
 use crate::{sfm::Solution, Dense};
 use leto::{FixedMatrix, Vector3};
+use ritk_spatial::symmetric_eigen_3x3;
 /// Lower, broad planar surface below the object. Points on the opposite
 /// side of this plane are excluded from anatomical registration.
 #[derive(Debug, Clone, Copy)]
@@ -111,9 +112,15 @@ pub fn support_plane(m: &Dense, sol: &Solution) -> Option<SupportPlane> {
         .map(|p| FixedMatrix::outer_product(*p - mean, *p - mean))
         .sum::<FixedMatrix<f64, 3, 3>>()
         / pts.len() as f64;
-    // `leto::FixedMatrix::symmetric_eigen` returns eigenvalues sorted descending.
-    let (eig, _) = cov.symmetric_eigen();
-    (eig[1] > 24. * 24.).then_some(plane)
+    // `ritk_spatial::symmetric_eigen_3x3` stays accurate for repeated planar
+    // eigenvalues (isotropic circular/square footprints) and returns values in
+    // ascending order `[λ_min, λ_mid, λ_max]`.
+    let eig = symmetric_eigen_3x3([
+        [cov[(0, 0)], cov[(0, 1)], cov[(0, 2)]],
+        [cov[(1, 0)], cov[(1, 1)], cov[(1, 2)]],
+        [cov[(2, 0)], cov[(2, 1)], cov[(2, 2)]],
+    ]);
+    (eig.values[1] > 24. * 24.).then_some(plane)
 }
 
 #[cfg(test)]
@@ -152,5 +159,42 @@ mod tests {
             p[2] *= 0.03;
         }
         assert!(support_plane(&m, &rig).is_none());
+    }
+
+    #[test]
+    fn isotropic_circular_footprint_with_repeated_eigenvalues_is_detected() {
+        let rig = Solution {
+            cameras: vec![Some(Camera::from_leto(
+                FixedMatrix::<f64, 3, 3>::identity(),
+                Vector3::zeros(),
+            ))],
+            points: vec![],
+            focal: 400.,
+            k1: 0.,
+            median_px: 0.,
+        };
+        let mut m = Dense {
+            vertices: vec![],
+            colors: vec![],
+            support: vec![],
+            faces: vec![],
+            stereo_pairs: 0,
+        };
+        // Concentric circular rings yield exact repeated in-plane covariance eigenvalues (λ1 == λ2).
+        for ring in 1..=6 {
+            let r = ring as f64 * 12.0;
+            for k in 0..36 {
+                let th = (k as f64) * std::f64::consts::TAU / 36.0;
+                m.vertices.push([r * th.cos(), 120.0, r * th.sin()]);
+            }
+        }
+        // Subject points well above the support plane (enough mass so centroid sits >= 60 mm above).
+        for i in -9..=9 {
+            for j in -9..=9 {
+                m.vertices.push([i as f64 * 6.0, -30.0, j as f64 * 6.0]);
+            }
+        }
+        let table = support_plane(&m, &rig).expect("isotropic circular support plane detected");
+        assert!((table.height(Vector3::zeros()) - 120.0).abs() < 0.01);
     }
 }

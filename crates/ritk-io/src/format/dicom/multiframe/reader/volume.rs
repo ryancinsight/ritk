@@ -158,7 +158,9 @@ pub(crate) fn load_multiframe_flat_from_object(
 /// reader guarantees by sorting); Enhanced objects are often stored
 /// head→feet, which otherwise produced a silent 1 mm spacing and a mirrored
 /// stack (#1200). The sort is stable, so equal positions keep file order.
-fn ascending_frame_order(instance: &FrameSource<'_>) -> Option<Vec<FrameAddress>> {
+pub(in super::super) fn ascending_frame_order(
+    instance: &FrameSource<'_>,
+) -> Option<Vec<FrameAddress>> {
     use super::super::geometry::project_position;
 
     let frames = instance.info.n_frames;
@@ -446,7 +448,7 @@ pub(super) fn decode_spatial_frames(
     };
 
     let [row, column] = info.pixel_spacing.unwrap_or([DEFAULT_SPACING; 2]);
-    let spacing = Spacing::new(millimetres([spacing_z, row, column]));
+    let spacing = Spacing::try_new(millimetres([spacing_z, row, column]))?;
     let origin = millimetres(info.image_position.unwrap_or([Length::from_base(0.0); 3]));
 
     let direction = if let Some(iop) = info.image_orientation {

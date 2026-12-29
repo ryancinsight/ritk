@@ -69,6 +69,7 @@ fn native_overlay_text_ruler_matches_pixel_spacing() {
 
 fn clinical() -> ClinicalOverlay<'static> {
     ClinicalOverlay {
+        pet: None,
         direction: STANDARD_DIRECTION,
         patient_name: Some("Test Patient"),
         patient_id: Some("ID-1"),

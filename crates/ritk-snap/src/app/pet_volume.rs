@@ -46,12 +46,19 @@ impl SnapApp {
     }
 
     pub(crate) fn select_enhanced_pet_phase(&mut self, index: usize) -> bool {
+        // A comparison owns both phase snapshots. Selecting a source phase
+        // must never move or recalibrate an existing fused measurement.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.overlays.has_fusion() {
+            return false;
+        }
         let Some(current) = self.loaded.as_ref() else {
             return false;
         };
-        let Some(mut selection) = self.enhanced_pet_selection().cloned() else {
+        let Some(previous) = self.enhanced_pet_selection() else {
             return false;
         };
+        let mut selection = previous.clone();
         let Some(next) = selection.select(index) else {
             return false;
         };
@@ -62,10 +69,17 @@ impl SnapApp {
             return false;
         }
 
+        // Inferred coordinates can equal acquired ones numerically. A change
+        // of evidence must recheck edits and reinitialize measurement spacing.
         if next.shape == current.shape
             && next.spacing.to_array() == current.spacing
             && next.origin.to_array() == current.origin
             && next.direction.to_row_major() == current.direction
+            && previous.selected_has_patient_geometry() == selection.selected_has_patient_geometry()
+            && (!selection.selected_has_patient_geometry()
+                || (0..current.shape[0]).all(|k| {
+                    previous.selected_frame_origin(k) == selection.selected_frame_origin(k)
+                }))
         {
             // Clone only the two shared selection handles. Never duplicate
             // the source datasets, pixel buffer or packed mask words.

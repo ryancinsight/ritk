@@ -23,6 +23,37 @@ use crate::format::dicom::{
 };
 use crate::StoredPaddingMask;
 
+mod origins;
+mod qualification;
+
+use origins::FrameOrigins;
+
+#[derive(Debug, PartialEq)]
+struct PhaseEvidence {
+    padding: StoredPaddingMask,
+    origins: Option<FrameOrigins>,
+}
+
+// One shared acquisition identity and qualified geometry per phase.
+// Never emit study, series or frame identifiers in selection diagnostics.
+#[derive(Default, PartialEq)]
+struct SelectionEvidence {
+    phases: Vec<PhaseEvidence>,
+    reference: Option<qualification::Reference>,
+    // One compact identifier per bounded input instance, in scan order.
+    members: Vec<arrayvec::ArrayString<64>>,
+}
+
+impl std::fmt::Debug for SelectionEvidence {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SelectionEvidence")
+            .field("phases", &self.phases)
+            .field("has_reference", &self.reference.is_some())
+            .field("member_count", &self.members.len())
+            .finish()
+    }
+}
+
 /// One spatial volume in a temporal or gated Enhanced PET object.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EnhancedPetVolume {
@@ -48,9 +79,8 @@ pub struct EnhancedPetVolume {
 #[derive(Debug, Clone, PartialEq)]
 pub struct EnhancedPetSelection {
     volumes: Arc<[EnhancedPetVolume]>,
-    // Decoding appends each mask and its volume in the same iteration.
-    // Sharing the packed words also makes switching phases constant time.
-    padding: Arc<[StoredPaddingMask]>,
+    // Evidence and volume are appended together in decode order.
+    evidence: Arc<SelectionEvidence>,
     selected: usize,
 }
 
@@ -59,10 +89,17 @@ impl EnhancedPetSelection {
     /// exclusions. Use [Self::from_instances] for padding-aware measurements.
     pub fn new(volumes: Vec<EnhancedPetVolume>) -> Option<Self> {
         (!volumes.is_empty()).then(|| Self {
-            padding: volumes
-                .iter()
-                .map(|v| StoredPaddingMask::new(v.data.len()))
-                .collect(),
+            evidence: Arc::new(SelectionEvidence {
+                phases: volumes
+                    .iter()
+                    .map(|v| PhaseEvidence {
+                        padding: StoredPaddingMask::new(v.data.len()),
+                        origins: None,
+                    })
+                    .collect(),
+                reference: None,
+                members: Vec::new(),
+            }),
             volumes: volumes.into(),
             selected: 0,
         })
@@ -73,17 +110,17 @@ impl EnhancedPetSelection {
     ///
     /// # Errors
     /// Rejects invalid acquisitions, empty phase sets and inputs exceeding
-    /// the read budget including retained packed padding words.
+    /// the read budget including retained packed padding words and measured origins.
     pub fn from_instances(
         instances: &[DicomSliceMetadata],
         budget: &DicomReadBudget,
     ) -> Result<Self> {
-        let mut padding = Vec::new();
-        let volumes = decode_instances(instances, budget, Some(&mut padding))?;
+        let mut evidence = SelectionEvidence::default();
+        let volumes = decode_instances(instances, budget, Some(&mut evidence))?;
         ensure!(!volumes.is_empty(), "Enhanced PET has no spatial volume");
         Ok(Self {
             volumes: volumes.into(),
-            padding: padding.into(),
+            evidence: Arc::new(evidence),
             selected: 0,
         })
     }
@@ -91,7 +128,60 @@ impl EnhancedPetSelection {
     /// Packed stored-value exclusions on the selected reconstruction grid.
     #[must_use]
     pub fn selected_padding(&self) -> &StoredPaddingMask {
-        &self.padding[self.selected]
+        &self.evidence.phases[self.selected].padding
+    }
+
+    /// Whether explicit functional groups establish every acquired plane on
+    /// the selected patient grid. This is independent of identity and SUV.
+    /// Inferred grids, resampling, contradictory nonspatial coordinates and
+    /// caller-constructed volumes return false.
+    #[must_use]
+    pub fn selected_has_patient_geometry(&self) -> bool {
+        self.evidence.phases[self.selected].origins.is_some()
+    }
+
+    /// Patient XYZ position in millimetres of the first pixel at zero-based
+    /// depth in the selected volume, in decoded order. This preserves the
+    /// acquired Image Position (Patient), including sub-pitch deviations.
+    /// Returns None outside the volume or without [Self::selected_has_patient_geometry].
+    #[must_use]
+    pub fn selected_frame_origin(&self, depth: usize) -> Option<[f64; 3]> {
+        self.evidence.phases[self.selected]
+            .origins
+            .as_ref()?
+            .at(&self.volumes[self.selected], depth)
+    }
+
+    /// The Study Instance, Series Instance and Frame of Reference UIDs, in
+    /// that order, when the selected grid is frame-qualified and every
+    /// decoded instance agrees with the scan. Callers must still establish
+    /// compatibility with the other series, including patient identity.
+    #[must_use]
+    pub fn selected_spatial_reference(&self) -> Option<(&str, &str, &str)> {
+        let [study, series, frame] = self.evidence.reference.as_ref()?;
+        self.selected_has_patient_geometry()
+            .then_some((study, series, frame))
+    }
+
+    /// Check that the retained scan still names the same Enhanced PET SOP
+    /// instances in source order, even after a viewer clones its metadata.
+    /// A manually constructed selection has no decoded source identities.
+    #[must_use]
+    pub fn matches_source_instances(&self, instances: &[DicomSliceMetadata]) -> bool {
+        self.evidence.reference.is_some()
+            && self.evidence.members.len() == instances.len()
+            && self
+                .evidence
+                .members
+                .iter()
+                .zip(instances)
+                .all(|(uid, instance)| {
+                    instance.sop_instance_uid.as_ref() == Some(uid)
+                        && instance
+                            .sop_class_uid
+                            .as_deref()
+                            .is_some_and(is_enhanced_pet)
+                })
     }
 
     /// Spatial volumes ordered by their nonspatial dimension ordinals.
@@ -174,7 +264,7 @@ pub fn load_enhanced_pet_volumes_from_instances(
 fn decode_instances(
     instances: &[DicomSliceMetadata],
     budget: &DicomReadBudget,
-    padding: Option<&mut Vec<StoredPaddingMask>>,
+    evidence: Option<&mut SelectionEvidence>,
 ) -> Result<Vec<EnhancedPetVolume>> {
     ensure!(
         !instances.is_empty() && instances.len() <= budget.max_instances(),
@@ -195,7 +285,18 @@ fn decode_instances(
             .with_context(|| format!("Failed to parse Enhanced PET member {:?}", instance.path))?;
         objects.push((instance.path.as_path(), object));
     }
-    decode_pet(&objects, budget, padding)
+    let phases = evidence.map(|selection| {
+        selection.reference = qualification::common_reference(instances, &objects);
+        if selection.reference.is_some() {
+            // common_reference validated the individual SOP identities above.
+            selection.members = instances
+                .iter()
+                .filter_map(|i| i.sop_instance_uid)
+                .collect();
+        }
+        &mut selection.phases
+    });
+    decode_pet(&objects, budget, phases)
 }
 
 fn charge_retained_bytes(total: &mut usize, bytes: usize, budget: &DicomReadBudget) -> Result<()> {
@@ -241,7 +342,7 @@ pub(super) fn decode_single_spatial_pet(
 fn decode_pet(
     objects: &[(&Path, DicomFile)],
     budget: &DicomReadBudget,
-    mut masks: Option<&mut Vec<StoredPaddingMask>>,
+    mut phases: Option<&mut Vec<PhaseEvidence>>,
 ) -> Result<Vec<EnhancedPetVolume>> {
     let mut original_bytes = 0usize;
     let sources = objects
@@ -264,7 +365,12 @@ fn decode_pet(
     let groups = frame_groups(&sources, &members)?;
     let mut volumes = Vec::new();
     let mut remaining = budget.max_decoded_bytes();
-    for PetFrameGroup { dimensions, frames } in groups {
+    for PetFrameGroup {
+        dimensions,
+        frames,
+        coordinates_agree,
+    } in groups
+    {
         let volume_budget =
             DicomReadBudget::try_new(budget.parser(), budget.max_retained_bytes(), remaining)?;
         let spatial = decode_spatial_frames(
@@ -285,7 +391,7 @@ fn decode_pet(
             .context("Enhanced PET decoded volume size overflows usize")?;
         // A nonempty mask owns ceil(samples / 64) packed words. Account
         // for the retained payload before budgeting the next phase.
-        let mask_bytes = if masks.is_some() && !spatial.padding.is_empty() {
+        let mask_bytes = if phases.is_some() && !spatial.padding.is_empty() {
             spatial.padding.capacity_bytes()
         } else {
             0
@@ -294,9 +400,24 @@ fn decode_pet(
             .checked_sub(bytes)
             .and_then(|left| left.checked_sub(mask_bytes))
             .context("Enhanced PET volume set exceeds decoded-byte budget")?;
-        if let Some(padding) = masks.as_deref_mut() {
-            padding.try_reserve(1)?;
-            padding.push(spatial.padding.into_shared());
+        if let Some(phases) = phases.as_deref_mut() {
+            let origins = if coordinates_agree
+                && qualification::has_patient_geometry(&sources, &frames, &spatial)
+            {
+                Some(FrameOrigins::retain(
+                    &sources,
+                    &frames,
+                    &spatial,
+                    &mut remaining,
+                )?)
+            } else {
+                None
+            };
+            phases.try_reserve(1)?;
+            phases.push(PhaseEvidence {
+                origins,
+                padding: spatial.padding.into_shared(),
+            });
         }
         volumes.push(EnhancedPetVolume {
             dimensions,

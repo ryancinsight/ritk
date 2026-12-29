@@ -50,6 +50,35 @@ The remaining eight libraries retain their existing versions.
 - [minor] Share Mesh 0.14.2 and Cartesian 0.6.3 with Helios. Resolve Coeus Spatial 0.2 from crates.io. Check earlier published consumers and the new package graph independently.
 - [patch] Align the image, codec, tensor, format and statistics dependencies. Model 0.7.2 keeps the native API during the 0.7 migration period.
 
+## ritk-io 0.21.0
+
+### Added
+
+- Read each acquired frame origin on the selected grid. Preserve exact coordinates when median spacing loses them and charge storage against the read budget.
+- Inspect patient geometry and spatial references for the selected Enhanced PET reconstruction. Check the retained SOP instances and shared SUVbw sample ownership without scanning the volume.
+- [minor] `EnhancedPetSelection::from_instances` retains stored padding on each reconstructed phase under the decoded-byte budget. `selected_padding` returns that phase’s mask. AsterSlice 0.18.0 builds this source directly. See [#1899](https://github.com/ryancinsight/ritk/issues/1899) for the registry checks.
+
+### Fixed
+
+- Read space-padded classic DICOM rescale coefficients and reject invalid values before calibration. RIDER Lung CT stored zero now maps to −1024 HU.
+- Recognize the current DICOM body-weight SUV code alongside its legacy spelling. Exclude sampled or distorted geometry from frame qualification.
+- Order static Enhanced PET samples, masks and calibration by patient position. Reject invalid multiframe pixel spacing without a panic.
+- [patch] Check storage for simultaneous display, uptake and padding buffers before decoding or resampling.
+
+### Breaking
+- [minor] The reader now rejects conflicting patient IDs within a selected series. Split the source records by patient before importing. The reader keeps the series summary and adds no second identifier to the preserved tag inventory.
+- [minor] Reject Enhanced PET phase stacks whose per-frame origins drift from the normal by more than the reader’s existing 0.0001 mm collinearity limit. The former projection could assign measurements to the wrong physical position. Supply a qualified reconstruction before measuring such a stack.
+
+## AsterSlice 0.20.0
+
+### Added
+
+- Fuse a frame-qualified Enhanced PET reconstruction in either role. The pane identifies the selected dimensions and retains its calibration and regions when a source changes phase. Select the new phase on its source and recreate the comparison to use it.
+
+### Fixed
+
+- Keep the comparison window unchanged when the displayed plane has no usable overlap. On return, use the window of the matched secondary plane.
+
 ## AsterSlice 0.19.1 desktop preview
 
 [Download the apps and illustrated manual](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.19.1). This preview includes the 0.19.0 and 0.18.1 changes below. The reader changes ship in ritk-io 0.21.0. There is no separate 0.20.2 release.
@@ -103,18 +132,6 @@ The remaining eight libraries retain their existing versions.
 
 ### Breaking
 - [minor] On Linux the default launch now opens the viewer. For unattended use pass `--capture` with a destination and select the series explicitly for mixed inputs. Browser startup remains separate.
-
-## ritk-io 0.21.0
-
-### Added
-- [minor] `EnhancedPetSelection::from_instances` retains stored padding on each reconstructed phase under the decoded-byte budget. `selected_padding` returns that phase’s mask. AsterSlice 0.18.0 builds this source directly. See [#1899](https://github.com/ryancinsight/ritk/issues/1899) for the registry checks.
-
-### Fixed
-- [patch] Check storage for simultaneous display, uptake and padding buffers before decoding or resampling.
-
-### Breaking
-- [minor] The reader now rejects conflicting patient IDs within a selected series. Split the source records by patient before importing. The reader keeps the series summary and adds no second identifier to the preserved tag inventory.
-- [minor] Reject Enhanced PET phase stacks whose per-frame origins drift from the normal by more than the reader’s existing 0.0001 mm collinearity limit. The former projection could assign measurements to the wrong physical position. Supply a qualified reconstruction before measuring such a stack.
 
 ## ritk-filter 0.11.0 and ritk-vtk 0.9.0
 

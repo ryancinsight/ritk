@@ -192,6 +192,10 @@ pub(super) fn menu_item_count(
 }
 
 fn has_enhanced_pet_volumes(app: &SnapApp) -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    if app.overlays.has_fusion() {
+        return false;
+    }
     app.enhanced_pet_selection()
         .is_some_and(|selection| selection.volumes().len() > 1)
 }

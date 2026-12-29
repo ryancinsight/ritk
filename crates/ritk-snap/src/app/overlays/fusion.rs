@@ -10,8 +10,9 @@ pub(crate) use regions::PetRegions;
 
 use super::{Comparison, LoadedVolume, Overlays, PresentationFrame, SnapApp, WindowLevel};
 use crate::render::{
-    fusion::AlignedPlane, grayscale::SliceVoi, secondary_slice_for_primary, FusedSliceParams,
-    FusionError, NamedColorMap,
+    fusion::{comparison_slice, AlignedPlane},
+    grayscale::SliceVoi,
+    FusedSliceParams, FusionError, NamedColorMap,
 };
 use anyhow::{ensure, Context, Result};
 use std::sync::{Arc, Weak};
@@ -31,20 +32,20 @@ pub(super) struct Fusion {
 }
 
 fn reference(volume: &LoadedVolume) -> Result<(&str, &str)> {
-    // A concatenation member can contain frames from several phases.
-    // Its top-level position cannot qualify the selected reconstruction.
-    ensure!(
-        volume.metadata.as_deref().is_none_or(|m| m.enhanced_pet_selection.is_none()),
-        "Use the source pane to inspect Enhanced PET phases. Comparison requires independently qualified stacks."
-    );
+    let metadata = volume
+        .metadata
+        .as_deref()
+        .context("Fusion requires DICOM metadata")?;
+    if let Some(reference) = crate::render::fusion::identity::enhanced_reference(volume)
+        .context("Enhanced PET requires matching patient geometry, samples and identifiers from the selected frames")? {
+        return Ok(reference);
+    }
     ensure!(
         matches!(volume.measurement_spacing(), Some((_, Some(_)))),
         "Fusion requires source-qualified DICOM patient geometry"
     );
-    volume
-        .metadata
-        .as_deref()
-        .and_then(|m| m.common_spatial_reference())
+    metadata
+        .common_spatial_reference()
         .context("Fusion requires one explicit study and frame of reference per series")
 }
 
@@ -79,17 +80,27 @@ impl SnapApp {
         // Admission must fail before installing a panel. Later the user can
         // scroll beyond the overlap and back without losing either source.
         let slice = self.displayed_plane(self.axis);
-        let plane = fusion.plane(primary, self.axis, slice)?;
-        ensure!(
-            plane.intersects(primary, self.axis, slice)?,
-            "no overlapping samples on the selected plane"
-        );
+        fusion.covered_plane(primary, self.axis, slice)?;
         self.overlays.fusion = Some(Box::new(fusion));
         Ok(())
     }
 }
 
 impl Fusion {
+    fn covered_plane(
+        &self,
+        primary: &LoadedVolume,
+        axis: usize,
+        slice: usize,
+    ) -> Result<AlignedPlane<'_>> {
+        let plane = self.plane(primary, axis, slice)?;
+        ensure!(
+            plane.intersects(primary, axis, slice)?,
+            "no overlapping samples on the selected plane"
+        );
+        Ok(plane)
+    }
+
     fn plane(
         &self,
         primary: &LoadedVolume,
@@ -97,7 +108,7 @@ impl Fusion {
         slice: usize,
     ) -> Result<AlignedPlane<'_>, FusionError> {
         let volume = &self.secondary;
-        let index = secondary_slice_for_primary(primary, axis, slice, volume, axis)?;
+        let index = comparison_slice(primary, axis, slice, volume)?;
         let wl = self.window_for_plane(axis, index);
         let table = (axis == 0 && self.manual.is_none())
             .then(|| self.tables.get(index)?.as_deref())
@@ -126,6 +137,16 @@ impl Overlays {
 
     pub(crate) fn fusion_rows(&self) -> Option<[usize; 2]> {
         self.fusion.as_ref().map(|fusion| fusion.rows)
+    }
+
+    pub(crate) fn overlay_pet_selection(&self) -> Option<&ritk_io::EnhancedPetSelection> {
+        self.fusion
+            .as_ref()?
+            .secondary
+            .metadata
+            .as_deref()?
+            .enhanced_pet_selection
+            .as_ref()
     }
 
     pub(crate) fn has_fusion(&self) -> bool {
