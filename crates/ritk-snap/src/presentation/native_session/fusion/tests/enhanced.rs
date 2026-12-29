@@ -265,11 +265,28 @@ fn imported_heatmap_requires_the_same_selected_frame_evidence() -> Result<()> {
     use crate::render::{overlay_pet_slice, FusionError, WindowLevel};
     let _trace = crate::tests::trace();
     let root = tempfile::tempdir()?;
-    let session = tracing::info_span!("arrange").in_scope(|| study(root.path(), |_| {}))?;
+    let session = tracing::info_span!("arrange").in_scope(|| {
+        study(root.path(), |file| {
+            let position = DicomTag::new(0x20, 0x32);
+            file.remove_element(position);
+            // Keep the original CT centre z=7 mm. Double the PET pitch so
+            // it lies halfway between SUVbw 0.5 at z=4 and 1.0 at z=10.
+            for frame in items(file, 0x5200, 0x9230) {
+                let plane = &mut items(frame, 0x20, 0x9113)[0];
+                if plane
+                    .element(position)
+                    .expect("position")
+                    .to_str()
+                    .expect("DS")
+                    == r"0\0\7"
+                {
+                    plane.put_value(position, VR::DS, r"0\0\10");
+                }
+            }
+        })
+    })?;
     use iris::color::{ColorMap, Normalized};
-    let mut primary = session.app.loaded.as_ref().context("CT")?.clone();
-    // Select z=5.5 mm, half way between SUVbw 0.5 and 1.0.
-    primary.origin[2] -= 1.5;
+    let primary = session.app.loaded.as_ref().context("CT")?;
     let mut pet = session.compare_panels[0]
         .app
         .loaded
@@ -281,7 +298,7 @@ fn imported_heatmap_requires_the_same_selected_frame_evidence() -> Result<()> {
     let paint = |image: &mut [u8], source: &crate::LoadedVolume| {
         overlay_pet_slice(
             image,
-            &primary,
+            primary,
             0,
             1,
             source,
