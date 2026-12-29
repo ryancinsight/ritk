@@ -1,6 +1,11 @@
 # RITK Gap Audit
 [minor] [AsterSlice 0.17.0 desktop consumer](docs/ritk-stable-qualification.md#asterslice-0170-desktop-consumer) replaces duplicate Mac window ownership and Linux capture-only startup. The previous comparison rejected `--fusion`. Review found [incorrect PET display units](https://github.com/ryancinsight/ritk/issues/1817), [padding and precision loss](https://github.com/ryancinsight/ritk/issues/1818) and [automatic replacement of derived panes](https://github.com/ryancinsight/ritk/issues/1819). Synthetic Part 10 and TCK checks also guard [independent clearing](https://github.com/ryancinsight/ritk/issues/1820), [import exclusion](https://github.com/ryancinsight/ritk/issues/1822) and [label restoration](https://github.com/ryancinsight/ritk/issues/1825). A [rejection test](https://github.com/ryancinsight/ritk/issues/1836) now checks the exact failure for each incompatible study pair and both source identities. The installed probes exercise selection, restoration and cancellation. The native build requires platform 0.7.1 for initial AppKit focus. Clinical validation remains separate.
 ## AsterSlice 0.16.0 · [minor] [Decoded review copies](docs/ritk-stable-qualification.md#asterslice-0160-desktop-preview) match the decoded source. Prior loss still prevents delivery.
+
+[minor] [#1607](https://github.com/ryancinsight/ritk/pull/1607) failed to compile with the integrated live transform evaluator and ITK text writer. Both exhaustively match the five published variants. Keep optimizer descriptions separate. The [consumer regression](crates/ritk-transform/tests/itk_compatibility.rs) checks the original enum and JSON bytes plus ordered mixed records. Local 0.7.1 to 0.8.0 comparison passed 196 checks with 57 skipped. The Windows NVIDIA gate must verify the same revision through the Atlas runner before merge.
+
+[patch] The Apple silicon loader rejected the optimized Python extension with a misaligned LINKEDIT string pool. Keeping the symbol table for ritk-python changed the string offset from 24,754,500 to 24,811,704 bytes, divisible by eight. The installed release wheel passed the mixed-layout JSON test.
+
 ## AsterSlice 0.13.0 and ritk-io 0.19.0 · coded lossless conversion
 [patch] [AsterSlice 0.13.1](docs/ritk-stable-qualification.md#asterslice-0131-desktop-preview) adopts the final library report. The [manual](docs/manual/dicom-workflow.md#if-the-image-opens-but-the-coded-export-stops) distinguishes decoding for display from admission to the coded export. The lossless requirement from [PR #1749](https://github.com/ryancinsight/ritk/pull/1749) still applies to all nine additional input encodings. All 131,858,432 stored samples matched across 409 CT and 94 MRI images. See the [verification procedure](docs/manual/development.md#lossless-conversion-of-full-studies) and [0.13.1 download and export checks](docs/ritk-stable-qualification.md#asterslice-0131-desktop-preview).
 
@@ -940,41 +945,20 @@ The executable reports version 0.2.0.
 
 ## Published providers and spatial PET slice gaps [patch]
 
-The RITK lock selects crates.io Aequitas 0.4.0 and Eunomia 0.12.0.
-The reader and viewer pass 1,484 tests, and the eight GPU projection
-cases pass a separate Metal rerun.
+A complete two-member concatenation can skip a spatial plane. Given 4, 7, 13 and
+16 mm positions at nominal 3 mm spacing, both display and SUV samples at 10 mm
+equal the mean of their neighbors. Trace irregular spacing. Missing SOP members
+and unavailable time gates remain coverage errors. Record the source of every
+resampled plane within the decoded-byte budget and label interpolation and copied
+edges for the selected gate.
 
-A complete two-member concatenation can contain an unmeasured spatial plane.
-The reader reports irregular spacing through tracing and linearly
-interpolates display and calibrated SUV samples inside their observed
-spatial range. The regression uses measured planes at 4, 7, 13, and 16 mm
-with nominal 3 mm spacing. The plane at 10 mm carries the arithmetic mean
-of the adjacent display samples and the corresponding SUV.
-
-Missing SOP members or unavailable temporal gates remain input coverage
-errors when identified. The decoder records the source of each resampled
-plane in the same branch that writes the output values. The viewer
-labels interpolation and copied edges on the depth view, using the
-currently selected gate. The decoded-byte budget includes provenance.
-The separate GPU rerun exercises the Metal projection paths on macOS.
-[Windows run 44641586577](https://github.com/ryancinsight/ritk/actions/runs/44641586577)
-builds the native viewer with SDK 10.0.26100.0 and passes the exact
-provenance display-command test, five reader cases, and two viewer cases.
-The Windows candidate uses published Aequitas 0.5.0 and two bundled provider
-revisions pending public lock alignment. The same candidate passes
-21 PET and projection tests on macOS with Metal selected.
-
-The public compatibility candidate resolves one registry Aequitas 0.5.0
-and one each of Eunomia and Eunomia Derive 0.12.1. It uses GitHub revisions
-for the Atlas providers, including open Gaia, Metis, Apollo, and Coeus
-compatibility PRs. Replace the PR references with their integrated commits
-before promoting the lock to the stack.
-
-The reconciled AsterSlice source passes 27 PET, DICOM geometry, and Metal
-projection tests. [Windows run 44651506776](https://github.com/ryancinsight/ritk/actions/runs/44651506776)
-builds that source with Windows SDK 10.0.26100.0 and passes five reader tests,
-two viewer tests, and the exact native provenance overlay test. These runs
-use bundled compatibility revisions for Leto and Gaia.
+The [original provider matrix](https://github.com/ryancinsight/ritk/blob/7a282c087924c75385c9d1fa197523ec2909a681/gap_audit.md#published-providers-and-spatial-pet-slice-gaps-patch)
+records 1,484 reader and viewer tests and eight Metal projection cases.
+[Windows 44641586577](https://github.com/ryancinsight/ritk/actions/runs/44641586577)
+and [Windows 44651506776](https://github.com/ryancinsight/ritk/actions/runs/44651506776)
+passed five reader cases, two viewer cases and the provenance overlay test.
+The corresponding Mac runs passed 21 and 27 cases. Those builds used bundled
+provider revisions. Verify integrated provider versions before promoting a lock.
 
 ## Enhanced PET on native DICOM datasets [patch]
 

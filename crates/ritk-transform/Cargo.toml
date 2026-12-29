@@ -1,6 +1,6 @@
 [package]
 name = "ritk-transform"
-version = "0.7.1"
+version = "0.8.0"
 description = "Spatial image transform operators for RITK"
 keywords.workspace = true
 categories.workspace = true
@@ -18,6 +18,9 @@ consus-mat.workspace = true
 consus-core.workspace = true
 consus-io.workspace = true
 anyhow.workspace = true
+aequitas.workspace = true
+leto.workspace = true
+leto-ops.workspace = true
 ritk-core = { path = "../ritk-core", version = "0.16.0" }
 ritk-image = { path = "../ritk-image", version = "0.10.1" }
 ritk-wgpu-compat = { path = "../ritk-wgpu-compat", version = "0.2.1" }
@@ -36,6 +39,8 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+tracing.workspace = true
+tracing-subscriber.workspace = true
 tempfile = { workspace = true }
 ritk-core = { path = "../ritk-core", features = ["test-helpers"], version = "0.16.0" }
 

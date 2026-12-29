@@ -23,7 +23,7 @@ ritk-tensor-ops = { path = "../ritk-tensor-ops", version = "0.8.0" }
 ritk-statistics = { path = "../ritk-statistics", version = "0.11.1" }
 ritk-spatial = { workspace = true }
 ritk-interpolation = { path = "../ritk-interpolation", version = "0.10.0" }
-ritk-transform = { path = "../ritk-transform", version = "0.7.1" }
+ritk-transform = { path = "../ritk-transform", version = "0.8.0" }
 anyhow = { workspace = true }
 apollo-fft = { workspace = true }
 eunomia = { workspace = true }
