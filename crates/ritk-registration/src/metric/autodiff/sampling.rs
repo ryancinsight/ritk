@@ -73,7 +73,7 @@ where
     let mut idx0 = Vec::with_capacity(n);
     let mut idx1 = Vec::with_capacity(n);
     for &c in coord_vals {
-        let floor = <T as eunomia::NumericElement>::to_f64(c).floor();
+        let floor = T::to_f64(c).floor();
         floor_vals.push(<T as FloatElement>::from_f64(floor));
         idx0.push(clamp_index(floor, max_index));
         idx1.push(clamp_index(floor + 1.0, max_index));
@@ -82,8 +82,8 @@ where
     let floor_tensor = Tensor::from_slice_on([n], &floor_vals, backend)
         .expect("axis_interp: backend tensor build failed");
     let floor_const = Var::new(floor_tensor, false).expect("axis_interp: backend Var build failed");
-    let ones_tensor = Tensor::full_on([n], <T as eunomia::NumericElement>::ONE, backend)
-        .expect("axis_interp: backend ones build failed");
+    let ones_tensor =
+        Tensor::full_on([n], T::ONE, backend).expect("axis_interp: backend ones build failed");
     let ones = Var::new(ones_tensor, false).expect("axis_interp: backend Var build failed");
     let w1 = sub(coords, &floor_const).expect("axis_interp: backend subtract failed");
     let w0 = sub(&ones, &w1).expect("axis_interp: backend subtract failed");

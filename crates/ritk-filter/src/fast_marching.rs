@@ -126,18 +126,18 @@ impl FastMarchingFilter {
 
         // Upwind quadratic solve for the arrival time at (z, y, x).
         let solve = |z: usize, y: usize, x: usize, t: &[f64], label: &[u8]| -> f64 {
-            // Smallest alive neighbour per axis (LARGE_VALUE if none).
-            let mut nodes = [LARGE_VALUE; 3];
+            // Smallest alive neighbour per axis (`None` if none).
+            let mut nodes = [None; 3];
             for (axis, node) in nodes.iter_mut().enumerate() {
-                let mut best = LARGE_VALUE;
+                let mut best: Option<f64> = None;
                 for ni in axis_neighbors(z, y, x, axis).into_iter().flatten() {
-                    if label[ni] == 2 && t[ni] < best {
-                        best = t[ni];
+                    if label[ni] == 2 && t[ni] < LARGE_VALUE && best.is_none_or(|b| t[ni] < b) {
+                        best = Some(t[ni]);
                     }
                 }
                 *node = best;
             }
-            arrival(nodes, sp, spd[idx(z, y, x)] as f64 / nf)
+            arrival(nodes, sp, spd[idx(z, y, x)] as f64 / nf).unwrap_or(LARGE_VALUE)
         };
 
         while let Some(Reverse((bits, i))) = heap.pop() {
@@ -237,18 +237,18 @@ impl FastMarchingFilter {
 
         // Upwind quadratic solve for the arrival time at (z, y, x).
         let solve = |z: usize, y: usize, x: usize, t: &[f64], label: &[u8]| -> f64 {
-            // Smallest alive neighbour per axis (LARGE_VALUE if none).
-            let mut nodes = [LARGE_VALUE; 3];
+            // Smallest alive neighbour per axis (`None` if none).
+            let mut nodes = [None; 3];
             for (axis, node) in nodes.iter_mut().enumerate() {
-                let mut best = LARGE_VALUE;
+                let mut best: Option<f64> = None;
                 for ni in axis_neighbors(z, y, x, axis).into_iter().flatten() {
-                    if label[ni] == 2 && t[ni] < best {
-                        best = t[ni];
+                    if label[ni] == 2 && t[ni] < LARGE_VALUE && best.is_none_or(|b| t[ni] < b) {
+                        best = Some(t[ni]);
                     }
                 }
                 *node = best;
             }
-            arrival(nodes, sp, spd[idx(z, y, x)] as f64 / nf)
+            arrival(nodes, sp, spd[idx(z, y, x)] as f64 / nf).unwrap_or(LARGE_VALUE)
         };
 
         while let Some(Reverse((bits, i))) = heap.pop() {

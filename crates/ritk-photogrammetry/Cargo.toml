@@ -1,6 +1,6 @@
 [package]
 name = "ritk-photogrammetry"
-version = "0.2.0"
+version = "0.3.0"
 description = "Native multiview feature tracking and surface reconstruction"
 keywords.workspace = true
 categories.workspace = true
@@ -16,7 +16,7 @@ consus-raster = { workspace = true }
 theia-camera = { workspace = true }
 leto = { workspace = true }
 moirai-parallel = { workspace = true }
-ritk-spatial = { path = "../ritk-spatial", version = "0.10.0" }
+ritk-spatial = { path = "../ritk-spatial", version = "0.11.0" }
 tyche-core = { workspace = true }
 
 [dev-dependencies]

@@ -85,24 +85,24 @@ def main():
     cohort = json.loads(os.environ["COHORT"])
     versions = {p["name"]: p["version"] for p in metadata["packages"]
                 if p["name"] in PUBLISHED}
-    check_client(PUBLISHED, target, set(), CLIENT)
+    check_client(PUBLISHED, target, set(), CLIENT, ['aequitas = "0.12"', 'eunomia = "0.13.5"'])
     # Use the planner's exact archives. A dependency omitted from the plan
     # must already resolve at its reviewed version from the public index.
     if not pending <= cohort.keys():
         raise ValueError("Planner selected a package outside the reviewed release")
     # A newly reviewed cohort supersedes the corresponding registry versions.
-    check_client(REGISTRY_ONLY | cohort, target, pending, CLIENT + TYPED_CLIENT + EXPORT_CLIENT)
+    check_client(REGISTRY_ONLY | cohort, target, pending, CLIENT + TYPED_CLIENT + EXPORT_CLIENT, ['aequitas = "0.12"', 'eunomia = "0.14.1"'])
     # Package the complete geometry graph together as an independent check.
     # A published direction vector must have the same spatial type as the client.
     packages = [arg for name in PUBLISHED for arg in ("-p", name)]
     subprocess.run(["cargo", "package", "--locked", *packages], check=True)
-    check_client(versions, target, set(PUBLISHED), CLIENT + TYPED_CLIENT)
+    check_client(versions, target, set(PUBLISHED), CLIENT + TYPED_CLIENT, ['aequitas = "0.12"', 'eunomia = "0.14.1"'])
 
 
-def check_client(versions, target, archives, code):
+def check_client(versions, target, archives, code, deps):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        deps = ['aequitas = "0.12"', 'eunomia = "0.13.5"']
+        deps = list(deps)
         patches = []
         for name, version in versions.items():
             deps.append(f'{name} = "={version}"')

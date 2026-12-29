@@ -1,6 +1,6 @@
 [package]
 name = "ritk-codecs"
-version = "0.10.2"
+version = "0.11.0"
 authors.workspace = true
 repository.workspace = true
 publish = true

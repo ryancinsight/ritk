@@ -90,9 +90,9 @@ impl ReinitializeLevelSetFilter {
                         continue;
                     }
                     let inside = cv <= 0.0;
-                    let mut node = [f64::MAX; 3];
+                    let mut node = [None; 3];
                     for (j, (d, spj)) in axes.iter().enumerate() {
-                        let mut best = f64::MAX;
+                        let mut best: Option<f64> = None;
                         for s in [-1i64, 1] {
                             let (zz, yy, xx) = (
                                 z as i64 + s * d[0],
@@ -111,8 +111,8 @@ impl ReinitializeLevelSetFilter {
                             let nv = cval(idx(zz as usize, yy as usize, xx as usize));
                             if (nv > 0.0 && inside) || (nv < 0.0 && !inside) {
                                 let dist = cv / (cv - nv) * sp[*spj];
-                                if best > dist {
-                                    best = dist;
+                                if dist < f64::MAX && best.is_none_or(|b| b > dist) {
+                                    best = Some(dist);
                                 }
                             }
                         }
@@ -207,9 +207,9 @@ impl ReinitializeLevelSetFilter {
                         continue;
                     }
                     let inside = cv <= 0.0;
-                    let mut node = [f64::MAX; 3];
+                    let mut node = [None; 3];
                     for (j, (d, spj)) in axes.iter().enumerate() {
-                        let mut best = f64::MAX;
+                        let mut best: Option<f64> = None;
                         for s in [-1i64, 1] {
                             let (zz, yy, xx) = (
                                 z as i64 + s * d[0],
@@ -228,8 +228,8 @@ impl ReinitializeLevelSetFilter {
                             let nv = cval(idx(zz as usize, yy as usize, xx as usize));
                             if (nv > 0.0 && inside) || (nv < 0.0 && !inside) {
                                 let dist = cv / (cv - nv) * sp[*spj];
-                                if best > dist {
-                                    best = dist;
+                                if dist < f64::MAX && best.is_none_or(|b| b > dist) {
+                                    best = Some(dist);
                                 }
                             }
                         }

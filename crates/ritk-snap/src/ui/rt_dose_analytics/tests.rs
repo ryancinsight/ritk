@@ -103,7 +103,7 @@ fn compute_roi_dvh_missing_roi_returns_none() {
 #[test]
 fn large_mixed_roi_preserves_mean() {
     let samples = (0..3_000_000)
-        .map(|i| AbsorbedDose::from_base(if i % 2 == 0 { 70. } else { 70.5 }))
+        .map(|i| HeliosAbsorbedDose::from_base(if i % 2 == 0 { 70. } else { 70.5 }))
         .collect();
     let dvh = Dvh::from_samples(samples).expect("finite sample");
     assert!((dvh.mean().into_base() - 70.25_f64).abs() < 1e-10);
@@ -230,6 +230,7 @@ fn exact_curve_includes_tied_maximum_and_excludes_invalid_physical_samples() {
         .into_iter()
         .map(AbsorbedDose::from_base)
         .filter(|&dose| valid_physical_dose(dose))
+        .map(|dose| HeliosAbsorbedDose::from_base(*dose.as_base()))
         .collect();
     assert_eq!(eligible.len(), 5);
     let dvh = Dvh::from_samples(eligible).expect("finite physical doses");

@@ -64,7 +64,12 @@ where
             .tensor
             .host_cow_on(&B::default())
             .expect("normalized_cross_correlation: host read failed");
-        let mean: T = values.iter().copied().collect::<WideSum>().mean(n.max(1));
+        let mean_f64: f64 = values
+            .iter()
+            .map(|&v| T::to_f64(v))
+            .collect::<WideSum>()
+            .mean(n.max(1));
+        let mean: T = T::from_f64(mean_f64);
         scalar_sub(x, mean).expect("normalized_cross_correlation: backend scalar_sub failed")
     };
     let (fixed, moving) = (&centre(fixed), &centre(moving));
