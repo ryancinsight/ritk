@@ -359,3 +359,21 @@ fn multiply(left: &[f64; 16], right: &[f64; 16]) -> [f64; 16] {
             .sum()
     })
 }
+
+#[test]
+fn symmetric_mean_preserves_half_turn_exclusion() {
+    let at = |delta: f64| {
+        let (s, c) = (std::f64::consts::PI - delta).sin_cos();
+        AffineTransform([c, -s, 0., 1., s, c, 0., 2., 0., 0., 1., 3., 0., 0., 0., 1.])
+    };
+    let id = AffineTransform::IDENTITY;
+    for d in [0., limits::ROTATION_LOG_BRANCH_TOLERANCE * 0.5] {
+        assert!(matches!(
+            lie::symmetric_mean(&at(d), &id),
+            Err(RegistrationError::NumericalFailure(_))
+        ));
+        assert!(lie::symmetric_mean(&id, &at(d)).is_err());
+    }
+    assert!(lie::symmetric_mean(&id, &at(2. * limits::ROTATION_LOG_BRANCH_TOLERANCE)).is_ok());
+    assert!(lie::symmetric_mean(&id, &at(f64::NAN)).is_err());
+}

@@ -3,14 +3,12 @@
 //! # Module structure
 //! - `error`     — `SpatialError`
 //! - `transform` — `SpatialTransform`, homogeneous-matrix helpers, `transform_point`
-//! - `centroid`  — `compute_centroid`, `center_points`
 //! - `kabsch`    — Kabsch SVD algorithm, `compute_fre`
 //! - `rigid`     — 6-DOF perturbation generation and application
 //! - `affine`    — 12-DOF perturbation generation and application
 //! - `volume`    — volume warping via 4×4 homogeneous transforms
 
 mod affine;
-mod centroid;
 mod error;
 mod kabsch;
 mod linear;
@@ -27,13 +25,12 @@ pub(super) const SCALE_STEP: f64 = 0.02;
 pub(super) const SHEAR_STEP: f64 = 0.02;
 
 pub use error::SpatialError;
-pub use linear::resample_linear;
 pub(crate) use linear::Grid;
-pub use transform::{transform_point, SpatialTransform};
+pub use linear::resample_linear;
+pub use transform::{SpatialTransform, transform_point};
 
 pub(crate) use affine::{apply_affine_perturbation, generate_affine_perturbations};
-pub(crate) use centroid::{center_points, compute_centroid};
-pub(crate) use kabsch::{compute_fre, kabsch_algorithm};
+pub(crate) use kabsch::{compute_fre, landmark_fit};
 pub(crate) use rigid::{apply_transform_perturbation, generate_transform_perturbations};
 pub(crate) use transform::{build_homogeneous_matrix, extract_spatial_transform};
 pub use volume::apply_transform;
