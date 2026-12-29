@@ -119,13 +119,12 @@ impl NativeViewerSession {
                 }
                 Ok(true)
             }
-            WindowAction::OpenSeriesPicker => {
-                self.restore_maximized_panel()
-                    .map_err(NativeViewerError::from)?;
-                self.window_chrome
-                    .open_series_picker(self.series_browser.as_ref())
-                    .map_err(NativeViewerError::from)
-            }
+            // Only a confirmed, admitted selection installs a new grid.
+            // Cancellation and rejection leave maximized ownership intact.
+            WindowAction::OpenSeriesPicker => self
+                .window_chrome
+                .open_series_picker(self.series_browser.as_ref())
+                .map_err(NativeViewerError::from),
             WindowAction::LoadSelectedSeries => {
                 let Some(selected) = self.window_chrome.take_selected_series() else {
                     return Ok(false);

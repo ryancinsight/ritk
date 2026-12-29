@@ -59,6 +59,13 @@ impl NativeViewerSession {
             acquisitions.push(Arc::clone(&choice.acquisition));
         }
 
+        // Catalog matching below can retain only indexed source panes.
+        // Check every owner, including hidden slots and a maximized fusion,
+        // before moving any app or dispatching a decode.
+        std::iter::once(&self.app)
+            .chain(self.compare_panels.iter().map(|panel| &panel.app))
+            .try_for_each(super::series::ensure_series_replacement)?;
+
         // Complete fallible layout work before moving any live reader.
         let views = empty_orthogonal_views()?;
         let mut compare_panels = ComparisonPanels::default();
