@@ -34,3 +34,6 @@ pub use displacement_field::{
     DisplacementField, DisplacementFieldError, DisplacementFieldTransform,
     DisplacementTransformError, ResampleError,
 };
+
+pub mod itk;
+pub use itk::{ItkComposite, ItkDescription, ItkTransform, TransformStep};

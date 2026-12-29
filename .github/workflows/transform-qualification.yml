@@ -1,0 +1,118 @@
+name: Transform release qualification
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'crates/ritk-transform/**'
+      - '.github/workflows/transform-qualification.yml'
+      - 'scripts/verify_transform_host.py'
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      revision:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: transform-qualification-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release:
+    if: >-
+      (github.repository == 'ryancinsight/atlas' && github.event_name == 'push' &&
+       github.actor == github.repository_owner &&
+       github.ref_name == format('qualification/ritk-transform-{0}', inputs.revision)) ||
+      (github.repository == 'ryancinsight/ritk' && (github.event_name == 'workflow_dispatch' ||
+       (github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.user.login == github.repository_owner &&
+        !github.event.pull_request.draft)))
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(github.repository == 'ryancinsight/atlas' && '["Windows-NVIDIA"]' || github.event_name == 'workflow_dispatch' && '["Linux","Windows-NVIDIA","Mac"]' || '["Linux","Mac"]') }}
+    name: Transform release (${{ matrix.platform }})
+    runs-on: ${{ fromJSON(matrix.platform == 'Windows-NVIDIA' && '["self-hosted","Windows","X64"]' || matrix.platform == 'Linux' && '["ubuntu-24.04"]' || github.event_name == 'workflow_dispatch' && '["self-hosted","macOS"]' || '["macos-26"]') }}
+    timeout-minutes: 60
+    env:
+      REVISION: ${{ inputs.revision || github.event.pull_request.head.sha || github.sha }}
+      CARGO_INCREMENTAL: 0
+      CARGO_TERM_COLOR: never
+      RUST_BACKTRACE: 1
+    defaults:
+      run:
+        working-directory: ritk
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: ryancinsight/ritk
+          path: ritk
+          ref: ${{ inputs.revision || github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify runner and toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          git rev-parse HEAD
+          rustc -Vv
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            gpu=$(nvidia-smi --query-gpu=name,driver_version --format=csv,noheader)
+            test -n "$gpu"
+            printf '%s\n' "$gpu"
+            grep -Eq ',[[:space:]]*[0-9]+[.][0-9]+' <<< "$gpu"
+          fi
+      - name: Check release accuracy and measure sequential CPU inference
+        shell: bash
+        run: |
+          set -euo pipefail
+          export RITK_METRICS="$PWD/transform-metrics.txt"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            RITK_METRICS=$(cygpath -m "$RITK_METRICS")
+          fi
+          : > "$RITK_METRICS"
+          cargo test --release --locked -p ritk-transform -- --test-threads=1
+          for trial in 1 2 3 4 5; do
+            cargo test --release --locked -p ritk-transform --test itk timing_grid -- --ignored --exact
+          done
+          cat "$RITK_METRICS"
+          if [[ "$RUNNER_OS" == Windows ]]; then py=python; else py=python3; fi
+          "$py" - <<'PY'
+          from pathlib import Path
+          import re
+          from statistics import median
+          log = Path('transform-metrics.txt').read_text()
+          def samples(flag):
+              return [int(x) for x in re.findall(r'similarity=' + flag + r' ns_per_batch=(\d+)', log)]
+          sim, aff = samples('true'), samples('false')
+          if len(sim) != 60 or len(aff) != 60 or min(sim + aff) <= 0:
+              raise SystemExit('Expected 60 positive paired timings')
+          ratio = median(s / a for s, a in zip(sim, aff))
+          print(f'4225 points, median ns similarity={median(sim)} affine={median(aff)} paired_ratio={ratio:.4f}')
+          PY
+
+  evidence:
+    name: Verify Atlas Windows NVIDIA qualification
+    if: >-
+      github.repository == 'ryancinsight/ritk' && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == github.repository_owner &&
+      !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Check the pinned Atlas run and both Windows steps
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/verify_transform_host.py

@@ -133,6 +133,20 @@ labels, label shape statistics, untrained network weights and FSL gradient direc
 - [patch] ritk-minc writes files with `consus-hdf5` (#1279). Both versions read each
   other's files with the same voxels and geometry.
 
+## ritk-transform 0.8.0 (unreleased)
+
+### Added
+
+- [minor] Use the separate ITK optimizer descriptions for [centered, similarity, scale and landmark transforms](crates/ritk-transform/README.md#itk-parameter-compatibility-issue-1601). The original transform enum and JSON representation remain stable.
+
+### Fixed
+
+- [patch] Keep the optimized Python extension loadable on Apple silicon by preserving its linker symbol table.
+
+### Breaking
+
+- [major] Python JSON I/O rejects inconsistent transform dimensions. Use a single dimension throughout a composite.
+
 ## ritk-registration 0.61.0 and ritk-python
 
 ### Changed
