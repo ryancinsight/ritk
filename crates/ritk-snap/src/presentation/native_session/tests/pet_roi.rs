@@ -311,3 +311,69 @@ fn enhanced_pet_phases_refresh_raw_and_calibrated_values_at_the_same_voxel() -> 
     }
     Ok(())
 }
+
+#[test]
+fn primary_pet_over_ct_measures_only_centres_inside_the_ellipse() -> Result<()> {
+    use crate::render::fusion::quantitative::SuvbwRegion;
+    let _trace = crate::tests::trace();
+    let root = tempfile::tempdir()?;
+    let mut session = tracing::info_span!("arrange").in_scope(|| {
+        write_pet_study(root.path())?;
+        pet_comparison(root.path(), PET, PRIMARY)
+    })?;
+    // The bounding box reaches both rows, while the ellipse includes the
+    // two centres in row zero alone. Their measured values are 1 and 1.5.
+    let labels = tracing::info_span!("act").in_scope(|| {
+        draw(
+            &mut session,
+            2,
+            ToolKind::RoiEllipse,
+            [[0.1, 0.1], [1.9, 1.15]],
+        )
+    })?;
+    let _assert = tracing::info_span!("assert").entered();
+    let pane = &session.compare_panels[1];
+    let entry = pane
+        .rendered_view()
+        .pet_regions
+        .get(0, &pane.app.annotations[0])
+        .expect("drawn ellipse");
+    let (
+        Some(SuvbwRegion::Measured {
+            mean,
+            maximum,
+            count,
+            selected,
+        }),
+        None,
+    ) = (entry.primary, entry.fused)
+    else {
+        panic!("only the primary acquisition is PET");
+    };
+    // SI mass densities are in kg per cubic meter.
+    assert_eq!((mean.into_base(), maximum.into_base()), (1250., 1500.));
+    assert_eq!((count, selected), (2, 2));
+    let summary = SuvbwRegion::population(
+        pane.app.loaded.as_ref().expect("primary PET"),
+        &pane.app.annotations[0],
+        None,
+    )?
+    .expect("ellipse population");
+    // Division by the ADMIN normalisation and the two-sample population
+    // moments are exactly representable binary fractions in this fixture.
+    assert_eq!((summary.count, summary.excluded), (2, 0));
+    assert_eq!((summary.min, summary.max), (1.0, 1.5));
+    assert_eq!((summary.mean, summary.standard_deviation), (1.25, 0.25));
+    assert!(
+        labels[0].starts_with("Mean 6250.0 SD 1250.0 "),
+        "{labels:?}"
+    );
+    assert_eq!(
+        &labels[1..],
+        [
+            "Primary SUVbw mean 1.250 g/mL",
+            "Primary SUVbw max 1.500 n=2/2",
+        ]
+    );
+    Ok(())
+}

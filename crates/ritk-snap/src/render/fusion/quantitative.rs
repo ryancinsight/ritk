@@ -6,7 +6,7 @@ use super::{AlignedPlane, DisplayValueTransform, FusionError, LoadedVolume};
 use crate::tools::interaction::{Annotation, AnnotationLocation, RoiIntensity};
 use crate::ui::map_view_row_col_to_voxel;
 use aequitas::systems::si::{quantities::MassDensity, units::GramPerCubicCentimeter};
-use ritk_statistics::population::{IntensityPopulation, IntensityPopulation64};
+use ritk_statistics::population::{IntensityPopulation, IntensityPopulation64, IntensitySummary64};
 
 pub(crate) fn is_pet(volume: &LoadedVolume) -> bool {
     volume
@@ -69,12 +69,50 @@ impl SuvbwRegion {
         annotation: &Annotation,
         overlay: Option<&AlignedPlane<'_>>,
     ) -> Result<Self, FusionError> {
-        let source = overlay.map_or(primary, |plane| plane.source.volume);
-        let Some(transform) = qualified_suv(source) else {
+        let Some(summary) = Self::population(primary, annotation, overlay)? else {
             return Ok(Self::Unavailable);
         };
-        let Some(location) = annotation.location() else {
+        if summary.count == 0
+            || ![
+                summary.mean,
+                summary.standard_deviation,
+                summary.min,
+                summary.max,
+            ]
+            .into_iter()
+            .all(f64::is_finite)
+        {
             return Ok(Self::Unavailable);
+        }
+        // Use the same dimension and DICOM unit as
+        // DicomValueUnit::StandardizedUptake(BodyWeight). One mL is one
+        // cubic centimeter. Only the two final statistics cross the UI
+        // boundary, so the population is accumulated in its source units.
+        let mean = MassDensity::from_unit::<GramPerCubicCentimeter>(summary.mean);
+        let maximum = MassDensity::from_unit::<GramPerCubicCentimeter>(summary.max);
+        if !mean.into_base().is_finite() || !maximum.into_base().is_finite() {
+            return Ok(Self::Unavailable);
+        }
+        Ok(Self::Measured {
+            mean,
+            maximum,
+            count: summary.count,
+            selected: summary.count + summary.excluded,
+        })
+    }
+
+    /// Reduce in the calibrated source unit before conversion for display.
+    pub(crate) fn population(
+        primary: &LoadedVolume,
+        annotation: &Annotation,
+        overlay: Option<&AlignedPlane<'_>>,
+    ) -> Result<Option<IntensitySummary64>, FusionError> {
+        let source = overlay.map_or(primary, |plane| plane.source.volume);
+        let Some(transform) = qualified_suv(source) else {
+            return Ok(None);
+        };
+        let Some(location) = annotation.location() else {
+            return Ok(None);
         };
         let axis = location.plane;
         let slice = location.slice;
@@ -105,36 +143,7 @@ impl SuvbwRegion {
         if let Some(error) = invalid {
             return Err(error);
         }
-        let Some(summary) = population.summary() else {
-            return Ok(Self::Unavailable);
-        };
-        if summary.count == 0
-            || ![
-                summary.mean,
-                summary.standard_deviation,
-                summary.min,
-                summary.max,
-            ]
-            .into_iter()
-            .all(f64::is_finite)
-        {
-            return Ok(Self::Unavailable);
-        }
-        // Use the same dimension and DICOM unit as
-        // DicomValueUnit::StandardizedUptake(BodyWeight). One mL is one
-        // cubic centimeter. Only the two final statistics cross the UI
-        // boundary, so the population is accumulated in its source units.
-        let mean = MassDensity::from_unit::<GramPerCubicCentimeter>(summary.mean);
-        let maximum = MassDensity::from_unit::<GramPerCubicCentimeter>(summary.max);
-        if !mean.into_base().is_finite() || !maximum.into_base().is_finite() {
-            return Ok(Self::Unavailable);
-        }
-        Ok(Self::Measured {
-            mean,
-            maximum,
-            count: summary.count,
-            selected: summary.count + summary.excluded,
-        })
+        Ok(population.summary())
     }
 }
 
