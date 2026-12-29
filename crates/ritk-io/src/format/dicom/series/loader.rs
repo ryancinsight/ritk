@@ -215,8 +215,7 @@ fn decode_series(series: &DicomSeriesInfo) -> Result<DecodedDicomSeries> {
     voxels.resize(volume_len, 0.0);
     super::decode_planes(&mut voxels, plane_len, |i, plane| -> Result<()> {
         let obj = &slices[i].1;
-        let slope = get_scalar(obj, tags::RESCALE_SLOPE).unwrap_or(1.0);
-        let intercept = get_scalar(obj, tags::RESCALE_INTERCEPT).unwrap_or(0.0);
+        let (rescale_slope, rescale_intercept) = super::super::tag_parse::scalar_rescale(obj)?;
         let samples_per_pixel = element_as_u32(obj, tags::SAMPLES_PER_PIXEL).unwrap_or(1) as usize;
         let bits_allocated = element_as_u32(obj, tags::BITS_ALLOCATED).unwrap_or(16) as u16;
         let bits_stored = crate::format::dicom::color_common::sample_precision(obj)?;
@@ -239,8 +238,8 @@ fn decode_series(series: &DicomSeriesInfo) -> Result<DecodedDicomSeries> {
                     bits_allocated,
                     bits_stored,
                     pixel_representation,
-                    rescale_slope: slope as f32,
-                    rescale_intercept: intercept as f32,
+                    rescale_slope,
+                    rescale_intercept,
                 },
             },
             plane,

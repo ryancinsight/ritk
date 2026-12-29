@@ -108,6 +108,7 @@ pub(super) fn extract_dicom_metadata(
     path_for_meta: PathBuf,
     first: &mut SeriesFirstSeen,
 ) -> Result<(DicomSliceMetadata, (u32, u32))> {
+    let (rescale_slope, rescale_intercept) = super::super::tag_parse::scalar_rescale(obj)?;
     let mut slice_meta = DicomSliceMetadata {
         path: path_for_meta,
         preservation: DicomPreservationSet::new(),
@@ -118,8 +119,8 @@ pub(super) fn extract_dicom_metadata(
         image_orientation_patient: None,
         pixel_spacing: None,
         slice_thickness: None,
-        rescale_slope: 1.0,
-        rescale_intercept: 0.0,
+        rescale_slope,
+        rescale_intercept,
         sop_class_uid: None,
         transfer_syntax_uid: None,
         private_tags: HashMap::new(),
@@ -177,20 +178,6 @@ pub(super) fn extract_dicom_metadata(
             .ok()
             .and_then(|s| finite_decimal(&s))
             .and_then(positive_length_mm);
-    }
-    if let Ok(elem) = obj.element(DicomTag::new(0x0028, 0x1053)) {
-        slice_meta.rescale_slope = elem
-            .to_str()
-            .ok()
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(1.0);
-    }
-    if let Ok(elem) = obj.element(DicomTag::new(0x0028, 0x1052)) {
-        slice_meta.rescale_intercept = elem
-            .to_str()
-            .ok()
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(0.0);
     }
     if let Ok(elem) = obj.element(DicomTag::new(0x0008, 0x0016)) {
         slice_meta.sop_class_uid = elem
