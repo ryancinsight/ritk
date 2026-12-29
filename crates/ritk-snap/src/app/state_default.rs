@@ -38,6 +38,8 @@ impl Default for SnapApp {
             pointer: Default::default(),
             presentation_dispatcher: PresentationDispatcher::new(),
             annotations: Vec::new(),
+            phase_readings: Vec::new(),
+            roi_undo: None,
             length_calibrations: Vec::new(),
             label_editor: None,
             label_brush_radius: crate::label::brush::BrushRadius::default(),

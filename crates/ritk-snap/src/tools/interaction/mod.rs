@@ -20,6 +20,6 @@ mod tests;
 pub use annotation::{
     Annotation, AnnotationLocation, MeasurementError, PatientLength, PixelLength,
 };
-pub(crate) use annotation::{ImageMeasurementScale, RoiIntensity};
+pub(crate) use annotation::{ImageMeasurementScale, RoiIntensity, RoiShape};
 pub use point::{ImagePoint, ViewportOffset};
 pub use tool_state::{PolygonKind, RoiKind, ToolState};

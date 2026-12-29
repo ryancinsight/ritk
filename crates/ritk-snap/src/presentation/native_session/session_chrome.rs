@@ -99,6 +99,8 @@ impl NativeViewerSession {
                 std::slice::from_ref(view),
                 std::slice::from_ref(viewport),
                 &app.annotations,
+                #[cfg(target_arch = "wasm32")]
+                app,
                 app.pointer.selected_annotation,
                 app.pointer
                     .pending_annotation_move

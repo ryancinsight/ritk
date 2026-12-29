@@ -54,6 +54,7 @@ pub use error::MeasurementError;
 pub use patient_length::PatientLength;
 pub use pixel_length::PixelLength;
 pub use roi_intensity::RoiIntensity;
+pub(crate) use roi_intensity::RoiShape;
 
 // ── Completed annotations ─────────────────────────────────────────────────────
 

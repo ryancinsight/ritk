@@ -115,6 +115,7 @@ pub(crate) enum PolygonClick {
 pub(crate) enum AnnotationMoveKind {
     Polygon { node_index: usize, inserted: bool },
     Length(LengthMove),
+    Region(Option<usize>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

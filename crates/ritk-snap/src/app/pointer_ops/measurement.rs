@@ -5,7 +5,7 @@ use super::SnapApp;
 use crate::tools::interaction::ImageMeasurementScale;
 use crate::tools::interaction::{
     Annotation, AnnotationLocation, ImagePoint, MeasurementError, PolygonKind, RoiIntensity,
-    ToolState,
+    RoiShape, ToolState,
 };
 use metis_ui_lang::PathCapture;
 
@@ -187,104 +187,39 @@ impl SnapApp {
         self.status_message = format!("Deviation: {distance_mm:.2} mm at {angle_deg:.1} deg");
     }
 
-    /// Reads the displayed slice under an ROI drag, with its spacing validated.
-    fn roi_slice(
-        &self,
-        start: ImagePoint,
-        end: ImagePoint,
-    ) -> Result<RoiSlice<'_>, MeasurementError> {
-        let spacing = Annotation::validate_spacing(self.slice_plane_spacing()?)?;
-        let volume = self
-            .loaded
-            .as_ref()
-            .ok_or(MeasurementError::MissingVolume)?;
-        let index = self.displayed_plane(self.axis);
-        let (pixels, width, height) = volume.extract_slice(self.axis, index);
-        Ok(RoiSlice {
-            volume,
-            axis: self.axis,
-            index,
-            corners: [[start.y(), start.x()], [end.y(), end.x()]],
-            pixels,
-            width,
-            height,
-            spacing,
-        })
+    fn finish_region(&mut self, shape: RoiShape, name: &str) {
+        let location = self.annotation_location();
+        let measured = self
+            .slice_plane_spacing()
+            .and_then(Annotation::validate_spacing)
+            .and_then(|spacing| {
+                let volume = self
+                    .loaded
+                    .as_ref()
+                    .ok_or(MeasurementError::MissingVolume)?;
+                shape.measure(volume, location, spacing)
+            });
+        match measured {
+            Ok(stats) => {
+                self.annotations.push(shape.measured(location, stats));
+                self.status_message = format!("{name}: {}", roi_summary(&stats));
+            }
+            Err(error) => self.status_message = format!("Measurement rejected: {error}"),
+        }
     }
 
-    /// Compute ROI rect statistics for the pixel region between `start` and
-    /// `end` (screen-space corners) on the current primary-axis slice.
     pub(super) fn finalise_roi_rect(&mut self, start: ImagePoint, end: ImagePoint) {
-        let measured = self.roi_slice(start, end).and_then(|roi| {
-            let [p1, p2] = roi.corners;
-            Annotation::compute_roi_rect_population(
-                p1,
-                p2,
-                &roi.pixels,
-                roi.width,
-                roi.height,
-                roi.spacing,
-                |index| roi.is_padding(index),
-            )
-            .finite("rectangle ROI")
-            .map(|stats| (p1, p2, stats))
-        });
-        let (p1, p2, stats) = match measured {
-            Ok(measured) => measured,
-            Err(error) => {
-                self.status_message = format!("Measurement rejected: {error}");
-                return;
-            }
-        };
-        self.push_annotation(Annotation::RoiRect {
-            location: None,
-            top_left: [p1[0].min(p2[0]), p1[1].min(p2[1])],
-            bottom_right: [p1[0].max(p2[0]), p1[1].max(p2[1])],
-            mean: stats.mean,
-            std_dev: stats.standard_deviation,
-            min: stats.min,
-            max: stats.max,
-            area_mm2: stats.area_mm2,
-            excluded: stats.excluded,
-        });
-        self.status_message = format!("ROI: {}", roi_summary(&stats));
+        self.finish_region(
+            RoiShape::Rect([start.y(), start.x()], [end.y(), end.x()]),
+            "ROI",
+        );
     }
 
     pub(super) fn finalise_roi_ellipse(&mut self, start: ImagePoint, end: ImagePoint) {
-        let measured = self.roi_slice(start, end).and_then(|roi| {
-            let [p1, p2] = roi.corners;
-            let (center, radii, stats) = Annotation::compute_roi_ellipse_population(
-                p1,
-                p2,
-                &roi.pixels,
-                roi.width,
-                roi.height,
-                roi.spacing,
-                |index| roi.is_padding(index),
-            );
-            stats
-                .finite("ellipse ROI")
-                .map(|stats| (center, radii, stats))
-        });
-        let (center, radii, stats) = match measured {
-            Ok(measured) => measured,
-            Err(error) => {
-                self.status_message = format!("Measurement rejected: {error}");
-                return;
-            }
-        };
-        self.push_annotation(Annotation::RoiEllipse {
-            location: None,
-            center,
-            radii,
-            mean: stats.mean,
-            std_dev: stats.standard_deviation,
-            min: stats.min,
-            max: stats.max,
-            area_mm2: stats.area_mm2,
-            excluded: stats.excluded,
-        });
-        self.status_message = format!("Ellipse ROI: {}", roi_summary(&stats));
+        self.finish_region(
+            RoiShape::ellipse([start.y(), start.x()], [end.y(), end.x()]),
+            "Ellipse ROI",
+        );
     }
 
     /// Per-axis 2-D pixel spacing `[row_spacing, col_spacing]` in mm/pixel.
@@ -322,27 +257,6 @@ impl SnapApp {
         ];
         Annotation::validate_spacing(spacing)?;
         Ok(spacing)
-    }
-}
-
-/// The displayed slice under a finished ROI drag.
-struct RoiSlice<'a> {
-    volume: &'a crate::LoadedVolume,
-    axis: usize,
-    index: usize,
-    /// Opposite corners of the drag as `[row, column]`.
-    corners: [[f32; 2]; 2],
-    pixels: Vec<f32>,
-    width: usize,
-    height: usize,
-    /// `[row, column]` spacing in millimetres.
-    spacing: [f32; 2],
-}
-
-impl RoiSlice<'_> {
-    fn is_padding(&self, sample: usize) -> bool {
-        self.volume
-            .is_slice_sample_padding(self.axis, self.index, self.width, sample)
     }
 }
 
