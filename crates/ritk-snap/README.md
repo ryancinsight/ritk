@@ -1,9 +1,9 @@
 # AsterSlice
 
 AsterSlice is the RITK medical-image viewer. The `ritk-snap` package provides
-the `asterslice` executable. Build version 0.17.0 from this checkout for
-Linux desktop windows and the `--fusion` option. The 0.16.0 preview
-downloads below predate both features.
+the `asterslice` executable. The 0.18.0 source includes Linux desktop
+windows, interactive fusion and PET SUVbw measurements. The 0.16.0
+preview downloads below predate these features.
 
 On Windows, macOS and Linux the desktop shell
 uses Métis. Linux requires a working X11 or Wayland session and Zenity for
@@ -149,11 +149,13 @@ node and drag it immediately.
 The [Windows shortcuts](../../docs/manual/viewer.md#windows-tool-shortcuts)
 list the current measurement and drawing keys.
 
-Add `--fusion` to the two-series command to keep both originals and
-open an additional 50% overlay aligned by patient coordinates. This requires
+Press F4 to choose two series and use [View → Fusion](../../docs/manual/viewer.md#fuse-two-series-and-read-pet-uptake)
+to overlay either series on the other. Alternatively, add `--fusion`
+to the two-series command. Both paths keep both originals and open an
+additional overlay at 50% opacity aligned by patient coordinates. This requires
 a shared frame of reference, a matching plane and overlapping samples.
-No registration is estimated. Measurements in the additional pane use the
-primary image. Explicit synchronization settings still apply to navigation.
+No registration is estimated. Draw a rectangle or ellipse on the
+primary grid. Separate SUVbw labels identify each measured PET source. Explicit synchronization settings still apply to navigation.
 Import PET and tracts on a source pane. Clearing these layers leaves the
 fusion intact. Unmatched planes in the derived pane remain blank.
 See [geometry and display units](src/presentation/native_session/fusion/design.md).

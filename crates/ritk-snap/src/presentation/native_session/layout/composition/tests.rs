@@ -19,6 +19,8 @@ fn view(axis: usize, color: [u8; 4]) -> RenderedView {
         window_level: WindowLevel::new(0.0, 1.0),
         voi_table: false,
         registered: false,
+        #[cfg(not(target_arch = "wasm32"))]
+        pet_regions: crate::app::overlays::PetRegions::default(),
         frame: PresentationFrame::from_rgba(1, 1, &color).expect("one-pixel presentation frame"),
         source_size: [1, 1],
         transform: ViewTransform::default(),

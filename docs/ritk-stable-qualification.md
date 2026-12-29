@@ -1,5 +1,18 @@
 # RITK stable-release qualification record
 
+### AsterSlice 0.18.0 interactive fusion
+
+- [x] [minor] Reproduce the missing View action and unchanged 50% blend on `062399e85`. Compare both [series orders and controls](../crates/ritk-snap/src/presentation/native_session/fusion/tests/controls.rs) with known pixels. Test hidden and closed panes, an edited grid, one-batch input, a prior user window and file table restoration.
+- [x] [minor] On [Part 10 studies](../crates/ritk-snap/src/presentation/native_session/tests/pet_roi.rs), check 0.825 g/mL mean, 1.500 maximum, four admitted samples from four or eight selected pixels, excluded padding and absent calibration. Distinguish 1.250 mean and 0.250 population SD on two ellipse pixels. Confirm raw and calibrated measurements follow the four Enhanced PET phases and return to the original result.
+- [x] [patch] At `c0d29bb32`, the installed Apple silicon viewer passed both live AppKit launches at 2×. Resizing passed through 960 × 680 and 900 × 640. All 24 comparison cells matched after each opacity change, inversion and restoration. The 54 focused tests passed. Nextest flagged two late stream closures on this run.
+- [x] [patch] Select CT and MR with F4. Verify the eight oriented cells at 50% and 100% and both original images. Preserve edits during Home, End, F4, deferred loading, maximize and restore. Compare [complete text and painted glyphs](../crates/ritk-snap/src/presentation/native_session/tests/pet_roi/narrow.rs) for dual PET, partial overlap and unavailable calibration through 900 × 640, 960 × 680 and restoration.
+- [x] [minor] At `47b509edb` strict Clippy and the WASM library check passed. Comparing `ritk-snap` rustdoc against `062399e85` passed 202 SemVer checks with 58 skipped. This viewer ships as a desktop preview.
+- [x] [patch] At `47b509edb` the viewer passed 1,459 selected tests with 39 skipped. The installed viewer passed the live Apple silicon opacity cycle at 2×. Recheck after integrating the grid and gesture protections.
+- [x] [patch] At `72c6fe4ea` the I/O suite passed 889 selected tests with one skipped. Check 40-byte compressed outputs against a 39-byte budget and verify the resampled limit independently. Confirm the stored exclusions on phase changes. Reject transverse offsets above 0.0001 mm in both directions. Accept a common translation of all frames in a phase.
+- [x] [patch] At `87e1e80b3`, View → Fusion admitted conflicting Patient IDs despite the sidebar showing two patients. Check [conflicting, blank and mixed keys](../crates/ritk-snap/src/presentation/native_session/fusion/tests/identity.rs), including opposite file order, conflicting issuers and preservation of the unmodified primary pixels on a rejected PET import.
+- [ ] [patch] Repeat the [installed matrix](https://github.com/ryancinsight/ritk/issues/1878) and check the native and I/O suites on Windows with the integrated revision.
+- [ ] [minor] Check [preview delivery](https://github.com/ryancinsight/ritk/issues/1880) against both signed-bundle and portable-executable inventories. Confirm the public archives and checksums after CI publication. Keep Windows 10/11 workstations, trusted signing and clinical validation separate.
+
 ### AsterSlice 0.17.0 desktop consumer
 
 - [x] [minor] Confirm both synthetic source panes and 24 oriented cells across three panes from an installed Mac executable. Verify ordinary launch, resize, Pan, inversion, restoration and orderly close at 2×. These preliminary tests used platform 0.7.0.

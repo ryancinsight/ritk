@@ -101,13 +101,8 @@ impl WindowChrome {
             repeated: false,
             modifiers,
         } = event
-            && let Some(action) = super::key_bindings::global_key_action(
-                *virtual_key,
-                modifiers.ctrl(),
-                modifiers.shift(),
-                modifiers.alt(),
-                app,
-            )
+            && let Some(action) =
+                super::key_bindings::global_key_action(*virtual_key, *modifiers, app)
         {
             return Ok(super::key_bindings::global_key_event(
                 self.open_menu,
@@ -131,14 +126,7 @@ impl WindowChrome {
             if *repeated {
                 return Ok(WindowChromeEvent::consumed(false));
             }
-            return Ok(WindowChromeEvent {
-                consumed: true,
-                repaint: false,
-                action: Some(WindowAction::BrowseSeries {
-                    series_index: index,
-                    panel_index: active_panel,
-                }),
-            });
+            return Ok(browse_event(index, active_panel));
         }
         if matches!(
             event,
@@ -426,20 +414,12 @@ impl WindowChrome {
                     let current_series = panel_index
                         .and_then(|index| displayed_series.get(index).copied().flatten())
                         .or_else(|| browser.as_ref().map(SeriesBrowser::active_index));
-                    let action = browser
+                    let target = browser
                         .as_ref()
                         .and_then(|browser| adjacent_series(browser, current_series?, direction))
-                        .zip(panel_index)
-                        .map(|(series_index, panel_index)| WindowAction::BrowseSeries {
-                            series_index,
-                            panel_index,
-                        });
-                    Ok(match action {
-                        Some(action) => WindowChromeEvent {
-                            consumed: true,
-                            repaint: true,
-                            action: Some(action),
-                        },
+                        .zip(panel_index);
+                    Ok(match target {
+                        Some((series, panel)) => browse_event(series, panel),
                         None => WindowChromeEvent::passed(),
                     })
                 } else {
@@ -487,6 +467,19 @@ impl WindowChrome {
         if self.pressed_buttons.is_empty() {
             self.pointer_owner = PointerOwner::None;
         }
+    }
+}
+
+/// Both keyboard and wheel browsing repaint status even when the owner
+/// refuses replacement. Only a successful change ends a held gesture.
+fn browse_event(series_index: usize, panel_index: usize) -> WindowChromeEvent {
+    WindowChromeEvent {
+        consumed: true,
+        repaint: true,
+        action: Some(WindowAction::BrowseSeries {
+            series_index,
+            panel_index,
+        }),
     }
 }
 

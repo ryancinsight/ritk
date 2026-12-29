@@ -43,37 +43,73 @@ pub fn run_native_fusion_viewer(options: AppLaunchOptions, comparison_uid: Strin
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Order {
+    SecondOverFirst,
+    FirstOverSecond,
+}
+
 impl NativeViewerSession {
+    pub(super) fn fuse_selection(&mut self, order: Order) -> bool {
+        match self.open_pair(order) {
+            Ok(()) => {
+                self.active_panel = 2;
+                self.active_view = None;
+            }
+            Err(error) => {
+                self.active_app_mut().status_message = format!("Cannot fuse. {error:#}");
+            }
+        }
+        true
+    }
+
     fn open_fusion(&mut self) -> Result<()> {
-        let source = self.app.loaded.as_ref().context("missing primary volume")?;
-        let [other] = &self.compare_panels[..] else {
-            anyhow::bail!("fusion requires exactly two comparison panes")
+        self.open_pair(Order::SecondOverFirst)
+    }
+
+    fn open_pair(&mut self, order: Order) -> Result<()> {
+        let count = self.workspace_layout.grid().map(PanelGrid::panel_count);
+        let replacing =
+            count == Some(3) && self.active_panel == 2 && self.active_app().overlays.has_fusion();
+        ensure!(
+            count == Some(2) || replacing,
+            "Open two series with F4 or select the third fusion pane."
+        );
+        if replacing {
+            ensure!(
+                self.active_app().can_replace_pane(),
+                "Keep measurements and settings on their original grid. Close the fusion pane before changing sources."
+            );
+        }
+        if !replacing {
+            ensure!(
+                self.compare_panels.get(1).is_none_or(ComparePanel::vacant),
+                "P3 is occupied. Restore the three-panel layout and review it first."
+            );
+        }
+        let other = self.compare_panels.first().context("missing second pane")?;
+        let (Some(first), Some(second)) = (self.primary_series_index, other.series_index) else {
+            anyhow::bail!("fusion requires two source series")
         };
-        ensure!(
-            self.primary_series_index.is_some()
-                && other.series_index.is_some()
-                && self.primary_series_index != other.series_index,
-            "fusion requires distinct series"
-        );
+        ensure!(first != second, "fusion requires distinct series");
+        let (primary, secondary, rows) = match order {
+            Order::SecondOverFirst => (&self.app, &other.app, [first, second]),
+            Order::FirstOverSecond => (&other.app, &self.app, [second, first]),
+        };
         let mut pane = ComparePanel::empty()?;
-        pane.replace_volume(
-            source.clone(),
-            None,
-            "Fusion 50%. Measurements use the primary image.".into(),
-        )?;
-        pane.app.axis = self.app.axis;
-        pane.app
-            .set_displayed_plane(self.app.axis, self.app.displayed_plane(self.app.axis));
-        pane.app.attach_comparison(&other.app)?;
-        let grid = PanelGrid::new(3, 1).context("three-panel grid unavailable")?;
-        ensure!(
-            self.set_workspace_layout(WorkspaceLayout::Panels(grid))?,
-            "cannot expand fusion layout"
-        );
+        pane.app.prepare_comparison(primary, secondary, rows)?;
+        pane.refresh()?;
+        if !replacing {
+            let grid = PanelGrid::new(3, 1).context("three-panel grid unavailable")?;
+            ensure!(
+                self.set_workspace_layout(WorkspaceLayout::Panels(grid))?,
+                "cannot expand fusion layout"
+            );
+        }
         self.compare_panels[1] = pane;
         Ok(())
     }
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

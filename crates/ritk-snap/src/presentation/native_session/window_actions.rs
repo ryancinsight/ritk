@@ -54,6 +54,8 @@ impl NativeViewerSession {
             WindowAction::Labels(action) => Ok(action.apply(self.active_app_mut())),
             #[cfg(not(target_arch = "wasm32"))]
             WindowAction::Overlay(action) => Ok(action.apply(self.active_app_mut())),
+            #[cfg(not(target_arch = "wasm32"))]
+            WindowAction::Fuse(order) => Ok(self.fuse_selection(order)),
             WindowAction::AddStudy => {
                 let added = self.add_study_from_dialog();
                 self.report_catalog_result(added, "Could not add study")
@@ -117,13 +119,12 @@ impl NativeViewerSession {
                 }
                 Ok(true)
             }
-            WindowAction::OpenSeriesPicker => {
-                self.restore_maximized_panel()
-                    .map_err(NativeViewerError::from)?;
-                self.window_chrome
-                    .open_series_picker(self.series_browser.as_ref())
-                    .map_err(NativeViewerError::from)
-            }
+            // Only a confirmed, admitted selection installs a new grid.
+            // Cancellation and rejection leave maximized ownership intact.
+            WindowAction::OpenSeriesPicker => self
+                .window_chrome
+                .open_series_picker(self.series_browser.as_ref())
+                .map_err(NativeViewerError::from),
             WindowAction::LoadSelectedSeries => {
                 let Some(selected) = self.window_chrome.take_selected_series() else {
                     return Ok(false);
@@ -177,7 +178,9 @@ impl NativeViewerSession {
                     self.active_app_mut().status_message = format!(
                         "Series could not be opened in the active panel; its image remains displayed: {error:#}"
                     );
-                    Ok(true)
+                    // The chrome repaints the refusal. No owner changed, so
+                    // keep its reducer and native pointer capture together.
+                    Ok(false)
                 }
             },
             WindowAction::OpenSeriesInNextPanel(index) => {

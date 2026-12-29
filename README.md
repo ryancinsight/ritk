@@ -9,14 +9,12 @@ A high-performance medical image processing and registration toolkit built in
 Rust, inspired by ITK concepts and integrated with the Coeus and Leto compute
 stack.
 
-**SimpleITK parity, tested differentially.** RITK's Python bindings are
-checked against a live SimpleITK install in CI: 297 of SimpleITK's 298
-BasicFilters definitions have a differential parity test, alongside 7,634
-Rust tests. Coverage is broadest in filtering and segmentation; transforms,
-interpolation, and the registration framework are partial, and the known
-divergences are named, not hidden. See the book's
-[SimpleITK Parity](https://ryancinsight.github.io/ritk/simpleitk_parity.html)
-chapter for the category-by-category accounting and its caveats.
+**SimpleITK coverage.** CI compares the Python bindings with SimpleITK 2.5.
+At `062399e85`, our test sources reference **295 of 298** BasicFilters
+definitions from SimpleITK 2.6.0. This count measures name matches. The
+[parity chapter](https://ryancinsight.github.io/ritk/simpleitk_parity.html)
+explains which comparisons run, which use other references and where results
+differ.
 
 ## Documentation
 
@@ -99,8 +97,9 @@ a single DICOM file, a `DICOMDIR` file, or a NIfTI, MetaImage, NRRD, or FreeSurf
 I/O in `ritk-io` and presentation logic in `ritk-snap`, with a vertical module
 split for input path normalization, hanging-protocol selection, series
 discovery, metadata row construction, session snapshot persistence, rendering,
-and tools. In the 0.17.0 source build, Métis owns the native window on
-Windows, macOS and Linux.
+and tools. AsterSlice 0.18.0 uses Métis for Windows, macOS and Linux.
+[Compare PET, CT and MR series](docs/manual/viewer.md#fuse-two-series-and-read-pet-uptake)
+with independent display settings and calibrated SUVbw region measurements.
 Linux supports X11 and Wayland. Install Zenity for file and folder dialogs.
 See [desktop startup and three-pane comparison](crates/ritk-snap/README.md).
 To capture a deterministic frame, run

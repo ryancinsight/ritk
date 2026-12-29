@@ -21,7 +21,10 @@ use crate::LoadedVolume;
 mod aligned;
 mod errors;
 mod geometry;
+pub(crate) mod identity;
 mod pet;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod quantitative;
 pub use pet::overlay_pet_slice;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use pet::validate_pet_pair;

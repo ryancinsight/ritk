@@ -24,11 +24,10 @@ use crate::tools::kind::ToolKind;
 /// digit saves the current window into that custom slot.
 pub(super) fn global_key_action(
     virtual_key: u32,
-    ctrl: bool,
-    shift: bool,
-    alt: bool,
+    modifiers: crate::presentation::PresentationModifiers,
     app: &SnapApp,
 ) -> Option<WindowAction> {
+    let (ctrl, shift, alt) = (modifiers.ctrl(), modifiers.shift(), modifiers.alt());
     let custom_slot = || {
         VIRTUAL_KEY_PRESET_KEYS
             .iter()
@@ -54,6 +53,12 @@ pub(super) fn global_key_action(
         (0x59, true, false) | (0x5a, true, true) if !alt => {
             Some(WindowAction::Labels(LabelAction::Redo))
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        // Earlier Tab or pointer input in the same batch can change
+        // ownership. Resolve the fusion pane only at action execution.
+        (0x46, false, false) if !alt && !modifiers.meta() => Some(WindowAction::Overlay(
+            super::super::overlays::Action::FusionOpacity,
+        )),
         (0x30, false, false) if !alt => Some(WindowAction::RestoreFileWindow),
         (0x51, false, false) if !alt => Some(WindowAction::SelectTool(ToolKind::Crosshair)),
         (0x4d, false, false) => Some(WindowAction::SelectTool(ToolKind::Pan)),

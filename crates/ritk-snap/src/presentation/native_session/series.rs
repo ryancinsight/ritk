@@ -11,6 +11,17 @@ use anyhow::{anyhow, Context, Result};
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 
+/// The fusion has no catalog entry. Its edits cannot be recovered by
+/// reopening a card, including a card for the original primary volume.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn ensure_series_replacement(app: &crate::app::SnapApp) -> Result<()> {
+    anyhow::ensure!(
+        !app.overlays.has_fusion() || app.can_replace_pane(),
+        "Close the edited fusion pane before replacing it."
+    );
+    Ok(())
+}
+
 impl NativeViewerSession {
     pub(super) fn assign_series_to_next_panel(&mut self, index: usize) -> Result<bool> {
         let browser = self
@@ -24,15 +35,7 @@ impl NativeViewerSession {
         let target = self
             .compare_panels
             .iter()
-            .position(|panel| {
-                // Derived images have no catalog row. Only a vacant slot
-                // can accept an automatic assignment.
-                #[cfg(not(target_arch = "wasm32"))]
-                if panel.app.primary_load_active() {
-                    return false;
-                }
-                panel.series_index.is_none() && panel.app.loaded.is_none()
-            })
+            .position(super::compare::ComparePanel::vacant)
             .map_or_else(
                 || self.compare_panels.len().saturating_add(1),
                 |index| index + 1,
@@ -132,6 +135,16 @@ impl NativeViewerSession {
             return Err(anyhow!("selected series row is outside the study"));
         }
         if self.maximized_panel.is_some() && self.primary_series_index != Some(index) {
+            // Activating an existing card only switches focus. A new card
+            // would replace this app after restore, so check before moving it.
+            #[cfg(not(target_arch = "wasm32"))]
+            if !self
+                .compare_panels
+                .iter()
+                .any(|p| p.series_index == Some(index))
+            {
+                ensure_series_replacement(&self.app)?;
+            }
             self.restore_maximized_panel()?;
         }
         let browser = self
@@ -281,6 +294,10 @@ impl NativeViewerSession {
     }
 
     fn replace_series_at(&mut self, index: usize, panel_index: usize) -> Result<()> {
+        // Dragging and browsing target a specific owner, which can differ
+        // from the active app. Validate before decoding or changing focus.
+        #[cfg(not(target_arch = "wasm32"))]
+        ensure_series_replacement(self.app_for_panel_mut(panel_index)?)?;
         let (browser, modality, image_count) = {
             let browser = self
                 .series_browser
