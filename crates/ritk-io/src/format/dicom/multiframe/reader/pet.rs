@@ -46,6 +46,7 @@ impl std::fmt::Debug for SelectionEvidence {
         f.debug_struct("SelectionEvidence")
             .field("phases", &self.phases)
             .field("has_reference", &self.reference.is_some())
+            .field("member_count", &self.members.len())
             .finish()
     }
 }
