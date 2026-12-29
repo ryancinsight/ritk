@@ -261,6 +261,12 @@ show corresponding anatomy. Fusion requires overlapping samples on a
 matching physical plane. It estimates no registration or motion. An
 unmatched plane is blank. Scroll back into the overlap to restore it.
 
+Use the source pane for Enhanced PET. **View → Next PET volume** and
+**Previous PET volume** update the raw and calibrated values for that
+phase. Save your measurements before changing to a phase on another
+grid. The viewer refuses to discard edits or to fuse Enhanced PET using
+instance positions from a multi-frame file.
+
 Select the third pane and reopen **View → Fusion** to choose opacity,
 palette or threshold. **F** cycles opacity in 25% steps. The threshold
 keeps secondary display codes at or above the selected value on a 0–255

@@ -111,6 +111,10 @@ A concatenation member can span several times and gates. Its instance
 position cannot qualify a phase grid. Keep Enhanced PET in the source
 pane until the selected frames can independently establish that contract.
 A phase on another grid cannot replace a viewer with work to preserve.
+Check each origin against the normal through the first plane in patient
+order. For a unit normal n and displacement d the transverse error is
+‖d × n‖. Use the reader’s existing collinearity limit. Projected depth
+alone would silently discard shear. Whole-grid translations remain valid.
 
 Reconstruction orders samples, padding and quantitative data together.
 The reader retains each packed mask in that same order and charges its

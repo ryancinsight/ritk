@@ -41,6 +41,12 @@
 ### Added
 - [minor] `EnhancedPetSelection::from_instances` retains stored padding on each reconstructed phase under the decoded-byte budget. `selected_padding` returns that phase’s mask. AsterSlice 0.18.0 builds this source directly. [Registry release](https://github.com/ryancinsight/ritk/issues/1899) follows the coordinated Gaia update.
 
+### Fixed
+- [patch] Check storage for simultaneous display, uptake and padding buffers before decoding or resampling.
+
+### Breaking
+- [minor] Reject Enhanced PET phase stacks whose per-frame origins drift from the normal by more than the reader’s existing 0.0001 mm collinearity limit. The former projection could assign measurements to the wrong physical position. Supply a qualified reconstruction before measuring such a stack.
+
 ## ritk-filter and the libraries that use Gaia (unreleased)
 
 ### Breaking
