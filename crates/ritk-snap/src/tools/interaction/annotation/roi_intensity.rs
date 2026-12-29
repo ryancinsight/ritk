@@ -179,28 +179,53 @@ fn visit_ellipse(
     true
 }
 
+/// Geometry in image-edge coordinates. A retained ellipse must never
+/// round-trip through its corners just to remeasure the same pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum RoiShape {
+    Rect([f32; 2], [f32; 2]),
+    Ellipse([f32; 2], [f32; 2]),
+}
+
+impl RoiShape {
+    pub(crate) fn ellipse(p1: [f32; 2], p2: [f32; 2]) -> Self {
+        Self::Ellipse(
+            [(p1[0] + p2[0]) * 0.5, (p1[1] + p2[1]) * 0.5],
+            [(p2[0] - p1[0]).abs() * 0.5, (p2[1] - p1[1]).abs() * 0.5],
+        )
+    }
+
+    pub(crate) fn visit(
+        self,
+        width: usize,
+        height: usize,
+        spacing: [f32; 2],
+        visit: impl FnMut(usize, usize),
+    ) -> f32 {
+        match self {
+            Self::Rect(a, b) => {
+                let [rows, cols] = visit_rect(a, b, width, height, visit);
+                rows * spacing[0] * cols * spacing[1]
+            }
+            Self::Ellipse(center, radii) => {
+                if !visit_ellipse(center, radii, width, height, visit) {
+                    return 0.;
+                }
+                std::f32::consts::PI * radii[0] * spacing[0] * radii[1] * spacing[1]
+            }
+        }
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 impl super::Annotation {
-    /// Reuse the exact drawn geometry for quantitative source measurements.
-    /// An ellipse is tested from its stored center and radii, avoiding a
-    /// second rounding of endpoints that could move a sample across its rim.
     pub(crate) fn visit_roi_pixels(
         &self,
         (width, height): (usize, usize),
         visit: impl FnMut(usize, usize),
     ) {
-        match self {
-            Self::RoiRect {
-                top_left,
-                bottom_right,
-                ..
-            } => {
-                visit_rect(*top_left, *bottom_right, width, height, visit);
-            }
-            Self::RoiEllipse { center, radii, .. } => {
-                visit_ellipse(*center, *radii, width, height, visit);
-            }
-            _ => {}
+        if let Some(shape) = RoiShape::retained(self) {
+            shape.visit(width, height, [1.; 2], visit);
         }
     }
 }
