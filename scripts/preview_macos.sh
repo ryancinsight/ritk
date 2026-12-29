@@ -2,7 +2,7 @@
 # Run on a fresh Apple silicon runner with both pinned checkouts.
 set -euo pipefail
 [[ $(uname -m) == arm64 ]]
-cd ritk
+cd -P ritk
 version=$(python3 scripts/preview_identity.py)
 cargo build --locked --release --manifest-path ../metis/Cargo.toml -p metis-cli
 mkdir package
