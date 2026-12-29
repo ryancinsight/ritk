@@ -1,10 +1,6 @@
 # RITK execution backlog
 
-[patch] AsterSlice 0.19.1 and ritk-io 0.20.2 — [Stream extensionless files](docs/ritk-stable-qualification.md#asterslice-0191-folder-progress) in order. The Windows 11 build passes with overlapping file opens. Verify the integrated desktop packages.
-
-[minor] AsterSlice 0.19.0 — Qualify [PET edits](gap_audit.md#pet-region-edits) with native gates and browser interaction. Preserve the independent 0.18.0 release branch.
-
-[patch] AsterSlice 0.18.1 — Verify [direct file selection](gap_audit.md#direct-dicom-member-selection) against catalog membership before desktop packaging.
+[patch] AsterSlice 0.19.1 — [Desktop downloads and illustrated manual](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.19.1) include [streaming import](docs/ritk-stable-qualification.md#asterslice-0191-folder-progress), [direct file selection](gap_audit.md#direct-dicom-member-selection) and [PET edits](gap_audit.md#pet-region-edits). Check Windows 10 and compare directly with RadiAnt. Qualify ritk-io 0.20.2 separately under [#1899](https://github.com/ryancinsight/ritk/issues/1899).
 
 [minor] AsterSlice 0.18.0 — [Fuse two series and read PET regions](docs/manual/viewer.md#fuse-two-series-and-read-pet-uptake). Both [desktop downloads](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.18.0) passed [qualification](docs/ritk-stable-qualification.md#asterslice-0180-interactive-fusion). Next, qualify [selected Enhanced PET frames](https://github.com/ryancinsight/ritk/issues/1896) for fusion.
 
@@ -12,9 +8,9 @@
 
 [minor] AsterSlice 0.16.0 — The study command creates [decoded review copies](crates/ritk-io/src/format/dicom/anonymize/coded_study/design.md#local-review-after-compression) automatically. All [503 images](docs/ritk-stable-qualification.md#asterslice-0160-desktop-preview) match the independently decoded JPEG 2000 sources in both modes. Verify Windows 10 and 11 and test approved lossless copies on the receiving workstation.
 
-[minor] ritk-subject 0.2.0 and ritk-transform 0.8.0 — Qualify [sealed upgrades](crates/ritk-subject/README.md#sealed-draft-migration) and the [ITK file exchange](scripts/qualify_itk/verify.py) together before integration.
+[minor] ritk-subject 0.2.0 and ritk-transform 0.8.0 — [Sealed upgrades](crates/ritk-subject/README.md#sealed-draft-migration) and [ITK file exchange](scripts/qualify_itk/verify.py) passed [joint qualification](https://github.com/ryancinsight/ritk/pull/1909).
 
-[minor] ritk-transform 0.8.0 — Verify [ITK parity](https://github.com/ryancinsight/ritk/issues/1601) on Linux, Windows NVIDIA and macOS. Keep the five existing transform descriptions compatible and coordinate publication with consumers separately.
+[minor] ritk-transform 0.8.0 — [ITK parity](https://github.com/ryancinsight/ritk/pull/1607) passed on Linux, Windows NVIDIA and macOS. The five existing descriptions remain compatible. Coordinate publication with consumers separately.
 
 [patch] [AsterSlice 0.13.1](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.13.1) uses RITK I/O 0.19.0. The [public downloads and full-volume checks](docs/ritk-stable-qualification.md#asterslice-0131-desktop-preview) passed. Repeat the desktop tests on Windows 10 and 11. Verify CT delivery and MRI planning separately on the receiving workstation.
 

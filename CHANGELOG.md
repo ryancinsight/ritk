@@ -8,13 +8,15 @@
 
 # CHANGELOG
 
-## AsterSlice 0.19.1 and ritk-io 0.20.2 (unreleased)
+## AsterSlice 0.19.1 desktop preview
+
+[Download the apps and illustrated manual](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.19.1). This preview includes the 0.19.0 and 0.18.1 changes below. The corresponding ritk-io 0.20.2 library remains unpublished.
 
 ### Fixed
 
 - [patch] Report each recognized image before probing the next file in a folder without a DICOMDIR. Previously, the desktop counters could stop advancing while the viewer opened every extensionless file to check its prefix. Keep previously loaded stacks interactive during discovery. On Windows, overlap file opens while reading and validating each header in order.
 
-## AsterSlice 0.19.0 (unreleased)
+## AsterSlice 0.19.0 (included in 0.19.1)
 
 ### Added
 
@@ -24,7 +26,7 @@
 
 - [patch] Keep a missing phase calibration unavailable. Place paired mean and maximum readouts together where a first line alone could crowd out the second.
 
-## AsterSlice 0.18.1 (unreleased)
+## AsterSlice 0.18.1 (included in 0.19.1)
 
 ### Fixed
 
